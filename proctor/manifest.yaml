@@ -2,3 +2,17 @@ version: 2
 specifications:
   - id: self
     path: specs/self.yaml
+  - id: judging
+    path: specs/judging.yaml
+  - id: runstate
+    path: specs/runstate.yaml
+  - id: diffmut
+    path: specs/diffmut.yaml
+  - id: commands
+    path: specs/commands.yaml
+  - id: validation
+    path: specs/validation.yaml
+  - id: drivers
+    path: specs/drivers.yaml
+  - id: followup
+    path: specs/followup.yaml

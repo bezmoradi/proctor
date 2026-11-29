@@ -31,7 +31,7 @@ func (v *validation) add(rule, path, format string, args ...any) {
 }
 
 func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (protocol.ValidateResult, error) {
-	v := &validation{r: protocol.ValidateResult{Kind: protocol.KindObserve}}
+	v := &validation{r: protocol.ValidateResult{Kind: protocol.KindObserve, OutsideApp: true}}
 	o, known := ops[p.Op]
 	if !known {
 		v.add(ruleUnknown, "$.do", "unknown operation %q; the docker driver has %s", p.Op, strings.Join(operations, ", "))

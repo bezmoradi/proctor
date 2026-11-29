@@ -1,0 +1,3 @@
+version: 2
+specifications:
+  - { id: located, path: specs/located.yaml }

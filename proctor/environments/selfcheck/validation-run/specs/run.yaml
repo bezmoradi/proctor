@@ -1,0 +1,14 @@
+version: 2
+suite: run
+scenarios:
+  - id: RUN-001
+    name: marks, then reads something else, so nothing checks the mark
+    steps:
+      - id: mark
+        do: cli.run
+        with: { command: mark, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: other
+        do: cli.run
+        with: { command: other }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }

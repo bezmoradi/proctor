@@ -1,0 +1,21 @@
+format: "proctor-transcript/1"
+scenario: "T-001"
+specification: "logs"
+steps:
+  - do: "cli.run"
+    fact:
+      command: "echo"
+      duration_ms: "<duration>"
+      exit_code: 0
+      overflow: false
+      stderr_text: ""
+      stderr_truncated: false
+      stdout_text: "same-${run.id}\n"
+      stdout_truncated: false
+      timed_out: false
+    id: "echo"
+    phase: "verification"
+    with:
+      args:
+        - "same-${run.id}"
+      command: "echo"

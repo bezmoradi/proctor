@@ -1,0 +1,10 @@
+version: 1
+dimensions:
+  routes: [/a, /b]
+  methods: [PUT, DELETE]
+sets:
+  pairs:
+    columns: { route: routes, method: methods }
+    except:
+      - cells: { route: /a, method: DELETE }
+        reason: another file checks it

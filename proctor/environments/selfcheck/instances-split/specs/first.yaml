@@ -1,0 +1,10 @@
+version: 2
+suite: first
+scenarios:
+  - id: F-001
+    name: passes only on an odd-numbered instance, so of two instances in a row exactly one fails it
+    steps:
+      - id: odd
+        do: cli.run
+        with: { command: odd }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "odd\n" } }

@@ -1,0 +1,95 @@
+version: 2
+suite: tables
+scenarios:
+  - id: B-001
+    name: names a row outside a table
+    steps:
+      - id: say
+        do: cli.run
+        with: { command: say, args: ["${row.word}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "hello\n" } }
+tables:
+  - id: B-T01
+    name: has no columns
+    do: cli.run
+    with: { command: say, args: [hello] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "hello\n" } }
+    rows:
+      - [t01]
+  - id: B-T02
+    name: has a bad column name
+    do: cli.run
+    with: { command: say, args: ["${row.Word}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "hello\n" } }
+    columns: [case, Word]
+    rows:
+      - [t02, hello]
+  - id: B-T03
+    name: has a column nothing uses
+    do: cli.run
+    with: { command: say, args: [hello] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "hello\n" } }
+    columns: [case, unused]
+    rows:
+      - [t03, x]
+  - id: B-T04
+    name: has a short row
+    do: cli.run
+    with: { command: say, args: ["${row.word}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.said}" } }
+    columns: [case, word, said]
+    rows:
+      - [t04_full, hello, "hello\n"]
+      - [t04_short, hello]
+  - id: B-T05
+    name: has both setup and setup_from, naming a later table
+    setup:
+      - id: stamp
+        do: cli.run
+        with: { command: stamp }
+        expect: { equal: { $.exit_code: 0 } }
+    setup_from: B-T09
+    do: cli.run
+    with: { command: say, args: ["${row.word}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.word}\n" } }
+    columns: [case, word]
+    rows:
+      - [t05, hello]
+  - id: B-T06
+    name: puts a row in do
+    do: "${row.driver}.run"
+    with: { command: say, args: [hello] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "hello\n" } }
+    columns: [case, driver]
+    rows:
+      - [t06, cli]
+  - id: B-T07
+    name: names a column it lacks
+    do: cli.run
+    with: { command: say, args: ["${row.word}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.other}\n" } }
+    columns: [case, word]
+    rows:
+      - [t07, hello]
+  - id: B-T08
+    name: puts a row in cleanup
+    do: cli.run
+    with: { command: say, args: ["${row.word}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.word}\n" } }
+    columns: [case, word]
+    rows:
+      - [t08, hello]
+    cleanup:
+      - id: stamp
+        do: cli.run
+        with: { command: stamp, args: ["${row.word}"] }
+        expect: { equal: { $.exit_code: 0 } }
+  - id: B-T09
+    name: covers a set with no dimensions file
+    do: cli.run
+    with: { command: say, args: ["${row.word}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.word}\n" } }
+    covers: words
+    columns: [case, word]
+    rows:
+      - [t09, hello]

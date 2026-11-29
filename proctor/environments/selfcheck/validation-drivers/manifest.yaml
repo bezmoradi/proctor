@@ -1,0 +1,3 @@
+version: 2
+specifications:
+  - { id: drivers, path: specs/drivers.yaml }

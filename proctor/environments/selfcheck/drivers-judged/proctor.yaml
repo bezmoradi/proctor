@@ -1,0 +1,53 @@
+version: 2
+project: drivers-judged
+manifest: manifest.yaml
+secrets: [leak]
+drivers:
+  app:
+    official: http
+  otlp:
+    official: http
+  otel:
+    official: otel
+  vendor:
+    official: stub
+  cli:
+    official: cli
+    policy:
+      commands:
+        token:
+          program: sh
+          args: [-c, 'printf "%s\n" "$TOKEN"']
+          kind: observe
+          env: [TOKEN]
+        big:
+          program: sh
+          args: [-c, "head -c 1100000 /dev/zero | tr '\\000' x; echo end"]
+          kind: observe
+        hang:
+          program: sh
+          args: [-c, "sleep 5"]
+          kind: observe
+          timeout: 1s
+        cat:
+          program: cat
+          kind: observe
+          extra_args: 1
+        slash:
+          program: sh
+          args: [-c, "printf a/b"]
+          kind: observe
+relations:
+  - act: { driver: otlp, target: /v1/traces }
+    shows:
+      - { driver: otel, target: spans }
+  - act: { driver: app, target: /login }
+    shows:
+      - { driver: vendor, target: routes/login }
+  - act: { driver: app, target: /upload }
+    shows:
+      - { driver: vendor, target: routes/upload }
+environment:
+  name: drivers-judged
+  up: env/up.sh
+  down: env/down.sh

@@ -1,0 +1,27 @@
+version: 2
+project: selfcheck-split
+manifest: manifest.yaml
+requires:
+  proctor: ">=0.0.0"
+  features: [cli, environment, environment.name, run.instances, instance.values, manifest.place]
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        odd:
+          program: sh
+          args: [-c, 'if [ $(( ${instance.index} % 2 )) -eq 1 ]; then echo odd; else echo even; fi']
+          kind: observe
+          targets: [instance]
+        ok:
+          program: sh
+          args: [-c, "echo ok"]
+          kind: observe
+          targets: [checks]
+environment:
+  name: split
+  up: env/up.sh
+  down: env/down.sh
+  instances: { max: 2 }
+  parallel_safe: true

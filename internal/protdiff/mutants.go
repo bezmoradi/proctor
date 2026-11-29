@@ -24,7 +24,7 @@ type mutantSet struct {
 	oid     string
 }
 
-func readMutants(repo *gitrepo.Repo, tree map[string]gitrepo.Entry, c *model.Config, configPath string) (mutantSet, error) {
+func readMutants(repo Source, tree map[string]gitrepo.Entry, c *model.Config, configPath string) (mutantSet, error) {
 	p := mutantsPath(c, configPath)
 	s := mutantSet{path: p}
 	if p == "" {
@@ -46,7 +46,7 @@ func readMutants(repo *gitrepo.Repo, tree map[string]gitrepo.Entry, c *model.Con
 	return s, nil
 }
 
-func compareMutation(repo *gitrepo.Repo, bt, ht map[string]gitrepo.Entry, b, h *model.Config, configPath string) ([]Weakening, error) {
+func compareMutation(repo Source, bt, ht map[string]gitrepo.Entry, b, h *model.Config, configPath string) ([]Weakening, error) {
 	var out []Weakening
 	weaken := func(mutant, kind, format string, args ...any) {
 		out = append(out, Weakening{Mutant: mutant, Kind: kind, Detail: fmt.Sprintf(format, args...)})

@@ -30,7 +30,8 @@ Proctor refuses:
 - a program whose checksum differs from its pin for this platform, in every mode (exit 4, INT-17); without a pin for this platform a local run goes ahead with origin `unpinned`, and an authoritative run refuses it (exit 4, INT-17);
 - a program that Git tracks, in a commit for `integrity`, `validate --commit` and authoritative runs, and in the index for `validate` (with `--commit` too), `run`, `approve` and `mutate` (exit 4, INT-21). Paths are compared ignoring ASCII case, so any tracked file in the program's folder or a submodule at that folder or above counts;
 - a driver whose `hello` doesn't list exactly the operations in `operations`, with the same kinds (exit 3, INT-21);
-- a driver that answers `no_state_change` for a step, which only official drivers may (exit 3, INT-21), so every act on a repository driver needs a state check.
+- a driver that answers `no_state_change` for a step, which only official drivers may (exit 3, INT-21), so every act on a repository driver needs a state check;
+- a driver that answers `outside_application` for a step, which only official drivers may (exit 3, INT-21), so an invariant on a repository driver keeps its `app_logs` waits.
 
 No repository driver starts while an INT-12 or INT-21 finding stands.
 

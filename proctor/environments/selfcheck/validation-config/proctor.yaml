@@ -1,0 +1,54 @@
+version: 2
+project: validation-config
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        ok:
+          program: sh
+          args: [-c, "echo ok"]
+          kind: observe
+          targets: [checks]
+        stamp:
+          program: sh
+          args: [-c, "echo stamped"]
+          kind: act
+          targets: [stamp]
+        stamped:
+          program: sh
+          args: [-c, "echo stamped"]
+          kind: observe
+          targets: [stamp]
+  other:
+    official: cli
+    policy:
+      commands:
+        seen:
+          program: sh
+          args: [-c, "echo seen"]
+          kind: observe
+          targets: [seen]
+relations:
+  - act: { driver: cli, target: stamp }
+    shows:
+      - { driver: other, target: seen }
+  - act: { driver: cli, target: stamp }
+    shows:
+      - { driver: cli, target: stamp }
+  - act: { driver: cli, target: unseen }
+    shows: []
+invariants:
+  - id: acts
+    do: cli.run
+    with: { command: stamp }
+    expect: { equal: { $.exit_code: 0 } }
+  - id: acts
+    do: cli.run
+    with: { command: ok }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${run.id}" } }
+  - id: saved
+    do: cli.run
+    with: { command: ok }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${out}" } }

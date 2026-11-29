@@ -1,0 +1,5 @@
+version: 2
+specifications:
+  - { id: one, path: specs/one.yaml, group: g }
+  - { id: two, path: specs/two.yaml }
+  - { id: three, path: specs/three.yaml, group: g }

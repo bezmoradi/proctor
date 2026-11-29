@@ -4,7 +4,7 @@ Proctor's words, and the model behind its checks. Each term links to the page th
 
 ## The agreement and who may change it
 
-- **Specification:** a YAML file under `proctor/` holding a suite of scenarios and tables. The manifest lists every specification, and an unlisted YAML file there is refused (INT-05), so a scenario can't be dropped by leaving it out.
+- **Specification:** a YAML file under `proctor/` holding a suite of scenarios and tables. The manifest lists every specification, and an unlisted YAML file there is refused (INT-05) by `validate`, `integrity`, `run` and `mutate` before anything starts, so a scenario can't be dropped by leaving it out.
 - **Protected inputs:** the files whose change changes what Proctor checks: everything under the folder holding `proctor.yaml` (`proctor/` by default), `.github/`, `.gitattributes`, `.gitmodules`, `.lfsconfig`, CODEOWNERS, and any `protected_paths`. CODEOWNERS makes a person approve each change to them; Proctor finds and lists the changes, and approves nothing.
 - **Weakening:** a protected change after which the checks catch less, such as a removed assertion, an added waiver, a longer wait or a step moved into setup. `proctor diff` lists weakenings first, and lists every added step with what it asserts. See [`proctor diff`](reference/diff.md).
 - **Change kind:** what a pull request claims it is (`refactor`, `docs`, `fix` or `feature`). A claim can add a failure, never remove one. See [Change kind](guides/ci-github.md#change-kind).
@@ -34,7 +34,7 @@ Proctor's words, and the model behind its checks. Each term links to the page th
 
 ## Modes
 
-- **Local mode:** for development. `proctor run --binding FILE` runs the working tree's specifications against an application you started, and its result is never authoritative.
+- **Local mode:** for development. `proctor run --binding FILE` runs the working tree's specifications against an application you started, or `proctor run` starts it with the scripts under `environment`, on one or several **instances**, copies of the environment that each instance's number keeps apart (see [Parallel instances](guides/parallel-instances.md)). Its result is never authoritative.
 - **Authoritative mode:** for the trusted CI job. `proctor run --authoritative` reads every protected input from the tested commit, compares it with the base, verifies the job's identity, and refuses to run while any of its checks fails. See [Authoritative mode](guides/ci-github.md) and the [Security model](security-model.md).
 
 ## Evidence beyond assertions

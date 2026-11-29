@@ -1,0 +1,14 @@
+version: 2
+suite: envfile
+scenarios:
+  - id: E-001
+    name: the driver gets the variable from the env file
+    steps:
+      - id: same
+        do: cli.run
+        with: { command: same }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "same\n" } }
+      - id: show
+        do: cli.run
+        with: { command: show }
+        expect: { equal: { $.exit_code: 0 }, matches: { $.stdout_text: "(?s).+" } }

@@ -1,0 +1,29 @@
+version: 2
+project: diffmut-mutate
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        labels:
+          program: sh
+          args: [-c, "cat proctor/environments/selfcheck/diffmut-app/labels.txt"]
+          kind: observe
+          targets: [labels]
+        find-gamma:
+          program: sh
+          args: [-c, "grep -qx gamma proctor/environments/selfcheck/diffmut-app/labels.txt"]
+          kind: act
+          targets: [labels]
+        word:
+          program: sh
+          args: [-c, 'printf %s "$WORD"']
+          kind: observe
+          targets: [word]
+          env: [WORD]
+mutation:
+  mutants: mutants.yaml
+  up: env/up.sh
+  down: env/down.sh
+  binding: /tmp/diffmut-mutate-${instance.name}/binding.yaml

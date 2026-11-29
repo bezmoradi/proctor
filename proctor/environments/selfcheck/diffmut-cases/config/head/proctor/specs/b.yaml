@@ -1,0 +1,10 @@
+version: 2
+suite: b
+scenarios:
+  - id: X-002
+    name: b
+    steps:
+      - id: check
+        do: shell.run
+        with: { command: check }
+        expect: { equal: { $.exit_code: 0 } }

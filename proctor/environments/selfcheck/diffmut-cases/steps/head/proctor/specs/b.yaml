@@ -1,0 +1,18 @@
+version: 2
+suite: b
+scenarios:
+  - id: E-001
+    name: stays as it was
+    steps:
+      - id: check
+        do: cli.run
+        with: { command: x }
+        expect: { equal: { $.exit_code: 0 } }
+
+  - id: D-018
+    name: moves to another file and loses an assertion
+    steps:
+      - id: check
+        do: cli.run
+        with: { command: x }
+        expect: { equal: { $.exit_code: 0 } }

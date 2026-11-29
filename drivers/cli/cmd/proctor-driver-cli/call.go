@@ -17,8 +17,10 @@ import (
 )
 
 const (
-	defaultDeadline = 10 * time.Second
-	excerptBytes    = 1 << 10
+	defaultDeadline     = 10 * time.Second
+	excerptBytes        = 1 << 10
+	requestExcerptBytes = 4 << 10
+	answerBudget        = 14 << 20
 )
 
 type callArgs struct {
@@ -109,6 +111,19 @@ func (d *driver) environ(c *command) []string {
 func (o outcome) fact(name string) map[string]any {
 	stdout, stdoutCut := keep(o.stdout, o.stdoutTotal)
 	stderr, stderrCut := keep(o.stderr, o.stderrTotal)
+	var stdoutJSON any
+	hasJSON := false
+	if !stdoutCut {
+		stdoutJSON, hasJSON = oneJSON(o.stdout)
+	}
+	room := answerBudget - jsonSize(stdout)
+	if hasJSON {
+		room -= jsonSize(stdoutJSON)
+	}
+	stderrFitted := jsonSize(stderr) > room
+	if stderrFitted {
+		stderr, stderrCut = fitJSON(stderr, room), true
+	}
 	fact := map[string]any{
 		"command":          name,
 		"exit_code":        o.exitCode,
@@ -124,18 +139,51 @@ func (o outcome) fact(name string) map[string]any {
 	if stdoutCut {
 		why = append(why, fmt.Sprintf("stdout wrote %d bytes, past the %d kept", o.stdoutTotal, streamLimit))
 	}
-	if stderrCut {
+	switch {
+	case stderrFitted:
+		why = append(why, fmt.Sprintf("stderr wrote %d bytes, of which only the first %d are kept, since JSON escaping would make the answer larger than the driver protocol's %d-byte message", o.stderrTotal, len(stderr), protocol.MaxMessage))
+	case stderrCut:
 		why = append(why, fmt.Sprintf("stderr wrote %d bytes, past the %d kept", o.stderrTotal, streamLimit))
 	}
 	if len(why) > 0 {
 		fact["overflow_reason"] = strings.Join(why, "; ")
 	}
-	if !stdoutCut {
-		if v, ok := oneJSON(o.stdout); ok {
-			fact["stdout_json"] = v
-		}
+	if hasJSON {
+		fact["stdout_json"] = stdoutJSON
 	}
 	return fact
+}
+
+func jsonSize(v any) int {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return answerBudget + 1
+	}
+	return len(b)
+}
+
+func fitJSON(s string, room int) string {
+	used := len(`""`)
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if used += escapedSize(r, size); used > room {
+			return s[:i]
+		}
+		i += size
+	}
+	return s
+}
+
+func escapedSize(r rune, size int) int {
+	switch {
+	case r == utf8.RuneError && size == 1:
+		return 6
+	case r == '\n', r == '\r', r == '\t', r == '"', r == '\\':
+		return 2
+	case r < 0x20, r == '<', r == '>', r == '&', r == '\u2028', r == '\u2029':
+		return 6
+	}
+	return size
 }
 
 func keep(b []byte, total int64) (string, bool) {
@@ -183,7 +231,15 @@ func requestExcerpt(argv []string, dir string, stdin *string) string {
 	for i, a := range argv {
 		quoted[i] = strconv.Quote(a)
 	}
-	s := fmt.Sprintf("exec [%s] in %s", strings.Join(quoted, " "), dir)
+	args := strings.Join(quoted, " ")
+	if len(args) > requestExcerptBytes {
+		n := requestExcerptBytes
+		for n > 0 && !utf8.RuneStart(args[n]) {
+			n--
+		}
+		args = fmt.Sprintf("%s… [%d more bytes]", args[:n], len(args)-n)
+	}
+	s := fmt.Sprintf("exec [%s] in %s", args, dir)
 	if stdin != nil {
 		s += fmt.Sprintf(" with %d bytes on stdin", len(*stdin))
 	}

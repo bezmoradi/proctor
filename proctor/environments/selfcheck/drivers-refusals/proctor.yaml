@@ -1,0 +1,67 @@
+version: 2
+project: drivers-refusals
+manifest: manifest.yaml
+identities:
+  alice: { type: bearer }
+secrets: [key]
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        count:
+          program: sh
+          args: [-c, "echo 1"]
+          kind: observe
+          targets: [things]
+        wipe:
+          program: sh
+          args: [-c, "true"]
+          kind: act
+          targets: [things]
+          destructive: true
+          extra_args: 1
+        unused:
+          program: sh
+          args: [-c, "echo unused"]
+          kind: observe
+  http:
+    official: http
+    policy:
+      reads:
+        - { method: POST, path: /api/search }
+      destructive:
+        - { method: POST, path: /api/remove }
+        - { method: POST, path: /api/unused }
+  web:
+    official: browser
+  ws:
+    official: ws
+  db:
+    official: postgres
+    policy:
+      connections:
+        app: { schemas: [public], objects: [things] }
+  ddb:
+    official: dynamodb
+    policy:
+      tables: { things: things-table }
+  sqs:
+    official: sqs
+    policy:
+      queues: { jobs: jobs-queue }
+  mail:
+    official: ses
+  pay:
+    official: stub
+  otel:
+    official: otel
+  docker:
+    official: docker
+    policy:
+      scope:
+        - { label: com.docker.compose.project, value: drivers-refusals }
+  redis:
+    official: redis
+    policy:
+      keys: ["session:*", "unused:*"]

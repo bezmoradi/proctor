@@ -1,0 +1,186 @@
+version: 2
+suite: drivers
+scenarios:
+  - id: DRV-001
+    name: validate sees the http driver describe a POST and a DELETE as acts, a fixed DELETE and a declared destructive POST as destructive, a 401 read as no state check and a declared POST read as a read, and refuses an unused policy entry
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: drivers-validate-refusals }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3 }
+          matches:
+            $.stdout_text: "(?s).*EXE-07 +[^\\n]*scenario H-001 step create acts, but no later step of the scenario checks the state it changed.*EXE-07 +[^\\n]*scenario H-002 step create acts, but no later step of the scenario checks the state it changed[^\\n]*not counted: step refused expects an outcome its driver doesn't count as reading state.*EXE-09 +[^\\n]*scenario H-003 step delete acts destructively on a fixed target \\(http\\.request /api/things/fixed\\).*EXE-09 +[^\\n]*scenario H-004 step remove acts destructively on a fixed target \\(http\\.request /api/remove \\{\"id\":\"fixed\"\\}\\).*EXE-07 +[^\\n]*scenario H-005 step search: no_state_check is only for steps that act.*HTTP-12 +[^\\n]*proctor/environments/selfcheck/drivers-refusals/proctor\\.yaml: drivers\\.http\\.policy: destructive POST /api/unused: no step of the listed specifications uses this entry.*"
+
+  - id: DRV-002
+    name: validate sees the cli driver refuse a step without an exit code, an observe that asserts only it, an observe in setup, a secret in an argument and an unused command, and describe a destructive act on a fixed target
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: drivers-validate-refusals }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3 }
+          matches:
+            $.stdout_text: "(?s).*CLI-05 +[^\\n]*scenario C-001 steps\\[0\\] \\(no-exit-code\\): \\$\\.expect\\.equal: expect\\.equal\\[\"\\$\\.exit_code\"\\] is required.*EXE-03 +[^\\n]*scenario C-001 steps\\[1\\] \\(exit-code-only\\): \\$\\.expect: an observe command must assert something besides its exit code.*EXE-09 +[^\\n]*scenario C-002 step wipe acts destructively on a fixed target \\(cli\\.run things/fixed\\).*FIX-03 +[^\\n]*scenario C-003 setup\\[0\\] \\(counted\\): \\$\\.do: command count observes, so it's a verification step.*CLI-03 +[^\\n]*scenario C-003 steps\\[0\\] \\(wipe\\): \\$\\.with\\.args\\[0\\]: \\$\\{secret\\.key\\} can't be passed to a command.*CLI-01 +[^\\n]*proctor/environments/selfcheck/drivers-refusals/proctor\\.yaml: drivers\\.cli\\.policy: commands\\.unused: no step of the listed specifications uses this entry.*"
+
+  - id: DRV-003
+    name: validate sees the browser driver describe a click as an act its page read doesn't check, and open and fill as changing nothing on the server
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: drivers-validate-refusals }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3 }
+          matches:
+            $.stdout_text: "(?s).*EXE-07 +[^\\n]*scenario B-001 step submit acts, but no later step of the scenario checks the state it changed[^\\n]*not counted: step thanks expects an outcome its driver doesn't count as reading state.*EXE-07 +[^\\n]*scenario B-002 step open: no_state_check waives a state check, but driver web says web\\.open changes no state, so the step needs none; remove the waiver.*EXE-07 +[^\\n]*scenario B-002 step name: no_state_check waives a state check, but driver web says web\\.fill changes no state, so the step needs none; remove the waiver.*"
+
+  - id: DRV-004
+    name: validate refuses eventually with only none or a zero length on every read a driver says accumulates (TIME-14)
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: drivers-validate-refusals }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3 }
+          matches:
+            $.stdout_text: "(?s).*TIME-14 +[^\\n]*scenario T-001 steps\\[1\\] \\(frames\\): eventually: http\\.frames reports what has arrived so far.*TIME-14 +[^\\n]*scenario T-001 steps\\[3\\] \\(messages\\): eventually: ws\\.messages reports what has arrived so far.*TIME-14 +[^\\n]*scenario T-001 steps\\[5\\] \\(page-read\\): eventually: web\\.page reports what has arrived so far.*TIME-14 +[^\\n]*scenario T-001 steps\\[6\\] \\(sent\\): eventually: mail\\.sent reports what has arrived so far.*TIME-14 +[^\\n]*scenario T-001 steps\\[7\\] \\(received\\): eventually: pay\\.received reports what has arrived so far.*TIME-14 +[^\\n]*scenario T-001 steps\\[8\\] \\(spans\\): eventually: otel\\.spans reports what has arrived so far.*TIME-14 +[^\\n]*scenario T-001 steps\\[9\\] \\(logs\\): eventually: otel\\.logs reports what has arrived so far.*"
+
+  - id: DRV-005
+    name: validate refuses every store, telemetry, fake and Docker read in setup (FIX-03), dynamodb and sqs included
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: drivers-validate-refusals }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3 }
+          matches:
+            $.stdout_text: "(?s).*FIX-03 +[^\\n]*S-001 setup\\[0\\] \\(rows\\): \\$\\.do: database checks are verification steps.*FIX-03 +[^\\n]*S-001 setup\\[1\\] \\(ddb-get\\): \\$\\.do: reading DynamoDB is a verification step.*FIX-03 +[^\\n]*S-001 setup\\[2\\] \\(ddb-query\\): \\$\\.do: reading DynamoDB is a verification step.*FIX-03 +[^\\n]*S-001 setup\\[3\\] \\(sqs-peek\\): \\$\\.do: reading a queue is a verification step.*FIX-03 +[^\\n]*S-001 setup\\[4\\] \\(sqs-depth\\): \\$\\.do: reading a queue is a verification step.*FIX-03 +[^\\n]*S-001 setup\\[5\\] \\(mail\\): \\$\\.do: reading sent emails is a verification step.*FIX-03 +[^\\n]*S-001 setup\\[6\\] \\(pay\\): \\$\\.do: reading the sim's request log is a verification step.*FIX-03 +[^\\n]*S-001 setup\\[7\\] \\(spans\\): \\$\\.do: reading telemetry is a verification step.*FIX-03 +[^\\n]*S-001 setup\\[8\\] \\(docker\\): \\$\\.do: reading Docker is a verification step.*FIX-03 +[^\\n]*S-001 setup\\[9\\] \\(redis\\): \\$\\.do: reading Redis is a verification step.*"
+
+  - id: DRV-006
+    name: validate sees each driver refuse unscoped reads, writes without a later read and arguments it can't run
+    steps:
+      - id: scoping
+        do: cli.run
+        with: { command: drivers-validate-refusals }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3 }
+          matches:
+            $.stdout_text: "(?s).*OTEL-01 +[^\\n]*scenario O-001 steps\\[0\\] \\(by-service\\): \\$\\.with: otel\\.logs reads every record the receiver holds.*OTEL-01 +[^\\n]*scenario O-001 steps\\[1\\] \\(by-identity\\): \\$\\.with: otel\\.spans reads every record the receiver holds.*REDIS-03 +[^\\n]*scenario R-001 steps\\[0\\] \\(outside\\): \\$\\.with\\.key: key \"\\*\\$\\{run\\.id\\}\" isn't inside the policy's key patterns.*REDIS-02 +[^\\n]*scenario R-001 steps\\[1\\] \\(unscoped\\): \\$\\.with\\.match: redis\\.keys lists every key that matches.*REDIS-03 +[^\\n]*proctor/environments/selfcheck/drivers-refusals/proctor\\.yaml: drivers\\.redis\\.policy: keys: unused:\\*: no step of the listed specifications uses this entry.*"
+      - id: writes
+        do: cli.run
+        with: { command: drivers-validate-refusals }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3 }
+          matches:
+            $.stdout_text: "(?s).*EXE-07 +[^\\n]*scenario A-001 step put acts, but no later step of the scenario checks the state it changed.*EXE-07 +[^\\n]*scenario A-001 step send acts, but no later step of the scenario checks the state it changed.*EXE-07 +[^\\n]*scenario A-001 step fault acts, but no later step of the scenario checks the state it changed.*"
+      - id: arguments
+        do: cli.run
+        with: { command: drivers-validate-refusals }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3 }
+          matches:
+            $.stdout_text: "(?s).*STUB-01 +[^\\n]*scenario A-002 steps\\[0\\] \\(stub-both\\): \\$\\.with: reset: true closes the connection without an answer.*DKR-03 +[^\\n]*scenario A-002 steps\\[2\\] \\(docker-no-name\\): \\$\\.with\\.name: name is required.*DB-01 +[^\\n]*scenario A-002 steps\\[3\\] \\(db-ref\\): \\$\\.with\\.query: query can't contain \\$\\{\\.\\.\\.\\}.*DDB-01 +[^\\n]*scenario A-002 steps\\[4\\] \\(ddb-alias\\): \\$\\.with\\.table: table \"nothing\" is not an alias.*SQS-01 +[^\\n]*scenario A-002 steps\\[5\\] \\(sqs-alias\\): \\$\\.with\\.queue: queue \"nothing\" is not declared.*WS-02 +[^\\n]*scenario A-002 steps\\[7\\] \\(ws-both\\): \\$\\.with: send needs exactly one of json and text.*BROWSER-01 +[^\\n]*scenario A-002 steps\\[9\\] \\(web-open\\): \\$\\.with\\.path: path \"/a b\" contains a space or control character.*"
+
+  - id: DRV-007
+    name: "validate starts every official driver and accepts the counterparts of those refusals: a 404 read, a DELETE scoped to the run, a guarded fixed target, a declared POST read and a GET the policy says shows a write, and open and fill without a state check"
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: drivers-validate-accepted }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          contains:
+            $.stdout_text: "RESULT: PASSED"
+          matches:
+            $.stdout_text: "(?s).*Drivers:\n  cli +proctor-driver-cli [^\\n]* official [^\\n]*\\n  db +proctor-driver-postgres [^\\n]* official [^\\n]*\\n  ddb +proctor-driver-dynamodb [^\\n]* official [^\\n]*\\n  docker +proctor-driver-docker [^\\n]* official [^\\n]*\\n  http +proctor-driver-http [^\\n]* official [^\\n]*\\n  mail +proctor-driver-ses [^\\n]* official [^\\n]*\\n  otel +proctor-driver-otel [^\\n]* official [^\\n]*\\n  pay +proctor-driver-stub [^\\n]* official [^\\n]*\\n  redis +proctor-driver-redis [^\\n]* official [^\\n]*\\n  sqs +proctor-driver-sqs [^\\n]* official [^\\n]*\\n  web +proctor-driver-browser [^\\n]* official [^\\n]*\\n  ws +proctor-driver-ws [^\\n]* official [^\\n]*\\nSpecifications: .*"
+
+  - id: DRV-008
+    name: validate shows the http, docker, sqs and browser drivers refusing a bad policy
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: drivers-validate-policies }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3 }
+          matches:
+            $.stdout_text: "(?s).*INVALID   driver docker: configure was refused: invalid_request: policy: scope\\[0\\]: value \"p-\\$\\{run\\.id\\}\" can't hold \\$\\{\\.\\.\\.\\}; the scope is fixed in proctor\\.yaml \\(DKR-01\\)\\n.*INVALID   driver http: configure was refused: invalid_request: policy: reads\\[0\\]: method \"DELETE\": only POST requests can be declared reads[^\\n]*; policy: destructive\\[0\\]: POST /api/remove is also in reads; a request can't both observe and destroy \\(HTTP-11\\)\\n.*INVALID   driver sqs: configure was refused: invalid_request: policy: peek_hold\\[0\\]: queue jobs \\(jobs\\.fifo\\) is a FIFO queue[^\\n]*\\(SQS-03\\)\\n.*INVALID   driver web: configure was refused: invalid_request: policy: origins\\[1\\] \"https://cdn\\.example\\.com\" is listed twice \\(BROWSER-06\\)\\n.*"
+
+  - id: DRV-009
+    name: run refuses an observe command whose program, bare argument or file after = in an option is in the unprotected tree, and accepts a flag and a protected file (CLI-04)
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: drivers-run-located }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3 }
+          contains:
+            $.stdout_text: "Nothing was sent to the application."
+          matches:
+            $.stdout_text: "(?s).*INVALID   driver cli: configure was refused: invalid_request: policy: commands\\.bare: argument 1 \\(scripts/build\\.sh\\) is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\); policy: commands\\.long: argument 1 \\(--file=scripts/build\\.sh\\) \\(scripts/build\\.sh\\) is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\); policy: commands\\.program: program scripts/build\\.sh is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\); policy: commands\\.short: argument 1 \\(-f=scripts/build\\.sh\\) \\(scripts/build\\.sh\\) is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\)\n.*"
+
+  - id: DRV-010
+    name: a run on the loopback simulators fails a read that finds a secret in telemetry, judges overflow on the otel, stub and cli facts, keeps credentials and cookies out of the report, reports a cli timeout as -1, checks a file named after = before running, sends a saved value with a slash as one path segment, and ends eventually at the first driver error
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: drivers-run-judged }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: "failed"
+            "$.stdout_json.scenarios[0].id": "J-001"
+            "$.stdout_json.scenarios[0].steps[0].result": "PASS"
+            "$.stdout_json.scenarios[0].steps[1].result": "FAIL"
+            "$.stdout_json.scenarios[0].steps[1].reason": "secret_in_telemetry"
+            "$.stdout_json.scenarios[0].steps[1].assertions[0].target": "$.spans[0].attributes.token"
+            "$.stdout_json.scenarios[0].steps[1].assertions[0].actual": "[redacted]"
+            "$.stdout_json.scenarios[1].id": "J-002"
+            "$.stdout_json.scenarios[1].steps[0].result": "PASS"
+            "$.stdout_json.scenarios[1].steps[1].result": "FAIL"
+            "$.stdout_json.scenarios[2].id": "J-003"
+            "$.stdout_json.scenarios[2].steps[1].result": "PASS"
+            "$.stdout_json.scenarios[2].steps[1].assertions[1].target": "$.headers.set-cookie[0]"
+            "$.stdout_json.scenarios[2].steps[1].assertions[1].actual": "[redacted]"
+            "$.stdout_json.scenarios[2].steps[2].result": "PASS"
+            "$.stdout_json.scenarios[2].steps[3].result": "PASS"
+            "$.stdout_json.scenarios[2].steps[4].result": "FAIL"
+            "$.stdout_json.scenarios[3].id": "J-004"
+            "$.stdout_json.scenarios[3].steps[0].result": "PASS"
+            "$.stdout_json.scenarios[3].steps[0].assertions[1].actual": "[redacted]\n"
+            "$.stdout_json.scenarios[3].steps[0].evidence.response_excerpt": "stdout [redacted]\n\nstderr "
+            "$.stdout_json.scenarios[3].steps[1].result": "PASS"
+            "$.stdout_json.scenarios[3].steps[2].result": "FAIL"
+            "$.stdout_json.scenarios[3].steps[3].result": "PASS"
+            "$.stdout_json.scenarios[3].steps[4].result": "PASS"
+            "$.stdout_json.scenarios[3].steps[5].result": "ERROR"
+            "$.stdout_json.scenarios[3].steps[5].cause": "invalid_request"
+            "$.stdout_json.scenarios[2].steps[4].assertions[0].kind": "any"
+            "$.stdout_json.scenarios[2].steps[4].assertions[0].result": "PASS"
+            "$.stdout_json.scenarios[4].id": "J-005"
+            "$.stdout_json.scenarios[4].result": "PASS"
+            "$.stdout_json.scenarios[5].id": "J-006"
+            "$.stdout_json.scenarios[5].steps[0].result": "ERROR"
+            "$.stdout_json.scenarios[5].steps[0].cause": "invalid_request"
+          contains:
+            "$.stdout_json.scenarios[0].steps[0].evidence.request_excerpt": "{\"key\":\"token\",\"value\":{\"stringValue\":\"[redacted]\"}}"
+            "$.stdout_json.scenarios[0].steps[1].message": "secret \"leak\" is in the telemetry at $.spans[0].attributes.token (shown as [redacted])"
+            "$.stdout_json.scenarios[1].steps[1].assertions[0].message": "the driver left records out of $.spans (overflow: true; the receiver refused 1 requests"
+            "$.stdout_json.scenarios[2].steps[1].evidence.response_excerpt": "Set-Cookie: [hidden]"
+            "$.stdout_json.scenarios[5].steps[0].message": "STUB-02"
+            "$.stdout_json.scenarios[2].steps[4].assertions[1].message": "the driver left records out of $.requests (overflow: true; the body of request 2 was cut at 64 KiB"
+            "$.stdout_json.scenarios[3].steps[2].assertions[1].message": "$.stdout_text was cut at 1048576 bytes (stdout_truncated: true)"
+            "$.stdout_json.scenarios[3].steps[5].message": "command cat: argument 1 (--file=scripts/build.sh) (scripts/build.sh) is in the repository's unprotected tree"
+          matches: { "$.stdout_json.scenarios[5].steps[0].duration_ms": "^([0-9]{1,3}|[1-3][0-9]{3})(\\.[0-9]+)?$" }
+          length: { $.stdout_json.scenarios: 6 }

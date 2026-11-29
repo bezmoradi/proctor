@@ -1,0 +1,4 @@
+version: 2
+project: validation-requires
+manifest: manifest.yaml
+requires: { proctor: "0.5" }

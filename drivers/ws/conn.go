@@ -2,6 +2,7 @@ package ws
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"sync"
@@ -15,6 +16,25 @@ type frame struct {
 	text    string
 	json    any
 	hasJSON bool
+}
+
+func (f frame) fact() map[string]any {
+	if f.binary {
+		return map[string]any{"type": "binary"}
+	}
+	m := map[string]any{"type": "text", "text": f.text}
+	if f.hasJSON {
+		m["json"] = f.json
+	}
+	return m
+}
+
+func (f frame) size() int {
+	b, err := json.Marshal(f.fact())
+	if err != nil {
+		return maxKept + 1
+	}
+	return len(b) + 1
 }
 
 type socket struct {
@@ -57,7 +77,7 @@ func (s *socket) read(ctx context.Context) {
 			return
 		}
 		s.mu.Lock()
-		room := maxBytes - s.bytes
+		room := maxKept - s.bytes
 		full := s.overflow || len(s.frames) >= maxFrames
 		s.mu.Unlock()
 		if full {
@@ -73,17 +93,23 @@ func (s *socket) read(ctx context.Context) {
 			s.finish(err)
 			return
 		}
-		s.mu.Lock()
-		if full {
-			s.overflow = true
-		} else {
-			f := frame{binary: typ == websocket.MessageBinary}
+		var f frame
+		size := 0
+		if !full {
+			f = frame{binary: typ == websocket.MessageBinary}
 			if !f.binary {
 				f.text = string(b)
 				f.json, f.hasJSON = parseJSON(b)
 			}
+			size = max(len(b), f.size())
+			full = size > room
+		}
+		s.mu.Lock()
+		if full {
+			s.overflow = true
+		} else {
 			s.frames = append(s.frames, f)
-			s.bytes += len(b)
+			s.bytes += size
 		}
 		s.mu.Unlock()
 	}

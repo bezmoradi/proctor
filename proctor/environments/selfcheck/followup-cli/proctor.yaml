@@ -1,0 +1,12 @@
+version: 2
+project: followup-cli
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        escaped:
+          program: sh
+          args: [-c, "printf '\"'; head -c 1048574 /dev/zero | tr '\\000' '<'; printf '\"'; head -c 1048576 /dev/zero | tr '\\000' '<' >&2"]
+          kind: observe

@@ -1,0 +1,12 @@
+version: 2
+suite: extra
+scenarios:
+  - id: L-002
+    name: the labels hold beta, though the manifest doesn't list this file
+    steps:
+      - id: read
+        do: cli.run
+        with: { command: labels }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "beta\n" }

@@ -1,0 +1,60 @@
+version: 2
+project: diffmut-config
+manifest: manifest.yaml
+dimensions: dimensions.yaml
+drivers:
+  web:
+    official: http
+    policy:
+      destructive: [{ method: POST, path: /api/reset }]
+      max_body_bytes: 1024
+  api: { official: http }
+  box:
+    official: docker
+    policy:
+      scope: [{ label: app, value: diffmut }, { label: tier, value: web }]
+  tool:
+    program: proctor/drivers/tool/bin/proctor-driver-tool
+    sha256:
+      linux/amd64: e1deb7432511a553936c60487a082207c1932333b67957d249dc615b190bc82e
+      darwin/arm64: f1bb49e5b012d839990d575d807a53c6d3c4588d5d9d5452728b654eb5f7a9c5
+    operations: { write: act, read: observe, peek: observe }
+  swap: { official: http }
+  shell:
+    official: cli
+    policy:
+      commands:
+        check: { program: sh, args: [-c, "true"], kind: observe }
+identities:
+  alice: { type: bearer, variants: [expired] }
+time_limits: { max_window: 1m, max_samples: 100, min_interval: 1s, max_call: 10s }
+redaction:
+  json_paths: [$.body.token, "$['a'].b", $.c.d]
+  headers: [X-Secret, Authorization]
+identity_check: { driver: web, path: /me, user_id: $.id }
+app_logs:
+  levels: [ERROR, FATAL, WARN]
+  level_field: level
+  flush_wait: 1s
+  level_numbers: { "50": ERROR, "60": FATAL }
+  approved:
+    fields: [msg, user]
+    scrub: [{ name: id, pattern: "[0-9]+" }]
+transcripts:
+  scrub: [{ name: date, path: $.headers.date }]
+environment: { up: env/up.sh, down: env/down.sh }
+mutation:
+  mutants: mutants.yaml
+  up: env/mutant-up.sh
+  down: env/mutant-down.sh
+  binding: /tmp/diffmut-config/binding.yaml
+invariants:
+  - id: gone
+    do: shell.run
+    with: { command: check }
+    expect: { equal: { $.exit_code: 0 } }
+  - id: slower
+    do: shell.run
+    with: { command: check }
+    expect: { equal: { $.exit_code: 0 } }
+    eventually: { within: 5s }

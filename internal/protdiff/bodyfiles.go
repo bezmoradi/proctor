@@ -18,7 +18,7 @@ const (
 )
 
 type bodyFileSide struct {
-	repo *gitrepo.Repo
+	repo Source
 	tree map[string]gitrepo.Entry
 	cfg  *model.Config
 	root string

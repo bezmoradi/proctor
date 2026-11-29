@@ -1,0 +1,18 @@
+{
+  "result": "passed",
+  "exit_code": 0,
+  "mode": "local",
+  "command": "mutate",
+  "provenance": { "proctor_version": "0.6.0", "repository": "/diffmut-html-nowhere", "config": "proctor/proctor.yaml", "mutants": "proctor/mutants.yaml" },
+  "baseline": { "id": "baseline", "verdict": "passed", "failed_scenarios": [], "duration_ms": 1 },
+  "mutants": [
+    {
+      "id": "M-01",
+      "verdict": "survived",
+      "edits": [{ "file": "app/x.txt", "find": "a", "replace": "b" }],
+      "failed_scenarios": [],
+      "duration_ms": 1
+    }
+  ],
+  "counts": { "killed": 1 }
+}

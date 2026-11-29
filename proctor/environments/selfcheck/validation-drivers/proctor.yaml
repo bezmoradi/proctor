@@ -1,0 +1,38 @@
+version: 2
+project: validation-drivers
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        ok:
+          program: sh
+          args: [-c, "echo ok"]
+          kind: observe
+          targets: [checks]
+  outside:
+    program: nowhere/proctor-driver-outside
+    sha256: { linux/amd64: 0000000000000000000000000000000000000000000000000000000000000000 }
+    operations: { read: observe }
+  both:
+    official: cli
+    program: proctor/environments/selfcheck/validation-drivers/drivers/proctor-driver-both
+  neither:
+    policy: {}
+  badname:
+    program: proctor/environments/selfcheck/validation-drivers/drivers/driver-badname
+    sha256: { linux/amd64: 0000000000000000000000000000000000000000000000000000000000000000 }
+    operations: { read: observe }
+  pinned:
+    official: cli
+    sha256: { linux/amd64: 0000000000000000000000000000000000000000000000000000000000000000 }
+  logs:
+    official: logs
+  itself:
+    official: cli
+    policy_from: itself
+  orphan:
+    official: cli
+    policy_from: nosuch
+invariants: []

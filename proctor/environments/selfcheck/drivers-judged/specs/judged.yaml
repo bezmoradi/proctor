@@ -1,0 +1,132 @@
+version: 2
+suite: judged
+scenarios:
+  - id: J-001
+    name: a credential the application leaks into a span fails the read, and the report shows it only as redacted
+    steps:
+      - id: export
+        do: otlp.request
+        with:
+          method: POST
+          path: /v1/traces
+          headers: { Content-Type: application/json }
+          body:
+            resourceSpans:
+              - resource: { attributes: [{ key: service.name, value: { stringValue: shop } }] }
+                scopeSpans:
+                  - spans:
+                      - traceId: 5b8efff798038103d269b633813fc60c
+                        spanId: eee19b7ec3c1b174
+                        name: checkout
+                        kind: 2
+                        startTimeUnixNano: "1700000000000000000"
+                        endTimeUnixNano: "1700000000100000000"
+                        attributes: [{ key: token, value: { stringValue: "${secret.leak}" } }]
+        expect: { equal: { $.status: 200, "$.headers.content-type[0]": application/json } }
+      - id: spans
+        do: otel.spans
+        with: { trace_id: 5b8efff798038103d269b633813fc60c }
+        eventually: { within: 5s, every: 100ms }
+        expect: { length: { $.traces: 1 } }
+
+  - id: J-002
+    name: a request the receiver refused overflows every later read, so none fails
+    steps:
+      - id: refused
+        do: otlp.request
+        with: { method: POST, path: /v1/traces, headers: { Content-Type: text/plain }, body_text: spans }
+        expect: { equal: { $.status: 415 } }
+      - id: none
+        do: otel.spans
+        with: { trace_id: 6b8efff798038103d269b633813fc60c }
+        expect: { none: { $.spans: { name: checkout } } }
+
+  - id: J-003
+    name: the http driver redacts set-cookie, the sim redacts a vendor key, and a body cut at 64 KiB overflows the request log
+    steps:
+      - id: mark
+        do: vendor.received
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: login
+        do: app.request
+        with: { method: POST, path: /login, headers: { X-Api-Key: fixture }, body: { user: proctor } }
+        expect: { equal: { $.status: 200, $.body.ok: true, "$.headers.set-cookie[0]": "vendor-session=sim-token; Path=/; HttpOnly" } }
+      - id: logged-in
+        do: vendor.received
+        with: { route: login, after: "${mark}" }
+        expect:
+          equal: { $.count: 1, "$.requests[0].headers['x-api-key'][0]": "[redacted]" }
+      - id: upload
+        do: app.request
+        with: { method: POST, path: /upload, headers: { Content-Type: application/octet-stream }, body_fill: { bytes: 70000, pattern: x } }
+        expect: { equal: { $.status: 200, $.body.stored: true } }
+      - id: uploaded
+        do: vendor.received
+        with: { route: upload, after: "${mark}" }
+        expect:
+          any: { $.requests: { body_bytes: 70000, body_truncated: true } }
+          none: { $.requests: { status: 500 } }
+
+  - id: J-004
+    name: a cli command's credential is scrubbed from the report, its output past 1 MiB overflows, a timeout stops it, and a file named after = is checked
+    steps:
+      - id: token
+        do: cli.run
+        with: { command: token }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "drivers-token-[0-9a-f]{32}\n" }
+      - id: big
+        do: cli.run
+        with: { command: big }
+        expect:
+          equal: { $.exit_code: 0, $.overflow: true, $.stdout_truncated: true }
+      - id: big-end
+        do: cli.run
+        with: { command: big }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: end }
+      - id: hang
+        do: cli.run
+        with: { command: hang }
+        expect: { equal: { $.exit_code: -1, $.timed_out: true, $.stdout_text: "" } }
+      - id: flag
+        do: cli.run
+        with: { command: cat, args: [-u], stdin: "in\n" }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "in\n" } }
+      - id: option-file
+        do: cli.run
+        with: { command: cat, args: [--file=scripts/build.sh] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "" } }
+
+  - id: J-005
+    name: a saved value with a slash is sent as one path segment
+    steps:
+      - id: mark
+        do: vendor.received
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: value
+        do: cli.run
+        with: { command: slash }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: a/b } }
+        save: { item: $.stdout_text }
+      - id: get
+        do: app.request
+        with: { method: GET, path: "/items/${item}" }
+        expect: { equal: { $.status: 404, "$.headers.x-proctor-sim[0]": unmatched } }
+      - id: seen
+        do: vendor.received
+        with: { path: /items/a%2Fb, after: "${mark}" }
+        expect: { equal: { $.count: 1, "$.requests[0].path": /items/a%2Fb } }
+
+  - id: J-006
+    name: a route the sim doesn't have is ERROR STUB-02 at the first sample, not sampled again until within
+    steps:
+      - id: nosuch
+        do: vendor.received
+        with: { route: nosuch }
+        eventually: { within: 5s, every: 100ms }
+        expect: { any: { $.requests: { status: 200 } } }

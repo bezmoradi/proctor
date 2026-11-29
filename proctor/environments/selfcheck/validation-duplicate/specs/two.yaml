@@ -1,0 +1,18 @@
+version: 2
+suite: two
+scenarios:
+  - id: D-002
+    name: has its own id, so its unchecked mark and its fixed note are reported
+    steps:
+      - id: mark
+        do: cli.run
+        with: { command: mark, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: write
+        do: cli.run
+        with: { command: write, args: [fixed-note] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: read
+        do: cli.run
+        with: { command: read }
+        expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: fixed-note } }

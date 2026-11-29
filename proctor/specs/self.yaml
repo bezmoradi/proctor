@@ -119,7 +119,8 @@ scenarios:
         with: { command: validate-requires-missing }
         expect:
           equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "has no feature \"no-such-feature\", which proctor.yaml requires" }
+          contains: { $.stdout_text: "has no feature \"no-such-feature\", which proctor/environments/selfcheck/requires-missing/proctor.yaml requires" }
+          matches: { $.stdout_text: "(?s).*Specifications:  0   Scenarios: 0 .*\nINVALID   INT-22  proctor/environments/selfcheck/requires-missing/proctor\\.yaml: this Proctor \\([^\n]*\n\nRESULT: INVALID .*" }
 
   - id: SELF-010
     name: a used feature that requires.features leaves out is refused
@@ -129,7 +130,7 @@ scenarios:
         with: { command: validate-requires-unlisted }
         expect:
           equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "scenario Q-002 uses cleanup, but requires.features doesn't list it" }
+          contains: { $.stdout_text: "INT-22  proctor/environments/selfcheck/requires-unlisted/proctor.yaml: proctor/environments/selfcheck/requires-unlisted/specs/requires-unlisted.yaml scenario Q-002 uses cleanup, but requires.features doesn't list it" }
 
   - id: SELF-011
     name: validation refuses an invariant that saves or names an undeclared identity, unless_passed outside cleanup, a capture without exactly one group and consistently in cleanup
@@ -171,7 +172,11 @@ scenarios:
             $.stdout_json.scenarios[2].steps[4].result: NOT_RUN
             $.stdout_json.scenarios[2].steps[4].reason: cleanup_not_needed
             $.stdout_json.scenarios[3].result: FAIL
+            $.stdout_json.scenarios[3].first_failure: broken
             $.stdout_json.scenarios[3].steps[3].reason: earlier_step_failed
+            $.stdout_json.scenarios[3].steps[4].id: cleared
+            $.stdout_json.scenarios[3].steps[4].result: FAIL
+            $.stdout_json.scenarios[3].steps[4].after_skipped_act: true
             $.stdout_json.scenarios[3].steps[5].id: clear-fallback
             $.stdout_json.scenarios[3].steps[5].result: PASS
             $.stdout_json.scenarios[4].result: ERROR
@@ -179,7 +184,14 @@ scenarios:
             $.stdout_json.scenarios[4].left_state_behind[0].id: clean
             $.stdout_json.scenarios[5].result: PASS
             $.stdout_json.scenarios[5].dirty_since: R-005
-          absent: [$.stdout_json.dirty_at_start, $.stdout_json.selection]
+          absent:
+            - $.stdout_json.dirty_at_start
+            - $.stdout_json.selection
+            - $.stdout_json.scenarios[0].dirty_since
+            - $.stdout_json.scenarios[1].dirty_since
+            - $.stdout_json.scenarios[2].dirty_since
+            - $.stdout_json.scenarios[3].dirty_since
+            - $.stdout_json.scenarios[4].dirty_since
 
   - id: SELF-013
     name: run --only runs one scenario and reports a partial run, never a pass
@@ -190,6 +202,21 @@ scenarios:
         expect:
           equal: { $.exit_code: 0 }
           contains: { $.stdout_text: "RESULT: PARTIAL (exit 0, local, non-authoritative; 1 of 6 scenarios ran)" }
+      - id: json
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --only, R-001, --json]
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: partial
+            $.stdout_json.selection.only: [R-001]
+            $.stdout_json.selection.selected: 1
+            $.stdout_json.selection.total: 6
+            $.stdout_json.scenarios[0].id: R-001
+            $.stdout_json.scenarios[0].result: PASS
+          length: { $.stdout_json.scenarios: 1 }
 
   - id: SELF-014
     name: run --rerun-failed runs only what didn't pass in a saved report
@@ -235,9 +262,266 @@ scenarios:
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
           contains: { $.stderr_text: "--only and --rerun-failed are for local runs; an authoritative run always runs every listed scenario" }
+      - id: rerun
+        do: cli.run
+        with: { command: commands-run, args: [--authoritative, --rerun-failed, proctor/environments/selfcheck/run/report.json] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "--only and --rerun-failed are for local runs; an authoritative run always runs every listed scenario" }
       - id: report
         do: cli.run
         with: { command: authoritative-without-report }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
           contains: { $.stderr_text: "--report is required with --authoritative (MODE-05)" }
+
+  - id: SELF-018
+    name: proctor version --features lists parallel instances and the cleanup additions
+    steps:
+      - id: features
+        do: cli.run
+        with: { command: features }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_truncated: false }
+          matches:
+            $.stdout_text: "(?ms).*^cleanup\\.expect_one_of$.*^cleanup\\.retry$.*^diff\\.cleanup_outcomes$.*^diff\\.placement$.*^environment$.*^environment\\.prepare$.*^instance\\.values$.*^invariants\\.outside_application$.*^invariants\\.sample_once$.*^manifest\\.groups$.*^manifest\\.place$.*^mutate\\.instance_slot$.*^report\\.scenario_duration$.*^run\\.instances$.*^run\\.timings$.*^run\\.timings_kept$.*"
+
+  - id: SELF-019
+    name: a run on three instances starts each with its own state, even when its up script empties its own folder, keeps a group together, weighs files by their steps, names the share that sets the floor, places files on every instance, stops what an up script left running and reports one run
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: run-instances }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.summary.scenarios: 8
+            $.stdout_json.summary.passed: 8
+            $.stdout_json.instances.runs[0].specifications: [first, a, last]
+            $.stdout_json.instances.runs[1].specifications: [first, c, last]
+            $.stdout_json.instances.runs[2].specifications: [first, b1, b2, last]
+            $.stdout_json.instances.runs[0].up.exit_code: 0
+            $.stdout_json.instances.runs[1].up.exit_code: 0
+            $.stdout_json.instances.runs[2].up.exit_code: 0
+            $.stdout_json.instances.runs[0].down.exit_code: 0
+            $.stdout_json.instances.runs[1].down.exit_code: 0
+            $.stdout_json.instances.runs[2].down.exit_code: 0
+          matches: { "$.stdout_json.instances.runs[0].name": "selfcheck-[0-9]+", "$.stdout_json.scenarios[1].duration_ms": "^[0-9]+(\\.[0-9]+)?$", "$.stdout_json.instances.runs[1].left_running[0]": "sleep \\(pid [0-9]+\\)" }
+          contains: { $.stderr_text: "weights: each scenario's steps, a table's rows sharing one row's, as --timings none asks" }
+          length: { $.stdout_json.scenarios: 12, $.stdout_json.instances.runs: 3, "$.stdout_json.instances.runs[1].left_running": 1 }
+          absent: ["$.stdout_json.instances.runs[0].left_running", "$.stdout_json.instances.runs[2].left_running"]
+      - id: floor
+        do: cli.run
+        with: { command: run-instances }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stderr_text: "floor: the heaviest share, a, weighs 3.0; by the weights alone (step counts, not durations), 3 instance(s) reach it, and more can't finish sooner" }
+
+  - id: SELF-020
+    name: Proctor's own suite declares no environment, so --instances is refused
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: run-instances-here }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "--instances needs environment: { up, down } in proctor/proctor.yaml" }
+
+  - id: SELF-021
+    name: a cleanup act is sent again while it answers busy, and a cleanup step accepts one of several outcomes
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: run-cleanups }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.scenarios[0].steps[1].id: free
+            $.stdout_json.scenarios[0].steps[1].result: PASS
+            $.stdout_json.scenarios[0].steps[1].samples: 3
+            $.stdout_json.scenarios[1].steps[1].id: remove
+            $.stdout_json.scenarios[1].steps[1].result: PASS
+            $.stdout_json.scenarios[1].steps[1].assertions[0].target: $.exit_code
+            $.stdout_json.scenarios[1].steps[1].assertions[0].expected: 1
+            $.stdout_json.scenarios[1].steps[1].assertions[1].target: $.stdout_text
+            $.stdout_json.scenarios[1].steps[1].assertions[1].expected: "gone\n"
+          length: { "$.stdout_json.scenarios[1].steps[1].assertions": 2 }
+
+  - id: SELF-022
+    name: validation refuses missing environment scripts, a malformed instance name, a fixed docker scope with parallel_safe, a docker filter that can never match its scope while accepting one that follows the instance, a split group, retry outside cleanup and a lone expect_one_of
+    steps:
+      - id: scripts
+        do: cli.run
+        with: { command: validate-invalid-instances }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "ENV-01  proctor/environments/selfcheck/invalid-instances/env/missing-up.sh: the environment script named in" }
+      - id: down
+        do: cli.run
+        with: { command: validate-invalid-instances }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "ENV-01  proctor/environments/selfcheck/invalid-instances/env/missing-down.sh: the environment script named in" }
+      - id: name
+        do: cli.run
+        with: { command: validate-invalid-instances }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "ENV-01  proctor/environments/selfcheck/invalid-instances/proctor.yaml: environment.name \"Bad--Name\" must be 1 to 40 lower-case letters" }
+      - id: scope
+        do: cli.run
+        with: { command: validate-invalid-instances }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "ENV-03  proctor/environments/selfcheck/invalid-instances/proctor.yaml: driver docker: scope[1] value \"fixed\" holds no " }
+      - id: filter
+        do: cli.run
+        with: { command: validate-invalid-instances }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "ENV-03  proctor/environments/selfcheck/invalid-instances/proctor.yaml: invariants[0] (fixed-filter): labels com.docker.compose.project=\"selfcheck\" can never match" }
+      - id: instance-filter
+        do: cli.run
+        with: { command: validate-invalid-instances }
+        expect:
+          equal: { $.exit_code: 3 }
+          excludes: { $.stdout_text: "invariants[1]" }
+      - id: group
+        do: cli.run
+        with: { command: validate-invalid-instances }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "ENV-04  proctor/environments/selfcheck/invalid-instances/manifest.yaml: specifications[2] (three): group \"g\" is split" }
+      - id: retry
+        do: cli.run
+        with: { command: validate-invalid-instances }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "EXE-15  proctor/environments/selfcheck/invalid-instances/specs/one.yaml: scenario W-001 steps[0] (ok): retry is only for cleanup steps" }
+      - id: one-of
+        do: cli.run
+        with: { command: validate-invalid-instances }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "EXE-16  proctor/environments/selfcheck/invalid-instances/specs/two.yaml: scenario W-002 cleanup[0] (stop): expect_one_of lists 1 expectation" }
+
+  - id: SELF-023
+    name: a run on three instances shares files out by an earlier report's durations, and a scenario that moved to another file keeps its duration
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: run-instances-timed }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.instances.runs[0].specifications: [first, c, last]
+            $.stdout_json.instances.runs[1].specifications: [first, a, last]
+            $.stdout_json.instances.runs[2].specifications: [first, b1, b2, last]
+          contains: { $.stderr_text: "weights: scenario durations from --timings proctor/environments/selfcheck/instances/timings.json" }
+
+  - id: SELF-024
+    name: without --timings, a run on three instances shares files out by the durations earlier runs on this machine kept, or by steps where none were kept, as in the authoritative sandbox whose /tmp each run starts empty, and a report without scenario durations is refused
+    steps:
+      - id: kept
+        do: cli.run
+        with: { command: run-instances-kept }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json.result: passed }
+          matches: { $.stderr_text: "(?s).*  weights: (scenario durations from the earlier runs on this machine|each scenario's steps, a table's rows sharing one row's, as no earlier run on this machine recorded durations).*" }
+      - id: untimed
+        do: cli.run
+        with: { command: run-instances-untimed }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_json.result: invalid }
+          contains: { $.stdout_text: "untimed.json records no scenario durations (duration_ms)" }
+
+  - id: SELF-025
+    name: a placed scenario that fails on one instance of two fails the run, counted once, while the other files pass
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: run-instances-split }
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: failed
+            $.stdout_json.summary.scenarios: 3
+            $.stdout_json.summary.passed: 2
+            $.stdout_json.summary.failed: 1
+            $.stdout_json.summary.failed_ids: [F-001]
+          length: { $.stdout_json.scenarios: 4, $.stdout_json.instances.runs: 2 }
+
+  - id: SELF-027
+    name: a known secret in the application's log fails the scenario whose window holds it, and one written outside every window, such as at start-up, fails the run, without the value ever being printed
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: run-logsecrets }
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: failed
+            $.stdout_json.summary.failed_ids: [S-001]
+            $.stdout_json.scenarios[0].result: FAIL
+            $.stdout_json.scenarios[0].reason: secret_in_app_log
+            $.stdout_json.scenarios[0].app_logs.secret_lines: 1
+            $.stdout_json.scenarios[0].app_logs.secrets: [the value of binding drivers.cli.PW_env]
+            $.stdout_json.scenarios[1].result: PASS
+            $.stdout_json.app_log_secrets.result: FAIL
+            $.stdout_json.app_log_secrets.lines: 1
+            $.stdout_json.app_log_secrets.lines_read: 3
+          matches: { $.stdout_text: "[^~]+" }
+      - id: terminal
+        do: cli.run
+        with: { command: run-logsecrets-plain }
+        expect:
+          equal: { $.exit_code: 1 }
+          contains: { $.stdout_text: "FAIL     application log: 1 line(s) of the application's log hold the value of binding drivers.cli.PW_env outside every scenario's window" }
+          matches: { $.stdout_text: "[^~]+" }
+
+  - id: SELF-028
+    name: mutate gives each copy's scripts an empty PROCTOR_INSTANCE_DIR, reads the binding from it by default, and stops what up left running
+    steps:
+      - id: mutate
+        do: cli.run
+        with: { command: mutate-instance }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.counts: { killed: 1 }
+            $.stdout_json.baseline.verdict: passed
+            $.stdout_json.baseline.up.exit_code: 0
+            $.stdout_json.mutants[0].verdict: killed
+            $.stdout_json.mutants[0].up.exit_code: 0
+          matches: { "$.stdout_json.baseline.left_running[0]": "sleep \\(pid [0-9]+\\)", "$.stdout_json.mutants[0].left_running[0]": "sleep \\(pid [0-9]+\\)" }
+          length: { "$.stdout_json.baseline.left_running": 1, "$.stdout_json.mutants[0].left_running": 1 }
+
+  - id: SELF-026
+    name: run --binding with --env-file looks up the binding's variables in the file first, and refuses a malformed file
+    steps:
+      - id: with-file
+        do: cli.run
+        with: { command: run-envfile }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json.result: passed, $.stdout_json.summary.passed: 1 }
+      - id: without-file
+        do: cli.run
+        with: { command: run-envfile-missing }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "environment variable SELFCHECK_GREETING is not set" }
+      - id: set-twice
+        do: cli.run
+        with: { command: run-envfile-twice }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "twice.env: line 2: SELFCHECK_GREETING is set twice" }

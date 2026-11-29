@@ -1,0 +1,6 @@
+environment: commands-not-ready
+drivers:
+  http:
+    base_url: http://127.0.0.1:9
+    ready_path: /readyz
+    user_agent: proctor-selfcheck/0

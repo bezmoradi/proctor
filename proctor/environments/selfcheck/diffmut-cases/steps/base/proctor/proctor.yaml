@@ -1,0 +1,8 @@
+version: 2
+project: diffmut-steps
+manifest: manifest.yaml
+drivers:
+  cli: { official: cli }
+  cli2: { official: cli }
+identities:
+  alice: { type: bearer }

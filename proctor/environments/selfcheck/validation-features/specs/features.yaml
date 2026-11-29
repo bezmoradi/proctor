@@ -1,0 +1,56 @@
+version: 2
+suite: features
+scenarios:
+  - id: F-001
+    name: sets up a stamp, reads it on a driver sharing the policy, waits within a raised call limit, and frees it
+    setup:
+      - id: stamp
+        do: cli.run
+        with: { command: stamp, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+    steps:
+      - id: stamped
+        do: copy.run
+        with: { command: stamped, args: ["${run.id}"] }
+        timeout: 90s
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "stamped\n" } }
+      - id: ping
+        do: cli.run
+        with: { command: ping }
+        no_state_check: the ping changes nothing a command can read
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "pong\n" } }
+    cleanup:
+      - id: unstamp
+        do: cli.run
+        with: { command: unstamp, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+
+tables:
+  - id: T-001
+    name: says each word
+    do: cli.run
+    with: { command: say, args: ["${row.word}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.said}\n" } }
+    columns: [case, word, said]
+    rows:
+      - [hello, hello, hello]
+      - [wrong, there, elsewhere]
+      - [world, world, world]
+  - id: T-002
+    name: its row reads the stamp the table's setup wrote
+    setup:
+      - id: stamp
+        do: cli.run
+        with: { command: stamp, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+    do: cli.run
+    with: { command: stamped, args: ["${run.id}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.said}" } }
+    columns: [case, said]
+    rows:
+      - [first, "stamped\n"]
+    cleanup:
+      - id: unstamp
+        do: cli.run
+        with: { command: unstamp, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }

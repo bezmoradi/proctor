@@ -1,0 +1,18 @@
+version: 2
+project: followup-mutate
+manifest: manifest.yaml
+time_limits: { max_call: 5s }
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        labels:
+          program: sh
+          args: [-c, "cat proctor/environments/selfcheck/followup-app/labels.txt"]
+          kind: observe
+          targets: [labels]
+mutation:
+  mutants: mutants.yaml
+  up: env/up.sh
+  down: env/down.sh

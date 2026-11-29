@@ -1,0 +1,40 @@
+version: 2
+project: runstate-logs
+manifest: manifest.yaml
+requires:
+  proctor: ">=0.0.0"
+  features: [cli, environment, environment.name, instance.values, app_logs, approved_logs, transcripts]
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        log:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; printf "%s\n" "$1" >>"$d/runstate-logs-${instance.name}/app.log"', log]
+          kind: act
+          targets: [log]
+          extra_args: 1
+        last:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; tail -n 1 "$d/runstate-logs-${instance.name}/app.log"']
+          kind: observe
+          targets: [log]
+        echo:
+          program: sh
+          args: [-c, 'printf "%s\n" "$1"', echo]
+          kind: observe
+          targets: [checks]
+          extra_args: 1
+app_logs:
+  flush_wait: 50ms
+  unparsed: strict
+  approved:
+    fields: [item]
+transcripts:
+  scrub:
+    - { name: duration, path: $.duration_ms, numbered: false }
+environment:
+  name: runstate-logs
+  up: env/up.sh
+  down: env/down.sh

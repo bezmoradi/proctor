@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -126,12 +127,27 @@ func writeDrivers(w io.Writer, drivers []runner.DriverInfo) {
 		return
 	}
 	fmt.Fprintln(w, "Drivers:")
+	shown := map[string]bool{}
+	seen := map[int]bool{}
+	for _, d := range drivers {
+		seen[d.Instance] = true
+	}
+	many := len(seen) > 1
 	for _, d := range drivers {
 		sum := d.SHA256
 		if len(sum) > 16 {
 			sum = sum[:16]
 		}
-		fmt.Fprintf(w, "  %-14s %s %s  %s  sha256 %s\n", safe(d.Name), safe(programOf(d)), safe(orDash(d.Version)), safe(d.Origin), safe(orDash(sum)))
+		line := fmt.Sprintf("  %-14s %s %s  %s  sha256 %s", safe(d.Name), safe(programOf(d)), safe(orDash(d.Version)), safe(d.Origin), safe(orDash(sum)))
+		if many && len(d.Proofs) == 0 {
+			if shown[line] {
+				continue
+			}
+			shown[line] = true
+		} else if many {
+			line += fmt.Sprintf("  (instance %d)", d.Instance)
+		}
+		fmt.Fprintln(w, line)
 		for _, p := range d.Proofs {
 			line := fmt.Sprintf("  %-14s proof %s: %s", "", safe(p.Name), safe(p.Status))
 			if p.Detail != "" {
@@ -171,11 +187,18 @@ func programOf(d runner.DriverInfo) string {
 }
 
 func writeRun(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode string) {
+	writeRunWith(w, rep, out, mode, nil)
+}
+
+func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode string, extra func(io.Writer)) {
 	if mode != "authoritative" {
 		fmt.Fprintf(w, "PROCTOR RUN  (%s)\n\n", mode)
 	}
 	fmt.Fprintf(w, "Target:          %s\n", safe(out.Target))
 	fmt.Fprintf(w, "Configuration:   %s\n", safe(rep.ConfigPath))
+	if extra != nil {
+		extra(w)
+	}
 	if out.Readiness != "" {
 		fmt.Fprintf(w, "Readiness:       %s\n", safe(out.Readiness))
 	}
@@ -222,16 +245,20 @@ func writeRun(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode stri
 	}
 	writeDirtyStart(w, out)
 	printed := map[string]bool{}
+	many := severalInstances(out)
 	for _, sc := range out.Scenarios {
 		if sc.Table != "" {
-			key := sc.Spec + "\x00" + sc.Table
+			key := sc.Spec + "\x00" + sc.Table + "\x00" + strconv.Itoa(sc.Instance)
 			if !printed[key] {
 				printed[key] = true
-				writeTable(w, out, sc.Spec, sc.Table)
+				writeTable(w, out, sc.Spec, sc.Table, sc.Instance, many)
 			}
 			continue
 		}
 		line := fmt.Sprintf("%-8s %-10s %s", sc.Result, safe(sc.ID), safe(sc.Name))
+		if many {
+			line += fmt.Sprintf("  [instance %d]", sc.Instance)
+		}
 		if sc.Reason != "" {
 			line += "  (" + safe(sc.Reason) + causeText(sc.Cause) + ")"
 		} else if sc.Cause != "" && sc.Result == runner.Error {
@@ -250,6 +277,7 @@ func writeRun(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode stri
 		writeAppLogs(w, sc.AppLogs)
 	}
 	writeSamplingNote(w, out)
+	writeLogSecrets(w, out.LogSecrets)
 	s := out.Summary
 	if out.Aborted {
 		fmt.Fprintln(w, "\n"+abortedNote)
@@ -262,6 +290,18 @@ func writeRun(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode stri
 		return
 	}
 	fmt.Fprintf(w, "RESULT: %s (exit %d, %s)\n", strings.ToUpper(out.Result), out.ExitCode, mode)
+}
+
+func writeLogSecrets(w io.Writer, l *runner.LogSecrets) {
+	if l == nil {
+		return
+	}
+	if l.Result != runner.Pass {
+		fmt.Fprintf(w, "\n%-8s application log: %s\n", l.Result, safe(l.Message))
+	}
+	if l.Note != "" {
+		fmt.Fprintf(w, "         application log: %s\n", safe(l.Note))
+	}
 }
 
 func anyStarted(out *runner.Outcome) bool {
@@ -513,10 +553,18 @@ func writeHandles(w io.Writer, sc runner.ScenarioResult) {
 	}
 }
 
-func writeTable(w io.Writer, out *runner.Outcome, spec, id string) {
+func severalInstances(out *runner.Outcome) bool {
+	seen := map[int]bool{}
+	for _, sc := range out.Scenarios {
+		seen[sc.Instance] = true
+	}
+	return len(seen) > 1
+}
+
+func writeTable(w io.Writer, out *runner.Outcome, spec, id string, instance int, tag bool) {
 	var t *runner.TableResult
 	for i := range out.Tables {
-		if out.Tables[i].ID == id && out.Tables[i].Spec == spec {
+		if out.Tables[i].ID == id && out.Tables[i].Spec == spec && out.Tables[i].Instance == instance {
 			t = &out.Tables[i]
 		}
 	}
@@ -524,6 +572,9 @@ func writeTable(w io.Writer, out *runner.Outcome, spec, id string) {
 		return
 	}
 	line := fmt.Sprintf("%-8s %-10s %s  (table", t.Result, safe(t.ID), safe(t.Name))
+	if tag {
+		line += fmt.Sprintf(", instance %d", t.Instance)
+	}
 	if t.SetupFrom != "" {
 		line += ", setup from " + safe(t.SetupFrom)
 	}

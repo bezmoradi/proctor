@@ -11,8 +11,9 @@ Each topic has one page. Guides say how to do a task; reference pages list every
 
 ## Write and keep specifications
 
-- [Writing specifications](guides/specifications.md): scenarios, sampling over time, step timeouts, tables and coverage, cleanup, environment invariants and the application-log check.
+- [Writing specifications](guides/specifications.md): scenarios, sampling over time, step timeouts, tables and coverage, cleanup and its busy answers, environment invariants and the application-log check.
 - [Approved transcripts and logs](guides/approvals.md): approve a scenario's whole story or its log once, and compare later runs with it.
+- [Parallel instances](guides/parallel-instances.md): let `proctor run` start the environment, split a run across several copies of it at once, and keep files together or on every copy.
 - [Mutation testing](guides/mutation-testing.md): check that the specifications catch defects you declare, generate candidate mutants, and read the HTML report.
 - [Repository drivers](guides/repository-drivers.md): keep your own driver in the repository, pinned by checksum.
 

@@ -1,0 +1,8 @@
+version: 1
+specifications:
+  - { id: unknown, path: specs/unknown.yaml }
+  - { id: anchor, path: specs/anchor.yaml }
+  - { id: merge, path: specs/merge.yaml }
+  - { id: documents, path: specs/documents.yaml }
+  - { id: repeated, path: specs/repeated.yaml }
+  - { id: old, path: specs/old.yaml }

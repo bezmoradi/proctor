@@ -1,0 +1,27 @@
+version: 2
+project: selfcheck-cleanups
+manifest: manifest.yaml
+requires:
+  proctor: ">=0.0.0"
+  features: [cleanup, cleanup.retry, cleanup.expect_one_of, cli]
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        ok:
+          program: sh
+          args: [-c, "echo ok"]
+          kind: observe
+          targets: [checks]
+        busy:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; f="$d/proctor-selfcheck-busy-$1"; n=$(cat "$f" 2>/dev/null || echo 0); n=$((n+1)); echo "$n" >"$f"; if [ "$n" -le 2 ]; then echo busy; exit 75; fi; rm -f "$f"; echo done', busy]
+          kind: act
+          targets: [jobs]
+          extra_args: 1
+        gone:
+          program: sh
+          args: [-c, "echo gone; exit 1"]
+          kind: act
+          targets: [jobs]

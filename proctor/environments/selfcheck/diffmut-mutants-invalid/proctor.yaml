@@ -1,0 +1,18 @@
+version: 2
+project: diffmut-invalid
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        labels:
+          program: sh
+          args: [-c, "cat proctor/environments/selfcheck/diffmut-app/labels.txt"]
+          kind: observe
+          targets: [labels]
+mutation:
+  mutants: mutants.yaml
+  up: env/up.sh
+  down: env/down.sh
+  binding: diffmut-invalid/binding.yaml

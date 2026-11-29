@@ -1,0 +1,5 @@
+version: 3
+project: diffmut-unparsed
+manifest: manifest.yaml
+drivers:
+  shell: { official: cli }

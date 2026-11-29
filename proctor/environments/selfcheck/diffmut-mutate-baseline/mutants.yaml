@@ -1,0 +1,8 @@
+- id: M-01
+  title: alpha is lost
+  edits:
+    - { file: proctor/environments/selfcheck/diffmut-app/labels.txt, find: alpha, replace: omega }
+- id: M-02
+  title: beta is lost
+  edits:
+    - { file: proctor/environments/selfcheck/diffmut-app/labels.txt, find: beta, replace: omega }

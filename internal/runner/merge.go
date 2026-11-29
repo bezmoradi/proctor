@@ -1,0 +1,231 @@
+package runner
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	"proctor/internal/model"
+)
+
+const (
+	ReasonInstanceNotStarted = "instance_not_started"
+	CoverageRule             = "ENV-05"
+)
+
+type Part struct {
+	Instance model.Instance
+	Specs    []SpecFile
+	Outcome  *Outcome
+	Code     int
+	Problem  string
+}
+
+var exitRank = map[int]int{0: 0, ExitError: 1, 1: 2, ExitInvalid: 3, ExitIntegrity: 4}
+
+func WorseExit(a, b int) int {
+	if exitRank[b] > exitRank[a] {
+		return b
+	}
+	return a
+}
+
+func InstanceNotStarted(specs []SpecFile, in model.Instance, why string) *Outcome {
+	out := NotStarted(specs, ReasonInstanceNotStarted, nil)
+	for i := range out.Scenarios {
+		out.Scenarios[i].Message = fmt.Sprintf("instance %d (%s) didn't start: %s", in.Index, in.Name, why)
+	}
+	return out
+}
+
+func Merge(runID string, parts []Part, want []SpecFile, placed map[string]bool, order map[string]int) *Outcome {
+	out := &Outcome{RunID: runID, Scenarios: []ScenarioResult{}}
+	var targets []string
+	setupCode := 0
+	ready := true
+	for _, p := range parts {
+		o := p.Outcome
+		tag := fmt.Sprintf("instance %d (%s): ", p.Instance.Index, p.Instance.Name)
+		if p.Code != 0 {
+			setupCode = WorseExit(setupCode, p.Code)
+			if p.Code == ExitIntegrity {
+				out.Violations = append(out.Violations, tag+p.Problem)
+			}
+		}
+		if o == nil {
+			continue
+		}
+		out.Aborted = out.Aborted || o.Aborted
+		if o.Target != "" && !contains(targets, o.Target) {
+			targets = append(targets, o.Target)
+		}
+		if o.Readiness != "" && o.Readiness != "ready" && ready {
+			out.Readiness, ready = tag+o.Readiness, false
+		}
+		for _, v := range o.Violations {
+			out.Violations = append(out.Violations, tag+v)
+		}
+		if o.Identity != nil && (out.Identity == nil || o.Identity.Result != Pass && out.Identity.Result == Pass) {
+			out.Identity = o.Identity
+		}
+		for _, d := range o.Drivers {
+			d.Instance = p.Instance.Index
+			out.Drivers = append(out.Drivers, d)
+		}
+		own := tag
+		if len(parts) == 1 {
+			own = ""
+		}
+		out.LogSecrets = out.LogSecrets.merge(o.LogSecrets, own)
+		for _, st := range o.DirtyStart {
+			st.Message = tag + st.Message
+			out.DirtyStart = append(out.DirtyStart, st)
+		}
+		for _, sc := range o.Scenarios {
+			sc.Instance = p.Instance.Index
+			out.Scenarios = append(out.Scenarios, sc)
+		}
+		for _, t := range o.Tables {
+			t.Instance = p.Instance.Index
+			out.Tables = append(out.Tables, t)
+		}
+	}
+	if ready && len(parts) > 0 {
+		out.Readiness = "ready"
+	}
+	out.Target = strings.Join(targets, ", ")
+	sort.SliceStable(out.Scenarios, func(i, j int) bool { return order[out.Scenarios[i].Spec] < order[out.Scenarios[j].Spec] })
+	sort.SliceStable(out.Tables, func(i, j int) bool { return order[out.Tables[i].Spec] < order[out.Tables[j].Spec] })
+	out.checkCoverage(want, placed, parts)
+	out.summarizeOnce()
+	s := &out.Summary
+	switch {
+	case len(out.Violations) > 0:
+		out.ExitCode = ExitIntegrity
+	case out.Identity != nil && out.Identity.Result == Fail:
+		out.ExitCode = ExitInvalid
+	case s.Failed > 0 || out.LogSecrets.failed():
+		out.ExitCode = 1
+	case s.Errors > 0 || s.NotRun > 0 || s.Scenarios == 0 || out.Aborted:
+		out.ExitCode = ExitError
+	}
+	out.ExitCode = WorseExit(out.ExitCode, setupCode)
+	out.Result = map[int]string{0: "passed", 1: "failed", ExitError: "error", ExitInvalid: "invalid", ExitIntegrity: "integrity_violation"}[out.ExitCode]
+	out.Summary.IntegrityViolations = append([]string{}, out.Violations...)
+	return out
+}
+
+func (o *Outcome) checkCoverage(want []SpecFile, placed map[string]bool, parts []Part) {
+	ran := 0
+	for _, p := range parts {
+		if p.Outcome != nil {
+			ran++
+		}
+	}
+	have := map[string]int{}
+	for _, sc := range o.Scenarios {
+		have[resultKey(sc.Spec, sc.tableKey, sc.ID)]++
+	}
+	var missing, twice []string
+	for _, f := range want {
+		if f.Spec == nil {
+			continue
+		}
+		expect := 1
+		if placed[f.Path] {
+			expect = ran
+		}
+		for _, sc := range f.Spec.Scenarios {
+			table, name := "", sc.ID
+			if sc.Case != nil {
+				table, name = sc.Case.Key, sc.Case.Label()+"/"+sc.ID
+			}
+			k := resultKey(f.Path, table, sc.ID)
+			switch n := have[k]; {
+			case n < expect:
+				missing = append(missing, f.Path+": "+name)
+				if n == 0 {
+					o.add(f.Path, sc, notRunScenario(f.Path, sc, ReasonNotStarted))
+				}
+			case n > expect:
+				twice = append(twice, f.Path+": "+name)
+			}
+			delete(have, k)
+		}
+	}
+	for k := range have {
+		parts := strings.SplitN(k, "\x00", 3)
+		twice = append(twice, parts[0]+": "+parts[2]+" (not selected)")
+	}
+	sort.Strings(twice)
+	if len(missing) > 0 {
+		o.Violations = append(o.Violations, fmt.Sprintf("%s: the instances' shares left out %d selected scenario(s), so the run checked less than one run would: %s", CoverageRule, len(missing), strings.Join(missing, ", ")))
+	}
+	if len(twice) > 0 {
+		o.Violations = append(o.Violations, fmt.Sprintf("%s: the instances ran %d scenario(s) more often than the selection asks: %s", CoverageRule, len(twice), strings.Join(twice, ", ")))
+	}
+}
+
+func (o *Outcome) summarizeOnce() {
+	s := &o.Summary
+	s.FailedIDs, s.ErroredIDs, s.IntegrityViolations = []string{}, []string{}, []string{}
+	type once struct {
+		id    string
+		table bool
+		res   Result
+	}
+	var keys []string
+	seen := map[string]*once{}
+	for _, sc := range o.Scenarios {
+		for _, st := range sc.Steps {
+			s.Assertions += len(st.Assertions)
+			s.Steps.add(st.Result)
+		}
+		k := resultKey(sc.Spec, sc.tableKey, sc.ID)
+		id := sc.ID
+		if sc.Table != "" {
+			id = sc.Table + "/" + sc.ID
+		}
+		e := seen[k]
+		if e == nil {
+			e = &once{id: id, table: sc.Table != "", res: sc.Result}
+			seen[k] = e
+			keys = append(keys, k)
+			continue
+		}
+		if onceRank[sc.Result] > onceRank[e.res] {
+			e.res = sc.Result
+		}
+	}
+	for _, k := range keys {
+		e := seen[k]
+		s.Scenarios++
+		switch e.res {
+		case Pass:
+			s.Passed++
+		case Fail:
+			s.Failed++
+			s.FailedIDs = append(s.FailedIDs, e.id)
+		case Error:
+			s.Errors++
+			s.ErroredIDs = append(s.ErroredIDs, e.id)
+		default:
+			s.NotRun++
+		}
+		if e.table {
+			s.TableCases.add(e.res)
+		} else {
+			s.PlainScenarios.add(e.res)
+		}
+	}
+}
+
+var onceRank = map[Result]int{Pass: 0, NotRun: 1, Error: 2, Fail: 3}
+
+func (o *Outcome) ScrubWith(sh *SharedScrub, cfg *model.Config) {
+	r := &Runner{scrub: sh.s, excerpt: defaultExcerpt}
+	if cfg != nil && cfg.Report != nil && cfg.Report.ExcerptBytes > 0 {
+		r.excerpt = cfg.Report.ExcerptBytes
+	}
+	r.scrubOutcome(o)
+}

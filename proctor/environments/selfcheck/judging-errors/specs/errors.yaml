@@ -1,0 +1,66 @@
+version: 2
+suite: errors
+scenarios:
+  - id: E-001
+    name: a setup step that doesn't pass stops the steps, and the cleanup still runs
+    setup:
+      - id: prepare
+        do: cli.run
+        with: { command: start }
+        expect: { equal: { $.exit_code: 0 } }
+    steps:
+      - id: check
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+    cleanup:
+      - id: undo
+        unless_passed: prepare
+        do: cli.run
+        with: { command: gone }
+        expect: { equal: { $.exit_code: 1, $.stdout_text: "gone\n" } }
+
+  - id: E-002
+    name: a passing scenario whose cleanup fails becomes ERROR, and each kind of cleanup step fails
+    steps:
+      - id: check
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+    cleanup:
+      - id: remove
+        do: cli.run
+        with: { command: gone }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: one-of
+        do: cli.run
+        with: { command: gone }
+        expect_one_of:
+          - { equal: { $.exit_code: 0 } }
+          - { equal: { $.exit_code: 1, $.stdout_text: "removed\n" } }
+      - id: retry
+        do: cli.run
+        with: { command: busy }
+        retry: { while: { equal: { $.exit_code: 75 } }, within: 600ms, every: 200ms }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: wait
+        do: cli.run
+        with: { command: ok }
+        eventually: { within: 600ms, every: 200ms }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "stopped\n" } }
+
+tables:
+  - id: unset
+    name: a table whose setup doesn't pass runs none of its rows
+    setup:
+      - id: prepare
+        do: cli.run
+        with: { command: start }
+        expect: { equal: { $.exit_code: 0 } }
+    do: cli.run
+    with: { command: ok }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.want}\n" } }
+    columns: [case, want]
+    rows:
+      - [s1, ok]
+      - [s2, ok]

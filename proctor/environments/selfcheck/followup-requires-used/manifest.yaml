@@ -1,0 +1,4 @@
+version: 2
+specifications:
+  - id: used
+    path: specs/used.yaml

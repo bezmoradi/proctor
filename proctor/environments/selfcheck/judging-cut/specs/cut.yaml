@@ -1,0 +1,10 @@
+version: 2
+suite: cut
+scenarios:
+  - id: C-001
+    name: a claim on text the driver cut fails, though the kept start doesn't hold the excluded text
+    steps:
+      - id: cut
+        do: cli.run
+        with: { command: long }
+        expect: { equal: { $.exit_code: 0 }, excludes: { $.stdout_text: y } }

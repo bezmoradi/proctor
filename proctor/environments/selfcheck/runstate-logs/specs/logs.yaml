@@ -1,0 +1,102 @@
+version: 2
+suite: logs
+scenarios:
+  - id: L-001
+    name: an ERROR line it doesn't expect fails it
+    steps:
+      - id: log
+        do: cli.run
+        with: { command: log, args: ['{"level":"ERROR","msg":"boom"}'] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: last
+        do: cli.run
+        with: { command: last }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "{\"level\":\"ERROR\",\"msg\":\"boom\"}\n" } }
+
+  - id: L-002
+    name: an ERROR line it expects passes
+    expect_logs:
+      - { level: ERROR, message: boom }
+    steps:
+      - id: log
+        do: cli.run
+        with: { command: log, args: ['{"level":"ERROR","msg":"boom"}'] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: last
+        do: cli.run
+        with: { command: last }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "{\"level\":\"ERROR\",\"msg\":\"boom\"}\n" } }
+
+  - id: L-003
+    name: an expected ERROR line that isn't written fails it
+    expect_logs:
+      - { level: ERROR, message: boom }
+    steps:
+      - id: log
+        do: cli.run
+        with: { command: log, args: ['{"level":"INFO","msg":"fine"}'] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: last
+        do: cli.run
+        with: { command: last }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "{\"level\":\"INFO\",\"msg\":\"fine\"}\n" } }
+
+  - id: L-004
+    name: a line that doesn't parse, under unparsed strict, makes it an error
+    steps:
+      - id: parsed
+        do: cli.run
+        with: { command: log, args: ['{"level":"INFO","msg":"fine"}'] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: unparsed
+        do: cli.run
+        with: { command: log, args: ["not a JSON line"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: last
+        do: cli.run
+        with: { command: last }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "not a JSON line\n" } }
+
+  - id: L-005
+    name: its log matches the approved one
+    approved_log: true
+    steps:
+      - id: log
+        do: cli.run
+        with: { command: log, args: ['{"level":"INFO","msg":"created","item":"a"}'] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: last
+        do: cli.run
+        with: { command: last }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "{\"level\":\"INFO\",\"msg\":\"created\",\"item\":\"a\"}\n" } }
+
+  - id: L-006
+    name: its log differs from the approved one
+    approved_log: true
+    steps:
+      - id: log
+        do: cli.run
+        with: { command: log, args: ['{"level":"INFO","msg":"created","item":"b"}'] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: last
+        do: cli.run
+        with: { command: last }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "{\"level\":\"INFO\",\"msg\":\"created\",\"item\":\"b\"}\n" } }
+
+  - id: T-001
+    name: its transcript matches the approved one
+    transcript: true
+    steps:
+      - id: echo
+        do: cli.run
+        with: { command: echo, args: ["same-${run.id}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "same-${run.id}\n" } }
+
+  - id: T-002
+    name: its transcript differs from the approved one
+    transcript: true
+    steps:
+      - id: echo
+        do: cli.run
+        with: { command: echo, args: ["changed-${run.id}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "changed-${run.id}\n" } }

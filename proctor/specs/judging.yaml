@@ -1,0 +1,328 @@
+version: 2
+suite: judging
+scenarios:
+  - id: JDG-001
+    name: every matcher fails on a value it doesn't accept, with its own message
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: judging-matchers }
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: failed
+            $.stdout_json.scenarios[0].id: M-001
+            $.stdout_json.scenarios[0].result: FAIL
+            $.stdout_json.scenarios[0].first_failure: present
+            $.stdout_json.scenarios[0].steps[0].result: FAIL
+            $.stdout_json.scenarios[0].steps[0].assertions[1].kind: present
+            $.stdout_json.scenarios[0].steps[0].assertions[1].result: FAIL
+            $.stdout_json.scenarios[0].steps[0].assertions[1].message: not present in the fact
+            $.stdout_json.scenarios[0].steps[1].result: FAIL
+            $.stdout_json.scenarios[0].steps[1].assertions[1].kind: absent
+            $.stdout_json.scenarios[0].steps[1].assertions[1].result: FAIL
+            $.stdout_json.scenarios[0].steps[1].assertions[1].message: present in the fact, expected absent
+            $.stdout_json.scenarios[0].steps[2].result: FAIL
+            $.stdout_json.scenarios[0].steps[2].assertions[1].kind: keys
+            $.stdout_json.scenarios[0].steps[2].assertions[1].result: FAIL
+            $.stdout_json.scenarios[0].steps[2].assertions[1].message: "unexpected keys [b], missing keys []"
+            $.stdout_json.scenarios[0].steps[3].result: FAIL
+            $.stdout_json.scenarios[0].steps[3].assertions[1].kind: keys
+            $.stdout_json.scenarios[0].steps[3].assertions[1].result: FAIL
+            $.stdout_json.scenarios[0].steps[3].assertions[1].message: "unexpected keys [], missing keys [c]"
+            $.stdout_json.scenarios[0].steps[4].result: FAIL
+            $.stdout_json.scenarios[0].steps[4].assertions[1].kind: length
+            $.stdout_json.scenarios[0].steps[4].assertions[1].result: FAIL
+            $.stdout_json.scenarios[0].steps[4].assertions[1].message: expected length 3, got 2
+            $.stdout_json.scenarios[0].steps[5].result: FAIL
+            $.stdout_json.scenarios[0].steps[5].assertions[1].kind: unordered
+            $.stdout_json.scenarios[0].steps[5].assertions[1].result: FAIL
+            $.stdout_json.scenarios[0].steps[5].assertions[1].message: values differ (order ignored)
+            $.stdout_json.scenarios[0].steps[6].result: FAIL
+            $.stdout_json.scenarios[0].steps[6].assertions[1].kind: contains
+            $.stdout_json.scenarios[0].steps[6].assertions[1].result: FAIL
+            $.stdout_json.scenarios[0].steps[6].assertions[1].message: doesn't contain the expected text
+            $.stdout_json.scenarios[0].steps[7].result: FAIL
+            $.stdout_json.scenarios[0].steps[7].assertions[1].kind: any
+            $.stdout_json.scenarios[0].steps[7].assertions[1].result: FAIL
+            $.stdout_json.scenarios[0].steps[7].assertions[1].message: none of the 2 elements has these values
+            $.stdout_json.scenarios[0].steps[8].result: FAIL
+            $.stdout_json.scenarios[0].steps[8].assertions[1].kind: none
+            $.stdout_json.scenarios[0].steps[8].assertions[1].result: FAIL
+            $.stdout_json.scenarios[0].steps[8].assertions[1].message: element [1] has these values, expected none
+            $.stdout_json.scenarios[0].steps[9].result: FAIL
+            $.stdout_json.scenarios[0].steps[9].assertions[1].kind: count
+            $.stdout_json.scenarios[0].steps[9].assertions[1].result: FAIL
+            $.stdout_json.scenarios[0].steps[9].assertions[1].message: "1 of the 2 elements have these values: [0]; expected 2"
+            $.stdout_json.scenarios[0].steps[10].result: FAIL
+            $.stdout_json.scenarios[0].steps[10].assertions[1].kind: matches
+            $.stdout_json.scenarios[0].steps[10].assertions[1].result: FAIL
+            $.stdout_json.scenarios[0].steps[10].assertions[1].message: doesn't match the pattern, which must match the whole text
+            $.stdout_json.scenarios[0].steps[11].result: FAIL
+            $.stdout_json.scenarios[0].steps[11].assertions[1].kind: matches
+            $.stdout_json.scenarios[0].steps[11].assertions[1].result: FAIL
+            $.stdout_json.scenarios[0].steps[11].assertions[1].message: doesn't match the pattern, which must match the whole number as the fact's JSON writes it
+            $.stdout_json.scenarios[0].steps[12].result: FAIL
+            $.stdout_json.scenarios[0].steps[12].assertions[1].kind: excludes
+            $.stdout_json.scenarios[0].steps[12].assertions[1].result: FAIL
+            $.stdout_json.scenarios[0].steps[12].assertions[1].message: contains the excluded text at byte 1 of 5
+            $.stdout_json.scenarios[0].steps[13].result: FAIL
+            $.stdout_json.scenarios[0].steps[13].assertions[1].kind: excludes
+            $.stdout_json.scenarios[0].steps[13].assertions[1].result: FAIL
+            $.stdout_json.scenarios[0].steps[13].assertions[1].message: element [1] contains the excluded text at byte 0 of 1
+            $.stdout_json.scenarios[0].steps[14].result: FAIL
+            $.stdout_json.scenarios[0].steps[14].assertions[1].kind: differs
+            $.stdout_json.scenarios[0].steps[14].assertions[1].result: FAIL
+            $.stdout_json.scenarios[0].steps[14].assertions[1].message: the value is the one it must differ from
+          length: { "$.stdout_json.scenarios[0].steps": 15 }
+
+  - id: JDG-002
+    name: every matcher passes on a value it accepts
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: judging-matchers }
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.scenarios[1].id: M-002
+            $.stdout_json.scenarios[1].result: PASS
+            $.stdout_json.scenarios[1].steps[0].result: PASS
+            $.stdout_json.scenarios[1].steps[0].assertions[15].kind: count
+            $.stdout_json.scenarios[1].steps[0].assertions[15].result: PASS
+            $.stdout_json.scenarios[1].steps[0].assertions[15].message: "1 of the 2 elements have these values: [0]"
+          length: { "$.stdout_json.scenarios[1].steps[0].assertions": 16 }
+
+  - id: JDG-003
+    name: a none or count claim whose key is in no element and excludes on an empty list fail instead of passing
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: judging-matchers }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.scenarios[2].id: M-003
+            $.stdout_json.scenarios[2].result: FAIL
+            $.stdout_json.scenarios[2].steps[0].result: FAIL
+            $.stdout_json.scenarios[2].steps[0].assertions[1].kind: none
+            $.stdout_json.scenarios[2].steps[0].assertions[1].message: "claim key b is in no element of $.stdout_json.items; the claim can't fail (EXE-11): check the key against an element, or add a claim that some element has it (any, or count with is above 0)"
+            $.stdout_json.scenarios[2].steps[1].result: FAIL
+            $.stdout_json.scenarios[2].steps[1].assertions[1].kind: count
+            $.stdout_json.scenarios[2].steps[1].assertions[1].message: "claim key b is in no element of $.stdout_json.items; the claim can't fail (EXE-11): check the key against an element, or add a claim that some element has it (any, or count with is above 0)"
+            $.stdout_json.scenarios[2].steps[2].result: FAIL
+            $.stdout_json.scenarios[2].steps[2].assertions[1].kind: excludes
+            $.stdout_json.scenarios[2].steps[2].assertions[1].message: "$.stdout_json.l is an empty list, so excludes can't be judged: no element could hold the text. Assert that the list has elements too, or that it is empty with length"
+          length: { "$.stdout_json.scenarios[2].steps": 3 }
+
+  - id: JDG-004
+    name: a claim on text the driver cut fails, though the start it kept doesn't hold the excluded text
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: judging-cut }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_truncated: false
+            $.stdout_json.result: failed
+            $.stdout_json.scenarios[0].result: FAIL
+            $.stdout_json.scenarios[0].steps[0].result: FAIL
+            $.stdout_json.scenarios[0].steps[0].assertions[1].kind: excludes
+            $.stdout_json.scenarios[0].steps[0].assertions[1].result: FAIL
+            $.stdout_json.scenarios[0].steps[0].assertions[1].cut_at: 1048576
+            $.stdout_json.scenarios[0].steps[0].assertions[1].message: "$.stdout_text was cut at 1048576 bytes (stdout_truncated: true): the driver keeps only the start of a longer text, so excludes can't judge the text after the cut; assert on a shorter text"
+
+  - id: JDG-005
+    name: eventually passes at the first sample that holds and gives up when its window ends, consistently and never pass and fail, never fails on a claim it can't judge, and a step's timeout cuts a slow command short
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: judging-timing }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: failed
+            $.stdout_json.scenarios[0].id: T-001
+            $.stdout_json.scenarios[0].result: PASS
+            $.stdout_json.scenarios[0].steps[0].samples: 3
+            $.stdout_json.scenarios[1].id: T-002
+            $.stdout_json.scenarios[1].result: FAIL
+            $.stdout_json.scenarios[1].steps[0].samples: 5
+            $.stdout_json.scenarios[1].steps[0].message: the expectations didn't all hold within 1s (5 samples); the last sample is shown
+            $.stdout_json.scenarios[2].id: T-003
+            $.stdout_json.scenarios[2].result: FAIL
+            $.stdout_json.scenarios[2].steps[0].result: FAIL
+            $.stdout_json.scenarios[2].steps[0].samples: 3
+            $.stdout_json.scenarios[2].steps[0].assertions[1].actual: "3\n"
+            $.stdout_json.scenarios[3].id: T-004
+            $.stdout_json.scenarios[3].result: PASS
+            $.stdout_json.scenarios[3].steps[0].samples: 4
+            $.stdout_json.scenarios[3].steps[0].notice: "passed on samples: a change between samples, or after the window, can't be seen (TIME-05)"
+            $.stdout_json.scenarios[4].id: T-005
+            $.stdout_json.scenarios[4].result: FAIL
+            $.stdout_json.scenarios[4].steps[0].result: FAIL
+            $.stdout_json.scenarios[4].steps[0].samples: 3
+            $.stdout_json.scenarios[4].steps[0].assertions[0].result: FAIL
+            $.stdout_json.scenarios[4].steps[0].assertions[0].message: held, but never requires that the expectations don't all hold
+            $.stdout_json.scenarios[4].steps[0].assertions[1].result: FAIL
+            $.stdout_json.scenarios[5].id: T-006
+            $.stdout_json.scenarios[5].result: PASS
+            $.stdout_json.scenarios[5].steps[0].samples: 4
+            $.stdout_json.scenarios[5].steps[0].notice: "passed on samples: a change between samples, or after the window, can't be seen (TIME-05)"
+            $.stdout_json.scenarios[5].steps[0].assertions[0].message: held, but not together with every other expectation
+            $.stdout_json.scenarios[5].steps[0].assertions[1].result: PASS
+            $.stdout_json.scenarios[5].steps[0].assertions[1].message: "did not hold, as never requires: value differs"
+            $.stdout_json.scenarios[6].id: T-007
+            $.stdout_json.scenarios[6].result: FAIL
+            $.stdout_json.scenarios[6].steps[0].samples: 1
+            $.stdout_json.scenarios[6].steps[0].message: "at sample 1 a claim can't be judged, because a key of the claim on $.stdout_json is in no element (EXE-11), so never can't tell whether the expectations held"
+            $.stdout_json.scenarios[7].id: T-008
+            $.stdout_json.scenarios[7].result: FAIL
+            $.stdout_json.scenarios[7].steps[0].assertions[2].target: $.timed_out
+            $.stdout_json.scenarios[7].steps[0].assertions[2].actual: true
+          matches:
+            $.stdout_json.scenarios[2].steps[0].message: "sample 3, after [0-9]+ms of the 5s window, didn't meet the expectations"
+            $.stdout_json.scenarios[4].steps[0].message: "the expectations all held at sample 3, after [0-9]+ms; never requires that they don't for 5s"
+          absent: ["$.stdout_json.scenarios[2].steps[0].notice", "$.stdout_json.scenarios[4].steps[0].notice"]
+
+  - id: JDG-006
+    name: a failing setup stops the steps, a failing cleanup turns a pass into ERROR, expect_one_of fails when no outcome holds, retry and eventually in cleanup give up, and a table whose setup fails runs no row
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: judging-errors }
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: error
+            $.stdout_json.summary.errored_ids: [E-001, E-002]
+            $.stdout_json.summary.failed_ids: []
+            $.stdout_json.scenarios[0].id: E-001
+            $.stdout_json.scenarios[0].result: ERROR
+            $.stdout_json.scenarios[0].reason: setup_failed
+            $.stdout_json.scenarios[0].steps[0].phase: setup
+            $.stdout_json.scenarios[0].steps[0].result: ERROR
+            $.stdout_json.scenarios[0].steps[0].reason: setup_failed
+            $.stdout_json.scenarios[0].steps[1].id: check
+            $.stdout_json.scenarios[0].steps[1].result: NOT_RUN
+            $.stdout_json.scenarios[0].steps[1].reason: setup_failed
+            $.stdout_json.scenarios[0].steps[2].id: undo
+            $.stdout_json.scenarios[0].steps[2].result: PASS
+            $.stdout_json.scenarios[1].id: E-002
+            $.stdout_json.scenarios[1].result: ERROR
+            $.stdout_json.scenarios[1].reason: cleanup_failed
+            $.stdout_json.scenarios[1].cause: unexpected_response
+            $.stdout_json.scenarios[1].cleanup: FAIL
+            $.stdout_json.scenarios[1].cleanup_failure: remove
+            $.stdout_json.scenarios[1].steps[0].result: PASS
+            $.stdout_json.scenarios[1].steps[1].id: remove
+            $.stdout_json.scenarios[1].steps[1].result: FAIL
+            $.stdout_json.scenarios[1].steps[2].id: one-of
+            $.stdout_json.scenarios[1].steps[2].result: FAIL
+            $.stdout_json.scenarios[1].steps[2].message: none of the 2 expectations in expect_one_of held; each one's assertions are shown
+            $.stdout_json.scenarios[1].steps[2].assertions[0].target: expect_one_of[0] $.exit_code
+            $.stdout_json.scenarios[1].steps[2].assertions[0].result: FAIL
+            $.stdout_json.scenarios[1].steps[2].assertions[1].target: expect_one_of[1] $.exit_code
+            $.stdout_json.scenarios[1].steps[2].assertions[1].result: PASS
+            $.stdout_json.scenarios[1].steps[2].assertions[2].target: expect_one_of[1] $.stdout_text
+            $.stdout_json.scenarios[1].steps[2].assertions[2].result: FAIL
+            $.stdout_json.scenarios[1].steps[3].id: retry
+            $.stdout_json.scenarios[1].steps[3].result: FAIL
+            $.stdout_json.scenarios[1].steps[3].samples: 4
+            $.stdout_json.scenarios[1].steps[4].id: wait
+            $.stdout_json.scenarios[1].steps[4].result: FAIL
+            $.stdout_json.scenarios[1].steps[4].samples: 4
+            $.stdout_json.scenarios[1].steps[4].message: the expectations didn't all hold within 600ms (4 samples); the last sample is shown
+            $.stdout_json.scenarios[2].id: s1
+            $.stdout_json.scenarios[2].result: NOT_RUN
+            $.stdout_json.scenarios[2].reason: setup_failed
+            $.stdout_json.scenarios[2].steps[0].result: ERROR
+            $.stdout_json.scenarios[2].steps[1].result: NOT_RUN
+            $.stdout_json.scenarios[3].id: s2
+            $.stdout_json.scenarios[3].result: NOT_RUN
+            $.stdout_json.scenarios[3].reason: setup_failed
+            $.stdout_json.scenarios[3].steps[0].id: case
+            $.stdout_json.scenarios[3].steps[0].result: NOT_RUN
+            $.stdout_json.tables[0].result: ERROR
+            $.stdout_json.tables[0].reason: setup_failed
+          matches:
+            $.stdout_json.scenarios[1].steps[3].message: "the act still gave the answer retry\\.while waits out after 4 tries in [0-9]+ms"
+          length: { "$.stdout_json.scenarios[1].steps[2].assertions": 3, "$.stdout_json.scenarios[3].steps": 1 }
+
+  - id: JDG-007
+    name: a failing scenario keeps FAIL when its cleanup fails, table rows fail on their own after one setup, and a row's fallback cleanup runs only when the row didn't pass
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: judging-flow }
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: failed
+            $.stdout_json.summary.failed_ids: [F-001, rows/r2, fallback/u2]
+            $.stdout_json.summary.table_cases.total: 5
+            $.stdout_json.summary.table_cases.failed: 2
+            $.stdout_json.scenarios[0].id: F-001
+            $.stdout_json.scenarios[0].result: FAIL
+            $.stdout_json.scenarios[0].first_failure: broken
+            $.stdout_json.scenarios[0].cleanup: FAIL
+            $.stdout_json.scenarios[0].cleanup_failure: remove
+            $.stdout_json.scenarios[0].steps[1].result: FAIL
+            $.stdout_json.scenarios[1].id: r1
+            $.stdout_json.scenarios[1].result: PASS
+            $.stdout_json.scenarios[1].steps[0].phase: setup
+            $.stdout_json.scenarios[2].id: r2
+            $.stdout_json.scenarios[2].result: FAIL
+            $.stdout_json.scenarios[2].steps[0].assertions[1].actual: "0:b\n"
+            $.stdout_json.scenarios[3].id: r3
+            $.stdout_json.scenarios[3].result: PASS
+            $.stdout_json.tables[0].id: rows
+            $.stdout_json.tables[0].result: FAIL
+            $.stdout_json.tables[0].rows[0].result: PASS
+            $.stdout_json.tables[0].rows[1].result: FAIL
+            $.stdout_json.tables[0].rows[2].result: PASS
+            $.stdout_json.scenarios[4].id: u1
+            $.stdout_json.scenarios[4].result: PASS
+            $.stdout_json.scenarios[4].steps[1].id: free
+            $.stdout_json.scenarios[4].steps[1].result: NOT_RUN
+            $.stdout_json.scenarios[4].steps[1].reason: cleanup_not_needed
+            $.stdout_json.scenarios[5].id: u2
+            $.stdout_json.scenarios[5].result: FAIL
+            $.stdout_json.scenarios[5].steps[1].id: free
+            $.stdout_json.scenarios[5].steps[1].result: PASS
+            $.stdout_json.tables[1].id: fallback
+            $.stdout_json.tables[1].result: FAIL
+          length: { "$.stdout_json.scenarios[2].steps": 2, "$.stdout_json.scenarios[3].steps": 2 }
+
+  - id: JDG-008
+    name: once the invariants hold again the run is clean, so a later scenario carries no dirty_since and the next leak is blamed
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: judging-invariants }
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: error
+            $.stdout_json.summary.errored_ids: [I-001, I-004]
+            $.stdout_json.scenarios[0].result: ERROR
+            $.stdout_json.scenarios[0].reason: left_state_behind
+            $.stdout_json.scenarios[1].result: PASS
+            $.stdout_json.scenarios[1].dirty_since: I-001
+            $.stdout_json.scenarios[2].id: I-003
+            $.stdout_json.scenarios[2].result: PASS
+            $.stdout_json.scenarios[3].id: I-004
+            $.stdout_json.scenarios[3].result: ERROR
+            $.stdout_json.scenarios[3].reason: left_state_behind
+            $.stdout_json.scenarios[3].left_state_behind[0].id: clean
+            $.stdout_json.scenarios[4].result: PASS
+            $.stdout_json.scenarios[4].dirty_since: I-004
+          absent:
+            - $.stdout_json.dirty_at_start
+            - $.stdout_json.scenarios[0].dirty_since
+            - $.stdout_json.scenarios[2].dirty_since
+            - $.stdout_json.scenarios[3].dirty_since

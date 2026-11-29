@@ -1,0 +1,19 @@
+version: 2
+suite: escaped
+scenarios:
+  - id: E-001
+    name: 1 MiB of JSON on stdout and 1 MiB on stderr, all written as six bytes each in JSON, still fit one answer, with stdout whole and stderr cut
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: escaped }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_truncated: false
+            $.stderr_truncated: true
+            $.overflow: true
+          matches:
+            $.stdout_json: "^<+$"
+            $.stdout_text: "^\"<+\"$"
+            $.overflow_reason: "^stderr wrote 1048576 bytes, of which only the first [0-9]+ are kept, since JSON escaping would make the answer larger than the driver protocol's 16777216-byte message$"

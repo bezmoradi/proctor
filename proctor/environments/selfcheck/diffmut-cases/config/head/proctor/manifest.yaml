@@ -1,0 +1,7 @@
+version: 2
+specifications:
+  - { id: first, path: specs/first.yaml, place: every_instance_first }
+  - { id: a, path: specs/a.yaml, group: g }
+  - { id: b2, path: specs/b.yaml }
+  - { id: c, path: specs/c.yaml, group: h }
+  - { id: last, path: specs/last.yaml }

@@ -1,0 +1,38 @@
+version: 2
+project: judging-timing
+manifest: manifest.yaml
+requires:
+  proctor: ">=0.0.0"
+  features: [cleanup, cli, matchers.matches, step.timeout]
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        ok:
+          program: sh
+          args: [-c, "echo ok"]
+          kind: observe
+          targets: [checks]
+        seq:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; f="$d/proctor-judging-seq-$1"; n=$(cat "$f" 2>/dev/null || echo 0); n=$((n+1)); echo "$n" >"$f"; echo "$n"', seq]
+          kind: observe
+          targets: [counters]
+          extra_args: 1
+        forget:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; rm -f "$d/proctor-judging-seq-$1"', forget]
+          kind: act
+          targets: [counters]
+          extra_args: 1
+        fixed:
+          program: sh
+          args: [-c, "printf '%s' '[{\"a\":1}]'"]
+          kind: observe
+          targets: [checks]
+        slow:
+          program: sh
+          args: [-c, "sleep 3; echo done"]
+          kind: observe
+          targets: [checks]

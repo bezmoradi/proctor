@@ -1,0 +1,12 @@
+version: 2
+suite: labels
+scenarios:
+  - id: M-001
+    name: the labels hold alpha
+    steps:
+      - id: read
+        do: cli.run
+        with: { command: labels }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "alpha\n" }

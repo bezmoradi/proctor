@@ -1,0 +1,10 @@
+version: 2
+suite: first
+scenarios:
+  - id: F-001
+    name: reads the state its own instance's up script wrote
+    steps:
+      - id: whoami
+        do: cli.run
+        with: { command: whoami }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "${instance.name}\n" } }

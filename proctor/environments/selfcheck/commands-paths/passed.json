@@ -1,0 +1,8 @@
+{
+  "result": "passed",
+  "exit_code": 0,
+  "mode": "local",
+  "scenarios": [
+    { "id": "P-001", "spec": "proctor/environments/selfcheck/commands-paths/specs/paths.yaml", "result": "PASS", "duration_ms": 10 }
+  ]
+}

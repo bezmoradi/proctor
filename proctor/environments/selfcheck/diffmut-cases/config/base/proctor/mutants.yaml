@@ -1,0 +1,10 @@
+- id: M-01
+  title: is removed
+  edits: [{ file: app/x.txt, find: a, replace: b }]
+- id: M-02
+  title: moves its line
+  edits: [{ file: app/x.txt, find: c, replace: d, line: 8 }]
+- id: M-03
+  title: narrows killed_by
+  killed_by: [X-001, X-002]
+  edits: [{ file: app/x.txt, find: e, replace: f }]

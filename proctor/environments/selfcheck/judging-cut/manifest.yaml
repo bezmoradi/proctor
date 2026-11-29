@@ -1,0 +1,3 @@
+version: 2
+specifications:
+  - { id: cut, path: specs/cut.yaml }

@@ -1,0 +1,189 @@
+version: 2
+suite: state
+scenarios:
+  - id: S-001
+    name: stamps, then reads only another target
+    steps:
+      - id: stamp
+        do: cli.run
+        with: { command: stamp }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: ok
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+
+  - id: S-002
+    name: stamps, then reads the stamp on a driver that doesn't share the policy
+    steps:
+      - id: stamp
+        do: cli.run
+        with: { command: stamp }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: stamped
+        do: other.run
+        with: { command: stamped }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "stamped\n" } }
+
+  - id: S-003
+    name: waives the state check with a blank reason
+    steps:
+      - id: stamp
+        do: cli.run
+        with: { command: stamp }
+        no_state_check: " "
+        expect: { equal: { $.exit_code: 0 } }
+
+  - id: S-004
+    name: waives the state check of a step that observes
+    steps:
+      - id: ok
+        do: cli.run
+        with: { command: ok }
+        no_state_check: nothing changes
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+
+  - id: S-005
+    name: waives the state check that a later step makes
+    steps:
+      - id: stamp
+        do: cli.run
+        with: { command: stamp }
+        no_state_check: nothing can read it
+        expect: { equal: { $.exit_code: 0 } }
+      - id: stamped
+        do: cli.run
+        with: { command: stamped }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "stamped\n" } }
+
+  - id: S-006
+    name: writes a fixed note and matches it later
+    steps:
+      - id: write
+        do: cli.run
+        with: { command: write, args: [fixed-note] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: read
+        do: cli.run
+        with: { command: read }
+        expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: fixed-note } }
+
+  - id: S-007
+    name: writes a fixed note after reading that it isn't there yet, so the later match counts
+    steps:
+      - id: before
+        do: cli.run
+        with: { command: read }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "note\n" } }
+      - id: write
+        do: cli.run
+        with: { command: write, args: [fixed-note] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: read
+        do: cli.run
+        with: { command: read }
+        expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: fixed-note } }
+
+  - id: S-008
+    name: waives FIX-05 where it doesn't apply
+    steps:
+      - id: write
+        do: cli.run
+        with: { command: write, args: ["${run.id}"] }
+        waive: { FIX-05: the note is the run's own }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: read
+        do: cli.run
+        with: { command: read }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "note\n" } }
+
+  - id: S-009
+    name: wipes a fixed target it never read
+    steps:
+      - id: wipe
+        do: cli.run
+        with: { command: wipe }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: look
+        do: cli.run
+        with: { command: look }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "empty\n" } }
+
+  - id: S-010
+    name: reads a fixed target before it wipes it
+    steps:
+      - id: before
+        do: cli.run
+        with: { command: look }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "empty\n" } }
+      - id: wipe
+        do: cli.run
+        with: { command: wipe }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: look
+        do: cli.run
+        with: { command: look }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "empty\n" } }
+
+  - id: S-011
+    name: wipes a fixed target in cleanup unless a step passed
+    steps:
+      - id: before
+        do: cli.run
+        with: { command: look }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "empty\n" } }
+    cleanup:
+      - id: wipe
+        unless_passed: before
+        do: cli.run
+        with: { command: wipe }
+        expect: { equal: { $.exit_code: 0 } }
+
+  - id: S-012
+    name: waives a fixed target's wipe, then wipes it again on that waiver alone
+    steps:
+      - id: first
+        do: cli.run
+        with: { command: wipe }
+        waive: { EXE-09: the store is the test's own }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: again
+        do: cli.run
+        with: { command: wipe }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: look
+        do: cli.run
+        with: { command: look }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "empty\n" } }
+
+  - id: S-013
+    name: waives a rule that can't be waived, one without a reason and one with rows
+    steps:
+      - id: unwaivable
+        do: cli.run
+        with: { command: ok }
+        waive: { EXE-03: asserting the exit code is enough }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+      - id: blank
+        do: cli.run
+        with: { command: write, args: [fixed-note] }
+        waive: { FIX-05: "" }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: rows
+        do: cli.run
+        with: { command: read }
+        waive: { FIX-05: { rows: [a], reason: the note is fixed } }
+        expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: fixed-note } }
+
+  - id: S-014
+    name: waives FIX-05 with a reason where it applies
+    steps:
+      - id: write
+        do: cli.run
+        with: { command: write, args: [fixed-note] }
+        waive: { FIX-05: "the application keeps one note, which every run overwrites" }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: read
+        do: cli.run
+        with: { command: read }
+        expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: fixed-note } }

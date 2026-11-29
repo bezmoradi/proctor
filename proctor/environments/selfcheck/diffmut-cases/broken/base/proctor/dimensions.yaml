@@ -1,0 +1,6 @@
+version: 1
+dimensions:
+  routes: [/a]
+sets:
+  single:
+    columns: { route: routes }

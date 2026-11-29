@@ -217,7 +217,7 @@ func (r *Runner) placeholders(rec *scenarioRecord) []transcript.Sub {
 	}
 	sort.Strings(names)
 	for _, k := range names {
-		if k == expr.RunID || strings.HasPrefix(k, "secret.") {
+		if k == expr.RunID || k == expr.InstanceIndex || strings.HasPrefix(k, "secret.") {
 			continue
 		}
 		if _, ident := r.values[k]; ident {

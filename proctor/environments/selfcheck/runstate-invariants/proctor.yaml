@@ -1,0 +1,59 @@
+version: 2
+project: runstate-invariants
+manifest: manifest.yaml
+requires:
+  proctor: ">=0.0.0"
+  features: [cli, environment, environment.name, instance.values, invariants, requires.disposable_environment]
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        state:
+          program: sh
+          args: [-c, 'if [ -e "/tmp/runstate-inv-${instance.name}/left" ]; then echo left; else echo clean; fi']
+          kind: observe
+          targets: [state]
+        leave:
+          program: sh
+          args: [-c, ': >"/tmp/runstate-inv-${instance.name}/left"']
+          kind: act
+          targets: [state]
+        clear:
+          program: sh
+          args: [-c, 'rm -f "/tmp/runstate-inv-${instance.name}/left"']
+          kind: act
+          targets: [state]
+        probe:
+          program: "/tmp/runstate-inv-${instance.name}/probe"
+          kind: observe
+          targets: [probe]
+        probe-state:
+          program: sh
+          args: [-c, 'if [ -x "/tmp/runstate-inv-${instance.name}/probe" ]; then echo present; else echo gone; fi']
+          kind: observe
+          targets: [probe]
+        break-probe:
+          program: sh
+          args: [-c, 'rm -f "/tmp/runstate-inv-${instance.name}/probe"']
+          kind: act
+          targets: [probe]
+        mend-probe:
+          program: sh
+          args: [-c, 'p="/tmp/runstate-inv-${instance.name}/probe"; printf "#!/bin/sh\necho ok\n" >"$p" && chmod 0755 "$p"']
+          kind: act
+          targets: [probe]
+invariants:
+  - id: clean
+    do: cli.run
+    with: { command: state }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "clean\n" } }
+    eventually: { within: 400ms, every: 100ms }
+  - id: probe
+    do: cli.run
+    with: { command: probe }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+environment:
+  name: runstate-inv
+  up: env/up.sh
+  down: env/down.sh

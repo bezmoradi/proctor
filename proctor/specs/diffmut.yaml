@@ -1,0 +1,808 @@
+version: 2
+suite: diffmut
+scenarios:
+  - id: DIF-001
+    name: proctor diff lists each removed, moved and loosened step and assertion in a specification as a weakening, and an assertion moved to a step sending the same request as a move
+    steps:
+      - id: removed
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/steps/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/steps/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.protected_changes: 3
+            $.stdout_json.weakenings: 42
+            $.stdout_json.diff.weakenings[0].kind: scenario_removed
+            $.stdout_json.diff.weakenings[0].scenario: D-001
+            $.stdout_json.diff.weakenings[0].assertions_lost: 3
+            $.stdout_json.diff.weakenings[1].kind: step_removed
+            $.stdout_json.diff.weakenings[1].scenario: D-002
+            $.stdout_json.diff.weakenings[1].step: gone
+            $.stdout_json.diff.weakenings[1].assertions_lost: 2
+            $.stdout_json.diff.weakenings[2].kind: step_removed
+            $.stdout_json.diff.weakenings[2].scenario: D-004
+            $.stdout_json.diff.weakenings[2].step: b
+            $.stdout_json.diff.weakenings[2].assertions_lost: 1
+            $.stdout_json.diff.weakenings[3].kind: assertion_removed
+            $.stdout_json.diff.weakenings[3].scenario: D-005
+            $.stdout_json.diff.weakenings[3].step: b
+            $.stdout_json.diff.weakenings[3].assertions_lost: 1
+            $.stdout_json.diff.weakenings[4].kind: setup_step_removed
+            $.stdout_json.diff.weakenings[4].scenario: D-006
+            $.stdout_json.diff.weakenings[4].step: s1
+            $.stdout_json.diff.weakenings[4].assertions_lost: 0
+            $.stdout_json.diff.weakenings[5].kind: step_moved_to_setup
+            $.stdout_json.diff.weakenings[5].scenario: D-006
+            $.stdout_json.diff.weakenings[5].step: v1
+            $.stdout_json.diff.weakenings[5].assertions_lost: 2
+            $.stdout_json.diff.weakenings[6].kind: step_moved_to_cleanup
+            $.stdout_json.diff.weakenings[6].scenario: D-006
+            $.stdout_json.diff.weakenings[6].step: v2
+            $.stdout_json.diff.weakenings[6].assertions_lost: 1
+            $.stdout_json.diff.weakenings[7].kind: cleanup_step_removed
+            $.stdout_json.diff.weakenings[7].scenario: D-007
+            $.stdout_json.diff.weakenings[7].step: c1
+            $.stdout_json.diff.weakenings[7].assertions_lost: 1
+            $.stdout_json.diff.weakenings[8].kind: cleanup_made_conditional
+            $.stdout_json.diff.weakenings[8].scenario: D-007
+            $.stdout_json.diff.weakenings[8].step: c2
+            $.stdout_json.diff.weakenings[9].kind: cleanup_condition_changed
+            $.stdout_json.diff.weakenings[9].scenario: D-007
+            $.stdout_json.diff.weakenings[9].step: c3
+            $.stdout_json.diff.weakenings[10].kind: cleanup_outcome_added
+            $.stdout_json.diff.weakenings[10].scenario: D-007
+            $.stdout_json.diff.weakenings[10].step: c4
+            $.stdout_json.diff.weakenings[18].kind: assertion_removed
+            $.stdout_json.diff.weakenings[18].scenario: D-010
+            $.stdout_json.diff.weakenings[18].step: check
+            $.stdout_json.diff.weakenings[18].assertions_lost: 1
+            $.stdout_json.diff.weakenings[19].kind: assertion_removed
+            $.stdout_json.diff.weakenings[19].scenario: D-010
+            $.stdout_json.diff.weakenings[19].step: check
+            $.stdout_json.diff.weakenings[19].assertions_lost: 1
+            $.stdout_json.diff.weakenings[35].kind: assertion_removed
+            $.stdout_json.diff.weakenings[35].scenario: D-018
+            $.stdout_json.diff.weakenings[35].step: check
+            $.stdout_json.diff.weakenings[35].assertions_lost: 1
+            $.stdout_json.diff.weakenings[36].kind: transcript_dropped
+            $.stdout_json.diff.weakenings[36].scenario: D-021
+            $.stdout_json.diff.weakenings[37].kind: approved_log_dropped
+            $.stdout_json.diff.weakenings[37].scenario: D-021
+            $.stdout_json.diff.weakenings[38].kind: table_row_removed
+            $.stdout_json.diff.weakenings[38].scenario: t1_two
+            $.stdout_json.diff.weakenings[38].assertions_lost: 1
+          length: { $.stdout_json.diff.weakenings: 42 }
+      - id: moved
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/steps/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/steps/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.diff.assertion_moves[0]: { scenario: D-003, from_step: b, to_step: a, assertion: equal $.stdout_text, value: '"x"' }
+            $.stdout_json.diff.assertion_moves[1]: { scenario: D-005, from_step: b, to_step: a, assertion: equal $.stderr_text, value: '""' }
+            $.stdout_json.diff.assertion_moves[2]: { scenario: D-005, from_step: b, to_step: a, assertion: equal $.stdout_text, value: '"x"' }
+          contains:
+            $.stdout_json.diff.weakenings[2].detail: a verification step was removed
+            $.stdout_json.diff.weakenings[3].detail: no step that makes the same request asserts absent $.stdout_json
+          length: { $.stdout_json.diff.assertion_moves: 3 }
+      - id: loosened
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/steps/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/steps/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.diff.weakenings[11].kind: assertion_weakened
+            $.stdout_json.diff.weakenings[11].scenario: D-008
+            $.stdout_json.diff.weakenings[11].step: check
+            $.stdout_json.diff.weakenings[12].kind: assertion_weakened
+            $.stdout_json.diff.weakenings[12].scenario: D-008
+            $.stdout_json.diff.weakenings[12].step: check
+            $.stdout_json.diff.weakenings[13].kind: assertion_weakened
+            $.stdout_json.diff.weakenings[13].scenario: D-008
+            $.stdout_json.diff.weakenings[13].step: check
+            $.stdout_json.diff.weakenings[14].kind: assertion_weakened
+            $.stdout_json.diff.weakenings[14].scenario: D-008
+            $.stdout_json.diff.weakenings[14].step: check
+            $.stdout_json.diff.weakenings[15].kind: assertion_weakened
+            $.stdout_json.diff.weakenings[15].scenario: D-008
+            $.stdout_json.diff.weakenings[15].step: check
+            $.stdout_json.diff.weakenings[16].kind: assertion_weakened
+            $.stdout_json.diff.weakenings[16].scenario: D-008
+            $.stdout_json.diff.weakenings[16].step: check
+            $.stdout_json.diff.weakenings[17].kind: assertion_weakened
+            $.stdout_json.diff.weakenings[17].scenario: D-008
+            $.stdout_json.diff.weakenings[17].step: check
+          contains:
+            $.stdout_json.diff.weakenings[11].detail: any $.stdout_json.items now matches an element on fewer fields
+            $.stdout_json.diff.weakenings[12].detail: contains $.stdout_json.name now looks for less of the text
+            $.stdout_json.diff.weakenings[13].detail: differs $.stdout_json.id "old" became "new"
+            $.stdout_json.diff.weakenings[14].detail: excludes $.stderr_text no longer excludes "/workspace"
+            $.stdout_json.diff.weakenings[15].detail: matches $.stdout_text's pattern "^a+$" became "^a*$"
+            $.stdout_json.diff.weakenings[16].detail: present $.stdout_json.flag became absent $.stdout_json.flag
+            $.stdout_json.diff.weakenings[17].detail: unordered $.stdout_json.tags no longer lists "b"
+            $.stdout_json.diff.weakenings[18].detail: absent $.stdout_json.body.secret is no longer asserted
+            $.stdout_json.diff.weakenings[19].detail: contains $.stdout_json.body_extra.name is no longer asserted
+      - id: time
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/steps/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/steps/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.diff.weakenings[20].kind: wait_longer
+            $.stdout_json.diff.weakenings[20].scenario: D-011
+            $.stdout_json.diff.weakenings[20].step: t1
+            $.stdout_json.diff.weakenings[21].kind: window_shorter
+            $.stdout_json.diff.weakenings[21].scenario: D-011
+            $.stdout_json.diff.weakenings[21].step: t2
+            $.stdout_json.diff.weakenings[22].kind: sampling_sparser
+            $.stdout_json.diff.weakenings[22].scenario: D-011
+            $.stdout_json.diff.weakenings[22].step: t3
+            $.stdout_json.diff.weakenings[23].kind: time_check_changed
+            $.stdout_json.diff.weakenings[23].scenario: D-011
+            $.stdout_json.diff.weakenings[23].step: t4
+            $.stdout_json.diff.weakenings[24].kind: step_timeout_longer
+            $.stdout_json.diff.weakenings[24].scenario: D-011
+            $.stdout_json.diff.weakenings[24].step: t6
+            $.stdout_json.diff.weakenings[25].kind: step_timeout_longer
+            $.stdout_json.diff.weakenings[25].scenario: D-011
+            $.stdout_json.diff.weakenings[25].step: t7
+      - id: drivers-and-waivers
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/steps/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/steps/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.diff.weakenings[26].kind: driver_changed
+            $.stdout_json.diff.weakenings[26].scenario: D-012
+            $.stdout_json.diff.weakenings[26].step: other
+            $.stdout_json.diff.weakenings[27].kind: variant_removed
+            $.stdout_json.diff.weakenings[27].scenario: D-012
+            $.stdout_json.diff.weakenings[27].step: variant
+            $.stdout_json.diff.weakenings[28].kind: state_check_waived
+            $.stdout_json.diff.weakenings[28].scenario: D-013
+            $.stdout_json.diff.weakenings[28].step: w1
+            $.stdout_json.diff.weakenings[29].kind: state_check_waiver_changed
+            $.stdout_json.diff.weakenings[29].scenario: D-013
+            $.stdout_json.diff.weakenings[29].step: w2
+            $.stdout_json.diff.weakenings[30].kind: rule_waived
+            $.stdout_json.diff.weakenings[30].scenario: D-013
+            $.stdout_json.diff.weakenings[30].step: w3
+            $.stdout_json.diff.weakenings[39].kind: state_check_waived
+            $.stdout_json.diff.weakenings[39].scenario: D-022
+            $.stdout_json.diff.weakenings[39].step: check
+            $.stdout_json.diff.weakenings[40].kind: state_check_waived
+            $.stdout_json.diff.weakenings[40].scenario: t2_two
+            $.stdout_json.diff.weakenings[40].step: case
+            $.stdout_json.diff.weakenings[41].kind: rule_waived
+            $.stdout_json.diff.weakenings[41].scenario: t2_two
+            $.stdout_json.diff.weakenings[41].step: case
+          contains:
+            $.stdout_json.diff.weakenings[39].detail: the scenario is added with no_state_check
+            $.stdout_json.diff.weakenings[40].detail: row t2_two of table T2 is added under the table's no_state_check
+            $.stdout_json.diff.weakenings[41].detail: row t2_two of table T2 is added under the table's EXE-09 waiver
+      - id: logs
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/steps/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/steps/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.diff.weakenings[32].kind: log_count_removed
+            $.stdout_json.diff.weakenings[32].scenario: D-017
+            $.stdout_json.diff.weakenings[33].kind: log_count_raised
+            $.stdout_json.diff.weakenings[33].scenario: D-017
+            $.stdout_json.diff.weakenings[34].kind: log_error_allowed
+            $.stdout_json.diff.weakenings[34].scenario: D-017
+      - id: changes
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/steps/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/steps/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.diff.expectation_changes[0]: { scenario: D-003, step: b, what: step, from: verification step, to: "removed; 1 of 1 assertion(s) moved to a" }
+            $.stdout_json.diff.expectation_changes[2]: { scenario: D-007, step: c5, what: retry, from: "while equal $.exit_code 75, within 5s every 1s", to: "while equal $.exit_code 75, within 10s every 1s" }
+            $.stdout_json.diff.expectation_changes[3]: { scenario: D-009, step: prepare, what: matches $.stdout_text, from: '"^a+$"', to: '"^a*$"' }
+            $.stdout_json.diff.expectation_changes[4]: { scenario: D-010, step: check, what: contains $.stdout_json.body.name, from: '"x"', to: (covered by equal $.stdout_json.body) }
+            $.stdout_json.diff.expectation_changes[6]: { scenario: D-011, step: t5, what: time, from: eventually within 5s every 500ms (default), to: (none) }
+            $.stdout_json.diff.expectation_changes[7].what: approved transcript proctor/approved/a/D-021.transcript.yaml
+          length: { $.stdout_json.diff.expectation_changes: 8 }
+      - id: scenarios
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/steps/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/steps/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.diff.scenarios[0]: { change: removed, id: D-001, file: proctor/specs/a.yaml }
+            $.stdout_json.diff.scenarios[15]: { change: moved, id: D-018, file: proctor/specs/b.yaml, from_file: proctor/specs/a.yaml, modified: true }
+            $.stdout_json.diff.scenarios[17]: { change: removed, id: t1_two, file: proctor/specs/a.yaml }
+            $.stdout_json.diff.scenarios[19]: { change: added, id: D-022, file: proctor/specs/a.yaml }
+            $.stdout_json.diff.scenarios[23]: { change: reordered, id: D-020, file: proctor/specs/a.yaml }
+            $.stdout_json.diff.scenarios[24]: { change: reordered, id: D-019, file: proctor/specs/a.yaml }
+          length: { $.stdout_json.diff.scenarios: 25 }
+      - id: added-steps
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/steps/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/steps/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.diff.added_steps[0]: { scenario: D-022, step: prepare, phase: setup, do: cli.run, with: '{"command":"s"}', expect: [equal $.exit_code 0] }
+            $.stdout_json.diff.added_steps[1]: { scenario: D-022, step: check, phase: verification, do: cli.run, with: '{"command":"x"}', expect: [equal $.exit_code 0, equal $.stdout_text "x"] }
+            $.stdout_json.diff.added_steps[2]: { table: T2, scenario: t2_two, step: case, phase: verification, do: cli.run, with: '{"command":"y"}', expect: [equal $.exit_code 0] }
+            $.stdout_json.diff.added_steps[4]: { table: T4, step: tidy, phase: cleanup, do: cli.run, with: '{"command":"tidy"}', expect: [equal $.exit_code 0] }
+            $.stdout_json.diff.added_steps[5]: { table: T4, scenario: t4_two, step: case, phase: verification, do: cli.run, with: '{"command":"y"}', expect: [equal $.exit_code 0, equal $.stdout_text "y"] }
+          length: { $.stdout_json.diff.added_steps: 6 }
+
+  - id: DIF-002
+    name: proctor diff lists the expect_logs a scenario gains when it becomes a table row with the same id
+    steps:
+      - id: diff
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/steps/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/steps/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.diff.weakenings[31].kind: log_error_allowed
+            $.stdout_json.diff.weakenings[31].scenario: D-016
+          contains: { "$.stdout_json.diff.weakenings[31].detail": "expect_logs now allows ERROR \"boom\"" }
+
+
+  - id: DIF-003
+    name: proctor diff lists each loosened driver, policy, configuration, mutation, coverage, scrub, invariant and manifest setting as a weakening, and a removed pin, a changed operation and an added driver or destructive request with the driver changes
+    steps:
+      - id: drivers
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/config/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/config/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.protected_changes: 5
+            $.stdout_json.weakenings: 45
+            $.stdout_json.diff.weakenings[0].kind: read_declared
+            $.stdout_json.diff.weakenings[0].driver: api
+            $.stdout_json.diff.weakenings[1].kind: state_check_declared
+            $.stdout_json.diff.weakenings[1].driver: api
+            $.stdout_json.diff.weakenings[2].kind: docker_scope_widened
+            $.stdout_json.diff.weakenings[2].driver: box
+            $.stdout_json.diff.weakenings[3].kind: docker_scope_narrowed
+            $.stdout_json.diff.weakenings[3].driver: box
+            $.stdout_json.diff.weakenings[4].kind: driver_policy_changed
+            $.stdout_json.diff.weakenings[4].driver: shell
+            $.stdout_json.diff.weakenings[5].kind: driver_origin_changed
+            $.stdout_json.diff.weakenings[5].driver: swap
+            $.stdout_json.diff.weakenings[6].kind: driver_program_changed
+            $.stdout_json.diff.weakenings[6].driver: tool
+            $.stdout_json.diff.weakenings[7].kind: driver_program_changed
+            $.stdout_json.diff.weakenings[7].driver: tool
+            $.stdout_json.diff.weakenings[8].kind: operation_now_observes
+            $.stdout_json.diff.weakenings[8].driver: tool
+            $.stdout_json.diff.weakenings[9].kind: destructive_removed
+            $.stdout_json.diff.weakenings[9].driver: web
+            $.stdout_json.diff.weakenings[10].kind: read_declared
+            $.stdout_json.diff.weakenings[10].driver: web
+            $.stdout_json.diff.weakenings[11].kind: max_body_bytes_higher
+            $.stdout_json.diff.weakenings[11].driver: web
+            $.stdout_json.diff.weakenings[24].kind: state_check_declared
+            $.stdout_json.diff.weakenings[24].driver: web
+            $.stdout_json.diff.weakenings[25].kind: identity_check_changed
+            $.stdout_json.diff.weakenings[25].driver: web
+            $.stdout_json.diff.driver_changes[0]: { driver: tool, kind: driver_pin_removed, detail: "sha256 darwin/arm64 f1bb49e5b012d839990d575d807a53c6d3c4588d5d9d5452728b654eb5f7a9c5 was removed, so an authoritative run on darwin/arm64 refuses the driver" }
+            $.stdout_json.diff.driver_changes[1]: { driver: tool, kind: operations_changed, detail: operation tool.list was added as observe }
+            $.stdout_json.diff.driver_changes[2]: { driver: tool, kind: operations_changed, detail: operation tool.peek was observe and is now act }
+            $.stdout_json.diff.driver_changes[3].kind: destructive_declared
+            $.stdout_json.diff.driver_changes[3].driver: web
+            $.stdout_json.diff.driver_changes[4].kind: driver_added
+            $.stdout_json.diff.driver_changes[4].driver: extra
+          contains:
+            $.stdout_json.diff.weakenings[1].detail: POST /api/find now shows /api/items
+            $.stdout_json.diff.weakenings[2].detail: docker scope gained team=core
+            $.stdout_json.diff.weakenings[3].detail: docker scope lost tier=web
+            $.stdout_json.diff.weakenings[6].detail: sha256 linux/amd64 e1deb7432511a553936c60487a082207c1932333b67957d249dc615b190bc82e became 7bb16d70b25beacfd8a668df1d77a828797777fda7674c3e2964108902de8f2d
+            $.stdout_json.diff.weakenings[7].detail: sha256 linux/arm64 (none) became 9daca9467e4b0edc8c3f3243b2ef11aab741cac3561b81b80317b2dc861492ca
+            $.stdout_json.diff.weakenings[8].detail: operation tool.write was act and is now observe
+            $.stdout_json.diff.weakenings[9].detail: destructive lost POST /api/reset
+            $.stdout_json.diff.weakenings[24].detail: "relations gained { act: { driver: web, target: \"/api/items\" }, shows: [{ driver: shell, target: \"items\" }] }"
+            $.stdout_json.diff.driver_changes[3].detail: destructive gained DELETE /api/items
+          length: { $.stdout_json.diff.weakenings: 45, $.stdout_json.diff.driver_changes: 5 }
+      - id: configuration
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/config/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/config/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.diff.weakenings[12].kind: variant_accepted
+            $.stdout_json.diff.weakenings[13].kind: max_window_longer
+            $.stdout_json.diff.weakenings[14].kind: max_samples_higher
+            $.stdout_json.diff.weakenings[15].kind: min_interval_shorter
+            $.stdout_json.diff.weakenings[16].kind: max_call_longer
+            $.stdout_json.diff.weakenings[17].kind: redaction_removed
+            $.stdout_json.diff.weakenings[18].kind: redaction_removed
+            $.stdout_json.diff.weakenings[19].kind: app_log_level_removed
+            $.stdout_json.diff.weakenings[20].kind: app_log_field_changed
+            $.stdout_json.diff.weakenings[21].kind: app_log_flush_shorter
+            $.stdout_json.diff.weakenings[22].kind: app_log_unparsed_allowed
+            $.stdout_json.diff.weakenings[23].kind: app_log_level_removed
+          contains:
+            $.stdout_json.diff.weakenings[12].detail: credential variant expired is now accepted
+            $.stdout_json.diff.weakenings[13].detail: max_window 1m0s became 5m0s
+            $.stdout_json.diff.weakenings[14].detail: max_samples 100 became 200
+            $.stdout_json.diff.weakenings[15].detail: min_interval 1s became 500ms
+            $.stdout_json.diff.weakenings[16].detail: max_call 10s became 30s
+            $.stdout_json.diff.weakenings[17].detail: redaction.json_paths entry $.body.token was removed
+            $.stdout_json.diff.weakenings[18].detail: redaction.headers entry X-Secret was removed
+            $.stdout_json.diff.weakenings[19].detail: app_logs.levels no longer includes WARN
+            $.stdout_json.diff.weakenings[20].detail: app_logs.level_field level became severity
+            $.stdout_json.diff.weakenings[21].detail: 100ms instead of 1s with app_logs.file, and 100ms instead of 1s with app_logs.otel
+            $.stdout_json.diff.weakenings[22].detail: app_logs.unparsed became allow
+            $.stdout_json.diff.weakenings[23].detail: app_logs.level_numbers maps 60 to INFO instead of FATAL
+            $.stdout_json.diff.weakenings[25].detail: "user_id: $.id } became { driver: web, path: \"/me\", user_id: $.user.id }"
+      - id: mutation-and-coverage
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/config/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/config/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.diff.weakenings[26].kind: mutation_changed
+            $.stdout_json.diff.weakenings[27].kind: mutant_removed
+            $.stdout_json.diff.weakenings[27].mutant: M-01
+            $.stdout_json.diff.weakenings[28].kind: mutant_changed
+            $.stdout_json.diff.weakenings[28].mutant: M-02
+            $.stdout_json.diff.weakenings[29].kind: mutant_changed
+            $.stdout_json.diff.weakenings[29].mutant: M-03
+            $.stdout_json.diff.weakenings[30].kind: coverage_dropped
+            $.stdout_json.diff.weakenings[30].coverage: "table TA"
+            $.stdout_json.diff.weakenings[31].kind: dimension_value_removed
+            $.stdout_json.diff.weakenings[31].coverage: "dimension routes"
+            $.stdout_json.diff.weakenings[32].kind: coverage_exception_added
+            $.stdout_json.diff.weakenings[32].coverage: "set pairs"
+            $.stdout_json.diff.weakenings[33].kind: coverage_dropped
+            $.stdout_json.diff.weakenings[33].coverage: "set single"
+          contains:
+            $.stdout_json.diff.weakenings[26].detail: mutation.up env/mutant-up.sh became env/mutant-start.sh
+            $.stdout_json.diff.weakenings[28].detail: "edits[0]: line 8 became 9"
+            $.stdout_json.diff.weakenings[29].detail: killed_by [X-001, X-002] became [X-001]
+            $.stdout_json.diff.weakenings[30].detail: no longer declares covers
+            $.stdout_json.diff.weakenings[31].detail: '"/c" no longer in the dimension'
+            $.stdout_json.diff.weakenings[32].detail: (method="DELETE", route="/a") is excepted
+            $.stdout_json.diff.weakenings[33].detail: the set was removed
+      - id: scrub-invariants-and-manifest
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/config/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/config/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.diff.weakenings[34].kind: scrub_widened
+            $.stdout_json.diff.weakenings[35].kind: scrub_widened
+            $.stdout_json.diff.weakenings[36].kind: scrub_widened
+            $.stdout_json.diff.weakenings[37].kind: scrub_widened
+            $.stdout_json.diff.weakenings[38].kind: scrub_widened
+            $.stdout_json.diff.weakenings[39].kind: log_order_relaxed
+            $.stdout_json.diff.weakenings[40].kind: invariant_removed
+            $.stdout_json.diff.weakenings[40].scenario: invariants
+            $.stdout_json.diff.weakenings[40].step: gone
+            $.stdout_json.diff.weakenings[41].kind: invariant_changed
+            $.stdout_json.diff.weakenings[41].scenario: invariants
+            $.stdout_json.diff.weakenings[41].step: slower
+            $.stdout_json.diff.weakenings[42].kind: parallel_safe_enabled
+            $.stdout_json.diff.weakenings[42].scenario: environment
+            $.stdout_json.diff.weakenings[43].kind: group_left
+            $.stdout_json.diff.weakenings[43].scenario: manifest
+            $.stdout_json.diff.weakenings[43].step: b
+            $.stdout_json.diff.weakenings[44].kind: place_changed
+            $.stdout_json.diff.weakenings[44].scenario: manifest
+            $.stdout_json.diff.weakenings[44].step: last
+            $.stdout_json.diff.expectation_changes[0].scenario: invariants
+            $.stdout_json.diff.expectation_changes[0].step: added
+            $.stdout_json.diff.expectation_changes[1]: { scenario: manifest, step: c, what: group, from: (none), to: h }
+          contains:
+            $.stdout_json.diff.weakenings[34].detail: transcripts.scrub rule date changed from path $.headers.date to path $.headers
+            $.stdout_json.diff.weakenings[35].detail: transcripts.scrub adds rule id
+            $.stdout_json.diff.weakenings[36].detail: app_logs.approved.fields no longer lists user
+            $.stdout_json.diff.weakenings[37].detail: app_logs.approved.scrub rule id changed
+            $.stdout_json.diff.weakenings[38].detail: app_logs.approved.scrub adds rule ts
+            $.stdout_json.diff.weakenings[39].detail: app_logs.approved.order written became sorted
+            $.stdout_json.diff.weakenings[41].detail: eventually within 5s every 500ms (default) -> equal $.exit_code 0 to do shell.run
+            $.stdout_json.diff.weakenings[43].detail: specification b left group g (now (none))
+            $.stdout_json.diff.weakenings[44].detail: specification last changed place from every_instance_last to (none)
+          length: { $.stdout_json.diff.expectation_changes: 2 }
+
+  - id: DIF-004
+    name: proctor diff lists removed checks, a file under protected_paths that only the base declares, a moved file and a changed mode
+    steps:
+      - id: diff
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/removed/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/removed/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.protected_changes: 6
+            $.stdout_json.diff.weakenings[0].kind: app_logs_removed
+            $.stdout_json.diff.weakenings[1].kind: identity_check_removed
+            $.stdout_json.diff.weakenings[1].driver: web
+            $.stdout_json.diff.weakenings[2].kind: mutation_removed
+            $.stdout_json.diff.weakenings[3].kind: mutant_removed
+            $.stdout_json.diff.weakenings[3].mutant: M-01
+            $.stdout_json.diff.weakenings[4].kind: coverage_dropped
+            $.stdout_json.diff.weakenings[5].kind: approved_log_dropped
+            $.stdout_json.diff.files:
+              - { change: modified, path: extra/x.txt }
+              - { change: removed, path: proctor/dimensions.yaml, old_mode: "100644" }
+              - { change: modified, path: proctor/env/up.sh, old_mode: "100644", new_mode: "100755" }
+              - { change: removed, path: proctor/mutants.yaml, old_mode: "100644" }
+              - { change: moved, path: proctor/notes/b.txt, from: proctor/notes/a.txt }
+              - { change: modified, path: proctor/proctor.yaml }
+          contains:
+            $.stdout_json.diff.weakenings[4].detail: dimensions was removed
+          length: { $.stdout_json.diff.weakenings: 6 }
+
+  - id: DIF-005
+    name: proctor diff lists a configuration, mutants file or dimensions file it can't decode as not_analysed, an added identity check with the driver changes, and a specification that stops parsing as unparsed, its scenarios removed
+    steps:
+      - id: unparsed
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/unparsed/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/unparsed/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.diff.weakenings[0].kind: not_analysed
+            $.stdout_json.diff.weakenings[1].kind: scenario_removed
+            $.stdout_json.diff.weakenings[1].scenario: U-001
+            $.stdout_json.diff.weakenings[1].assertions_lost: 2
+            $.stdout_json.diff.unparsed: [proctor/specs/a.yaml]
+          contains:
+            $.stdout_json.diff.weakenings[0].detail: proctor/proctor.yaml changed but one side doesn't decode as a version 2 configuration
+          length: { $.stdout_json.diff.weakenings: 2 }
+      - id: undecoded
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/broken/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/broken/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.diff.weakenings[0].kind: not_analysed
+            $.stdout_json.diff.weakenings[1].kind: not_analysed
+            $.stdout_json.diff.driver_changes[0].kind: identity_check_added
+            $.stdout_json.diff.driver_changes[0].driver: web
+          contains:
+            $.stdout_json.diff.weakenings[0].detail: the mutants file changed but one side doesn't decode
+            $.stdout_json.diff.weakenings[1].detail: the dimensions file changed but one side doesn't decode
+          length: { $.stdout_json.diff.weakenings: 2, $.stdout_json.diff.driver_changes: 1 }
+
+  - id: DIF-006
+    name: proctor diff --change-kind passes a fix that only adds scenarios and assertions, fails a fix that weakens and a refactor that changes a protected file (CHG-02), and refuses an unknown kind (CHG-01)
+    steps:
+      - id: fix-adds
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/added/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/added/head, --change-kind, fix, --change-kind-source, label] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.protected_changes: 3
+            $.stdout_json.weakenings: 0
+            $.stdout_json.change_kind.kind: fix
+            $.stdout_json.change_kind.source: label
+            $.stdout_json.change_kind.label: proctor:fix
+            $.stdout_json.change_kind.mismatches: []
+            $.stdout_json.diff.files[2]: { change: added, path: proctor/specs/b.yaml, new_mode: "100644" }
+      - id: fix-weakens
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/steps/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/steps/head, --change-kind, fix] }
+        expect:
+          equal:
+            $.exit_code: 4
+            $.stdout_json.result: integrity_violation
+            $.stdout_json.change_kind.mismatches[0]: { place: proctor/approved/a/D-021.transcript.yaml, reason: "modified; a fix may add approved files, not change, move or remove them" }
+            $.stdout_json.change_kind.mismatches[1]: { place: D-001, reason: "weakening scenario_removed: the scenario and all its assertions were removed" }
+            $.stdout_json.change_kind.mismatches[43]: { place: D-003 b, reason: "step changed from verification step to removed; 1 of 1 assertion(s) moved to a" }
+            $.stdout_json.change_kind.mismatches[50]: { place: D-003 b, reason: assertion equal $.stdout_text moved to step a }
+          length: { $.stdout_json.change_kind.mismatches: 53 }
+      - id: refactor
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/added/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/added/head, --change-kind, refactor] }
+        expect:
+          equal:
+            $.exit_code: 4
+            $.stdout_json.change_kind.mismatches[0]: { place: proctor/manifest.yaml, reason: "modified; a refactor changes no protected file" }
+            $.stdout_json.change_kind.mismatches[2]: { place: proctor/specs/b.yaml, reason: "added; a refactor changes no protected file" }
+          length: { $.stdout_json.change_kind.mismatches: 3 }
+      - id: unknown
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/added/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/added/head, --change-kind, nope] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "proctor diff: CHG-01: unknown change kind \"nope\"" }
+
+  - id: DIF-007
+    name: proctor diff refuses arguments that name neither two commits nor two folders, and a folder that isn't there
+    steps:
+      - id: head-only
+        do: cli.run
+        with: { command: diffmut-diff, args: [--head, HEAD] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "proctor diff: give --head and exactly one of --base or --pr-head, or --base-dir and --head-dir without them" }
+      - id: one-folder
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/added/base] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "proctor diff: give --head and exactly one of --base or --pr-head, or --base-dir and --head-dir without them" }
+      - id: folders-and-commit
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/added/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/added/head, --base, HEAD] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "proctor diff: give --head and exactly one of --base or --pr-head, or --base-dir and --head-dir without them" }
+      - id: missing-folder
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/added/missing, --head-dir, proctor/environments/selfcheck/diffmut-cases/added/head] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "proctor diff: folder proctor/environments/selfcheck/diffmut-cases/added/missing: " }
+
+
+  - id: DIF-008
+    name: proctor mutate kills a mutant a scenario fails, counts one no scenario fails as survived, one only another scenario than its killed_by fails as killed_elsewhere and one that only makes a setup step ERROR, or whose up script leaves a malformed PROCTOR_ENV_FILE, as error
+    steps:
+      - id: verdicts
+        do: cli.run
+        with: { command: diffmut-mutate, args: [--only, "M-01,M-02,M-03,M-04"] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: failed
+            $.stdout_json.selected.mutants: [M-01, M-02, M-03, M-04]
+            $.stdout_json.baseline.verdict: passed
+            $.stdout_json.baseline.up.exit_code: 0
+            $.stdout_json.counts: { killed: 1, survived: 1, killed_elsewhere: 1, error: 1 }
+            $.stdout_json.mutants[0].id: M-01
+            $.stdout_json.mutants[0].verdict: killed
+            $.stdout_json.mutants[0].failed_scenarios: [X-001]
+            $.stdout_json.mutants[1].id: M-02
+            $.stdout_json.mutants[1].verdict: survived
+            $.stdout_json.mutants[1].failed_scenarios: []
+            $.stdout_json.mutants[2].id: M-03
+            $.stdout_json.mutants[2].verdict: killed_elsewhere
+            $.stdout_json.mutants[2].failed_scenarios: [X-002]
+            $.stdout_json.mutants[2].message: failed only scenarios outside killed_by (X-001); counted as survived
+            $.stdout_json.mutants[3].id: M-04
+            $.stdout_json.mutants[3].verdict: error
+            $.stdout_json.mutants[3].failed_scenarios: []
+            $.stdout_json.mutants[3].error_scenarios: [X-003]
+            $.stdout_json.mutants[3].message: no scenario failed, and the run ended error (exit 2), so nothing shows the mutant was caught
+          absent: [$.stdout_json.stopped]
+          length: { $.stdout_json.mutants: 4, "$.stdout_json.mutants[1].files": 1 }
+      - id: env-file
+        do: cli.run
+        with: { command: diffmut-mutate, args: [--only, M-08] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.baseline.verdict: passed
+            $.stdout_json.counts: { error: 1 }
+            $.stdout_json.mutants[0].id: M-08
+            $.stdout_json.mutants[0].verdict: error
+            $.stdout_json.mutants[0].message: "PROCTOR_ENV_FILE, as the up script left it: line 1 isn't NAME=value"
+          absent: [$.stdout_json.stopped]
+
+  - id: DIF-009
+    name: proctor mutate stops at the first up script that fails, goes on past it with --keep-going, and stops at a failing down script even then
+    steps:
+      - id: up-fails
+        do: cli.run
+        with: { command: diffmut-mutate, args: [--only, "M-01,M-05,M-06"] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: error
+            $.stdout_json.counts: { killed: 1, error: 1, not_run: 1 }
+            $.stdout_json.mutants[0].verdict: killed
+            $.stdout_json.mutants[1].id: M-05
+            $.stdout_json.mutants[1].verdict: error
+            $.stdout_json.mutants[1].message: the up script exited 1
+            $.stdout_json.mutants[2].id: M-06
+            $.stdout_json.mutants[2].verdict: not_run
+            $.stdout_json.stopped: the up script exited 1 for M-05
+      - id: keep-going
+        do: cli.run
+        with: { command: diffmut-mutate, args: [--keep-going, --only, "M-05,M-06,M-07"] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.counts: { error: 2, not_run: 1 }
+            $.stdout_json.mutants[0].id: M-05
+            $.stdout_json.mutants[0].verdict: error
+            $.stdout_json.mutants[1].id: M-06
+            $.stdout_json.mutants[1].verdict: error
+            $.stdout_json.mutants[1].failed_scenarios: [X-001]
+            $.stdout_json.mutants[1].message: the down script exited 1 (the run had been killed)
+            $.stdout_json.mutants[2].id: M-07
+            $.stdout_json.mutants[2].verdict: not_run
+          contains: { $.stdout_json.stopped: "the down script exited 1 for M-06; " }
+
+  - id: DIF-010
+    name: proctor mutate runs no mutant when the unchanged copy already fails, and exits 2
+    steps:
+      - id: baseline
+        do: cli.run
+        with: { command: diffmut-mutate-baseline }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: error
+            $.stdout_json.baseline.verdict: failed
+            $.stdout_json.baseline.failed_scenarios: [Z-001]
+            $.stdout_json.counts: { not_run: 2 }
+            $.stdout_json.mutants[0].verdict: not_run
+            $.stdout_json.mutants[1].verdict: not_run
+            $.stdout_json.stopped: "the baseline (the unchanged copy) didn't pass, so no mutant ran: failed: 1 scenario(s) failed on the unchanged copy"
+
+  - id: DIF-011
+    name: proctor mutate refuses --authoritative, a configuration without a mutation key, an unknown --only and a --scenarios that leaves out a killed_by
+    steps:
+      - id: authoritative
+        do: cli.run
+        with: { command: diffmut-mutate-root, args: [--authoritative] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "proctor mutate: --authoritative isn't available: mutate runs in local mode only, and an authoritative run doesn't run mutants (OD-15)" }
+      - id: no-mutation
+        do: cli.run
+        with: { command: diffmut-mutate-root }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "proctor mutate: proctor/proctor.yaml has no mutation key, so there are no mutants to run; see MUT-01" }
+      - id: unknown-mutant
+        do: cli.run
+        with: { command: diffmut-mutate, args: [--only, M-99] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "proctor mutate: --only names \"M-99\", which isn't a mutant in proctor/environments/selfcheck/diffmut-mutate/mutants.yaml" }
+      - id: scenarios
+        do: cli.run
+        with: { command: diffmut-mutate, args: [--scenarios, X-002] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "proctor mutate: mutant M-03 has killed_by X-001, which --scenarios leaves out" }
+
+  - id: DIF-012
+    name: validation refuses mutants whose edits don't apply once, that edit a protected file, or name an unknown scenario, an id in the wrong form, a duplicate id or nothing to change, and a mutation script that isn't executable (MUT-01)
+    steps:
+      - id: twice
+        do: cli.run
+        with: { command: diffmut-validate-mutants }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/mutants.yaml: mutant M-01: proctor/environments/selfcheck/diffmut-app/labels.txt: edits[0]: the edit didn't apply: found 2 times, expected 1" }
+      - id: line
+        do: cli.run
+        with: { command: diffmut-validate-mutants }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/mutants.yaml: mutant M-02: proctor/environments/selfcheck/diffmut-app/labels.txt: edits[0]: the edit didn't apply: find not at line 3" }
+      - id: line-and-count
+        do: cli.run
+        with: { command: diffmut-validate-mutants }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/mutants.yaml: mutant M-03: edits[0]: line picks one match, so count must be 1 or left out, got 2" }
+      - id: overlap
+        do: cli.run
+        with: { command: diffmut-validate-mutants }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/mutants.yaml: mutant M-04: proctor/environments/selfcheck/diffmut-app/labels.txt: edits[0] and edits[1]: the edits didn't apply: they change overlapping text of the original file" }
+      - id: protected
+        do: cli.run
+        with: { command: diffmut-validate-mutants }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/mutants.yaml: mutant M-05: edits[0]: proctor/environments/selfcheck/diffmut-mutants-invalid/proctor.yaml is a protected input" }
+      - id: killed-by
+        do: cli.run
+        with: { command: diffmut-validate-mutants }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/mutants.yaml: mutant M-06: killed_by names \"V-404\", which isn't a scenario or table case of the listed specifications" }
+      - id: id
+        do: cli.run
+        with: { command: diffmut-validate-mutants }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/mutants.yaml: mutants[6]: id \"m1\" must be capital letters and digits, a hyphen and a number" }
+      - id: missing-file
+        do: cli.run
+        with: { command: diffmut-validate-mutants }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/mutants.yaml: mutant M-07: proctor/environments/selfcheck/diffmut-app/missing.txt isn't tracked by Git, nor an untracked file Git doesn't ignore" }
+      - id: duplicate
+        do: cli.run
+        with: { command: diffmut-validate-mutants }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/mutants.yaml: mutants[8]: id M-07 is also used by mutants[7]" }
+      - id: empty
+        do: cli.run
+        with: { command: diffmut-validate-mutants }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/mutants.yaml: mutants[8]: edits lists no edits" }
+      - id: no-change
+        do: cli.run
+        with: { command: diffmut-validate-mutants }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/mutants.yaml: mutant M-08: edits[0]: replace is the same as find, so the edit changes nothing" }
+      - id: count
+        do: cli.run
+        with: { command: diffmut-validate-mutants }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/mutants.yaml: mutant M-08: edits[0]: count must be 1 or more, got 0" }
+      - id: named-twice
+        do: cli.run
+        with: { command: diffmut-validate-mutants }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/mutants.yaml: mutant M-08: killed_by names V-001 twice" }
+      - id: binding
+        do: cli.run
+        with: { command: diffmut-validate-mutants }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/proctor.yaml: mutation.binding \"diffmut-invalid/binding.yaml\" must be an absolute path outside the repository" }
+      - id: script
+        do: cli.run
+        with: { command: diffmut-validate-mutants }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/env/down.sh: the mutation script isn't executable" }
+      - id: count-all
+        do: cli.run
+        with: { command: diffmut-validate-mutants }
+        expect:
+          equal: { $.exit_code: 3 }
+          matches: { $.stdout_text: "(?s).*\\n\\n(?:INVALID   MUT-01  [^\\n]*\\n){16}\\nRESULT: INVALID .*" }
+
+  - id: DIF-013
+    name: proctor mutate html refuses a call without --from, a report older than mutate html and a report whose counts don't match its mutants
+    steps:
+      - id: no-from
+        do: cli.run
+        with: { command: diffmut-mutate-html }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "proctor mutate html: --from and --out are required" }
+      - id: old-report
+        do: cli.run
+        with: { command: diffmut-mutate-html, args: [--from, proctor/environments/selfcheck/diffmut-html/old.json] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "old.json has no provenance.repository and no edits for its mutants" }
+      - id: counts
+        do: cli.run
+        with: { command: diffmut-mutate-html, args: [--from, proctor/environments/selfcheck/diffmut-html/counts.json] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "counts.json isn't a report of proctor mutate: its counts say 1 killed, but its mutants list has 0" }
+
+  - id: DIF-014
+    name: proctor mutants generate refuses a call without --out and an --out inside the protected root
+    steps:
+      - id: no-out
+        do: cli.run
+        with: { command: diffmut-generate }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "proctor mutants generate: --out is required" }
+      - id: protected-out
+        do: cli.run
+        with: { command: diffmut-generate, args: [--out, proctor/environments/selfcheck/diffmut-generate/generated.yaml] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "proctor mutants generate: --out proctor/environments/selfcheck/diffmut-generate/generated.yaml is inside the protected inputs" }

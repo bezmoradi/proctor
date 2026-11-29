@@ -286,7 +286,7 @@ func isFill(name string) bool {
 		return false
 	}
 	n, _ := strconv.Atoi(m[1])
-	return n <= maxBytes
+	return n <= maxFill
 }
 
 func isSecret(name string) bool {

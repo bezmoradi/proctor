@@ -275,7 +275,7 @@ func (v *validation) add(rule, path, format string, args ...any) {
 }
 
 func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (protocol.ValidateResult, error) {
-	v := &validation{r: protocol.ValidateResult{Kind: protocol.KindObserve, Problems: []protocol.Problem{}, Refs: []string{}}}
+	v := &validation{r: protocol.ValidateResult{Kind: protocol.KindObserve, OutsideApp: true, Problems: []protocol.Problem{}, Refs: []string{}}}
 	var textArgs []string
 	switch p.Op {
 	case OpSpans:

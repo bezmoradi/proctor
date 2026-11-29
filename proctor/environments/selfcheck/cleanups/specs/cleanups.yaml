@@ -1,0 +1,31 @@
+version: 2
+suite: cleanups
+scenarios:
+  - id: K-001
+    name: a cleanup act is sent again while it answers busy
+    steps:
+      - id: ok
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+    cleanup:
+      - id: free
+        do: cli.run
+        with: { command: busy, args: ["${run.id}"] }
+        retry: { while: { equal: { $.exit_code: 75 } }, within: 5s, every: 200ms }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "done\n" } }
+
+  - id: K-002
+    name: a cleanup step accepts what is already gone
+    steps:
+      - id: ok
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+    cleanup:
+      - id: remove
+        do: cli.run
+        with: { command: gone }
+        expect_one_of:
+          - { equal: { $.exit_code: 0 } }
+          - { equal: { $.exit_code: 1, $.stdout_text: "gone\n" } }

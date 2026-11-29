@@ -1,0 +1,66 @@
+version: 2
+project: drivers-accepted
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        count:
+          program: sh
+          args: [-c, "echo 1"]
+          kind: observe
+          targets: [things]
+          extra_args: 1
+        wipe:
+          program: sh
+          args: [-c, "true"]
+          kind: act
+          targets: [things]
+          destructive: true
+          extra_args: 1
+  http:
+    official: http
+    policy:
+      reads:
+        - { method: POST, path: /api/cart, shows: [/api/cart/add] }
+      destructive:
+        - { method: POST, path: /api/remove }
+      shows:
+        - { path: "/api/users/{}/messages", acts: [/api/messages/mark-read] }
+  web:
+    official: browser
+  ws:
+    official: ws
+  db:
+    official: postgres
+    policy:
+      connections:
+        app: { schemas: [public], objects: [users] }
+  ddb:
+    official: dynamodb
+    policy:
+      tables: { things: things-table }
+  sqs:
+    official: sqs
+    policy:
+      queues: { jobs: jobs-queue }
+  mail:
+    official: ses
+  pay:
+    official: stub
+  otel:
+    official: otel
+  docker:
+    official: docker
+    policy:
+      scope:
+        - { label: com.docker.compose.project, value: drivers-accepted }
+  redis:
+    official: redis
+    policy:
+      keys: ["session:*"]
+relations:
+  - act: { driver: web, target: page/signup }
+    shows:
+      - { driver: db, target: app }

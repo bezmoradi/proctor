@@ -1,0 +1,30 @@
+version: 2
+suite: config
+scenarios:
+  - id: G-001
+    name: uses a driver and an identity proctor.yaml doesn't configure
+    steps:
+      - id: nowhere
+        do: nosuch.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+      - id: stranger
+        do: cli.run
+        identity: nobody
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+  - id: G-002
+    name: reads the other driver before it stamps, so no relation is used
+    steps:
+      - id: seen
+        do: other.run
+        with: { command: seen }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "seen\n" } }
+      - id: stamp
+        do: cli.run
+        with: { command: stamp }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: stamped
+        do: cli.run
+        with: { command: stamped }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "stamped\n" } }

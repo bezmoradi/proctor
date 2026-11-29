@@ -1,0 +1,21 @@
+version: 2
+project: commands-paths
+manifest: manifest.yaml
+requires:
+  proctor: ">=0.0.0"
+  features: [cli, environment, environment.name, run.instances]
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        ok:
+          program: sh
+          args: [-c, "echo ok"]
+          kind: observe
+          targets: [checks]
+environment:
+  name: commands-paths
+  up: env/up.sh
+  down: env/down.sh
+  instances: { max: 2 }

@@ -31,6 +31,7 @@ components:
   protdiff: { in: internal/protdiff }
   mutgen: { in: internal/mutgen }
   mutate: { in: internal/mutate }
+  lifecycle: { in: internal/lifecycle }
   mutreport: { in: internal/mutreport }
   commands: { in: internal/commands }
   cmd: { in: cmd/proctor }
@@ -58,12 +59,14 @@ deps:
     canUse: [yaml]
   mutgen:
     mayDependOn: [model]
+  lifecycle:
+    mayDependOn: [model]
   mutate:
-    mayDependOn: [model, runner]
+    mayDependOn: [lifecycle, model, runner]
   mutreport:
     mayDependOn: [model, mutate, mutgen]
   commands:
-    mayDependOn: [applogs, expr, github, gitrepo, integrity, model, mutate, mutgen, mutreport, protdiff, runner, strictyaml, transcript]
+    mayDependOn: [applogs, expr, github, gitrepo, integrity, lifecycle, model, mutate, mutgen, mutreport, protdiff, runner, strictyaml, transcript]
     canUse: [cobra, yaml]
   cmd:
     mayDependOn: [commands]

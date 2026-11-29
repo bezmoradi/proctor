@@ -1,0 +1,14 @@
+version: 2
+suite: merge
+scenarios:
+  - id: Y-003
+    name: merges a step into another
+    steps:
+      - id: ok
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+      - <<: { do: cli.run }
+        id: again
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }

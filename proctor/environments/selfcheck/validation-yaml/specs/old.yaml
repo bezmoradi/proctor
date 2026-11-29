@@ -1,0 +1,10 @@
+version: 1
+suite: old
+scenarios:
+  - id: Y-006
+    name: is written in another format version
+    steps:
+      - id: ok
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }

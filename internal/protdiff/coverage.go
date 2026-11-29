@@ -26,7 +26,7 @@ type coverageSide struct {
 	tables  map[string]string
 }
 
-func readCoverage(repo *gitrepo.Repo, tree map[string]gitrepo.Entry, c *model.Config, configPath string) (coverageSide, error) {
+func readCoverage(repo Source, tree map[string]gitrepo.Entry, c *model.Config, configPath string) (coverageSide, error) {
 	s := coverageSide{path: dimensionsPath(c, configPath), tables: map[string]string{}}
 	root := path.Dir(configPath)
 	for _, p := range sortedKeys(tree) {
@@ -118,7 +118,7 @@ func exceptionKey(e model.CoverageException) (string, string) {
 	return model.TupleKey(append(append([]string(nil), cols...), keys...)), model.ShowTuple(cols, keys)
 }
 
-func compareCoverage(repo *gitrepo.Repo, bt, ht map[string]gitrepo.Entry, b, h *model.Config, configPath string) ([]Weakening, error) {
+func compareCoverage(repo Source, bt, ht map[string]gitrepo.Entry, b, h *model.Config, configPath string) ([]Weakening, error) {
 	var out []Weakening
 	weaken := func(place, kind, format string, args ...any) {
 		out = append(out, Weakening{Coverage: place, Kind: kind, Detail: fmt.Sprintf(format, args...)})

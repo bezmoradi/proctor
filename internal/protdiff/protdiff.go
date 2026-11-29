@@ -144,7 +144,7 @@ func CheckMergeBase(repo *gitrepo.Repo, base, head string) error {
 	return nil
 }
 
-func Compute(repo *gitrepo.Repo, base, head, configPath string) (*Result, error) {
+func Compute(repo Source, base, head, configPath string) (*Result, error) {
 	b, err := repo.ResolveCommit(base)
 	if err != nil {
 		return nil, err
@@ -245,6 +245,17 @@ func Compute(repo *gitrepo.Repo, base, head, configPath string) (*Result, error)
 		iw2, ie := compareInvariants(bc, hc)
 		res.Weakenings = append(res.Weakenings, iw2...)
 		res.Expectations = append(res.Expectations, ie...)
+		bm, err := readManifest(repo, bt, bc, configPath)
+		if err != nil {
+			return nil, err
+		}
+		hm, err := readManifest(repo, ht, hc, configPath)
+		if err != nil {
+			return nil, err
+		}
+		pw, pe := comparePlacement(bm, hm, bc, hc)
+		res.Weakenings = append(res.Weakenings, pw...)
+		res.Expectations = append(res.Expectations, pe...)
 	case hc != nil && !bFound:
 		ws, ds := compareDrivers(&model.Config{}, hc)
 		res.Weakenings = append(res.Weakenings, ws...)
@@ -279,14 +290,14 @@ func Compute(repo *gitrepo.Repo, base, head, configPath string) (*Result, error)
 		}
 		if (c.Change == "modified" || c.Modified) && b != nil && h != nil {
 			switch {
-			case b.Case == nil && h.Case == nil:
-				res.Weakenings = append(res.Weakenings, compareExpectLogs(c.ID, b.ExpectLogs, h.ExpectLogs)...)
 			case b.Case != nil && h.Case != nil:
 				key := hs[c.ID].file + "\x00" + h.Case.Key
 				if !logTables[key] {
 					logTables[key] = true
 					res.Weakenings = append(res.Weakenings, compareExpectLogs("table "+h.Case.Label(), b.ExpectLogs, h.ExpectLogs)...)
 				}
+			default:
+				res.Weakenings = append(res.Weakenings, compareExpectLogs(c.ID, b.ExpectLogs, h.ExpectLogs)...)
 			}
 		}
 		switch {
@@ -336,7 +347,7 @@ type scenarioVersion struct {
 	typed *model.Scenario
 }
 
-func scenarios(repo *gitrepo.Repo, tree map[string]gitrepo.Entry, root, configPath, mutants string) (map[string]scenarioVersion, map[string][]string, []string, error) {
+func scenarios(repo Source, tree map[string]gitrepo.Entry, root, configPath, mutants string) (map[string]scenarioVersion, map[string][]string, []string, error) {
 	out := map[string]scenarioVersion{}
 	order := map[string][]string{}
 	var unparsed []string
@@ -457,7 +468,7 @@ func compareScenarios(base, head map[string]scenarioVersion) []ScenarioChange {
 	return out
 }
 
-func protectedPaths(repo *gitrepo.Repo, tree map[string]gitrepo.Entry, configPath string) []string {
+func protectedPaths(repo Source, tree map[string]gitrepo.Entry, configPath string) []string {
 	e, ok := tree[configPath]
 	if !ok || !e.Regular() {
 		return nil
@@ -481,7 +492,7 @@ func protectedPaths(repo *gitrepo.Repo, tree map[string]gitrepo.Entry, configPat
 	return paths
 }
 
-func readConfig(repo *gitrepo.Repo, tree map[string]gitrepo.Entry, configPath string) (*model.Config, bool, error) {
+func readConfig(repo Source, tree map[string]gitrepo.Entry, configPath string) (*model.Config, bool, error) {
 	e, ok := tree[configPath]
 	if !ok {
 		return nil, false, nil
@@ -1419,6 +1430,7 @@ func compareSteps(id string, b, h *model.Scenario) ([]Weakening, []ExpectationCh
 			d.compare(bs.step, hs.step, !bs.setup)
 			if bs.cleanup {
 				d.compareUnlessPassed(bs.step.UnlessPassedName(), hs.step.UnlessPassedName())
+				d.compareCleanupOutcomes(bs.step, hs.step)
 			}
 		}
 		sort.SliceStable(d.es, func(i, j int) bool { return d.es[i].What < d.es[j].What })

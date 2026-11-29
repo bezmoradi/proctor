@@ -1,0 +1,3 @@
+version: 2
+specifications:
+  - { id: http, path: specs/http.yaml }

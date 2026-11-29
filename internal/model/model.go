@@ -29,6 +29,7 @@ type Config struct {
 	Report          *ReportPolicy           `yaml:"report"`
 	AppLogs         *AppLogs                `yaml:"app_logs"`
 	Mutation        *Mutation               `yaml:"mutation"`
+	Environment     *Environment            `yaml:"environment"`
 	Dimensions      string                  `yaml:"dimensions"`
 	Transcripts     *Transcripts            `yaml:"transcripts"`
 	Relations       []Relation              `yaml:"relations"`
@@ -326,8 +327,10 @@ type Manifest struct {
 }
 
 type ManifestEntry struct {
-	ID   string `yaml:"id"`
-	Path string `yaml:"path"`
+	ID    string `yaml:"id"`
+	Path  string `yaml:"path"`
+	Group string `yaml:"group"`
+	Place string `yaml:"place"`
 }
 
 type Spec struct {
@@ -380,6 +383,33 @@ type Step struct {
 	NoStateCheck string              `yaml:"no_state_check"`
 	Waive        map[string]Waiver   `yaml:"waive"`
 	UnlessPassed yaml.Node           `yaml:"unless_passed,omitempty"`
+	Retry        *Retry              `yaml:"retry,omitempty"`
+	ExpectOneOf  []Expect            `yaml:"expect_one_of,omitempty"`
+}
+
+type Retry struct {
+	While  *Expect `yaml:"while" json:"while"`
+	Within string  `yaml:"within" json:"within"`
+	Every  string  `yaml:"every" json:"every,omitempty"`
+}
+
+func (s Step) Expects() []*Expect {
+	out := []*Expect{s.Expect}
+	for i := range s.ExpectOneOf {
+		out = append(out, &s.ExpectOneOf[i])
+	}
+	if s.Retry != nil {
+		out = append(out, s.Retry.While)
+	}
+	return out
+}
+
+func (s Step) ExpectCount() int {
+	n := s.Expect.Count()
+	for i := range s.ExpectOneOf {
+		n += s.ExpectOneOf[i].Count()
+	}
+	return n
 }
 
 func (s Step) HasUnlessPassed() bool {
@@ -587,6 +617,7 @@ type StepInfo struct {
 	Destructive, FixedTarget bool
 	StateCheck               bool
 	NoStateChange            bool
+	OutsideApp               bool
 	OpensHandle, UsesHandle  bool
 	HandleOptional           bool
 	Targets, Shows           []string

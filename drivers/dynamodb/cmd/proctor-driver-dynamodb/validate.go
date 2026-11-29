@@ -18,6 +18,9 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	}
 	switch p.Op {
 	case opGet, opQuery:
+		if p.Setup {
+			add("FIX-03", "$.do", "reading DynamoDB is a verification step; setup goes through the application")
+		}
 	case opPut:
 		r.Kind = protocol.KindAct
 	default:

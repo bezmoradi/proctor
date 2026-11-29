@@ -1,0 +1,4 @@
+version: 2
+specifications:
+  - id: escaped
+    path: specs/escaped.yaml

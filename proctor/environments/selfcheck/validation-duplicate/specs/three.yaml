@@ -1,0 +1,28 @@
+version: 2
+suite: three
+scenarios:
+  - id: D-002
+    name: reuses an id of another file
+    steps:
+      - id: read
+        do: cli.run
+        with: { command: read }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "${run.id}" } }
+  - id: D-003
+    name: repeats a step id
+    steps:
+      - id: read
+        do: cli.run
+        with: { command: read }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "${run.id}" } }
+      - id: read
+        do: cli.run
+        with: { command: read }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "${run.id}" } }
+  - id: "bad id"
+    name: has an id with a space
+    steps:
+      - id: read
+        do: cli.run
+        with: { command: read }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "${run.id}" } }

@@ -1,0 +1,40 @@
+version: 2
+project: selfcheck-instances
+manifest: manifest.yaml
+requires:
+  proctor: ">=0.0.0"
+  features: [cli, environment, environment.name, run.instances, instance.values, manifest.groups, manifest.place, relations]
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        whoami:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; cat "$d/proctor-selfcheck-${instance.name}"']
+          kind: observe
+          targets: [instance]
+        stamp:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; printf stamped >"$d/proctor-selfcheck-${instance.name}.stamp"']
+          kind: act
+          targets: [stamp]
+  cli_b:
+    official: cli
+    policy:
+      commands:
+        stamped:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; cat "$d/proctor-selfcheck-${instance.name}.stamp"']
+          kind: observe
+          targets: [stamp]
+relations:
+  - act: { driver: cli, target: stamp }
+    shows:
+      - { driver: cli_b, target: stamp }
+environment:
+  name: selfcheck
+  up: env/up.sh
+  down: env/down.sh
+  instances: { max: 3 }
+  parallel_safe: true

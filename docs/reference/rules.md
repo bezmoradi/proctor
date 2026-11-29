@@ -8,13 +8,13 @@ In the Exit column, 3 means invalid input and 4 an integrity violation; `validat
 
 | Rule | What it refuses or reports | Exit |
 |---|---|---|
-| INT-01 | A manifest or specification path that is absolute, holds `..`, a backslash or NUL, or isn't in clean form | 4 |
-| INT-02 | A repeated specification id or path in the manifest, and a repeated or invalid scenario or table id | 3 |
+| INT-01 | A manifest or specification path that is absolute, holds `..`, a backslash or NUL, or isn't in clean form, and a specification the manifest lists that isn't there | 4 |
+| INT-02 | A repeated or invalid specification id or a path listed twice in the manifest, and a repeated or invalid scenario, table, case or step id; while a scenario or case id repeats within one file, the checks built on the drivers' descriptions of its steps, such as EXE-07, EXE-09 and FIX-05, are skipped for it | 3 |
 | INT-03 | A scenario or table case left without a result, reported NOT_RUN `not_started` | 4 |
 | INT-04 | A manifest that lists no specifications, or a specification with no scenarios | 4 |
-| INT-05 | A `.yaml` or `.yml` file under `proctor/` that the manifest doesn't list, outside the files and folders that are exempt (see [Configuration](configuration.md)) | 4 |
+| INT-05 | A `.yaml` or `.yml` file under `proctor/` that the manifest doesn't list, outside the files and folders that are exempt (see [Configuration](configuration.md)): `validate`, a local `run`, with `--binding` or with the environment scripts, and `mutate` find it in the working tree before anything starts, and `integrity` and an authoritative `run` in the commit | 4 |
 | INT-07 | A protected file that can't be read | 4 |
-| INT-08 | A Git error while `proctor diff` reads the commits it compares | 4 |
+| INT-08 | A Git error, or a folder entry that isn't a file, folder or link, while `proctor diff` reads the commits or folders it compares | 4 |
 | INT-09 | A base and tested commit without exactly one merge base, or a test merge whose parents aren't the base and the pull request head | 4 |
 | INT-11 | More than one CODEOWNERS file; in authoritative mode, a CODEOWNERS error GitHub reports at the base, or no `GITHUB_REPOSITORY` and `GITHUB_TOKEN` to ask with | 4 |
 | INT-12 | A driver with both or neither of `official` and `program`, a step or invariant whose `do` names a driver or whose `identity` names an identity `proctor.yaml` doesn't configure, and a `program` that isn't a clean path inside the repository | 3 |
@@ -26,7 +26,7 @@ In the Exit column, 3 means invalid input and 4 an integrity violation; `validat
 | INT-18 | A `policy_from` that names the driver itself or a driver `proctor.yaml` doesn't have | 3 |
 | INT-19 | A file under `proctor/approved/` that no opted-in scenario owns, or an approved folder that can't be listed | 3 |
 | INT-20 | A `relations` entry that names a target no step reports, or a `shows` entry no act and later read use | 3 |
-| INT-21 | A repository driver's program outside a protected folder, behind a symbolic link, not a regular file, over 256 MiB, or tracked by Git (4); a driver whose `hello` doesn't list exactly `operations`, or a repository driver that answers `no_state_change` (3) | 4 or 3 |
+| INT-21 | A repository driver's program outside a protected folder, behind a symbolic link, not a regular file, over 256 MiB, or tracked by Git (4); a driver whose `hello` doesn't list exactly `operations`, or a repository driver that answers `no_state_change` or `outside_application` (3) | 4 or 3 |
 | INT-22 | A `requires.proctor` version this build is below, a `requires.features` entry it doesn't list, or a used feature `requires.features` leaves out | 3 |
 
 See [Installation](../guides/install.md#requirements) for `requires` and [Repository drivers](../guides/repository-drivers.md) for INT-12, INT-17 and INT-21.
@@ -38,7 +38,7 @@ See [Installation](../guides/install.md#requirements) for `requires` and [Reposi
 | MODE-01 | A `proctor.yaml` at the repository root rather than inside a protected folder, a configuration path that isn't clean, and in authoritative mode a binding inside the checkout | 3 |
 | MODE-03 | Authoritative mode without the job's OIDC token, with one that doesn't verify, or with one naming another commit, repository, run or attempt | 4 |
 | MODE-04 | Authoritative mode can't compare the workflow that ran with the base branch's | 4 |
-| MODE-05 | `--authoritative` without `--report` | 3 |
+| MODE-05 | `--authoritative` without `--report`; with `--json`, the refusal's report is printed on stdout | 3 |
 | CHG-01 | An unknown `--change-kind` or `--change-kind-source` | 3 |
 | CHG-02 | Protected changes that don't fit the claimed change kind | 4 |
 | CHG-03 | The reference workflow's `kind` job: two `proctor:` labels, or one naming no kind, fail it before anything is built | workflow |
@@ -69,14 +69,16 @@ See [Configuration](configuration.md) for identities, variants and `identity_che
 |---|---|---|
 | EXE-01 | A `do` that isn't `<driver>.<operation>` of a declared driver, a variant without an identity, and a header the HTTP client sets itself (`Content-Length`, `Transfer-Encoding`, `Connection`) | 3 |
 | EXE-02 | A malformed `expect`, a `save` name that isn't a letter or `_` followed by letters, digits or `_`, and a `save` `capture` that isn't a valid pattern with exactly one group | 3 |
-| EXE-03 | A step without an expectation, and a 2xx http step that asserts only its status | 3 |
-| EXE-07 | A step that changes state without a later state check that reads what it changed; a `no_state_check` without a reason or outside verification; a `waive` naming a rule that can't be waived | 3 |
+| EXE-03 | A step without an expectation, a 2xx http step that asserts only its status, a cli observe that asserts only its exit code, and matchers that contradict or repeat each other on one path, such as `absent` with `equal`, `present` with `equal`, or a `none` that forbids what an `any` requires | 3 |
+| EXE-07 | A step that changes state without a later state check that reads what it changed; a `no_state_check` without a reason, outside verification, on a step that observes or that its driver says changes no state, or on an act a later step already checks; a `waive` naming a rule that can't be waived | 3 |
 | EXE-09 | A destructive request on a fixed target with no earlier guarding read and no waiver | 3 |
 | EXE-10 | The app-log check: a line at a failing level that the scenario's `expect_logs` doesn't list fails it (step); a binding and `proctor.yaml` that disagree about `app_logs` (3) | Step or 3 |
 | EXE-11 | A path the operation's fact can't hold, or a matcher on the wrong kind of value (3); at run time, a `none` claim or a zero `count` whose keys no element has (step) | 3 or step |
 | EXE-12 | A `matches` pattern that is invalid, over 1 KiB, matches empty text or holds `${...}`, and an `excludes` with an empty text, an empty list or a repeated text | 3 |
 | EXE-13 | A matcher that names one path twice in two spellings | 3 |
 | EXE-14 | An empty `cleanup`; in cleanup, a step that observes without `eventually`, uses `consistently` or `never`, saves, opens a handle with `as` or has `no_state_check`; and an `unless_passed` that is empty, outside cleanup, names no setup or verification step, or sits on a guarded destructive act on a fixed target | 3 |
+| EXE-15 | `retry` outside cleanup or on a step that observes, together with `eventually`, without `while` or without an expectation for the answer after it, and a `within` or `every` that TIME-07 would refuse | 3 |
+| EXE-16 | `expect_one_of` outside cleanup, together with `expect`, with fewer than two expectations, or with one that states nothing | 3 |
 | FIX-03 | A read-only check, such as `docker`, `redis`, `otel` or `stub.received`, in setup, which goes through the application | 3 |
 | FIX-05 | A value a scenario writes and later matches that doesn't hold `${run.id}`, unless waived with a reason | 3 |
 | FIX-08 | A setup operation that no verification step exercises with that outcome | 3 |
@@ -98,7 +100,7 @@ See [Specification format](specifications.md#validation) and [Writing specificat
 | TIME-07 | A sampling window or interval that is missing, invalid or past `time_limits`, and a bad `time_limits` value | 3 |
 | TIME-08 | Reported: due samples a slow sample overran, counted in `samples_skipped` | Reported |
 | TIME-11 | `eventually`, `consistently` or `never` on a step that acts, and `save` with `consistently` or `never` | 3 |
-| TIME-13 | A step `timeout` over `time_limits.max_call`, zero, negative or without a unit, and a `--call-timeout` over `max_call` | 3 |
+| TIME-13 | A step `timeout` over `time_limits.max_call`, zero, negative or without a unit, and a `run` or `mutate` `--call-timeout` over `max_call`, before anything starts | 3 |
 | TIME-14 | `eventually` with only absence claims on a read that reports what has arrived so far, which would pass before anything arrived | 3 |
 | TRN-01 | A `transcript` value that isn't `true` or `false` | 3 |
 | TRN-03 | A bad `transcripts` setting or scrub rule | 3 |
@@ -108,9 +110,21 @@ See [Specification format](specifications.md#validation) and [Writing specificat
 | ALG-02 | `app_logs.approved.fields` missing or too long | 3 |
 | ALG-03 | An approved log's path outside `proctor/approved/`, or one shared by two scenarios or tables | 3 |
 | MUT-01 | A `mutation` key that is missing or bad, such as a `binding` that isn't an absolute path outside the repository or a script that isn't there, a mutants file that can't be read or isn't a list of valid mutants, and a mutant whose edits don't apply to the files as they are (a `find` found another number of times than `count`, not at its `line`, or edits that overlap) | 3 |
-| INV-01 | An invariant that acts, or that uses `save`, `as`, `on`, `variant`, `consistently`, `never`, `no_state_check`, `waive`, `unless_passed`, `${run.id}`, a saved value or `${row.…}` | 3 |
+| INV-01 | An invariant that acts, or that uses `save`, `as`, `on`, `variant`, `consistently`, `never`, `no_state_check`, `waive`, `unless_passed`, `${run.id}`, a saved value or `${row.…}` in `with` or `expect`; an empty `invariants`, and an invariant with an invalid or repeated id, without `do` or without an expectation | 3 |
 
 See [Writing specifications](../guides/specifications.md), [Approved transcripts and logs](../guides/approvals.md) and [Mutation testing](../guides/mutation-testing.md).
+
+## Environments and instances (ENV)
+
+| Rule | What it refuses or reports | Exit |
+|---|---|---|
+| ENV-01 | An `environment` without `up` or `down`, a script path that isn't clean and relative to `proctor/` or isn't there, a `binding` that isn't an absolute clean path holding `${instance.dir}`, `${instance.index}` or `${instance.name}`, a `name` that isn't 1 to 40 lower-case letters, digits and single dashes, and an `instances.max` outside 1 to 32 | 3 |
+| ENV-02 | `--instances` without `environment`, below 1, above `instances.max`, above 1 without `parallel_safe: true`, with `--binding` or with `--authoritative` | 3 |
+| ENV-03 | With `parallel_safe: true`, a docker driver's `scope` value without `${instance.name}` or `${instance.index}`; in any configuration, a docker step's or invariant's `labels` filter on a label every scope entry filters, whose value matches no scope value on instance 1 or 2, so it can never match | 3 |
+| ENV-04 | A manifest `group` that isn't lower-case letters, digits, `_` and `-` or whose files aren't listed one after another, a `place` other than `every_instance_first` or `every_instance_last`, a placed file in a group, and a placed file not at the manifest's start or end | 3 |
+| ENV-05 | A run on instances that didn't run every selected scenario once, and each placed one once per instance; a missing scenario is NOT_RUN `not_started` | 4 |
+
+See [Parallel instances](../guides/parallel-instances.md).
 
 ## Drivers
 

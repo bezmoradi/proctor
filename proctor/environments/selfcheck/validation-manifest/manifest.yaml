@@ -1,0 +1,8 @@
+version: 2
+specifications:
+  - { id: ok, path: specs/ok.yaml }
+  - { id: missing, path: specs/missing.yaml }
+  - { id: outside, path: ../run/specs/run.yaml }
+  - { id: absolute, path: /etc/hosts.yaml }
+  - { id: unclean, path: specs/./ok.yaml }
+  - { id: empty, path: specs/empty.yaml }

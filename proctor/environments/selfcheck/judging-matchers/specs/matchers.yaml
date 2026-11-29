@@ -1,0 +1,103 @@
+version: 2
+suite: matchers
+scenarios:
+  - id: M-001
+    name: each matcher fails on a value it doesn't accept
+    steps:
+      - id: present
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, present: [$.stdout_json.q] }
+      - id: absent
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, absent: [$.stdout_json.n] }
+      - id: keys-extra
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, keys: { $.stdout_json.o: [a] } }
+      - id: keys-missing
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, keys: { $.stdout_json.o: [a, b, c] } }
+      - id: length
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, length: { $.stdout_json.items: 3 } }
+      - id: unordered
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, unordered: { $.stdout_json.tags: [y, z] } }
+      - id: contains
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_json.s: zz } }
+      - id: any
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, any: { $.stdout_json.items: { a: 9 } } }
+      - id: none
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, none: { $.stdout_json.items: { a: 2 } } }
+      - id: count
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, count: { $.stdout_json.items: { where: { a: 1 }, is: 2 } } }
+      - id: matches
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, matches: { $.stdout_json.s: hell } }
+      - id: matches-number
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, matches: { $.stdout_json.n: "[0-9]{2}" } }
+      - id: excludes
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, excludes: { $.stdout_json.s: ell } }
+      - id: excludes-list
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, excludes: { $.stdout_json.tags: y } }
+      - id: differs
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, differs: { $.stdout_json.n: 3 } }
+
+  - id: M-002
+    name: each matcher passes on a value it accepts
+    steps:
+      - id: all
+        do: cli.run
+        with: { command: fixed }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json.n: 3 }
+          present: [$.stdout_json.o.b]
+          absent: [$.stdout_json.q]
+          keys: { $.stdout_json.o: [b, a] }
+          length: { $.stdout_json.items: 2 }
+          unordered: { $.stdout_json.tags: [y, x] }
+          contains: { $.stdout_json.s: ell }
+          any: { $.stdout_json.items: { a: 2 } }
+          none: { $.stdout_json.items: { a: 9 } }
+          count: { $.stdout_json.items: { where: { a: 1 }, is: 1 } }
+          matches: { $.stdout_json.s: "h[a-z]+o" }
+          excludes: { $.stdout_json.s: zz, $.stdout_json.tags: [z, w] }
+          differs: { $.stdout_json.n: 4 }
+
+  - id: M-003
+    name: a claim that can't fail fails instead of passing
+    steps:
+      - id: none-vacuous
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, none: { $.stdout_json.items: { b: 2 } } }
+      - id: count-vacuous
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, count: { $.stdout_json.items: { where: { b: 2 }, is: 0 } } }
+      - id: excludes-empty
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, excludes: { $.stdout_json.l: x } }

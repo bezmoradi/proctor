@@ -1,0 +1,10 @@
+version: 1
+routes:
+  - id: login
+    match: { method: POST, path: /login }
+    respond:
+      headers: { Set-Cookie: "vendor-session=sim-token; Path=/; HttpOnly" }
+      json: { ok: true }
+  - id: upload
+    match: { method: POST, path: /upload }
+    respond: { json: { stored: true } }

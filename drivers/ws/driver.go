@@ -25,7 +25,8 @@ const (
 	readyAttempt   = 3 * time.Second
 	closeWait      = 5 * time.Second
 	maxFrames      = 10000
-	maxBytes       = 16 << 20
+	maxFill        = 16 << 20
+	maxKept        = 12 << 20
 	bodyTextBytes  = 1024
 	excerptBytes   = 4 << 10
 	doubleSlash    = "/" + "/"

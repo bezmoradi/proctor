@@ -1,0 +1,15 @@
+version: 2
+project: diffmut-removed
+manifest: manifest.yaml
+protected_paths: [extra/]
+dimensions: dimensions.yaml
+drivers:
+  web: { official: http }
+identity_check: { driver: web, path: /me, user_id: $.id }
+app_logs:
+  approved: { fields: [msg] }
+mutation:
+  mutants: mutants.yaml
+  up: env/up.sh
+  down: env/up.sh
+  binding: /tmp/diffmut-removed/binding.yaml

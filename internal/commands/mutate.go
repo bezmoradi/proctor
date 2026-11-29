@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
+	"proctor/internal/lifecycle"
 	"proctor/internal/model"
 	"proctor/internal/mutate"
 	"proctor/internal/runner"
@@ -26,6 +28,7 @@ type mutateOptions struct {
 	keepGoing, authoritative, noProgress bool
 	upTimeout, downTimeout               time.Duration
 	callTimeout, readyTimeout            time.Duration
+	set                                  func(name string) bool
 }
 
 func newMutateCmd(stdout, stderr io.Writer) *cobra.Command {
@@ -37,6 +40,7 @@ func newMutateCmd(stdout, stderr io.Writer) *cobra.Command {
   proctor mutate --only M-01,M-02 --report /tmp/mutate.json`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			o.set = cmd.Flags().Changed
 			return exitWith(mutateRun(o, stdout, stderr))
 		},
 	}
@@ -48,7 +52,7 @@ func newMutateCmd(stdout, stderr io.Writer) *cobra.Command {
 	f.BoolVar(&o.keepGoing, "keep-going", false, "go on to the next mutant after an up script fails (never after a down script fails or an up script times out)")
 	f.DurationVar(&o.upTimeout, "up-timeout", 45*time.Minute, "time limit for each run of the up script")
 	f.DurationVar(&o.downTimeout, "down-timeout", 10*time.Minute, "time limit for each run of the down script")
-	f.DurationVar(&o.callTimeout, "call-timeout", 10*time.Second, "time limit for each driver call")
+	f.DurationVar(&o.callTimeout, "call-timeout", 10*time.Second, "time limit for each driver call of a step without its own timeout; at most time_limits.max_call, and when not given, 10s or max_call if that is shorter")
 	f.DurationVar(&o.readyTimeout, "ready-timeout", 30*time.Second, "how long to wait for every driver to report its target ready")
 	f.BoolVar(&o.noProgress, "no-progress", false, "don't write a line to stderr as each scenario finishes")
 	f.BoolVar(&o.authoritative, "authoritative", false, "refused: proctor mutate runs in local mode only")
@@ -67,7 +71,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	}()
 	refuse := func(msg string) int {
 		fmt.Fprintln(stderr, "proctor mutate: "+safe(msg))
-		return reportRefusal(o.report, false, exitInvalid, msg, stderr)
+		return reportRefusal(o.report, false, false, exitInvalid, msg, stdout, stderr)
 	}
 	if o.authoritative {
 		return refuse("--authoritative isn't available: mutate runs in local mode only, and an authoritative run doesn't run mutants (OD-15)")
@@ -78,13 +82,16 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 		}
 	}
 	if o.report != "" {
-		if err := refuseNonRegular(o.report); err != nil {
-			fmt.Fprintln(stderr, "proctor mutate: "+safe(err.Error()))
+		if err := checkReportPath(o.report); err != nil {
+			fmt.Fprintln(stderr, "proctor mutate: --report "+safe(err.Error()))
 			return exitInvalid
 		}
 	}
 	if o.upTimeout <= 0 || o.downTimeout <= 0 || o.callTimeout <= 0 || o.readyTimeout <= 0 {
 		return refuse("--up-timeout, --down-timeout, --call-timeout and --ready-timeout must be positive")
+	}
+	if !o.set("call-timeout") {
+		o.callTimeout = 0
 	}
 	only, err := idList("--only", o.only)
 	if err != nil {
@@ -103,6 +110,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	}
 	src := integrity.WorkTreeSource{Root: repo.Dir()}
 	rep := integrity.Load(src, o.config)
+	rep.CheckUnlisted(workTreeFiles(repo.Dir()))
 	rep.CheckTrackedWorkTree(repo.Index)
 	if rep.Config != nil && rep.Config.Mutation == nil {
 		return refuse(o.config + " has no mutation key, so there are no mutants to run; see MUT-01")
@@ -116,7 +124,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	}
 	dc := &driverCheck{}
 	if rep.Config != nil {
-		_, dc.drivers, dc.setup = describeSteps(ctx, rep, nil, runner.Options{RepoDir: repo.Dir()})
+		_, dc.drivers, dc.setup = describeSteps(ctx, rep, nil, runner.Options{RepoDir: repo.Dir(), CallTimeout: o.callTimeout})
 	}
 	code = rep.ExitCode()
 	if dc.setup != nil && dc.setup.ExitCode > code {
@@ -137,13 +145,39 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	if !ok {
 		output = os.Stderr
 	}
-	opt := runner.Options{CallTimeout: o.callTimeout, ReadyTimeout: o.readyTimeout, LookupEnv: os.LookupEnv, Progress: progress, RepoDir: repo.Dir(), ProtectedRoot: rep.ProtectedRoot}
+	base, err := instancesFolder(rep.Config.InstancePrefix(), repo.Dir())
+	if err != nil {
+		return refuse("instance folders: " + err.Error())
+	}
+	slots, err := lifecycle.AcquireSlots(base, 1, maxSlots)
+	if err != nil {
+		return refuse("instance slots: " + err.Error())
+	}
+	defer slots.Release()
+	inst := model.NewInstance(rep.Config.InstancePrefix(), slots.Indexes[0])
+	home := filepath.Join(base, strconv.Itoa(inst.Index))
+	inst.Dir = filepath.Join(home, "state")
+	kept := ""
+	if _, _, envDown := rep.EnvironmentScripts(); envDown != "" && leftUp(home) {
+		kept = filepath.Join(base, strconv.Itoa(inst.Index)+"."+recoverLog)
+		vars := lifecycle.ScriptEnv("PROCTOR_INSTANCE="+strconv.Itoa(inst.Index), "PROCTOR_INSTANCES=1", "PROCTOR_INSTANCE_NAME="+inst.Name,
+			"PROCTOR_INSTANCE_DIR="+inst.Dir, lifecycle.EnvFileVar+"="+filepath.Join(home, "env"))
+		r := runLogged(context.WithoutCancel(ctx), nil, filepath.Join(repo.Dir(), filepath.FromSlash(envDown)), repo.Dir(), kept, o.downTimeout, vars)
+		fmt.Fprintf(stderr, "proctor: instance %d's last run never ran its down script, so it ran first: %s; see %s\n", inst.Index, scriptLine(&r), filepath.Join(home, recoverLog))
+	}
+	if err := homeFolder(home, inst.Dir, kept); err != nil {
+		return refuse("instance folder: " + err.Error())
+	}
+	opt := runner.Options{CallTimeout: o.callTimeout, ReadyTimeout: o.readyTimeout, LookupEnv: os.LookupEnv, Progress: progress, RepoDir: repo.Dir(),
+		ProtectedRoot: rep.ProtectedRoot, Instance: &inst}
 	plan := mutate.Plan{
-		RepoDir: repo.Dir(), Files: files, Mutants: mutants,
+		Env:         []string{"PROCTOR_INSTANCE=" + strconv.Itoa(inst.Index), "PROCTOR_INSTANCES=1", "PROCTOR_INSTANCE_NAME=" + inst.Name, "PROCTOR_INSTANCE_DIR=" + inst.Dir},
+		InstanceDir: inst.Dir,
+		RepoDir:     repo.Dir(), Files: files, Mutants: mutants,
 		Up: filepath.Join(repo.Dir(), filepath.FromSlash(up)), Down: filepath.Join(repo.Dir(), filepath.FromSlash(down)),
 		UpTimeout: o.upTimeout, DownTimeout: o.downTimeout, KeepGoing: o.keepGoing, Output: output, Log: stderr,
 		Scenarios: func(ctx context.Context, copyDir string, written map[string]string) (*runner.Outcome, error) {
-			b, err := readBinding(m.Binding)
+			b, err := readBinding(inst.Text(m.BindingTemplate()))
 			if err != nil {
 				return nil, err
 			}
@@ -173,7 +207,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 			return refuse(err.Error())
 		}
 		fmt.Fprintln(stderr, "proctor mutate: "+safe(err.Error()))
-		return reportRefusal(o.report, false, exitError, err.Error(), stderr)
+		return reportRefusal(o.report, false, false, exitError, err.Error(), stdout, stderr)
 	}
 	aborted := ctx.Err() != nil
 	if aborted && out.ExitCode == exitOK {

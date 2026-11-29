@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"proctor/internal/gitrepo"
 	"proctor/internal/model"
 	"proctor/internal/strictyaml"
 )
@@ -81,7 +80,7 @@ func (kc *KindCheck) SourceText() string {
 	return "not given"
 }
 
-func (kc *KindCheck) Check(repo *gitrepo.Repo, res *Result, configPath string) error {
+func (kc *KindCheck) Check(repo Source, res *Result, configPath string) error {
 	kc.Mismatches = []KindMismatch{}
 	switch kc.Kind {
 	case KindRefactor, KindDocs:
@@ -98,7 +97,7 @@ func (kc *KindCheck) add(place, reason string) {
 	kc.Mismatches = append(kc.Mismatches, KindMismatch{Place: place, Reason: reason})
 }
 
-func (kc *KindCheck) checkFix(repo *gitrepo.Repo, res *Result, configPath string) error {
+func (kc *KindCheck) checkFix(repo Source, res *Result, configPath string) error {
 	if res.Count() == 0 {
 		return nil
 	}
@@ -165,7 +164,7 @@ type kindSide struct {
 	specs        map[string]bool
 }
 
-func readKindSide(repo *gitrepo.Repo, commit, configPath string) (kindSide, error) {
+func readKindSide(repo Source, commit, configPath string) (kindSide, error) {
 	side := kindSide{specs: map[string]bool{}}
 	tree, err := repo.Tree(commit)
 	if err != nil {
