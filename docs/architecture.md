@@ -15,7 +15,7 @@ flowchart LR
   cmd -->|"terminal, JSON report, job summary"| out["outputs"]
 ```
 
-In authoritative mode, `commands` also verifies the job's identity and asks GitHub for CODEOWNERS errors (`github`), reads the inputs from the tested commit (`gitrepo`), and lists the protected changes against the base (`protdiff`), before any driver starts.
+With `environment` and no `--binding`, `commands` runs the environment's scripts (`lifecycle`), one runner for each instance at once, and merges their results into one report. In authoritative mode, `commands` also verifies the job's identity and asks GitHub for CODEOWNERS errors (`github`), reads the inputs from the tested commit (`gitrepo`), and lists the protected changes against the base (`protdiff`), before any driver starts.
 
 ## Packages
 
@@ -32,6 +32,7 @@ In authoritative mode, `commands` also verifies the job's identity and asks GitH
 | `internal/transcript`, `internal/applogs` | Approved transcripts, and reading, checking and approving application logs |
 | `internal/protdiff` | The semantic diff of protected changes, weakenings and change kinds |
 | `internal/gitrepo`, `internal/github` | Reading Git objects; GitHub's OIDC token and CODEOWNERS API |
+| `internal/lifecycle` | Environment scripts and their `PROCTOR_ENV_FILE`, instance slots, and the plan that shares files among instances |
 | `internal/mutate`, `internal/mutgen`, `internal/mutreport` | Mutation runs, generating mutants, and the HTML report |
 
 ## Repository layout

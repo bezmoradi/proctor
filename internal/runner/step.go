@@ -21,6 +21,7 @@ const (
 	modeEventually   = "eventually"
 	modeConsistently = "consistently"
 	modeNever        = "never"
+	modeRetry        = "retry"
 )
 
 const SamplingNotice = "passed on samples: a change between samples, or after the window, can't be seen (TIME-05)"
@@ -62,8 +63,11 @@ func timingOf(st model.Step) (timing, error) {
 	if st.Never != nil {
 		err = errors.Join(err, parse(modeNever, "for", st.Never.For, st.Never.Every))
 	}
+	if st.Retry != nil {
+		err = errors.Join(err, parse(modeRetry, "within", st.Retry.Within, st.Retry.Every))
+	}
 	if n > 1 {
-		return t, errors.New("a step can have only one of eventually, consistently and never")
+		return t, errors.New("a step can have only one of eventually, consistently, never and retry")
 	}
 	return t, err
 }
@@ -168,6 +172,21 @@ func (r *Runner) step(ctx context.Context, st model.Step, sr StepResult, vars ex
 	if err != nil {
 		return errorf(CauseInvalidRequest, "%v", err)
 	}
+	var alts [][]check
+	for i := range st.ExpectOneOf {
+		c, err := r.prepare(&st.ExpectOneOf[i], vars)
+		if err != nil {
+			return errorf(CauseInvalidRequest, "expect_one_of[%d]: %v", i, err)
+		}
+		alts = append(alts, c)
+	}
+	var busy []check
+	if st.Retry != nil {
+		if busy, err = r.prepare(st.Retry.While, vars); err != nil {
+			return errorf(CauseInvalidRequest, "retry.while: %v", err)
+		}
+	}
+	stillBusy := false
 	t, err := timingOf(st)
 	if err != nil {
 		return errorf(CauseInvalidRequest, "%v", err)
@@ -208,12 +227,20 @@ func (r *Runner) step(ctx context.Context, st model.Step, sr StepResult, vars ex
 			}
 			return sr
 		}
+		if alts != nil {
+			r.chooseAlternative(&s, alts, op)
+		}
 		last = s
 		r.record(&sr, s.ev)
 		if len(s.leaks) > 0 {
 			break
 		}
-		if t.settled(s.pass) || (s.vacuous && t.mode == modeNever) || k >= lastDue {
+		settled := t.settled(s.pass)
+		if t.mode == modeRetry {
+			stillBusy = r.holds(busy, s.fact, op)
+			settled = !stillBusy
+		}
+		if settled || (s.vacuous && t.mode == modeNever) || k >= lastDue {
 			break
 		}
 		next, elapsed := k+1, time.Since(start)
@@ -275,6 +302,13 @@ func (r *Runner) step(ctx context.Context, st model.Step, sr StepResult, vars ex
 			sr.Message = fmt.Sprintf("the expectations didn't all hold within %s (%d samples); the last sample is shown", t.window, n)
 		case modeConsistently:
 			sr.Message = fmt.Sprintf("sample %d, after %s of the %s window, didn't meet the expectations", n, elapsed, t.window)
+		case modeRetry:
+			if stillBusy {
+				sr.Message = fmt.Sprintf("the act still gave the answer retry.while waits out after %d tries in %s", n, elapsed)
+			}
+		}
+		if alts != nil && sr.Message == "" {
+			sr.Message = fmt.Sprintf("none of the %d expectations in expect_one_of held; each one's assertions are shown", len(alts))
 		}
 	}
 	sr.Assertions = append(sr.Assertions, last.asserts...)
@@ -336,7 +370,7 @@ func (r *Runner) step(ctx context.Context, st model.Step, sr StepResult, vars ex
 			sr.Saved = append(sr.Saved, name)
 		}
 		if a.Result == Pass && st.Save[name].Secret {
-			r.keepSecret(&a, &sr, vars[name])
+			r.keepSecret(&a, &sr, vars[name], name)
 		}
 		sr.Assertions = append(sr.Assertions, a)
 	}
@@ -567,7 +601,7 @@ func escapedValue(path string, t any, vars expr.Vars, escape map[string]string) 
 	return t, nil
 }
 
-func (r *Runner) keepSecret(a *Assertion, sr *StepResult, v any) {
+func (r *Runner) keepSecret(a *Assertion, sr *StepResult, v any, name string) {
 	var texts []string
 	switch x := v.(type) {
 	case json.Number:
@@ -589,6 +623,41 @@ func (r *Runner) keepSecret(a *Assertion, sr *StepResult, v any) {
 		return
 	}
 	for _, t := range texts {
-		r.scrub.add(t)
+		r.scrub.know(t, fmt.Sprintf("the value saved as secret %q", name))
 	}
+}
+
+func (r *Runner) holds(checks []check, fact any, op protocol.Operation) bool {
+	for _, c := range checks {
+		if r.judge(c, fact, op.Redact, op.Name).Result != Pass {
+			return false
+		}
+	}
+	return len(checks) > 0
+}
+
+func (r *Runner) chooseAlternative(s *sampleResult, alts [][]check, op protocol.Operation) {
+	var all []Assertion
+	vacuous := false
+	for i, checks := range alts {
+		pass := true
+		var asserts []Assertion
+		for _, c := range checks {
+			a := r.judge(c, s.fact, op.Redact, op.Name)
+			if a.Result != Pass {
+				pass = false
+			}
+			vacuous = vacuous || a.vacuous
+			asserts = append(asserts, a)
+		}
+		if pass {
+			s.pass, s.asserts = true, append(s.asserts, asserts...)
+			return
+		}
+		for _, a := range asserts {
+			a.Target = fmt.Sprintf("expect_one_of[%d] %s", i, a.Target)
+			all = append(all, a)
+		}
+	}
+	s.pass, s.vacuous, s.asserts = false, s.vacuous || vacuous, append(s.asserts, all...)
 }

@@ -22,13 +22,13 @@ Proctor checks that an application still does what people agreed it should do, a
 - Static integrity checks and a semantic diff of protected changes list weakenings first, with an optional [change kind](docs/guides/ci-github.md#change-kind).
 - Official drivers for HTTP (with streams and binary, large and file bodies), WebSocket, PostgreSQL (read-only), DynamoDB, SQS, SES, OpenTelemetry, Docker (read-only), Redis (read-only), command-line programs, a headless browser and HTTP fakes, with local simulators for SES, OpenTelemetry and the services your application calls; your own drivers can live in your repository.
 - Exact JSON assertions, text matchers, time-based checks with per-step timeouts, and tables that can cover every combination of declared dimensions.
-- The application-log check, approved transcripts, approved logs and mutation testing.
+- The application-log check, approved transcripts, approved logs, mutation testing, and local runs split across several copies of the environment at once.
 - `proctor version --features` tells a wrapper what a build supports.
 
 ## How it works
 
 - **Protected inputs.** The specifications, `proctor.yaml` and the files they name live under `proctor/`. That folder, `.github/`, `.gitattributes`, `.gitmodules`, `.lfsconfig`, CODEOWNERS and any `protected_paths` are protected inputs: a change to them needs a code owner's approval, and `proctor diff` lists it with weakenings, such as a removed assertion or an added waiver, first.
-- **Local mode**, for development: `proctor validate` checks the specifications without contacting the application, and `proctor run --binding FILE` runs them against an application you started. Every local `RESULT:` line says `local, non-authoritative`.
+- **Local mode**, for development: `proctor validate` checks the specifications without contacting the application, and `proctor run --binding FILE` runs them against an application you started, or, with `environment` in `proctor.yaml`, starts and stops it with your scripts, on several [instances](docs/guides/parallel-instances.md) at once with `--instances N`. Every local `RESULT:` line says `local, non-authoritative`.
 - **Authoritative mode**, for the trusted CI job: `proctor run --authoritative` reads every protected input from the tested commit, verifies the job's GitHub Actions identity, lists every protected change as "approval required", and writes the JSON report and job summary that the required check and the reviewers rely on. See [Authoritative mode](docs/guides/ci-github.md).
 
 ## Install
@@ -152,7 +152,7 @@ For CI, see [Authoritative mode](docs/guides/ci-github.md) and [`examples/github
 [docs/README.md](docs/README.md) lists every page by task:
 
 - **Learn the model:** [Concepts](docs/concepts.md).
-- **Write specifications:** [Writing specifications](docs/guides/specifications.md), [Approved transcripts and logs](docs/guides/approvals.md), [Mutation testing](docs/guides/mutation-testing.md), [Repository drivers](docs/guides/repository-drivers.md).
+- **Write specifications:** [Writing specifications](docs/guides/specifications.md), [Approved transcripts and logs](docs/guides/approvals.md), [Mutation testing](docs/guides/mutation-testing.md), [Parallel instances](docs/guides/parallel-instances.md), [Repository drivers](docs/guides/repository-drivers.md).
 - **Look something up:** [rules such as EXE-14](docs/reference/rules.md), [commands](docs/reference/cli.md), [configuration](docs/reference/configuration.md), [specification format](docs/reference/specifications.md), [drivers](docs/reference/drivers.md), [reports and exit codes](docs/reference/reports.md), [`proctor diff`](docs/reference/diff.md).
 - **Run it in CI:** [Authoritative mode](docs/guides/ci-github.md) and [`examples/github/`](examples/github/README.md).
 - **Judge whether to trust it:** [Security model](docs/security-model.md), including [Privacy](docs/security-model.md#privacy).

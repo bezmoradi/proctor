@@ -1,8 +1,12 @@
 package runner
 
 import (
+	"bufio"
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -109,6 +113,10 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, expect []model.Log
 		if strings.TrimSpace(line) != "" {
 			nonEmpty++
 		}
+		if found := r.scrub.inLog(line); len(found) > 0 {
+			res.SecretLines++
+			res.Secrets = addFound(res.Secrets, found)
+		}
 		rd := r.logRules.Read(line)
 		switch tr.Next(line, rd) {
 		case applogs.LineParsed:
@@ -163,6 +171,13 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, expect []model.Log
 	}
 	if unseen > 0 {
 		parts = append(parts, fmt.Sprintf("%d expected log(s) not seen", unseen))
+	}
+	if res.SecretLines > 0 {
+		parts = append([]string{fmt.Sprintf("%d line(s) hold %s", res.SecretLines, strings.Join(res.Secrets, ", "))}, parts...)
+	}
+	r.logSeen += res.SecretLines
+	if len(w.notes) > 0 {
+		r.logMoved = true
 	}
 	if len(parts) > 0 {
 		res.Result, res.Message = Fail, strings.Join(parts, "; ")
@@ -226,10 +241,12 @@ func applyLogs(al *AppLogResult, result *Result, reason, cause *string) {
 	if al == nil || *result != Pass {
 		return
 	}
-	switch al.Result {
-	case Fail:
+	switch {
+	case al.Result == Fail && al.SecretLines > 0:
+		*result, *reason = Fail, ReasonSecretInAppLog
+	case al.Result == Fail:
 		*result, *reason = Fail, ReasonAppLogs
-	case Error:
+	case al.Result == Error:
 		*result, *reason, *cause = Error, ReasonAppLogs, al.Cause
 	}
 }
@@ -257,4 +274,91 @@ func (o *Outcome) applyTableLogs(p, key string, rows []int, al *AppLogResult) {
 			t.Result = sc.Result
 		}
 	}
+}
+
+func addFound(list, found []string) []string {
+	for _, f := range found {
+		if !slices.Contains(list, f) && len(list) < logLinesShown {
+			list = append(list, f)
+		}
+	}
+	return list
+}
+
+func (r *Runner) scanWholeLog() *LogSecrets {
+	if r.logFile == "" {
+		return nil
+	}
+	res := &LogSecrets{Result: Pass}
+	f, err := os.Open(r.logFile)
+	if err != nil {
+		res.Result, res.Message = Error, r.scrub.clean(fmt.Sprintf("cannot read the application's log after the last scenario: %v", err))
+		return res
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
+		res.Result, res.Message = Error, "the application's log isn't a regular file any more, so it wasn't read after the last scenario"
+		return res
+	}
+	total := 0
+	var found []string
+	rd := bufio.NewReaderSize(f, 64<<10)
+	for {
+		line, err := rd.ReadString('\n')
+		if line != "" {
+			res.LinesRead++
+			if hit := r.scrub.inLog(line); len(hit) > 0 {
+				total++
+				found = addFound(found, hit)
+			}
+		}
+		if err != nil {
+			if !errors.Is(err, io.EOF) {
+				res.Result, res.Message = Error, r.scrub.clean(fmt.Sprintf("cannot read the application's log after the last scenario: %v", err))
+				return res
+			}
+			break
+		}
+	}
+	if r.logMoved {
+		res.Note = "the log file was replaced or truncated during the run, so what was written to it before then wasn't read again"
+	}
+	if outside := total - r.logSeen; outside > 0 {
+		res.Result, res.Lines, res.Secrets = Fail, outside, found
+		res.Message = fmt.Sprintf("%d line(s) of the application's log hold %s outside every scenario's window, such as at start-up, during an identity or invariant check, or before the value was known; the log must never hold a credential or secret", outside, strings.Join(found, ", "))
+	}
+	return res
+}
+
+func (l *LogSecrets) failed() bool { return l != nil && l.Result == Fail }
+
+func (l *LogSecrets) merge(o *LogSecrets, tag string) *LogSecrets {
+	if o == nil {
+		return l
+	}
+	if l == nil {
+		l = &LogSecrets{Result: Pass}
+	}
+	l.LinesRead += o.LinesRead
+	l.Lines += o.Lines
+	l.Secrets = addFound(l.Secrets, o.Secrets)
+	if resultRank(o.Result) > resultRank(l.Result) {
+		l.Result = o.Result
+	}
+	for _, m := range [][2]*string{{&l.Message, &o.Message}, {&l.Note, &o.Note}} {
+		if *m[1] != "" {
+			*m[0] = strings.TrimPrefix(*m[0]+"; "+tag+*m[1], "; ")
+		}
+	}
+	return l
+}
+
+func resultRank(r Result) int {
+	switch r {
+	case Fail:
+		return 2
+	case Error:
+		return 1
+	}
+	return 0
 }

@@ -1,0 +1,3 @@
+version: 2
+specifications:
+  - { id: logsecrets, path: specs/logsecrets.yaml }

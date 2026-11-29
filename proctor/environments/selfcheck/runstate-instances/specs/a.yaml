@@ -1,0 +1,18 @@
+version: 2
+suite: a
+scenarios:
+  - id: A-001
+    name: passes
+    steps:
+      - id: s1
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+      - id: s2
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+      - id: s3
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }

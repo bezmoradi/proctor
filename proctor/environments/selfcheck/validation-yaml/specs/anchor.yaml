@@ -1,0 +1,14 @@
+version: 2
+suite: anchor
+scenarios:
+  - id: Y-002
+    name: reuses an expectation through an anchor
+    steps:
+      - id: ok
+        do: cli.run
+        with: { command: ok }
+        expect: &same { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+      - id: again
+        do: cli.run
+        with: { command: ok }
+        expect: *same

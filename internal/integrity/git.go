@@ -133,7 +133,7 @@ func CheckCommit(repo *gitrepo.Repo, commit, configPath string) *Report {
 	}
 
 	var protectedPaths, regular []string
-	codeowners := 0
+	var codeowners []string
 	for _, p := range sortedKeys(tree) {
 		e := tree[p]
 		if !Protected(p, r.ProtectedRoot, extra) {
@@ -159,15 +159,13 @@ func CheckCommit(repo *gitrepo.Repo, commit, configPath string) *Report {
 			}
 			r.ProtectedPathHashes[p] = sha(data)
 		}
-		for _, c := range CodeownersPaths {
-			if p == c {
-				codeowners++
-			}
+		if slices.Contains(CodeownersPaths, p) {
+			codeowners = append(codeowners, p)
 		}
 	}
 	r.CheckUnlisted(regular, nil)
-	if codeowners > 1 {
-		r.add(Violation, "INT-11", "", "more than one CODEOWNERS file (%s); keep exactly one", strings.Join(CodeownersPaths, ", "))
+	if len(codeowners) > 1 {
+		r.add(Violation, "INT-11", "", "more than one CODEOWNERS file (%s); keep exactly one", strings.Join(codeowners, ", "))
 	}
 
 	attrs, err := repo.Attributes(oid, protectedPaths)

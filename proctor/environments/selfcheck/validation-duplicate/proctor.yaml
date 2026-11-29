@@ -1,0 +1,25 @@
+version: 2
+project: validation-duplicate
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        mark:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; touch "$d/validation-duplicate-$1"', mark]
+          kind: act
+          targets: [marks]
+          extra_args: 1
+        write:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; printf %s "$1" >"$d/validation-duplicate-note"', write]
+          kind: act
+          targets: [notes]
+          extra_args: 1
+        read:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; cat "$d/validation-duplicate-note"']
+          kind: observe
+          targets: [notes]

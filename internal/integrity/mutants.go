@@ -47,13 +47,15 @@ func (r *Report) loadMutation(src Source, c *model.Config) {
 			paths = false
 		}
 	}
+	tmpl := m.BindingTemplate()
+	got := model.Instance{Index: 1, Name: "proctor-1", Dir: sampleInstDir}.Text(tmpl)
 	switch {
-	case m.Binding == "":
-		r.add(Invalid, "MUT-01", p, "mutation.binding is required: the absolute path, outside the repository, where the up script writes the binding")
-	case !filepath.IsAbs(m.Binding):
-		r.add(Invalid, "MUT-01", p, "mutation.binding %q must be an absolute path outside the repository", m.Binding)
-	case filepath.Clean(m.Binding) != m.Binding:
-		r.add(Invalid, "MUT-01", p, "mutation.binding %q is not in clean form (expected %q)", m.Binding, filepath.Clean(m.Binding))
+	case strings.Contains(got, "${"):
+		r.add(Invalid, "MUT-01", p, "mutation.binding %q may hold only ${instance.dir}, ${instance.index} and ${instance.name}", tmpl)
+	case !filepath.IsAbs(got):
+		r.add(Invalid, "MUT-01", p, "mutation.binding %q must be an absolute path outside the repository, such as %s", tmpl, model.DefaultInstanceBinding)
+	case filepath.Clean(got) != got:
+		r.add(Invalid, "MUT-01", p, "mutation.binding %q is not in clean form (expected %q)", tmpl, filepath.Clean(got))
 	}
 	if !paths {
 		return
@@ -171,7 +173,7 @@ func (r *Report) CheckMutantFiles(repoDir string, src Source, state func(p strin
 		return
 	}
 	p := r.ConfigPath
-	if b := r.Config.Mutation.Binding; filepath.IsAbs(b) && filepath.Clean(b) == b {
+	if b := r.Config.Mutation.Binding; !strings.Contains(b, "${") && filepath.IsAbs(b) && filepath.Clean(b) == b {
 		if inside, err := insideDir(repoDir, b); err != nil {
 			r.add(Invalid, "MUT-01", p, "mutation.binding: %v", err)
 		} else if inside {

@@ -1,0 +1,18 @@
+version: 2
+suite: c
+scenarios:
+  - id: C-001
+    name: reads the state its own instance's up script wrote
+    steps:
+      - id: whoami
+        do: cli.run
+        with: { command: whoami }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "${instance.name}\n" } }
+      - id: stamp
+        do: cli.run
+        with: { command: stamp }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: stamped
+        do: cli_b.run
+        with: { command: stamped }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: stamped } }

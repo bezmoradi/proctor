@@ -1,0 +1,222 @@
+version: 2
+suite: followup
+scenarios:
+  - id: FUP-001
+    name: a local run, with a binding or with the environment scripts, and mutate refuse an unlisted specification (INT-05) before anything starts, as validate does
+    steps:
+      - id: binding
+        do: cli.run
+        with:
+          command: followup-run
+          args: [-c, proctor/environments/selfcheck/followup-unlisted/proctor.yaml, --binding, proctor/environments/selfcheck/followup-unlisted/environments/local.yaml]
+        expect:
+          equal: { $.exit_code: 4 }
+          contains:
+            $.stdout_text: "INTEGRITY INT-05  proctor/environments/selfcheck/followup-unlisted/specs/extra.yaml: looks like a specification, but the manifest doesn't list it, so it would never run; "
+          matches:
+            $.stdout_text: "(?s).*\nRESULT: INTEGRITY_VIOLATION \\(exit 4, local, non-authoritative\\)\n$"
+      - id: environment
+        do: cli.run
+        with:
+          command: followup-run
+          args: [-c, proctor/environments/selfcheck/followup-unlisted/proctor.yaml, --json]
+        expect:
+          equal:
+            $.exit_code: 4
+            $.stdout_json.exit_code: 4
+            $.stdout_json.result: integrity_violation
+            $.stdout_json.report.unlisted: [proctor/environments/selfcheck/followup-unlisted/specs/extra.yaml]
+            $.stdout_json.summary.scenarios: 0
+          length: { $.stdout_json.summary.integrity_violations: 1 }
+          absent: [$.stdout_json.instances]
+          excludes: { $.stderr_text: "up ran" }
+      - id: mutate
+        do: cli.run
+        with:
+          command: followup-mutate
+          args: [-c, proctor/environments/selfcheck/followup-unlisted/proctor.yaml, --json]
+        expect:
+          equal:
+            $.exit_code: 4
+            $.stdout_json.result: integrity_violation
+            $.stdout_json.report.unlisted: [proctor/environments/selfcheck/followup-unlisted/specs/extra.yaml]
+          excludes: { $.stderr_text: "baseline: starting" }
+
+  - id: FUP-002
+    name: run and mutate refuse a --report path they couldn't write, a symbolic link, a folder or one in a missing folder, before anything starts (exit 3)
+    steps:
+      - id: link
+        do: cli.run
+        with:
+          command: followup-run
+          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --report, /dev/stdout]
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_text: ""
+            $.stderr_text: "proctor run: --report /dev/stdout is a symbolic link; Proctor writes a report only to a new path or over a regular file, so remove the link or choose another path\n"
+      - id: folder
+        do: cli.run
+        with:
+          command: followup-run
+          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --report, proctor/environments/selfcheck/followup-app]
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_text: ""
+            $.stderr_text: "proctor run: --report proctor/environments/selfcheck/followup-app is a directory; give the path of the report file\n"
+      - id: no-folder
+        do: cli.run
+        with:
+          command: followup-run
+          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --report, /tmp/proctor-followup-nowhere/report.json]
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_text: ""
+            $.stderr_text: "proctor run: --report /tmp/proctor-followup-nowhere/report.json: its folder /tmp/proctor-followup-nowhere doesn't exist; create it first\n"
+      - id: environment
+        do: cli.run
+        with:
+          command: followup-run
+          args: [-c, proctor/environments/selfcheck/followup-unlisted/proctor.yaml, --report, /dev/stdout]
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "proctor run: --report /dev/stdout is a symbolic link; " }
+          excludes: { $.stderr_text: "up ran" }
+      - id: mutate-link
+        do: cli.run
+        with:
+          command: followup-mutate
+          args: [-c, proctor/environments/selfcheck/followup-mutate/proctor.yaml, --report, /dev/stdout]
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_text: ""
+            $.stderr_text: "proctor mutate: --report /dev/stdout is a symbolic link; Proctor writes a report only to a new path or over a regular file, so remove the link or choose another path\n"
+      - id: mutate-no-folder
+        do: cli.run
+        with:
+          command: followup-mutate
+          args: [-c, proctor/environments/selfcheck/followup-mutate/proctor.yaml, --report, /tmp/proctor-followup-nowhere/report.json]
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_text: ""
+            $.stderr_text: "proctor mutate: --report /tmp/proctor-followup-nowhere/report.json: its folder /tmp/proctor-followup-nowhere doesn't exist; create it first\n"
+
+  - id: FUP-003
+    name: with --json, a run refused before it starts, authoritative or local, prints the refusal's report on stdout as well
+    steps:
+      - id: no-binding
+        do: cli.run
+        with:
+          command: followup-run
+          args: [--authoritative, --json, --report, /tmp/proctor-followup-auth.json]
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.exit_code: 3
+            $.stdout_json.mode: authoritative
+            $.stdout_json.errors: ["--binding is required"]
+            $.stdout_json.summary.scenarios: 0
+            $.stderr_text: "proctor run: --binding is required\n"
+      - id: no-report
+        do: cli.run
+        with:
+          command: followup-run
+          args: [--authoritative, --json]
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.mode: authoritative
+            $.stdout_json.errors: ["--report is required with --authoritative (MODE-05)"]
+            $.stderr_text: "proctor run: --report is required with --authoritative (MODE-05)\n"
+      - id: report-link
+        do: cli.run
+        with:
+          command: followup-run
+          args: [--authoritative, --json, --report, /dev/stdout]
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.mode: authoritative
+            $.stdout_json.errors: ["--report /dev/stdout is a symbolic link; Proctor writes a report only to a new path or over a regular file, so remove the link or choose another path"]
+      - id: local
+        do: cli.run
+        with:
+          command: followup-run
+          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --json, --base, HEAD]
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.exit_code: 3
+            $.stdout_json.mode: local
+            $.stdout_json.errors: ["--base is only for --authoritative"]
+            $.stdout_json.summary.scenarios: 0
+            $.stderr_text: "proctor run: --base is only for --authoritative\n"
+
+  - id: FUP-004
+    name: mutate without --call-timeout takes time_limits.max_call when that is under 10s, as run does, and refuses a longer --call-timeout before anything starts (TIME-13)
+    steps:
+      - id: default
+        do: cli.run
+        with:
+          command: followup-mutate
+          args: [-c, proctor/environments/selfcheck/followup-mutate/proctor.yaml, --json]
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.baseline.verdict: passed
+            $.stdout_json.mutants[0].id: M-01
+            $.stdout_json.mutants[0].verdict: killed
+            $.stdout_json.counts: { killed: 1 }
+      - id: longer
+        do: cli.run
+        with:
+          command: followup-mutate
+          args: [-c, proctor/environments/selfcheck/followup-mutate/proctor.yaml, --call-timeout, 6s]
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "INVALID   --call-timeout 6s is longer than time_limits.max_call (5s); raise max_call in proctor.yaml, where review sees it, or give the slow steps their own timeout (TIME-13)\n" }
+          excludes: { $.stderr_text: "baseline: starting" }
+
+  - id: FUP-005
+    name: a cli command whose stdout (a JSON string) and stderr are each 1 MiB of characters JSON writes in six bytes still answers, with stdout whole and stderr cut so the answer fits the protocol's message
+    steps:
+      - id: run
+        do: cli.run
+        with:
+          command: followup-run
+          args: [-c, proctor/environments/selfcheck/followup-cli/proctor.yaml, --binding, proctor/environments/selfcheck/followup-cli/environments/local.yaml]
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "\nPASS     E-001      " }
+          matches: { $.stdout_text: "(?s).*\nScenarios: 1   passed 1   failed 0   errors 0   not run 0   assertions 7\nRESULT: PASSED \\(exit 0, local, non-authoritative\\)\n$" }
+
+  - id: FUP-006
+    name: requires messages (INT-22) name the configuration file they read, whatever it is called
+    steps:
+      - id: newer
+        do: cli.run
+        with:
+          command: followup-validate
+          args: [-c, proctor/environments/selfcheck/followup-requires/newer.yaml]
+        expect:
+          equal: { $.exit_code: 3 }
+          matches:
+            $.stdout_text: "(?s).*\nINVALID   INT-22  proctor/environments/selfcheck/followup-requires/newer\\.yaml: this Proctor is [^\n]*, and proctor/environments/selfcheck/followup-requires/newer\\.yaml requires >=999\\.0\\.0; install a release that meets it\nINVALID   INT-22  proctor/environments/selfcheck/followup-requires/newer\\.yaml: this Proctor \\([^\n]*\\) has no feature \"no-such-feature\", which proctor/environments/selfcheck/followup-requires/newer\\.yaml requires; install a release whose proctor version --features lists it\n.*"
+      - id: used
+        do: cli.run
+        with:
+          command: followup-validate
+          args: [-c, proctor/environments/selfcheck/followup-requires-used/settings.yaml]
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "INVALID   INT-22  proctor/environments/selfcheck/followup-requires-used/settings.yaml: proctor/environments/selfcheck/followup-requires-used/settings.yaml environment uses environment, but requires.features doesn't list it; " }

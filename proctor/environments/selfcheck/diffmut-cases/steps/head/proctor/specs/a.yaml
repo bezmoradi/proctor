@@ -1,0 +1,298 @@
+version: 2
+suite: a
+scenarios:
+  - id: D-002
+    name: loses a verification step
+    steps:
+      - id: keep
+        do: cli.run
+        with: { command: x }
+        expect: { equal: { $.exit_code: 0 } }
+
+  - id: D-003
+    name: a step's assertion moves to a step sending the same request
+    steps:
+      - id: a
+        do: cli.run
+        with: { command: x }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: x } }
+
+  - id: D-004
+    name: a step's assertion goes to a step sending another request
+    steps:
+      - id: a
+        do: cli.run
+        with: { command: x }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: y } }
+
+  - id: D-005
+    name: two of a step's three assertions move
+    steps:
+      - id: a
+        do: cli.run
+        with: { command: x }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: x, $.stderr_text: "" } }
+
+  - id: D-006
+    name: steps change phase
+    setup:
+      - id: v1
+        do: cli.run
+        with: { command: x }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: x } }
+    steps:
+      - id: v3
+        do: cli.run
+        with: { command: z }
+        expect: { equal: { $.exit_code: 0 } }
+    cleanup:
+      - id: v2
+        do: cli.run
+        with: { command: y }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: s1
+        do: cli.run
+        with: { command: s }
+        expect: { equal: { $.exit_code: 0 } }
+
+  - id: D-007
+    name: cleanup steps loosen
+    steps:
+      - id: v
+        do: cli.run
+        with: { command: x }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: w
+        do: cli.run
+        with: { command: y }
+        expect: { equal: { $.exit_code: 0 } }
+    cleanup:
+      - id: c2
+        unless_passed: v
+        do: cli.run
+        with: { command: c2 }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: c3
+        unless_passed: w
+        do: cli.run
+        with: { command: c3 }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: c4
+        do: cli.run
+        with: { command: c4 }
+        expect_one_of:
+          - equal: { $.exit_code: 0 }
+          - equal: { $.exit_code: 2 }
+          - equal: { $.exit_code: 3 }
+      - id: c5
+        do: cli.run
+        with: { command: c5 }
+        expect: { equal: { $.exit_code: 0 } }
+        retry: { while: { equal: { $.exit_code: 75 } }, within: 10s, every: 1s }
+
+  - id: D-008
+    name: each matcher loosens
+    steps:
+      - id: check
+        do: cli.run
+        with: { command: x }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "^a*$" }
+          excludes: { $.stderr_text: /workspace/x }
+          differs: { $.stdout_json.id: new }
+          contains: { $.stdout_json.name: b }
+          any: { $.stdout_json.items: { id: 1 } }
+          unordered: { $.stdout_json.tags: [a] }
+          absent: [$.stdout_json.flag]
+
+  - id: D-009
+    name: a setup step's pattern changes
+    setup:
+      - id: prepare
+        do: cli.run
+        with: { command: s }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "^a*$" }
+    steps:
+      - id: check
+        do: cli.run
+        with: { command: x }
+        expect: { equal: { $.exit_code: 0 } }
+
+  - id: D-010
+    name: assertions removed beside an equal on their parent
+    steps:
+      - id: check
+        do: cli.run
+        with: { command: x }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json.body: { name: x, secret: s } }
+
+  - id: D-011
+    name: time checks loosen
+    steps:
+      - id: t1
+        do: cli.run
+        with: { command: t1 }
+        expect: { equal: { $.exit_code: 0 } }
+        eventually: { within: 10s }
+      - id: t2
+        do: cli.run
+        with: { command: t2 }
+        expect: { equal: { $.exit_code: 0 } }
+        consistently: { for: 2s }
+      - id: t3
+        do: cli.run
+        with: { command: t3 }
+        expect: { equal: { $.exit_code: 0 } }
+        eventually: { within: 5s, every: 2s }
+      - id: t4
+        do: cli.run
+        with: { command: t4 }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: t5
+        do: cli.run
+        with: { command: t5 }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: t6
+        do: cli.run
+        with: { command: t6 }
+        expect: { equal: { $.exit_code: 0 } }
+        timeout: 20s
+      - id: t7
+        do: cli.run
+        with: { command: t7 }
+        expect: { equal: { $.exit_code: 0 } }
+        timeout: 5s
+
+  - id: D-012
+    name: a step moves to another driver, and drops its credential variant
+    steps:
+      - id: other
+        do: cli2.run
+        with: { command: x }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: variant
+        do: cli.run
+        identity: alice
+        with: { command: y }
+        expect: { equal: { $.exit_code: 1 } }
+
+  - id: D-013
+    name: waivers are added and changed
+    steps:
+      - id: w1
+        do: cli.run
+        with: { command: w1 }
+        expect: { equal: { $.exit_code: 0 } }
+        no_state_check: a new reason
+      - id: w2
+        do: cli.run
+        with: { command: w2 }
+        expect: { equal: { $.exit_code: 0 } }
+        no_state_check: the second reason
+      - id: w3
+        do: cli.run
+        with: { command: w3 }
+        expect: { equal: { $.exit_code: 0 } }
+        waive: { EXE-09: the target is made by the setup }
+
+  - id: D-017
+    name: expect_logs allows more
+    expect_logs:
+      - { level: error, message: first }
+      - { level: error, message: second, count: 3 }
+      - { level: error, message: third }
+    steps:
+      - id: check
+        do: cli.run
+        with: { command: x }
+        expect: { equal: { $.exit_code: 0 } }
+
+  - id: D-020
+    name: swaps places with D-019
+    steps:
+      - id: check
+        do: cli.run
+        with: { command: y }
+        expect: { equal: { $.exit_code: 0 } }
+
+  - id: D-019
+    name: swaps places with D-020
+    steps:
+      - id: check
+        do: cli.run
+        with: { command: x }
+        expect: { equal: { $.exit_code: 0 } }
+
+  - id: D-021
+    name: drops its approved transcript and log
+    steps:
+      - id: check
+        do: cli.run
+        with: { command: x }
+        expect: { equal: { $.exit_code: 0 } }
+
+  - id: D-022
+    name: is added with a setup step and a waiver
+    setup:
+      - id: prepare
+        do: cli.run
+        with: { command: s }
+        expect: { equal: { $.exit_code: 0 } }
+    steps:
+      - id: check
+        do: cli.run
+        with: { command: x }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: x } }
+        no_state_check: the added step reads only
+
+tables:
+  - id: T1
+    name: loses a row
+    do: cli.run
+    with: { command: "${row.command}" }
+    expect: { equal: { $.exit_code: 0 } }
+    columns: [case, command]
+    rows:
+      - [t1_one, x]
+
+  - id: T2
+    name: gains a row under its waivers
+    do: cli.run
+    with: { command: "${row.command}" }
+    expect: { equal: { $.exit_code: 0 } }
+    no_state_check: the table reads only
+    waive: { EXE-09: { rows: [t2_two], reason: the row's target is made by the setup } }
+    columns: [case, command]
+    rows:
+      - [t2_one, x]
+      - [t2_two, y]
+
+  - id: T3
+    name: holds D-016 and allows an error log line
+    do: cli.run
+    with: { command: "${row.command}" }
+    expect: { equal: { $.exit_code: 0 } }
+    expect_logs:
+      - { level: error, message: boom }
+    columns: [case, command]
+    rows:
+      - [D-016, x]
+
+  - id: T4
+    name: is added with a cleanup step
+    do: cli.run
+    with: { command: "${row.command}" }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.command}" } }
+    columns: [case, command]
+    rows:
+      - [t4_one, x]
+      - [t4_two, y]
+    cleanup:
+      - id: tidy
+        do: cli.run
+        with: { command: tidy }
+        expect: { equal: { $.exit_code: 0 } }

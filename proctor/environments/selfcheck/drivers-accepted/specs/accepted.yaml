@@ -1,0 +1,188 @@
+version: 2
+suite: accepted
+scenarios:
+  - id: H-001
+    name: a read expecting 404 checks the state a POST changed
+    steps:
+      - id: create
+        do: http.request
+        with: { method: POST, path: /api/things, body: { name: "t-${run.id}" } }
+        expect: { equal: { $.status: 201 }, present: [$.body.id] }
+      - id: listed
+        do: http.request
+        with: { method: GET, path: /api/things }
+        expect: { equal: { $.status: 404, $.body.error: not_found } }
+
+  - id: H-002
+    name: a DELETE on a path scoped to the run needs no guard
+    steps:
+      - id: delete
+        do: http.request
+        with: { method: DELETE, path: "/api/things/${run.id}" }
+        expect: { equal: { $.status: 204 }, absent: [$.body, $.body_text] }
+      - id: gone
+        do: http.request
+        with: { method: GET, path: "/api/things/${run.id}" }
+        expect: { equal: { $.status: 404, $.body.error: not_found } }
+
+  - id: H-003
+    name: a DELETE on a fixed path is accepted after a read that guards it
+    steps:
+      - id: guard
+        do: http.request
+        with: { method: GET, path: /api/things/fixed }
+        expect: { equal: { $.status: 404, $.body.error: not_found } }
+      - id: delete
+        do: http.request
+        with: { method: DELETE, path: /api/things/fixed }
+        expect: { equal: { $.status: 404 }, present: [$.body.error] }
+      - id: gone
+        do: http.request
+        with: { method: GET, path: /api/things/fixed }
+        expect: { equal: { $.status: 404, $.body.error: not_found } }
+
+  - id: H-004
+    name: a POST the policy declares a read checks the write it shows
+    steps:
+      - id: add
+        do: http.request
+        with: { method: POST, path: /api/cart/add, body: { item: "i-${run.id}" } }
+        expect: { equal: { $.status: 201 }, present: [$.body.id] }
+      - id: cart
+        do: http.request
+        with: { method: POST, path: /api/cart, body: { item: "i-${run.id}" } }
+        expect: { equal: { $.status: 200 }, present: [$.body.items] }
+      - id: remove
+        do: http.request
+        with: { method: POST, path: /api/remove, body: { item: "i-${run.id}" } }
+        expect: { equal: { $.status: 200 }, present: [$.body.removed] }
+      - id: removed
+        do: http.request
+        with: { method: GET, path: /api/remove }
+        expect: { equal: { $.status: 404, $.body.error: not_found } }
+
+  - id: H-005
+    name: a GET the policy says shows a write checks it
+    steps:
+      - id: mark-read
+        do: http.request
+        with: { method: POST, path: /api/messages/mark-read, body: { user: "${run.id}" } }
+        expect: { equal: { $.status: 204 }, absent: [$.body, $.body_text] }
+      - id: messages
+        do: http.request
+        with: { method: GET, path: "/api/users/${run.id}/messages" }
+        expect: { equal: { $.status: 200 }, present: [$.body.unread] }
+
+  - id: C-001
+    name: a destructive cli act on a target scoped to the run, then on a fixed one after a guard
+    steps:
+      - id: wipe-own
+        do: cli.run
+        with: { command: wipe, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: guard
+        do: cli.run
+        with: { command: count, args: [fixed] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "1\n" } }
+      - id: wipe-fixed
+        do: cli.run
+        with: { command: wipe, args: [fixed] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: count
+        do: cli.run
+        with: { command: count, args: [fixed] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "0\n" } }
+
+  - id: B-001
+    name: open and fill need no state check, and a click is checked through a relation
+    steps:
+      - id: open
+        do: web.open
+        as: page
+        with: { path: /signup }
+        expect: { equal: { $.status: 200, $.title: Sign up } }
+      - id: name
+        do: web.fill
+        on: page
+        with: { selector: "#name", value: "Ada ${run.id}" }
+        expect: { equal: { $.filled: true } }
+      - id: submit
+        do: web.click
+        on: page
+        with: { selector: "button[type=submit]", wait_for: "#thanks" }
+        expect: { equal: { $.navigated: true, $.status: 200 } }
+      - id: saved
+        do: db.query
+        with: { connection: app, query: "select count(*) as n from users where name = $1", args: ["Ada ${run.id}"] }
+        expect: { equal: { "$.rows[0].n": 1 } }
+
+  - id: S-001
+    name: writes followed by reads on the same store, queue and fake
+    steps:
+      - id: put
+        do: ddb.put
+        with: { table: things, item: { id: "t-${run.id}" } }
+        expect: { equal: { $.written: true } }
+      - id: get
+        do: ddb.get
+        with: { table: things, key: { id: "t-${run.id}" } }
+        expect: { equal: { $.found: true } }
+      - id: send
+        do: sqs.send
+        with: { queue: jobs, body: "j-${run.id}" }
+        expect: { present: [$.message_id] }
+      - id: depth
+        do: sqs.depth
+        with: { queue: jobs }
+        expect: { equal: { $.visible: 1 } }
+      - id: fault
+        do: pay.fail
+        as: down
+        with: { route: charge, status: 503 }
+        expect: { equal: { $.active: true } }
+      - id: received
+        do: pay.received
+        with: { route: charge }
+        eventually: { within: 2s }
+        expect: { any: { $.requests: { fault: true } } }
+
+  - id: O-001
+    name: scoped reads of telemetry, Redis, Docker and mail, and claims that wait
+    steps:
+      - id: spans
+        do: otel.spans
+        with: { trace_id: 0af7651916cd43dd8448eb211c80319c }
+        eventually: { within: 2s }
+        expect: { length: { $.traces: 1 } }
+      - id: logs
+        do: otel.logs
+        with: { attributes: { order: "o-${run.id}" } }
+        eventually: { within: 2s }
+        expect: { any: { $.logs: { severity: ERROR } } }
+      - id: key
+        do: redis.key
+        with: { key: "session:${run.id}" }
+        expect: { equal: { $.exists: false } }
+      - id: keys
+        do: redis.keys
+        with: { match: "session:${run.id}:*" }
+        expect: { equal: { $.count: 0 } }
+      - id: container
+        do: docker.container
+        with: { name: drivers-accepted-app-1 }
+        expect: { equal: { "$.container.docker_socket": false } }
+      - id: mail
+        do: mail.sent
+        with: { to: "a-${run.id}@example.com" }
+        eventually: { within: 2s }
+        expect: { length: { $.emails: 1 } }
+      - id: connect
+        do: ws.connect
+        as: sock
+        with: { path: /ws }
+        expect: { equal: { $.connected: true } }
+      - id: hello
+        do: ws.messages
+        on: sock
+        eventually: { within: 2s }
+        expect: { any: { $.messages: { json.type: hello } } }

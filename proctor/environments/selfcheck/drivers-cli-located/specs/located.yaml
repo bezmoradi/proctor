@@ -1,0 +1,30 @@
+version: 2
+suite: located
+scenarios:
+  - id: L-001
+    name: runs observe commands whose program or argument files are in the unprotected tree
+    steps:
+      - id: program
+        do: cli.run
+        with: { command: program }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "" } }
+      - id: bare
+        do: cli.run
+        with: { command: bare }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "" } }
+      - id: long
+        do: cli.run
+        with: { command: long }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "" } }
+      - id: short
+        do: cli.run
+        with: { command: short }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "" } }
+      - id: flag
+        do: cli.run
+        with: { command: flag }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "" } }
+      - id: protected
+        do: cli.run
+        with: { command: protected }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "" } }

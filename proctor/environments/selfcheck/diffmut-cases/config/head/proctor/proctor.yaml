@@ -1,0 +1,71 @@
+version: 2
+project: diffmut-config
+manifest: manifest.yaml
+dimensions: dimensions.yaml
+drivers:
+  web:
+    official: http
+    policy:
+      destructive: [{ method: DELETE, path: /api/items }]
+      max_body_bytes: 4096
+      reads: [{ method: POST, path: /api/search }]
+  api:
+    official: http
+    policy:
+      reads: [{ method: POST, path: /api/find, shows: [/api/items] }]
+  box:
+    official: docker
+    policy:
+      scope: [{ label: app, value: diffmut }, { label: team, value: core }]
+  tool:
+    program: proctor/drivers/tool/bin/proctor-driver-tool
+    sha256:
+      linux/amd64: 7bb16d70b25beacfd8a668df1d77a828797777fda7674c3e2964108902de8f2d
+      linux/arm64: 9daca9467e4b0edc8c3f3243b2ef11aab741cac3561b81b80317b2dc861492ca
+    operations: { write: observe, read: observe, peek: act, list: observe }
+  swap: { official: cli }
+  shell:
+    official: cli
+    policy:
+      commands:
+        check: { program: sh, args: [-c, "exit 0"], kind: observe }
+  extra: { official: cli }
+identities:
+  alice: { type: bearer, variants: [expired], accepted_variants: [expired] }
+time_limits: { max_window: 5m, max_samples: 200, min_interval: 500ms, max_call: 30s }
+redaction:
+  json_paths: [$.a.b, "$['c'].d"]
+  headers: [authorization]
+identity_check: { driver: web, path: /me, user_id: $.user.id }
+app_logs:
+  levels: [ERROR, FATAL]
+  level_field: severity
+  flush_wait: 100ms
+  unparsed: allow
+  level_numbers: { "50": ERROR, "60": INFO }
+  approved:
+    fields: [msg]
+    order: sorted
+    scrub: [{ name: id, pattern: "[0-9a-f]+" }, { name: ts, field: time }]
+transcripts:
+  scrub: [{ name: date, path: $.headers }, { name: id, pattern: "[0-9]+" }]
+relations:
+  - act: { driver: web, target: /api/items }
+    shows:
+      - { driver: shell, target: items }
+environment: { up: env/up.sh, down: env/down.sh, parallel_safe: true }
+mutation:
+  mutants: mutants.yaml
+  up: env/mutant-start.sh
+  down: env/mutant-down.sh
+  binding: /tmp/diffmut-config/binding.yaml
+invariants:
+  - id: slower
+    do: shell.run
+    with: { command: check }
+    expect: { equal: { $.exit_code: 0 } }
+    eventually: { within: 10s }
+  - id: added
+    do: shell.run
+    with: { command: check }
+    expect: { equal: { $.exit_code: 0 } }

@@ -1,0 +1,16 @@
+version: 2
+suite: two
+scenarios:
+  - id: W-002
+    name: lists one outcome in expect_one_of
+    steps:
+      - id: ok
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+    cleanup:
+      - id: stop
+        do: cli.run
+        with: { command: stop }
+        expect_one_of:
+          - { equal: { $.exit_code: 0 } }

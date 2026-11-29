@@ -35,7 +35,7 @@ var identityTypes = map[string]bool{"none": true, "bearer": true}
 
 var parkedDrivers = map[string]bool{"temporal": true, "logs": true}
 
-var reservedNames = map[string]bool{"run": true, "secret": true, "row": true, "fill": true}
+var reservedNames = map[string]bool{"run": true, "secret": true, "row": true, "fill": true, "instance": true}
 
 type limits struct {
 	minInterval time.Duration
@@ -104,11 +104,12 @@ func Load(src Source, configPath string) *Report {
 	if len(man.Specifications) == 0 {
 		r.add(Violation, "INT-04", manifestPath, "the manifest lists no specifications")
 	}
+	r.validatePlacement(&man, manifestPath)
 
 	seenSpecID := map[string]bool{}
 	seenScenario := map[string]string{}
 	for i, e := range man.Specifications {
-		where := fmt.Sprintf("%s: specifications[%d]", manifestPath, i)
+		where := fmt.Sprintf("specifications[%d]", i)
 		if !idPattern.MatchString(e.ID) {
 			r.add(Invalid, "INT-02", manifestPath, "%s: invalid id %q", where, e.ID)
 		} else if seenSpecID[e.ID] {
@@ -152,6 +153,8 @@ func Load(src Source, configPath string) *Report {
 		r.validateSpec(sf, cfg, seenScenario)
 	}
 	r.loadMutation(src, cfg)
+	r.loadEnvironment(src, cfg)
+	r.checkScopeFilters(cfg)
 	r.loadCoverage(src, cfg)
 	r.loadApproved(src, cfg)
 	r.checkUsedFeatures(cfg)
@@ -276,6 +279,7 @@ func (r *Report) validateConfig(c *model.Config) {
 	r.validateTranscripts(c)
 	r.validateRelations(c)
 	r.validateIdentityCheck(c)
+	r.validateEnvironment(c)
 }
 
 func (r *Report) validateProgram(c *model.Config, name string, d model.DriverConfig) {

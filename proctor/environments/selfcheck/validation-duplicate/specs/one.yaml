@@ -1,0 +1,25 @@
+version: 2
+suite: one
+scenarios:
+  - id: D-001
+    name: reads a note
+    steps:
+      - id: read
+        do: cli.run
+        with: { command: read }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "${run.id}" } }
+  - id: D-001
+    name: shares its id, so its unchecked mark and its fixed note go unreported
+    steps:
+      - id: mark
+        do: cli.run
+        with: { command: mark, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: write
+        do: cli.run
+        with: { command: write, args: [fixed-note] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: read
+        do: cli.run
+        with: { command: read }
+        expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: fixed-note } }

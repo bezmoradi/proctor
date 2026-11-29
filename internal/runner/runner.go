@@ -47,6 +47,7 @@ const (
 	ReasonConfigurationError  = "configuration_error"
 	ReasonNotStarted          = "not_started"
 	ReasonSecretInTelemetry   = "secret_in_telemetry"
+	ReasonSecretInAppLog      = "secret_in_app_log"
 	ReasonDriverNotInBase     = "driver_not_in_base"
 	ReasonDriverStopped       = "driver_stopped"
 )
@@ -152,17 +153,19 @@ type StepResult struct {
 }
 
 type ScenarioResult struct {
-	ID      string         `json:"id"`
-	Name    string         `json:"name"`
-	Spec    string         `json:"specification"`
-	Table   string         `json:"table,omitempty"`
-	Result  Result         `json:"result"`
-	Reason  string         `json:"reason,omitempty"`
-	Cause   string         `json:"cause,omitempty"`
-	Message string         `json:"message,omitempty"`
-	Steps   []StepResult   `json:"steps"`
-	Handles []HandleRecord `json:"handles,omitempty"`
-	AppLogs *AppLogResult  `json:"app_logs,omitempty"`
+	Instance   int            `json:"instance,omitempty"`
+	ID         string         `json:"id"`
+	Name       string         `json:"name"`
+	Spec       string         `json:"specification"`
+	Table      string         `json:"table,omitempty"`
+	Result     Result         `json:"result"`
+	Reason     string         `json:"reason,omitempty"`
+	Cause      string         `json:"cause,omitempty"`
+	Message    string         `json:"message,omitempty"`
+	Steps      []StepResult   `json:"steps"`
+	DurationMS float64        `json:"duration_ms"`
+	Handles    []HandleRecord `json:"handles,omitempty"`
+	AppLogs    *AppLogResult  `json:"app_logs,omitempty"`
 
 	FirstFailure   string            `json:"first_failure,omitempty"`
 	Cleanup        Result            `json:"cleanup,omitempty"`
@@ -198,6 +201,8 @@ type AppLogResult struct {
 	Unexpected      []AppLogLine     `json:"unexpected,omitempty"`
 	UnexpectedCount int              `json:"unexpected_count"`
 	Expected        []AppLogExpected `json:"expected,omitempty"`
+	SecretLines     int              `json:"secret_lines,omitempty"`
+	Secrets         []string         `json:"secrets,omitempty"`
 
 	window []string
 	kept   bool
@@ -226,6 +231,7 @@ type TableRow struct {
 }
 
 type TableResult struct {
+	Instance    int               `json:"instance,omitempty"`
 	ID          string            `json:"id"`
 	Name        string            `json:"name"`
 	Spec        string            `json:"specification"`
@@ -287,6 +293,7 @@ type Proof struct {
 }
 
 type DriverInfo struct {
+	Instance      int             `json:"instance,omitempty"`
 	Name          string          `json:"name"`
 	Official      string          `json:"official"`
 	Program       string          `json:"program,omitempty"`
@@ -323,6 +330,16 @@ type Outcome struct {
 	Received   string           `json:"received,omitempty"`
 	Selection  *Selection       `json:"selection,omitempty"`
 	DirtyStart []StepResult     `json:"dirty_at_start,omitempty"`
+	LogSecrets *LogSecrets      `json:"app_log_secrets,omitempty"`
+}
+
+type LogSecrets struct {
+	Result    Result   `json:"result"`
+	LinesRead int      `json:"lines_read"`
+	Lines     int      `json:"lines"`
+	Secrets   []string `json:"secrets,omitempty"`
+	Message   string   `json:"message,omitempty"`
+	Note      string   `json:"note,omitempty"`
 }
 
 const (
@@ -383,9 +400,12 @@ type Options struct {
 	Progress      func(Progress)
 	RunID         string
 	Received      ReceivedWriter
+	Instance      *model.Instance
+	Scrub         *SharedScrub
 }
 
 type Progress struct {
+	Instance     int
 	Index, Total int
 	ID           string
 	Table        string
@@ -416,6 +436,10 @@ func (o Options) withDefaults(cfg *model.Config) (Options, error) {
 	}
 	if o.LookupEnv == nil {
 		o.LookupEnv = func(string) (string, bool) { return "", false }
+	}
+	if o.Instance == nil {
+		in := model.NewInstance(cfg.InstancePrefix(), 1)
+		o.Instance = &in
 	}
 	if o.DriverDir == "" {
 		exe, err := os.Executable()
@@ -460,8 +484,14 @@ type Runner struct {
 	logLoose bool
 	logOTel  bool
 	logWait  time.Duration
+	logFile  string
+	logSeen  int
+	logMoved bool
 	at       string
 	atStep   string
+
+	failingInv map[string]bool
+	invOutside bool
 }
 
 func defaultNote(tl *model.TimeLimits) string {
@@ -483,6 +513,9 @@ func New(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Options) (*R
 	}
 	r := &Runner{cfg: cfg, specs: specs, b: b, opt: opt, creds: map[string]protocol.Credential{}, secrets: map[string]string{},
 		values: map[string]string{}, redactJS: map[string]bool{}, excerpt: defaultExcerpt, scrub: &scrubber{}}
+	if opt.Scrub != nil {
+		r.scrub = opt.Scrub.s
+	}
 	r.headers = cfg.Redaction.HeaderNames()
 	if cfg.Redaction != nil {
 		for _, p := range cfg.Redaction.JSONPaths {
@@ -505,12 +538,13 @@ func New(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Options) (*R
 		return nil, err
 	}
 	r.sess = sess
-	if sess.scans() {
+	if sess.scans() || cfg.AppLogs != nil && b.AppLogs != nil {
 		r.knowBound()
 	}
 	if cfg.AppLogs != nil && b.AppLogs != nil {
 		var src applogs.Source = applogs.File{Path: b.AppLogs.File}
 		what := "the application's log"
+		r.logFile = b.AppLogs.File
 		if b.AppLogs.OTel != "" {
 			src, r.logOTel = applogs.OTel{Endpoint: b.AppLogs.OTel}, true
 			what = "the logs the application exports to " + b.AppLogs.OTel
@@ -542,6 +576,12 @@ func New(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Options) (*R
 		return nil, err
 	}
 	r.info = infos
+	r.invOutside = len(cfg.Invariants) > 0
+	for i := range cfg.Invariants {
+		if !infos[model.InvariantRef(i)].OutsideApp {
+			r.invOutside = false
+		}
+	}
 	r.checked = map[string]string{}
 	for _, in := range infos {
 		for _, f := range in.Files {
@@ -772,7 +812,7 @@ func (r *Runner) usedIdentities() (idents []string, variants [][2]string) {
 func (r *Runner) usedValues() [][2]string {
 	seen := map[[2]string]bool{}
 	for _, st := range r.usedSteps() {
-		for _, v := range []any{st.With, st.Expect} {
+		for _, v := range []any{st.With, st.Expect, st.ExpectOneOf, st.Retry} {
 			for _, n := range refsIn(v) {
 				i := strings.LastIndexByte(n, '.')
 				if i <= 0 || i == len(n)-1 || n == expr.RunID || expr.IsSecret(n) {
@@ -795,7 +835,7 @@ func (r *Runner) usedValues() [][2]string {
 func (r *Runner) usedSecrets() []string {
 	seen := map[string]bool{}
 	for _, st := range r.usedSteps() {
-		for _, v := range []any{st.With, st.Expect} {
+		for _, v := range []any{st.With, st.Expect, st.ExpectOneOf, st.Retry} {
 			for _, n := range refsIn(v) {
 				if expr.IsSecret(n) {
 					seen[expr.SecretName(n)] = true
@@ -936,19 +976,24 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 				if !sameTable(f.Spec.Scenarios, i, i+1) {
 					r.revive(ctx, "invariants after "+r.at)
 				}
-				if table != nil {
+				if table != nil && !r.invOutside {
 					r.pauseLogs(ctx, table.w)
 				}
 				dirty = r.afterScenario(ctx, &res, out.RunID, dirty)
 				switch {
+				case r.invOutside:
 				case table != nil:
 					r.resumeLogs(ctx, table.w)
 				case r.logs != nil:
 					r.flushLogs(ctx)
 				}
 			}
+			elapsed := time.Since(began)
+			if ran {
+				res.DurationMS = millis(elapsed)
+			}
 			out.add(p, sc, res)
-			done := Progress{Index: n, Total: total, ID: sc.ID, Table: tableLabel, Done: true, Result: res.Result, Cleanup: res.Cleanup, Elapsed: time.Since(began)}
+			done := Progress{Index: n, Total: total, ID: sc.ID, Table: tableLabel, Done: true, Result: res.Result, Cleanup: res.Cleanup, Elapsed: elapsed}
 			if table == nil {
 				shown = append(shown, done)
 				r.progress(done)
@@ -959,7 +1004,11 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 			if next := i + 1; next < len(f.Spec.Scenarios) && f.Spec.Scenarios[next].Case != nil && f.Spec.Scenarios[next].Case.Key == sc.Case.Key {
 				continue
 			}
+			closing := time.Now()
 			al := r.closeLogs(ctx, table.w, sc.ExpectLogs, sc.ApprovedLogWanted())
+			if last := &out.Scenarios[len(out.Scenarios)-1]; last.Result != NotRun {
+				last.DurationMS += millis(time.Since(closing))
+			}
 			out.applyTableLogs(p, sc.Case.Key, table.rows, al)
 			if sc.ApprovedLogWanted() {
 				out.keepTableLog(p, sc.Case.Key, table.rows, al)
@@ -980,6 +1029,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 	own := ownResults(out)
 	r.applyTranscripts(out)
 	r.applyApprovedLogs(out, own)
+	out.LogSecrets = r.scanWholeLog()
 	for i, ev := range shown {
 		if i < len(own) && out.Scenarios[i].Result != own[i] {
 			ev.Result, ev.Reason = out.Scenarios[i].Result, out.Scenarios[i].Reason
@@ -1056,6 +1106,7 @@ func NotStarted(specs []SpecFile, reason string, violations []string) *Outcome {
 }
 
 func (r *Runner) progress(p Progress) {
+	p.Instance = r.opt.Instance.Index
 	if r.opt.Progress != nil {
 		r.opt.Progress(p)
 	}
@@ -1063,6 +1114,9 @@ func (r *Runner) progress(p Progress) {
 
 func (r *Runner) baseVars(runID string) expr.Vars {
 	vars := expr.Vars{expr.RunID: runID}
+	for k, v := range r.opt.Instance.Values() {
+		vars[k] = v
+	}
 	for k, v := range r.secrets {
 		vars[k] = v
 	}
@@ -1364,7 +1418,7 @@ func (r *Runner) afterFailure(p, scenario string, i int, st model.Step, vars exp
 
 func missingSaved(st model.Step, vars expr.Vars) (string, string) {
 	var missing []string
-	for _, v := range []any{st.With, st.Expect} {
+	for _, v := range []any{st.With, st.Expect, st.ExpectOneOf, st.Retry} {
 		for _, name := range refsIn(v) {
 			ref := "${" + name + "}"
 			if _, set := vars[name]; expr.VarName(name) && !set && !contains(missing, ref) {
@@ -1550,7 +1604,7 @@ func (o *Outcome) finish() {
 		o.ExitCode, o.Result = ExitIntegrity, "integrity_violation"
 	case o.Identity != nil && o.Identity.Result == Fail:
 		o.ExitCode, o.Result = ExitInvalid, "invalid"
-	case s.Failed > 0:
+	case s.Failed > 0 || o.LogSecrets.failed():
 		o.ExitCode, o.Result = 1, "failed"
 	case s.Errors > 0 || s.NotRun > 0 || s.Scenarios == 0 || o.Aborted:
 		o.ExitCode, o.Result = ExitError, "error"

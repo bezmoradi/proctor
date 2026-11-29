@@ -1,0 +1,12 @@
+version: 2
+suite: unknown
+scenarios:
+  - id: Y-001
+    name: misspells a matcher
+    steps:
+      - id: ok
+        do: cli.run
+        with: { command: ok }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: "ok\n" }
+          absnet: [$.stdout_json]

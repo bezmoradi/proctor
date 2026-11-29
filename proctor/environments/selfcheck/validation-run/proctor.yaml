@@ -1,0 +1,25 @@
+version: 2
+project: validation-run
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        mark:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; echo "validation-run sent mark $1" >&2; touch "$d/validation-run-$1"', mark]
+          kind: act
+          targets: [marks]
+          extra_args: 1
+        other:
+          program: sh
+          args: [-c, "echo no; exit 1"]
+          kind: observe
+          targets: [other]
+environment:
+  name: validation-run
+  up: env/up.sh
+  down: env/down.sh
+  instances: { max: 2 }
+  parallel_safe: true

@@ -1,0 +1,4 @@
+- id: M-01
+  title: alpha is lost
+  edits:
+    - { file: proctor/environments/selfcheck/followup-app/labels.txt, find: alpha, replace: omega }

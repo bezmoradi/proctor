@@ -1,0 +1,3 @@
+version: 2
+specifications:
+  - { id: invariants, path: specs/invariants.yaml }

@@ -1,0 +1,10 @@
+version: 2
+suite: first
+scenarios:
+  - id: F-001
+    name: takes at least 300 ms on every instance that started
+    steps:
+      - id: s1
+        do: cli.run
+        with: { command: slow }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }

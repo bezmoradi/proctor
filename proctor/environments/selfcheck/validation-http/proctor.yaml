@@ -1,0 +1,25 @@
+version: 2
+project: validation-http
+manifest: manifest.yaml
+drivers:
+  http: { official: http }
+  otel: { official: otel }
+  docker:
+    official: docker
+    policy:
+      scope:
+        - { label: com.docker.compose.project, value: "${instance.name}" }
+identities:
+  admin: { type: bearer, variants: [expired], accepted_variants: [rotated] }
+  anonymous: { type: none }
+identity_check: { path: /api/v1/me, user_id: $.id }
+app_logs: { levels: [ERROR, FATAL] }
+secrets: [api_key]
+redaction: { json_paths: [$.body.token], headers: [X-Api-Key] }
+time_limits: { min_interval: 50ms, max_window: 1m, max_samples: 200, max_call: 30s }
+environment:
+  name: validation-http
+  up: env/up.sh
+  down: env/down.sh
+  instances: { max: 2 }
+  parallel_safe: true

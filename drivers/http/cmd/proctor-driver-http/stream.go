@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,7 +18,7 @@ const (
 	formatNDJSON    = "ndjson"
 	formatSSE       = "sse"
 	maxStreamFrames = 10000
-	maxStreamBytes  = 4 << 20
+	maxStreamBytes  = 8 << 20
 	maxFrameBytes   = 1 << 20
 	streamTextBytes = 1 << 20
 	streamChunk     = 32 << 10
@@ -139,7 +140,16 @@ func (s *stream) full() bool {
 	return s.overflow
 }
 
+func frameSize(f map[string]any, raw int) int {
+	b, err := json.Marshal(f)
+	if err != nil {
+		return maxStreamBytes + 1
+	}
+	return max(raw, len(b)+1)
+}
+
 func (s *stream) add(f map[string]any, size int) {
+	size = frameSize(f, size)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {

@@ -1,0 +1,10 @@
+version: 2
+suite: a
+scenarios:
+  - id: A-001
+    name: gains an assertion
+    steps:
+      - id: check
+        do: shell.run
+        with: { command: check }
+        expect: { equal: { $.exit_code: 0 } }

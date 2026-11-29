@@ -1,0 +1,681 @@
+version: 2
+suite: validation
+scenarios:
+  - id: VAL-001
+    name: run with --binding refuses a suite whose only finding is an act nothing checks, and runs none of it
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: validation-run-binding }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0].rule: "EXE-07"
+            $.stdout_json.scenarios[0].result: "NOT_RUN"
+            $.stdout_json.scenarios[0].reason: "configuration_error"
+            $.stdout_json.scenarios[0].steps[0].result: "NOT_RUN"
+            $.stdout_json.scenarios[0].steps[1].result: "NOT_RUN"
+            $.stdout_json.summary.not_run: 1
+            $.stdout_json.summary.steps.not_run: 2
+          matches:
+            $.stdout_json.report.findings[0].message: "^scenario RUN-001 step mark acts, but no later step of the scenario checks the state it changed .*; not counted: step other reads other, which isn't marks$"
+          length:
+            $.stdout_json.report.findings: 1
+
+  - id: VAL-002
+    name: run with --instances refuses the same suite before it starts an instance
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: validation-run-instances }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0].rule: "EXE-07"
+            $.stdout_json.scenarios[0].result: "NOT_RUN"
+            $.stdout_json.scenarios[0].reason: "configuration_error"
+            $.stdout_json.summary.not_run: 1
+            $.stdout_json.summary.steps.not_run: 2
+          matches:
+            $.stdout_json.report.findings[0].message: "^scenario RUN-001 step mark acts, but no later step of the scenario checks the state it changed .*; not counted: step other reads other, which isn't marks$"
+          length:
+            $.stdout_json.report.findings: 1
+          absent: [$.stdout_json.instances]
+
+  - id: VAL-003
+    name: run with --binding refuses a suite that repeats a scenario id in one file before it starts a driver
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: validation-duplicate-run }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0].rule: "INT-02"
+            $.stdout_json.summary.scenarios: 6
+            $.stdout_json.summary.not_run: 6
+            $.stdout_json.summary.steps.not_run: 11
+          contains:
+            $.stdout_json.report.findings[0].message: "scenarios[1]: scenario id \"D-001\" is also used by scenarios[0] in this file"
+          length:
+            $.stdout_json.report.findings: 6
+          absent: [$.stdout_json.drivers]
+
+  - id: VAL-004
+    name: a scenario id repeated in one file is refused, and skips the checks the drivers' descriptions feed, which the same scenario under its own id gets; a repeated specification, scenario or step id, a path listed twice and an invalid id are refused
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: validation-duplicate }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0].rule: "INT-02"
+            $.stdout_json.report.findings[1].rule: "INT-02"
+            $.stdout_json.report.findings[2].rule: "INT-02"
+            $.stdout_json.report.findings[3].rule: "INT-02"
+            $.stdout_json.report.findings[4].rule: "INT-02"
+            $.stdout_json.report.findings[5].rule: "INT-02"
+            $.stdout_json.report.findings[6].rule: "EXE-07"
+            $.stdout_json.report.findings[7].rule: "FIX-05"
+            $.stdout_json.report.findings[6].path: "proctor/environments/selfcheck/validation-duplicate/specs/two.yaml"
+            $.stdout_json.report.findings[7].path: "proctor/environments/selfcheck/validation-duplicate/specs/two.yaml"
+          contains:
+            $.stdout_json.report.findings[0].message: "scenarios[1]: scenario id \"D-001\" is also used by scenarios[0] in this file; the drivers' descriptions of steps are keyed by file and id, so theirs can't be told apart, and the checks that use them are skipped"
+            $.stdout_json.report.findings[2].message: "scenarios[0]: scenario id \"D-002\" is also used in proctor/environments/selfcheck/validation-duplicate/specs/two.yaml"
+            $.stdout_json.report.findings[3].message: "scenario D-003 steps[1]: duplicate step id \"read\""
+            $.stdout_json.report.findings[4].message: "scenarios[2]: invalid id \"bad id\""
+            $.stdout_json.report.findings[6].message: "scenario D-002 step mark acts, but no later step of the scenario checks the state it changed"
+          matches:
+            $.stdout_json.report.findings[7].message: ".*scenario D-002 step write sends \"fixed-note\" and step read expects it, but it doesn't contain \\$\\{run\\.id\\} or a saved value.*"
+            $.stdout_json.report.findings[1].message: "specifications\\[2\\]: duplicate specification id \"two\".*"
+            $.stdout_json.report.findings[5].message: "specifications\\[3\\]: proctor/environments/selfcheck/validation-duplicate/specs/one\\.yaml is listed twice.*"
+          length:
+            $.stdout_json.report.findings: 8
+
+  - id: VAL-005
+    name: validation refuses an act no later step checks, a blank or misplaced no_state_check, a written literal later matched, a destructive act on a fixed target nothing read first, and waivers that can't apply, and accepts a guarded, read-first or waived step
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: validation-state }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0].rule: "EXE-07"
+            $.stdout_json.report.findings[1].rule: "EXE-07"
+            $.stdout_json.report.findings[2].rule: "FIX-05"
+            $.stdout_json.report.findings[3].rule: "FIX-05"
+            $.stdout_json.report.findings[4].rule: "EXE-07"
+            $.stdout_json.report.findings[5].rule: "EXE-07"
+            $.stdout_json.report.findings[6].rule: "EXE-07"
+            $.stdout_json.report.findings[7].rule: "EXE-07"
+            $.stdout_json.report.findings[8].rule: "EXE-07"
+            $.stdout_json.report.findings[9].rule: "FIX-05"
+            $.stdout_json.report.findings[10].rule: "FIX-05"
+            $.stdout_json.report.findings[11].rule: "EXE-09"
+            $.stdout_json.report.findings[12].rule: "EXE-14"
+            $.stdout_json.report.findings[13].rule: "EXE-09"
+            $.stdout_json.report.findings[14].rule: "FIX-05"
+          contains:
+            $.stdout_json.report.findings[0].message: "scenario S-003 steps[0] (stamp): no_state_check must state a reason"
+            $.stdout_json.report.findings[1].message: "scenario S-013 steps[0] (unwaivable): waive names \"EXE-03\"; only FIX-05, HTTP-09 and EXE-09 can be waived"
+            $.stdout_json.report.findings[2].message: "scenario S-013 steps[1] (blank): the FIX-05 waiver must state a reason"
+            $.stdout_json.report.findings[3].message: "scenario S-013 steps[2] (rows): the FIX-05 waiver names rows, which only a table's step has"
+            $.stdout_json.report.findings[6].message: "scenario S-003 step stamp acts, but no later step of the scenario checks the state it changed"
+            $.stdout_json.report.findings[7].message: "scenario S-004 step ok: no_state_check is only for steps that act"
+            $.stdout_json.report.findings[8].message: "scenario S-005 step stamp: no_state_check waives a state check, but later step stamped already checks the state it changed"
+            $.stdout_json.report.findings[10].message: "scenario S-008 step write: waives FIX-05, but the rule doesn't apply to this step"
+            $.stdout_json.report.findings[11].message: "scenario S-009 step wipe acts destructively on a fixed target (cli.run store), which the scenario didn't create"
+            $.stdout_json.report.findings[12].message: "scenario S-011 cleanup[0] (wipe): this step acts destructively on a fixed target, so it's sent only when every earlier step passed (cleanup_unguarded), and unless_passed skips it exactly then, so it could never be sent"
+            $.stdout_json.report.findings[14].message: "scenario S-013 step blank sends \"fixed-note\" and step rows expects it"
+          matches:
+            $.stdout_json.report.findings[9].message: ".*scenario S-006 step write sends \"fixed-note\" and step read expects it, but it doesn't contain \\$\\{run\\.id\\} or a saved value, so data from an earlier run could match.*"
+            $.stdout_json.report.findings[4].message: "^scenario S-001 step stamp acts, but no later step .*; not counted: step ok reads checks, which isn't stamp$"
+            $.stdout_json.report.findings[5].message: "^scenario S-002 step stamp acts, but no later step .*; not counted: step stamped is on driver other, which isn't driver cli and doesn't share its policy \\(policy_from\\); it reads stamp, and counts only through a relation in proctor\\.yaml .*"
+            $.stdout_json.report.findings[13].message: "^scenario S-012 step again acts destructively on a fixed target .*; not counted: step first acts on the same target, but EXE-09 accepted it only through its waiver, and a waived act guards nothing .*"
+          length:
+            $.stdout_json.report.findings: 15
+
+  - id: VAL-006
+    name: validation refuses an act without an expectation, matches patterns that pass for any text, hold a reference or don't compile, a bad excludes, a path named in two spellings, a path the fact can't hold, contradicting matchers, sampling an act, bad windows and bad timeouts
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: validation-expect }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0].rule: "EXE-13"
+            $.stdout_json.report.findings[1].rule: "EXE-12"
+            $.stdout_json.report.findings[2].rule: "EXE-12"
+            $.stdout_json.report.findings[3].rule: "EXE-12"
+            $.stdout_json.report.findings[4].rule: "EXE-12"
+            $.stdout_json.report.findings[5].rule: "EXE-12"
+            $.stdout_json.report.findings[6].rule: "EXE-03"
+            $.stdout_json.report.findings[7].rule: "EXE-03"
+            $.stdout_json.report.findings[8].rule: "EXE-03"
+            $.stdout_json.report.findings[9].rule: "TIME-07"
+            $.stdout_json.report.findings[10].rule: "TIME-07"
+            $.stdout_json.report.findings[11].rule: "TIME-07"
+            $.stdout_json.report.findings[12].rule: "TIME-11"
+            $.stdout_json.report.findings[13].rule: "TIME-13"
+            $.stdout_json.report.findings[14].rule: "TIME-13"
+            $.stdout_json.report.findings[15].rule: "CLI-05"
+            $.stdout_json.report.findings[16].rule: "EXE-03"
+            $.stdout_json.report.findings[17].rule: "EXE-11"
+            $.stdout_json.report.findings[18].rule: "EXE-11"
+            $.stdout_json.report.findings[19].rule: "TIME-11"
+          contains:
+            $.stdout_json.report.findings[0].message: "scenario E-003 steps[0] (twice): equal names the path $.stdout_text twice, as $.stdout_text and as $['stdout_text']"
+            $.stdout_json.report.findings[1].message: "scenario E-002 steps[0] (anything): matches $.stdout_text: pattern \".*\" matches empty text, so it would pass an empty value"
+            $.stdout_json.report.findings[3].message: "scenario E-002 steps[2] (broken): matches $.stdout_text: pattern \"(ok\" isn't a valid RE2 regular expression"
+            $.stdout_json.report.findings[4].message: "scenario E-002 steps[3] (excludes): excludes of $.stdout_text has an empty text, which every text contains"
+            $.stdout_json.report.findings[5].message: "scenario E-002 steps[3] (excludes): excludes of $.stdout_text lists \"no\" twice"
+            $.stdout_json.report.findings[6].message: "scenario E-005 steps[0] (present): $.stdout_json.items is asserted by both equal and present"
+            $.stdout_json.report.findings[7].message: "scenario E-005 steps[1] (absent): $.stdout_json.items is both absent and in equal"
+            $.stdout_json.report.findings[8].message: "scenario E-005 steps[2] (none): none of $.stdout_json.items forbids every element that any of $.stdout_json.items requires"
+            $.stdout_json.report.findings[9].message: "scenario E-006 steps[1] (window): eventually.within is required"
+            $.stdout_json.report.findings[10].message: "scenario E-006 steps[2] (half): eventually.every is 900ms, more than half of eventually.within (1s)"
+            $.stdout_json.report.findings[11].message: "scenario E-006 steps[3] (fast): consistently.every is 10ms, shorter than time_limits.min_interval (100ms)"
+            $.stdout_json.report.findings[12].message: "scenario E-006 steps[4] (saves): save can't be used with never"
+            $.stdout_json.report.findings[13].message: "scenario E-006 steps[5] (long): timeout is 5m0s, longer than time_limits.max_call (1m0s, the default when proctor.yaml doesn't set it)"
+            $.stdout_json.report.findings[14].message: "scenario E-006 steps[6] (unitless): timeout: \"5\" is not a duration with a unit"
+            $.stdout_json.report.findings[16].message: "scenario E-001 steps[0] (touch): this step acts, so it must state at least one expectation"
+            $.stdout_json.report.findings[17].message: "scenario E-004 steps[0] (misspelt): expect.absent: $.stdout_jsn: the fact of cli.run can't hold this path ($ has no field stdout_jsn;"
+            $.stdout_json.report.findings[18].message: "scenario E-004 steps[1] (kind): expect.length: $.stdout_text: length needs a list, but the fact of cli.run holds string there"
+            $.stdout_json.report.findings[19].message: "scenario E-006 steps[0] (touch): eventually, consistently and never are only for steps that observe; this step acts"
+          matches:
+            $.stdout_json.report.findings[2].message: ".*scenario E-002 steps\\[1\\] \\(reference\\): matches \\$\\.stdout_text: pattern \"\\$\\{run\\.id\\}\" holds \\$\\{\\.\\.\\.\\}.*"
+          length:
+            $.stdout_json.report.findings: 20
+
+  - id: VAL-007
+    name: validation refuses an observe in cleanup that doesn't wait, an empty cleanup, save, no_state_check and a bad unless_passed in cleanup, a bad retry and a bad expect_one_of
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: validation-cleanup }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0].rule: "EXE-14"
+            $.stdout_json.report.findings[1].rule: "EXE-14"
+            $.stdout_json.report.findings[2].rule: "EXE-14"
+            $.stdout_json.report.findings[3].rule: "EXE-14"
+            $.stdout_json.report.findings[4].rule: "EXE-14"
+            $.stdout_json.report.findings[5].rule: "EXE-14"
+            $.stdout_json.report.findings[6].rule: "EXE-16"
+            $.stdout_json.report.findings[7].rule: "EXE-15"
+            $.stdout_json.report.findings[8].rule: "EXE-15"
+            $.stdout_json.report.findings[9].rule: "EXE-15"
+            $.stdout_json.report.findings[10].rule: "EXE-15"
+            $.stdout_json.report.findings[11].rule: "EXE-16"
+            $.stdout_json.report.findings[12].rule: "EXE-16"
+            $.stdout_json.report.findings[13].rule: "EXE-14"
+            $.stdout_json.report.findings[14].rule: "TIME-11"
+            $.stdout_json.report.findings[15].rule: "CLI-05"
+            $.stdout_json.report.findings[16].rule: "EXE-03"
+            $.stdout_json.report.findings[17].rule: "EXE-15"
+            $.stdout_json.report.findings[18].rule: "CLI-05"
+          contains:
+            $.stdout_json.report.findings[0].message: "scenario C-002: cleanup lists no steps"
+            $.stdout_json.report.findings[1].message: "scenario C-003 cleanup[0] (saves): save can't be used in cleanup"
+            $.stdout_json.report.findings[2].message: "scenario C-003 cleanup[1] (waives): no_state_check means nothing in cleanup"
+            $.stdout_json.report.findings[3].message: "scenario C-003 cleanup[2] (blank): unless_passed must name a step, as text"
+            $.stdout_json.report.findings[4].message: "scenario C-003 cleanup[3] (names-cleanup): unless_passed \"saves\" names a cleanup step"
+            $.stdout_json.report.findings[5].message: "scenario C-003 cleanup[4] (names-nothing): unless_passed \"nosuch\" names no setup or verification step of the scenario"
+            $.stdout_json.report.findings[6].message: "scenario C-004 steps[0] (ok): expect_one_of is only for cleanup steps"
+            $.stdout_json.report.findings[7].message: "scenario C-004 cleanup[0] (waits): a step can't have both retry and eventually"
+            $.stdout_json.report.findings[8].message: "scenario C-004 cleanup[1] (while): retry.while is required"
+            $.stdout_json.report.findings[9].message: "scenario C-004 cleanup[2] (answer): retry needs expect or expect_one_of"
+            $.stdout_json.report.findings[10].message: "scenario C-004 cleanup[3] (observes): a step can't have both retry and eventually"
+            $.stdout_json.report.findings[11].message: "scenario C-004 cleanup[4] (both): give expect or expect_one_of, not both"
+            $.stdout_json.report.findings[12].message: "scenario C-004 cleanup[5] (empty): expect_one_of[1] states no expectation"
+            $.stdout_json.report.findings[13].message: "scenario C-001 cleanup[0] (check): this step observes without eventually"
+            $.stdout_json.report.findings[14].message: "scenario C-004 cleanup[0] (waits): eventually, consistently and never are only for steps that observe; this step acts"
+            $.stdout_json.report.findings[16].message: "scenario C-004 cleanup[2] (answer): this step acts, so it must state at least one expectation"
+            $.stdout_json.report.findings[17].message: "scenario C-004 cleanup[3] (observes): retry is for a cleanup step that acts"
+          length:
+            $.stdout_json.report.findings: 19
+
+  - id: VAL-008
+    name: validation refuses an invariant that acts, repeats an id or uses the run id or a saved value, relations that are empty, repeated, on the act's own driver, unused or name a target no step reports, and a step on an undeclared driver or identity
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: validation-config }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0].rule: "INV-01"
+            $.stdout_json.report.findings[1].rule: "INV-01"
+            $.stdout_json.report.findings[2].rule: "INV-01"
+            $.stdout_json.report.findings[3].rule: "INT-20"
+            $.stdout_json.report.findings[4].rule: "INT-20"
+            $.stdout_json.report.findings[5].rule: "INT-20"
+            $.stdout_json.report.findings[6].rule: "INT-12"
+            $.stdout_json.report.findings[7].rule: "INT-12"
+            $.stdout_json.report.findings[8].rule: "EXE-01"
+            $.stdout_json.report.findings[9].rule: "INV-01"
+            $.stdout_json.report.findings[10].rule: "INT-20"
+            $.stdout_json.report.findings[11].rule: "INT-20"
+          contains:
+            $.stdout_json.report.findings[0].message: "invariants[1] (acts): the id is used twice"
+            $.stdout_json.report.findings[3].message: "relations[1]: act { driver: cli, target: \"stamp\" } is already the act of relations[0]"
+            $.stdout_json.report.findings[4].message: "relations[1].shows[0]: { driver: cli, target: \"stamp\" } is on driver cli, the act's own driver or one sharing its policy (policy_from)"
+            $.stdout_json.report.findings[5].message: "relations[2]: shows is empty"
+            $.stdout_json.report.findings[6].message: "scenario G-001 steps[0] (nowhere): do names driver \"nosuch\", which proctor.yaml doesn't configure"
+            $.stdout_json.report.findings[7].message: "scenario G-001 steps[1] (stranger): identity \"nobody\" is not declared in proctor.yaml"
+            $.stdout_json.report.findings[9].message: "invariants[0] (acts): driver \"cli\" describes this step as \"act\"; an invariant must only observe"
+            $.stdout_json.report.findings[10].message: "relations[0].shows[0]: no step of the listed specifications uses { act: { driver: cli, target: \"stamp\" }, shows: [{ driver: other, target: \"seen\" }] }"
+            $.stdout_json.report.findings[11].message: "relations[2].act { driver: cli, target: \"unseen\" }: no step that acts on driver cli, or one sharing its policy, reports this target (its acts report: stamp)"
+          matches:
+            $.stdout_json.report.findings[1].message: ".*invariants\\[1\\] \\(acts\\): \\$\\{run\\.id\\} can't be used in an invariant, which belongs to no scenario, so it would match nothing and always hold.*"
+            $.stdout_json.report.findings[2].message: ".*invariants\\[2\\] \\(saved\\): \\$\\{out\\} can't be used in an invariant: no step saves values for it.*"
+          length:
+            $.stdout_json.report.findings: 12
+
+  - id: VAL-009
+    name: validation refuses a repository driver outside a protected folder as an integrity violation, and drivers with both or neither of official and program, a bad program name, a pin on an official driver, the parked logs driver, a policy_from naming itself or nothing, and an empty invariants list
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: validation-drivers }
+        expect:
+          equal:
+            $.exit_code: 4
+            $.stdout_json.result: "integrity_violation"
+            $.stdout_json.report.findings[0].rule: "INV-01"
+            $.stdout_json.report.findings[1].rule: "INT-12"
+            $.stdout_json.report.findings[2].rule: "INT-12"
+            $.stdout_json.report.findings[3].rule: "INT-18"
+            $.stdout_json.report.findings[4].rule: "INT-12"
+            $.stdout_json.report.findings[5].rule: "INT-12"
+            $.stdout_json.report.findings[6].rule: "INT-18"
+            $.stdout_json.report.findings[7].rule: "INT-21"
+            $.stdout_json.report.findings[8].rule: "INT-12"
+            $.stdout_json.report.findings[0].kind: 3
+            $.stdout_json.report.findings[1].kind: 3
+            $.stdout_json.report.findings[3].kind: 3
+            $.stdout_json.report.findings[7].kind: 4
+          contains:
+            $.stdout_json.report.findings[0].message: "invariants lists nothing"
+            $.stdout_json.report.findings[1].message: "driver \"badname\": program \"proctor/environments/selfcheck/validation-drivers/drivers/driver-badname\" must be a file named proctor-driver-<name>"
+            $.stdout_json.report.findings[2].message: "driver \"both\" has both official and program"
+            $.stdout_json.report.findings[3].message: "driver \"itself\": policy_from names the driver itself"
+            $.stdout_json.report.findings[4].message: "driver \"logs\" isn't available: the logs driver (Phase 5) is parked"
+            $.stdout_json.report.findings[5].message: "driver \"neither\" must name its official driver (official: <name>)"
+            $.stdout_json.report.findings[6].message: "driver \"orphan\": policy_from names \"nosuch\", which isn't a driver in proctor.yaml"
+            $.stdout_json.report.findings[7].message: "driver \"outside\": program nowhere/proctor-driver-outside is in nowhere, which isn't a protected folder, so its source could change without review"
+            $.stdout_json.report.findings[8].message: "driver \"pinned\": sha256 and operations are only for a driver with program"
+          length:
+            $.stdout_json.report.findings: 9
+
+  - id: VAL-010
+    name: a manifest path that is missing, leaves its folder, is absolute or isn't clean, a specification with no scenarios and a manifest with no specifications are integrity violations
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: validation-manifest }
+        expect:
+          equal:
+            $.exit_code: 4
+            $.stdout_json.result: "integrity_violation"
+            $.stdout_json.report.findings[0].rule: "INT-01"
+            $.stdout_json.report.findings[1].rule: "INT-01"
+            $.stdout_json.report.findings[2].rule: "INT-01"
+            $.stdout_json.report.findings[3].rule: "INT-01"
+            $.stdout_json.report.findings[4].rule: "INT-04"
+            $.stdout_json.report.findings[0].kind: 4
+            $.stdout_json.report.findings[1].kind: 4
+            $.stdout_json.report.findings[2].kind: 4
+            $.stdout_json.report.findings[3].kind: 4
+            $.stdout_json.report.findings[4].kind: 4
+            $.stdout_json.report.findings[0].path: "proctor/environments/selfcheck/validation-manifest/specs/missing.yaml"
+            $.stdout_json.report.findings[4].path: "proctor/environments/selfcheck/validation-manifest/specs/empty.yaml"
+          contains:
+            $.stdout_json.report.findings[0].message: "listed in the manifest but not found (paths must match byte for byte)"
+            $.stdout_json.report.findings[4].message: "the specification defines no scenarios"
+          matches:
+            $.stdout_json.report.findings[1].message: "specifications\\[2\\]: path \"\\.\\./run/specs/run\\.yaml\" leaves its directory.*"
+            $.stdout_json.report.findings[2].message: "specifications\\[3\\]: path \"/etc/hosts\\.yaml\" is absolute.*"
+            $.stdout_json.report.findings[3].message: "specifications\\[4\\]: path \"specs/\\./ok\\.yaml\" is not in clean form.*"
+          length:
+            $.stdout_json.report.findings: 5
+      - id: empty
+        do: cli.run
+        with: { command: validation-empty }
+        expect:
+          equal:
+            $.exit_code: 4
+            $.stdout_json.result: "integrity_violation"
+            $.stdout_json.report.findings[0].rule: "INT-04"
+            $.stdout_json.report.findings[0].kind: 4
+          contains:
+            $.stdout_json.report.findings[0].message: "the manifest lists no specifications"
+          length:
+            $.stdout_json.report.findings: 1
+
+  - id: VAL-011
+    name: strict YAML refuses an unknown key, an anchor, a merge key, a second document, a repeated key and a version other than 2
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: validation-yaml }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0].rule: "INT-15"
+            $.stdout_json.report.findings[1].rule: "INT-15"
+            $.stdout_json.report.findings[2].rule: "INT-15"
+            $.stdout_json.report.findings[3].rule: "INT-15"
+            $.stdout_json.report.findings[4].rule: "INT-15"
+            $.stdout_json.report.findings[5].rule: "INT-15"
+            $.stdout_json.report.findings[6].rule: "INT-15"
+            $.stdout_json.report.findings[7].rule: "INT-15"
+            $.stdout_json.report.findings[0].path: "proctor/environments/selfcheck/validation-yaml/proctor.yaml"
+            $.stdout_json.report.findings[1].path: "proctor/environments/selfcheck/validation-yaml/manifest.yaml"
+            $.stdout_json.report.findings[7].path: "proctor/environments/selfcheck/validation-yaml/specs/old.yaml"
+          contains:
+            $.stdout_json.report.findings[0].message: "version must be 2, got 1"
+            $.stdout_json.report.findings[1].message: "version must be 2, got 1"
+            $.stdout_json.report.findings[2].message: "line 12: unknown key \"absnet\" in expect"
+            $.stdout_json.report.findings[3].message: "line 10: anchor &same is not allowed"
+            $.stdout_json.report.findings[4].message: "line 11: merge key << is not allowed"
+            $.stdout_json.report.findings[5].message: "line 11: more than one YAML document"
+            $.stdout_json.report.findings[6].message: "line 12: duplicate key \"equal\" (first at line 11)"
+            $.stdout_json.report.findings[7].message: "version must be 2, got 1"
+          length:
+            $.stdout_json.report.findings: 8
+
+  - id: VAL-012
+    name: requires refuses a newer Proctor version, a malformed version, a feature listed twice and an empty requires, and stops loading there
+    steps:
+      - id: newer
+        do: cli.run
+        with: { command: validation-requires-newer }
+        expect:
+          equal:
+            $.exit_code: 3
+          matches:
+            $.stdout_text: "(?s).*Specifications:  0   Scenarios: 0 .*\nINVALID   INT-22  proctor/environments/selfcheck/validation-requires/newer\\.yaml: this Proctor is [^\n]*, and proctor/environments/selfcheck/validation-requires/newer\\.yaml requires >=999\\.0\\.0; install a release that meets it\nINVALID   INT-22  proctor/environments/selfcheck/validation-requires/newer\\.yaml: requires\\.features lists \"cli\" twice\n\nRESULT: INVALID .*"
+      - id: form
+        do: cli.run
+        with: { command: validation-requires-form }
+        expect:
+          equal:
+            $.exit_code: 3
+          contains:
+            $.stdout_text: "INT-22  proctor/environments/selfcheck/validation-requires/form.yaml: requires.proctor \"0.5\" must be >= and a version"
+      - id: empty
+        do: cli.run
+        with: { command: validation-requires-empty }
+        expect:
+          equal:
+            $.exit_code: 3
+          contains:
+            $.stdout_text: "INT-22  proctor/environments/selfcheck/validation-requires/empty.yaml: requires names neither proctor nor features"
+
+  - id: VAL-013
+    name: a run substitutes each table row's cells, fails only the row whose cell differs, runs a table's setup and cleanup, and accepts setup, no_state_check with a reason, a read on a driver sharing the policy and a timeout within time_limits
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: validation-features }
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: "failed"
+            $.stdout_json.summary.scenarios: 5
+            $.stdout_json.summary.passed: 4
+            $.stdout_json.summary.failed: 1
+            $.stdout_json.summary.failed_ids: ["T-001/wrong"]
+            $.stdout_json.scenarios[0].id: "F-001"
+            $.stdout_json.scenarios[0].result: "PASS"
+            $.stdout_json.scenarios[0].steps[0].phase: "setup"
+            $.stdout_json.scenarios[0].steps[0].result: "PASS"
+            $.stdout_json.scenarios[0].steps[3].phase: "cleanup"
+            $.stdout_json.scenarios[0].steps[3].result: "PASS"
+            $.stdout_json.tables[0].rows[0].result: "PASS"
+            $.stdout_json.tables[0].rows[1].case: "wrong"
+            $.stdout_json.tables[0].rows[1].result: "FAIL"
+            $.stdout_json.tables[0].rows[2].result: "PASS"
+            $.stdout_json.tables[1].rows[0].result: "PASS"
+            $.stdout_json.scenarios[2].steps[0].assertions[1].actual: "there\n"
+            $.stdout_json.scenarios[2].steps[0].assertions[1].expected: "elsewhere\n"
+            $.stdout_json.scenarios[1].steps[0].assertions[1].expected: "hello\n"
+            $.stdout_json.scenarios[4].steps[0].phase: "setup"
+            $.stdout_json.scenarios[4].steps[2].phase: "cleanup"
+            $.stdout_json.scenarios[4].result: "PASS"
+          length:
+            $.stdout_json.scenarios: 5
+            $.stdout_json.tables: 2
+
+  - id: VAL-014
+    name: validation refuses a table without columns, a bad or unused column, a short row, setup together with setup_from or one naming a later table, a row in do or cleanup or outside a table, a column the table lacks and covers without a dimensions file
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: validation-tables }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0].rule: "TBL-01"
+            $.stdout_json.report.findings[1].rule: "TBL-01"
+            $.stdout_json.report.findings[2].rule: "TBL-01"
+            $.stdout_json.report.findings[3].rule: "TBL-03"
+            $.stdout_json.report.findings[4].rule: "TBL-04"
+            $.stdout_json.report.findings[5].rule: "TBL-04"
+            $.stdout_json.report.findings[6].rule: "TBL-05"
+            $.stdout_json.report.findings[7].rule: "TBL-05"
+            $.stdout_json.report.findings[8].rule: "TBL-05"
+            $.stdout_json.report.findings[9].rule: "TBL-07"
+            $.stdout_json.report.findings[10].rule: "TBL-05"
+          contains:
+            $.stdout_json.report.findings[0].message: "table B-T01: columns are required"
+            $.stdout_json.report.findings[1].message: "table B-T02: invalid column name \"Word\""
+            $.stdout_json.report.findings[2].message: "table B-T03: column \"unused\" isn't used by identity, variant, with or expect"
+            $.stdout_json.report.findings[3].message: "table B-T04 rows[1]: has 2 cells, but the table has 3 columns"
+            $.stdout_json.report.findings[4].message: "table B-T05: has both setup and setup_from"
+            $.stdout_json.report.findings[5].message: "table B-T05: setup_from \"B-T09\" isn't a table defined earlier in this specification"
+            $.stdout_json.report.findings[9].message: "table B-T09: covers names set \"words\", but proctor/environments/selfcheck/validation-tables/proctor.yaml names no dimensions file"
+          matches:
+            $.stdout_json.report.findings[6].message: ".*table B-T06: \\$\\{row\\.\\.\\.\\} can't be used in do.*"
+            $.stdout_json.report.findings[7].message: ".*table B-T07: \\$\\{row\\.other\\} isn't one of the columns.*"
+            $.stdout_json.report.findings[8].message: ".*table B-T08 cleanup\\[0\\] \\(stamp\\): \\$\\{row\\.word\\} can't be used in cleanup.*"
+            $.stdout_json.report.findings[10].message: ".*scenario B-001 steps\\[0\\] \\(say\\): with: \\$\\{row\\.word\\} can be used only in a table.*"
+          length:
+            $.stdout_json.report.findings: 11
+
+  - id: VAL-015
+    name: validation accepts credential variants, handles, identity_check, expect_logs, secrets, redaction, time_limits, a timeout and a docker scope per instance, and refuses variants, handles, log expectations, a timeout and absence-only waits used wrongly, and a setup operation no step exercises
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: validation-http }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0].rule: "AUTH-06"
+            $.stdout_json.report.findings[1].rule: "AUTH-06"
+            $.stdout_json.report.findings[2].rule: "AUTH-06"
+            $.stdout_json.report.findings[3].rule: "HND-02"
+            $.stdout_json.report.findings[4].rule: "HND-04"
+            $.stdout_json.report.findings[5].rule: "HND-03"
+            $.stdout_json.report.findings[6].rule: "HND-09"
+            $.stdout_json.report.findings[7].rule: "HND-01"
+            $.stdout_json.report.findings[8].rule: "EXE-10"
+            $.stdout_json.report.findings[9].rule: "EXE-10"
+            $.stdout_json.report.findings[10].rule: "EXE-10"
+            $.stdout_json.report.findings[11].rule: "TIME-13"
+            $.stdout_json.report.findings[12].rule: "AUTH-06"
+            $.stdout_json.report.findings[13].rule: "EXE-01"
+            $.stdout_json.report.findings[14].rule: "TIME-14"
+            $.stdout_json.report.findings[15].rule: "FIX-08"
+            $.stdout_json.drivers[0].name: "docker"
+            $.stdout_json.drivers[1].name: "http"
+            $.stdout_json.drivers[2].name: "otel"
+          contains:
+            $.stdout_json.report.findings[0].message: "scenario H-002 setup[0] (setup): a credential variant is for negative tests, not setup"
+            $.stdout_json.report.findings[1].message: "scenario H-002 steps[1] (unknown): identity \"admin\" has no credential variant \"nope\""
+            $.stdout_json.report.findings[2].message: "scenario H-002 steps[2] (nobody): variant \"expired\" needs an identity"
+            $.stdout_json.report.findings[3].message: "scenario H-003 steps[1] (reopen): as \"jar\" is already used by an earlier step of this scenario"
+            $.stdout_json.report.findings[4].message: "scenario H-003 steps[2] (both): a step can't have both as and on"
+            $.stdout_json.report.findings[5].message: "scenario H-003 steps[3] (unknown): on \"nojar\" doesn't name a handle opened with as by an earlier step of this scenario"
+            $.stdout_json.report.findings[6].message: "scenario H-003 steps[4] (sampled): as can't be used with eventually, consistently or never"
+            $.stdout_json.report.findings[7].message: "scenario H-003 steps[5] (badname): as \"Jar\" isn't a valid handle name"
+            $.stdout_json.report.findings[8].message: "scenario H-004: expect_logs[0]: level debug isn't one of app_logs.levels (ERROR, FATAL)"
+            $.stdout_json.report.findings[9].message: "scenario H-004: expect_logs[1]: message is required"
+            $.stdout_json.report.findings[10].message: "scenario H-004: expect_logs[3]: repeats expect_logs[2]"
+            $.stdout_json.report.findings[11].message: "scenario H-004 steps[3] (long): timeout is 45s, longer than time_limits.max_call (30s)"
+            $.stdout_json.report.findings[12].message: "scenario H-002 steps[0] (forged): $.expect.equal: a request with credential variant \"expired\" must expect 401 or 403, not 200"
+            $.stdout_json.report.findings[14].message: "scenario H-004 steps[2] (quiet): eventually: otel.spans reports what has arrived so far"
+            $.stdout_json.report.findings[15].message: "scenario H-002 setup step setup uses http.request method=\"POST\" path=\"/api/v1/items\" expecting $.status=201, but no verification step in the set exercises that operation with that outcome"
+          length:
+            $.stdout_json.report.findings: 16
+
+  - id: VAL-016
+    name: validation refuses bad identities, secrets, redaction, time_limits, app_logs, identity_check and environment settings
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: validation-settings }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0].rule: "AUTH-01"
+            $.stdout_json.report.findings[1].rule: "AUTH-06"
+            $.stdout_json.report.findings[2].rule: "INT-12"
+            $.stdout_json.report.findings[3].rule: "AUTH-06"
+            $.stdout_json.report.findings[4].rule: "AUTH-07"
+            $.stdout_json.report.findings[5].rule: "REP-06"
+            $.stdout_json.report.findings[6].rule: "REP-06"
+            $.stdout_json.report.findings[7].rule: "REP-06"
+            $.stdout_json.report.findings[8].rule: "TIME-07"
+            $.stdout_json.report.findings[9].rule: "TIME-07"
+            $.stdout_json.report.findings[10].rule: "TIME-13"
+            $.stdout_json.report.findings[11].rule: "EXE-10"
+            $.stdout_json.report.findings[12].rule: "EXE-10"
+            $.stdout_json.report.findings[13].rule: "AUTH-04"
+            $.stdout_json.report.findings[14].rule: "AUTH-04"
+            $.stdout_json.report.findings[15].rule: "AUTH-04"
+            $.stdout_json.report.findings[16].rule: "ENV-01"
+            $.stdout_json.report.findings[17].rule: "ENV-01"
+            $.stdout_json.report.findings[18].rule: "ENV-01"
+            $.stdout_json.report.findings[19].rule: "ENV-01"
+          contains:
+            $.stdout_json.report.findings[0].message: "identity \"admin\" has type \"basic\", which isn't supported"
+            $.stdout_json.report.findings[1].message: "identity \"anonymous\" has type none, so it has no credential to vary"
+            $.stdout_json.report.findings[2].message: "identity name \"run\" is reserved"
+            $.stdout_json.report.findings[3].message: "identity \"twice\": credential variant \"old\" is listed twice"
+            $.stdout_json.report.findings[4].message: "secrets: invalid or repeated name \"token\""
+            $.stdout_json.report.findings[5].message: "redaction.json_paths[0]: JSONPath \"body.token\" must start with $"
+            $.stdout_json.report.findings[6].message: "redaction.headers[0]: \"X Api Key\" is not a header name"
+            $.stdout_json.report.findings[7].message: "redaction.headers[2]: \"x-token\" repeats redaction.headers[1]"
+            $.stdout_json.report.findings[8].message: "time_limits.max_samples can't be negative, got -1"
+            $.stdout_json.report.findings[9].message: "time_limits.min_interval (2m0s) is longer than time_limits.max_window (1m0s)"
+            $.stdout_json.report.findings[10].message: "time_limits.max_call: \"soon\" is not a duration with a unit"
+            $.stdout_json.report.findings[11].message: "app_logs.levels lists error twice"
+            $.stdout_json.report.findings[12].message: "app_logs.levels[2] is empty"
+            $.stdout_json.report.findings[13].message: "identity_check needs an http driver"
+            $.stdout_json.report.findings[15].message: "identity_check.user_id: JSONPath \"id\" must start with $"
+            $.stdout_json.report.findings[16].message: "environment.up: path \"../outside/up.sh\" leaves its directory"
+            $.stdout_json.report.findings[17].message: "environment.down is required"
+            $.stdout_json.report.findings[19].message: "environment.instances.max must be from 1 to 32, got 33"
+          matches:
+            $.stdout_json.report.findings[14].message: ".*identity_check\\.path \"/me/\\$\\{run\\.id\\}\" can't use \\$\\{\\.\\.\\.\\}.*"
+            $.stdout_json.report.findings[18].message: ".*environment\\.binding \"/tmp/validation-settings-binding\\.yaml\" holds no \\$\\{instance\\.dir\\}, \\$\\{instance\\.index\\} or \\$\\{instance\\.name\\}, so every instance would write the same file.*"
+          length:
+            $.stdout_json.report.findings: 20
+
+  - id: VAL-017
+    name: run refuses --instances above instances.max, together with --binding or --authoritative, and above 1 without parallel_safe
+    steps:
+      - id: over-max
+        do: cli.run
+        with: { command: validation-run-over-max }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_text: ""
+          contains:
+            $.stderr_text: "--instances 3 is more than environment.instances.max (2) in proctor/environments/selfcheck/validation-run/proctor.yaml (ENV-02)"
+      - id: binding
+        do: cli.run
+        with: { command: validation-run-instances-binding }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_text: ""
+          contains:
+            $.stderr_text: "--instances and --binding don't go together"
+      - id: authoritative
+        do: cli.run
+        with: { command: validation-run-authoritative-instances }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_text: ""
+          contains:
+            $.stderr_text: "--instances is for local runs: an authoritative run checks one environment, which the trusted workflow starts, and never runs the tested commit's environment scripts (ENV-02)"
+      - id: unsafe
+        do: cli.run
+        with: { command: validation-features-unsafe }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_text: ""
+          contains:
+            $.stderr_text: "--instances 2: proctor/environments/selfcheck/validation-features/proctor.yaml doesn't declare environment.parallel_safe: true"
+
+  - id: VAL-018
+    name: validate refuses a proctor.yaml at the repository root
+    steps:
+      - id: root
+        do: cli.run
+        with: { command: validation-root }
+        expect:
+          equal:
+            $.exit_code: 3
+          contains:
+            $.stdout_text: "MODE-01 proctor.yaml: proctor.yaml must sit inside a protected root directory, not at the repository root"
+
+  - id: VAL-019
+    name: validation refuses a manifest whose placed files aren't at its start or end, an unknown place, a bad group name, a placed file in a group, and an approved transcript no scenario owns
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: validation-placement }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0].rule: "ENV-04"
+            $.stdout_json.report.findings[1].rule: "ENV-04"
+            $.stdout_json.report.findings[2].rule: "ENV-04"
+            $.stdout_json.report.findings[3].rule: "ENV-04"
+            $.stdout_json.report.findings[4].rule: "ENV-04"
+            $.stdout_json.report.findings[5].rule: "INT-19"
+            $.stdout_json.report.findings[5].path: "proctor/environments/selfcheck/validation-placement/approved/a/P-00A.transcript.yaml"
+          contains:
+            $.stdout_json.report.findings[0].message: "specifications[1] (b): comes after a file with place: every_instance_last"
+            $.stdout_json.report.findings[1].message: "specifications[2] (c): place: every_instance_first must come before every other file in the manifest"
+            $.stdout_json.report.findings[2].message: "specifications[3] (d): place \"sometimes\" isn't every_instance_first or every_instance_last"
+            $.stdout_json.report.findings[3].message: "specifications[4] (e): group \"Bad Group\" must match"
+            $.stdout_json.report.findings[4].message: "specifications[5] (f): has both group and place"
+            $.stdout_json.report.findings[5].message: "no scenario or table of the listed specifications that sets transcript: true or approved_log: true owns this file"
+          length:
+            $.stdout_json.report.findings: 6

@@ -1,0 +1,12 @@
+version: 2
+suite: a
+tables:
+  - id: TA
+    name: covers every route and method
+    do: web.request
+    with: { method: "${row.method}", path: "${row.route}" }
+    expect: { equal: { $.status: 405 } }
+    covers: pairs
+    columns: [case, route, method]
+    rows:
+      - [ta_a_put, /a, PUT]

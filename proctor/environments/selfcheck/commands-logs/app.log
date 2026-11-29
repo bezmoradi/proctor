@@ -1,0 +1,4 @@
+level=info msg="report created" method=POST path=/reports/7 status=201 user=alice request_id=8f2c took=12.5ms host=web-1
+level=warn msg="report read" method=GET path=/reports/7 status=200 user=bob request_id=91aa took=3ms token=xxxxxxxx
+level=info msg="report read" method=GET path=/reports/8 status=200 user=alice request_id=8f2c took=4ms
+this line doesn't parse

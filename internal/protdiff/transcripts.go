@@ -70,7 +70,7 @@ func shortSHA(b []byte) string {
 	return hex.EncodeToString(sum[:])[:12]
 }
 
-func approvedChanges(repo *gitrepo.Repo, bt, ht map[string]gitrepo.Entry, configPath string) ([]ExpectationChange, error) {
+func approvedChanges(repo Source, bt, ht map[string]gitrepo.Entry, configPath string) ([]ExpectationChange, error) {
 	prefix := approvedRoot(configPath)
 	var out []ExpectationChange
 	read := func(e gitrepo.Entry, ok bool) ([]byte, error) {

@@ -1,0 +1,31 @@
+version: 2
+project: drivers-cli-located
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        program:
+          program: scripts/build.sh
+          kind: observe
+        bare:
+          program: cat
+          args: [scripts/build.sh]
+          kind: observe
+        long:
+          program: cat
+          args: [--file=scripts/build.sh]
+          kind: observe
+        short:
+          program: cat
+          args: [-f=scripts/build.sh]
+          kind: observe
+        flag:
+          program: cat
+          args: [-u]
+          kind: observe
+        protected:
+          program: cat
+          args: [--file=proctor/environments/selfcheck/drivers-cli-located/proctor.yaml]
+          kind: observe

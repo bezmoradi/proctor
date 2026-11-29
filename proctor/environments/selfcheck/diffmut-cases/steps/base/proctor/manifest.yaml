@@ -1,0 +1,6 @@
+version: 2
+specifications:
+  - id: a
+    path: specs/a.yaml
+  - id: b
+    path: specs/b.yaml

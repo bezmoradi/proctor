@@ -1,0 +1,42 @@
+- id: M-01
+  title: finds a text that is there twice
+  edits:
+    - { file: proctor/environments/selfcheck/diffmut-app/labels.txt, find: unread x, replace: unread y }
+- id: M-02
+  title: finds a text on another line than the one it names
+  edits:
+    - { file: proctor/environments/selfcheck/diffmut-app/labels.txt, find: alpha, replace: omega, line: 3 }
+- id: M-03
+  title: names a line and a count
+  edits:
+    - { file: proctor/environments/selfcheck/diffmut-app/labels.txt, find: beta, replace: omega, line: 2, count: 2 }
+- id: M-04
+  title: has two edits that change the same text
+  edits:
+    - { file: proctor/environments/selfcheck/diffmut-app/labels.txt, find: alpha, replace: omega }
+    - { file: proctor/environments/selfcheck/diffmut-app/labels.txt, find: "pha\nbeta", replace: "pha\nzeta" }
+- id: M-05
+  title: edits the fixture's own configuration
+  edits:
+    - { file: proctor/environments/selfcheck/diffmut-mutants-invalid/proctor.yaml, find: labels, replace: other }
+- id: M-06
+  title: names a scenario that doesn't exist
+  killed_by: [V-404]
+  edits:
+    - { file: proctor/environments/selfcheck/diffmut-app/labels.txt, find: gamma, replace: omega }
+- id: m1
+  title: has an id in the wrong form
+  edits:
+    - { file: proctor/environments/selfcheck/diffmut-app/labels.txt, find: delta, replace: omega }
+- id: M-07
+  title: edits a file that isn't there
+  edits:
+    - { file: proctor/environments/selfcheck/diffmut-app/missing.txt, find: a, replace: b }
+- id: M-07
+  title: ""
+  edits: []
+- id: M-08
+  title: changes nothing
+  killed_by: [V-001, V-001]
+  edits:
+    - { file: proctor/environments/selfcheck/diffmut-app/labels.txt, find: alpha, replace: alpha, count: 0 }

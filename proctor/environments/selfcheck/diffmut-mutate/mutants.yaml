@@ -1,0 +1,34 @@
+- id: M-01
+  title: alpha is lost
+  edits:
+    - { file: proctor/environments/selfcheck/diffmut-app/labels.txt, find: alpha, replace: omega, line: 1 }
+- id: M-02
+  title: delta and the unread lines change, which no scenario reads
+  edits:
+    - { file: proctor/environments/selfcheck/diffmut-app/labels.txt, find: delta, replace: omega, line: 4 }
+    - { file: proctor/environments/selfcheck/diffmut-app/labels.txt, find: unread x, replace: unread y, count: 2 }
+- id: M-03
+  title: beta is lost, which only X-002 catches, though killed_by names X-001
+  killed_by: [X-001]
+  edits:
+    - { file: proctor/environments/selfcheck/diffmut-app/labels.txt, find: beta, replace: omega }
+- id: M-04
+  title: gamma is lost, which only a setup step reads
+  edits:
+    - { file: proctor/environments/selfcheck/diffmut-app/labels.txt, find: gamma, replace: omega }
+- id: M-05
+  title: its up script fails
+  edits:
+    - { file: proctor/environments/selfcheck/diffmut-app/labels.txt, find: alpha, replace: omega }
+- id: M-06
+  title: its down script fails after the run killed it
+  edits:
+    - { file: proctor/environments/selfcheck/diffmut-app/labels.txt, find: alpha, replace: omega }
+- id: M-07
+  title: never starts, since a down script failed before it
+  edits:
+    - { file: proctor/environments/selfcheck/diffmut-app/labels.txt, find: alpha, replace: omega }
+- id: M-08
+  title: its up script leaves a line in PROCTOR_ENV_FILE that isn't NAME=value
+  edits:
+    - { file: proctor/environments/selfcheck/diffmut-app/labels.txt, find: alpha, replace: omega }

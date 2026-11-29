@@ -1,0 +1,20 @@
+version: 2
+project: validation-tables
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        say:
+          program: sh
+          args: [-c, 'echo "$1"', say]
+          kind: observe
+          targets: [words]
+          extra_args: 1
+        stamp:
+          program: sh
+          args: [-c, "echo stamped", stamp]
+          kind: act
+          targets: [words]
+          extra_args: 1

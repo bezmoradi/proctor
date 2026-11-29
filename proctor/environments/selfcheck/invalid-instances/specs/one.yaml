@@ -1,0 +1,11 @@
+version: 2
+suite: one
+scenarios:
+  - id: W-001
+    name: retries a verification step
+    steps:
+      - id: ok
+        do: cli.run
+        with: { command: ok }
+        retry: { while: { equal: { $.exit_code: 75 } }, within: 2s }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }

@@ -1,0 +1,3 @@
+- id: M-01
+  title: a mutant
+  edits: [{ file: app/x.txt, find: a, replace: b }]

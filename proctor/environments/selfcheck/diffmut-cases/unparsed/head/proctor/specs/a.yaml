@@ -1,0 +1,6 @@
+version: 2
+suite: a
+scenarios:
+  - id: U-001
+    name: its file stops parsing
+    steps: [

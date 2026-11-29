@@ -1,0 +1,45 @@
+version: 2
+project: judging-flow
+manifest: manifest.yaml
+requires:
+  proctor: ">=0.0.0"
+  features: [cleanup, cleanup.unless_passed, cli]
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        no:
+          program: sh
+          args: [-c, "echo no; exit 1"]
+          kind: observe
+          targets: [checks]
+        echo:
+          program: sh
+          args: [-c, 'echo "$1"', echo]
+          kind: observe
+          targets: [checks]
+          extra_args: 1
+        bump:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; f="$d/proctor-judging-seq-$1"; n=$(cat "$f" 2>/dev/null || echo 0); n=$((n+1)); echo "$n" >"$f"; echo "$n"', bump]
+          kind: act
+          targets: [counters]
+          extra_args: 1
+        peek:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; n=$(cat "$d/proctor-judging-seq-$1" 2>/dev/null || echo 0); echo "$n:$2"', peek]
+          kind: observe
+          targets: [counters]
+          extra_args: 2
+        forget:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; rm -f "$d/proctor-judging-seq-$1"', forget]
+          kind: act
+          targets: [counters]
+          extra_args: 1
+        gone:
+          program: sh
+          args: [-c, "echo gone; exit 1"]
+          kind: act
+          targets: [jobs]

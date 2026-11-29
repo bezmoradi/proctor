@@ -1,0 +1,26 @@
+version: 2
+project: drivers-policies
+manifest: manifest.yaml
+drivers:
+  http:
+    official: http
+    policy:
+      reads:
+        - { method: DELETE, path: /api/things }
+        - { method: POST, path: /api/remove }
+      destructive:
+        - { method: POST, path: /api/remove }
+  web:
+    official: browser
+    policy:
+      origins: [https://cdn.example.com, https://cdn.example.com]
+  sqs:
+    official: sqs
+    policy:
+      queues: { jobs: jobs.fifo }
+      peek_hold: [jobs]
+  docker:
+    official: docker
+    policy:
+      scope:
+        - { label: com.docker.compose.project, value: "p-${run.id}" }

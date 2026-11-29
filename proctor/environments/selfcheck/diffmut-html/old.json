@@ -1,0 +1,12 @@
+{
+  "result": "survived",
+  "exit_code": 1,
+  "mode": "local",
+  "command": "mutate",
+  "provenance": { "proctor_version": "0.5.0", "config": "proctor/proctor.yaml", "mutants": "proctor/mutants.yaml" },
+  "baseline": { "id": "baseline", "verdict": "passed", "failed_scenarios": [], "duration_ms": 1 },
+  "mutants": [
+    { "id": "M-01", "verdict": "survived", "failed_scenarios": [], "duration_ms": 1 }
+  ],
+  "counts": { "survived": 1 }
+}

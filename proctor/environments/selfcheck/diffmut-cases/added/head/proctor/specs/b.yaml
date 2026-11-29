@@ -1,0 +1,10 @@
+version: 2
+suite: b
+scenarios:
+  - id: A-003
+    name: is added in a new file
+    steps:
+      - id: check
+        do: shell.run
+        with: { command: check }
+        expect: { equal: { $.exit_code: 0 } }

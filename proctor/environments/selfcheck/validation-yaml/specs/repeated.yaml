@@ -1,0 +1,12 @@
+version: 2
+suite: repeated
+scenarios:
+  - id: Y-005
+    name: states one expected value twice
+    steps:
+      - id: ok
+        do: cli.run
+        with: { command: ok }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: "ok\n" }
+          equal: { $.exit_code: 1 }

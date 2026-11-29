@@ -1,0 +1,3 @@
+version: 2
+specifications:
+  - { id: envfile, path: specs/envfile.yaml }

@@ -80,7 +80,7 @@ A value that must not appear in the output, such as a one-time code in a field t
 
 ## References and tables
 
-- References: `${run.id}`, `${<saved>}`, `${<identity>.<key>}`, `${secret.<name>}` and `${fill(N)}` (N `x` characters, at most 16 MiB, in an http body or headers, or a `browser.fill` value up to 1 MiB, only).
+- References: `${run.id}`, `${instance.index}` and `${instance.name}` (the [instance](../guides/parallel-instances.md#give-each-instance-its-own-state)'s number and name, also in invariants and driver policies), `${<saved>}`, `${<identity>.<key>}`, `${secret.<name>}` and `${fill(N)}` (N `x` characters, at most 16 MiB, in an http body or headers, or a `browser.fill` value up to 1 MiB, only).
 - Tables: the first column is the case id, every other column must be used by `identity`, `variant`, `with` or `expect`, `${row.<column>}` can't be in `do`, a key or the case id, a cell can't refer to another, and `${row.x}` inside longer text needs a single-value cell. `setup_from: <table id>` reuses an earlier table's setup, instead of `setup`.
 
 Tables are told apart by their position in the file, so two tables without an `id` keep their own setup, rows and `${run.id}`; messages call such a table `tables[<n>]`.

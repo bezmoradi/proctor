@@ -1,0 +1,112 @@
+version: 2
+suite: expect
+scenarios:
+  - id: E-001
+    name: acts without an expectation
+    steps:
+      - id: touch
+        do: cli.run
+        with: { command: touch }
+      - id: ok
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+
+  - id: E-002
+    name: matches patterns that pass for any text, hold a reference or don't compile
+    steps:
+      - id: anything
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0 }, matches: { $.stdout_text: ".*" } }
+      - id: reference
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0 }, matches: { $.stdout_text: "${run.id}" } }
+      - id: broken
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0 }, matches: { $.stdout_text: "(ok" } }
+      - id: excludes
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0 }, excludes: { $.stdout_text: ["", no, no] } }
+
+  - id: E-003
+    name: names one path twice in two spellings
+    steps:
+      - id: twice
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n", "$['stdout_text']": "no\n" } }
+
+  - id: E-004
+    name: claims paths the fact can't hold, or on the wrong kind of value
+    steps:
+      - id: misspelt
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" }, absent: [$.stdout_jsn] }
+      - id: kind
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0 }, length: { $.stdout_text: 3 } }
+
+  - id: E-005
+    name: combines matchers that contradict or repeat each other
+    steps:
+      - id: present
+        do: cli.run
+        with: { command: json }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.items: [] }, present: [$.stdout_json.items] }
+      - id: absent
+        do: cli.run
+        with: { command: json }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.items: [] }, absent: [$.stdout_json.items] }
+      - id: none
+        do: cli.run
+        with: { command: json }
+        expect:
+          equal: { $.exit_code: 0 }
+          any: { $.stdout_json.items: { id: 1 } }
+          none: { $.stdout_json.items: { id: 1 } }
+
+  - id: E-006
+    name: samples an act, and samples with bad windows and timeouts
+    steps:
+      - id: touch
+        do: cli.run
+        with: { command: touch }
+        eventually: { within: 2s }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "touched\n" } }
+      - id: window
+        do: cli.run
+        with: { command: ok }
+        eventually: {}
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+      - id: half
+        do: cli.run
+        with: { command: ok }
+        eventually: { within: 1s, every: 900ms }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+      - id: fast
+        do: cli.run
+        with: { command: ok }
+        consistently: { for: 1s, every: 10ms }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+      - id: saves
+        do: cli.run
+        with: { command: ok }
+        never: { for: 1s }
+        save: { out: $.stdout_text }
+        expect: { equal: { $.exit_code: 1, $.stdout_text: "ok\n" } }
+      - id: long
+        do: cli.run
+        with: { command: ok }
+        timeout: 5m
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+      - id: unitless
+        do: cli.run
+        with: { command: ok }
+        timeout: "5"
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }

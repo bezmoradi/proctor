@@ -1,0 +1,3 @@
+version: 2
+specifications:
+  - { id: matchers, path: specs/matchers.yaml }

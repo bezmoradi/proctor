@@ -1,0 +1,14 @@
+version: 2
+suite: documents
+scenarios:
+  - id: Y-004
+    name: is followed by a second document
+    steps:
+      - id: ok
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+---
+version: 2
+suite: hidden
+scenarios: []

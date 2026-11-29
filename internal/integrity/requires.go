@@ -1,6 +1,7 @@
 package integrity
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"sort"
@@ -49,7 +50,7 @@ func (r *Report) checkRunningBuild(configPath string, data []byte) bool {
 		case want == nil:
 			refuse("requires.proctor %q must be >= and a version, such as \">=0.5.0\"", req.Proctor)
 		case have == nil || compareVersions(have[1:], want[1:]) < 0:
-			refuse("this Proctor is %s, and proctor.yaml requires %s; install a release that meets it", Running.Version, req.Proctor)
+			refuse("this Proctor is %s, and %s requires %s; install a release that meets it", Running.Version, configPath, req.Proctor)
 		}
 	}
 	has := map[string]bool{}
@@ -62,7 +63,7 @@ func (r *Report) checkRunningBuild(configPath string, data []byte) bool {
 		case seen[f]:
 			refuse("requires.features lists %q twice", f)
 		case !has[f]:
-			refuse("this Proctor (%s) has no feature %q, which proctor.yaml requires; install a release whose proctor version --features lists it", Running.Version, f)
+			refuse("this Proctor (%s) has no feature %q, which %s requires; install a release whose proctor version --features lists it", Running.Version, f, configPath)
 		}
 		seen[f] = true
 	}
@@ -91,7 +92,7 @@ func (r *Report) checkUsedFeatures(c *model.Config) {
 	for _, f := range c.Requires.Features {
 		listed[f] = true
 	}
-	used := usedFeatures(c, r.Specs)
+	used := usedFeatures(c, r.ConfigPath, r.Specs, r.Manifest)
 	names := make([]string, 0, len(used))
 	for f := range used {
 		names = append(names, f)
@@ -104,14 +105,35 @@ func (r *Report) checkUsedFeatures(c *model.Config) {
 	}
 }
 
-func usedFeatures(c *model.Config, specs []SpecFile) map[string]string {
+func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Manifest) map[string]string {
 	used := map[string]string{}
 	note := func(feature, where string) {
 		if _, ok := used[feature]; !ok {
 			used[feature] = where
 		}
 	}
-	cfg := "proctor.yaml"
+	if e := c.Environment; e != nil {
+		note("environment", cfg+" environment")
+		if e.Prepare != "" {
+			note("environment.prepare", cfg+" environment.prepare")
+		}
+		if e.ParallelSafe {
+			note("run.instances", cfg+" environment.parallel_safe")
+		}
+	}
+	if man != nil {
+		for _, e := range man.Specifications {
+			if e.Group != "" {
+				note("manifest.groups", "the manifest's "+e.ID)
+			}
+			if e.Place != "" {
+				note("manifest.place", "the manifest's "+e.ID)
+			}
+		}
+	}
+	if holdsInstanceRef(c.Drivers) || holdsInstanceRef(c.Invariants) || c.Mutation != nil && holdsInstanceRef(c.Mutation.Binding) {
+		note("instance.values", cfg)
+	}
 	if c.AppLogs != nil {
 		note("app_logs", cfg+" app_logs")
 	}
@@ -179,6 +201,12 @@ func usedFeatures(c *model.Config, specs []SpecFile) map[string]string {
 					if k == 2 && st.Eventually != nil {
 						note("cleanup.eventually", stepWhere)
 					}
+					if st.Retry != nil {
+						note("cleanup.retry", stepWhere)
+					}
+					if st.ExpectOneOf != nil {
+						note("cleanup.expect_one_of", stepWhere)
+					}
 					for _, sv := range st.Save {
 						if sv.Capture != "" {
 							note("save.capture", stepWhere)
@@ -197,6 +225,9 @@ func usedFeatures(c *model.Config, specs []SpecFile) map[string]string {
 					}
 					if st.Timeout != "" {
 						note("step.timeout", stepWhere)
+					}
+					if holdsInstanceRef([]any{st.With, st.Expect, st.Do}) {
+						note("instance.values", stepWhere)
 					}
 					for _, w := range st.Waive {
 						if w.Listed {
@@ -219,4 +250,9 @@ func usedFeatures(c *model.Config, specs []SpecFile) map[string]string {
 		}
 	}
 	return used
+}
+
+func holdsInstanceRef(v any) bool {
+	data, err := json.Marshal(v)
+	return err == nil && model.HasInstanceRef(string(data))
 }

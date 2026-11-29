@@ -180,13 +180,13 @@ func privateFolder(p string) error {
 	}
 	switch {
 	case fi.Mode()&fs.ModeSymlink != 0:
-		return invalidPath("%s is a symbolic link; Proctor keeps received transcripts only in real folders", p)
+		return invalidPath("%s is a symbolic link; Proctor keeps received transcripts and instance folders only in real folders", p)
 	case !fi.IsDir():
 		return invalidPath("%s isn't a folder", p)
 	case !ownedByMe(fi):
-		return invalidPath("%s belongs to another user; Proctor keeps received transcripts only in folders of its own", p)
+		return invalidPath("%s belongs to another user; Proctor keeps received transcripts and instance folders only in folders of its own", p)
 	case fi.Mode().Perm()&0o022 != 0:
-		return invalidPath("%s can be written by other users (mode %s); Proctor keeps received transcripts only in folders only you can write", p, fi.Mode().Perm())
+		return invalidPath("%s can be written by other users (mode %s); Proctor keeps received transcripts and instance folders only in folders only you can write", p, fi.Mode().Perm())
 	}
 	return nil
 }
@@ -328,18 +328,24 @@ func (d *receivedDir) finish(out *runner.Outcome, rep *integrity.Report, mode, c
 		return receivedEntry{Specification: tr.SpecID, Scenario: owner, File: tr.Received, SHA256: tr.ReceivedSHA256,
 			Approved: tr.ApprovedPath, ApprovedSHA256: tr.ApprovedSHA256, Result: tr.Result, ScenarioResult: string(tr.Own)}
 	}
+	listed := map[string]bool{}
+	add := func(list *[]receivedEntry, owner string, tr *runner.TranscriptResult) {
+		if tr == nil {
+			return
+		}
+		e := entry(owner, tr)
+		if e.File != "" && listed[e.File] {
+			return
+		}
+		listed[e.File] = true
+		*list = append(*list, e)
+	}
 	for _, sc := range out.Scenarios {
-		if tr := sc.Transcript; tr != nil {
-			doc.Transcripts = append(doc.Transcripts, entry(sc.ID, tr))
-		}
-		if lr := sc.ApprovedLog; lr != nil {
-			doc.Logs = append(doc.Logs, entry(sc.ID, lr))
-		}
+		add(&doc.Transcripts, sc.ID, sc.Transcript)
+		add(&doc.Logs, sc.ID, sc.ApprovedLog)
 	}
 	for _, t := range out.Tables {
-		if lr := t.ApprovedLog; lr != nil {
-			doc.Logs = append(doc.Logs, entry(t.ID, lr))
-		}
+		add(&doc.Logs, t.ID, t.ApprovedLog)
 	}
 	data, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {

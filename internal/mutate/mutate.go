@@ -2,7 +2,6 @@ package mutate
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -10,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"proctor/internal/lifecycle"
 	"proctor/internal/model"
 	"proctor/internal/runner"
 )
@@ -28,16 +28,7 @@ const (
 
 const BaselineID = "baseline"
 
-type Script struct {
-	Path       string `json:"path"`
-	ExitCode   int    `json:"exit_code"`
-	TimedOut   bool   `json:"timed_out,omitempty"`
-	Stopped    bool   `json:"interrupted,omitempty"`
-	Error      string `json:"error,omitempty"`
-	DurationMS int64  `json:"duration_ms"`
-}
-
-func (s *Script) ok() bool { return s != nil && s.ExitCode == 0 && s.Error == "" }
+type Script = lifecycle.Script
 
 type FileHash struct {
 	File   string `json:"file"`
@@ -46,20 +37,21 @@ type FileHash struct {
 }
 
 type Result struct {
-	ID         string          `json:"id"`
-	Title      string          `json:"title,omitempty"`
-	Verdict    Verdict         `json:"verdict"`
-	Message    string          `json:"message,omitempty"`
-	KilledBy   []string        `json:"killed_by,omitempty"`
-	Edits      []model.Edit    `json:"edits,omitempty"`
-	Failed     []string        `json:"failed_scenarios"`
-	Errors     []string        `json:"error_scenarios,omitempty"`
-	Files      []FileHash      `json:"files,omitempty"`
-	Up         *Script         `json:"up,omitempty"`
-	Down       *Script         `json:"down,omitempty"`
-	RunResult  string          `json:"run_result,omitempty"`
-	Summary    *runner.Summary `json:"summary,omitempty"`
-	DurationMS int64           `json:"duration_ms"`
+	ID          string          `json:"id"`
+	Title       string          `json:"title,omitempty"`
+	Verdict     Verdict         `json:"verdict"`
+	Message     string          `json:"message,omitempty"`
+	KilledBy    []string        `json:"killed_by,omitempty"`
+	Edits       []model.Edit    `json:"edits,omitempty"`
+	Failed      []string        `json:"failed_scenarios"`
+	Errors      []string        `json:"error_scenarios,omitempty"`
+	Files       []FileHash      `json:"files,omitempty"`
+	Up          *Script         `json:"up,omitempty"`
+	Down        *Script         `json:"down,omitempty"`
+	LeftRunning []string        `json:"left_running,omitempty"`
+	RunResult   string          `json:"run_result,omitempty"`
+	Summary     *runner.Summary `json:"summary,omitempty"`
+	DurationMS  int64           `json:"duration_ms"`
 
 	infraStop string
 }
@@ -83,11 +75,13 @@ type Plan struct {
 	KeepGoing   bool
 	Output      *os.File
 	Log         io.Writer
+	Env         []string
+	InstanceDir string
 	Scenarios   func(ctx context.Context, dir string, env map[string]string) (*runner.Outcome, error)
 }
 
 func Run(ctx context.Context, p Plan) (*Outcome, error) {
-	if err := Supported(); err != nil {
+	if err := lifecycle.Supported(); err != nil {
 		return nil, err
 	}
 	src, err := snapshot(p.RepoDir, p.Files)
@@ -207,10 +201,23 @@ func (p Plan) one(ctx context.Context, src string, m *model.Mutant, out *Outcome
 		res.infraStop = "PROCTOR_ENV_FILE for " + label + " couldn't be created: " + err.Error()
 		return res
 	}
-	env := scriptEnv(label, dir, envFile)
-	res.Up = ptr(runScript(ctx, p.Up, p.RepoDir, []string{dir}, env, p.UpTimeout, p.Output))
-	if res.Up.ok() {
-		vars, err := readEnvFile(envFile)
+	if p.InstanceDir != "" {
+		if err := emptyFolder(p.InstanceDir); err != nil {
+			res.Verdict, res.Message = Errored, "cannot empty PROCTOR_INSTANCE_DIR: "+err.Error()
+			res.infraStop = "PROCTOR_INSTANCE_DIR for " + label + " couldn't be emptied: " + err.Error()
+			return res
+		}
+	}
+	group, err := lifecycle.HoldGroup()
+	if err != nil {
+		res.Verdict, res.Message = Errored, err.Error()
+		res.infraStop = err.Error()
+		return res
+	}
+	env := scriptEnv(label, dir, envFile, p.Env)
+	res.Up = ptr(group.Run(ctx, p.Up, p.RepoDir, []string{dir}, env, p.UpTimeout, p.Output))
+	if res.Up.OK() {
+		vars, err := lifecycle.ReadEnvFile(envFile)
 		if err != nil {
 			res.Verdict, res.Message = Errored, "PROCTOR_ENV_FILE, as the up script left it: "+err.Error()
 		} else {
@@ -218,14 +225,19 @@ func (p Plan) one(ctx context.Context, src string, m *model.Mutant, out *Outcome
 			judge(&res, run, err, m != nil)
 		}
 	} else {
-		res.Verdict, res.Message = Errored, "the up script "+scriptProblem(res.Up)
+		res.Verdict, res.Message = Errored, "the up script "+res.Up.Problem()
 		if m == nil || !p.KeepGoing || res.Up.TimedOut || ctx.Err() != nil {
-			res.infraStop = "the up script " + scriptProblem(res.Up) + " for " + label
+			res.infraStop = "the up script " + res.Up.Problem() + " for " + label
 		}
 	}
-	res.Down = ptr(runScript(context.WithoutCancel(ctx), p.Down, p.RepoDir, []string{dir}, env, p.DownTimeout, p.Output))
-	if !res.Down.ok() {
-		msg := "the down script " + scriptProblem(res.Down)
+	res.Down = ptr(group.Run(context.WithoutCancel(ctx), p.Down, p.RepoDir, []string{dir}, env, p.DownTimeout, p.Output))
+	left, gerr := group.Stop()
+	res.LeftRunning = left
+	if gerr != nil {
+		res.LeftRunning = append(res.LeftRunning, gerr.Error())
+	}
+	if !res.Down.OK() {
+		msg := "the down script " + res.Down.Problem()
 		if res.Message != "" {
 			msg = res.Message + "; " + msg
 		}
@@ -234,23 +246,9 @@ func (p Plan) one(ctx context.Context, src string, m *model.Mutant, out *Outcome
 			res.Message += " (the run had been " + string(res.Verdict) + ")"
 		}
 		res.Verdict = Errored
-		res.infraStop = "the down script " + scriptProblem(res.Down) + " for " + label + "; it may have left containers, processes or images behind, so no further copy was started"
+		res.infraStop = "the down script " + res.Down.Problem() + " for " + label + "; it may have left containers, processes or images behind, so no further copy was started"
 	}
 	return res
-}
-
-func scriptProblem(s *Script) string {
-	switch {
-	case s.TimedOut:
-		return "timed out"
-	case s.Stopped:
-		return "was interrupted"
-	case s.Error != "" && s.ExitCode == -1:
-		return "couldn't run: " + s.Error
-	case s.Error != "" && s.ExitCode == 0:
-		return s.Error
-	}
-	return fmt.Sprintf("exited %d", s.ExitCode)
 }
 
 func judge(res *Result, run *runner.Outcome, err error, mutant bool) {
@@ -339,57 +337,15 @@ func applyEdits(dir string, edits []model.Edit) ([]FileHash, error) {
 	return hashes, nil
 }
 
-func scriptEnv(label, dir, envFile string) []string {
-	var env []string
-	for _, kv := range os.Environ() {
-		if strings.HasPrefix(kv, "PROCTOR_MUTANT=") || strings.HasPrefix(kv, "PROCTOR_MUTANT_DIR=") || strings.HasPrefix(kv, EnvFileVar+"=") {
-			continue
-		}
-		env = append(env, kv)
-	}
-	return append(env, "PROCTOR_MUTANT="+label, "PROCTOR_MUTANT_DIR="+dir, EnvFileVar+"="+envFile)
+func scriptEnv(label, dir, envFile string, extra []string) []string {
+	return lifecycle.ScriptEnv(append([]string{"PROCTOR_MUTANT=" + label, "PROCTOR_MUTANT_DIR=" + dir, lifecycle.EnvFileVar + "=" + envFile}, extra...)...)
 }
 
-const (
-	EnvFileVar   = "PROCTOR_ENV_FILE"
-	maxEnvFile   = 1 << 20
-	envNameChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_0123456789"
-)
-
-func readEnvFile(path string) (map[string]string, error) {
-	fi, err := os.Lstat(path)
-	switch {
-	case err != nil:
-		return nil, err
-	case !fi.Mode().IsRegular():
-		return nil, errors.New("it isn't a regular file any more; write NAME=value lines into it, don't replace it")
-	case fi.Size() > maxEnvFile:
-		return nil, fmt.Errorf("it holds %d bytes, more than %d", fi.Size(), maxEnvFile)
+func emptyFolder(dir string) error {
+	if err := os.RemoveAll(dir); err != nil {
+		return err
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	vars := map[string]string{}
-	for i, line := range strings.Split(string(data), "\n") {
-		if line == "" {
-			continue
-		}
-		name, value, ok := strings.Cut(line, "=")
-		switch {
-		case !ok:
-			return nil, fmt.Errorf("line %d isn't NAME=value", i+1)
-		case name == "" || strings.Trim(name, envNameChars) != "" || name[0] >= '0' && name[0] <= '9':
-			return nil, fmt.Errorf("line %d: the name before = must be letters, digits and _, not starting with a digit", i+1)
-		case strings.ContainsAny(value, "\r\x00"):
-			return nil, fmt.Errorf("line %d: the value of %s holds a carriage return or a NUL byte", i+1, name)
-		}
-		if _, dup := vars[name]; dup {
-			return nil, fmt.Errorf("line %d: %s is set twice", i+1, name)
-		}
-		vars[name] = value
-	}
-	return vars, nil
+	return os.Mkdir(dir, 0o700)
 }
 
 func ptr[T any](v T) *T { return &v }

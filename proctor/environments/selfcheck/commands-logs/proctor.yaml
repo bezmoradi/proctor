@@ -1,0 +1,12 @@
+version: 2
+project: commands-logs
+manifest: manifest.yaml
+requires:
+  proctor: ">=0.0.0"
+app_logs:
+  format: logfmt
+  approved:
+    fields: [method, path, status, user, request_id, took, token]
+    scrub:
+      - { name: req, field: request_id }
+      - { name: dur, field: took, pattern: '[0-9.]+ms' }

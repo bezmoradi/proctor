@@ -1,0 +1,155 @@
+version: 2
+suite: http
+scenarios:
+  - id: H-001
+    name: creates an item, reads it with a refused and an accepted credential, opens a session and checks its trace and log
+    expect_logs:
+      - { level: error, message: item cache miss }
+    steps:
+      - id: create
+        do: http.request
+        identity: admin
+        timeout: 20s
+        with:
+          method: POST
+          path: /api/v1/items
+          headers: { X-Api-Key: "${secret.api_key}" }
+          body: { name: "Item ${run.id}" }
+          trace: true
+        expect: { equal: { $.status: 201, $.body.name: "Item ${run.id}" } }
+        save: { item: $.body.id, trace: $.trace_id }
+      - id: read
+        do: http.request
+        identity: admin
+        with: { method: GET, path: "/api/v1/items/${item}" }
+        expect: { equal: { $.status: 200, $.body.name: "Item ${run.id}" } }
+      - id: expired
+        do: http.request
+        identity: admin
+        variant: expired
+        with: { method: GET, path: "/api/v1/items/${item}" }
+        expect: { equal: { $.status: 401, $.body.error: unauthorized } }
+      - id: rotated
+        do: http.request
+        identity: admin
+        variant: rotated
+        with: { method: GET, path: "/api/v1/items/${item}" }
+        expect: { equal: { $.status: 200, $.body.name: "Item ${run.id}" } }
+      - id: login
+        do: http.request
+        identity: admin
+        as: jar
+        with: { method: POST, path: /api/v1/session, body: { item: "${item}" } }
+        expect: { equal: { $.status: 201, $.body.item: "${item}" } }
+      - id: session
+        do: http.request
+        on: jar
+        with: { method: GET, path: /api/v1/session }
+        expect: { equal: { $.status: 200, $.body.item: "${item}" } }
+      - id: traced
+        do: otel.spans
+        with: { trace_id: "${trace}", kind: server }
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          length: { $.traces: 1 }
+          any: { $.spans: { name: POST /api/v1/items } }
+
+  - id: H-002
+    name: misuses credential variants
+    setup:
+      - id: setup
+        do: http.request
+        identity: admin
+        variant: rotated
+        with: { method: POST, path: /api/v1/items, body: { name: "Setup ${run.id}" } }
+        expect: { equal: { $.status: 201, $.body.name: "Setup ${run.id}" } }
+    steps:
+      - id: forged
+        do: http.request
+        identity: admin
+        variant: expired
+        with: { method: GET, path: /api/v1/items }
+        expect: { equal: { $.status: 200, $.body.error: none } }
+      - id: unknown
+        do: http.request
+        identity: admin
+        variant: nope
+        with: { method: GET, path: /api/v1/items }
+        expect: { equal: { $.status: 401, $.body.error: unauthorized } }
+      - id: nobody
+        do: http.request
+        variant: expired
+        with: { method: GET, path: /api/v1/items }
+        expect: { equal: { $.status: 401, $.body.error: unauthorized } }
+
+  - id: H-003
+    name: misuses handles
+    steps:
+      - id: open
+        do: http.request
+        identity: admin
+        as: jar
+        with: { method: GET, path: /api/v1/session }
+        expect: { equal: { $.status: 200, $.body.item: none } }
+      - id: reopen
+        do: http.request
+        identity: admin
+        as: jar
+        with: { method: GET, path: /api/v1/session }
+        expect: { equal: { $.status: 200, $.body.item: none } }
+      - id: both
+        do: http.request
+        identity: admin
+        as: other
+        on: jar
+        with: { method: GET, path: /api/v1/session }
+        expect: { equal: { $.status: 200, $.body.item: none } }
+      - id: unknown
+        do: http.request
+        on: nojar
+        with: { method: GET, path: /api/v1/session }
+        expect: { equal: { $.status: 200, $.body.item: none } }
+      - id: sampled
+        do: http.request
+        identity: admin
+        as: polled
+        with: { method: GET, path: /api/v1/session }
+        eventually: { within: 2s }
+        expect: { equal: { $.status: 200, $.body.item: none } }
+      - id: badname
+        do: http.request
+        identity: admin
+        as: Jar
+        with: { method: GET, path: /api/v1/session }
+        expect: { equal: { $.status: 200, $.body.item: none } }
+
+  - id: H-004
+    name: waits for spans with only absence claims, and lists log lines badly
+    expect_logs:
+      - { level: debug, message: noise }
+      - { level: error, message: "" }
+      - { level: error, message: twice }
+      - { level: ERROR, message: twice }
+    steps:
+      - id: create
+        do: http.request
+        identity: admin
+        with: { method: POST, path: /api/v1/items, body: { name: "Item ${run.id}" }, trace: true }
+        expect: { equal: { $.status: 201, $.body.name: "Item ${run.id}" } }
+        save: { item: $.body.id, trace: $.trace_id }
+      - id: read
+        do: http.request
+        identity: admin
+        with: { method: GET, path: "/api/v1/items/${item}" }
+        expect: { equal: { $.status: 200, $.body.name: "Item ${run.id}" } }
+      - id: quiet
+        do: otel.spans
+        with: { trace_id: "${trace}", kind: server }
+        eventually: { within: 10s, every: 100ms }
+        expect: { length: { $.spans: 0 } }
+      - id: long
+        do: http.request
+        identity: admin
+        timeout: 45s
+        with: { method: GET, path: "/api/v1/items/${item}" }
+        expect: { equal: { $.status: 200, $.body.name: "Item ${run.id}" } }

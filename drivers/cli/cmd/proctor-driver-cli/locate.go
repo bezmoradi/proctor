@@ -144,12 +144,19 @@ func (r *repository) checkArgFiles(args []string, dir string) error {
 		return err
 	}
 	for i, a := range args {
-		if a == "" || strings.HasPrefix(a, "-") || strings.ContainsRune(a, 0) {
+		if a == "" || strings.ContainsRune(a, 0) {
 			continue
 		}
 		p := a
+		if strings.HasPrefix(a, "-") {
+			_, value, isOption := strings.Cut(a, "=")
+			if !isOption || value == "" {
+				continue
+			}
+			p = value
+		}
 		if !filepath.IsAbs(p) {
-			p = filepath.Join(wd, filepath.FromSlash(a))
+			p = filepath.Join(wd, filepath.FromSlash(p))
 		}
 		fi, err := os.Stat(p)
 		if err != nil || !fi.Mode().IsRegular() {

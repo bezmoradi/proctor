@@ -1,0 +1,65 @@
+version: 2
+project: runstate-secrets
+manifest: manifest.yaml
+requires:
+  proctor: ">=0.0.0"
+  features: [cli, otel, environment, environment.name, instance.values, relations, save.capture, save.secret, matchers.matches]
+identities:
+  alice: { type: bearer }
+secrets: [api]
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        token:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; cat "$d/runstate-secrets-${instance.name}/token"']
+          kind: observe
+          targets: [values]
+        secret:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; cat "$d/runstate-secrets-${instance.name}/secret"']
+          kind: observe
+          targets: [values]
+        code:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; cat "$d/runstate-secrets-${instance.name}/code"']
+          kind: observe
+          targets: [values]
+        pw:
+          program: sh
+          args: [-c, 'printf "%s\n" "$PW"']
+          kind: observe
+          targets: [values]
+          env: [PW]
+        echo:
+          program: sh
+          args: [-c, 'printf "%s\n" "$1"', echo]
+          kind: observe
+          targets: [values]
+          extra_args: 1
+        span:
+          program: sh
+          args:
+            - -c
+            - >-
+              d=$TMPDIR; [ -n "$d" ] || d=/tmp;
+              curl -sS -o /dev/null -w "%{http_code}\n" -X POST -H "content-type: application/json"
+              --data-binary "{\"resourceSpans\":[{\"resource\":{\"attributes\":[{\"key\":\"service.name\",\"value\":{\"stringValue\":\"runstate\"}}]},\"scopeSpans\":[{\"spans\":[{\"traceId\":\"0af7651916cd43dd8448eb211c80319c\",\"spanId\":\"b7ad6b7169203331\",\"name\":\"login\",\"kind\":2,\"startTimeUnixNano\":\"1\",\"endTimeUnixNano\":\"2\",\"attributes\":[{\"key\":\"runstate.run\",\"value\":{\"stringValue\":\"$1\"}},{\"key\":\"db.password\",\"value\":{\"stringValue\":\"$PW\"}}]}]}]}]}"
+              "$(cat "$d/runstate-secrets-${instance.name}/endpoint")/v1/traces"
+            - span
+          kind: act
+          targets: [spans]
+          extra_args: 1
+          env: [PW]
+  otel:
+    official: otel
+relations:
+  - act: { driver: cli, target: spans }
+    shows:
+      - { driver: otel, target: spans }
+environment:
+  name: runstate-secrets
+  up: env/up.sh
+  down: env/down.sh

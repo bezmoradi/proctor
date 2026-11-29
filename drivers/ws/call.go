@@ -367,23 +367,15 @@ func (d *Driver) messages(p protocol.CallParams) (protocol.CallResult, error) {
 	list := make([]any, 0, len(snap.frames))
 	var sb strings.Builder
 	for _, f := range snap.frames {
-		m := map[string]any{"type": "text"}
-		if f.binary {
-			m["type"] = "binary"
-			if sb.Len() < excerptBytes {
-				sb.WriteString("[binary frame]\n")
-			}
-		} else {
-			m["text"] = f.text
-			if f.hasJSON {
-				m["json"] = f.json
-			}
-			if sb.Len() < excerptBytes {
-				sb.WriteString(f.text)
-				sb.WriteString("\n")
-			}
+		switch {
+		case sb.Len() >= excerptBytes:
+		case f.binary:
+			sb.WriteString("[binary frame]\n")
+		default:
+			sb.WriteString(f.text)
+			sb.WriteString("\n")
 		}
-		list = append(list, m)
+		list = append(list, f.fact())
 	}
 	fact := map[string]any{
 		"count":    len(list),

@@ -1,0 +1,5 @@
+version: 2
+project: diffmut-added
+manifest: manifest.yaml
+drivers:
+  shell: { official: cli }

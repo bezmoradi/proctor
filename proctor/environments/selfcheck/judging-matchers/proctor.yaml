@@ -1,0 +1,16 @@
+version: 2
+project: judging-matchers
+manifest: manifest.yaml
+requires:
+  proctor: ">=0.0.0"
+  features: [cli, matchers.differs, matchers.excludes, matchers.matches]
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        fixed:
+          program: sh
+          args: [-c, "printf '%s' '{\"n\":3,\"s\":\"hello\",\"o\":{\"a\":1,\"b\":2},\"items\":[{\"a\":1},{\"a\":2}],\"tags\":[\"x\",\"y\"],\"l\":[]}'"]
+          kind: observe
+          targets: [checks]

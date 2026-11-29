@@ -93,11 +93,18 @@ func VarName(s string) bool { return varName.MatchString(s) }
 
 const RunID = "run.id"
 
+const (
+	InstanceIndex = "instance.index"
+	InstanceName  = "instance.name"
+)
+
+func IsInstance(ref string) bool { return ref == InstanceIndex || ref == InstanceName }
+
 func References(s string) ([]string, error) {
 	var names []string
 	for _, m := range refRE.FindAllStringSubmatch(s, -1) {
-		if m[1] != RunID && !varName.MatchString(m[1]) && !IsFill(m[1]) && !IsSecret(m[1]) {
-			return nil, fmt.Errorf("unsupported reference ${%s}: supported are ${run.id}, ${fill(N)}, ${secret.name} and ${name} for values saved by earlier steps", m[1])
+		if m[1] != RunID && !IsInstance(m[1]) && !varName.MatchString(m[1]) && !IsFill(m[1]) && !IsSecret(m[1]) {
+			return nil, fmt.Errorf("unsupported reference ${%s}: supported are ${run.id}, ${instance.index}, ${instance.name}, ${fill(N)}, ${secret.name} and ${name} for values saved by earlier steps", m[1])
 		}
 		names = append(names, m[1])
 	}

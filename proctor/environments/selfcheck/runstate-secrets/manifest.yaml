@@ -1,0 +1,3 @@
+version: 2
+specifications:
+  - { id: secrets, path: specs/secrets.yaml }

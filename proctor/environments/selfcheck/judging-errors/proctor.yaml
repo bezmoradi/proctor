@@ -1,0 +1,31 @@
+version: 2
+project: judging-errors
+manifest: manifest.yaml
+requires:
+  proctor: ">=0.0.0"
+  features: [cleanup, cleanup.eventually, cleanup.expect_one_of, cleanup.retry, cleanup.unless_passed, cli]
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        ok:
+          program: sh
+          args: [-c, "echo ok"]
+          kind: observe
+          targets: [jobs]
+        start:
+          program: sh
+          args: [-c, "echo refused; exit 1"]
+          kind: act
+          targets: [jobs]
+        gone:
+          program: sh
+          args: [-c, "echo gone; exit 1"]
+          kind: act
+          targets: [jobs]
+        busy:
+          program: sh
+          args: [-c, "echo busy; exit 75"]
+          kind: act
+          targets: [jobs]

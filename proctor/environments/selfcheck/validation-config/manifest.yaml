@@ -1,0 +1,3 @@
+version: 2
+specifications:
+  - { id: config, path: specs/config.yaml }

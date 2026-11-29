@@ -60,7 +60,7 @@ func (r *Report) validateInvariants(c *model.Config) {
 		for _, part := range []struct {
 			v      any
 			inWith bool
-		}{{st.With, true}, {st.Expect, false}} {
+		}{{st.With, true}, {expectValues(st.Expect), false}} {
 			names, err := references(part.v)
 			if err != nil {
 				r.add(Invalid, "EXE-02", p, "%s: %v", where, err)

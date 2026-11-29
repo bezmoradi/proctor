@@ -1,0 +1,10 @@
+version: 2
+suite: not-ready
+scenarios:
+  - id: N-001
+    name: is never sent, since nothing listens on the target
+    steps:
+      - id: get
+        do: http.request
+        with: { method: GET, path: /readyz }
+        expect: { equal: { $.status: 200, $.body.ready: true } }

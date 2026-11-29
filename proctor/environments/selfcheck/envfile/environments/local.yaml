@@ -1,0 +1,4 @@
+environment: selfcheck
+drivers:
+  cli:
+    GREETING_env: SELFCHECK_GREETING

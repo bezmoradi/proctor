@@ -15,6 +15,7 @@ import (
 type diffOptions struct {
 	common
 	base, head, prHead string
+	baseDir, headDir   string
 	kind, kindSource   string
 	set                func(name string) bool
 }
@@ -23,10 +24,11 @@ func newDiffCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o diffOptions
 	cmd := &cobra.Command{
 		Use:   "diff",
-		Short: "List every changed protected file and scenario between two commits, weakenings first",
+		Short: "List every changed protected file and scenario between two commits or two folders, weakenings first",
 		Example: `  proctor diff --base main --head HEAD
   proctor diff --head "$TEST_MERGE" --pr-head "$PR_HEAD" --json
-  proctor diff --base main --head HEAD --change-kind fix`,
+  proctor diff --base main --head HEAD --change-kind fix
+  proctor diff --base-dir /tmp/before --head-dir /tmp/after`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.set = cmd.Flags().Changed
@@ -37,14 +39,18 @@ func newDiffCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd.Flags().StringVar(&o.base, "base", "", "base commit")
 	cmd.Flags().StringVar(&o.head, "head", "", "head commit, or the test merge commit when --pr-head is given")
 	cmd.Flags().StringVar(&o.prHead, "pr-head", "", "pull request head; makes --head a test merge whose first parent is the base")
+	cmd.Flags().StringVar(&o.baseDir, "base-dir", "", "compare two folders instead of two commits: the folder holding the base's files, read without Git")
+	cmd.Flags().StringVar(&o.headDir, "head-dir", "", "the folder holding the head's files, given with --base-dir")
 	addChangeKind(cmd, &o.kind, &o.kindSource)
 	return cmd
 }
 
 func diff(o diffOptions, stdout, stderr io.Writer) int {
 	c, base, head, prHead := o.common, o.base, o.head, o.prHead
-	if head == "" || (base == "") == (prHead == "") {
-		fmt.Fprintln(stderr, "proctor diff: give --head and exactly one of --base or --pr-head")
+	folders := o.baseDir != "" || o.headDir != ""
+	if folders && (o.baseDir == "" || o.headDir == "" || head != "" || base != "" || prHead != "") ||
+		!folders && (head == "" || (base == "") == (prHead == "")) {
+		fmt.Fprintln(stderr, "proctor diff: give --head and exactly one of --base or --pr-head, or --base-dir and --head-dir without them")
 		return exitInvalid
 	}
 	kind, err := protdiff.ParseKind(o.kind, o.set("change-kind"), o.kindSource, o.set("change-kind-source"))
@@ -52,24 +58,37 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "proctor diff: CHG-01: %s\n", safe(err.Error()))
 		return exitInvalid
 	}
-	repo, err := gitrepo.Open(c.repo)
-	if err != nil {
-		fmt.Fprintf(stderr, "proctor: %s\n", safe(err.Error()))
-		return exitInvalid
-	}
-	if prHead != "" {
-		base, err = protdiff.BaseForTestMerge(repo, head, prHead)
-		if err != nil {
-			return diffError(stdout, stderr, c.json, err)
+	var src protdiff.Source
+	if folders {
+		dirs := protdiff.NewFolders()
+		for _, d := range []string{o.baseDir, o.headDir} {
+			if _, err := dirs.ResolveCommit(d); err != nil {
+				fmt.Fprintf(stderr, "proctor diff: %s\n", safe(err.Error()))
+				return exitInvalid
+			}
 		}
-	} else if err := protdiff.CheckMergeBase(repo, base, head); err != nil {
-		return diffBaseError(stdout, stderr, c.json, err)
+		src, base, head = dirs, o.baseDir, o.headDir
+	} else {
+		repo, err := gitrepo.Open(c.repo)
+		if err != nil {
+			fmt.Fprintf(stderr, "proctor: %s\n", safe(err.Error()))
+			return exitInvalid
+		}
+		if prHead != "" {
+			base, err = protdiff.BaseForTestMerge(repo, head, prHead)
+			if err != nil {
+				return diffError(stdout, stderr, c.json, err)
+			}
+		} else if err := protdiff.CheckMergeBase(repo, base, head); err != nil {
+			return diffBaseError(stdout, stderr, c.json, err)
+		}
+		src = repo
 	}
-	res, err := protdiff.Compute(repo, base, head, c.config)
+	res, err := protdiff.Compute(src, base, head, c.config)
 	if err != nil {
 		return diffError(stdout, stderr, c.json, err)
 	}
-	if err := kind.Check(repo, res, c.config); err != nil {
+	if err := kind.Check(src, res, c.config); err != nil {
 		return diffError(stdout, stderr, c.json, err)
 	}
 	code := exitOK

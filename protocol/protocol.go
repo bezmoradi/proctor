@@ -213,6 +213,7 @@ type ValidateResult struct {
 	Refs          []string          `json:"refs"`
 	StateCheck    *bool             `json:"state_check,omitempty"`
 	NoStateChange bool              `json:"no_state_change,omitempty"`
+	OutsideApp    bool              `json:"outside_application,omitempty"`
 	Targets       []string          `json:"targets,omitempty"`
 	Shows         []string          `json:"shows,omitempty"`
 	ExactTargets  []string          `json:"exact_targets,omitempty"`

@@ -1,0 +1,46 @@
+version: 2
+project: validation-features
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        say:
+          program: sh
+          args: [-c, 'echo "$1"', say]
+          kind: observe
+          targets: [words]
+          extra_args: 1
+        stamp:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; echo stamped >"$d/validation-features-$1"', stamp]
+          kind: act
+          targets: [stamps]
+          extra_args: 1
+        stamped:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; cat "$d/validation-features-$1" 2>/dev/null || echo none', stamped]
+          kind: observe
+          targets: [stamps]
+          extra_args: 1
+        unstamp:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; rm -f "$d/validation-features-$1"', unstamp]
+          kind: act
+          targets: [stamps]
+          extra_args: 1
+        ping:
+          program: sh
+          args: [-c, "echo pong"]
+          kind: act
+          targets: [pings]
+  copy:
+    official: cli
+    policy_from: cli
+time_limits: { max_call: 2m }
+environment:
+  name: validation-features
+  up: env/up.sh
+  down: env/down.sh
+  instances: { max: 2 }

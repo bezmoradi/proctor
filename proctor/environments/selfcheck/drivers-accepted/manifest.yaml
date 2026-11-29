@@ -1,0 +1,3 @@
+version: 2
+specifications:
+  - { id: accepted, path: specs/accepted.yaml }

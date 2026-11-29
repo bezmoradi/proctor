@@ -1,0 +1,53 @@
+version: 2
+suite: flow
+scenarios:
+  - id: F-001
+    name: a failing scenario whose cleanup also fails stays FAIL and reports the cleanup apart
+    steps:
+      - id: broken
+        do: cli.run
+        with: { command: no }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+    cleanup:
+      - id: remove
+        do: cli.run
+        with: { command: gone }
+        expect: { equal: { $.exit_code: 0 } }
+
+tables:
+  - id: rows
+    name: each row is judged on its own, after one setup for the table
+    setup:
+      - id: start
+        do: cli.run
+        with: { command: bump, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "1\n" } }
+    do: cli.run
+    with: { command: peek, args: ["${run.id}", "${row.value}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.want}\n" } }
+    columns: [case, value, want]
+    rows:
+      - [r1, a, "1:a"]
+      - [r2, b, "0:c"]
+      - [r3, d, "0:d"]
+    cleanup:
+      - id: forget
+        do: cli.run
+        with: { command: forget, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+
+  - id: fallback
+    name: a row's fallback cleanup runs only when the row didn't pass
+    do: cli.run
+    with: { command: echo, args: ["${row.value}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.want}\n" } }
+    columns: [case, value, want]
+    rows:
+      - [u1, a, a]
+      - [u2, b, c]
+    cleanup:
+      - id: free
+        unless_passed: case
+        do: cli.run
+        with: { command: forget, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }

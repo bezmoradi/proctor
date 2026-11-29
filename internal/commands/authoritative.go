@@ -67,6 +67,7 @@ type authReport struct {
 	Target           string                  `json:"target,omitempty"`
 	Readiness        string                  `json:"readiness,omitempty"`
 	DirtyStart       []runner.StepResult     `json:"dirty_at_start,omitempty"`
+	LogSecrets       *runner.LogSecrets      `json:"app_log_secrets,omitempty"`
 	IdentityCheck    *runner.IdentityCheck   `json:"identity_check,omitempty"`
 	Summary          *runner.Summary         `json:"summary,omitempty"`
 	Scenarios        []runner.ScenarioResult `json:"scenarios"`
@@ -106,17 +107,18 @@ type authProvenance struct {
 
 func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writer) int {
 	if o.report == "" {
-		fmt.Fprintln(stderr, "proctor run: --report is required with --authoritative (MODE-05)")
-		return exitInvalid
+		msg := "--report is required with --authoritative (MODE-05)"
+		fmt.Fprintln(stderr, "proctor run: "+msg)
+		return reportRefusal("", true, o.c.json, exitInvalid, msg, stdout, stderr)
 	}
 	if o.binding == "" {
 		fmt.Fprintln(stderr, "proctor run: --binding is required")
-		return reportRefusal(o.report, true, exitInvalid, "--binding is required", stderr)
+		return reportRefusal(o.report, true, o.c.json, exitInvalid, "--binding is required", stdout, stderr)
 	}
 	repo, err := gitrepo.Open(o.c.repo)
 	if err != nil {
 		fmt.Fprintf(stderr, "proctor: %s\n", safe(err.Error()))
-		return reportRefusal(o.report, true, exitInvalid, err.Error(), stderr)
+		return reportRefusal(o.report, true, o.c.json, exitInvalid, err.Error(), stdout, stderr)
 	}
 	o.repoDir = repo.Dir()
 	if o.programs == "" {
@@ -550,7 +552,7 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 	}
 	ar.Violations = append(ar.Violations, out.Violations...)
 	ar.Target, ar.Readiness, ar.Scenarios, ar.Tables, ar.Summary = out.Target, out.Readiness, out.Scenarios, out.Tables, &out.Summary
-	ar.IdentityCheck, ar.DirtyStart = out.Identity, out.DirtyStart
+	ar.IdentityCheck, ar.DirtyStart, ar.LogSecrets = out.Identity, out.DirtyStart, out.LogSecrets
 	ar.Provenance.RunID = out.RunID
 	if out.Drivers != nil {
 		ar.Drivers = out.Drivers

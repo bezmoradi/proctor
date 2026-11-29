@@ -1,0 +1,5 @@
+version: 2
+project: diffmut-removed
+manifest: manifest.yaml
+drivers:
+  web: { official: http }

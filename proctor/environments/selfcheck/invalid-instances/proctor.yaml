@@ -1,0 +1,43 @@
+version: 2
+project: selfcheck-invalid-instances
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        ok:
+          program: sh
+          args: [-c, "echo ok"]
+          kind: observe
+          targets: [checks]
+        stop:
+          program: sh
+          args: [-c, "echo stopped"]
+          kind: act
+          targets: [checks]
+  docker:
+    official: docker
+    policy:
+      scope:
+        - { label: com.docker.compose.project, value: "${instance.name}" }
+        - { label: com.example.stack, value: fixed }
+  docker_one:
+    official: docker
+    policy:
+      scope:
+        - { label: com.docker.compose.project, value: "${instance.name}" }
+invariants:
+  - id: fixed-filter
+    do: docker_one.containers
+    with: { labels: { com.docker.compose.project: selfcheck } }
+    expect: { equal: { "$.count": 0 } }
+  - id: instance-filter
+    do: docker_one.containers
+    with: { labels: { com.docker.compose.project: "${instance.name}" } }
+    expect: { equal: { "$.count": 0 } }
+environment:
+  name: Bad--Name
+  up: env/missing-up.sh
+  down: env/missing-down.sh
+  parallel_safe: true

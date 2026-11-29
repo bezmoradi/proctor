@@ -222,8 +222,16 @@ func (r *Report) validateStep(p string, at stepAt, sc *model.Scenario, c *model.
 	if at.cleanup {
 		r.checkCleanupStep(p, where, st, sc.Case != nil)
 		r.checkUnlessPassed(p, where, st, sc)
-	} else if st.HasUnlessPassed() {
-		r.add(Invalid, "EXE-14", p, "%s: unless_passed is only for cleanup steps; it makes a cleanup step run only when the step it names didn't pass", where)
+	} else {
+		if st.HasUnlessPassed() {
+			r.add(Invalid, "EXE-14", p, "%s: unless_passed is only for cleanup steps; it makes a cleanup step run only when the step it names didn't pass", where)
+		}
+		if st.Retry != nil {
+			r.add(Invalid, retryRule, p, "%s: retry is only for cleanup steps; a verification step that meets a busy answer has found what it checks", where)
+		}
+		if st.ExpectOneOf != nil {
+			r.add(Invalid, oneOfRule, p, "%s: expect_one_of is only for cleanup steps; a verification step states the one outcome it checks", where)
+		}
 	}
 	if st.NoStateCheck != "" && strings.TrimSpace(st.NoStateCheck) == "" && !tableChecked && !at.cleanup {
 		r.add(Invalid, "EXE-07", p, "%s: no_state_check must state a reason", where)
@@ -253,8 +261,12 @@ func (r *Report) validateStep(p string, at stepAt, sc *model.Scenario, c *model.
 	if !tableChecked {
 		r.checkTimeout(p, where, st, c)
 	}
-	r.checkExpect(p, where, st.Expect)
-	for _, v := range expectValues(st.Expect) {
+	var values []any
+	for _, ex := range st.Expects() {
+		r.checkExpect(p, where, ex)
+		values = append(values, expectValues(ex)...)
+	}
+	for _, v := range values {
 		names, err := references(v)
 		if err != nil {
 			r.add(Invalid, "EXE-02", p, "%s: expect: %v", where, err)
@@ -423,7 +435,12 @@ func (r *Report) checkCleanupStep(p, where string, st *model.Step, table bool) {
 	if st.As != "" {
 		r.add(Invalid, "EXE-14", p, "%s: as can't be used in cleanup; a handle opened there could never be used, since nothing runs after cleanup", where)
 	}
-	vals := append([]any{st.With}, expectValues(st.Expect)...)
+	r.checkRetry(p, where, st)
+	r.checkOneOf(p, where, st)
+	vals := []any{st.With}
+	for _, ex := range st.Expects() {
+		vals = append(vals, expectValues(ex)...)
+	}
 	seen := map[string]bool{}
 	for _, v := range vals {
 		names, err := references(v)
@@ -501,7 +518,7 @@ func (r *Report) checkTime(p, where string, st *model.Step, laterRow bool) {
 		return
 	}
 	t := used[0]
-	if st.Expect.Count() == 0 {
+	if st.ExpectCount() == 0 {
 		r.add(Invalid, "EXE-03", p, "%s: %s needs expect with at least one expectation to sample", where, t.name)
 	}
 	if t.name != "eventually" && len(st.Save) > 0 {
@@ -510,6 +527,11 @@ func (r *Report) checkTime(p, where string, st *model.Step, laterRow bool) {
 	if laterRow {
 		return
 	}
+	r.checkWindow(p, where, t.name, t.field, t.window, t.every)
+}
+
+func (r *Report) checkWindow(p, where, name, field, windowText, everyText string) {
+	t := struct{ name, field, window, every string }{name, field, windowText, everyText}
 	window, werr := parseDuration(t.window)
 	if t.window == "" {
 		r.add(Invalid, "TIME-07", p, "%s: %s.%s is required", where, t.name, t.field)
@@ -887,6 +909,7 @@ func references(v any) ([]string, error) {
 func (r *Report) checkRef(p, where, name string, saved map[string]bool, c *model.Config, sc *model.Scenario, inWith bool) {
 	switch {
 	case name == expr.RunID:
+	case expr.IsInstance(name):
 	case expr.VarName(name):
 		if !saved[name] {
 			r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't saved by an earlier step of this scenario", where, name)
@@ -912,7 +935,7 @@ func (r *Report) checkRef(p, where, name string, saved map[string]bool, c *model
 	default:
 		ident, value, ok := identityRef(name)
 		if !ok {
-			r.add(Invalid, "EXE-02", p, "%s: unsupported reference ${%s}: supported are ${run.id}, ${fill(N)}, ${secret.<name>}, ${<identity>.<value>} and ${name} for values saved by earlier steps", where, name)
+			r.add(Invalid, "EXE-02", p, "%s: unsupported reference ${%s}: supported are ${run.id}, ${instance.index}, ${instance.name}, ${fill(N)}, ${secret.<name>}, ${<identity>.<value>} and ${name} for values saved by earlier steps", where, name)
 			return
 		}
 		if _, declared := c.Identities[ident]; !declared || reservedNames[ident] {

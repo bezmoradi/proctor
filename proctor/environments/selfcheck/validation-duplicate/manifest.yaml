@@ -1,0 +1,6 @@
+version: 2
+specifications:
+  - { id: one, path: specs/one.yaml }
+  - { id: two, path: specs/two.yaml }
+  - { id: two, path: specs/three.yaml }
+  - { id: again, path: specs/one.yaml }

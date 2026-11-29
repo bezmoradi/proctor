@@ -1,0 +1,103 @@
+version: 2
+suite: cleanup
+scenarios:
+  - id: C-001
+    name: checks the scenario in cleanup with an observe that doesn't wait
+    steps:
+      - id: ok
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+    cleanup:
+      - id: check
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+
+  - id: C-002
+    name: lists no cleanup steps
+    steps:
+      - id: ok
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+    cleanup: []
+
+  - id: C-003
+    name: saves, waives a state check and names unless_passed badly in cleanup
+    steps:
+      - id: ok
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+    cleanup:
+      - id: saves
+        do: cli.run
+        with: { command: stop }
+        save: { out: $.stdout_text }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: waives
+        do: cli.run
+        with: { command: stop }
+        no_state_check: cleanup
+        expect: { equal: { $.exit_code: 0 } }
+      - id: blank
+        unless_passed: ""
+        do: cli.run
+        with: { command: stop }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: names-cleanup
+        unless_passed: saves
+        do: cli.run
+        with: { command: stop }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: names-nothing
+        unless_passed: nosuch
+        do: cli.run
+        with: { command: stop }
+        expect: { equal: { $.exit_code: 0 } }
+
+  - id: C-004
+    name: retries badly and lists outcomes badly in cleanup, and lists outcomes in a step
+    steps:
+      - id: ok
+        do: cli.run
+        with: { command: ok }
+        expect_one_of:
+          - { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+          - { equal: { $.exit_code: 1, $.stdout_text: "ok\n" } }
+    cleanup:
+      - id: waits
+        do: cli.run
+        with: { command: stop }
+        retry: { while: { equal: { $.exit_code: 75 } }, within: 2s }
+        eventually: { within: 2s }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: while
+        do: cli.run
+        with: { command: stop }
+        retry: { within: 2s }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: answer
+        do: cli.run
+        with: { command: stop }
+        retry: { while: { equal: { $.exit_code: 75 } }, within: 2s }
+      - id: observes
+        do: cli.run
+        with: { command: ok }
+        retry: { while: { equal: { $.exit_code: 75 } }, within: 2s }
+        eventually: { within: 2s }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+      - id: both
+        do: cli.run
+        with: { command: stop }
+        expect: { equal: { $.exit_code: 0 } }
+        expect_one_of:
+          - { equal: { $.exit_code: 0 } }
+          - { equal: { $.exit_code: 1 } }
+      - id: empty
+        do: cli.run
+        with: { command: stop }
+        expect_one_of:
+          - { equal: { $.exit_code: 0 } }
+          - {}

@@ -265,7 +265,10 @@ func (r *Report) describe(p string, sc *model.Scenario, info map[model.StepRef]m
 			if !d.known {
 				return
 			}
-			if st.Expect.Count() == 0 {
+			if in.Kind == kindObserve && st.Retry != nil {
+				r.add(Invalid, retryRule, p, "%s: retry is for a cleanup step that acts; a step that observes waits with eventually", where)
+			}
+			if st.ExpectCount() == 0 {
 				if in.Kind == kindAct {
 					r.add(Invalid, "EXE-03", p, "%s: this step acts, so it must state at least one expectation", where)
 				} else {

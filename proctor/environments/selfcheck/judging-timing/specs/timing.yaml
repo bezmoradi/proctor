@@ -1,0 +1,89 @@
+version: 2
+suite: timing
+scenarios:
+  - id: T-001
+    name: eventually passes at the first sample that holds
+    steps:
+      - id: third
+        do: cli.run
+        with: { command: seq, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "3\n" } }
+        eventually: { within: 5s, every: 200ms }
+    cleanup:
+      - id: forget
+        do: cli.run
+        with: { command: forget, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+
+  - id: T-002
+    name: eventually gives up when its window ends
+    steps:
+      - id: never-bad
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "bad\n" } }
+        eventually: { within: 1s, every: 300ms }
+
+  - id: T-003
+    name: consistently fails at the first sample that doesn't hold
+    steps:
+      - id: first-two
+        do: cli.run
+        with: { command: seq, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 }, matches: { $.stdout_text: "[12]\n" } }
+        consistently: { for: 5s, every: 200ms }
+    cleanup:
+      - id: forget
+        do: cli.run
+        with: { command: forget, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+
+  - id: T-004
+    name: consistently passes when every sample holds
+    steps:
+      - id: always-ok
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+        consistently: { for: 600ms, every: 200ms }
+
+  - id: T-005
+    name: never fails at the first sample where every expectation holds
+    steps:
+      - id: third
+        do: cli.run
+        with: { command: seq, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "3\n" } }
+        never: { for: 5s, every: 200ms }
+    cleanup:
+      - id: forget
+        do: cli.run
+        with: { command: forget, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+
+  - id: T-006
+    name: never passes when the expectations never all hold
+    steps:
+      - id: never-bad
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "bad\n" } }
+        never: { for: 600ms, every: 200ms }
+
+  - id: T-007
+    name: never fails when a claim can't be judged
+    steps:
+      - id: vacuous
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, none: { $.stdout_json: { b: 2 } } }
+        never: { for: 600ms, every: 200ms }
+
+  - id: T-008
+    name: a step's timeout cuts a slow command short
+    steps:
+      - id: slow
+        do: cli.run
+        timeout: 1s
+        with: { command: slow }
+        expect: { equal: { $.exit_code: 0, $.timed_out: false, $.stdout_text: "done\n" } }

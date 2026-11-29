@@ -1,0 +1,8 @@
+version: 2
+specifications:
+  - { id: a, path: specs/a.yaml, place: every_instance_last }
+  - { id: b, path: specs/b.yaml }
+  - { id: c, path: specs/c.yaml, place: every_instance_first }
+  - { id: d, path: specs/d.yaml, place: sometimes }
+  - { id: e, path: specs/e.yaml, group: Bad Group }
+  - { id: f, path: specs/f.yaml, group: g, place: every_instance_last }

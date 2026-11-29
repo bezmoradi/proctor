@@ -1,0 +1,3 @@
+version: 2
+specifications:
+  - { id: cleanup, path: specs/cleanup.yaml }

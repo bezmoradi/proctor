@@ -6,15 +6,26 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
-const minScrubbed = 4
+const (
+	minScrubbed = 4
+	minInLog    = 8
+)
 
 type scrubber struct {
+	mu     sync.Mutex
 	values []string
 	known  []knownValue
 }
+
+type SharedScrub struct{ s *scrubber }
+
+func NewSharedScrub() *SharedScrub { return &SharedScrub{s: &scrubber{}} }
+
+func (sh *SharedScrub) Clean(t string) string { return sh.s.clean(t) }
 
 type knownValue struct {
 	value, what string
@@ -25,6 +36,8 @@ func (s *scrubber) know(v, what string) {
 	if len(v) < minScrubbed {
 		return
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	for _, k := range s.known {
 		if k.value == v {
 			return
@@ -35,6 +48,8 @@ func (s *scrubber) know(v, what string) {
 }
 
 func (s *scrubber) leaked(t string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	for _, k := range s.known {
 		if strings.Contains(t, k.value) {
 			return k.what, true
@@ -43,7 +58,21 @@ func (s *scrubber) leaked(t string) (string, bool) {
 	return "", false
 }
 
+func (s *scrubber) inLog(t string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var found []string
+	for _, k := range s.known {
+		if len(k.value) >= minInLog && strings.Contains(t, k.value) && !contains(found, k.what) {
+			found = append(found, k.what)
+		}
+	}
+	return found
+}
+
 func (s *scrubber) add(v string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if len(v) < minScrubbed || contains(s.values, v) {
 		return
 	}
@@ -52,6 +81,8 @@ func (s *scrubber) add(v string) {
 }
 
 func (s *scrubber) clean(t string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	for _, v := range s.values {
 		t = strings.ReplaceAll(t, v, redacted)
 	}

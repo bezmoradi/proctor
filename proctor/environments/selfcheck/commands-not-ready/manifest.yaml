@@ -1,0 +1,3 @@
+version: 2
+specifications:
+  - { id: not-ready, path: specs/not-ready.yaml }

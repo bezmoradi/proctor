@@ -1,0 +1,23 @@
+version: 2
+project: selfcheck-envfile
+manifest: manifest.yaml
+requires:
+  proctor: ">=0.0.0"
+  features: [cli, matchers.matches, run.env_file]
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        same:
+          program: sh
+          args: [-c, 'if [ "$GREETING" = "hello from the env file" ]; then echo same; else echo different; fi']
+          kind: observe
+          targets: [greeting]
+          env: [GREETING]
+        show:
+          program: sh
+          args: [-c, 'printf "%s\n" "$GREETING"']
+          kind: observe
+          targets: [greeting]
+          env: [GREETING]

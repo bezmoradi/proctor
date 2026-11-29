@@ -401,6 +401,9 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	case OpSend:
 		r.Kind = protocol.KindAct
 	case OpPeek, OpDepth:
+		if p.Setup {
+			add("FIX-03", "$.do", "reading a queue is a verification step; setup goes through the application")
+		}
 	default:
 		add("EXE-01", "$.do", "the sqs driver has no operation %q; it has %s, %s and %s", p.Op, OpSend, OpPeek, OpDepth)
 		return r, nil

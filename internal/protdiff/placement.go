@@ -1,0 +1,117 @@
+package protdiff
+
+import (
+	"fmt"
+	"path"
+	"slices"
+	"sort"
+	"strings"
+
+	"proctor/internal/gitrepo"
+	"proctor/internal/model"
+	"proctor/internal/strictyaml"
+)
+
+func readManifest(repo Source, tree map[string]gitrepo.Entry, cfg *model.Config, configPath string) (*model.Manifest, error) {
+	if cfg == nil || cfg.Manifest == "" {
+		return nil, nil
+	}
+	e, ok := tree[path.Dir(configPath)+"/"+cfg.Manifest]
+	if !ok || !e.Regular() {
+		return nil, nil
+	}
+	data, err := repo.Blob(e.OID)
+	if err != nil {
+		return nil, err
+	}
+	var man model.Manifest
+	if strictyaml.Decode(data, &man) != nil {
+		return nil, nil
+	}
+	return &man, nil
+}
+
+func comparePlacement(bm, hm *model.Manifest, bc, hc *model.Config) ([]Weakening, []ExpectationChange) {
+	ws := []Weakening{}
+	var es []ExpectationChange
+	if !parallelSafe(bc) && parallelSafe(hc) {
+		ws = append(ws, Weakening{Scenario: "environment", Kind: "parallel_safe_enabled",
+			Detail: "environment.parallel_safe became true: a run may now split the specifications among instances, so a file that relies on another having run before it on the same environment needs a group"})
+	}
+	if bm == nil || hm == nil {
+		return ws, es
+	}
+	byID, byPath := map[string]model.ManifestEntry{}, map[string]model.ManifestEntry{}
+	for _, e := range hm.Specifications {
+		byID[e.ID], byPath[e.Path] = e, e
+	}
+	for _, b := range bm.Specifications {
+		h, ok := byID[b.ID]
+		if !ok {
+			h, ok = byPath[b.Path]
+		}
+		if !ok {
+			continue
+		}
+		switch {
+		case b.Group != "" && h.Group != b.Group:
+			ws = append(ws, Weakening{Scenario: "manifest", Step: b.ID, Kind: "group_left",
+				Detail: fmt.Sprintf("specification %s left group %s (now %s): it may run on another instance than the files grouped with it, or before them", b.ID, b.Group, orNone(h.Group))})
+		case b.Group == "" && h.Group != "":
+			es = append(es, ExpectationChange{Scenario: "manifest", Step: b.ID, What: "group", From: "(none)", To: h.Group})
+		}
+		switch {
+		case b.Place != "" && h.Place != b.Place:
+			ws = append(ws, Weakening{Scenario: "manifest", Step: b.ID, Kind: "place_changed",
+				Detail: fmt.Sprintf("specification %s changed place from %s to %s: it no longer runs %s on every instance", b.ID, b.Place, orNone(h.Place), map[string]string{model.PlaceFirst: "first", model.PlaceLast: "last"}[b.Place])})
+		case b.Place == "" && h.Place != "":
+			es = append(es, ExpectationChange{Scenario: "manifest", Step: b.ID, What: "place", From: "(none)", To: h.Place})
+		}
+	}
+	return ws, es
+}
+
+func parallelSafe(c *model.Config) bool {
+	return c != nil && c.Environment != nil && c.Environment.ParallelSafe
+}
+
+func expectText(ex *model.Expect) string {
+	var parts []string
+	for _, a := range assertionsOf(ex) {
+		parts = append(parts, a.label()+" "+a.shown())
+	}
+	sort.Strings(parts)
+	return strings.Join(parts, "; ")
+}
+
+func outcomes(st model.Step) []string {
+	if len(st.ExpectOneOf) == 0 {
+		return []string{expectText(st.Expect)}
+	}
+	var out []string
+	for i := range st.ExpectOneOf {
+		out = append(out, expectText(&st.ExpectOneOf[i]))
+	}
+	return out
+}
+
+func retryText(rt *model.Retry) string {
+	if rt == nil {
+		return "(none)"
+	}
+	return fmt.Sprintf("while %s, within %s every %s", expectText(rt.While), rt.Within, orNone(rt.Every))
+}
+
+func (d *stepDiff) compareCleanupOutcomes(b, h model.Step) {
+	was := outcomes(b)
+	if len(b.ExpectOneOf) > 0 || len(h.ExpectOneOf) > 0 {
+		for _, o := range outcomes(h) {
+			if !slices.Contains(was, o) {
+				d.weaken("cleanup_outcome_added", 0, "the cleanup step now also passes on %s, so a state the scenario didn't expect to leave may no longer turn a pass into ERROR", o)
+			}
+		}
+	}
+	if bt, ht := retryText(b.Retry), retryText(h.Retry); bt != ht {
+		d.change("retry", bt, ht)
+	}
+}

@@ -1,0 +1,12 @@
+version: 2
+project: commands-broken
+manifest: manifest.yaml
+requires:
+  proctor: ">=0.0.0"
+drivers:
+  gone:
+    program: proctor/environments/selfcheck/commands-broken/drivers/gone/bin/proctor-driver-gone
+    operations: { read: observe }
+    sha256:
+      linux/amd64: "0000000000000000000000000000000000000000000000000000000000000000"
+      darwin/arm64: "0000000000000000000000000000000000000000000000000000000000000000"

@@ -378,7 +378,7 @@ func openSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 			probs.add(ExitInvalid, "proctor.yaml: %v (INT-18)", err)
 			continue
 		}
-		policies[h.name] = policy
+		policies[h.name] = opt.Instance.Apply(policy)
 	}
 	if err := probs.err(s); err != nil {
 		sess.close()
@@ -850,8 +850,14 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 			problem("EXE-01", "with"+strings.TrimPrefix(at, "$"), "%s", msg)
 		}
 	}
-	for _, p := range integrity.FactPaths(st.Do, op.FactSchema, st.Expect, model.SavePaths(st.Save)) {
-		problem(p.Rule, p.Path, "%s", p.Message)
+	for i, ex := range st.Expects() {
+		save := model.SavePaths(st.Save)
+		if i > 0 {
+			save = nil
+		}
+		for _, p := range integrity.FactPaths(st.Do, op.FactSchema, ex, save) {
+			problem(p.Rule, p.Path, "%s", p.Message)
+		}
 	}
 	if p, found := integrity.ArrivalProblem(st.Do, &st); op.Accumulates && found {
 		problem(p.Rule, p.Path, "%s", p.Message)
@@ -869,16 +875,33 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 			sent[at] = f.FileInfo
 		}
 	}
-	var res protocol.ValidateResult
-	cctx, cancel := sess.callCtx(ctx)
-	err := h.client.Call(cctx, protocol.MethodValidate, protocol.ValidateParams{Op: opName, Args: st.With, Identity: st.Identity,
-		Variant: st.Variant, Expect: st.Expect, Setup: setup, Save: model.SavePaths(st.Save), Files: sent}, &res)
-	cancel()
-	if err != nil {
-		return info, fmt.Errorf("driver %s: validate failed: %v", name, err)
+	expects := []*model.Expect{st.Expect}
+	if len(st.ExpectOneOf) > 0 {
+		expects = nil
+		for i := range st.ExpectOneOf {
+			expects = append(expects, &st.ExpectOneOf[i])
+		}
 	}
-	for _, p := range res.Problems {
-		info.Problems = append(info.Problems, model.Problem{Rule: p.Rule, Message: sess.scrub.clean(p.Message), Path: p.Path})
+	var res protocol.ValidateResult
+	for i, ex := range expects {
+		var got protocol.ValidateResult
+		cctx, cancel := sess.callCtx(ctx)
+		err := h.client.Call(cctx, protocol.MethodValidate, protocol.ValidateParams{Op: opName, Args: st.With, Identity: st.Identity,
+			Variant: st.Variant, Expect: ex, Setup: setup, Save: model.SavePaths(st.Save), Files: sent}, &got)
+		cancel()
+		if err != nil {
+			return info, fmt.Errorf("driver %s: validate failed: %v", name, err)
+		}
+		at := ""
+		if len(st.ExpectOneOf) > 0 {
+			at = fmt.Sprintf("expect_one_of[%d]: ", i)
+		}
+		for _, p := range got.Problems {
+			info.Problems = append(info.Problems, model.Problem{Rule: p.Rule, Message: sess.scrub.clean(at + p.Message), Path: p.Path})
+		}
+		if i == 0 {
+			res = got
+		}
 	}
 	switch op.Kind {
 	case protocol.KindByArgs:
@@ -915,6 +938,12 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 		problem("INT-21", "do", "driver %s answered no_state_change for %s, which a repository driver can't use; an act on a repository driver needs a state check like any act", name, st.Do)
 	case res.NoStateChange:
 		info.NoStateChange = info.Kind == protocol.KindAct
+	}
+	switch {
+	case res.OutsideApp && h.program != "":
+		problem("INT-21", "do", "driver %s answered outside_application for %s, which a repository driver can't use; Proctor can't confirm that its calls never reach the application", name, st.Do)
+	case res.OutsideApp:
+		info.OutsideApp = true
 	}
 	seen := map[string]bool{}
 	for _, n := range res.Refs {

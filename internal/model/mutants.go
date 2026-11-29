@@ -14,6 +14,13 @@ type Mutation struct {
 	Binding string `yaml:"binding" json:"binding"`
 }
 
+func (m *Mutation) BindingTemplate() string {
+	if m == nil || m.Binding == "" {
+		return DefaultInstanceBinding
+	}
+	return m.Binding
+}
+
 type Mutant struct {
 	ID       string   `yaml:"id" json:"id"`
 	Title    string   `yaml:"title" json:"title"`
