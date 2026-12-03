@@ -209,10 +209,15 @@ var (
 		"storage":       "browser.storage",
 	}
 	policyFeatures = map[string]map[string]string{
-		"http":    {"reads": "http.reads", "shows": "http.shows", "destructive": "http.destructive"},
-		"browser": {"origins": "browser.origins"},
-		"redis":   {"channels": "redis.pubsub"},
-		"sqs":     {"peek_hold": "sqs.peek_hold"},
+		"http":     {"reads": "http.reads", "shows": "http.shows", "destructive": "http.destructive", "sim_target": "http.sim_target"},
+		"browser":  {"origins": "browser.origins", "sim_target": "browser.sim_target"},
+		"mcp":      {"sim_target": "mcp.sim_target"},
+		"oidcstub": {"config": "oidcstub.config_file"},
+		"redis":    {"channels": "redis.pubsub"},
+		"sqs":      {"peek_hold": "sqs.peek_hold"},
+		"stub":     {"routes": "stub.routes_file"},
+		"ws":       {"sim_target": "ws.sim_target"},
+		"wsstub":   {"routes": "wsstub.routes_file"},
 	}
 )
 

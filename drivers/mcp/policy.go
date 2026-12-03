@@ -23,8 +23,9 @@ type entry struct {
 }
 
 type policy struct {
-	Tools   map[string]*entry `json:"tools"`
-	Methods map[string]*entry `json:"methods"`
+	Tools     map[string]*entry `json:"tools"`
+	Methods   map[string]*entry `json:"methods"`
+	SimTarget bool              `json:"sim_target"`
 }
 
 var readMethods = map[string]string{
@@ -80,6 +81,9 @@ func parsePolicy(raw any) (policy, error) {
 	var pol policy
 	if err := protocol.Decode(raw, &pol); err != nil {
 		return policy{}, ruleError([]string{"policy: " + err.Error()}, PolicyRule)
+	}
+	if _, err := parseSimTarget(raw); err != nil {
+		bad("%s", strings.TrimPrefix(err.Error(), "policy: "))
 	}
 	if len(pol.Tools) > MaxEntries {
 		bad("tools declares %d tools; at most %d are allowed", len(pol.Tools), MaxEntries)

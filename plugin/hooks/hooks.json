@@ -1,0 +1,16 @@
+{
+  "description": "After each turn, in the background, runs proctor diff on the working tree against the base branch and tells Claude on its next turn about any weakening of the protected specifications. Set PROCTOR_HOOK=off to turn it off.",
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/stop.sh\"",
+            "async": true
+          }
+        ]
+      }
+    ]
+  }
+}

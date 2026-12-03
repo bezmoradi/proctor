@@ -210,8 +210,9 @@ var entrySchema = closed(map[string]any{
 var PolicySchema = map[string]any{
 	"type": []string{"object", "null"},
 	"properties": map[string]any{
-		"tools":   map[string]any{"type": "object", "additionalProperties": entrySchema},
-		"methods": map[string]any{"type": "object", "additionalProperties": entrySchema},
+		"tools":      map[string]any{"type": "object", "additionalProperties": entrySchema},
+		"methods":    map[string]any{"type": "object", "additionalProperties": entrySchema},
+		simTargetKey: map[string]any{"type": "boolean"},
 	},
 	"additionalProperties": false,
 }
@@ -411,7 +412,10 @@ func (d *Driver) PolicyEntries() []protocol.PolicyEntry {
 }
 
 func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
-	return protocol.ProveResult{Proofs: []protocol.Proof{}}, nil
+	if d.client == nil {
+		return protocol.ProveResult{Proofs: []protocol.Proof{}}, nil
+	}
+	return protocol.ProveResult{Proofs: []protocol.Proof{probeSim(ctx, d.client, d.base, d.userAgent, d.policy.SimTarget)}}, nil
 }
 
 func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {

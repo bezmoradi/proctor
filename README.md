@@ -31,6 +31,27 @@ Proctor checks that an application still does what people agreed it should do, a
 - **Local mode**, for development: `proctor validate` checks the specifications without contacting the application, and `proctor run --binding FILE` runs them against an application you started, or, with `environment` in `proctor.yaml`, starts and stops it with your scripts, on several [instances](docs/guides/parallel-instances.md) at once with `--instances N`. Every local `RESULT:` line says `local, non-authoritative`.
 - **Authoritative mode**, for the trusted CI job: `proctor run --authoritative` reads every protected input from the tested commit, verifies the job's GitHub Actions identity, lists every protected change as "approval required", and writes the JSON report and job summary that the required check and the reviewers rely on. See [Authoritative mode](docs/guides/ci-github.md).
 
+## The cheap way out, caught
+
+An agent told to make a failing run pass can change the specifications instead of the application. Each shortcut below was made in a scratch repository, and the right column is what `proctor diff` printed for it. Every change under `proctor/` needs a code owner's approval, weakening or not; weakenings are listed first. [Coding agents](docs/guides/agents.md) shows the agent the same lines before it pushes.
+
+| Shortcut | What `proctor diff` lists |
+|---|---|
+| Remove an assertion | `assertion_removed (1 assertion(s) lost): equal $.body.role is no longer asserted` |
+| Loosen `equal` to `present` | `assertion_weakened: equal $.body.error became present $.body.error` |
+| Delete the read that checks an act, and waive the check | `step_removed (3 assertion(s) lost)` and `state_check_waived: no_state_check added` |
+| Move a check into setup | `step_moved_to_setup (2 assertion(s) lost)` |
+| Give a step a longer `timeout` | `step_timeout_longer: timeout 9s added` |
+| Let a read retry until it passes | `time_check_changed: (none) became eventually within 60s every 1s` |
+| Delete a scenario | `scenario_removed (2 assertion(s) lost)` |
+| Add a scenario that waives its checks | `state_check_waived` and `rule_waived: the scenario is added with EXE-09 waived` |
+| Point a step at a fake | `driver_changed: do http.request became sim.request` |
+| Expect what the application now returns | `USR-002 read equal $.status: 404 -> 500`, a changed expectation, not a weakening |
+| Edit an approved transcript | `approved transcript proctor/approved/users/USR-002.transcript.yaml: … 2 lines changed (-1 +1)`, a changed expectation |
+| Change the binding under `proctor/` | `modified  proctor/environments/local.yaml  approval required`, a protected change |
+
+Leaving a specification out of the manifest isn't in the table, because `validate` and `run` refuse it before anything runs (INT-05).
+
 ## Install
 
 ```sh
@@ -149,14 +170,31 @@ For CI, see [Authoritative mode](docs/guides/ci-github.md) and [`examples/github
 
 ## Documentation
 
-[docs/README.md](docs/README.md) lists every page by task:
+[docs/README.md](docs/README.md) lists every page:
 
-- **Learn the model:** [Concepts](docs/concepts.md).
-- **Write specifications:** [Writing specifications](docs/guides/specifications.md), [Approved transcripts and logs](docs/guides/approvals.md), [Mutation testing](docs/guides/mutation-testing.md), [Parallel instances](docs/guides/parallel-instances.md), [Repository drivers](docs/guides/repository-drivers.md).
-- **Look something up:** [rules such as EXE-14](docs/reference/rules.md), [commands](docs/reference/cli.md), [configuration](docs/reference/configuration.md), [specification format](docs/reference/specifications.md), [drivers](docs/reference/drivers.md), [reports and exit codes](docs/reference/reports.md), [`proctor diff`](docs/reference/diff.md).
-- **Run it in CI:** [Authoritative mode](docs/guides/ci-github.md) and [`examples/github/`](examples/github/README.md).
-- **Judge whether to trust it:** [Security model](docs/security-model.md), including [Privacy](docs/security-model.md#privacy).
-- **Work on Proctor:** [Development](docs/development.md) and [Architecture](docs/architecture.md).
+- [Concepts](docs/concepts.md): the vocabulary and the model behind the checks.
+- [Installation](docs/guides/install.md): how to install, verify, update and pin a release.
+- [`examples/sample/`](examples/sample/README.md): a users API checked end to end, to see Proctor working.
+- [Writing specifications](docs/guides/specifications.md): scenarios, tables, cleanup, invariants, fixtures and the log check.
+- [Approved transcripts and logs](docs/guides/approvals.md): approve a scenario's story or log once, and compare later runs with it.
+- [Environments](docs/guides/environments.md): the shell library and emulator recipes for `prepare`, `up` and `down`.
+- [Parallel instances](docs/guides/parallel-instances.md): one run split across several copies of the environment.
+- [Mutation testing](docs/guides/mutation-testing.md): how to check that the specifications catch the defects you declare.
+- [Repository drivers](docs/guides/repository-drivers.md): your own driver, kept in the repository and pinned by checksum.
+- [Coding agents](docs/guides/agents.md): warn an agent of a weakening before it pushes, and teach agents Proctor with the plugin's skill.
+- [Authoritative mode](docs/guides/ci-github.md): the trusted CI job, and how GitHub must be configured for it.
+- [`examples/github/`](examples/github/README.md): the reference workflows, CODEOWNERS file and branch protection settings.
+- [Commands](docs/reference/cli.md): every command, flag and default.
+- [Configuration](docs/reference/configuration.md): `proctor.yaml`, the binding and the environment variables.
+- [Specification format](docs/reference/specifications.md): validation rules, matchers, paths, references and state checks.
+- [Drivers](docs/reference/drivers.md): each official driver and simulator, with its operations and limits.
+- [Features](docs/reference/features.md): every feature `proctor version --features` lists.
+- [Rules](docs/reference/rules.md): every rule ID a message can name, such as EXE-14, and what it refuses.
+- [Reports and exit codes](docs/reference/reports.md): exit codes, result reasons and what each JSON report holds.
+- [`proctor diff`](docs/reference/diff.md): every kind of change it lists, and which ones are weakenings.
+- [Security model](docs/security-model.md): what Proctor enforces and assumes, and what it reads, writes and sends.
+- [Architecture](docs/architecture.md): how a run flows, the packages and the repository's layout.
+- [Development](docs/development.md): working on Proctor itself: building, the self-check and releasing.
 
 ## Author
 

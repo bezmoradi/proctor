@@ -4,7 +4,7 @@ An environment whose `up` and `down` scripts use the [environment kit](../../doc
 
 | Path | Contents |
 |---|---|
-| `proctor/proctor.yaml` | The `dynamodb` and `http` drivers, and `environment` with `up`, `down`, two instances at most and `parallel_safe` |
+| `proctor/proctor.yaml` | The `dynamodb` and `http` drivers, the `http` one with `sim_target: true`, since the status service it checks is itself a sim ([Fakes standing in for the application](../../docs/reference/drivers.md#fakes-standing-in-for-the-application)), and `environment` with `up`, `down`, two instances at most and `parallel_safe` |
 | `proctor/env/up.sh` | Takes two ports of the instance, starts the emulator with `proctor_aws_up`, makes the `notes` table, starts and waits for the status service, writes the emulator's dummy keys to `PROCTOR_ENV_FILE` and the binding to the instance's folder |
 | `proctor/env/down.sh` | `proctor_stop_all` |
 | `proctor/environments/status.yaml` | The status service's one route |

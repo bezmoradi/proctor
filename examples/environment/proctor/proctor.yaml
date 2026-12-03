@@ -2,7 +2,7 @@ version: 2
 project: kit-example
 manifest: manifest.yaml
 requires:
-  features: [cleanup, dynamodb.delete, environment, environment.kit, environment.name, instance.values, run.instances]
+  features: [cleanup, dynamodb.delete, environment, environment.kit, environment.name, http.sim_target, instance.values, run.instances]
 environment:
   name: kit-example
   up: env/up.sh
@@ -16,5 +16,6 @@ drivers:
       tables: { notes: notes }
   status:
     official: http
+    policy: { sim_target: true }
 identities:
   anonymous: { type: none }

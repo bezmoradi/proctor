@@ -1,0 +1,15 @@
+{
+  "name": "proctor",
+  "description": "Proctor's Claude Code plugin",
+  "owner": {
+    "name": "Bez Moradi",
+    "url": "https://github.com/bezmoradi"
+  },
+  "plugins": [
+    {
+      "name": "proctor",
+      "source": "./plugin",
+      "description": "Teaches coding agents Proctor and warns of a weakened specification before it is pushed"
+    }
+  ]
+}

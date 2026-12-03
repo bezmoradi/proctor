@@ -49,20 +49,24 @@ var ConnectionSchema = map[string]any{
 	"properties": map[string]any{
 		"endpoint":  map[string]any{"type": "string", "pattern": `^https?://`},
 		"ca_bundle": map[string]any{"type": "string"},
+		simFileConn: simFileSchema,
 	},
 	"required":             []string{"endpoint"},
 	"additionalProperties": false,
 }
 
 type connection struct {
-	Endpoint string `json:"endpoint"`
-	CABundle string `json:"ca_bundle"`
+	Endpoint string   `json:"endpoint"`
+	CABundle string   `json:"ca_bundle"`
+	SimFile  *simFile `json:"sim_file"`
 }
 
 type Driver struct {
 	base   *url.URL
 	client *http.Client
 	open   map[string]string
+	named  string
+	want   *simFile
 }
 
 func New() *Driver {
@@ -90,14 +94,17 @@ func (d *Driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 			OpensHandle: true,
 			Credential:  protocol.CredentialNone,
 		}},
+		PolicySchema:     PolicySchema,
 		ConnectionSchema: ConnectionSchema,
 	}, nil
 }
 
 func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) error {
-	if p.Policy != nil {
-		return protocol.Lastingf(protocol.CauseInvalidRequest, "the oidcstub driver takes no policy")
+	named, err := parsePolicy(p.Policy)
+	if err != nil {
+		return err
 	}
+	d.named = named
 	if p.Connection == nil {
 		return nil
 	}
@@ -111,6 +118,10 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	if err := protocol.Decode(p.Connection, &c); err != nil {
 		return protocol.Lastingf(protocol.CauseInvalidRequest, "connection: %v", err)
 	}
+	if err := checkSimFile(named, c.SimFile); err != nil {
+		return err
+	}
+	d.want = c.SimFile
 	base, err := url.Parse(c.Endpoint)
 	switch {
 	case err != nil:
@@ -159,7 +170,18 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 }
 
 func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
-	return protocol.ProveResult{Proofs: []protocol.Proof{}}, nil
+	if d.client == nil {
+		return protocol.ProveResult{Proofs: []protocol.Proof{}}, nil
+	}
+	return proveSimFile(ctx, d.want, func(ctx context.Context) (string, map[string]string, bool, error) {
+		ctx, cancel := context.WithTimeout(ctx, CallTimeout)
+		defer cancel()
+		rs, err := d.routes(ctx)
+		if err != nil {
+			return "", nil, false, err
+		}
+		return rs.SHA256, nil, false, nil
+	})
 }
 
 type simRoutes struct {

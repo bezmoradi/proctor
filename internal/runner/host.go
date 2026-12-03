@@ -378,6 +378,7 @@ func openSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 			conns[name], secrets[name] = resolveConnection(name, b.Drivers[name], opt.LookupEnv, &probs, s)
 		}
 		addRepository(cfg, b, opt, conns, &probs)
+		addSimFiles(cfg, b, opt, conns, &probs)
 		checkBindingAppLogs(cfg, b, &probs)
 	}
 	if err := probs.err(s); err != nil {

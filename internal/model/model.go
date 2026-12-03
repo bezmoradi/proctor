@@ -40,7 +40,8 @@ type Config struct {
 	Invariants      []Step                  `yaml:"invariants"`
 	Fixtures        *Fixtures               `yaml:"fixtures"`
 
-	files ProtectedFiles
+	files    ProtectedFiles
+	simFiles map[string]SimFile
 }
 
 const InvariantsPhase = "invariants"

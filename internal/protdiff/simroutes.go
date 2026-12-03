@@ -72,6 +72,8 @@ type simRoute struct {
 	file    string
 	delay   string
 	key     string
+	ws      bool
+	answers map[string]any
 }
 
 type simFile struct {
@@ -86,12 +88,25 @@ type simFile struct {
 type simLoad struct {
 	present bool
 	shaped  bool
+	kind    string
 	file    *simFile
+	oidc    *oidcFile
 	entry   gitrepo.Entry
 }
 
-func compareSimRoutes(repo Source, bt, ht map[string]gitrepo.Entry, protected []string, bs, hs map[string]scenarioVersion, bc, hc *model.Config) ([]Weakening, []ExpectationChange, map[string]bool, error) {
-	named := stubReceivedRoutes(bs, hs, bc, hc)
+func (l simLoad) parsed() bool { return l.file != nil || l.oidc != nil }
+
+func compareSimRoutes(repo Source, root string, bt, ht map[string]gitrepo.Entry, protected []string, bs, hs map[string]scenarioVersion, bc, hc *model.Config) ([]Weakening, []ExpectationChange, map[string]bool, error) {
+	named := map[string]namedRoutes{
+		simKindHTTP: stubReadRoutes(officialStub, stubReceived, bs, hs, bc, hc),
+		simKindWS:   stubReadRoutes(model.OfficialWSStub, wsstubSessions, bs, hs, bc, hc),
+	}
+	apps := collectAppRequests(bs, hs, bc, hc)
+	kinds, renames := simBindings(root, bc, hc, bt, ht)
+	renamedFrom := map[string]bool{}
+	for _, b := range renames {
+		renamedFrom[b] = true
+	}
 	var ws []Weakening
 	var es []ExpectationChange
 	shaped := map[string]bool{}
@@ -99,11 +114,19 @@ func compareSimRoutes(repo Source, bt, ht map[string]gitrepo.Entry, protected []
 		if !strings.HasSuffix(p, ".yaml") && !strings.HasSuffix(p, ".yml") {
 			continue
 		}
-		b, err := loadSimFile(repo, bt, p)
+		if renamedFrom[p] {
+			shaped[p] = true
+			continue
+		}
+		bp, kind := p, kinds[p]
+		if r, ok := renames[p]; ok {
+			bp = r
+		}
+		b, err := loadSimFile(repo, bt, bp, kind)
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		h, err := loadSimFile(repo, ht, p)
+		h, err := loadSimFile(repo, ht, p, kind)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -114,24 +137,49 @@ func compareSimRoutes(repo Source, bt, ht map[string]gitrepo.Entry, protected []
 		switch {
 		case b.present && !h.present && movedAway(b.entry, bt, ht):
 		case h.present && !b.present && movedAway(h.entry, ht, bt):
-		case b.present && h.present && (b.file == nil || h.file == nil):
-			if b.entry.OID != h.entry.OID || b.entry.Mode != h.entry.Mode {
+		case b.present && h.present && (!b.parsed() || !h.parsed() || b.kind != h.kind):
+			if b.entry.OID != h.entry.OID || b.entry.Mode != h.entry.Mode || b.kind != h.kind {
 				ws = append(ws, Weakening{File: p, Kind: "not_analysed",
-					Detail: "the route file changed but one side doesn't decode as a proctor-sim-http route file, so its routes weren't compared; read the file diff"})
+					Detail: fmt.Sprintf("the %s changed but one side doesn't decode as one, so it wasn't compared; read the file diff", simKindName[orKind(h.kind, b.kind)])})
 			}
+		case b.oidc != nil || h.oidc != nil:
+			bo, ho := b.oidc, h.oidc
+			if bo == nil {
+				bo = &oidcFile{path: bp}
+			}
+			if ho == nil {
+				ho = &oidcFile{path: p}
+			}
+			w, e := compareOIDC(bo, ho)
+			if !h.present {
+				e = nil
+			}
+			if !b.present {
+				w = nil
+			}
+			ws = append(ws, w...)
+			es = append(es, e...)
 		case b.file != nil && h.file != nil:
-			w, e := compareSimFile(b.file, h.file, bt, ht, named)
+			w, e := compareSimFile(b.file, h.file, bt, ht, named[h.kind], apps)
 			ws = append(ws, w...)
 			es = append(es, e...)
 		case b.file != nil && !h.present:
-			w, _ := compareSimFile(b.file, &simFile{path: p}, bt, ht, named)
+			w, _ := compareSimFile(b.file, &simFile{path: p}, bt, ht, named[b.kind], apps)
 			ws = append(ws, w...)
 		case h.file != nil && !b.present:
-			_, e := compareSimFile(&simFile{path: p}, h.file, bt, ht, named)
+			w, e := compareSimFile(&simFile{path: p}, h.file, bt, ht, named[h.kind], apps)
+			ws = append(ws, w...)
 			es = append(es, e...)
 		}
 	}
 	return ws, es, shaped, nil
+}
+
+func orKind(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }
 
 func movedAway(e gitrepo.Entry, from, to map[string]gitrepo.Entry) bool {
@@ -143,13 +191,14 @@ func movedAway(e gitrepo.Entry, from, to map[string]gitrepo.Entry) bool {
 	return false
 }
 
-func loadSimFile(repo Source, tree map[string]gitrepo.Entry, p string) (simLoad, error) {
+func loadSimFile(repo Source, tree map[string]gitrepo.Entry, p, kind string) (simLoad, error) {
 	e, ok := tree[p]
 	if !ok {
 		return simLoad{}, nil
 	}
 	l := simLoad{present: true, entry: e}
 	if !e.Regular() {
+		l.shaped, l.kind = kind != "", kind
 		return l, nil
 	}
 	data, err := repo.Blob(e.OID)
@@ -157,12 +206,36 @@ func loadSimFile(repo Source, tree map[string]gitrepo.Entry, p string) (simLoad,
 		return l, err
 	}
 	doc, err := strictyaml.Parse(data)
-	if err != nil || !simShaped(doc) {
+	if kind == "" && err == nil {
+		switch {
+		case simShaped(doc):
+			kind = simKindHTTP
+		case wsShaped(doc):
+			kind = simKindWS
+		case oidcShaped(doc):
+			kind = simKindOIDC
+		}
+	}
+	if kind == "" {
 		return l, nil
 	}
-	l.shaped = true
-	if f, err := parseSimFile(p, doc); err == nil {
-		l.file = f
+	l.shaped, l.kind = true, kind
+	if err != nil {
+		return l, nil
+	}
+	switch {
+	case kind == simKindHTTP && simShaped(doc):
+		if f, err := parseSimFile(p, doc); err == nil {
+			l.file = f
+		}
+	case kind == simKindWS && wsShaped(doc):
+		if f, err := parseWSFile(p, doc); err == nil {
+			l.file = f
+		}
+	case kind == simKindOIDC && oidcShaped(doc):
+		if f, err := parseOIDCFile(p, doc); err == nil {
+			l.oidc = f
+		}
 	}
 	return l, nil
 }
@@ -493,6 +566,13 @@ func (r *simRoute) parseRespond(n *yaml.Node) error {
 	return nil
 }
 
+func (r *simRoute) what() string {
+	if r.ws {
+		return "WebSocket " + r.path
+	}
+	return r.method + " " + r.path
+}
+
 func (r *simRoute) matchText() string {
 	var conds []string
 	if r.host != nil {
@@ -506,23 +586,28 @@ func (r *simRoute) matchText() string {
 	if r.hasBody {
 		conds = append(conds, "body "+canonical(r.body))
 	}
-	text := r.method + " " + r.path
+	text := r.what()
 	if len(conds) > 0 {
 		text += " with " + strings.Join(conds, ", ")
 	}
 	return text
 }
 
-type namedRoutes map[string][]string
+const wsstubSessions = "sessions"
 
-func stubReceivedRoutes(bs, hs map[string]scenarioVersion, bc, hc *model.Config) namedRoutes {
+type namedRoutes struct {
+	label  string
+	places map[string][]string
+}
+
+func stubReadRoutes(official, read string, bs, hs map[string]scenarioVersion, bc, hc *model.Config) namedRoutes {
 	stubs := map[string]bool{}
 	for _, c := range []*model.Config{bc, hc} {
 		if c == nil {
 			continue
 		}
 		for name, d := range c.Drivers {
-			if d.Official == officialStub && d.Program == "" {
+			if d.Official == official && d.Program == "" {
 				stubs[name] = true
 			}
 		}
@@ -537,7 +622,7 @@ func stubReceivedRoutes(bs, hs map[string]scenarioVersion, bc, hc *model.Config)
 			for _, st := range append(append(append(append([]model.Step(nil), sc.Setup...), sc.Steps...), sc.Cleanup...), sc.Teardown...) {
 				driver, op, ok := strings.Cut(st.Do, ".")
 				with, isMap := st.With.(map[string]any)
-				if !ok || op != stubReceived || !stubs[driver] || !isMap {
+				if !ok || op != read || !stubs[driver] || !isMap {
 					continue
 				}
 				route, isText := with["route"].(string)
@@ -551,22 +636,22 @@ func stubReceivedRoutes(bs, hs map[string]scenarioVersion, bc, hc *model.Config)
 			}
 		}
 	}
-	out := namedRoutes{}
+	out := namedRoutes{label: official + "." + read, places: map[string][]string{}}
 	for route, places := range seen {
-		out[route] = sortedKeys(places)
+		out.places[route] = sortedKeys(places)
 	}
 	return out
 }
 
 func (n namedRoutes) note(id string) string {
-	places := n[id]
+	places := n.places[id]
 	switch {
 	case len(places) == 0:
 		return ""
 	case len(places) > shownPlaces:
-		return fmt.Sprintf("; stub.received reads it in %s and %d more", strings.Join(places[:shownPlaces], ", "), len(places)-shownPlaces)
+		return fmt.Sprintf("; %s reads it in %s and %d more", n.label, strings.Join(places[:shownPlaces], ", "), len(places)-shownPlaces)
 	}
-	return "; stub.received reads it in " + strings.Join(places, ", ")
+	return "; " + n.label + " reads it in " + strings.Join(places, ", ")
 }
 
 type simWeakening struct {
@@ -575,7 +660,7 @@ type simWeakening struct {
 	order int
 }
 
-func compareSimFile(b, h *simFile, bt, ht map[string]gitrepo.Entry, named namedRoutes) ([]Weakening, []ExpectationChange) {
+func compareSimFile(b, h *simFile, bt, ht map[string]gitrepo.Entry, named namedRoutes, apps appRequests) ([]Weakening, []ExpectationChange) {
 	file := h.path
 	if file == "" {
 		file = b.path
@@ -583,7 +668,7 @@ func compareSimFile(b, h *simFile, bt, ht map[string]gitrepo.Entry, named namedR
 	var found []simWeakening
 	var es []ExpectationChange
 	weaken := func(r *simRoute, kind, detail string, changes []string) {
-		_, isNamed := named[r.id]
+		_, isNamed := named.places[r.id]
 		found = append(found, simWeakening{w: Weakening{File: file, Route: r.id, Kind: kind, Detail: detail + named.note(r.id), Changes: changes}, named: isNamed, order: r.index})
 	}
 	change := func(id, what, from, to string) {
@@ -598,10 +683,10 @@ func compareSimFile(b, h *simFile, bt, ht map[string]gitrepo.Entry, named namedR
 		hr := pairs[br]
 		switch {
 		case hr == nil && len(h.routes) == 0:
-			weaken(br, "sim_route_removed", fmt.Sprintf("the route file was removed with route %s (%s), so a sim that served it no longer answers that request", br.id, br.method+" "+br.path), nil)
+			weaken(br, "sim_route_removed", fmt.Sprintf("the route file was removed with route %s (%s), so a sim that served it no longer answers that request", br.id, br.what()), nil)
 			continue
 		case hr == nil:
-			weaken(br, "sim_route_removed", fmt.Sprintf("route %s (%s) was removed, so a request it answered now gets a later route's answer or 404", br.id, br.method+" "+br.path), nil)
+			weaken(br, "sim_route_removed", fmt.Sprintf("route %s (%s) was removed, so a request it answered now gets a later route's answer or 404", br.id, br.what()), nil)
 			continue
 		}
 		if hr.id != br.id {
@@ -618,6 +703,15 @@ func compareSimFile(b, h *simFile, bt, ht map[string]gitrepo.Entry, named namedR
 	}
 	for i, x := range h.routes {
 		bx := headOf[x]
+		if bx == nil || bx.key != x.key || len(answerChanges(b.path, h.path, bx, x, bt, ht)) > 0 {
+			if hits := apps.answeredBy(x); hits != "" {
+				what := "added"
+				if bx != nil {
+					what = "changed"
+				}
+				weaken(x, "sim_route_answers_app", fmt.Sprintf("%s route %s (%s) could answer what a step sends to the application: %s; a sim stands in for a service the application calls, never for the application, so check that nothing points the application's driver at this sim", what, x.id, x.matchText(), hits), nil)
+			}
+		}
 		var shadowed []string
 		for _, y := range h.routes[i+1:] {
 			by := headOf[y]
@@ -676,7 +770,7 @@ func compareSimFile(b, h *simFile, bt, ht map[string]gitrepo.Entry, named namedR
 		}
 	}
 	if len(hidden) > 0 {
-		ws = append(ws, Weakening{File: file, Kind: "sim_redact_widened", Detail: "the sim now hides more of what the application sends, so a claim on stub.received such as none, excludes or differs may pass only because it sees [redacted]", Changes: hidden})
+		ws = append(ws, Weakening{File: file, Kind: "sim_redact_widened", Detail: "the sim now hides more of what the application sends, so a claim on " + named.label + " such as none, excludes or differs may pass only because it sees [redacted]", Changes: hidden})
 	}
 	return ws, es
 }
@@ -883,6 +977,9 @@ func bodiesConflict(a, b any) bool {
 }
 
 func answerChanges(bFile, hFile string, b, h *simRoute, bt, ht map[string]gitrepo.Entry) []string {
+	if b.ws || h.ws {
+		return wsAnswerChanges(b, h)
+	}
 	var out []string
 	if b.status != h.status {
 		out = append(out, fmt.Sprintf("status: %d -> %d", b.status, h.status))

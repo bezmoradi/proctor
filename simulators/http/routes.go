@@ -119,26 +119,27 @@ type valueMatch struct {
 }
 
 type Route struct {
-	ID      string
-	Method  string
-	Path    string
-	segs    []segment
-	params  map[string]bool
-	host    *valueMatch
-	query   []valueMatch
-	headers []valueMatch
-	form    []valueMatch
-	body    any
-	hasBody bool
-	status  int
-	header  [][2]string
-	json    any
-	hasJSON bool
-	text    string
-	hasText bool
-	file    []byte
-	hasFile bool
-	delay   time.Duration
+	ID       string
+	Method   string
+	Path     string
+	segs     []segment
+	params   map[string]bool
+	host     *valueMatch
+	query    []valueMatch
+	headers  []valueMatch
+	form     []valueMatch
+	body     any
+	hasBody  bool
+	status   int
+	header   [][2]string
+	json     any
+	hasJSON  bool
+	text     string
+	hasText  bool
+	file     []byte
+	fileName string
+	hasFile  bool
+	delay    time.Duration
 }
 
 type InterceptHost struct {
@@ -153,6 +154,7 @@ func (h InterceptHost) String() string {
 type Routes struct {
 	Path          string
 	SHA256        string
+	Files         map[string]string
 	List          []*Route
 	Intercept     []InterceptHost
 	byID          map[string]*Route
@@ -201,6 +203,13 @@ func Load(path string) (*Routes, error) {
 	rs := &Routes{Path: path, SHA256: hex.EncodeToString(sum[:]), byID: map[string]*Route{}}
 	if err := rs.build(&spec, doc, filepath.Dir(path)); err != nil {
 		return nil, err
+	}
+	rs.Files = map[string]string{}
+	for _, r := range rs.List {
+		if r.hasFile {
+			fs := sha256.Sum256(r.file)
+			rs.Files[r.fileName] = hex.EncodeToString(fs[:])
+		}
 	}
 	return rs, nil
 }
@@ -689,7 +698,7 @@ func (r *Route) buildRespond(s *respondSpec, n, routeNode *yaml.Node, dir string
 		if err != nil {
 			return errAt(fn, "route %s: file %s: %v", r.ID, s.File, err)
 		}
-		r.file, r.hasFile = b, true
+		r.file, r.fileName, r.hasFile = b, s.File, true
 	}
 	if s.Delay != "" {
 		d, err := time.ParseDuration(s.Delay)

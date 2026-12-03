@@ -532,7 +532,7 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request) {
 		for _, rt := range s.routes.List {
 			list = append(list, routeInfo{ID: rt.ID, Path: rt.Path})
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"sim": SimName, "version": s.version, "sha256": s.routes.SHA256, "routes": list})
+		writeJSON(w, http.StatusOK, map[string]any{"sim": SimName, "version": s.version, "sha256": s.routes.SHA256, "routes": list, "forwarded": forwarded(r)})
 	case p == SessionsPath:
 		if !read {
 			notAllowed(w, "GET, HEAD")
@@ -622,4 +622,13 @@ func (s *Server) addScript(w http.ResponseWriter, r *http.Request) {
 	info := sc.info()
 	s.logf("script %s set on %s until %s", sc.ID, route, info.ExpiresAt)
 	writeJSON(w, http.StatusCreated, map[string]any{"id": sc.ID, "route": route, "expires_at": info.ExpiresAt, "last_seq": s.journal.last()})
+}
+
+func forwarded(r *http.Request) bool {
+	for _, h := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "Via"} {
+		if r.Header.Get(h) != "" {
+			return true
+		}
+	}
+	return false
 }

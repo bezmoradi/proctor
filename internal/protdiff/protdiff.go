@@ -129,24 +129,29 @@ func BaseForTestMerge(repo *gitrepo.Repo, merge, prHead string) (string, error) 
 }
 
 func CheckMergeBase(repo *gitrepo.Repo, base, head string) error {
+	_, err := MergeBase(repo, base, head)
+	return err
+}
+
+func MergeBase(repo *gitrepo.Repo, base, head string) (string, error) {
 	b, err := repo.ResolveCommit(base)
 	if err != nil {
-		return err
+		return "", err
 	}
 	h, err := repo.ResolveCommit(head)
 	if err != nil {
-		return err
+		return "", err
 	}
 	bases, err := repo.MergeBases(b, h)
 	switch {
 	case err != nil:
-		return err
+		return "", err
 	case len(bases) == 0:
-		return fmt.Errorf("base %s and head %s have no merge base (unrelated histories, or a shallow clone without their common history), so the base can't be confirmed", b, h)
+		return "", fmt.Errorf("base %s and head %s have no merge base (unrelated histories, or a shallow clone without their common history), so the base can't be confirmed", b, h)
 	case len(bases) > 1:
-		return fmt.Errorf("base %s and head %s have %d merge bases (%s), so the base for change detection isn't unique; merge the base branch into the head, or test GitHub's test merge with --pr-head", b, h, len(bases), strings.Join(bases, ", "))
+		return "", fmt.Errorf("base %s and head %s have %d merge bases (%s), so the base for change detection isn't unique; merge the base branch into the head, or test GitHub's test merge with --pr-head", b, h, len(bases), strings.Join(bases, ", "))
 	}
-	return nil
+	return bases[0], nil
 }
 
 func Compute(repo Source, base, head, configPath string) (*Result, error) {
@@ -353,7 +358,7 @@ func Compute(repo Source, base, head, configPath string) (*Result, error) {
 				Detail: "the scenario changed but one side doesn't decode as a specification; read the file diff"})
 		}
 	}
-	simWs, simEs, routeFiles, err := compareSimRoutes(repo, bt, ht, protected, bs, hs, bc, hc)
+	simWs, simEs, routeFiles, err := compareSimRoutes(repo, root, bt, ht, protected, bs, hs, bc, hc)
 	if err != nil {
 		return nil, err
 	}
@@ -370,6 +375,9 @@ func Compute(repo Source, base, head, configPath string) (*Result, error) {
 		return nil, err
 	}
 	res.Expectations = append(res.Expectations, approved...)
+	if err := compareTampering(repo, configPath, protected, bFound, tamperSide{tree: bt, cfg: bc, scenario: bs}, tamperSide{tree: ht, cfg: hc, scenario: hs}, res); err != nil {
+		return nil, err
+	}
 	return res, nil
 }
 
@@ -581,6 +589,21 @@ func compareDrivers(b, h *model.Config) ([]Weakening, []DriverChange) {
 			continue
 		}
 		nb, nh := bp, hp
+		if bound, boundChanges, wasRest, nowRest, ok := simFileBound(name, bd.Official, hd.Official, nb, nh); ok {
+			out = append(out, bound...)
+			added = append(added, boundChanges...)
+			if canonical(wasRest) == canonical(nowRest) {
+				continue
+			}
+			nb, nh = wasRest, nowRest
+		}
+		if allowed, wasRest, nowRest, ok := simTargetAllowed(name, bd.Official, hd.Official, nb, nh); ok {
+			out = append(out, allowed...)
+			if canonical(wasRest) == canonical(nowRest) {
+				continue
+			}
+			nb, nh = wasRest, nowRest
+		}
 		if opened, wasRest, nowRest, ok := networkAllowed(name, bd.Official, hd.Official, nb, nh); ok {
 			out = append(out, opened...)
 			if canonical(wasRest) == canonical(nowRest) {
@@ -601,7 +624,7 @@ func compareDrivers(b, h *model.Config) ([]Weakening, []DriverChange) {
 				continue
 			}
 		}
-		if gained, declared, ok := httpPolicyGained(name, bd.Official, hd.Official, bp, hp); ok {
+		if gained, declared, ok := httpPolicyGained(name, bd.Official, hd.Official, nb, nh); ok {
 			out = append(out, gained...)
 			added = append(added, declared...)
 			continue
@@ -628,7 +651,9 @@ func compareDrivers(b, h *model.Config) ([]Weakening, []DriverChange) {
 		}
 		added = append(added, DriverChange{Driver: name, Kind: "driver_added",
 			Detail: fmt.Sprintf("%s with policy %s%s; its steps may touch what this policy allows", origin, canonical(hp), from)})
-		if gained, declared, ok := httpPolicyGained(name, officialHTTP, hd.Official, nil, hp); ok {
+		out = append(out, addedSimTarget(name, hd, hp)...)
+		_, hpRest, _ := stripKey(hp, model.SimTargetKey)
+		if gained, declared, ok := httpPolicyGained(name, officialHTTP, hd.Official, nil, hpRest); ok {
 			out = append(out, gained...)
 			added = append(added, declared...)
 		}

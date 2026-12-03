@@ -17,6 +17,7 @@ Each topic has one page. Guides say how to do a task; reference pages list every
 - [Parallel instances](guides/parallel-instances.md): let `proctor run` start the environment, split a run across several copies of it at once, and keep files together or on every copy.
 - [Mutation testing](guides/mutation-testing.md): check that the specifications catch defects you declare, generate candidate mutants, and read the HTML report.
 - [Repository drivers](guides/repository-drivers.md): keep your own driver in the repository, pinned by checksum.
+- [Coding agents](guides/agents.md): warn an agent or a developer of a weakening before it is pushed, with the Claude Code plugin, a Git hook or any agent's hook, and teach agents Proctor with the plugin's skill.
 
 ## Run it in CI
 

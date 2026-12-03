@@ -326,7 +326,7 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request) {
 			notAllowed(w, "GET, HEAD")
 			return
 		}
-		s.listRoutes(w)
+		s.listRoutes(w, forwarded(r))
 	case p == ReceivedPath:
 		if !read {
 			notAllowed(w, "GET, HEAD")
@@ -375,7 +375,7 @@ type routeInfo struct {
 	Path    string   `json:"path"`
 }
 
-func (s *Server) listRoutes(w http.ResponseWriter) {
+func (s *Server) listRoutes(w http.ResponseWriter, fwd bool) {
 	list := make([]routeInfo, 0, len(Endpoints))
 	for _, e := range Endpoints {
 		list = append(list, routeInfo{ID: e.ID, Methods: e.Methods, Path: s.issuerPath + e.Path})
@@ -388,7 +388,7 @@ func (s *Server) listRoutes(w http.ResponseWriter) {
 	for _, u := range s.config.Users {
 		users = append(users, u.ID)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"sim": SimName, "version": s.version, "sha256": s.config.SHA256, "issuer": s.Issuer, "kid": s.signer.Kid, "routes": list, "clients": clients, "users": users})
+	writeJSON(w, http.StatusOK, map[string]any{"sim": SimName, "version": s.version, "sha256": s.config.SHA256, "issuer": s.Issuer, "kid": s.signer.Kid, "routes": list, "clients": clients, "users": users, "forwarded": fwd})
 }
 
 func (s *Server) received(w http.ResponseWriter, r *http.Request) {
@@ -459,4 +459,13 @@ func (s *Server) serve(id string, x *exchange) {
 	case EndpointEndSession:
 		s.endSession(x)
 	}
+}
+
+func forwarded(r *http.Request) bool {
+	for _, h := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "Via"} {
+		if r.Header.Get(h) != "" {
+			return true
+		}
+	}
+	return false
 }

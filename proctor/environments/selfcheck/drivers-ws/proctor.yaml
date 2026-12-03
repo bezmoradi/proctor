@@ -4,10 +4,12 @@ manifest: manifest.yaml
 drivers:
   app:
     official: ws
+    policy: { sim_target: true }
   stream:
     official: wsstub
   secure:
     official: ws
+    policy: { sim_target: true }
   securestream:
     official: wsstub
   sim:

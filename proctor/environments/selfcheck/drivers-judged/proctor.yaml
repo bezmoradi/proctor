@@ -5,6 +5,7 @@ secrets: [leak]
 drivers:
   app:
     official: http
+    policy: { sim_target: true }
   otlp:
     official: http
   otel:

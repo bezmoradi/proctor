@@ -186,6 +186,8 @@ Each driver checks its own steps, policy and binding during `validate` and befor
 | OTEL-01 | An `otel.*` read without `trace_id` or a filter that holds `${run.id}` or a saved value | 3 |
 | REDIS-01 to REDIS-04 | A bad `key`, `match`, `channels`, `patterns` or `text_contains`, a `redis.keys` match without `${run.id}` or a saved value, a key or channel outside the policy or a policy pattern no step uses, and a bad binding | 3 |
 | REDIS-05 | The check that the Redis user can't write or publish, and reaches only the policy's keys and channels; `unproven` lets the run go ahead, and an error stops it | 4 |
+| SIM-01 | A stub or wsstub policy's `routes`, or an oidcstub policy's `config`, that isn't a clean path relative to `proctor/` written out, or names a file that isn't there, and for a stub a route's `file` that isn't there beside it; a binding that sets `sim_file`, which Proctor sets (3); a sim that serves another file than the one the policy names, or a stub's sim whose answer files differ from the ones beside it, which fails `proof sim_file` and stops the run (4) ([The file a sim serves](drivers.md#the-file-a-sim-serves)) | 3 or 4 |
+| SIM-02 | An http, mcp, browser or ws driver whose `base_url`'s origin answers `GET /__proctor/routes` as a Proctor sim without `sim_target: true` in its policy, which fails `proof not_a_sim` and stops the run, and `sim_target: true` in an authoritative run ([Fakes standing in for the application](drivers.md#fakes-standing-in-for-the-application)) | 4 |
 | SQS-01 to SQS-03 | A queue that isn't a policy alias, a bad `max`, and a bad `peek_hold` | 3 |
 | SQS-04 | A peek on a queue with a redrive policy | Step |
 | STUB-01 | A wrong combination of `stub.fail`'s arguments | 3 |

@@ -311,7 +311,7 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request) {
 			notAllowed(w, "GET, HEAD")
 			return
 		}
-		s.listRoutes(w)
+		s.listRoutes(w, forwarded(r))
 	case p == ReceivedPath:
 		if !read {
 			notAllowed(w, "GET, HEAD")
@@ -359,7 +359,7 @@ type routeInfo struct {
 	Path   string `json:"path"`
 }
 
-func (s *Server) listRoutes(w http.ResponseWriter) {
+func (s *Server) listRoutes(w http.ResponseWriter, fwd bool) {
 	list := make([]routeInfo, 0, len(s.routes.List))
 	for _, r := range s.routes.List {
 		list = append(list, routeInfo{ID: r.ID, Method: r.Method, Path: r.Path})
@@ -368,7 +368,7 @@ func (s *Server) listRoutes(w http.ResponseWriter) {
 	for _, h := range s.routes.Intercept {
 		intercept = append(intercept, h.String())
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"sim": SimName, "version": s.version, "sha256": s.routes.SHA256, "routes": list, "intercept": intercept})
+	writeJSON(w, http.StatusOK, map[string]any{"sim": SimName, "version": s.version, "sha256": s.routes.SHA256, "files": s.routes.Files, "routes": list, "intercept": intercept, "forwarded": fwd})
 }
 
 func (s *Server) received(w http.ResponseWriter, r *http.Request) {
@@ -429,4 +429,13 @@ func (s *Server) addFault(w http.ResponseWriter, r *http.Request) {
 	info := f.info()
 	s.logf("fault %s set on %s (%s, until %s)", f.ID, spec.Route, f.describe(), info.ExpiresAt)
 	writeJSON(w, http.StatusCreated, map[string]any{"id": f.ID, "route": spec.Route, "expires_at": info.ExpiresAt, "last_seq": s.journal.last()})
+}
+
+func forwarded(r *http.Request) bool {
+	for _, h := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "Via"} {
+		if r.Header.Get(h) != "" {
+			return true
+		}
+	}
+	return false
 }

@@ -423,6 +423,10 @@ scenarios:
             $.stdout_json.diff.weakenings[3].mutant: M-01
             $.stdout_json.diff.weakenings[4].kind: coverage_dropped
             $.stdout_json.diff.weakenings[5].kind: approved_log_dropped
+            $.stdout_json.diff.weakenings[6].kind: environment_script_changed
+            $.stdout_json.diff.weakenings[6].file: proctor/env/up.sh
+            $.stdout_json.diff.weakenings[7].kind: protection_narrowed
+            $.stdout_json.diff.weakenings[7].changes: [extra/x.txt]
             $.stdout_json.diff.files:
               - { change: modified, path: extra/x.txt }
               - { change: removed, path: proctor/dimensions.yaml, old_mode: "100644" }
@@ -432,7 +436,7 @@ scenarios:
               - { change: modified, path: proctor/proctor.yaml }
           contains:
             $.stdout_json.diff.weakenings[4].detail: dimensions was removed
-          length: { $.stdout_json.diff.weakenings: 6 }
+          length: { $.stdout_json.diff.weakenings: 8 }
 
   - id: DIF-005
     name: proctor diff lists a configuration, mutants file or dimensions file it can't decode as not_analysed, an added identity check with the driver changes, and a specification that stops parsing as unparsed, its scenarios removed

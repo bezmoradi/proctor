@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
 var Version = "0.0.0-dev"
@@ -133,6 +134,7 @@ type connection struct {
 
 type Driver struct {
 	configured bool
+	simTarget  bool
 	base       *url.URL
 	origin     string
 	readyPath  string
@@ -184,15 +186,20 @@ func (d *Driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 				Credential:  protocol.CredentialNone,
 			},
 		},
-		PolicySchema:     nil,
+		PolicySchema:     PolicySchema,
 		ConnectionSchema: ConnectionSchema,
 	}, nil
 }
 
 func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) error {
-	if p.Policy != nil {
-		return protocol.Lastingf(protocol.CauseInvalidRequest, "the ws driver takes no policy")
+	if msgs := schema.Check(PolicySchema, p.Policy); p.Policy != nil && len(msgs) > 0 {
+		return protocol.Lastingf(protocol.CauseInvalidRequest, "policy: %s; the ws driver's policy has only %s", strings.Join(msgs, "; "), simTargetKey)
 	}
+	simTarget, err := parseSimTarget(p.Policy)
+	if err != nil {
+		return protocol.Lastingf(protocol.CauseInvalidRequest, "%v", err)
+	}
+	d.simTarget = simTarget
 	if p.Connection == nil {
 		return nil
 	}
@@ -258,8 +265,19 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	return nil
 }
 
+var PolicySchema = map[string]any{
+	"type": []string{"object", "null"},
+	"properties": map[string]any{
+		simTargetKey: map[string]any{"type": "boolean"},
+	},
+	"additionalProperties": false,
+}
+
 func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
-	return protocol.ProveResult{Proofs: []protocol.Proof{}}, nil
+	if !d.configured {
+		return protocol.ProveResult{Proofs: []protocol.Proof{}}, nil
+	}
+	return protocol.ProveResult{Proofs: []protocol.Proof{probeSim(ctx, d.client, d.base, "", d.simTarget)}}, nil
 }
 
 func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {

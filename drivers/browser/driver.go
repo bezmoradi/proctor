@@ -309,7 +309,8 @@ var PageFactSchema = map[string]any{
 var PolicySchema = map[string]any{
 	"type": []string{"object", "null"},
 	"properties": map[string]any{
-		"origins": map[string]any{"type": "array", "items": map[string]any{"type": "string", "pattern": `^https?://[^/?#\s]+/?$`}},
+		"origins":    map[string]any{"type": "array", "items": map[string]any{"type": "string", "pattern": `^https?://[^/?#\s]+/?$`}},
+		simTargetKey: map[string]any{"type": "boolean"},
 	},
 	"additionalProperties": false,
 }
@@ -327,7 +328,8 @@ var ConnectionSchema = map[string]any{
 }
 
 type policy struct {
-	Origins []string `json:"origins"`
+	Origins   []string `json:"origins"`
+	SimTarget bool     `json:"sim_target"`
 }
 
 type connection struct {
@@ -339,6 +341,7 @@ type connection struct {
 
 type Driver struct {
 	configured bool
+	simTarget  bool
 	base       *url.URL
 	baseOrigin string
 	allowed    map[string]bool
@@ -459,6 +462,9 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	}
 	var msgs []string
 	bad := func(format string, args ...any) { msgs = append(msgs, fmt.Sprintf(format, args...)) }
+	if _, err := parseSimTarget(p.Policy); err != nil {
+		bad("%v", err)
+	}
 	allowed := map[string]bool{}
 	var hosts []string
 	for i, o := range pol.Origins {
@@ -532,12 +538,16 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	d.engine = newEngine(d)
+	d.simTarget = pol.SimTarget
 	d.configured = true
 	return nil
 }
 
 func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
-	return protocol.ProveResult{Proofs: []protocol.Proof{}}, nil
+	if !d.configured {
+		return protocol.ProveResult{Proofs: []protocol.Proof{}}, nil
+	}
+	return protocol.ProveResult{Proofs: []protocol.Proof{probeSim(ctx, d.client, d.base, "", d.simTarget)}}, nil
 }
 
 func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {

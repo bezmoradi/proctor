@@ -17,6 +17,8 @@ type diffOptions struct {
 	base, head, prHead string
 	baseDir, headDir   string
 	kind, kindSource   string
+	workingTree, brief bool
+	failOnWeakening    bool
 	set                func(name string) bool
 }
 
@@ -24,11 +26,12 @@ func newDiffCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o diffOptions
 	cmd := &cobra.Command{
 		Use:   "diff",
-		Short: "List every changed protected file and scenario between two commits or two folders, weakenings first",
+		Short: "List every changed protected file and scenario between two commits, two folders, or the base and the working tree, weakenings first",
 		Example: `  proctor diff --base main --head HEAD
   proctor diff --head "$TEST_MERGE" --pr-head "$PR_HEAD" --json
   proctor diff --base main --head HEAD --change-kind fix
-  proctor diff --base-dir /tmp/before --head-dir /tmp/after`,
+  proctor diff --base-dir /tmp/before --head-dir /tmp/after
+  proctor diff --base origin/main --working-tree --brief`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.set = cmd.Flags().Changed
@@ -41,6 +44,9 @@ func newDiffCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd.Flags().StringVar(&o.prHead, "pr-head", "", "pull request head; makes --head a test merge whose first parent is the base")
 	cmd.Flags().StringVar(&o.baseDir, "base-dir", "", "compare two folders instead of two commits: the folder holding the base's files, read without Git")
 	cmd.Flags().StringVar(&o.headDir, "head-dir", "", "the folder holding the head's files, given with --base-dir")
+	cmd.Flags().BoolVar(&o.workingTree, "working-tree", false, "compare the merge base of --base and HEAD with the working tree: uncommitted changes and untracked files that Git doesn't ignore")
+	cmd.Flags().BoolVar(&o.brief, "brief", false, "print one PROCTOR WEAKENING line per weakening and a count line, or nothing when no protected file changed; for hooks")
+	cmd.Flags().BoolVar(&o.failOnWeakening, "fail-on-weakening", false, "exit 1 when the comparison finds a weakening")
 	addChangeKind(cmd, &o.kind, &o.kindSource)
 	return cmd
 }
@@ -48,9 +54,14 @@ func newDiffCmd(stdout, stderr io.Writer) *cobra.Command {
 func diff(o diffOptions, stdout, stderr io.Writer) int {
 	c, base, head, prHead := o.common, o.base, o.head, o.prHead
 	folders := o.baseDir != "" || o.headDir != ""
-	if folders && (o.baseDir == "" || o.headDir == "" || head != "" || base != "" || prHead != "") ||
-		!folders && (head == "" || (base == "") == (prHead == "")) {
-		fmt.Fprintln(stderr, "proctor diff: give --head and exactly one of --base or --pr-head, or --base-dir and --head-dir without them")
+	if folders && (o.baseDir == "" || o.headDir == "" || head != "" || base != "" || prHead != "" || o.workingTree) ||
+		o.workingTree && (base == "" || head != "" || prHead != "") ||
+		!folders && !o.workingTree && (head == "" || (base == "") == (prHead == "")) {
+		fmt.Fprintln(stderr, "proctor diff: give --head and exactly one of --base or --pr-head, or --base-dir and --head-dir without them, or --base and --working-tree without the others")
+		return exitInvalid
+	}
+	if o.brief && c.json {
+		fmt.Fprintln(stderr, "proctor diff: --brief and --json are two output forms; give one")
 		return exitInvalid
 	}
 	kind, err := protdiff.ParseKind(o.kind, o.set("change-kind"), o.kindSource, o.set("change-kind-source"))
@@ -74,15 +85,26 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "proctor: %s\n", safe(err.Error()))
 			return exitInvalid
 		}
-		if prHead != "" {
+		switch {
+		case o.workingTree:
+			if base, err = protdiff.MergeBase(repo, base, "HEAD"); err != nil {
+				return diffBaseError(stdout, stderr, c.json, err)
+			}
+			head = protdiff.WorkingTree
+		case prHead != "":
 			base, err = protdiff.BaseForTestMerge(repo, head, prHead)
 			if err != nil {
 				return diffError(stdout, stderr, c.json, err)
 			}
-		} else if err := protdiff.CheckMergeBase(repo, base, head); err != nil {
-			return diffBaseError(stdout, stderr, c.json, err)
+		default:
+			if err := protdiff.CheckMergeBase(repo, base, head); err != nil {
+				return diffBaseError(stdout, stderr, c.json, err)
+			}
 		}
 		src = repo
+		if o.workingTree {
+			src = protdiff.NewWorktree(repo, c.config)
+		}
 	}
 	res, err := protdiff.Compute(src, base, head, c.config)
 	if err != nil {
@@ -92,8 +114,11 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 		return diffError(stdout, stderr, c.json, err)
 	}
 	code := exitOK
-	if len(kind.Mismatches) > 0 {
+	switch {
+	case len(kind.Mismatches) > 0:
 		code = exitIntegrity
+	case o.failOnWeakening && len(res.Weakenings) > 0:
+		code = exitFailed
 	}
 	if c.json {
 		enc := json.NewEncoder(stdout)
@@ -101,10 +126,14 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 		_ = enc.Encode(map[string]any{"result": resultName(code), "exit_code": code, "protected_changes": res.Count(), "weakenings": len(res.Weakenings), "change_kind": kind, "diff": res})
 		return code
 	}
+	if o.brief {
+		writeBrief(stdout, res, kind, c.config, o)
+		return code
+	}
 	fmt.Fprintf(stdout, "PROCTOR DIFF\n\nBase: %s\nHead: %s\nChange kind: %s\n\n", safe(res.Base), safe(res.Head), changeKindLine(kind))
 	if res.Count() == 0 {
 		fmt.Fprintln(stdout, "Protected changes against base: none")
-		return exitOK
+		return code
 	}
 	if len(res.Weakenings) > 0 {
 		fmt.Fprintln(stdout, "Weakenings (review these first):")
@@ -180,6 +209,46 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "\nProtected changes against base: %d (approval required)\n", res.Count())
 	writeKindMismatches(stdout, kind)
 	return code
+}
+
+const briefDetailLimit = 160
+
+func writeBrief(w io.Writer, res *protdiff.Result, kind *protdiff.KindCheck, config string, o diffOptions) {
+	if res.Count() == 0 && len(kind.Mismatches) == 0 {
+		return
+	}
+	for _, wk := range res.Weakenings {
+		line := "PROCTOR WEAKENING: " + wk.Place(config) + ": " + wk.Kind
+		if wk.AssertionsLost > 0 {
+			line += fmt.Sprintf(" (%d assertion(s) lost)", wk.AssertionsLost)
+		}
+		detail := []rune(strings.TrimRight(wk.Detail, ". "))
+		if len(detail) > briefDetailLimit {
+			detail = append(detail[:briefDetailLimit], []rune("…")...)
+		}
+		line += ": " + string(detail) + ". Restore it, or say why in the pull request: a code owner must approve it."
+		fmt.Fprintln(w, safe(line))
+	}
+	for _, m := range kind.Mismatches {
+		fmt.Fprintln(w, safe(fmt.Sprintf("PROCTOR CHANGE KIND: %s: %s (CHG-02)", m.Place, m.Reason)))
+	}
+	var where string
+	switch {
+	case o.workingTree:
+		where = fmt.Sprintf("in the working tree since %s (merge base %s)", o.base, shortID(res.Base))
+	case o.baseDir != "":
+		where = fmt.Sprintf("in %s against %s", res.Head, res.Base)
+	default:
+		where = fmt.Sprintf("in %s against %s", shortID(res.Head), shortID(res.Base))
+	}
+	fmt.Fprintln(w, safe(fmt.Sprintf("PROCTOR: %d weakening(s), %d changed action(s) or expectation(s), %d added step(s), %d protected file(s) changed %s; a code owner must approve each, and proctor diff without --brief lists every change.", len(res.Weakenings), len(res.Expectations), len(res.Added), res.Count(), where)))
+}
+
+func shortID(oid string) string {
+	if len(oid) > 12 {
+		return oid[:12]
+	}
+	return oid
 }
 
 func addChangeKind(cmd *cobra.Command, kind, source *string) {

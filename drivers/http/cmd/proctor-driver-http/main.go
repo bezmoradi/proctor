@@ -344,7 +344,10 @@ func (d *driver) PolicyEntries() []protocol.PolicyEntry {
 }
 
 func (d *driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
-	return protocol.ProveResult{Proofs: []protocol.Proof{}}, nil
+	if d.client == nil {
+		return protocol.ProveResult{Proofs: []protocol.Proof{}}, nil
+	}
+	return protocol.ProveResult{Proofs: []protocol.Proof{probeSim(ctx, d.client, d.base, d.userAgent, d.policy.simTarget)}}, nil
 }
 
 func (d *driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {

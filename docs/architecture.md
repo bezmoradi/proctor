@@ -59,3 +59,4 @@ With `environment` and no `--binding`, `commands` runs the environment's scripts
 | `examples/github/verify/` | An example disposable environment for the workflow, copied to `proctor/verify/` |
 | `examples/sample/` | A sample users API and its `proctor/` folder, with the `kafka` repository driver, run end to end in CI |
 | `proctor/` | Proctor's check of itself with the cli driver, run in CI (see [Self-check](development.md#self-check)) |
+| `.claude-plugin/marketplace.json`, `plugin/` | The Claude Code plugin marketplace and its `proctor` plugin: the skill, the `Stop` hook and the Git `pre-push` hook of [Coding agents](guides/agents.md) |

@@ -160,6 +160,7 @@ func Load(src Source, configPath string) *Report {
 	r.unreadFirst(mark)
 	r.loadMutation(src, cfg)
 	r.loadEnvironment(src, cfg)
+	r.loadSimFiles(src, cfg)
 	r.checkScopeFilters(cfg)
 	r.loadCoverage(src, cfg)
 	r.loadApproved(src, cfg)

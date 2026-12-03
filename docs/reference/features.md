@@ -35,6 +35,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `browser.navigate` | `browser.navigate` loads a path, or the current page again, in the same handle | Yes: a `browser.navigate` step |
 | `browser.origins` | The browser policy's `origins` (BROWSER-06) | Yes: `origins` |
 | `browser.role_text_selectors` | `role=` and `text=` selectors, wherever a browser step takes a selector | Yes: a browser `selector`, `wait_for` or `selectors` entry starting with `role=` or `text=` |
+| `browser.sim_target` | The browser policy's `sim_target: true`, which lets the page's `base_url` be a Proctor sim (SIM-02, [Fakes standing in for the application](drivers.md#fakes-standing-in-for-the-application)) | Yes: `sim_target` |
 | `browser.storage` | `browser.storage` reads a page's local and session storage and its cookies without their values, and a credential or secret Proctor knows in that storage fails the step (`secret_in_storage`) | Yes: a `browser.storage` step |
 | `browser.viewport` | Every page is 1280 by 800, in a `remote_url` browser too | No |
 | `browser.wait_for_met` | A `browser.click`'s `wait_for` that isn't met answers `wait_for_met: false`, which the step must expect to be `true` (BROWSER-04), so the step FAILs instead of being ERROR `timeout`; a path the page is already on is met only after the page navigates back to it | Yes: a claim or save on a browser step's `$.wait_for_met` |
@@ -72,21 +73,36 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `db04.owns_any_object` | The postgres driver refuses a verification role that owns any object (DB-04) | No |
 | `desktop` | The desktop driver: keys, typing, sound into a virtual microphone, the clipboard, windows and their text through AT-SPI, in an X11 session reached through the binding's `wrapper` ([Desktop checks](drivers.md#desktop-checks)) | Yes: `official: desktop` |
 | `diff.added_steps` | `proctor diff` lists every added scenario, table row and step under `Added steps` | No |
+| `diff.approval_refreshed_with_code` | `proctor diff` lists `approval_refreshed_with_code` for an approved transcript or log changed or removed beside a change outside the protected tree | No |
+| `diff.bindings` | `proctor diff` compares bindings: `binding_target_changed` and `binding_identity_changed` | No |
+| `diff.brief` | `proctor diff --brief`: one `PROCTOR WEAKENING:` line per weakening and a count line, or nothing when no protected file changed ([Brief output](diff.md#brief-output)) | No: a flag |
 | `diff.cleanup_outcomes` | `proctor diff` lists `cleanup_outcome_added` | No |
 | `diff.condition_weakened` | `proctor diff` lists `condition_weakened` for a `dynamodb.update` or `dynamodb.delete` step whose `condition` was removed or loosened | No |
 | `diff.driver_program_changed` | `proctor diff` lists `driver_program_changed` | No |
 | `diff.driver_timeout_longer` | `proctor diff` lists `driver_timeout_longer` for a longer cli command or postgres connection `timeout` | No |
+| `diff.environment` | `proctor diff` lists `environment_changed` and `environment_script_changed` | No |
 | `diff.expect_logs_narrowed` | `proctor diff` doesn't list an `expect_logs` mapping that holds every key of an earlier one, with equal values, as `log_error_allowed` | No |
+| `diff.fail_on_weakening` | `proctor diff --fail-on-weakening` exits 1 when it finds a weakening | No: a flag |
 | `diff.folders` | `proctor diff --base-dir DIR --head-dir DIR` | No: a flag |
+| `diff.identities` | `proctor diff` lists `identity_type_changed` and `step_identity_changed`, and not an identity renamed with every step that used it | No |
 | `diff.network_allowed` | `proctor diff` lists `network_allowed` for a cli command that lost `network: none` | No |
 | `diff.none_removed` | `proctor diff` pairs assertions by matcher and path, so a removed `none` beside an `any` or `count` already on its path is `assertion_removed`, not `assertion_weakened` | No |
 | `diff.placement` | `proctor diff` lists `group_left` and `place_changed` | No |
 | `diff.policy_paths` | `proctor diff` lists each changed path of a driver's policy, with its old and new values, under `driver_policy_changed` | No |
+| `diff.protection_narrowed` | `proctor diff` lists `protection_narrowed` for a narrowed `protected_paths` or a changed `protected_owners` | No |
+| `diff.redaction_added` | `proctor diff` lists `redaction_added` | No |
 | `diff.scenario_order` | `proctor diff` lists reordered scenarios | No |
+| `diff.sim_file_bound` | `proctor diff` reads which sim file a stub, wsstub or oidcstub policy names: `sim_file_unbound` when the policy stops naming one, `sim_file_bound` with the driver changes when it starts or names another, and the files it names compared as that sim's files ([Simulator route files](diff.md#simulator-route-files)) | No |
+| `diff.sim_oidc` | `proctor diff` compares `proctor-sim-oidc` configurations: `sim_user_changed`, `sim_client_widened`, `sim_lifetime_longer` and `sim_redact_widened` | No |
+| `diff.sim_route_answers_app` | `proctor diff` lists `sim_route_answers_app` for an added or changed sim route that could answer what a step sends to the application | No |
 | `diff.sim_routes` | `proctor diff` compares `proctor-sim-http` route files route by route: `sim_route_removed`, `sim_route_match_widened`, `sim_response_changed` and `sim_redact_widened` | No |
+| `diff.sim_target_allowed` | `proctor diff` lists `sim_target_allowed` for an http, mcp, browser or ws driver whose policy gained `sim_target: true` | No |
+| `diff.sim_ws_routes` | `proctor diff` compares `proctor-sim-ws` route files route by route, as it compares `proctor-sim-http` ones | No |
 | `diff.split` | `proctor diff` lists a manifest entry gaining `split` as a weakening (`split_enabled`) | No |
 | `diff.start_allowed` | `proctor diff` lists `start_allowed` for a cli command that gained `start: true` | No |
 | `diff.weakenings_first` | `proctor diff` prints the weakenings first | No |
+| `diff.workflows` | `proctor diff` lists `workflow_changed` and `codeowners_changed` | No |
+| `diff.working_tree` | `proctor diff --base REV --working-tree` compares the merge base of `REV` and `HEAD` with the working tree, uncommitted and untracked files included ([Comparing with the working tree](diff.md#comparing-with-the-working-tree)) | No: a flag |
 | `docker` | The docker driver | Yes: `official: docker` |
 | `docker.volume_socket` | The docker driver reads a Docker socket reached through a bind or a local bind volume as `docker_socket` | No |
 | `drivers.args_object` | A step without `with` sends a driver `{}`, not `null`, when its operation's `args_schema` refuses `null` and accepts an object ([Repository drivers](../guides/repository-drivers.md#what-a-driver-gets)) | No |
@@ -145,6 +161,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `http.replay_cookie` | `replay_cookie` on an http step sends a cookie's earlier value from its jar | Yes: `replay_cookie` |
 | `http.set_cookies` | The http fact's `set_cookies`, each cookie's attributes without its value | Yes: a claim or save on `$.set_cookies` |
 | `http.shows` | `shows` in the http policy or on a `reads` entry | Yes: `shows` |
+| `http.sim_target` | The http policy's `sim_target: true`, which lets `base_url` be a Proctor sim (SIM-02) | Yes: `sim_target` |
 | `http.stream` | Streams, `http.open` and `http.frames` (HTTP-15) | Yes: `http.open`, `http.frames` |
 | `http.timing` | `timing: true` on an http step adds `$.duration_ms`, the time to the response's last byte | Yes: `timing`, `$.duration_ms` |
 | `http.trace` | `trace: true` sends a `traceparent`, and the fact has `trace_id` | Yes: `trace`, `$.trace_id` |
@@ -192,6 +209,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `matchers.value_claims` | A value, not a mapping, as an `any` or `none` claim, which claims the element itself: `any: { $.permissions: groups }` | Yes: a value as a claim |
 | `mcp` | The mcp driver: `mcp.connect`, `mcp.list_tools`, `mcp.list_resources`, `mcp.list_prompts`, `mcp.read_resource`, `mcp.call_tool` and `mcp.request` speak the Model Context Protocol to a server over Streamable HTTP ([mcp](drivers.md#mcp)) | Yes: `official: mcp` |
 | `mcp.headers` | The response headers in every mcp fact, `$.headers`, names in lower case, without `mcp-session-id` and with `set-cookie` redacted, and MCP-05, which refuses a header path with capital letters or naming `mcp-session-id` | Yes: a claim or save on an mcp step's `$.headers` |
+| `mcp.sim_target` | The mcp policy's `sim_target: true`, which lets `base_url` be a Proctor sim (SIM-02) | Yes: `sim_target` |
 | `mcp05.full_path` | MCP-05's message for a header path with capital letters gives the whole path to write instead, such as `$.headers.www-authenticate[0]` for `$.headers.WWW-Authenticate[0]` | No |
 | `mode03.identity_required` | Authoritative mode needs the job's verified OIDC identity (MODE-03) | No |
 | `mode06.cli_wrapper_required` | An authoritative run, or its rehearsal, refuses a cli driver without a binding `wrapper` (MODE-06) | No: a binding check |
@@ -215,6 +233,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `mutate.scenarios_selection` | `proctor mutate --scenarios` takes table and specification ids | No: a flag |
 | `od16.unowned_summary` | Without `protected_owners`, authoritative mode prints one `UNOWNED` line with the number of protected files (OD-16) | No |
 | `oidcstub` | The oidcstub driver: `oidcstub.login` sets who logs in through `proctor-sim-oidc`, with which claims, or which error it answers, until the scenario ends, and `oidcstub.received` reads the requests the sim got ([OpenID Connect fakes](drivers.md#openid-connect-fakes)) | Yes: `official: oidcstub` |
+| `oidcstub.config_file` | The oidcstub policy's `config`, the configuration the sim must serve, checked before the first scenario (`proof sim_file`, SIM-01) | Yes: `config` |
 | `oidcstub.secret_scan` | A credential or secret Proctor knows in what the application sent, as an `oidcstub.received` step read it, fails the step (`secret_sent_to_fake`, see [HTTP fakes](drivers.md#http-fakes)) | No |
 | `otel` | The otel driver | Yes: `official: otel` |
 | `otel.secret_scan` | Telemetry holding a credential or secret Proctor knows fails the step (`secret_in_telemetry`) | No |
@@ -297,15 +316,19 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `sim_http.body_matches_refused` | `proctor-sim-http` refuses `{ matches: ... }` under a route's `body` | No: the route file |
 | `sim_http.braces` | In `proctor-sim-http` answers, `}}` outside a template is text, and `{{"{{"}}` writes `{{` | No: the route file |
 | `sim_http.cors` | `cors` in a `proctor-sim-http` route file: preflights answered, and CORS headers on every answer, faults included | No: the route file |
+| `sim_http.files_sha256` | `GET /__proctor/routes` on `proctor-sim-http` gives `files`, the SHA-256 of each file its routes answer with | No |
 | `sim_http.form` | `match.form` and `redact.form` in a `proctor-sim-http` route file, for form-encoded bodies | No: the route file |
+| `sim_http.forwarded` | `GET /__proctor/routes` on `proctor-sim-http` gives `forwarded: true` when a proxy passed the request on with forwarding headers | No |
 | `sim_http.headers` | `headers` at the top of a `proctor-sim-http` route file, added to every answer, faults included | No: the route file |
 | `sim_http.intercept` | `intercept` in a `proctor-sim-http` route file: `--proxy` opens a TLS tunnel for each listed host, with a certificate from the sim's CA, and answers its requests from the routes | No: the route file |
 | `sim_http.match_host` | `match.host` in a `proctor-sim-http` route file, matching the request's host name without its port | No: the route file |
 | `sim_http.proxy` | `proctor-sim-http --proxy` records each `CONNECT host:port` and answers it 403, and matches plain-HTTP proxy requests against the routes | No: a flag |
 | `sim_http.tls` | `proctor-sim-http` serves HTTPS, with `--tls-name` or `--cert` and `--key` | No: a flag |
 | `sim_oidc` | `proctor-sim-oidc`, an OpenID Connect provider an application logs users in through: discovery, JWKS, authorization code with PKCE, refresh and client credentials, userinfo, introspection, revocation and logout, with a signing key made at start ([OpenID Connect fakes](drivers.md#openid-connect-fakes)) | No: a program |
+| `sim_oidc.forwarded` | `GET /__proctor/routes` on `proctor-sim-oidc` gives `forwarded: true` when a proxy passed the request on with forwarding headers | No |
 | `sim_ws` | `proctor-sim-ws`, a WebSocket server an application connects to, which answers from a route file, records each session, and takes a scenario's script through the wsstub driver ([WebSocket fakes](drivers.md#websocket-fakes)) | No: a program |
 | `sim_ws.close_during_delay` | A client's close while `proctor-sim-ws` waits out a frame's `delay` ends the wait, and the session records `closed_by: client` with the client's code and reason ([WebSocket fakes](drivers.md#websocket-fakes)) | No |
+| `sim_ws.forwarded` | `GET /__proctor/routes` on `proctor-sim-ws` gives `forwarded: true` when a proxy passed the request on with forwarding headers | No |
 | `sqs.peek_hold` | The sqs policy's `peek_hold` (SQS-03) | Yes: `peek_hold` |
 | `sqs.peek_redrive_refused` | `sqs.peek` refuses a queue that has a redrive policy (SQS-04) | No |
 | `step.repeat` | `repeat` on a step or a table of one step, which sends it several times, and `${repeat.index}` (EXE-17, TIME-15, [Pacing and repeating a step](../guides/specifications.md#pacing-and-repeating-a-step)) | Yes: `repeat` |
@@ -318,6 +341,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `stub.received` | The `stub.received` operation | Yes: `stub.received` |
 | `stub.received_connect` | `method: CONNECT` on `stub.received` | Yes: `method: CONNECT` on `stub.received` |
 | `stub.received_tls` | Each request in a `stub.received` fact has `tls`, true when it reached the sim over TLS, and a tunnel the sim opened has `route: "(tunnel)"` | No: a field inside each request |
+| `stub.routes_file` | The stub policy's `routes`, the route file the sim must serve, with the files its routes answer with, checked before the first scenario (`proof sim_file`, SIM-01) | Yes: `routes` |
 | `stub.secret_scan` | A credential or secret Proctor knows in what the application sent, as a `stub.received` step read it, fails the step (`secret_sent_to_fake`, see [HTTP fakes](drivers.md#http-fakes)) | No |
 | `table.time` | `eventually`, `consistently` or `never` on a table | Yes: on a table |
 | `tables.cleanup_row` | A table's cleanup can use `${row.<column>}` and the values its row saved | Yes: `${row...}` in a table's cleanup |
@@ -341,5 +365,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `version.protocol` | `proctor version --json` gives `protocol`, the driver protocol version this build speaks ([Protocol versions](../guides/repository-drivers.md#protocol-versions)) | No |
 | `waive.rows` | A table waiver that names its rows | Yes: `rows` |
 | `ws.ca_bundle` | `ca_bundle` in the ws binding: a `wss` or `https` `base_url` trusts only the CA certificates of that PEM file ([ws](drivers.md#ws)) | No: the binding |
+| `ws.sim_target` | The ws policy's `sim_target: true`, which lets `base_url` be a Proctor sim (SIM-02) | Yes: `sim_target` |
 | `wsstub` | The wsstub driver: `wsstub.sessions` reads the sessions `proctor-sim-ws` recorded, and `wsstub.script` changes how it answers a route until the scenario ends ([WebSocket fakes](drivers.md#websocket-fakes)) | Yes: `official: wsstub` |
+| `wsstub.routes_file` | The wsstub policy's `routes`, the route file the sim must serve, checked before the first scenario (`proof sim_file`, SIM-01) | Yes: `routes` |
 | `wsstub.secret_scan` | A credential or secret Proctor knows in what the application sent, as a `wsstub.sessions` step read it, fails the step (`secret_sent_to_fake`, see [HTTP fakes](drivers.md#http-fakes)) | No |
