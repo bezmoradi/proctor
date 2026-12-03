@@ -254,6 +254,7 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 	if out.Readiness != "" {
 		fmt.Fprintf(w, "Readiness:       %s\n", safe(out.Readiness))
 	}
+	writeFixturesLine(w, out)
 	writeIdentityCheck(w, out.Identity)
 	fmt.Fprintf(w, "Run ID:          %s\n", safe(out.RunID))
 	if out.Received != "" {
@@ -296,9 +297,17 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 		fmt.Fprintln(w, "No scenario was run (AUTH-04).")
 	}
 	writeDirtyStart(w, out)
+	writeFixtures(w, out)
 	printed := map[string]bool{}
 	many := severalInstances(out)
+	stoppedBy, stoppedMsg, allStopped := oneNotRunReason(out)
+	if allStopped {
+		writeAllNotRun(w, out, stoppedBy, stoppedMsg)
+	}
 	for _, sc := range out.Scenarios {
+		if allStopped {
+			break
+		}
 		if sc.Table != "" {
 			key := sc.Spec + "\x00" + sc.Table + "\x00" + strconv.Itoa(sc.Instance)
 			if !printed[key] {
@@ -339,11 +348,84 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 	writeShutdownProblems(w, out.Drivers)
 	fmt.Fprintf(w, "\nScenarios: %d   passed %d   failed %d   errors %d   not run %d   assertions %d\n",
 		s.Scenarios, s.Passed, s.Failed, s.Errors, s.NotRun, s.Assertions)
-	if sel := out.Selection; sel != nil {
+	sel := out.Selection
+	switch {
+	case allStopped && sel != nil:
+		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; %d of %d scenarios selected, every one NOT_RUN %s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, sel.Selected, sel.Total, safe(stoppedBy))
+	case allStopped:
+		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; every scenario NOT_RUN %s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, safe(stoppedBy))
+	case sel != nil:
 		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; %d of %d scenarios ran)\n", strings.ToUpper(out.Result), out.ExitCode, mode, sel.Selected, sel.Total)
-		return
+	default:
+		fmt.Fprintf(w, "RESULT: %s (exit %d, %s)\n", strings.ToUpper(out.Result), out.ExitCode, mode)
 	}
-	fmt.Fprintf(w, "RESULT: %s (exit %d, %s)\n", strings.ToUpper(out.Result), out.ExitCode, mode)
+}
+
+func oneNotRunReason(out *runner.Outcome) (string, []string, bool) {
+	reason := ""
+	var msgs [2]*string
+	same := func(r, m string, level int) bool {
+		if r == "" || (reason != "" && r != reason) || (msgs[level] != nil && *msgs[level] != m) {
+			return false
+		}
+		reason, msgs[level] = r, &m
+		return true
+	}
+	for _, sc := range out.Scenarios {
+		if sc.Result != runner.NotRun || !same(sc.Reason, sc.Message, 0) || hasDetail(sc) {
+			return "", nil, false
+		}
+		for _, st := range sc.Steps {
+			if st.Result != runner.NotRun || !same(st.Reason, st.Message, 1) || len(st.Assertions) > 0 {
+				return "", nil, false
+			}
+		}
+	}
+	for _, t := range out.Tables {
+		if !quietApproved(t.ApprovedLog) || !quietAppLogs(t.AppLogs) {
+			return "", nil, false
+		}
+	}
+	var shared []string
+	for _, m := range msgs {
+		if m != nil && *m != "" && (len(shared) == 0 || shared[0] != *m) {
+			shared = append(shared, *m)
+		}
+	}
+	return reason, shared, reason != "" && len(out.Scenarios) > 1
+}
+
+func hasDetail(sc runner.ScenarioResult) bool {
+	if !quietApproved(sc.Transcript) || !quietApproved(sc.ApprovedLog) || !quietAppLogs(sc.AppLogs) || sc.DirtySince != "" ||
+		len(sc.LeftStateBehind)+len(sc.InvariantErrors) > 0 {
+		return true
+	}
+	for _, h := range sc.Handles {
+		if h.Close != runner.HandleClosed {
+			return true
+		}
+	}
+	return false
+}
+
+func quietApproved(tr *runner.TranscriptResult) bool {
+	return tr == nil || tr.Result == runner.TranscriptApproved
+}
+
+func quietAppLogs(al *runner.AppLogResult) bool {
+	return al == nil || (al.Result == runner.Pass && al.Note == "")
+}
+
+func writeAllNotRun(w io.Writer, out *runner.Outcome, reason string, msgs []string) {
+	steps := 0
+	for _, sc := range out.Scenarios {
+		steps += len(sc.Steps)
+	}
+	n := len(out.Scenarios)
+	fmt.Fprintf(w, "NOT_RUN  all %d scenario%s and their %d step%s  (%s); the JSON report (--json, --report) lists each one\n", n, plural(n), steps, plural(steps), safe(reason))
+	for _, m := range msgs {
+		fmt.Fprintf(w, "           %s\n", safe(m))
+	}
 }
 
 func writeLogSecrets(w io.Writer, l *runner.LogSecrets) {
@@ -470,6 +552,8 @@ func stepLabel(st runner.StepResult) string {
 		label = "teardown " + label
 	case model.InvariantsPhase:
 		label = "invariant " + label
+	case model.FixturesPhase:
+		label = "fixture " + label
 	}
 	switch {
 	case st.Case == "":
@@ -524,7 +608,7 @@ func writeSteps(w io.Writer, sc runner.ScenarioResult) {
 func writeStepLine(w io.Writer, st runner.StepResult) {
 	label := stepLabel(st)
 	act := actionText(st)
-	stepLine := fmt.Sprintf("           %-8s %s%s", st.Result, label, act)
+	stepLine := fmt.Sprintf("           %-8s %s%s%s", st.Result, label, act, paceText(st))
 	if st.Reason != "" {
 		stepLine += "  (" + safe(st.Reason) + causeText(st.Cause) + ")"
 	} else if st.Cause != "" && st.Result == runner.Error {
@@ -759,6 +843,30 @@ func actionText(st runner.StepResult) string {
 		t += fmt.Sprintf(" [%d sample%s]", st.Samples, plural(st.Samples))
 	}
 	return t
+}
+
+func paceText(st runner.StepResult) string {
+	var parts []string
+	if st.WaitedMS > 0 {
+		parts = append(parts, "waited "+time.Duration(st.WaitedMS*float64(time.Millisecond)).Round(time.Millisecond).String())
+	}
+	if n := len(st.Repetitions); n > 0 {
+		p := fmt.Sprintf("%d repetition%s", n, plural(n))
+		unjudged := 0
+		for _, r := range st.Repetitions {
+			if r.Unjudged {
+				unjudged++
+			}
+		}
+		if unjudged > 0 {
+			p += fmt.Sprintf(", %d unjudged", unjudged)
+		}
+		parts = append(parts, p)
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return " [" + strings.Join(parts, "; ") + "]"
 }
 
 func plural(n int) string {

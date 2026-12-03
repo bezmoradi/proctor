@@ -622,6 +622,10 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	if err := privateFolder(sharedFolder); err != nil {
 		return setup(pathErrorCode(err), "the shared folder: "+err.Error())
 	}
+	kitDir, err := lifecycle.KitIn(here, Version)
+	if err != nil {
+		return setup(exitError, "the environment kit: "+err.Error())
+	}
 	past, err := loadTimings(o.timings, here)
 	if err != nil {
 		return setup(exitInvalid, err.Error())
@@ -682,7 +686,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 			doc.PrepareProblem = "the prepare script couldn't take its lock: " + err.Error()
 		} else {
 			doc.Prepare = runScript(ctx, nil, abs(prepare), repoDir, filepath.Join(here, "prepare.log"), o.upTimeout,
-				lifecycle.ScriptEnv("PROCTOR_INSTANCES="+strconv.Itoa(len(insts)), lifecycle.SharedDirVar+"="+sharedFolder))
+				lifecycle.ScriptEnv("PROCTOR_INSTANCES="+strconv.Itoa(len(insts)), lifecycle.SharedDirVar+"="+sharedFolder, lifecycle.KitDirVar+"="+kitDir))
 			release()
 			if why := doc.Prepare.failure("prepare", hidden); why != "" {
 				doc.PrepareProblem = why + "; see " + doc.Prepare.Log
@@ -724,7 +728,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 			defer stop()
 			envFile := filepath.Join(home, "env")
 			vars := lifecycle.ScriptEnv("PROCTOR_INSTANCE="+strconv.Itoa(in.Index), "PROCTOR_INSTANCES="+strconv.Itoa(len(insts)),
-				"PROCTOR_INSTANCE_NAME="+in.Name, "PROCTOR_INSTANCE_DIR="+in.Dir, lifecycle.EnvFileVar+"="+envFile, lifecycle.SharedDirVar+"="+sharedFolder)
+				"PROCTOR_INSTANCE_NAME="+in.Name, "PROCTOR_INSTANCE_DIR="+in.Dir, lifecycle.EnvFileVar+"="+envFile, lifecycle.SharedDirVar+"="+sharedFolder, lifecycle.KitDirVar+"="+kitDir)
 			if stale[k] {
 				kept := filepath.Join(base, strconv.Itoa(slots.Indexes[k])+"."+recoverLog)
 				run.Recovered = runScript(context.WithoutCancel(ctx), nil, abs(down), repoDir, kept, o.downTimeout, vars)

@@ -17,7 +17,7 @@ func usesInstanceDir(cfg *model.Config, specs []SpecFile) bool {
 	for _, name := range sortedKeys(cfg.Drivers) {
 		parts = append(parts, cfg.Drivers[name].Policy)
 	}
-	steps := append([]model.Step{}, cfg.Invariants...)
+	steps := append(append([]model.Step{}, cfg.Invariants...), cfg.Fixtures.List()...)
 	for _, f := range specs {
 		if f.Spec == nil {
 			continue

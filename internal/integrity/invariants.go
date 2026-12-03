@@ -38,7 +38,7 @@ func (r *Report) validateInvariants(c *model.Config) {
 		}
 		if id, declared := c.Identities[st.Identity]; st.Identity != "" && !declared {
 			r.add(Invalid, "INT-12", p, "%s: identity %q is not declared in proctor.yaml", where, st.Identity)
-		} else if id.Minted {
+		} else if id.Minted && !c.FixtureFed(st.Identity) {
 			r.add(Invalid, mintedRule, p, "%s: identity %q is minted, and an invariant runs outside every scenario, where no step has saved its credential", where, st.Identity)
 		}
 		if st.Expect.Count() == 0 {

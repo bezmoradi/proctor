@@ -21,7 +21,6 @@ import (
 	"proctor/internal/github"
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
-	"proctor/internal/lifecycle"
 	"proctor/internal/model"
 	"proctor/internal/protdiff"
 	"proctor/internal/runner"
@@ -91,6 +90,7 @@ type authReport struct {
 	Target           string                  `json:"target,omitempty"`
 	Readiness        string                  `json:"readiness,omitempty"`
 	DirtyStart       []runner.StepResult     `json:"dirty_at_start,omitempty"`
+	Fixtures         []runner.FixtureRun     `json:"fixtures,omitempty"`
 	LogSecrets       *runner.LogSecrets      `json:"app_log_secrets,omitempty"`
 	IdentityCheck    *runner.IdentityCheck   `json:"identity_check,omitempty"`
 	Summary          *runner.Summary         `json:"summary,omitempty"`
@@ -181,15 +181,10 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 			invalid("--env-file: %v", err)
 		} else if inside {
 			invalid("MODE-01: the --env-file %s is inside the repository checkout; in authoritative mode it must come from outside it, as the binding does, so the tested commit can't choose the values of the binding's variables", o.envFile)
-		} else if vars, err := lifecycle.ReadEnvFile(o.envFile); err != nil {
-			invalid("--env-file %s: %v", o.envFile, err)
+		} else if lookup, err := envFileLookup(o.envFile); err != nil {
+			invalid("%v", err)
 		} else {
-			o.lookup = func(name string) (string, bool) {
-				if v, ok := vars[name]; ok {
-					return v, true
-				}
-				return os.LookupEnv(name)
-			}
+			o.lookup = lookup
 		}
 	}
 	if fi, err := os.Stat(o.programs); err != nil || !fi.IsDir() {
@@ -759,7 +754,7 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 	}
 	ar.Violations = append(ar.Violations, out.Violations...)
 	ar.Target, ar.Readiness, ar.Scenarios, ar.Tables, ar.Summary = out.Target, out.Readiness, out.Scenarios, out.Tables, &out.Summary
-	ar.IdentityCheck, ar.DirtyStart, ar.LogSecrets = out.Identity, out.DirtyStart, out.LogSecrets
+	ar.IdentityCheck, ar.DirtyStart, ar.LogSecrets, ar.Fixtures = out.Identity, out.DirtyStart, out.LogSecrets, out.Fixtures
 	ar.Provenance.RunID = out.RunID
 	if out.Drivers != nil {
 		ar.Drivers = out.Drivers
@@ -902,6 +897,9 @@ func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out 
 				line += fmt.Sprintf(" (%d assertion(s) lost)", wk.AssertionsLost)
 			}
 			fmt.Fprintln(w, line)
+			for _, ch := range wk.Changes {
+				fmt.Fprintln(w, "                   "+safe(ch))
+			}
 		}
 		for _, f := range ar.ProtectedChanges.Files {
 			fmt.Fprintf(w, "APPROVAL REQUIRED  %s %s\n", safe(f.Change), safe(f.Path))
@@ -1017,6 +1015,9 @@ func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config str
 		fmt.Fprintln(w)
 		for _, wk := range ar.ProtectedChanges.Weakenings {
 			fmt.Fprintf(w, "- weakening in %s: %s\n", md(weakeningPlace(wk, config)), md(wk.Detail))
+			for _, ch := range wk.Changes {
+				fmt.Fprintf(w, "  - %s\n", md(ch))
+			}
 		}
 		for _, f := range ar.ProtectedChanges.Files {
 			fmt.Fprintf(w, "- %s %s\n", md(f.Change), code(f.Path))

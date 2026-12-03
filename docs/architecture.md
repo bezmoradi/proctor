@@ -28,11 +28,11 @@ With `environment` and no `--binding`, `commands` runs the environment's scripts
 | `internal/strictyaml` | Strict YAML decoding: unknown and duplicate keys, anchors, aliases and tags are refused |
 | `internal/expr` | Fact paths and `${...}` references |
 | `internal/integrity` | Loading the protected inputs from the working tree or a commit, validation, integrity checks and `requires` |
-| `internal/runner` | Starting the drivers, readiness and proofs, running scenarios, tables, cleanup and invariants, matching expectations, scrubbing |
+| `internal/runner` | Starting the drivers, readiness and proofs, running fixtures, scenarios, tables, cleanup and invariants, matching expectations, scrubbing |
 | `internal/transcript`, `internal/applogs` | Approved transcripts, and reading, checking and approving application logs |
 | `internal/protdiff` | The semantic diff of protected changes, weakenings and change kinds |
 | `internal/gitrepo`, `internal/github` | Reading Git objects; GitHub's OIDC token and CODEOWNERS API |
-| `internal/lifecycle` | Environment scripts and their `PROCTOR_ENV_FILE`, instance slots, and the plan that shares files among instances |
+| `internal/lifecycle` | Environment scripts and their `PROCTOR_ENV_FILE`, the [environment kit](guides/environments.md) the scripts source (`kit/`, embedded in the build), instance slots, and the plan that shares files among instances |
 | `internal/mutate`, `internal/mutgen`, `internal/mutreport` | Mutation runs, generating mutants, and the HTML report |
 
 ## Repository layout
@@ -54,6 +54,7 @@ With `environment` and no `--binding`, `commands` runs the environment's scripts
 | `.github/workflows/proctor.yml` | The [self-check](development.md#self-check) in authoritative mode |
 | `.github/rulesets/` | The branch and tag rulesets the owner applies on GitHub |
 | `.go-arch-lint.yml`, `scripts/check-arch.sh` | Which packages may import which; `internal/model`, `internal/expr`, `internal/transcript` and `internal/strictyaml` stay free of file, process and network access |
+| `examples/environment/` | An environment built with the [environment kit](guides/environments.md): the AWS emulator recipe and a stand-in service, on one or two instances |
 | `examples/github/` | The reference GitHub workflow and CODEOWNERS file |
 | `examples/github/verify/` | An example disposable environment for the workflow, copied to `proctor/verify/` |
 | `examples/sample/` | A sample users API and its `proctor/` folder, with the `kafka` repository driver, run end to end in CI |

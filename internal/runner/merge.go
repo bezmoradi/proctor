@@ -82,6 +82,10 @@ func Merge(runID string, parts []Part, want []SpecFile, placed map[string]bool, 
 			st.Message = tag + st.Message
 			out.DirtyStart = append(out.DirtyStart, st)
 		}
+		for _, fr := range o.Fixtures {
+			fr.Instance = p.Instance.Index
+			out.Fixtures = append(out.Fixtures, fr)
+		}
 		for _, sc := range o.Scenarios {
 			sc.Instance = p.Instance.Index
 			out.Scenarios = append(out.Scenarios, sc)

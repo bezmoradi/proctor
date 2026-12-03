@@ -38,6 +38,7 @@ type Config struct {
 	Relations       []Relation              `yaml:"relations"`
 	IdentityCheck   *IdentityCheck          `yaml:"identity_check"`
 	Invariants      []Step                  `yaml:"invariants"`
+	Fixtures        *Fixtures               `yaml:"fixtures"`
 
 	files ProtectedFiles
 }

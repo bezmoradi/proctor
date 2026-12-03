@@ -273,7 +273,7 @@ func (r *Report) checkLogRefs(p, where string, sc *model.Scenario, c *model.Conf
 				r.add(Invalid, "TBL-05", p, "%s: ${%s}: expect_logs is checked once against the whole table's log, not one row's, so it can't use ${row...}", at, name)
 			case sc.Case != nil && expr.VarName(name) && !saved[name]:
 				r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't saved by the table's setup; expect_logs is checked once for the whole table, so it can use only what the setup saves", at, name)
-			case secret[name]:
+			case secret[name], expr.IsFixture(name) && c.FixtureSaves()[expr.FixtureName(name)].From.Secret:
 				r.add(Invalid, "EXE-10", p, "%s: ${%s} is saved with secret: true, and a log line that holds a secret fails the scenario (secret_in_app_log) whatever expect_logs lists", at, name)
 			default:
 				r.checkRefAt(p, at, name, saved, c, sc, placeOther)
@@ -1181,10 +1181,14 @@ func (r *Report) checkRefAt(p, where, name string, saved map[string]bool, c *mod
 				r.checkRefAt(p, where, part.Ref, saved, c, sc, placeOther)
 			}
 		}
+	case expr.VarName(name) && r.fixtures:
+		r.add(Invalid, fixtureRule, p, "%s: ${%s}: a fixture runs before every scenario, so it can't use a value a scenario saves; a fixture step uses what an earlier fixture step saves as ${%s%s}", where, name, expr.FixturePrefix, name)
 	case expr.VarName(name):
 		if !saved[name] {
 			r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't saved by an earlier step of this scenario", where, name)
 		}
+	case expr.IsFixture(name):
+		r.checkFixtureRef(p, where, name, saved, c)
 	case expr.IsFill(name):
 		if !inWith {
 			r.add(Invalid, "EXE-02", p, "%s: ${%s} may be used only in with", where, name)
@@ -1200,7 +1204,9 @@ func (r *Report) checkRefAt(p, where, name string, saved map[string]bool, c *mod
 		r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't an instance reference; a step, an expectation or an invariant can use ${%s}, ${%s} and ${%s}", where, name, expr.InstanceName, expr.InstanceIndex, expr.InstanceDir)
 	case strings.HasPrefix(name, "row."):
 		col := strings.TrimPrefix(name, "row.")
-		if sc.Case == nil {
+		if sc.Case == nil && r.fixtures {
+			r.add(Invalid, fixtureRule, p, "%s: ${%s}: a fixture belongs to no table", where, name)
+		} else if sc.Case == nil {
 			r.add(Invalid, "TBL-05", p, "%s: ${%s} can be used only in a table", where, name)
 		} else if i := indexOf(sc.Case.Columns, col); i < 1 {
 			r.add(Invalid, "TBL-05", p, "%s: ${%s} isn't one of the table's columns", where, name)
@@ -1208,7 +1214,7 @@ func (r *Report) checkRefAt(p, where, name string, saved map[string]bool, c *mod
 	default:
 		ident, value, ok := identityRef(name)
 		if !ok {
-			r.add(Invalid, "EXE-02", p, "%s: unsupported reference ${%s}: supported are ${run.id}, ${instance.index}, ${instance.name}, ${instance.dir}, ${repeat.index}, ${fill(N)}, ${secret.<name>}, ${time.now}, ${time.today}, ${hmac.sha256(...)}, ${<identity>.<value>} and ${name} for values saved by earlier steps", where, name)
+			r.add(Invalid, "EXE-02", p, "%s: unsupported reference ${%s}: supported are ${run.id}, ${instance.index}, ${instance.name}, ${instance.dir}, ${repeat.index}, ${fill(N)}, ${secret.<name>}, ${time.now}, ${time.today}, ${hmac.sha256(...)}, ${fixture.<name>}, ${<identity>.<value>} and ${name} for values saved by earlier steps", where, name)
 			return
 		}
 		if id, declared := c.Identities[ident]; !declared || reservedNames[ident] {

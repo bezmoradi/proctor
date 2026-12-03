@@ -145,6 +145,13 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	if err != nil {
 		return refuse(err.Error())
 	}
+	baseline, baselineIDs, unnamed := specs, []string(nil), ""
+	if o.killedByOnly {
+		baselineIDs, unnamed = killedByUnion(mutants)
+		if baselineIDs != nil {
+			baseline = onlyScenarios(specs, baselineIDs)
+		}
+	}
 	progress, endProgress := newProgress(stderr, !o.scenarioProgress)
 	defer endProgress()
 	ml := rep.MutationLifecycle()
@@ -160,6 +167,10 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	if err := privateFolder(shared); err != nil {
 		return refuse("the shared folder: " + err.Error())
 	}
+	kitDir, err := lifecycle.KitIn(here, Version)
+	if err != nil {
+		return refuse("the environment kit: " + err.Error())
+	}
 	slots, err := lifecycle.AcquireSlots(base, 1, maxSlots)
 	if err != nil {
 		return refuse("instance slots: " + err.Error())
@@ -172,7 +183,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	if _, _, envDown := rep.EnvironmentScripts(); envDown != "" && leftUp(home) {
 		kept = filepath.Join(base, strconv.Itoa(inst.Index)+"."+recoverLog)
 		vars := lifecycle.ScriptEnv("PROCTOR_INSTANCE="+strconv.Itoa(inst.Index), "PROCTOR_INSTANCES=1", "PROCTOR_INSTANCE_NAME="+inst.Name,
-			"PROCTOR_INSTANCE_DIR="+inst.Dir, lifecycle.EnvFileVar+"="+filepath.Join(home, "env"), lifecycle.SharedDirVar+"="+shared)
+			"PROCTOR_INSTANCE_DIR="+inst.Dir, lifecycle.EnvFileVar+"="+filepath.Join(home, "env"), lifecycle.SharedDirVar+"="+shared, lifecycle.KitDirVar+"="+kitDir)
 		r := runLogged(context.WithoutCancel(ctx), nil, filepath.Join(repo.Dir(), filepath.FromSlash(envDown)), repo.Dir(), kept, o.downTimeout, vars)
 		fmt.Fprintf(stderr, "proctor: instance %d's last run never ran its down script, so it ran first: %s; see %s\n", inst.Index, scriptLine(&r), filepath.Join(home, recoverLog))
 	}
@@ -184,8 +195,9 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	abs := func(p string) string { return filepath.Join(repo.Dir(), filepath.FromSlash(p)) }
 	plan := mutate.Plan{
 		Env: []string{"PROCTOR_INSTANCE=" + strconv.Itoa(inst.Index), "PROCTOR_INSTANCES=1", "PROCTOR_INSTANCE_NAME=" + inst.Name, "PROCTOR_INSTANCE_DIR=" + inst.Dir,
-			lifecycle.SharedDirVar + "=" + shared},
+			lifecycle.SharedDirVar + "=" + shared, lifecycle.KitDirVar + "=" + kitDir},
 		SharedDir:   shared,
+		KitDir:      kitDir,
 		InstanceDir: inst.Dir,
 		RepoDir:     repo.Dir(), Files: files, Mutants: mutants,
 		Up: abs(ml.Up), Down: abs(ml.Down), LogDir: home,
@@ -205,8 +217,12 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 			mutantOpt.Checkout = copyDir
 			mutantOpt.Subset = len(picked) > 0
 			run := specs
-			if o.killedByOnly && mu != nil && len(mu.KilledBy) > 0 {
+			switch {
+			case o.killedByOnly && mu != nil && len(mu.KilledBy) > 0:
 				run = onlyScenarios(specs, mu.KilledBy)
+				mutantOpt.Subset = true
+			case mu == nil && baselineIDs != nil:
+				run = baseline
 				mutantOpt.Subset = true
 			}
 			rn, err := runner.New(rep.Config, run, b, mutantOpt)
@@ -249,7 +265,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 		Trust: map[string]any{"authoritative": false, "reason": "local mode reads the working tree; the result is not evidence for a commit"},
 		Provenance: mutateProvenance{ProctorVersion: Version, Repository: repo.Dir(), Config: rep.ConfigPath, Mutants: rep.MutantsPath, SHA256: rep.Hashes,
 			StartedAt: began.Format(time.RFC3339Nano), EndedAt: ended.Format(time.RFC3339Nano), DurationMS: ended.Sub(began).Milliseconds()},
-		Selected: mutateSelection{Mutants: mutantIDs(mutants), Scenarios: picked, KilledByOnly: o.killedByOnly},
+		Selected: mutateSelection{Mutants: mutantIDs(mutants), Scenarios: picked, KilledByOnly: o.killedByOnly, BaselineScenarios: baselineIDs, unnamed: unnamed},
 		Outcome:  out,
 	}
 	return emit(func(w io.Writer, asJSON bool) int { return writeMutate(w, asJSON, doc) })
@@ -279,9 +295,12 @@ type mutateProvenance struct {
 }
 
 type mutateSelection struct {
-	Mutants      []string `json:"mutants"`
-	Scenarios    []string `json:"scenarios,omitempty"`
-	KilledByOnly bool     `json:"killed_by_only,omitempty"`
+	Mutants           []string `json:"mutants"`
+	Scenarios         []string `json:"scenarios,omitempty"`
+	KilledByOnly      bool     `json:"killed_by_only,omitempty"`
+	BaselineScenarios []string `json:"baseline_scenarios,omitempty"`
+
+	unnamed string
 }
 
 func writeMutate(w io.Writer, asJSON bool, doc mutateDoc) int {
@@ -305,15 +324,21 @@ func writeMutate(w io.Writer, asJSON bool, doc mutateDoc) int {
 	if doc.Logs != "" {
 		fmt.Fprintf(w, "Logs:            %s\n", safe(doc.Logs))
 	}
-	fmt.Fprintf(w, "Baseline:        %s\n", safe(resultLine(doc.Baseline)))
+	fmt.Fprintf(w, "Baseline:        %s\n", safe(resultLine(doc.Baseline)+baselineScope(doc.Selected)))
 	for _, f := range doc.Baseline.Failures {
 		fmt.Fprintf(w, "                 %s\n", safe(failureLine(f)))
+	}
+	if e := doc.Baseline.FirstError; e != nil && doc.Baseline.Verdict == mutate.Errored {
+		fmt.Fprintf(w, "                 %s\n", safe("first error: "+errorLine(*e)))
 	}
 	fmt.Fprintln(w)
 	for _, r := range doc.Mutants {
 		fmt.Fprintf(w, "  %-12s %-16s %s\n", safe(r.ID), r.Verdict, safe(mutantLine(r)))
 		if f, ok := killer(r); ok {
 			fmt.Fprintf(w, "  %-12s %-16s %s\n", "", "", safe("by "+failureLine(f)))
+		}
+		if r.FirstError != nil && r.Verdict == mutate.Errored {
+			fmt.Fprintf(w, "  %-12s %-16s %s\n", "", "", safe("first error: "+errorLine(*r.FirstError)))
 		}
 	}
 	if doc.Stopped != "" {
@@ -336,7 +361,7 @@ func writeMutate(w io.Writer, asJSON bool, doc mutateDoc) int {
 func resultLine(r mutate.Result) string {
 	s := string(r.Verdict)
 	if r.Summary != nil {
-		s += fmt.Sprintf(" (%d scenarios: passed %d, failed %d, errors %d, not run %d)", r.Summary.Scenarios, r.Summary.Passed, r.Summary.Failed, r.Summary.Errors, r.Summary.NotRun)
+		s += fmt.Sprintf(" (%d scenario%s: passed %d, failed %d, errors %d, not run %d)", r.Summary.Scenarios, plural(r.Summary.Scenarios), r.Summary.Passed, r.Summary.Failed, r.Summary.Errors, r.Summary.NotRun)
 	}
 	if r.Message != "" {
 		s += "; " + r.Message
@@ -405,6 +430,68 @@ func failureLine(f mutate.Failure) string {
 	return s
 }
 
+func baselineScope(sel mutateSelection) string {
+	switch {
+	case !sel.KilledByOnly || (sel.BaselineScenarios == nil && sel.unnamed == ""):
+		return ""
+	case sel.BaselineScenarios != nil:
+		return "; --killed-by-only: only the scenarios the mutants' killed_by name (" + strings.Join(sel.BaselineScenarios, ", ") + ")"
+	}
+	return "; every selected scenario, since mutant " + sel.unnamed + " has no killed_by, so it runs them all"
+}
+
+func killedByUnion(mutants []model.Mutant) ([]string, string) {
+	var ids []string
+	seen := map[string]bool{}
+	for _, m := range mutants {
+		if len(m.KilledBy) == 0 {
+			return nil, m.ID
+		}
+		for _, id := range m.KilledBy {
+			if !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids, ""
+}
+
+func errorLine(f mutate.Failure) string {
+	s := f.Scenario
+	switch {
+	case f.Table != "" && f.Step != "":
+		s = "table " + f.Table
+	case f.Table != "":
+		s = "table " + f.Table + " case " + f.Scenario
+	}
+	if f.Step != "" {
+		phase := "step"
+		if f.Phase != "" && f.Phase != runner.PhaseVerification {
+			phase = f.Phase
+		}
+		if f.Case != "" {
+			s += " case " + f.Case
+		}
+		s += " " + phase + " " + f.Step
+	}
+	s += ": " + string(f.Result)
+	var why []string
+	if f.Reason != "" {
+		why = append(why, f.Reason)
+	}
+	if f.Cause != "" {
+		why = append(why, "cause "+f.Cause)
+	}
+	if len(why) > 0 {
+		s += " (" + strings.Join(why, ", ") + ")"
+	}
+	if f.Message != "" {
+		s += ": " + f.Message
+	}
+	return s
+}
+
 func assertionText(a runner.Assertion) string {
 	text := describe(a)
 	if len(a.Secrets) > 0 {
@@ -463,10 +550,13 @@ func (p *mutateProgress) event(ev mutate.Event) {
 	case len(r.Failed) > 0:
 		line += "  failed: " + safe(strings.Join(r.Failed, ", "))
 	case r.Summary != nil && r.Verdict == mutate.Passed:
-		line += fmt.Sprintf("  %d scenarios passed", r.Summary.Passed)
+		line += fmt.Sprintf("  %d scenario%s passed", r.Summary.Passed, plural(r.Summary.Passed))
 	}
 	if r.Message != "" {
 		line += "  " + safe(r.Message+scriptLogs(*r))
+	}
+	if r.FirstError != nil && r.Verdict == mutate.Errored {
+		line += "; first error: " + safe(errorLine(*r.FirstError))
 	}
 	fmt.Fprintln(p.w, line)
 }
@@ -532,7 +622,7 @@ func selectMutation(rep *integrity.Report, only, picked []string) ([]model.Mutan
 		want := map[string]bool{}
 		for _, id := range only {
 			if !known[id] {
-				return nil, nil, fmt.Errorf("--only names %q, which isn't a mutant in %s", id, rep.MutantsPath)
+				return nil, nil, fmt.Errorf("--only names %q, which isn't a mutant in %s%s", id, rep.MutantsPath, scenarioHint(rep, id))
 			}
 			want[id] = true
 		}
@@ -569,6 +659,13 @@ func selectMutation(rep *integrity.Report, only, picked []string) ([]model.Mutan
 		}
 	}
 	return mutants, out, nil
+}
+
+func scenarioHint(rep *integrity.Report, id string) string {
+	if _, _, err := selectScenarios(rep, []string{id}, ""); err == nil {
+		return "; it names a scenario, table or specification: mutate's --only picks mutants, and --scenarios picks the scenarios they run against"
+	}
+	return "; to choose scenarios, use --scenarios"
 }
 
 func mutantIDs(ms []model.Mutant) []string {

@@ -71,6 +71,7 @@ type Report struct {
 	limits       limits
 	incomplete   map[string]bool
 	repeating    bool
+	fixtures     bool
 }
 
 func (r *Report) ExitCode() int {

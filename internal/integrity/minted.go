@@ -27,7 +27,7 @@ func (r *Report) checkMinted(p string, sc *model.Scenario, c *model.Config) {
 		where := fmt.Sprintf("%s (%s)", at.label, st.ID)
 		shared := sc.Case != nil && (at.setup || at.teardown)
 		r.quietly(at.quiet, func() {
-			if id, ok := c.Identities[st.Identity]; ok && id.Minted {
+			if id, ok := c.Identities[st.Identity]; ok && id.Minted && !c.FixtureFed(st.Identity) {
 				switch {
 				case shared && at.setup:
 					r.add(Invalid, mintedRule, p, "%s: identity %q is minted, and a table's setup runs once for all its rows, so its credential would cross rows; use it in each row's steps, after the step that saves it", where, st.Identity)
@@ -40,6 +40,9 @@ func (r *Report) checkMinted(p string, sc *model.Scenario, c *model.Config) {
 			for _, name := range sortedKeys(st.Save) {
 				sv := st.Save[name]
 				if sv.CredentialFor == "" {
+					continue
+				}
+				if r.checkScenarioSavesFixtureCredential(p, where, name, sv.CredentialFor, c) {
 					continue
 				}
 				id, declared := c.Identities[sv.CredentialFor]

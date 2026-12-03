@@ -860,6 +860,9 @@ func Describe(ctx context.Context, cfg *model.Config, specs []SpecFile, b *model
 	if err == nil {
 		err = sess.describeInvariants(ctx, cfg, infos)
 	}
+	if err == nil {
+		err = sess.describeFixtures(ctx, cfg, infos)
+	}
 	sess.close()
 	if err != nil {
 		return Description{}, nil, err
@@ -1289,6 +1292,22 @@ func (sess *session) describeInvariants(ctx context.Context, cfg *model.Config, 
 			continue
 		}
 		out[model.InvariantRef(i)] = info
+	}
+	return probs.err(sess.scrub)
+}
+
+func (sess *session) describeFixtures(ctx context.Context, cfg *model.Config, out map[model.StepRef]model.StepInfo) error {
+	var probs problems
+	for i, st := range cfg.Fixtures.List() {
+		if name, _, ok := model.SplitDo(st.Do); !ok || sess.hosts[name] == nil {
+			continue
+		}
+		info, err := sess.validateStep(ctx, st, true)
+		if err != nil {
+			probs.add(ExitError, "proctor.yaml: fixtures.steps[%d]: %v", i, err)
+			continue
+		}
+		out[model.FixtureRef(i)] = info
 	}
 	return probs.err(sess.scrub)
 }

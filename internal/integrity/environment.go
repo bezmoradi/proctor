@@ -169,6 +169,9 @@ func (r *Report) checkScopeFilters(c *model.Config) {
 	for i, inv := range c.Invariants {
 		check(r.ConfigPath, fmt.Sprintf("invariants[%d] (%s)", i, inv.ID), inv)
 	}
+	for i, st := range c.Fixtures.List() {
+		check(r.ConfigPath, fmt.Sprintf("fixtures.steps[%d] (%s)", i, st.ID), st)
+	}
 	for _, sf := range r.Specs {
 		for _, sc := range sf.Spec.Scenarios {
 			for k, part := range [][]model.Step{sc.Setup, sc.Steps, sc.Cleanup, sc.Teardown} {

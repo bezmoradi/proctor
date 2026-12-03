@@ -184,19 +184,10 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		se := &runner.SetupError{ExitCode: exitInvalid, Msgs: []string{err.Error()}}
 		return emit(func(w io.Writer, asJSON bool) int { return setupFailed(w, asJSON, rep, se, ctx.Err() != nil) })
 	}
-	lookup := os.LookupEnv
-	if o.envFile != "" {
-		vars, err := lifecycle.ReadEnvFile(o.envFile)
-		if err != nil {
-			se := &runner.SetupError{ExitCode: exitInvalid, Msgs: []string{"--env-file " + o.envFile + ": " + err.Error()}}
-			return emit(func(w io.Writer, asJSON bool) int { return setupFailed(w, asJSON, rep, se, ctx.Err() != nil) })
-		}
-		lookup = func(name string) (string, bool) {
-			if v, ok := vars[name]; ok {
-				return v, true
-			}
-			return os.LookupEnv(name)
-		}
+	lookup, err := envFileLookup(o.envFile)
+	if err != nil {
+		se := &runner.SetupError{ExitCode: exitInvalid, Msgs: []string{err.Error()}}
+		return emit(func(w io.Writer, asJSON bool) int { return setupFailed(w, asJSON, rep, se, ctx.Err() != nil) })
 	}
 	if ctx.Err() != nil {
 		se := &runner.SetupError{ExitCode: exitError, Msgs: []string{"the run was interrupted before any scenario started"}}
@@ -289,6 +280,9 @@ func writeLocalRunDoc(w io.Writer, rep *integrity.Report, out *runner.Outcome, e
 	}
 	if len(out.DirtyStart) > 0 {
 		doc["dirty_at_start"] = out.DirtyStart
+	}
+	if len(out.Fixtures) > 0 {
+		doc["fixtures"] = out.Fixtures
 	}
 	if out.LogSecrets != nil {
 		doc["app_log_secrets"] = out.LogSecrets
@@ -640,4 +634,20 @@ func selectScenarios(rep *integrity.Report, only []string, rerun string) ([]runn
 		return nil, nil, fmt.Errorf("no scenario, table, table case or specification is named %s", strings.Join(unknown, ", "))
 	}
 	return out, sel, nil
+}
+
+func envFileLookup(path string) (func(string) (string, bool), error) {
+	if path == "" {
+		return os.LookupEnv, nil
+	}
+	vars, err := lifecycle.ReadEnvFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("--env-file %s: %v", path, err)
+	}
+	return func(name string) (string, bool) {
+		if v, ok := vars[name]; ok {
+			return v, true
+		}
+		return os.LookupEnv(name)
+	}, nil
 }

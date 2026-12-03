@@ -236,6 +236,10 @@ func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Mani
 		st := &c.Invariants[i]
 		u.step(st, fmt.Sprintf("%s invariant %s", cfg, st.ID), false)
 	}
+	for i := range c.Fixtures.List() {
+		st := &c.Fixtures.Steps[i]
+		u.step(st, fmt.Sprintf("%s fixture %s", cfg, st.ID), false)
+	}
 	for _, sf := range specs {
 		if sf.Spec == nil {
 			continue
@@ -324,6 +328,12 @@ func (u *featureUses) config(cfg string) {
 	}
 	if holdsInstanceDir(c.Drivers) || holdsInstanceDir(c.Invariants) {
 		u.note("instance.dir", cfg)
+	}
+	if c.Fixtures != nil {
+		u.note("fixtures", cfg+" fixtures")
+	}
+	if c.Fixtures.Refreshes() {
+		u.note("fixtures.refresh", cfg+" fixtures.refresh")
 	}
 	if holdsEscape([]any{c.Drivers, c.Environment.BindingTemplate(), c.Mutation.BindingTemplate()}) {
 		u.note("references.escape", cfg)
@@ -751,6 +761,11 @@ func (r *Report) checkFactFeatures(c *model.Config, info map[model.StepRef]model
 	for i := range c.Invariants {
 		for _, f := range info[model.InvariantRef(i)].Features {
 			u.note(f, fmt.Sprintf("%s invariant %s", r.ConfigPath, c.Invariants[i].ID))
+		}
+	}
+	for i, st := range c.Fixtures.List() {
+		for _, f := range info[model.FixtureRef(i)].Features {
+			u.note(f, fmt.Sprintf("%s fixture %s", r.ConfigPath, st.ID))
 		}
 	}
 	for _, sf := range r.Specs {

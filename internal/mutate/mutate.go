@@ -45,6 +45,7 @@ type Result struct {
 	Failed      []string        `json:"failed_scenarios"`
 	Failures    []Failure       `json:"failures,omitempty"`
 	Errors      []string        `json:"error_scenarios,omitempty"`
+	FirstError  *Failure        `json:"first_error,omitempty"`
 	Files       []FileHash      `json:"files,omitempty"`
 	Up          *Script         `json:"up,omitempty"`
 	Down        *Script         `json:"down,omitempty"`
@@ -59,7 +60,10 @@ type Result struct {
 type Failure struct {
 	Scenario  string           `json:"scenario"`
 	Table     string           `json:"table,omitempty"`
+	Result    runner.Result    `json:"result,omitempty"`
 	Reason    string           `json:"reason,omitempty"`
+	Cause     string           `json:"cause,omitempty"`
+	Phase     string           `json:"phase,omitempty"`
 	Step      string           `json:"step,omitempty"`
 	Case      string           `json:"case,omitempty"`
 	Message   string           `json:"message,omitempty"`
@@ -107,6 +111,7 @@ type Plan struct {
 	KeepGoing   bool
 	Env         []string
 	SharedDir   string
+	KitDir      string
 	InstanceDir string
 	Progress    func(Event)
 	Describe    func(runner.Assertion) string
@@ -196,7 +201,7 @@ func (p Plan) prepare(ctx context.Context) *Script {
 		return &Script{Path: p.Prepare, ExitCode: -1, Error: "couldn't take its lock: " + err.Error(), Log: logPath}
 	}
 	defer release()
-	s := p.script(ctx, nil, p.Prepare, p.RepoDir, nil, lifecycle.ScriptEnv("PROCTOR_INSTANCES=1", lifecycle.SharedDirVar+"="+p.SharedDir), p.UpTimeout, logPath)
+	s := p.script(ctx, nil, p.Prepare, p.RepoDir, nil, lifecycle.ScriptEnv("PROCTOR_INSTANCES=1", lifecycle.SharedDirVar+"="+p.SharedDir, lifecycle.KitDirVar+"="+p.KitDir), p.UpTimeout, logPath)
 	return &s
 }
 
@@ -348,6 +353,11 @@ func judge(res *Result, run *runner.Outcome, err error, mutant bool, describe fu
 			res.Errors = append(res.Errors, sc.ID)
 		}
 	}
+	defer func() {
+		if res.Verdict == Errored {
+			res.FirstError = firstError(run)
+		}
+	}()
 	if !mutant {
 		switch {
 		case run.ExitCode == 0:
@@ -400,6 +410,30 @@ func firstFailure(sc runner.ScenarioResult, describe func(runner.Assertion) stri
 		break
 	}
 	return f
+}
+
+func firstError(run *runner.Outcome) *Failure {
+	for _, want := range []runner.Result{runner.Error, runner.NotRun} {
+		for _, sc := range run.Scenarios {
+			if sc.Result != want {
+				continue
+			}
+			f := Failure{Scenario: sc.ID, Table: sc.Table, Result: sc.Result, Reason: sc.Reason, Cause: sc.Cause, Message: sc.Message}
+			for _, st := range sc.Steps {
+				if st.Result != runner.Error {
+					continue
+				}
+				f.Phase, f.Step, f.Case, f.Result = st.Phase, st.ID, st.Case, st.Result
+				f.Reason, f.Cause, f.Message = st.Reason, st.Cause, st.Message
+				break
+			}
+			if f.Message == "" && sc.Reason == runner.ReasonEnvironmentNotReady {
+				f.Message = run.Readiness
+			}
+			return &f
+		}
+	}
+	return nil
 }
 
 func anyIn(want, got []string) bool {

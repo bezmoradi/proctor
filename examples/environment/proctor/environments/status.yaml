@@ -1,0 +1,5 @@
+version: 1
+routes:
+  - id: status
+    match: { method: GET, path: /v1/status }
+    respond: { json: { state: ok } }

@@ -813,7 +813,7 @@ scenarios:
           contains: { $.stderr_text: "proctor mutants generate: --out proctor/environments/selfcheck/diffmut-generate/generated.yaml is inside the protected inputs" }
 
   - id: DIF-015
-    name: proctor mutate --killed-by-only runs a mutant with killed_by against only those scenarios, so one only another scenario catches survives instead of being killed_elsewhere
+    name: proctor mutate --killed-by-only runs a mutant with killed_by against only those scenarios, and the baseline against only the scenarios the mutants' killed_by name, so one only another scenario catches survives instead of being killed_elsewhere
     steps:
       - id: killed-by-only
         do: cli.run
@@ -823,8 +823,9 @@ scenarios:
           equal:
             $.exit_code: 1
             $.stdout_json.selected.killed_by_only: true
+            $.stdout_json.selected.baseline_scenarios: [X-001]
             $.stdout_json.baseline.verdict: passed
-            $.stdout_json.baseline.summary.scenarios: 3
+            $.stdout_json.baseline.summary.scenarios: 1
             $.stdout_json.mutants[0].id: M-03
             $.stdout_json.mutants[0].verdict: survived
             $.stdout_json.mutants[0].summary.scenarios: 1

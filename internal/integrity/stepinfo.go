@@ -126,11 +126,13 @@ func (r *Report) ApplyStepInfo(info map[model.StepRef]model.StepInfo, entries ma
 		}
 	}
 	r.applyInvariantInfo(c, info, used)
+	r.applyFixtureInfo(c, info, used)
 	r.checkFactFeatures(c, info)
 	if r.Subset || r.Incomplete() {
 		return
 	}
 	r.checkSetupExercised(checked)
+	r.checkFixturesExercised(c, info)
 	r.checkEntriesUsed(entries, used, c)
 	r.checkRelationsUsed(c, seen, relUsed)
 }
@@ -276,10 +278,12 @@ func (r *Report) checkEntriesUsed(entries map[string][]model.PolicyEntry, used m
 				reported[group] = map[string]bool{}
 			}
 			reported[group][e.Key] = true
-			r.add(Invalid, e.Rule, r.ConfigPath, "drivers.%s.policy: %s: no step of the listed specifications uses this entry, which needs %s; an entry nothing uses declares nothing today and would silently apply to a step added later, so remove it, or add the step it was written for", group, e.Key, e.Use)
+			r.add(Invalid, e.Rule, r.ConfigPath, "drivers.%s.policy: %s: no step of the listed specifications uses this entry, which needs %s; an entry nothing uses declares nothing today and would silently apply to a step added later, so remove it, or add the step it was written for. "+wholeSuite, group, e.Key, e.Use)
 		}
 	}
 }
+
+const wholeSuite = "This check judges the whole suite, every listed specification, even under run --only or mutate --scenarios: while the suite grows, remove what no scenario uses yet, or add the scenario that uses it"
 
 func markCheckedSetup(ds []described, c *model.Config, checked map[model.StepRef]bool) {
 	for i, d := range ds {
@@ -310,7 +314,10 @@ func waived(at stepAt, rule string) bool {
 }
 
 func (r *Report) describe(p string, sc *model.Scenario, info map[model.StepRef]model.StepInfo, c *model.Config) []described {
-	ats := stepsOf(p, sc)
+	return r.describeSteps(p, sc, stepsOf(p, sc), info, c)
+}
+
+func (r *Report) describeSteps(p string, sc *model.Scenario, ats []stepAt, info map[model.StepRef]model.StepInfo, c *model.Config) []described {
 	out := make([]described, len(ats))
 	saved := map[string]bool{}
 	type handle struct {

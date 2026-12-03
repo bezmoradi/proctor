@@ -37,14 +37,17 @@ type ScenarioChange struct {
 }
 
 type Weakening struct {
-	Scenario       string `json:"scenario"`
-	Step           string `json:"step,omitempty"`
-	Driver         string `json:"driver,omitempty"`
-	Mutant         string `json:"mutant,omitempty"`
-	Coverage       string `json:"coverage,omitempty"`
-	Kind           string `json:"kind"`
-	Detail         string `json:"detail"`
-	AssertionsLost int    `json:"assertions_lost"`
+	Scenario       string   `json:"scenario"`
+	Step           string   `json:"step,omitempty"`
+	Driver         string   `json:"driver,omitempty"`
+	Mutant         string   `json:"mutant,omitempty"`
+	Coverage       string   `json:"coverage,omitempty"`
+	File           string   `json:"file,omitempty"`
+	Route          string   `json:"route,omitempty"`
+	Kind           string   `json:"kind"`
+	Detail         string   `json:"detail"`
+	Changes        []string `json:"changes,omitempty"`
+	AssertionsLost int      `json:"assertions_lost"`
 }
 
 type DriverChange struct {
@@ -83,6 +86,8 @@ type Result struct {
 	Added        []AddedStep         `json:"added_steps,omitempty"`
 
 	Unparsed []string `json:"unparsed,omitempty"`
+
+	routeFiles map[string]bool
 }
 
 type AddedStep struct {
@@ -170,10 +175,12 @@ func Compute(repo Source, base, head, configPath string) (*Result, error) {
 
 	res := &Result{Base: b, Head: h}
 	var removed, added []FileChange
+	var protected []string
 	for _, p := range union(bt, ht) {
 		if !integrity.Protected(p, root, extra) {
 			continue
 		}
+		protected = append(protected, p)
 		be, inBase := bt[p]
 		he, inHead := ht[p]
 		switch {
@@ -246,6 +253,9 @@ func Compute(repo Source, base, head, configPath string) (*Result, error) {
 		iw2, ie := compareInvariants(bc, hc)
 		res.Weakenings = append(res.Weakenings, iw2...)
 		res.Expectations = append(res.Expectations, ie...)
+		fw, fe := compareFixtures(bc, hc)
+		res.Weakenings = append(res.Weakenings, fw...)
+		res.Expectations = append(res.Expectations, fe...)
 		bm, err := readManifest(repo, bt, bc, configPath)
 		if err != nil {
 			return nil, err
@@ -283,7 +293,7 @@ func Compute(repo Source, base, head, configPath string) (*Result, error) {
 	transcriptTables := map[string]bool{}
 	logOptTables := map[string]bool{}
 	addedTables := map[string]bool{}
-	seenWeakening := map[Weakening]bool{}
+	seenWeakening := map[string]bool{}
 	seenChange := map[ExpectationChange]bool{}
 	for _, c := range res.Scenarios {
 		b, h := bs[c.ID].typed, hs[c.ID].typed
@@ -325,8 +335,8 @@ func Compute(repo Source, base, head, configPath string) (*Result, error) {
 			w = append(w, compareCredentialSources(c.ID, b, h, bc, hc)...)
 			w = append(w, compareConditions(c.ID, b, h, bc, hc)...)
 			for _, x := range w {
-				if !seenWeakening[x] {
-					seenWeakening[x] = true
+				if key := canonical(x); !seenWeakening[key] {
+					seenWeakening[key] = true
 					res.Weakenings = append(res.Weakenings, x)
 				}
 			}
@@ -343,6 +353,13 @@ func Compute(repo Source, base, head, configPath string) (*Result, error) {
 				Detail: "the scenario changed but one side doesn't decode as a specification; read the file diff"})
 		}
 	}
+	simWs, simEs, routeFiles, err := compareSimRoutes(repo, bt, ht, protected, bs, hs, bc, hc)
+	if err != nil {
+		return nil, err
+	}
+	res.Weakenings = append(res.Weakenings, simWs...)
+	res.routeFiles = routeFiles
+	res.Expectations = append(res.Expectations, simEs...)
 	files, err := bodyFileChanges(bodyFileSide{repo: repo, tree: bt, cfg: bc, root: root}, bodyFileSide{repo: repo, tree: ht, cfg: hc, root: root}, bs, hs)
 	if err != nil {
 		return nil, err
@@ -554,8 +571,7 @@ func compareDrivers(b, h *model.Config) ([]Weakening, []DriverChange) {
 			if hd.PolicyFrom != "" {
 				group = fmt.Sprintf("its steps now share state checks with driver %s's", hd.PolicyFrom)
 			}
-			out = append(out, Weakening{Driver: name, Kind: "driver_policy_changed",
-				Detail: fmt.Sprintf("policy_from %s became %s, so its policy %s became %s, and %s; judge whether the driver may now touch more", orNone(bd.PolicyFrom), orNone(hd.PolicyFrom), canonical(bp), canonical(hp), group)})
+			out = append(out, policyChanged(name, fmt.Sprintf("policy_from %s became %s, and %s", orNone(bd.PolicyFrom), orNone(hd.PolicyFrom), group), bp, hp))
 			continue
 		}
 		if hd.PolicyFrom != "" {
@@ -594,8 +610,7 @@ func compareDrivers(b, h *model.Config) ([]Weakening, []DriverChange) {
 			out = append(out, changed...)
 			continue
 		}
-		out = append(out, Weakening{Driver: name, Kind: "driver_policy_changed",
-			Detail: fmt.Sprintf("policy %s became %s; judge whether the driver may now touch more", canonical(bp), canonical(hp))})
+		out = append(out, policyChanged(name, "", bp, hp))
 	}
 	for _, name := range sortedKeys(h.Drivers) {
 		if _, inBase := b.Drivers[name]; inBase {
@@ -1987,7 +2002,7 @@ func (d *stepDiff) compareAssertions(b, h *model.Expect, verify bool) {
 			}
 			var others []string
 			for _, l := range onPath[a.path] {
-				if l != label {
+				if _, already := base[l]; l != label && !already {
 					others = append(others, l)
 				}
 			}

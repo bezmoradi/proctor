@@ -35,7 +35,7 @@ var identityTypes = map[string]bool{"none": true, "bearer": true}
 
 var parkedDrivers = map[string]bool{"temporal": true, "logs": true}
 
-var reservedNames = map[string]bool{"run": true, "secret": true, "row": true, "fill": true, "instance": true, "time": true, "hmac": true, "repeat": true}
+var reservedNames = map[string]bool{"run": true, "secret": true, "row": true, "fill": true, "instance": true, "time": true, "hmac": true, "repeat": true, "fixture": true}
 
 type limits struct {
 	minInterval time.Duration
@@ -287,6 +287,7 @@ func (r *Report) validateConfig(c *model.Config) {
 	r.validateRelations(c)
 	r.validateIdentityCheck(c)
 	r.validateEnvironment(c)
+	r.validateFixtures(c)
 }
 
 func (r *Report) validateProgram(c *model.Config, name string, d model.DriverConfig) {

@@ -114,6 +114,9 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 				line += fmt.Sprintf(" (%d assertion(s) lost)", wk.AssertionsLost)
 			}
 			fmt.Fprintln(stdout, line)
+			for _, ch := range wk.Changes {
+				fmt.Fprintln(stdout, "      "+safe(ch))
+			}
 		}
 		fmt.Fprintln(stdout)
 	}

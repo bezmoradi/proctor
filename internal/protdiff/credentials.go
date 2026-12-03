@@ -49,6 +49,13 @@ func credentialSource(identity string, sources map[string]model.CredentialSource
 		return "no identity", false
 	}
 	src, ok := sources[identity]
+	if fs, fixture := c.FixtureCredentials()[identity]; !ok && fixture {
+		save := fmt.Sprintf("%s = %s", fs.Save, fs.From.From)
+		if fs.From.Capture != "" {
+			save += fmt.Sprintf(" capture %q", fs.From.Capture)
+		}
+		return fmt.Sprintf("minted identity %s (%s, saved by fixture step %s)", identity, save, fs.Step), true
+	}
 	if !ok {
 		if c != nil && c.Identities[identity].Type == "none" {
 			return fmt.Sprintf("identity %s, which sends none", identity), false

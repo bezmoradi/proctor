@@ -23,6 +23,7 @@ type validateOptions struct {
 	common
 	commit  string
 	binding string
+	envFile string
 }
 
 func newValidateCmd(stdout, stderr io.Writer) *cobra.Command {
@@ -41,6 +42,7 @@ func newValidateCmd(stdout, stderr io.Writer) *cobra.Command {
 	addCommon(cmd, &o.common)
 	cmd.Flags().StringVar(&o.commit, "commit", "", "read files from this commit instead of the working tree")
 	cmd.Flags().StringVar(&o.binding, "binding", "", "also start the drivers with this binding, as run does before it sends anything, without contacting the application")
+	cmd.Flags().StringVar(&o.envFile, "env-file", "", "with --binding: a file of NAME=value lines where every variable the binding names is looked up before Proctor's own environment, as run --env-file reads it")
 	return cmd
 }
 
@@ -48,6 +50,10 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 	c, commit := o.common, o.commit
 	if commit != "" && o.binding != "" {
 		fmt.Fprintln(stderr, "proctor validate: --binding starts the drivers on the working tree, as a local run would, so it doesn't go with --commit")
+		return exitInvalid
+	}
+	if o.envFile != "" && o.binding == "" {
+		fmt.Fprintln(stderr, "proctor validate: --env-file goes with --binding: it gives the variables the binding names, and without --binding no driver is started with them")
 		return exitInvalid
 	}
 	repoDir, inGit := "", true
@@ -102,8 +108,13 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 		var b *model.Binding
 		var bound *runner.SetupError
 		if o.binding != "" {
-			b, bound = validateBinding(r, o.binding)
-			opt.Checkout, opt.ProtectedRoot, opt.LookupEnv = repoDir, r.ProtectedRoot, os.LookupEnv
+			lookup, err := envFileLookup(o.envFile)
+			if err != nil {
+				bound = &runner.SetupError{ExitCode: exitInvalid, Msgs: []string{err.Error()}}
+			} else {
+				b, bound = validateBinding(r, o.binding, lookup)
+				opt.Checkout, opt.ProtectedRoot, opt.LookupEnv = repoDir, r.ProtectedRoot, lookup
+			}
 		}
 		if b != nil || o.binding == "" {
 			_, dc.drivers, dc.setup = describeSteps(ctx, r, b, opt)
@@ -117,12 +128,12 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 	return write(stdout, c.json, "VALIDATE", r, dc, code, resultName(code))
 }
 
-func validateBinding(r *integrity.Report, p string) (*model.Binding, *runner.SetupError) {
+func validateBinding(r *integrity.Report, p string, lookup func(string) (string, bool)) (*model.Binding, *runner.SetupError) {
 	b, err := readBinding(p)
 	if err != nil {
 		return nil, &runner.SetupError{ExitCode: exitInvalid, Msgs: []string{err.Error()}}
 	}
-	return b, runner.CheckCredentials(r.Config, b, os.LookupEnv)
+	return b, runner.CheckCredentials(r.Config, b, lookup)
 }
 
 func joinSetup(a, b *runner.SetupError) *runner.SetupError {

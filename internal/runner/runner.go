@@ -353,6 +353,7 @@ type Outcome struct {
 	Selection  *Selection       `json:"selection,omitempty"`
 	DirtyStart []StepResult     `json:"dirty_at_start,omitempty"`
 	LogSecrets *LogSecrets      `json:"app_log_secrets,omitempty"`
+	Fixtures   []FixtureRun     `json:"fixtures,omitempty"`
 }
 
 type LogSecrets struct {
@@ -518,6 +519,8 @@ type Runner struct {
 	failingInv map[string]bool
 	invOutside bool
 	ownDir     string
+	fix        *fixtureState
+	fixCreds   map[string]model.CredentialSource
 }
 
 func defaultNote(tl *model.TimeLimits) string {
@@ -560,7 +563,7 @@ func New(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Options) (*R
 func newRunner(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Options) (*Runner, error) {
 	var err error
 	r := &Runner{cfg: cfg, specs: specs, b: b, opt: opt, creds: map[string]protocol.Credential{}, secrets: map[string]string{},
-		values: map[string]string{}, redactJS: jsonPathSet(cfg.Redaction), excerpt: defaultExcerpt, scrub: &scrubber{}}
+		values: map[string]string{}, redactJS: jsonPathSet(cfg.Redaction), excerpt: defaultExcerpt, scrub: &scrubber{}, fixCreds: cfg.FixtureCredentials()}
 	if opt.Scrub != nil {
 		r.scrub = opt.Scrub.s
 	}
@@ -604,6 +607,9 @@ func newRunner(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Option
 		infos, err = sess.describe(context.Background(), specs)
 		if err == nil {
 			err = sess.describeInvariants(context.Background(), cfg, infos)
+		}
+		if err == nil {
+			err = sess.describeFixtures(context.Background(), cfg, infos)
 		}
 		if err != nil {
 			sess.close()
@@ -844,7 +850,7 @@ func (r *Runner) usedSteps() []model.Step {
 			steps = append(steps, allSteps(sc)...)
 		}
 	}
-	return append(steps, r.cfg.Invariants...)
+	return append(append(steps, r.cfg.Invariants...), r.cfg.Fixtures.List()...)
 }
 
 func (r *Runner) usedIdentities() (idents []string, variants [][2]string) {
@@ -958,6 +964,13 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 			}
 		}
 	}
+	total := 0
+	for _, f := range r.specs {
+		if f.Spec != nil {
+			total += len(f.Spec.Scenarios)
+		}
+	}
+	stopAll = r.runFixtures(ctx, out.RunID, total, stopAll)
 	dirty := ""
 	if stopAll == "" && ctx.Err() == nil {
 		failed, errored := r.checkInvariants(ctx, out.RunID)
@@ -971,12 +984,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 	}
 	groups := map[string]*tableGroup{}
 	var shown []Progress
-	total, n := 0, 0
-	for _, f := range r.specs {
-		if f.Spec != nil {
-			total += len(f.Spec.Scenarios)
-		}
-	}
+	n := 0
 	for _, f := range r.specs {
 		if f.Spec == nil {
 			continue
@@ -991,16 +999,20 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 		}
 		for i, sc := range f.Spec.Scenarios {
 			n++
-			began := time.Now()
 			tableLabel := ""
 			if sc.Case != nil {
 				tableLabel = sc.Case.Label()
 			}
-			r.progress(Progress{Index: n, Total: total, ID: sc.ID, Table: tableLabel})
-			r.at, r.atStep = sc.ID, ""
+			at := sc.ID
 			if tableLabel != "" {
-				r.at = tableLabel + "/" + sc.ID
+				at = tableLabel + "/" + sc.ID
 			}
+			if stopAll == "" && ctx.Err() == nil {
+				stopAll = r.refreshFixtures(ctx, at, n-1, total, table)
+			}
+			began := time.Now()
+			r.progress(Progress{Index: n, Total: total, ID: sc.ID, Table: tableLabel})
+			r.at, r.atStep = at, ""
 			if stopAll == "" && !sameTable(f.Spec.Scenarios, i, i-1) {
 				r.revive(ctx, r.at)
 			}
@@ -1045,8 +1057,9 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 				}
 				return res
 			})
+			r.fixtureNotice(&res)
 			if sc.Case != nil && !ran && lastOfGroup[sc.Case.GroupKey] == i && len(sc.Teardown) > 0 {
-				r.unranTeardown(ctx, p, sc, &res, groups[p+"\x00"+sc.Case.GroupKey], stopAll == "")
+				r.unranTeardown(ctx, p, sc, &res, groups[p+"\x00"+sc.Case.GroupKey], stopAll == "" || stopAll == ReasonFixtureRefreshFailed)
 			}
 			if ran && ctx.Err() == nil && len(r.cfg.Invariants) > 0 {
 				if !sameTable(f.Spec.Scenarios, i, i+1) {
@@ -1070,6 +1083,9 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 			}
 			out.add(p, sc, res)
 			done := Progress{Index: n, Total: total, ID: sc.ID, Table: tableLabel, Done: true, Result: res.Result, Cleanup: res.Cleanup, Elapsed: elapsed}
+			if res.Result == NotRun {
+				done.Reason = res.Reason
+			}
 			if table == nil {
 				shown = append(shown, done)
 				r.progress(done)
@@ -1091,6 +1107,9 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 			}
 			for j, ev := range table.done {
 				ev.Result = out.Scenarios[table.rows[j]].Result
+				if ev.Result != NotRun {
+					ev.Reason = ""
+				}
 				shown = append(shown, ev)
 				r.progress(ev)
 			}
@@ -1098,6 +1117,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 		}
 	}
 	out.Aborted = ctx.Err() != nil
+	r.fixtureOutcome(out)
 	r.noteRestarts(out)
 	r.sess.close()
 	out.Drivers = r.sess.infos()
@@ -1206,6 +1226,7 @@ func (r *Runner) baseVars(runID string) expr.Vars {
 	for k, v := range r.values {
 		vars[k] = v
 	}
+	r.fixtureVars(vars)
 	return vars
 }
 
@@ -1330,6 +1351,7 @@ func (r *Runner) teardown(ctx context.Context, p string, sc model.Scenario, res 
 	for k, v := range g.vars {
 		vars[k] = v
 	}
+	r.fixtureVars(vars)
 	r.cleanupSteps(ctx, p, sc, res, PhaseTeardown, sc.Teardown, vars, hs, g.ok && !g.failed, g.setup)
 }
 
@@ -1365,6 +1387,7 @@ func (r *Runner) tableCase(ctx context.Context, p string, sc model.Scenario, run
 		for k, v := range g.vars {
 			cleanVars[k] = v
 		}
+		r.fixtureVars(cleanVars)
 	}
 	if g.rowFailed == nil {
 		g.rowFailed = map[string]bool{}
@@ -1416,6 +1439,7 @@ func (r *Runner) tableCaseSteps(ctx context.Context, p string, sc model.Scenario
 	for k, v := range g.vars {
 		vars[k] = v
 	}
+	r.fixtureVars(vars)
 	stop, failed, skippedAct := "", false, false
 	for i, st := range sc.Steps {
 		if stop != "" {

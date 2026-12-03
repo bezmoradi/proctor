@@ -498,6 +498,19 @@ func (r *Runner) scrubOutcome(out *Outcome) {
 	for j := range out.DirtyStart {
 		r.scrubStep(&out.DirtyStart[j])
 	}
+	for i := range out.Fixtures {
+		fr := &out.Fixtures[i]
+		fr.Message = s.clean(fr.Message)
+		for j := range fr.Steps {
+			r.scrubStep(&fr.Steps[j])
+		}
+		for j := range fr.Refreshes {
+			fr.Refreshes[j].Message = s.clean(fr.Refreshes[j].Message)
+			for k := range fr.Refreshes[j].Steps {
+				r.scrubStep(&fr.Refreshes[j].Steps[k])
+			}
+		}
+	}
 }
 
 func (r *Runner) scrubStep(st *StepResult) {

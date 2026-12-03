@@ -227,6 +227,9 @@ func (r *Runner) placeholders(rec *scenarioRecord) []transcript.Sub {
 	if rec.run != "" {
 		add(rec.run, "${"+expr.RunID+"}")
 	}
+	if r.fix != nil {
+		add(r.fix.scope, "${"+expr.RunID+"}")
+	}
 	names := make([]string, 0, len(rec.vars))
 	for k := range rec.vars {
 		names = append(names, k)

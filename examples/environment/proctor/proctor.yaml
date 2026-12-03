@@ -1,0 +1,20 @@
+version: 2
+project: kit-example
+manifest: manifest.yaml
+requires:
+  features: [cleanup, dynamodb.delete, environment, environment.kit, environment.name, instance.values, run.instances]
+environment:
+  name: kit-example
+  up: env/up.sh
+  down: env/down.sh
+  instances: { max: 2 }
+  parallel_safe: true
+drivers:
+  notes:
+    official: dynamodb
+    policy:
+      tables: { notes: notes }
+  status:
+    official: http
+identities:
+  anonymous: { type: none }

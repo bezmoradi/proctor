@@ -78,7 +78,7 @@ A step can pause before it is sent, with `wait`, and be sent several times, with
     equal: { $.status: 423, $.body.code: locked }
 ```
 
-`wait: <duration>` pauses before the step is sent, once, and is at most `time_limits.max_window` (TIME-15). It is for what the application measures in time, such as a rate limit's window or a debounce. It checks nothing: it adds no assertion and no TIME-05 notice. A pause written as `consistently` on a read nobody needed claims a check that wasn't wanted, so write it as `wait`; a wait for something to happen is `eventually` on the read that shows it. A step that isn't sent, such as an act after an earlier failure, doesn't wait, and an interrupt during the wait makes the step ERROR `aborted` with nothing sent. The report gives the time paused as the step's `waited_ms`, and the run prints one `Note:` line with the number of steps that paused and the total.
+`wait: <duration>` pauses before the step is sent, once, and is at most `time_limits.max_window` (TIME-15). It is for what the application measures in time, such as a rate limit's window or a debounce. It checks nothing: it adds no assertion and no TIME-05 notice. A pause written as `consistently` on a read nobody needed claims a check that wasn't wanted, so write it as `wait`; a wait for something to happen is `eventually` on the read that shows it. A step that isn't sent, such as an act after an earlier failure, doesn't wait, and an interrupt during the wait makes the step ERROR `aborted` with nothing sent. The report gives the time paused as the step's `waited_ms`, and the run prints one `Note:` line with the number of steps that paused and the total. The step's line, in a run's terminal output and in `proctor report show`, ends `[waited 300ms]` (feature `report.show_pacing`).
 
 `repeat: { times: N, every: <duration>, check: each | last }` sends the step `times` times, from 2 to `time_limits.max_samples`. Each repetition is due `every` after the one before, counted from the first, and one that overruns is followed at once; without `every` they are sent back to back. `every` is at least `time_limits.min_interval`, and the repetitions span at most `time_limits.max_window` from the first to the last (TIME-15). A step that observes may repeat too, for a read the application counts, such as a rate-limited `GET`; a read that must keep holding for a time is `consistently`.
 
@@ -86,7 +86,7 @@ A step can pause before it is sent, with `wait`, and be sent several times, with
 - With `check: each`, the default, every repetition must meet the expectations. The first that doesn't fails the step, whose message names it, such as `repetition 3 of 5 didn't meet the expectations; the 2 after it weren't sent`, and the later ones aren't sent. With `check: last`, only the last repetition is judged, for an application whose earlier answers can vary; the earlier ones are sent and recorded, unjudged. Either way a repetition that errors, or whose answer holds a known secret, stops the step there.
 - `save` takes the last repetition's values; a secret save hides what each repetition captured, as for any step.
 - A repeated step is one step for validation: one later state check covers every repetition (EXE-07), and so do one `no_state_check`, one guarding read and one `waive` (EXE-09, FIX-05).
-- The report's step has `repetitions`, one per repetition sent; its `assertions` and `evidence` come from the repetition its result rests on, the one that didn't pass or else the last. A transcript lists each repetition's `with` and `fact` under the step's `repetitions`.
+- The report's step has `repetitions`, one per repetition sent; its `assertions` and `evidence` come from the repetition its result rests on, the one that didn't pass or else the last. The step's line, in a run's terminal output and in `proctor report show`, ends with how many were sent, `[3 repetitions]`, or `[5 repetitions, 4 unjudged]` with `check: last`, and the message under it names the repetition that didn't pass, as above (feature `report.show_pacing`). A transcript lists each repetition's `with` and `fact` under the step's `repetitions`.
 - Validation refuses (exit 3, EXE-17) `repeat` in cleanup and teardown, together with `eventually`, `consistently` or `never`, with `as`, on a step that computes, a `times` below 2 or above `max_samples`, and a `check` other than `each` and `last`. An invariant can't `wait` or `repeat` (INV-01).
 
 A table of one step takes `wait` and `repeat` beside its `do`, and a table with `steps` takes them on each step. `proctor diff` lists an added or longer `wait` (`step_wait_longer`), a lowered `times` or a removed `repeat` (`repeat_times_lower`), and a switch to `check: last` (`repeat_checks_last`) as weakenings, and an added `repeat` (`repeat_added`) and a changed `every` (`repeat_every_changed`) with the other changes ([diff kinds](../reference/diff.md#proctor-diff-kinds)). Older Proctor versions refuse both keys (features `step.wait` and `step.repeat`).
@@ -414,22 +414,76 @@ Proctor checks every invariant before the first scenario and after each scenario
 
 An invariant only observes: its driver must describe it as a read, and `save`, `as`, `on`, `variant`, `consistently`, `never`, `no_state_check`, `waive`, `unless_passed`, `${run.id}`, saved values and `${row.…}` are refused (exit 3, INV-01). `eventually` lets it wait, for a container that takes a moment to go; once an invariant has failed, it is sampled once after each later scenario, without the wait, until it holds again, so one leak doesn't add a whole window to every scenario after it (feature `invariants.sample_once`). It never acts, so it can't hide what a scenario left. Its identity must be declared (INT-12), and its credentials are loaded whichever scenarios a run selects, so `--only` and `--rerun-failed` check it too. With `app_logs`, its requests aren't in any scenario's log window: Proctor waits `app_logs.flush_wait` before and after the invariants, so each check after a scenario or table row adds up to two waits, unless every invariant's driver reads only a system outside the application, as `docker` and `otel` do (feature `invariants.outside_application`): such a check can't write to the application's log, so it adds no wait. A specification set without `invariants` runs as before. `proctor diff` lists a removed invariant (`invariant_removed`) and a changed one (`invariant_changed`) as weakenings, and an added one with the other changes.
 
+## Fixtures
+
+Data every scenario uses, such as an organization, a user and that user's access token, can be prepared by Proctor itself, once per environment instance, instead of by a script that runs after `up` and outside every check. Declare the steps under `fixtures` in `proctor.yaml`:
+
+```yaml
+# proctor/proctor.yaml
+identities:
+  anonymous: { type: none }
+  admin: { type: bearer, minted: true }
+secrets: [admin_password]
+fixtures:
+  steps:
+    - id: sign-in
+      do: http.request
+      identity: anonymous
+      with: { method: POST, path: /api/sessions, body: { email: admin@example.test, password: "${secret.admin_password}" } }
+      expect: { equal: { $.status: 201, $.body.token_type: Bearer } }
+      save:
+        admin_token: { from: $.body.access_token, secret: true, credential_for: admin }
+    - id: org
+      do: http.request
+      identity: admin
+      with: { method: POST, path: /api/orgs, body: { name: "acme-${run.id}" } }
+      expect: { equal: { $.status: 201 }, present: [$.body.id] }
+      save: { org_id: $.body.id }
+  refresh: { before_expiry: 2m }
+```
+
+```yaml
+- id: read-org
+  do: http.request
+  identity: admin
+  with: { method: GET, path: "/api/orgs/${fixture.org_id}" }
+  expect: { equal: { $.status: 200, $.body.id: "${fixture.org_id}" } }
+```
+
+- **When.** Each instance runs the fixture steps once, in order, after its readiness check, the drivers' proofs and `identity_check`, and before the environment invariants' first check and the first scenario; a run with `--binding`, and an authoritative run, run them once on the environment they check. A step runs as a scenario's setup step does, with its expectations, saves, `wait`, `repeat` and time checks. `${run.id}` in a fixture is the run id followed by `-fixtures` (on more than one instance, `i` and the instance's number come before the `-`), so what a fixture writes is unique to the run. With `app_logs`, a fixture's log lines are in no scenario's window: Proctor waits `app_logs.flush_wait` after the fixtures.
+- **Values.** Each value a fixture step saves is `${fixture.<name>}` in every later fixture step, and in every scenario, table and invariant the instance runs: their steps, setup, cleanup and teardown, `with` and `expect`. A fixture step can't use a value a scenario saves (`${<name>}`), `${row...}` or a value only a later fixture step saves (exit 3, FIX-09), and `${fixture.<name>}` must name a value a fixture step saves (FIX-09). A `secret: true` save stays hidden, `[redacted]`, in the terminal, the report and transcripts, as any [secret save](../reference/specifications.md#saving-part-of-a-value) does, and can't be in `expect_logs` (EXE-10); a transcript shows any other fixture value as `${fixture.<name>}`, and text built from a fixture's `${run.id}` as `${run.id}`, so it reads the same in every run. A fixture value is shared by every scenario of the instance, so it doesn't count as a saved value for FIX-05 and EXE-09: a scenario still builds what it writes from `${run.id}`, and a destructive act on a target built from a fixture value needs its guard, since it would take away what later scenarios use.
+- **Credentials.** A [minted identity](../reference/specifications.md#credentials-a-step-obtains) whose credential a fixture step saves with `secret: true` and `credential_for` is sent by every later fixture step and by every scenario, table setup and teardown, and invariant of the instance that uses it; the report's `action.credential_from` is `fixture.<name>`. Each minted identity has one source: a scenario that saves `credential_for` an identity a fixture feeds, a fixture step that uses a minted identity before an earlier fixture step saves its credential, and a credential saved without `secret: true` are refused (exit 3, AUTH-08).
+- **Rules.** A fixture step is a setup step, and the checks of setup apply: no `variant`, `no_state_check`, `unless_passed`, `retry` or `expect_one_of`; a read-only check such as `docker` or `redis` is refused (FIX-03); its operation, with its outcome, must be one a verification step of the set exercises, unless it computes (FIX-08); and EXE-09 and FIX-05 hold among the fixture steps. A fixture can't open or use a handle (`as`, `on`), and an empty `steps` is refused (exit 3, FIX-09). The name `fixture` is reserved for identities (INT-12).
+- **Failure.** A fixture step that doesn't pass is ERROR `fixture_failed`, the later fixture steps are NOT_RUN, and every scenario of the instance is NOT_RUN `fixture_failed`, with a message naming the step (exit 2); other instances run on. The terminal's `Fixtures:` line gives each instance's result, and the steps of a fixture that failed are shown below it; the report's `fixtures` has each instance's run ([Reports](../reference/reports.md#reports)). `proctor diff` lists a removed fixture step as the weakening `fixture_removed`, and a changed or added one, and a changed `refresh`, with the other changes (feature `fixtures`).
+
+### Refreshing a credential before it expires
+
+A credential a fixture obtains often expires sooner than the run ends. With `refresh` (feature `fixtures.refresh`), before each scenario and each table row, Proctor reads the `exp` of each credential a fixture step saved that is a JWT (three base64url parts, the middle one a JSON object with a numeric `exp`). When one expires within `before_expiry` (default `2m`, from `1s` to `24h`), Proctor runs again the fixture step that saved it, and the credential it saves, with every other value that step saves, replaces the old one for every later step. A refresh never interrupts a step or a scenario, so give `before_expiry` more time than the longest scenario or table row takes. Only that step runs again, so obtain the credential in a fixture step of its own that can be sent twice, such as a sign-in after the step that creates the user. A credential that isn't a JWT with `exp`, such as an API key, is never refreshed. Each instance refreshes its own credentials.
+
+A refresh step that doesn't pass, or that saves a credential that has already expired, is ERROR `fixture_refresh_failed`, and the scenario or table row it ran before and every later one on that instance are NOT_RUN `fixture_refresh_failed` (exit 2); a table whose setup ran still runs its teardown. Between a table's rows, the refresh is outside the table's app-log window. The report's `fixtures[].refreshes` lists each refresh with the scenario it ran before, its identities and its steps, and `fixtures[].credentials` gives each credential's `expires_at`. `refresh` without a fixture step that saves a credential (`credential_for`), and a `before_expiry` that isn't a duration from `1s` to `24h`, are refused (exit 3, FIX-10).
+
 ## Application logs
 
 With `app_logs` in `proctor.yaml` and `app_logs: { file: <absolute path> }` in the binding, any line at a failing level (ERROR, FATAL or PANIC by default) that the application writes to that file during a scenario fails it, unless the scenario lists it under `expect_logs` (EXE-10). Lines are JSON objects by default; `format: logfmt` reads `key=value` lines as Go's `slog.TextHandler` writes them, and `level_numbers: { 30: INFO, 50: ERROR, 60: FATAL }` maps numeric levels such as pino's; map every number the application writes, since an unmapped one is ERROR (`app_logs_unmapped_level`). A log line that doesn't read under the declared format is ERROR (`app_logs_unparsed`), never a pass, except a panic's stack trace, and so is a scenario none of whose lines reads, which usually means `format` or `level_field` is wrong.
 
 `unparsed: allow` skips such lines instead, for a log that also holds lines in another format, such as a runtime's or an emulator's. The scenario is judged by the lines that read, and one none of whose lines reads isn't an error by itself (feature `app_logs.allow_none_parsed`). Nothing in that window was checked, though: an `expect_logs` entry still fails as not seen, with a message saying that no line read, and the report's `app_logs` has `lines_parsed: 0` and the first skipped line under `first_unparsed`, so a wrong `format` or `level_field` shows there. Every line is still scanned for credentials and secrets, read or not. `proctor diff` reports adding `unparsed: allow` as a weakening.
 
-An `expect_logs` entry matches a line at its `level`, ignoring case, whose message field (`message_field`, default `msg`) is its `message` exactly; an object there reads as its JSON text with keys sorted, as the report's `unexpected` shows it. To match an object by some of its keys, such as an error record `{"level":"ERROR","message":{"errorType":"Error","errorMessage":"boom","stackTrace":[…]}}`, give `message` as a mapping: a line matches when its message field is an object holding each listed key with an equal value (numbers by value, a nested object or list whole), whatever other keys it has (feature `app_logs.message_object`). An empty mapping, or a mapping with `format: logfmt`, whose messages are text, is refused (EXE-10).
+Each `expect_logs` entry names a line at a failing level that the scenario is allowed, and expected, to write; a line matches it when both its level and its message do:
+
+- `level` (required): one of `app_logs.levels`, compared with the line's level ignoring case. Any other level is refused (exit 3, EXE-10), since a line at it can't fail the scenario.
+- `message` (required): text, compared with the whole value of the line's message field (`message_field`, default `msg`) exactly, byte for byte, with its case and spaces: not a pattern or a part of the text. A message field that isn't text reads as its JSON text, an object with its keys sorted, as the report's `unexpected` shows it. To match an object by some of its keys instead, such as an error record `{"level":"ERROR","message":{"errorType":"Error","errorMessage":"boom","stackTrace":[…]}}`, give `message` as a mapping: a line matches when its message field is an object holding each listed key with an equal value (numbers by value, a nested object or list whole), whatever other keys it has (feature `app_logs.message_object`). An empty mapping, or a mapping with `format: logfmt`, whose messages are text, is refused (exit 3, EXE-10).
+- `count` (optional, at least 1): without it, the entry needs at least one such line; with it, exactly that many.
 
 ```yaml
 expect_logs:
+  - level: ERROR
+    message: payment declined
   - level: ERROR
     message: { errorType: Error, errorMessage: boom }
     count: 1
 ```
 
-Without `count`, an entry needs at least one such line; with it, exactly that many. A line that matches several entries counts for each.
+A line that matches several entries counts for each, and two entries with the same level, ignoring case, and the same message are refused (exit 3, EXE-10).
 
 A `message`, its text or a mapping's keys and values, can hold references, replaced when the scenario's steps and cleanup are done, before its log is checked: `${run.id}`, `${instance.…}`, `${time.…}`, `${<identity>.<key>}` and values its steps saved, so an entry can match the line about the request a step sent, such as `message: "order ${order_id} failed"` (feature `app_logs.message_references`). A whole reference keeps its value's type, as in `with`, so `{ orderId: "${order_id}" }` matches a saved number as a number, and `$${` is a literal `${`. A table's `expect_logs` is checked once for all its rows, so it can use only what the table's setup saves, and no `${row.…}` (TBL-05). `${secret.…}` (AUTH-07), `${fill(N)}` and `${hmac.sha256(...)}` (EXE-02) and a value saved with `secret: true` (EXE-10) are refused (exit 3), since a line that holds a secret fails the scenario anyway. An entry whose value wasn't saved, because its step didn't pass or didn't run, fails, naming the value. The report's `expected[].message` is the message as compared.
 

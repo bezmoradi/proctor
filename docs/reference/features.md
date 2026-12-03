@@ -79,8 +79,11 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `diff.expect_logs_narrowed` | `proctor diff` doesn't list an `expect_logs` mapping that holds every key of an earlier one, with equal values, as `log_error_allowed` | No |
 | `diff.folders` | `proctor diff --base-dir DIR --head-dir DIR` | No: a flag |
 | `diff.network_allowed` | `proctor diff` lists `network_allowed` for a cli command that lost `network: none` | No |
+| `diff.none_removed` | `proctor diff` pairs assertions by matcher and path, so a removed `none` beside an `any` or `count` already on its path is `assertion_removed`, not `assertion_weakened` | No |
 | `diff.placement` | `proctor diff` lists `group_left` and `place_changed` | No |
+| `diff.policy_paths` | `proctor diff` lists each changed path of a driver's policy, with its old and new values, under `driver_policy_changed` | No |
 | `diff.scenario_order` | `proctor diff` lists reordered scenarios | No |
+| `diff.sim_routes` | `proctor diff` compares `proctor-sim-http` route files route by route: `sim_route_removed`, `sim_route_match_widened`, `sim_response_changed` and `sim_redact_widened` | No |
 | `diff.split` | `proctor diff` lists a manifest entry gaining `split` as a weakening (`split_enabled`) | No |
 | `diff.start_allowed` | `proctor diff` lists `start_allowed` for a cli command that gained `start: true` | No |
 | `diff.weakenings_first` | `proctor diff` prints the weakenings first | No |
@@ -105,6 +108,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `dynamodb.sets` | DynamoDB sets written and read as `{ $ss: [...] }`, `{ $ns: [...] }` and `{ $bs: [...] }` instead of lists (DDB-05) | Partly: a dynamodb step's `with`, expectation or save that names `$ss`, `$ns` or `$bs`; not a claim that relies on a set reading as an object without naming its key |
 | `dynamodb.update` | `dynamodb.update`, a destructive act that writes and removes attributes of one existing item, with an optional `condition` (DDB-04) | Yes: `dynamodb.update` |
 | `environment` | `environment`: `proctor run` starts and stops the environment with your scripts (ENV-01) | Yes: `environment` |
+| `environment.kit` | The [environment kit](../guides/environments.md): `PROCTOR_KIT_DIR`, the folder of this build's shell library and emulator recipes, for `prepare`, `up` and `down`, and `proctor kit DIR`, which writes it | No: a script's variable and a command |
 | `environment.name` | `environment.name`, the start of every instance's name | Yes: `environment.name` |
 | `environment.prepare` | `environment.prepare`, a script run once before the instances start | Yes: `environment.prepare` |
 | `environment.shared_dir` | `PROCTOR_SHARED_DIR`, the checkout's folder that stays from run to run, for `prepare`, `up` and `down` | No: a script's variable |
@@ -121,6 +125,8 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `fix05.handle_inputs` | For a read `on` a handle, FIX-05 counts the inputs of the step that opened the handle as the read's own | No |
 | `fix05.run_scoped_reads` | FIX-05 doesn't apply when the step that matches a written value has `${run.id}` or a saved value in its inputs, and its message names the step that takes the waiver | No |
 | `fix05.scoped_elements` | FIX-05 doesn't apply to an expected value inside an element or object that `${run.id}` or a saved value picks out: another key of the same claim, a filter on its path, or an `equal` on a field beside it | No |
+| `fixtures` | `fixtures.steps` in `proctor.yaml`, run once per environment instance before the first scenario, whose saves every scenario and invariant of the instance uses as `${fixture.<name>}`, and a minted identity a fixture saves the credential of; the report's `fixtures` and the NOT_RUN reason `fixture_failed` (FIX-09, [Fixtures](../guides/specifications.md#fixtures)) | Yes: `fixtures` |
+| `fixtures.refresh` | `fixtures.refresh`: a fixture step that saved a JWT credential runs again between scenarios when the credential nears its `exp`, and the NOT_RUN reason `fixture_refresh_failed` (FIX-10) | Yes: `fixtures.refresh` |
 | `fs` | The fs driver, read-only file checks inside named roots, never following a link ([File checks](drivers.md#file-checks)) | Yes: `official: fs` |
 | `http.binding_headers` | `headers` and `secret_headers` in the http binding, sent on every request of the driver, the secret ones from `<key>_env` and hidden everywhere | No: the binding |
 | `http.body_base64` | `body_base64` on an http step (HTTP-14) | Yes: `body_base64` |
@@ -199,10 +205,12 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `mutate.env_file` | `proctor mutate` gives `up` and `down` a `PROCTOR_ENV_FILE` read before the environment | No: what scripts do |
 | `mutate.environment` | Without `mutation.up` and `down`, `proctor mutate` runs `environment`'s `prepare` once and its `up` and `down` from each copy | Yes: `mutation` without `up` and `down` |
 | `mutate.failures` | `proctor mutate`'s report and terminal give the first failing step and check of each scenario that failed (`failures`) | No: a report field |
+| `mutate.first_error` | `proctor mutate` names, for a copy whose verdict is `error`, its first ERROR step, or the first scenario that didn't run, with its message, in the terminal and as `first_error` in the report | No: a report field |
 | `mutate.html` | The `proctor mutate html` command | No: a command |
 | `mutate.instance_dir` | `proctor mutate` gives each copy a fresh instance folder | No |
 | `mutate.instance_slot` | `proctor mutate` takes one instance number, as `run` does, and passes `PROCTOR_INSTANCE` to its scripts | No |
 | `mutate.killed_by_only` | `proctor mutate --killed-by-only` runs each mutant with `killed_by` against only those scenarios | No: a flag |
+| `mutate.killed_by_only_baseline` | With `proctor mutate --killed-by-only`, the baseline runs only the scenarios the selected mutants' `killed_by` name when each of them has `killed_by`, and the `Baseline:` line and `selected.baseline_scenarios` say so | No: a flag |
 | `mutate.logs` | `proctor mutate` writes each script's output to a log file and one progress line per copy (`--scenario-progress` for every scenario) | No |
 | `mutate.scenarios_selection` | `proctor mutate --scenarios` takes table and specification ids | No: a flag |
 | `od16.unowned_summary` | Without `protected_owners`, authoritative mode prints one `UNOWNED` line with the number of protected files (OD-16) | No |
@@ -216,6 +224,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `paths.negative_indexes` | A negative index in a path, `[-1]` for the last element, in an expectation, claim or `save` | Yes: a negative index in a path |
 | `policy_from` | `policy_from`, one driver taking another's policy (INT-18) | Yes: `policy_from` |
 | `postgres.timeout` | A postgres connection's `timeout`, the most a query call on it takes; the driver gives it, or its 5s default, as the limit for the call, so a longer step `timeout` is refused (TIME-13) | Yes: a connection's `timeout` |
+| `progress.not_run_reason` | A NOT_RUN scenario's progress line names its reason in place of its time | No |
 | `progress.revised_results` | A progress line is printed again when a late comparison changes a scenario's result | No |
 | `progress.table_rows` | Progress lines name a table's row as `<table>/<case>` | No |
 | `redaction.attribute_headers` | A key with dots is redacted when one of its parts is a redacted header name | No |
@@ -252,8 +261,10 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `report.handle_close_gone` | A handle that couldn't be closed because its driver had stopped (`gone`) turns a passing scenario into ERROR `handle_close_failed`, as a `failed` close does, and the message names each such handle ([Handles](../guides/repository-drivers.md#handles)) | No |
 | `report.instance_problem_once` | A scenario NOT_RUN `instance_not_started` refers to its instance's `problem`, given once, instead of repeating it | No |
 | `report.local_label` | Every local `RESULT:` line ends `(exit <n>, local, non-authoritative)` | No |
+| `report.not_run_once` | A run whose every scenario is NOT_RUN for one reason prints one line for them, not one per scenario and step, and names the reason on its `RESULT` line | No |
 | `report.scenario_duration` | A scenario's `duration_ms` in the report | No |
 | `report.show` | The `proctor report show` and `proctor report failed` commands | No: a command |
+| `report.show_pacing` | A step's line, in a run's terminal output and in `proctor report show`, gives the time its `wait` paused and how many repetitions were sent | No |
 | `report.shutdown_problems` | A driver that didn't answer `shutdown`, didn't exit within 2 s of it or exited with an error is named in a `WARNING` line in the terminal and in `drivers[].shutdown_problems`, without changing the result ([Writing a driver](../guides/repository-drivers.md#writing-a-driver)) | No |
 | `report.status_response` | When an `equal` on `$.status` fails, the report shows the response's `error` and `message` | No |
 | `report.summary_fields` | The summary's `plain_scenarios`, `table_cases`, `steps`, `failed_ids` and `errored_ids` | No |
@@ -325,6 +336,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `totp.used_until_per_secret` | The totp binding's `used_until` maps a name to a Unix time and holds back only the codes of the shared secret that `<name>_env` gives, not those of a secret a step saved during the run, such as an enrolment's `otpauth://` URI ([totp](drivers.md#totp)) | No: a binding key |
 | `transcripts` | Approved transcripts, `transcript: true` and `transcripts` in `proctor.yaml` | Yes: `transcript: true`, `transcripts` |
 | `validate.binding` | `proctor validate --binding`, which starts the drivers with the binding as `run` does, without contacting the application | No: a flag |
+| `validate.env_file` | `proctor validate --binding --env-file` | No: a flag |
 | `validate.no_git` | `proctor validate` outside a Git repository | No |
 | `version.protocol` | `proctor version --json` gives `protocol`, the driver protocol version this build speaks ([Protocol versions](../guides/repository-drivers.md#protocol-versions)) | No |
 | `waive.rows` | A table waiver that names its rows | Yes: `rows` |

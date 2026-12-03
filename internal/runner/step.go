@@ -187,7 +187,7 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 				sr.Result, sr.Reason, sr.Message = NotRun, ReasonMissingSavedValue, msg
 				return sr
 			case from == "":
-				return errorf(CauseInvalidRequest, "identity %q is minted, but no step of this scenario saves its credential", st.Identity)
+				return errorf(CauseInvalidRequest, "identity %q is minted, but no step of this scenario and no fixture saves its credential", st.Identity)
 			}
 			cred = &c
 			sr.Action.CredentialFrom = from
@@ -824,6 +824,9 @@ func (r *Runner) credentialSource(p, scenario string, st model.Step) string {
 	if st.Identity == "" || !r.cfg.Identities[st.Identity].Minted {
 		return ""
 	}
+	if src, ok := r.fixCreds[st.Identity]; ok {
+		return model.FixtureVar(src.Save)
+	}
 	sc := r.scenarioOf(p, scenario)
 	if sc == nil {
 		return ""
@@ -869,6 +872,15 @@ func (r *Runner) checkMinted(a *Assertion, sr *StepResult, ref model.StepRef, id
 				who += fmt.Sprintf(" variant %q", c.Variant)
 			}
 			fail("can't send it as the credential of identity %q: %s already sends it, and each identity needs its own credential, or a scenario that keeps one user from another's data tests a user against themselves (AUTH-03)", identity, who)
+			return
+		}
+	}
+	for _, other := range sortedKeys(r.fixCreds) {
+		if other == identity {
+			continue
+		}
+		if got, ok := vars[model.FixtureVar(r.fixCreds[other].Save)].(string); ok && got == text {
+			fail("can't send it as the credential of identity %q: it is the credential fixture step %s saved for identity %q, and each identity needs its own credential, or a scenario that keeps one user from another's data tests a user against themselves (AUTH-03)", identity, r.fixCreds[other].Step, other)
 			return
 		}
 	}
