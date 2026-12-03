@@ -70,11 +70,13 @@ var transcriptKind = approvedKind{noun: "transcript", suffix: model.TranscriptSu
 func (r *Runner) SetReceived(w ReceivedWriter) { r.opt.Received = w }
 
 type stepRecord struct {
-	with    any
-	hasWith bool
-	fact    any
-	hasFact bool
-	poll    *transcript.Poll
+	with     any
+	hasWith  bool
+	fact     any
+	hasFact  bool
+	poll     *transcript.Poll
+	reps     []*stepRecord
+	repeated bool
 }
 
 type scenarioRecord struct {
@@ -180,11 +182,24 @@ func (r *Runner) transcriptDoc(sc model.Scenario, rec *scenarioRecord, specID st
 		if i < len(rec.model) {
 			st = rec.model[i]
 		}
-		ts := transcript.Step{ID: sr.ID, Phase: sr.Phase, Do: st.Do, Identity: st.Identity, Variant: st.Variant, Saved: sr.Saved}
+		ts := transcript.Step{ID: sr.ID, Phase: sr.Phase, Do: st.Do, Identity: st.Identity, Variant: st.Variant, Saved: sr.Saved, Wait: st.Wait}
 		if sr.Result != Pass {
 			ts.Result, ts.Reason, ts.Cause = string(sr.Result), sr.Reason, sr.Cause
 		}
-		if sr.rec != nil {
+		if st.Repeat != nil {
+			ts.Repeat = &transcript.Repeat{Times: st.Repeat.Times, Every: st.Repeat.Every, Check: st.Repeat.CheckName()}
+		}
+		switch {
+		case sr.rec != nil && sr.rec.repeated:
+			ts.Repetitions = []transcript.Repetition{}
+			for j, rec := range sr.rec.reps {
+				rp := transcript.Repetition{With: r.scrub.walk(rec.with), HasWith: rec.hasWith, Fact: r.scrub.walk(rec.fact), HasFact: rec.hasFact}
+				if j < len(sr.Repetitions) && sr.Repetitions[j].Result != Pass {
+					rp.Result = string(sr.Repetitions[j].Result)
+				}
+				ts.Repetitions = append(ts.Repetitions, rp)
+			}
+		case sr.rec != nil:
 			ts.With, ts.HasWith = r.scrub.walk(sr.rec.with), sr.rec.hasWith
 			ts.Fact, ts.HasFact = r.scrub.walk(sr.rec.fact), sr.rec.hasFact
 			ts.Poll = sr.rec.poll

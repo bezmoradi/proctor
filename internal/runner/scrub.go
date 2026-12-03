@@ -506,6 +506,10 @@ func (r *Runner) scrubStep(st *StepResult) {
 	if st.Action != nil {
 		st.Action.Summary = s.clean(st.Action.Summary)
 	}
+	for i := range st.Repetitions {
+		st.Repetitions[i].Message = s.clean(st.Repetitions[i].Message)
+		st.Repetitions[i].Summary = s.clean(st.Repetitions[i].Summary)
+	}
 	if st.Evidence != nil {
 		st.Evidence.RequestExcerpt = cut(s.clean(st.Evidence.RequestExcerpt), r.excerpt)
 		st.Evidence.ResponseExcerpt = cut(s.clean(st.Evidence.ResponseExcerpt), r.excerpt)

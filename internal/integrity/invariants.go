@@ -50,7 +50,7 @@ func (r *Report) validateInvariants(c *model.Config) {
 		}{
 			{len(st.Save) > 0, "save"}, {st.As != "", "as"}, {st.On != "", "on"}, {st.Variant != "", "variant"},
 			{st.Consistently != nil, "consistently"}, {st.Never != nil, "never"}, {st.NoStateCheck != "", "no_state_check"},
-			{len(st.Waive) > 0, "waive"}, {st.HasUnlessPassed(), "unless_passed"},
+			{len(st.Waive) > 0, "waive"}, {st.HasUnlessPassed(), "unless_passed"}, {st.Wait != "", "wait"}, {st.Repeat != nil, "repeat"},
 		} {
 			if bad.set {
 				r.add(Invalid, invariantRule, p, "%s: %s can't be used in an invariant, a read that only observes the environment between scenarios", where, bad.name)

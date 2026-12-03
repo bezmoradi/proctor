@@ -333,6 +333,8 @@ func (r *Report) validateStep(p string, at stepAt, sc *model.Scenario, c *model.
 	}
 	if !tableChecked {
 		r.checkTimeout(p, where, st, c)
+		r.checkWait(p, where, st)
+		r.checkRepeat(p, where, at, st)
 	}
 	var values, negative []any
 	for _, ex := range st.Expects() {
@@ -358,9 +360,11 @@ func (r *Report) validateStep(p string, at stepAt, sc *model.Scenario, c *model.
 				r.add(Invalid, "EXE-02", p, "%s: expect: %v", where, err)
 				continue
 			}
+			r.repeating = st.Repeat != nil
 			for _, n := range names {
 				r.checkRefAt(p, where+": expect", n, saved, c, sc, part.place)
 			}
+			r.repeating = false
 		}
 	}
 	r.checkSignatures(p, where, st.With)
@@ -1149,6 +1153,13 @@ func (r *Report) checkRefAt(p, where, name string, saved map[string]bool, c *mod
 	switch {
 	case name == expr.RunID:
 	case expr.IsInstance(name):
+	case expr.IsRepeat(name):
+		switch {
+		case name != expr.RepeatIndex:
+			r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't a repeat reference; a step with repeat can use ${%s}", where, name, expr.RepeatIndex)
+		case !r.repeating:
+			r.add(Invalid, repeatRule, p, "%s: ${%s} can be used only in the with and expect of a step with repeat, where it is the number of the repetition, from 1", where, name)
+		}
 	case expr.IsTime(name):
 		if _, err := expr.ParseTime(name); err != nil {
 			r.add(Invalid, "EXE-02", p, "%s: %v", where, err)
@@ -1197,7 +1208,7 @@ func (r *Report) checkRefAt(p, where, name string, saved map[string]bool, c *mod
 	default:
 		ident, value, ok := identityRef(name)
 		if !ok {
-			r.add(Invalid, "EXE-02", p, "%s: unsupported reference ${%s}: supported are ${run.id}, ${instance.index}, ${instance.name}, ${instance.dir}, ${fill(N)}, ${secret.<name>}, ${time.now}, ${time.today}, ${hmac.sha256(...)}, ${<identity>.<value>} and ${name} for values saved by earlier steps", where, name)
+			r.add(Invalid, "EXE-02", p, "%s: unsupported reference ${%s}: supported are ${run.id}, ${instance.index}, ${instance.name}, ${instance.dir}, ${repeat.index}, ${fill(N)}, ${secret.<name>}, ${time.now}, ${time.today}, ${hmac.sha256(...)}, ${<identity>.<value>} and ${name} for values saved by earlier steps", where, name)
 			return
 		}
 		if id, declared := c.Identities[ident]; !declared || reservedNames[ident] {

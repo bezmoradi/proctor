@@ -116,7 +116,7 @@ type leak struct {
 
 const leaksShown = 20
 
-func (r *Runner) step(ctx context.Context, ref model.StepRef, st model.Step, sr StepResult, vars expr.Vars, hs *handleSet) (out StepResult) {
+func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr StepResult, vars expr.Vars, hs *handleSet, saves bool) (out StepResult) {
 	var captured map[string][]string
 	var lastFact any
 	sampled, saving := false, false
@@ -353,6 +353,9 @@ func (r *Runner) step(ctx context.Context, ref model.StepRef, st model.Step, sr 
 		return sr
 	}
 	saving = true
+	if !saves {
+		return sr
+	}
 	for _, name := range sortedKeys(st.Save) {
 		path, err := savePath(st.Save[name].From, vars)
 		if err != nil {

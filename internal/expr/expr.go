@@ -82,14 +82,21 @@ func IsInstance(ref string) bool {
 	return ref == InstanceIndex || ref == InstanceName || ref == InstanceDir
 }
 
+const (
+	RepeatIndex  = "repeat.index"
+	RepeatPrefix = "repeat."
+)
+
+func IsRepeat(ref string) bool { return strings.HasPrefix(ref, RepeatPrefix) }
+
 func References(s string) ([]string, error) {
 	names, err := refs.Names(s)
 	if err != nil {
 		return nil, err
 	}
 	for _, n := range names {
-		if n != RunID && !IsInstance(n) && !varName.MatchString(n) && !IsFill(n) && !IsSecret(n) && !IsTime(n) && !IsHMAC(n) {
-			return nil, fmt.Errorf("unsupported reference ${%s}: supported are ${run.id}, ${instance.index}, ${instance.name}, ${instance.dir}, ${fill(N)}, ${secret.name}, ${time.now}, ${time.today}, ${hmac.sha256(...)} and ${name} for values saved by earlier steps", n)
+		if n != RunID && !IsInstance(n) && n != RepeatIndex && !varName.MatchString(n) && !IsFill(n) && !IsSecret(n) && !IsTime(n) && !IsHMAC(n) {
+			return nil, fmt.Errorf("unsupported reference ${%s}: supported are ${run.id}, ${instance.index}, ${instance.name}, ${instance.dir}, ${repeat.index}, ${fill(N)}, ${secret.name}, ${time.now}, ${time.today}, ${hmac.sha256(...)} and ${name} for values saved by earlier steps", n)
 		}
 	}
 	return names, nil

@@ -6,6 +6,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"proctor/internal/integrity"
@@ -328,6 +329,7 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 		writeAppLogs(w, sc.AppLogs)
 	}
 	writeSamplingNote(w, out)
+	writeWaitNote(w, out)
 	writeLogSecrets(w, out.LogSecrets)
 	s := out.Summary
 	if out.Aborted {
@@ -402,6 +404,22 @@ func writeSamplingNote(w io.Writer, out *runner.Outcome) {
 		return
 	}
 	fmt.Fprintf(w, "\nNote: %d consistently/never check%s passed on samples; a change between samples, or after a window, can't be seen (TIME-05)\n", n, plural(n))
+}
+
+func writeWaitNote(w io.Writer, out *runner.Outcome) {
+	n, total := 0, 0.0
+	for _, sc := range out.Scenarios {
+		for _, st := range sc.Steps {
+			if st.WaitedMS > 0 {
+				n++
+				total += st.WaitedMS
+			}
+		}
+	}
+	if n == 0 {
+		return
+	}
+	fmt.Fprintf(w, "\nNote: %d step%s paused %s in all before running (wait); a wait checks nothing\n", n, plural(n), time.Duration(total*float64(time.Millisecond)).Round(time.Millisecond))
 }
 
 func dirtyNote(sc runner.ScenarioResult) string {

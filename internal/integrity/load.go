@@ -35,7 +35,7 @@ var identityTypes = map[string]bool{"none": true, "bearer": true}
 
 var parkedDrivers = map[string]bool{"temporal": true, "logs": true}
 
-var reservedNames = map[string]bool{"run": true, "secret": true, "row": true, "fill": true, "instance": true, "time": true, "hmac": true}
+var reservedNames = map[string]bool{"run": true, "secret": true, "row": true, "fill": true, "instance": true, "time": true, "hmac": true, "repeat": true}
 
 type limits struct {
 	minInterval time.Duration

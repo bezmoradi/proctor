@@ -385,6 +385,7 @@ func (r *Report) describe(p string, sc *model.Scenario, info map[model.StepRef]m
 			}
 			r.checkDriverTimeout(p, where, st, in, c)
 			seenRef := map[string]bool{}
+			r.repeating = st.Repeat != nil
 			for _, name := range in.Refs {
 				if seenRef[name] {
 					continue
@@ -392,6 +393,7 @@ func (r *Report) describe(p string, sc *model.Scenario, info map[model.StepRef]m
 				seenRef[name] = true
 				r.checkRef(p, where+": with", name, saved, c, sc, true)
 			}
+			r.repeating = false
 			if !d.known {
 				return
 			}
@@ -428,6 +430,9 @@ func (r *Report) describe(p string, sc *model.Scenario, info map[model.StepRef]m
 }
 
 func (r *Report) checkCompute(p, where string, st *model.Step, at stepAt) {
+	if st.Repeat != nil {
+		r.add(Invalid, repeatRule, p, "%s: repeat can't be used on a step that computes; it reads no system, so every repetition would give the same value", where)
+	}
 	if hasTime(st) {
 		r.add(Invalid, "TIME-11", p, "%s: eventually, consistently and never are only for steps that observe; this step computes a value from its arguments and the clock, which reads no system, so there is nothing to wait for", where)
 	}

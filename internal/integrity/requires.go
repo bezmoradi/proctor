@@ -513,6 +513,12 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 	if st.Timeout != "" {
 		u.note("step.timeout", where)
 	}
+	if st.Wait != "" {
+		u.note("step.wait", where)
+	}
+	if st.Repeat != nil {
+		u.note("step.repeat", where)
+	}
 	if holdsInstanceRef([]any{st.With, st.Expect, st.ExpectOneOf, st.Retry, st.Do}) {
 		u.note("instance.values", where)
 	}

@@ -70,6 +70,7 @@ type Report struct {
 	featuresUsed map[string]bool
 	limits       limits
 	incomplete   map[string]bool
+	repeating    bool
 }
 
 func (r *Report) ExitCode() int {

@@ -464,7 +464,29 @@ type Step struct {
 	UnlessPassed yaml.Node           `yaml:"unless_passed,omitempty"`
 	Retry        *Retry              `yaml:"retry,omitempty"`
 	ExpectOneOf  []Expect            `yaml:"expect_one_of,omitempty"`
+	Wait         string              `yaml:"wait,omitempty"`
+	Repeat       *Repeat             `yaml:"repeat,omitempty"`
 }
+
+type Repeat struct {
+	Times int    `yaml:"times" json:"times"`
+	Every string `yaml:"every" json:"every,omitempty"`
+	Check string `yaml:"check" json:"check,omitempty"`
+}
+
+const (
+	RepeatCheckEach = "each"
+	RepeatCheckLast = "last"
+)
+
+func (r *Repeat) CheckName() string {
+	if r == nil || r.Check == "" {
+		return RepeatCheckEach
+	}
+	return r.Check
+}
+
+func (r *Repeat) LastOnly() bool { return r != nil && r.Check == RepeatCheckLast }
 
 type Retry struct {
 	While  *Expect `yaml:"while" json:"while"`

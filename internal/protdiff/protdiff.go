@@ -1789,6 +1789,8 @@ func (d *stepDiff) compare(b, h model.Step, verify bool) {
 	d.change("save", canonical(b.Save), canonical(h.Save))
 	d.compareTime(b, h)
 	d.compareTimeout(b.Timeout, h.Timeout)
+	d.compareWait(b.Wait, h.Wait)
+	d.compareRepeat(b.Repeat, h.Repeat)
 	d.compareAssertions(b.Expect, h.Expect, verify)
 	switch {
 	case b.NoStateCheck == "" && h.NoStateCheck != "":
@@ -2303,6 +2305,9 @@ func describeAdded(sc *model.Scenario, id, phase string, st model.Step) AddedSte
 	}
 	if t := timingOf(st); t != nil {
 		a.Timing = t.String()
+	}
+	if p := pacingText(st); p != "" {
+		a.Timing = strings.TrimPrefix(a.Timing+", "+p, ", ")
 	}
 	for _, x := range assertionsOf(st.Expect) {
 		a.Expect = append(a.Expect, x.label()+" "+x.shown())

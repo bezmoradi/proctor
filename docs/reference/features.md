@@ -297,7 +297,9 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `sim_ws.close_during_delay` | A client's close while `proctor-sim-ws` waits out a frame's `delay` ends the wait, and the session records `closed_by: client` with the client's code and reason ([WebSocket fakes](drivers.md#websocket-fakes)) | No |
 | `sqs.peek_hold` | The sqs policy's `peek_hold` (SQS-03) | Yes: `peek_hold` |
 | `sqs.peek_redrive_refused` | `sqs.peek` refuses a queue that has a redrive policy (SQS-04) | No |
+| `step.repeat` | `repeat` on a step or a table of one step, which sends it several times, and `${repeat.index}` (EXE-17, TIME-15, [Pacing and repeating a step](../guides/specifications.md#pacing-and-repeating-a-step)) | Yes: `repeat` |
 | `step.timeout` | `timeout` on a step or an invariant | Yes: `timeout` |
+| `step.wait` | `wait` on a step or a table of one step, a pause before it is sent (TIME-15, [Pacing and repeating a step](../guides/specifications.md#pacing-and-repeating-a-step)) | Yes: `wait` |
 | `steps.after_skipped_act_any_result` | A step that runs after an earlier failure skipped one of the scenario's acts is marked `after_skipped_act` whatever its result, so a pass that may come from the skipped act shows it ([Reports](reports.md)) | No |
 | `stub` | The stub driver | Yes: `official: stub` |
 | `stub.fail` | The `stub.fail` operation | Yes: `stub.fail` |

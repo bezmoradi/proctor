@@ -144,23 +144,25 @@ type Evidence struct {
 }
 
 type StepResult struct {
-	ID             string      `json:"id"`
-	Case           string      `json:"case,omitempty"`
-	Phase          string      `json:"phase"`
-	Result         Result      `json:"result"`
-	Reason         string      `json:"reason,omitempty"`
-	Cause          string      `json:"cause,omitempty"`
-	Message        string      `json:"message,omitempty"`
-	Driver         string      `json:"driver,omitempty"`
-	Origin         string      `json:"origin,omitempty"`
-	Action         *Action     `json:"action,omitempty"`
-	Evidence       *Evidence   `json:"evidence,omitempty"`
-	DurationMS     float64     `json:"duration_ms,omitempty"`
-	Samples        int         `json:"samples,omitempty"`
-	SamplesSkipped int         `json:"samples_skipped,omitempty"`
-	Notice         string      `json:"notice,omitempty"`
-	Assertions     []Assertion `json:"assertions,omitempty"`
-	Saved          []string    `json:"saved,omitempty"`
+	ID             string       `json:"id"`
+	Case           string       `json:"case,omitempty"`
+	Phase          string       `json:"phase"`
+	Result         Result       `json:"result"`
+	Reason         string       `json:"reason,omitempty"`
+	Cause          string       `json:"cause,omitempty"`
+	Message        string       `json:"message,omitempty"`
+	Driver         string       `json:"driver,omitempty"`
+	Origin         string       `json:"origin,omitempty"`
+	Action         *Action      `json:"action,omitempty"`
+	Evidence       *Evidence    `json:"evidence,omitempty"`
+	DurationMS     float64      `json:"duration_ms,omitempty"`
+	Samples        int          `json:"samples,omitempty"`
+	SamplesSkipped int          `json:"samples_skipped,omitempty"`
+	Notice         string       `json:"notice,omitempty"`
+	WaitedMS       float64      `json:"waited_ms,omitempty"`
+	Repetitions    []Repetition `json:"repetitions,omitempty"`
+	Assertions     []Assertion  `json:"assertions,omitempty"`
+	Saved          []string     `json:"saved,omitempty"`
 
 	AfterSkippedAct bool `json:"after_skipped_act,omitempty"`
 

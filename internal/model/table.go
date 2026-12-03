@@ -23,6 +23,8 @@ type Table struct {
 	Consistently *Window           `yaml:"consistently,omitempty"`
 	Never        *Window           `yaml:"never,omitempty"`
 	Timeout      string            `yaml:"timeout,omitempty"`
+	Wait         string            `yaml:"wait,omitempty"`
+	Repeat       *Repeat           `yaml:"repeat,omitempty"`
 	Steps        []yaml.Node       `yaml:"steps,omitempty"`
 	Columns      []string          `yaml:"columns"`
 	Rows         []yaml.Node       `yaml:"rows"`
@@ -72,7 +74,7 @@ func rowColumns(s string) []string {
 var (
 	rowStepFields    = map[string]bool{"identity": true, "variant": true, "with": true, "expect": true}
 	rowCleanupFields = map[string]bool{"identity": true, "variant": true, "with": true, "expect": true, "expect_one_of": true}
-	singleStepKeys   = []string{"do", "identity", "variant", "with", "expect", "eventually", "consistently", "never", "timeout", "no_state_check", "waive"}
+	singleStepKeys   = []string{"do", "identity", "variant", "with", "expect", "eventually", "consistently", "never", "timeout", "wait", "repeat", "no_state_check", "waive"}
 	decodeLine       = regexp.MustCompile(`line \d+: `)
 )
 
@@ -471,6 +473,10 @@ func (t *Table) hasStepKey(k string) bool {
 		return t.Never != nil
 	case "timeout":
 		return t.Timeout != ""
+	case "wait":
+		return t.Wait != ""
+	case "repeat":
+		return t.Repeat != nil
 	case "no_state_check":
 		return t.NoStateCheck != ""
 	case "waive":
@@ -481,7 +487,7 @@ func (t *Table) hasStepKey(k string) bool {
 
 func (t *Table) singleStep(cells map[string]*yaml.Node, caseID string, decode func([]byte, any) error, add func(string, string, ...any)) (Step, bool) {
 	step := Step{ID: "case", Do: t.Do, NoStateCheck: t.NoStateCheck, Waive: t.Waive, Expect: &Expect{},
-		Eventually: t.Eventually, Consistently: t.Consistently, Never: t.Never, Timeout: t.Timeout}
+		Eventually: t.Eventually, Consistently: t.Consistently, Never: t.Never, Timeout: t.Timeout, Wait: t.Wait, Repeat: t.Repeat}
 	var err error
 	if step.Identity, err = substituteText(t.Identity, cells); err != nil {
 		add("TBL-05", "case %s: identity: %v", caseID, err)

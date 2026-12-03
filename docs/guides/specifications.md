@@ -57,9 +57,43 @@ time_limits: { max_call: 120s }
 
 The driver gets the step's timeout as its deadline. One that answers in time with a timeout of its own is ERROR `timeout`, and the run goes on. One that doesn't answer within a second after the deadline, or crashes, is stopped with every process it started, so nothing it began can act later, and the step is ERROR `timeout` or `driver_failed`. Before the next scenario, or before the environment invariants after this one, Proctor starts the driver again with the same policy, connection and secrets, and goes on only if its hello, operations, policy entries and proofs match the first start's and it reports ready; a table's rows share one start, so a driver stopped in a row is started again after the table's last row. A driver can also stop while Proctor closes a handle after the scenario's steps, such as one that crashes on `close` or doesn't answer it within the call timeout and a second, and is started again the same way. The report's `drivers[].restarts` and the end of the terminal output name the step it stopped at, or the close, as `<scenario>/close <handle>`, and the scenario it was started again before, and that step's message, or the handle's close message, says whether it was started again. When it can't be started again, every later scenario that uses it is NOT_RUN `driver_stopped`, and the terminal says why once.
 
+## Pacing and repeating a step
+
+A step can pause before it is sent, with `wait`, and be sent several times, with `repeat`. A lockout after five wrong codes is one step sent five times, then a step that finds the account locked:
+
+```yaml
+- id: wrong-code
+  do: http.request
+  identity: anonymous
+  with: { method: POST, path: /api/verify, body: { challenge: "${challenge}", code: "00000${repeat.index}" } }
+  repeat: { times: 5, every: 200ms }
+  expect:
+    equal: { $.status: 403, $.body.code: invalid_code }
+- id: locked-out
+  do: http.request
+  identity: anonymous
+  wait: 1s
+  with: { method: POST, path: /api/verify, body: { challenge: "${challenge}", code: "${valid_code}" } }
+  expect:
+    equal: { $.status: 423, $.body.code: locked }
+```
+
+`wait: <duration>` pauses before the step is sent, once, and is at most `time_limits.max_window` (TIME-15). It is for what the application measures in time, such as a rate limit's window or a debounce. It checks nothing: it adds no assertion and no TIME-05 notice. A pause written as `consistently` on a read nobody needed claims a check that wasn't wanted, so write it as `wait`; a wait for something to happen is `eventually` on the read that shows it. A step that isn't sent, such as an act after an earlier failure, doesn't wait, and an interrupt during the wait makes the step ERROR `aborted` with nothing sent. The report gives the time paused as the step's `waited_ms`, and the run prints one `Note:` line with the number of steps that paused and the total.
+
+`repeat: { times: N, every: <duration>, check: each | last }` sends the step `times` times, from 2 to `time_limits.max_samples`. Each repetition is due `every` after the one before, counted from the first, and one that overruns is followed at once; without `every` they are sent back to back. `every` is at least `time_limits.min_interval`, and the repetitions span at most `time_limits.max_window` from the first to the last (TIME-15). A step that observes may repeat too, for a read the application counts, such as a rate-limited `GET`; a read that must keep holding for a time is `consistently`.
+
+- `${repeat.index}` is the repetition's number, from 1, in the step's `with` and `expect`; a whole reference is a number, sent as text where the operation takes only text. Anywhere else, or in a step without `repeat`, it is refused (exit 3, EXE-17).
+- With `check: each`, the default, every repetition must meet the expectations. The first that doesn't fails the step, whose message names it, such as `repetition 3 of 5 didn't meet the expectations; the 2 after it weren't sent`, and the later ones aren't sent. With `check: last`, only the last repetition is judged, for an application whose earlier answers can vary; the earlier ones are sent and recorded, unjudged. Either way a repetition that errors, or whose answer holds a known secret, stops the step there.
+- `save` takes the last repetition's values; a secret save hides what each repetition captured, as for any step.
+- A repeated step is one step for validation: one later state check covers every repetition (EXE-07), and so do one `no_state_check`, one guarding read and one `waive` (EXE-09, FIX-05).
+- The report's step has `repetitions`, one per repetition sent; its `assertions` and `evidence` come from the repetition its result rests on, the one that didn't pass or else the last. A transcript lists each repetition's `with` and `fact` under the step's `repetitions`.
+- Validation refuses (exit 3, EXE-17) `repeat` in cleanup and teardown, together with `eventually`, `consistently` or `never`, with `as`, on a step that computes, a `times` below 2 or above `max_samples`, and a `check` other than `each` and `last`. An invariant can't `wait` or `repeat` (INV-01).
+
+A table of one step takes `wait` and `repeat` beside its `do`, and a table with `steps` takes them on each step. `proctor diff` lists an added or longer `wait` (`step_wait_longer`), a lowered `times` or a removed `repeat` (`repeat_times_lower`), and a switch to `check: last` (`repeat_checks_last`) as weakenings, and an added `repeat` (`repeat_added`) and a changed `every` (`repeat_every_changed`) with the other changes ([diff kinds](../reference/diff.md#proctor-diff-kinds)). Older Proctor versions refuse both keys (features `step.wait` and `step.repeat`).
+
 ## Tables
 
-A table can carry `eventually`, `consistently` or `never`, and `timeout`, as a scenario's step does; each row is sampled on its own (TBL-08):
+A table can carry `eventually`, `consistently` or `never`, `timeout`, `wait` and `repeat`, as a scenario's step does; each row is sampled on its own (TBL-08):
 
 ```yaml
 tables:
@@ -117,7 +151,7 @@ tables:
       - [kv_b, b, beta]
 ```
 
-A row's steps are checked as a scenario's are: a later step of the row checks an act's state (EXE-07), FIX-05 and EXE-09 look across the table's rows as they do for rows of one step, and each step can have its own `eventually`, `timeout`, `save` (the value is the row's own), `no_state_check`, `waive` (a waiver can name its `rows`), and `as` and `on` for a handle that the row's later steps and cleanup use. The report and the terminal name a step `case <case id> <step id>`; `--only` takes a case id, a transcript is approved per case, and a mutant's `killed_by` names cases. Rows share the table's `${run.id}`, so build what a row creates from its cells as well. A table with `steps` can't also have `do`, `identity`, `variant`, `with`, `expect`, `eventually`, `consistently`, `never`, `timeout`, `no_state_check` or `waive`, which go on its steps (TBL-01); every column but the case id must be used by the `identity`, `variant`, `with` or `expect` of one of the steps (TBL-01), and `${row...}` anywhere else in a step, such as `save` or `eventually`, is refused (TBL-05), both exit 3. Older Proctor versions refuse `steps` on a table (feature `tables.steps`).
+A row's steps are checked as a scenario's are: a later step of the row checks an act's state (EXE-07), FIX-05 and EXE-09 look across the table's rows as they do for rows of one step, and each step can have its own `eventually`, `timeout`, `save` (the value is the row's own), `no_state_check`, `waive` (a waiver can name its `rows`), and `as` and `on` for a handle that the row's later steps and cleanup use. The report and the terminal name a step `case <case id> <step id>`; `--only` takes a case id, a transcript is approved per case, and a mutant's `killed_by` names cases. Rows share the table's `${run.id}`, so build what a row creates from its cells as well. A table with `steps` can't also have `do`, `identity`, `variant`, `with`, `expect`, `eventually`, `consistently`, `never`, `timeout`, `wait`, `repeat`, `no_state_check` or `waive`, which go on its steps (TBL-01); every column but the case id must be used by the `identity`, `variant`, `with` or `expect` of one of the steps (TBL-01), and `${row...}` anywhere else in a step, such as `save` or `eventually`, is refused (TBL-05), both exit 3. Older Proctor versions refuse `steps` on a table (feature `tables.steps`).
 
 ### Setup, cleanup and teardown
 
