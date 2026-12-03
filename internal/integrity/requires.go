@@ -201,6 +201,13 @@ var (
 		"stub.fail":       "stub.fail",
 		"stub.received":   "stub.received",
 	}
+	browserOpFeatures = map[string]string{
+		"authenticator": "browser.authenticator",
+		"clock":         "browser.clock",
+		"credentials":   "browser.authenticator",
+		"navigate":      "browser.navigate",
+		"storage":       "browser.storage",
+	}
 	policyFeatures = map[string]map[string]string{
 		"http":    {"reads": "http.reads", "shows": "http.shows", "destructive": "http.destructive"},
 		"browser": {"origins": "browser.origins"},
@@ -376,7 +383,7 @@ func (u *featureUses) config(cfg string) {
 		d := c.Drivers[name]
 		where := fmt.Sprintf("%s driver %s", cfg, name)
 		switch d.Official {
-		case "browser", "cli", "docker", "fs", "lambda", "mcp", "otel", "redis", "stub", "totp", "wsstub":
+		case "browser", "cli", "desktop", "docker", "fs", "lambda", "mcp", "oidcstub", "otel", "redis", "stub", "totp", "wsstub":
 			u.note(d.Official, where)
 		}
 		if d.Program != "" {
@@ -394,6 +401,21 @@ func (u *featureUses) config(cfg string) {
 			u.policy(d.Official, d.Policy, where)
 		}
 	}
+}
+
+func browserRoleOrText(with map[string]any) bool {
+	texts := []any{with["selector"], with["wait_for"]}
+	if sels, ok := with["selectors"].(map[string]any); ok {
+		for _, k := range sortedKeys(sels) {
+			texts = append(texts, sels[k])
+		}
+	}
+	for _, t := range texts {
+		if s, ok := t.(string); ok && (strings.HasPrefix(s, "role=") || strings.HasPrefix(s, "text=")) {
+			return true
+		}
+	}
+	return false
 }
 
 func (u *featureUses) policy(official string, policy any, where string) {
@@ -532,6 +554,17 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 			if with[key] != nil {
 				u.note(httpWithFeatures[key], where)
 			}
+		}
+	}
+	if f := browserOpFeatures[op]; f != "" && official == "browser" {
+		u.note(f, where)
+	}
+	if with, isMap := st.With.(map[string]any); isMap && official == "browser" {
+		if op == "open" && with["clock"] != nil {
+			u.note("browser.clock", where)
+		}
+		if browserRoleOrText(with) {
+			u.note("browser.role_text_selectors", where)
 		}
 	}
 	if with, isMap := st.With.(map[string]any); isMap && official == "stub" && op == "received" && with["method"] == "CONNECT" {

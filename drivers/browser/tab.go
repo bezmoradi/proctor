@@ -16,6 +16,7 @@ import (
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/cdproto/target"
+	"github.com/chromedp/cdproto/webauthn"
 	"github.com/chromedp/chromedp"
 )
 
@@ -52,6 +53,11 @@ type tab struct {
 	commits   int
 	status    int64
 	navStatus int
+
+	auth        webauthn.AuthenticatorID
+	clock       bool
+	clockShift  float64
+	clockScript page.ScriptIdentifier
 }
 
 func (d *Driver) openTab(ctx context.Context, cred credential) (*tab, error) {

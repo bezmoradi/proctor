@@ -27,7 +27,7 @@ Each topic has one page. Guides say how to do a task; reference pages list every
 - [Commands](reference/cli.md): every command, flag and default.
 - [Configuration](reference/configuration.md): `proctor.yaml`, the binding, and environment variables.
 - [Specification format](reference/specifications.md): validation rules, matchers, paths, references and state checks across drivers.
-- [Drivers](reference/drivers.md): each official driver's operations, facts, policy, binding and limits, and the simulators: faking fixed HTTPS hosts and the WebSocket services an application connects to, running a sim in a container, and reaching one from a client that refuses private addresses.
+- [Drivers](reference/drivers.md): each official driver's operations, facts, policy, binding and limits, and the simulators: faking fixed HTTPS hosts, the WebSocket services an application connects to and the OpenID Connect provider it logs users in through, running a sim in a container, and reaching one from a client that refuses private addresses.
 - [Features](reference/features.md): every feature `proctor version --features` lists, what it means, and whether validation finds its use for `requires.features` (INT-22).
 - [Rules](reference/rules.md): every rule ID a message can name, such as EXE-14 or INT-22, what it refuses and its exit code.
 - [Reports and exit codes](reference/reports.md): exit codes, every result reason, and what each JSON report holds.

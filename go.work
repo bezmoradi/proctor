@@ -4,12 +4,14 @@ use (
 	.
 	./drivers/browser
 	./drivers/cli
+	./drivers/desktop
 	./drivers/docker
 	./drivers/dynamodb
 	./drivers/fs
 	./drivers/http
 	./drivers/lambda
 	./drivers/mcp
+	./drivers/oidcstub
 	./drivers/otel
 	./drivers/postgres
 	./drivers/redis
@@ -21,6 +23,7 @@ use (
 	./drivers/wsstub
 	./protocol
 	./simulators/http
+	./simulators/oidc
 	./simulators/ws
 	./simulators/otel
 	./simulators/ses

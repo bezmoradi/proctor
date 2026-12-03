@@ -1,0 +1,567 @@
+import base64
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import wave
+
+MAX_TEXT = 1 << 20
+MAX_NODES = 2000
+MAX_DEPTH = 64
+MAX_NODE_TEXT = 1 << 16
+MAX_TREE_TEXT = 4 << 20
+MAX_WINDOWS = 10000
+
+stdin = sys.stdin.buffer
+stdout = sys.stdout.buffer
+sys.stdout = sys.stderr
+
+state = {"display": None, "atspi": None}
+
+
+class Failure(Exception):
+    def __init__(self, cause, message):
+        super().__init__(message)
+        self.cause = cause
+        self.message = message
+
+
+def send(obj):
+    stdout.write(json.dumps(obj, ensure_ascii=False).encode("utf-8") + b"\n")
+    stdout.flush()
+
+
+def remaining(req):
+    left = req["deadline"] - time.monotonic()
+    if left <= 0:
+        raise Failure("timeout", "the step's deadline passed before the helper could start")
+    return left
+
+
+def display():
+    d = state["display"]
+    if d is not None:
+        return d
+    try:
+        from Xlib import display as xdisplay
+    except ImportError:
+        raise Failure("unreachable", "python3-xlib isn't installed in the container; the driver's image recipe installs it")
+    try:
+        d = xdisplay.Display()
+    except Exception as e:
+        raise Failure("unreachable", "can't open the X display %s: %s" % (os.environ.get("DISPLAY", "(DISPLAY isn't set)"), e))
+    state["display"] = d
+    return d
+
+
+def drop_display():
+    d = state["display"]
+    state["display"] = None
+    if d is not None:
+        try:
+            d.close()
+        except Exception:
+            pass
+
+
+def need(program):
+    if shutil.which(program) is None:
+        raise Failure("unreachable", "%s isn't installed in the container; the driver's image recipe installs it" % program)
+
+
+def run(req, argv, data=None, check=True):
+    left = remaining(req)
+    try:
+        p = subprocess.run(argv, input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=left)
+    except subprocess.TimeoutExpired:
+        raise Failure("timeout", "%s didn't finish before the step's deadline" % argv[0])
+    if check and p.returncode != 0:
+        raise Failure("query_error", "%s exited %d: %s" % (argv[0], p.returncode, p.stderr.decode("utf-8", "replace").strip()[:500]))
+    return p
+
+
+def prop_text(d, w, name, kind):
+    try:
+        p = w.get_full_property(d.intern_atom(name), d.intern_atom(kind) if kind else 0)
+    except Exception:
+        return None
+    if p is None:
+        return None
+    v = p.value
+    if isinstance(v, bytes):
+        return v.decode("utf-8", "replace")
+    if isinstance(v, str):
+        return v
+    return None
+
+
+def title_of(d, w):
+    t = prop_text(d, w, "_NET_WM_NAME", "UTF8_STRING")
+    if t is None:
+        try:
+            n = w.get_wm_name()
+        except Exception:
+            n = None
+        if isinstance(n, bytes):
+            n = n.decode("latin-1")
+        t = n
+    return t
+
+
+def focus_chain(d):
+    from Xlib import X
+    try:
+        f = d.get_input_focus().focus
+    except Exception:
+        return set()
+    out = set()
+    if isinstance(f, int) or f in (X.NONE, X.PointerRoot):
+        return out
+    root = d.screen().root.id
+    w = f
+    while w is not None and w.id != root and len(out) < 64:
+        out.add(w.id)
+        try:
+            w = w.query_tree().parent
+        except Exception:
+            break
+    return out
+
+
+def list_windows(d):
+    from Xlib import X
+    root = d.screen().root
+    focused = focus_chain(d)
+    found = []
+    stack = [(root, True)]
+    seen = 0
+    while stack and seen < MAX_WINDOWS:
+        w, parent_viewable = stack.pop()
+        try:
+            children = w.query_tree().children
+        except Exception:
+            continue
+        for c in children:
+            seen += 1
+            try:
+                attrs = c.get_attributes()
+            except Exception:
+                continue
+            viewable = parent_viewable and attrs.map_state == X.IsViewable
+            stack.append((c, viewable))
+            if not viewable:
+                continue
+            title = title_of(d, c)
+            try:
+                cls = c.get_wm_class()
+            except Exception:
+                cls = None
+            if title is None and not cls:
+                continue
+            try:
+                g = c.get_geometry()
+                pos = root.translate_coords(c, 0, 0)
+            except Exception:
+                continue
+            pid = None
+            try:
+                pp = c.get_full_property(d.intern_atom("_NET_WM_PID"), X.AnyPropertyType)
+                if pp is not None and len(pp.value) > 0:
+                    pid = int(pp.value[0])
+            except Exception:
+                pid = None
+            found.append({
+                "id": c.id,
+                "title": title or "",
+                "instance": cls[0] if cls else "",
+                "class": cls[1] if cls else "",
+                "x": pos.x,
+                "y": pos.y,
+                "width": g.width,
+                "height": g.height,
+                "focused": c.id in focused,
+                "pid": pid,
+            })
+    return found
+
+
+def matches(win, m):
+    if "title" in m and win["title"] != m["title"]:
+        return False
+    if "title_prefix" in m and not win["title"].startswith(m["title_prefix"]):
+        return False
+    if "class" in m and m["class"] not in (win["class"], win["instance"]):
+        return False
+    return True
+
+
+def find_windows(req, m):
+    d = display()
+    try:
+        all_windows = list_windows(d)
+    except Exception as e:
+        drop_display()
+        raise Failure("unreachable", "can't list the X display's windows: %s" % e)
+    return [w for w in all_windows if matches(w, m)]
+
+
+def one_window(req, m, alias):
+    found = find_windows(req, m)
+    if not found:
+        raise Failure("query_error", "no window on the display matches window %s (%s)" % (alias, describe(m)))
+    if len(found) > 1:
+        names = ", ".join("%r" % w["title"] for w in found[:5])
+        raise Failure("query_error", "%d windows match window %s (%s): %s; make its policy entry match one" % (len(found), alias, describe(m), names))
+    return found[0]
+
+
+def describe(m):
+    parts = []
+    for k in ("title", "title_prefix", "class"):
+        if k in m:
+            parts.append("%s %r" % (k, m[k]))
+    return ", ".join(parts)
+
+
+def op_ping(req):
+    d = display()
+    try:
+        d.get_input_focus()
+    except Exception as e:
+        drop_display()
+        raise Failure("unreachable", "the X display %s doesn't answer: %s" % (os.environ.get("DISPLAY", ""), e))
+    tools = {}
+    for t in ("xdotool", "xclip", "paplay"):
+        tools[t] = shutil.which(t) is not None
+    atspi = True
+    try:
+        import gi
+        gi.require_version("Atspi", "2.0")
+        from gi.repository import Atspi
+    except Exception:
+        atspi = False
+    return {"display": os.environ.get("DISPLAY", ""), "tools": tools, "atspi": atspi, "python": "%d.%d" % sys.version_info[:2]}
+
+
+def write_wav(req, data, tmp):
+    path = os.path.join(tmp, "sound.wav")
+    with open(path, "wb") as f:
+        f.write(data)
+    try:
+        with wave.open(path, "rb") as w:
+            frames = w.getnframes()
+            rate = w.getframerate()
+    except Exception as e:
+        raise Failure("invalid_request", "%s isn't a WAV file Python's wave module reads: %s" % (req.get("file", "the sound"), e))
+    ms = int(frames * 1000 / rate) if rate else 0
+    return path, ms
+
+
+def chain_argv(chain):
+    argv = []
+    for item in chain:
+        kind, value = item[0], item[1]
+        if kind == "press":
+            argv += ["key", value]
+        elif kind == "down":
+            argv += ["keydown", value]
+        elif kind == "up":
+            argv += ["keyup", value]
+        elif kind == "wait":
+            argv += ["sleep", "%.3f" % (value / 1000.0)]
+    return argv
+
+
+def release(downs):
+    for k in reversed(downs):
+        try:
+            subprocess.run(["xdotool", "keyup", k], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+        except Exception:
+            pass
+
+
+def op_keys(req):
+    need("xdotool")
+    argv = ["xdotool"]
+    win = None
+    if req.get("window"):
+        win = one_window(req, req["window"], req["alias"])
+        argv += ["windowfocus", "--sync", str(win["id"])]
+    argv += chain_argv(req["chain"])
+    downs = [i[1] for i in req["chain"] if i[0] == "down"]
+    audio = req.get("audio")
+    tmp = None
+    player = {"proc": None, "started": None}
+    timer = None
+    try:
+        if audio:
+            need("paplay")
+            tmp = tempfile.mkdtemp(prefix="proctor-desktop-")
+            path, sound_ms = write_wav(req, base64.b64decode(audio["data"]), tmp)
+        left = remaining(req)
+        start = time.monotonic()
+        p = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        if audio:
+            def play():
+                player["started"] = time.monotonic()
+                player["proc"] = subprocess.Popen(["paplay", "--latency-msec=20", "-d", req["sink"], path], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            timer = threading.Timer(max(0, audio["start_ms"]) / 1000.0, play)
+            timer.start()
+        try:
+            _, err = p.communicate(timeout=left)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait()
+            release(downs)
+            raise Failure("timeout", "the key chain didn't finish before the step's deadline; the driver released the keys it held")
+        end = time.monotonic()
+        if p.returncode != 0:
+            release(downs)
+            raise Failure("query_error", "xdotool exited %d: %s" % (p.returncode, err.decode("utf-8", "replace").strip()[:500]))
+        out = {"duration_ms": int((end - start) * 1000)}
+        if win is not None:
+            out["window_id"] = win["id"]
+        if audio:
+            if timer is not None:
+                timer.cancel()
+                timer.join()
+            pr = player["proc"]
+            if pr is None:
+                out.update({"audio_ms": 0, "audio_finished": False, "audio_started_ms": None})
+            else:
+                finished = pr.poll() is not None
+                stopped = time.monotonic()
+                if not finished:
+                    pr.terminate()
+                    try:
+                        pr.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        pr.kill()
+                        pr.wait()
+                elif pr.returncode != 0:
+                    raise Failure("query_error", "paplay exited %d: %s" % (pr.returncode, pr.stderr.read().decode("utf-8", "replace").strip()[:500]))
+                played = int((stopped - player["started"]) * 1000)
+                if finished:
+                    played = min(played, sound_ms)
+                out.update({"audio_ms": played, "audio_finished": finished, "audio_started_ms": int((player["started"] - start) * 1000)})
+        return out
+    finally:
+        if timer is not None:
+            timer.cancel()
+        pr = player["proc"]
+        if pr is not None and pr.poll() is None:
+            pr.kill()
+            pr.wait()
+        if tmp is not None:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+def op_type(req):
+    need("xdotool")
+    argv = ["xdotool"]
+    win = None
+    if req.get("window"):
+        win = one_window(req, req["window"], req["alias"])
+        argv += ["windowfocus", "--sync", str(win["id"])]
+    argv += ["type", "--delay", str(req["delay_ms"]), "--file", "-"]
+    start = time.monotonic()
+    run(req, argv, data=req["text"].encode("utf-8"))
+    out = {"duration_ms": int((time.monotonic() - start) * 1000)}
+    if win is not None:
+        out["window_id"] = win["id"]
+    return out
+
+
+def op_audio(req):
+    need("paplay")
+    tmp = tempfile.mkdtemp(prefix="proctor-desktop-")
+    try:
+        path, sound_ms = write_wav(req, base64.b64decode(req["data"]), tmp)
+        start = time.monotonic()
+        run(req, ["paplay", "--latency-msec=20", "-d", req["sink"], path])
+        return {"duration_ms": int((time.monotonic() - start) * 1000), "sound_ms": sound_ms}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def op_clipboard_get(req):
+    need("xclip")
+    sel = req["selection"]
+    p = run(req, ["xclip", "-o", "-selection", sel, "-t", "UTF8_STRING"], check=False)
+    if p.returncode != 0:
+        p = run(req, ["xclip", "-o", "-selection", sel], check=False)
+    if p.returncode != 0:
+        return {"text": "", "owned": False, "truncated": False}
+    data = p.stdout
+    truncated = len(data) > MAX_TEXT
+    if truncated:
+        data = data[:MAX_TEXT]
+    return {"text": data.decode("utf-8", "replace"), "owned": True, "truncated": truncated}
+
+
+def op_clipboard_set(req):
+    need("xclip")
+    left = remaining(req)
+    with tempfile.TemporaryFile() as errf:
+        try:
+            p = subprocess.run(["xclip", "-i", "-selection", req["selection"]], input=req["text"].encode("utf-8"), stdout=subprocess.DEVNULL, stderr=errf, timeout=left, start_new_session=True)
+        except subprocess.TimeoutExpired:
+            raise Failure("timeout", "xclip didn't finish before the step's deadline")
+        if p.returncode != 0:
+            errf.seek(0)
+            raise Failure("query_error", "xclip exited %d: %s" % (p.returncode, errf.read(500).decode("utf-8", "replace").strip()))
+    return {}
+
+
+def op_window(req):
+    found = find_windows(req, req["window"])
+    return {"windows": found[:16], "count": len(found)}
+
+
+def atspi():
+    a = state["atspi"]
+    if a is not None:
+        return a
+    try:
+        import gi
+        gi.require_version("Atspi", "2.0")
+        from gi.repository import Atspi, GLib
+    except Exception as e:
+        raise Failure("unreachable", "AT-SPI isn't available to the helper (python3-gi and gir1.2-atspi-2.0, which the driver's image recipe installs): %s" % e)
+    if Atspi.init() not in (0, 1):
+        raise Failure("unreachable", "AT-SPI can't start; is the session bus at DBUS_SESSION_BUS_ADDRESS running?")
+    state["atspi"] = (Atspi, GLib)
+    return state["atspi"]
+
+
+def pump(GLib):
+    ctx = GLib.MainContext.default()
+    n = 0
+    while ctx.pending() and n < 1000:
+        ctx.iteration(False)
+        n += 1
+
+
+def node_text(Atspi, node):
+    try:
+        if "Text" not in node.get_interfaces():
+            return None
+        count = Atspi.Text.get_character_count(node)
+        return Atspi.Text.get_text(node, 0, min(count, MAX_NODE_TEXT))
+    except Exception:
+        return None
+
+
+def find_frame(Atspi, title, pid):
+    desktop = Atspi.get_desktop(0)
+    try:
+        desktop.clear_cache()
+    except Exception:
+        pass
+    candidates = []
+    for i in range(desktop.get_child_count()):
+        app = desktop.get_child_at_index(i)
+        if app is None:
+            continue
+        try:
+            app.clear_cache()
+            app_pid = app.get_process_id()
+        except Exception:
+            continue
+        if pid is not None and app_pid != pid:
+            continue
+        for j in range(app.get_child_count()):
+            f = app.get_child_at_index(j)
+            if f is not None and (f.get_name() or "") == title:
+                candidates.append(f)
+    return candidates
+
+
+def op_text(req):
+    win = one_window(req, req["window"], req["alias"])
+    Atspi, GLib = atspi()
+    Atspi.set_timeout(2000, 5000)
+    pump(GLib)
+    remaining(req)
+    frames = find_frame(Atspi, win["title"], win["pid"])
+    if not frames:
+        return {"found": False, "title": win["title"], "pid": win["pid"], "nodes": [], "truncated": False}
+    nodes = []
+    truncated = False
+    total = 0
+    stack = [(frames[0], 0)]
+    while stack:
+        if len(nodes) >= MAX_NODES or total > MAX_TREE_TEXT:
+            truncated = True
+            break
+        if time.monotonic() > req["deadline"]:
+            raise Failure("timeout", "reading the window's accessible tree didn't finish before the step's deadline")
+        node, depth = stack.pop()
+        try:
+            role = node.get_role_name() or ""
+            name = node.get_name() or ""
+            states = node.get_state_set()
+            text = node_text(Atspi, node)
+            entry = {
+                "role": role,
+                "name": name,
+                "text": text if text is not None else "",
+                "has_text": text is not None,
+                "focused": states.contains(Atspi.StateType.FOCUSED),
+                "editable": states.contains(Atspi.StateType.EDITABLE),
+                "checked": states.contains(Atspi.StateType.CHECKED),
+                "showing": states.contains(Atspi.StateType.SHOWING),
+            }
+            total += len(name) + len(entry["text"])
+            nodes.append(entry)
+            if depth < MAX_DEPTH:
+                kids = [node.get_child_at_index(k) for k in range(node.get_child_count())]
+                for k in reversed(kids):
+                    if k is not None:
+                        stack.append((k, depth + 1))
+        except Exception:
+            continue
+    return {"found": True, "title": win["title"], "pid": win["pid"], "nodes": nodes, "truncated": truncated}
+
+
+OPS = {
+    "ping": op_ping,
+    "keys": op_keys,
+    "type": op_type,
+    "audio": op_audio,
+    "clipboard_get": op_clipboard_get,
+    "clipboard_set": op_clipboard_set,
+    "window": op_window,
+    "text": op_text,
+}
+
+
+def main():
+    send({"id": 0, "ok": True, "result": {"ready": True, "pid": os.getpid()}})
+    while True:
+        line = stdin.readline()
+        if not line:
+            return
+        try:
+            req = json.loads(line)
+        except ValueError as e:
+            send({"id": -1, "ok": False, "cause": "invalid_request", "error": "the helper got a line that isn't JSON: %s" % e})
+            continue
+        rid = req.get("id", -1)
+        req["deadline"] = time.monotonic() + req.get("deadline_ms", 10000) / 1000.0
+        fn = OPS.get(req.get("op"))
+        try:
+            if fn is None:
+                raise Failure("invalid_request", "the helper has no operation %r" % req.get("op"))
+            send({"id": rid, "ok": True, "result": fn(req)})
+        except Failure as f:
+            send({"id": rid, "ok": False, "cause": f.cause, "error": f.message})
+        except Exception as e:
+            send({"id": rid, "ok": False, "cause": "driver_failed", "error": "%s: %s" % (type(e).__name__, e)})
+
+
+main()

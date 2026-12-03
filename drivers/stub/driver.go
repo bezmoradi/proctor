@@ -29,6 +29,7 @@ const (
 	Name          = "stub"
 	SimName       = "proctor-sim-http"
 	wsSimName     = "proctor-sim-ws"
+	oidcSimName   = "proctor-sim-oidc"
 	OpReceived    = "received"
 	OpFail        = "fail"
 	RoutesPath    = "/__proctor/routes"
@@ -288,6 +289,8 @@ func (d *Driver) routes(ctx context.Context) (simRoutes, error) {
 		return rs, nil
 	case wsSimName:
 		return simRoutes{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s answered as %s, the WebSocket sim, and the stub driver reads %s; read %s with a driver declared as official: wsstub, or point the endpoint at %s", RoutesPath, wsSimName, SimName, wsSimName, SimName)
+	case oidcSimName:
+		return simRoutes{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s answered as %s, the OpenID Connect sim, and the stub driver reads %s; read %s with a driver declared as official: oidcstub, or point the endpoint at %s", RoutesPath, oidcSimName, SimName, oidcSimName, SimName)
 	}
 	return simRoutes{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s answered as %q, and the stub driver reads %s; point the endpoint at %s", RoutesPath, *rs.Sim, SimName, SimName)
 }

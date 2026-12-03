@@ -2,6 +2,7 @@ version: 2
 project: proctor
 manifest: manifest.yaml
 protected_paths: [examples/sample/proctor/]
+protected_owners: ["@bezmoradi"]
 drivers:
   cli:
     official: cli

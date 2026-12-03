@@ -1,4 +1,9 @@
+/proctor/ @bezmoradi
+/examples/sample/proctor/ @bezmoradi
 /.github/ @bezmoradi
+/.gitattributes @bezmoradi
+/.gitmodules @bezmoradi
+/.lfsconfig @bezmoradi
 /scripts/ @bezmoradi
 /.golangci.yml @bezmoradi
 /.go-arch-lint.yml @bezmoradi

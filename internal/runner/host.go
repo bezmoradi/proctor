@@ -416,15 +416,16 @@ func openSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 }
 
 const (
-	officialCLI   = "cli"
-	officialFS    = "fs"
-	repositoryKey = "repository"
+	officialCLI     = "cli"
+	officialDesktop = "desktop"
+	officialFS      = "fs"
+	repositoryKey   = "repository"
 )
 
 func addRepository(cfg *model.Config, b *model.Binding, opt Options, conns map[string]any, probs *problems) {
 	for _, name := range sortedKeys(cfg.Drivers) {
 		dc := cfg.Drivers[name]
-		if dc.Program != "" || (dc.Official != officialCLI && dc.Official != officialFS) || opt.Withheld[name] != "" {
+		if dc.Program != "" || (dc.Official != officialCLI && dc.Official != officialDesktop && dc.Official != officialFS) || opt.Withheld[name] != "" {
 			continue
 		}
 		set := false
@@ -441,6 +442,9 @@ func addRepository(cfg *model.Config, b *model.Binding, opt Options, conns map[s
 		switch {
 		case (opt.Checkout == "" || err != nil) && dc.Official == officialFS:
 			probs.add(ExitError, "driver %s: this command has no repository for the driver to keep its roots outside of", name)
+			continue
+		case (opt.Checkout == "" || err != nil || opt.ProtectedRoot == "") && dc.Official == officialDesktop:
+			probs.add(ExitError, "driver %s: this command has no repository for the driver to keep its wrapper outside of", name)
 			continue
 		case opt.Checkout == "" || err != nil || opt.ProtectedRoot == "":
 			probs.add(ExitError, "driver %s: this command has no repository for the commands to run in", name)

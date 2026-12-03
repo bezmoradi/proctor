@@ -59,7 +59,11 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 					v.add("BROWSER-04", "$.with.wait_for", "wait_for: %v", err)
 				}
 			case strings.TrimSpace(w) == "":
-				v.add("BROWSER-04", "$.with.wait_for", "wait_for is empty; give a CSS selector to wait for, or a path starting with /, or leave it out")
+				v.add("BROWSER-04", "$.with.wait_for", "wait_for is empty; give a selector to wait for, or a path starting with /, or leave it out")
+			case !refs.Has(w):
+				if _, err := parseSelector(w); err != nil {
+					v.add("BROWSER-04", "$.with.wait_for", "wait_for %v", err)
+				}
 			}
 		}
 		v.waitClaim(args, p.Expect)
@@ -71,8 +75,27 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		v.r.StateCheck = &no
 		v.page(args)
 		v.onlyInData("$.with", p.Args)
+	case OpNavigate:
+		v.r.NoStateChange = true
+		v.navigate(args)
+	case OpAuthenticator:
+		v.r.NoStateChange = true
+		for _, msg := range authenticatorProblems(args) {
+			v.add("BROWSER-07", "$.with.credential", "%s", msg)
+		}
+		v.onlyInData("$.with", p.Args)
+	case OpCredentials, OpStorage:
+		v.r.Kind = protocol.KindObserve
+		no := false
+		v.r.StateCheck = &no
+		v.onlyInData("$.with", p.Args)
+	case OpClock:
+		for _, msg := range clockProblems(args) {
+			v.add("BROWSER-08", "$.with", "%s", msg)
+		}
+		v.onlyInData("$.with", p.Args)
 	default:
-		v.add("EXE-01", "$.do", "the browser driver has no operation %q; it has %s, %s, %s and %s", p.Op, OpOpen, OpFill, OpClick, OpPage)
+		v.add("EXE-01", "$.do", "the browser driver has no operation %q; it has %s", p.Op, strings.Join([]string{OpOpen, OpFill, OpClick, OpPage, OpNavigate, OpAuthenticator, OpCredentials, OpStorage, OpClock}, ", "))
 	}
 	return v.r, nil
 }
@@ -100,10 +123,38 @@ func (v *validation) open(args map[string]any, p protocol.ValidateParams) {
 			}
 		}
 	}
-	for _, key := range []string{"path", "query", "auth"} {
+	for _, key := range []string{"path", "query", "auth", "clock"} {
 		v.onlyInData("$.with."+key, args[key])
 	}
 	v.checkVariant(p)
+}
+
+func (v *validation) navigate(args map[string]any) {
+	reload, hasReload := args["reload"]
+	_, hasQuery := args["query"]
+	path, hasPath := args["path"]
+	switch {
+	case hasReload && (hasPath || hasQuery):
+		v.add("BROWSER-01", "$.with", "give path (with query) or reload: true, not both")
+	case hasReload && reload != true:
+		v.add("BROWSER-01", "$.with.reload", "reload must be true; leave it out and give path to go to a page")
+	case !hasReload && !hasPath:
+		v.add("BROWSER-01", "$.with", "give path (with query) to go to a page under base_url, or reload: true to load the page again")
+	}
+	if s, ok := path.(string); ok {
+		if err := checkPath(s, false); err != nil {
+			v.add("BROWSER-01", "$.with.path", "%v", err)
+		}
+	}
+	query, _ := args["query"].(map[string]any)
+	for _, k := range sortedKeys(query) {
+		if k == "" || hasControl(k) {
+			v.add("BROWSER-01", "$.with.query", "query parameter name %q is empty or has a control character", k)
+		}
+	}
+	for _, key := range []string{"path", "query", "reload"} {
+		v.onlyInData("$.with."+key, args[key])
+	}
 }
 
 func (v *validation) waitClaim(args map[string]any, expect any) {
@@ -122,8 +173,14 @@ func (v *validation) waitClaim(args map[string]any, expect any) {
 }
 
 func (v *validation) selector(args map[string]any, key string) {
-	if s, ok := args[key].(string); ok && strings.TrimSpace(s) == "" {
-		v.add("BROWSER-03", "$.with."+key, "%s is empty; give a CSS selector", key)
+	s, ok := args[key].(string)
+	switch {
+	case ok && strings.TrimSpace(s) == "":
+		v.add("BROWSER-03", "$.with."+key, "%s is empty; give a CSS, role= or text= selector", key)
+	case ok && !refs.Has(s):
+		if _, err := parseSelector(s); err != nil {
+			v.add("BROWSER-03", "$.with."+key, "%s %v", key, err)
+		}
 	}
 }
 
@@ -136,8 +193,14 @@ func (v *validation) page(args map[string]any) {
 		if !nameRE.MatchString(name) {
 			v.add("BROWSER-03", "$.with.selectors", "selector name %q must match ^[a-z][a-z0-9_]{0,62}$, so $.selectors.<name> reads it", name)
 		}
-		if s, ok := sel[name].(string); ok && strings.TrimSpace(s) == "" {
-			v.add("BROWSER-03", "$.with.selectors."+name, "selector %s is empty; give a CSS selector", name)
+		s, ok := sel[name].(string)
+		switch {
+		case ok && strings.TrimSpace(s) == "":
+			v.add("BROWSER-03", "$.with.selectors."+name, "selector %s is empty; give a CSS, role= or text= selector", name)
+		case ok && !refs.Has(s):
+			if _, err := parseSelector(s); err != nil {
+				v.add("BROWSER-03", "$.with.selectors."+name, "selector %s %v", name, err)
+			}
 		}
 	}
 }

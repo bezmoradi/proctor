@@ -222,7 +222,7 @@ steps:
 
 ## Browser checks
 
-- `browser.open` (with `as`): `path`, `query`, `auth` (`header`, the default, as `Authorization`, `header:<name>` or `cookie:<name>`); fact `url`, `status`, `title`. `browser.fill` (with `on`): `selector`, `value`; fact `filled`. `browser.click` (with `on`): `selector`, `wait_for` (a CSS selector, or a path starting with `/`); fact `url`, `title`, `navigated`, `status`, `wait_for_met` (with `wait_for`). `browser.page` (with `on`): `selectors`, at most 100 names (`^[a-z][a-z0-9_]{0,62}$`) of CSS selectors; fact `url`, `title`, `selectors.<name>` (`count`, `text`, `text_truncated`, `visible`, `attributes`), `console_errors` (`source` `console`, `exception` or `log`, `text`, `url`), `failed_requests` (`url`, `method`, `type`, `status`, 0 when none, `error`, `blocked`), `overflow`, `overflow_reason`. Binding `base_url`, `chrome_path` or `remote_url`, `ready_path`; policy `origins`. See [Browser checks](#browser-checks).
+- `browser.open` (with `as`): `path`, `query`, `auth` (`header`, the default, as `Authorization`, `header:<name>` or `cookie:<name>`), `clock` (`install`); fact `url`, `status`, `title`. `browser.fill` (with `on`): `selector`, `value`; fact `filled`. `browser.click` (with `on`): `selector`, `wait_for` (a selector, or a path starting with `/`); fact `url`, `title`, `navigated`, `status`, `wait_for_met` (with `wait_for`). `browser.page` (with `on`): `selectors`, at most 100 names (`^[a-z][a-z0-9_]{0,62}$`) of selectors; fact `url`, `title`, `selectors.<name>` (`count`, `text`, `text_truncated`, `visible`, `attributes`), `console_errors` (`source` `console`, `exception` or `log`, `text`, `url`), `failed_requests` (`url`, `method`, `type`, `status`, 0 when none, `error`, `blocked`), `overflow`, `overflow_reason`. `browser.navigate` (with `on`): `path` and `query`, or `reload: true`; fact `url`, `status`, `title`. `browser.authenticator` (with `on`): `transport`, `resident_key`, `user_verification`, `user_verified`, `presence`, `credential` (`user_handle`, `rp_id`); fact those settings and `credential_id`. `browser.credentials` (with `on`): fact `count`, `credentials` (`credential_id`, `rp_id`, `resident`, `sign_count`, `user_handle`, `user_handle_text`, `user_name`, `user_display_name`). `browser.storage` (with `on`): fact `origin`, `local_storage`, `session_storage`, `cookies` (`name`, `domain`, `path`, `secure`, `http_only`, `same_site`, `expires`, `session`, `partitioned`). `browser.clock` (with `on`): `advance` or `set`; fact `now`, `fired`. Binding `base_url`, `chrome_path` or `remote_url`, `ready_path`; policy `origins`. See [Browser checks](#browser-checks).
 
 The `browser` driver checks a page the way a user sees it, in headless Chrome or Chromium driven over the DevTools protocol. It uses a Chrome or Chromium on `PATH` or in the usual places (`/Applications/Google Chrome.app` on macOS, `/usr/bin/google-chrome` or `/usr/bin/chromium` on Linux), the binding's `chrome_path`, or the browser at the binding's `remote_url`, a DevTools address such as `http://chrome:9222` in the compose file. Declare it as `web: { official: browser }`, and give it `base_url` (and optionally `ready_path`) in the binding:
 
@@ -268,6 +268,97 @@ steps:
 - Every page is 1280 by 800 CSS pixels at a device scale factor of 1, in a launched browser and a `remote_url` one alike, so an application shows the same layout in both.
 - Readiness waits until the browser has started or answers at `remote_url`, opens and closes one page to check that it can (once for each browser it starts or connects to), and then GETs `ready_path` when one is set. A page left open by a step that failed is closed in the background, so the step's answer isn't held up.
 - A launched browser runs headless with a new profile, a folder `proctor-browser-profile-*` in `TMPDIR`, and in the driver's process group, which Proctor kills when the driver ends (on Unix), so no browser outlives the run. When the driver shuts down, it closes the browser, kills it if it hasn't exited within about a second, and removes the profile, all within the 2 s Proctor waits for a driver to exit. A keeper, a copy of the driver that only waits (`proctor-driver-browser -profile-keeper <folder>` in `ps`), removes the profile once the driver has ended, however it ends, such as when Proctor kills it, trying for up to 10 s. With `remote_url`, the driver opens and closes its own browser contexts and leaves the browser running; point it at a browser kept for testing, never at one with your own profile.
+
+### Role and text selectors
+
+Every place that takes a selector, `fill`'s and `click`'s `selector`, `click`'s `wait_for` and `page`'s `selectors`, takes a CSS selector or one of these (feature `browser.role_text_selectors`):
+
+- `role=<role>` matches elements by their ARIA role, as the browser's accessibility tree computes it, explicit or implicit: `role=button` matches a `<button>`, an `<input type=submit>` and a `<div role="button">`. `role=<role>[name="<name>"]` also needs that accessible name, from `aria-label`, `aria-labelledby`, a `<label>` or the element's text, with runs of white space folded and the case kept, such as `role=button[name="Log out"]` or `role=textbox[name="Email"]`. Write a `"` or `\` in the name as `\"` or `\\`. The role is in lower case, and nothing but `[name="..."]` may follow it. Elements the accessibility tree leaves out, such as hidden ones and those under `aria-hidden="true"`, don't match, and shadow DOM is searched.
+- `text=<text>` matches the innermost visible elements whose visible text (`innerText`, white space folded) contains the text, in any case; `text="<text>"` matches only text that equals it exactly. `text=saved` matches a `<p>Draft saved at 10:02</p>`, `text="Save draft"` only an element whose whole text is `Save draft`. Hidden elements, and text inside shadow DOM, an `<input>`'s value or a `<script>`, don't match.
+
+As with CSS, an action takes the first match in document order, and `page` counts every match and reads the first. A malformed role or text selector, such as `role=Button` or `text=` with nothing after it, is refused (BROWSER-03, BROWSER-04 for `wait_for`).
+
+```yaml
+- id: log-out
+  do: web.click
+  on: page
+  with: { selector: 'role=button[name="Log out"]', wait_for: 'text="Signed out"' }
+  no_state_check: signing out is checked by the next request
+  expect: { equal: { $.wait_for_met: true } }
+```
+
+### Navigating a handle
+
+`browser.navigate` loads another page in the same handle, so the page keeps its cookies, local and session storage, its virtual authenticator and its fake clock, which a second `open`, a new browser context, loses (feature `browser.navigate`). `path` and `query` follow the rules of `open`'s, so the page stays under `base_url` (BROWSER-01), and `reload: true` loads the current page again. It takes exactly one of `path` and `reload` (BROWSER-01), and answers as `open` does once the page has loaded. Like `open`, it changes nothing on the server, so it needs no state check and refuses `no_state_check` (EXE-07); the identity's credential stays as `open` set it.
+
+### Passkeys
+
+Without an authenticator, a page's `navigator.credentials.create` or `get` waits for a user who never comes. `browser.authenticator` adds a virtual authenticator to the handle's page, which answers WebAuthn registrations and sign-ins at once (feature `browser.authenticator`):
+
+- `transport` is `internal`, the default, `usb`, `nfc`, `ble` or `hybrid`. `resident_key` (discoverable credentials), `user_verification` (the authenticator can verify its user), `user_verified` (verification succeeds) and `presence` (the user is taken to touch it at once) each default to `true`. `user_verified: false` makes a sign-in that needs verification fail, and `presence: false` makes every ceremony wait for a touch that never comes, as a user who walks away does.
+- `credential: { user_handle: <text> }` puts a discoverable credential in it first, with a new random key, for the relying party `rp_id`, by default `base_url`'s host; `user_handle` is at most 64 bytes, and the credential needs `resident_key: true` (BROWSER-07). The answer's `credential_id` is its ID in base64url. The application has never seen the key, so the credential is for checking what the page does with a passkey its server doesn't know.
+- A handle has at most one authenticator; a second `browser.authenticator` on it is ERROR `invalid_request`. The authenticator lasts as long as the handle, across `navigate` and reloads. Add it before the step that makes the page ask: a page that asks as it loads, such as conditional mediation for autofill, asks again after `navigate` with `reload: true`.
+- `browser.credentials` reads the credentials it holds, never their private keys: `credential_id` and `user_handle` in base64url, `user_handle_text` when the handle is UTF-8 text, `rp_id`, `resident`, `sign_count`, which grows with each sign-in, and `user_name` and `user_display_name` when the browser gives them. On a handle without an authenticator it is ERROR `invalid_request`.
+- `browser.authenticator` changes nothing on the server, so it needs no state check and refuses `no_state_check` (EXE-07). Like `browser.page`, `browser.credentials` reads the browser, so it never counts as a state check.
+
+```yaml
+- id: authenticator
+  do: web.authenticator
+  on: page
+  expect: { equal: { $.transport: internal, $.user_verified: true } }
+- id: register
+  do: web.click
+  on: page
+  with: { selector: 'role=button[name="Add a passkey"]', wait_for: 'text=Passkey added' }
+  expect: { equal: { $.wait_for_met: true } }
+- id: in-the-authenticator
+  do: web.credentials
+  on: page
+  expect: { equal: { $.count: 1, "$.credentials[0].rp_id": localhost } }
+- id: on-the-server
+  do: db.query
+  with: { connection: app, query: "select count(*) as n from passkeys where rp_id = 'localhost'" }
+  expect: { equal: { "$.rows[0].n": 1 } }
+```
+
+### Storage and cookies
+
+`browser.storage` reads what the handle's page keeps in the browser (feature `browser.storage`): `origin`, the current page's origin, `local_storage` and `session_storage`, each an object of that origin's keys and their values, and `cookies`, every cookie the handle holds, sorted by domain, path and name, with `name`, `domain`, `path`, `secure`, `http_only`, `session`, `partitioned`, and, when set, `same_site` (`Strict`, `Lax` or `None`) and `expires` (RFC 3339, in UTC). A cookie's value is never read, so `excludes: { $.local_storage: "${secret.password}" }` and `equal: { "$.cookies[?@.name=='session'].http_only": true }` check how the page keeps data without exposing it.
+
+- After every read, Proctor searches `local_storage` and `session_storage`, keys included, for every credential and secret it knows, as for [telemetry](#telemetry): one there FAILs the step with reason `secret_in_storage`, since every script the page runs can read it. The driver also hides the step's credential in the values, as in page text.
+- Local and session storage together are read up to 8 MiB, and cookies up to 1,000; past either, the step is ERROR `unreadable_response`.
+- `browser.storage` reads the browser, so it never counts as a state check.
+
+### Fake clock
+
+`clock: install` on `browser.open` replaces the page's clock before any of its scripts runs, so a timer of minutes or hours, such as a silent token refresh 13 minutes after sign-in, can be reached without waiting (feature `browser.clock`). `Date`, `Date.now()`, `performance.now()`, `setTimeout`, `setInterval` and their `clear` functions then follow the fake clock, which runs at real speed from the real time until moved. `browser.clock` moves it on the handle:
+
+- `advance: <duration>`, such as `13m` or `1h30m`, more than 0 and at most 8784h, moves the clock forward and runs, in order, each timer that comes due, once: an interval runs once and then keeps its period from the new time. The answer's `fired` counts them.
+- `set: <time>`, an RFC 3339 time such as `2030-01-01T00:00:00Z`, makes `Date` read that time from now on, forward or back, and runs no timer; a timer keeps the delay it has left.
+- `now` is the page's `Date` afterwards, RFC 3339 in UTC with milliseconds. Exactly one of `advance` and `set` is given, a duration or time it can't read is refused (BROWSER-08), and `browser.clock` on a handle opened without `clock: install` is ERROR `invalid_request`.
+- The clock covers the page and its same-origin frames, and keeps its time across `navigate` and reloads; a new page starts its timers afresh. It doesn't cover workers, `requestAnimationFrame`, CSS animations, other origins' frames or the server, which keep real time, so what a fired timer starts, such as a request, runs at real speed: read its effect with `eventually`.
+- A timer the clock fires may change state on the server, as a token refresh does, so `browser.clock`, like `click`, needs a state check or `no_state_check`.
+
+```yaml
+- id: open
+  do: web.open
+  identity: anonymous
+  as: page
+  with: { path: /, clock: install }
+  expect: { equal: { $.status: 200 } }
+- id: thirteen-minutes-later
+  do: web.clock
+  on: page
+  with: { advance: 13m }
+  no_state_check: the refreshed token lives only in the page, which the next step reads
+  expect: { at_least: { $.fired: 1 } }
+- id: refreshed
+  do: web.page
+  on: page
+  with: { selectors: { toast: 'text="Session refreshed"' } }
+  eventually: { within: 5s, every: 100ms }
+  expect: { equal: { $.selectors.toast.count: 1 } }
+```
 
 ## postgres
 
@@ -694,7 +785,7 @@ HTTPS_PROXY=http://127.0.0.1:18194 curl --cacert /tmp/sim/vendor-ca.pem https://
 
 ### Operations and limits
 
-- `stub.received` and `stub.fail` (with `as`; see [HTTP fakes](#http-fakes)) read `GET <endpoint>/__proctor/received` and post to `/__proctor/faults`. An answer that shows the endpoint isn't the sim, or can't reach it as written, isn't retried, so readiness fails at once naming the cause: a 404, an endpoint that doesn't speak HTTP, an `https://` endpoint on a plain-HTTP server or an `http://` one on an HTTPS server, and a certificate `ca_bundle` doesn't trust; an endpoint that answers as `proctor-sim-ws` is named, with the `wsstub` driver that reads it. Binding `endpoint`, `ca_bundle`; no policy.
+- `stub.received` and `stub.fail` (with `as`; see [HTTP fakes](#http-fakes)) read `GET <endpoint>/__proctor/received` and post to `/__proctor/faults`. An answer that shows the endpoint isn't the sim, or can't reach it as written, isn't retried, so readiness fails at once naming the cause: a 404, an endpoint that doesn't speak HTTP, an `https://` endpoint on a plain-HTTP server or an `http://` one on an HTTPS server, and a certificate `ca_bundle` doesn't trust; an endpoint that answers as `proctor-sim-ws` or `proctor-sim-oidc` is named, with the `wsstub` or `oidcstub` driver that reads it. Binding `endpoint`, `ca_bundle`; no policy.
 - `proctor-sim-http --routes FILE [--addr 127.0.0.1:18194] [--cert FILE --key FILE | --tls-name NAMES] [--ca-out FILE] [--proxy]` serves the route file and `/__proctor/routes` (which also lists the `intercept` hosts), `received`, `faults` and `reset`, logs one line per request without headers or bodies, exits 2 on any problem with the route file or flags, and stops within 5 s on SIGINT or SIGTERM, open tunnels included. `--tls-name` and a route file with `intercept` need `--ca-out`, which needs one of them.
 
 - `proctor-sim-http` keeps the newest 10,000 requests and 128 MiB of them (bodies, headers and queries), the first 64 KiB of each body (it reads up to 16 MiB and counts the rest in `body_bytes`), and answers at most 100 requests (12 MiB) per read. A route's and a fault's `delay` are at most 10m, a fault's `for` at most 1h and its `times` at most 10,000; a `file` answer is at most 8 MiB.
@@ -789,6 +880,138 @@ Without a script, take the mark with a read: `do: stream.sessions`, `save: { mar
 - The wsstub driver's binding is `endpoint`, the sim's address as `http://` or `https://`, and `ca_bundle`; it has no policy. It is ready when `GET /__proctor/routes` answers as `proctor-sim-ws`; an endpoint that answers as another sim, such as `proctor-sim-http`, or with 404, or can't be reached as written, isn't retried.
 - The sim accepts any `Origin`, compresses nothing and answers pings. It keeps the newest 1,000 sessions and 64 MiB of them, at most 1,000 messages and 1 MiB of text a session, the first 64 KiB of each text message, and answers at most 100 sessions (12 MiB) per read. A message over 16 MiB closes its session with 1009. While a delay holds a session's replies, the sim reads on until 10,000 messages or 16 MiB of text wait to be answered, then stops reading until they are. A route file holds at most 100 routes, a route or script at most 100 rules and 100 frames in each list, and a frame at most 1 MiB. Not supported: a frame repeated on a timer, such as a heartbeat, more than one rule answering one message, pings, forwarding to a real host, and reloading the route file.
 
+## OpenID Connect fakes
+
+`proctor-sim-oidc` stands in for the OpenID Connect provider an application logs its users in through, and the `oidcstub` driver says who logs in for one scenario and reads the requests the sim got. Run one sim per provider, each with its own `--addr` and configuration file, such as `idp: { official: oidcstub }` in `proctor.yaml` and `idp: { endpoint: "http://127.0.0.1:18196" }` in the binding, while the application's issuer is `http://127.0.0.1:18196` (or `--issuer`, below). Keep the configuration under `proctor/environments/`, as for [HTTP fakes](#http-fakes). It is strict YAML in the same way, and the sim exits 2 naming the line.
+
+```yaml
+# proctor/environments/sims/identity.yaml
+version: 1
+redact: { headers: [x-tenant-key] }
+clients:
+  - id: shop-web
+    redirect_uris: ["http://127.0.0.1:8080/auth/callback", "http://shop:8080/auth/callback"]
+    post_logout_redirect_uris: ["http://127.0.0.1:8080/"]
+    scopes: [openid, profile, email, offline_access]
+  - id: orders-worker
+    secret_env: ORDERS_WORKER_SECRET
+    grants: [client_credentials]
+    audience: [orders-api]
+users:
+  - id: alice
+    sub: "248289761001"
+    claims: { email: alice@example.test, email_verified: true, name: Alice Example }
+  - id: bob
+    claims: { email: bob@example.test, groups: [admins] }
+lifetimes: { code: 1m, access_token: 15m, id_token: 15m, refresh_token: 24h }
+```
+
+- A client's `id` matches `^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$`. A client with `secret_env` is confidential: the sim reads its secret from that environment variable when it starts, and exits 2 when it isn't set, so the secret is never in the repository; give the application the same value. A client without it is public, as a single-page or mobile application is, and sends `client_id` alone.
+- `grants` lists `authorization_code`, `refresh_token` and `client_credentials`; it defaults to the first two. `refresh_token` needs `authorization_code`, and `client_credentials` needs `secret_env`. A refresh token is issued with every code exchange of a client that has `refresh_token`.
+- `redirect_uris` (at least one for `authorization_code`) and `post_logout_redirect_uris` are absolute `http` or `https` URLs without a fragment, at most 20 each, compared exactly, except that an `http` one on `127.0.0.1`, `[::1]` or `localhost` matches any port, as RFC 8252 says for loopback addresses, so each instance's application can listen on its own port.
+- `pkce` is `required` (the default) or `optional`, which only a confidential client may take. `scopes`, when given, lists the only scopes the client may ask for; without it any scope is allowed. `audience` is the access token's `aud`, the client id when absent.
+- A user's `id` matches `^[a-z][a-z0-9_]{0,62}$`; `sub` defaults to it. `claims` go into the user's `id_token` and userinfo answer as JSON values; they can't set `sub` or a claim the sim sets for each token (`iss`, `aud`, `exp`, `iat`, `nbf`, `jti`, `nonce`, `auth_time`, `azp`, `at_hash`, `c_hash`, `sid`). The first user logs in when no scenario says otherwise.
+- `lifetimes` take a duration each: `code` 1s to 10m (default 1m), `access_token` and `id_token` 1s to 24h (default 15m), `refresh_token` 1s to 720h (default 24h).
+- `redact` adds `headers`, `query` and `form` names to the ones the sim always hides (below).
+
+### Endpoints
+
+The sim serves these under the issuer's path, so an issuer such as `http://idp:18196/realms/shop` has its token endpoint at `/realms/shop/token`:
+
+| Endpoint | Path | What it does |
+|---|---|---|
+| `discovery` | `/.well-known/openid-configuration`, and `/.well-known/oauth-authorization-server` before the issuer's path (RFC 8414) | The provider's metadata: every endpoint below, `code` as the only response type, `S256` as the only PKCE method, `RS256`, the auth methods `client_secret_basic`, `client_secret_post` and `none`, and `authorization_response_iss_parameter_supported` |
+| `jwks` | `/jwks` | The public half of the signing key |
+| `authorize` | `/authorize`, GET or a POSTed form | Logs a user in at once, with no page, and redirects to the `redirect_uri` with `code`, the request's `state` and `iss` (RFC 9207) |
+| `token` | `/token` | `authorization_code` with PKCE, `refresh_token` and `client_credentials` |
+| `userinfo` | `/userinfo`, GET or POST | The user's claims for a bearer access token, in `Authorization` or a POSTed form's `access_token` |
+| `introspect` | `/introspect` | RFC 7662, for a confidential client: `active`, `client_id`, `sub`, `scope`, `aud`, `iss`, `iat`, `exp` and `token_type` |
+| `revoke` | `/revoke` | RFC 7009: a refresh token revokes every token of its login, an access token itself |
+| `end_session` | `/end_session`, GET or POST | RP-initiated logout: `id_token_hint` revokes the tokens of the login it names, and `post_logout_redirect_uri` redirects with `state` |
+
+- The sim makes a 2048-bit RSA key when it starts and signs every `id_token` and access token with it (`RS256`, its `kid` in the header); the key lives only in memory, and a restarted sim has a new one, as a provider that rotates its key would.
+- An `id_token` holds `iss`, `sub`, `aud` and `azp` (the client id), `iat`, `exp`, `auth_time`, `sid` (the login), `at_hash`, the authorization request's `nonce`, and the user's claims. It is issued when the scope holds `openid`. A refresh gives a new one without `nonce`.
+- An access token is a JWT with header `typ: at+jwt`: `iss`, `sub`, `aud`, `client_id`, `scope`, `iat`, `exp`, `jti` and, for a user, `auth_time`. A `client_credentials` token has the client id as `sub`, and no `id_token` or refresh token comes with it.
+- A refresh token is opaque and used once: each refresh returns a new one, and the old one used again is `invalid_grant` and revokes every token of its login, as refresh token reuse detection does. A code used twice is `invalid_grant` and revokes the tokens issued for it (RFC 6749 4.1.2). userinfo then answers 401.
+- `token`, `userinfo`, `introspect`, `revoke`, `discovery` and `jwks` answer a browser on the origin of any client's redirect URI (a loopback one on any port) with CORS headers, and its preflight with 204, allowing `accept`, `authorization` and `content-type`; another origin's preflight gets 403 with `X-Proctor-Sim: cors`.
+
+The sim refuses what a provider must refuse, with the error the specifications name:
+
+| Request | Answer |
+|---|---|
+| authorize without `client_id`, for a client not in the configuration, without `redirect_uri` or with one the client didn't register | 400 with `error`, `error_description` and `X-Proctor-Sim: refused`, and no redirect |
+| authorize without `response_type`, with one other than `code`, without `code_challenge` for a client that requires PKCE, with `code_challenge_method` other than `S256`, `response_mode` other than `query`, `prompt` with `none` and another value, a scope the client may not ask for, `request` or `request_uri` | A redirect with `error` (`invalid_request`, `unsupported_response_type`, `invalid_scope`, `request_not_supported`, `request_uri_not_supported`), `error_description`, `state` and `iss` |
+| token, introspect or revoke with the parameters in the query, a body that isn't a form, or a parameter given twice | 400 `invalid_request` |
+| an unknown client, a confidential client without its secret or with a wrong one, a public client that sends a secret, a client assertion, or a public client on introspect | 401 `invalid_client`, with `WWW-Authenticate: Basic` when the client used Basic |
+| a code the sim didn't issue, issued to another client, used before or expired, a `redirect_uri` that differs from the authorization request's, a `code_verifier` that is missing, doesn't match the `code_challenge` or comes without one | 400 `invalid_grant`, its `error_description` saying which |
+| a grant type the sim doesn't have, or one the client may not use | 400 `unsupported_grant_type` or `unauthorized_client` |
+| userinfo without a token, with an unknown, expired or revoked one, or a token in the query | 401 with `WWW-Authenticate: Bearer` and `error="invalid_token"`, or 400 `invalid_request`; a token without `openid` or for no user is 403 `insufficient_scope` |
+| end_session with an `id_token_hint` the sim didn't sign, or a `post_logout_redirect_uri` the client didn't register | 400 `invalid_request`, and no redirect |
+
+### Logins and reads
+
+Every scenario shares the sim, so a scenario that needs another user or outcome says so with `oidcstub.login`, which opens a handle that lasts until the end of the scenario, passed, failed or errored:
+
+```yaml
+steps:
+  - id: as-bob
+    do: idp.login
+    as: bob_login
+    with:
+      client: shop-web
+      user: bob
+      claims: { sub: "bob-${run.id}", groups: [admins] }
+      lifetimes: { access_token: 2s }
+    expect: { equal: { $.active: true } }
+    save: { mark: $.last_seq }
+  - id: sign-in
+    do: web.open
+    as: page
+    with: { path: /login }
+    expect: { equal: { $.status: 200, $.title: "Orders of bob-${run.id}" } }
+  - id: provider-saw
+    do: idp.received
+    with: { client: shop-web, endpoint: authorize, after: "${mark}" }
+    expect:
+      equal:
+        $.count: 1
+        "$.requests[0].user": bob
+        "$.requests[0].query.code_challenge_method": [S256]
+```
+
+A user who denies consent, or a provider that fails, is a login too:
+
+```yaml
+- id: declines
+  do: idp.login
+  as: declined
+  with: { client: shop-web, error: { code: access_denied, description: the user declined } }
+  expect: { equal: { $.active: true } }
+- id: provider-down
+  do: idp.login
+  as: outage
+  with: { client: shop-web, token_error: { code: temporarily_unavailable } }
+  expect: { equal: { $.active: true } }
+```
+
+- `oidcstub.login` takes `client`, required, and either `user` (a user id from the configuration; the first user when absent), with optional `claims`, `access_token_claims`, `lifetimes` and `token_error`, or `error` alone. `times` (1 to 10,000) limits how many authorization requests it answers, after which the client logs the first user in again, and `for` (1s to 1h, default 10m) how long it lasts, so one a stopped run left behind ends by itself. Its fact is `id`, `client`, `active`, `expires_at` and `last_seq`. The driver deletes the login when the scenario ends, and any login still open when it stops.
+- `claims` are added to the user's in the `id_token` and userinfo; `sub` there replaces the user's in every token and in userinfo, so each run can log in a user of its own. A claim the sim sets, such as `nonce`, `aud`, `iss` or `exp`, replaces the sim's value in the `id_token` only, to check that the application refuses a token whose nonce or audience is wrong. `access_token_claims` are added to the access token, and may replace its claims the same way.
+- `lifetimes` take `code`, `access_token`, `id_token` and `refresh_token` in the ranges of the configuration. Each login keeps them, and its claims, through every refresh.
+- `error` redirects the authorization request back with `code` (`access_denied`, `login_required`, `consent_required`, `interaction_required`, `account_selection_required`, `invalid_request`, `invalid_scope`, `unauthorized_client`, `unsupported_response_type`, `server_error` or `temporarily_unavailable`), its `description` and the `state`. `token_error` lets the authorization succeed and answers the code exchange with `code` (`invalid_grant`, `invalid_request`, `invalid_client`, `unauthorized_client`, `unsupported_grant_type`, `invalid_scope`, `server_error` or `temporarily_unavailable`), its `description` and `status` (400 to 599; 401 for `invalid_client`, 500 for `server_error`, 503 for `temporarily_unavailable` and 400 for the rest when absent).
+- References such as `${run.id}` and saved values may stand in claim values and descriptions, not in `client`, `user`, a code, a status, a duration or a count. A client has at most one active login, so another is ERROR OIDCSTUB-03, naming the active one and its expiry, and a `client` or `user` that isn't in the configuration is ERROR OIDCSTUB-02. Validation refuses wrong arguments (OIDCSTUB-01), `oidcstub.received` in setup (FIX-03), and `${fill(...)}` and `${secret...}`.
+- `oidcstub.received` takes `endpoint` (one of the endpoint names above), `client` and `after` (a number, or a saved `"${mark}"`), all optional. Its fact has `count`, `requests` (oldest first), `unmatched` (requests to a path that isn't an endpoint, after `after`), `last_seq`, `overflow` and `overflow_reason`, as `stub.received` has. A request has `seq`, `at`, `endpoint` (`""` when unmatched), `method`, `host`, `path`, `tls`, `query`, `headers` and `form` (each name mapped to the list of its values, header names in lower case), `body_text` for a body that isn't a form, `body_bytes`, `body_truncated`, `client` (the client it named or authenticated as), `user` (the user it logged in or acted for), `status`, `error` (the OAuth error the sim answered or redirected with, `""` for none) and `login` (the id of the login that answered it, `""` for the configuration's own answer). `overflow` is true when requests in scope were dropped from the log, when more than 100 are in scope, or when a body was cut; then every claim on `$.requests` or `$.count` but `any` and `present` fails. TIME-14 applies (see [Streams](#streams)).
+- `oidcstub.login` acts on `clients/<id>` and needs a later `oidcstub.received` on the same driver as its state check (EXE-07). `oidcstub.received` reads `clients/<id>`, or `clients` without `client`, and counts as the state check of a step on the application only through a relation: `{ act: { driver: app, target: /auth/callback }, shows: [{ driver: idp, target: clients/shop-web }] }`.
+
+The sim writes `[redacted]` in place of the headers HTTP fakes hide, of the form fields `client_secret`, `client_assertion`, `assertion`, `code`, `code_verifier`, `refresh_token`, `token`, `id_token_hint` and `password`, of the query parameters `access_token`, `client_secret` and `id_token_hint`, and of what `redact` lists, before it keeps anything, so what a provider is meant to receive never fails a read. A known credential or secret anywhere else in what the application sent fails the `oidcstub.received` step that reads it, as in [HTTP fakes](#http-fakes) (feature `oidcstub.secret_scan`).
+
+### The OpenID Connect sim
+
+- `proctor-sim-oidc --config FILE [--addr 127.0.0.1:18196] [--issuer URL] [--cert FILE --key FILE | --tls-name NAMES --ca-out FILE]` serves the endpoints and, on the same address, `GET /__proctor/routes` (the issuer, endpoints, clients and users), `GET /__proctor/received` (`endpoint`, `client`, `after`), `POST /__proctor/logins`, `DELETE /__proctor/logins/<id>` and `POST /__proctor/reset`, which clears the log, the logins and every code and token, for scripts between runs (`seq` keeps counting; the key stays). It logs one line per request, with its endpoint, status, error, client, user and login but no headers, bodies or tokens, exits 2 on any problem with the configuration or flags, and stops within 5 s on SIGINT or SIGTERM.
+- `--issuer` is the URL the application reaches the sim at, compared exactly with what tokens hold, such as `http://oidc-sim:18196` from a container while the driver's endpoint is `http://127.0.0.1:18196`; without it the issuer is `http://` (or `https://`) and the address the sim listens on, so `--addr 127.0.0.1:0` works for an instance, and an address such as `0.0.0.0:18196` needs `--issuer`. It has no query, fragment or trailing `/`, and its scheme matches whether the sim serves TLS.
+- `--tls-name` and `--ca-out`, or `--cert` and `--key`, serve HTTPS as for `proctor-sim-http` ([HTTP fakes](#http-fakes)): the issuer is `https://`, the application trusts the CA file, and the driver's endpoint is `https://` with it as `ca_bundle`.
+- The oidcstub driver's binding is `endpoint`, the sim's address as `http://` or `https://`, and `ca_bundle`; it has no policy. It is ready when `GET /__proctor/routes` answers as `proctor-sim-oidc`; an endpoint that answers as another sim, or with 404, or can't be reached as written, isn't retried.
+- The sim keeps the newest 10,000 requests and 64 MiB of them, the first 64 KiB of a body that isn't a form, and reads at most 1 MiB of a body (413 past it). It keeps the newest 100,000 codes and tokens, and answers at most 100 requests (12 MiB) per read. A configuration holds at most 100 clients and 1,000 users. Not supported: a login page, the implicit and hybrid flows, `response_mode` other than `query`, request objects, `private_key_jwt` and `client_secret_jwt`, signing algorithms other than `RS256`, encrypted tokens, pushed authorization requests, device authorization, token exchange, DPoP, front- and back-channel logout, dynamic client registration, filtering userinfo claims by scope, and reloading the configuration.
+
 ## Telemetry
 
 `proctor-sim-otel` is a local OpenTelemetry receiver, and the `otel` driver reads what it received: `otel.spans` for traces and `otel.logs` for log records. Declare `otel: { official: otel }` under `drivers`, and point both the application's OTLP exporter and the driver's binding `endpoint` at the receiver, such as `http://127.0.0.1:4318`.
@@ -873,7 +1096,7 @@ services:
 
 ## Simulators in containers
 
-Each release's linux archives (`proctor-<version>-linux-amd64.tar.gz` and `proctor-<version>-linux-arm64.tar.gz`) hold `proctor-sim-http`, `proctor-sim-otel`, `proctor-sim-ses` and `proctor-sim-ws` as static programs, so a sim can run in a container on the application's own network, from a Mac too. Download and check the archive for the Docker host's architecture as [Other ways to install](../guides/install.md#other-ways-to-install) shows (Docker Desktop on Apple silicon runs `linux-arm64`), keep the programs outside the repository's tree or in an ignored folder such as `.proctor-sims/`, and mount the one you need read-only into a small image without a shell:
+Each release's linux archives (`proctor-<version>-linux-amd64.tar.gz` and `proctor-<version>-linux-arm64.tar.gz`) hold `proctor-sim-http`, `proctor-sim-oidc`, `proctor-sim-otel`, `proctor-sim-ses` and `proctor-sim-ws` as static programs, so a sim can run in a container on the application's own network, from a Mac too. Download and check the archive for the Docker host's architecture as [Other ways to install](../guides/install.md#other-ways-to-install) shows (Docker Desktop on Apple silicon runs `linux-arm64`), keep the programs outside the repository's tree or in an ignored folder such as `.proctor-sims/`, and mount the one you need read-only into a small image without a shell:
 
 ```yaml
 # compose.yaml
@@ -1227,3 +1450,85 @@ drivers:
 - Both reads are verification steps, refused in setup (FIX-03), and need an expectation (EXE-03). They report `root/<root>` as their target, so they count as an act's state check through a relation, as above (INT-20). They read files, not the application, so an [invariant](../guides/specifications.md#environment-invariants) on them adds no app-log wait. The step's deadline bounds the read: hashing a large tree may need a longer step `timeout`. `proctor diff` lists a changed `roots` as `driver_policy_changed`.
 
 - `fs.tree` (`root`, `path`, `depth`, `sha256`, `exclude`; fact `root`, `path`, `exists`, `type`, `mode`, `target`, `entries`, `count`, `overflow`, `overflow_reason`) and `fs.read` (`root`, `path`, `format`; fact `root`, `path`, `exists`, `type`, `size`, `mode`, `links`, `target`, `sha256`, `format`, `text`, `text_truncated`, `lines`, `json`, `yaml`, `dotenv`, `parse_error`, `overflow`, `overflow_reason`). Policy `roots`, 1 to 16 names; binding `roots: { <name>: <absolute path> }` for each, and `repository`, which Proctor sets. See [File checks](#file-checks).
+
+## Desktop checks
+
+The `desktop` driver works a native application the way a person does, in an X11 session inside a container: it presses and holds keys, types, plays a sound into a virtual microphone, reads and writes the clipboard, finds a window, and reads a window's text through AT-SPI, the accessibility interface GTK, Qt and other toolkits expose. It reaches the session through the binding's `wrapper`, such as `docker exec -i <container>`, and keeps one session open for the whole run, so a step costs a round trip over that session, about 10 ms, instead of a `docker exec` of its own, which takes 100 ms to several seconds on a loaded machine. Starting the application, reading its output and stopping it are the cli driver's [processes](#processes), through a cli `wrapper` that runs the command in the container, such as through `docker exec -i <container>` when the container mounts the program at the path the cli driver checks. `docker exec` doesn't pass SIGTERM on or stop the program when it is stopped itself, so such a wrapper must stop what it started in the container, as [CLI checks](#cli-checks) says. Files it writes are the [fs driver's](#file-checks).
+
+```yaml
+# proctor/proctor.yaml
+drivers:
+  desktop:
+    official: desktop
+    policy:
+      windows:
+        editor: { title: Notes, class: notes }
+# the binding
+drivers:
+  desktop:
+    wrapper: [/usr/bin/docker, exec, -i, notes-desktop]
+```
+
+```yaml
+- id: type
+  do: desktop.type
+  with: { window: editor, text: "note ${run.id}" }
+  expect: { equal: { $.window: editor } }
+- id: shown
+  do: desktop.text
+  with: { window: editor }
+  expect:
+    equal: { $.found: true, $.focused.text: "note ${run.id}" }
+- id: dictate
+  do: desktop.keys
+  timeout: 10s
+  with:
+    window: editor
+    keys: [{ down: ctrl+shift }, { wait_ms: 1500 }, { up: ctrl+shift }]
+    audio: { file: sounds/speech.wav, start_ms: 100 }
+  expect:
+    equal: { $.audio_finished: true }
+```
+
+### The desktop image
+
+[`drivers/desktop/image/`](../../drivers/desktop/image/Dockerfile) is the recipe of an image to build the application's on. Build it from the release you run, then install the application on top of it:
+
+```sh
+docker build -t proctor-desktop "https://github.com/bezmoradi/proctor.git#v$VERSION:drivers/desktop/image"
+```
+
+```dockerfile
+FROM proctor-desktop
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends notes && rm -rf /var/lib/apt/lists/*
+USER desktop
+```
+
+- It is Debian 12 with Xvfb, xdotool, xclip, PulseAudio, a session D-Bus with AT-SPI, and Python 3 with python3-xlib and the AT-SPI bindings, which the driver's helper uses. It runs as the user `desktop` (uid 1000).
+- Its entry point runs under tini, which reaps the processes the session leaves, such as the `xclip` that held an earlier clipboard text, and starts the X server on `DISPLAY=:99` at `PROCTOR_DESKTOP_SCREEN` (`1280x800x24`), the session bus at `DBUS_SESSION_BUS_ADDRESS`, and PulseAudio with two null sinks: `proctor_mic`, the virtual microphone, whose monitor is the default source `proctor_mic_source`, so an application that records from the default source hears what the driver plays, and `proctor_speaker`, the default sink. It writes `/tmp/proctor-desktop/ready` once all three answer, then runs the image's command (`sleep infinity` by default), such as the application.
+- There is no window manager: a window gets the keyboard when a step names it in `window`, and the window keeps the size and place the application gives it.
+- GTK 3 applications expose their text through AT-SPI without more setup. A Qt application needs `QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1` in its environment, and Chromium and Electron need `--force-renderer-accessibility`; without it, `desktop.text` finds the window with `found: false`.
+- An image of your own works too when it has these programs and modules, sets the same variables and reaps orphaned processes, such as with `docker run --init`: the driver sends its helper with each session, so the image holds none of the driver's code, and an image built from an earlier release's recipe keeps working.
+
+### The binding and the session
+
+- `wrapper: [<absolute path>, <args>...]` is required: the program that reaches the session, then its arguments, such as `[/usr/bin/docker, exec, -i, notes-desktop]`. The driver starts it once with `python3 -u -c` and a short loader after the arguments, and sends its helper, sha256 in `proof helper`, over the wrapper's stdin, so the wrapper must pass stdin and stdout through unchanged, as `docker exec -i` does (without `-t`). The wrapper must be a clean absolute path to an executable regular file, not looked up on `PATH`, with at most 64 arguments, and outside the repository's unprotected tree, since it runs on Proctor's machine (exit 3, DESKTOP-04); in authoritative mode it must be outside the checkout altogether (MODE-01). It runs with only `PATH`, `HOME` and `TMPDIR`, so `docker` finds its context in `HOME`; give a wrapper script for anything else, such as `DOCKER_HOST`. The driver hashes it when it starts and each time it starts a session, and `proof wrapper` names it with its arguments and SHA-256; a wrapper whose SHA-256 changed makes the step ERROR `invalid_request` (DESKTOP-04).
+- `audio_sink`, optional, is the PulseAudio sink that feeds the virtual microphone, `proctor_mic` by default. No key may end in `_env`, since the driver takes no secret from the binding (DESKTOP-04), and Proctor sets `repository`, as for the cli driver.
+- The session starts when Proctor waits for the driver to be ready, which it is once the helper answers and the X display and xdotool work; its detail names what is missing, such as xclip or AT-SPI, whose steps then fail. A session that can't start, such as through `docker exec` to a container that isn't running, keeps the driver not ready, and the message quotes what the wrapper wrote, such as `No such container: notes-desktop` (DESKTOP-05). Each [instance](../guides/parallel-instances.md) has its own driver and so its own session, through its own binding's wrapper.
+- A session that ended, such as when the container restarted, is started again by the next step, and so is one the driver ended because the helper didn't answer by a step's deadline (ERROR `timeout`, DESKTOP-05). The helper stops what it runs at the step's deadline itself, so a step that overruns, such as a sound longer than the step's `timeout`, is ERROR `timeout` and the session goes on.
+
+### Desktop operations
+
+- A step names a window by an alias of the policy's `windows`, each with at least one of `title` (the whole title), `title_prefix` and `class` (the instance or class name of `WM_CLASS`), all of which a window must match. Only windows that are showing match. `desktop.keys` and `desktop.type` with `window` give that window the keyboard first, and refuse to send anything when no window or more than one matches (ERROR `query_error`); without `window` they go to whichever window has it. A window written through `${...}` is refused (DESKTOP-01), and so are an alias the policy doesn't have and one no step uses (DESKTOP-02).
+- `desktop.keys` (act): `keys`, a list of 1 to 64 entries, each exactly one of `press` (press and release), `down`, `up` and `wait_ms` (1 to 60,000); a key is an X keysym name, such as `Return`, `BackSpace`, `F5` or `a`, or a combination joined with `+`, such as `ctrl+shift+a`, written as a value. Every `down` needs a later `up` of the same keys, and an `up` an earlier `down`, so no key stays held after the step; the waits add up to at most 60 s (DESKTOP-01). The whole chain runs as one xdotool command in the session, so a hold lasts what its waits say, however long a step takes to reach the session. `audio`, optional, plays `file` into the virtual microphone `start_ms` (0 by default) after the chain starts, such as speech while a push-to-talk key is held, and stops it when the chain ends; `start_ms` must be below the chain's waits (DESKTOP-01). Fact `keys` (the number of entries), `window`, `duration_ms` (how long the chain ran in the session), and with `audio` also `audio_started_ms`, `audio_ms` (how long the sound played) and `audio_finished` (whether it played to its end before the chain ended). A step whose deadline comes before the chain's waits plus 500 ms is ERROR `timeout` at once, pressing nothing, and says the `timeout` it needs; a chain stopped at the deadline has its held keys released.
+- `desktop.type` (act): `text` (1 to 10,000 characters), `window`, and `delay_ms` between characters (0 to 1,000, 12 by default). Fact `chars`, `window` and `duration_ms`. `text` takes a [declared secret](specifications.md#where-a-secret-may-stand), such as a password, which reaches the driver in the clear and appears in no fact, summary or excerpt: the request excerpt says only how many characters it typed.
+- `desktop.audio` (act): plays `file` into the virtual microphone and returns when it has played. Fact `file`, `sound_ms` (the sound's length from its header) and `duration_ms`. A sound, here and in `desktop.keys`, is a WAV file inside `proctor/`, named relative to it and ending in `.wav` (DESKTOP-01), of at most 8 MiB, which Proctor reads and hashes before the run as it does an http `body_file` (INT-13); one without a RIFF WAVE header is ERROR `invalid_request` when the step runs.
+- `desktop.clipboard` (observe): `selection`, `clipboard` (the default) or `primary`. Fact `selection`, `text` (cut at 1 MiB, with `text_truncated`), `empty`, and `owned`, false when no program holds the selection or it offers no text.
+- `desktop.set_clipboard` (act): `text` (at most 1 MiB, which may be empty) and `selection`; fact `selection` and `chars`. It replaces what the selection held, such as what the application copied, so it is destructive on a fixed target, and needs an earlier `desktop.clipboard` read of the same selection that guards it (EXE-09). `text` takes a declared secret, as `desktop.type`'s does.
+- `desktop.window` (observe): `window`. Fact `window`, `found`, `count` (how many showing windows match) and, for the first match, `title`, `class`, `instance`, `x`, `y`, `width`, `height` and `focused`, whether it or a window inside it has the keyboard.
+- `desktop.text` (observe): `window`. It finds the window as `desktop.window` does, failing when none or several match (ERROR `query_error`), then the application's frame with that title on the AT-SPI bus, from the window's process when the window names it, and walks the frame's accessible tree, up to 64 levels deep, until 2,000 nodes or 4 MiB of text, with each node's text cut at 65,536 characters. Fact `window`, `found` (false when no such frame is on the bus, such as an application whose accessibility is off), `title`, `nodes`, each with `role` (such as `text`, `label` or `push button`), `name`, `text` for a node with text, such as an entry's content or a label's, and `focused`, `editable`, `checked` and `showing`; `text`, the showing nodes' texts joined with line feeds; `focused`, the node that has the keyboard, or `null`; and `truncated`, when the walk stopped before the end of the tree. Match a node with `any`, such as `any: { $.nodes: { role: label, text: "Saved" } }`.
+- Targets: `desktop.keys` and `desktop.type` with `window` act on `display/window/<alias>`, and `desktop.keys` also on `display/clipboard` and `display/primary`, since a key such as Ctrl+C can copy; without `window`, and for `desktop.audio`, on `display`, the whole session, since what they change can show anywhere. `desktop.window` and `desktop.text` read `display/window/<alias>`, and `desktop.clipboard` and `desktop.set_clipboard` `display/clipboard` or `display/primary`. So a read of the window, or of any window or selection after an act on `display`, is the act's state check (EXE-07); an effect that shows elsewhere, such as in the application's output, needs a [relation](specifications.md#state-checks-across-drivers). The reads are verification steps, refused in setup (FIX-03), and `desktop.type`'s and `desktop.set_clipboard`'s `text` is data FIX-05 checks.
+- The driver acts only on the session the wrapper reaches. It doesn't speak Wayland, and works with one display, the `DISPLAY` the image sets.
+
+- `desktop.keys` (`keys`, `window`, `audio` with `file` and `start_ms`; act; fact `keys`, `window`, `duration_ms`, `audio_ms`, `audio_started_ms`, `audio_finished`), `desktop.type` (`text`, `window`, `delay_ms`; act; fact `chars`, `window`, `duration_ms`), `desktop.audio` (`file`; act; fact `file`, `sound_ms`, `duration_ms`), `desktop.clipboard` (`selection`; observe; fact `selection`, `text`, `empty`, `owned`, `text_truncated`), `desktop.set_clipboard` (`text`, `selection`; act, destructive; fact `selection`, `chars`), `desktop.window` (`window`; observe; fact `window`, `found`, `count`, `title`, `class`, `instance`, `x`, `y`, `width`, `height`, `focused`) and `desktop.text` (`window`; observe; fact `window`, `found`, `title`, `nodes`, `text`, `focused`, `truncated`). Policy `windows: { <alias>: { title, title_prefix, class } }`, at most 32, optional; binding `wrapper`, `audio_sink`, and `repository`, which Proctor sets. See [Desktop checks](#desktop-checks).

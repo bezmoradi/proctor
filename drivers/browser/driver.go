@@ -23,6 +23,12 @@ const (
 	OpClick = "click"
 	OpPage  = "page"
 
+	OpNavigate      = "navigate"
+	OpAuthenticator = "authenticator"
+	OpCredentials   = "credentials"
+	OpStorage       = "storage"
+	OpClock         = "clock"
+
 	defaultTimeout = 10 * time.Second
 	readyAttempt   = 3 * time.Second
 	closeWait      = 5 * time.Second
@@ -57,8 +63,134 @@ var OpenArgsSchema = map[string]any{
 		"path":  map[string]any{"type": "string"},
 		"query": map[string]any{"type": "object", "additionalProperties": scalar},
 		"auth":  map[string]any{"type": "string"},
+		"clock": map[string]any{"type": "string", "enum": []string{clockInstall}},
 	},
 	"required":             []string{"path"},
+	"additionalProperties": false,
+}
+
+var NavigateArgsSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"path":   map[string]any{"type": "string"},
+		"query":  map[string]any{"type": "object", "additionalProperties": scalar},
+		"reload": map[string]any{"type": "boolean"},
+	},
+	"additionalProperties": false,
+}
+
+var AuthenticatorArgsSchema = map[string]any{
+	"type": []string{"object", "null"},
+	"properties": map[string]any{
+		"transport":         map[string]any{"type": "string", "enum": transports},
+		"resident_key":      map[string]any{"type": "boolean"},
+		"user_verification": map[string]any{"type": "boolean"},
+		"user_verified":     map[string]any{"type": "boolean"},
+		"presence":          map[string]any{"type": "boolean"},
+		"credential": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"rp_id":       map[string]any{"type": "string"},
+				"user_handle": map[string]any{"type": "string"},
+			},
+			"required":             []string{"user_handle"},
+			"additionalProperties": false,
+		},
+	},
+	"additionalProperties": false,
+}
+
+var AuthenticatorFactSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"transport":         map[string]any{"type": "string"},
+		"resident_key":      map[string]any{"type": "boolean"},
+		"user_verification": map[string]any{"type": "boolean"},
+		"user_verified":     map[string]any{"type": "boolean"},
+		"presence":          map[string]any{"type": "boolean"},
+		"credential_id":     map[string]any{"type": "string"},
+	},
+	"required":             []string{"transport", "resident_key", "user_verification", "user_verified", "presence"},
+	"additionalProperties": false,
+}
+
+var noArgsSchema = map[string]any{
+	"type":                 []string{"object", "null"},
+	"properties":           map[string]any{},
+	"additionalProperties": false,
+}
+
+var credentialSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"credential_id":     map[string]any{"type": "string"},
+		"rp_id":             map[string]any{"type": "string"},
+		"resident":          map[string]any{"type": "boolean"},
+		"sign_count":        map[string]any{"type": "integer", "minimum": 0},
+		"user_handle":       map[string]any{"type": "string"},
+		"user_handle_text":  map[string]any{"type": "string"},
+		"user_name":         map[string]any{"type": "string"},
+		"user_display_name": map[string]any{"type": "string"},
+	},
+	"required":             []string{"credential_id", "rp_id", "resident", "sign_count", "user_handle"},
+	"additionalProperties": false,
+}
+
+var CredentialsFactSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"count":       map[string]any{"type": "integer", "minimum": 0},
+		"credentials": map[string]any{"type": "array", "items": credentialSchema},
+	},
+	"required":             []string{"count", "credentials"},
+	"additionalProperties": false,
+}
+
+var cookieSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"name":        map[string]any{"type": "string"},
+		"domain":      map[string]any{"type": "string"},
+		"path":        map[string]any{"type": "string"},
+		"secure":      map[string]any{"type": "boolean"},
+		"http_only":   map[string]any{"type": "boolean"},
+		"same_site":   map[string]any{"type": "string", "enum": []string{"Strict", "Lax", "None"}},
+		"expires":     map[string]any{"type": "string"},
+		"session":     map[string]any{"type": "boolean"},
+		"partitioned": map[string]any{"type": "boolean"},
+	},
+	"required":             []string{"name", "domain", "path", "secure", "http_only", "session", "partitioned"},
+	"additionalProperties": false,
+}
+
+var StorageFactSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"origin":          map[string]any{"type": "string"},
+		"local_storage":   map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}},
+		"session_storage": map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}},
+		"cookies":         map[string]any{"type": "array", "items": cookieSchema},
+	},
+	"required":             []string{"origin", "local_storage", "session_storage", "cookies"},
+	"additionalProperties": false,
+}
+
+var ClockArgsSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"advance": map[string]any{"type": "string"},
+		"set":     map[string]any{"type": "string"},
+	},
+	"additionalProperties": false,
+}
+
+var ClockFactSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"now":   map[string]any{"type": "string"},
+		"fired": map[string]any{"type": "integer", "minimum": 0},
+	},
+	"required":             []string{"now", "fired"},
 	"additionalProperties": false,
 }
 
@@ -269,6 +401,48 @@ func (d *Driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 				UsesHandle:  true,
 				Accumulates: true,
 				Credential:  protocol.CredentialNone,
+			},
+			{
+				Name:       OpNavigate,
+				Kind:       protocol.KindAct,
+				ArgsSchema: NavigateArgsSchema,
+				FactSchema: OpenFactSchema,
+				UsesHandle: true,
+				Credential: protocol.CredentialNone,
+				Escape:     map[string]string{"$.path": protocol.EscapePathSegment},
+			},
+			{
+				Name:       OpAuthenticator,
+				Kind:       protocol.KindAct,
+				ArgsSchema: AuthenticatorArgsSchema,
+				FactSchema: AuthenticatorFactSchema,
+				UsesHandle: true,
+				Credential: protocol.CredentialNone,
+			},
+			{
+				Name:       OpCredentials,
+				Kind:       protocol.KindObserve,
+				ArgsSchema: noArgsSchema,
+				FactSchema: CredentialsFactSchema,
+				UsesHandle: true,
+				Credential: protocol.CredentialNone,
+			},
+			{
+				Name:       OpStorage,
+				Kind:       protocol.KindObserve,
+				ArgsSchema: noArgsSchema,
+				FactSchema: StorageFactSchema,
+				UsesHandle: true,
+				Credential: protocol.CredentialNone,
+				Scan:       []string{"$.local_storage", "$.session_storage"},
+			},
+			{
+				Name:       OpClock,
+				Kind:       protocol.KindAct,
+				ArgsSchema: ClockArgsSchema,
+				FactSchema: ClockFactSchema,
+				UsesHandle: true,
+				Credential: protocol.CredentialNone,
 			},
 		},
 		PolicySchema:     PolicySchema,

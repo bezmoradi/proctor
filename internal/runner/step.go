@@ -435,15 +435,23 @@ func (r *Runner) step(ctx context.Context, ref model.StepRef, st model.Step, sr 
 	return sr
 }
 
-var fakeDrivers = map[string]bool{"stub": true, "wsstub": true}
+var fakeDrivers = map[string]bool{"oidcstub": true, "stub": true, "wsstub": true}
 
 func leakFailure(sr StepResult, leaks []leak, n int, t timing, h *host) StepResult {
 	first := leaks[0]
 	sr.Result, sr.Reason = Fail, ReasonSecretInTelemetry
 	sr.Message = fmt.Sprintf("%s is in the telemetry at %s (shown as %s): whoever can read the telemetry can read it", first.what, first.path, redacted)
 	if fakeDrivers[h.official] {
+		file := "route file"
+		if h.official == "oidcstub" {
+			file = "sim's configuration"
+		}
 		sr.Reason = ReasonSecretSentToFake
-		sr.Message = fmt.Sprintf("%s is in what the application sent to %s, the fake of a service it calls, at %s (shown as %s): the real service would get it; if the application is meant to send it there, list that place under the route file's redact", first.what, h.name, first.path, redacted)
+		sr.Message = fmt.Sprintf("%s is in what the application sent to %s, the fake of a service it calls, at %s (shown as %s): the real service would get it; if the application is meant to send it there, list that place under the %s's redact", first.what, h.name, first.path, redacted, file)
+	}
+	if h.official == "browser" {
+		sr.Reason = ReasonSecretInStorage
+		sr.Message = fmt.Sprintf("%s is in the page's web storage at %s (shown as %s): every script the page runs can read it", first.what, first.path, redacted)
 	}
 	if t.mode != "" {
 		sr.Message += fmt.Sprintf("; the step failed at sample %d without sampling again, since a value already sent can't be taken back", n)

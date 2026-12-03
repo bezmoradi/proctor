@@ -28,9 +28,14 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `auth03.distinct_ids` | Identities' `id` and `user_id` values must differ (AUTH-03) | No |
 | `auth04.identity_check` | `identity_check` before the first scenario (AUTH-04) | Yes: `identity_check` |
 | `browser` | The browser driver | Yes: `official: browser` |
+| `browser.authenticator` | `browser.authenticator` adds a virtual WebAuthn authenticator to a page, and `browser.credentials` reads its credentials (BROWSER-07) | Yes: a `browser.authenticator` or `browser.credentials` step |
+| `browser.clock` | `clock: install` on `browser.open` gives the page a fake clock, which `browser.clock` moves (BROWSER-08) | Yes: `clock` on `browser.open`, a `browser.clock` step |
 | `browser.fill_controlled` | `browser.fill` sets a field through the element's own value setter, so a field a framework such as React controls takes the new value instead of keeping the old one | No |
 | `browser.localhost` | A launched browser loads a `localhost` `base_url` or origin, which its network gate reaches on the loopback addresses | No: a binding value |
+| `browser.navigate` | `browser.navigate` loads a path, or the current page again, in the same handle | Yes: a `browser.navigate` step |
 | `browser.origins` | The browser policy's `origins` (BROWSER-06) | Yes: `origins` |
+| `browser.role_text_selectors` | `role=` and `text=` selectors, wherever a browser step takes a selector | Yes: a browser `selector`, `wait_for` or `selectors` entry starting with `role=` or `text=` |
+| `browser.storage` | `browser.storage` reads a page's local and session storage and its cookies without their values, and a credential or secret Proctor knows in that storage fails the step (`secret_in_storage`) | Yes: a `browser.storage` step |
 | `browser.viewport` | Every page is 1280 by 800, in a `remote_url` browser too | No |
 | `browser.wait_for_met` | A `browser.click`'s `wait_for` that isn't met answers `wait_for_met: false`, which the step must expect to be `true` (BROWSER-04), so the step FAILs instead of being ERROR `timeout`; a path the page is already on is met only after the page navigates back to it | Yes: a claim or save on a browser step's `$.wait_for_met` |
 | `change_kind` | `--change-kind` on `proctor diff` and an authoritative `run` | No: a flag |
@@ -65,6 +70,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `cli.validate_programs` | `validate` refuses a cli program under the protected root that isn't in the repository, one under a protected folder that isn't an executable regular file (CLI-01), and an `observe` program in the unprotected tree (CLI-04) | No |
 | `cli.wrapper` | The cli binding's `wrapper`, the program every command runs through, refused inside the checkout in authoritative mode (MODE-01), and the proof `wrapper` | No: a binding key |
 | `db04.owns_any_object` | The postgres driver refuses a verification role that owns any object (DB-04) | No |
+| `desktop` | The desktop driver: keys, typing, sound into a virtual microphone, the clipboard, windows and their text through AT-SPI, in an X11 session reached through the binding's `wrapper` ([Desktop checks](drivers.md#desktop-checks)) | Yes: `official: desktop` |
 | `diff.added_steps` | `proctor diff` lists every added scenario, table row and step under `Added steps` | No |
 | `diff.cleanup_outcomes` | `proctor diff` lists `cleanup_outcome_added` | No |
 | `diff.condition_weakened` | `proctor diff` lists `condition_weakened` for a `dynamodb.update` or `dynamodb.delete` step whose `condition` was removed or loosened | No |
@@ -200,6 +206,8 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `mutate.logs` | `proctor mutate` writes each script's output to a log file and one progress line per copy (`--scenario-progress` for every scenario) | No |
 | `mutate.scenarios_selection` | `proctor mutate --scenarios` takes table and specification ids | No: a flag |
 | `od16.unowned_summary` | Without `protected_owners`, authoritative mode prints one `UNOWNED` line with the number of protected files (OD-16) | No |
+| `oidcstub` | The oidcstub driver: `oidcstub.login` sets who logs in through `proctor-sim-oidc`, with which claims, or which error it answers, until the scenario ends, and `oidcstub.received` reads the requests the sim got ([OpenID Connect fakes](drivers.md#openid-connect-fakes)) | Yes: `official: oidcstub` |
+| `oidcstub.secret_scan` | A credential or secret Proctor knows in what the application sent, as an `oidcstub.received` step read it, fails the step (`secret_sent_to_fake`, see [HTTP fakes](drivers.md#http-fakes)) | No |
 | `otel` | The otel driver | Yes: `official: otel` |
 | `otel.secret_scan` | Telemetry holding a credential or secret Proctor knows fails the step (`secret_in_telemetry`) | No |
 | `otel.secret_scan_once` | A span or log record is searched for known credentials and secrets only in the first scenario or table case that reads it, so a later read that still returns it doesn't fail ([Telemetry](drivers.md#telemetry)) | No |
@@ -284,6 +292,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `sim_http.match_host` | `match.host` in a `proctor-sim-http` route file, matching the request's host name without its port | No: the route file |
 | `sim_http.proxy` | `proctor-sim-http --proxy` records each `CONNECT host:port` and answers it 403, and matches plain-HTTP proxy requests against the routes | No: a flag |
 | `sim_http.tls` | `proctor-sim-http` serves HTTPS, with `--tls-name` or `--cert` and `--key` | No: a flag |
+| `sim_oidc` | `proctor-sim-oidc`, an OpenID Connect provider an application logs users in through: discovery, JWKS, authorization code with PKCE, refresh and client credentials, userinfo, introspection, revocation and logout, with a signing key made at start ([OpenID Connect fakes](drivers.md#openid-connect-fakes)) | No: a program |
 | `sim_ws` | `proctor-sim-ws`, a WebSocket server an application connects to, which answers from a route file, records each session, and takes a scenario's script through the wsstub driver ([WebSocket fakes](drivers.md#websocket-fakes)) | No: a program |
 | `sim_ws.close_during_delay` | A client's close while `proctor-sim-ws` waits out a frame's `delay` ends the wait, and the session records `closed_by: client` with the client's code and reason ([WebSocket fakes](drivers.md#websocket-fakes)) | No |
 | `sqs.peek_hold` | The sqs policy's `peek_hold` (SQS-03) | Yes: `peek_hold` |

@@ -203,7 +203,11 @@ func (d *Driver) routes(ctx context.Context) (simRoutes, error) {
 	if err := json.Unmarshal(body, &rs); err != nil || rs.Sim == nil {
 		return simRoutes{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s didn't answer with %s's route list; the endpoint must be %s", RoutesPath, SimName, SimName)
 	}
-	if *rs.Sim != SimName {
+	switch *rs.Sim {
+	case SimName:
+	case "proctor-sim-oidc":
+		return simRoutes{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s answered as %s, and the wsstub driver reads %s; read %s with a driver declared as official: oidcstub, or point the endpoint at %s", RoutesPath, *rs.Sim, SimName, *rs.Sim, SimName)
+	default:
 		return simRoutes{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s answered as %s, and the wsstub driver reads %s; read %s with the stub driver, or point the endpoint at %s", RoutesPath, *rs.Sim, SimName, *rs.Sim, SimName)
 	}
 	return rs, nil

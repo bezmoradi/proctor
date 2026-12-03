@@ -1140,7 +1140,8 @@ func checkCLIWrappers(dir string, cfg *model.Config, b *model.Binding, invalid f
 		return
 	}
 	for _, name := range sortedNames(cfg.Drivers) {
-		if d := cfg.Drivers[name]; d.Program != "" || d.Official != "cli" {
+		d := cfg.Drivers[name]
+		if d.Program != "" || (d.Official != "cli" && d.Official != "desktop") {
 			continue
 		}
 		list, _ := b.Drivers[name]["wrapper"].([]any)
@@ -1152,7 +1153,11 @@ func checkCLIWrappers(dir string, cfg *model.Config, b *model.Binding, invalid f
 			continue
 		}
 		if inside, err := within(dir, p); err == nil && inside {
-			invalid("MODE-01: the binding's drivers.%s.wrapper %s is inside the repository checkout; in authoritative mode it must come from outside it, as the binding does, so the tested commit can't change how its commands run", name, p)
+			what := "how its commands run"
+			if d.Official == "desktop" {
+				what = "how the driver reaches the desktop"
+			}
+			invalid("MODE-01: the binding's drivers.%s.wrapper %s is inside the repository checkout; in authoritative mode it must come from outside it, as the binding does, so the tested commit can't change %s", name, p, what)
 		}
 	}
 }

@@ -53,6 +53,7 @@ const (
 	ReasonSecretInTelemetry   = "secret_in_telemetry"
 	ReasonSecretInAppLog      = "secret_in_app_log"
 	ReasonSecretSentToFake    = "secret_sent_to_fake"
+	ReasonSecretInStorage     = "secret_in_storage"
 	ReasonDriverNotInBase     = "driver_not_in_base"
 	ReasonDriverStopped       = "driver_stopped"
 )
