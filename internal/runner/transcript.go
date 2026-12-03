@@ -83,6 +83,7 @@ type scenarioRecord struct {
 	model []model.Step
 	vars  expr.Vars
 	run   string
+	times map[string]any
 }
 
 var credentialHeaders = map[string]bool{"authorization": true, "proxy-authorization": true, "cookie": true, "set-cookie": true}
@@ -123,7 +124,7 @@ func (r *Runner) redactTranscript(v any) any {
 	case map[string]any:
 		out := make(map[string]any, len(x))
 		for k, e := range x {
-			if credentialHeaders[strings.ToLower(k)] || r.headers[strings.ToLower(k)] || dottedHeader(k, r.headers) {
+			if headerName(k, r.headers) {
 				out[k] = redacted
 				continue
 			}
@@ -155,7 +156,7 @@ func (r *Runner) recordTranscript(res *ScenarioResult, sc model.Scenario, setup 
 		snapshot[k] = v
 	}
 	run, _ := vars[expr.RunID].(string)
-	res.rec = &scenarioRecord{setup: setup, steps: own, model: allSteps(sc), vars: snapshot, run: run}
+	res.rec = &scenarioRecord{setup: setup, steps: own, model: allSteps(sc), vars: snapshot, run: run, times: timeValues(vars, timeRefs(allSteps(sc)))}
 }
 
 func setupResults(steps []StepResult) []StepResult {
@@ -227,6 +228,9 @@ func (r *Runner) placeholders(rec *scenarioRecord) []transcript.Sub {
 	}
 	for _, k := range sortedKeys(r.values) {
 		add(r.values[k], "${"+k+"}")
+	}
+	for _, k := range sortedKeys(rec.times) {
+		add(rec.times[k], "${"+k+"}")
 	}
 	return subs
 }

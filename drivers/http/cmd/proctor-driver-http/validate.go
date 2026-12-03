@@ -10,9 +10,14 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/jsonpath"
+	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
-const statusPath = "$.status"
+const (
+	statusPath   = "$.status"
+	durationPath = "$.duration_ms"
+	timingArg    = "timing"
+)
 
 type expectation struct {
 	Equal     map[string]any      `json:"equal"`
@@ -28,10 +33,12 @@ type expectation struct {
 	Matches   map[string]any      `json:"matches"`
 	Excludes  map[string]any      `json:"excludes"`
 	Differs   map[string]any      `json:"differs"`
+	AtLeast   map[string]any      `json:"at_least"`
+	AtMost    map[string]any      `json:"at_most"`
 }
 
 func (e expectation) count() int {
-	return len(e.Equal) + len(e.Present) + len(e.Absent) + len(e.Keys) + len(e.Length) + len(e.Unordered) + len(e.Any) + len(e.None) + len(e.Contains) + len(e.Count) + len(e.Matches) + len(e.Excludes) + len(e.Differs)
+	return len(e.Equal) + len(e.Present) + len(e.Absent) + len(e.Keys) + len(e.Length) + len(e.Unordered) + len(e.Any) + len(e.None) + len(e.Contains) + len(e.Count) + len(e.Matches) + len(e.Excludes) + len(e.Differs) + len(e.AtLeast) + len(e.AtMost)
 }
 
 func (e expectation) paths() []string {
@@ -49,6 +56,8 @@ func (e expectation) paths() []string {
 	out = append(out, sortedKeys(e.Matches)...)
 	out = append(out, sortedKeys(e.Excludes)...)
 	out = append(out, sortedKeys(e.Differs)...)
+	out = append(out, sortedKeys(e.AtLeast)...)
+	out = append(out, sortedKeys(e.AtMost)...)
 	return out
 }
 
@@ -82,13 +91,16 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 
 	method, _ := args["method"].(string)
 	literalPath, pathIsText := args["path"].(string)
-	declared := readRequest{method: method, path: literalPath}
-	readShows, declaredRead := d.policy.reads[declared]
+	declared := readRequest{method: method}
+	if !refs.Has(literalPath) {
+		declared.path = refs.Literal(literalPath)
+	}
+	matched, readShows, declaredRead := d.policy.matchRead(v, declared, args)
 	declaredRead = declaredRead && pathIsText
 	declaredDestructive := pathIsText && d.policy.destructive[declared]
 	switch {
 	case declaredRead:
-		v.r.Uses = []string{readEntry(declared)}
+		v.r.Uses = []string{readEntry(matched)}
 	case declaredDestructive:
 		v.r.Uses = []string{destructiveEntry(declared)}
 	}
@@ -138,9 +150,10 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 			ex = expectation{}
 		}
 	}
-	v.onlyInBodyOrHeaders("$.expect", []any{ex.Equal, ex.Length, ex.Unordered, ex.Any, ex.None, ex.Contains, ex.Count, ex.Matches, ex.Excludes, ex.Differs})
 	v.checkClaims(ex)
 	v.checkTrace(args, headers, ex, p.Save)
+	v.checkTiming(args, ex, p.Save)
+	v.checkReplayArg(args)
 	v.checkStatus(ex, p)
 	if method == "HEAD" {
 		v.checkHead(ex, p.Save)
@@ -153,7 +166,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		read := ""
 		switch {
 		case declaredRead:
-			v.r.Shows, read = append([]string(nil), readShows...), declared.String()
+			v.r.Shows, read = append([]string(nil), readShows...), matched.String()
 		case method == showsMethod && pathIsText:
 			v.r.Shows, read = append([]string(nil), d.policy.shows[template(hostTarget(host)+literalPath)]...), showsMethod+" "+template(hostTarget(host)+literalPath)
 		}
@@ -164,7 +177,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 			}
 		}
 	}
-	v.checkHeaderCase(ex)
+	v.checkHeaderCase(ex, p.Save)
 	v.checkConflicts(ex)
 	v.checkUnordered(ex)
 	if (method == "GET" || declaredRead) && len(ex.Length) > 0 && len(query) == 0 {
@@ -175,7 +188,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 
 func (v *validation) checkTrace(args, headers map[string]any, ex expectation, save map[string]string) {
 	on, _ := args["trace"].(bool)
-	if s, isText := args["trace"].(string); isText && refRE.MatchString(s) {
+	if s, isText := args["trace"].(string); isText && refs.Has(s) {
 		v.add("EXE-01", "$.with.trace", "trace must be true or false, not a reference")
 	}
 	if on {
@@ -199,8 +212,31 @@ func (v *validation) checkTrace(args, headers map[string]any, ex expectation, sa
 }
 
 func tracePath(p string) bool {
-	segs, err := jsonpath.Parse(p)
-	return err == nil && len(segs) > 0 && !segs[0].IsIndex && jsonpath.String(segs[:1]) == traceIDPath
+	return rootIs(p, traceIDPath)
+}
+
+func rootIs(p, root string) bool {
+	segs, err := jsonpath.ParseQuery(p)
+	return err == nil && len(segs) > 0 && !segs[0].IsIndex && jsonpath.String(segs[:1]) == root
+}
+
+func (v *validation) checkTiming(args map[string]any, ex expectation, save map[string]string) {
+	if s, isText := args[timingArg].(string); isText && refs.Has(s) {
+		v.add("EXE-01", "$.with."+timingArg, "%s must be true or false, not a reference", timingArg)
+	}
+	if on, _ := args[timingArg].(bool); on {
+		return
+	}
+	for _, p := range ex.paths() {
+		if rootIs(p, durationPath) {
+			v.add("EXE-03", "$.expect", "%s is in the fact only when the request sets %s: true", p, timingArg)
+		}
+	}
+	for _, name := range sortedKeys(save) {
+		if rootIs(save[name], durationPath) {
+			v.add("EXE-03", "$.save."+name, "%s is in the fact only when the request sets %s: true", save[name], timingArg)
+		}
+	}
 }
 
 func runScoped(names []string) bool {
@@ -431,7 +467,7 @@ func (v *validation) checkHead(ex expectation, save map[string]string) {
 var headerRoots = []string{"$.headers", "$.header_lists"}
 
 func headerPath(p string) (name, rest string, ok bool) {
-	segs, err := jsonpath.Parse(p)
+	segs, err := jsonpath.ParseQuery(p)
 	if err != nil || len(segs) == 0 || segs[0].IsIndex || !slices.Contains(headerRoots, jsonpath.String(segs[:1])) {
 		return "", "", false
 	}
@@ -453,16 +489,27 @@ func headerRoot(p string) string {
 	return ""
 }
 
-func (v *validation) checkHeaderCase(ex expectation) {
+func (v *validation) checkHeaderCase(ex expectation, save map[string]string) {
 	seen := map[string]bool{}
 	for _, p := range ex.paths() {
-		name, _, ok := headerPath(p)
-		if !ok || name == "" || seen[p] || name == strings.ToLower(name) {
-			continue
+		if !seen[p] {
+			seen[p] = true
+			v.headerCase("$.expect", p)
 		}
-		seen[p] = true
-		v.add("HTTP-08", "$.expect", "%s names header %q with capital letters; the driver reports header names in lower case, so write %s", p, name, jsonpath.Child(headerRoot(p), strings.ToLower(name)))
 	}
+	for _, name := range sortedKeys(save) {
+		v.headerCase("$.save."+name, save[name])
+	}
+}
+
+func (v *validation) headerCase(at, p string) {
+	name, _, ok := headerPath(p)
+	if !ok || name == "" || name == strings.ToLower(name) {
+		return
+	}
+	segs, _ := jsonpath.ParseQuery(p)
+	segs[1].Name = strings.ToLower(name)
+	v.add("HTTP-08", at, "%s names header %q with capital letters; the driver reports header names in lower case, so write %s", p, name, jsonpath.String(segs))
 }
 
 func headerKey(p string) (string, bool) {

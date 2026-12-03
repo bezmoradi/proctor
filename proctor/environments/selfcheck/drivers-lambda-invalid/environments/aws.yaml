@@ -1,0 +1,6 @@
+environment: drivers-lambda-invalid
+drivers:
+  lambda:
+    functions:
+      api: { endpoint: "https://lambda.us-east-1.amazonaws.com" }
+      job: { endpoint: "http://example.com:9000" }

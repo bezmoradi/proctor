@@ -5,16 +5,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/jsonpath"
+	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
 const exitCodePath = "$.exit_code"
 
 var (
-	refRE     = regexp.MustCompile(`\$\{([^}]*)\}`)
 	varName   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$`)
 	savedName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 )
@@ -31,13 +32,26 @@ func (v *validation) add(rule, path, format string, args ...any) {
 
 func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (protocol.ValidateResult, error) {
 	v := &validation{r: protocol.ValidateResult{Kind: protocol.KindObserve, Problems: []protocol.Problem{}, Refs: []string{}}}
-	if p.Op != opRun {
-		v.add("EXE-01", "$.do", "the cli driver has no operation %q; it has only %s", p.Op, opRun)
+	switch p.Op {
+	case opRun, opStart:
+	case opOutput:
+		yes := true
+		v.r.StateCheck = &yes
+		return v.r, nil
+	case opSignal:
+		v.r.Kind = protocol.KindAct
+		return v.r, nil
+	case opStdin:
+		v.r.Kind = protocol.KindAct
+		v.checkStdinWrite(p.Args)
+		return v.r, nil
+	default:
+		v.add("EXE-01", "$.do", "the cli driver has no operation %q; it has %s", p.Op, strings.Join([]string{opRun, opStart, opOutput, opSignal, opStdin}, ", "))
 		return v.r, nil
 	}
 	args, isObject := p.Args.(map[string]any)
 	if !isObject {
-		v.add(argsRule, "$.with", "with must be an object with command, and optionally args and stdin")
+		v.add(argsRule, "$.with", "with must be an object with command, and optionally args, env and stdin")
 		return v.r, nil
 	}
 	name, isText := args["command"].(string)
@@ -46,7 +60,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	case !isText:
 		v.add(argsRule, "$.with.command", "command must be the name of a command the policy declares, not %s", show(args["command"]))
 		return v.r, nil
-	case strings.Contains(name, "${"):
+	case refs.Has(name):
 		v.add(argsRule, "$.with.command", "command %q must be written as declared; it can't hold ${...}", name)
 		return v.r, nil
 	case c == nil:
@@ -55,9 +69,27 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	}
 	v.r.Kind = c.Kind
 	v.r.Uses = []string{entryKey(name)}
+	if p.Op == opStart {
+		if !c.Start {
+			v.add(processRule, "$.with.command", "command %s isn't declared with start: true, so a step can only run it with cli.run; add start: true to the command in the cli driver's policy to let a step start it and work with it while it runs", name)
+			return v.r, nil
+		}
+		v.r.Uses = append(v.r.Uses, startKey(name))
+	} else if c.limit > 0 {
+		v.r.TimeoutMS, v.r.TimeoutFrom = c.limit.Milliseconds(), fmt.Sprintf("command %s's timeout", name)
+	}
 	extra := v.checkExtra(args, c)
+	if c.Kind == protocol.KindObserve && d.repo != nil && len(v.r.Problems) == 0 {
+		v.checkArgFiles(d.repo, c, extra)
+	}
+	env := v.checkEnv(args, c)
+	if c.Kind == protocol.KindObserve && d.repo != nil && len(v.r.Problems) == 0 && len(env) > 0 {
+		if err := d.repo.checkEnvFiles(c, env); err != nil {
+			v.add(locationRule, "$.with.env", "%s", strings.TrimSuffix(err.Error(), " ("+locationRule+")"))
+		}
+	}
 	v.checkStdin(args)
-	v.r.Refs = refNames(args)
+	v.r.Refs = refs.NamesIn(args)
 	v.r.Targets = append([]string(nil), c.reported()...)
 	if c.Kind == protocol.KindAct {
 		v.r.Destructive = c.Destructive
@@ -71,8 +103,42 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 			v.add("FIX-03", "$.do", "command %s observes, so it's a verification step; setup goes through an act command or the application", name)
 		}
 	}
+	if p.Op == opStart {
+		no := false
+		v.r.StateCheck = &no
+		return v.r, nil
+	}
 	v.checkExpect(p, c)
 	return v.r, nil
+}
+
+func (v *validation) checkStdinWrite(raw any) {
+	args, isObject := raw.(map[string]any)
+	if !isObject {
+		v.add(processRule, "$.with", "with must be an object with text, close: true, or both")
+		return
+	}
+	text, hasText := args["text"]
+	closeAfter, _ := args["close"].(bool)
+	if !hasText && !closeAfter {
+		v.add(processRule, "$.with", "a cli.stdin step needs text to write, close: true, or both")
+		return
+	}
+	if !hasText {
+		return
+	}
+	s, isText := text.(string)
+	switch {
+	case !isText:
+		v.add(processRule, "$.with.text", "text must be text, not %s", show(text))
+	case len(s) > stdinLimit:
+		v.add(processRule, "$.with.text", "text holds %d bytes; at most %d are allowed", len(s), stdinLimit)
+	case strings.ContainsRune(s, 0):
+		v.add(processRule, "$.with.text", "text can't hold a NUL character")
+	default:
+		v.refs("$.with.text", s)
+		v.r.Refs = refs.NamesIn(args)
+	}
 }
 
 func exactTargets(c *command, extra []string) []string {
@@ -112,13 +178,62 @@ func (v *validation) checkExtra(args map[string]any, c *command) []string {
 			v.add(argsRule, at, "an argument must be text, not %s", show(e))
 			continue
 		}
-		if strings.ContainsRune(a, 0) || hasControl(a) {
-			v.add(argsRule, at, "an argument can't hold a NUL, a line break or another control character")
+		if badText(a) {
+			v.add(argsRule, at, "an argument can't hold a NUL or a control character other than tab, line feed and carriage return")
 		}
 		v.refs(at, a)
 		out = append(out, a)
 	}
 	return out
+}
+
+func (v *validation) checkEnv(args map[string]any, c *command) map[string]string {
+	raw, has := args["env"]
+	if !has {
+		return nil
+	}
+	set, isObject := raw.(map[string]any)
+	switch {
+	case !isObject:
+		v.add(argsRule, "$.with.env", "env must be an object of variable names and texts, not %s", show(raw))
+		return nil
+	case len(c.StepEnv) == 0:
+		v.add(argsRule, "$.with.env", "command %s lets a step set no variable; list the ones a step may set in its step_env in the cli driver's policy", c.Name)
+		return nil
+	}
+	literal := map[string]string{}
+	for _, name := range sortedKeys(set) {
+		at := "$.with.env." + name
+		val, isText := set[name].(string)
+		switch {
+		case !slices.Contains(c.StepEnv, name):
+			v.add(argsRule, at, "command %s doesn't let a step set %s: its step_env lists %s", c.Name, name, strings.Join(c.StepEnv, ", "))
+			continue
+		case !isText:
+			v.add(argsRule, at, "an env value must be text, not %s", show(set[name]))
+			continue
+		case badText(val):
+			v.add(argsRule, at, "an env value can't hold a NUL or a control character other than tab, line feed and carriage return")
+		}
+		v.refs(at, val)
+		if !refs.Has(val) {
+			literal[name] = refs.Literal(val)
+		}
+	}
+	return literal
+}
+
+func (v *validation) checkArgFiles(repo *repository, c *command, extra []string) {
+	list := make([]string, len(c.Args), len(c.Args)+len(extra))
+	for _, a := range extra {
+		if refs.Has(a) {
+			a = ""
+		}
+		list = append(list, a)
+	}
+	if err := repo.checkArgFiles(c, list); err != nil {
+		v.add(locationRule, "$.with.args", "%s", strings.TrimSuffix(err.Error(), " ("+locationRule+")"))
+	}
 }
 
 func (v *validation) checkStdin(args map[string]any) {
@@ -140,45 +255,21 @@ func (v *validation) checkStdin(args map[string]any) {
 }
 
 func (v *validation) refs(at, s string) {
-	matches := refRE.FindAllStringSubmatch(s, -1)
-	if strings.Count(s, "${") != len(matches) {
-		v.add(argsRule, at, "unclosed ${ in %q", s)
+	names, err := refs.Names(s)
+	if err != nil {
+		v.add(argsRule, at, "%v", err)
 		return
 	}
-	for _, m := range matches {
-		n := m[1]
+	for _, n := range names {
 		switch {
 		case strings.HasPrefix(n, "secret."):
 			v.add(argsRule, at, "${%s} can't be passed to a command; give it a secret through env and the binding's <NAME>_env", n)
 		case strings.HasPrefix(n, "fill("):
 			v.add(argsRule, at, "${%s} is only for an http body or headers", n)
-		case n != runIDRef && !varName.MatchString(n):
+		case n != runIDRef && !varName.MatchString(n) && !refs.Computed(n):
 			v.add(argsRule, at, "unsupported reference ${%s}: supported are ${run.id}, ${<identity>.<value>} and ${name} for values saved by earlier steps", n)
 		}
 	}
-}
-
-func refNames(v any) []string {
-	seen := map[string]bool{}
-	var walk func(any)
-	walk = func(v any) {
-		switch x := v.(type) {
-		case string:
-			for _, m := range refRE.FindAllStringSubmatch(x, -1) {
-				seen[m[1]] = true
-			}
-		case map[string]any:
-			for _, e := range x {
-				walk(e)
-			}
-		case []any:
-			for _, e := range x {
-				walk(e)
-			}
-		}
-	}
-	walk(v)
-	return sortedKeys(seen)
 }
 
 func runScoped(names []string) bool {

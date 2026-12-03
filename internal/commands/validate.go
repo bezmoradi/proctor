@@ -14,13 +14,15 @@ import (
 
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
+	"proctor/internal/model"
 	"proctor/internal/mutate"
 	"proctor/internal/runner"
 )
 
 type validateOptions struct {
 	common
-	commit string
+	commit  string
+	binding string
 }
 
 func newValidateCmd(stdout, stderr io.Writer) *cobra.Command {
@@ -29,6 +31,7 @@ func newValidateCmd(stdout, stderr io.Writer) *cobra.Command {
 		Use:   "validate",
 		Short: "Check the configuration, manifest and specifications, with each driver's own checks, without contacting the application",
 		Example: `  proctor validate
+  proctor validate --binding proctor/environments/local.yaml
   proctor validate --commit HEAD~1 --json`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -37,11 +40,16 @@ func newValidateCmd(stdout, stderr io.Writer) *cobra.Command {
 	}
 	addCommon(cmd, &o.common)
 	cmd.Flags().StringVar(&o.commit, "commit", "", "read files from this commit instead of the working tree")
+	cmd.Flags().StringVar(&o.binding, "binding", "", "also start the drivers with this binding, as run does before it sends anything, without contacting the application")
 	return cmd
 }
 
 func validate(o validateOptions, stdout, stderr io.Writer) int {
 	c, commit := o.common, o.commit
+	if commit != "" && o.binding != "" {
+		fmt.Fprintln(stderr, "proctor validate: --binding starts the drivers on the working tree, as a local run would, so it doesn't go with --commit")
+		return exitInvalid
+	}
 	repoDir, inGit := "", true
 	repo, err := gitrepo.Open(c.repo)
 	if err != nil {
@@ -83,17 +91,69 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 			r.CheckMutantFiles(repoDir, src, untrackable, true)
 		}
 	}
+	if len(r.CLIProgramPaths()) > 0 {
+		r.CheckCLIPrograms(programState(r, repoDir, cs, inGit))
+	}
 	dc := &driverCheck{outsideGit: !inGit}
 	if r.Config != nil {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 		defer stop()
-		_, dc.drivers, dc.setup = describeSteps(ctx, r, nil, runner.Options{RepoDir: repoDir})
+		opt := runner.Options{RepoDir: repoDir}
+		var b *model.Binding
+		var bound *runner.SetupError
+		if o.binding != "" {
+			b, bound = validateBinding(r, o.binding)
+			opt.Checkout, opt.ProtectedRoot, opt.LookupEnv = repoDir, r.ProtectedRoot, os.LookupEnv
+		}
+		if b != nil || o.binding == "" {
+			_, dc.drivers, dc.setup = describeSteps(ctx, r, b, opt)
+		}
+		dc.setup = joinSetup(bound, dc.setup)
 	}
 	code := r.ExitCode()
 	if dc.setup != nil && dc.setup.ExitCode > code {
 		code = dc.setup.ExitCode
 	}
 	return write(stdout, c.json, "VALIDATE", r, dc, code, resultName(code))
+}
+
+func validateBinding(r *integrity.Report, p string) (*model.Binding, *runner.SetupError) {
+	b, err := readBinding(p)
+	if err != nil {
+		return nil, &runner.SetupError{ExitCode: exitInvalid, Msgs: []string{err.Error()}}
+	}
+	return b, runner.CheckCredentials(r.Config, b, os.LookupEnv)
+}
+
+func joinSetup(a, b *runner.SetupError) *runner.SetupError {
+	switch {
+	case a == nil:
+		return b
+	case b == nil:
+		return a
+	}
+	return &runner.SetupError{ExitCode: max(a.ExitCode, b.ExitCode), Msgs: append(append([]string(nil), a.Msgs...), b.Msgs...)}
+}
+
+func programState(r *integrity.Report, repoDir string, cs *integrity.CommitSource, inGit bool) func(string) (integrity.FileState, error) {
+	if cs != nil {
+		return cs.FileState
+	}
+	listed := map[string]bool{}
+	if !inGit {
+		for _, p := range r.CLIProgramPaths() {
+			listed[p] = true
+		}
+		return integrity.WorkTreeState(repoDir, listed)
+	}
+	files, err := mutate.ListFiles(repoDir)
+	if err != nil {
+		return func(string) (integrity.FileState, error) { return integrity.FileState{}, err }
+	}
+	for _, f := range files {
+		listed[f] = true
+	}
+	return integrity.WorkTreeState(repoDir, listed)
 }
 
 var errNoGit = errors.New("not a Git repository, so Proctor can't tell whether Git tracks this file or ignores it; validate the mutation settings in a Git repository")

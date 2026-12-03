@@ -22,15 +22,23 @@ type DriverRestart struct {
 	Result  string `json:"result"`
 	Message string `json:"message,omitempty"`
 
-	label, step string
+	label, step, handle string
 }
 
 func (r *Runner) markDead(h *host) {
+	r.markDeadAt(h, r.atStep, "")
+}
+
+func (r *Runner) markDeadClosing(h *host, name, handle string) {
+	r.markDeadAt(h, "close "+name, handle)
+}
+
+func (r *Runner) markDeadAt(h *host, step, handle string) {
 	h.dead = true
 	if h.deadBy == "" {
-		h.deadBy, h.deadLabel, h.deadStep = r.at, r.at, r.atStep
-		if r.atStep != "" {
-			h.deadBy += "/" + r.atStep
+		h.deadBy, h.deadLabel, h.deadStep, h.deadHandle = r.at, r.at, step, handle
+		if step != "" {
+			h.deadBy += "/" + step
 		}
 	}
 }
@@ -43,13 +51,13 @@ func (r *Runner) revive(ctx context.Context, before string) {
 		if !h.dead || h.closed || h.stopped != "" {
 			continue
 		}
-		rec := DriverRestart{After: h.deadBy, Before: before, At: time.Now().UTC().Format(time.RFC3339Nano), label: h.deadLabel, step: h.deadStep}
+		rec := DriverRestart{After: h.deadBy, Before: before, At: time.Now().UTC().Format(time.RFC3339Nano), label: h.deadLabel, step: h.deadStep, handle: h.deadHandle}
 		if msg := r.restart(ctx, h); msg != "" {
 			rec.Result, rec.Message = RestartFailed, r.scrub.clean(msg)
 			h.stopped = h.deadBy
 		} else {
 			rec.Result = RestartDone
-			h.dead, h.deadBy, h.deadLabel, h.deadStep = false, "", "", ""
+			h.dead, h.deadBy, h.deadLabel, h.deadStep, h.deadHandle = false, "", "", "", ""
 		}
 		h.restarts = append(h.restarts, rec)
 	}
@@ -57,7 +65,7 @@ func (r *Runner) revive(ctx context.Context, before string) {
 
 func (r *Runner) restart(ctx context.Context, h *host) string {
 	old := h.client
-	_ = old.Close()
+	h.closeClient()
 	h.earlierStderr += string(old.Stderr())
 	h.earlierDropped += old.StderrDropped()
 	h.client = nil
@@ -99,11 +107,17 @@ func (h *host) closeAfterFailedStart() {
 	if h.client == nil {
 		return
 	}
-	_ = h.client.Close()
+	h.closeClient()
 	h.earlierStderr += string(h.client.Stderr())
 	h.earlierDropped += h.client.StderrDropped()
 	h.client = nil
 	h.dead = true
+}
+
+func (h *host) closeClient() {
+	if err := h.client.Close(); err != nil {
+		h.shutdown = append(h.shutdown, err.Error())
+	}
 }
 
 func (r *Runner) stoppedDriver(sc model.Scenario) *host {
@@ -157,6 +171,15 @@ func (r *Runner) noteRestarts(out *Outcome) {
 					label = sc.Table + "/" + sc.ID
 				}
 				if label != rs.label {
+					continue
+				}
+				if rs.handle != "" {
+					for j := range sc.Handles {
+						hr := &sc.Handles[j]
+						if hr.Handle == rs.handle && hr.Driver == h.name && hr.Close == HandleFailed {
+							hr.Message += note
+						}
+					}
 					continue
 				}
 				for j := range sc.Steps {

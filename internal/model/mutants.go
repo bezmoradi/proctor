@@ -2,7 +2,6 @@ package model
 
 import (
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
 )
@@ -43,7 +42,7 @@ func (e Edit) Times() int {
 	return *e.Count
 }
 
-var MutantID = regexp.MustCompile(`^[A-Z][A-Z0-9]*-[0-9]+$`)
+const BaselineID = "baseline"
 
 type Span struct {
 	Edit       int

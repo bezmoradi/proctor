@@ -1,0 +1,43 @@
+version: 2
+tables:
+  - id: TI-T01
+    name: a row step names a column the table doesn't have
+    steps:
+      - id: put
+        do: cli.run
+        with: { command: put, args: ["${run.id}", "${row.key}", "${row.missing}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.ok: true } }
+      - id: read
+        do: cli.run
+        with: { command: get, args: ["${run.id}", "${row.key}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.found: true } }
+    columns: [case, key, value]
+    rows:
+      - [TI-1, a, x]
+  - id: TI-T02
+    name: a row's cleanup undoes the setup the next row needs
+    setup:
+      - id: init
+        do: cli.run
+        with: { command: init, args: [shared] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.ok: true } }
+    steps:
+      - id: put
+        do: cli.run
+        with: { command: put, args: [shared, "${row.key}", "${row.value}${row.suffix}-${run.id}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.ok: true } }
+      - id: read
+        do: cli.run
+        with: { command: get, args: [shared, "${row.key}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.value: "${row.value}${row.suffix}-${run.id}" } }
+    cleanup:
+      - id: reset
+        do: cli.run
+        with: { command: reset }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.ok: true } }
+    covers: stored
+    columns: [case, key, value, suffix]
+    rows:
+      - [TI-a-x, a, x, p]
+      - [TI-a-y, a, "y", q]
+      - [TI-b-x, b, x, q]

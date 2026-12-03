@@ -1,0 +1,20 @@
+version: 2
+project: validation-scope
+manifest: manifest.yaml
+drivers:
+  http: { official: http }
+  vault: { official: http }
+  ws: { official: ws }
+  api: { official: stub }
+identities:
+  alice: { type: bearer }
+relations:
+  - act: { driver: http, target: "/api/rooms/{}/messages" }
+    shows:
+      - { driver: ws, target: "/rooms/{}" }
+  - act: { driver: http, target: /api/signin }
+    shows:
+      - { driver: api, target: routes }
+  - act: { driver: http, target: "/api/tools/{}" }
+    shows:
+      - { driver: api, target: routes/tools }

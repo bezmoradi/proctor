@@ -46,7 +46,9 @@ type reader struct {
 
 func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.CallResult, error) {
 	start := time.Now()
-	if p.Op != OpKey && p.Op != OpKeys {
+	switch p.Op {
+	case OpKey, OpKeys, OpSubscribe, OpMessages:
+	default:
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "unknown operation %q", p.Op)
 	}
 	if d.client == nil {
@@ -54,6 +56,12 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 	}
 	ctx, cancel := callContext(ctx)
 	defer cancel()
+	switch p.Op {
+	case OpSubscribe:
+		return d.subscribe(ctx, p, start)
+	case OpMessages:
+		return d.messages(p, start)
+	}
 	if p.Op == OpKey {
 		var a keyArgs
 		if err := protocol.Decode(p.Args, &a); err != nil {

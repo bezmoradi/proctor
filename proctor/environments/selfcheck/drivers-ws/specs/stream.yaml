@@ -1,0 +1,208 @@
+version: 2
+suite: stream
+scenarios:
+  - id: W-001
+    name: the route file's script sends its frame on connect, answers a matching JSON message with a field copied from it, and closes with its code on a matching text message, and the sim records what the client sent
+    steps:
+      - id: mark
+        do: stream.sessions
+        with: {}
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: connect
+        do: app.connect
+        as: sock
+        with: { path: /v1/stream, headers: { x-vendor-key: "key-${run.id}" } }
+        expect: { equal: { $.connected: true } }
+      - id: ping
+        do: app.send
+        on: sock
+        with: { json: { type: ping, id: "p-${run.id}" } }
+        expect: { equal: { $.sent: true } }
+      - id: pong
+        do: app.messages
+        on: sock
+        eventually: { within: 5s, every: 100ms }
+        expect: { equal: { "$.messages[0].json.type": begin, "$.messages[1].json": { type: pong, id: "p-${run.id}" } } }
+      - id: bye
+        do: app.send
+        on: sock
+        with: { text: bye now }
+        expect: { equal: { $.sent: true } }
+      - id: closed
+        do: app.messages
+        on: sock
+        eventually: { within: 5s, every: 100ms }
+        expect: { equal: { $.closed: true, $.close_code: 4001, $.close_reason: done, "$.messages[2].text": goodbye } }
+      - id: recorded
+        do: stream.sessions
+        with: { route: stream, after: "${mark}" }
+        eventually: { within: 5s, every: 100ms }
+        expect:
+          equal:
+            $.count: 1
+            "$.sessions[0].upgraded": true
+            "$.sessions[0].open": false
+            "$.sessions[0].closed_by": server
+            "$.sessions[0].close_code": 4001
+            "$.sessions[0].matched": [0, 1]
+            "$.sessions[0].headers.x-vendor-key": ["[redacted]"]
+            "$.sessions[0].messages[0].json": { type: ping, id: "p-${run.id}" }
+            "$.sessions[0].messages[1].text": bye now
+
+  - id: W-002
+    name: a script replaces the route's answer until the scenario ends, with frames that hold the run id and a close code, and another refuses the handshake
+    steps:
+      - id: script
+        do: stream.script
+        as: custom
+        with: { route: stream, on_open: [{ text: "hello ${run.id}" }], close: { code: 4400, reason: scripted } }
+        expect: { equal: { $.active: true, $.route: stream } }
+        save: { mark: $.last_seq, script: $.id }
+      - id: connect
+        do: app.connect
+        as: sock
+        with: { path: /v1/stream }
+        expect: { equal: { $.connected: true } }
+      - id: frames
+        do: app.messages
+        on: sock
+        eventually: { within: 5s, every: 100ms }
+        expect: { equal: { $.closed: true, $.close_code: 4400, $.count: 1, "$.messages[0].text": "hello ${run.id}" } }
+      - id: recorded
+        do: stream.sessions
+        with: { route: stream, after: "${mark}" }
+        eventually: { within: 5s, every: 100ms }
+        expect: { equal: { $.count: 1, "$.sessions[0].script": "${script}", "$.sessions[0].closed_by": server } }
+
+  - id: W-003
+    name: a script refuses the handshake with a status and a body
+    steps:
+      - id: refuse
+        do: stream.script
+        as: refusal
+        with: { route: stream, refuse: { status: 401, json: { error: "bad key ${run.id}" } } }
+        expect: { equal: { $.active: true } }
+        save: { mark: $.last_seq }
+      - id: connect
+        do: app.connect
+        as: sock
+        with: { path: /v1/stream }
+        expect:
+          equal: { $.connected: false, $.status: 401 }
+          contains: { $.body_text: "bad key ${run.id}" }
+      - id: recorded
+        do: stream.sessions
+        with: { route: stream, after: "${mark}" }
+        expect: { equal: { $.count: 1, "$.sessions[0].status": 401, "$.sessions[0].upgraded": false } }
+
+  - id: W-004
+    name: the sim refuses a route file with a frame of two kinds, naming the line, and exits 2
+    steps:
+      - id: refused
+        do: sim.run
+        with: { command: bad-routes }
+        expect:
+          equal: { $.exit_code: 2 }
+          contains: { $.stderr_text: "line 5: routes[0].on_open[0]: a frame needs exactly one of json, text and binary" }
+
+  - id: W-005
+    name: a client sends a message whose reply waits 30s, and the scenario ends before the reply
+    steps:
+      - id: connect
+        do: app.connect
+        as: sock
+        with: { path: /v1/slow }
+        expect: { equal: { $.connected: true } }
+      - id: slow
+        do: app.send
+        on: sock
+        with: { json: { type: slow } }
+        expect: { equal: { $.sent: true } }
+      - id: waiting
+        do: stream.sessions
+        with: { route: slow }
+        eventually: { within: 5s, every: 100ms }
+        expect: { equal: { $.count: 1, "$.sessions[0].open": true, "$.sessions[0].matched": [0] } }
+
+  - id: W-006
+    name: the sim records the close the client sent while its reply waited, with the client's code, and sent nothing more
+    steps:
+      - id: closed
+        do: stream.sessions
+        with: { route: slow }
+        eventually: { within: 5s, every: 100ms }
+        expect:
+          equal:
+            $.count: 1
+            "$.sessions[0].open": false
+            "$.sessions[0].closed_by": client
+            "$.sessions[0].close_code": 1000
+            "$.sessions[0].close_reason": ""
+
+  - id: W-007
+    name: a secret the client got from the fake and sends back in a message fails the read of the sessions, and the same secret in a header the route file redacts doesn't
+    steps:
+      - id: mark
+        do: stream.sessions
+        with: { route: vault }
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: first
+        do: app.connect
+        as: first
+        with: { path: /v1/vault }
+        expect: { equal: { $.connected: true } }
+      - id: grant
+        do: app.messages
+        on: first
+        eventually: { within: 5s, every: 100ms }
+        expect: { equal: { "$.messages[0].json.type": grant } }
+        save: { grant: { from: "$.messages[0].json.grant", secret: true } }
+      - id: second
+        do: app.connect
+        as: second
+        with: { path: /v1/vault, headers: { x-vendor-key: "${grant}" } }
+        expect: { equal: { $.connected: true } }
+      - id: send
+        do: app.send
+        on: second
+        with: { json: { type: unlock, grant: "${grant}" } }
+        expect: { equal: { $.sent: true } }
+      - id: recorded
+        do: stream.sessions
+        with: { route: vault, after: "${mark}" }
+        eventually: { within: 5s, every: 100ms }
+        expect: { equal: { $.count: 2, "$.sessions[1].text_frames": 1 } }
+
+  - id: W-008
+    name: a ws driver whose binding gives the sim's CA as ca_bundle connects over wss, and the sim records the session as TLS
+    steps:
+      - id: mark
+        do: securestream.sessions
+        with: { route: stream }
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: connect
+        do: secure.connect
+        as: sock
+        with: { path: /v1/stream }
+        expect: { equal: { $.connected: true, $.status: 101 } }
+      - id: begin
+        do: secure.messages
+        on: sock
+        eventually: { within: 5s, every: 100ms }
+        expect: { equal: { "$.messages[0].json.type": begin } }
+      - id: recorded
+        do: securestream.sessions
+        with: { route: stream, after: "${mark}" }
+        eventually: { within: 5s, every: 100ms }
+        expect: { equal: { $.count: 1, "$.sessions[0].tls": true, "$.sessions[0].upgraded": true } }
+
+  - id: W-009
+    name: a later scenario whose read still returns the session that leaked in W-007 passes, since that session was searched there
+    steps:
+      - id: again
+        do: stream.sessions
+        with: { route: vault }
+        expect: { equal: { $.count: 2, "$.sessions[1].text_frames": 1 } }

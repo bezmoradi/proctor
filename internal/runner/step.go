@@ -116,7 +116,20 @@ type leak struct {
 
 const leaksShown = 20
 
-func (r *Runner) step(ctx context.Context, st model.Step, sr StepResult, vars expr.Vars, hs *handleSet) StepResult {
+func (r *Runner) step(ctx context.Context, ref model.StepRef, st model.Step, sr StepResult, vars expr.Vars, hs *handleSet) (out StepResult) {
+	var captured map[string][]string
+	var lastFact any
+	sampled, saving := false, false
+	defer func() {
+		for _, name := range sortedKeys(captured) {
+			for _, t := range captured[name] {
+				r.scrub.know(t, fmt.Sprintf("the secret captured as %q", name))
+			}
+		}
+		if sampled && !saving {
+			out.Assertions = append(out.Assertions, unsavedSecrets(r.heldSecrets(st, lastFact, vars))...)
+		}
+	}()
 	errorf := func(cause, format string, args ...any) StepResult {
 		sr.Result, sr.Cause = Error, cause
 		sr.Message = fmt.Sprintf(format, args...)
@@ -150,10 +163,15 @@ func (r *Runner) step(ctx context.Context, st model.Step, sr StepResult, vars ex
 	if st.As != "" {
 		hs.missing[st.As] = st.ID
 	}
-	args, err := argsFor(st.With, vars, op.Escape)
+	signed, err := r.signed(st.With, vars)
 	if err != nil {
 		return errorf(CauseInvalidRequest, "with: %v", err)
 	}
+	args, err := argsFor(argsSent(op.ArgsSchema, st.With), signed, op.Escape)
+	if err != nil {
+		return errorf(CauseInvalidRequest, "with: %v", err)
+	}
+	args = textWhereText(op.ArgsSchema, st.With, args)
 	r.scrubHeaders(args)
 	r.keepWith(&sr, args)
 	files, err := r.files(op, st.With)
@@ -162,7 +180,18 @@ func (r *Runner) step(ctx context.Context, st model.Step, sr StepResult, vars ex
 	}
 	var cred *protocol.Credential
 	if st.Identity != "" && op.Credential != protocol.CredentialNone {
-		if c, ok := r.creds[credKey(st.Identity, st.Variant)]; ok {
+		if r.cfg.Identities[st.Identity].Minted {
+			c, from, msg := r.mintedCredential(ref, st, vars)
+			switch {
+			case msg != "":
+				sr.Result, sr.Reason, sr.Message = NotRun, ReasonMissingSavedValue, msg
+				return sr
+			case from == "":
+				return errorf(CauseInvalidRequest, "identity %q is minted, but no step of this scenario saves its credential", st.Identity)
+			}
+			cred = &c
+			sr.Action.CredentialFrom = from
+		} else if c, ok := r.creds[credKey(st.Identity, st.Variant)]; ok {
 			cred = &c
 		} else if st.Variant != "" || r.cfg.Identities[st.Identity].Type != "none" {
 			return errorf(CauseInvalidRequest, "identity %q has no loaded credential", st.Identity)
@@ -191,7 +220,7 @@ func (r *Runner) step(ctx context.Context, st model.Step, sr StepResult, vars ex
 	if err != nil {
 		return errorf(CauseInvalidRequest, "%v", err)
 	}
-	callTimeout, err := r.callTimeoutOf(st)
+	callTimeout, err := r.callTimeoutOf(ref, st)
 	if err != nil {
 		return errorf(CauseInvalidRequest, "%v", err)
 	}
@@ -206,7 +235,7 @@ func (r *Runner) step(ctx context.Context, st model.Step, sr StepResult, vars ex
 	var last sampleResult
 	n, k, skipped, lastDue := 0, 0, 0, t.lastDue()
 	for {
-		s, perr := r.sample(ctx, h, op, args, files, cred, handle, op.HandleOptional && st.As != "", checks, callTimeout)
+		s, perr := r.sample(ctx, h, op, args, files, cred, handle, op.OpensHandle && st.As != "", checks, callTimeout, hs.window)
 		if s.handle != "" {
 			if kerr := hs.keep(st, h, op, s.handle); kerr != nil && perr == nil {
 				perr = kerr
@@ -226,6 +255,13 @@ func (r *Runner) step(ctx context.Context, st model.Step, sr StepResult, vars ex
 				sr.Reason = ReasonAborted
 			}
 			return sr
+		}
+		sampled, lastFact = true, s.fact
+		for _, h := range r.heldSecrets(st, s.fact, vars) {
+			if captured == nil {
+				captured = map[string][]string{}
+			}
+			captured[h.name] = append(captured[h.name], h.texts...)
 		}
 		if alts != nil {
 			r.chooseAlternative(&s, alts, op)
@@ -263,7 +299,7 @@ func (r *Runner) step(ctx context.Context, st model.Step, sr StepResult, vars ex
 	}
 	if len(last.leaks) > 0 {
 		r.keepFact(&sr, last.fact, op.Redact, t)
-		return leakFailure(sr, last.leaks, n, t)
+		return leakFailure(sr, last.leaks, n, t, h)
 	}
 	elapsed := time.Since(start).Round(time.Millisecond)
 	vacuity := ""
@@ -316,10 +352,11 @@ func (r *Runner) step(ctx context.Context, st model.Step, sr StepResult, vars ex
 		sr.Cause = CauseUnexpectedResponse
 		return sr
 	}
+	saving = true
 	for _, name := range sortedKeys(st.Save) {
-		path, err := expr.ParsePath(st.Save[name].From)
+		path, err := savePath(st.Save[name].From, vars)
 		if err != nil {
-			return errorf(CauseInvalidRequest, "%v", err)
+			return errorf(CauseInvalidRequest, "save %s: %v", name, err)
 		}
 		var capture *regexp.Regexp
 		target := name + " = " + path.String()
@@ -330,25 +367,34 @@ func (r *Runner) step(ctx context.Context, st model.Step, sr StepResult, vars ex
 			target += " capture " + strconv.Quote(c)
 		}
 		a := Assertion{Kind: "save", Target: target, Result: Pass}
-		got, ok := path.Select(last.fact)
-		kept, mark, isCut := truncatedText(check{kind: "equal", target: path.String(), path: path}, last.fact, got)
+		sel := path.Lookup(last.fact)
+		got, ok := sel.Value, sel.Found
+		at := path.String()
+		if ok && path.Query() {
+			at = sel.At.String()
+			a.At = at
+		}
+		kept, mark, isCut := truncatedText(check{kind: "equal", target: at, path: path}, last.fact, got)
 		switch {
+		case !ok && sel.Miss != nil:
+			a.Result, a.Message = Fail, "nothing to save: "+sel.Miss.Error()
+			sr.Result = Fail
 		case !ok:
 			a.Result, a.Message = Fail, "nothing to save: not present in the fact"
 			sr.Result = Fail
 		case isCut:
 			a.Present, a.CutAt = true, kept
-			a.Result, a.Message = Fail, fmt.Sprintf("can't save %s: it was cut at %d bytes (%s: true), so the saved value wouldn't be the whole text", path.String(), kept, mark)
+			a.Result, a.Message = Fail, fmt.Sprintf("can't save %s: it was cut at %d bytes (%s: true), so the saved value wouldn't be the whole text", at, kept, mark)
 			sr.Result = Fail
 		case capture != nil:
 			a.Present = true
-			r.scrubRedacted(path.String(), got, op.Redact)
+			r.scrubRedacted(at, got, op.Redact)
 			text, isText := got.(string)
 			m := capture.FindStringSubmatchIndex(text)
-			a.Actual = r.redactValue(path.String(), got, op.Redact)
+			a.Actual = r.redactValue(at, got, op.Redact)
 			switch {
 			case !isText:
-				a.Result, a.Message = Fail, fmt.Sprintf("nothing to save: capture reads text, and %s is %s", path.String(), jsonKind(got))
+				a.Result, a.Message = Fail, fmt.Sprintf("nothing to save: capture reads text, and %s is %s", at, jsonKind(got))
 				sr.Result = Fail
 			case m == nil || m[2] < 0:
 				a.Result, a.Message = Fail, "nothing to save: the capture pattern doesn't match the text"
@@ -359,22 +405,29 @@ func (r *Runner) step(ctx context.Context, st model.Step, sr StepResult, vars ex
 			default:
 				a.Actual = nil
 				part := text[m[2]:m[3]]
-				r.scrubRedacted(path.String(), part, op.Redact)
+				r.scrubRedacted(at, part, op.Redact)
 				vars[name] = part
 				sr.Saved = append(sr.Saved, name)
 			}
 		default:
 			a.Present = true
-			r.scrubRedacted(path.String(), got, op.Redact)
+			r.scrubRedacted(at, got, op.Redact)
 			vars[name] = got
 			sr.Saved = append(sr.Saved, name)
 		}
 		if a.Result == Pass && st.Save[name].Secret {
 			r.keepSecret(&a, &sr, vars[name], name)
 		}
+		if a.Result == Pass && st.Save[name].CredentialFor != "" {
+			r.checkMinted(&a, &sr, ref, st.Save[name].CredentialFor, path.String(), vars[name], vars)
+		}
 		sr.Assertions = append(sr.Assertions, a)
 	}
 	if sr.Result != Pass {
+		for name := range st.Save {
+			delete(vars, name)
+		}
+		sr.Saved = nil
 		sr.Cause = CauseUnexpectedResponse
 	} else if t.mode == modeConsistently || t.mode == modeNever {
 		sr.Notice = SamplingNotice
@@ -382,10 +435,16 @@ func (r *Runner) step(ctx context.Context, st model.Step, sr StepResult, vars ex
 	return sr
 }
 
-func leakFailure(sr StepResult, leaks []leak, n int, t timing) StepResult {
+var fakeDrivers = map[string]bool{"stub": true, "wsstub": true}
+
+func leakFailure(sr StepResult, leaks []leak, n int, t timing, h *host) StepResult {
 	first := leaks[0]
 	sr.Result, sr.Reason = Fail, ReasonSecretInTelemetry
 	sr.Message = fmt.Sprintf("%s is in the telemetry at %s (shown as %s): whoever can read the telemetry can read it", first.what, first.path, redacted)
+	if fakeDrivers[h.official] {
+		sr.Reason = ReasonSecretSentToFake
+		sr.Message = fmt.Sprintf("%s is in what the application sent to %s, the fake of a service it calls, at %s (shown as %s): the real service would get it; if the application is meant to send it there, list that place under the route file's redact", first.what, h.name, first.path, redacted)
+	}
 	if t.mode != "" {
 		sr.Message += fmt.Sprintf("; the step failed at sample %d without sampling again, since a value already sent can't be taken back", n)
 	}
@@ -399,7 +458,7 @@ func leakFailure(sr StepResult, leaks []leak, n int, t timing) StepResult {
 	return sr
 }
 
-func (r *Runner) scanFact(paths []string, fact any) []leak {
+func (r *Runner) scanFact(h *host, window uint64, paths []string, fact any) []leak {
 	var out []leak
 	var walk func(at string, v any)
 	hit := func(at, text string) {
@@ -426,15 +485,17 @@ func (r *Runner) scanFact(paths []string, fact any) []leak {
 		}
 	}
 	for _, p := range paths {
-		parsed, err := expr.ParsePath(p)
+		parsed, err := expr.ParsePattern(p)
 		if err != nil {
 			continue
 		}
-		if v, ok := parsed.Select(fact); ok {
-			walk(parsed.String(), v)
-		}
+		parsed.Each(fact, func(at string, v any) {
+			if !h.scans.earlier(window, fact, at, v) {
+				walk(at, v)
+			}
+		})
 	}
-	return out
+	return sameMessage(out)
 }
 
 func vacuityOf(checks []check, s sampleResult, op string) string {
@@ -465,6 +526,10 @@ func vacuityOf(checks []check, s sampleResult, op string) string {
 			add(fmt.Sprintf("the driver left %s out of %s (%s: true)", unit, list, overflowMarkName))
 		} else if got, isList := got.([]any); c.kind == "excludes" && isList && len(got) == 0 {
 			add(fmt.Sprintf("%s is an empty list, so excludes on it can't be judged", c.target))
+		} else if c.kind == "excludes" {
+			add(fmt.Sprintf("%s holds no text, key or number, so excludes on it can't be judged", c.target))
+		} else if m, _ := keyInNoElement(c.subs, got); m.kind != "" {
+			add(fmt.Sprintf("no element of %s is %s, as the claimed value is (EXE-11)", c.target, m.kind))
 		} else {
 			add(fmt.Sprintf("a key of the claim on %s is in no element (EXE-11)", c.target))
 		}
@@ -481,8 +546,11 @@ func (r *Runner) record(sr *StepResult, ev protocol.Evidence) {
 	sr.Evidence = &Evidence{RequestExcerpt: r.redactExcerpt(ev.RequestExcerpt), ResponseExcerpt: r.redactExcerpt(ev.ResponseExcerpt), DriverDurationMS: ev.DurationMS}
 }
 
-func (r *Runner) callTimeoutOf(st model.Step) (time.Duration, error) {
+func (r *Runner) callTimeoutOf(ref model.StepRef, st model.Step) (time.Duration, error) {
 	if st.Timeout == "" {
+		if in := r.info[ref]; in.Timeout > 0 {
+			return in.Timeout, nil
+		}
 		return r.opt.CallTimeout, nil
 	}
 	d, err := time.ParseDuration(st.Timeout)
@@ -517,7 +585,7 @@ func (r *Runner) files(op protocol.Operation, with any) (map[string]protocol.Fil
 	return files, nil
 }
 
-func (r *Runner) sample(ctx context.Context, h *host, op protocol.Operation, args any, files map[string]protocol.File, cred *protocol.Credential, handle string, open bool, checks []check, callTimeout time.Duration) (sampleResult, *protocol.Error) {
+func (r *Runner) sample(ctx context.Context, h *host, op protocol.Operation, args any, files map[string]protocol.File, cred *protocol.Credential, handle string, open bool, checks []check, callTimeout time.Duration, window uint64) (sampleResult, *protocol.Error) {
 	cctx, cancel := context.WithTimeout(ctx, callTimeout+callMargin)
 	defer cancel()
 	var res protocol.CallResult
@@ -537,11 +605,9 @@ func (r *Runner) sample(ctx context.Context, h *host, op protocol.Operation, arg
 			return sampleResult{handle: res.Handle}, protocol.Errorf(protocol.CauseDriverFailed, "the fact doesn't match the fact_schema of %s: %s", op.Name, strings.Join(msgs, "; "))
 		}
 	}
-	if op.Accumulates {
-		r.scrubRedacted("$", res.Fact, op.Redact)
-	}
+	r.scrubRedacted("$", res.Fact, op.Redact)
 	r.scrubHeaders(res.Fact)
-	s := sampleResult{handle: res.Handle, fact: res.Fact, ev: res.Evidence, pass: true, leaks: r.scanFact(op.Scan, res.Fact)}
+	s := sampleResult{handle: res.Handle, fact: res.Fact, ev: res.Evidence, pass: true, leaks: r.scanFact(h, window, op.Scan, res.Fact)}
 	for _, c := range checks {
 		a := r.judge(c, res.Fact, op.Redact, op.Name)
 		if a.Result != Pass {
@@ -602,29 +668,110 @@ func escapedValue(path string, t any, vars expr.Vars, escape map[string]string) 
 }
 
 func (r *Runner) keepSecret(a *Assertion, sr *StepResult, v any, name string) {
-	var texts []string
-	switch x := v.(type) {
-	case json.Number:
-		texts = []string{x.String()}
-	case bool, nil:
-	default:
-		texts = textLeaves(x)
-	}
-	for _, t := range texts {
-		if len(t) < minScrubbed {
-			a.Result, a.Message = Fail, fmt.Sprintf("can't keep it secret: it holds text of fewer than %d characters, which Proctor can't hide from its output without hiding unrelated text", minScrubbed)
-			sr.Result = Fail
-			return
-		}
-	}
-	if len(texts) == 0 {
-		a.Result, a.Message = Fail, "can't keep it secret: it holds no text or number to hide"
+	texts := secretLeaves(v)
+	if why := secretRefusal(texts); why != "" {
+		a.Result, a.Message, a.Actual = Fail, "can't keep it secret: "+why, redacted
 		sr.Result = Fail
 		return
 	}
 	for _, t := range texts {
-		r.scrub.know(t, fmt.Sprintf("the value saved as secret %q", name))
+		r.scrub.know(t, fmt.Sprintf("the secret saved as %q", name))
 	}
+}
+
+func secretLeaves(v any) []string {
+	switch x := v.(type) {
+	case json.Number:
+		return []string{x.String()}
+	case bool, nil:
+		return nil
+	}
+	return textLeaves(v)
+}
+
+func secretRefusal(texts []string) string {
+	for _, t := range texts {
+		if len(t) < minScrubbed {
+			return fmt.Sprintf("it holds text of fewer than %d characters, which Proctor can't hide from its output without hiding unrelated text", minScrubbed)
+		}
+	}
+	if len(texts) == 0 {
+		return "it holds no text or number to hide"
+	}
+	return ""
+}
+
+type heldSecret struct {
+	name, target string
+	capture      bool
+	texts        []string
+	nothing      string
+}
+
+func (r *Runner) heldSecrets(st model.Step, fact any, vars expr.Vars) []heldSecret {
+	var out []heldSecret
+	for _, name := range sortedKeys(st.Save) {
+		save := st.Save[name]
+		path, err := savePath(save.From, vars)
+		if !save.Secret || err != nil {
+			continue
+		}
+		h := heldSecret{name: name, target: name + " = " + path.String(), capture: save.Capture != ""}
+		var capture *regexp.Regexp
+		if h.capture {
+			if capture, err = model.CapturePattern(save.Capture); err != nil {
+				continue
+			}
+			h.target += " capture " + strconv.Quote(save.Capture)
+		}
+		sel := path.Lookup(fact)
+		got, ok := sel.Value, sel.Found
+		text, isText := got.(string)
+		switch {
+		case !ok && sel.Miss != nil:
+			h.nothing = sel.Miss.Error()
+		case !ok:
+			h.nothing = path.String() + " is " + notPresent
+		case capture == nil:
+			h.texts = secretLeaves(got)
+		case !isText:
+			h.nothing = fmt.Sprintf("capture reads text, and %s is %s", path.String(), jsonKind(got))
+		default:
+			m := capture.FindStringSubmatchIndex(text)
+			switch {
+			case m == nil || m[2] < 0:
+				h.nothing = "the capture pattern doesn't match the text"
+			case m[2] == m[3]:
+				h.nothing = "the capture group matched empty text"
+			default:
+				h.texts = []string{text[m[2]:m[3]]}
+			}
+		}
+		out = append(out, h)
+	}
+	return out
+}
+
+func unsavedSecrets(held []heldSecret) []Assertion {
+	var out []Assertion
+	for _, h := range held {
+		msg := "not saved, since the step didn't pass; "
+		why := secretRefusal(h.texts)
+		switch {
+		case h.nothing != "":
+			msg += h.nothing + ", so there is nothing to hide"
+		case why != "" && len(h.texts) > 0:
+			msg += why + ", so this step's evidence shows it"
+		case why != "":
+			msg += why
+		case h.capture:
+			msg += "the captured text is hidden as " + redacted + " all the same"
+		default:
+			msg += "its value is hidden as " + redacted + " all the same"
+		}
+		out = append(out, Assertion{Kind: "save", Target: h.target, Result: NotRun, Message: msg})
+	}
+	return out
 }
 
 func (r *Runner) holds(checks []check, fact any, op protocol.Operation) bool {
@@ -660,4 +807,81 @@ func (r *Runner) chooseAlternative(s *sampleResult, alts [][]check, op protocol.
 		}
 	}
 	s.pass, s.vacuous, s.asserts = false, s.vacuous || vacuous, append(s.asserts, all...)
+}
+
+func (r *Runner) credentialSource(p, scenario string, st model.Step) string {
+	if st.Identity == "" || !r.cfg.Identities[st.Identity].Minted {
+		return ""
+	}
+	sc := r.scenarioOf(p, scenario)
+	if sc == nil {
+		return ""
+	}
+	return model.CredentialSources(sc)[st.Identity].Save
+}
+
+func (r *Runner) mintedCredential(ref model.StepRef, st model.Step, vars expr.Vars) (protocol.Credential, string, string) {
+	from := r.credentialSource(ref.Spec, ref.Scenario, st)
+	if from == "" {
+		return protocol.Credential{}, "", ""
+	}
+	v, ok := vars[from].(string)
+	if !ok {
+		return protocol.Credential{}, from, fmt.Sprintf("the credential of identity %q, saved as ${%s}, wasn't saved, because an earlier step failed or didn't run", st.Identity, from)
+	}
+	return protocol.Credential{Identity: st.Identity, Scheme: protocol.SchemeBearer, Value: v}, from, ""
+}
+
+func (r *Runner) checkMinted(a *Assertion, sr *StepResult, ref model.StepRef, identity, at string, v any, vars expr.Vars) {
+	fail := func(format string, args ...any) {
+		a.Result, a.Message, a.Actual = Fail, fmt.Sprintf(format, args...), redacted
+		sr.Result = Fail
+	}
+	text, isText := v.(string)
+	kind := jsonKind(v)
+	if _, isNumber := v.(json.Number); isNumber {
+		kind = "a number"
+	}
+	switch {
+	case !isText:
+		fail("can't send it as the credential of identity %q: a credential is text, and %s is %s", identity, at, kind)
+		return
+	case hasControl(text):
+		fail("can't send it as the credential of identity %q: it holds a line break or another control character, which no header can carry", identity)
+		return
+	}
+	for _, key := range sortedKeys(r.creds) {
+		c := r.creds[key]
+		if c.Scheme == protocol.SchemeBearer && c.Value == text || c.Scheme == protocol.SchemeHeader && c.Value == "Bearer "+text {
+			who := fmt.Sprintf("identity %q", c.Identity)
+			if c.Variant != "" {
+				who += fmt.Sprintf(" variant %q", c.Variant)
+			}
+			fail("can't send it as the credential of identity %q: %s already sends it, and each identity needs its own credential, or a scenario that keeps one user from another's data tests a user against themselves (AUTH-03)", identity, who)
+			return
+		}
+	}
+	sc := r.scenarioOf(ref.Spec, ref.Scenario)
+	if sc == nil {
+		return
+	}
+	sources := model.CredentialSources(sc)
+	for _, other := range sortedKeys(sources) {
+		if other == identity {
+			continue
+		}
+		if got, ok := vars[sources[other].Save].(string); ok && got == text {
+			fail("can't send it as the credential of identity %q: it is the credential saved for identity %q, and each identity needs its own credential, or a scenario that keeps one user from another's data tests a user against themselves (AUTH-03)", identity, other)
+			return
+		}
+	}
+}
+
+func hasControl(s string) bool {
+	for _, c := range s {
+		if c < 0x20 || c == 0x7f {
+			return true
+		}
+	}
+	return false
 }

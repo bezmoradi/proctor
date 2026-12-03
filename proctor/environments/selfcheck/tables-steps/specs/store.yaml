@@ -1,0 +1,37 @@
+version: 2
+tables:
+  - id: TS-T01
+    name: each value is stored and read back, its key removed after its row and the store after the last row
+    setup:
+      - id: init
+        do: cli.run
+        with: { command: init, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.ok: true } }
+    steps:
+      - id: put
+        do: cli.run
+        with: { command: put, args: ["${run.id}", "${row.key}", "${row.value}${row.suffix}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.ok: true } }
+      - id: read
+        do: cli.run
+        with: { command: get, args: ["${run.id}", "${row.key}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.found: true, $.stdout_json.value: "${row.value}${row.suffix}" } }
+    cleanup:
+      - id: remove
+        do: cli.run
+        with: { command: del, args: ["${run.id}", "${row.key}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.ok: true } }
+    teardown:
+      - id: wipe
+        do: cli.run
+        with: { command: wipe, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.ok: true } }
+    covers: stored
+    columns: [case, key, value, suffix]
+    rows:
+      - [TS-a-x, a, x, p]
+      - [TS-a-y, a, "y", q]
+      - [TS-b-x, b, x, q]
+      - [TS-b-y, b, "y", p]
+      - [TS-c-x, c, x, p]
+      - [TS-c-y, c, "y", q]

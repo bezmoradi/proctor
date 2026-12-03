@@ -75,7 +75,7 @@ func (d *Driver) connect(ctx context.Context, p protocol.CallParams) (protocol.C
 	shown := hs.shownTarget()
 	if err != nil {
 		if resp == nil {
-			return protocol.CallResult{}, protocol.Errorf(dialCause(err), "connect %s: %s", shown, hs.scrub(err.Error()))
+			return protocol.CallResult{}, protocol.Errorf(dialCause(err), "connect %s: %s%s", shown, hs.scrub(err.Error()), tlsHint(err))
 		}
 		if resp.StatusCode == http.StatusSwitchingProtocols {
 			return protocol.CallResult{}, protocol.Errorf(protocol.CauseUnreadableResponse, "connect %s: the server switched protocols but broke the WebSocket handshake: %s", shown, hs.scrub(err.Error()))

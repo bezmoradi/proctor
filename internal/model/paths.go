@@ -23,7 +23,10 @@ func (s *Spec) CanonicalPaths() []Problem {
 		}
 		for j := range sc.Steps {
 			where := fmt.Sprintf("scenario %s steps[%d] (%s)", sc.ID, j, sc.Steps[j].ID)
-			if sc.Case != nil {
+			switch {
+			case sc.Case != nil && sc.Case.Multi:
+				where = fmt.Sprintf("table %s steps[%d] (%s)", sc.Case.Label(), j, sc.Steps[j].ID)
+			case sc.Case != nil:
 				where = fmt.Sprintf("table %s step", sc.Case.Label())
 			}
 			if p := canonicalStep(&sc.Steps[j], where); !quiet {
@@ -39,6 +42,12 @@ func (s *Spec) CanonicalPaths() []Problem {
 				probs = append(probs, p...)
 			}
 		}
+		for j := range sc.Teardown {
+			where := fmt.Sprintf("table %s teardown[%d] (%s)", sc.Case.Group, j, sc.Teardown[j].ID)
+			if p := canonicalStep(&sc.Teardown[j], where); sc.Case.Last {
+				probs = append(probs, p...)
+			}
+		}
 	}
 	return probs
 }
@@ -49,7 +58,7 @@ func canonicalStep(st *Step, where string) []Problem {
 		probs = append(probs, Problem{Rule: pathSpellingRule, Message: where + ": " + fmt.Sprintf(format, args...)})
 	}
 	for name, p := range st.Save {
-		if c, ok := expr.Canonical(p.From); ok {
+		if c, ok := expr.CanonicalQuery(p.From); ok {
 			p.From = c
 			st.Save[name] = p
 		}
@@ -58,17 +67,19 @@ func canonicalStep(st *Step, where string) []Problem {
 	if ex == nil {
 		return nil
 	}
-	ex.Equal = canonicalKeys(ex.Equal, "equal", expr.Canonical, add)
-	ex.Keys = canonicalKeys(ex.Keys, "keys", expr.Canonical, add)
-	ex.Length = canonicalKeys(ex.Length, "length", expr.Canonical, add)
-	ex.Unordered = canonicalKeys(ex.Unordered, "unordered", expr.Canonical, add)
-	ex.Contains = canonicalKeys(ex.Contains, "contains", expr.Canonical, add)
-	ex.Matches = canonicalKeys(ex.Matches, "matches", expr.Canonical, add)
-	ex.Excludes = canonicalKeys(ex.Excludes, "excludes", expr.Canonical, add)
-	ex.Differs = canonicalKeys(ex.Differs, "differs", expr.Canonical, add)
+	ex.Equal = canonicalKeys(ex.Equal, "equal", expr.CanonicalQuery, add)
+	ex.Keys = canonicalKeys(ex.Keys, "keys", expr.CanonicalQuery, add)
+	ex.Length = canonicalKeys(ex.Length, "length", expr.CanonicalQuery, add)
+	ex.Unordered = canonicalKeys(ex.Unordered, "unordered", expr.CanonicalQuery, add)
+	ex.Contains = canonicalKeys(ex.Contains, "contains", expr.CanonicalQuery, add)
+	ex.Matches = canonicalKeys(ex.Matches, "matches", expr.CanonicalQuery, add)
+	ex.Excludes = canonicalKeys(ex.Excludes, "excludes", expr.CanonicalQuery, add)
+	ex.Differs = canonicalKeys(ex.Differs, "differs", expr.CanonicalQuery, add)
+	ex.AtLeast = canonicalKeys(ex.AtLeast, "at_least", expr.CanonicalQuery, add)
+	ex.AtMost = canonicalKeys(ex.AtMost, "at_most", expr.CanonicalQuery, add)
 	for _, list := range []*[]string{&ex.Present, &ex.Absent} {
 		for i, p := range *list {
-			if c, ok := expr.Canonical(p); ok {
+			if c, ok := expr.CanonicalQuery(p); ok {
 				(*list)[i] = c
 			}
 		}
@@ -77,19 +88,19 @@ func canonicalStep(st *Step, where string) []Problem {
 		name   string
 		claims *map[string]Claims[map[string]any]
 	}{{"any", &ex.Any}, {"none", &ex.None}} {
-		*m.claims = canonicalKeys(*m.claims, m.name, expr.Canonical, add)
+		*m.claims = canonicalKeys(*m.claims, m.name, expr.CanonicalQuery, add)
 		for _, k := range sortedNames(*m.claims) {
 			list := (*m.claims)[k].List
 			for i := range list {
-				list[i] = canonicalKeys(list[i], fmt.Sprintf("%s of %s%s", m.name, k, claimText((*m.claims)[k].Multi, i)), expr.CanonicalRelative, add)
+				list[i] = canonicalKeys(list[i], fmt.Sprintf("%s of %s%s", m.name, k, claimText((*m.claims)[k].Multi, i)), expr.CanonicalRelativeQuery, add)
 			}
 		}
 	}
-	ex.Counts = canonicalKeys(ex.Counts, "count", expr.Canonical, add)
+	ex.Counts = canonicalKeys(ex.Counts, "count", expr.CanonicalQuery, add)
 	for _, k := range sortedNames(ex.Counts) {
 		list := ex.Counts[k].List
 		for i := range list {
-			list[i].Where = canonicalKeys(list[i].Where, fmt.Sprintf("count of %s%s where", k, claimText(ex.Counts[k].Multi, i)), expr.CanonicalRelative, add)
+			list[i].Where = canonicalKeys(list[i].Where, fmt.Sprintf("count of %s%s where", k, claimText(ex.Counts[k].Multi, i)), expr.CanonicalRelativeQuery, add)
 		}
 	}
 	return probs

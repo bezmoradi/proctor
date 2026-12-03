@@ -30,10 +30,10 @@ func WorseExit(a, b int) int {
 	return a
 }
 
-func InstanceNotStarted(specs []SpecFile, in model.Instance, why string) *Outcome {
+func InstanceNotStarted(specs []SpecFile, in model.Instance) *Outcome {
 	out := NotStarted(specs, ReasonInstanceNotStarted, nil)
 	for i := range out.Scenarios {
-		out.Scenarios[i].Message = fmt.Sprintf("instance %d (%s) didn't start: %s", in.Index, in.Name, why)
+		out.Scenarios[i].Message = fmt.Sprintf("instance %d (%s) didn't start; the reason is given once, on the instance's line above (instances.runs[].problem in JSON)", in.Index, in.Name)
 	}
 	return out
 }
@@ -42,7 +42,7 @@ func Merge(runID string, parts []Part, want []SpecFile, placed map[string]bool, 
 	out := &Outcome{RunID: runID, Scenarios: []ScenarioResult{}}
 	var targets []string
 	setupCode := 0
-	ready := true
+	ready, checked := true, false
 	for _, p := range parts {
 		o := p.Outcome
 		tag := fmt.Sprintf("instance %d (%s): ", p.Instance.Index, p.Instance.Name)
@@ -59,6 +59,7 @@ func Merge(runID string, parts []Part, want []SpecFile, placed map[string]bool, 
 		if o.Target != "" && !contains(targets, o.Target) {
 			targets = append(targets, o.Target)
 		}
+		checked = checked || o.Readiness != ""
 		if o.Readiness != "" && o.Readiness != "ready" && ready {
 			out.Readiness, ready = tag+o.Readiness, false
 		}
@@ -90,12 +91,46 @@ func Merge(runID string, parts []Part, want []SpecFile, placed map[string]bool, 
 			out.Tables = append(out.Tables, t)
 		}
 	}
-	if ready && len(parts) > 0 {
+	if ready && checked {
 		out.Readiness = "ready"
 	}
 	out.Target = strings.Join(targets, ", ")
-	sort.SliceStable(out.Scenarios, func(i, j int) bool { return order[out.Scenarios[i].Spec] < order[out.Scenarios[j].Spec] })
-	sort.SliceStable(out.Tables, func(i, j int) bool { return order[out.Tables[i].Spec] < order[out.Tables[j].Spec] })
+	pos := map[string]int{}
+	for _, f := range want {
+		if f.Spec == nil {
+			continue
+		}
+		for i, sc := range f.Spec.Scenarios {
+			table := ""
+			if sc.Case != nil {
+				table = sc.Case.Key
+			}
+			pos[resultKey(f.Path, table, sc.ID)] = i
+		}
+	}
+	before := func(specA, specB, keyA, keyB string, inA, inB int) bool {
+		switch {
+		case order[specA] != order[specB]:
+			return order[specA] < order[specB]
+		case placed[specA] && inA != inB:
+			return inA < inB
+		}
+		return pos[keyA] < pos[keyB]
+	}
+	sort.SliceStable(out.Scenarios, func(i, j int) bool {
+		a, b := out.Scenarios[i], out.Scenarios[j]
+		return before(a.Spec, b.Spec, resultKey(a.Spec, a.tableKey, a.ID), resultKey(b.Spec, b.tableKey, b.ID), a.Instance, b.Instance)
+	})
+	firstRow := func(t TableResult) string {
+		if len(t.Rows) == 0 {
+			return ""
+		}
+		return resultKey(t.Spec, t.key, t.Rows[0].Case)
+	}
+	sort.SliceStable(out.Tables, func(i, j int) bool {
+		a, b := out.Tables[i], out.Tables[j]
+		return before(a.Spec, b.Spec, firstRow(a), firstRow(b), a.Instance, b.Instance)
+	})
 	out.checkCoverage(want, placed, parts)
 	out.summarizeOnce()
 	s := &out.Summary

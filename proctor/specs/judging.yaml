@@ -45,7 +45,7 @@ scenarios:
             $.stdout_json.scenarios[0].steps[7].result: FAIL
             $.stdout_json.scenarios[0].steps[7].assertions[1].kind: any
             $.stdout_json.scenarios[0].steps[7].assertions[1].result: FAIL
-            $.stdout_json.scenarios[0].steps[7].assertions[1].message: none of the 2 elements has these values
+            $.stdout_json.scenarios[0].steps[7].assertions[1].message: "none of the 2 elements has these values; element [0] differs at a"
             $.stdout_json.scenarios[0].steps[8].result: FAIL
             $.stdout_json.scenarios[0].steps[8].assertions[1].kind: none
             $.stdout_json.scenarios[0].steps[8].assertions[1].result: FAIL
@@ -326,3 +326,109 @@ scenarios:
             - $.stdout_json.scenarios[0].dirty_since
             - $.stdout_json.scenarios[2].dirty_since
             - $.stdout_json.scenarios[3].dirty_since
+
+  - id: JDG-009
+    name: a failed equal on a list or object names the differing paths, matches says where its pattern stops, length takes bounds, and a cli command gets SIGTERM its grace before its deadline and SIGKILL at it
+    steps:
+      - id: run
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/judging-explain/proctor.yaml, --binding, proctor/environments/selfcheck/judging-explain/environments/local.yaml, --json]
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: failed
+            $.stdout_json.scenarios[0].id: E-001
+            $.stdout_json.scenarios[0].result: FAIL
+            $.stdout_json.scenarios[0].steps[0].assertions[1].target: $.stdout_json.env
+            $.stdout_json.scenarios[0].steps[0].assertions[1].differences: ['$.stdout_json.env.A: expected "2", got "1"', '$.stdout_json.env.B: missing; expected "3"']
+            $.stdout_json.scenarios[0].steps[0].assertions[2].target: $.stdout_json.ports
+            $.stdout_json.scenarios[0].steps[0].assertions[2].differences: ['$.stdout_json.ports[0]: expected "8000:8000", got "127.0.0.1:8000:8000"']
+            $.stdout_json.scenarios[1].id: E-002
+            $.stdout_json.scenarios[1].result: FAIL
+            $.stdout_json.scenarios[1].steps[0].assertions[1].differences: ['the pattern stops matching at line 2, column 8 (byte 14 of 31), after "ports:\n  - 127", at ".0.0.1:8000:8000\n"']
+            $.stdout_json.scenarios[2].id: E-003
+            $.stdout_json.scenarios[2].result: FAIL
+            $.stdout_json.scenarios[2].steps[0].assertions[1].message: expected length 1 to 3, got 0
+            $.stdout_json.scenarios[3].id: E-004
+            $.stdout_json.scenarios[3].result: PASS
+          contains:
+            $.stdout_json.scenarios[3].steps[0].action.summary: got SIGTERM with its process group 1s before the command's timeout of 2s, its grace, and ended within it, exit code 3
+            $.stdout_json.scenarios[3].steps[2].action.summary: got SIGTERM with its process group 500ms before the command's timeout of 2s, its grace, and was killed with it at that limit, still running
+
+  - id: JDG-010
+    name: a filter or a negative index picks one element for every matcher and save, a filter that picks none or several fails, a value claims the element itself, excludes searches a whole value, and a failed any names its closest element
+    steps:
+      - id: run
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/paths-filters/proctor.yaml, --binding, proctor/environments/selfcheck/paths-filters/environments/local.yaml, --json]
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: failed
+            $.stdout_json.scenarios[0].id: P-001
+            $.stdout_json.scenarios[0].result: PASS
+            $.stdout_json.scenarios[0].steps[0].saved: [state]
+            $.stdout_json.scenarios[0].steps[0].assertions[1].target: $.stdout_json.c[-1].state
+            $.stdout_json.scenarios[0].steps[0].assertions[1].at: $.stdout_json.c[2].state
+            $.stdout_json.scenarios[0].steps[0].assertions[2].target: $.stdout_json.c[?@.id=='a'].state
+            $.stdout_json.scenarios[0].steps[0].assertions[2].at: $.stdout_json.c[0].state
+            $.stdout_json.scenarios[0].steps[0].assertions[3].target: $.stdout_json.c[?@.id=='a'].gone
+            $.stdout_json.scenarios[0].steps[0].assertions[3].result: PASS
+            $.stdout_json.scenarios[0].steps[0].assertions[4].message: element [1] is this value
+            $.stdout_json.scenarios[0].steps[0].assertions[4].expected: groups
+            $.stdout_json.scenarios[0].steps[0].assertions[5].kind: none
+            $.stdout_json.scenarios[0].steps[0].assertions[5].result: PASS
+            $.stdout_json.scenarios[0].steps[0].assertions[7].kind: excludes
+            $.stdout_json.scenarios[0].steps[0].assertions[7].result: PASS
+            $.stdout_json.scenarios[0].steps[0].assertions[9].at: $.stdout_json.c[0].state
+            $.stdout_json.scenarios[0].steps[1].result: PASS
+            $.stdout_json.scenarios[0].steps[1].assertions[1].at: $.stdout_json.c[0].id
+            $.stdout_json.scenarios[1].id: P-002
+            $.stdout_json.scenarios[1].steps[0].result: FAIL
+            $.stdout_json.scenarios[1].steps[0].assertions[1].message: "the filter [?@.id=='z'] picks none of the 3 elements of $.stdout_json.c; it must pick exactly one"
+            $.stdout_json.scenarios[1].steps[1].result: FAIL
+            $.stdout_json.scenarios[1].steps[2].result: FAIL
+            $.stdout_json.scenarios[1].steps[2].assertions[1].message: "absent can't be judged: the filter [?@.id=='z'] picks none of the 3 elements of $.stdout_json.c; it must pick exactly one: absent with a filter passes only when the one element the filter picks lacks the rest of the path"
+            $.stdout_json.scenarios[1].steps[3].result: FAIL
+            $.stdout_json.scenarios[1].steps[3].assertions[2].kind: save
+            $.stdout_json.scenarios[1].steps[3].assertions[2].result: FAIL
+            $.stdout_json.scenarios[2].id: P-003
+            $.stdout_json.scenarios[2].steps[0].result: FAIL
+            $.stdout_json.scenarios[2].steps[0].assertions[1].message: "the claimed value is text, and no element of $.stdout_json.objs is text, so the claim can't fail (EXE-11): claim a value of the kind the list holds, or add a claim that some element is text (any, or count with is above 0)"
+            $.stdout_json.scenarios[2].steps[1].assertions[1].message: "none of the 1 elements has these values; the closest, element [0], has 1 of the 2 claimed values and differs at h (a claimed object is compared whole, as equal compares it, so it must have exactly these keys; to claim one of its keys, give that key's path as the claim key, such as h.x)"
+            $.stdout_json.scenarios[2].steps[1].assertions[1].differences: ["$.stdout_json.objs[0].h.y: not expected; got 2"]
+            $.stdout_json.scenarios[2].steps[2].assertions[1].message: $.stdout_json.body.user.token contains the excluded text at byte 4 of 10
+            $.stdout_json.scenarios[2].steps[2].assertions[1].actual: "[redacted]"
+            $.stdout_json.scenarios[2].steps[2].assertions[2].message: $.stdout_json.body.user.n contains the excluded text at byte 1 of 5
+          contains:
+            $.stdout_json.scenarios[1].steps[1].assertions[1].message: "the filter [?@.id=='b'] picks 2 of the 3 elements of $.stdout_json.c, [1], [2]; it must pick exactly one, so filter on a value only one element has"
+            $.stdout_json.scenarios[1].steps[3].assertions[2].message: "nothing to save: the filter [?@.id=='b'] picks 2 of the 3 elements"
+
+  - id: JDG-011
+    name: validation refuses [*], a filter with two comparisons, absent of the element a filter picks, an unsaved value in a filter, present beside excludes, and a filter that requires.features leaves out
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/paths-filters-invalid/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.report.findings[0].rule: EXE-03
+            $.stdout_json.report.findings[0].message: "scenario V-001 steps[0] (star): equal: JSONPath \"$.stdout_json.c[*].state\": [*] isn't supported: to claim something of some, every or no element, use any, none or count on the list; to pick one element, use a filter, such as [?@.id=='x'], or an index, such as [0], or [-1] for the last"
+            $.stdout_json.report.findings[1].rule: EXE-03
+            $.stdout_json.report.findings[1].message: "scenario V-001 steps[1] (two-comparisons): equal: JSONPath \"$.stdout_json.c[?@.a=='x' && @.b=='y'].state\": a filter takes one comparison, not &&; a filter is [?@.name=='value']: @ for the element, the path of one of its values, == and a quoted text, a number, true, false or null"
+            $.stdout_json.report.findings[2].rule: EXE-03
+            $.stdout_json.report.findings[2].message: "scenario V-001 steps[2] (absent-element): absent of $.stdout_json.c[?@.id=='x'] names the element its filter picks, and would pass whenever no element matches; to say that no element has it, write none: { \"$.stdout_json.c\": { \"id\": 'x' } }"
+            $.stdout_json.report.findings[3].rule: EXE-02
+            $.stdout_json.report.findings[4].rule: EXE-03
+            $.stdout_json.report.findings[4].message: "scenario V-001 steps[4] (present-and-excludes): present of $.stdout_json.s repeats what excludes already requires, since excludes fails when the path is missing; drop $.stdout_json.s from present"
+            $.stdout_json.report.findings[5].rule: INT-22
+            $.stdout_json.report.findings[5].message: "proctor/environments/selfcheck/paths-filters-invalid/specs/refused.yaml scenario V-001 step absent-element uses paths.filters, but requires.features doesn't list it; add it, so an older Proctor is refused before it misreads the specifications"
+          absent: ["$.stdout_json.report.findings[6]"]
+          contains: { "$.stdout_json.report.findings[3].message": "{nope} isn't saved by an earlier step of this scenario" }

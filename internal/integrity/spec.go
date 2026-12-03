@@ -3,19 +3,22 @@ package integrity
 import (
 	"encoding/json"
 	"fmt"
+	"math/big"
 	"regexp"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/refs"
 	"proctor/internal/expr"
 	"proctor/internal/model"
 )
 
 const (
-	phaseSetup   = "setup"
-	phaseSteps   = "steps"
-	phaseCleanup = "cleanup"
+	phaseSetup    = "setup"
+	phaseSteps    = "steps"
+	phaseCleanup  = "cleanup"
+	phaseTeardown = "teardown"
 )
 
 var waivable = map[string]bool{"FIX-05": true, "HTTP-09": true, "EXE-09": true}
@@ -23,12 +26,18 @@ var waivable = map[string]bool{"FIX-05": true, "HTTP-09": true, "EXE-09": true}
 const defaultEvery = 500 * time.Millisecond
 
 type stepAt struct {
-	ref     model.StepRef
-	step    *model.Step
-	label   string
-	setup   bool
-	cleanup bool
-	quiet   bool
+	ref      model.StepRef
+	step     *model.Step
+	label    string
+	setup    bool
+	cleanup  bool
+	teardown bool
+	quiet    bool
+	row      bool
+}
+
+func rowStep(sc *model.Scenario) bool {
+	return sc.Case != nil && !sc.Case.Multi
 }
 
 func scenarioWhere(sc *model.Scenario) string {
@@ -38,10 +47,17 @@ func scenarioWhere(sc *model.Scenario) string {
 	return "scenario " + sc.ID
 }
 
+func stepIn(where, id string, row bool) string {
+	if row {
+		return where
+	}
+	return where + " step " + id
+}
+
 func stepsOf(p string, sc *model.Scenario) []stepAt {
 	where := scenarioWhere(sc)
 	quiet := sc.Case != nil && !sc.Case.First
-	out := make([]stepAt, 0, len(sc.Setup)+len(sc.Steps)+len(sc.Cleanup))
+	out := make([]stepAt, 0, len(sc.Setup)+len(sc.Steps)+len(sc.Cleanup)+len(sc.Teardown))
 	for j := range sc.Setup {
 		label := fmt.Sprintf("%s setup[%d]", where, j)
 		if sc.Case != nil {
@@ -55,17 +71,23 @@ func stepsOf(p string, sc *model.Scenario) []stepAt {
 	for j := range sc.Steps {
 		out = append(out, stepAt{
 			ref:  model.StepRef{Spec: p, Scenario: sc.ID, Phase: phaseSteps, Index: j},
-			step: &sc.Steps[j], label: fmt.Sprintf("%s steps[%d]", where, j),
+			step: &sc.Steps[j], label: fmt.Sprintf("%s steps[%d]", where, j), row: rowStep(sc),
 		})
 	}
 	for j := range sc.Cleanup {
 		label := fmt.Sprintf("%s cleanup[%d]", where, j)
-		if sc.Case != nil {
+		if sc.Case != nil && !sc.Case.RowCleanup {
 			label = fmt.Sprintf("table %s cleanup[%d]", sc.Case.Label(), j)
 		}
 		out = append(out, stepAt{
 			ref:  model.StepRef{Spec: p, Scenario: sc.ID, Phase: phaseCleanup, Index: j},
-			step: &sc.Cleanup[j], label: label, cleanup: true, quiet: sc.Case != nil && !sc.Case.FirstRow,
+			step: &sc.Cleanup[j], label: label, cleanup: true, quiet: sc.Case != nil && !sc.Case.FirstRow && !sc.Case.RowCleanup,
+		})
+	}
+	for j := range sc.Teardown {
+		out = append(out, stepAt{
+			ref:  model.StepRef{Spec: p, Scenario: sc.ID, Phase: phaseTeardown, Index: j},
+			step: &sc.Teardown[j], label: fmt.Sprintf("table %s teardown[%d]", sc.Case.Group, j), cleanup: true, teardown: true, quiet: !sc.Case.Last,
 		})
 	}
 	return out
@@ -79,7 +101,13 @@ func (r *Report) validateSpec(sf SpecFile, c *model.Config, seen map[string]stri
 	if len(s.Scenarios) == 0 && len(s.Tables) == 0 {
 		r.add(Violation, "INT-04", p, "the specification defines no scenarios")
 	}
+	for i := range s.Tables {
+		if id := s.Tables[i].ID; id != "" && !idPattern.MatchString(id) {
+			r.add(Invalid, "INT-02", p, "tables[%d]: invalid table id %q; a table id, like a scenario id, is a letter or digit followed by up to 127 letters, digits, '.', '_' or '-'", i, id)
+		}
+	}
 	logTables := map[string]bool{}
+	logRefTables := map[string]bool{}
 	local := map[string]string{}
 	for i := range s.Scenarios {
 		sc := &s.Scenarios[i]
@@ -143,13 +171,21 @@ func (r *Report) validateSpec(sf SpecFile, c *model.Config, seen map[string]stri
 		}
 		for _, at := range stepsOf(p, sc) {
 			r.quietly(at.quiet, func() {
-				r.validateStep(p, at, sc, c, ids, saved, laterRow && !at.setup)
+				r.validateStep(p, at, sc, c, ids, saved, laterRow && !at.setup && !at.teardown || at.teardown && !sc.Case.Last)
 				r.checkHandles(p, at, sc, hs)
 			})
 			for name := range at.step.Save {
 				saved[name] = true
 			}
 		}
+		switch {
+		case sc.Case == nil:
+			r.checkLogRefs(p, where, sc, c, sc.Setup, sc.Steps, sc.Cleanup)
+		case !logRefTables[sc.Case.Key]:
+			logRefTables[sc.Case.Key] = true
+			r.checkLogRefs(p, "table "+sc.Case.Label(), sc, c, sc.Setup)
+		}
+		r.checkMinted(p, sc, c)
 	}
 }
 
@@ -195,8 +231,13 @@ func (r *Report) checkExpectLogs(p, where string, list []model.LogExpectation, c
 		case !contains(levels, strings.ToUpper(e.Level)):
 			r.add(Invalid, "EXE-10", p, "%s: level %s isn't one of app_logs.levels (%s), so no line at it could fail the scenario", at, e.Level, strings.Join(levels, ", "))
 		}
-		if e.Message == "" {
-			r.add(Invalid, "EXE-10", p, "%s: message is required, the exact text of the log line's %s field", at, c.AppLogs.MessageKey())
+		switch {
+		case e.Message.Empty():
+			r.add(Invalid, "EXE-10", p, "%s: message is required, the exact text of the log line's %s field, or a mapping of keys that field's object holds", at, c.AppLogs.MessageKey())
+		case e.Message.Fields != nil && len(e.Message.Fields) == 0:
+			r.add(Invalid, "EXE-10", p, "%s: message is an empty mapping; list the keys the log line's %s object must hold, or give its text", at, c.AppLogs.MessageKey())
+		case e.Message.Fields != nil && c.AppLogs.FormatName() == model.AppLogFormatLogfmt:
+			r.add(Invalid, "EXE-10", p, "%s: message is a mapping, but a logfmt line's %s is text, so no line could match it; give the text", at, c.AppLogs.MessageKey())
 		}
 		if e.Count != nil && *e.Count < 1 {
 			r.add(Invalid, "EXE-10", p, "%s: count must be at least 1, got %d", at, *e.Count)
@@ -205,6 +246,38 @@ func (r *Report) checkExpectLogs(p, where string, list []model.LogExpectation, c
 			r.add(Invalid, "EXE-10", p, "%s: repeats expect_logs[%d] (same level, ignoring case, and message)", at, j)
 		} else {
 			seen[e.Key()] = i
+		}
+	}
+}
+
+func (r *Report) checkLogRefs(p, where string, sc *model.Scenario, c *model.Config, parts ...[]model.Step) {
+	saved, secret := map[string]bool{}, map[string]bool{}
+	for _, part := range parts {
+		for _, st := range part {
+			for name, from := range st.Save {
+				saved[name] = true
+				secret[name] = secret[name] || from.Secret
+			}
+		}
+	}
+	for i, e := range sc.ExpectLogs {
+		at := fmt.Sprintf("%s: expect_logs[%d] message", where, i)
+		names, err := references(e.Message.Value())
+		if err != nil {
+			r.add(Invalid, "EXE-02", p, "%s: %v", at, err)
+			continue
+		}
+		for _, name := range names {
+			switch {
+			case sc.Case != nil && strings.HasPrefix(name, "row."):
+				r.add(Invalid, "TBL-05", p, "%s: ${%s}: expect_logs is checked once against the whole table's log, not one row's, so it can't use ${row...}", at, name)
+			case sc.Case != nil && expr.VarName(name) && !saved[name]:
+				r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't saved by the table's setup; expect_logs is checked once for the whole table, so it can use only what the setup saves", at, name)
+			case secret[name]:
+				r.add(Invalid, "EXE-10", p, "%s: ${%s} is saved with secret: true, and a log line that holds a secret fails the scenario (secret_in_app_log) whatever expect_logs lists", at, name)
+			default:
+				r.checkRefAt(p, at, name, saved, c, sc, placeOther)
+			}
 		}
 	}
 }
@@ -220,8 +293,8 @@ func (r *Report) validateStep(p string, at stepAt, sc *model.Scenario, c *model.
 	ids[st.ID] = true
 	where = fmt.Sprintf("%s (%s)", where, st.ID)
 	if at.cleanup {
-		r.checkCleanupStep(p, where, st, sc.Case != nil)
-		r.checkUnlessPassed(p, where, st, sc)
+		r.checkCleanupStep(p, where, st)
+		r.checkUnlessPassed(p, where, st, sc, at.teardown)
 	} else {
 		if st.HasUnlessPassed() {
 			r.add(Invalid, "EXE-14", p, "%s: unless_passed is only for cleanup steps; it makes a cleanup step run only when the step it names didn't pass", where)
@@ -261,29 +334,55 @@ func (r *Report) validateStep(p string, at stepAt, sc *model.Scenario, c *model.
 	if !tableChecked {
 		r.checkTimeout(p, where, st, c)
 	}
-	var values []any
+	var values, negative []any
 	for _, ex := range st.Expects() {
 		r.checkExpect(p, where, ex)
-		values = append(values, expectValues(ex)...)
-	}
-	for _, v := range values {
-		names, err := references(v)
-		if err != nil {
-			r.add(Invalid, "EXE-02", p, "%s: expect: %v", where, err)
-			continue
+		other, neg := splitExpectValues(ex)
+		values = append(values, other...)
+		negative = append(negative, neg...)
+		for _, k := range expectKeys(ex) {
+			if q, err := expr.ParseQuery(k); err == nil {
+				for _, t := range q.FilterTexts() {
+					values = append(values, t)
+				}
+			}
 		}
-		for _, n := range names {
-			r.checkRef(p, where+": expect", n, saved, c, sc, false)
+	}
+	for _, part := range []struct {
+		values []any
+		place  refPlace
+	}{{values, placeOther}, {negative, placeNegative}} {
+		for _, v := range part.values {
+			names, err := references(v)
+			if err != nil {
+				r.add(Invalid, "EXE-02", p, "%s: expect: %v", where, err)
+				continue
+			}
+			for _, n := range names {
+				r.checkRefAt(p, where+": expect", n, saved, c, sc, part.place)
+			}
 		}
 	}
+	r.checkSignatures(p, where, st.With)
 	for _, name := range sortedKeys(st.Save) {
 		if !expr.VarName(name) {
 			r.add(Invalid, "EXE-02", p, "%s: save name %q must be a letter or _ followed by letters, digits or _", where, name)
 		} else if saved[name] {
 			r.add(Invalid, "EXE-02", p, "%s: %q is already saved by an earlier step", where, name)
 		}
-		if _, err := expr.ParsePath(st.Save[name].From); err != nil {
+		if q, err := expr.ParseQuery(st.Save[name].From); err != nil {
 			r.add(Invalid, "EXE-02", p, "%s: save %s: %v", where, name, err)
+		} else {
+			for _, t := range q.FilterTexts() {
+				names, err := refs.Names(t)
+				if err != nil {
+					r.add(Invalid, "EXE-02", p, "%s: save %s: %v", where, name, err)
+					continue
+				}
+				for _, n := range names {
+					r.checkRef(p, where+": save "+name, n, saved, c, sc, false)
+				}
+			}
 		}
 		if c := st.Save[name].Capture; c != "" {
 			if _, err := model.CapturePattern(c); err != nil {
@@ -308,8 +407,8 @@ func (r *Report) validateStep(p string, at stepAt, sc *model.Scenario, c *model.
 		}
 		named := map[string]bool{}
 		switch {
-		case sc.Case == nil || at.setup:
-			r.add(Invalid, rule, p, "%s: the %s waiver names rows, which only a table's step has; write the reason alone", where, rule)
+		case sc.Case == nil || at.setup || at.teardown:
+			r.add(Invalid, rule, p, "%s: the %s waiver names rows, which only a table's row steps and cleanup have; write the reason alone", where, rule)
 		case len(w.Rows) == 0:
 			r.add(Invalid, rule, p, "%s: the %s waiver's rows is empty; name the rows it covers, or write the reason alone if it covers every row", where, rule)
 		default:
@@ -343,7 +442,12 @@ func (r *Report) checkHandles(p string, at stepAt, sc *model.Scenario, hs handle
 	if st.As != "" && st.On != "" {
 		r.add(Invalid, "HND-04", p, "%s: a step can't have both as and on; it either opens a handle or uses one", where)
 	}
-	if sc.Case != nil {
+	switch {
+	case at.teardown:
+		r.add(Invalid, "HND-08", p, "%s: teardown can't open or use handles; it runs once, after the table's last row, when every row's handles are closed", where)
+	case sc.Case != nil && sc.Case.Multi && at.setup:
+		r.add(Invalid, "HND-08", p, "%s: a table's setup can't open or use handles; it runs once, before the first row, and each row's handles are its own", where)
+	case sc.Case != nil && !sc.Case.Multi:
 		r.add(Invalid, "HND-08", p, "%s: a table's setup and cleanup can't open or use handles, because the table's cases can't use them", where)
 	}
 	if st.On != "" {
@@ -393,13 +497,22 @@ func (r *Report) checkIdentity(p, where string, at stepAt, c *model.Config) {
 	}
 }
 
-func (r *Report) checkUnlessPassed(p, where string, st *model.Step, sc *model.Scenario) {
+func (r *Report) checkUnlessPassed(p, where string, st *model.Step, sc *model.Scenario, teardown bool) {
 	if !st.HasUnlessPassed() {
 		return
 	}
 	name := st.UnlessPassedName()
 	if strings.TrimSpace(name) == "" {
 		r.add(Invalid, "EXE-14", p, "%s: unless_passed must name a step, as text", where)
+		return
+	}
+	if teardown {
+		for _, other := range sc.Setup {
+			if other.ID == name {
+				return
+			}
+		}
+		r.add(Invalid, "EXE-14", p, "%s: unless_passed %q names no setup step of the table; teardown runs once, after the table's last row, so it can depend only on a setup step", where, name)
 		return
 	}
 	for _, list := range [][]model.Step{sc.Setup, sc.Steps} {
@@ -409,20 +522,29 @@ func (r *Report) checkUnlessPassed(p, where string, st *model.Step, sc *model.Sc
 			}
 		}
 	}
-	for _, other := range sc.Cleanup {
-		if other.ID == name {
-			r.add(Invalid, "EXE-14", p, "%s: unless_passed %q names a cleanup step; it must name a setup or verification step, whose result is known when cleanup starts", where, name)
-			return
+	for _, part := range []struct {
+		phase string
+		steps []model.Step
+	}{{"cleanup", sc.Cleanup}, {"teardown", sc.Teardown}} {
+		for _, other := range part.steps {
+			if other.ID == name {
+				r.add(Invalid, "EXE-14", p, "%s: unless_passed %q names a %s step; it must name a setup or verification step, whose result is known when cleanup starts", where, name, part.phase)
+				return
+			}
 		}
 	}
-	if sc.Case != nil {
+	switch {
+	case sc.Case != nil && sc.Case.Multi:
+		r.add(Invalid, "EXE-14", p, "%s: unless_passed %q names no setup step of the table and none of the row's steps", where, name)
+		return
+	case sc.Case != nil:
 		r.add(Invalid, "EXE-14", p, "%s: unless_passed %q names no setup step of the table; name one of them, or case for the row's own step", where, name)
 		return
 	}
 	r.add(Invalid, "EXE-14", p, "%s: unless_passed %q names no setup or verification step of the scenario", where, name)
 }
 
-func (r *Report) checkCleanupStep(p, where string, st *model.Step, table bool) {
+func (r *Report) checkCleanupStep(p, where string, st *model.Step) {
 	if st.Consistently != nil || st.Never != nil {
 		r.add(Invalid, "EXE-14", p, "%s: consistently and never can't be used in cleanup; they check that something holds, which belongs in steps, and cleanup only frees what the scenario made (eventually may wait there for that)", where)
 	}
@@ -437,33 +559,20 @@ func (r *Report) checkCleanupStep(p, where string, st *model.Step, table bool) {
 	}
 	r.checkRetry(p, where, st)
 	r.checkOneOf(p, where, st)
-	vals := []any{st.With}
-	for _, ex := range st.Expects() {
-		vals = append(vals, expectValues(ex)...)
-	}
-	seen := map[string]bool{}
-	for _, v := range vals {
-		names, err := references(v)
-		if err != nil {
-			continue
-		}
-		for _, n := range names {
-			if table && strings.HasPrefix(n, "row.") && !seen[n] {
-				seen[n] = true
-				r.add(Invalid, "TBL-05", p, "%s: ${%s} can't be used in cleanup, which is written once for the scenario or table and isn't filled in per row", where, n)
-			}
-		}
-	}
 }
 
-func CleanupNeedsGuard(sc *model.Scenario, i int, in model.StepInfo, known bool) bool {
+func CleanupNeedsGuard(sc *model.Scenario, phase string, i int, in model.StepInfo, known bool) bool {
 	if !known {
 		return true
 	}
 	if in.Kind != kindAct || !in.Destructive {
 		return false
 	}
-	if waived(stepAt{ref: model.StepRef{Scenario: sc.ID, Phase: phaseCleanup, Index: i}, step: &sc.Cleanup[i]}, "EXE-09") {
+	st := &sc.Cleanup
+	if phase == phaseTeardown {
+		st = &sc.Teardown
+	}
+	if waived(stepAt{ref: model.StepRef{Scenario: sc.ID, Phase: phase, Index: i}, step: &(*st)[i]}, "EXE-09") {
 		return false
 	}
 	saved := map[string]bool{}
@@ -494,6 +603,27 @@ func (r *Report) checkTimeout(p, where string, st *model.Step, c *model.Config) 
 		}
 		r.add(Invalid, "TIME-13", p, "%s: timeout is %s, longer than time_limits.max_call (%s%s); raise max_call in proctor.yaml, where review sees it, or shorten the timeout", where, d, r.limits.maxCall, note)
 	}
+}
+
+func (r *Report) checkDriverTimeout(p, where string, st *model.Step, in model.StepInfo, c *model.Config) {
+	if in.Timeout <= 0 {
+		return
+	}
+	if st.Timeout != "" {
+		if d, err := parseDuration(st.Timeout); err == nil && d > in.Timeout {
+			r.add(Invalid, "TIME-13", p, "%s: timeout is %s, longer than %s (%s), at which the driver stops the call anyway; shorten the step's timeout, or raise that one in proctor.yaml", where, d, in.TimeoutFrom, in.Timeout)
+		}
+		return
+	}
+	limit, err := c.TimeLimits.MaxCallLimit()
+	if err != nil || in.Timeout <= limit {
+		return
+	}
+	note := ""
+	if c.TimeLimits == nil || c.TimeLimits.MaxCall == "" {
+		note = ", the default when proctor.yaml doesn't set it"
+	}
+	r.add(Invalid, "TIME-13", p, "%s: the step sets no timeout, so its deadline is %s (%s), longer than time_limits.max_call (%s%s); raise max_call in proctor.yaml, where review sees it, or shorten that timeout", where, in.TimeoutFrom, in.Timeout, limit, note)
 }
 
 func (r *Report) checkTime(p, where string, st *model.Step, laterRow bool) {
@@ -577,7 +707,7 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 	}
 	in := map[string][]string{}
 	note := func(matcher, k string) {
-		if _, err := expr.ParsePath(k); err != nil {
+		if _, err := expr.ParseQuery(k); err != nil {
 			r.add(Invalid, "EXE-03", p, "%s: %s: %v", where, matcher, err)
 		}
 		in[k] = append(in[k], matcher)
@@ -590,8 +720,50 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 	}
 	for _, k := range sortedKeys(ex.Contains) {
 		note("contains", k)
-		if _, isText := ex.Contains[k].(string); !isText {
-			r.add(Invalid, "EXE-03", p, "%s: contains: the expected text for %s must be text", where, k)
+		texts, multi, ok := model.TextList(ex.Contains[k])
+		switch {
+		case !ok:
+			r.add(Invalid, "EXE-03", p, "%s: contains: the expected text for %s must be text or a list of texts", where, k)
+			continue
+		case multi && len(texts) == 0:
+			r.add(Invalid, "EXE-03", p, "%s: contains of %s lists no texts", where, k)
+		}
+		seen := map[string]bool{}
+		for _, t := range texts {
+			switch {
+			case t == "":
+				r.add(Invalid, "EXE-03", p, "%s: contains of %s has an empty text, which every text contains, so it checks nothing", where, k)
+			case seen[t]:
+				r.add(Invalid, "EXE-03", p, "%s: contains of %s lists %q twice", where, k, t)
+			}
+			seen[t] = true
+		}
+	}
+	for _, b := range []struct {
+		name   string
+		bounds map[string]any
+	}{{"at_least", ex.AtLeast}, {"at_most", ex.AtMost}} {
+		for _, k := range sortedKeys(b.bounds) {
+			note(b.name, k)
+			r.checkBound(p, where, b.name+" of "+k, b.bounds[k])
+		}
+	}
+	for _, k := range sortedKeys(ex.AtLeast) {
+		least, isLeast := boundNumber(ex.AtLeast[k])
+		if most, isMost := boundNumber(ex.AtMost[k]); isLeast && isMost && least.Cmp(most) > 0 {
+			r.add(Invalid, "EXE-03", p, "%s: at_least of %s is %s, above its at_most %s, so the step can never pass", where, k, expr.ToText(ex.AtLeast[k]), expr.ToText(ex.AtMost[k]))
+		}
+	}
+	for _, k := range sortedKeys(ex.Equal) {
+		want, isNumber := boundNumber(ex.Equal[k])
+		if !isNumber {
+			continue
+		}
+		if least, ok := boundNumber(ex.AtLeast[k]); ok && want.Cmp(least) < 0 {
+			r.add(Invalid, "EXE-03", p, "%s: equal of %s is %s, below its at_least %s, so the step can never pass", where, k, expr.ToText(ex.Equal[k]), expr.ToText(ex.AtLeast[k]))
+		}
+		if most, ok := boundNumber(ex.AtMost[k]); ok && want.Cmp(most) > 0 {
+			r.add(Invalid, "EXE-03", p, "%s: equal of %s is %s, above its at_most %s, so the step can never pass", where, k, expr.ToText(ex.Equal[k]), expr.ToText(ex.AtMost[k]))
 		}
 	}
 	for _, k := range sortedKeys(ex.Matches) {
@@ -607,7 +779,7 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 	}
 	for _, k := range sortedKeys(ex.Excludes) {
 		note("excludes", k)
-		texts, multi, ok := model.ExcludedTexts(ex.Excludes[k])
+		texts, multi, ok := model.TextList(ex.Excludes[k])
 		switch {
 		case !ok:
 			r.add(Invalid, "EXE-12", p, "%s: excludes: the text for %s must be text or a list of texts", where, k)
@@ -640,11 +812,20 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 			if contains(in[k], list.name) {
 				r.add(Invalid, "EXE-03", p, "%s: %s lists %s twice", where, list.name, k)
 			} else if list.name == "present" {
-				for _, m := range []string{"equal", "contains", "matches", "excludes", "differs"} {
+				for _, m := range []string{"equal", "contains", "matches", "excludes", "differs", "at_least", "at_most"} {
 					if contains(in[k], m) {
-						r.add(Invalid, "EXE-03", p, "%s: %s is asserted by both %s and present", where, k, m)
+						r.add(Invalid, "EXE-03", p, "%s: present of %s repeats what %s already requires, since %s fails when the path is missing; drop %s from present", where, k, m, m, k)
 						break
 					}
+				}
+			}
+			if q, err := expr.ParseQuery(k); err == nil && list.name == "absent" {
+				if of, key, value, last := q.ElementFilter(); last {
+					claim := fmt.Sprintf("{ %q: %s }", key, value)
+					if key == model.ElementKey {
+						claim = value
+					}
+					r.add(Invalid, "EXE-03", p, "%s: absent of %s names the element its filter picks, and would pass whenever no element matches; to say that no element has it, write none: { %q: %s }", where, k, of, claim)
 				}
 			}
 			note(list.name, k)
@@ -662,7 +843,7 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 	}
 	for _, k := range sortedKeys(ex.Length) {
 		note("length", k)
-		r.checkWhole(p, where, "length of "+k, ex.Length[k])
+		r.checkLength(p, where, k, ex.Length[k])
 	}
 	for _, k := range sortedKeys(ex.Unordered) {
 		note("unordered", k)
@@ -690,7 +871,7 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 				for _, sub := range sortedKeys(claim) {
 					if strings.TrimSpace(sub) == "" {
 						r.add(Invalid, "EXE-03", p, "%s: %s has an empty field name", where, of)
-					} else if _, err := expr.ParseRelative(sub); err != nil {
+					} else if _, err := expr.ParseRelativeQuery(sub); err != nil {
 						r.add(Invalid, "EXE-03", p, "%s: %s: claim key %s: %v", where, of, sub, err)
 					}
 					if err := checkJSONValue(claim[sub]); err != nil {
@@ -732,7 +913,7 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 			for _, sub := range sortedKeys(cm.Where) {
 				if strings.TrimSpace(sub) == "" {
 					r.add(Invalid, "EXE-03", p, "%s: %s has an empty field name in where", where, of)
-				} else if _, err := expr.ParseRelative(sub); err != nil {
+				} else if _, err := expr.ParseRelativeQuery(sub); err != nil {
 					r.add(Invalid, "EXE-03", p, "%s: %s: where key %s: %v", where, of, sub, err)
 				}
 				if err := checkJSONValue(cm.Where[sub]); err != nil {
@@ -761,7 +942,7 @@ func (r *Report) checkWhole(p, where, what string, v any) {
 			r.add(Invalid, "EXE-03", p, "%s: %s can't be negative", where, what)
 		}
 	case string:
-		if names, err := references(n); err != nil || len(names) != 1 || n != "${"+names[0]+"}" {
+		if _, whole := refs.Whole(n); !whole {
 			r.add(Invalid, "EXE-03", p, "%s: %s must be an integer or one ${name} reference", where, what)
 		}
 	default:
@@ -769,13 +950,94 @@ func (r *Report) checkWhole(p, where, what string, v any) {
 	}
 }
 
-func expectValues(ex *model.Expect) []any {
+func (r *Report) checkLength(p, where, k string, v any) {
+	bounds, isBounds := v.(map[string]any)
+	if !isBounds {
+		r.checkWhole(p, where, "length of "+k, v)
+		return
+	}
+	if len(bounds) == 0 {
+		r.add(Invalid, "EXE-03", p, "%s: length of %s gives neither %s nor %s; give a whole number, or one or both bounds", where, k, model.LengthAtLeast, model.LengthAtMost)
+	}
+	for _, b := range sortedKeys(bounds) {
+		if b != model.LengthAtLeast && b != model.LengthAtMost {
+			r.add(Invalid, "EXE-03", p, "%s: length of %s has an unknown key %s; a length is a whole number, or %s and %s", where, k, b, model.LengthAtLeast, model.LengthAtMost)
+			continue
+		}
+		r.checkWhole(p, where, "length of "+k+" "+b, bounds[b])
+	}
+	least, hasLeast := bounds[model.LengthAtLeast].(int)
+	most, hasMost := bounds[model.LengthAtMost].(int)
+	switch {
+	case hasLeast && hasMost && least > most:
+		r.add(Invalid, "EXE-03", p, "%s: length of %s has %s %d above its %s %d, so the step can never pass", where, k, model.LengthAtLeast, least, model.LengthAtMost, most)
+	case hasLeast && least == 0 && len(bounds) == 1:
+		r.add(Invalid, "EXE-03", p, "%s: length of %s has %s 0, which every list meets, so it checks only that the value is a list; give a bound above 0, or add %s", where, k, model.LengthAtLeast, model.LengthAtMost)
+	}
+}
+
+func (r *Report) checkBound(p, where, what string, v any) {
+	if s, isText := v.(string); isText {
+		if name, whole := refs.Whole(s); whole && expr.VarName(name) {
+			return
+		}
+	} else if _, isNumber := boundNumber(v); isNumber {
+		return
+	}
+	r.add(Invalid, "EXE-03", p, "%s: %s must be a number or one ${name} reference to a saved number, not %s", where, what, describeBound(v))
+}
+
+func boundNumber(v any) (*big.Rat, bool) {
+	switch v.(type) {
+	case int, int64, uint64, float64:
+		return expr.Number(v)
+	}
+	return nil, false
+}
+
+func describeBound(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return "nothing"
+	case string:
+		return fmt.Sprintf("the text %q", x)
+	case bool:
+		return fmt.Sprintf("%t", x)
+	case []any:
+		return "a list"
+	case map[string]any:
+		return "a mapping"
+	}
+	return expr.ToText(v)
+}
+
+func expectKeys(ex *model.Expect) []string {
 	if ex == nil {
 		return nil
 	}
-	var out []any
+	out := append(append([]string(nil), ex.Present...), ex.Absent...)
+	for _, m := range []map[string]any{ex.Equal, ex.Contains, ex.Matches, ex.Excludes, ex.Differs, ex.AtLeast, ex.AtMost, ex.Length} {
+		out = append(out, sortedKeys(m)...)
+	}
+	out = append(out, sortedKeys(ex.Keys)...)
+	out = append(out, sortedKeys(ex.Unordered)...)
+	out = append(out, sortedKeys(ex.Any)...)
+	out = append(out, sortedKeys(ex.None)...)
+	out = append(out, sortedKeys(ex.Counts)...)
+	return out
+}
+
+func splitExpectValues(ex *model.Expect) (out, negative []any) {
+	if ex == nil {
+		return nil, nil
+	}
 	for _, k := range sortedKeys(ex.Equal) {
 		out = append(out, ex.Equal[k])
+	}
+	for _, m := range []map[string]any{ex.Matches, ex.AtLeast, ex.AtMost} {
+		for _, k := range sortedKeys(m) {
+			out = append(out, m[k])
+		}
 	}
 	for _, k := range sortedKeys(ex.Length) {
 		out = append(out, ex.Length[k])
@@ -799,45 +1061,12 @@ func expectValues(ex *model.Expect) []any {
 		}
 	}
 	for _, k := range sortedKeys(ex.Excludes) {
-		out = append(out, ex.Excludes[k])
+		negative = append(negative, ex.Excludes[k])
 	}
 	for _, k := range sortedKeys(ex.Differs) {
-		out = append(out, ex.Differs[k])
+		negative = append(negative, ex.Differs[k])
 	}
-	return out
-}
-
-func assertedValues(ex *model.Expect) []any {
-	if ex == nil {
-		return nil
-	}
-	var out []any
-	for _, k := range sortedKeys(ex.Equal) {
-		out = append(out, ex.Equal[k])
-	}
-	for _, k := range sortedKeys(ex.Unordered) {
-		out = append(out, ex.Unordered[k])
-	}
-	for _, m := range []map[string]model.Claims[map[string]any]{ex.Any, ex.None} {
-		for _, k := range sortedKeys(m) {
-			for _, claim := range m[k].All() {
-				for _, sub := range sortedKeys(claim) {
-					out = append(out, claim[sub])
-				}
-			}
-		}
-	}
-	for _, k := range sortedKeys(ex.Contains) {
-		out = append(out, ex.Contains[k])
-	}
-	for _, k := range sortedKeys(ex.Counts) {
-		for _, cm := range ex.Counts[k].All() {
-			for _, sub := range sortedKeys(cm.Where) {
-				out = append(out, cm.Where[sub])
-			}
-		}
-	}
-	return out
+	return out, negative
 }
 
 func claimLabel(multi bool, i int) string {
@@ -865,20 +1094,13 @@ func canonicalJSON(v any) string {
 	return string(b)
 }
 
-var refPattern = regexp.MustCompile(`\$\{([^}]*)\}`)
-
 func references(v any) ([]string, error) {
 	var out []string
 	var walk func(any) error
 	text := func(s string) error {
-		ms := refPattern.FindAllStringSubmatch(s, -1)
-		if strings.Count(s, "${") != len(ms) {
-			return fmt.Errorf("unclosed ${ in %q", s)
-		}
-		for _, m := range ms {
-			out = append(out, m[1])
-		}
-		return nil
+		names, err := refs.Names(s)
+		out = append(out, names...)
+		return err
 	}
 	walk = func(v any) error {
 		switch t := v.(type) {
@@ -906,10 +1128,48 @@ func references(v any) ([]string, error) {
 	return out, err
 }
 
+type refPlace int
+
+const (
+	placeOther refPlace = iota
+	placeWith
+	placeNegative
+)
+
 func (r *Report) checkRef(p, where, name string, saved map[string]bool, c *model.Config, sc *model.Scenario, inWith bool) {
+	place := placeOther
+	if inWith {
+		place = placeWith
+	}
+	r.checkRefAt(p, where, name, saved, c, sc, place)
+}
+
+func (r *Report) checkRefAt(p, where, name string, saved map[string]bool, c *model.Config, sc *model.Scenario, place refPlace) {
+	inWith := place == placeWith
 	switch {
 	case name == expr.RunID:
 	case expr.IsInstance(name):
+	case expr.IsTime(name):
+		if _, err := expr.ParseTime(name); err != nil {
+			r.add(Invalid, "EXE-02", p, "%s: %v", where, err)
+		}
+	case expr.IsHMAC(name):
+		h, err := expr.ParseHMAC(name)
+		switch {
+		case err != nil:
+			r.add(Invalid, "EXE-02", p, "%s: %v", where, err)
+			return
+		case !inWith:
+			r.add(Invalid, "EXE-02", p, "%s: ${%s} may be used only in with, where it signs what the step sends", where, name)
+			return
+		case !contains(c.Secrets, h.Secret):
+			r.add(Invalid, "AUTH-07", p, "%s: ${%s}: secret %q is not declared in proctor.yaml", where, name, h.Secret)
+		}
+		for _, part := range h.Parts {
+			if part.Ref != "" {
+				r.checkRefAt(p, where, part.Ref, saved, c, sc, placeOther)
+			}
+		}
 	case expr.VarName(name):
 		if !saved[name] {
 			r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't saved by an earlier step of this scenario", where, name)
@@ -920,11 +1180,13 @@ func (r *Report) checkRef(p, where, name string, saved map[string]bool, c *model
 		}
 	case expr.IsSecret(name):
 		switch {
-		case !inWith:
-			r.add(Invalid, "AUTH-07", p, "%s: ${%s} may be used only in with", where, name)
+		case place == placeOther:
+			r.add(Invalid, "AUTH-07", p, "%s: ${%s} may be used only in with, at an argument its driver takes a secret in, as the key of ${hmac...}, and in excludes and differs, which check that a value doesn't hold it or isn't it", where, name)
 		case !contains(c.Secrets, expr.SecretName(name)):
 			r.add(Invalid, "AUTH-07", p, "%s: secret %q is not declared in proctor.yaml", where, expr.SecretName(name))
 		}
+	case strings.HasPrefix(name, "instance."):
+		r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't an instance reference; a step, an expectation or an invariant can use ${%s}, ${%s} and ${%s}", where, name, expr.InstanceName, expr.InstanceIndex, expr.InstanceDir)
 	case strings.HasPrefix(name, "row."):
 		col := strings.TrimPrefix(name, "row.")
 		if sc.Case == nil {
@@ -935,11 +1197,13 @@ func (r *Report) checkRef(p, where, name string, saved map[string]bool, c *model
 	default:
 		ident, value, ok := identityRef(name)
 		if !ok {
-			r.add(Invalid, "EXE-02", p, "%s: unsupported reference ${%s}: supported are ${run.id}, ${instance.index}, ${instance.name}, ${fill(N)}, ${secret.<name>}, ${<identity>.<value>} and ${name} for values saved by earlier steps", where, name)
+			r.add(Invalid, "EXE-02", p, "%s: unsupported reference ${%s}: supported are ${run.id}, ${instance.index}, ${instance.name}, ${instance.dir}, ${fill(N)}, ${secret.<name>}, ${time.now}, ${time.today}, ${hmac.sha256(...)}, ${<identity>.<value>} and ${name} for values saved by earlier steps", where, name)
 			return
 		}
-		if _, declared := c.Identities[ident]; !declared || reservedNames[ident] {
+		if id, declared := c.Identities[ident]; !declared || reservedNames[ident] {
 			r.add(Invalid, "EXE-02", p, "%s: ${%s} names identity %q, which proctor.yaml doesn't declare", where, name, ident)
+		} else if id.Minted {
+			r.add(Invalid, mintedRule, p, "%s: ${%s}: identity %q is minted, so the binding gives it no values; save the value you need from the answer of the step that obtains its credential", where, name, ident)
 		} else if !expr.VarName(value) {
 			r.add(Invalid, "EXE-02", p, "%s: ${%s}: %q isn't a valid identity value name", where, name, value)
 		}
@@ -1036,7 +1300,7 @@ func scalarText(v any) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	return refPattern.ReplaceAllString(string(b), "{}"), true
+	return refs.Mask(string(b), "{}"), true
 }
 
 func checkJSONValue(v any) error {

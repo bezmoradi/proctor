@@ -4,12 +4,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/bezmoradi/proctor/protocol/refs"
+	"proctor/internal/expr"
 	"proctor/internal/model"
 )
 
@@ -84,175 +87,716 @@ func compareVersions(a, b []string) int {
 	return 0
 }
 
-func (r *Report) checkUsedFeatures(c *model.Config) {
-	if c.Requires == nil || len(c.Requires.Features) == 0 {
-		return
+func listedFeatures(c *model.Config) map[string]bool {
+	if c == nil || c.Requires == nil || len(c.Requires.Features) == 0 {
+		return nil
 	}
 	listed := map[string]bool{}
 	for _, f := range c.Requires.Features {
 		listed[f] = true
 	}
-	used := usedFeatures(c, r.ConfigPath, r.Specs, r.Manifest)
+	return listed
+}
+
+var capitalMutantID = regexp.MustCompile(`^[A-Z][A-Z0-9]*-[0-9]+$`)
+
+func (r *Report) checkUsedFeatures(c *model.Config) {
+	if listed := listedFeatures(c); listed != nil {
+		used := usedFeatures(c, r.ConfigPath, r.Specs, r.Manifest)
+		if d := r.Dimensions; d != nil {
+			for _, name := range sortedKeys(d.Sets) {
+				if _, ok := used["tables.covers_modes"]; !ok && d.Sets[name].Mode != "" {
+					used["tables.covers_modes"] = fmt.Sprintf("%s set %s", r.DimensionsPath, name)
+				}
+			}
+		}
+		for _, mu := range r.Mutants {
+			if _, ok := used["mutants.id_form"]; !ok && model.ID.MatchString(mu.ID) && !capitalMutantID.MatchString(mu.ID) {
+				used["mutants.id_form"] = fmt.Sprintf("%s mutant %s", r.MutantsPath, mu.ID)
+			}
+		}
+		r.refuseUnlisted(listed, used)
+	}
+}
+
+func (r *Report) refuseUnlisted(listed map[string]bool, used map[string]string) {
 	names := make([]string, 0, len(used))
 	for f := range used {
 		names = append(names, f)
 	}
 	sort.Strings(names)
+	if r.featuresUsed == nil {
+		r.featuresUsed = map[string]bool{}
+	}
+	missing := r.RequiresFeatures != nil
 	for _, f := range names {
+		r.featuresUsed[f] = true
 		if !listed[f] {
+			missing = true
 			r.add(Invalid, requiresRule, r.ConfigPath, "%s uses %s, but requires.features doesn't list it; add it, so an older Proctor is refused before it misreads the specifications", used[f], f)
 		}
 	}
+	if missing {
+		all := map[string]bool{}
+		for f := range listed {
+			all[f] = true
+		}
+		for f := range r.featuresUsed {
+			all[f] = true
+		}
+		r.RequiresFeatures = sortedKeys(all)
+	}
 }
 
+type featureUses struct {
+	c    *model.Config
+	used map[string]string
+}
+
+func (u *featureUses) note(feature, where string) {
+	if _, ok := u.used[feature]; !ok {
+		u.used[feature] = where
+	}
+}
+
+var (
+	httpWithFeatures = map[string]string{
+		"body_base64":   "http.body_base64",
+		"body_file":     "http.body_file",
+		"body_fill":     "http.body_fill",
+		"trace":         "http.trace",
+		"timing":        "http.timing",
+		"replay_cookie": "http.replay_cookie",
+	}
+	factFieldFeatures = map[string]map[string]string{
+		"http": {
+			"set_cookies":    "http.set_cookies",
+			"body_truncated": "http.body_truncated",
+			"trace_id":       "http.trace",
+			"duration_ms":    "http.timing",
+		},
+		"cli": {
+			"overflow":        "cli.overflow",
+			"overflow_reason": "cli.overflow",
+			"killed":          "cli.grace",
+		},
+		"browser": {
+			"wait_for_met": "browser.wait_for_met",
+		},
+		"mcp": {
+			"headers": "mcp.headers",
+		},
+	}
+	opFeatures = map[string]string{
+		"cli.output":      "cli.processes",
+		"cli.signal":      "cli.processes",
+		"cli.start":       "cli.processes",
+		"cli.stdin":       "cli.processes",
+		"dynamodb.delete": "dynamodb.delete",
+		"dynamodb.update": "dynamodb.update",
+		"http.open":       "http.stream",
+		"http.frames":     "http.stream",
+		"redis.messages":  "redis.pubsub",
+		"redis.subscribe": "redis.pubsub",
+		"stub.fail":       "stub.fail",
+		"stub.received":   "stub.received",
+	}
+	policyFeatures = map[string]map[string]string{
+		"http":    {"reads": "http.reads", "shows": "http.shows", "destructive": "http.destructive"},
+		"browser": {"origins": "browser.origins"},
+		"redis":   {"channels": "redis.pubsub"},
+		"sqs":     {"peek_hold": "sqs.peek_hold"},
+	}
+)
+
 func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Manifest) map[string]string {
-	used := map[string]string{}
-	note := func(feature, where string) {
-		if _, ok := used[feature]; !ok {
-			used[feature] = where
-		}
-	}
-	if e := c.Environment; e != nil {
-		note("environment", cfg+" environment")
-		if e.Prepare != "" {
-			note("environment.prepare", cfg+" environment.prepare")
-		}
-		if e.ParallelSafe {
-			note("run.instances", cfg+" environment.parallel_safe")
-		}
-	}
+	u := &featureUses{c: c, used: map[string]string{}}
+	u.config(cfg)
 	if man != nil {
 		for _, e := range man.Specifications {
 			if e.Group != "" {
-				note("manifest.groups", "the manifest's "+e.ID)
+				u.note("manifest.groups", "the manifest's "+e.ID)
 			}
 			if e.Place != "" {
-				note("manifest.place", "the manifest's "+e.ID)
+				u.note("manifest.place", "the manifest's "+e.ID)
+			}
+			if e.Split != "" {
+				u.note("manifest.split", "the manifest's "+e.ID)
 			}
 		}
 	}
-	if holdsInstanceRef(c.Drivers) || holdsInstanceRef(c.Invariants) || c.Mutation != nil && holdsInstanceRef(c.Mutation.Binding) {
-		note("instance.values", cfg)
-	}
-	if c.AppLogs != nil {
-		note("app_logs", cfg+" app_logs")
-	}
-	if c.Mutation != nil {
-		note("mutate", cfg+" mutation")
-	}
-	if len(c.Relations) > 0 {
-		note("relations", cfg+" relations")
-	}
-	if c.IdentityCheck != nil {
-		note("auth04.identity_check", cfg+" identity_check")
-	}
-	if len(c.Invariants) > 0 {
-		note("invariants", cfg+" invariants")
-	}
-	for _, name := range sortedKeys(c.Drivers) {
-		d := c.Drivers[name]
-		where := fmt.Sprintf("%s driver %s", cfg, name)
-		switch d.Official {
-		case "browser", "cli", "docker", "otel", "redis", "stub":
-			note(d.Official, where)
-		}
-		if d.Program != "" {
-			note("drivers.repository", where)
-		}
-		if d.PolicyFrom != "" {
-			note("policy_from", where)
-		}
+	for i := range c.Invariants {
+		st := &c.Invariants[i]
+		u.step(st, fmt.Sprintf("%s invariant %s", cfg, st.ID), false)
 	}
 	for _, sf := range specs {
 		if sf.Spec == nil {
 			continue
 		}
-		for _, t := range sf.Spec.Tables {
+		for i, t := range sf.Spec.Tables {
 			where := fmt.Sprintf("%s table %s", sf.Path, t.ID)
+			if t.ID == "" {
+				where = fmt.Sprintf("%s table tables[%d]", sf.Path, i)
+				u.note("tables.unnamed_grid", where)
+			}
 			if t.Covers.Kind != 0 {
-				note("tables.covers", where)
+				u.note("tables.covers", where)
+			}
+			if t.Steps != nil {
+				u.note("tables.steps", where)
+			}
+			if t.Teardown != nil {
+				u.note("tables.teardown", where)
+			}
+			for j := range t.Cleanup {
+				if model.HoldsRowRefIn(&t.Cleanup[j]) {
+					u.note("tables.cleanup_row", where)
+					break
+				}
 			}
 			if t.Eventually != nil || t.Consistently != nil || t.Never != nil {
-				note("table.time", where)
+				u.note("table.time", where)
 			}
 		}
 		for i := range sf.Spec.Scenarios {
 			sc := &sf.Spec.Scenarios[i]
 			where := fmt.Sprintf("%s %s", sf.Path, scenarioWhere(sc))
 			if len(sc.Cleanup) > 0 {
-				note("cleanup", where)
+				u.note("cleanup", where)
 			}
 			if sc.Transcript.Kind == yaml.ScalarNode && sc.Transcript.Value == "true" {
-				note("transcripts", where)
+				u.note("transcripts", where)
 			}
 			if sc.ApprovedLog.Kind == yaml.ScalarNode && sc.ApprovedLog.Value == "true" {
-				note("approved_logs", where)
+				u.note("approved_logs", where)
 			}
 			if sc.Requires == model.RequiresDisposableEnvironment {
-				note("requires.disposable_environment", where)
+				u.note("requires.disposable_environment", where)
 			}
-			for k, part := range [][]model.Step{sc.Setup, sc.Steps, sc.Cleanup} {
+			for _, e := range sc.ExpectLogs {
+				if e.Message.Fields != nil {
+					u.note("app_logs.message_object", where+" expect_logs")
+					break
+				}
+			}
+			for _, e := range sc.ExpectLogs {
+				if names, _ := references(e.Message.Value()); len(names) > 0 {
+					u.note("app_logs.message_references", where+" expect_logs")
+					break
+				}
+			}
+			for k, part := range [][]model.Step{sc.Setup, sc.Steps, sc.Cleanup, sc.Teardown} {
 				for j := range part {
-					st := &part[j]
-					stepWhere := where + " step " + st.ID
-					if st.HasUnlessPassed() {
-						note("cleanup.unless_passed", stepWhere)
-					}
-					if k == 2 && st.Eventually != nil {
-						note("cleanup.eventually", stepWhere)
-					}
-					if st.Retry != nil {
-						note("cleanup.retry", stepWhere)
-					}
-					if st.ExpectOneOf != nil {
-						note("cleanup.expect_one_of", stepWhere)
-					}
-					for _, sv := range st.Save {
-						if sv.Capture != "" {
-							note("save.capture", stepWhere)
-						}
-						if sv.Secret {
-							note("save.secret", stepWhere)
-						}
-					}
-					if name, op, ok := model.SplitDo(st.Do); ok && c.Drivers[name].Official == "http" {
-						if with, isMap := st.With.(map[string]any); isMap && with["host"] != nil {
-							note("http.virtual_hosts", stepWhere)
-						}
-						if op == "request" && (st.As != "" || st.On != "") {
-							note("http.cookies", stepWhere)
-						}
-					}
-					if st.Timeout != "" {
-						note("step.timeout", stepWhere)
-					}
-					if holdsInstanceRef([]any{st.With, st.Expect, st.Do}) {
-						note("instance.values", stepWhere)
-					}
-					for _, w := range st.Waive {
-						if w.Listed {
-							note("waive.rows", stepWhere)
-						}
-					}
-					if ex := st.Expect; ex != nil {
-						if len(ex.Matches) > 0 {
-							note("matchers.matches", stepWhere)
-						}
-						if len(ex.Excludes) > 0 {
-							note("matchers.excludes", stepWhere)
-						}
-						if len(ex.Differs) > 0 {
-							note("matchers.differs", stepWhere)
-						}
+					u.step(&part[j], stepIn(where, part[j].ID, k == 1 && rowStep(sc)), k >= 2)
+				}
+			}
+		}
+	}
+	return u.used
+}
+
+func (u *featureUses) config(cfg string) {
+	c := u.c
+	if e := c.Environment; e != nil {
+		u.note("environment", cfg+" environment")
+		if e.Name != "" {
+			u.note("environment.name", cfg+" environment.name")
+		}
+		if e.Prepare != "" {
+			u.note("environment.prepare", cfg+" environment.prepare")
+		}
+		if e.Instances != nil {
+			u.note("run.instances", cfg+" environment.instances")
+		}
+		if e.ParallelSafe {
+			u.note("run.instances", cfg+" environment.parallel_safe")
+		}
+	}
+	if holdsInstanceRef(c.Drivers) || holdsInstanceRef(c.Invariants) || c.Mutation != nil && holdsInstanceRef(c.Mutation.Binding) {
+		u.note("instance.values", cfg)
+	}
+	if holdsInstanceDir(c.Drivers) || holdsInstanceDir(c.Invariants) {
+		u.note("instance.dir", cfg)
+	}
+	if holdsEscape([]any{c.Drivers, c.Environment.BindingTemplate(), c.Mutation.BindingTemplate()}) {
+		u.note("references.escape", cfg)
+	}
+	if a := c.AppLogs; a != nil {
+		u.note("app_logs", cfg+" app_logs")
+		if a.Format == "logfmt" {
+			u.note("app_logs.logfmt", cfg+" app_logs.format")
+		}
+		if a.FlushWait != "" {
+			u.note("app_logs.flush_wait", cfg+" app_logs.flush_wait")
+		}
+		if a.Approved != nil {
+			u.note("approved_logs", cfg+" app_logs.approved")
+		}
+	}
+	if c.Transcripts != nil {
+		u.note("transcripts", cfg+" transcripts")
+	}
+	if c.Dimensions != "" {
+		u.note("tables.covers", cfg+" dimensions")
+	}
+	if c.Redaction != nil && len(c.Redaction.Headers) > 0 {
+		u.note("redaction.headers", cfg+" redaction.headers")
+		u.note("redaction.everywhere", cfg+" redaction.headers")
+	}
+	if c.Redaction != nil && len(c.Redaction.JSONPaths) > 0 {
+		u.note("redaction.everywhere", cfg+" redaction.json_paths")
+		for _, jp := range c.Redaction.JSONPaths {
+			if p, err := expr.ParsePattern(jp); err == nil && p.Wildcard() {
+				u.note("redaction.wildcard", cfg+" redaction.json_paths "+jp)
+				break
+			}
+		}
+	}
+	if c.Mutation != nil {
+		u.note("mutate", cfg+" mutation")
+		if c.Mutation.Up == "" && c.Mutation.Down == "" && c.Environment != nil {
+			u.note("mutate.environment", cfg+" mutation without up and down")
+		}
+	}
+	if len(c.Relations) > 0 {
+		u.note("relations", cfg+" relations")
+	}
+	if c.IdentityCheck != nil {
+		u.note("auth04.identity_check", cfg+" identity_check")
+	}
+	for _, name := range sortedKeys(c.Identities) {
+		if c.Identities[name].Minted {
+			u.note("identities.minted", cfg+" identity "+name)
+		}
+	}
+	if len(c.Invariants) > 0 {
+		u.note("invariants", cfg+" invariants")
+	}
+	for _, name := range sortedKeys(c.Drivers) {
+		d := c.Drivers[name]
+		where := fmt.Sprintf("%s driver %s", cfg, name)
+		switch d.Official {
+		case "browser", "cli", "docker", "fs", "lambda", "mcp", "otel", "redis", "stub", "totp", "wsstub":
+			u.note(d.Official, where)
+		}
+		if d.Program != "" {
+			u.note("drivers.repository", where)
+		}
+		for _, op := range sortedKeys(d.Operations) {
+			if d.Operations[op] == kindCompute {
+				u.note("drivers.compute", fmt.Sprintf("%s operation %s", where, op))
+			}
+		}
+		if d.PolicyFrom != "" {
+			u.note("policy_from", where)
+		}
+		if d.Program == "" {
+			u.policy(d.Official, d.Policy, where)
+		}
+	}
+}
+
+func (u *featureUses) policy(official string, policy any, where string) {
+	p, ok := policy.(map[string]any)
+	if !ok {
+		return
+	}
+	for _, key := range sortedKeys(policyFeatures[official]) {
+		if p[key] != nil {
+			u.note(policyFeatures[official][key], where+" policy "+key)
+		}
+	}
+	if official == "http" {
+		if reads, ok := p["reads"].([]any); ok {
+			for _, e := range reads {
+				if m, ok := e.(map[string]any); ok && m["shows"] != nil {
+					u.note("http.shows", where+" policy reads")
+				}
+				if m, ok := e.(map[string]any); ok && m["body"] != nil {
+					u.note("http.reads_body", where+" policy reads")
+				}
+			}
+		}
+	}
+	if official == "postgres" {
+		connections, _ := p["connections"].(map[string]any)
+		for _, name := range sortedKeys(connections) {
+			if conn, ok := connections[name].(map[string]any); ok && conn["timeout"] != nil {
+				u.note("postgres.timeout", where+" policy connections."+name+".timeout")
+			}
+		}
+	}
+	if official != "cli" {
+		return
+	}
+	commands, _ := p["commands"].(map[string]any)
+	for _, name := range sortedKeys(commands) {
+		cmd, ok := commands[name].(map[string]any)
+		if !ok {
+			continue
+		}
+		if cmd["env"] != nil {
+			u.note("cli.env_binding", where+" policy commands."+name+".env")
+		}
+		if cmd["file_args"] != nil {
+			u.note("cli.file_args", where+" policy commands."+name+".file_args")
+		}
+		if cmd["grace"] != nil {
+			u.note("cli.grace", where+" policy commands."+name+".grace")
+		}
+		if cmd["network"] != nil {
+			u.note("cli.network_none", where+" policy commands."+name+".network")
+		}
+		if cmd["fixed_env"] != nil {
+			u.note("cli.fixed_env", where+" policy commands."+name+".fixed_env")
+		}
+		if cmd["step_env"] != nil {
+			u.note("cli.step_env", where+" policy commands."+name+".step_env")
+		}
+		if cmd["start"] != nil {
+			u.note("cli.processes", where+" policy commands."+name+".start")
+		}
+		if dir, _ := cmd["dir"].(string); strings.HasPrefix(dir, "/") || strings.HasPrefix(dir, "${"+model.InstanceDirRef+"}") {
+			u.note("cli.dir_outside_repository", where+" policy commands."+name+".dir")
+		}
+	}
+}
+
+func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
+	if st.HasUnlessPassed() {
+		u.note("cleanup.unless_passed", where)
+	}
+	if cleanup && st.Eventually != nil {
+		u.note("cleanup.eventually", where)
+	}
+	if st.Retry != nil {
+		u.note("cleanup.retry", where)
+	}
+	if st.ExpectOneOf != nil {
+		u.note("cleanup.expect_one_of", where)
+	}
+	for _, name := range sortedKeys(st.Save) {
+		sv := st.Save[name]
+		if sv.Capture != "" {
+			u.note("save.capture", where)
+		}
+		if sv.Secret {
+			u.note("save.secret", where)
+			u.note("save.secret_on_failure", where)
+		}
+		if sv.CredentialFor != "" {
+			u.note("identities.minted", where)
+		}
+	}
+	if st.Timeout != "" {
+		u.note("step.timeout", where)
+	}
+	if holdsInstanceRef([]any{st.With, st.Expect, st.ExpectOneOf, st.Retry, st.Do}) {
+		u.note("instance.values", where)
+	}
+	if holdsInstanceDir([]any{st.With, st.Expect, st.ExpectOneOf, st.Retry}) {
+		u.note("instance.dir", where)
+	}
+	if holdsEscape([]any{st.With, st.Expect, st.ExpectOneOf, st.Retry}) {
+		u.note("references.escape", where)
+	}
+	if holdsRef([]any{st.With, st.Expect, st.ExpectOneOf, st.Retry}, expr.IsTime) {
+		u.note("references.time", where)
+	}
+	if holdsRef(st.With, expr.IsHMAC) {
+		u.note("references.hmac", where)
+	}
+	for _, ex := range st.Expects() {
+		if ex != nil && holdsRef([]any{ex.Excludes, ex.Differs}, expr.IsSecret) {
+			u.note("references.secret_matchers", where)
+		}
+	}
+	for _, name := range sortedKeys(st.Waive) {
+		if st.Waive[name].Listed {
+			u.note("waive.rows", where)
+		}
+	}
+	name, op, _ := model.SplitDo(st.Do)
+	official := u.c.Drivers[name].Official
+	if f := opFeatures[official+"."+op]; f != "" {
+		u.note(f, where)
+	}
+	if official == "dynamodb" && holdsSetForm([]any{st.With, st.Expect, st.ExpectOneOf, st.Save}) {
+		u.note("dynamodb.sets", where)
+	}
+	if with, isMap := st.With.(map[string]any); isMap && official == "http" {
+		if with["host"] != nil {
+			u.note("http.virtual_hosts", where)
+		}
+		for _, key := range sortedKeys(httpWithFeatures) {
+			if with[key] != nil {
+				u.note(httpWithFeatures[key], where)
+			}
+		}
+	}
+	if with, isMap := st.With.(map[string]any); isMap && official == "stub" && op == "received" && with["method"] == "CONNECT" {
+		u.note("stub.received_connect", where)
+	}
+	if official == "cli" && op == "run" && st.Timeout == "" && u.commandTimeout(name, st.With) {
+		u.note("cli.command_timeout_deadline", where)
+	}
+	if with, isMap := st.With.(map[string]any); isMap && official == "cli" && op == "run" {
+		if with["env"] != nil {
+			u.note("cli.step_env", where)
+		}
+		list, _ := with["args"].([]any)
+		for _, a := range list {
+			if text, isText := a.(string); isText && strings.ContainsAny(text, "\t\n\r") {
+				u.note("cli.args_line_breaks", where)
+			}
+		}
+	}
+	if official == "http" && op == "request" && (st.As != "" || st.On != "") {
+		u.note("http.cookies", where)
+	}
+	if with, isMap := st.With.(map[string]any); isMap && official == "http" && op == "open" {
+		for _, key := range []string{"method", "body", "body_text", "body_base64", "body_fill", "body_file"} {
+			if with[key] != nil {
+				u.note("http.open_post", where)
+			}
+		}
+	}
+	var paths []string
+	for _, ex := range st.Expects() {
+		if ex == nil {
+			continue
+		}
+		if len(ex.Matches) > 0 {
+			u.note("matchers.matches", where)
+		}
+		if len(ex.Excludes) > 0 {
+			u.note("matchers.excludes", where)
+		}
+		if len(ex.Differs) > 0 {
+			u.note("matchers.differs", where)
+		}
+		if len(ex.AtLeast) > 0 {
+			u.note("matchers.at_least", where)
+		}
+		if len(ex.AtMost) > 0 {
+			u.note("matchers.at_most", where)
+		}
+		for _, k := range sortedKeys(ex.Length) {
+			if _, isBounds := ex.Length[k].(map[string]any); isBounds {
+				u.note("matchers.length_bounds", where)
+			}
+		}
+		for _, k := range sortedKeys(ex.Contains) {
+			if _, isList := ex.Contains[k].([]any); isList {
+				u.note("matchers.contains_lists", where)
+			}
+		}
+		for _, k := range sortedKeys(ex.Matches) {
+			if s, isText := ex.Matches[k].(string); isText && refs.Has(s) {
+				u.note("matchers.matches_references", where)
+			}
+		}
+		paths = append(paths, expectPaths(ex)...)
+		for _, f := range claimKeyFeatures(ex) {
+			u.note(f, where)
+		}
+		for _, claims := range []map[string]model.Claims[map[string]any]{ex.Any, ex.None} {
+			for _, k := range sortedKeys(claims) {
+				if slices.Contains(claims[k].Bare, true) {
+					u.note("matchers.value_claims", where)
+				}
+			}
+		}
+	}
+	for _, name := range sortedKeys(st.Save) {
+		paths = append(paths, st.Save[name].From)
+	}
+	for _, s := range paths {
+		p, err := expr.ParseQuery(s)
+		if err != nil {
+			continue
+		}
+		for _, f := range pathFeatures(p) {
+			u.note(f, where)
+		}
+		if segs := p.Segments(); len(segs) > 0 && !segs[0].IsIndex {
+			if f := factFieldFeatures[official][segs[0].Name]; f != "" {
+				u.note(f, where)
+			}
+		}
+	}
+}
+
+func (u *featureUses) commandTimeout(driver string, with any) bool {
+	args, _ := with.(map[string]any)
+	name, _ := args["command"].(string)
+	policy, err := u.c.PolicyOf(driver)
+	if name == "" || err != nil {
+		return false
+	}
+	p, _ := policy.(map[string]any)
+	commands, _ := p["commands"].(map[string]any)
+	cmd, _ := commands[name].(map[string]any)
+	return cmd["timeout"] != nil
+}
+
+func expectPaths(ex *model.Expect) []string {
+	var out []string
+	out = append(out, sortedKeys(ex.Equal)...)
+	out = append(out, ex.Present...)
+	out = append(out, ex.Absent...)
+	out = append(out, sortedKeys(ex.Keys)...)
+	out = append(out, sortedKeys(ex.Length)...)
+	out = append(out, sortedKeys(ex.Unordered)...)
+	out = append(out, sortedKeys(ex.Any)...)
+	out = append(out, sortedKeys(ex.None)...)
+	out = append(out, sortedKeys(ex.Contains)...)
+	out = append(out, sortedKeys(ex.Counts)...)
+	out = append(out, sortedKeys(ex.Matches)...)
+	out = append(out, sortedKeys(ex.Excludes)...)
+	out = append(out, sortedKeys(ex.Differs)...)
+	out = append(out, sortedKeys(ex.AtLeast)...)
+	out = append(out, sortedKeys(ex.AtMost)...)
+	return out
+}
+
+func pathFeatures(p expr.Path) []string {
+	var out []string
+	var walk func(segs []expr.Segment)
+	walk = func(segs []expr.Segment) {
+		for _, seg := range segs {
+			switch {
+			case seg.Filter != nil:
+				out = append(out, "paths.filters")
+				walk(seg.Filter.Path)
+			case seg.IsIndex && seg.Index < 0:
+				out = append(out, "paths.negative_indexes")
+			case !seg.IsIndex && !expr.Plain(seg.Name):
+				out = append(out, "paths.bracket_names")
+			}
+		}
+	}
+	walk(p.Segments())
+	return out
+}
+
+func claimKeyFeatures(ex *model.Expect) []string {
+	var keys []string
+	for _, claims := range []map[string]model.Claims[map[string]any]{ex.Any, ex.None} {
+		for _, k := range sortedKeys(claims) {
+			for _, claim := range claims[k].All() {
+				keys = append(keys, sortedKeys(claim)...)
+			}
+		}
+	}
+	for _, k := range sortedKeys(ex.Counts) {
+		for _, c := range ex.Counts[k].All() {
+			keys = append(keys, sortedKeys(c.Where)...)
+		}
+	}
+	var out []string
+	for _, k := range keys {
+		if p, err := expr.ParseRelativeQuery(k); err == nil {
+			out = append(out, pathFeatures(p)...)
+		}
+	}
+	return out
+}
+
+func (r *Report) checkFactFeatures(c *model.Config, info map[model.StepRef]model.StepInfo) {
+	listed := listedFeatures(c)
+	if listed == nil {
+		return
+	}
+	u := &featureUses{c: c, used: map[string]string{}}
+	for i := range c.Invariants {
+		for _, f := range info[model.InvariantRef(i)].Features {
+			u.note(f, fmt.Sprintf("%s invariant %s", r.ConfigPath, c.Invariants[i].ID))
+		}
+	}
+	for _, sf := range r.Specs {
+		for i := range sf.Spec.Scenarios {
+			sc := &sf.Spec.Scenarios[i]
+			where := fmt.Sprintf("%s %s", sf.Path, scenarioWhere(sc))
+			for _, part := range []struct {
+				phase string
+				steps []model.Step
+			}{{"setup", sc.Setup}, {"steps", sc.Steps}, {"cleanup", sc.Cleanup}, {"teardown", sc.Teardown}} {
+				for j := range part.steps {
+					ref := model.StepRef{Spec: sf.Path, Scenario: sc.ID, Phase: part.phase, Index: j}
+					for _, f := range info[ref].Features {
+						u.note(f, stepIn(where, part.steps[j].ID, part.phase == "steps" && rowStep(sc)))
 					}
 				}
 			}
 		}
 	}
-	return used
+	r.refuseUnlisted(listed, u.used)
 }
 
 func holdsInstanceRef(v any) bool {
 	data, err := json.Marshal(v)
 	return err == nil && model.HasInstanceRef(string(data))
+}
+
+func holdsInstanceDir(v any) bool {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return false
+	}
+	names, _ := refs.Names(string(data))
+	return slices.Contains(names, model.InstanceDirRef)
+}
+
+var setForms = []string{"$ss", "$ns", "$bs"}
+
+func holdsSetForm(v any) bool {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return false
+	}
+	var decoded any
+	if json.Unmarshal(data, &decoded) != nil {
+		return false
+	}
+	found := false
+	var walk func(any)
+	names := func(s string) {
+		for _, tag := range setForms {
+			if s == tag || strings.Contains(s, "'"+tag+"'") || strings.Contains(s, `"`+tag+`"`) || strings.HasSuffix(s, "."+tag) || strings.Contains(s, "."+tag+".") || strings.Contains(s, "."+tag+"[") {
+				found = true
+			}
+		}
+	}
+	walk = func(v any) {
+		switch x := v.(type) {
+		case string:
+			names(x)
+		case map[string]any:
+			for k, e := range x {
+				names(k)
+				walk(e)
+			}
+		case []any:
+			for _, e := range x {
+				walk(e)
+			}
+		}
+	}
+	walk(decoded)
+	return found
+}
+
+func holdsRef(v any, match func(string) bool) bool {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return false
+	}
+	names, _ := refs.Names(string(data))
+	return slices.ContainsFunc(names, match)
+}
+
+func holdsEscape(v any) bool {
+	data, err := json.Marshal(v)
+	return err == nil && refs.HasEscape(string(data))
 }

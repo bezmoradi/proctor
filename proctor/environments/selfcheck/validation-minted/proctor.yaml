@@ -1,0 +1,18 @@
+version: 2
+project: validation-minted
+manifest: manifest.yaml
+drivers:
+  api:
+    official: http
+identities:
+  anonymous: { type: none }
+  alice: { type: bearer }
+  signed_in: { type: bearer, minted: true }
+  odd: { type: none, minted: true }
+  varied: { type: bearer, minted: true, variants: [expired] }
+invariants:
+  - id: health
+    do: api.request
+    identity: signed_in
+    with: { method: GET, path: /api/health }
+    expect: { equal: { $.status: 200, $.body.ok: true } }

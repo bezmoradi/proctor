@@ -558,6 +558,10 @@ scenarios:
             $.stdout_json.mutants[0].id: M-01
             $.stdout_json.mutants[0].verdict: killed
             $.stdout_json.mutants[0].failed_scenarios: [X-001]
+            $.stdout_json.mutants[0].failures[0].scenario: X-001
+            $.stdout_json.mutants[0].failures[0].step: read
+            $.stdout_json.mutants[0].failures[0].assertion.kind: contains
+            $.stdout_json.mutants[0].failures[0].assertion.target: $.stdout_text
             $.stdout_json.mutants[1].id: M-02
             $.stdout_json.mutants[1].verdict: survived
             $.stdout_json.mutants[1].failed_scenarios: []
@@ -570,8 +574,9 @@ scenarios:
             $.stdout_json.mutants[3].failed_scenarios: []
             $.stdout_json.mutants[3].error_scenarios: [X-003]
             $.stdout_json.mutants[3].message: no scenario failed, and the run ended error (exit 2), so nothing shows the mutant was caught
+          contains: { "$.stdout_json.mutants[0].failures[0].assertion.message": "expected \"alpha\\n\", got \"omega\\nbeta" }
           absent: [$.stdout_json.stopped]
-          length: { $.stdout_json.mutants: 4, "$.stdout_json.mutants[1].files": 1 }
+          length: { $.stdout_json.mutants: 4, "$.stdout_json.mutants[1].files": 1, "$.stdout_json.mutants[0].failures": 1 }
       - id: env-file
         do: cli.run
         with: { command: diffmut-mutate, args: [--only, M-08] }
@@ -713,7 +718,7 @@ scenarios:
         with: { command: diffmut-validate-mutants }
         expect:
           equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/mutants.yaml: mutants[6]: id \"m1\" must be capital letters and digits, a hyphen and a number" }
+          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/mutants.yaml: mutants[6] (id \"m/1\"): the id must be 1 to 128 letters, digits, '.', '_' and '-', starting with a letter or digit, as a scenario's id is" }
       - id: missing-file
         do: cli.run
         with: { command: diffmut-validate-mutants }
@@ -806,3 +811,63 @@ scenarios:
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
           contains: { $.stderr_text: "proctor mutants generate: --out proctor/environments/selfcheck/diffmut-generate/generated.yaml is inside the protected inputs" }
+
+  - id: DIF-015
+    name: proctor mutate --killed-by-only runs a mutant with killed_by against only those scenarios, so one only another scenario catches survives instead of being killed_elsewhere
+    steps:
+      - id: killed-by-only
+        do: cli.run
+        with: { command: diffmut-mutate, args: [--killed-by-only, --only, M-03] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.selected.killed_by_only: true
+            $.stdout_json.baseline.verdict: passed
+            $.stdout_json.baseline.summary.scenarios: 3
+            $.stdout_json.mutants[0].id: M-03
+            $.stdout_json.mutants[0].verdict: survived
+            $.stdout_json.mutants[0].summary.scenarios: 1
+            $.stdout_json.mutants[0].failed_scenarios: []
+            $.stdout_json.counts: { survived: 1 }
+          matches: { "$.stdout_json.mutants[0].up.log": ".*/M-03\\.up\\.log" }
+
+  - id: DIF-016
+    name: proctor mutate without mutation.up and down runs environment's prepare once from the repository, and up and down from each copy, so up builds the mutant
+    steps:
+      - id: environment
+        do: cli.run
+        with: { command: mutate-environment }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.prepare.exit_code: 0
+            $.stdout_json.baseline.verdict: passed
+            $.stdout_json.counts: { killed: 1 }
+            $.stdout_json.mutants[0].id: m-01
+            $.stdout_json.mutants[0].verdict: killed
+            $.stdout_json.mutants[0].failed_scenarios: [E-001]
+            $.stdout_json.mutants[0].summary.scenarios: 1
+          matches: { $.stdout_json.prepare.log: ".*/prepare\\.log", "$.stdout_json.mutants[0].up.path": ".*/proctor-mutant-[^/]+/proctor/environments/selfcheck/mutate-environment/env/up\\.sh" }
+
+  - id: DIF-017
+    name: proctor diff doesn't list an expect_logs mapping that gained a key as a weakening, but lists one that lost a key or changed a value, and a narrower entry whose count no longer limits its lines
+    steps:
+      - id: diff
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/logs/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/logs/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 4
+            $.stdout_json.diff.weakenings[0].kind: log_error_allowed
+            $.stdout_json.diff.weakenings[0].detail: "expect_logs now allows ERROR {\"code\":1} (any number of times); such lines no longer fail the scenario"
+            $.stdout_json.diff.weakenings[1].kind: log_count_removed
+            $.stdout_json.diff.weakenings[1].detail: "expect_logs ERROR {\"code\":2,\"extra\":\"y\"}: any number of such lines is now accepted; before, they also matched ERROR {\"code\":2}, whose count allowed exactly 1"
+            $.stdout_json.diff.weakenings[2].kind: log_error_allowed
+            $.stdout_json.diff.weakenings[2].detail: "expect_logs now allows ERROR {\"errorType\":\"RangeError\",\"where\":\"a\"} (any number of times); such lines no longer fail the scenario"
+            $.stdout_json.diff.weakenings[3].kind: log_count_raised
+            $.stdout_json.diff.weakenings[3].scenario: D-001
+          length: { $.stdout_json.diff.weakenings: 4 }

@@ -105,11 +105,27 @@ func write(w io.Writer, asJSON bool, title string, r *integrity.Report, dc *driv
 	for _, m := range errs {
 		fmt.Fprintf(w, "%s %s\n", setupLabel(dc.setup.ExitCode), safe(m))
 	}
+	writeShutdownProblems(w, dc.drivers)
+	writeRequiresFeatures(w, r)
 	if dc.setup != nil {
 		fmt.Fprintln(w, "\nThe drivers didn't check the steps, so the specifications are only partly validated.")
 	}
 	fmt.Fprintf(w, "\nRESULT: %s (exit %d, %s)\n", strings.ToUpper(result), code, localMode)
 	return code
+}
+
+func writeRequiresFeatures(w io.Writer, r *integrity.Report) {
+	if len(r.RequiresFeatures) == 0 || r.Config == nil || r.Config.Requires == nil {
+		return
+	}
+	fmt.Fprintf(w, "\nrequires.features must list every feature the specifications use (INT-22); replace requires in %s with:\n\nrequires:\n", safe(r.ConfigPath))
+	if p := r.Config.Requires.Proctor; p != "" {
+		fmt.Fprintf(w, "  proctor: %s\n", safe(strconv.Quote(p)))
+	}
+	fmt.Fprintln(w, "  features:")
+	for _, f := range r.RequiresFeatures {
+		fmt.Fprintf(w, "    - %s\n", safe(f))
+	}
 }
 
 func setupLabel(code int) string {
@@ -127,24 +143,44 @@ func writeDrivers(w io.Writer, drivers []runner.DriverInfo) {
 		return
 	}
 	fmt.Fprintln(w, "Drivers:")
-	shown := map[string]bool{}
 	seen := map[int]bool{}
 	for _, d := range drivers {
 		seen[d.Instance] = true
 	}
 	many := len(seen) > 1
-	for _, d := range drivers {
+	lineOf := func(d runner.DriverInfo) string {
 		sum := d.SHA256
 		if len(sum) > 16 {
 			sum = sum[:16]
 		}
-		line := fmt.Sprintf("  %-14s %s %s  %s  sha256 %s", safe(d.Name), safe(programOf(d)), safe(orDash(d.Version)), safe(d.Origin), safe(orDash(sum)))
-		if many && len(d.Proofs) == 0 {
-			if shown[line] {
-				continue
+		return fmt.Sprintf("  %-14s %s %s  %s  sha256 %s", safe(d.Name), safe(programOf(d)), safe(orDash(d.Version)), safe(d.Origin), safe(orDash(sum)))
+	}
+	in := map[string]map[int]bool{}
+	for _, d := range drivers {
+		if len(d.Proofs) == 0 {
+			l := lineOf(d)
+			if in[l] == nil {
+				in[l] = map[int]bool{}
 			}
-			shown[line] = true
-		} else if many {
+			in[l][d.Instance] = true
+		}
+	}
+	shared := func(d runner.DriverInfo) bool {
+		return many && len(d.Proofs) == 0 && len(in[lineOf(d)]) == len(seen)
+	}
+	shown := map[string]bool{}
+	for _, d := range drivers {
+		if l := lineOf(d); shared(d) && !shown[l] {
+			shown[l] = true
+			fmt.Fprintln(w, l+"  (all instances)")
+		}
+	}
+	for _, d := range drivers {
+		if shared(d) {
+			continue
+		}
+		line := lineOf(d)
+		if many {
 			line += fmt.Sprintf("  (instance %d)", d.Instance)
 		}
 		fmt.Fprintln(w, line)
@@ -173,9 +209,24 @@ func writeRestarts(w io.Writer, out *runner.Outcome) {
 			}
 			fmt.Fprintf(w, "\nDriver %s stopped at %s and couldn't be started again: %s\n", safe(d.Name), safe(rs.After), safe(rs.Message))
 		}
+		if d.StoppedAtEnd != "" {
+			fmt.Fprintf(w, "\nDriver %s stopped at %s; no scenario ran after it, so it wasn't started again.\n", safe(d.Name), safe(d.StoppedAtEnd))
+		}
 	}
 	if stopped > 0 {
 		fmt.Fprintf(w, "%d not run: driver_stopped, since they use a driver that couldn't be started again.\n", stopped)
+	}
+}
+
+func writeShutdownProblems(w io.Writer, drivers []runner.DriverInfo) {
+	for _, d := range drivers {
+		name := safe(d.Name)
+		if d.Instance > 0 {
+			name += fmt.Sprintf(" (instance %d)", d.Instance)
+		}
+		for _, m := range d.ShutdownProblems {
+			fmt.Fprintf(w, "\nWARNING  driver %s: %s. This doesn't change the result; a driver should answer shutdown and exit with status 0 within 2s, and its stderr, in the report's drivers[].stderr, may say why.\n", name, safe(m))
+		}
 	}
 }
 
@@ -191,7 +242,7 @@ func writeRun(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode stri
 }
 
 func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode string, extra func(io.Writer)) {
-	if mode != "authoritative" {
+	if mode != authoritativeMode && mode != rehearsalLabel {
 		fmt.Fprintf(w, "PROCTOR RUN  (%s)\n\n", mode)
 	}
 	fmt.Fprintf(w, "Target:          %s\n", safe(out.Target))
@@ -207,7 +258,7 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 	if out.Received != "" {
 		fmt.Fprintf(w, "Received:        %s\n", safe(out.Received))
 	}
-	if mode != "authoritative" {
+	if mode != authoritativeMode && mode != rehearsalLabel {
 		writeDrivers(w, out.Drivers)
 	}
 	fmt.Fprintf(w, "Specifications:  %d   Scenarios: %d\n", len(rep.Specs), out.Summary.Scenarios)
@@ -283,6 +334,7 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 		fmt.Fprintln(w, "\n"+abortedNote)
 	}
 	writeRestarts(w, out)
+	writeShutdownProblems(w, out.Drivers)
 	fmt.Fprintf(w, "\nScenarios: %d   passed %d   failed %d   errors %d   not run %d   assertions %d\n",
 		s.Scenarios, s.Passed, s.Failed, s.Errors, s.NotRun, s.Assertions)
 	if sel := out.Selection; sel != nil {
@@ -383,7 +435,7 @@ func invariantErrored(steps []runner.StepResult) bool {
 }
 
 func cleanupNote(sc runner.ScenarioResult) string {
-	if sc.Cleanup == "" || sc.Cleanup == runner.Pass || sc.Reason == runner.ReasonCleanupFailed {
+	if sc.Cleanup == "" || sc.Cleanup == runner.Pass || sc.Cleanup == runner.CleanupNotNeeded || sc.Reason == runner.ReasonCleanupFailed {
 		return ""
 	}
 	return fmt.Sprintf("  [cleanup %s at %s, reported apart]", sc.Cleanup, safe(sc.CleanupFailure))
@@ -396,6 +448,8 @@ func stepLabel(st runner.StepResult) string {
 		label = "setup " + label
 	case runner.PhaseCleanup:
 		label = "cleanup " + label
+	case runner.PhaseTeardown:
+		label = "teardown " + label
 	case model.InvariantsPhase:
 		label = "invariant " + label
 	}
@@ -425,9 +479,13 @@ func writeSteps(w io.Writer, sc runner.ScenarioResult) {
 	writeFirstFailure(w, sc)
 	inCleanup := false
 	for _, st := range sc.Steps {
-		if st.Phase == runner.PhaseCleanup && !inCleanup {
+		if (st.Phase == runner.PhaseCleanup || st.Phase == runner.PhaseTeardown) && !inCleanup {
 			inCleanup = true
-			fmt.Fprintf(w, "           cleanup %s  (run after the steps and reported apart; it turns only a PASS into ERROR cleanup_failed)\n", sc.Cleanup)
+			if sc.Cleanup == runner.CleanupNotNeeded {
+				fmt.Fprintf(w, "           cleanup %s  (the step each cleanup step's unless_passed names passed, so nothing was sent)\n", sc.Cleanup)
+			} else {
+				fmt.Fprintf(w, "           cleanup %s  (run after the steps and reported apart; it turns only a PASS into ERROR cleanup_failed)\n", sc.Cleanup)
+			}
 		}
 		writeStepLine(w, st)
 	}
@@ -469,7 +527,17 @@ func writeStepLine(w io.Writer, st runner.StepResult) {
 		if a.Claim != nil {
 			label += fmt.Sprintf(" claim[%d]", *a.Claim)
 		}
-		fmt.Fprintf(w, "                    %s %s\n", safe(label)+":", safe(describe(a)))
+		text := describe(a)
+		if len(a.Secrets) > 0 {
+			text += "; it holds " + strings.Join(a.Secrets, " and ") + ", shown as [redacted]"
+		}
+		for _, why := range a.Redacted {
+			text += "; " + why
+		}
+		fmt.Fprintf(w, "                    %s %s\n", safe(label)+":", safe(text))
+		for _, d := range a.Differences {
+			fmt.Fprintf(w, "                      %s\n", safe(d))
+		}
 		if a.Response != "" {
 			fmt.Fprintf(w, "                    response: %s\n", safe(a.Response))
 		}
@@ -607,7 +675,11 @@ func writeTable(w io.Writer, out *runner.Outcome, spec, id string, instance int,
 	}
 	fmt.Fprintf(w, "           %-8s%s\n", "", cells(columns))
 	for j, r := range t.Rows {
-		fmt.Fprintf(w, "           %-8s%s\n", r.Result, cells(rows[j]))
+		note := ""
+		if r.Reason != "" {
+			note = "  (steps passed; table-wide " + safe(r.Reason) + ")"
+		}
+		fmt.Fprintf(w, "           %-8s%s%s\n", r.Result, cells(rows[j]), note)
 	}
 	for _, sc := range out.Scenarios {
 		if sc.Table != id || sc.Spec != spec {
@@ -622,11 +694,15 @@ func writeTable(w io.Writer, out *runner.Outcome, spec, id string, instance int,
 		if sc.DirtySince != "" {
 			fmt.Fprintf(w, "           case %s%s\n", safe(sc.ID), dirtyNote(sc))
 		}
-		cleanOK := sc.Cleanup == "" || sc.Cleanup == runner.Pass
+		cleanOK := sc.Cleanup == "" || sc.Cleanup == runner.Pass || sc.Cleanup == runner.CleanupNotNeeded
 		if sc.Result == runner.Pass || (sc.Reason == runner.ReasonSetupFailed && !failedSetup && cleanOK) {
 			continue
 		}
 		writeSteps(w, sc)
+		if sc.Reason == runner.ReasonHandleCloseFailed {
+			fmt.Fprintf(w, "           case %s  (%s): %s\n", safe(sc.ID), safe(sc.Reason), safe(sc.Message))
+		}
+		writeHandles(w, sc)
 		writeTranscript(w, sc)
 	}
 	writeApprovedResult(w, t.ApprovedLog, "approved log")
@@ -685,28 +761,37 @@ func describe(a runner.Assertion) string {
 		if a.Expected == nil {
 			return msg
 		}
-		return fmt.Sprintf("%s: expected %s", msg, show(a.Expected))
+		return fmt.Sprintf("%s: expected %s", msg, shown(a.Expected))
 	case a.Present && a.Kind == "excludes" && a.Result == runner.Fail && isText(a.Actual):
 		want, _ := a.Expected.(string)
 		text := a.Actual.(string)
 		if at := strings.Index(text, want); want != "" && at >= 0 {
-			return fmt.Sprintf("%s: %s, in %s", msg, show(a.Expected), show(around(text, at, len(want))))
+			return fmt.Sprintf("%s: %s, in %s", msg, shown(a.Expected), show(around(text, at, len(want))))
 		}
-		return fmt.Sprintf("%s: %s", msg, show(a.Expected))
+		return fmt.Sprintf("%s: %s", msg, shown(a.Expected))
 	case a.Present && a.Kind == "differs" && a.Result == runner.Fail:
-		return fmt.Sprintf("%s: got %s", msg, show(a.Actual))
+		return fmt.Sprintf("%s: got %s", msg, shown(a.Actual))
+	case (a.Kind == "at_least" || a.Kind == "at_most") && a.Expected != nil:
+		bound := strings.ReplaceAll(a.Kind, "_", " ") + " " + shown(a.Expected)
+		switch {
+		case !a.Present:
+			return fmt.Sprintf("expected %s, but %s", bound, msg)
+		case strings.HasPrefix(msg, "not "):
+			return fmt.Sprintf("%s; got %s", msg, shown(a.Actual))
+		}
+		return fmt.Sprintf("%s: expected %s, got %s", msg, bound, shown(a.Actual))
 	case !a.Present && (a.Kind == "differs" || a.Kind == "excludes"):
 		return msg
 	case !a.Present && a.Expected != nil:
-		return fmt.Sprintf("expected %s, but %s", show(a.Expected), msg)
+		return fmt.Sprintf("expected %s, but %s", shown(a.Expected), msg)
 	case !a.Present:
 		return msg
 	case (a.Kind == "keys" || a.Kind == "length") && !strings.HasPrefix(msg, "not "):
 		return msg
 	case a.Expected == nil || strings.HasPrefix(msg, "not "):
-		return fmt.Sprintf("%s; got %s", msg, show(a.Actual))
+		return fmt.Sprintf("%s; got %s", msg, shown(a.Actual))
 	}
-	return fmt.Sprintf("%s: expected %s, got %s", msg, show(a.Expected), show(a.Actual))
+	return fmt.Sprintf("%s: expected %s, got %s", msg, shown(a.Expected), shown(a.Actual))
 }
 
 func isText(v any) bool {
@@ -730,6 +815,15 @@ func around(text string, at, n int) string {
 		out += "..."
 	}
 	return out
+}
+
+const shownBytes = 200
+
+func shown(v any) string {
+	if t := show(v); len(t) <= shownBytes {
+		return t
+	}
+	return runner.ShortValue(v, shownBytes)
 }
 
 func show(v any) string {

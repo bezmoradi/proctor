@@ -1,0 +1,3 @@
+version: 2
+specifications:
+  - { id: guards, path: specs/guards.yaml }

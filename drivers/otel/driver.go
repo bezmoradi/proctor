@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
@@ -33,7 +34,6 @@ const (
 )
 
 var (
-	refRE    = regexp.MustCompile(`\$\{([^}]*)\}`)
 	savedRE  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	valueRE  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$`)
 	fillRE   = regexp.MustCompile(`^fill\(`)
@@ -213,7 +213,7 @@ func (d *Driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 			FactSchema:  SpansFactSchema,
 			Credential:  protocol.CredentialNone,
 			Accumulates: true,
-			Scan:        []string{"$.spans"},
+			Scan:        []string{"$.spans[*]"},
 		}, {
 			Name:        OpLogs,
 			Kind:        protocol.KindObserve,
@@ -221,7 +221,7 @@ func (d *Driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 			FactSchema:  LogsFactSchema,
 			Credential:  protocol.CredentialNone,
 			Accumulates: true,
-			Scan:        []string{"$.logs"},
+			Scan:        []string{"$.logs[*]"},
 		}},
 		PolicySchema:     nil,
 		ConnectionSchema: ConnectionSchema,
@@ -327,14 +327,14 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 			continue
 		}
 		check(path, s)
-		if key == "trace_id" && !refRE.MatchString(s) {
+		if key == "trace_id" && !refs.Has(s) {
 			if raw, err := hex.DecodeString(s); err != nil || len(raw) != 16 || strings.Trim(s, "0") == "" {
 				v.add("EXE-01", path, "trace_id %q must be 32 hex characters and not all zeros, or a saved value such as ${trace}", s)
 			}
 		}
 	}
 	for _, key := range []string{"kind", "status", "severity_at_least"} {
-		if s, ok := args[key].(string); ok && refRE.MatchString(s) {
+		if s, ok := args[key].(string); ok && refs.Has(s) {
 			v.add("EXE-01", "$.with."+key, "%s can't hold a reference; write the value itself", key)
 		}
 	}
@@ -345,7 +345,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 			if strings.TrimSpace(name) == "" {
 				v.add("EXE-01", "$.with."+key, "%s has an empty attribute name", key)
 			}
-			if refRE.MatchString(name) {
+			if refs.Has(name) {
 				v.add("EXE-01", "$.with."+key, "attribute name %q can't hold a reference", name)
 			}
 			s, isText := m[name].(string)
@@ -365,52 +365,23 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	if !scoped {
 		v.add("OTEL-01", "$.with", "otel.%s reads every record the receiver holds, other scenarios' and earlier runs' included; set trace_id (save it from an http.request with trace: true), or filter on a value that holds ${run.id} or a saved value", p.Op)
 	}
-	v.r.Refs = refs(args)
+	v.r.Refs = refs.NamesIn(args)
 	return v.r, nil
 }
 
 func references(s string) ([]string, error) {
 	var names []string
-	for _, m := range refRE.FindAllStringSubmatch(s, -1) {
-		n := m[1]
-		if n != "run.id" && !savedRE.MatchString(n) && !valueRE.MatchString(n) && !fillRE.MatchString(n) && !secretRE.MatchString(n) {
+	found, err := refs.Names(s)
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range found {
+		if n != "run.id" && !savedRE.MatchString(n) && !valueRE.MatchString(n) && !fillRE.MatchString(n) && !secretRE.MatchString(n) && !refs.Computed(n) {
 			return nil, fmt.Errorf("unsupported reference ${%s}: supported are ${run.id}, ${<identity>.<value>} and ${name} for values saved by earlier steps", n)
 		}
 		names = append(names, n)
 	}
-	if strings.Count(s, "${") != len(names) {
-		return nil, fmt.Errorf("unclosed ${ in %q", s)
-	}
 	return names, nil
-}
-
-func refs(v any) []string {
-	seen := map[string]bool{}
-	var walk func(any)
-	walk = func(v any) {
-		switch x := v.(type) {
-		case string:
-			for _, m := range refRE.FindAllStringSubmatch(x, -1) {
-				seen[m[1]] = true
-			}
-		case map[string]any:
-			for k, e := range x {
-				walk(k)
-				walk(e)
-			}
-		case []any:
-			for _, e := range x {
-				walk(e)
-			}
-		}
-	}
-	walk(v)
-	out := make([]string, 0, len(seen))
-	for k := range seen {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 func sortedKeys[V any](m map[string]V) []string {

@@ -50,45 +50,89 @@ func serial() (*big.Int, error) {
 	return rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 120))
 }
 
-func NewCA(dns []string, ips []net.IP) (tls.Certificate, []byte, error) {
+type CA struct {
+	cert *x509.Certificate
+	key  *ecdsa.PrivateKey
+	PEM  []byte
+}
+
+func NewCA(dns []string, ips []net.IP) (*CA, error) {
 	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		return tls.Certificate{}, nil, err
+		return nil, err
 	}
 	tag := make([]byte, 6)
 	if _, err := rand.Read(tag); err != nil {
-		return tls.Certificate{}, nil, err
+		return nil, err
 	}
 	now := time.Now()
 	sn, err := serial()
 	if err != nil {
-		return tls.Certificate{}, nil, err
+		return nil, err
 	}
 	caTmpl := &x509.Certificate{
-		SerialNumber:          sn,
-		Subject:               pkix.Name{CommonName: SimName + " CA " + hex.EncodeToString(tag)},
-		NotBefore:             now.Add(-time.Minute),
-		NotAfter:              now.Add(CertLifetime),
-		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
-		BasicConstraintsValid: true,
-		IsCA:                  true,
-		MaxPathLenZero:        true,
+		SerialNumber:                sn,
+		Subject:                     pkix.Name{CommonName: SimName + " CA " + hex.EncodeToString(tag)},
+		NotBefore:                   now.Add(-time.Minute),
+		NotAfter:                    now.Add(CertLifetime),
+		KeyUsage:                    x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		BasicConstraintsValid:       true,
+		IsCA:                        true,
+		MaxPathLenZero:              true,
+		PermittedDNSDomainsCritical: true,
+		PermittedDNSDomains:         permittedDomains(dns),
+		PermittedIPRanges:           permittedIPs(ips),
+	}
+	if len(caTmpl.PermittedDNSDomains) == 0 {
+		caTmpl.PermittedDNSDomains = []string{"invalid"}
+	}
+	if len(caTmpl.PermittedIPRanges) == 0 {
+		caTmpl.PermittedIPRanges = []*net.IPNet{{IP: net.IPv4zero.To4(), Mask: net.CIDRMask(32, 32)}, {IP: net.IPv6unspecified, Mask: net.CIDRMask(128, 128)}}
 	}
 	caDER, err := x509.CreateCertificate(rand.Reader, caTmpl, caTmpl, &caKey.PublicKey, caKey)
 	if err != nil {
-		return tls.Certificate{}, nil, err
+		return nil, err
 	}
 	ca, err := x509.ParseCertificate(caDER)
 	if err != nil {
-		return tls.Certificate{}, nil, err
+		return nil, err
 	}
+	return &CA{cert: ca, key: caKey, PEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER})}, nil
+}
+
+func permittedDomains(dns []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, n := range dns {
+		n = strings.TrimPrefix(n, "*.")
+		if !seen[n] {
+			seen[n] = true
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func permittedIPs(ips []net.IP) []*net.IPNet {
+	var out []*net.IPNet
+	for _, ip := range ips {
+		if v4 := ip.To4(); v4 != nil {
+			out = append(out, &net.IPNet{IP: v4, Mask: net.CIDRMask(32, 32)})
+		} else {
+			out = append(out, &net.IPNet{IP: ip, Mask: net.CIDRMask(128, 128)})
+		}
+	}
+	return out
+}
+
+func (ca *CA) Leaf(dns []string, ips []net.IP) (tls.Certificate, error) {
 	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		return tls.Certificate{}, nil, err
+		return tls.Certificate{}, err
 	}
-	sn, err = serial()
+	sn, err := serial()
 	if err != nil {
-		return tls.Certificate{}, nil, err
+		return tls.Certificate{}, err
 	}
 	cn := ""
 	if len(dns) > 0 {
@@ -96,22 +140,22 @@ func NewCA(dns []string, ips []net.IP) (tls.Certificate, []byte, error) {
 	} else {
 		cn = ips[0].String()
 	}
+	now := time.Now()
 	leafTmpl := &x509.Certificate{
 		SerialNumber: sn,
 		Subject:      pkix.Name{CommonName: cn},
 		NotBefore:    now.Add(-time.Minute),
-		NotAfter:     now.Add(CertLifetime),
+		NotAfter:     ca.cert.NotAfter,
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		DNSNames:     dns,
 		IPAddresses:  ips,
 	}
-	leafDER, err := x509.CreateCertificate(rand.Reader, leafTmpl, ca, &leafKey.PublicKey, caKey)
+	leafDER, err := x509.CreateCertificate(rand.Reader, leafTmpl, ca.cert, &leafKey.PublicKey, ca.key)
 	if err != nil {
-		return tls.Certificate{}, nil, err
+		return tls.Certificate{}, err
 	}
-	cert := tls.Certificate{Certificate: [][]byte{leafDER}, PrivateKey: leafKey}
-	return cert, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}), nil
+	return tls.Certificate{Certificate: [][]byte{leafDER}, PrivateKey: leafKey}, nil
 }
 
 func WriteCA(path string, data []byte) error {

@@ -28,7 +28,9 @@ func lasting(err error) bool {
 }
 
 type engine struct {
-	d *Driver
+	d    *Driver
+	life context.Context
+	kill context.CancelFunc
 
 	mu       sync.Mutex
 	starting chan struct{}
@@ -38,8 +40,15 @@ type engine struct {
 	alloc    context.CancelFunc
 	detail   string
 	stopped  bool
+	probed   bool
 	gate     *gate
+	profile  *profile
 	openers  map[target.ID]*tab
+}
+
+func newEngine(d *Driver) *engine {
+	life, kill := context.WithCancel(context.Background())
+	return &engine{d: d, life: life, kill: kill}
 }
 
 func (e *engine) ensure(ctx context.Context) (string, error) {
@@ -87,7 +96,7 @@ func (e *engine) start(done chan struct{}) {
 	var allocCancel context.CancelFunc
 	detail := ""
 	if e.d.remoteURL != "" {
-		allocCtx, allocCancel = remote.NewAllocator(context.Background(), e.d.remoteURL)
+		allocCtx, allocCancel = remote.NewAllocator(e.life, e.d.remoteURL)
 		detail = "connected to the browser at remote_url"
 	} else {
 		path, err := findChrome(e.d.chromePath)
@@ -103,18 +112,27 @@ func (e *engine) start(done chan struct{}) {
 		e.mu.Lock()
 		e.gate = g
 		e.mu.Unlock()
+		prof, err := newProfile()
+		if err != nil {
+			e.fail(err, nil, nil)
+			return
+		}
+		e.mu.Lock()
+		e.profile = prof
+		e.mu.Unlock()
 		opts := append(chromedp.DefaultExecAllocatorOptions[:],
 			chromedp.ExecPath(path),
-			chromedp.WindowSize(1280, 800),
+			chromedp.UserDataDir(prof.dir),
+			chromedp.WindowSize(viewWidth, viewHeight),
 			chromedp.Flag("proxy-server", "socks5://"+g.addr()),
 			chromedp.Flag("proxy-bypass-list", "<-loopback>"),
-			chromedp.Flag("host-resolver-rules", resolverRules(e.d.hosts)),
+			chromedp.Flag("host-resolver-rules", resolverRules(append([]string{gateHost}, e.d.hosts...))),
 			chromedp.Flag("disable-component-update", true),
 			chromedp.Flag("no-pings", true),
 			chromedp.Flag("disable-domain-reliability", true),
 			chromedp.Flag("disable-notifications", true),
 		)
-		allocCtx, allocCancel = chromedp.NewExecAllocator(context.Background(), opts...)
+		allocCtx, allocCancel = chromedp.NewExecAllocator(e.life, opts...)
 		detail = "started " + path
 	}
 	bctx, bcancel := chromedp.NewContext(allocCtx)
@@ -138,7 +156,30 @@ func (e *engine) start(done chan struct{}) {
 	e.mu.Lock()
 	e.ctx, e.cancel, e.alloc, e.detail = bctx, bcancel, allocCancel, detail
 	e.openers = map[target.ID]*tab{}
+	e.probed = false
 	e.mu.Unlock()
+}
+
+func (e *engine) needsProbe() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return !e.probed
+}
+
+func (e *engine) markProbed() {
+	e.mu.Lock()
+	e.probed = true
+	e.mu.Unlock()
+}
+
+func (e *engine) gateOutcome(target string) string {
+	e.mu.Lock()
+	g := e.gate
+	e.mu.Unlock()
+	if g == nil {
+		return ""
+	}
+	return g.outcome(target)
 }
 
 func (e *engine) fail(err error, bcancel, allocCancel context.CancelFunc) {
@@ -148,6 +189,7 @@ func (e *engine) fail(err error, bcancel, allocCancel context.CancelFunc) {
 	if allocCancel != nil {
 		allocCancel()
 	}
+	e.removeProfile(time.Now().Add(closeWait))
 	e.mu.Lock()
 	e.err = err
 	g := e.gate
@@ -158,15 +200,38 @@ func (e *engine) fail(err error, bcancel, allocCancel context.CancelFunc) {
 	}
 }
 
+func (e *engine) removeProfile(by time.Time) {
+	e.mu.Lock()
+	p := e.profile
+	e.mu.Unlock()
+	if p == nil {
+		return
+	}
+	p.remove(by)
+	e.mu.Lock()
+	if e.profile == p {
+		e.profile = nil
+	}
+	e.mu.Unlock()
+}
+
 func stopWithin(f func(), d time.Duration) {
 	done := make(chan struct{})
 	go func() {
 		f()
 		close(done)
 	}()
+	waitUntil(done, time.Now().Add(d))
+}
+
+func waitUntil(ch <-chan struct{}, by time.Time) bool {
+	t := time.NewTimer(max(time.Until(by), 0))
+	defer t.Stop()
 	select {
-	case <-done:
-	case <-time.After(d):
+	case <-ch:
+		return true
+	case <-t.C:
+		return false
 	}
 }
 
@@ -215,16 +280,15 @@ func (e *engine) unregister(id target.ID) {
 	delete(e.openers, id)
 }
 
-func (e *engine) stop() {
+func (e *engine) stop(by time.Time) {
+	graceful, killed := by.Add(-killReserve), by.Add(-removeReserve)
 	e.mu.Lock()
 	e.stopped = true
 	ch := e.starting
 	e.mu.Unlock()
-	if ch != nil {
-		select {
-		case <-ch:
-		case <-time.After(70 * time.Second):
-		}
+	if ch != nil && !waitUntil(ch, graceful) {
+		e.kill()
+		waitUntil(ch, killed)
 	}
 	e.mu.Lock()
 	ctx, cancel, alloc, g := e.ctx, e.cancel, e.alloc, e.gate
@@ -233,16 +297,27 @@ func (e *engine) stop() {
 	if g != nil {
 		defer g.close()
 	}
-	if ctx == nil {
-		return
+	if ctx != nil {
+		closed := make(chan struct{})
+		go func() {
+			defer close(closed)
+			cctx, ccancel := context.WithDeadline(ctx, graceful)
+			defer ccancel()
+			_ = chromedp.Cancel(cctx)
+		}()
+		waitUntil(closed, graceful)
+		e.kill()
+		stopped := make(chan struct{})
+		go func() {
+			defer close(stopped)
+			<-closed
+			cancel()
+			alloc()
+		}()
+		waitUntil(stopped, killed)
 	}
-	stopWithin(func() {
-		cctx, ccancel := context.WithTimeout(ctx, closeWait)
-		defer ccancel()
-		_ = chromedp.Cancel(cctx)
-	}, closeWait+time.Second)
-	stopWithin(cancel, closeWait)
-	alloc()
+	e.kill()
+	e.removeProfile(by)
 }
 
 func resolverRules(hosts []string) string {

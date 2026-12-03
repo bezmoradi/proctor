@@ -1,0 +1,56 @@
+version: 2
+suite: programs
+scenarios:
+  - id: C-001
+    name: each program runs
+    steps:
+      - id: plain
+        do: cli.run
+        with: { command: plain }
+        expect: { equal: { $.exit_code: 0 }, present: [$.stdout_text] }
+      - id: missing
+        do: cli.run
+        with: { command: missing }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: build
+        do: cli.run
+        with: { command: build }
+        expect: { equal: { $.exit_code: 0 }, present: [$.stdout_text] }
+      - id: read-missing
+        do: cli.run
+        with: { command: read, args: ["missing-${run.id}"] }
+        expect: { equal: { $.exit_code: 0 }, present: [$.stdout_text] }
+
+  - id: C-002
+    name: a fixed value written under a name holding the run id and read back by that name needs no waiver
+    steps:
+      - id: write
+        do: cli.run
+        with: { command: write, args: ["note-${run.id}", file] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: read
+        do: cli.run
+        with: { command: read, args: ["note-${run.id}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: file } }
+
+  - id: C-003
+    name: a fixed value written under a fixed name and read back by that name needs a waiver on the step that writes it
+    steps:
+      - id: write
+        do: cli.run
+        with: { command: write, args: [note, file] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: read
+        do: cli.run
+        with: { command: read, args: [note] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: file } }
+
+tables:
+  - id: "my table/x"
+    name: a table whose id has a space and a slash
+    do: cli.run
+    with: { command: read, args: ["${row.name}-${run.id}"] }
+    expect: { equal: { $.exit_code: 0 }, present: [$.stdout_text] }
+    columns: [case, name]
+    rows:
+      - [t01, one]

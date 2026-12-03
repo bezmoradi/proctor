@@ -1,0 +1,30 @@
+version: 2
+suite: steps
+scenarios:
+  - id: L-101
+    name: a Function URL call on a function without one, an unknown function, a bad path, header or body, a missing status and a timeout above the function's are refused
+    steps:
+      - id: no-url
+        do: lambda.url
+        with: { function: job, path: /status }
+        expect: { equal: { $.status: 200 } }
+      - id: unknown
+        do: lambda.invoke
+        with: { function: ghost }
+        expect: { absent: [$.error] }
+        no_state_check: refused before it runs
+      - id: bad-request
+        do: lambda.url
+        identity: alice
+        with: { function: api, path: /a/../b, headers: { X-Trace: "1", authorization: token }, body: { a: 1 } }
+        expect: { equal: { $.status: 200 } }
+      - id: no-status
+        do: lambda.url
+        with: { function: api, path: /status }
+        expect: { present: [$.body] }
+      - id: slow
+        do: lambda.invoke
+        timeout: 9s
+        with: { function: api, event: {} }
+        expect: { absent: [$.error] }
+        no_state_check: refused before it runs

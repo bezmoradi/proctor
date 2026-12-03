@@ -23,4 +23,4 @@ drivers:
     official: docker
     policy:
       scope:
-        - { label: com.docker.compose.project, value: "p-${run.id}" }
+        - { label: com.docker.compose.project, value: "p-*" }

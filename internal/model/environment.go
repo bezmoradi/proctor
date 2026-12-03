@@ -1,9 +1,11 @@
 package model
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/refs"
 	"proctor/internal/expr"
 )
 
@@ -52,8 +54,9 @@ func (e *Environment) MaxInstances() int {
 }
 
 const (
-	PlaceFirst = "every_instance_first"
-	PlaceLast  = "every_instance_last"
+	PlaceFirst     = "every_instance_first"
+	PlaceLast      = "every_instance_last"
+	SplitScenarios = "scenarios"
 )
 
 type Instance struct {
@@ -65,7 +68,7 @@ type Instance struct {
 const (
 	InstanceIndexRef = expr.InstanceIndex
 	InstanceNameRef  = expr.InstanceName
-	InstanceDirRef   = "instance.dir"
+	InstanceDirRef   = expr.InstanceDir
 )
 
 func InstanceBase(project string) string {
@@ -96,19 +99,39 @@ func NewInstance(project string, index int) Instance {
 }
 
 func (in Instance) Values() map[string]string {
-	return map[string]string{InstanceIndexRef: strconv.Itoa(in.Index), InstanceNameRef: in.Name}
+	v := map[string]string{InstanceIndexRef: strconv.Itoa(in.Index), InstanceNameRef: in.Name}
+	if in.Dir != "" {
+		v[InstanceDirRef] = in.Dir
+	}
+	return v
 }
 
 func (in Instance) Text(s string) string {
-	if !strings.Contains(s, "${instance.") {
-		return s
+	return refs.Resolve(s, func(name string) (string, bool) {
+		switch name {
+		case InstanceIndexRef:
+			return strconv.Itoa(in.Index), true
+		case InstanceNameRef:
+			return in.Name, true
+		case InstanceDirRef:
+			return in.Dir, in.Dir != ""
+		}
+		return "", false
+	})
+}
+
+func TemplateRefs(s string) (onlyInstance, hasInstance bool) {
+	names, err := refs.Names(s)
+	onlyInstance = err == nil
+	for _, n := range names {
+		switch n {
+		case InstanceIndexRef, InstanceNameRef, InstanceDirRef:
+			hasInstance = true
+		default:
+			onlyInstance = false
+		}
 	}
-	s = strings.ReplaceAll(s, "${"+InstanceIndexRef+"}", strconv.Itoa(in.Index))
-	s = strings.ReplaceAll(s, "${"+InstanceNameRef+"}", in.Name)
-	if in.Dir != "" {
-		s = strings.ReplaceAll(s, "${"+InstanceDirRef+"}", in.Dir)
-	}
-	return s
+	return onlyInstance, hasInstance
 }
 
 func (in Instance) Apply(v any) any {
@@ -132,5 +155,6 @@ func (in Instance) Apply(v any) any {
 }
 
 func HasInstanceRef(s string) bool {
-	return strings.Contains(s, "${"+InstanceIndexRef+"}") || strings.Contains(s, "${"+InstanceNameRef+"}")
+	names, _ := refs.Names(s)
+	return slices.Contains(names, InstanceIndexRef) || slices.Contains(names, InstanceNameRef)
 }

@@ -1,0 +1,15 @@
+version: 2
+project: drivers-totp-seeded
+manifest: manifest.yaml
+secrets: [seeded]
+drivers:
+  totp: { official: totp }
+  cli:
+    official: cli
+    policy:
+      commands:
+        enrol:
+          program: sh
+          args: [-c, 'printf "%s" "otpauth://totp/Example:bob?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Example"']
+          kind: observe
+          targets: [enrolment]

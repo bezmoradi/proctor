@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -14,10 +15,13 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"proctor/internal/applogs"
 	"proctor/internal/expr"
@@ -31,7 +35,7 @@ var officialSum string
 var (
 	officialName = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 	sumHex       = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	refPattern   = regexp.MustCompile(`\$\{([^}]*)\}`)
+	releaseName  = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 )
 
 type host struct {
@@ -40,6 +44,7 @@ type host struct {
 	program  string
 	platform string
 	declared map[string]string
+	scans    scanMemory
 	tmp      string
 	path     string
 	sha      string
@@ -59,10 +64,12 @@ type host struct {
 	deadBy         string
 	deadLabel      string
 	deadStep       string
+	deadHandle     string
 	stopped        string
 	restarts       []DriverRestart
 	earlierStderr  string
 	earlierDropped int64
+	shutdown       []string
 }
 
 type session struct {
@@ -117,11 +124,15 @@ func runPlatform() string { return runtime.GOOS + "/" + runtime.GOARCH }
 
 func resolveRepoHost(name string, dc model.DriverConfig, opt Options, probs *problems) *host {
 	h := &host{name: name, program: dc.Program, platform: runPlatform(), declared: dc.Operations}
-	if opt.RepoDir == "" {
+	root := opt.RepoDir
+	if r := opt.DriverRoots[name]; r != "" {
+		root = r
+	}
+	if root == "" {
 		probs.add(ExitError, "driver %s: this command has no repository to read the program %s from", name, dc.Program)
 		return nil
 	}
-	tmp, file, sha, code, err := copyRepoProgram(opt.RepoDir, dc.Program)
+	tmp, file, sha, code, err := copyRepoProgram(root, dc.Program)
 	if err != nil {
 		probs.add(code, "driver %s: %v", name, err)
 		return nil
@@ -129,8 +140,10 @@ func resolveRepoHost(name string, dc model.DriverConfig, opt Options, probs *pro
 	h.tmp, h.path, h.sha = tmp, file, sha
 	want, pinned := dc.SHA256[h.platform]
 	switch {
+	case pinned && want != sha && opt.Authoritative:
+		probs.add(ExitIntegrity, "driver %s: program %s has checksum %s on %s, but the base commit's drivers.%s.sha256.%s pins %s; an authoritative run takes the program built from the base's source and the base's pin, so build it with the fixed command in Proctor's docs/guides/repository-drivers.md, or correct the pin on the base branch with proctor drivers pin %s (INT-17)", name, dc.Program, sha, h.platform, name, h.platform, want, name)
 	case pinned && want != sha:
-		probs.add(ExitIntegrity, "driver %s: program %s has checksum %s on %s, but drivers.%s.sha256.%s pins %s; rebuild it from the source, or update drivers.%s.sha256.%s (INT-17)", name, dc.Program, sha, h.platform, name, h.platform, want, name, h.platform)
+		probs.add(ExitIntegrity, "driver %s: program %s has checksum %s on %s, but drivers.%s.sha256.%s pins %s; run proctor drivers pin %s, which builds it from its source for every pinned platform and updates the pins, then review the change (INT-17)", name, dc.Program, sha, h.platform, name, h.platform, want, name)
 	case !pinned && opt.Authoritative:
 		probs.add(ExitIntegrity, "driver %s: drivers.%s.sha256 pins no checksum for %s, this run's platform, and an authoritative run refuses unpinned drivers (INT-17)", name, name, h.platform)
 	case pinned:
@@ -378,6 +391,10 @@ func openSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 			probs.add(ExitInvalid, "proctor.yaml: %v (INT-18)", err)
 			continue
 		}
+		dc := cfg.Drivers[h.name]
+		for _, msg := range instanceRefProblems(dc.Policy, dc.Official == officialCLI && dc.Program == "") {
+			probs.add(ExitInvalid, "proctor.yaml: driver %s: policy %s (ENV-01)", h.name, msg)
+		}
 		policies[h.name] = opt.Instance.Apply(policy)
 	}
 	if err := probs.err(s); err != nil {
@@ -400,13 +417,14 @@ func openSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 
 const (
 	officialCLI   = "cli"
+	officialFS    = "fs"
 	repositoryKey = "repository"
 )
 
 func addRepository(cfg *model.Config, b *model.Binding, opt Options, conns map[string]any, probs *problems) {
 	for _, name := range sortedKeys(cfg.Drivers) {
 		dc := cfg.Drivers[name]
-		if dc.Program != "" || dc.Official != officialCLI || opt.Withheld[name] != "" {
+		if dc.Program != "" || (dc.Official != officialCLI && dc.Official != officialFS) || opt.Withheld[name] != "" {
 			continue
 		}
 		set := false
@@ -420,17 +438,26 @@ func addRepository(cfg *model.Config, b *model.Binding, opt Options, conns map[s
 			continue
 		}
 		root, err := filepath.Abs(opt.Checkout)
-		if opt.Checkout == "" || err != nil || opt.ProtectedRoot == "" {
+		switch {
+		case (opt.Checkout == "" || err != nil) && dc.Official == officialFS:
+			probs.add(ExitError, "driver %s: this command has no repository for the driver to keep its roots outside of", name)
+			continue
+		case opt.Checkout == "" || err != nil || opt.ProtectedRoot == "":
 			probs.add(ExitError, "driver %s: this command has no repository for the commands to run in", name)
+			continue
+		}
+		conn, _ := conns[name].(map[string]any)
+		if conn == nil {
+			conn = map[string]any{}
+		}
+		if dc.Official == officialFS {
+			conn[repositoryKey] = map[string]any{"root": root}
+			conns[name] = conn
 			continue
 		}
 		paths := []any{}
 		for _, p := range cfg.ProtectedPaths {
 			paths = append(paths, p)
-		}
-		conn, _ := conns[name].(map[string]any)
-		if conn == nil {
-			conn = map[string]any{}
 		}
 		conn[repositoryKey] = map[string]any{"root": root, "protected_root": opt.ProtectedRoot, "protected_paths": paths}
 		conns[name] = conn
@@ -500,10 +527,28 @@ func (sess *session) start(ctx context.Context, h *host, policy, conn any, secre
 	}
 	h.client = c
 	cctx, cancel := sess.callCtx(ctx)
-	err = c.Call(cctx, protocol.MethodHello, protocol.HelloParams{Protocol: protocol.Version, CoreVersion: CoreVersion}, &h.hello)
+	var hello json.RawMessage
+	err = c.Call(cctx, protocol.MethodHello, protocol.HelloParams{Protocol: protocol.Version, CoreVersion: CoreVersion}, &hello)
 	cancel()
+	if v, ok := protocol.RefusedVersion(err); ok {
+		code, msg := h.versionProblem(v)
+		probs.add(code, "%s", msg)
+		return
+	}
 	if err != nil {
 		probs.add(ExitError, "driver %s: hello failed: %v%s", h.name, err, stderrHint(c))
+		return
+	}
+	var spoken struct {
+		Protocol int `json:"protocol"`
+	}
+	if json.Unmarshal(hello, &spoken) == nil && spoken.Protocol != protocol.Version {
+		code, msg := h.versionProblem(spoken.Protocol)
+		probs.add(code, "%s", msg)
+		return
+	}
+	if err := protocol.Decode(hello, &h.hello); err != nil {
+		probs.add(ExitError, "driver %s: hello failed: unreadable result of hello: %v%s", h.name, err, stderrHint(c))
 		return
 	}
 	if msgs := checkHello(h); len(msgs) > 0 {
@@ -593,12 +638,31 @@ func stderrHint(c *protocol.Client) string {
 	return "; its last log line: " + b
 }
 
+func (h *host) versionProblem(spoken int) (int, string) {
+	what := fmt.Sprintf("speaks protocol %d", spoken)
+	if spoken == 0 {
+		what = "doesn't say which protocol it speaks"
+	}
+	if h.program == "" {
+		return ExitError, fmt.Sprintf("driver %s: %s %s, and this proctor (%s) speaks protocol %d, so Proctor can't use it; it comes from another Proctor release: install the drivers released with this proctor (INT-24)", h.name, h.path, what, CoreVersion, protocol.Version)
+	}
+	where := "in the driver's source folder"
+	if path.Base(path.Dir(h.program)) == "bin" && path.Dir(path.Dir(h.program)) != "." {
+		where = "in " + path.Dir(path.Dir(h.program))
+	}
+	rebuild := fmt.Sprintf("rebuild it against this proctor's protocol module: %s, run go get github.com/bezmoradi/proctor/protocol@v%s", where, CoreVersion)
+	if !releaseName.MatchString(CoreVersion) {
+		rebuild = fmt.Sprintf("rebuild it against this proctor's protocol module: this proctor is built between releases, so %s, replace github.com/bezmoradi/proctor/protocol with the protocol folder of the source it was built from", where)
+	}
+	if spoken > protocol.Version {
+		rebuild = "install the Proctor release whose protocol module the driver requires, or " + rebuild
+	}
+	return ExitInvalid, fmt.Sprintf("driver %s: program %s %s, and this proctor (%s) speaks protocol %d, so Proctor can't use it; %s, then run proctor drivers pin %s (INT-24)", h.name, h.program, what, CoreVersion, protocol.Version, rebuild, h.name)
+}
+
 func checkHello(h *host) []string {
 	var msgs []string
 	r := h.hello
-	if r.Protocol != protocol.Version {
-		msgs = append(msgs, fmt.Sprintf("speaks protocol %d; this proctor speaks protocol %d", r.Protocol, protocol.Version))
-	}
 	for what, sch := range map[string]any{"policy_schema": r.PolicySchema, "connection_schema": r.ConnectionSchema} {
 		if sch == nil {
 			continue
@@ -620,6 +684,8 @@ func checkHello(h *host) []string {
 		}
 		switch op.Kind {
 		case protocol.KindAct, protocol.KindObserve, protocol.KindByArgs:
+		case protocol.KindCompute:
+			msgs = append(msgs, computeHelloProblems(where, op)...)
 		default:
 			msgs = append(msgs, fmt.Sprintf("%s: unknown kind %q", where, op.Kind))
 		}
@@ -633,6 +699,9 @@ func checkHello(h *host) []string {
 		}
 		if op.Accumulates && op.Kind != protocol.KindObserve {
 			msgs = append(msgs, fmt.Sprintf("%s: accumulates is only for an operation of kind observe", where))
+		}
+		if op.StartsSource && (op.Kind != protocol.KindAct || !op.OpensHandle) {
+			msgs = append(msgs, fmt.Sprintf("%s: starts_source is only for an operation of kind act that opens a handle", where))
 		}
 		for what, sch := range map[string]any{"args_schema": op.ArgsSchema, "fact_schema": op.FactSchema} {
 			if sch == nil {
@@ -661,11 +730,18 @@ func checkHello(h *host) []string {
 		if op.Escape != nil {
 			op.Escape = escape
 		}
-		for what, list := range map[string][]string{"redact": op.Redact, "data": op.Data, "files": op.Files, "scan": op.Scan} {
+		for what, list := range map[string][]string{"redact": op.Redact, "data": op.Data, "files": op.Files, "scan": op.Scan, "secret_args": op.SecretArgs} {
+			pattern := what == "redact" || what == "scan"
 			for i, p := range list {
 				c, ok := expr.Canonical(p)
+				if pattern {
+					c, ok = expr.CanonicalPattern(p)
+				}
 				if !ok {
 					_, err := expr.ParsePath(p)
+					if pattern {
+						_, err = expr.ParsePattern(p)
+					}
 					msgs = append(msgs, fmt.Sprintf("%s: %s: %v", where, what, err))
 					continue
 				}
@@ -675,6 +751,21 @@ func checkHello(h *host) []string {
 		h.ops[op.Name] = op
 	}
 	sort.Strings(msgs)
+	return msgs
+}
+
+func computeHelloProblems(where string, op protocol.Operation) []string {
+	var msgs []string
+	const why = "an operation of kind compute only calculates a value from its arguments and the clock, and reaches no system"
+	if op.Credential != protocol.CredentialNone {
+		msgs = append(msgs, fmt.Sprintf("%s: credential is %q; %s, so it takes no credential: give it credential none", where, op.Credential, why))
+	}
+	if op.OpensHandle || op.UsesHandle {
+		msgs = append(msgs, fmt.Sprintf("%s: opens_handle and uses_handle are for an operation that keeps a session with a system; %s", where, why))
+	}
+	if len(op.Data) > 0 {
+		msgs = append(msgs, fmt.Sprintf("%s: data names what an act writes, for FIX-05; %s, so it writes nothing", where, why))
+	}
 	return msgs
 }
 
@@ -688,7 +779,7 @@ func (h *host) checkOperations() []string {
 		want, listed := h.declared[name]
 		switch {
 		case kind == protocol.KindByArgs:
-			msgs = append(msgs, fmt.Sprintf("the driver's operation %q has kind by_args, which a repository driver can't use; give it one kind, act or observe", name))
+			msgs = append(msgs, fmt.Sprintf("the driver's operation %q has kind by_args, which a repository driver can't use; give it one kind, act, observe or compute", name))
 		case !listed:
 			msgs = append(msgs, fmt.Sprintf("the driver has operation %q (%s), which operations doesn't list", name, kind))
 		case want != kind:
@@ -714,7 +805,7 @@ func (sess *session) close() {
 		h.closed = true
 		raw, dropped := h.earlierStderr, h.earlierDropped
 		if h.client != nil {
-			_ = h.client.Close()
+			h.closeClient()
 			raw += string(h.client.Stderr())
 			dropped += h.client.StderrDropped()
 		}
@@ -740,6 +831,12 @@ func (sess *session) infos() []DriverInfo {
 	for _, h := range sess.ordered() {
 		d := DriverInfo{Name: h.name, Official: h.official, Program: h.program, Platform: h.platform, Version: h.hello.Version, Origin: h.origin, SHA256: h.sha,
 			Proofs: h.proofs, Stderr: h.stderr, StderrDropped: h.dropped, Restarts: h.restarts}
+		if h.dead && h.stopped == "" {
+			d.StoppedAtEnd = h.deadBy
+		}
+		for _, m := range h.shutdown {
+			d.ShutdownProblems = append(d.ShutdownProblems, sess.scrub.clean(m))
+		}
 		out = append(out, d)
 	}
 	return out
@@ -790,7 +887,7 @@ func (sess *session) describe(ctx context.Context, specs []SpecFile) (map[model.
 			for _, part := range []struct {
 				phase string
 				steps []model.Step
-			}{{"setup", sc.Setup}, {"steps", sc.Steps}, {"cleanup", sc.Cleanup}} {
+			}{{"setup", sc.Setup}, {"steps", sc.Steps}, {"cleanup", sc.Cleanup}, {"teardown", sc.Teardown}} {
 				phase := part.phase
 				for i, st := range part.steps {
 					if name, _, ok := model.SplitDo(st.Do); !ok || sess.hosts[name] == nil {
@@ -832,7 +929,7 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 		problem("EXE-01", "do", "driver %s has no operation %q (it has %s)", name, opName, strings.Join(sortedKeys(h.ops), ", "))
 		return info, nil
 	}
-	info.OpensHandle, info.UsesHandle, info.HandleOptional = op.OpensHandle, op.UsesHandle, op.HandleOptional
+	info.OpensHandle, info.UsesHandle, info.HandleOptional, info.Accumulates, info.StartsSource = op.OpensHandle, op.UsesHandle, op.HandleOptional, op.Accumulates, op.StartsSource
 	switch {
 	case st.Variant != "" && st.Identity == "":
 		problem("EXE-01", "variant", "variant %q needs an identity", st.Variant)
@@ -841,13 +938,17 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 	case st.Identity == "" && op.Credential == protocol.CredentialRequired:
 		problem("EXE-01", "identity", "operation %s needs a credential; name an identity", st.Do)
 	}
+	args := argsSent(op.ArgsSchema, st.With)
+	repeated := map[string]bool{}
 	switch {
 	case op.ArgsSchema == nil && st.With != nil:
 		problem("EXE-01", "with", "operation %s takes no arguments; leave with out", st.Do)
 	case op.ArgsSchema != nil:
-		for _, m := range schema.Check(op.ArgsSchema, argsToCheck(op.ArgsSchema, st.With), schema.AllowRefs) {
+		for _, m := range schema.Check(op.ArgsSchema, args, schema.AllowRefs) {
 			at, msg, _ := strings.Cut(m, ": ")
 			problem("EXE-01", "with"+strings.TrimPrefix(at, "$"), "%s", msg)
+			repeated["\x00"+m] = true
+			repeated["$.with"+strings.TrimPrefix(at, "$")+"\x00"+msg] = true
 		}
 	}
 	for i, ex := range st.Expects() {
@@ -859,6 +960,7 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 			problem(p.Rule, p.Path, "%s", p.Message)
 		}
 	}
+	info.Features = integrity.FactFeatures(op.FactSchema, st.Expects())
 	if p, found := integrity.ArrivalProblem(st.Do, &st); op.Accumulates && found {
 		problem(p.Rule, p.Path, "%s", p.Message)
 	}
@@ -886,7 +988,7 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 	for i, ex := range expects {
 		var got protocol.ValidateResult
 		cctx, cancel := sess.callCtx(ctx)
-		err := h.client.Call(cctx, protocol.MethodValidate, protocol.ValidateParams{Op: opName, Args: st.With, Identity: st.Identity,
+		err := h.client.Call(cctx, protocol.MethodValidate, protocol.ValidateParams{Op: opName, Args: args, Identity: st.Identity,
 			Variant: st.Variant, Expect: ex, Setup: setup, Save: model.SavePaths(st.Save), Files: sent}, &got)
 		cancel()
 		if err != nil {
@@ -897,6 +999,9 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 			at = fmt.Sprintf("expect_one_of[%d]: ", i)
 		}
 		for _, p := range got.Problems {
+			if repeated[p.Path+"\x00"+p.Message] {
+				continue
+			}
 			info.Problems = append(info.Problems, model.Problem{Rule: p.Rule, Message: sess.scrub.clean(at + p.Message), Path: p.Path})
 		}
 		if i == 0 {
@@ -914,6 +1019,32 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 		}
 	default:
 		info.Kind = op.Kind
+	}
+	if info.Kind == protocol.KindCompute {
+		var extra []string
+		for _, f := range []struct {
+			name string
+			set  bool
+		}{
+			{"destructive", res.Destructive}, {"fixed_target", res.FixedTarget}, {"targets", len(res.Targets) > 0},
+			{"exact_targets", len(res.ExactTargets) > 0}, {"shows", len(res.Shows) > 0}, {"shows_entries", len(res.ShowsEntries) > 0},
+			{"state_check", res.StateCheck != nil && *res.StateCheck}, {"no_state_change", res.NoStateChange},
+		} {
+			if f.set {
+				extra = append(extra, f.name)
+			}
+		}
+		if len(extra) > 0 {
+			rule := "EXE-01"
+			if h.program != "" {
+				rule = "INT-21"
+			}
+			problem(rule, "do", "driver %s answered %s for %s, which computes; a compute step reaches no system, so it has no target, changes nothing and checks no state: leave these out of the answer", name, strings.Join(extra, ", "), st.Do)
+		}
+		res.Destructive, res.FixedTarget, res.Targets, res.ExactTargets, res.Shows, res.ShowsEntries, res.StateCheck, res.NoStateChange = false, false, nil, nil, nil, nil, nil, false
+	}
+	for _, p := range secretArgProblems(st.Do, st.With, op.SecretArgs, h.program != "", info.Problems) {
+		problem(p.Rule, p.Path, "%s", p.Message)
 	}
 	info.Destructive, info.FixedTarget = res.Destructive, res.FixedTarget
 	info.Data = append([]string(nil), op.Data...)
@@ -934,6 +1065,12 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 		info.StateCheck = *res.StateCheck
 	}
 	switch {
+	case res.TimeoutMS < 0 || res.TimeoutMS > 0 && strings.TrimSpace(res.TimeoutFrom) == "":
+		problem("EXE-01", "do", "driver %s answered timeout_ms %d for %s; a driver's timeout must be positive and come with timeout_from, which names the setting it comes from", name, res.TimeoutMS, st.Do)
+	case res.TimeoutMS > 0:
+		info.Timeout, info.TimeoutFrom = time.Duration(res.TimeoutMS)*time.Millisecond, sess.scrub.clean(res.TimeoutFrom)
+	}
+	switch {
 	case res.NoStateChange && h.program != "":
 		problem("INT-21", "do", "driver %s answered no_state_change for %s, which a repository driver can't use; an act on a repository driver needs a state check like any act", name, st.Do)
 	case res.NoStateChange:
@@ -945,46 +1082,92 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 	case res.OutsideApp:
 		info.OutsideApp = true
 	}
-	seen := map[string]bool{}
-	for _, n := range res.Refs {
-		seen[n] = true
-	}
-	for _, n := range refsIn(st.With) {
-		seen[n] = true
-	}
-	info.Refs = sortedKeys(seen)
+	info.Refs = refsIn(st.With)
 	return info, nil
 }
 
 func (h *host) checkUses(res protocol.ValidateResult) error {
 	for _, k := range res.Uses {
 		if _, ok := h.entries[k]; !ok {
-			return fmt.Errorf("the answer uses policy entry %q, which configure didn't list", k)
+			return fmt.Errorf("the answer's uses names policy entry %q, which isn't among the entries configure returned; return it from configure (PolicyEntries), or leave it out of uses", k)
 		}
-	}
-	if len(res.ShowsEntries) != len(res.Shows) {
-		return fmt.Errorf("the answer shows %d paths but names the policy entries of %d", len(res.Shows), len(res.ShowsEntries))
 	}
 	for _, p := range res.Shows {
 		k, ok := res.ShowsEntries[p]
 		if !ok {
-			return fmt.Errorf("the answer shows %s but names no policy entry for it", p)
+			return fmt.Errorf("the answer's shows lists %s, but its shows_entries names no policy entry for it; map each target in shows to the key of the configure entry that lets this read show it, such as shows_entries: {%q: \"<entry key>\"}", p, p)
 		}
 		if _, listed := h.entries[k]; !listed {
-			return fmt.Errorf("the answer shows %s through policy entry %q, which configure didn't list", p, k)
+			return fmt.Errorf("the answer shows %s through policy entry %q, which isn't among the entries configure returned; return it from configure (PolicyEntries)", p, k)
+		}
+	}
+	for _, p := range sortedKeys(res.ShowsEntries) {
+		if !slices.Contains(res.Shows, p) {
+			return fmt.Errorf("the answer's shows_entries names %s, which its shows doesn't list; list it in shows, or leave it out of shows_entries", p)
 		}
 	}
 	return nil
 }
 
-func argsToCheck(argsSchema, with any) any {
-	if with != nil || len(schema.Check(argsSchema, nil)) == 0 {
+func argsSent(argsSchema, with any) any {
+	if with != nil || argsSchema == nil || len(schema.Check(argsSchema, nil)) == 0 {
 		return with
 	}
 	if sh, errs := schema.ShapeOf(argsSchema); len(errs) == 0 && sh.Allows("object") {
 		return map[string]any{}
 	}
 	return with
+}
+
+var cliDirKey = regexp.MustCompile(`^commands\.[^.]+\.dir$`)
+
+var cliDirPlaces = regexp.MustCompile(`^commands\.[^.]+\.(dir|args\[[0-9]+\]|fixed_env\.[A-Za-z_][A-Za-z0-9_]*)$`)
+
+func instanceRefProblems(policy any, cli bool) []string {
+	var out []string
+	scan := func(at, s string) {
+		names, err := refs.Names(s)
+		if err != nil {
+			out = append(out, fmt.Sprintf("%s: %v", at, err))
+		}
+		for _, name := range names {
+			switch {
+			case name == model.InstanceDirRef && cli && cliDirKey.MatchString(at) && !strings.HasPrefix(s, "${"+name+"}"):
+				out = append(out, fmt.Sprintf("%s: a command's dir can hold ${%s} only at its start, as ${%s} or ${%s}/<folder>", at, name, name, name))
+			case name == model.InstanceDirRef && cli && cliDirPlaces.MatchString(at):
+			case name == model.InstanceDirRef && cli:
+				out = append(out, fmt.Sprintf("%s: ${%s} works in the cli driver's policy only in a command's dir, args and fixed_env, so a command can run in the instance's folder and be given paths in it; ${%s} and ${%s} work anywhere in the policy, and Proctor fills in all three before the driver starts", at, name, expr.InstanceName, expr.InstanceIndex))
+			case name == model.InstanceDirRef:
+				out = append(out, fmt.Sprintf("%s: ${%s} isn't available in this driver's policy, only in the cli driver's dir, args and fixed_env, in steps, expectations and invariants, and in environment.binding and mutation.binding; a policy can use ${%s} and ${%s}, which Proctor fills in before the driver starts", at, name, expr.InstanceName, expr.InstanceIndex))
+			case strings.HasPrefix(name, "instance.") && !expr.IsInstance(name):
+				out = append(out, fmt.Sprintf("%s: ${%s} isn't an instance reference; a driver policy can use ${%s} and ${%s}, and a cli command's dir, args and fixed_env ${%s} too, which Proctor fills in before the driver starts", at, name, expr.InstanceName, expr.InstanceIndex, expr.InstanceDir))
+			case !expr.IsInstance(name):
+				out = append(out, fmt.Sprintf("%s: ${%s} can't be used in a driver policy, which is fixed in proctor.yaml: Proctor fills in only ${%s} and ${%s} there, and ${%s} in a cli command's dir, args and fixed_env. Write {} where an entry stands for a step's reference, such as a path in an http policy, and $${ for a literal ${", at, name, expr.InstanceName, expr.InstanceIndex, expr.InstanceDir))
+			}
+		}
+	}
+	var walk func(at string, v any)
+	walk = func(at string, v any) {
+		switch x := v.(type) {
+		case string:
+			scan(at, x)
+		case map[string]any:
+			for _, k := range sortedKeys(x) {
+				key := k
+				if at != "" {
+					key = at + "." + k
+				}
+				scan(key, k)
+				walk(key, x[k])
+			}
+		case []any:
+			for i, e := range x {
+				walk(fmt.Sprintf("%s[%d]", at, i), e)
+			}
+		}
+	}
+	walk("", policy)
+	return out
 }
 
 func refsIn(v any) []string {
@@ -995,8 +1178,9 @@ func refsIn(v any) []string {
 	seen := map[string]bool{}
 	var walk func(any)
 	scan := func(s string) {
-		for _, m := range refPattern.FindAllStringSubmatch(s, -1) {
-			seen[m[1]] = true
+		names, _ := refs.Names(s)
+		for _, n := range names {
+			seen[n] = true
 		}
 	}
 	walk = func(v any) {

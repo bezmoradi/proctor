@@ -3,6 +3,8 @@ package runner
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/bezmoradi/proctor/protocol"
 	"proctor/internal/model"
@@ -29,13 +31,14 @@ type openHandle struct {
 }
 
 type handleSet struct {
+	window  uint64
 	open    map[string]*openHandle
 	order   []*openHandle
 	missing map[string]string
 }
 
 func newHandleSet() *handleSet {
-	return &handleSet{open: map[string]*openHandle{}, missing: map[string]string{}}
+	return &handleSet{window: windows.Add(1), open: map[string]*openHandle{}, missing: map[string]string{}}
 }
 
 func (hs *handleSet) keep(st model.Step, h *host, op protocol.Operation, id string) *protocol.Error {
@@ -75,13 +78,67 @@ func (hs *handleSet) use(name string, h *host) (*openHandle, string) {
 	return nil, fmt.Sprintf("on %q: no earlier step of this scenario opened a handle with that name", name)
 }
 
+func noteFailedCloses(res *ScenarioResult) {
+	if res.Result != Pass {
+		return
+	}
+	var failed, gone, goneDrivers []string
+	for _, h := range res.Handles {
+		name := h.Name
+		if name == "" {
+			name = "(unnamed)"
+		}
+		what := fmt.Sprintf("%s (driver %s, opened by %s)", name, h.Driver, h.OpenedBy)
+		switch h.Close {
+		case HandleFailed:
+			failed = append(failed, what)
+		case HandleGone:
+			gone = append(gone, what)
+			if !slices.Contains(goneDrivers, h.Driver) {
+				goneDrivers = append(goneDrivers, h.Driver)
+			}
+		}
+	}
+	if len(failed)+len(gone) == 0 {
+		return
+	}
+	var parts []string
+	if len(failed) > 0 {
+		parts = append(parts, "closing "+handlesText(failed)+" failed")
+	}
+	if len(gone) > 0 {
+		drivers, confirm := "driver "+goneDrivers[0]+" was", "it was"
+		if len(goneDrivers) > 1 {
+			drivers = "drivers " + strings.Join(goneDrivers, ", ") + " were"
+		}
+		if len(gone) > 1 {
+			confirm = "they were"
+		}
+		parts = append(parts, fmt.Sprintf("%s couldn't be closed, since %s gone, so Proctor can't confirm %s closed", handlesText(gone), drivers, confirm))
+	}
+	opened, says := "it", "the handle's close message says why"
+	if len(failed)+len(gone) > 1 {
+		opened, says = "they", "each handle's close message says why"
+	}
+	res.Result, res.Reason, res.Cause = Error, ReasonHandleCloseFailed, ""
+	res.Message = fmt.Sprintf("the scenario's steps passed, but %s; what %s opened, such as a process or a connection, may still be running and reach later scenarios, and %s", strings.Join(parts, ", and "), opened, says)
+}
+
+func handlesText(list []string) string {
+	if len(list) == 1 {
+		return "the handle " + list[0]
+	}
+	return "the handles " + strings.Join(list, ", ")
+}
+
 func (r *Runner) closeHandles(ctx context.Context, hs *handleSet) []HandleRecord {
 	var out []HandleRecord
+	brokeAt := map[*host]string{}
 	for i := len(hs.order) - 1; i >= 0; i-- {
 		ref := hs.order[i]
 		rec := HandleRecord{Name: ref.name, Driver: ref.h.name, OpenedBy: ref.step, Handle: ref.id}
 		if ref.h.dead || ref.h.closed {
-			rec.Close, rec.Message = HandleGone, "the driver stopped, so its handles are gone; close was not sent"
+			rec.Close, rec.Message = HandleGone, goneMessage(ref.h, brokeAt[ref.h])
 			out = append(out, rec)
 			continue
 		}
@@ -90,7 +147,11 @@ func (r *Runner) closeHandles(ctx context.Context, hs *handleSet) []HandleRecord
 		cancel()
 		if err != nil {
 			if brokenClient(err) {
-				r.markDead(ref.h)
+				brokeAt[ref.h] = rec.Name
+				if brokeAt[ref.h] == "" {
+					brokeAt[ref.h] = "(unnamed)"
+				}
+				r.markDeadClosing(ref.h, brokeAt[ref.h], ref.id)
 			}
 			pe := asProtocolError(err)
 			rec.Close, rec.Message = HandleFailed, pe.Data.Cause+": "+pe.Message
@@ -100,4 +161,15 @@ func (r *Runner) closeHandles(ctx context.Context, hs *handleSet) []HandleRecord
 		out = append(out, rec)
 	}
 	return out
+}
+
+func goneMessage(h *host, brokeAt string) string {
+	const tail = ", so close wasn't sent and Proctor can't confirm the handle was closed"
+	switch {
+	case brokeAt != "":
+		return fmt.Sprintf("driver %s stopped when Proctor closed the handle %s%s", h.name, brokeAt, tail)
+	case h.deadBy != "":
+		return fmt.Sprintf("driver %s stopped at %s%s", h.name, h.deadBy, tail)
+	}
+	return fmt.Sprintf("driver %s had stopped%s", h.name, tail)
 }

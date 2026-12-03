@@ -29,16 +29,41 @@ type check struct {
 	subs    []subCheck
 	n       int
 	claim   *int
+	bare    bool
 	pattern *regexp.Regexp
+	lo, hi  int
 }
 
 func newCheck(kind, target string) check {
 	c := check{kind: kind, target: target}
-	c.path, c.perr = expr.ParsePath(target)
+	c.path, c.perr = expr.ParseQuery(target)
 	return c
 }
 
 func (r *Runner) prepare(ex *model.Expect, vars expr.Vars) ([]check, error) {
+	checks, err := r.prepareChecks(ex, vars)
+	if err != nil {
+		return nil, err
+	}
+	for i := range checks {
+		c := &checks[i]
+		if c.perr == nil {
+			if c.path, err = c.path.Bind(vars); err != nil {
+				return nil, fmt.Errorf("%s %s%s: %v", c.kind, c.target, claimLabel(c.claim), err)
+			}
+		}
+		for j := range c.subs {
+			if s := &c.subs[j]; s.perr == nil {
+				if s.path, err = s.path.Bind(vars); err != nil {
+					return nil, fmt.Errorf("%s %s%s: claim key %s: %v", c.kind, c.target, claimLabel(c.claim), s.key, err)
+				}
+			}
+		}
+	}
+	return checks, nil
+}
+
+func (r *Runner) prepareChecks(ex *model.Expect, vars expr.Vars) ([]check, error) {
 	if ex == nil {
 		return nil, nil
 	}
@@ -73,12 +98,10 @@ func (r *Runner) prepare(ex *model.Expect, vars expr.Vars) ([]check, error) {
 		out = append(out, c)
 	}
 	for _, key := range sortedKeys(ex.Length) {
-		n, err := lengthValue(ex.Length[key], vars)
-		if err != nil {
+		c := newCheck("length", key)
+		if err := lengthCheck(&c, ex.Length[key], vars); err != nil {
 			return nil, fmt.Errorf("length of %s: %v", key, err)
 		}
-		c := newCheck("length", key)
-		c.want = n
 		out = append(out, c)
 	}
 	for _, key := range sortedKeys(ex.Unordered) {
@@ -99,6 +122,7 @@ func (r *Runner) prepare(ex *model.Expect, vars expr.Vars) ([]check, error) {
 			for i, claim := range m[key].All() {
 				c := newCheck(kind, key)
 				c.claim = claimIndex(m[key].Multi, i)
+				c.bare = m[key].IsBare(i)
 				want, err := whereChecks(&c, claim, vars)
 				if err != nil {
 					return nil, fmt.Errorf("%s %s%s: %v", kind, key, claimLabel(c.claim), err)
@@ -109,33 +133,57 @@ func (r *Runner) prepare(ex *model.Expect, vars expr.Vars) ([]check, error) {
 		}
 	}
 	for _, key := range sortedKeys(ex.Contains) {
-		text, isText := ex.Contains[key].(string)
-		if !isText {
-			return nil, fmt.Errorf("contains %s: the expected text must be text", key)
+		texts, multi, ok := model.TextList(ex.Contains[key])
+		if !ok {
+			return nil, fmt.Errorf("contains %s: the expected text must be text or a list of texts", key)
 		}
-		want, err := vars.Text(text, nil)
-		if err != nil {
-			return nil, fmt.Errorf("contains %s: %v", key, err)
+		for i, text := range texts {
+			c := newCheck("contains", key)
+			c.claim = claimIndex(multi, i)
+			want, err := vars.Text(text, nil)
+			if err != nil {
+				return nil, fmt.Errorf("contains %s%s: %v", key, claimLabel(c.claim), err)
+			}
+			c.want = want
+			out = append(out, c)
 		}
-		c := newCheck("contains", key)
-		c.want = want
-		out = append(out, c)
 	}
 	for _, key := range sortedKeys(ex.Matches) {
 		text, isText := ex.Matches[key].(string)
 		if !isText {
 			return nil, fmt.Errorf("matches %s: the pattern must be text", key)
 		}
-		re, err := model.MatchPattern(text)
+		source, err := vars.Text(text, model.QuoteRef)
+		if err != nil {
+			return nil, fmt.Errorf("matches %s: %v", key, err)
+		}
+		re, err := model.CompilePattern(text, source)
 		if err != nil {
 			return nil, fmt.Errorf("matches %s: %v", key, err)
 		}
 		c := newCheck("matches", key)
-		c.want, c.pattern = text, re
+		c.want, c.pattern = source, re
 		out = append(out, c)
 	}
+	for _, b := range []struct {
+		kind   string
+		bounds map[string]any
+	}{{"at_least", ex.AtLeast}, {"at_most", ex.AtMost}} {
+		for _, key := range sortedKeys(b.bounds) {
+			want, err := vars.Value(b.bounds[key])
+			if err != nil {
+				return nil, fmt.Errorf("%s %s: %v", b.kind, key, err)
+			}
+			if _, isNumber := expr.Number(want); !isNumber {
+				return nil, fmt.Errorf("%s %s: %s holds %s, which is not a number", b.kind, key, expr.ToText(b.bounds[key]), compactJSON(want))
+			}
+			c := newCheck(b.kind, key)
+			c.want = want
+			out = append(out, c)
+		}
+	}
 	for _, key := range sortedKeys(ex.Excludes) {
-		texts, multi, ok := model.ExcludedTexts(ex.Excludes[key])
+		texts, multi, ok := model.TextList(ex.Excludes[key])
 		if !ok {
 			return nil, fmt.Errorf("excludes %s: the text must be text or a list of texts", key)
 		}
@@ -201,7 +249,7 @@ func whereChecks(c *check, m map[string]any, vars expr.Vars) (map[string]any, er
 		if err != nil {
 			return nil, fmt.Errorf("%s: %v", sk, err)
 		}
-		p, perr := expr.ParseRelative(sk)
+		p, perr := expr.ParseRelativeQuery(sk)
 		c.subs = append(c.subs, subCheck{key: sk, path: p, perr: perr, want: v})
 		want[sk] = v
 	}
@@ -247,6 +295,46 @@ func lengthValue(v any, vars expr.Vars) (int, error) {
 	return 0, bad
 }
 
+func lengthCheck(c *check, v any, vars expr.Vars) error {
+	bounds, isBounds := v.(map[string]any)
+	if !isBounds {
+		n, err := lengthValue(v, vars)
+		c.want, c.lo, c.hi = n, n, n
+		return err
+	}
+	c.lo, c.hi = 0, -1
+	want := map[string]any{}
+	for _, k := range sortedKeys(bounds) {
+		n, err := lengthValue(bounds[k], vars)
+		if err != nil {
+			return fmt.Errorf("%s: %v", k, err)
+		}
+		switch k {
+		case model.LengthAtLeast:
+			c.lo = n
+		case model.LengthAtMost:
+			c.hi = n
+		default:
+			return fmt.Errorf("unknown key %s; a length takes a whole number, or %s and %s", k, model.LengthAtLeast, model.LengthAtMost)
+		}
+		want[k] = n
+	}
+	c.want = want
+	return nil
+}
+
+func lengthText(lo, hi int) string {
+	switch {
+	case lo == hi:
+		return strconv.Itoa(lo)
+	case hi < 0:
+		return fmt.Sprintf("at least %d", lo)
+	case lo == 0:
+		return fmt.Sprintf("at most %d", hi)
+	}
+	return fmt.Sprintf("%d to %d", lo, hi)
+}
+
 func sameMultiset(want, got []any) bool {
 	if len(want) != len(got) {
 		return false
@@ -270,6 +358,7 @@ func sameMultiset(want, got []any) bool {
 type missingKey struct {
 	key, part string
 	whole     bool
+	kind      string
 }
 
 func keyInNoElement(subs []subCheck, list []any) (missingKey, bool) {
@@ -277,14 +366,19 @@ func keyInNoElement(subs []subCheck, list []any) (missingKey, bool) {
 		return missingKey{}, false
 	}
 	for _, s := range subs {
+		element := len(s.path.Segments()) == 0
 		found := false
 		for _, el := range list {
-			if _, ok := s.path.Select(el); ok {
+			if v, ok := s.path.Select(el); ok && (!element || expr.KindOf(v) == expr.KindOf(s.want)) {
 				found = true
 				break
 			}
 		}
-		if !found {
+		switch {
+		case found:
+		case element:
+			return missingKey{key: s.key, kind: expr.KindOf(s.want)}, true
+		default:
 			return missingPart(s, list), true
 		}
 	}
@@ -306,11 +400,79 @@ func missingPart(s subCheck, list []any) missingKey {
 }
 
 func vacuousMessage(m missingKey, target string) string {
+	if m.kind != "" {
+		return fmt.Sprintf("the claimed value is %s, and no element of %s is %s, so the claim can't fail (EXE-11): claim a value of the kind the list holds, or add a claim that some element is %s (any, or count with is above 0)", m.kind, target, m.kind, m.kind)
+	}
 	head := fmt.Sprintf("claim key %s is in no element of %s; the claim can't fail (EXE-11)", m.key, target)
 	if m.whole {
 		return head + ": check the key against an element, or add a claim that some element has it (any, or count with is above 0)"
 	}
 	return fmt.Sprintf("%s: no element has %s. A missing %s isn't read as \"not this value\", since the claim would then pass whenever the elements stop carrying %s; add a claim that some element has it (any, or count with is above 0, on %s), or, if no element should, assert what the elements are instead (for example count them by type)", head, m.part, m.part, m.part, m.key)
+}
+
+func (r *Runner) closest(c check, list []any, red []string) (string, explainer) {
+	if len(list) == 0 || len(c.subs) == 0 {
+		return "", nil
+	}
+	best, most := 0, -1
+	for i, el := range list {
+		n := 0
+		for _, s := range c.subs {
+			if got, ok := s.path.Select(el); ok && expr.Equal(s.want, got) {
+				n++
+			}
+		}
+		if n > most {
+			best, most = i, n
+		}
+	}
+	var off []subCheck
+	var keys []string
+	hint := ""
+	for _, s := range c.subs {
+		got, ok := s.path.Select(list[best])
+		if ok && expr.Equal(s.want, got) {
+			continue
+		}
+		off, keys = append(off, s), append(keys, s.key)
+		if hint != "" || !ok {
+			continue
+		}
+		switch w := s.want.(type) {
+		case map[string]any:
+			hint = " (a claimed object is compared whole, as equal compares it, so it must have exactly these keys"
+			if names := sortedKeys(w); len(names) > 0 {
+				hint += fmt.Sprintf("; to claim one of its keys, give that key's path as the claim key, such as %s", strings.TrimPrefix(expr.Child("$"+whereSuffix(s.key), names[0]), "$."))
+			}
+			hint += ")"
+		case []any:
+			hint = " (a claimed list is compared whole, as equal compares it, so it must hold exactly these elements in this order)"
+		}
+	}
+	msg := fmt.Sprintf("; the closest, element [%d], has %d of the %d claimed values and differs at %s%s", best, most, len(c.subs), strings.Join(keys, ", "), hint)
+	if len(c.subs) == 1 {
+		msg = fmt.Sprintf("; element [%d] differs at %s%s", best, keys[0], hint)
+	}
+	if r.hiddenTarget(c.target, red) {
+		return msg, nil
+	}
+	el, elem := list[best], fmt.Sprintf("%s[%d]", c.target, best)
+	return msg, func(sc *scrubber) []string {
+		var out diffs
+		for _, s := range off {
+			if s.path.Query() {
+				continue
+			}
+			p := newRedactPath(elem + whereSuffix(s.key))
+			got, ok := s.path.Select(el)
+			if !ok {
+				out.add(difference{format: p.canonical + ": missing; expected %s", values: []any{r.redactAt(p, s.want, red)}})
+				continue
+			}
+			r.differ(p, s.want, got, red, &out)
+		}
+		return out.render(sc)
+	}
 }
 
 func matchesAll(subs []subCheck, el any) bool {
@@ -325,24 +487,106 @@ func matchesAll(subs []subCheck, el any) bool {
 
 const notPresent = "not present in the fact"
 
-func excludeInList(a *Assertion, target, want string, list []any) {
-	if len(list) == 0 {
-		a.Result, a.vacuous = Fail, true
-		a.Message = fmt.Sprintf("%s is an empty list, so excludes can't be judged: no element could hold the text. Assert that the list has elements too, or that it is empty with length", target)
-		return
+func savePath(from string, vars expr.Vars) (expr.Path, error) {
+	p, err := expr.ParseQuery(from)
+	if err != nil {
+		return p, err
 	}
-	for i, el := range list {
-		text, isText := el.(string)
-		if !isText {
-			a.Result, a.Message = Fail, fmt.Sprintf("element [%d] is not text", i)
+	return p.Bind(vars)
+}
+
+const absentFilter = "absent with a filter passes only when the one element the filter picks lacks the rest of the path"
+
+func filterMiss(c check, sel expr.Selection) (string, bool) {
+	filters := c.path.Filters()
+	switch {
+	case sel.Found || len(filters) == 0:
+		return "", false
+	case sel.Miss != nil && c.kind == "absent":
+		return "absent can't be judged: " + sel.Miss.Error() + ": " + absentFilter, true
+	case sel.Miss != nil:
+		return sel.Miss.Error(), true
+	case c.kind == "absent" && sel.Reached <= filters[len(filters)-1]:
+		return fmt.Sprintf("absent can't be judged: %s is %s, so the filter picks no element: %s", c.path.Prefix(sel.Reached+1).String(), notPresent, absentFilter), true
+	}
+	return "", false
+}
+
+func textsOnly(list []any) bool {
+	for _, el := range list {
+		if _, isText := el.(string); !isText {
+			return false
+		}
+	}
+	return true
+}
+
+type excludedHit struct {
+	path, text string
+	value      any
+	key        bool
+	at         int
+}
+
+func excludeIn(target, want string, v any) (excludedHit, int, bool) {
+	held := 0
+	var hit excludedHit
+	found := false
+	var walk func(p string, v any)
+	walk = func(p string, v any) {
+		if found {
 			return
 		}
+		var text string
+		switch x := v.(type) {
+		case string:
+			text = x
+		case json.Number:
+			text = x.String()
+		case map[string]any:
+			for _, k := range sortedKeys(x) {
+				child := expr.Child(p, k)
+				held++
+				if at := strings.Index(k, want); at >= 0 {
+					hit, found = excludedHit{path: child, text: k, value: k, key: true, at: at}, true
+					return
+				}
+				walk(child, x[k])
+				if found {
+					return
+				}
+			}
+			return
+		case []any:
+			for i, e := range x {
+				walk(fmt.Sprintf("%s[%d]", p, i), e)
+				if found {
+					return
+				}
+			}
+			return
+		default:
+			return
+		}
+		held++
 		if at := strings.Index(text, want); at >= 0 {
-			a.Actual = text
-			a.Result, a.Message = Fail, fmt.Sprintf("element [%d] contains the excluded text at byte %d of %d", i, at, len(text))
-			return
+			hit, found = excludedHit{path: p, text: text, value: v, at: at}, true
 		}
 	}
+	walk(target, v)
+	return hit, held, found
+}
+
+func excludedMessage(target string, hit excludedHit) string {
+	where := hit.path
+	if strings.HasPrefix(hit.path, target+"[") && !strings.ContainsAny(hit.path[len(target)+1:], ".[") {
+		where = "element " + hit.path[len(target):]
+	}
+	if hit.key {
+		parent := strings.TrimSuffix(hit.path, expr.Child("", hit.text))
+		return fmt.Sprintf("a key of %s contains the excluded text at byte %d of %d", parent, hit.at, len(hit.text))
+	}
+	return fmt.Sprintf("%s contains the excluded text at byte %d of %d", where, hit.at, len(hit.text))
 }
 
 func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
@@ -358,7 +602,12 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 		fail(fmt.Sprintf("the response body isn't valid JSON (body_invalid: %s), so %s on %s can't be judged (HTTP-10); its text is in $.%s", why, c.kind, c.target, cutTextName))
 		return r.redactAssertion(a, c, elem, red)
 	}
-	got, ok := c.path.Select(fact)
+	sel := c.path.Lookup(fact)
+	got, ok := sel.Value, sel.Found
+	if ok && c.path.Query() {
+		c.target = sel.At.String()
+		a.At, elem = c.target, c.target+"[0]"
+	}
 	if kept, mark, cut := truncatedText(c, fact, got); cut {
 		a.Expected, a.Present, a.CutAt, a.vacuous = c.want, true, kept, true
 		fail(fmt.Sprintf("%s was cut at %d bytes (%s: true): %s", c.target, kept, mark, cutAdvice(mark, c.kind)))
@@ -373,6 +622,11 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 		}
 		return r.redactAssertion(a, c, elem, red)
 	}
+	if why, unjudged := filterMiss(c, sel); unjudged {
+		a.Expected = c.want
+		fail(why)
+		return r.redactAssertion(a, c, elem, red)
+	}
 	switch c.kind {
 	case "equal":
 		a.Expected = c.want
@@ -383,6 +637,7 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 		a.Present, a.Actual = true, got
 		if !expr.Equal(c.want, got) {
 			fail("value differs")
+			a.explain = r.explainEqual(c.target, c.want, got, red)
 			if c.target == statusPath {
 				a.Response = r.responseCause(fact, red)
 			}
@@ -397,34 +652,80 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 		if expr.Equal(c.want, got) {
 			fail("the value is the one it must differ from")
 		}
-	case "matches", "excludes":
+	case "excludes":
+		want := c.want.(string)
+		a.Expected = want
+		if !ok {
+			fail(notPresent)
+			break
+		}
+		a.Present = true
+		hit, held, found := excludeIn(c.target, want, got)
+		_, isText := got.(string)
+		_, isNumber := got.(json.Number)
+		list, isList := got.([]any)
+		_, isObj := got.(map[string]any)
+		switch {
+		case found:
+			a.Actual = hit.value
+			if isText {
+				fail(fmt.Sprintf("contains the excluded text at byte %d of %d", hit.at, len(hit.text)))
+			} else {
+				fail(excludedMessage(c.target, hit))
+				c.target = hit.path
+			}
+		case isList && len(list) == 0:
+			a.Actual, a.vacuous = list, true
+			fail(fmt.Sprintf("%s is an empty list, so excludes can't be judged: no element could hold the text. Assert that the list has elements too, or that it is empty with length", c.target))
+		case held == 0 && (isList || isObj):
+			a.vacuous = true
+			fail(fmt.Sprintf("%s holds no text, key or number, so excludes can't be judged: nothing in it could hold the text. Assert what it holds instead", c.target))
+		case held == 0:
+			a.Actual = got
+			fail("not text")
+		case isText || isNumber || isList && textsOnly(list):
+			a.Actual = got
+		}
+	case "matches":
 		want := c.want.(string)
 		a.Expected = want
 		text, isText := got.(string)
 		num, isNumber := got.(json.Number)
-		list, isList := got.([]any)
 		switch {
 		case !ok:
 			fail(notPresent)
-		case c.kind == "excludes" && isList:
-			a.Present, a.Actual = true, list
-			excludeInList(&a, c.target, want, list)
-		case c.kind == "matches" && isNumber:
+		case isNumber:
 			a.Present, a.Actual = true, num
 			if !c.pattern.MatchString(num.String()) {
 				fail("doesn't match the pattern, which must match the whole number as the fact's JSON writes it")
+				a.explain = r.explainPattern(c.target, c.pattern, want, num.String(), red)
 			}
 		case !isText:
 			a.Present, a.Actual = true, got
 			fail("not text")
 		default:
 			a.Present, a.Actual = true, text
-			if c.kind == "matches" && !c.pattern.MatchString(text) {
+			if !c.pattern.MatchString(text) {
 				fail("doesn't match the pattern, which must match the whole text")
+				a.explain = r.explainPattern(c.target, c.pattern, want, text, red)
 			}
-			if at := strings.Index(text, want); c.kind == "excludes" && at >= 0 {
-				fail(fmt.Sprintf("contains the excluded text at byte %d of %d", at, len(text)))
-			}
+		}
+	case "at_least", "at_most":
+		a.Expected = c.want
+		if !ok {
+			fail(notPresent)
+			break
+		}
+		a.Present, a.Actual = true, got
+		want, _ := expr.Number(c.want)
+		have, isNumber := expr.Number(got)
+		switch {
+		case !isNumber:
+			fail("not a number")
+		case c.kind == "at_least" && have.Cmp(want) < 0:
+			fail("below the bound")
+		case c.kind == "at_most" && have.Cmp(want) > 0:
+			fail("above the bound")
 		}
 	case "present":
 		if !ok {
@@ -466,8 +767,7 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 			}
 		}
 	case "length":
-		want := c.want.(int)
-		a.Expected = want
+		a.Expected = c.want
 		list, isList := got.([]any)
 		switch {
 		case !ok:
@@ -477,8 +777,8 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 			fail("not a list")
 		default:
 			a.Present, a.Actual = true, len(list)
-			if len(list) != want {
-				fail(fmt.Sprintf("expected length %d, got %d", want, len(list)))
+			if n := len(list); n < c.lo || c.hi >= 0 && n > c.hi {
+				fail(fmt.Sprintf("expected length %s, got %d", lengthText(c.lo, c.hi), n))
 			}
 		}
 	case "unordered":
@@ -495,6 +795,7 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 			a.Present, a.Actual = true, list
 			if !sameMultiset(want, list) {
 				fail("values differ (order ignored)")
+				a.explain = r.explainUnordered(c.target, want, list, red)
 			}
 		}
 	case "contains":
@@ -576,16 +877,25 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 					break
 				}
 			}
+			has := "has these values"
+			if c.bare {
+				has = "is this value"
+			}
 			switch {
 			case c.kind == "any" && idx < 0:
 				a.Actual = list
-				fail(fmt.Sprintf("none of the %d elements has these values", len(list)))
+				fail(fmt.Sprintf("none of the %d elements %s", len(list), has))
+				if !c.bare {
+					why, explain := r.closest(c, list, red)
+					a.Message += why
+					a.explain = explain
+				}
 			case c.kind == "any":
 				a.Actual, elem = list[idx], fmt.Sprintf("%s[%d]", c.target, idx)
-				a.Message = fmt.Sprintf("element [%d] has these values", idx)
+				a.Message = fmt.Sprintf("element [%d] %s", idx, has)
 			case idx >= 0:
 				a.Actual, elem = list[idx], fmt.Sprintf("%s[%d]", c.target, idx)
-				fail(fmt.Sprintf("element [%d] has these values, expected none", idx))
+				fail(fmt.Sprintf("element [%d] %s, expected none", idx, has))
 			default:
 				if key, vacuous := keyInNoElement(c.subs, list); vacuous {
 					a.Actual, a.vacuous = list, true
@@ -653,8 +963,8 @@ func overflowed(c check, fact any, op string) (string, string, bool) {
 	switch {
 	case len(segs) == 1 && !overflowJudged[c.kind]:
 		return at, why, true
-	case len(segs) > 1 && isList && c.kind == "absent":
-		if _, there := c.path.Prefix(2).Select(fact); !there {
+	case len(segs) > 1 && isList && (c.kind == "absent" || segs[1].Filter != nil):
+		if l := c.path.Prefix(2).Lookup(fact); !l.Found && (l.Miss == nil || len(l.Miss.Matches) == 0) {
 			return at, why, true
 		}
 	}
@@ -756,6 +1066,7 @@ func compactJSON(v any) string {
 }
 
 func (r *Runner) redactAssertion(a Assertion, c check, elem string, red []string) Assertion {
+	a.Redacted = r.redactedWhy(c, a, elem, red)
 	switch c.kind {
 	case "keys":
 		switch {
@@ -789,6 +1100,9 @@ func (r *Runner) redactAssertion(a Assertion, c check, elem string, red []string
 		}
 		if want, ok := a.Expected.(map[string]any); ok {
 			a.Expected = r.redactWhere(c.target, want, red)
+			if c.bare {
+				a.Expected = a.Expected.(map[string]any)[model.ElementKey]
+			}
 		}
 		if _, isList := a.Actual.([]any); isList {
 			elem = c.target
@@ -808,11 +1122,22 @@ func (r *Runner) redactAssertion(a Assertion, c check, elem string, red []string
 			a.Actual = r.redactValue(c.target, a.Actual, red)
 		}
 		return a
+	case "length":
+		if !r.listedPath(c.target, red) {
+			if _, isCount := a.Actual.(int); !isCount {
+				a.Actual = r.redactValue(c.target, a.Actual, red)
+			}
+			return a
+		}
 	}
-	a.Expected = r.redactValue(c.target, a.Expected, red)
+	if !specTextMatchers[c.kind] {
+		a.Expected = r.redactValue(c.target, a.Expected, red)
+	}
 	a.Actual = r.redactValue(c.target, a.Actual, red)
 	return a
 }
+
+var specTextMatchers = map[string]bool{"matches": true, "excludes": true, "contains": true}
 
 func (r *Runner) redactWhere(target string, want map[string]any, red []string) map[string]any {
 	out := map[string]any{}
@@ -823,7 +1148,7 @@ func (r *Runner) redactWhere(target string, want map[string]any, red []string) m
 }
 
 func whereSuffix(k string) string {
-	if p, err := expr.ParseRelative(k); err == nil {
+	if p, err := expr.ParseRelativeQuery(k); err == nil {
 		return strings.TrimPrefix(p.String(), "$")
 	}
 	if strings.HasPrefix(k, "$") {
@@ -863,11 +1188,16 @@ func (r *Runner) headerKeyPath(p string) bool {
 		return false
 	}
 	for _, seg := range parsed.Segments() {
-		if !seg.IsIndex && dottedHeader(seg.Name, r.headers) {
+		if !seg.IsIndex && headerName(seg.Name, r.headers) {
 			return true
 		}
 	}
 	return false
+}
+
+func headerName(name string, headers map[string]bool) bool {
+	lower := strings.ToLower(name)
+	return credentialHeaders[lower] || headers[lower] || dottedHeader(name, headers)
 }
 
 func dottedHeader(name string, headers map[string]bool) bool {
@@ -910,7 +1240,7 @@ func (r *Runner) redactAt(path redactPath, v any, red []string) any {
 		return redacted
 	}
 	switch x := v.(type) {
-	case string:
+	case string, json.Number, int, int64, uint64, float64:
 		if r.sensitiveAt(path) {
 			return redacted
 		}
@@ -936,15 +1266,17 @@ func (r *Runner) scrubRedacted(path string, v any, red []string) {
 
 func (r *Runner) scrubAt(path redactPath, v any, red []string) {
 	if r.listedAt(path, red) {
-		for _, s := range textLeaves(v) {
-			r.scrub.add(s)
-		}
+		r.scrub.addLeaves(v)
 		return
 	}
 	switch x := v.(type) {
 	case string:
 		if r.sensitiveAt(path) {
 			r.scrub.add(x)
+		}
+	case json.Number:
+		if r.sensitiveAt(path) {
+			r.scrub.addNumber(x.String())
 		}
 	case map[string]any:
 		for k, e := range x {
@@ -978,13 +1310,8 @@ func textLeaves(v any) []string {
 }
 
 func (r *Runner) listedPath(p string, red []string) bool {
-	if r.headerPath(p) {
+	if listedIn(p, r.headers, r.redactJS) {
 		return true
-	}
-	for q := range r.redactJS {
-		if pathUnder(p, q) {
-			return true
-		}
 	}
 	for _, q := range red {
 		if pathUnder(p, q) {
@@ -994,8 +1321,20 @@ func (r *Runner) listedPath(p string, red []string) bool {
 	return false
 }
 
-func (r *Runner) headerPath(p string) bool {
-	if len(r.headers) == 0 {
+func listedIn(p string, headers, paths map[string]bool) bool {
+	if headerPath(p, headers) {
+		return true
+	}
+	for q := range paths {
+		if pathUnder(p, q) {
+			return true
+		}
+	}
+	return false
+}
+
+func headerPath(p string, headers map[string]bool) bool {
+	if len(headers) == 0 {
 		return false
 	}
 	parsed, err := expr.ParsePath(p)
@@ -1003,7 +1342,7 @@ func (r *Runner) headerPath(p string) bool {
 		return false
 	}
 	for _, seg := range parsed.Segments() {
-		if !seg.IsIndex && r.headers[strings.ToLower(seg.Name)] {
+		if !seg.IsIndex && headers[strings.ToLower(seg.Name)] {
 			return true
 		}
 	}
@@ -1014,7 +1353,7 @@ func (r *Runner) scrubHeaders(v any) {
 	switch x := v.(type) {
 	case map[string]any:
 		for k, e := range x {
-			if r.headers[strings.ToLower(k)] || dottedHeader(k, r.headers) {
+			if headerName(k, r.headers) {
 				for _, s := range textLeaves(e) {
 					r.scrub.add(s)
 				}
@@ -1047,22 +1386,12 @@ func (r *Runner) redactExcerpt(text string) string {
 }
 
 func pathUnder(p, root string) bool {
-	return p == root || strings.HasPrefix(p, root+".") || strings.HasPrefix(p, root+"[")
+	return expr.Under(p, root)
 }
 
 func sensitivePath(p string) bool {
 	for _, part := range strings.FieldsFunc(p, func(c rune) bool { return c == '.' || c == '[' }) {
-		if sensitiveName(part) {
-			return true
-		}
-	}
-	return false
-}
-
-func sensitiveName(name string) bool {
-	last := strings.ToLower(name)
-	for _, w := range []string{"password", "secret", "token", "api_key"} {
-		if strings.Contains(last, w) {
+		if SensitiveName(part) {
 			return true
 		}
 	}

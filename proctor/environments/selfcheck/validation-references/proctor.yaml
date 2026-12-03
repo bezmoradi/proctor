@@ -1,0 +1,20 @@
+version: 2
+project: selfcheck-validation-references
+manifest: manifest.yaml
+secrets: [key]
+drivers:
+  http: { official: http }
+  db:
+    official: dynamodb
+    policy:
+      tables: { things: things-table }
+  cli:
+    official: cli
+    policy:
+      commands:
+        echo:
+          program: sh
+          args: [-c, 'printf "%s\n" "$1"', echo]
+          kind: observe
+          targets: [values]
+          extra_args: 1

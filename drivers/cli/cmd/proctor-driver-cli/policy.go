@@ -21,7 +21,11 @@ const (
 	argsRule       = "CLI-03"
 	locationRule   = "CLI-04"
 	expectRule     = "CLI-05"
+	networkRule    = "CLI-06"
+	networkNone    = "none"
 	maxTimeout     = 10 * time.Minute
+	defaultGrace   = 2 * time.Second
+	maxGrace       = time.Minute
 )
 
 var (
@@ -29,20 +33,30 @@ var (
 	envName     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
 	targetName  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,254}$`)
 	passedEnv   = []string{"PATH", "HOME", "TMPDIR"}
+	loaderEnv   = []string{"LD_", "DYLD_"}
 )
 
+const instanceDirRef = "${instance.dir}"
+
 type command struct {
-	Name        string   `json:"-"`
-	Program     string   `json:"program"`
-	Args        []string `json:"args"`
-	Kind        string   `json:"kind"`
-	Targets     []string `json:"targets"`
-	Destructive bool     `json:"destructive"`
-	ExtraArgs   int      `json:"extra_args"`
-	Dir         string   `json:"dir"`
-	Env         []string `json:"env"`
-	Timeout     string   `json:"timeout"`
+	Name        string            `json:"-"`
+	Program     string            `json:"program"`
+	Args        []string          `json:"args"`
+	Kind        string            `json:"kind"`
+	Targets     []string          `json:"targets"`
+	Destructive bool              `json:"destructive"`
+	ExtraArgs   int               `json:"extra_args"`
+	Dir         string            `json:"dir"`
+	Env         []string          `json:"env"`
+	FixedEnv    map[string]string `json:"fixed_env"`
+	StepEnv     []string          `json:"step_env"`
+	Timeout     string            `json:"timeout"`
+	FileArgs    *[]int            `json:"file_args"`
+	Grace       *string           `json:"grace"`
+	Network     string            `json:"network"`
+	Start       bool              `json:"start"`
 	limit       time.Duration
+	grace       time.Duration
 }
 
 func (c *command) reported() []string {
@@ -80,6 +94,7 @@ func parsePolicy(raw any) (map[string]*command, error) {
 	case len(list) > maxCommands:
 		bad("commands declares %d commands; at most %d are allowed", len(list), maxCommands)
 	}
+	var started []string
 	out := map[string]*command{}
 	for _, name := range sortedKeys(list) {
 		at := "commands." + name
@@ -95,12 +110,37 @@ func parsePolicy(raw any) (map[string]*command, error) {
 		for _, m := range c.check() {
 			bad("%s: %s", at, m)
 		}
+		for _, m := range c.checkStart() {
+			started = append(started, "policy: "+at+": "+m)
+		}
 		out[name] = c
 	}
-	if len(msgs) > 0 {
+	switch {
+	case len(msgs) > 0 && len(started) > 0:
+		return nil, fmt.Errorf("%v; %v", ruleError(msgs, policyRule), ruleError(started, processRule))
+	case len(msgs) > 0:
 		return nil, ruleError(msgs, policyRule)
+	case len(started) > 0:
+		return nil, ruleError(started, processRule)
 	}
 	return out, nil
+}
+
+func (c *command) checkStart() []string {
+	if !c.Start {
+		return nil
+	}
+	var msgs []string
+	if c.Kind == protocol.KindObserve {
+		msgs = append(msgs, "start is only for an act command: a process a step starts runs on after the step, so it changes what later steps see, and a later step checks it (EXE-07)")
+	}
+	if c.grace > maxStartGrace {
+		msgs = append(msgs, fmt.Sprintf("grace %s is longer than %s, the most a command a step starts may have, since the driver waits for it when the scenario ends and Proctor waits for the driver no longer than its call timeout", c.grace, maxStartGrace))
+	}
+	if !canStop {
+		msgs = append(msgs, "start needs process groups, which only Unix systems have, so the driver could not stop what a started command leaves running")
+	}
+	return msgs
 }
 
 func (c *command) check() []string {
@@ -130,9 +170,6 @@ func (c *command) check() []string {
 		if strings.ContainsRune(a, 0) {
 			bad("args[%d] contains a NUL character", i)
 		}
-		if strings.Contains(a, "${") {
-			bad("args[%d] %q can't hold ${...}; fixed arguments are written as they are passed, and a step passes its own in args", i, a)
-		}
 	}
 	if c.ExtraArgs < 0 || c.ExtraArgs > maxExtra {
 		bad("extra_args must be 0 to %d", maxExtra)
@@ -156,24 +193,65 @@ func (c *command) check() []string {
 		seen[t] = true
 	}
 	if c.Dir != "" {
-		if err := checkLocal(c.Dir); err != nil {
+		if err := checkDir(c.Dir); err != nil {
 			bad("dir: %v", err)
 		}
 	}
-	if len(c.Env) > maxEnv {
-		bad("env lists %d variables; at most %d are allowed", len(c.Env), maxEnv)
+	if n := len(c.Env) + len(c.FixedEnv) + len(c.StepEnv); n > maxEnv {
+		bad("env, fixed_env and step_env give %d variables together; at most %d are allowed", n, maxEnv)
 	}
-	envSeen := map[string]bool{}
+	envSeen := map[string]string{}
 	for i, e := range c.Env {
 		switch {
 		case !envName.MatchString(e):
 			bad("env[%d] %q isn't a variable name", i, e)
 		case slices.Contains(passedEnv, e):
-			bad("env[%d] %s is always passed, from Proctor's own environment; leave it out", i, e)
-		case envSeen[e]:
+			bad("env[%d] %s is always passed, from Proctor's own environment; leave it out, or give it a fixed value in fixed_env", i, e)
+		case envSeen[e] != "":
 			bad("env[%d] repeats %s", i, e)
 		}
-		envSeen[e] = true
+		envSeen[e] = "env"
+	}
+	for _, e := range sortedKeys(c.FixedEnv) {
+		v := c.FixedEnv[e]
+		switch {
+		case !envName.MatchString(e):
+			bad("fixed_env %q isn't a variable name", e)
+		case envSeen[e] != "":
+			bad("fixed_env.%s is also in %s; give each variable once: env for a value from the binding, fixed_env for a value fixed here, step_env for one a step sets", e, envSeen[e])
+		case badText(v):
+			bad("fixed_env.%s can't hold a NUL or a control character other than tab, line feed and carriage return", e)
+		}
+		envSeen[e] = "fixed_env"
+	}
+	for i, e := range c.StepEnv {
+		switch {
+		case !envName.MatchString(e):
+			bad("step_env[%d] %q isn't a variable name", i, e)
+		case slices.Contains(passedEnv, e) || loaderName(e):
+			bad("step_env[%d] %s can't be set by a step: it changes which programs and libraries run or which files they read, so a specification could make the command run code or read files it chose; give it a fixed value in fixed_env instead", i, e)
+		case envSeen[e] == "step_env":
+			bad("step_env[%d] repeats %s", i, e)
+		case envSeen[e] != "":
+			bad("step_env[%d] %s is also in %s; give each variable once: env for a value from the binding, fixed_env for a value fixed here, step_env for one a step sets", i, e, envSeen[e])
+		}
+		envSeen[e] = "step_env"
+	}
+	if c.FileArgs != nil {
+		total := len(c.Args) + c.ExtraArgs
+		posSeen := map[int]bool{}
+		for i, n := range *c.FileArgs {
+			switch {
+			case n < 1 || n > total:
+				bad("file_args[%d] is %d; it names an argument by its position, 1 to %d (args, then the step's extra_args)", i, n, total)
+			case posSeen[n]:
+				bad("file_args[%d] repeats %d", i, n)
+			}
+			posSeen[n] = true
+		}
+	}
+	if c.Network != "" && c.Network != networkNone {
+		bad("network must be none, which runs the command without network, or be left out, which gives it the machine's network; not %s", show(c.Network))
 	}
 	if c.Timeout != "" {
 		d, err := time.ParseDuration(c.Timeout)
@@ -184,6 +262,20 @@ func (c *command) check() []string {
 			bad("timeout must be above 0 and at most %s", maxTimeout)
 		default:
 			c.limit = d
+		}
+	}
+	c.grace = defaultGrace
+	if c.Grace != nil {
+		d, err := time.ParseDuration(*c.Grace)
+		switch {
+		case err != nil:
+			bad("grace %q isn't a duration such as 5s", *c.Grace)
+		case d < 0 || d > maxGrace:
+			bad("grace must be 0s to %s", maxGrace)
+		case c.limit > 0 && d > c.limit/2:
+			bad("grace %s is more than half of timeout %s; the command must have at least half its timeout before SIGTERM, so shorten grace or raise timeout", d, c.limit)
+		default:
+			c.grace = d
 		}
 	}
 	return msgs
@@ -209,6 +301,55 @@ func checkProgram(p string) error {
 	return nil
 }
 
+func checkDir(dir string) error {
+	if rest, ok := strings.CutPrefix(dir, instanceDirRef); ok {
+		if rest == "" {
+			return nil
+		}
+		if sub, ok := strings.CutPrefix(rest, "/"); ok && sub != "" && checkRelative(sub) == nil {
+			return nil
+		}
+		return fmt.Errorf("%q must be %s or %s/ followed by a clean relative path, with no .., . or repeated /", dir, instanceDirRef, instanceDirRef)
+	}
+	if !strings.HasPrefix(dir, "/") {
+		if strings.Contains(dir, "${") {
+			return fmt.Errorf("%q can hold ${...} only as %s at its start", dir, instanceDirRef)
+		}
+		return checkLocal(dir)
+	}
+	switch {
+	case hasControl(dir) || strings.ContainsAny(dir, "\\"):
+		return fmt.Errorf("%q can't hold a backslash or a control character", dir)
+	case strings.Contains(dir, "${"):
+		return fmt.Errorf("%q can hold ${...} only as %s at its start", dir, instanceDirRef)
+	case path.Clean(dir) != dir:
+		return fmt.Errorf("%q must be a clean path, with no .., . or repeated /", dir)
+	}
+	return nil
+}
+
+func checkRelative(p string) error {
+	if strings.Contains(p, "${") {
+		return fmt.Errorf("%q can't hold ${...}", p)
+	}
+	return checkLocal(p)
+}
+
+func loaderName(name string) bool {
+	for _, prefix := range loaderEnv {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func badText(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool {
+		return unicode.IsControl(r) && r != '\t' && r != '\n' && r != '\r'
+	})
+}
+
 func checkLocal(p string) error {
 	switch {
 	case hasControl(p) || strings.ContainsAny(p, "\\"):
@@ -221,7 +362,7 @@ func checkLocal(p string) error {
 	return nil
 }
 
-func parseConnection(raw any, secrets protocol.Secrets, commands map[string]*command) (*repository, map[string]string, error) {
+func parseConnection(raw any, secrets protocol.Secrets, commands map[string]*command) (*repository, map[string]string, *wrapper, error) {
 	var msgs []string
 	bad := func(format string, args ...any) {
 		msgs = append(msgs, "connection: "+fmt.Sprintf(format, args...))
@@ -232,14 +373,16 @@ func parseConnection(raw any, secrets protocol.Secrets, commands map[string]*com
 			ProtectedRoot  string   `json:"protected_root"`
 			ProtectedPaths []string `json:"protected_paths"`
 		} `json:"repository"`
+		Values  map[string]string `json:"values"`
+		Wrapper []string          `json:"wrapper"`
 	}
 	if err := protocol.Decode(raw, &conn); err != nil {
-		bad("%v; the cli binding has repository and <NAME>_env keys only", err)
-		return nil, nil, ruleError(msgs, connectionRule)
+		bad("%v; the cli binding has repository, values, wrapper and <NAME>_env keys only", err)
+		return nil, nil, nil, ruleError(msgs, connectionRule)
 	}
 	if conn.Repository == nil {
 		bad("repository is required: { root, protected_root, protected_paths }, the repository the commands run in and the folders a pull request can't change without review")
-		return nil, nil, ruleError(msgs, connectionRule)
+		return nil, nil, nil, ruleError(msgs, connectionRule)
 	}
 	r := conn.Repository
 	repo := &repository{root: r.Root, protectedRoot: r.ProtectedRoot}
@@ -270,10 +413,23 @@ func parseConnection(raw any, secrets protocol.Secrets, commands map[string]*com
 		}
 	}
 	env := map[string]string{}
+	for _, name := range sortedKeys(conn.Values) {
+		switch {
+		case !listed[name]:
+			bad("values.%s gives %s, which no command lists in env; remove it", name, name)
+		case strings.ContainsRune(conn.Values[name], 0):
+			bad("values.%s contains a NUL character", name)
+		default:
+			env[name] = conn.Values[name]
+		}
+	}
 	for _, name := range sortedKeys(secrets) {
+		_, plain := conn.Values[name]
 		switch {
 		case !listed[name]:
 			bad("%s_env gives %s, which no command lists in env; remove it", name, name)
+		case plain:
+			bad("%s has both values.%s and %s_env; give it once: values.%s for a value the report shows, %s_env for a secret Proctor scrubs", name, name, name, name, name)
 		case strings.ContainsRune(secrets[name], 0):
 			bad("the value of %s_env contains a NUL character", name)
 		default:
@@ -281,14 +437,23 @@ func parseConnection(raw any, secrets protocol.Secrets, commands map[string]*com
 		}
 	}
 	for _, name := range sortedKeys(listed) {
-		if _, ok := secrets[name]; !ok {
-			bad("%s_env is required: a command lists %s in env, so name the environment variable that holds its value, as %s_env: <VARIABLE>", name, name, name)
+		_, plain := conn.Values[name]
+		if _, ok := secrets[name]; !ok && !plain {
+			bad("%s has no value: a command lists %s in env, so give it in the binding, as values: { %s: <value> } for a value the report shows, such as a path, or %s_env: <VARIABLE> for a secret, the environment variable that holds it, which Proctor scrubs from the report", name, name, name, name)
 		}
 	}
-	if len(msgs) > 0 {
-		return nil, nil, ruleError(msgs, connectionRule)
+	var wrap *wrapper
+	if conn.Wrapper != nil {
+		w, problems := parseWrapper(conn.Wrapper)
+		for _, m := range problems {
+			bad("wrapper: %s", m)
+		}
+		wrap = w
 	}
-	return repo, env, nil
+	if len(msgs) > 0 {
+		return nil, nil, nil, ruleError(msgs, connectionRule)
+	}
+	return repo, env, wrap, nil
 }
 
 func ruleError(msgs []string, rule string) error {

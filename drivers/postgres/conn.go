@@ -18,6 +18,7 @@ import (
 const (
 	MaxRows        = 10000
 	QueryTimeout   = 5 * time.Second
+	MaxTimeout     = time.Minute
 	ConnectTimeout = 5 * time.Second
 	deadlineMargin = 250 * time.Millisecond
 	minStatement   = 10 * time.Millisecond
@@ -29,6 +30,7 @@ type conn struct {
 	secrets []string
 	schemas []string
 	objects []string
+	timeout time.Duration
 	pg      *pgx.Conn
 }
 
@@ -63,11 +65,10 @@ func (c *conn) classify(ctx context.Context, err error, what string) *protocol.E
 	var pe *pgconn.PgError
 	switch {
 	case errors.As(err, &pe):
-		cause := protocol.CauseQueryError
 		if pe.Code == "57014" {
-			cause = protocol.CauseTimeout
+			return protocol.Errorf(protocol.CauseTimeout, "%s: %s (SQLSTATE %s); the driver stops a query at connection %s's timeout of %s, or sooner when the step's deadline comes first, so give a slower query a longer timeout in the postgres driver's policy in proctor.yaml", what, c.scrub(pe.Message), pe.Code, c.name, c.timeout)
 		}
-		return protocol.Errorf(cause, "%s: %s (SQLSTATE %s)", what, c.scrub(pe.Message), pe.Code)
+		return protocol.Errorf(protocol.CauseQueryError, "%s: %s (SQLSTATE %s)", what, c.scrub(pe.Message), pe.Code)
 	case errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil || pgconn.Timeout(err):
 		return protocol.Errorf(protocol.CauseTimeout, "%s: timed out", what)
 	}
@@ -125,8 +126,8 @@ func (c *conn) ping(ctx context.Context) error {
 	return err
 }
 
-func statementTimeout(ctx context.Context) (time.Duration, error) {
-	t := QueryTimeout
+func statementTimeout(ctx context.Context, limit time.Duration) (time.Duration, error) {
+	t := limit
 	if dl, ok := ctx.Deadline(); ok {
 		if left := time.Until(dl) - deadlineMargin; left < t {
 			t = left
@@ -142,7 +143,7 @@ func (c *conn) query(ctx context.Context, sql string, args []any) ([]string, [][
 	if err := c.open(ctx); err != nil {
 		return nil, nil, err
 	}
-	timeout, err := statementTimeout(ctx)
+	timeout, err := statementTimeout(ctx, c.timeout)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -129,6 +129,18 @@ func (d *driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 			return r, err
 		}
 		r, err = d.put(ctx, a)
+	case opUpdate:
+		var a updateArgsT
+		if err := decodeArgs(p.Args, &a); err != nil {
+			return r, err
+		}
+		r, err = d.update(ctx, a)
+	case opDelete:
+		var a deleteArgsT
+		if err := decodeArgs(p.Args, &a); err != nil {
+			return r, err
+		}
+		r, err = d.delete(ctx, a)
 	default:
 		return r, protocol.Lastingf(protocol.CauseInvalidRequest, "the dynamodb driver has no operation %q", p.Op)
 	}
@@ -303,7 +315,7 @@ func (d *driver) put(ctx context.Context, a putArgsT) (protocol.CallResult, erro
 	}
 	item, err := toAttrMap(a.Item, "$.item")
 	if err != nil {
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%v", err)
+		return protocol.CallResult{}, valueError(opPut, a.Table, err)
 	}
 	tk, err := d.keysOf(ctx, a.Table)
 	if err != nil {
@@ -329,7 +341,7 @@ func (d *driver) put(ctx context.Context, a putArgsT) (protocol.CallResult, erro
 	if err != nil {
 		var cf *types.ConditionalCheckFailedException
 		if errors.As(err, &cf) {
-			return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "put on %s: an item with key %s already exists in table %s; put writes only new items", a.Table, d.excerpt("", key), name)
+			return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "put on %s: an item with key %s already exists in table %s; put writes only new items, so change it with update or remove it with delete first", a.Table, d.excerpt("", key), name)
 		}
 		return protocol.CallResult{}, d.classify(ctx, err, "put on "+a.Table)
 	}

@@ -1,0 +1,63 @@
+version: 2
+suite: logs
+scenarios:
+  - id: L-001
+    name: a window whose lines are all text passes under unparsed allow
+    steps:
+      - id: start
+        do: cli.run
+        with: { command: log, args: ["START RequestId: ${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: last
+        do: cli.run
+        with: { command: last }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "START RequestId: ${run.id}\n" } }
+
+  - id: L-002
+    name: an expected entry fails as not seen when no line reads, saying so
+    expect_logs:
+      - { level: ERROR, message: boom }
+    steps:
+      - id: start
+        do: cli.run
+        with: { command: log, args: ["START RequestId: ${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: last
+        do: cli.run
+        with: { command: last }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "START RequestId: ${run.id}\n" } }
+
+  - id: L-003
+    name: a mapping message matches an error object by the keys it lists, beside a text line
+    expect_logs:
+      - level: ERROR
+        message: { errorType: Error, errorMessage: boom }
+        count: 1
+    steps:
+      - id: start
+        do: cli.run
+        with: { command: log, args: ["START RequestId: ${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: error
+        do: cli.run
+        with: { command: log, args: ['{"level":"ERROR","requestId":"${run.id}","message":{"errorType":"Error","errorMessage":"boom","stackTrace":["Error: boom","    at handler (index.mjs:3:9)"]}}'] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: last
+        do: cli.run
+        with: { command: last }
+        expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: "\"requestId\":\"${run.id}\"" } }
+
+  - id: L-004
+    name: a mapping whose value differs doesn't match, so the line is unexpected
+    expect_logs:
+      - level: ERROR
+        message: { errorMessage: other }
+    steps:
+      - id: error
+        do: cli.run
+        with: { command: log, args: ['{"level":"ERROR","requestId":"${run.id}","message":{"errorType":"Error","errorMessage":"boom"}}'] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: last
+        do: cli.run
+        with: { command: last }
+        expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: "\"requestId\":\"${run.id}\"" } }

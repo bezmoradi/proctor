@@ -7,9 +7,13 @@ import (
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
-const statusPath = "$.status"
+const (
+	statusPath  = "$.status"
+	waitMetPath = "$.wait_for_met"
+)
 
 type validation struct {
 	r protocol.ValidateResult
@@ -30,7 +34,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	case OpFill:
 		v.r.NoStateChange = true
 		v.selector(args, "selector")
-		if s, ok := args["value"].(string); ok && !strings.Contains(s, "${") {
+		if s, ok := args["value"].(string); ok && !refs.Has(s) {
 			if typedControl(s) {
 				v.add("BROWSER-05", "$.with.value", "value contains a control character other than a tab or a line break; fill types text, it doesn't press keys")
 			}
@@ -39,9 +43,9 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 			}
 		}
 		if s, ok := args["value"].(string); ok {
-			for _, m := range refRE.FindAllStringSubmatch(s, -1) {
-				if n, ok := fillSize(m[1]); ok && n > maxValue {
-					v.add("BROWSER-05", "$.with.value", "${%s} is longer than the %d bytes fill types", m[1], maxValue)
+			for _, m := range refs.NamesIn(s) {
+				if n, ok := fillSize(m); ok && n > maxValue {
+					v.add("BROWSER-05", "$.with.value", "${%s} is longer than the %d bytes fill types", m, maxValue)
 				}
 			}
 		}
@@ -58,6 +62,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 				v.add("BROWSER-04", "$.with.wait_for", "wait_for is empty; give a CSS selector to wait for, or a path starting with /, or leave it out")
 			}
 		}
+		v.waitClaim(args, p.Expect)
 		v.onlyInData("$.with.selector", args["selector"])
 		v.onlyInData("$.with.wait_for", args["wait_for"])
 	case OpPage:
@@ -69,14 +74,13 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	default:
 		v.add("EXE-01", "$.do", "the browser driver has no operation %q; it has %s, %s, %s and %s", p.Op, OpOpen, OpFill, OpClick, OpPage)
 	}
-	v.onlyInData("$.expect", p.Expect)
 	return v.r, nil
 }
 
 func (v *validation) open(args map[string]any, p protocol.ValidateParams) {
 	if path, ok := args["path"].(string); ok {
-		v.r.FixedTarget = !strings.Contains(path, "${")
-		v.r.Targets = []string{"page" + refRE.ReplaceAllString(path, "{}")}
+		v.r.FixedTarget = !refs.Has(path)
+		v.r.Targets = []string{"page" + refs.Template(path, "{}")}
 		if err := checkPath(path, false); err != nil {
 			v.add("BROWSER-01", "$.with.path", "%v", err)
 		}
@@ -100,6 +104,21 @@ func (v *validation) open(args map[string]any, p protocol.ValidateParams) {
 		v.onlyInData("$.with."+key, args[key])
 	}
 	v.checkVariant(p)
+}
+
+func (v *validation) waitClaim(args map[string]any, expect any) {
+	ex, _ := expect.(map[string]any)
+	equal, _ := ex["equal"].(map[string]any)
+	claim, claimed := equal[waitMetPath]
+	_, waits := args["wait_for"]
+	switch {
+	case waits && !claimed:
+		v.add("BROWSER-04", "$.expect.equal", "a click with wait_for must expect %s: true in expect.equal, so a page that never gets there fails the step", waitMetPath)
+	case waits && claim != true:
+		v.add("BROWSER-04", "$.expect.equal", "%s must be expected to be true; to check that something doesn't appear, read it with %s.%s and never", waitMetPath, Name, OpPage)
+	case !waits && claimed:
+		v.add("BROWSER-04", "$.expect.equal", "%s is only in the answer of a click with wait_for", waitMetPath)
+	}
 }
 
 func (v *validation) selector(args map[string]any, key string) {

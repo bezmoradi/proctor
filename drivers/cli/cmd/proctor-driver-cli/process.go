@@ -1,0 +1,403 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/bezmoradi/proctor/protocol"
+)
+
+const (
+	opStart       = "start"
+	opOutput      = "output"
+	opSignal      = "signal"
+	opStdin       = "stdin"
+	processRule   = "CLI-07"
+	maxProcesses  = 16
+	maxStartGrace = 5 * time.Second
+	reapWait      = 2 * time.Second
+)
+
+var signalNames = []string{"TERM", "INT", "HUP", "QUIT", "KILL", "USR1", "USR2"}
+
+type process struct {
+	id      string
+	c       *command
+	cmd     *exec.Cmd
+	keeper  *exec.Cmd
+	watch   *os.File
+	group   int
+	start   time.Time
+	stdout  *capture
+	stderr  *capture
+	outR    *os.File
+	errR    *os.File
+	waited  chan struct{}
+	stopped chan struct{}
+
+	sigMu sync.Mutex
+	gone  bool
+
+	mu       sync.Mutex
+	end      time.Time
+	exitCode int
+	signal   string
+	timedOut bool
+	termed   bool
+	killed   bool
+	grace    time.Duration
+
+	inMu     sync.Mutex
+	in       *os.File
+	inBusy   bool
+	inClosed bool
+}
+
+type processes struct {
+	mu   sync.Mutex
+	open map[string]*process
+	next int
+}
+
+func (ps *processes) count() int {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	return len(ps.open)
+}
+
+func (ps *processes) add(p *process) {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	if ps.open == nil {
+		ps.open = map[string]*process{}
+	}
+	ps.next++
+	p.id = fmt.Sprintf("process-%d", ps.next)
+	ps.open[p.id] = p
+}
+
+func (ps *processes) get(id string) (*process, error) {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	p := ps.open[id]
+	if p == nil {
+		return nil, protocol.Errorf(protocol.CauseInvalidRequest, "no process the driver started has handle %q (%s)", id, processRule)
+	}
+	return p, nil
+}
+
+func (ps *processes) take(id string) *process {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	p := ps.open[id]
+	delete(ps.open, id)
+	return p
+}
+
+func (ps *processes) stopAll() {
+	ps.mu.Lock()
+	all := make([]*process, 0, len(ps.open))
+	for _, id := range sortedKeys(ps.open) {
+		all = append(all, ps.open[id])
+	}
+	ps.open = nil
+	ps.mu.Unlock()
+	for _, p := range all {
+		_ = p.stop(0)
+	}
+}
+
+func startProcess(r run, c *command) (*process, error) {
+	keeper, watch, group, err := startKeeper()
+	if err != nil {
+		return nil, fmt.Errorf("the driver can't start the keeper that stops the process group if the driver ends: %v", err)
+	}
+	p := &process{c: c, keeper: keeper, watch: watch, group: group, waited: make(chan struct{}), stopped: make(chan struct{}), stdout: newCapture(), stderr: newCapture()}
+	var opened []*os.File
+	fail := func(err error) (*process, error) {
+		for _, f := range opened {
+			_ = f.Close()
+		}
+		p.reapKeeper()
+		return nil, err
+	}
+	pipe := func() (*os.File, *os.File, error) {
+		rd, wr, err := os.Pipe()
+		if err == nil {
+			opened = append(opened, rd, wr)
+		}
+		return rd, wr, err
+	}
+	outR, outW, err := pipe()
+	if err != nil {
+		return fail(err)
+	}
+	errR, errW, err := pipe()
+	if err != nil {
+		return fail(err)
+	}
+	inR, inW, err := pipe()
+	if err != nil {
+		return fail(err)
+	}
+	cmd := &exec.Cmd{Path: r.path, Args: r.argv, Dir: r.dir, Env: r.env, Stdin: inR, Stdout: outW, Stderr: errW}
+	joinGroup(cmd, group)
+	if r.offline {
+		if err := cutNetwork(cmd); err != nil {
+			return fail(err)
+		}
+	}
+	p.start = time.Now()
+	if err := cmd.Start(); err != nil {
+		return fail(err)
+	}
+	_ = outW.Close()
+	_ = errW.Close()
+	_ = inR.Close()
+	p.cmd, p.outR, p.errR, p.in = cmd, outR, errR, inW
+	go p.stdout.drain(outR)
+	go p.stderr.drain(errR)
+	go func() {
+		_ = cmd.Wait()
+		p.mu.Lock()
+		p.end = time.Now()
+		p.exitCode = cmd.ProcessState.ExitCode()
+		p.signal = exitSignal(cmd.ProcessState)
+		p.mu.Unlock()
+		close(p.waited)
+	}()
+	if r.stdin != "" {
+		p.inBusy = true
+		go func() {
+			_, _ = io.WriteString(inW, r.stdin)
+			p.inMu.Lock()
+			p.inBusy = false
+			p.inMu.Unlock()
+		}()
+	}
+	if r.limit > 0 {
+		go p.deadline(r.limit, r.grace)
+	}
+	return p, nil
+}
+
+func (p *process) deadline(limit, grace time.Duration) {
+	termGrace := min(grace, limit/2)
+	timer := time.NewTimer(limit - termGrace)
+	defer timer.Stop()
+	select {
+	case <-p.waited:
+		return
+	case <-p.stopped:
+		return
+	case <-timer.C:
+	}
+	p.mu.Lock()
+	p.timedOut, p.grace = true, termGrace
+	p.mu.Unlock()
+	if termGrace > 0 {
+		p.mu.Lock()
+		p.termed = true
+		p.mu.Unlock()
+		_ = p.send("TERM")
+		hard := time.NewTimer(termGrace)
+		defer hard.Stop()
+		select {
+		case <-p.waited:
+			return
+		case <-p.stopped:
+			return
+		case <-hard.C:
+		}
+	}
+	p.mu.Lock()
+	p.killed = true
+	p.mu.Unlock()
+	_ = p.send("KILL")
+	_ = p.cmd.Process.Kill()
+}
+
+func (p *process) send(name string) error {
+	p.sigMu.Lock()
+	defer p.sigMu.Unlock()
+	if p.gone {
+		return nil
+	}
+	return signalGroup(p.group, name)
+}
+
+func (p *process) exited() bool {
+	select {
+	case <-p.waited:
+		return true
+	default:
+		return false
+	}
+}
+
+func (p *process) stop(grace time.Duration) error {
+	select {
+	case <-p.stopped:
+	default:
+		close(p.stopped)
+	}
+	if !p.exited() && grace > 0 {
+		_ = p.send("TERM")
+		t := time.NewTimer(grace)
+		select {
+		case <-p.waited:
+		case <-t.C:
+		}
+		t.Stop()
+	}
+	_ = p.send("KILL")
+	_ = p.cmd.Process.Kill()
+	t := time.NewTimer(reapWait)
+	defer t.Stop()
+	var problems []string
+	select {
+	case <-p.waited:
+	case <-t.C:
+		problems = append(problems, fmt.Sprintf("the program (pid %d) didn't end within %s of SIGKILL", p.cmd.Process.Pid, reapWait))
+	}
+	p.inMu.Lock()
+	p.inClosed = true
+	_ = p.in.Close()
+	p.inMu.Unlock()
+	p.reapKeeper()
+	drained := time.NewTimer(drainGrace)
+	defer drained.Stop()
+	held := false
+	for _, c := range []*capture{p.stdout, p.stderr} {
+		select {
+		case <-c.done:
+		case <-drained.C:
+			held = true
+			_ = p.outR.Close()
+			_ = p.errR.Close()
+			<-c.done
+		}
+	}
+	_ = p.outR.Close()
+	_ = p.errR.Close()
+	if held {
+		problems = append(problems, "after its process group was killed, something still held its stdout or stderr open: a process that left the group, as setsid does, may still run, and the driver can't stop it")
+	}
+	if len(problems) > 0 {
+		return protocol.Errorf(protocol.CauseDriverFailed, "command %s: %s (%s)", p.c.Name, strings.Join(problems, "; "), processRule)
+	}
+	return nil
+}
+
+func (p *process) reapKeeper() {
+	p.sigMu.Lock()
+	p.gone = true
+	p.sigMu.Unlock()
+	_ = p.watch.Close()
+	_ = p.keeper.Process.Kill()
+	done := make(chan struct{})
+	go func() {
+		_ = p.keeper.Wait()
+		close(done)
+	}()
+	t := time.NewTimer(reapWait)
+	defer t.Stop()
+	select {
+	case <-done:
+	case <-t.C:
+	}
+}
+
+func (p *process) fact() (map[string]any, string) {
+	exited := p.exited()
+	p.mu.Lock()
+	end, code, sig, timedOut, killed := p.end, p.exitCode, p.signal, p.timedOut, p.killed
+	p.mu.Unlock()
+	if !exited {
+		end = time.Now()
+	}
+	stdout, stdoutTotal, stdoutDone := p.stdout.snapshot()
+	stderr, stderrTotal, stderrDone := p.stderr.snapshot()
+	duration := end.Sub(p.start)
+	fact := map[string]any{
+		"command":     p.c.Name,
+		"exited":      exited,
+		"duration_ms": duration.Milliseconds(),
+		"timed_out":   timedOut,
+		"killed":      killed,
+	}
+	addStreams(fact, stdout, stdoutTotal, stdoutDone, stderr, stderrTotal, stderrDone, exited && stdoutDone)
+	state := fmt.Sprintf("is running after %d ms", duration.Milliseconds())
+	if exited {
+		fact["exit_code"] = code
+		state = fmt.Sprintf("exited %d after %d ms", code, duration.Milliseconds())
+		if sig != "" {
+			fact["signal"] = sig
+			state = fmt.Sprintf("was ended by SIG%s after %d ms", sig, duration.Milliseconds())
+		}
+		if timedOut {
+			state += fmt.Sprintf(", stopped at its timeout of %s", p.c.limit)
+		}
+	}
+	return fact, fmt.Sprintf("command %s (pid %d) %s; stdout %d bytes, stderr %d bytes", p.c.Name, p.cmd.Process.Pid, state, stdoutTotal, stderrTotal)
+}
+
+func (p *process) write(ctx context.Context, text string, closeAfter bool) (int, error) {
+	p.inMu.Lock()
+	switch {
+	case p.inClosed:
+		p.inMu.Unlock()
+		return 0, protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: its stdin is already closed, by an earlier cli.stdin with close: true (%s)", p.c.Name, processRule)
+	case p.inBusy:
+		p.inMu.Unlock()
+		return 0, protocol.Errorf(protocol.CauseInvalidRequest, "command %s hasn't read all of the stdin an earlier step wrote yet; wait for its output before writing more (%s)", p.c.Name, processRule)
+	}
+	p.inBusy = true
+	if closeAfter {
+		p.inClosed = true
+	}
+	p.inMu.Unlock()
+	type result struct {
+		n   int
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		n, err := io.WriteString(p.in, text)
+		if closeAfter {
+			if cerr := p.in.Close(); err == nil && !errors.Is(cerr, os.ErrClosed) {
+				err = cerr
+			}
+		}
+		p.inMu.Lock()
+		p.inBusy = false
+		p.inMu.Unlock()
+		done <- result{n, err}
+	}()
+	select {
+	case r := <-done:
+		if r.err != nil {
+			return r.n, protocol.Errorf(protocol.CauseQueryError, "command %s: writing its stdin failed after %d of %d bytes, as when the program has closed its stdin or exited: %v", p.c.Name, r.n, len(text), r.err)
+		}
+		return r.n, nil
+	case <-ctx.Done():
+		return 0, protocol.Errorf(protocol.CauseTimeout, "command %s didn't read the %d bytes written to its stdin before the step's deadline; the rest is written as it reads", p.c.Name, len(text))
+	}
+}
+
+func startCommands(commands map[string]*command) []string {
+	var out []string
+	for _, name := range sortedKeys(commands) {
+		if commands[name].Start {
+			out = append(out, name)
+		}
+	}
+	return out
+}

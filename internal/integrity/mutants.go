@@ -10,6 +10,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/bezmoradi/proctor/protocol/refs"
 	"proctor/internal/gitrepo"
 	"proctor/internal/model"
 	"proctor/internal/strictyaml"
@@ -22,11 +23,22 @@ type FileState struct {
 	Kind    string
 }
 
-func (r *Report) MutationScripts() (up, down string) {
+type MutationLifecycle struct {
+	Prepare, Up, Down string
+	Binding           string
+	FromEnvironment   bool
+}
+
+func (r *Report) MutationLifecycle() MutationLifecycle {
 	if r.Config == nil || r.Config.Mutation == nil {
-		return "", ""
+		return MutationLifecycle{}
 	}
-	return r.ProtectedRoot + "/" + r.Config.Mutation.Up, r.ProtectedRoot + "/" + r.Config.Mutation.Down
+	m := r.Config.Mutation
+	if m.Up == "" && m.Down == "" && r.Config.Environment != nil {
+		prepare, up, down := r.EnvironmentScripts()
+		return MutationLifecycle{Prepare: prepare, Up: up, Down: down, Binding: r.Config.Environment.BindingTemplate(), FromEnvironment: true}
+	}
+	return MutationLifecycle{Up: r.ProtectedRoot + "/" + m.Up, Down: r.ProtectedRoot + "/" + m.Down, Binding: m.BindingTemplate()}
 }
 
 func (r *Report) loadMutation(src Source, c *model.Config) {
@@ -36,7 +48,24 @@ func (r *Report) loadMutation(src Source, c *model.Config) {
 	}
 	p := r.ConfigPath
 	paths := true
-	for _, f := range []struct{ key, value string }{{"mutants", m.Mutants}, {"up", m.Up}, {"down", m.Down}} {
+	fields := []struct{ key, value string }{{"mutants", m.Mutants}}
+	switch {
+	case m.Up == "" && m.Down == "" && c.Environment == nil:
+		r.add(Invalid, "MUT-01", p, "mutation.up and mutation.down are required without environment: give both, or add environment: { up, down } for mutate to run those scripts in each copy")
+	case m.Up == "" && m.Down == "":
+		if m.Binding != "" {
+			r.add(Invalid, "MUT-01", p, "mutation.binding goes with mutation.up and mutation.down; without them mutate runs environment's scripts and reads environment.binding, so remove mutation.binding")
+		}
+	case m.Up == "" || m.Down == "":
+		if c.Environment == nil {
+			r.add(Invalid, "MUT-01", p, "mutation.up and mutation.down go together: give both, or neither and add environment: { up, down } for mutate to run those scripts in each copy")
+		} else {
+			r.add(Invalid, "MUT-01", p, "mutation.up and mutation.down go together: give both, or neither for mutate to run environment's scripts in each copy")
+		}
+	default:
+		fields = append(fields, struct{ key, value string }{"up", m.Up}, struct{ key, value string }{"down", m.Down})
+	}
+	for _, f := range fields {
 		if f.value == "" {
 			r.add(Invalid, "MUT-01", p, "mutation.%s is required", f.key)
 			paths = false
@@ -47,20 +76,26 @@ func (r *Report) loadMutation(src Source, c *model.Config) {
 			paths = false
 		}
 	}
-	tmpl := m.BindingTemplate()
-	got := model.Instance{Index: 1, Name: "proctor-1", Dir: sampleInstDir}.Text(tmpl)
-	switch {
-	case strings.Contains(got, "${"):
-		r.add(Invalid, "MUT-01", p, "mutation.binding %q may hold only ${instance.dir}, ${instance.index} and ${instance.name}", tmpl)
-	case !filepath.IsAbs(got):
-		r.add(Invalid, "MUT-01", p, "mutation.binding %q must be an absolute path outside the repository, such as %s", tmpl, model.DefaultInstanceBinding)
-	case filepath.Clean(got) != got:
-		r.add(Invalid, "MUT-01", p, "mutation.binding %q is not in clean form (expected %q)", tmpl, filepath.Clean(got))
+	if m.Up != "" && m.Down != "" {
+		tmpl := m.BindingTemplate()
+		got := model.Instance{Index: 1, Name: "proctor-1", Dir: sampleInstDir}.Text(tmpl)
+		onlyInstance, _ := model.TemplateRefs(tmpl)
+		switch {
+		case !onlyInstance:
+			r.add(Invalid, "MUT-01", p, "mutation.binding %q may hold only ${instance.dir}, ${instance.index} and ${instance.name}", tmpl)
+		case !filepath.IsAbs(got):
+			r.add(Invalid, "MUT-01", p, "mutation.binding %q must be an absolute path outside the repository, such as %s", tmpl, model.DefaultInstanceBinding)
+		case filepath.Clean(got) != got:
+			r.add(Invalid, "MUT-01", p, "mutation.binding %q is not in clean form (expected %q)", tmpl, filepath.Clean(got))
+		}
 	}
 	if !paths {
 		return
 	}
 	for _, s := range []string{m.Up, m.Down} {
+		if s == "" {
+			continue
+		}
 		full := r.ProtectedRoot + "/" + s
 		data, ok, err := src.ReadFile(full)
 		switch {
@@ -101,6 +136,39 @@ func (r *Report) loadMutation(src Source, c *model.Config) {
 	r.Mutants = mutants
 }
 
+type mutantFindings struct {
+	order []string
+	who   map[string][]mutantRef
+}
+
+type mutantRef struct{ where, short string }
+
+func (f *mutantFindings) add(who mutantRef, format string, args ...any) {
+	text := fmt.Sprintf(format, args...)
+	if f.who == nil {
+		f.who = map[string][]mutantRef{}
+	}
+	if _, ok := f.who[text]; !ok {
+		f.order = append(f.order, text)
+	}
+	f.who[text] = append(f.who[text], who)
+}
+
+func (f *mutantFindings) report(r *Report, p string) {
+	for _, text := range f.order {
+		who := f.who[text]
+		if len(who) == 1 {
+			r.add(Invalid, "MUT-01", p, "%s: %s", who[0].where, text)
+			continue
+		}
+		names := make([]string, len(who))
+		for i, w := range who {
+			names[i] = w.short
+		}
+		r.add(Invalid, "MUT-01", p, "%s (%d mutants: %s)", text, len(who), strings.Join(names, ", "))
+	}
+}
+
 func (r *Report) checkMutants(p string, mutants []model.Mutant, c *model.Config) {
 	if len(mutants) == 0 {
 		r.add(Invalid, "MUT-01", p, "the mutants file lists no mutants")
@@ -109,59 +177,72 @@ func (r *Report) checkMutants(p string, mutants []model.Mutant, c *model.Config)
 	for _, id := range r.ScenarioIDs {
 		scenarios[id] = true
 	}
+	var g mutantFindings
+	defer g.report(r, p)
 	seen := map[string]int{}
+	folded := map[string]int{}
 	for i, mu := range mutants {
-		where := fmt.Sprintf("mutants[%d]", i)
+		at := fmt.Sprintf("mutants[%d]", i)
+		who := mutantRef{at, at}
+		lower := strings.ToLower(mu.ID)
 		switch {
-		case !model.MutantID.MatchString(mu.ID):
-			r.add(Invalid, "MUT-01", p, "%s: id %q must be capital letters and digits, a hyphen and a number, such as M-01 or USR-001", where, mu.ID)
+		case !model.ID.MatchString(mu.ID):
+			who = mutantRef{fmt.Sprintf("%s (id %q)", at, mu.ID), fmt.Sprintf("%s %q", at, mu.ID)}
+			g.add(who, "the id must be 1 to 128 letters, digits, '.', '_' and '-', starting with a letter or digit, as a scenario's id is")
+		case lower == model.BaselineID:
+			who = mutantRef{fmt.Sprintf("%s (id %s)", at, mu.ID), fmt.Sprintf("%s %s", at, mu.ID)}
+			g.add(who, "the id is the name of the unchanged copy, which PROCTOR_MUTANT and the report call %s; give the mutant another id", model.BaselineID)
 		case seen[mu.ID] > 0:
-			r.add(Invalid, "MUT-01", p, "%s: id %s is also used by mutants[%d]", where, mu.ID, seen[mu.ID]-1)
+			g.add(who, "id %s is also used by mutants[%d]", mu.ID, seen[mu.ID]-1)
+		case folded[lower] > 0:
+			other := mutants[folded[lower]-1].ID
+			g.add(who, "id %s differs from mutants[%d]'s %s only in letter case; give one of them another id, since a case-insensitive file system, which holds each copy's logs, and a script that lower-cases PROCTOR_MUTANT take them for one", mu.ID, folded[lower]-1, other)
 		default:
 			seen[mu.ID] = i + 1
-			where = "mutant " + mu.ID
+			folded[lower] = i + 1
+			who = mutantRef{"mutant " + mu.ID, mu.ID}
 		}
 		if strings.TrimSpace(mu.Title) == "" {
-			r.add(Invalid, "MUT-01", p, "%s: title is required", where)
+			g.add(who, "title is required")
 		}
 		if len(mu.Edits) == 0 {
-			r.add(Invalid, "MUT-01", p, "%s: edits lists no edits", where)
+			g.add(who, "edits lists no edits")
 		}
 		for j, e := range mu.Edits {
-			ew := fmt.Sprintf("%s: edits[%d]", where, j)
+			ew := fmt.Sprintf("edits[%d]", j)
 			if err := checkRelPath(e.File); err != nil {
-				r.add(Invalid, "MUT-01", p, "%s: file: %v; give a path relative to the repository root", ew, err)
+				g.add(who, "%s: file: %v; give a path relative to the repository root", ew, err)
 			} else if Protected(e.File, r.ProtectedRoot, c.ProtectedPaths) {
-				r.add(Invalid, "MUT-01", p, "%s: %s is a protected input; a mutant edits the application, never the specifications or Proctor's configuration", ew, e.File)
+				g.add(who, "%s: %s is a protected input; a mutant edits the application, never the specifications or Proctor's configuration", ew, e.File)
 			}
 			switch {
 			case e.Find == "":
-				r.add(Invalid, "MUT-01", p, "%s: find is empty", ew)
+				g.add(who, "%s: find is empty", ew)
 			case e.Find == e.Replace:
-				r.add(Invalid, "MUT-01", p, "%s: replace is the same as find, so the edit changes nothing", ew)
+				g.add(who, "%s: replace is the same as find, so the edit changes nothing", ew)
 			}
 			if e.Count != nil && *e.Count < 1 {
-				r.add(Invalid, "MUT-01", p, "%s: count must be 1 or more, got %d", ew, *e.Count)
+				g.add(who, "%s: count must be 1 or more, got %d", ew, *e.Count)
 			}
 			if e.Line != nil {
 				switch {
 				case *e.Line < 1:
-					r.add(Invalid, "MUT-01", p, "%s: line must be 1 or more, got %d", ew, *e.Line)
+					g.add(who, "%s: line must be 1 or more, got %d", ew, *e.Line)
 				case e.Times() != 1:
-					r.add(Invalid, "MUT-01", p, "%s: line picks one match, so count must be 1 or left out, got %d", ew, e.Times())
+					g.add(who, "%s: line picks one match, so count must be 1 or left out, got %d", ew, e.Times())
 				}
 			}
 		}
 		if mu.KilledBy != nil && len(mu.KilledBy) == 0 {
-			r.add(Invalid, "MUT-01", p, "%s: killed_by lists no scenarios; leave it out if any scenario may kill the mutant", where)
+			g.add(who, "killed_by lists no scenarios; leave it out if any scenario may kill the mutant")
 		}
 		named := map[string]bool{}
 		for _, id := range mu.KilledBy {
 			switch {
 			case named[id]:
-				r.add(Invalid, "MUT-01", p, "%s: killed_by names %s twice", where, id)
+				g.add(who, "killed_by names %s twice", id)
 			case !scenarios[id]:
-				r.add(Invalid, "MUT-01", p, "%s: killed_by names %q, which isn't a scenario or table case of the listed specifications", where, id)
+				g.add(who, "killed_by names %q, which isn't a scenario or table case of the listed specifications", id)
 			}
 			named[id] = true
 		}
@@ -173,16 +254,16 @@ func (r *Report) CheckMutantFiles(repoDir string, src Source, state func(p strin
 		return
 	}
 	p := r.ConfigPath
-	if b := r.Config.Mutation.Binding; !strings.Contains(b, "${") && filepath.IsAbs(b) && filepath.Clean(b) == b {
+	if b := (model.Instance{}).Text(r.Config.Mutation.Binding); !refs.Has(r.Config.Mutation.Binding) && filepath.IsAbs(b) && filepath.Clean(b) == b {
 		if inside, err := insideDir(repoDir, b); err != nil {
 			r.add(Invalid, "MUT-01", p, "mutation.binding: %v", err)
 		} else if inside {
 			r.add(Invalid, "MUT-01", p, "mutation.binding %s is inside the repository; the binding must be written outside it", b)
 		}
 	}
-	if r.MutantsPath != "" {
-		up, down := r.MutationScripts()
-		for _, s := range dedupeStrings([]string{up, down}) {
+	if m := r.Config.Mutation; r.MutantsPath != "" && m.Up != "" && m.Down != "" {
+		ml := r.MutationLifecycle()
+		for _, s := range dedupeStrings([]string{ml.Up, ml.Down}) {
 			st, err := state(s)
 			switch {
 			case err != nil:
@@ -198,7 +279,10 @@ func (r *Report) CheckMutantFiles(repoDir string, src Source, state func(p strin
 	}
 	usable := map[string]bool{}
 	checked := map[string]bool{}
+	var g mutantFindings
+	defer g.report(r, r.MutantsPath)
 	for _, mu := range r.Mutants {
+		who := mutantRef{"mutant " + mu.ID, mu.ID}
 		byFile := map[string][]int{}
 		var order []string
 		for j, e := range mu.Edits {
@@ -210,11 +294,11 @@ func (r *Report) CheckMutantFiles(repoDir string, src Source, state func(p strin
 				st, err := state(e.File)
 				switch {
 				case err != nil:
-					r.add(Invalid, "MUT-01", r.MutantsPath, "mutant %s: %s: %v", mu.ID, e.File, err)
+					g.add(who, "%s: %v", e.File, err)
 				case !st.Listed:
-					r.add(Invalid, "MUT-01", r.MutantsPath, "mutant %s: %s isn't tracked by Git, nor an untracked file Git doesn't ignore, so it isn't in the copy a mutant is built from", mu.ID, e.File)
+					g.add(who, "%s isn't tracked by Git, nor an untracked file Git doesn't ignore, so it isn't in the copy a mutant is built from", e.File)
 				case !st.Regular:
-					r.add(Invalid, "MUT-01", r.MutantsPath, "mutant %s: %s is a %s; a mutant edits only regular files", mu.ID, e.File, st.Kind)
+					g.add(who, "%s is a %s; a mutant edits only regular files", e.File, st.Kind)
 				default:
 					usable[e.File] = true
 				}
@@ -230,7 +314,7 @@ func (r *Report) CheckMutantFiles(repoDir string, src Source, state func(p strin
 		for _, f := range order {
 			data, ok, err := src.ReadFile(f)
 			if err != nil || !ok {
-				r.add(Invalid, "MUT-01", r.MutantsPath, "mutant %s: cannot read %s to check its edits", mu.ID, f)
+				g.add(who, "cannot read %s to check its edits", f)
 				continue
 			}
 			var es []model.Edit
@@ -238,7 +322,7 @@ func (r *Report) CheckMutantFiles(repoDir string, src Source, state func(p strin
 				es = append(es, mu.Edits[j])
 			}
 			if _, err := model.ApplyEdits(string(data), es, byFile[f]); err != nil {
-				r.add(Invalid, "MUT-01", r.MutantsPath, "mutant %s: %s: %v", mu.ID, f, err)
+				g.add(who, "%s: %v", f, err)
 			}
 		}
 	}

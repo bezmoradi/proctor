@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kerr"
@@ -30,7 +31,6 @@ const (
 )
 
 var (
-	refRE     = regexp.MustCompile(`\$\{([^}]*)\}`)
 	savedRE   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	valueRE   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$`)
 	aliasRE   = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
@@ -217,11 +217,8 @@ func (d *kafkaDriver) Validate(ctx context.Context, p protocol.ValidateParams) (
 	if p.Setup {
 		add("FIX-03", "$.do", "reading events is a verification step; setup goes through the application")
 	}
-	for _, msg := range schema.Check(argsSchema, p.Args, schema.AllowRefs) {
-		add("KAFKA-01", "$.with", "%s", msg)
-	}
 	var a args
-	if len(r.Problems) > 0 || protocol.Decode(p.Args, &a) != nil {
+	if len(r.Problems) > 0 || len(schema.Check(argsSchema, p.Args, schema.AllowRefs)) > 0 || protocol.Decode(p.Args, &a) != nil {
 		return r, nil
 	}
 	if _, ok := d.topics[a.Topic]; !ok {
@@ -230,8 +227,11 @@ func (d *kafkaDriver) Validate(ctx context.Context, p protocol.ValidateParams) (
 	}
 	scoped := false
 	check := func(path, s string) {
-		for _, m := range refRE.FindAllStringSubmatch(s, -1) {
-			n := m[1]
+		names, err := refs.Names(s)
+		if err != nil {
+			add("KAFKA-01", path, "%v", err)
+		}
+		for _, n := range names {
 			switch {
 			case n == "run.id", savedRE.MatchString(n):
 				scoped = true
@@ -239,9 +239,6 @@ func (d *kafkaDriver) Validate(ctx context.Context, p protocol.ValidateParams) (
 			default:
 				add("KAFKA-01", path, "unsupported reference ${%s}: use ${run.id}, ${<identity>.<value>} or a value saved by an earlier step", n)
 			}
-		}
-		if strings.Count(s, "${") != len(refRE.FindAllString(s, -1)) {
-			add("KAFKA-01", path, "unclosed ${ in %q", s)
 		}
 	}
 	if a.Key != nil {
@@ -264,7 +261,7 @@ func (d *kafkaDriver) Validate(ctx context.Context, p protocol.ValidateParams) (
 	if !scoped {
 		add("KAFKA-02", "$.with", "%s", errScoped)
 	}
-	r.Refs = refs(p.Args)
+	r.Refs = refs.NamesIn(p.Args)
 	r.Uses = []string{"topics: " + a.Topic}
 	r.Targets = []string{"topic/" + a.Topic}
 	return r, nil
@@ -506,35 +503,6 @@ func sameJSON(a, b any) bool {
 	ja, errA := json.Marshal(a)
 	jb, errB := json.Marshal(b)
 	return errA == nil && errB == nil && bytes.Equal(ja, jb)
-}
-
-func refs(v any) []string {
-	seen := map[string]bool{}
-	var walk func(any)
-	walk = func(v any) {
-		switch x := v.(type) {
-		case string:
-			for _, m := range refRE.FindAllStringSubmatch(x, -1) {
-				seen[m[1]] = true
-			}
-		case map[string]any:
-			for k, e := range x {
-				walk(k)
-				walk(e)
-			}
-		case []any:
-			for _, e := range x {
-				walk(e)
-			}
-		}
-	}
-	walk(v)
-	out := make([]string, 0, len(seen))
-	for k := range seen {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 func sortedKeys[V any](m map[string]V) []string {

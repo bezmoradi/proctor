@@ -1,0 +1,35 @@
+version: 2
+suite: steps
+scenarios:
+  - id: W-201
+    name: refused scripts and reads
+    setup:
+      - id: in-setup
+        do: stream.sessions
+        with: {}
+        expect: { present: [$.last_seq] }
+    steps:
+      - id: two-kinds
+        do: stream.script
+        as: a
+        with: { route: stream, on_open: [{ json: { type: begin }, text: begin }] }
+        expect: { equal: { $.active: true } }
+      - id: refuse-and-open
+        do: stream.script
+        as: b
+        with: { route: stream, refuse: { status: 401 }, on_open: [{ text: hi }] }
+        expect: { equal: { $.active: true } }
+      - id: copy-outside-json-rule
+        do: stream.script
+        as: c
+        with: { route: stream, on_message: [{ match: { text: ping }, reply: [{ json: { id: "{{message.id}}" } }] }] }
+        expect: { equal: { $.active: true } }
+      - id: reserved-close
+        do: stream.script
+        as: d
+        with: { route: "${run.id}", close: { code: 1006 } }
+        expect: { equal: { $.active: true } }
+      - id: read
+        do: stream.sessions
+        with: { route: stream }
+        expect: { equal: { $.count: 0 } }

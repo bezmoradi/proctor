@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
 const statusPath = "$.status"
@@ -38,8 +39,8 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 
 func (v *validation) connect(args map[string]any, p protocol.ValidateParams) {
 	if path, ok := args["path"].(string); ok {
-		v.r.FixedTarget = !strings.Contains(path, "${")
-		v.r.Targets = []string{refRE.ReplaceAllString(path, "{}")}
+		v.r.FixedTarget = !refs.Has(path)
+		v.r.Targets = []string{refs.Template(path, "{}")}
 		if err := checkPath(path, false); err != nil {
 			v.add("WS-01", "$.with.path", "%v", err)
 		}
@@ -56,7 +57,7 @@ func (v *validation) connect(args map[string]any, p protocol.ValidateParams) {
 	}
 	if list, ok := args["subprotocols"].([]any); ok {
 		for i, raw := range list {
-			if sp, ok := raw.(string); ok && !strings.Contains(sp, "${") && !isToken(sp) {
+			if sp, ok := raw.(string); ok && !refs.Has(sp) && !isToken(sp) {
 				v.add("EXE-01", fmt.Sprintf("$.with.subprotocols[%d]", i), "subprotocol %q is not a valid token", sp)
 			}
 		}
@@ -69,7 +70,6 @@ func (v *validation) connect(args map[string]any, p protocol.ValidateParams) {
 	for _, key := range []string{"path", "query", "subprotocols", "auth"} {
 		v.onlyInData("$.with."+key, args[key])
 	}
-	v.onlyInData("$.expect", p.Expect)
 	v.checkVariant(p)
 }
 

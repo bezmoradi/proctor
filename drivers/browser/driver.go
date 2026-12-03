@@ -26,6 +26,10 @@ const (
 	defaultTimeout = 10 * time.Second
 	readyAttempt   = 3 * time.Second
 	closeWait      = 5 * time.Second
+	shutdownWithin = 1500 * time.Millisecond
+	tabsReserve    = 1200 * time.Millisecond
+	killReserve    = 600 * time.Millisecond
+	removeReserve  = 300 * time.Millisecond
 	settleWait     = 300 * time.Millisecond
 	pollEvery      = 50 * time.Millisecond
 	maxSelectors   = 100
@@ -37,6 +41,11 @@ const (
 	maxValue       = 1 << 20
 	maxFill        = 16 << 20
 	excerptBytes   = 4 << 10
+	stateBytes     = 1 << 10
+	noteBytes      = 300
+	waitReserve    = time.Second
+	viewWidth      = 1280
+	viewHeight     = 800
 	doubleSlash    = "/" + "/"
 )
 
@@ -94,10 +103,11 @@ var ClickArgsSchema = map[string]any{
 var ClickFactSchema = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
-		"url":       map[string]any{"type": "string"},
-		"title":     map[string]any{"type": "string"},
-		"navigated": map[string]any{"type": "boolean"},
-		"status":    map[string]any{"type": "integer", "minimum": 100, "maximum": 999},
+		"url":          map[string]any{"type": "string"},
+		"title":        map[string]any{"type": "string"},
+		"navigated":    map[string]any{"type": "boolean"},
+		"status":       map[string]any{"type": "integer", "minimum": 100, "maximum": 999},
+		"wait_for_met": map[string]any{"type": "boolean"},
 	},
 	"required":             []string{"url", "title", "navigated"},
 	"additionalProperties": false,
@@ -206,7 +216,8 @@ type Driver struct {
 	readyPath  string
 	client     *http.Client
 
-	engine *engine
+	engine  *engine
+	closing sync.WaitGroup
 
 	mu   sync.Mutex
 	next int
@@ -240,6 +251,7 @@ func (d *Driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 				UsesHandle: true,
 				Credential: protocol.CredentialNone,
 				Data:       []string{"$.value"},
+				SecretArgs: []string{"$.value"},
 			},
 			{
 				Name:       OpClick,
@@ -345,7 +357,7 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 		Transport:     transport,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	d.engine = &engine{d: d}
+	d.engine = newEngine(d)
 	d.configured = true
 	return nil
 }
@@ -363,6 +375,14 @@ func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 	detail, err := d.engine.ensure(ctx)
 	if err != nil {
 		return protocol.ReadyResult{Detail: err.Error(), Lasting: lasting(err)}, nil
+	}
+	if d.engine.needsProbe() {
+		t, err := d.openTab(ctx, credential{})
+		if err != nil {
+			return protocol.ReadyResult{Detail: fmt.Sprintf("%s, but it couldn't open a page yet: %v", detail, err), Lasting: lasting(err)}, nil
+		}
+		d.discard(t)
+		d.engine.markProbed()
 	}
 	if d.readyPath == "" {
 		return protocol.ReadyResult{Ready: true, Detail: detail + "; no ready_path is set, so there is nothing else to wait for"}, nil
@@ -394,6 +414,7 @@ func (d *Driver) Close(ctx context.Context, p protocol.CloseParams) error {
 }
 
 func (d *Driver) Shutdown() {
+	by := time.Now().Add(shutdownWithin)
 	d.mu.Lock()
 	all := make([]*tab, 0, len(d.tabs))
 	for id, t := range d.tabs {
@@ -401,18 +422,24 @@ func (d *Driver) Shutdown() {
 		delete(d.tabs, id)
 	}
 	d.mu.Unlock()
-	var wg sync.WaitGroup
-	for _, t := range all {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			t.close()
-		}()
-	}
-	wg.Wait()
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		var wg sync.WaitGroup
+		for _, t := range all {
+			wg.Go(t.close)
+		}
+		wg.Wait()
+		d.closing.Wait()
+	}()
+	waitUntil(closed, by.Add(-tabsReserve))
 	if d.engine != nil {
-		d.engine.stop()
+		d.engine.stop(by)
 	}
+}
+
+func (d *Driver) discard(t *tab) {
+	d.closing.Go(t.close)
 }
 
 func (d *Driver) basePath() string {

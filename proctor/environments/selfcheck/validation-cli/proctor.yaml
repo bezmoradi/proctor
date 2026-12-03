@@ -1,0 +1,30 @@
+version: 2
+project: selfcheck-validation-cli
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        plain:
+          program: proctor/environments/selfcheck/validation-cli/bin/plain.sh
+          kind: observe
+        missing:
+          program: proctor/environments/selfcheck/validation-cli/bin/missing.sh
+          kind: act
+          targets: [notes]
+        build:
+          program: scripts/build.sh
+          kind: observe
+        write:
+          program: sh
+          args: [-c, "echo written"]
+          kind: act
+          targets: [notes]
+          extra_args: 2
+        read:
+          program: sh
+          args: [-c, "printf file"]
+          kind: observe
+          targets: [notes]
+          extra_args: 1

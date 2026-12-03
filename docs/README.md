@@ -11,7 +11,7 @@ Each topic has one page. Guides say how to do a task; reference pages list every
 
 ## Write and keep specifications
 
-- [Writing specifications](guides/specifications.md): scenarios, sampling over time, step timeouts, tables and coverage, cleanup and its busy answers, environment invariants and the application-log check.
+- [Writing specifications](guides/specifications.md): scenarios, sampling over time, step timeouts, tables (rows of several steps, setup and teardown, coverage), cleanup and its busy answers, environment invariants and the application-log check.
 - [Approved transcripts and logs](guides/approvals.md): approve a scenario's whole story or its log once, and compare later runs with it.
 - [Parallel instances](guides/parallel-instances.md): let `proctor run` start the environment, split a run across several copies of it at once, and keep files together or on every copy.
 - [Mutation testing](guides/mutation-testing.md): check that the specifications catch defects you declare, generate candidate mutants, and read the HTML report.
@@ -19,15 +19,16 @@ Each topic has one page. Guides say how to do a task; reference pages list every
 
 ## Run it in CI
 
-- [Authoritative mode](guides/ci-github.md): what the trusted job checks, how GitHub must be configured, re-runs and change kinds.
-- [`examples/github/`](../examples/github/README.md): the reference workflow, CODEOWNERS file and branch protection settings, and how to adapt them.
+- [Authoritative mode](guides/ci-github.md): what the trusted job checks, how GitHub must be configured, a suite that runs your own cli program, rehearsing a run locally, re-runs and change kinds.
+- [`examples/github/`](../examples/github/README.md): the reference workflows, for an application image and for a cli suite, the CODEOWNERS file and branch protection settings, and how to adapt them.
 
 ## Look something up
 
 - [Commands](reference/cli.md): every command, flag and default.
 - [Configuration](reference/configuration.md): `proctor.yaml`, the binding, and environment variables.
 - [Specification format](reference/specifications.md): validation rules, matchers, paths, references and state checks across drivers.
-- [Drivers](reference/drivers.md): each official driver's operations, facts, policy, binding and limits, and the simulators.
+- [Drivers](reference/drivers.md): each official driver's operations, facts, policy, binding and limits, and the simulators: faking fixed HTTPS hosts and the WebSocket services an application connects to, running a sim in a container, and reaching one from a client that refuses private addresses.
+- [Features](reference/features.md): every feature `proctor version --features` lists, what it means, and whether validation finds its use for `requires.features` (INT-22).
 - [Rules](reference/rules.md): every rule ID a message can name, such as EXE-14 or INT-22, what it refuses and its exit code.
 - [Reports and exit codes](reference/reports.md): exit codes, every result reason, and what each JSON report holds.
 - [`proctor diff`](reference/diff.md): every kind of change it lists, and which ones are weakenings.

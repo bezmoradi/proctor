@@ -3,7 +3,7 @@ project: runstate-secrets
 manifest: manifest.yaml
 requires:
   proctor: ">=0.0.0"
-  features: [cli, otel, environment, environment.name, instance.values, relations, save.capture, save.secret, matchers.matches]
+  features: [cli, cli.env_binding, otel, environment, environment.name, instance.values, relations, save.capture, save.secret, save.secret_on_failure, matchers.matches]
 identities:
   alice: { type: bearer }
 secrets: [api]
@@ -25,6 +25,21 @@ drivers:
         code:
           program: sh
           args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; cat "$d/runstate-secrets-${instance.name}/code"']
+          kind: observe
+          targets: [values]
+        late:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; cat "$d/runstate-secrets-${instance.name}/late"']
+          kind: observe
+          targets: [values]
+        pathpw:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; cat "$d/runstate-secrets-${instance.name}/pathpw"']
+          kind: observe
+          targets: [values]
+        authz:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; cat "$d/runstate-secrets-${instance.name}/authz"']
           kind: observe
           targets: [values]
         pw:

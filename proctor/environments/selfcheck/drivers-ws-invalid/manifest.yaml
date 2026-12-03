@@ -1,0 +1,3 @@
+version: 2
+specifications:
+  - { id: steps, path: specs/steps.yaml }

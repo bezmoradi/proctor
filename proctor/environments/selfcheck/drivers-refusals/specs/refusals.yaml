@@ -54,6 +54,15 @@ scenarios:
         with: { method: POST, path: /api/search, body: { q: "${run.id}" } }
         expect: { equal: { $.status: 200 }, present: [$.body.items] }
 
+  - id: H-006
+    name: an expect path and a save path naming a header with capital letters are refused, since the fact holds header names in lower case
+    steps:
+      - id: located
+        do: http.request
+        with: { method: GET, path: /api/things }
+        expect: { equal: { $.status: 200 }, present: [$.headers.location], contains: { "$.header_lists.Content-Type[0]": json } }
+        save: { loc: "$.headers.Location[0]" }
+
   - id: C-001
     name: a cli step must expect an exit code, and an observe something more
     steps:
@@ -256,6 +265,11 @@ scenarios:
         do: redis.keys
         with: { match: "session:*" }
         expect: { equal: { $.count: 0 } }
+      - id: outside-channel
+        do: redis.subscribe
+        as: payments
+        with: { channels: ["payments.${run.id}"] }
+        expect: { equal: { $.subscribed: true } }
 
   - id: A-001
     name: writes to stores, queues and fakes act, so they need a later read

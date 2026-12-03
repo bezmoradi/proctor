@@ -8,7 +8,7 @@ How a scenario's steps run:
 flowchart TB
   setup["setup steps"] -->|"all pass"| steps["verification steps, in order"]
   setup -->|"one doesn't pass"| notrun["the scenario's steps don't run: setup_failed"]
-  steps -->|"a step FAILs"| afterfail["later acts don't run: earlier_step_failed; later reads still run"]
+  steps -->|"a step FAILs"| afterfail["later acts and computes don't run: earlier_step_failed; later reads still run"]
   steps -->|"a step is ERROR"| aftererr["later steps don't run: earlier_step_errored"]
   steps --> cleanup
   notrun --> cleanup
@@ -36,7 +36,7 @@ A scenario or table with `requires: disposable_environment` runs only when the b
 
 ## Step timeouts
 
-A step waits `--call-timeout` for each call: 10 s by default, or `time_limits.max_call` when that is shorter, in `run` and `mutate` alike. A slow one can set its own `timeout`, and `time_limits.max_call` in `proctor.yaml` bounds it:
+A step waits `--call-timeout` for each call: 10 s by default, or `time_limits.max_call` when that is shorter, in `run` and `mutate` alike. A step whose driver's policy sets a limit for the call, such as a [cli command's `timeout`](../reference/drivers.md#cli-checks), waits that limit instead. A slow one can set its own `timeout`, and `time_limits.max_call` in `proctor.yaml` bounds it:
 
 ```yaml
 # proctor/proctor.yaml
@@ -53,9 +53,9 @@ time_limits: { max_call: 120s }
     equal: { $.status: 202, $.body.state: started }
 ```
 
-`max_call` defaults to 60 s. Validation refuses (exit 3, TIME-13) a step timeout longer than it, zero, negative or without a unit, and `run` and `mutate` refuse a `--call-timeout` longer than it before anything starts, so the longest wait is always in a protected file. `proctor diff` lists a raised `max_call` as `max_call_longer`, and a step timeout added, raised or removed as `step_timeout_longer`; a lowered one is a changed expectation.
+`max_call` defaults to 60 s. Validation refuses (exit 3, TIME-13) a step timeout longer than it or than its driver's limit for the call ([a cli command's `timeout`](../reference/drivers.md#cli-checks) or [a postgres connection's `timeout`](../reference/drivers.md#postgres)), zero, negative or without a unit, and a driver's limit longer than it for a step without a timeout of its own; `run` and `mutate` refuse a `--call-timeout` longer than it before anything starts, so the longest wait is always in a protected file. `proctor diff` lists a raised `max_call` as `max_call_longer`, a step timeout added, raised or removed as `step_timeout_longer` (a lowered one is a changed expectation), and a longer limit in a driver's policy as `driver_timeout_longer`.
 
-The driver gets the step's timeout as its deadline. One that answers in time with a timeout of its own is ERROR `timeout`, and the run goes on. One that doesn't answer within a second after the deadline, or crashes, is stopped with every process it started, so nothing it began can act later, and the step is ERROR `timeout` or `driver_failed`. Before the next scenario, or before the environment invariants after this one, Proctor starts the driver again with the same policy, connection and secrets, and goes on only if its hello, operations, policy entries and proofs match the first start's and it reports ready; a table's rows share one start, so a driver stopped in a row is started again after the table's last row. The report's `drivers[].restarts` and the end of the terminal output name the step it stopped at and the scenario it was started again before, and that step's message says whether it was started again. When it can't be started again, every later scenario that uses it is NOT_RUN `driver_stopped`, and the terminal says why once.
+The driver gets the step's timeout as its deadline. One that answers in time with a timeout of its own is ERROR `timeout`, and the run goes on. One that doesn't answer within a second after the deadline, or crashes, is stopped with every process it started, so nothing it began can act later, and the step is ERROR `timeout` or `driver_failed`. Before the next scenario, or before the environment invariants after this one, Proctor starts the driver again with the same policy, connection and secrets, and goes on only if its hello, operations, policy entries and proofs match the first start's and it reports ready; a table's rows share one start, so a driver stopped in a row is started again after the table's last row. A driver can also stop while Proctor closes a handle after the scenario's steps, such as one that crashes on `close` or doesn't answer it within the call timeout and a second, and is started again the same way. The report's `drivers[].restarts` and the end of the terminal output name the step it stopped at, or the close, as `<scenario>/close <handle>`, and the scenario it was started again before, and that step's message, or the handle's close message, says whether it was started again. When it can't be started again, every later scenario that uses it is NOT_RUN `driver_stopped`, and the terminal says why once.
 
 ## Tables
 
@@ -78,6 +78,58 @@ tables:
 ```
 
 A row that acts (a POST that isn't a declared read) can't be polled and is refused by name (TIME-11); a mistake in the values is reported once for the table.
+
+### Rows of several steps
+
+A row built from `do` and `expect` is one step, so a row that acts has no later step to check what it changed (EXE-07). With `steps`, each row runs a list of steps, in order, as its own scenario, and `${row.<column>}` fills in each step's `identity`, `variant`, `with` and `expect`:
+
+```yaml
+tables:
+  - id: KV-T01
+    name: a stored value reads back
+    setup:
+      - id: init
+        do: cli.run
+        with: { command: init }
+        expect: { equal: { $.exit_code: 0 } }
+    steps:
+      - id: put
+        do: cli.run
+        with: { command: put, args: ["${row.key}", "${row.value}-${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: read
+        do: cli.run
+        with: { command: get, args: ["${row.key}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.value: "${row.value}-${run.id}" } }
+    cleanup:
+      - id: remove
+        do: cli.run
+        with: { command: del, args: ["${row.key}"] }
+        expect: { equal: { $.exit_code: 0 } }
+    teardown:
+      - id: wipe
+        do: cli.run
+        with: { command: wipe }
+        expect: { equal: { $.exit_code: 0 } }
+    columns: [case, key, value]
+    rows:
+      - [kv_a, a, alpha]
+      - [kv_b, b, beta]
+```
+
+A row's steps are checked as a scenario's are: a later step of the row checks an act's state (EXE-07), FIX-05 and EXE-09 look across the table's rows as they do for rows of one step, and each step can have its own `eventually`, `timeout`, `save` (the value is the row's own), `no_state_check`, `waive` (a waiver can name its `rows`), and `as` and `on` for a handle that the row's later steps and cleanup use. The report and the terminal name a step `case <case id> <step id>`; `--only` takes a case id, a transcript is approved per case, and a mutant's `killed_by` names cases. Rows share the table's `${run.id}`, so build what a row creates from its cells as well. A table with `steps` can't also have `do`, `identity`, `variant`, `with`, `expect`, `eventually`, `consistently`, `never`, `timeout`, `no_state_check` or `waive`, which go on its steps (TBL-01); every column but the case id must be used by the `identity`, `variant`, `with` or `expect` of one of the steps (TBL-01), and `${row...}` anywhere else in a step, such as `save` or `eventually`, is refused (TBL-05), both exit 3. Older Proctor versions refuse `steps` on a table (feature `tables.steps`).
+
+### Setup, cleanup and teardown
+
+A table's `setup` runs once, before its first row, and a table that names it in `setup_from` shares it. `cleanup` runs after each row, as a scenario's does (see [Cleanup](#cleanup)), and can undo what that row made: `${row.<column>}` fills in its `identity`, `variant`, `with`, `expect`, `expect_one_of` and `retry`'s `while`, and it can use the values the row saved (feature `tables.cleanup_row`). `teardown` runs once, after the table's last row, to undo what `setup` made; with `setup_from`, after the last row of every table that shares the setup. A run of only some rows, such as with `--only`, runs teardown after the last of them, or, when that row doesn't run, on its own once setup has run.
+
+Teardown steps follow cleanup's rules: they run whatever happened, a failed setup included; one that fails turns the row it ran after from PASS into ERROR `cleanup_failed`, and is reported apart like a cleanup step; a destructive act on a fixed target that EXE-09 accepts because earlier steps guard it is NOT_RUN `cleanup_unguarded` after a step of the table didn't pass or an earlier row's handle didn't close ([Handles](repository-drivers.md#handles)), unless only setup steps guard it and one of them passed. The report lists them in that row's `steps`, with `phase: teardown`, and the terminal as `teardown <step id>`; they aren't in the row's transcript. Validation refuses (exit 3) `${row...}` and a value a row's step saves in teardown (TBL-05), a teardown that opens or uses a handle (HND-08), an `unless_passed` there that doesn't name a setup step and an empty teardown (EXE-14), and a teardown on a table with `setup_from`, which takes the teardown of the table it names (TBL-04). Older Proctor versions refuse `teardown` (feature `tables.teardown`).
+
+Since setup runs once, a cleanup step that undoes it leaves the later rows without it. Validation refuses (exit 3, TBL-09) a cleanup step that acts destructively on the same target in every row, using no `${row...}` and no value a row saves, when a setup step acts on that target, as the drivers report their targets, or the target is built from a value setup saves (feature `tbl09.cleanup_undoes_setup`). It sees only what the drivers report: a cleanup act its driver doesn't call destructive, or one whose target is named differently from the setup's, isn't caught, so put what undoes setup in `teardown`.
+
+`proctor diff` lists a removed teardown step as `cleanup_step_removed`, and a step moved between cleanup and teardown as a changed `phase`.
+
+### Coverage
 
 A table can claim to cover every combination of some dimensions, such as every route × every refused method (TBL-07). The dimensions and the sets of combinations live in a protected file that `proctor.yaml` names, and a table names its set with `covers`:
 
@@ -118,19 +170,33 @@ tables:
       - [t05_delete_add_item, /api/add-item, DELETE]
 ```
 
-Across the tables that cover a set (in any listed file, tables without an `id` included), every combination of the set's dimensions, minus its `except` entries, must have exactly one row. Validation fails (exit 3, TBL-07) on:
+Across the tables that cover a set (in any listed file, tables without an `id` included), every combination of the set's dimensions, minus its `except` entries, must have exactly one row. A matrix too large to run whole can be sampled: a set's `mode` asks for less than every combination.
 
-- a missing combination, named as `no row for (route="/api/remove-item", method="PATCH")` after a line with the count; at most 50 are listed per set, then the number left;
-- a combination with two rows (both are named), and a covered cell that isn't a value of its dimension;
-- `covers` naming an unknown set, a column the table lacks, its case id column, or a column the step isn't built from (only `identity`, `variant` and `with` count);
-- a set no table covers, a dimension no set uses, a repeated or non-scalar value, and a set of more than 100,000 combinations;
+```yaml
+# proctor/dimensions.yaml
+sets:
+  config_matrix:
+    columns: { os: systems, shell: shells, locale: locales }
+    mode: pairwise
+```
+
+- `each_combination`, the default: every combination has exactly one row.
+- `pairwise`: every pair of values from two of the set's columns is in at least one row, so a few rows can cover thousands of combinations. It needs at least two columns.
+- `each_value`: every value of each column is in at least one row.
+
+In the two sampled modes rows may repeat a combination. An `except` entry still names one whole combination, and a value or a pair needs a row unless every combination that holds it is excepted. Validation fails (exit 3, TBL-07) on:
+
+- a missing combination, named as `no row for (route="/api/remove-item", method="PATCH")` after a line with the count; in a sampled mode, a missing pair or value, named as `no row has (os="linux", shell="zsh")` or `no row has (locale="de")`; at most 50 are listed per set, then the number left;
+- in `each_combination`, a combination with two rows (both are named); in every mode, a covered cell that isn't a value of its dimension;
+- `covers` naming an unknown set, a column the table lacks, its case id column, or a column the step isn't built from (only `identity`, `variant` and `with` count, of one of the steps for a table with `steps`);
+- a set no table covers, a dimension no set uses, a repeated or non-scalar value, a `mode` that isn't one of the three, `pairwise` on one column, and a set of more than 100,000 combinations in `each_combination` or 100,000 pairs in `pairwise`;
 - an exception that names a value outside its dimension, leaves out a column, repeats another, also has a row, or has no reason.
 
-Values are compared as written, before `${...}` is replaced, and with their YAML type, so `"7"` isn't `7`. `proctor diff` lists a value no longer in a dimension, or a column that now takes a dimension without it, as `dimension_value_removed`; a removed set, set column, `dimensions` key or table `covers` as `coverage_dropped`; and a new exception as `coverage_exception_added`. Adding a value, a set or a column only adds checks.
+Values are compared as written, before `${...}` is replaced, and with their YAML type, so `"7"` isn't `7`. Only tables cover sets: a table's covered cells are what its steps are sent, which validation checks, while a scenario could only claim a combination that nothing ties to what it does; write such scenarios as a table with `steps` instead. `proctor diff` lists a value no longer in a dimension, or a column that now takes a dimension without it, as `dimension_value_removed`; a removed set, set column, `dimensions` key or table `covers` as `coverage_dropped`; a new exception as `coverage_exception_added`; and a weaker `mode` (`each_combination`, then `pairwise`, then `each_value`) as `coverage_mode_weakened`. A removed row is listed as `table_row_removed`, and when it leaves a combination, pair or value without a row, validation refuses it. Adding a value, a set or a column only adds checks. Older Proctor versions refuse `mode` (feature `tables.covers_modes`).
 
 ## Cleanup
 
-A scenario or a table can list `cleanup:` acts, which run after its steps whatever happened, a failed setup included; a table's cleanup runs once after each row (EXE-14):
+A scenario or a table can list `cleanup:` acts, which run after its steps whatever happened, a failed setup included; a table's cleanup runs once after each row, and its [teardown](#setup-cleanup-and-teardown) once after its last row (EXE-14):
 
 ```yaml
 - id: ORD-010
@@ -155,7 +221,7 @@ A scenario or a table can list `cleanup:` acts, which run after its steps whatev
       expect: { equal: { $.status: 200 } }
 ```
 
-A cleanup step that fails turns a passing scenario into ERROR `cleanup_failed`; a failing scenario stays FAIL, with its `first_failure`, and the cleanup is reported apart (`cleanup` and `cleanup_failure` in the report, a `cleanup <result>` line in the terminal and on the progress line). A cleanup step that needs a value whose step didn't run, or a handle that isn't open, is NOT_RUN with nothing sent. A destructive act on a fixed target that EXE-09 accepts because an earlier step guards it is sent only when every earlier step passed (otherwise NOT_RUN `cleanup_unguarded`), since a guard that failed may have found someone else's data; one that waives EXE-09 is always sent. Cleanup steps act, or observe with `eventually` to wait until an act took effect: a step that observes without `eventually`, `consistently`, `never`, `save`, `no_state_check`, `as` and credential variants are refused there (exit 3, EXE-14), an act can't wait with `eventually` (TIME-11) but can [retry a busy answer](#busy-answers-and-other-outcomes), and they need no state check (EXE-07). A waiting step's expectations count only toward the cleanup's result, like any cleanup step's: when they aren't met within `eventually.within` (at most `time_limits.max_window`), a passing scenario becomes ERROR `cleanup_failed` and a failing one stays FAIL. Cleanup steps run inside the scenario's app-log window and appear in its transcript. After an interrupt the drivers are stopped, so the cleanup is NOT_RUN `aborted`. `proctor diff` lists a removed cleanup step (`cleanup_step_removed`), a verification step moved into cleanup (`step_moved_to_cleanup`) and a loosened cleanup expectation as weakenings. With `eventually`, a teardown such as "stop, wait until stopped, delete" fits in cleanup:
+A cleanup step that fails turns a passing scenario into ERROR `cleanup_failed`; a failing scenario stays FAIL, with its `first_failure`, and the cleanup is reported apart (`cleanup` and `cleanup_failure` in the report, a `cleanup <result>` line in the terminal and on the progress line). A cleanup step that needs a value whose step didn't run, or a handle that isn't open, is NOT_RUN with nothing sent. A destructive act on a fixed target that EXE-09 accepts because earlier steps guard it is sent when every earlier step passed, and after a failure only when one of the steps that guard it passed and none failed; otherwise it is NOT_RUN `cleanup_unguarded`, with a message naming them, since a guard that failed may have found someone else's data and one that didn't run checked nothing. So a step that fails elsewhere doesn't keep it from removing what the scenario made. A guard in an earlier row of a table counts only when every earlier step passed and every earlier row's handles closed ([Handles](repository-drivers.md#handles)). One that waives EXE-09 is always sent. A binding's `disposable: true` doesn't change this: the environment is thrown away after the run, but during the run a fixed target can hold what another scenario left. Cleanup steps act, or observe with `eventually` to wait until an act took effect: a step that observes without `eventually`, `consistently`, `never`, `save`, `no_state_check`, `as` and credential variants are refused there (exit 3, EXE-14), an act can't wait with `eventually` (TIME-11) but can [retry a busy answer](#busy-answers-and-other-outcomes), and they need no state check (EXE-07). A waiting step's expectations count only toward the cleanup's result, like any cleanup step's: when they aren't met within `eventually.within` (at most `time_limits.max_window`), a passing scenario becomes ERROR `cleanup_failed` and a failing one stays FAIL. Cleanup steps run inside the scenario's app-log window and appear in its transcript. After an interrupt the drivers are stopped, so the cleanup is NOT_RUN `aborted`. `proctor diff` lists a removed cleanup step (`cleanup_step_removed`), a verification step moved into cleanup (`step_moved_to_cleanup`) and a loosened cleanup expectation as weakenings. With `eventually`, a teardown such as "stop, wait until stopped, delete" fits in cleanup:
 
 ```yaml
   cleanup:
@@ -208,7 +274,7 @@ A teardown kept as steps is evidence, but it doesn't run once an earlier step fa
       expect: { equal: { $.status: 202 } }
 ```
 
-When the named step passed, the cleanup step is NOT_RUN `cleanup_not_needed` and nothing is sent. It doesn't count against the scenario: the scenario keeps its result, `cleanup_failure` stays empty, and later cleanup steps run as if it had passed; the summary's step counts list it as not run. When the named step failed, errored or didn't run, the cleanup step runs under every rule above. In a table, it names a setup step of the table or `case`, the row's own step, and is decided for each row. Validation refuses (exit 3, EXE-14) `unless_passed` outside cleanup, an empty or null one, one naming a cleanup step or no step, and one on a destructive act on a fixed target that an earlier step guards, which `cleanup_unguarded` would hold back whenever `unless_passed` lets it run: target `${run.id}` or a saved value instead. A Proctor older than the `cleanup.unless_passed` feature refuses the key as unknown. `proctor diff` lists adding `unless_passed` to a cleanup step (`cleanup_made_conditional`) and changing the step it names (`cleanup_condition_changed`) as weakenings, since the step then runs less often; a new cleanup step with it isn't one.
+When the named step passed, the cleanup step is NOT_RUN `cleanup_not_needed` and nothing is sent. It doesn't count against the scenario: the scenario keeps its result, `cleanup_failure` stays empty, and later cleanup steps run as if it had passed; the summary's step counts list it as not run. The cleanup's own result (`cleanup` in the report, `cleanup <result>` in the terminal and on the progress line) comes from the cleanup steps that were needed, and is `NOT_NEEDED` when none was. When the named step failed, errored or didn't run, the cleanup step runs under every rule above. In a table, it names a setup step of the table or a step of the row (`case` for a row built from `do`), and is decided for each row; in teardown, it names a setup step. Validation refuses (exit 3, EXE-14) `unless_passed` outside cleanup, an empty or null one, one naming a cleanup step or no step, and one on a destructive act on a fixed target that an earlier step guards, which `cleanup_unguarded` would hold back whenever `unless_passed` lets it run: target `${run.id}` or a saved value instead. A Proctor older than the `cleanup.unless_passed` feature refuses the key as unknown. `proctor diff` lists adding `unless_passed` to a cleanup step (`cleanup_made_conditional`) and changing the step it names (`cleanup_condition_changed`) as weakenings, since the step then runs less often; a new cleanup step with it isn't one.
 
 ### Busy answers and other outcomes
 
@@ -238,6 +304,61 @@ A cleanup step may also accept one of several outcomes, when the scenario can le
 
 The driver checks each alternative as it checks `expect`. Both keys are only for cleanup steps, since a verification step states the one outcome it checks; `retry` is only for acts, can't go with `eventually`, keeps to `time_limits` like `eventually` (TIME-07), and its step reports how many times it was sent in `samples` (EXE-15, EXE-16, exit 3). The two may be combined. `proctor diff` lists an outcome added to `expect_one_of` as a weakening (`cleanup_outcome_added`) and a changed `retry` with the other changes. Older Proctor versions refuse them (features `cleanup.retry` and `cleanup.expect_one_of`).
 
+## Files a command wrote
+
+A command that writes files, such as a generator, is checked by reading what it wrote back. A cli `observe` command that runs a shell script to print a folder or a file as JSON works, but each such script must parse YAML or a `.env` file itself and guard against symbolic links: one that runs `cat` on a link the command left can print a file from anywhere on the machine into the report. The [fs driver](../reference/drivers.md#file-checks) reads instead, inside the folders its policy names, and never follows a link:
+
+```yaml
+# proctor/proctor.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        new:
+          program: bin/mytool
+          args: [new]
+          kind: act
+          targets: [project]
+          extra_args: 1
+          env: [WORK_DIR]
+  files:
+    official: fs
+    policy:
+      roots: [work]
+relations:
+  - act: { driver: cli, target: project }
+    shows:
+      - { driver: files, target: root/work }
+```
+
+```yaml
+- id: create
+  do: cli.run
+  with: { command: new, args: ["app-${run.id}"] }
+  expect:
+    equal: { $.exit_code: 0 }
+- id: layout
+  do: files.tree
+  with: { root: work, path: "app-${run.id}", exclude: [.git] }
+  expect:
+    any: { $.entries: { path: cmd/main.go, type: file } }
+    none: { $.entries: { type: symlink } }
+- id: compose
+  do: files.read
+  with: { root: work, path: "app-${run.id}/compose.yaml", format: yaml }
+  expect:
+    equal: { $.yaml.services.api.image: "app-${run.id}:dev" }
+- id: env
+  do: files.read
+  with: { root: work, path: "app-${run.id}/.env", format: dotenv }
+  expect:
+    equal: { $.dotenv.APP_ENV: development }
+    present: [$.dotenv.DB_PASSWORD]
+```
+
+The binding gives the cli command's `WORK_DIR` and the root `work` the same folder outside the repository (`values: { WORK_DIR: /tmp/work }` and `roots: { work: /tmp/work }`), and the relation says that the command's writes show in that root, so the reads count as its state check (EXE-07). `DB_PASSWORD`'s value is hidden in the report, as every value under a name holding `password` is.
+
 ## Environment invariants
 
 A scenario that fails part-way can leave behind what it created, and the scenarios after it then fail for that reason alone. Declare in `proctor.yaml` the state that must hold between scenarios, as read-only checks:
@@ -261,10 +382,47 @@ An invariant only observes: its driver must describe it as a read, and `save`, `
 
 ## Application logs
 
-With `app_logs` in `proctor.yaml` and `app_logs: { file: <absolute path> }` in the binding, any line at a failing level (ERROR, FATAL or PANIC by default) that the application writes to that file during a scenario fails it, unless the scenario lists it under `expect_logs` (EXE-10). Lines are JSON objects by default; `format: logfmt` reads `key=value` lines as Go's `slog.TextHandler` writes them, and `level_numbers: { 30: INFO, 50: ERROR, 60: FATAL }` maps numeric levels such as pino's; map every number the application writes, since an unmapped one is ERROR (`app_logs_unmapped_level`). A log line that doesn't read under the declared format is ERROR (`app_logs_unparsed`), never a pass, except a panic's stack trace; `unparsed: allow` skips such lines, and `proctor diff` reports adding it as a weakening.
+With `app_logs` in `proctor.yaml` and `app_logs: { file: <absolute path> }` in the binding, any line at a failing level (ERROR, FATAL or PANIC by default) that the application writes to that file during a scenario fails it, unless the scenario lists it under `expect_logs` (EXE-10). Lines are JSON objects by default; `format: logfmt` reads `key=value` lines as Go's `slog.TextHandler` writes them, and `level_numbers: { 30: INFO, 50: ERROR, 60: FATAL }` maps numeric levels such as pino's; map every number the application writes, since an unmapped one is ERROR (`app_logs_unmapped_level`). A log line that doesn't read under the declared format is ERROR (`app_logs_unparsed`), never a pass, except a panic's stack trace, and so is a scenario none of whose lines reads, which usually means `format` or `level_field` is wrong.
 
-The application's log must never hold a credential or secret Proctor knows: an identity's or variant's credential, a declared secret, a binding `*_env` value or a value saved with `secret: true`, of 8 characters or more; an identity's `values` aren't secret. A line in a scenario's window that holds one fails the scenario with reason `secret_in_app_log`, naming what it holds but never the value. After the last scenario, with `app_logs.file`, Proctor reads the whole file once more, so a line written outside every scenario's window, such as at start-up or during an identity or invariant check, fails the run (exit 1) under the report's `app_log_secrets` (feature `app_logs.secrets`). A file replaced or truncated during the run is read only as it is then, which the report notes.
+`unparsed: allow` skips such lines instead, for a log that also holds lines in another format, such as a runtime's or an emulator's. The scenario is judged by the lines that read, and one none of whose lines reads isn't an error by itself (feature `app_logs.allow_none_parsed`). Nothing in that window was checked, though: an `expect_logs` entry still fails as not seen, with a message saying that no line read, and the report's `app_logs` has `lines_parsed: 0` and the first skipped line under `first_unparsed`, so a wrong `format` or `level_field` shows there. Every line is still scanned for credentials and secrets, read or not. `proctor diff` reports adding `unparsed: allow` as a weakening.
 
-An application that exports its logs over OTLP is checked the same way with `app_logs: { otel: <endpoint> }` in the binding, the address of the `proctor-sim-otel` receiver it exports to (see [Telemetry](../reference/drivers.md#telemetry)), instead of `file`; give exactly one of the two (exit 3). The window is the receiver's log records from the scenario's start to its end, whoever sent them, so an undeclared ERROR from any service fails the scenario. A record's level is its `severity`, its message the body as text, and it reads as one JSON line, `{"time","level","msg","service","trace_id","span_id",<attributes>}`, with an attribute whose name clashes with one of those under `attributes`; `expect_logs`, approved logs and redaction work as with a file. A record without a severity is ERROR `app_logs_unparsed` unless `unparsed: allow`, and `format`, `level_field`, `message_field` and `level_numbers` can't be set with `otel` (exit 3). A receiver that refuses log records during a scenario (it's full, or a record is too large), or restarts, makes the scenario ERROR `app_logs_unreadable`.
+An `expect_logs` entry matches a line at its `level`, ignoring case, whose message field (`message_field`, default `msg`) is its `message` exactly; an object there reads as its JSON text with keys sorted, as the report's `unexpected` shows it. To match an object by some of its keys, such as an error record `{"level":"ERROR","message":{"errorType":"Error","errorMessage":"boom","stackTrace":[…]}}`, give `message` as a mapping: a line matches when its message field is an object holding each listed key with an equal value (numbers by value, a nested object or list whole), whatever other keys it has (feature `app_logs.message_object`). An empty mapping, or a mapping with `format: logfmt`, whose messages are text, is refused (EXE-10).
+
+```yaml
+expect_logs:
+  - level: ERROR
+    message: { errorType: Error, errorMessage: boom }
+    count: 1
+```
+
+Without `count`, an entry needs at least one such line; with it, exactly that many. A line that matches several entries counts for each.
+
+A `message`, its text or a mapping's keys and values, can hold references, replaced when the scenario's steps and cleanup are done, before its log is checked: `${run.id}`, `${instance.…}`, `${time.…}`, `${<identity>.<key>}` and values its steps saved, so an entry can match the line about the request a step sent, such as `message: "order ${order_id} failed"` (feature `app_logs.message_references`). A whole reference keeps its value's type, as in `with`, so `{ orderId: "${order_id}" }` matches a saved number as a number, and `$${` is a literal `${`. A table's `expect_logs` is checked once for all its rows, so it can use only what the table's setup saves, and no `${row.…}` (TBL-05). `${secret.…}` (AUTH-07), `${fill(N)}` and `${hmac.sha256(...)}` (EXE-02) and a value saved with `secret: true` (EXE-10) are refused (exit 3), since a line that holds a secret fails the scenario anyway. An entry whose value wasn't saved, because its step didn't pass or didn't run, fails, naming the value. The report's `expected[].message` is the message as compared.
+
+The application's log must never hold a credential or secret Proctor knows: an identity's or variant's credential, a declared secret, a binding `*_env` value or a value a `secret: true` save captured, whether or not its step passed, of 8 characters or more; an identity's `values` aren't secret. A line in a scenario's window that holds one fails the scenario with reason `secret_in_app_log`, naming what it holds but never the value. After the last scenario, with `app_logs.file`, Proctor reads the whole file once more, so a line written outside every scenario's window, such as at start-up or during an identity or invariant check, fails the run (exit 1) under the report's `app_log_secrets` (feature `app_logs.secrets`). A file replaced or truncated during the run is read only as it is then, which the report notes.
+
+An application that exports its logs over OTLP is checked the same way with `app_logs: { otel: <endpoint> }` in the binding, the address of the `proctor-sim-otel` receiver it exports to (see [Telemetry](../reference/drivers.md#telemetry)), instead of `file`; give exactly one of the two (exit 3). The window is the receiver's log records from the scenario's start to its end, whoever sent them, so an undeclared ERROR from any service fails the scenario. A record's level is its `severity`, its message the body (a map body is an object message), and it reads as one JSON line, `{"time","level","msg","service","trace_id","span_id",<attributes>}`, with an attribute whose name clashes with one of those under `attributes`; `expect_logs`, approved logs and redaction work as with a file. A record without a severity is ERROR `app_logs_unparsed` unless `unparsed: allow`, and `format`, `level_field`, `message_field` and `level_numbers` can't be set with `otel` (exit 3). A receiver that refuses log records during a scenario (it's full, or a record is too large), or restarts, makes the scenario ERROR `app_logs_unreadable`.
 
 Before reading the window, a scenario waits `app_logs.flush_wait` for the application's last lines: `300ms` by default with a file, `1500ms` with `otel` (exporters send logs in batches), at most `10s`.
+
+## Dates and times
+
+Retention windows, "the last N days", expiry and freshness depend on the date. Write such data relative to the scenario's start with [time references](../reference/specifications.md#times), not dates fixed when the environment starts, so a run that crosses midnight still agrees with itself:
+
+```yaml
+- id: seed
+  do: http.request
+  with:
+    method: POST
+    path: /v1/samples
+    body: { component: "api-${run.id}", day: "${time.today-89d}", at: "${time.now-30s:epoch_ms}" }
+  expect: { equal: { $.status: 201, $.body.component: "api-${run.id}" } }
+- id: window
+  do: http.request
+  with: { method: GET, path: "/v1/status/api-${run.id}" }
+  expect: { equal: { $.status: 200, $.body.first_day: "${time.today-89d}" } }
+```
+
+Every step of a scenario sees the same instant, so the read expects the day the seed wrote. The report's `time_now` says which instant a scenario used, and transcripts hold the references, not the dates.
+
+Proctor can't change the application's clock, so a scenario waits for time to pass in real time, which `eventually` bounds. To check behaviour that takes minutes or hours, such as a staleness threshold or a schedule, give the environment shorter settings for it, such as a 2 s probe interval instead of 60 s, and assert on what those settings make happen. Leave a margin for the run's own duration: a value of `${time.now-30s}` is 30 seconds old when the scenario starts and older at its last step.

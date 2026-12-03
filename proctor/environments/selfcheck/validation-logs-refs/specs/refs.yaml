@@ -1,0 +1,41 @@
+version: 2
+suite: refs
+scenarios:
+  - id: VLR-001
+    name: an expect_logs message may use the run id, saved values and a literal, but not a secret, a secret save, an unsaved value or a fill
+    expect_logs:
+      - { level: ERROR, message: "order ${order} of ${run.id} $${kept}" }
+      - { level: ERROR, message: { orderId: "${order}" } }
+      - { level: ERROR, message: "key ${secret.api}" }
+      - { level: ERROR, message: "token ${token}" }
+      - { level: ERROR, message: { id: "${nope}" } }
+      - { level: ERROR, message: "pad ${fill(3)}" }
+    steps:
+      - id: order
+        do: cli.run
+        with: { command: order }
+        expect: { equal: { $.exit_code: 0, $.stdout_json: 4711 } }
+        save: { order: $.stdout_json, token: { from: $.stdout_text, secret: true } }
+
+tables:
+  - id: VLR-T01
+    name: a table's expect_logs may use what its setup saves, but not a row's cell or what a row saves
+    setup:
+      - id: place
+        do: cli.run
+        with: { command: place }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: placed } }
+        save: { placed: $.stdout_text }
+    expect_logs:
+      - { level: ERROR, message: "placed ${placed} in ${run.id}" }
+      - { level: ERROR, message: "row ${row.n}" }
+      - { level: ERROR, message: "saved ${got}" }
+    steps:
+      - id: read
+        do: cli.run
+        with: { command: order }
+        expect: { equal: { $.exit_code: 0, $.stdout_json: "${row.n}" } }
+        save: { got: $.stdout_json }
+    columns: [case, n]
+    rows:
+      - [VLR-T01a, 4711]

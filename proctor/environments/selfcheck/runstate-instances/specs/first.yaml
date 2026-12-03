@@ -8,3 +8,9 @@ scenarios:
         do: cli.run
         with: { command: slow }
         expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+      - id: run-id
+        do: cli.run
+        with: { command: echo, args: ["${run.id} ${time.now:epoch}"] }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: "${run.id} ${time.now:epoch}\n" }
+          matches: { $.stdout_text: "[0-9a-f]{12}i[1-3]-F-001 [0-9]{10}\n" }

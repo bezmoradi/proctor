@@ -22,6 +22,7 @@ const (
 	CauseNoUserID         = "no_user_id"
 	CauseNoCredential     = "no_credential"
 	CauseNotUsed          = "not_used"
+	CauseMinted           = "minted"
 
 	identityCheckOp = "request"
 )
@@ -84,6 +85,8 @@ func (r *Runner) checkIdentities(ctx context.Context) *IdentityCheck {
 		switch {
 		case r.cfg.Identities[name].Type == "none":
 			res.Result, res.Cause, res.Message = NotRun, CauseNoCredential, "type none sends no credential, so there is no user to check"
+		case r.cfg.Identities[name].Minted:
+			res.Result, res.Cause, res.Message = NotRun, CauseMinted, "a step of each scenario that uses this identity saves its credential, so there is none to check before the first scenario"
 		case !used[name]:
 			res.Result, res.Cause, res.Message = NotRun, CauseNotUsed, "no listed scenario uses this identity, so its credential isn't loaded"
 		case ctx.Err() != nil:
@@ -118,7 +121,7 @@ func (r *Runner) checkIdentities(ctx context.Context) *IdentityCheck {
 func (r *Runner) idSensitive(p expr.Path) bool {
 	canon := p.String()
 	inFact := "$.body" + strings.TrimPrefix(canon, "$")
-	return sensitivePath(canon) || r.listedPath(canon, nil) || r.listedPath(inFact, nil) || sensitivePath(inFact)
+	return r.sensitiveTarget(canon) || r.listedPath(canon, nil) || r.listedPath(inFact, nil) || r.sensitiveTarget(inFact)
 }
 
 func (r *Runner) checkIdentity(ctx context.Context, h *host, op protocol.Operation, name string, path expr.Path, hidden bool) IdentityCheckResult {
@@ -135,7 +138,7 @@ func (r *Runner) checkIdentity(ctx context.Context, h *host, op protocol.Operati
 	}
 	args := map[string]any{"method": "GET", "path": ic.Path}
 	start := time.Now()
-	s, perr := r.sample(ctx, h, op, args, nil, &cred, "", false, nil, r.opt.CallTimeout)
+	s, perr := r.sample(ctx, h, op, args, nil, &cred, "", false, nil, r.opt.CallTimeout, 0)
 	res.DurationMS = millis(time.Since(start))
 	if perr != nil {
 		res.Cause, res.Message = perr.Data.Cause, perr.Message

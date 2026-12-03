@@ -1,0 +1,22 @@
+version: 2
+project: selfcheck-validation-cli-binding
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        flag:
+          program: sh
+          args: [-c, "echo flag"]
+          kind: observe
+          env: [CI_FLAG]
+        read:
+          program: cat
+          kind: observe
+          extra_args: 1
+        named:
+          program: cat
+          kind: observe
+          extra_args: 1
+          file_args: []

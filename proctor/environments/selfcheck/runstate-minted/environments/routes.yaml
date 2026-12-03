@@ -1,0 +1,35 @@
+version: 1
+routes:
+  - id: broken
+    match: { method: POST, path: /api/sessions/broken }
+    respond: { status: 500, json: { error: down } }
+  - id: number
+    match: { method: POST, path: /api/sessions/number }
+    respond: { status: 201, json: { session: 48151623 } }
+  - id: sign_in
+    match: { method: POST, path: /api/sessions }
+    respond: { status: 201, json: { session: "mint~session~4721", kind: user } }
+  - id: me
+    match: { method: GET, path: /api/me, headers: { authorization: "Bearer mint~session~4721" } }
+    respond: { json: { id: u-77 } }
+  - id: me_refused
+    match: { method: GET, path: /api/me }
+    respond: { status: 401, json: { error: unauthorized } }
+  - id: create_key
+    match: { method: POST, path: /api/keys, headers: { authorization: "Bearer mint~session~4721" } }
+    respond: { status: 201, json: { id: k-1, key: "mint~apikey~4722" } }
+  - id: create_key_refused
+    match: { method: POST, path: /api/keys }
+    respond: { status: 401, json: { error: unauthorized } }
+  - id: list_keys
+    match: { method: GET, path: /api/keys, headers: { authorization: "Bearer mint~session~4721" } }
+    respond: { json: { keys: [{ id: k-1 }] } }
+  - id: data
+    match: { method: GET, path: /api/data, headers: { authorization: "Bearer mint~apikey~4722" } }
+    respond: { json: { rows: 3 } }
+  - id: data_refused
+    match: { method: GET, path: /api/data }
+    respond: { status: 401, json: { error: unauthorized } }
+  - id: sign_out
+    match: { method: DELETE, path: /api/sessions/current }
+    respond: { status: 204 }

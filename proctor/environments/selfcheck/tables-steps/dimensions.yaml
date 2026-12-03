@@ -1,0 +1,9 @@
+version: 1
+dimensions:
+  keys: [a, b, c]
+  values: [x, "y"]
+  suffixes: [p, q]
+sets:
+  stored:
+    columns: { key: keys, value: values, suffix: suffixes }
+    mode: pairwise

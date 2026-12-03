@@ -3,6 +3,8 @@ package simhttp
 import (
 	"encoding/json"
 	"math/big"
+	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -14,8 +16,11 @@ type incoming struct {
 	query   url.Values
 	header  http.Header
 	host    string
+	name    string
 	body    any
 	hasJSON bool
+	form    url.Values
+	hasForm bool
 }
 
 func requestSegments(escaped string) []string {
@@ -40,8 +45,18 @@ func (rs *Routes) match(in *incoming) (*Route, map[string]string) {
 	return nil, nil
 }
 
+func HostName(host string) string {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return strings.ToLower(strings.Trim(host, "[]"))
+}
+
 func (r *Route) matches(in *incoming) (map[string]string, bool) {
 	if in.method != r.Method || len(in.segs) != len(r.segs) {
+		return nil, false
+	}
+	if r.host != nil && !r.host.any([]string{in.name}) {
 		return nil, false
 	}
 	params := map[string]string{}
@@ -72,6 +87,14 @@ func (r *Route) matches(in *incoming) (map[string]string, bool) {
 	}
 	if r.hasBody && (!in.hasJSON || !subset(r.body, in.body)) {
 		return nil, false
+	}
+	if len(r.form) > 0 && !in.hasForm {
+		return nil, false
+	}
+	for _, f := range r.form {
+		if !f.any(in.form[f.name]) {
+			return nil, false
+		}
 	}
 	return params, true
 }
@@ -140,4 +163,18 @@ func jsonEqual(a, b any) bool {
 	default:
 		return a == b
 	}
+}
+
+const FormType = "application/x-www-form-urlencoded"
+
+func readForm(contentType string, body capture) (url.Values, bool) {
+	mt, _, err := mime.ParseMediaType(contentType)
+	if err != nil || mt != FormType || body.total > MaxBodyRead {
+		return nil, false
+	}
+	v, err := url.ParseQuery(string(body.raw))
+	if err != nil {
+		return nil, false
+	}
+	return v, true
 }

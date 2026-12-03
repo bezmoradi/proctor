@@ -2,8 +2,10 @@
 
 ## http
 
-- `http.request`: `method` (`GET`, `HEAD`, `OPTIONS`, `POST`, `PUT`, `PATCH`, `DELETE`), `path`, `query`, `headers`, a body, `trace` (true sends a fresh sampled `traceparent`) and `host` (see [Host names and cookies](#host-names-and-cookies)), and optionally `as` or `on` for a cookie jar; fact `status`, `headers`, `header_lists` (each value list split at commas), `set_cookies` (see [Host names and cookies](#host-names-and-cookies)), `body` or `body_text`, `body_truncated`, and `body_invalid`, why a body that looks or claims to be JSON wasn't read as JSON, and with `trace: true` `trace_id`. Binding `base_url`, `user_agent` (required), `ready_path` and `virtual_hosts`.
-- http limits: a response body over 10 MiB is ERROR `response_too_large`; redirects aren't followed, proxies are ignored and compression is off; a `HEAD` step asserts only status and headers; specifications can't set `Host`, `User-Agent`, `Authorization`, `Proxy-Authorization`, `Cookie`, `Content-Length`, `Transfer-Encoding` or `Connection`; a path with `?`, `#`, `\`, a space, a control character, `%2F`, `%5C` or a `.` or `..` segment is refused; a header name with capital letters in an expectation is refused, since facts hold them in lower case (HTTP-08); `set-cookie` is redacted.
+- `http.request`: `method` (`GET`, `HEAD`, `OPTIONS`, `POST`, `PUT`, `PATCH`, `DELETE`), `path`, `query`, `headers`, a body, `trace` (true sends a fresh sampled `traceparent`), `timing` (true adds `duration_ms`, see [Response time](#response-time)), `host` and `replay_cookie` (see [Host names and cookies](#host-names-and-cookies)), and optionally `as` or `on` for a cookie jar; fact `status`, `headers`, `header_lists` (each value list split at commas), `set_cookies` (see [Host names and cookies](#host-names-and-cookies)), `body` or `body_text`, `body_truncated`, and `body_invalid`, why a body that looks or claims to be JSON wasn't read as JSON, with `trace: true` `trace_id`, and with `timing: true` `duration_ms`. Binding `base_url`, `user_agent` (required), `ready_path`, `virtual_hosts`, `ca_bundle`, `headers` and `secret_headers` (see [The http binding](#the-http-binding)).
+- http limits: a response body over 10 MiB is ERROR `response_too_large`; redirects aren't followed, proxies are ignored and compression is off; a `HEAD` step asserts only status and headers; specifications can't set `Host`, `User-Agent`, `Authorization`, `Proxy-Authorization`, `Cookie`, `Content-Length`, `Transfer-Encoding` or `Connection`; a path with `?`, `#`, `\`, a space, a control character, `%2F`, `%5C` or a `.` or `..` segment is refused; a header name with capital letters in an `expect` or `save` path is refused, since facts hold them in lower case (HTTP-08); `set-cookie` is redacted.
+
+The driver reads a response body by what it holds, not by its `Content-Type`: a body that parses as JSON is `$.body`, whatever type it claims, and any other body is `$.body_text`. So a JSON error sent as `text/plain` is `$.body`, with no `$.body_text`, and a text answer such as `42` or `true` is the JSON number or boolean. To check the type an answer claims, assert `$.headers.content-type`.
 
 A body that claims to be JSON but isn't valid JSON, or has a duplicate key, is kept as `$.body_text` with the reason in `$.body_invalid`, and every assertion on a `$.body` path then fails, `absent` and `never` included (HTTP-10).
 
@@ -46,7 +48,21 @@ drivers:
         - { method: POST, path: /api/quote }
 ```
 
-A step whose method and path, as written in the specification, equal an entry is a read: it can be the state check after a write, `eventually`, `consistently` and `never` can poll it, HTTP-09 applies to it, and it can't carry `no_state_check`. The request body isn't matched. Entries take only method POST (PUT, PATCH and DELETE change state, so they can't be declared reads) and a path without a query string; a bad entry fails `validate` and `run` with exit 3. `proctor diff` lists each added entry as a `read_declared` weakening. Without `reads`, every request is judged by its method.
+A step whose method and path, as written in the specification, equal an entry is a read: it can be the state check after a write, `eventually`, `consistently` and `never` can poll it, HTTP-09 applies to it, and it can't carry `no_state_check`. Entries take only method POST (PUT, PATCH and DELETE change state, so they can't be declared reads) and a path without a query string; a bad entry fails `validate` and `run` with exit 3. `proctor diff` lists each added entry as a `read_declared` weakening. Without `reads`, every request is judged by its method.
+
+An API that puts the operation in the body, such as JSON-RPC or GraphQL on one path, declares only its reading operations by giving an entry a `body`:
+
+```yaml
+policy:
+  reads:
+    - { method: POST, path: /mcp, body: { method: tools/list } }
+    - { method: POST, path: /graphql, body: { operationName: ListOrders } }
+```
+
+- A step matches an entry with `body` when its own `body` (JSON, as written in the specification) holds every field the entry lists, at the same place, with an equal value; it may hold other fields too. A field is text, a number (compared by value), `true`, `false`, `null` or an object of fields matched the same way; a list isn't matched, so name the fields inside it that pick the operation. A step value that holds `${...}` never equals an entry's value, and a `body_text` or a raw body never matches, so those steps stay writes.
+- An entry is only as exact as the fields it names: with `{ operationName: ListOrders }`, a step that sends that name with a mutation in `query` is a read too, so for GraphQL match `query` itself when the operation name doesn't decide what runs.
+- Several entries may share a method and path when each has a `body`; an entry without `body` there is refused, since it would match every body. A step whose body matches two entries, or whose body has a field name holding `${...}` while an entry on its path matches by body, is refused (HTTP-11), since which operation it sends then isn't known before it is sent.
+- An entry with `body` is used (HTTP-12) by a step that matches it. `proctor diff` lists a policy with such an entry, when it changes, as `driver_policy_changed` with the whole policy, rather than `read_declared`.
 
 A write's state check must read what the write changed (EXE-07): a later read on the same driver of the same path, or of a path above or below it by whole segments (`GET /things/${id}` after `POST /things`), expecting a status that describes the resource (2xx, 3xx, 404, 409, 410, 412 or 423, not 400, 401, 403, 405, 422 or 5xx). A read that shows a write on another path says so with `shows`, on a `reads` entry or, for a GET, in the policy's own `shows` list, writing `{}` where a step's path has `${...}`:
 
@@ -71,6 +87,40 @@ policy:
 Such a request still acts and needs its state check. Its target is its path and its body, so it is fixed unless one of them refers to `${run.id}` or a saved value. Entries take only method POST and a path without a query string, and can't also be in `reads`. `proctor diff` lists an added entry as `destructive_declared` and a removed one as a `destructive_removed` weakening.
 
 Every entry must be used by a step of the listed specifications, or `validate` and `run` fail with exit 3 (HTTP-12), so an entry left behind after a route is renamed can't quietly apply to a route added later on its path. A `reads` or `destructive` entry is used when some step, a table's row included, sends that request. A `shows` path is used when, in one scenario, a read that shows it checks an act on that path: after the act as its state check (not necessarily the first one), or before a destructive act on a fixed target as its guard, with an expectation and an outcome that reads state. Drivers sharing a policy through `policy_from` share its uses.
+
+### Response time
+
+`timing: true` on an `http.request` adds `$.duration_ms` to its fact: the whole milliseconds, rounded down, from just before the request is sent to the last byte of the response body, on the driver's monotonic clock. It includes opening the connection and the TLS handshake when the request needs a new one, sending the request body, the network both ways and the driver's own scheduling, so it is never less than the server's time in whole milliseconds, and on a loaded machine it can be noticeably more. An `at_least` that fails shows that the answer came sooner, such as a timing pad that a path skips; an `at_most` that fails may come from the machine. The value changes on every run, so a transcript of such a step needs a `scrub` rule with `path: $.duration_ms` (see [Approved transcripts](../guides/approvals.md#approved-transcripts)):
+
+```yaml
+- id: unknown-email
+  do: http.request
+  identity: anonymous
+  with: { method: POST, path: /api/sign-up, body: { email: "taken-${run.id}@example.test" }, timing: true }
+  expect:
+    equal: { $.status: 202 }
+    at_least: { $.duration_ms: 2000 }
+```
+
+A claim or save on `$.duration_ms` without `timing: true` is refused (EXE-03). `http.open` has no `timing`.
+
+### The http binding
+
+```yaml
+drivers:
+  http:
+    base_url: https://api.local.test:8443
+    user_agent: proctor-e2e
+    ca_bundle: /tmp/env/api-ca.pem
+    headers: { Accept-Version: "2" }
+    secret_headers: { X-Origin-Verify: origin_secret }
+    origin_secret_env: PROCTOR_ORIGIN_SECRET
+```
+
+- `ca_bundle` is the absolute path of a PEM file, at most 1 MiB, holding the CA certificates that sign the server's certificate, such as `proctor-sim-http`'s `--ca-out` file. With it, an `https` `base_url` trusts only those certificates, not the system's; without it, the system's. It is refused for an `http` `base_url`, and a file that can't be read, isn't a regular file or holds no certificate is refused (exit 3). TLS 1.2 is the minimum. A certificate the driver doesn't trust is ERROR `unreachable`, naming `ca_bundle`.
+- `headers` are sent, as written, on every request, stream and `ready_path` check of the driver, and show in the report's request excerpts. `secret_headers` maps a header name to a key, in lower-case letters, digits and `_`, whose `<key>_env` names the variable that holds the value, which Proctor scrubs from its whole output like every binding `_env` value: the report shows it nowhere, the request excerpt shows `[hidden]`, and a fact that holds it shows `[redacted]`; a fake service's record of a request the application sent that holds it fails the read ([HTTP fakes](#http-fakes)). Use them for what an environment requires of every request, such as an edge or gateway secret, a tenant header or an API version, not for who is calling.
+- A step's own header of the same name, in any case, replaces a binding header for that step, such as a wrong edge secret to check that the edge refuses it; a header named in `secret_headers` is still shown as `[hidden]`.
+- The binding can't set `Authorization`, `Proxy-Authorization` or `Cookie` (AUTH-02: credentials come from identities, cookies from a jar), `Host` (HTTP-05), `User-Agent` (HTTP-04, use `user_agent`), `Content-Length`, `Transfer-Encoding` or `Connection` (EXE-01), `Content-Type`, which belongs to the step's body, or `traceparent`, which `trace: true` sends. A header given twice in any case, an empty one, one with a line break or control character, more than 32 of them, a `secret_headers` key whose `_env` isn't set, a secret shorter than 4 characters (it couldn't be hidden), and an `_env` key no `secret_headers` entry names are refused (exit 3), the messages naming the variable, never its value.
 
 ## Host names and cookies
 
@@ -110,8 +160,26 @@ steps:
 - `host` names the host the request is for, in lower case, with no scheme, port or path; it may use saved values. It must match one of the binding's `virtual_hosts`, RE2 patterns matched against the whole name, or the step is refused (HTTP-05): at validation when the binding is known and `host` holds no saved value, otherwise when it's sent, with nothing sent. The driver still connects to `base_url`'s address and port, with its scheme and path prefix; only the host name in the request, and for HTTPS the TLS server name the certificate is checked against, change. Without `virtual_hosts`, a step with `host` is refused, and a specification still can't set the `Host` header.
 - `http.open` takes `host` too.
 - A request's target for EXE-07 and EXE-09 includes its `host`: a read on another host doesn't check a write's state, and a `host` from `${run.id}` or a saved value makes the target scoped to the run. The policy's `reads` and `destructive` entries are matched by method and path, whatever the host. A `shows` entry matches a GET without `host` unless it gives `host` too, written like a step's with `{}` for a reference, such as `{ host: "{}.localhost", path: /, acts: [/api/boxes] }`.
-- `as: <name>` on an `http.request` opens a cookie jar for the rest of the scenario: the request is sent with no cookies, and the jar keeps what its response sets. A later `http.request` with `on: <name>` sends the cookies the jar holds for its URL, by the usual cookie rules (domain, path, expiry; a `Secure` cookie only over HTTPS), and keeps what its response sets. The jar is closed with the scenario, so no cookie carries into another scenario. `as` and `on` stay optional on `http.request`, can't be used together, and `http.frames` and `http.open` don't take a jar.
+- `as: <name>` on an `http.request` opens a cookie jar for the rest of the scenario: the request is sent with no cookies, and the jar keeps what its response sets. A later `http.request` with `on: <name>` sends the cookies the jar holds for its URL, by the usual cookie rules (domain, path, expiry; a `Secure` cookie only over HTTPS, or, as browsers do, to `localhost`, a name ending in `.localhost` or a loopback address such as `127.0.0.1` over plain HTTP too), and keeps what its response sets. The jar is closed with the scenario, so no cookie carries into another scenario. `as` and `on` stay optional on `http.request`, can't be used together, and `http.frames` and `http.open` don't take a jar.
 - Specifications still can't set `Cookie` (AUTH-02) or read a cookie's value: `set-cookie` is redacted in facts, and the `Cookie` header the jar sends is hidden in the report's request excerpt.
+- `replay_cookie: { name: <cookie>, back: <n> }` on an `http.request` with `on: <jar>` sends a value the jar held earlier, to check that a rotated or signed-out cookie is refused, such as a refresh token used again after rotation. The jar remembers, for each cookie name, the last 8 values that a response replaced or removed; `back: 1`, the default, is the newest of them, `back: 2` the one before, up to 8. The request carries the jar's cookies for its URL with that one's value swapped in, or added when the jar no longer holds it, and its response's cookies aren't kept, so the jar still holds what the application last set, as for a second client that copied the old cookie. The value never leaves the driver: only a value the application set in this jar during the scenario can be sent, and the specification never sees or writes it.
+
+```yaml
+- id: refresh
+  do: http.request
+  identity: anonymous
+  on: browser
+  with: { method: POST, path: /api/auth/refresh }
+  expect: { equal: { $.status: 200 } }
+- id: reuse-old-token
+  do: http.request
+  identity: anonymous
+  on: browser
+  with: { method: POST, path: /api/auth/refresh, replay_cookie: { name: refresh_token } }
+  expect: { equal: { $.status: 401, $.body.error: session_revoked } }
+```
+
+- A `replay_cookie` name that isn't a cookie name, holds `${...}`, or a `back` outside 1 to 8 is refused (exit 3, EXE-01). Without `on`, with `as`, when the jar holds no earlier value that far back, or when it holds two cookies of that name for the URL (different paths or domains), the step is ERROR `invalid_request` and nothing is sent.
 - A response that sets cookies has `$.set_cookies`, one entry per cookie in the order sent, with its `name`, `host_only` (no `Domain`), `secure`, `http_only` and `partitioned`, and, when given, `domain`, `path`, `expires` (as written), `max_age` (0 for a zero or negative one) and `same_site` (`Strict`, `Lax`, `None`, or `unrecognized`). It never holds the value, so `equal: { "$.set_cookies[0].http_only": true, "$.set_cookies[0].same_site": Strict, "$.set_cookies[0].host_only": true }` checks how a cookie is set without exposing it. A `Set-Cookie` line the driver can't read as a cookie isn't listed. `http.open` has it too. Approved transcripts of responses that set cookies gain this field, so approve them again.
 
 ## Streams
@@ -142,19 +210,19 @@ steps:
       equal: { $.overflow: false }
 ```
 
-- `http.open` acts and always sends GET, with `path`, `query` and `headers` as a request takes them, the binding's User-Agent and the identity's credential. It returns at the status and headers. `format: ndjson | sse` is optional: without it `text/event-stream` reads as SSE, `application/x-ndjson` and its siblings as NDJSON, and any other 2xx is ERROR naming the Content-Type. A non-2xx answer opens no stream; its fact has `open: false` and the body as a request's.
+- `http.open` acts and sends GET, or with `method: POST` a POST and a body as a request takes it (`body`, `body_text` or a raw body, HTTP-14), as LLM APIs and MCP Streamable HTTP start a stream; a body on a GET is refused (EXE-01). It sends `path`, `query` and `headers` as a request takes them, the binding's headers and User-Agent and the identity's credential, and returns at the status and headers. `format: ndjson | sse` is optional: without it `text/event-stream` reads as SSE, `application/x-ndjson` and its siblings as NDJSON, and any other 2xx is ERROR naming the Content-Type. A non-2xx answer opens no stream; its fact has `open: false` and the body as a request's.
 - `http.frames` answers at once with every frame since the stream opened: `count`, `frames`, `closed` and `close_reason`, `overflow` and `overflow_reason`, `body_text` (the first 1 MiB as received) with `body_truncated`, and for SSE `retry`. An NDJSON frame is a line, with `text` and `json` (or `json_invalid`); blank keep-alive lines aren't frames. An SSE frame is an event, with `event`, `data` (its `data:` lines joined with a newline), `id` and `json`; comments aren't frames. Wait for frames with `eventually`, `consistently` or `never`.
 - The first 10,000 frames, 8 MiB of them and 1 MiB per frame are kept, each frame counting the larger of its size and its size in the fact, as for `ws.messages` below, so an `http.frames` answer always fits the driver protocol's 16 MiB message. Past a limit, or when the stream ends inside a frame, `overflow` is true and every claim on `$.frames` or `$.count` but `any` and `present` fails, naming the reason, since a frame left out could hold what `none` rules out. The same holds for `ws.messages`, which keeps the first 10,000 frames and 12 MiB of them, each frame counting the larger of its size and its size in the fact: a JSON frame is written twice there, as `text` and `json`, and JSON writes `<`, `>`, `&` and control characters in six bytes each, so a `ws.messages` answer always fits the driver protocol's 16 MiB message.
-- `http.frames`, `ws.messages`, `ses.sent`, `stub.received`, `otel.spans`, `otel.logs` and `browser.page` report what has arrived so far. `eventually` on one of them with only `none`, `absent`, `excludes`, a zero `count` or `length`, `equal` to false, 0 or an empty value, or `differs` from anything else is refused (exit 3, TIME-14): it would pass at the first sample, before anything arrived. Use `consistently` or `never`, or add a claim that waits, such as `equal: { $.closed: true }` or `length: { $.traces: 1 }`.
+- `http.frames`, `ws.messages`, `redis.messages`, `ses.sent`, `stub.received`, `otel.spans`, `otel.logs` and `browser.page` report what has arrived so far. `eventually` on one of them with only `none`, `absent`, `excludes`, `at_most`, a zero `count` or `length`, `equal` to false, 0 or an empty value, or `differs` from anything else is refused (exit 3, TIME-14): it would pass at the first sample, before anything arrived. Use `consistently` or `never`, or add a claim that waits, such as `equal: { $.closed: true }` or `length: { $.traces: 1 }`.
 - The stream is closed at the end of the scenario, passed, failed or errored. A value at a sensitive path in a frame (`json.api_token`) is scrubbed from the frame's `text`, `body_text` and the excerpt too.
 
 ## ws
 
-- `ws.connect` (with `as`): `path`, `query`, `headers`, `subprotocols`, `auth` (where the credential goes: `subprotocol`, the default, `query:<name>` or `header:<name>`) and `no_origin`; fact `connected`, `status`, `subprotocol`, `headers`, `body_text`, `body_truncated`. `ws.send` (with `on`) takes exactly one of `json` and `text`; fact `sent`. `ws.messages` (with `on`): `count`, `messages` (`type` `text` or `binary`, `text`, `json`), `closed`, `close_code`, `close_reason` and `overflow`, set past 10,000 frames or 12 MiB (see [Streams](#streams)). Binding `base_url` (`ws`, `wss`, `http` or `https`), `origin` (sent as `Origin` unless `no_origin`) and `ready_path`; no policy.
+- `ws.connect` (with `as`): `path`, `query`, `headers`, `subprotocols`, `auth` (where the credential goes: `subprotocol`, the default, `query:<name>` or `header:<name>`) and `no_origin`; fact `connected`, `status`, `subprotocol`, `headers`, `body_text`, `body_truncated`. `ws.send` (with `on`) takes exactly one of `json` and `text`; fact `sent`. `ws.messages` (with `on`): `count`, `messages` (`type` `text` or `binary`, `text`, `json`), `closed`, `close_code`, `close_reason` and `overflow`, set past 10,000 frames or 12 MiB (see [Streams](#streams)). Binding `base_url` (`ws`, `wss`, `http` or `https`), `origin` (sent as `Origin` unless `no_origin`), `ready_path` and `ca_bundle`, as in [The http binding](#the-http-binding) but refused unless `base_url` is `wss` or `https` (feature `ws.ca_bundle`); no policy. A connection always speaks HTTP/1.1, which a WebSocket handshake needs.
 
 ## Browser checks
 
-- `browser.open` (with `as`): `path`, `query`, `auth` (`header`, the default, as `Authorization`, `header:<name>` or `cookie:<name>`); fact `url`, `status`, `title`. `browser.fill` (with `on`): `selector`, `value`; fact `filled`. `browser.click` (with `on`): `selector`, `wait_for` (a CSS selector, or a path starting with `/`); fact `url`, `title`, `navigated`, `status`. `browser.page` (with `on`): `selectors`, at most 100 names (`^[a-z][a-z0-9_]{0,62}$`) of CSS selectors; fact `url`, `title`, `selectors.<name>` (`count`, `text`, `text_truncated`, `visible`, `attributes`), `console_errors` (`source` `console`, `exception` or `log`, `text`, `url`), `failed_requests` (`url`, `method`, `type`, `status`, 0 when none, `error`, `blocked`), `overflow`, `overflow_reason`. Binding `base_url`, `chrome_path` or `remote_url`, `ready_path`; policy `origins`. See [Browser checks](#browser-checks).
+- `browser.open` (with `as`): `path`, `query`, `auth` (`header`, the default, as `Authorization`, `header:<name>` or `cookie:<name>`); fact `url`, `status`, `title`. `browser.fill` (with `on`): `selector`, `value`; fact `filled`. `browser.click` (with `on`): `selector`, `wait_for` (a CSS selector, or a path starting with `/`); fact `url`, `title`, `navigated`, `status`, `wait_for_met` (with `wait_for`). `browser.page` (with `on`): `selectors`, at most 100 names (`^[a-z][a-z0-9_]{0,62}$`) of CSS selectors; fact `url`, `title`, `selectors.<name>` (`count`, `text`, `text_truncated`, `visible`, `attributes`), `console_errors` (`source` `console`, `exception` or `log`, `text`, `url`), `failed_requests` (`url`, `method`, `type`, `status`, 0 when none, `error`, `blocked`), `overflow`, `overflow_reason`. Binding `base_url`, `chrome_path` or `remote_url`, `ready_path`; policy `origins`. See [Browser checks](#browser-checks).
 
 The `browser` driver checks a page the way a user sees it, in headless Chrome or Chromium driven over the DevTools protocol. It uses a Chrome or Chromium on `PATH` or in the usual places (`/Applications/Google Chrome.app` on macOS, `/usr/bin/google-chrome` or `/usr/bin/chromium` on Linux), the binding's `chrome_path`, or the browser at the binding's `remote_url`, a DevTools address such as `http://chrome:9222` in the compose file. Declare it as `web: { official: browser }`, and give it `base_url` (and optionally `ready_path`) in the binding:
 
@@ -175,7 +243,7 @@ steps:
     do: web.click
     on: page
     with: { selector: "button[type=submit]", wait_for: "#thanks" }
-    expect: { equal: { $.navigated: true, $.status: 200 } }
+    expect: { equal: { $.wait_for_met: true, $.navigated: true, $.status: 200 } }
   - id: saved
     do: db.query
     with: { connection: app, query: "select count(*) as n from users where name = $1", args: ["Ada ${run.id}"] }
@@ -189,25 +257,88 @@ steps:
 
 - `browser.open`, `browser.fill` and `browser.click` act on `page/<path>`, the path `open` was given (`page/signup` above, with `{}` for a `${...}`). `open` and `fill` change nothing on the server, so they need no state check and refuse `no_state_check` (EXE-07). A `click` does need one: `browser.page` reads the browser, not the application, so it never counts as a state check, and a click's state check is a read on another driver through a relation, such as `{ act: { driver: web, target: page/signup }, shows: [{ driver: db, target: app }] }`, or `no_state_check` with the reason, for a click that changes nothing on the server. TIME-14 applies to `browser.page` (see [Streams](#streams)).
 - Each `open` gets its own tab in its own browser context, so handles share no cookies or storage. An identity's credential goes to `base_url`'s origin only: in the `Authorization` header by default (`Bearer <token>`), or `auth: header:<name>` or `auth: cookie:<name>` (an HTTP-only cookie for `base_url`'s host, which a browser sends to every port of that host). A bad `path` or query name is refused (BROWSER-01), and so is a bad `auth` or one without an identity (BROWSER-02).
-- `fill` waits until the element is visible, clears it and types the value as text input, then fires `change`; a select or a date, time, color or range input gets the value set directly. It refuses buttons, checkboxes, radios and file inputs (click those), and a value over 1 MiB or with a control character other than a tab or a line break (BROWSER-05). `filled` says whether the field then holds exactly the value. `${secret.<name>}` and `${fill(N)}` may be used in a `fill` value, and nowhere else in a browser step (HTTP-02).
-- `click` waits until the element is visible and clicks its center. `wait_for` waits for a CSS selector to be visible, or, starting with `/`, for the page's path under `base_url` to be that path (BROWSER-04 refuses an empty or bad one), until the step's timeout; past it the step is ERROR `timeout`. Without `wait_for`, a click that starts loading a page waits for that load. `navigated` says whether the main frame loaded a new document, and `status` is that document's status.
-- The page may load only `base_url`'s origin and the policy's `origins` (`policy: { origins: [https://cdn.example.com] }`; a bad or repeated one exits 3, BROWSER-06). Every other request, a WebSocket and a new window included, is blocked and listed in `failed_requests` with `blocked: true`. A launched browser reaches the network only through the driver, which refuses other hosts and ports; with `remote_url` the requests are stopped in the browser, and a WebSocket to another origin can't be stopped, so it is listed with `blocked: false`. Downloads are refused, and dialogs are dismissed (an alert or a beforeunload is accepted).
+- `fill` waits until the element is visible, clears it and types the value as text input, then fires `change`; a select or a date, time, color or range input gets the value set directly, with `input` and `change`. It clears and sets a value through the element's own value setter, as a user's edit would, so a field a framework such as React controls takes the new value; a second `fill` of a field replaces what the first typed. It refuses buttons, checkboxes, radios and file inputs (click those), and a value over 1 MiB or with a control character other than a tab or a line break (BROWSER-05). `filled` says whether the field then holds exactly the value. `${secret.<name>}` and `${fill(N)}` may be used in a `fill` value, and nowhere else in a browser step's `with` (HTTP-02).
+- `click` waits until the element is visible and clicks its center. `wait_for` waits for a CSS selector to be visible, or, starting with `/`, for the page's path under `base_url` to be that path. A selector already visible before the click is met at once. A path the page is already on is met only once the page has navigated, to a new document or through its history, and is back on it, so a round trip such as a sign-in redirect that ends where it started isn't met before it begins.
+- A click with `wait_for` must expect `$.wait_for_met: true` in `expect.equal`, and only such a click may claim it (BROWSER-04, which also refuses an empty or bad `wait_for`). A `fill`'s or a click's waits end 1 s before the step's timeout, or a fifth of the timeout before it when that is shorter, to leave time to answer; when `wait_for` isn't met by then, the answer has `wait_for_met: false` and the step FAILs, so a defect that keeps an element or a page from appearing fails the scenario, and kills a mutant, instead of being ERROR. To check that something doesn't appear, read it with `browser.page` and `never`. A click or `fill` whose own element never becomes visible is ERROR `timeout`, and so is a page that doesn't finish loading. Without `wait_for`, a click that starts loading a page waits for that load. `navigated` says whether the main frame loaded a new document, and `status` is that document's status.
+- Each answer's response excerpt shows the page as it was: its URL, title, the first 1 KiB of its visible text with runs of white space folded, and the number of console errors and failed requests with the last of each. An ERROR because an element never became visible or went away carries the same in its message, with the text cut at 300 bytes. The driver hides the step's credential in both, and the run scrubs every secret it knows from the report.
+- The page may load only `base_url`'s origin and the policy's `origins` (`policy: { origins: [https://cdn.example.com] }`; a bad or repeated one exits 3, BROWSER-06). Every other request, a WebSocket and a new window included, is blocked and listed in `failed_requests` with `blocked: true`. A launched browser reaches the network only through the driver's network gate, which refuses other hosts and ports; a page that doesn't load through it is ERROR `unreachable`, with a message saying what the gate refused or couldn't connect to. With `remote_url` the requests are stopped in the browser, and a WebSocket to another origin can't be stopped, so it is listed with `blocked: false`.
+- `localhost`, and a name ending in `.localhost`, works as `base_url`'s host or an origin's, as WebAuthn and other secure-context checks over plain HTTP need: a launched browser's gate connects to it on `127.0.0.1`, then `::1`. It is still another origin than `http://127.0.0.1` on the same port, as in the browser, so list both when the page uses both. Downloads are refused, and dialogs are dismissed (an alert or a beforeunload is accepted).
 - `failed_requests` also lists requests that answered 4xx or 5xx, or failed (the browser's own `/favicon.ico` request is left out). `console_errors` lists `console.error` and failed `console.assert` calls, uncaught exceptions and the browser's error messages, such as a CORS refusal. Both grow for the life of the handle and keep the first 1,000 entries.
 - `text` is the first match's visible text (`innerText`), cut at 64 KiB with `text_truncated: true`, and a claim on a cut `text` fails (HTTP-13); an attribute value is cut at 4 KiB. A step names at most 100 selectors, each name matching `^[a-z][a-z0-9_]{0,62}$` (BROWSER-03). A cut, or a list past 1,000 entries, sets `overflow` with `overflow_reason`.
-- A launched browser runs headless with a new profile in `TMPDIR`; the driver stops it and removes the profile when it closes. With `remote_url`, the driver opens and closes its own browser contexts and leaves the browser running; point it at a browser kept for testing, never at one with your own profile.
+- Every page is 1280 by 800 CSS pixels at a device scale factor of 1, in a launched browser and a `remote_url` one alike, so an application shows the same layout in both.
+- Readiness waits until the browser has started or answers at `remote_url`, opens and closes one page to check that it can (once for each browser it starts or connects to), and then GETs `ready_path` when one is set. A page left open by a step that failed is closed in the background, so the step's answer isn't held up.
+- A launched browser runs headless with a new profile, a folder `proctor-browser-profile-*` in `TMPDIR`, and in the driver's process group, which Proctor kills when the driver ends (on Unix), so no browser outlives the run. When the driver shuts down, it closes the browser, kills it if it hasn't exited within about a second, and removes the profile, all within the 2 s Proctor waits for a driver to exit. A keeper, a copy of the driver that only waits (`proctor-driver-browser -profile-keeper <folder>` in `ps`), removes the profile once the driver has ended, however it ends, such as when Proctor kills it, trying for up to 10 s. With `remote_url`, the driver opens and closes its own browser contexts and leaves the browser running; point it at a browser kept for testing, never at one with your own profile.
 
 ## postgres
 
-- `postgres.query`: `connection`, `query`, `args`; fact `row_count`, `rows`. Policy `connections: { <name>: { schemas, objects } }`, with `objects` required and names lower-case and unquoted; binding `<name>_dsn_env`. Sessions run with `application_name=proctor` and `default_transaction_read_only=on`; connect and statement timeouts are 5 s; `NaN` and `Infinity` read as text; the role check also refuses `MAINTAIN` on PostgreSQL 17 and later.
+- `postgres.query`: `connection`, `query`, `args`; fact `row_count`, `rows`. Policy `connections: { <name>: { schemas, objects, timeout } }`, with `objects` required and names lower-case and unquoted, and `timeout` (default 5s, at most 1m; DB-08 refuses another) the most a query call on the connection takes, connecting included; binding `<name>_dsn_env`. Sessions run with `application_name=proctor` and `default_transaction_read_only=on`; connecting times out after 5 s; `timeout` is the deadline of a step without a `timeout` of its own, and validation refuses a step `timeout` longer than it (exit 3, TIME-13), since the driver cancels the statement 250 ms before the deadline anyway; `NaN` and `Infinity` read as text; the role check also refuses `MAINTAIN` on PostgreSQL 17 and later.
 
 A database check runs one parameterized, read-only query. Before using the verification role, Proctor checks that the role can only read the objects `proctor.yaml` declares and owns no object at all, types, domains, large objects, extensions and the other catalog objects included (DB-04).
 
 ## dynamodb and sqs
 
-- `dynamodb.get` (`table`, `key`, `consistent`, default true; fact `found`, `item`), `dynamodb.query` (`table`, `index`, `key` with the partition key and at most the sort key, matched by equality, `limit` 1 to 1000; fact `count`, `items`; over 1,000 matches without `limit` is ERROR) and `dynamodb.put` (`table`, `item`; fact `written`). `table` is an alias from the policy's `tables: { <alias>: <table name> }`.
+- `dynamodb.get` (`table`, `key`, `consistent`, default true; fact `found`, `item`), `dynamodb.query` (`table`, `index`, `key` with the partition key and at most the sort key, matched by equality, `limit` 1 to 1000; fact `count`, `items`; over 1,000 matches without `limit` is ERROR), `dynamodb.put` (`table`, `item`; fact `written`), which only creates an item and is ERROR when one with its key exists, `dynamodb.update` (`table`, `key`, `set`, `remove`, `condition`; fact `updated`) and `dynamodb.delete` (`table`, `key`, `condition`; fact `deleted`) ([DynamoDB updates and deletes](#dynamodb-updates-and-deletes)). `table` is an alias from the policy's `tables: { <alias>: <table name> }`, and the driver reaches no other table. A `key` value is text or a number, as a DynamoDB key is (DDB-02), and a set is written and read as `{ $ss: [...] }` ([DynamoDB sets](#dynamodb-sets)).
 - dynamodb and sqs binding: `endpoint`, `region`, `ca_bundle` (a PEM file of at most 1 MiB, for https only), `access_key_env` and `secret_key_env` (static credentials only).
 - `sqs.send` (`queue`, `body`, `attributes`, `delay_seconds` 0 to 900, and for a FIFO queue `group_id`, required, and `dedup_id`; fact `message_id`), `sqs.peek` (`queue`, `max` 1 to 1000, default 1000; fact `count`, `truncated`, `messages` with `message_id`, `body_text`, `body`, `attributes`) and `sqs.depth` (`queue`; fact `visible`, `in_flight`, `delayed`). Policy `queues: { <alias>: <queue name> }` and `peek_hold`. A peek stops after 150 receives, or when 3 receives in a row add nothing and it holds as many messages as the queue reports (20 in a row when it holds fewer); the step's summary says why it's `truncated`.
-- `dynamodb.get`, `dynamodb.query`, `sqs.peek` and `sqs.depth` are verification steps, refused in setup (FIX-03). `dynamodb.put` and `sqs.send` act, and need a later read of the same table or queue alias, or a relation, as their state check (EXE-07).
+- `dynamodb.get`, `dynamodb.query`, `sqs.peek` and `sqs.depth` are verification steps, refused in setup (FIX-03). `dynamodb.put`, `dynamodb.update`, `dynamodb.delete` and `sqs.send` act, and need a later read of the same table or queue alias, or a relation, as their state check (EXE-07).
+
+### DynamoDB updates and deletes
+
+`dynamodb.update` changes one item that exists, and `dynamodb.delete` removes one. Both name the item by its whole primary key, the partition key and the table's sort key if it has one:
+
+```yaml
+steps:
+  - id: open
+    do: dynamodb.get
+    with: { table: incidents, key: { id: incident-1, created_at: "2026-01-01T00:00:00Z" } }
+    expect: { equal: { $.item.state: open } }
+  - id: resolve
+    do: dynamodb.update
+    with:
+      table: incidents
+      key: { id: incident-1, created_at: "2026-01-01T00:00:00Z" }
+      set: { state: resolved }
+      remove: [assignee]
+      condition: { state: open }
+    expect: { equal: { $.updated: true } }
+  - id: resolved
+    do: dynamodb.get
+    with: { table: incidents, key: { id: incident-1, created_at: "2026-01-01T00:00:00Z" } }
+    expect: { equal: { $.item.state: resolved }, absent: [$.item.assignee] }
+cleanup:
+  - id: reopen
+    do: dynamodb.update
+    with:
+      table: incidents
+      key: { id: incident-1, created_at: "2026-01-01T00:00:00Z" }
+      set: { state: open }
+      condition: { state: resolved }
+    expect: { equal: { $.updated: true } }
+```
+
+- `set` writes each attribute whole, replacing what it held, and `remove` lists attributes to remove. Both name top-level attributes other than the key's, each once and not in both, and an update needs at least one of them (exit 3, DDB-04). `validate` doesn't read the table, so the step's `key` stands for its key there; at run time the driver reads the table's key schema and refuses a `key` that isn't the whole primary key (ERROR, `invalid_request`, not retried).
+- `update` never creates an item: on a missing one nothing is written and the step is ERROR (`invalid_request`). `put` creates items.
+- `condition` names attributes and the values the item must hold, compared as DynamoDB compares them, so a set matches in any order. When the item is missing or holds other values, nothing changes and the step is ERROR (`invalid_request`, not retried), naming what the item holds. An empty `condition` is refused (DDB-04). Without a `condition`, `delete` of a missing item passes with `deleted: false`, so a cleanup step can delete what a failed scenario may not have made. `proctor diff` lists a removed or loosened condition as a weakening (`condition_weakened`).
+- Both are destructive (EXE-09). Their target is the table alias and the key, such as `incidents/{"created_at":"2026-01-01T00:00:00Z","id":"incident-1"}`. A key that holds `${run.id}` or a saved value belongs to the run. Any other key is a fixed target, which needs an earlier `dynamodb.get` of the same key on the same table, with an expectation, or a waiver; a `query` guards nothing. A cleanup act on a fixed target is sent after a failure only when its guard passed ([Cleanup](../guides/specifications.md#cleanup)). In setup, each needs a verification step in the set that does the same operation with the same outcome (FIX-08). The values in `set` count as data the step writes (FIX-05); a `delete` writes none.
+
+### DynamoDB sets
+
+A DynamoDB set is written and read as an object with one key: `{ $ss: [a, b] }` for a string set, `{ $ns: [1, 2.5] }` for a number set, and `{ $bs: [AQI=] }` for a binary set in standard base64. A list stays a list, so a claim tells the two apart. A read sorts a set's elements, text and base64 by their bytes and numbers by value, so `equal` compares a set whole:
+
+```yaml
+- id: seed
+  do: dynamodb.put
+  with: { table: rollups, item: { id: "r-${run.id}", probes: { $ss: [p2, p1] }, order: [p2, p1] } }
+  expect: { equal: { $.written: true } }
+- id: read
+  do: dynamodb.get
+  with: { table: rollups, key: { id: "r-${run.id}" } }
+  expect:
+    equal: { $.item.probes: { $ss: [p1, p2] }, $.item.order: [p2, p1] }
+    unordered: { "$.item.probes['$ss']": [p2, p1] }
+```
+
+Sets work in `item`, `set` and `condition`, at any depth, but not in a `key`. Validation refuses (exit 3, DDB-05) `$ss`, `$ns` or `$bs` beside another key, a set that isn't a list or is empty (DynamoDB has no empty set, so leave the attribute out), an element of the wrong type, and an element given twice, numbers compared by value. An element that holds `${...}` is checked once its value is known, and the same problems make the step ERROR (`invalid_request`). A stored map with a `$ss`, `$ns` or `$bs` key can't be read, since it would read as a set: the step is ERROR (`unsupported_result`). A binary attribute that isn't in a set reads as base64 text, the same as a text attribute, and can't be written.
 
 ### SQS peeks
 
@@ -231,14 +362,157 @@ A held peek hides each message it receives from every other consumer, your appli
 
 - `ses.sent` (`to`, matched against to, cc and bcc, and `from`, both ignoring case; fact `count`, `emails` with `message_id`, `from`, `to`, `cc`, `bcc`, `reply_to`, `subject`, `text`, `html`, `sent_at`) reads `GET <endpoint>/__proctor/sent`; a 404 isn't retried and an answer over 15 MiB is ERROR. Binding `endpoint`, `ca_bundle`; no policy. `proctor-sim-ses [--addr 127.0.0.1:18193] [--identity SENDER]` answers SESv2 `POST /v2/email/outbound-emails` and `/__proctor/sent`, and keeps the newest 10,000 emails, each with at most 50 recipients and a 40 MiB raw message.
 
+## totp
+
+`totp.code` computes a time-based one-time code (RFC 6238), as an authenticator app does, so a scenario can sign in to an application that asks for one. It is of kind [compute](../concepts.md#acts-observations-and-state-checks): it reaches no system, needs no expectation, and may stand in setup or steps.
+
+```yaml
+# proctor/proctor.yaml
+secrets: [alice_totp]
+drivers:
+  totp: { official: totp }
+# the binding
+secrets:
+  alice_totp: { env: ALICE_TOTP_SEED }
+drivers:
+  totp: {}
+# a specification
+- id: code
+  do: totp.code
+  with: { seed: "${secret.alice_totp}" }
+  timeout: 35s
+  save: { code: $.code }
+- id: verify
+  do: http.request
+  with: { method: POST, path: /mfa/verify, body: { code: "${code}" } }
+  expect: { equal: { $.status: 200 } }
+```
+
+- Arguments: exactly one of `seed`, the shared secret in base32 (RFC 4648; either case, spaces and `=` padding ignored, at least 80 bits), and `uri`, an `otpauth://totp/` URI that carries it as `secret=` and may set `algorithm` (`SHA1`, `SHA256` or `SHA512`), `digits` (6 to 8) and `period` (1 to 3600 seconds), its other parameters ignored, such as a value an enrolment step saved with `secret: true`. With `seed`, `algorithm`, `digits` and `period` are arguments of their own, written as values; they default to `SHA1`, 6 and 30. Both `seed` and `uri` take a [declared secret](specifications.md#where-a-secret-may-stand), which reaches the driver in the clear and is hidden everywhere Proctor writes; a secret in any other argument is refused (exit 3, AUTH-07).
+- Fact: `code` (text, with its leading zeros), `step` (the time step it is for, the Unix time divided by the period) and `waited_ms`. `code` is hidden in the report as a credential is, so saving it needs no `secret: true`.
+- A literal `seed` or `uri` is checked during `validate`: one that isn't base32, holds fewer than 80 bits, isn't an `otpauth://totp/` URI (an `otpauth://hotp/` one counts requests, not time), has no `secret` or gives a parameter twice, or asks for another algorithm, digits or period is refused (exit 3, TOTP-01), and so are both or neither of `seed` and `uri`, and `algorithm`, `digits` or `period` beside `uri`. A reference is checked the same way when the step runs (ERROR `invalid_request`, TOTP-01). No message repeats the secret or the URI.
+- Each time step's code is handed out at most once per run for each secret and period, since a server may refuse a code used before. A second code for the same secret in the same period waits for the next period to start, so give such a step a `timeout` above the period, such as `timeout: 35s` for 30 s; when the next unused period starts after the step's deadline, the step is ERROR `timeout` at once, saying when it starts, why (this run handed out the code before it, or the binding's `used_until.<name>`, and whether that time is later than now) and the timeout it needs (TOTP-02). A step that waited says why in its summary. A code is never for a period that hasn't started. The memory is the driver's: each [instance](../guides/parallel-instances.md) has its own, and a driver restarted after it overran its deadline or crashed starts empty ([Step timeouts](../guides/specifications.md#step-timeouts)); a code the environment's scripts used before the run counts only through `used_until`.
+- Binding: `used_until`, optional, `{ <name>: <Unix time in seconds> }`, with `<name>_env` naming the environment variable that holds that shared secret, in base32 or as an `otpauth://totp/` URI, such as `alice_totp_env: ALICE_TOTP_SEED` beside `used_until: { alice_totp: 1767225600 }` when a setup script used a code of the seed `${secret.alice_totp}` reads. For that secret, given to a step as `seed` or in a `uri` and with any period, the driver hands out only codes of periods that start after the time, so a code the environment's scripts used to set up an account isn't handed out again. A secret no entry names, such as an `otpauth://` URI an enrolment step saved during the run, isn't held back: its first code is the current period's. The driver gets a step's `seed` or `uri` as a value, not where it came from, so it knows the secret by the value `<name>_env` gives. `run` and `validate --binding` refuse (exit 3) an entry without its `<name>_env`, a `<name>_env` without an entry, a value that isn't base32 of at least 80 bits or a valid `otpauth://totp/` URI, and two names for the same secret, in messages that don't repeat the secret. No policy.
+
+## lambda
+
+The lambda driver invokes AWS Lambda handlers that run locally under the Lambda Runtime Interface Emulator (RIE), which the `public.ecr.aws/lambda/*` base images bundle, so a scenario can check a function that a schedule, a queue or a Function URL triggers. It never reaches AWS: it sends plain HTTP to the emulator's `/2015-03-31/functions/function/invocations`, with no AWS credentials or signature.
+
+```yaml
+# proctor/proctor.yaml
+drivers:
+  lambda:
+    official: lambda
+    policy:
+      functions:
+        probe: { timeout: 15s }
+        api: { url: true, shows: [probe], timeout: 15s }
+# the binding
+drivers:
+  lambda:
+    functions:
+      probe: { endpoint: "http://127.0.0.1:9001" }
+      api: { endpoint: "http://127.0.0.1:9002" }
+# a specification
+- id: run-probe
+  do: lambda.invoke
+  with: { function: probe, event: { source: aws.scheduler, run: "${run.id}" } }
+  expect: { equal: { $.status: 200, $.result.result: pass }, absent: [$.error] }
+- id: status
+  do: lambda.url
+  with: { function: api, path: /v1/status.json, query: { component: api } }
+  expect: { equal: { $.status: 200, $.body.overall_status: operational } }
+```
+
+- `lambda.invoke` (act): `function`, an alias from the policy, and `event`, any JSON value, `{}` when left out. Fact `status`, the emulator's HTTP status, and then one of `result`, the JSON value the function returned (a returned string is a JSON string), `result_text`, an answer that isn't JSON, or `error`, with `type` and `message`. Its target is `function/<alias>`, which a later `lambda.url` read of the same function, a read whose policy `shows` names it, or a [relation](specifications.md#state-checks-across-drivers) checks (EXE-07).
+- `lambda.url`: `function`, `method` (`GET` by default, `HEAD`, `OPTIONS`, `POST`, `PUT`, `PATCH` or `DELETE`), `path`, `query`, `headers` and at most one of `body` (JSON, sent as text with `content-type: application/json` unless `headers` sets one) and `body_text`. The driver builds the payload version 2.0 event that a Function URL sends: `rawPath`, `rawQueryString`, `queryStringParameters`, `headers` (with `host` `<alias>.lambda-url.localhost`, `x-forwarded-proto: https` and the step's own, a `cookie` header moved to `cookies`), `body`, `isBase64Encoded: false` and a `requestContext` with `http.method`, `http.path`, `requestId` and the time. A step's identity is sent as `authorization` (`Bearer <token>` or the header value), and `headers` can't set it then. Fact `status`, `headers` (names in lower case), `cookies`, `body` or `body_text`, `body_invalid` and `error`, read from the function's answer as a Function URL reads it: an object with `statusCode` gives the status, `headers`, `cookies` and `body` (decoded when `isBase64Encoded`), any other JSON answer is a 200 `application/json` body, and an answer that isn't JSON a 200 `text/plain` one. A body is read by what it holds, as in [http](#http). A function error is a 502 with `error`. `cookies` and a `set-cookie` header are hidden in the report.
+- A `lambda.url` with `GET`, `HEAD` or `OPTIONS` reads, and the other methods act; `PUT`, `PATCH` and `DELETE` are destructive (EXE-09). Its target is `function/<alias><path>`, such as `function/api/v1/items/{}`, so a read counts for an act on the same function at that path or one above or below it, or for an invocation of the function. Every `lambda.url` step expects `$.status` (EXE-03), and a read counts as a state check with a 2xx, 3xx, 404, 409, 410, 412 or 423 status. A path must start with `/`, and can't hold `?`, `#`, `\`, a space, a control character or a `.` or `..` segment; header names are written in lower case (LAMBDA-01). A function without `url: true` in the policy can't be called this way (LAMBDA-02).
+- A declared secret may stand in an invocation's `event`, and in a `lambda.url`'s `headers`, `body` and `body_text` ([Where a secret may stand](specifications.md#where-a-secret-may-stand)).
+- Policy: `functions: { <alias>: { url, shows, timeout } }`, with at least one alias, each lower case. `url: true` lets `lambda.url` call the function. `shows` lists other functions whose invocations a `lambda.url` read of this one shows, such as a status API that reads what a probe wrote, and needs `url: true`. `timeout` is the function's own timeout, a whole number of seconds from 1s to 15m, as its emulator's `AWS_LAMBDA_FUNCTION_TIMEOUT` sets it: a step on the function without a `timeout` of its own waits that long and 2 s more for the answer, and validation refuses a step `timeout` above that (TIME-13). Without it, a step waits `--call-timeout`. A bad policy is refused (LAMBDA-04), and so is an alias no step uses (LAMBDA-03).
+- Binding: `functions: { <alias>: { endpoint } }`, one for each alias in the policy, such as `http://127.0.0.1:9001` for an emulator whose port 8080 is published there, or `http://api:8080` when Proctor runs on the emulator's network. No key may end in `_env`.
+
+### Lambda endpoints
+
+The binding names where each function runs, so it is what keeps a run from invoking a real function. An endpoint must be `http://<host>[:<port>]`, with nothing after it, whose host is a loopback address, `localhost`, a name under `.localhost` or `.internal`, such as `host.docker.internal`, or a single-label name, such as a Compose service. Validation with a binding, and `run`, refuse anything else (exit 3, LAMBDA-05), and name an AWS address, such as one under `amazonaws.com`, `amazonaws.com.cn`, `api.aws` or `on.aws`, as one. A name is checked again where it leads: the driver connects only to loopback and private addresses, and before the first scenario reports `proof local_endpoints: proven` when every endpoint's name resolves only to them, or `failed`, which stops the run (`trust_violation`). Link-local addresses, such as the cloud metadata service's, are refused. Proxy settings are ignored and redirects aren't followed.
+
+### Function errors and timeouts
+
+The emulator answers a thrown error, an error at start-up and a runtime that exits as a JSON object with `errorType` and `errorMessage`, with status 200 or 502 and no `X-Amz-Function-Error` header. So an answer is a function error when its status isn't 200, it has that header, or it is an object that holds only `errorType` and `errorMessage` as text and `trace`, `stackTrace`, `requestId` or `cause`: `error.type` is `errorType` and `error.message` is `errorMessage`. A function that returns such an object as its result reads as an error too, which the function itself can't tell apart through the emulator. Other answers that aren't 200 read as type `Unhandled`, with their text, cut at 1 KiB, as the message.
+
+A function that runs past its own timeout is stopped by the emulator, which answers `Task timed out after 3.00 seconds`; the driver reads it as `error.type: Sandbox.Timedout`, with that text as the message. A step whose deadline comes first is ERROR `timeout`, and the function keeps running until it ends or reaches its own timeout.
+
+The emulator runs one invocation at a time and stops working when it gets a second, even after the first step gave up waiting. So the driver sends each function's emulator one invocation at a time: a step whose function is still running an earlier one, its own or an earlier step's, waits for it, and is ERROR `timeout` if its deadline comes first, naming what still runs (LAMBDA-06). Set each function's `timeout` in the policy, and give a step that may wait a `timeout` above it.
+
+### What the emulator doesn't do
+
+- **Qualifiers.** The emulator serves one version of one function, answers only for the name `function` and ignores `Qualifier`, so the driver takes no qualifier or function name: a version check would pass whatever it named.
+- **`log_type: Tail`.** The emulator sends no `X-Amz-Log-Result`, so a fact can't hold the function's log. The function writes its log to the container's output instead: send that to the file [`app_logs`](../guides/specifications.md#application-logs) reads, where a line at a failing level fails the scenario and a line holding a credential or secret Proctor knows fails it with `secret_in_app_log`. With `AWS_LAMBDA_LOG_FORMAT=JSON`, a Node.js function's lines are JSON with `level` and `message` (`app_logs.message_field: message`), and a logged error's `message` is an object with `errorType`, `errorMessage` and `stackTrace`, which an `expect_logs` mapping matches by `errorType` and `errorMessage`. Set `app_logs.unparsed: allow`, since the emulator writes its own lines as text.
+- **`invocation_type: Event`.** The emulator ignores `X-Amz-Invocation-Type` and answers when the function ends, so an asynchronous invocation can't be made: an act that returned before the function ended would leave the emulator busy for the next step. Invoke the function as the trigger would, with `lambda.invoke`, and check what it did.
+
+## mcp
+
+The mcp driver is a Model Context Protocol client: it opens a session with an MCP server over the Streamable HTTP transport, lists the server's tools, resources and prompts, calls tools and reads resources, so a scenario can check an MCP server, or a gateway in front of MCP servers, as an agent uses it. Its policy declares each tool a step may call and what the tool reads or changes, since the annotations a server gives its tools are hints that a change to the server can make wrong.
+
+```yaml
+# proctor/proctor.yaml
+drivers:
+  notes:
+    official: mcp
+    policy:
+      tools:
+        add_note: { kind: act, targets: [notes, resources] }
+        list_notes: { kind: observe, targets: [notes] }
+        delete_note: { kind: act, targets: [notes], destructive: true }
+# the binding
+drivers:
+  notes:
+    base_url: http://127.0.0.1:8080
+    user_agent: proctor-e2e
+# a specification
+- id: connect
+  do: notes.connect
+  identity: agent
+  as: session
+  with: { path: /mcp }
+  expect: { equal: { $.connected: true, $.server_info.name: notes-server } }
+- id: add
+  do: notes.call_tool
+  on: session
+  with: { name: add_note, arguments: { title: "note-${run.id}" } }
+  expect: { equal: { $.is_error: false } }
+  save: { note: $.json.id }
+- id: listed
+  do: notes.call_tool
+  on: session
+  with: { name: list_notes }
+  expect:
+    equal: { $.is_error: false }
+    any: { $.structured.notes: { id: "${note}", title: "note-${run.id}" } }
+```
+
+- `mcp.connect` (act, with `as`): `path`, the MCP endpoint below `base_url`, such as `/mcp`, which must start with `/` and can't hold `?`, `#`, `\`, a space, a control character or a `.` or `..` segment; `protocol_version`, the version the driver offers, written as a date (`2025-11-25` by default); and `headers`, sent on every request of the session, which can't set `Authorization`, `Cookie`, `Mcp-Session-Id`, `MCP-Protocol-Version`, `Content-Type`, `Accept`, `Host`, `User-Agent` or a header the HTTP client sets (MCP-01). It sends `initialize`, declaring no client capabilities, then `notifications/initialized`, and keeps the `Mcp-Session-Id` the server gave and the version it answered, which it sends, with the step's identity as `Authorization` (`Bearer <token>`, or the header value), on every later request of the session. Fact `status`, `connected`, `session` (whether the server gave a session id, which isn't shown), `protocol_version`, `server_info`, `capabilities`, `instructions`, `error`, and `body_text` with `body_truncated`. A connect the server refuses, such as with a 401, is a fact with `connected: false` and opens no session, so a later step on it is ERROR `invalid_request`. It changes no state on the server that a scenario checks, so it needs no state check and refuses `no_state_check` ([Validation](specifications.md#validation)). When the scenario ends, the driver ends the session with a `DELETE`.
+- Every mcp fact also has `headers`, the response headers of the answer it reports (for `mcp.connect`, the answer to `initialize`; for a list read over several pages, the last page's), each name in lower case mapped to the list of its values in the order the server sent them, as in [http](#http). So a step can check how a server refuses: under MCP's authorization, a 401 carries `WWW-Authenticate` with the `resource_metadata` URL of the server's protected resource metadata, and a 403 on a request whose token lacks a scope carries one with `error="insufficient_scope"`, checked with `expect: { equal: { $.status: 401, $.connected: false }, contains: { "$.headers.www-authenticate[0]": "resource_metadata=" } }`. `mcp-session-id` is left out, since the session id is never shown (`session` says whether the server gave one), and `set-cookie` is redacted; the report and the terminal hide `authorization`, `proxy-authorization` and `cookie` ([Security model](../security-model.md#what-proctor-enforces)) and the headers [`redaction.headers`](configuration.md#configuration-keys) lists. A server's `date` changes every run, so a scenario with a transcript needs a scrub rule for `$.headers.date` ([Approved transcripts](../guides/approvals.md#approved-transcripts)). A path in `expect` or `save` that names a header with capital letters or `mcp-session-id` is refused (MCP-05).
+- `mcp.list_tools`, `mcp.list_resources` and `mcp.list_prompts` (observe, with `on`; `meta`): fact `status`, `error`, `count` and `names` (`uris` for resources), and `tools` (`name`, `title`, `description`, `input_schema`, `output_schema`, `annotations`), `resources` (`uri`, `name`, `title`, `description`, `mime_type`, `size`) or `prompts` (`name`, `title`, `description`, `arguments` with `name`, `description` and `required`). The driver follows `nextCursor` for at most 100 pages, so the list is the whole one; a server that still gives a cursor after that is ERROR `response_too_large`. Their targets are `tools`, `resources` and `prompts`.
+- `mcp.read_resource` (observe, with `on`): `uri` and `meta`; fact `status`, `error`, `contents` as the server sent them, `text`, their texts joined with line breaks, and `json`, the text parsed when there is one and it is JSON. Its target is `resources`.
+- `mcp.call_tool` (with `on`): `name`, `arguments`, an object (`{}` when left out), and `meta`; fact `status`, `error`, `is_error`, `text` (the text content, joined with line breaks), `json` (the text parsed when there is one text content and it is JSON), `content`, `structured` (`structuredContent`) and `meta` (`_meta`). A tool reports its own failure in the result, with `isError`, so a step expects `$.is_error` in `equal`, or in `absent` for an answer with no result, a JSON-RPC error at `$.error`, or a `$.status` other than 200 (EXE-03). The tool's kind, targets and whether it is destructive are the policy's.
+- `mcp.request` (with `on`): `method` and `params`, sent as written; fact `status`, `error` and `result`. A read the driver knows observes: `ping`, with no target, and `tools/list`, `resources/list`, `resources/templates/list`, `resources/read`, `prompts/list` and `prompts/get`, on `tools`, `resources` or `prompts`, so a step can get a prompt or read one page of a list with its `cursor`. Any other method must be declared in the policy's `methods`, which gives its kind and targets (MCP-02). `initialize`, `tools/call` and notifications have their own operations or get no answer, so `mcp.request` can't send them (MCP-01).
+- `meta` is sent as the request's `_meta`, such as a progress token or a trace id.
+- An answer the server gives as a JSON-RPC error is a fact: `error` holds its `code`, `message` and `data`, and the result's fields are absent; otherwise `error` is `null`. An answer that isn't JSON-RPC, such as a 500 in text or a 404 for a session the server ended, gives `status` and `body_text`, cut at 64 KiB (`body_truncated`); a JSON-RPC error in any answer, such as a 400 or 404 with `id: null` as some servers send, is `error` too, but a result counts only in a 200 answer of type `application/json` or `text/event-stream`, as the transport has it. A read that expects an error, `$.is_error: true` or a status other than 200 isn't a state check. A 200 `application/json` answer that isn't the request's, such as one with another `id`, is ERROR `unreadable_response`.
+- The server may answer a request with `application/json` or a `text/event-stream`. On a stream, the driver reads events until the request's answer: it keeps up to 1,000 notifications, such as progress or log messages, in `notifications` (`method`, `params`), answers a `ping` the server sends, and declines any other request the server sends, such as `sampling/createMessage` or `elicitation/create`, with error -32601, since it declares no client capabilities; the step's summary names each request it answered. A stream that ends before the answer is ERROR `unreadable_response`, since the driver doesn't resume a stream, and an answer or stream over 10 MiB is ERROR `response_too_large`.
+- A tool or method that acts has the policy's targets, and a later read with one of them, or one above or below it in `/` segments, is its state check (EXE-07): a tool or method that observes them, `mcp.list_*` or `mcp.read_resource` for an act whose targets include `tools`, `resources` or `prompts`, or a read on another driver that a [relation](specifications.md#state-checks-across-drivers) names. A tool that observes without `targets` reads `tool/<name>`, and a method `method/<name>`. A destructive tool or method on a fixed target, one whose `name`, `arguments` and `params` hold neither `${run.id}` nor a saved value, needs an earlier read of one of its targets that guards it (EXE-09), and FIX-05 checks the values in `arguments` and `params`.
+- A declared secret may stand in `mcp.connect`'s `headers`, `mcp.call_tool`'s `arguments` and `mcp.request`'s `params` ([Where a secret may stand](specifications.md#where-a-secret-may-stand)).
+- Policy: `tools` and `methods`, each `{ <name>: { kind, targets, destructive } }`, at most 200 of each. `kind` is `act` or `observe`; an act needs `targets`, and an observe may have them, at most 16, each a name without a space, a control character, `${...}` or an empty `/` segment, such as `notes` or `notes/archive`; only an act can be `destructive`. A tool name is at most 128 characters, without a space or a control character, and `{}` in it stands for a reference in the name a step calls: `"{}_echo"` declares the tool a step calls as `"${server}_echo"`, whose name, with each `${...}` written `{}`, must be a declared name as it is. `methods` can't name a read the driver knows, `initialize`, `tools/call` or a notification. A suite that only connects, lists and reads needs no policy. A bad policy is refused (MCP-03), and so are a tool or method a step names that the policy doesn't declare and a declared one no step uses (MCP-02).
+- Binding: `base_url`, `http` or `https`, which may hold a path but no user, query or fragment; `user_agent` (required); and `ca_bundle`, as in [The http binding](#the-http-binding). No key may end in `_env`: a credential comes from the step's identity, and a header the server needs beside it from `mcp.connect`'s `headers` (MCP-04). Redirects aren't followed, proxies are ignored and compression is off. The driver is ready once `GET base_url` gets any HTTP answer.
+- The driver speaks only the Streamable HTTP transport. It doesn't start a server that speaks stdio: that would run a program, which only the cli driver does, under its policy, `network: none` and `wrapper` ([CLI checks](#cli-checks)); to test one, run it behind a bridge that serves it over Streamable HTTP. It doesn't speak the older HTTP+SSE transport of protocol version 2024-11-05, open the `GET` stream for messages outside a request, or resume a stream.
+
 ## HTTP fakes
 
 `proctor-sim-http` stands in for an HTTP service your application calls, such as a vendor API, and the `stub` driver reads the requests it got and makes it fail on demand. Run one sim per faked service, each with its own `--addr`, route file and driver, such as `payments: { official: stub }` in `proctor.yaml` and `payments: { endpoint: "https://payments.sim.test:18194", ca_bundle: /tmp/sim/payments-ca.pem }` in the binding.
 
-Keep the route file under `proctor/`, such as `proctor/sims/payments.yaml`, so it's protected and `proctor diff` shows its changes. It is strict YAML, like Proctor's own files: unknown or duplicate keys, anchors, aliases, merge keys, explicit tags and a second document are refused, and the sim exits 2 naming the line.
+Keep the route file under `proctor/environments/`, such as `proctor/environments/sims/payments.yaml`, so it's protected and `proctor diff` shows its changes; elsewhere under `proctor/` it would be taken for an unlisted specification (INT-05). It is strict YAML, like Proctor's own files: unknown or duplicate keys, anchors, aliases, merge keys, explicit tags and a second document are refused, and the sim exits 2 naming the line.
 
 ```yaml
-# proctor/sims/payments.yaml
+# proctor/environments/sims/payments.yaml
 version: 1
 redact: { headers: [x-vendor-signature], json_paths: [login.credentials.password], query: [token] }
 routes:
@@ -262,13 +536,53 @@ routes:
     respond: { json: { id: "{{path.charge}}", state: captured }, delay: 200ms }
 ```
 
-- A route's `id` matches `^[a-z][a-z0-9_]{0,62}$`. `method` and `path` are required; `query`, `headers` (names in any case) and `body` narrow the match. A value is exact text or `{ matches: <RE2> }`, which must match the whole value, and extra names are allowed. `body` is a JSON subset: every key it lists must match, and lists and other values must be equal; a body that isn't JSON never matches.
+A fake identity provider answers each token by its form field, and lets a page on any local port call it with cookies:
+
+```yaml
+# proctor/environments/sims/identity.yaml
+version: 1
+redact: { form: [client_secret] }
+cors: { origins: ["http://127.0.0.1:*"], credentials: true, headers: [content-type] }
+routes:
+  - id: introspect_active
+    match: { method: POST, path: /oauth2/introspect, form: { token: sim-active } }
+    respond: { json: { active: true, scope: "orders:read" } }
+  - id: introspect_other
+    match: { method: POST, path: /oauth2/introspect }
+    respond: { json: { active: false } }
+  - id: token
+    match: { method: POST, path: /oauth2/token, form: { grant_type: authorization_code, code_verifier: { matches: "[A-Za-z0-9._~-]{43,128}" } } }
+    respond: { json: { access_token: sim-active, token_type: Bearer, expires_in: 900 } }
+```
+
+A fake JSON-RPC service tells its methods apart on one path and answers each request with its own `id`:
+
+```yaml
+routes:
+  - id: tools_list
+    match: { method: POST, path: /rpc, body: { method: tools/list } }
+    respond: { json: { jsonrpc: "2.0", id: "{{body.id}}", result: { tools: [] } } }
+  - id: tools_call
+    match: { method: POST, path: /rpc, body: { method: tools/call } }
+    respond: { json: { jsonrpc: "2.0", id: "{{body.id}}", result: { content: [{ type: text, text: "called {{body.params.name}}" }] } } }
+```
+
+- A route's `id` matches `^[a-z][a-z0-9_]{0,62}$`. `method` and `path` are required; `host`, `query`, `headers` (names in any case), and `body` or `form` narrow the match. In `query`, `headers` and `form`, a value is exact text or `{ matches: <RE2> }`, which must match the whole value; a name sent more than once matches when any of its values does, and extra names are allowed.
+- `host` is a host name or IP address in lower case, without a port, such as `host: api.vendor.example.test`, or `{ matches: <RE2> }` for several. It is compared with the host the request names in `Host`, or in a proxy request's URL, without the port and in lower case, so one sim can answer several hosts on one path, as a proxy sim does. A host with a port, in upper case or with a wildcard is refused (exit 2); a route without `host` answers every host.
+- `body` is a JSON subset: every key it lists must match, and lists and other values must be equal; a body that isn't JSON never matches. Its values are YAML, so quote one that must stay text, such as `jsonrpc: "2.0"`. A `body` value is exact: `{ matches: ... }` under `body` is refused (exit 2), because it would match only an object whose one key is `matches`; leave a field that varies out of the match and claim it on `stub.received`. Routes on one path tell JSON-RPC or GraphQL operations apart by the body, as in the example above.
+- `form` matches a body sent as `application/x-www-form-urlencoded`, such as an OAuth token or introspection request, by its fields. A request with another `Content-Type`, or a form that doesn't parse, never matches. A route takes `body` or `form`, not both.
 - Paths are compared segment by segment, with escapes decoded within a segment, so `shop%2Feu` stays one segment; `{name}` is one whole segment. A path holds no query, and a path under `/__proctor/` is refused.
 - The first matching route in the file wins, and two routes with the same `match` are refused. A request no route matches gets 404 with `X-Proctor-Sim: unmatched`, and is logged and counted in `unmatched`.
 - `respond` takes `status` (200 to 599, default 200), `headers`, at most one of `json`, `text` and `file`, and `delay` (1ms to 10m). A `file` is relative to the route file's folder, without `..` or a symbolic link, at most 8 MiB, read once at start, and needs a `Content-Type`. An answer that always fails, such as a 500, is an ordinary route.
-- `{{path.<name>}}`, `{{query.<name>}}` and `{{seq}}` (the request's number in the log) work in `json` values, `text` and header values; a value that is exactly `"{{seq}}"` becomes a number. Any other template is refused.
+- Templates work in `json` values, `text` and header values: `{{path.<name>}}`, `{{query.<name>}}` (its first value), `{{seq}}` (the request's number in the log) and `{{body.<path>}}`, a field of the request's JSON body named by keys and list indexes joined by dots, such as `{{body.id}}` or `{{body.params.items.0}}`. A `json` value that is exactly `"{{seq}}"` becomes a number, and one that is exactly `"{{body.<path>}}"` becomes the field's JSON value, so a number stays a number, or `null` when the body has no such field. Inside other text, a field gives its text, a number's digits or an object's compact JSON, and nothing when it's missing; in a header, a control character becomes a space. Any other template is refused. A template only copies what the request holds: it runs no code and reads no file.
+- `{{` always opens a template that the next `}}` closes, and braces around it are text, so `{"n":{{seq}}}` gives `{"n":5}`. A `}}` outside a template is text, so JSON in `text` needs no escaping. For a literal `{{`, write `{{"{{"}}`. A `file` answer isn't templated.
+- `headers` at the top of the file are added to every answer: a route's, a fault's, a preflight's and the 404 for an unmatched request. A route's or a fault's own header of the same name replaces one. They take no template, no `Content-Type` and no `Access-Control-*` header.
+- `cors` answers a browser that calls the faked service from another origin, such as a single-page application. `origins` lists origins in lower case, with `:*` for any port (`http://127.0.0.1:*`); `credentials: true` adds `Access-Control-Allow-Credentials: true`; `headers` lists the request headers a preflight may ask for, in any case (a page sending JSON asks for `content-type`); `expose` lists the answer headers the page may read. Every answer then has `Vary: Origin`, and an answer to a listed `Origin` has `Access-Control-Allow-Origin` with that origin, faults and unmatched requests included, so the page sees an injected status instead of a network error.
+- With `cors`, the sim answers a preflight (`OPTIONS` with `Origin` and `Access-Control-Request-Method`) itself: 204, allowing the method and headers asked for, when the origin is listed, every header asked for is in `headers`, and a route has that method and path; otherwise 403 with `X-Proctor-Sim: cors` and the reason, which the sim's log line also gives. A preflight is logged with `route: "(cors)"`, isn't counted in `unmatched`, and takes no fault, not even one on `"*"`.
 
-The sim logs every request before it answers. It writes `[redacted]` in place of `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Auth-Token`, `X-Subject-Token`, `Private-Token`, `X-Api-Key` and what `redact` lists before it keeps anything, so a hidden value is never in the log or the report. To check that the application sent the right credential, match it in a route (`headers: { authorization: "Bearer sim-vendor" }`) and count that route's requests. Other bodies, such as forms, are kept as they are.
+The sim logs every request before it answers. It writes `[redacted]` in place of `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Auth-Token`, `X-Subject-Token`, `Private-Token`, `X-Api-Key` and what `redact` lists before it keeps anything, so a hidden value is never in the log or the report: `headers`, `json_paths` (keys joined by dots, in a JSON body), `query`, and `form`, field names whose values it replaces as `name=[redacted]` in any body that isn't JSON. To check that the application sent the right credential, match it in a route (`headers: { authorization: "Bearer sim-vendor" }`, or `form: { client_secret: sim-secret }`) and count that route's requests. Other bodies are kept as they are.
+
+After every sample of `stub.received` or `wsstub.sessions`, Proctor looks in what the application sent, as the sim kept it, for every credential and secret it knows, as it does in [telemetry](#telemetry): each request's `path`, `query`, `headers`, `body` and `body_text`, and each session's `path`, `query`, `headers` and its messages' `text` and `json`. A hit FAILs the step at once with reason `secret_sent_to_fake`, without sampling again, since the service the sim stands for would get it; a request or session is searched in the first scenario that reads it, and a session's later messages in the scenario that reads them, as for [telemetry](#telemetry); the report names the path, such as `$.sessions[0].messages[0].json.token`, and whose value it holds, counting a message's `text` and its `json` as one place, and shows the value only as `[redacted]` (features `stub.secret_scan` and `wsstub.secret_scan`). A value the application is meant to send there, such as the credential of the user it acts for in a header the sim doesn't already hide, belongs under `redact`, which the sim applies before it keeps anything.
 
 Every scenario shares the sim's log, so a scenario marks where it starts and reads after the mark. `stub.fail` opens a handle whose fault lasts until the end of the scenario, passed, failed or errored:
 
@@ -295,23 +609,185 @@ steps:
 
 Without a fault, take the mark with a read: `do: payments.received`, `save: { mark: $.last_seq }`.
 
-- `stub.received` takes `route`, `method`, `path` (the escaped path, without the query) and `after` (a number, or a saved `"${mark}"`), all optional. Its fact has `count`, `requests` (oldest first, each with `seq`, `at`, `route`, `method`, `host`, `path`, `query`, `headers`, `body` or `body_text`, `body_truncated`, `body_invalid`, `body_bytes`, `status` and `fault`), `unmatched` (requests no route matched after `after`, whatever the other filters), `last_seq`, `overflow` and `overflow_reason`. `status` is 0 when no answer was sent: a `reset`, or a client that gave up during a delay.
+A fault is also how one scenario gets another answer from a route: `status: 200` with `json` (or `text`) replaces the route's answer until the scenario ends, as for an introspection that says a token is inactive, while every other scenario still gets the route's own answer. It is a `stub.fail` like any other: it acts, so a later `stub.received` on the driver checks it (EXE-07), and its requests are logged with `fault: true`. It carries the file's `headers` and `cors` headers, not the route's own.
+
+```yaml
+- id: token-revoked
+  do: identity.fail
+  as: revoked
+  with: { route: introspect_active, status: 200, json: { active: false } }
+  expect: { equal: { $.active: true } }
+  save: { mark: $.last_seq }
+```
+
+- `stub.received` takes `route`, `method` (`CONNECT` too), `path` (the escaped path, without the query) and `after` (a number, or a saved `"${mark}"`), all optional. Its fact has `count`, `requests` (oldest first, each with `seq`, `at`, `route`, `method`, `host`, `path`, `tls`, `query`, `headers`, `body` or `body_text`, `body_truncated`, `body_invalid`, `body_bytes`, `status` and `fault`), `unmatched` (requests no route matched after `after`, whatever the other filters), `last_seq`, `overflow` and `overflow_reason`. `status` is 0 when no answer was sent: a `reset`, or a client that gave up during a delay.
+- A request's `route` is `""` when no route matched it, `"(cors)"` for a preflight and `"(tunnel)"` for a `CONNECT` the sim opened a tunnel for. `tls` is true when the request reached the sim over TLS: through such a tunnel, or on a sim that serves HTTPS. Its `headers` and `query` map each name to the list of its values, in the order sent, with header names in lower case: claim `"$.requests[0].headers.user-agent": [shop/1.4]`, or one value with `"$.requests[0].headers.user-agent[0]"`.
 - `overflow` is true when requests in scope were dropped from the log, when more than 100 are in scope, or when an in-scope body was cut at 64 KiB. Then every claim on `$.requests` or `$.count` but `any` and `present` fails, naming the reason; narrow the read with `after`, `route` or `path`.
 - `stub.fail` takes `route` (an id, or `"*"` for every request, unmatched ones included), then exactly one of `status` (with optional `headers` and `json` or `text`) and `reset: true` (the connection is reset without an answer), with an optional `delay` before either; `delay` alone gives a slow but normal answer, which with the application's timeout is a timeout. `times` (1 to 10,000) limits how many requests it changes, and `for` (1s to 1h, default 10m) how long it lasts, so a fault a stopped run left behind ends by itself. Its fact is `id`, `route`, `active`, `expires_at` and `last_seq`. The driver deletes the fault when the scenario ends, and any fault still open when it stops.
 - A route has at most one active fault, and `"*"` overlaps every route: another fault on it is ERROR STUB-03, naming the active fault and its expiry. A `route` that isn't in the sim's route file is ERROR STUB-02 at run time, never a count of 0.
 - Validation refuses a wrong combination of `fail`'s arguments (STUB-01), `stub.received` in setup (FIX-03), and `${fill(...)}` and `${secret...}` in either. `stub.fail` acts on `routes/<id>` (`routes` for `"*"`) and needs a later `stub.received` on the same driver as its state check (EXE-07); TIME-14 applies to `stub.received` (see [Streams](#streams)).
 - A read on the sim counts as the state check of a request to the application only through a relation, declared when the application's code shows that the request calls that route: `{ act: { driver: http, target: /api/refunds }, shows: [{ driver: payments, target: routes/create_refund }] }`.
 
-For HTTPS, `--tls-name payments.sim.test,127.0.0.1 --ca-out /tmp/sim/payments-ca.pem` makes a CA in memory, valid for 30 days, signs a certificate with those names, and writes only the CA certificate (mode 0644; a symbolic link there is refused). No key touches the disk. Make the application trust that file (for example with `SSL_CERT_FILE` or `NODE_EXTRA_CA_CERTS`), give it to the driver as `ca_bundle`, and reach the host name through a compose network alias or a hosts entry. `--cert FILE --key FILE` serves your own pair instead. TLS 1.2 is the minimum, the sim speaks HTTP/1.1 only, and client certificates aren't supported. The route file's sha256 is in `GET /__proctor/routes` and in the sim's first log line.
+For HTTPS, `--tls-name payments.sim.test,127.0.0.1 --ca-out /tmp/sim/payments-ca.pem` makes a CA in memory, valid for 30 days, signs a certificate with those names, and writes only the CA certificate (mode 0644; a symbolic link there is refused). No key touches the disk: the CA's key lives in the sim's memory and goes when it stops. The CA can sign only the names the sim starts with, those of `--tls-name` and of the route file's `intercept` ([Fixed HTTPS hosts](#fixed-https-hosts)), through a critical name constraint, so a client that trusts it accepts it for no other host; even so, make only the test client trust it, never a system store or a browser profile you use. A restarted sim makes a new CA, so start it before the clients that read the file, and mount the file's folder into a container rather than the file, which the sim replaces. Make the application trust that file (for example with `SSL_CERT_FILE` or `NODE_EXTRA_CA_CERTS`), give it to the driver as `ca_bundle`, and reach the host name through a compose network alias or a hosts entry. `--cert FILE --key FILE` serves your own pair instead. TLS 1.2 is the minimum, the sim speaks HTTP/1.1 only, and client certificates aren't supported. The route file's sha256 is in `GET /__proctor/routes` and in the sim's first log line.
 
-`POST /__proctor/reset` clears the log and the faults, for scripts between runs; `seq` keeps counting. Not supported: response sequences and state (for "the first call fails and the retry succeeds", use a fault with `times: 1`), record or proxy mode, OpenAPI-generated answers, XML, form and regex body matching, HTTP/2, streaming answers, WebSockets and reloading the route file.
+To see which hosts a command or application tries to reach, start the sim with `--proxy` and point the program's proxy at it, such as `HTTPS_PROXY` and `http_proxy` set to `http://127.0.0.1:18194` through the cli binding's `values`. The sim forwards nothing to any real host:
+
+- each `CONNECT host:port`, which an HTTPS request through a proxy starts with, is logged with `method: CONNECT`, `host: <host>:<port>`, `path: ""` and `route: ""`, counted in `unmatched`, and answered `403` with `X-Proctor-Sim: proxy`, so no tunnel opens and the client fails (curl exits 56); a `stub.fail` on `"*"` changes that answer, as for any unmatched request. A host the route file's `intercept` lists is answered instead ([Fixed HTTPS hosts](#fixed-https-hosts));
+- a plain-HTTP proxy request, such as `GET http://updates.example.test/latest`, is matched against the routes by its host and path like any request, so a route can answer it, and logged with that `host`; with `--proxy` it never reaches `/__proctor/`, whatever its path.
+
+Without `--proxy`, a `CONNECT` is logged the same way and answered `405` with `X-Proctor-Sim: not-a-proxy`. A read on the sim's stub driver, here named `proxy`, shows each host the program tried:
+
+```yaml
+- id: tried
+  do: proxy.received
+  with: { after: "${mark}" }
+  expect:
+    equal:
+      $.count: 1
+      $.requests[0].method: CONNECT
+      $.requests[0].host: "updates.example.test:443"
+```
+
+A `network: none` cli command can't reach the sim either, since loopback is cut too ([CLI checks](#cli-checks)): use the proxy to see what a command tries, and `network: none` to show that it works without any of it.
+
+`POST /__proctor/reset` clears the log and the faults, for scripts between runs; `seq` keeps counting. Not supported: response sequences and state (for "the first call fails and the retry succeeds", use a fault with `times: 1`), record mode, forwarding a request to its real host, OpenAPI-generated answers, XML bodies, patterns in a JSON `body`, HTTP/2, streaming answers, WebSockets ([WebSocket fakes](#websocket-fakes) has a sim of its own) and reloading the route file.
+
+### Fixed HTTPS hosts
+
+A client that calls a fixed `https://` URL, such as a vendor SDK or an update check, and honours `HTTPS_PROXY`, reaches the sim when the route file lists that host under `intercept`:
+
+```yaml
+# proctor/environments/sims/vendor.yaml
+version: 1
+intercept: [api.vendor.example.test, "stream.vendor.example.test:8443"]
+routes:
+  - id: latest_release
+    match: { method: GET, path: /repos/acme/tool/releases/latest, host: api.vendor.example.test }
+    respond: { json: { tag_name: v1.4.0 } }
+```
+
+```sh
+proctor-sim-http --routes proctor/environments/sims/vendor.yaml --addr 127.0.0.1:18194 --proxy --ca-out /tmp/sim/vendor-ca.pem
+HTTPS_PROXY=http://127.0.0.1:18194 curl --cacert /tmp/sim/vendor-ca.pem https://api.vendor.example.test/repos/acme/tool/releases/latest
+```
+
+- An entry is a host name in lower case, for port 443, or a host name and a port (`stream.vendor.example.test:8443`); at most 100. A wildcard (`*.vendor.example.test`), an IP address, a duplicate and an empty list are refused (exit 2), so the sim answers only the names the route file shows. A route file with `intercept` needs `--proxy` and `--ca-out` (exit 2 otherwise).
+- A `CONNECT` to a listed host and port is answered `200`, logged with `route: "(tunnel)"` and status 200, not counted in `unmatched`, and never takes a fault, not even one on `"*"`. Inside the tunnel the sim serves TLS with a certificate for that one name, signed by its CA, and answers each request from the routes as if it came directly, faults included: `host` tells the hosts apart, the request is logged with `host` from its `Host` header and `tls: true`, and a path under `/__proctor/` is only ever matched against the routes. A request whose `Host` names a host other than the tunnel's gets `421` with `X-Proctor-Sim: misdirected`, and is counted in `unmatched`. Every other `CONNECT`, a listed host on another port included, is refused as above.
+- A client that doesn't trust the CA fails its handshake (curl exits 60), and the sim logs the handshake's error, such as `tls: unknown certificate authority`, naming the `--ca-out` file. The client must trust only that file, such as `curl --cacert`, `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE` or `NODE_EXTRA_CA_CERTS`, in the test environment; a client that uses only the system's store can't be faked this way.
+- A WebSocket handshake through the tunnel is matched like any `GET`, so a route can answer it with a refusal, such as `status: 401`, and the log line says the upgrade wasn't served; the sim never switches protocols, so a WebSocket client always fails its handshake there, and a `wss://` host can't be faked through the tunnel; [WebSocket fakes](#websocket-fakes) says how to fake one.
+- The sim speaks HTTP/1.1 inside the tunnel, as everywhere.
+
+```yaml
+- id: update-check
+  do: cli.run
+  with: { command: check-for-update }
+  expect: { equal: { $.exit_code: 0, $.stdout_json.latest: v1.4.0 } }
+- id: asked
+  do: vendor.received
+  with: { route: latest_release, after: "${mark}" }
+  expect:
+    equal:
+      $.count: 1
+      $.requests[0].tls: true
+      "$.requests[0].headers.user-agent": [tool/1.3.0]
+```
 
 ### Operations and limits
 
-- `stub.received` and `stub.fail` (with `as`; see [HTTP fakes](#http-fakes)) read `GET <endpoint>/__proctor/received` and post to `/__proctor/faults`; a 404 isn't retried. Binding `endpoint`, `ca_bundle`; no policy.
-- `proctor-sim-http --routes FILE [--addr 127.0.0.1:18194] [--cert FILE --key FILE | --tls-name NAMES --ca-out FILE]` serves the route file and `/__proctor/routes`, `received`, `faults` and `reset`, logs one line per request without headers or bodies, exits 2 on any problem with the route file or flags, and stops within 5 s on SIGINT or SIGTERM.
+- `stub.received` and `stub.fail` (with `as`; see [HTTP fakes](#http-fakes)) read `GET <endpoint>/__proctor/received` and post to `/__proctor/faults`. An answer that shows the endpoint isn't the sim, or can't reach it as written, isn't retried, so readiness fails at once naming the cause: a 404, an endpoint that doesn't speak HTTP, an `https://` endpoint on a plain-HTTP server or an `http://` one on an HTTPS server, and a certificate `ca_bundle` doesn't trust; an endpoint that answers as `proctor-sim-ws` is named, with the `wsstub` driver that reads it. Binding `endpoint`, `ca_bundle`; no policy.
+- `proctor-sim-http --routes FILE [--addr 127.0.0.1:18194] [--cert FILE --key FILE | --tls-name NAMES] [--ca-out FILE] [--proxy]` serves the route file and `/__proctor/routes` (which also lists the `intercept` hosts), `received`, `faults` and `reset`, logs one line per request without headers or bodies, exits 2 on any problem with the route file or flags, and stops within 5 s on SIGINT or SIGTERM, open tunnels included. `--tls-name` and a route file with `intercept` need `--ca-out`, which needs one of them.
 
 - `proctor-sim-http` keeps the newest 10,000 requests and 128 MiB of them (bodies, headers and queries), the first 64 KiB of each body (it reads up to 16 MiB and counts the rest in `body_bytes`), and answers at most 100 requests (12 MiB) per read. A route's and a fault's `delay` are at most 10m, a fault's `for` at most 1h and its `times` at most 10,000; a `file` answer is at most 8 MiB.
+
+## WebSocket fakes
+
+`proctor-sim-ws` stands in for a WebSocket service your application connects to as a client, such as a streaming speech, chat or market-data API, and the `wsstub` driver reads the sessions it recorded and changes how it answers for one scenario. Run one sim per faked service, each with its own `--addr`, route file and driver, such as `stream: { official: wsstub }` in `proctor.yaml` and `stream: { endpoint: "http://127.0.0.1:18195" }` in the binding, while the application connects to `ws://127.0.0.1:18195`. Keep the route file under `proctor/environments/`, as for [HTTP fakes](#http-fakes). It is strict YAML in the same way, and the sim exits 2 naming the line and the key, such as `line 9: routes[0].on_message[1].match: match takes exactly one of json, text, binary_frames and binary_bytes`.
+
+```yaml
+# proctor/environments/sims/stream.yaml
+version: 1
+redact: { headers: [x-vendor-key], json_paths: [auth.token] }
+routes:
+  - id: stream
+    match: { path: /v3/stream, query: { encoding: pcm_s16le } }
+    subprotocols: [stream.v1]
+    on_open: [{ json: { type: begin } }]
+    on_message:
+      - match: { binary_frames: 10 }
+        reply: [{ json: { type: partial, text: hello } }]
+      - match: { json: { type: ping } }
+        reply: [{ json: { type: pong, id: "{{message.id}}" }, delay: 50ms }]
+      - match: { json: { type: terminate } }
+        reply: [{ json: { type: final, text: hello world } }]
+        close: { code: 1000, reason: done }
+  - id: rooms
+    match: { path: "/rooms/{room}" }
+    close: { code: 1013, reason: try again later }
+```
+
+- A route's `id` matches `^[a-z][a-z0-9_]{0,62}$`. Its `match` takes `path`, required, where `{name}` is one whole segment, and optional `query` and `headers` (`host` among them, the handshake's `Host`), each value exact text or `{ matches: <RE2> }`, matched as in HTTP fakes. The first matching route wins, and two routes with the same `match` are refused. A handshake no route matches gets 404 with `X-Proctor-Sim: unmatched`, and a request on a route that isn't a WebSocket handshake gets 426 with `X-Proctor-Sim: not-websocket`, unless the route refuses it as below.
+- `refuse: { status, headers, json | text }` (status 400 to 599) answers the handshake with that status and opens no connection, so it takes none of the other keys. Otherwise the sim accepts the handshake, with the first subprotocol the client offers that `subprotocols` lists, or none (the client then decides whether to go on), sends the `on_open` frames, and closes with the route's `close` if it has one. Then it answers each message from the client with the first `on_message` rule that matches it: the rule's `reply` frames, then its `close`, if it has one.
+- A frame is exactly one of `json`, sent as a text frame of compact JSON with its keys sorted, `text` and `binary`, written in standard base64, with an optional `delay` before it (1ms to 10m). Frames go out in order, and a delay holds every later frame and reply of the session; messages that arrive meanwhile are recorded at once and answered after it. A close from the client, or a dropped connection, ends the delay: the sim sends nothing more, and still matches the messages that came before it, without replying (feature `sim_ws.close_during_delay`).
+- A rule's `match` is exactly one of `json`, a JSON subset of a text message that is JSON (every key it lists must match, and lists and other values must be equal, as a route's `body` in HTTP fakes), `text`, the exact text or `{ matches: <RE2> }` over the whole message, `binary_frames: N` and `binary_bytes: N`. A binary rule matches the binary frame with which the session's binary frames, or their bytes, reach N or more, and only once. A rule needs `reply`, `close` or both.
+- In a `json` frame of a reply to a `match.json` rule, a value that is exactly `{{message.<path>}}` becomes that field of the matched message, named by keys and list indexes joined by dots, as a JSON value, or `null` when it's missing; `{{message}}` is the whole message. So a reply can carry a request's `id`, as JSON-RPC and GraphQL over WebSocket need. Any other `{{...}}` value, and a template anywhere else, is refused.
+- `close` takes `code` (1000 to 1014 but not 1004, 1005 or 1006, or 3000 to 4999), `reason` (at most 123 bytes) and `delay`.
+
+### Sessions
+
+The sim records each handshake as a session before it answers, and adds to it as messages arrive. It writes `[redacted]` in place of the values of the headers HTTP fakes hide (`Authorization`, `Cookie` and the rest) and of what `redact` lists: `headers`, `query`, and `json_paths`, keys joined by dots, in a JSON message from the client, whose `text` is then `[redacted]` too. To check that the application sent the right credential, match it in a route (`headers: { authorization: "Bearer sim-key" }`) and read that route's sessions. A binary frame's content isn't kept. A known credential or secret in what the client sent fails the `wsstub.sessions` step that reads it, as in [HTTP fakes](#http-fakes).
+
+A session has `seq`, `at`, `route` (`""` when no route matched), `path`, `tls`, `query` and `headers` (each name mapped to the list of its values, header names in lower case), `status` (101 when it opened, or the refusal's, 404 or 426), `upgraded`, `subprotocol`, `script` (the id of the script that answered, `""` for the route's own answer), `open`, `messages`, `messages_truncated`, `text_frames`, `binary_frames`, `binary_bytes`, `min_binary_bytes` and `max_binary_bytes`, `matched` (the index of each rule that fired, in order), and `closed_by`, `close_code` and `close_reason`. `messages` lists what the client sent, oldest first: `type` (`text` or `binary`), `bytes`, and for a text message `text` and, when it is JSON, `json`, with `truncated: true` on one cut at 64 KiB. `closed_by` is `client` or `server` for the side whose close frame came first, with its code and reason, `dropped` when the connection ended without one, and `""` while the session is open or when it never opened.
+
+### Scripts and reads
+
+Every scenario shares the sim's log, so a scenario marks where it starts and reads after the mark. `wsstub.script` opens a handle that changes how the sim answers a route until the end of the scenario, passed, failed or errored:
+
+```yaml
+steps:
+  - id: script
+    do: stream.script
+    as: transcript
+    with:
+      route: stream
+      on_open: [{ json: { type: begin, id: "sim-${run.id}" } }]
+      on_message:
+        - match: { json: { type: terminate } }
+          reply: [{ json: { type: final, text: "Dictated ${run.id}." } }]
+          close: { code: 1000 }
+    expect: { equal: { $.active: true } }
+    save: { mark: $.last_seq }
+  - id: dictate
+    do: cli.run
+    with: { command: dictate }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "Dictated ${run.id}.\n" } }
+  - id: session
+    do: stream.sessions
+    with: { route: stream, after: "${mark}" }
+    eventually: { within: 5s, every: 200ms }
+    expect:
+      equal:
+        $.count: 1
+        "$.sessions[0].query.encoding": [pcm_s16le]
+        "$.sessions[0].closed_by": server
+        "$.sessions[0].close_code": 1000
+      any: { "$.sessions[0].messages": { json.type: terminate } }
+      at_least: { "$.sessions[0].min_binary_bytes": 1600 }
+```
+
+Without a script, take the mark with a read: `do: stream.sessions`, `save: { mark: $.last_seq }`.
+
+- `wsstub.script` takes `route`, the keys a route answers with (`refuse`, or `subprotocols`, `on_open`, `on_message` and `close`), which replace the route's own for each handshake on it from then on, and `for` (1s to 1h, default 10m), how long the script lasts, so one a stopped run left behind ends by itself. A session already open keeps the answer it started with. Its fact is `id`, `route`, `active`, `expires_at` and `last_seq`. The driver deletes the script when the scenario ends, and any script still open when it stops.
+- References such as `${run.id}` and saved values may stand in frame values, a refusal's body and header values, `match.json`, `match.text` and a close's `reason`, and not in `route`, a duration, a code, a count or a pattern.
+- A route has at most one active script, so another is ERROR WSSTUB-03, naming the active one and its expiry, and a `route` that isn't in the sim's route file is ERROR WSSTUB-02 at run time, on `wsstub.script` and `wsstub.sessions`. Validation refuses wrong arguments (WSSTUB-01), `wsstub.sessions` in setup (FIX-03), and `${fill(...)}` and `${secret...}`.
+- `wsstub.sessions` takes `route` and `after` (a number, or a saved `"${mark}"`), both optional. Its fact has `count`, `sessions` (oldest first), `unmatched` (handshakes no route matched after `after`, whatever `route` says), `last_seq`, `overflow` and `overflow_reason`. `overflow` is true when sessions in scope were dropped from the log, when more than 100 are in scope, or when a session in scope has `messages_truncated` or a cut text message; then every claim on `$.sessions` or `$.count` but `any` and `present` fails, naming the reason. TIME-14 applies (see [Streams](#streams)).
+- `wsstub.script` acts on `routes/<id>` and needs a later `wsstub.sessions` on the same driver as its state check (EXE-07). `wsstub.sessions` reads `routes/<id>`, or `routes` without `route`, and counts as the state check of a step on the application only through a relation: `{ act: { driver: cli, target: dictate }, shows: [{ driver: stream, target: routes/stream }] }`.
+
+### The WebSocket sim
+
+- `proctor-sim-ws --routes FILE [--addr 127.0.0.1:18195] [--cert FILE --key FILE | --tls-name NAMES --ca-out FILE]` serves the routes and, on the same address, `GET /__proctor/routes`, `GET /__proctor/sessions` (`route`, `after`), `POST /__proctor/scripts`, `DELETE /__proctor/scripts/<id>` and `POST /__proctor/reset`, which clears the sessions and the scripts for scripts between runs (`seq` keeps counting); a route path under `/__proctor/` is refused. It logs one line per handshake and per session end, without headers or messages, exits 2 on any problem with the route file or flags, and on SIGINT or SIGTERM closes each open session with 1001 and stops within 5 s.
+- `--tls-name` and `--ca-out`, or `--cert` and `--key`, serve TLS as for `proctor-sim-http` ([HTTP fakes](#http-fakes)): clients connect with `wss://`, and the driver's endpoint is `https://` with the CA as `ca_bundle`, as is a [ws](#ws) driver's `base_url` that connects to the sim itself. A client that calls a fixed `wss://` host reaches the sim through a hosts entry or a network alias for that name, with a certificate `--tls-name` makes for it; `proctor-sim-http --proxy` doesn't pass a WebSocket handshake on ([Fixed HTTPS hosts](#fixed-https-hosts)).
+- The wsstub driver's binding is `endpoint`, the sim's address as `http://` or `https://`, and `ca_bundle`; it has no policy. It is ready when `GET /__proctor/routes` answers as `proctor-sim-ws`; an endpoint that answers as another sim, such as `proctor-sim-http`, or with 404, or can't be reached as written, isn't retried.
+- The sim accepts any `Origin`, compresses nothing and answers pings. It keeps the newest 1,000 sessions and 64 MiB of them, at most 1,000 messages and 1 MiB of text a session, the first 64 KiB of each text message, and answers at most 100 sessions (12 MiB) per read. A message over 16 MiB closes its session with 1009. While a delay holds a session's replies, the sim reads on until 10,000 messages or 16 MiB of text wait to be answered, then stops reading until they are. A route file holds at most 100 routes, a route or script at most 100 rules and 100 frames in each list, and a frame at most 1 MiB. Not supported: a frame repeated on a timer, such as a heartbeat, more than one rule answering one message, pings, forwarding to a real host, and reloading the route file.
 
 ## Telemetry
 
@@ -346,16 +822,113 @@ For HTTPS, `--tls-name payments.sim.test,127.0.0.1 --ca-out /tmp/sim/payments-ca
 - Every `otel.*` step must set `trace_id`, or filter on a value that holds `${run.id}` or a saved value (exit 3, OTEL-01): the receiver keeps every scenario's and every run's telemetry, so an unscoped read would match other people's records. `${run.id}` can't be a trace id (it isn't 32 hex characters), so without `trace: true` save a `trace_id` the application returns, or filter on an attribute that holds `${run.id}`.
 - Both reads are verification steps, refused in setup (FIX-03), and count as an act's state check only through a `relations` entry (targets `spans` and `logs`). TIME-14 applies to both (see [Streams](#streams)).
 - Exporters send in batches, so read with `eventually`. In the test environment set `OTEL_BSP_SCHEDULE_DELAY=200` and `OTEL_BLRP_SCHEDULE_DELAY=200` (the SDK defaults wait up to 5 s for spans and 1 s for logs), `OTEL_TRACES_SAMPLER=parentbased_always_on`, and `OTEL_EXPORTER_OTLP_ENDPOINT=http://<receiver>:4318` with `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` or `http/json`. A `none` read straight after the act passes before anything arrived, so assert what must be there first.
-- The receiver speaks OTLP/HTTP only. An exporter that uses gRPC sends through a test-only collector whose `otlphttp` exporter has `endpoint: http://proctor-sim-otel:4318` in its `traces` and `logs` pipelines; its batch processor adds its own delay (200 ms by default), so allow for it in `within`.
+- The receiver speaks OTLP/HTTP only. An exporter that uses gRPC sends through a test-only collector ([Exporters that speak gRPC](#exporters-that-speak-grpc)).
 - The receiver never resets: start it in the environment's `up` script, and restart it to empty it. Once it refuses anything (a request it can't read, one too large or of another media type, or records past its limits), every later `otel.*` fact has `overflow: true` and an `overflow_reason`, and so does a read matching more than 1,000 records. Then every claim on `$.spans`, `$.logs` or `$.count` but `any` and `present` fails, since a refused record could be the one `none` rules out.
 - `excludes` on a list forbids attribute names: `excludes: { $.attribute_keys: [authorization, cookie, password] }`.
 
-After every sample of `otel.spans` or `otel.logs`, Proctor looks in the text of `$.spans` or `$.logs`, keys included, for every credential and secret it knows: each bound identity's token or variant, each declared secret the binding sets, and each binding `drivers.<name>.<key>_env` value, used by a step or not. A hit FAILs the step at once with reason `secret_in_telemetry`, without sampling again under `eventually`, `consistently` or `never`; the report names the path, such as `$.spans[0].attributes['url.query']`, and whose value it holds, and shows the value only as `[redacted]`.
+After every sample of `otel.spans` or `otel.logs`, Proctor looks in the text of `$.spans` or `$.logs`, keys included, for every credential and secret it knows, of 4 characters or more: each bound identity's token or variant, each declared secret the binding sets, each binding `drivers.<name>.<key>_env` value, used by a step or not, and each value a `secret: true` save captured in an earlier step, whether or not that step passed. A hit FAILs the step at once with reason `secret_in_telemetry`, without sampling again under `eventually`, `consistently` or `never`; the report names the path, such as `$.spans[0].attributes['url.query']`, and whose value it holds, and shows the value only as `[redacted]`. Each record, known by its `seq`, is searched in the first scenario or table case that reads it, and in none after it: a later scenario whose read still returns the record, such as a read without `after`, isn't failed for what an earlier one sent, but a record no scenario read before is searched in the first one that does. A record that grows, such as an open WebSocket session, has what arrived since searched in the scenario that reads it.
 
 ### Operations and the receiver
 
 - `otel.spans` (`trace_id`, `service`, `name`, `kind` `unspecified|internal|server|client|producer|consumer`, `status` `unset|ok|error`, `attributes` matched equal with their JSON type, `attribute_contains` text in a text attribute; fact `count`, `spans`, `traces` with `trace_id`, `span_count`, `services`, `root_count` and `error_count` over every received span of the trace, `services`, `attribute_keys`, `overflow`, `overflow_reason`) and `otel.logs` (`trace_id`, `service`, `severity_at_least` `TRACE` to `FATAL`, `body_contains`, `attributes`, `attribute_contains`; fact `count`, `logs`, `services`, `attribute_keys`, `overflow`, `overflow_reason`) read `POST <endpoint>/__proctor/spans` and `/__proctor/logs`. A span has `seq`, `received_at`, `service` (`unknown_service` without `service.name`), `scope`, `resource`, `attributes`, `trace_id`, `span_id`, `parent_span_id` (lower-case hex, `""` for none), `name`, `kind`, `status.code` and `status.message`, `start_time`, `end_time`, `duration_ms`, `events`, `links` and `dropped`; a log record `time`, `observed_time`, `severity_number`, `severity` (from the number, else the text in upper case), `severity_text`, `body` (text, or the JSON value), `trace_id`, `span_id` and `event_name`. Attributes are flattened (`parent.child` for nested maps, integers past ±2^53 as decimal text, bytes as base64); write a dotted key in brackets, `"$.spans[0].attributes['http.route']"`. `attribute_keys` lists the keys over the matched records, resource, event and link attributes included. Ready when `GET /__proctor/stats` answers as `proctor-sim-otel`; a 404, or an answer from something else such as a collector, isn't retried, and an answer over 15 MiB is ERROR. Binding `endpoint`; no policy.
 - `proctor-sim-otel [--http 127.0.0.1:4318]` answers OTLP/HTTP `POST /v1/traces`, `/v1/logs` and `/v1/metrics` (metrics are counted and discarded) in `application/x-protobuf` or `application/json`, gzip or not. Any other media type, OTLP/gRPC included, or another encoding is 415, data it can't read 400 with a `google.rpc.Status` (in OTLP/JSON, ids must be hex, not base64), and a request over 64 MiB after decompression 413. It keeps the oldest 100,000 spans, 100,000 log records and 256 MiB of records, and refuses newer ones with a partial success (`rejectedSpans` or `rejectedLogRecords`), which clients don't retry. `GET /__proctor/stats` shows the counts, the refusals since it started and each service's last export.
+
+### Exporters that speak gRPC
+
+An application whose exporter speaks only OTLP/gRPC sends to a collector that passes its traces and logs on to the receiver over OTLP/HTTP. The collector's own image runs this configuration as it is:
+
+```yaml
+# proctor/environments/otel-collector.yaml
+receivers:
+  otlp:
+    protocols:
+      grpc: { endpoint: "0.0.0.0:4317" }
+processors:
+  batch: { timeout: 200ms }
+exporters:
+  otlphttp: { endpoint: "http://otel-sim:4318" }
+service:
+  pipelines:
+    traces: { receivers: [otlp], processors: [batch], exporters: [otlphttp] }
+    logs: { receivers: [otlp], processors: [batch], exporters: [otlphttp] }
+```
+
+```yaml
+# compose.yaml
+services:
+  otel-sim:
+    image: gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+    command: [/opt/proctor/proctor-sim-otel, --http, "0.0.0.0:4318"]
+    volumes: ["./.proctor-sims/proctor-sim-otel:/opt/proctor/proctor-sim-otel:ro"]
+    ports: ["127.0.0.1:4318:4318"]
+  otel-collector:
+    image: otel/opentelemetry-collector:0.140.0@sha256:6852803128c97a37fd2bafb989a04a10e3af920737d8eee998eefdfcebc698be
+    command: [--config=/etc/otelcol/config.yaml]
+    volumes: ["./proctor/environments/otel-collector.yaml:/etc/otelcol/config.yaml:ro"]
+```
+
+- Point the application's exporter at `http://otel-collector:4317` with `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`, and the otel driver's binding `endpoint` at `http://127.0.0.1:4318`. [Simulators in containers](#simulators-in-containers) says where `proctor-sim-otel` comes from; a receiver on the host works too, with the collector's exporter pointed at it.
+- The batch processor adds up to its `timeout` (200 ms here) to the SDK's own delay, so allow for it in `within`. Metrics need no pipeline: the receiver counts and discards them.
+- The images are the ones this recipe was checked with; pin and update them like any image the environment uses.
+
+## Simulators in containers
+
+Each release's linux archives (`proctor-<version>-linux-amd64.tar.gz` and `proctor-<version>-linux-arm64.tar.gz`) hold `proctor-sim-http`, `proctor-sim-otel`, `proctor-sim-ses` and `proctor-sim-ws` as static programs, so a sim can run in a container on the application's own network, from a Mac too. Download and check the archive for the Docker host's architecture as [Other ways to install](../guides/install.md#other-ways-to-install) shows (Docker Desktop on Apple silicon runs `linux-arm64`), keep the programs outside the repository's tree or in an ignored folder such as `.proctor-sims/`, and mount the one you need read-only into a small image without a shell:
+
+```yaml
+# compose.yaml
+services:
+  payments-sim:
+    image: gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+    command: [/opt/proctor/proctor-sim-http, --routes, /routes/payments.yaml, --addr, "0.0.0.0:18194"]
+    volumes:
+      - ./.proctor-sims/proctor-sim-http:/opt/proctor/proctor-sim-http:ro
+      - ./proctor/environments/sims:/routes:ro
+    ports: ["127.0.0.1:18194:18194"]
+```
+
+- The application calls `http://payments-sim:18194`, and the stub driver, which runs on the host, `http://127.0.0.1:18194`. Inside a container the sim must listen on `0.0.0.0`; publish its port on `127.0.0.1` only.
+- A sim that writes its CA (`--ca-out`) needs a folder it can write: bind-mount one, such as `./.proctor-sims/ca:/ca`, and run the sim as your own user, `user: "${SIM_USER:?set SIM_USER to your user and group ids, such as 1000:1000}"`, with `SIM_USER="$(id -u):$(id -g)"` exported by the environment's scripts before each `docker compose` command. The file then lands on the host, where the stub driver's `ca_bundle` reads it, and the application mounts the same folder read-only. A cli `observe` command can't name a file in the repository's tree (CLI-04), so give one that needs the CA, such as `curl --cacert`, a folder outside the repository instead.
+- Proctor publishes no sim image: the archive is what each release checksums and attests, so a program from it needs no second thing to verify and pin.
+
+### SSRF-guarded clients
+
+An application that refuses to call private addresses, such as a gateway, a webhook sender or a link previewer, refuses a sim on `127.0.0.1` or on a default Compose network (`172.16.0.0/12` and the like). Give the sim an address such a guard allows: a Compose network in a documentation range, such as TEST-NET-3 (`203.0.113.0/24`, RFC 5737), which no real host uses, with the sim on that network alone:
+
+```yaml
+# compose.yaml
+networks:
+  vendors:
+    ipam:
+      config:
+        - subnet: 203.0.113.0/24
+services:
+  vendor-sim:
+    image: gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+    user: "${SIM_USER:?set SIM_USER to your user and group ids, such as 1000:1000}"
+    command: [/opt/proctor/proctor-sim-http, --routes, /routes/vendor.yaml, --addr, "0.0.0.0:18194", --proxy, --ca-out, /ca/vendor-ca.pem]
+    volumes:
+      - ./.proctor-sims/proctor-sim-http:/opt/proctor/proctor-sim-http:ro
+      - ./proctor/environments/sims:/routes:ro
+      - ./.proctor-sims/ca:/ca
+    networks:
+      vendors: { ipv4_address: 203.0.113.10 }
+    ports: ["127.0.0.1:18194:18194"]
+  app:
+    # the application under test, with its own image and settings
+    networks: [default, vendors]
+    environment:
+      VENDOR_BASE_URL: http://vendor-sim:18194
+      HTTPS_PROXY: http://vendor-sim:18194
+      SSL_CERT_FILE: /etc/vendor-ca/vendor-ca.pem
+    volumes: ["./.proctor-sims/ca:/etc/vendor-ca:ro"]
+```
+
+- The application calls a configurable upstream at `http://vendor-sim:18194`, which resolves to `203.0.113.10` only, and a fixed `https://` host the route file's `intercept` lists through `HTTPS_PROXY` ([Fixed HTTPS hosts](#fixed-https-hosts)). With `SSL_CERT_FILE` holding only the sim's CA, a request that escapes to a real host fails its handshake.
+- Keep the sim on that one network: a container on two networks has an address on each, and a guard that finds a private one among a name's addresses refuses it. The application can be on other networks too.
+- Don't make the network `internal: true`: Docker publishes no port of a container that is only on internal networks, and the stub driver reads the sim through its published port.
+- `203.0.113.0/24` passes a guard that refuses loopback, private (RFC 1918 and `fc00::/7`), link-local and shared (`100.64.0.0/10`) addresses, since it is none of them: Go's `IsLoopback`, `IsPrivate` and `IsLinkLocalUnicast` are all false for it. A guard that also refuses documentation ranges, or every IANA special-purpose block, refuses it too; such an application needs a test-only setting that lets it call the sim.
+- Through a proxy, a guard that checks the address it dials sees the sim's. One that resolves the target's name itself first finds no address for a name such as `api.vendor.example.test`: give the sim that name as a network alias (`vendors: { ipv4_address: 203.0.113.10, aliases: [api.vendor.example.test] }`).
 
 ## Docker checks
 
@@ -371,7 +944,7 @@ drivers:
         - { label: com.example-shop.environment, value: shop-proctor }
 ```
 
-An object is visible when it carries at least one listed label with exactly that value; a value can hold `${instance.name}` or `${instance.index}`, which Proctor fills in before the driver starts, and no other `${...}` (DKR-01), and must hold one of them for a run on several [instances](../guides/parallel-instances.md#give-each-instance-its-own-state) (ENV-03). Everything else reads as not found, and a visible object's reference to one outside the scope (a network member, a network, a mounted volume) is shown without its name. The binding names Docker's Unix socket, with no default and no fallback to `DOCKER_HOST`:
+An object is visible when it carries at least one listed label with exactly that value; a value can hold `${instance.name}` or `${instance.index}`, which Proctor fills in before the driver starts, and no other reference ([References](specifications.md#references-and-tables)), and must hold one of them for a run on several [instances](../guides/parallel-instances.md#give-each-instance-its-own-state) (ENV-03). Everything else reads as not found, and a visible object's reference to one outside the scope (a network member, a network, a mounted volume) is shown without its name. The binding names Docker's Unix socket, with no default and no fallback to `DOCKER_HOST`:
 
 ```yaml
 drivers:
@@ -395,7 +968,7 @@ The socket rule reads only paths, so Docker's socket under another name and dest
 
 ## Redis checks
 
-The `redis` driver reads what the application stored in Redis, such as a cache entry, a session or a rate-limit counter, and when it expires: `redis.key` reads one key and `redis.keys` lists the keys that match a pattern. Both observe, and the driver sends only read commands. Its policy lists the key patterns, in Redis's glob syntax, that steps may read:
+The `redis` driver reads what the application stored in Redis, such as a cache entry, a session or a rate-limit counter, and when it expires: `redis.key` reads one key and `redis.keys` lists the keys that match a pattern. It also receives what the application publishes on Pub/Sub channels, such as a cache invalidation sent to every instance (see [Pub/Sub](#pubsub)). Every operation observes, and the driver sends only read commands, `SUBSCRIBE` and `PSUBSCRIBE`; it never publishes. Its policy lists the key patterns, in Redis's glob syntax, that steps may read, and the channel patterns they may subscribe to; give `keys`, `channels` or both:
 
 ```yaml
 drivers:
@@ -403,6 +976,7 @@ drivers:
     official: redis
     policy:
       keys: ["session:*", "ratelimit:*"]
+      channels: ["cache.invalidate", "orders.*"]
 ```
 
 ```yaml
@@ -438,19 +1012,53 @@ drivers:
 
 Instead of `address`, `sentinel: { addresses: ["127.0.0.1:26379"], master: mymaster }` finds the master through Sentinel. `db` selects a database, and `tls: true` connects over TLS (1.2 or later), trusting the system's roots or, with `ca_bundle`, the certificates of an absolute path to a PEM file. A bad binding exits 3 (REDIS-04).
 
-At the start of a run the driver checks that its user can't write (`proof read_only (REDIS-05)`). With Redis 6 or later it reads the user's rules with `ACL WHOAMI` and `ACL GETUSER`, so the user needs `+acl|whoami +acl|getuser` besides `+@read`, and `+select` for a `db` other than 0. It reports `proven` when the rules allow only `@read` and a few connection commands and every key pattern lies inside the policy's patterns; selectors are checked the same way. A user that can do more, a user that may not run those two commands and a server without ACL are `unproven`, and the run goes ahead; an error from the check is `failed`, and the run stops (exit 4). Rules such as `+@all -@write`, which still allow `CONFIG SET` and `ACL SETUSER`, are `unproven`. A user that proves:
+At the start of a run the driver checks that its user can't write (`proof read_only (REDIS-05)`). With Redis 6 or later it reads the user's rules with `ACL WHOAMI` and `ACL GETUSER`, so the user needs `+acl|whoami +acl|getuser` besides `+@read`, and `+select` for a `db` other than 0. It reports `proven` when the rules allow only `@read`, `SUBSCRIBE`, `PSUBSCRIBE` and a few connection commands, every key pattern lies inside the policy's `keys`, and, for a user that may subscribe, every channel pattern lies inside its `channels`; selectors are checked the same way. A user that can do more, a user that may not run those two commands and a server without ACL are `unproven`, and the run goes ahead; an error from the check is `failed`, and the run stops (exit 4). Rules such as `+@all -@write`, which still allow `CONFIG SET` and `ACL SETUSER`, are `unproven`, and so is a user that may publish, with `+publish` or `+@pubsub`, which holds it.
+
+To subscribe, the user needs `+subscribe`, `+psubscribe` for patterns, and the channels as `&<pattern>` (Redis 6.2 or later; from 7.0 a new user has none). Redis takes a `PSUBSCRIBE` pattern only when it is one of the user's `&` patterns as written, so `&orders.*` allows `patterns: ["orders.*"]` and not `orders.eu.*`. A subscription the user may not open is ERROR `query_error`, naming what to grant. A user that proves:
 
 ```sh
-ACL SETUSER proctor on >… resetkeys ~session:* ~ratelimit:* -@all +@read +acl|whoami +acl|getuser
+ACL SETUSER proctor on >… resetkeys ~session:* ~ratelimit:* resetchannels &cache.invalidate &orders.* -@all +@read +acl|whoami +acl|getuser +subscribe +psubscribe
 ```
 
 The ready check sends `PING` and counts a `NOPERM` answer to it as the server being up, so the user needs no `+ping`.
 
-- `redis.key` (`key`; fact `exists`, `type`, `value`, `value_json`, `size`, `ttl_ms`, `value_truncated`, `overflow`, `overflow_reason`) and `redis.keys` (`match`; fact `count`, `keys`, `overflow`, `overflow_reason`). Policy `keys`, 1 to 64 patterns of at most 1,024 bytes without `${...}`; binding `address` or `sentinel` (`addresses`, at most 16, and `master`), `db`, `username` (needs `password_env`), `password_env`, `tls` and `ca_bundle` (at most 1 MiB, with `tls` only). Connections time out after 3 s, commands after 5 s or the step's deadline; a key that changes type while it is read is read again once. See [Redis checks](#redis-checks).
+- `redis.key` (`key`; fact `exists`, `type`, `value`, `value_json`, `size`, `ttl_ms`, `value_truncated`, `overflow`, `overflow_reason`), `redis.keys` (`match`; fact `count`, `keys`, `overflow`, `overflow_reason`), `redis.subscribe` (with `as`; `channels`, `patterns`; fact `subscribed`, `channels`, `patterns`) and `redis.messages` (with `on`; `text_contains`; fact `count`, `messages` with `channel`, `pattern`, `text`, `base64`, `json`, `overflow`, `overflow_reason`, `closed`, `close_reason`). Policy `keys` and `channels`, at least one of them, each 1 to 64 patterns of at most 1,024 bytes; binding `address` or `sentinel` (`addresses`, at most 16, and `master`), `db`, `username` (needs `password_env`), `password_env`, `tls` and `ca_bundle` (at most 1 MiB, with `tls` only). Connections time out after 3 s, and each command after 5 s or at the step's deadline; the step's deadline bounds the whole read, so a longer step `timeout` lets `redis.keys` scan longer or a large value finish reading, and isn't refused; a key that changes type while it is read is read again once. See [Redis checks](#redis-checks).
+
+### Pub/Sub
+
+A message published on a channel reaches only the clients subscribed at that moment, so subscribe before the act: `redis.subscribe` opens a subscription, a handle named with `as`, and `redis.messages` on it (`on`) answers with what it has received since.
+
+```yaml
+- id: listen
+  do: redis.subscribe
+  as: invalidations
+  with: { channels: [cache.invalidate] }
+  expect: { equal: { $.subscribed: true } }
+- id: change-role
+  do: http.request
+  identity: admin
+  with: { method: PUT, path: "/api/roles/r-${run.id}", body: { permissions: [orders.read] } }
+  expect: { equal: { $.status: 200 } }
+- id: broadcast
+  do: redis.messages
+  on: invalidations
+  with: { text_contains: "r-${run.id}" }
+  eventually: { within: 5s, every: 200ms }
+  expect:
+    any: { $.messages: { channel: cache.invalidate, json.event: role.changed, json.role: "r-${run.id}" } }
+```
+
+- `redis.subscribe` takes `channels`, subscribed with `SUBSCRIBE`, and `patterns`, Redis glob patterns subscribed with `PSUBSCRIBE`: 1 to 16 entries together, none repeated (exit 3, REDIS-01). It returns once the server has confirmed each one, so the subscription receives every message published after the step. Its fact is `subscribed`, `channels` and `patterns`.
+- A channel must lie inside one `channels` pattern of the policy whatever text each `${...}` stands for, and so must every channel a pattern can match (exit 3, REDIS-03): `orders.${id}` and `orders.eu.*` lie inside `orders.*`, and `*` doesn't. At run time the channels and patterns, with their values inserted, are checked again, and one outside is ERROR `invalid_request` with nothing subscribed. Every `channels` pattern must be used by a step (REDIS-03).
+- `redis.messages` answers at once with every message the subscription has kept, oldest first: `count`, `messages`, `overflow` and `overflow_reason`, `closed` and `close_reason`. A message has `channel`, `pattern` when a pattern matched it, `text`, or `base64` for a payload that isn't UTF-8 text, and `json` when the text parses as JSON. `text_contains` keeps only the messages whose payload holds that text. Wait for messages with `eventually`, `consistently` or `never`; TIME-14 applies (see [Streams](#streams)).
+- A channel is shared: the subscription receives what every client publishes on it while it is open, other scenarios' and other runs' included. Scope the read with `text_contains` holding `${run.id}` or a saved value, or require such a value in `any`. A value the act publishes and the read matches without either is refused (FIX-05), and a `text_contains` that holds one satisfies it.
+- A subscription keeps the first 10,000 messages and 12 MiB of them, each counting the larger of its size and its size in the fact, so an answer always fits the driver protocol's 16 MiB message. Past a limit, or once its connection is lost (`closed: true`, with the cause in `close_reason`; the driver doesn't connect again), `overflow` is true and every claim on `$.messages` or `$.count` but `any` and `present` fails, naming the reason, since a message left out could hold what `none` rules out.
+- The subscription closes at the end of its scenario, passed, failed or errored, and the driver keeps at most 16 open at once. A message published before the subscription opened isn't received, so subscribe before the act: a `none` on a read of a later subscription would pass whatever the act published. Pub/Sub doesn't depend on `db`, and through Sentinel the driver subscribes on the master.
+- Both steps are verification steps, refused in setup (FIX-03), and need an expectation (EXE-03). `redis.subscribe` never counts as a state check. `redis.messages` reads its subscription's `channel/<channel>` and `pattern/<pattern>` (each `${...}` as `{}`) and counts as an act's state check through a `relations` entry, such as `{ driver: redis, target: channel/cache.invalidate }`.
 
 ## CLI checks
 
-The `cli` driver runs a command the application ships, such as an admin tool or a migration status check, and checks its exit code and output. Its policy declares each command by name:
+The `cli` driver runs a command the application ships, such as an admin tool or a migration status check, and checks its exit code and output, or starts one, such as a daemon, and works with it while it runs ([Processes](#processes)). Its policy declares each command by name:
 
 ```yaml
 drivers:
@@ -480,12 +1088,142 @@ drivers:
     equal: { $.exit_code: 0, $.stdout_json.count: 1 }
 ```
 
-- `program` is a name looked up on `PATH`, an absolute path, or a path from the repository root; `args` are fixed, and a step adds at most `extra_args` more (0 by default), after them. `cli.run` takes `command`, `args` and `stdin` (text, at most 1 MiB), and its kind is the command's `kind`, so one driver both acts and observes. An undeclared command, too many arguments, and `${secret...}` or `${fill(N)}` in `args` or `stdin` are refused (exit 3, CLI-03).
+- `program` is a name looked up on `PATH`, an absolute path, or a path from the repository root; `args` are fixed, and a step adds at most `extra_args` more (0 by default), after them. `cli.run` takes `command`, `args`, `env` (below) and `stdin` (text, at most 1 MiB), and its kind is the command's `kind`, so one driver both acts and observes. An undeclared command, too many arguments, and `${secret...}` or `${fill(N)}` in `args`, `env` or `stdin` are refused (exit 3, CLI-03). A step's argument or `env` value can hold a tab, a line feed or a carriage return, so a step can pass a real multi-line argument, which the program gets as written (feature `cli.args_line_breaks`); a NUL, which no argument can hold, and every other control character are refused (exit 3, CLI-03). A value a reference fills in when the step runs, such as a saved one, is passed as it is, except that one holding a NUL makes the step ERROR `invalid_request`. The request excerpt quotes each argument and value with these characters escaped (`"a\tb\nc"`), as the terminal, the report's JSON and transcripts do with every value they show, so a value can't start a line of its own in any of them.
 - An `act` command needs `targets` and a later state check like any act (EXE-07), through a cli `observe` command with one of those `targets` or a relation; an observe command without `targets` reports `command/<name>`. `destructive: true` puts an act under EXE-09, its target being each target with the step's arguments. Every step expects `$.exit_code` in `equal` (CLI-05), and an observe step something more (EXE-03). Every declared command must be used by a step (CLI-01).
-- The program runs directly, never through a shell, in the repository root or `dir` below it, with only `PATH`, `HOME`, `TMPDIR` and the variables it lists in `env`. Each listed variable's value comes from the binding, as `<NAME>_env: <VARIABLE>` (`DATABASE_URL_env: APP_DATABASE_URL`), and is scrubbed from the report; a listed variable without one, or one no command lists, is refused (exit 3, CLI-02).
-- Proctor gives the driver the repository: the checkout for `run` and authoritative `run`, and the mutant's copy for `mutate`, so an act runs the mutated build. A binding that sets `drivers.<name>.repository` exits 3.
-- An `observe` program must be outside the repository, or under the protected root or a `protected_paths` folder, reached without a symbolic link inside the repository, and so must every file a fixed or step argument names, so a pull request can't change what the check reports. An argument starting with `-` is a flag and names no file, unless it is `-x=value` or `--name=value`, whose value after the first `=` is checked as a file like any other argument. `validate` doesn't check this; `run` refuses a program or fixed argument before sending anything (exit 3, CLI-04), and the driver checks again before every call, where a step argument that names such a file makes the step ERROR `invalid_request`. An `act` program may be the application's own build output.
-- Each command runs in its own process group, killed at the step's deadline or the command's `timeout` (at most 10m), whichever comes first, and again when it exits, so nothing it started outlives the step. The fact is `command`, `exit_code` (-1 when a signal stopped it), `duration_ms`, `timed_out`, `stdout_text`, `stdout_json` when stdout is one JSON value, `stderr_text`, `stdout_truncated` and `stderr_truncated`, and `overflow` with `overflow_reason` when a stream passes 1 MiB, of which the first 1 MiB is kept; a claim on a cut text fails (HTTP-13). JSON writes `<`, `>`, `&` and control characters in six bytes each, so when `stdout_text`, `stdout_json` and `stderr_text` together would make the answer larger than the driver protocol's 16 MiB message, stdout is kept as it is and `stderr_text` is cut sooner, with `stderr_truncated`, `overflow` and a reason that says so; an answer always fits. For approved transcripts, scrub `$.duration_ms`.
-- The report has `proof observe_programs: proven` and `sandbox: unproven`: a command runs as Proctor's user, with that user's files and network.
+- The program runs directly, never through a shell, in its `dir`: the repository root without one, a folder below it, the instance's own folder `${instance.dir}` or a folder below it (`dir: ${instance.dir}/work`), or another absolute path (feature `cli.dir_outside_repository`). Proctor fills in `${instance.dir}`, which may stand only at the start of `dir` (exit 3, ENV-01), with the folder [the instance](../guides/parallel-instances.md#give-each-instance-its-own-state) has in that run. A `dir` in the repository must be reached without a symbolic link inside it and be there when the driver starts (exit 3, CLI-01); one outside it, such as a folder an earlier step makes, must be a folder when the command runs, or the step is ERROR `invalid_request`. `dir` only chooses where the program starts: the program and the files CLI-04 checks are still found as below.
+- The program gets only `PATH`, `HOME`, `TMPDIR` and the variables its command gives, at most 64, each from one of three places, which the policy, and so review of `proctor.yaml`, decides:
+  - `env: [<NAME>, ...]`: each value comes from the binding, once: as `<NAME>_env: <VARIABLE>` (`DATABASE_URL_env: APP_DATABASE_URL`) for a secret, read from that environment variable and scrubbed from the report, or as plain text in `values: { <NAME>: <value> }` (`values: { WORK_DIR: /tmp/work }`) for a value that isn't secret, such as a path, which the report shows as it is. A listed variable without a value, one given both ways, and one no command lists are refused by `run` and `validate --binding` (exit 3, CLI-02).
+  - `fixed_env: { <NAME>: <value> }`: a value written in the policy, such as `CI: "1"` or `HOME: ${instance.dir}/home`, for what is the same on every run and needs no wrapper script to export (feature `cli.fixed_env`). It may set `PATH`, `HOME` and `TMPDIR` in place of Proctor's own (the driver still looks the program up on its own `PATH`), and hold `${instance.dir}`, `${instance.name}` and `${instance.index}`.
+  - `step_env: [<NAME>, ...]`: the variables a step may set itself, as `with: { command: build, env: { CI: "${row.switch}" } }`, such as one value per table row (feature `cli.step_env`); a variable the step leaves out isn't set. A step's `env` naming a variable its command's `step_env` doesn't list is refused (exit 3, CLI-03), so the policy stays the list of what a specification can change. `step_env` can't list `PATH`, `HOME`, `TMPDIR` or a variable starting with `LD_` or `DYLD_`, which choose the programs and libraries that run (exit 3, CLI-01): give those a fixed value in `fixed_env`. The step's request excerpt ends with the variables it set, `with CI="1"`, and a transcript holds them in the step's `with`.
 
-- `cli.run` (`command`, `args` up to the command's `extra_args`, `stdin` up to 1 MiB; kind from the command; fact `command`, `exit_code`, `duration_ms`, `timed_out`, `stdout_text`, `stdout_json`, `stderr_text`, `stdout_truncated`, `stderr_truncated`, `overflow`, `overflow_reason`). Policy `commands: { <name>: { program, args, kind, targets, destructive, extra_args (0 to 64), dir, env, timeout (at most 10m) } }`, at most 100 commands; binding `<NAME>_env` for each variable a command lists, and `repository`, which Proctor sets. Output is cut at 1 MiB per stream; process groups are Unix only, elsewhere only the program is killed. See [CLI checks](#cli-checks).
+  A variable listed in two of the three, or twice, isn't a variable name, or holds a NUL or a control character other than tab, line feed and carriage return in `fixed_env`, is refused (exit 3, CLI-01).
+- Proctor gives the driver the repository: the checkout for `run` and authoritative `run`, and the mutant's copy for `mutate`, so an act runs the mutated build. A binding that sets `drivers.<name>.repository` exits 3.
+- An `observe` program must be outside the repository, or under the protected root or a `protected_paths` folder, reached without a symbolic link inside the repository, and so must every repository file a fixed or step argument names, so a pull request can't change what the check reports (CLI-04). The driver takes an argument as an absolute path or a path from the command's `dir` (the repository root without one), and checks it when a regular file is there. An argument starting with `-` is a flag and names no file, unless it is `-x=value` or `--name=value`, whose value after the first `=` is checked like any other argument. When the program reads its arguments as something else, such as names in a folder of its own, `file_args` lists the positions of the ones that do name repository files, counting from 1 through `args` and then the step's arguments, and only those are checked; `file_args: []` checks none, which review of `proctor.yaml` then vouches for, and a position past `args` and `extra_args`, or a repeated one, is refused (exit 3, CLI-01). A step's `env` value on an observe command is checked the same way, so a step can't give a variable the path of a file a pull request controls. CLI-04 covers only files in the repository: what the program reads elsewhere, such as a work folder an act filled, is what the check is about, so the driver doesn't check it. An `act` program may be the application's own build output.
+- `validate` refuses (exit 3) an `observe` program in the unprotected tree (CLI-04), a program under the protected root that isn't in the repository (CLI-01), and one under it or a `protected_paths` folder that isn't a regular, executable file (CLI-01), read from the commit with `--commit`. A program on `PATH` or at an absolute path, and the files arguments name, depend on the machine and the working tree, so `validate --binding` checks them as `run` does before sending anything: it starts the driver with the binding and the repository, which refuses a program that isn't there or isn't executable (CLI-01), a missing `<NAME>_env` (CLI-02), and a program, fixed argument or step argument without `${...}` that names a file a pull request can change (CLI-04). The driver checks again before every call, where a step argument that names such a file once its references are filled in makes the step ERROR `invalid_request`.
+- A command's `timeout` (at most 10m) is the deadline of each step that runs it without a `timeout` of its own, in place of `--call-timeout`, so a slow command needs it set only once. A step's own `timeout` still wins, but can't be longer than its command's (exit 3, TIME-13), since the driver stops the command at its `timeout` anyway; and a command `timeout` longer than `time_limits.max_call` is refused for each step that would wait for it (exit 3, TIME-13). Each command runs in its own process group, and its deadline is the longest it runs: the group gets SIGTERM the command's `grace` before the deadline (default 2s; 0s to 1m and at most half its `timeout`; never more than half the deadline), so the command can clean up, and SIGKILL at the deadline if anything in it still runs; `grace: 0s` skips the SIGTERM. The group is killed again when the command exits, so nothing it started outlives the step. A step with a short `timeout` can check a command's interrupt handling: `timed_out: true` with `killed: false` means everything in the group ended within the grace. A stopped command's step summary names the limit that stopped it, the step's deadline or the command's `timeout`, with its value, the grace and the key that raises it, and whether it ended within the grace or was killed. The fact is `command`, `exit_code` (-1 when a signal stopped it), `duration_ms`, `timed_out` (stopped at its deadline), `killed` (still running at the deadline, so SIGKILL stopped it), `stdout_text`, `stdout_json` when stdout is one JSON value, `stderr_text`, `stdout_truncated` and `stderr_truncated`, and `overflow` with `overflow_reason` when a stream passes 1 MiB, of which the first 1 MiB is kept; a claim on a cut text fails (HTTP-13). JSON writes `<`, `>`, `&` and control characters in six bytes each, so when `stdout_text`, `stdout_json` and `stderr_text` together would make the answer larger than the driver protocol's 16 MiB message, stdout is kept as it is and `stderr_text` is cut sooner, with `stderr_truncated`, `overflow` and a reason that says so; an answer always fits. `duration_ms` runs from the program's start to its exit as the driver sees them, so when the program runs through a wrapper, such as the binding's `wrapper` starting a container (about a second each), the wrapper's own time counts too, and Proctor can't tell the two apart: keep a timing claim on it loose enough for the slowest environment it runs in, or have the command measure the work itself and print the time on stdout. For approved transcripts, scrub `$.duration_ms`.
+- `network: none` on a command runs it without network, enforced by the operating system, so a command that is meant to work offline fails where it reaches out, such as a tool that quietly looks something up on the internet, instead of passing on a machine that happens to be online. No IP connection, listener or datagram gets through, loopback included, so neither a local service nor a host name works: on macOS the program runs under `/usr/bin/sandbox-exec` with a profile that denies IP and the name service's socket, and on Linux in a new network namespace whose only interface is a loopback that is down, inside a new user namespace that maps only Proctor's user and group (as root, in a network namespace alone). Everything the program starts stays inside. Unix sockets at a path stay open, so a program that asks another process to connect for it, such as `docker` through Docker's socket, or on Linux a name lookup a local service such as `nscd` answers through one, isn't stopped. A setuid program gains no privileges on Linux, and a file another user owns shows as owned by `nobody`. Before the first scenario, with the repository known (`run`, `validate --binding`), the driver starts a probe the same way and checks that it can't connect to a listener the driver opened on 127.0.0.1; when the probe can't be started or gets through, such as where unprivileged user namespaces are turned off (Ubuntu's AppArmor does by default; `sysctl kernel.apparmor_restrict_unprivileged_userns=0` allows them), in a container without the seccomp profile or capabilities to create them, or on a system other than Linux and macOS, it refuses to run, naming the commands (exit 3, CLI-06); nothing lets such a command run with the network instead. The step's request excerpt ends `without network`. To see which hosts a command tries to reach, run it with network through a [proxy sim](#http-fakes) instead. Removing `network: none` is a weakening in `proctor diff` (`network_allowed`).
+- The binding's `wrapper: [<absolute path>, <args>...]` runs every command of the driver through a program the job chooses, such as a script that starts a container without network: the driver starts the wrapper with its arguments, then the command's program as the path it resolved and checked, then the command's arguments, so `wrapper: [/opt/sandbox/run, --]` runs `user-count` as `/opt/sandbox/run -- /repo/proctor/checks/user-count.sh`. The program, `dir`, `env`, the checks before every run (CLI-01, CLI-04), `timeout` and `grace` stay as they are: the wrapper starts in the command's folder, with exactly the command's environment, which it must pass on itself, such as `docker run --env NAME`, and as the leader of the process group the deadline stops, so a wrapper that hands the command to a daemon, such as `docker run`, must pass SIGTERM on (`docker run` does) and stop what it started itself, since SIGKILL at the deadline reaches only the processes in the group. `network: none` cuts the wrapper's network too; a wrapper that starts a container through Docker's socket still works, and then the container's network is the wrapper's to cut (`docker run --network none`). The wrapper must be a clean absolute path to an executable regular file, not looked up on `PATH`, with at most 64 arguments, and outside the repository's unprotected tree, since observe commands run through it too (exit 3, CLI-02 and CLI-04); in authoritative mode it must be given (MODE-06) and outside the checkout altogether (MODE-01). The driver hashes it when it starts and before every run, and a wrapper whose SHA-256 changed makes the step ERROR `invalid_request` (CLI-02).
+- The report has `proof observe_files: proven`: each `observe` command's program file, and each file its arguments or a step's `env` values name, is where the tested commit can't change it, as above. It doesn't prove what the program reads or runs beyond those files: the code `sh -c` is given is fixed text, but a file that text names, or a program a protected script starts, such as the repository's own build, can change with the commit. With a wrapper, `proof wrapper: proven` names it, its arguments and its SHA-256. With a `network: none` command, `proof network_none: proven` names those commands and how their network is cut. The report also has `sandbox: unproven`: a command runs as Proctor's user, with that user's files, and with its network unless it has `network: none`; through a wrapper, the driver can't tell what the wrapper takes away. In authoritative mode the job isolates the commands with a wrapper; see [A cli suite](../guides/ci-github.md#a-cli-suite).
+
+- `cli.run` (`command`, `args` up to the command's `extra_args`, `env` for the command's `step_env`, `stdin` up to 1 MiB; kind from the command; fact `command`, `exit_code`, `duration_ms`, `timed_out`, `killed`, `stdout_text`, `stdout_json`, `stderr_text`, `stdout_truncated`, `stderr_truncated`, `overflow`, `overflow_reason`). `cli.start` (`as`; `with` as `cli.run`, on a command with `start: true`; act; fact `command`, `pid`, `started`), `cli.output` (`on`; observe, accumulates; fact `command`, `exited`, `exit_code`, `signal`, `duration_ms`, `timed_out`, `killed`, `stdout_text`, `stdout_json`, `stderr_text`, `stdout_truncated`, `stderr_truncated`, `overflow`, `overflow_reason`), `cli.signal` (`on`; `signal`: TERM, INT, HUP, QUIT, KILL, USR1 or USR2; act; fact `command`, `signal`, `running`) and `cli.stdin` (`on`; `text` up to 1 MiB, `close`; act; fact `command`, `bytes`, `closed`), at most 16 processes open at once; see [Processes](#processes). Policy `commands: { <name>: { program, args, kind, targets, destructive, extra_args (0 to 64), dir, env, fixed_env, step_env, timeout (at most 10m), grace (0s to 1m, default 2s; at most 5s with start), file_args, network (none), start } }`, at most 200 commands; binding `<NAME>_env` or `values.<NAME>` for each variable a command lists, `wrapper`, and `repository`, which Proctor sets. Output is cut at 1 MiB per stream; process groups and SIGTERM are Unix only, elsewhere only the program is killed, at the deadline. See [CLI checks](#cli-checks).
+
+### Processes
+
+`start: true` on an `act` command lets a step start it and work with it while it runs, such as a daemon, a server or a program that waits for input: `cli.start` opens a handle the step names with `as`, and later steps of the scenario read its output, signal it and write to its stdin with `on` (feature `cli.processes`). A daemon that prints a banner, refuses a second copy of itself and shuts down cleanly on SIGTERM:
+
+```yaml
+        serve:
+          program: bin/server
+          args: [--foreground]
+          kind: act
+          targets: [server]
+          extra_args: 1
+          grace: 3s
+          start: true
+```
+
+```yaml
+- id: start
+  do: cli.start
+  as: server
+  with: { command: serve, args: ["--name=${run.id}"] }
+  expect:
+    equal: { $.started: true }
+- id: ready
+  do: cli.output
+  on: server
+  eventually: { within: 10s, every: 200ms }
+  expect:
+    contains: { $.stdout_text: listening }
+- id: second
+  do: cli.start
+  as: second
+  with: { command: serve, args: ["--name=${run.id}"] }
+  expect:
+    equal: { $.started: true }
+- id: refused
+  do: cli.output
+  on: second
+  eventually: { within: 10s, every: 200ms }
+  expect:
+    equal: { $.exited: true, $.exit_code: 1 }
+    contains: { $.stderr_text: already running }
+- id: stop
+  do: cli.signal
+  on: server
+  with: { signal: TERM }
+  expect:
+    equal: { $.running: true }
+- id: stopped
+  do: cli.output
+  on: server
+  eventually: { within: 10s, every: 200ms }
+  expect:
+    equal: { $.exited: true, $.exit_code: 0 }
+    contains: { $.stdout_text: shut down }
+```
+
+- `cli.start` takes what `cli.run` takes and goes through the same checks before the program starts, CLI-01 to CLI-06 included: its `dir`, `env`, `fixed_env` and `step_env`, the binding's `wrapper`, and `network: none`. It returns once the program has started, with fact `command`, `pid` and `started`; a program that can't start makes the step ERROR `invalid_request`. A command without `start: true` is refused (exit 3, CLI-07), and so is `start: true` on an `observe` command, since a process that runs on after its step changes what later steps see. A `start: true` that no `cli.start` uses is refused like an unused command (exit 3, CLI-07).
+- `cli.start`, `cli.signal` and `cli.stdin` act, and need a later state check (EXE-07): a step on the handle takes its command's `targets`, so a `cli.output` on it counts, and so does a cli `observe` command with one of those targets. Since the program starts at `cli.start`, in the state earlier acts left, a `cli.output` on it also counts for an act before the start, on a related target or through a relation ([State checks across drivers](specifications.md#state-checks-across-drivers), feature `exe07.started_handle`). A program that prints only what arrives after it starts, such as `tail -n0 -f`, can't show such an act: an expectation that only claims absence on its output proves nothing about it, so expect what the act made appear, or check the act with another read. `destructive: true` puts `cli.start` under EXE-09 as it does `cli.run`. FIX-05 treats the output like any other read: a literal sent in `args`, `stdin` or a `cli.stdin` `text` and expected later needs `${run.id}` or a waiver, since a program can print what an earlier run left. In a table, a handle is refused in `setup` and `teardown` and in a table whose rows are one step (HND-08), and a multi-step row's handles close when the row ends.
+- `cli.output` reads what the process has written so far and observes, so sample it with `eventually`: its fact is `command`, `exited`, `exit_code` and `signal` once the program has exited (`exit_code` -1 and `signal`, such as `TERM` or `KILL`, when a signal ended it), `duration_ms` since the start, `timed_out` and `killed` as for `cli.run`, `stdout_text`, `stderr_text`, `stdout_truncated`, `stderr_truncated`, `overflow` with `overflow_reason`, and `stdout_json` once the program has exited and stdout, closed, holds one JSON value. Each stream keeps its first 1 MiB and counts the rest, as `cli.run` does, and a text that ends inside a character ends before it until the rest arrives. What it reports only grows, so `eventually` needs an expectation that holds only once something arrived (TIME-14): pair `$.exit_code: 0` with `$.exited: true`. With a wrapper, `pid`, `exited` and `exit_code` are the wrapper's.
+- `cli.signal` sends `TERM`, `INT`, `HUP`, `QUIT`, `KILL`, `USR1` or `USR2` to the process group, as Ctrl-C in a terminal sends SIGINT to everything a command started; its fact is `command`, `signal` and `running`, false when the program had already exited, so only what it left running in the group got the signal. With a wrapper, the wrapper's group gets it, so a wrapper that hands the command to a daemon must pass the signal on, as `docker run` does.
+- `cli.stdin` writes `text` (at most 1 MiB, without a NUL) to the program's stdin and, with `close: true`, closes it, so the program reads the end of its input; its fact is `command`, `bytes` and `closed`. Stdin stays open until then: `cli.start`'s `stdin` is written to it at the start. A write the program doesn't read before the step's deadline makes the step ERROR `timeout`, and the rest is written as the program reads; a write while that one waits, or after stdin was closed, is ERROR `invalid_request` (CLI-07), and one to a program that closed its stdin or exited is ERROR `query_error`.
+- A process runs until its scenario ends: after the cleanup and teardown steps, which can still use it, its handle closes, and the driver sends its process group SIGTERM, waits up to the command's `grace` for the program to exit (default 2s; at most 5s with `start: true`, since Proctor waits for the close no longer than its call timeout, exit 3, CLI-07), then kills the group with SIGKILL and waits for the program; `grace: 0s` kills it at once. A command's `timeout` is the longest it runs, as for `cli.run`: SIGTERM its `grace` before, SIGKILL at it, and `timed_out` and `killed` in the fact. Each group also holds a keeper, a copy of the driver that only waits, `proctor-driver-cli -process-keeper` in `ps`: when the driver ends without closing the handle, however it ends, such as when Proctor stops it after a call timed out or Proctor itself is killed, the keeper kills the group. So nothing in the group outlives the scenario, a failed step or a stopped driver. A process that leaves its group, as `setsid` and daemons that detach themselves do, isn't stopped, so run a daemon in the foreground; when such a process still holds the output open after the group was killed, the handle's close is reported `failed`, saying so, and a passing scenario becomes ERROR `handle_close_failed` (CLI-07, [Handles](../guides/repository-drivers.md#handles)).
+- A scenario has at most 16 processes open at once, and a 17th `cli.start` is ERROR `invalid_request` (CLI-07). Process groups are Unix only, so elsewhere `start: true` is refused (exit 3, CLI-07).
+- The report lists each process under the scenario's `handles`, with its close result, and has `proof processes: proven`, naming the commands with `start: true` and saying how their groups are stopped, and that a process that left its group isn't. `proctor diff` lists a command gaining `start: true` as a weakening (`start_allowed`), and in authoritative mode a change to it is a protected change like any to `proctor.yaml` (INT-23).
+
+## File checks
+
+The `fs` driver reads what a command or the application left on disk, such as a project a cli command generated, so a check needs no shell script that prints files as JSON: `fs.tree` lists the entries under a path, and `fs.read` reads one file as text, lines, JSON, YAML or a `.env` file. Both observe; the driver never writes. Its policy names the roots steps may read, and the binding gives each root its folder:
+
+```yaml
+# proctor/proctor.yaml
+drivers:
+  files:
+    official: fs
+    policy:
+      roots: [work]
+relations:
+  - act: { driver: cli, target: project }
+    shows:
+      - { driver: files, target: root/work }
+```
+
+```yaml
+# the binding
+drivers:
+  files:
+    roots: { work: /tmp/proctor-work }
+```
+
+```yaml
+- id: layout
+  do: files.tree
+  with: { root: work, path: "app-${run.id}", exclude: [.git] }
+  expect:
+    any: { $.entries: { path: go.mod, type: file } }
+    none: { $.entries: { type: symlink } }
+- id: compose
+  do: files.read
+  with: { root: work, path: "app-${run.id}/compose.yaml", format: yaml }
+  expect:
+    equal: { $.yaml.services.api.image: "app:dev", "$.yaml.services.api.ports[0]": "8080:8080" }
+- id: no-local-env
+  do: files.read
+  with: { root: work, path: "app-${run.id}/.env.local" }
+  expect:
+    equal: { $.exists: false }
+```
+
+- A root is a name such as `work`; the policy names 1 to 16, each used by a step (FS-01). The binding's `roots` gives each of them a clean absolute path, and no other (FS-02), such as a folder under the instance's that `up` writes into the binding, as it gives a cli command's `values` ([Parallel instances](../guides/parallel-instances.md#give-each-instance-its-own-state)). `validate --binding` and `run` refuse a root inside the repository, the repository itself and a folder that holds it, compared as written and with links resolved, since the tested commit could plant there the files a step reads (exit 3, FS-02). Proctor gives the driver the repository; a binding that sets `drivers.<name>.repository` exits 3. A root must be a folder when the run starts, or the driver isn't ready, and isn't waited for.
+- `root` is written as the policy names it, and `path` is relative to the root, `/`-separated, without `..`, `.`, an empty name, a backslash or a control character; validation refuses another (exit 3, FS-03), reading each `${...}` as one name, and at run time a path that breaks these rules once values are inserted is ERROR `invalid_request`. A path can hold `${run.id}`, saved values, identity values, `${instance.name}` and `${instance.index}`, but not `${secret...}` or `${fill(N)}`. Without `path` a step reads the root itself.
+- When the driver becomes ready it resolves each root's real path once, which the report's `proof rooted_reads: proven` names; a driver started again must find the same. Every read walks from the file system's root to that path and then to the step's path one name at a time, checking that each name is a folder, not a symbolic link, and that the folder it opened is the one it checked. A path that is a symbolic link reads as `type: symlink`, with the link's text in `target`, and is never followed; a path through one (`a/b`, with `a` a link) is ERROR `unsupported_result`, since the driver can't tell what it is without following it, and a root, or a folder on its way, that became a link is ERROR `query_error` (FS-04). A pipe, socket or device reads as `type: other`.
+- The driver reads the content only of a regular file with one link. A file with more hard links (`links`) may share its content with a file outside the root, such as one of yours the tested program linked in, so `fs.read` of it is ERROR `unsupported_result` (FS-04), and `fs.tree` lists it without `sha256`. Hard links are counted on Unix only.
+- `fs.read` takes `format`: `text` (the default), `lines`, `json`, `yaml` or `dotenv`. Its fact has `root`, `path`, `exists` and, for a path that is there, `type`, `mode` (four octal digits, such as `0644`, for a file or folder) and `target` (for a link); a file also has `size`, `links`, the `sha256` of the whole file and its content under the format's name: `text` with `text_truncated`, `lines` (each line without its `\n`; a `\r` stays), `json`, `yaml`, or `dotenv`, an object of texts. A path that isn't there, or that names something inside a file, has `exists: false`. A claim on another format's field, such as `$.text` with `format: yaml`, could never pass and is refused (exit 3, FS-03).
+- `json` takes one JSON value with no repeated key. `yaml` takes one YAML document read by YAML 1.2's core schema, so `yes` and `2001-12-14` are texts and `0o17`, `0x1F` and `007` the numbers 15, 31 and 7, with no anchors, aliases, merge keys (`<<`), explicit tags or repeated keys, and no `.inf` or `.nan`, which JSON can't hold. `dotenv` takes lines of `NAME=value`, optionally after `export` and a space, with `#` comments and blank lines: a value is plain text, cut before a space followed by `#`, which starts a comment, `'single-quoted'` as written, or `"double-quoted"` with `\n`, `\t`, `\r`, `\"`, `\\` and `\$`, on one line, and `${...}` stays as written; a name set twice is refused. A file that doesn't parse that way, or isn't UTF-8, has `parse_error`, which says where and why, and no content, so every claim on its content fails, with the reason in the step's summary; `absent: [$.parse_error]` checks that it parses.
+- Content is read up to 1 MiB. Past that, `text` keeps the first 1 MiB with `text_truncated: true`, `lines` lists the lines that end before the cut, and `json`, `yaml` and `dotenv` aren't parsed; each sets `overflow` and `overflow_reason`. A claim on a cut text fails (HTTP-13), and on a cut `lines` only `any`, `present` and checks on a line that is there are judged. `size` and `sha256` always cover the whole file.
+- A value under a [sensitive name](../security-model.md#what-proctor-enforces) in `json`, `yaml` or `dotenv` is hidden and scrubbed from the run's output like any fact's ([Security model](../security-model.md#what-proctor-enforces)), so read a `.env` file with `format: dotenv`, not as text. The step's response excerpt holds the first 1 KiB of the file, except for `dotenv`, and its request excerpt the root's real path.
+- `fs.tree` takes `depth` (1 to 64; 1 lists the folder's own entries), `sha256` and `exclude`, at most 32 names, each skipped with all it holds wherever it appears, such as `.git`. Its fact has `root`, `path`, `exists`, `type`, `mode` and `target` as `fs.read`'s, and for a folder `entries`, sorted by path, and `count`. Each entry has `path` (relative to the step's `path`), `type`, `size` and `links` for a file, `mode` for a file or folder, `target` for a link, and with `sha256: true` the `sha256` of each file with one link. Past 10,000 entries, past 12 MiB of answer, or, without `depth`, below 64 levels, the listing stops with `overflow: true` and `overflow_reason`, and every claim on `$.entries` or `$.count` but `any` and `present` fails.
+- Both reads are verification steps, refused in setup (FIX-03), and need an expectation (EXE-03). They report `root/<root>` as their target, so they count as an act's state check through a relation, as above (INT-20). They read files, not the application, so an [invariant](../guides/specifications.md#environment-invariants) on them adds no app-log wait. The step's deadline bounds the read: hashing a large tree may need a longer step `timeout`. `proctor diff` lists a changed `roots` as `driver_policy_changed`.
+
+- `fs.tree` (`root`, `path`, `depth`, `sha256`, `exclude`; fact `root`, `path`, `exists`, `type`, `mode`, `target`, `entries`, `count`, `overflow`, `overflow_reason`) and `fs.read` (`root`, `path`, `format`; fact `root`, `path`, `exists`, `type`, `size`, `mode`, `links`, `target`, `sha256`, `format`, `text`, `text_truncated`, `lines`, `json`, `yaml`, `dotenv`, `parse_error`, `overflow`, `overflow_reason`). Policy `roots`, 1 to 16 names; binding `roots: { <name>: <absolute path> }` for each, and `repository`, which Proctor sets. See [File checks](#file-checks).

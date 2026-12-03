@@ -130,12 +130,18 @@ func (s *server) handle(line []byte) (Response, bool) {
 		if s.hello {
 			return invalid(id, CodeInvalidRequest, "hello was already received"), false
 		}
+		var v struct {
+			Protocol int `json:"protocol"`
+		}
+		if err := json.Unmarshal(params, &v); err == nil && v.Protocol != Version {
+			return invalid(id, CodeInvalidParams, versionRefusal, v.Protocol, Version), false
+		}
 		var p HelloParams
 		if err := decodeParams(params, &p); err != nil {
 			return invalid(id, CodeInvalidParams, "hello: %v", err), false
 		}
 		if p.Protocol != Version {
-			return invalid(id, CodeInvalidParams, "the core speaks protocol %d; this driver speaks protocol %d", p.Protocol, Version), false
+			return invalid(id, CodeInvalidParams, versionRefusal, p.Protocol, Version), false
 		}
 		r, err := s.d.Hello(ctx, p)
 		if err == nil {

@@ -16,6 +16,7 @@ vendors:
   yaml: { in: go.yaml.in/yaml/v3 }
   protocol: { in: github.com/bezmoradi/proctor/protocol }
   protocol-jsonpath: { in: github.com/bezmoradi/proctor/protocol/jsonpath }
+  protocol-refs: { in: github.com/bezmoradi/proctor/protocol/refs }
   protocol-schema: { in: github.com/bezmoradi/proctor/protocol/schema }
 
 components:
@@ -38,22 +39,22 @@ components:
 
 deps:
   expr:
-    canUse: [protocol-jsonpath]
+    canUse: [protocol-jsonpath, protocol-refs]
   strictyaml:
     canUse: [yaml]
   model:
     mayDependOn: [expr]
-    canUse: [yaml]
+    canUse: [protocol-refs, yaml]
   transcript:
     mayDependOn: [expr, model]
   applogs:
     mayDependOn: [expr, model, transcript]
   integrity:
     mayDependOn: [applogs, expr, gitrepo, model, strictyaml, transcript]
-    canUse: [protocol-schema, yaml]
+    canUse: [protocol-refs, protocol-schema, yaml]
   runner:
     mayDependOn: [applogs, expr, integrity, model, transcript]
-    canUse: [protocol, protocol-schema]
+    canUse: [protocol, protocol-refs, protocol-schema]
   protdiff:
     mayDependOn: [expr, gitrepo, integrity, model, strictyaml, transcript]
     canUse: [yaml]

@@ -1,0 +1,20 @@
+version: 2
+suite: alone
+scenarios:
+  - id: W-101
+    name: the other instance's sim holds only this scenario's session
+    steps:
+      - id: connect
+        do: app.connect
+        as: sock
+        with: { path: /v1/stream }
+        expect: { equal: { $.connected: true } }
+      - id: begin
+        do: app.messages
+        on: sock
+        eventually: { within: 5s, every: 100ms }
+        expect: { equal: { "$.messages[0].json.type": begin } }
+      - id: alone
+        do: stream.sessions
+        with: {}
+        expect: { equal: { $.count: 1, $.last_seq: 1, "$.sessions[0].open": true } }

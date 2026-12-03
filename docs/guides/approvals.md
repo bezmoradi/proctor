@@ -66,7 +66,7 @@ app_logs:
       - { name: time, pattern: '[0-9]{2}:[0-9]{2}:[0-9]{2}' }
 ```
 
-Each line is `<LEVEL> <msg> k=v…` with the listed fields in their order; `panic:` and `fatal error:` lines are `RUNTIME <line>` without their stack trace; lines that don't parse aren't shown and are counted in the last line, `unparsed lines: N`. Scrubbing is a transcript's (secrets and credentials, then `${run.id}`, saved values and identity values), plus `[redacted]` for a field or nested key with a sensitive name (`password`, `token`, `secret`, `api_key`, `authorization`, `cookie`), then the `scrub` rules. A received log looks like:
+Each line is `<LEVEL> <msg> k=v…` with the listed fields in their order; `panic:` and `fatal error:` lines are `RUNTIME <line>` without their stack trace; lines that don't parse aren't shown and are counted in the last line, `unparsed lines: N`. Scrubbing is a transcript's (secrets and credentials, then `${run.id}`, saved values and identity values), plus `[redacted]` for a field, or a key inside a field or an object message, with a sensitive name (one that holds `password`, `token`, `secret` or `api_key`; `authorization`, `proxy-authorization`, `cookie` or `set-cookie`; or a header [`redaction.headers`](../reference/configuration.md#configuration-keys) lists; feature `approved_logs.message_redacted` for the message), and for a field, a key inside one or the message at a path [`redaction.json_paths`](../reference/configuration.md#configuration-keys) lists, read in the log line, such as `$.user.email` or `$.msg` (feature `approved_logs.json_paths`), then the `scrub` rules. A received log looks like:
 
 ```text
 format: "proctor-log/1"
@@ -84,4 +84,4 @@ proctor logs normalize excerpt.log --field request_id=8f2c > excerpt.normalized.
 diff excerpt.normalized.log "$RECEIVED/users/RPT-001.log"
 ```
 
-and change the scenario until the only difference is the defect (or nothing, once it's fixed), then approve. `normalize` prints to stdout only and never writes a file. Proctor doesn't know production's secrets, so only the field list, the sensitive names and your scrub rules keep them out of its output: read it before you share it. Proctor never fetches production logs, and an approved log always comes from a test run.
+and change the scenario until the only difference is the defect (or nothing, once it's fixed), then approve. `normalize` prints to stdout only and never writes a file. Proctor doesn't know production's secrets, so only the field list, the sensitive names, `redaction.json_paths` and your scrub rules keep them out of its output: read it before you share it. Proctor never fetches production logs, and an approved log always comes from a test run.

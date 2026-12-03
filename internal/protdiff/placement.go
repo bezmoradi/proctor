@@ -67,6 +67,13 @@ func comparePlacement(bm, hm *model.Manifest, bc, hc *model.Config) ([]Weakening
 		case b.Place == "" && h.Place != "":
 			es = append(es, ExpectationChange{Scenario: "manifest", Step: b.ID, What: "place", From: "(none)", To: h.Place})
 		}
+		switch {
+		case b.Split == "" && h.Split != "":
+			ws = append(ws, Weakening{Scenario: "manifest", Step: b.ID, Kind: "split_enabled",
+				Detail: fmt.Sprintf("specification %s gained split: %s: its scenarios may now run on different instances, so one that relies on another of the file having run before it on the same environment may pass or fail differently", b.ID, h.Split)})
+		case b.Split != "" && h.Split != b.Split:
+			es = append(es, ExpectationChange{Scenario: "manifest", Step: b.ID, What: "split", From: b.Split, To: orNone(h.Split)})
+		}
 	}
 	return ws, es
 }

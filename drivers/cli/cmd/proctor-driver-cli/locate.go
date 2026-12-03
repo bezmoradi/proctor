@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol"
@@ -41,30 +42,30 @@ func (r *repository) resolve(c *command) (string, error) {
 	fi, err := os.Stat(p)
 	switch {
 	case err != nil:
-		return "", fmt.Errorf("program %s can't be run: %v", c.Program, pathProblem(err))
+		return "", fmt.Errorf("program %s can't be run: %v (%s)", c.Program, pathProblem(err), policyRule)
 	case !fi.Mode().IsRegular():
-		return "", fmt.Errorf("program %s (%s) isn't a regular file", c.Program, p)
+		return "", fmt.Errorf("program %s (%s) isn't a regular file (%s)", c.Program, p, policyRule)
 	case fi.Mode().Perm()&0o111 == 0:
-		return "", fmt.Errorf("program %s (%s) isn't executable", c.Program, p)
+		return "", fmt.Errorf("program %s (%s) isn't executable; the driver runs it directly, without a shell, so set its executable bit (chmod +x, with a #! line for a script) (%s)", c.Program, p, policyRule)
 	}
 	if c.Kind == protocol.KindObserve {
-		if err := r.checkObserved(p, "program "+c.Program); err != nil {
+		if err := r.checkObserved(p, "program "+c.Program, ""); err != nil {
 			return "", err
 		}
 	}
 	return p, nil
 }
 
-func (r *repository) checkObserved(p, what string) error {
+func (r *repository) checkObserved(p, what, hint string) error {
 	if rel, inside := r.inside(p); inside {
 		if link := r.linkOnPath(rel); link != "" {
-			return fmt.Errorf("%s: %s is a symbolic link inside the repository; an observe command's program and the files it reads must be reached without one (%s)", what, link, locationRule)
+			return fmt.Errorf("%s: %s is a symbolic link inside the repository; an observe command's program and the files it reads must be reached without one%s (%s)", what, link, hint, locationRule)
 		}
 		if !r.protected(rel) {
 			if !strings.HasSuffix(what, " "+rel) && !strings.HasSuffix(what, "("+rel+")") {
 				what += " (" + rel + ")"
 			}
-			return fmt.Errorf("%s is in the repository's unprotected tree, where a pull request could change what the check reports; keep it under %s/ or a protected_paths folder, or use a program outside the repository (%s)", what, r.protectedRoot, locationRule)
+			return fmt.Errorf("%s is in the repository's unprotected tree, where a pull request could change what the check reports; keep it under %s/ or a protected_paths folder, or use a program outside the repository%s (%s)", what, r.protectedRoot, hint, locationRule)
 		}
 	}
 	real, err := filepath.EvalSymlinks(p)
@@ -72,7 +73,7 @@ func (r *repository) checkObserved(p, what string) error {
 		return fmt.Errorf("%s can't be resolved: %v (%s)", what, pathProblem(err), locationRule)
 	}
 	if rel, inside := r.inside(real); inside && !r.protected(rel) {
-		return fmt.Errorf("%s resolves to %s, in the repository's unprotected tree, where a pull request could change what the check reports (%s)", what, rel, locationRule)
+		return fmt.Errorf("%s resolves to %s, in the repository's unprotected tree, where a pull request could change what the check reports%s (%s)", what, rel, hint, locationRule)
 	}
 	return nil
 }
@@ -120,14 +121,37 @@ func (r *repository) protected(rel string) bool {
 	return false
 }
 
-func (r *repository) workDir(dir string) (string, error) {
-	if dir == "" {
-		return r.root, nil
+func (r *repository) dirPath(dir string) (string, bool, error) {
+	switch {
+	case dir == "":
+		return r.root, false, nil
+	case strings.HasPrefix(dir, instanceDirRef):
+		return "", true, nil
+	case filepath.IsAbs(dir):
+		p := filepath.FromSlash(dir)
+		rel, inside := r.inside(p)
+		if !inside {
+			return p, true, nil
+		}
+		if link := r.linkOnPath(rel); link != "" {
+			return "", false, fmt.Errorf("%s is a symbolic link; a working folder in the repository must be reached without one", link)
+		}
+		return p, false, nil
 	}
 	if link := r.linkOnPath(dir); link != "" {
-		return "", fmt.Errorf("%s is a symbolic link; the working folder must be a folder in the repository", link)
+		return "", false, fmt.Errorf("%s is a symbolic link; the working folder must be a folder in the repository", link)
 	}
-	p := filepath.Join(r.root, filepath.FromSlash(dir))
+	return filepath.Join(r.root, filepath.FromSlash(dir)), false, nil
+}
+
+func (r *repository) workDir(dir string) (string, error) {
+	p, _, err := r.dirPath(dir)
+	switch {
+	case err != nil:
+		return "", err
+	case p == "":
+		return "", fmt.Errorf("%s holds %s, which Proctor fills in only when it runs the command", dir, instanceDirRef)
+	}
 	fi, err := os.Stat(p)
 	switch {
 	case err != nil:
@@ -138,13 +162,17 @@ func (r *repository) workDir(dir string) (string, error) {
 	return p, nil
 }
 
-func (r *repository) checkArgFiles(args []string, dir string) error {
-	wd, err := r.workDir(dir)
+func (r *repository) checkArgFiles(c *command, args []string) error {
+	wd, _, err := r.dirPath(c.Dir)
 	if err != nil {
 		return err
 	}
+	from := "the repository root"
+	if c.Dir != "" {
+		from = c.Dir + "/"
+	}
 	for i, a := range args {
-		if a == "" || strings.ContainsRune(a, 0) {
+		if a == "" || strings.ContainsRune(a, 0) || c.FileArgs != nil && !slices.Contains(*c.FileArgs, i+1) {
 			continue
 		}
 		p := a
@@ -155,18 +183,46 @@ func (r *repository) checkArgFiles(args []string, dir string) error {
 			}
 			p = value
 		}
-		if !filepath.IsAbs(p) {
-			p = filepath.Join(wd, filepath.FromSlash(p))
+		hint := ""
+		if c.FileArgs == nil {
+			hint = fmt.Sprintf(", or, if the program doesn't read argument %d as a path from %s, list in the command's file_args the positions of the arguments that do (file_args: [] when none does)", i+1, from)
 		}
-		fi, err := os.Stat(p)
-		if err != nil || !fi.Mode().IsRegular() {
-			continue
-		}
-		if err := r.checkObserved(p, fmt.Sprintf("argument %d (%s)", i+1, a)); err != nil {
+		if err := r.checkFile(wd, p, fmt.Sprintf("argument %d (%s)", i+1, a), hint); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (r *repository) checkEnvFiles(c *command, env map[string]string) error {
+	wd, _, err := r.dirPath(c.Dir)
+	if err != nil {
+		return err
+	}
+	for _, name := range sortedKeys(env) {
+		v := env[name]
+		if v == "" || strings.ContainsRune(v, 0) {
+			continue
+		}
+		if err := r.checkFile(wd, v, fmt.Sprintf("the step's env %s (%s)", name, v), ""); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *repository) checkFile(wd, p, what, hint string) error {
+	if !filepath.IsAbs(p) {
+		if wd == "" {
+			return nil
+		}
+		p = filepath.Join(wd, filepath.FromSlash(p))
+	}
+	fi, err := os.Stat(p)
+	if err != nil || !fi.Mode().IsRegular() {
+		return nil
+	}
+	return r.checkObserved(p, what, hint)
 }
 
 func pathProblem(err error) string {

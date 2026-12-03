@@ -201,6 +201,9 @@ func compareCoverage(repo Source, bt, ht map[string]gitrepo.Entry, b, h *model.C
 				}
 			}
 		}
+		if wm, hm := was.EffectiveMode(), now.EffectiveMode(); model.CoverageStrength(hm) < model.CoverageStrength(wm) {
+			weaken("set "+name, "coverage_mode_weakened", "mode %s instead of %s; %s", hm, wm, modeLoss(wm, hm))
+		}
 		before := map[string]bool{}
 		for _, e := range was.Except {
 			k, _ := exceptionKey(e)
@@ -214,6 +217,18 @@ func compareCoverage(repo Source, bt, ht map[string]gitrepo.Entry, b, h *model.C
 		}
 	}
 	return out, nil
+}
+
+func modeLoss(was, now string) string {
+	need := map[string]string{
+		model.CoverEachCombination: "a row for every combination",
+		model.CoverPairwise:        "a row for every pair of values from two columns",
+		model.CoverEachValue:       "a row for every value of each column",
+	}
+	if need[now] == "" {
+		return "the set's tables are no longer checked as before"
+	}
+	return fmt.Sprintf("the set's tables now need only %s, not %s", need[now], need[was])
 }
 
 func columnsText(c model.SetColumns) string {

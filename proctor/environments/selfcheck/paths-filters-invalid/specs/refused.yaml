@@ -1,0 +1,26 @@
+version: 2
+suite: refused
+scenarios:
+  - id: V-001
+    name: paths and matchers Proctor refuses
+    steps:
+      - id: star
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0, "$.stdout_json.c[*].state": up } }
+      - id: two-comparisons
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0, "$.stdout_json.c[?@.a=='x' && @.b=='y'].state": up } }
+      - id: absent-element
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, absent: ["$.stdout_json.c[?@.id=='x']"] }
+      - id: unsaved
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0, "$.stdout_json.c[?@.id=='${nope}'].state": up } }
+      - id: present-and-excludes
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, excludes: { $.stdout_json.s: x }, present: [$.stdout_json.s] }

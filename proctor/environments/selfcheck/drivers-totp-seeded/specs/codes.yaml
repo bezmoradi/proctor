@@ -1,0 +1,25 @@
+version: 2
+suite: codes
+scenarios:
+  - id: T-201
+    name: the seed the binding's used_until names gets no code of a period that starts before that time
+    steps:
+      - { id: seed, do: totp.code, with: { seed: "${secret.seeded}" } }
+
+  - id: T-202
+    name: the same secret in a URI with another period is held back too
+    steps:
+      - { id: uri, do: totp.code, with: { uri: "otpauth://totp/Example:alice?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&period=60" } }
+
+  - id: T-203
+    name: a URI a step saved during the run is not held back
+    steps:
+      - id: enrol
+        do: cli.run
+        with: { command: enrol }
+        expect: { equal: { $.exit_code: 0 }, matches: { $.stdout_text: "otpauth://totp/.+" } }
+        save: { uri: { from: $.stdout_text, secret: true } }
+      - id: code
+        do: totp.code
+        with: { uri: "${uri}" }
+        expect: { matches: { $.code: "^[0-9]{6}$" } }

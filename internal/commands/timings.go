@@ -81,7 +81,7 @@ func loadTimings(path, base string) (timings, error) {
 	case err != nil:
 		return timings{note: fmt.Sprintf("%s, as the durations of earlier runs in %s can't be read (%v); this run writes them again", stepWeights, cache, err)}, nil
 	}
-	return makeTimings(doc.Scenarios, "the earlier runs on this machine ("+cache+")"), nil
+	return makeTimings(doc.Scenarios, "the earlier runs of this checkout ("+cache+")"), nil
 }
 
 func readTimingsFile(path string) (timingsDoc, error) {

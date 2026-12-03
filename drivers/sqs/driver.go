@@ -21,6 +21,7 @@ import (
 	awssqs "github.com/aws/aws-sdk-go-v2/service/sqs"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
@@ -58,7 +59,6 @@ var (
 	aliasRE     = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 	queueNameRE = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 	regionRE    = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
-	refRE       = regexp.MustCompile(`\$\{([^}]*)\}`)
 )
 
 var stringMap = map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}}
@@ -408,13 +408,13 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		add("EXE-01", "$.do", "the sqs driver has no operation %q; it has %s, %s and %s", p.Op, OpSend, OpPeek, OpDepth)
 		return r, nil
 	}
-	r.Refs = refs(p.Args)
+	r.Refs = refs.NamesIn(p.Args)
 	m, _ := p.Args.(map[string]any)
 	if raw, ok := m["queue"]; ok {
 		alias, isText := raw.(string)
 		switch {
 		case !isText:
-		case strings.Contains(alias, "${"):
+		case refs.Has(alias):
 			add("SQS-01", "$.with.queue", "queue must name a queue alias from the driver's policy as plain text, not %q", alias)
 		case d.queues[alias] == nil:
 			add("SQS-01", "$.with.queue", "queue %q is not declared in the sqs driver's policy in proctor.yaml (declared: %s)", alias, strings.Join(d.aliases, ", "))
@@ -430,35 +430,6 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		}
 	}
 	return r, nil
-}
-
-func refs(v any) []string {
-	seen := map[string]bool{}
-	var walk func(any)
-	walk = func(v any) {
-		switch x := v.(type) {
-		case string:
-			for _, m := range refRE.FindAllStringSubmatch(x, -1) {
-				seen[m[1]] = true
-			}
-		case map[string]any:
-			for k, e := range x {
-				walk(k)
-				walk(e)
-			}
-		case []any:
-			for _, e := range x {
-				walk(e)
-			}
-		}
-	}
-	walk(v)
-	out := make([]string, 0, len(seen))
-	for k := range seen {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {

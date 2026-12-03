@@ -1,0 +1,3 @@
+version: 2
+specifications:
+  - { id: scope, path: specs/scope.yaml }

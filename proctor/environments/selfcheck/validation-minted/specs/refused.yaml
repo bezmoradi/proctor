@@ -1,0 +1,54 @@
+version: 2
+suite: refused
+scenarios:
+  - id: VM-001
+    name: a minted identity is used before its credential is saved, saved without secret, saved twice, and asked for a binding value
+    steps:
+      - id: too-early
+        do: api.request
+        identity: signed_in
+        with: { method: GET, path: /api/me }
+        expect: { equal: { $.status: 200, $.body.id: u-77 } }
+      - id: sign-in
+        do: api.request
+        identity: anonymous
+        with: { method: POST, path: /api/sessions, body: { email: "u-${run.id}@example.test" } }
+        expect: { equal: { $.status: 201, $.body.kind: user } }
+        no_state_check: the session it opens is what the next steps use
+        save:
+          session: { from: $.body.session, secret: true, credential_for: signed_in }
+          plain: { from: $.body.session, credential_for: alice }
+          again: { from: $.body.session, secret: true, credential_for: signed_in }
+      - id: profile
+        do: api.request
+        identity: signed_in
+        with: { method: GET, path: "/api/users/${signed_in.id}" }
+        expect: { equal: { $.status: 200, $.body.id: u-77 } }
+  - id: VM-002
+    name: a credential saved in one scenario isn't sent in another
+    steps:
+      - id: me
+        do: api.request
+        identity: signed_in
+        with: { method: GET, path: /api/me }
+        expect: { equal: { $.status: 200, $.body.id: u-77 } }
+tables:
+  - id: VM-T01
+    name: a credential saved in a table's setup would cross rows
+    setup:
+      - id: sign-in
+        do: api.request
+        identity: anonymous
+        with: { method: POST, path: /api/sessions, body: { email: "t-${run.id}@example.test" } }
+        expect: { equal: { $.status: 201, $.body.kind: user } }
+        save:
+          shared: { from: $.body.session, secret: true, credential_for: signed_in }
+    steps:
+      - id: me
+        do: api.request
+        identity: signed_in
+        with: { method: GET, path: "/api/me/${row.what}" }
+        expect: { equal: { $.status: 200, $.body.id: u-77 } }
+    columns: [case, what]
+    rows:
+      - [vm01, a]

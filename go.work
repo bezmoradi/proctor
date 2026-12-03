@@ -6,16 +6,22 @@ use (
 	./drivers/cli
 	./drivers/docker
 	./drivers/dynamodb
+	./drivers/fs
 	./drivers/http
+	./drivers/lambda
+	./drivers/mcp
 	./drivers/otel
 	./drivers/postgres
 	./drivers/redis
 	./drivers/ses
 	./drivers/sqs
 	./drivers/stub
+	./drivers/totp
 	./drivers/ws
+	./drivers/wsstub
 	./protocol
 	./simulators/http
+	./simulators/ws
 	./simulators/otel
 	./simulators/ses
 )

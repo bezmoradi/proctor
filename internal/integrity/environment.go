@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/refs"
 	"proctor/internal/model"
 )
 
@@ -56,14 +57,15 @@ func (r *Report) validateEnvironment(c *model.Config) {
 	tmpl := e.BindingTemplate()
 	sample := model.Instance{Index: 1, Name: "proctor-1", Dir: sampleInstDir}
 	got := sample.Text(tmpl)
+	onlyInstance, hasInstance := model.TemplateRefs(tmpl)
 	switch {
-	case strings.Contains(got, "${"):
+	case !onlyInstance:
 		r.add(Invalid, envRule, p, "environment.binding %q may hold only ${instance.dir}, ${instance.index} and ${instance.name}", tmpl)
 	case !filepath.IsAbs(got):
 		r.add(Invalid, envRule, p, "environment.binding %q must be an absolute path, such as %s, so it lies outside the repository", tmpl, model.DefaultInstanceBinding)
 	case filepath.Clean(got) != got:
 		r.add(Invalid, envRule, p, "environment.binding %q is not in clean form", tmpl)
-	case !strings.Contains(tmpl, "${"+model.InstanceDirRef+"}") && !model.HasInstanceRef(tmpl):
+	case !hasInstance:
 		r.add(Invalid, envRule, p, "environment.binding %q holds no ${instance.dir}, ${instance.index} or ${instance.name}, so every instance would write the same file", tmpl)
 	}
 	if e.Instances != nil && (e.Instances.Max < 1 || e.Instances.Max > model.MaxInstances) {
@@ -94,6 +96,16 @@ func (r *Report) checkInstanceScopes(c *model.Config) {
 			}
 		}
 	}
+}
+
+func onlyInstanceValues(value string) bool {
+	names, err := refs.Names(value)
+	for _, n := range names {
+		if n != model.InstanceNameRef && n != model.InstanceIndexRef {
+			return false
+		}
+	}
+	return err == nil
 }
 
 type scopeEntry struct{ label, value string }
@@ -141,7 +153,7 @@ func (r *Report) checkScopeFilters(c *model.Config) {
 		labels, _ := with["labels"].(map[string]any)
 		for _, key := range sortedKeys(labels) {
 			value, isText := labels[key].(string)
-			if !isText || strings.Contains(strings.NewReplacer("${"+model.InstanceNameRef+"}", "", "${"+model.InstanceIndexRef+"}", "").Replace(value), "${") {
+			if !isText || !onlyInstanceValues(value) {
 				continue
 			}
 			if !neverMatches(scope, key, value, samples) {
@@ -159,9 +171,9 @@ func (r *Report) checkScopeFilters(c *model.Config) {
 	}
 	for _, sf := range r.Specs {
 		for _, sc := range sf.Spec.Scenarios {
-			for _, part := range [][]model.Step{sc.Setup, sc.Steps, sc.Cleanup} {
+			for k, part := range [][]model.Step{sc.Setup, sc.Steps, sc.Cleanup, sc.Teardown} {
 				for _, st := range part {
-					check(sf.Path, fmt.Sprintf("scenario %s step %s", sc.ID, st.ID), st)
+					check(sf.Path, stepIn(scenarioWhere(&sc), st.ID, k == 1 && rowStep(&sc)), st)
 				}
 			}
 		}
@@ -228,6 +240,15 @@ func (r *Report) validatePlacement(man *model.Manifest, manifestPath string) {
 			phase = max(phase, 2)
 		default:
 			r.add(Invalid, envManifest, manifestPath, "%s: place %q isn't %s or %s", where, e.Place, model.PlaceFirst, model.PlaceLast)
+		}
+		switch {
+		case e.Split == "":
+		case e.Split != model.SplitScenarios:
+			r.add(Invalid, envManifest, manifestPath, "%s: split %q isn't %s, its one value, which lets the file's scenarios run on different instances, each table whole with the tables that share its setup", where, e.Split, model.SplitScenarios)
+		case e.Place != "":
+			r.add(Invalid, envManifest, manifestPath, "%s: has both split and place; a placed file runs whole on every instance, so it can't be split among them", where)
+		case e.Group != "":
+			r.add(Invalid, envManifest, manifestPath, "%s: has both split and group; a group's files run together on one instance, in manifest order, so a file in a group can't be split among instances", where)
 		}
 		if e.Group == "" {
 			continue

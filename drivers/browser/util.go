@@ -14,10 +14,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
 var (
-	refRE    = regexp.MustCompile(`\$\{([^}]*)\}`)
 	fillRE   = regexp.MustCompile(`^fill\(([1-9][0-9]{0,7})\)$`)
 	secretRE = regexp.MustCompile(`^secret\.[A-Za-z_][A-Za-z0-9_]*$`)
 	nameRE   = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
@@ -195,9 +195,7 @@ func refNames(v any) []string {
 	walk = func(v any) {
 		switch x := v.(type) {
 		case string:
-			for _, m := range refRE.FindAllStringSubmatch(x, -1) {
-				out = append(out, m[1])
-			}
+			out = append(out, refs.NamesIn(x)...)
 		case map[string]any:
 			for _, k := range sortedKeys(x) {
 				walk(k)

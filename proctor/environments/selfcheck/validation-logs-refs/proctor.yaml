@@ -1,0 +1,20 @@
+version: 2
+project: validation-logs-refs
+manifest: manifest.yaml
+secrets: [api]
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        order:
+          program: sh
+          args: [-c, 'printf 4711']
+          kind: observe
+          targets: [orders]
+        place:
+          program: sh
+          args: [-c, 'printf placed']
+          kind: act
+          targets: [orders]
+app_logs: {}

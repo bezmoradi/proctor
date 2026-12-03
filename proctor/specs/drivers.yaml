@@ -2,7 +2,7 @@ version: 2
 suite: drivers
 scenarios:
   - id: DRV-001
-    name: validate sees the http driver describe a POST and a DELETE as acts, a fixed DELETE and a declared destructive POST as destructive, a 401 read as no state check and a declared POST read as a read, and refuses an unused policy entry
+    name: validate sees the http driver describe a POST and a DELETE as acts, a fixed DELETE and a declared destructive POST as destructive, a 401 read as no state check and a declared POST read as a read, and refuses an expect path and a save path naming a header with capital letters (HTTP-08), each with the whole path to write instead, and an unused policy entry
     steps:
       - id: validate
         do: cli.run
@@ -10,8 +10,15 @@ scenarios:
         timeout: 60s
         expect:
           equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "\nINVALID   HTTP-08 proctor/environments/selfcheck/drivers-refusals/specs/refusals.yaml: scenario H-006 steps[0] (located): $.expect: $.header_lists.Content-Type[0] names header \"Content-Type\" with capital letters; the driver reports header names in lower case, so write $.header_lists.content-type[0]\nINVALID   HTTP-08 proctor/environments/selfcheck/drivers-refusals/specs/refusals.yaml: scenario H-006 steps[0] (located): $.save.loc: $.headers.Location[0] names header \"Location\" with capital letters; the driver reports header names in lower case, so write $.headers.location[0]\n" }
           matches:
             $.stdout_text: "(?s).*EXE-07 +[^\\n]*scenario H-001 step create acts, but no later step of the scenario checks the state it changed.*EXE-07 +[^\\n]*scenario H-002 step create acts, but no later step of the scenario checks the state it changed[^\\n]*not counted: step refused expects an outcome its driver doesn't count as reading state.*EXE-09 +[^\\n]*scenario H-003 step delete acts destructively on a fixed target \\(http\\.request /api/things/fixed\\).*EXE-09 +[^\\n]*scenario H-004 step remove acts destructively on a fixed target \\(http\\.request /api/remove \\{\"id\":\"fixed\"\\}\\).*EXE-07 +[^\\n]*scenario H-005 step search: no_state_check is only for steps that act.*HTTP-12 +[^\\n]*proctor/environments/selfcheck/drivers-refusals/proctor\\.yaml: drivers\\.http\\.policy: destructive POST /api/unused: no step of the listed specifications uses this entry.*"
+      - id: features
+        do: cli.run
+        with: { command: features }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_truncated: false }
+          matches: { $.stdout_text: "(?ms).*^http08\\.full_path$.*" }
 
   - id: DRV-002
     name: validate sees the cli driver refuse a step without an exit code, an observe that asserts only it, an observe in setup, a secret in an argument and an unused command, and describe a destructive act on a fixed target
@@ -71,7 +78,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 3 }
           matches:
-            $.stdout_text: "(?s).*OTEL-01 +[^\\n]*scenario O-001 steps\\[0\\] \\(by-service\\): \\$\\.with: otel\\.logs reads every record the receiver holds.*OTEL-01 +[^\\n]*scenario O-001 steps\\[1\\] \\(by-identity\\): \\$\\.with: otel\\.spans reads every record the receiver holds.*REDIS-03 +[^\\n]*scenario R-001 steps\\[0\\] \\(outside\\): \\$\\.with\\.key: key \"\\*\\$\\{run\\.id\\}\" isn't inside the policy's key patterns.*REDIS-02 +[^\\n]*scenario R-001 steps\\[1\\] \\(unscoped\\): \\$\\.with\\.match: redis\\.keys lists every key that matches.*REDIS-03 +[^\\n]*proctor/environments/selfcheck/drivers-refusals/proctor\\.yaml: drivers\\.redis\\.policy: keys: unused:\\*: no step of the listed specifications uses this entry.*"
+            $.stdout_text: "(?s).*OTEL-01 +[^\\n]*scenario O-001 steps\\[0\\] \\(by-service\\): \\$\\.with: otel\\.logs reads every record the receiver holds.*OTEL-01 +[^\\n]*scenario O-001 steps\\[1\\] \\(by-identity\\): \\$\\.with: otel\\.spans reads every record the receiver holds.*REDIS-03 +[^\\n]*scenario R-001 steps\\[0\\] \\(outside\\): \\$\\.with\\.key: key \"\\*\\$\\{run\\.id\\}\" isn't inside the policy's key patterns.*REDIS-02 +[^\\n]*scenario R-001 steps\\[1\\] \\(unscoped\\): \\$\\.with\\.match: redis\\.keys lists every key that matches.*REDIS-03 +[^\\n]*scenario R-001 steps\\[2\\] \\(outside-channel\\): \\$\\.with\\.channels\\[0\\]: channel \"payments\\.\\$\\{run\\.id\\}\" isn't inside the policy's channel patterns.*REDIS-03 +[^\\n]*proctor/environments/selfcheck/drivers-refusals/proctor\\.yaml: drivers\\.redis\\.policy: channels: orders\\.\\*: no step of the listed specifications uses this entry.*REDIS-03 +[^\\n]*proctor/environments/selfcheck/drivers-refusals/proctor\\.yaml: drivers\\.redis\\.policy: keys: unused:\\*: no step of the listed specifications uses this entry.*"
       - id: writes
         do: cli.run
         with: { command: drivers-validate-refusals }
@@ -113,7 +120,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 3 }
           matches:
-            $.stdout_text: "(?s).*INVALID   driver docker: configure was refused: invalid_request: policy: scope\\[0\\]: value \"p-\\$\\{run\\.id\\}\" can't hold \\$\\{\\.\\.\\.\\}; the scope is fixed in proctor\\.yaml \\(DKR-01\\)\\n.*INVALID   driver http: configure was refused: invalid_request: policy: reads\\[0\\]: method \"DELETE\": only POST requests can be declared reads[^\\n]*; policy: destructive\\[0\\]: POST /api/remove is also in reads; a request can't both observe and destroy \\(HTTP-11\\)\\n.*INVALID   driver sqs: configure was refused: invalid_request: policy: peek_hold\\[0\\]: queue jobs \\(jobs\\.fifo\\) is a FIFO queue[^\\n]*\\(SQS-03\\)\\n.*INVALID   driver web: configure was refused: invalid_request: policy: origins\\[1\\] \"https://cdn\\.example\\.com\" is listed twice \\(BROWSER-06\\)\\n.*"
+            $.stdout_text: "(?s).*INVALID   driver docker: configure was refused: invalid_request: policy: scope\\[0\\]: value \"p-\\*\" can't hold \\*; the scope matches exact values only \\(DKR-01\\)\\n.*INVALID   driver http: configure was refused: invalid_request: policy: reads\\[0\\]: method \"DELETE\": only POST requests can be declared reads[^\\n]*; policy: destructive\\[0\\]: POST /api/remove is also in reads; a request can't both observe and destroy \\(HTTP-11\\)\\n.*INVALID   driver sqs: configure was refused: invalid_request: policy: peek_hold\\[0\\]: queue jobs \\(jobs\\.fifo\\) is a FIFO queue[^\\n]*\\(SQS-03\\)\\n.*INVALID   driver web: configure was refused: invalid_request: policy: origins\\[1\\] \"https://cdn\\.example\\.com\" is listed twice \\(BROWSER-06\\)\\n.*"
 
   - id: DRV-009
     name: run refuses an observe command whose program, bare argument or file after = in an option is in the unprotected tree, and accepts a flag and a protected file (CLI-04)
@@ -184,3 +191,200 @@ scenarios:
             "$.stdout_json.scenarios[3].steps[5].message": "command cat: argument 1 (--file=scripts/build.sh) (scripts/build.sh) is in the repository's unprotected tree"
           matches: { "$.stdout_json.scenarios[5].steps[0].duration_ms": "^([0-9]{1,3}|[1-3][0-9]{3})(\\.[0-9]+)?$" }
           length: { $.stdout_json.scenarios: 6 }
+
+  - id: DRV-011
+    name: the totp driver computes in setup and steps without an expectation, waits for a later time step for a second code of the same secret, holds back only the secret the binding's used_until names and not a URI a step saved, fails at once when that step starts after the deadline, and refuses a bad seed or URI, a secret in another argument, a wait, a compute step in cleanup and a used_until without its secret
+    steps:
+      - id: run
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/drivers-totp/proctor.yaml, --binding, proctor/environments/selfcheck/drivers-totp/environments/local.yaml, --json]
+        timeout: 30s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: error
+            "$.stdout_json.scenarios[0].id": T-001
+            "$.stdout_json.scenarios[0].result": PASS
+            "$.stdout_json.scenarios[0].steps[0].phase": setup
+            "$.stdout_json.scenarios[0].steps[1].assertions[0].actual": "[redacted]"
+            "$.stdout_json.scenarios[1].id": T-002
+            "$.stdout_json.scenarios[1].result": PASS
+            "$.stdout_json.scenarios[2].id": T-003
+            "$.stdout_json.scenarios[2].steps[0].result": PASS
+            "$.stdout_json.scenarios[2].steps[1].result": ERROR
+            "$.stdout_json.scenarios[2].steps[1].cause": timeout
+          matches:
+            "$.stdout_json.scenarios[2].steps[1].message": "^TOTP-02: the next unused code for this secret is for the time step that starts in .*, after this step's deadline in .*such as timeout: 3605s, and raise time_limits.max_call in proctor.yaml to it if that is lower \\(60s unless it is set\\)$"
+      - id: seeded
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/drivers-totp-seeded/proctor.yaml, --binding, proctor/environments/selfcheck/drivers-totp-seeded/environments/local.yaml, --env-file, proctor/environments/selfcheck/drivers-totp-seeded/environments/vars.env, --json]
+        timeout: 30s
+        expect:
+          equal:
+            $.exit_code: 2
+            "$.stdout_json.scenarios[0].id": T-201
+            "$.stdout_json.scenarios[0].steps[0].cause": timeout
+            "$.stdout_json.scenarios[1].id": T-202
+            "$.stdout_json.scenarios[1].steps[0].cause": timeout
+            "$.stdout_json.scenarios[2].id": T-203
+            "$.stdout_json.scenarios[2].result": PASS
+          matches:
+            "$.stdout_json.scenarios[0].steps[0].message": "^TOTP-02: the next unused code for this secret is for the time step that starts in .*, and the binding's used_until\\.seeded says the environment's scripts used codes until 2100-01-01T00:00:00Z; that time is later than now, so set used_until\\.seeded to when the scripts last used a code; give the step a timeout of at least 35s .*$"
+            "$.stdout_json.scenarios[1].steps[0].message": "^TOTP-02: .*the binding's used_until\\.seeded says .*such as timeout: 65s, .*$"
+      - id: seeded-refusals
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/drivers-totp-seeded/proctor.yaml, --binding, proctor/environments/selfcheck/drivers-totp-seeded/environments/invalid.yaml, --env-file, proctor/environments/selfcheck/drivers-totp-seeded/environments/vars.env]
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "INVALID   driver totp: configure was refused: invalid_request: connection: seeded_env gives a shared secret that used_until doesn't name; the driver takes a secret from the binding only to know until when the environment's scripts used its codes, so add used_until.seeded, a Unix time, or leave seeded_env out; used_until.unnamed names no secret; give unnamed_env, the environment variable that holds the shared secret whose codes the environment's scripts used\n" }
+      - id: refusals
+        do: cli.run
+        with:
+          command: commands-validate
+          args: [-c, proctor/environments/selfcheck/drivers-totp-invalid/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 3 }
+          matches:
+            $.stdout_text: "(?s)^PROCTOR VALIDATE .*\nINVALID   TOTP-01 proctor/environments/selfcheck/drivers-totp-invalid/specs/codes.yaml: scenario T-101 steps\\[0\\] \\(not-base32\\): \\$\\.with\\.seed: seed isn't base32 \\(RFC 4648: [^\n]*\nINVALID   TOTP-01 [^\n]* steps\\[1\\] \\(hotp\\): \\$\\.with\\.uri: uri is an otpauth://hotp/ URI, whose codes count requests, not time; the totp driver computes only time-based codes \\(otpauth://totp/\\)\n.*\nINVALID   AUTH-07 [^\n]* steps\\[2\\] \\(secret-elsewhere\\): with\\.label: \\$\\{secret\\.seed\\} can't be sent here: totp\\.code takes a secret only in with\\.seed, with\\.uri\nINVALID   TIME-11 [^\n]* steps\\[3\\] \\(waits\\): eventually, consistently and never are only for steps that observe; this step computes [^\n]*\nINVALID   EXE-14  [^\n]* cleanup\\[0\\] \\(in-cleanup\\): this step computes a value, which only a later step can use, and cleanup can't save one[^\n]*\n\nRESULT: INVALID \\(exit 3, local, non-authoritative\\)\n$"
+
+  - id: DRV-012
+    name: the lambda driver refuses a Function URL call on a function without one, an unknown function, a bad path, header or body, a url step without a status, a timeout above the function's, a bad policy, and an endpoint at AWS or any host that isn't local
+    steps:
+      - id: steps
+        do: cli.run
+        with:
+          command: commands-validate
+          args: [-c, proctor/environments/selfcheck/drivers-lambda-invalid/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 3 }
+          matches:
+            $.stdout_text: "(?s)^.*\nINVALID   LAMBDA-02 proctor/environments/selfcheck/drivers-lambda-invalid/specs/steps.yaml: scenario L-101 steps\\[0\\] \\(no-url\\): \\$\\.with\\.function: function job has no Function URL in the policy[^\n]*\nINVALID   LAMBDA-03 [^\n]*\\(unknown\\): [^\n]*function \"ghost\" isn't an alias in the lambda driver's policy[^\n]*\nINVALID   LAMBDA-01 [^\n]*\\(bad-request\\): \\$\\.with\\.path: [^\n]* has a \\. or \\.\\. segment[^\n]*\nINVALID   LAMBDA-01 [^\n]*header name \"X-Trace\" must be written in lower case[^\n]*\nINVALID   LAMBDA-01 [^\n]*headers sets authorization, which the step's identity \"alice\" also sets[^\n]*\nINVALID   LAMBDA-01 [^\n]*: a GET sends no body[^\n]*\nINVALID   EXE-03  [^\n]*\\(no-status\\): [^\n]* is required: a lambda\\.url step checks the status[^\n]*\nINVALID   TIME-13 [^\n]*\\(slow\\): timeout is 9s, longer than function api's timeout of 5s plus 2s for its answer \\(7s\\)[^\n]*\n\nRESULT: INVALID \\(exit 3, local, non-authoritative\\)\n$"
+      - id: endpoints
+        do: cli.run
+        with:
+          command: commands-validate
+          args: [-c, proctor/environments/selfcheck/drivers-lambda-invalid/proctor.yaml, --binding, proctor/environments/selfcheck/drivers-lambda-invalid/environments/aws.yaml]
+        expect:
+          equal: { $.exit_code: 3 }
+          matches:
+            $.stdout_text: "(?s)^.*\nINVALID   driver lambda: configure was refused: invalid_request: connection: functions\\.api\\.endpoint \"https://lambda\\.us-east-1\\.amazonaws\\.com\" is an AWS address; the lambda driver invokes only functions that run locally under the Lambda Runtime Interface Emulator, never AWS itself[^\n]*; connection: functions\\.job\\.endpoint \"http://example\\.com:9000\" names a host that isn't local[^\n]* \\(LAMBDA-05\\)\n.*RESULT: INVALID \\(exit 3, local, non-authoritative\\)\n$"
+      - id: policy
+        do: cli.run
+        with:
+          command: commands-validate
+          args: [-c, proctor/environments/selfcheck/drivers-lambda-policy/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 3 }
+          matches:
+            $.stdout_text: "(?s)^.*\nINVALID   driver lambda: configure was refused: invalid_request: policy: functions\\.api\\.shows\\[0\\] names the function itself[^\n]*; policy: functions\\.api\\.shows\\[1\\] \"ghost\" isn't a function the policy names \\(it names api\\); policy: functions\\.api\\.shows needs url: true[^\n]*; policy: functions\\.api\\.timeout must be a whole number of seconds from 1s to 15m[^\n]*not 2\\.5s \\(LAMBDA-04\\)\n.*RESULT: INVALID \\(exit 3, local, non-authoritative\\)\n$"
+
+  - id: DRV-013
+    name: the mcp driver refuses a bad connect, an undeclared tool or method, a tool call that doesn't expect its outcome, a method it sends itself, a secret outside the arguments that take one, a header path its fact can't hold, an unused policy entry, a bad policy and a bad binding, and its tool calls get EXE-07, EXE-09 and FIX-05
+    steps:
+      - id: steps
+        do: cli.run
+        with:
+          command: commands-validate
+          args: [-c, proctor/environments/selfcheck/drivers-mcp-invalid/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 3 }
+          matches:
+            $.stdout_text: "(?s)^PROCTOR VALIDATE .*\nINVALID   MCP-01  [^\n]*\\(connect\\): \\$\\.with\\.path: [^\n]*\nINVALID   MCP-01  [^\n]*\nINVALID   MCP-01  [^\n]*\nINVALID   MCP-02  [^\n]*\\(undeclared\\)[^\n]*\nINVALID   MCP-02  [^\n]*\\(templated\\)[^\n]*\nINVALID   EXE-03  [^\n]*\\(no-outcome\\)[^\n]*\nINVALID   MCP-01  [^\n]*\\(own-method\\)[^\n]*\nINVALID   MCP-02  [^\n]*\\(custom\\)[^\n]*\nINVALID   AUTH-07 [^\n]*\\(secret-name\\)[^\n]*\nINVALID   MCP-05  [^\n]*\\(header-names\\): \\$\\.expect: [^\n]*with capital letters[^\n]*so write \\$\\.headers\\.www-authenticate\\[0\\]\nINVALID   MCP-05  [^\n]*\\(header-names\\): \\$\\.save\\.sid: [^\n]*\"mcp-session-id\", which the fact never holds[^\n]*claim \\$\\.session instead[^\n]*\nINVALID   EXE-07  [^\n]*M-101 step unchecked acts[^\n]*that reads notes,[^\n]*\nINVALID   FIX-05  [^\n]*M-102 step add [^\n]*\nINVALID   EXE-09  [^\n]*M-102 step delete [^\n]*\nINVALID   MCP-02  [^\n]*drivers-mcp-invalid/proctor\\.yaml: drivers\\.mcp\\.policy: tools: unused: [^\n]*\n\nRESULT: INVALID \\(exit 3, local, non-authoritative\\)\n$"
+      - id: messages
+        do: cli.run
+        with:
+          command: commands-validate
+          args: [-c, proctor/environments/selfcheck/drivers-mcp-invalid/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 3 }
+          matches:
+            $.stdout_text: "(?s)^.*\\$\\.with\\.path: path \"mcp\" must start with /\n.*protocol_version \"latest\" isn't a protocol version; MCP names each as a date.*headers can't set Authorization: the step's identity sets it\n.*tool \"drop_tables\" isn't declared in the mcp driver's policy \\(it declares add_note, delete_note, list_notes, unused, \\{\\}_echo\\); only declared tools are called\n.*_search\", \"\\{\\}_search\" with each .* written as \\{\\}, isn't declared.*expect\\.equal\\[\"\\$\\.is_error\"\\] is required.*mcp\\.request can't send tools/call: a tool is called with mcp\\.call_tool.*method admin/reset isn't a read the driver knows.*can't be sent here: mcp\\.read_resource takes a secret in no argument.*step add sends \"groceries\" and step listed expects it.*step delete acts destructively on a fixed target \\(mcp\\.call_tool notes\\).*$"
+      - id: binding
+        do: cli.run
+        with:
+          command: commands-validate
+          args: [-c, proctor/environments/selfcheck/drivers-mcp-invalid/proctor.yaml, --binding, proctor/environments/selfcheck/drivers-mcp-invalid/environments/remote.yaml]
+        expect:
+          equal: { $.exit_code: 3 }
+          matches:
+            $.stdout_text: "(?s)^.*\nINVALID   driver mcp: configure was refused: invalid_request: connection: base_url \"ftp://127\\.0\\.0\\.1:18601/mcp\" must start with http:// or https://[^\n]*; connection: ca_bundle ca\\.pem must be an absolute path \\(MCP-04\\)\n.*RESULT: INVALID \\(exit 3, local, non-authoritative\\)\n$"
+      - id: policy
+        do: cli.run
+        with:
+          command: commands-validate
+          args: [-c, proctor/environments/selfcheck/drivers-mcp-policy/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 3 }
+          matches:
+            $.stdout_text: "(?s)^.*\nINVALID   driver mcp: configure was refused: invalid_request: policy: tools\\.add_note acts, so it needs targets[^\n]*; policy: tools\\.list_notes is destructive but observes[^\n]*; policy: tool name \"search notes\" holds a space or a control character; policy: methods\\.admin/reset\\.targets names \"state\" twice; policy: methods\\.prompts/get is a read the driver knows already[^\n]*; policy: methods\\.tools/call can't be declared[^\n]* \\(MCP-03\\)\n.*RESULT: INVALID \\(exit 3, local, non-authoritative\\)\n$"
+      - id: features
+        do: cli.run
+        with: { command: features }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_truncated: false }
+          matches: { $.stdout_text: "(?ms).*^mcp05\\.full_path$.*" }
+  - id: DRV-014
+    name: proctor-sim-ws on two instances sends a route's frames, answers a matching message and closes with its code, records what the client sent and a client's close during a delayed reply, takes a scenario's script and refusal, keeps each instance's sessions apart and refuses a bad route file; a known secret the client sends it fails the read in that scenario only; the ws driver connects over wss with ca_bundle; the stub driver names the WebSocket sim; validate refuses wrong wsstub steps
+    steps:
+      - id: run
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/drivers-ws/proctor.yaml, --instances, "2", --json]
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: failed
+            $.stdout_json.summary.scenarios: 10
+            $.stdout_json.summary.passed: 9
+            $.stdout_json.summary.failed: 1
+            "$.stdout_json.scenarios[0].id": W-001
+            "$.stdout_json.scenarios[3].id": W-004
+            "$.stdout_json.scenarios[4].id": W-005
+            "$.stdout_json.scenarios[4].result": PASS
+            "$.stdout_json.scenarios[5].id": W-006
+            "$.stdout_json.scenarios[5].result": PASS
+            "$.stdout_json.scenarios[6].id": W-007
+            "$.stdout_json.scenarios[6].steps[5].result": FAIL
+            "$.stdout_json.scenarios[6].steps[5].reason": secret_sent_to_fake
+            "$.stdout_json.scenarios[6].steps[5].assertions[0].target": "$.sessions[1].messages[0].json.grant"
+            "$.stdout_json.scenarios[6].steps[5].assertions[0].actual": "[redacted]"
+            "$.stdout_json.scenarios[7].id": W-008
+            "$.stdout_json.scenarios[7].result": PASS
+            "$.stdout_json.scenarios[8].id": W-009
+            "$.stdout_json.scenarios[8].result": PASS
+            "$.stdout_json.scenarios[9].id": W-101
+            "$.stdout_json.scenarios[9].instance": 2
+            "$.stdout_json.instances.runs[0].specifications": [stream]
+            "$.stdout_json.instances.runs[1].specifications": [alone]
+          length: { $.stdout_json.instances.runs: 2, "$.stdout_json.scenarios[6].steps[5].assertions": 1 }
+          contains:
+            "$.stdout_json.scenarios[6].steps[5].message": "the secret saved as \"grant\" is in what the application sent to stream, the fake of a service it calls, at $.sessions[1].messages[0].json.grant (shown as [redacted])"
+      - id: stub-on-ws-sim
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/drivers-ws-stub/proctor.yaml, --json]
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            "$.stdout_json.scenarios[0].reason": environment_not_ready
+          contains:
+            $.stdout_json.readiness: "driver payments: GET /__proctor/routes answered as proctor-sim-ws, the WebSocket sim, and the stub driver reads proctor-sim-http; read proctor-sim-ws with a driver declared as official: wsstub"
+      - id: refusals
+        do: cli.run
+        with:
+          command: commands-validate
+          args: [-c, proctor/environments/selfcheck/drivers-ws-invalid/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 3 }
+          matches:
+            $.stdout_text: "(?s)^.*\nINVALID   FIX-03  [^\n]*\\(in-setup\\): \\$\\.do: reading the sim's session log is a verification step[^\n]*\nINVALID   WSSTUB-01 [^\n]*\\(two-kinds\\): \\$\\.with\\.on_open\\[0\\]: a frame needs exactly one of json, text and binary\nINVALID   WSSTUB-01 [^\n]*\\(refuse-and-open\\): \\$\\.with: a refused handshake opens no connection, so refuse can't come with on_open\nINVALID   WSSTUB-01 [^\n]*\\(copy-outside-json-rule\\): [^\n]*copies from the message a rule matched, so only a reply of a rule with match\\.json can hold it\nINVALID   WSSTUB-01 [^\n]*\\(reserved-close\\): \\$\\.with\\.route: route takes a route id from the route file, not a reference[^\n]*\nINVALID   WSSTUB-01 [^\n]*\\(reserved-close\\): \\$\\.with\\.close\\.code: a close code must be 1000 to 1014 \\(but not 1004, 1005 or 1006\\) or 3000 to 4999, not 1006\n.*RESULT: INVALID \\(exit 3, local, non-authoritative\\)\n$"

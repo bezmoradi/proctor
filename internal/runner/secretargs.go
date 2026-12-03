@@ -1,0 +1,85 @@
+package runner
+
+import (
+	"fmt"
+	"strings"
+
+	"proctor/internal/expr"
+	"proctor/internal/model"
+
+	"github.com/bezmoradi/proctor/protocol/refs"
+)
+
+func secretArgProblems(do string, with any, allowed []string, repository bool, said []model.Problem) []model.Problem {
+	var out []model.Problem
+	reported := map[string]bool{}
+	driverSaid := func(at, name string) bool {
+		full := "$.with" + strings.TrimPrefix(at, "$")
+		for _, p := range said {
+			covers := p.Path == "" || p.Path == "$.with" || full == p.Path || strings.HasPrefix(full, p.Path+".") || strings.HasPrefix(full, p.Path+"[")
+			if covers && strings.Contains(p.Message, "${"+name+"}") {
+				return true
+			}
+		}
+		return false
+	}
+	refuse := func(at, name, why string) {
+		if reported[at+"\x00"+name] || driverSaid(at, name) {
+			return
+		}
+		reported[at+"\x00"+name] = true
+		out = append(out, model.Problem{Rule: "AUTH-07", Path: "with" + strings.TrimPrefix(at, "$"), Message: fmt.Sprintf("${%s} can't be sent here: %s", name, why)})
+	}
+	where := func() string {
+		if len(allowed) == 0 {
+			if repository {
+				return fmt.Sprintf("%s takes a secret in no argument; its driver marks the arguments that take one in secret_args, or reads a secret from the binding's drivers.<name>.<key>_env", do)
+			}
+			return fmt.Sprintf("%s takes a secret in no argument; a declared secret may stand in an http request's headers or body, a ws handshake's headers or a sent frame, a browser.fill value, a totp.code seed or uri, a lambda.invoke event, a lambda.url's headers or body, an mcp.connect's headers, an mcp.call_tool's arguments, or an mcp.request's params", do)
+		}
+		shown := make([]string, len(allowed))
+		for i, a := range allowed {
+			shown[i] = "with" + strings.TrimPrefix(a, "$")
+		}
+		return fmt.Sprintf("%s takes a secret only in %s", do, strings.Join(shown, ", "))
+	}
+	covered := func(at string) bool {
+		for _, a := range allowed {
+			if at == a || strings.HasPrefix(at, a+".") || strings.HasPrefix(at, a+"[") {
+				return true
+			}
+		}
+		return false
+	}
+	text := func(at, s string, key bool) {
+		names, _ := refs.Names(s)
+		for _, n := range names {
+			switch {
+			case !expr.IsSecret(n):
+			case key:
+				refuse(at, n, "a key of with can't hold a secret, since keys are shown as written")
+			case !covered(at):
+				refuse(at, n, where())
+			}
+		}
+	}
+	var walk func(at string, v any)
+	walk = func(at string, v any) {
+		switch x := v.(type) {
+		case string:
+			text(at, x, false)
+		case map[string]any:
+			for _, k := range sortedKeys(x) {
+				child := expr.Child(at, k)
+				text(child, k, true)
+				walk(child, x[k])
+			}
+		case []any:
+			for i, e := range x {
+				walk(fmt.Sprintf("%s[%d]", at, i), e)
+			}
+		}
+	}
+	walk("$", with)
+	return out
+}

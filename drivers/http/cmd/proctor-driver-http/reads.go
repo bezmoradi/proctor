@@ -3,11 +3,13 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"math/big"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
 const (
@@ -18,6 +20,7 @@ const (
 	destructiveKey = "destructive"
 	actsKey        = "acts"
 	maxBodyKey     = "max_body_bytes"
+	bodyKey        = "body"
 	readMethod     = "POST"
 	showsMethod    = "GET"
 	anyValue       = "{}"
@@ -26,14 +29,19 @@ const (
 type readRequest struct {
 	method string
 	path   string
+	body   string
 }
 
 func (r readRequest) String() string {
+	if r.body != "" {
+		return r.method + " " + r.path + " " + r.body
+	}
 	return r.method + " " + r.path
 }
 
 type policy struct {
 	reads       map[readRequest][]string
+	readBodies  map[readRequest]map[string]any
 	shows       map[string][]string
 	destructive map[readRequest]bool
 	maxBody     int64
@@ -59,6 +67,9 @@ func showsEntry(read, act string) string {
 }
 
 func sent(r readRequest) string {
+	if r.body != "" {
+		return "a step, in setup or not, that sends " + r.method + " " + r.path + " with a body holding " + r.body
+	}
 	return "a step, in setup or not, that sends " + r.String()
 }
 
@@ -88,7 +99,7 @@ func (p policy) entries() []protocol.PolicyEntry {
 }
 
 func template(path string) string {
-	return refRE.ReplaceAllString(path, anyValue)
+	return refs.Template(path, anyValue)
 }
 
 type policyCheck struct {
@@ -122,9 +133,9 @@ func parsePolicy(raw any) (policy, error) {
 	if !hasReads && !hasShows && !hasDestructive && !hasMax {
 		c.bad("%s, %s, %s or %s is required; leave policy out when no request is declared a read or destructive, no read is declared to show a path and the request body limit is the default", readsKey, showsKey, destructiveKey, maxBodyKey)
 	}
-	out := policy{reads: map[readRequest][]string{}, shows: map[string][]string{}, destructive: map[readRequest]bool{}}
+	out := policy{reads: map[readRequest][]string{}, readBodies: map[readRequest]map[string]any{}, shows: map[string][]string{}, destructive: map[readRequest]bool{}}
 	if hasReads {
-		c.reads(pol[readsKey], out.reads)
+		c.reads(pol[readsKey], out.reads, out.readBodies)
 	}
 	if hasShows {
 		c.showsList(pol[showsKey], out.shows)
@@ -163,8 +174,10 @@ func (c *policyCheck) list(key string, raw any, what string) []any {
 	return entries
 }
 
-func (c *policyCheck) reads(raw any, out map[readRequest][]string) {
+func (c *policyCheck) reads(raw any, out map[readRequest][]string, bodies map[readRequest]map[string]any) {
 	first := map[readRequest]int{}
+	anyBody := map[readRequest]int{}
+	withBody := map[readRequest]int{}
 	for i, e := range c.list(readsKey, raw, "{ method, path }") {
 		at := fmt.Sprintf("%s[%d]", readsKey, i)
 		entry, isObject := e.(map[string]any)
@@ -173,8 +186,8 @@ func (c *policyCheck) reads(raw any, out map[readRequest][]string) {
 			continue
 		}
 		for _, k := range sortedKeys(entry) {
-			if k != "method" && k != "path" && k != showsKey {
-				c.bad("%s: unknown key %q; an entry has only method, path and shows", at, k)
+			if k != "method" && k != "path" && k != showsKey && k != bodyKey {
+				c.bad("%s: unknown key %q; an entry has only method, path, body and shows", at, k)
 			}
 		}
 		method, methodIsText := entry["method"].(string)
@@ -204,17 +217,195 @@ func (c *policyCheck) reads(raw any, out map[readRequest][]string) {
 			shown, showsOK = c.paths(at+"."+showsKey, rawShows, path)
 			ok = ok && showsOK
 		}
+		var body map[string]any
+		canon := ""
+		if rawBody, has := entry[bodyKey]; has {
+			var bodyOK bool
+			body, canon, bodyOK = c.readBody(at+"."+bodyKey, rawBody)
+			ok = ok && bodyOK
+		}
 		if !ok {
 			continue
 		}
-		r := readRequest{method: method, path: path}
+		r := readRequest{method: method, path: path, body: canon}
 		if j, dup := first[r]; dup {
 			c.bad("%s repeats %s[%d] (%s)", at, readsKey, j, r)
 			continue
 		}
+		route := readRequest{method: method, path: path}
+		switch j, all := anyBody[route]; {
+		case all:
+			c.bad("%s: %s[%d] has no body, so it already matches every %s request; give it a body too, or drop %s", at, readsKey, j, route, at)
+			continue
+		case canon == "":
+			if j, has := withBody[route]; has {
+				c.bad("%s has no body, so it would match every %s request, and %s[%d] matches only some by body; give it a body too, or drop it", at, route, readsKey, j)
+				continue
+			}
+			anyBody[route] = i
+		default:
+			if _, has := withBody[route]; !has {
+				withBody[route] = i
+			}
+			bodies[r] = body
+		}
 		first[r] = i
 		out[r] = shown
 	}
+}
+
+func (c *policyCheck) readBody(at string, raw any) (map[string]any, string, bool) {
+	m, isObject := raw.(map[string]any)
+	switch {
+	case !isObject:
+		c.bad("%s must be an object of the body fields that pick the operation, such as { method: tools/list }, not %s", at, show(raw))
+		return nil, "", false
+	case len(m) == 0:
+		c.bad("%s is empty; name at least one field, or leave body out to match every body", at)
+		return nil, "", false
+	}
+	if !c.bodyFields(at, m) {
+		return nil, "", false
+	}
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(m); err != nil {
+		c.bad("%s can't be written as JSON: %v", at, err)
+		return nil, "", false
+	}
+	return m, strings.TrimSuffix(b.String(), "\n"), true
+}
+
+func (c *policyCheck) bodyFields(at string, m map[string]any) bool {
+	ok := true
+	for _, k := range sortedKeys(m) {
+		here := at + "." + k
+		if k == "" {
+			c.bad("%s: a field name is empty", at)
+			ok = false
+			continue
+		}
+		switch x := m[k].(type) {
+		case map[string]any:
+			if len(x) == 0 {
+				c.bad("%s is empty; name a field inside it, or the value itself", here)
+				ok = false
+				continue
+			}
+			ok = c.bodyFields(here, x) && ok
+		case string, json.Number, bool, nil:
+		default:
+			c.bad("%s is %s; a body field is matched as text, a number, true, false, null or an object of fields, not a list", here, show(x))
+			ok = false
+		}
+	}
+	return ok
+}
+
+func (p policy) matchRead(v *validation, declared readRequest, args map[string]any) (readRequest, []string, bool) {
+	if declared.path == "" {
+		return readRequest{}, nil, false
+	}
+	var hits []readRequest
+	withBody := false
+	for _, r := range p.readsOf(declared) {
+		if r.body == "" {
+			hits = append(hits, r)
+			continue
+		}
+		withBody = true
+		if bodyMatches(p.readBodies[r], args[bodyKey]) {
+			hits = append(hits, r)
+		}
+	}
+	if withBody && keyHasRef(args[bodyKey]) {
+		v.add(readsRule, "$.with.body", "the policy's reads entries for %s match the body by field, and a field name in this body holds a reference, so which fields the request sends isn't known until it is sent; write the body's field names as text", declared)
+		return readRequest{}, nil, false
+	}
+	switch len(hits) {
+	case 0:
+		return readRequest{}, nil, false
+	case 1:
+		return hits[0], p.reads[hits[0]], true
+	}
+	v.add(readsRule, "$.with.body", "the body matches more than one of the policy's reads entries (%s and %s); give the entries bodies that tell their requests apart", hits[0], hits[1])
+	return readRequest{}, nil, false
+}
+
+func (p policy) readsOf(route readRequest) []readRequest {
+	var out []readRequest
+	for r := range p.reads {
+		if r.method == route.method && r.path == route.path {
+			out = append(out, r)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].body < out[j].body })
+	return out
+}
+
+func bodyMatches(want map[string]any, got any) bool {
+	g, isObject := got.(map[string]any)
+	if !isObject {
+		return false
+	}
+	for k, w := range want {
+		gv, has := g[k]
+		if !has {
+			return false
+		}
+		switch wv := w.(type) {
+		case map[string]any:
+			if !bodyMatches(wv, gv) {
+				return false
+			}
+		default:
+			if !sameValue(wv, gv) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func sameValue(want, got any) bool {
+	switch w := want.(type) {
+	case string:
+		g, isText := got.(string)
+		return isText && !refs.Has(g) && refs.Literal(g) == w
+	case json.Number:
+		g, isNumber := got.(json.Number)
+		if !isNumber {
+			return false
+		}
+		a, okA := new(big.Rat).SetString(w.String())
+		b, okB := new(big.Rat).SetString(g.String())
+		return okA && okB && a.Cmp(b) == 0
+	case bool:
+		g, isBool := got.(bool)
+		return isBool && g == w
+	case nil:
+		return got == nil
+	}
+	return false
+}
+
+func keyHasRef(v any) bool {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, e := range x {
+			if refs.Has(k) || keyHasRef(e) {
+				return true
+			}
+		}
+	case []any:
+		for _, e := range x {
+			if keyHasRef(e) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (c *policyCheck) showsList(raw any, out map[string][]string) {
@@ -240,9 +431,6 @@ func (c *policyCheck) showsList(raw any, out map[string][]string) {
 			case !isText:
 				c.bad("%s: host must be a host name as text, with %s where a step's host has a reference, not %s", at, anyValue, show(raw))
 				ok = false
-			case strings.Contains(h, "${"):
-				c.bad("%s: host %q has a ${...} reference; write %s where a step's host has one", at, h, anyValue)
-				ok = false
 			default:
 				if err := validHostName(strings.ReplaceAll(h, anyValue, "x")); err != nil {
 					c.bad("%s: %v", at, err)
@@ -256,7 +444,7 @@ func (c *policyCheck) showsList(raw any, out map[string][]string) {
 			c.bad("%s: path must be text starting with /, not %s", at, show(entry["path"]))
 			ok = false
 		default:
-			if err := checkTemplate(path); err != nil {
+			if err := checkRequestPath(path); err != nil {
 				c.bad("%s: %v", at, err)
 				ok = false
 			}
@@ -324,7 +512,7 @@ func (c *policyCheck) destructiveList(raw any, out map[readRequest]bool, reads m
 			continue
 		}
 		first[r] = i
-		if _, isRead := reads[r]; isRead {
+		if isRead := len(policy{reads: reads}.readsOf(r)) > 0; isRead {
 			c.bad("%s: %s is also in %s; a request can't both observe and destroy", at, r, readsKey)
 			continue
 		}
@@ -352,7 +540,7 @@ func (c *policyCheck) paths(at string, raw any, own string) ([]string, bool) {
 			ok = false
 			continue
 		}
-		if err := checkTemplate(p); err != nil {
+		if err := checkRequestPath(p); err != nil {
 			c.bad("%s[%d]: %v", at, i, err)
 			ok = false
 			continue
@@ -369,13 +557,6 @@ func (c *policyCheck) paths(at string, raw any, own string) ([]string, bool) {
 		out = append(out, p)
 	}
 	return out, ok
-}
-
-func checkTemplate(p string) error {
-	if strings.Contains(p, "${") {
-		return fmt.Errorf("path %q has a ${...} reference; write %s where a step's path has one, since a step's path is matched with each reference replaced by %s", p, anyValue, anyValue)
-	}
-	return checkRequestPath(p)
 }
 
 func (c *policyCheck) maxBody(raw any) int64 {

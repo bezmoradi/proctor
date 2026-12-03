@@ -1,0 +1,15 @@
+version: 2
+project: drivers-mcp-policy
+manifest: manifest.yaml
+drivers:
+  mcp:
+    official: mcp
+    policy:
+      tools:
+        add_note: { kind: act }
+        list_notes: { kind: observe, destructive: true }
+        "search notes": { kind: observe }
+      methods:
+        tools/call: { kind: act, targets: [tools] }
+        prompts/get: { kind: observe }
+        admin/reset: { kind: act, targets: [state, state] }

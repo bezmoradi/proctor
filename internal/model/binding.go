@@ -8,6 +8,7 @@ type Binding struct {
 	Disposable  bool                       `yaml:"disposable"`
 	Image       *BindingImage              `yaml:"image"`
 	Images      map[string]*BindingImage   `yaml:"images"`
+	Programs    map[string]*BindingProgram `yaml:"programs"`
 	AppLogs     *BindingAppLogs            `yaml:"app_logs"`
 }
 
@@ -29,6 +30,11 @@ type BindingVariant struct {
 
 type BindingSecret struct {
 	Env string `yaml:"env"`
+}
+
+type BindingProgram struct {
+	Path        string `yaml:"path" json:"path"`
+	BuiltSHA256 string `yaml:"built_sha256" json:"built_sha256"`
 }
 
 type BindingImage struct {

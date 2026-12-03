@@ -1,0 +1,45 @@
+version: 2
+project: tables-steps
+manifest: manifest.yaml
+dimensions: dimensions.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        init:
+          program: sh
+          args: [-c, 'mkdir -p "$WORK/$1" && echo "{\"ok\":true}"', init]
+          kind: act
+          targets: [store]
+          extra_args: 1
+          env: [WORK]
+        put:
+          program: sh
+          args: [-c, 'printf %s "$3" > "$WORK/$1/$2" && echo "{\"ok\":true}"', put]
+          kind: act
+          targets: [store]
+          extra_args: 3
+          env: [WORK]
+        get:
+          program: sh
+          args: [-c, 'if [ -f "$WORK/$1/$2" ]; then printf "{\"found\":true,\"value\":\"%s\"}" "$(cat "$WORK/$1/$2")"; else echo "{\"found\":false}"; fi', get]
+          kind: observe
+          targets: [store]
+          extra_args: 2
+          env: [WORK]
+        del:
+          program: sh
+          args: [-c, 'rm -f "$WORK/$1/$2" && echo "{\"ok\":true}"', del]
+          kind: act
+          targets: [store]
+          extra_args: 2
+          env: [WORK]
+        wipe:
+          program: sh
+          args: [-c, 'rm -rf "$WORK/$1" && echo "{\"ok\":true}"', wipe]
+          kind: act
+          targets: [store]
+          extra_args: 1
+          destructive: true
+          env: [WORK]

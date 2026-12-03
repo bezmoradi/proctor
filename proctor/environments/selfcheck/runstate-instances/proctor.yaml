@@ -3,7 +3,7 @@ project: runstate-instances
 manifest: manifest.yaml
 requires:
   proctor: ">=0.0.0"
-  features: [cli, environment, environment.name, run.instances, manifest.place]
+  features: [cli, environment, environment.name, run.instances, manifest.place, matchers.matches, references.time]
 drivers:
   cli:
     official: cli
@@ -19,6 +19,12 @@ drivers:
           args: [-c, "sleep 0.3; echo ok"]
           kind: observe
           targets: [checks]
+        echo:
+          program: sh
+          args: [-c, 'printf "%s\n" "$1"', echo]
+          kind: observe
+          targets: [checks]
+          extra_args: 1
 environment:
   name: runstate-instances
   up: env/up.sh

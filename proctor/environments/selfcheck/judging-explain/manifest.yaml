@@ -1,0 +1,3 @@
+version: 2
+specifications:
+  - { id: explain, path: specs/explain.yaml }

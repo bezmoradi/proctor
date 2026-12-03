@@ -1,0 +1,4 @@
+environment: selfcheck
+drivers:
+  cli:
+    CI_FLAG_env: PROCTOR_NO_UPDATE_CHECK

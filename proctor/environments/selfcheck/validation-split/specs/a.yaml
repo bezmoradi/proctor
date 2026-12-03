@@ -1,0 +1,11 @@
+version: 2
+suite: refused steps
+scenarios:
+  - id: VS-001
+    name: an argument holds an escape character
+    steps:
+      - { id: echo, do: cli.run, with: { command: echo, args: ["a\u001bb"] }, expect: { equal: { $.exit_code: 0, $.stdout_text: ab } } }
+  - id: VS-002
+    name: a step sets a variable its command's step_env doesn't list
+    steps:
+      - { id: echo, do: cli.run, with: { command: echo, args: [a], env: { HOME: /tmp } }, expect: { equal: { $.exit_code: 0, $.stdout_text: a } } }

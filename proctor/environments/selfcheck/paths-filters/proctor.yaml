@@ -1,0 +1,16 @@
+version: 2
+project: paths-filters
+manifest: manifest.yaml
+requires:
+  proctor: ">=0.0.0"
+  features: [cli, matchers.at_least, matchers.excludes, matchers.matches, matchers.value_claims, paths.filters, paths.negative_indexes]
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        fixed:
+          program: sh
+          args: [-c, "printf '%s' '{\"c\":[{\"id\":\"a\",\"state\":\"up\",\"n\":3},{\"id\":\"b\",\"state\":\"down\"},{\"id\":\"b\",\"state\":\"gone\"}],\"tags\":[\"read\",\"groups\"],\"objs\":[{\"name\":\"admin\",\"h\":{\"x\":1,\"y\":2}}],\"body\":{\"user\":{\"token\":\"tok-s3cret\",\"n\":12345}}}'"]
+          kind: observe
+          targets: [checks]

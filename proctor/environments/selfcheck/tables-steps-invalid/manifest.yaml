@@ -1,0 +1,4 @@
+version: 2
+specifications:
+  - id: refused
+    path: specs/refused.yaml

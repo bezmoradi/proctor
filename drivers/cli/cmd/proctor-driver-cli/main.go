@@ -16,7 +16,7 @@ const (
 	opRun       = "run"
 	streamLimit = 1 << 20
 	stdinLimit  = 1 << 20
-	maxCommands = 100
+	maxCommands = 200
 	maxArgs     = 256
 	maxExtra    = 64
 	maxTargets  = 16
@@ -36,6 +36,7 @@ var argsSchema = map[string]any{
 		"command": commandRef,
 		"args":    textList,
 		"stdin":   text,
+		"env":     map[string]any{"type": "object", "additionalProperties": text},
 	},
 	"required":             []string{"command"},
 	"additionalProperties": false,
@@ -48,6 +49,7 @@ var factSchema = map[string]any{
 		"exit_code":        map[string]any{"type": "integer", "minimum": -1, "maximum": 255},
 		"duration_ms":      map[string]any{"type": "integer", "minimum": 0},
 		"timed_out":        flag,
+		"killed":           flag,
 		"stdout_text":      text,
 		"stdout_json":      true,
 		"stdout_truncated": flag,
@@ -56,7 +58,67 @@ var factSchema = map[string]any{
 		"overflow":         flag,
 		"overflow_reason":  text,
 	},
-	"required":             []string{"command", "exit_code", "duration_ms", "timed_out", "stdout_text", "stdout_truncated", "stderr_text", "stderr_truncated", "overflow"},
+	"required":             []string{"command", "exit_code", "duration_ms", "timed_out", "killed", "stdout_text", "stdout_truncated", "stderr_text", "stderr_truncated", "overflow"},
+	"additionalProperties": false,
+}
+
+var startFactSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"command": text,
+		"pid":     map[string]any{"type": "integer", "minimum": 1},
+		"started": flag,
+	},
+	"required":             []string{"command", "pid", "started"},
+	"additionalProperties": false,
+}
+
+var outputFactSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"command":          text,
+		"exited":           flag,
+		"exit_code":        map[string]any{"type": "integer", "minimum": -1, "maximum": 255},
+		"signal":           text,
+		"duration_ms":      map[string]any{"type": "integer", "minimum": 0},
+		"timed_out":        flag,
+		"killed":           flag,
+		"stdout_text":      text,
+		"stdout_json":      true,
+		"stdout_truncated": flag,
+		"stderr_text":      text,
+		"stderr_truncated": flag,
+		"overflow":         flag,
+		"overflow_reason":  text,
+	},
+	"required":             []string{"command", "exited", "duration_ms", "timed_out", "killed", "stdout_text", "stdout_truncated", "stderr_text", "stderr_truncated", "overflow"},
+	"additionalProperties": false,
+}
+
+var signalArgsSchema = map[string]any{
+	"type":                 "object",
+	"properties":           map[string]any{"signal": map[string]any{"type": "string", "enum": signalNames}},
+	"required":             []string{"signal"},
+	"additionalProperties": false,
+}
+
+var signalFactSchema = map[string]any{
+	"type":                 "object",
+	"properties":           map[string]any{"command": text, "signal": text, "running": flag},
+	"required":             []string{"command", "signal", "running"},
+	"additionalProperties": false,
+}
+
+var stdinArgsSchema = map[string]any{
+	"type":                 "object",
+	"properties":           map[string]any{"text": text, "close": flag},
+	"additionalProperties": false,
+}
+
+var stdinFactSchema = map[string]any{
+	"type":                 "object",
+	"properties":           map[string]any{"command": text, "bytes": map[string]any{"type": "integer", "minimum": 0}, "closed": flag},
+	"required":             []string{"command", "bytes", "closed"},
 	"additionalProperties": false,
 }
 
@@ -71,7 +133,13 @@ var commandSchema = map[string]any{
 		"extra_args":  map[string]any{"type": "integer", "minimum": 0, "maximum": maxExtra},
 		"dir":         text,
 		"env":         textList,
+		"fixed_env":   map[string]any{"type": "object", "additionalProperties": text},
+		"step_env":    textList,
 		"timeout":     text,
+		"file_args":   map[string]any{"type": "array", "items": map[string]any{"type": "integer", "minimum": 1, "maximum": maxArgs}},
+		"grace":       text,
+		"network":     map[string]any{"type": "string", "enum": []string{networkNone}},
+		"start":       flag,
 	},
 	"required":             []string{"program", "kind"},
 	"additionalProperties": false,
@@ -99,6 +167,8 @@ var connectionSchema = map[string]any{
 			"required":             []string{"root", "protected_root"},
 			"additionalProperties": false,
 		},
+		"values":  map[string]any{"type": "object", "additionalProperties": text},
+		"wrapper": textList,
 	},
 	"required":             []string{"repository"},
 	"additionalProperties": false,
@@ -108,6 +178,8 @@ type driver struct {
 	commands map[string]*command
 	repo     *repository
 	env      map[string]string
+	wrapper  *wrapper
+	procs    processes
 }
 
 func (d *driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.HelloResult, error) {
@@ -122,6 +194,37 @@ func (d *driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 			FactSchema: factSchema,
 			Credential: protocol.CredentialNone,
 			Data:       []string{"$.args", "$.stdin"},
+		}, {
+			Name:         opStart,
+			Kind:         protocol.KindAct,
+			ArgsSchema:   argsSchema,
+			FactSchema:   startFactSchema,
+			OpensHandle:  true,
+			StartsSource: true,
+			Credential:   protocol.CredentialNone,
+			Data:         []string{"$.args", "$.stdin"},
+		}, {
+			Name:        opOutput,
+			Kind:        protocol.KindObserve,
+			FactSchema:  outputFactSchema,
+			UsesHandle:  true,
+			Accumulates: true,
+			Credential:  protocol.CredentialNone,
+		}, {
+			Name:       opSignal,
+			Kind:       protocol.KindAct,
+			ArgsSchema: signalArgsSchema,
+			FactSchema: signalFactSchema,
+			UsesHandle: true,
+			Credential: protocol.CredentialNone,
+		}, {
+			Name:       opStdin,
+			Kind:       protocol.KindAct,
+			ArgsSchema: stdinArgsSchema,
+			FactSchema: stdinFactSchema,
+			UsesHandle: true,
+			Credential: protocol.CredentialNone,
+			Data:       []string{"$.text"},
 		}},
 		PolicySchema:     policySchema,
 		ConnectionSchema: connectionSchema,
@@ -140,22 +243,31 @@ func (d *driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 		}
 		return nil
 	}
-	repo, env, err := parseConnection(p.Connection, p.Secrets, commands)
+	repo, env, wrap, err := parseConnection(p.Connection, p.Secrets, commands)
 	if err != nil {
 		return protocol.Lastingf(protocol.CauseInvalidRequest, "%v", err)
 	}
 	var msgs []string
+	if wrap != nil {
+		if err := repo.checkObserved(wrap.path, "connection: wrapper "+wrap.path, ", since every command, observe ones included, runs through it"); err != nil {
+			msgs = append(msgs, err.Error())
+		}
+	}
 	for _, name := range sortedKeys(commands) {
 		c := commands[name]
 		if _, err := repo.resolve(c); err != nil {
 			msgs = append(msgs, fmt.Sprintf("policy: commands.%s: %v", name, err))
 			continue
 		}
-		if _, err := repo.workDir(c.Dir); err != nil {
+		if _, outside, err := repo.dirPath(c.Dir); err != nil {
 			msgs = append(msgs, fmt.Sprintf("policy: commands.%s: dir: %v (%s)", name, err, policyRule))
+		} else if !outside {
+			if _, err := repo.workDir(c.Dir); err != nil {
+				msgs = append(msgs, fmt.Sprintf("policy: commands.%s: dir: %v (%s)", name, err, policyRule))
+			}
 		}
 		if c.Kind == protocol.KindObserve {
-			if err := repo.checkArgFiles(c.Args, c.Dir); err != nil {
+			if err := repo.checkArgFiles(c, c.Args); err != nil {
 				msgs = append(msgs, fmt.Sprintf("policy: commands.%s: %v", name, err))
 			}
 		}
@@ -163,20 +275,46 @@ func (d *driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	if len(msgs) > 0 {
 		return protocol.Lastingf(protocol.CauseInvalidRequest, "%s", strings.Join(msgs, "; "))
 	}
-	d.repo, d.env = repo, env
+	if offline := offlineCommands(commands); len(offline) > 0 {
+		if err := probeNetwork(ctx); err != nil {
+			return protocol.Lastingf(protocol.CauseInvalidRequest, "policy: commands %s have network: none, which the driver can't enforce on this machine: %v; run them where it can (%s)", strings.Join(offline, ", "), err, networkRule)
+		}
+	}
+	d.repo, d.env, d.wrapper = repo, env, wrap
 	return nil
+}
+
+func offlineCommands(commands map[string]*command) []string {
+	var out []string
+	for _, name := range sortedKeys(commands) {
+		if commands[name].Network == networkNone {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 func (d *driver) PolicyEntries() []protocol.PolicyEntry {
 	out := make([]protocol.PolicyEntry, 0, len(d.commands))
 	for _, name := range sortedKeys(d.commands) {
-		out = append(out, protocol.PolicyEntry{Key: entryKey(name), Rule: policyRule, Use: fmt.Sprintf("a step that runs it, cli.run with command: %s", name)})
+		use := fmt.Sprintf("a step that runs it, cli.run with command: %s", name)
+		if d.commands[name].Start {
+			use = fmt.Sprintf("a step that runs or starts it, cli.run or cli.start with command: %s", name)
+		}
+		out = append(out, protocol.PolicyEntry{Key: entryKey(name), Rule: policyRule, Use: use})
+	}
+	for _, name := range startCommands(d.commands) {
+		out = append(out, protocol.PolicyEntry{Key: startKey(name), Rule: processRule, Use: fmt.Sprintf("a step that starts it, cli.start with command: %s", name)})
 	}
 	return out
 }
 
 func entryKey(name string) string {
 	return "commands." + name
+}
+
+func startKey(name string) string {
+	return "commands." + name + ".start"
 }
 
 func (d *driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
@@ -186,15 +324,46 @@ func (d *driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 			observe++
 		}
 	}
-	return protocol.ProveResult{Proofs: []protocol.Proof{{
-		Name:   "observe_programs",
+	proofs := []protocol.Proof{{
+		Name:   "observe_files",
 		Status: protocol.ProofProven,
-		Detail: fmt.Sprintf("each of the %d observe commands runs a program outside %s or under a protected folder, with no symbolic link inside the repository on its path; the driver checks it again before every run (%s)", observe, d.repo.root, locationRule),
-	}, {
-		Name:   "sandbox",
-		Status: protocol.ProofUnproven,
-		Detail: "a command runs as Proctor's user, with that user's files and network; the driver runs only declared programs, without a shell, in the repository with only PATH, HOME, TMPDIR and the variables the command lists, and kills its process group at the deadline, but it can't limit what the program does",
-	}}}, nil
+		Detail: fmt.Sprintf("each of the %d observe commands runs a program file, and is given argument files and files a step's env values name, that the tested commit can't change: outside %s or under a protected folder, with no symbolic link inside the repository on the path; the driver checks it again before every run (%s). It doesn't prove what the program reads or runs beyond those files, such as a file or program named inside an argument's text (sh -c), or a program a protected script starts", observe, d.repo.root, locationRule),
+	}}
+	if w := d.wrapper; w != nil {
+		proofs = append(proofs, protocol.Proof{
+			Name:   "wrapper",
+			Status: protocol.ProofProven,
+			Detail: fmt.Sprintf("every command runs as the binding's wrapper %s, followed by its program's path and arguments; the wrapper's program %s has sha256 %s, which the driver checks again before every run. The binding, which the job writes, chose it; what it isolates is the job's to prove, and sandbox says what the driver itself can't", w.describe(), w.path, w.sha256),
+		})
+	}
+	sandbox := "a command runs as Proctor's user, with that user's files and network; the driver runs only declared programs, without a shell, in the repository or the folder its dir names, with only PATH, HOME, TMPDIR and the variables the command's env, fixed_env and step_env give, and stops its process group at the deadline, with SIGTERM its grace before it and SIGKILL at it, but it can't limit what the program does"
+	if d.wrapper != nil {
+		sandbox = "every command runs through the binding's wrapper, as Proctor's user, with only PATH, HOME, TMPDIR and the variables the command's env, fixed_env and step_env give, and the wrapper's process group is stopped at the deadline, with SIGTERM its grace before it and SIGKILL at it; the driver can't tell what the wrapper isolates, such as a container without network, so a command runs with that user's files and network unless the wrapper takes them away"
+	}
+	offline := offlineCommands(d.commands)
+	if len(offline) > 0 {
+		sandbox += fmt.Sprintf("; network_none says how the commands with network: none (%s) are cut off", strings.Join(offline, ", "))
+	}
+	proofs = append(proofs, protocol.Proof{Name: "sandbox", Status: protocol.ProofUnproven, Detail: sandbox})
+	if started := startCommands(d.commands); len(started) > 0 {
+		proofs = append(proofs, protocol.Proof{
+			Name:   "processes",
+			Status: protocol.ProofProven,
+			Detail: fmt.Sprintf("each process a step starts with cli.start (commands %s) runs in a process group of its own with a keeper process, which kills the whole group as soon as the driver ends, however it ends; when its handle closes at the end of the scenario, the driver sends the group SIGTERM, waits up to the command's grace for the program, then kills the group with SIGKILL and waits for the program to end, so nothing in the group outlives the scenario. It doesn't prove that nothing left the group: a process that makes a group or session of its own, as setsid and daemons that detach do, isn't stopped, though the driver reports one that still holds the output open (%s)", strings.Join(started, ", "), processRule),
+		})
+	}
+	if len(offline) > 0 {
+		around := ""
+		if d.wrapper != nil {
+			around = "; the wrapper runs inside the restriction too, since the driver starts it there"
+		}
+		proofs = append(proofs, protocol.Proof{
+			Name:   "network_none",
+			Status: protocol.ProofProven,
+			Detail: fmt.Sprintf("each of the %d commands with network: none (%s) runs without network, enforced by %s. A probe the driver started the same way couldn't connect to a listener the driver opened on 127.0.0.1, which the driver itself reached%s (%s)", len(offline), strings.Join(offline, ", "), networkMechanism(), around, networkRule),
+		})
+	}
+	return protocol.ProveResult{Proofs: proofs}, nil
 }
 
 func (d *driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
@@ -207,15 +376,32 @@ func (d *driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 			return protocol.ReadyResult{Detail: fmt.Sprintf("command %s: %v", name, err), Lasting: c.Kind == protocol.KindObserve}, nil
 		}
 	}
-	return protocol.ReadyResult{Ready: true, Detail: fmt.Sprintf("%d commands resolve to programs; they run in %s", len(d.commands), d.repo.root)}, nil
+	through := ""
+	if d.wrapper != nil {
+		through = ", through the wrapper " + d.wrapper.path
+	}
+	return protocol.ReadyResult{Ready: true, Detail: fmt.Sprintf("%d commands resolve to programs; they run in %s%s", len(d.commands), d.repo.root, through)}, nil
 }
 
 func (d *driver) Close(ctx context.Context, p protocol.CloseParams) error {
-	return protocol.Errorf(protocol.CauseInvalidRequest, "the cli driver opens no handles")
+	proc := d.procs.take(p.Handle)
+	if proc == nil {
+		return protocol.Errorf(protocol.CauseInvalidRequest, "no process the driver started has handle %q (%s)", p.Handle, processRule)
+	}
+	return proc.stop(proc.c.grace)
 }
 
 func main() {
-	if err := protocol.Serve(&driver{}); err != nil {
+	if len(os.Args) == 3 && os.Args[1] == probeArg {
+		os.Exit(probeChild(os.Args[2]))
+	}
+	if len(os.Args) == 2 && os.Args[1] == keeperArg {
+		os.Exit(keeperChild())
+	}
+	d := &driver{}
+	err := protocol.Serve(d)
+	d.procs.stopAll()
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

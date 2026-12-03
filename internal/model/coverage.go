@@ -26,7 +26,35 @@ type Dimensions struct {
 
 type CoverageSet struct {
 	Columns SetColumns          `yaml:"columns"`
+	Mode    string              `yaml:"mode"`
 	Except  []CoverageException `yaml:"except"`
+}
+
+const (
+	CoverEachCombination = "each_combination"
+	CoverPairwise        = "pairwise"
+	CoverEachValue       = "each_value"
+)
+
+var CoverageModes = []string{CoverEachCombination, CoverPairwise, CoverEachValue}
+
+func (s CoverageSet) EffectiveMode() string {
+	if s.Mode == "" {
+		return CoverEachCombination
+	}
+	return s.Mode
+}
+
+func CoverageStrength(mode string) int {
+	switch mode {
+	case "", CoverEachCombination:
+		return 3
+	case CoverPairwise:
+		return 2
+	case CoverEachValue:
+		return 1
+	}
+	return 0
 }
 
 type CoverageException struct {
@@ -107,14 +135,25 @@ func TupleKey(keys []string) string {
 
 func (t *Table) StepColumns() map[string]bool {
 	out := map[string]bool{}
+	if t.Steps != nil {
+		fields := map[string]bool{"identity": true, "variant": true, "with": true}
+		for i := range t.Steps {
+			for _, r := range templateRefs(&t.Steps[i], fields, false) {
+				if r.fill {
+					out[r.col] = true
+				}
+			}
+		}
+		return out
+	}
 	texts := []*yaml.Node{{Kind: yaml.ScalarNode, Value: t.Identity}, {Kind: yaml.ScalarNode, Value: t.Variant}}
 	for _, n := range append(texts, &t.With) {
 		walkScalars(n, func(v *yaml.Node, isKey bool) {
 			if isKey {
 				return
 			}
-			for _, m := range rowRef.FindAllStringSubmatch(v.Value, -1) {
-				out[m[1]] = true
+			for _, col := range rowColumns(v.Value) {
+				out[col] = true
 			}
 		})
 	}
@@ -122,5 +161,13 @@ func (t *Table) StepColumns() map[string]bool {
 }
 
 func HoldsRowRef(s string) bool {
-	return rowRef.MatchString(s)
+	return len(rowColumns(s)) > 0
+}
+
+func HoldsRowRefIn(n *yaml.Node) bool {
+	found := false
+	walkScalars(n, func(v *yaml.Node, _ bool) {
+		found = found || HoldsRowRef(v.Value)
+	})
+	return found
 }

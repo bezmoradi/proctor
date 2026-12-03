@@ -1,0 +1,322 @@
+# Features
+
+`proctor version --features` lists the features a build has, and `requires.features` in `proctor.yaml` names the ones a specification set needs (see [Requirements](../guides/install.md#requirements)). This page lists every feature with what it means and whether validation finds its use. Keys are described in [Configuration](configuration.md), [Specification format](specifications.md) and [Drivers](drivers.md), and rule IDs in [Rules](rules.md).
+
+The INT-22 column says what happens when `requires.features` is given and leaves the feature out:
+
+- **Yes**: validation refuses a specification set that uses the feature (exit 3, INT-22), naming where, because the configuration, the manifest or a specification shows the use.
+- **Partly**: refused where the use shows before anything runs, as the column says, and not elsewhere. A use seen through the type a driver's fact schema gives a path is found by `validate` and `run`, which start the drivers, and not by `integrity`, which doesn't.
+- **No**: nothing in the specification set shows the use, because the feature is something Proctor does (a check, a message, a report field, a `proctor diff` change), a command or flag, or a binding key. Listing it still refuses a build without it, but only `requires.proctor`, set to the release that added it, guards it when it isn't listed.
+
+| Feature | What it means | INT-22 |
+|---|---|---|
+| `app_logs` | The application-log check, `app_logs` in `proctor.yaml` (EXE-10) | Yes: `app_logs` |
+| `app_logs.allow_none_parsed` | With `app_logs.unparsed: allow`, a scenario none of whose log lines reads under the format isn't ERROR `app_logs_unparsed` by itself | No |
+| `app_logs.flush_wait` | `app_logs.flush_wait`, the wait for the application's last log lines | Yes: `app_logs.flush_wait` |
+| `app_logs.logfmt` | `app_logs.format: logfmt` reads `key=value` lines | Yes: `format: logfmt` |
+| `app_logs.message_object` | An `expect_logs` `message` given as a mapping matches a line whose message field is an object holding those keys, and an OTLP record's map body reads as an object message | Yes: an `expect_logs` `message` that is a mapping |
+| `app_logs.message_references` | An `expect_logs` `message` has its references, such as `${run.id}` and saved values, replaced before it is compared | Yes: an `expect_logs` `message` that holds a reference |
+| `app_logs.otel` | The binding's `app_logs.otel` reads the application's log from `proctor-sim-otel` | No: a binding key |
+| `app_logs.redacted` | App-log lines in the report are redacted like the rest of it | No |
+| `app_logs.secrets` | A credential or secret Proctor knows in the application's log fails the scenario (`secret_in_app_log`) or the run (`app_log_secrets`) | No |
+| `approvals.not_compared` | A scenario that didn't pass on its own isn't compared with its approved transcript or log | No |
+| `approve` | The `proctor approve` command | No: a command |
+| `approved_logs` | Approved logs: `approved_log: true` and `app_logs.approved` | Yes: `approved_log: true`, `app_logs.approved` |
+| `approved_logs.json_paths` | An approved log, and `proctor logs normalize`, shows a field, a key inside one or the message at a path `redaction.json_paths` lists as `[redacted]`, as the report's app-log lines do | No |
+| `approved_logs.message_redacted` | An approved log shows a key with a sensitive name inside an object message as `[redacted]`, as it does inside a field | No |
+| `auth01.validate_types` | Validation refuses an identity type other than `none` or `bearer` (AUTH-01) | No |
+| `auth03.distinct_ids` | Identities' `id` and `user_id` values must differ (AUTH-03) | No |
+| `auth04.identity_check` | `identity_check` before the first scenario (AUTH-04) | Yes: `identity_check` |
+| `browser` | The browser driver | Yes: `official: browser` |
+| `browser.fill_controlled` | `browser.fill` sets a field through the element's own value setter, so a field a framework such as React controls takes the new value instead of keeping the old one | No |
+| `browser.localhost` | A launched browser loads a `localhost` `base_url` or origin, which its network gate reaches on the loopback addresses | No: a binding value |
+| `browser.origins` | The browser policy's `origins` (BROWSER-06) | Yes: `origins` |
+| `browser.viewport` | Every page is 1280 by 800, in a `remote_url` browser too | No |
+| `browser.wait_for_met` | A `browser.click`'s `wait_for` that isn't met answers `wait_for_met: false`, which the step must expect to be `true` (BROWSER-04), so the step FAILs instead of being ERROR `timeout`; a path the page is already on is met only after the page navigates back to it | Yes: a claim or save on a browser step's `$.wait_for_met` |
+| `change_kind` | `--change-kind` on `proctor diff` and an authoritative `run` | No: a flag |
+| `cleanup` | Cleanup steps (EXE-14) | Yes: `cleanup` |
+| `cleanup.eventually` | `eventually` on a cleanup step | Yes: `eventually` in `cleanup` |
+| `cleanup.expect_one_of` | `expect_one_of` on a cleanup step | Yes: `expect_one_of` |
+| `cleanup.guard_handle_closes` | A table row whose handle didn't close counts as a row that didn't pass, so a guard in it doesn't prove a fixed target for a later row's cleanup or the teardown ([Handles](../guides/repository-drivers.md#handles)) | No |
+| `cleanup.guard_results` | A destructive cleanup act on a fixed target that EXE-09 accepts through a guard is sent after a failure when one of its guards passed and none failed, and its `cleanup_unguarded` message names them | No |
+| `cleanup.retry` | `retry` on a cleanup act | Yes: `retry` |
+| `cleanup.unless_passed` | `unless_passed` on a cleanup step | Yes: `unless_passed` |
+| `cli` | The cli driver | Yes: `official: cli` |
+| `cli.answer_fits` | A cli answer always fits the driver protocol's 16 MiB message: `stderr_text` is cut sooner when it must be | No |
+| `cli.args_line_breaks` | A cli step's argument or `env` value can hold a tab, a line feed or a carriage return, which the request excerpt shows escaped; NUL and other control characters are still refused (CLI-03) | Yes: a cli step's argument that holds one |
+| `cli.binding_values` | The cli binding's `values`, the plain value of a variable a command lists in `env`, which the report shows (CLI-02) | No: a binding key |
+| `cli.command_timeout_deadline` | A cli step without its own `timeout` waits for its command's policy `timeout` instead of `--call-timeout` | Yes: a step without `timeout` that runs a command with `timeout` |
+| `cli.dir_outside_repository` | A cli command's `dir` outside the repository: `${instance.dir}`, a folder below it, or an absolute path | Yes: a command's `dir` that starts with `/` or `${instance.dir}` |
+| `cli.env_binding` | A cli command's `env`, each variable's value from the binding's `<NAME>_env` (CLI-02) | Yes: a command's `env` |
+| `cli.file_args` | A cli command's `file_args`, the positions of the arguments CLI-04 checks as repository files | Yes: a command's `file_args` |
+| `cli.fixed_env` | A cli command's `fixed_env`, variables whose values the policy gives, `PATH`, `HOME` and `TMPDIR` included (CLI-01) | Yes: a command's `fixed_env` |
+| `cli.grace` | A cli command's `grace`: its process group gets SIGTERM that long before its deadline (2s by default, never more than half the deadline) and SIGKILL at it, and the fact's `killed` | Partly: a command's `grace`, and a claim or save on a cli step's `$.killed`; not the default grace |
+| `cli.literal_args_checked` | With the repository known, at `validate --binding` and `run`, a cli step argument without `${...}` that names a file a pull request can change is refused before anything is sent (CLI-04) | No |
+| `cli.max_commands_200` | A cli policy may declare up to 200 commands, not 100 ([CLI checks](drivers.md#cli-checks)) | No |
+| `cli.network_none` | A cli command's `network: none`: it runs without network, enforced by the operating system and checked with a probe, or the run is refused (CLI-06), and the proof `network_none` | Yes: a command's `network` |
+| `cli.observe_files_proof` | The cli driver's proof is `observe_files`, which says it covers the program and argument files, not what a program reads or runs beyond them | No |
+| `cli.observe_location` | An `observe` program, and every file its arguments name, must be where a pull request can't change it (CLI-04) | No |
+| `cli.overflow` | Output past 1 MiB a stream is cut, with `overflow` and `overflow_reason` in the fact | Partly: a claim or save on a cli step's `$.overflow` or `$.overflow_reason` |
+| `cli.process_group` | Each command runs in its own process group, stopped at its deadline and when it exits | No |
+| `cli.processes` | A cli command's `start: true`, and `cli.start`, `cli.output`, `cli.signal` and `cli.stdin`: a step starts a process, reads its output while it runs, signals it, writes to its stdin and sees it exit; the process group is stopped when the scenario ends (CLI-07), and the proof `processes` | Yes: a command's `start`, a step's `do` |
+| `cli.repository` | Proctor gives the cli driver the repository, the mutant's copy under `mutate` | No |
+| `cli.step_env` | A cli command's `step_env`, the variables a step may set with `with.env`, and a cli step's `env` (CLI-01, CLI-03) | Yes: a command's `step_env`, a cli step's `env` |
+| `cli.unused_entries` | Every declared command must be used by a step (CLI-01) | No |
+| `cli.validate_programs` | `validate` refuses a cli program under the protected root that isn't in the repository, one under a protected folder that isn't an executable regular file (CLI-01), and an `observe` program in the unprotected tree (CLI-04) | No |
+| `cli.wrapper` | The cli binding's `wrapper`, the program every command runs through, refused inside the checkout in authoritative mode (MODE-01), and the proof `wrapper` | No: a binding key |
+| `db04.owns_any_object` | The postgres driver refuses a verification role that owns any object (DB-04) | No |
+| `diff.added_steps` | `proctor diff` lists every added scenario, table row and step under `Added steps` | No |
+| `diff.cleanup_outcomes` | `proctor diff` lists `cleanup_outcome_added` | No |
+| `diff.condition_weakened` | `proctor diff` lists `condition_weakened` for a `dynamodb.update` or `dynamodb.delete` step whose `condition` was removed or loosened | No |
+| `diff.driver_program_changed` | `proctor diff` lists `driver_program_changed` | No |
+| `diff.driver_timeout_longer` | `proctor diff` lists `driver_timeout_longer` for a longer cli command or postgres connection `timeout` | No |
+| `diff.expect_logs_narrowed` | `proctor diff` doesn't list an `expect_logs` mapping that holds every key of an earlier one, with equal values, as `log_error_allowed` | No |
+| `diff.folders` | `proctor diff --base-dir DIR --head-dir DIR` | No: a flag |
+| `diff.network_allowed` | `proctor diff` lists `network_allowed` for a cli command that lost `network: none` | No |
+| `diff.placement` | `proctor diff` lists `group_left` and `place_changed` | No |
+| `diff.scenario_order` | `proctor diff` lists reordered scenarios | No |
+| `diff.split` | `proctor diff` lists a manifest entry gaining `split` as a weakening (`split_enabled`) | No |
+| `diff.start_allowed` | `proctor diff` lists `start_allowed` for a cli command that gained `start: true` | No |
+| `diff.weakenings_first` | `proctor diff` prints the weakenings first | No |
+| `docker` | The docker driver | Yes: `official: docker` |
+| `docker.volume_socket` | The docker driver reads a Docker socket reached through a bind or a local bind volume as `docker_socket` | No |
+| `drivers.args_object` | A step without `with` sends a driver `{}`, not `null`, when its operation's `args_schema` refuses `null` and accepts an object ([Repository drivers](../guides/repository-drivers.md#what-a-driver-gets)) | No |
+| `drivers.compute` | An operation of kind `compute`, which only calculates a value from its arguments and the clock: its steps need no expectation, may stand in setup, and are never an act's state check ([Compute](../concepts.md#acts-observations-and-state-checks)); a repository driver's `operations` may name it | Yes: `compute` in a repository driver's `operations` |
+| `drivers.open_on_as` | A call's `open` is true for every step that names `as` on an operation that opens a handle, not only a `handle_optional` one | No |
+| `drivers.pin` | The `proctor drivers pin` command, with `--check` ([Pinning](../guides/repository-drivers.md#pinning)) | No: a command |
+| `drivers.process_group` | A driver's child processes are stopped with it | No |
+| `drivers.protocol_upgrade` | An authoritative run with `--upgrade-programs` runs the tested commit's build of a repository driver whose source changes only the protocol module's version, to this release's, so the pull request that upgrades Proctor across a protocol version can pass ([Protocol versions](../guides/repository-drivers.md#protocol-versions)) | No |
+| `drivers.protocol_version` | A driver built for another protocol version than this build's is refused when it starts, before any step, with a message naming both versions and how to rebuild it (INT-24, [Protocol versions](../guides/repository-drivers.md#protocol-versions)) | No |
+| `drivers.repository` | Repository drivers, `program` instead of `official` | Yes: `program` |
+| `drivers.repository_from_base` | Authoritative mode runs repository drivers from the base commit | No |
+| `drivers.repository_tracked_worktree` | A repository driver's program that Git tracks is refused in the working tree too (INT-21) | No |
+| `drivers.restart` | A driver stopped after it overran its deadline or crashed is started again before the next scenario | No |
+| `drivers.restart_at_close` | A driver that stopped while Proctor closed a handle after the scenario's steps is named at the close, as `<scenario>/close <handle>`, in `restarts[].after` and the terminal, not at the scenario's last step, and the handle's close message says whether it was started again ([Step timeouts](../guides/specifications.md#step-timeouts)) | No |
+| `drivers.schema_lengths` | A driver's schemas may use `minLength`, `maxLength`, `minItems` and `maxItems` | No |
+| `drivers.secret_args` | An operation lists the arguments that take a secret in `secret_args`, and `${secret.<name>}` anywhere else in `with` is refused for every driver (AUTH-07) ([Where a secret may stand](specifications.md#where-a-secret-may-stand)) | No: a driver's `hello` field and a check |
+| `drivers.stopped_at_end` | A driver that stopped when no scenario ran after it is named, with where it stopped, in the report's `stopped_at_end` and a terminal line ([Reports](reports.md)) | No |
+| `dynamodb.delete` | `dynamodb.delete`, a destructive act on one item by its whole key, with an optional `condition` ([DynamoDB updates and deletes](drivers.md#dynamodb-updates-and-deletes)) | Yes: `dynamodb.delete` |
+| `dynamodb.sets` | DynamoDB sets written and read as `{ $ss: [...] }`, `{ $ns: [...] }` and `{ $bs: [...] }` instead of lists (DDB-05) | Partly: a dynamodb step's `with`, expectation or save that names `$ss`, `$ns` or `$bs`; not a claim that relies on a set reading as an object without naming its key |
+| `dynamodb.update` | `dynamodb.update`, a destructive act that writes and removes attributes of one existing item, with an optional `condition` (DDB-04) | Yes: `dynamodb.update` |
+| `environment` | `environment`: `proctor run` starts and stops the environment with your scripts (ENV-01) | Yes: `environment` |
+| `environment.name` | `environment.name`, the start of every instance's name | Yes: `environment.name` |
+| `environment.prepare` | `environment.prepare`, a script run once before the instances start | Yes: `environment.prepare` |
+| `environment.shared_dir` | `PROCTOR_SHARED_DIR`, the checkout's folder that stays from run to run, for `prepare`, `up` and `down` | No: a script's variable |
+| `exe01.driver_repeats_dropped` | A driver's problem that repeats one of EXE-01's `args_schema` problems word for word isn't reported twice | No |
+| `exe03.no_body` | `absent: ["$.body", "$.body_text"]` checks that a response has no body; either path alone is refused (EXE-03) | No |
+| `exe07.no_state_change` | An official driver can say an act changes no state, so it needs no state check (EXE-07) | No |
+| `exe07.open_before_act` | A read of what has arrived on a handle, such as `ws.messages`, counts as an act's state check only when the step that opened the handle comes before the act, or is the act ([State checks across drivers](specifications.md#state-checks-across-drivers)) | No |
+| `exe07.started_handle` | A read of what has arrived on a handle whose opening operation starts what sends to it (`starts_source`), such as `cli.output` after `cli.start`, counts as the state check of an act before the opening step too ([State checks across drivers](specifications.md#state-checks-across-drivers)) | No: a driver's `hello` field and a check |
+| `exe09.related_guard` | Only an earlier read of the same or a related target guards a destructive request (EXE-09) | No |
+| `exe09.waivers_guard_nothing` | A waived destructive request guards no later one (EXE-09) | No |
+| `exe11.fact_paths` | Expectation and save paths are checked against each operation's fact schema (EXE-11) | No |
+| `fix04.cause_interrupted` | An ERROR an interrupt caused has cause `interrupted` | No |
+| `fix05.form_patterns` | A `matches` pattern counts as expecting a written value only when text every match must hold is part of the value, so a pattern such as `[0-9]{6}` doesn't ([Values an earlier run left](specifications.md#values-an-earlier-run-left)) | No |
+| `fix05.handle_inputs` | For a read `on` a handle, FIX-05 counts the inputs of the step that opened the handle as the read's own | No |
+| `fix05.run_scoped_reads` | FIX-05 doesn't apply when the step that matches a written value has `${run.id}` or a saved value in its inputs, and its message names the step that takes the waiver | No |
+| `fix05.scoped_elements` | FIX-05 doesn't apply to an expected value inside an element or object that `${run.id}` or a saved value picks out: another key of the same claim, a filter on its path, or an `equal` on a field beside it | No |
+| `fs` | The fs driver, read-only file checks inside named roots, never following a link ([File checks](drivers.md#file-checks)) | Yes: `official: fs` |
+| `http.binding_headers` | `headers` and `secret_headers` in the http binding, sent on every request of the driver, the secret ones from `<key>_env` and hidden everywhere | No: the binding |
+| `http.body_base64` | `body_base64` on an http step (HTTP-14) | Yes: `body_base64` |
+| `http.body_file` | `body_file` on an http step (HTTP-14) | Yes: `body_file` |
+| `http.body_fill` | `body_fill` on an http step (HTTP-14) | Yes: `body_fill` |
+| `http.body_fill_fast` | `body_fill` is sent in 32 KiB tiles and hashed while it is sent, within the call's deadline | No |
+| `http.body_invalid_fails` | Every assertion on `$.body` fails when the body claims to be JSON but isn't (HTTP-10) | No |
+| `http.body_truncated` | `$.body_text` keeps the first 64 KiB of a body, `$.body_truncated` says whether it was cut, and a claim on a cut text fails (HTTP-13) | Partly: a claim or save on an http step's `$.body_truncated` |
+| `http.ca_bundle` | `ca_bundle` in the http binding: an `https` `base_url` trusts only the CA certificates of that PEM file | No: the binding |
+| `http.cookies` | Cookie jars, `as` or `on` on `http.request` | Yes: `as`, `on` |
+| `http.destructive` | The http policy's `destructive` entries | Yes: `destructive` |
+| `http.frames_fit` | An `http.frames` or `ws.messages` answer always fits the driver protocol's 16 MiB message | No |
+| `http.open_post` | `method: POST` and a body on `http.open` | Yes: `method` or a body on `http.open` |
+| `http.reads` | The http policy's `reads` entries (HTTP-11) | Yes: `reads` |
+| `http.reads_body` | `body` on an http policy `reads` entry, matched against a step's JSON body by field (HTTP-11) | Yes: `body` on a `reads` entry |
+| `http.replay_cookie` | `replay_cookie` on an http step sends a cookie's earlier value from its jar | Yes: `replay_cookie` |
+| `http.set_cookies` | The http fact's `set_cookies`, each cookie's attributes without its value | Yes: a claim or save on `$.set_cookies` |
+| `http.shows` | `shows` in the http policy or on a `reads` entry | Yes: `shows` |
+| `http.stream` | Streams, `http.open` and `http.frames` (HTTP-15) | Yes: `http.open`, `http.frames` |
+| `http.timing` | `timing: true` on an http step adds `$.duration_ms`, the time to the response's last byte | Yes: `timing`, `$.duration_ms` |
+| `http.trace` | `trace: true` sends a `traceparent`, and the fact has `trace_id` | Yes: `trace`, `$.trace_id` |
+| `http.unused_entries` | Every `reads`, `shows` and `destructive` entry must be used by a step (HTTP-12) | No |
+| `http.virtual_hosts` | `host` on an http step, matched against the binding's `virtual_hosts` (HTTP-05) | Yes: `host` |
+| `http08.full_path` | HTTP-08's message for a header path with capital letters gives the whole path to write instead, such as `$.headers.location[0]` for `$.headers.Location[0]` | No |
+| `identities.minted` | An identity with `minted: true`, whose bearer credential is the value a step of the scenario or table row saves with `secret: true` and `credential_for` (AUTH-08), and the report's `action.credential_from` | Yes: `minted`, `credential_for` |
+| `init` | The `proctor init` command | No: a command |
+| `instance.dir` | `${instance.dir}` in steps, expectations, invariants and a cli command's `dir`, `args` and `fixed_env`, and the folder Proctor makes for it in a run that starts no instance | Yes: the reference in any of those |
+| `instance.values` | `${instance.index}` and `${instance.name}` | Yes: either reference |
+| `int02.table_ids` | Validation refuses a table id that isn't a letter or digit followed by up to 127 letters, digits, `.`, `_` or `-` (INT-02) | No |
+| `int03.configuration_error` | A run stopped by an invalid configuration reports every scenario NOT_RUN `configuration_error` | No |
+| `int03.not_started` | A scenario left without a result is NOT_RUN `not_started`, an integrity violation (INT-03) | No |
+| `int05.run_unlisted` | A local `run` and `mutate` refuse an unlisted YAML file under `proctor/` (INT-05) | No |
+| `int05.validate_unlisted` | `validate` and `integrity` refuse an unlisted YAML file under `proctor/` (INT-05) | No |
+| `int09.merge_base` | Authoritative mode checks the merge base and the test merge's parents (INT-09) | No |
+| `int11.not_found_cause` | INT-11's message for GitHub's HTTP 404 says whether the base has no CODEOWNERS file or GitHub can't see the repository or commit | No |
+| `int15.set_checks_skipped` | While a listed specification doesn't parse or can't be read, its finding comes first and the checks that need the whole set are skipped (INT-15) | No |
+| `int16.protected_paths_hashed` | The authoritative report hashes each file only `protected_paths` protects (INT-16) | No |
+| `int21.act_shows` | A repository driver that answers `shows` for a step that acts is refused (INT-21) | No |
+| `int22.full_list` | When INT-22 refuses a used feature `requires.features` leaves out, the text output ends with the whole `requires` block the specifications need, ready to paste, and `--json` gives the list as `report.requires_features` ([Requirements](../guides/install.md#requirements)) | No |
+| `int22.full_list_authoritative` | An authoritative run, or a rehearsal, that INT-22 refuses for a used feature `requires.features` leaves out prints the same `requires` block, and its report gives the list as `requires_features` ([Requirements](../guides/install.md#requirements)) | No |
+| `int22.visible_uses` | INT-22 finds the use of every feature on this page marked Yes or Partly | No |
+| `int23.cli_needs_approval` | An authoritative run starts no cli command while the tested commit makes a protected change or changes a file a command names, unless `--approved-head` names the tested head (INT-23); the report's `trust.cli_commands`, `cli_files_changed` and `approved_head` | No: a check and a flag |
+| `invariants` | Environment invariants, `invariants` in `proctor.yaml` (INV-01) | Yes: `invariants` |
+| `invariants.outside_application` | Invariants whose drivers read only a system outside the application add no app-log waits | No |
+| `invariants.sample_once` | An invariant that failed is sampled once after each later scenario, without its wait, until it holds again | No |
+| `lambda` | The lambda driver: `lambda.invoke` and `lambda.url` invoke AWS Lambda handlers that run locally under the Runtime Interface Emulator ([lambda](drivers.md#lambda)) | Yes: `official: lambda` |
+| `manifest.groups` | `group` on a manifest entry (ENV-04) | Yes: `group` |
+| `manifest.place` | `place` on a manifest entry (ENV-04) | Yes: `place` |
+| `manifest.split` | `split: scenarios` on a manifest entry, which shares the file's scenarios and tables out among instances one by one (ENV-04) | Yes: `split` |
+| `matchers.at_least` | The `at_least` matcher, a lower bound on a JSON number | Yes: `at_least` |
+| `matchers.at_most` | The `at_most` matcher, an upper bound on a JSON number | Yes: `at_most` |
+| `matchers.contains_lists` | `contains` with a list of texts, each of which the text must contain | Yes: a list in `contains` |
+| `matchers.differs` | The `differs` matcher | Yes: `differs` |
+| `matchers.excludes` | The `excludes` matcher | Yes: `excludes` |
+| `matchers.excludes_lists` | `excludes` on a list of texts, such as `$.attribute_keys`: no element may contain any of the texts | Partly: on a path the driver's fact schema types as a list; not on a free-form part, such as an http `body` |
+| `matchers.excludes_values` | `excludes` on any value that can hold text, such as a whole JSON `$.body`: no text, key or number in it may contain any of the texts | Partly: on a path the driver's fact schema types as an object, a number or a list of other values than text; not on a free-form part, such as an http `body` |
+| `matchers.length_bounds` | `length` with `at_least` and `at_most`, a range of list lengths | Yes: a mapping in `length` |
+| `matchers.matches` | The `matches` matcher | Yes: `matches` |
+| `matchers.matches_numbers` | `matches` on a JSON number, matched as the fact's JSON writes it | Partly: on a path the driver's fact schema types as a number, such as a cli step's `$.exit_code` and `$.duration_ms` or an http step's `$.status`; not on a free-form part, such as an http `body` or a cli `stdout_json` |
+| `matchers.matches_references` | `${...}` in a `matches` pattern, inserted as literal text | Yes: a reference in a `matches` pattern |
+| `matchers.overflow` | On a list a driver left elements out of (`overflow: true`), every claim but `any`, `present` and those on an element that is there fails | No |
+| `matchers.truncated_text` | A claim on any text a driver marks as cut fails (HTTP-13) | No |
+| `matchers.value_claims` | A value, not a mapping, as an `any` or `none` claim, which claims the element itself: `any: { $.permissions: groups }` | Yes: a value as a claim |
+| `mcp` | The mcp driver: `mcp.connect`, `mcp.list_tools`, `mcp.list_resources`, `mcp.list_prompts`, `mcp.read_resource`, `mcp.call_tool` and `mcp.request` speak the Model Context Protocol to a server over Streamable HTTP ([mcp](drivers.md#mcp)) | Yes: `official: mcp` |
+| `mcp.headers` | The response headers in every mcp fact, `$.headers`, names in lower case, without `mcp-session-id` and with `set-cookie` redacted, and MCP-05, which refuses a header path with capital letters or naming `mcp-session-id` | Yes: a claim or save on an mcp step's `$.headers` |
+| `mcp05.full_path` | MCP-05's message for a header path with capital letters gives the whole path to write instead, such as `$.headers.www-authenticate[0]` for `$.headers.WWW-Authenticate[0]` | No |
+| `mode03.identity_required` | Authoritative mode needs the job's verified OIDC identity (MODE-03) | No |
+| `mode06.cli_wrapper_required` | An authoritative run, or its rehearsal, refuses a cli driver without a binding `wrapper` (MODE-06) | No: a binding check |
+| `mutants.build_check_exit2` | `proctor mutants generate --build-check` exits 2 when the unchanged copy doesn't build | No |
+| `mutants.generate` | The `proctor mutants generate` command | No: a command |
+| `mutants.grouped_findings` | A MUT-01 finding several mutants share is one line with their count and ids | No: a message |
+| `mutants.id_form` | A mutant's id takes the form a scenario's id does, lower-case letters, `.` and `_` included (MUT-01) | Yes: a mutant id other than capital letters and digits, a hyphen and a number |
+| `mutants.validate_edits` | `validate` applies every mutant's edits (MUT-01) | No |
+| `mutate` | Mutation testing, `mutation` in `proctor.yaml` and `proctor mutate` | Yes: `mutation` |
+| `mutate.call_timeout_default` | `proctor mutate`'s `--call-timeout` defaults to `10s`, or `time_limits.max_call` if that is shorter | No: a flag |
+| `mutate.env_file` | `proctor mutate` gives `up` and `down` a `PROCTOR_ENV_FILE` read before the environment | No: what scripts do |
+| `mutate.environment` | Without `mutation.up` and `down`, `proctor mutate` runs `environment`'s `prepare` once and its `up` and `down` from each copy | Yes: `mutation` without `up` and `down` |
+| `mutate.failures` | `proctor mutate`'s report and terminal give the first failing step and check of each scenario that failed (`failures`) | No: a report field |
+| `mutate.html` | The `proctor mutate html` command | No: a command |
+| `mutate.instance_dir` | `proctor mutate` gives each copy a fresh instance folder | No |
+| `mutate.instance_slot` | `proctor mutate` takes one instance number, as `run` does, and passes `PROCTOR_INSTANCE` to its scripts | No |
+| `mutate.killed_by_only` | `proctor mutate --killed-by-only` runs each mutant with `killed_by` against only those scenarios | No: a flag |
+| `mutate.logs` | `proctor mutate` writes each script's output to a log file and one progress line per copy (`--scenario-progress` for every scenario) | No |
+| `mutate.scenarios_selection` | `proctor mutate --scenarios` takes table and specification ids | No: a flag |
+| `od16.unowned_summary` | Without `protected_owners`, authoritative mode prints one `UNOWNED` line with the number of protected files (OD-16) | No |
+| `otel` | The otel driver | Yes: `official: otel` |
+| `otel.secret_scan` | Telemetry holding a credential or secret Proctor knows fails the step (`secret_in_telemetry`) | No |
+| `otel.secret_scan_once` | A span or log record is searched for known credentials and secrets only in the first scenario or table case that reads it, so a later read that still returns it doesn't fail ([Telemetry](drivers.md#telemetry)) | No |
+| `paths.bracket_names` | Quoted names in paths, `['…']` or `["…"]` (EXE-13) | Yes: a path in an expectation, claim or save that needs a quoted name |
+| `paths.filters` | A filter in a path, `[?@.id=='x']`, which picks the one element of a list whose value equals the given one, in an expectation, claim or `save` | Yes: a filter in a path |
+| `paths.negative_indexes` | A negative index in a path, `[-1]` for the last element, in an expectation, claim or `save` | Yes: a negative index in a path |
+| `policy_from` | `policy_from`, one driver taking another's policy (INT-18) | Yes: `policy_from` |
+| `postgres.timeout` | A postgres connection's `timeout`, the most a query call on it takes; the driver gives it, or its 5s default, as the limit for the call, so a longer step `timeout` is refused (TIME-13) | Yes: a connection's `timeout` |
+| `progress.revised_results` | A progress line is printed again when a late comparison changes a scenario's result | No |
+| `progress.table_rows` | Progress lines name a table's row as `<table>/<case>` | No |
+| `redaction.attribute_headers` | A key with dots is redacted when one of its parts is a redacted header name | No |
+| `redaction.credential_headers` | A text or number under a key named `authorization`, `proxy-authorization`, `cookie` or `set-cookie`, in any case and at any depth, is hidden in assertions, saves, excerpts and the rest of the report and the terminal, as in transcripts | No |
+| `redaction.everywhere` | A value at a redacted path is hidden wherever it appears in the run's output, numbers included | Partly: `redaction.json_paths`, `redaction.headers`; not the names Proctor always redacts, such as `password`, or an operation's `redact` list |
+| `redaction.headers` | `redaction.headers` | Yes: `redaction.headers` |
+| `redaction.sensitive_field_names` | Only a field name made of letters, digits, `_` and `-` counts as a sensitive name, and one whose last word only describes the value, such as `token_type`, `secret_name` or `tokenSaid`, doesn't, so a file path used as a key, or a label beside a token, isn't hidden across the run ([Security model](../security-model.md#what-proctor-enforces)) | No |
+| `redaction.sensitive_numbers` | A number at a path with a [sensitive name](../security-model.md#what-proctor-enforces) is hidden, as a text there is | No |
+| `redaction.wildcard` | `[*]`, for every element of a list, in `redaction.json_paths` and in an operation's `redact` and `scan` lists ([Operations](../guides/repository-drivers.md#operations)) | Partly: a `redaction.json_paths` entry with `[*]`; not an operation's `redact` or `scan` list, which the driver gives |
+| `redis` | The redis driver | Yes: `official: redis` |
+| `redis.pubsub` | The redis driver's Pub/Sub reads, `redis.subscribe` and `redis.messages`, and its policy's `channels` | Yes: `redis.subscribe`, `redis.messages`, policy `channels` |
+| `references.escape` | `$${` writes a literal `${` wherever Proctor replaces references | Yes: `$${` in a step's `with` or expectations, a driver policy or a `binding` template |
+| `references.hmac` | `${hmac.sha256(...)}` and `${hmac.sha512(...)}` sign a step's arguments with a declared secret ([Signatures](specifications.md#signatures)) | Yes: `${hmac...}` in a step's `with` |
+| `references.secret_matchers` | `${secret.<name>}` in `excludes` and `differs` | Yes: `${secret...}` in a step's `excludes` or `differs` |
+| `references.text_where_text` | A whole reference to a number or a boolean is sent as its text where the operation's `args_schema` takes only text | No: how Proctor fills in a value |
+| `references.time` | `${time.now}` and `${time.today}`, with offsets and formats, read once per scenario, and the report's `time_now` ([Times](specifications.md#times)) | Yes: `${time...}` in a step's `with`, expectations or `retry` |
+| `relations` | `relations`, state checks across drivers (INT-20) | Yes: `relations` |
+| `relations.wildcards` | Each `{}` in a relation's target matches any text within one segment, and a read whose target lies below a `shows` target counts (INT-20) | No |
+| `rep11.images` | The binding's `images`, one digest pair per image (REP-11) | No: a binding key |
+| `rep11.programs` | The binding's `programs`, a program file's SHA-256 as what the run tests, read by Proctor and compared with the build's (REP-11) | No: a binding key |
+| `rep13.aborted_field` | The report of an interrupted run has `aborted: true` | No |
+| `rep13.sigterm` | SIGTERM stops a run as SIGINT does | No |
+| `rep14.panic_internal` | A panic inside a scenario makes it ERROR `internal`, and the run goes on | No |
+| `report.always` | A report is written on every exit, atomically | No |
+| `report.assertion_at` | An assertion whose path holds a filter or negative index gives the path it resolved to in `at` | No |
+| `report.assertion_differences` | A failed `equal`, `unordered` or `matches` says in `differences` where the value differs, and the terminal cuts a value longer than 200 bytes | No |
+| `report.assertion_redacted` | An assertion's `redacted` says why each value it shows as `[redacted]` because of its path is hidden | No |
+| `report.assertion_secrets` | An assertion that didn't pass names, in `secrets`, what its `expected` or `actual` holds that Proctor shows as `[redacted]` | No |
+| `report.claim_differences` | A failed `any` names its closest element and the claim keys it differs at, and says in `differences` where its values differ | No |
+| `report.cleanup_not_needed` | A scenario whose cleanup steps were each NOT_RUN `cleanup_not_needed` reports its cleanup as `NOT_NEEDED`, not `PASS` | No |
+| `report.earlier_attempts` | The authoritative report's `earlier_attempts` (REP-10) | No |
+| `report.first_failure` | A scenario's `first_failure` in the report | No |
+| `report.handle_close_failed` | A handle whose close failed turns a passing scenario into ERROR, reason `handle_close_failed` ([Handles](../guides/repository-drivers.md#handles)) | No |
+| `report.handle_close_gone` | A handle that couldn't be closed because its driver had stopped (`gone`) turns a passing scenario into ERROR `handle_close_failed`, as a `failed` close does, and the message names each such handle ([Handles](../guides/repository-drivers.md#handles)) | No |
+| `report.instance_problem_once` | A scenario NOT_RUN `instance_not_started` refers to its instance's `problem`, given once, instead of repeating it | No |
+| `report.local_label` | Every local `RESULT:` line ends `(exit <n>, local, non-authoritative)` | No |
+| `report.scenario_duration` | A scenario's `duration_ms` in the report | No |
+| `report.show` | The `proctor report show` and `proctor report failed` commands | No: a command |
+| `report.shutdown_problems` | A driver that didn't answer `shutdown`, didn't exit within 2 s of it or exited with an error is named in a `WARNING` line in the terminal and in `drivers[].shutdown_problems`, without changing the result ([Writing a driver](../guides/repository-drivers.md#writing-a-driver)) | No |
+| `report.status_response` | When an `equal` on `$.status` fails, the report shows the response's `error` and `message` | No |
+| `report.summary_fields` | The summary's `plain_scenarios`, `table_cases`, `steps`, `failed_ids` and `errored_ids` | No |
+| `requires` | `requires` in `proctor.yaml` (INT-22) | No: a Proctor without it refuses the key |
+| `requires.disposable_environment` | `requires: disposable_environment` on a scenario or table | Yes: `requires: disposable_environment` |
+| `run.env_file` | `proctor run --env-file` | No: a flag |
+| `run.env_file_authoritative` | `proctor run --authoritative --env-file`, from a file outside the checkout (MODE-01) | No: a flag |
+| `run.id_placed_instance` | On more than one instance, a placed scenario's `${run.id}` holds the instance's number, so it differs on each | No: the form of a value Proctor makes |
+| `run.id_placed_letters` | A placed scenario's `${run.id}` adds `i` and the instance's number, so the run id keeps to lower-case letters, digits and `-` on any number of instances | No: the form of a value Proctor makes |
+| `run.instances` | Parallel instances: `environment.instances`, `parallel_safe` and `proctor run --instances` | Yes: `instances`, `parallel_safe` |
+| `run.instances_driver_list` | On several instances, the terminal lists drivers the same on every instance once, marked `(all instances)`, before each instance's own drivers ([Parallel instances](../guides/parallel-instances.md#run)) | No |
+| `run.json_refusals` | A `run` refused before it reads the configuration reports on stdout with `--json` | No |
+| `run.only` | `proctor run --only` | No: a flag |
+| `run.plan_busiest` | The plan's floor line names the heaviest file or group and gives this run's busiest instance's weight beside it, and each placed file's weight | No |
+| `run.plan_fewer_reason` | When a run starts fewer instances than `--instances` asks for, the plan says why | No |
+| `run.plan_floor` | The plan of a run on instances names its floor, the heaviest file or group | No |
+| `run.recover_down` | A run first runs `down` for an instance number whose last run never finished its own | No |
+| `run.rehearse` | `proctor run --authoritative --rehearse`: every authoritative check but the GitHub-only ones, reported as `mode: rehearsal` | No: a flag |
+| `run.report_path_checked` | `proctor run` checks the `--report` path before anything starts | No |
+| `run.rerun_failed` | `proctor run --rerun-failed` | No: a flag |
+| `run.script_log_tail` | A failed `prepare`, `up` or `down` shows its log's last lines, scrubbed, in the terminal and as `log_tail` in the report; a failed `prepare` is reported once, not per instance | No |
+| `run.stop_leftovers` | After `down`, Proctor stops what is still in the scripts' process group (`left_running`) | No |
+| `run.timings` | `proctor run --timings`, and instances balanced by scenario durations | No: a flag |
+| `run.timings_kept` | Runs with `environment` keep scenario durations on the machine for the next run | No |
+| `run.timings_per_checkout` | `timings.json` and `prepare.log` are kept per checkout of the repository, while instance numbers stay per project | No |
+| `save.capture` | `save` with `from` and `capture` | Yes: `capture` |
+| `save.secret` | `save` with `secret: true` | Yes: `secret: true` |
+| `save.secret_on_failure` | A `secret: true` save is hidden also when its step fails, times out, runs out its window or is interrupted | Yes: `secret: true` |
+| `sim_http.body_echo` | `{{body.<path>}}` in a `proctor-sim-http` answer copies a field of the request's JSON body, a whole value keeping its JSON type | No: the route file, which validation doesn't read |
+| `sim_http.body_matches_refused` | `proctor-sim-http` refuses `{ matches: ... }` under a route's `body` | No: the route file |
+| `sim_http.braces` | In `proctor-sim-http` answers, `}}` outside a template is text, and `{{"{{"}}` writes `{{` | No: the route file |
+| `sim_http.cors` | `cors` in a `proctor-sim-http` route file: preflights answered, and CORS headers on every answer, faults included | No: the route file |
+| `sim_http.form` | `match.form` and `redact.form` in a `proctor-sim-http` route file, for form-encoded bodies | No: the route file |
+| `sim_http.headers` | `headers` at the top of a `proctor-sim-http` route file, added to every answer, faults included | No: the route file |
+| `sim_http.intercept` | `intercept` in a `proctor-sim-http` route file: `--proxy` opens a TLS tunnel for each listed host, with a certificate from the sim's CA, and answers its requests from the routes | No: the route file |
+| `sim_http.match_host` | `match.host` in a `proctor-sim-http` route file, matching the request's host name without its port | No: the route file |
+| `sim_http.proxy` | `proctor-sim-http --proxy` records each `CONNECT host:port` and answers it 403, and matches plain-HTTP proxy requests against the routes | No: a flag |
+| `sim_http.tls` | `proctor-sim-http` serves HTTPS, with `--tls-name` or `--cert` and `--key` | No: a flag |
+| `sim_ws` | `proctor-sim-ws`, a WebSocket server an application connects to, which answers from a route file, records each session, and takes a scenario's script through the wsstub driver ([WebSocket fakes](drivers.md#websocket-fakes)) | No: a program |
+| `sim_ws.close_during_delay` | A client's close while `proctor-sim-ws` waits out a frame's `delay` ends the wait, and the session records `closed_by: client` with the client's code and reason ([WebSocket fakes](drivers.md#websocket-fakes)) | No |
+| `sqs.peek_hold` | The sqs policy's `peek_hold` (SQS-03) | Yes: `peek_hold` |
+| `sqs.peek_redrive_refused` | `sqs.peek` refuses a queue that has a redrive policy (SQS-04) | No |
+| `step.timeout` | `timeout` on a step or an invariant | Yes: `timeout` |
+| `steps.after_skipped_act_any_result` | A step that runs after an earlier failure skipped one of the scenario's acts is marked `after_skipped_act` whatever its result, so a pass that may come from the skipped act shows it ([Reports](reports.md)) | No |
+| `stub` | The stub driver | Yes: `official: stub` |
+| `stub.fail` | The `stub.fail` operation | Yes: `stub.fail` |
+| `stub.not_sim_lasting` | The stub driver stops waiting at once for an endpoint that isn't the sim or is reached with the wrong scheme or an untrusted certificate | No |
+| `stub.received` | The `stub.received` operation | Yes: `stub.received` |
+| `stub.received_connect` | `method: CONNECT` on `stub.received` | Yes: `method: CONNECT` on `stub.received` |
+| `stub.received_tls` | Each request in a `stub.received` fact has `tls`, true when it reached the sim over TLS, and a tunnel the sim opened has `route: "(tunnel)"` | No: a field inside each request |
+| `stub.secret_scan` | A credential or secret Proctor knows in what the application sent, as a `stub.received` step read it, fails the step (`secret_sent_to_fake`, see [HTTP fakes](drivers.md#http-fakes)) | No |
+| `table.time` | `eventually`, `consistently` or `never` on a table | Yes: on a table |
+| `tables.cleanup_row` | A table's cleanup can use `${row.<column>}` and the values its row saved | Yes: `${row...}` in a table's cleanup |
+| `tables.covers` | Table coverage, `covers` and `dimensions` (TBL-07) | Yes: `covers`, `dimensions` |
+| `tables.covers_modes` | A coverage set's `mode`: `each_combination`, `pairwise` or `each_value` (TBL-07) | Yes: `mode` on a set in the dimensions file |
+| `tables.row_reason` | A table row whose own steps passed but which the table-wide `app_logs` check failed says so: `rows[].reason` in the report and "(steps passed; table-wide app_logs)" in the terminal ([Reports](reports.md)) | No |
+| `tables.run_id_first_case` | A table's rows share one `${run.id}`, made from its first row's id | No: the form of a value Proctor makes |
+| `tables.steps` | A table's `steps`: each row runs several steps as its own scenario | Yes: `steps` on a table |
+| `tables.teardown` | A table's `teardown`, run once after its last row | Yes: `teardown` on a table |
+| `tables.unnamed_grid` | A table without an `id` is told apart by its position and named `tables[<n>]` | Yes: a table without `id` |
+| `tbl09.cleanup_undoes_setup` | Validation refuses a table's cleanup that undoes its setup after every row (TBL-09) | No |
+| `time05.notice` | A passing `consistently` or `never` step has a `notice` (TIME-05) | No |
+| `time08.due_schedule` | Samples are due on a fixed schedule, and due samples a slow sample overran are counted (TIME-08) | No |
+| `time14.accumulates` | `eventually` with only absence claims on a read of what has arrived so far is refused (TIME-14) | No |
+| `totp` | The totp driver: `totp.code` computes time-based one-time codes from a secret seed or an `otpauth://totp/` URI ([totp](drivers.md#totp)) | Yes: `official: totp` |
+| `totp.used_until_per_secret` | The totp binding's `used_until` maps a name to a Unix time and holds back only the codes of the shared secret that `<name>_env` gives, not those of a secret a step saved during the run, such as an enrolment's `otpauth://` URI ([totp](drivers.md#totp)) | No: a binding key |
+| `transcripts` | Approved transcripts, `transcript: true` and `transcripts` in `proctor.yaml` | Yes: `transcript: true`, `transcripts` |
+| `validate.binding` | `proctor validate --binding`, which starts the drivers with the binding as `run` does, without contacting the application | No: a flag |
+| `validate.no_git` | `proctor validate` outside a Git repository | No |
+| `version.protocol` | `proctor version --json` gives `protocol`, the driver protocol version this build speaks ([Protocol versions](../guides/repository-drivers.md#protocol-versions)) | No |
+| `waive.rows` | A table waiver that names its rows | Yes: `rows` |
+| `ws.ca_bundle` | `ca_bundle` in the ws binding: a `wss` or `https` `base_url` trusts only the CA certificates of that PEM file ([ws](drivers.md#ws)) | No: the binding |
+| `wsstub` | The wsstub driver: `wsstub.sessions` reads the sessions `proctor-sim-ws` recorded, and `wsstub.script` changes how it answers a route until the scenario ends ([WebSocket fakes](drivers.md#websocket-fakes)) | Yes: `official: wsstub` |
+| `wsstub.secret_scan` | A credential or secret Proctor knows in what the application sent, as a `wsstub.sessions` step read it, fails the step (`secret_sent_to_fake`, see [HTTP fakes](drivers.md#http-fakes)) | No |

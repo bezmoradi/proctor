@@ -2,6 +2,7 @@ package ws
 
 import (
 	"context"
+	"crypto/x509"
 	"fmt"
 	"io"
 	"net/http"
@@ -117,6 +118,7 @@ var ConnectionSchema = map[string]any{
 		"base_url":   map[string]any{"type": "string", "pattern": `^(wss?|https?)://`},
 		"origin":     map[string]any{"type": "string", "pattern": `^https?://[^/?#\s]+$`},
 		"ready_path": map[string]any{"type": "string", "pattern": `^/([^/?#][^?#]*)?$`},
+		"ca_bundle":  map[string]any{"type": "string"},
 	},
 	"required":             []string{"base_url"},
 	"additionalProperties": false,
@@ -126,6 +128,7 @@ type connection struct {
 	BaseURL   string `json:"base_url"`
 	Origin    string `json:"origin"`
 	ReadyPath string `json:"ready_path"`
+	CABundle  string `json:"ca_bundle"`
 }
 
 type Driver struct {
@@ -159,6 +162,7 @@ func (d *Driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 				Credential:  protocol.CredentialOptional,
 				Escape:      map[string]string{"$.path": protocol.EscapePathSegment},
 				Redact:      []string{"$.headers.set-cookie"},
+				SecretArgs:  []string{"$.headers"},
 			},
 			{
 				Name:       OpSend,
@@ -168,6 +172,7 @@ func (d *Driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 				UsesHandle: true,
 				Credential: protocol.CredentialNone,
 				Data:       []string{"$.json", "$.text"},
+				SecretArgs: []string{"$.json", "$.text"},
 			},
 			{
 				Name:        OpMessages,
@@ -210,6 +215,7 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	case base.User != nil || base.RawQuery != "" || base.Fragment != "" || base.ForceQuery:
 		bad("connection: base_url can't contain credentials, a query or a fragment")
 	}
+	baseOK := len(msgs) == 0
 	if c.Origin != "" {
 		o, err := url.Parse(c.Origin)
 		if err != nil || (o.Scheme != "http" && o.Scheme != "https") || o.Host == "" || o.User != nil || o.Path != "" || o.RawQuery != "" || o.Fragment != "" || o.ForceQuery || hasControl(c.Origin) {
@@ -218,6 +224,14 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	}
 	if c.ReadyPath != "" && (!strings.HasPrefix(c.ReadyPath, "/") || strings.HasPrefix(c.ReadyPath, doubleSlash) || strings.ContainsAny(c.ReadyPath, "?#")) {
 		bad("connection: ready_path %q must be a path starting with a single /", c.ReadyPath)
+	}
+	var roots *x509.CertPool
+	if c.CABundle != "" {
+		if baseOK && base.Scheme != "wss" && base.Scheme != "https" {
+			bad("connection: ca_bundle applies only to a wss or https base_url")
+		} else if roots, err = loadCABundle(c.CABundle); err != nil {
+			bad("connection: ca_bundle %s %v", c.CABundle, err)
+		}
 	}
 	if len(msgs) > 0 {
 		return protocol.Lastingf(protocol.CauseInvalidRequest, "%s", strings.Join(msgs, "; "))
@@ -231,6 +245,8 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
 	transport.DisableCompression = true
+	transport.ForceAttemptHTTP2 = false
+	transport.TLSClientConfig = tlsConfig(roots)
 	d.base = base
 	d.origin = c.Origin
 	d.readyPath = c.ReadyPath
@@ -262,7 +278,7 @@ func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 	}
 	resp, err := d.client.Do(req)
 	if err != nil {
-		return protocol.ReadyResult{Detail: fmt.Sprintf("GET %s failed (%s): %v", d.readyPath, dialCause(err), err)}, nil
+		return protocol.ReadyResult{Detail: fmt.Sprintf("GET %s failed (%s): %v%s", d.readyPath, dialCause(err), err, tlsHint(err))}, nil
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
 	resp.Body.Close()

@@ -11,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"proctor/internal/expr"
 	"proctor/internal/model"
 	"proctor/internal/transcript"
 )
@@ -95,7 +96,7 @@ func (e Entry) text(name string) (string, bool) {
 	return text(v), true
 }
 
-func (r Rules) Collect(lines []string, fields []string, redact func(string) bool, filters []Filter) Collected {
+func (r Rules) Collect(lines []string, fields []string, hit Hit, filters []Filter) Collected {
 	var c Collected
 	var tr Tracker
 	for _, line := range lines {
@@ -120,13 +121,14 @@ func (r Rules) Collect(lines []string, fields []string, redact func(string) bool
 		if level == "" {
 			level = e.Number
 		}
-		p := Picked{Level: level, Message: e.Message}
+		p := Picked{Level: level, Message: r.MessageText(e, hit)}
 		for _, name := range fields {
 			v, ok := e.value(name)
 			val := Value{Name: name, Present: ok}
 			if ok {
-				val.Text, val.Str = render(v, redact)
-				if redact(name) {
+				at := expr.Child("$", name)
+				val.Text, val.Str = render(v, at, hit)
+				if hit(at, name) {
 					val.Text, val.Str = Redacted, false
 				}
 			}
@@ -153,7 +155,7 @@ func matches(rd Reading, filters []Filter) bool {
 	return true
 }
 
-func render(v any, redact func(string) bool) (string, bool) {
+func render(v any, path string, hit Hit) (string, bool) {
 	switch x := v.(type) {
 	case string:
 		return x, true
@@ -169,28 +171,46 @@ func render(v any, redact func(string) bool) (string, bool) {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
-	if err := enc.Encode(redactNested(v, redact)); err != nil {
+	if err := enc.Encode(redactValue(v, path, hit)); err != nil {
 		return Redacted, false
 	}
 	return strings.TrimSuffix(b.String(), "\n"), true
 }
 
-func redactNested(v any, redact func(string) bool) any {
+func (r Rules) MessageText(e Entry, hit Hit) string {
+	at := expr.Child("$", r.MessageField)
+	if _, ok := e.value(r.MessageField); ok && hit(at, r.MessageField) {
+		return Redacted
+	}
+	switch e.message.(type) {
+	case map[string]any, []any:
+		return text(redactValue(e.message, at, hit))
+	}
+	return e.Message
+}
+
+func redactValue(v any, path string, hit Hit) any {
 	switch x := v.(type) {
 	case map[string]any:
 		out := make(map[string]any, len(x))
 		for k, e := range x {
-			if redact(k) {
+			child := expr.Child(path, k)
+			if hit(child, k) {
 				out[k] = Redacted
 				continue
 			}
-			out[k] = redactNested(e, redact)
+			out[k] = redactValue(e, child, hit)
 		}
 		return out
 	case []any:
 		out := make([]any, len(x))
 		for i, e := range x {
-			out[i] = redactNested(e, redact)
+			child := fmt.Sprintf("%s[%d]", path, i)
+			if hit(child, "") {
+				out[i] = Redacted
+				continue
+			}
+			out[i] = redactValue(e, child, hit)
 		}
 		return out
 	}

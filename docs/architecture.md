@@ -40,11 +40,12 @@ With `environment` and no `--binding`, `commands` runs the environment's scripts
 | Path | Contents |
 |---|---|
 | `cmd/proctor`, `internal/` | The CLI |
-| `drivers/<name>/` | The official drivers, one Go module each (`browser`, `cli`, `docker`, `dynamodb`, `http`, `otel`, `postgres`, `redis`, `ses`, `sqs`, `stub`, `ws`) |
+| `drivers/<name>/` | The official drivers, one Go module each (`browser`, `cli`, `docker`, `dynamodb`, `fs`, `http`, `lambda`, `mcp`, `otel`, `postgres`, `redis`, `ses`, `sqs`, `stub`, `totp`, `ws`, `wsstub`) |
 | `protocol/` | The protocol between `proctor` and its drivers, Go module `github.com/bezmoradi/proctor/protocol`; `protocol/cmd/proctor-driver-example/` is a driver to copy for a [repository driver](guides/repository-drivers.md) |
 | `simulators/ses/` | `proctor-sim-ses`, a local SES stand-in for the ses driver |
 | `simulators/http/` | `proctor-sim-http`, a general HTTP fake for the stub driver |
 | `simulators/otel/` | `proctor-sim-otel`, a local OTLP/HTTP receiver for the otel driver |
+| `simulators/ws/` | `proctor-sim-ws`, a WebSocket fake for the wsstub driver |
 | `scripts/build.sh` | Builds `proctor`, its drivers and the simulators |
 | `scripts/release.sh`, `.github/workflows/release.yml` | Builds the release archives; drafts a release from a `v*` tag on main |
 | `scripts/install.sh`, `scripts/release-install.sh` | The install script's template, which refuses to run; `release.sh` renders it into the release with the version and the archives' checksums |

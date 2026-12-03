@@ -1,0 +1,16 @@
+version: 2
+project: selfcheck-validation-incomplete
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        say:
+          program: sh
+          args: [-c, "echo said"]
+          kind: observe
+        other:
+          program: sh
+          args: [-c, "echo other"]
+          kind: observe

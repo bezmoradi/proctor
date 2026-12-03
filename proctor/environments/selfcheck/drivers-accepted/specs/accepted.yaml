@@ -110,7 +110,7 @@ scenarios:
         do: web.click
         on: page
         with: { selector: "button[type=submit]", wait_for: "#thanks" }
-        expect: { equal: { $.navigated: true, $.status: 200 } }
+        expect: { equal: { $.wait_for_met: true, $.navigated: true, $.status: 200 } }
       - id: saved
         do: db.query
         with: { connection: app, query: "select count(*) as n from users where name = $1", args: ["Ada ${run.id}"] }
@@ -167,6 +167,17 @@ scenarios:
         do: redis.keys
         with: { match: "session:${run.id}:*" }
         expect: { equal: { $.count: 0 } }
+      - id: listen
+        do: redis.subscribe
+        as: orders
+        with: { channels: ["orders.${run.id}"], patterns: ["orders.*"] }
+        expect: { equal: { $.subscribed: true } }
+      - id: published
+        do: redis.messages
+        on: orders
+        with: { text_contains: "${run.id}" }
+        eventually: { within: 2s }
+        expect: { any: { $.messages: { channel: "orders.${run.id}" } } }
       - id: container
         do: docker.container
         with: { name: drivers-accepted-app-1 }

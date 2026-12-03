@@ -7,7 +7,9 @@ scenarios:
       - id: ok
         do: cli.run
         with: { command: ok }
-        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: "ok\n" }
+          matches: { $.duration_ms: "[0-9]+" }
     cleanup:
       - id: tidy
         do: cli.run

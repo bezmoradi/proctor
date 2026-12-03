@@ -31,8 +31,9 @@ type runOptions struct {
 	common
 	binding, commit, base, prHead, report string
 	received, kind, kindSource, earlier   string
-	programs                              string
-	authoritative, noProgress             bool
+	programs, approved                    string
+	upgradePrograms                       string
+	authoritative, noProgress, rehearse   bool
 	only                                  []string
 	rerunFailed, timings, envFile         string
 	instances                             int
@@ -47,7 +48,8 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 		Use:   "run",
 		Short: "Run every listed scenario against a running application",
 		Example: `  proctor run --binding proctor/environments/local.yaml
-  proctor run --authoritative --binding "$RUNNER_TEMP/binding.yaml" --pr-head "$PR_HEAD" --report "$RUNNER_TEMP/report.json"`,
+  proctor run --authoritative --binding "$RUNNER_TEMP/binding.yaml" --pr-head "$PR_HEAD" --report "$RUNNER_TEMP/report.json"
+  proctor run --authoritative --rehearse --binding /tmp/binding.yaml --base main --report /tmp/report.json`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.set = cmd.Flags().Changed
@@ -60,6 +62,7 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 	f.DurationVar(&o.callTimeout, "call-timeout", 10*time.Second, "time limit for each driver call of a step without its own timeout; at most time_limits.max_call, and when not given, 10s or max_call if that is shorter")
 	f.DurationVar(&o.readyTimeout, "ready-timeout", 30*time.Second, "how long to wait for every driver to report its target ready")
 	f.BoolVar(&o.authoritative, "authoritative", false, "check a commit for the trusted CI job")
+	f.BoolVar(&o.rehearse, "rehearse", false, "with --authoritative: rehearse the authoritative run on this machine, with every check but the GitHub-only ones (the job's OIDC identity and GitHub's CODEOWNERS check); the report's mode is rehearsal, which no verdict accepts, and it is refused when CI or GITHUB_ACTIONS is set")
 	f.StringVar(&o.commit, "commit", "HEAD", "with --authoritative: the tested commit")
 	f.StringVar(&o.base, "base", "", "with --authoritative: the base commit, when the pull request head is tested directly")
 	f.StringVar(&o.prHead, "pr-head", "", "with --authoritative: the pull request head, when the tested commit is GitHub's test merge")
@@ -67,14 +70,16 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 	f.BoolVar(&o.noProgress, "no-progress", false, "don't write a line to stderr as each scenario finishes")
 	addChangeKind(cmd, &o.kind, &o.kindSource)
 	f.StringVar(&o.earlier, "earlier-reports", "", "with --authoritative: folder, outside the repository, holding the JSON reports of this workflow run's earlier attempts; the report and job summary name each earlier attempt that recorded a behavioral FAIL for the same tested commit and input hashes, and each attempt without such a report as unknown, without changing the result (REP-10)")
+	f.StringVar(&o.approved, "approved-head", "", "with --authoritative: the pull request head (with --pr-head) or the tested commit (with --base) that a code owner approved, which the trusted job checked; only then does a run start cli commands while the tested commit makes protected changes or changes a file a command names (INT-23)")
 	f.StringVar(&o.programs, "driver-programs", "", "with --authoritative: folder to read repository drivers' programs from, at their program paths, instead of the checkout; the reference workflow builds the base commit's drivers there")
+	f.StringVar(&o.upgradePrograms, "upgrade-programs", "", "with --authoritative: folder holding, at their program paths, the tested commit's builds of repository drivers whose source changes only the protocol module's version, to this proctor's release; such a driver runs from there instead of from the base")
 	f.StringSliceVar(&o.only, "only", nil, "local mode only: run just these scenarios, tables, table cases or specification ids (comma-separated or repeated); the run is reported as partial")
 	f.StringVar(&o.rerunFailed, "rerun-failed", "", "local mode only: run just the scenarios and table cases that didn't pass in this saved JSON report; the run is reported as partial")
 	f.IntVar(&o.instances, "instances", 1, "local mode only: start this many instances of the environment with proctor.yaml's environment scripts, run the selected specifications split among them at once, and report them as one run; more than 1 needs environment.parallel_safe")
-	f.StringVar(&o.timings, "timings", "", "with environment: a saved JSON report whose scenario durations balance the instances' shares, or none to weigh each scenario by its steps; without it, the durations of the earlier runs on this machine do")
+	f.StringVar(&o.timings, "timings", "", "with environment: a saved JSON report whose scenario durations balance the instances' shares, or none to weigh each scenario by its steps; without it, the durations of the earlier runs of this checkout do")
 	f.DurationVar(&o.upTimeout, "up-timeout", 45*time.Minute, "with environment: time limit for each run of the prepare and up scripts")
 	f.DurationVar(&o.downTimeout, "down-timeout", 10*time.Minute, "with environment: time limit for each run of the down script")
-	f.StringVar(&o.envFile, "env-file", "", "with --binding: a file of NAME=value lines, one per line, where every variable the binding names (token_env, header_env, a secret's env, a driver's *_env) is looked up before Proctor's own environment, as for the file an environment's up script writes")
+	f.StringVar(&o.envFile, "env-file", "", "with --binding: a file of NAME=value lines, one per line, where every variable the binding names (token_env, header_env, a secret's env, a driver's *_env) is looked up before Proctor's own environment, as for the file an environment's up script writes; with --authoritative it must be outside the checkout (MODE-01)")
 	f.StringVar(&o.received, "received", "", "folder, outside the repository and new or empty, for the received transcripts and logs of scenarios with transcript: true or approved_log: true (default: a new folder under $TMPDIR/proctor-received/<project>/)")
 	return cmd
 }
@@ -84,13 +89,13 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	defer stop()
 	defer func() {
 		if v := recover(); v != nil {
-			code = reportInternal(v, o.report, o.authoritative, o.json, stdout, stderr)
+			code = internalReport(v, o.report, o.mode(), o.json, stdout, stderr)
 		}
 	}()
 	c, bindingPath := o.common, o.binding
 	refuse := func(prefix, msg string) int {
 		fmt.Fprintln(stderr, prefix+safe(msg))
-		return reportRefusal(o.report, o.authoritative, o.json, exitInvalid, msg, stdout, stderr)
+		return refusalReport(o.report, o.mode(), o.json, exitInvalid, msg, stdout, stderr)
 	}
 	if o.report != "" {
 		if err := checkReportPath(o.report); err != nil {
@@ -109,8 +114,12 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	if o.authoritative && (o.set("only") || o.set("rerun-failed")) {
 		return refuse("proctor run: ", "--only and --rerun-failed are for local runs; an authoritative run always runs every listed scenario")
 	}
-	if o.authoritative && o.set("env-file") {
-		return refuse("proctor run: ", "--env-file is for local runs: an authoritative run takes every credential from the trusted workflow's environment")
+	if o.rehearse && o.authoritative {
+		for _, name := range []string{"CI", "GITHUB_ACTIONS"} {
+			if _, set := os.LookupEnv(name); set {
+				return refuse("proctor run: ", name+" is set: --rehearse is for a machine outside CI, and its result is never authoritative; a CI job runs proctor run --authoritative without it")
+			}
+		}
 	}
 	if o.authoritative && o.set("instances") {
 		return refuse("proctor run: ", "--instances is for local runs: an authoritative run checks one environment, which the trusted workflow starts, and never runs the tested commit's environment scripts ("+instancesRule+")")
@@ -122,9 +131,10 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		return runAuthoritative(ctx, authOptions{c: c, binding: bindingPath, commit: o.commit, base: o.base, prHead: o.prHead, report: o.report,
 			received: o.received, callTimeout: o.callTimeout, readyTimeout: o.readyTimeout, progress: progress,
 			kind: o.kind, kindSource: o.kindSource, kindGiven: o.set("change-kind"), kindSourceGiven: o.set("change-kind-source"),
-			earlier: o.earlier, earlierGiven: o.set("earlier-reports"), programs: o.programs}, stdout, stderr)
+			earlier: o.earlier, earlierGiven: o.set("earlier-reports"), programs: o.programs, upgradePrograms: o.upgradePrograms, envFile: o.envFile, rehearse: o.rehearse,
+			approved: o.approved, approvedGiven: o.set("approved-head")}, stdout, stderr)
 	}
-	for _, name := range []string{"commit", "base", "pr-head", "change-kind", "change-kind-source", "earlier-reports", "driver-programs"} {
+	for _, name := range []string{"commit", "base", "pr-head", "change-kind", "change-kind-source", "earlier-reports", "driver-programs", "upgrade-programs", "rehearse", "approved-head"} {
 		if o.set(name) {
 			return refuse("proctor run: ", "--"+name+" is only for --authoritative")
 		}
@@ -311,12 +321,30 @@ func interruptContext() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 }
 
+func (o runOptions) mode() string {
+	switch {
+	case o.authoritative && o.rehearse:
+		return rehearsalMode
+	case o.authoritative:
+		return authoritativeMode
+	}
+	return ""
+}
+
 func reportInternal(v any, report string, authoritative, asJSON bool, stdout, stderr io.Writer) int {
+	mode := ""
+	if authoritative {
+		mode = authoritativeMode
+	}
+	return internalReport(v, report, mode, asJSON, stdout, stderr)
+}
+
+func internalReport(v any, report, authMode string, asJSON bool, stdout, stderr io.Writer) int {
 	msg := safe("Proctor failed internally (a panic, recovered): " + fmt.Sprint(v))
 	fmt.Fprintln(stderr, "proctor: "+msg)
 	var doc any = map[string]any{"result": resultName(exitError), "exit_code": exitError, "mode": "local", "reason": runner.ReasonInternal, "errors": []string{msg}}
-	if authoritative {
-		ar := newAuthReport()
+	if authMode != "" {
+		ar := newAuthReport(authMode)
 		ar.Errors = append(ar.Errors, msg)
 		ar.ExitCode, ar.Result, ar.Reason = exitError, resultName(exitError), runner.ReasonInternal
 		ar.Provenance.EndedAt = time.Now().UTC().Format(time.RFC3339Nano)
@@ -340,14 +368,22 @@ func reportInternal(v any, report string, authoritative, asJSON bool, stdout, st
 }
 
 func reportRefusal(report string, authoritative, asJSON bool, code int, msg string, stdout, stderr io.Writer) int {
+	mode := ""
+	if authoritative {
+		mode = authoritativeMode
+	}
+	return refusalReport(report, mode, asJSON, code, msg, stdout, stderr)
+}
+
+func refusalReport(report, authMode string, asJSON bool, code int, msg string, stdout, stderr io.Writer) int {
 	if report == "" && !asJSON {
 		return code
 	}
 	local := map[string]any{"result": resultName(code), "exit_code": code, "mode": "local", "errors": []string{msg}}
 	addStopped(local, runner.NotStarted(nil, "", nil))
 	var doc any = local
-	if authoritative {
-		ar := newAuthReport()
+	if authMode != "" {
+		ar := newAuthReport(authMode)
 		ar.Errors = append(ar.Errors, msg)
 		ar.ExitCode, ar.Result = code, resultName(code)
 		ar.Summary = &runner.NotStarted(nil, "", nil).Summary

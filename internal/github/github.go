@@ -54,6 +54,8 @@ type Identity struct {
 
 var ErrNoToken = errors.New("no OIDC token request variables")
 
+var ErrNotFound = errors.New("GitHub answered HTTP 404")
+
 func FetchIdentity(ctx context.Context, c *http.Client) (*Identity, error) {
 	reqURL, reqTok := os.Getenv("ACTIONS_ID_TOKEN_REQUEST_URL"), os.Getenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
 	if reqURL == "" || reqTok == "" {
@@ -250,7 +252,7 @@ func CodeownersErrors(ctx context.Context, c *http.Client, apiURL, repo, token, 
 	if err := getJSON(ctx, c, u, "Bearer "+token, &resp); err != nil {
 		var se *StatusError
 		if errors.As(err, &se) && se.Code == http.StatusNotFound {
-			return nil, errors.New("GitHub found no CODEOWNERS file at the base commit (HTTP 404)")
+			return nil, ErrNotFound
 		}
 		return nil, err
 	}

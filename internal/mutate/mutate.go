@@ -3,7 +3,6 @@ package mutate
 import (
 	"context"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,7 +25,7 @@ const (
 	Failed          Verdict = "failed"
 )
 
-const BaselineID = "baseline"
+const BaselineID = model.BaselineID
 
 type Script = lifecycle.Script
 
@@ -44,6 +43,7 @@ type Result struct {
 	KilledBy    []string        `json:"killed_by,omitempty"`
 	Edits       []model.Edit    `json:"edits,omitempty"`
 	Failed      []string        `json:"failed_scenarios"`
+	Failures    []Failure       `json:"failures,omitempty"`
 	Errors      []string        `json:"error_scenarios,omitempty"`
 	Files       []FileHash      `json:"files,omitempty"`
 	Up          *Script         `json:"up,omitempty"`
@@ -56,7 +56,34 @@ type Result struct {
 	infraStop string
 }
 
+type Failure struct {
+	Scenario  string           `json:"scenario"`
+	Table     string           `json:"table,omitempty"`
+	Reason    string           `json:"reason,omitempty"`
+	Step      string           `json:"step,omitempty"`
+	Case      string           `json:"case,omitempty"`
+	Message   string           `json:"message,omitempty"`
+	Assertion *FailedAssertion `json:"assertion,omitempty"`
+}
+
+type FailedAssertion struct {
+	Kind    string `json:"kind"`
+	Target  string `json:"target,omitempty"`
+	Claim   *int   `json:"claim,omitempty"`
+	Message string `json:"message"`
+}
+
+type Event struct {
+	Label  string
+	Index  int
+	Total  int
+	Done   bool
+	Result *Result
+}
+
 type Outcome struct {
+	Prepare   *Script         `json:"prepare,omitempty"`
+	Logs      string          `json:"logs,omitempty"`
 	Baseline  Result          `json:"baseline"`
 	Mutants   []Result        `json:"mutants"`
 	Counts    map[Verdict]int `json:"counts"`
@@ -68,16 +95,22 @@ type Outcome struct {
 type Plan struct {
 	RepoDir     string
 	Files       []string
+	Prepare     string
 	Up, Down    string
+	FromCopy    bool
+	PrepareLock string
+	LogDir      string
+	Marker      string
 	Mutants     []model.Mutant
 	UpTimeout   time.Duration
 	DownTimeout time.Duration
 	KeepGoing   bool
-	Output      *os.File
-	Log         io.Writer
 	Env         []string
+	SharedDir   string
 	InstanceDir string
-	Scenarios   func(ctx context.Context, dir string, env map[string]string) (*runner.Outcome, error)
+	Progress    func(Event)
+	Describe    func(runner.Assertion) string
+	Scenarios   func(ctx context.Context, dir string, env map[string]string, m *model.Mutant) (*runner.Outcome, error)
 }
 
 func Run(ctx context.Context, p Plan) (*Outcome, error) {
@@ -94,10 +127,23 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 			out.Leftovers = append(out.Leftovers, src)
 		}
 	}()
-	p.logf("baseline: starting")
-	out.Baseline = p.one(ctx, src, nil, out)
-	p.logf("baseline: %s", describe(out.Baseline))
+	out.Logs = p.LogDir
+	total := len(p.Mutants)
+	if p.Prepare != "" {
+		out.Prepare = p.prepare(ctx)
+	}
+	if out.Prepare != nil && !out.Prepare.OK() {
+		why := "the prepare script " + out.Prepare.Problem()
+		out.Baseline = Result{ID: BaselineID, Verdict: Errored, Message: why, Failed: []string{}}
+		out.Stopped = why + "; see " + out.Prepare.Log
+		p.event(Event{Label: BaselineID, Total: total, Done: true, Result: &out.Baseline})
+	} else {
+		p.event(Event{Label: BaselineID, Total: total})
+		out.Baseline = p.one(ctx, src, nil, out)
+		p.event(Event{Label: BaselineID, Total: total, Done: true, Result: &out.Baseline})
+	}
 	switch {
+	case out.Stopped != "":
 	case out.Baseline.Verdict != Passed:
 		out.Stopped = "the baseline (the unchanged copy) didn't pass, so no mutant ran: " + describe(out.Baseline)
 	case out.Baseline.infraStop != "":
@@ -113,9 +159,9 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 			out.Mutants = append(out.Mutants, Result{ID: m.ID, Title: m.Title, Verdict: NotRun, KilledBy: m.KilledBy, Edits: m.Edits, Failed: []string{}, Message: reason})
 			continue
 		}
-		p.logf("mutant %s: starting (%d of %d)", m.ID, i+1, len(p.Mutants))
+		p.event(Event{Label: m.ID, Index: i + 1, Total: total})
 		res := p.one(ctx, src, m, out)
-		p.logf("mutant %s: %s", m.ID, describe(res))
+		p.event(Event{Label: m.ID, Index: i + 1, Total: total, Done: true, Result: &res})
 		out.Mutants = append(out.Mutants, res)
 		if res.infraStop != "" {
 			out.Stopped = res.infraStop
@@ -137,10 +183,32 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 	return out, nil
 }
 
-func (p Plan) logf(format string, args ...any) {
-	if p.Log != nil {
-		fmt.Fprintf(p.Log, "proctor mutate: "+format+"\n", args...)
+func (p Plan) event(ev Event) {
+	if p.Progress != nil {
+		p.Progress(ev)
 	}
+}
+
+func (p Plan) prepare(ctx context.Context) *Script {
+	logPath := filepath.Join(p.LogDir, "prepare.log")
+	release, err := lifecycle.Lock(ctx, p.PrepareLock)
+	if err != nil {
+		return &Script{Path: p.Prepare, ExitCode: -1, Error: "couldn't take its lock: " + err.Error(), Log: logPath}
+	}
+	defer release()
+	s := p.script(ctx, nil, p.Prepare, p.RepoDir, nil, lifecycle.ScriptEnv("PROCTOR_INSTANCES=1", lifecycle.SharedDirVar+"="+p.SharedDir), p.UpTimeout, logPath)
+	return &s
+}
+
+func (p Plan) script(ctx context.Context, g *lifecycle.Group, path, workDir string, args, env []string, timeout time.Duration, logPath string) Script {
+	f, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return Script{Path: path, ExitCode: -1, Error: "cannot open its log: " + err.Error(), Log: logPath}
+	}
+	defer f.Close()
+	s := g.Run(ctx, path, workDir, args, env, timeout, f)
+	s.Log = logPath
+	return s
 }
 
 func describe(r Result) string {
@@ -215,14 +283,26 @@ func (p Plan) one(ctx context.Context, src string, m *model.Mutant, out *Outcome
 		return res
 	}
 	env := scriptEnv(label, dir, envFile, p.Env)
-	res.Up = ptr(group.Run(ctx, p.Up, p.RepoDir, []string{dir}, env, p.UpTimeout, p.Output))
+	up, down, workDir, args := p.Up, p.Down, p.RepoDir, []string{dir}
+	if p.FromCopy {
+		up, down, workDir, args = filepath.Join(dir, filepath.FromSlash(p.Up)), filepath.Join(dir, filepath.FromSlash(p.Down)), dir, nil
+	}
+	if p.Marker != "" {
+		if err := os.WriteFile(p.Marker, nil, 0o600); err != nil {
+			_, _ = group.Stop()
+			res.Verdict, res.Message = Errored, "cannot mark the instance as started: "+err.Error()
+			res.infraStop = res.Message
+			return res
+		}
+	}
+	res.Up = ptr(p.script(ctx, group, up, workDir, args, env, p.UpTimeout, filepath.Join(p.LogDir, label+".up.log")))
 	if res.Up.OK() {
 		vars, err := lifecycle.ReadEnvFile(envFile)
 		if err != nil {
 			res.Verdict, res.Message = Errored, "PROCTOR_ENV_FILE, as the up script left it: "+err.Error()
 		} else {
-			run, err := p.Scenarios(ctx, dir, vars)
-			judge(&res, run, err, m != nil)
+			run, err := p.Scenarios(ctx, dir, vars, m)
+			judge(&res, run, err, m != nil, p.Describe)
 		}
 	} else {
 		res.Verdict, res.Message = Errored, "the up script "+res.Up.Problem()
@@ -230,7 +310,7 @@ func (p Plan) one(ctx context.Context, src string, m *model.Mutant, out *Outcome
 			res.infraStop = "the up script " + res.Up.Problem() + " for " + label
 		}
 	}
-	res.Down = ptr(group.Run(context.WithoutCancel(ctx), p.Down, p.RepoDir, []string{dir}, env, p.DownTimeout, p.Output))
+	res.Down = ptr(p.script(context.WithoutCancel(ctx), group, down, workDir, args, env, p.DownTimeout, filepath.Join(p.LogDir, label+".down.log")))
 	left, gerr := group.Stop()
 	res.LeftRunning = left
 	if gerr != nil {
@@ -247,11 +327,13 @@ func (p Plan) one(ctx context.Context, src string, m *model.Mutant, out *Outcome
 		}
 		res.Verdict = Errored
 		res.infraStop = "the down script " + res.Down.Problem() + " for " + label + "; it may have left containers, processes or images behind, so no further copy was started"
+	} else if p.Marker != "" {
+		_ = os.Remove(p.Marker)
 	}
 	return res
 }
 
-func judge(res *Result, run *runner.Outcome, err error, mutant bool) {
+func judge(res *Result, run *runner.Outcome, err error, mutant bool, describe func(runner.Assertion) string) {
 	if err != nil {
 		res.Verdict, res.Message = Errored, "the scenarios couldn't run: "+err.Error()
 		return
@@ -261,6 +343,7 @@ func judge(res *Result, run *runner.Outcome, err error, mutant bool) {
 		switch sc.Result {
 		case runner.Fail:
 			res.Failed = append(res.Failed, sc.ID)
+			res.Failures = append(res.Failures, firstFailure(sc, describe))
 		case runner.Error:
 			res.Errors = append(res.Errors, sc.ID)
 		}
@@ -288,6 +371,35 @@ func judge(res *Result, run *runner.Outcome, err error, mutant bool) {
 		res.Verdict = Errored
 		res.Message = fmt.Sprintf("no scenario failed, and the run ended %s (exit %d), so nothing shows the mutant was caught", run.Result, run.ExitCode)
 	}
+}
+
+func firstFailure(sc runner.ScenarioResult, describe func(runner.Assertion) string) Failure {
+	f := Failure{Scenario: sc.ID, Table: sc.Table, Reason: sc.Reason, Message: sc.Message}
+	for _, st := range sc.Steps {
+		if st.Phase != runner.PhaseVerification || st.Result != runner.Fail || st.ID != sc.FirstFailure {
+			continue
+		}
+		f.Step, f.Case = st.ID, st.Case
+		if st.Reason != "" {
+			f.Reason = st.Reason
+		}
+		if st.Message != "" {
+			f.Message = st.Message
+		}
+		for _, a := range st.Assertions {
+			if a.Result != runner.Fail {
+				continue
+			}
+			text := a.Message
+			if describe != nil {
+				text = describe(a)
+			}
+			f.Assertion = &FailedAssertion{Kind: a.Kind, Target: a.Target, Claim: a.Claim, Message: text}
+			break
+		}
+		break
+	}
+	return f
 }
 
 func anyIn(want, got []string) bool {

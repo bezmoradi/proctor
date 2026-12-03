@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
 const (
@@ -96,8 +97,6 @@ func parseFill(raw any) (fill, error) {
 		switch {
 		case !isText:
 			return fill{}, fmt.Errorf("pattern must be text, not %s", show(rawText))
-		case strings.Contains(p, "${"):
-			return fill{}, fmt.Errorf("pattern %q refers to a value; a fill is sent as written", p)
 		}
 		pattern = []byte(p)
 	default:
@@ -223,6 +222,11 @@ func (v *validation) checkBodyForms(args map[string]any, method string, headers 
 			}
 		case formFill:
 			raw = true
+			if m, isMap := args[f].(map[string]any); isMap {
+				if p, isText := m["pattern"].(string); isText && refs.Has(p) {
+					v.add(bodyRule, at, "%s pattern %q refers to a value; a fill is sent as written", f, p)
+				}
+			}
 			fl, err := parseFill(args[f])
 			switch {
 			case err != nil:

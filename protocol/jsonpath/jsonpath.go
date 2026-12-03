@@ -1,7 +1,9 @@
 package jsonpath
 
 import (
+	"encoding/json"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
@@ -11,66 +13,224 @@ import (
 const MaxNameBytes = 256
 
 type Segment struct {
-	Name    string
-	Index   int
-	IsIndex bool
+	Name     string
+	Index    int
+	IsIndex  bool
+	Wildcard bool
+	Filter   *Filter
 }
 
+type Filter struct {
+	Path    []Segment
+	Literal string
+	Value   any
+	Text    bool
+}
+
+type mode int
+
+const (
+	modePath mode = iota
+	modeQuery
+	modePattern
+)
+
 func Parse(s string) ([]Segment, error) {
+	return parse(s, modePath)
+}
+
+func ParseQuery(s string) ([]Segment, error) {
+	return parse(s, modeQuery)
+}
+
+func ParsePattern(s string) ([]Segment, error) {
+	return parse(s, modePattern)
+}
+
+func parse(s string, m mode) ([]Segment, error) {
 	if !strings.HasPrefix(s, "$") {
 		return nil, fmt.Errorf("JSONPath %q must start with $", s)
 	}
+	segs, rest, err := steps(s, s[1:], m)
+	if err != nil {
+		return nil, err
+	}
+	if rest != "" {
+		return nil, fmt.Errorf("JSONPath %q: unsupported syntax at %q (supported: %s)", s, rest, supported(m))
+	}
+	return segs, nil
+}
+
+func supported(m mode) string {
+	switch m {
+	case modeQuery:
+		return "$, .name, [index], [-index], ['name'] and the filter [?@.name=='value']"
+	case modePattern:
+		return "$, .name, [index], ['name'] and [*] for every element of a list"
+	}
+	return "$, .name, [index] and ['name']"
+}
+
+func steps(s, rest string, m mode) ([]Segment, string, error) {
+	query := m == modeQuery
 	var segs []Segment
-	rest := s[1:]
 	for rest != "" {
 		switch rest[0] {
 		case '.':
 			n := plainLen(rest[1:])
 			if n == 0 {
-				return nil, fmt.Errorf("JSONPath %q: expected a field name after '.' (a letter or _, then letters, digits, _ or -); write a name with other characters in brackets, as ['8080/tcp']", s)
+				return nil, "", fmt.Errorf("JSONPath %q: expected a field name after '.' (a letter or _, then letters, digits, _ or -); write a name with other characters in brackets, as ['8080/tcp']", s)
 			}
 			segs = append(segs, Segment{Name: rest[1 : 1+n]})
 			rest = rest[1+n:]
 		case '[':
 			if len(rest) > 1 && (rest[1] == '\'' || rest[1] == '"') {
-				name, n, err := quoted(rest[1:])
+				name, n, err := quoted(rest[1:], false)
 				if err != nil {
-					return nil, fmt.Errorf("JSONPath %q: %v", s, err)
+					return nil, "", fmt.Errorf("JSONPath %q: %v", s, err)
 				}
 				rest = rest[1+n:]
 				if !strings.HasPrefix(rest, "]") {
-					return nil, fmt.Errorf("JSONPath %q: expected ] after the quoted name %q", s, name)
+					return nil, "", fmt.Errorf("JSONPath %q: expected ] after the quoted name %q", s, name)
 				}
 				segs = append(segs, Segment{Name: name})
 				rest = rest[1:]
 				continue
 			}
+			if query && strings.HasPrefix(rest, "[?") {
+				f, n, err := filter(s, rest[2:])
+				if err != nil {
+					return nil, "", err
+				}
+				segs = append(segs, Segment{Filter: f})
+				rest = rest[2+n:]
+				continue
+			}
+			if m == modePattern && strings.HasPrefix(rest, "[*]") {
+				segs = append(segs, Segment{Wildcard: true})
+				rest = rest[3:]
+				continue
+			}
 			end := strings.IndexByte(rest, ']')
 			if end < 0 {
-				return nil, fmt.Errorf("JSONPath %q: unclosed '['", s)
+				return nil, "", fmt.Errorf("JSONPath %q: unclosed '['", s)
 			}
 			digits := rest[1:end]
+			if query && strings.HasPrefix(digits, "-") && wholeNumber(digits[1:]) && digits != "-0" {
+				n, err := strconv.Atoi(digits)
+				if err != nil {
+					return nil, "", fmt.Errorf("JSONPath %q: [%s] is too large an index", s, digits)
+				}
+				segs = append(segs, Segment{Index: n, IsIndex: true})
+				rest = rest[end+1:]
+				continue
+			}
 			n, err := strconv.Atoi(digits)
 			if err != nil || !wholeNumber(digits) {
-				return nil, fmt.Errorf("JSONPath %q: [%s] is neither an index (a non-negative whole number without a sign or leading zero) nor a quoted name (['name'] or [\"name\"])", s, digits)
+				return nil, "", fmt.Errorf("JSONPath %q: %s", s, notIndex(digits, m))
 			}
 			segs = append(segs, Segment{Index: n, IsIndex: true})
 			rest = rest[end+1:]
 		default:
-			return nil, fmt.Errorf("JSONPath %q: unsupported syntax at %q (supported: $, .name, [index] and ['name'])", s, rest)
+			return segs, rest, nil
 		}
 	}
-	return segs, nil
+	return segs, "", nil
+}
+
+func notIndex(digits string, m mode) string {
+	switch {
+	case m == modePattern:
+		return fmt.Sprintf("[%s] is neither an index (a non-negative whole number without a sign or leading zero), a quoted name (['name'] or [\"name\"]) nor [*] for every element of a list", digits)
+	case m == modePath:
+		return fmt.Sprintf("[%s] is neither an index (a non-negative whole number without a sign or leading zero) nor a quoted name (['name'] or [\"name\"])", digits)
+	case digits == "*":
+		return "[*] isn't supported: to claim something of some, every or no element, use any, none or count on the list; to pick one element, use a filter, such as [?@.id=='x'], or an index, such as [0], or [-1] for the last"
+	}
+	return fmt.Sprintf("[%s] is neither an index (a whole number without a sign or leading zero, or a negative one counting from the end, as [-1] for the last element), a quoted name (['name'] or [\"name\"]) nor a filter ([?@.name=='value'])", digits)
+}
+
+var numberRE = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?`)
+
+func filter(s, rest string) (*Filter, int, error) {
+	start := len(rest)
+	bad := func(format string, args ...any) (*Filter, int, error) {
+		return nil, 0, fmt.Errorf("JSONPath %q: %s; a filter is [?@.name=='value']: @ for the element, the path of one of its values, == and a quoted text, a number, true, false or null", s, fmt.Sprintf(format, args...))
+	}
+	rest = strings.TrimLeft(rest, " ")
+	if !strings.HasPrefix(rest, "@") {
+		return bad("the filter must start with @")
+	}
+	if at, eq := strings.Index(rest, "[?"), strings.Index(rest, "=="); at >= 0 && (eq < 0 || at < eq) {
+		return bad("the path after @ can't hold another filter")
+	}
+	operand, after, err := steps(s, rest[1:], modePath)
+	if err != nil {
+		return nil, 0, err
+	}
+	rest = strings.TrimLeft(after, " ")
+	if !strings.HasPrefix(rest, "==") {
+		if strings.HasPrefix(rest, "]") || rest == "" {
+			return bad("the filter has no == and value")
+		}
+		return bad("unsupported syntax at %q, where == must follow the path", rest)
+	}
+	rest = strings.TrimLeft(rest[2:], " ")
+	f := &Filter{Path: operand}
+	switch {
+	case rest == "" || rest[0] == ']':
+		return bad("the filter has no value after ==")
+	case rest[0] == '\'' || rest[0] == '"':
+		text, n, err := quoted(rest, true)
+		if err != nil {
+			return nil, 0, fmt.Errorf("JSONPath %q: the filter's value: %v", s, err)
+		}
+		f.Value, f.Text, f.Literal = text, true, quote(text)
+		rest = rest[n:]
+	case strings.HasPrefix(rest, "true"), strings.HasPrefix(rest, "false"), strings.HasPrefix(rest, "null"):
+		word := "null"
+		switch {
+		case strings.HasPrefix(rest, "true"):
+			word, f.Value = "true", true
+		case strings.HasPrefix(rest, "false"):
+			word, f.Value = "false", false
+		}
+		f.Literal = word
+		rest = rest[len(word):]
+	default:
+		num := numberRE.FindString(rest)
+		if num == "" {
+			return bad("the value at %q isn't a quoted text, a number, true, false or null", rest)
+		}
+		f.Value, f.Literal = json.Number(num), num
+		rest = rest[len(num):]
+	}
+	rest = strings.TrimLeft(rest, " ")
+	switch {
+	case strings.HasPrefix(rest, "&&"), strings.HasPrefix(rest, "||"):
+		return bad("a filter takes one comparison, not %s", rest[:2])
+	case !strings.HasPrefix(rest, "]"):
+		return bad("expected ] after the value %s", f.Literal)
+	}
+	return f, start - len(rest) + 1, nil
 }
 
 func ParseRelative(s string) ([]Segment, error) {
+	return parse(relative(s), modePath)
+}
+
+func ParseRelativeQuery(s string) ([]Segment, error) {
+	return parse(relative(s), modeQuery)
+}
+
+func relative(s string) string {
 	switch {
 	case strings.HasPrefix(s, "$"):
-		return Parse(s)
+		return s
 	case strings.HasPrefix(s, "["):
-		return Parse("$" + s)
+		return "$" + s
 	}
-	return Parse("$." + s)
+	return "$." + s
 }
 
 func String(segs []Segment) string {
@@ -97,6 +257,14 @@ func Canonical(s string) (string, error) {
 	return String(segs), nil
 }
 
+func CanonicalQuery(s string) (string, error) {
+	segs, err := ParseQuery(s)
+	if err != nil {
+		return "", err
+	}
+	return String(segs), nil
+}
+
 func Child(path, name string) string {
 	return path + Segment{Name: name}.text()
 }
@@ -105,14 +273,31 @@ func Plain(name string) bool {
 	return name != "" && plainLen(name) == len(name)
 }
 
+func Query(segs []Segment) bool {
+	for _, s := range segs {
+		if s.Filter != nil || s.IsIndex && s.Index < 0 {
+			return true
+		}
+	}
+	return false
+}
+
 func (s Segment) text() string {
 	switch {
+	case s.Filter != nil:
+		return "[?@" + String(s.Filter.Path)[1:] + "==" + s.Filter.Literal + "]"
 	case s.IsIndex:
 		return "[" + strconv.Itoa(s.Index) + "]"
+	case s.Wildcard:
+		return "[*]"
 	case Plain(s.Name):
 		return "." + s.Name
 	}
-	return "['" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(s.Name) + "']"
+	return "[" + quote(s.Name) + "]"
+}
+
+func quote(text string) string {
+	return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(text) + "'"
 }
 
 func plainLen(s string) int {
@@ -138,21 +323,21 @@ func wholeNumber(s string) bool {
 	return true
 }
 
-func quoted(s string) (string, int, error) {
+func quoted(s string, value bool) (string, int, error) {
 	q := s[0]
 	var b strings.Builder
 	for i := 1; i < len(s); i++ {
 		c := s[i]
 		switch {
 		case c == q:
-			name := b.String()
-			if err := checkName(name); err != nil {
+			text := b.String()
+			if err := checkQuoted(text, value); err != nil {
 				return "", 0, err
 			}
-			return name, i + 1, nil
+			return text, i + 1, nil
 		case c == '\\':
 			if i+1 == len(s) || !strings.ContainsRune(`\'"`, rune(s[i+1])) {
-				return "", 0, fmt.Errorf("a backslash in a quoted name must be followed by \\, ' or \"")
+				return "", 0, fmt.Errorf("a backslash in a quoted %s must be followed by \\, ' or \"", what(value))
 			}
 			i++
 			b.WriteByte(s[i])
@@ -160,19 +345,27 @@ func quoted(s string) (string, int, error) {
 			b.WriteByte(c)
 		}
 	}
-	return "", 0, fmt.Errorf("the quoted name has no closing %c", q)
+	return "", 0, fmt.Errorf("the quoted %s has no closing %c", what(value), q)
 }
 
-func checkName(name string) error {
+func what(value bool) string {
+	if value {
+		return "text"
+	}
+	return "name"
+}
+
+func checkQuoted(text string, value bool) error {
+	w := what(value)
 	switch {
-	case name == "":
+	case text == "" && !value:
 		return fmt.Errorf("a quoted name can't be empty")
-	case len(name) > MaxNameBytes:
-		return fmt.Errorf("a quoted name can be at most %d bytes, not %d", MaxNameBytes, len(name))
-	case !utf8.ValidString(name):
-		return fmt.Errorf("a quoted name must be valid UTF-8")
-	case strings.IndexFunc(name, unicode.IsControl) >= 0:
-		return fmt.Errorf("a quoted name can't hold control characters")
+	case len(text) > MaxNameBytes:
+		return fmt.Errorf("a quoted %s can be at most %d bytes, not %d", w, MaxNameBytes, len(text))
+	case !utf8.ValidString(text):
+		return fmt.Errorf("a quoted %s must be valid UTF-8", w)
+	case strings.IndexFunc(text, unicode.IsControl) >= 0:
+		return fmt.Errorf("a quoted %s can't hold control characters", w)
 	}
 	return nil
 }

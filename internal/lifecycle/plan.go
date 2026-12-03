@@ -19,6 +19,7 @@ type Plan struct {
 	First, Last []int
 	Shares      [][]int
 	Weights     []float64
+	Units       int
 }
 
 type unit struct {
@@ -83,6 +84,7 @@ func planUnits(files []PlanFile, p *Plan) []unit {
 func MakePlan(files []PlanFile, n int) Plan {
 	var p Plan
 	units := planUnits(files, &p)
+	p.Units = len(units)
 	used := min(n, max(len(units), 1))
 	p.Shares = make([][]int, used)
 	p.Weights = make([]float64, used)

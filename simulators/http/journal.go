@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +32,7 @@ type Entry struct {
 	Method        string              `json:"method"`
 	Host          string              `json:"host"`
 	Path          string              `json:"path"`
+	TLS           bool                `json:"tls"`
 	Query         map[string][]string `json:"query"`
 	Headers       map[string][]string `json:"headers"`
 	Body          json.RawMessage     `json:"body,omitempty"`
@@ -172,6 +174,7 @@ func (rs *Routes) entry(r *http.Request, route string, body capture) *Entry {
 		Method:    r.Method,
 		Host:      r.Host,
 		Path:      r.URL.EscapedPath(),
+		TLS:       r.TLS != nil,
 		Query:     map[string][]string{},
 		Headers:   map[string][]string{},
 		BodyBytes: body.total,
@@ -231,15 +234,37 @@ func (rs *Routes) keepBody(e *Entry, contentType string, body capture) {
 			return
 		}
 	}
+	raw := rs.redactFormText(body.raw)
 	if body.total > MaxBodyRead {
-		text(body.raw, true)
+		text(raw, true)
 		return
 	}
 	_, reason, syntaxOK := parseJSON(body.raw)
-	text(body.raw, false)
+	text(raw, false)
 	if syntaxOK || claimsJSON(contentType) {
 		e.BodyInvalid = reason
 	}
+}
+
+func (rs *Routes) redactFormText(b []byte) []byte {
+	if len(rs.redactForm) == 0 {
+		return b
+	}
+	pairs := bytes.Split(b, []byte("&"))
+	changed := false
+	for i, p := range pairs {
+		key, _, hasValue := bytes.Cut(p, []byte("="))
+		name, err := url.QueryUnescape(string(key))
+		if err != nil || !rs.redactForm[name] || !hasValue {
+			continue
+		}
+		pairs[i] = append(append(append([]byte(nil), key...), '='), Redacted...)
+		changed = true
+	}
+	if !changed {
+		return b
+	}
+	return bytes.Join(pairs, []byte("&"))
 }
 
 func redactPath(v any, path []string) any {

@@ -212,7 +212,7 @@ func readEarlier(path string) (*earlierReport, string) {
 	switch {
 	case r.Mode == nil || r.Result == nil || r.Provenance == nil || r.Scenarios == nil:
 		return nil, "not a Proctor report: mode, result, provenance or scenarios is missing"
-	case *r.Mode != "authoritative":
+	case *r.Mode != authoritativeMode:
 		return nil, fmt.Sprintf("mode %q, not authoritative", *r.Mode)
 	}
 	known := false

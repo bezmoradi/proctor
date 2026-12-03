@@ -5,24 +5,33 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"sync"
 	"time"
 )
 
-const drainGrace = 200 * time.Millisecond
+const (
+	drainGrace = 200 * time.Millisecond
+	groupPoll  = 20 * time.Millisecond
+)
 
 type run struct {
-	path  string
-	argv  []string
-	dir   string
-	env   []string
-	stdin string
-	limit time.Duration
+	path    string
+	argv    []string
+	dir     string
+	env     []string
+	stdin   string
+	limit   time.Duration
+	grace   time.Duration
+	offline bool
 }
 
 type outcome struct {
 	exitCode    int
 	duration    time.Duration
 	timedOut    bool
+	termed      bool
+	killed      bool
+	grace       time.Duration
 	stdout      []byte
 	stderr      []byte
 	stdoutTotal int64
@@ -30,6 +39,7 @@ type outcome struct {
 }
 
 type capture struct {
+	mu    sync.Mutex
 	buf   []byte
 	total int64
 	done  chan struct{}
@@ -45,15 +55,29 @@ func (c *capture) drain(r io.Reader) {
 	for {
 		n, err := r.Read(b)
 		if n > 0 {
+			c.mu.Lock()
 			c.total += int64(n)
 			if room := streamLimit - len(c.buf); room > 0 {
 				c.buf = append(c.buf, b[:min(n, room)]...)
 			}
+			c.mu.Unlock()
 		}
 		if err != nil {
 			return
 		}
 	}
+}
+
+func (c *capture) snapshot() ([]byte, int64, bool) {
+	done := false
+	select {
+	case <-c.done:
+		done = true
+	default:
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]byte(nil), c.buf...), c.total, done
 }
 
 func execute(ctx context.Context, r run) (outcome, error) {
@@ -86,6 +110,12 @@ func execute(ctx context.Context, r run) (outcome, error) {
 	}
 	cmd := &exec.Cmd{Path: r.path, Args: r.argv, Dir: r.dir, Env: r.env, Stdin: inR, Stdout: outW, Stderr: errW}
 	ownGroup(cmd)
+	if r.offline {
+		if err := cutNetwork(cmd); err != nil {
+			closeAll()
+			return outcome{}, err
+		}
+	}
 	start := time.Now()
 	if err := cmd.Start(); err != nil {
 		closeAll()
@@ -106,15 +136,26 @@ func execute(ctx context.Context, r run) (outcome, error) {
 		_ = cmd.Wait()
 		close(waited)
 	}()
-	timer := time.NewTimer(max(r.limit, 0))
+	var termGrace time.Duration
+	if canStop {
+		termGrace = min(r.grace, max(r.limit, 0)/2)
+	}
+	timer := time.NewTimer(max(r.limit-termGrace, 0))
 	defer timer.Stop()
-	timedOut := false
+	timedOut, termed, killed := false, false, false
 	select {
 	case <-waited:
 	case <-timer.C:
 		timedOut = true
+		if termGrace > 0 {
+			termed = true
+			stopGroup(cmd)
+			killed = !stopped(ctx, cmd, waited, termGrace)
+		} else {
+			killed = true
+		}
 	case <-ctx.Done():
-		timedOut = true
+		timedOut, killed = true, true
 	}
 	killGroup(cmd)
 	<-waited
@@ -139,9 +180,36 @@ func execute(ctx context.Context, r run) (outcome, error) {
 		exitCode:    cmd.ProcessState.ExitCode(),
 		duration:    duration,
 		timedOut:    timedOut,
+		termed:      termed,
+		killed:      killed,
+		grace:       termGrace,
 		stdout:      stdout.buf,
 		stderr:      stderr.buf,
 		stdoutTotal: stdout.total,
 		stderrTotal: stderr.total,
 	}, nil
+}
+
+func stopped(ctx context.Context, cmd *exec.Cmd, waited <-chan struct{}, grace time.Duration) bool {
+	hard := time.NewTimer(grace)
+	defer hard.Stop()
+	select {
+	case <-waited:
+	case <-hard.C:
+		return false
+	case <-ctx.Done():
+		return false
+	}
+	poll := time.NewTicker(groupPoll)
+	defer poll.Stop()
+	for groupRunning(cmd) {
+		select {
+		case <-poll.C:
+		case <-hard.C:
+			return !groupRunning(cmd)
+		case <-ctx.Done():
+			return false
+		}
+	}
+	return true
 }

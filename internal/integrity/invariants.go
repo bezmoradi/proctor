@@ -36,8 +36,10 @@ func (r *Report) validateInvariants(c *model.Config) {
 				r.add(Invalid, "INT-12", p, "%s: do names driver %q, which proctor.yaml doesn't configure", where, driver)
 			}
 		}
-		if _, declared := c.Identities[st.Identity]; st.Identity != "" && !declared {
+		if id, declared := c.Identities[st.Identity]; st.Identity != "" && !declared {
 			r.add(Invalid, "INT-12", p, "%s: identity %q is not declared in proctor.yaml", where, st.Identity)
+		} else if id.Minted {
+			r.add(Invalid, mintedRule, p, "%s: identity %q is minted, and an invariant runs outside every scenario, where no step has saved its credential", where, st.Identity)
 		}
 		if st.Expect.Count() == 0 {
 			r.add(Invalid, invariantRule, p, "%s: an invariant must state at least one expectation, the state that must hold after every scenario", where)
@@ -57,10 +59,12 @@ func (r *Report) validateInvariants(c *model.Config) {
 		r.checkExpect(p, where, st.Expect)
 		r.checkTime(p, where, st, false)
 		r.checkTimeout(p, where, st, c)
+		other, negative := splitExpectValues(st.Expect)
+		r.checkSignatures(p, where, st.With)
 		for _, part := range []struct {
-			v      any
-			inWith bool
-		}{{st.With, true}, {expectValues(st.Expect), false}} {
+			v     any
+			place refPlace
+		}{{st.With, placeWith}, {other, placeOther}, {negative, placeNegative}} {
 			names, err := references(part.v)
 			if err != nil {
 				r.add(Invalid, "EXE-02", p, "%s: %v", where, err)
@@ -75,7 +79,7 @@ func (r *Report) validateInvariants(c *model.Config) {
 				case strings.HasPrefix(n, "row."):
 					r.add(Invalid, invariantRule, p, "%s: ${%s} can't be used in an invariant, which belongs to no table", where, n)
 				default:
-					r.checkRef(p, where, n, nil, c, &model.Scenario{}, part.inWith)
+					r.checkRefAt(p, where, n, nil, c, &model.Scenario{}, part.place)
 				}
 			}
 		}
@@ -105,6 +109,7 @@ func (r *Report) applyInvariantInfo(c *model.Config, info map[model.StepRef]mode
 			}
 			r.add(Invalid, rule, r.ConfigPath, "%s: %s", where, msg)
 		}
+		r.checkDriverTimeout(r.ConfigPath, where, st, in, c)
 		if in.Kind != kindObserve {
 			r.add(Invalid, invariantRule, r.ConfigPath, "%s: driver %q describes this step as %q; an invariant must only observe, so it can never change or hide what a scenario left behind", where, driver, in.Kind)
 		}

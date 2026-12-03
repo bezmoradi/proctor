@@ -1,0 +1,9 @@
+version: 2
+project: drivers-lambda-policy
+manifest: manifest.yaml
+drivers:
+  lambda:
+    official: lambda
+    policy:
+      functions:
+        api: { shows: [api, ghost], timeout: 2.5s }

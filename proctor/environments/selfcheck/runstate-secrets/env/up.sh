@@ -7,6 +7,9 @@ mkdir -p "$s"
 printf 'rs~token~4711\n' >"$s/token"
 printf 'rs~secret~4713\n' >"$s/secret"
 printf 'code=rs~code~4714\n' >"$s/code"
+printf 'code=rs~late~4715\n' >"$s/late"
+printf '{"password":"rs~pathpw~4716"}\n' >"$s/pathpw"
+printf '{"headers":{"Authorization":["Bearer rs~authz~4717"]}}\n' >"$s/authz"
 {
   printf 'RUNSTATE_TOKEN=rs~token~4711\n'
   printf 'RUNSTATE_PW=rs~pw~4712\n'

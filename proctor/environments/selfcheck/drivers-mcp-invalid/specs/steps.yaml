@@ -1,0 +1,78 @@
+version: 2
+suite: steps
+scenarios:
+  - id: M-101
+    name: a bad connect, an undeclared tool or method, a tool call without its outcome, a method mcp.request can't send, a secret outside the arguments and a header path the fact can't hold are refused
+    steps:
+      - id: connect
+        do: mcp.connect
+        identity: agent
+        as: s
+        with: { path: mcp, protocol_version: latest, headers: { Authorization: x, X-Key: "${secret.key}" } }
+        expect: { equal: { $.connected: true } }
+      - id: undeclared
+        do: mcp.call_tool
+        on: s
+        with: { name: drop_tables }
+        expect: { equal: { $.is_error: false } }
+      - id: templated
+        do: mcp.call_tool
+        on: s
+        with: { name: "${run.id}_search" }
+        expect: { equal: { $.is_error: false } }
+      - id: no-outcome
+        do: mcp.call_tool
+        on: s
+        with: { name: "${run.id}_echo", arguments: { text: "e-${run.id}" } }
+        expect: { contains: { $.text: e- } }
+      - id: own-method
+        do: mcp.request
+        on: s
+        with: { method: tools/call, params: { name: add_note } }
+        expect: { present: [$.result] }
+      - id: custom
+        do: mcp.request
+        on: s
+        with: { method: admin/reset }
+        expect: { present: [$.result] }
+      - id: unchecked
+        do: mcp.call_tool
+        on: s
+        with: { name: add_note, arguments: { title: "t-${run.id}" } }
+        expect: { equal: { $.is_error: false } }
+      - id: secret-name
+        do: mcp.read_resource
+        on: s
+        with: { uri: "notes://${secret.key}" }
+        expect: { present: [$.text] }
+      - id: header-names
+        do: mcp.list_tools
+        on: s
+        expect: { contains: { "$.headers.WWW-Authenticate[0]": resource_metadata= } }
+        save: { sid: "$.headers.mcp-session-id[0]" }
+
+  - id: M-102
+    name: a tool act without a later read, a destructive tool on a fixed target without a guard, and a fixed value a read expects are refused
+    steps:
+      - id: connect
+        do: mcp.connect
+        as: s
+        with: { path: /mcp }
+        expect: { equal: { $.connected: true } }
+      - id: add
+        do: mcp.call_tool
+        on: s
+        with: { name: add_note, arguments: { title: groceries } }
+        expect: { equal: { $.is_error: false } }
+      - id: delete
+        do: mcp.call_tool
+        on: s
+        with: { name: delete_note, arguments: { id: n1 } }
+        expect: { equal: { $.is_error: false } }
+      - id: listed
+        do: mcp.call_tool
+        on: s
+        with: { name: list_notes }
+        expect:
+          equal: { $.is_error: false }
+          any: { $.structured.notes: { title: groceries } }

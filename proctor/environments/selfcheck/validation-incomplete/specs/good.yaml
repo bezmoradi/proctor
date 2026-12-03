@@ -1,0 +1,10 @@
+version: 2
+suite: good
+scenarios:
+  - id: I-001
+    name: a step with an invalid id
+    steps:
+      - id: "bad id"
+        do: cli.run
+        with: { command: say }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "said\n" } }

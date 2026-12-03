@@ -39,7 +39,21 @@ type requestArgs struct {
 	BodyFill   any            `json:"body_fill"`
 	BodyFile   any            `json:"body_file"`
 	Trace      *bool          `json:"trace"`
+	Timing     *bool          `json:"timing"`
 	Host       string         `json:"host"`
+	Replay     *replayArg     `json:"replay_cookie"`
+}
+
+type replayArg struct {
+	Name string `json:"name"`
+	Back *int   `json:"back"`
+}
+
+func (r replayArg) back() int {
+	if r.Back == nil {
+		return 1
+	}
+	return *r.Back
 }
 
 type outgoing struct {
@@ -69,11 +83,11 @@ func (d *driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 	default:
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "the http driver has no operation %q", p.Op)
 	}
-	client, opened, err := d.clientFor(p)
+	client, jar, opened, err := d.clientFor(p)
 	if err != nil {
 		return protocol.CallResult{}, err
 	}
-	res, err := d.request(ctx, p, client)
+	res, err := d.request(ctx, p, client, jar)
 	if opened != "" {
 		if err != nil {
 			d.jars.close(opened)
@@ -84,7 +98,7 @@ func (d *driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 	return res, err
 }
 
-func (d *driver) request(ctx context.Context, p protocol.CallParams, client *http.Client) (protocol.CallResult, error) {
+func (d *driver) request(ctx context.Context, p protocol.CallParams, client *http.Client, jar *trackedJar) (protocol.CallResult, error) {
 	var a requestArgs
 	if err := protocol.Decode(p.Args, &a); err != nil {
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "request: %v", err)
@@ -93,14 +107,34 @@ func (d *driver) request(ctx context.Context, p protocol.CallParams, client *htt
 	if err != nil {
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "%v", err)
 	}
+	replayed := ""
+	if a.Replay != nil {
+		switch {
+		case p.Open:
+			return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "replay_cookie sends an earlier value of a cookie a jar held, so the step uses the jar with on, not as; nothing was sent")
+		case jar == nil:
+			return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "replay_cookie sends an earlier value of a cookie a jar held, so the step needs on: <jar>; nothing was sent")
+		}
+		if err := checkReplay(*a.Replay); err != nil {
+			return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "%v", err)
+		}
+		header, err := jar.replayHeader(out.req.URL, a.Replay.Name, a.Replay.back())
+		if err != nil {
+			return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "%v", err)
+		}
+		out.req.Header.Set("Cookie", header)
+		client = d.client
+		replayed = fmt.Sprintf(", with cookie %s's earlier value (back: %d); the answer's cookies weren't kept", a.Replay.Name, a.Replay.back())
+	}
 	start := time.Now()
 	resp, err := client.Do(out.req)
 	if err != nil {
-		return protocol.CallResult{}, protocol.Errorf(requestCause(err), "%s %s: request failed: %v", a.Method, out.target, err)
+		return protocol.CallResult{}, protocol.Errorf(requestCause(err), "%s %s: request failed: %v%s", a.Method, out.target, err, tlsHint(err))
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes+1))
+	took := time.Since(start)
 	resp.Body.Close()
-	elapsed := time.Since(start).Milliseconds()
+	elapsed := took.Milliseconds()
 	if err != nil {
 		return protocol.CallResult{}, protocol.Errorf(readCause(err), "%s %s -> %d: reading the response: %v", a.Method, out.target, resp.StatusCode, err)
 	}
@@ -116,12 +150,15 @@ func (d *driver) request(ctx context.Context, p protocol.CallParams, client *htt
 	if out.trace != "" {
 		f["trace_id"] = out.trace
 	}
+	if a.Timing != nil && *a.Timing {
+		f["duration_ms"] = elapsed
+	}
 	return protocol.CallResult{
 		Fact: f,
 		Evidence: protocol.Evidence{
-			Summary:         fmt.Sprintf("%s %s -> %d", a.Method, out.target, resp.StatusCode),
-			RequestExcerpt:  requestExcerpt(out),
-			ResponseExcerpt: responseExcerpt(resp, body),
+			Summary:         fmt.Sprintf("%s %s -> %d%s", a.Method, out.target, resp.StatusCode, replayed),
+			RequestExcerpt:  d.requestExcerpt(out),
+			ResponseExcerpt: d.responseExcerpt(resp, body),
 			DurationMS:      elapsed,
 		},
 	}, nil
@@ -217,6 +254,7 @@ func (d *driver) build(ctx context.Context, a requestArgs, cred *protocol.Creden
 	if req.URL.Scheme != d.base.Scheme || req.URL.Host != wantHost || !strings.HasPrefix(req.URL.EscapedPath(), d.basePath()+"/") {
 		return out, fmt.Errorf("request URL %s leaves the target (HTTP-05)", u)
 	}
+	d.applyDefaults(req)
 	if a.Body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -391,12 +429,12 @@ func cut(b []byte, limit int) string {
 	return string(b[:end])
 }
 
-func requestExcerpt(out outgoing) string {
+func (d *driver) requestExcerpt(out outgoing) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "%s %s\n", out.req.Method, out.req.URL.String())
 	for _, name := range sortedKeys(out.req.Header) {
 		for _, val := range out.req.Header[name] {
-			if sensitiveHeader(name) {
+			if d.hidden(name) {
 				val = hidden
 			}
 			fmt.Fprintf(&sb, "%s: %s\n", name, val)
@@ -413,12 +451,12 @@ func requestExcerpt(out outgoing) string {
 	return sb.String()
 }
 
-func responseExcerpt(resp *http.Response, body []byte) string {
+func (d *driver) responseExcerpt(resp *http.Response, body []byte) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "HTTP %d\n", resp.StatusCode)
 	for _, name := range sortedKeys(resp.Header) {
 		for _, val := range resp.Header[name] {
-			if sensitiveHeader(name) {
+			if d.hidden(name) {
 				val = hidden
 			}
 			fmt.Fprintf(&sb, "%s: %s\n", name, val)
@@ -467,7 +505,15 @@ func redactSecrets(v any, secret bool) any {
 	return v
 }
 
+var describingWords = map[string]bool{"type": true, "kind": true, "name": true, "label": true, "count": true, "url": true, "uri": true, "said": true}
+
 func secretName(name string) bool {
+	if name == "" || strings.IndexFunc(name, notNameRune) >= 0 {
+		return false
+	}
+	if words := nameWords(name); len(words) > 1 && describingWords[words[len(words)-1]] {
+		return false
+	}
 	lower := strings.ToLower(name)
 	for _, w := range []string{"password", "secret", "token", "api_key"} {
 		if strings.Contains(lower, w) {
@@ -475,6 +521,36 @@ func secretName(name string) bool {
 		}
 	}
 	return false
+}
+
+func notNameRune(c rune) bool {
+	return !(c == '_' || c == '-' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z')
+}
+
+func nameWords(name string) []string {
+	var words []string
+	var b strings.Builder
+	flush := func() {
+		if b.Len() > 0 {
+			words = append(words, strings.ToLower(b.String()))
+			b.Reset()
+		}
+	}
+	prev := rune(0)
+	for _, c := range name {
+		switch {
+		case c == '_' || c == '-':
+			flush()
+		case c >= 'A' && c <= 'Z' && prev >= 'a' && prev <= 'z':
+			flush()
+			b.WriteRune(c)
+		default:
+			b.WriteRune(c)
+		}
+		prev = c
+	}
+	flush()
+	return words
 }
 
 func excerpt(b []byte) string {

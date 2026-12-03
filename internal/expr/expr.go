@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol/jsonpath"
+	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
 type Path struct {
@@ -61,33 +62,11 @@ func CanonicalRelative(s string) (string, bool) {
 }
 
 func (p Path) Select(doc any) (any, bool) {
-	cur := doc
-	for _, st := range p.steps {
-		if st.IsIndex {
-			arr, ok := cur.([]any)
-			if !ok || st.Index >= len(arr) {
-				return nil, false
-			}
-			cur = arr[st.Index]
-			continue
-		}
-		obj, ok := cur.(map[string]any)
-		if !ok {
-			return nil, false
-		}
-		v, ok := obj[st.Name]
-		if !ok {
-			return nil, false
-		}
-		cur = v
-	}
-	return cur, true
+	sel := p.lookup(doc, false)
+	return sel.Value, sel.Found
 }
 
-var (
-	refRE   = regexp.MustCompile(`\$\{([^}]*)\}`)
-	varName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-)
+var varName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 func VarName(s string) bool { return varName.MatchString(s) }
 
@@ -96,20 +75,22 @@ const RunID = "run.id"
 const (
 	InstanceIndex = "instance.index"
 	InstanceName  = "instance.name"
+	InstanceDir   = "instance.dir"
 )
 
-func IsInstance(ref string) bool { return ref == InstanceIndex || ref == InstanceName }
+func IsInstance(ref string) bool {
+	return ref == InstanceIndex || ref == InstanceName || ref == InstanceDir
+}
 
 func References(s string) ([]string, error) {
-	var names []string
-	for _, m := range refRE.FindAllStringSubmatch(s, -1) {
-		if m[1] != RunID && !IsInstance(m[1]) && !varName.MatchString(m[1]) && !IsFill(m[1]) && !IsSecret(m[1]) {
-			return nil, fmt.Errorf("unsupported reference ${%s}: supported are ${run.id}, ${instance.index}, ${instance.name}, ${fill(N)}, ${secret.name} and ${name} for values saved by earlier steps", m[1])
-		}
-		names = append(names, m[1])
+	names, err := refs.Names(s)
+	if err != nil {
+		return nil, err
 	}
-	if strings.Count(s, "${") != len(names) {
-		return nil, fmt.Errorf("unclosed ${ in %q", s)
+	for _, n := range names {
+		if n != RunID && !IsInstance(n) && !varName.MatchString(n) && !IsFill(n) && !IsSecret(n) && !IsTime(n) && !IsHMAC(n) {
+			return nil, fmt.Errorf("unsupported reference ${%s}: supported are ${run.id}, ${instance.index}, ${instance.name}, ${instance.dir}, ${fill(N)}, ${secret.name}, ${time.now}, ${time.today}, ${hmac.sha256(...)} and ${name} for values saved by earlier steps", n)
+		}
 	}
 	return names, nil
 }
@@ -174,6 +155,9 @@ func (v Vars) lookup(name string) (any, bool) {
 			return strings.Repeat("x", n), true
 		}
 	}
+	if IsTime(name) {
+		return v.timeValue(name)
+	}
 	val, ok := v[name]
 	return val, ok
 }
@@ -183,10 +167,10 @@ type Vars map[string]any
 func (v Vars) Value(t any) (any, error) {
 	switch x := t.(type) {
 	case string:
-		if m := refRE.FindStringSubmatch(x); m != nil && m[0] == x {
-			val, ok := v.lookup(m[1])
+		if name, whole := refs.Whole(x); whole {
+			val, ok := v.lookup(name)
 			if !ok {
-				return nil, fmt.Errorf("${%s} has no saved value", m[1])
+				return nil, fmt.Errorf("${%s} has no saved value", name)
 			}
 			return val, nil
 		}
@@ -222,18 +206,19 @@ func (v Vars) Value(t any) (any, error) {
 
 func (v Vars) Text(t string, escape func(string) string) (string, error) {
 	var err error
-	out := refRE.ReplaceAllStringFunc(t, func(ref string) string {
-		name := ref[2 : len(ref)-1]
+	out := refs.Resolve(t, func(name string) (string, bool) {
 		val, ok := v.lookup(name)
 		if !ok {
-			err = fmt.Errorf("${%s} has no saved value", name)
-			return ""
+			if err == nil {
+				err = fmt.Errorf("${%s} has no saved value", name)
+			}
+			return "", true
 		}
 		s := ToText(val)
 		if escape != nil {
 			s = escape(s)
 		}
-		return s
+		return s, true
 	})
 	return out, err
 }
@@ -250,8 +235,8 @@ func ToText(v any) string {
 }
 
 func Equal(want, got any) bool {
-	if wn, ok := number(want); ok {
-		gn, ok := number(got)
+	if wn, ok := Number(want); ok {
+		gn, ok := Number(got)
 		return ok && wn.Cmp(gn) == 0
 	}
 	switch w := want.(type) {
@@ -290,7 +275,7 @@ func Equal(want, got any) bool {
 	return false
 }
 
-func number(v any) (*big.Rat, bool) {
+func Number(v any) (*big.Rat, bool) {
 	var s string
 	switch n := v.(type) {
 	case json.Number:

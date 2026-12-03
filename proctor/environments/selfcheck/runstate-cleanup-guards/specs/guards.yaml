@@ -1,0 +1,54 @@
+version: 2
+suite: guards
+scenarios:
+  - id: G-001
+    name: a guarded cleanup on a fixed target is sent when its guard passed and another step failed
+    steps:
+      - id: look
+        do: cli.run
+        with: { command: look }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "empty\n" } }
+      - id: other
+        do: cli.run
+        with: { command: other }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "something else\n" } }
+    cleanup:
+      - id: wipe
+        do: cli.run
+        with: { command: wipe }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "wiped\n" } }
+
+  - id: G-002
+    name: a guarded cleanup on a fixed target is withheld when its guard failed
+    steps:
+      - id: look
+        do: cli.run
+        with: { command: look }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "not empty\n" } }
+    cleanup:
+      - id: wipe
+        do: cli.run
+        with: { command: wipe }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "wiped\n" } }
+
+  - id: G-003
+    name: a guarded cleanup on a fixed target is withheld when its guard didn't run
+    setup:
+      - id: prep
+        do: cli.run
+        with: { command: prep }
+        expect: { equal: { $.exit_code: 0 } }
+    steps:
+      - id: look
+        do: cli.run
+        with: { command: look }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "empty\n" } }
+      - id: other
+        do: cli.run
+        with: { command: other }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "other\n" } }
+    cleanup:
+      - id: wipe
+        do: cli.run
+        with: { command: wipe }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "wiped\n" } }

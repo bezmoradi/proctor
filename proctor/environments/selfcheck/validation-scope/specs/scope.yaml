@@ -1,0 +1,133 @@
+version: 2
+suite: scope
+scenarios:
+  - id: S-CLAIM
+    name: a value in a claim another key of which holds the run id is this run's
+    steps:
+      - id: create
+        do: http.request
+        identity: alice
+        with: { method: POST, path: /api/components, body: { id: "days-${run.id}", probe: p1 } }
+        expect: { equal: { $.status: 201 }, present: [$.headers.location] }
+      - id: list
+        do: http.request
+        identity: alice
+        with: { method: GET, path: /api/components }
+        expect:
+          equal: { $.status: 200 }
+          any: { $.body.components: { id: "days-${run.id}", "probes[0].probe": p1 } }
+  - id: S-FILTER
+    name: a value at a path through a filter holding the run id is this run's
+    steps:
+      - id: create
+        do: http.request
+        identity: alice
+        with: { method: POST, path: /api/components, body: { id: "days-${run.id}", state: degraded } }
+        expect: { equal: { $.status: 201 }, present: [$.headers.location] }
+      - id: list
+        do: http.request
+        identity: alice
+        with: { method: GET, path: /api/components }
+        expect:
+          equal: { $.status: 200, "$.body.components[?@.id=='days-${run.id}'].state": degraded }
+  - id: S-SIBLING
+    name: a value beside a field holding the run id is this run's, a value in another object isn't
+    steps:
+      - id: create
+        do: http.request
+        identity: alice
+        with: { method: POST, path: /api/events, body: { id: "evt-${run.id}", type: user.access.changed, name: widget } }
+        expect: { equal: { $.status: 201 }, present: [$.headers.location] }
+      - id: latest
+        do: http.request
+        identity: alice
+        with: { method: GET, path: /api/events/latest }
+        expect:
+          equal: { $.status: 200, $.body.event.id: "evt-${run.id}", $.body.event.type: user.access.changed, $.body.newest.name: widget }
+  - id: S-PATTERN
+    name: a pattern that checks only a value's form doesn't expect it, one that spells it does
+    steps:
+      - id: wrong-code
+        do: http.request
+        identity: alice
+        with: { method: POST, path: /api/mfa, body: { code: "000000", ref: order-7, user: "u-${run.id}" } }
+        expect: { equal: { $.status: 401 }, present: [$.body.error] }
+      - id: code
+        do: vault.request
+        identity: alice
+        with: { method: GET, path: /seed/alice }
+        expect:
+          equal: { $.status: 200 }
+          matches: { $.body.code: "[0-9]{6}" }
+      - id: attempts
+        do: http.request
+        identity: alice
+        with: { method: GET, path: /api/mfa/attempts }
+        expect:
+          equal: { $.status: 200 }
+          matches: { $.body.last: "\\d{6}", $.body.ref: "order-[0-9]+" }
+  - id: S-HANDLE
+    name: a read on a connection opened with the run id, before the act, is this run's and checks the act
+    steps:
+      - id: connect
+        do: ws.connect
+        as: room
+        with: { path: "/rooms/${run.id}" }
+        expect: { equal: { $.connected: true } }
+      - id: post
+        do: http.request
+        identity: alice
+        with: { method: POST, path: "/api/rooms/${run.id}/messages", body: { text: hello } }
+        expect: { equal: { $.status: 201 }, present: [$.headers.location] }
+      - id: heard
+        do: ws.messages
+        on: room
+        eventually: { within: 2s, every: 100ms }
+        expect:
+          any: { $.messages: { json.text: hello } }
+  - id: S-LATE
+    name: a read on a connection opened after the act doesn't check it
+    steps:
+      - id: post
+        do: http.request
+        identity: alice
+        with: { method: POST, path: "/api/rooms/${run.id}/messages", body: { text: "hi ${run.id}" } }
+        expect: { equal: { $.status: 201 }, present: [$.headers.location] }
+      - id: connect
+        do: ws.connect
+        as: room
+        with: { path: "/rooms/${run.id}" }
+        expect: { equal: { $.connected: true } }
+      - id: heard
+        do: ws.messages
+        on: room
+        eventually: { within: 2s, every: 100ms }
+        expect:
+          any: { $.messages: { json.text: "hi ${run.id}" } }
+  - id: S-BELOW
+    name: a read below a relation's shows target, and a relation target's {} matching part of a segment
+    steps:
+      - id: mark
+        do: api.received
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: signin
+        do: http.request
+        identity: alice
+        with: { method: POST, path: /api/signin, body: { user: "u-${run.id}" } }
+        expect: { equal: { $.status: 401 }, present: [$.body.error] }
+      - id: signin-upstream
+        do: api.received
+        with: { route: signin_bad, after: "${mark}" }
+        eventually: { within: 2s, every: 100ms }
+        expect: { equal: { $.count: 1 } }
+      - id: call
+        do: http.request
+        identity: alice
+        with: { method: POST, path: "/api/tools/${mark}_echo", body: { user: "u-${run.id}" } }
+        expect: { equal: { $.status: 200 }, present: [$.body.result] }
+      - id: tools-upstream
+        do: api.received
+        with: { route: tools, after: "${mark}" }
+        eventually: { within: 2s, every: 100ms }
+        expect: { equal: { $.count: 2 } }

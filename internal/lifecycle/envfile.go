@@ -14,6 +14,7 @@ type Script struct {
 	Stopped    bool   `json:"interrupted,omitempty"`
 	Error      string `json:"error,omitempty"`
 	DurationMS int64  `json:"duration_ms"`
+	Log        string `json:"log,omitempty"`
 }
 
 func (s *Script) OK() bool { return s != nil && s.ExitCode == 0 && s.Error == "" }
@@ -34,6 +35,7 @@ func (s *Script) Problem() string {
 
 const (
 	EnvFileVar   = "PROCTOR_ENV_FILE"
+	SharedDirVar = "PROCTOR_SHARED_DIR"
 	maxEnvFile   = 1 << 20
 	envNameChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_0123456789"
 )

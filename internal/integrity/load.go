@@ -19,7 +19,7 @@ import (
 	"proctor/internal/strictyaml"
 )
 
-var idPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+var idPattern = model.ID
 
 var driverName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
@@ -35,7 +35,7 @@ var identityTypes = map[string]bool{"none": true, "bearer": true}
 
 var parkedDrivers = map[string]bool{"temporal": true, "logs": true}
 
-var reservedNames = map[string]bool{"run": true, "secret": true, "row": true, "fill": true, "instance": true}
+var reservedNames = map[string]bool{"run": true, "secret": true, "row": true, "fill": true, "instance": true, "time": true, "hmac": true}
 
 type limits struct {
 	minInterval time.Duration
@@ -108,6 +108,7 @@ func Load(src Source, configPath string) *Report {
 
 	seenSpecID := map[string]bool{}
 	seenScenario := map[string]string{}
+	mark := len(r.Findings)
 	for i, e := range man.Specifications {
 		where := fmt.Sprintf("specifications[%d]", i)
 		if !idPattern.MatchString(e.ID) {
@@ -129,21 +130,25 @@ func Load(src Source, configPath string) *Report {
 		r.SpecIDs[full] = e.ID
 		data, ok, err := src.ReadFile(full)
 		if err != nil {
-			r.add(Violation, "INT-07", full, "cannot read: %v", err)
+			r.add(Violation, "INT-07", full, "cannot read: %v%s", err, r.setIncomplete(full))
 			continue
 		}
 		if !ok {
-			r.add(Violation, "INT-01", full, "listed in the manifest but not found (paths must match byte for byte)")
+			r.add(Violation, "INT-01", full, "listed in the manifest but not found (paths must match byte for byte)%s", r.setIncomplete(full))
 			continue
 		}
 		r.Hashes[full] = sha(data)
 		var spec model.Spec
 		if err := strictyaml.Decode(data, &spec); err != nil {
-			r.add(Invalid, "INT-15", full, "%v", err)
+			r.add(Invalid, "INT-15", full, "%v%s", err, r.setIncomplete(full))
 			continue
 		}
 		for _, pr := range spec.ExpandTables(strictyaml.Decode) {
-			r.add(Invalid, pr.Rule, full, "%s", pr.Message)
+			note := ""
+			if pr.Rule == "INT-15" {
+				note = r.setIncomplete(full)
+			}
+			r.add(Invalid, pr.Rule, full, "%s%s", pr.Message, note)
 		}
 		for _, pr := range spec.CanonicalPaths() {
 			r.add(Invalid, pr.Rule, full, "%s", pr.Message)
@@ -152,6 +157,7 @@ func Load(src Source, configPath string) *Report {
 		r.Specs = append(r.Specs, sf)
 		r.validateSpec(sf, cfg, seenScenario)
 	}
+	r.unreadFirst(mark)
 	r.loadMutation(src, cfg)
 	r.loadEnvironment(src, cfg)
 	r.checkScopeFilters(cfg)
@@ -226,6 +232,7 @@ func (r *Report) validateConfig(c *model.Config) {
 		if !identityTypes[id.Type] {
 			r.add(Invalid, "AUTH-01", p, "identity %q has type %q, which isn't supported: use none or bearer", name, id.Type)
 		}
+		r.checkMintedIdentity(p, name, id)
 		if id.Type == "none" && len(id.Variants) > 0 {
 			r.add(Invalid, "AUTH-06", p, "identity %q has type none, so it has no credential to vary", name)
 		}
@@ -256,7 +263,7 @@ func (r *Report) validateConfig(c *model.Config) {
 	}
 	if c.Redaction != nil {
 		for i, jp := range c.Redaction.JSONPaths {
-			if _, err := expr.ParsePath(jp); err != nil {
+			if _, err := expr.ParsePattern(jp); err != nil {
 				r.add(Invalid, "REP-06", p, "redaction.json_paths[%d]: %v", i, err)
 			}
 		}
@@ -296,27 +303,27 @@ func (r *Report) validateProgram(c *model.Config, name string, d model.DriverCon
 		pathOK = true
 	}
 	if len(d.SHA256) == 0 {
-		r.add(Invalid, "INT-12", p, "driver %q: sha256 must pin the program's checksum for at least one platform, such as sha256: { linux/amd64: <64 hex digits> }", name)
+		r.add(Invalid, "INT-12", p, "driver %q: sha256 must pin the program's checksum for at least one platform: list the platforms, such as sha256: { linux/amd64: \"\", darwin/arm64: \"\" }, and run proctor drivers pin %s to fill them in", name, name)
 	}
 	for _, k := range slices.Sorted(maps.Keys(d.SHA256)) {
 		if !platformKey.MatchString(k) {
 			r.add(Invalid, "INT-12", p, "driver %q: sha256 key %q isn't a platform <os>/<arch>, such as linux/amd64 or darwin/arm64", name, k)
 		}
 		if !sumHex.MatchString(d.SHA256[k]) {
-			r.add(Invalid, "INT-12", p, "driver %q: sha256 %s must be 64 lower-case hex digits, as shasum -a 256 prints them", name, k)
+			r.add(Invalid, "INT-12", p, "driver %q: sha256 %s must be 64 lower-case hex digits, as shasum -a 256 prints them; proctor drivers pin %s writes it from a build of the driver's source", name, k, name)
 		}
 	}
 	if len(d.Operations) == 0 {
-		r.add(Invalid, "INT-12", p, "driver %q: operations must list every operation of the program, each act or observe, such as operations: { read: observe }", name)
+		r.add(Invalid, "INT-12", p, "driver %q: operations must list every operation of the program, each act, observe or compute, such as operations: { read: observe }", name)
 	}
 	for _, op := range slices.Sorted(maps.Keys(d.Operations)) {
 		if !driverName.MatchString(op) {
 			r.add(Invalid, "INT-12", p, "driver %q: invalid operation name %q (a lower-case letter, then lower-case letters, digits or _)", name, op)
 		}
 		switch d.Operations[op] {
-		case "act", "observe":
+		case kindAct, kindObserve, kindCompute:
 		default:
-			r.add(Invalid, "INT-12", p, "driver %q: operation %q is %q; a repository driver's operation is act or observe", name, op, d.Operations[op])
+			r.add(Invalid, "INT-12", p, "driver %q: operation %q is %q; a repository driver's operation is act, observe or compute", name, op, d.Operations[op])
 		}
 	}
 	if pathOK && !ProtectedFolder(path.Dir(d.Program), r.ProtectedRoot, c.ProtectedPaths) {

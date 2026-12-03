@@ -48,12 +48,15 @@ type Report struct {
 	Hashes        map[string]string `json:"sha256"`
 	Findings      []Finding         `json:"findings"`
 
+	RequiresFeatures []string `json:"requires_features,omitempty"`
+
 	Config      *model.Config   `json:"-"`
 	Manifest    *model.Manifest `json:"-"`
 	Mutants     []model.Mutant  `json:"-"`
 	MutantsPath string          `json:"mutants,omitempty"`
 
-	DimensionsPath string `json:"dimensions,omitempty"`
+	DimensionsPath string            `json:"dimensions,omitempty"`
+	Dimensions     *model.Dimensions `json:"-"`
 
 	SpecIDs map[string]string `json:"-"`
 
@@ -61,8 +64,12 @@ type Report struct {
 
 	Subset bool `json:"-"`
 
-	listed map[string]bool
-	limits limits
+	CleanupGuards map[model.StepRef][]model.StepRef `json:"-"`
+
+	listed       map[string]bool
+	featuresUsed map[string]bool
+	limits       limits
+	incomplete   map[string]bool
 }
 
 func (r *Report) ExitCode() int {
@@ -94,4 +101,34 @@ func (r *Report) quietly(quiet bool, f func()) {
 	if quiet {
 		r.Findings = r.Findings[:mark]
 	}
+}
+
+const incompleteNote = "; until every listed specification is read whole, the checks that need the whole set are skipped: policy entries, relations and coverage sets nothing uses, setup no verification step exercises (FIX-08), and approved files no scenario owns"
+
+func (r *Report) setIncomplete(p string) string {
+	if r.incomplete == nil {
+		r.incomplete = map[string]bool{}
+	}
+	note := ""
+	if len(r.incomplete) == 0 {
+		note = incompleteNote
+	}
+	r.incomplete[p] = true
+	return note
+}
+
+func (r *Report) Incomplete() bool {
+	return len(r.incomplete) > 0
+}
+
+func (r *Report) unreadFirst(mark int) {
+	var first, rest []Finding
+	for _, f := range r.Findings[mark:] {
+		if r.incomplete[f.Path] && (f.Rule == "INT-15" || f.Rule == "INT-01" || f.Rule == "INT-07") {
+			first = append(first, f)
+		} else {
+			rest = append(rest, f)
+		}
+	}
+	r.Findings = append(append(r.Findings[:mark], first...), rest...)
 }

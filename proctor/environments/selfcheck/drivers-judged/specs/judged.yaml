@@ -94,11 +94,12 @@ scenarios:
         expect: { equal: { $.exit_code: -1, $.timed_out: true, $.stdout_text: "" } }
       - id: flag
         do: cli.run
-        with: { command: cat, args: [-u], stdin: "in\n" }
-        expect: { equal: { $.exit_code: 0, $.stdout_text: "in\n" } }
+        with: { command: cat, args: [-u], stdin: scripts/build.sh }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: scripts/build.sh } }
+        save: { file: $.stdout_text }
       - id: option-file
         do: cli.run
-        with: { command: cat, args: [--file=scripts/build.sh] }
+        with: { command: cat, args: ["--file=${file}"] }
         expect: { equal: { $.exit_code: 0, $.stdout_text: "" } }
 
   - id: J-005

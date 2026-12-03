@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
@@ -36,6 +37,7 @@ var requestSchema = map[string]any{
 		"method":         map[string]any{"type": "string"},
 		"host":           map[string]any{"type": "string"},
 		"path":           map[string]any{"type": "string"},
+		"tls":            map[string]any{"type": "boolean"},
 		"query":          stringLists,
 		"headers":        stringLists,
 		"body":           true,
@@ -83,7 +85,7 @@ func validateReceived(p protocol.ValidateParams) protocol.ValidateResult {
 	m, _ := p.Args.(map[string]any)
 	if v, ok := m["route"].(string); ok {
 		switch {
-		case strings.Contains(v, "${"):
+		case refs.Has(v):
 			pr.add("EXE-01", "$.with.route", "route takes a route id from the route file, not a reference, so the step's target is fixed")
 		case !idRE.MatchString(v):
 			pr.add("EXE-01", "$.with.route", "route %q is not a route id (^[a-z][a-z0-9_]{0,62}$); leave route out to read every request", v)
@@ -91,12 +93,12 @@ func validateReceived(p protocol.ValidateParams) protocol.ValidateResult {
 			r.Targets = []string{routeTarget(v)}
 		}
 	}
-	if v, ok := m["method"].(string); ok && strings.Contains(v, "${") {
+	if v, ok := m["method"].(string); ok && refs.Has(v) {
 		pr.add("EXE-01", "$.with.method", "method takes one of %s, not a reference", strings.Join(methods, ", "))
 	}
 	if v, ok := m["path"].(string); ok {
-		names := checkRefs(pr, "HTTP-02", "$.with.path", v)
-		whole := len(names) == 1 && v == "${"+names[0]+"}"
+		checkRefs(pr, "HTTP-02", "$.with.path", v)
+		_, whole := refs.Whole(v)
 		if !whole && !strings.HasPrefix(v, "/") {
 			pr.add("EXE-01", "$.with.path", "path %q must be the request's escaped path, starting with /", v)
 		}
@@ -105,12 +107,12 @@ func validateReceived(p protocol.ValidateParams) protocol.ValidateResult {
 		}
 	}
 	if v, ok := m["after"].(string); ok {
-		names := checkRefs(pr, "HTTP-02", "$.with.after", v)
-		if len(names) != 1 || v != "${"+names[0]+"}" || names[0] == "run.id" {
+		checkRefs(pr, "HTTP-02", "$.with.after", v)
+		if name, whole := refs.Whole(v); !whole || name == "run.id" {
 			pr.add("EXE-01", "$.with.after", "after takes a whole number or a saved mark written as the whole value, such as \"${mark}\" saved from $.last_seq")
 		}
 	}
-	r.Refs = refs(p.Args)
+	r.Refs = refs.NamesIn(p.Args)
 	return r
 }
 
