@@ -39,6 +39,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `browser.storage` | `browser.storage` reads a page's local and session storage and its cookies without their values, and a credential or secret Proctor knows in that storage fails the step (`secret_in_storage`) | Yes: a `browser.storage` step |
 | `browser.viewport` | Every page is 1280 by 800, in a `remote_url` browser too | No |
 | `browser.wait_for_met` | A `browser.click`'s `wait_for` that isn't met answers `wait_for_met: false`, which the step must expect to be `true` (BROWSER-04), so the step FAILs instead of being ERROR `timeout`; a path the page is already on is met only after the page navigates back to it | Yes: a claim or save on a browser step's `$.wait_for_met` |
+| `cassandra` | The cassandra driver: `cassandra.query` runs one CQL `SELECT` on a declared table at the connection's consistency, and the run starts only once the role is proven to read nothing else (DB-04) ([Cassandra checks](drivers.md#cassandra-checks)) | Yes: `official: cassandra` |
 | `change_kind` | `--change-kind` on `proctor diff` and an authoritative `run` | No: a flag |
 | `cleanup` | Cleanup steps (EXE-14) | Yes: `cleanup` |
 | `cleanup.eventually` | `eventually` on a cleanup step | Yes: `eventually` in `cleanup` |
@@ -79,7 +80,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `diff.cleanup_outcomes` | `proctor diff` lists `cleanup_outcome_added` | No |
 | `diff.condition_weakened` | `proctor diff` lists `condition_weakened` for a `dynamodb.update` or `dynamodb.delete` step whose `condition` was removed or loosened | No |
 | `diff.driver_program_changed` | `proctor diff` lists `driver_program_changed` | No |
-| `diff.driver_timeout_longer` | `proctor diff` lists `driver_timeout_longer` for a longer cli command or postgres connection `timeout` | No |
+| `diff.driver_timeout_longer` | `proctor diff` lists `driver_timeout_longer` for a longer cli command or lambda function, cassandra, mongodb, mysql or postgres connection, or sqlite database `timeout` | No |
 | `diff.environment` | `proctor diff` lists `environment_changed` and `environment_script_changed` | No |
 | `diff.expect_logs_narrowed` | `proctor diff` doesn't list an `expect_logs` mapping that holds every key of an earlier one, with equal values, as `log_error_allowed` | No |
 | `diff.fail_on_weakening` | `proctor diff --fail-on-weakening` exits 1 when it finds a weakening | No: a flag |
@@ -92,7 +93,11 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `diff.protection_narrowed` | `proctor diff` lists `protection_narrowed` for a narrowed `protected_paths` or a changed `protected_owners` | No |
 | `diff.redaction_added` | `proctor diff` lists `redaction_added` | No |
 | `diff.scenario_order` | `proctor diff` lists reordered scenarios | No |
-| `diff.sim_file_bound` | `proctor diff` reads which sim file a stub, wsstub or oidcstub policy names: `sim_file_unbound` when the policy stops naming one, `sim_file_bound` with the driver changes when it starts or names another, and the files it names compared as that sim's files ([Simulator route files](diff.md#simulator-route-files)) | No |
+| `diff.sim_ai_routes` | `proctor diff` compares a `proctor-sim-http` route's `match.anthropic` and `match.openai` (a tool, prompt or system condition dropped or loosened is `sim_route_match_widened`) and its `respond.anthropic` and `respond.openai` answers (`sim_response_changed`) | No |
+| `diff.sim_body_paths` | `proctor diff` compares a `proctor-sim-http` route's `match.body_paths`: a path dropped or a condition loosened is `sim_route_match_widened` | No |
+| `diff.sim_file_bound` | `proctor diff` reads which sim file a stub, wsstub, oidcstub, mailstub or grpcstub policy names: `sim_file_unbound` when the policy stops naming one, `sim_file_bound` with the driver changes when it starts or names another, and the files it names compared as that sim's files ([Simulator route files](diff.md#simulator-route-files)) | No |
+| `diff.sim_grpc_routes` | `proctor diff` compares `proctor-sim-grpc` route files route by route: `sim_route_removed`, `sim_route_match_widened`, `sim_response_changed` and `sim_redact_widened`, a changed `.proto` file the route file lists included | No |
+| `diff.sim_mail` | `proctor diff` compares `proctor-sim-mail` configurations user by user: `sim_user_changed`, `sim_redact_widened`, and `sim_user_added` and `sim_user_removed` with the other changes | No |
 | `diff.sim_oidc` | `proctor diff` compares `proctor-sim-oidc` configurations: `sim_user_changed`, `sim_client_widened`, `sim_lifetime_longer` and `sim_redact_widened` | No |
 | `diff.sim_route_answers_app` | `proctor diff` lists `sim_route_answers_app` for an added or changed sim route that could answer what a step sends to the application | No |
 | `diff.sim_routes` | `proctor diff` compares `proctor-sim-http` route files route by route: `sim_route_removed`, `sim_route_match_widened`, `sim_response_changed` and `sim_redact_widened` | No |
@@ -125,6 +130,10 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `dynamodb.update` | `dynamodb.update`, a destructive act that writes and removes attributes of one existing item, with an optional `condition` (DDB-04) | Yes: `dynamodb.update` |
 | `environment` | `environment`: `proctor run` starts and stops the environment with your scripts (ENV-01) | Yes: `environment` |
 | `environment.kit` | The [environment kit](../guides/environments.md): `PROCTOR_KIT_DIR`, the folder of this build's shell library and emulator recipes, for `prepare`, `up` and `down`, and `proctor kit DIR`, which writes it | No: a script's variable and a command |
+| `environment.kit_compose_run_logged` | `proctor_compose_run_logged SERVICE [ARGS...]` in the [environment kit](../guides/environments.md#one-shot-jobs) runs a one-shot job in the instance's Compose project, its stdout passed through, its stderr streamed as JSON lines into the app log, and its exit code kept | No: a kit function |
+| `environment.kit_extra_hosts` | `proctor_extra_hosts ADDRESS HOST...` in the [environment kit](../guides/environments.md#addresses-for-guarded-clients) prints a Compose `extra_hosts` list that points host names at a sim | No: a kit function |
+| `environment.kit_fake_subnet` | `proctor_fake_subnet [INDEX]` in the [environment kit](../guides/environments.md#addresses-for-guarded-clients) prints each instance's `/28` of `192.88.99.0/24`, or one of its addresses, for a sim a guard against private addresses allows | No: a kit function |
+| `environment.kit_pg_reader` | `proctor_pg_reader DSN ROLE TABLE...` in the [environment kit](../guides/environments.md#a-read-only-database-role) makes a role that can only read the tables given, checks it as DB-04 does, and prints its password | No: a kit function |
 | `environment.name` | `environment.name`, the start of every instance's name | Yes: `environment.name` |
 | `environment.prepare` | `environment.prepare`, a script run once before the instances start | Yes: `environment.prepare` |
 | `environment.shared_dir` | `PROCTOR_SHARED_DIR`, the checkout's folder that stays from run to run, for `prepare`, `up` and `down` | No: a script's variable |
@@ -144,6 +153,12 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `fixtures` | `fixtures.steps` in `proctor.yaml`, run once per environment instance before the first scenario, whose saves every scenario and invariant of the instance uses as `${fixture.<name>}`, and a minted identity a fixture saves the credential of; the report's `fixtures` and the NOT_RUN reason `fixture_failed` (FIX-09, [Fixtures](../guides/specifications.md#fixtures)) | Yes: `fixtures` |
 | `fixtures.refresh` | `fixtures.refresh`: a fixture step that saved a JWT credential runs again between scenarios when the credential nears its `exp`, and the NOT_RUN reason `fixture_refresh_failed` (FIX-10) | Yes: `fixtures.refresh` |
 | `fs` | The fs driver, read-only file checks inside named roots, never following a link ([File checks](drivers.md#file-checks)) | Yes: `official: fs` |
+| `grpc` | The grpc driver: `grpc.call` calls unary and streaming methods of a gRPC API that `.proto` files inside `proctor/` define, with the policy declaring what each method reads or changes ([grpc](drivers.md#grpc)) | Yes: `official: grpc` |
+| `grpc.health` | The grpc policy's `health`, which waits for `grpc.health.v1.Health/Check` to answer `SERVING` | Yes: `health` |
+| `grpc.sim_target` | The grpc policy's `sim_target: true`, which lets `target` be a Proctor sim (SIM-02) | Yes: `sim_target` |
+| `grpcstub` | The grpcstub driver: `grpcstub.received` reads the calls `proctor-sim-grpc` recorded, and `grpcstub.fail` makes a method fail or answer late until the scenario ends ([gRPC fakes](drivers.md#grpc-fakes)) | Yes: `official: grpcstub` |
+| `grpcstub.routes_file` | The grpcstub policy's `routes`, the route file the sim must serve, with the `.proto` files it lists, checked before the first scenario (`proof sim_file`, SIM-01) | Yes: `routes` |
+| `grpcstub.secret_scan` | A credential or secret Proctor knows in what the application sent, as a `grpcstub.received` step read it, fails the step (`secret_sent_to_fake`, see [HTTP fakes](drivers.md#http-fakes)) | No |
 | `http.binding_headers` | `headers` and `secret_headers` in the http binding, sent on every request of the driver, the secret ones from `<key>_env` and hidden everywhere | No: the binding |
 | `http.body_base64` | `body_base64` on an http step (HTTP-14) | Yes: `body_base64` |
 | `http.body_file` | `body_file` on an http step (HTTP-14) | Yes: `body_file` |
@@ -189,7 +204,11 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `invariants` | Environment invariants, `invariants` in `proctor.yaml` (INV-01) | Yes: `invariants` |
 | `invariants.outside_application` | Invariants whose drivers read only a system outside the application add no app-log waits | No |
 | `invariants.sample_once` | An invariant that failed is sampled once after each later scenario, without its wait, until it holds again | No |
+| `kafka` | The kafka driver: `kafka.produce` writes a message to a topic, and `kafka.subscribe` and `kafka.messages` receive what is written to topics after the subscription opens, without a consumer group ([Kafka checks](drivers.md#kafka-checks)) | Yes: `official: kafka` |
 | `lambda` | The lambda driver: `lambda.invoke` and `lambda.url` invoke AWS Lambda handlers that run locally under the Runtime Interface Emulator ([lambda](drivers.md#lambda)) | Yes: `official: lambda` |
+| `mailstub` | The mailstub driver: `mailstub.sent` reads the mail `proctor-sim-mail` received over SMTP and what it refused, `mailstub.imap_log` the IMAP commands it answered, `mailstub.seed` puts messages into a user's folder and `mailstub.fail` makes an SMTP stage or IMAP command fail, each until the scenario ends ([Mail fakes](drivers.md#mail-fakes)) | Yes: `official: mailstub` |
+| `mailstub.config_file` | The mailstub policy's `config`, the configuration the sim must serve, checked before the first scenario (`proof sim_file`, SIM-01) | Yes: `config` |
+| `mailstub.secret_scan` | A credential or secret Proctor knows in mail the application sent, or in an IMAP command's arguments, as a `mailstub.sent` or `mailstub.imap_log` step read it, fails the step (`secret_sent_to_fake`, see [Mail fakes](drivers.md#mail-fakes)) | No |
 | `manifest.groups` | `group` on a manifest entry (ENV-04) | Yes: `group` |
 | `manifest.place` | `place` on a manifest entry (ENV-04) | Yes: `place` |
 | `manifest.split` | `split: scenarios` on a manifest entry, which shares the file's scenarios and tables out among instances one by one (ENV-04) | Yes: `split` |
@@ -213,6 +232,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `mcp05.full_path` | MCP-05's message for a header path with capital letters gives the whole path to write instead, such as `$.headers.www-authenticate[0]` for `$.headers.WWW-Authenticate[0]` | No |
 | `mode03.identity_required` | Authoritative mode needs the job's verified OIDC identity (MODE-03) | No |
 | `mode06.cli_wrapper_required` | An authoritative run, or its rehearsal, refuses a cli driver without a binding `wrapper` (MODE-06) | No: a binding check |
+| `mongodb` | The mongodb driver: `mongodb.find` and `mongodb.count` read the documents the application stored in MongoDB, as a user the driver proves can only read the declared collections (MONGO-05) ([MongoDB checks](drivers.md#mongodb-checks)) | Yes: `official: mongodb` |
 | `mutants.build_check_exit2` | `proctor mutants generate --build-check` exits 2 when the unchanged copy doesn't build | No |
 | `mutants.generate` | The `proctor mutants generate` command | No: a command |
 | `mutants.grouped_findings` | A MUT-01 finding several mutants share is one line with their count and ids | No: a message |
@@ -231,6 +251,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `mutate.killed_by_only_baseline` | With `proctor mutate --killed-by-only`, the baseline runs only the scenarios the selected mutants' `killed_by` name when each of them has `killed_by`, and the `Baseline:` line and `selected.baseline_scenarios` say so | No: a flag |
 | `mutate.logs` | `proctor mutate` writes each script's output to a log file and one progress line per copy (`--scenario-progress` for every scenario) | No |
 | `mutate.scenarios_selection` | `proctor mutate --scenarios` takes table and specification ids | No: a flag |
+| `mysql` | The mysql driver: `mysql.query` runs one parameterized, read-only query on MySQL or MariaDB, after the check that its user can only read the declared objects (DB-04, MYSQL-01, [MySQL checks](drivers.md#mysql-checks)) | Yes: `official: mysql` |
 | `od16.unowned_summary` | Without `protected_owners`, authoritative mode prints one `UNOWNED` line with the number of protected files (OD-16) | No |
 | `oidcstub` | The oidcstub driver: `oidcstub.login` sets who logs in through `proctor-sim-oidc`, with which claims, or which error it answers, until the scenario ends, and `oidcstub.received` reads the requests the sim got ([OpenID Connect fakes](drivers.md#openid-connect-fakes)) | Yes: `official: oidcstub` |
 | `oidcstub.config_file` | The oidcstub policy's `config`, the configuration the sim must serve, checked before the first scenario (`proof sim_file`, SIM-01) | Yes: `config` |
@@ -246,12 +267,14 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `progress.not_run_reason` | A NOT_RUN scenario's progress line names its reason in place of its time | No |
 | `progress.revised_results` | A progress line is printed again when a late comparison changes a scenario's result | No |
 | `progress.table_rows` | Progress lines name a table's row as `<table>/<case>` | No |
+| `rabbitmq` | The rabbitmq driver | Yes: `official: rabbitmq` |
 | `redaction.attribute_headers` | A key with dots is redacted when one of its parts is a redacted header name | No |
 | `redaction.credential_headers` | A text or number under a key named `authorization`, `proxy-authorization`, `cookie` or `set-cookie`, in any case and at any depth, is hidden in assertions, saves, excerpts and the rest of the report and the terminal, as in transcripts | No |
 | `redaction.everywhere` | A value at a redacted path is hidden wherever it appears in the run's output, numbers included | Partly: `redaction.json_paths`, `redaction.headers`; not the names Proctor always redacts, such as `password`, or an operation's `redact` list |
 | `redaction.headers` | `redaction.headers` | Yes: `redaction.headers` |
 | `redaction.sensitive_field_names` | Only a field name made of letters, digits, `_` and `-` counts as a sensitive name, and one whose last word only describes the value, such as `token_type`, `secret_name` or `tokenSaid`, doesn't, so a file path used as a key, or a label beside a token, isn't hidden across the run ([Security model](../security-model.md#what-proctor-enforces)) | No |
 | `redaction.sensitive_numbers` | A number at a path with a [sensitive name](../security-model.md#what-proctor-enforces) is hidden, as a text there is | No |
+| `redaction.token_counts` | A name that counts tokens, whose last word is `tokens` after a word such as `max`, `input`, `output` or `total`, as in `max_tokens`, isn't a sensitive name, so its number shows ([Security model](../security-model.md#what-proctor-enforces)) | No |
 | `redaction.wildcard` | `[*]`, for every element of a list, in `redaction.json_paths` and in an operation's `redact` and `scan` lists ([Operations](../guides/repository-drivers.md#operations)) | Partly: a `redaction.json_paths` entry with `[*]`; not an operation's `redact` or `scan` list, which the driver gives |
 | `redis` | The redis driver | Yes: `official: redis` |
 | `redis.pubsub` | The redis driver's Pub/Sub reads, `redis.subscribe` and `redis.messages`, and its policy's `channels` | Yes: `redis.subscribe`, `redis.messages`, policy `channels` |
@@ -312,8 +335,12 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `save.capture` | `save` with `from` and `capture` | Yes: `capture` |
 | `save.secret` | `save` with `secret: true` | Yes: `secret: true` |
 | `save.secret_on_failure` | A `secret: true` save is hidden also when its step fails, times out, runs out its window or is interrupted | Yes: `secret: true` |
+| `sim01.authoritative_file_required` | An authoritative run, or a rehearsal, refuses a stub, wsstub or grpcstub driver without policy `routes` and an oidcstub or mailstub driver without policy `config`, before any driver starts (exit 4, SIM-01; [The file a sim serves](drivers.md#the-file-a-sim-serves)) | No |
+| `sim_grpc` | `proctor-sim-grpc`, a gRPC server an application calls, which compiles the route file's `.proto` files at start, answers unary and server-streaming methods with prepared messages or a status, records each call, serves `grpc.health.v1`, and answers `/proctor.sim.v1.Sim/Routes` as well as `GET /__proctor/routes`, `forwarded` included, so a client can tell it from the application ([gRPC fakes](drivers.md#grpc-fakes)) | No: a program |
+| `sim_http.anthropic` | `respond.anthropic` in a `proctor-sim-http` route file answers as the Anthropic Messages API, streamed for a request with `stream: true`, and `match.anthropic` matches a request by its tools, last user prompt and system prompt ([Faking an AI model](drivers.md#faking-an-ai-model)) | No: the route file |
 | `sim_http.body_echo` | `{{body.<path>}}` in a `proctor-sim-http` answer copies a field of the request's JSON body, a whole value keeping its JSON type | No: the route file, which validation doesn't read |
 | `sim_http.body_matches_refused` | `proctor-sim-http` refuses `{ matches: ... }` under a route's `body` | No: the route file |
+| `sim_http.body_paths` | `match.body_paths` in a `proctor-sim-http` route file matches values inside a JSON body by path, with `[*]`, filters, `matches` and `contains` | No: the route file |
 | `sim_http.braces` | In `proctor-sim-http` answers, `}}` outside a template is text, and `{{"{{"}}` writes `{{` | No: the route file |
 | `sim_http.cors` | `cors` in a `proctor-sim-http` route file: preflights answered, and CORS headers on every answer, faults included | No: the route file |
 | `sim_http.files_sha256` | `GET /__proctor/routes` on `proctor-sim-http` gives `files`, the SHA-256 of each file its routes answer with | No |
@@ -322,13 +349,18 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `sim_http.headers` | `headers` at the top of a `proctor-sim-http` route file, added to every answer, faults included | No: the route file |
 | `sim_http.intercept` | `intercept` in a `proctor-sim-http` route file: `--proxy` opens a TLS tunnel for each listed host, with a certificate from the sim's CA, and answers its requests from the routes | No: the route file |
 | `sim_http.match_host` | `match.host` in a `proctor-sim-http` route file, matching the request's host name without its port | No: the route file |
+| `sim_http.openai` | `respond.openai` in a `proctor-sim-http` route file answers as the OpenAI Chat Completions API, streamed for a request with `stream: true`, and `match.openai` matches a request by its tools, last user prompt and system prompt ([Faking an AI model](drivers.md#faking-an-ai-model)) | No: the route file |
 | `sim_http.proxy` | `proctor-sim-http --proxy` records each `CONNECT host:port` and answers it 403, and matches plain-HTTP proxy requests against the routes | No: a flag |
 | `sim_http.tls` | `proctor-sim-http` serves HTTPS, with `--tls-name` or `--cert` and `--key` | No: a flag |
+| `sim_mail` | `proctor-sim-mail`, a mail server an application sends through over SMTP (STARTTLS or implicit TLS, AUTH PLAIN and LOGIN) and reads mailboxes from over IMAP4rev1 (implicit TLS or STARTTLS), with users, folders and seeded messages from its configuration and a CA made at start; it relays nothing ([Mail fakes](drivers.md#mail-fakes)) | No: a program |
+| `sim_mail.forwarded` | `GET /__proctor/routes` on `proctor-sim-mail`'s control API gives `forwarded: true` when a proxy passed the request on with forwarding headers | No |
 | `sim_oidc` | `proctor-sim-oidc`, an OpenID Connect provider an application logs users in through: discovery, JWKS, authorization code with PKCE, refresh and client credentials, userinfo, introspection, revocation and logout, with a signing key made at start ([OpenID Connect fakes](drivers.md#openid-connect-fakes)) | No: a program |
 | `sim_oidc.forwarded` | `GET /__proctor/routes` on `proctor-sim-oidc` gives `forwarded: true` when a proxy passed the request on with forwarding headers | No |
 | `sim_ws` | `proctor-sim-ws`, a WebSocket server an application connects to, which answers from a route file, records each session, and takes a scenario's script through the wsstub driver ([WebSocket fakes](drivers.md#websocket-fakes)) | No: a program |
 | `sim_ws.close_during_delay` | A client's close while `proctor-sim-ws` waits out a frame's `delay` ends the wait, and the session records `closed_by: client` with the client's code and reason ([WebSocket fakes](drivers.md#websocket-fakes)) | No |
 | `sim_ws.forwarded` | `GET /__proctor/routes` on `proctor-sim-ws` gives `forwarded: true` when a proxy passed the request on with forwarding headers | No |
+| `spy` | `proctor-spy`, shipped with `proctor`, records the arguments, environment variable names and secrets that reach a program the application starts, then runs it ([Watching a subprocess](../guides/environments.md#watching-a-subprocess)) | No: a program |
+| `sqlite` | The sqlite driver: `sqlite.query` reads an SQLite database file read-only, through SQLite's authorizer ([SQLite checks](drivers.md#sqlite-checks)) | Yes: `official: sqlite` |
 | `sqs.peek_hold` | The sqs policy's `peek_hold` (SQS-03) | Yes: `peek_hold` |
 | `sqs.peek_redrive_refused` | `sqs.peek` refuses a queue that has a redrive policy (SQS-04) | No |
 | `step.repeat` | `repeat` on a step or a table of one step, which sends it several times, and `${repeat.index}` (EXE-17, TIME-15, [Pacing and repeating a step](../guides/specifications.md#pacing-and-repeating-a-step)) | Yes: `repeat` |
@@ -341,6 +373,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `stub.received` | The `stub.received` operation | Yes: `stub.received` |
 | `stub.received_connect` | `method: CONNECT` on `stub.received` | Yes: `method: CONNECT` on `stub.received` |
 | `stub.received_tls` | Each request in a `stub.received` fact has `tls`, true when it reached the sim over TLS, and a tunnel the sim opened has `route: "(tunnel)"` | No: a field inside each request |
+| `stub.respond` | The `stub.respond` operation: answers a route gives in order, one per request, until the scenario ends ([Answer sequences](drivers.md#answer-sequences)) | Yes: `stub.respond` |
 | `stub.routes_file` | The stub policy's `routes`, the route file the sim must serve, with the files its routes answer with, checked before the first scenario (`proof sim_file`, SIM-01) | Yes: `routes` |
 | `stub.secret_scan` | A credential or secret Proctor knows in what the application sent, as a `stub.received` step read it, fails the step (`secret_sent_to_fake`, see [HTTP fakes](drivers.md#http-fakes)) | No |
 | `table.time` | `eventually`, `consistently` or `never` on a table | Yes: on a table |

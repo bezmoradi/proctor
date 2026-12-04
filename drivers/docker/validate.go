@@ -11,6 +11,11 @@ import (
 )
 
 const (
+	secretRefusal = "${%s} can't stand in %s: the docker driver takes a secret in no argument; a declared secret may stand only in an argument that takes one, as the key of ${hmac...}, and in excludes and differs (Proctor's docs/reference/specifications.md, \"Where a secret may stand\")"
+	fillRefusal   = "${%s} can't stand in %s: ${fill(N)} may stand only in an http request's body or headers or a browser.fill value"
+)
+
+const (
 	argsRule    = "DKR-03"
 	maxLabels   = 20
 	ruleUnknown = "EXE-01"
@@ -92,8 +97,12 @@ func (v *validation) refs(at, s string) ([]string, bool) {
 	}
 	ok := true
 	for _, n := range names {
-		if fillRE.MatchString(n) || secretRE.MatchString(n) {
-			v.add("HTTP-02", at, "${%s} may be used only in a request body or request headers, not in a Docker read", n)
+		switch {
+		case secretRE.MatchString(n):
+			v.add("HTTP-02", at, secretRefusal, n, "a Docker read")
+			ok = false
+		case fillRE.MatchString(n):
+			v.add("HTTP-02", at, fillRefusal, n, "a Docker read")
 			ok = false
 		}
 	}

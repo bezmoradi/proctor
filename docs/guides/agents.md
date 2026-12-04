@@ -58,7 +58,7 @@ An agent tool that can run a shell command when the agent finishes, and show the
 
 ## The skill
 
-`plugin/skills/working-with-proctor/SKILL.md` teaches a coding agent to adopt Proctor in a repository, write specifications that pass its integrity checks, run `validate`, `run`, `diff` and `mutate`, read failures, and never weaken a specification to make a run pass. It holds no reference of its own: it points to these pages. Claude Code loads it when a task matches it, or with `/proctor:working-with-proctor`; another agent can read the file as instructions.
+`plugin/skills/working-with-proctor/SKILL.md` teaches a coding agent to adopt Proctor in a repository, write specifications that pass its integrity checks, run `validate`, `run`, `diff` and `mutate`, read failures, and never weaken a specification to make a run pass. Its reference files, in `references/` beside it, pick the driver for each technology and the fake for each upstream service and set up the environment. They hold no reference of their own: they point to these pages, with links relative to the repository, and tell an agent working from an installed copy, which holds only `plugin/`, to read the pages at the release tag of the `proctor` it runs. Claude Code loads it when a task matches it, or with `/proctor:working-with-proctor`; another agent can read the file as instructions.
 
 ## When a weakening is meant
 

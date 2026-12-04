@@ -120,6 +120,9 @@ for s in $sims; do
 	build_module "simulators/$s" "proctor-sim-$s"
 done
 
+CGO_ENABLED=0 GOWORK=off go build -trimpath -buildvcs=false -o "$out/proctor-spy" ./cmd/proctor-spy
+echo "built $out/proctor-spy"
+
 sumfile="$root/internal/runner/official.sum"
 coreflags=""
 [ -z "$version" ] || coreflags="-X proctor/internal/commands.Version=$version"
@@ -140,7 +143,7 @@ if [ "$install" -eq 1 ]; then
 	gopath=$(go env GOPATH)
 	dest="${gopath%%:*}/bin"
 	mkdir -p "$dest"
-	for f in proctor $(for d in $drivers; do echo "proctor-driver-$d"; done) $(for s in $sims; do echo "proctor-sim-$s"; done); do
+	for f in proctor proctor-spy $(for d in $drivers; do echo "proctor-driver-$d"; done) $(for s in $sims; do echo "proctor-sim-$s"; done); do
 		cp "$out/$f" "$dest/$f"
 		echo "installed $dest/$f"
 	done

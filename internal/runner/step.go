@@ -438,7 +438,7 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 	return sr
 }
 
-var fakeDrivers = map[string]bool{"oidcstub": true, "stub": true, "wsstub": true}
+var fakeDrivers = map[string]bool{"grpcstub": true, "mailstub": true, "oidcstub": true, "stub": true, "wsstub": true}
 
 func leakFailure(sr StepResult, leaks []leak, n int, t timing, h *host) StepResult {
 	first := leaks[0]
@@ -451,6 +451,9 @@ func leakFailure(sr StepResult, leaks []leak, n int, t timing, h *host) StepResu
 		}
 		sr.Reason = ReasonSecretSentToFake
 		sr.Message = fmt.Sprintf("%s is in what the application sent to %s, the fake of a service it calls, at %s (shown as %s): the real service would get it; if the application is meant to send it there, list that place under the %s's redact", first.what, h.name, first.path, redacted, file)
+		if h.official == "mailstub" {
+			sr.Message = fmt.Sprintf("%s is in mail the application sent through %s, the fake of a mail server it uses, at %s (shown as %s): every recipient of that mail would get it; if it is a header the application is meant to send, list the header under redact.headers in the sim's configuration", first.what, h.name, first.path, redacted)
+		}
 	}
 	if h.official == "browser" {
 		sr.Reason = ReasonSecretInStorage

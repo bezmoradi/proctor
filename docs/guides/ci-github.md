@@ -16,6 +16,7 @@ In this mode Proctor:
 - refuses to run unless the binding names what the run tests (REP-11): an `image` (or each entry of `images`) with equal `built_digest` and `running_digest`, or, for a suite whose cli commands run the project's own program, `programs`, each entry naming a file with the SHA-256 the build gave (see [A cli suite](#a-cli-suite)). Proctor only compares the image digests, so the trusted job that writes the binding must read them itself, the built one from its build and the running one from the started container, as the reference workflow does; a program's SHA-256 Proctor reads from the file itself;
 - takes each repository driver's `program`, `sha256` and `operations` from the base commit's `proctor.yaml`, and reads its program from `--driver-programs DIR` (default: the checkout), except a driver whose source changes only the protocol module's version, to this release's, which it reads from `--upgrade-programs DIR` ([Protocol versions](repository-drivers.md#protocol-versions)); see [Repository drivers](repository-drivers.md);
 - refuses a repository driver that isn't pinned for the job's platform or that the commit tracks;
+- refuses a stub, wsstub, grpcstub, oidcstub or mailstub driver whose policy doesn't name the file its sim serves (exit 4, SIM-01; [The file a sim serves](../reference/drivers.md#the-file-a-sim-serves)), and an http, mcp, browser or ws driver with `sim_target: true` (exit 4, SIM-02);
 - with a cli driver, refuses a binding that gives it no `wrapper` (exit 3, MODE-06), and starts no cli command while the tested commit makes a protected change or changes a file a command names, until `--approved-head` names the tested head (exit 4, INT-23); see [A cli suite](#a-cli-suite);
 - with `--earlier-reports DIR`, says which earlier attempts of the same workflow run failed a scenario for the same commit and inputs (see [Re-runs](#re-runs)).
 
@@ -117,7 +118,7 @@ The verdict still takes the report's `result` as the run's: with every cli comma
 
 ## Rehearsing a run
 
-`proctor run --authoritative --rehearse` runs an authoritative run on your machine, so a failure only this mode finds, such as CLI-04 on the tested commit, a refused binding or subject (MODE-01, MODE-06, REP-11), a change that needs `--approved-head` (INT-23), a repository driver the base doesn't have, or a protected change, shows before the first pull request does:
+`proctor run --authoritative --rehearse` runs an authoritative run on your machine, so a failure only this mode finds, such as CLI-04 on the tested commit, a refused binding or subject (MODE-01, MODE-06, REP-11), a change that needs `--approved-head` (INT-23), a stub without its route file (SIM-01), a repository driver the base doesn't have, or a protected change, shows before the first pull request does:
 
 ```sh
 proctor run --authoritative --rehearse --binding /tmp/binding.yaml --base main --report /tmp/report.json

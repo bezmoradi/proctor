@@ -396,7 +396,7 @@ func openSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 		for _, msg := range instanceRefProblems(dc.Policy, dc.Official == officialCLI && dc.Program == "") {
 			probs.add(ExitInvalid, "proctor.yaml: driver %s: policy %s (ENV-01)", h.name, msg)
 		}
-		policies[h.name] = opt.Instance.Apply(policy)
+		policies[h.name] = withProtoFiles(cfg, h.name, opt.Instance.Apply(policy), &probs)
 	}
 	if err := probs.err(s); err != nil {
 		sess.close()
@@ -420,13 +420,14 @@ const (
 	officialCLI     = "cli"
 	officialDesktop = "desktop"
 	officialFS      = "fs"
+	officialSQLite  = "sqlite"
 	repositoryKey   = "repository"
 )
 
 func addRepository(cfg *model.Config, b *model.Binding, opt Options, conns map[string]any, probs *problems) {
 	for _, name := range sortedKeys(cfg.Drivers) {
 		dc := cfg.Drivers[name]
-		if dc.Program != "" || (dc.Official != officialCLI && dc.Official != officialDesktop && dc.Official != officialFS) || opt.Withheld[name] != "" {
+		if dc.Program != "" || (dc.Official != officialCLI && dc.Official != officialDesktop && dc.Official != officialFS && dc.Official != officialSQLite) || opt.Withheld[name] != "" {
 			continue
 		}
 		set := false
@@ -444,6 +445,9 @@ func addRepository(cfg *model.Config, b *model.Binding, opt Options, conns map[s
 		case (opt.Checkout == "" || err != nil) && dc.Official == officialFS:
 			probs.add(ExitError, "driver %s: this command has no repository for the driver to keep its roots outside of", name)
 			continue
+		case (opt.Checkout == "" || err != nil) && dc.Official == officialSQLite:
+			probs.add(ExitError, "driver %s: this command has no repository for the driver to keep its databases outside of", name)
+			continue
 		case (opt.Checkout == "" || err != nil || opt.ProtectedRoot == "") && dc.Official == officialDesktop:
 			probs.add(ExitError, "driver %s: this command has no repository for the driver to keep its wrapper outside of", name)
 			continue
@@ -455,7 +459,7 @@ func addRepository(cfg *model.Config, b *model.Binding, opt Options, conns map[s
 		if conn == nil {
 			conn = map[string]any{}
 		}
-		if dc.Official == officialFS {
+		if dc.Official == officialFS || dc.Official == officialSQLite {
 			conn[repositoryKey] = map[string]any{"root": root}
 			conns[name] = conn
 			continue

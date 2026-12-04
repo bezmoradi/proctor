@@ -88,6 +88,17 @@ func (r *Route) matches(in *incoming) (map[string]string, bool) {
 	if r.hasBody && (!in.hasJSON || !subset(r.body, in.body)) {
 		return nil, false
 	}
+	if (len(r.bodyPaths) > 0 || r.aiMatch != nil) && !in.hasJSON {
+		return nil, false
+	}
+	for _, bp := range r.bodyPaths {
+		if !bp.holds(in.body) {
+			return nil, false
+		}
+	}
+	if r.aiMatch != nil && !r.aiMatch.holds(in.body) {
+		return nil, false
+	}
 	if len(r.form) > 0 && !in.hasForm {
 		return nil, false
 	}

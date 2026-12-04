@@ -101,6 +101,13 @@ func (d *Driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 			FactSchema:  FailFactSchema,
 			OpensHandle: true,
 			Credential:  protocol.CredentialNone,
+		}, {
+			Name:        OpRespond,
+			Kind:        protocol.KindAct,
+			ArgsSchema:  RespondArgsSchema,
+			FactSchema:  RespondFactSchema,
+			OpensHandle: true,
+			Credential:  protocol.CredentialNone,
 		}},
 		PolicySchema:     PolicySchema,
 		ConnectionSchema: ConnectionSchema,
@@ -171,9 +178,11 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		return validateReceived(p), nil
 	case OpFail:
 		return validateFail(p), nil
+	case OpRespond:
+		return validateRespond(p), nil
 	}
 	r := protocol.ValidateResult{Kind: protocol.KindObserve}
-	r.Problems = append(r.Problems, protocol.Problem{Rule: "EXE-01", Path: "$.do", Message: fmt.Sprintf("unknown operation %q; the stub driver has %q and %q", p.Op, OpReceived, OpFail)})
+	r.Problems = append(r.Problems, protocol.Problem{Rule: "EXE-01", Path: "$.do", Message: fmt.Sprintf("unknown operation %q; the stub driver has %q, %q and %q", p.Op, OpReceived, OpFail, OpRespond)})
 	return r, nil
 }
 
@@ -403,6 +412,8 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 		return d.received(ctx, p)
 	case OpFail:
 		return d.fail(ctx, p)
+	case OpRespond:
+		return d.respond(ctx, p)
 	}
 	return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "unknown operation %q", p.Op)
 }

@@ -149,7 +149,7 @@ jobs:
           case "$VERSION" in *-*) set -- --prerelease ;; esac
           fence='```'
           cat > "$RUNNER_TEMP/notes.md" <<EOF
-          Proctor $VERSION for linux/amd64, linux/arm64, darwin/amd64 and darwin/arm64. Each archive holds \`proctor\`, the drivers whose checksums are built into it (\`proctor-driver-*\`), the simulators (\`proctor-sim-*\`), \`LICENSE\`, \`NOTICES.txt\` and a \`SHA256SUMS\` of its files. Keep the programs in one folder: \`proctor\` refuses drivers that don't match (INT-17).
+          Proctor $VERSION for linux/amd64, linux/arm64, darwin/amd64 and darwin/arm64. Each archive holds \`proctor\`, the drivers whose checksums are built into it (\`proctor-driver-*\`), the simulators (\`proctor-sim-*\`), \`proctor-spy\`, \`LICENSE\`, \`NOTICES.txt\` and a \`SHA256SUMS\` of its files. Keep the programs in one folder: \`proctor\` refuses drivers that don't match (INT-17).
 
           Install this version into \`~/.local/bin\` (or \`PROCTOR_INSTALL_DIR\`), with curl, tar, git and sha256sum or shasum, and no Go:
 

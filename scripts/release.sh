@@ -59,7 +59,7 @@ if [ -z "$drivers" ]; then
 	echo "release: no drivers found under drivers/<name>/cmd/proctor-driver-<name>" >&2
 	exit 1
 fi
-programs=".:./cmd/proctor"
+programs=".:./cmd/proctor .:./cmd/proctor-spy"
 for d in $drivers; do programs="$programs drivers/$d:./cmd/proctor-driver-$d"; done
 for s in $sims; do programs="$programs simulators/$s:./cmd/proctor-sim-$s"; done
 targets="linux/amd64 linux/arm64 darwin/amd64 darwin/arm64"
@@ -80,7 +80,7 @@ fi
 notices="$out/proctor-$version-NOTICES.txt"
 {
 	echo "Proctor $version, built from commit $commit with $(go version | cut -d' ' -f3)"
-	echo "Programs: proctor$(for d in $drivers; do printf ' proctor-driver-%s' "$d"; done)$(for s in $sims; do printf ' proctor-sim-%s' "$s"; done)"
+	echo "Programs: proctor proctor-spy$(for d in $drivers; do printf ' proctor-driver-%s' "$d"; done)$(for s in $sims; do printf ' proctor-sim-%s' "$s"; done)"
 	echo
 	echo "==== Proctor ===="
 	cat LICENSE
@@ -139,6 +139,8 @@ for t in $targets; do
 				-ldflags "$ldflags -X $mod.Version=$version" -o "$pkg/proctor-sim-$s" "./cmd/proctor-sim-$s"
 		)
 	done
+	CGO_ENABLED=0 GOOS=$os GOARCH=$arch GOWORK=off go build -trimpath -buildvcs=false \
+		-ldflags "-s -w -buildid=" -o "$pkg/proctor-spy" ./cmd/proctor-spy
 	(cd "$pkg" && for d in $drivers; do sum "proctor-driver-$d"; done) > "$sumfile"
 	echo "pinned for $os/$arch:"
 	cat "$sumfile"

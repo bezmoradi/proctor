@@ -29,6 +29,7 @@ type FaultSpec struct {
 	Reset   bool              `json:"reset,omitempty"`
 	Times   int               `json:"times,omitempty"`
 	TTLMS   int64             `json:"ttl_ms,omitempty"`
+	Answers []AnswerSpec      `json:"answers,omitempty"`
 }
 
 type Fault struct {
@@ -36,6 +37,9 @@ type Fault struct {
 	Spec      FaultSpec
 	Remaining int
 	Expires   time.Time
+	answers   []*Route
+	Answer    *Route
+	AnswerNo  int
 }
 
 type FaultInfo struct {
@@ -46,12 +50,13 @@ type FaultInfo struct {
 	Reset     bool   `json:"reset,omitempty"`
 	DelayMS   int64  `json:"delay_ms,omitempty"`
 	Times     int    `json:"times,omitempty"`
+	Answers   int    `json:"answers,omitempty"`
 	Remaining *int   `json:"remaining,omitempty"`
 }
 
 func (f *Fault) info() FaultInfo {
-	i := FaultInfo{ID: f.ID, Route: f.Spec.Route, ExpiresAt: f.Expires.UTC().Format(time.RFC3339Nano), Status: f.Spec.Status, Reset: f.Spec.Reset, DelayMS: f.Spec.DelayMS, Times: f.Spec.Times}
-	if f.Spec.Times > 0 {
+	i := FaultInfo{ID: f.ID, Route: f.Spec.Route, ExpiresAt: f.Expires.UTC().Format(time.RFC3339Nano), Status: f.Spec.Status, Reset: f.Spec.Reset, DelayMS: f.Spec.DelayMS, Times: f.Spec.Times, Answers: len(f.Spec.Answers)}
+	if f.Spec.Times > 0 || len(f.Spec.Answers) > 0 {
 		left := f.Remaining
 		i.Remaining = &left
 	}
@@ -60,6 +65,10 @@ func (f *Fault) info() FaultInfo {
 
 func (f *Fault) describe() string {
 	switch {
+	case f.Answer != nil:
+		return fmt.Sprintf("answer %d of %d", f.AnswerNo, len(f.Spec.Answers))
+	case len(f.Spec.Answers) > 0:
+		return fmt.Sprintf("%d answers", len(f.Spec.Answers))
 	case f.Spec.Reset:
 		return "fault reset"
 	case f.Spec.Status > 0:
@@ -74,6 +83,19 @@ type Faults struct {
 }
 
 func (s FaultSpec) check() error {
+	if s.Answers != nil {
+		switch {
+		case s.Route == "" || s.Route == AllRoutes:
+			return fmt.Errorf("answers take a route id: they replace one route's answer")
+		case s.Reset || s.Status != 0 || s.Headers != nil || s.JSON != nil || s.Text != nil || s.DelayMS != 0 || s.Times != 0:
+			return fmt.Errorf("answers come alone, each with its own status, headers, body and delay_ms; they can't come with reset, status, headers, json, text, delay_ms or times")
+		case len(s.Answers) == 0 || len(s.Answers) > MaxAnswers:
+			return fmt.Errorf("answers must list 1 to %d answers", MaxAnswers)
+		case s.TTLMS < 0 || s.TTLMS > 0 && (time.Duration(s.TTLMS)*time.Millisecond < MinTTL || time.Duration(s.TTLMS)*time.Millisecond > MaxTTL):
+			return fmt.Errorf("ttl_ms must be from %d to %d", MinTTL.Milliseconds(), MaxTTL.Milliseconds())
+		}
+		return nil
+	}
 	switch {
 	case s.Route == "":
 		return fmt.Errorf("route is required: a route id or %q", AllRoutes)
@@ -90,7 +112,7 @@ func (s FaultSpec) check() error {
 	case s.DelayMS < 0 || s.DelayMS > 0 && (time.Duration(s.DelayMS)*time.Millisecond < MinDelay || time.Duration(s.DelayMS)*time.Millisecond > MaxDelay):
 		return fmt.Errorf("delay_ms must be from 1 to %d", MaxDelay.Milliseconds())
 	case !s.Reset && s.Status == 0 && s.DelayMS == 0:
-		return fmt.Errorf("give status, reset or delay_ms")
+		return fmt.Errorf("give status, reset, delay_ms or answers")
 	case s.Times < 0 || s.Times > MaxTimes:
 		return fmt.Errorf("times must be from 1 to %d, or left out for no limit", MaxTimes)
 	case s.TTLMS < 0 || s.TTLMS > 0 && (time.Duration(s.TTLMS)*time.Millisecond < MinTTL || time.Duration(s.TTLMS)*time.Millisecond > MaxTTL):
@@ -121,7 +143,7 @@ func (fs *Faults) purge(now time.Time) {
 	}
 }
 
-func (fs *Faults) add(s FaultSpec) (*Fault, *Fault) {
+func (fs *Faults) add(s FaultSpec, answers []*Route) (*Fault, *Fault) {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 	now := time.Now()
@@ -136,7 +158,10 @@ func (fs *Faults) add(s FaultSpec) (*Fault, *Fault) {
 	if s.TTLMS > 0 {
 		ttl = time.Duration(s.TTLMS) * time.Millisecond
 	}
-	f := &Fault{ID: newID(), Spec: s, Remaining: s.Times, Expires: now.Add(ttl)}
+	f := &Fault{ID: newID(), Spec: s, Remaining: s.Times, Expires: now.Add(ttl), answers: answers}
+	if len(answers) > 0 {
+		f.Remaining = len(answers)
+	}
 	if fs.active == nil {
 		fs.active = map[string]*Fault{}
 	}
@@ -153,13 +178,18 @@ func (fs *Faults) take(route string) *Fault {
 		if f.Spec.Route != AllRoutes && (route == "" || f.Spec.Route != route) {
 			continue
 		}
-		if f.Spec.Times > 0 {
+		c := *f
+		if len(f.answers) > 0 {
+			c.AnswerNo = len(f.answers) - f.Remaining + 1
+			c.Answer = f.answers[c.AnswerNo-1]
+		}
+		if f.Spec.Times > 0 || len(f.answers) > 0 {
 			f.Remaining--
+			c.Remaining = f.Remaining
 			if f.Remaining <= 0 {
 				delete(fs.active, f.ID)
 			}
 		}
-		c := *f
 		return &c
 	}
 	return nil

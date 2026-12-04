@@ -21,6 +21,7 @@ type bindingDoc struct {
 const (
 	officialWSStub   = "wsstub"
 	officialOIDCStub = "oidcstub"
+	officialGRPCStub = "grpcstub"
 	bindingDrivers   = "drivers"
 	bindingIDs       = "identities"
 	bindingSecrets   = "secrets"
@@ -212,7 +213,7 @@ func fakeDriver(bc, hc *model.Config, name string) bool {
 			continue
 		}
 		switch c.Drivers[name].Official {
-		case officialStub, officialWSStub, officialOIDCStub:
+		case officialStub, officialWSStub, officialOIDCStub, model.OfficialMailStub, officialGRPCStub:
 			return true
 		}
 	}
@@ -240,14 +241,14 @@ func fakeEndpoints(bc, hc *model.Config, sides ...map[string]bindingDoc) map[str
 
 func fakeHints(was, now map[string]any, bc, hc *model.Config, fakes map[string]string) []string {
 	var out []string
-	wd, _ := was[bindingDrivers].(map[string]any)
-	nd, _ := now[bindingDrivers].(map[string]any)
-	for _, name := range sortedKeys(nd) {
+	wasDrivers, _ := was[bindingDrivers].(map[string]any)
+	nowDrivers, _ := now[bindingDrivers].(map[string]any)
+	for _, name := range sortedKeys(nowDrivers) {
 		if fakeDriver(bc, hc, name) {
 			continue
 		}
-		we, _ := wd[name].(map[string]any)
-		ne, _ := nd[name].(map[string]any)
+		we, _ := wasDrivers[name].(map[string]any)
+		ne, _ := nowDrivers[name].(map[string]any)
 		for _, k := range sortedKeys(ne) {
 			v, isText := ne[k].(string)
 			if old, _ := we[k].(string); !isText || old == v {

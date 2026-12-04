@@ -29,8 +29,8 @@ const (
 var (
 	simTopKeys     = []string{"version", "redact", "headers", "cors", "intercept", "routes"}
 	simRouteKeys   = []string{"id", "match", "respond"}
-	simMatchKeys   = []string{"method", "path", "host", "query", "headers", "body", "form"}
-	simRespondKeys = []string{"status", "headers", "json", "text", "file", "delay"}
+	simMatchKeys   = []string{"method", "path", "host", "query", "headers", "body", "body_paths", "form", "anthropic", "openai"}
+	simRespondKeys = []string{"status", "headers", "json", "text", "file", "anthropic", "openai", "delay"}
 	simValueNames  = [simValueKinds]string{"query", "headers", "form"}
 	simRedactKeys  = []string{"headers", "json_paths", "query", "form"}
 	simParam       = regexp.MustCompile(`^\{[A-Za-z_][A-Za-z0-9_]*\}$`)
@@ -55,25 +55,27 @@ type simSeg struct {
 }
 
 type simRoute struct {
-	id      string
-	index   int
-	method  string
-	path    string
-	segs    []simSeg
-	host    *simValue
-	values  [simValueKinds]map[string]simValue
-	body    any
-	hasBody bool
-	status  int
-	headers map[string]any
-	answer  string
-	json    any
-	text    string
-	file    string
-	delay   string
-	key     string
-	ws      bool
-	answers map[string]any
+	id        string
+	index     int
+	method    string
+	path      string
+	segs      []simSeg
+	host      *simValue
+	values    [simValueKinds]map[string]simValue
+	body      any
+	hasBody   bool
+	bodyPaths map[string]simBodyPath
+	ai        *simAI
+	status    int
+	headers   map[string]any
+	answer    string
+	json      any
+	text      string
+	file      string
+	delay     string
+	key       string
+	ws        bool
+	answers   map[string]any
 }
 
 type simFile struct {
@@ -91,10 +93,14 @@ type simLoad struct {
 	kind    string
 	file    *simFile
 	oidc    *oidcFile
+	mail    *mailFile
+	grpc    *grpcFile
 	entry   gitrepo.Entry
 }
 
-func (l simLoad) parsed() bool { return l.file != nil || l.oidc != nil }
+func (l simLoad) parsed() bool {
+	return l.file != nil || l.oidc != nil || l.mail != nil || l.grpc != nil
+}
 
 func compareSimRoutes(repo Source, root string, bt, ht map[string]gitrepo.Entry, protected []string, bs, hs map[string]scenarioVersion, bc, hc *model.Config) ([]Weakening, []ExpectationChange, map[string]bool, error) {
 	named := map[string]namedRoutes{
@@ -142,6 +148,27 @@ func compareSimRoutes(repo Source, root string, bt, ht map[string]gitrepo.Entry,
 				ws = append(ws, Weakening{File: p, Kind: "not_analysed",
 					Detail: fmt.Sprintf("the %s changed but one side doesn't decode as one, so it wasn't compared; read the file diff", simKindName[orKind(h.kind, b.kind)])})
 			}
+		case b.mail != nil || h.mail != nil:
+			bm, hm := b.mail, h.mail
+			if bm == nil {
+				bm = &mailFile{path: bp}
+			}
+			if hm == nil {
+				hm = &mailFile{path: p}
+			}
+			w, e := compareMail(bm, hm)
+			if !h.present {
+				e = nil
+			}
+			if !b.present {
+				w = nil
+			}
+			ws = append(ws, w...)
+			es = append(es, e...)
+		case b.grpc != nil || h.grpc != nil:
+			w, e := compareGRPCLoads(b, h, bp, p, bt, ht, grpcReadMethods(bs, hs, bc, hc))
+			ws = append(ws, w...)
+			es = append(es, e...)
 		case b.oidc != nil || h.oidc != nil:
 			bo, ho := b.oidc, h.oidc
 			if bo == nil {
@@ -212,8 +239,12 @@ func loadSimFile(repo Source, tree map[string]gitrepo.Entry, p, kind string) (si
 			kind = simKindHTTP
 		case wsShaped(doc):
 			kind = simKindWS
+		case mailShaped(doc):
+			kind = simKindMail
 		case oidcShaped(doc):
 			kind = simKindOIDC
+		case grpcShaped(doc):
+			kind = simKindGRPC
 		}
 	}
 	if kind == "" {
@@ -235,6 +266,14 @@ func loadSimFile(repo Source, tree map[string]gitrepo.Entry, p, kind string) (si
 	case kind == simKindOIDC && oidcShaped(doc):
 		if f, err := parseOIDCFile(p, doc); err == nil {
 			l.oidc = f
+		}
+	case kind == simKindMail && mailShaped(doc):
+		if f, err := parseMailFile(p, doc); err == nil {
+			l.mail = f
+		}
+	case kind == simKindGRPC && grpcShaped(doc):
+		if f, err := parseGRPCFile(p, doc); err == nil {
+			l.grpc = f
 		}
 	}
 	return l, nil
@@ -499,10 +538,13 @@ func parseSimRoute(n *yaml.Node, index int) (*simRoute, error) {
 		}
 		r.body, r.hasBody = v, true
 	}
+	if err := r.parseBodyMatches(m); err != nil {
+		return nil, err
+	}
 	if err := r.parseRespond(nodeChild(n, "respond")); err != nil {
 		return nil, err
 	}
-	r.key = canonical([]any{r.method, r.segKey(), r.host, r.valueKey(), r.hasBody, r.body})
+	r.key = canonical([]any{r.method, r.segKey(), r.host, r.valueKey(), r.hasBody, r.body, r.bodyPathsKey(), r.ai.key()})
 	return r, nil
 }
 
@@ -562,6 +604,15 @@ func (r *simRoute) parseRespond(n *yaml.Node) error {
 	if f, ok := scalarText(nodeChild(n, "file")); ok {
 		r.answer, r.file = "file", f
 	}
+	for _, kind := range []string{"anthropic", "openai"} {
+		if a := nodeChild(n, kind); a != nil {
+			v, err := nodeValue(a)
+			if err != nil {
+				return err
+			}
+			r.answer, r.json = kind, v
+		}
+	}
 	r.delay, _ = scalarText(nodeChild(n, "delay"))
 	return nil
 }
@@ -586,6 +637,7 @@ func (r *simRoute) matchText() string {
 	if r.hasBody {
 		conds = append(conds, "body "+canonical(r.body))
 	}
+	conds = append(conds, r.bodyMatchTexts()...)
 	text := r.what()
 	if len(conds) > 0 {
 		text += " with " + strings.Join(conds, ", ")
@@ -866,7 +918,7 @@ func matchWidened(b, h *simRoute) []string {
 	case !bodyNarrower(b.body, h.body):
 		out = append(out, "body: "+canonical(b.body)+" -> "+canonical(h.body))
 	}
-	return out
+	return append(out, bodyMatchesWidened(b, h)...)
 }
 
 func pathNarrower(b, h []simSeg) bool {
@@ -943,6 +995,9 @@ func mayOverlap(x, y *simRoute) bool {
 			}
 		}
 	}
+	if bodyMatchesDisjoint(x, y) {
+		return false
+	}
 	return !x.hasBody || !y.hasBody || !bodiesConflict(x.body, y.body)
 }
 
@@ -988,8 +1043,8 @@ func answerChanges(bFile, hFile string, b, h *simRoute, bt, ht map[string]gitrep
 	switch {
 	case b.answer != h.answer:
 		out = append(out, "answer: "+answerText(b)+" -> "+answerText(h))
-	case b.answer == "json":
-		out = append(out, jsonPaths("json", b.json, h.json)...)
+	case b.answer == "json", b.answer == "anthropic", b.answer == "openai":
+		out = append(out, jsonPaths(b.answer, b.json, h.json)...)
 	case b.answer == "text" && b.text != h.text:
 		out = append(out, "text: "+strconv.Quote(b.text)+" -> "+strconv.Quote(h.text))
 	case b.answer == "file":
@@ -1009,8 +1064,8 @@ func answerChanges(bFile, hFile string, b, h *simRoute, bt, ht map[string]gitrep
 
 func answerText(r *simRoute) string {
 	switch r.answer {
-	case "json":
-		return "json " + canonical(r.json)
+	case "json", "anthropic", "openai":
+		return r.answer + " " + canonical(r.json)
 	case "text":
 		return "text " + strconv.Quote(r.text)
 	case "file":

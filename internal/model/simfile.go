@@ -4,17 +4,19 @@ const (
 	OfficialStub     = "stub"
 	OfficialWSStub   = "wsstub"
 	OfficialOIDCStub = "oidcstub"
+	OfficialMailStub = "mailstub"
+	OfficialGRPCStub = "grpcstub"
 	SimFileConn      = "sim_file"
 	SimTargetKey     = "sim_target"
 )
 
-var appFacing = map[string]bool{"http": true, "mcp": true, "browser": true, "ws": true}
+var appFacing = map[string]bool{"http": true, "mcp": true, "browser": true, "ws": true, OfficialGRPC: true}
 
 func SimFileKey(official string) string {
 	switch official {
-	case OfficialStub, OfficialWSStub:
+	case OfficialGRPCStub, OfficialStub, OfficialWSStub:
 		return "routes"
-	case OfficialOIDCStub:
+	case OfficialOIDCStub, OfficialMailStub:
 		return "config"
 	}
 	return ""

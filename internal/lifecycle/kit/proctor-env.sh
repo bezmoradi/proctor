@@ -73,6 +73,63 @@ proctor_instance_dir() {
 	printf '%s\n' "$PROCTOR_INSTANCE_DIR/$1"
 }
 
+_proctor_octets() {
+	_proctor_oc_rest=$2.
+	_proctor_oc_n=0
+	while [ -n "$_proctor_oc_rest" ]; do
+		_proctor_oc_part=${_proctor_oc_rest%%.*}
+		_proctor_oc_rest=${_proctor_oc_rest#*.}
+		case $_proctor_oc_part in
+		'' | *[!0-9]* | 0?*) return 1 ;;
+		esac
+		[ "${#_proctor_oc_part}" -le 3 ] && [ "$_proctor_oc_part" -le 255 ] || return 1
+		_proctor_oc_n=$((_proctor_oc_n + 1))
+	done
+	[ "$_proctor_oc_n" -eq "$1" ]
+}
+
+proctor_fake_subnet() {
+	[ $# -le 1 ] || proctor_fail "usage: proctor_fake_subnet [INDEX]"
+	_proctor_instance proctor_fake_subnet
+	_proctor_fs_prefix=${proctor_fake_prefix:-192.88.99}
+	_proctor_octets 3 "$_proctor_fs_prefix" ||
+		proctor_fail "proctor_fake_prefix must be the first three numbers of an IPv4 /24, such as 192.88.99, not '$_proctor_fs_prefix'"
+	_proctor_fs_offset=${proctor_fake_offset:-0}
+	_proctor_count proctor_fake_offset "$_proctor_fs_offset"
+	_proctor_fs_slice=$((_proctor_fs_offset + PROCTOR_INSTANCE - 1))
+	[ "$_proctor_fs_slice" -lt 16 ] ||
+		proctor_fail "proctor_fake_subnet cuts $_proctor_fs_prefix.0/24 into 16 /28 slices, one per instance from slice proctor_fake_offset ($_proctor_fs_offset), so instance $PROCTOR_INSTANCE has none; run at most $((16 - _proctor_fs_offset)) instances${proctor_fake_offset:+, or lower proctor_fake_offset}"
+	_proctor_fs_base=$((_proctor_fs_slice * 16))
+	if [ $# -eq 0 ] || [ -z "$1" ]; then
+		printf '%s.%s/28\n' "$_proctor_fs_prefix" "$_proctor_fs_base"
+		return 0
+	fi
+	_proctor_count INDEX "$1"
+	[ "$1" -le 13 ] || proctor_fail "proctor_fake_subnet's INDEX is 0 for the gateway or 1 to 13 for a container, not $1: a /28 holds 16 addresses, and the first and last aren't for hosts"
+	printf '%s.%s\n' "$_proctor_fs_prefix" $((_proctor_fs_base + 1 + $1))
+}
+
+proctor_extra_hosts() {
+	[ $# -ge 2 ] || proctor_fail "usage: proctor_extra_hosts ADDRESS HOST..."
+	_proctor_octets 4 "$1" || proctor_fail "proctor_extra_hosts takes an IPv4 address such as 192.88.99.2, not '$1'"
+	_proctor_eh_addr=$1
+	shift
+	_proctor_eh_out=
+	for _proctor_eh_host in "$@"; do
+		case $_proctor_eh_host in
+		'' | *[!a-z0-9.-]* | .* | *. | -* | *- | *..* | *.-* | *-.*)
+			proctor_fail "proctor_extra_hosts takes host names in lower case, such as api.vendor.example.test, not '$_proctor_eh_host'"
+			;;
+		esac
+		[ "${#_proctor_eh_host}" -le 253 ] || proctor_fail "the host name $_proctor_eh_host is longer than 253 characters"
+		case " $_proctor_eh_out " in
+		*"'$_proctor_eh_host:"*) proctor_fail "proctor_extra_hosts names $_proctor_eh_host twice" ;;
+		esac
+		_proctor_eh_out="$_proctor_eh_out${_proctor_eh_out:+, }'$_proctor_eh_host:$_proctor_eh_addr'"
+	done
+	printf '[%s]\n' "$_proctor_eh_out"
+}
+
 _proctor_tcp_open() {
 	if command -v bash >/dev/null 2>&1; then
 		bash -c 'exec 3<>"/dev/tcp/$1/$2"' proctor-kit "$1" "$2" >/dev/null 2>&1
@@ -471,6 +528,71 @@ proctor_compose_up() {
 	_proctor_compose_up "$PROCTOR_INSTANCE_NAME" "$@"
 }
 
+proctor_compose_run_logged() {
+	[ $# -ge 1 ] || proctor_fail "usage: proctor_compose_run_logged SERVICE [ARGS...]"
+	_proctor_instance proctor_compose_run_logged
+	_proctor_need docker proctor_compose_run_logged
+	case $1 in
+	'' | -* | *[!A-Za-z0-9._-]*) proctor_fail "proctor_compose_run_logged's SERVICE must be a Compose service name, not '$1'" ;;
+	esac
+	_proctor_rl_log=${proctor_app_log:-}
+	case $_proctor_rl_log in
+	/*) ;;
+	*) proctor_fail "proctor_compose_run_logged needs proctor_app_log, the absolute path of the binding's app_logs.file, not '$_proctor_rl_log'" ;;
+	esac
+	[ ! -L "$_proctor_rl_log" ] || proctor_fail "$_proctor_rl_log is a symbolic link"
+	[ ! -e "$_proctor_rl_log" ] || [ -f "$_proctor_rl_log" ] || proctor_fail "$_proctor_rl_log isn't a regular file"
+	[ -d "$(dirname "$_proctor_rl_log")" ] || proctor_fail "the folder of $_proctor_rl_log doesn't exist"
+	(umask 077 && : >>"$_proctor_rl_log") || proctor_fail "couldn't open $_proctor_rl_log"
+	_proctor_rl_level=${proctor_log_level:-INFO}
+	case $_proctor_rl_level in
+	'' | *[!A-Za-z]*) proctor_fail "proctor_log_level must be letters, such as INFO or ERROR, not '$_proctor_rl_level'" ;;
+	esac
+	_proctor_rl_service=$1
+	shift
+	_proctor_rl_awk=
+	case $(awk -W version 2>&1 </dev/null) in
+	mawk*) _proctor_rl_awk=-Winteractive ;;
+	esac
+	{
+		_proctor_rl_rc=$(
+			{
+				{
+					_proctor_rl_st=0
+					docker compose --project-name "$PROCTOR_INSTANCE_NAME" --progress quiet run --rm -T "$_proctor_rl_service" "$@" 2>&1 1>&3 3>&- 4>&- || _proctor_rl_st=$?
+					printf '%s\n' "$_proctor_rl_st" >&4
+				} | LC_ALL=C awk ${_proctor_rl_awk:+"$_proctor_rl_awk"} -v level="$_proctor_rl_level" -v service="$_proctor_rl_service" '
+					BEGIN { for (i = 1; i < 32; i++) ctl = ctl sprintf("%c", i) }
+					function esc(s, out, i, n, c, k) {
+						out = ""
+						n = length(s)
+						for (i = 1; i <= n; i++) {
+							c = substr(s, i, 1)
+							if (c == "\\") out = out "\\\\"
+							else if (c == "\"") out = out "\\\""
+							else if (c == "\t") out = out "\\t"
+							else if ((k = index(ctl, c)) > 0) out = out sprintf("\\u%04x", k)
+							else out = out c
+						}
+						return out
+					}
+					{
+						line = $0
+						sub(/\r$/, "", line)
+						if (line == "") next
+						if (line ~ /^[ \t]*\{.*\}[ \t]*$/) print line
+						else printf "{\"level\":\"%s\",\"msg\":\"%s\",\"service\":\"%s\",\"stream\":\"stderr\"}\n", level, esc(line), service
+						fflush()
+					}' >>"$_proctor_rl_log"
+			} 4>&1
+		)
+	} 3>&1
+	case $_proctor_rl_rc in
+	'' | *[!0-9]*) proctor_fail "proctor_compose_run_logged couldn't tell how $_proctor_rl_service exited" ;;
+	esac
+	return "$_proctor_rl_rc"
+}
+
 _proctor_kit_file() {
 	[ -n "${PROCTOR_KIT_DIR:-}" ] && [ -f "$PROCTOR_KIT_DIR/$1" ] ||
 		proctor_fail "PROCTOR_KIT_DIR doesn't hold $1: run the script from proctor run, or write the kit with proctor kit DIR and set PROCTOR_KIT_DIR to DIR"
@@ -623,4 +745,115 @@ proctor_redis_up() {
 	PROCTOR_KIT_REDIS_MASTER=${3:-mymaster}
 	export PROCTOR_KIT_REDIS_PORT PROCTOR_KIT_SENTINEL_PORT PROCTOR_KIT_REDIS_MASTER
 	_proctor_compose_up "$PROCTOR_INSTANCE_NAME-redis" "$_proctor_rp_file"
+}
+
+_proctor_pg_ident() {
+	case $2 in
+	'' | [!a-z_]* | *[!a-z0-9_]*) proctor_fail "$1 must be a lower-case, unquoted name of letters, digits and _, not '$2'" ;;
+	esac
+	[ "${#2}" -le 63 ] || proctor_fail "$1 $2 is longer than PostgreSQL's 63 bytes"
+}
+
+_proctor_pg_psql() {
+	if [ -n "${proctor_psql:-}" ]; then
+		# shellcheck disable=SC2086
+		$proctor_psql -X -q -At -v ON_ERROR_STOP=1 -d "$1"
+	else
+		_proctor_need psql proctor_pg_reader
+		psql -X -q -At -v ON_ERROR_STOP=1 -d "$1"
+	fi
+}
+
+proctor_pg_reader() {
+	[ $# -ge 3 ] || proctor_fail "usage: proctor_pg_reader DSN ROLE TABLE..."
+	_proctor_pr_dsn=$1
+	_proctor_pg_ident "proctor_pg_reader's ROLE" "$2"
+	_proctor_pr_role=$2
+	shift 2
+	_proctor_pr_tables=
+	for _proctor_pr_t in "$@"; do
+		case $_proctor_pr_t in
+		*.*.*) proctor_fail "proctor_pg_reader takes TABLE or SCHEMA.TABLE, not '$_proctor_pr_t'" ;;
+		*.*)
+			_proctor_pg_ident "the schema of $_proctor_pr_t" "${_proctor_pr_t%%.*}"
+			_proctor_pg_ident "the table $_proctor_pr_t" "${_proctor_pr_t#*.}"
+			;;
+		*) _proctor_pg_ident "the table" "$_proctor_pr_t" ;;
+		esac
+		_proctor_pr_tables="$_proctor_pr_tables${_proctor_pr_tables:+, }'$_proctor_pr_t'"
+	done
+	_proctor_pr_pw=$(proctor_random 24) || exit 1
+	_proctor_pr_err=$(umask 077 && mktemp "${TMPDIR:-/tmp}/proctor-kit.XXXXXX") || proctor_fail "couldn't make a temporary file"
+	if ! _proctor_pr_out=$(_proctor_pg_psql "$_proctor_pr_dsn" 2>"$_proctor_pr_err" <<SQL
+DO \$proctor\$ BEGIN
+	IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '$_proctor_pr_role') THEN
+		CREATE ROLE "$_proctor_pr_role";
+	END IF;
+END \$proctor\$;
+ALTER ROLE "$_proctor_pr_role" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '$_proctor_pr_pw';
+DO \$proctor\$ DECLARE t text; s text; BEGIN
+	FOR s IN SELECT g.rolname FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid
+		WHERE m.member = (SELECT oid FROM pg_roles WHERE rolname = '$_proctor_pr_role') LOOP
+		EXECUTE format('REVOKE %I FROM %I', s, '$_proctor_pr_role');
+	END LOOP;
+	FOR s IN SELECT nspname FROM pg_namespace WHERE nspname NOT IN ('pg_catalog', 'information_schema')
+		AND nspname NOT LIKE 'pg\_toast%' AND nspname NOT LIKE 'pg\_temp%' LOOP
+		EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA %I FROM %I', s, '$_proctor_pr_role');
+		EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA %I FROM %I', s, '$_proctor_pr_role');
+		EXECUTE format('REVOKE ALL ON SCHEMA %I FROM %I', s, '$_proctor_pr_role');
+	END LOOP;
+	EXECUTE format('GRANT CONNECT ON DATABASE %I TO %I', current_database(), '$_proctor_pr_role');
+	FOREACH t IN ARRAY ARRAY[$_proctor_pr_tables] LOOP
+		SELECT n.nspname INTO s FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+			WHERE c.oid = to_regclass(t) AND c.relkind IN ('r', 'p', 'v', 'm', 'f');
+		IF s IS NULL THEN
+			RAISE EXCEPTION 'proctor_pg_reader: % is not a table or view in database %', t, current_database();
+		END IF;
+		EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', s, '$_proctor_pr_role');
+		EXECUTE format('GRANT SELECT ON %s TO %I', to_regclass(t)::text, '$_proctor_pr_role');
+	END LOOP;
+END \$proctor\$;
+WITH me AS (SELECT oid, rolname FROM pg_roles WHERE rolname = '$_proctor_pr_role'),
+listed AS (SELECT to_regclass(t) AS oid FROM unnest(ARRAY[$_proctor_pr_tables]) AS t),
+rel AS (
+	SELECT c.oid, n.nspname || '.' || c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+	WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+		AND n.nspname NOT LIKE 'pg\_toast%' AND n.nspname NOT LIKE 'pg\_temp%'
+),
+privs AS (SELECT p FROM unnest(ARRAY['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) AS p
+	UNION ALL SELECT 'MAINTAIN' WHERE current_setting('server_version_num')::int >= 170000)
+SELECT 'has SUPERUSER, CREATEROLE, CREATEDB, REPLICATION or BYPASSRLS' FROM pg_roles r, me
+	WHERE r.oid = me.oid AND (r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls)
+UNION ALL SELECT 'is a member of role ' || g.rolname FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid, me WHERE m.member = me.oid
+UNION ALL SELECT 'owns ' || n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace, me WHERE c.relowner = me.oid
+UNION ALL SELECT 'owns schema ' || ns.nspname FROM pg_namespace ns, me WHERE ns.nspowner = me.oid
+UNION ALL SELECT 'can CREATE in schema ' || ns.nspname FROM pg_namespace ns, me
+	WHERE ns.nspname NOT IN ('pg_catalog', 'information_schema') AND ns.nspname NOT LIKE 'pg\_toast%' AND ns.nspname NOT LIKE 'pg\_temp%'
+		AND has_schema_privilege(me.oid, ns.oid, 'CREATE')
+UNION ALL SELECT 'holds ' || p || ' on ' || rel.name FROM rel, privs, me
+	WHERE CASE WHEN p IN ('INSERT', 'UPDATE', 'REFERENCES') THEN has_any_column_privilege(me.oid, rel.oid, p) ELSE has_table_privilege(me.oid, rel.oid, p) END
+UNION ALL SELECT 'can read ' || rel.name || ', which proctor_pg_reader wasn''t given' FROM rel, me
+	WHERE has_any_column_privilege(me.oid, rel.oid, 'SELECT') AND rel.oid NOT IN (SELECT oid FROM listed)
+UNION ALL SELECT 'holds USAGE or UPDATE on sequence ' || n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace, me
+	WHERE c.relkind = 'S' AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+		AND (has_sequence_privilege(me.oid, c.oid, 'USAGE') OR has_sequence_privilege(me.oid, c.oid, 'UPDATE'))
+ORDER BY 1;
+SQL
+	); then
+		proctor_say "proctor_pg_reader couldn't set up the role $_proctor_pr_role; psql said:"
+		grep -v "$_proctor_pr_pw" "$_proctor_pr_err" | sed 's/^/  /' >&2
+		rm -f "$_proctor_pr_err"
+		exit 1
+	fi
+	rm -f "$_proctor_pr_err"
+	if [ -n "$_proctor_pr_out" ]; then
+		proctor_say "the role $_proctor_pr_role can do more than read the tables it lists, so the postgres driver would refuse it (DB-04):"
+		printf '%s\n' "$_proctor_pr_out" | sed 's/^/  /' >&2
+		case $_proctor_pr_out in
+		*"can CREATE in schema public"*) proctor_say "PostgreSQL 14 and older let every role CREATE in public; revoke it with REVOKE CREATE ON SCHEMA public FROM PUBLIC" ;;
+		esac
+		exit 1
+	fi
+	proctor_say "the role $_proctor_pr_role can log in and only read $*"
+	printf '%s\n' "$_proctor_pr_pw"
 }

@@ -19,6 +19,11 @@ import (
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
+const (
+	secretRefusal = "${%s} can't stand in %s: the postgres driver takes a secret in no argument; a declared secret may stand only in an argument that takes one, as the key of ${hmac...}, and in excludes and differs (Proctor's docs/reference/specifications.md, \"Where a secret may stand\")"
+	fillRefusal   = "${%s} can't stand in %s: ${fill(N)} may stand only in an http request's body or headers or a browser.fill value"
+)
+
 var Version = "0.0.0-dev"
 
 const (
@@ -285,8 +290,11 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 				continue
 			}
 			for _, n := range names {
-				if isFill(n) || secretRE.MatchString(n) {
-					add("HTTP-02", path, "${%s} may be used only in a request body or request headers, not in a database query's args", n)
+				switch {
+				case secretRE.MatchString(n):
+					add("HTTP-02", path, secretRefusal, n, "a database query's args")
+				case isFill(n):
+					add("HTTP-02", path, fillRefusal, n, "a database query's args")
 				}
 			}
 		default:

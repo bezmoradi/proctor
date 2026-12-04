@@ -1,0 +1,889 @@
+package simhttp
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+const (
+	KindAnthropic    = "anthropic"
+	KindOpenAI       = "openai"
+	DefaultAIModel   = "proctor-sim"
+	maxToolNameBytes = 128
+	jsonChunkBytes   = 16
+	eventStreamType  = "text/event-stream; charset=utf-8"
+)
+
+var (
+	anthropicStops   = []string{"end_turn", "max_tokens", "stop_sequence", "tool_use", "pause_turn", "refusal", "model_context_window_exceeded"}
+	openaiFinishes   = []string{"stop", "length", "tool_calls", "content_filter"}
+	aiMatchKeys      = []string{"tools_exactly", "tools_include", "prompt_matches", "system_matches"}
+	anthropicKeys    = []string{"text", "tool_use", "content", "stop_reason", "stop_sequence", "model", "usage"}
+	anthropicBlock   = []string{"text", "tool_use"}
+	toolUseKeys      = []string{"name", "input"}
+	anthropicUsage   = []string{"input_tokens", "output_tokens"}
+	openaiKeys       = []string{"text", "tool_calls", "finish_reason", "model", "usage"}
+	toolCallKeys     = []string{"name", "arguments"}
+	openaiUsage      = []string{"prompt_tokens", "completion_tokens"}
+	maxTokensCounted = int64(1) << 40
+)
+
+type aiMatch struct {
+	kind         string
+	toolsExactly []string
+	hasExactly   bool
+	toolsInclude []string
+	prompt       *regexp.Regexp
+	promptSrc    string
+	system       *regexp.Regexp
+	systemSrc    string
+}
+
+type aiBlock struct {
+	text   string
+	isTool bool
+	name   string
+	input  any
+}
+
+type aiAnswer struct {
+	kind    string
+	blocks  []aiBlock
+	stop    string
+	stopSeq *string
+	model   string
+	in      int64
+	out     int64
+}
+
+func checkKeysIn(m map[string]any, allowed []string, at string) error {
+	for _, k := range sortedKeys(m) {
+		if !contains(allowed, k) {
+			return fmt.Errorf("%s: unknown key %q (allowed: %s)", at, k, strings.Join(allowed, ", "))
+		}
+	}
+	return nil
+}
+
+func toolNames(v any, at string) ([]string, error) {
+	list, ok := v.([]any)
+	if !ok {
+		return nil, fmt.Errorf("%s must list tool names", at)
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(list))
+	for _, e := range list {
+		s, ok := e.(string)
+		if !ok || s == "" {
+			return nil, fmt.Errorf("%s: each entry is a tool's name, as text", at)
+		}
+		if seen[s] {
+			return nil, fmt.Errorf("%s names %s twice", at, s)
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+func buildAIMatch(kind string, v any) (*aiMatch, error) {
+	at := "match." + kind
+	m, ok := v.(map[string]any)
+	if !ok || len(m) == 0 {
+		return nil, fmt.Errorf("%s must be a mapping with one or more of %s", at, strings.Join(aiMatchKeys, ", "))
+	}
+	if err := checkKeysIn(m, aiMatchKeys, at); err != nil {
+		return nil, err
+	}
+	am := &aiMatch{kind: kind}
+	var err error
+	if x, ok := m["tools_exactly"]; ok {
+		if am.toolsExactly, err = toolNames(x, at+".tools_exactly"); err != nil {
+			return nil, err
+		}
+		am.hasExactly = true
+	}
+	if x, ok := m["tools_include"]; ok {
+		if am.toolsInclude, err = toolNames(x, at+".tools_include"); err != nil {
+			return nil, err
+		}
+		if len(am.toolsInclude) == 0 {
+			return nil, fmt.Errorf("%s.tools_include must name at least one tool; for a request without tools write tools_exactly: []", at)
+		}
+	}
+	if am.hasExactly && len(am.toolsInclude) > 0 {
+		return nil, fmt.Errorf("%s takes tools_exactly or tools_include, not both", at)
+	}
+	for _, key := range []string{"prompt_matches", "system_matches"} {
+		x, ok := m[key]
+		if !ok {
+			continue
+		}
+		src, isText := x.(string)
+		if !isText {
+			return nil, fmt.Errorf("%s.%s takes an RE2 pattern as text", at, key)
+		}
+		re, err := regexp.Compile(`^(?:` + src + `)$`)
+		if err != nil {
+			return nil, fmt.Errorf("%s.%s: invalid RE2 pattern: %v", at, key, err)
+		}
+		if key == "prompt_matches" {
+			am.prompt, am.promptSrc = re, src
+		} else {
+			am.system, am.systemSrc = re, src
+		}
+	}
+	return am, nil
+}
+
+func (m *aiMatch) key() []any {
+	return []any{m.kind, m.hasExactly, m.toolsExactly, m.toolsInclude, m.promptSrc, m.prompt != nil, m.systemSrc, m.system != nil}
+}
+
+func (m *aiMatch) holds(body any) bool {
+	req, ok := body.(map[string]any)
+	if !ok {
+		return false
+	}
+	msgs, ok := req["messages"].([]any)
+	if !ok {
+		return false
+	}
+	names := m.requestTools(req)
+	if m.hasExactly {
+		if len(names) != len(m.toolsExactly) {
+			return false
+		}
+		for i := range names {
+			if names[i] != m.toolsExactly[i] {
+				return false
+			}
+		}
+	}
+	for _, want := range m.toolsInclude {
+		i := sort.SearchStrings(names, want)
+		if i == len(names) || names[i] != want {
+			return false
+		}
+	}
+	if m.prompt != nil && !m.prompt.MatchString(lastUserText(msgs)) {
+		return false
+	}
+	if m.system != nil && !m.system.MatchString(m.systemText(req, msgs)) {
+		return false
+	}
+	return true
+}
+
+func (m *aiMatch) requestTools(req map[string]any) []string {
+	list, _ := req["tools"].([]any)
+	var names []string
+	for _, t := range list {
+		tool, ok := t.(map[string]any)
+		if !ok {
+			continue
+		}
+		if m.kind == KindOpenAI {
+			tool, _ = tool["function"].(map[string]any)
+		}
+		if name, ok := tool["name"].(string); ok {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+func contentText(v any) string {
+	switch x := v.(type) {
+	case string:
+		return x
+	case []any:
+		var parts []string
+		for _, e := range x {
+			block, ok := e.(map[string]any)
+			if !ok || block["type"] != "text" {
+				continue
+			}
+			if s, ok := block["text"].(string); ok {
+				parts = append(parts, s)
+			}
+		}
+		return strings.Join(parts, "\n")
+	}
+	return ""
+}
+
+func lastUserText(msgs []any) string {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		msg, ok := msgs[i].(map[string]any)
+		if ok && msg["role"] == "user" {
+			return contentText(msg["content"])
+		}
+	}
+	return ""
+}
+
+func (m *aiMatch) systemText(req map[string]any, msgs []any) string {
+	if m.kind == KindAnthropic {
+		return contentText(req["system"])
+	}
+	var parts []string
+	for _, e := range msgs {
+		msg, ok := e.(map[string]any)
+		if ok && (msg["role"] == "system" || msg["role"] == "developer") {
+			parts = append(parts, contentText(msg["content"]))
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
+func toolName(v any, at string) (string, error) {
+	s, ok := v.(string)
+	switch {
+	case !ok || s == "":
+		return "", fmt.Errorf("%s.name is required: the tool's name, as text", at)
+	case len(s) > maxToolNameBytes:
+		return "", fmt.Errorf("%s.name is longer than %d bytes", at, maxToolNameBytes)
+	case strings.IndexFunc(s, func(r rune) bool {
+		return !(r == '_' || r == '-' || r < utf8.RuneSelf && (unicode.IsLetter(r) || unicode.IsDigit(r)))
+	}) >= 0:
+		return "", fmt.Errorf("%s.name %q may hold only letters, digits, _ and -", at, s)
+	}
+	return s, nil
+}
+
+func toolInput(v any, has bool, at string) (any, error) {
+	if !has {
+		return map[string]any{}, nil
+	}
+	if _, ok := v.(map[string]any); !ok {
+		return nil, fmt.Errorf("%s must be a mapping, the JSON object the tool is called with", at)
+	}
+	return v, nil
+}
+
+func tokenCount(m map[string]any, key, at string) (int64, error) {
+	x, ok := m[key]
+	if !ok {
+		return 0, nil
+	}
+	n, isNum := x.(json.Number)
+	if !isNum {
+		return 0, fmt.Errorf("%s.%s must be a whole number", at, key)
+	}
+	i, err := n.Int64()
+	if err != nil || i < 0 || i > maxTokensCounted {
+		return 0, fmt.Errorf("%s.%s must be a whole number from 0 to %d", at, key, maxTokensCounted)
+	}
+	return i, nil
+}
+
+func textValue(v any, at string) (string, error) {
+	s, ok := v.(string)
+	if !ok {
+		return "", fmt.Errorf("%s must be text", at)
+	}
+	return s, nil
+}
+
+func buildAIAnswer(kind string, v any, at string) (*aiAnswer, error) {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("%s must be a mapping", at)
+	}
+	if kind == KindAnthropic {
+		return buildAnthropic(m, at)
+	}
+	return buildOpenAI(m, at)
+}
+
+func buildAnthropic(m map[string]any, at string) (*aiAnswer, error) {
+	if err := checkKeysIn(m, anthropicKeys, at); err != nil {
+		return nil, err
+	}
+	a := &aiAnswer{kind: KindAnthropic}
+	_, hasContent := m["content"]
+	_, hasText := m["text"]
+	_, hasTool := m["tool_use"]
+	switch {
+	case hasContent && (hasText || hasTool):
+		return nil, fmt.Errorf("%s takes content, a list of blocks, or text and tool_use, not both", at)
+	case !hasContent && !hasText && !hasTool:
+		return nil, fmt.Errorf("%s needs text, tool_use or content", at)
+	}
+	var blocks []map[string]any
+	if hasContent {
+		list, ok := m["content"].([]any)
+		if !ok || len(list) == 0 {
+			return nil, fmt.Errorf("%s.content must list one or more blocks, each { text: ... } or { tool_use: { name, input } }", at)
+		}
+		for i, e := range list {
+			b, ok := e.(map[string]any)
+			if !ok || len(b) != 1 {
+				return nil, fmt.Errorf("%s.content[%d] must be { text: ... } or { tool_use: { name, input } }", at, i)
+			}
+			if err := checkKeysIn(b, anthropicBlock, fmt.Sprintf("%s.content[%d]", at, i)); err != nil {
+				return nil, err
+			}
+			blocks = append(blocks, b)
+		}
+	} else {
+		if hasText {
+			blocks = append(blocks, map[string]any{"text": m["text"]})
+		}
+		if hasTool {
+			blocks = append(blocks, map[string]any{"tool_use": m["tool_use"]})
+		}
+	}
+	tools := 0
+	for i, b := range blocks {
+		where := at
+		if hasContent {
+			where = fmt.Sprintf("%s.content[%d]", at, i)
+		}
+		if t, ok := b["text"]; ok {
+			s, err := textValue(t, where+".text")
+			if err != nil {
+				return nil, err
+			}
+			a.blocks = append(a.blocks, aiBlock{text: s})
+			continue
+		}
+		tu, ok := b["tool_use"].(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("%s.tool_use must be a mapping with name and input", where)
+		}
+		if err := checkKeysIn(tu, toolUseKeys, where+".tool_use"); err != nil {
+			return nil, err
+		}
+		name, err := toolName(tu["name"], where+".tool_use")
+		if err != nil {
+			return nil, err
+		}
+		x, has := tu["input"]
+		input, err := toolInput(x, has, where+".tool_use.input")
+		if err != nil {
+			return nil, err
+		}
+		a.blocks = append(a.blocks, aiBlock{isTool: true, name: name, input: input})
+		tools++
+	}
+	a.stop = "end_turn"
+	if tools > 0 {
+		a.stop = "tool_use"
+	}
+	if x, ok := m["stop_reason"]; ok {
+		s, isText := x.(string)
+		if !isText || !contains(anthropicStops, s) {
+			return nil, fmt.Errorf("%s.stop_reason must be one of %s", at, strings.Join(anthropicStops, ", "))
+		}
+		if s == "tool_use" && tools == 0 {
+			return nil, fmt.Errorf("%s.stop_reason is tool_use, and the answer has no tool_use block", at)
+		}
+		a.stop = s
+	}
+	if x, ok := m["stop_sequence"]; ok {
+		s, isText := x.(string)
+		if !isText || s == "" || a.stop != "stop_sequence" {
+			return nil, fmt.Errorf("%s.stop_sequence is the text that stopped the answer, given only with stop_reason: stop_sequence", at)
+		}
+		a.stopSeq = &s
+	} else if a.stop == "stop_sequence" {
+		return nil, fmt.Errorf("%s: stop_reason: stop_sequence needs stop_sequence, the text that stopped the answer", at)
+	}
+	if err := a.modelAndUsage(m, at, anthropicUsage); err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+func buildOpenAI(m map[string]any, at string) (*aiAnswer, error) {
+	if err := checkKeysIn(m, openaiKeys, at); err != nil {
+		return nil, err
+	}
+	a := &aiAnswer{kind: KindOpenAI}
+	_, hasText := m["text"]
+	_, hasCalls := m["tool_calls"]
+	if !hasText && !hasCalls {
+		return nil, fmt.Errorf("%s needs text, tool_calls or both", at)
+	}
+	if hasText {
+		s, err := textValue(m["text"], at+".text")
+		if err != nil {
+			return nil, err
+		}
+		a.blocks = append(a.blocks, aiBlock{text: s})
+	}
+	if hasCalls {
+		list, ok := m["tool_calls"].([]any)
+		if !ok || len(list) == 0 {
+			return nil, fmt.Errorf("%s.tool_calls must list one or more calls, each { name, arguments }", at)
+		}
+		for i, e := range list {
+			where := fmt.Sprintf("%s.tool_calls[%d]", at, i)
+			c, ok := e.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("%s must be a mapping with name and arguments", where)
+			}
+			if err := checkKeysIn(c, toolCallKeys, where); err != nil {
+				return nil, err
+			}
+			name, err := toolName(c["name"], where)
+			if err != nil {
+				return nil, err
+			}
+			x, has := c["arguments"]
+			args, err := toolInput(x, has, where+".arguments")
+			if err != nil {
+				return nil, err
+			}
+			a.blocks = append(a.blocks, aiBlock{isTool: true, name: name, input: args})
+		}
+	}
+	a.stop = "stop"
+	if hasCalls {
+		a.stop = "tool_calls"
+	}
+	if x, ok := m["finish_reason"]; ok {
+		s, isText := x.(string)
+		if !isText || !contains(openaiFinishes, s) {
+			return nil, fmt.Errorf("%s.finish_reason must be one of %s", at, strings.Join(openaiFinishes, ", "))
+		}
+		if s == "tool_calls" && !hasCalls {
+			return nil, fmt.Errorf("%s.finish_reason is tool_calls, and the answer has no tool_calls", at)
+		}
+		a.stop = s
+	}
+	if err := a.modelAndUsage(m, at, openaiUsage); err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+func (a *aiAnswer) modelAndUsage(m map[string]any, at string, usageKeys []string) error {
+	if x, ok := m["model"]; ok {
+		s, isText := x.(string)
+		if !isText || s == "" {
+			return fmt.Errorf("%s.model must be text", at)
+		}
+		a.model = s
+	}
+	x, ok := m["usage"]
+	if !ok {
+		return nil
+	}
+	u, isMap := x.(map[string]any)
+	if !isMap {
+		return fmt.Errorf("%s.usage must be a mapping with %s", at, strings.Join(usageKeys, " and "))
+	}
+	if err := checkKeysIn(u, usageKeys, at+".usage"); err != nil {
+		return err
+	}
+	var err error
+	if a.in, err = tokenCount(u, usageKeys[0], at+".usage"); err != nil {
+		return err
+	}
+	a.out, err = tokenCount(u, usageKeys[1], at+".usage")
+	return err
+}
+
+func (a *aiAnswer) templated() []any {
+	var out []any
+	for _, b := range a.blocks {
+		if b.isTool {
+			out = append(out, b.input)
+		} else {
+			out = append(out, b.text)
+		}
+	}
+	if a.model != "" {
+		out = append(out, a.model)
+	}
+	return out
+}
+
+func (in answerInput) streamed() bool {
+	m, ok := in.body.(map[string]any)
+	return ok && in.hasJSON && m["stream"] == true
+}
+
+func (in answerInput) requestModel() string {
+	if m, ok := in.body.(map[string]any); ok && in.hasJSON {
+		if s, ok := m["model"].(string); ok && s != "" {
+			return s
+		}
+	}
+	return DefaultAIModel
+}
+
+func (in answerInput) includeUsage() bool {
+	m, ok := in.body.(map[string]any)
+	if !ok || !in.hasJSON {
+		return false
+	}
+	opts, ok := m["stream_options"].(map[string]any)
+	return ok && opts["include_usage"] == true
+}
+
+type sse struct {
+	buf bytes.Buffer
+	err error
+}
+
+func (s *sse) send(event string, v any) {
+	if s.err != nil {
+		return
+	}
+	b, err := compactJSON(v)
+	if err != nil {
+		s.err = err
+		return
+	}
+	if event != "" {
+		s.buf.WriteString("event: " + event + "\n")
+	}
+	s.buf.WriteString("data: ")
+	s.buf.Write(b)
+	s.buf.WriteString("\n\n")
+}
+
+type anthropicText struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+type anthropicToolUse struct {
+	Type  string `json:"type"`
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Input any    `json:"input"`
+}
+
+type anthropicUsageOut struct {
+	InputTokens  int64 `json:"input_tokens"`
+	OutputTokens int64 `json:"output_tokens"`
+}
+
+type anthropicMessage struct {
+	ID           string            `json:"id"`
+	Type         string            `json:"type"`
+	Role         string            `json:"role"`
+	Model        string            `json:"model"`
+	Content      []any             `json:"content"`
+	StopReason   *string           `json:"stop_reason"`
+	StopSequence *string           `json:"stop_sequence"`
+	Usage        anthropicUsageOut `json:"usage"`
+}
+
+type anthropicStopDelta struct {
+	StopReason   string  `json:"stop_reason"`
+	StopSequence *string `json:"stop_sequence"`
+}
+
+type anthropicDeltaUsage struct {
+	OutputTokens int64 `json:"output_tokens"`
+}
+
+type anthropicMessageDelta struct {
+	Type  string              `json:"type"`
+	Delta anthropicStopDelta  `json:"delta"`
+	Usage anthropicDeltaUsage `json:"usage"`
+}
+
+func textChunks(s string) []string {
+	var out []string
+	start := 0
+	for i := 1; i < len(s); i++ {
+		if s[i] == ' ' && s[i-1] != ' ' {
+			out = append(out, s[start:i])
+			start = i
+		}
+	}
+	if start < len(s) {
+		out = append(out, s[start:])
+	}
+	return out
+}
+
+func byteChunks(s string, size int) []string {
+	var out []string
+	for len(s) > size {
+		cut := size
+		for cut > 0 && !utf8.RuneStart(s[cut]) {
+			cut--
+		}
+		if cut == 0 {
+			cut = size
+		}
+		out = append(out, s[:cut])
+		s = s[cut:]
+	}
+	if s != "" {
+		out = append(out, s)
+	}
+	return out
+}
+
+func (a *aiAnswer) render(hdr hdrSetter, in answerInput) ([]byte, error) {
+	model := a.model
+	if model == "" {
+		model = in.requestModel()
+	} else {
+		model = in.expand(model)
+	}
+	blocks := make([]aiBlock, len(a.blocks))
+	for i, b := range a.blocks {
+		blocks[i] = b
+		if b.isTool {
+			blocks[i].input = in.fill(b.input)
+		} else {
+			blocks[i].text = in.expand(b.text)
+		}
+	}
+	if a.kind == KindAnthropic {
+		return a.renderAnthropic(hdr, in, model, blocks)
+	}
+	return a.renderOpenAI(hdr, in, model, blocks)
+}
+
+type hdrSetter interface {
+	Get(string) string
+	Set(string, string)
+}
+
+func (a *aiAnswer) renderAnthropic(hdr hdrSetter, in answerInput, model string, blocks []aiBlock) ([]byte, error) {
+	id := fmt.Sprintf("msg_sim_%d", in.seq)
+	content := make([]any, len(blocks))
+	for i, b := range blocks {
+		if b.isTool {
+			content[i] = anthropicToolUse{Type: "tool_use", ID: fmt.Sprintf("toolu_sim_%d_%d", in.seq, i), Name: b.name, Input: b.input}
+		} else {
+			content[i] = anthropicText{Type: "text", Text: b.text}
+		}
+	}
+	stop := a.stop
+	if !in.streamed() {
+		hdr.Set("Content-Type", "application/json")
+		b, err := compactJSON(anthropicMessage{ID: id, Type: "message", Role: "assistant", Model: model, Content: content, StopReason: &stop, StopSequence: a.stopSeq, Usage: anthropicUsageOut{InputTokens: a.in, OutputTokens: a.out}})
+		if err != nil {
+			return nil, err
+		}
+		return append(b, '\n'), nil
+	}
+	hdr.Set("Content-Type", eventStreamType)
+	hdr.Set("Cache-Control", "no-cache")
+	var s sse
+	s.send("message_start", struct {
+		Type    string           `json:"type"`
+		Message anthropicMessage `json:"message"`
+	}{"message_start", anthropicMessage{ID: id, Type: "message", Role: "assistant", Model: model, Content: []any{}, Usage: anthropicUsageOut{InputTokens: a.in}}})
+	type blockEvent struct {
+		Type         string `json:"type"`
+		Index        int    `json:"index"`
+		ContentBlock any    `json:"content_block,omitempty"`
+		Delta        any    `json:"delta,omitempty"`
+	}
+	type textDelta struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	type jsonDelta struct {
+		Type        string `json:"type"`
+		PartialJSON string `json:"partial_json"`
+	}
+	type bare struct {
+		Type string `json:"type"`
+	}
+	for i, b := range blocks {
+		if b.isTool {
+			tu := content[i].(anthropicToolUse)
+			tu.Input = map[string]any{}
+			s.send("content_block_start", blockEvent{Type: "content_block_start", Index: i, ContentBlock: tu})
+		} else {
+			s.send("content_block_start", blockEvent{Type: "content_block_start", Index: i, ContentBlock: anthropicText{Type: "text", Text: ""}})
+		}
+		if i == 0 {
+			s.send("ping", bare{"ping"})
+		}
+		if b.isTool {
+			raw, err := compactJSON(b.input)
+			if err != nil {
+				return nil, err
+			}
+			s.send("content_block_delta", blockEvent{Type: "content_block_delta", Index: i, Delta: jsonDelta{"input_json_delta", ""}})
+			for _, part := range byteChunks(string(raw), jsonChunkBytes) {
+				s.send("content_block_delta", blockEvent{Type: "content_block_delta", Index: i, Delta: jsonDelta{"input_json_delta", part}})
+			}
+		} else {
+			for _, part := range textChunks(b.text) {
+				s.send("content_block_delta", blockEvent{Type: "content_block_delta", Index: i, Delta: textDelta{"text_delta", part}})
+			}
+		}
+		s.send("content_block_stop", blockEvent{Type: "content_block_stop", Index: i})
+	}
+	s.send("message_delta", anthropicMessageDelta{Type: "message_delta", Delta: anthropicStopDelta{StopReason: stop, StopSequence: a.stopSeq}, Usage: anthropicDeltaUsage{OutputTokens: a.out}})
+	s.send("message_stop", bare{"message_stop"})
+	return s.buf.Bytes(), s.err
+}
+
+type openaiFunction struct {
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
+}
+
+type openaiToolCall struct {
+	ID       string         `json:"id"`
+	Type     string         `json:"type"`
+	Function openaiFunction `json:"function"`
+}
+
+type openaiMessage struct {
+	Role        string           `json:"role"`
+	Content     *string          `json:"content"`
+	Refusal     *string          `json:"refusal"`
+	ToolCalls   []openaiToolCall `json:"tool_calls,omitempty"`
+	Annotations []any            `json:"annotations"`
+}
+
+type openaiChoice struct {
+	Index        int           `json:"index"`
+	Message      openaiMessage `json:"message"`
+	Logprobs     any           `json:"logprobs"`
+	FinishReason string        `json:"finish_reason"`
+}
+
+type openaiUsageOut struct {
+	PromptTokens     int64 `json:"prompt_tokens"`
+	CompletionTokens int64 `json:"completion_tokens"`
+	TotalTokens      int64 `json:"total_tokens"`
+}
+
+type openaiCompletion struct {
+	ID      string         `json:"id"`
+	Object  string         `json:"object"`
+	Created int64          `json:"created"`
+	Model   string         `json:"model"`
+	Choices []openaiChoice `json:"choices"`
+	Usage   openaiUsageOut `json:"usage"`
+}
+
+type openaiChunkChoice struct {
+	Index        int     `json:"index"`
+	Delta        any     `json:"delta"`
+	Logprobs     any     `json:"logprobs"`
+	FinishReason *string `json:"finish_reason"`
+}
+
+type openaiChunk struct {
+	ID      string              `json:"id"`
+	Object  string              `json:"object"`
+	Created int64               `json:"created"`
+	Model   string              `json:"model"`
+	Choices []openaiChunkChoice `json:"choices"`
+}
+
+type openaiChunkWithUsage struct {
+	ID      string              `json:"id"`
+	Object  string              `json:"object"`
+	Created int64               `json:"created"`
+	Model   string              `json:"model"`
+	Choices []openaiChunkChoice `json:"choices"`
+	Usage   *openaiUsageOut     `json:"usage"`
+}
+
+func (a *aiAnswer) renderOpenAI(hdr hdrSetter, in answerInput, model string, blocks []aiBlock) ([]byte, error) {
+	id := fmt.Sprintf("chatcmpl-sim-%d", in.seq)
+	created := time.Now().Unix()
+	var text *string
+	var calls []openaiToolCall
+	for _, b := range blocks {
+		if !b.isTool {
+			t := b.text
+			text = &t
+			continue
+		}
+		raw, err := compactJSON(b.input)
+		if err != nil {
+			return nil, err
+		}
+		calls = append(calls, openaiToolCall{ID: fmt.Sprintf("call_sim_%d_%d", in.seq, len(calls)), Type: "function", Function: openaiFunction{Name: b.name, Arguments: string(raw)}})
+	}
+	usage := openaiUsageOut{PromptTokens: a.in, CompletionTokens: a.out, TotalTokens: a.in + a.out}
+	if !in.streamed() {
+		hdr.Set("Content-Type", "application/json")
+		b, err := compactJSON(openaiCompletion{ID: id, Object: "chat.completion", Created: created, Model: model, Choices: []openaiChoice{{Index: 0, Message: openaiMessage{Role: "assistant", Content: text, ToolCalls: calls, Annotations: []any{}}, FinishReason: a.stop}}, Usage: usage})
+		if err != nil {
+			return nil, err
+		}
+		return append(b, '\n'), nil
+	}
+	hdr.Set("Content-Type", eventStreamType)
+	hdr.Set("Cache-Control", "no-cache")
+	withUsage := in.includeUsage()
+	var s sse
+	chunk := func(delta any, finish *string) {
+		choices := []openaiChunkChoice{{Index: 0, Delta: delta, FinishReason: finish}}
+		if withUsage {
+			s.send("", openaiChunkWithUsage{ID: id, Object: "chat.completion.chunk", Created: created, Model: model, Choices: choices})
+			return
+		}
+		s.send("", openaiChunk{ID: id, Object: "chat.completion.chunk", Created: created, Model: model, Choices: choices})
+	}
+	type firstDelta struct {
+		Role    string  `json:"role"`
+		Content *string `json:"content"`
+		Refusal *string `json:"refusal"`
+	}
+	type contentDelta struct {
+		Content string `json:"content"`
+	}
+	type functionDelta struct {
+		Name      string `json:"name,omitempty"`
+		Arguments string `json:"arguments"`
+	}
+	type callDelta struct {
+		Index    int           `json:"index"`
+		ID       string        `json:"id,omitempty"`
+		Type     string        `json:"type,omitempty"`
+		Function functionDelta `json:"function"`
+	}
+	type callsDelta struct {
+		ToolCalls []callDelta `json:"tool_calls"`
+	}
+	first := firstDelta{Role: "assistant"}
+	if text != nil {
+		empty := ""
+		first.Content = &empty
+	}
+	chunk(first, nil)
+	if text != nil {
+		for _, part := range textChunks(*text) {
+			chunk(contentDelta{part}, nil)
+		}
+	}
+	for i, c := range calls {
+		chunk(callsDelta{[]callDelta{{Index: i, ID: c.ID, Type: "function", Function: functionDelta{Name: c.Function.Name}}}}, nil)
+		for _, part := range byteChunks(c.Function.Arguments, jsonChunkBytes) {
+			chunk(callsDelta{[]callDelta{{Index: i, Function: functionDelta{Arguments: part}}}}, nil)
+		}
+	}
+	stop := a.stop
+	chunk(struct{}{}, &stop)
+	if withUsage {
+		s.send("", openaiChunkWithUsage{ID: id, Object: "chat.completion.chunk", Created: created, Model: model, Choices: []openaiChunkChoice{}, Usage: &usage})
+	}
+	if s.err != nil {
+		return nil, s.err
+	}
+	s.buf.WriteString("data: [DONE]\n\n")
+	return s.buf.Bytes(), nil
+}

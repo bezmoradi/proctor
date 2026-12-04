@@ -7,20 +7,36 @@ import (
 )
 
 const (
-	officialCLI      = "cli"
-	officialPostgres = "postgres"
-	postgresDefault  = 5 * time.Second
+	officialCassandra = "cassandra"
+	officialCLI       = "cli"
+	officialLambda    = "lambda"
+	officialMongoDB   = "mongodb"
+	officialMySQL     = "mysql"
+	officialPostgres  = "postgres"
+	officialSQLite    = "sqlite"
+	cassandraDefault  = 5 * time.Second
+	lambdaAnswer      = 2 * time.Second
+	mongodbDefault    = 5 * time.Second
+	mysqlDefault      = 5 * time.Second
+	postgresDefault   = 5 * time.Second
+	sqliteDefault     = 5 * time.Second
 )
 
 type timeoutEntries struct {
 	noun     string
 	listKey  string
 	fallback time.Duration
+	margin   time.Duration
 }
 
 var timeoutDrivers = map[string]timeoutEntries{
-	officialCLI:      {noun: "command", listKey: "commands"},
-	officialPostgres: {noun: "connection", listKey: "connections", fallback: postgresDefault},
+	officialCassandra: {noun: "connection", listKey: "connections", fallback: cassandraDefault},
+	officialCLI:       {noun: "command", listKey: "commands"},
+	officialLambda:    {noun: "function", listKey: "functions", margin: lambdaAnswer},
+	officialMongoDB:   {noun: "connection", listKey: "connections", fallback: mongodbDefault},
+	officialMySQL:     {noun: "connection", listKey: "connections", fallback: mysqlDefault},
+	officialPostgres:  {noun: "connection", listKey: "connections", fallback: postgresDefault},
+	officialSQLite:    {noun: "database", listKey: "databases", fallback: sqliteDefault},
 }
 
 func timeoutsLonger(name, wasOfficial, nowOfficial string, was, now any) ([]Weakening, bool, bool) {
@@ -53,7 +69,11 @@ func timeoutsLonger(name, wasOfficial, nowOfficial string, was, now any) ([]Weak
 		hd, herr := time.ParseDuration(strings.TrimSuffix(h, defaultNote))
 		switch {
 		case b == "":
-			weaken("%s %s was added; steps that run it without a timeout of their own now wait up to %s instead of the run's --call-timeout, and a step's own timeout may be that long", what, h, h)
+			wait := h
+			if kind.margin > 0 && herr == nil {
+				wait = (hd + kind.margin).String()
+			}
+			weaken("%s %s was added; steps that run it without a timeout of their own now wait up to %s instead of the run's --call-timeout, and a step's own timeout may be that long", what, h, wait)
 		case h == "":
 			weaken("%s %s was removed; steps that run it without a timeout of their own now wait for the run's --call-timeout, up to time_limits.max_call", what, b)
 		case berr != nil || herr != nil:

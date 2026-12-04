@@ -95,6 +95,9 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request, tunnel string)
 	if fault != nil && fault.Spec.DelayMS > 0 {
 		delay = time.Duration(fault.Spec.DelayMS) * time.Millisecond
 	}
+	if fault != nil && fault.Answer != nil {
+		delay = fault.Answer.delay
+	}
 	if delay > 0 {
 		t := time.NewTimer(delay)
 		select {
@@ -134,6 +137,20 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request, tunnel string)
 		s.journal.answered(e, fault.Spec.Status, true)
 		s.logf("%s (fault %d)", line, fault.Spec.Status)
 		w.WriteHeader(fault.Spec.Status)
+		_, _ = w.Write(payload)
+		return
+	case fault != nil && fault.Answer != nil:
+		s.routes.base(w.Header(), r)
+		payload, err := fault.Answer.render(w.Header(), answerInput{params: params, query: in.query, body: in.body, hasJSON: in.hasJSON, seq: seq})
+		if err != nil {
+			s.journal.answered(e, http.StatusInternalServerError, true)
+			s.logf("%s 500 (%s could not be rendered: %v)", line, fault.describe(), err)
+			http.Error(w, SimName+": the answer could not be rendered", http.StatusInternalServerError)
+			return
+		}
+		s.journal.answered(e, fault.Answer.status, true)
+		s.logf("%s %d (%s)", line, fault.Answer.status, fault.describe())
+		w.WriteHeader(fault.Answer.status)
 		_, _ = w.Write(payload)
 		return
 	case r.Method == http.MethodConnect:
@@ -241,36 +258,15 @@ func (r *Route) render(hdr http.Header, in answerInput) ([]byte, error) {
 		if hdr.Get("Content-Type") == "" {
 			hdr.Set("Content-Type", "application/json")
 		}
-		var walk func(v any) any
-		walk = func(v any) any {
-			switch x := v.(type) {
-			case string:
-				if whole, ok := in.value(x); ok {
-					return whole
-				}
-				return in.expand(x)
-			case map[string]any:
-				out := make(map[string]any, len(x))
-				for k, e := range x {
-					out[k] = walk(e)
-				}
-				return out
-			case []any:
-				out := make([]any, len(x))
-				for i, e := range x {
-					out[i] = walk(e)
-				}
-				return out
-			}
-			return v
-		}
 		var buf bytes.Buffer
 		enc := json.NewEncoder(&buf)
 		enc.SetEscapeHTML(false)
-		if err := enc.Encode(walk(r.json)); err != nil {
+		if err := enc.Encode(in.fill(r.json)); err != nil {
 			return nil, err
 		}
 		return buf.Bytes(), nil
+	case r.ai != nil:
+		return r.ai.render(hdr, in)
 	case r.hasText:
 		if hdr.Get("Content-Type") == "" {
 			hdr.Set("Content-Type", "text/plain; charset=utf-8")
@@ -420,14 +416,26 @@ func (s *Server) addFault(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, controlError{Error: fmt.Sprintf("route %q is not in the route file", spec.Route), Code: "unknown_route"})
 		return
 	}
-	f, conflict := s.faults.add(spec)
+	var answers []*Route
+	if spec.Answers != nil {
+		var err error
+		if answers, err = s.routes.byID[spec.Route].answerRoutes(spec.Answers); err != nil {
+			writeJSON(w, http.StatusBadRequest, controlError{Error: err.Error(), Code: "bad_request"})
+			return
+		}
+	}
+	f, conflict := s.faults.add(spec, answers)
 	if conflict != nil {
 		info := conflict.info()
 		writeJSON(w, http.StatusConflict, controlError{Error: fmt.Sprintf("a fault on route %s would overlap the active fault %s on route %s, which expires at %s; a route takes one fault at a time, and * overlaps every route", spec.Route, conflict.ID, conflict.Spec.Route, info.ExpiresAt), Code: "conflict", Fault: &info})
 		return
 	}
 	info := f.info()
-	s.logf("fault %s set on %s (%s, until %s)", f.ID, spec.Route, f.describe(), info.ExpiresAt)
+	what := "fault"
+	if len(answers) > 0 {
+		what = "answers"
+	}
+	s.logf("%s %s set on %s (%s, until %s)", what, f.ID, spec.Route, f.describe(), info.ExpiresAt)
 	writeJSON(w, http.StatusCreated, map[string]any{"id": f.ID, "route": spec.Route, "expires_at": info.ExpiresAt, "last_seq": s.journal.last()})
 }
 

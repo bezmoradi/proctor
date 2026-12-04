@@ -208,6 +208,29 @@ func (in answerInput) expand(s string) string {
 	return b.String()
 }
 
+func (in answerInput) fill(v any) any {
+	switch x := v.(type) {
+	case string:
+		if whole, ok := in.value(x); ok {
+			return whole
+		}
+		return in.expand(x)
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			out[k] = in.fill(e)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = in.fill(e)
+		}
+		return out
+	}
+	return v
+}
+
 func headerText(s string) string {
 	return strings.Map(func(r rune) rune {
 		if r < 0x20 && r != '\t' || r == 0x7f {

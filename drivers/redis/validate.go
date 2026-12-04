@@ -12,6 +12,11 @@ import (
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
+const (
+	secretRefusal = "${%s} can't stand in %s: the redis driver takes a secret in no argument; a declared secret may stand only in an argument that takes one, as the key of ${hmac...}, and in excludes and differs (Proctor's docs/reference/specifications.md, \"Where a secret may stand\")"
+	fillRefusal   = "${%s} can't stand in %s: ${fill(N)} may stand only in an http request's body or headers or a browser.fill value"
+)
+
 var (
 	savedRE  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	valueRE  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$`)
@@ -217,8 +222,11 @@ func (v *validation) template(at, s string, isGlob bool) (glob, bool, bool) {
 		case name == "run.id", savedRE.MatchString(name):
 			scoped = true
 		case valueRE.MatchString(name), refs.Computed(name):
-		case fillRE.MatchString(name), secretRE.MatchString(name):
-			v.add("HTTP-02", at, "${%s} may be used only in a request body or request headers, not in a Redis step", name)
+		case secretRE.MatchString(name):
+			v.add("HTTP-02", at, secretRefusal, name, "a Redis step")
+			ok = false
+		case fillRE.MatchString(name):
+			v.add("HTTP-02", at, fillRefusal, name, "a Redis step")
 			ok = false
 		default:
 			v.add(ruleArgs, at, "unsupported reference ${%s}: use ${run.id}, ${<identity>.<value>} or a value saved by an earlier step", name)

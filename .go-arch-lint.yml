@@ -36,6 +36,7 @@ components:
   mutreport: { in: internal/mutreport }
   commands: { in: internal/commands }
   cmd: { in: cmd/proctor }
+  spy: { in: cmd/proctor-spy }
 
 deps:
   expr:

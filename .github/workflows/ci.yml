@@ -197,6 +197,64 @@ jobs:
         if: always()
         run: docker compose -f examples/sample/compose.yaml down -v --rmi local
 
+  environment:
+    name: Environment example end to end
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      PROCTOR_NO_UPDATE_CHECK: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - name: Build proctor, its drivers and the simulators
+        run: scripts/build.sh "$RUNNER_TEMP/proctor"
+      - name: proctor validate
+        run: |
+          export PATH="$RUNNER_TEMP/proctor:$PATH"
+          proctor validate -c examples/environment/proctor/proctor.yaml
+      - name: proctor run
+        run: |
+          export PATH="$RUNNER_TEMP/proctor:$PATH"
+          proctor run -c examples/environment/proctor/proctor.yaml --report "$RUNNER_TEMP/environment-report.json"
+      - name: proctor run on two instances
+        run: |
+          export PATH="$RUNNER_TEMP/proctor:$PATH"
+          proctor run -c examples/environment/proctor/proctor.yaml --instances 2 --report "$RUNNER_TEMP/environment-report-instances.json"
+      - name: The example's down left nothing running
+        if: always()
+        run: |
+          left=$(docker ps -a --format '{{.Label "com.docker.compose.project"}} {{.Names}}' | grep '^kit-example-' || true)
+          if [ -n "$left" ]; then
+            printf '%s\n' "$left"
+            echo "::error::The example's down left these containers behind."
+            exit 1
+          fi
+      - name: Show the instances' logs
+        if: failure()
+        run: |
+          dir="${TMPDIR:-/tmp}/proctor-instances/kit-example"
+          if [ -d "$dir" ]; then
+            find "$dir" -name '*.log' -type f | sort | while read -r f; do
+              echo "== $f"
+              cat "$f"
+            done
+          fi
+      - name: Upload the reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: environment-reports
+          path: ${{ runner.temp }}/environment-report*.json
+          retention-days: 7
+          if-no-files-found: ignore
+
   cross-build:
     name: Cross-builds
     runs-on: ubuntu-24.04

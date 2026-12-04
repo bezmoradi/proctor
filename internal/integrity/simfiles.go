@@ -46,32 +46,39 @@ func (r *Report) loadSimFiles(src Source, c *model.Config) {
 		}
 		f := model.SimFile{Path: full, SHA256: sha(data), Files: map[string]string{}}
 		r.Hashes[full] = f.SHA256
-		if d.Official == model.OfficialStub {
-			names, err := answerFiles(data)
+		var names []string
+		var what, sim string
+		switch d.Official {
+		case model.OfficialStub:
+			names, err = answerFiles(data)
+			what, sim = "a route's respond.file", "proctor-sim-http route file"
+		case model.OfficialGRPCStub:
+			names, err = protoFiles(data)
+			what, sim = "protos", "proctor-sim-grpc route file"
+		}
+		if err != nil {
+			refuse("%s doesn't read as a %s: %v", full, sim, err)
+			continue
+		}
+		bad := false
+		for _, n := range names {
+			if err := checkRelPath(n); err != nil {
+				refuse("%s: %s %v", full, what, err)
+				bad = true
+				continue
+			}
+			bp := path.Join(path.Dir(full), n)
+			body, err := readSimFile(src, bp)
 			if err != nil {
-				refuse("%s doesn't read as a proctor-sim-http route file: %v", full, err)
+				refuse("%s: %s: %v", full, what, err)
+				bad = true
 				continue
 			}
-			bad := false
-			for _, n := range names {
-				if err := checkRelPath(n); err != nil {
-					refuse("%s: a route's respond.file %v", full, err)
-					bad = true
-					continue
-				}
-				bp := path.Join(path.Dir(full), n)
-				body, err := readSimFile(src, bp)
-				if err != nil {
-					refuse("%s: a route's respond.file: %v", full, err)
-					bad = true
-					continue
-				}
-				f.Files[n] = sha(body)
-				r.Hashes[bp] = f.Files[n]
-			}
-			if bad {
-				continue
-			}
+			f.Files[n] = sha(body)
+			r.Hashes[bp] = f.Files[n]
+		}
+		if bad {
+			continue
 		}
 		c.SetSimFile(name, f)
 	}
@@ -112,6 +119,24 @@ func answerFiles(data []byte) ([]string, error) {
 	var out []string
 	for _, rt := range doc.Routes {
 		if n := rt.Respond.File; n != "" && !seen[n] {
+			seen[n] = true
+			out = append(out, n)
+		}
+	}
+	return out, nil
+}
+
+func protoFiles(data []byte) ([]string, error) {
+	var doc struct {
+		Protos []string `yaml:"protos"`
+	}
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, n := range doc.Protos {
+		if n != "" && !seen[n] {
 			seen[n] = true
 			out = append(out, n)
 		}

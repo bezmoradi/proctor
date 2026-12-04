@@ -35,7 +35,7 @@ func secretArgProblems(do string, with any, allowed []string, repository bool, s
 			if repository {
 				return fmt.Sprintf("%s takes a secret in no argument; its driver marks the arguments that take one in secret_args, or reads a secret from the binding's drivers.<name>.<key>_env", do)
 			}
-			return fmt.Sprintf("%s takes a secret in no argument; a declared secret may stand in an http request's headers or body, a ws handshake's headers or a sent frame, a browser.fill value, a desktop.type or desktop.set_clipboard text, a totp.code seed or uri, a lambda.invoke event, a lambda.url's headers or body, an mcp.connect's headers, an mcp.call_tool's arguments, or an mcp.request's params", do)
+			return fmt.Sprintf("%s takes a secret in no argument; a declared secret may stand in a browser.fill's value, a desktop.type's or desktop.set_clipboard's text, a grpc.call's metadata, message or messages, an http.request's headers or body or an http.open's headers, a kafka.produce's value or headers, a lambda.invoke's event, a lambda.url's headers or body, an mcp.call_tool's arguments, an mcp.connect's headers, an mcp.request's params, a rabbitmq.publish's body or properties.headers, a totp.code's seed or uri, or a ws.connect's headers or a ws.send's json or text", do)
 		}
 		shown := make([]string, len(allowed))
 		for i, a := range allowed {

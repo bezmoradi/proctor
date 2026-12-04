@@ -507,15 +507,33 @@ func redactSecrets(v any, secret bool) any {
 
 var describingWords = map[string]bool{"type": true, "kind": true, "name": true, "label": true, "count": true, "url": true, "uri": true, "said": true}
 
+var secretWords = []string{"password", "secret", "token", "api_key"}
+
+var countedTokens = map[string]bool{"audio": true, "budget": true, "completion": true, "image": true, "input": true, "max": true, "min": true, "num": true, "output": true, "prediction": true, "prompt": true, "reasoning": true, "text": true, "thinking": true, "total": true}
+
+func tokenCount(words []string) bool {
+	n := len(words)
+	if n < 2 || words[n-1] != "tokens" || !countedTokens[words[n-2]] {
+		return false
+	}
+	rest := strings.Join(words[:n-1], "_")
+	for _, w := range secretWords {
+		if strings.Contains(rest, w) {
+			return false
+		}
+	}
+	return true
+}
+
 func secretName(name string) bool {
 	if name == "" || strings.IndexFunc(name, notNameRune) >= 0 {
 		return false
 	}
-	if words := nameWords(name); len(words) > 1 && describingWords[words[len(words)-1]] {
+	if words := nameWords(name); len(words) > 1 && (describingWords[words[len(words)-1]] || tokenCount(words)) {
 		return false
 	}
 	lower := strings.ToLower(name)
-	for _, w := range []string{"password", "secret", "token", "api_key"} {
+	for _, w := range secretWords {
 		if strings.Contains(lower, w) {
 			return true
 		}

@@ -200,6 +200,7 @@ var (
 		"redis.subscribe": "redis.pubsub",
 		"stub.fail":       "stub.fail",
 		"stub.received":   "stub.received",
+		"stub.respond":    "stub.respond",
 	}
 	browserOpFeatures = map[string]string{
 		"authenticator": "browser.authenticator",
@@ -211,7 +212,10 @@ var (
 	policyFeatures = map[string]map[string]string{
 		"http":     {"reads": "http.reads", "shows": "http.shows", "destructive": "http.destructive", "sim_target": "http.sim_target"},
 		"browser":  {"origins": "browser.origins", "sim_target": "browser.sim_target"},
+		"grpc":     {"health": "grpc.health", "sim_target": "grpc.sim_target"},
+		"grpcstub": {"routes": "grpcstub.routes_file"},
 		"mcp":      {"sim_target": "mcp.sim_target"},
+		"mailstub": {"config": "mailstub.config_file"},
 		"oidcstub": {"config": "oidcstub.config_file"},
 		"redis":    {"channels": "redis.pubsub"},
 		"sqs":      {"peek_hold": "sqs.peek_hold"},
@@ -398,7 +402,7 @@ func (u *featureUses) config(cfg string) {
 		d := c.Drivers[name]
 		where := fmt.Sprintf("%s driver %s", cfg, name)
 		switch d.Official {
-		case "browser", "cli", "desktop", "docker", "fs", "lambda", "mcp", "oidcstub", "otel", "redis", "stub", "totp", "wsstub":
+		case "browser", "cassandra", "cli", "desktop", "docker", "fs", "grpc", "grpcstub", "kafka", "lambda", "mailstub", "mcp", "mongodb", "mysql", "oidcstub", "otel", "rabbitmq", "redis", "sqlite", "stub", "totp", "wsstub":
 			u.note(d.Official, where)
 		}
 		if d.Program != "" {

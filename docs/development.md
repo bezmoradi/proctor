@@ -1,6 +1,6 @@
 # Development
 
-To build from source, with Go 1.27.4 or later: in Proctor's checkout, `scripts/build.sh <dir>` builds `proctor`, its drivers and the simulators into `<dir>` (`bin/` by default), and `--install` also copies them into `$(go env GOPATH)/bin`. `scripts/release.sh <version> <dir>` builds a release folder from a clean checkout: the four archives, the notices, `install.sh` and `SHA256SUMS`.
+To build from source, with Go 1.27.4 or later: in Proctor's checkout, `scripts/build.sh <dir>` builds `proctor`, its drivers, the simulators and [`proctor-spy`](guides/environments.md#watching-a-subprocess) into `<dir>` (`bin/` by default), and `--install` also copies them into `$(go env GOPATH)/bin`. `scripts/release.sh <version> <dir>` builds a release folder from a clean checkout: the four archives, the notices, `install.sh` and `SHA256SUMS`.
 
 ```sh
 go build ./... && go vet ./... && test -z "$(gofmt -l .)"

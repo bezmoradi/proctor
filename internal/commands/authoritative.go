@@ -97,6 +97,8 @@ type authReport struct {
 	Scenarios        []runner.ScenarioResult `json:"scenarios"`
 	Tables           []runner.TableResult    `json:"tables,omitempty"`
 	Received         string                  `json:"received,omitempty"`
+
+	runViolationsFrom int
 }
 
 type authTrust struct {
@@ -752,6 +754,7 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 		}
 		ar.Received = out.Received
 	}
+	ar.runViolationsFrom = len(ar.Violations)
 	ar.Violations = append(ar.Violations, out.Violations...)
 	ar.Target, ar.Readiness, ar.Scenarios, ar.Tables, ar.Summary = out.Target, out.Readiness, out.Scenarios, out.Tables, &out.Summary
 	ar.IdentityCheck, ar.DirtyStart, ar.LogSecrets, ar.Fixtures = out.Identity, out.DirtyStart, out.LogSecrets, out.Fixtures
@@ -917,7 +920,11 @@ func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out 
 			fmt.Fprintf(w, "SKIPPED            %s (rehearsal)\n", safe(sk))
 		}
 	}
-	for _, v := range ar.Violations {
+	before := ar.Violations
+	if out != nil {
+		before = before[:ar.runViolationsFrom]
+	}
+	for _, v := range before {
 		fmt.Fprintf(w, "INTEGRITY %s\n", safe(v))
 	}
 	for _, e := range ar.Errors {

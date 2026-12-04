@@ -88,22 +88,27 @@ type routeSpec struct {
 }
 
 type matchSpec struct {
-	Method  string    `yaml:"method"`
-	Path    string    `yaml:"path"`
-	Host    yaml.Node `yaml:"host"`
-	Query   yaml.Node `yaml:"query"`
-	Headers yaml.Node `yaml:"headers"`
-	Body    yaml.Node `yaml:"body"`
-	Form    yaml.Node `yaml:"form"`
+	Method    string    `yaml:"method"`
+	Path      string    `yaml:"path"`
+	Host      yaml.Node `yaml:"host"`
+	Query     yaml.Node `yaml:"query"`
+	Headers   yaml.Node `yaml:"headers"`
+	Body      yaml.Node `yaml:"body"`
+	BodyPaths yaml.Node `yaml:"body_paths"`
+	Form      yaml.Node `yaml:"form"`
+	Anthropic yaml.Node `yaml:"anthropic"`
+	OpenAI    yaml.Node `yaml:"openai"`
 }
 
 type respondSpec struct {
-	Status  *int      `yaml:"status"`
-	Headers yaml.Node `yaml:"headers"`
-	JSON    yaml.Node `yaml:"json"`
-	Text    yaml.Node `yaml:"text"`
-	File    string    `yaml:"file"`
-	Delay   string    `yaml:"delay"`
+	Status    *int      `yaml:"status"`
+	Headers   yaml.Node `yaml:"headers"`
+	JSON      yaml.Node `yaml:"json"`
+	Text      yaml.Node `yaml:"text"`
+	File      string    `yaml:"file"`
+	Anthropic yaml.Node `yaml:"anthropic"`
+	OpenAI    yaml.Node `yaml:"openai"`
+	Delay     string    `yaml:"delay"`
 }
 
 type segment struct {
@@ -119,27 +124,30 @@ type valueMatch struct {
 }
 
 type Route struct {
-	ID       string
-	Method   string
-	Path     string
-	segs     []segment
-	params   map[string]bool
-	host     *valueMatch
-	query    []valueMatch
-	headers  []valueMatch
-	form     []valueMatch
-	body     any
-	hasBody  bool
-	status   int
-	header   [][2]string
-	json     any
-	hasJSON  bool
-	text     string
-	hasText  bool
-	file     []byte
-	fileName string
-	hasFile  bool
-	delay    time.Duration
+	ID        string
+	Method    string
+	Path      string
+	segs      []segment
+	params    map[string]bool
+	host      *valueMatch
+	query     []valueMatch
+	headers   []valueMatch
+	form      []valueMatch
+	body      any
+	hasBody   bool
+	bodyPaths []bodyPathMatch
+	aiMatch   *aiMatch
+	ai        *aiAnswer
+	status    int
+	header    [][2]string
+	json      any
+	hasJSON   bool
+	text      string
+	hasText   bool
+	file      []byte
+	fileName  string
+	hasFile   bool
+	delay     time.Duration
 }
 
 type InterceptHost struct {
@@ -434,8 +442,14 @@ func buildRoute(s *routeSpec, n *yaml.Node, dir string) (*Route, string, error) 
 	if r.form, err = valueMatches(&s.Match.Form, "form", s.ID, false); err != nil {
 		return nil, "", err
 	}
-	if s.Match.Body.Kind != 0 && s.Match.Form.Kind != 0 {
-		return nil, "", errAt(&s.Match.Form, "route %s: match takes body (a JSON body) or form (a form-encoded body), not both", s.ID)
+	if (s.Match.Body.Kind != 0 || s.Match.BodyPaths.Kind != 0 || s.Match.Anthropic.Kind != 0 || s.Match.OpenAI.Kind != 0) && s.Match.Form.Kind != 0 {
+		return nil, "", errAt(&s.Match.Form, "route %s: match takes form (a form-encoded body) or body, body_paths, anthropic and openai (a JSON body), not both", s.ID)
+	}
+	if err := r.buildBodyPaths(&s.Match.BodyPaths); err != nil {
+		return nil, "", err
+	}
+	if err := r.buildAIMatch(&s.Match.Anthropic, &s.Match.OpenAI); err != nil {
+		return nil, "", err
 	}
 	if s.Match.Body.Kind != 0 {
 		if err := literalBody(&s.Match.Body, s.ID, "match.body"); err != nil {
@@ -614,7 +628,11 @@ func (r *Route) matchKey() (string, error) {
 	if r.host != nil {
 		host = vm([]valueMatch{*r.host})
 	}
-	key := []any{r.Method, segs, host, vm(r.query), vm(r.headers), vm(r.form), r.hasBody, r.body}
+	var ai []any
+	if r.aiMatch != nil {
+		ai = r.aiMatch.key()
+	}
+	key := []any{r.Method, segs, host, vm(r.query), vm(r.headers), vm(r.form), r.hasBody, r.body, r.bodyPathsKey(), ai}
 	b, err := json.Marshal(key)
 	return string(b), err
 }
@@ -629,16 +647,19 @@ func (r *Route) buildRespond(s *respondSpec, n, routeNode *yaml.Node, dir string
 		r.status = *s.Status
 	}
 	bodies := 0
-	for _, set := range []bool{s.JSON.Kind != 0, s.Text.Kind != 0, s.File != ""} {
+	for _, set := range []bool{s.JSON.Kind != 0, s.Text.Kind != 0, s.File != "", s.Anthropic.Kind != 0, s.OpenAI.Kind != 0} {
 		if set {
 			bodies++
 		}
 	}
 	if bodies > 1 {
-		return errAt(at, "route %s: respond takes at most one of json, text and file", r.ID)
+		return errAt(at, "route %s: respond takes at most one of json, text, file, anthropic and openai", r.ID)
 	}
 	if bodies == 1 && (r.status == 204 || r.status == 304) {
-		return errAt(at, "route %s: a %d answer has no body; remove json, text or file", r.ID, r.status)
+		return errAt(at, "route %s: a %d answer has no body; remove json, text, file, anthropic or openai", r.ID, r.status)
+	}
+	if (s.Anthropic.Kind != 0 || s.OpenAI.Kind != 0) && r.status != 200 {
+		return errAt(orNode(child(n, "status"), at), "route %s: an anthropic or openai answer is a model's reply, status 200; answer an error with status and json", r.ID)
 	}
 	contentType := ""
 	if s.Headers.Kind != 0 {
@@ -667,6 +688,9 @@ func (r *Route) buildRespond(s *respondSpec, n, routeNode *yaml.Node, dir string
 			seen[lower] = true
 			if lower == "content-type" {
 				contentType = v.Value
+				if s.Anthropic.Kind != 0 || s.OpenAI.Kind != 0 {
+					return errAt(k, "route %s: respond.headers can't set Content-Type for an anthropic or openai answer, which is JSON or, for a request with stream: true, text/event-stream", r.ID)
+				}
 			}
 			r.header = append(r.header, [2]string{k.Value, v.Value})
 		}
@@ -689,6 +713,25 @@ func (r *Route) buildRespond(s *respondSpec, n, routeNode *yaml.Node, dir string
 			return err
 		}
 		r.text, r.hasText = s.Text.Value, true
+	case s.Anthropic.Kind != 0, s.OpenAI.Kind != 0:
+		kind, node := KindAnthropic, &s.Anthropic
+		if s.OpenAI.Kind != 0 {
+			kind, node = KindOpenAI, &s.OpenAI
+		}
+		v, err := nodeJSON(node)
+		if err != nil {
+			return err
+		}
+		a, err := buildAIAnswer(kind, v, "respond."+kind)
+		if err != nil {
+			return errAt(node, "route %s: %v", r.ID, err)
+		}
+		for _, t := range a.templated() {
+			if err := r.checkValueTemplates(t, node); err != nil {
+				return err
+			}
+		}
+		r.ai = a
 	case s.File != "":
 		fn := orNode(child(n, "file"), at)
 		if contentType == "" {
@@ -707,6 +750,29 @@ func (r *Route) buildRespond(s *respondSpec, n, routeNode *yaml.Node, dir string
 		}
 		r.delay = d
 	}
+	return nil
+}
+
+func (r *Route) buildAIMatch(anthropic, openai *yaml.Node) error {
+	if anthropic.Kind != 0 && openai.Kind != 0 {
+		return errAt(openai, "route %s: match takes anthropic or openai, not both", r.ID)
+	}
+	kind, node := KindAnthropic, anthropic
+	if openai.Kind != 0 {
+		kind, node = KindOpenAI, openai
+	}
+	if node.Kind == 0 {
+		return nil
+	}
+	v, err := nodeJSON(node)
+	if err != nil {
+		return err
+	}
+	m, err := buildAIMatch(kind, v)
+	if err != nil {
+		return errAt(node, "route %s: %v", r.ID, err)
+	}
+	r.aiMatch = m
 	return nil
 }
 
@@ -756,7 +822,7 @@ func literalBody(n *yaml.Node, id, at string) error {
 	switch n.Kind {
 	case yaml.MappingNode:
 		if len(n.Content) == 2 && n.Content[0].Value == "matches" && n.Content[1].Kind == yaml.ScalarNode {
-			return errAt(n, "route %s: %s: { matches: ... } isn't supported in body, which is matched as exact JSON values, so it would only match an object whose one key is matches; match a pattern in query, headers or form, or leave the field out of match and check it with a matcher on stub.received", id, at)
+			return errAt(n, "route %s: %s: { matches: ... } inside an exact JSON value isn't supported: it would only match an object whose one key is matches; give the field its own path in match.body_paths, such as body_paths: { \"$.user.email\": { matches: <RE2> } }", id, at)
 		}
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			if err := literalBody(n.Content[i+1], id, at+"."+n.Content[i].Value); err != nil {

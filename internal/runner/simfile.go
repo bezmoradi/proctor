@@ -44,8 +44,32 @@ func addSimFiles(cfg *model.Config, b *model.Binding, opt Options, conns map[str
 		return
 	}
 	for _, name := range sortedKeys(cfg.Drivers) {
-		if opt.Withheld[name] == "" && model.SimTargetAllowed(cfg, name) {
+		if opt.Withheld[name] != "" {
+			continue
+		}
+		if simFileUnnamed(cfg, name) {
+			dc := cfg.Drivers[name]
+			key := model.SimFileKey(dc.Official)
+			what := "route file"
+			if key == "config" {
+				what = "configuration"
+			}
+			probs.add(ExitIntegrity, "proctor.yaml: drivers.%s.policy.%s is missing: an authoritative run proves that each sim serves a reviewed file, so give the %s driver policy.%s, the %s its sim serves, as a path relative to %s/, such as environments/sims/%s.yaml; without it the sim could answer from a file no one reviewed (%s)", name, key, dc.Official, key, what, opt.ProtectedRoot, name, integrity.SimFileRule)
+		}
+		if model.SimTargetAllowed(cfg, name) {
 			probs.add(ExitIntegrity, "proctor.yaml: drivers.%s.policy.%s: an authoritative run checks the application itself, so no driver of the application may stand on a Proctor sim; remove it (%s)", name, model.SimTargetKey, integrity.SimTargetRule)
 		}
 	}
+}
+
+func simFileUnnamed(cfg *model.Config, name string) bool {
+	dc := cfg.Drivers[name]
+	if dc.Program != "" || model.SimFileKey(dc.Official) == "" {
+		return false
+	}
+	if _, err := cfg.PolicyOf(name); err != nil {
+		return false
+	}
+	_, named := model.SimFileName(cfg, name)
+	return !named
 }
