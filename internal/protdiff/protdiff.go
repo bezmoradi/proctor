@@ -84,6 +84,7 @@ type Result struct {
 	Expectations []ExpectationChange `json:"expectation_changes"`
 	Moves        []AssertionMove     `json:"assertion_moves"`
 	Added        []AddedStep         `json:"added_steps,omitempty"`
+	Information  []Information       `json:"information,omitempty"`
 
 	Unparsed []string `json:"unparsed,omitempty"`
 
@@ -358,6 +359,11 @@ func Compute(repo Source, base, head, configPath string) (*Result, error) {
 				Detail: "the scenario changed but one side doesn't decode as a specification; read the file diff"})
 		}
 	}
+	info, err := uncaughtScenarios(repo, ht, hc, configPath, res.Scenarios, hs)
+	if err != nil {
+		return nil, err
+	}
+	res.Information = info
 	simWs, simEs, routeFiles, err := compareSimRoutes(repo, root, bt, ht, protected, bs, hs, bc, hc)
 	if err != nil {
 		return nil, err

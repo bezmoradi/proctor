@@ -247,10 +247,20 @@ func matchEarlier(r *earlierReport, p authProvenance, current int) string {
 	case e.TestedCommit != p.TestedCommit:
 		return fmt.Sprintf("tested commit %q, not this run's %q", e.TestedCommit, p.TestedCommit)
 	}
-	if diff := hashDiff(e.SHA256, p.SHA256); diff != "" {
+	if diff := hashDiff(withoutBinding(e.SHA256), withoutBinding(p.SHA256)); diff != "" {
 		return "input hashes differ: " + diff
 	}
 	return ""
+}
+
+func withoutBinding(hashes map[string]string) map[string]string {
+	out := make(map[string]string, len(hashes))
+	for k, v := range hashes {
+		if k != "binding" {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 func hashDiff(earlier, now map[string]string) string {
@@ -298,7 +308,7 @@ func earlierHeadline(ea *earlierAttempts) string {
 	case earlierNoFail:
 		return "no behavioral FAIL recorded"
 	case earlierFailed:
-		return "an earlier attempt recorded a behavioral FAIL for the same commit and input hashes; reported only, the result doesn't change (REP-10, OD-15)"
+		return "an earlier attempt recorded a behavioral FAIL for the same commit and input hashes; this run's result doesn't change, but proctor report verdict rejects the report (REP-10, OD-15)"
 	}
 	if len(ea.Attempts) == 0 {
 		return "unknown (" + ea.Reason + ")"
@@ -343,7 +353,7 @@ func writeEarlierSummary(w io.Writer, ea *earlierAttempts) {
 	fmt.Fprintln(w, "### Earlier attempts")
 	fmt.Fprintln(w)
 	if ea.Status == earlierFailed {
-		fmt.Fprintln(w, "**An earlier attempt of this workflow run recorded a behavioral FAIL for the same tested commit and input hashes.** This doesn't change the result (REP-10, OD-15).")
+		fmt.Fprintln(w, "**An earlier attempt of this workflow run recorded a behavioral FAIL for the same tested commit and input hashes.** This run's result doesn't change, but `proctor report verdict` rejects the report: a passing re-run doesn't replace a real failure (REP-10, OD-15).")
 	} else {
 		fmt.Fprintf(w, "%s.\n", md(strings.ToUpper(earlierHeadline(ea)[:1])+earlierHeadline(ea)[1:]))
 	}

@@ -458,6 +458,7 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 	default:
 		fmt.Fprintf(w, "RESULT: %s (exit %d, %s)\n", strings.ToUpper(out.Result), out.ExitCode, mode)
 	}
+	writePassesWithHelp(w, out.Summary.PassesWithHelp)
 }
 
 func oneNotRunReason(out *runner.Outcome) (string, []string, bool) {

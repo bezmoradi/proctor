@@ -170,6 +170,8 @@ type StepResult struct {
 
 	rec   *stepRecord
 	local *scrubber
+
+	timing string
 }
 
 type ScenarioResult struct {
@@ -285,6 +287,8 @@ type Summary struct {
 	ErroredIDs          []string `json:"errored_ids"`
 	IntegrityViolations []string `json:"integrity_violations"`
 	ProtectedChanges    *int     `json:"protected_changes,omitempty"`
+
+	PassesWithHelp []PassWithHelp `json:"passes_with_help,omitempty"`
 }
 
 type Counts struct {
@@ -1918,6 +1922,7 @@ func (o *Outcome) summarize() {
 			s.Steps.add(st.Result)
 		}
 	}
+	s.PassesWithHelp = passesWithHelp(o.Scenarios, func(sc ScenarioResult) bool { return sc.Result == Pass })
 }
 
 func (o *Outcome) finish() {

@@ -245,7 +245,7 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 		n++
 		sr.DurationMS = millis(time.Since(start))
 		if t.mode != "" {
-			sr.Samples = n
+			sr.Samples, sr.timing = n, t.mode
 		}
 		if perr != nil {
 			sr.Result, sr.Cause, sr.Message = Error, perr.Data.Cause, perr.Message

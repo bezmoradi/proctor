@@ -102,6 +102,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `diff.policy_paths` | `proctor diff` lists each changed path of a driver's policy, with its old and new values, under `driver_policy_changed` | No |
 | `diff.protection_narrowed` | `proctor diff` lists `protection_narrowed` for a narrowed `protected_paths` or a changed `protected_owners` | No |
 | `diff.redaction_added` | `proctor diff` lists `redaction_added` | No |
+| `diff.scenario_kills_no_mutant` | With a mutants file, `proctor diff` lists each added scenario or table case no mutant names in `killed_by` as information, never as a weakening ([Information](diff.md#information)) | No |
 | `diff.scenario_order` | `proctor diff` lists reordered scenarios | No |
 | `diff.sim_ai_routes` | `proctor diff` compares a `proctor-sim-http` route's `match.anthropic` and `match.openai` (a tool, prompt or system condition dropped or loosened is `sim_route_match_widened`) and its `respond.anthropic` and `respond.openai` answers (`sim_response_changed`) | No |
 | `diff.sim_body_paths` | `proctor diff` compares a `proctor-sim-http` route's `match.body_paths`: a path dropped or a condition loosened is `sim_route_match_widened` | No |
@@ -358,6 +359,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `report.local_commit` | A local report's `provenance.commit` and `provenance.worktree_dirty`: the commit checked out when the run started, and whether the working tree had changes then | No |
 | `report.local_label` | Every local `RESULT:` line ends `(exit <n>, local, non-authoritative)` | No |
 | `report.not_run_once` | A run whose every scenario is NOT_RUN for one reason prints one line for them, not one per scenario and step, and names the reason on its `RESULT` line | No |
+| `report.passes_with_help` | `summary.passes_with_help` and the line under `RESULT` list the passes that needed help: an `eventually` past its first sample, or a `consistently` or `never` passed on samples (TIME-05) ([Passes that needed help](reports.md#passes-that-needed-help)) | No |
 | `report.repository_image` | A repository driver's `image` is in the report's `drivers[]` whenever `proctor.yaml` gives it, also when the driver ran on this machine ([Reports](reports.md)) | No |
 | `report.scenario_duration` | A scenario's `duration_ms` in the report | No |
 | `report.show` | The `proctor report show` and `proctor report failed` commands | No: a command |
@@ -366,9 +368,11 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `report.status_response` | When an `equal` on `$.status` fails, the report shows the response's `error` and `message` | No |
 | `report.summary_fields` | The summary's `plain_scenarios`, `table_cases`, `steps`, `failed_ids` and `errored_ids` | No |
 | `report.verdict` | The `proctor report verdict` command: a pipeline's final gate on a saved report ([The verdict](../guides/ci-github.md#the-verdict)) | No: a command |
+| `report.verdict_earlier_failures` | `proctor report verdict` rejects an authoritative report whose `earlier_attempts` recorded a scenario FAIL on the same tested commit and inputs (REP-10, [The verdict](../guides/ci-github.md#the-verdict)) | No |
 | `requires` | `requires` in `proctor.yaml` (INT-22) | No: a Proctor without it refuses the key |
 | `requires.disposable_environment` | `requires: disposable_environment` on a scenario or table | Yes: `requires: disposable_environment` |
 | `run.base_environment` | `proctor run --authoritative --base-environment`: Proctor starts the environment with the base commit's scripts, copied outside the checkout, and `--environment-var` ([The environment from the base commit](../guides/ci-github.md#the-environment-from-the-base-commit)) | No: a flag |
+| `run.brief` | `proctor run --brief`: one line per scenario that didn't pass, with its first failing or erroring step and assertion, then the `RESULT` line ([Brief output](cli.md#brief-run-output)) | No: a flag |
 | `run.browser_screenshots` | `proctor run --browser-screenshots <folder>` saves a PNG of the page when a browser step fails or errors and names it in the step's `evidence.screenshot`; local runs only (MODE-08, [Browser screenshots](drivers.md#browser-screenshots)) | No: a flag |
 | `run.env_file` | `proctor run --env-file` | No: a flag |
 | `run.env_file_authoritative` | `proctor run --authoritative --env-file`, from a file outside the checkout (MODE-01) | No: a flag |

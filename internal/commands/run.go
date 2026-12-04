@@ -33,6 +33,7 @@ type runOptions struct {
 	received, kind, kindSource, earlier   string
 	approved                              string
 	authoritative, noProgress, rehearse   bool
+	brief                                 bool
 	inImages                              bool
 	startTimeout                          time.Duration
 	githubEvent                           bool
@@ -90,8 +91,9 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 	f.BoolVar(&o.githubEvent, "github-event", false, "with --authoritative: take the base or pull request head, and the change kind from a proctor: label, from this GitHub Actions job's event (GITHUB_EVENT_NAME and GITHUB_EVENT_PATH), as proctor ci base reads them; instead of --base, --pr-head, --change-kind and --change-kind-source")
 	f.StringVar(&o.report, "report", "", "where to write the JSON report: required with --authoritative; in local mode it gets the document --json prints, with mode 0600")
 	f.BoolVar(&o.noProgress, "no-progress", false, "don't write a line to stderr as each scenario finishes")
+	f.BoolVar(&o.brief, "brief", false, "print one line for each scenario that didn't pass, with its first failing or erroring step and that step's first failed assertion, expected and actual, then the RESULT line, and no progress lines; for agents and scripts; not with --json")
 	addChangeKind(cmd, &o.kind, &o.kindSource)
-	f.StringVar(&o.earlier, "earlier-reports", "", "with --authoritative: folder, outside the repository, holding the JSON reports of this workflow run's earlier attempts; the report and job summary name each earlier attempt that recorded a behavioral FAIL for the same tested commit and input hashes, and each attempt without such a report as unknown, without changing the result (REP-10)")
+	f.StringVar(&o.earlier, "earlier-reports", "", "with --authoritative: folder, outside the repository, holding the JSON reports of this workflow run's earlier attempts; the report and job summary name each earlier attempt that recorded a behavioral FAIL for the same tested commit and input hashes, and each attempt without such a report as unknown, without changing the result; proctor report verdict rejects a report with such a FAIL (REP-10)")
 	f.StringVar(&o.approved, "approved-head", "", "with --authoritative: the pull request head (with --pr-head) or the tested commit (with --base) that a code owner approved, which the trusted job checked; only then does a run start cli commands while the tested commit makes protected changes or changes a file a command names (INT-23)")
 	f.StringSliceVar(&o.only, "only", nil, "local mode only: run just these scenarios, tables, table cases or specification ids (comma-separated or repeated); the run is reported as partial")
 	f.StringVar(&o.rerunFailed, "rerun-failed", "", "local mode only: run just the scenarios and table cases that didn't pass in this saved JSON report; the run is reported as partial")
@@ -137,6 +139,10 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	if !o.set("call-timeout") {
 		o.callTimeout = 0
 	}
+	if o.brief && c.json {
+		return refuse("proctor run: ", "--brief and --json are two output forms; give one")
+	}
+	o.noProgress = o.noProgress || o.brief
 	progress, endProgress := newProgress(stderr, o.noProgress)
 	defer endProgress()
 	if o.set("browser-screenshots") && o.authoritative {
@@ -201,7 +207,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 			received: o.received, callTimeout: o.callTimeout, readyTimeout: o.readyTimeout, progress: progress,
 			kind: o.kind, kindSource: o.kindSource, kindGiven: o.set("change-kind"), kindSourceGiven: o.set("change-kind-source"),
 			earlier: o.earlier, earlierGiven: o.set("earlier-reports"), startTimeout: o.startTimeout, envFile: o.envFile, rehearse: o.rehearse,
-			approved: o.approved, approvedGiven: o.set("approved-head"), event: o.githubEvent, baseEnvironment: o.baseEnvironment, envVars: given, upTimeout: o.upTimeout, downTimeout: o.downTimeout}, stdout, stderr)
+			approved: o.approved, approvedGiven: o.set("approved-head"), brief: o.brief, event: o.githubEvent, baseEnvironment: o.baseEnvironment, envVars: given, upTimeout: o.upTimeout, downTimeout: o.downTimeout}, stdout, stderr)
 	}
 	for _, name := range []string{"commit", "base", "pr-head", "change-kind", "change-kind-source", "earlier-reports", "rehearse", "approved-head", "github-event", "base-environment", "environment-var"} {
 		if o.set(name) {
@@ -232,6 +238,9 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		o.screenshots = dir
 	}
 	emit := func(render func(w io.Writer, asJSON bool) int) int {
+		if o.brief {
+			return emitBrief(o.report, stdout, stderr, render)
+		}
 		return emitLocal(o.report, c.json, stdout, stderr, render)
 	}
 	rep := integrity.Load(integrity.WorkTreeSource{Root: repo.Dir()}, c.config)

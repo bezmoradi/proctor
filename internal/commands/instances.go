@@ -662,7 +662,9 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 			return setup(pathErrorCode(err), "instance folder: "+err.Error())
 		}
 	}
-	writePlan(stderr, rep, files, pieces, weighed, plan, insts, o.instances, past, floor)
+	if !o.brief {
+		writePlan(stderr, rep, files, pieces, weighed, plan, insts, o.instances, past, floor)
+	}
 	opt.RunID = runner.NewRunID()
 	opt.Subset = sel != nil || len(insts) > 1
 	opt.Described = nil

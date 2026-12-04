@@ -27,7 +27,7 @@ PROCTOR WEAKENING: USR-001 read: assertion_removed (1 assertion(s) lost): equal 
 PROCTOR: 1 weakening(s), 0 changed action(s) or expectation(s), 0 added step(s), 1 protected file(s) changed in the working tree since main (merge base 230f6a003eb8); a code owner must approve each, and proctor diff without --brief lists every change.
 ```
 
-- One `PROCTOR WEAKENING:` line for each weakening, in the full output's order: its place, kind, `assertions_lost` when there are any, and detail, cut at 160 characters. With `--change-kind`, one `PROCTOR CHANGE KIND:` line for each mismatch. Then one `PROCTOR:` line counting the weakenings, the changed actions and expectations (an edited approved file among them), the added steps and the changed protected files; a code owner must approve every protected change, weakening or not.
+- One `PROCTOR WEAKENING:` line for each weakening, in the full output's order: its place, kind, `assertions_lost` when there are any, and detail, cut at 160 characters. With `--change-kind`, one `PROCTOR CHANGE KIND:` line for each mismatch. One `PROCTOR NOTE:` line for each piece of [information](#information), which is never a weakening. Then one `PROCTOR:` line counting the weakenings, the changed actions and expectations (an edited approved file among them), the added steps and the changed protected files; a code owner must approve every protected change, weakening or not.
 - Nothing at all when no protected file changed, so a hook stays silent on a clean tree.
 - The exit code is `proctor diff`'s: 0 whether or not there are weakenings, so a hook that prints it never fails. A script that must tell them apart gives `--fail-on-weakening`, which exits 1 when there is at least one (feature `diff.fail_on_weakening`), or reads `weakenings` from `--json`. `--brief` and `--json` don't go together (exit 3).
 
@@ -79,6 +79,7 @@ Each kind is a weakening unless its row says otherwise. Where a row links a page
 | `approval_refreshed_with_code` | an approved transcript or approved log the base had was changed or removed in a change that also changed a file outside the protected tree, so the approval may record what the changed code does instead of checking it; one added isn't listed |
 | `coverage_dropped`, `dimension_value_removed`, `coverage_exception_added`, `coverage_mode_weakened` | a table's `covers`, a set, a set's column or the `dimensions` key was removed, a dimension lost a value, a set gained an exception, or a set's `mode` asks for less (see [Coverage](../guides/specifications.md#coverage)) |
 | `mutant_removed`, `mutant_changed`, `mutation_changed`, `mutation_removed` | a mutant was removed or plants another defect, or the `mutation` key changed or was removed (see [Mutation testing](../guides/mutation-testing.md)) |
+| `scenario_kills_no_mutant` | not a weakening: listed under [Information](#information), for an added scenario or table case that no mutant names in `killed_by` |
 | `environment_changed`, `environment_script_changed` | `environment.up`, `down`, `prepare` or `binding` changed, was added or was removed; or a protected file the environment or mutation scripts depend on changed, was added or removed, or changed mode (see [Bindings, the environment and the gates](#bindings-the-environment-and-the-gates)) |
 | `parallel_safe_enabled` | `environment.parallel_safe` became true, so a run may split the files among instances |
 | `group_left`, `place_changed` | a manifest entry, matched by its id or else by its path, left its `group`, or its `place` changed or was removed, so it may run on another instance, or no longer first or last on each; an entry whose id and path both changed matches none, so only the changed manifest is listed; joining a group and gaining a place are listed with the other changes (see [Parallel instances](../guides/parallel-instances.md)) |
@@ -98,6 +99,17 @@ Each kind is a weakening unless its row says otherwise. Where a row links a page
 With `--json`, a weakening has `kind`, `detail` and `assertions_lost`, the place it applies to (`scenario` and `step`, `driver`, `mutant`, `coverage`, or `file` and `route`), and `changes`, the lines printed under it, when it has any.
 
 Every added scenario, table row and step is listed under `Added steps`, one line each with its act and every expectation (`added_steps` with `--json`, and in the authoritative job summary), since a new expectation that guesses wrong is as easy to miss as a removed one. An assertion that moved to another step sending the same request is listed under `Moved assertions (not lost)` as `assertion_moved` (`assertion_moves` with `--json`), not as a weakening. A scenario whose place among the others changed is listed as `reordered`, not as a weakening.
+
+## Information
+
+Information is listed under `Information (not weakenings)`, after the added steps (`information` with `--json`, each with `kind`, `scenario` and `detail`, and `PROCTOR NOTE:` lines with `--brief`). It is never a weakening, never counted by `--fail-on-weakening` or `--change-kind`, and needs nothing beyond the approval the changed file needs anyway.
+
+- `scenario_kills_no_mutant`: when the head's configuration has `mutation.mutants` and its file decodes as a list of mutants, each scenario or table case the change adds that no mutant names in `killed_by` (feature `diff.scenario_kills_no_mutant`). Nothing shows that it catches any declared defect: a scenario written beside the code can assert what the code does rather than what was agreed, and a mutant it kills is evidence that it doesn't. Add a mutant that plants the defect the scenario is meant to catch, with `killed_by` naming it; an added mutant isn't a weakening, while adding the scenario to an existing mutant's `killed_by` is `mutant_changed`. A mutant without `killed_by` names no scenario, so it doesn't count. See [Mutation testing](../guides/mutation-testing.md).
+
+```text
+Information (not weakenings):
+  scenario_kills_no_mutant USR-003: added scenario USR-003 isn't shown to catch any declared defect: no mutant in proctor/mutants.yaml names it in killed_by; add a mutant it kills, with killed_by: [USR-003]
+```
 
 ## Bindings, the environment and the gates
 

@@ -79,7 +79,7 @@ The verdicts mean the same: a mutant is killed only when a scenario its `killed_
 - It can't show that a scenario outside `killed_by` also catches the mutant.
 - Each named scenario runs without the scenarios before it in the file, as `run --only` runs it. The baseline runs the scenarios of all the lists together, in order, so a scenario that passes only after others have run, which [environment invariants](specifications.md#environment-invariants) help find, can fail alone on a mutant and count as a kill.
 
-`proctor diff` lists a removed mutant (`mutant_removed`), a changed edit or `killed_by` (`mutant_changed`) and a changed or removed `mutation` key (`mutation_changed`, `mutation_removed`) as weakenings, and a mutants file that one side can't decode as a list of mutants as `not_analysed`; an added mutant isn't a weakening.
+`proctor diff` lists a removed mutant (`mutant_removed`), a changed edit or `killed_by` (`mutant_changed`) and a changed or removed `mutation` key (`mutation_changed`, `mutation_removed`) as weakenings, and a mutants file that one side can't decode as a list of mutants as `not_analysed`; an added mutant isn't a weakening. It also lists, as information and never as a weakening, each scenario or table case the change adds that no mutant names in `killed_by` (`scenario_kills_no_mutant`, [Information](../reference/diff.md#information)): a new scenario is shown to catch something only by a mutant it kills, so add one, with `killed_by` naming the scenario.
 
 ## The HTML report
 

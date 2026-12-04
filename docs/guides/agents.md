@@ -17,7 +17,7 @@ PROCTOR WEAKENING: USR-001 create: step_moved_to_setup (2 assertion(s) lost): a 
 PROCTOR: 1 weakening(s), 0 changed action(s) or expectation(s), 0 added step(s), 1 protected file(s) changed in the working tree since origin/main (merge base 230f6a003eb8); a code owner must approve each, and proctor diff without --brief lists every change.
 ```
 
-It prints nothing when no protected file changed, and exits 0 either way; `--fail-on-weakening` makes it exit 1 on a weakening. [Comparing with the working tree](../reference/diff.md#comparing-with-the-working-tree) and [Brief output](../reference/diff.md#brief-output) give the details, and [`proctor diff` kinds](../reference/diff.md#proctor-diff-kinds) what each kind means.
+With a mutants file, it adds a `PROCTOR NOTE:` line for each added scenario that no mutant names in `killed_by`, which is information, not a weakening: the agent should add a mutant the new scenario kills, so the scenario is shown to catch something rather than to repeat what the code does ([Information](../reference/diff.md#information)). It prints nothing when no protected file changed, and exits 0 either way; `--fail-on-weakening` makes it exit 1 on a weakening. [Comparing with the working tree](../reference/diff.md#comparing-with-the-working-tree) and [Brief output](../reference/diff.md#brief-output) give the details, and [`proctor diff` kinds](../reference/diff.md#proctor-diff-kinds) what each kind means.
 
 The hooks below run this command with the `proctor` first on `PATH`, which needs `diff.working_tree` and `diff.brief` (`proctor version --features`). They do nothing when there is no `proctor` on `PATH`, when the folder isn't in a Git repository, or when it has no `proctor/proctor.yaml`, and print one line instead of the warning when `proctor diff` fails, such as for a base that isn't there. Each takes its base from:
 
@@ -55,6 +55,16 @@ For each branch a push sends, it compares the commit being pushed with its merge
 ## Other agents
 
 An agent tool that can run a shell command when the agent finishes, and show the agent its output, can run the warning's command as it is. How to set that up is in the tool's own documentation. The command needs no input, prints nothing on a clean tree and exits 0, so it never fails the agent's turn.
+
+## A brief run
+
+An agent that runs the scenarios needs what failed, not the whole output:
+
+```sh
+proctor run --brief
+```
+
+prints one line for each scenario that didn't pass, with its first failing or erroring step and that step's first failed assertion, expected and actual, hidden as the report hides them, then the `RESULT` line, and no progress lines ([Brief run output](../reference/cli.md#brief-run-output)). The exit code is the run's. [Reading a failed run](failures.md) says what to do with each line: the application is wrong until shown otherwise.
 
 ## The skill
 

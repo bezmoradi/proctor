@@ -257,6 +257,9 @@ func (o *Outcome) summarizeOnce() {
 			s.PlainScenarios.add(e.res)
 		}
 	}
+	s.PassesWithHelp = passesWithHelp(o.Scenarios, func(sc ScenarioResult) bool {
+		return seen[resultKey(sc.Spec, sc.tableKey, sc.ID)].res == Pass
+	})
 }
 
 var onceRank = map[Result]int{Pass: 0, NotRun: 1, Error: 2, Fail: 3}

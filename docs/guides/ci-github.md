@@ -19,7 +19,7 @@ In this mode Proctor:
 - refuses a repository driver whose folder, at the base or in the tested commit, holds anything but regular files and folders, or a `.gitattributes` or `.gitignore` (INT-21);
 - refuses a stub, wsstub, grpcstub, oidcstub or mailstub driver whose policy doesn't name the file its sim serves (exit 4, SIM-01; [The file a sim serves](../reference/drivers.md#the-file-a-sim-serves)), and an http, mcp, browser or ws driver with `sim_target: true` (exit 4, SIM-02);
 - with a cli driver, refuses a binding that gives it no `wrapper` (exit 3, MODE-06), and starts no cli command while the tested commit makes a protected change or changes a file a command names, until `--approved-head` names the tested head (exit 4, INT-23); see [A cli suite](#a-cli-suite);
-- with `--earlier-reports DIR`, says which earlier attempts of the same workflow run failed a scenario for the same commit and inputs (see [Re-runs](#re-runs)).
+- with `--earlier-reports DIR`, says which earlier attempts of the same workflow run failed a scenario for the same commit and inputs, which makes [the verdict](#the-verdict) reject a passing re-run (see [Re-runs](#re-runs)).
 
 In the reference workflow, what the pull request can change and what comes from the base commit:
 
@@ -169,6 +169,7 @@ with `NEEDS: ${{ toJSON(needs) }}` in the step's `env`. It accepts the report (e
 - its `mode` is `authoritative`, or with `--mode local` `local`; a rehearsal never passes;
 - `result` is `passed` and `exit_code` 0, it isn't `aborted`, it has no `selection` (an `--only` or `--rerun-failed` run), it lists at least one scenario and every one is PASS, as many as `summary.scenarios` counts, and it has no `violations`, `errors` or `summary.integrity_violations`;
 - in authoritative mode, `trust.workflow_identity` is a verified identity whose `sha`, `run_id` and `run_attempt` are the report's `provenance.tested_commit`, `ci_run_id` and `ci_run_attempt`;
+- in authoritative mode, `earlier_attempts.status` isn't `failed`: no earlier attempt of the same workflow run had a scenario FAIL on the same tested commit and inputs, and a report from attempt 2 or later checked its earlier attempts (`earlier_attempts` present and not `not_checked`, so the workflow passed `--earlier-reports`) ([Re-runs](#re-runs)), feature `report.verdict_earlier_failures`;
 - with `--commit SHA`, the report tested that commit: `provenance.tested_commit`, or in a local report `provenance.commit` with `provenance.worktree_dirty: false`, so a local run in CI is tied to the commit the job checked out, with nothing changed or added beside it that Git doesn't ignore;
 - with `--run-id` and `--run-attempt`, authoritative only, it comes from that run and attempt;
 - with `--proctor-version V`, `provenance.proctor_version` is `V`, a leading `v` ignored, so the report comes from the release the workflow pinned;
@@ -196,13 +197,20 @@ Its exit codes are an authoritative run's.
 
 ## Re-runs
 
-Anyone with write access can re-run a failed job, and a passing re-run replaces the failure in the merge check. Proctor doesn't block that, but it makes it visible. The reference workflow uploads each attempt's report as the artifact `proctor-report-<attempt>`, and on a re-run downloads the earlier ones into a folder outside the checkout and passes it with `--earlier-reports`. Proctor then lists, in the report's `earlier_attempts`, on the terminal and in the job summary:
+Anyone with write access can re-run a failed job, and a passing re-run would replace the failure in the merge check. Re-running until green hides real failures, so the verdict refuses it: a scenario that FAILed once on a commit, with a value the application got wrong, isn't made right by a later attempt that passed. The reference workflow uploads each attempt's report as the artifact `proctor-report-<attempt>`, and on a re-run downloads the earlier ones into a folder outside the checkout and passes it with `--earlier-reports`. Proctor then lists, in the report's `earlier_attempts`, on the terminal and in the job summary:
 
-- each earlier attempt that recorded a scenario FAIL for the same run, tested commit and input hashes, with the failing scenario IDs (an ERROR or an integrity violation doesn't count);
+- each earlier attempt that recorded a scenario FAIL for the same run, tested commit and input hashes, the binding's left out, with the failing scenario IDs (an ERROR or an integrity violation doesn't count);
 - each earlier attempt without such a report, as `unknown`, never as clean;
 - each file in the folder it ignored, with the reason: another run, commit or input hashes, a later attempt, a symbolic link or anything but a regular file, more than 64 MiB, or not an authoritative report.
 
-The result and exit code don't change. Proctor needs no token or API call for this. A folder inside the checkout, or the flag in local mode, exits 3.
+The run's result and exit code don't change, but [`proctor report verdict`](#the-verdict) rejects a report whose `earlier_attempts.status` is `failed` (exit 1, REP-13), naming each earlier attempt and the scenarios it failed:
+
+```text
+REJECTED (report-2.json, REP-13): 1 unmet condition
+  an earlier attempt of this workflow run had a scenario FAIL on the same tested commit and inputs (attempt 1 failed USR-004; REP-10), and a passing re-run doesn't replace a real failure: fix what failed, in the application, or in proctor/ if the agreed specification is what's wrong, where proctor diff shows it, and push; the new commit's run starts with no earlier attempts
+```
+
+"The same" means what `earlier_attempts` matches on: the same repository, workflow run and tested commit, and the same input hashes in `provenance.sha256` but the binding's. The binding isn't compared, since a re-run that builds the image again writes another digest into it, while the change under test is the same commit's; the protected inputs come from that commit, so they differ only when the run read other files, such as another `protected_paths` entry. Only a FAIL counts: an attempt that only had ERROR or NOT_RUN scenarios, such as one whose environment didn't start, checked nothing, so a re-run after it passes as usual, and so does one after an attempt left as `unknown`, whose report the folder doesn't hold. A new commit gets a new workflow run with no earlier attempts; [Reading a failed run](failures.md) says how to find what failed. Proctor needs no token or API call for this. A folder inside the checkout, or the flag in local mode, exits 3.
 
 ## Change kind
 

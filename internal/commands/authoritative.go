@@ -41,7 +41,7 @@ type authOptions struct {
 	earlier, envFile              string
 	earlierGiven, rehearse        bool
 	approved                      string
-	approvedGiven, event          bool
+	approvedGiven, event, brief   bool
 	lookup                        func(string) (string, bool)
 	baseEnvironment               bool
 	envVars                       []string
@@ -462,6 +462,10 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	}
 	if o.c.json {
 		stdout.Write(append(data, '\n'))
+		return code
+	}
+	if o.brief {
+		writeRunBrief(stdout, data, code)
 		return code
 	}
 	writeAuthoritative(stdout, ar, rep, out)
@@ -1063,6 +1067,11 @@ func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config str
 			if e.Result == runner.Fail || e.Result == runner.Error {
 				fmt.Fprintf(w, "- identity check %s: %s: %s\n", md(string(e.Result)), code(e.Identity), md(e.Message))
 			}
+		}
+	}
+	if ar.Summary != nil {
+		if text := passesWithHelpText(ar.Summary.PassesWithHelp); text != "" {
+			fmt.Fprintf(w, "\n%s (information only; `summary.passes_with_help` in the report).\n", md(text))
 		}
 	}
 	if len(ar.Scenarios) > 0 {

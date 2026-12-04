@@ -36,6 +36,18 @@ proctor diff --base origin/main --working-tree --brief
 
 It prints one `PROCTOR WEAKENING:` line per weakening, nothing when no protected file changed. Restore each one you didn't mean, and explain each one you did ([Coding agents](../../../docs/guides/agents.md)).
 
+A `PROCTOR NOTE:` line `scenario_kills_no_mutant` names a scenario you added that no mutant names in `killed_by`, when the project has a mutants file. It isn't a weakening, but nothing shows the scenario catches a defect rather than repeating what the code does: add a new mutant that plants the defect it is meant to catch, with `killed_by: [<its id>]`, and check with `proctor mutate --only <mutant id>` that it is killed. Don't add the scenario to an existing mutant's `killed_by`, which is a weakening (`mutant_changed`) ([Information](../../../docs/reference/diff.md#information)).
+
+## What Proctor never does
+
+Don't propose features, flags or workarounds that would make Proctor do any of these; they are refused by design ([What Proctor never does](../../../docs/security-model.md#what-proctor-never-does)):
+
+- pick another element or value than the specification names, or fall back to a looser match;
+- skip a check that can't find its target, or make a check optional;
+- update an approved file or a baseline from a run (only `proctor approve`, by a person, writes `proctor/approved/`);
+- change a result after the run, or let a passing re-run replace a failure;
+- let a model or heuristic decide a result: anything computed that way is a suggestion in a file for a person to review, as `proctor mutants generate` writes.
+
 ## Adopting Proctor
 
 1. `proctor init` in the repository root writes `proctor/proctor.yaml` (drivers and identities), `proctor/manifest.yaml` (every specification file; an unlisted YAML file under `proctor/` is refused, INT-05), `proctor/specs/health.yaml` and the binding `proctor/environments/local.yaml`. See the [quick start](../../../README.md#quick-start) and [Concepts](../../../docs/concepts.md).
@@ -93,6 +105,8 @@ Every cli command declares its `kind`: `observe` for a check that only reads, `a
 - `proctor validate` checks everything without contacting the application; run it after every edit. With `--binding FILE --env-file F` it also checks the binding and what depends on the machine, but it logs in nowhere: only `run` shows that a database user proves read-only or that a password is right.
 - `proctor run --binding FILE` runs against an application you started; `proctor run` alone uses `environment`. `--only ID` and `--rerun-failed REPORT` run a selection, `--report FILE` keeps the JSON report ([Commands](../../../docs/reference/cli.md)).
 - The `RESULT:` line ends with the exit code: 0 passed, 1 a scenario failed, 2 an infrastructure error, 3 invalid input, 4 an integrity violation. FAIL means the application didn't do what the specification says; ERROR means the check couldn't be completed; NOT_RUN means nothing was sent, with a reason ([Reports and exit codes](../../../docs/reference/reports.md)).
+- `proctor run --brief` prints only what you need to act on: one line per scenario that didn't pass, with its first failing or erroring step and assertion, expected and actual, then the `RESULT` line ([Brief run output](../../../docs/reference/cli.md#brief-run-output)). Prefer it to the full output; add `--report FILE` to keep the whole report.
 - `proctor report failed --report FILE` lists what didn't pass, and `proctor report show ID --report FILE` shows one scenario's steps with expected and actual values. When an environment script fails, the terminal shows its log's path and last lines.
+- When a run fails, follow [Reading a failed run](../../../docs/guides/failures.md): the exit code first, then each scenario's first failing step, not later ones; decide whether the application, the environment or the agreed specification is wrong, and change `proctor/` only for the last; run it again once with `--rerun-failed`, never until it passes. A line under `RESULT` that lists passes that needed help is information, not a failure.
 - `proctor mutate` checks that the specifications catch declared defects; a surviving mutant is a behavior nothing checks ([Mutation testing](../../../docs/guides/mutation-testing.md)).
 - `proctor diff --base REV --head REV`, or `--working-tree`, lists every protected change, weakenings first ([`proctor diff`](../../../docs/reference/diff.md)).

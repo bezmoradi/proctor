@@ -1,0 +1,258 @@
+package commands
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+
+	"proctor/internal/integrity"
+	"proctor/internal/runner"
+)
+
+const runBriefDetailLimit = 400
+
+type briefDoc struct {
+	Result     string   `json:"result"`
+	ExitCode   int      `json:"exit_code"`
+	Mode       string   `json:"mode"`
+	Aborted    bool     `json:"aborted"`
+	Violations []string `json:"violations"`
+	Errors     []string `json:"errors"`
+	Report     *struct {
+		Findings []integrity.Finding `json:"findings"`
+	} `json:"report"`
+	Instances *struct {
+		PrepareProblem string `json:"prepare_problem"`
+		Runs           []struct {
+			Index   int       `json:"index"`
+			Name    string    `json:"name"`
+			Problem string    `json:"problem"`
+			Kept    bool      `json:"kept"`
+			Up      *struct{} `json:"up"`
+		} `json:"runs"`
+	} `json:"instances"`
+	Provenance struct {
+		Config string `json:"config"`
+	} `json:"provenance"`
+	Readiness string                  `json:"readiness"`
+	Summary   *runner.Summary         `json:"summary"`
+	Scenarios []runner.ScenarioResult `json:"scenarios"`
+	Selection *runner.Selection       `json:"selection"`
+}
+
+func emitBrief(report string, stdout, stderr io.Writer, render func(w io.Writer, asJSON bool) int) int {
+	var buf bytes.Buffer
+	code := render(&buf, true)
+	if report != "" {
+		if err := writePrivate(report, buf.Bytes()); err != nil {
+			fmt.Fprintf(stderr, "proctor: writing the report: %s\n", safe(err.Error()))
+			if code == exitOK {
+				code = exitError
+			}
+		}
+	}
+	writeRunBrief(stdout, buf.Bytes(), code)
+	return code
+}
+
+func writeRunBrief(w io.Writer, data []byte, code int) {
+	var d briefDoc
+	if err := json.Unmarshal(data, &d); err != nil {
+		fmt.Fprintln(w, safe("PROCTOR ERROR: the run's report couldn't be read back for --brief: "+err.Error()))
+		fmt.Fprintf(w, "RESULT: %s (exit %d)\n", strings.ToUpper(resultName(code)), code)
+		return
+	}
+	if d.Report != nil {
+		for _, f := range d.Report.Findings {
+			label := "INVALID"
+			if f.Kind == integrity.Violation {
+				label = "INTEGRITY"
+			}
+			loc := f.Rule
+			if f.Path != "" {
+				loc += " " + f.Path
+			}
+			briefLine(w, label, loc, f.Message)
+		}
+	}
+	for _, v := range d.Violations {
+		briefLine(w, "INTEGRITY", "", v)
+	}
+	errLabel := strings.TrimSpace(setupLabel(d.ExitCode))
+	if d.Mode != "local" {
+		errLabel = strings.TrimSpace(errorLabel(d.ExitCode))
+	}
+	for _, e := range d.Errors {
+		briefLine(w, errLabel, "", e)
+	}
+	if in := d.Instances; in != nil {
+		if in.PrepareProblem != "" {
+			briefLine(w, errLabel, "prepare", in.PrepareProblem)
+		}
+		for _, r := range in.Runs {
+			if r.Problem != "" {
+				briefLine(w, errLabel, fmt.Sprintf("instance %d (%s)", r.Index, r.Name), r.Problem)
+			}
+			if r.Kept && r.Up != nil {
+				cflag := configFlag(d.Provenance.Config)
+				briefLine(w, "KEPT", fmt.Sprintf("instance %d (%s)", r.Index, r.Name), fmt.Sprintf("kept up: proctor run --instance %d%s runs against it again, proctor env down --instance %d%s stops it", r.Index, cflag, r.Index, cflag))
+			}
+		}
+	}
+	several := map[int]bool{}
+	for _, sc := range d.Scenarios {
+		several[sc.Instance] = true
+	}
+	type group struct {
+		ids  []string
+		why  string
+		text string
+	}
+	var notRun []*group
+	byWhy := map[string]*group{}
+	for _, sc := range d.Scenarios {
+		id := sc.ID
+		if sc.Table != "" {
+			id = sc.Table + "/" + sc.ID
+		}
+		if len(several) > 1 {
+			id += fmt.Sprintf(" [instance %d]", sc.Instance)
+		}
+		switch sc.Result {
+		case runner.Pass:
+			continue
+		case runner.NotRun:
+			text := sc.Message
+			if text == "" && sc.Reason == runner.ReasonEnvironmentNotReady {
+				text = d.Readiness
+			}
+			key := sc.Reason + "\x00" + text
+			g := byWhy[key]
+			if g == nil {
+				g = &group{why: sc.Reason, text: text}
+				byWhy[key] = g
+				notRun = append(notRun, g)
+			}
+			g.ids = append(g.ids, id)
+			continue
+		}
+		where, detail := briefFailure(sc)
+		briefLine(w, string(sc.Result), id+where, detail)
+	}
+	for _, g := range notRun {
+		what := shortList(g.ids, 5)
+		if len(g.ids) == len(d.Scenarios) && len(g.ids) > 1 {
+			what = fmt.Sprintf("all %d scenarios", len(g.ids))
+		}
+		if g.why != "" {
+			what += " (" + g.why + ")"
+		}
+		briefLine(w, string(runner.NotRun), what, g.text)
+	}
+	result := d.Result
+	if code != d.ExitCode {
+		result = resultName(code)
+	}
+	counts := ""
+	switch s := d.Summary; {
+	case s == nil || s.Scenarios == 0:
+		counts = ": no scenario was run"
+	default:
+		counts = fmt.Sprintf(": %d failed, %s, %d not run, %d passed of %s", s.Failed, countOf(s.Errors, "error"), s.NotRun, s.Passed, countOf(s.Scenarios, "scenario"))
+	}
+	mode := localMode
+	switch d.Mode {
+	case authoritativeMode:
+		mode = authoritativeMode
+	case rehearsalMode:
+		mode = rehearsalLabel
+	}
+	if sel := d.Selection; sel != nil {
+		mode += fmt.Sprintf("; %d of %d scenarios selected", sel.Selected, sel.Total)
+	}
+	fmt.Fprintf(w, "RESULT: %s%s (exit %d, %s)\n", strings.ToUpper(result), counts, code, mode)
+}
+
+func briefLine(w io.Writer, label, where, detail string) {
+	line := "PROCTOR " + label + ":"
+	if where != "" {
+		line += " " + where
+	}
+	if d := []rune(strings.TrimSpace(detail)); len(d) > 0 {
+		if len(d) > runBriefDetailLimit {
+			d = append(d[:runBriefDetailLimit], []rune("…")...)
+		}
+		if where != "" {
+			line += ":"
+		}
+		line += " " + string(d)
+	}
+	fmt.Fprintln(w, safe(line))
+}
+
+func briefFailure(sc runner.ScenarioResult) (string, string) {
+	for _, st := range sc.Steps {
+		if st.Result != runner.Fail && st.Result != runner.Error {
+			continue
+		}
+		label := stepLabel(st)
+		if st.Phase == runner.PhaseVerification && st.Case == "" {
+			label = "step " + label
+		}
+		where := " " + label
+		var why []string
+		if st.Reason != "" {
+			why = append(why, st.Reason)
+		}
+		if st.Cause != "" && st.Result == runner.Error {
+			why = append(why, "cause "+st.Cause)
+		}
+		if len(why) > 0 {
+			where += " (" + strings.Join(why, ", ") + ")"
+		}
+		for _, a := range st.Assertions {
+			if a.Result == runner.Pass {
+				continue
+			}
+			return where, assertionLine(a)
+		}
+		if st.Message != "" {
+			return where, st.Message
+		}
+		return where, sc.Message
+	}
+	where := ""
+	if sc.Reason != "" {
+		where = " (" + sc.Reason + ")"
+	}
+	switch {
+	case sc.Message != "":
+		return where, sc.Message
+	case sc.AppLogs != nil && sc.AppLogs.Result != runner.Pass:
+		return where, runner.AppLogCheck + ": " + sc.AppLogs.Message
+	case sc.Transcript != nil && sc.Transcript.Result != runner.TranscriptApproved:
+		return where, "transcript: " + sc.Transcript.Message
+	case sc.ApprovedLog != nil && sc.ApprovedLog.Result != runner.TranscriptApproved:
+		return where, "approved log: " + sc.ApprovedLog.Message
+	case len(sc.LeftStateBehind) > 0:
+		return where, "left state behind: invariant " + sc.LeftStateBehind[0].ID + " didn't hold after the scenario"
+	}
+	return where, ""
+}
+
+func assertionLine(a runner.Assertion) string {
+	label := strings.TrimSpace(a.Kind + " " + a.Target)
+	if a.Claim != nil {
+		label += fmt.Sprintf(" claim[%d]", *a.Claim)
+	}
+	text := describe(a)
+	if len(a.Secrets) > 0 {
+		text += "; it holds " + strings.Join(a.Secrets, " and ") + ", shown as [redacted]"
+	}
+	for _, why := range a.Redacted {
+		text += "; " + why
+	}
+	return label + ": " + text
+}

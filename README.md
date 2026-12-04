@@ -130,7 +130,7 @@ proctor validate
 proctor run --binding proctor/environments/local.yaml
 ```
 
-`validate` needs neither the application nor Git: in a folder that isn't in a Git repository it reads the files as they are and says `not a Git repository: the folder was read as it is` (`"git": false` with `--json`); with `--commit` it needs Git, and so does every other command that reads the repository. The run waits for `/readyz` (set `ready_path` to your application's health endpoint), executes every listed scenario and prints `RESULT: PASSED (exit 0, local, non-authoritative)` when they all pass. Add `--json` for the machine-readable report.
+`validate` needs neither the application nor Git: in a folder that isn't in a Git repository it reads the files as they are and says `not a Git repository: the folder was read as it is` (`"git": false` with `--json`); with `--commit` it needs Git, and so does every other command that reads the repository. The run waits for `/readyz` (set `ready_path` to your application's health endpoint), executes every listed scenario and prints `RESULT: PASSED (exit 0, local, non-authoritative)` when they all pass. Add `--json` for the machine-readable report. When one doesn't, [Reading a failed run](docs/guides/failures.md) says what to read first and what to change.
 
 To see Proctor working before you adopt it, follow [`examples/sample/README.md`](examples/sample/README.md). It starts a users API with PostgreSQL, Kafka and OpenTelemetry in Docker Compose, checks it with official drivers and a repository driver, breaks one agreed behavior to show the failing scenario, and runs the mutants. CI runs it on every pull request.
 
@@ -179,6 +179,7 @@ For CI, see [Authoritative mode](docs/guides/ci-github.md) and [`examples/github
 - [Installation](docs/guides/install.md): how to install, verify, update and pin a release.
 - [`examples/sample/`](examples/sample/README.md): a users API checked end to end, to see Proctor working.
 - [Writing specifications](docs/guides/specifications.md): scenarios, tables, cleanup, invariants, fixtures and the log check.
+- [Reading a failed run](docs/guides/failures.md): what to read first when a run doesn't pass, and what to change.
 - [Approved transcripts and logs](docs/guides/approvals.md): approve a scenario's story or log once, and compare later runs with it.
 - [Environments](docs/guides/environments.md): the shell library and emulator recipes for `prepare`, `up` and `down`.
 - [Parallel instances](docs/guides/parallel-instances.md): one run split across several copies of the environment.

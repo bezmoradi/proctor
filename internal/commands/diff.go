@@ -192,6 +192,12 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stdout, "  "+safe(addedLine(a)))
 		}
 	}
+	if len(res.Information) > 0 {
+		fmt.Fprintln(stdout, "\nInformation (not weakenings):")
+		for _, in := range res.Information {
+			fmt.Fprintf(stdout, "  %-24s %s: %s\n", safe(in.Kind), safe(in.Scenario), safe(in.Detail))
+		}
+	}
 	if len(res.Drivers) > 0 {
 		fmt.Fprintln(stdout, "\nDrivers:")
 		for _, d := range res.Drivers {
@@ -242,6 +248,9 @@ func writeBrief(w io.Writer, res *protdiff.Result, kind *protdiff.KindCheck, con
 	}
 	for _, m := range kind.Mismatches {
 		fmt.Fprintln(w, safe(fmt.Sprintf("PROCTOR CHANGE KIND: %s: %s (CHG-02)", m.Place, m.Reason)))
+	}
+	for _, in := range res.Information {
+		fmt.Fprintln(w, safe(fmt.Sprintf("PROCTOR NOTE: %s: %s: %s.", in.Scenario, in.Kind, in.Detail)))
 	}
 	var where string
 	switch {
