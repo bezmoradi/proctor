@@ -23,6 +23,8 @@ const (
 	defaultGrace    = 2 * time.Second
 	maxGrace        = time.Minute
 	defaultLogLevel = "INFO"
+	maxStartGrace   = 5 * time.Second
+	maxOutputs      = 16
 )
 
 var (
@@ -48,6 +50,8 @@ type job struct {
 	Timeout     string   `json:"timeout"`
 	Grace       *string  `json:"grace"`
 	LogLevel    string   `json:"log_level"`
+	Start       bool     `json:"start"`
+	Outputs     []string `json:"outputs"`
 	limit       time.Duration
 	grace       time.Duration
 }
@@ -59,6 +63,7 @@ type connection struct {
 	env     map[string]string
 	images  map[string]string
 	appLog  string
+	outputs string
 }
 
 func parsePolicy(raw any) (map[string]*job, error) {
@@ -89,6 +94,7 @@ func parsePolicy(raw any) (map[string]*job, error) {
 	case len(list) > maxJobs:
 		bad("jobs declares %d jobs; at most %d are allowed", len(list), maxJobs)
 	}
+	var started []string
 	out := map[string]*job{}
 	for _, name := range sortedKeys(list) {
 		at := "jobs." + name
@@ -104,12 +110,27 @@ func parsePolicy(raw any) (map[string]*job, error) {
 		for _, m := range j.check() {
 			bad("%s: %s", at, m)
 		}
+		for _, m := range j.checkStart() {
+			started = append(started, fmt.Sprintf("policy: %s: %s", at, m))
+		}
 		out[name] = j
 	}
-	if len(msgs) > 0 {
+	switch {
+	case len(msgs) > 0 && len(started) > 0:
+		return nil, fmt.Errorf("%v; %v", ruleError(msgs, policyRule), ruleError(started, processRule))
+	case len(msgs) > 0:
 		return nil, ruleError(msgs, policyRule)
+	case len(started) > 0:
+		return nil, ruleError(started, processRule)
 	}
 	return out, nil
+}
+
+func (j *job) checkStart() []string {
+	if !j.Start || j.grace <= maxStartGrace {
+		return nil
+	}
+	return []string{fmt.Sprintf("grace %s is longer than %s, the most a job a step starts may have, since the driver waits for it when the scenario ends and Proctor waits for the driver no longer than its call timeout", j.grace, maxStartGrace)}
 }
 
 func (j *job) check() []string {
@@ -190,10 +211,29 @@ func (j *job) check() []string {
 	} else if !levelName.MatchString(j.LogLevel) {
 		bad("log_level %s must be letters, such as INFO or ERROR", show(j.LogLevel))
 	}
+	if len(j.Outputs) > maxOutputs {
+		bad("outputs lists %d paths; at most %d are allowed", len(j.Outputs), maxOutputs)
+	}
+	for i, p := range j.Outputs {
+		if err := cleanAbs(p); err != nil {
+			bad("outputs[%d]: %v, a file or folder in the job's container", i, err)
+			continue
+		}
+		if p == "/" {
+			bad("outputs[%d] is /, the whole container; name the file or folder the job writes, such as /out", i)
+			continue
+		}
+		for _, q := range j.Outputs[:i] {
+			if p == q || strings.HasPrefix(p, q+"/") || strings.HasPrefix(q, p+"/") {
+				bad("outputs[%d] %s is %s or inside it, or holds it; list each file or folder once", i, p, q)
+				break
+			}
+		}
+	}
 	return msgs
 }
 
-func parseConnection(raw any, secrets protocol.Secrets) (*connection, error) {
+func parseConnection(raw any, secrets protocol.Secrets, jobs map[string]*job) (*connection, error) {
 	var msgs []string
 	bad := func(format string, args ...any) {
 		msgs = append(msgs, "connection: "+fmt.Sprintf(format, args...))
@@ -205,12 +245,13 @@ func parseConnection(raw any, secrets protocol.Secrets) (*connection, error) {
 		Values           map[string]string `json:"values"`
 		Images           map[string]string `json:"images"`
 		AppLog           string            `json:"app_log"`
+		OutputsDir       string            `json:"outputs_dir"`
 	}
 	if err := protocol.Decode(raw, &in); err != nil {
-		bad("%v; the compose binding has project, files, project_directory, values and <NAME>_env keys only", err)
+		bad("%v; the compose binding has project, files, project_directory, values, <NAME>_env and outputs_dir keys only", err)
 		return nil, ruleError(msgs, connectionRule)
 	}
-	c := &connection{project: in.Project, dir: in.ProjectDirectory, env: map[string]string{}, images: map[string]string{}, appLog: in.AppLog}
+	c := &connection{project: in.Project, dir: in.ProjectDirectory, env: map[string]string{}, images: map[string]string{}, appLog: in.AppLog, outputs: in.OutputsDir}
 	if !projectName.MatchString(in.Project) {
 		bad("project %s must be the name of the instance's Compose project, lower-case letters, digits, _ and -, such as $PROCTOR_INSTANCE_NAME in the environment's up script", show(in.Project))
 	}
@@ -275,10 +316,40 @@ func parseConnection(raw any, secrets protocol.Secrets) (*connection, error) {
 			bad("app_log: %v", err)
 		}
 	}
+	var want []string
+	for _, name := range sortedKeys(jobs) {
+		if len(jobs[name].Outputs) > 0 {
+			want = append(want, name)
+		}
+	}
+	switch {
+	case c.outputs != "":
+		if err := outputsFolder(c.outputs); err != nil {
+			bad("outputs_dir: %v", err)
+		}
+	case len(want) > 0:
+		bad("outputs_dir is required: jobs %s list outputs, which the driver copies into a folder of this instance that the binding names, such as one under $PROCTOR_INSTANCE_DIR", strings.Join(want, ", "))
+	}
 	if len(msgs) > 0 {
 		return nil, ruleError(msgs, connectionRule)
 	}
 	return c, nil
+}
+
+func outputsFolder(p string) error {
+	if err := cleanAbs(p); err != nil {
+		return err
+	}
+	fi, err := os.Lstat(p)
+	switch {
+	case err != nil:
+		return fmt.Errorf("%s isn't a folder: %v", p, err)
+	case fi.Mode()&fs.ModeSymlink != 0:
+		return fmt.Errorf("%s is a symbolic link; give the folder it points to", p)
+	case !fi.IsDir():
+		return fmt.Errorf("%s isn't a folder", p)
+	}
+	return nil
 }
 
 func checkVariable(name string) string {

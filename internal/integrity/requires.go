@@ -226,6 +226,9 @@ var (
 		"cli.signal":      "cli.processes",
 		"cli.start":       "cli.processes",
 		"cli.stdin":       "cli.processes",
+		"compose.output":  "compose.processes",
+		"compose.signal":  "compose.processes",
+		"compose.start":   "compose.processes",
 		"dynamodb.delete": "dynamodb.delete",
 		"dynamodb.update": "dynamodb.update",
 		"http.open":       "http.stream",
@@ -546,6 +549,19 @@ func (u *featureUses) policy(official string, policy any, where string) {
 		for _, name := range sortedKeys(connections) {
 			if conn, ok := connections[name].(map[string]any); ok && conn["timeout"] != nil {
 				u.note("postgres.timeout", where+" policy connections."+name+".timeout")
+			}
+		}
+	}
+	if official == "compose" {
+		jobs, _ := p["jobs"].(map[string]any)
+		for _, name := range sortedKeys(jobs) {
+			if job, ok := jobs[name].(map[string]any); ok {
+				if job["start"] != nil {
+					u.note("compose.processes", where+" policy jobs."+name+".start")
+				}
+				if job["outputs"] != nil {
+					u.note("compose.outputs", where+" policy jobs."+name+".outputs")
+				}
 			}
 		}
 	}

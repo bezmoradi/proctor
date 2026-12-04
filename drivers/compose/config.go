@@ -31,7 +31,7 @@ var (
 	logDrivers     = []string{"json-file", "local", "none"}
 	endpointKeys   = []string{"aliases", "gw_priority", "ipv4_address", "ipv6_address", "link_local_ips", "mac_address", "priority"}
 	resourceKeys   = []string{"cpus", "memory", "pids"}
-	noNewPrivilege = []string{"no-new-privileges", "no-new-privileges:true", "no-new-privileges=true"}
+	noNewPrivilege = []string{"no-new-privileges", "no-new-privileges:true", "no-new-privileges=true", "no-new-privileges:false", "no-new-privileges=false"}
 )
 
 type service struct {
@@ -140,7 +140,7 @@ func (s *service) check(raw map[string]any, networks, volumes, secrets, configs 
 	if list, ok := cfg["security_opt"].([]any); ok {
 		for _, o := range list {
 			if text, _ := o.(string); !slices.Contains(noNewPrivilege, text) {
-				bad("security_opt %s isn't allowed; a job may set only no-new-privileges, which the driver sets anyway", show(o))
+				bad("security_opt %s isn't allowed; a job may set only no-new-privileges, which the driver sets to true anyway", show(o))
 			}
 		}
 	}
@@ -223,9 +223,13 @@ func (s *service) checkVolumes(cfg map[string]any, top map[string]map[string]any
 		kind, _ := m["type"].(string)
 		src, _ := m["source"].(string)
 		dst, _ := m["target"].(string)
+		access := "writable"
+		if ro, _ := m["read_only"].(bool); ro {
+			access = "read-only"
+		}
 		switch kind {
 		case "tmpfs":
-			s.mounts = append(s.mounts, "tmpfs "+dst)
+			s.mounts = append(s.mounts, fmt.Sprintf("tmpfs at %s (%s)", dst, access))
 		case "volume":
 			def, ok := top[src]
 			switch {
@@ -249,7 +253,7 @@ func (s *service) checkVolumes(cfg map[string]any, top map[string]map[string]any
 				}
 			}
 			s.volumes[src] = def
-			s.mounts = append(s.mounts, fmt.Sprintf("volume %s at %s", src, dst))
+			s.mounts = append(s.mounts, fmt.Sprintf("volume %s at %s (%s)", src, dst, access))
 		case "bind":
 			ro, _ := m["read_only"].(bool)
 			if !ro {
@@ -328,8 +332,7 @@ func (s *service) runFile(project, name string) ([]byte, error) {
 		svc["pull_policy"] = "never"
 		delete(svc, "build")
 	}
-	opts, _ := svc["security_opt"].([]any)
-	svc["security_opt"] = append(slices.Clone(opts), "no-new-privileges:true")
+	svc["security_opt"] = []any{"no-new-privileges:true"}
 	if !s.limitSet("mem_limit", "memory") {
 		svc["mem_limit"] = defaultMemory
 	}

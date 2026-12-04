@@ -16,12 +16,12 @@ import (
 
 const answerBudget = 14 << 20
 
-func addStreams(fact map[string]any, out []byte, outTotal int64, errOut []byte, errTotal int64) {
-	stdout, stdoutCut := keep(out, outTotal)
-	stderr, stderrCut := keep(errOut, errTotal)
+func addStreams(fact map[string]any, out []byte, outTotal int64, errOut []byte, errTotal int64, whole bool) {
+	stdout, stdoutCut := keep(out, outTotal, whole)
+	stderr, stderrCut := keep(errOut, errTotal, whole)
 	var stdoutJSON any
 	hasJSON := false
-	if !stdoutCut {
+	if !stdoutCut && whole {
 		stdoutJSON, hasJSON = oneJSON(out)
 	}
 	room := answerBudget - jsonSize(stdout)
@@ -87,9 +87,9 @@ func escapedSize(r rune, size int) int {
 	return size
 }
 
-func keep(b []byte, total int64) (string, bool) {
+func keep(b []byte, total int64, whole bool) (string, bool) {
 	cut := total > int64(len(b))
-	if cut {
+	if cut || !whole {
 		for i := 0; i < utf8.UTFMax-1 && len(b) > 0; i++ {
 			if r, size := utf8.DecodeLastRune(b); r != utf8.RuneError || size != 1 {
 				break

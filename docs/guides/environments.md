@@ -260,6 +260,34 @@ YAML
 
 The job's `timeout` bounds the whole job and can't be longer than `time_limits.max_call` (TIME-13). Like any act, the step needs a later state check (EXE-07), such as a read of what the job wrote, through a relation when another driver reads it. The same specification runs in [authoritative mode](ci-github.md#a-suite-with-one-shot-jobs), where the service must keep to what the driver allows (COMPOSE-03) and the image must be pinned (REP-11).
 
+A job may bind no host folder, read-only or not, and no file but a read-only regular one (COMPOSE-03), since a folder can hold Docker's socket. Give it the files it reads in a named volume instead, filled once by a `setup` service that `up` runs, which isn't a job and may bind the folder, and mount the volume read-only in the job's service; the volume belongs to the instance's project, so each instance has its own:
+
+```yaml
+# proctor/environments/compose.yaml
+volumes:
+  config-sets: {}
+services:
+  setup:
+    image: docker.io/library/alpine:3.22@sha256:<digest>
+    profiles: [setup]
+    volumes:
+      - ./config-sets:/src:ro
+      - config-sets:/dst
+    command: ["sh", "-c", "cp -R /src/. /dst/"]
+  invoices:
+    image: ${APP_IMAGE:?}
+    profiles: [jobs]
+    volumes:
+      - config-sets:/etc/invoices:ro
+```
+
+```sh
+# in up, after proctor_compose_up
+proctor_compose --file "$envdir/compose.yaml" run --rm --no-deps setup >/dev/null
+```
+
+What a job writes stays in its container; the driver copies the files and folders its `outputs` list into the binding's `outputs_dir` once it exits, for the fs driver to read ([Job outputs](../reference/drivers/programs.md#job-outputs)). A job that must overlap other steps, such as a second run that a lock should keep out while the first holds it, is [started](../reference/drivers/programs.md#started-jobs) with `start: true` instead of run.
+
 ## Workers
 
 A worker consumes messages and has no port: start it on the host with `proctor_start`, or as a service with [`proctor_compose_logs`](#services-in-compose) following its log, and give the binding its log as `app_logs.file`.
@@ -445,7 +473,30 @@ services:
 
 A scenario reads the records with the [fs driver](../reference/drivers/programs.md#file-checks), a root on the folder: `fs.tree` lists them and counts them, only those written since a mark with its [`after`](../reference/drivers/programs.md#file-checks), and `fs.read` with `format: json` reads one, such as the path a `fs.tree` step saved from `$.entries[0].path`, with `$.json.secret_hits` expected to be `[]` and `$.json.secrets_checked` to be the number of secrets. `secret_hits` and `secret_places` hold names and places, never a value, so a failure shows them, such as `got ["DB_PASSWORD"]`, instead of `[redacted]`: their field names end in `hits` and `places`, which [aren't sensitive names](../security-model.md#what-proctor-enforces), and each entry's `name` and `place` are fields of their own, so a secret named like `VENDOR_API_KEY` doesn't hide the place it reached. A secret's value is never in the record, and Proctor still hides every value it knows, wherever it appears.
 
-The spy changes what runs in the container, so use it only in local runs, never in the environment an [authoritative run](ci-github.md) checks. A bind mount leaves the image's digest alone: authoritative mode's check that the binding's `built_digest` equals its `running_digest` (REP-11) still passes, while the container runs a program the image doesn't hold. A spy built into an image of its own changes the running digest instead, and REP-11 refuses the run (exit 4).
+The spy changes what runs in the container, so in front of a program the application's long-running services run, use it only in local runs, never in the environment an [authoritative run](ci-github.md) checks. A bind mount leaves the image's digest alone: authoritative mode's check that the binding's `built_digest` equals its `running_digest` (REP-11) still passes, while the container runs a program the image doesn't hold. A spy built into an image of its own changes the running digest instead, and REP-11 refuses the run (exit 4).
+
+A [one-shot job](#one-shot-jobs) the compose driver runs can't bind the spy's folder, which is writable (COMPOSE-03), so the spy writes into the job's own container and the driver copies its records out with the job's [`outputs`](../reference/drivers/programs.md#job-outputs). Mount `proctor-spy` and the secrets file as read-only files, which a job may have; point `PROCTOR_SPY_REAL_DIR` at the folder the real program has in the image, when the spy takes a name found earlier on `PATH`, or mount a copy of the real program as a read-only file; and point `PROCTOR_SPY_OUT` at a folder of the container's own files that the job's user can write, such as `/tmp`, not a tmpfs, which is gone when the job exits. Each run is a new container, so the folder holds only that run's records, beside anything else the job writes there:
+
+```yaml
+# proctor/environments/compose.yaml: the job's service
+  invoices:
+    image: ${APP_IMAGE:?}
+    profiles: [jobs]
+    environment:
+      PROCTOR_SPY_OUT: /tmp
+      PROCTOR_SPY_REAL_DIR: /usr/bin
+      PROCTOR_SPY_SECRETS: /run/proctor-spy/secrets.env
+    volumes:
+      - ./.proctor-sims/proctor-spy:/usr/local/bin/vendor-cli:ro
+      - ${PROCTOR_INSTANCE_DIR:?}/spy-secrets.env:/run/proctor-spy/secrets.env:ro
+```
+
+```yaml
+# proctor/proctor.yaml: the job's policy
+        invoices: { service: invoices, kind: act, targets: [invoices], outputs: [/tmp] }
+```
+
+A step saves the run's `$.outputs_folder`, and the fs steps read the records under `<folder>/tmp`, with a root on the binding's `outputs_dir`. This works in an authoritative run too: the base commit's Compose files mount the spy, the report's `proof job_container` names every file mounted into the job, and the driver, not the tested commit, copies the records out. The records are written inside the container the tested image runs in, though, so the job's own code could write or change one there: a record shows what the spy saw only as far as the tested program leaves the folder alone.
 
 ## What the kit needs
 

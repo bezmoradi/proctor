@@ -27,6 +27,36 @@ const (
 	requestExcerptBytes = 4 << 10
 )
 
+var operations = []string{OpRun, OpStart, OpOutput, OpSignal}
+
+type proc struct {
+	id      string
+	d       *Driver
+	j       *job
+	svc     *service
+	name    string
+	dir     string
+	cmd     *exec.Cmd
+	stdout  *capture
+	stderr  *capture
+	logw    *logWriter
+	began   time.Time
+	waited  chan struct{}
+	stopped chan struct{}
+	timer   chan struct{}
+	stopMu  sync.Once
+
+	mu       sync.Mutex
+	timedOut bool
+	termed   bool
+	killed   bool
+	grace    time.Duration
+
+	finishMu sync.Mutex
+	done     *outcome
+	failed   error
+}
+
 type callArgs struct {
 	Job   string   `json:"job"`
 	Args  []string `json:"args"`
@@ -34,6 +64,8 @@ type callArgs struct {
 }
 
 type outcome struct {
+	folder      string
+	outputs     []map[string]any
 	exitCode    int
 	image       string
 	duration    time.Duration
@@ -52,33 +84,63 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 	if d.conn == nil {
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseNotConfigured, "the compose driver has no connection")
 	}
-	switch {
-	case p.Op != OpRun:
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "unknown operation %q; the compose driver has %s", p.Op, OpRun)
-	case p.Credential != nil:
+	if p.Credential != nil {
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s takes no credential", p.Op)
-	case p.Handle != "":
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s takes no handle", p.Op)
+	}
+	switch p.Op {
+	case OpRun:
+		return d.callRun(ctx, p)
+	case OpStart:
+		return d.callStart(ctx, p)
+	case OpOutput, OpSignal:
+		return d.callProcess(ctx, p)
+	}
+	return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "unknown operation %q; the compose driver has %s", p.Op, strings.Join(operations, ", "))
+}
+
+type prepared struct {
+	j     *job
+	svc   *service
+	a     callArgs
+	args  []string
+	stdin string
+}
+
+func (d *Driver) prepare(p protocol.CallParams) (prepared, error) {
+	if p.Handle != "" {
+		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s takes no handle", p.Op)
 	}
 	var a callArgs
 	if err := protocol.Decode(p.Args, &a); err != nil {
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: with: %v", p.Op, err)
+		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: with: %v", p.Op, err)
 	}
 	j := d.jobs[a.Job]
 	switch {
 	case j == nil:
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "job %q isn't declared in the compose driver's policy (%s)", a.Job, argsRule)
+		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "job %q isn't declared in the compose driver's policy (%s)", a.Job, argsRule)
 	case len(a.Args) > j.ExtraArgs:
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "job %s takes at most %d arguments from a step, not %d (%s)", j.Name, j.ExtraArgs, len(a.Args), argsRule)
+		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "job %s takes at most %d arguments from a step, not %d (%s)", j.Name, j.ExtraArgs, len(a.Args), argsRule)
 	case a.Stdin != nil && len(*a.Stdin) > stdinLimit:
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "stdin holds %d bytes; at most %d are allowed (%s)", len(*a.Stdin), stdinLimit, argsRule)
+		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "stdin holds %d bytes; at most %d are allowed (%s)", len(*a.Stdin), stdinLimit, argsRule)
 	}
 	for _, s := range a.Args {
 		if strings.ContainsRune(s, 0) {
-			return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "an argument holds a NUL character (%s)", argsRule)
+			return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "an argument holds a NUL character (%s)", argsRule)
 		}
 	}
-	svc := d.services[j.Service]
+	pr := prepared{j: j, svc: d.services[j.Service], a: a, args: append(append([]string{}, j.Args...), a.Args...)}
+	if a.Stdin != nil {
+		pr.stdin = *a.Stdin
+	}
+	return pr, nil
+}
+
+func (d *Driver) callRun(ctx context.Context, p protocol.CallParams) (protocol.CallResult, error) {
+	pr, err := d.prepare(p)
+	if err != nil {
+		return protocol.CallResult{}, err
+	}
+	j := pr.j
 	limit, deadline := defaultDeadline, defaultDeadline
 	if p.DeadlineMS > 0 {
 		deadline = time.Duration(p.DeadlineMS) * time.Millisecond
@@ -89,18 +151,20 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 	if j.limit > 0 && j.limit < limit {
 		limit = j.limit
 	}
-	args := append(append([]string{}, j.Args...), a.Args...)
-	stdin := ""
-	if a.Stdin != nil {
-		stdin = *a.Stdin
+	proc, err := d.launch(pr)
+	if err != nil {
+		return protocol.CallResult{}, err
 	}
-	out, err := d.execute(ctx, j, svc, args, stdin, limit)
+	defer proc.remove()
+	go proc.deadline(limit)
+	<-proc.waited
+	out, err := proc.finish(ctx)
 	if err != nil {
 		return protocol.CallResult{}, err
 	}
 	fact := map[string]any{
 		"job":         j.Name,
-		"service":     svc.name,
+		"service":     pr.svc.name,
 		"image":       out.image,
 		"exit_code":   out.exitCode,
 		"duration_ms": out.duration.Milliseconds(),
@@ -108,123 +172,199 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 		"killed":      out.killed,
 		"oom_killed":  out.oomKilled,
 	}
-	addStreams(fact, out.stdout, out.stdoutTotal, out.stderr, out.stderrTotal)
+	addStreams(fact, out.stdout, out.stdoutTotal, out.stderr, out.stderrTotal, true)
+	out.addOutputs(fact)
 	return protocol.CallResult{Fact: fact, Evidence: protocol.Evidence{
 		Summary:         summary(j, out, deadline),
-		RequestExcerpt:  requestExcerpt(svc.name, args, a.Stdin),
+		RequestExcerpt:  requestExcerpt(pr.svc.name, pr.args, pr.a.Stdin),
 		ResponseExcerpt: responseExcerpt(out),
 		DurationMS:      out.duration.Milliseconds(),
 	}}, nil
 }
 
-func (d *Driver) execute(ctx context.Context, j *job, svc *service, args []string, stdin string, limit time.Duration) (outcome, error) {
+func (d *Driver) launch(pr prepared) (*proc, error) {
+	j, svc := pr.j, pr.svc
 	b := make([]byte, 8)
 	if _, err := rand.Read(b); err != nil {
-		return outcome{}, err
+		return nil, err
 	}
 	name := containerPrefix + hex.EncodeToString(b)
 	dir, err := os.MkdirTemp("", "proctor-compose-")
 	if err != nil {
-		return outcome{}, protocol.Errorf(protocol.CauseDriverFailed, "cannot make a folder for the job's Compose file: %v", err)
+		return nil, protocol.Errorf(protocol.CauseDriverFailed, "cannot make a folder for the job's Compose file: %v", err)
 	}
-	defer os.RemoveAll(dir)
 	data, err := svc.runFile(d.conn.project, j.Name)
-	if err != nil {
-		return outcome{}, protocol.Errorf(protocol.CauseDriverFailed, "cannot write the job's Compose file: %v", err)
+	if err == nil {
+		err = os.WriteFile(filepath.Join(dir, "job.json"), data, 0o600)
 	}
-	file := filepath.Join(dir, "job.json")
-	if err := os.WriteFile(file, data, 0o600); err != nil {
-		return outcome{}, protocol.Errorf(protocol.CauseDriverFailed, "cannot write the job's Compose file: %v", err)
+	if err != nil {
+		_ = os.RemoveAll(dir)
+		return nil, protocol.Errorf(protocol.CauseDriverFailed, "cannot write the job's Compose file: %v", err)
 	}
 	if err := d.watch(name); err != nil {
-		return outcome{}, protocol.Errorf(protocol.CauseDriverFailed, "cannot start the process that removes the job's container if the driver is stopped: %v", err)
+		_ = os.RemoveAll(dir)
+		return nil, protocol.Errorf(protocol.CauseDriverFailed, "cannot start the process that removes the job's container if the driver is stopped: %v", err)
 	}
-	defer func() { _ = quick(d.docker, "rm", "--force", name) }()
-	argv := []string{"compose", "--project-name", d.conn.project, "--file", file, "--project-directory", d.conn.dir, "--progress", "quiet", "run", "-T", "--no-deps", "--name", name, svc.name}
-	argv = append(argv, args...)
+	argv := []string{"compose", "--project-name", d.conn.project, "--file", filepath.Join(dir, "job.json"), "--project-directory", d.conn.dir, "--progress", "quiet", "run", "-T", "--no-deps", "--name", name, svc.name}
+	argv = append(argv, pr.args...)
 	cmd := exec.Command(d.docker, argv...)
 	cmd.Env = dockerEnv(d.docker)
 	cmd.Dir = "/"
-	cmd.Stdin = strings.NewReader(stdin)
+	cmd.Stdin = strings.NewReader(pr.stdin)
 	cmd.WaitDelay = time.Second
 	ownGroup(cmd)
-	stdout := &capture{}
-	stderr := &capture{}
-	var logw *logWriter
+	p := &proc{d: d, j: j, svc: svc, name: name, dir: dir, cmd: cmd, stdout: &capture{}, stderr: &capture{}, waited: make(chan struct{}), stopped: make(chan struct{}), timer: make(chan struct{})}
 	if d.conn.appLog != "" {
-		logw = &logWriter{path: d.conn.appLog, level: j.LogLevel, service: svc.name}
-		stderr.tee = logw
+		p.logw = &logWriter{path: d.conn.appLog, level: j.LogLevel, service: svc.name}
+		p.stderr.tee = p.logw
 	}
-	cmd.Stdout, cmd.Stderr = stdout, stderr
-	start := time.Now()
+	cmd.Stdout, cmd.Stderr = p.stdout, p.stderr
+	p.began = time.Now()
 	if err := cmd.Start(); err != nil {
-		return outcome{}, protocol.Errorf(protocol.CauseQueryError, "job %s: cannot start docker compose run: %v", j.Name, err)
+		_ = os.RemoveAll(dir)
+		return nil, protocol.Errorf(protocol.CauseQueryError, "job %s: cannot start docker compose run: %v", j.Name, err)
 	}
-	waited := make(chan struct{})
 	go func() {
 		_ = cmd.Wait()
-		close(waited)
+		close(p.waited)
 	}()
-	termGrace := min(j.grace, max(limit, 0)/2)
+	return p, nil
+}
+
+func (p *proc) deadline(limit time.Duration) {
+	defer close(p.timer)
+	termGrace := min(p.j.grace, max(limit, 0)/2)
 	timer := time.NewTimer(max(limit-termGrace, 0))
 	defer timer.Stop()
-	o := outcome{grace: termGrace}
 	select {
-	case <-waited:
+	case <-p.waited:
+		return
+	case <-p.stopped:
+		return
 	case <-timer.C:
-		o.timedOut = true
-		if termGrace > 0 {
-			o.termed = true
-			signal := svc.stop
-			if signal == "" {
-				signal = "TERM"
-			}
-			_ = quick(d.docker, "kill", "--signal", signal, name)
-			hard := time.NewTimer(termGrace)
-			select {
-			case <-waited:
-			case <-hard.C:
-			}
-			hard.Stop()
-		}
+	}
+	p.mu.Lock()
+	p.timedOut, p.grace = true, termGrace
+	p.mu.Unlock()
+	if termGrace > 0 {
+		p.mu.Lock()
+		p.termed = true
+		p.mu.Unlock()
+		_ = quick(p.d.docker, "kill", "--signal", p.stopSignal(), p.name)
+		hard := time.NewTimer(termGrace)
+		defer hard.Stop()
 		select {
-		case <-waited:
-		default:
-			o.killed = quick(d.docker, "kill", name) == nil
-			client := time.NewTimer(clientGrace)
-			select {
-			case <-waited:
-			case <-client.C:
-				killGroup(cmd)
-				<-waited
-			}
-			client.Stop()
+		case <-p.waited:
+			return
+		case <-p.stopped:
+			return
+		case <-hard.C:
 		}
 	}
-	if logw != nil {
-		logw.flush()
+	if p.exited() {
+		return
 	}
-	o.stdout, o.stdoutTotal = stdout.result()
-	o.stderr, o.stderrTotal = stderr.result()
-	st, err := inspect(d.docker, name)
+	killed := quick(p.d.docker, "kill", p.name) == nil
+	p.mu.Lock()
+	p.killed = killed
+	p.mu.Unlock()
+	p.reap()
+}
+
+func (p *proc) stopSignal() string {
+	if p.svc.stop != "" {
+		return p.svc.stop
+	}
+	return "TERM"
+}
+
+func (p *proc) reap() bool {
+	client := time.NewTimer(clientGrace)
+	defer client.Stop()
+	select {
+	case <-p.waited:
+		return true
+	case <-client.C:
+	}
+	killGroup(p.cmd)
+	last := time.NewTimer(clientGrace)
+	defer last.Stop()
+	select {
+	case <-p.waited:
+		return true
+	case <-last.C:
+		return false
+	}
+}
+
+func (p *proc) exited() bool {
+	select {
+	case <-p.waited:
+		return true
+	default:
+		return false
+	}
+}
+
+func (p *proc) finish(ctx context.Context) (outcome, error) {
+	p.finishMu.Lock()
+	defer p.finishMu.Unlock()
+	if p.done != nil || p.failed != nil {
+		return p.result()
+	}
+	o, err := p.settle(ctx)
 	if err != nil {
-		return outcome{}, protocol.Errorf(protocol.CauseQueryError, "job %s: docker compose run started no container: %s", j.Name, lastLine(string(o.stderr), err.Error()))
+		p.failed = err
+	} else {
+		p.done = &o
+	}
+	return o, err
+}
+
+func (p *proc) result() (outcome, error) {
+	if p.failed != nil {
+		return outcome{}, p.failed
+	}
+	return *p.done, nil
+}
+
+func (p *proc) settle(ctx context.Context) (outcome, error) {
+	<-p.timer
+	if p.logw != nil {
+		p.logw.flush()
+	}
+	p.mu.Lock()
+	o := outcome{timedOut: p.timedOut, termed: p.termed, killed: p.killed, grace: p.grace}
+	p.mu.Unlock()
+	o.stdout, o.stdoutTotal = p.stdout.result()
+	o.stderr, o.stderrTotal = p.stderr.result()
+	st, err := inspect(p.d.docker, p.name)
+	if err != nil {
+		return outcome{}, protocol.Errorf(protocol.CauseQueryError, "job %s: docker compose run started no container: %s", p.j.Name, lastLine(string(o.stderr), err.Error()))
 	}
 	if st.started.IsZero() {
-		return outcome{}, protocol.Errorf(protocol.CauseQueryError, "job %s: its container was created but never started: %s", j.Name, lastLine(st.err+"\n"+string(o.stderr), "Docker gave no reason"))
+		return outcome{}, protocol.Errorf(protocol.CauseQueryError, "job %s: its container was created but never started: %s", p.j.Name, lastLine(st.err+"\n"+string(o.stderr), "Docker gave no reason"))
 	}
-	if svc.pin != "" && st.image != svc.pin {
-		return outcome{}, protocol.Errorf(protocol.CauseQueryError, "job %s: its container ran image %s, not %s, the image the binding pins", j.Name, st.image, svc.pin)
+	if p.svc.pin != "" && st.image != p.svc.pin {
+		return outcome{}, protocol.Errorf(protocol.CauseQueryError, "job %s: its container ran image %s, not %s, the image the binding pins", p.j.Name, st.image, p.svc.pin)
 	}
 	o.exitCode, o.image, o.oomKilled = st.exitCode, st.image, st.oom
 	if o.exitCode != 0 && o.stderrTotal <= streamLimit && len(o.stderr) > 0 && o.stderr[len(o.stderr)-1] == '\n' {
 		o.stderr, o.stderrTotal = o.stderr[:len(o.stderr)-1], o.stderrTotal-1
 	}
-	o.duration = time.Since(start)
+	o.duration = time.Since(p.began)
 	if !st.finished.IsZero() && st.finished.After(st.started) {
 		o.duration = st.finished.Sub(st.started)
 	}
+	if o.folder, o.outputs, err = p.copyOutputs(ctx); err != nil {
+		return outcome{}, err
+	}
 	return o, nil
+}
+
+func (p *proc) remove() {
+	_ = quick(p.d.docker, "rm", "--force", p.name)
+	_ = os.RemoveAll(p.dir)
 }
 
 type state struct {

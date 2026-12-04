@@ -32,8 +32,16 @@ func (v *validation) add(rule, path, format string, args ...any) {
 
 func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (protocol.ValidateResult, error) {
 	v := &validation{r: protocol.ValidateResult{Kind: protocol.KindAct, Problems: []protocol.Problem{}, Refs: []string{}}}
-	if p.Op != OpRun {
-		v.add("EXE-01", "$.do", "the compose driver has no operation %q; it has %s", p.Op, OpRun)
+	no := false
+	switch p.Op {
+	case OpRun, OpStart:
+	case OpOutput:
+		v.r.Kind, v.r.StateCheck = protocol.KindObserve, &no
+		return v.r, nil
+	case OpSignal:
+		return v.r, nil
+	default:
+		v.add("EXE-01", "$.do", "the compose driver has no operation %q; it has %s", p.Op, strings.Join(operations, ", "))
 		return v.r, nil
 	}
 	refs.RefuseFill(v.add, "$.with", p.Args, "a compose step")
@@ -56,7 +64,13 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		return v.r, nil
 	}
 	v.r.Uses = []string{entryKey(name)}
-	if j.limit > 0 {
+	if p.Op == OpStart {
+		if !j.Start {
+			v.add(processRule, "$.with.job", "job %s isn't declared with start: true, so a step can only run it, with the %s operation; add start: true to the job in the compose driver's policy to let a step start it and work with it while it runs", name, OpRun)
+			return v.r, nil
+		}
+		v.r.Uses = append(v.r.Uses, startKey(name))
+	} else if j.limit > 0 {
 		v.r.TimeoutMS, v.r.TimeoutFrom = j.limit.Milliseconds(), fmt.Sprintf("job %s's timeout", name)
 	}
 	extra := v.checkExtra(args, j)
@@ -67,6 +81,10 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	v.r.FixedTarget = !runScoped(v.r.Refs)
 	if j.Destructive {
 		v.r.ExactTargets = exactTargets(j, extra)
+	}
+	if p.Op == OpStart {
+		v.r.StateCheck = &no
+		return v.r, nil
 	}
 	v.checkExpect(p)
 	return v.r, nil
