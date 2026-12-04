@@ -187,6 +187,7 @@ For CI, see [Authoritative mode](docs/guides/ci-github.md) and [`examples/github
 - [Configuration](docs/reference/configuration.md): `proctor.yaml`, the binding and the environment variables.
 - [Specification format](docs/reference/specifications.md): validation rules, matchers, paths, references and state checks.
 - [Drivers](docs/reference/drivers.md): every official driver and simulator in one line, with a page per family for its operations and limits.
+- [Driver protocol](docs/reference/driver-protocol.md): the messages a driver in any language answers on stdin and stdout, the version handshake and what Proctor does with each answer.
 - [Features](docs/reference/features.md): every feature `proctor version --features` lists.
 - [Rules](docs/reference/rules.md): every rule ID a message can name, such as EXE-14, and what it refuses.
 - [Reports and exit codes](docs/reference/reports.md): exit codes, result reasons and what each JSON report holds.

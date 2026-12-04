@@ -61,7 +61,7 @@ With `environment` and no `--binding`, `commands` runs the environment's scripts
 | `examples/environment/` | An [environment](guides/environments.md) whose scripts are plain shell: a local AWS emulator and a stand-in service, on one or two instances |
 | `examples/github/` | The reference GitHub workflow and CODEOWNERS file |
 | `examples/github/env/`, `examples/github/environments/` | An example disposable environment for the workflow, whose `up` and `down` scripts authoritative mode runs from the base commit, copied to `proctor/env/` and `proctor/environments/` |
-| `examples/sample/` | A sample users API and its `proctor/` folder, with the `kafka` repository driver, run end to end in CI |
+| `examples/sample/` | A sample users API and its `proctor/` folder, checked with official drivers only, run end to end in CI |
 | `examples/driver-python/` | A repository driver in one Python file with no dependencies, and a project that runs it on the host and in its pinned `python` image; CI runs it against the sample |
 | `proctor/` | Proctor's check of itself with the cli driver, run in CI (see [Self-check](development.md#self-check)) |
 | `.claude-plugin/marketplace.json`, `claude-plugin/` | The Claude Code plugin marketplace and its `proctor` plugin: the skill, the `Stop` hook and the Git `pre-push` hook of [Coding agents](guides/agents.md) |

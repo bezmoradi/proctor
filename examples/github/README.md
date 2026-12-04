@@ -7,7 +7,8 @@ To use them:
 1. Copy `proctor.yml` to `.github/workflows/`, `CODEOWNERS` to `.github/`, `env/` to `proctor/env/` and `environments/` to `proctor/environments/`, so `/proctor/` in CODEOWNERS covers them, and add `environment: { up: env/up.sh, down: env/down.sh }` to `proctor/proctor.yaml` ([Start the environment from Proctor](../../docs/guides/parallel-instances.md#start-the-environment-from-proctor)).
 2. Replace the owners. Set `PROCTOR_VERSION` to a release, `PROCTOR_SHA256` to the line for `proctor-<version>-linux-amd64.tar.gz` in that release's `SHA256SUMS`, and `<commit>` in `bezmoradi/proctor/actions/setup-proctor@<commit>` to a commit of Proctor's repository (see [In CI](../../docs/guides/install.md#in-ci)).
 3. Set `identities` in `env/up.sh` to the `bearer` identities `proctor/proctor.yaml` declares, and adapt `environments/compose.verify.yaml` to the application: its dependencies, port 8080 and its issuer setting. Pin every image there by digest. The same scripts start the environment on your machine: `APP_IMAGE=<an image you built> proctor env up` ([Keep an environment up](../../docs/guides/parallel-instances.md#keep-an-environment-up)).
-4. Protect the target branch with the settings below.
+4. Merge these files in a first pull request, before `verdict` is a required check: authoritative mode reads CODEOWNERS, the environment and any repository drivers from the base commit, so that pull request's own `verdict` fails (INT-11) and it merges on a code owner's review alone ([First pull request](../../docs/guides/ci-github.md#first-pull-request)).
+5. Then protect the target branch with the settings below, which make `verdict` required; from the next pull request on, it can pass.
 
 ## What the workflow does
 
