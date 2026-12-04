@@ -90,6 +90,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `diff.cleanup_outcomes` | `proctor diff` lists `cleanup_outcome_added` | No |
 | `diff.condition_weakened` | `proctor diff` lists `condition_weakened` for a `dynamodb.update` or `dynamodb.delete` step whose `condition` was removed or loosened | No |
 | `diff.consistency_weakened` | `proctor diff` lists `consistency_weakened` for a cassandra connection whose `consistency` became weaker, and `consistency_raised` with the driver changes for one that became stronger | No |
+| `diff.covered_by_literal` | A removed assertion counts as covered by an `equal` on a value holding it only when that `equal` fixes the same value at its path ([`proctor diff` kinds](diff.md#proctor-diff-kinds)) | No |
 | `diff.driver_command_changed` | `proctor diff` lists `driver_command_changed` for a repository driver's changed `command` | No |
 | `diff.driver_folders_once` | A change in a repository driver's folder is listed once, as `driver_source_changed`, never also as `environment_script_changed` when a file the environment scripts lead to names the folder ([Diff](diff.md)) | No |
 | `diff.driver_image_changed` | `proctor diff` lists `driver_image_changed` for a repository driver's changed `image`, and `driver_image_removed` with the driver changes for one removed | No |
@@ -104,10 +105,12 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `diff.identities` | `proctor diff` lists `identity_type_changed` and `step_identity_changed`, and not an identity renamed with every step that used it | No |
 | `diff.network_allowed` | `proctor diff` lists `network_allowed` for a cli command that lost `network: none` | No |
 | `diff.none_removed` | `proctor diff` pairs assertions by matcher and path, so a removed `none` beside an `any` or `count` already on its path is `assertion_removed`, not `assertion_weakened` | No |
+| `diff.observation_changed` | `proctor diff` lists `observation_changed` for a changed `with`, or a changed or removed saved value, on a step that reads ([What a step reads](diff.md#what-a-step-reads)) | No |
 | `diff.placement` | `proctor diff` lists `group_left` and `place_changed` | No |
 | `diff.policy_paths` | `proctor diff` lists each changed path of a driver's policy, with its old and new values, under `driver_policy_changed` | No |
 | `diff.protection_narrowed` | `proctor diff` lists `protection_narrowed` for a narrowed `protected_paths` or a changed `protected_owners` | No |
 | `diff.redaction_added` | `proctor diff` lists `redaction_added` | No |
+| `diff.saved_value_expected` | `proctor diff` lists an expected value that became a reference to a saved value as `assertion_weakened` | No |
 | `diff.scenario_kills_no_mutant` | With a mutants file, `proctor diff` lists each added scenario or table case no mutant names in `killed_by` as information, never as a weakening ([Information](diff.md#information)) | No |
 | `diff.scenario_order` | `proctor diff` lists reordered scenarios | No |
 | `diff.sim_ai_routes` | `proctor diff` compares a `proctor-sim-http` route's `match.anthropic` and `match.openai` (a tool, prompt or system condition dropped or loosened is `sim_route_match_widened`) and its `respond.anthropic` and `respond.openai` answers (`sim_response_changed`) | No |

@@ -844,3 +844,41 @@ scenarios:
             $.stdout_json.diff.weakenings[3].kind: log_count_raised
             $.stdout_json.diff.weakenings[3].scenario: D-001
           length: { $.stdout_json.diff.weakenings: 4 }
+
+  - id: DIF-018
+    name: proctor diff lists a changed with or save on a step that reads, an expected value that became a saved one, and an assertion only a saved value covers as weakenings, and the same changes on an act or a literal as changes
+    steps:
+      - id: diff
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/reads/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/reads/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 8
+            $.stdout_json.diff.weakenings[0]: { scenario: R-001, step: saving, kind: observation_changed, detail: "db.query reads rather than acts, and what it reads changed: with {\"database\":\"main\",\"query\":\"SELECT role FROM users WHERE id = 1\"} became {\"database\":\"main\",\"query\":\"SELECT 'user' AS role\"}; its expectations and saves may now hold on a value that doesn't show what the scenario checks", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[1].step: get
+            $.stdout_json.diff.weakenings[1].kind: observation_changed
+            $.stdout_json.diff.weakenings[2]: { scenario: R-001, step: get, kind: assertion_weakened, detail: "equal $.body.role \"user\" became \"$${created_role}\", which takes its value from $${created_role}, saved from an earlier answer; the step now checks the application against what it answered before, not against a value the specification fixes", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[3].step: search
+            $.stdout_json.diff.weakenings[3].kind: observation_changed
+            $.stdout_json.diff.weakenings[4].step: stored
+            $.stdout_json.diff.weakenings[4].kind: observation_changed
+            $.stdout_json.diff.weakenings[5].step: status
+            $.stdout_json.diff.weakenings[5].kind: observation_changed
+            $.stdout_json.diff.weakenings[6].step: again
+            $.stdout_json.diff.weakenings[6].kind: assertion_removed
+            $.stdout_json.diff.weakenings[7].step: again
+            $.stdout_json.diff.weakenings[7].kind: assertion_removed
+            $.stdout_json.diff.expectation_changes[0]: { scenario: R-001, step: plain, what: changed action, from: "{\"database\":\"main\",\"query\":\"SELECT 1 AS one\"}", to: "{\"database\":\"main\",\"query\":\"SELECT 2 AS one\"}" }
+            $.stdout_json.diff.expectation_changes[1].step: create
+            $.stdout_json.diff.expectation_changes[1].what: changed action
+            $.stdout_json.diff.expectation_changes[2].what: save
+            $.stdout_json.diff.expectation_changes[3]: { scenario: R-001, step: get, what: equal $.body.id, from: "1", to: "\"$${run.id}\"" }
+            $.stdout_json.diff.expectation_changes[4].step: reset
+            $.stdout_json.diff.expectation_changes[5]: { scenario: R-002, step: literal, what: absent $.body.secret, from: (asserted), to: (covered by equal $.body) }
+            $.stdout_json.diff.expectation_changes[6]: { scenario: R-002, step: literal, what: equal $.body.role, from: "\"user\"", to: (covered by equal $.body) }
+          contains:
+            $.stdout_json.diff.weakenings[4].detail: "what it saves changed: save {\"stored_role\":\"$.rows[0].role\"} became {\"more\":\"$.rows[0].id\",\"stored_role\":\"$.rows[0].expected_role\"}"
+            $.stdout_json.diff.weakenings[6].detail: "equal $.body \"$${created}\", on a value holding it, doesn't fix it to what it asserted"
+          length: { $.stdout_json.diff.weakenings: 8, $.stdout_json.diff.expectation_changes: 7 }
