@@ -283,6 +283,7 @@ var features = []string{
 	"redaction.headers",
 	"redaction.sensitive_field_names",
 	"redaction.sensitive_numbers",
+	"redaction.step_scoped",
 	"redaction.token_counts",
 	"redaction.wildcard",
 	"redis",

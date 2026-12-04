@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"proctor/internal/expr"
 	"proctor/internal/model"
@@ -1178,6 +1179,14 @@ func (r *Runner) sensitiveAt(p redactPath) bool {
 	return sensitivePath(p.canonical) || sensitivePath(p.dotted) || r.headerKeyPath(p.canonical)
 }
 
+func (r *Runner) ownSensitiveAt(p redactPath) bool {
+	return ownSensitive(p.canonical) || ownSensitive(p.dotted)
+}
+
+func (r *Runner) wrappedAt(p redactPath) bool {
+	return wrapped(p.canonical) || wrapped(p.dotted)
+}
+
 func (r *Runner) sensitiveTarget(p string) bool {
 	return sensitivePath(p) || r.headerKeyPath(p)
 }
@@ -1289,6 +1298,54 @@ func (r *Runner) scrubAt(path redactPath, v any, red []string) {
 	}
 }
 
+func (r *Runner) scrubFact(fact any, red []string) *scrubber {
+	local := &scrubber{}
+	r.scrubFactAt(newRedactPath("$"), fact, red, local)
+	return local
+}
+
+func (r *Runner) scrubFactAt(path redactPath, v any, red []string, local *scrubber) {
+	if r.listedAt(path, red) {
+		r.scrub.addLeaves(v)
+		return
+	}
+	switch x := v.(type) {
+	case string:
+		switch {
+		case r.headerKeyPath(path.canonical) || (r.ownSensitiveAt(path) || r.wrappedAt(path)) && !plainWord(x):
+			r.scrub.add(x)
+		case r.sensitiveAt(path):
+			local.add(x)
+		}
+	case json.Number:
+		switch {
+		case r.headerKeyPath(path.canonical) || r.ownSensitiveAt(path):
+			r.scrub.addNumber(x.String())
+		case r.sensitiveAt(path):
+			local.addNumber(x.String())
+		}
+	case map[string]any:
+		for k, e := range x {
+			r.scrubFactAt(path.child(k), e, red, local)
+		}
+	case []any:
+		for i, e := range x {
+			r.scrubFactAt(path.index(i), e, red, local)
+		}
+	}
+}
+
+func plainWord(t string) bool {
+	n := 0
+	for _, c := range t {
+		if !unicode.IsLetter(c) {
+			return false
+		}
+		n++
+	}
+	return n < plainWordMax
+}
+
 func textLeaves(v any) []string {
 	switch x := v.(type) {
 	case string:
@@ -1389,11 +1446,83 @@ func pathUnder(p, root string) bool {
 	return expr.Under(p, root)
 }
 
-func sensitivePath(p string) bool {
-	for _, part := range strings.FieldsFunc(p, func(c rune) bool { return c == '.' || c == '[' }) {
-		if SensitiveName(part) {
+func pathParts(p string) []string {
+	return strings.FieldsFunc(p, func(c rune) bool { return c == '.' || c == '[' })
+}
+
+func indexPart(part string) bool {
+	i := strings.TrimSuffix(part, "]")
+	return i != part && strings.Trim(strings.TrimPrefix(i, "-"), "0123456789") == ""
+}
+
+func pathNames(p string) []string {
+	var names []string
+	for _, part := range pathParts(p) {
+		if !indexPart(part) {
+			names = append(names, part)
+		}
+	}
+	return names
+}
+
+func wrapped(p string) bool {
+	names := pathNames(p)
+	n := len(names)
+	if n < 2 || describingKey(names[n-1]) {
+		return false
+	}
+	for _, name := range names[:n-1] {
+		if credentialKey(name) {
 			return true
 		}
 	}
 	return false
+}
+
+func credentialKey(name string) bool {
+	if !SensitiveName(name) {
+		return false
+	}
+	words := nameWords(strings.Trim(name, `'"]`))
+	for i, w := range words {
+		switch strings.TrimSuffix(w, "s") {
+		case "password", "secret", "token":
+			return true
+		case "api":
+			if i+1 < len(words) && words[i+1] == "key" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func sensitivePath(p string) bool {
+	names := pathNames(p)
+	if len(names) == 0 {
+		return false
+	}
+	leaf := names[len(names)-1]
+	if SensitiveName(leaf) {
+		return true
+	}
+	if describingKey(leaf) {
+		return false
+	}
+	for _, name := range names[:len(names)-1] {
+		if SensitiveName(name) {
+			return true
+		}
+	}
+	return false
+}
+
+func ownSensitive(p string) bool {
+	names := pathNames(p)
+	return len(names) > 0 && SensitiveName(names[len(names)-1])
+}
+
+func describingKey(name string) bool {
+	words := nameWords(strings.Trim(name, `'"]`))
+	return len(words) > 0 && (describingWords[words[len(words)-1]] || describingKeys[words[len(words)-1]])
 }

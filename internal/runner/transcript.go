@@ -105,8 +105,10 @@ func (r *Runner) keepFact(sr *StepResult, fact any, red []string, t timing) {
 	if sr.rec == nil {
 		return
 	}
-	r.scrubRedacted("$", fact, red)
 	sr.rec.fact = r.redactTranscript(r.redactValue("$", fact, red))
+	if sr.local != nil {
+		sr.rec.fact = sr.local.walk(sr.rec.fact)
+	}
 	sr.rec.hasFact = true
 	if t.mode != "" {
 		sr.rec.poll = &transcript.Poll{Mode: t.mode, Window: t.window}

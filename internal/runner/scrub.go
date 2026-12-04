@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -14,8 +15,9 @@ import (
 )
 
 const (
-	minScrubbed = 4
-	minInLog    = 8
+	minScrubbed  = 4
+	minInLog     = 8
+	plainWordMax = 16
 )
 
 type scrubber struct {
@@ -238,6 +240,51 @@ func (s *scrubber) addLeaves(v any) {
 	}
 }
 
+func (s *scrubber) absorb(o *scrubber) {
+	if o == nil || o == s {
+		return
+	}
+	o.mu.Lock()
+	values, numbers, known := append([]string(nil), o.values...), append([]string(nil), o.numbers...), append([]knownValue(nil), o.known...)
+	o.mu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, v := range values {
+		if !contains(s.values, v) {
+			s.values = append(s.values, v)
+		}
+	}
+	for _, v := range numbers {
+		if !contains(s.numbers, v) {
+			s.numbers = append(s.numbers, v)
+		}
+	}
+	for _, k := range known {
+		if !slices.ContainsFunc(s.known, func(e knownValue) bool { return e.value == k.value }) {
+			s.known = append(s.known, k)
+		}
+	}
+	sort.Slice(s.values, func(i, j int) bool { return len(s.values[i]) > len(s.values[j]) })
+	sort.Slice(s.numbers, func(i, j int) bool { return len(s.numbers[i]) > len(s.numbers[j]) })
+	sort.SliceStable(s.known, func(i, j int) bool { return len(s.known[i].value) > len(s.known[j].value) })
+}
+
+func (s *scrubber) with(o *scrubber) *scrubber {
+	if o == nil {
+		return s
+	}
+	o.mu.Lock()
+	empty := len(o.values) == 0 && len(o.numbers) == 0
+	o.mu.Unlock()
+	if empty {
+		return s
+	}
+	out := &scrubber{}
+	out.absorb(s)
+	out.absorb(o)
+	return out
+}
+
 func (s *scrubber) clean(t string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -326,6 +373,8 @@ const redactedShown = 5
 var sensitiveWords = []string{"password", "secret", "token", "api_key"}
 
 var describingWords = map[string]bool{"type": true, "kind": true, "name": true, "label": true, "count": true, "url": true, "uri": true, "said": true}
+
+var describingKeys = map[string]bool{"$ref": true, "description": true, "enum": true, "format": true, "length": true, "pattern": true, "title": true}
 
 var countedTokens = map[string]bool{"audio": true, "budget": true, "completion": true, "image": true, "input": true, "max": true, "min": true, "num": true, "output": true, "prediction": true, "prompt": true, "reasoning": true, "text": true, "thinking": true, "total": true}
 
@@ -530,7 +579,7 @@ func (r *Runner) scrubOutcome(out *Outcome) {
 }
 
 func (r *Runner) scrubStep(st *StepResult) {
-	s := r.scrub
+	s := r.scrub.with(st.local)
 	st.Message = s.clean(st.Message)
 	if st.Action != nil {
 		st.Action.Summary = s.clean(st.Action.Summary)

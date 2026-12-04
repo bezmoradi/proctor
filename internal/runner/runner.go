@@ -166,7 +166,8 @@ type StepResult struct {
 
 	AfterSkippedAct bool `json:"after_skipped_act,omitempty"`
 
-	rec *stepRecord
+	rec   *stepRecord
+	local *scrubber
 }
 
 type ScenarioResult struct {

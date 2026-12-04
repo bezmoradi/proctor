@@ -108,6 +108,7 @@ type sampleResult struct {
 	pass    bool
 	vacuous bool
 	leaks   []leak
+	local   *scrubber
 }
 
 type leak struct {
@@ -267,6 +268,10 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 			r.chooseAlternative(&s, alts, op)
 		}
 		last = s
+		if sr.local == nil {
+			sr.local = &scrubber{}
+		}
+		sr.local.absorb(s.local)
 		r.record(&sr, s.ev)
 		if len(s.leaks) > 0 {
 			break
@@ -619,9 +624,9 @@ func (r *Runner) sample(ctx context.Context, h *host, op protocol.Operation, arg
 			return sampleResult{handle: res.Handle}, protocol.Errorf(protocol.CauseDriverFailed, "the fact doesn't match the fact_schema of %s: %s", op.Name, strings.Join(msgs, "; "))
 		}
 	}
-	r.scrubRedacted("$", res.Fact, op.Redact)
+	local := r.scrubFact(res.Fact, op.Redact)
 	r.scrubHeaders(res.Fact)
-	s := sampleResult{handle: res.Handle, fact: res.Fact, ev: res.Evidence, pass: true, leaks: r.scanFact(h, window, op.Scan, res.Fact)}
+	s := sampleResult{handle: res.Handle, fact: res.Fact, ev: res.Evidence, pass: true, leaks: r.scanFact(h, window, op.Scan, res.Fact), local: local}
 	for _, c := range checks {
 		a := r.judge(c, res.Fact, op.Redact, op.Name)
 		if a.Result != Pass {

@@ -85,11 +85,12 @@ func (r *Runner) repeat(ctx context.Context, ref model.StepRef, st model.Step, b
 	var recs []*stepRecord
 	var reps []Repetition
 	var res StepResult
+	var local *scrubber
 	start := time.Now()
 	for i := 1; i <= rp.Times; i++ {
 		if i > 1 && !pause(ctx, time.Until(start.Add(time.Duration(i-1)*every))) {
 			out := res
-			out.Repetitions, out.DurationMS = reps, millis(time.Since(start))
+			out.Repetitions, out.DurationMS, out.local = reps, millis(time.Since(start)), local
 			out.Result, out.Reason, out.Cause = Error, ReasonAborted, ""
 			out.Message = fmt.Sprintf("the run was interrupted after %d of %d repetitions", i-1, rp.Times)
 			out.rec = repeatRecord(base.rec, recs)
@@ -117,6 +118,10 @@ func (r *Runner) repeat(ctx context.Context, ref model.StepRef, st model.Step, b
 			rep.Summary = res.Action.Summary
 		}
 		reps = append(reps, rep)
+		if local == nil {
+			local = &scrubber{}
+		}
+		local.absorb(res.local)
 		if res.rec != nil {
 			recs = append(recs, res.rec)
 		}
@@ -130,7 +135,7 @@ func (r *Runner) repeat(ctx context.Context, ref model.StepRef, st model.Step, b
 		}
 	}
 	out := res
-	out.Repetitions, out.DurationMS = reps, millis(time.Since(start))
+	out.Repetitions, out.DurationMS, out.local = reps, millis(time.Since(start)), local
 	out.rec = repeatRecord(base.rec, recs)
 	if out.Result == Pass {
 		return out
