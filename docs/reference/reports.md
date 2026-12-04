@@ -391,7 +391,7 @@ An instance:
 | `up`, `down` | object | when they ran | `path`, `exit_code`, `timed_out`, `interrupted`, `error`, `duration_ms`, `log`, the path of its log, and, when it failed, `log_tail`, the log's last lines, [scrubbed](../guides/parallel-instances.md#start-the-environment-from-proctor) |
 | `recovered_down` | object | when the run before on that number never finished its own `down` | the same fields, for the `down` run first |
 | `left_running` | list of text | when there are any | each process `up` or `down` left in their process group, as `name (pid N)`, which Proctor stopped after `down` |
-| `kept` | boolean | when true | the instance stays up after the run: [kept up](../guides/parallel-instances.md#keep-an-environment-up) by `--keep-environment`, without `down`, or run against with `--instance`, without `up` or `down` |
+| `kept` | boolean | when true | the run ran against an instance [kept up](../guides/parallel-instances.md#keep-an-environment-up) by `proctor env up`, with `--instance`, without `prepare`, `up` or `down`, and the instance stays up |
 | `problem` | text | when it didn't start | why, given once for the scenarios NOT_RUN `instance_not_started` on it |
 
 ### The authoritative report

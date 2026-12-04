@@ -26,16 +26,11 @@ type briefDoc struct {
 	Instances *struct {
 		PrepareProblem string `json:"prepare_problem"`
 		Runs           []struct {
-			Index   int       `json:"index"`
-			Name    string    `json:"name"`
-			Problem string    `json:"problem"`
-			Kept    bool      `json:"kept"`
-			Up      *struct{} `json:"up"`
+			Index   int    `json:"index"`
+			Name    string `json:"name"`
+			Problem string `json:"problem"`
 		} `json:"runs"`
 	} `json:"instances"`
-	Provenance struct {
-		Config string `json:"config"`
-	} `json:"provenance"`
 	Readiness string                  `json:"readiness"`
 	Summary   *runner.Summary         `json:"summary"`
 	Scenarios []runner.ScenarioResult `json:"scenarios"`
@@ -94,10 +89,6 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 		for _, r := range in.Runs {
 			if r.Problem != "" {
 				briefLine(w, errLabel, fmt.Sprintf("instance %d (%s)", r.Index, r.Name), r.Problem)
-			}
-			if r.Kept && r.Up != nil {
-				cflag := configFlag(d.Provenance.Config)
-				briefLine(w, "KEPT", fmt.Sprintf("instance %d (%s)", r.Index, r.Name), fmt.Sprintf("kept up: proctor run --instance %d%s runs against it again, proctor env down --instance %d%s stops it", r.Index, cflag, r.Index, cflag))
 			}
 		}
 	}

@@ -845,7 +845,7 @@ func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out 
 		fmt.Fprintf(w, "Environment:     %s\n", baseEnvNote)
 	}
 	if ar.Instances != nil {
-		writeInstanceLines(w, ar.Instances, "")
+		writeInstanceLines(w, ar.Instances)
 	}
 	writeEarlier(w, ar.EarlierAttempts)
 	writeDrivers(w, ar.Drivers)

@@ -76,7 +76,7 @@ if [ -f "$pidfile" ]; then
 fi
 ```
 
-`down` checks that the process ID still belongs to the program before it stops it, since the number can belong to another program by then, such as after the machine restarted. Under `proctor run`, a program started with `&` stays in the process group Proctor holds for the instance, and Proctor stops whatever of it `down` leaves, naming it in the report's `left_running`; after `proctor env up` or `--keep-environment`, Proctor has let the group go, so `down` must stop it ([Keep an environment up](parallel-instances.md#keep-an-environment-up)). A program that starts children of its own needs a process group of its own for `down` to stop them all: start it with `setsid PROGRAM...` on Linux, or `perl -e 'setpgrp(0, 0); exec @ARGV' PROGRAM...` on macOS, which has no `setsid`, and stop the group with `kill -TERM -- "-$pid"`.
+`down` checks that the process ID still belongs to the program before it stops it, since the number can belong to another program by then, such as after the machine restarted. Under `proctor run`, a program started with `&` stays in the process group Proctor holds for the instance, and Proctor stops whatever of it `down` leaves, naming it in the report's `left_running`; after `proctor env up`, Proctor has let the group go, so `down` must stop it ([Keep an environment up](parallel-instances.md#keep-an-environment-up)). A program that starts children of its own needs a process group of its own for `down` to stop them all: start it with `setsid PROGRAM...` on Linux, or `perl -e 'setpgrp(0, 0); exec @ARGV' PROGRAM...` on macOS, which has no `setsid`, and stop the group with `kill -TERM -- "-$pid"`.
 
 ## Waiting until it answers
 

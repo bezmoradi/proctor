@@ -366,11 +366,10 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `run.github_event` | `proctor run --authoritative --github-event`: the pull request head or base from the GitHub Actions job's event, with its name checked against the OIDC token's `event_name` ([The GitHub event](../guides/ci-github.md#the-github-event)) | No: a flag |
 | `run.id_placed_instance` | On more than one instance, a placed scenario's `${run.id}` holds the instance's number, so it differs on each | No: the form of a value Proctor makes |
 | `run.id_placed_letters` | A placed scenario's `${run.id}` adds `i` and the instance's number, so the run id keeps to lower-case letters, digits and `-` on any number of instances | No: the form of a value Proctor makes |
-| `run.instance` | `proctor run --instance N` runs against an instance that `proctor env up` or `--keep-environment` left up | No: a flag |
+| `run.instance` | `proctor run --instance N` runs against an instance that `proctor env up` left up | No: a flag |
 | `run.instances` | Parallel instances: `environment.instances`, `parallel_safe` and `proctor run --instances` | Yes: `instances`, `parallel_safe` |
 | `run.instances_driver_list` | On several instances, the terminal lists drivers the same on every instance once, marked `(all instances)`, before each instance's own drivers ([Parallel instances](../guides/parallel-instances.md#run)) | No |
 | `run.json_refusals` | A `run` refused before it reads the configuration reports on stdout with `--json` | No |
-| `run.keep_environment` | `proctor run --keep-environment` leaves each instance whose `up` succeeded up, with `kept` in the report | No: a flag |
 | `run.only` | `proctor run --only` | No: a flag |
 | `run.plan_busiest` | The plan's floor line names the heaviest file or group and gives this run's busiest instance's weight beside it, and each placed file's weight | No |
 | `run.plan_fewer_reason` | When a run starts fewer instances than `--instances` asks for, the plan says why | No |

@@ -69,7 +69,7 @@ proctor run --instance 1    # edit, proctor validate, run again, as often as nee
 proctor env down
 ```
 
-`proctor run --keep-environment` leaves the instances of an ordinary run up the same way. In CI, `proctor run --authoritative --base-environment` runs the base commit's scripts, never the pull request's ([The environment from the base commit](../../../docs/guides/ci-github.md#the-environment-from-the-base-commit)).
+In CI, `proctor run --authoritative --base-environment` runs the base commit's scripts, never the pull request's ([The environment from the base commit](../../../docs/guides/ci-github.md#the-environment-from-the-base-commit)).
 
 A plain `proctor run` meanwhile takes the next free instance number, so it doesn't touch the one kept up; finish with one, which starts and stops everything itself. When another project on the machine uses the ports `up` takes, move their base in `up` and `down` alike.
 

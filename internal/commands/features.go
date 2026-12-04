@@ -363,7 +363,6 @@ var features = []string{
 	"run.instances",
 	"run.instances_driver_list",
 	"run.json_refusals",
-	"run.keep_environment",
 	"run.only",
 	"run.plan_busiest",
 	"run.plan_fewer_reason",

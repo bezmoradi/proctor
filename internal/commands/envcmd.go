@@ -77,7 +77,7 @@ func newEnvDownCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o envOptions
 	cmd := &cobra.Command{
 		Use:   "down",
-		Short: "Stop instances that proctor env up or run --keep-environment left up",
+		Short: "Stop instances that proctor env up left up",
 		Example: `  proctor env down
   proctor env down --instance 2`,
 		Args: cobra.NoArgs,
@@ -193,13 +193,13 @@ func envUp(o envOptions, stdout, stderr io.Writer) int {
 		return exitError
 	}
 	defer slots.Release()
-	doc := &instancesDoc{Runs: make([]instanceRun, 1), keptShown: true}
+	doc := &instancesDoc{Runs: make([]instanceRun, 1)}
 	l := site.place.life(site.scripts, slots.Indexes[0], 1, &doc.Runs[0])
 	hidden := sensitiveEnv()
 	scrub := runner.NewSharedScrub()
 	show := func(code int) int {
 		doc.finish(scrub)
-		writeInstanceLines(stdout, doc, "")
+		writeInstanceLines(stdout, doc)
 		return code
 	}
 	if leftUp(l.home) {
@@ -240,11 +240,11 @@ func envUp(o envOptions, stdout, stderr io.Writer) int {
 		return down(exitInvalid, err.Error())
 	}
 	l.run.Target = b.Environment
-	if err := l.keepUp(1, site.rep.ConfigPath); err != nil {
+	if err := l.keepUp(site.rep.ConfigPath); err != nil {
 		return down(exitError, err.Error())
 	}
 	doc.finish(scrub)
-	writeInstanceLines(stdout, doc, "")
+	writeInstanceLines(stdout, doc)
 	cflag := configFlag(o.config)
 	fmt.Fprintf(stdout, "Binding:         %s\n", safe(l.in.Text(site.scripts.binding)))
 	fmt.Fprintf(stdout, "Env file:        %s\n", safe(l.envFile))
@@ -307,12 +307,8 @@ func envDown(o envOptions, stdout, stderr io.Writer) int {
 			continue
 		}
 		home := filepath.Join(base, strconv.Itoa(i))
-		count := 1
-		if k, err := readKept(home); err == nil && k.Instances > 0 {
-			count = k.Instances
-		}
 		doc := &instancesDoc{Runs: make([]instanceRun, 1)}
-		l := site.place.life(site.scripts, i, count, &doc.Runs[0])
+		l := site.place.life(site.scripts, i, 1, &doc.Runs[0])
 		group, err := lifecycle.HoldGroup()
 		if err != nil {
 			slots.Release()
@@ -328,7 +324,7 @@ func envDown(o envOptions, stdout, stderr io.Writer) int {
 		}
 		slots.Release()
 		doc.finish(scrub)
-		writeInstanceLines(stdout, doc, "")
+		writeInstanceLines(stdout, doc)
 	}
 	return worst
 }
