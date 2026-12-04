@@ -72,7 +72,7 @@ project: my-api
 manifest: manifest.yaml
 requires:
   proctor: ">=0.8.0"   # the version of the proctor that ran init
-  features: []
+  features: [matchers.matches]
 drivers:
   http: { official: http }
 identities:
@@ -104,10 +104,11 @@ scenarios:
         expect:
           equal:
             $.status: 200
-          absent: [$.body_invalid]
+          matches:
+            "$.headers.content-type[0]": "(application/json|text/plain)(;.*)?"
 ```
 
-A 2xx step must assert more than its status (EXE-03), so the starting scenario also checks that the answer isn't broken JSON. The binding tells Proctor where the application runs:
+A 2xx step must also claim what the response holds (EXE-03), so the starting scenario checks that the answer says it is JSON or text; change the claim to what your health endpoint answers, such as `equal: { $.body.status: ok }`. The binding tells Proctor where the application runs:
 
 ```yaml
 # proctor/environments/local.yaml

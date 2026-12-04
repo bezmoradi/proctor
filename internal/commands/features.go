@@ -153,6 +153,7 @@ var features = []string{
 	"environment.prepare",
 	"environment.shared_dir",
 	"exe01.driver_repeats_dropped",
+	"exe03.answer_claims",
 	"exe03.no_body",
 	"exe07.no_state_change",
 	"exe07.open_before_act",

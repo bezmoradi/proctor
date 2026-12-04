@@ -160,6 +160,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `environment.prepare` | `environment.prepare`, a script run once before the instances start | Yes: `environment.prepare` |
 | `environment.shared_dir` | `PROCTOR_SHARED_DIR`, the checkout's folder that stays from run to run, for `prepare`, `up` and `down` | Partly: an `environment` or `mutation` script, or a `.sh` file under `proctor/` one names, whose text names `PROCTOR_SHARED_DIR` ([Requirements](../guides/install.md#requirements)) |
 | `exe01.driver_repeats_dropped` | A driver's problem that repeats one of EXE-01's `args_schema` problems word for word isn't reported twice | No |
+| `exe03.answer_claims` | A 2xx http step must claim what the response holds, on its body or a header; `absent`, `excludes`, `differs`, `present` of the whole body, a `matches` every short text meets and claims on `$.status` don't count (EXE-03) | No |
 | `exe03.no_body` | `absent: ["$.body", "$.body_text"]` checks that a response has no body; either path alone is refused (EXE-03) | No |
 | `exe07.no_state_change` | An official driver can say an act changes no state, so it needs no state check (EXE-07) | No |
 | `exe07.open_before_act` | A read of what has arrived on a handle, such as `ws.messages`, counts as an act's state check only when the step that opened the handle comes before the act, or is the act ([State checks across drivers](specifications.md#state-checks-across-drivers)) | No |

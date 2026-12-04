@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,10 +36,6 @@ type expectation struct {
 	Differs   map[string]any      `json:"differs"`
 	AtLeast   map[string]any      `json:"at_least"`
 	AtMost    map[string]any      `json:"at_most"`
-}
-
-func (e expectation) count() int {
-	return len(e.Equal) + len(e.Present) + len(e.Absent) + len(e.Keys) + len(e.Length) + len(e.Unordered) + len(e.Any) + len(e.None) + len(e.Contains) + len(e.Count) + len(e.Matches) + len(e.Excludes) + len(e.Differs) + len(e.AtLeast) + len(e.AtMost)
 }
 
 func (e expectation) paths() []string {
@@ -402,14 +399,91 @@ func (v *validation) checkStatus(ex expectation, p protocol.ValidateParams) {
 	if p.Setup || !valid || code < 200 || code >= 300 {
 		return
 	}
-	switch lone := loneBodyAbsence(ex); {
-	case lone != "" && ex.count()-1 == 1:
-		v.add("EXE-03", "$.expect.absent", "absent: [%s] alone doesn't show that the %d response has no body, since a body that isn't JSON is $.body_text and one that is JSON is $.body; list both, absent: [\"$.body\", \"$.body_text\"], or assert a header", lone, code)
-	case ex.count() == 1 && code == 204:
-		v.add("EXE-03", "$.expect", "a verification step expecting %d must also assert that the body is absent, absent: [\"$.body\", \"$.body_text\"], or a header", code)
-	case ex.count() == 1:
-		v.add("EXE-03", "$.expect", "a verification step expecting %d must also assert a body field or header", code)
+	if positiveClaims(ex) > 0 || noBody(ex) {
+		return
 	}
+	switch lone := loneBodyAbsence(ex); {
+	case lone != "":
+		v.add("EXE-03", "$.expect.absent", "absent: [%s] alone doesn't show that the %d response has no body, since a body that isn't JSON is $.body_text and one that is JSON is $.body; list both, absent: [\"$.body\", \"$.body_text\"], or claim what a header holds", lone, code)
+	case code == 204:
+		v.add("EXE-03", "$.expect", "a verification step expecting %d must also assert that the body is absent, absent: [\"$.body\", \"$.body_text\"], or claim what a header holds", code)
+	default:
+		v.add("EXE-03", "$.expect", "a verification step expecting %d must also claim what the response holds: equal, contains, keys, length, unordered, any, none, count, at_least, at_most or a matches whose pattern doesn't match every short text, on a body field or a header, or present of a field below $.body or of a header that not every response carries; absent, excludes, differs, present of $.body or $.body_text, and claims on $.status pass for almost any answer, so they don't count", code)
+	}
+}
+
+var everyResponse = []string{"connection", "content-length", "content-type", "date", "keep-alive", "server", "transfer-encoding"}
+
+var trivialProbes = []string{"x", "7", "-", "{}", "aZ_9", "\u00e9"}
+
+func noBody(ex expectation) bool {
+	return slices.Contains(ex.Absent, "$.body") && slices.Contains(ex.Absent, "$.body_text")
+}
+
+func answerPath(p string, present bool) bool {
+	segs, err := jsonpath.ParseQuery(p)
+	if err != nil || len(segs) == 0 || segs[0].IsIndex {
+		return false
+	}
+	switch segs[0].Name {
+	case "body", "body_text":
+		return !present || len(segs) > 1
+	case "headers", "header_lists", "set_cookies":
+		if len(segs) == 1 {
+			return false
+		}
+		return !present || segs[0].Name == "set_cookies" || segs[1].IsIndex || !slices.Contains(everyResponse, strings.ToLower(segs[1].Name))
+	}
+	return false
+}
+
+func trivialPattern(x any) bool {
+	s, isText := x.(string)
+	if !isText || refs.Has(s) {
+		return false
+	}
+	re, err := regexp.Compile(`^(?:` + s + `)$`)
+	if err != nil {
+		return false
+	}
+	for _, probe := range trivialProbes {
+		if !re.MatchString(probe) {
+			return false
+		}
+	}
+	return true
+}
+
+func positiveClaims(ex expectation) int {
+	n := 0
+	for _, p := range ex.Present {
+		if answerPath(p, true) {
+			n++
+		}
+	}
+	for _, m := range []map[string]any{ex.Equal, ex.Length, ex.Any, ex.None, ex.Contains, ex.Count, ex.AtLeast, ex.AtMost} {
+		for p := range m {
+			if answerPath(p, false) {
+				n++
+			}
+		}
+	}
+	for p := range ex.Keys {
+		if answerPath(p, false) {
+			n++
+		}
+	}
+	for p := range ex.Unordered {
+		if answerPath(p, false) {
+			n++
+		}
+	}
+	for p, x := range ex.Matches {
+		if answerPath(p, false) && !trivialPattern(x) {
+			n++
+		}
+	}
+	return n
 }
 
 func loneBodyAbsence(ex expectation) string {

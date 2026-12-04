@@ -238,7 +238,8 @@ scenarios:
         expect:
           equal:
             $.status: 200
-          absent: [$.body_invalid]
+          matches:
+            "$.headers.content-type[0]": "(application/json|text/plain)(;.*)?"
 `},
 		{initBinding, `drivers:
   http:
