@@ -5,10 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -85,19 +83,14 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 	r := integrity.Load(src, c.config)
 	switch {
 	case cs != nil:
-		r.CheckUnlisted(cs.RegularPaths(), nil)
+		r.CheckCommitTree(repo, cs)
 	case inGit:
-		r.CheckUnlisted(workTreeFiles(repoDir))
+		r.CheckWorkTree(repo)
 	default:
-		r.CheckUnlisted(folderFiles(repoDir, r.ProtectedRoot))
+		r.CheckFolder(repoDir)
 	}
 	if inGit {
 		r.CheckDriverFolders(repo.Dir())
-		if cs != nil {
-			r.CheckAttributes(repo, cs.OID(), cs.RegularPaths())
-		} else if files, err := workTreeFiles(repoDir); err == nil {
-			r.CheckAttributes(repo, "", files)
-		}
 	}
 	if r.Config != nil && r.Config.Mutation != nil {
 		if inGit {
@@ -201,42 +194,4 @@ func checkMutation(r *integrity.Report, repoDir string, src integrity.Source, li
 		listed[f] = true
 	}
 	r.CheckMutantFiles(repoDir, src, integrity.WorkTreeState(repoDir, listed), lines)
-}
-
-func workTreeFiles(dir string) ([]string, error) {
-	listed, err := mutate.ListFiles(dir)
-	if err != nil {
-		return nil, err
-	}
-	var out []string
-	for _, p := range listed {
-		if fi, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(p))); err == nil && fi.Mode().IsRegular() {
-			out = append(out, p)
-		}
-	}
-	return out, nil
-}
-
-func folderFiles(dir, root string) ([]string, error) {
-	if root == "" {
-		return nil, nil
-	}
-	var out []string
-	err := filepath.WalkDir(filepath.Join(dir, filepath.FromSlash(root)), func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.Type().IsRegular() {
-			rel, err := filepath.Rel(dir, p)
-			if err != nil {
-				return err
-			}
-			out = append(out, filepath.ToSlash(rel))
-		}
-		return nil
-	})
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	return out, err
 }

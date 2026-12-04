@@ -81,11 +81,39 @@ func CheckCommit(repo *gitrepo.Repo, commit, configPath string) *Report {
 		r.add(Violation, "INT-08", "", "%v; check that this clone has the commit, and fetch it if not", err)
 		return r
 	}
-	oid, tree := src.oid, src.tree
 	r := Load(src, configPath)
-	r.Commit = oid
+	r.Commit = src.oid
+	r.CheckCommitTree(repo, src)
+	return r
+}
+
+func (r *Report) CheckCommitTree(repo *gitrepo.Repo, src *CommitSource) {
+	r.checkTree(treeView{
+		entries: src.tree,
+		read: func(_ string, e gitrepo.Entry) ([]byte, error) {
+			data, err := repo.Blob(e.OID)
+			if err != nil {
+				return nil, fmt.Errorf("cannot read blob: %v; check that the clone is whole, and fetch the commit again if not", err)
+			}
+			return data, nil
+		},
+		attrs: func(paths []string) (map[string]map[string]string, error) {
+			return repo.Attributes(src.oid, paths)
+		},
+	})
+}
+
+type treeView struct {
+	entries map[string]gitrepo.Entry
+	read    func(p string, e gitrepo.Entry) ([]byte, error)
+	attrs   func(paths []string) (map[string]map[string]string, error)
+}
+
+var lfsPointer = []byte("version https://git-lfs.github.com/spec/")
+
+func (r *Report) checkTree(t treeView) {
 	if r.ProtectedRoot == "" {
-		return r
+		return
 	}
 	var extra []string
 	if r.Config != nil {
@@ -94,32 +122,42 @@ func CheckCommit(repo *gitrepo.Repo, commit, configPath string) *Report {
 
 	reported := map[string]bool{}
 	for _, d := range protectedDirs(r.ProtectedRoot, extra) {
-		if e, ok := tree[d]; ok && !reported[d] {
+		if e, ok := t.entries[d]; ok && !reported[d] {
 			reported[d] = true
 			r.add(Violation, "INT-13", d, "should be a directory holding protected inputs, but is a %s (mode %s); make it a real folder holding the files themselves", kindOf(e), e.Mode)
 		}
 	}
 
-	var protectedPaths, regular []string
-	var codeowners []string
-	for _, p := range sortedKeys(tree) {
-		e := tree[p]
-		if !Protected(p, r.ProtectedRoot, extra) {
-			continue
+	var protectedPaths []string
+	for _, p := range sortedKeys(t.entries) {
+		if Protected(p, r.ProtectedRoot, extra) {
+			protectedPaths = append(protectedPaths, p)
 		}
-		protectedPaths = append(protectedPaths, p)
+	}
+	var attrs map[string]map[string]string
+	var attrErr error
+	if t.attrs != nil {
+		attrs, attrErr = t.attrs(protectedPaths)
+	}
+
+	var regular, codeowners []string
+	for _, p := range protectedPaths {
+		e := t.entries[p]
 		if !e.Regular() {
 			r.add(Violation, "INT-13", p, "protected input is a %s (mode %s); only regular files are allowed, so commit the file itself there", kindOf(e), e.Mode)
 			continue
 		}
 		regular = append(regular, p)
-		data, err := repo.Blob(e.OID)
+		data, err := t.read(p, e)
 		if err != nil {
-			r.add(Violation, "INT-07", p, "cannot read blob: %v; check that the clone is whole, and fetch the commit again if not", err)
+			r.add(Violation, "INT-07", p, "%v", err)
 			continue
 		}
-		if bytes.HasPrefix(data, []byte("version https://git-lfs.github.com/spec/")) {
+		switch {
+		case bytes.HasPrefix(data, lfsPointer):
 			r.add(Violation, "INT-13", p, "protected input is a Git LFS pointer; commit the file itself, outside Git LFS")
+		case attrs[p]["filter"] == "lfs":
+			r.add(Violation, "INT-13", p, "protected input is stored in Git LFS (its Git attribute filter is lfs); commit the file itself, outside Git LFS")
 		}
 		if !Protected(p, r.ProtectedRoot, nil) {
 			if r.ProtectedPathHashes == nil {
@@ -136,29 +174,10 @@ func CheckCommit(repo *gitrepo.Repo, commit, configPath string) *Report {
 		r.add(Violation, "INT-11", "", "more than one CODEOWNERS file (%s); keep exactly one", strings.Join(codeowners, ", "))
 	}
 
-	r.CheckAttributes(repo, oid, protectedPaths)
-	return r
-}
-
-func (r *Report) CheckAttributes(repo *gitrepo.Repo, commit string, paths []string) {
-	if r.ProtectedRoot == "" {
-		return
+	if attrErr != nil {
+		r.add(Violation, "INT-14", "", "cannot evaluate Git attributes: %v; check that git runs and can read this repository", attrErr)
 	}
-	var extra []string
-	if r.Config != nil {
-		extra = r.Config.ProtectedPaths
-	}
-	var protected []string
-	for _, p := range paths {
-		if Protected(p, r.ProtectedRoot, extra) {
-			protected = append(protected, p)
-		}
-	}
-	attrs, err := repo.Attributes(commit, protected)
-	if err != nil {
-		r.add(Violation, "INT-14", "", "cannot evaluate Git attributes: %v; check that git runs and can read this repository", err)
-	}
-	for _, p := range protected {
+	for _, p := range protectedPaths {
 		for _, a := range sortedKeys(attrs[p]) {
 			if forbiddenAttr(a) {
 				r.add(Violation, "INT-14", p, "Git attribute %q is %s on a protected path; remove it from the .gitattributes line that matches this path, so its diff shows in review", a, attrs[p][a])
@@ -214,16 +233,6 @@ func (r *Report) CheckUnlisted(paths []string, err error) {
 
 func (s *CommitSource) OID() string {
 	return s.oid
-}
-
-func (s *CommitSource) RegularPaths() []string {
-	var out []string
-	for _, p := range sortedKeys(s.tree) {
-		if s.tree[p].Regular() {
-			out = append(out, p)
-		}
-	}
-	return out
 }
 
 func isSpecCandidate(p string, r *Report) bool {

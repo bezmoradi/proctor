@@ -273,3 +273,22 @@ func (r *Repo) Dirty() (bool, error) {
 	}
 	return len(out) > 0, nil
 }
+
+func (r *Repo) WorkingPaths() ([]string, error) {
+	out, err := r.git(nil, "ls-files", "-z", "-c", "-o", "--exclude-standard")
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var paths []string
+	for _, rec := range bytes.Split(out, []byte{0}) {
+		p := string(rec)
+		if p == "" || seen[p] {
+			continue
+		}
+		seen[p] = true
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	return paths, nil
+}

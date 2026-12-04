@@ -121,7 +121,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	}
 	src := integrity.WorkTreeSource{Root: repo.Dir()}
 	rep := integrity.Load(src, o.config)
-	rep.CheckUnlisted(workTreeFiles(repo.Dir()))
+	rep.CheckWorkTree(repo)
 	rep.CheckDriverFolders(repo.Dir())
 	if rep.Config != nil && rep.Config.Mutation == nil {
 		return refuse(o.config + " has no mutation key, so there are no mutants to run; add one that names the mutants file, as the mutation testing guide shows; see MUT-01")

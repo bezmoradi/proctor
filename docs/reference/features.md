@@ -458,6 +458,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `update_check.cache` | The update check asks GitHub at most once a day, keeping its answer in `proctor/update-check.json` in the user's cache folder ([Update](../guides/install.md#update)) | No |
 | `validate.binding` | `proctor validate --binding`, which starts the drivers with the binding as `run` does, without contacting the application | No: a flag |
 | `validate.env_file` | `proctor validate --binding --env-file` | No: a flag |
+| `validate.integrity` | `validate`, a local `run` and `mutate` run on the working tree, as it is on disk, every static check `integrity` runs on a commit, with the same rule IDs: symbolic links, submodules, nested repositories and Git LFS where protected inputs live (INT-13), more than one CODEOWNERS file (INT-11) and diff-hiding Git attributes (INT-14); `validate --commit` runs them on the commit | No |
 | `validate.no_git` | `proctor validate` outside a Git repository | No |
 | `version.protocol` | `proctor version --json` gives `protocol`, the driver protocol version this build speaks ([Protocol versions](driver-protocol.md#versions)) | No |
 | `waive.rows` | A table waiver that names its rows | Yes: `rows` |

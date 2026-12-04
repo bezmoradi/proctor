@@ -239,7 +239,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		return emitLocal(o.report, c.json, stdout, stderr, render)
 	}
 	rep := integrity.Load(integrity.WorkTreeSource{Root: repo.Dir()}, c.config)
-	rep.CheckUnlisted(workTreeFiles(repo.Dir()))
+	rep.CheckWorkTree(repo)
 	rep.CheckDriverFolders(repo.Dir())
 	if code := rep.ExitCode(); code != exitOK {
 		dc := &driverCheck{stopped: stoppedOutcome(rep, code, false, nil)}
