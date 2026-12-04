@@ -910,6 +910,9 @@ func (r *Report) checkFactFeatures(c *model.Config, info map[model.StepRef]model
 			}
 		}
 	}
+	for _, where := range r.guardUses {
+		u.note("exe09.relation_guard", where)
+	}
 	r.judgeUsed(c, u.used)
 }
 

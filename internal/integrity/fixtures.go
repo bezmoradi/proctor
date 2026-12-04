@@ -128,7 +128,7 @@ func (r *Report) applyFixtureInfo(c *model.Config, info map[model.StepRef]model.
 	ds := r.describeSteps(p, fixtureScenario(), ats, info, c)
 	r.fixtures = false
 	markShowsUses(ds, c, used, false)
-	r.checkRunScoped(p, "fixtures", ds, c, false)
+	r.checkRunScoped(p, "fixtures", ds, c, false, map[relationKey]bool{})
 }
 
 func (r *Report) checkFixturesExercised(c *model.Config, info map[model.StepRef]model.StepInfo) {

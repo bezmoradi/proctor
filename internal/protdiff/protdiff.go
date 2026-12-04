@@ -1149,7 +1149,7 @@ func compareRelations(b, h *model.Config) []Weakening {
 			}
 			reported[e] = true
 			out = append(out, Weakening{Driver: rel.Act.Driver, Kind: "state_check_declared",
-				Detail: fmt.Sprintf("relations gained %s: a read on driver %s of %s now counts as the state check after an act on driver %s on %s, which EXE-07 would otherwise refuse as on another driver; judge whether the act really changes what that read shows", e, sh.Driver, sh.Target, rel.Act.Driver, rel.Act.Target)})
+				Detail: fmt.Sprintf("relations gained %s: a read on driver %s of %s now counts as the state check after an act on driver %s on %s, which EXE-07 would otherwise refuse as on another driver, and as the guard before a destructive act on it as written (EXE-09); judge whether the act really changes what that read shows", e, sh.Driver, sh.Target, rel.Act.Driver, rel.Act.Target)})
 		}
 	}
 	return out

@@ -155,6 +155,7 @@ var features = []string{
 	"exe07.open_before_act",
 	"exe07.started_handle",
 	"exe09.related_guard",
+	"exe09.relation_guard",
 	"exe09.waivers_guard_nothing",
 	"exe11.fact_paths",
 	"fix04.cause_interrupted",

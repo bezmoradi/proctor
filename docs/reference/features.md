@@ -162,6 +162,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `exe07.open_before_act` | A read of what has arrived on a handle, such as `ws.messages`, counts as an act's state check only when the step that opened the handle comes before the act, or is the act ([State checks across drivers](specifications.md#state-checks-across-drivers)) | No |
 | `exe07.started_handle` | A read of what has arrived on a handle whose opening operation starts what sends to it (`starts_source`), such as `cli.output` after `cli.start`, counts as the state check of an act before the opening step too ([State checks across drivers](specifications.md#state-checks-across-drivers)) | No: a driver's `hello` field and a check |
 | `exe09.related_guard` | Only an earlier read of the same or a related target guards a destructive request (EXE-09) | No |
+| `exe09.relation_guard` | A read on another driver guards a destructive act when a relation names the act's target as written and the read's target ([Guards across drivers](specifications.md#guards-across-drivers)) | Yes: a destructive step that only such a read guards, found by `validate` and `run`, which start the drivers |
 | `exe09.waivers_guard_nothing` | A waived destructive request guards no later one (EXE-09) | No |
 | `exe11.fact_paths` | Expectation and save paths are checked against each operation's fact schema (EXE-11) | No |
 | `fix04.cause_interrupted` | An ERROR an interrupt caused has cause `interrupted` | No |

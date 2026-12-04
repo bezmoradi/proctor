@@ -393,6 +393,8 @@ relations:
 
 The binding gives the cli command's `WORK_DIR` and the root `work` the same folder outside the repository (`values: { WORK_DIR: /tmp/work }` and `roots: { work: /tmp/work }`), and the relation says that the command's writes show in that root, so the reads count as its state check (EXE-07). `DB_PASSWORD`'s value is hidden in the report, as every value under a name holding `password` is.
 
+A command that removes or overwrites files at a fixed path, such as `rm -rf` of a configuration folder, is `destructive: true` and needs an earlier read of what it destroys (EXE-09). An fs read of that folder is the guard when a relation names the command's target as written, arguments included: see [Guards across drivers](../reference/specifications.md#guards-across-drivers).
+
 ## Environment invariants
 
 A scenario that fails part-way can leave behind what it created, and the scenarios after it then fail for that reason alone. Declare in `proctor.yaml` the state that must hold between scenarios, as read-only checks:

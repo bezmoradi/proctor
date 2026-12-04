@@ -9,7 +9,7 @@ Validation requires:
 - a later state check after every request that changes state (EXE-07). An official driver can say that an act changes no state, as `browser.open`, `browser.fill`, `browser.navigate` and `browser.authenticator` do, since they change nothing on the server; such a step needs no state check and refuses `no_state_check` (EXE-07), and a repository driver that says so is refused (exit 3, INT-21);
 - `${run.id}`, a [`${uuid.<label>}`](#uuids) or a saved value in every value a scenario writes and later matches, or in the inputs of the step that matches it, such as the name of the file it reads, so what an earlier run left can't match (FIX-05, see [Values an earlier run left](#values-an-earlier-run-left)). The waiver goes on the step that writes the value;
 - every setup operation to also appear as a verification step, with the same outcome, unless it is a non-destructive act whose state a later verification step of its scenario checks, since that step then reads what it did (FIX-08). The operation is the `do` with every text, number or boolean in `with`, such as an http `method` and `path` or a cli `command`;
-- a destructive request (PUT, PATCH, DELETE, or a POST declared destructive) on a target that refers to neither `${run.id}`, a `${uuid.<label>}` nor a value saved earlier in the scenario to follow an earlier read of the same target, or an earlier destructive request on it that EXE-09 accepted without a waiver, or to waive EXE-09 with a reason. A waived request guards nothing, so each later request on the same target needs its own waiver, which `proctor diff` lists as `rule_waived`. A path built from an identity value, such as `/things/${alice.id}`, is a fixed target, and a read counts only when it reads that target as written, a path above or below it, or a path its policy `shows`, expecting an outcome that reads state (EXE-09);
+- a destructive request (PUT, PATCH, DELETE, or a POST declared destructive) on a target that refers to neither `${run.id}`, a `${uuid.<label>}` nor a value saved earlier in the scenario to follow an earlier read of the same target, or an earlier destructive request on it that EXE-09 accepted without a waiver, or to waive EXE-09 with a reason. A waived request guards nothing, so each later request on the same target needs its own waiver, which `proctor diff` lists as `rule_waived`. A path built from an identity value, such as `/things/${alice.id}`, is a fixed target, and a read counts only when it reads that target as written, a path above or below it, or a path its policy `shows`, expecting an outcome that reads state; a read on another driver counts only through a relation that names the target as written ([Guards across drivers](#guards-across-drivers)) (EXE-09);
 - every path in an expectation, a claim's keys and every `save` path to be one the operation's fact can hold, as its driver's `fact_schema` describes it, and each matcher to name the right kind of value: a list for `length`, `any`, `none` and `count`, an object for `keys`, text for `contains`, a number for `at_least` and `at_most`, text or a number for `matches`, and a value that can hold text (text, a number, a list or an object) for `excludes` (EXE-11). A [filter](#paths)'s key must be one an element can hold, and its value of a kind that key can be, and a claim that is a value must be of a kind the elements can be. Inside a free-form part, such as an http `body`, any path is accepted, so a misspelt `absent` there still can't be caught.
 
 At run time, a `none` claim or a `count` with `is: 0` fails when the list has elements but none of them has one of the claim's keys, since such a claim could never fail (EXE-11). That holds when no element has the key's parent, too: `none: { "$.messages": { json.type: error } }` fails when every frame is plain text, because "no JSON frame of type error" would then also pass when the server starts sending its errors as plain text. The message names the missing part; add a claim that some element has it (`any`, or `count` above 0), or assert what the elements are instead. A `none` claim that is a value, such as `none: { $.roles: admin }`, fails the same way when the list has elements but none of them is of the value's kind, here text, as when the roles become objects.
@@ -254,6 +254,42 @@ relations:
       - { driver: ses, target: sent }
 ```
 
-Declare a relation only when the application's code shows that the act changes what the read reads. EXE-07's message names the relation that would make a refused read on another driver count. Each `{}` in a relation's target matches any text within one `/` segment, `{}` included, so `"/v1/things/{}"` names the act on `/v1/things/{}` and on `/v1/things/t1`, and `"tools/{}"` names `tools/{}_echo`; a read counts when its target is a `shows` target or lies below one by whole segments, so `{ driver: payments, target: routes }` covers a `stub.received` of `routes/charge`. A relation must name targets that steps report, and every `shows` entry must be used by an act and a later read in some scenario, or `validate` and `run` fail with exit 3; quote a target holding `{}`. `proctor diff` lists each added `shows` entry as a `state_check_declared` weakening.
+Declare a relation only when the application's code shows that the act changes what the read reads. EXE-07's message names the relation that would make a refused read on another driver count. Each `{}` in a relation's target matches any text within one `/` segment, `{}` included, so `"/v1/things/{}"` names the act on `/v1/things/{}` and on `/v1/things/t1`, and `"tools/{}"` names `tools/{}_echo`; a read counts when its target is a `shows` target or lies below one by whole segments, so `{ driver: payments, target: routes }` covers a `stub.received` of `routes/charge`. A relation must name targets that steps report, and every `shows` entry must be used by an act and a later read, or by a destructive act and an earlier read that [guards](#guards-across-drivers) it, in some scenario, or `validate` and `run` fail with exit 3; quote a target holding `{}`. `proctor diff` lists each added `shows` entry as a `state_check_declared` weakening.
 
 A second driver of the same official program, or the same `program`, that reaches the same application takes the first one's policy with `policy_from: http` instead of its own `policy` (INT-18), so the two lists can't drift apart, and a read on either can be the state check of a write on the other.
+
+### Guards across drivers
+
+A relation also lets a read on its `shows` driver guard a destructive act on a fixed target (EXE-09), under a narrower match than a state check's, since the read must look at the very thing the act destroys:
+
+- the relation's `act` names one of the act's exact targets, its arguments included, with each reference written `{}` ([`exact_targets`](driver-protocol.md#what-validate-answers)), and not a target above it. A cli command with `targets: [config]` and no step arguments acts on `config`; one that takes a folder as its argument, such as `args: [cache]`, acts on `data/cache` when its target is `data`, which a relation names as `data/cache` or `"data/{}"`. A relation on `data` alone is the state check of each of these acts, and the guard of none;
+- one of the read's targets is a `shows` target itself, not one below it;
+- the read comes earlier, as on one driver: it has at least one expectation and an outcome its driver counts as reading state, and isn't a refused credential variant.
+
+```yaml
+# proctor/proctor.yaml
+relations:
+  - act: { driver: cli, target: config }
+    shows:
+      - { driver: files, target: root/data }
+```
+
+```yaml
+- id: before
+  do: files.tree
+  with: { root: data, path: config }
+  expect:
+    any: { $.entries: { path: settings.json, type: file } }
+- id: remove
+  do: cli.run
+  with: { command: remove-config }
+  expect:
+    equal: { $.exit_code: 0 }
+- id: after
+  do: files.tree
+  with: { root: data, path: config }
+  expect:
+    equal: { $.exists: false }
+```
+
+Here `remove-config`, a destructive command with `targets: [config]` that removes the folder `config` in the fs root `data`, is guarded by the read before it, and the read after it is its state check. The fs driver reports only its root, `root/data`, not the path it reads, so validation can't tell a read of `config` from a read of another folder in the root: read the folder the act removes, as here. A cleanup act a relation guards is sent after a failure as any guarded act is ([Cleanup](../guides/specifications.md#cleanup)), and EXE-09's message suggests the relation that would make a refused read on another driver count. Older Proctor versions accept a guard only on the act's driver (feature `exe09.relation_guard`).

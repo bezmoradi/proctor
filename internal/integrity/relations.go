@@ -40,6 +40,11 @@ func (t *reportedTargets) note(group string, d described) {
 	for _, x := range d.info.Targets {
 		(*m)[group][x] = true
 	}
+	if d.acts() && d.info.Destructive {
+		for _, x := range d.info.ExactTargets {
+			(*m)[group][refs.Template(x, "{}")] = true
+		}
+	}
 }
 
 func (r *Report) validateRelations(c *model.Config) {
@@ -193,7 +198,7 @@ func (r *Report) checkRelationsUsed(c *model.Config, seen reportedTargets, used 
 			case !seenTarget(seen.reads[group], refs.Literal(sh.Target), true):
 				r.add(Invalid, ruleRelations, p, "relations[%d].shows[%d] %s: no step that observes on driver %s, or one sharing its policy, reports this target (its reads report: %s); name the read's target as its driver reports it, or, if no scenario reads it yet, remove it from the relation until one does. "+wholeSuite, i, j, sh, group, listOrNone(seen.reads[group]))
 			case !used[relationKey{i, j}]:
-				r.add(Invalid, ruleRelations, p, "relations[%d].shows[%d]: no step of the listed specifications uses %s, which needs a step on driver %s that acts on %s and, later in its scenario, a step on driver %s that reads %s with at least one expectation and an outcome its driver counts as reading state; a relation nothing uses declares nothing today and would silently count a read added later, so remove it, or add the steps it was written for. "+wholeSuite, i, j, rel.Entry(sh), actGroup, rel.Act.Target, group, sh.Target)
+				r.add(Invalid, ruleRelations, p, "relations[%d].shows[%d]: no step of the listed specifications uses %s, which needs a step on driver %s that acts on %s and, later in its scenario, a step on driver %s that reads %s with at least one expectation and an outcome its driver counts as reading state, as its state check, or such a read earlier than a destructive step on that target as written, as its guard; a relation nothing uses declares nothing today and would silently count a read added later, so remove it, or add the steps it was written for. "+wholeSuite, i, j, rel.Entry(sh), actGroup, rel.Act.Target, group, sh.Target)
 			}
 		}
 	}
