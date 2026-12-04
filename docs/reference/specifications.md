@@ -6,15 +6,28 @@ There is no warning level. Every validation finding fails the command. A step ca
 
 Validation requires:
 
-- a later state check after every request that changes state (EXE-07). An official driver can say that an act changes no state, as `browser.open` and `browser.fill` do, since they change nothing on the server; such a step needs no state check and refuses `no_state_check` (EXE-07), and a repository driver that says so is refused (exit 3, INT-21);
-- `${run.id}` in every value a scenario writes and later matches (FIX-05);
-- every setup operation to also appear as a verification step (FIX-08);
-- a destructive request (PUT, PATCH, DELETE, or a POST declared destructive) on a target that refers to neither `${run.id}` nor a value saved earlier in the scenario to follow an earlier read of the same target, or an earlier destructive request on it that EXE-09 accepted without a waiver, or to waive EXE-09 with a reason. A waived request guards nothing, so each later request on the same target needs its own waiver, which `proctor diff` lists as `rule_waived`. A path built from an identity value, such as `/things/${alice.id}`, is a fixed target, and a read counts only when it reads that target as written, a path above or below it, or a path its policy `shows`, expecting an outcome that reads state (EXE-09);
-- every path in an expectation, a claim's keys and every `save` path to be one the operation's fact can hold, as its driver's `fact_schema` describes it, and each matcher to name the right kind of value: a list for `length`, `any`, `none` and `count`, an object for `keys`, text for `contains`, text or a number for `matches`, and text or a list of texts for `excludes` (EXE-11). Inside a free-form part, such as an http `body`, any path is accepted, so a misspelt `absent` there still can't be caught.
+- a later state check after every request that changes state (EXE-07). An official driver can say that an act changes no state, as `browser.open`, `browser.fill`, `browser.navigate` and `browser.authenticator` do, since they change nothing on the server; such a step needs no state check and refuses `no_state_check` (EXE-07), and a repository driver that says so is refused (exit 3, INT-21);
+- `${run.id}`, a [`${uuid.<label>}`](#uuids) or a saved value in every value a scenario writes and later matches, or in the inputs of the step that matches it, such as the name of the file it reads, so what an earlier run left can't match (FIX-05, see [Values an earlier run left](#values-an-earlier-run-left)). The waiver goes on the step that writes the value;
+- every setup operation to also appear as a verification step, with the same outcome, unless it is a non-destructive act whose state a later verification step of its scenario checks, since that step then reads what it did (FIX-08). The operation is the `do` with every text, number or boolean in `with`, such as an http `method` and `path` or a cli `command`;
+- a destructive request (PUT, PATCH, DELETE, or a POST declared destructive) on a target that refers to neither `${run.id}`, a `${uuid.<label>}` nor a value saved earlier in the scenario to follow an earlier read of the same target, or an earlier destructive request on it that EXE-09 accepted without a waiver, or to waive EXE-09 with a reason. A waived request guards nothing, so each later request on the same target needs its own waiver, which `proctor diff` lists as `rule_waived`. A path built from an identity value, such as `/things/${alice.id}`, is a fixed target, and a read counts only when it reads that target as written, a path above or below it, or a path its policy `shows`, expecting an outcome that reads state (EXE-09);
+- every path in an expectation, a claim's keys and every `save` path to be one the operation's fact can hold, as its driver's `fact_schema` describes it, and each matcher to name the right kind of value: a list for `length`, `any`, `none` and `count`, an object for `keys`, text for `contains`, a number for `at_least` and `at_most`, text or a number for `matches`, and a value that can hold text (text, a number, a list or an object) for `excludes` (EXE-11). A [filter](#paths)'s key must be one an element can hold, and its value of a kind that key can be, and a claim that is a value must be of a kind the elements can be. Inside a free-form part, such as an http `body`, any path is accepted, so a misspelt `absent` there still can't be caught.
 
-At run time, a `none` claim or a `count` with `is: 0` fails when the list has elements but none of them has one of the claim's keys, since such a claim could never fail (EXE-11). That holds when no element has the key's parent, too: `none: { "$.messages": { json.type: error } }` fails when every frame is plain text, because "no JSON frame of type error" would then also pass when the server starts sending its errors as plain text. The message names the missing part; add a claim that some element has it (`any`, or `count` above 0), or assert what the elements are instead.
+At run time, a `none` claim or a `count` with `is: 0` fails when the list has elements but none of them has one of the claim's keys, since such a claim could never fail (EXE-11). That holds when no element has the key's parent, too: `none: { "$.messages": { json.type: error } }` fails when every frame is plain text, because "no JSON frame of type error" would then also pass when the server starts sending its errors as plain text. The message names the missing part; add a claim that some element has it (`any`, or `count` above 0), or assert what the elements are instead. A `none` claim that is a value, such as `none: { $.roles: admin }`, fails the same way when the list has elements but none of them is of the value's kind, here text, as when the roles become objects.
 
 A `waive` on a table's step written as its reason alone must apply in every row. A waiver for some rows names them, `waive: { EXE-09: { rows: [t01_remove_item], reason: <text> } }`: validation refuses a named row the rule doesn't apply to, a row it applies to that the list leaves out, and an unknown case id, and `proctor diff` reports each row the list newly covers as `rule_waived`.
+
+## Values an earlier run left
+
+FIX-05 takes each text an act sends, in its driver's `data` paths or anywhere in `with` for a driver without them, and each later step that expects it. A step expects a value when it is the text of an `equal`, an `unordered` member or a claim of `any`, `none` or `count`, when a `contains` text is part of it, or when a `matches` pattern matches it and spells part of it: text every match must hold, such as `widget-` in `^widget-[0-9]+$`, is part of the value, as a `contains` text would be. A pattern of only classes and repeats, such as `[0-9]{6}`, checks the value's form, which `${run.id}` in the value wouldn't change, so it doesn't expect the value.
+
+The expectation is scoped to the run, and FIX-05 doesn't apply to it, when `${run.id}`, a [`${uuid.<label>}`](#uuids) or a saved value shows that what it reads is this run's:
+
+- the step's inputs hold one, such as the name of what it reads, or, for a step `on` a handle, the inputs of the step that opened the handle do, such as a `ws.connect` to `/rooms/${run.id}`;
+- another key of the same `any`, `none` or `count` claim holds one, since that claim judges one element: in `any: { $.body.items: { id: "t-${run.id}", state: p1 } }`, `p1` is scoped;
+- a [filter](#paths) on its path holds one: `"$.body.items[?@.id=='t-${run.id}'].state": p1`;
+- an `equal` of the same step expects one at a field of an object the value is in, below the top of the fact: `$.body.event.id: "evt-${run.id}"` scopes `$.body.event.type` and everything else below `$.body.event`, while `$.trace_id` beside `$.body` scopes nothing, since the fact's top fields describe the call, not a record.
+
+A field of another object (`$.body.newest.name` beside `$.body.mine.id`), another list element (`$.items[1].name` beside `$.items[0].id`), another claim, and a `contains` of `${run.id}` in a text, which can hold earlier runs' data beside it, don't scope it. Nor does reading on a handle the scenario opened, by itself: a WebSocket or stream can send what the application kept from earlier runs as it opens, and a page shows what the application holds.
 
 ## Matchers
 
@@ -23,30 +36,45 @@ A `waive` on a table's step written as its reason alone must apply in every row.
 | `equal` | equals the expected value, with its JSON type |
 | `present`, `absent` | exists, or doesn't |
 | `keys` | is an object with exactly these keys |
-| `length` | is a list with exactly this many elements |
+| `length` | is a list with exactly this many elements, or with `at_least` and `at_most` elements: `length: { $.stdout_json.files: { at_least: 1 } }` |
 | `unordered` | is a list of exactly these values, in any order |
-| `contains` | is text that contains this text |
-| `any`, `none` | is a list where some element, or no element, has every claimed value |
+| `contains` | is text that contains this text, or every text of a list: `contains: { $.stdout_text: [created, "id=${id}"] }`; through a filter that picks several elements, `{ each: … }` or `{ some: … }` says which of them must |
+| `at_least`, `at_most` | is a JSON number no smaller, or no larger, than this one; both on one path give a range: `at_least: { $.stdout_json.files: 1 }`, `at_most: { $.duration_ms: 3000 }` |
+| `any`, `none` | is a list where some element, or no element, has every claimed value; a claim that is a value, not a mapping, claims the element itself: `any: { $.body.permissions: groups }` |
 | `count` | is a list where exactly `is` elements have every `where` value: `count: { $.items: { where: { state: done }, is: 2 } }` |
 
-Besides `equal`, `present`, `absent`, `keys`, `length`, `unordered`, `any`, `none`, `contains` and `count`, three matchers check text and change:
+- `contains` with a list judges each text as an assertion of its own, `claim[<n>]` in the report, so a failure names each text that's missing. An empty text, which every text contains, is refused alone or in a list, and so are an empty list and a repeated text (exit 3, EXE-03). Older Proctor versions refuse a list (feature `matchers.contains_lists`).
+- A [filter](#paths) picks exactly one element, so `contains` through one that picks several fails. To judge every element it picks, or one of them, say which: `{ each: <text or list> }` passes when the filter picks at least one element and each of them contains each text, and `{ some: <text or list> }` when, for each text, at least one of them does. A filter that picks none fails both, so neither passes on an empty list. A failed `each` names the first element that doesn't contain the text in `at`; a failed `some` gives the picked texts as `actual`. The path must hold a filter (exit 3, EXE-03), and `proctor diff` lists a change from the plain form to `each`, or from either to `some`, as `assertion_weakened` (feature `matchers.contains_each_some`):
+
+  ```yaml
+  contains:
+    "$.json.messages[?@.role=='user'].content": { each: "${run.id}" }
+    "$.json.messages[?@.role=='assistant'].content": { some: [digest, weekly] }
+  ```
+
+- `at_least` and `at_most` are inclusive and take a JSON number, or one `${name}` reference to a saved number (a whole `${row.<column>}` cell is the cell's number). The value at the path must be a JSON number, so text such as `"12"` fails as not a number. Validation refuses (exit 3, EXE-03) a bound that is neither, `at_least` above `at_most` on one path, and an `equal` number on that path outside them; a reference that holds no number at run time makes the step ERROR. Older Proctor versions refuse both keys as unknown (features `matchers.at_least` and `matchers.at_most`).
+- `length` takes a whole number, or `at_least`, `at_most` or both, inclusive, each a whole number or one `${name}` reference to a saved one. Validation refuses (exit 3, EXE-03) another key, neither bound, `at_least` above `at_most`, and `at_least: 0` alone, which every list meets. Older Proctor versions refuse the bounds (feature `matchers.length_bounds`).
+- A claim of `any` and `none` maps relative paths to values, such as `"probes[0].probe": p1` or `headers.user-agent: [x/1]`, each read from one element. A claimed object or list is compared whole, as `equal` compares it, so `headers: { user-agent: [x/1] }` fails on an element whose headers have other keys; claim the key's path instead. A claim that is a value is `{ $: <value> }`, `$` being the element: `any: { $.tags: [blue, red] }` is two claims, some element is `blue` and some is `red`. Older Proctor versions refuse a value as a claim (feature `matchers.value_claims`).
+- A failed `equal` on a list, an object or a long or multi-line text, `unordered` and `matches` say where the value differs, in the assertion's [`differences`](reports.md): the first differing paths, a list's missing and unexpected elements, or the line and column where a pattern stops matching. A failed `any` names the closest element, the one with most of the claimed values, and the claim keys it differs at, and says in `differences` where its values differ (feature `report.claim_differences`).
+
+Besides those, three matchers check text and change:
 
 ```yaml
 expect:
-  matches: { "$.headers.x-request-id[0]": "[0-9a-f]{16}" }
+  matches: { "$.headers.x-request-id[0]": "[0-9a-f]{16}", "$.body.order": "o-${run.id}-[0-9]+" }
   excludes: { "$.body_text": [/workspace, "https://", "@"] }
   differs: { "$.headers.x-request-id[0]": "${first_id}" }
 ```
 
-- `matches` takes an RE2 pattern that must match the whole text, as if written `^(?:…)$`. Validation refuses (exit 3, EXE-12) an invalid pattern, one longer than 1 KiB, one that matches empty text (`.*`, `[0-9]*`), and one holding `${...}`, which it doesn't expand. A JSON number is matched as the fact's JSON writes it, so `[0-9]{13}` checks a time sent as epoch milliseconds (`1795274282478`) and `1.50` or `1e3` is matched as that text. Any other value that isn't text fails.
-- `excludes` takes one text or a list; the text at the path must contain none of them. On a list of texts, such as `$.attribute_keys`, no element may contain any of them, and an empty list fails, since nothing could hold them. A missing path or a value that isn't text or a list of texts fails; an empty text, an empty list of texts to exclude and a repeated text are refused (EXE-12).
+- `matches` takes an RE2 pattern that must match the whole text, as if written `^(?:…)$`. Each `${...}` in it is replaced by its value as literal text, inserted as `(?:…)` with every metacharacter escaped: a saved `a.b+c` matches only `a.b+c`, and a `+` or `{2}` after the reference repeats the whole value. A saved secret inserted this way stays hidden in the output. Validation refuses (exit 3, EXE-12) an invalid pattern, one longer than 1 KiB as written, and one that matches empty text (`.*`, `[0-9]*`, `${id}?`), counting each reference as one character; a value that makes the pattern match empty text at run time makes the step ERROR. Match a literal `${` with `\$\{`. A JSON number is matched as the fact's JSON writes it, so `[0-9]{13}` checks a time sent as epoch milliseconds (`1795274282478`) and `1.50` or `1e3` is matched as that text. Any other value that isn't text fails. Older Proctor versions refuse a reference in a pattern (feature `matchers.matches_references`).
+- `excludes` takes one text or a list; the text at the path must contain none of them. On a list or an object, such as `$.attribute_keys` or a whole JSON `$.body`, no text, key or number in it, at any depth, may contain any of them, a number as the fact's JSON writes it: `excludes: { $.body: "${password}" }` checks that a response echoes the password nowhere. The message names the place that holds one. An empty list, and a list or object with no text, key or number, fail, since nothing could hold them; so do a missing path, `true`, `false` and `null`. An empty text, an empty list of texts to exclude and a repeated text are refused (EXE-12). Older Proctor versions fail or refuse `excludes` on anything but text or a list of texts (feature `matchers.excludes_values`).
 - `differs` takes any value, usually a saved one; the value at the path must be present and not equal to it, compared as `equal` compares (`7` differs from `"7"`).
 
-`proctor diff` lists removing any of them as `assertion_removed` and loosening one as `assertion_weakened`: any change to a `matches` pattern (Proctor can't tell whether the new one accepts more), an `excludes` text that no remaining text rules out (`/workspace` to `/workspace/x`, or a text dropped from the list), and any change to a `differs` value.
+`proctor diff` lists a removed assertion as `assertion_removed`, and these changes as `assertion_weakened`: a `contains` text that no remaining text holds (`created` dropped from the list, `id=7` shortened to `id=` or replaced by another text), any change to a `matches` pattern (Proctor can't tell whether the new one accepts more), an `excludes` text that no remaining text rules out (`/workspace` to `/workspace/x`, or a text dropped from the list), any change to a `differs` value, a lower `at_least` or a higher `at_most`, a `length` that now lets through a length it refused (`3` became `{ at_least: 3 }`, a lower `at_least`, a higher or removed `at_most`), and any change to a bound written as a reference. An added `contains` text, a higher `at_least`, a lower `at_most`, a narrower `length` range and another exact `length` are listed with the other changes.
 
 ## Paths
 
-A path is `$` followed by `.name`, `[index]` and quoted names. A quoted name, `['…']` or `["…"]`, names a key a `.name` can't, such as one with a dot, a slash or a leading digit; inside it `\\`, `\'` and `\"` stand for a backslash and the quotes. Claim keys are relative to one element, so `['dev.x']` there means `$['dev.x']`:
+A path is `$` followed by `.name`, `[index]`, quoted names and, in an expectation, a claim key and `save`, a negative index or a filter. A quoted name, `['…']` or `["…"]`, names a key a `.name` can't, such as one with a dot, a slash or a leading digit; inside it `\\`, `\'` and `\"` stand for a backslash and the quotes. Claim keys are relative to one element, so `['dev.x']` there means `$['dev.x']`:
 
 ```yaml
 expect:
@@ -58,7 +86,26 @@ expect:
 save: { environment: "$.body.labels['com.example-shop.environment']" }
 ```
 
-Without the brackets, `$.body.labels.com.example-shop.environment` reads three nested names. Proctor reads every path in one spelling (`$['body']['id']` is `$.body.id`), in the drivers, the report and `proctor diff` too, and refuses a matcher that names one path twice in two spellings (EXE-13).
+Inside a YAML flow mapping `{ }`, quote a path that holds `[`, as in `{ "$.rows[0].name": Ada }`: unquoted, `[` and `]` end the key there, and the YAML error (INT-15) says to quote it.
+
+Without the brackets, `$.body.labels.com.example-shop.environment` reads three nested names. Proctor reads every path in one spelling (`$['body']['id']` is `$.body.id`, `[?@.id == "x"]` is `[?@.id=='x']`), in the drivers, the report and `proctor diff` too, and refuses a matcher that names one path twice in two spellings (EXE-13).
+
+A negative index counts from the end of a list: `[-1]` is the last element, `[-2]` the one before it. A filter picks the one element of a list whose value at a path equals a value: `[?@.id=='c-${run.id}']`, where `@` is the element, followed by the path of one of its values (`@` alone for the element itself), `==`, and a quoted text, a number, `true`, `false` or `null`, compared as `equal` compares (`'7'` doesn't pick `7`). Every matcher can then check that element, and `save` can take a value from it:
+
+```yaml
+expect:
+  equal: { "$.body.components[?@.id=='days-${run.id}'].state": degraded, "$.requests[-1].path": /tools/call }
+  absent: ["$.body.components[?@.id=='days-${run.id}'].last_sample_at"]
+  at_most: { "$.body.components[?@.id=='days-${run.id}'].stale_after_seconds": 5 }
+save: { link: "$.messages[?@.body.to=='u-${run.id}@example.com'].body.link" }
+```
+
+- A filter's text can hold references, replaced at run time as in an expected value: a text that is one reference, such as `'${count}'`, compares as the saved value, with its type. It can't hold `${row.…}`, which can't be in a key (TBL-05). A filter takes one comparison; pick a value only the wanted element has, which `${run.id}` usually gives. `[*]`, `&&` and other operators are refused (exit 3, EXE-03, or EXE-02 in `save`); `any`, `none` and `count` claim things of some, no or a number of elements.
+- A filter must pick exactly one element, except for a `contains` with [`each` or `some`](#matchers). When it picks none, or several, the assertion fails with a message that says how many of the list's elements it picked, and where, whatever the matcher: `equal`, `contains`, `matches`, `excludes`, `differs`, `at_least`, `at_most`, `keys`, `length`, `unordered`, `present`, `any`, `none` and `count` on a path through it fail, and so does `absent`, which can be judged only on the element the filter picks, as `present` is. A path that ends in a filter is the element: `present` of it checks that exactly one element matches, and `absent` of it is refused, since it would pass whenever no element matches; write `none: { "$.items": { id: x } }` for that (exit 3, EXE-03). A `save` through a filter that picks none or several fails the step, as a missing value does.
+- A negative index past the start of the list is a missing path, as an index past its end is. On a list whose driver left elements out (`overflow: true`), a filter that picks none of the elements that are there fails as a claim on that list does, since an element left out could be the one.
+- The report's assertion keeps the path as written in `target` and gives the path the filter or negative index resolved to, such as `$.body.components[3].state`, in `at`. Redaction, the report's `redacted` and the messages read that path.
+- `proctor diff` compares paths in their one spelling, so a changed filter, value or index is a different path: the old assertion is listed as `assertion_removed`, whether the new filter picks more elements, fewer or others, and the new one with the other changes.
+- Older Proctor versions refuse a filter (feature `paths.filters`) and a negative index (feature `paths.negative_indexes`).
 
 ## Cut text
 
@@ -66,7 +113,7 @@ The http driver keeps the first 64 KiB of a body that isn't JSON as `$.body_text
 
 ## Saving part of a value
 
-`save` keeps the whole value at a path. To keep part of a text, give `from` and `capture`, a pattern with exactly one group; the group's first match is saved:
+`save` keeps the whole value at a path, which can go through a [filter](#paths) to take a value from the one element that matches, once its step passes: a step that doesn't pass saves none of its values. To keep part of a text, give `from` and `capture`, a pattern with exactly one group; the group's first match is saved:
 
 ```yaml
 save:
@@ -74,20 +121,127 @@ save:
   code: { from: $.body.url, capture: "[?&]code=([0-9a-f]+)" }
 ```
 
-The pattern is RE2, searched anywhere in the text (anchor it with `^` and `$` if it must match all of it), at most 1 KiB, and can't hold `${...}`; write `(?:...)` for a group that isn't saved. Validation refuses (exit 3) a pattern that doesn't compile or has no group or more than one (EXE-02), and a mapping without `from`, with neither `capture` nor `secret`, with an empty `capture` or with any other key. At run time a value that isn't text, a pattern that doesn't match and a group that matches empty text fail the step, as a missing value does; a cut text fails as above. When the whole value is redacted, the saved part is scrubbed too. Older Proctor versions refuse the mapping form (feature `save.capture`).
+The pattern is RE2, searched anywhere in the text (anchor it with `^` and `$` if it must match all of it), at most 1 KiB, and can't hold `${...}`; write `(?:...)` for a group that isn't saved. Validation refuses (exit 3) a pattern that doesn't compile or has no group or more than one (EXE-02), and a mapping without `from`, with none of `capture`, `secret` and `credential_for`, with an empty `capture` or `credential_for` or with any other key. At run time a value that isn't text, a pattern that doesn't match and a group that matches empty text fail the step, as a missing value does; a cut text fails as above. When the whole value is redacted, the saved part is scrubbed too. Older Proctor versions refuse the mapping form (feature `save.capture`).
 
-A value that must not appear in the output, such as a one-time code in a field the driver doesn't redact, takes `secret: true`, with or without `capture`: `code: { from: $.body.url, capture: "code=([0-9a-f]+)", secret: true }`. Once saved, it is scrubbed like a credential, `[redacted]` in the terminal, the report and transcripts, wherever it appears, the request that later sends it included. A secret value with text of fewer than 4 characters, or with no text or number, fails the step, since it couldn't be hidden. Older Proctor versions refuse it (feature `save.secret`).
+A value that must not appear in the output, such as a one-time code in a field the driver doesn't redact, takes `secret: true`, with or without `capture`: `code: { from: $.body.url, capture: "code=([0-9a-f]+)", secret: true }`. It is scrubbed like a credential, `[redacted]` in the terminal, the report and transcripts, wherever it appears, the request that later sends it included. Proctor captures it from each sample's fact before it judges the step, so it is hidden whatever the step's result: a step that fails, times out, runs out its `eventually` window or is interrupted hides what it captured, from every sample, in its own evidence too, as do the steps and scenarios after it (feature `save.secret_on_failure`). Only a step that passes saves it, so a later step that uses it after its step didn't pass is NOT_RUN `missing_saved_value`. On a step that didn't pass, each secret save adds a NOT_RUN `save` assertion saying that the text is hidden, or why there was nothing to hide, such as a capture pattern that doesn't match the text, without showing it. A secret value with text of fewer than 4 characters, or with no text or number, fails the step, since it couldn't be hidden; on a step that didn't pass, its `save` assertion says so, since that step's evidence then shows the text. Older Proctor versions refuse it (feature `save.secret`).
+
+## Credentials a step obtains
+
+A credential the application issues during a scenario, such as the access token a sign-in returns or an API key a create call returns, can authenticate the scenario's later steps. Declare an identity with `minted: true`, and save the credential with `secret: true` and `credential_for: <identity>`; every later step of the scenario with that identity sends it:
+
+```yaml
+# proctor/proctor.yaml
+identities:
+  anonymous: { type: none }
+  new_user: { type: bearer, minted: true }
+  new_key: { type: bearer, minted: true }
+```
+
+```yaml
+steps:
+  - id: sign-in
+    do: http.request
+    identity: anonymous
+    with: { method: POST, path: /api/sessions, body: { email: "u-${run.id}@example.test" } }
+    expect: { equal: { $.status: 201, $.body.token_type: Bearer } }
+    no_state_check: the session it opens is what the next steps use
+    save:
+      access: { from: $.body.access_token, secret: true, credential_for: new_user }
+  - id: create-key
+    do: http.request
+    identity: new_user
+    with: { method: POST, path: /api/keys, body: { name: "ci-${run.id}" } }
+    expect: { equal: { $.status: 201 }, present: [$.body.id] }
+    save:
+      key: { from: $.body.key, secret: true, credential_for: new_key }
+  - id: keys
+    do: http.request
+    identity: new_user
+    with: { method: GET, path: /api/keys }
+    expect: { equal: { $.status: 200, "$.body.keys[0].name": "ci-${run.id}" } }
+  - id: data
+    do: http.request
+    identity: new_key
+    with: { method: GET, path: /api/data }
+    expect: { equal: { $.status: 200 }, present: [$.body.rows] }
+```
+
+- A minted identity's credential is sent as a bearer token, the way a bound identity's is: `Authorization: Bearer <value>` over http, and where a ws or browser step's `auth` puts it. An API key the application reads from another header is sent with the saved value in `headers`, such as `X-Api-Key: "${key}"`. The value is a secret save, so it is `[redacted]` wherever Proctor writes, as above, and the report's `action.credential_from` names the save the step's credential came from, never the value.
+- It lasts for its scenario: its setup, steps and cleanup after the step that saves it, or for a table row, the row's steps and the table's cleanup after that row. Validation refuses (exit 3, AUTH-08) a step that uses a minted identity before a step of its scenario or row saves its credential, which includes one in another scenario or row; a `credential_for` without `secret: true`, naming an identity `proctor.yaml` doesn't declare or doesn't mark `minted`, or naming one the scenario already saves a credential for, since each minted identity has one source per scenario (declare a second one for a refreshed token); a minted identity, or a `credential_for`, in a table's `setup` or `teardown`, which run once for all its rows; a minted identity in an invariant, which runs outside every scenario, unless a fixture step saves its credential; `${<identity>.<key>}` for a minted identity, which has no binding values; and `minted` on a type other than `bearer`. `variants` and `accepted_variants` are refused on it (AUTH-06): to check that a revoked or expired credential is refused, revoke it and send it again, expecting 401 or 403. A binding that lists a minted identity is refused (exit 3, AUTH-08).
+- At run time the save fails its step, which then saves nothing, when the value isn't text, holds a line break or another control character, or has fewer than 4 characters, or when a bound identity, a variant or another minted identity of the scenario already sends it (AUTH-03). A step that uses the identity after the saving step didn't pass is NOT_RUN `missing_saved_value`, cleanup included, and nothing is sent.
+- The other rules stay as they are. A specification still can't set `Authorization` (AUTH-02). The step that obtains the credential is an act like any other and needs its state check (EXE-07). A minted credential doesn't count as a saved value in a step's inputs (FIX-05) and doesn't lift HTTP-09, since the user it signs in as may hold what earlier runs left; it adds no fixed targets (EXE-09). A handle opened with `as` keeps the credential it was opened with until the scenario ends. `identity_check` doesn't check a minted identity, whose credential doesn't exist before the first scenario (`NOT_RUN`, cause `minted`), so a scenario that must prove whose credential it holds asserts it, such as with `GET /api/me`.
+- A [fixture](../guides/specifications.md#fixtures) step can save the credential instead, once per environment instance: every scenario, table setup and teardown, and invariant of the instance then sends it, and [`refresh`](../guides/specifications.md#refreshing-a-credential-before-it-expires) obtains a new one before it expires.
+- `proctor diff` lists a step whose credential comes from elsewhere, such as from another save, another minted identity or the binding, and an identity that became minted or no longer is, as `credential_source_changed` (see [diff kinds](diff.md#proctor-diff-kinds)). Older Proctor versions refuse `minted` and `credential_for` (feature `identities.minted`).
 
 ## References and tables
 
-- References: `${run.id}`, `${instance.index}` and `${instance.name}` (the [instance](../guides/parallel-instances.md#give-each-instance-its-own-state)'s number and name, also in invariants and driver policies), `${<saved>}`, `${<identity>.<key>}`, `${secret.<name>}` and `${fill(N)}` (N `x` characters, at most 16 MiB, in an http body or headers, or a `browser.fill` value up to 1 MiB, only).
-- Tables: the first column is the case id, every other column must be used by `identity`, `variant`, `with` or `expect`, `${row.<column>}` can't be in `do`, a key or the case id, a cell can't refer to another, and `${row.x}` inside longer text needs a single-value cell. `setup_from: <table id>` reuses an earlier table's setup, instead of `setup`.
+- References: `${run.id}` (its form is in [Concepts](../concepts.md#scenarios-and-steps)), `${uuid.<label>}` (a random UUID, [UUIDs](#uuids)), `${instance.index}` and `${instance.name}` (the [instance](../guides/parallel-instances.md#give-each-instance-its-own-state)'s number and name, also in invariants and driver policies), `${instance.dir}` (its own folder, also in invariants and a cli command's `dir`, `args` and `fixed_env`), `${repeat.index}` (the number of a [repeated step](../guides/specifications.md#pacing-and-repeating-a-step)'s repetition, in its `with` and `expect`), `${<saved>}`, `${fixture.<name>}` (a value a [fixture](../guides/specifications.md#fixtures) step saved), `${<identity>.<key>}`, `${secret.<name>}` ([where](#where-a-secret-may-stand)), `${time.now}` and `${time.today}` ([times](#times)), `${hmac.sha256(...)}` ([signatures](#signatures)) and `${fill(N)}` (N `x` characters, only in an http request's body or headers, a `ws.connect`'s headers or a `ws.send`'s `json` or `text`, at most 16 MiB, a `browser.fill` value, at most 1 MiB, or the message a step sends on another official driver, up to the size that driver sends: a `kafka.produce`'s `key`, `value` and header values, a `rabbitmq.publish`'s `body` and header values, an `sqs.send`'s `body` and attribute values, a `grpc.call`'s `message`, `messages` and `metadata` values, a `lambda.invoke`'s `event`, and a `lambda.url`'s `headers`, `body` and `body_text` (feature `references.fill_messages`); a step whose `with`, once filled in, is larger than the driver protocol's 16 MiB message is ERROR `invalid_request`; the other official drivers and arguments refuse it, exit 3, HTTP-02). A `${` without its `}` is refused (exit 3, EXE-02). A reference that is a whole value, such as `"${count}"`, keeps its value's type, so a saved number is sent as a number; where the operation's `args_schema` takes only text at that place, such as a cli argument, a number or a boolean is sent as its text (feature `references.text_where_text`).
+- A literal `${` is written `$${`: right before `{`, each `$$` stands for one `$`, and an odd `$` left over starts a reference. So `"--requirepass $${REDIS_PASSWORD}"` is the text `--requirepass ${REDIS_PASSWORD}`, `$$${id}` is `$` followed by the saved `id`, and `$$$${id}` is the text `$${id}`; a `$` or `$$` not right before `{` stays as written. It holds wherever Proctor replaces references: `with`, `expect` (in a `matches` pattern it gives RE2 the text `${`), [`expect_logs`](../guides/specifications.md#application-logs), cleanup, tables, invariants, driver policies and the `binding` templates. `proctor diff` compares the specifications as written, and the report shows each expected value as compared. In a driver policy Proctor fills in `${instance.name}` and `${instance.index}`, turns each `$${` into `${` and refuses any other reference (exit 3, ENV-01), so the driver reads plain text there: a cli command with the fixed `args: [-c, "echo $${HOME}"]` runs `echo ${HOME}`. A step's `with` reaches its driver as written when Proctor checks the step, and with every reference replaced when it runs, so each `$${` is read once. A target is compared with a policy's entries and with `relations` as the text it stands for, `$${` as `${` and each reference as `{}`. The official drivers and the sample's kafka driver read the escape with `github.com/bezmoradi/proctor/protocol/refs`; a repository driver that parses references without it may read `$${x}` in a step's `with` as a reference when it checks the step. Older Proctor versions read `$${x}` as `$` followed by a reference (feature `references.escape`).
+- Tables: the first column is the case id, every other column must be used by `identity`, `variant`, `with` or `expect` (of one of the steps, for a table with `steps`), `${row.<column>}` can't be in `do`, a key, another field of a step or the case id, a cell can't refer to another, and `${row.x}` inside longer text needs a single-value cell. A table has `do` and `expect` for rows of one step, or `steps` for rows of several ([Rows of several steps](../guides/specifications.md#rows-of-several-steps)). `setup` runs once, before the first row, `cleanup` after each row, where `${row.<column>}` can also be in `expect_one_of` and `retry`'s `while`, and `teardown` once, after the last row, without `${row...}` ([Setup, cleanup and teardown](../guides/specifications.md#setup-cleanup-and-teardown)). `setup_from: <table id>` reuses an earlier table's setup and teardown, instead of `setup`.
 
 Tables are told apart by their position in the file, so two tables without an `id` keep their own setup, rows and `${run.id}`; messages call such a table `tables[<n>]`.
 
+### Times
+
+`${time.now}` is the instant the scenario started, in UTC, and `${time.today}` that instant's date, from midnight UTC. Either takes one offset of whole seconds, minutes, hours or days, such as `${time.now-90s}`, `${time.now+15m}` or `${time.today-89d}` (`time.today` moves in whole days only), of at most 36,600 days, and a format after a `:`:
+
+| Format | Example | Default for |
+|---|---|---|
+| `rfc3339` | `2026-11-29T14:03:07Z` | `time.now` |
+| `rfc3339_ms` | `2026-11-29T14:03:07.123Z` | |
+| `epoch` | `1795960987`, seconds | |
+| `epoch_ms` | `1795960987123`, milliseconds | |
+| `date` | `2026-11-29` | `time.today` |
+
+So `${time.now-30s:epoch_ms}` is a time 30 seconds before the scenario started, in milliseconds, and `${time.today:epoch}` the start of its day. An `epoch` or `epoch_ms` reference that is a whole value is a JSON number. A time reference can stand wherever a saved value can, in `with`, expectations and cleanup's `retry`, but not in a driver policy (ENV-01). Validation refuses any other form (exit 3, EXE-02), and an identity named `time` (INT-12).
+
+The instant is read once, when a scenario starts, before its setup, so every step of the scenario sees the same values and a value one step writes is the value a later step expects. A table's rows share their table's instant, as they share its `${run.id}`, and each environment invariant check reads its own. The report gives the instant as the scenario's `time_now` when one of its steps uses a time reference, and a transcript or approved log shows each time value as the reference that made it, such as `${time.today-89d}`, so it reads the same in every run. A time isn't unique to the run, so FIX-05 counts it as a fixed value. Proctor doesn't set the application's clock; [Dates and times](../guides/specifications.md#dates-and-times) shows how to check behaviour that depends on it. Older Proctor versions read `${time.now}` as an identity's value (feature `references.time`).
+
+### UUIDs
+
+`${uuid.<label>}` is a random version-4 UUID in lower case, such as `0b6f3c1e-8f2a-4d7b-9c41-5e2a7d9f1c08`, for an application that requires one, such as a worker that takes only a UUID as an event's id. The label starts with a letter or `_` and holds only letters, digits and `_`, and each label is its own value, so `${uuid.event}` and `${uuid.order}` differ. Proctor makes the value once per run of a scenario, before its setup, and it is the same in every step, expectation, cleanup step, `expect_logs` entry and `${hmac...}` part of that scenario that names the label, so a step can send it and a later step expect it. It can be a whole value or part of a text, such as `"urn:uuid:${uuid.event}"`. A [repeated step](../guides/specifications.md#pacing-and-repeating-a-step) sends the same value each time, so it can deliver one event twice; use `${repeat.index}` for a value that differs on each repetition.
+
+Each run makes new values: every scenario run, a rerun, each instance a [placed](../guides/parallel-instances.md#keep-files-together-or-place-them-on-every-instance) scenario runs on, and each copy `proctor mutate` checks. In a table, a label that the table's `setup`, `teardown` or `expect_logs` uses is made once for the table and shared by its rows, with every table that shares the setup through `setup_from`; every other label is made for each row, so rows that each send `${uuid.event}` send different events. The [fixtures](../guides/specifications.md#fixtures) make their own values, shared by every fixture step and kept when a credential is refreshed; a scenario's label of the same name is another value, so a fixture saves the value a scenario needs and the scenario reads it as `${fixture.<name>}`.
+
+A UUID is made for this run alone, so it counts as `${run.id}` does: in a written value for FIX-05 ([Values an earlier run left](#values-an-earlier-run-left)), in a destructive act's target for EXE-09, and wherever an official driver asks for `${run.id}` or a saved value, such as a `redis.keys` match (REDIS-01) or an `otel` filter (OTEL-01). An invariant, which belongs to no scenario, can't use one (exit 3, INV-01). `${uuid}` alone is a saved value named `uuid`, and any other form starting `uuid.`, such as `${uuid.}` or `${uuid.a.b}`, is refused (exit 3, EXE-02), as an identity named `uuid` is (INT-12). The report shows each value where it was sent and expected; a transcript or approved log shows it as the reference that made it, such as `${uuid.event}`, so it reads the same in every run. Older Proctor versions refuse `${uuid...}` (feature `references.uuid`).
+
+### Signatures
+
+`${hmac.sha256(secret.<name>, <part>, ...)}` is the HMAC-SHA256, in lower-case hex, of its parts joined without a separator, keyed by the text of a declared secret. `hmac.sha512` uses SHA-512, and `:base64` after the `)` gives standard base64 instead of hex. A part is one of:
+
+- a text in double quotes, which can't hold `"` or `}`, such as `"."`;
+- `with.<argument>`: the text of one of the step's own arguments, with its references replaced and before any escaping, such as `with.body_text` or `with.headers.X-Timestamp`;
+- a reference without its `${` and `}`, such as `time.now:epoch`, `run.id` or a saved value; a secret, `${fill(N)}`, `${row...}` and another signature can't be parts.
+
+A webhook signed the way Stripe signs one, over its timestamp and its exact body:
+
+```yaml
+- id: deliver
+  do: http.request
+  with:
+    method: POST
+    path: /v1/billing/webhook
+    headers:
+      Stripe-Signature: 't=${time.now:epoch},v1=${hmac.sha256(secret.webhook_key, time.now:epoch, ".", with.body_text)}'
+    body_text: '{"id":"evt_${run.id}","type":"invoice.paid"}'
+  expect: { equal: { $.status: 200 } }
+```
+
+The `with.body_text` part signs the text the http driver sends as it is; a JSON `body` is serialized by the driver, so sign a `body_text` instead. GitHub's `X-Hub-Signature-256` is `sha256=${hmac.sha256(secret.<name>, with.body_text)}`. Proctor computes a signature just before the step is sent, so the key reaches no driver, and hides the signature like a secret in the terminal, the report and transcripts (`[redacted]`), though it isn't searched for in telemetry or the application's log. A signature may stand only in `with`. Validation refuses (exit 3) a malformed signature, a key that isn't `secret.<name>` and a `with.<argument>` that the step's `with` doesn't hold as text, or that holds a signature itself (EXE-02), and a secret `proctor.yaml` doesn't declare (AUTH-07). The key is the secret's text as it is: a scheme that signs with a decoded key, such as base64 after a prefix, needs the decoded key as the secret. Older Proctor versions read a signature as an identity's value (feature `references.hmac`).
+
+### Where a secret may stand
+
+`${secret.<name>}` may stand only:
+
+- in `with`, at an argument the operation takes a secret in, whose driver gets the value in the clear: an `http.request`'s `headers`, `body` and `body_text`, an `http.open`'s and a `ws.connect`'s `headers`, a `ws.send`'s `json` and `text`, a `browser.fill`'s `value`, a `desktop.type`'s and a `desktop.set_clipboard`'s `text`, a `grpc.call`'s `metadata`, `message` and `messages`, a `kafka.produce`'s `value` and `headers`, a `lambda.invoke`'s `event`, a `lambda.url`'s `headers`, `body` and `body_text`, an `mcp.connect`'s `headers`, an `mcp.call_tool`'s `arguments`, an `mcp.request`'s `params`, a `rabbitmq.publish`'s `body` and `properties.headers`, a `totp.code`'s `seed` and `uri`, and each argument a repository driver lists in its operation's `secret_args` ([Repository drivers](driver-protocol.md#operations)), with what lies below it;
+- as the key of a [signature](#signatures), in any argument;
+- in `excludes` and `differs`, which check that a value doesn't hold the secret or isn't it, such as `excludes: { $.item.api_key: "${secret.provider_key}" }` to check that a stored key isn't kept in the clear (feature `references.secret_matchers`).
+
+Validation refuses it anywhere else, a key of `with` included (exit 3, AUTH-07, or the driver's own rule where the driver refuses it first, such as HTTP-02 or CLI-03), and a secret `proctor.yaml` doesn't declare (AUTH-07). Its value is hidden wherever Proctor writes ([Security model](../security-model.md#what-proctor-enforces)), in the expectations that name it too. Older Proctor versions accepted a secret in every argument of a repository driver's, a dynamodb or an sqs step, and refused it in `excludes` and `differs` (feature `drivers.secret_args`).
+
 ## State checks across drivers
 
-Every driver reports what a step reads or changes, and on one driver a read counts after an act only when their targets relate: http and ws compare paths as above (`ws.send` and `ws.messages` take their connection's path, `http.frames` its stream's), dynamodb compares table aliases, sqs queue aliases, postgres connection names, ses always reads `sent`, stub reads and fails `routes/<id>` (`routes` for every route), otel reads `spans` or `logs`, docker reads `container/<name>`, `network/<name>`, `volume/<name>` or `containers`, `networks`, `volumes`, redis reads `key/<key>` (its key or match with each `${...}` as `{}`), cli reports its command's `targets`, or `command/<name>` for an observe command without them, and browser acts on `page/<path>` of its `browser.open` (`browser.fill` and `browser.click` take their handle's), while `browser.page` never counts as a state check. A read on another driver counts only when `proctor.yaml` declares that the act shows there (INT-20):
+Every driver reports what a step reads or changes, and on one driver a read counts after an act only when their targets relate: http and ws compare paths as above (`ws.send` and `ws.messages` take their connection's path, `http.frames` its stream's), dynamodb compares table aliases, sqs queue aliases, mysql and postgres read `<connection>/<object>` and sqlite `<database>/<object>` for each declared table or view the query names, and cassandra `<connection>/<table>` ([Database targets](drivers/databases.md#database-targets)), mongodb reads `collection/<connection>/<collection>`, ses always reads `sent`, stub reads and fails `routes/<id>` (`routes` for every route), wsstub reads and scripts `routes/<id>` (a read without `route` reads `routes`), grpcstub reads and fails `methods/<package.Service/Method>` (`methods` for every method), oidcstub reads and logs in on `clients/<id>` (a read without `client` reads `clients`), mailstub reads `smtp` (`mailstub.sent`) or `imap` (`mailstub.imap_log`), fails `smtp/<stage>` or `imap/commands/<command>` and seeds `imap/users/<user>/<folder>`, otel reads `spans` or `logs`, docker reads `container/<name>`, `network/<name>`, `volume/<name>` or `containers`, `networks`, `volumes`, redis reads `key/<key>` (its key or match with each `${...}` as `{}`) and, on `redis.messages`, its subscription's `channel/<channel>` and `pattern/<pattern>` (`redis.subscribe` never counts as a state check), kafka produces to and, on `kafka.messages`, reads its subscription's `topic/<topic>` (`kafka.subscribe` never counts as a state check), and `kafka.group_offsets` reads `group/<group>` and shows `topic/<topic>` for each of its topics, rabbitmq publishes to `exchange/<exchange>/<routing key>` or, through the default exchange, `queue/<queue>`, `rabbitmq.messages` reads its subscription's `exchange/<exchange>/<routing key>`, or `exchange/<exchange>` for a key holding `*` or `#`, and `queue/<queue>` too for the firehose's `deliver.<queue>` (`rabbitmq.subscribe` never counts as a state check), and `rabbitmq.queue` reads `queue/<queue>`, cli reports its command's `targets`, or `command/<name>` for an observe command without them, grpc its method's `targets`, or `method/<service>/<method>` for an observe method without them, fs reads `root/<root>`, lambda invokes `function/<alias>` and a `lambda.url` reaches `function/<alias><path>`, mcp reads `tools` (`mcp.list_tools`), `resources` (`mcp.list_resources` and `mcp.read_resource`) or `prompts` (`mcp.list_prompts`), an `mcp.request` of a read the driver knows, such as `prompts/get`, the target of its list (`ping` reads none), and an `mcp.call_tool` or a declared `mcp.request` method reports its policy `targets`, or `tool/<name>` or `method/<method>` without them (`mcp.connect` reports `session` and never needs a state check), desktop's `desktop.keys` and `desktop.type` act on `display`, or `display/window/<alias>` with a `window` (`desktop.keys` with a window on `display/clipboard` and `display/primary` too), `desktop.audio` acts on `display`, `desktop.window` and `desktop.text` read `display/window/<alias>`, and `desktop.clipboard` reads and `desktop.set_clipboard` changes `display/clipboard`, or `display/primary` for the primary selection, and browser acts on `page/<path>` of its `browser.open` (`browser.fill`, `browser.click`, `browser.navigate`, `browser.authenticator` and `browser.clock` take their handle's), while `browser.page`, `browser.credentials` and `browser.storage` never count as a state check. A read of what has arrived on a handle, such as `ws.messages` or `http.frames`, counts only for an act at or after the step that opened the handle, since it can't see what arrived before: connect before the act it checks. A read on a handle whose opening operation starts what sends to it, as `cli.start` starts a program (`starts_source`), counts for an act before the opening step too, since everything on the handle comes after that act, from something that started in the state it left; a program that prints only what arrives after it starts, such as `tail -n0 -f`, can't show an earlier act, so an expectation that only claims absence on its output proves nothing about it (feature `exe07.started_handle`). A read on another driver counts only when `proctor.yaml` declares that the act shows there (INT-20):
 
 ```yaml
 # proctor/proctor.yaml
@@ -100,6 +254,6 @@ relations:
       - { driver: ses, target: sent }
 ```
 
-Declare a relation only when the application's code shows that the act changes what the read reads. EXE-07's message names the relation that would make a refused read on another driver count. A relation must name targets that steps report, and every `shows` entry must be used by an act and a later read in some scenario, or `validate` and `run` fail with exit 3; quote a target holding `{}`. `proctor diff` lists each added `shows` entry as a `state_check_declared` weakening.
+Declare a relation only when the application's code shows that the act changes what the read reads. EXE-07's message names the relation that would make a refused read on another driver count. Each `{}` in a relation's target matches any text within one `/` segment, `{}` included, so `"/v1/things/{}"` names the act on `/v1/things/{}` and on `/v1/things/t1`, and `"tools/{}"` names `tools/{}_echo`; a read counts when its target is a `shows` target or lies below one by whole segments, so `{ driver: payments, target: routes }` covers a `stub.received` of `routes/charge`. A relation must name targets that steps report, and every `shows` entry must be used by an act and a later read in some scenario, or `validate` and `run` fail with exit 3; quote a target holding `{}`. `proctor diff` lists each added `shows` entry as a `state_check_declared` weakening.
 
 A second driver of the same official program, or the same `program`, that reaches the same application takes the first one's policy with `policy_from: http` instead of its own `policy` (INT-18), so the two lists can't drift apart, and a read on either can be the state check of a write on the other.

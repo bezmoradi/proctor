@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/x509"
 	"fmt"
 	"io"
 	"net/http"
@@ -47,19 +48,31 @@ var argsSchema = map[string]any{
 		"body_base64": map[string]any{"type": "string"},
 		"body_file":   map[string]any{"type": "string"},
 		"trace":       map[string]any{"type": "boolean"},
+		"timing":      map[string]any{"type": "boolean"},
 		"host":        map[string]any{"type": "string"},
-		"body_fill": map[string]any{
+		"replay_cookie": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"bytes":          map[string]any{"type": "integer", "minimum": 1, "maximum": maxBodyLimit},
-				"pattern":        map[string]any{"type": "string"},
-				"pattern_base64": map[string]any{"type": "string"},
+				"name": map[string]any{"type": "string"},
+				"back": map[string]any{"type": "integer", "minimum": 1, "maximum": maxReplayBack},
 			},
-			"required":             []string{"bytes"},
+			"required":             []string{"name"},
 			"additionalProperties": false,
 		},
+		"body_fill": fillSchema,
 	},
 	"required":             []string{"method", "path"},
+	"additionalProperties": false,
+}
+
+var fillSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"bytes":          map[string]any{"type": "integer", "minimum": 1, "maximum": maxBodyLimit},
+		"pattern":        map[string]any{"type": "string"},
+		"pattern_base64": map[string]any{"type": "string"},
+	},
+	"required":             []string{"bytes"},
 	"additionalProperties": false,
 }
 
@@ -76,6 +89,7 @@ var factSchema = map[string]any{
 		"body_truncated": map[string]any{"type": "boolean"},
 		"body_invalid":   map[string]any{"type": "string"},
 		"trace_id":       map[string]any{"type": "string", "pattern": "^[0-9a-f]{32}$"},
+		"duration_ms":    map[string]any{"type": "integer", "minimum": 0},
 		"set_cookies":    setCookiesSchema,
 	},
 	"required":             []string{"status", "headers", "header_lists"},
@@ -85,11 +99,17 @@ var factSchema = map[string]any{
 var openArgsSchema = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
-		"path":    map[string]any{"type": "string"},
-		"host":    map[string]any{"type": "string"},
-		"query":   map[string]any{"type": "object", "additionalProperties": scalar},
-		"headers": map[string]any{"type": "object", "additionalProperties": scalar},
-		"format":  map[string]any{"type": "string", "enum": streamFormats},
+		"method":      map[string]any{"type": "string", "enum": openMethods},
+		"body":        true,
+		"body_text":   map[string]any{"type": "string"},
+		"body_base64": map[string]any{"type": "string"},
+		"body_file":   map[string]any{"type": "string"},
+		"body_fill":   fillSchema,
+		"path":        map[string]any{"type": "string"},
+		"host":        map[string]any{"type": "string"},
+		"query":       map[string]any{"type": "object", "additionalProperties": scalar},
+		"headers":     map[string]any{"type": "object", "additionalProperties": scalar},
+		"format":      map[string]any{"type": "string", "enum": streamFormats},
 	},
 	"required":             []string{"path"},
 	"additionalProperties": false,
@@ -153,20 +173,26 @@ var framesFactSchema = map[string]any{
 var connectionSchema = map[string]any{
 	"type": []string{"object", "null"},
 	"properties": map[string]any{
-		"base_url":      map[string]any{"type": "string", "pattern": `^https?://`},
-		"user_agent":    map[string]any{"type": "string", "pattern": `^[^\r\n]*[^\s][^\r\n]*$`},
-		"ready_path":    map[string]any{"type": "string", "pattern": `^/([^/?#][^?#]*)?$`},
-		"virtual_hosts": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+		"base_url":       map[string]any{"type": "string", "pattern": `^https?://`},
+		"user_agent":     map[string]any{"type": "string", "pattern": `^[^\r\n]*[^\s][^\r\n]*$`},
+		"ready_path":     map[string]any{"type": "string", "pattern": `^/([^/?#][^?#]*)?$`},
+		"virtual_hosts":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+		"ca_bundle":      map[string]any{"type": "string"},
+		"headers":        map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}},
+		"secret_headers": map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}},
 	},
 	"required":             []string{"base_url", "user_agent"},
 	"additionalProperties": false,
 }
 
 type connection struct {
-	BaseURL      string   `json:"base_url"`
-	UserAgent    string   `json:"user_agent"`
-	ReadyPath    string   `json:"ready_path"`
-	VirtualHosts []string `json:"virtual_hosts"`
+	BaseURL       string            `json:"base_url"`
+	UserAgent     string            `json:"user_agent"`
+	ReadyPath     string            `json:"ready_path"`
+	VirtualHosts  []string          `json:"virtual_hosts"`
+	CABundle      string            `json:"ca_bundle"`
+	Headers       map[string]string `json:"headers"`
+	SecretHeaders map[string]string `json:"secret_headers"`
 }
 
 type driver struct {
@@ -178,6 +204,7 @@ type driver struct {
 	streams   streams
 	jars      jars
 	vhosts    []*regexp.Regexp
+	defaults  []defaultHeader
 }
 
 func (d *driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.HelloResult, error) {
@@ -198,6 +225,7 @@ func (d *driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 			Redact:         []string{"$.headers.set-cookie", "$.header_lists.set-cookie"},
 			Data:           []string{"$.body", "$.body_text"},
 			Files:          []string{bodyFileArg},
+			SecretArgs:     []string{"$.headers", "$.body", "$.body_text"},
 		}, {
 			Name:        opOpen,
 			Kind:        protocol.KindAct,
@@ -207,6 +235,9 @@ func (d *driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 			Credential:  protocol.CredentialOptional,
 			Escape:      map[string]string{"$.path": protocol.EscapePathSegment},
 			Redact:      []string{"$.headers.set-cookie", "$.header_lists.set-cookie"},
+			Data:        []string{"$.body", "$.body_text"},
+			Files:       []string{bodyFileArg},
+			SecretArgs:  []string{"$.headers"},
 		}, {
 			Name:        opFrames,
 			Kind:        protocol.KindObserve,
@@ -228,6 +259,9 @@ func (d *driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	}
 	d.policy = pol
 	if p.Connection == nil {
+		if len(p.Secrets) > 0 {
+			return protocol.Lastingf(protocol.CauseInvalidRequest, "connection: secrets were given without a connection")
+		}
 		return nil
 	}
 	var c connection
@@ -273,12 +307,23 @@ func (d *driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 		}
 		vhosts = append(vhosts, re)
 	}
+	defaults, problems := parseDefaults(c, p.Secrets)
+	msgs = append(msgs, problems...)
+	var roots *x509.CertPool
+	if c.CABundle != "" {
+		if base.Scheme != "https" {
+			bad("connection: ca_bundle applies only to an https base_url")
+		} else if roots, err = loadCABundle(c.CABundle); err != nil {
+			bad("connection: ca_bundle %s %v", c.CABundle, err)
+		}
+	}
 	if len(msgs) > 0 {
 		return protocol.Lastingf(protocol.CauseInvalidRequest, "%s", strings.Join(msgs, "; "))
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
 	transport.DisableCompression = true
+	transport.TLSClientConfig = tlsConfig(roots)
 	if len(vhosts) > 0 {
 		transport.DialContext = d.dialBase(base)
 	}
@@ -286,6 +331,7 @@ func (d *driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	d.base = base
 	d.userAgent = c.UserAgent
 	d.readyPath = c.ReadyPath
+	d.defaults = defaults
 	d.client = &http.Client{
 		Transport:     transport,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -298,7 +344,10 @@ func (d *driver) PolicyEntries() []protocol.PolicyEntry {
 }
 
 func (d *driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
-	return protocol.ProveResult{Proofs: []protocol.Proof{}}, nil
+	if d.client == nil {
+		return protocol.ProveResult{Proofs: []protocol.Proof{}}, nil
+	}
+	return protocol.ProveResult{Proofs: []protocol.Proof{probeSim(ctx, d.client, d.base, d.userAgent, d.policy.simTarget)}}, nil
 }
 
 func (d *driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
@@ -314,10 +363,11 @@ func (d *driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 	if err != nil {
 		return protocol.ReadyResult{Detail: err.Error(), Lasting: true}, nil
 	}
+	d.applyDefaults(req)
 	req.Header.Set("User-Agent", d.userAgent)
 	resp, err := d.client.Do(req)
 	if err != nil {
-		return protocol.ReadyResult{Detail: fmt.Sprintf("GET %s failed (%s): %v", d.readyPath, requestCause(err), err)}, nil
+		return protocol.ReadyResult{Detail: fmt.Sprintf("GET %s failed (%s): %v%s", d.readyPath, requestCause(err), err, tlsHint(err))}, nil
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBodyBytes))
 	resp.Body.Close()

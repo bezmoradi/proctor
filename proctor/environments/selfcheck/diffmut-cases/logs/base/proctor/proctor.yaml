@@ -1,0 +1,14 @@
+version: 2
+project: diffmut-logs
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        last:
+          program: sh
+          args: [-c, "echo last"]
+          kind: observe
+          targets: [log]
+app_logs: {}

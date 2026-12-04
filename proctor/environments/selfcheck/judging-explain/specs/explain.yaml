@@ -1,0 +1,50 @@
+version: 2
+suite: explain
+scenarios:
+  - id: E-001
+    name: equal on a list and an object names the differing paths
+    steps:
+      - id: ports
+        do: cli.run
+        with: { command: json }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.ports: ["8000:8000"]
+            $.stdout_json.env: { A: "2", B: "3" }
+  - id: E-002
+    name: matches says where the pattern stops
+    steps:
+      - id: text
+        do: cli.run
+        with: { command: text }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "ports:\n  - [0-9]+:[0-9]+\n" }
+  - id: E-003
+    name: a length bound fails on an empty list
+    steps:
+      - id: files
+        do: cli.run
+        with: { command: json }
+        expect:
+          equal: { $.exit_code: 0 }
+          length: { $.stdout_json.files: { at_least: 1, at_most: 3 } }
+  - id: E-004
+    name: a command that traps SIGTERM cleans up within its grace, and one that ignores it is killed
+    steps:
+      - id: trap
+        do: cli.run
+        with: { command: trap, args: ["${run.id}"] }
+        expect:
+          equal: { $.exit_code: 3, $.timed_out: true, $.killed: false }
+      - id: marker
+        do: cli.run
+        with: { command: marker, args: ["${run.id}"] }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: "cleaned\n" }
+      - id: ignore
+        do: cli.run
+        with: { command: ignore }
+        expect:
+          equal: { $.exit_code: -1, $.timed_out: true, $.killed: true }

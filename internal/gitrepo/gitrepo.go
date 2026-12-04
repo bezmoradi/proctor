@@ -82,7 +82,7 @@ func (r *Repo) ResolveCommit(rev string) (string, error) {
 	}
 	out, err := r.git(nil, "rev-parse", "--verify", "--quiet", "--end-of-options", rev+"^{commit}")
 	if err != nil {
-		return "", fmt.Errorf("commit %q is not available in this repository (a shallow clone may be missing it): %w", rev, err)
+		return "", fmt.Errorf("commit %q is not available in this repository (a shallow clone may be missing it: fetch it, or check out with fetch-depth: 0): %w", rev, err)
 	}
 	oid := strings.TrimSpace(string(out))
 	if !oidPattern.MatchString(oid) {
@@ -206,7 +206,11 @@ func (r *Repo) Attributes(commit string, paths []string) (map[string]map[string]
 		in.WriteString(p)
 		in.WriteByte(0)
 	}
-	out, err := r.git(&in, "check-attr", "-a", "-z", "--stdin", "--source="+commit)
+	args := []string{"check-attr", "-a", "-z", "--stdin"}
+	if commit != "" {
+		args = append(args, "--source="+commit)
+	}
+	out, err := r.git(&in, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -260,4 +264,12 @@ func cleanEnv() []string {
 		"GIT_OPTIONAL_LOCKS=0",
 		"LC_ALL=C",
 	)
+}
+
+func (r *Repo) Dirty() (bool, error) {
+	out, err := r.git(nil, "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=none")
+	if err != nil {
+		return false, err
+	}
+	return len(out) > 0, nil
 }

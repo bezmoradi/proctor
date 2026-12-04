@@ -1,0 +1,16 @@
+version: 2
+project: drivers-mcp-invalid
+manifest: manifest.yaml
+identities:
+  agent: { type: bearer }
+secrets: [key]
+drivers:
+  mcp:
+    official: mcp
+    policy:
+      tools:
+        add_note: { kind: act, targets: [notes] }
+        list_notes: { kind: observe, targets: [notes] }
+        delete_note: { kind: act, targets: [notes], destructive: true }
+        "{}_echo": { kind: observe }
+        unused: { kind: observe }

@@ -1,0 +1,27 @@
+version: 2
+project: selfcheck-runstate-closes
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        serve:
+          program: sh
+          args: [-c, 'if [ "$1" = escape ]; then perl -MPOSIX -e "fork and exit; POSIX::setsid(); sleep 2"; fi; echo "serving $2"; exec sleep 30', serve]
+          kind: act
+          targets: [server]
+          extra_args: 2
+          grace: 0s
+          start: true
+        look:
+          program: sh
+          args: [-c, "echo empty"]
+          kind: observe
+          targets: [store]
+        wipe:
+          program: sh
+          args: [-c, "echo wiped"]
+          kind: act
+          targets: [store]
+          destructive: true

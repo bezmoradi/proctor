@@ -13,7 +13,7 @@ scenarios:
         expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
 
   - id: E-002
-    name: matches patterns that pass for any text, hold a reference or don't compile
+    name: matches patterns that pass for any text, with a reference too, or don't compile
     steps:
       - id: anything
         do: cli.run
@@ -22,7 +22,7 @@ scenarios:
       - id: reference
         do: cli.run
         with: { command: ok }
-        expect: { equal: { $.exit_code: 0 }, matches: { $.stdout_text: "${run.id}" } }
+        expect: { equal: { $.exit_code: 0 }, matches: { $.stdout_text: "${run.id}?" } }
       - id: broken
         do: cli.run
         with: { command: ok }

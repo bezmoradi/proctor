@@ -21,6 +21,7 @@ import (
 	awssqs "github.com/aws/aws-sdk-go-v2/service/sqs"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
@@ -58,7 +59,6 @@ var (
 	aliasRE     = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 	queueNameRE = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 	regionRE    = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
-	refRE       = regexp.MustCompile(`\$\{([^}]*)\}`)
 )
 
 var stringMap = map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}}
@@ -279,9 +279,9 @@ func holdQueues(list []string, queues map[string]*queue) []string {
 		case seen[alias]:
 			msgs = append(msgs, fmt.Sprintf("peek_hold[%d]: queue %q is listed twice", i, alias))
 		case q == nil:
-			msgs = append(msgs, fmt.Sprintf("peek_hold[%d]: %q is not a queue alias declared in queues", i, alias))
+			msgs = append(msgs, fmt.Sprintf("peek_hold[%d]: %q is not a queue alias declared in queues; declare it there, or remove it", i, alias))
 		case q.fifo():
-			msgs = append(msgs, fmt.Sprintf("peek_hold[%d]: queue %s is a FIFO queue; SQS returns no more of a message group while one of its messages is held, so a hold can't read past it and would stop the group's consumers", i, q.label()))
+			msgs = append(msgs, fmt.Sprintf("peek_hold[%d]: queue %s is a FIFO queue; SQS returns no more of a message group while one of its messages is held, so a hold can't read past it and would stop the group's consumers; remove it from peek_hold", i, q.label()))
 		default:
 			q.hold = true
 		}
@@ -402,22 +402,27 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		r.Kind = protocol.KindAct
 	case OpPeek, OpDepth:
 		if p.Setup {
-			add("FIX-03", "$.do", "reading a queue is a verification step; setup goes through the application")
+			add("FIX-03", "$.do", "reading a queue is a verification step; setup goes through the application, so move this read into a scenario's steps")
 		}
 	default:
 		add("EXE-01", "$.do", "the sqs driver has no operation %q; it has %s, %s and %s", p.Op, OpSend, OpPeek, OpDepth)
 		return r, nil
 	}
-	r.Refs = refs(p.Args)
+	r.Refs = refs.NamesIn(p.Args)
+	var fillAt []string
+	if p.Op == OpSend {
+		fillAt = []string{"$.with.body", "$.with.attributes"}
+	}
+	refs.RefuseFill(add, "$.with", p.Args, "an SQS step", fillAt...)
 	m, _ := p.Args.(map[string]any)
 	if raw, ok := m["queue"]; ok {
 		alias, isText := raw.(string)
 		switch {
 		case !isText:
-		case strings.Contains(alias, "${"):
+		case refs.Has(alias):
 			add("SQS-01", "$.with.queue", "queue must name a queue alias from the driver's policy as plain text, not %q", alias)
 		case d.queues[alias] == nil:
-			add("SQS-01", "$.with.queue", "queue %q is not declared in the sqs driver's policy in proctor.yaml (declared: %s)", alias, strings.Join(d.aliases, ", "))
+			add("SQS-01", "$.with.queue", "queue %q is not declared in the sqs driver's policy in proctor.yaml (declared: %s); name one of them, or declare it in the policy's queues", alias, strings.Join(d.aliases, ", "))
 		default:
 			r.Targets = []string{alias}
 		}
@@ -430,35 +435,6 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		}
 	}
 	return r, nil
-}
-
-func refs(v any) []string {
-	seen := map[string]bool{}
-	var walk func(any)
-	walk = func(v any) {
-		switch x := v.(type) {
-		case string:
-			for _, m := range refRE.FindAllStringSubmatch(x, -1) {
-				seen[m[1]] = true
-			}
-		case map[string]any:
-			for k, e := range x {
-				walk(k)
-				walk(e)
-			}
-		case []any:
-			for _, e := range x {
-				walk(e)
-			}
-		}
-	}
-	walk(v)
-	out := make([]string, 0, len(seen))
-	for k := range seen {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {

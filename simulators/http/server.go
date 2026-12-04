@@ -25,6 +25,8 @@ const (
 )
 
 type Server struct {
+	Proxy   bool
+	Tunnels map[string]*tls.Config
 	routes  *Routes
 	journal *Journal
 	faults  *Faults
@@ -43,17 +45,29 @@ func (s *Server) logf(format string, args ...any) {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/"+ControlRoot || strings.HasPrefix(r.URL.Path, ControlPrefix) {
+	if r.Method == http.MethodConnect && s.Proxy {
+		if h, ok := s.routes.Intercepts(r.Host); ok && s.Tunnels[h.String()] != nil {
+			s.tunnel(w, r, h, s.Tunnels[h.String()])
+			return
+		}
+	}
+	proxied := s.Proxy && r.URL.Host != ""
+	if !proxied && (r.URL.Path == "/"+ControlRoot || strings.HasPrefix(r.URL.Path, ControlPrefix)) {
 		s.control(w, r)
 		return
 	}
-	s.serveApp(w, r)
+	s.serveApp(w, r, "")
 }
 
-func (s *Server) serveApp(w http.ResponseWriter, r *http.Request) {
+func (s *Server) serveApp(w http.ResponseWriter, r *http.Request, tunnel string) {
 	body := readBody(r.Body)
 	escaped := r.URL.EscapedPath()
-	in := &incoming{method: r.Method, segs: requestSegments(escaped), query: r.URL.Query(), header: r.Header, host: r.Host, body: body.value, hasJSON: body.json}
+	in := &incoming{method: r.Method, segs: requestSegments(escaped), query: r.URL.Query(), header: r.Header, host: r.Host, name: HostName(r.Host), body: body.value, hasJSON: body.json}
+	in.form, in.hasForm = readForm(r.Header.Get("Content-Type"), body)
+	if s.routes.cors != nil && isPreflight(r) {
+		s.answerPreflight(w, r, in, body)
+		return
+	}
 	route, params := s.routes.match(in)
 	routeID, name := "", "(unmatched)"
 	if route != nil {
@@ -62,7 +76,17 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request) {
 	fault := s.faults.take(routeID)
 	e := s.routes.entry(r, routeID, body)
 	seq := s.journal.add(e)
-	line := fmt.Sprintf("%s %s -> %s", r.Method, escaped, name)
+	target := escaped
+	switch {
+	case r.Method == http.MethodConnect:
+		target, name = r.Host, "(no tunnel)"
+	case tunnel != "":
+		target = "https://" + r.Host + escaped
+	}
+	line := fmt.Sprintf("%s %s -> %s", r.Method, target, name)
+	if isUpgrade(r) {
+		line += " (upgrade to " + r.Header.Get("Upgrade") + " not served: the sim never switches protocols)"
+	}
 
 	delay := time.Duration(0)
 	if route != nil {
@@ -70,6 +94,9 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request) {
 	}
 	if fault != nil && fault.Spec.DelayMS > 0 {
 		delay = time.Duration(fault.Spec.DelayMS) * time.Millisecond
+	}
+	if fault != nil && fault.Answer != nil {
+		delay = fault.Answer.delay
 	}
 	if delay > 0 {
 		t := time.NewTimer(delay)
@@ -90,6 +117,7 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request) {
 		return
 	case fault != nil && fault.Spec.Status > 0:
 		hdr := w.Header()
+		s.routes.base(hdr, r)
 		for k, v := range fault.Spec.Headers {
 			hdr.Set(k, v)
 		}
@@ -111,16 +139,47 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(fault.Spec.Status)
 		_, _ = w.Write(payload)
 		return
+	case fault != nil && fault.Answer != nil:
+		s.routes.base(w.Header(), r)
+		payload, err := fault.Answer.render(w.Header(), answerInput{params: params, query: in.query, body: in.body, hasJSON: in.hasJSON, seq: seq})
+		if err != nil {
+			s.journal.answered(e, http.StatusInternalServerError, true)
+			s.logf("%s 500 (%s could not be rendered: %v)", line, fault.describe(), err)
+			http.Error(w, SimName+": the answer could not be rendered", http.StatusInternalServerError)
+			return
+		}
+		s.journal.answered(e, fault.Answer.status, true)
+		s.logf("%s %d (%s)", line, fault.Answer.status, fault.describe())
+		w.WriteHeader(fault.Answer.status)
+		_, _ = w.Write(payload)
+		return
+	case r.Method == http.MethodConnect:
+		status, note := http.StatusMethodNotAllowed, "not-a-proxy"
+		msg := fmt.Sprintf("%s isn't a proxy: it opens no tunnel to %s; start it with --proxy to record CONNECT requests", SimName, r.Host)
+		if s.Proxy {
+			status, note = http.StatusForbidden, "proxy"
+			msg = fmt.Sprintf("%s --proxy recorded CONNECT %s and opens no tunnel: the route file's intercept doesn't list it", SimName, r.Host)
+		}
+		s.journal.answered(e, status, fault != nil)
+		s.logf("%s %d%s", line, status, faultSuffix(fault))
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Proctor-Sim", note)
+		w.Header().Set("Connection", "close")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
+		return
 	case route == nil:
 		s.journal.answered(e, http.StatusNotFound, fault != nil)
 		s.logf("%s 404%s", line, faultSuffix(fault))
+		s.routes.base(w.Header(), r)
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("X-Proctor-Sim", "unmatched")
 		w.WriteHeader(http.StatusNotFound)
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": fmt.Sprintf("%s: no route matches %s %s", SimName, r.Method, escaped)})
 		return
 	}
-	payload, err := route.render(w.Header(), params, in.query, seq)
+	s.routes.base(w.Header(), r)
+	payload, err := route.render(w.Header(), answerInput{params: params, query: in.query, body: in.body, hasJSON: in.hasJSON, seq: seq})
 	if err != nil {
 		s.journal.answered(e, http.StatusInternalServerError, fault != nil)
 		s.logf("%s 500 (the answer could not be rendered: %v)", line, err)
@@ -157,8 +216,12 @@ func resetConn(w http.ResponseWriter) {
 		panic(http.ErrAbortHandler)
 	}
 	raw := conn
-	if tc, ok := conn.(*tls.Conn); ok {
-		raw = tc.NetConn()
+	for {
+		inner, ok := raw.(interface{ NetConn() net.Conn })
+		if !ok {
+			break
+		}
+		raw = inner.NetConn()
 	}
 	if tcp, ok := raw.(*net.TCPConn); ok {
 		_ = tcp.SetLinger(0)
@@ -166,66 +229,49 @@ func resetConn(w http.ResponseWriter) {
 	_ = raw.Close()
 }
 
-func (r *Route) render(hdr http.Header, params map[string]string, query map[string][]string, seq uint64) ([]byte, error) {
-	expand := func(s string) string {
-		return templateRE.ReplaceAllStringFunc(s, func(m string) string {
-			name := m[2 : len(m)-2]
-			switch {
-			case name == "seq":
-				return strconv.FormatUint(seq, 10)
-			case strings.HasPrefix(name, "path."):
-				return params[strings.TrimPrefix(name, "path.")]
-			case strings.HasPrefix(name, "query."):
-				if v := query[strings.TrimPrefix(name, "query.")]; len(v) > 0 {
-					return v[0]
-				}
-			}
-			return ""
-		})
+func (s *Server) answerPreflight(w http.ResponseWriter, r *http.Request, in *incoming, body capture) {
+	e := s.routes.entry(r, CORSRoute, body)
+	s.journal.add(e)
+	hdr := w.Header()
+	s.routes.base(hdr, r)
+	status, why := s.routes.preflight(hdr, r, in.segs)
+	s.journal.answered(e, status, false)
+	line := fmt.Sprintf("%s %s -> %s %d", r.Method, r.URL.EscapedPath(), CORSRoute, status)
+	if why != "" {
+		s.logf("%s: %s", line, why)
+		hdr.Set("Content-Type", "application/json")
+		hdr.Set("X-Proctor-Sim", "cors")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": fmt.Sprintf("%s: CORS preflight refused: %s", SimName, why)})
+		return
 	}
+	s.logf("%s", line)
+	w.WriteHeader(status)
+}
+
+func (r *Route) render(hdr http.Header, in answerInput) ([]byte, error) {
 	for _, h := range r.header {
-		hdr.Set(h[0], expand(h[1]))
+		hdr.Set(h[0], headerText(in.expand(h[1])))
 	}
 	switch {
 	case r.hasJSON:
 		if hdr.Get("Content-Type") == "" {
 			hdr.Set("Content-Type", "application/json")
 		}
-		var walk func(v any) any
-		walk = func(v any) any {
-			switch x := v.(type) {
-			case string:
-				if x == "{{seq}}" {
-					return json.Number(strconv.FormatUint(seq, 10))
-				}
-				return expand(x)
-			case map[string]any:
-				out := make(map[string]any, len(x))
-				for k, e := range x {
-					out[k] = walk(e)
-				}
-				return out
-			case []any:
-				out := make([]any, len(x))
-				for i, e := range x {
-					out[i] = walk(e)
-				}
-				return out
-			}
-			return v
-		}
 		var buf bytes.Buffer
 		enc := json.NewEncoder(&buf)
 		enc.SetEscapeHTML(false)
-		if err := enc.Encode(walk(r.json)); err != nil {
+		if err := enc.Encode(in.fill(r.json)); err != nil {
 			return nil, err
 		}
 		return buf.Bytes(), nil
+	case r.ai != nil:
+		return r.ai.render(hdr, in)
 	case r.hasText:
 		if hdr.Get("Content-Type") == "" {
 			hdr.Set("Content-Type", "text/plain; charset=utf-8")
 		}
-		return []byte(expand(r.text)), nil
+		return []byte(in.expand(r.text)), nil
 	case r.hasFile:
 		return r.file, nil
 	}
@@ -261,7 +307,7 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request) {
 			notAllowed(w, "GET, HEAD")
 			return
 		}
-		s.listRoutes(w)
+		s.listRoutes(w, forwarded(r))
 	case p == ReceivedPath:
 		if !read {
 			notAllowed(w, "GET, HEAD")
@@ -309,12 +355,16 @@ type routeInfo struct {
 	Path   string `json:"path"`
 }
 
-func (s *Server) listRoutes(w http.ResponseWriter) {
+func (s *Server) listRoutes(w http.ResponseWriter, fwd bool) {
 	list := make([]routeInfo, 0, len(s.routes.List))
 	for _, r := range s.routes.List {
 		list = append(list, routeInfo{ID: r.ID, Method: r.Method, Path: r.Path})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"sim": SimName, "version": s.version, "sha256": s.routes.SHA256, "routes": list})
+	intercept := make([]string, 0, len(s.routes.Intercept))
+	for _, h := range s.routes.Intercept {
+		intercept = append(intercept, h.String())
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"sim": SimName, "version": s.version, "sha256": s.routes.SHA256, "files": s.routes.Files, "routes": list, "intercept": intercept, "forwarded": fwd})
 }
 
 func (s *Server) received(w http.ResponseWriter, r *http.Request) {
@@ -366,13 +416,34 @@ func (s *Server) addFault(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, controlError{Error: fmt.Sprintf("route %q is not in the route file", spec.Route), Code: "unknown_route"})
 		return
 	}
-	f, conflict := s.faults.add(spec)
+	var answers []*Route
+	if spec.Answers != nil {
+		var err error
+		if answers, err = s.routes.byID[spec.Route].answerRoutes(spec.Answers); err != nil {
+			writeJSON(w, http.StatusBadRequest, controlError{Error: err.Error(), Code: "bad_request"})
+			return
+		}
+	}
+	f, conflict := s.faults.add(spec, answers)
 	if conflict != nil {
 		info := conflict.info()
 		writeJSON(w, http.StatusConflict, controlError{Error: fmt.Sprintf("a fault on route %s would overlap the active fault %s on route %s, which expires at %s; a route takes one fault at a time, and * overlaps every route", spec.Route, conflict.ID, conflict.Spec.Route, info.ExpiresAt), Code: "conflict", Fault: &info})
 		return
 	}
 	info := f.info()
-	s.logf("fault %s set on %s (%s, until %s)", f.ID, spec.Route, f.describe(), info.ExpiresAt)
+	what := "fault"
+	if len(answers) > 0 {
+		what = "answers"
+	}
+	s.logf("%s %s set on %s (%s, until %s)", what, f.ID, spec.Route, f.describe(), info.ExpiresAt)
 	writeJSON(w, http.StatusCreated, map[string]any{"id": f.ID, "route": spec.Route, "expires_at": info.ExpiresAt, "last_seq": s.journal.last()})
+}
+
+func forwarded(r *http.Request) bool {
+	for _, h := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "Via"} {
+		if r.Header.Get(h) != "" {
+			return true
+		}
+	}
+	return false
 }

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -25,7 +26,8 @@ func main() {
 	certFile := flag.String("cert", "", "TLS: your own PEM certificate (with --key)")
 	keyFile := flag.String("key", "", "TLS: your own PEM private key (with --cert)")
 	tlsNames := flag.String("tls-name", "", "TLS: comma-separated host names and IP addresses for a certificate made at start (with --ca-out)")
-	caOut := flag.String("ca-out", "", "TLS: where to write the CA certificate that signs the --tls-name certificate")
+	caOut := flag.String("ca-out", "", "TLS: where to write the CA certificate that signs the --tls-name certificate and the route file's intercept hosts' certificates")
+	proxy := flag.Bool("proxy", false, "also take requests meant for other hosts: open a TLS tunnel for each CONNECT to a host the route file's intercept lists and answer its requests from the routes, record every other CONNECT host:port and answer it 403, and match a plain-HTTP proxy request (GET http://host/path) against the routes")
 	flag.Parse()
 	fail := func(format string, args ...any) {
 		fmt.Fprintf(os.Stderr, "proctor-sim-http: "+format+"\n", args...)
@@ -40,8 +42,8 @@ func main() {
 	switch {
 	case (*certFile == "") != (*keyFile == ""):
 		fail("--cert and --key go together")
-	case (*tlsNames == "") != (*caOut == ""):
-		fail("--tls-name and --ca-out go together")
+	case *tlsNames != "" && *caOut == "":
+		fail("--tls-name needs --ca-out, the file the CA that signs its certificate is written to")
 	case *certFile != "" && *tlsNames != "":
 		fail("--cert/--key and --tls-name/--ca-out are two ways to serve TLS; give one")
 	}
@@ -49,8 +51,35 @@ func main() {
 	if err != nil {
 		fail("%s: %v", *routesFile, err)
 	}
+	switch {
+	case len(routes.Intercept) > 0 && !*proxy:
+		fail("%s: intercept lists hosts that only --proxy tunnels to; start the sim with --proxy and --ca-out", *routesFile)
+	case len(routes.Intercept) > 0 && *caOut == "":
+		fail("%s: intercept lists hosts: give --ca-out FILE, where the sim writes the CA that signs their certificates, for the client to trust", *routesFile)
+	case *caOut != "" && *tlsNames == "" && len(routes.Intercept) == 0:
+		fail("--ca-out writes the CA for --tls-name or the route file's intercept hosts, and there are neither")
+	}
 	logger := log.New(os.Stderr, "proctor-sim-http: ", log.LstdFlags|log.LUTC)
 
+	var dns []string
+	var ips []net.IP
+	if *tlsNames != "" {
+		dns, ips, err = simhttp.SplitNames(*tlsNames)
+		if err != nil {
+			fail("%v", err)
+		}
+	}
+	signed := append([]string(nil), dns...)
+	for _, h := range routes.Intercept {
+		signed = append(signed, h.Name)
+	}
+	var ca *simhttp.CA
+	if *caOut != "" {
+		ca, err = simhttp.NewCA(signed, ips)
+		if err != nil {
+			fail("making the CA: %v", err)
+		}
+	}
 	var tlsConfig *tls.Config
 	switch {
 	case *certFile != "":
@@ -60,18 +89,24 @@ func main() {
 		}
 		tlsConfig = simhttp.ServerTLS(cert)
 	case *tlsNames != "":
-		dns, ips, err := simhttp.SplitNames(*tlsNames)
-		if err != nil {
-			fail("%v", err)
-		}
-		cert, caPEM, err := simhttp.NewCA(dns, ips)
+		cert, err := ca.Leaf(dns, ips)
 		if err != nil {
 			fail("making the TLS certificate: %v", err)
 		}
-		if err := simhttp.WriteCA(*caOut, caPEM); err != nil {
+		tlsConfig = simhttp.ServerTLS(cert)
+	}
+	tunnels := map[string]*tls.Config{}
+	for _, h := range routes.Intercept {
+		cert, err := ca.Leaf([]string{h.Name}, nil)
+		if err != nil {
+			fail("making the certificate for %s: %v", h.Name, err)
+		}
+		tunnels[h.String()] = simhttp.ServerTLS(cert)
+	}
+	if ca != nil {
+		if err := simhttp.WriteCA(*caOut, ca.PEM); err != nil {
 			fail("%v", err)
 		}
-		tlsConfig = simhttp.ServerTLS(cert)
 	}
 
 	ln, err := net.Listen("tcp", *addr)
@@ -81,8 +116,11 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	sim := simhttp.New(routes, Version, logger)
+	sim.Proxy = *proxy
+	sim.Tunnels = tunnels
 	srv := &http.Server{
-		Handler:           simhttp.New(routes, Version, logger),
+		Handler:           sim,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		TLSNextProto:      map[string]func(*http.Server, *tls.Conn, http.Handler){},
@@ -103,7 +141,18 @@ func main() {
 		scheme = "https"
 		ln = tls.NewListener(ln, tlsConfig)
 	}
-	logger.Printf("version %s listening on %s://%s (%d routes from %s, sha256 %s)", Version, scheme, ln.Addr(), len(routes.List), *routesFile, routes.SHA256)
+	mode := ""
+	if *proxy {
+		mode = ", proxy: CONNECT is recorded and refused"
+		if len(routes.Intercept) > 0 {
+			names := make([]string, len(routes.Intercept))
+			for i, h := range routes.Intercept {
+				names[i] = h.String()
+			}
+			mode = fmt.Sprintf(", proxy: CONNECT to %s opens a TLS tunnel with a certificate from the CA in %s, and every other CONNECT is recorded and refused", strings.Join(names, ", "), *caOut)
+		}
+	}
+	logger.Printf("version %s listening on %s://%s (%d routes from %s, sha256 %s%s)", Version, scheme, ln.Addr(), len(routes.List), *routesFile, routes.SHA256, mode)
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

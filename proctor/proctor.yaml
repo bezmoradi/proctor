@@ -2,6 +2,7 @@ version: 2
 project: proctor
 manifest: manifest.yaml
 protected_paths: [examples/sample/proctor/]
+protected_owners: ["@bezmoradi"]
 drivers:
   cli:
     official: cli
@@ -139,6 +140,11 @@ drivers:
           args: [mutate, -c, proctor/environments/selfcheck/mutate-instance/proctor.yaml, --no-progress, --json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
+        mutate-environment:
+          program: proctor
+          args: [mutate, -c, proctor/environments/selfcheck/mutate-environment/proctor.yaml, --killed-by-only, --no-progress, --json]
+          kind: observe
+          env: [PROCTOR_NO_UPDATE_CHECK]
         run-envfile:
           program: proctor
           args: [run, -c, proctor/environments/selfcheck/envfile/proctor.yaml, --binding, proctor/environments/selfcheck/envfile/environments/local.yaml, --env-file, proctor/environments/selfcheck/envfile/environments/vars.env, --no-progress, --json]
@@ -157,6 +163,11 @@ drivers:
         run-cleanups:
           program: proctor
           args: [run, -c, proctor/environments/selfcheck/cleanups/proctor.yaml, --binding, proctor/environments/selfcheck/cleanups/environments/local.yaml, --no-progress, --json]
+          kind: observe
+          env: [PROCTOR_NO_UPDATE_CHECK]
+        run-cleanup-guards:
+          program: proctor
+          args: [run, -c, proctor/environments/selfcheck/runstate-cleanup-guards/proctor.yaml, --binding, proctor/environments/selfcheck/runstate-cleanup-guards/environments/local.yaml, --no-progress, --json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         judging-matchers:
@@ -381,6 +392,26 @@ drivers:
         validation-yaml:
           program: proctor
           args: [validate, --json, -c, proctor/environments/selfcheck/validation-yaml/proctor.yaml]
+          kind: observe
+          env: [PROCTOR_NO_UPDATE_CHECK]
+        validation-policy-refs:
+          program: proctor
+          args: [validate, --json, -c, proctor/environments/selfcheck/validation-policy-refs/proctor.yaml]
+          kind: observe
+          env: [PROCTOR_NO_UPDATE_CHECK]
+        validation-cli:
+          program: proctor
+          args: [validate, --json, -c, proctor/environments/selfcheck/validation-cli/proctor.yaml]
+          kind: observe
+          env: [PROCTOR_NO_UPDATE_CHECK]
+        validation-cli-binding-missing:
+          program: proctor
+          args: [validate, --json, -c, proctor/environments/selfcheck/validation-cli-binding/proctor.yaml, --binding, proctor/environments/selfcheck/validation-cli-binding/environments/missing.yaml]
+          kind: observe
+          env: [PROCTOR_NO_UPDATE_CHECK]
+        validation-cli-binding:
+          program: proctor
+          args: [validate, --json, -c, proctor/environments/selfcheck/validation-cli-binding/proctor.yaml, --binding, proctor/environments/selfcheck/validation-cli-binding/environments/local.yaml]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         validation-requires-newer:

@@ -1,0 +1,7 @@
+.fail
+load-module module-native-protocol-unix
+load-module module-null-sink sink_name=proctor_speaker sink_properties=device.description=proctor_speaker
+load-module module-null-sink sink_name=proctor_mic sink_properties=device.description=proctor_mic
+load-module module-remap-source master=proctor_mic.monitor source_name=proctor_mic_source source_properties=device.description=proctor_mic_source
+set-default-sink proctor_speaker
+set-default-source proctor_mic_source

@@ -1,0 +1,10 @@
+version: 2
+project: drivers-ws-stub
+manifest: manifest.yaml
+drivers:
+  payments:
+    official: stub
+environment:
+  name: drivers-ws-stub
+  up: env/up.sh
+  down: env/down.sh

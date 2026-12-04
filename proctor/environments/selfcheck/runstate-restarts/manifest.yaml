@@ -1,0 +1,3 @@
+version: 2
+specifications:
+  - { id: restarts, path: specs/restarts.yaml }

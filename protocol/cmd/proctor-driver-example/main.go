@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
@@ -128,24 +129,27 @@ func (e *example) Validate(ctx context.Context, p protocol.ValidateParams) (prot
 		r.Problems = append(r.Problems, protocol.Problem{Rule: "EXAMPLE-01", Message: fmt.Sprintf("unknown operation %q", p.Op), Path: "$.do"})
 		return r, nil
 	}
-	for _, msg := range schema.Check(operations[0].ArgsSchema, p.Args) {
-		r.Problems = append(r.Problems, protocol.Problem{Rule: "EXAMPLE-01", Message: msg})
-	}
 	var a struct {
 		Path string `json:"path"`
 	}
-	if len(r.Problems) > 0 || protocol.Decode(p.Args, &a) != nil {
+	if len(schema.Check(operations[0].ArgsSchema, p.Args, schema.AllowRefs)) > 0 || protocol.Decode(p.Args, &a) != nil {
 		return r, nil
 	}
-	key, ok := e.allowed(a.Path)
+	if _, err := refs.Names(a.Path); err != nil {
+		r.Problems = append(r.Problems, protocol.Problem{Rule: "EXAMPLE-01", Message: err.Error(), Path: "$.with.path"})
+		return r, nil
+	}
+	shown := refs.Template(a.Path, "x")
+	key, ok := e.allowed(shown)
 	switch {
-	case !clean(a.Path):
-		r.Problems = append(r.Problems, protocol.Problem{Rule: "EXAMPLE-01", Message: fmt.Sprintf("%q isn't a clean relative path", a.Path), Path: "$.path"})
+	case !clean(shown):
+		r.Problems = append(r.Problems, protocol.Problem{Rule: "EXAMPLE-01", Message: fmt.Sprintf("%q isn't a clean relative path", a.Path), Path: "$.with.path"})
 	case !ok:
-		r.Problems = append(r.Problems, protocol.Problem{Rule: "EXAMPLE-02", Message: fmt.Sprintf("%q is under no entry of policy.paths", a.Path), Path: "$.path"})
+		r.Problems = append(r.Problems, protocol.Problem{Rule: "EXAMPLE-02", Message: fmt.Sprintf("%q is under no entry of policy.paths", a.Path), Path: "$.with.path"})
 	default:
 		r.Uses = []string{key}
-		r.Targets = []string{"file/" + a.Path}
+		r.Targets = []string{"file/" + refs.Template(a.Path, "{}")}
+		r.ExactTargets = []string{"file/" + a.Path}
 	}
 	return r, nil
 }

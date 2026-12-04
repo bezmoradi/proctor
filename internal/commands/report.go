@@ -21,9 +21,9 @@ type reportOptions struct {
 func newReportCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "report",
-		Short: "Read a saved JSON report: one scenario's steps, or the list of what didn't pass",
+		Short: "Read a saved JSON report: one scenario's steps, the list of what didn't pass, or whether a pipeline may accept it",
 	}
-	cmd.AddCommand(newReportShowCmd(stdout, stderr), newReportFailedCmd(stdout, stderr))
+	cmd.AddCommand(newReportShowCmd(stdout, stderr), newReportFailedCmd(stdout, stderr), newReportVerdictCmd(stdout, stderr))
 	return cmd
 }
 

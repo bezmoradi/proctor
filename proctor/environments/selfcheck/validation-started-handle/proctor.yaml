@@ -1,0 +1,34 @@
+version: 2
+project: validation-started-handle
+manifest: manifest.yaml
+drivers:
+  http: { official: http }
+  ws: { official: ws }
+  cli:
+    official: cli
+    policy:
+      commands:
+        write:
+          program: sh
+          args: [-c, "echo ready > state.txt"]
+          kind: act
+          targets: [state]
+        show:
+          program: sh
+          args: [-c, "cat state.txt; exec sleep 30"]
+          kind: act
+          targets: [state]
+          start: true
+        client:
+          program: sh
+          args: [-c, "echo connected; exec sleep 30"]
+          kind: act
+          targets: [client]
+          start: true
+relations:
+  - act: { driver: http, target: /api/feed }
+    shows:
+      - { driver: cli, target: client }
+  - act: { driver: http, target: "/api/rooms/{}/messages" }
+    shows:
+      - { driver: ws, target: "/rooms/{}" }

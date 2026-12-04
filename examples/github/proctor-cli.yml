@@ -1,0 +1,194 @@
+name: proctor
+
+on:
+  pull_request:
+    branches: [main]
+  pull_request_review:
+    types: [submitted, dismissed]
+  merge_group:
+    types: [checks_requested]
+
+permissions: {}
+
+env:
+  PROCTOR_VERSION: <version>
+  PROCTOR_SHA256: <sha256 of proctor-<version>-linux-amd64.tar.gz, from the release's SHA256SUMS>
+  TOOL: mytool
+  TOOL_IMAGE: docker.io/library/debian:bookworm-slim@sha256:<digest>
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.build.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build the tested program
+        id: build
+        run: |
+          mkdir -p "$RUNNER_TEMP/dist"
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$RUNNER_TEMP/dist/$TOOL" "./cmd/$TOOL"
+          echo "sha256=$(sha256sum "$RUNNER_TEMP/dist/$TOOL" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: program
+          path: ${{ runner.temp }}/dist/${{ env.TOOL }}
+          retention-days: 1
+          if-no-files-found: error
+
+  approval:
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: read
+    outputs:
+      approved: ${{ steps.approved.outputs.approved }}
+    steps:
+      - name: Ask GitHub whether the head this run tests has the reviews the branch requires
+        id: approved
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          QUERY: 'query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviewDecision headRefOid } } }'
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = merge_group ]; then
+            echo "A merge group holds only pull requests that met the branch's review rules."
+            echo "approved=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          state=$(gh api graphql -f owner="${GITHUB_REPOSITORY%%/*}" -f name="${GITHUB_REPOSITORY#*/}" -F number="$NUMBER" -f query="$QUERY" \
+            --jq '.data.repository.pullRequest | "\(.reviewDecision) \(.headRefOid)"')
+          echo "review decision and head: $state"
+          approved=false
+          if [ "$state" = "APPROVED $PR_HEAD" ]; then
+            approved=true
+          fi
+          echo "approved=$approved" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: [build, approval]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: ${{ github.event_name == 'merge_group' && '0' || '2' }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: program
+          path: ${{ runner.temp }}/subject
+      - name: Check the tested program and pull the image the cli commands run in
+        env:
+          BUILT: ${{ needs.build.outputs.sha256 }}
+        run: |
+          subject="$RUNNER_TEMP/subject/$TOOL"
+          if [ -L "$subject" ] || [ ! -f "$subject" ]; then
+            echo "::error::The build left no regular file $TOOL."
+            exit 1
+          fi
+          test "$(sha256sum "$subject" | cut -d' ' -f1)" = "$BUILT"
+          chmod 0555 "$subject"
+          docker pull --quiet "$TOOL_IMAGE"
+          rm -rf "$RUNNER_TEMP/work"
+          mkdir -p "$RUNNER_TEMP/work"
+      - name: Download the earlier attempts' reports
+        if: fromJSON(github.run_attempt) > 1
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: proctor-report-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/earlier-reports
+      - name: Set up Proctor
+        id: proctor
+        uses: bezmoradi/proctor/actions/setup-proctor@<commit>
+        with:
+          version: ${{ env.PROCTOR_VERSION }}
+          sha256: ${{ env.PROCTOR_SHA256 }}
+      - name: Run Proctor
+        env:
+          PROCTOR_BIN: ${{ steps.proctor.outputs.bin }}
+          GITHUB_TOKEN: ${{ github.token }}
+          BUILT: ${{ needs.build.outputs.sha256 }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          TESTED: ${{ github.sha }}
+          APPROVED: ${{ needs.approval.outputs.approved }}
+        run: |
+          ws=$(pwd -P)
+          temp=$(cd "$RUNNER_TEMP" && pwd -P)
+          if ! printf '%s' "$TOOL" | grep -qE '^[a-z0-9][a-z0-9_.-]{0,62}$'; then
+            echo "::error::TOOL must be lower-case letters, digits, '.', '_' and '-'."
+            exit 1
+          fi
+          for value in "$ws" "$temp" "$PROCTOR_BIN" "$TOOL_IMAGE"; do
+            if ! printf '%s' "$value" | grep -qE '^[A-Za-z0-9/._:@-]+$'; then
+              echo "::error::$value can't be written into the binding."
+              exit 1
+            fi
+          done
+          umask 077
+          binding="$RUNNER_TEMP/binding.yaml"
+          {
+            printf 'environment: github-actions\n'
+            printf 'programs:\n  %s: { path: "%s", built_sha256: "%s" }\n' "$TOOL" "$temp/subject/$TOOL" "$BUILT"
+            printf 'drivers:\n  cli:\n    wrapper: ["%s", --image, "%s", --ro, "%s", --ro, "%s", --rw, "%s", --]\n' \
+              "$PROCTOR_BIN/proctor-sandbox" "$TOOL_IMAGE" "$ws" "$temp/subject" "$temp/work"
+          } > "$binding"
+
+          set --
+          if [ "$APPROVED" = true ]; then
+            set -- --approved-head "${PR_HEAD:-$TESTED}"
+          fi
+          mkdir -p "$RUNNER_TEMP/earlier-reports"
+          PATH="$temp/subject:$PATH" TMPDIR="$temp/work" "$PROCTOR_BIN/proctor" run --authoritative --github-event --config proctor/proctor.yaml \
+            --binding "$binding" --earlier-reports "$RUNNER_TEMP/earlier-reports" --received "$RUNNER_TEMP/received" \
+            --report "$RUNNER_TEMP/report-$GITHUB_RUN_ATTEMPT.json" "$@"
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: proctor-report-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/report-${{ github.run_attempt }}.json
+          if-no-files-found: error
+      - name: Delete the binding
+        if: always()
+        run: rm -f "$RUNNER_TEMP/binding.yaml"
+
+  verdict:
+    needs: [build, approval, verify]
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Download this attempt's report
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: proctor-report-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/report
+      - name: Set up Proctor
+        id: proctor
+        uses: bezmoradi/proctor/actions/setup-proctor@<commit>
+        with:
+          version: ${{ env.PROCTOR_VERSION }}
+          sha256: ${{ env.PROCTOR_SHA256 }}
+      - name: Every prerequisite succeeded and the report passed
+        env:
+          PROCTOR_BIN: ${{ steps.proctor.outputs.bin }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          "$PROCTOR_BIN/proctor" report verdict --github --needs "$NEEDS" --proof sandbox \
+            --proctor-version "$PROCTOR_VERSION" --report "$RUNNER_TEMP/report/report-$GITHUB_RUN_ATTEMPT.json"

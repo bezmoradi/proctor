@@ -181,11 +181,15 @@ func otelLine(rec otelRecord) (string, error) {
 	if at == "" {
 		at = rec.ObservedTime
 	}
+	var body any = ""
+	if rec.Body != nil {
+		body = rec.Body
+	}
 	b.WriteByte('{')
 	fields := []struct {
 		k string
 		v any
-	}{{"time", at}, {"level", rec.Severity}, {"msg", text(rec.Body)}, {"service", rec.Service}, {"trace_id", rec.TraceID}, {"span_id", rec.SpanID}}
+	}{{"time", at}, {"level", rec.Severity}, {"msg", body}, {"service", rec.Service}, {"trace_id", rec.TraceID}, {"span_id", rec.SpanID}}
 	for _, f := range fields {
 		if f.k == "level" && rec.Severity == "" {
 			continue

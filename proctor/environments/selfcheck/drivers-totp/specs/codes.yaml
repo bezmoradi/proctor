@@ -1,0 +1,31 @@
+version: 2
+suite: codes
+scenarios:
+  - id: T-001
+    name: a code computed in setup needs no expectation, and a second code for the same secret waits for a later time step
+    setup:
+      - id: first
+        do: totp.code
+        with: { seed: GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ, period: 2 }
+        save: { step: $.step }
+    steps:
+      - id: second
+        do: totp.code
+        with: { seed: GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ, period: 2 }
+        expect:
+          matches: { $.code: "^[0-9]{6}$" }
+          differs: { $.step: "${step}" }
+
+  - id: T-002
+    name: an otpauth URI sets the algorithm, digits and period
+    steps:
+      - id: uri
+        do: totp.code
+        with: { uri: "otpauth://totp/Example:alice?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZA&algorithm=SHA256&digits=8&period=60&issuer=Example" }
+        expect: { matches: { $.code: "^[0-9]{8}$" } }
+
+  - id: T-003
+    name: a second code whose time step starts after the step's deadline is an ERROR at once
+    steps:
+      - { id: first, do: totp.code, with: { seed: GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ, period: 3600 } }
+      - { id: second, do: totp.code, with: { seed: GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ, period: 3600 } }

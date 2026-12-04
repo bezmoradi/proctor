@@ -9,12 +9,14 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/browser"
+	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/cdproto/log"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/cdproto/target"
+	"github.com/chromedp/cdproto/webauthn"
 	"github.com/chromedp/chromedp"
 )
 
@@ -48,8 +50,14 @@ type tab struct {
 	popups    map[target.ID]bool
 	navs      int
 	loads     int
+	commits   int
 	status    int64
 	navStatus int
+
+	auth        webauthn.AuthenticatorID
+	clock       bool
+	clockShift  float64
+	clockScript page.ScriptIdentifier
 }
 
 func (d *Driver) openTab(ctx context.Context, cred credential) (*tab, error) {
@@ -61,7 +69,7 @@ func (d *Driver) openTab(ctx context.Context, cred credential) (*tab, error) {
 	t := &tab{d: d, ctx: tctx, cancel: tcancel, cred: cred,
 		requests: map[network.RequestID]request{}, blocked: map[network.RequestID]bool{}, popups: map[target.ID]bool{}}
 	fail := func(err error) (*tab, error) {
-		t.close()
+		d.discard(t)
 		return nil, err
 	}
 	listening := make(chan error, 1)
@@ -84,6 +92,9 @@ func (d *Driver) openTab(ctx context.Context, cred credential) (*tab, error) {
 	}
 	if err := t.guard(cctx); err != nil {
 		return fail(err)
+	}
+	if _, err := chromedp.Call(cctx, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{Width: viewWidth, Height: viewHeight, DeviceScaleFactor: 1}); err != nil {
+		return fail(fmt.Errorf("setting the page size: %v", err))
 	}
 	if cred.cookie != "" {
 		secure := d.base.Scheme == "https"
@@ -240,6 +251,18 @@ func (t *tab) onEvent(ev any) {
 		t.mu.Lock()
 		t.loads++
 		t.mu.Unlock()
+	case *page.EventFrameNavigated:
+		if ev.Frame != nil && ev.Frame.ParentID == "" && string(ev.Frame.ID) == string(t.target) {
+			t.mu.Lock()
+			t.commits++
+			t.mu.Unlock()
+		}
+	case *page.EventNavigatedWithinDocument:
+		if string(ev.FrameID) == string(t.target) {
+			t.mu.Lock()
+			t.commits++
+			t.mu.Unlock()
+		}
 	case *runtime.EventConsoleAPICalled:
 		if ev.Type != runtime.ConsoleAPICalledTypeError && ev.Type != runtime.ConsoleAPICalledTypeAssert {
 			return
@@ -340,6 +363,12 @@ func (t *tab) counters() (navs, loads int) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.navs, t.loads
+}
+
+func (t *tab) committed() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.commits
 }
 
 func (t *tab) lastStatus(since int) (int64, bool) {

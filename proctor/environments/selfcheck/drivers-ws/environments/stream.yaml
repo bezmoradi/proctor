@@ -1,0 +1,20 @@
+version: 1
+redact: { headers: [x-vendor-key] }
+routes:
+  - id: stream
+    match: { path: /v1/stream }
+    on_open: [{ json: { type: begin } }]
+    on_message:
+      - match: { json: { type: ping } }
+        reply: [{ json: { type: pong, id: "{{message.id}}" }, delay: 20ms }]
+      - match: { text: { matches: "bye.*" } }
+        reply: [{ text: goodbye }]
+        close: { code: 4001, reason: done }
+  - id: slow
+    match: { path: /v1/slow }
+    on_message:
+      - match: { json: { type: slow } }
+        reply: [{ json: { type: late }, delay: 30s }, { json: { type: later }, delay: 1s }]
+  - id: vault
+    match: { path: /v1/vault }
+    on_open: [{ json: { type: grant, grant: opens-the-vault } }]

@@ -1,0 +1,29 @@
+version: 2
+project: selfcheck-runstate-cleanup-guards
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        look:
+          program: sh
+          args: [-c, "echo empty"]
+          kind: observe
+          targets: [store]
+        wipe:
+          program: sh
+          args: [-c, "echo wiped"]
+          kind: act
+          targets: [store]
+          destructive: true
+        other:
+          program: sh
+          args: [-c, "echo other"]
+          kind: observe
+          targets: [elsewhere]
+        prep:
+          program: sh
+          args: [-c, "echo failed; exit 1"]
+          kind: act
+          targets: [elsewhere]

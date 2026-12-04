@@ -65,3 +65,4 @@ drivers:
     official: redis
     policy:
       keys: ["session:*", "unused:*"]
+      channels: ["orders.*"]

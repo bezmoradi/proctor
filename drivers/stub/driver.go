@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
@@ -27,6 +28,8 @@ var Version = "0.0.0-dev"
 const (
 	Name          = "stub"
 	SimName       = "proctor-sim-http"
+	wsSimName     = "proctor-sim-ws"
+	oidcSimName   = "proctor-sim-oidc"
 	OpReceived    = "received"
 	OpFail        = "fail"
 	RoutesPath    = "/__proctor/routes"
@@ -40,12 +43,10 @@ const (
 	CleanupBudget = 1500 * time.Millisecond
 )
 
-var methods = []string{"GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"}
+var methods = []string{"GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE", "CONNECT"}
 
 var (
-	refRE    = regexp.MustCompile(`\$\{([^}]*)\}`)
 	varName  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$`)
-	fillRE   = regexp.MustCompile(`^fill\([0-9]+\)$`)
 	secretRE = regexp.MustCompile(`^secret\.`)
 	idRE     = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
 )
@@ -55,20 +56,24 @@ var ConnectionSchema = map[string]any{
 	"properties": map[string]any{
 		"endpoint":  map[string]any{"type": "string", "pattern": `^https?://`},
 		"ca_bundle": map[string]any{"type": "string"},
+		simFileConn: simFileSchema,
 	},
 	"required":             []string{"endpoint"},
 	"additionalProperties": false,
 }
 
 type connection struct {
-	Endpoint string `json:"endpoint"`
-	CABundle string `json:"ca_bundle"`
+	Endpoint string   `json:"endpoint"`
+	CABundle string   `json:"ca_bundle"`
+	SimFile  *simFile `json:"sim_file"`
 }
 
 type Driver struct {
 	base   *url.URL
 	client *http.Client
 	open   map[string]string
+	named  string
+	want   *simFile
 }
 
 func New() *Driver {
@@ -87,6 +92,7 @@ func (d *Driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 			FactSchema:  ReceivedFactSchema,
 			Credential:  protocol.CredentialNone,
 			Accumulates: true,
+			Scan:        []string{"$.requests[*].path", "$.requests[*].query", "$.requests[*].headers", "$.requests[*].body", "$.requests[*].body_text"},
 		}, {
 			Name:        OpFail,
 			Kind:        protocol.KindAct,
@@ -94,16 +100,25 @@ func (d *Driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 			FactSchema:  FailFactSchema,
 			OpensHandle: true,
 			Credential:  protocol.CredentialNone,
+		}, {
+			Name:        OpRespond,
+			Kind:        protocol.KindAct,
+			ArgsSchema:  RespondArgsSchema,
+			FactSchema:  RespondFactSchema,
+			OpensHandle: true,
+			Credential:  protocol.CredentialNone,
 		}},
-		PolicySchema:     nil,
+		PolicySchema:     PolicySchema,
 		ConnectionSchema: ConnectionSchema,
 	}, nil
 }
 
 func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) error {
-	if p.Policy != nil {
-		return protocol.Lastingf(protocol.CauseInvalidRequest, "the stub driver takes no policy")
+	named, err := parsePolicy(p.Policy)
+	if err != nil {
+		return err
 	}
+	d.named = named
 	if p.Connection == nil {
 		return nil
 	}
@@ -117,6 +132,10 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	if err := protocol.Decode(p.Connection, &c); err != nil {
 		return protocol.Lastingf(protocol.CauseInvalidRequest, "connection: %v", err)
 	}
+	if err := checkSimFile(named, c.SimFile); err != nil {
+		return err
+	}
+	d.want = c.SimFile
 	base, err := url.Parse(c.Endpoint)
 	switch {
 	case err != nil:
@@ -158,9 +177,11 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		return validateReceived(p), nil
 	case OpFail:
 		return validateFail(p), nil
+	case OpRespond:
+		return validateRespond(p), nil
 	}
 	r := protocol.ValidateResult{Kind: protocol.KindObserve}
-	r.Problems = append(r.Problems, protocol.Problem{Rule: "EXE-01", Path: "$.do", Message: fmt.Sprintf("unknown operation %q; the stub driver has %q and %q", p.Op, OpReceived, OpFail)})
+	r.Problems = append(r.Problems, protocol.Problem{Rule: "EXE-01", Path: "$.do", Message: fmt.Sprintf("unknown operation %q; the stub driver has %q, %q and %q", p.Op, OpReceived, OpFail, OpRespond)})
 	return r, nil
 }
 
@@ -188,14 +209,15 @@ func argsOrEmpty(v any) any {
 
 func references(s string) ([]string, error) {
 	var names []string
-	for _, m := range refRE.FindAllStringSubmatch(s, -1) {
-		if m[1] != "run.id" && !varName.MatchString(m[1]) && !fillRE.MatchString(m[1]) && !secretRE.MatchString(m[1]) {
-			return nil, fmt.Errorf("unsupported reference ${%s}: supported are ${run.id}, ${<identity>.<value>} and ${name} for values saved by earlier steps", m[1])
-		}
-		names = append(names, m[1])
+	found, err := refs.Names(s)
+	if err != nil {
+		return nil, err
 	}
-	if strings.Count(s, "${") != len(names) {
-		return nil, fmt.Errorf("unclosed ${ in %q", s)
+	for _, m := range found {
+		if m != "run.id" && !varName.MatchString(m) && !refs.IsFill(m) && !secretRE.MatchString(m) && !refs.Computed(m) {
+			return nil, fmt.Errorf("unsupported reference ${%s}: supported are ${run.id}, ${<identity>.<value>} and ${name} for values saved by earlier steps", m)
+		}
+		names = append(names, m)
 	}
 	return names, nil
 }
@@ -207,50 +229,36 @@ func checkRefs(pr problems, rule, path, s string) []string {
 		return nil
 	}
 	for _, n := range names {
-		if fillRE.MatchString(n) || secretRE.MatchString(n) {
+		if refs.IsFill(n) || secretRE.MatchString(n) {
 			pr.add(rule, path, "${%s} can't be used with the stub driver: the sim's request log and the report would hold it", n)
 		}
 	}
 	return names
 }
 
-func refs(v any) []string {
-	seen := map[string]bool{}
-	var walk func(any)
-	walk = func(v any) {
-		switch x := v.(type) {
-		case string:
-			for _, m := range refRE.FindAllStringSubmatch(x, -1) {
-				seen[m[1]] = true
-			}
-		case map[string]any:
-			for k, e := range x {
-				walk(k)
-				walk(e)
-			}
-		case []any:
-			for _, e := range x {
-				walk(e)
-			}
-		}
-	}
-	walk(v)
-	out := make([]string, 0, len(seen))
-	for k := range seen {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
 func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
-	return protocol.ProveResult{Proofs: []protocol.Proof{}}, nil
+	if d.client == nil {
+		return protocol.ProveResult{Proofs: []protocol.Proof{}}, nil
+	}
+	return proveSimFile(ctx, d.want, func(ctx context.Context) (string, map[string]string, bool, error) {
+		ctx, cancel := context.WithTimeout(ctx, CallTimeout)
+		defer cancel()
+		rs, err := d.routes(ctx)
+		if err != nil {
+			return "", nil, false, err
+		}
+		if rs.Files == nil {
+			return rs.SHA256, nil, false, nil
+		}
+		return rs.SHA256, *rs.Files, true, nil
+	})
 }
 
 type simRoutes struct {
-	Sim     *string `json:"sim"`
-	Version string  `json:"version"`
-	SHA256  string  `json:"sha256"`
+	Sim     *string            `json:"sim"`
+	Version string             `json:"version"`
+	SHA256  string             `json:"sha256"`
+	Files   *map[string]string `json:"files"`
 	Routes  []struct {
 		ID     string `json:"id"`
 		Method string `json:"method"`
@@ -297,16 +305,27 @@ func (d *Driver) routes(ctx context.Context) (simRoutes, error) {
 	if err != nil {
 		return simRoutes{}, err
 	}
+	if status == http.StatusBadRequest && bytes.Contains(body, []byte("HTTP request to an HTTPS server")) {
+		return simRoutes{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s answered 400: the endpoint serves HTTPS, and the binding's endpoint is http://; write it as https:// and give the sim's CA (its --ca-out file) as ca_bundle", RoutesPath)
+	}
 	if status != http.StatusOK {
 		e := protocol.Errorf(protocol.CauseUnreadableResponse, "GET %s answered %d; the endpoint must be %s", RoutesPath, status, SimName)
 		e.Data.Lasting = status == http.StatusNotFound
 		return simRoutes{}, e
 	}
 	var rs simRoutes
-	if err := json.Unmarshal(body, &rs); err != nil || rs.Sim == nil || *rs.Sim != SimName {
+	if err := json.Unmarshal(body, &rs); err != nil || rs.Sim == nil {
 		return simRoutes{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s didn't answer with %s's route list; the endpoint must be %s", RoutesPath, SimName, SimName)
 	}
-	return rs, nil
+	switch *rs.Sim {
+	case SimName:
+		return rs, nil
+	case wsSimName:
+		return simRoutes{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s answered as %s, the WebSocket sim, and the stub driver reads %s; read %s with a driver declared as official: wsstub, or point the endpoint at %s", RoutesPath, wsSimName, SimName, wsSimName, SimName)
+	case oidcSimName:
+		return simRoutes{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s answered as %s, the OpenID Connect sim, and the stub driver reads %s; read %s with a driver declared as official: oidcstub, or point the endpoint at %s", RoutesPath, oidcSimName, SimName, oidcSimName, SimName)
+	}
+	return simRoutes{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s answered as %q, and the stub driver reads %s; point the endpoint at %s", RoutesPath, *rs.Sim, SimName, SimName)
 }
 
 func (d *Driver) do(ctx context.Context, method, path string, payload []byte) (int, []byte, error) {
@@ -347,6 +366,21 @@ func requestError(ctx context.Context, what string, err error) *protocol.Error {
 	if errors.As(err, &ue) {
 		err = ue.Err
 	}
+	var rh tls.RecordHeaderError
+	var cv *tls.CertificateVerificationError
+	var ua x509.UnknownAuthorityError
+	var he x509.HostnameError
+	var ci x509.CertificateInvalidError
+	switch {
+	case strings.Contains(err.Error(), "server gave HTTP response to HTTPS client"):
+		return protocol.Lastingf(protocol.CauseUnreachable, "%s failed: the endpoint answered plain HTTP, and the binding's endpoint is https://, so it isn't %s serving TLS; write it as http://, or start the sim with --tls-name or --cert", what, SimName)
+	case errors.As(err, &rh):
+		return protocol.Lastingf(protocol.CauseUnreachable, "%s failed: the endpoint doesn't speak TLS (%v), so it isn't %s serving HTTPS; check the endpoint's port and scheme", what, err, SimName)
+	case errors.As(err, &cv), errors.As(err, &ua), errors.As(err, &he), errors.As(err, &ci):
+		return protocol.Lastingf(protocol.CauseUnreachable, "%s failed: %v; give the CA that signs the sim's certificate (its --ca-out file) as ca_bundle, and name the endpoint by a host name the certificate holds", what, err)
+	case strings.Contains(err.Error(), "malformed HTTP"):
+		return protocol.Lastingf(protocol.CauseUnreachable, "%s failed: the endpoint doesn't answer HTTP (%v), so it isn't %s; if it serves HTTPS, write the endpoint as https://", what, err, SimName)
+	}
 	return protocol.Errorf(protocol.CauseUnreachable, "%s failed: %v", what, err)
 }
 
@@ -377,6 +411,8 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 		return d.received(ctx, p)
 	case OpFail:
 		return d.fail(ctx, p)
+	case OpRespond:
+		return d.respond(ctx, p)
 	}
 	return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "unknown operation %q", p.Op)
 }

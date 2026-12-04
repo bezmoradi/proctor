@@ -2,13 +2,19 @@
 
 ## Exit codes
 
-Exit codes: 0 passed, 1 a scenario failed, 2 an infrastructure error, 3 invalid input, 4 integrity violation. When several apply, 4 wins over 3, 3 over 1, and 1 over 2. Every local `RESULT:` line, from `validate`, `integrity`, `run` and `mutate`, ends `(exit <n>, local, non-authoritative)`, a run that stops before it sends anything included; a partial run's ends `(exit <n>, local, non-authoritative; <k> of <m> scenarios ran)` instead.
+Exit codes: 0 passed, 1 a scenario failed, 2 an infrastructure error, 3 invalid input, 4 integrity violation. When several apply, 4 wins over 3, 3 over 1, and 1 over 2. Every local `RESULT:` line, from `validate`, `integrity`, `run` and `mutate`, ends `(exit <n>, local, non-authoritative)`, a run that stops before it sends anything included; a partial run's ends `(exit <n>, local, non-authoritative; <k> of <m> scenarios selected)` instead, and a [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s `(exit <n>, rehearsal, non-authoritative)`.
 
 On SIGINT or SIGTERM, `run` starts no new scenario, marks the rest NOT_RUN `aborted`, writes its report with `aborted: true` and exits 2 (1 if a scenario already failed); `mutate` likewise starts no new mutant. A panic inside a scenario makes it ERROR `internal` and the run goes on; a panic anywhere else exits 2 with `reason: internal`, and the report is still written.
 
+## Terminal output
+
+When every scenario of a run is NOT_RUN for one reason, such as `environment_not_ready`, the terminal prints one `NOT_RUN  all <n> scenarios and their <m> steps  (<reason>)` line in their place, with the message they share, if any, under it, and the `RESULT` line ends `; every scenario NOT_RUN <reason>)`, or for a partial run `; <k> of <m> scenarios selected, every one NOT_RUN <reason>)`; the JSON report still lists every scenario and step (feature `report.not_run_once`). Each such scenario's progress line on stderr names its reason in place of its time (feature `progress.not_run_reason`).
+
+A run's `Target:` line names the binding's `environment`: `unnamed (the binding gives no environment)` without one, and `(not started)` when no instance of an [environment run](../guides/parallel-instances.md) got as far as reading its binding. Under a scenario's `app-logs` line, the terminal shows each unexpected log line, and `first_unparsed` and `first_unmapped`, cut at 240 bytes with `[cut at <n> of <m> bytes; the JSON report has the whole line]`, and shows a line once for each level and message, followed by `and <k> more unexpected lines with the same level and message`, such as a line a [repeated step](../guides/specifications.md#pacing-and-repeating-a-step) logs each time; the report's `app_logs.unexpected` keeps each line it lists whole.
+
 ## Results and reasons
 
-Each scenario, table case and step is PASS, FAIL, ERROR or NOT_RUN. FAIL means the application didn't do what the specification says; ERROR means the check itself couldn't be completed, such as a timeout or a driver problem; NOT_RUN means nothing was sent. Anything but PASS carries a `reason`, and an ERROR often a `cause` too, such as `timeout`, `invalid_request` or `unsupported_result`. `proctor report failed --report FILE` lists them from a saved report.
+Each scenario, table case and step is PASS, FAIL, ERROR or NOT_RUN. FAIL means the application didn't do what the specification says; ERROR means the check itself couldn't be completed, such as a timeout or a driver problem; NOT_RUN means nothing was sent. Anything but PASS carries a `reason`, and an ERROR often a `cause` too, such as `timeout`, `invalid_request` or `unsupported_result` ([Causes](#causes)). `proctor report failed --report FILE` lists them from a saved report.
 
 | Reason | Means |
 |---|---|
@@ -16,16 +22,19 @@ Each scenario, table case and step is PASS, FAIL, ERROR or NOT_RUN. FAIL means t
 | `app_logs` | The [app-log check](../guides/specifications.md#application-logs): FAIL for a line at a failing level that `expect_logs` doesn't list, ERROR when the log can't be read (cause `app_logs_unparsed`, `app_logs_unmapped_level` or `app_logs_unreadable`) |
 | `cleanup_failed` | A cleanup step didn't pass, so a passing scenario became ERROR; a failing scenario stays FAIL |
 | `cleanup_not_needed` | A cleanup step with `unless_passed` didn't run because the step it names passed; it doesn't count against the scenario |
-| `cleanup_unguarded` | A guarded destructive cleanup act on a fixed target didn't run, because an earlier step didn't pass |
+| `cleanup_unguarded` | A guarded destructive cleanup act on a fixed target didn't run, because one of the steps that guard it failed or errored, or none of them ran; its message names them ([Cleanup](../guides/specifications.md#cleanup)) |
 | `configuration_error` | The configuration or a specification is invalid (exit 3), so nothing ran |
 | `disposable_environment_required` | The scenario has `requires: disposable_environment` and the binding doesn't say `disposable: true` (exit 2) |
 | `driver_not_in_base` | Authoritative mode: the scenario uses a repository driver the base commit doesn't have (exit 2) |
 | `driver_stopped` | A driver the scenario uses was stopped earlier in the run, after it didn't answer in time or crashed, and couldn't be [started again](../guides/specifications.md#step-timeouts), so nothing was sent; the steps' `message` names where it stopped |
 | `earlier_step_failed`, `earlier_step_errored` | An earlier step failed or errored, so this step wasn't sent |
 | `environment_not_ready` | A target didn't report ready within `--ready-timeout`, so no scenario ran (exit 2) |
+| `fixture_failed` | A [fixture](../guides/specifications.md#fixtures) step didn't pass, so no scenario of its instance ran (exit 2); the scenario's message names the step, and `fixtures` in the report shows it |
+| `fixture_refresh_failed` | The fixture step run again to [refresh a credential](../guides/specifications.md#refreshing-a-credential-before-it-expires) didn't pass, or saved one that had already expired, so this scenario and every later one on its instance didn't run (exit 2) |
+| `handle_close_failed` | A handle the scenario opened, such as a connection or a process a step started, failed to close at the end of the scenario, or couldn't be closed because its driver had stopped (`gone`), so what it holds may still be open or running: a passing scenario became ERROR, its steps keep their results, its `message` names each such handle with its driver and the step that opened it, and the scenario's `handles` says why; a failing scenario stays FAIL. In a table, the row counts as one that didn't pass for the later rows' cleanup and the teardown ([Handles](driver-protocol.md#handles)) |
 | `handle_not_open` | The handle the step names with `on` isn't open, because the step that opens it failed or didn't run |
 | `identity_check_failed` | The [identity check](configuration.md) failed, so no scenario ran (exit 3, or 2 when a request errored) |
-| `instance_not_started` | The scenario's [instance](../guides/parallel-instances.md) didn't start, because its `up` script failed, its binding couldn't be used, its drivers couldn't start or `prepare` failed; its message names the instance and why |
+| `instance_not_started` | The scenario's [instance](../guides/parallel-instances.md) didn't start, because its `up` script failed, its binding couldn't be used, its drivers couldn't start or `prepare` failed; its message names the instance, and why is given once, in the instance's `problem` |
 | `internal` | A panic inside Proctor; a scenario it hits is ERROR and the run goes on |
 | `invariant_error` | An environment invariant couldn't be checked, so whether the environment is clean is unknown: before the first scenario no scenario runs (exit 2); after a scenario a PASS becomes ERROR |
 | `left_state_behind` | An [environment invariant](../guides/specifications.md#environment-invariants) didn't hold after the scenario, which had started clean; a PASS becomes ERROR |
@@ -33,24 +42,519 @@ Each scenario, table case and step is PASS, FAIL, ERROR or NOT_RUN. FAIL means t
 | `log_too_large`, `log_not_written`, `log_unusable` | ERROR: the log is over `max_bytes`, the received file couldn't be written, or the approved file couldn't be compared |
 | `missing_saved_value` | The step uses a value an earlier step didn't save, because that step failed or didn't run |
 | `not_started` | The scenario never started; also an integrity violation (exit 4, INT-03) |
-| `secret_in_telemetry` | FAIL: telemetry holds a credential or secret Proctor knows (see [Telemetry](drivers.md#telemetry)) |
+| `secret_in_telemetry` | FAIL: telemetry holds a credential or secret Proctor knows (see [Telemetry](drivers/telemetry.md)) |
 | `secret_in_app_log` | FAIL: a line of the application's log in the scenario's window holds a credential or secret Proctor knows (see [Application logs](../guides/specifications.md#application-logs)) |
+| `secret_in_storage` | FAIL: a `browser.storage` read finds a credential or secret Proctor knows in the page's local or session storage (see [Storage and cookies](drivers/browser.md#storage-and-cookies)) |
+| `secret_sent_to_fake` | FAIL: what the application sent to a fake service, as a `stub.received`, `wsstub.sessions`, `oidcstub.received`, `mailstub.sent`, `mailstub.imap_log`, `grpcstub.received` or `notebook.received` step read it, holds a credential or secret Proctor knows (see [HTTP fakes](drivers/fakes.md#http-fakes)) |
 | `setup_failed` | A setup step didn't pass, so the scenario's steps didn't run: the scenario is ERROR, the setup step ERROR and each step NOT_RUN with this reason, while its cleanup still runs. When a table's setup doesn't pass, its rows are NOT_RUN and the table is ERROR, each with this reason |
 | `transcript_not_approved`, `transcript_changed` | FAIL: the scenario has no approved transcript yet, or its transcript differs from the approved one (see [Approved transcripts](../guides/approvals.md#approved-transcripts)) |
 | `transcript_too_large`, `transcript_not_written`, `transcript_unusable` | ERROR: the transcript is over `max_bytes`, the received file couldn't be written, or the approved file couldn't be compared |
-| `trust_violation` | A driver's proof failed, such as the read-only check of a database role (DB-04) or a Redis user (REDIS-05), so no scenario ran (exit 4) |
+| `trust_violation` | A driver's proof failed, such as the read-only check of a database role (DB-04) or a Redis user (REDIS-05), so no scenario ran (exit 4). The terminal prints each failed proof once, as an `INTEGRITY` line naming the driver and the proof, not also under the driver in `Drivers:`; the report keeps it in `violations` and `drivers[].proofs` (feature `run.proof_once`) |
+
+## Causes
+
+A step's, a scenario's or the app-log check's `cause` says what kept a check from completing, or, on a FAIL step, that the application's answer didn't meet its expectations. A driver gives one of the first nine in an error ([Driver protocol](driver-protocol.md)); Proctor gives the rest.
+
+| Cause | Means |
+|---|---|
+| `unreachable` | The driver couldn't reach the target, such as a refused connection or a name that doesn't resolve |
+| `timeout` | The target or the driver didn't answer before the step's deadline ([Step timeouts](../guides/specifications.md#step-timeouts)) |
+| `unreadable_response` | The target answered with something the driver couldn't read |
+| `response_too_large` | The answer was larger than the driver or the protocol takes; read less, such as with a narrower query |
+| `invalid_request` | The driver or Proctor refused the step's request, such as an argument its policy doesn't allow, a value out of range or a file it may not read; the message says which |
+| `query_error` | The target refused or failed the request, such as an SQL error or a failed `docker cp` |
+| `unsupported_result` | The target answered with a value the driver can't turn into a fact, such as a column type it doesn't know |
+| `driver_failed` | The driver failed: it crashed, broke the protocol, didn't answer within a second after the deadline, failed in a way it couldn't name, or gave a cause not in this table |
+| `not_configured` | The driver got a call it can't serve as configured: before `configure`, or configured for validation only |
+| `unexpected_response` | FAIL: the step's expectations didn't hold, or a fixture's saved credential expired before it could be sent; its assertions or message say which |
+| `interrupted` | An interrupt (Ctrl-C or SIGTERM) cut the step or scenario short; its reason is `aborted`, or `setup_failed` for a setup step |
+| `internal` | A panic inside Proctor stopped the scenario; its reason is `internal` |
+| `app_logs_unparsed` | The app-log check: a log line doesn't read under the declared format, or none of the scenario's lines does ([Application logs](../guides/specifications.md#application-logs)) |
+| `app_logs_unmapped_level` | The app-log check: a line's numeric level isn't in `level_numbers` |
+| `app_logs_unreadable` | The app-log check: the log file or the receiver couldn't be read, or the receiver refused or lost records during the scenario |
+
+## Passes that needed help
+
+A PASS is a PASS, but some needed more than one look. The report's `summary.passes_with_help` lists each setup or verification step of a passing scenario or table case that passed only this way, with `id` (a table case as `<table>/<case>`), `step`, `reason` and `samples`, and the terminal prints one line under `RESULT` that counts them and groups them by reason (feature `report.passes_with_help`). The line names the first five scenarios and counts the rest, as `and 7 more`, and then says that `summary.passes_with_help` in `run --json` or `--report FILE` lists every one:
+
+```text
+RESULT: FAILED (exit 1, local, non-authoritative)
+2 passes needed help, each still a PASS: EV-001 (eventually passed after its first sample); CON-001 (consistently or never passed on samples, TIME-05)
+```
+
+| Reason | Means |
+|---|---|
+| `eventually` | An `eventually` step passed on a later sample than its first: what it waits for wasn't so when the step began |
+| `sampled` | A `consistently` or `never` step passed on samples, and a change between them, or after its window, can't be seen (TIME-05) |
+
+It is information only: the result stays PASS, because each such wait is written in the specification, where `proctor diff` lists a change to it (`time_check_changed`, `wait_longer`, `window_shorter`, `sampling_sparser`). A scenario placed on every instance is listed once. Cleanup and teardown steps, whose `eventually` and `retry` wait for the environment rather than check the application, and invariants aren't listed. A driver Proctor [started again](../guides/specifications.md#step-timeouts) isn't a reason: it starts again only before a scenario, so no passing scenario ran across a restart, and `drivers[].restarts` names each one. The field is left out when no pass needed help; the authoritative job summary has the same line, which points at the report's field.
 
 ## Reports
 
-- `run --json` and local `--report`: `result`, `exit_code`, `mode`, `trust.reason`, `provenance` (`proctor_version`, `config`, `sha256`), `run_id`, `target`, `readiness`, `violations`, `drivers[]` (`name`, `official`, `program` and `platform` for a repository driver, `version`, `origin`: `official`, `repository` or `unpinned`, `sha256`, `proofs`, `stderr`, `stderr_dropped_bytes`, and `restarts[]`, one per [restart](../guides/specifications.md#step-timeouts) with `after` (`<scenario>/<step>` it stopped at), `before` (the scenario, or `invariants after <scenario>`, it was started again before), `at`, `result` (`restarted` or `failed`) and `message`), `identity_check`, `summary`, `scenarios`, `tables`, `received`, and `aborted` after an interrupt. Every local report, one that stops early included, has `trust` and `summary`.
-- A run on [instances](../guides/parallel-instances.md) adds `instance` (its number) to each scenario, table and driver, and `instances`: `prepare` and `runs[]`, one per instance with `index`, `name`, `dir` (its `PROCTOR_INSTANCE_DIR`), `logs` (the folder of its `up.log` and `down.log`), `specifications` (the ids it ran, placed files included), `target` (its binding's `environment`), `up` and `down` (`path`, `exit_code`, `timed_out`, `interrupted`, `error`, `duration_ms`), `recovered_down` (the same fields, for the `down` run first because the run before on that number never finished its own), `left_running` (each process `up` or `down` left in their process group, as `name (pid N)`, which Proctor stopped after `down`) and `problem`. `target` lists every instance's. A placed file's scenarios appear once per instance and count once in `summary`.
-- `summary` adds to the counts `plain_scenarios` and `table_cases` (each `total`, `passed`, `failed`, `errors`, `not_run`), `steps`, `failed_ids` and `errored_ids` (a table case as `<table>/<case>`), `integrity_violations`, and in authoritative mode `protected_changes`.
+Each command that takes `--json`, and `run` and `mutate` with `--report`, writes one JSON document:
+
+- `run --json` and a local `run --report` write [the run report](#the-run-report); `run --authoritative` writes [the authoritative report](#the-authoritative-report), and so does a [rehearsal](../guides/ci-github.md#rehearsing-a-run).
+- `validate --json` and `integrity --json` write [the validate and integrity report](#the-validate-and-integrity-report).
+- `diff --json` writes [the diff report](#the-diff-report).
+- `mutate --report` writes [the mutate report](#the-mutate-report).
+
+In the tables below, a field is always there unless its "When" column says otherwise; a field Proctor has nothing for may also be empty, `null` or left out. A table case is listed among the scenarios with its `table`, and named `<table>/<case>` in a list of IDs.
+
+### The run report
+
+Every local report, one that stops early included, has `trust` and `summary`.
+
 - A `run` refused before it reads the configuration, for a flag or a `--report` path it can't use (exit 3), reports `result`, `exit_code`, `mode`, `errors`, `trust` and `summary`, with the authoritative report's fields in authoritative mode: on stdout with `--json`, and in `--report` when that path can be written.
-- A run stopped by an invalid configuration or specification (exit 3) reports every scenario and table case as NOT_RUN `configuration_error`. A scenario or case left without a result is NOT_RUN `not_started` and an integrity violation (exit 4, INT-03).
-- A run with `--only` or `--rerun-failed` adds `selection` (`only`, `rerun_failed`, `selected`, `total`); with [invariants](../guides/specifications.md#environment-invariants), a scenario can have `left_state_behind` (the invariant steps that failed after it), `invariant_errors` (the invariant steps after it when one of them errored) and `dirty_since`, and the report, local or authoritative, `dirty_at_start` (the invariant steps that didn't pass before the first scenario).
-- A table without an `id` is shown as a grid named `tables[<n>]`, which is also its `tables[].id` and its cases' `table`.
-- A step has `phase`, `result`, `reason`, `cause`, `action.summary`, `evidence` (`request_excerpt`, `response_excerpt`, `driver_duration_ms`), `duration_ms`, `samples`, `samples_skipped` (due times a slow sample overran, omitted when 0), `notice` (TIME-05), `message` (why it didn't pass, when the assertions alone don't say), `after_skipped_act` (true on a step that failed after an earlier failure skipped one of the scenario's acts, so its failure may come from the act that didn't run), `saved` and `assertions[]` (with `cut_at` and `overflow`); a scenario has `duration_ms` (from the start of its first step to the end of the invariant check after it, with a table's last row also counting the table's wait for the application's last log lines, 0 when it didn't run; [parallel instances](../guides/parallel-instances.md#run) are balanced by it) and `handles[]`, a table `setup_from` and `rows[].cells`. A scenario's or table's `app_logs` adds `secret_lines` and `secrets` (what the lines hold, never the value) when its window holds a known credential or secret, and a run with `app_logs.file` has `app_log_secrets`: `result`, `lines_read`, `lines` (those holding one outside every scenario's window), `secrets`, `message` and `note`. A step whose telemetry holds a known credential or secret FAILs with reason `secret_in_telemetry` and one `secret_scan` assertion per place (at most 20), whose `target` is the path and `actual` `[redacted]`.
+- A run stopped by an invalid configuration or specification (exit 3) reports every scenario and table case as NOT_RUN `configuration_error`, beside the validate report's `report`. A scenario or case left without a result is NOT_RUN `not_started` and an integrity violation (exit 4, INT-03).
 - An ERROR the interrupt (Ctrl-C or SIGTERM) caused has cause `interrupted`; its reason is `aborted`, or `setup_failed` for a setup step.
-- The authoritative report adds `trust` (`workflow_identity`, `workflow_changed`: `true`, `false`, `unknown` or `not_applicable`, `codeowners_errors`, `unowned_protected_paths`, `approval_required`, `repository_drivers_from_base`, `repository_drivers_not_in_base`), `provenance` (`repository`, `tested_commit`, `parents`, `pr_head`, `base`, `image`, `images`, `environment`, `ci_run_id`, `ci_run_attempt`, `started_at`, `ended_at`), `protected_changes`, `change_kind`, `earlier_attempts` and `errors`. Its `provenance.sha256` also holds a `protected_paths:<path>` key for each file only `protected_paths` protects (INT-16).
-- `validate --json` and `integrity --json`: `result`, `exit_code`, `mode` and `report`; `validate` adds `drivers`, `errors`, and outside Git `git: false` with `note`. `diff --json`: `result`, `exit_code`, `protected_changes`, `weakenings`, `change_kind` and `diff` (`files`, `scenarios`, `weakenings`, `driver_changes`, `expectation_changes`, `assertion_moves`, and `added_steps` when a step was added).
-- `mutate --report`: `selected`, `trust`, `provenance`, `baseline`, `mutants[]` (`verdict`, `killed_by`, `failed_scenarios`, `run_result`) and `counts`.
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `result` | text | | `passed`, `failed`, `error`, `invalid` or `integrity_violation`, as the [exit code](#exit-codes) says, or `partial` for a run with `--only` or `--rerun-failed` whose selected scenarios all passed ([Commands](cli.md#commands)) |
+| `exit_code` | number | | the exit code |
+| `mode` | text | | `local`; `authoritative` or `rehearsal` in [the authoritative report](#the-authoritative-report) |
+| `aborted` | boolean | after an interrupt | `true` |
+| `errors` | list of text | when the run stopped before its scenarios, such as on a flag, the binding or a driver that didn't start | why it stopped |
+| `trust` | object | | in local mode, `authoritative: false` and `reason`, which says that local mode reads the working tree, so the result is not evidence for a commit |
+| `provenance` | object | unless the run stopped before its scenarios | [Provenance](#provenance) |
+| `run_id` | text | with `provenance` | the run's ID, which the `Received:` folder's `manifest.json` repeats |
+| `target` | text | with `provenance` | the binding's `environment`, as the `Target:` line names it ([Terminal output](#terminal-output)); on [instances](../guides/parallel-instances.md), every instance's |
+| `readiness` | text | with `provenance` | `ready`, or `not ready: <message>` when a target didn't report ready within `--ready-timeout` |
+| `violations` | list of text | | each integrity violation, as `<rule>: <message>` |
+| `identity_check` | object | with `identity_check` in `proctor.yaml` | [Identity check](#identity-check) |
+| `drivers` | list of objects | once the drivers started | [Drivers](#drivers) |
+| `summary` | object | | [Summary](#summary) |
+| `scenarios` | list of objects | | every scenario and table case: [Scenarios](#scenarios) |
+| `tables` | list of objects | with tables | [Tables](#tables) |
+| `received` | text | with an approved transcript or log to compare | the folder of the received files, printed as `Received:` ([Approved transcripts](../guides/approvals.md#approved-transcripts)) |
+| `selection` | object | with `--only` or `--rerun-failed` | `only` (the IDs given), `rerun_failed` (the report given), `selected` and `total` (how many scenarios were selected, of how many) |
+| `dirty_at_start` | list of [steps](#steps) | with [invariants](../guides/specifications.md#environment-invariants), when one didn't hold | the invariant steps that didn't pass before the first scenario, in a local or an authoritative report |
+| `fixtures` | list of objects | with [fixtures](../guides/specifications.md#fixtures) | [Fixtures](#fixtures) |
+| `app_log_secrets` | object | with `app_logs.file` in the binding | [Application logs](#application-logs) |
+| `instances` | object | on [instances](../guides/parallel-instances.md) | [Instances](#instances) |
+
+#### Provenance
+
+The commit fields let [`proctor report verdict --commit`](../guides/ci-github.md#the-verdict) tie a local report to a commit (feature `report.local_commit`).
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `proctor_version` | text | | the version of the `proctor` that ran |
+| `config` | text | | the configuration's path |
+| `sha256` | object | | the SHA-256 of each protected input read, by path |
+| `commit` | text | left out in a repository without one | the commit checked out when the run started |
+| `worktree_dirty` | boolean | | `true` when the working tree then had changes or untracked files Git doesn't ignore, or couldn't be read |
+
+#### Summary
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `scenarios`, `passed`, `failed`, `errors`, `not_run` | number | | the scenarios and table cases, and how many had each result |
+| `assertions` | number | | the assertions of their steps |
+| `plain_scenarios`, `table_cases` | object | | the same counts for scenarios outside tables and for table cases, each as `total`, `passed`, `failed`, `errors` and `not_run` |
+| `steps` | object | | the same counts for their steps |
+| `failed_ids`, `errored_ids` | list of text | | the scenarios and table cases that failed or errored |
+| `integrity_violations` | list of text | | the report's `violations` |
+| `passes_with_help` | list of objects | when a pass needed help | [Passes that needed help](#passes-that-needed-help) |
+| `protected_changes` | number | authoritative mode | how many protected files the change touches |
+
+A placed file's scenarios appear once per instance and count once in `summary`.
+
+#### Drivers
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `instance` | number | on instances | the instance it ran for |
+| `name` | text | | its name in `proctor.yaml` |
+| `official` | text | | the official driver it is, empty for a [repository driver](../guides/repository-drivers.md) |
+| `command`, `image` | list of text, text | a repository driver whose `proctor.yaml` entry gives them, whether or not it ran in its image | its `command` and `image` |
+| `platform` | text | a driver that ran in its image | the image's platform |
+| `host_program` | text | a repository driver whose `command` ran on this machine | the absolute path of the program its `command` started, from `PATH` or its folder, so an authoritative report shows its runtime came from the CI machine, not a pinned image |
+| `source_commit` | text | authoritative mode, a repository driver | the base commit its folder came from |
+| `version` | text | | the version its `hello` answered |
+| `origin` | text | | `official`, `unpinned` (an official driver whose checksum `proctor` doesn't hold), `command` (run on this machine) or `image` (run in its image) |
+| `sha256` | text | an official driver | its program's SHA-256 |
+| `start_ms` | number | | the milliseconds from starting the driver to its answer to `hello`, the slowest of the run's starts, which `--start-timeout` bounds |
+| `proofs` | list of objects | when it proved anything | each proof's `name`, `status` (`proven`, `unproven` or `failed`) and `detail` ([Driver protocol](driver-protocol.md)) |
+| `stderr`, `stderr_dropped_bytes` | text, number | when it wrote any | what it wrote on stderr, and how many bytes of it weren't kept |
+| `shutdown_problems` | list of text | when there are any | one entry each time Proctor stopped the driver and it didn't answer [`shutdown`](../guides/repository-drivers.md#writing-a-driver), didn't exit within 2 s, or 10 s for a driver in its image, and was killed, or exited with an error; the same text ends `stderr` as a `proctor:` line, but the driver writes `stderr` too, so only this field is Proctor's own word |
+| `restarts` | list of objects | when it was [started again](../guides/specifications.md#step-timeouts) | one per restart, below |
+| `stopped_at_end` | text | when it stopped and no scenario ran after it, so it wasn't started again | where it stopped, in the form of a restart's `after` (feature `drivers.stopped_at_end`) |
+
+A restart:
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `after` | text | | where the driver stopped: `<scenario>/<step>` at a step, or `<scenario>/close <handle>` while Proctor closed a handle after the scenario's steps, `<handle>` being its `as` name or `(unnamed)` (feature `drivers.restart_at_close`) |
+| `before` | text | | the scenario, or `invariants after <scenario>`, it was started again before |
+| `at` | text | | when, in RFC 3339 |
+| `result` | text | | `restarted` or `failed` |
+| `message` | text | when there is one | what happened |
+
+#### Scenarios
+
+Each entry of `scenarios` is a scenario or a table case.
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `instance` | number | on instances | the instance it ran on |
+| `id`, `name` | text | | its `id` and `name` |
+| `specification` | text | | the specification file's path |
+| `table` | text | a table case | its table's `id` ([Tables](#tables)) |
+| `result`, `reason`, `cause`, `message` | text | `reason` on anything but PASS; `cause` and `message` when there are any | its result, and why ([Results and reasons](#results-and-reasons)) |
+| `steps` | list of objects | | its steps: [Steps](#steps) |
+| `duration_ms` | number | | from the start of its first step to the end of the invariant check after it, with a table's last row also counting the table's wait for the application's last log lines; 0 when it didn't run. [Parallel instances](../guides/parallel-instances.md#run) are balanced by it |
+| `time_now` | text | when one of its steps uses a [time reference](specifications.md#times) | the instant its time references stand for, RFC 3339 in UTC with milliseconds; a table's rows share their table's (feature `references.time`) |
+| `first_failure` | text | when a step didn't pass | that step's `id` (feature `report.first_failure`) |
+| `handles` | list of objects | when it opened a handle | each handle, below |
+| `cleanup`, `cleanup_failure` | text | with [cleanup steps](../guides/specifications.md#cleanup) | `cleanup` is the worst result of the cleanup and teardown steps that were needed (`FAIL`, then `ERROR`, `NOT_RUN` and `PASS`), or `NOT_NEEDED` when each one was NOT_RUN `cleanup_not_needed`; `cleanup_failure` names the first of them that didn't pass |
+| `app_logs` | object | with the [application-log check](../guides/specifications.md#application-logs) | [Application logs](#application-logs) |
+| `transcript`, `approved_log` | object | with an [approved transcript or log](../guides/approvals.md) | [Approved transcripts and logs](#approved-transcripts-and-logs) |
+| `left_state_behind` | list of [steps](#steps) | with [invariants](../guides/specifications.md#environment-invariants), when one failed after it | the invariant steps that failed after it |
+| `invariant_errors` | list of [steps](#steps) | with invariants, when one errored after it | the invariant steps after it that didn't pass |
+| `dirty_since` | text | with invariants, when the environment wasn't clean before it | the scenario since which it wasn't |
+
+A handle the scenario opened ([Handles](driver-protocol.md#handles)):
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `name` | text | when the step gave `as` | its `as` name |
+| `driver`, `opened_by` | text | | its driver, and the step that opened it |
+| `handle` | text | | the driver's ID for it |
+| `close` | text | | `closed`, `failed`, or `gone` when its driver had stopped, so close wasn't sent |
+| `message` | text | when it isn't `closed` | why |
+
+#### Tables
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `instance` | number | on instances | the instance it ran on |
+| `id`, `name` | text | | its `id` and `name`; a table without an `id` is shown as a grid named `tables[<n>]`, which is also its `id` and its cases' `table` |
+| `specification` | text | | the specification file's path |
+| `setup_from` | text | with `setup_from` | the earlier table whose setup it shares |
+| `columns` | list of text | | its columns |
+| `rows` | list of objects | | one per case: `case`, `cells`, `result`, and `reason` on a row whose own steps passed but which the table-wide `app_logs` check failed, such as `app_logs` (feature `tables.row_reason`) |
+| `result`, `reason` | text | `reason` when there is one | the worst of its rows' results, or ERROR `setup_failed` when its setup didn't pass |
+| `app_logs`, `approved_log` | object | as on a scenario | the table-wide [application-log check](#application-logs) and [approved log](#approved-transcripts-and-logs) |
+
+#### Steps
+
+A step is listed in a scenario's `steps`, a fixture's `steps`, `dirty_at_start`, `left_state_behind` and `invariant_errors`.
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `id` | text | | its `id` |
+| `case` | text | a table case's step | the case |
+| `phase` | text | | `setup`, `verification`, `cleanup`, `teardown` for a [table's teardown](../guides/specifications.md#setup-cleanup-and-teardown), listed in the row it ran after, or `fixtures` |
+| `result`, `reason`, `cause` | text | `reason` and `cause` when there are any | its result, and why ([Results and reasons](#results-and-reasons)) |
+| `message` | text | when there is one | why it didn't pass, when the assertions alone don't say |
+| `driver`, `origin` | text | once its driver is known | the driver it used, and the driver's `origin` ([Drivers](#drivers)) |
+| `action` | object | once its driver is known | `driver`, `op`, `identity`, `variant`, `as`, `on`, `summary` (the driver's one line on what it did) and, on a step that sends a [minted identity](specifications.md#credentials-a-step-obtains)'s credential, `credential_from`, the name of the save it came from, never the value (feature `identities.minted`) |
+| `evidence` | object | when the driver gave any | `request_excerpt`, `response_excerpt` and `driver_duration_ms`, and with [`run --browser-screenshots`](drivers/browser.md#browser-screenshots), on a browser step on a page that failed or errored, `screenshot`, the PNG's path, or `screenshot_error`, why none was saved (feature `run.browser_screenshots`) |
+| `duration_ms` | number | when it ran | how long it took, without `waited_ms` |
+| `samples` | number | a sampled step | how many samples it took |
+| `samples_skipped` | number | when above 0 | the due times a slow sample overran |
+| `notice` | text | when there is one | such as a pass on samples (TIME-05), or a fixture step run again before a credential expires |
+| `waited_ms` | number | a step with [`wait`](../guides/specifications.md#pacing-and-repeating-a-step) | the time it paused before it was sent (feature `step.wait`) |
+| `repetitions` | list of objects | a step with `repeat` | one per repetition sent, in order, below (feature `step.repeat`) |
+| `assertions` | list of objects | when it asserted anything | [Assertions](#assertions) |
+| `saved` | list of text | when it saved values | the names it saved |
+| `after_skipped_act` | boolean | when true | it ran after an earlier failure skipped one of the scenario's acts, so its result, a pass included, may come from the act that didn't run (feature `steps.after_skipped_act_any_result`) |
+
+A repeated step's `message` names the repetition that didn't pass, and its `assertions` and `evidence` are that repetition's, or the last one's. A repetition:
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `index` | number | | from 1 |
+| `result`, `reason`, `cause`, `message` | text | `reason`, `cause` and `message` when there are any | its result, and why |
+| `unjudged` | boolean | when true | `check: last` didn't judge it, so its `result` says only whether it was sent without an error |
+| `summary` | text | | what the driver did |
+| `duration_ms` | number | | how long it took |
+
+#### Assertions
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `kind` | text | | the matcher, such as `equal` or `contains`, or `secret_scan` (below) |
+| `target` | text | | the path it checks |
+| `at` | text | when `target` holds a [filter or negative index](specifications.md#paths) | the path it resolved to, such as `$.body.items[3].state` (feature `report.assertion_at`) |
+| `claim` | number | one of several claims on one path | its index, shown as `claim[<n>]` ([Matchers](specifications.md#matchers)) |
+| `expected`, `actual` | any | when there are any | what the specification expects, and what came back |
+| `present` | boolean | | whether the path was in the fact |
+| `result` | text | | `PASS` or `FAIL` |
+| `message` | text | when it didn't pass | why |
+| `response` | text | a failed `equal` on an http step's `$.status` | the response's top-level `error` and `message`, or the start of the body ([http](drivers/apis.md#http)) |
+| `cut_at` | number | when the value was cut | the bytes the driver kept |
+| `overflow` | boolean | when the driver left records out | `true` |
+| `secrets` | list of text | on one that didn't pass, when its `expected` or `actual` holds what Proctor shows as `[redacted]` | what it holds, such as `the secret saved as "code"` or `the credential of identity "alice"`, never the value, which the terminal adds as `it holds …, shown as [redacted]`; a `matches` pattern and a `contains` or `excludes` text are never hidden for their path's name, only the known credential and secret texts in them (feature `report.assertion_secrets`) |
+| `redacted` | list of text | when it shows a value as `[redacted]` because of its path | why each such value is hidden, such as `$.body.password is hidden because its name holds "password"`, `… because redaction.json_paths lists $.body.pin` or `… because the operation's redact list names it`, at most 5 and a count of the rest, which the terminal adds after the assertion (feature `report.assertion_redacted`) |
+| `differences` | list of text | below | where the value differs |
+
+`differences` is given on a failed `equal` on a list, an object or a text that is long (80 bytes or more) or holds a line break, a failed `unordered`, a failed `matches` and a failed `any`, for its closest element (feature `report.claim_differences`). It says where the value differs, at most 10 lines and a count of the rest, such as `$.ports[0]: expected "8000:8000", got "127.0.0.1:8000:8000"`, `$.files: missing "k" (expected element [10])` or `the pattern stops matching at line 5, column 12 (byte 56 of 93), after …, at …`, with each value cut at 100 bytes and hidden as `expected` and `actual` are. A place inside a hidden value, on either side, is moved to the value's start, so no part of it shows; a pattern that holds a hidden value, such as a saved secret, doesn't say where it stops, which would tell how much of the value the text holds; and an assertion whose path is hidden by its name or a redaction list has none. The terminal prints them under the assertion, and cuts an `expected` or `actual` longer than 200 bytes there, saying its full length, which the report keeps whole (feature `report.assertion_differences`).
+
+A step whose telemetry holds a known credential or secret FAILs with reason `secret_in_telemetry`, and one whose read of a fake service holds one in what the application sent with `secret_sent_to_fake`, each with one `secret_scan` assertion per place (at most 20), whose `target` is the path and `actual` `[redacted]`.
+
+#### Application logs
+
+A scenario's or table's `app_logs` is the [application-log check](../guides/specifications.md#application-logs) of its window:
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `check` | text | | `app-logs` |
+| `result`, `cause`, `message`, `note` | text | `cause`, `message` and `note` when there are any | its result, and why |
+| `lines_read`, `lines_parsed` | number | | the lines in its window, and how many of them parsed |
+| `unparsed_count`, `first_unparsed` | number, text | `first_unparsed` when there is one | the lines that didn't parse, and the first, whole |
+| `unmapped_count`, `unmapped_level`, `first_unmapped` | number, text, text | the texts when there is one | the lines whose level maps to none of the check's levels, the first such level, and the first such line, whole |
+| `unexpected`, `unexpected_count` | list of objects, number | `unexpected` when there are any | each line at a failing level that `expect_logs` doesn't list, whole, with `level`, `message`, `time` and `line`, and how many there were |
+| `expected` | list of objects | with `expect_logs` | each entry, with `level`, its `message` as compared, text or a mapping with its references replaced (as the specification gives it when a saved value is missing, which `problem` names), `count` when it gives one, `seen`, `result` and `problem` |
+| `secret_lines`, `secrets` | number, list of text | when its window holds a known credential or secret | how many lines hold one, and what they hold, never the value |
+
+A run with `app_logs.file` has `app_log_secrets`, the whole log checked for known credentials and secrets:
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `result` | text | | its result |
+| `lines_read` | number | | the lines read |
+| `lines` | number | | those holding one outside every scenario's window |
+| `secrets` | list of text | when there are any | what they hold, never the value |
+| `message`, `note` | text | when there are any | why it didn't pass, and what else to know |
+
+#### Approved transcripts and logs
+
+A scenario's `transcript`, and a scenario's or table's `approved_log` ([Approved transcripts and logs](../guides/approvals.md)):
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `result` | text | | `approved`, `not_approved`, `changed`, `too_large`, `not_written`, `unusable`, or `not_compared` when the scenario didn't pass on its own |
+| `approved_path` | text | | the approved file's path |
+| `approved_sha256`, `received_sha256` | text | when there is such a file | the SHA-256 of the approved file and of what this run received |
+| `received` | text | when it was written | its path in the `received` folder |
+| `bytes` | number | | its size, scrubbed |
+| `lines_changed`, `diff`, `diff_more_lines` | text, list of text, number | when it is `changed` | how many lines changed, the diff's first 40 lines, and how many more it has |
+| `message` | text | when it isn't `approved` | why |
+
+#### Identity check
+
+The [identity check](configuration.md) before the first scenario:
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `driver`, `path`, `user_id` | text | | as `identity_check` gives them |
+| `result`, `reason`, `message` | text | `reason` and `message` when it didn't pass | its result, and why |
+| `identities` | list of objects | | each identity checked, with `identity`, `result`, `cause` and `message` when it didn't pass, `status` (the answer's HTTP status), `expected` and `actual` (the two user IDs, when they differ and aren't hidden), `ids_hidden` (true when they are hidden, being at a sensitive path) and `duration_ms` |
+
+An identity's `cause` is a [driver's cause](#causes) when its request failed, or one of:
+
+| Cause | Means |
+|---|---|
+| `user_id_mismatch` | FAIL: the answer names another user than the binding's `values` for the identity; give the identity a token of that user, or correct the value |
+| `unexpected_status` | FAIL: the answer's status isn't 2xx |
+| `unreadable_body` | FAIL: the answer has no body, or one that isn't JSON; point `identity_check.path` at a path that answers with the calling user as JSON |
+| `no_user_id` | FAIL: the body has no string or number at `identity_check.user_id` |
+| `no_credential` | NOT_RUN: the identity's type is `none`, so it sends no credential |
+| `minted` | NOT_RUN: a step of each scenario that uses the identity saves its credential, so there is none before the first scenario |
+| `not_used` | NOT_RUN: no listed scenario uses the identity, so its credential isn't loaded |
+
+#### Fixtures
+
+`fixtures` has one entry per instance ([Fixtures](../guides/specifications.md#fixtures)). The terminal prints a `Fixtures:` line per instance, and a failed fixture or refresh with its steps before the scenarios.
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `instance` | number | on a run with `environment` | the instance |
+| `result`, `reason`, `message` | text | `reason` and `message` when there are any | its result, and why |
+| `duration_ms` | number | | how long it took |
+| `steps` | list of [steps](#steps) | | each step, with `phase: fixtures` |
+| `credentials` | list of objects | | each minted identity a fixture feeds, with `identity`, `save`, `step` and, for a JWT, `expires_at` |
+| `before_expiry` | text | with `refresh` | its `before_expiry` |
+| `refreshes` | list of objects | with `refresh`, once one ran | each refresh, with `before` (the scenario it ran before), `identities`, `result`, `reason`, `message`, `duration_ms` and `steps`, whose `notice` says which credential expires when |
+
+#### Instances
+
+A run on [instances](../guides/parallel-instances.md) adds `instance` (its number) to each scenario, table and driver, and `instances`; so does an authoritative run with `--base-environment`, for its one instance.
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `prepare` | object | with a `prepare` script | its run, as an instance's `up` |
+| `prepare_problem` | text | when `prepare` failed, so no instance started | why |
+| `runs` | list of objects | | one per instance, below |
+
+An instance:
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `index`, `name` | number, text | | its number and name |
+| `dir` | text | | its `PROCTOR_INSTANCE_DIR` |
+| `logs` | text | | the folder of its `up.log` and `down.log` |
+| `specifications` | list of text | | the ids it ran, placed files included, and a file with `split: scenarios` under each instance that ran some of it |
+| `target` | text | | its binding's `environment` |
+| `up`, `down` | object | when they ran | `path`, `exit_code`, `timed_out`, `interrupted`, `error`, `duration_ms`, `log`, the path of its log, and, when it failed, `log_tail`, the log's last lines, [scrubbed](../guides/parallel-instances.md#start-the-environment-from-proctor) |
+| `recovered_down` | object | when the run before on that number never finished its own `down` | the same fields, for the `down` run first |
+| `left_running` | list of text | when there are any | each process `up` or `down` left in their process group, as `name (pid N)`, which Proctor stopped after `down` |
+| `kept` | boolean | when true | the instance stays up after the run: [kept up](../guides/parallel-instances.md#keep-an-environment-up) by `--keep-environment`, without `down`, or run against with `--instance`, without `up` or `down` |
+| `problem` | text | when it didn't start | why, given once for the scenarios NOT_RUN `instance_not_started` on it |
+
+### The authoritative report
+
+`run --authoritative` reports the run report's `result`, `exit_code`, `aborted`, `violations`, `errors`, `drivers`, `target`, `readiness`, `dirty_at_start`, `fixtures`, `app_log_secrets`, `identity_check`, `summary`, `scenarios`, `tables` and `received`, and these:
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `mode` | text | | `authoritative`, or `rehearsal` |
+| `reason` | text | when a panic outside a scenario stopped it | `internal` |
+| `trust` | object | | below |
+| `provenance` | object | | below |
+| `protected_changes` | object | once compared | the [diff](#the-diff-report) of the protected files between the base and the tested commit |
+| `change_kind` | object | once checked | [Change kind](#change-kind) |
+| `earlier_attempts` | object | | [Earlier attempts](#earlier-attempts) |
+| `requires_features` | list of text | when INT-22 refuses a used feature `requires.features` leaves out | the whole list, as in the validate report's `report.requires_features`, since this report has no `report` object (feature `int22.full_list_authoritative`) |
+| `instances` | object | with `--base-environment` | [Instances](#instances), for its one instance |
+
+`trust`:
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `workflow_identity` | object or text | | the claims of the job's [OIDC token](../guides/ci-github.md#the-oidc-token): `repository`, `workflow_ref`, `workflow_sha`, `job_workflow_ref`, `job_workflow_sha`, `sha`, `event_name`, `run_id` and `run_attempt`; `unverified` before it was verified |
+| `environment` | text | | `base` when [`--base-environment`](../guides/ci-github.md#the-environment-from-the-base-commit) started it with the base commit's scripts, `binding` when the workflow started it and gave `--binding` |
+| `workflow_changed` | boolean or text | | `true`, `false`, `unknown`, or `not_applicable` when the job's workflow lives in another repository: whether the change touches the workflow that ran it |
+| `codeowners_errors` | list of text | | the errors GitHub reports for CODEOWNERS at the base |
+| `unowned_protected_paths` | list of text | | each protected file whose CODEOWNERS rule names none of `protected_owners` |
+| `protected_differs_from_pr_head` | boolean | with a pull request head | whether the protected files of the tested commit differ from the head's |
+| `approval_required` | boolean | | `true` when the change touches a protected file |
+| `repository_drivers_from_base`, `repository_drivers_not_in_base` | list of text | | see [In authoritative mode](../guides/repository-drivers.md#in-authoritative-mode) |
+| `cli_commands` | text | | whether the cli commands could start ([A cli suite](../guides/ci-github.md#a-cli-suite)), below |
+| `cli_files_changed` | list of text | | each changed repository file a command's `program` or fixed `args` name, as `<driver>.<command>: <path>` |
+| `approved_head` | text | with `--approved-head` | the head it named |
+
+`trust.cli_commands` is `not_used` (no cli driver), `unchanged` (the tested commit changes no protected file and no file a command names, so the commands and what they name are the base's), `approved` (it does, and `--approved-head`, recorded in `trust.approved_head`, named the tested head), `refused` (it does without that, `--approved-head` named another commit, the base or tested commit is unknown, or a cli driver's policy can't be read: INT-23, nothing ran) or `not_checked` (the run stopped before the check).
+
+`provenance`:
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `repository`, `tested_commit`, `parents`, `base` | text, text, list of text, text | | the repository, the commit tested and its parents, and the base commit |
+| `pr_head` | text | with a pull request head | the pull request's head |
+| `image` | object | when the binding gives one | the binding's `image`: `built_digest` and `running_digest` |
+| `images` | object | when the binding gives them | each service's `built_digest` and `running_digest`, or, for a service a [compose job](drivers/programs.md#compose-jobs) runs, `built_digest` and `run_by`, the compose driver's name (feature `rep11.job_images`) |
+| `programs` | object | when the binding gives them | each program's `path`, `built_sha256` and `running_sha256`, the SHA-256 Proctor read from the file |
+| `sha256` | object | | the SHA-256 of each protected input, with a `protected_paths:<path>` key for each file only `protected_paths` protects (INT-16) |
+| `proctor_version` | text | | the version of the `proctor` that ran |
+| `environment` | text | | the binding's `environment`, or `unnamed` |
+| `ci_run_id`, `ci_run_attempt` | text | in GitHub Actions | the workflow run and its attempt |
+| `run_id` | text | once the run started | the run's ID |
+| `started_at`, `ended_at` | text | | when it started and ended |
+
+A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fields with `mode: rehearsal`, `trust.reason`, `trust.skipped` (each check it skipped, with its rule), and `skipped` as `trust.workflow_identity` and `trust.workflow_changed`.
+
+#### Earlier attempts
+
+`earlier_attempts` lists what earlier attempts of the same workflow run recorded ([Re-runs](../guides/ci-github.md#re-runs); feature `report.earlier_attempts`):
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `status` | text | | `first_attempt` (none recorded), `no_fail`, `failed` (one had a scenario FAIL on the same tested commit and inputs, which [`proctor report verdict`](../guides/ci-github.md#the-verdict) rejects, REP-13), `unknown` or `not_checked` |
+| `reason` | text | when it is `unknown` or `not_checked` | why |
+| `folder` | text | with `--earlier-reports` | the folder read |
+| `attempts` | list of objects | | each earlier attempt, with `attempt`, `status`, `result`, `failed` (the scenarios that failed), `files` and `reason` |
+| `ignored` | list of objects | | each file ignored, with `file` and `reason` |
+
+#### Change kind
+
+`change_kind`, in the authoritative and the diff report ([Change kind](../guides/ci-github.md#change-kind)):
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `kind` | text | | `refactor`, `docs`, `fix`, `feature`, or `unspecified` without one |
+| `source` | text | | where the kind came from: `flag`, `label` or `none` |
+| `label` | text | when it came from a label | the label |
+| `rule` | text | | what the kind allows |
+| `mismatches` | list of objects | | each change the kind doesn't allow, with `place` and `reason` |
+
+### The validate and integrity report
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `result`, `exit_code` | text, number | | as in the run report |
+| `mode` | text | | `local` |
+| `report` | object | | below |
+| `drivers` | list of objects | `validate`, once the drivers started | [Drivers](#drivers) |
+| `errors` | list of text | `validate`, when the drivers couldn't check the steps | why |
+| `git`, `note` | boolean, text | outside Git | `false`, and a note that the folder was read as it is |
+
+`report`:
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `commit` | text | when a commit was read | the commit checked |
+| `config`, `protected_root` | text | | the configuration's path, and the protected folder |
+| `specifications`, `scenario_ids` | list of text | | the specification files, and the scenario IDs they declare |
+| `unlisted` | list of text | | the specification files under the protected folder that the manifest doesn't list |
+| `sha256` | object | | the SHA-256 of each protected input |
+| `findings` | list of objects | | each problem found, with `kind` (3 for invalid input, 4 for an integrity violation), `rule`, `path` and `message` |
+| `requires_features` | list of text | when INT-22 refuses a used feature `requires.features` leaves out, and from a `validate` that passes when `proctor.yaml` has no `requires`, or one without `features`, and the specifications use a feature | the whole list the specifications need ([Requirements](../guides/install.md#requirements)) |
+| `mutants`, `dimensions` | text | when the configuration names them | the mutants file and the dimensions file |
+
+### The diff report
+
+`diff --json`:
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `result`, `exit_code` | text, number | | as in the run report |
+| `protected_changes`, `weakenings` | number | | how many protected files changed, and how many weakenings there are |
+| `change_kind` | object | | [Change kind](#change-kind) |
+| `diff` | object | | below |
+
+`diff`, which is also the authoritative report's `protected_changes`; [proctor diff](diff.md) describes each kind:
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `base`, `head` | text | | the two sides compared |
+| `files` | list of objects | | each protected file that changed, with `change` (`added`, `removed`, `modified` or `moved`), `path`, `from` (a moved file's old path), and `old_mode` and `new_mode` when its mode changed |
+| `scenarios` | list of objects | | each scenario that changed, with `change` (`added`, `removed`, `modified`, `moved` or `reordered`), `id`, `file`, and for a moved one `from_file` and `modified` |
+| `weakenings` | list of objects | | each weakening, with `kind`, `detail` and `assertions_lost`, the place it applies to (`scenario` and `step`, `driver`, `mutant`, `coverage`, or `file` and `route`), and `changes`, the lines printed under it, when it has any |
+| `driver_changes` | list of objects | | each driver change that isn't a weakening, with `driver`, `kind` and `detail` |
+| `expectation_changes` | list of objects | | each changed action or expectation, with `scenario`, `step`, `what`, `from` and `to` |
+| `assertion_moves` | list of objects | | each assertion that moved to another step sending the same request, with `scenario`, `from_step`, `to_step`, `assertion` and `value` |
+| `added_steps` | list of objects | when a step was added | each added step, with `table` or `scenario`, `step`, `phase`, `do`, `identity`, `variant`, `with`, `timing`, `unless_passed` and `expect` |
+| `information` | list of objects | when there is any | each piece of [information](diff.md#information), with `kind`, `scenario` and `detail` |
+| `unparsed` | list of text | when there are any | the specification files that don't parse on one side, so their scenarios weren't compared |
+
+### The mutate report
+
+`mutate --report` ([Mutation testing](../guides/mutation-testing.md)):
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `result`, `exit_code` | text, number | | as in the run report |
+| `mode`, `command` | text | | `local` and `mutate` |
+| `aborted` | boolean | after an interrupt | `true` |
+| `trust` | object | | as in the local run report |
+| `provenance` | object | | `proctor_version`, `repository`, `config`, `mutants` (the mutants file), `sha256`, `started_at`, `ended_at` and `duration_ms` |
+| `selected` | object | | `mutants`, `scenarios`, and `killed_by_only: true` with `--killed-by-only`, with `baseline_scenarios` when the baseline ran only the mutants' `killed_by` (feature `mutate.killed_by_only_baseline`) |
+| `logs` | text | | the folder of the scripts' logs |
+| `prepare` | object | with [the environment's scripts](../guides/mutation-testing.md#use-the-environments-scripts) | the `prepare` script's run, as `up` below |
+| `baseline`, `mutants` | object, list of objects | | the unchanged copy and each mutant, below |
+| `counts` | object | | how many mutants had each verdict |
+| `stopped` | text | when the run stopped before every mutant ran | why, such as a baseline that didn't pass |
+| `leftovers` | list of text | when a copy couldn't be removed | the folders left behind |
+
+The baseline and each mutant:
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `id`, `title` | text | `title` when the mutant has one | the mutant's `id` and `title`, or `baseline` |
+| `verdict`, `message` | text | `message` when there is one | its verdict, and why |
+| `killed_by`, `edits` | list | a mutant that declares them | its `killed_by` and its edits |
+| `files` | list of objects | a mutant whose edits were applied | each file edited, with `file`, `sha256_before` and `sha256_after` |
+| `failed_scenarios`, `error_scenarios` | list of text | `error_scenarios` when there are any | the scenarios that failed, and those that errored |
+| `failures` | list of objects | when a scenario failed | below |
+| `first_error` | object | below | below |
+| `run_result`, `summary` | text, object | once its scenarios ran | the run's `result` and [summary](#summary) |
+| `up`, `down` | object | when they ran | `path`, `exit_code`, `timed_out`, `interrupted`, `error`, `duration_ms` and `log`, the file that holds the script's output |
+| `left_running` | list of text | when there are any | as an instance's |
+| `duration_ms` | number | | how long the copy took |
+
+`failures` has one entry per scenario that FAILed, in run order: `scenario`, `table` for a table case, `reason` when the scenario or that step has one, and, from the first step that failed, `step`, `case`, `message` and `assertion` (`kind`, `target`, `claim`, and `message`, the line the terminal prints for it: what was expected and what came back, secrets and credentials shown as `[redacted]` as in a `run` report). A scenario that failed after its steps passed, such as on its application log or transcript, has only `reason` and `message`.
+
+`first_error`, on a copy whose verdict is `error` after its scenarios ran, names what kept it from a verdict: the first ERROR scenario, or else the first NOT_RUN one, with `scenario`, `table`, `result`, `reason`, `cause` and `message`, and `phase`, `step` and `case` from its first ERROR step; for `environment_not_ready`, `message` is the run's readiness message. The terminal prints it under the copy's line, and on its progress line, as `first error: <scenario> step <step>: ERROR (<reason>, cause <cause>): <message>` (feature `mutate.first_error`).

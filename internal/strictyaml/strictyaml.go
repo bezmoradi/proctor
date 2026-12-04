@@ -7,6 +7,7 @@ import (
 	"io"
 	"reflect"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -153,7 +154,7 @@ func Parse(data []byte) (*yaml.Node, error) {
 		if errors.Is(err, io.EOF) {
 			return nil, &Error{Msg: "empty document"}
 		}
-		return nil, &Error{Msg: err.Error()}
+		return nil, &Error{Msg: err.Error() + flowPathHint(data, err.Error())}
 	}
 	var extra yaml.Node
 	switch err := dec.Decode(&extra); {
@@ -166,6 +167,33 @@ func Parse(data []byte) (*yaml.Node, error) {
 		return nil, err
 	}
 	return &doc, nil
+}
+
+var (
+	syntaxLine = regexp.MustCompile(`^yaml: line (\d+): `)
+	flowPath   = regexp.MustCompile(`(?:[{,]|: )[ \t]*(\$\.[^\s:'"{}\[\],]*\[[^\s:'"{},]*)`)
+)
+
+const flowWindow = 20
+
+func flowPathHint(data []byte, msg string) string {
+	lines := strings.Split(string(data), "\n")
+	from, to, window := 0, len(lines), false
+	if m := syntaxLine.FindStringSubmatch(msg); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		from, to, window = max(n-1, 0), min(n+flowWindow, len(lines)), true
+	}
+	brace := false
+	for i := from; i < to; i++ {
+		for _, loc := range flowPath.FindAllStringSubmatchIndex(lines[i], -1) {
+			if brace || strings.Contains(lines[i][:loc[2]], "{") {
+				p := lines[i][loc[2]:loc[3]]
+				return fmt.Sprintf("; on line %d, %s is a path holding [ inside { }, where [ and ] end text that isn't quoted: quote it, as \"%s\"", i+1, p, p)
+			}
+		}
+		brace = window && (brace || strings.Contains(lines[i], "{"))
+	}
+	return ""
 }
 
 func check(n *yaml.Node) error {

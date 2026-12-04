@@ -1,0 +1,5 @@
+- id: m-01
+  title: alpha is lost, in the labels up copies from the copy it runs in
+  killed_by: [E-001]
+  edits:
+    - { file: proctor/environments/selfcheck/diffmut-app/labels.txt, find: alpha, replace: omega }

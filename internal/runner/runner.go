@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,6 +26,8 @@ const (
 	Fail   Result = "FAIL"
 	Error  Result = "ERROR"
 	NotRun Result = "NOT_RUN"
+
+	CleanupNotNeeded Result = "NOT_NEEDED"
 )
 
 const (
@@ -42,12 +45,15 @@ const (
 	ReasonInvariantError      = "invariant_error"
 	ReasonLeftStateBehind     = "left_state_behind"
 	ReasonHandleNotOpen       = "handle_not_open"
+	ReasonHandleCloseFailed   = "handle_close_failed"
 	ReasonNotDisposable       = "disposable_environment_required"
 	ReasonInternal            = "internal"
 	ReasonConfigurationError  = "configuration_error"
 	ReasonNotStarted          = "not_started"
 	ReasonSecretInTelemetry   = "secret_in_telemetry"
 	ReasonSecretInAppLog      = "secret_in_app_log"
+	ReasonSecretSentToFake    = "secret_sent_to_fake"
+	ReasonSecretInStorage     = "secret_in_storage"
 	ReasonDriverNotInBase     = "driver_not_in_base"
 	ReasonDriverStopped       = "driver_stopped"
 )
@@ -71,15 +77,15 @@ const (
 )
 
 const (
-	OriginOfficial   = "official"
-	OriginRepository = "repository"
-	OriginUnpinned   = "unpinned"
+	OriginOfficial = "official"
+	OriginUnpinned = "unpinned"
 )
 
 const (
 	PhaseSetup        = "setup"
 	PhaseVerification = "verification"
 	PhaseCleanup      = "cleanup"
+	PhaseTeardown     = "teardown"
 )
 
 const redacted = "[redacted]"
@@ -87,6 +93,7 @@ const redacted = "[redacted]"
 const (
 	defaultCallTimeout  = 10 * time.Second
 	defaultReadyTimeout = 30 * time.Second
+	DefaultStartTimeout = 3 * time.Minute
 	defaultEvery        = 500 * time.Millisecond
 	defaultExcerpt      = 4096
 	callMargin          = time.Second
@@ -97,59 +104,74 @@ const (
 
 var CoreVersion = "dev"
 
+const ProtocolVersion = protocol.Version
+
 type Assertion struct {
-	Kind     string `json:"kind"`
-	Target   string `json:"target,omitempty"`
-	Claim    *int   `json:"claim,omitempty"`
-	Expected any    `json:"expected,omitempty"`
-	Actual   any    `json:"actual,omitempty"`
-	Present  bool   `json:"present"`
-	Result   Result `json:"result"`
-	Message  string `json:"message,omitempty"`
-	Response string `json:"response,omitempty"`
-	CutAt    int    `json:"cut_at,omitempty"`
-	Overflow bool   `json:"overflow,omitempty"`
-	vacuous  bool
+	Kind        string   `json:"kind"`
+	Target      string   `json:"target,omitempty"`
+	At          string   `json:"at,omitempty"`
+	Claim       *int     `json:"claim,omitempty"`
+	Expected    any      `json:"expected,omitempty"`
+	Actual      any      `json:"actual,omitempty"`
+	Present     bool     `json:"present"`
+	Result      Result   `json:"result"`
+	Message     string   `json:"message,omitempty"`
+	Response    string   `json:"response,omitempty"`
+	CutAt       int      `json:"cut_at,omitempty"`
+	Overflow    bool     `json:"overflow,omitempty"`
+	Secrets     []string `json:"secrets,omitempty"`
+	Redacted    []string `json:"redacted,omitempty"`
+	Differences []string `json:"differences,omitempty"`
+	vacuous     bool
+	explain     explainer
 }
 
 type Action struct {
-	Driver   string `json:"driver"`
-	Op       string `json:"op"`
-	Identity string `json:"identity,omitempty"`
-	Variant  string `json:"variant,omitempty"`
-	As       string `json:"as,omitempty"`
-	On       string `json:"on,omitempty"`
-	Summary  string `json:"summary,omitempty"`
+	Driver         string `json:"driver"`
+	Op             string `json:"op"`
+	Identity       string `json:"identity,omitempty"`
+	Variant        string `json:"variant,omitempty"`
+	CredentialFrom string `json:"credential_from,omitempty"`
+	As             string `json:"as,omitempty"`
+	On             string `json:"on,omitempty"`
+	Summary        string `json:"summary,omitempty"`
 }
 
 type Evidence struct {
 	RequestExcerpt   string `json:"request_excerpt,omitempty"`
 	ResponseExcerpt  string `json:"response_excerpt,omitempty"`
 	DriverDurationMS int64  `json:"driver_duration_ms,omitempty"`
+	Screenshot       string `json:"screenshot,omitempty"`
+	ScreenshotError  string `json:"screenshot_error,omitempty"`
 }
 
 type StepResult struct {
-	ID             string      `json:"id"`
-	Case           string      `json:"case,omitempty"`
-	Phase          string      `json:"phase"`
-	Result         Result      `json:"result"`
-	Reason         string      `json:"reason,omitempty"`
-	Cause          string      `json:"cause,omitempty"`
-	Message        string      `json:"message,omitempty"`
-	Driver         string      `json:"driver,omitempty"`
-	Origin         string      `json:"origin,omitempty"`
-	Action         *Action     `json:"action,omitempty"`
-	Evidence       *Evidence   `json:"evidence,omitempty"`
-	DurationMS     float64     `json:"duration_ms,omitempty"`
-	Samples        int         `json:"samples,omitempty"`
-	SamplesSkipped int         `json:"samples_skipped,omitempty"`
-	Notice         string      `json:"notice,omitempty"`
-	Assertions     []Assertion `json:"assertions,omitempty"`
-	Saved          []string    `json:"saved,omitempty"`
+	ID             string       `json:"id"`
+	Case           string       `json:"case,omitempty"`
+	Phase          string       `json:"phase"`
+	Result         Result       `json:"result"`
+	Reason         string       `json:"reason,omitempty"`
+	Cause          string       `json:"cause,omitempty"`
+	Message        string       `json:"message,omitempty"`
+	Driver         string       `json:"driver,omitempty"`
+	Origin         string       `json:"origin,omitempty"`
+	Action         *Action      `json:"action,omitempty"`
+	Evidence       *Evidence    `json:"evidence,omitempty"`
+	DurationMS     float64      `json:"duration_ms,omitempty"`
+	Samples        int          `json:"samples,omitempty"`
+	SamplesSkipped int          `json:"samples_skipped,omitempty"`
+	Notice         string       `json:"notice,omitempty"`
+	WaitedMS       float64      `json:"waited_ms,omitempty"`
+	Repetitions    []Repetition `json:"repetitions,omitempty"`
+	Assertions     []Assertion  `json:"assertions,omitempty"`
+	Saved          []string     `json:"saved,omitempty"`
 
 	AfterSkippedAct bool `json:"after_skipped_act,omitempty"`
 
-	rec *stepRecord
+	rec   *stepRecord
+	local *scrubber
+
+	timing string
 }
 
 type ScenarioResult struct {
@@ -166,6 +188,7 @@ type ScenarioResult struct {
 	DurationMS float64        `json:"duration_ms"`
 	Handles    []HandleRecord `json:"handles,omitempty"`
 	AppLogs    *AppLogResult  `json:"app_logs,omitempty"`
+	TimeNow    string         `json:"time_now,omitempty"`
 
 	FirstFailure   string            `json:"first_failure,omitempty"`
 	Cleanup        Result            `json:"cleanup,omitempty"`
@@ -180,6 +203,7 @@ type ScenarioResult struct {
 	rec      *scenarioRecord
 	logRec   *logRecord
 	logVars  *scenarioRecord
+	vars     expr.Vars
 	tableKey string
 }
 
@@ -217,7 +241,7 @@ type AppLogLine struct {
 
 type AppLogExpected struct {
 	Level   string `json:"level"`
-	Message string `json:"message"`
+	Message any    `json:"message"`
 	Count   *int   `json:"count,omitempty"`
 	Seen    int    `json:"seen"`
 	Result  Result `json:"result"`
@@ -228,6 +252,7 @@ type TableRow struct {
 	Case   string   `json:"case"`
 	Cells  []string `json:"cells"`
 	Result Result   `json:"result"`
+	Reason string   `json:"reason,omitempty"`
 }
 
 type TableResult struct {
@@ -262,6 +287,8 @@ type Summary struct {
 	ErroredIDs          []string `json:"errored_ids"`
 	IntegrityViolations []string `json:"integrity_violations"`
 	ProtectedChanges    *int     `json:"protected_changes,omitempty"`
+
+	PassesWithHelp []PassWithHelp `json:"passes_with_help,omitempty"`
 }
 
 type Counts struct {
@@ -292,19 +319,29 @@ type Proof struct {
 	Detail string `json:"detail,omitempty"`
 }
 
+func (p Proof) Failed() bool {
+	return p.Status != protocol.ProofProven && p.Status != protocol.ProofUnproven
+}
+
 type DriverInfo struct {
-	Instance      int             `json:"instance,omitempty"`
-	Name          string          `json:"name"`
-	Official      string          `json:"official"`
-	Program       string          `json:"program,omitempty"`
-	Platform      string          `json:"platform,omitempty"`
-	Version       string          `json:"version"`
-	Origin        string          `json:"origin"`
-	SHA256        string          `json:"sha256"`
-	Proofs        []Proof         `json:"proofs,omitempty"`
-	Stderr        string          `json:"stderr,omitempty"`
-	StderrDropped int64           `json:"stderr_dropped_bytes,omitempty"`
-	Restarts      []DriverRestart `json:"restarts,omitempty"`
+	Instance         int             `json:"instance,omitempty"`
+	Name             string          `json:"name"`
+	Official         string          `json:"official"`
+	Command          []string        `json:"command,omitempty"`
+	Image            string          `json:"image,omitempty"`
+	SourceCommit     string          `json:"source_commit,omitempty"`
+	Platform         string          `json:"platform,omitempty"`
+	HostProgram      string          `json:"host_program,omitempty"`
+	Version          string          `json:"version"`
+	Origin           string          `json:"origin"`
+	SHA256           string          `json:"sha256,omitempty"`
+	StartMS          int64           `json:"start_ms"`
+	Proofs           []Proof         `json:"proofs,omitempty"`
+	Stderr           string          `json:"stderr,omitempty"`
+	StderrDropped    int64           `json:"stderr_dropped_bytes,omitempty"`
+	Restarts         []DriverRestart `json:"restarts,omitempty"`
+	StoppedAtEnd     string          `json:"stopped_at_end,omitempty"`
+	ShutdownProblems []string        `json:"shutdown_problems,omitempty"`
 }
 
 type Selection struct {
@@ -331,6 +368,7 @@ type Outcome struct {
 	Selection  *Selection       `json:"selection,omitempty"`
 	DirtyStart []StepResult     `json:"dirty_at_start,omitempty"`
 	LogSecrets *LogSecrets      `json:"app_log_secrets,omitempty"`
+	Fixtures   []FixtureRun     `json:"fixtures,omitempty"`
 }
 
 type LogSecrets struct {
@@ -358,8 +396,9 @@ type SetupError struct {
 func (e *SetupError) Error() string { return strings.Join(e.Msgs, "; ") }
 
 type problems struct {
-	code int
-	msgs []string
+	code  int
+	msgs  []string
+	codes []int
 }
 
 func (p *problems) add(code int, format string, args ...any) {
@@ -367,6 +406,7 @@ func (p *problems) add(code int, format string, args ...any) {
 		p.code = code
 	}
 	p.msgs = append(p.msgs, fmt.Sprintf(format, args...))
+	p.codes = append(p.codes, code)
 }
 
 func (p *problems) err(s *scrubber) error {
@@ -392,6 +432,11 @@ type Options struct {
 	Authoritative bool
 	DriverDir     string
 	RepoDir       string
+	DriverFolders map[string]string
+	DriverCommit  string
+	InImages      bool
+	Homes         *DriverHomes
+	StartTimeout  time.Duration
 	Checkout      string
 	ProtectedRoot string
 	Withheld      map[string]string
@@ -401,7 +446,9 @@ type Options struct {
 	RunID         string
 	Received      ReceivedWriter
 	Instance      *model.Instance
+	Placed        map[string]bool
 	Scrub         *SharedScrub
+	Screenshots   string
 }
 
 type Progress struct {
@@ -433,6 +480,9 @@ func (o Options) withDefaults(cfg *model.Config) (Options, error) {
 	}
 	if o.ReadyTimeout <= 0 {
 		o.ReadyTimeout = defaultReadyTimeout
+	}
+	if o.StartTimeout <= 0 {
+		o.StartTimeout = DefaultStartTimeout
 	}
 	if o.LookupEnv == nil {
 		o.LookupEnv = func(string) (string, bool) { return "", false }
@@ -478,6 +528,7 @@ type Runner struct {
 	excerpt  int
 	scrub    *scrubber
 	info     map[model.StepRef]model.StepInfo
+	guards   map[model.StepRef][]model.StepRef
 	checked  map[string]string
 	logs     applogs.Source
 	logRules applogs.Rules
@@ -489,9 +540,13 @@ type Runner struct {
 	logMoved bool
 	at       string
 	atStep   string
+	runID    string
 
 	failingInv map[string]bool
 	invOutside bool
+	ownDir     string
+	fix        *fixtureState
+	fixCreds   map[string]model.CredentialSource
 }
 
 func defaultNote(tl *model.TimeLimits) string {
@@ -511,20 +566,34 @@ func New(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Options) (*R
 	if b == nil {
 		return nil, &SetupError{ExitCode: ExitInvalid, Msgs: []string{"a binding is required to run specifications"}}
 	}
+	own := ""
+	if opt.Instance.Dir == "" && usesInstanceDir(cfg, specs) {
+		if own, err = makeInstanceDir(opt.Checkout); err != nil {
+			return nil, &SetupError{ExitCode: ExitError, Msgs: []string{fmt.Sprintf("${%s}: this run starts no instance, so Proctor makes a folder for it, and couldn't: %v", expr.InstanceDir, err)}}
+		}
+		in := *opt.Instance
+		in.Dir = own
+		opt.Instance = &in
+	}
+	r, err := newRunner(cfg, specs, b, opt)
+	if err != nil {
+		if own != "" {
+			_ = os.RemoveAll(own)
+		}
+		return nil, err
+	}
+	r.ownDir = own
+	return r, nil
+}
+
+func newRunner(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Options) (*Runner, error) {
+	var err error
 	r := &Runner{cfg: cfg, specs: specs, b: b, opt: opt, creds: map[string]protocol.Credential{}, secrets: map[string]string{},
-		values: map[string]string{}, redactJS: map[string]bool{}, excerpt: defaultExcerpt, scrub: &scrubber{}}
+		values: map[string]string{}, redactJS: jsonPathSet(cfg.Redaction), excerpt: defaultExcerpt, scrub: &scrubber{}, fixCreds: cfg.FixtureCredentials()}
 	if opt.Scrub != nil {
 		r.scrub = opt.Scrub.s
 	}
 	r.headers = cfg.Redaction.HeaderNames()
-	if cfg.Redaction != nil {
-		for _, p := range cfg.Redaction.JSONPaths {
-			r.redactJS[p] = true
-			if c, ok := expr.Canonical(p); ok {
-				r.redactJS[c] = true
-			}
-		}
-	}
 	if cfg.Report != nil && cfg.Report.ExcerptBytes > 0 {
 		r.excerpt = cfg.Report.ExcerptBytes
 	}
@@ -565,17 +634,20 @@ func New(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Options) (*R
 		if err == nil {
 			err = sess.describeInvariants(context.Background(), cfg, infos)
 		}
+		if err == nil {
+			err = sess.describeFixtures(context.Background(), cfg, infos)
+		}
 		if err != nil {
 			sess.close()
 			return nil, err
 		}
 	}
-	checkDescribed(cfg, specs, infos, sess.entries(), opt.Subset, &probs)
+	guards := checkDescribed(cfg, specs, infos, sess.entries(), opt.Subset, &probs)
 	if err := probs.err(r.scrub); err != nil {
 		sess.close()
 		return nil, err
 	}
-	r.info = infos
+	r.info, r.guards = infos, guards
 	r.invOutside = len(cfg.Invariants) > 0
 	for i := range cfg.Invariants {
 		if !infos[model.InvariantRef(i)].OutsideApp {
@@ -591,7 +663,7 @@ func New(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Options) (*R
 	return r, nil
 }
 
-func checkDescribed(cfg *model.Config, specs []SpecFile, infos map[model.StepRef]model.StepInfo, entries map[string][]model.PolicyEntry, subset bool, probs *problems) {
+func checkDescribed(cfg *model.Config, specs []SpecFile, infos map[model.StepRef]model.StepInfo, entries map[string][]model.PolicyEntry, subset bool, probs *problems) map[model.StepRef][]model.StepRef {
 	rep := &integrity.Report{Config: cfg, Subset: subset}
 	for _, f := range specs {
 		if f.Spec != nil {
@@ -606,6 +678,18 @@ func checkDescribed(cfg *model.Config, specs []SpecFile, infos map[model.StepRef
 		}
 		probs.add(code, "%s: %s", f.Rule, strings.TrimPrefix(f.Path+": ", ": ")+f.Message)
 	}
+	return rep.CleanupGuards
+}
+
+func CheckCredentials(cfg *model.Config, b *model.Binding, lookup func(string) (string, bool)) *SetupError {
+	r := &Runner{cfg: cfg, b: b, opt: Options{LookupEnv: lookup}, creds: map[string]protocol.Credential{}, secrets: map[string]string{},
+		values: map[string]string{}, scrub: &scrubber{}}
+	var probs problems
+	r.loadCredentials(&probs)
+	if err := probs.err(r.scrub); err != nil {
+		return asSetup(err)
+	}
+	return nil
 }
 
 func (r *Runner) loadCredentials(probs *problems) {
@@ -617,6 +701,10 @@ func (r *Runner) loadCredentials(probs *problems) {
 		id, ok := cfg.Identities[name]
 		if !ok {
 			bad("binding: identity %q is not declared in proctor.yaml", name)
+			continue
+		}
+		if id.Minted {
+			bad("binding: identity %q is minted, so its credential comes from the save that names it in credential_for, not from the binding; remove it from the binding (AUTH-08)", name)
 			continue
 		}
 		for _, v := range sortedKeys(b.Identities[name].Variants) {
@@ -647,7 +735,7 @@ func (r *Runner) loadCredentials(probs *problems) {
 		case !ok:
 			bad("binding: identity %q has no value %q, which a step uses as ${%s.%s}; add it under the identity's values (AUTH-03)", ref[0], ref[1], ref[0], ref[1])
 		case strings.TrimSpace(v) == "":
-			bad("binding: identity %q: value %q, which a step uses as ${%s.%s}, is empty (AUTH-03)", ref[0], ref[1], ref[0], ref[1])
+			bad("binding: identity %q: value %q, which a step uses as ${%s.%s}, is empty; give it a value (AUTH-03)", ref[0], ref[1], ref[0], ref[1])
 		}
 	}
 	owner := map[string]string{}
@@ -655,9 +743,9 @@ func (r *Runner) loadCredentials(probs *problems) {
 		tok, ok := lookup(env)
 		switch {
 		case !ok || tok == "":
-			bad("%s: environment variable %s is not set", who, env)
+			bad("%s: environment variable %s is not set; set it to the credential, on one line (AUTH-03)", who, env)
 		case strings.ContainsAny(tok, "\r\n"):
-			bad("%s: the value in %s contains a line break", who, env)
+			bad("%s: the value in %s contains a line break; set it to the credential, on one line (AUTH-03)", who, env)
 		case owner[prefix+tok] != "":
 			bad("%s and %s send the same credential; each identity and credential variant needs its own (AUTH-03)", owner[prefix+tok], who)
 		default:
@@ -676,6 +764,9 @@ func (r *Runner) loadCredentials(probs *problems) {
 		switch it.Type {
 		case "none":
 		case "bearer":
+			if it.Minted {
+				continue
+			}
 			bi := b.Identities[name]
 			if ic := cfg.IdentityCheck; ic != nil {
 				v, ok := bi.Values[model.IdentityCheckValue]
@@ -683,7 +774,7 @@ func (r *Runner) loadCredentials(probs *problems) {
 				case !ok:
 					bad("binding: identity %q has no value %s, which identity_check compares with the user ID that %s answers (AUTH-04); add it under the identity's values", name, model.IdentityCheckValue, ic.Path)
 				case strings.TrimSpace(v) == "":
-					bad("binding: identity %q: value %s, which identity_check compares with the user ID that %s answers, is empty (AUTH-04)", name, model.IdentityCheckValue, ic.Path)
+					bad("binding: identity %q: value %s, which identity_check compares with the user ID that %s answers, is empty; give it the ID of the user whose token the identity sends (AUTH-04)", name, model.IdentityCheckValue, ic.Path)
 				}
 			}
 			if bi.TokenEnv == "" {
@@ -772,7 +863,7 @@ func (r *Runner) knowBound() {
 }
 
 func allSteps(sc model.Scenario) []model.Step {
-	return append(append(append([]model.Step{}, sc.Setup...), sc.Steps...), sc.Cleanup...)
+	return append(append(append(append([]model.Step{}, sc.Setup...), sc.Steps...), sc.Cleanup...), sc.Teardown...)
 }
 
 func (r *Runner) usedSteps() []model.Step {
@@ -785,7 +876,7 @@ func (r *Runner) usedSteps() []model.Step {
 			steps = append(steps, allSteps(sc)...)
 		}
 	}
-	return append(steps, r.cfg.Invariants...)
+	return append(append(steps, r.cfg.Invariants...), r.cfg.Fixtures.List()...)
 }
 
 func (r *Runner) usedIdentities() (idents []string, variants [][2]string) {
@@ -840,6 +931,9 @@ func (r *Runner) usedSecrets() []string {
 				if expr.IsSecret(n) {
 					seen[expr.SecretName(n)] = true
 				}
+				if h, err := expr.ParseHMAC(n); err == nil && expr.IsHMAC(n) {
+					seen[h.Secret] = true
+				}
 			}
 		}
 	}
@@ -858,6 +952,10 @@ func (r *Runner) Close() {
 	if r.sess != nil {
 		r.sess.close()
 	}
+	if r.ownDir != "" {
+		_ = os.RemoveAll(r.ownDir)
+		r.ownDir = ""
+	}
 }
 
 func (r *Runner) Run(ctx context.Context) *Outcome {
@@ -865,6 +963,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 	if runID == "" {
 		runID = NewRunID()
 	}
+	r.runID = runID
 	out := &Outcome{Target: r.b.Environment, RunID: runID}
 	stopAll := ""
 	if msg := r.waitReady(ctx); msg != "" {
@@ -892,6 +991,13 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 			}
 		}
 	}
+	total := 0
+	for _, f := range r.specs {
+		if f.Spec != nil {
+			total += len(f.Spec.Scenarios)
+		}
+	}
+	stopAll = r.runFixtures(ctx, out.RunID, total, stopAll)
 	dirty := ""
 	if stopAll == "" && ctx.Err() == nil {
 		failed, errored := r.checkInvariants(ctx, out.RunID)
@@ -905,30 +1011,35 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 	}
 	groups := map[string]*tableGroup{}
 	var shown []Progress
-	total, n := 0, 0
-	for _, f := range r.specs {
-		if f.Spec != nil {
-			total += len(f.Spec.Scenarios)
-		}
-	}
+	n := 0
 	for _, f := range r.specs {
 		if f.Spec == nil {
 			continue
 		}
 		p := f.Path
 		var table *tableWindow
+		lastOfGroup := map[string]int{}
+		for i, sc := range f.Spec.Scenarios {
+			if sc.Case != nil {
+				lastOfGroup[sc.Case.GroupKey] = i
+			}
+		}
 		for i, sc := range f.Spec.Scenarios {
 			n++
-			began := time.Now()
 			tableLabel := ""
 			if sc.Case != nil {
 				tableLabel = sc.Case.Label()
 			}
-			r.progress(Progress{Index: n, Total: total, ID: sc.ID, Table: tableLabel})
-			r.at, r.atStep = sc.ID, ""
+			at := sc.ID
 			if tableLabel != "" {
-				r.at = tableLabel + "/" + sc.ID
+				at = tableLabel + "/" + sc.ID
 			}
+			if stopAll == "" && ctx.Err() == nil {
+				stopAll = r.refreshFixtures(ctx, at, n-1, total, table)
+			}
+			began := time.Now()
+			r.progress(Progress{Index: n, Total: total, ID: sc.ID, Table: tableLabel})
+			r.at, r.atStep = at, ""
 			if stopAll == "" && !sameTable(f.Spec.Scenarios, i, i-1) {
 				r.revive(ctx, r.at)
 			}
@@ -956,15 +1067,16 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 					if table == nil && r.logs != nil {
 						table = &tableWindow{w: r.openLogs()}
 					}
-					res = r.tableCase(ctx, p, sc, out.RunID, groups[key])
+					res = r.tableCase(ctx, p, sc, out.RunID, groups[key], lastOfGroup[sc.Case.GroupKey] == i)
 					ran = true
 				default:
 					w := r.openLogs()
 					res = r.scenario(ctx, p, sc, out.RunID)
 					if w != nil {
-						res.AppLogs = r.closeLogs(ctx, w, sc.ExpectLogs, sc.ApprovedLogWanted())
+						res.AppLogs = r.closeLogs(ctx, w, sc.ExpectLogs, res.vars, sc.ApprovedLogWanted())
 						applyLogs(res.AppLogs, &res.Result, &res.Reason, &res.Cause)
 					}
+					res.vars = nil
 					if sc.ApprovedLogWanted() {
 						res.logRec = newLogRecord(res.AppLogs)
 					}
@@ -972,6 +1084,10 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 				}
 				return res
 			})
+			r.fixtureNotice(&res)
+			if sc.Case != nil && !ran && lastOfGroup[sc.Case.GroupKey] == i && len(sc.Teardown) > 0 {
+				r.unranTeardown(ctx, p, sc, &res, groups[p+"\x00"+sc.Case.GroupKey], stopAll == "" || stopAll == ReasonFixtureRefreshFailed)
+			}
 			if ran && ctx.Err() == nil && len(r.cfg.Invariants) > 0 {
 				if !sameTable(f.Spec.Scenarios, i, i+1) {
 					r.revive(ctx, "invariants after "+r.at)
@@ -994,6 +1110,9 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 			}
 			out.add(p, sc, res)
 			done := Progress{Index: n, Total: total, ID: sc.ID, Table: tableLabel, Done: true, Result: res.Result, Cleanup: res.Cleanup, Elapsed: elapsed}
+			if res.Result == NotRun {
+				done.Reason = res.Reason
+			}
 			if table == nil {
 				shown = append(shown, done)
 				r.progress(done)
@@ -1005,7 +1124,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 				continue
 			}
 			closing := time.Now()
-			al := r.closeLogs(ctx, table.w, sc.ExpectLogs, sc.ApprovedLogWanted())
+			al := r.closeLogs(ctx, table.w, sc.ExpectLogs, r.tableLogVars(p, sc, out.RunID, groups[p+"\x00"+sc.Case.GroupKey]), sc.ApprovedLogWanted())
 			if last := &out.Scenarios[len(out.Scenarios)-1]; last.Result != NotRun {
 				last.DurationMS += millis(time.Since(closing))
 			}
@@ -1015,6 +1134,9 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 			}
 			for j, ev := range table.done {
 				ev.Result = out.Scenarios[table.rows[j]].Result
+				if ev.Result != NotRun {
+					ev.Reason = ""
+				}
 				shown = append(shown, ev)
 				r.progress(ev)
 			}
@@ -1022,6 +1144,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 		}
 	}
 	out.Aborted = ctx.Err() != nil
+	r.fixtureOutcome(out)
 	r.noteRestarts(out)
 	r.sess.close()
 	out.Drivers = r.sess.infos()
@@ -1083,7 +1206,7 @@ func (o *Outcome) checkStarted(specs []SpecFile) {
 				continue
 			}
 			o.add(f.Path, sc, notRunScenario(f.Path, sc, ReasonNotStarted))
-			o.Violations = append(o.Violations, fmt.Sprintf("INT-03: %s: %s has no result: it never started, so it is NOT_RUN with reason %s", f.Path, what, ReasonNotStarted))
+			o.Violations = append(o.Violations, fmt.Sprintf("INT-03: %s: %s has no result: it never started, so it is NOT_RUN with reason %s; this is a bug in Proctor, so report it with the run's report", f.Path, what, ReasonNotStarted))
 		}
 	}
 }
@@ -1112,8 +1235,15 @@ func (r *Runner) progress(p Progress) {
 	}
 }
 
+func (r *Runner) runScope(p, runID string) string {
+	if r.opt.Placed[p] && r.opt.Instance != nil {
+		return runID + "i" + strconv.Itoa(r.opt.Instance.Index)
+	}
+	return runID
+}
+
 func (r *Runner) baseVars(runID string) expr.Vars {
-	vars := expr.Vars{expr.RunID: runID}
+	vars := expr.Vars{expr.RunID: runID, expr.TimeKey: expr.NewInstant(time.Now())}
 	for k, v := range r.opt.Instance.Values() {
 		vars[k] = v
 	}
@@ -1123,6 +1253,7 @@ func (r *Runner) baseVars(runID string) expr.Vars {
 	for k, v := range r.values {
 		vars[k] = v
 	}
+	r.fixtureVars(vars)
 	return vars
 }
 
@@ -1148,7 +1279,7 @@ func (r *Runner) readyWithin(ctx, rctx context.Context, h *host) string {
 	for {
 		var res protocol.ReadyResult
 		cctx, ccancel := context.WithTimeout(rctx, r.opt.CallTimeout+callMargin)
-		err := h.client.Call(cctx, protocol.MethodReady, protocol.Empty{}, &res)
+		err := r.sess.withStderr(h.client, h.client.Call(cctx, protocol.MethodReady, protocol.Empty{}, &res))
 		ccancel()
 		if err == nil && res.Ready {
 			return ""
@@ -1158,6 +1289,8 @@ func (r *Runner) readyWithin(ctx, rctx context.Context, h *host) string {
 			switch {
 			case pe.Data.Lasting:
 				return fmt.Sprintf("driver %s: %s; not retried, because waiting won't fix it", h.name, pe.Message)
+			case pe.Data.Cause == CauseNotConfigured:
+				return fmt.Sprintf("driver %s: not_configured: %s; not retried, because waiting won't fix how the driver was configured", h.name, pe.Message)
 			case rctx.Err() != nil && ctx.Err() == nil:
 				return fmt.Sprintf("driver %s: not ready after %s: %s", h.name, r.opt.ReadyTimeout, last)
 			case brokenClient(err):
@@ -1200,7 +1333,7 @@ func (r *Runner) prove(ctx context.Context) ([]string, string) {
 func (r *Runner) proveHost(ctx context.Context, h *host) ([]Proof, []string, string) {
 	var res protocol.ProveResult
 	cctx, cancel := context.WithTimeout(ctx, r.opt.CallTimeout+callMargin)
-	err := h.client.Call(cctx, protocol.MethodProve, protocol.Empty{}, &res)
+	err := r.sess.withStderr(h.client, h.client.Call(cctx, protocol.MethodProve, protocol.Empty{}, &res))
 	cancel()
 	if err != nil {
 		pe := asProtocolError(err)
@@ -1211,9 +1344,9 @@ func (r *Runner) proveHost(ctx context.Context, h *host) ([]Proof, []string, str
 	var out []string
 	failed := 0
 	for _, p := range res.Proofs {
-		proofs = append(proofs, Proof{Name: p.Name, Status: p.Status, Detail: p.Detail})
-		switch p.Status {
-		case protocol.ProofProven, protocol.ProofUnproven:
+		proof := Proof{Name: p.Name, Status: p.Status, Detail: p.Detail}
+		proofs = append(proofs, proof)
+		if !proof.Failed() {
 			continue
 		}
 		failed++
@@ -1235,13 +1368,46 @@ func (r *Runner) proveHost(ctx context.Context, h *host) ([]Proof, []string, str
 type tableGroup struct {
 	ran       bool
 	ok        bool
+	failed    bool
 	cause     string
 	vars      expr.Vars
 	setup     []StepResult
 	rowFailed map[string]bool
 }
 
-func (r *Runner) tableCase(ctx context.Context, p string, sc model.Scenario, runID string, g *tableGroup) ScenarioResult {
+func (r *Runner) teardown(ctx context.Context, p string, sc model.Scenario, res *ScenarioResult, g *tableGroup, hs *handleSet) {
+	vars := expr.Vars{}
+	for k, v := range g.vars {
+		vars[k] = v
+	}
+	r.fixtureVars(vars)
+	r.cleanupSteps(ctx, p, sc, res, PhaseTeardown, sc.Teardown, vars, hs, g.ok && !g.failed, g.setup)
+}
+
+func (r *Runner) unranTeardown(ctx context.Context, p string, sc model.Scenario, res *ScenarioResult, g *tableGroup, run bool) {
+	kept := res.Steps[:0:0]
+	for _, st := range res.Steps {
+		if st.Phase != PhaseTeardown {
+			kept = append(kept, st)
+		}
+	}
+	res.Steps = kept
+	if len(sc.Cleanup) == 0 {
+		res.Cleanup, res.CleanupFailure = "", ""
+	}
+	if run && g != nil && g.ran {
+		r.teardown(ctx, p, sc, res, g, newHandleSet())
+		return
+	}
+	for _, st := range sc.Teardown {
+		res.Steps = append(res.Steps, StepResult{ID: st.ID, Phase: PhaseTeardown, Result: NotRun, Reason: res.Reason})
+	}
+	if res.Cleanup == "" {
+		res.Cleanup, res.CleanupFailure = NotRun, sc.Teardown[0].ID
+	}
+}
+
+func (r *Runner) tableCase(ctx context.Context, p string, sc model.Scenario, runID string, g *tableGroup, last bool) ScenarioResult {
 	hs := newHandleSet()
 	res, vars := r.tableCaseSteps(ctx, p, sc, runID, g, hs)
 	cleanVars := vars
@@ -1250,15 +1416,23 @@ func (r *Runner) tableCase(ctx context.Context, p string, sc model.Scenario, run
 		for k, v := range g.vars {
 			cleanVars[k] = v
 		}
+		addUUIDs(cleanVars, rowUUIDs(sc))
+		r.fixtureVars(cleanVars)
 	}
 	if g.rowFailed == nil {
 		g.rowFailed = map[string]bool{}
 	}
 	r.cleanup(ctx, p, sc, &res, cleanVars, hs, g.ok && !g.rowFailed[sc.Case.Key], g.setup)
-	if res.Result != Pass {
-		g.rowFailed[sc.Case.Key] = true
+	if last {
+		r.teardown(ctx, p, sc, &res, g, hs)
 	}
 	res.Handles = r.closeHandles(ctx, hs)
+	noteFailedCloses(&res)
+	if res.Result != Pass {
+		g.rowFailed[sc.Case.Key] = true
+		g.failed = true
+	}
+	noteTime(&res, sc, g.vars)
 	r.recordTranscript(&res, sc, g.setup, vars)
 	r.keepLogVars(&res, sc, vars)
 	return res
@@ -1269,13 +1443,14 @@ func (r *Runner) tableCaseSteps(ctx context.Context, p string, sc model.Scenario
 	keep := r.wantsTranscript(sc)
 	if !g.ran {
 		g.ran, g.ok = true, true
-		g.vars = r.baseVars(runID + "-" + sc.Case.RunScope)
-		for _, st := range sc.Setup {
+		g.vars = r.baseVars(r.runScope(p, runID) + "-" + sc.Case.RunScope)
+		addUUIDs(g.vars, tableUUIDs(sc))
+		for i, st := range sc.Setup {
 			if !g.ok {
 				res.Steps = append(res.Steps, StepResult{ID: st.ID, Phase: PhaseSetup, Result: NotRun, Reason: ReasonSetupFailed})
 				continue
 			}
-			sr := interrupted(r.step(ctx, st, recording(StepResult{ID: st.ID, Phase: PhaseSetup}, keep), g.vars, hs))
+			sr := interrupted(r.step(ctx, stepRef(p, sc.ID, PhaseSetup, i), st, recording(StepResult{ID: st.ID, Phase: PhaseSetup}, keep), g.vars, hs))
 			if sr.Result != Pass {
 				sr.Result, sr.Reason = Error, ReasonSetupFailed
 				g.ok, g.cause = false, sr.Cause
@@ -1291,10 +1466,13 @@ func (r *Runner) tableCaseSteps(ctx context.Context, p string, sc model.Scenario
 		}
 		return res, nil
 	}
+	addUUIDs(g.vars, tableUUIDs(sc))
 	vars := expr.Vars{}
 	for k, v := range g.vars {
 		vars[k] = v
 	}
+	addUUIDs(vars, rowUUIDs(sc))
+	r.fixtureVars(vars)
 	stop, failed, skippedAct := "", false, false
 	for i, st := range sc.Steps {
 		if stop != "" {
@@ -1303,7 +1481,7 @@ func (r *Runner) tableCaseSteps(ctx context.Context, p string, sc model.Scenario
 		}
 		if failed {
 			if reason, msg := r.afterFailure(p, sc.ID, i, st, vars, hs); reason != "" {
-				skippedAct = skippedAct || !r.observes(p, sc.ID, i)
+				skippedAct = skippedAct || !r.observes(p, sc.ID, i) && !r.computes(p, sc.ID, i)
 				res.Steps = append(res.Steps, StepResult{ID: st.ID, Phase: PhaseVerification, Result: NotRun, Reason: reason, Message: msg})
 				continue
 			}
@@ -1316,7 +1494,8 @@ func (r *Runner) tableCaseSteps(ctx context.Context, p string, sc model.Scenario
 			res.Steps = append(res.Steps, StepResult{ID: st.ID, Phase: PhaseVerification, Result: NotRun, Reason: stop})
 			continue
 		}
-		sr := interrupted(r.step(ctx, st, recording(StepResult{ID: st.ID, Phase: PhaseVerification}, keep), vars, hs))
+		sr := interrupted(r.step(ctx, stepRef(p, sc.ID, PhaseVerification, i), st, recording(StepResult{ID: st.ID, Phase: PhaseVerification}, keep), vars, hs))
+		sr.AfterSkippedAct = skippedAct
 		switch sr.Result {
 		case Fail:
 			noteFailure(&res, &sr, skippedAct)
@@ -1337,7 +1516,8 @@ func (r *Runner) tableCaseSteps(ctx context.Context, p string, sc model.Scenario
 
 func (r *Runner) scenario(ctx context.Context, p string, sc model.Scenario, runID string) ScenarioResult {
 	res := ScenarioResult{ID: sc.ID, Name: sc.Name, Spec: p, Result: Pass}
-	vars := r.baseVars(runID + "-" + sc.ID)
+	vars := r.baseVars(r.runScope(p, runID) + "-" + sc.ID)
+	addUUIDs(vars, scenarioUUIDs(sc))
 	hs := newHandleSet()
 	keep := r.wantsTranscript(sc)
 	stop, failed, skippedAct := "", false, false
@@ -1348,7 +1528,7 @@ func (r *Runner) scenario(ctx context.Context, p string, sc model.Scenario, runI
 		}
 		if failed {
 			if reason, msg := r.afterFailure(p, sc.ID, i, st, vars, hs); reason != "" {
-				skippedAct = skippedAct || !r.observes(p, sc.ID, i)
+				skippedAct = skippedAct || !r.observes(p, sc.ID, i) && !r.computes(p, sc.ID, i)
 				res.Steps = append(res.Steps, StepResult{ID: st.ID, Phase: phase, Result: NotRun, Reason: reason, Message: msg})
 				return
 			}
@@ -1361,7 +1541,8 @@ func (r *Runner) scenario(ctx context.Context, p string, sc model.Scenario, runI
 			res.Steps = append(res.Steps, StepResult{ID: st.ID, Phase: phase, Result: NotRun, Reason: stop})
 			return
 		}
-		sr := interrupted(r.step(ctx, st, recording(StepResult{ID: st.ID, Phase: phase}, keep), vars, hs))
+		sr := interrupted(r.step(ctx, stepRef(p, sc.ID, phase, i), st, recording(StepResult{ID: st.ID, Phase: phase}, keep), vars, hs))
+		sr.AfterSkippedAct = skippedAct
 		switch {
 		case phase == PhaseSetup && sr.Result != Pass:
 			sr.Result, sr.Reason = Error, ReasonSetupFailed
@@ -1389,14 +1570,38 @@ func (r *Runner) scenario(ctx context.Context, p string, sc model.Scenario, runI
 	}
 	r.cleanup(ctx, p, sc, &res, vars, hs, true, nil)
 	res.Handles = r.closeHandles(ctx, hs)
+	noteFailedCloses(&res)
+	noteTime(&res, sc, vars)
 	r.recordTranscript(&res, sc, setupResults(res.Steps), vars)
 	r.keepLogVars(&res, sc, vars)
+	res.vars = vars
 	return res
+}
+
+func (r *Runner) tableLogVars(p string, sc model.Scenario, runID string, g *tableGroup) expr.Vars {
+	if g != nil && g.vars != nil {
+		return g.vars
+	}
+	vars := r.baseVars(r.runScope(p, runID) + "-" + sc.Case.RunScope)
+	addUUIDs(vars, tableUUIDs(sc))
+	return vars
+}
+
+func stepRef(p, scenario, phase string, i int) model.StepRef {
+	if phase == PhaseVerification {
+		phase = "steps"
+	}
+	return model.StepRef{Spec: p, Scenario: scenario, Phase: phase, Index: i}
 }
 
 func (r *Runner) observes(p, scenario string, i int) bool {
 	in, ok := r.info[model.StepRef{Spec: p, Scenario: scenario, Phase: "steps", Index: i}]
 	return ok && in.Kind == protocol.KindObserve
+}
+
+func (r *Runner) computes(p, scenario string, i int) bool {
+	in, ok := r.info[model.StepRef{Spec: p, Scenario: scenario, Phase: "steps", Index: i}]
+	return ok && in.Kind == protocol.KindCompute
 }
 
 func noteFailure(res *ScenarioResult, sr *StepResult, skippedAct bool) {
@@ -1413,10 +1618,10 @@ func (r *Runner) afterFailure(p, scenario string, i int, st model.Step, vars exp
 	if st.On != "" && hs.open[st.On] == nil {
 		return ReasonEarlierStepFailed, fmt.Sprintf("on %q: the handle isn't open, because an earlier step failed or didn't run", st.On)
 	}
-	return missingSaved(st, vars)
+	return missingSaved(st, vars, r.credentialSource(p, scenario, st))
 }
 
-func missingSaved(st model.Step, vars expr.Vars) (string, string) {
+func missingSaved(st model.Step, vars expr.Vars, cred string) (string, string) {
 	var missing []string
 	for _, v := range []any{st.With, st.Expect, st.ExpectOneOf, st.Retry} {
 		for _, name := range refsIn(v) {
@@ -1425,6 +1630,12 @@ func missingSaved(st model.Step, vars expr.Vars) (string, string) {
 				missing = append(missing, ref)
 			}
 		}
+	}
+	if _, set := vars[cred]; cred != "" && !set {
+		if len(missing) > 0 {
+			return ReasonMissingSavedValue, fmt.Sprintf("%s and the credential of identity %q (${%s}) weren't saved, because an earlier step failed or didn't run", strings.Join(missing, ", "), st.Identity, cred)
+		}
+		return ReasonMissingSavedValue, fmt.Sprintf("the credential of identity %q, saved as ${%s}, wasn't saved, because an earlier step failed or didn't run", st.Identity, cred)
 	}
 	switch len(missing) {
 	case 0:
@@ -1463,45 +1674,69 @@ func notRunScenario(p string, sc model.Scenario, reason string) ScenarioResult {
 	for _, st := range sc.Cleanup {
 		res.Steps = append(res.Steps, StepResult{ID: st.ID, Phase: PhaseCleanup, Result: NotRun, Reason: reason})
 	}
-	if len(sc.Cleanup) > 0 {
+	if sc.Case != nil && sc.Case.Last {
+		for _, st := range sc.Teardown {
+			res.Steps = append(res.Steps, StepResult{ID: st.ID, Phase: PhaseTeardown, Result: NotRun, Reason: reason})
+		}
+	}
+	switch {
+	case len(sc.Cleanup) > 0:
 		res.Cleanup, res.CleanupFailure = NotRun, sc.Cleanup[0].ID
+	case sc.Case != nil && sc.Case.Last && len(sc.Teardown) > 0:
+		res.Cleanup, res.CleanupFailure = NotRun, sc.Teardown[0].ID
 	}
 	return res
 }
 
 func (r *Runner) cleanup(ctx context.Context, p string, sc model.Scenario, res *ScenarioResult, vars expr.Vars, hs *handleSet, earlierPassed bool, shared []StepResult) {
-	if len(sc.Cleanup) == 0 {
+	r.cleanupSteps(ctx, p, sc, res, PhaseCleanup, sc.Cleanup, vars, hs, earlierPassed, shared)
+}
+
+func (r *Runner) cleanupSteps(ctx context.Context, p string, sc model.Scenario, res *ScenarioResult, phase string, steps []model.Step, vars expr.Vars, hs *handleSet, earlierPassed bool, shared []StepResult) {
+	if len(steps) == 0 {
 		return
 	}
 	keep := r.wantsTranscript(sc)
 	clean := earlierPassed
 	passed := map[string]bool{}
+	ran := ranSteps{}
 	for _, sr := range shared {
 		passed[sr.ID] = sr.Result == Pass
+		ran.add(sr)
 	}
 	for _, sr := range res.Steps {
-		if sr.Result != Pass {
+		if sr.Result != Pass && sr.Reason != ReasonCleanupNotNeeded {
 			clean = false
 		}
 		passed[sr.ID] = sr.Result == Pass
+		if sr.Phase != PhaseSetup || len(shared) == 0 {
+			ran.add(sr)
+		}
 	}
-	res.Cleanup = Pass
+	before := res.Cleanup
+	if before == "" {
+		res.Cleanup = Pass
+	}
 	cause := ""
-	for i, st := range sc.Cleanup {
-		sr := StepResult{ID: st.ID, Phase: PhaseCleanup}
-		reason, msg := r.cleanupBlocked(p, sc, i, st, vars, hs, clean)
+	needed := false
+	for i, st := range steps {
+		sr := StepResult{ID: st.ID, Phase: phase}
+		reason, msg := r.cleanupBlocked(p, sc, phase, i, st, vars, hs, clean, ran)
+		notNeeded := ctx.Err() == nil && st.UnlessPassedName() != "" && passed[st.UnlessPassedName()]
+		needed = needed || !notNeeded
 		switch {
 		case ctx.Err() != nil:
 			sr.Result, sr.Reason, sr.Message = NotRun, ReasonAborted, "the run was interrupted, which stops the drivers, so nothing was sent; what the scenario created may remain"
-		case st.UnlessPassedName() != "" && passed[st.UnlessPassedName()]:
+		case notNeeded:
 			sr.Result, sr.Reason, sr.Message = NotRun, ReasonCleanupNotNeeded, fmt.Sprintf("unless_passed %q: that step passed, so this cleanup step wasn't needed and nothing was sent", st.UnlessPassedName())
 			res.Steps = append(res.Steps, sr)
 			continue
 		case reason != "":
 			sr.Result, sr.Reason, sr.Message = NotRun, reason, msg
 		default:
-			sr = interrupted(r.step(ctx, st, recording(sr, keep), vars, hs))
+			sr = interrupted(r.step(ctx, stepRef(p, sc.ID, phase, i), st, recording(sr, keep), vars, hs))
 		}
+		ran.add(sr)
 		if sr.Result != Pass {
 			clean = false
 			if res.CleanupFailure == "" {
@@ -1514,7 +1749,13 @@ func (r *Runner) cleanup(ctx context.Context, p string, sc model.Scenario, res *
 		res.Steps = append(res.Steps, sr)
 	}
 	switch {
-	case res.Result != Pass || res.Cleanup == Pass:
+	case !needed && before == "":
+		res.Cleanup = CleanupNotNeeded
+	case needed && res.Cleanup == CleanupNotNeeded:
+		res.Cleanup = Pass
+	}
+	switch {
+	case res.Result != Pass || res.Cleanup == Pass || res.Cleanup == CleanupNotNeeded:
 	case ctx.Err() != nil:
 		res.Result, res.Reason, res.Cause = Error, ReasonAborted, CauseInterrupted
 	default:
@@ -1522,18 +1763,105 @@ func (r *Runner) cleanup(ctx context.Context, p string, sc model.Scenario, res *
 	}
 }
 
-func (r *Runner) cleanupBlocked(p string, sc model.Scenario, i int, st model.Step, vars expr.Vars, hs *handleSet, clean bool) (string, string) {
+func (r *Runner) cleanupBlocked(p string, sc model.Scenario, phase string, i int, st model.Step, vars expr.Vars, hs *handleSet, clean bool, ran ranSteps) (string, string) {
 	if st.On != "" && hs.open[st.On] == nil {
 		return ReasonHandleNotOpen, fmt.Sprintf("on %q: the handle isn't open, because the step that opens it failed or didn't run, so nothing was sent", st.On)
 	}
-	if reason, msg := missingSaved(st, vars); reason != "" {
+	if reason, msg := missingSaved(st, vars, r.credentialSource(p, sc.ID, st)); reason != "" {
 		return reason, msg + "; nothing was sent"
 	}
-	in, known := r.info[model.StepRef{Spec: p, Scenario: sc.ID, Phase: "cleanup", Index: i}]
-	if !clean && integrity.CleanupNeedsGuard(&sc, i, in, known) {
-		return ReasonCleanupUnguarded, "this step acts destructively on a fixed target, which EXE-09 accepted only because an earlier step guards it; an earlier step (in a table, also one of an earlier row) didn't pass, so the guard isn't proven for this run and nothing was sent"
+	ref := model.StepRef{Spec: p, Scenario: sc.ID, Phase: phase, Index: i}
+	in, known := r.info[ref]
+	if clean || !integrity.CleanupNeedsGuard(&sc, phase, i, in, known) {
+		return "", ""
 	}
-	return "", ""
+	const head = "this step acts destructively on a fixed target, which EXE-09 accepted only because an earlier step guards it"
+	guards := r.guards[ref]
+	if len(guards) == 0 {
+		return ReasonCleanupUnguarded, head + "; an earlier step (in a table, also one of an earlier row) didn't pass, or an earlier row's handle didn't close, so the guard isn't proven for this run and nothing was sent; to send it whatever happens, target ${run.id} or a value saved earlier in the scenario"
+	}
+	var names, failed, notRun []string
+	held := false
+	for _, g := range guards {
+		name := ran.name(sc, g)
+		names = append(names, name)
+		res, known := ran.result(sc, g)
+		switch {
+		case !known:
+			return ReasonCleanupUnguarded, fmt.Sprintf("%s, step %s among them; an earlier step of the table didn't pass, or an earlier row's handle didn't close, so the guard isn't proven for this run and nothing was sent. A guard in an earlier row counts only when every earlier step of the table passed and every earlier row's handles closed; to send it whatever happens, target ${run.id} or a value saved earlier, or waive EXE-09 with the reason it's safe, which weakens the check", head, name)
+		case res == Pass:
+			held = true
+		case res == NotRun:
+			notRun = append(notRun, name)
+		default:
+			failed = append(failed, name)
+		}
+	}
+	if held && len(failed) == 0 {
+		return "", ""
+	}
+	const tail = ". It is sent when one of the steps that guard it passes and none fails; to send it whatever happens, target ${run.id} or a value saved earlier in the scenario, or waive EXE-09 with the reason it's safe, which weakens the check"
+	switch {
+	case len(names) == 1 && len(failed) > 0:
+		return ReasonCleanupUnguarded, fmt.Sprintf("%s; its guard, step %s, didn't pass, so the target may hold data that isn't the test's, and nothing was sent%s", head, names[0], tail)
+	case len(failed) > 0:
+		return ReasonCleanupUnguarded, fmt.Sprintf("%s; of its guards (%s), %s didn't pass, so the target may hold data that isn't the test's, and nothing was sent%s", head, strings.Join(names, ", "), strings.Join(failed, " and "), tail)
+	case len(names) == 1:
+		return ReasonCleanupUnguarded, fmt.Sprintf("%s; its guard, step %s, didn't run, since an earlier step didn't pass, so the target wasn't checked in this run, and nothing was sent%s", head, names[0], tail)
+	}
+	return ReasonCleanupUnguarded, fmt.Sprintf("%s; its guards (%s) didn't run, since an earlier step didn't pass, so the target wasn't checked in this run, and nothing was sent%s", head, strings.Join(notRun, ", "), tail)
+}
+
+type ranKey struct {
+	phase string
+	index int
+}
+
+type ranSteps struct {
+	results map[ranKey]Result
+	ids     map[ranKey]string
+	count   map[string]int
+}
+
+func (rs *ranSteps) add(sr StepResult) {
+	if rs.results == nil {
+		rs.results, rs.ids, rs.count = map[ranKey]Result{}, map[ranKey]string{}, map[string]int{}
+	}
+	phase := stepRef("", "", sr.Phase, 0).Phase
+	k := ranKey{phase, rs.count[phase]}
+	rs.count[phase]++
+	rs.results[k], rs.ids[k] = sr.Result, sr.ID
+}
+
+func (rs ranSteps) result(sc model.Scenario, g model.StepRef) (Result, bool) {
+	if g.Scenario != sc.ID && g.Phase != PhaseSetup {
+		return "", false
+	}
+	res, ok := rs.results[ranKey{g.Phase, g.Index}]
+	if !ok {
+		return NotRun, true
+	}
+	return res, true
+}
+
+func (rs ranSteps) name(sc model.Scenario, g model.StepRef) string {
+	var st []model.Step
+	switch g.Phase {
+	case PhaseSetup:
+		st = sc.Setup
+	case PhaseCleanup:
+		st = sc.Cleanup
+	default:
+		st = sc.Steps
+	}
+	switch {
+	case g.Index >= len(st):
+	case g.Scenario == sc.ID || g.Phase == PhaseSetup:
+		return st[g.Index].ID
+	case sc.Case != nil && sc.Case.Multi || g.Phase == PhaseCleanup && sc.Case != nil:
+		return fmt.Sprintf("%s of row %s", st[g.Index].ID, g.Scenario)
+	}
+	return fmt.Sprintf("%s[%d] of row %s", g.Phase, g.Index, g.Scenario)
 }
 
 var tableRank = map[Result]int{Pass: 0, NotRun: 1, Error: 2, Fail: 3}
@@ -1594,6 +1922,7 @@ func (o *Outcome) summarize() {
 			s.Steps.add(st.Result)
 		}
 	}
+	s.PassesWithHelp = passesWithHelp(o.Scenarios, func(sc ScenarioResult) bool { return sc.Result == Pass })
 }
 
 func (o *Outcome) finish() {

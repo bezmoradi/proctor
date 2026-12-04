@@ -13,7 +13,7 @@ func (r *Report) checkRetry(p, where string, st *model.Step) {
 		return
 	}
 	if hasTime(st) {
-		r.add(Invalid, retryRule, p, "%s: a step can't have both retry and eventually; retry sends an act again while it answers busy, eventually samples a read", where)
+		r.add(Invalid, retryRule, p, "%s: a step can't have both retry and eventually; retry sends an act again while it answers busy, eventually samples a read; remove eventually", where)
 	}
 	if rt.While.Count() == 0 {
 		r.add(Invalid, retryRule, p, "%s: retry.while is required: the expectations of the busy answer to send the act again on, such as equal: { $.status: 429 }", where)
@@ -36,7 +36,7 @@ func (r *Report) checkOneOf(p, where string, st *model.Step) {
 	}
 	for i := range st.ExpectOneOf {
 		if st.ExpectOneOf[i].Count() == 0 {
-			r.add(Invalid, oneOfRule, p, "%s: expect_one_of[%d] states no expectation", where, i)
+			r.add(Invalid, oneOfRule, p, "%s: expect_one_of[%d] states no expectation; give it one, or remove it", where, i)
 		}
 	}
 }

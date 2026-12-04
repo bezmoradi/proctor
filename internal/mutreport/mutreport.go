@@ -113,11 +113,39 @@ type mutantView struct {
 	Message  string
 	KilledBy []string
 	Failed   []string
+	Failures []failureView
 	Errors   []string
 	Duration string
 	Hunks    []Hunk
 	Reason   string
 	Changed  bool
+}
+
+type failureView struct {
+	Scenario string
+	Case     string
+	Step     string
+	Check    string
+	Message  string
+}
+
+func failures(fs []mutate.Failure) []failureView {
+	var out []failureView
+	for _, f := range fs {
+		v := failureView{Scenario: f.Scenario, Case: f.Case, Step: f.Step, Message: f.Message}
+		if v.Message == "" {
+			v.Message = f.Reason
+		}
+		if a := f.Assertion; a != nil {
+			v.Check = strings.TrimSpace(a.Kind + " " + a.Target)
+			if a.Claim != nil {
+				v.Check += fmt.Sprintf(" claim[%d]", *a.Claim)
+			}
+			v.Message = a.Message
+		}
+		out = append(out, v)
+	}
+	return out
 }
 
 type lineView struct {
@@ -416,7 +444,7 @@ func addVerdict(vs []verdictView, v mutate.Verdict) []verdictView {
 func mutantOf(m mutate.Result, anchor string) mutantView {
 	return mutantView{
 		verdictView: verdict(m.Verdict), Anchor: anchor, ID: m.ID, Title: m.Title, Operator: operator(m),
-		Message: m.Message, KilledBy: m.KilledBy, Failed: m.Failed, Errors: m.Errors, Duration: duration(m.DurationMS),
+		Message: m.Message, KilledBy: m.KilledBy, Failed: m.Failed, Failures: failures(m.Failures), Errors: m.Errors, Duration: duration(m.DurationMS),
 	}
 }
 

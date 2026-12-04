@@ -110,9 +110,6 @@ func parseScope(raw any) ([]scopeEntry, error) {
 		case utf8.RuneCountInString(value) > maxScopeValue:
 			bad("%s: value is longer than %d characters", at, maxScopeValue)
 			ok = false
-		case strings.Contains(value, "${"):
-			bad("%s: value %q can't hold ${...}; the scope is fixed in proctor.yaml", at, value)
-			ok = false
 		case strings.Contains(value, "*"):
 			bad("%s: value %q can't hold *; the scope matches exact values only", at, value)
 			ok = false

@@ -80,6 +80,19 @@ func (g *Group) Stop() ([]string, error) {
 	return left, err
 }
 
+func (g *Group) Leave() []string {
+	if g == nil {
+		return nil
+	}
+	defer g.release()
+	if g.dead {
+		return nil
+	}
+	left, _ := g.members()
+	g.dead = true
+	return left
+}
+
 func (g *Group) release() {
 	g.hold.Close()
 	_ = g.holder.Wait()

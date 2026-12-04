@@ -1,6 +1,7 @@
 package model
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -9,7 +10,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/refs"
 	"go.yaml.in/yaml/v3"
+	"proctor/internal/expr"
 )
 
 var HandleName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
@@ -35,8 +38,11 @@ type Config struct {
 	Relations       []Relation              `yaml:"relations"`
 	IdentityCheck   *IdentityCheck          `yaml:"identity_check"`
 	Invariants      []Step                  `yaml:"invariants"`
+	Fixtures        *Fixtures               `yaml:"fixtures"`
 
-	files ProtectedFiles
+	files      ProtectedFiles
+	simFiles   map[string]SimFile
+	protoFiles map[string]map[string]string
 }
 
 const InvariantsPhase = "invariants"
@@ -67,7 +73,7 @@ func (c *Config) IdentityCheckDriver() (string, error) {
 		d, ok := c.Drivers[ic.Driver]
 		switch {
 		case !ok:
-			return "", fmt.Errorf("identity_check.driver %q isn't a driver in proctor.yaml", ic.Driver)
+			return "", fmt.Errorf("identity_check.driver %q isn't a driver in proctor.yaml; name a driver with official: http", ic.Driver)
 		case d.Official != "http":
 			return "", fmt.Errorf("identity_check.driver %q has official %q; the identity check is an http request, so name a driver with official: http", ic.Driver, d.Official)
 		}
@@ -81,7 +87,7 @@ func (c *Config) IdentityCheckDriver() (string, error) {
 	}
 	switch len(found) {
 	case 0:
-		return "", fmt.Errorf("identity_check needs an http driver, and proctor.yaml declares none with official: http")
+		return "", fmt.Errorf("identity_check needs an http driver, and proctor.yaml declares none with official: http; add one for the check to call")
 	case 1:
 		return found[0], nil
 	}
@@ -224,16 +230,24 @@ func (a *AppLogs) MessageKey() string {
 
 type DriverConfig struct {
 	Official   string            `yaml:"official"`
-	Program    string            `yaml:"program"`
-	SHA256     map[string]string `yaml:"sha256"`
+	Command    []string          `yaml:"command"`
+	Image      string            `yaml:"image"`
 	Operations map[string]string `yaml:"operations"`
 	Policy     any               `yaml:"policy"`
 	PolicyFrom string            `yaml:"policy_from"`
 }
 
+func (d DriverConfig) Repository() bool {
+	return d.Command != nil || d.Image != ""
+}
+
+func DriverFolder(root, name string) string {
+	return root + "/drivers/" + name
+}
+
 func (d DriverConfig) Label() string {
-	if d.Program != "" {
-		return "program " + d.Program
+	if d.Repository() {
+		return "a repository driver"
 	}
 	if d.Official == "" {
 		return "official none"
@@ -252,13 +266,15 @@ func (c *Config) PolicyOf(name string) (any, error) {
 	src, ok := c.Drivers[d.PolicyFrom]
 	switch {
 	case d.PolicyFrom == name:
-		return nil, fmt.Errorf("driver %q: policy_from names the driver itself", name)
+		return nil, fmt.Errorf("driver %q: policy_from names the driver itself; name another driver of the same official program, or give this one a policy of its own", name)
 	case !ok:
-		return nil, fmt.Errorf("driver %q: policy_from names %q, which isn't a driver in proctor.yaml", name, d.PolicyFrom)
-	case src.Program == "" && d.Program == "" && src.Official != d.Official:
+		return nil, fmt.Errorf("driver %q: policy_from names %q, which isn't a driver in proctor.yaml; name a driver proctor.yaml configures, or give this one a policy of its own", name, d.PolicyFrom)
+	case !src.Repository() && !d.Repository() && src.Official != d.Official:
 		return nil, fmt.Errorf("driver %q: policy_from names %q, whose official driver is %q, not %q; only drivers of the same official program can share a policy", name, d.PolicyFrom, src.Official, d.Official)
-	case src.Program != d.Program || src.Official != d.Official:
-		return nil, fmt.Errorf("driver %q: policy_from names %q, which runs %s, not %s; only drivers of the same official program or the same program can share a policy", name, d.PolicyFrom, src.Label(), d.Label())
+	case src.Repository() || d.Repository():
+		return nil, fmt.Errorf("driver %q: policy_from names %q, but a repository driver runs its own folder's code, so it can't share a policy; give each its own policy", name, d.PolicyFrom)
+	case src.Official != d.Official:
+		return nil, fmt.Errorf("driver %q: policy_from names %q, which runs %s, not %s; only drivers of the same official program can share a policy", name, d.PolicyFrom, src.Label(), d.Label())
 	case src.PolicyFrom != "":
 		return nil, fmt.Errorf("driver %q: policy_from names %q, which takes its own policy from %q; name the driver that holds the policy", name, d.PolicyFrom, src.PolicyFrom)
 	case d.Policy != nil:
@@ -276,6 +292,7 @@ func (c *Config) PolicyGroup(name string) string {
 
 type IdentityType struct {
 	Type             string   `yaml:"type"`
+	Minted           bool     `yaml:"minted"`
 	Variants         []string `yaml:"variants"`
 	AcceptedVariants []string `yaml:"accepted_variants"`
 }
@@ -331,6 +348,7 @@ type ManifestEntry struct {
 	Path  string `yaml:"path"`
 	Group string `yaml:"group"`
 	Place string `yaml:"place"`
+	Split string `yaml:"split"`
 }
 
 type Spec struct {
@@ -351,19 +369,93 @@ type Scenario struct {
 	Transcript  yaml.Node        `yaml:"transcript,omitempty"`
 	ApprovedLog yaml.Node        `yaml:"approved_log,omitempty"`
 
+	Teardown    []Step     `yaml:"-"`
 	Case        *TableCase `yaml:"-"`
 	Approval    *Approval  `yaml:"-"`
 	LogApproval *Approval  `yaml:"-"`
 }
 
 type LogExpectation struct {
-	Level   string `yaml:"level" json:"level"`
-	Message string `yaml:"message" json:"message"`
-	Count   *int   `yaml:"count,omitempty" json:"count,omitempty"`
+	Level   string     `yaml:"level" json:"level"`
+	Message LogMessage `yaml:"message" json:"message"`
+	Count   *int       `yaml:"count,omitempty" json:"count,omitempty"`
 }
 
 func (e LogExpectation) Key() string {
-	return strings.ToUpper(e.Level) + "\x00" + e.Message
+	if e.Message.Fields != nil {
+		return strings.ToUpper(e.Level) + "\x00\x01" + e.Message.String()
+	}
+	return strings.ToUpper(e.Level) + "\x00" + e.Message.Text
+}
+
+type LogMessage struct {
+	Text   string
+	Fields map[string]any
+}
+
+func (m *LogMessage) UnmarshalYAML(n *yaml.Node) error {
+	switch n.Kind {
+	case yaml.ScalarNode:
+		*m = LogMessage{}
+		if n.ShortTag() != "!!null" {
+			m.Text = n.Value
+		}
+		return nil
+	case yaml.MappingNode:
+	default:
+		return &yaml.TypeError{Errors: []string{fmt.Sprintf("line %d: message is the log line's message as text, or a mapping of keys its message object holds, not %s", n.Line, nodeKind(n))}}
+	}
+	var raw map[string]any
+	if err := n.Decode(&raw); err != nil {
+		return err
+	}
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return &yaml.TypeError{Errors: []string{fmt.Sprintf("line %d: message holds a value that isn't JSON, such as a key that isn't text", n.Line)}}
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	fields := map[string]any{}
+	if err := dec.Decode(&fields); err != nil {
+		return err
+	}
+	*m = LogMessage{Fields: fields}
+	return nil
+}
+
+func (m LogMessage) Empty() bool { return m.Fields == nil && m.Text == "" }
+
+func (m LogMessage) Value() any {
+	if m.Fields != nil {
+		return m.Fields
+	}
+	return m.Text
+}
+
+func (m LogMessage) String() string {
+	if m.Fields == nil {
+		return m.Text
+	}
+	b, err := json.Marshal(m.Fields)
+	if err != nil {
+		return fmt.Sprint(m.Fields)
+	}
+	return string(b)
+}
+
+func (m LogMessage) MarshalJSON() ([]byte, error) { return json.Marshal(m.Value()) }
+
+func (m LogMessage) Holds(message any) bool {
+	obj, ok := message.(map[string]any)
+	if m.Fields == nil || !ok {
+		return false
+	}
+	for k, want := range m.Fields {
+		if got, ok := obj[k]; !ok || !expr.Equal(want, got) {
+			return false
+		}
+	}
+	return true
 }
 
 type Step struct {
@@ -385,7 +477,29 @@ type Step struct {
 	UnlessPassed yaml.Node           `yaml:"unless_passed,omitempty"`
 	Retry        *Retry              `yaml:"retry,omitempty"`
 	ExpectOneOf  []Expect            `yaml:"expect_one_of,omitempty"`
+	Wait         string              `yaml:"wait,omitempty"`
+	Repeat       *Repeat             `yaml:"repeat,omitempty"`
 }
+
+type Repeat struct {
+	Times int    `yaml:"times" json:"times"`
+	Every string `yaml:"every" json:"every,omitempty"`
+	Check string `yaml:"check" json:"check,omitempty"`
+}
+
+const (
+	RepeatCheckEach = "each"
+	RepeatCheckLast = "last"
+)
+
+func (r *Repeat) CheckName() string {
+	if r == nil || r.Check == "" {
+		return RepeatCheckEach
+	}
+	return r.Check
+}
+
+func (r *Repeat) LastOnly() bool { return r != nil && r.Check == RepeatCheckLast }
 
 type Retry struct {
 	While  *Expect `yaml:"while" json:"while"`
@@ -447,31 +561,73 @@ type Expect struct {
 	Matches   map[string]any                    `yaml:"matches" json:"matches,omitempty"`
 	Excludes  map[string]any                    `yaml:"excludes" json:"excludes,omitempty"`
 	Differs   map[string]any                    `yaml:"differs" json:"differs,omitempty"`
+	AtLeast   map[string]any                    `yaml:"at_least" json:"at_least,omitempty"`
+	AtMost    map[string]any                    `yaml:"at_most" json:"at_most,omitempty"`
 }
 
 const MaxPatternBytes = 1 << 10
 
+func QuoteRef(value string) string { return "(?:" + regexp.QuoteMeta(value) + ")" }
+
 func MatchPattern(pattern string) (*regexp.Regexp, error) {
-	switch {
-	case len(pattern) > MaxPatternBytes:
-		return nil, fmt.Errorf("the pattern is %d bytes, longer than %d", len(pattern), MaxPatternBytes)
-	case strings.Contains(pattern, "${"):
-		return nil, fmt.Errorf("pattern %q holds ${...}, which matches doesn't expand; write the pattern itself", pattern)
+	if len(pattern) > MaxPatternBytes {
+		return nil, fmt.Errorf("the pattern is %d bytes, longer than %d; shorten it", len(pattern), MaxPatternBytes)
 	}
-	if _, err := regexp.Compile(pattern); err != nil {
-		return nil, fmt.Errorf("pattern %q isn't a valid RE2 regular expression: %v", pattern, err)
+	return compilePattern(fmt.Sprintf("%q", pattern), refs.Resolve(pattern, func(string) (string, bool) { return QuoteRef("x"), true }))
+}
+
+const (
+	LengthAtLeast = "at_least"
+	LengthAtMost  = "at_most"
+)
+
+func CompilePattern(written, source string) (*regexp.Regexp, error) {
+	shown := fmt.Sprintf("%q", written)
+	if source != written {
+		shown = fmt.Sprintf("%q, with its references replaced (%q),", written, source)
 	}
-	re, err := regexp.Compile(`\A(?:` + pattern + `)\z`)
+	return compilePattern(shown, source)
+}
+
+func compilePattern(shown, source string) (*regexp.Regexp, error) {
+	if _, err := regexp.Compile(source); err != nil {
+		return nil, fmt.Errorf("pattern %s isn't a valid RE2 regular expression: %v; correct it, without lookarounds or backreferences, which RE2 doesn't have", shown, err)
+	}
+	re, err := regexp.Compile(`\A(?:` + source + `)\z`)
 	if err != nil {
-		return nil, fmt.Errorf("pattern %q: %v", pattern, err)
+		return nil, fmt.Errorf("pattern %s: %v", shown, err)
 	}
 	if re.MatchString("") {
-		return nil, fmt.Errorf("pattern %q matches empty text, so it would pass an empty value; require at least one character (for example + instead of *)", pattern)
+		return nil, fmt.Errorf("pattern %s matches empty text, so it would pass an empty value; require at least one character (for example + instead of *)", shown)
 	}
 	return re, nil
 }
 
-func ExcludedTexts(v any) ([]string, bool, bool) {
+const (
+	ContainsEach = "each"
+	ContainsSome = "some"
+)
+
+func ContainsTexts(v any) ([]string, bool, string, bool) {
+	m, isMap := v.(map[string]any)
+	if !isMap {
+		texts, multi, ok := TextList(v)
+		return texts, multi, "", ok
+	}
+	if len(m) != 1 {
+		return nil, false, "", false
+	}
+	for k, x := range m {
+		if k != ContainsEach && k != ContainsSome {
+			return nil, false, "", false
+		}
+		texts, multi, ok := TextList(x)
+		return texts, multi, k, ok
+	}
+	return nil, false, "", false
+}
+
+func TextList(v any) ([]string, bool, bool) {
 	switch x := v.(type) {
 	case string:
 		return []string{x}, false, true
@@ -519,9 +675,12 @@ func (c *CountMatch) UnmarshalYAML(n *yaml.Node) error {
 }
 
 type Claims[T any] struct {
-	List  []T  `yaml:"-" json:"-"`
-	Multi bool `yaml:"-" json:"-"`
+	List  []T    `yaml:"-" json:"-"`
+	Multi bool   `yaml:"-" json:"-"`
+	Bare  []bool `yaml:"-" json:"-"`
 }
+
+const ElementKey = "$"
 
 func (c Claims[T]) All() []T {
 	if !c.Multi && len(c.List) == 0 {
@@ -529,6 +688,10 @@ func (c Claims[T]) All() []T {
 		return []T{zero}
 	}
 	return c.List
+}
+
+func (c Claims[T]) IsBare(i int) bool {
+	return i < len(c.Bare) && c.Bare[i]
 }
 
 func (c *Claims[T]) UnmarshalYAML(n *yaml.Node) error {
@@ -542,20 +705,48 @@ func (c *Claims[T]) UnmarshalYAML(n *yaml.Node) error {
 		return nil
 	case yaml.SequenceNode:
 		list := make([]T, 0, len(n.Content))
-		for _, item := range n.Content {
-			if item.Kind != yaml.MappingNode {
-				return &yaml.TypeError{Errors: []string{fmt.Sprintf("line %d: each claim in the list must be a mapping, got %s", item.Line, nodeKind(item))}}
-			}
+		var bare []bool
+		for i, item := range n.Content {
 			var one T
-			if err := item.Decode(&one); err != nil {
+			if item.Kind != yaml.MappingNode {
+				ok, err := bareClaim(item, &one)
+				if err != nil {
+					return err
+				}
+				if !ok {
+					return &yaml.TypeError{Errors: []string{fmt.Sprintf("line %d: each claim in the list must be a mapping, got %s", item.Line, nodeKind(item))}}
+				}
+				if bare == nil {
+					bare = make([]bool, len(n.Content))
+				}
+				bare[i] = true
+			} else if err := item.Decode(&one); err != nil {
 				return err
 			}
 			list = append(list, one)
 		}
-		c.List, c.Multi = list, true
+		c.List, c.Multi, c.Bare = list, true, bare
 		return nil
 	}
+	var one T
+	if ok, err := bareClaim(n, &one); ok || err != nil {
+		c.List, c.Multi, c.Bare = []T{one}, false, []bool{true}
+		return err
+	}
 	return &yaml.TypeError{Errors: []string{fmt.Sprintf("line %d: expected a mapping (one claim) or a list of mappings (several claims), got %s", n.Line, nodeKind(n))}}
+}
+
+func bareClaim[T any](n *yaml.Node, one *T) (bool, error) {
+	m, isClaim := any(one).(*map[string]any)
+	if !isClaim {
+		return false, nil
+	}
+	var v any
+	if err := n.Decode(&v); err != nil {
+		return true, err
+	}
+	*m = map[string]any{ElementKey: v}
+	return true, nil
 }
 
 func (c Claims[T]) MarshalJSON() ([]byte, error) {
@@ -587,9 +778,16 @@ func (e *Expect) Count() int {
 	if e == nil {
 		return 0
 	}
-	n := len(e.Equal) + len(e.Present) + len(e.Absent) + len(e.Keys) + len(e.Length) + len(e.Unordered) + len(e.Contains) + len(e.Matches) + len(e.Differs)
+	n := len(e.Equal) + len(e.Present) + len(e.Absent) + len(e.Keys) + len(e.Length) + len(e.Unordered) + len(e.Matches) + len(e.Differs) + len(e.AtLeast) + len(e.AtMost)
+	for _, v := range e.Contains {
+		if texts, _, _, ok := ContainsTexts(v); ok {
+			n += len(texts)
+		} else {
+			n++
+		}
+	}
 	for _, v := range e.Excludes {
-		if texts, _, ok := ExcludedTexts(v); ok {
+		if texts, _, ok := TextList(v); ok {
 			n += len(texts)
 		} else {
 			n++
@@ -620,14 +818,19 @@ type StepInfo struct {
 	OutsideApp               bool
 	OpensHandle, UsesHandle  bool
 	HandleOptional           bool
+	StartsSource             bool
+	Accumulates              bool
 	Targets, Shows           []string
 	ExactTargets             []string
 	Refs                     []string
 	Data                     []string
 	Problems                 []Problem
 	Uses                     []string
+	Features                 []string
 	ShowsEntries             map[string]string
 	Files                    map[string]FileRef
+	Timeout                  time.Duration
+	TimeoutFrom              string
 }
 
 type PolicyEntry struct {

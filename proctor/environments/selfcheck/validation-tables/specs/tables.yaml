@@ -72,14 +72,14 @@ tables:
     rows:
       - [t07, hello]
   - id: B-T08
-    name: puts a row in cleanup
+    name: puts a row in teardown
     do: cli.run
     with: { command: say, args: ["${row.word}"] }
     expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.word}\n" } }
     columns: [case, word]
     rows:
       - [t08, hello]
-    cleanup:
+    teardown:
       - id: stamp
         do: cli.run
         with: { command: stamp, args: ["${row.word}"] }

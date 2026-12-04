@@ -5,15 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"regexp"
-	"sort"
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
-
-var refRE = regexp.MustCompile(`\$\{([^}]*)\}`)
 
 var operations = []protocol.Operation{
 	{
@@ -120,39 +117,11 @@ func (f *fake) Validate(ctx context.Context, p protocol.ValidateParams) (protoco
 	if !ok {
 		return protocol.ValidateResult{Kind: protocol.KindObserve, Problems: []protocol.Problem{{Rule: "FAKE-01", Message: fmt.Sprintf("unknown operation %q", p.Op), Path: "$.do"}}}, nil
 	}
-	r := protocol.ValidateResult{Kind: o.Kind, Refs: refs(p.Args)}
+	r := protocol.ValidateResult{Kind: o.Kind, Refs: refs.NamesIn(p.Args)}
 	for _, msg := range schema.Check(o.ArgsSchema, p.Args, schema.AllowRefs) {
 		r.Problems = append(r.Problems, protocol.Problem{Rule: "FAKE-02", Message: msg})
 	}
 	return r, nil
-}
-
-func refs(v any) []string {
-	seen := map[string]bool{}
-	var walk func(any)
-	walk = func(v any) {
-		switch x := v.(type) {
-		case string:
-			for _, m := range refRE.FindAllStringSubmatch(x, -1) {
-				seen[m[1]] = true
-			}
-		case map[string]any:
-			for _, e := range x {
-				walk(e)
-			}
-		case []any:
-			for _, e := range x {
-				walk(e)
-			}
-		}
-	}
-	walk(v)
-	out := make([]string, 0, len(seen))
-	for k := range seen {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 func (f *fake) Prove(ctx context.Context) (protocol.ProveResult, error) {

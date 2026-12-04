@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	Version    = 1
+	Version    = 2
 	JSONRPC    = "2.0"
 	MaxMessage = 16 << 20
 )
@@ -60,6 +60,7 @@ const (
 	KindAct     = "act"
 	KindObserve = "observe"
 	KindByArgs  = "by_args"
+	KindCompute = "compute"
 )
 
 const (
@@ -126,6 +127,20 @@ func Lastingf(cause, format string, args ...any) *Error {
 	return e
 }
 
+const versionRefusal = "the core speaks protocol %d; this driver speaks protocol %d"
+
+func RefusedVersion(err error) (int, bool) {
+	var e *Error
+	if !errors.As(err, &e) || e.Code != CodeInvalidParams {
+		return 0, false
+	}
+	var core, driver int
+	if n, _ := fmt.Sscanf(e.Message, versionRefusal, &core, &driver); n != 2 {
+		return 0, false
+	}
+	return driver, true
+}
+
 type HelloParams struct {
 	Protocol    int    `json:"protocol"`
 	CoreVersion string `json:"core_version"`
@@ -148,6 +163,7 @@ type Operation struct {
 	OpensHandle    bool              `json:"opens_handle"`
 	UsesHandle     bool              `json:"uses_handle"`
 	HandleOptional bool              `json:"handle_optional,omitempty"`
+	StartsSource   bool              `json:"starts_source,omitempty"`
 	Credential     string            `json:"credential"`
 	Escape         map[string]string `json:"escape,omitempty"`
 	Redact         []string          `json:"redact,omitempty"`
@@ -155,6 +171,7 @@ type Operation struct {
 	Files          []string          `json:"files,omitempty"`
 	Accumulates    bool              `json:"accumulates,omitempty"`
 	Scan           []string          `json:"scan,omitempty"`
+	SecretArgs     []string          `json:"secret_args,omitempty"`
 }
 
 type FileInfo struct {
@@ -219,6 +236,8 @@ type ValidateResult struct {
 	ExactTargets  []string          `json:"exact_targets,omitempty"`
 	Uses          []string          `json:"uses,omitempty"`
 	ShowsEntries  map[string]string `json:"shows_entries,omitempty"`
+	TimeoutMS     int64             `json:"timeout_ms,omitempty"`
+	TimeoutFrom   string            `json:"timeout_from,omitempty"`
 }
 
 type Problem struct {

@@ -37,14 +37,17 @@ type ScenarioChange struct {
 }
 
 type Weakening struct {
-	Scenario       string `json:"scenario"`
-	Step           string `json:"step,omitempty"`
-	Driver         string `json:"driver,omitempty"`
-	Mutant         string `json:"mutant,omitempty"`
-	Coverage       string `json:"coverage,omitempty"`
-	Kind           string `json:"kind"`
-	Detail         string `json:"detail"`
-	AssertionsLost int    `json:"assertions_lost"`
+	Scenario       string   `json:"scenario"`
+	Step           string   `json:"step,omitempty"`
+	Driver         string   `json:"driver,omitempty"`
+	Mutant         string   `json:"mutant,omitempty"`
+	Coverage       string   `json:"coverage,omitempty"`
+	File           string   `json:"file,omitempty"`
+	Route          string   `json:"route,omitempty"`
+	Kind           string   `json:"kind"`
+	Detail         string   `json:"detail"`
+	Changes        []string `json:"changes,omitempty"`
+	AssertionsLost int      `json:"assertions_lost"`
 }
 
 type DriverChange struct {
@@ -81,8 +84,11 @@ type Result struct {
 	Expectations []ExpectationChange `json:"expectation_changes"`
 	Moves        []AssertionMove     `json:"assertion_moves"`
 	Added        []AddedStep         `json:"added_steps,omitempty"`
+	Information  []Information       `json:"information,omitempty"`
 
 	Unparsed []string `json:"unparsed,omitempty"`
+
+	routeFiles map[string]bool
 }
 
 type AddedStep struct {
@@ -115,33 +121,38 @@ func BaseForTestMerge(repo *gitrepo.Repo, merge, prHead string) (string, error) 
 		return "", err
 	}
 	if len(parents) != 2 {
-		return "", fmt.Errorf("commit %s has %d parents; a test merge has exactly 2", m, len(parents))
+		return "", fmt.Errorf("commit %s has %d parents; a test merge has exactly 2, so check out GitHub's test merge of the pull request, with fetch-depth: 2", m, len(parents))
 	}
 	if parents[1] != h {
-		return "", fmt.Errorf("second parent of %s is %s, not the pull request head %s", m, parents[1], h)
+		return "", fmt.Errorf("second parent of %s is %s, not the pull request head %s; give --pr-head the head of the pull request whose test merge is checked out", m, parents[1], h)
 	}
 	return repo.ResolveCommit(parents[0])
 }
 
 func CheckMergeBase(repo *gitrepo.Repo, base, head string) error {
+	_, err := MergeBase(repo, base, head)
+	return err
+}
+
+func MergeBase(repo *gitrepo.Repo, base, head string) (string, error) {
 	b, err := repo.ResolveCommit(base)
 	if err != nil {
-		return err
+		return "", err
 	}
 	h, err := repo.ResolveCommit(head)
 	if err != nil {
-		return err
+		return "", err
 	}
 	bases, err := repo.MergeBases(b, h)
 	switch {
 	case err != nil:
-		return err
+		return "", err
 	case len(bases) == 0:
-		return fmt.Errorf("base %s and head %s have no merge base (unrelated histories, or a shallow clone without their common history), so the base can't be confirmed", b, h)
+		return "", fmt.Errorf("base %s and head %s have no merge base (unrelated histories, or a shallow clone without their common history), so the base can't be confirmed; check out with fetch-depth: 0, or give a base the head shares history with", b, h)
 	case len(bases) > 1:
-		return fmt.Errorf("base %s and head %s have %d merge bases (%s), so the base for change detection isn't unique; merge the base branch into the head, or test GitHub's test merge with --pr-head", b, h, len(bases), strings.Join(bases, ", "))
+		return "", fmt.Errorf("base %s and head %s have %d merge bases (%s), so the base for change detection isn't unique; merge the base branch into the head, or test GitHub's test merge with --pr-head", b, h, len(bases), strings.Join(bases, ", "))
 	}
-	return nil
+	return bases[0], nil
 }
 
 func Compute(repo Source, base, head, configPath string) (*Result, error) {
@@ -170,10 +181,12 @@ func Compute(repo Source, base, head, configPath string) (*Result, error) {
 
 	res := &Result{Base: b, Head: h}
 	var removed, added []FileChange
+	var protected []string
 	for _, p := range union(bt, ht) {
 		if !integrity.Protected(p, root, extra) {
 			continue
 		}
+		protected = append(protected, p)
 		be, inBase := bt[p]
 		he, inHead := ht[p]
 		switch {
@@ -223,10 +236,11 @@ func Compute(repo Source, base, head, configPath string) (*Result, error) {
 	}
 	switch {
 	case bc != nil && hc != nil:
-		ws, ds := compareDrivers(bc, hc)
+		ws, ds := compareDrivers(bc, hc, bt, ht, root)
 		res.Weakenings = append(res.Weakenings, ws...)
 		res.Drivers = append(res.Drivers, ds...)
 		res.Weakenings = append(res.Weakenings, compareConfig(bc, hc)...)
+		res.Weakenings = append(res.Weakenings, compareMinted(bc, hc)...)
 		iw, ic := compareIdentityCheck(bc, hc)
 		res.Weakenings = append(res.Weakenings, iw...)
 		res.Drivers = append(res.Drivers, ic...)
@@ -245,6 +259,9 @@ func Compute(repo Source, base, head, configPath string) (*Result, error) {
 		iw2, ie := compareInvariants(bc, hc)
 		res.Weakenings = append(res.Weakenings, iw2...)
 		res.Expectations = append(res.Expectations, ie...)
+		fw, fe := compareFixtures(bc, hc)
+		res.Weakenings = append(res.Weakenings, fw...)
+		res.Expectations = append(res.Expectations, fe...)
 		bm, err := readManifest(repo, bt, bc, configPath)
 		if err != nil {
 			return nil, err
@@ -257,7 +274,7 @@ func Compute(repo Source, base, head, configPath string) (*Result, error) {
 		res.Weakenings = append(res.Weakenings, pw...)
 		res.Expectations = append(res.Expectations, pe...)
 	case hc != nil && !bFound:
-		ws, ds := compareDrivers(&model.Config{}, hc)
+		ws, ds := compareDrivers(&model.Config{}, hc, bt, ht, root)
 		res.Weakenings = append(res.Weakenings, ws...)
 		res.Drivers = append(res.Drivers, ds...)
 		res.Weakenings = append(res.Weakenings, compareRelations(&model.Config{}, hc)...)
@@ -282,6 +299,8 @@ func Compute(repo Source, base, head, configPath string) (*Result, error) {
 	transcriptTables := map[string]bool{}
 	logOptTables := map[string]bool{}
 	addedTables := map[string]bool{}
+	seenWeakening := map[string]bool{}
+	seenChange := map[ExpectationChange]bool{}
 	for _, c := range res.Scenarios {
 		b, h := bs[c.ID].typed, hs[c.ID].typed
 		if c.Change == "modified" || c.Modified {
@@ -294,10 +313,10 @@ func Compute(repo Source, base, head, configPath string) (*Result, error) {
 				key := hs[c.ID].file + "\x00" + h.Case.Key
 				if !logTables[key] {
 					logTables[key] = true
-					res.Weakenings = append(res.Weakenings, compareExpectLogs("table "+h.Case.Label(), b.ExpectLogs, h.ExpectLogs)...)
+					res.Weakenings = append(res.Weakenings, compareExpectLogs("table "+h.Case.Label(), b.ExpectLogs, h.ExpectLogs, failingLevels(bc), failingLevels(hc))...)
 				}
 			default:
-				res.Weakenings = append(res.Weakenings, compareExpectLogs(c.ID, b.ExpectLogs, h.ExpectLogs)...)
+				res.Weakenings = append(res.Weakenings, compareExpectLogs(c.ID, b.ExpectLogs, h.ExpectLogs, failingLevels(bc), failingLevels(hc))...)
 			}
 		}
 		switch {
@@ -313,14 +332,26 @@ func Compute(repo Source, base, head, configPath string) (*Result, error) {
 			res.Weakenings = append(res.Weakenings, addedRowWaivers(c.ID, h)...)
 			res.Added = append(res.Added, addedRowSteps(c.ID, h, bs, addedTables)...)
 		case c.Change == "added" && h != nil:
-			for _, st := range append(append(append([]model.Step(nil), h.Setup...), h.Steps...), h.Cleanup...) {
+			for _, st := range append(append(append(append([]model.Step(nil), h.Setup...), h.Steps...), h.Cleanup...), h.Teardown...) {
 				res.Weakenings = append(res.Weakenings, addedStepWaivers(c.ID, st, "the scenario is added")...)
 			}
 			res.Added = append(res.Added, addedSteps(c.ID, h, nil, addedTables)...)
 		case (c.Change == "modified" || c.Modified) && b != nil && h != nil:
 			w, e, m := compareSteps(c.ID, b, h)
-			res.Weakenings = append(res.Weakenings, w...)
-			res.Expectations = append(res.Expectations, e...)
+			w = append(w, compareCredentialSources(c.ID, b, h, bc, hc)...)
+			w = append(w, compareConditions(c.ID, b, h, bc, hc)...)
+			for _, x := range w {
+				if key := canonical(x); !seenWeakening[key] {
+					seenWeakening[key] = true
+					res.Weakenings = append(res.Weakenings, x)
+				}
+			}
+			for _, x := range e {
+				if !seenChange[x] {
+					seenChange[x] = true
+					res.Expectations = append(res.Expectations, x)
+				}
+			}
 			res.Moves = append(res.Moves, m...)
 			res.Added = append(res.Added, addedSteps(c.ID, h, b, addedTables)...)
 		case c.Change == "modified" || c.Modified:
@@ -328,6 +359,18 @@ func Compute(repo Source, base, head, configPath string) (*Result, error) {
 				Detail: "the scenario changed but one side doesn't decode as a specification; read the file diff"})
 		}
 	}
+	info, err := uncaughtScenarios(repo, ht, hc, configPath, res.Scenarios, hs)
+	if err != nil {
+		return nil, err
+	}
+	res.Information = info
+	simWs, simEs, routeFiles, err := compareSimRoutes(repo, root, bt, ht, protected, bs, hs, bc, hc)
+	if err != nil {
+		return nil, err
+	}
+	res.Weakenings = append(res.Weakenings, simWs...)
+	res.routeFiles = routeFiles
+	res.Expectations = append(res.Expectations, simEs...)
 	files, err := bodyFileChanges(bodyFileSide{repo: repo, tree: bt, cfg: bc, root: root}, bodyFileSide{repo: repo, tree: ht, cfg: hc, root: root}, bs, hs)
 	if err != nil {
 		return nil, err
@@ -338,6 +381,9 @@ func Compute(repo Source, base, head, configPath string) (*Result, error) {
 		return nil, err
 	}
 	res.Expectations = append(res.Expectations, approved...)
+	if err := compareTampering(repo, configPath, protected, bFound, tamperSide{tree: bt, cfg: bc, scenario: bs}, tamperSide{tree: ht, cfg: hc, scenario: hs}, res); err != nil {
+		return nil, err
+	}
 	return res, nil
 }
 
@@ -511,7 +557,7 @@ func readConfig(repo Source, tree map[string]gitrepo.Entry, configPath string) (
 	return &cfg, true, nil
 }
 
-func compareDrivers(b, h *model.Config) ([]Weakening, []DriverChange) {
+func compareDrivers(b, h *model.Config, bt, ht map[string]gitrepo.Entry, root string) ([]Weakening, []DriverChange) {
 	var out []Weakening
 	var added []DriverChange
 	for _, name := range sortedKeys(b.Drivers) {
@@ -521,15 +567,15 @@ func compareDrivers(b, h *model.Config) ([]Weakening, []DriverChange) {
 		}
 		bd := b.Drivers[name]
 		switch {
-		case bd.Program == "" && hd.Program == "" && bd.Official != hd.Official:
+		case !bd.Repository() && !hd.Repository() && bd.Official != hd.Official:
 			out = append(out, Weakening{Driver: name, Kind: "driver_origin_changed",
 				Detail: fmt.Sprintf("official %s became official %s; every step that names %s now runs another program",
 					orNone(bd.Official), orNone(hd.Official), name)})
-		case bd.Program != hd.Program || bd.Official != hd.Official:
+		case bd.Repository() != hd.Repository() || bd.Official != hd.Official:
 			out = append(out, Weakening{Driver: name, Kind: "driver_origin_changed",
-				Detail: fmt.Sprintf("%s became %s; every step that names %s now runs another program", bd.Label(), hd.Label(), name)})
-		case hd.Program != "":
-			ws, ds := compareProgram(name, bd, hd)
+				Detail: fmt.Sprintf("%s became %s; every step that names %s now runs another program", originLabel(bd), originLabel(hd), name)})
+		case hd.Repository():
+			ws, ds := compareRepository(name, bd, hd, bt, ht, model.DriverFolder(root, name))
 			out = append(out, ws...)
 			added = append(added, ds...)
 		}
@@ -539,8 +585,7 @@ func compareDrivers(b, h *model.Config) ([]Weakening, []DriverChange) {
 			if hd.PolicyFrom != "" {
 				group = fmt.Sprintf("its steps now share state checks with driver %s's", hd.PolicyFrom)
 			}
-			out = append(out, Weakening{Driver: name, Kind: "driver_policy_changed",
-				Detail: fmt.Sprintf("policy_from %s became %s, so its policy %s became %s, and %s; judge whether the driver may now touch more", orNone(bd.PolicyFrom), orNone(hd.PolicyFrom), canonical(bp), canonical(hp), group)})
+			out = append(out, policyChanged(name, fmt.Sprintf("policy_from %s became %s, and %s", orNone(bd.PolicyFrom), orNone(hd.PolicyFrom), group), bp, hp))
 			continue
 		}
 		if hd.PolicyFrom != "" {
@@ -549,7 +594,52 @@ func compareDrivers(b, h *model.Config) ([]Weakening, []DriverChange) {
 		if canonical(bp) == canonical(hp) {
 			continue
 		}
-		if gained, declared, ok := httpPolicyGained(name, bd.Official, hd.Official, bp, hp); ok {
+		nb, nh := bp, hp
+		if bound, boundChanges, wasRest, nowRest, ok := simFileBound(name, bd.Official, hd.Official, nb, nh); ok {
+			out = append(out, bound...)
+			added = append(added, boundChanges...)
+			if canonical(wasRest) == canonical(nowRest) {
+				continue
+			}
+			nb, nh = wasRest, nowRest
+		}
+		if allowed, wasRest, nowRest, ok := simTargetAllowed(name, bd.Official, hd.Official, nb, nh); ok {
+			out = append(out, allowed...)
+			if canonical(wasRest) == canonical(nowRest) {
+				continue
+			}
+			nb, nh = wasRest, nowRest
+		}
+		if opened, wasRest, nowRest, ok := networkAllowed(name, bd.Official, hd.Official, nb, nh); ok {
+			out = append(out, opened...)
+			if canonical(wasRest) == canonical(nowRest) {
+				continue
+			}
+			nb, nh = wasRest, nowRest
+		}
+		if started, wasRest, nowRest, ok := startAllowed(name, bd.Official, hd.Official, nb, nh); ok {
+			out = append(out, started...)
+			if canonical(wasRest) == canonical(nowRest) {
+				continue
+			}
+			nb, nh = wasRest, nowRest
+		}
+		if widened, narrowed, wasRest, nowRest, ok := scopeChanged(name, bd.Official, hd.Official, nb, nh); ok {
+			out = append(out, widened...)
+			added = append(added, narrowed...)
+			if canonical(wasRest) == canonical(nowRest) {
+				continue
+			}
+			nb, nh = wasRest, nowRest
+		}
+		if longer, wasRest, nowRest, ok := timeoutsLonger(name, bd.Official, hd.Official, nb, nh); ok {
+			out = append(out, longer...)
+			if canonical(wasRest) == canonical(nowRest) {
+				continue
+			}
+			nb, nh = wasRest, nowRest
+		}
+		if gained, declared, ok := httpPolicyGained(name, bd.Official, hd.Official, nb, nh); ok {
 			out = append(out, gained...)
 			added = append(added, declared...)
 			continue
@@ -558,8 +648,7 @@ func compareDrivers(b, h *model.Config) ([]Weakening, []DriverChange) {
 			out = append(out, changed...)
 			continue
 		}
-		out = append(out, Weakening{Driver: name, Kind: "driver_policy_changed",
-			Detail: fmt.Sprintf("policy %s became %s; judge whether the driver may now touch more", canonical(bp), canonical(hp))})
+		out = append(out, policyChanged(name, "", nb, nh))
 	}
 	for _, name := range sortedKeys(h.Drivers) {
 		if _, inBase := b.Drivers[name]; inBase {
@@ -572,12 +661,14 @@ func compareDrivers(b, h *model.Config) ([]Weakening, []DriverChange) {
 			from = fmt.Sprintf(" (policy_from %s, so it shares state checks with it)", hd.PolicyFrom)
 		}
 		origin := "official " + orNone(hd.Official)
-		if hd.Program != "" {
-			origin = fmt.Sprintf("program %s pinned %s, operations %s,", hd.Program, canonical(hd.SHA256), canonical(hd.Operations))
+		if hd.Repository() {
+			origin = fmt.Sprintf("repository driver in %s/ with command %s, image %s, operations %s,", model.DriverFolder(root, name), canonical(hd.Command), orNone(hd.Image), canonical(hd.Operations))
 		}
 		added = append(added, DriverChange{Driver: name, Kind: "driver_added",
 			Detail: fmt.Sprintf("%s with policy %s%s; its steps may touch what this policy allows", origin, canonical(hp), from)})
-		if gained, declared, ok := httpPolicyGained(name, officialHTTP, hd.Official, nil, hp); ok {
+		out = append(out, addedSimTarget(name, hd, hp)...)
+		_, hpRest, _ := stripKey(hp, model.SimTargetKey)
+		if gained, declared, ok := httpPolicyGained(name, officialHTTP, hd.Official, nil, hpRest); ok {
 			out = append(out, gained...)
 			added = append(added, declared...)
 		}
@@ -585,24 +676,31 @@ func compareDrivers(b, h *model.Config) ([]Weakening, []DriverChange) {
 	return out, added
 }
 
-func compareProgram(name string, b, h model.DriverConfig) ([]Weakening, []DriverChange) {
+func originLabel(d model.DriverConfig) string {
+	if d.Repository() {
+		return "a repository driver"
+	}
+	return "official " + orNone(d.Official)
+}
+
+func compareRepository(name string, b, h model.DriverConfig, bt, ht map[string]gitrepo.Entry, folder string) ([]Weakening, []DriverChange) {
 	var out []Weakening
 	var changes []DriverChange
-	source := path.Dir(h.Program)
-	if path.Base(source) == "bin" {
-		source = path.Dir(source)
+	if changed := folderFiles(bt, ht, folder+"/"); len(changed) > 0 {
+		out = append(out, Weakening{Driver: name, Kind: "driver_source_changed",
+			Detail: fmt.Sprintf("%s/ changed (%s): every step that names %s runs other code once this merges; review the change as you would the application's", folder, strings.Join(changed, ", "), name)})
 	}
-	for _, pl := range keysOf(b.SHA256, h.SHA256) {
-		was, inBase := b.SHA256[pl]
-		now, inHead := h.SHA256[pl]
-		switch {
-		case inBase && !inHead:
-			changes = append(changes, DriverChange{Driver: name, Kind: "driver_pin_removed",
-				Detail: fmt.Sprintf("sha256 %s %s was removed, so an authoritative run on %s refuses the driver", pl, was, pl)})
-		case !inBase || was != now:
-			out = append(out, Weakening{Driver: name, Kind: "driver_program_changed",
-				Detail: fmt.Sprintf("sha256 %s %s became %s: every step that names %s now runs another program; read the change under %s/ and rebuild it to check the pin", pl, orNone(was), now, name, source)})
-		}
+	if !slices.Equal(b.Command, h.Command) {
+		out = append(out, Weakening{Driver: name, Kind: "driver_command_changed",
+			Detail: fmt.Sprintf("command %s became %s: every step that names %s runs another command once this merges", canonical(b.Command), canonical(h.Command), name)})
+	}
+	switch {
+	case b.Image != "" && h.Image == "":
+		changes = append(changes, DriverChange{Driver: name, Kind: "driver_image_removed",
+			Detail: fmt.Sprintf("image %s was removed, so an authoritative run no longer starts %s and every scenario that uses it is NOT_RUN", b.Image, name)})
+	case b.Image != h.Image:
+		out = append(out, Weakening{Driver: name, Kind: "driver_image_changed",
+			Detail: fmt.Sprintf("image %s became %s: every step that names %s runs in another image once this merges; check where the image comes from before approving", orNone(b.Image), h.Image, name)})
 	}
 	for _, op := range keysOf(b.Operations, h.Operations) {
 		was, inBase := b.Operations[op]
@@ -611,6 +709,9 @@ func compareProgram(name string, b, h model.DriverConfig) ([]Weakening, []Driver
 		case inBase && inHead && was == "act" && now == "observe":
 			out = append(out, Weakening{Driver: name, Kind: "operation_now_observes",
 				Detail: fmt.Sprintf("operation %s.%s was act and is now observe: its steps no longer need a state check after them, and the rules for writes no longer apply to them", name, op)})
+		case inBase && inHead && was != now && now == "compute":
+			out = append(out, Weakening{Driver: name, Kind: "operation_now_computes",
+				Detail: fmt.Sprintf("operation %s.%s was %s and is now compute: its steps no longer need an expectation, a state check or a check that setup is exercised, and no rule treats them as reading or writing the application", name, op, was)})
 		case inBase && inHead && was != now:
 			changes = append(changes, DriverChange{Driver: name, Kind: "operations_changed",
 				Detail: fmt.Sprintf("operation %s.%s was %s and is now %s", name, op, was, now)})
@@ -853,6 +954,31 @@ func wholeNumber(raw any) (int64, bool) {
 	return 0, false
 }
 
+func lengthRange(v any) (int64, int64, bool) {
+	if n, ok := wholeNumber(v); ok {
+		return n, n, true
+	}
+	bounds, isBounds := v.(map[string]any)
+	if !isBounds {
+		return 0, 0, false
+	}
+	lo, hi := int64(0), int64(-1)
+	for k, raw := range bounds {
+		n, ok := wholeNumber(raw)
+		switch {
+		case !ok:
+			return 0, 0, false
+		case k == model.LengthAtLeast:
+			lo = n
+		case k == model.LengthAtMost:
+			hi = n
+		default:
+			return 0, 0, false
+		}
+	}
+	return lo, hi, true
+}
+
 func textList(raw any) ([]string, bool) {
 	list, isList := raw.([]any)
 	if !isList {
@@ -917,17 +1043,17 @@ func compareConfig(b, h *model.Config) []Weakening {
 	}
 	headPaths := make([]string, 0, len(hp))
 	for _, jp := range hp {
-		if c, ok := expr.Canonical(jp); ok {
+		if c, ok := expr.CanonicalPattern(jp); ok {
 			jp = c
 		}
 		headPaths = append(headPaths, jp)
 	}
 	for _, jp := range bp {
-		c, ok := expr.Canonical(jp)
+		c, ok := expr.CanonicalPattern(jp)
 		if !ok {
 			c = jp
 		}
-		if !containsString(headPaths, c) {
+		if !redactionCovered(c, headPaths) {
 			weaken("redaction_removed", "redaction.json_paths entry %s was removed; that value is no longer redacted in the evidence", jp)
 		}
 	}
@@ -942,6 +1068,15 @@ func compareConfig(b, h *model.Config) []Weakening {
 	out = append(out, compareAppLogs(b.AppLogs, h.AppLogs)...)
 	out = append(out, compareRelations(b, h)...)
 	return out
+}
+
+func redactionCovered(base string, head []string) bool {
+	for _, h := range head {
+		if base == h || expr.Under(base, h) {
+			return true
+		}
+	}
+	return false
 }
 
 func identityCheckText(c *model.Config) string {
@@ -1068,28 +1203,94 @@ func flushText(a *model.AppLogs) string {
 	return a.FlushWait
 }
 
-func compareExpectLogs(scenario string, b, h []model.LogExpectation) []Weakening {
+func failingLevels(c *model.Config) []string {
+	if c == nil || c.AppLogs == nil {
+		return (&model.AppLogs{}).EffectiveLevels()
+	}
+	return c.AppLogs.EffectiveLevels()
+}
+
+func compareExpectLogs(scenario string, b, h []model.LogExpectation, bLevels, hLevels []string) []Weakening {
 	var out []Weakening
 	weaken := func(kind, format string, args ...any) {
 		out = append(out, Weakening{Scenario: scenario, Kind: kind, Detail: fmt.Sprintf(format, args...)})
 	}
-	base := map[string]model.LogExpectation{}
+	head := map[string]model.LogExpectation{}
+	for _, e := range h {
+		head[e.Key()] = e
+	}
 	for _, e := range b {
-		base[e.Key()] = e
+		if slices.Contains(bLevels, strings.ToUpper(e.Level)) {
+			continue
+		}
+		what := fmt.Sprintf("%s %s", strings.ToUpper(e.Level), canonical(e.Message))
+		now, kept := head[e.Key()]
+		switch {
+		case !kept:
+			weaken("log_expectation_removed", "expect_logs %s was removed; the scenario no longer checks that the application writes such a line", what)
+		case e.Count != nil && now.Count == nil:
+			weaken("log_expectation_removed", "expect_logs %s: count %d was removed; any number of such lines, one or more, now passes", what, *e.Count)
+		}
 	}
 	for _, e := range h {
+		if !slices.Contains(hLevels, strings.ToUpper(e.Level)) {
+			continue
+		}
 		what := fmt.Sprintf("%s %s", strings.ToUpper(e.Level), canonical(e.Message))
-		was, ok := base[e.Key()]
+		allowed, was, by := logLimit(b, e)
+		_, now, _ := logLimit(h, e)
 		switch {
-		case !ok:
+		case !allowed:
 			weaken("log_error_allowed", "expect_logs now allows %s%s; such lines no longer fail the scenario", what, countText(e.Count))
-		case was.Count != nil && e.Count == nil:
-			weaken("log_count_removed", "expect_logs %s: count %d was removed; any number of such lines is now accepted", what, *was.Count)
-		case was.Count != nil && *e.Count > *was.Count:
-			weaken("log_count_raised", "expect_logs %s: count %d became %d; more such lines are now accepted", what, *was.Count, *e.Count)
+		case was == nil:
+		case by.Key() == e.Key() && now == nil:
+			weaken("log_count_removed", "expect_logs %s: count %d was removed; any number of such lines is now accepted", what, *was)
+		case by.Key() == e.Key() && *now > *was:
+			weaken("log_count_raised", "expect_logs %s: count %d became %d; more such lines are now accepted", what, *was, *now)
+		case headHas(head, by.Key()):
+		case now == nil:
+			weaken("log_count_removed", "expect_logs %s: any number of such lines is now accepted; before, they also matched %s %s, whose count allowed exactly %d", what, strings.ToUpper(by.Level), canonical(by.Message), *was)
+		case *now > *was:
+			weaken("log_count_raised", "expect_logs %s: %d such lines are now accepted; before, they also matched %s %s, whose count allowed exactly %d", what, *now, strings.ToUpper(by.Level), canonical(by.Message), *was)
 		}
 	}
 	return out
+}
+
+func headHas(head map[string]model.LogExpectation, key string) bool {
+	_, ok := head[key]
+	return ok
+}
+
+func logLimit(list []model.LogExpectation, e model.LogExpectation) (bool, *int, model.LogExpectation) {
+	allowed := false
+	var limit *int
+	var by model.LogExpectation
+	for _, o := range list {
+		if !logCovers(o, e) {
+			continue
+		}
+		if !allowed {
+			by = o
+		}
+		allowed = true
+		if o.Count != nil && (limit == nil || *o.Count < *limit || *o.Count == *limit && o.Key() == e.Key()) {
+			limit, by = o.Count, o
+		}
+	}
+	return allowed, limit, by
+}
+
+func logCovers(o, e model.LogExpectation) bool {
+	switch {
+	case !strings.EqualFold(o.Level, e.Level):
+		return false
+	case o.Message.Fields == nil && e.Message.Fields == nil:
+		return o.Message.Text == e.Message.Text
+	case o.Message.Fields != nil && e.Message.Fields != nil:
+		return o.Message.Holds(e.Message.Fields)
+	}
+	return false
 }
 
 func countText(c *int) string {
@@ -1281,6 +1482,12 @@ func assertionsOf(ex *model.Expect) []assertion {
 	for p, v := range ex.Differs {
 		out = append(out, assertion{matcher: "differs", path: p, value: v, valued: true})
 	}
+	for p, v := range ex.AtLeast {
+		out = append(out, assertion{matcher: "at_least", path: p, value: v, valued: true})
+	}
+	for p, v := range ex.AtMost {
+		out = append(out, assertion{matcher: "at_most", path: p, value: v, valued: true})
+	}
 	for p, c := range ex.Counts {
 		for i, v := range c.All() {
 			out = append(out, assertion{matcher: "count", path: p, value: v, valued: true, claim: i, multi: c.Multi})
@@ -1345,9 +1552,10 @@ func scenarioAssertions(sc *model.Scenario) int {
 }
 
 type located struct {
-	step    model.Step
-	setup   bool
-	cleanup bool
+	step     model.Step
+	setup    bool
+	cleanup  bool
+	teardown bool
 }
 
 func indexSteps(sc *model.Scenario) (map[string]located, []string) {
@@ -1363,6 +1571,10 @@ func indexSteps(sc *model.Scenario) (map[string]located, []string) {
 	}
 	for _, st := range sc.Cleanup {
 		m[st.ID] = located{step: st, cleanup: true}
+		order = append(order, st.ID)
+	}
+	for _, st := range sc.Teardown {
+		m[st.ID] = located{step: st, cleanup: true, teardown: true}
 		order = append(order, st.ID)
 	}
 	return m, order
@@ -1395,6 +1607,9 @@ func compareSteps(id string, b, h *model.Scenario) ([]Weakening, []ExpectationCh
 		bs := bm[sid]
 		hs, ok := hm[sid]
 		d := &stepDiff{scenario: id, step: sid}
+		if (bs.teardown || ok && hs.teardown) && h.Case != nil {
+			d.scenario = "table " + h.Case.Label()
+		}
 		lost := 0
 		if !bs.setup {
 			lost = len(stepAssertions(bs.step))
@@ -1402,6 +1617,8 @@ func compareSteps(id string, b, h *model.Scenario) ([]Weakening, []ExpectationCh
 		switch {
 		case !ok && bs.setup:
 			d.weaken("setup_step_removed", 0, "a setup step was removed; the scenario's starting state changed")
+		case !ok && bs.teardown:
+			d.weaken("cleanup_step_removed", lost, "a teardown step was removed; what it undid now stays after the table's last row, where later scenarios may meet it, and its expectations no longer turn a pass into ERROR")
 		case !ok && bs.cleanup:
 			d.weaken("cleanup_step_removed", lost, "a cleanup step was removed; what it undid now stays after the scenario, where later scenarios may meet it, and its expectations no longer turn a pass into ERROR")
 		case !ok:
@@ -1427,6 +1644,9 @@ func compareSteps(id string, b, h *model.Scenario) ([]Weakening, []ExpectationCh
 			d.change("phase", "cleanup", phaseName(hs))
 			d.compare(bs.step, hs.step, true)
 		default:
+			if bs.teardown != hs.teardown {
+				d.change("phase", phaseName(bs), phaseName(hs))
+			}
 			d.compare(bs.step, hs.step, !bs.setup)
 			if bs.cleanup {
 				d.compareUnlessPassed(bs.step.UnlessPassedName(), hs.step.UnlessPassedName())
@@ -1461,6 +1681,8 @@ func phaseName(l located) string {
 	switch {
 	case l.setup:
 		return "setup"
+	case l.teardown:
+		return "teardown"
 	case l.cleanup:
 		return "cleanup"
 	}
@@ -1657,6 +1879,8 @@ func (d *stepDiff) compare(b, h model.Step, verify bool) {
 	d.change("save", canonical(b.Save), canonical(h.Save))
 	d.compareTime(b, h)
 	d.compareTimeout(b.Timeout, h.Timeout)
+	d.compareWait(b.Wait, h.Wait)
+	d.compareRepeat(b.Repeat, h.Repeat)
 	d.compareAssertions(b.Expect, h.Expect, verify)
 	switch {
 	case b.NoStateCheck == "" && h.NoStateCheck != "":
@@ -1687,15 +1911,19 @@ func addedRowWaivers(id string, h *model.Scenario) []Weakening {
 	for _, st := range h.Cleanup {
 		out = append(out, addedStepWaivers(id, st, fmt.Sprintf("row %s of table %s is added, and its cleanup step runs", id, h.Case.Label()))...)
 	}
+	under := "the table's"
+	if h.Case.Multi {
+		under = "its step's"
+	}
 	for _, st := range h.Steps {
 		if st.NoStateCheck != "" {
 			out = append(out, Weakening{Scenario: id, Step: st.ID, Kind: "state_check_waived",
-				Detail: fmt.Sprintf("row %s of table %s is added under the table's no_state_check: %s", id, h.Case.Label(), st.NoStateCheck)})
+				Detail: fmt.Sprintf("row %s of table %s is added under %s no_state_check: %s", id, h.Case.Label(), under, st.NoStateCheck)})
 		}
 		for _, rule := range sortedKeys(st.Waive) {
 			if w := st.Waive[rule]; w.Covers(id) {
 				out = append(out, Weakening{Scenario: id, Step: st.ID, Kind: "rule_waived",
-					Detail: fmt.Sprintf("row %s of table %s is added under the table's %s waiver: %s", id, h.Case.Label(), rule, w.Reason)})
+					Detail: fmt.Sprintf("row %s of table %s is added under %s %s waiver: %s", id, h.Case.Label(), under, rule, w.Reason)})
 			}
 		}
 	}
@@ -1790,9 +2018,9 @@ func (d *stepDiff) compareTimeout(b, h string) {
 	hd, herr := time.ParseDuration(h)
 	switch {
 	case b == "":
-		d.weaken("step_timeout_longer", 0, "timeout %s added; the step may now wait up to %s for each call, where before it had the run's --call-timeout", h, h)
+		d.weaken("step_timeout_longer", 0, "timeout %s added; the step may now wait up to %s for each call, where before it had its driver's timeout for the call, such as a cli command's timeout, or else the run's --call-timeout", h, h)
 	case h == "":
-		d.weaken("step_timeout_longer", 0, "timeout %s removed; the step now has the run's --call-timeout, which can be up to time_limits.max_call", b)
+		d.weaken("step_timeout_longer", 0, "timeout %s removed; the step now has its driver's timeout for the call, such as a cli command's timeout, or else the run's --call-timeout, either up to time_limits.max_call", b)
 	case berr != nil || herr != nil:
 		d.weaken("step_timeout_longer", 0, "timeout %s became %s, but one side doesn't parse; read the file diff", b, h)
 	case hd > bd:
@@ -1849,7 +2077,7 @@ func (d *stepDiff) compareAssertions(b, h *model.Expect, verify bool) {
 			}
 			var others []string
 			for _, l := range onPath[a.path] {
-				if l != label {
+				if _, already := base[l]; l != label && !already {
 					others = append(others, l)
 				}
 			}
@@ -1901,20 +2129,63 @@ func (d *stepDiff) compareValues(b, h assertion, name string, weaker func(string
 		}
 		d.change(name, canonical(bm), canonical(hm))
 	case "contains":
-		bt, bok := b.value.(string)
-		ht, hok := h.value.(string)
-		if bok && hok && bt != ht && strings.Contains(bt, ht) {
-			weaker("%s now looks for less of the text: %s became %s", name, canonical(bt), canonical(ht))
+		bt, _, bq, bok := model.ContainsTexts(b.value)
+		ht, _, hq, hok := model.ContainsTexts(h.value)
+		if bok && hok && containsQuantRank(hq) > containsQuantRank(bq) {
+			weaker("%s now passes when %s: %s became %s", name, containsQuantText(hq), b.shown(), h.shown())
 			return
 		}
-		d.change(name, b.shown(), h.shown())
+		var lost []string
+		for _, t := range bt {
+			if !containedBy(t, ht) {
+				lost = append(lost, canonical(t))
+			}
+		}
+		switch {
+		case !bok || !hok || len(lost) == 0:
+			d.change(name, b.shown(), h.shown())
+		case len(bt) == 1 && len(ht) == 1 && strings.Contains(bt[0], ht[0]):
+			weaker("%s now looks for less of the text: %s became %s", name, b.shown(), h.shown())
+		default:
+			weaker("%s no longer looks for %s: %s became %s", name, strings.Join(lost, ", "), b.shown(), h.shown())
+		}
+	case "at_least", "at_most":
+		bn, bok := expr.Number(b.value)
+		hn, hok := expr.Number(h.value)
+		switch {
+		case b.shown() == h.shown():
+		case !bok || !hok:
+			weaker("%s %s became %s; Proctor can't compare a bound that refers to a saved value, so any change counts as weaker", name, b.shown(), h.shown())
+		case b.matcher == "at_least" && hn.Cmp(bn) < 0:
+			weaker("%s %s became %s; a smaller value now passes", name, b.shown(), h.shown())
+		case b.matcher == "at_most" && hn.Cmp(bn) > 0:
+			weaker("%s %s became %s; a larger value now passes", name, b.shown(), h.shown())
+		default:
+			d.change(name, b.shown(), h.shown())
+		}
+	case "length":
+		bl, bh, bok := lengthRange(b.value)
+		hl, hh, hok := lengthRange(h.value)
+		_, bBounds := b.value.(map[string]any)
+		_, hBounds := h.value.(map[string]any)
+		switch {
+		case b.shown() == h.shown():
+		case !bBounds && !hBounds:
+			d.change(name, b.shown(), h.shown())
+		case !bok || !hok:
+			weaker("%s %s became %s; Proctor can't compare a length bound that refers to a saved value, so any change counts as weaker", name, b.shown(), h.shown())
+		case hl < bl || bh >= 0 && (hh < 0 || hh > bh):
+			weaker("%s %s became %s; a list of a length it refused now passes", name, b.shown(), h.shown())
+		default:
+			d.change(name, b.shown(), h.shown())
+		}
 	case "matches":
 		if b.shown() != h.shown() {
 			weaker("%s's pattern %s became %s; Proctor can't tell whether the new pattern accepts more, so any change counts as weaker", name, b.shown(), h.shown())
 		}
 	case "excludes":
-		bt, _, bok := model.ExcludedTexts(b.value)
-		ht, _, hok := model.ExcludedTexts(h.value)
+		bt, _, bok := model.TextList(b.value)
+		ht, _, hok := model.TextList(h.value)
 		if !bok || !hok {
 			if b.shown() != h.shown() {
 				weaker("%s %s became %s", name, b.shown(), h.shown())
@@ -1940,6 +2211,15 @@ func (d *stepDiff) compareValues(b, h assertion, name string, weaker func(string
 	default:
 		d.change(name, b.shown(), h.shown())
 	}
+}
+
+func containedBy(text string, now []string) bool {
+	for _, t := range now {
+		if strings.Contains(t, text) {
+			return true
+		}
+	}
+	return false
 }
 
 func excludedBy(text string, now []string) bool {
@@ -2052,12 +2332,12 @@ func addedSteps(id string, h, b *model.Scenario, seen map[string]bool) []AddedSt
 	for _, part := range []struct {
 		phase string
 		steps []model.Step
-	}{{"setup", h.Setup}, {"verification", h.Steps}, {"cleanup", h.Cleanup}} {
+	}{{"setup", h.Setup}, {"verification", h.Steps}, {"cleanup", h.Cleanup}, {"teardown", h.Teardown}} {
 		for _, st := range part.steps {
 			if had[st.ID] {
 				continue
 			}
-			if h.Case != nil && part.phase != "verification" {
+			if h.Case != nil && (part.phase == "setup" || part.phase == "teardown" || part.phase == "cleanup" && !h.Case.RowCleanup) {
 				k := h.Case.Key + "\x00" + part.phase + "\x00" + st.ID
 				if seen[k] {
 					continue
@@ -2090,9 +2370,19 @@ func addedRowSteps(id string, h *model.Scenario, base map[string]scenarioVersion
 	for _, st := range h.Steps {
 		out = append(out, describeAdded(h, id, "verification", st))
 	}
-	if tableIsNew {
+	switch {
+	case h.Case.RowCleanup:
+		for _, st := range h.Cleanup {
+			out = append(out, describeAdded(h, id, "cleanup", st))
+		}
+	case tableIsNew:
 		for _, st := range h.Cleanup {
 			out = append(out, describeAdded(h, "", "cleanup", st))
+		}
+	}
+	if tableIsNew {
+		for _, st := range h.Teardown {
+			out = append(out, describeAdded(h, "", "teardown", st))
 		}
 	}
 	return out
@@ -2109,6 +2399,9 @@ func describeAdded(sc *model.Scenario, id, phase string, st model.Step) AddedSte
 	}
 	if t := timingOf(st); t != nil {
 		a.Timing = t.String()
+	}
+	if p := pacingText(st); p != "" {
+		a.Timing = strings.TrimPrefix(a.Timing+", "+p, ", ")
 	}
 	for _, x := range assertionsOf(st.Expect) {
 		a.Expect = append(a.Expect, x.label()+" "+x.shown())
@@ -2163,4 +2456,40 @@ func compareInvariants(b, h *model.Config) ([]Weakening, []ExpectationChange) {
 		}
 	}
 	return ws, es
+}
+
+func folderFiles(base, head map[string]gitrepo.Entry, prefix string) []string {
+	seen := map[string]bool{}
+	for p, e := range head {
+		if was, ok := base[p]; strings.HasPrefix(p, prefix) && (!ok || was.OID != e.OID || was.Mode != e.Mode) {
+			seen[p] = true
+		}
+	}
+	for p := range base {
+		if _, ok := head[p]; strings.HasPrefix(p, prefix) && !ok {
+			seen[p] = true
+		}
+	}
+	out := slices.Sorted(maps.Keys(seen))
+	if len(out) > 10 {
+		out = append(out[:10], fmt.Sprintf("and %d more", len(out)-10))
+	}
+	return out
+}
+
+func containsQuantRank(q string) int {
+	switch q {
+	case model.ContainsEach:
+		return 1
+	case model.ContainsSome:
+		return 2
+	}
+	return 0
+}
+
+func containsQuantText(q string) string {
+	if q == model.ContainsSome {
+		return "one element its filter picks contains the text"
+	}
+	return "every element its filter picks contains the text, however many it picks"
 }

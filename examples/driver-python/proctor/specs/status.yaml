@@ -1,0 +1,11 @@
+version: 2
+suite: status
+scenarios:
+  - id: STATUS-001
+    name: The application says it is ready
+    steps:
+      - id: ready
+        do: status.get
+        with: { path: /readyz }
+        expect:
+          equal: { $.status: 200 }

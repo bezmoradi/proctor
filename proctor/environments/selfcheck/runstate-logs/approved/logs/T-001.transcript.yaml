@@ -7,6 +7,7 @@ steps:
       command: "echo"
       duration_ms: "<duration>"
       exit_code: 0
+      killed: false
       overflow: false
       stderr_text: ""
       stderr_truncated: false

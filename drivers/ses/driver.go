@@ -14,11 +14,11 @@ import (
 	"net/url"
 	"os"
 	"regexp"
-	"sort"
 	"strings"
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
@@ -35,9 +35,7 @@ const (
 )
 
 var (
-	refRE    = regexp.MustCompile(`\$\{([^}]*)\}`)
 	varName  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$`)
-	fillRE   = regexp.MustCompile(`^fill\([0-9]+\)$`)
 	secretRE = regexp.MustCompile(`^secret\.`)
 )
 
@@ -185,7 +183,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	}
 	r.Targets = []string{Mailbox}
 	if p.Setup {
-		add("FIX-03", "$.do", "reading sent emails is a verification step; setup goes through the application")
+		add("FIX-03", "$.do", "reading sent emails is a verification step; setup goes through the application, so move this read into a scenario's steps")
 	}
 	if p.Args != nil {
 		if _, ok := p.Args.(map[string]any); !ok {
@@ -213,17 +211,20 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 			continue
 		}
 		for _, n := range names {
-			if fillRE.MatchString(n) || secretRE.MatchString(n) {
-				add("HTTP-02", path, "${%s} may be used only in a request body or request headers, not in an email filter", n)
+			switch {
+			case secretRE.MatchString(n):
+				add("HTTP-02", path, refs.SecretRefusal("ses"), n, "an email filter")
+			case refs.IsFill(n):
+				add("HTTP-02", path, refs.FillRefusal, n, "an email filter")
 			}
 		}
 		if len(names) == 0 {
 			if _, err := mail.ParseAddress(v); err != nil {
-				add("EXE-01", path, "%s %q is not an email address: %v", key, v, err)
+				add("EXE-01", path, "%s %q is not an email address: %v; give one such as ops@example.com", key, v, err)
 			}
 		}
 	}
-	r.Refs = refs(p.Args)
+	r.Refs = refs.NamesIn(p.Args)
 	return r, nil
 }
 
@@ -236,34 +237,17 @@ func argsOrEmpty(v any) any {
 
 func references(s string) ([]string, error) {
 	var names []string
-	for _, m := range refRE.FindAllStringSubmatch(s, -1) {
-		if m[1] != "run.id" && !varName.MatchString(m[1]) && !fillRE.MatchString(m[1]) && !secretRE.MatchString(m[1]) {
-			return nil, fmt.Errorf("unsupported reference ${%s}: supported are ${run.id}, ${<identity>.<value>} and ${name} for values saved by earlier steps", m[1])
-		}
-		names = append(names, m[1])
+	found, err := refs.Names(s)
+	if err != nil {
+		return nil, err
 	}
-	if strings.Count(s, "${") != len(names) {
-		return nil, fmt.Errorf("unclosed ${ in %q", s)
+	for _, m := range found {
+		if m != "run.id" && !varName.MatchString(m) && !refs.IsFill(m) && !secretRE.MatchString(m) && !refs.Computed(m) {
+			return nil, fmt.Errorf("unsupported reference ${%s}: supported are ${run.id}, ${<identity>.<value>} and ${name} for values saved by earlier steps", m)
+		}
+		names = append(names, m)
 	}
 	return names, nil
-}
-
-func refs(v any) []string {
-	seen := map[string]bool{}
-	m, _ := v.(map[string]any)
-	for _, val := range m {
-		if s, ok := val.(string); ok {
-			for _, x := range refRE.FindAllStringSubmatch(s, -1) {
-				seen[x[1]] = true
-			}
-		}
-	}
-	out := make([]string, 0, len(seen))
-	for k := range seen {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {

@@ -37,13 +37,19 @@ type Client struct {
 	nextID   int
 	broken   *Error
 	closed   bool
+	grace    time.Duration
 }
 
 func Start(ctx context.Context, path string, args []string, env []string) (*Client, error) {
+	return StartIn(ctx, "", path, args, env)
+}
+
+func StartIn(ctx context.Context, dir, path string, args []string, env []string) (*Client, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	cmd := exec.Command(path, args...)
+	cmd.Dir = dir
 	cmd.Env = append([]string{}, env...)
 	cmd.WaitDelay = closeGrace
 	ownGroup(cmd)
@@ -62,6 +68,7 @@ func Start(ctx context.Context, path string, args []string, env []string) (*Clie
 		stop:   make(chan struct{}),
 		exited: make(chan struct{}),
 		stderr: &tail{limit: StderrLimit},
+		grace:  closeGrace,
 	}
 	cmd.Stderr = c.stderr
 	if err := cmd.Start(); err != nil {
@@ -223,6 +230,14 @@ func (c *Client) exitDetail() string {
 	}
 }
 
+func (c *Client) SetCloseGrace(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if d > 0 {
+		c.grace = d
+	}
+}
+
 func (c *Client) Close() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -232,8 +247,10 @@ func (c *Client) Close() error {
 	c.closed = true
 	var err error
 	if c.broken == nil {
-		ctx, cancel := context.WithTimeout(context.Background(), closeGrace)
-		err = c.call(ctx, MethodShutdown, Empty{}, nil)
+		ctx, cancel := context.WithTimeout(context.Background(), c.grace)
+		if err = c.call(ctx, MethodShutdown, Empty{}, nil); err != nil {
+			err = fmt.Errorf("the driver didn't answer shutdown: %w", err)
+		}
 		cancel()
 		_ = c.stdin.Close()
 		select {
@@ -241,9 +258,9 @@ func (c *Client) Close() error {
 			if err == nil && c.waitErr != nil {
 				err = fmt.Errorf("the driver exited after shutdown with %v", c.waitErr)
 			}
-		case <-time.After(closeGrace):
+		case <-time.After(c.grace):
 			if err == nil {
-				err = errors.New("the driver didn't exit after shutdown and was killed")
+				err = fmt.Errorf("the driver didn't exit within %v of shutdown, so Proctor killed it", c.grace)
 			}
 		}
 	}
@@ -251,6 +268,9 @@ func (c *Client) Close() error {
 	select {
 	case <-c.exited:
 	case <-time.After(closeGrace):
+	}
+	if err != nil {
+		c.stderr.note("proctor: " + err.Error())
 	}
 	if c.broken == nil {
 		c.broken = &Error{Code: CodeOperationFailed, Message: "the driver was closed", Data: ErrorData{Cause: CauseDriverFailed}, local: ErrDriverFailed}
@@ -277,12 +297,26 @@ type tail struct {
 func (t *tail) Write(p []byte) (int, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	n := len(p)
+	t.add(p)
+	return len(p), nil
+}
+
+func (t *tail) note(line string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if n := len(t.buf); n > 0 && t.buf[n-1] != '\n' {
+		line = "\n" + line
+	}
+	t.skip = false
+	t.add([]byte(line + "\n"))
+}
+
+func (t *tail) add(p []byte) {
 	if t.skip {
 		i := bytes.IndexByte(p, '\n')
 		if i < 0 {
 			t.dropped += int64(len(p))
-			return n, nil
+			return
 		}
 		t.dropped += int64(i + 1)
 		p = p[i+1:]
@@ -295,13 +329,12 @@ func (t *tail) Write(p []byte) (int, error) {
 			t.dropped += int64(len(t.buf))
 			t.buf = nil
 			t.skip = true
-			return n, nil
+			return
 		}
 		cut := over + i + 1
 		t.dropped += int64(cut)
 		t.buf = append([]byte(nil), t.buf[cut:]...)
 	}
-	return n, nil
 }
 
 func (t *tail) bytes() []byte {

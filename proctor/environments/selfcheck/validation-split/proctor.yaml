@@ -1,0 +1,14 @@
+version: 2
+project: selfcheck-validation-split
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        echo:
+          program: sh
+          args: [-c, 'printf %s "$0"']
+          extra_args: 1
+          kind: observe
+          step_env: [CI]

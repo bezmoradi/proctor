@@ -1,0 +1,89 @@
+version: 2
+suite: logs
+scenarios:
+  - id: R-001
+    name: a text message is matched with its references replaced
+    expect_logs:
+      - { level: ERROR, message: "boom ${run.id} $${literal}", count: 1 }
+    steps:
+      - id: log
+        do: cli.run
+        with: { command: log, args: ['{"level":"ERROR","msg":"boom ${run.id} $${literal}"}'] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: last
+        do: cli.run
+        with: { command: last }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "{\"level\":\"ERROR\",\"msg\":\"boom ${run.id} $${literal}\"}\n" } }
+
+  - id: R-002
+    name: a mapping message is matched with a saved number and the run id
+    expect_logs:
+      - level: ERROR
+        message: { orderId: "${order}", requestId: "${run.id}" }
+    steps:
+      - id: order
+        do: cli.run
+        with: { command: order }
+        expect: { equal: { $.exit_code: 0, $.stdout_json: 4711 } }
+        save: { order: $.stdout_json }
+      - id: log
+        do: cli.run
+        with: { command: log, args: ['{"level":"ERROR","msg":{"orderId":4711,"requestId":"${run.id}","errorMessage":"boom"}}'] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: last
+        do: cli.run
+        with: { command: last }
+        expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: "\"requestId\":\"${run.id}\"" } }
+
+  - id: R-003
+    name: an entry whose saved value is missing fails, naming the value
+    expect_logs:
+      - { level: ERROR, message: "order ${order} failed" }
+    steps:
+      - id: order
+        do: cli.run
+        with: { command: missing }
+        expect: { equal: { $.exit_code: 0, $.stdout_json: 4711 } }
+        save: { order: $.stdout_json }
+
+  - id: R-004
+    name: an unexpected object message shows a sensitive key's short value as redacted
+    steps:
+      - id: log
+        do: cli.run
+        with: { command: log, args: ['{"level":"ERROR","msg":{"error":"denied ${run.id}","password":"pw1"}}'] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: count
+        do: cli.run
+        with: { command: count, args: ["denied ${run.id}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "1\n" } }
+
+  - id: R-005
+    name: an approved log shows a sensitive key inside an object message as redacted
+    approved_log: true
+    steps:
+      - id: log
+        do: cli.run
+        with: { command: log, args: ['{"level":"INFO","msg":{"event":"login ${run.id}","token":"tok-never-shown-0451"},"requestId":"${run.id}"}'] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: count
+        do: cli.run
+        with: { command: count, args: ["login ${run.id}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "1\n" } }
+
+tables:
+  - id: R-T01
+    name: a table's expect_logs uses the run id its rows and setup share
+    setup:
+      - id: log
+        do: cli.run
+        with: { command: log, args: ['{"level":"ERROR","msg":"setup ${run.id}"}'] }
+        expect: { equal: { $.exit_code: 0 } }
+    expect_logs:
+      - { level: ERROR, message: "setup ${run.id}", count: 1 }
+    do: cli.run
+    with: { command: count, args: ["setup ${run.id}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.lines}" } }
+    columns: [case, lines]
+    rows:
+      - [R-T01a, "1\n"]

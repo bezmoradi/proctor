@@ -1,0 +1,21 @@
+version: 2
+project: kit-example
+manifest: manifest.yaml
+requires:
+  features: [cleanup, dynamodb.delete, environment, environment.kit, environment.kit_need, environment.name, http.sim_target, instance.values, run.instances]
+environment:
+  name: kit-example
+  up: env/up.sh
+  down: env/down.sh
+  instances: { max: 2 }
+  parallel_safe: true
+drivers:
+  notes:
+    official: dynamodb
+    policy:
+      tables: { notes: notes }
+  status:
+    official: http
+    policy: { sim_target: true }
+identities:
+  anonymous: { type: none }

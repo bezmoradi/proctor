@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -28,6 +29,8 @@ const (
 	MinDelay     = time.Millisecond
 	MaxDelay     = 10 * time.Minute
 	ControlRoot  = "__proctor"
+	MaxIntercept = 100
+	TunnelRoute  = "(tunnel)"
 )
 
 var Methods = []string{"GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"}
@@ -35,7 +38,6 @@ var Methods = []string{"GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE
 var (
 	idRE         = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
 	paramRE      = regexp.MustCompile(`^\{([A-Za-z_][A-Za-z0-9_]*)\}$`)
-	templateRE   = regexp.MustCompile(`\{\{([^{}]*)\}\}`)
 	headerNameRE = regexp.MustCompile("^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$")
 )
 
@@ -64,15 +66,19 @@ func errAt(n *yaml.Node, format string, args ...any) *LoadError {
 }
 
 type fileSpec struct {
-	Version int         `yaml:"version"`
-	Redact  redactSpec  `yaml:"redact"`
-	Routes  []routeSpec `yaml:"routes"`
+	Version   int         `yaml:"version"`
+	Redact    redactSpec  `yaml:"redact"`
+	Headers   yaml.Node   `yaml:"headers"`
+	CORS      *corsSpec   `yaml:"cors"`
+	Intercept yaml.Node   `yaml:"intercept"`
+	Routes    []routeSpec `yaml:"routes"`
 }
 
 type redactSpec struct {
 	Headers   []string `yaml:"headers"`
 	JSONPaths []string `yaml:"json_paths"`
 	Query     []string `yaml:"query"`
+	Form      []string `yaml:"form"`
 }
 
 type routeSpec struct {
@@ -82,20 +88,27 @@ type routeSpec struct {
 }
 
 type matchSpec struct {
-	Method  string    `yaml:"method"`
-	Path    string    `yaml:"path"`
-	Query   yaml.Node `yaml:"query"`
-	Headers yaml.Node `yaml:"headers"`
-	Body    yaml.Node `yaml:"body"`
+	Method    string    `yaml:"method"`
+	Path      string    `yaml:"path"`
+	Host      yaml.Node `yaml:"host"`
+	Query     yaml.Node `yaml:"query"`
+	Headers   yaml.Node `yaml:"headers"`
+	Body      yaml.Node `yaml:"body"`
+	BodyPaths yaml.Node `yaml:"body_paths"`
+	Form      yaml.Node `yaml:"form"`
+	Anthropic yaml.Node `yaml:"anthropic"`
+	OpenAI    yaml.Node `yaml:"openai"`
 }
 
 type respondSpec struct {
-	Status  *int      `yaml:"status"`
-	Headers yaml.Node `yaml:"headers"`
-	JSON    yaml.Node `yaml:"json"`
-	Text    yaml.Node `yaml:"text"`
-	File    string    `yaml:"file"`
-	Delay   string    `yaml:"delay"`
+	Status    *int      `yaml:"status"`
+	Headers   yaml.Node `yaml:"headers"`
+	JSON      yaml.Node `yaml:"json"`
+	Text      yaml.Node `yaml:"text"`
+	File      string    `yaml:"file"`
+	Anthropic yaml.Node `yaml:"anthropic"`
+	OpenAI    yaml.Node `yaml:"openai"`
+	Delay     string    `yaml:"delay"`
 }
 
 type segment struct {
@@ -111,34 +124,54 @@ type valueMatch struct {
 }
 
 type Route struct {
-	ID      string
-	Method  string
-	Path    string
-	segs    []segment
-	params  map[string]bool
-	query   []valueMatch
-	headers []valueMatch
-	body    any
-	hasBody bool
-	status  int
-	header  [][2]string
-	json    any
-	hasJSON bool
-	text    string
-	hasText bool
-	file    []byte
-	hasFile bool
-	delay   time.Duration
+	ID        string
+	Method    string
+	Path      string
+	segs      []segment
+	params    map[string]bool
+	host      *valueMatch
+	query     []valueMatch
+	headers   []valueMatch
+	form      []valueMatch
+	body      any
+	hasBody   bool
+	bodyPaths []bodyPathMatch
+	aiMatch   *aiMatch
+	ai        *aiAnswer
+	status    int
+	header    [][2]string
+	json      any
+	hasJSON   bool
+	text      string
+	hasText   bool
+	file      []byte
+	fileName  string
+	hasFile   bool
+	delay     time.Duration
+}
+
+type InterceptHost struct {
+	Name string
+	Port string
+}
+
+func (h InterceptHost) String() string {
+	return net.JoinHostPort(h.Name, h.Port)
 }
 
 type Routes struct {
 	Path          string
 	SHA256        string
+	Files         map[string]string
 	List          []*Route
+	Intercept     []InterceptHost
 	byID          map[string]*Route
 	redactHeaders map[string]bool
 	redactPaths   [][]string
 	redactQuery   map[string]bool
+	redactForm    map[string]bool
+	shared        [][2]string
+	cors          *cors
 }
 
 func (rs *Routes) Has(id string) bool {
@@ -179,6 +212,13 @@ func Load(path string) (*Routes, error) {
 	if err := rs.build(&spec, doc, filepath.Dir(path)); err != nil {
 		return nil, err
 	}
+	rs.Files = map[string]string{}
+	for _, r := range rs.List {
+		if r.hasFile {
+			fs := sha256.Sum256(r.file)
+			rs.Files[r.fileName] = hex.EncodeToString(fs[:])
+		}
+	}
 	return rs, nil
 }
 
@@ -191,6 +231,22 @@ func (rs *Routes) build(spec *fileSpec, doc *yaml.Node, dir string) error {
 		return errAt(child(top, "version"), "version must be 1")
 	}
 	if err := rs.buildRedact(spec.Redact, child(top, "redact")); err != nil {
+		return err
+	}
+	if n := child(top, "cors"); n != nil && n.Kind != yaml.MappingNode {
+		return errAt(n, "cors must be a mapping with origins and optional credentials, headers and expose")
+	}
+	if spec.CORS != nil {
+		c, err := buildCORS(spec.CORS, child(top, "cors"))
+		if err != nil {
+			return err
+		}
+		rs.cors = c
+	}
+	if err := rs.buildShared(&spec.Headers); err != nil {
+		return err
+	}
+	if err := rs.buildIntercept(&spec.Intercept); err != nil {
 		return err
 	}
 	routesNode := child(top, "routes")
@@ -246,7 +302,115 @@ func (rs *Routes) buildRedact(r redactSpec, n *yaml.Node) error {
 		}
 		rs.redactQuery[q] = true
 	}
+	rs.redactForm = map[string]bool{}
+	for i, f := range r.Form {
+		if f == "" {
+			return errAt(orNode(item(child(n, "form"), i), n), "redact.form: a name must not be empty")
+		}
+		rs.redactForm[f] = true
+	}
 	return nil
+}
+
+func (rs *Routes) buildShared(n *yaml.Node) error {
+	if n.Kind == 0 {
+		return nil
+	}
+	if n.Kind != yaml.MappingNode {
+		return errAt(n, "headers must be a mapping of names to text, added to every answer")
+	}
+	seen := map[string]bool{}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		k, v := n.Content[i], n.Content[i+1]
+		lower := strings.ToLower(k.Value)
+		switch {
+		case !headerNameRE.MatchString(k.Value):
+			return errAt(k, "headers: %q is not a header name", k.Value)
+		case seen[lower]:
+			return errAt(k, "headers names %s twice (header names ignore case)", k.Value)
+		case forbiddenResponseHeaders[lower]:
+			return errAt(k, "headers can't set %s; the sim sets it", k.Value)
+		case lower == "content-type":
+			return errAt(k, "headers can't set Content-Type, which each answer sets for its own body; set it in a route's respond.headers")
+		case strings.HasPrefix(lower, "access-control-"):
+			return errAt(k, "headers can't set %s; answer cross-origin requests with cors", k.Value)
+		case v.Kind != yaml.ScalarNode || v.ShortTag() == "!!null":
+			return errAt(v, "headers.%s must be text", k.Value)
+		case strings.ContainsAny(v.Value, "\r\n"):
+			return errAt(v, "headers.%s holds a line break", k.Value)
+		case strings.Contains(v.Value, openBraces):
+			return errAt(v, "headers.%s: the headers every answer carries take no templates; put a templated header in a route's respond.headers", k.Value)
+		}
+		seen[lower] = true
+		rs.shared = append(rs.shared, [2]string{k.Value, v.Value})
+	}
+	return nil
+}
+
+func (rs *Routes) buildIntercept(n *yaml.Node) error {
+	if n.Kind == 0 {
+		return nil
+	}
+	if n.Kind != yaml.SequenceNode || len(n.Content) == 0 {
+		return errAt(n, "intercept must list the host names whose HTTPS requests the sim answers through --proxy, such as [api.vendor.example.test]")
+	}
+	if len(n.Content) > MaxIntercept {
+		return errAt(n, "intercept lists %d hosts; at most %d", len(n.Content), MaxIntercept)
+	}
+	seen := map[string]int{}
+	for _, v := range n.Content {
+		if v.Kind != yaml.ScalarNode || v.ShortTag() != "!!str" {
+			return errAt(v, "intercept: each entry is a host name, or a host name and a port such as api.vendor.example.test:8443")
+		}
+		name, port := v.Value, "443"
+		if h, p, err := net.SplitHostPort(v.Value); err == nil {
+			name, port = h, p
+			num, err := strconv.Atoi(p)
+			if err != nil || num < 1 || num > 65535 || strconv.Itoa(num) != p {
+				return errAt(v, "intercept: %q: the port must be a number from 1 to 65535", v.Value)
+			}
+		}
+		if why := checkHostName(name); why != "" {
+			return errAt(v, "intercept: %q %s", v.Value, why)
+		}
+		h := InterceptHost{Name: name, Port: port}
+		if line, dup := seen[h.String()]; dup {
+			return errAt(v, "intercept lists %s twice (first at line %d)", h, line)
+		}
+		seen[h.String()] = v.Line
+		rs.Intercept = append(rs.Intercept, h)
+	}
+	return nil
+}
+
+func (rs *Routes) Intercepts(hostport string) (InterceptHost, bool) {
+	for _, h := range rs.Intercept {
+		if strings.EqualFold(hostport, h.String()) {
+			return h, true
+		}
+	}
+	return InterceptHost{}, false
+}
+
+func checkHostName(s string) string {
+	switch {
+	case s == "":
+		return "names no host"
+	case strings.Contains(s, "*"):
+		return "is a wildcard; list each host name the client calls"
+	case net.ParseIP(strings.Trim(s, "[]")) != nil:
+		return "is an IP address; point a client that calls an address at the sim itself"
+	case s != strings.ToLower(s):
+		return "must be written in lower case"
+	case len(s) > 253:
+		return "is longer than 253 characters"
+	}
+	for _, label := range strings.Split(s, ".") {
+		if label == "" || len(label) > 63 || strings.Trim(label, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" || label[0] == '-' || label[len(label)-1] == '-' {
+			return "is not a host name"
+		}
+	}
+	return ""
 }
 
 func buildRoute(s *routeSpec, n *yaml.Node, dir string) (*Route, string, error) {
@@ -265,6 +429,9 @@ func buildRoute(s *routeSpec, n *yaml.Node, dir string) (*Route, string, error) 
 	if err := r.buildPath(s.Match.Path, orNode(child(m, "path"), m)); err != nil {
 		return nil, "", err
 	}
+	if err := r.buildHost(&s.Match.Host); err != nil {
+		return nil, "", err
+	}
 	var err error
 	if r.query, err = valueMatches(&s.Match.Query, "query", s.ID, false); err != nil {
 		return nil, "", err
@@ -272,7 +439,22 @@ func buildRoute(s *routeSpec, n *yaml.Node, dir string) (*Route, string, error) 
 	if r.headers, err = valueMatches(&s.Match.Headers, "headers", s.ID, true); err != nil {
 		return nil, "", err
 	}
+	if r.form, err = valueMatches(&s.Match.Form, "form", s.ID, false); err != nil {
+		return nil, "", err
+	}
+	if (s.Match.Body.Kind != 0 || s.Match.BodyPaths.Kind != 0 || s.Match.Anthropic.Kind != 0 || s.Match.OpenAI.Kind != 0) && s.Match.Form.Kind != 0 {
+		return nil, "", errAt(&s.Match.Form, "route %s: match takes form (a form-encoded body) or body, body_paths, anthropic and openai (a JSON body), not both", s.ID)
+	}
+	if err := r.buildBodyPaths(&s.Match.BodyPaths); err != nil {
+		return nil, "", err
+	}
+	if err := r.buildAIMatch(&s.Match.Anthropic, &s.Match.OpenAI); err != nil {
+		return nil, "", err
+	}
 	if s.Match.Body.Kind != 0 {
+		if err := literalBody(&s.Match.Body, s.ID, "match.body"); err != nil {
+			return nil, "", err
+		}
 		v, err := nodeJSON(&s.Match.Body)
 		if err != nil {
 			return nil, "", err
@@ -327,6 +509,48 @@ func (r *Route) buildPath(p string, n *yaml.Node) error {
 	}
 	r.Path = p
 	return nil
+}
+
+func (r *Route) buildHost(n *yaml.Node) error {
+	switch n.Kind {
+	case 0:
+		return nil
+	case yaml.ScalarNode:
+		if n.ShortTag() != "!!str" {
+			break
+		}
+		if _, port, err := net.SplitHostPort(n.Value); err == nil && port != "" {
+			return errAt(n, "route %s: match.host %q holds a port; give the host name alone, since the port isn't matched", r.ID, n.Value)
+		}
+		why := ""
+		switch {
+		case strings.Contains(n.Value, "*"):
+			why = "is a wildcard; match several hosts with { matches: <RE2> }"
+		case net.ParseIP(strings.Trim(n.Value, "[]")) != nil:
+			if n.Value != strings.ToLower(n.Value) {
+				why = "must be written in lower case"
+			}
+		default:
+			why = checkHostName(n.Value)
+		}
+		if why != "" {
+			return errAt(n, "route %s: match.host %q %s", r.ID, n.Value, why)
+		}
+		r.host = &valueMatch{name: "host", exact: strings.Trim(n.Value, "[]")}
+		return nil
+	case yaml.MappingNode:
+		if len(n.Content) != 2 || n.Content[0].Value != "matches" || n.Content[1].Kind != yaml.ScalarNode {
+			break
+		}
+		src := n.Content[1].Value
+		re, err := regexp.Compile(`^(?:` + src + `)$`)
+		if err != nil {
+			return errAt(n.Content[1], "route %s: match.host: invalid RE2 pattern: %v", r.ID, err)
+		}
+		r.host = &valueMatch{name: "host", re: re, src: src}
+		return nil
+	}
+	return errAt(n, "route %s: match.host: give the host name, such as api.vendor.example.test, or { matches: <RE2> }", r.ID)
 }
 
 func valueMatches(n *yaml.Node, what, id string, header bool) ([]valueMatch, error) {
@@ -400,7 +624,15 @@ func (r *Route) matchKey() (string, error) {
 		}
 		return out
 	}
-	key := []any{r.Method, segs, vm(r.query), vm(r.headers), r.hasBody, r.body}
+	var host []any
+	if r.host != nil {
+		host = vm([]valueMatch{*r.host})
+	}
+	var ai []any
+	if r.aiMatch != nil {
+		ai = r.aiMatch.key()
+	}
+	key := []any{r.Method, segs, host, vm(r.query), vm(r.headers), vm(r.form), r.hasBody, r.body, r.bodyPathsKey(), ai}
 	b, err := json.Marshal(key)
 	return string(b), err
 }
@@ -415,16 +647,19 @@ func (r *Route) buildRespond(s *respondSpec, n, routeNode *yaml.Node, dir string
 		r.status = *s.Status
 	}
 	bodies := 0
-	for _, set := range []bool{s.JSON.Kind != 0, s.Text.Kind != 0, s.File != ""} {
+	for _, set := range []bool{s.JSON.Kind != 0, s.Text.Kind != 0, s.File != "", s.Anthropic.Kind != 0, s.OpenAI.Kind != 0} {
 		if set {
 			bodies++
 		}
 	}
 	if bodies > 1 {
-		return errAt(at, "route %s: respond takes at most one of json, text and file", r.ID)
+		return errAt(at, "route %s: respond takes at most one of json, text, file, anthropic and openai", r.ID)
 	}
 	if bodies == 1 && (r.status == 204 || r.status == 304) {
-		return errAt(at, "route %s: a %d answer has no body; remove json, text or file", r.ID, r.status)
+		return errAt(at, "route %s: a %d answer has no body; remove json, text, file, anthropic or openai", r.ID, r.status)
+	}
+	if (s.Anthropic.Kind != 0 || s.OpenAI.Kind != 0) && r.status != 200 {
+		return errAt(orNode(child(n, "status"), at), "route %s: an anthropic or openai answer is a model's reply, status 200; answer an error with status and json", r.ID)
 	}
 	contentType := ""
 	if s.Headers.Kind != 0 {
@@ -453,6 +688,9 @@ func (r *Route) buildRespond(s *respondSpec, n, routeNode *yaml.Node, dir string
 			seen[lower] = true
 			if lower == "content-type" {
 				contentType = v.Value
+				if s.Anthropic.Kind != 0 || s.OpenAI.Kind != 0 {
+					return errAt(k, "route %s: respond.headers can't set Content-Type for an anthropic or openai answer, which is JSON or, for a request with stream: true, text/event-stream", r.ID)
+				}
 			}
 			r.header = append(r.header, [2]string{k.Value, v.Value})
 		}
@@ -475,6 +713,25 @@ func (r *Route) buildRespond(s *respondSpec, n, routeNode *yaml.Node, dir string
 			return err
 		}
 		r.text, r.hasText = s.Text.Value, true
+	case s.Anthropic.Kind != 0, s.OpenAI.Kind != 0:
+		kind, node := KindAnthropic, &s.Anthropic
+		if s.OpenAI.Kind != 0 {
+			kind, node = KindOpenAI, &s.OpenAI
+		}
+		v, err := nodeJSON(node)
+		if err != nil {
+			return err
+		}
+		a, err := buildAIAnswer(kind, v, "respond."+kind)
+		if err != nil {
+			return errAt(node, "route %s: %v", r.ID, err)
+		}
+		for _, t := range a.templated() {
+			if err := r.checkValueTemplates(t, node); err != nil {
+				return err
+			}
+		}
+		r.ai = a
 	case s.File != "":
 		fn := orNode(child(n, "file"), at)
 		if contentType == "" {
@@ -484,7 +741,7 @@ func (r *Route) buildRespond(s *respondSpec, n, routeNode *yaml.Node, dir string
 		if err != nil {
 			return errAt(fn, "route %s: file %s: %v", r.ID, s.File, err)
 		}
-		r.file, r.hasFile = b, true
+		r.file, r.fileName, r.hasFile = b, s.File, true
 	}
 	if s.Delay != "" {
 		d, err := time.ParseDuration(s.Delay)
@@ -493,6 +750,29 @@ func (r *Route) buildRespond(s *respondSpec, n, routeNode *yaml.Node, dir string
 		}
 		r.delay = d
 	}
+	return nil
+}
+
+func (r *Route) buildAIMatch(anthropic, openai *yaml.Node) error {
+	if anthropic.Kind != 0 && openai.Kind != 0 {
+		return errAt(openai, "route %s: match takes anthropic or openai, not both", r.ID)
+	}
+	kind, node := KindAnthropic, anthropic
+	if openai.Kind != 0 {
+		kind, node = KindOpenAI, openai
+	}
+	if node.Kind == 0 {
+		return nil
+	}
+	v, err := nodeJSON(node)
+	if err != nil {
+		return err
+	}
+	m, err := buildAIMatch(kind, v)
+	if err != nil {
+		return errAt(node, "route %s: %v", r.ID, err)
+	}
+	r.aiMatch = m
 	return nil
 }
 
@@ -538,13 +818,34 @@ func readBodyFile(dir, name string) ([]byte, error) {
 	return b, nil
 }
 
+func literalBody(n *yaml.Node, id, at string) error {
+	switch n.Kind {
+	case yaml.MappingNode:
+		if len(n.Content) == 2 && n.Content[0].Value == "matches" && n.Content[1].Kind == yaml.ScalarNode {
+			return errAt(n, "route %s: %s: { matches: ... } inside an exact JSON value isn't supported: it would only match an object whose one key is matches; give the field its own path in match.body_paths, such as body_paths: { \"$.user.email\": { matches: <RE2> } }", id, at)
+		}
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			if err := literalBody(n.Content[i+1], id, at+"."+n.Content[i].Value); err != nil {
+				return err
+			}
+		}
+	case yaml.SequenceNode:
+		for i, c := range n.Content {
+			if err := literalBody(c, id, fmt.Sprintf("%s[%d]", at, i)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (r *Route) checkValueTemplates(v any, n *yaml.Node) error {
 	switch x := v.(type) {
 	case string:
 		return r.checkTemplates(x, n)
 	case map[string]any:
 		for _, k := range sortedKeys(x) {
-			if templateRE.MatchString(k) || strings.Contains(k, "{{") {
+			if strings.Contains(k, openBraces) {
 				return errAt(n, "route %s: respond.json key %q: templates go only in values", r.ID, k)
 			}
 			if err := r.checkValueTemplates(x[k], n); err != nil {
@@ -557,27 +858,6 @@ func (r *Route) checkValueTemplates(v any, n *yaml.Node) error {
 				return err
 			}
 		}
-	}
-	return nil
-}
-
-func (r *Route) checkTemplates(s string, n *yaml.Node) error {
-	for _, m := range templateRE.FindAllStringSubmatch(s, -1) {
-		name := m[1]
-		switch {
-		case name == "seq":
-		case strings.HasPrefix(name, "path."):
-			if !r.params[strings.TrimPrefix(name, "path.")] {
-				return errAt(n, "route %s: template {{%s}}: the path has no {%s}", r.ID, name, strings.TrimPrefix(name, "path."))
-			}
-		case strings.HasPrefix(name, "query.") && len(name) > len("query."):
-		default:
-			return errAt(n, "route %s: unknown template {{%s}}; only {{path.<name>}}, {{query.<name>}} and {{seq}} are supported", r.ID, name)
-		}
-	}
-	rest := templateRE.ReplaceAllString(s, "")
-	if strings.Contains(rest, "{{") || strings.Contains(rest, "}}") {
-		return errAt(n, "route %s: %q holds {{ or }} that isn't a template; only {{path.<name>}}, {{query.<name>}} and {{seq}} are supported", r.ID, s)
 	}
 	return nil
 }

@@ -1,0 +1,455 @@
+package runner
+
+import (
+	"fmt"
+	"regexp"
+	"regexp/syntax"
+	"sort"
+	"strings"
+	"unicode/utf8"
+
+	"proctor/internal/expr"
+)
+
+const (
+	maxDifferences  = 10
+	maxCollected    = 1000
+	diffValueBytes  = 100
+	stopContext     = 40
+	longText        = 80
+	maxMultisetWork = 4_000_000
+	maxPatternWork  = 50_000_000
+)
+
+type explainer func(s *scrubber) []string
+
+type difference struct {
+	format string
+	values []any
+}
+
+func (r *Runner) hiddenTarget(target string, red []string) bool {
+	return r.listedPath(target, red) || r.sensitiveTarget(target)
+}
+
+func (r *Runner) explainEqual(target string, want, got any, red []string) explainer {
+	if r.hiddenTarget(target, red) {
+		return nil
+	}
+	wt, wantText := want.(string)
+	gt, gotText := got.(string)
+	if wantText && gotText {
+		if len(wt) < longText && len(gt) < longText && !strings.Contains(wt+gt, "\n") {
+			return nil
+		}
+		return func(s *scrubber) []string { return []string{textDifference(s, wt, gt)} }
+	}
+	_, wantList := want.([]any)
+	_, wantObj := want.(map[string]any)
+	if !wantList && !wantObj {
+		return nil
+	}
+	return func(s *scrubber) []string {
+		var out diffs
+		r.differ(newRedactPath(target), want, got, red, &out)
+		return out.render(s)
+	}
+}
+
+func (r *Runner) explainUnordered(target string, want, got []any, red []string) explainer {
+	if r.hiddenTarget(target, red) {
+		return nil
+	}
+	return func(s *scrubber) []string {
+		var out diffs
+		r.listItems(newRedactPath(target), want, got, red, &out)
+		return out.render(s)
+	}
+}
+
+func (r *Runner) differ(p redactPath, want, got any, red []string, out *diffs) {
+	if expr.Equal(want, got) {
+		return
+	}
+	add := func(format string, values ...any) {
+		out.add(difference{format: p.canonical + ": " + format, values: values})
+	}
+	if out.full() {
+		return
+	}
+	if r.listedAt(p, red) {
+		add("expected %s, got %s", redacted, redacted)
+		return
+	}
+	switch w := want.(type) {
+	case map[string]any:
+		g, isObj := got.(map[string]any)
+		if !isObj {
+			add("expected an object, got %s", r.redactAt(p, got, red))
+			return
+		}
+		keys := sortedKeys(w)
+		for _, k := range sortedKeys(g) {
+			if _, has := w[k]; !has {
+				keys = append(keys, k)
+			}
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			at := p.child(k)
+			wv, inWant := w[k]
+			gv, inGot := g[k]
+			switch {
+			case !inGot:
+				out.add(difference{format: at.canonical + ": missing; expected %s", values: []any{r.redactAt(at, wv, red)}})
+			case !inWant:
+				out.add(difference{format: at.canonical + ": not expected; got %s", values: []any{r.redactAt(at, gv, red)}})
+			default:
+				r.differ(at, wv, gv, red, out)
+			}
+		}
+	case []any:
+		g, isList := got.([]any)
+		if !isList {
+			add("expected a list, got %s", r.redactAt(p, got, red))
+			return
+		}
+		if len(w) == len(g) && (len(w)*len(g) > maxMultisetWork || !sameMultiset(w, g)) {
+			for i := range w {
+				r.differ(p.index(i), w[i], g[i], red, out)
+			}
+			return
+		}
+		r.listItems(p, w, g, red, out)
+	default:
+		add("expected %s, got %s", r.redactAt(p, want, red), r.redactAt(p, got, red))
+	}
+}
+
+func (r *Runner) listItems(p redactPath, want, got []any, red []string, out *diffs) {
+	if len(want)*len(got) > maxMultisetWork {
+		out.add(difference{format: fmt.Sprintf("%s: expected %d elements, got %d; the lists are too long to pair their elements", p.canonical, len(want), len(got))})
+		return
+	}
+	used := make([]bool, len(got))
+	var missing []int
+	for i, w := range want {
+		found := false
+		for j, g := range got {
+			if !used[j] && expr.Equal(w, g) {
+				used[j], found = true, true
+				break
+			}
+		}
+		if !found {
+			missing = append(missing, i)
+		}
+	}
+	var extra []int
+	for j := range got {
+		if !used[j] {
+			extra = append(extra, j)
+		}
+	}
+	if len(missing)+len(extra) == 0 {
+		for i := range want {
+			if !expr.Equal(want[i], got[i]) {
+				out.add(difference{format: fmt.Sprintf("%s: the same elements in another order; first at [%d]: expected %%s, got %%s", p.canonical, i), values: []any{r.redactAt(p.index(i), want[i], red), r.redactAt(p.index(i), got[i], red)}})
+				return
+			}
+		}
+		return
+	}
+	if len(want) != len(got) {
+		out.add(difference{format: fmt.Sprintf("%s: expected %d elements, got %d", p.canonical, len(want), len(got))})
+	}
+	for _, i := range missing {
+		out.add(difference{format: fmt.Sprintf("%s: missing %%s (expected element [%d])", p.canonical, i), values: []any{r.redactAt(p.index(i), want[i], red)}})
+	}
+	for _, j := range extra {
+		out.add(difference{format: fmt.Sprintf("%s: not expected %%s (element [%d])", p.canonical, j), values: []any{r.redactAt(p.index(j), got[j], red)}})
+	}
+}
+
+type diffs struct {
+	list   []difference
+	capped bool
+}
+
+func (d *diffs) full() bool { return len(d.list) >= maxCollected }
+
+func (d *diffs) add(e difference) {
+	if d.full() {
+		d.capped = true
+		return
+	}
+	d.list = append(d.list, e)
+}
+
+func (d *diffs) render(s *scrubber) []string {
+	out := make([]string, 0, min(len(d.list), maxDifferences+1))
+	for i, e := range d.list {
+		if i == maxDifferences {
+			more := fmt.Sprintf("and %d other differences", len(d.list)-maxDifferences)
+			if d.capped {
+				more = fmt.Sprintf("and more than %d other differences", len(d.list)-maxDifferences)
+			}
+			out = append(out, more)
+			break
+		}
+		vals := make([]any, len(e.values))
+		for k, v := range e.values {
+			vals[k] = s.clean(ShortValue(s.walk(v), diffValueBytes))
+		}
+		out = append(out, s.clean(fmt.Sprintf(e.format, vals...)))
+	}
+	return out
+}
+
+func ShortValue(v any, limit int) string {
+	if t, isText := v.(string); isText && len(t) > limit {
+		n := limit
+		for n > 0 && !utf8.RuneStart(t[n]) {
+			n--
+		}
+		return fmt.Sprintf("%s… (%d bytes)", compactJSON(t[:n]), len(t))
+	}
+	t := compactJSON(v)
+	if len(t) <= limit {
+		return t
+	}
+	n := limit
+	for n > 0 && !utf8.RuneStart(t[n]) {
+		n--
+	}
+	return fmt.Sprintf("%s… (%d bytes of JSON)", t[:n], len(t))
+}
+
+func (r *Runner) explainPattern(target string, re *regexp.Regexp, source, text string, red []string) explainer {
+	if r.hiddenTarget(target, red) {
+		return nil
+	}
+	return func(s *scrubber) []string {
+		if s.clean(source) != source {
+			return []string{"the pattern holds a hidden value, so where it stops matching isn't shown: it would tell how much of the hidden value the text holds"}
+		}
+		at, ok := patternStop(re, text)
+		if !ok {
+			return nil
+		}
+		return []string{patternDifference(s, text, at)}
+	}
+}
+
+func patternDifference(s *scrubber, text string, at int) string {
+	switch {
+	case text == "":
+		return "the text is empty, and the pattern needs at least one character"
+	case at >= len(text):
+		return fmt.Sprintf("the whole text, %d bytes, matches the start of the pattern, which expects more after %s", len(text), s.window(text, at, -stopContext))
+	}
+	at, inside := s.outside(text, at)
+	what := "the pattern stops matching at"
+	if inside {
+		what = "the pattern stops matching in a hidden value that starts at"
+	}
+	return fmt.Sprintf("%s %s%s, at %s", what, position(text, at), s.after(text, at), s.window(text, at, stopContext))
+}
+
+func textDifference(s *scrubber, want, got string) string {
+	at := 0
+	for at < len(want) && at < len(got) && want[at] == got[at] {
+		at++
+	}
+	for at > 0 && (at < len(want) && !utf8.RuneStart(want[at]) || at < len(got) && !utf8.RuneStart(got[at])) {
+		at--
+	}
+	gotAt, inGot := s.outside(got, at)
+	wantAt, inWant := s.outside(want, at)
+	at = min(gotAt, wantAt)
+	where, before := position(got, at), s.after(got, at)
+	hidden := ""
+	if inGot || inWant {
+		hidden = " in a hidden value"
+	}
+	switch {
+	case at >= len(got):
+		return fmt.Sprintf("the text ends at %s%s, where the expected text goes on with %s", where, before, s.window(want, at, stopContext))
+	case at >= len(want):
+		return fmt.Sprintf("the text goes on past the expected text's end at %s%s, with %s", where, before, s.window(got, at, stopContext))
+	}
+	return fmt.Sprintf("the texts first differ%s at %s%s: expected %s, got %s", hidden, where, before, s.window(want, at, stopContext), s.window(got, at, stopContext))
+}
+
+func position(text string, at int) string {
+	line := 1 + strings.Count(text[:at], "\n")
+	start := strings.LastIndexByte(text[:at], '\n') + 1
+	return fmt.Sprintf("line %d, column %d (byte %d of %d)", line, 1+utf8.RuneCountInString(text[start:at]), at, len(text))
+}
+
+func (s *scrubber) after(text string, at int) string {
+	if at == 0 {
+		return ""
+	}
+	return ", after " + s.window(text, at, -stopContext)
+}
+
+func (s *scrubber) spans(text string, from, to int) [][2]int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	longest := 0
+	for _, v := range append(append([]string(nil), s.values...), s.numbers...) {
+		longest = max(longest, len(v))
+	}
+	lo, hi := max(from-longest, 0), min(to+longest, len(text))
+	region := text[lo:hi]
+	var out [][2]int
+	find := func(v string, whole bool) {
+		for i := 0; i <= len(region)-len(v); {
+			k := strings.Index(region[i:], v)
+			if k < 0 {
+				break
+			}
+			if at := lo + i + k; !whole || wholeNumberAt(text, at, at+len(v)) {
+				out = append(out, [2]int{at, at + len(v)})
+			}
+			i += k + 1
+		}
+	}
+	for _, v := range s.values {
+		find(v, false)
+	}
+	for _, v := range s.numbers {
+		find(v, true)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i][0] < out[j][0] })
+	return out
+}
+
+func (s *scrubber) outside(text string, at int) (int, bool) {
+	inside := false
+	for moved := true; moved; {
+		moved = false
+		for _, sp := range s.spans(text, at, at) {
+			if sp[0] < at && at < sp[1] {
+				at, inside, moved = sp[0], true, true
+			}
+		}
+	}
+	return at, inside
+}
+
+func (s *scrubber) window(text string, at, n int) string {
+	from, to := at, min(at+n, len(text))
+	if n < 0 {
+		from, to = max(at+n, 0), at
+	}
+	for from > 0 && !utf8.RuneStart(text[from]) {
+		from--
+	}
+	for to < len(text) && !utf8.RuneStart(text[to]) {
+		to++
+	}
+	for _, sp := range s.spans(text, from, to) {
+		if sp[0] < from && from < sp[1] {
+			from = sp[0]
+		}
+		if sp[0] < to && to < sp[1] {
+			to = sp[1]
+		}
+	}
+	out := compactJSON(s.clean(text[from:to]))
+	if n < 0 && from > 0 {
+		out = "…" + out
+	}
+	if n > 0 && to < len(text) {
+		out += "…"
+	}
+	return out
+}
+
+func patternStop(re *regexp.Regexp, text string) (int, bool) {
+	parsed, err := syntax.Parse(re.String(), syntax.Perl)
+	if err != nil {
+		return 0, false
+	}
+	prog, err := syntax.Compile(parsed.Simplify())
+	if err != nil {
+		return 0, false
+	}
+	m := &patternVM{prog: prog, seen: make([]int, len(prog.Inst))}
+	first := rune(-1)
+	if len(text) > 0 {
+		first, _ = utf8.DecodeRuneInString(text)
+	}
+	list := m.add(nil, uint32(prog.Start), syntax.EmptyOpContext(-1, first))
+	work := 0
+	for i := 0; i < len(text); {
+		r, w := utf8.DecodeRuneInString(text[i:])
+		after := rune(-1)
+		if i+w < len(text) {
+			after, _ = utf8.DecodeRuneInString(text[i+w:])
+		}
+		flag := syntax.EmptyOpContext(r, after)
+		m.stamp++
+		var next []uint32
+		for _, pc := range list {
+			if work++; work > maxPatternWork {
+				return 0, false
+			}
+			inst := &prog.Inst[pc]
+			if takes(inst, r) {
+				next = m.add(next, inst.Out, flag)
+			}
+		}
+		if len(next) == 0 {
+			return i, true
+		}
+		list = next
+		i += w
+	}
+	return len(text), true
+}
+
+type patternVM struct {
+	prog  *syntax.Prog
+	seen  []int
+	stamp int
+}
+
+func (m *patternVM) add(list []uint32, pc uint32, flag syntax.EmptyOp) []uint32 {
+	if m.seen[pc] == m.stamp+1 {
+		return list
+	}
+	m.seen[pc] = m.stamp + 1
+	inst := &m.prog.Inst[pc]
+	switch inst.Op {
+	case syntax.InstAlt, syntax.InstAltMatch:
+		list = m.add(list, inst.Out, flag)
+		return m.add(list, inst.Arg, flag)
+	case syntax.InstCapture, syntax.InstNop:
+		return m.add(list, inst.Out, flag)
+	case syntax.InstEmptyWidth:
+		if syntax.EmptyOp(inst.Arg)&^flag == 0 {
+			return m.add(list, inst.Out, flag)
+		}
+		return list
+	case syntax.InstFail, syntax.InstMatch:
+		return list
+	}
+	return append(list, pc)
+}
+
+func takes(inst *syntax.Inst, r rune) bool {
+	switch inst.Op {
+	case syntax.InstRune:
+		return inst.MatchRune(r)
+	case syntax.InstRune1:
+		return r == inst.Rune[0]
+	case syntax.InstRuneAny:
+		return true
+	case syntax.InstRuneAnyNotNL:
+		return r != '\n'
+	}
+	return false
+}

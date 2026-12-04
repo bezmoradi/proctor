@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
 const (
@@ -16,9 +17,7 @@ const (
 )
 
 var (
-	refRE    = regexp.MustCompile(`\$\{([^}]*)\}`)
 	varName  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$`)
-	fillRE   = regexp.MustCompile(`^fill\([0-9]+\)$`)
 	secretRE = regexp.MustCompile(`^secret\.`)
 )
 
@@ -38,7 +37,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		return v.r, nil
 	}
 	if p.Setup {
-		v.add("FIX-03", "$.do", "reading Docker is a verification step; setup goes through the application")
+		v.add("FIX-03", "$.do", "reading Docker is a verification step; setup goes through the application, so move this read into a scenario's steps")
 	}
 	args, isObject := p.Args.(map[string]any)
 	if o.list {
@@ -57,7 +56,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	default:
 		v.checkName(args)
 		if name, ok := args["name"].(string); ok {
-			v.r.Targets = []string{o.kind.single + "/" + refRE.ReplaceAllString(name, "{}")}
+			v.r.Targets = []string{o.kind.single + "/" + refs.Template(name, "{}")}
 		}
 	}
 	v.r.Refs = refNames(p.Args)
@@ -92,8 +91,12 @@ func (v *validation) refs(at, s string) ([]string, bool) {
 	}
 	ok := true
 	for _, n := range names {
-		if fillRE.MatchString(n) || secretRE.MatchString(n) {
-			v.add("HTTP-02", at, "${%s} may be used only in a request body or request headers, not in a Docker read", n)
+		switch {
+		case secretRE.MatchString(n):
+			v.add("HTTP-02", at, refs.SecretRefusal("docker"), n, "a Docker read")
+			ok = false
+		case refs.IsFill(n):
+			v.add("HTTP-02", at, refs.FillRefusal, n, "a Docker read")
 			ok = false
 		}
 	}
@@ -115,7 +118,7 @@ func (v *validation) checkListArgs(args map[string]any) {
 	for _, k := range sortedKeys(lm) {
 		at := "$.with.labels"
 		switch {
-		case strings.Contains(k, "${"):
+		case refs.Has(k):
 			v.add(argsRule, at, "label key %q must be literal; only values may hold ${...}", k)
 			continue
 		case !labelKey.MatchString(k):
@@ -149,7 +152,7 @@ func (v *validation) checkListArgs(args map[string]any) {
 		switch {
 		case !isText:
 			v.add(argsRule, at, "a label key must be text, not %s", show(e))
-		case strings.Contains(k, "${"):
+		case refs.Has(k):
 			v.add(argsRule, at, "label key %q must be literal", k)
 		case !labelKey.MatchString(k):
 			v.add(argsRule, at, "label key %q must match %s", k, labelKey.String())
@@ -167,14 +170,15 @@ func (v *validation) checkListArgs(args map[string]any) {
 
 func references(s string) ([]string, error) {
 	var names []string
-	for _, m := range refRE.FindAllStringSubmatch(s, -1) {
-		if m[1] != "run.id" && !varName.MatchString(m[1]) && !fillRE.MatchString(m[1]) && !secretRE.MatchString(m[1]) {
-			return nil, fmt.Errorf("unsupported reference ${%s}: supported are ${run.id}, ${<identity>.<value>} and ${name} for values saved by earlier steps", m[1])
-		}
-		names = append(names, m[1])
+	found, err := refs.Names(s)
+	if err != nil {
+		return nil, err
 	}
-	if strings.Count(s, "${") != len(names) {
-		return nil, fmt.Errorf("unclosed ${ in %q", s)
+	for _, m := range found {
+		if m != "run.id" && !varName.MatchString(m) && !refs.IsFill(m) && !secretRE.MatchString(m) && !refs.Computed(m) {
+			return nil, fmt.Errorf("unsupported reference ${%s}: supported are ${run.id}, ${<identity>.<value>} and ${name} for values saved by earlier steps", m)
+		}
+		names = append(names, m)
 	}
 	return names, nil
 }
@@ -185,8 +189,8 @@ func refNames(v any) []string {
 	walk = func(v any) {
 		switch x := v.(type) {
 		case string:
-			for _, m := range refRE.FindAllStringSubmatch(x, -1) {
-				seen[m[1]] = true
+			for _, m := range refs.NamesIn(x) {
+				seen[m] = true
 			}
 		case map[string]any:
 			for _, e := range x {

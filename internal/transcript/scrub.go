@@ -28,7 +28,7 @@ func Compile(rules []model.ScrubRule) ([]Rule, []string) {
 	var out []Rule
 	var probs []string
 	if len(rules) > model.MaxScrubRules {
-		probs = append(probs, fmt.Sprintf("transcripts.scrub has %d rules, more than %d", len(rules), model.MaxScrubRules))
+		probs = append(probs, fmt.Sprintf("transcripts.scrub has %d rules, more than %d; merge or remove some", len(rules), model.MaxScrubRules))
 	}
 	seen := map[string]bool{}
 	for i, r := range rules {
@@ -78,11 +78,11 @@ func Compile(rules []model.ScrubRule) ([]Rule, []string) {
 
 func compilePattern(p string) (*regexp.Regexp, error) {
 	if len(p) > model.MaxPatternBytes {
-		return nil, fmt.Errorf("the pattern is %d bytes, longer than %d", len(p), model.MaxPatternBytes)
+		return nil, fmt.Errorf("the pattern is %d bytes, longer than %d; shorten it", len(p), model.MaxPatternBytes)
 	}
 	re, err := regexp.Compile(p)
 	if err != nil {
-		return nil, fmt.Errorf("pattern %q isn't a valid RE2 regular expression: %v", p, err)
+		return nil, fmt.Errorf("pattern %q isn't a valid RE2 regular expression: %v; correct it, without lookarounds or backreferences, which RE2 doesn't have", p, err)
 	}
 	if re.MatchString("") {
 		return nil, fmt.Errorf("pattern %q matches empty text, so it would match everywhere; require at least one character", p)
@@ -224,25 +224,47 @@ func eachPayload(tree map[string]any, f func(key string, v any) (any, error)) (m
 			newSteps[i] = st
 			continue
 		}
-		copied := make(map[string]any, len(sm))
-		for k, v := range sm {
-			copied[k] = v
+		copied, err := eachPayloadKey(sm, f)
+		if err != nil {
+			return nil, err
 		}
-		for _, k := range payloadKeys {
-			v, has := copied[k]
-			if !has {
-				continue
+		if reps, ok := copied["repetitions"].([]any); ok {
+			newReps := make([]any, len(reps))
+			for j, rep := range reps {
+				rm, ok := rep.(map[string]any)
+				if !ok {
+					newReps[j] = rep
+					continue
+				}
+				if newReps[j], err = eachPayloadKey(rm, f); err != nil {
+					return nil, err
+				}
 			}
-			nv, err := f(k, v)
-			if err != nil {
-				return nil, err
-			}
-			copied[k] = nv
+			copied["repetitions"] = newReps
 		}
 		newSteps[i] = copied
 	}
 	out["steps"] = newSteps
 	return out, nil
+}
+
+func eachPayloadKey(m map[string]any, f func(key string, v any) (any, error)) (map[string]any, error) {
+	copied := make(map[string]any, len(m))
+	for k, v := range m {
+		copied[k] = v
+	}
+	for _, k := range payloadKeys {
+		v, has := copied[k]
+		if !has {
+			continue
+		}
+		nv, err := f(k, v)
+		if err != nil {
+			return nil, err
+		}
+		copied[k] = nv
+	}
+	return copied, nil
 }
 
 type counter struct {

@@ -136,9 +136,12 @@ type Entry struct {
 	Time    string
 	Line    string
 
-	object map[string]any
-	pairs  map[string]logfmtValue
+	object  map[string]any
+	pairs   map[string]logfmtValue
+	message any
 }
+
+func (e Entry) MessageValue() any { return e.message }
 
 type Reading struct {
 	Entry    Entry
@@ -204,7 +207,7 @@ func (r Rules) jsonEntry(line string) (Entry, bool) {
 	if err := dec.Decode(&obj); err != nil || dec.More() {
 		return Entry{}, false
 	}
-	e := Entry{Message: text(obj[r.MessageField]), Time: text(obj["time"]), object: obj}
+	e := Entry{Message: text(obj[r.MessageField]), Time: text(obj["time"]), object: obj, message: obj[r.MessageField]}
 	switch v := obj[r.LevelField].(type) {
 	case string:
 		e.Level = v

@@ -1,10 +1,13 @@
 package commands
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -24,11 +27,16 @@ var UpdateAPI = "https://api.github.com"
 
 const updateWait = 2 * time.Second
 
+const updateCacheFor = 24 * time.Hour
+
+const updateCacheLimit = 4096
+
 var checkedCommands = map[string]bool{"validate": true, "integrity": true, "diff": true, "run": true}
 
 type updateCheck struct {
 	started time.Time
 	result  chan string
+	problem string
 }
 
 func wantsUpdateCheck(cmd *cobra.Command) bool {
@@ -50,12 +58,31 @@ func wantsUpdateCheck(cmd *cobra.Command) bool {
 func (u *updateCheck) start() {
 	u.started = time.Now()
 	u.result = make(chan string, 1)
-	go func() { u.result <- newerVersion() }()
+	c := openUpdateCache()
+	u.problem = c.problem
+	known := c.entry.Latest
+	if c.fresh(u.started) {
+		u.result <- newerThanRunning(known)
+		return
+	}
+	c.save(u.started, known)
+	go func() {
+		latest, answered := latestRelease()
+		if !answered {
+			u.result <- newerThanRunning(known)
+			return
+		}
+		c.save(time.Now(), latest)
+		u.result <- newerThanRunning(latest)
+	}()
 }
 
 func (u *updateCheck) report(w io.Writer) {
 	if u.result == nil {
 		return
+	}
+	if u.problem != "" {
+		fmt.Fprintf(w, "\nproctor: the update check doesn't keep its answer, so it asks GitHub on each command: %s. Remove it, or set PROCTOR_NO_UPDATE_CHECK=1.\n", safe(u.problem))
 	}
 	wait := updateWait - time.Since(u.started)
 	if wait < 0 {
@@ -68,6 +95,112 @@ func (u *updateCheck) report(w io.Writer) {
 		}
 	case <-time.After(wait):
 	}
+}
+
+func updateSource() string {
+	return UpdateAPI + "/repos/" + UpdateRepo + "/releases/latest"
+}
+
+type updateCache struct {
+	path    string
+	problem string
+	entry   updateEntry
+}
+
+type updateEntry struct {
+	Source  string    `json:"source"`
+	Checked time.Time `json:"checked"`
+	Latest  string    `json:"latest"`
+}
+
+func openUpdateCache() *updateCache {
+	base, err := os.UserCacheDir()
+	if err != nil || !filepath.IsAbs(base) {
+		return &updateCache{}
+	}
+	dir := filepath.Join(base, "proctor")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return &updateCache{}
+	}
+	if fi, err := os.Stat(dir); err != nil {
+		return &updateCache{}
+	} else if p := foreignEntry(dir, fi, true); p != "" {
+		return &updateCache{problem: p}
+	}
+	c := &updateCache{path: filepath.Join(dir, "update-check.json")}
+	fi, err := os.Lstat(c.path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return c
+	}
+	if err != nil {
+		return &updateCache{}
+	}
+	if p := foreignEntry(c.path, fi, false); p != "" {
+		return &updateCache{problem: p}
+	}
+	f, err := os.OpenFile(c.path, os.O_RDONLY|noFollow|nonBlock, 0)
+	if err != nil {
+		return &updateCache{}
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err != nil || !os.SameFile(fi, st) {
+		return &updateCache{}
+	}
+	data, err := io.ReadAll(io.LimitReader(f, updateCacheLimit+1))
+	if err != nil || len(data) > updateCacheLimit {
+		return c
+	}
+	var e updateEntry
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&e) != nil || e.Source != updateSource() || !validTag(e.Latest) {
+		return c
+	}
+	c.entry = e
+	return c
+}
+
+func foreignEntry(path string, fi fs.FileInfo, dir bool) string {
+	switch {
+	case fi.Mode()&fs.ModeSymlink != 0:
+		return path + " is a symbolic link"
+	case dir && !fi.IsDir():
+		return path + " isn't a folder"
+	case !dir && !fi.Mode().IsRegular():
+		return path + " isn't a regular file"
+	case !ownedByMe(fi):
+		return path + " belongs to another user"
+	}
+	return ""
+}
+
+func validTag(tag string) bool {
+	return tag == "" || strings.HasPrefix(tag, "v") && versionPattern.MatchString(tag)
+}
+
+func (c *updateCache) fresh(now time.Time) bool {
+	if c.entry.Source == "" || c.entry.Checked.After(now) {
+		return false
+	}
+	return now.Sub(c.entry.Checked) < updateCacheFor
+}
+
+func (c *updateCache) save(checked time.Time, latest string) {
+	if c.path == "" {
+		return
+	}
+	data, err := json.Marshal(updateEntry{Source: updateSource(), Checked: checked.UTC(), Latest: latest})
+	if err != nil {
+		return
+	}
+	_ = writePrivate(c.path, append(data, '\n'))
+}
+
+func newerThanRunning(tag string) string {
+	if tag == "" || !isNewer(tag, Version) {
+		return ""
+	}
+	return strings.TrimPrefix(tag, "v")
 }
 
 func installDirPrefix() string {
@@ -86,35 +219,39 @@ func installDirPrefix() string {
 	return "PROCTOR_INSTALL_DIR='" + strings.ReplaceAll(dir, "'", `'\''`) + "' "
 }
 
-func newerVersion() string {
+func latestRelease() (string, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), updateWait)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, UpdateAPI+"/repos/"+UpdateRepo+"/releases/latest", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, updateSource(), nil)
 	if err != nil {
-		return ""
+		return "", false
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "proctor/"+Version)
 	res, err := github.Client(updateWait).Do(req)
 	if err != nil {
-		return ""
+		return "", false
 	}
 	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode != http.StatusOK {
-		return ""
+	switch res.StatusCode {
+	case http.StatusNotFound:
+		return "", true
+	case http.StatusOK:
+	default:
+		return "", false
 	}
 	var info struct {
 		TagName    string `json:"tag_name"`
 		Draft      bool   `json:"draft"`
 		Prerelease bool   `json:"prerelease"`
 	}
-	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&info); err != nil || info.Draft || info.Prerelease {
-		return ""
+	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&info); err != nil {
+		return "", false
 	}
-	if !strings.HasPrefix(info.TagName, "v") || !isNewer(info.TagName, Version) {
-		return ""
+	if info.Draft || info.Prerelease || info.TagName == "" || !validTag(info.TagName) {
+		return "", true
 	}
-	return strings.TrimPrefix(info.TagName, "v")
+	return info.TagName, true
 }
 
 var versionPattern = regexp.MustCompile(`^v?(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$`)

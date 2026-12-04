@@ -1,0 +1,7 @@
+version: 2
+suite: b
+scenarios:
+  - id: VS-b
+    name: one more file
+    steps:
+      - { id: echo, do: cli.run, with: { command: echo, args: [b] }, expect: { equal: { $.exit_code: 0, $.stdout_text: b } } }

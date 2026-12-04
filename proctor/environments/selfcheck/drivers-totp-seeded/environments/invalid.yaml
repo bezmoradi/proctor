@@ -1,0 +1,8 @@
+environment: drivers-totp-seeded
+secrets:
+  seeded: { env: SELFCHECK_TOTP_SEED }
+drivers:
+  cli: {}
+  totp:
+    seeded_env: SELFCHECK_TOTP_SEED
+    used_until: { unnamed: 4102444800 }

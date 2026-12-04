@@ -1,0 +1,6 @@
+version: 2
+project: drivers-totp-invalid
+manifest: manifest.yaml
+secrets: [seed]
+drivers:
+  totp: { official: totp }

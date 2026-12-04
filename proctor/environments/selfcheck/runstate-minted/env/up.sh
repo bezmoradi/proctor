@@ -1,0 +1,32 @@
+#!/bin/sh
+set -eu
+if exe=$(readlink "/proc/$PPID/exe" 2>/dev/null); then
+	bin=$(dirname "$exe")
+else
+	bin=$(dirname "$(command -v proctor-sim-http)")
+fi
+if [ ! -x "$bin/proctor-sim-http" ]; then
+	echo "up: proctor-sim-http isn't in $bin" >&2
+	exit 1
+fi
+dir=$PROCTOR_INSTANCE_DIR
+"$bin/proctor-sim-http" --routes proctor/environments/selfcheck/runstate-minted/environments/routes.yaml --addr 127.0.0.1:0 >"$dir/http.log" 2>&1 &
+echo $! >"$dir/http.pid"
+tries=0
+port=
+while [ -z "$port" ]; do
+	port=$(sed -n 's/.*listening on http:\/\/127\.0\.0\.1:\([0-9][0-9]*\).*/\1/p' "$dir/http.log")
+	[ -n "$port" ] && break
+	tries=$((tries + 1))
+	if [ "$tries" -gt 100 ]; then
+		echo "up: no address in $dir/http.log" >&2
+		cat "$dir/http.log" >&2
+		exit 1
+	fi
+	sleep 0.1
+done
+cat >"$dir/binding.yaml" <<BINDING
+environment: $PROCTOR_INSTANCE_NAME
+drivers:
+  api: { base_url: "http://127.0.0.1:$port", user_agent: proctor-selfcheck }
+BINDING

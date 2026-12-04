@@ -1,0 +1,12 @@
+version: 2
+project: drivers-lambda-invalid
+manifest: manifest.yaml
+identities:
+  alice: { type: bearer }
+drivers:
+  lambda:
+    official: lambda
+    policy:
+      functions:
+        api: { url: true, timeout: 5s }
+        job: {}

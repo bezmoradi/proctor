@@ -1,0 +1,140 @@
+package simhttp
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+)
+
+const MaxAnswers = 100
+
+type AnswerSpec struct {
+	Status    int               `json:"status,omitempty"`
+	Headers   map[string]string `json:"headers,omitempty"`
+	JSON      json.RawMessage   `json:"json,omitempty"`
+	Text      *string           `json:"text,omitempty"`
+	Anthropic json.RawMessage   `json:"anthropic,omitempty"`
+	OpenAI    json.RawMessage   `json:"openai,omitempty"`
+	DelayMS   int64             `json:"delay_ms,omitempty"`
+}
+
+func decodeValue(raw json.RawMessage) (any, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return nil, err
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("trailing data")
+	}
+	return v, nil
+}
+
+func (rt *Route) answerRoutes(specs []AnswerSpec) ([]*Route, error) {
+	out := make([]*Route, 0, len(specs))
+	for i, a := range specs {
+		r, err := rt.answerRoute(a)
+		if err != nil {
+			msg := err.Error()
+			var le *LoadError
+			if errors.As(err, &le) {
+				msg = le.Msg
+			}
+			msg = strings.TrimPrefix(msg, "route "+rt.ID+": ")
+			return nil, fmt.Errorf("answers[%d]: %s", i, msg)
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+func (rt *Route) answerRoute(a AnswerSpec) (*Route, error) {
+	r := &Route{ID: rt.ID, Method: rt.Method, Path: rt.Path, params: rt.params, status: 200}
+	if a.Status != 0 {
+		if a.Status < 200 || a.Status > 599 {
+			return nil, errors.New("status must be from 200 to 599")
+		}
+		r.status = a.Status
+	}
+	bodies := 0
+	for _, set := range []bool{a.JSON != nil, a.Text != nil, a.Anthropic != nil, a.OpenAI != nil} {
+		if set {
+			bodies++
+		}
+	}
+	ai := a.Anthropic != nil || a.OpenAI != nil
+	switch {
+	case bodies > 1:
+		return nil, errors.New("give at most one of json, text, anthropic and openai")
+	case bodies == 1 && (r.status == 204 || r.status == 304):
+		return nil, fmt.Errorf("a %d answer has no body", r.status)
+	case ai && r.status != 200:
+		return nil, errors.New("an anthropic or openai answer is a model's reply, status 200; answer an error with status and json")
+	}
+	if a.DelayMS != 0 {
+		d := time.Duration(a.DelayMS) * time.Millisecond
+		if a.DelayMS < 0 || d < MinDelay || d > MaxDelay {
+			return nil, fmt.Errorf("delay_ms must be from 1 to %d", MaxDelay.Milliseconds())
+		}
+		r.delay = d
+	}
+	for _, name := range sortedKeys(a.Headers) {
+		v := a.Headers[name]
+		lower := strings.ToLower(name)
+		switch {
+		case !headerNameRE.MatchString(name):
+			return nil, fmt.Errorf("headers: %q is not a header name", name)
+		case forbiddenResponseHeaders[lower]:
+			return nil, fmt.Errorf("headers can't set %s; the sim sets it", name)
+		case strings.ContainsAny(v, "\r\n"):
+			return nil, fmt.Errorf("headers.%s holds a line break", name)
+		case lower == "content-type" && ai:
+			return nil, errors.New("headers can't set Content-Type for an anthropic or openai answer, which is JSON or, for a request with stream: true, text/event-stream")
+		}
+		if err := r.checkTemplates(v, nil); err != nil {
+			return nil, err
+		}
+		r.header = append(r.header, [2]string{name, v})
+	}
+	switch {
+	case a.JSON != nil:
+		v, err := decodeValue(a.JSON)
+		if err != nil {
+			return nil, fmt.Errorf("json is not valid JSON: %v", err)
+		}
+		if err := r.checkValueTemplates(v, nil); err != nil {
+			return nil, err
+		}
+		r.json, r.hasJSON = v, true
+	case a.Text != nil:
+		if err := r.checkTemplates(*a.Text, nil); err != nil {
+			return nil, err
+		}
+		r.text, r.hasText = *a.Text, true
+	case ai:
+		kind, raw := KindAnthropic, a.Anthropic
+		if a.OpenAI != nil {
+			kind, raw = KindOpenAI, a.OpenAI
+		}
+		v, err := decodeValue(raw)
+		if err != nil {
+			return nil, fmt.Errorf("%s is not valid JSON: %v", kind, err)
+		}
+		answer, err := buildAIAnswer(kind, v, kind)
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range answer.templated() {
+			if err := r.checkValueTemplates(t, nil); err != nil {
+				return nil, err
+			}
+		}
+		r.ai = answer
+	}
+	return r, nil
+}

@@ -1,0 +1,22 @@
+version: 2
+suite: notes
+scenarios:
+  - id: NOTE-001
+    name: A note written to the emulator's table can be read back
+    steps:
+      - id: write
+        do: notes.put
+        with: { table: notes, item: { id: "note-${run.id}", text: "Hello from ${instance.name}" } }
+        expect: { equal: { $.written: true } }
+      - id: read
+        do: notes.get
+        with: { table: notes, key: { id: "note-${run.id}" } }
+        expect:
+          equal:
+            $.found: true
+            $.item.text: "Hello from ${instance.name}"
+    cleanup:
+      - id: remove
+        do: notes.delete
+        with: { table: notes, key: { id: "note-${run.id}" } }
+        expect: { equal: { $.deleted: true } }

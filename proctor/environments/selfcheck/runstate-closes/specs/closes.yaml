@@ -1,0 +1,35 @@
+version: 2
+suite: closes
+tables:
+  - id: C-T01
+    name: a row whose server leaves its output open fails to close, so the next row's guarded cleanup and the teardown aren't sent
+    steps:
+      - id: start
+        do: cli.start
+        as: server
+        with: { command: serve, args: ["${row.mode}", "${run.id}"] }
+        expect: { equal: { $.started: true } }
+      - id: up
+        do: cli.output
+        on: server
+        eventually: { within: 10s, every: 100ms }
+        expect: { contains: { $.stdout_text: "serving ${run.id}" } }
+      - id: look
+        do: cli.run
+        with: { command: look }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "empty\n" } }
+    cleanup:
+      - id: wipe
+        do: cli.run
+        with: { command: wipe }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "wiped\n" } }
+    teardown:
+      - id: wipe-all
+        do: cli.run
+        with: { command: wipe }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "wiped\n" } }
+    columns: [case, mode]
+    rows:
+      - [C-001, stay]
+      - [C-002, escape]
+      - [C-003, stay]

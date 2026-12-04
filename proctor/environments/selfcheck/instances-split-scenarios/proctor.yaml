@@ -1,0 +1,39 @@
+version: 2
+project: selfcheck-split-scenarios
+manifest: manifest.yaml
+requires:
+  proctor: ">=0.0.0"
+  features: [cli, environment, environment.name, environment.prepare, environment.shared_dir, run.instances, manifest.split, instance.dir, cli.dir_outside_repository, cli.fixed_env, cli.step_env, cli.args_line_breaks, tables.steps]
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        write:
+          program: sh
+          args: [-c, 'mkdir -p "$0" && printf "%s|%s|%s" "$CI" "$MODE" "$HOME" > "$0/env.txt"']
+          extra_args: 1
+          kind: act
+          targets: [files]
+          dir: ${instance.dir}
+          fixed_env: { MODE: fixed, HOME: "${instance.dir}" }
+          step_env: [CI]
+        read:
+          program: cat
+          extra_args: 1
+          kind: observe
+          targets: [files]
+          dir: ${instance.dir}
+        echo:
+          program: sh
+          args: [-c, 'printf %s "$0"']
+          extra_args: 1
+          kind: observe
+          targets: [checks]
+environment:
+  name: splitsc
+  prepare: env/prepare.sh
+  up: env/up.sh
+  down: env/down.sh
+  instances: { max: 3 }
+  parallel_safe: true

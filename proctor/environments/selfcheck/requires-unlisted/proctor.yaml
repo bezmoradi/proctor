@@ -2,7 +2,7 @@ version: 2
 project: selfcheck-requires-unlisted
 manifest: manifest.yaml
 requires:
-  features: [cli]
+  features: [cli, matchers.matches]
 drivers:
   cli:
     official: cli
@@ -12,6 +12,7 @@ drivers:
           program: sh
           args: [-c, "echo ok"]
           kind: observe
+          env: [LANG]
         tidy:
           program: sh
           args: [-c, "true"]

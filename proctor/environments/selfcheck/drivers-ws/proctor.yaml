@@ -1,0 +1,41 @@
+version: 2
+project: drivers-ws
+manifest: manifest.yaml
+drivers:
+  app:
+    official: ws
+    policy: { sim_target: true }
+  stream:
+    official: wsstub
+  secure:
+    official: ws
+    policy: { sim_target: true }
+  securestream:
+    official: wsstub
+  sim:
+    official: cli
+    policy:
+      commands:
+        bad-routes:
+          program: proctor-sim-ws
+          args: [--routes, proctor/environments/selfcheck/drivers-ws/environments/bad.yaml, --addr, "127.0.0.1:0"]
+          kind: observe
+relations:
+  - act: { driver: app, target: /v1/stream }
+    shows:
+      - { driver: stream, target: routes/stream }
+  - act: { driver: app, target: /v1/slow }
+    shows:
+      - { driver: stream, target: routes/slow }
+  - act: { driver: app, target: /v1/vault }
+    shows:
+      - { driver: stream, target: routes/vault }
+  - act: { driver: secure, target: /v1/stream }
+    shows:
+      - { driver: securestream, target: routes/stream }
+environment:
+  name: drivers-ws
+  up: env/up.sh
+  down: env/down.sh
+  instances: { max: 2 }
+  parallel_safe: true

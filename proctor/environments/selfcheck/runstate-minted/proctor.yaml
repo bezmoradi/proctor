@@ -1,0 +1,18 @@
+version: 2
+project: runstate-minted
+manifest: manifest.yaml
+requires:
+  proctor: ">=0.0.0"
+  features: [cleanup, environment, environment.name, http.sim_target, identities.minted, save.secret, save.secret_on_failure]
+drivers:
+  api:
+    official: http
+    policy: { sim_target: true }
+identities:
+  anonymous: { type: none }
+  signed_in: { type: bearer, minted: true }
+  key_holder: { type: bearer, minted: true }
+environment:
+  name: runstate-minted
+  up: env/up.sh
+  down: env/down.sh

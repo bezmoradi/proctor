@@ -1,0 +1,91 @@
+//go:build unix
+
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"os/signal"
+	"strconv"
+	"syscall"
+)
+
+const keeperArg = "-process-keeper"
+
+var signals = map[string]syscall.Signal{
+	"TERM": syscall.SIGTERM,
+	"INT":  syscall.SIGINT,
+	"HUP":  syscall.SIGHUP,
+	"QUIT": syscall.SIGQUIT,
+	"KILL": syscall.SIGKILL,
+	"USR1": syscall.SIGUSR1,
+	"USR2": syscall.SIGUSR2,
+	"ABRT": syscall.SIGABRT,
+	"ALRM": syscall.SIGALRM,
+	"BUS":  syscall.SIGBUS,
+	"FPE":  syscall.SIGFPE,
+	"ILL":  syscall.SIGILL,
+	"PIPE": syscall.SIGPIPE,
+	"SEGV": syscall.SIGSEGV,
+	"TRAP": syscall.SIGTRAP,
+}
+
+func startKeeper() (*exec.Cmd, *os.File, int, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, nil, 0, fmt.Errorf("the driver can't find its own program: %v", err)
+	}
+	rd, wr, err := os.Pipe()
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	cmd := &exec.Cmd{Path: exe, Args: []string{exe, keeperArg}, Dir: "/", Env: []string{}, Stdin: rd}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	err = cmd.Start()
+	_ = rd.Close()
+	if err != nil {
+		_ = wr.Close()
+		return nil, nil, 0, err
+	}
+	return cmd, wr, cmd.Process.Pid, nil
+}
+
+func keeperChild() int {
+	signal.Ignore(syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP, syscall.SIGQUIT, syscall.SIGUSR1, syscall.SIGUSR2, syscall.SIGPIPE)
+	_, _ = io.Copy(io.Discard, os.Stdin)
+	_ = syscall.Kill(0, syscall.SIGKILL)
+	return 0
+}
+
+func joinGroup(cmd *exec.Cmd, group int) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pgid: group}
+}
+
+func signalGroup(group int, name string) error {
+	sig, ok := signals[name]
+	if !ok {
+		return fmt.Errorf("unknown signal %s", name)
+	}
+	err := syscall.Kill(-group, sig)
+	if errors.Is(err, syscall.ESRCH) {
+		return nil
+	}
+	return err
+}
+
+func exitSignal(ps *os.ProcessState) string {
+	ws, ok := ps.Sys().(syscall.WaitStatus)
+	if !ok || !ws.Signaled() {
+		return ""
+	}
+	sig := ws.Signal()
+	for name, s := range signals {
+		if s == sig {
+			return name
+		}
+	}
+	return strconv.Itoa(int(sig))
+}

@@ -113,7 +113,7 @@ main() {
 	programs=
 	while read -r _ file; do
 		case $file in
-		proctor | proctor-driver-* | proctor-sim-*) ;;
+		proctor | proctor-sandbox | proctor-spy | proctor-driver-* | proctor-sim-*) ;;
 		*) continue ;;
 		esac
 		if [ -L "$pkg/$file" ] || [ ! -f "$pkg/$file" ] || [ ! -x "$pkg/$file" ]; then

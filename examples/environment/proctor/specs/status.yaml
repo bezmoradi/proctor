@@ -1,0 +1,14 @@
+version: 2
+suite: status
+scenarios:
+  - id: STATUS-001
+    name: The stand-in status service answers for its own instance
+    steps:
+      - id: status
+        do: status.request
+        identity: anonymous
+        with: { method: GET, path: /v1/status }
+        expect:
+          equal:
+            $.status: 200
+            $.body.state: ok

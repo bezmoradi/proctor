@@ -70,11 +70,13 @@ var transcriptKind = approvedKind{noun: "transcript", suffix: model.TranscriptSu
 func (r *Runner) SetReceived(w ReceivedWriter) { r.opt.Received = w }
 
 type stepRecord struct {
-	with    any
-	hasWith bool
-	fact    any
-	hasFact bool
-	poll    *transcript.Poll
+	with     any
+	hasWith  bool
+	fact     any
+	hasFact  bool
+	poll     *transcript.Poll
+	reps     []*stepRecord
+	repeated bool
 }
 
 type scenarioRecord struct {
@@ -83,6 +85,7 @@ type scenarioRecord struct {
 	model []model.Step
 	vars  expr.Vars
 	run   string
+	times map[string]any
 }
 
 var credentialHeaders = map[string]bool{"authorization": true, "proxy-authorization": true, "cookie": true, "set-cookie": true}
@@ -102,8 +105,10 @@ func (r *Runner) keepFact(sr *StepResult, fact any, red []string, t timing) {
 	if sr.rec == nil {
 		return
 	}
-	r.scrubRedacted("$", fact, red)
 	sr.rec.fact = r.redactTranscript(r.redactValue("$", fact, red))
+	if sr.local != nil {
+		sr.rec.fact = sr.local.walk(sr.rec.fact)
+	}
 	sr.rec.hasFact = true
 	if t.mode != "" {
 		sr.rec.poll = &transcript.Poll{Mode: t.mode, Window: t.window}
@@ -123,7 +128,7 @@ func (r *Runner) redactTranscript(v any) any {
 	case map[string]any:
 		out := make(map[string]any, len(x))
 		for k, e := range x {
-			if credentialHeaders[strings.ToLower(k)] || r.headers[strings.ToLower(k)] || dottedHeader(k, r.headers) {
+			if headerName(k, r.headers) {
 				out[k] = redacted
 				continue
 			}
@@ -155,7 +160,7 @@ func (r *Runner) recordTranscript(res *ScenarioResult, sc model.Scenario, setup 
 		snapshot[k] = v
 	}
 	run, _ := vars[expr.RunID].(string)
-	res.rec = &scenarioRecord{setup: setup, steps: own, model: allSteps(sc), vars: snapshot, run: run}
+	res.rec = &scenarioRecord{setup: setup, steps: own, model: allSteps(sc), vars: snapshot, run: run, times: timeValues(vars, timeRefs(allSteps(sc)))}
 }
 
 func setupResults(steps []StepResult) []StepResult {
@@ -179,11 +184,24 @@ func (r *Runner) transcriptDoc(sc model.Scenario, rec *scenarioRecord, specID st
 		if i < len(rec.model) {
 			st = rec.model[i]
 		}
-		ts := transcript.Step{ID: sr.ID, Phase: sr.Phase, Do: st.Do, Identity: st.Identity, Variant: st.Variant, Saved: sr.Saved}
+		ts := transcript.Step{ID: sr.ID, Phase: sr.Phase, Do: st.Do, Identity: st.Identity, Variant: st.Variant, Saved: sr.Saved, Wait: st.Wait}
 		if sr.Result != Pass {
 			ts.Result, ts.Reason, ts.Cause = string(sr.Result), sr.Reason, sr.Cause
 		}
-		if sr.rec != nil {
+		if st.Repeat != nil {
+			ts.Repeat = &transcript.Repeat{Times: st.Repeat.Times, Every: st.Repeat.Every, Check: st.Repeat.CheckName()}
+		}
+		switch {
+		case sr.rec != nil && sr.rec.repeated:
+			ts.Repetitions = []transcript.Repetition{}
+			for j, rec := range sr.rec.reps {
+				rp := transcript.Repetition{With: r.scrub.walk(rec.with), HasWith: rec.hasWith, Fact: r.scrub.walk(rec.fact), HasFact: rec.hasFact}
+				if j < len(sr.Repetitions) && sr.Repetitions[j].Result != Pass {
+					rp.Result = string(sr.Repetitions[j].Result)
+				}
+				ts.Repetitions = append(ts.Repetitions, rp)
+			}
+		case sr.rec != nil:
 			ts.With, ts.HasWith = r.scrub.walk(sr.rec.with), sr.rec.hasWith
 			ts.Fact, ts.HasFact = r.scrub.walk(sr.rec.fact), sr.rec.hasFact
 			ts.Poll = sr.rec.poll
@@ -211,6 +229,9 @@ func (r *Runner) placeholders(rec *scenarioRecord) []transcript.Sub {
 	if rec.run != "" {
 		add(rec.run, "${"+expr.RunID+"}")
 	}
+	if r.fix != nil {
+		add(r.fix.scope, "${"+expr.RunID+"}")
+	}
 	names := make([]string, 0, len(rec.vars))
 	for k := range rec.vars {
 		names = append(names, k)
@@ -227,6 +248,9 @@ func (r *Runner) placeholders(rec *scenarioRecord) []transcript.Sub {
 	}
 	for _, k := range sortedKeys(r.values) {
 		add(r.values[k], "${"+k+"}")
+	}
+	for _, k := range sortedKeys(rec.times) {
+		add(rec.times[k], "${"+k+"}")
 	}
 	return subs
 }

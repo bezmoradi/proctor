@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,80 +25,252 @@ const (
 )
 
 type callArgs struct {
-	Command string   `json:"command"`
-	Args    []string `json:"args"`
-	Stdin   *string  `json:"stdin"`
+	Command string            `json:"command"`
+	Args    []string          `json:"args"`
+	Stdin   *string           `json:"stdin"`
+	Env     map[string]string `json:"env"`
+}
+
+type prepared struct {
+	c       *command
+	a       callArgs
+	r       run
+	started string
 }
 
 func (d *driver) Call(ctx context.Context, p protocol.CallParams) (protocol.CallResult, error) {
-	if p.Op != opRun {
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "unknown operation %q; the cli driver has only %s", p.Op, opRun)
-	}
 	if d.repo == nil {
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseNotConfigured, "the cli driver has no connection")
 	}
-	if p.Credential != nil || p.Handle != "" {
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s takes no credential and no handle", p.Op)
+	if p.Credential != nil {
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s takes no credential", p.Op)
+	}
+	switch p.Op {
+	case opRun:
+		return d.callRun(ctx, p)
+	case opStart:
+		return d.callStart(p)
+	case opOutput, opSignal, opStdin:
+		return d.callProcess(ctx, p)
+	}
+	return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "unknown operation %q; the cli driver has %s", p.Op, strings.Join([]string{opRun, opStart, opOutput, opSignal, opStdin}, ", "))
+}
+
+func (d *driver) prepare(p protocol.CallParams) (prepared, error) {
+	if p.Handle != "" {
+		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s takes no handle", p.Op)
 	}
 	var a callArgs
 	if err := protocol.Decode(p.Args, &a); err != nil {
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: with: %v", p.Op, err)
+		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: with: %v", p.Op, err)
 	}
 	c := d.commands[a.Command]
 	switch {
 	case c == nil:
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "command %q isn't declared in the cli driver's policy (%s)", a.Command, argsRule)
+		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "command %q isn't declared in the cli driver's policy (%s)", a.Command, argsRule)
 	case len(a.Args) > c.ExtraArgs:
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "command %s takes at most %d arguments from a step, not %d (%s)", c.Name, c.ExtraArgs, len(a.Args), argsRule)
+		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "command %s takes at most %d arguments from a step, not %d (%s)", c.Name, c.ExtraArgs, len(a.Args), argsRule)
 	case a.Stdin != nil && len(*a.Stdin) > stdinLimit:
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "stdin holds %d bytes; at most %d are allowed (%s)", len(*a.Stdin), stdinLimit, argsRule)
+		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "stdin holds %d bytes; at most %d are allowed (%s)", len(*a.Stdin), stdinLimit, argsRule)
 	}
 	for _, s := range a.Args {
 		if strings.ContainsRune(s, 0) {
-			return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "an argument holds a NUL character (%s)", argsRule)
+			return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "an argument holds a NUL character (%s)", argsRule)
+		}
+	}
+	for _, name := range sortedKeys(a.Env) {
+		switch {
+		case !slices.Contains(c.StepEnv, name):
+			return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "command %s doesn't let a step set %s: its step_env lists %s (%s)", c.Name, name, listOrNone(c.StepEnv), argsRule)
+		case strings.ContainsRune(a.Env[name], 0):
+			return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "the step's env %s holds a NUL character (%s)", name, argsRule)
 		}
 	}
 	prog, err := d.repo.resolve(c)
 	if err != nil {
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: %v", c.Name, err)
+		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: %v", c.Name, err)
 	}
 	dir, err := d.repo.workDir(c.Dir)
 	if err != nil {
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: dir: %v", c.Name, err)
+		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: dir: %v", c.Name, err)
 	}
 	argv := append(append([]string{c.Program}, c.Args...), a.Args...)
 	if c.Kind == protocol.KindObserve {
-		if err := d.repo.checkArgFiles(argv[1:], c.Dir); err != nil {
-			return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: %v", c.Name, err)
+		if err := d.repo.checkArgFiles(c, argv[1:]); err != nil {
+			return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: %v", c.Name, err)
+		}
+		if err := d.repo.checkEnvFiles(c, a.Env); err != nil {
+			return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: %v", c.Name, err)
 		}
 	}
-	limit := defaultDeadline
+	stdin := ""
+	if a.Stdin != nil {
+		stdin = *a.Stdin
+	}
+	path, started := prog, c.Program
+	if w := d.wrapper; w != nil {
+		if err := w.unchanged(); err != nil {
+			return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: %v", c.Name, err)
+		}
+		argv = append(append(append([]string{w.path}, w.args...), prog), argv[1:]...)
+		path, started = w.path, "the wrapper "+w.path
+	}
+	r := run{path: path, argv: argv, dir: dir, env: d.environ(c, a.Env), stdin: stdin, grace: c.grace, offline: c.Network == networkNone}
+	return prepared{c: c, a: a, r: r, started: started}, nil
+}
+
+func (d *driver) callRun(ctx context.Context, p protocol.CallParams) (protocol.CallResult, error) {
+	pr, err := d.prepare(p)
+	if err != nil {
+		return protocol.CallResult{}, err
+	}
+	c := pr.c
+	limit, deadline := defaultDeadline, defaultDeadline
+	if p.DeadlineMS > 0 {
+		deadline = time.Duration(p.DeadlineMS) * time.Millisecond
+	}
 	if dl, ok := ctx.Deadline(); ok {
 		limit = time.Until(dl)
 	}
 	if c.limit > 0 && c.limit < limit {
 		limit = c.limit
 	}
-	stdin := ""
-	if a.Stdin != nil {
-		stdin = *a.Stdin
-	}
-	out, err := execute(ctx, run{path: prog, argv: argv, dir: dir, env: d.environ(c), stdin: stdin, limit: limit})
+	pr.r.limit = limit
+	out, err := execute(ctx, pr.r)
 	if err != nil {
-		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "command %s: cannot start %s: %v", c.Name, c.Program, err)
+		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "command %s: cannot start %s: %v", c.Name, pr.started, err)
 	}
 	fact := out.fact(c.Name)
 	return protocol.CallResult{Fact: fact, Evidence: protocol.Evidence{
-		Summary:         summary(c, out),
-		RequestExcerpt:  requestExcerpt(argv, dir, a.Stdin),
+		Summary:         summary(c, out, deadline),
+		RequestExcerpt:  requestExcerpt(pr.r.argv, pr.r.dir, pr.a.Env, pr.a.Stdin, pr.r.offline),
 		ResponseExcerpt: responseExcerpt(out),
 		DurationMS:      out.duration.Milliseconds(),
 	}}, nil
 }
 
-func (d *driver) environ(c *command) []string {
+func (d *driver) callStart(p protocol.CallParams) (protocol.CallResult, error) {
+	began := time.Now()
+	pr, err := d.prepare(p)
+	if err != nil {
+		return protocol.CallResult{}, err
+	}
+	c := pr.c
+	switch {
+	case !c.Start:
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "command %s isn't declared with start: true, so a step can only run it with cli.run (%s)", c.Name, processRule)
+	case d.procs.count() >= maxProcesses:
+		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "the scenario already has %d processes open, the most it may have; each stops when the scenario ends; start fewer processes in one scenario (%s)", maxProcesses, processRule)
+	}
+	pr.r.limit = c.limit
+	proc, err := startProcess(pr.r, c)
+	if err != nil {
+		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "command %s: cannot start %s: %v", c.Name, pr.started, err)
+	}
+	d.procs.add(proc)
+	pid := proc.cmd.Process.Pid
+	lifetime := "until the scenario ends"
+	if c.limit > 0 {
+		lifetime = fmt.Sprintf("until the scenario ends or its timeout of %s", c.limit)
+	}
+	return protocol.CallResult{
+		Fact:   map[string]any{"command": c.Name, "pid": pid, "started": true},
+		Handle: proc.id,
+		Evidence: protocol.Evidence{
+			Summary:        fmt.Sprintf("act command %s started as pid %d in process group %d, which runs %s", c.Name, pid, proc.group, lifetime),
+			RequestExcerpt: requestExcerpt(pr.r.argv, pr.r.dir, pr.a.Env, pr.a.Stdin, pr.r.offline),
+			DurationMS:     time.Since(began).Milliseconds(),
+		},
+	}, nil
+}
+
+type signalArgs struct {
+	Signal string `json:"signal"`
+}
+
+type stdinArgs struct {
+	Text  *string `json:"text"`
+	Close bool    `json:"close"`
+}
+
+func (d *driver) callProcess(ctx context.Context, p protocol.CallParams) (protocol.CallResult, error) {
+	began := time.Now()
+	if p.Handle == "" {
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s works on a process a cli.start opened; name it with on (%s)", p.Op, processRule)
+	}
+	proc, err := d.procs.get(p.Handle)
+	if err != nil {
+		return protocol.CallResult{}, err
+	}
+	done := func(fact map[string]any, summary string) (protocol.CallResult, error) {
+		return protocol.CallResult{Fact: fact, Evidence: protocol.Evidence{Summary: summary, DurationMS: time.Since(began).Milliseconds()}}, nil
+	}
+	switch p.Op {
+	case opOutput:
+		if p.Args != nil {
+			if m, isObject := p.Args.(map[string]any); !isObject || len(m) > 0 {
+				return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s takes no with (%s)", p.Op, processRule)
+			}
+		}
+		fact, summary := proc.fact()
+		stdout, _, _ := proc.stdout.snapshot()
+		stderr, _, _ := proc.stderr.snapshot()
+		res, _ := done(fact, summary)
+		res.Evidence.ResponseExcerpt = responseExcerpt(outcome{stdout: stdout, stderr: stderr})
+		return res, nil
+	case opSignal:
+		var a signalArgs
+		if err := protocol.Decode(p.Args, &a); err != nil || !slices.Contains(signalNames, a.Signal) {
+			return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: with.signal must be one of %s (%s)", p.Op, strings.Join(signalNames, ", "), processRule)
+		}
+		running := !proc.exited()
+		if err := proc.send(a.Signal); err != nil {
+			return protocol.CallResult{}, protocol.Errorf(protocol.CauseQueryError, "command %s: sending SIG%s to process group %d failed: %v", proc.c.Name, a.Signal, proc.group, err)
+		}
+		state := "which was still running"
+		if !running {
+			state = "whose program had already exited, so only what it left in the group got it"
+		}
+		return done(map[string]any{"command": proc.c.Name, "signal": a.Signal, "running": running}, fmt.Sprintf("sent SIG%s to the process group of command %s (pid %d), %s", a.Signal, proc.c.Name, proc.cmd.Process.Pid, state))
+	}
+	var a stdinArgs
+	if err := protocol.Decode(p.Args, &a); err != nil {
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: with: %v (%s)", p.Op, err, processRule)
+	}
+	text := ""
+	if a.Text != nil {
+		text = *a.Text
+	}
+	switch {
+	case a.Text == nil && !a.Close:
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s needs text to write, close: true, or both (%s)", p.Op, processRule)
+	case len(text) > stdinLimit:
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "text holds %d bytes; at most %d are allowed (%s)", len(text), stdinLimit, processRule)
+	case strings.ContainsRune(text, 0):
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "text holds a NUL character (%s)", processRule)
+	}
+	n, err := proc.write(ctx, text, a.Close)
+	if err != nil {
+		return protocol.CallResult{}, err
+	}
+	summary := fmt.Sprintf("wrote %d bytes to the stdin of command %s (pid %d)", n, proc.c.Name, proc.cmd.Process.Pid)
+	if a.Close {
+		summary += ", then closed it"
+	}
+	res, _ := done(map[string]any{"command": proc.c.Name, "bytes": n, "closed": a.Close}, summary)
+	res.Evidence.RequestExcerpt = fmt.Sprintf("%d bytes on stdin", len(text))
+	if a.Close {
+		res.Evidence.RequestExcerpt += ", then close it"
+	}
+	return res, nil
+}
+
+func (d *driver) environ(c *command, step map[string]string) []string {
 	var env []string
 	for _, k := range passedEnv {
+		if _, fixed := c.FixedEnv[k]; fixed {
+			continue
+		}
 		if v, ok := os.LookupEnv(k); ok {
 			env = append(env, k+"="+v)
 		}
@@ -105,16 +278,41 @@ func (d *driver) environ(c *command) []string {
 	for _, k := range c.Env {
 		env = append(env, k+"="+d.env[k])
 	}
+	for _, k := range sortedKeys(c.FixedEnv) {
+		env = append(env, k+"="+c.FixedEnv[k])
+	}
+	for _, k := range sortedKeys(step) {
+		env = append(env, k+"="+step[k])
+	}
 	return env
 }
 
+func listOrNone(list []string) string {
+	if len(list) == 0 {
+		return "none"
+	}
+	return strings.Join(list, ", ")
+}
+
 func (o outcome) fact(name string) map[string]any {
-	stdout, stdoutCut := keep(o.stdout, o.stdoutTotal)
-	stderr, stderrCut := keep(o.stderr, o.stderrTotal)
+	fact := map[string]any{
+		"command":     name,
+		"exit_code":   o.exitCode,
+		"duration_ms": o.duration.Milliseconds(),
+		"timed_out":   o.timedOut,
+		"killed":      o.killed,
+	}
+	addStreams(fact, o.stdout, o.stdoutTotal, true, o.stderr, o.stderrTotal, true, true)
+	return fact
+}
+
+func addStreams(fact map[string]any, out []byte, outTotal int64, outDone bool, errOut []byte, errTotal int64, errDone bool, whole bool) {
+	stdout, stdoutCut := keep(out, outTotal, outDone)
+	stderr, stderrCut := keep(errOut, errTotal, errDone)
 	var stdoutJSON any
 	hasJSON := false
-	if !stdoutCut {
-		stdoutJSON, hasJSON = oneJSON(o.stdout)
+	if whole && !stdoutCut {
+		stdoutJSON, hasJSON = oneJSON(out)
 	}
 	room := answerBudget - jsonSize(stdout)
 	if hasJSON {
@@ -124,26 +322,20 @@ func (o outcome) fact(name string) map[string]any {
 	if stderrFitted {
 		stderr, stderrCut = fitJSON(stderr, room), true
 	}
-	fact := map[string]any{
-		"command":          name,
-		"exit_code":        o.exitCode,
-		"duration_ms":      o.duration.Milliseconds(),
-		"timed_out":        o.timedOut,
-		"stdout_text":      stdout,
-		"stdout_truncated": stdoutCut,
-		"stderr_text":      stderr,
-		"stderr_truncated": stderrCut,
-		"overflow":         stdoutCut || stderrCut,
-	}
+	fact["stdout_text"] = stdout
+	fact["stdout_truncated"] = stdoutCut
+	fact["stderr_text"] = stderr
+	fact["stderr_truncated"] = stderrCut
+	fact["overflow"] = stdoutCut || stderrCut
 	var why []string
 	if stdoutCut {
-		why = append(why, fmt.Sprintf("stdout wrote %d bytes, past the %d kept", o.stdoutTotal, streamLimit))
+		why = append(why, fmt.Sprintf("stdout wrote %d bytes, past the %d kept", outTotal, streamLimit))
 	}
 	switch {
 	case stderrFitted:
-		why = append(why, fmt.Sprintf("stderr wrote %d bytes, of which only the first %d are kept, since JSON escaping would make the answer larger than the driver protocol's %d-byte message", o.stderrTotal, len(stderr), protocol.MaxMessage))
+		why = append(why, fmt.Sprintf("stderr wrote %d bytes, of which only the first %d are kept, since JSON escaping would make the answer larger than the driver protocol's %d-byte message", errTotal, len(stderr), protocol.MaxMessage))
 	case stderrCut:
-		why = append(why, fmt.Sprintf("stderr wrote %d bytes, past the %d kept", o.stderrTotal, streamLimit))
+		why = append(why, fmt.Sprintf("stderr wrote %d bytes, past the %d kept", errTotal, streamLimit))
 	}
 	if len(why) > 0 {
 		fact["overflow_reason"] = strings.Join(why, "; ")
@@ -151,7 +343,6 @@ func (o outcome) fact(name string) map[string]any {
 	if hasJSON {
 		fact["stdout_json"] = stdoutJSON
 	}
-	return fact
 }
 
 func jsonSize(v any) int {
@@ -186,9 +377,9 @@ func escapedSize(r rune, size int) int {
 	return size
 }
 
-func keep(b []byte, total int64) (string, bool) {
+func keep(b []byte, total int64, done bool) (string, bool) {
 	cut := total > int64(len(b))
-	if cut {
+	if cut || !done {
 		for i := 0; i < utf8.UTFMax-1 && len(b) > 0; i++ {
 			if r, size := utf8.DecodeLastRune(b); r != utf8.RuneError || size != 1 {
 				break
@@ -215,10 +406,17 @@ func oneJSON(b []byte) (any, bool) {
 	return v, true
 }
 
-func summary(c *command, o outcome) string {
+func summary(c *command, o outcome, deadline time.Duration) string {
 	s := fmt.Sprintf("%s command %s exited %d in %d ms", c.Kind, c.Name, o.exitCode, o.duration.Milliseconds())
 	if o.timedOut {
-		s = fmt.Sprintf("%s command %s was killed with its process group at its deadline, after %d ms", c.Kind, c.Name, o.duration.Milliseconds())
+		limit, advice := fmt.Sprintf("the step's deadline of %s", deadline), "set a longer timeout on the step, or give the command a timeout in the cli driver's policy in proctor.yaml, which steps without a timeout of their own then wait for"
+		switch {
+		case c.limit > 0 && c.limit <= deadline:
+			limit, advice = fmt.Sprintf("the command's timeout of %s", c.limit), "raise its timeout in the cli driver's policy in proctor.yaml"
+		case c.limit > 0:
+			advice = fmt.Sprintf("set a longer timeout on the step, up to the command's timeout of %s, or remove it to wait that long", c.limit)
+		}
+		s = fmt.Sprintf("%s command %s %s, after %d ms; to give it longer, %s", c.Kind, c.Name, stopText(o, limit), o.duration.Milliseconds(), advice)
 	}
 	if o.stdoutTotal > streamLimit || o.stderrTotal > streamLimit {
 		s += "; output past 1 MiB was cut"
@@ -226,7 +424,17 @@ func summary(c *command, o outcome) string {
 	return s
 }
 
-func requestExcerpt(argv []string, dir string, stdin *string) string {
+func stopText(o outcome, limit string) string {
+	switch {
+	case !o.termed:
+		return "was killed with its process group at " + limit
+	case o.killed:
+		return fmt.Sprintf("got SIGTERM with its process group %s before %s, its grace, and was killed with it at that limit, still running", o.grace.Round(time.Millisecond), limit)
+	}
+	return fmt.Sprintf("got SIGTERM with its process group %s before %s, its grace, and ended within it, exit code %d", o.grace.Round(time.Millisecond), limit, o.exitCode)
+}
+
+func requestExcerpt(argv []string, dir string, env map[string]string, stdin *string, offline bool) string {
 	quoted := make([]string, len(argv))
 	for i, a := range argv {
 		quoted[i] = strconv.Quote(a)
@@ -240,6 +448,16 @@ func requestExcerpt(argv []string, dir string, stdin *string) string {
 		args = fmt.Sprintf("%s… [%d more bytes]", args[:n], len(args)-n)
 	}
 	s := fmt.Sprintf("exec [%s] in %s", args, dir)
+	if len(env) > 0 {
+		set := make([]string, 0, len(env))
+		for _, k := range sortedKeys(env) {
+			set = append(set, k+"="+strconv.Quote(env[k]))
+		}
+		s += " with " + strings.Join(set, " ")
+	}
+	if offline {
+		s += " without network"
+	}
 	if stdin != nil {
 		s += fmt.Sprintf(" with %d bytes on stdin", len(*stdin))
 	}

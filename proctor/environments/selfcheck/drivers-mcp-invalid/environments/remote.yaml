@@ -1,0 +1,6 @@
+environment: drivers-mcp-invalid
+drivers:
+  mcp:
+    base_url: "ftp://127.0.0.1:18601/mcp"
+    user_agent: proctor-selfcheck
+    ca_bundle: ca.pem

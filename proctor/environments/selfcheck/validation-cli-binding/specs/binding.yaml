@@ -1,0 +1,18 @@
+version: 2
+suite: binding
+scenarios:
+  - id: B-001
+    name: a command with env, and a repository file named by a step argument, with and without file_args
+    steps:
+      - id: flag
+        do: cli.run
+        with: { command: flag }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "flag\n" } }
+      - id: read
+        do: cli.run
+        with: { command: read, args: [go.mod] }
+        expect: { equal: { $.exit_code: 0 }, present: [$.stdout_text] }
+      - id: named
+        do: cli.run
+        with: { command: named, args: [go.mod] }
+        expect: { equal: { $.exit_code: 0 }, present: [$.stdout_text] }

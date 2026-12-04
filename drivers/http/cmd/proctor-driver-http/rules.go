@@ -8,10 +8,11 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
 var (
-	refRE       = regexp.MustCompile(`\$\{([^}]*)\}`)
 	fillRE      = regexp.MustCompile(`^fill\(([1-9][0-9]{0,7})\)$`)
 	secretRE    = regexp.MustCompile(`^secret\.[A-Za-z_][A-Za-z0-9_]*$`)
 	savedNameRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -19,7 +20,6 @@ var (
 
 const (
 	maxFill     = 16 << 20
-	runIDRef    = "run.id"
 	doubleSlash = "/" + "/"
 )
 
@@ -40,26 +40,26 @@ func checkRequestPath(p string) error {
 	case !strings.HasPrefix(p, "/"):
 		return fmt.Errorf("path %q must start with /", p)
 	case strings.HasPrefix(p, doubleSlash):
-		return fmt.Errorf("path %q starts with %s, which names a host", p, doubleSlash)
+		return fmt.Errorf("path %q starts with %s, which names a host; start it with a single /", p, doubleSlash)
 	case strings.ContainsAny(p, "?#\\"):
 		return fmt.Errorf("path %q contains ?, # or \\; put query parameters in query", p)
 	}
 	for _, r := range p {
 		if r <= ' ' || r == 0x7f {
-			return fmt.Errorf("path %q contains a space or control character", p)
+			return fmt.Errorf("path %q contains a space or control character; percent-encode it, such as %%20 for a space", p)
 		}
 	}
 	lower := strings.ToLower(p)
 	if strings.Contains(lower, "%2f") || strings.Contains(lower, "%5c") {
-		return fmt.Errorf("path %q contains a percent-encoded / or \\", p)
+		return fmt.Errorf("path %q contains a percent-encoded / or \\; write each segment between plain / characters", p)
 	}
 	for _, seg := range strings.Split(p[1:], "/") {
 		dec, err := url.PathUnescape(seg)
 		if err != nil {
-			return fmt.Errorf("path %q: %v", p, err)
+			return fmt.Errorf("path %q: %v; write a literal %% as %%25", p, err)
 		}
 		if dec == "." || dec == ".." {
-			return fmt.Errorf("path %q contains a . or .. segment", p)
+			return fmt.Errorf("path %q contains a . or .. segment; write the path it stands for without them", p)
 		}
 	}
 	return nil
@@ -70,22 +70,22 @@ func checkResolvedPath(p string) error {
 	case !strings.HasPrefix(p, "/"):
 		return fmt.Errorf("path %q must start with / after inserting saved values (HTTP-05)", p)
 	case strings.HasPrefix(p, doubleSlash):
-		return fmt.Errorf("path %q starts with %s after inserting saved values (HTTP-05)", p, doubleSlash)
+		return fmt.Errorf("path %q starts with %s after inserting saved values, which names a host; insert a value that doesn't start with / (HTTP-05)", p, doubleSlash)
 	case strings.ContainsAny(p, "?#\\"):
-		return fmt.Errorf("path %q contains ?, # or \\ after inserting saved values (HTTP-05)", p)
+		return fmt.Errorf("path %q contains ?, # or \\ after inserting saved values; insert a value without them, and put query parameters in query (HTTP-05)", p)
 	}
 	for _, r := range p {
 		if r <= ' ' || r == 0x7f {
-			return fmt.Errorf("path %q contains a space or control character after inserting saved values (HTTP-05)", p)
+			return fmt.Errorf("path %q contains a space or control character after inserting saved values; insert a value without them (HTTP-05)", p)
 		}
 	}
 	for _, seg := range strings.Split(p[1:], "/") {
 		dec, err := url.PathUnescape(seg)
 		if err != nil {
-			return fmt.Errorf("path %q: %v (HTTP-05)", p, err)
+			return fmt.Errorf("path %q: %v; insert a value whose %% escapes are valid (HTTP-05)", p, err)
 		}
 		if seg == "." || seg == ".." || dec == "." || dec == ".." {
-			return fmt.Errorf("path %q has a . or .. segment after inserting saved values (HTTP-05)", p)
+			return fmt.Errorf("path %q has a . or .. segment after inserting saved values; insert a value that isn't . or .. (HTTP-05)", p)
 		}
 	}
 	return nil
@@ -98,9 +98,9 @@ func forbiddenHeader(name string) (rule, why string) {
 	case "user-agent":
 		return "HTTP-04", "the User-Agent comes from the binding"
 	case "authorization", "proxy-authorization", "cookie":
-		return "AUTH-02", "credentials come from identities, never from specifications"
+		return "AUTH-02", "credentials come from identities, never from specifications: remove it, and send the credential through the step's identity, and cookies through its cookie jar"
 	case "content-length", "transfer-encoding", "connection":
-		return "EXE-01", "the HTTP client sets it"
+		return "EXE-01", "the HTTP client sets it, so remove it"
 	}
 	return "", ""
 }
@@ -140,9 +140,8 @@ func refNames(v any) []string {
 	walk = func(v any) {
 		switch x := v.(type) {
 		case string:
-			for _, m := range refRE.FindAllStringSubmatch(x, -1) {
-				out = append(out, m[1])
-			}
+			names, _ := refs.Names(x)
+			out = append(out, names...)
 		case map[string]any:
 			for _, k := range sortedKeys(x) {
 				walk(k)

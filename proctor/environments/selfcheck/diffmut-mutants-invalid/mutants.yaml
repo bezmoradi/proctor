@@ -24,7 +24,7 @@
   killed_by: [V-404]
   edits:
     - { file: proctor/environments/selfcheck/diffmut-app/labels.txt, find: gamma, replace: omega }
-- id: m1
+- id: m/1
   title: has an id in the wrong form
   edits:
     - { file: proctor/environments/selfcheck/diffmut-app/labels.txt, find: delta, replace: omega }

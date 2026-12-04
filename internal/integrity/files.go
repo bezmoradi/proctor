@@ -39,7 +39,7 @@ func (f protectedFiles) ReadProtected(rel string) (string, []byte, error) {
 	case err != nil:
 		return full, nil, err
 	case !found:
-		return full, nil, fmt.Errorf("%s doesn't exist (the path is relative to %s/ and must match byte for byte)", full, f.root)
+		return full, nil, fmt.Errorf("%s doesn't exist (the path is relative to %s/ and must match byte for byte); fix the path, or add the file", full, f.root)
 	case len(data) > model.MaxRequestFile:
 		return full, nil, fmt.Errorf("%s is larger than %d bytes, the most a request file can hold; send a larger body with body_fill", full, model.MaxRequestFile)
 	}
@@ -51,7 +51,7 @@ func (s *CommitSource) readRegular(p string) ([]byte, bool, error) {
 	for i := 1; i < len(parts); i++ {
 		sub := strings.Join(parts[:i], "/")
 		if e, ok := s.tree[sub]; ok {
-			return nil, false, fmt.Errorf("%s is a %s, not a folder; a request file and the folders above it must be a regular file and folders in the commit (INT-13)", sub, kindOf(e))
+			return nil, false, fmt.Errorf("%s is a %s, not a folder; a request file and the folders above it must be a regular file and folders in the commit, so replace it with a real folder (INT-13)", sub, kindOf(e))
 		}
 	}
 	return s.ReadFile(p)
@@ -77,14 +77,14 @@ func (s WorkTreeSource) readRegular(p string) ([]byte, bool, error) {
 		case err != nil:
 			return nil, false, err
 		case fi.Mode()&fs.ModeSymlink != 0:
-			return nil, false, fmt.Errorf("%s is a symbolic link; a request file and the folders above it must be a regular file and folders in the repository (INT-13)", sub)
+			return nil, false, fmt.Errorf("%s is a symbolic link; a request file and the folders above it must be a regular file and folders in the repository, so replace the link with what it points to (INT-13)", sub)
 		case i < len(parts)-1 && !fi.IsDir():
-			return nil, false, fmt.Errorf("%s isn't a folder", sub)
+			return nil, false, fmt.Errorf("%s isn't a folder; put the file in a real folder", sub)
 		}
 		last = fi
 	}
 	if !last.Mode().IsRegular() {
-		return nil, false, fmt.Errorf("%s isn't a regular file (INT-13)", p)
+		return nil, false, fmt.Errorf("%s isn't a regular file; give body_file a regular file (INT-13)", p)
 	}
 	f, err := root.Open(filepath.FromSlash(p))
 	if err != nil {

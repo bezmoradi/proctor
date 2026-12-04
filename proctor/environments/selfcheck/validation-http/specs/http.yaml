@@ -126,7 +126,7 @@ scenarios:
   - id: H-004
     name: waits for spans with only absence claims, and lists log lines badly
     expect_logs:
-      - { level: debug, message: noise }
+      - { level: "", message: noise }
       - { level: error, message: "" }
       - { level: error, message: twice }
       - { level: ERROR, message: twice }

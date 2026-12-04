@@ -3,7 +3,7 @@ project: selfcheck-envfile
 manifest: manifest.yaml
 requires:
   proctor: ">=0.0.0"
-  features: [cli, matchers.matches, run.env_file]
+  features: [cli, cli.env_binding, matchers.matches, run.env_file]
 drivers:
   cli:
     official: cli

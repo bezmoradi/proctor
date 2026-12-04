@@ -1,0 +1,22 @@
+version: 2
+suite: refs
+scenarios:
+  - id: P-001
+    name: each command runs
+    steps:
+      - id: token
+        do: cli.run
+        with: { command: token }
+        expect: { equal: { $.exit_code: 0 }, present: [$.stdout_text] }
+      - id: folder
+        do: cli.run
+        with: { command: folder }
+        expect: { equal: { $.exit_code: 0 }, present: [$.stdout_text] }
+      - id: open
+        do: cli.run
+        with: { command: open }
+        expect: { equal: { $.exit_code: 0 }, present: [$.stdout_text] }
+      - id: slot
+        do: cli.run
+        with: { command: slot }
+        expect: { equal: { $.exit_code: 0 }, present: [$.stdout_text] }

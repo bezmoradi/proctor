@@ -3,19 +3,41 @@ go 1.27.4
 use (
 	.
 	./drivers/browser
+	./drivers/cassandra
 	./drivers/cli
+	./drivers/compose
+	./drivers/desktop
 	./drivers/docker
 	./drivers/dynamodb
+	./drivers/fs
+	./drivers/grpc
+	./drivers/grpcstub
 	./drivers/http
+	./drivers/kafka
+	./drivers/lambda
+	./drivers/mailstub
+	./drivers/mcp
+	./drivers/mongodb
+	./drivers/mysql
+	./drivers/notebook
+	./drivers/oidcstub
 	./drivers/otel
 	./drivers/postgres
+	./drivers/rabbitmq
 	./drivers/redis
 	./drivers/ses
+	./drivers/sqlite
 	./drivers/sqs
 	./drivers/stub
+	./drivers/totp
 	./drivers/ws
+	./drivers/wsstub
 	./protocol
+	./simulators/grpc
 	./simulators/http
+	./simulators/mail
+	./simulators/oidc
+	./simulators/ws
 	./simulators/otel
 	./simulators/ses
 )

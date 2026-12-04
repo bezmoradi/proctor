@@ -15,6 +15,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/jsonpath"
+	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
@@ -30,7 +31,6 @@ const (
 var (
 	connectionName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 	objectName     = regexp.MustCompile(`^([a-z_][a-z0-9_$]*\.)?[a-z_][a-z0-9_$]*$`)
-	refRE          = regexp.MustCompile(`\$\{([^}]*)\}`)
 	varName        = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	fillRE         = regexp.MustCompile(`^fill\(([1-9][0-9]{0,7})\)$`)
 	secretRE       = regexp.MustCompile(`^secret\.([A-Za-z_][A-Za-z0-9_]*)$`)
@@ -69,6 +69,7 @@ var PolicySchema = map[string]any{
 				"properties": map[string]any{
 					"schemas": stringList,
 					"objects": stringList,
+					"timeout": map[string]any{"type": "string"},
 				},
 				"additionalProperties": false,
 			},
@@ -87,6 +88,7 @@ type policy struct {
 	Connections map[string]struct {
 		Schemas []string `json:"schemas"`
 		Objects []string `json:"objects"`
+		Timeout string   `json:"timeout"`
 	} `json:"connections"`
 }
 
@@ -134,8 +136,9 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	problems := map[string][]protocol.Problem{}
 	for _, name := range names {
 		pc := pol.Connections[name]
-		conns[name] = &conn{name: name, schemas: pc.Schemas, objects: pc.Objects}
-		problems[name] = policyProblems(name, pc.Schemas, pc.Objects)
+		timeout, bad := connTimeout(name, pc.Timeout)
+		conns[name] = &conn{name: name, schemas: pc.Schemas, objects: pc.Objects, timeout: timeout}
+		problems[name] = append(policyProblems(name, pc.Schemas, pc.Objects), bad...)
 	}
 	if p.Connection != nil {
 		if err := bindDSNs(names, conns, p.Connection, p.Secrets); err != nil {
@@ -193,13 +196,27 @@ func bindDSNs(names []string, conns map[string]*conn, connection any, secrets pr
 	return nil
 }
 
+func connTimeout(name, text string) (time.Duration, []protocol.Problem) {
+	if text == "" {
+		return QueryTimeout, nil
+	}
+	d, err := time.ParseDuration(text)
+	switch {
+	case err != nil:
+		return QueryTimeout, []protocol.Problem{{Rule: "DB-08", Message: fmt.Sprintf("policy: connection %q: timeout %q isn't a duration such as 30s", name, text)}}
+	case d <= 0 || d > MaxTimeout:
+		return QueryTimeout, []protocol.Problem{{Rule: "DB-08", Message: fmt.Sprintf("policy: connection %q: timeout must be above 0 and at most %s, not %s", name, MaxTimeout, d)}}
+	}
+	return d, nil
+}
+
 func policyProblems(name string, schemas, objects []string) []protocol.Problem {
 	var out []protocol.Problem
 	add := func(rule, format string, args ...any) {
 		out = append(out, protocol.Problem{Rule: rule, Message: "policy: " + fmt.Sprintf(format, args...)})
 	}
 	if !connectionName.MatchString(name) {
-		add("INT-12", "invalid PostgreSQL connection name %q", name)
+		add("INT-12", "invalid PostgreSQL connection name %q; a name is a letter or digit, then up to 127 letters, digits, '.', '_' or '-'", name)
 	}
 	for _, sch := range schemas {
 		if !objectName.MatchString(sch) || strings.Contains(sch, ".") {
@@ -213,7 +230,7 @@ func policyProblems(name string, schemas, objects []string) []protocol.Problem {
 		if !objectName.MatchString(o) {
 			add("DB-07", "connection %q: invalid object name %q (schema.name or name, lower-case, unquoted)", name, o)
 		} else if len(schemas) == 0 && !strings.Contains(o, ".") {
-			add("DB-03", "connection %q declares no schemas, so object %q must be schema-qualified", name, o)
+			add("DB-03", "connection %q declares no schemas, so object %q must be schema-qualified, such as public.%s, or its schema listed, such as schemas: [public]", name, o, o)
 		}
 	}
 	return out
@@ -228,31 +245,43 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		add("EXE-01", "$.do", "unknown operation %q; the postgres driver has only %q", p.Op, OpQuery)
 		return r, nil
 	}
-	r.Refs = refs(p.Args)
+	r.Refs = refs.NamesIn(p.Args)
 	for _, msg := range schema.Check(ArgsSchema, p.Args, schema.AllowRefs) {
 		add("DB-01", "$.with", "%s", msg)
 	}
 	if p.Setup {
-		add("FIX-03", "$.do", "database checks are verification steps; setup goes through the application")
+		add("FIX-03", "$.do", "database checks are verification steps; setup goes through the application, so move this read into a scenario's steps")
 	}
 	m, _ := p.Args.(map[string]any)
 	if name, ok := m["connection"].(string); ok {
 		if _, declared := d.conns[name]; !declared {
-			add("INT-12", "$.with.connection", "PostgreSQL connection %q is not declared in the driver's policy in proctor.yaml", name)
+			add("INT-12", "$.with.connection", "PostgreSQL connection %q is not declared in the driver's policy in proctor.yaml; declare it under the policy's connections, or name a declared one", name)
 		} else {
 			r.Problems = append(r.Problems, d.problems[name]...)
 			r.Targets = []string{name}
+			r.TimeoutMS, r.TimeoutFrom = d.conns[name].timeout.Milliseconds(), fmt.Sprintf("connection %s's timeout", name)
 		}
 	}
 	if q, ok := m["query"].(string); ok {
-		if strings.TrimSpace(q) == "" {
+		switch {
+		case strings.TrimSpace(q) == "":
 			add("DB-01", "$.with.query", "query is required")
-		}
-		if strings.Contains(q, "${") {
+		case refs.Has(q):
 			add("DB-01", "$.with.query", "query can't contain ${...}; pass values as args ($1, $2, ...)")
-		}
-		if strings.ContainsRune(q, 0) {
+		case strings.ContainsRune(q, 0):
 			add("DB-01", "$.with.query", "query contains a NUL character")
+		default:
+			if why := queryProblem(q); why != "" {
+				add(QueryRule, "$.with.query", "%s", why)
+			}
+			if name, _ := m["connection"].(string); d.conns[name] != nil {
+				if named := namedObjects(q, d.conns[name].objects); len(named) > 0 {
+					r.Targets = nil
+					for _, o := range named {
+						r.Targets = append(r.Targets, name+"/"+o)
+					}
+				}
+			}
 		}
 	}
 	args, _ := m["args"].([]any)
@@ -267,8 +296,11 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 				continue
 			}
 			for _, n := range names {
-				if isFill(n) || secretRE.MatchString(n) {
-					add("HTTP-02", path, "${%s} may be used only in a request body or request headers, not in a database query's args", n)
+				switch {
+				case secretRE.MatchString(n):
+					add("HTTP-02", path, refs.SecretRefusal("postgres"), n, "a database query's args")
+				case isFill(n):
+					add("HTTP-02", path, refs.FillRefusal, n, "a database query's args")
 				}
 			}
 		default:
@@ -335,14 +367,15 @@ func matchers(expect any) int {
 
 func references(s string) ([]string, error) {
 	var names []string
-	for _, m := range refRE.FindAllStringSubmatch(s, -1) {
-		if m[1] != "run.id" && !varName.MatchString(m[1]) && !isFill(m[1]) && !secretRE.MatchString(m[1]) {
-			return nil, fmt.Errorf("unsupported reference ${%s}: supported are ${run.id}, ${fill(N)}, ${secret.name} and ${name} for values saved by earlier steps", m[1])
-		}
-		names = append(names, m[1])
+	found, err := refs.Names(s)
+	if err != nil {
+		return nil, err
 	}
-	if strings.Count(s, "${") != len(names) {
-		return nil, fmt.Errorf("unclosed ${ in %q", s)
+	for _, m := range found {
+		if m != "run.id" && !varName.MatchString(m) && !isFill(m) && !secretRE.MatchString(m) && !refs.Computed(m) {
+			return nil, fmt.Errorf("unsupported reference ${%s}: supported are ${run.id}, ${fill(N)}, ${secret.name} and ${name} for values saved by earlier steps", m)
+		}
+		names = append(names, m)
 	}
 	return names, nil
 }
@@ -354,35 +387,6 @@ func isFill(ref string) bool {
 	}
 	n, err := strconv.Atoi(m[1])
 	return err == nil && n <= 16<<20
-}
-
-func refs(v any) []string {
-	seen := map[string]bool{}
-	var walk func(any)
-	walk = func(v any) {
-		switch x := v.(type) {
-		case string:
-			for _, m := range refRE.FindAllStringSubmatch(x, -1) {
-				seen[m[1]] = true
-			}
-		case map[string]any:
-			for k, e := range x {
-				walk(k)
-				walk(e)
-			}
-		case []any:
-			for _, e := range x {
-				walk(e)
-			}
-		}
-	}
-	walk(v)
-	out := make([]string, 0, len(seen))
-	for k := range seen {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
@@ -407,7 +411,7 @@ func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 				}
 				lines = append(lines, fmt.Sprintf("connection %s: %s (DB-04)", name, p))
 			}
-			proof.Detail = strings.Join(lines, "; ")
+			proof.Detail = strings.Join(lines, "; ") + "; give the role SELECT on the declared tables and views and nothing else, let it own no object, and declare only objects that exist"
 		}
 		out.Proofs = append(out.Proofs, proof)
 	}

@@ -8,7 +8,7 @@ The script:
 
 - runs on linux and darwin, amd64 and arm64, and stops with one line on anything else, or when `curl`, `tar`, `git`, or `sha256sum` or `shasum` is missing; it needs no Go;
 - downloads the release's archive for your platform, checks it against the SHA-256 written into the script and against the archive's own `SHA256SUMS`, and checks that its `proctor version` prints the release's version;
-- installs `proctor`, its drivers and the simulators together into one folder, `~/.local/bin` by default, without sudo, since `proctor` refuses a driver whose checksum it doesn't hold (INT-17);
+- installs `proctor`, its drivers, the simulators, [`proctor-sandbox`](../reference/drivers/programs.md#proctor-sandbox) and [`proctor-spy`](environments.md#watching-a-subprocess) together into one folder, `~/.local/bin` by default, without sudo, since `proctor` refuses a driver whose checksum it doesn't hold (INT-17);
 - changes nothing in the folder when a download or check fails.
 
 `latest` is the newest published release that isn't a prerelease; `releases/download/v<version>/install.sh` installs that version.
@@ -23,9 +23,11 @@ curl -fsSL https://github.com/bezmoradi/proctor/releases/latest/download/install
 
 ## Update
 
-Run the same command again: it replaces `proctor`, its drivers and the simulators, and leaves other files in the folder alone. `validate`, `integrity`, `diff` and a local `run` say when a newer release exists, and print the command that updates the programs in the folder `proctor` runs from.
+Run the same command again: it replaces `proctor`, its drivers, the simulators, `proctor-sandbox` and `proctor-spy`, and leaves other files in the folder alone. `validate`, `integrity`, `diff` and a local `run` say when a newer release exists, and print the command that updates the programs in the folder `proctor` runs from.
 
 Set `PROCTOR_NO_UPDATE_CHECK=1` to turn the check off; it is also off when `CI` or `GITHUB_ACTIONS` is set, and in authoritative mode. It asks `api.github.com` for the latest release and sends only `proctor/<version>` as the User-Agent (see [Privacy](../security-model.md#privacy)).
+
+It asks at most once a day. When it asks, it records the time, and then the answer, in `proctor/update-check.json` in your cache folder (`~/Library/Caches` on macOS, `$XDG_CACHE_HOME` or else `~/.cache` on Linux), and every command for the next 24 hours reads the file instead of asking, so `proctor validate && proctor run` waits for GitHub once at most. A question GitHub doesn't answer within 2 seconds of the command's start also counts, and the command then tells of the newer release the file named before, if any. Delete the file to ask again at once. Proctor neither reads nor writes the file when it is a symbolic link or not a regular file, or when it or its folder belongs to another user: it says so after the command, and asks GitHub every time until the file is removed or the check is off.
 
 ## Check the script first
 
@@ -33,7 +35,8 @@ With a signed-in `gh`:
 
 ```sh
 curl -fsSLO https://github.com/bezmoradi/proctor/releases/latest/download/install.sh
-gh attestation verify install.sh -R bezmoradi/proctor --signer-workflow bezmoradi/proctor/.github/workflows/release.yml
+gh attestation verify install.sh -R bezmoradi/proctor --deny-self-hosted-runners \
+  --signer-workflow bezmoradi/proctor/.github/workflows/release.yml
 sh install.sh
 ```
 
@@ -51,11 +54,67 @@ gh attestation verify "$name.tar.gz" -R bezmoradi/proctor --deny-self-hosted-run
 tar -xzf "$name.tar.gz" && (cd "$name" && shasum -a 256 -c SHA256SUMS)
 ```
 
-The release workflow attests every file it publishes, `SHA256SUMS`, `install.sh` and the NOTICES file included, and runs only on GitHub-hosted runners, so `--deny-self-hosted-runners` holds for each. Archive names carry the version, so a script that wants the newest release asks for its tag first, or uses `releases/latest/download/install.sh`. In CI, pin a version and its archive's SHA-256 instead, as the [reference workflow](../../examples/github/proctor.yml) does: a new release then can't change a required check's verdict on an unchanged commit, and the upgrade is a reviewed change. Check the features your specifications need with `proctor version --features`, or declare them in `proctor.yaml` (see [Requirements](#requirements)).
+The release workflow attests every file it publishes, `SHA256SUMS`, `install.sh` and the NOTICES file included, and runs only on GitHub-hosted runners, so `--deny-self-hosted-runners` holds for each. Archive names carry the version, so a script that wants the newest release asks for its tag first, or uses `releases/latest/download/install.sh`. In CI, see [In CI](#in-ci). Check the features your specifications need with `proctor version --features`, or declare them in `proctor.yaml` (see [Requirements](#requirements)).
 
 Keep `proctor` and its `proctor-driver-*` programs in one folder: `proctor` refuses a driver whose checksum it doesn't hold (exit 4, INT-17); a driver kept in your repository is pinned in `proctor.yaml` instead (see [Repository drivers](repository-drivers.md)).
 
 To build from source, see [Development](../development.md).
+
+## In CI
+
+In GitHub Actions, the `setup-proctor` action installs a release for the runner's platform (linux or darwin, amd64 or arm64) into a new folder under `RUNNER_TEMP`, puts the folder on `PATH` for the later steps, and gives it as the `bin` output. Pin it by commit, like any action:
+
+```yaml
+- id: proctor
+  uses: bezmoradi/proctor/actions/setup-proctor@<commit>
+  with:
+    version: 0.7.0
+    sha256: <the SHA-256 the release's SHA256SUMS lists for proctor-0.7.0-linux-amd64.tar.gz>
+- run: proctor validate
+```
+
+It installs nothing unless every check passes:
+
+- the archive and the release's `SHA256SUMS` each have an attestation signed by Proctor's release workflow for the release's tag on a GitHub-hosted runner (`gh attestation verify` with `--signer-workflow bezmoradi/proctor/.github/workflows/release.yml`, `--source-ref refs/tags/v<version>` and `--deny-self-hosted-runners`);
+- the archive matches its one line in `SHA256SUMS`, and `sha256` when given;
+- the archive holds one folder of files, each listed once in the folder's own `SHA256SUMS` and matching it, with `proctor` and its drivers;
+- `proctor version` prints the release's version.
+
+| Input | Default | Meaning |
+|---|---|---|
+| `version` | `latest` | `latest`, the newest published release that isn't a prerelease, or a release's version without the `v`, such as `0.7.0`. A prerelease isn't accepted. |
+| `sha256` | none | The SHA-256 of the archive for the runner's platform, from the release's `SHA256SUMS`. Needs `version` to name the release. |
+| `install-dir` | a new folder under `RUNNER_TEMP` | A folder that doesn't exist yet or is empty, so no other program sits beside the drivers; a relative path is from the workspace. Keep it outside the checkout. |
+| `resolve-only` | `false` | `true` only finds the release and sets `version` and `tag`: nothing is downloaded, and `sha256` and `install-dir` are refused. |
+
+Its outputs are `version` (`0.7.0`), `tag` (`v0.7.0`) and `bin`, the folder, empty with `resolve-only`. It needs `bash`, `gh`, `curl` and `tar`, which GitHub-hosted runners have, and uses only the job's token, which needs no permissions, since the release and its attestations are public.
+
+For a required check, pin `version` and `sha256`, as the [reference workflows](../../examples/github/README.md) do: a new release then can't change the verdict on an unchanged commit, the upgrade is a reviewed change, and the pin still holds if a tag were ever moved. To follow the latest release instead, find it in one job and pass its version to the others, so every job of the run uses the same release:
+
+```yaml
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    permissions: {}
+    outputs:
+      version: ${{ steps.latest.outputs.version }}
+    steps:
+      - id: latest
+        uses: bezmoradi/proctor/actions/setup-proctor@<commit>
+        with:
+          resolve-only: true
+  check:
+    needs: release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: bezmoradi/proctor/actions/setup-proctor@<commit>
+        with:
+          version: ${{ needs.release.outputs.version }}
+```
+
+Elsewhere, download and check an archive as [Other ways to install](#other-ways-to-install) shows.
 
 ## Requirements
 
@@ -67,4 +126,11 @@ requires:
   features: [cleanup, cleanup.unless_passed, matchers.matches]
 ```
 
-Every command that reads the configuration checks it first and exits 3 (INT-22) naming what's missing: a version below `proctor` (`>=` and a version; a development build counts as the version it was built from), or a feature this build's `proctor version --features` doesn't list. With `features`, validation also refuses a specification set that uses a feature the list leaves out, naming where it's used, so the list can't fall behind. It knows the features that have a key of their own: `cleanup`, `cleanup.unless_passed`, `cleanup.eventually`, `save.capture`, `save.secret`, `http.virtual_hosts` (an http step's `host`), `http.cookies` (`as` or `on` on `http.request`), `transcripts`, `approved_logs`, `app_logs`, `mutate`, `relations`, `invariants`, `policy_from`, `auth04.identity_check`, `requires.disposable_environment`, `step.timeout`, `waive.rows`, `tables.covers`, `table.time`, `matchers.matches`, `matchers.excludes`, `matchers.differs`, `drivers.repository`, and the `browser`, `cli`, `docker`, `otel`, `redis` and `stub` drivers. A Proctor older than the `requires` feature refuses the key as unknown (exit 3).
+Every command that reads the configuration checks it first and exits 3 (INT-22) naming what's missing: a version below `proctor` (`>=` and a version; a development build counts as the version it was built from), or a feature this build's `proctor version --features` doesn't list. With `features`, an empty list included, validation also refuses a specification set that uses a feature the list leaves out, naming where it's used. It finds only the uses the specification set shows, and [Features](../reference/features.md) says for each feature whether it does; for one it doesn't, such as a check Proctor makes, a flag or a binding key, only `proctor`, set to the release that added it, keeps an older Proctor out. Besides `proctor.yaml`, the manifest and the specifications, it reads:
+
+- the `environment` and `mutation` scripts, and every `.sh` or `.bash` file under `proctor/` they name, again and again up to 64 files, for the [environment kit](environments.md)'s functions they call (`proctor_wait_cmd` is `environment.kit_wait_cmd`), `PROCTOR_KIT_DIR` or `proctor-env.sh` (`environment.kit`), `PROCTOR_SHARED_DIR`, `PROCTOR_CHECKOUT`, and the programs `proctor-spy`, `proctor-sim-grpc`, `proctor-sim-mail`, `proctor-sim-oidc` and `proctor-sim-ws`. A name in a comment counts too. It doesn't see a script reached any other way, such as through a variable or from a Compose file, a function called under another name, or a sim's flags, such as `proctor-sim-http --proxy`;
+- the route file a stub policy's `routes` names, for the `proctor-sim-http` keys that are features, such as `respond.anthropic` or `match.body_paths`, and `{{body.` in an answer; a wsstub, grpcstub, oidcstub or mailstub driver counts as using its sim. A Proctor older than the `requires` feature refuses the key as unknown (exit 3).
+
+After the lines naming each use the list leaves out, `validate`, `integrity`, `run`, local or authoritative, and `mutate` refused for them, print once the whole `requires` block the specification set needs: `proctor` as given, and in `features` the entries the list has and the missing ones, sorted, ready to replace the block in `proctor.yaml`. With `--json`, the list is `report.requires_features`, and `requires_features` in an authoritative report. `integrity` starts no driver, so it misses a use only a driver's fact schema shows (Partly in [Features](../reference/features.md)), and so does an authoritative run refused before it starts the drivers; `validate` finds it.
+
+Without `requires`, nothing is refused, and a `validate` that finds nothing else wrong ends with a note and the block to add (with `requires` but no `features`, the same note says to replace it, and the block keeps `proctor` as given): `proctor` set to the release that ran (`>=` and its version) and `features` listing what the specification set uses, also `report.requires_features` with `--json`. A development build, whose version names commits after a release, such as `0.7.0-26-g4c1e2f3`, leaves `proctor` out of the block and says so: the features it lists may not be in that release, and the first release that has them isn't out yet, so name it once it is; `features` already refuses a build that lacks one. `proctor init` writes `requires` with its own version, left out on a development build likewise, and the features its starting files use, none, as `features: []`, so the first `validate` after a specification uses a feature prints the whole block. Written by hand, start from `features: []` and paste the block `validate` prints.

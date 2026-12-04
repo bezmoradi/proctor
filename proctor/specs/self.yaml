@@ -123,14 +123,59 @@ scenarios:
           matches: { $.stdout_text: "(?s).*Specifications:  0   Scenarios: 0 .*\nINVALID   INT-22  proctor/environments/selfcheck/requires-missing/proctor\\.yaml: this Proctor \\([^\n]*\n\nRESULT: INVALID .*" }
 
   - id: SELF-010
-    name: a used feature that requires.features leaves out is refused
+    name: "a used feature that requires.features leaves out is refused: a key, a cli command's env and matches on a number fact, and the whole list is printed once to paste, which integrity and an authoritative run refused before its drivers start give without the fact's use, the authoritative run as requires_features beside its errors"
     steps:
       - id: validate
         do: cli.run
         with: { command: validate-requires-unlisted }
         expect:
           equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "INT-22  proctor/environments/selfcheck/requires-unlisted/proctor.yaml: proctor/environments/selfcheck/requires-unlisted/specs/requires-unlisted.yaml scenario Q-002 uses cleanup, but requires.features doesn't list it" }
+          contains: { $.stdout_text: "\n\nrequires.features must list every feature the specifications use (INT-22); replace requires in proctor/environments/selfcheck/requires-unlisted/proctor.yaml with:\n\nrequires:\n  features:\n    - cleanup\n    - cli\n    - cli.env_binding\n    - matchers.matches\n    - matchers.matches_numbers\n\nRESULT: INVALID " }
+          matches:
+            $.stdout_text: "(?s).*\nINVALID   INT-22  proctor/environments/selfcheck/requires-unlisted/proctor\\.yaml: proctor/environments/selfcheck/requires-unlisted/specs/requires-unlisted\\.yaml scenario Q-002 uses cleanup, but requires\\.features doesn't list it; [^\n]*\nINVALID   INT-22  proctor/environments/selfcheck/requires-unlisted/proctor\\.yaml: driver cli policy commands\\.ok\\.env uses cli\\.env_binding, but requires\\.features doesn't list it; [^\n]*\nINVALID   INT-22  proctor/environments/selfcheck/requires-unlisted/proctor\\.yaml: proctor/environments/selfcheck/requires-unlisted/specs/requires-unlisted\\.yaml scenario Q-002 step ok uses matchers\\.matches_numbers, but requires\\.features doesn't list it; [^\n]*\n\nrequires\\.features must list every feature the specifications use \\(INT-22\\); .*"
+      - id: validate-json
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/requires-unlisted/proctor.yaml, --json] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.report.requires_features: [cleanup, cli, cli.env_binding, matchers.matches, matchers.matches_numbers]
+      - id: integrity-json
+        do: cli.run
+        with: { command: commands-integrity, args: [-c, proctor/environments/selfcheck/requires-unlisted/proctor.yaml, --json] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.report.requires_features: [cleanup, cli, cli.env_binding, matchers.matches]
+      - id: authoritative-json
+        do: cli.run
+        with:
+          command: commands-run
+          args: [--authoritative, --rehearse, -c, proctor/environments/selfcheck/requires-unlisted/proctor.yaml, --binding, /dev/null, --base, HEAD, --report, /tmp/proctor-self-requires-auth.json, --json]
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.requires_features: [cleanup, cli, cli.env_binding, matchers.matches]
+          contains:
+            $.stdout_json.errors[0]: "INT-22: proctor/environments/selfcheck/requires-unlisted/proctor.yaml: "
+          absent: [$.stdout_json.report]
+      - id: authoritative-text
+        do: cli.run
+        with:
+          command: commands-run
+          args: [--authoritative, --rehearse, -c, proctor/environments/selfcheck/requires-unlisted/proctor.yaml, --binding, /dev/null, --base, HEAD, --report, /tmp/proctor-self-requires-auth.json]
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "\nINVALID   binding /dev/null: empty document\n\nrequires.features must list every feature the specifications use (INT-22); replace requires in proctor/environments/selfcheck/requires-unlisted/proctor.yaml with:\n\nrequires:\n  features:\n    - cleanup\n    - cli\n    - cli.env_binding\n    - matchers.matches\n\nNo scenario was run.\nRESULT: INVALID (exit 3, rehearsal, non-authoritative)\n" }
+      - id: features
+        do: cli.run
+        with: { command: features }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_truncated: false }
+          matches: { $.stdout_text: "(?ms).*^int22\\.full_list_authoritative$.*" }
 
   - id: SELF-011
     name: validation refuses an invariant that saves or names an undeclared identity, unless_passed outside cleanup, a capture without exactly one group and consistently in cleanup
@@ -171,7 +216,9 @@ scenarios:
             $.stdout_json.scenarios[2].steps[4].id: clear-fallback
             $.stdout_json.scenarios[2].steps[4].result: NOT_RUN
             $.stdout_json.scenarios[2].steps[4].reason: cleanup_not_needed
+            $.stdout_json.scenarios[2].cleanup: NOT_NEEDED
             $.stdout_json.scenarios[3].result: FAIL
+            $.stdout_json.scenarios[3].cleanup: PASS
             $.stdout_json.scenarios[3].first_failure: broken
             $.stdout_json.scenarios[3].steps[3].reason: earlier_step_failed
             $.stdout_json.scenarios[3].steps[4].id: cleared
@@ -201,7 +248,7 @@ scenarios:
         with: { command: run-only }
         expect:
           equal: { $.exit_code: 0 }
-          contains: { $.stdout_text: "RESULT: PARTIAL (exit 0, local, non-authoritative; 1 of 6 scenarios ran)" }
+          contains: { $.stdout_text: "RESULT: PARTIAL (exit 0, local, non-authoritative; 1 of 6 scenarios selected)" }
       - id: json
         do: cli.run
         with:
@@ -287,7 +334,7 @@ scenarios:
             $.stdout_text: "(?ms).*^cleanup\\.expect_one_of$.*^cleanup\\.retry$.*^diff\\.cleanup_outcomes$.*^diff\\.placement$.*^environment$.*^environment\\.prepare$.*^instance\\.values$.*^invariants\\.outside_application$.*^invariants\\.sample_once$.*^manifest\\.groups$.*^manifest\\.place$.*^mutate\\.instance_slot$.*^report\\.scenario_duration$.*^run\\.instances$.*^run\\.timings$.*^run\\.timings_kept$.*"
 
   - id: SELF-019
-    name: a run on three instances starts each with its own state, even when its up script empties its own folder, keeps a group together, weighs files by their steps, names the share that sets the floor, places files on every instance, stops what an up script left running and reports one run
+    name: a run on three instances starts each with its own state, even when its up script empties its own folder, keeps a group together, weighs files by their steps, names the file that sets the floor beside the busiest instance, places files on every instance, stops what an up script left running and reports one run
     steps:
       - id: run
         do: cli.run
@@ -308,7 +355,7 @@ scenarios:
             $.stdout_json.instances.runs[0].down.exit_code: 0
             $.stdout_json.instances.runs[1].down.exit_code: 0
             $.stdout_json.instances.runs[2].down.exit_code: 0
-          matches: { "$.stdout_json.instances.runs[0].name": "selfcheck-[0-9]+", "$.stdout_json.scenarios[1].duration_ms": "^[0-9]+(\\.[0-9]+)?$", "$.stdout_json.instances.runs[1].left_running[0]": "sleep \\(pid [0-9]+\\)" }
+          matches: { "$.stdout_json.instances.runs[0].name": "selfcheck-[0-9]+", "$.stdout_json.scenarios[1].duration_ms": "^[0-9]+(\\.[0-9]+)?$", "$.stdout_json.instances.runs[1].left_running[0]": "sleep \\(pid [0-9]+\\)", "$.stderr_text": "(?s).*\n  first on every instance, adding weight 1\\.0 to each: first\n  last on every instance, adding weight 1\\.0 to each: last\n.*" }
           contains: { $.stderr_text: "weights: each scenario's steps, a table's rows sharing one row's, as --timings none asks" }
           length: { $.stdout_json.scenarios: 12, $.stdout_json.instances.runs: 3, "$.stdout_json.instances.runs[1].left_running": 1 }
           absent: ["$.stdout_json.instances.runs[0].left_running", "$.stdout_json.instances.runs[2].left_running"]
@@ -318,7 +365,7 @@ scenarios:
         timeout: 60s
         expect:
           equal: { $.exit_code: 0 }
-          contains: { $.stderr_text: "floor: the heaviest share, a, weighs 3.0; by the weights alone (step counts, not durations), 3 instance(s) reach it, and more can't finish sooner" }
+          contains: { $.stderr_text: "floor: 3.0, the weight of the heaviest file, a, which one instance runs whole; this run's busiest instance, 1, is at the floor; by the weights alone (step counts, not durations), 3 instance(s) bring the busiest down to the floor, and more can't finish sooner" }
 
   - id: SELF-020
     name: Proctor's own suite declares no environment, so --instances is refused
@@ -427,7 +474,7 @@ scenarios:
           contains: { $.stderr_text: "weights: scenario durations from --timings proctor/environments/selfcheck/instances/timings.json" }
 
   - id: SELF-024
-    name: without --timings, a run on three instances shares files out by the durations earlier runs on this machine kept, or by steps where none were kept, as in the authoritative sandbox whose /tmp each run starts empty, and a report without scenario durations is refused
+    name: without --timings, a run on three instances shares files out by the durations earlier runs of this checkout kept, or by steps where none were kept, as in the authoritative sandbox whose /tmp each run starts empty, and a report without scenario durations is refused
     steps:
       - id: kept
         do: cli.run
@@ -435,7 +482,7 @@ scenarios:
         timeout: 60s
         expect:
           equal: { $.exit_code: 0, $.stdout_json.result: passed }
-          matches: { $.stderr_text: "(?s).*  weights: (scenario durations from the earlier runs on this machine|each scenario's steps, a table's rows sharing one row's, as no earlier run on this machine recorded durations).*" }
+          matches: { $.stderr_text: "(?s).*  weights: (scenario durations from the earlier runs of this checkout \\(/[^\n]*/proctor-instances/selfcheck/checkouts/[0-9a-f]{16}/timings\\.json\\)|each scenario's steps, a table's rows sharing one row's, as no earlier run of this checkout recorded durations).*" }
       - id: untimed
         do: cli.run
         with: { command: run-instances-untimed }
@@ -458,6 +505,31 @@ scenarios:
             $.stdout_json.summary.failed: 1
             $.stdout_json.summary.failed_ids: [F-001]
           length: { $.stdout_json.scenarios: 4, $.stdout_json.instances.runs: 2 }
+
+  - id: SELF-029
+    name: a file whose manifest entry has split runs its scenarios on three instances, each table whole, with results in the file's order; its cli commands run in the instance's folder with fixed and per-step variables and multi-line arguments, and prepare's shared folder reaches up
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/instances-split-scenarios/proctor.yaml, --instances, "3", --timings, none, --json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.summary.scenarios: 7
+            $.stdout_json.summary.passed: 7
+            $.stdout_json.instances.runs[0].specifications: [many]
+            $.stdout_json.instances.runs[1].specifications: [many]
+            $.stdout_json.instances.runs[2].specifications: [many]
+            $.stdout_json.scenarios[0].id: SPL-001
+            $.stdout_json.scenarios[1].id: SPL-002
+            $.stdout_json.scenarios[4].id: SPL-005
+            $.stdout_json.scenarios[5].id: ci-set
+            $.stdout_json.scenarios[6].id: ci-empty
+          matches:
+            $.stderr_text: "(?s)proctor run: 3 instance\\(s\\)\n.*: many \\(2 of 7 scenarios\\)\n.*: many \\(3 of 7 scenarios\\)\n.*  floor: 2\\.0, the weight of the heaviest scenario, SPL-001 in many, which one instance runs whole;.*"
+          length: { $.stdout_json.scenarios: 7, $.stdout_json.instances.runs: 3 }
 
   - id: SELF-027
     name: a known secret in the application's log fails the scenario whose window holds it, and one written outside every window, such as at start-up, fails the run, without the value ever being printed

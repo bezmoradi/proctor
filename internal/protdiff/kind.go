@@ -122,12 +122,18 @@ func (kc *KindCheck) checkFix(repo Source, res *Result, configPath string) error
 		case strings.HasPrefix(f.Path, approved) && f.Change == "added":
 		case strings.HasPrefix(f.Path, approved):
 			kc.add(f.Path, f.Change+"; a fix may add approved files, not change, move or remove them")
+		case res.routeFiles[f.Path] || res.routeFiles[f.From]:
+			kc.add(f.Path, f.Change+"; a fix may not add, change, move or remove a simulator's route file, which decides how the sim answers the application")
 		default:
 			kc.add(f.Path, f.Change+"; Proctor doesn't compare this file's content, so it can't show the change only adds scenarios or assertions")
 		}
 	}
 	for _, w := range res.Weakenings {
-		kc.add(w.Place(configPath), "weakening "+w.Kind+": "+w.Detail)
+		reason := "weakening " + w.Kind + ": " + w.Detail
+		if len(w.Changes) > 0 {
+			reason += " (" + strings.Join(w.Changes, "; ") + ")"
+		}
+		kc.add(w.Place(configPath), reason)
 	}
 	for _, u := range res.Unparsed {
 		kc.add(u, "the file doesn't parse on one side, so its scenarios weren't compared")
@@ -154,6 +160,10 @@ func (w Weakening) Place(configPath string) string {
 		return "mutant " + w.Mutant
 	case w.Coverage != "":
 		return w.Coverage
+	case w.File != "" && w.Route != "":
+		return w.File + " route " + w.Route
+	case w.File != "":
+		return w.File
 	}
 	return configPath
 }

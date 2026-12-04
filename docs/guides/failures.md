@@ -1,0 +1,68 @@
+# Reading a failed run
+
+A run that didn't pass tells you what to look at, in order. Work through these steps and stop at the first one that explains the failure. The application is wrong until shown otherwise: change the specifications only when the agreed behavior itself changed.
+
+## 1. Read the exit code
+
+The `RESULT` line ends with it ([Exit codes](../reference/reports.md#exit-codes)):
+
+- **3 or 4:** an input is wrong or can't be trusted: a configuration or specification that doesn't validate (3), or an integrity violation (4), such as an unlisted specification (INT-05). In almost every case nothing was sent to the application, and each scenario is NOT_RUN. The `INVALID` or `INTEGRITY` lines above `RESULT` name the rule and the file; look the rule up in [Rules](../reference/rules.md), fix the input and run again. `proctor validate` finds the same without starting anything.
+- **2:** the check couldn't be completed: the environment didn't start or become ready, a driver failed or timed out, or a scenario errored. Nothing shows the application is wrong yet. Look where it happened:
+  - a failed `prepare`, `up` or `down` script prints its log's path and last 20 lines, scrubbed; the logs stay in the instance's folder under `$TMPDIR/proctor-instances/<name>/`, which the report names as `instances.runs[].logs` ([Parallel instances](parallel-instances.md#start-the-environment-from-proctor));
+  - `Readiness:` names the target that didn't report ready, and every scenario is NOT_RUN `environment_not_ready`;
+  - a driver's own messages are in the report's `drivers[].stderr`, and a driver that stopped and was started again is named at the end of the output and in `drivers[].restarts` ([Step timeouts](specifications.md#step-timeouts)).
+- **1:** a scenario FAILed: the application didn't do what the specification says. Go on to step 2.
+
+## 2. Find the first failing step
+
+Read each scenario's first step that failed or errored, not its last. A step after a failure can fail only because of it: a step not sent is NOT_RUN `earlier_step_failed`, and an observation that was still sent after a skipped act is marked `(after a skipped act)` (`after_skipped_act` in the report), so its result, a pass included, may come from the act that didn't run. Distrust it until the first failure is explained.
+
+`proctor run --brief` prints only that first step for each scenario that didn't pass, with its first failed assertion ([Brief run output](../reference/cli.md#brief-run-output)); add `--binding FILE` when you started the application yourself, as for every run:
+
+```sh
+proctor run --brief --report /tmp/report.json
+```
+
+```text
+PROCTOR FAIL: USR-001 step read: equal $.body.role: value differs: expected "admin", got "user"
+RESULT: FAILED: 1 failed, 0 errors, 0 not run, 5 passed of 6 scenarios (exit 1, local, non-authoritative)
+```
+
+From a saved report, `proctor report failed --report FILE` lists what didn't pass, and `proctor report show USR-001 --report FILE` prints that scenario's steps as the run did, with `cause: <step> failed first` (`first_failure` in the report) on a FAIL.
+
+## 3. Read what came back
+
+Under the failing step:
+
+- each assertion that didn't pass, with what was expected and what came back, and for a long or structured value its `differences`: where the two part, at most 10 lines ([Assertions](../reference/reports.md#assertions));
+- the step's `message`, when the assertions don't say it all, such as how many samples an `eventually` took before its window closed;
+- the request and the response, in the report's `evidence` (`request_excerpt`, `response_excerpt`), and for a failed `equal` on `$.status` the response's `error` and `message`.
+
+A value shown as `[redacted]` is a credential, a secret or a field with a sensitive name, and the line says which and why. Proctor never shows it; compare it on the application's side.
+
+A scenario can also fail with no failing step: on its application log (`app_logs`, with each unexpected line), its approved transcript or log (`transcript_changed`, `log_changed`, with a diff), or an environment invariant it broke (`left_state_behind`). The reason names which ([Results and reasons](../reference/reports.md#results-and-reasons)).
+
+## 4. Decide what is wrong
+
+One of three:
+
+- **The application:** it did something the specification doesn't allow. Fix the application, and leave `proctor/` alone.
+- **The environment:** the run's setting, not the application, made it fail: an emulator that wasn't ready, leftover data, a port in use. Fix the environment scripts or the binding. A failure that needs `eventually` to pass is a claim about the application's timing; add one only when the agreed behavior is eventual, never to hide a race.
+- **The agreed specification:** the behavior people agreed on changed, so the specification is out of date. Only this case changes `proctor/`, and every such change shows in `proctor diff`, weakenings first, for a code owner to approve ([Coding agents](agents.md#when-a-weakening-is-meant)).
+
+## 5. Run it again once
+
+```sh
+proctor run --rerun-failed /tmp/report.json --report /tmp/report-2.json
+```
+
+runs only what didn't pass in that report, reported as partial ([Commands](../reference/cli.md#commands)). Run it once to tell a lasting failure from a passing accident, not until it passes: a scenario that fails only sometimes is a race or a leak, in the application or the environment, and is worth an issue of its own. In CI a re-run can't hide it either: [the verdict](ci-github.md#re-runs) rejects a passing re-run of a commit that failed a scenario before. A passing run that needed more than one look says so under `RESULT` ([Passes that needed help](../reference/reports.md#passes-that-needed-help)).
+
+## 6. Write the issue
+
+When the failure is real and you can't fix it now, an issue that someone else can act on holds:
+
+- the run ID (`Run ID:`), the tested commit (`provenance.commit` locally, `provenance.tested_commit` in CI) and Proctor's version (`proctor version`);
+- the scenario and step IDs, and the line `run --brief` prints for them, or `report show`'s output;
+- what was expected and what came back, as the report shows them, with secrets still `[redacted]`;
+- the report itself (`--report`), which holds no secret Proctor knows, but does hold what the application answered: read it before you attach it.

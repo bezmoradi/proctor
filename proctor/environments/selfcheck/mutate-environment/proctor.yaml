@@ -1,0 +1,20 @@
+version: 2
+project: mutate-environment
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        labels:
+          program: sh
+          args: [-c, 'cat "$BUILT_LABELS"']
+          kind: observe
+          targets: [labels]
+          env: [BUILT_LABELS]
+environment:
+  prepare: env/prepare.sh
+  up: env/up.sh
+  down: env/down.sh
+mutation:
+  mutants: mutants.yaml

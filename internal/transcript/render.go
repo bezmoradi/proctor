@@ -18,12 +18,26 @@ type Poll struct {
 	Window time.Duration
 }
 
+type Repeat struct {
+	Times        int
+	Every, Check string
+}
+
+type Repetition struct {
+	With, Fact       any
+	HasWith, HasFact bool
+	Result           string
+}
+
 type Step struct {
 	ID, Phase, Do     string
 	Identity, Variant string
+	Wait              string
 	With, Fact        any
 	HasWith, HasFact  bool
 	Poll              *Poll
+	Repeat            *Repeat
+	Repetitions       []Repetition
 	Saved             []string
 	Result            string
 	Reason, Cause     string
@@ -43,6 +57,33 @@ func (d Doc) Tree() map[string]any {
 		}
 		if s.Variant != "" {
 			m["variant"] = s.Variant
+		}
+		if s.Wait != "" {
+			m["wait"] = s.Wait
+		}
+		if s.Repeat != nil {
+			rp := map[string]any{"times": json.Number(strconv.Itoa(s.Repeat.Times)), "check": s.Repeat.Check}
+			if s.Repeat.Every != "" {
+				rp["every"] = s.Repeat.Every
+			}
+			m["repeat"] = rp
+		}
+		if s.Repetitions != nil {
+			reps := make([]any, 0, len(s.Repetitions))
+			for _, r := range s.Repetitions {
+				rm := map[string]any{}
+				if r.HasWith {
+					rm["with"] = r.With
+				}
+				if r.HasFact {
+					rm["fact"] = r.Fact
+				}
+				if r.Result != "" {
+					rm["result"] = r.Result
+				}
+				reps = append(reps, rm)
+			}
+			m["repetitions"] = reps
 		}
 		if s.HasWith {
 			m["with"] = s.With

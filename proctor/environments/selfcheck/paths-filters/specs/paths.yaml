@@ -1,0 +1,58 @@
+version: 2
+suite: paths
+scenarios:
+  - id: P-001
+    name: a filter or a negative index picks one element, and save takes a value from it
+    steps:
+      - id: pick
+        do: cli.run
+        with: { command: fixed }
+        expect:
+          equal: { $.exit_code: 0, "$.stdout_json.c[?@.id=='a'].state": up, "$.stdout_json.c[-1].state": gone }
+          absent: ["$.stdout_json.c[?@.id == \"a\"].gone"]
+          at_least: { "$.stdout_json.c[?@.state=='up'].n": 3 }
+          any: { $.stdout_json.tags: groups }
+          none: { $.stdout_json.tags: admin }
+          excludes: { $.stdout_json.body: [secret, "999"] }
+        save: { state: "$.stdout_json.c[?@.n==3].state" }
+      - id: use
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0, "$.stdout_json.c[?@.state=='${state}'].id": a } }
+
+  - id: P-002
+    name: a filter that picks none or several elements fails, whatever the matcher
+    steps:
+      - id: none-picked
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0, "$.stdout_json.c[?@.id=='z'].state": up } }
+      - id: several-picked
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, matches: { "$.stdout_json.c[?@.id=='b'].state": "[a-z]+" } }
+      - id: absent-none-picked
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, absent: ["$.stdout_json.c[?@.id=='z'].state"] }
+      - id: save-several
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, present: [$.stdout_json.c] }
+        save: { state: "$.stdout_json.c[?@.id=='b'].state" }
+
+  - id: P-003
+    name: value claims, excludes on a whole value and a failed any say what they found
+    steps:
+      - id: none-of-another-kind
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, none: { $.stdout_json.objs: admin } }
+      - id: any-closest
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, any: { $.stdout_json.objs: { name: admin, h: { x: 1 } } } }
+      - id: excludes-found
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, excludes: { $.stdout_json.body: [s3cret, "234"] } }

@@ -1,0 +1,27 @@
+version: 2
+suite: logs
+scenarios:
+  - id: D-001
+    name: expect_logs changes
+    expect_logs:
+      - { level: ERROR, message: { errorType: Error, errorMessage: boom } }
+      - { level: ERROR, message: { code: 1 } }
+      - { level: ERROR, message: { code: 2, extra: y } }
+      - { level: ERROR, message: { errorType: RangeError, where: a } }
+      - { level: ERROR, message: boom, count: 2 }
+    steps:
+      - id: last
+        do: cli.run
+        with: { command: last }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "last\n" } }
+
+  - id: D-002
+    name: a narrower entry beside one whose count still limits its lines
+    expect_logs:
+      - { level: ERROR, message: { errorType: Error }, count: 1 }
+      - { level: error, message: { errorType: Error, errorMessage: boom } }
+    steps:
+      - id: last
+        do: cli.run
+        with: { command: last }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "last\n" } }

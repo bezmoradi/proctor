@@ -2,6 +2,7 @@ package integrity
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -55,17 +56,17 @@ func (r *Report) loadCoverage(src Source, c *model.Config) {
 	}
 	full := r.ProtectedRoot + "/" + c.Dimensions
 	if full == r.ConfigPath || full == r.ProtectedRoot+"/"+c.Manifest || r.listed[full] || full == r.MutantsPath {
-		r.coverage(r.ConfigPath, "dimensions names %s, which is already the configuration, the manifest, a specification or the mutants file", full)
+		r.coverage(r.ConfigPath, "dimensions names %s, which is already the configuration, the manifest, a specification or the mutants file; give the dimensions a file of their own", full)
 		return
 	}
 	r.DimensionsPath = full
 	data, ok, err := src.ReadFile(full)
 	switch {
 	case err != nil:
-		r.coverage(full, "cannot read the dimensions file: %v", err)
+		r.coverage(full, "cannot read the dimensions file: %v; make it a readable file", err)
 		return
 	case !ok:
-		r.coverage(full, "the dimensions file named in %s isn't there", r.ConfigPath)
+		r.coverage(full, "the dimensions file named in %s isn't there; create it, or correct the path", r.ConfigPath)
 		return
 	}
 	r.Hashes[full] = sha(data)
@@ -78,6 +79,7 @@ func (r *Report) loadCoverage(src Source, c *model.Config) {
 		r.coverage(full, "%v", err)
 		return
 	}
+	r.Dimensions = &d
 	r.checkCoverage(full, &d, tables)
 }
 
@@ -115,7 +117,7 @@ func (r *Report) checkCoverage(p string, d *model.Dimensions, tables []coverTabl
 		r.coverage(p, "version must be %d, got %d", model.DimensionsVersion, d.Version)
 	}
 	if len(d.Dimensions) == 0 {
-		r.coverage(p, "the dimensions file lists no dimensions")
+		r.coverage(p, "the dimensions file lists no dimensions; define the dimensions the tables cover")
 	}
 	if len(d.Sets) == 0 {
 		r.coverage(p, "the dimensions file lists no sets, so no table's coverage is checked; define a set and name it in the tables' covers")
@@ -127,7 +129,7 @@ func (r *Report) checkCoverage(p string, d *model.Dimensions, tables []coverTabl
 		}
 		values := d.Dimensions[name]
 		if len(values) == 0 {
-			r.coverage(p, "dimension %s lists no values", name)
+			r.coverage(p, "dimension %s lists no values; list them", name)
 		}
 		dm := dimension{has: map[string]bool{}, byText: map[string]string{}}
 		seen := map[string]int{}
@@ -139,11 +141,11 @@ func (r *Report) checkCoverage(p string, d *model.Dimensions, tables []coverTabl
 				continue
 			}
 			if model.HoldsRowRef(v.Value) {
-				r.coverage(p, "dimension %s: values[%d] %s holds ${row...}, which no cell can hold (TBL-05)", name, i, model.ShowCell(key))
+				r.coverage(p, "dimension %s: values[%d] %s holds ${row...}, which no cell can hold (TBL-05); write the value itself", name, i, model.ShowCell(key))
 				continue
 			}
 			if j, dup := seen[key]; dup {
-				r.coverage(p, "dimension %s lists %s twice (values[%d] and values[%d])", name, model.ShowCell(key), j, i)
+				r.coverage(p, "dimension %s lists %s twice (values[%d] and values[%d]); list it once", name, model.ShowCell(key), j, i)
 				continue
 			}
 			seen[key] = i
@@ -156,7 +158,7 @@ func (r *Report) checkCoverage(p string, d *model.Dimensions, tables []coverTabl
 	bySet := map[string][]coverTable{}
 	for _, ct := range tables {
 		if _, ok := d.Sets[ct.set]; !ok {
-			r.coverage(ct.file, "table %s: covers names set %q, which %s doesn't define (its sets: %s)", ct.label, ct.set, p, nameList(sortedKeys(d.Sets)))
+			r.coverage(ct.file, "table %s: covers names set %q, which %s doesn't define (its sets: %s); name one of them, or define the set", ct.label, ct.set, p, nameList(sortedKeys(d.Sets)))
 			continue
 		}
 		bySet[ct.set] = append(bySet[ct.set], ct)
@@ -207,27 +209,53 @@ func (r *Report) checkSet(p, name string, s model.CoverageSet, dims map[string]d
 		r.coverage(p, "%s: columns is required: map each table column the set covers to its dimension, such as { route: post_routes }", where)
 		return
 	}
+	mode := s.EffectiveMode()
 	ok := true
+	switch {
+	case model.CoverageStrength(mode) == 0:
+		r.coverage(p, "%s: mode %q isn't one of %s; leave it out for %s", where, s.Mode, strings.Join(model.CoverageModes, ", "), model.CoverEachCombination)
+		ok = false
+	case mode == model.CoverPairwise && len(cols) < 2:
+		r.coverage(p, "%s: mode pairwise needs at least two columns, to pair their values; a set of one column is covered value by value, so use each_value", where)
+		ok = false
+	}
 	for _, col := range cols {
 		dim := s.Columns.Dimension[col]
 		used[dim] = true
 		if _, known := dims[dim]; !known {
-			r.coverage(p, "%s: column %s names dimension %q, which the dimensions file doesn't define (its dimensions: %s)", where, col, dim, nameList(sortedKeys(dims)))
+			r.coverage(p, "%s: column %s names dimension %q, which the dimensions file doesn't define (its dimensions: %s); name one of them, or define the dimension", where, col, dim, nameList(sortedKeys(dims)))
 			ok = false
 		}
 	}
+	if len(tables) == 0 && r.Incomplete() {
+		return
+	}
 	if len(tables) == 0 {
-		r.coverage(p, "%s isn't covered: no table in the listed specifications declares covers: %s, so nothing checks that its combinations have rows", where, name)
+		r.coverage(p, "%s isn't covered: no table in the listed specifications declares covers: %s, so nothing checks that its combinations have rows; add covers: %s to the table that tests them, or remove the set", where, name, name)
 		ok = false
 	}
 	if !ok {
 		return
 	}
-	total := 1
-	for _, col := range cols {
-		total *= len(dims[s.Columns.Dimension[col]].order)
-		if total > model.MaxCoverageCombinations {
-			r.coverage(p, "%s has more than %d combinations; split it into smaller sets", where, model.MaxCoverageCombinations)
+	switch mode {
+	case model.CoverEachCombination:
+		total := 1
+		for _, col := range cols {
+			total *= len(dims[s.Columns.Dimension[col]].order)
+			if total > model.MaxCoverageCombinations {
+				r.coverage(p, "%s has more than %d combinations; split it into smaller sets, or cover it pairwise or each_value (mode)", where, model.MaxCoverageCombinations)
+				return
+			}
+		}
+	case model.CoverPairwise:
+		pairs := 0
+		for i := range cols {
+			for j := i + 1; j < len(cols); j++ {
+				pairs += len(dims[s.Columns.Dimension[cols[i]]].order) * len(dims[s.Columns.Dimension[cols[j]]].order)
+			}
+		}
+		if pairs > model.MaxCoverageCombinations {
+			r.coverage(p, "%s has more than %d pairs of values; split it into smaller sets, or cover it each_value (mode)", where, model.MaxCoverageCombinations)
 			return
 		}
 	}
@@ -241,7 +269,7 @@ func (r *Report) checkSet(p, name string, s model.CoverageSet, dims map[string]d
 		}
 		for _, k := range sortedKeys(e.Cells) {
 			if _, in := s.Columns.Dimension[k]; !in {
-				r.coverage(p, "%s: cells names column %s, which isn't one of the set's columns (%s)", ew, k, strings.Join(cols, ", "))
+				r.coverage(p, "%s: cells names column %s, which isn't one of the set's columns (%s); name one of them", ew, k, strings.Join(cols, ", "))
 				good = false
 			}
 		}
@@ -261,7 +289,7 @@ func (r *Report) checkSet(p, name string, s model.CoverageSet, dims map[string]d
 			}
 			dim := s.Columns.Dimension[col]
 			if !dims[dim].has[key] {
-				r.coverage(p, "%s: %s=%s isn't a value of dimension %s%s, so the exception excepts nothing", ew, col, model.ShowCell(key), dim, dims[dim].hint(key))
+				r.coverage(p, "%s: %s=%s isn't a value of dimension %s%s, so the exception excepts nothing; correct the value, or remove the exception", ew, col, model.ShowCell(key), dim, dims[dim].hint(key))
 				good = false
 			}
 			keys[ci] = key
@@ -271,13 +299,14 @@ func (r *Report) checkSet(p, name string, s model.CoverageSet, dims map[string]d
 		}
 		tk := model.TupleKey(keys)
 		if j, dup := excepted[tk]; dup {
-			r.coverage(p, "%s: %s is already excepted by except[%d]", ew, model.ShowTuple(cols, keys), j)
+			r.coverage(p, "%s: %s is already excepted by except[%d]; remove one of them", ew, model.ShowTuple(cols, keys), j)
 			continue
 		}
 		excepted[tk] = i
 	}
 
 	covered := map[string]coverHit{}
+	var sampled [][]string
 	outside := &capped{r: r, set: name, what: "cells outside their dimension"}
 	twice := &capped{r: r, set: name, what: "combinations with more than one row"}
 	complete := true
@@ -294,13 +323,16 @@ func (r *Report) checkSet(p, name string, s model.CoverageSet, dims map[string]d
 			i, has := at[col]
 			switch {
 			case !has:
-				r.coverage(ct.file, "table %s: covers %s, whose column %s the table doesn't have (its columns: %s)", ct.label, where, col, strings.Join(t.Columns, ", "))
+				r.coverage(ct.file, "table %s: covers %s, whose column %s the table doesn't have (its columns: %s); add the column, or cover another set", ct.label, where, col, strings.Join(t.Columns, ", "))
 				tok = false
 			case i == 0:
 				r.coverage(ct.file, "table %s: covers %s, whose column %s is the table's case id column; a set covers the columns the step is built from", ct.label, where, col)
 				tok = false
+			case !acts[col] && t.Steps != nil:
+				r.coverage(ct.file, "table %s: column %s, which %s covers, isn't used by the identity, variant or with of any of the steps, so its rows don't change what the steps do; a set covers what the steps are sent, so use the column in a step's with, or cover another set", ct.label, col, where)
+				tok = false
 			case !acts[col]:
-				r.coverage(ct.file, "table %s: column %s, which %s covers, isn't used by identity, variant or with, so its rows don't change what the step does; a set covers what the step is sent", ct.label, col, where)
+				r.coverage(ct.file, "table %s: column %s, which %s covers, isn't used by identity, variant or with, so its rows don't change what the step does; a set covers what the step is sent, so use the column in with, or cover another set", ct.label, col, where)
 				tok = false
 			}
 			idx[ci] = i
@@ -336,14 +368,17 @@ func (r *Report) checkSet(p, name string, s model.CoverageSet, dims map[string]d
 				continue
 			}
 			tk := model.TupleKey(keys)
-			if h, dup := covered[tk]; dup {
+			if h, dup := covered[tk]; dup && mode == model.CoverEachCombination {
 				twice.add(ct.file, "%s: %s has two rows, %s (table %s) and %s (table %s); each combination needs exactly one row", where, model.ShowTuple(cols, keys), h.row, h.table, id, ct.label)
 				continue
 			}
 			if j, ex := excepted[tk]; ex {
 				r.coverage(ct.file, "%s: row %s (table %s) covers %s, which except[%d] says needs no row; remove the row or the exception", where, id, ct.label, model.ShowTuple(cols, keys), j)
 			}
-			covered[tk] = coverHit{row: id, table: ct.label}
+			if _, dup := covered[tk]; !dup {
+				covered[tk] = coverHit{row: id, table: ct.label}
+			}
+			sampled = append(sampled, keys)
 		}
 	}
 	outside.close()
@@ -352,7 +387,147 @@ func (r *Report) checkSet(p, name string, s model.CoverageSet, dims map[string]d
 		r.coverage(p, "%s: missing combinations aren't listed, since a table that covers it has the problems above", where)
 		return
 	}
-	r.listMissing(p, where, cols, s.Columns.Dimension, dims, tables, covered, excepted)
+	switch mode {
+	case model.CoverEachCombination:
+		r.listMissing(p, where, cols, s.Columns.Dimension, dims, tables, covered, excepted)
+	default:
+		var except [][]string
+		for i := range s.Except {
+			if keys, ok := exceptionKeys(s.Except[i], cols); ok {
+				except = append(except, keys)
+			}
+		}
+		r.listMissingSampled(p, where, mode, cols, s.Columns.Dimension, dims, tables, sampled, except)
+	}
+}
+
+func exceptionKeys(e model.CoverageException, cols []string) ([]string, bool) {
+	keys := make([]string, len(cols))
+	for i, col := range cols {
+		cell, has := e.Cells[col]
+		if !has {
+			return nil, false
+		}
+		key, err := model.CellKey(&cell)
+		if err != nil {
+			return nil, false
+		}
+		keys[i] = key
+	}
+	return keys, true
+}
+
+func otherCombinations(sizes []int, skip map[int]bool, limit int) int {
+	n := 1
+	for i, size := range sizes {
+		if skip[i] {
+			continue
+		}
+		n *= size
+		if n > limit {
+			return limit + 1
+		}
+	}
+	return n
+}
+
+func (r *Report) listMissingSampled(p, where, mode string, cols []string, colDimension map[string]string, dims map[string]dimension, tables []coverTable, rows [][]string, except [][]string) {
+	values := make([][]string, len(cols))
+	sizes := make([]int, len(cols))
+	for i, col := range cols {
+		values[i] = dims[colDimension[col]].order
+		sizes[i] = len(values[i])
+	}
+	type want struct {
+		at   []int
+		keys []string
+	}
+	var wanted []want
+	if mode == model.CoverEachValue {
+		for i := range cols {
+			for _, v := range values[i] {
+				wanted = append(wanted, want{at: []int{i}, keys: []string{v}})
+			}
+		}
+	} else {
+		for i := range cols {
+			for j := i + 1; j < len(cols); j++ {
+				for _, a := range values[i] {
+					for _, b := range values[j] {
+						wanted = append(wanted, want{at: []int{i, j}, keys: []string{a, b}})
+					}
+				}
+			}
+		}
+	}
+	wantKey := func(at []int, keys []string) string {
+		parts := make([]string, 0, 2*len(at))
+		for k, i := range at {
+			parts = append(parts, strconv.Itoa(i), keys[k])
+		}
+		return model.TupleKey(parts)
+	}
+	parts := func(tuple []string, f func(string)) {
+		for i := range tuple {
+			if mode == model.CoverEachValue {
+				f(wantKey([]int{i}, []string{tuple[i]}))
+				continue
+			}
+			for j := i + 1; j < len(tuple); j++ {
+				f(wantKey([]int{i, j}, []string{tuple[i], tuple[j]}))
+			}
+		}
+	}
+	inRow := map[string]bool{}
+	for _, row := range rows {
+		parts(row, func(k string) { inRow[k] = true })
+	}
+	inExcept := map[string]int{}
+	for _, e := range except {
+		parts(e, func(k string) { inExcept[k]++ })
+	}
+	required, missing := 0, 0
+	var shown []want
+	for _, w := range wanted {
+		skip := map[int]bool{}
+		for _, i := range w.at {
+			skip[i] = true
+		}
+		k := wantKey(w.at, w.keys)
+		if otherCombinations(sizes, skip, len(except)) <= inExcept[k] {
+			continue
+		}
+		required++
+		if inRow[k] {
+			continue
+		}
+		missing++
+		if len(shown) < model.CoverageShown {
+			shown = append(shown, w)
+		}
+	}
+	if missing == 0 {
+		return
+	}
+	names := make([]string, len(tables))
+	for i, ct := range tables {
+		names[i] = ct.label + " (" + ct.file + ")"
+	}
+	what := "values"
+	if mode == model.CoverPairwise {
+		what = "pairs of values"
+	}
+	r.coverage(p, "%s (%s): %d of %d %s are in no row of table %s; add a row that holds each, or except entries for every combination that holds it:", where, mode, missing, required, what, strings.Join(names, " or table "))
+	for _, w := range shown {
+		wc := make([]string, len(w.at))
+		for k, i := range w.at {
+			wc[k] = cols[i]
+		}
+		r.coverage(p, "%s: no row has %s", where, model.ShowTuple(wc, w.keys))
+	}
+	if missing > len(shown) {
+		r.coverage(p, "%s: %d more %s without a row not listed (the first %d are above, in the dimensions' order)", where, missing-len(shown), what, len(shown))
+	}
 }
 
 func (r *Report) listMissing(p, where string, cols []string, colDimension map[string]string, dims map[string]dimension, tables []coverTable, covered map[string]coverHit, excepted map[string]int) {

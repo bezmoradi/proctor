@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
@@ -36,6 +37,7 @@ var requestSchema = map[string]any{
 		"method":         map[string]any{"type": "string"},
 		"host":           map[string]any{"type": "string"},
 		"path":           map[string]any{"type": "string"},
+		"tls":            map[string]any{"type": "boolean"},
 		"query":          stringLists,
 		"headers":        stringLists,
 		"body":           true,
@@ -69,7 +71,7 @@ func validateReceived(p protocol.ValidateParams) protocol.ValidateResult {
 	r := protocol.ValidateResult{Kind: protocol.KindObserve, StateCheck: &yes, Targets: []string{RoutesTarget}}
 	pr := problems{&r}
 	if p.Setup {
-		pr.add("FIX-03", "$.do", "reading the sim's request log is a verification step; setup goes through the application")
+		pr.add("FIX-03", "$.do", "reading the sim's request log is a verification step; setup goes through the application, so move this read into a scenario's steps")
 	}
 	if p.Args != nil {
 		if _, ok := p.Args.(map[string]any); !ok {
@@ -83,7 +85,7 @@ func validateReceived(p protocol.ValidateParams) protocol.ValidateResult {
 	m, _ := p.Args.(map[string]any)
 	if v, ok := m["route"].(string); ok {
 		switch {
-		case strings.Contains(v, "${"):
+		case refs.Has(v):
 			pr.add("EXE-01", "$.with.route", "route takes a route id from the route file, not a reference, so the step's target is fixed")
 		case !idRE.MatchString(v):
 			pr.add("EXE-01", "$.with.route", "route %q is not a route id (^[a-z][a-z0-9_]{0,62}$); leave route out to read every request", v)
@@ -91,26 +93,26 @@ func validateReceived(p protocol.ValidateParams) protocol.ValidateResult {
 			r.Targets = []string{routeTarget(v)}
 		}
 	}
-	if v, ok := m["method"].(string); ok && strings.Contains(v, "${") {
+	if v, ok := m["method"].(string); ok && refs.Has(v) {
 		pr.add("EXE-01", "$.with.method", "method takes one of %s, not a reference", strings.Join(methods, ", "))
 	}
 	if v, ok := m["path"].(string); ok {
-		names := checkRefs(pr, "HTTP-02", "$.with.path", v)
-		whole := len(names) == 1 && v == "${"+names[0]+"}"
+		checkRefs(pr, "HTTP-02", "$.with.path", v)
+		_, whole := refs.Whole(v)
 		if !whole && !strings.HasPrefix(v, "/") {
 			pr.add("EXE-01", "$.with.path", "path %q must be the request's escaped path, starting with /", v)
 		}
 		if strings.ContainsAny(v, "?#") {
-			pr.add("EXE-01", "$.with.path", "path %q can't hold ? or #; the log keeps the query apart", v)
+			pr.add("EXE-01", "$.with.path", "path %q can't hold ? or #; the log keeps the query apart, so leave them out", v)
 		}
 	}
 	if v, ok := m["after"].(string); ok {
-		names := checkRefs(pr, "HTTP-02", "$.with.after", v)
-		if len(names) != 1 || v != "${"+names[0]+"}" || names[0] == "run.id" {
+		checkRefs(pr, "HTTP-02", "$.with.after", v)
+		if name, whole := refs.Whole(v); !whole || name == "run.id" {
 			pr.add("EXE-01", "$.with.after", "after takes a whole number or a saved mark written as the whole value, such as \"${mark}\" saved from $.last_seq")
 		}
 	}
-	r.Refs = refs(p.Args)
+	r.Refs = refs.NamesIn(p.Args)
 	return r
 }
 
@@ -172,7 +174,7 @@ func (d *Driver) received(ctx context.Context, p protocol.CallParams) (protocol.
 			return protocol.CallResult{}, err
 		}
 		if !rs.has(*a.Route) {
-			return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "STUB-02: route %q is not in the sim's route file (sha256 %s), so no request can match it; its routes are %s", *a.Route, rs.SHA256, rs.ids())
+			return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "STUB-02: route %q is not in the sim's route file (sha256 %s), so no request can match it; its routes are %s; name one of them, or add it to the route file", *a.Route, rs.SHA256, rs.ids())
 		}
 		q.Set("route", *a.Route)
 		scope = append(scope, "route "+*a.Route)
@@ -199,7 +201,7 @@ func (d *Driver) received(ctx context.Context, p protocol.CallParams) (protocol.
 	}
 	switch {
 	case status == http.StatusBadRequest && readSimError(body).Code == "unknown_route":
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "STUB-02: %s", readSimError(body).Error)
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "STUB-02: %s; name a route the sim's route file has, or add it there", readSimError(body).Error)
 	case status == http.StatusNotFound:
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s answered 404; the endpoint must be %s", ReceivedPath, SimName)
 	case status != http.StatusOK:

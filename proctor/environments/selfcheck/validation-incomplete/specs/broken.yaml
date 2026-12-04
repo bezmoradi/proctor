@@ -1,0 +1,11 @@
+version: 2
+suite: broken
+scenarios:
+  - id: I-002
+    name: the only step that runs other
+    steps:
+      - id: other
+        do: cli.run
+        with: { command: other }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "other\n" } }
+        oops: a: b

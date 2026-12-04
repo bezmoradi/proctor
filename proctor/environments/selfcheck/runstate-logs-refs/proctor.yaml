@@ -1,0 +1,46 @@
+version: 2
+project: runstate-logs-refs
+manifest: manifest.yaml
+requires:
+  proctor: ">=0.0.0"
+  features: [cli, environment, environment.name, instance.values, app_logs, app_logs.flush_wait, app_logs.message_object, app_logs.message_references, approved_logs, approved_logs.message_redacted, references.escape]
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        log:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; printf "%s\n" "$1" >>"$d/runstate-logs-refs-${instance.name}/app.log"', log]
+          kind: act
+          targets: [log]
+          extra_args: 1
+        last:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; tail -n 1 "$d/runstate-logs-refs-${instance.name}/app.log"']
+          kind: observe
+          targets: [log]
+        count:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; grep -c "$1" "$d/runstate-logs-refs-${instance.name}/app.log"', count]
+          kind: observe
+          targets: [log]
+          extra_args: 1
+        order:
+          program: sh
+          args: [-c, 'printf 4711']
+          kind: observe
+          targets: [orders]
+        missing:
+          program: sh
+          args: [-c, 'exit 1']
+          kind: observe
+          targets: [orders]
+app_logs:
+  flush_wait: 50ms
+  approved:
+    fields: [requestId]
+environment:
+  name: runstate-logs-refs
+  up: env/up.sh
+  down: env/down.sh

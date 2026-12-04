@@ -1,0 +1,275 @@
+package commands
+
+import (
+	"errors"
+	"fmt"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"strings"
+
+	"proctor/internal/gitrepo"
+	"proctor/internal/integrity"
+	"proctor/internal/model"
+)
+
+const (
+	cliNotUsed   = "not_used"
+	cliUnchanged = "unchanged"
+	cliApproved  = "approved"
+	cliRefused   = "refused"
+	cliNotYet    = "not_checked"
+	officialCLI  = "cli"
+)
+
+const cliApprovedNote = "the tested commit can change what its cli commands run, and they ran because the trusted job gave --approved-head for this head, as approved by a code owner"
+
+func cliDrivers(cfg *model.Config) []string {
+	var out []string
+	for _, name := range sortedNames(cfg.Drivers) {
+		if d := cfg.Drivers[name]; !d.Repository() && d.Official == officialCLI {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+func gateCLI(repo *gitrepo.Repo, base, tested, head, approved string, rep *integrity.Report, ar *authReport, violate func(rule, format string, args ...any)) {
+	drivers := cliDrivers(rep.Config)
+	if len(drivers) == 0 {
+		ar.Trust.CLICommands = cliNotUsed
+		return
+	}
+	ar.Trust.CLICommands = cliRefused
+	if base == "" || tested == "" {
+		violate("INT-23", "without both the base and the tested commit, what the cli commands (driver %s) run can't be compared with the base, so no cli command starts; give --pr-head or --base, as the reference workflow does", strings.Join(drivers, ", "))
+		return
+	}
+	if approved != "" && approved != head {
+		violate("INT-23", "--approved-head %s isn't the head this run tests, %s; give the head whose changes the trusted job found approved by a code owner", approved, head)
+		return
+	}
+	var why []string
+	switch ch := ar.ProtectedChanges; {
+	case ch == nil:
+		why = append(why, "the tested commit's protected changes against the base couldn't be read")
+	case ch.Count() > 0:
+		why = append(why, fmt.Sprintf("the tested commit makes %d protected change(s), which a cli command may run or read", ch.Count()))
+	}
+	files, err := cliFilesChanged(repo, base, tested, rep.Config, drivers)
+	var unread *policyUnreadable
+	switch {
+	case errors.As(err, &unread):
+		violate("INT-23", "%v, so the files its commands name can't be compared with the base and no cli command starts; fix the cli driver's policy in proctor.yaml so validate accepts it", err)
+		return
+	case err != nil:
+		violate("INT-08", "comparing the files the cli commands name with the base: %v; check that this clone has both commits, and fetch them if not", err)
+		return
+	}
+	ar.Trust.CLIFilesChanged = files
+	if len(files) > 0 {
+		subject := "the tested commit"
+		if len(why) > 0 {
+			subject = "it"
+		}
+		why = append(why, fmt.Sprintf("%s changes %d file(s) a cli command's program or arguments name (%s)", subject, len(files), strings.Join(files, ", ")))
+	}
+	switch {
+	case len(why) == 0:
+		ar.Trust.CLICommands = cliUnchanged
+	case approved != "":
+		ar.Trust.CLICommands = cliApproved
+	default:
+		violate("INT-23", "%s; an authoritative run starts no cli command (driver %s) while the tested commit can change what one runs, since Proctor can't prove that the wrapper keeps it off the job's host, until a code owner approves the change; once one has, the trusted job runs again with --approved-head %s", strings.Join(why, ", and "), strings.Join(drivers, ", "), head)
+	}
+}
+
+func cliFilesChanged(repo *gitrepo.Repo, base, tested string, cfg *model.Config, drivers []string) ([]string, error) {
+	bt, err := repo.Tree(base)
+	if err != nil {
+		return nil, err
+	}
+	ht, err := repo.Tree(tested)
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	seen := map[string]bool{}
+	for _, name := range drivers {
+		commands, err := cliCommands(cfg, name)
+		if err != nil {
+			return nil, err
+		}
+		for _, cmd := range sortedNames(commands) {
+			c := commands[cmd]
+			for _, f := range namedFiles(repo.Dir(), c) {
+				was, inBase := bt[f]
+				now, inHead := ht[f]
+				if (inBase || inHead) && (inBase != inHead || was.OID != now.OID || was.Mode != now.Mode) {
+					key := name + "." + cmd + ": " + f
+					if !seen[key] {
+						seen[key] = true
+						out = append(out, key)
+					}
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+type policyUnreadable struct {
+	driver, why string
+}
+
+func (e *policyUnreadable) Error() string {
+	return "the policy of the cli driver " + e.driver + " can't be read: " + e.why
+}
+
+func cliCommands(cfg *model.Config, name string) (map[string]map[string]any, error) {
+	bad := func(format string, args ...any) error {
+		return &policyUnreadable{driver: name, why: fmt.Sprintf(format, args...)}
+	}
+	policy, err := cfg.PolicyOf(name)
+	if err != nil {
+		return nil, bad("%v", err)
+	}
+	if policy == nil {
+		return nil, nil
+	}
+	p, ok := policy.(map[string]any)
+	if !ok {
+		return nil, bad("it isn't a mapping")
+	}
+	raw, has := p["commands"]
+	if !has || raw == nil {
+		return nil, nil
+	}
+	list, ok := raw.(map[string]any)
+	if !ok {
+		return nil, bad("commands isn't a mapping of names to commands")
+	}
+	out := map[string]map[string]any{}
+	for cmd, v := range list {
+		c, ok := v.(map[string]any)
+		if !ok {
+			return nil, bad("commands.%s isn't a mapping", cmd)
+		}
+		if prog, has := c["program"]; has && prog != nil {
+			if _, ok := prog.(string); !ok {
+				return nil, bad("commands.%s.program isn't text", cmd)
+			}
+		}
+		if dir, has := c["dir"]; has && dir != nil {
+			if _, ok := dir.(string); !ok {
+				return nil, bad("commands.%s.dir isn't text", cmd)
+			}
+		}
+		if args, has := c["args"]; has && args != nil {
+			items, ok := args.([]any)
+			if !ok {
+				return nil, bad("commands.%s.args isn't a list", cmd)
+			}
+			for i, a := range items {
+				if _, ok := a.(string); !ok {
+					return nil, bad("commands.%s.args[%d] isn't text", cmd, i)
+				}
+			}
+		}
+		out[cmd] = c
+	}
+	return out, nil
+}
+
+func namedFiles(root string, c map[string]any) []string {
+	var out []string
+	program, _ := c["program"].(string)
+	resolved := ""
+	switch {
+	case program == "":
+	case filepath.IsAbs(program):
+		resolved = program
+	case strings.Contains(program, "/"):
+		if rel := path.Clean(program); filepath.IsLocal(rel) {
+			out = append(out, rel)
+		}
+		resolved = filepath.Join(root, filepath.FromSlash(program))
+	default:
+		if found, err := exec.LookPath(program); err == nil && filepath.IsAbs(found) {
+			resolved = found
+		}
+	}
+	if resolved != "" {
+		candidates := []string{resolved}
+		if real, err := filepath.EvalSymlinks(resolved); err == nil {
+			candidates = append(candidates, real)
+		}
+		for _, p := range candidates {
+			if rel, ok := repoRel(root, p); ok {
+				out = append(out, rel)
+			}
+		}
+	}
+	dir, _ := c["dir"].(string)
+	args, _ := c["args"].([]any)
+	for _, a := range args {
+		s, _ := a.(string)
+		if strings.HasPrefix(s, "-") {
+			i := strings.Index(s, "=")
+			if i < 0 {
+				continue
+			}
+			s = s[i+1:]
+		}
+		switch {
+		case s == "":
+		case filepath.IsAbs(s):
+			if rel, ok := repoRel(root, s); ok {
+				out = append(out, rel)
+			}
+		default:
+			if rel := path.Clean(path.Join(dir, s)); filepath.IsLocal(rel) {
+				out = append(out, rel)
+			}
+		}
+	}
+	return out
+}
+
+func repoRel(root, p string) (string, bool) {
+	bases := []string{root}
+	if real, err := filepath.EvalSymlinks(root); err == nil && real != root {
+		bases = append(bases, real)
+	}
+	for _, b := range bases {
+		if rel, err := filepath.Rel(b, filepath.Clean(p)); err == nil && rel != "." && filepath.IsLocal(rel) {
+			return filepath.ToSlash(rel), true
+		}
+	}
+	return "", false
+}
+
+func cliGateLines(t authTrust) [][2]string {
+	var out [][2]string
+	if t.CLICommands == cliApproved && t.ApprovedHead != nil {
+		out = append(out, [2]string{"APPROVED", "cli commands of " + *t.ApprovedHead + ": " + cliApprovedNote})
+	}
+	for _, f := range t.CLIFilesChanged {
+		out = append(out, [2]string{"CLI FILE CHANGED", f + " (" + cliFileNote + ")"})
+	}
+	return out
+}
+
+const cliFileNote = "a cli command names it, and the tested commit changes it"
+
+func requireCLIWrapper(cfg *model.Config, b *model.Binding, invalid func(format string, args ...any)) {
+	if cfg == nil {
+		return
+	}
+	for _, name := range cliDrivers(cfg) {
+		if list, ok := b.Drivers[name]["wrapper"].([]any); ok && len(list) > 0 {
+			continue
+		}
+		invalid("MODE-06: the binding gives the cli driver %s no wrapper, so its commands would run on the job's host, where a command can read the job's tokens and rewrite the report; in authoritative mode give drivers.%s.wrapper, a program outside the checkout that runs each command isolated from the host, such as in a container without network", name, name)
+	}
+}

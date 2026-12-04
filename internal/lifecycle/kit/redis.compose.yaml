@@ -1,0 +1,57 @@
+services:
+  redis:
+    image: redis:8.12.0-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
+    user: redis
+    read_only: true
+    tmpfs:
+      - /data
+      - /tmp
+    environment:
+      PORT: "${PROCTOR_KIT_REDIS_PORT:?set by proctor_redis_up}"
+      PASSWORD: "${PROCTOR_KIT_REDIS_PASSWORD:-}"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        umask 077 &&
+        { printf 'port %s\nsave ""\nappendonly no\nprotected-mode no\n' "$$PORT";
+        if [ -n "$$PASSWORD" ]; then printf 'requirepass %s\n' "$$PASSWORD"; fi; } > /tmp/redis.conf &&
+        unset PASSWORD &&
+        exec redis-server /tmp/redis.conf
+    ports:
+      - "127.0.0.1:${PROCTOR_KIT_REDIS_PORT}:${PROCTOR_KIT_REDIS_PORT}"
+      - "127.0.0.1:${PROCTOR_KIT_SENTINEL_PORT:?set by proctor_redis_up}:${PROCTOR_KIT_SENTINEL_PORT}"
+    healthcheck:
+      test: ["CMD-SHELL", "if [ -n \"$$PASSWORD\" ]; then export REDISCLI_AUTH=\"$$PASSWORD\"; fi; redis-cli -p \"$$PORT\" ping | grep -qx PONG"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+  sentinel:
+    image: redis:8.12.0-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
+    user: redis
+    read_only: true
+    tmpfs:
+      - /data
+      - /tmp
+    network_mode: "service:redis"
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      PORT: "${PROCTOR_KIT_REDIS_PORT}"
+      SENTINEL_PORT: "${PROCTOR_KIT_SENTINEL_PORT}"
+      MASTER: "${PROCTOR_KIT_REDIS_MASTER:?set by proctor_redis_up}"
+      PASSWORD: "${PROCTOR_KIT_REDIS_PASSWORD:-}"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        umask 077 &&
+        { printf 'port %s\nsentinel monitor %s 127.0.0.1 %s 1\nsentinel down-after-milliseconds %s 5000\nsentinel failover-timeout %s 60000\n'
+        "$$SENTINEL_PORT" "$$MASTER" "$$PORT" "$$MASTER" "$$MASTER";
+        if [ -n "$$PASSWORD" ]; then printf 'sentinel auth-pass %s %s\n' "$$MASTER" "$$PASSWORD"; fi; } > /tmp/sentinel.conf &&
+        unset PASSWORD &&
+        exec redis-sentinel /tmp/sentinel.conf
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -p \"$$SENTINEL_PORT\" sentinel get-master-addr-by-name \"$$MASTER\" | grep -qx 127.0.0.1"]
+      interval: 1s
+      timeout: 3s
+      retries: 30

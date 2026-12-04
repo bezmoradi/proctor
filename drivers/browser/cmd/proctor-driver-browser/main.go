@@ -11,6 +11,9 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == browser.KeeperArg {
+		os.Exit(browser.KeepProfile(os.Args[2]))
+	}
 	d := browser.New()
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)

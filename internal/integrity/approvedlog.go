@@ -19,28 +19,28 @@ func (r *Report) validateApprovedLogs(c *model.Config) {
 		r.add(Invalid, "ALG-02", p, "app_logs.approved.fields is required: list the fields of each log line to keep, in the order to show them; every other field is left out of the approved log")
 	}
 	if len(a.Fields) > model.MaxApprovedLogFields {
-		r.add(Invalid, "ALG-02", p, "app_logs.approved.fields lists %d fields, more than %d", len(a.Fields), model.MaxApprovedLogFields)
+		r.add(Invalid, "ALG-02", p, "app_logs.approved.fields lists %d fields, more than %d; keep only the fields a reviewer needs", len(a.Fields), model.MaxApprovedLogFields)
 	}
 	seen := map[string]bool{}
 	for i, f := range a.Fields {
 		switch {
 		case strings.TrimSpace(f) == "":
-			r.add(Invalid, "ALG-02", p, "app_logs.approved.fields[%d] is empty", i)
+			r.add(Invalid, "ALG-02", p, "app_logs.approved.fields[%d] is empty; name a field or remove the entry", i)
 		case strings.TrimSpace(f) != f:
-			r.add(Invalid, "ALG-02", p, "app_logs.approved.fields[%d] %q has leading or trailing spaces", i, f)
+			r.add(Invalid, "ALG-02", p, "app_logs.approved.fields[%d] %q has leading or trailing spaces; remove them", i, f)
 		case strings.ContainsAny(f, "= \"\\") || !printable(f):
 			r.add(Invalid, "ALG-02", p, "app_logs.approved.fields[%d] %q can't be shown as key=value: no =, space, quote, backslash or control character", i, f)
 		case f == c.AppLogs.LevelKey() || f == c.AppLogs.MessageKey():
-			r.add(Invalid, "ALG-02", p, "app_logs.approved.fields[%d] %q is the level or message field, which every approved log line already starts with", i, f)
+			r.add(Invalid, "ALG-02", p, "app_logs.approved.fields[%d] %q is the level or message field, which every approved log line already starts with; remove it", i, f)
 		case seen[f]:
-			r.add(Invalid, "ALG-02", p, "app_logs.approved.fields lists %q twice", f)
+			r.add(Invalid, "ALG-02", p, "app_logs.approved.fields lists %q twice; list it once", f)
 		}
 		seen[f] = true
 	}
 	switch a.Order {
 	case "", model.ApprovedLogOrderWritten, model.ApprovedLogOrderSorted:
 	default:
-		r.add(Invalid, "ALG-02", p, "app_logs.approved.order %q isn't written or sorted", a.Order)
+		r.add(Invalid, "ALG-02", p, "app_logs.approved.order %q isn't written or sorted; give one of them, or leave it out", a.Order)
 	}
 	if a.MaxBytes < 0 || a.MaxBytes > model.MaxApprovedLogBytes {
 		r.add(Invalid, "ALG-02", p, "app_logs.approved.max_bytes %d must be between 1 and %d; leave it out for the default %d", a.MaxBytes, model.MaxApprovedLogBytes, model.DefaultApprovedLogBytes)
@@ -86,7 +86,7 @@ func (r *Report) wantLogs(sf SpecFile, specID string, c *model.Config, root stri
 		}
 		ap := model.ApprovedLogPath(r.ProtectedRoot, specID, owner)
 		if err := checkRelPath(ap); err != nil || path.Dir(path.Dir(ap)) != root || path.Base(path.Dir(ap)) != specID {
-			r.add(Invalid, "ALG-03", sf.Path, "%s: the approved log's path %q isn't inside %s/", tableOrScenario(sc), ap, root)
+			r.add(Invalid, "ALG-03", sf.Path, "%s: the approved log's path %q isn't inside %s/; give the specification and the scenario plain ids, such as USR-001", tableOrScenario(sc), ap, root)
 			continue
 		}
 		if other, clash := folded[strings.ToLower(ap)]; clash {
@@ -107,12 +107,12 @@ func (r *Report) readApprovedLog(c *model.Config, o owned, a *model.Approval, da
 	limit := c.AppLogs.ApprovedSettings().Limit()
 	switch {
 	case err != nil:
-		r.add(Invalid, "ALG-03", a.Path, "the approved log of %s can't be read: %v", o.scenario, err)
+		r.add(Invalid, "ALG-03", a.Path, "the approved log of %s can't be read: %v; replace it with a regular file by approving the received log with proctor approve", o.scenario, err)
 		return false
 	case !found:
 		return true
 	case len(data) > limit:
-		r.add(Invalid, "ALG-03", a.Path, "the approved log is %d bytes, more than app_logs.approved.max_bytes (%d), so no run could match it", len(data), limit)
+		r.add(Invalid, "ALG-03", a.Path, "the approved log is %d bytes, more than app_logs.approved.max_bytes (%d), so no run could match it; raise max_bytes, or run the scenario and approve its log again", len(data), limit)
 		return false
 	}
 	if err := applogs.ValidApprovedLog(data); err != nil {

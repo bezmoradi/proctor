@@ -1,0 +1,80 @@
+version: 2
+suite: minted
+scenarios:
+  - id: MT-001
+    name: the session a sign-in returns creates an API key, and only that key reads the data
+    steps:
+      - id: sign-in
+        do: api.request
+        identity: anonymous
+        with: { method: POST, path: /api/sessions, body: { email: "u-${run.id}@example.test" } }
+        expect: { equal: { $.status: 201, $.body.kind: user } }
+        no_state_check: the session it opens is what the next steps use
+        save:
+          session: { from: $.body.session, secret: true, credential_for: signed_in }
+      - id: me
+        do: api.request
+        identity: signed_in
+        with: { method: GET, path: /api/me }
+        expect: { equal: { $.status: 200, $.body.id: u-77 } }
+      - id: create-key
+        do: api.request
+        identity: signed_in
+        with: { method: POST, path: /api/keys, body: { name: "ci-${run.id}" } }
+        expect: { equal: { $.status: 201, $.body.id: k-1 } }
+        save:
+          key: { from: $.body.key, secret: true, credential_for: key_holder }
+      - id: keys
+        do: api.request
+        identity: signed_in
+        with: { method: GET, path: /api/keys }
+        expect: { equal: { $.status: 200, "$.body.keys[0].id": k-1 } }
+      - id: data
+        do: api.request
+        identity: key_holder
+        with: { method: GET, path: /api/data }
+        expect: { equal: { $.status: 200, $.body.rows: 3 } }
+      - id: data-with-session
+        do: api.request
+        identity: signed_in
+        with: { method: GET, path: /api/data }
+        expect: { equal: { $.status: 401, $.body.error: unauthorized } }
+  - id: MT-002
+    name: a sign-in that fails saves no credential, so the read and the cleanup that send it don't run
+    steps:
+      - id: sign-in
+        do: api.request
+        identity: anonymous
+        with: { method: POST, path: /api/sessions/broken, body: { email: "u-${run.id}@example.test" } }
+        expect: { equal: { $.status: 201, $.body.kind: user } }
+        no_state_check: the session it opens is what the next step uses
+        save:
+          session: { from: $.body.session, secret: true, credential_for: signed_in }
+      - id: me
+        do: api.request
+        identity: signed_in
+        with: { method: GET, path: /api/me }
+        expect: { equal: { $.status: 200, $.body.id: u-77 } }
+    cleanup:
+      - id: sign-out
+        do: api.request
+        identity: signed_in
+        with: { method: DELETE, path: /api/sessions/current }
+        expect: { equal: { $.status: 204 } }
+        waive: { EXE-09: the session is the one this scenario opened }
+  - id: MT-003
+    name: a credential that isn't text fails its save, and the step that would send it doesn't run
+    steps:
+      - id: sign-in
+        do: api.request
+        identity: anonymous
+        with: { method: POST, path: /api/sessions/number, body: { email: "u-${run.id}@example.test" } }
+        expect: { equal: { $.status: 201 } , present: [$.body.session] }
+        no_state_check: the session it opens is what the next step uses
+        save:
+          session: { from: $.body.session, secret: true, credential_for: signed_in }
+      - id: me
+        do: api.request
+        identity: signed_in
+        with: { method: GET, path: /api/me }
+        expect: { equal: { $.status: 200, $.body.id: u-77 } }

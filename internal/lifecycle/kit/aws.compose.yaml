@@ -1,0 +1,13 @@
+services:
+  emulator:
+    image: motoserver/moto:5.2.6@sha256:344e076f31ad1f5ff1ec4492f741e7d42911d1c7a1ef9b1590f56c340b968513
+    environment:
+      MOTO_ACCOUNT_ID: "${PROCTOR_KIT_AWS_ACCOUNT:?set by proctor_aws_up}"
+      MOTO_PORT: "5000"
+    ports:
+      - "127.0.0.1:${PROCTOR_KIT_AWS_PORT:?set by proctor_aws_up}:5000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:5000/moto-api/"]
+      interval: 1s
+      timeout: 3s
+      retries: 60

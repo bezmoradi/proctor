@@ -18,12 +18,31 @@ const (
 	opFrames = "frames"
 )
 
+var openMethods = []string{http.MethodGet, http.MethodPost}
+
 type openArgs struct {
-	Path    string         `json:"path"`
-	Host    string         `json:"host"`
-	Query   map[string]any `json:"query"`
-	Headers map[string]any `json:"headers"`
-	Format  string         `json:"format"`
+	Method     string         `json:"method"`
+	Path       string         `json:"path"`
+	Host       string         `json:"host"`
+	Query      map[string]any `json:"query"`
+	Headers    map[string]any `json:"headers"`
+	Format     string         `json:"format"`
+	Body       any            `json:"body"`
+	BodyText   any            `json:"body_text"`
+	BodyBase64 any            `json:"body_base64"`
+	BodyFill   any            `json:"body_fill"`
+	BodyFile   any            `json:"body_file"`
+}
+
+func (a openArgs) method() string {
+	if a.Method == "" {
+		return http.MethodGet
+	}
+	return a.Method
+}
+
+func (a openArgs) hasBody() bool {
+	return a.Body != nil || a.BodyText != nil || a.BodyBase64 != nil || a.BodyFill != nil || a.BodyFile != nil
 }
 
 type streams struct {
@@ -61,8 +80,17 @@ func (d *driver) open(ctx context.Context, p protocol.CallParams) (protocol.Call
 	if a.Format != "" && a.Format != formatNDJSON && a.Format != formatSSE {
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "%s: format %q must be %s or %s", opOpen, a.Format, formatNDJSON, formatSSE)
 	}
+	method := a.method()
+	switch {
+	case method != http.MethodGet && method != http.MethodPost:
+		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "%s: method %q must be GET or POST", opOpen, method)
+	case method == http.MethodGet && a.hasBody():
+		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "%s: a GET sends no body; set method: POST to send one", opOpen)
+	}
 	sctx, cancel := context.WithCancel(context.Background())
-	out, err := d.build(sctx, requestArgs{Method: http.MethodGet, Path: a.Path, Host: a.Host, Query: a.Query, Headers: a.Headers}, p.Credential, nil)
+	req := requestArgs{Method: method, Path: a.Path, Host: a.Host, Query: a.Query, Headers: a.Headers,
+		Body: a.Body, BodyText: a.BodyText, BodyBase64: a.BodyBase64, BodyFill: a.BodyFill, BodyFile: a.BodyFile}
+	out, err := d.build(sctx, req, p.Credential, p.Files)
 	if err != nil {
 		cancel()
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "%s: %v", opOpen, err)
@@ -76,9 +104,17 @@ func (d *driver) open(ctx context.Context, p protocol.CallParams) (protocol.Call
 		cause := requestCause(err)
 		if ctx.Err() != nil {
 			cause = protocol.CauseTimeout
-			return protocol.CallResult{}, protocol.Errorf(cause, "open GET %s: no response headers arrived within the step's timeout", out.target)
+			return protocol.CallResult{}, protocol.Errorf(cause, "open %s %s: no response headers arrived within the step's timeout", method, out.target)
 		}
-		return protocol.CallResult{}, protocol.Errorf(cause, "open GET %s: request failed: %v", out.target, err)
+		return protocol.CallResult{}, protocol.Errorf(cause, "open %s %s: request failed: %v%s", method, out.target, err, tlsHint(err))
+	}
+	if out.raw != nil {
+		if out.rawNote, err = out.raw.describe(ctx); err != nil {
+			resp.Body.Close()
+			stop()
+			cancel()
+			return protocol.CallResult{}, protocol.Errorf(protocol.CauseTimeout, "open %s %s -> %d: the answer came, but the %s's sha256 for the report wasn't ready before the deadline: %v", method, out.target, resp.StatusCode, formFill, err)
+		}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		body, rerr := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes+1))
@@ -88,20 +124,20 @@ func (d *driver) open(ctx context.Context, p protocol.CallParams) (protocol.Call
 		elapsed := time.Since(start).Milliseconds()
 		switch {
 		case rerr != nil && ctx.Err() != nil:
-			return protocol.CallResult{}, protocol.Errorf(protocol.CauseTimeout, "open GET %s -> %d: the refusal's body didn't end within the step's timeout", out.target, resp.StatusCode)
+			return protocol.CallResult{}, protocol.Errorf(protocol.CauseTimeout, "open %s %s -> %d: the refusal's body didn't end within the step's timeout", method, out.target, resp.StatusCode)
 		case rerr != nil:
-			return protocol.CallResult{}, protocol.Errorf(readCause(rerr), "open GET %s -> %d: reading the response: %v", out.target, resp.StatusCode, rerr)
+			return protocol.CallResult{}, protocol.Errorf(readCause(rerr), "open %s %s -> %d: reading the response: %v", method, out.target, resp.StatusCode, rerr)
 		case len(body) > maxBodyBytes:
-			return protocol.CallResult{}, protocol.Errorf(protocol.CauseResponseTooLarge, "open GET %s -> %d: the response body is larger than %d bytes", out.target, resp.StatusCode, maxBodyBytes)
+			return protocol.CallResult{}, protocol.Errorf(protocol.CauseResponseTooLarge, "open %s %s -> %d: the response body is larger than %d bytes", method, out.target, resp.StatusCode, maxBodyBytes)
 		}
 		f := fact(resp, body)
 		f["open"] = false
 		return protocol.CallResult{
 			Fact: f,
 			Evidence: protocol.Evidence{
-				Summary:         fmt.Sprintf("open GET %s -> %d, no stream", out.target, resp.StatusCode),
-				RequestExcerpt:  requestExcerpt(out),
-				ResponseExcerpt: responseExcerpt(resp, body),
+				Summary:         fmt.Sprintf("open %s %s -> %d, no stream", method, out.target, resp.StatusCode),
+				RequestExcerpt:  d.requestExcerpt(out),
+				ResponseExcerpt: d.responseExcerpt(resp, body),
 				DurationMS:      elapsed,
 			},
 		}, nil
@@ -109,7 +145,7 @@ func (d *driver) open(ctx context.Context, p protocol.CallParams) (protocol.Call
 	if !stop() {
 		resp.Body.Close()
 		cancel()
-		return protocol.CallResult{}, protocol.Errorf(protocol.CauseTimeout, "open GET %s -> %d: the step's timeout ended as the stream opened", out.target, resp.StatusCode)
+		return protocol.CallResult{}, protocol.Errorf(protocol.CauseTimeout, "open %s %s -> %d: the step's timeout ended as the stream opened", method, out.target, resp.StatusCode)
 	}
 	format := a.Format
 	if format == "" {
@@ -118,7 +154,7 @@ func (d *driver) open(ctx context.Context, p protocol.CallParams) (protocol.Call
 	if format == "" {
 		resp.Body.Close()
 		cancel()
-		return protocol.CallResult{}, protocol.Errorf(protocol.CauseUnreadableResponse, "open GET %s -> %d: Content-Type %q is neither NDJSON (%s) nor server-sent events (text/event-stream); set format to read it as one", out.target, resp.StatusCode, resp.Header.Get("Content-Type"), strings.Join(ndjsonTypes, ", "))
+		return protocol.CallResult{}, protocol.Errorf(protocol.CauseUnreadableResponse, "open %s %s -> %d: Content-Type %q is neither NDJSON (%s) nor server-sent events (text/event-stream); set format to read it as one", method, out.target, resp.StatusCode, resp.Header.Get("Content-Type"), strings.Join(ndjsonTypes, ", "))
 	}
 	s := startStream(format, resp.Body, cancel)
 	id := d.streams.add(s)
@@ -128,9 +164,9 @@ func (d *driver) open(ctx context.Context, p protocol.CallParams) (protocol.Call
 	return protocol.CallResult{
 		Fact: f,
 		Evidence: protocol.Evidence{
-			Summary:         fmt.Sprintf("open GET %s -> %d, reading %s as %s", out.target, resp.StatusCode, format, id),
-			RequestExcerpt:  requestExcerpt(out),
-			ResponseExcerpt: responseExcerpt(resp, nil),
+			Summary:         fmt.Sprintf("open %s %s -> %d, reading %s as %s", method, out.target, resp.StatusCode, format, id),
+			RequestExcerpt:  d.requestExcerpt(out),
+			ResponseExcerpt: d.responseExcerpt(resp, nil),
 			DurationMS:      time.Since(start).Milliseconds(),
 		},
 		Handle: id,

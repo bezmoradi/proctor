@@ -6,6 +6,8 @@ import (
 	"io"
 
 	"github.com/spf13/cobra"
+
+	"proctor/internal/runner"
 )
 
 func newVersionCmd(stdout io.Writer) *cobra.Command {
@@ -24,8 +26,9 @@ func newVersionCmd(stdout io.Writer) *cobra.Command {
 				enc.SetIndent("", "  ")
 				_ = enc.Encode(struct {
 					Version  string   `json:"version"`
+					Protocol int      `json:"protocol"`
 					Features []string `json:"features"`
-				}{Version, sortedFeatures()})
+				}{Version, runner.ProtocolVersion, sortedFeatures()})
 			case listFeatures:
 				for _, f := range sortedFeatures() {
 					fmt.Fprintln(stdout, f)
@@ -36,6 +39,6 @@ func newVersionCmd(stdout io.Writer) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&listFeatures, "features", false, "print the names of the features this build has, sorted, one per line")
-	cmd.Flags().BoolVar(&asJSON, "json", false, "print {\"version\": ..., \"features\": [...]}")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print {\"version\": ..., \"protocol\": <the driver protocol version>, \"features\": [...]}")
 	return cmd
 }

@@ -106,12 +106,9 @@ jobs:
       - name: Run proctor version and list its features
         run: |
           "$RUNNER_TEMP/proctor/proctor" version
-          features=$("$RUNNER_TEMP/proctor/proctor" version --features)
-          printf '%s\n' "$features"
-          if [ -z "$features" ]; then
-            echo "::error::proctor version --features listed no features."
-            exit 1
-          fi
+          "$RUNNER_TEMP/proctor/proctor" version --features
+      - name: The docs list the features, rule IDs and result reasons the code defines
+        run: sh scripts/check-docs.sh "$RUNNER_TEMP/proctor/proctor"
       - name: The build leaves the tree as it was
         run: |
           changed=$(git status --porcelain --untracked-files=all)
@@ -149,10 +146,7 @@ jobs:
           "$RUNNER_TEMP/proctor/proctor" validate
       - name: Build the sample's repository driver
         working-directory: examples/sample/proctor/drivers/kafka
-        run: |
-          GOWORK=off GOTOOLCHAIN=go1.27.4 CGO_ENABLED=0 GOFLAGS=-mod=readonly GOOS=linux GOARCH=amd64 \
-            go build -trimpath -buildvcs=false -o bin/proctor-driver-kafka ./cmd/proctor-driver-kafka
-          shasum -a 256 bin/proctor-driver-kafka
+        run: GOWORK=off CGO_ENABLED=0 go build -o bin/proctor-driver-kafka ./cmd/proctor-driver-kafka
       - name: Start the sample's stack
         run: docker compose -f examples/sample/compose.yaml up -d --build --wait
       - name: proctor validate
@@ -170,11 +164,17 @@ jobs:
           export SAMPLE_TOKEN
           "$RUNNER_TEMP/proctor/proctor" run -c examples/sample/proctor/proctor.yaml \
             --binding examples/sample/proctor/environments/local.yaml --report "$RUNNER_TEMP/sample-report.json"
-      - name: The repository driver ran pinned
+      - name: The Python example driver, on the host and in its image
         run: |
-          origin=$(jq -r '.drivers[] | select(.name == "kafka") | .origin' "$RUNNER_TEMP/sample-report.json")
-          if [ "$origin" != repository ]; then
-            echo "::error::The kafka driver's origin is \"$origin\", not repository: its pin in examples/sample/proctor/proctor.yaml doesn't hold for linux/amd64."
+          config=examples/driver-python/proctor/proctor.yaml
+          binding=examples/driver-python/proctor/environments/local.yaml
+          "$RUNNER_TEMP/proctor/proctor" validate -c "$config"
+          "$RUNNER_TEMP/proctor/proctor" run -c "$config" --binding "$binding"
+          "$RUNNER_TEMP/proctor/proctor" validate --drivers-in-images -c "$config"
+          "$RUNNER_TEMP/proctor/proctor" run --drivers-in-images -c "$config" --binding "$binding" --report "$RUNNER_TEMP/python-report.json"
+          origin=$(jq -r '.drivers[] | select(.name == "status") | .origin' "$RUNNER_TEMP/python-report.json")
+          if [ "$origin" != image ]; then
+            echo "::error::The Python example driver's origin is \"$origin\", not image: --drivers-in-images didn't run it in its pinned image."
             exit 1
           fi
       - name: Proctor checks itself
@@ -196,6 +196,64 @@ jobs:
       - name: Tear down
         if: always()
         run: docker compose -f examples/sample/compose.yaml down -v --rmi local
+
+  environment:
+    name: Environment example end to end
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      PROCTOR_NO_UPDATE_CHECK: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - name: Build proctor, its drivers and the simulators
+        run: scripts/build.sh "$RUNNER_TEMP/proctor"
+      - name: proctor validate
+        run: |
+          export PATH="$RUNNER_TEMP/proctor:$PATH"
+          proctor validate -c examples/environment/proctor/proctor.yaml
+      - name: proctor run
+        run: |
+          export PATH="$RUNNER_TEMP/proctor:$PATH"
+          proctor run -c examples/environment/proctor/proctor.yaml --report "$RUNNER_TEMP/environment-report.json"
+      - name: proctor run on two instances
+        run: |
+          export PATH="$RUNNER_TEMP/proctor:$PATH"
+          proctor run -c examples/environment/proctor/proctor.yaml --instances 2 --report "$RUNNER_TEMP/environment-report-instances.json"
+      - name: The example's down left nothing running
+        if: always()
+        run: |
+          left=$(docker ps -a --format '{{.Label "com.docker.compose.project"}} {{.Names}}' | grep '^kit-example-' || true)
+          if [ -n "$left" ]; then
+            printf '%s\n' "$left"
+            echo "::error::The example's down left these containers behind."
+            exit 1
+          fi
+      - name: Show the instances' logs
+        if: failure()
+        run: |
+          dir="${TMPDIR:-/tmp}/proctor-instances/kit-example"
+          if [ -d "$dir" ]; then
+            find "$dir" -name '*.log' -type f | sort | while read -r f; do
+              echo "== $f"
+              cat "$f"
+            done
+          fi
+      - name: Upload the reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: environment-reports
+          path: ${{ runner.temp }}/environment-report*.json
+          retention-days: 7
+          if-no-files-found: ignore
 
   cross-build:
     name: Cross-builds
@@ -342,7 +400,7 @@ jobs:
       - name: zizmor
         env:
           GH_TOKEN: ${{ github.token }}
-        run: docker run --rm -e GH_TOKEN -v "$PWD:/repo:ro" -w /repo "$ZIZMOR_IMAGE" --strict-collection --no-progress --color never .github
+        run: docker run --rm -e GH_TOKEN -v "$PWD:/repo:ro" -w /repo "$ZIZMOR_IMAGE" --strict-collection --no-progress --color never .github actions
 
   shell:
     name: Shell

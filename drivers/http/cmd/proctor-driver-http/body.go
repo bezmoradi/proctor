@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
 const (
@@ -96,8 +97,6 @@ func parseFill(raw any) (fill, error) {
 		switch {
 		case !isText:
 			return fill{}, fmt.Errorf("pattern must be text, not %s", show(rawText))
-		case strings.Contains(p, "${"):
-			return fill{}, fmt.Errorf("pattern %q refers to a value; a fill is sent as written", p)
 		}
 		pattern = []byte(p)
 	default:
@@ -208,7 +207,7 @@ func (v *validation) checkBodyForms(args map[string]any, method string, headers 
 	raw := false
 	for _, f := range forms {
 		if method == "HEAD" && args[f] != nil {
-			v.add("EXE-01", "$.with."+f, "a HEAD request can't send a body")
+			v.add("EXE-01", "$.with."+f, "a HEAD request can't send a body; remove it, or use another method")
 		}
 		at := "$.with." + f
 		switch f {
@@ -219,10 +218,15 @@ func (v *validation) checkBodyForms(args map[string]any, method string, headers 
 			case err != nil:
 				v.add(bodyRule, at, "%s %v", f, err)
 			case int64(len(b)) > limit:
-				v.add(bodyRule, at, "%s holds %d bytes, more than the policy's %s (%d)", f, len(b), maxBodyKey, limit)
+				v.add(bodyRule, at, "%s holds %d bytes, more than the policy's %s (%d); send a smaller body, or raise %s in the http driver's policy in proctor.yaml (at most %d)", f, len(b), maxBodyKey, limit, maxBodyKey, maxBodyLimit)
 			}
 		case formFill:
 			raw = true
+			if m, isMap := args[f].(map[string]any); isMap {
+				if p, isText := m["pattern"].(string); isText && refs.Has(p) {
+					v.add(bodyRule, at, "%s pattern %q refers to a value; a fill is sent as written, so write the pattern as plain text", f, p)
+				}
+			}
 			fl, err := parseFill(args[f])
 			switch {
 			case err != nil:
@@ -238,7 +242,7 @@ func (v *validation) checkBodyForms(args map[string]any, method string, headers 
 			case fi.Size == 0:
 				v.add(bodyRule, at, "%s %s is empty; leave the body out to send none", f, fi.Path)
 			case fi.Size > limit:
-				v.add(bodyRule, at, "%s %s holds %d bytes, more than the policy's %s (%d)", f, fi.Path, fi.Size, maxBodyKey, limit)
+				v.add(bodyRule, at, "%s %s holds %d bytes, more than the policy's %s (%d); send a smaller file, or raise %s in the http driver's policy in proctor.yaml (at most %d)", f, fi.Path, fi.Size, maxBodyKey, limit, maxBodyKey, maxBodyLimit)
 			}
 		}
 	}

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"proctor/internal/model"
 )
 
 type Script struct {
@@ -14,6 +16,7 @@ type Script struct {
 	Stopped    bool   `json:"interrupted,omitempty"`
 	Error      string `json:"error,omitempty"`
 	DurationMS int64  `json:"duration_ms"`
+	Log        string `json:"log,omitempty"`
 }
 
 func (s *Script) OK() bool { return s != nil && s.ExitCode == 0 && s.Error == "" }
@@ -34,6 +37,8 @@ func (s *Script) Problem() string {
 
 const (
 	EnvFileVar   = "PROCTOR_ENV_FILE"
+	CheckoutVar  = "PROCTOR_CHECKOUT"
+	SharedDirVar = "PROCTOR_SHARED_DIR"
 	maxEnvFile   = 1 << 20
 	envNameChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_0123456789"
 )
@@ -52,6 +57,22 @@ func ScriptEnv(set ...string) []string {
 		}
 	}
 	return append(env, set...)
+}
+
+var minimalNames = append([]string{"PATH", "HOME", "TMPDIR", "USER", "LOGNAME", "LANG", "LC_ALL"}, model.DockerClientEnv...)
+
+func MinimalScriptEnv(given []string, set ...string) []string {
+	var env []string
+	for _, name := range minimalNames {
+		if v, ok := os.LookupEnv(name); ok {
+			env = append(env, name+"="+v)
+		}
+	}
+	return append(append(env, given...), set...)
+}
+
+func ValidEnvName(name string) bool {
+	return name != "" && strings.Trim(name, envNameChars) == "" && (name[0] < '0' || name[0] > '9')
 }
 
 func ReadEnvFile(path string) (map[string]string, error) {

@@ -143,3 +143,40 @@ func killedText(ids []string) string {
 	}
 	return "[" + strings.Join(ids, ", ") + "]"
 }
+
+const ScenarioKillsNoMutant = "scenario_kills_no_mutant"
+
+type Information struct {
+	Kind     string `json:"kind"`
+	Scenario string `json:"scenario"`
+	Detail   string `json:"detail"`
+}
+
+func uncaughtScenarios(repo Source, ht map[string]gitrepo.Entry, hc *model.Config, configPath string, changes []ScenarioChange, hs map[string]scenarioVersion) ([]Information, error) {
+	if hc == nil {
+		return nil, nil
+	}
+	ms, err := readMutants(repo, ht, hc, configPath)
+	if err != nil || ms.path == "" || ms.oid == "" || !ms.decoded {
+		return nil, err
+	}
+	named := map[string]bool{}
+	for _, m := range ms.list {
+		for _, id := range m.KilledBy {
+			named[id] = true
+		}
+	}
+	var out []Information
+	for _, c := range changes {
+		if c.Change != "added" || named[c.ID] {
+			continue
+		}
+		what := "scenario"
+		if h := hs[c.ID].typed; h != nil && h.Case != nil {
+			what = "table case"
+		}
+		out = append(out, Information{Kind: ScenarioKillsNoMutant, Scenario: c.ID,
+			Detail: fmt.Sprintf("added %s %s isn't shown to catch any declared defect: no mutant in %s names it in killed_by; add a mutant it kills, with killed_by: [%s]", what, c.ID, ms.path, c.ID)})
+	}
+	return out, nil
+}

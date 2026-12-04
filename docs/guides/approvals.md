@@ -26,7 +26,7 @@ transcripts:
     - { name: date_parts, path: '$.header_lists.date', numbered: false }
 ```
 
-Before comparing, Proctor scrubs each step's `with` and `fact`: credentials, secrets and redacted fields become `[redacted]`; the scenario's run id, saved values and identity values become `${run.id}`, `${name}` and `${alice.id}`; then each `scrub` rule replaces what it matches with `<name-N>`, numbered by first appearance so equal values stay visibly equal (`numbered: false` makes every match `<name>`, for values like an HTTP `Date` that repeat only sometimes). A `path` is read in each step's fact; the http driver holds each header twice, in `headers` and `header_lists`, so name both or use a `pattern`. Run twice and compare the received files before approving: anything that still differs needs a rule.
+Before comparing, Proctor scrubs each step's `with` and `fact`, and those of each repetition of a [repeated step](specifications.md#pacing-and-repeating-a-step), listed under its `repetitions`: credentials, secrets and redacted fields become `[redacted]`; the scenario's run id, [UUIDs](../reference/specifications.md#uuids), saved values and identity values become `${run.id}`, `${uuid.event}`, `${name}` and `${alice.id}`; then each `scrub` rule replaces what it matches with `<name-N>`, numbered by first appearance so equal values stay visibly equal (`numbered: false` makes every match `<name>`, for values like an HTTP `Date` that repeat only sometimes). A `path` is read in each step's fact; the http driver holds each header twice, in `headers` and `header_lists`, so name both or use a `pattern`. Run twice and compare the received files before approving: anything that still differs needs a rule.
 
 The flow:
 
@@ -66,7 +66,7 @@ app_logs:
       - { name: time, pattern: '[0-9]{2}:[0-9]{2}:[0-9]{2}' }
 ```
 
-Each line is `<LEVEL> <msg> k=v…` with the listed fields in their order; `panic:` and `fatal error:` lines are `RUNTIME <line>` without their stack trace; lines that don't parse aren't shown and are counted in the last line, `unparsed lines: N`. Scrubbing is a transcript's (secrets and credentials, then `${run.id}`, saved values and identity values), plus `[redacted]` for a field or nested key with a sensitive name (`password`, `token`, `secret`, `api_key`, `authorization`, `cookie`), then the `scrub` rules. A received log looks like:
+Each line is `<LEVEL> <msg> k=v…` with the listed fields in their order; `panic:` and `fatal error:` lines are `RUNTIME <line>` without their stack trace; lines that don't parse aren't shown and are counted in the last line, `unparsed lines: N`. Scrubbing is a transcript's (secrets and credentials, then `${run.id}`, saved values and identity values), plus `[redacted]` for a field, or a key inside a field or an object message, with a sensitive name (one that holds `password`, `token`, `secret` or `api_key`; `authorization`, `proxy-authorization`, `cookie` or `set-cookie`; or a header [`redaction.headers`](../reference/configuration.md#configuration-keys) lists; feature `approved_logs.message_redacted` for the message), and for a field, a key inside one or the message at a path [`redaction.json_paths`](../reference/configuration.md#configuration-keys) lists, read in the log line, such as `$.user.email` or `$.msg` (feature `approved_logs.json_paths`), then the `scrub` rules. A received log looks like:
 
 ```text
 format: "proctor-log/1"
@@ -84,4 +84,4 @@ proctor logs normalize excerpt.log --field request_id=8f2c > excerpt.normalized.
 diff excerpt.normalized.log "$RECEIVED/users/RPT-001.log"
 ```
 
-and change the scenario until the only difference is the defect (or nothing, once it's fixed), then approve. `normalize` prints to stdout only and never writes a file. Proctor doesn't know production's secrets, so only the field list, the sensitive names and your scrub rules keep them out of its output: read it before you share it. Proctor never fetches production logs, and an approved log always comes from a test run.
+and change the scenario until the only difference is the defect (or nothing, once it's fixed), then approve. `normalize` prints to stdout only and never writes a file. Proctor doesn't know production's secrets, so only the field list, the sensitive names, `redaction.json_paths` and your scrub rules keep them out of its output: read it before you share it. Proctor never fetches production logs, and an approved log always comes from a test run.

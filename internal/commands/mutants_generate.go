@@ -306,7 +306,7 @@ func encodeGenerated(ms []mutgen.Mutant, root string) ([]genMutant, []byte, erro
 		if e.File != g.Edits[0].File || e.Find != g.Edits[0].Find || e.Replace != g.Edits[0].Replace || e.Line == nil || *e.Line != g.Edits[0].Line || e.Count != nil {
 			return nil, nil, fmt.Errorf("mutant %s's edit doesn't read back as written", g.ID)
 		}
-		if !model.MutantID.MatchString(b.ID) {
+		if !model.ID.MatchString(b.ID) {
 			return nil, nil, fmt.Errorf("mutant id %s isn't a valid id", b.ID)
 		}
 		text, ok := texts[e.File]

@@ -1,0 +1,21 @@
+version: 2
+project: selfcheck-runstate-restarts
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        hold:
+          program: sh
+          args: [-c, 'trap "" TERM; echo "holding $1"; exec sleep 30', hold]
+          kind: act
+          targets: [holder]
+          extra_args: 1
+          grace: 3s
+          start: true
+        look:
+          program: sh
+          args: [-c, "echo looked"]
+          kind: observe
+          targets: [desk]

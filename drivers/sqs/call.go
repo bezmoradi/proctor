@@ -145,7 +145,7 @@ func (d *Driver) send(ctx context.Context, raw any) (protocol.CallResult, error)
 	}
 	out, err := d.client.SendMessage(ctx, input, opts...)
 	if err != nil {
-		return protocol.CallResult{}, d.classify(ctx, err, "send to queue "+q.label())
+		return protocol.CallResult{}, d.classify(ctx, err, fmt.Sprintf("send to queue %s of a message whose body and attributes hold %d bytes", q.label(), messageSize(text, in.Attributes)))
 	}
 	id := aws.ToString(out.MessageId)
 	if id == "" {
@@ -158,6 +158,14 @@ func (d *Driver) send(ctx context.Context, raw any) (protocol.CallResult, error)
 			RequestExcerpt: d.scrub(cut(text, excerptBytes)),
 		},
 	}, nil
+}
+
+func messageSize(body string, attributes map[string]string) int {
+	n := len(body)
+	for k, v := range attributes {
+		n += len(k) + len("String") + len(v)
+	}
+	return n
 }
 
 func hasKey(m map[string]any, k string) bool {

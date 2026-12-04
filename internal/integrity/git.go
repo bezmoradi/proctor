@@ -8,10 +8,12 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
 	"proctor/internal/gitrepo"
+	"proctor/internal/model"
 )
 
 type Source interface {
@@ -52,40 +54,6 @@ func ProtectedFolder(dir, root string, extra []string) bool {
 	return false
 }
 
-func TrackedProgram(prog string, entries []gitrepo.Entry, where string) (string, bool) {
-	sorted := slices.SortedFunc(slices.Values(entries), func(a, b gitrepo.Entry) int { return strings.Compare(a.Path, b.Path) })
-	want := asciiFold(prog)
-	dir := path.Dir(want)
-	above := map[string]bool{}
-	for d := dir; d != "." && d != "/"; d = path.Dir(d) {
-		above[d] = true
-	}
-	for _, e := range sorted {
-		p := asciiFold(e.Path)
-		switch {
-		case e.Mode == "160000" && (above[p] || p == want):
-			return fmt.Sprintf("%s has a submodule at %s, which is the program's folder or a folder above it", where, e.Path), true
-		case p == want && e.Path == prog:
-			return fmt.Sprintf("%s tracks %s, the program's path", where, e.Path), true
-		case p == want:
-			return fmt.Sprintf("%s tracks %s, which is the program's path on a case-insensitive filesystem", where, e.Path), true
-		case dir != "." && strings.HasPrefix(p, dir+"/"):
-			return fmt.Sprintf("%s tracks %s, inside the program's folder %s (paths compared ignoring case), which must hold only the built program", where, e.Path, path.Dir(prog)), true
-		}
-	}
-	return "", false
-}
-
-func asciiFold(s string) string {
-	b := []byte(s)
-	for i, c := range b {
-		if 'A' <= c && c <= 'Z' {
-			b[i] = c + 'a' - 'A'
-		}
-	}
-	return string(b)
-}
-
 func checkRelPath(p string) error {
 	switch {
 	case p == "":
@@ -110,7 +78,7 @@ func CheckCommit(repo *gitrepo.Repo, commit, configPath string) *Report {
 	src, err := NewCommitSource(repo, commit)
 	if err != nil {
 		r := &Report{ConfigPath: configPath, Hashes: map[string]string{}}
-		r.add(Violation, "INT-08", "", "%v", err)
+		r.add(Violation, "INT-08", "", "%v; check that this clone has the commit, and fetch it if not", err)
 		return r
 	}
 	oid, tree := src.oid, src.tree
@@ -128,7 +96,7 @@ func CheckCommit(repo *gitrepo.Repo, commit, configPath string) *Report {
 	for _, d := range protectedDirs(r.ProtectedRoot, extra) {
 		if e, ok := tree[d]; ok && !reported[d] {
 			reported[d] = true
-			r.add(Violation, "INT-13", d, "should be a directory holding protected inputs, but is a %s (mode %s)", kindOf(e), e.Mode)
+			r.add(Violation, "INT-13", d, "should be a directory holding protected inputs, but is a %s (mode %s); make it a real folder holding the files themselves", kindOf(e), e.Mode)
 		}
 	}
 
@@ -141,17 +109,17 @@ func CheckCommit(repo *gitrepo.Repo, commit, configPath string) *Report {
 		}
 		protectedPaths = append(protectedPaths, p)
 		if !e.Regular() {
-			r.add(Violation, "INT-13", p, "protected input is a %s (mode %s); only regular files are allowed", kindOf(e), e.Mode)
+			r.add(Violation, "INT-13", p, "protected input is a %s (mode %s); only regular files are allowed, so commit the file itself there", kindOf(e), e.Mode)
 			continue
 		}
 		regular = append(regular, p)
 		data, err := repo.Blob(e.OID)
 		if err != nil {
-			r.add(Violation, "INT-07", p, "cannot read blob: %v", err)
+			r.add(Violation, "INT-07", p, "cannot read blob: %v; check that the clone is whole, and fetch the commit again if not", err)
 			continue
 		}
 		if bytes.HasPrefix(data, []byte("version https://git-lfs.github.com/spec/")) {
-			r.add(Violation, "INT-13", p, "protected input is a Git LFS pointer")
+			r.add(Violation, "INT-13", p, "protected input is a Git LFS pointer; commit the file itself, outside Git LFS")
 		}
 		if !Protected(p, r.ProtectedRoot, nil) {
 			if r.ProtectedPathHashes == nil {
@@ -168,18 +136,35 @@ func CheckCommit(repo *gitrepo.Repo, commit, configPath string) *Report {
 		r.add(Violation, "INT-11", "", "more than one CODEOWNERS file (%s); keep exactly one", strings.Join(codeowners, ", "))
 	}
 
-	attrs, err := repo.Attributes(oid, protectedPaths)
-	if err != nil {
-		r.add(Violation, "INT-14", "", "cannot evaluate Git attributes: %v", err)
+	r.CheckAttributes(repo, oid, protectedPaths)
+	return r
+}
+
+func (r *Report) CheckAttributes(repo *gitrepo.Repo, commit string, paths []string) {
+	if r.ProtectedRoot == "" {
+		return
 	}
-	for _, p := range protectedPaths {
+	var extra []string
+	if r.Config != nil {
+		extra = r.Config.ProtectedPaths
+	}
+	var protected []string
+	for _, p := range paths {
+		if Protected(p, r.ProtectedRoot, extra) {
+			protected = append(protected, p)
+		}
+	}
+	attrs, err := repo.Attributes(commit, protected)
+	if err != nil {
+		r.add(Violation, "INT-14", "", "cannot evaluate Git attributes: %v; check that git runs and can read this repository", err)
+	}
+	for _, p := range protected {
 		for _, a := range sortedKeys(attrs[p]) {
 			if forbiddenAttr(a) {
-				r.add(Violation, "INT-14", p, "Git attribute %q is %s on a protected path", a, attrs[p][a])
+				r.add(Violation, "INT-14", p, "Git attribute %q is %s on a protected path; remove it from the .gitattributes line that matches this path, so its diff shows in review", a, attrs[p][a])
 			}
 		}
 	}
-	return r
 }
 
 func protectedDirs(root string, extra []string) []string {
@@ -215,7 +200,7 @@ func (r *Report) CheckUnlisted(paths []string, err error) {
 		return
 	}
 	if err != nil {
-		r.add(Violation, "INT-05", r.ProtectedRoot, "cannot list the files under %s/ to look for specifications the manifest doesn't list: %v", r.ProtectedRoot, err)
+		r.add(Violation, "INT-05", r.ProtectedRoot, "cannot list the files under %s/ to look for specifications the manifest doesn't list: %v; check the folder's permissions, so the user who runs Proctor can read it", r.ProtectedRoot, err)
 		return
 	}
 	for _, p := range paths {
@@ -225,6 +210,10 @@ func (r *Report) CheckUnlisted(paths []string, err error) {
 		r.Unlisted = append(r.Unlisted, p)
 		r.add(Violation, "INT-05", p, "looks like a specification, but the manifest doesn't list it, so it would never run; list it in the manifest, or move a file that isn't a specification under %s/environments/, or declare it as mutation.mutants or dimensions in %s", r.ProtectedRoot, r.ConfigPath)
 	}
+}
+
+func (s *CommitSource) OID() string {
+	return s.oid
 }
 
 func (s *CommitSource) RegularPaths() []string {
@@ -258,6 +247,13 @@ func isSpecCandidate(p string, r *Report) bool {
 	}
 	if r.IsApproved(p) {
 		return false
+	}
+	if r.Config != nil {
+		for name, d := range r.Config.Drivers {
+			if d.Repository() && strings.HasPrefix(p, model.DriverFolder(r.ProtectedRoot, name)+"/") {
+				return false
+			}
+		}
 	}
 	return true
 }
@@ -305,6 +301,24 @@ func (s *CommitSource) ReadFile(p string) ([]byte, bool, error) {
 
 type WorkTreeSource struct {
 	Root string
+}
+
+func (s WorkTreeSource) notExecutable(p string) (string, bool) {
+	if runtime.GOOS == "windows" {
+		return "", false
+	}
+	fi, err := os.Stat(filepath.Join(s.Root, filepath.FromSlash(p)))
+	if err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm()&0o111 != 0 {
+		return "", false
+	}
+	return "set its executable bit (chmod +x " + p + ") and commit the change", true
+}
+
+func (s *CommitSource) notExecutable(p string) (string, bool) {
+	if e, ok := s.tree[p]; !ok || e.Mode != "100644" {
+		return "", false
+	}
+	return "its Git mode in the commit is 100644, not 100755; set its executable bit (chmod +x " + p + ", or git update-index --chmod=+x " + p + ") and commit the change", true
 }
 
 func (s WorkTreeSource) ReadFile(p string) ([]byte, bool, error) {

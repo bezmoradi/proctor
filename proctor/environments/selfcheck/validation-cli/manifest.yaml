@@ -1,0 +1,3 @@
+version: 2
+specifications:
+  - { id: programs, path: specs/programs.yaml }

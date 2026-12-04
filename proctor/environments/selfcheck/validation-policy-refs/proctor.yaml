@@ -1,0 +1,23 @@
+version: 2
+project: selfcheck-validation-policy-refs
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        token:
+          program: sh
+          args: [-c, "echo ${secret.token}"]
+          kind: observe
+        folder:
+          program: ${instance.dir}/ls
+          kind: observe
+        open:
+          program: sh
+          args: [-c, "echo ${run.id"]
+          kind: observe
+        slot:
+          program: sh
+          args: [-c, "echo ${instance.index} ${instance.name} ${instance.dir} $${HOME}"]
+          kind: observe

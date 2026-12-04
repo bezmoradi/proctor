@@ -18,10 +18,8 @@ drivers:
     policy:
       scope: [{ label: app, value: diffmut }, { label: team, value: core }]
   tool:
-    program: proctor/drivers/tool/bin/proctor-driver-tool
-    sha256:
-      linux/amd64: 7bb16d70b25beacfd8a668df1d77a828797777fda7674c3e2964108902de8f2d
-      linux/arm64: 9daca9467e4b0edc8c3f3243b2ef11aab741cac3561b81b80317b2dc861492ca
+    command: [python3, tool.py]
+    image: python:3.13-slim@sha256:7bb16d70b25beacfd8a668df1d77a828797777fda7674c3e2964108902de8f2d
     operations: { write: observe, read: observe, peek: act, list: observe }
   swap: { official: cli }
   shell:

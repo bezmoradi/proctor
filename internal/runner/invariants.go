@@ -17,7 +17,7 @@ func (r *Runner) checkInvariants(ctx context.Context, runID string) (failed []St
 	if r.failingInv == nil {
 		r.failingInv = map[string]bool{}
 	}
-	for _, inv := range r.cfg.Invariants {
+	for i, inv := range r.cfg.Invariants {
 		if ctx.Err() != nil {
 			return failed, errored
 		}
@@ -25,7 +25,7 @@ func (r *Runner) checkInvariants(ctx context.Context, runID string) (failed []St
 		if once {
 			inv.Eventually = nil
 		}
-		sr := r.step(ctx, inv, StepResult{ID: inv.ID, Phase: model.InvariantsPhase}, r.baseVars(runID+"-invariants"), newHandleSet())
+		sr := r.step(ctx, model.InvariantRef(i), inv, StepResult{ID: inv.ID, Phase: model.InvariantsPhase}, r.baseVars(runID+"-invariants"), newHandleSet())
 		if once {
 			sr.Notice = OnceNotice
 		}

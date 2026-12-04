@@ -1,0 +1,42 @@
+version: 2
+project: judging-explain
+manifest: manifest.yaml
+requires:
+  proctor: ">=0.0.0"
+  features: [cli, cli.command_timeout_deadline, cli.grace, matchers.length_bounds, matchers.matches]
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        json:
+          program: sh
+          args: [-c, "printf '%s' '{\"ports\":[\"127.0.0.1:8000:8000\"],\"env\":{\"A\":\"1\"},\"files\":[]}'"]
+          kind: observe
+          targets: [checks]
+        text:
+          program: sh
+          args: [-c, "printf 'ports:\\n  - 127.0.0.1:8000:8000\\n'"]
+          kind: observe
+          targets: [checks]
+        trap:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; f="$d/proctor-judging-explain-$1"; trap "echo cleaned >\"$f\"; exit 3" TERM; while :; do sleep 0.05; done', trap]
+          kind: observe
+          targets: [checks]
+          extra_args: 1
+          timeout: 2s
+          grace: 1s
+        marker:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; f="$d/proctor-judging-explain-$1"; cat "$f"; rm -f "$f"', marker]
+          kind: observe
+          targets: [checks]
+          extra_args: 1
+        ignore:
+          program: sh
+          args: [-c, 'trap "" TERM; while :; do sleep 0.05; done']
+          kind: observe
+          targets: [checks]
+          timeout: 2s
+          grace: 500ms

@@ -1,6 +1,9 @@
 package main
 
 import (
+	"net/http"
+	"slices"
+
 	"github.com/bezmoradi/proctor/protocol"
 )
 
@@ -25,6 +28,15 @@ func (d *driver) validateOpen(p protocol.ValidateParams) protocol.ValidateResult
 	v.object(args, "query")
 	headers := v.object(args, "headers")
 	v.checkHeaders(headers)
+	method := http.MethodGet
+	if m, isText := args["method"].(string); isText && slices.Contains(openMethods, m) {
+		method = m
+	}
+	if forms := presentForms(args); method == http.MethodGet && len(forms) > 0 {
+		v.add("EXE-01", "$.with."+forms[0], "a GET sends no body; set method: POST to open the stream with one")
+	}
+	v.checkBodyForms(args, method, headers, p.Files, d.policy.bodyLimit())
+	v.onlyInBodyOrHeaders("$.with.method", args["method"])
 	v.onlyInBodyOrHeaders("$.with.path", args["path"])
 	v.onlyInBodyOrHeaders("$.with.query", args["query"])
 	v.onlyInBodyOrHeaders("$.with.format", args["format"])
@@ -35,10 +47,9 @@ func (d *driver) validateOpen(p protocol.ValidateParams) protocol.ValidateResult
 			ex = expectation{}
 		}
 	}
-	v.onlyInBodyOrHeaders("$.expect", []any{ex.Equal, ex.Length, ex.Unordered, ex.Any, ex.None, ex.Contains, ex.Count, ex.Matches, ex.Excludes, ex.Differs})
 	v.checkClaims(ex)
 	v.checkOpenStatus(ex, p)
-	v.checkHeaderCase(ex)
+	v.checkHeaderCase(ex, p.Save)
 	v.checkConflicts(ex)
 	v.checkUnordered(ex)
 	return v.r
@@ -51,14 +62,14 @@ func (v *validation) checkOpenStatus(ex expectation, p protocol.ValidateParams) 
 	case !has:
 		v.add("EXE-03", "$.expect.equal", "expect.equal[%q] is required: it says whether the stream opens (a 2xx) or is refused", statusPath)
 	case !valid:
-		v.add("EXE-03", "$.expect.equal", "status %s is not an HTTP status", show(raw))
+		v.add("EXE-03", "$.expect.equal", "status %s is not an HTTP status; give a whole number from 100 to 599", show(raw))
 	}
 	if p.Variant == "" {
 		return
 	}
 	switch {
 	case p.Setup:
-		v.add("AUTH-06", "$.variant", "a credential variant is for negative tests, not setup")
+		v.add("AUTH-06", "$.variant", "a credential variant is for negative tests, not setup; send it in the scenario's own steps")
 	case !has:
 		v.add("AUTH-06", "$.expect.equal", "an open with credential variant %q must expect 401 or 403 in expect.equal[%q]", p.Variant, statusPath)
 	case !valid || (code != 401 && code != 403):

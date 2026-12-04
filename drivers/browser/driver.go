@@ -23,9 +23,20 @@ const (
 	OpClick = "click"
 	OpPage  = "page"
 
+	OpNavigate      = "navigate"
+	OpAuthenticator = "authenticator"
+	OpCredentials   = "credentials"
+	OpStorage       = "storage"
+	OpClock         = "clock"
+	OpScreenshot    = "screenshot"
+
 	defaultTimeout = 10 * time.Second
 	readyAttempt   = 3 * time.Second
 	closeWait      = 5 * time.Second
+	shutdownWithin = 1500 * time.Millisecond
+	tabsReserve    = 1200 * time.Millisecond
+	killReserve    = 600 * time.Millisecond
+	removeReserve  = 300 * time.Millisecond
 	settleWait     = 300 * time.Millisecond
 	pollEvery      = 50 * time.Millisecond
 	maxSelectors   = 100
@@ -35,8 +46,14 @@ const (
 	urlBytes       = 2 << 10
 	maxEntries     = 1000
 	maxValue       = 1 << 20
+	maxScreenshot  = 8 << 20
 	maxFill        = 16 << 20
 	excerptBytes   = 4 << 10
+	stateBytes     = 1 << 10
+	noteBytes      = 300
+	waitReserve    = time.Second
+	viewWidth      = 1280
+	viewHeight     = 800
 	doubleSlash    = "/" + "/"
 )
 
@@ -48,8 +65,134 @@ var OpenArgsSchema = map[string]any{
 		"path":  map[string]any{"type": "string"},
 		"query": map[string]any{"type": "object", "additionalProperties": scalar},
 		"auth":  map[string]any{"type": "string"},
+		"clock": map[string]any{"type": "string", "enum": []string{clockInstall}},
 	},
 	"required":             []string{"path"},
+	"additionalProperties": false,
+}
+
+var NavigateArgsSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"path":   map[string]any{"type": "string"},
+		"query":  map[string]any{"type": "object", "additionalProperties": scalar},
+		"reload": map[string]any{"type": "boolean"},
+	},
+	"additionalProperties": false,
+}
+
+var AuthenticatorArgsSchema = map[string]any{
+	"type": []string{"object", "null"},
+	"properties": map[string]any{
+		"transport":         map[string]any{"type": "string", "enum": transports},
+		"resident_key":      map[string]any{"type": "boolean"},
+		"user_verification": map[string]any{"type": "boolean"},
+		"user_verified":     map[string]any{"type": "boolean"},
+		"presence":          map[string]any{"type": "boolean"},
+		"credential": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"rp_id":       map[string]any{"type": "string"},
+				"user_handle": map[string]any{"type": "string"},
+			},
+			"required":             []string{"user_handle"},
+			"additionalProperties": false,
+		},
+	},
+	"additionalProperties": false,
+}
+
+var AuthenticatorFactSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"transport":         map[string]any{"type": "string"},
+		"resident_key":      map[string]any{"type": "boolean"},
+		"user_verification": map[string]any{"type": "boolean"},
+		"user_verified":     map[string]any{"type": "boolean"},
+		"presence":          map[string]any{"type": "boolean"},
+		"credential_id":     map[string]any{"type": "string"},
+	},
+	"required":             []string{"transport", "resident_key", "user_verification", "user_verified", "presence"},
+	"additionalProperties": false,
+}
+
+var noArgsSchema = map[string]any{
+	"type":                 []string{"object", "null"},
+	"properties":           map[string]any{},
+	"additionalProperties": false,
+}
+
+var credentialSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"credential_id":     map[string]any{"type": "string"},
+		"rp_id":             map[string]any{"type": "string"},
+		"resident":          map[string]any{"type": "boolean"},
+		"sign_count":        map[string]any{"type": "integer", "minimum": 0},
+		"user_handle":       map[string]any{"type": "string"},
+		"user_handle_text":  map[string]any{"type": "string"},
+		"user_name":         map[string]any{"type": "string"},
+		"user_display_name": map[string]any{"type": "string"},
+	},
+	"required":             []string{"credential_id", "rp_id", "resident", "sign_count", "user_handle"},
+	"additionalProperties": false,
+}
+
+var CredentialsFactSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"count":       map[string]any{"type": "integer", "minimum": 0},
+		"credentials": map[string]any{"type": "array", "items": credentialSchema},
+	},
+	"required":             []string{"count", "credentials"},
+	"additionalProperties": false,
+}
+
+var cookieSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"name":        map[string]any{"type": "string"},
+		"domain":      map[string]any{"type": "string"},
+		"path":        map[string]any{"type": "string"},
+		"secure":      map[string]any{"type": "boolean"},
+		"http_only":   map[string]any{"type": "boolean"},
+		"same_site":   map[string]any{"type": "string", "enum": []string{"Strict", "Lax", "None"}},
+		"expires":     map[string]any{"type": "string"},
+		"session":     map[string]any{"type": "boolean"},
+		"partitioned": map[string]any{"type": "boolean"},
+	},
+	"required":             []string{"name", "domain", "path", "secure", "http_only", "session", "partitioned"},
+	"additionalProperties": false,
+}
+
+var StorageFactSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"origin":          map[string]any{"type": "string"},
+		"local_storage":   map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}},
+		"session_storage": map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}},
+		"cookies":         map[string]any{"type": "array", "items": cookieSchema},
+	},
+	"required":             []string{"origin", "local_storage", "session_storage", "cookies"},
+	"additionalProperties": false,
+}
+
+var ClockArgsSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"advance": map[string]any{"type": "string"},
+		"set":     map[string]any{"type": "string"},
+	},
+	"additionalProperties": false,
+}
+
+var ClockFactSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"now":   map[string]any{"type": "string"},
+		"fired": map[string]any{"type": "integer", "minimum": 0},
+	},
+	"required":             []string{"now", "fired"},
 	"additionalProperties": false,
 }
 
@@ -94,10 +237,11 @@ var ClickArgsSchema = map[string]any{
 var ClickFactSchema = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
-		"url":       map[string]any{"type": "string"},
-		"title":     map[string]any{"type": "string"},
-		"navigated": map[string]any{"type": "boolean"},
-		"status":    map[string]any{"type": "integer", "minimum": 100, "maximum": 999},
+		"url":          map[string]any{"type": "string"},
+		"title":        map[string]any{"type": "string"},
+		"navigated":    map[string]any{"type": "boolean"},
+		"status":       map[string]any{"type": "integer", "minimum": 100, "maximum": 999},
+		"wait_for_met": map[string]any{"type": "boolean"},
 	},
 	"required":             []string{"url", "title", "navigated"},
 	"additionalProperties": false,
@@ -107,6 +251,7 @@ var PageArgsSchema = map[string]any{
 	"type": []string{"object", "null"},
 	"properties": map[string]any{
 		"selectors": map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}},
+		"counts":    map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}},
 	},
 	"additionalProperties": false,
 }
@@ -114,7 +259,7 @@ var PageArgsSchema = map[string]any{
 var elementSchema = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
-		"count":          map[string]any{"type": "integer", "minimum": 0},
+		"count":          map[string]any{"type": "integer", "minimum": 0, "maximum": 1},
 		"text":           map[string]any{"type": "string"},
 		"text_truncated": map[string]any{"type": "boolean"},
 		"visible":        map[string]any{"type": "boolean"},
@@ -155,19 +300,21 @@ var PageFactSchema = map[string]any{
 		"url":             map[string]any{"type": "string"},
 		"title":           map[string]any{"type": "string"},
 		"selectors":       map[string]any{"type": "object", "additionalProperties": elementSchema},
+		"counts":          map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "integer", "minimum": 0}},
 		"console_errors":  map[string]any{"type": "array", "items": consoleSchema},
 		"failed_requests": map[string]any{"type": "array", "items": failedSchema},
 		"overflow":        map[string]any{"type": "boolean"},
 		"overflow_reason": map[string]any{"type": "string"},
 	},
-	"required":             []string{"url", "title", "selectors", "console_errors", "failed_requests", "overflow"},
+	"required":             []string{"url", "title", "selectors", "counts", "console_errors", "failed_requests", "overflow"},
 	"additionalProperties": false,
 }
 
 var PolicySchema = map[string]any{
 	"type": []string{"object", "null"},
 	"properties": map[string]any{
-		"origins": map[string]any{"type": "array", "items": map[string]any{"type": "string", "pattern": `^https?://[^/?#\s]+/?$`}},
+		"origins":    map[string]any{"type": "array", "items": map[string]any{"type": "string", "pattern": `^https?://[^/?#\s]+/?$`}},
+		simTargetKey: map[string]any{"type": "boolean"},
 	},
 	"additionalProperties": false,
 }
@@ -185,7 +332,8 @@ var ConnectionSchema = map[string]any{
 }
 
 type policy struct {
-	Origins []string `json:"origins"`
+	Origins   []string `json:"origins"`
+	SimTarget bool     `json:"sim_target"`
 }
 
 type connection struct {
@@ -197,6 +345,7 @@ type connection struct {
 
 type Driver struct {
 	configured bool
+	simTarget  bool
 	base       *url.URL
 	baseOrigin string
 	allowed    map[string]bool
@@ -206,7 +355,8 @@ type Driver struct {
 	readyPath  string
 	client     *http.Client
 
-	engine *engine
+	engine  *engine
+	closing sync.WaitGroup
 
 	mu   sync.Mutex
 	next int
@@ -240,6 +390,7 @@ func (d *Driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 				UsesHandle: true,
 				Credential: protocol.CredentialNone,
 				Data:       []string{"$.value"},
+				SecretArgs: []string{"$.value"},
 			},
 			{
 				Name:       OpClick,
@@ -258,6 +409,48 @@ func (d *Driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 				Accumulates: true,
 				Credential:  protocol.CredentialNone,
 			},
+			{
+				Name:       OpNavigate,
+				Kind:       protocol.KindAct,
+				ArgsSchema: NavigateArgsSchema,
+				FactSchema: OpenFactSchema,
+				UsesHandle: true,
+				Credential: protocol.CredentialNone,
+				Escape:     map[string]string{"$.path": protocol.EscapePathSegment},
+			},
+			{
+				Name:       OpAuthenticator,
+				Kind:       protocol.KindAct,
+				ArgsSchema: AuthenticatorArgsSchema,
+				FactSchema: AuthenticatorFactSchema,
+				UsesHandle: true,
+				Credential: protocol.CredentialNone,
+			},
+			{
+				Name:       OpCredentials,
+				Kind:       protocol.KindObserve,
+				ArgsSchema: noArgsSchema,
+				FactSchema: CredentialsFactSchema,
+				UsesHandle: true,
+				Credential: protocol.CredentialNone,
+			},
+			{
+				Name:       OpStorage,
+				Kind:       protocol.KindObserve,
+				ArgsSchema: noArgsSchema,
+				FactSchema: StorageFactSchema,
+				UsesHandle: true,
+				Credential: protocol.CredentialNone,
+				Scan:       []string{"$.local_storage", "$.session_storage"},
+			},
+			{
+				Name:       OpClock,
+				Kind:       protocol.KindAct,
+				ArgsSchema: ClockArgsSchema,
+				FactSchema: ClockFactSchema,
+				UsesHandle: true,
+				Credential: protocol.CredentialNone,
+			},
 		},
 		PolicySchema:     PolicySchema,
 		ConnectionSchema: ConnectionSchema,
@@ -273,6 +466,9 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	}
 	var msgs []string
 	bad := func(format string, args ...any) { msgs = append(msgs, fmt.Sprintf(format, args...)) }
+	if _, err := parseSimTarget(p.Policy); err != nil {
+		bad("%v", err)
+	}
 	allowed := map[string]bool{}
 	var hosts []string
 	for i, o := range pol.Origins {
@@ -345,13 +541,17 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 		Transport:     transport,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	d.engine = &engine{d: d}
+	d.engine = newEngine(d)
+	d.simTarget = pol.SimTarget
 	d.configured = true
 	return nil
 }
 
 func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
-	return protocol.ProveResult{Proofs: []protocol.Proof{}}, nil
+	if !d.configured {
+		return protocol.ProveResult{Proofs: []protocol.Proof{}}, nil
+	}
+	return protocol.ProveResult{Proofs: []protocol.Proof{probeSim(ctx, d.client, d.base, "", d.simTarget)}}, nil
 }
 
 func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
@@ -363,6 +563,9 @@ func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 	detail, err := d.engine.ensure(ctx)
 	if err != nil {
 		return protocol.ReadyResult{Detail: err.Error(), Lasting: lasting(err)}, nil
+	}
+	if err := d.engine.probe(ctx, d.openProbe); err != nil {
+		return protocol.ReadyResult{Detail: fmt.Sprintf("%s, but it couldn't open a page yet: %v", detail, err), Lasting: lasting(err)}, nil
 	}
 	if d.readyPath == "" {
 		return protocol.ReadyResult{Ready: true, Detail: detail + "; no ready_path is set, so there is nothing else to wait for"}, nil
@@ -394,6 +597,10 @@ func (d *Driver) Close(ctx context.Context, p protocol.CloseParams) error {
 }
 
 func (d *Driver) Shutdown() {
+	by := time.Now().Add(shutdownWithin)
+	if d.engine != nil {
+		d.engine.stopProbe()
+	}
 	d.mu.Lock()
 	all := make([]*tab, 0, len(d.tabs))
 	for id, t := range d.tabs {
@@ -401,18 +608,33 @@ func (d *Driver) Shutdown() {
 		delete(d.tabs, id)
 	}
 	d.mu.Unlock()
-	var wg sync.WaitGroup
-	for _, t := range all {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			t.close()
-		}()
-	}
-	wg.Wait()
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		var wg sync.WaitGroup
+		for _, t := range all {
+			wg.Go(t.close)
+		}
+		wg.Wait()
+		d.closing.Wait()
+	}()
+	waitUntil(closed, by.Add(-tabsReserve))
 	if d.engine != nil {
-		d.engine.stop()
+		d.engine.stop(by)
 	}
+}
+
+func (d *Driver) openProbe(ctx context.Context) error {
+	t, err := d.openTab(ctx, credential{})
+	if err != nil {
+		return err
+	}
+	d.discard(t)
+	return nil
+}
+
+func (d *Driver) discard(t *tab) {
+	d.closing.Go(t.close)
 }
 
 func (d *Driver) basePath() string {

@@ -60,6 +60,7 @@ drivers:
     official: redis
     policy:
       keys: ["session:*"]
+      channels: ["orders.*"]
 relations:
   - act: { driver: web, target: page/signup }
     shows:

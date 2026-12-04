@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"proctor/internal/applogs"
+	"proctor/internal/expr"
 	"proctor/internal/model"
 )
 
@@ -76,7 +77,32 @@ func (r *Runner) resumeLogs(ctx context.Context, w *logWindow) {
 	w.mark = m
 }
 
-func (r *Runner) closeLogs(ctx context.Context, w *logWindow, expect []model.LogExpectation, keep bool) *AppLogResult {
+func resolveLogs(expect []model.LogExpectation, vars expr.Vars) ([]model.LogExpectation, []error) {
+	out := make([]model.LogExpectation, len(expect))
+	errs := make([]error, len(expect))
+	for i, e := range expect {
+		out[i] = e
+		if e.Message.Fields == nil {
+			t, err := vars.Text(e.Message.Text, nil)
+			if err != nil {
+				errs[i] = err
+				continue
+			}
+			out[i].Message = model.LogMessage{Text: t}
+			continue
+		}
+		v, err := vars.Value(e.Message.Fields)
+		if err != nil {
+			errs[i] = err
+			continue
+		}
+		m, _ := v.(map[string]any)
+		out[i].Message = model.LogMessage{Fields: m}
+	}
+	return out, errs
+}
+
+func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.LogExpectation, vars expr.Vars, keep bool) *AppLogResult {
 	if w == nil {
 		return nil
 	}
@@ -99,10 +125,18 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, expect []model.Log
 	}
 	res.Note = strings.Join(w.notes, "; ")
 	res.LinesRead = len(win.Lines)
-	index := map[string]int{}
+	expect, unresolved := resolveLogs(written, vars)
+	index := map[string][]int{}
+	var objects []int
 	seen := make([]int, len(expect))
 	for i, e := range expect {
-		index[e.Key()] = i
+		switch {
+		case unresolved[i] != nil:
+		case e.Message.Fields != nil:
+			objects = append(objects, i)
+		default:
+			index[e.Key()] = append(index[e.Key()], i)
+		}
 	}
 	if keep {
 		res.window, res.kept = win.Lines, true
@@ -134,24 +168,37 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, expect []model.Log
 				res.FirstUnmapped, _ = r.redactLogLine(line)
 			}
 		}
-		if !rd.Failing {
+		if !rd.Parsed || rd.Unmapped != "" {
 			continue
 		}
 		c := rd.Entry
-		if i, allowed := index[strings.ToUpper(c.Level)+"\x00"+c.Message]; allowed {
+		level := strings.ToUpper(c.Level)
+		allowed := false
+		for _, i := range index[level+"\x00"+c.Message] {
 			seen[i]++
+			allowed = true
+		}
+		for _, i := range objects {
+			if strings.ToUpper(expect[i].Level) == level && expect[i].Message.Holds(c.MessageValue()) {
+				seen[i]++
+				allowed = true
+			}
+		}
+		if allowed || !rd.Failing {
 			continue
 		}
 		res.UnexpectedCount++
 		if len(res.Unexpected) < logLinesShown {
 			shown, found := r.redactLogLine(c.Line)
-			res.Unexpected = append(res.Unexpected, AppLogLine{Level: c.Level, Message: hideFound(c.Message, found), Time: hideFound(c.Time, found), Line: shown})
+			res.Unexpected = append(res.Unexpected, AppLogLine{Level: c.Level, Message: hideFound(r.logRules.MessageText(c, r.logHit()), found), Time: hideFound(c.Time, found), Line: shown})
 		}
 	}
 	unseen := 0
 	for i, e := range expect {
-		x := AppLogExpected{Level: e.Level, Message: e.Message, Count: e.Count, Seen: seen[i], Result: Pass}
+		x := AppLogExpected{Level: e.Level, Message: e.Message.Value(), Count: e.Count, Seen: seen[i], Result: Pass}
 		switch {
+		case unresolved[i] != nil:
+			x.Result, x.Problem = Fail, fmt.Sprintf("%v, because the step that saves it didn't pass or didn't run, so no line could match this entry", unresolved[i])
 		case e.Count == nil && seen[i] == 0:
 			x.Result, x.Problem = Fail, "expected log not seen"
 		case e.Count != nil && seen[i] != *e.Count:
@@ -168,6 +215,7 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, expect []model.Log
 		if res.UnexpectedCount > len(res.Unexpected) {
 			parts[0] += fmt.Sprintf(" (the first %d are listed)", len(res.Unexpected))
 		}
+		parts[0] += ": fix what logs them, or list them in expect_logs when the scenario should cause them"
 	}
 	if unseen > 0 {
 		parts = append(parts, fmt.Sprintf("%d expected log(s) not seen", unseen))
@@ -188,14 +236,22 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, expect []model.Log
 	case r.logOTel && res.UnparsedCount > 0 && !r.logLoose:
 		cause = CauseAppLogsUnparsed
 		errs = append(errs, fmt.Sprintf("%d of the %d log record(s) received during the scenario have no severity (no severity_number and no severity_text), so they weren't judged; the first is under first_unparsed. Give every record a severity, or set app_logs.unparsed: allow", res.UnparsedCount, len(win.Lines)))
+	case r.logOTel && res.UnparsedCount > 0 && res.LinesParsed == 0:
+		if unseen > 0 {
+			res.Message += fmt.Sprintf("; none of the %d log record(s) received during the scenario has a severity, and app_logs.unparsed: allow skipped them all; the first is under first_unparsed", res.UnparsedCount)
+		}
 	case r.logOTel:
 		res.FirstUnparsed = ""
-	case nonEmpty > 0 && res.LinesParsed == 0:
+	case nonEmpty > 0 && res.LinesParsed == 0 && !r.logLoose:
 		cause = CauseAppLogsUnparsed
-		errs = append(errs, fmt.Sprintf("none of the %d line(s) written during the scenario reads as %s with a %q field, so the log wasn't checked; the first is under first_unparsed. Check app_logs.format and app_logs.level_field", nonEmpty, r.logRules.Format, r.logRules.LevelField))
+		errs = append(errs, fmt.Sprintf("none of the %d line(s) written during the scenario reads as %s with a %q field, so the log wasn't checked; the first is under first_unparsed. Check app_logs.format and app_logs.level_field, or set app_logs.unparsed: allow if the log also holds lines in another format, such as a runtime's or an emulator's", nonEmpty, r.logRules.Format, r.logRules.LevelField))
 	case res.UnparsedCount > 0 && !r.logLoose:
 		cause = CauseAppLogsUnparsed
 		errs = append(errs, fmt.Sprintf("%d of the %d line(s) written during the scenario don't read as %s with a %q field, so they weren't checked; the first is under first_unparsed. Fix the line's format, or set app_logs.unparsed: allow", res.UnparsedCount, nonEmpty, r.logRules.Format, r.logRules.LevelField))
+	case res.UnparsedCount > 0 && res.LinesParsed == 0:
+		if unseen > 0 {
+			res.Message += fmt.Sprintf("; none of the %d line(s) written during the scenario reads as %s with a %q field, and app_logs.unparsed: allow skipped them all; the first is under first_unparsed", nonEmpty, r.logRules.Format, r.logRules.LevelField)
+		}
 	default:
 		res.FirstUnparsed = ""
 	}
@@ -215,11 +271,12 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, expect []model.Log
 	return res
 }
 
+func (r *Runner) logHit() applogs.Hit {
+	return fieldHit(r.headers, r.redactJS)
+}
+
 func (r *Runner) redactLogLine(line string) (string, []string) {
-	field := SensitiveField(r.cfg.Redaction)
-	out, found := applogs.RedactLine(line, func(path, name string) bool {
-		return (name != "" && field(name)) || r.listedPath(path, nil)
-	})
+	out, found := applogs.RedactLine(line, r.logHit())
 	return hideFound(out, found), found
 }
 
@@ -264,10 +321,14 @@ func (o *Outcome) applyTableLogs(p, key string, rows []int, al *AppLogResult) {
 	t.AppLogs = al
 	for _, idx := range rows {
 		sc := &o.Scenarios[idx]
+		was := sc.Result
 		applyLogs(al, &sc.Result, &sc.Reason, &sc.Cause)
 		for j := range t.Rows {
 			if t.Rows[j].Case == sc.ID {
 				t.Rows[j].Result = sc.Result
+				if was == Pass && sc.Result != Pass {
+					t.Rows[j].Reason = sc.Reason
+				}
 			}
 		}
 		if tableRank[sc.Result] > tableRank[t.Result] {

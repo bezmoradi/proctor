@@ -50,6 +50,9 @@ func addCommon(cmd *cobra.Command, c *common) {
 }
 
 func Execute(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == runner.WatchArg {
+		return runner.Watch(args[1:])
+	}
 	runner.CoreVersion = Version
 	integrity.Running = integrity.Build{Version: Version, Features: features}
 	u := &updateCheck{}
@@ -105,7 +108,11 @@ Exit codes: 0 passed, 1 failed, 2 error, 3 invalid, 4 integrity violation.`,
 		newLogsCmd(stdout, stderr),
 		newMutateCmd(stdout, stderr),
 		newMutantsCmd(stdout, stderr),
+		newDriversCmd(stdout, stderr),
+		newKitCmd(stdout, stderr),
+		newEnvCmd(stdout, stderr),
 		newReportCmd(stdout, stderr),
+		newCICmd(stdout, stderr),
 		newVersionCmd(stdout),
 	)
 	return root

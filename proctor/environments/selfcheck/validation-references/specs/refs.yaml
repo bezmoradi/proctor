@@ -1,0 +1,44 @@
+version: 2
+suite: refs
+scenarios:
+  - id: R-001
+    name: times, a signature and secrets where they may stand
+    steps:
+      - id: time
+        do: cli.run
+        with: { command: echo, args: ["${time.now-90s:epoch} ${time.today-89d}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "${time.now-90s:epoch} ${time.today-89d}\n" } }
+      - id: signed
+        do: http.request
+        no_state_check: the endpoint only checks the signature
+        with:
+          method: POST
+          path: /webhook
+          headers: { X-Signature: 't=${time.now:epoch},v1=${hmac.sha256(secret.key, time.now:epoch, ".", with.body_text)}', X-Key: "${secret.key}" }
+          body_text: '{"id":"evt_${run.id}"}'
+        expect: { equal: { $.status: 200, $.body.id: "evt_${run.id}" } }
+      - id: stored
+        do: db.get
+        with: { table: things, key: { id: "${run.id}" } }
+        expect: { equal: { $.found: true }, excludes: { $.item.key: "${secret.key}" }, differs: { $.item.hash: "${secret.key}" } }
+  - id: R-002
+    name: malformed times and signatures, and secrets where none may stand
+    steps:
+      - id: time
+        do: cli.run
+        with: { command: echo, args: ["${time.now-1h30m} ${time.today-2h}"] }
+        expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: "${secret.key}" } }
+      - id: signed
+        do: http.request
+        no_state_check: the endpoint only checks the signature
+        with:
+          method: POST
+          path: /webhook
+          headers: { X-A: "${hmac.sha256(token, with.body)}", X-B: "${hmac.sha256(secret.key, with.body)}" }
+          body: { id: "evt_${run.id}" }
+        expect: { equal: { $.status: 200, $.body.sig: "${hmac.sha256(secret.key, run.id)}" } }
+      - id: put
+        do: db.put
+        no_state_check: validation only
+        with: { table: things, item: { id: "${run.id}", key: "${secret.key}" } }
+        expect: { equal: { $.written: true } }

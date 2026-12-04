@@ -48,10 +48,10 @@ func (d *driver) targetBase(host string) (string, error) {
 		return "", fmt.Errorf("%v (HTTP-05)", err)
 	}
 	if len(d.vhosts) == 0 {
-		return "", fmt.Errorf("host %q: the binding lists no virtual_hosts for this driver, so a step can't name a host (HTTP-05)", host)
+		return "", fmt.Errorf("host %q: the binding lists no virtual_hosts for this driver, so a step can't name a host; add a pattern for it to virtual_hosts in the binding, or leave host out of the step (HTTP-05)", host)
 	}
 	if !d.allowedHost(host) {
-		return "", fmt.Errorf("host %q matches none of the binding's virtual_hosts (HTTP-05)", host)
+		return "", fmt.Errorf("host %q matches none of the binding's virtual_hosts; insert a host they match, or add a pattern for it to virtual_hosts in the binding (HTTP-05)", host)
 	}
 	return d.base.Scheme + "://" + d.hostPort(host), nil
 }

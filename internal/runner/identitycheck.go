@@ -22,6 +22,7 @@ const (
 	CauseNoUserID         = "no_user_id"
 	CauseNoCredential     = "no_credential"
 	CauseNotUsed          = "not_used"
+	CauseMinted           = "minted"
 
 	identityCheckOp = "request"
 )
@@ -84,6 +85,8 @@ func (r *Runner) checkIdentities(ctx context.Context) *IdentityCheck {
 		switch {
 		case r.cfg.Identities[name].Type == "none":
 			res.Result, res.Cause, res.Message = NotRun, CauseNoCredential, "type none sends no credential, so there is no user to check"
+		case r.cfg.Identities[name].Minted:
+			res.Result, res.Cause, res.Message = NotRun, CauseMinted, "a step of each scenario that uses this identity saves its credential, so there is none to check before the first scenario"
 		case !used[name]:
 			res.Result, res.Cause, res.Message = NotRun, CauseNotUsed, "no listed scenario uses this identity, so its credential isn't loaded"
 		case ctx.Err() != nil:
@@ -106,9 +109,9 @@ func (r *Runner) checkIdentities(ctx context.Context) *IdentityCheck {
 	}
 	switch {
 	case failed > 0:
-		out.Result, out.Message = Fail, fmt.Sprintf("%d of the identities checked don't answer as the binding says (AUTH-04)", failed)
+		out.Result, out.Message = Fail, fmt.Sprintf("%d of the identities checked don't answer as the binding says; give each, in the binding, a token of the user its values.user_id names (AUTH-04)", failed)
 	case errored > 0:
-		out.Result, out.Message = Error, fmt.Sprintf("%d of the identities couldn't be checked (AUTH-04)", errored)
+		out.Result, out.Message = Error, fmt.Sprintf("%d of the identities couldn't be checked; make the application answer identity_check.path before the run, as each identity's message says (AUTH-04)", errored)
 	case aborted || ctx.Err() != nil:
 		out.Result, out.Reason = NotRun, ReasonAborted
 	}
@@ -118,7 +121,7 @@ func (r *Runner) checkIdentities(ctx context.Context) *IdentityCheck {
 func (r *Runner) idSensitive(p expr.Path) bool {
 	canon := p.String()
 	inFact := "$.body" + strings.TrimPrefix(canon, "$")
-	return sensitivePath(canon) || r.listedPath(canon, nil) || r.listedPath(inFact, nil) || sensitivePath(inFact)
+	return r.sensitiveTarget(canon) || r.listedPath(canon, nil) || r.listedPath(inFact, nil) || r.sensitiveTarget(inFact)
 }
 
 func (r *Runner) checkIdentity(ctx context.Context, h *host, op protocol.Operation, name string, path expr.Path, hidden bool) IdentityCheckResult {
@@ -135,7 +138,7 @@ func (r *Runner) checkIdentity(ctx context.Context, h *host, op protocol.Operati
 	}
 	args := map[string]any{"method": "GET", "path": ic.Path}
 	start := time.Now()
-	s, perr := r.sample(ctx, h, op, args, nil, &cred, "", false, nil, r.opt.CallTimeout)
+	s, perr := r.sample(ctx, h, op, args, nil, &cred, "", false, nil, r.opt.CallTimeout, 0)
 	res.DurationMS = millis(time.Since(start))
 	if perr != nil {
 		res.Cause, res.Message = perr.Data.Cause, perr.Message
@@ -156,20 +159,20 @@ func (r *Runner) checkIdentity(ctx context.Context, h *host, op protocol.Operati
 	body, has := fact["body"]
 	if !has {
 		if why, ok := fact["body_invalid"].(string); ok && why != "" {
-			return fail(CauseUnreadableBody, "GET %s answered %d, but its body isn't valid JSON: %s", ic.Path, status, why)
+			return fail(CauseUnreadableBody, "GET %s answered %d, but its body isn't valid JSON: %s; point identity_check.path at a path that answers with the calling user as JSON", ic.Path, status, why)
 		}
 		if _, ok := fact["body_text"]; ok {
-			return fail(CauseUnreadableBody, "GET %s answered %d, but its body isn't JSON", ic.Path, status)
+			return fail(CauseUnreadableBody, "GET %s answered %d, but its body isn't JSON; point identity_check.path at a path that answers with the calling user as JSON", ic.Path, status)
 		}
-		return fail(CauseUnreadableBody, "GET %s answered %d with no body", ic.Path, status)
+		return fail(CauseUnreadableBody, "GET %s answered %d with no body; point identity_check.path at a path that answers with the calling user as JSON", ic.Path, status)
 	}
 	got, ok := path.Select(body)
 	if !ok {
-		return fail(CauseNoUserID, "GET %s answered %d, but its body has no value at %s", ic.Path, status, path.String())
+		return fail(CauseNoUserID, "GET %s answered %d, but its body has no value at %s; point identity_check.user_id at the field that holds the user's ID", ic.Path, status, path.String())
 	}
 	gotText, ok := idText(got)
 	if !ok {
-		return fail(CauseNoUserID, "GET %s answered %d, but the value at %s is %s, not a string or a number", ic.Path, status, path.String(), jsonKind(got))
+		return fail(CauseNoUserID, "GET %s answered %d, but the value at %s is %s, not a string or a number; point identity_check.user_id at the field that holds the user's ID", ic.Path, status, path.String(), jsonKind(got))
 	}
 	want := r.b.Identities[name].Values[model.IdentityCheckValue]
 	if gotText == want {
@@ -178,10 +181,10 @@ func (r *Runner) checkIdentity(ctx context.Context, h *host, op protocol.Operati
 	}
 	if hidden {
 		res.IDsHidden = true
-		return fail(CauseUserIDMismatch, "GET %s answers as another user: the user ID at %s isn't the binding's values.%s; both IDs are hidden, because %s is a sensitive path (REP-06)", ic.Path, path.String(), model.IdentityCheckValue, path.String())
+		return fail(CauseUserIDMismatch, "GET %s answers as another user: the user ID at %s isn't the binding's values.%s; both IDs are hidden, because %s is a sensitive path; give the identity, in the binding, a token of the user its values.%s names, or correct values.%s (REP-06)", ic.Path, path.String(), model.IdentityCheckValue, path.String(), model.IdentityCheckValue, model.IdentityCheckValue)
 	}
 	res.Expected, res.Actual = want, gotText
-	return fail(CauseUserIDMismatch, "GET %s answers as another user: the user ID at %s is %q, but the binding's values.%s is %q", ic.Path, path.String(), gotText, model.IdentityCheckValue, want)
+	return fail(CauseUserIDMismatch, "GET %s answers as another user: the user ID at %s is %q, but the binding's values.%s is %q; give the identity, in the binding, a token of the user its values.%s names, or correct values.%s", ic.Path, path.String(), gotText, model.IdentityCheckValue, want, model.IdentityCheckValue, model.IdentityCheckValue)
 }
 
 func statusOf(v any) (int, bool) {

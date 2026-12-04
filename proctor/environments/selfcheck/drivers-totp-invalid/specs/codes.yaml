@@ -1,0 +1,12 @@
+version: 2
+suite: codes
+scenarios:
+  - id: T-101
+    name: a bad seed or URI, a secret in another argument, a wait and a compute step in cleanup are refused
+    steps:
+      - { id: not-base32, do: totp.code, with: { seed: "not base32!" } }
+      - { id: hotp, do: totp.code, with: { uri: "otpauth://hotp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&counter=1" } }
+      - { id: secret-elsewhere, do: totp.code, with: { seed: GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ, label: "${secret.seed}" } }
+      - { id: waits, do: totp.code, with: { seed: "${secret.seed}" }, eventually: { within: 2s }, expect: { matches: { $.code: "^[0-9]{6}$" } } }
+    cleanup:
+      - { id: in-cleanup, do: totp.code, with: { seed: "${secret.seed}" } }

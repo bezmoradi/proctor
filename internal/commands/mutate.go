@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -26,8 +27,11 @@ type mutateOptions struct {
 	common
 	only, scenarios, report              string
 	keepGoing, authoritative, noProgress bool
+	killedByOnly, scenarioProgress       bool
 	upTimeout, downTimeout               time.Duration
 	callTimeout, readyTimeout            time.Duration
+	startTimeout                         time.Duration
+	inImages                             bool
 	set                                  func(name string) bool
 }
 
@@ -37,7 +41,8 @@ func newMutateCmd(stdout, stderr io.Writer) *cobra.Command {
 		Use:   "mutate",
 		Short: "Build and run each declared mutant of the application from a copy of the working tree, and check that the specifications fail it",
 		Example: `  proctor mutate
-  proctor mutate --only M-01,M-02 --report /tmp/mutate.json`,
+  proctor mutate --only M-01,M-02 --report /tmp/mutate.json
+  proctor mutate --killed-by-only`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.set = cmd.Flags().Changed
@@ -54,7 +59,10 @@ func newMutateCmd(stdout, stderr io.Writer) *cobra.Command {
 	f.DurationVar(&o.downTimeout, "down-timeout", 10*time.Minute, "time limit for each run of the down script")
 	f.DurationVar(&o.callTimeout, "call-timeout", 10*time.Second, "time limit for each driver call of a step without its own timeout; at most time_limits.max_call, and when not given, 10s or max_call if that is shorter")
 	f.DurationVar(&o.readyTimeout, "ready-timeout", 30*time.Second, "how long to wait for every driver to report its target ready")
-	f.BoolVar(&o.noProgress, "no-progress", false, "don't write a line to stderr as each scenario finishes")
+	addDriverFlags(cmd, &o.inImages, &o.startTimeout)
+	f.BoolVar(&o.killedByOnly, "killed-by-only", false, "run each mutant that has killed_by against only those scenarios, so a scenario that kills a mutant it doesn't name goes unseen (no killed_elsewhere)")
+	f.BoolVar(&o.noProgress, "no-progress", false, "don't write a line to stderr as each copy finishes")
+	f.BoolVar(&o.scenarioProgress, "scenario-progress", false, "also write a line to stderr as each scenario of each copy finishes")
 	f.BoolVar(&o.authoritative, "authoritative", false, "refused: proctor mutate runs in local mode only")
 	_ = f.MarkHidden("authoritative")
 	cmd.AddCommand(newMutateHTMLCmd(stdout, stderr))
@@ -90,6 +98,9 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	if o.upTimeout <= 0 || o.downTimeout <= 0 || o.callTimeout <= 0 || o.readyTimeout <= 0 {
 		return refuse("--up-timeout, --down-timeout, --call-timeout and --ready-timeout must be positive")
 	}
+	if o.noProgress && o.scenarioProgress {
+		return refuse("--no-progress and --scenario-progress don't go together")
+	}
 	if !o.set("call-timeout") {
 		o.callTimeout = 0
 	}
@@ -111,9 +122,9 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	src := integrity.WorkTreeSource{Root: repo.Dir()}
 	rep := integrity.Load(src, o.config)
 	rep.CheckUnlisted(workTreeFiles(repo.Dir()))
-	rep.CheckTrackedWorkTree(repo.Index)
+	rep.CheckDriverFolders(repo.Dir())
 	if rep.Config != nil && rep.Config.Mutation == nil {
-		return refuse(o.config + " has no mutation key, so there are no mutants to run; see MUT-01")
+		return refuse(o.config + " has no mutation key, so there are no mutants to run; add one that names the mutants file, as the mutation testing guide shows; see MUT-01")
 	}
 	files, err := mutate.ListFiles(repo.Dir())
 	if err != nil {
@@ -124,7 +135,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	}
 	dc := &driverCheck{}
 	if rep.Config != nil {
-		_, dc.drivers, dc.setup = describeSteps(ctx, rep, nil, runner.Options{RepoDir: repo.Dir(), CallTimeout: o.callTimeout})
+		_, dc.drivers, dc.setup = describeSteps(ctx, rep, nil, runner.Options{RepoDir: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, CallTimeout: o.callTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true)})
 	}
 	code = rep.ExitCode()
 	if dc.setup != nil && dc.setup.ExitCode > code {
@@ -137,19 +148,33 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	if err != nil {
 		return refuse(err.Error())
 	}
-	progress, endProgress := newProgress(stderr, o.noProgress)
-	defer endProgress()
-	m := rep.Config.Mutation
-	up, down := rep.MutationScripts()
-	output, ok := stderr.(*os.File)
-	if !ok {
-		output = os.Stderr
+	baseline, baselineIDs, unnamed := specs, []string(nil), ""
+	if o.killedByOnly {
+		baselineIDs, unnamed = killedByUnion(mutants)
+		if baselineIDs != nil {
+			baseline = onlyScenarios(specs, baselineIDs)
+		}
 	}
+	progress, endProgress := newProgress(stderr, !o.scenarioProgress)
+	defer endProgress()
+	ml := rep.MutationLifecycle()
 	base, err := instancesFolder(rep.Config.InstancePrefix(), repo.Dir())
 	if err != nil {
 		return refuse("instance folders: " + err.Error())
 	}
-	slots, err := lifecycle.AcquireSlots(base, 1, maxSlots)
+	here, err := checkoutFolder(base, repo.Dir())
+	if err != nil {
+		return refuse("instance folders: " + err.Error())
+	}
+	shared := filepath.Join(here, sharedDir)
+	if err := privateFolder(shared); err != nil {
+		return refuse("the shared folder: " + err.Error())
+	}
+	kitDir, err := lifecycle.KitIn(here, Version)
+	if err != nil {
+		return refuse("the environment kit: " + err.Error())
+	}
+	slots, err := lifecycle.AcquireSlots(base, 1, maxSlots, keptAt(base))
 	if err != nil {
 		return refuse("instance slots: " + err.Error())
 	}
@@ -161,23 +186,27 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	if _, _, envDown := rep.EnvironmentScripts(); envDown != "" && leftUp(home) {
 		kept = filepath.Join(base, strconv.Itoa(inst.Index)+"."+recoverLog)
 		vars := lifecycle.ScriptEnv("PROCTOR_INSTANCE="+strconv.Itoa(inst.Index), "PROCTOR_INSTANCES=1", "PROCTOR_INSTANCE_NAME="+inst.Name,
-			"PROCTOR_INSTANCE_DIR="+inst.Dir, lifecycle.EnvFileVar+"="+filepath.Join(home, "env"))
+			"PROCTOR_INSTANCE_DIR="+inst.Dir, lifecycle.EnvFileVar+"="+filepath.Join(home, "env"), lifecycle.SharedDirVar+"="+shared, lifecycle.KitDirVar+"="+kitDir, lifecycle.CheckoutVar+"="+repo.Dir())
 		r := runLogged(context.WithoutCancel(ctx), nil, filepath.Join(repo.Dir(), filepath.FromSlash(envDown)), repo.Dir(), kept, o.downTimeout, vars)
 		fmt.Fprintf(stderr, "proctor: instance %d's last run never ran its down script, so it ran first: %s; see %s\n", inst.Index, scriptLine(&r), filepath.Join(home, recoverLog))
 	}
 	if err := homeFolder(home, inst.Dir, kept); err != nil {
 		return refuse("instance folder: " + err.Error())
 	}
-	opt := runner.Options{CallTimeout: o.callTimeout, ReadyTimeout: o.readyTimeout, LookupEnv: os.LookupEnv, Progress: progress, RepoDir: repo.Dir(),
+	opt := runner.Options{CallTimeout: o.callTimeout, ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true), LookupEnv: os.LookupEnv, Progress: progress, RepoDir: repo.Dir(),
 		ProtectedRoot: rep.ProtectedRoot, Instance: &inst}
+	abs := func(p string) string { return filepath.Join(repo.Dir(), filepath.FromSlash(p)) }
 	plan := mutate.Plan{
-		Env:         []string{"PROCTOR_INSTANCE=" + strconv.Itoa(inst.Index), "PROCTOR_INSTANCES=1", "PROCTOR_INSTANCE_NAME=" + inst.Name, "PROCTOR_INSTANCE_DIR=" + inst.Dir},
+		Env: []string{"PROCTOR_INSTANCE=" + strconv.Itoa(inst.Index), "PROCTOR_INSTANCES=1", "PROCTOR_INSTANCE_NAME=" + inst.Name, "PROCTOR_INSTANCE_DIR=" + inst.Dir,
+			lifecycle.SharedDirVar + "=" + shared, lifecycle.KitDirVar + "=" + kitDir},
+		SharedDir:   shared,
+		KitDir:      kitDir,
 		InstanceDir: inst.Dir,
 		RepoDir:     repo.Dir(), Files: files, Mutants: mutants,
-		Up: filepath.Join(repo.Dir(), filepath.FromSlash(up)), Down: filepath.Join(repo.Dir(), filepath.FromSlash(down)),
-		UpTimeout: o.upTimeout, DownTimeout: o.downTimeout, KeepGoing: o.keepGoing, Output: output, Log: stderr,
-		Scenarios: func(ctx context.Context, copyDir string, written map[string]string) (*runner.Outcome, error) {
-			b, err := readBinding(inst.Text(m.BindingTemplate()))
+		Up: abs(ml.Up), Down: abs(ml.Down), LogDir: home,
+		UpTimeout: o.upTimeout, DownTimeout: o.downTimeout, KeepGoing: o.keepGoing, Describe: assertionText,
+		Scenarios: func(ctx context.Context, copyDir string, written map[string]string, mu *model.Mutant) (*runner.Outcome, error) {
+			b, err := readBinding(inst.Text(ml.Binding))
 			if err != nil {
 				return nil, err
 			}
@@ -190,13 +219,34 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 			}
 			mutantOpt.Checkout = copyDir
 			mutantOpt.Subset = len(picked) > 0
-			rn, err := runner.New(rep.Config, specs, b, mutantOpt)
+			run := specs
+			switch {
+			case o.killedByOnly && mu != nil && len(mu.KilledBy) > 0:
+				run = onlyScenarios(specs, mu.KilledBy)
+				mutantOpt.Subset = true
+			case mu == nil && baselineIDs != nil:
+				run = baseline
+				mutantOpt.Subset = true
+			}
+			rn, err := runner.New(rep.Config, run, b, mutantOpt)
 			if err != nil {
 				return nil, err
 			}
 			defer rn.Close()
 			return rn.Run(ctx), nil
 		},
+	}
+	if ml.FromEnvironment {
+		plan.Up, plan.Down, plan.FromCopy = ml.Up, ml.Down, true
+		plan.Marker = filepath.Join(home, upMarker)
+		if ml.Prepare != "" {
+			plan.Prepare, plan.PrepareLock = abs(ml.Prepare), filepath.Join(base, "prepare.lock")
+		}
+	}
+	if !o.noProgress {
+		mp := &mutateProgress{w: stderr}
+		defer mp.close()
+		plan.Progress = mp.event
 	}
 	began := time.Now().UTC()
 	out, err := mutate.Run(ctx, plan)
@@ -218,7 +268,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 		Trust: map[string]any{"authoritative": false, "reason": "local mode reads the working tree; the result is not evidence for a commit"},
 		Provenance: mutateProvenance{ProctorVersion: Version, Repository: repo.Dir(), Config: rep.ConfigPath, Mutants: rep.MutantsPath, SHA256: rep.Hashes,
 			StartedAt: began.Format(time.RFC3339Nano), EndedAt: ended.Format(time.RFC3339Nano), DurationMS: ended.Sub(began).Milliseconds()},
-		Selected: mutateSelection{Mutants: mutantIDs(mutants), Scenarios: picked},
+		Selected: mutateSelection{Mutants: mutantIDs(mutants), Scenarios: picked, KilledByOnly: o.killedByOnly, BaselineScenarios: baselineIDs, unnamed: unnamed},
 		Outcome:  out,
 	}
 	return emit(func(w io.Writer, asJSON bool) int { return writeMutate(w, asJSON, doc) })
@@ -248,8 +298,12 @@ type mutateProvenance struct {
 }
 
 type mutateSelection struct {
-	Mutants   []string `json:"mutants"`
-	Scenarios []string `json:"scenarios,omitempty"`
+	Mutants           []string `json:"mutants"`
+	Scenarios         []string `json:"scenarios,omitempty"`
+	KilledByOnly      bool     `json:"killed_by_only,omitempty"`
+	BaselineScenarios []string `json:"baseline_scenarios,omitempty"`
+
+	unnamed string
 }
 
 func writeMutate(w io.Writer, asJSON bool, doc mutateDoc) int {
@@ -264,9 +318,31 @@ func writeMutate(w io.Writer, asJSON bool, doc mutateDoc) int {
 	if len(doc.Selected.Scenarios) > 0 {
 		fmt.Fprintf(w, "Scenarios:       %s\n", safe(strings.Join(doc.Selected.Scenarios, ", ")))
 	}
-	fmt.Fprintf(w, "Baseline:        %s\n\n", safe(resultLine(doc.Baseline)))
+	if doc.Selected.KilledByOnly {
+		fmt.Fprintln(w, "Selection:       --killed-by-only: each mutant with killed_by ran only those scenarios")
+	}
+	if doc.Prepare != nil {
+		fmt.Fprintf(w, "Prepare:         %s\n", scriptLine(doc.Prepare))
+	}
+	if doc.Logs != "" {
+		fmt.Fprintf(w, "Logs:            %s\n", safe(doc.Logs))
+	}
+	fmt.Fprintf(w, "Baseline:        %s\n", safe(resultLine(doc.Baseline)+baselineScope(doc.Selected)))
+	for _, f := range doc.Baseline.Failures {
+		fmt.Fprintf(w, "                 %s\n", safe(failureLine(f)))
+	}
+	if e := doc.Baseline.FirstError; e != nil && doc.Baseline.Verdict == mutate.Errored {
+		fmt.Fprintf(w, "                 %s\n", safe("first error: "+errorLine(*e)))
+	}
+	fmt.Fprintln(w)
 	for _, r := range doc.Mutants {
 		fmt.Fprintf(w, "  %-12s %-16s %s\n", safe(r.ID), r.Verdict, safe(mutantLine(r)))
+		if f, ok := killer(r); ok {
+			fmt.Fprintf(w, "  %-12s %-16s %s\n", "", "", safe("by "+failureLine(f)))
+		}
+		if r.FirstError != nil && r.Verdict == mutate.Errored {
+			fmt.Fprintf(w, "  %-12s %-16s %s\n", "", "", safe("first error: "+errorLine(*r.FirstError)))
+		}
 	}
 	if doc.Stopped != "" {
 		fmt.Fprintf(w, "\nStopped: %s\n", safe(doc.Stopped))
@@ -288,7 +364,7 @@ func writeMutate(w io.Writer, asJSON bool, doc mutateDoc) int {
 func resultLine(r mutate.Result) string {
 	s := string(r.Verdict)
 	if r.Summary != nil {
-		s += fmt.Sprintf(" (%d scenarios: passed %d, failed %d, errors %d, not run %d)", r.Summary.Scenarios, r.Summary.Passed, r.Summary.Failed, r.Summary.Errors, r.Summary.NotRun)
+		s += fmt.Sprintf(" (%d scenario%s: passed %d, failed %d, errors %d, not run %d)", r.Summary.Scenarios, plural(r.Summary.Scenarios), r.Summary.Passed, r.Summary.Failed, r.Summary.Errors, r.Summary.NotRun)
 	}
 	if r.Message != "" {
 		s += "; " + r.Message
@@ -302,9 +378,222 @@ func mutantLine(r mutate.Result) string {
 		s += "  (failed: " + strings.Join(r.Failed, ", ") + ")"
 	}
 	if r.Message != "" && r.Verdict != mutate.NotRun {
-		s += "  " + r.Message
+		s += "  " + r.Message + scriptLogs(r)
 	}
 	return s
+}
+
+func scriptLogs(r mutate.Result) string {
+	var logs []string
+	for _, sc := range []*lifecycle.Script{r.Up, r.Down} {
+		if sc != nil && !sc.OK() && sc.Log != "" {
+			logs = append(logs, sc.Log)
+		}
+	}
+	if len(logs) == 0 {
+		return ""
+	}
+	return "; see " + strings.Join(logs, " and ")
+}
+
+func killer(r mutate.Result) (mutate.Failure, bool) {
+	if r.Verdict != mutate.Killed && r.Verdict != mutate.KilledElsewhere || len(r.Failures) == 0 {
+		return mutate.Failure{}, false
+	}
+	for _, f := range r.Failures {
+		for _, id := range r.KilledBy {
+			if f.Scenario == id {
+				return f, true
+			}
+		}
+	}
+	return r.Failures[0], true
+}
+
+func failureLine(f mutate.Failure) string {
+	s := f.Scenario
+	switch {
+	case f.Step != "" && f.Case != "":
+		s += " case " + f.Case + " step " + f.Step
+	case f.Step != "":
+		s += " step " + f.Step
+	}
+	switch {
+	case f.Assertion != nil:
+		s += ": " + strings.TrimSpace(f.Assertion.Kind+" "+f.Assertion.Target)
+		if f.Assertion.Claim != nil {
+			s += fmt.Sprintf(" claim[%d]", *f.Assertion.Claim)
+		}
+		s += ": " + f.Assertion.Message
+	case f.Message != "":
+		s += ": " + f.Message
+	case f.Reason != "":
+		s += ": " + f.Reason
+	}
+	return s
+}
+
+func baselineScope(sel mutateSelection) string {
+	switch {
+	case !sel.KilledByOnly || (sel.BaselineScenarios == nil && sel.unnamed == ""):
+		return ""
+	case sel.BaselineScenarios != nil:
+		return "; --killed-by-only: only the scenarios the mutants' killed_by name (" + strings.Join(sel.BaselineScenarios, ", ") + ")"
+	}
+	return "; every selected scenario, since mutant " + sel.unnamed + " has no killed_by, so it runs them all"
+}
+
+func killedByUnion(mutants []model.Mutant) ([]string, string) {
+	var ids []string
+	seen := map[string]bool{}
+	for _, m := range mutants {
+		if len(m.KilledBy) == 0 {
+			return nil, m.ID
+		}
+		for _, id := range m.KilledBy {
+			if !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids, ""
+}
+
+func errorLine(f mutate.Failure) string {
+	s := f.Scenario
+	switch {
+	case f.Table != "" && f.Step != "":
+		s = "table " + f.Table
+	case f.Table != "":
+		s = "table " + f.Table + " case " + f.Scenario
+	}
+	if f.Step != "" {
+		phase := "step"
+		if f.Phase != "" && f.Phase != runner.PhaseVerification {
+			phase = f.Phase
+		}
+		if f.Case != "" {
+			s += " case " + f.Case
+		}
+		s += " " + phase + " " + f.Step
+	}
+	s += ": " + string(f.Result)
+	var why []string
+	if f.Reason != "" {
+		why = append(why, f.Reason)
+	}
+	if f.Cause != "" {
+		why = append(why, "cause "+f.Cause)
+	}
+	if len(why) > 0 {
+		s += " (" + strings.Join(why, ", ") + ")"
+	}
+	if f.Message != "" {
+		s += ": " + f.Message
+	}
+	return s
+}
+
+func assertionText(a runner.Assertion) string {
+	text := describe(a)
+	if len(a.Secrets) > 0 {
+		text += "; it holds " + strings.Join(a.Secrets, " and ") + ", shown as [redacted]"
+	}
+	for _, why := range a.Redacted {
+		text += "; " + why
+	}
+	return text
+}
+
+func onlyScenarios(specs []runner.SpecFile, ids []string) []runner.SpecFile {
+	want := map[string]bool{}
+	for _, id := range ids {
+		want[id] = true
+	}
+	var out []runner.SpecFile
+	for _, f := range specs {
+		cp := *f.Spec
+		cp.Scenarios = nil
+		for _, sc := range f.Spec.Scenarios {
+			if want[sc.ID] {
+				cp.Scenarios = append(cp.Scenarios, sc)
+			}
+		}
+		if len(cp.Scenarios) > 0 {
+			out = append(out, runner.SpecFile{Path: f.Path, Spec: &cp})
+		}
+	}
+	return out
+}
+
+type mutateProgress struct {
+	w    io.Writer
+	mu   sync.Mutex
+	stop chan struct{}
+}
+
+func (p *mutateProgress) event(ev mutate.Event) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.halt()
+	name := fmt.Sprintf("[%d/%d] %s", ev.Index, ev.Total, ev.Label)
+	if ev.Index == 0 {
+		name = ev.Label
+	}
+	if !ev.Done {
+		stop := make(chan struct{})
+		p.stop = stop
+		go p.watch(name, time.Now(), stop)
+		return
+	}
+	r := ev.Result
+	line := fmt.Sprintf("proctor mutate: %-20s %-16s %5.1fs", safe(name), r.Verdict, float64(r.DurationMS)/1000)
+	switch {
+	case len(r.Failed) > 0:
+		line += "  failed: " + safe(strings.Join(r.Failed, ", "))
+	case r.Summary != nil && r.Verdict == mutate.Passed:
+		line += fmt.Sprintf("  %d scenario%s passed", r.Summary.Passed, plural(r.Summary.Passed))
+	}
+	if r.Message != "" {
+		line += "  " + safe(r.Message+scriptLogs(*r))
+	}
+	if r.FirstError != nil && r.Verdict == mutate.Errored {
+		line += "; first error: " + safe(errorLine(*r.FirstError))
+	}
+	fmt.Fprintln(p.w, line)
+}
+
+func (p *mutateProgress) watch(name string, began time.Time, stop chan struct{}) {
+	t := time.NewTicker(progressEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+		}
+		p.mu.Lock()
+		select {
+		case <-stop:
+		default:
+			fmt.Fprintf(p.w, "proctor mutate: %-20s %-16s %3ds\n", safe(name), "running", int(time.Since(began).Round(time.Second)/time.Second))
+		}
+		p.mu.Unlock()
+	}
+}
+
+func (p *mutateProgress) halt() {
+	if p.stop != nil {
+		close(p.stop)
+		p.stop = nil
+	}
+}
+
+func (p *mutateProgress) close() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.halt()
 }
 
 func idList(flag, raw string) ([]string, error) {
@@ -336,7 +625,7 @@ func selectMutation(rep *integrity.Report, only, picked []string) ([]model.Mutan
 		want := map[string]bool{}
 		for _, id := range only {
 			if !known[id] {
-				return nil, nil, fmt.Errorf("--only names %q, which isn't a mutant in %s", id, rep.MutantsPath)
+				return nil, nil, fmt.Errorf("--only names %q, which isn't a mutant in %s%s", id, rep.MutantsPath, scenarioHint(rep, id))
 			}
 			want[id] = true
 		}
@@ -373,6 +662,13 @@ func selectMutation(rep *integrity.Report, only, picked []string) ([]model.Mutan
 		}
 	}
 	return mutants, out, nil
+}
+
+func scenarioHint(rep *integrity.Report, id string) string {
+	if _, _, err := selectScenarios(rep, []string{id}, ""); err == nil {
+		return "; it names a scenario, table or specification: mutate's --only picks mutants, and --scenarios picks the scenarios they run against"
+	}
+	return "; to choose scenarios, use --scenarios"
 }
 
 func mutantIDs(ms []model.Mutant) []string {

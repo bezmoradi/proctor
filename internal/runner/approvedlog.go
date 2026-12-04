@@ -28,12 +28,28 @@ type logRecord struct {
 	vars   []*scenarioRecord
 }
 
-func SensitiveField(red *model.Redaction) func(string) bool {
-	headers := red.HeaderNames()
-	return func(name string) bool {
-		lower := strings.ToLower(name)
-		return sensitiveName(name) || credentialHeaders[lower] || headers[lower] || dottedHeader(name, headers)
+func SensitiveField(red *model.Redaction) applogs.Hit {
+	return fieldHit(red.HeaderNames(), jsonPathSet(red))
+}
+
+func fieldHit(headers, paths map[string]bool) applogs.Hit {
+	return func(path, name string) bool {
+		return (name != "" && (SensitiveName(name) || headerName(name, headers))) || listedIn(path, headers, paths)
 	}
+}
+
+func jsonPathSet(red *model.Redaction) map[string]bool {
+	out := map[string]bool{}
+	if red == nil {
+		return out
+	}
+	for _, p := range red.JSONPaths {
+		out[p] = true
+		if c, ok := expr.CanonicalPattern(p); ok {
+			out[c] = true
+		}
+	}
+	return out
 }
 
 func (r *Runner) keepLogVars(res *ScenarioResult, sc model.Scenario, vars expr.Vars) {
@@ -45,7 +61,7 @@ func (r *Runner) keepLogVars(res *ScenarioResult, sc model.Scenario, vars expr.V
 		snapshot[k] = v
 	}
 	run, _ := vars[expr.RunID].(string)
-	res.logVars = &scenarioRecord{vars: snapshot, run: run}
+	res.logVars = &scenarioRecord{vars: snapshot, run: run, times: timeValues(vars, timeRefs(allSteps(sc)))}
 }
 
 func newLogRecord(al *AppLogResult) *logRecord {

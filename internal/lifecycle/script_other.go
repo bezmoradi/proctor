@@ -23,6 +23,8 @@ func (g *Group) Run(ctx context.Context, path, workDir string, args, env []strin
 
 func (g *Group) Stop() ([]string, error) { return nil, nil }
 
+func (g *Group) Leave() []string { return nil }
+
 func RunScript(ctx context.Context, path, workDir string, args, env []string, timeout time.Duration, out *os.File) Script {
 	return Script{Path: path, ExitCode: -1, Error: Supported().Error()}
 }

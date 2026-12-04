@@ -1,0 +1,30 @@
+version: 2
+project: runstate-logs-allow
+manifest: manifest.yaml
+requires:
+  proctor: ">=0.0.0"
+  features: [cli, environment, environment.name, instance.values, app_logs, app_logs.allow_none_parsed, app_logs.flush_wait, app_logs.message_object]
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        log:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; printf "%s\n" "$1" >>"$d/runstate-logs-allow-${instance.name}/app.log"', log]
+          kind: act
+          targets: [log]
+          extra_args: 1
+        last:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; tail -n 1 "$d/runstate-logs-allow-${instance.name}/app.log"']
+          kind: observe
+          targets: [log]
+app_logs:
+  flush_wait: 50ms
+  message_field: message
+  unparsed: allow
+environment:
+  name: runstate-logs-allow
+  up: env/up.sh
+  down: env/down.sh

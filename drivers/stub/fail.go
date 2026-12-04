@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
@@ -71,7 +72,7 @@ func validateFail(p protocol.ValidateParams) protocol.ValidateResult {
 	}
 	if v, ok := m["route"].(string); ok {
 		switch {
-		case strings.Contains(v, "${"):
+		case refs.Has(v):
 			pr.add("STUB-01", "$.with.route", "route takes a route id or %q, not a reference, so the step's target is fixed", AllRoutes)
 		case v != AllRoutes && !idRE.MatchString(v):
 			pr.add("STUB-01", "$.with.route", "route %q is neither a route id (^[a-z][a-z0-9_]{0,62}$) nor %q for every request", v, AllRoutes)
@@ -80,7 +81,7 @@ func validateFail(p protocol.ValidateParams) protocol.ValidateResult {
 		}
 	}
 	for _, key := range []string{"status", "reset", "delay", "times", "for"} {
-		if s, ok := m[key].(string); ok && strings.Contains(s, "${") {
+		if s, ok := m[key].(string); ok && refs.Has(s) {
 			pr.add("STUB-01", "$.with."+key, "%s can't be a reference; write it out", key)
 		}
 	}
@@ -106,12 +107,12 @@ func validateFail(p protocol.ValidateParams) protocol.ValidateResult {
 	if n, ok := m["status"].(json.Number); ok && (n.String() == "204" || n.String() == "304") && (hasJSON || hasText) {
 		pr.add("STUB-01", "$.with", "a %s answer has no body; remove json or text", n)
 	}
-	if s, ok := m["delay"].(string); ok && !strings.Contains(s, "${") {
+	if s, ok := m["delay"].(string); ok && !refs.Has(s) {
 		if d, err := time.ParseDuration(s); err != nil || d < MinDelay || d > MaxDelay {
 			pr.add("STUB-01", "$.with.delay", "delay %q must be a duration from 1ms to 10m, such as 5s", s)
 		}
 	}
-	if s, ok := m["for"].(string); ok && !strings.Contains(s, "${") {
+	if s, ok := m["for"].(string); ok && !refs.Has(s) {
 		if d, err := time.ParseDuration(s); err != nil || d < MinFor || d > MaxFor {
 			pr.add("STUB-01", "$.with.for", "for %q must be a duration from 1s to 1h, such as 5m", s)
 		}
@@ -128,7 +129,7 @@ func validateFail(p protocol.ValidateParams) protocol.ValidateResult {
 			if s, ok := h[name].(string); ok {
 				checkRefs(pr, "HTTP-02", at, s)
 				if strings.ContainsAny(s, "\r\n") {
-					pr.add("STUB-01", at, "the value holds a line break")
+					pr.add("STUB-01", at, "the value holds a line break; write it on one line")
 				}
 			}
 		}
@@ -139,7 +140,7 @@ func validateFail(p protocol.ValidateParams) protocol.ValidateResult {
 	if v, ok := m["json"]; ok {
 		walkStrings(v, func(s string) { checkRefs(pr, "HTTP-02", "$.with.json", s) })
 	}
-	r.Refs = refs(p.Args)
+	r.Refs = refs.NamesIn(p.Args)
 	return r
 }
 
@@ -241,7 +242,7 @@ func (d *Driver) fail(ctx context.Context, p protocol.CallParams) (protocol.Call
 	case status == http.StatusConflict && se.Fault != nil:
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "STUB-03: a fault on route %s would overlap the active fault %s on route %s, which expires at %s; a fault an earlier scenario or run left behind blocks a new one until it expires or is deleted with DELETE %s/%s", a.Route, se.Fault.ID, se.Fault.Route, se.Fault.ExpiresAt, FaultsPath, se.Fault.ID)
 	case status == http.StatusNotFound && se.Code == "unknown_route":
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "STUB-02: %s", se.Error)
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "STUB-02: %s; name a route the sim's route file has, or add it there", se.Error)
 	case status == http.StatusNotFound:
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "POST %s answered 404; the endpoint must be %s", FaultsPath, SimName)
 	case status == http.StatusBadRequest:

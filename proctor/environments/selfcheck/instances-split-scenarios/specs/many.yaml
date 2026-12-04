@@ -1,0 +1,34 @@
+version: 2
+suite: many independent scenarios of one file
+scenarios:
+  - id: SPL-001
+    name: a step reads a file in the instance's folder by its absolute path
+    steps:
+      - { id: write, do: cli.run, with: { command: write, args: ["${run.id}"], env: { CI: "on" } }, expect: { equal: { $.exit_code: 0 } } }
+      - { id: read, do: cli.run, with: { command: read, args: ["${instance.dir}/${run.id}/env.txt"] }, expect: { equal: { $.exit_code: 0, $.stdout_text: "on|fixed|${instance.dir}" } } }
+  - id: SPL-002
+    name: the shared folder prepare filled reaches each instance's up script
+    steps:
+      - { id: read, do: cli.run, with: { command: read, args: [stamp] }, expect: { equal: { $.exit_code: 0, $.stdout_text: "prepared" } } }
+  - id: SPL-003
+    name: an argument with a tab and line breaks reaches the program as written
+    steps:
+      - { id: echo, do: cli.run, with: { command: echo, args: ["one\ttwo\nthree\r\n"] }, expect: { equal: { $.exit_code: 0, $.stdout_text: "one\ttwo\nthree\r\n" } } }
+  - id: SPL-004
+    name: a fourth independent scenario
+    steps:
+      - { id: echo, do: cli.run, with: { command: echo, args: [four] }, expect: { equal: { $.exit_code: 0, $.stdout_text: four } } }
+  - id: SPL-005
+    name: a fifth independent scenario
+    steps:
+      - { id: echo, do: cli.run, with: { command: echo, args: [five] }, expect: { equal: { $.exit_code: 0, $.stdout_text: five } } }
+tables:
+  - id: switch
+    name: each row sets the variable its command lets a step set
+    columns: [case, value]
+    rows:
+      - [ci-set, "1"]
+      - [ci-empty, ""]
+    steps:
+      - { id: write, do: cli.run, with: { command: write, args: ["${run.id}/${row.value}x"], env: { CI: "${row.value}" } }, expect: { equal: { $.exit_code: 0 } } }
+      - { id: read, do: cli.run, with: { command: read, args: ["${run.id}/${row.value}x/env.txt"] }, expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.value}|fixed|${instance.dir}" } } }

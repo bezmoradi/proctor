@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"proctor/internal/expr"
 	"proctor/internal/model"
@@ -21,7 +22,9 @@ var factPathNeeds = map[string][]string{
 	"count":     {"array"},
 	"contains":  {"string"},
 	"matches":   {"string", "number"},
-	"excludes":  {"string"},
+	"excludes":  {"string", "number", "object", "array"},
+	"at_least":  {"number"},
+	"at_most":   {"number"},
 }
 
 var needText = map[string]string{"object": "an object", "array": "a list", "string": "text", "number": "a number"}
@@ -71,6 +74,12 @@ func FactPaths(do string, factSchema any, ex *model.Expect, save map[string]stri
 		for _, k := range sortedKeys(ex.Differs) {
 			f.check(root, "differs", k)
 		}
+		for _, k := range sortedKeys(ex.AtLeast) {
+			f.check(root, "at_least", k)
+		}
+		for _, k := range sortedKeys(ex.AtMost) {
+			f.check(root, "at_most", k)
+		}
 		for _, k := range sortedKeys(ex.Any) {
 			f.claims(root, "any", k, ex.Any[k].All())
 		}
@@ -86,15 +95,74 @@ func FactPaths(do string, factSchema any, ex *model.Expect, save map[string]stri
 		}
 	}
 	for _, name := range sortedKeys(save) {
-		p, err := expr.ParsePath(save[name])
+		p, err := expr.ParseQuery(save[name])
 		if err != nil {
 			continue
 		}
 		if _, why := walkShape(root, p, "$"); why != "" {
-			f.add("save."+name, "%s: the fact of %s can't hold this path (%s), so nothing could ever be saved", save[name], do, why)
+			f.add("save."+name, "%s: the fact of %s can't hold this path (%s), so nothing could ever be saved; save a path the fact holds, as the driver's reference lists it", save[name], do, why)
 		}
 	}
 	return f.problems
+}
+
+func FactFeatures(factSchema any, expects []*model.Expect) []string {
+	if factSchema == nil {
+		return nil
+	}
+	root, errs := schema.ShapeOf(factSchema)
+	if len(errs) > 0 {
+		return nil
+	}
+	used := map[string]bool{}
+	shapeAt := func(target string) (schema.Shape, bool) {
+		p, err := expr.ParseQuery(target)
+		if err != nil {
+			return schema.Shape{}, false
+		}
+		sh, why := walkShape(root, p, "$")
+		return sh, why == "" && typed(sh)
+	}
+	typedAt := func(target, t string) bool {
+		sh, ok := shapeAt(target)
+		return ok && sh.Allows(t)
+	}
+	for _, ex := range expects {
+		if ex == nil {
+			continue
+		}
+		for k := range ex.Matches {
+			if typedAt(k, "number") {
+				used["matchers.matches_numbers"] = true
+			}
+		}
+		for k := range ex.Excludes {
+			sh, ok := shapeAt(k)
+			if !ok {
+				continue
+			}
+			item := sh.Item()
+			if sh.Allows("array") && (item.Open() || item.Allows("string")) {
+				used["matchers.excludes_lists"] = true
+			}
+			if sh.Allows("object") || sh.Allows("number") || sh.Allows("array") && !item.Open() && (item.Allows("object") || item.Allows("array") || item.Allows("number")) {
+				used["matchers.excludes_values"] = true
+			}
+		}
+	}
+	return sortedKeys(used)
+}
+
+func typed(sh schema.Shape) bool {
+	if sh.Open() || sh.Never() {
+		return false
+	}
+	for _, t := range []string{"string", "number", "boolean", "object", "array", "null"} {
+		if !sh.Allows(t) {
+			return true
+		}
+	}
+	return false
 }
 
 func (f *factPaths) add(path, format string, args ...any) {
@@ -102,29 +170,22 @@ func (f *factPaths) add(path, format string, args ...any) {
 }
 
 func (f *factPaths) check(root schema.Shape, matcher, target string) (schema.Shape, bool) {
-	p, err := expr.ParsePath(target)
+	p, err := expr.ParseQuery(target)
 	if err != nil {
 		return schema.Shape{}, false
 	}
 	at := "expect." + matcher
 	sh, why := walkShape(root, p, "$")
 	if why != "" {
-		f.add(at, "%s: the fact of %s can't hold this path (%s), so %s %s", target, f.do, why, matcher, consequence(matcher))
+		f.add(at, "%s: the fact of %s can't hold this path (%s), so %s %s; use a path the fact holds, as the driver's reference lists it", target, f.do, why, matcher, consequence(matcher))
 		return schema.Shape{}, false
-	}
-	if matcher == "excludes" && !sh.Open() && !sh.Allows("string") && sh.Allows("array") {
-		if item := sh.Item(); !item.Open() && !item.Allows("string") {
-			f.add(at, "%s: excludes needs text or a list of texts, but the fact of %s holds a list of %s there", target, f.do, item.TypeText())
-			return schema.Shape{}, false
-		}
-		return sh, true
 	}
 	if needs := factPathNeeds[matcher]; len(needs) > 0 && !sh.Open() && !allowsAny(sh, needs) {
 		if matcher == "excludes" {
-			f.add(at, "%s: excludes needs text or a list of texts, but the fact of %s holds %s there", target, f.do, sh.TypeText())
+			f.add(at, "%s: excludes needs a value that can hold text, such as text, a number, a list or an object, but the fact of %s holds %s there; check that value with equal instead", target, f.do, sh.TypeText())
 			return schema.Shape{}, false
 		}
-		f.add(at, "%s: %s needs %s, but the fact of %s holds %s there", target, matcher, needsText(needs), f.do, sh.TypeText())
+		f.add(at, "%s: %s needs %s, but the fact of %s holds %s there; use a matcher for that kind of value, or a path that holds %s", target, matcher, needsText(needs), f.do, sh.TypeText(), needsText(needs))
 		return schema.Shape{}, false
 	}
 	return sh, true
@@ -159,12 +220,16 @@ func (f *factPaths) claims(root schema.Shape, matcher, target string, claims []m
 			label = " claim[" + strconv.Itoa(i) + "]"
 		}
 		for _, sk := range sortedKeys(claim) {
-			p, err := expr.ParseRelative(sk)
+			p, err := expr.ParseRelativeQuery(sk)
 			if err != nil {
 				continue
 			}
 			if _, why := walkShape(elem, p, target+"[*]"); why != "" {
-				f.add("expect."+matcher, "%s%s: claim key %s: an element of %s can't hold it (%s), so the claim %s", target, label, sk, target, why, claimConsequence(matcher))
+				f.add("expect."+matcher, "%s%s: claim key %s: an element of %s can't hold it (%s), so the claim %s; claim a key the elements hold", target, label, sk, target, why, claimConsequence(matcher))
+				continue
+			}
+			if t, known := jsonType(claim[sk]); len(p.Segments()) == 0 && known && !elem.Open() && !elem.Never() && !elem.Allows(t) {
+				f.add("expect."+matcher, "%s%s: the claimed value %s is %s, but an element of %s is %s, so the claim %s; claim a value of the kind the elements are", target, label, expr.ToText(claim[sk]), typeWords[t], target, elem.TypeText(), claimConsequence(matcher))
 			}
 		}
 	}
@@ -187,6 +252,42 @@ func claimConsequence(matcher string) string {
 	return "would never match"
 }
 
+var typeWords = map[string]string{"string": "text", "number": "a number", "boolean": "a boolean", "null": "null", "object": "an object", "array": "a list"}
+
+func jsonType(v any) (string, bool) {
+	switch x := v.(type) {
+	case string:
+		_, whole := refs.Whole(x)
+		return "string", !whole
+	case bool:
+		return "boolean", true
+	case nil:
+		return "null", true
+	case map[string]any:
+		return "object", true
+	case []any:
+		return "array", true
+	}
+	if _, isNumber := expr.Number(v); isNumber {
+		return "number", true
+	}
+	return "", false
+}
+
+func filterShape(item schema.Shape, f *expr.Filter, at string) string {
+	operand := expr.PathOf(f.Path)
+	sh, why := walkShape(item, operand, at)
+	if why != "" {
+		return why
+	}
+	t, known := jsonType(f.Value)
+	key := strings.TrimPrefix(operand.String(), "$")
+	if known && !sh.Open() && !sh.Never() && !sh.Allows(t) {
+		return fmt.Sprintf("its filter compares @%s with %s, which is %s, but %s%s is %s, so the filter never picks an element", key, f.Literal, typeWords[t], at, key, sh.TypeText())
+	}
+	return ""
+}
+
 func walkShape(sh schema.Shape, p expr.Path, at string) (schema.Shape, string) {
 	for _, seg := range p.Segments() {
 		switch {
@@ -194,6 +295,16 @@ func walkShape(sh schema.Shape, p expr.Path, at string) (schema.Shape, string) {
 			return sh, ""
 		case sh.Never():
 			return sh, at + " never holds a value"
+		case seg.Filter != nil:
+			if !sh.Allows("array") {
+				return sh, fmt.Sprintf("%s is %s, not a list, so the filter %s can't pick an element", at, sh.TypeText(), expr.SegmentText(seg))
+			}
+			if why := filterShape(sh.Item(), seg.Filter, at+"[*]"); why != "" {
+				return sh, why
+			}
+			sh = sh.Item()
+			at += expr.SegmentText(seg)
+			continue
 		case seg.IsIndex:
 			if !sh.Allows("array") {
 				return sh, fmt.Sprintf("%s is %s, not a list", at, sh.TypeText())

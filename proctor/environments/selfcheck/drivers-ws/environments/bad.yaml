@@ -1,0 +1,5 @@
+version: 1
+routes:
+  - id: stream
+    match: { path: /v1/stream }
+    on_open: [{ json: { type: begin }, text: begin }]

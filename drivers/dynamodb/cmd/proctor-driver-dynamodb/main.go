@@ -20,6 +20,8 @@ const (
 	opGet          = "get"
 	opQuery        = "query"
 	opPut          = "put"
+	opUpdate       = "update"
+	opDelete       = "delete"
 	maxItems       = 1000
 	defaultTimeout = 10 * time.Second
 	readyAttempt   = 3 * time.Second
@@ -93,6 +95,50 @@ var putFact = map[string]any{
 	"additionalProperties": false,
 }
 
+var conditionSchema = map[string]any{"type": "object"}
+
+var updateArgs = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"table":     map[string]any{"type": "string"},
+		"key":       keySchema,
+		"set":       map[string]any{"type": "object"},
+		"remove":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+		"condition": conditionSchema,
+	},
+	"required":             []string{"table", "key"},
+	"additionalProperties": false,
+}
+
+var updateFact = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"updated": map[string]any{"type": "boolean"},
+	},
+	"required":             []string{"updated"},
+	"additionalProperties": false,
+}
+
+var deleteArgs = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"table":     map[string]any{"type": "string"},
+		"key":       keySchema,
+		"condition": conditionSchema,
+	},
+	"required":             []string{"table", "key"},
+	"additionalProperties": false,
+}
+
+var deleteFact = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"deleted": map[string]any{"type": "boolean"},
+	},
+	"required":             []string{"deleted"},
+	"additionalProperties": false,
+}
+
 type driver struct {
 	tables  map[string]string
 	aliases []string
@@ -110,6 +156,8 @@ func (d *driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 			{Name: opGet, Kind: protocol.KindObserve, ArgsSchema: getArgs, FactSchema: getFact, Credential: protocol.CredentialNone},
 			{Name: opQuery, Kind: protocol.KindObserve, ArgsSchema: queryArgs, FactSchema: queryFact, Credential: protocol.CredentialNone},
 			{Name: opPut, Kind: protocol.KindAct, ArgsSchema: putArgs, FactSchema: putFact, Credential: protocol.CredentialNone, Data: []string{"$.item"}},
+			{Name: opUpdate, Kind: protocol.KindAct, ArgsSchema: updateArgs, FactSchema: updateFact, Credential: protocol.CredentialNone, Data: []string{"$.set"}},
+			{Name: opDelete, Kind: protocol.KindAct, ArgsSchema: deleteArgs, FactSchema: deleteFact, Credential: protocol.CredentialNone, Data: []string{"$.set"}},
 		},
 		PolicySchema:     policySchema,
 		ConnectionSchema: connectionSchema,
