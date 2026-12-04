@@ -19,6 +19,7 @@ type content struct {
 }
 
 type record struct {
+	Seq       uint64 `json:"seq"`
 	MessageID string `json:"message_id"`
 	SentAt    string `json:"sent_at"`
 	Request   struct {
@@ -45,6 +46,7 @@ type record struct {
 }
 
 type email struct {
+	Seq       uint64
 	MessageID string
 	From      string
 	To        []string
@@ -59,6 +61,7 @@ type email struct {
 
 func (e email) fact() map[string]any {
 	return map[string]any{
+		"seq":        e.Seq,
 		"message_id": e.MessageID,
 		"from":       e.From,
 		"to":         list(e.To),
@@ -105,7 +108,7 @@ func bareAddress(a string) string {
 
 func toEmail(r record) email {
 	q := r.Request
-	e := email{MessageID: r.MessageID, SentAt: r.SentAt, To: []string{}, Cc: []string{}, Bcc: []string{}, ReplyTo: bare(q.ReplyToAddresses)}
+	e := email{Seq: r.Seq, MessageID: r.MessageID, SentAt: r.SentAt, To: []string{}, Cc: []string{}, Bcc: []string{}, ReplyTo: bare(q.ReplyToAddresses)}
 	if q.FromEmailAddress != nil {
 		e.From = bareAddress(*q.FromEmailAddress)
 	}

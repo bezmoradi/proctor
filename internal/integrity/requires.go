@@ -220,6 +220,11 @@ var (
 		"mcp": {
 			"headers": "mcp.headers",
 		},
+		"ses": {
+			"last_seq":        "ses.after",
+			"overflow":        "ses.after",
+			"overflow_reason": "ses.after",
+		},
 	}
 	opFeatures = map[string]string{
 		"cli.output":      "cli.processes",
@@ -707,6 +712,9 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 	}
 	if with, isMap := st.With.(map[string]any); isMap && official == "cli" && op == "start" && with["close_stdin"] != nil {
 		u.note("cli.start_close_stdin", where)
+	}
+	if with, isMap := st.With.(map[string]any); isMap && official == "ses" && op == "sent" && with["after"] != nil {
+		u.note("ses.after", where)
 	}
 	if with, isMap := st.With.(map[string]any); isMap && official == "kafka" && op == "subscribe" && with["from"] != nil {
 		u.note("kafka.subscribe_from", where)

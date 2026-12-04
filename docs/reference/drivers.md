@@ -66,6 +66,7 @@ Each official driver's operations, facts, policy, binding and limits, and the si
 - [`proctor-sim-ws` and `wsstub`](drivers/fakes.md#websocket-fakes): a WebSocket service the application connects to as a client.
 - [`proctor-sim-oidc` and `oidcstub`](drivers/fakes.md#openid-connect-fakes): the OpenID Connect provider the application logs its users in through.
 - [`proctor-sim-mail` and `mailstub`](drivers/fakes.md#mail-fakes): a mail provider over SMTP and IMAP.
+- [`proctor-sim-ses` and `ses`](drivers/aws.md#ses): Amazon SES, for the email the application sends through its API.
 - [`proctor-sim-grpc` and `grpcstub`](drivers/fakes.md#grpc-fakes): a gRPC service the application calls.
 - [`proctor-sim-otel` and `otel`](drivers/telemetry.md): an OpenTelemetry receiver, and the spans and log records the application exported to it.
 - [`notebook`](drivers/notebook.md): reads what a fake you write yourself, in any language, wrote down in its notebook.

@@ -88,7 +88,30 @@ A held peek hides each message it receives from every other consumer, your appli
 
 ## ses
 
-- `ses.sent` (`to`, matched against to, cc and bcc, and `from`, both ignoring case; fact `count`, `emails` with `message_id`, `from`, `to`, `cc`, `bcc`, `reply_to`, `subject`, `text`, `html`, `sent_at`) reads `GET <endpoint>/__proctor/sent`; a 404 isn't retried and an answer over 15 MiB is ERROR. Binding `endpoint`, `ca_bundle`; no policy. `proctor-sim-ses [--addr 127.0.0.1:18193] [--identity SENDER]` answers SESv2 `POST /v2/email/outbound-emails` and `/__proctor/sent`, and keeps the newest 10,000 emails, each with at most 50 recipients and a 40 MiB raw message.
+`proctor-sim-ses` stands in for Amazon SES: the application sends its email to the sim, and the ses driver reads what the sim got. Every scenario shares the sim's log, so a scenario marks where it starts and reads after the mark:
+
+```yaml
+- id: mark
+  do: mail.sent
+  expect: { present: [$.last_seq] }
+  save: { mark: $.last_seq }
+- id: signup
+  do: app.request
+  with: { method: POST, path: /signup, body: { email: "user-${run.id}@example.com" } }
+  expect: { equal: { $.status: 201 }, present: [$.body.id] }
+- id: welcome
+  do: mail.sent
+  with: { to: "user-${run.id}@example.com", after: "${mark}" }
+  expect:
+    equal: { $.count: 1, "$.emails[0].from": noreply@example.com, "$.emails[0].subject": Welcome }
+```
+
+- `ses.sent` takes `to` (matched against to, cc and bcc), `from`, both one address compared ignoring case, and `after` (a number, or a saved `"${mark}"`), all optional. Its fact has `count` (the emails), `emails` (oldest first), `last_seq`, `overflow` and `overflow_reason`. An email has `seq`, `message_id`, `from`, `to`, `cc`, `bcc`, `reply_to`, `subject`, `text`, `html` and `sent_at`: for `Simple` content the request's fields, and for `Raw` content the first plain and HTML parts that aren't attachments, decoded to UTF-8 with lines ending in `\n`, and the recipients from the message's headers when `Destination` names none.
+- `overflow` is true when emails in scope were dropped from the sim's log, or when more than 100 (12 MiB) are in scope; then every claim on `$.emails` or `$.count` but `any` and `present` fails, naming the reason, so a `none` or a count can't pass over mail the read didn't get (feature `ses.after`). TIME-14 applies to the read (see [Streams](apis.md#streams)).
+- After every sample of `ses.sent`, Proctor looks for every credential and secret it knows in each email's `subject`, `text` and `html`. A hit FAILs the step at once with reason `secret_sent_to_fake`, without sampling again, since every recipient of the mail would get it, and an email is searched in the first scenario that reads it, as for [telemetry](telemetry.md) (feature `ses.secret_scan`); headers and attachments of a `Raw` message aren't in the fact and aren't searched.
+- `ses.sent` is a verification step, refused in setup (FIX-03); its target is `sent`, so it counts as the state check of a step on the application only through a relation: `{ act: { driver: app, target: /signup }, shows: [{ driver: mail, target: sent }] }`. References such as `${run.id}` and saved values may stand in `to`, `from` and `after`; `${fill(...)}` and `${secret...}` are refused (HTTP-02), and so are `after` as text that isn't one whole reference, or `${run.id}` (EXE-01).
+- Binding: `endpoint`, the sim's address as `http://`; no key may end in `_env`, and there is no policy. The driver is ready when `GET <endpoint>/__proctor/routes` answers as `proctor-sim-ses` (feature `sim_ses.routes`); an endpoint that answers as another sim, with 404, or not with HTTP isn't retried, and an answer over 15 MiB is ERROR.
+- `proctor-sim-ses [--addr 127.0.0.1:18193] [--identity SENDER]` serves plain HTTP: SESv2 `POST /v2/email/outbound-emails`, `GET /__proctor/routes` (`sim`, `version`, `identities` and `forwarded`) and `GET /__proctor/sent` (`to`, `from`, `after`). `--identity`, repeatable or comma-separated, is a verified domain or address, and a sender outside them is refused with `MessageRejected`, as SES refuses an unverified one; without it every sender is accepted. A request names at most 50 recipients and a raw message is at most 40 MiB; `Template` content is refused, since the sim renders no templates. The log keeps the newest 10,000 emails and 128 MiB of requests, and logs a line when it drops the oldest; a read answers at most 100 emails (12 MiB).
 
 ## lambda
 

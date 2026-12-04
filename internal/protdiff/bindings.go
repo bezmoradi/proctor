@@ -22,6 +22,7 @@ const (
 	officialWSStub   = "wsstub"
 	officialOIDCStub = "oidcstub"
 	officialGRPCStub = "grpcstub"
+	officialSES      = "ses"
 	bindingDrivers   = "drivers"
 	bindingIDs       = "identities"
 	bindingSecrets   = "secrets"
@@ -213,7 +214,7 @@ func fakeDriver(bc, hc *model.Config, name string) bool {
 			continue
 		}
 		switch c.Drivers[name].Official {
-		case officialStub, officialWSStub, officialOIDCStub, model.OfficialMailStub, officialGRPCStub:
+		case officialStub, officialWSStub, officialOIDCStub, model.OfficialMailStub, officialGRPCStub, officialSES:
 			return true
 		}
 	}

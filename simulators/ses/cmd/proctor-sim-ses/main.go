@@ -45,7 +45,7 @@ func main() {
 		os.Exit(1)
 	}
 	srv := &http.Server{
-		Handler:           ses.New(identities, logger),
+		Handler:           ses.New(Version, identities, logger),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		WriteTimeout:      60 * time.Second,
@@ -58,7 +58,7 @@ func main() {
 		defer cancel()
 		_ = srv.Shutdown(shut)
 	}()
-	logger.Printf("version %s listening on http://%s (verified identities: %s)", Version, ln.Addr(), describe(identities))
+	logger.Printf("version %s listening on http://%s (verified identities: %s); keeps the newest %d emails and %d MiB, and a read reports overflow when it reaches past them", Version, ln.Addr(), describe(identities), ses.MaxKept, ses.MaxKeptBytes>>20)
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
