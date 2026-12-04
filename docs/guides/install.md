@@ -85,34 +85,10 @@ It installs nothing unless every check passes:
 | `version` | `latest` | `latest`, the newest published release that isn't a prerelease, or a release's version without the `v`, such as `0.7.0`. A prerelease isn't accepted. |
 | `sha256` | none | The SHA-256 of the archive for the runner's platform, from the release's `SHA256SUMS`. Needs `version` to name the release. |
 | `install-dir` | a new folder under `RUNNER_TEMP` | A folder that doesn't exist yet or is empty, so no other program sits beside the drivers; a relative path is from the workspace. Keep it outside the checkout. |
-| `resolve-only` | `false` | `true` only finds the release and sets `version` and `tag`: nothing is downloaded, and `sha256` and `install-dir` are refused. |
 
-Its outputs are `version` (`0.7.0`), `tag` (`v0.7.0`) and `bin`, the folder, empty with `resolve-only`. It needs `bash`, `gh`, `curl` and `tar`, which GitHub-hosted runners have, and uses only the job's token, which needs no permissions, since the release and its attestations are public.
+Its outputs are `version` (`0.7.0`), `tag` (`v0.7.0`) and `bin`, the folder. It needs `bash`, `gh`, `curl` and `tar`, which GitHub-hosted runners have, and uses only the job's token, which needs no permissions, since the release and its attestations are public.
 
-For a required check, pin `version` and `sha256`, as the [reference workflows](../../examples/github/README.md) do: a new release then can't change the verdict on an unchanged commit, the upgrade is a reviewed change, and the pin still holds if a tag were ever moved. To follow the latest release instead, find it in one job and pass its version to the others, so every job of the run uses the same release:
-
-```yaml
-jobs:
-  release:
-    runs-on: ubuntu-24.04
-    permissions: {}
-    outputs:
-      version: ${{ steps.latest.outputs.version }}
-    steps:
-      - id: latest
-        uses: bezmoradi/proctor/actions/setup-proctor@<commit>
-        with:
-          resolve-only: true
-  check:
-    needs: release
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    steps:
-      - uses: bezmoradi/proctor/actions/setup-proctor@<commit>
-        with:
-          version: ${{ needs.release.outputs.version }}
-```
+For a required check, pin `version` and `sha256`, as the [reference workflows](../../examples/github/README.md) do: a new release then can't change the verdict on an unchanged commit, the upgrade is a reviewed change, and the pin still holds if a tag were ever moved. With `latest`, each job asks for the newest release when it starts, so a release published during a run can give its jobs different versions.
 
 Elsewhere, download and check an archive as [Other ways to install](#other-ways-to-install) shows.
 
