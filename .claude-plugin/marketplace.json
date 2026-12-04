@@ -8,7 +8,7 @@
   "plugins": [
     {
       "name": "proctor",
-      "source": "./plugin",
+      "source": "./claude-plugin",
       "description": "Teaches coding agents Proctor and warns of a weakened specification before it is pushed"
     }
   ]

@@ -43,10 +43,10 @@ The hook prints the same warning once per session: it keeps a checksum of what i
 
 ## A Git pre-push hook
 
-`plugin/hooks/git-pre-push.sh` in Proctor's repository is a Git `pre-push` hook. Copy it from a checkout of Proctor into the repository's hooks folder, which `git rev-parse --git-path hooks` names, `core.hooksPath` included:
+`claude-plugin/hooks/git-pre-push.sh` in Proctor's repository is a Git `pre-push` hook. Copy it from a checkout of Proctor into the repository's hooks folder, which `git rev-parse --git-path hooks` names, `core.hooksPath` included:
 
 ```sh
-cp /path/to/proctor/plugin/hooks/git-pre-push.sh "$(git rev-parse --git-path hooks)/pre-push"
+cp /path/to/proctor/claude-plugin/hooks/git-pre-push.sh "$(git rev-parse --git-path hooks)/pre-push"
 chmod +x "$(git rev-parse --git-path hooks)/pre-push"
 ```
 
@@ -68,7 +68,7 @@ prints one line for each scenario that didn't pass, with its first failing or er
 
 ## The skill
 
-`plugin/skills/working-with-proctor/SKILL.md` teaches a coding agent to adopt Proctor in a repository, write specifications that pass its integrity checks, run `validate`, `run`, `diff` and `mutate`, read failures, and never weaken a specification to make a run pass. Its reference files, in `references/` beside it, pick the driver for each technology and the fake for each upstream service and set up the environment. They hold no reference of their own: they point to these pages, with links relative to the repository, and tell an agent working from an installed copy, which holds only `plugin/`, to read the pages at the release tag of the `proctor` it runs. Claude Code loads it when a task matches it, or with `/proctor:working-with-proctor`; another agent can read the file as instructions.
+`claude-plugin/skills/working-with-proctor/SKILL.md` teaches a coding agent to adopt Proctor in a repository, write specifications that pass its integrity checks, run `validate`, `run`, `diff` and `mutate`, read failures, and never weaken a specification to make a run pass. Its reference files, in `references/` beside it, pick the driver for each technology and the fake for each upstream service and set up the environment. They hold no reference of their own: they point to these pages, with links relative to the repository, and tell an agent working from an installed copy, which holds only `claude-plugin/`, to read the pages at the release tag of the `proctor` it runs. Claude Code loads it when a task matches it, or with `/proctor:working-with-proctor`; another agent can read the file as instructions.
 
 ## When a weakening is meant
 
