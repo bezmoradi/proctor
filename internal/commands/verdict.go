@@ -149,7 +149,7 @@ func reportVerdict(o verdictOptions, stdout, stderr io.Writer) int {
 				return refuse("--needs: the job %s has no result", name)
 			}
 			if *r != "success" {
-				v.fail("the job %s didn't succeed: its result is %s", name, *r)
+				v.fail("the job %s didn't succeed: its result is %s; fix that job first", name, *r)
 			}
 		}
 	}
@@ -196,20 +196,20 @@ func readVerdictReport(path string, v *verdictCheck) (map[string]any, int) {
 	data, err := readRegularFile(path, maxReportBytes)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		v.fail("there is no report at %s: the run left none, so nothing shows it passed", path)
+		v.fail("there is no report at %s: the run left none, so nothing shows it passed; check that the run step gave --report this path and ran", path)
 		return nil, exitInvalid
 	case err != nil:
-		v.fail("the report can't be read: %v", err)
+		v.fail("the report can't be read: %v; give the verdict the JSON report the run wrote with --report", err)
 		return nil, exitInvalid
 	}
 	var value any
 	if err := decodeOne(data, &value); err != nil {
-		v.fail("the report isn't one JSON object: %v", err)
+		v.fail("the report isn't one JSON object: %v; give the verdict the JSON report the run wrote with --report", err)
 		return nil, exitInvalid
 	}
 	doc, ok := value.(map[string]any)
 	if !ok {
-		v.fail("the report isn't one JSON object: it is %s", jsonKind(value))
+		v.fail("the report isn't one JSON object: it is %s; give the verdict the JSON report the run wrote with --report", jsonKind(value))
 		return nil, exitInvalid
 	}
 	return doc, exitOK
@@ -229,36 +229,36 @@ func checkVerdict(o verdictOptions, doc map[string]any, v *verdictCheck) {
 	mode, _ := str(doc, "mode")
 	switch {
 	case mode == rehearsalMode:
-		v.fail("the report is a rehearsal (mode: rehearsal), which is never authoritative")
+		v.fail("the report is a rehearsal (mode: rehearsal), which is never authoritative; run without --rehearse")
 	case mode != o.mode:
-		v.fail("the report's mode is %q, not %s", mode, o.mode)
+		v.fail("the report's mode is %q, not %s; run in mode %s", mode, o.mode, o.mode)
 	}
 	result, _ := str(doc, "result")
 	if result != "passed" {
-		v.fail("the run's result is %q, not passed", result)
+		v.fail("the run's result is %q, not passed; fix what failed, as docs/guides/failures.md describes, and run again", result)
 	}
 	if ec, ok := doc["exit_code"].(float64); !ok || ec != 0 {
-		v.fail("the run's exit_code is %v, not 0", doc["exit_code"])
+		v.fail("the run's exit_code is %v, not 0; fix what failed, as docs/guides/failures.md describes, and run again", doc["exit_code"])
 	}
 	if a, present := doc["aborted"]; present && a != false {
-		v.fail("the run was aborted (aborted: %v)", a)
+		v.fail("the run was aborted (aborted: %v); run again and let it finish", a)
 	}
 	if _, present := doc["selection"]; present {
-		v.fail("the run is partial: it ran a selection of the scenarios (--only or --rerun-failed), not all of them")
+		v.fail("the run is partial: it ran a selection of the scenarios (--only or --rerun-failed), not all of them; run every scenario")
 	}
 	for _, key := range []string{"violations", "errors"} {
 		if list, ok := doc[key].([]any); ok && len(list) > 0 {
-			v.fail("the report has %s in %s", countOf(len(list), strings.TrimSuffix(key, "s")), key)
+			v.fail("the report has %s in %s; fix each, as the run's output says, and run again", countOf(len(list), strings.TrimSuffix(key, "s")), key)
 		} else if !ok && doc[key] != nil {
-			v.fail("the report's %s isn't a list", key)
+			v.fail("the report's %s isn't a list; give the verdict the JSON report the run wrote with --report", key)
 		}
 	}
 	scenarios, ok := doc["scenarios"].([]any)
 	switch {
 	case !ok:
-		v.fail("the report has no scenarios list")
+		v.fail("the report has no scenarios list; give the verdict the JSON report the run wrote with --report")
 	case len(scenarios) == 0:
-		v.fail("the report has no scenarios, so it shows nothing passed")
+		v.fail("the report has no scenarios, so it shows nothing passed; check that the manifest lists the specifications and the run selected them")
 	default:
 		var notPass []string
 		for _, s := range scenarios {
@@ -274,20 +274,20 @@ func checkVerdict(o verdictOptions, doc map[string]any, v *verdictCheck) {
 			notPass = append(notPass, fmt.Sprintf("%s %s", id, r))
 		}
 		if len(notPass) > 0 {
-			v.fail("%s didn't pass: %s", countOf(len(notPass), "scenario"), strings.Join(firstN(notPass, 10), ", "))
+			v.fail("%s didn't pass: %s; fix what failed, as docs/guides/failures.md describes, and run again", countOf(len(notPass), "scenario"), strings.Join(firstN(notPass, 10), ", "))
 		}
 	}
 	checkProofs(o.proofs, doc, v)
 	summary := obj(doc, "summary")
 	if n, ok := summary["scenarios"].(float64); ok && scenarios != nil && int(n) != len(scenarios) {
-		v.fail("the summary counts %v scenarios, but the report lists %d", n, len(scenarios))
+		v.fail("the summary counts %v scenarios, but the report lists %d; give the verdict the JSON report the run wrote with --report", n, len(scenarios))
 	}
 	if list, ok := summary["integrity_violations"].([]any); ok && len(list) > 0 {
-		v.fail("the summary lists %s", countOf(len(list), "integrity violation"))
+		v.fail("the summary lists %s; fix each, as the run's output says, and run again", countOf(len(list), "integrity violation"))
 	}
 	prov := obj(doc, "provenance")
 	if prov == nil {
-		v.fail("the report has no provenance")
+		v.fail("the report has no provenance; give the verdict the JSON report the run wrote with --report")
 		return
 	}
 	if o.mode == authoritativeMode && mode == authoritativeMode {
@@ -297,18 +297,18 @@ func checkVerdict(o verdictOptions, doc map[string]any, v *verdictCheck) {
 		commit, _ := str(prov, "commit")
 		switch {
 		case commit == "":
-			v.fail("the report names no tested commit (provenance.commit), so it can't be tied to %s", o.commit)
+			v.fail("the report names no tested commit (provenance.commit), so it can't be tied to %s; run on a commit, in a Git checkout", o.commit)
 		case commit != o.commit:
-			v.fail("the report tested commit %s, not %s", commit, o.commit)
+			v.fail("the report tested commit %s, not %s; give the verdict the report of the run on that commit", commit, o.commit)
 		}
 		if d, ok := prov["worktree_dirty"].(bool); !ok || d {
-			v.fail("the working tree had uncommitted changes or untracked files when the run started (provenance.worktree_dirty isn't false), so the report isn't for commit %s alone", o.commit)
+			v.fail("the working tree had uncommitted changes or untracked files when the run started (provenance.worktree_dirty isn't false), so the report isn't for commit %s alone; run from a clean checkout of it", o.commit)
 		}
 	}
 	if o.set("proctor-version") {
 		want := strings.TrimPrefix(o.version, "v")
 		if got, _ := str(prov, "proctor_version"); got != want {
-			v.fail("the report was written by Proctor %q, not %s", got, want)
+			v.fail("the report was written by Proctor %q, not %s; run with Proctor %s", got, want, want)
 		}
 	}
 }
@@ -337,9 +337,9 @@ func checkProofs(names []string, doc map[string]any, v *verdictCheck) {
 		}
 		switch {
 		case seen == 0:
-			v.fail("no driver reports the proof %s, so nothing shows it held", name)
+			v.fail("no driver reports the proof %s, so nothing shows it held; run with the setup that gives it, such as proctor-sandbox from the same release for sandbox", name)
 		case len(bad) > 0:
-			v.fail("the proof %s isn't proven (%s)", name, strings.Join(bad, ", "))
+			v.fail("the proof %s isn't proven (%s); run with the setup that gives it, such as proctor-sandbox from the same release for sandbox", name, strings.Join(bad, ", "))
 		}
 	}
 }
@@ -350,28 +350,28 @@ func checkAuthoritativeVerdict(o verdictOptions, doc, prov map[string]any, v *ve
 	attempt, _ := str(prov, "ci_run_attempt")
 	ident := obj(obj(doc, "trust"), "workflow_identity")
 	if ident == nil {
-		v.fail("the report has no verified workflow identity (trust.workflow_identity), so the job's OIDC token didn't vouch for it (MODE-03)")
+		v.fail("the report has no verified workflow identity (trust.workflow_identity), so the job's OIDC token didn't vouch for it; give the run's job permissions: id-token: write (MODE-03)")
 	} else {
 		if sha, _ := str(ident, "sha"); sha != tested {
-			v.fail("the workflow identity is for commit %q, but the report's tested commit is %q", sha, tested)
+			v.fail("the workflow identity is for commit %q, but the report's tested commit is %q; run on the commit the workflow ran for, GITHUB_SHA", sha, tested)
 		}
 		id, _ := str(ident, "run_id")
 		at, _ := str(ident, "run_attempt")
 		if id != runID || at != attempt {
-			v.fail("the workflow identity is for run %q attempt %q, but the report's provenance says run %q attempt %q", id, at, runID, attempt)
+			v.fail("the workflow identity is for run %q attempt %q, but the report's provenance says run %q attempt %q; leave GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT as GitHub sets them", id, at, runID, attempt)
 		}
 	}
 	if o.commit != "" && tested != o.commit {
-		v.fail("the report tested commit %q, not %s", tested, o.commit)
+		v.fail("the report tested commit %q, not %s; give the verdict the report of the run on that commit", tested, o.commit)
 	}
 	if o.runID != "" && (runID != o.runID || attempt != o.runAttempt) {
-		v.fail("the report comes from run %q attempt %q, not run %s attempt %s", runID, attempt, o.runID, o.runAttempt)
+		v.fail("the report comes from run %q attempt %q, not run %s attempt %s; give the verdict the report of this run and attempt", runID, attempt, o.runID, o.runAttempt)
 	}
 	checkEarlierAttempts(doc, attempt, v)
 	if o.set("protected-changes") {
 		n, ok := obj(doc, "summary")["protected_changes"].(float64)
 		if !ok || n != float64(o.protected) {
-			v.fail("the report counts %v protected changes (summary.protected_changes), not the %d the trusted job found between the commits", obj(doc, "summary")["protected_changes"], o.protected)
+			v.fail("the report counts %v protected changes (summary.protected_changes), not the %d the trusted job found between the commits; give the verdict the report of the run on the same base and tested commit", obj(doc, "summary")["protected_changes"], o.protected)
 		}
 	}
 }

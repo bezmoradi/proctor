@@ -41,7 +41,7 @@ func secretArgProblems(do string, with any, allowed []string, repository bool, s
 		for i, a := range allowed {
 			shown[i] = "with" + strings.TrimPrefix(a, "$")
 		}
-		return fmt.Sprintf("%s takes a secret only in %s", do, strings.Join(shown, ", "))
+		return fmt.Sprintf("%s takes a secret only in %s, so move it there", do, strings.Join(shown, ", "))
 	}
 	covered := func(at string) bool {
 		for _, a := range allowed {
@@ -57,7 +57,7 @@ func secretArgProblems(do string, with any, allowed []string, repository bool, s
 			switch {
 			case !expr.IsSecret(n):
 			case key:
-				refuse(at, n, "a key of with can't hold a secret, since keys are shown as written")
+				refuse(at, n, "a key of with can't hold a secret, since keys are shown as written; put it in a value")
 			case !covered(at):
 				refuse(at, n, where())
 			}

@@ -360,7 +360,7 @@ func screenshotsFolder(flag, repoDir string) (string, error) {
 	}
 	target := filepath.Join(realParent, filepath.Base(abs))
 	if insideRepo(parent, target, root) {
-		return "", fmt.Errorf("%s %s is inside the repository (%s); screenshots aren't redacted, so they are written outside it, where they can't be committed by mistake (%s)", what, target, root, screenshotsRule)
+		return "", fmt.Errorf("%s %s is inside the repository (%s); screenshots aren't redacted, so they are written outside it, where they can't be committed by mistake: give a folder outside it (%s)", what, target, root, screenshotsRule)
 	}
 	if err := os.Mkdir(target, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 		return "", fmt.Errorf("%s %s: %v", what, target, err)
@@ -372,7 +372,7 @@ func screenshotsFolder(flag, repoDir string) (string, error) {
 	case fi.Mode()&fs.ModeSymlink != 0:
 		return "", fmt.Errorf("%s %s is a symbolic link; give a real folder (%s)", what, target, screenshotsRule)
 	case !fi.IsDir():
-		return "", fmt.Errorf("%s %s isn't a folder (%s)", what, target, screenshotsRule)
+		return "", fmt.Errorf("%s %s isn't a folder; give a folder (%s)", what, target, screenshotsRule)
 	case !ownedByMe(fi):
 		return "", fmt.Errorf("%s %s belongs to another user; give a folder of your own (%s)", what, target, screenshotsRule)
 	case fi.Mode().Perm()&0o077 != 0:

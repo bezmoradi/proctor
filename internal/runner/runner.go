@@ -735,7 +735,7 @@ func (r *Runner) loadCredentials(probs *problems) {
 		case !ok:
 			bad("binding: identity %q has no value %q, which a step uses as ${%s.%s}; add it under the identity's values (AUTH-03)", ref[0], ref[1], ref[0], ref[1])
 		case strings.TrimSpace(v) == "":
-			bad("binding: identity %q: value %q, which a step uses as ${%s.%s}, is empty (AUTH-03)", ref[0], ref[1], ref[0], ref[1])
+			bad("binding: identity %q: value %q, which a step uses as ${%s.%s}, is empty; give it a value (AUTH-03)", ref[0], ref[1], ref[0], ref[1])
 		}
 	}
 	owner := map[string]string{}
@@ -743,9 +743,9 @@ func (r *Runner) loadCredentials(probs *problems) {
 		tok, ok := lookup(env)
 		switch {
 		case !ok || tok == "":
-			bad("%s: environment variable %s is not set", who, env)
+			bad("%s: environment variable %s is not set; set it to the credential, on one line (AUTH-03)", who, env)
 		case strings.ContainsAny(tok, "\r\n"):
-			bad("%s: the value in %s contains a line break", who, env)
+			bad("%s: the value in %s contains a line break; set it to the credential, on one line (AUTH-03)", who, env)
 		case owner[prefix+tok] != "":
 			bad("%s and %s send the same credential; each identity and credential variant needs its own (AUTH-03)", owner[prefix+tok], who)
 		default:
@@ -774,7 +774,7 @@ func (r *Runner) loadCredentials(probs *problems) {
 				case !ok:
 					bad("binding: identity %q has no value %s, which identity_check compares with the user ID that %s answers (AUTH-04); add it under the identity's values", name, model.IdentityCheckValue, ic.Path)
 				case strings.TrimSpace(v) == "":
-					bad("binding: identity %q: value %s, which identity_check compares with the user ID that %s answers, is empty (AUTH-04)", name, model.IdentityCheckValue, ic.Path)
+					bad("binding: identity %q: value %s, which identity_check compares with the user ID that %s answers, is empty; give it the ID of the user whose token the identity sends (AUTH-04)", name, model.IdentityCheckValue, ic.Path)
 				}
 			}
 			if bi.TokenEnv == "" {
@@ -1206,7 +1206,7 @@ func (o *Outcome) checkStarted(specs []SpecFile) {
 				continue
 			}
 			o.add(f.Path, sc, notRunScenario(f.Path, sc, ReasonNotStarted))
-			o.Violations = append(o.Violations, fmt.Sprintf("INT-03: %s: %s has no result: it never started, so it is NOT_RUN with reason %s", f.Path, what, ReasonNotStarted))
+			o.Violations = append(o.Violations, fmt.Sprintf("INT-03: %s: %s has no result: it never started, so it is NOT_RUN with reason %s; this is a bug in Proctor, so report it with the run's report", f.Path, what, ReasonNotStarted))
 		}
 	}
 }

@@ -36,7 +36,7 @@ func bindingHeaderProblem(name string) string {
 	case "user-agent":
 		return "set user_agent instead (HTTP-04)"
 	case "authorization", "proxy-authorization", "cookie":
-		return "credentials come from identities and cookies from a step's cookie jar (AUTH-02)"
+		return "credentials come from identities and cookies from a step's cookie jar, so remove it from the binding (AUTH-02)"
 	case "content-length", "transfer-encoding", "connection":
 		return "the HTTP client sets it, so remove it (EXE-01)"
 	case traceHeader:

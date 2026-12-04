@@ -82,7 +82,7 @@ func (r *Repo) ResolveCommit(rev string) (string, error) {
 	}
 	out, err := r.git(nil, "rev-parse", "--verify", "--quiet", "--end-of-options", rev+"^{commit}")
 	if err != nil {
-		return "", fmt.Errorf("commit %q is not available in this repository (a shallow clone may be missing it): %w", rev, err)
+		return "", fmt.Errorf("commit %q is not available in this repository (a shallow clone may be missing it: fetch it, or check out with fetch-depth: 0): %w", rev, err)
 	}
 	oid := strings.TrimSpace(string(out))
 	if !oidPattern.MatchString(oid) {

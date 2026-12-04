@@ -408,7 +408,7 @@ scenarios:
           equal:
             $.exit_code: 3
           matches:
-            $.stdout_text: "(?s).*Specifications:  0   Scenarios: 0 .*\nINVALID   INT-22  proctor/environments/selfcheck/validation-requires/newer\\.yaml: this Proctor is [^\n]*, and proctor/environments/selfcheck/validation-requires/newer\\.yaml requires >=999\\.0\\.0; install a release that meets it\nINVALID   INT-22  proctor/environments/selfcheck/validation-requires/newer\\.yaml: requires\\.features lists \"cli\" twice\n\nRESULT: INVALID .*"
+            $.stdout_text: "(?s).*Specifications:  0   Scenarios: 0 .*\nINVALID   INT-22  proctor/environments/selfcheck/validation-requires/newer\\.yaml: this Proctor is [^\n]*, and proctor/environments/selfcheck/validation-requires/newer\\.yaml requires >=999\\.0\\.0; install a release that meets it\nINVALID   INT-22  proctor/environments/selfcheck/validation-requires/newer\\.yaml: requires\\.features lists \"cli\" twice; list it once\n\nRESULT: INVALID .*"
       - id: form
         do: cli.run
         with: { command: validation-requires-form }
@@ -612,7 +612,7 @@ scenarios:
             $.exit_code: 3
             $.stdout_text: ""
           contains:
-            $.stderr_text: "--instances 3 is more than environment.instances.max (2) in proctor/environments/selfcheck/validation-run/proctor.yaml (ENV-02)"
+            $.stderr_text: "--instances 3 is more than environment.instances.max (2) in proctor/environments/selfcheck/validation-run/proctor.yaml; give at most 2, or raise instances.max once the environment can run more (ENV-02)"
       - id: binding
         do: cli.run
         with: { command: validation-run-instances-binding }
@@ -759,7 +759,7 @@ scenarios:
             $.stdout_json.report.findings[0].path: "proctor/environments/selfcheck/validation-incomplete/specs/broken.yaml"
             $.stdout_json.report.findings[1].rule: "INT-02"
           contains:
-            $.stdout_json.report.findings[0].message: "mapping values are not allowed in this context; until every listed specification is read whole, the checks that need the whole set are skipped"
+            $.stdout_json.report.findings[0].message: "mapping values are not allowed in this context; correct the YAML on that line, such as its indentation, a missing colon or an unclosed quote or bracket; until every listed specification is read whole, the checks that need the whole set are skipped"
           length:
             $.stdout_json.report.findings: 2
 
@@ -842,8 +842,8 @@ scenarios:
             $.exit_code: 3
             $.stdout_json.result: "invalid"
             $.stdout_json.report.findings[0].rule: "AUTH-08"
-            $.stdout_json.report.findings[0].message: "invariants[0] (health): identity \"signed_in\" is minted, and an invariant runs outside every scenario, where no step has saved its credential"
-            $.stdout_json.report.findings[1].message: "identity \"odd\" is minted, which needs type bearer: the credential a step saves for it is sent as a bearer token"
+            $.stdout_json.report.findings[0].message: "invariants[0] (health): identity \"signed_in\" is minted, and an invariant runs outside every scenario, where no step has saved its credential; save it in a fixture step, which every invariant can use, or use an identity whose credential comes from the binding"
+            $.stdout_json.report.findings[1].message: "identity \"odd\" is minted, which needs type bearer: the credential a step saves for it is sent as a bearer token; give it type: bearer"
             $.stdout_json.report.findings[2].rule: "AUTH-06"
             $.stdout_json.report.findings[3].message: "scenario VM-001 steps[0] (too-early): identity \"signed_in\" is minted, but no earlier step of this scenario saves its credential; give the step that obtains it a save with secret: true and credential_for: signed_in, since a minted credential lasts only for the scenario or table row whose step saved it"
             $.stdout_json.report.findings[4].message: "scenario VM-001 steps[1] (sign-in): save plain: identity \"alice\" isn't minted, so its credential comes from the binding; declare it with minted: true in proctor.yaml to take its credential from this save"

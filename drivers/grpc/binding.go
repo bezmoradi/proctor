@@ -155,7 +155,7 @@ func hostNameProblem(host string) string {
 func metadataKeyProblem(key string) (rule, why string) {
 	switch {
 	case key == "authorization", key == "proxy-authorization", key == "cookie":
-		return "AUTH-02", "credentials come from identities, never from specifications or the binding"
+		return "AUTH-02", "credentials come from identities, never from specifications or the binding: remove it, and send the credential through the step's identity"
 	case key == "user-agent":
 		return ArgRule, "set user_agent in the binding"
 	case strings.HasPrefix(key, "grpc-"):

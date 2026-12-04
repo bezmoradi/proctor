@@ -198,10 +198,10 @@ func (o *Outcome) checkCoverage(want []SpecFile, placed map[string]bool, parts [
 	}
 	sort.Strings(twice)
 	if len(missing) > 0 {
-		o.Violations = append(o.Violations, fmt.Sprintf("%s: the instances' shares left out %d selected scenario(s), so the run checked less than one run would: %s", CoverageRule, len(missing), strings.Join(missing, ", ")))
+		o.Violations = append(o.Violations, fmt.Sprintf("%s: the instances' shares left out %d selected scenario(s), so the run checked less than one run would: %s; this is a bug in Proctor, so report it with the run's report", CoverageRule, len(missing), strings.Join(missing, ", ")))
 	}
 	if len(twice) > 0 {
-		o.Violations = append(o.Violations, fmt.Sprintf("%s: the instances ran %d scenario(s) more often than the selection asks: %s", CoverageRule, len(twice), strings.Join(twice, ", ")))
+		o.Violations = append(o.Violations, fmt.Sprintf("%s: the instances ran %d scenario(s) more often than the selection asks: %s; this is a bug in Proctor, so report it with the run's report", CoverageRule, len(twice), strings.Join(twice, ", ")))
 	}
 }
 

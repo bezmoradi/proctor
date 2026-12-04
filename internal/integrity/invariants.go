@@ -33,13 +33,13 @@ func (r *Report) validateInvariants(c *model.Config) {
 			r.add(Invalid, invariantRule, p, "%s: do %q must be <driver>.<operation>", where, st.Do)
 		default:
 			if _, configured := c.Drivers[driver]; !configured {
-				r.add(Invalid, "INT-12", p, "%s: do names driver %q, which proctor.yaml doesn't configure", where, driver)
+				r.add(Invalid, "INT-12", p, "%s: do names driver %q, which proctor.yaml doesn't configure; add it under drivers, or name a configured one", where, driver)
 			}
 		}
 		if id, declared := c.Identities[st.Identity]; st.Identity != "" && !declared {
-			r.add(Invalid, "INT-12", p, "%s: identity %q is not declared in proctor.yaml", where, st.Identity)
+			r.add(Invalid, "INT-12", p, "%s: identity %q is not declared in proctor.yaml; declare it under identities, or name a declared one", where, st.Identity)
 		} else if id.Minted && !c.FixtureFed(st.Identity) {
-			r.add(Invalid, mintedRule, p, "%s: identity %q is minted, and an invariant runs outside every scenario, where no step has saved its credential", where, st.Identity)
+			r.add(Invalid, mintedRule, p, "%s: identity %q is minted, and an invariant runs outside every scenario, where no step has saved its credential; save it in a fixture step, which every invariant can use, or use an identity whose credential comes from the binding", where, st.Identity)
 		}
 		if st.Expect.Count() == 0 {
 			r.add(Invalid, invariantRule, p, "%s: an invariant must state at least one expectation, the state that must hold after every scenario", where)

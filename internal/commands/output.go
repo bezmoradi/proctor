@@ -400,7 +400,7 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 		if ic.Message != "" && len(ic.Identities) == 0 {
 			fmt.Fprintf(w, "INVALID  identity check: %s\n", safe(ic.Message))
 		}
-		fmt.Fprintln(w, "No scenario was run (AUTH-04).")
+		fmt.Fprintln(w, "No scenario was run (AUTH-04): fix each identity check line above, then run again.")
 	}
 	writeDirtyStart(w, out)
 	writeFixtures(w, out)

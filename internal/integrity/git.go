@@ -78,7 +78,7 @@ func CheckCommit(repo *gitrepo.Repo, commit, configPath string) *Report {
 	src, err := NewCommitSource(repo, commit)
 	if err != nil {
 		r := &Report{ConfigPath: configPath, Hashes: map[string]string{}}
-		r.add(Violation, "INT-08", "", "%v", err)
+		r.add(Violation, "INT-08", "", "%v; check that this clone has the commit, and fetch it if not", err)
 		return r
 	}
 	oid, tree := src.oid, src.tree
@@ -96,7 +96,7 @@ func CheckCommit(repo *gitrepo.Repo, commit, configPath string) *Report {
 	for _, d := range protectedDirs(r.ProtectedRoot, extra) {
 		if e, ok := tree[d]; ok && !reported[d] {
 			reported[d] = true
-			r.add(Violation, "INT-13", d, "should be a directory holding protected inputs, but is a %s (mode %s)", kindOf(e), e.Mode)
+			r.add(Violation, "INT-13", d, "should be a directory holding protected inputs, but is a %s (mode %s); make it a real folder holding the files themselves", kindOf(e), e.Mode)
 		}
 	}
 
@@ -109,17 +109,17 @@ func CheckCommit(repo *gitrepo.Repo, commit, configPath string) *Report {
 		}
 		protectedPaths = append(protectedPaths, p)
 		if !e.Regular() {
-			r.add(Violation, "INT-13", p, "protected input is a %s (mode %s); only regular files are allowed", kindOf(e), e.Mode)
+			r.add(Violation, "INT-13", p, "protected input is a %s (mode %s); only regular files are allowed, so commit the file itself there", kindOf(e), e.Mode)
 			continue
 		}
 		regular = append(regular, p)
 		data, err := repo.Blob(e.OID)
 		if err != nil {
-			r.add(Violation, "INT-07", p, "cannot read blob: %v", err)
+			r.add(Violation, "INT-07", p, "cannot read blob: %v; check that the clone is whole, and fetch the commit again if not", err)
 			continue
 		}
 		if bytes.HasPrefix(data, []byte("version https://git-lfs.github.com/spec/")) {
-			r.add(Violation, "INT-13", p, "protected input is a Git LFS pointer")
+			r.add(Violation, "INT-13", p, "protected input is a Git LFS pointer; commit the file itself, outside Git LFS")
 		}
 		if !Protected(p, r.ProtectedRoot, nil) {
 			if r.ProtectedPathHashes == nil {
@@ -156,12 +156,12 @@ func (r *Report) CheckAttributes(repo *gitrepo.Repo, commit string, paths []stri
 	}
 	attrs, err := repo.Attributes(commit, protected)
 	if err != nil {
-		r.add(Violation, "INT-14", "", "cannot evaluate Git attributes: %v", err)
+		r.add(Violation, "INT-14", "", "cannot evaluate Git attributes: %v; check that git runs and can read this repository", err)
 	}
 	for _, p := range protected {
 		for _, a := range sortedKeys(attrs[p]) {
 			if forbiddenAttr(a) {
-				r.add(Violation, "INT-14", p, "Git attribute %q is %s on a protected path", a, attrs[p][a])
+				r.add(Violation, "INT-14", p, "Git attribute %q is %s on a protected path; remove it from the .gitattributes line that matches this path, so its diff shows in review", a, attrs[p][a])
 			}
 		}
 	}
@@ -200,7 +200,7 @@ func (r *Report) CheckUnlisted(paths []string, err error) {
 		return
 	}
 	if err != nil {
-		r.add(Violation, "INT-05", r.ProtectedRoot, "cannot list the files under %s/ to look for specifications the manifest doesn't list: %v", r.ProtectedRoot, err)
+		r.add(Violation, "INT-05", r.ProtectedRoot, "cannot list the files under %s/ to look for specifications the manifest doesn't list: %v; check the folder's permissions, so the user who runs Proctor can read it", r.ProtectedRoot, err)
 		return
 	}
 	for _, p := range paths {

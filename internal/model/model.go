@@ -73,7 +73,7 @@ func (c *Config) IdentityCheckDriver() (string, error) {
 		d, ok := c.Drivers[ic.Driver]
 		switch {
 		case !ok:
-			return "", fmt.Errorf("identity_check.driver %q isn't a driver in proctor.yaml", ic.Driver)
+			return "", fmt.Errorf("identity_check.driver %q isn't a driver in proctor.yaml; name a driver with official: http", ic.Driver)
 		case d.Official != "http":
 			return "", fmt.Errorf("identity_check.driver %q has official %q; the identity check is an http request, so name a driver with official: http", ic.Driver, d.Official)
 		}
@@ -87,7 +87,7 @@ func (c *Config) IdentityCheckDriver() (string, error) {
 	}
 	switch len(found) {
 	case 0:
-		return "", fmt.Errorf("identity_check needs an http driver, and proctor.yaml declares none with official: http")
+		return "", fmt.Errorf("identity_check needs an http driver, and proctor.yaml declares none with official: http; add one for the check to call")
 	case 1:
 		return found[0], nil
 	}
@@ -266,9 +266,9 @@ func (c *Config) PolicyOf(name string) (any, error) {
 	src, ok := c.Drivers[d.PolicyFrom]
 	switch {
 	case d.PolicyFrom == name:
-		return nil, fmt.Errorf("driver %q: policy_from names the driver itself", name)
+		return nil, fmt.Errorf("driver %q: policy_from names the driver itself; name another driver of the same official program, or give this one a policy of its own", name)
 	case !ok:
-		return nil, fmt.Errorf("driver %q: policy_from names %q, which isn't a driver in proctor.yaml", name, d.PolicyFrom)
+		return nil, fmt.Errorf("driver %q: policy_from names %q, which isn't a driver in proctor.yaml; name a driver proctor.yaml configures, or give this one a policy of its own", name, d.PolicyFrom)
 	case !src.Repository() && !d.Repository() && src.Official != d.Official:
 		return nil, fmt.Errorf("driver %q: policy_from names %q, whose official driver is %q, not %q; only drivers of the same official program can share a policy", name, d.PolicyFrom, src.Official, d.Official)
 	case src.Repository() || d.Repository():

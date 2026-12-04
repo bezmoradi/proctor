@@ -42,7 +42,7 @@ func gateCLI(repo *gitrepo.Repo, base, tested, head, approved string, rep *integ
 	}
 	ar.Trust.CLICommands = cliRefused
 	if base == "" || tested == "" {
-		violate("INT-23", "without both the base and the tested commit, what the cli commands (driver %s) run can't be compared with the base, so no cli command starts", strings.Join(drivers, ", "))
+		violate("INT-23", "without both the base and the tested commit, what the cli commands (driver %s) run can't be compared with the base, so no cli command starts; give --pr-head or --base, as the reference workflow does", strings.Join(drivers, ", "))
 		return
 	}
 	if approved != "" && approved != head {
@@ -60,10 +60,10 @@ func gateCLI(repo *gitrepo.Repo, base, tested, head, approved string, rep *integ
 	var unread *policyUnreadable
 	switch {
 	case errors.As(err, &unread):
-		violate("INT-23", "%v, so the files its commands name can't be compared with the base and no cli command starts", err)
+		violate("INT-23", "%v, so the files its commands name can't be compared with the base and no cli command starts; fix the cli driver's policy in proctor.yaml so validate accepts it", err)
 		return
 	case err != nil:
-		violate("INT-08", "comparing the files the cli commands name with the base: %v", err)
+		violate("INT-08", "comparing the files the cli commands name with the base: %v; check that this clone has both commits, and fetch them if not", err)
 		return
 	}
 	ar.Trust.CLIFilesChanged = files

@@ -55,7 +55,7 @@ func (r *Report) validateFixtures(c *model.Config) {
 			id, declared := c.Identities[sv.CredentialFor]
 			switch {
 			case !declared:
-				r.add(Invalid, mintedRule, p, "%s: save %s: credential_for names identity %q, which proctor.yaml doesn't declare", where, name, sv.CredentialFor)
+				r.add(Invalid, mintedRule, p, "%s: save %s: credential_for names identity %q, which proctor.yaml doesn't declare; declare it under identities with minted: true, or name a declared one", where, name, sv.CredentialFor)
 			case !id.Minted:
 				r.add(Invalid, mintedRule, p, "%s: save %s: identity %q isn't minted, so its credential comes from the binding; declare it with minted: true in proctor.yaml to take its credential from this fixture", where, name, sv.CredentialFor)
 			}

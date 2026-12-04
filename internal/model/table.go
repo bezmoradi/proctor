@@ -192,7 +192,7 @@ func (s *Spec) ExpandTables(decode func([]byte, any) error) []Problem {
 		}
 		if t.ID != "" {
 			if _, dup := group[t.ID]; dup {
-				add("INT-02", "%s: table id %q is used twice in this specification", where, t.ID)
+				add("INT-02", "%s: table id %q is used twice in this specification; give each table an id of its own", where, t.ID)
 			}
 			group[t.ID] = g
 		}

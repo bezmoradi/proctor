@@ -65,7 +65,7 @@ func (r *Report) checkRunningBuild(configPath string, data []byte) bool {
 	for _, f := range req.Features {
 		switch {
 		case seen[f]:
-			refuse("requires.features lists %q twice", f)
+			refuse("requires.features lists %q twice; list it once", f)
 		case !has[f]:
 			refuse("this Proctor (%s) has no feature %q, which %s requires; install a release whose proctor version --features lists it", Running.Version, f, configPath)
 		}

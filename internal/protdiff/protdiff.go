@@ -121,10 +121,10 @@ func BaseForTestMerge(repo *gitrepo.Repo, merge, prHead string) (string, error) 
 		return "", err
 	}
 	if len(parents) != 2 {
-		return "", fmt.Errorf("commit %s has %d parents; a test merge has exactly 2", m, len(parents))
+		return "", fmt.Errorf("commit %s has %d parents; a test merge has exactly 2, so check out GitHub's test merge of the pull request, with fetch-depth: 2", m, len(parents))
 	}
 	if parents[1] != h {
-		return "", fmt.Errorf("second parent of %s is %s, not the pull request head %s", m, parents[1], h)
+		return "", fmt.Errorf("second parent of %s is %s, not the pull request head %s; give --pr-head the head of the pull request whose test merge is checked out", m, parents[1], h)
 	}
 	return repo.ResolveCommit(parents[0])
 }
@@ -148,7 +148,7 @@ func MergeBase(repo *gitrepo.Repo, base, head string) (string, error) {
 	case err != nil:
 		return "", err
 	case len(bases) == 0:
-		return "", fmt.Errorf("base %s and head %s have no merge base (unrelated histories, or a shallow clone without their common history), so the base can't be confirmed", b, h)
+		return "", fmt.Errorf("base %s and head %s have no merge base (unrelated histories, or a shallow clone without their common history), so the base can't be confirmed; check out with fetch-depth: 0, or give a base the head shares history with", b, h)
 	case len(bases) > 1:
 		return "", fmt.Errorf("base %s and head %s have %d merge bases (%s), so the base for change detection isn't unique; merge the base branch into the head, or test GitHub's test merge with --pr-head", b, h, len(bases), strings.Join(bases, ", "))
 	}

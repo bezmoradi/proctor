@@ -69,7 +69,7 @@ func (v *validation) checkOpenStatus(ex expectation, p protocol.ValidateParams) 
 	}
 	switch {
 	case p.Setup:
-		v.add("AUTH-06", "$.variant", "a credential variant is for negative tests, not setup")
+		v.add("AUTH-06", "$.variant", "a credential variant is for negative tests, not setup; send it in the scenario's own steps")
 	case !has:
 		v.add("AUTH-06", "$.expect.equal", "an open with credential variant %q must expect 401 or 403 in expect.equal[%q]", p.Variant, statusPath)
 	case !valid || (code != 401 && code != 403):

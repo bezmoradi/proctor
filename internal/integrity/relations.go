@@ -68,9 +68,9 @@ func (r *Report) validateRelations(c *model.Config) {
 			key := groupTarget{c.PolicyGroup(sh.Driver), refs.Literal(sh.Target)}
 			switch {
 			case actOK && key.group == c.PolicyGroup(rel.Act.Driver):
-				r.add(Invalid, ruleRelations, p, "%s: %s is on driver %s, the act's own driver or one sharing its policy (policy_from); a relation is only for reads on another driver, since a read on the same driver counts when it reports the act's target, a target above or below it, or one its policy says it shows", at, sh, sh.Driver)
+				r.add(Invalid, ruleRelations, p, "%s: %s is on driver %s, the act's own driver or one sharing its policy (policy_from); a relation is only for reads on another driver, since a read on the same driver counts when it reports the act's target, a target above or below it, or one its policy says it shows: remove this entry", at, sh, sh.Driver)
 			case shown[key]:
-				r.add(Invalid, ruleRelations, p, "%s: %s is listed twice in this relation", at, sh)
+				r.add(Invalid, ruleRelations, p, "%s: %s is listed twice in this relation; list it once", at, sh)
 			}
 			shown[key] = true
 		}
@@ -85,7 +85,7 @@ func (r *Report) checkRelationEnd(c *model.Config, at string, e model.RelationEn
 		r.add(Invalid, ruleRelations, p, "%s: driver is required: the name of a driver in drivers", at)
 		ok = false
 	case !declared:
-		r.add(Invalid, ruleRelations, p, "%s: driver %q isn't a driver in proctor.yaml (drivers: %s)", at, e.Driver, strings.Join(sortedKeys(c.Drivers), ", "))
+		r.add(Invalid, ruleRelations, p, "%s: driver %q isn't a driver in proctor.yaml (drivers: %s); name one of them", at, e.Driver, strings.Join(sortedKeys(c.Drivers), ", "))
 		ok = false
 	}
 	if why := targetProblem(e.Target); why != "" {
@@ -102,7 +102,7 @@ func targetProblem(t string) string {
 	case refs.Has(t):
 		return fmt.Sprintf("target %q has a ${...} reference; write {} where a step's target has one, since targets are compared with each reference replaced by {}, and $${ for a literal ${", t)
 	case strings.TrimSpace(t) != t || strings.IndexFunc(t, unicode.IsControl) >= 0:
-		return fmt.Sprintf("target %q has a leading or trailing space or a control character", t)
+		return fmt.Sprintf("target %q has a leading or trailing space or a control character; remove it", t)
 	}
 	return ""
 }

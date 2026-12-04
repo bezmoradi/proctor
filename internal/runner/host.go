@@ -100,10 +100,10 @@ func pins() (map[string]string, error) {
 		}
 		f := strings.Fields(line)
 		if len(f) != 2 || !sumHex.MatchString(f[0]) || !strings.HasPrefix(f[1], "proctor-driver-") {
-			return nil, fmt.Errorf("the built-in official.sum line %d isn't \"<sha256>  proctor-driver-<name>\" (INT-17)", i+1)
+			return nil, fmt.Errorf("the built-in official.sum line %d isn't \"<sha256>  proctor-driver-<name>\"; build proctor again with scripts/build.sh, or install a release (INT-17)", i+1)
 		}
 		if _, dup := out[f[1]]; dup {
-			return nil, fmt.Errorf("the built-in official.sum lists %s twice (INT-17)", f[1])
+			return nil, fmt.Errorf("the built-in official.sum lists %s twice; build proctor again with scripts/build.sh, or install a release (INT-17)", f[1])
 		}
 		out[f[1]] = f[0]
 	}
@@ -276,10 +276,10 @@ func planSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 		want, pinned := sums[file]
 		switch {
 		case pinned && want != sha:
-			probs.add(ExitIntegrity, "driver %s: %s has checksum %s, but this proctor expects %s (INT-17)", name, h.path, sha, want)
+			probs.add(ExitIntegrity, "driver %s: %s has checksum %s, but this proctor expects %s; install the drivers that came with this proctor, next to it (INT-17)", name, h.path, sha, want)
 			continue
 		case !pinned && opt.Authoritative:
-			probs.add(ExitIntegrity, "driver %s: %s isn't pinned in this proctor's official.sum, and an authoritative run refuses unpinned drivers (INT-17)", name, file)
+			probs.add(ExitIntegrity, "driver %s: %s isn't pinned in this proctor's official.sum, and an authoritative run refuses unpinned drivers; use a released proctor and the drivers that came with it (INT-17)", name, file)
 			continue
 		case pinned:
 			h.origin = OriginOfficial
@@ -793,14 +793,14 @@ func (h *host) checkOperations() []string {
 		case kind == protocol.KindByArgs:
 			msgs = append(msgs, fmt.Sprintf("the driver's operation %q has kind by_args, which a repository driver can't use; give it one kind, act, observe or compute", name))
 		case !listed:
-			msgs = append(msgs, fmt.Sprintf("the driver has operation %q (%s), which operations doesn't list", name, kind))
+			msgs = append(msgs, fmt.Sprintf("the driver has operation %q (%s), which operations doesn't list; list it there with its kind", name, kind))
 		case want != kind:
-			msgs = append(msgs, fmt.Sprintf("operation %q is %s in the driver but %s here", name, kind, want))
+			msgs = append(msgs, fmt.Sprintf("operation %q is %s in the driver but %s here; make the two agree", name, kind, want))
 		}
 	}
 	for _, name := range sortedKeys(h.declared) {
 		if _, ok := h.ops[name]; !ok {
-			msgs = append(msgs, fmt.Sprintf("operations lists %q, which the driver doesn't have", name))
+			msgs = append(msgs, fmt.Sprintf("operations lists %q, which the driver doesn't have; remove it, or add the operation to the driver", name))
 		}
 	}
 	return msgs
@@ -1085,13 +1085,13 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 	}
 	switch {
 	case res.NoStateChange && h.repo:
-		problem("INT-21", "do", "driver %s answered no_state_change for %s, which a repository driver can't use; an act on a repository driver needs a state check like any act", name, st.Do)
+		problem("INT-21", "do", "driver %s answered no_state_change for %s, which a repository driver can't use; an act on a repository driver needs a state check like any act, so leave it out of the driver's validate answer", name, st.Do)
 	case res.NoStateChange:
 		info.NoStateChange = info.Kind == protocol.KindAct
 	}
 	switch {
 	case res.OutsideApp && h.repo:
-		problem("INT-21", "do", "driver %s answered outside_application for %s, which a repository driver can't use; Proctor can't confirm that its calls never reach the application", name, st.Do)
+		problem("INT-21", "do", "driver %s answered outside_application for %s, which a repository driver can't use; Proctor can't confirm that its calls never reach the application, so leave it out of the driver's validate answer", name, st.Do)
 	case res.OutsideApp:
 		info.OutsideApp = true
 	}

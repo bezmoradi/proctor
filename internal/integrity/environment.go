@@ -65,9 +65,9 @@ func (r *Report) validateEnvironment(c *model.Config) {
 	case !filepath.IsAbs(got):
 		r.add(Invalid, envRule, p, "environment.binding %q must be an absolute path, such as %s, so it lies outside the repository", tmpl, model.DefaultInstanceBinding)
 	case filepath.Clean(got) != got:
-		r.add(Invalid, envRule, p, "environment.binding %q is not in clean form", tmpl)
+		r.add(Invalid, envRule, p, "environment.binding %q is not in clean form; write it with no . or .. segments and no doubled or trailing /", tmpl)
 	case !hasInstance:
-		r.add(Invalid, envRule, p, "environment.binding %q holds no ${instance.dir}, ${instance.index} or ${instance.name}, so every instance would write the same file", tmpl)
+		r.add(Invalid, envRule, p, "environment.binding %q holds no ${instance.dir}, ${instance.index} or ${instance.name}, so every instance would write the same file; add one of them, such as %s", tmpl, model.DefaultInstanceBinding)
 	}
 	if e.Instances != nil && (e.Instances.Max < 1 || e.Instances.Max > model.MaxInstances) {
 		r.add(Invalid, envRule, p, "environment.instances.max must be from 1 to %d, got %d", model.MaxInstances, e.Instances.Max)
@@ -93,7 +93,7 @@ func (r *Report) checkInstanceScopes(c *model.Config) {
 			entry, _ := raw.(map[string]any)
 			value, _ := entry["value"].(string)
 			if !model.HasInstanceRef(value) {
-				r.add(Invalid, envScopeRule, r.ConfigPath, "driver %s: scope[%d] value %q holds no ${instance.name} or ${instance.index}, but environment.parallel_safe lets instances share the Docker daemon; each instance would read the others' objects, or none of its own, and an absence check would pass without looking", name, i, value)
+				r.add(Invalid, envScopeRule, r.ConfigPath, "driver %s: scope[%d] value %q holds no ${instance.name} or ${instance.index}, but environment.parallel_safe lets instances share the Docker daemon; each instance would read the others' objects, or none of its own, and an absence check would pass without looking; put ${instance.name} or ${instance.index} in it", name, i, value)
 			}
 		}
 	}
@@ -213,9 +213,9 @@ func (r *Report) loadEnvironment(src Source, c *model.Config) {
 		data, ok, err := src.ReadFile(full)
 		switch {
 		case err != nil:
-			r.add(Invalid, envRule, full, "cannot read the environment script: %v", err)
+			r.add(Invalid, envRule, full, "cannot read the environment script: %v; check its permissions, so the user who runs Proctor can read it", err)
 		case !ok:
-			r.add(Invalid, envRule, full, "the environment script named in %s isn't there", r.ConfigPath)
+			r.add(Invalid, envRule, full, "the environment script named in %s isn't there; add it, or fix its path under environment", r.ConfigPath)
 		default:
 			r.Hashes[full] = sha(data)
 			r.checkRunnable(src, full, data)
@@ -269,16 +269,16 @@ func (r *Report) validatePlacement(man *model.Manifest, manifestPath string) {
 		case model.PlaceLast:
 			phase = max(phase, 2)
 		default:
-			r.add(Invalid, envManifest, manifestPath, "%s: place %q isn't %s or %s", where, e.Place, model.PlaceFirst, model.PlaceLast)
+			r.add(Invalid, envManifest, manifestPath, "%s: place %q isn't %s or %s; use one of them", where, e.Place, model.PlaceFirst, model.PlaceLast)
 		}
 		switch {
 		case e.Split == "":
 		case e.Split != model.SplitScenarios:
 			r.add(Invalid, envManifest, manifestPath, "%s: split %q isn't %s, its one value, which lets the file's scenarios run on different instances, each table whole with the tables that share its setup", where, e.Split, model.SplitScenarios)
 		case e.Place != "":
-			r.add(Invalid, envManifest, manifestPath, "%s: has both split and place; a placed file runs whole on every instance, so it can't be split among them", where)
+			r.add(Invalid, envManifest, manifestPath, "%s: has both split and place; a placed file runs whole on every instance, so it can't be split among them: remove one", where)
 		case e.Group != "":
-			r.add(Invalid, envManifest, manifestPath, "%s: has both split and group; a group's files run together on one instance, in manifest order, so a file in a group can't be split among instances", where)
+			r.add(Invalid, envManifest, manifestPath, "%s: has both split and group; a group's files run together on one instance, in manifest order, so a file in a group can't be split among instances: remove one", where)
 		}
 		if e.Group == "" {
 			continue
@@ -287,7 +287,7 @@ func (r *Report) validatePlacement(man *model.Manifest, manifestPath string) {
 		case !groupPattern.MatchString(e.Group):
 			r.add(Invalid, envManifest, manifestPath, "%s: group %q must match %s", where, e.Group, groupPattern.String())
 		case e.Place != "":
-			r.add(Invalid, envManifest, manifestPath, "%s: has both group and place; a placed file runs on every instance, so it belongs to no group", where)
+			r.add(Invalid, envManifest, manifestPath, "%s: has both group and place; a placed file runs on every instance, so it belongs to no group: remove one", where)
 		}
 		if j, seen := last[e.Group]; seen && j != i-1 {
 			r.add(Invalid, envManifest, manifestPath, "%s: group %q is split: its files must be listed one after another, so an instance runs them in the order one run does", where, e.Group)

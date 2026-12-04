@@ -229,7 +229,7 @@ func (v *validation) checkVariant(p protocol.ValidateParams) {
 		return
 	}
 	if p.Setup {
-		v.add("AUTH-06", "$.variant", "a credential variant is for negative tests, not setup")
+		v.add("AUTH-06", "$.variant", "a credential variant is for negative tests, not setup; send it in the scenario's own steps")
 		return
 	}
 	ex, _ := p.Expect.(map[string]any)

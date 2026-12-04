@@ -216,7 +216,7 @@ func policyProblems(name string, schemas, objects []string) []protocol.Problem {
 		out = append(out, protocol.Problem{Rule: rule, Message: "policy: " + fmt.Sprintf(format, args...)})
 	}
 	if !connectionName.MatchString(name) {
-		add("INT-12", "invalid PostgreSQL connection name %q", name)
+		add("INT-12", "invalid PostgreSQL connection name %q; a name is a letter or digit, then up to 127 letters, digits, '.', '_' or '-'", name)
 	}
 	for _, sch := range schemas {
 		if !objectName.MatchString(sch) || strings.Contains(sch, ".") {
@@ -255,7 +255,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	m, _ := p.Args.(map[string]any)
 	if name, ok := m["connection"].(string); ok {
 		if _, declared := d.conns[name]; !declared {
-			add("INT-12", "$.with.connection", "PostgreSQL connection %q is not declared in the driver's policy in proctor.yaml; name a declared connection, or declare it", name)
+			add("INT-12", "$.with.connection", "PostgreSQL connection %q is not declared in the driver's policy in proctor.yaml; declare it under the policy's connections, or name a declared one", name)
 		} else {
 			r.Problems = append(r.Problems, d.problems[name]...)
 			r.Targets = []string{name}

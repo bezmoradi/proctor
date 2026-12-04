@@ -308,7 +308,7 @@ func earlierHeadline(ea *earlierAttempts) string {
 	case earlierNoFail:
 		return "no behavioral FAIL recorded"
 	case earlierFailed:
-		return "an earlier attempt recorded a behavioral FAIL for the same commit and input hashes; this run's result doesn't change, but proctor report verdict rejects the report (REP-10, OD-15)"
+		return "an earlier attempt recorded a behavioral FAIL for the same commit and input hashes; this run's result doesn't change, but proctor report verdict rejects the report: fix what failed and push a new commit (REP-10, OD-15)"
 	}
 	if len(ea.Attempts) == 0 {
 		return "unknown (" + ea.Reason + ")"
@@ -353,7 +353,7 @@ func writeEarlierSummary(w io.Writer, ea *earlierAttempts) {
 	fmt.Fprintln(w, "### Earlier attempts")
 	fmt.Fprintln(w)
 	if ea.Status == earlierFailed {
-		fmt.Fprintln(w, "**An earlier attempt of this workflow run recorded a behavioral FAIL for the same tested commit and input hashes.** This run's result doesn't change, but `proctor report verdict` rejects the report: a passing re-run doesn't replace a real failure (REP-10, OD-15).")
+		fmt.Fprintln(w, "**An earlier attempt of this workflow run recorded a behavioral FAIL for the same tested commit and input hashes.** This run's result doesn't change, but `proctor report verdict` rejects the report: a passing re-run doesn't replace a real failure: fix what failed and push a new commit (REP-10, OD-15).")
 	} else {
 		fmt.Fprintf(w, "%s.\n", md(strings.ToUpper(earlierHeadline(ea)[:1])+earlierHeadline(ea)[1:]))
 	}

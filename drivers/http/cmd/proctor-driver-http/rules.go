@@ -98,7 +98,7 @@ func forbiddenHeader(name string) (rule, why string) {
 	case "user-agent":
 		return "HTTP-04", "the User-Agent comes from the binding"
 	case "authorization", "proxy-authorization", "cookie":
-		return "AUTH-02", "credentials come from identities, never from specifications"
+		return "AUTH-02", "credentials come from identities, never from specifications: remove it, and send the credential through the step's identity, and cookies through its cookie jar"
 	case "content-length", "transfer-encoding", "connection":
 		return "EXE-01", "the HTTP client sets it, so remove it"
 	}

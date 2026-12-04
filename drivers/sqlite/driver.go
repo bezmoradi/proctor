@@ -207,7 +207,7 @@ func policyProblems(name string, objects []string) []protocol.Problem {
 		out = append(out, protocol.Problem{Rule: rule, Message: "policy: " + fmt.Sprintf(format, args...)})
 	}
 	if !databaseName.MatchString(name) {
-		add("INT-12", "invalid SQLite database name %q", name)
+		add("INT-12", "invalid SQLite database name %q; a name is a letter or digit, then up to 127 letters, digits, '.', '_' or '-'", name)
 	}
 	if len(objects) == 0 {
 		add("DB-07", "database %q declares no objects; list the tables and views its checks may read", name)
@@ -244,7 +244,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	m, _ := p.Args.(map[string]any)
 	if name, ok := m["database"].(string); ok {
 		if _, declared := d.dbs[name]; !declared {
-			add("INT-12", "$.with.database", "SQLite database %q is not declared in the driver's policy in proctor.yaml; name a declared database, or declare it", name)
+			add("INT-12", "$.with.database", "SQLite database %q is not declared in the driver's policy in proctor.yaml; declare it under the policy's databases, or name a declared one", name)
 		} else {
 			r.Problems = append(r.Problems, d.problems[name]...)
 			r.Targets = []string{name}

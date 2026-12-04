@@ -161,13 +161,13 @@ func (r *Report) checkApprovedFolder(src Source, root string, want map[string]ow
 	}
 	entries, err := l.listUnder(root)
 	if err != nil {
-		r.add(Invalid, "INT-19", root, "cannot list the approved files: %v", err)
+		r.add(Invalid, "INT-19", root, "cannot list the approved files: %v; check the folder's permissions, so the user who runs Proctor can read it", err)
 		return
 	}
 	for _, e := range entries {
 		switch {
 		case e.kind != "file":
-			r.add(Invalid, "INT-19", e.path, "is a %s; everything under %s/ must be a regular file or a folder, never a link", e.kind, root)
+			r.add(Invalid, "INT-19", e.path, "is a %s; everything under %s/ must be a regular file or a folder, never a link, so put the file itself there", e.kind, root)
 		case want[e.path].scenario == "" && !r.Incomplete():
 			r.add(Invalid, "INT-19", e.path, "no scenario or table of the listed specifications that sets transcript: true or approved_log: true owns this file (an approved transcript is %s/<specification id>/<scenario id>%s, an approved log %s/<specification id>/<scenario or table id>%s); remove it, or opt its scenario in", root, model.TranscriptSuffix, root, model.ApprovedLogSuffix)
 		}

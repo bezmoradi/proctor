@@ -46,7 +46,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	var c *conn
 	if name, ok := m["connection"].(string); ok {
 		if c = d.conns[name]; c == nil {
-			add("INT-12", "$.with.connection", "Cassandra connection %q is not declared in the driver's policy in proctor.yaml", name)
+			add("INT-12", "$.with.connection", "Cassandra connection %q is not declared in the driver's policy in proctor.yaml; declare it under the policy's connections, or name a declared one", name)
 		} else {
 			r.Targets = []string{name}
 			r.TimeoutMS, r.TimeoutFrom = c.timeout.Milliseconds(), fmt.Sprintf("connection %s's timeout", name)

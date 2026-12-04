@@ -247,7 +247,7 @@ func writeBrief(w io.Writer, res *protdiff.Result, kind *protdiff.KindCheck, con
 		fmt.Fprintln(w, safe(line))
 	}
 	for _, m := range kind.Mismatches {
-		fmt.Fprintln(w, safe(fmt.Sprintf("PROCTOR CHANGE KIND: %s: %s (CHG-02)", m.Place, m.Reason)))
+		fmt.Fprintln(w, safe(fmt.Sprintf("PROCTOR CHANGE KIND: %s: %s; take it out of the change, or claim the kind that fits it (CHG-02)", m.Place, m.Reason)))
 	}
 	for _, in := range res.Information {
 		fmt.Fprintln(w, safe(fmt.Sprintf("PROCTOR NOTE: %s: %s: %s.", in.Scenario, in.Kind, in.Detail)))
@@ -287,19 +287,21 @@ func writeKindMismatches(w io.Writer, k *protdiff.KindCheck) {
 	if len(k.Mismatches) == 0 {
 		return
 	}
-	fmt.Fprintf(w, "\nChange kind %s doesn't match the protected changes (CHG-02: %s): %d mismatch(es)\n", safe(k.Kind), safe(k.Rule), len(k.Mismatches))
+	fmt.Fprintf(w, "\nChange kind %s doesn't match the protected changes (CHG-02: %s): %d mismatch(es); take each out of the change, or, if the change really is of another kind, claim that kind\n", safe(k.Kind), safe(k.Rule), len(k.Mismatches))
 	for _, m := range k.Mismatches {
 		fmt.Fprintf(w, "  %s: %s\n", safe(m.Place), safe(m.Reason))
 	}
 }
 
+const int08Fix = "; check that this clone has both commits (fetch-depth: 0 in CI), and that the folders compared hold only files, folders and links"
+
 func diffError(stdout, stderr io.Writer, asJSON bool, err error) int {
 	if asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
-		_ = enc.Encode(map[string]any{"result": "integrity_violation", "exit_code": exitIntegrity, "error": err.Error()})
+		_ = enc.Encode(map[string]any{"result": "integrity_violation", "exit_code": exitIntegrity, "error": err.Error() + int08Fix})
 	} else {
-		fmt.Fprintf(stderr, "proctor diff: integrity violation (INT-08): %s\n", safe(err.Error()))
+		fmt.Fprintf(stderr, "proctor diff: integrity violation (INT-08): %s%s\n", safe(err.Error()), int08Fix)
 	}
 	return exitIntegrity
 }

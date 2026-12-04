@@ -163,7 +163,7 @@ func forbiddenHeader(name string) (rule, why string) {
 	case lower == "host":
 		return "EXE-01", "the target comes from the binding, so remove it"
 	case lower == "authorization" || lower == "proxy-authorization" || lower == "cookie":
-		return "AUTH-02", "credentials come from identities, never from specifications"
+		return "AUTH-02", "credentials come from identities, never from specifications: remove it, and send the credential through the step's identity"
 	case lower == "connection" || lower == "upgrade" || lower == "content-length" || lower == "transfer-encoding":
 		return "EXE-01", "the WebSocket client sets it, so remove it"
 	case lower == "sec-websocket-protocol":

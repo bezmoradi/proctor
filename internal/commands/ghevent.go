@@ -99,7 +99,7 @@ func readGitHubEvent() (*ghEvent, error) {
 		return nil, eventFail("MODE-07", "GITHUB_EVENT_NAME, GITHUB_EVENT_PATH and GITHUB_SHA must be set: this reads the event of the GitHub Actions job it runs in")
 	}
 	if !fullSHA.MatchString(sha) {
-		return nil, eventFail("MODE-07", "GITHUB_SHA %q isn't a full commit ID", sha)
+		return nil, eventFail("MODE-07", "GITHUB_SHA %q isn't a full commit ID; leave GITHUB_SHA as GitHub sets it", sha)
 	}
 	ev := &ghEvent{name: name, sha: sha}
 	switch name {
@@ -109,11 +109,11 @@ func readGitHubEvent() (*ghEvent, error) {
 		ev.isGroup = true
 	case "push":
 	default:
-		return nil, eventFail("MODE-07", "the %s event doesn't say which base to compare with; Proctor reads %s", name, eventNames)
+		return nil, eventFail("MODE-07", "the %s event doesn't say which base to compare with; Proctor reads %s, so run the workflow on one of those", name, eventNames)
 	}
 	data, err := readRegularFile(path, maxEventBytes)
 	if err != nil {
-		return nil, eventFail("MODE-07", "the event file (GITHUB_EVENT_PATH): %v", err)
+		return nil, eventFail("MODE-07", "the event file (GITHUB_EVENT_PATH): %v; leave GITHUB_EVENT_PATH as GitHub sets it", err)
 	}
 	var doc struct {
 		Before      *string `json:"before"`
@@ -132,34 +132,34 @@ func readGitHubEvent() (*ghEvent, error) {
 		} `json:"merge_group"`
 	}
 	if err := decodeOne(data, &doc); err != nil {
-		return nil, eventFail("MODE-07", "the event file (GITHUB_EVENT_PATH) isn't one JSON object: %v", err)
+		return nil, eventFail("MODE-07", "the event file (GITHUB_EVENT_PATH) isn't one JSON object: %v; leave GITHUB_EVENT_PATH as GitHub sets it", err)
 	}
 	field := func(v *string, what string) (string, error) {
 		if v == nil || *v == "" {
-			return "", eventFail("MODE-07", "the %s event file has no %s", name, what)
+			return "", eventFail("MODE-07", "the %s event file has no %s; leave GITHUB_EVENT_PATH as GitHub sets it", name, what)
 		}
 		if !fullSHA.MatchString(*v) {
-			return "", eventFail("MODE-07", "the %s event's %s %q isn't a full commit ID", name, what, *v)
+			return "", eventFail("MODE-07", "the %s event's %s %q isn't a full commit ID; leave GITHUB_EVENT_PATH as GitHub sets it", name, what, *v)
 		}
 		return *v, nil
 	}
 	switch {
 	case ev.isPR:
 		if doc.PullRequest == nil || doc.PullRequest.Head == nil {
-			return nil, eventFail("MODE-07", "the %s event file has no pull_request.head", name)
+			return nil, eventFail("MODE-07", "the %s event file has no pull_request.head; leave GITHUB_EVENT_PATH as GitHub sets it", name)
 		}
 		if ev.prHead, err = field(doc.PullRequest.Head.SHA, "pull_request.head.sha"); err != nil {
 			return nil, err
 		}
 		for _, l := range doc.PullRequest.Labels {
 			if l.Name == nil {
-				return nil, eventFail("MODE-07", "the %s event file has a pull_request.labels entry without a name", name)
+				return nil, eventFail("MODE-07", "the %s event file has a pull_request.labels entry without a name; leave GITHUB_EVENT_PATH as GitHub sets it", name)
 			}
 			ev.labels = append(ev.labels, *l.Name)
 		}
 	case ev.isGroup:
 		if doc.MergeGroup == nil {
-			return nil, eventFail("MODE-07", "the merge_group event file has no merge_group")
+			return nil, eventFail("MODE-07", "the merge_group event file has no merge_group; leave GITHUB_EVENT_PATH as GitHub sets it")
 		}
 		if ev.base, err = field(doc.MergeGroup.BaseSHA, "merge_group.base_sha"); err != nil {
 			return nil, err
@@ -179,7 +179,7 @@ func readGitHubEvent() (*ghEvent, error) {
 		}
 	}
 	if ev.after != "" && ev.after != sha {
-		return nil, eventFail("MODE-07", "the %s event names commit %s, but GITHUB_SHA is %s", name, ev.after, sha)
+		return nil, eventFail("MODE-07", "the %s event names commit %s, but GITHUB_SHA is %s; leave GITHUB_SHA and GITHUB_EVENT_PATH as GitHub sets them", name, ev.after, sha)
 	}
 	return ev, nil
 }
@@ -224,7 +224,7 @@ func quoteAll(list []string) []string {
 
 func (ev *ghEvent) commits(repo *gitrepo.Repo, head string) (base, prHead string, err error) {
 	if head != ev.sha {
-		return "", "", eventFail("INT-09", "the commit checked out is %s, but GITHUB_SHA, the commit the %s event is about, is %s", head, ev.name, ev.sha)
+		return "", "", eventFail("INT-09", "the commit checked out is %s, but GITHUB_SHA, the commit the %s event is about, is %s; check out GITHUB_SHA, as actions/checkout does by default", head, ev.name, ev.sha)
 	}
 	if ev.isPR {
 		prHead, err = repo.ResolveCommit(ev.prHead)
@@ -246,7 +246,7 @@ func (ev *ghEvent) commits(repo *gitrepo.Repo, head string) (base, prHead string
 		return "", "", eventFail("INT-09", "%s: %v", what, err)
 	}
 	if base == head {
-		return "", "", eventFail("INT-09", "%s is the tested commit %s itself, so there is nothing to compare", what, head)
+		return "", "", eventFail("INT-09", "%s is the tested commit %s itself, so there is nothing to compare; run on an event whose base differs from the commit it tests", what, head)
 	}
 	bases, err := repo.MergeBases(base, head)
 	if err != nil {
@@ -304,7 +304,7 @@ func ciBase(repoDir string, stdout, stderr io.Writer) int {
 	}
 	head, err := repo.ResolveCommit("HEAD")
 	if err != nil {
-		fmt.Fprintf(stderr, "proctor ci base: INT-09: the checkout: %s\n", safe(err.Error()))
+		fmt.Fprintf(stderr, "proctor ci base: INT-09: the checkout: %s; run it in a Git checkout of the commit the event is about\n", safe(err.Error()))
 		return exitIntegrity
 	}
 	base, _, err := ev.commits(repo, head)

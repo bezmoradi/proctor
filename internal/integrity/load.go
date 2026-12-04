@@ -51,12 +51,12 @@ var defaultLimits = limits{minInterval: 100 * time.Millisecond, maxSamples: 1000
 func LoadConfig(src Source, configPath string) *Report {
 	r := &Report{ConfigPath: configPath, Hashes: map[string]string{}, listed: map[string]bool{}, limits: defaultLimits, SpecIDs: map[string]string{}}
 	if err := checkRelPath(configPath); err != nil {
-		r.add(Invalid, "MODE-01", configPath, "configuration path: %v", err)
+		r.add(Invalid, "MODE-01", configPath, "configuration path: %v; give --config the path of proctor.yaml inside a folder of its own, such as proctor/proctor.yaml", err)
 		return r
 	}
 	root := path.Dir(configPath)
 	if root == "." {
-		r.add(Invalid, "MODE-01", configPath, "proctor.yaml must sit inside a protected root directory, not at the repository root")
+		r.add(Invalid, "MODE-01", configPath, "proctor.yaml must sit inside a protected root directory, not at the repository root; move it into a folder of its own, such as proctor/proctor.yaml, and give --config that path")
 		return r
 	}
 	r.ProtectedRoot = root
@@ -91,7 +91,7 @@ func Load(src Source, configPath string) *Report {
 		return r
 	}
 	if err := checkRelPath(cfg.Manifest); err != nil {
-		r.add(Violation, "INT-01", configPath, "manifest path: %v", err)
+		r.add(Violation, "INT-01", configPath, "manifest path: %v; give manifest a clean path relative to %s/, such as manifest.yaml", err, root)
 		return r
 	}
 	manifestPath := root + "/" + cfg.Manifest
@@ -104,7 +104,7 @@ func Load(src Source, configPath string) *Report {
 		r.add(Invalid, "INT-15", manifestPath, "version must be 2, got %d", man.Version)
 	}
 	if len(man.Specifications) == 0 {
-		r.add(Violation, "INT-04", manifestPath, "the manifest lists no specifications")
+		r.add(Violation, "INT-04", manifestPath, "the manifest lists no specifications; list at least one under specifications, each with an id and a path")
 	}
 	r.validatePlacement(&man, manifestPath)
 
@@ -114,35 +114,35 @@ func Load(src Source, configPath string) *Report {
 	for i, e := range man.Specifications {
 		where := fmt.Sprintf("specifications[%d]", i)
 		if !idPattern.MatchString(e.ID) {
-			r.add(Invalid, "INT-02", manifestPath, "%s: invalid id %q", where, e.ID)
+			r.add(Invalid, "INT-02", manifestPath, "%s: invalid id %q; an id is a letter or digit, then up to 127 letters, digits, '.', '_' or '-'", where, e.ID)
 		} else if seenSpecID[e.ID] {
-			r.add(Invalid, "INT-02", manifestPath, "%s: duplicate specification id %q", where, e.ID)
+			r.add(Invalid, "INT-02", manifestPath, "%s: duplicate specification id %q; give each specification an id of its own", where, e.ID)
 		}
 		seenSpecID[e.ID] = true
 		if err := checkRelPath(e.Path); err != nil {
-			r.add(Violation, "INT-01", manifestPath, "%s: %v", where, err)
+			r.add(Violation, "INT-01", manifestPath, "%s: %v; give the path relative to %s/, in clean form", where, err, root)
 			continue
 		}
 		full := root + "/" + e.Path
 		if r.listed[full] {
-			r.add(Invalid, "INT-02", manifestPath, "%s: %s is listed twice", where, full)
+			r.add(Invalid, "INT-02", manifestPath, "%s: %s is listed twice; list each specification once", where, full)
 			continue
 		}
 		r.listed[full] = true
 		r.SpecIDs[full] = e.ID
 		data, ok, err := src.ReadFile(full)
 		if err != nil {
-			r.add(Violation, "INT-07", full, "cannot read: %v%s", err, r.setIncomplete(full))
+			r.add(Violation, "INT-07", full, "cannot read: %v; check its permissions, so the user who runs Proctor can read it%s", err, r.setIncomplete(full))
 			continue
 		}
 		if !ok {
-			r.add(Violation, "INT-01", full, "listed in the manifest but not found (paths must match byte for byte)%s", r.setIncomplete(full))
+			r.add(Violation, "INT-01", full, "listed in the manifest but not found (paths must match byte for byte); fix the path in the manifest, or add the file%s", r.setIncomplete(full))
 			continue
 		}
 		r.Hashes[full] = sha(data)
 		var spec model.Spec
 		if err := strictyaml.Decode(data, &spec); err != nil {
-			r.add(Invalid, "INT-15", full, "%v%s", err, r.setIncomplete(full))
+			r.add(Invalid, "INT-15", full, "%v%s%s", err, yamlFix(err), r.setIncomplete(full))
 			continue
 		}
 		for _, pr := range spec.ExpandTables(strictyaml.Decode) {
@@ -176,15 +176,15 @@ func (r *Report) decode(src Source, p string, v any) bool {
 	data, ok, err := src.ReadFile(p)
 	switch {
 	case err != nil:
-		r.add(Violation, "INT-07", p, "cannot read: %v", err)
+		r.add(Violation, "INT-07", p, "cannot read: %v; check its permissions, so the user who runs Proctor can read it", err)
 		return false
 	case !ok:
-		r.add(Violation, "INT-01", p, "not found")
+		r.add(Violation, "INT-01", p, "not found; check the path that names it, or add the file")
 		return false
 	}
 	r.Hashes[p] = sha(data)
 	if err := strictyaml.Decode(data, v); err != nil {
-		r.add(Invalid, "INT-15", p, "%v", err)
+		r.add(Invalid, "INT-15", p, "%v%s", err, yamlFix(err))
 		return false
 	}
 	return true
@@ -197,7 +197,7 @@ func (r *Report) validateConfig(c *model.Config) {
 		r.add(Invalid, "INT-15", p, "version must be 2, got %d", c.Version)
 	}
 	if c.Manifest == "" {
-		r.add(Invalid, "INT-15", p, "manifest is required")
+		r.add(Invalid, "INT-15", p, "manifest is required; name the manifest file, such as manifest: manifest.yaml")
 	}
 	for _, name := range sortedKeys(c.Drivers) {
 		d := c.Drivers[name]
@@ -215,13 +215,13 @@ func (r *Report) validateConfig(c *model.Config) {
 			r.add(Invalid, "INT-12", p, "driver %q: invalid official driver name %q (a lower-case letter, then lower-case letters, digits or _)", name, d.Official)
 		}
 		if d.Official != "" && !d.Repository() && d.Operations != nil {
-			r.add(Invalid, "INT-12", p, "driver %q: operations is only for a repository driver; an official driver lists its own", name)
+			r.add(Invalid, "INT-12", p, "driver %q: operations is only for a repository driver; an official driver lists its own, so remove it", name)
 		}
 		switch {
 		case name == "logs" || d.Official == "logs":
 			r.add(Invalid, "INT-12", p, "driver %q isn't available: the logs driver (Phase 5) is parked; to fail scenarios on errors in the application's log, use app_logs in proctor.yaml (EXE-10) instead", name)
 		case parkedDrivers[name] || parkedDrivers[d.Official]:
-			r.add(Invalid, "INT-12", p, "driver %q isn't available: Temporal and log evidence (Phase 5) is parked", name)
+			r.add(Invalid, "INT-12", p, "driver %q isn't available: Temporal and log evidence (Phase 5) is parked; remove the driver", name)
 		}
 		if _, err := c.PolicyOf(name); err != nil {
 			r.add(Invalid, "INT-18", p, "%v", err)
@@ -229,9 +229,9 @@ func (r *Report) validateConfig(c *model.Config) {
 	}
 	for _, name := range sortedKeys(c.Identities) {
 		if !idPattern.MatchString(name) {
-			r.add(Invalid, "INT-12", p, "invalid identity name %q", name)
+			r.add(Invalid, "INT-12", p, "invalid identity name %q; a name is a letter or digit, then up to 127 letters, digits, '.', '_' or '-'", name)
 		} else if reservedNames[name] {
-			r.add(Invalid, "INT-12", p, "identity name %q is reserved, because ${%s.<name>} has another meaning", name, name)
+			r.add(Invalid, "INT-12", p, "identity name %q is reserved, because ${%s.<name>} has another meaning; give the identity another name", name, name)
 		}
 		id := c.Identities[name]
 		if !identityTypes[id.Type] {
@@ -239,17 +239,17 @@ func (r *Report) validateConfig(c *model.Config) {
 		}
 		r.checkMintedIdentity(p, name, id)
 		if id.Type == "none" && len(id.Variants) > 0 {
-			r.add(Invalid, "AUTH-06", p, "identity %q has type none, so it has no credential to vary", name)
+			r.add(Invalid, "AUTH-06", p, "identity %q has type none, so it has no credential to vary; remove its variants, or give it type bearer", name)
 		}
 		seen := map[string]bool{}
 		if id.Type == "none" && len(id.AcceptedVariants) > 0 {
-			r.add(Invalid, "AUTH-06", p, "identity %q has type none, so it has no credential to vary", name)
+			r.add(Invalid, "AUTH-06", p, "identity %q has type none, so it has no credential to vary; remove its variants, or give it type bearer", name)
 		}
 		for _, v := range append(append([]string{}, id.Variants...), id.AcceptedVariants...) {
 			if !idPattern.MatchString(v) {
-				r.add(Invalid, "AUTH-06", p, "identity %q: invalid credential variant name %q", name, v)
+				r.add(Invalid, "AUTH-06", p, "identity %q: invalid credential variant name %q; a name is a letter or digit, then up to 127 letters, digits, '.', '_' or '-'", name, v)
 			} else if seen[v] {
-				r.add(Invalid, "AUTH-06", p, "identity %q: credential variant %q is listed twice", name, v)
+				r.add(Invalid, "AUTH-06", p, "identity %q: credential variant %q is listed twice; list it once, under variants or accepted_variants", name, v)
 			}
 			seen[v] = true
 		}
@@ -257,19 +257,19 @@ func (r *Report) validateConfig(c *model.Config) {
 	seenSecret := map[string]bool{}
 	for _, s := range c.Secrets {
 		if !expr.VarName(s) || seenSecret[s] {
-			r.add(Invalid, "AUTH-07", p, "secrets: invalid or repeated name %q", s)
+			r.add(Invalid, "AUTH-07", p, "secrets: invalid or repeated name %q; list each secret once, by a name of letters, digits and _, not starting with a digit", s)
 		}
 		seenSecret[s] = true
 	}
 	for _, e := range c.ProtectedPaths {
 		if err := checkRelPath(strings.TrimSuffix(e, "/")); err != nil {
-			r.add(Invalid, "INT-13", p, "protected_paths: %v", err)
+			r.add(Invalid, "INT-13", p, "protected_paths: %v; give a clean path relative to the repository root, such as deploy/ or config/app.yaml", err)
 		}
 	}
 	if c.Redaction != nil {
 		for i, jp := range c.Redaction.JSONPaths {
 			if _, err := expr.ParsePattern(jp); err != nil {
-				r.add(Invalid, "REP-06", p, "redaction.json_paths[%d]: %v", i, err)
+				r.add(Invalid, "REP-06", p, "redaction.json_paths[%d]: %v; give a path into the JSON, such as $.token", i, err)
 			}
 		}
 		seenHeader := map[string]int{}
@@ -279,7 +279,7 @@ func (r *Report) validateConfig(c *model.Config) {
 				continue
 			}
 			if j, dup := seenHeader[strings.ToLower(h)]; dup {
-				r.add(Invalid, "REP-06", p, "redaction.headers[%d]: %q repeats redaction.headers[%d]; header names ignore letter case", i, h, j)
+				r.add(Invalid, "REP-06", p, "redaction.headers[%d]: %q repeats redaction.headers[%d]; header names ignore letter case, so list it once", i, h, j)
 				continue
 			}
 			seenHeader[strings.ToLower(h)] = i
@@ -306,9 +306,9 @@ func (r *Report) validateRepository(name string, d model.DriverConfig) {
 	for i, a := range d.Command {
 		switch {
 		case a == "" || strings.ContainsRune(a, 0):
-			r.add(Invalid, "INT-12", p, "driver %q: command[%d] is empty or holds a NUL byte", name, i)
+			r.add(Invalid, "INT-12", p, "driver %q: command[%d] is empty or holds a NUL byte; remove it, or write the argument out", name, i)
 		case strings.Contains(a, "${"):
-			r.add(Invalid, "INT-12", p, "driver %q: command[%d] %q can't use ${...}; the command is run as written, with no shell", name, i, a)
+			r.add(Invalid, "INT-12", p, "driver %q: command[%d] %q can't use ${...}; the command is run as written, with no shell, so write the value out", name, i, a)
 		case i == 0 && strings.Contains(a, "/") && checkRelPath(strings.TrimPrefix(a, "./")) != nil:
 			r.add(Invalid, "INT-12", p, "driver %q: command[0] %q must be a program on PATH, such as python3, or a clean path inside the driver's folder %s/, such as bin/proctor-driver-%s", name, a, folder, name)
 		}
@@ -356,7 +356,7 @@ func DriverTreeProblems(tree map[string]gitrepo.Entry, folder, where string) []s
 			continue
 		}
 		if !e.Regular() {
-			out = append(out, fmt.Sprintf("%s has %s at %s (Git mode %s); a repository driver's folder holds only regular files and folders, since its files are what runs", where, kindOf(e), p, e.Mode))
+			out = append(out, fmt.Sprintf("%s has %s at %s (Git mode %s); a repository driver's folder holds only regular files and folders, since its files are what runs: put the file itself there, or remove it", where, kindOf(e), p, e.Mode))
 		}
 		if gitFileProblem(p) != "" {
 			gitFiles = append(gitFiles, p)
@@ -389,9 +389,9 @@ func folderProblems(abs, rel string) []string {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil
 	case err != nil:
-		return []string{fmt.Sprintf("cannot read %s: %v", rel, err)}
+		return []string{fmt.Sprintf("cannot read %s: %v; check its permissions, so the user who runs Proctor can read it", rel, err)}
 	case !fi.IsDir():
-		return []string{fmt.Sprintf("%s isn't a folder; a repository driver's folder holds only regular files and folders", rel)}
+		return []string{fmt.Sprintf("%s isn't a folder; a repository driver's folder holds only regular files and folders, so make it a folder holding the driver's source", rel)}
 	}
 	var total int64
 	var problems, gitFiles []string
@@ -406,7 +406,7 @@ func folderProblems(abs, rel string) []string {
 		}
 		switch {
 		case e.Type()&fs.ModeSymlink != 0:
-			problems = append(problems, fmt.Sprintf("%s is a symbolic link; a repository driver's folder holds only regular files and folders, since its files are what runs", sub))
+			problems = append(problems, fmt.Sprintf("%s is a symbolic link; a repository driver's folder holds only regular files and folders, since its files are what runs: put the file or folder the link points to there instead", sub))
 			return nil
 		case e.IsDir():
 			return nil
@@ -414,7 +414,7 @@ func folderProblems(abs, rel string) []string {
 			gitFiles = append(gitFiles, sub)
 			return nil
 		case !e.Type().IsRegular():
-			problems = append(problems, fmt.Sprintf("%s isn't a regular file; a repository driver's folder holds only regular files and folders", sub))
+			problems = append(problems, fmt.Sprintf("%s isn't a regular file; a repository driver's folder holds only regular files and folders, so remove it", sub))
 			return nil
 		}
 		info, err := e.Info()
@@ -423,13 +423,13 @@ func folderProblems(abs, rel string) []string {
 		}
 		total += info.Size()
 		if total > MaxDriverFolder {
-			tooLarge = fmt.Sprintf("%s holds more than 256 MiB, the most Proctor runs from a driver's folder", rel)
+			tooLarge = fmt.Sprintf("%s holds more than 256 MiB, the most Proctor runs from a driver's folder; remove what the driver doesn't need to run, such as build output and caches", rel)
 			return fs.SkipAll
 		}
 		return nil
 	})
 	if err != nil {
-		return []string{fmt.Sprintf("cannot read %s: %v", rel, err)}
+		return []string{fmt.Sprintf("cannot read %s: %v; check its permissions, so the user who runs Proctor can read it", rel, err)}
 	}
 	if len(problems) > rowsShown {
 		problems = append(problems[:rowsShown], fmt.Sprintf("and %d more symbolic links or files that aren't regular in %s", len(problems)-rowsShown, rel))
@@ -499,6 +499,14 @@ func gitFileProblem(p string) string {
 	return ""
 }
 
+func yamlFix(err error) string {
+	msg := err.Error()
+	if strings.HasPrefix(msg, "yaml: ") && !strings.Contains(msg, "quote it") {
+		return "; correct the YAML on that line, such as its indentation, a missing colon or an unclosed quote or bracket"
+	}
+	return ""
+}
+
 func (r *Report) DriverPathFindings() bool {
 	for _, f := range r.Findings {
 		if f.Rule == "INT-12" || f.Rule == "INT-21" {
@@ -521,16 +529,16 @@ func (r *Report) validateIdentityCheck(c *model.Config) {
 	case ic.Path == "":
 		r.add(Invalid, "AUTH-04", p, "identity_check.path is required: the path that answers with the calling user, such as /api/me")
 	case strings.Contains(ic.Path, "${"):
-		r.add(Invalid, "AUTH-04", p, "identity_check.path %q can't use ${...}: the check runs before any scenario, with nothing to insert", ic.Path)
+		r.add(Invalid, "AUTH-04", p, "identity_check.path %q can't use ${...}: the check runs before any scenario, with nothing to insert, so write the path out", ic.Path)
 	default:
 		if err := identityCheckPath(ic.Path); err != nil {
-			r.add(Invalid, "AUTH-04", p, "identity_check.path: %v", err)
+			r.add(Invalid, "AUTH-04", p, "identity_check.path: %v; give the path alone, such as /api/me", err)
 		}
 	}
 	if ic.UserID == "" {
 		r.add(Invalid, "AUTH-04", p, "identity_check.user_id is required: the path in the response body that holds the user's ID, such as $.id")
 	} else if _, err := expr.ParsePath(ic.UserID); err != nil {
-		r.add(Invalid, "AUTH-04", p, "identity_check.user_id: %v", err)
+		r.add(Invalid, "AUTH-04", p, "identity_check.user_id: %v; give the path in the response body that holds the user's ID, such as $.id", err)
 	}
 }
 

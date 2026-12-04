@@ -204,7 +204,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		}
 	}
 	if o.earlierGiven && o.earlier == "" {
-		invalid("REP-10: --earlier-reports needs a folder")
+		invalid("REP-10: --earlier-reports needs a folder; give the folder that holds the earlier attempts' reports")
 	} else if o.earlierGiven {
 		if inside, err := within(repo.Dir(), o.earlier); err == nil && inside {
 			invalid("REP-10: the earlier reports' folder %s is inside the repository checkout; it must come from outside it", o.earlier)
@@ -253,7 +253,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	approved := ""
 	switch {
 	case o.approvedGiven && o.approved == "":
-		invalid("INT-23: --approved-head needs a commit")
+		invalid("INT-23: --approved-head needs a commit; give the head a code owner approved")
 	case o.approvedGiven:
 		if approved, err = repo.ResolveCommit(o.approved); err != nil {
 			violate("INT-23", "--approved-head: %v", err)
@@ -300,7 +300,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 
 	if base != "" && tested != "" {
 		if ch, err := protdiff.Compute(repo, base, tested, o.c.config); err != nil {
-			violate("INT-08", "%v", err)
+			violate("INT-08", "%v; check that this clone has both commits, and fetch them if not", err)
 		} else {
 			ar.ProtectedChanges = ch
 			ar.Trust.ApprovalRequired = ch.Count() > 0
@@ -316,7 +316,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	}
 	if prHead != "" && tested != "" {
 		if d, err := protdiff.Compute(repo, prHead, tested, o.c.config); err != nil {
-			violate("INT-08", "comparing the tested commit with the pull request head: %v", err)
+			violate("INT-08", "comparing the tested commit with the pull request head: %v; check that this clone has both commits, and fetch them if not", err)
 		} else {
 			v := d.Count() > 0
 			ar.Trust.ProtectedDiffersFromPRHead = &v
@@ -335,28 +335,28 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	case errors.Is(err, github.ErrNoToken):
 		violate("MODE-03", "the job offers no OIDC token, so the workflow that ran can't be verified; grant the job permissions: id-token: write (a pull request from a fork gets no token, so it can't give an authoritative result)")
 	case err != nil:
-		violate("MODE-03", "the job offers an OIDC token, but it can't be verified: %v", err)
+		violate("MODE-03", "the job offers an OIDC token, but it can't be verified: %v; run in a GitHub Actions job with permissions: id-token: write", err)
 	default:
 		ar.Trust.WorkflowIdentity = ident
 		if ar.Provenance.Repository == "" {
 			ar.Provenance.Repository = ident.Repository
 		} else if !strings.EqualFold(ar.Provenance.Repository, ident.Repository) {
-			violate("MODE-03", "GITHUB_REPOSITORY is %s, but the OIDC token is for %s", ar.Provenance.Repository, ident.Repository)
+			violate("MODE-03", "GITHUB_REPOSITORY is %s, but the OIDC token is for %s; run in a job of the repository it tests, and leave GITHUB_REPOSITORY as GitHub sets it", ar.Provenance.Repository, ident.Repository)
 		}
 		if tested != "" && ident.SHA != tested {
-			violate("MODE-03", "the workflow ran for commit %s, but the tested commit is %s", ident.SHA, tested)
+			violate("MODE-03", "the workflow ran for commit %s, but the tested commit is %s; test the commit the workflow ran for, GITHUB_SHA", ident.SHA, tested)
 		}
 		if event != nil && ident.EventName != event.name {
-			violate("MODE-03", "the OIDC token is for a %s event, but GITHUB_EVENT_NAME, which --github-event read, is %s", ident.EventName, event.name)
+			violate("MODE-03", "the OIDC token is for a %s event, but GITHUB_EVENT_NAME, which --github-event read, is %s; leave GITHUB_EVENT_NAME as GitHub sets it", ident.EventName, event.name)
 		}
 		if ar.Provenance.CIRunID == "" {
 			ar.Provenance.CIRunID, ar.Provenance.CIRunAttempt = ident.RunID, ident.RunAttempt
 		} else if ar.Provenance.CIRunID != ident.RunID || ar.Provenance.CIRunAttempt != ident.RunAttempt {
-			violate("MODE-03", "GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT don't match the OIDC token")
+			violate("MODE-03", "GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT don't match the OIDC token; leave them as GitHub sets them")
 		}
 		if base != "" {
 			if changed, err := workflowChanged(repo, ident, base); err != nil {
-				violate("MODE-04", "%v", err)
+				violate("MODE-04", "%v; check out with fetch-depth: 2 or more, so the commits of the workflow that ran are in the clone", err)
 			} else {
 				ar.Trust.WorkflowChanged = changed
 			}
@@ -381,12 +381,12 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		case errors.Is(err, github.ErrNotFound):
 			violate("INT-11", "%s", codeownersNotFound(repo, base, ar.Provenance.Repository))
 		default:
-			violate("INT-11", "checking CODEOWNERS with GitHub: %v", err)
+			violate("INT-11", "checking CODEOWNERS with GitHub: %v; check that the job reaches GitHub's API with a GITHUB_TOKEN that has contents: read, and run again", err)
 		}
 		for _, e := range errs {
 			s := fmt.Sprintf("%s line %d: %s", e.Path, e.Line, e.Kind)
 			ar.Trust.CodeownersErrors = append(ar.Trust.CodeownersErrors, s)
-			violate("INT-11", "GitHub reports a CODEOWNERS error: %s", s)
+			violate("INT-11", "GitHub reports a CODEOWNERS error: %s; fix that line on the base branch, since the check reads CODEOWNERS from there", s)
 		}
 	}
 	if base != "" && rep != nil && rep.Config != nil {
@@ -492,7 +492,7 @@ func (bd *baseDrivers) folders(dir string, sizes map[string]int64, ar *authRepor
 			}
 		}
 		if total > integrity.MaxDriverFolder {
-			ar.Violations = append(ar.Violations, fmt.Sprintf("INT-21: driver %q: %s at the base commit holds more than 256 MiB, the most Proctor runs from a driver's folder", name, folder))
+			ar.Violations = append(ar.Violations, fmt.Sprintf("INT-21: driver %q: %s at the base commit holds more than 256 MiB, the most Proctor runs from a driver's folder; on the base branch, remove what the driver doesn't need to run, such as build output and caches", name, folder))
 			ok = false
 		}
 		out[name] = filepath.Join(dir, filepath.FromSlash(folder))
@@ -523,7 +523,7 @@ func driversFromBase(repo *gitrepo.Repo, base, tested string, rep *integrity.Rep
 			tree, err = repo.Tree(tested)
 		}
 		if err != nil {
-			violate("INT-08", "reading the repository drivers of the base commit: %v", err)
+			violate("INT-08", "reading the repository drivers of the base commit: %v; check that this clone has both commits, and fetch them if not", err)
 			baseCfg = nil
 		}
 	}
@@ -590,11 +590,11 @@ func checkChangeKind(repo *gitrepo.Repo, ar *authReport, ch *protdiff.Result, co
 		return
 	}
 	if err := k.Check(repo, ch, config); err != nil {
-		violate("INT-08", "comparing the protected changes with change kind %s: %v", k.Kind, err)
+		violate("INT-08", "comparing the protected changes with change kind %s: %v; check that this clone has both commits, and fetch them if not", k.Kind, err)
 		return
 	}
 	for _, m := range k.Mismatches {
-		violate("CHG-02", "change kind %s (%s): %s: %s", k.Kind, k.SourceText(), m.Place, m.Reason)
+		violate("CHG-02", "change kind %s (%s): %s: %s; take it out of the change, or claim the kind that fits it", k.Kind, k.SourceText(), m.Place, m.Reason)
 	}
 }
 
@@ -912,7 +912,7 @@ func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out 
 		fmt.Fprintf(w, "UNOWNED            %d protected file(s): %s sets no protected_owners, so none was checked against CODEOWNERS; set it to the owners who must review them (reported only, OD-16; the report's trust.unowned_protected_paths lists them)\n", n, safe(rep.ConfigPath))
 	} else {
 		for _, u := range ar.Trust.UnownedProtectedPaths {
-			fmt.Fprintf(w, "UNOWNED            %s (no owner from protected_owners; reported only, OD-16)\n", safe(u))
+			fmt.Fprintf(w, "UNOWNED            %s (no owner from protected_owners: give it a CODEOWNERS rule that names one; reported only, OD-16)\n", safe(u))
 		}
 	}
 	if ar.Mode == rehearsalMode {
@@ -1151,12 +1151,12 @@ func checkPrograms(programs map[string]*model.BindingProgram, violate func(rule,
 		out[name] = sub
 		sum, err := fileSHA256(pr.Path)
 		if err != nil {
-			violate("REP-11", "%s: can't read the program %s: %v", key, pr.Path, err)
+			violate("REP-11", "%s: can't read the program %s: %v; give the path of the program the build job built", key, pr.Path, err)
 			continue
 		}
 		sub.RunningSHA256 = sum
 		if sum != pr.BuiltSHA256 {
-			violate("REP-11", "%s: the program at %s has sha256 %s, not the built program's %s", key, pr.Path, sum, pr.BuiltSHA256)
+			violate("REP-11", "%s: the program at %s has sha256 %s, not the built program's %s; point path at the program the build job built, and give its SHA-256 as built_sha256", key, pr.Path, sum, pr.BuiltSHA256)
 		}
 	}
 	return out
@@ -1238,16 +1238,16 @@ func checkImages(b *model.Binding, jobs map[string]string, violate func(rule, fo
 		case im != nil && im.RunBy != "" && !digestPattern.MatchString(im.BuiltDigest):
 			violate("REP-11", "%s.built_digest must be sha256: followed by 64 lowercase hex digits", key)
 		case im != nil && im.RunBy != "" && im.RunningDigest != "" && im.RunningDigest != im.BuiltDigest:
-			violate("REP-11", "%s: the running container was started from %s, not from the built image %s", key, im.RunningDigest, im.BuiltDigest)
+			violate("REP-11", "%s: the running container was started from %s, not from the built image %s; start it from the built image", key, im.RunningDigest, im.BuiltDigest)
 		case im != nil && im.RunBy != "":
 		case im == nil || im.BuiltDigest == "" || im.RunningDigest == "":
 			violate("REP-11", "the binding must give %s.built_digest and %s.running_digest", key, key)
 		case !digestPattern.MatchString(im.BuiltDigest) || !digestPattern.MatchString(im.RunningDigest):
 			violate("REP-11", "%s digests must be sha256: followed by 64 lowercase hex digits", key)
 		case im.BuiltDigest != im.RunningDigest && key == "image":
-			violate("REP-11", "the running application was started from %s, not from the built image %s", im.RunningDigest, im.BuiltDigest)
+			violate("REP-11", "the running application was started from %s, not from the built image %s; start it from the built image", im.RunningDigest, im.BuiltDigest)
 		case im.BuiltDigest != im.RunningDigest:
-			violate("REP-11", "%s: the running container was started from %s, not from the built image %s", key, im.RunningDigest, im.BuiltDigest)
+			violate("REP-11", "%s: the running container was started from %s, not from the built image %s; start it from the built image", key, im.RunningDigest, im.BuiltDigest)
 		}
 	}
 	if b.Image != nil {

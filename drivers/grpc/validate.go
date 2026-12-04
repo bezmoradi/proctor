@@ -300,7 +300,7 @@ func (v *validation) checkExpect(p protocol.ValidateParams, md protoreflect.Meth
 	if p.Variant != "" {
 		switch {
 		case p.Setup:
-			v.add("AUTH-06", "$.variant", "a credential variant is for negative tests, not setup")
+			v.add("AUTH-06", "$.variant", "a credential variant is for negative tests, not setup; send it in the scenario's own steps")
 		case !valid || (code != codes.Unauthenticated && code != codes.PermissionDenied):
 			v.add("AUTH-06", "$.expect.equal", "a call with credential variant %q must expect UNAUTHENTICATED or PERMISSION_DENIED in expect.equal[%q]", p.Variant, codePath)
 		}

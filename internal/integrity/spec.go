@@ -99,7 +99,7 @@ func (r *Report) validateSpec(sf SpecFile, c *model.Config, seen map[string]stri
 		r.add(Invalid, "INT-15", p, "version must be 2, got %d", s.Version)
 	}
 	if len(s.Scenarios) == 0 && len(s.Tables) == 0 {
-		r.add(Violation, "INT-04", p, "the specification defines no scenarios")
+		r.add(Violation, "INT-04", p, "the specification defines no scenarios; add at least one scenario or table")
 	}
 	for i := range s.Tables {
 		if id := s.Tables[i].ID; id != "" && !idPattern.MatchString(id) {
@@ -117,7 +117,7 @@ func (r *Report) validateSpec(sf SpecFile, c *model.Config, seen map[string]stri
 			where = fmt.Sprintf("table %s case", sc.Case.Label())
 		}
 		if !idPattern.MatchString(sc.ID) {
-			r.add(Invalid, "INT-02", p, "%s: invalid id %q", where, sc.ID)
+			r.add(Invalid, "INT-02", p, "%s: invalid id %q; an id is a letter or digit, then up to 127 letters, digits, '.', '_' or '-'", where, sc.ID)
 		} else if other, dup := seen[sc.ID]; dup {
 			kind := "scenario"
 			if sc.Case != nil {
@@ -126,7 +126,7 @@ func (r *Report) validateSpec(sf SpecFile, c *model.Config, seen map[string]stri
 			if first, here := local[sc.ID]; here {
 				r.add(Invalid, "INT-02", p, "%s: %s id %q is also used by %s in this file; the drivers' descriptions of steps are keyed by file and id, so theirs can't be told apart, and the checks that use them are skipped for every scenario with this id and every table with a case of it until the id is unique", where, kind, sc.ID, first)
 			} else {
-				r.add(Invalid, "INT-02", p, "%s: %s id %q is also used in %s", where, kind, sc.ID, other)
+				r.add(Invalid, "INT-02", p, "%s: %s id %q is also used in %s; give each scenario and case an id of its own", where, kind, sc.ID, other)
 			}
 		} else {
 			seen[sc.ID] = p
@@ -282,9 +282,9 @@ func (r *Report) validateStep(p string, at stepAt, sc *model.Scenario, c *model.
 	st := at.step
 	where := at.label
 	if !idPattern.MatchString(st.ID) {
-		r.add(Invalid, "INT-02", p, "%s: invalid step id %q", where, st.ID)
+		r.add(Invalid, "INT-02", p, "%s: invalid step id %q; an id is a letter or digit, then up to 127 letters, digits, '.', '_' or '-'", where, st.ID)
 	} else if ids[st.ID] {
-		r.add(Invalid, "INT-02", p, "%s: duplicate step id %q", where, st.ID)
+		r.add(Invalid, "INT-02", p, "%s: duplicate step id %q; give each step an id of its own", where, st.ID)
 	}
 	ids[st.ID] = true
 	where = fmt.Sprintf("%s (%s)", where, st.ID)
@@ -315,7 +315,7 @@ func (r *Report) validateStep(p string, at stepAt, sc *model.Scenario, c *model.
 		r.add(Invalid, "EXE-01", p, "%s: do %q must be <driver>.<operation>", where, st.Do)
 	default:
 		if _, configured := c.Drivers[driver]; !configured {
-			r.add(Invalid, "INT-12", p, "%s: do names driver %q, which proctor.yaml doesn't configure", where, driver)
+			r.add(Invalid, "INT-12", p, "%s: do names driver %q, which proctor.yaml doesn't configure; add it under drivers, or name a configured one", where, driver)
 		}
 	}
 	if st.With != nil {
@@ -478,22 +478,22 @@ func (r *Report) checkIdentity(p, where string, at stepAt, c *model.Config) {
 	st := at.step
 	id, declared := c.Identities[st.Identity]
 	if st.Identity != "" && !declared {
-		r.add(Invalid, "INT-12", p, "%s: identity %q is not declared in proctor.yaml", where, st.Identity)
+		r.add(Invalid, "INT-12", p, "%s: identity %q is not declared in proctor.yaml; declare it under identities, or name a declared one", where, st.Identity)
 	}
 	if st.Variant == "" {
 		return
 	}
 	switch {
 	case st.Identity == "":
-		r.add(Invalid, "AUTH-06", p, "%s: variant %q needs an identity", where, st.Variant)
+		r.add(Invalid, "AUTH-06", p, "%s: variant %q needs an identity; give the step the identity whose credential it varies", where, st.Variant)
 	case declared && !contains(id.Variants, st.Variant) && !contains(id.AcceptedVariants, st.Variant):
-		r.add(Invalid, "AUTH-06", p, "%s: identity %q has no credential variant %q", where, st.Identity, st.Variant)
+		r.add(Invalid, "AUTH-06", p, "%s: identity %q has no credential variant %q; add it under the identity's variants in proctor.yaml, or name one it has", where, st.Identity, st.Variant)
 	}
 	switch {
 	case at.setup:
-		r.add(Invalid, "AUTH-06", p, "%s: a credential variant is for negative tests, not setup", where)
+		r.add(Invalid, "AUTH-06", p, "%s: a credential variant is for negative tests, not setup; send it in the scenario's own steps", where)
 	case at.cleanup:
-		r.add(Invalid, "AUTH-06", p, "%s: a credential variant is for negative tests, not cleanup", where)
+		r.add(Invalid, "AUTH-06", p, "%s: a credential variant is for negative tests, not cleanup; send it in the scenario's own steps", where)
 	}
 }
 
@@ -1176,7 +1176,7 @@ func (r *Report) checkRefAt(p, where, name string, saved map[string]bool, c *mod
 			r.add(Invalid, "EXE-02", p, "%s: ${%s} may be used only in with, where it signs what the step sends", where, name)
 			return
 		case !contains(c.Secrets, h.Secret):
-			r.add(Invalid, "AUTH-07", p, "%s: ${%s}: secret %q is not declared in proctor.yaml", where, name, h.Secret)
+			r.add(Invalid, "AUTH-07", p, "%s: ${%s}: secret %q is not declared in proctor.yaml; declare it under secrets", where, name, h.Secret)
 		}
 		for _, part := range h.Parts {
 			if part.Ref != "" {
@@ -1204,7 +1204,7 @@ func (r *Report) checkRefAt(p, where, name string, saved map[string]bool, c *mod
 		case place == placeOther:
 			r.add(Invalid, "AUTH-07", p, "%s: ${%s} may be used only in with, at an argument its driver takes a secret in, as the key of ${hmac...}, and in excludes and differs, which check that a value doesn't hold it or isn't it", where, name)
 		case !contains(c.Secrets, expr.SecretName(name)):
-			r.add(Invalid, "AUTH-07", p, "%s: secret %q is not declared in proctor.yaml", where, expr.SecretName(name))
+			r.add(Invalid, "AUTH-07", p, "%s: secret %q is not declared in proctor.yaml; declare it under secrets", where, expr.SecretName(name))
 		}
 	case strings.HasPrefix(name, "instance."):
 		r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't an instance reference; a step, an expectation or an invariant can use ${%s}, ${%s} and ${%s}", where, name, expr.InstanceName, expr.InstanceIndex, expr.InstanceDir)

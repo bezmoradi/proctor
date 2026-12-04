@@ -202,7 +202,7 @@ func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 		pin.Detail = fmt.Sprintf("each job runs the image ID the binding's images.<service>.built_digest names, which the driver writes into the service in place of its image, and checks again on the exited container: %s", strings.Join(pinned, ", "))
 	default:
 		pin.Status = protocol.ProofUnproven
-		pin.Detail = fmt.Sprintf("the binding gives no images.<service>.built_digest for %s, so those jobs run whatever image the Compose files resolve to, which the fact's image names; an authoritative run requires the pin (REP-11)", strings.Join(unpinned, ", "))
+		pin.Detail = fmt.Sprintf("the binding gives no images.<service>.built_digest for %s, so those jobs run whatever image the Compose files resolve to, which the fact's image names; an authoritative run requires the pin, so give images.<service>.built_digest in the binding (REP-11)", strings.Join(unpinned, ", "))
 	}
 	proofs = append(proofs, pin)
 	return protocol.ProveResult{Proofs: proofs}, nil

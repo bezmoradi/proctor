@@ -167,7 +167,7 @@ func instancesRefusal(rep *integrity.Report, o runOptions) string {
 	case n < 1:
 		return "--instances must be at least 1 (" + instancesRule + ")"
 	case n > env.MaxInstances():
-		return fmt.Sprintf("--instances %d is more than environment.instances.max (%d) in %s (%s)", n, env.MaxInstances(), rep.ConfigPath, instancesRule)
+		return fmt.Sprintf("--instances %d is more than environment.instances.max (%d) in %s; give at most %d, or raise instances.max once the environment can run more (%s)", n, env.MaxInstances(), rep.ConfigPath, env.MaxInstances(), instancesRule)
 	case n > 1 && !env.ParallelSafe:
 		return fmt.Sprintf("--instances %d: %s doesn't declare environment.parallel_safe: true, so its instances may share state such as a working tree, a database or fixed host ports; run one instance, or make each instance's up script give it its own and declare parallel_safe (%s)", n, rep.ConfigPath, instancesRule)
 	}

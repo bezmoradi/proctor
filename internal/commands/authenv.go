@@ -32,16 +32,16 @@ func environmentVars(list []string) ([]string, error) {
 		case !lifecycle.ValidEnvName(name):
 			return nil, fmt.Errorf("--environment-var %q: give NAME=VALUE or NAME, the name letters, digits and _, not starting with a digit (%s)", item, baseEnvRule)
 		case proctorSets(name):
-			return nil, fmt.Errorf("--environment-var %s: Proctor sets %s for the scripts itself (%s)", name, name, baseEnvRule)
+			return nil, fmt.Errorf("--environment-var %s: Proctor sets %s for the scripts itself, so remove this --environment-var (%s)", name, name, baseEnvRule)
 		case seen[name]:
-			return nil, fmt.Errorf("--environment-var %s is given twice (%s)", name, baseEnvRule)
+			return nil, fmt.Errorf("--environment-var %s is given twice; give it once (%s)", name, baseEnvRule)
 		case strings.ContainsAny(value, "\x00"):
-			return nil, fmt.Errorf("--environment-var %s: the value holds a NUL byte (%s)", name, baseEnvRule)
+			return nil, fmt.Errorf("--environment-var %s: the value holds a NUL byte; remove it (%s)", name, baseEnvRule)
 		}
 		if !given {
 			v, ok := os.LookupEnv(name)
 			if !ok {
-				return nil, fmt.Errorf("--environment-var %s passes on Proctor's own %s, which isn't set (%s)", name, name, baseEnvRule)
+				return nil, fmt.Errorf("--environment-var %s passes on Proctor's own %s, which isn't set; set it in the job's environment, or give NAME=VALUE (%s)", name, name, baseEnvRule)
 			}
 			value = v
 		}
@@ -79,7 +79,7 @@ type baseEnv struct {
 func loadBaseEnv(repo *gitrepo.Repo, base, config string, violate func(rule, format string, args ...any), invalid func(format string, args ...any)) *baseEnv {
 	cs, err := integrity.NewCommitSource(repo, base)
 	if err != nil {
-		violate("INT-08", "reading the environment of the base commit: %v", err)
+		violate("INT-08", "reading the environment of the base commit: %v; check that this clone has the base commit, and fetch it if not", err)
 		return nil
 	}
 	lr := integrity.LoadConfig(cs, config)
@@ -94,13 +94,13 @@ func loadBaseEnv(repo *gitrepo.Repo, base, config string, violate func(rule, for
 	bad := false
 	for _, f := range lr.Findings {
 		if f.Rule == "ENV-01" {
-			invalid("%s: the base commit's environment: %s", baseEnvRule, strings.TrimPrefix(f.Path+": ", ": ")+f.Message)
+			invalid("%s: the base commit's environment: %s; fix it on the base branch first, or give --binding with an environment the workflow starts instead", baseEnvRule, strings.TrimPrefix(f.Path+": ", ": ")+f.Message)
 			bad = true
 		}
 	}
 	tree, err := repo.Tree(base)
 	if err != nil {
-		violate("INT-08", "reading the environment of the base commit: %v", err)
+		violate("INT-08", "reading the environment of the base commit: %v; check that this clone has the base commit, and fetch it if not", err)
 		return nil
 	}
 	be := &baseEnv{commit: base, cfg: lr.Config, root: lr.ProtectedRoot}
@@ -110,7 +110,7 @@ func loadBaseEnv(repo *gitrepo.Repo, base, config string, violate func(rule, for
 		}
 		e := tree[p]
 		if !e.Regular() {
-			violate("INT-13", "%s at the base commit is a symbolic link, a submodule or another entry that isn't a regular file (Git mode %s); --base-environment takes the environment only from the base commit's regular files", p, e.Mode)
+			violate("INT-13", "%s at the base commit is a symbolic link, a submodule or another entry that isn't a regular file (Git mode %s); --base-environment takes the environment only from the base commit's regular files, so commit the file itself on the base branch", p, e.Mode)
 			bad = true
 			continue
 		}
