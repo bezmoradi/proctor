@@ -98,6 +98,31 @@ open /tmp/mutate-html/index.html
 - `--out` must be outside the repository (exit 3: the pages hold its source code), not a symbolic link, and new or empty unless `--force`, which replaces the pages' files in it and leaves its other files. Each file is written with mode 0600 and the folder, when Proctor creates it, with 0700.
 - The report must come from a Proctor with this command (feature `mutate.html`): older reports have no `provenance.repository` and no `edits` per mutant, and are refused (exit 3).
 
+## Drafting mutants with an agent
+
+`proctor mutants generate` below reads Go only and makes small syntactic changes. For an application in another language, or for defects a person would actually ship, such as a missing permission check, a write that never happens or the wrong field returned, a coding agent can draft mutants for you. The draft is a suggestion: a person reviews it, and Proctor checks every edit before anything counts.
+
+Give the agent the application's code but not `proctor/`, so its mutants test the specifications instead of fitting them, and ask for the format above, for example:
+
+```text
+Read the application's code, not the proctor/ folder. Write 20 mutants to
+/tmp/draft-mutants.yaml in the format of docs/guides/mutation-testing.md.
+Each mutant plants one defect a user or another service would notice:
+a wrong status or field, a skipped permission check, a missing or extra
+write, an error swallowed, a message not sent. Each `find` is copied
+exactly from the file and is unique in it, or gives `line`. The changed
+code must still build. Give each a title that says what breaks. Leave out
+killed_by and anything that only changes style, logging or performance.
+```
+
+A good mutant changes what the application does, in a way a user or a caller could see; still builds, since a copy whose `up` fails stops the run; and isn't equivalent to the original, as a changed log message or an unreachable branch is. Then:
+
+1. Read each mutant and drop those that don't fit; the agent can't tell a defect from a change that's equally correct.
+2. Add the rest to the mutants file and run `proctor validate`, which refuses any edit that doesn't apply (MUT-01).
+3. Run them with `proctor mutate --only <id>,<id>`, or all of them, and read each survivor: either a scenario is missing, or the mutant doesn't change behavior and should go.
+
+The mutants file is under `proctor/`, so adding the draft needs a code owner's approval like any other protected change.
+
 ## Generating mutants
 
 `proctor mutants generate` writes a first draft of mutants for a Go project, so nobody types hundreds of edits by hand. It reads Go only, with the standard library's parser, and applies eight operators:
