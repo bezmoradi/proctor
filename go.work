@@ -37,7 +37,7 @@ use (
 	./simulators/http
 	./simulators/mail
 	./simulators/oidc
-	./simulators/ws
 	./simulators/otel
 	./simulators/ses
+	./simulators/ws
 )
