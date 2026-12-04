@@ -22,6 +22,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"proctor/internal/model"
+	"proctor/internal/toolpath"
 )
 
 const (
@@ -55,8 +56,12 @@ func dockerEnv() []string {
 }
 
 func findDocker() (string, error) {
-	p, err := exec.LookPath("docker")
-	if err != nil {
+	p, err := toolpath.Look("docker")
+	var fe *toolpath.FencedError
+	switch {
+	case errors.As(err, &fe):
+		return "", err
+	case err != nil:
 		return "", errors.New("docker isn't on PATH; a repository driver with an image runs in a Docker container, so install Docker or run without --drivers-in-images")
 	}
 	abs, err := filepath.Abs(p)
@@ -164,7 +169,12 @@ func resolveRepoHost(ctx context.Context, name string, dc model.DriverConfig, op
 	h.folder = folder
 	if !inImage {
 		h.origin = OriginCommand
-		h.hostProg = hostProgram(h.folder, dc.Command[0])
+		prog, err := hostProgram(h.folder, dc.Command[0])
+		if err != nil {
+			probs.add(ExitInvalid, "driver %s: its command's program: %v", name, err)
+			return nil
+		}
+		h.hostProg = prog
 		if opt.Authoritative && !h.makeState(opt, probs) {
 			return nil
 		}
@@ -173,7 +183,7 @@ func resolveRepoHost(ctx context.Context, name string, dc model.DriverConfig, op
 	h.origin = OriginImage
 	docker, err := findDocker()
 	if err != nil {
-		probs.add(ExitError, "driver %s: %v", name, err)
+		probs.add(lookupExit(err), "driver %s: %v", name, err)
 		return nil
 	}
 	h.docker = docker
@@ -189,17 +199,30 @@ func resolveRepoHost(ctx context.Context, name string, dc model.DriverConfig, op
 	return h
 }
 
-func hostProgram(folder, program string) string {
+func hostProgram(folder, program string) (string, error) {
 	if strings.Contains(program, "/") {
-		return filepath.Join(folder, filepath.FromSlash(program))
+		return filepath.Join(folder, filepath.FromSlash(program)), nil
 	}
-	if p, err := exec.LookPath(program); err == nil {
-		if abs, err := filepath.Abs(p); err == nil {
-			return abs
-		}
-		return p
+	p, err := toolpath.Look(program)
+	var fe *toolpath.FencedError
+	switch {
+	case errors.As(err, &fe):
+		return "", err
+	case err != nil:
+		return "", nil
 	}
-	return ""
+	if abs, err := filepath.Abs(p); err == nil {
+		return abs, nil
+	}
+	return p, nil
+}
+
+func lookupExit(err error) int {
+	var fe *toolpath.FencedError
+	if errors.As(err, &fe) {
+		return ExitInvalid
+	}
+	return ExitError
 }
 
 func (h *host) makeState(opt Options, probs *problems) bool {
@@ -255,7 +278,11 @@ func (h *host) startProcess(ctx context.Context) (*protocol.Client, error) {
 		if h.tmp != "" {
 			tmp = filepath.Join(h.tmp, "tmp")
 		}
-		return protocol.StartIn(ctx, h.folder, h.command[0], h.command[1:], hostCommandEnv(h.home, tmp))
+		prog := h.command[0]
+		if !strings.Contains(prog, "/") && h.hostProg != "" {
+			prog = h.hostProg
+		}
+		return protocol.StartIn(ctx, h.folder, prog, h.command[1:], hostCommandEnv(h.home, tmp))
 	}
 	b := make([]byte, 8)
 	if _, err := rand.Read(b); err != nil {

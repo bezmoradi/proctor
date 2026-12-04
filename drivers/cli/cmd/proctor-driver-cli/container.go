@@ -116,12 +116,14 @@ func parseContainer(raw map[string]any, bad func(string, ...any)) *containerTarg
 	return t
 }
 
-func (d *driver) checkContainerCommands() []string {
+func (d *driver) checkContainerCommands(programs map[string]string) []string {
 	var msgs []string
 	for _, name := range sortedKeys(d.commands) {
 		c := d.commands[name]
 		at := "policy: commands." + name
 		switch p := c.Program; {
+		case programs[p] != "":
+			msgs = append(msgs, fmt.Sprintf("%s: program %s is a name the binding's programs lists, the file %s on this machine, but the binding runs the commands in %s, where that file isn't what would run: give program its absolute path in the container, or run the commands on this machine through a wrapper, which runs the programs entry's file (%s)", at, p, programs[p], d.target.describe(), connectionRule))
 		case strings.HasPrefix(p, "/"), strings.HasPrefix(p, instanceDirRef), !strings.Contains(p, "/"):
 		default:
 			msgs = append(msgs, fmt.Sprintf("%s: program %s is a path from the repository root, but the binding runs the commands in %s, so program names a file in the container: give its absolute path there, or a name the container's PATH finds (%s)", at, p, d.target.describe(), connectionRule))

@@ -182,8 +182,9 @@ var connectionSchema = map[string]any{
 			"required":             []string{"root", "protected_root"},
 			"additionalProperties": false,
 		},
-		"values":  map[string]any{"type": "object", "additionalProperties": text},
-		"wrapper": textList,
+		"programs": map[string]any{"type": "object", "additionalProperties": text},
+		"values":   map[string]any{"type": "object", "additionalProperties": text},
+		"wrapper":  textList,
 		"container": map[string]any{
 			"type":                 "object",
 			"properties":           map[string]any{"name": text, "socket": text},
@@ -271,7 +272,7 @@ func (d *driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	}
 	if target != nil {
 		d.target = target
-		if msgs := d.checkContainerCommands(); len(msgs) > 0 {
+		if msgs := d.checkContainerCommands(repo.programs); len(msgs) > 0 {
 			d.target = nil
 			return protocol.Lastingf(protocol.CauseInvalidRequest, "%s", strings.Join(msgs, "; "))
 		}

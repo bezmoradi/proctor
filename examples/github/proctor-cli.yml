@@ -144,7 +144,7 @@ jobs:
           if [ "$APPROVED" = true ]; then
             set -- --approved-head "${PR_HEAD:-$TESTED}"
           fi
-          PATH="$temp/subject:$PATH" TMPDIR="$temp/work" "$PROCTOR_BIN/proctor" run --authoritative --github-event --config proctor/proctor.yaml \
+          TMPDIR="$temp/work" "$PROCTOR_BIN/proctor" run --authoritative --github-event --config proctor/proctor.yaml \
             --binding "$binding" --received "$RUNNER_TEMP/received" \
             --report "$RUNNER_TEMP/report-$GITHUB_RUN_ATTEMPT.json" "$@"
       - name: Upload the report

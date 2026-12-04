@@ -17,6 +17,7 @@ type repository struct {
 	real           string
 	protectedRoot  string
 	protectedPaths []string
+	programs       map[string]string
 }
 
 var errInstanceDir = errors.New("program holds " + instanceDirRef + ", which Proctor fills in only when it runs the command")
@@ -30,6 +31,8 @@ func (r *repository) resolve(c *command) (string, error) {
 		p = c.Program
 	case strings.Contains(c.Program, "/"):
 		p = filepath.Join(r.root, filepath.FromSlash(c.Program))
+	case r.programs[c.Program] != "":
+		p = r.programs[c.Program]
 	default:
 		found, err := exec.LookPath(c.Program)
 		switch {

@@ -380,12 +380,13 @@ func parseConnection(raw any, secrets protocol.Secrets, commands map[string]*com
 			ProtectedRoot  string   `json:"protected_root"`
 			ProtectedPaths []string `json:"protected_paths"`
 		} `json:"repository"`
+		Programs  map[string]string `json:"programs"`
 		Values    map[string]string `json:"values"`
 		Wrapper   []string          `json:"wrapper"`
 		Container map[string]any    `json:"container"`
 	}
 	if err := protocol.Decode(raw, &conn); err != nil {
-		bad("%v; the cli binding has repository, values, wrapper, container and <NAME>_env keys only", err)
+		bad("%v; the cli binding has repository, programs, values, wrapper, container and <NAME>_env keys only", err)
 		return nil, nil, nil, nil, ruleError(msgs, connectionRule)
 	}
 	if conn.Repository == nil {
@@ -406,6 +407,17 @@ func parseConnection(raw any, secrets protocol.Secrets, commands map[string]*com
 	}
 	if err := checkLocal(r.ProtectedRoot); err != nil || r.ProtectedRoot == "" {
 		bad("repository.protected_root %q must be a folder relative to the repository root, such as proctor", r.ProtectedRoot)
+	}
+	for _, name := range sortedKeys(conn.Programs) {
+		p := conn.Programs[name]
+		if !filepath.IsAbs(p) || filepath.Clean(p) != p {
+			bad("programs.%s %q must be a clean absolute path", name, p)
+			continue
+		}
+		if repo.programs == nil {
+			repo.programs = map[string]string{}
+		}
+		repo.programs[name] = p
 	}
 	for i, e := range r.ProtectedPaths {
 		if err := checkLocal(strings.TrimSuffix(e, "/")); err != nil || e == "" || e == "/" {

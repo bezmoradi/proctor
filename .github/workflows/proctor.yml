@@ -285,7 +285,7 @@ jobs:
           if [ "$APPROVED" = true ]; then
             set -- "$@" --approved-head "${PR_HEAD:-$TESTED}"
           fi
-          PATH="$SUBJECT_BIN:$PATH" TMPDIR="$WORK" PROCTOR_NO_UPDATE_CHECK=1 "$verifier" run --authoritative --config proctor/proctor.yaml \
+          PATH="$PATH:$SUBJECT_BIN" TMPDIR="$WORK" PROCTOR_NO_UPDATE_CHECK=1 "$verifier" run --authoritative --config proctor/proctor.yaml \
             --binding "$binding" \
             --report "$RUNNER_TEMP/report-$GITHUB_RUN_ATTEMPT.json" "$@"
       - name: Upload the report

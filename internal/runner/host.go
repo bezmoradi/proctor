@@ -329,6 +329,7 @@ const (
 	officialNotebook = "notebook"
 	officialSQLite   = "sqlite"
 	repositoryKey    = "repository"
+	programsKey      = "programs"
 	composeImagesKey = "images"
 	composeAppLogKey = "app_log"
 )
@@ -340,7 +341,11 @@ func addRepository(cfg *model.Config, b *model.Binding, opt Options, conns map[s
 			continue
 		}
 		set := false
-		for _, k := range []string{repositoryKey, repositoryKey + "_env"} {
+		keys := []string{repositoryKey, repositoryKey + "_env"}
+		if dc.Official == officialCLI {
+			keys = append(keys, programsKey, programsKey+"_env")
+		}
+		for _, k := range keys {
 			if _, has := b.Drivers[name][k]; has {
 				probs.add(ExitInvalid, "binding: drivers.%s.%s is set by Proctor; remove it", name, k)
 				set = true
@@ -381,6 +386,15 @@ func addRepository(cfg *model.Config, b *model.Binding, opt Options, conns map[s
 			paths = append(paths, p)
 		}
 		conn[repositoryKey] = map[string]any{"root": root, "protected_root": opt.ProtectedRoot, "protected_paths": paths}
+		if dc.Official == officialCLI && len(b.Programs) > 0 {
+			programs := map[string]any{}
+			for _, p := range sortedKeys(b.Programs) {
+				if pr := b.Programs[p]; pr != nil && pr.Path != "" {
+					programs[p] = pr.Path
+				}
+			}
+			conn[programsKey] = programs
+		}
 		conns[name] = conn
 	}
 }

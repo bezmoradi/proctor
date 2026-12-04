@@ -34,6 +34,7 @@ components:
   mutate: { in: internal/mutate }
   lifecycle: { in: internal/lifecycle }
   mutreport: { in: internal/mutreport }
+  toolpath: { in: internal/toolpath }
   commands: { in: internal/commands }
   cmd: { in: cmd/proctor }
   spy: { in: cmd/proctor-spy }
@@ -50,11 +51,13 @@ deps:
     mayDependOn: [expr, model]
   applogs:
     mayDependOn: [expr, model, transcript]
+  gitrepo:
+    mayDependOn: [toolpath]
   integrity:
     mayDependOn: [applogs, expr, gitrepo, model, strictyaml, transcript]
     canUse: [protocol-refs, protocol-schema, yaml]
   runner:
-    mayDependOn: [applogs, expr, integrity, model, transcript]
+    mayDependOn: [applogs, expr, integrity, model, toolpath, transcript]
     canUse: [protocol, protocol-refs, protocol-schema]
   protdiff:
     mayDependOn: [expr, gitrepo, integrity, model, strictyaml, transcript]
@@ -62,13 +65,13 @@ deps:
   mutgen:
     mayDependOn: [model]
   lifecycle:
-    mayDependOn: [model]
+    mayDependOn: [model, toolpath]
   mutate:
     mayDependOn: [lifecycle, model, runner]
   mutreport:
     mayDependOn: [model, mutate, mutgen]
   commands:
-    mayDependOn: [applogs, expr, github, gitrepo, integrity, lifecycle, model, mutate, mutgen, mutreport, protdiff, runner, strictyaml, transcript]
+    mayDependOn: [applogs, expr, github, gitrepo, integrity, lifecycle, model, mutate, mutgen, mutreport, protdiff, runner, strictyaml, toolpath, transcript]
     canUse: [cobra, yaml]
   cmd:
     mayDependOn: [commands]

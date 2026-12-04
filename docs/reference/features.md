@@ -53,6 +53,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `cli` | The cli driver | Yes: `official: cli` |
 | `cli.answer_fits` | A cli answer always fits the driver protocol's 16 MiB message: `stderr_text` is cut sooner when it must be | No |
 | `cli.args_line_breaks` | A cli step's argument or `env` value can hold a tab, a line feed or a carriage return, which the request excerpt shows escaped; NUL and other control characters are still refused (CLI-03) | Yes: a cli step's argument that holds one |
+| `cli.binding_programs` | A cli command whose `program` is a name the binding's `programs` lists runs that entry's file, not one found on `PATH` ([CLI checks](drivers/programs.md#cli-checks)) | No: a binding key |
 | `cli.binding_values` | The cli binding's `values`, the plain value of a variable a command lists in `env`, which the report shows (CLI-02) | No: a binding key |
 | `cli.command_timeout_deadline` | A cli step without its own `timeout` waits for its command's policy `timeout` instead of `--call-timeout` | Yes: a step without `timeout` that runs a command with `timeout` |
 | `cli.container` | The cli binding's `container`, `{ name, socket }`: every command runs in a running container through Docker's API, its program checked there, signals and the deadline delivered to its process group inside the container, and a keeper that stops what is left when the driver ends; with `proof sandbox` proven from what Docker reports, it stands in for `wrapper` in authoritative mode (MODE-06) ([Commands in a container](drivers/programs.md#commands-in-a-container)) | No: a binding key |
@@ -277,6 +278,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `mcp05.full_path` | MCP-05's message for a header path with capital letters gives the whole path to write instead, such as `$.headers.www-authenticate[0]` for `$.headers.WWW-Authenticate[0]` | No |
 | `mode03.identity_required` | Authoritative mode needs the job's verified OIDC identity (MODE-03) | No |
 | `mode06.cli_wrapper_required` | An authoritative run, or its rehearsal, refuses a cli driver without a binding `wrapper` (MODE-06) | No: a binding check |
+| `mode09.tool_path` | An authoritative run, or its rehearsal, runs `git`, `docker`, `ps` and a repository driver's command given by name only from `PATH` folders outside the checkout and the binding's program folders, gives the drivers and environment scripts that `PATH`, and refuses a tool found only there (MODE-09) | No |
 | `mongodb` | The mongodb driver: `mongodb.find` and `mongodb.count` read the documents the application stored in MongoDB, as a user the driver proves can only read the declared collections (MONGO-05) ([MongoDB checks](drivers/databases.md#mongodb-checks)) | Yes: `official: mongodb` |
 | `mutants.build_check_exit2` | `proctor mutants generate --build-check` exits 2 when the unchanged copy doesn't build | No |
 | `mutants.generate` | The `proctor mutants generate` command | No: a command |

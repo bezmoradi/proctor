@@ -24,6 +24,7 @@ import (
 	"proctor/internal/protdiff"
 	"proctor/internal/runner"
 	"proctor/internal/strictyaml"
+	"proctor/internal/toolpath"
 )
 
 type authOptions struct {
@@ -152,6 +153,14 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		fmt.Fprintln(stderr, "proctor run: --binding is required")
 		return refusalReport(o.report, mode, o.c.json, exitInvalid, "--binding is required", stdout, stderr)
 	}
+	fenceTools(o.c.repo, o.binding)
+	if _, err := toolpath.Look("git"); err != nil {
+		var fe *toolpath.FencedError
+		if errors.As(err, &fe) {
+			fmt.Fprintf(stderr, "proctor run: %s\n", safe(err.Error()))
+			return refusalReport(o.report, mode, o.c.json, exitInvalid, err.Error(), stdout, stderr)
+		}
+	}
 	repo, err := gitrepo.Open(o.c.repo)
 	if err != nil {
 		fmt.Fprintf(stderr, "proctor: %s\n", safe(err.Error()))
@@ -161,6 +170,9 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	ar := newAuthReport(mode)
 	violate := func(rule, format string, args ...any) {
 		ar.Violations = append(ar.Violations, rule+": "+fmt.Sprintf(format, args...))
+	}
+	for _, m := range toolpath.Restrict(toolpath.Fence{Dir: repo.Dir(), Why: checkoutFence, Tree: true}) {
+		violate(toolpath.Rule, "%s", m)
 	}
 	invalid := func(format string, args ...any) { ar.Errors = append(ar.Errors, fmt.Sprintf(format, args...)) }
 	var event *ghEvent
@@ -702,12 +714,53 @@ func authBinding(ar *authReport, repoDir string, rep *integrity.Report, path str
 		jobs = composeJobServices(rep.Config)
 	}
 	ar.Provenance.Programs = checkSubjects(b, jobs, violate)
+	for _, m := range toolpath.Restrict(programFences(b)...) {
+		violate(toolpath.Rule, "%s", m)
+	}
 	if rep != nil {
 		checkCLIWrappers(repoDir, rep.Config, b, invalid)
 		requireCLIWrapper(rep.Config, b, invalid)
 		checkComposeFiles(repoDir, rep.Config, b, invalid)
 	}
 	return b
+}
+
+const checkoutFence = "inside the repository checkout"
+
+func fenceTools(repoArg, binding string) {
+	var fences []toolpath.Fence
+	if dir, err := filepath.Abs(repoArg); err == nil {
+		fences = append(fences, toolpath.Fence{Dir: dir, Why: checkoutFence, Tree: true})
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = real
+		}
+		for d := dir; ; d = filepath.Dir(d) {
+			if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
+				fences = append(fences, toolpath.Fence{Dir: d, Why: checkoutFence, Tree: true})
+				break
+			}
+			if filepath.Dir(d) == d {
+				break
+			}
+		}
+	}
+	if binding != "" {
+		b := &model.Binding{}
+		if data, err := os.ReadFile(binding); err == nil && strictyaml.Decode(data, b) == nil {
+			fences = append(fences, programFences(b)...)
+		}
+	}
+	toolpath.Restrict(fences...)
+}
+
+func programFences(b *model.Binding) []toolpath.Fence {
+	var out []toolpath.Fence
+	for _, name := range sortedNames(b.Programs) {
+		if pr := b.Programs[name]; pr != nil && filepath.IsAbs(pr.Path) {
+			out = append(out, toolpath.Fence{Dir: filepath.Dir(filepath.Clean(pr.Path)), Why: "the folder of the binding's program " + name})
+		}
+	}
+	return out
 }
 
 func bindingOutside(repoDir, path string, invalid func(format string, args ...any)) {
