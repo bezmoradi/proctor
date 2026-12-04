@@ -18,7 +18,7 @@ import (
 
 const (
 	secretRefusal = "${%s} can't stand in %s: the sqlite driver takes a secret in no argument; a declared secret may stand only in an argument that takes one, as the key of ${hmac...}, and in excludes and differs (Proctor's docs/reference/specifications.md, \"Where a secret may stand\")"
-	fillRefusal   = "${%s} can't stand in %s: ${fill(N)} may stand only in an http request's body or headers or a browser.fill value"
+	fillRefusal   = "${%s} can't stand in %s: ${fill(N)} may stand only in an http request's body or headers, a ws.connect's headers, a ws.send's json or text, or a browser.fill value"
 )
 
 var Version = "0.0.0-dev"

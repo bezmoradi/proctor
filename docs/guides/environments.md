@@ -139,7 +139,7 @@ An application that refuses to call private addresses refuses a sim on a default
 
 ## One-shot jobs
 
-An application that runs once and exits, such as a nightly digest, an import or a report, is started by a cli `act` command, such as a script that runs it with `docker compose run`, and checked by its exit code, what it printed and what it changed ([CLI checks](../reference/drivers.md#cli-checks)). `proctor_compose_run_logged SERVICE [ARGS...]` runs `docker compose run --rm -T SERVICE ARGS...` in the instance's Compose project, and keeps the job's two streams apart:
+An application that runs once and exits, such as a nightly invoice run, an import or a report, is started by a cli `act` command, such as a script that runs it with `docker compose run`, and checked by its exit code, what it printed and what it changed ([CLI checks](../reference/drivers.md#cli-checks)). `proctor_compose_run_logged SERVICE [ARGS...]` runs `docker compose run --rm -T SERVICE ARGS...` in the instance's Compose project, and keeps the job's two streams apart:
 
 - Standard output passes through untouched, so the step's `stdout_text` and `stdout_json` hold what the job printed, and standard input reaches the job, so the step's `stdin` does too.
 - Each line on standard error is appended, as it arrives, to `proctor_app_log`, the absolute path of the binding's `app_logs.file` ([Application logs](specifications.md#application-logs)): a line that is a JSON object as it is, and any other line as `{"level":"INFO","msg":"<the line>","service":"<SERVICE>","stream":"stderr"}`, with `"` and `\` escaped, a tab as `\t` and other control characters as `\u00XX`. `proctor_log_level` sets that level (default `INFO`); empty lines are skipped. Compose's own progress output is off (`--progress quiet`), so only the job's lines arrive. The scenario's app-log check then reads them like any other line: an `ERROR` line fails the scenario unless `expect_logs` lists it.
@@ -155,10 +155,10 @@ drivers:
     official: cli
     policy:
       commands:
-        digest:
-          program: proctor/environments/digest.sh
+        invoices:
+          program: proctor/environments/invoices.sh
           kind: act
-          targets: [digest]
+          targets: [invoices]
           extra_args: 1
           timeout: 1m
           env: [PROCTOR_KIT_DIR, APP_LOG, COMPOSE_FILE]
@@ -167,11 +167,11 @@ drivers:
 
 ```sh
 #!/bin/sh
-# proctor/environments/digest.sh
+# proctor/environments/invoices.sh
 set -eu
 . "$PROCTOR_KIT_DIR/proctor-env.sh"
 proctor_app_log=$APP_LOG
-proctor_compose_run_logged digest "$@"
+proctor_compose_run_logged invoices "$@"
 ```
 
 ```sh
@@ -191,9 +191,9 @@ YAML
 ```
 
 ```yaml
-- id: digest
+- id: invoices
   do: cli.run
-  with: { command: digest, args: ["${run.id}"] }
+  with: { command: invoices, args: ["${run.id}"] }
   expect: { equal: { $.exit_code: 3, $.stdout_json.sent: 2, $.stdout_json.failed: 1 } }
 ```
 

@@ -13,7 +13,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
-const fillRefusal = "${%s} can't stand in %s: ${fill(N)} may stand only in an http request's body or headers or a browser.fill value"
+const fillRefusal = "${%s} can't stand in %s: ${fill(N)} may stand only in an http request's body or headers, a ws.connect's headers, a ws.send's json or text, or a browser.fill value"
 
 var (
 	savedRE  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)

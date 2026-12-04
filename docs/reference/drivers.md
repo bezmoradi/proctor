@@ -1120,8 +1120,8 @@ HTTPS_PROXY=http://127.0.0.1:18194 curl --cacert /tmp/sim/vendor-ca.pem https://
     route: messages
     answers:
       - { status: 529, json: { type: error, error: { type: overloaded_error, message: Overloaded } } }
-      - { anthropic: { tool_use: { name: pick_digest, input: { choice: 2 } } } }
-      - { anthropic: { text: "Digest for {{body.metadata.user_id}} is ready." } }
+      - { anthropic: { tool_use: { name: route_ticket, input: { queue: billing } } } }
+      - { anthropic: { text: "Ticket from {{body.metadata.user_id}} sent to billing." } }
   expect: { equal: { $.active: true, $.answers: 3 } }
   save: { mark: $.last_seq }
 ```
@@ -1137,16 +1137,16 @@ A route answers as an AI model's API with `respond.anthropic` (the Anthropic Mes
 # proctor/environments/sims/llm.yaml
 version: 1
 routes:
-  - id: pick
+  - id: triage
     match:
       method: POST
       path: /v1/messages
-      anthropic: { tools_exactly: [pick_digest, web_search], prompt_matches: '(?s).*summary.*' }
+      anthropic: { tools_exactly: [route_ticket, search_articles], prompt_matches: '(?s).*refund.*' }
     respond:
       anthropic:
         content:
-          - text: Picking the digest.
-          - tool_use: { name: pick_digest, input: { choice: 2 } }
+          - text: Routing the ticket.
+          - tool_use: { name: route_ticket, input: { queue: billing } }
         usage: { input_tokens: 42, output_tokens: 17 }
   - id: chat
     match: { method: POST, path: /v1/chat/completions, openai: { tools_include: [get_weather] } }
@@ -1426,26 +1426,26 @@ The sim writes `[redacted]` in place of the headers HTTP fakes hide, of the form
 version: 1
 redact: { headers: [x-signature] }
 users:
-  - name: digest@example.test
-    password_env: MAIL_DIGEST_PASSWORD
-    addresses: [digest@example.test]
+  - name: billing@example.test
+    password_env: MAIL_BILLING_PASSWORD
+    addresses: [billing@example.test]
     save_sent: true
     folders:
       - { name: "Mail/Sent", special_use: \Sent }
       - { name: Archive, special_use: \Archive }
     messages:
       - folder: INBOX
-        from: "Owner <owner@example.test>"
-        to: [digest@example.test]
-        subject: Welcome
-        text: Hello
+        from: "Customer <customer@example.test>"
+        to: [billing@example.test]
+        subject: Invoice address
+        text: Please send invoices to our accounts team.
         date: "2026-12-01T09:00:00Z"
 ```
 
 - A user's `name` is the login name the application gives over SMTP and IMAP, compared ignoring case, and matches `^[A-Za-z0-9][A-Za-z0-9._%+@-]{0,127}$`. The sim reads the user's password from the environment variable `password_env` names when it starts, and exits 2 when it isn't set, so the password is never in the repository. Give the application the same value, such as through a cli command's `env` and the binding's `<NAME>_env`, which also makes it a secret Proctor looks for in what the application sends (below). At most 100 users.
 - `addresses` (at most 20 a user) are where mail for the user lands: a message the sim accepts for one of them goes into the user's INBOX. With `save_sent: true`, a copy of each message the user sends goes into the user's `\Sent` folder, marked `\Seen`, as a provider that files sent mail does. Nothing else goes anywhere.
 - `folders` lists the user's folders besides INBOX, which every user has; without it a user has INBOX and `Sent` with `\Sent`. A name is printable ASCII without `"`, `\`, `%`, `*` or `&`, with `/` between levels, and `special_use` is one of `\All`, `\Archive`, `\Drafts`, `\Flagged`, `\Junk`, `\Sent` and `\Trash` (RFC 6154), each on one folder at most. At most 50 folders a user; IMAP can't create, delete or rename one.
-- `messages` (at most 1,000 a user) are in the mailboxes when the sim starts and after a reset, in the order listed. Each has `folder` (INBOX when absent), `flags` (`\Seen`, `\Answered`, `\Flagged`, `\Deleted`, `\Draft` or a keyword), `date` (RFC 3339; the message's `INTERNALDATE`, and its `Date` header unless it is `raw`; the time it is put there when absent), and either `from`, `to` and `cc` (addresses such as `Owner <owner@example.test>`), `subject`, `text` and `html` (one gives a single part, both a `multipart/alternative`) and `headers` (any but the ones those keys set; a `Message-ID` is made when absent), or `raw`, the whole RFC 5322 message.
+- `messages` (at most 1,000 a user) are in the mailboxes when the sim starts and after a reset, in the order listed. Each has `folder` (INBOX when absent), `flags` (`\Seen`, `\Answered`, `\Flagged`, `\Deleted`, `\Draft` or a keyword), `date` (RFC 3339; the message's `INTERNALDATE`, and its `Date` header unless it is `raw`; the time it is put there when absent), and either `from`, `to` and `cc` (addresses such as `Customer <customer@example.test>`), `subject`, `text` and `html` (one gives a single part, both a `multipart/alternative`) and `headers` (any but the ones those keys set; a `Message-ID` is made when absent), or `raw`, the whole RFC 5322 message.
 - `redact.headers` names headers of the mail the application sends whose values the sim replaces with `[redacted]` before it keeps anything (below).
 
 ### Pointing the application at the sim
@@ -1453,7 +1453,7 @@ users:
 The sim speaks SMTP and IMAP only over TLS, as a provider does, with a certificate for the names `--tls-name` lists, signed by a CA it makes at start and writes to `--ca-out`, as for [HTTP fakes](#http-fakes) (or `--cert` and `--key`):
 
 ```sh
-MAIL_DIGEST_PASSWORD=... proctor-sim-mail --config proctor/environments/sims/mail.yaml \
+MAIL_BILLING_PASSWORD=... proctor-sim-mail --config proctor/environments/sims/mail.yaml \
   --smtp 127.0.0.1:18587 --imaps 127.0.0.1:18993 --control 127.0.0.1:18197 \
   --tls-name mail.sim.test,127.0.0.1 --ca-out /tmp/sim/mail-ca.pem
 ```
@@ -1470,7 +1470,7 @@ services:
     user: "${SIM_USER:?set SIM_USER to your user and group ids, such as 1000:1000}"
     command: [/opt/proctor/proctor-sim-mail, --config, /sims/mail.yaml, --smtp, "0.0.0.0:587", --imaps, "0.0.0.0:993", --control, "0.0.0.0:18197",
       --tls-name, "smtp.mail.example.test,imap.mail.example.test", --ca-out, /ca/mail-ca.pem]
-    environment: [MAIL_DIGEST_PASSWORD]
+    environment: [MAIL_BILLING_PASSWORD]
     sysctls: { net.ipv4.ip_unprivileged_port_start: "0" }
     volumes:
       - ./.proctor-sims/proctor-sim-mail:/opt/proctor/proctor-sim-mail:ro
@@ -1482,7 +1482,7 @@ services:
   app:
     # the application under test, with its own image and settings
     environment:
-      MAIL_PASSWORD: ${MAIL_DIGEST_PASSWORD}
+      MAIL_PASSWORD: ${MAIL_BILLING_PASSWORD}
       SSL_CERT_FILE: /etc/mail-ca/mail-ca.pem
     volumes: ["./.proctor-sims/ca:/etc/mail-ca:ro"]
 ```
@@ -1501,32 +1501,32 @@ steps:
     save: { mark: $.last_seq }
   - id: send
     do: app.run
-    with: { command: send-digest }
+    with: { command: send-invoice }
     expect: { equal: { $.exit_code: 0 } }
   - id: sent
     do: mail.sent
-    with: { to: owner@example.test, after: "${mark}" }
+    with: { to: customer@example.test, after: "${mark}" }
     expect:
       equal:
         $.count: 1
-        $.emails[0].auth_user: digest@example.test
-        $.emails[0].subject: "Your digest for ${run.id}"
+        $.emails[0].auth_user: billing@example.test
+        $.emails[0].subject: "Invoice INV-${run.id}"
       contains:
-        $.emails[0].text: "1. Item one"
-        $.emails[0].html: "<li>Item one</li>"
+        $.emails[0].text: "Total: 42.00 EUR"
+        $.emails[0].html: "<td>42.00 EUR</td>"
 ```
 
 `mailstub.seed` puts messages into a user's folder, and `mailstub.fail` makes an SMTP stage or IMAP command fail; each opens a handle, and the driver removes the messages, or the fault, when the scenario ends, passed, failed or errored:
 
 ```yaml
-- id: ratings
+- id: reply
   do: mail.seed
-  as: ratings
+  as: reply
   with:
-    user: digest@example.test
-    folder: Mail/Sent
+    user: billing@example.test
+    folder: INBOX
     messages:
-      - { from: owner@example.test, to: [digest@example.test], subject: "Rating 5 for item-${run.id}", text: "5", date: "2026-12-02T09:00:00Z", flags: ['\Seen'] }
+      - { from: customer@example.test, to: [billing@example.test], subject: "Re: Invoice INV-${run.id}", text: "Paid today.", date: "2026-12-02T09:00:00Z", flags: ['\Flagged'] }
   expect: { equal: { $.active: true } }
   save: { mark: $.last_seq }
 - id: login-refused
@@ -1548,7 +1548,7 @@ steps:
 - `mailstub.seed` takes `user`, required, `folder` (INBOX when absent), `messages` (1 to 100, each as in the configuration, without `folder`), and `for` (1s to 1h, default 10m), after which the sim removes the messages itself, so a seed a stopped run left behind ends by itself. The messages get the next UIDs, and a session that has the folder selected sees them arrive (`EXISTS`, and in `IDLE` at once) and go (`EXPUNGE`); a copy or move of one goes with it. Its fact is `id`, `user`, `folder`, `uids`, `uidvalidity`, `active`, `expires_at` and `last_seq`.
 - `mailstub.fail` takes `smtp: { stage, code, text }` or `imap: { command, answer, text }`, `times` (1 to 10,000; each answer it changes counts) and `for` (1s to 1h, default 10m). An SMTP fault answers `code` (400 to 599) and `text` at its stage: `connect` in the greeting, closing the connection, `auth` after the client sent its credentials, `mail`, `rcpt` for each recipient, and `data` after the message's end, which then isn't kept. An IMAP fault answers `command` (`APPEND`, `AUTHENTICATE`, `CAPABILITY`, `CHECK`, `CLOSE`, `COPY`, `CREATE`, `DELETE`, `ENABLE`, `EXAMINE`, `EXPUNGE`, `FETCH`, `ID`, `IDLE`, `LIST`, `LOGIN`, `LOGOUT`, `LSUB`, `MOVE`, `NAMESPACE`, `NOOP`, `RENAME`, `SEARCH`, `SELECT`, `STARTTLS`, `STATUS`, `STORE`, `SUBSCRIBE`, `UNSELECT` or `UNSUBSCRIBE`, the UID form included) with `NO` or `BAD` and `text`, or with `BYE`, closing the connection; `CONNECT` refuses the connection in its greeting with `BYE`. Its fact is `id`, `target`, `active`, `expires_at` and `last_seq`. A client that retries on its own counts every try: Python's `smtplib` tries PLAIN, then LOGIN, so `times: 1` refuses only the first.
 - References such as `${run.id}` and saved values may stand in a seeded message's text, addresses, headers, `raw` and `date`, a fault's `text`, and a read's `to` and `from`; not in `user`, `folder`, a stage, command, answer, code, pattern, duration or count. A stage or command has at most one active fault, so another is ERROR MAILSTUB-03, naming the active one and its expiry, and a `user` or `folder` the configuration doesn't have is ERROR MAILSTUB-02. Validation refuses wrong arguments (MAILSTUB-01), the reads in setup (FIX-03), and `${fill(...)}` and `${secret...}`.
-- `mailstub.sent` reads `smtp` and `mailstub.imap_log` reads `imap`. `mailstub.fail` acts on `smtp/<stage>` or `imap/commands/<command>`, and `mailstub.seed` on `imap/users/<user>/<folder>`; each needs a later read on the same driver as its state check (EXE-07), `mailstub.sent` for an SMTP fault and `mailstub.imap_log` for the rest. A read counts as the state check of a step on the application only through a relation: `{ act: { driver: app, target: digest }, shows: [{ driver: mail, target: smtp }] }`.
+- `mailstub.sent` reads `smtp` and `mailstub.imap_log` reads `imap`. `mailstub.fail` acts on `smtp/<stage>` or `imap/commands/<command>`, and `mailstub.seed` on `imap/users/<user>/<folder>`; each needs a later read on the same driver as its state check (EXE-07), `mailstub.sent` for an SMTP fault and `mailstub.imap_log` for the rest. A read counts as the state check of a step on the application only through a relation: `{ act: { driver: app, target: invoices }, shows: [{ driver: mail, target: smtp }] }`.
 
 After every sample of `mailstub.sent` or `mailstub.imap_log`, Proctor looks for every credential and secret it knows, as for [HTTP fakes](#http-fakes), in each email's `subject`, `text`, `html`, `headers` and attachments' `text`, a refusal's `subject` and an IMAP command's `args`. A hit FAILs the step with reason `secret_sent_to_fake`, since every recipient of the mail would get it (feature `mailstub.secret_scan`); the content of an attachment that isn't text isn't searched. The sim never keeps a password the application logs in with.
 
@@ -2208,7 +2208,7 @@ drivers:
     equal: { $.exit_code: 0, $.stdout_json.count: 1 }
 ```
 
-- `program` is a name looked up on `PATH`, an absolute path, or a path from the repository root; `args` are fixed, and a step adds at most `extra_args` more (0 by default), after them. `cli.run` takes `command`, `args`, `env` (below) and `stdin` (text, at most 1 MiB), and its kind is the command's `kind`, so one driver both acts and observes. An undeclared command, too many arguments, and `${secret...}` or `${fill(N)}` in `args`, `env` or `stdin` are refused (exit 3, CLI-03). A step's argument or `env` value can hold a tab, a line feed or a carriage return, so a step can pass a real multi-line argument, which the program gets as written (feature `cli.args_line_breaks`); a NUL, which no argument can hold, and every other control character are refused (exit 3, CLI-03). A value a reference fills in when the step runs, such as a saved one, is passed as it is, except that one holding a NUL makes the step ERROR `invalid_request`. The request excerpt quotes each argument and value with these characters escaped (`"a\tb\nc"`), as the terminal, the report's JSON and transcripts do with every value they show, so a value can't start a line of its own in any of them.
+- `program` is a name looked up on `PATH`, an absolute path, or a path from the repository root; `args` are fixed, and a step adds at most `extra_args` more (0 by default), after them. `cli.run` takes `command`, `args`, `env` (below) and `stdin` (text, at most 1 MiB), and its kind is the command's `kind`, so one driver both acts and observes. An undeclared command, too many arguments, and `${secret...}` in `args`, `env` or `stdin` are refused (exit 3, CLI-03), and `${fill(N)}` anywhere in a cli step's `with` (exit 3, HTTP-02). A step's argument or `env` value can hold a tab, a line feed or a carriage return, so a step can pass a real multi-line argument, which the program gets as written (feature `cli.args_line_breaks`); a NUL, which no argument can hold, and every other control character are refused (exit 3, CLI-03). A value a reference fills in when the step runs, such as a saved one, is passed as it is, except that one holding a NUL makes the step ERROR `invalid_request`. The request excerpt quotes each argument and value with these characters escaped (`"a\tb\nc"`), as the terminal, the report's JSON and transcripts do with every value they show, so a value can't start a line of its own in any of them.
 - An `act` command needs `targets` and a later state check like any act (EXE-07), through a cli `observe` command with one of those `targets` or a relation; an observe command without `targets` reports `command/<name>`. `destructive: true` puts an act under EXE-09, its target being each target with the step's arguments. Every step expects `$.exit_code` in `equal` (CLI-05), and an observe step something more (EXE-03). Every declared command must be used by a step (CLI-01).
 - The program runs directly, never through a shell, in its `dir`: the repository root without one, a folder below it, the instance's own folder `${instance.dir}` or a folder below it (`dir: ${instance.dir}/work`), or another absolute path (feature `cli.dir_outside_repository`). Proctor fills in `${instance.dir}`, which may stand only at the start of `dir` (exit 3, ENV-01), with the folder [the instance](../guides/parallel-instances.md#give-each-instance-its-own-state) has in that run. A `dir` in the repository must be reached without a symbolic link inside it and be there when the driver starts (exit 3, CLI-01); one outside it, such as a folder an earlier step makes, must be a folder when the command runs, or the step is ERROR `invalid_request`. `dir` only chooses where the program starts: the program and the files CLI-04 checks are still found as below.
 - The program gets only `PATH`, `HOME`, `TMPDIR` and the variables its command gives, at most 64, each from one of three places, which the policy, and so review of `proctor.yaml`, decides:
@@ -2336,7 +2336,7 @@ drivers:
 ```
 
 - A root is a name such as `work`; the policy names 1 to 16, each used by a step (FS-01). The binding's `roots` gives each of them a clean absolute path, and no other (FS-02), such as a folder under the instance's that `up` writes into the binding, as it gives a cli command's `values` ([Parallel instances](../guides/parallel-instances.md#give-each-instance-its-own-state)). `validate --binding` and `run` refuse a root inside the repository, the repository itself and a folder that holds it, compared as written and with links resolved, since the tested commit could plant there the files a step reads (exit 3, FS-02). Proctor gives the driver the repository; a binding that sets `drivers.<name>.repository` exits 3. A root must be a folder when the run starts, or the driver isn't ready, and isn't waited for.
-- `root` is written as the policy names it, and `path` is relative to the root, `/`-separated, without `..`, `.`, an empty name, a backslash or a control character; validation refuses another (exit 3, FS-03), reading each `${...}` as one name, and at run time a path that breaks these rules once values are inserted is ERROR `invalid_request`. A path can hold `${run.id}`, saved values, identity values, `${instance.name}` and `${instance.index}`, but not `${secret...}` or `${fill(N)}`. Without `path` a step reads the root itself.
+- `root` is written as the policy names it, and `path` is relative to the root, `/`-separated, without `..`, `.`, an empty name, a backslash or a control character; validation refuses another (exit 3, FS-03), reading each `${...}` as one name, and at run time a path that breaks these rules once values are inserted is ERROR `invalid_request`. A path can hold `${run.id}`, saved values, identity values, `${instance.name}` and `${instance.index}`, but not `${secret...}` (FS-03) or `${fill(N)}`, which an fs step refuses anywhere in its `with` (HTTP-02). Without `path` a step reads the root itself.
 - When the driver becomes ready it resolves each root's real path once, which the report's `proof rooted_reads: proven` names; a driver started again must find the same. Every read walks from the file system's root to that path and then to the step's path one name at a time, checking that each name is a folder, not a symbolic link, and that the folder it opened is the one it checked. A path that is a symbolic link reads as `type: symlink`, with the link's text in `target`, and is never followed; a path through one (`a/b`, with `a` a link) is ERROR `unsupported_result`, since the driver can't tell what it is without following it, and a root, or a folder on its way, that became a link is ERROR `query_error` (FS-04). A pipe, socket or device reads as `type: other`.
 - The driver reads the content only of a regular file with one link. A file with more hard links (`links`) may share its content with a file outside the root, such as one of yours the tested program linked in, so `fs.read` of it is ERROR `unsupported_result` (FS-04), and `fs.tree` lists it without `sha256`. Hard links are counted on Unix only.
 - `fs.read` takes `format`: `text` (the default), `lines`, `json`, `yaml` or `dotenv`. Its fact has `root`, `path`, `exists` and, for a path that is there, `type`, `mode` (four octal digits, such as `0644`, for a file or folder) and `target` (for a link); a file also has `size`, `links`, the `sha256` of the whole file and its content under the format's name: `text` with `text_truncated`, `lines` (each line without its `\n`; a `\r` stays), `json`, `yaml`, or `dotenv`, an object of texts. A path that isn't there, or that names something inside a file, has `exists: false`. A claim on another format's field, such as `$.text` with `format: yaml`, could never pass and is refused (exit 3, FS-03).

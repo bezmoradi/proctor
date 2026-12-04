@@ -3,12 +3,15 @@ package totp
 import (
 	"context"
 	"fmt"
+	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/jsonpath"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
@@ -179,6 +182,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		return r, nil
 	}
 	r.Refs = refs.NamesIn(p.Args)
+	refuseFill(add, "$.with", p.Args, "a TOTP step")
 	m, ok := p.Args.(map[string]any)
 	if !ok {
 		add(ArgRule, "$.with", "with must be an object with seed or uri")
@@ -305,4 +309,28 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 
 func (d *Driver) Close(ctx context.Context, p protocol.CloseParams) error {
 	return protocol.Errorf(protocol.CauseInvalidRequest, "the totp driver opens no handles, so it has no %q to close", p.Handle)
+}
+
+const fillRefusal = "${%s} can't stand in %s: ${fill(N)} may stand only in an http request's body or headers, a ws.connect's headers, a ws.send's json or text, or a browser.fill value"
+
+var fillRE = regexp.MustCompile(`^fill\([0-9]+\)$`)
+
+func refuseFill(add func(rule, path, format string, args ...any), at string, value any, place string) {
+	switch x := value.(type) {
+	case string:
+		for _, n := range refs.NamesIn(x) {
+			if fillRE.MatchString(n) {
+				add("HTTP-02", at, fillRefusal, n, place)
+			}
+		}
+	case map[string]any:
+		for _, k := range slices.Sorted(maps.Keys(x)) {
+			refuseFill(add, jsonpath.Child(at, k), k, place)
+			refuseFill(add, jsonpath.Child(at, k), x[k], place)
+		}
+	case []any:
+		for i, e := range x {
+			refuseFill(add, fmt.Sprintf("%s[%d]", at, i), e, place)
+		}
+	}
 }
