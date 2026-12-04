@@ -11,7 +11,6 @@ permissions: {}
 
 env:
   SUBJECT_BASE_IMAGE: docker.io/library/buildpack-deps:noble-scm@sha256:c4e7382cc1abefe0bbaaf99324fad5122f9def4d3840fbfad17d3c2fd77b9dc9
-  KAFKA_DRIVER: examples/sample/proctor/drivers/kafka/bin/proctor-driver-kafka
 
 jobs:
   build:
@@ -31,22 +30,18 @@ jobs:
           go-version-file: go.mod
           check-latest: true
           cache: false
-      - name: Build the pull request's proctor, its drivers and the sample's kafka driver
+      - name: Build the pull request's proctor and its drivers
         run: |
           ctx="$RUNNER_TEMP/subject-image"
           rm -rf "$ctx"
           mkdir -p "$ctx"
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 scripts/build.sh "$ctx/proctor"
-          (cd examples/sample/proctor/drivers/kafka && GOWORK=off GOTOOLCHAIN=go1.27.4 CGO_ENABLED=0 GOFLAGS=-mod=readonly GOOS=linux GOARCH=amd64 \
-            go build -trimpath -buildvcs=false -o bin/proctor-driver-kafka ./cmd/proctor-driver-kafka)
-          cp "$KAFKA_DRIVER" "$ctx/proctor-driver-kafka"
       - name: Build the image
         id: image
         run: |
           cat > "$RUNNER_TEMP/Dockerfile" <<EOF
           FROM $SUBJECT_BASE_IMAGE
           COPY proctor/ /opt/proctor/
-          COPY proctor-driver-kafka /opt/kafka/proctor-driver-kafka
           ENV PATH=/opt/proctor:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
           ENTRYPOINT ["/opt/proctor/proctor"]
           EOF
@@ -238,7 +233,6 @@ jobs:
           mkdir -p "$subject" "$work"
           cid=$(docker create --platform linux/amd64 --network none "$BUILT")
           docker cp "$cid:/opt/proctor/." "$subject/bin"
-          docker cp "$cid:/opt/kafka/proctor-driver-kafka" "$subject/proctor-driver-kafka"
           running=$(docker inspect --format '{{.Image}}' "$cid")
           docker rm "$cid" > /dev/null
           test "$running" = "$BUILT"
@@ -246,20 +240,8 @@ jobs:
             echo "::error::The image's programs include something that isn't a regular file or a folder."
             exit 1
           fi
-          test -f "$subject/bin/proctor" && test -f "$subject/proctor-driver-kafka"
+          test -f "$subject/bin/proctor"
           echo "the image's proctor has sha256 $(sha256sum "$subject/bin/proctor" | cut -d' ' -f1)"
-          dir=${KAFKA_DRIVER%/bin/*}
-          sub=
-          for part in $(printf '%s' "$dir" | tr '/' ' '); do
-            sub=${sub:+$sub/}$part
-            if [ -L "$sub" ] || [ ! -d "$sub" ]; then
-              echo "::error::$sub in the checkout isn't a folder."
-              exit 1
-            fi
-          done
-          mkdir "$dir/bin"
-          install -m 0755 "$subject/proctor-driver-kafka" "$KAFKA_DRIVER"
-          rm "$subject/proctor-driver-kafka"
           for value in "$ws" "$subject" "$work" "$running"; do
             if ! printf '%s' "$value" | grep -qE '^[A-Za-z0-9/._:-]+$'; then
               echo "::error::$value can't be written into the binding."

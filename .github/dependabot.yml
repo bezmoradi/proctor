@@ -16,7 +16,6 @@ updates:
       - /drivers/*
       - /simulators/*
       - /examples/sample
-      - /examples/sample/proctor/drivers/kafka
     schedule:
       interval: weekly
     cooldown:

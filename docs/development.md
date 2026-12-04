@@ -12,7 +12,7 @@ sh scripts/check-docs.sh /tmp/proctor-bin/proctor
 `scripts/check-docs.sh` checks that the reference pages list what the code defines, and prints every difference with where to fix it. It asks the `proctor` you give it, or the one on `PATH`:
 
 - Features: the feature column of [Features](reference/features.md) is byte-sorted and equals `proctor version --features`, and the list in `internal/commands/features.go` is byte-sorted.
-- Rule IDs: each rule ID (two or more capitals or digits, a hyphen and two digits) that a Go file under `internal/`, `drivers/`, `simulators/`, `protocol/` or `cmd/` names has one row in [Rules](reference/rules.md), whose first column it reads, ranges such as `WS-01 to WS-03` included. `protocol/cmd/` is left out: its drivers are templates for repository drivers. Each row's ID is named in that code too, except the few in the script's `rules_no_message_names`, which describe behavior no message names. Any rule ID a tracked Markdown file names has a row, except the examples in `not_rules`.
+- Rule IDs: each rule ID (two or more capitals or digits, a hyphen and two digits) that a Go file under `internal/`, `drivers/`, `simulators/`, `protocol/` or `cmd/` names has one row in [Rules](reference/rules.md), whose first column it reads, ranges such as `WS-01 to WS-03` included. `protocol/cmd/` is left out: its fake driver's `FAKE-` rule IDs aren't Proctor's. Each row's ID is named in that code too, except the few in the script's `rules_no_message_names`, which describe behavior no message names. Any rule ID a tracked Markdown file names has a row, except the examples in `not_rules`.
 - Result reasons: the reasons in [Results and reasons](reference/reports.md#results-and-reasons) and [Passes that needed help](reference/reports.md#passes-that-needed-help) equal the `Reason…` constants under `internal/` and `cmd/` and the `Help…` constants in `internal/runner/`.
 
 CI (`.github/workflows/ci.yml`) runs these and the rest of the checks in [CLAUDE.md](../CLAUDE.md#verify) on every pull request. A pull request needs a linked issue (`Closes #<n>`) to merge. This repository doesn't include Proctor's test suite.
@@ -24,16 +24,15 @@ The root `proctor/` folder is Proctor's check of itself with the cli driver: its
 ```sh
 scripts/build.sh /tmp/proctor-self
 export PATH="/tmp/proctor-self:$PATH" PROCTOR_NO_UPDATE_CHECK=1
-(cd examples/sample/proctor/drivers/kafka && GOWORK=off CGO_ENABLED=0 go build -o bin/proctor-driver-kafka ./cmd/proctor-driver-kafka)
 proctor validate
 proctor run --binding proctor/environments/local.yaml
 ```
 
-The third line builds the sample's `kafka` driver, as step 1 of [`examples/sample/README.md`](../examples/sample/README.md) does, since SELF-003 validates the sample's configuration; the sample's stack needn't run. Its `command` is that build, `bin/proctor-driver-kafka` in its folder, and it builds against `protocol/` through a `replace`, so build it again after a change there; nothing pins it, since the sample has no `image` and never runs authoritatively. The binding passes `PROCTOR_NO_UPDATE_CHECK` to the checked commands, so it must be set. `proctor.yaml` protects `examples/sample/proctor/` because SELF-003 names a file there, and an observe command's files must be protected (CLI-04).
+SELF-003 validates the sample's configuration, whose drivers are all official, so the sample's stack needn't run. The binding passes `PROCTOR_NO_UPDATE_CHECK` to the checked commands, so it must be set. `proctor.yaml` protects `examples/sample/proctor/` because SELF-003 names a file there, and an observe command's files must be protected (CLI-04).
 
 On a pull request and in a merge queue, `.github/workflows/proctor.yml` also runs it in [authoritative mode](guides/ci-github.md), modeled on the reference workflow, [`examples/github/proctor.yml`](../examples/github/proctor.yml):
 
-- **build** builds the pull request's `proctor`, its drivers and the sample's `kafka` driver into an image, with only `contents: read`.
+- **build** builds the pull request's `proctor` and its drivers into an image, with only `contents: read`.
 - **approval** runs nothing from the pull request: it builds `proctor` from the base commit's source, counts the protected changes with its `proctor diff`, which reads only Git objects, and asks GitHub whether the owner added the `review-override` label after the latest push. A merge group counts as approved.
 - **verify** builds the verifier, `proctor` and its drivers, from the base commit's source with its `scripts/build.sh`, outside the checkout; no release is pinned. It copies the pull request's programs out of its image, outside the checkout, and puts their folder first on `PATH`, but never runs them on this job's host: the binding gives the cli driver the verifier's own [`proctor-sandbox`](reference/drivers/programs.md#proctor-sandbox) as its `wrapper`, so every command, whether `proctor`, `sh`, `git` or a sim, runs in that image with no network, no environment but `PROCTOR_NO_UPDATE_CHECK`, the checkout and the programs' folder mounted read-only, and one scratch folder writable, which is also the verifier's `TMPDIR` ([A cli suite](guides/ci-github.md#a-cli-suite)). The binding gives the image's ID as both digests. When `approval` found the label, or in a merge group, it passes `--approved-head`, since without it a run starts no cli command while the tested commit makes a protected change (INT-23).
 - **verdict** is the check to require: it fails unless every job succeeded and the report is a passing authoritative report for this commit, run and attempt whose `summary.protected_changes` is `approval`'s count, and, when that count isn't 0, unless `approval` found the label. It never takes the approval from the report. The owner adds it to the ruleset on GitHub; `.github/rulesets/main.json` lists it.
@@ -44,15 +43,12 @@ The scenarios are the tested commit's. A change to a protected file, in `proctor
 
 Only the owner (bezmoradi) can release: `.github/workflows/release.yml` refuses a tag pushed by anyone else, one not on main, and one that isn't `vMAJOR.MINOR.PATCH` or `vMAJOR.MINOR.PATCH-PRERELEASE`. A prerelease tag makes a prerelease, which `latest` and the update check skip, and the [`setup-proctor` action](guides/install.md#in-ci) refuses. That action checks a release against `release.yml`'s path and the archive layout `scripts/release.sh` builds, so a change to either changes `actions/setup-proctor/setup.sh` too.
 
-1. Set the new version: the tag is the version, and the files that name it are [Repository drivers](guides/repository-drivers.md#in-go), whose `go get github.com/bezmoradi/proctor/protocol@vX.Y.Z` line must name the new version, and the INT-24 message in [Driver protocol](reference/driver-protocol.md#versions); change them in a pull request first.
-2. Tag main for Proctor and for the protocol module, and push both tags:
+1. Set the new version: the tag is the version, and the file that names it is [Driver protocol](reference/driver-protocol.md#versions), whose INT-24 message must name the new version; change it in a pull request first.
+2. Tag main and push the tag:
 
    ```sh
-   git fetch origin && git tag -a vX.Y.Z -m "proctor X.Y.Z" origin/main &&
-     git tag -a protocol/vX.Y.Z -m "protocol X.Y.Z" origin/main && git push origin vX.Y.Z protocol/vX.Y.Z
+   git fetch origin && git tag -a vX.Y.Z -m "proctor X.Y.Z" origin/main && git push origin vX.Y.Z
    ```
-
-   `protocol/vX.Y.Z` publishes the Go module `github.com/bezmoradi/proctor/protocol` at `vX.Y.Z`, which repository drivers require, and the release workflow doesn't run for it. A published module version can't be changed, so tag the same commit as `vX.Y.Z`.
 
 3. Watch the release workflow: `gh run watch "$(gh run list --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')"`. It builds with `scripts/release.sh`, checks the archives and `install.sh`, signs their provenance and drafts the release.
 4. Check the draft: `gh release view vX.Y.Z` lists the four archives, the notices file, `install.sh` and `SHA256SUMS`.

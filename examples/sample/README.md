@@ -6,11 +6,10 @@ A users API, with its tests and comments removed, and a `proctor/` folder that c
 |---|---|
 | `compose.yaml` | The app, PostgreSQL, a single-node Kafka and `proctor-sim-otel`, on `127.0.0.1` ports 18480, 15480, 19480 and 14318 |
 | `db/proctor-reader.sql` | The read-only role the `postgres` driver checks with |
-| `proctor/proctor.yaml` | The drivers (`http`, `postgres`, `otel` and the repository driver `kafka`), identities, relations, the app-log check, transcript scrubbing and mutation |
+| `proctor/proctor.yaml` | The official drivers (`http`, `postgres`, `otel` and `kafka`), identities, relations, the app-log check, transcript scrubbing and mutation |
 | `proctor/specs/` | Create, read, update, delete and list, the 400, 404, 422 and 401 answers, each write checked in the database and on Kafka, and one request's spans |
 | `proctor/approved/` | The approved transcript of USR-005 |
 | `proctor/mutants.yaml`, `proctor/env/` | Three mutants and the scripts that build and start each one |
-| `proctor/drivers/kafka/` | The source of the `kafka` driver |
 
 The login (`admin`, `sample-demo-password`), the JWT signing value and the trust authentication in `compose.yaml` are local demo values; never reuse them.
 
@@ -18,12 +17,11 @@ The login (`admin`, `sample-demo-password`), the JWT signing value and the trust
 
 You need Git, Go 1.27.4 or later, Docker with Compose v2 and curl. Run every command from the root of Proctor's checkout.
 
-1. Build Proctor and the sample's driver:
+1. Build Proctor and its drivers:
 
    ```sh
    scripts/build.sh /tmp/proctor-bin
    export PATH="/tmp/proctor-bin:$PATH" PROCTOR_NO_UPDATE_CHECK=1
-   (cd examples/sample/proctor/drivers/kafka && GOWORK=off CGO_ENABLED=0 go build -o bin/proctor-driver-kafka ./cmd/proctor-driver-kafka)
    ```
 
 2. Start the stack, then take a token from the demo login and name the read-only database role:
@@ -45,7 +43,7 @@ You need Git, Go 1.27.4 or later, Docker with Compose v2 and curl. Run every com
    proctor run -c examples/sample/proctor/proctor.yaml --binding examples/sample/proctor/environments/local.yaml
    ```
 
-   `validate` ends with `RESULT: PASSED (exit 0, local, non-authoritative)`. `run` lists the drivers, `kafka` as `repository` with its checksum, proves that the database role can only read `users` (DB-04), passes all six scenarios and ends with `RESULT: PASSED (exit 0, local, non-authoritative)`.
+   `validate` ends with `RESULT: PASSED (exit 0, local, non-authoritative)`. `run` lists the four official drivers with their checksums, proves that the database role can only read `users` (DB-04), passes all six scenarios and ends with `RESULT: PASSED (exit 0, local, non-authoritative)`.
 
 4. Break agreed behavior. In `examples/sample/internal/adapters/repositories/postgres/repository.go`, change `"UPDATE %v SET name = $1 WHERE id = $2"` to `"UPDATE %v SET nickname = $1 WHERE id = $2"`, rebuild the app and run again:
 
@@ -77,6 +75,4 @@ You need Git, Go 1.27.4 or later, Docker with Compose v2 and curl. Run every com
 
 ## Your own driver
 
-The sample's `kafka` driver is a [repository driver](../../docs/guides/repository-drivers.md), kept to show how you write one: its source is in `proctor/drivers/kafka/`, a Go module started from `protocol/cmd/proctor-driver-example/` that builds against this repository's `protocol/` folder through a `replace` (your own driver requires the protocol module by version instead, as [In Go](../../docs/guides/repository-drivers.md#in-go) says), and `proctor.yaml` runs it with `command: [bin/proctor-driver-kafka]` from its folder and names its one operation (`events`, which reads a topic's records and filters them by key, JSON field or text, and marks a record whose `value_text` was cut at 64 KiB with `value_truncated`. It reads the whole topic on every read and refuses past 10,000 records, which suits this throwaway topic, not a long-lived one. To test your own application against Kafka, use Proctor's official [`kafka` driver](../../docs/reference/drivers/brokers.md#kafka-checks) (`official: kafka`) instead, which produces, subscribes and reads consumer groups with no driver of your own. The sample driver reports its problems under rule IDs of its own, starting `SAMPLE-`, not under the official driver's `KAFKA-` ones, which mean other things, as a repository driver should ([What a driver gets](../../docs/reference/driver-protocol.md#what-a-driver-gets)).
-
-Build it with step 1's command, and again after changing its source, its dependencies or `protocol/`. It has no `image`, so it runs only locally: an authoritative run would need the base commit's source in a pinned runtime, such as `command: [go, run, ./cmd/proctor-driver-kafka]` in `golang:1.27.4`, with its modules vendored, since its `replace` names a folder outside the driver's ([The driver's dependencies](../../docs/guides/repository-drivers.md#the-drivers-dependencies)); the sample keeps that third-party code out of the repository instead. [`examples/driver-python/`](../driver-python/proctor/proctor.yaml) shows a driver that runs both ways.
+The sample uses only official drivers: `kafka` subscribes to `sample-users` before each write and reads the events that arrive, as [Kafka checks](../../docs/reference/drivers/brokers.md#kafka-checks) describes. To check something no official driver reaches, write a [repository driver](../../docs/guides/repository-drivers.md#writing-a-driver) in any language: [`examples/driver-python/`](../driver-python/proctor/proctor.yaml) is one in a single Python file, which runs against this sample's app.

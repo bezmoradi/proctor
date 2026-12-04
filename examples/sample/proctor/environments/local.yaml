@@ -9,7 +9,7 @@ drivers:
   otel:
     endpoint: http://127.0.0.1:14318
   kafka:
-    brokers: [127.0.0.1:19480]
+    bootstrap_servers: ["127.0.0.1:19480"]
 identities:
   admin:
     token_env: SAMPLE_TOKEN
