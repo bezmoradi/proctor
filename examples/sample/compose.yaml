@@ -49,7 +49,7 @@ services:
       - ./migrations/000001_create_users.up.sql:/docker-entrypoint-initdb.d/01-users.sql:ro
       - ./db/proctor-reader.sql:/docker-entrypoint-initdb.d/02-proctor-reader.sql:ro
     tmpfs:
-      - /var/lib/postgresql/data
+      - /var/lib/postgresql
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "app", "-d", "sample"]
       interval: 2s
