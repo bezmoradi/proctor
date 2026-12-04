@@ -65,7 +65,9 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `cli.max_commands_200` | A cli policy may declare up to 200 commands, not 100 ([CLI checks](drivers/programs.md#cli-checks)) | No |
 | `cli.network_none` | A cli command's `network: none`: it runs without network, enforced by the operating system and checked with a probe, or the run is refused (CLI-06), and the proof `network_none` | Yes: a command's `network` |
 | `cli.observe_files_proof` | The cli driver's proof is `observe_files`, which says it covers the program and argument files, not what a program reads or runs beyond them | No |
+| `cli.observe_folders` | A folder an `observe` command's argument or step `env` value names must be under the protected root or a `protected_paths` folder, or outside the repository, and not hold the repository (CLI-04) | No |
 | `cli.observe_location` | An `observe` program, and every file its arguments name, must be where a pull request can't change it (CLI-04) | No |
+| `cli.observe_runners` | An `observe` command whose program is a runner, such as `make`, `npm`, `go` or `python -m`, is refused unless the project file it reads from its working folder is where a pull request can't change it ([CLI checks](drivers/programs.md#cli-checks)) (CLI-04) | No |
 | `cli.overflow` | Output past 1 MiB a stream is cut, with `overflow` and `overflow_reason` in the fact | Partly: a claim or save on a cli step's `$.overflow` or `$.overflow_reason` |
 | `cli.process_group` | Each command runs in its own process group, stopped at its deadline and when it exits | No |
 | `cli.processes` | A cli command's `start: true`, and `cli.start`, `cli.output`, `cli.signal` and `cli.stdin`: a step starts a process, reads its output while it runs, signals it, writes to its stdin and sees it exit; the process group is stopped when the scenario ends (CLI-07), and the proof `processes` | Yes: a command's `start`, a step's `do` |

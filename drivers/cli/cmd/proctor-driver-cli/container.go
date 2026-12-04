@@ -47,9 +47,10 @@ programs)
   while [ $# -gt 1 ]; do (prog "$1" "$2"); shift 2; done ;;
 command)
   prog "$1" "$2" || exit 0
+  pwd -P; printf '\000'
   shift 2
   for f in "$@"; do
-    if [ -f "$f" ]; then printf 'file\000'; real "$f"; printf '\000'; else printf 'none\000\000'; fi
+    if [ -f "$f" ]; then printf 'file\000'; real "$f"; printf '\000'; elif [ -d "$f" ]; then printf 'dir\000'; real "$f"; printf '\000'; else printf 'none\000\000'; fi
   done ;;
 esac
 `
@@ -172,10 +173,12 @@ func (t *containerTarget) current(ctx context.Context) error {
 }
 
 type checked struct {
-	status string
-	path   string
-	real   string
-	files  []string
+	status  string
+	path    string
+	real    string
+	wd      string
+	files   []string
+	folders []bool
 }
 
 func splitNUL(b []byte) []string {
@@ -220,15 +223,21 @@ func (t *containerTarget) checkCommand(ctx context.Context, c *command, files []
 	if res.status != "ok" {
 		return res, nil
 	}
-	if len(parts) != 3+2*len(files) {
+	if len(parts) != 4+2*len(files) {
+		return checked{}, shellProblem(code, errOut)
+	}
+	res.wd = strings.TrimSuffix(parts[3], "\n")
+	if !strings.HasPrefix(res.wd, "/") {
 		return checked{}, shellProblem(code, errOut)
 	}
 	for i := range files {
 		real := ""
-		if parts[3+2*i] == "file" {
-			real = parts[4+2*i]
+		kind := parts[4+2*i]
+		if kind == "file" || kind == "dir" {
+			real = parts[5+2*i]
 		}
 		res.files = append(res.files, real)
+		res.folders = append(res.folders, kind == "dir")
 	}
 	return res, nil
 }
@@ -285,6 +294,10 @@ func (t *containerTarget) repositoryMount(p string) (mount, string, bool) {
 }
 
 func (d *driver) checkContainerObserved(paths []string, what, hint string) error {
+	return d.checkContainerObservedAs(paths, what, hint, "use a program outside the repository")
+}
+
+func (d *driver) checkContainerObservedAs(paths []string, what, hint, outside string) error {
 	seen := map[string]bool{}
 	for _, p := range paths {
 		if p == "" || !strings.HasPrefix(p, "/") || seen[p] {
@@ -303,11 +316,75 @@ func (d *driver) checkContainerObserved(paths []string, what, hint string) error
 			}
 		}
 		at := fmt.Sprintf("%s (%s in %s, which mounts %s there from %s)", what, p, d.target.describe(), m.Destination, m.Source)
-		if err := d.repo.checkObserved(host, at, hint); err != nil {
+		if err := d.repo.checkObservedAs(host, at, hint, outside); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (d *driver) checkContainerFolder(paths []string, what, hint string) error {
+	if err := d.checkContainerObservedAs(paths, what, hint, "name a folder outside the repository"); err != nil {
+		return err
+	}
+	p := paths[len(paths)-1]
+	t := d.target
+	holds := func(at string) error {
+		return fmt.Errorf("%s is a folder that holds the repository, so the program can read the repository's unprotected tree, where a pull request could change what the check reports; name a folder under %s/ or a protected_paths folder, or one outside the repository%s (%s)", at, d.repo.protectedRoot, hint, locationRule)
+	}
+	if m, host, ok := t.repositoryMount(p); ok && d.repo.holdsRepository(host) {
+		return holds(fmt.Sprintf("%s (%s in %s, which mounts %s there from %s)", what, p, t.describe(), m.Destination, m.Source))
+	}
+	t.mu.Lock()
+	mounts := t.info.Mounts
+	t.mu.Unlock()
+	below := strings.TrimSuffix(path.Clean(p), "/") + "/"
+	for _, m := range mounts {
+		dest := path.Clean(m.Destination)
+		if !strings.HasPrefix(dest, below) || m.Type != "bind" || !filepath.IsAbs(m.Source) {
+			continue
+		}
+		at := fmt.Sprintf("%s (%s in %s, which holds %s, mounted from %s)", what, p, t.describe(), m.Destination, m.Source)
+		if d.repo.holdsRepository(m.Source) {
+			return holds(at)
+		}
+		_, inside := d.repo.inside(m.Source)
+		if !inside {
+			if real, err := filepath.EvalSymlinks(m.Source); err == nil {
+				_, inside = d.repo.inside(real)
+			}
+		}
+		if !inside {
+			continue
+		}
+		if err := d.repo.checkObserved(m.Source, at, hint); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (d *driver) containerViews(wd string) []folderView {
+	var out []folderView
+	p := path.Clean(wd)
+	for {
+		v := folderView{}
+		if _, host, ok := d.target.repositoryMount(p); ok {
+			rel, inside := d.repo.inside(host)
+			if !inside {
+				if real, err := filepath.EvalSymlinks(host); err == nil {
+					rel, inside = d.repo.inside(real)
+				}
+			}
+			v = folderView{rel: rel, inside: inside, protected: inside && d.repo.protected(rel), host: host}
+		}
+		out = append(out, v)
+		parent := path.Dir(p)
+		if parent == p {
+			return out
+		}
+		p = parent
+	}
 }
 
 func (d *driver) prepareContainer(ctx context.Context, c *command, a callArgs, argv []string) (string, error) {
@@ -348,9 +425,16 @@ func (d *driver) prepareContainer(ctx context.Context, c *command, a callArgs, a
 			if !strings.HasPrefix(p, "/") {
 				p = res.files[i]
 			}
-			if err := d.checkContainerObserved([]string{p, res.files[i]}, f.what, f.hint); err != nil {
-				return "", protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: %v", c.Name, err)
+			check := d.checkContainerObserved([]string{p, res.files[i]}, f.what, f.hint)
+			if res.folders[i] {
+				check = d.checkContainerFolder([]string{p, res.files[i]}, f.what, f.hint)
 			}
+			if check != nil {
+				return "", protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: %v", c.Name, check)
+			}
+		}
+		if err := d.repo.runnerProblem(c, argv[1:], true, d.containerViews(res.wd)); err != nil {
+			return "", protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: %v", c.Name, err)
 		}
 	}
 	return res.path, nil
@@ -469,7 +553,7 @@ func (d *driver) containerProofs(observe int) []protocol.Proof {
 	proofs := []protocol.Proof{{
 		Name:   "observe_files",
 		Status: protocol.ProofProven,
-		Detail: fmt.Sprintf("each of the %d observe commands runs a program file in %s, and is given argument files and files a step's env values name there, none of which is in a folder the container mounts from the repository's unprotected tree, followed through links in the container and on this machine; the driver checks it again in the container before every run (%s). The container's own files are the environment's, as the application's are: it doesn't prove what the container's image holds, which may come from the tested commit, nor what the program reads or runs beyond those files", observe, where, locationRule),
+		Detail: fmt.Sprintf("each of the %d observe commands runs a program file in %s, and is given argument files and folders, and files and folders a step's env values name there, none of which is in, or is a folder that holds, a folder the container mounts from the repository's unprotected tree, followed through links in the container and on this machine; a runner, such as make, npm, go or python -m, finds the project files it reads from its working folder, such as a Makefile, package.json or go.mod, in no such folder; the driver checks it again in the container before every run (%s). The container's own files are the environment's, as the application's are: it doesn't prove what the container's image holds, which may come from the tested commit, nor what the program reads or runs beyond those files", observe, where, locationRule),
 	}}
 	ok, facts := t.isolation()
 	isolated := protocol.Proof{Name: "sandbox", Status: protocol.ProofUnproven, Detail: "every command runs in " + where + " through Docker's API at " + t.socket + ", never on this machine, with only the container's own variables and the ones its command's env, fixed_env and step_env give; " + facts}

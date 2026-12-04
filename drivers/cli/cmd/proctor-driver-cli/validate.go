@@ -227,14 +227,14 @@ func (v *validation) checkEnv(args map[string]any, c *command) map[string]string
 }
 
 func (v *validation) checkArgFiles(repo *repository, c *command, extra []string) {
-	list := make([]string, len(c.Args), len(c.Args)+len(extra))
-	for _, a := range extra {
+	list := make([]string, 0, len(c.Args)+len(extra))
+	for _, a := range append(append([]string(nil), c.Args...), extra...) {
 		if refs.Has(a) {
 			a = ""
 		}
 		list = append(list, a)
 	}
-	if err := repo.checkArgFiles(c, list); err != nil {
+	if err := repo.checkArgFiles(c, list, true); err != nil {
 		v.add(locationRule, "$.with.args", "%s", strings.TrimSuffix(err.Error(), " ("+locationRule+")"))
 	}
 }

@@ -21,6 +21,14 @@ drivers:
           program: cat
           args: [-f=scripts/build.sh]
           kind: observe
+        folder:
+          program: cat
+          args: [scripts]
+          kind: observe
+        runner:
+          program: proctor/environments/selfcheck/drivers-cli-located/bin/make
+          args: [-s, count]
+          kind: observe
         flag:
           program: cat
           args: [-u]

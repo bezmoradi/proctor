@@ -60,15 +60,19 @@ func (r *repository) resolve(c *command) (string, error) {
 }
 
 func (r *repository) checkObserved(p, what, hint string) error {
+	return r.checkObservedAs(p, what, hint, "use a program outside the repository")
+}
+
+func (r *repository) checkObservedAs(p, what, hint, outside string) error {
 	if rel, inside := r.inside(p); inside {
 		if link := r.linkOnPath(rel); link != "" {
-			return fmt.Errorf("%s: %s is a symbolic link inside the repository; an observe command's program and the files it reads must be reached without one%s (%s)", what, link, hint, locationRule)
+			return fmt.Errorf("%s: %s is a symbolic link inside the repository; an observe command's program and the files and folders it reads must be reached without one%s (%s)", what, link, hint, locationRule)
 		}
 		if !r.protected(rel) {
 			if !strings.HasSuffix(what, " "+rel) && !strings.HasSuffix(what, "("+rel+")") {
 				what += " (" + rel + ")"
 			}
-			return fmt.Errorf("%s is in the repository's unprotected tree, where a pull request could change what the check reports; keep it under %s/ or a protected_paths folder, or use a program outside the repository%s (%s)", what, r.protectedRoot, hint, locationRule)
+			return fmt.Errorf("%s is in the repository's unprotected tree, where a pull request could change what the check reports; keep it under %s/ or a protected_paths folder, or %s%s (%s)", what, r.protectedRoot, outside, hint, locationRule)
 		}
 	}
 	real, err := filepath.EvalSymlinks(p)
@@ -113,11 +117,11 @@ func (r *repository) linkOnPath(rel string) string {
 }
 
 func (r *repository) protected(rel string) bool {
-	if strings.HasPrefix(rel, r.protectedRoot+"/") {
+	if rel == r.protectedRoot || strings.HasPrefix(rel, r.protectedRoot+"/") {
 		return true
 	}
 	for _, e := range r.protectedPaths {
-		if rel == e || (strings.HasSuffix(e, "/") && strings.HasPrefix(rel, e)) {
+		if rel == e || (strings.HasSuffix(e, "/") && strings.HasPrefix(rel+"/", e)) {
 			return true
 		}
 	}
@@ -165,7 +169,7 @@ func (r *repository) workDir(dir string) (string, error) {
 	return p, nil
 }
 
-func (r *repository) checkArgFiles(c *command, args []string) error {
+func (r *repository) checkArgFiles(c *command, args []string, complete bool) error {
 	wd, _, err := r.dirPath(c.Dir)
 	if err != nil {
 		return err
@@ -175,7 +179,10 @@ func (r *repository) checkArgFiles(c *command, args []string) error {
 			return err
 		}
 	}
-	return nil
+	if wd == "" {
+		return nil
+	}
+	return r.runnerProblem(c, args, complete, r.hostViews(wd))
 }
 
 func (r *repository) checkEnvFiles(c *command, env map[string]string) error {
@@ -203,7 +210,14 @@ func (r *repository) checkFile(wd, p, what, hint string) error {
 		p = filepath.Join(wd, filepath.FromSlash(p))
 	}
 	fi, err := os.Stat(p)
-	if err != nil || !fi.Mode().IsRegular() {
+	switch {
+	case err != nil:
+		return nil
+	case fi.IsDir() && r.holdsRepository(p):
+		return fmt.Errorf("%s is a folder that holds the repository, so the program can read the repository's unprotected tree, where a pull request could change what the check reports; name a folder under %s/ or a protected_paths folder, or one outside the repository%s (%s)", what, r.protectedRoot, hint, locationRule)
+	case fi.IsDir():
+		return r.checkObservedAs(p, what, hint, "name a folder outside the repository")
+	case !fi.Mode().IsRegular():
 		return nil
 	}
 	return r.checkObserved(p, what, hint)

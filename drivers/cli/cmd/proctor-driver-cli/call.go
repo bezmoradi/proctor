@@ -111,7 +111,7 @@ func (d *driver) prepare(ctx context.Context, p protocol.CallParams) (prepared, 
 		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: dir: %v", c.Name, err)
 	}
 	if c.Kind == protocol.KindObserve {
-		if err := d.repo.checkArgFiles(c, argv[1:]); err != nil {
+		if err := d.repo.checkArgFiles(c, argv[1:], true); err != nil {
 			return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: %v", c.Name, err)
 		}
 		if err := d.repo.checkEnvFiles(c, a.Env); err != nil {

@@ -123,7 +123,7 @@ scenarios:
             $.stdout_text: "(?s).*INVALID   driver docker: configure was refused: invalid_request: policy: scope\\[0\\]: value \"p-\\*\" can't hold \\*; the scope matches exact values only \\(DKR-01\\)\\n.*INVALID   driver http: configure was refused: invalid_request: policy: reads\\[0\\]: method \"DELETE\": only POST requests can be declared reads[^\\n]*; policy: destructive\\[0\\]: POST /api/remove is also in reads; a request can't both observe and destroy \\(HTTP-11\\)\\n.*INVALID   driver sqs: configure was refused: invalid_request: policy: peek_hold\\[0\\]: queue jobs \\(jobs\\.fifo\\) is a FIFO queue[^\\n]*\\(SQS-03\\)\\n.*INVALID   driver web: configure was refused: invalid_request: policy: origins\\[1\\] \"https://cdn\\.example\\.com\" is listed twice \\(BROWSER-06\\)\\n.*"
 
   - id: DRV-009
-    name: run refuses an observe command whose program, bare argument or file after = in an option is in the unprotected tree, and accepts a flag and a protected file (CLI-04)
+    name: run refuses an observe command whose program, bare argument, file after = in an option or folder argument is in the unprotected tree, or that runs a runner such as make in an unprotected working folder, and accepts a flag and a protected file (CLI-04)
     steps:
       - id: run
         do: cli.run
@@ -134,7 +134,7 @@ scenarios:
           contains:
             $.stdout_text: "Nothing was sent to the application."
           matches:
-            $.stdout_text: "(?s).*INVALID   driver cli: configure was refused: invalid_request: policy: commands\\.bare: argument 1 \\(scripts/build\\.sh\\) is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\); policy: commands\\.long: argument 1 \\(--file=scripts/build\\.sh\\) \\(scripts/build\\.sh\\) is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\); policy: commands\\.program: program scripts/build\\.sh is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\); policy: commands\\.short: argument 1 \\(-f=scripts/build\\.sh\\) \\(scripts/build\\.sh\\) is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\)\n.*"
+            $.stdout_text: "(?s).*INVALID   driver cli: configure was refused: invalid_request: policy: commands\\.bare: argument 1 \\(scripts/build\\.sh\\) is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\); policy: commands\\.folder: argument 1 \\(scripts\\) is in the repository's unprotected tree[^;]*;[^;]*name a folder outside the repository[^;]*\\(CLI-04\\); policy: commands\\.long: argument 1 \\(--file=scripts/build\\.sh\\) \\(scripts/build\\.sh\\) is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\); policy: commands\\.program: program scripts/build\\.sh is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\); policy: commands\\.runner: program proctor/environments/selfcheck/drivers-cli-located/bin/make reads Makefile, makefile or GNUmakefile from its working folder, the repository root, which is in the repository's unprotected tree[^;]*;[^;]*/checks/Makefile[^;]*\\(CLI-04\\); policy: commands\\.short: argument 1 \\(-f=scripts/build\\.sh\\) \\(scripts/build\\.sh\\) is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\)\n.*"
 
   - id: DRV-010
     name: a run on the loopback simulators fails a read that finds a secret in telemetry, judges overflow on the otel, stub and cli facts, keeps credentials and cookies out of the report, reports a cli timeout as -1, checks a file named after = before running, sends a saved value with a slash as one path segment, and ends eventually at the first driver error

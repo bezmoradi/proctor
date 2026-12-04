@@ -517,3 +517,4 @@ drivers:
           args: [status, --porcelain, --untracked-files=all, --]
           kind: observe
           extra_args: 1
+          file_args: []
