@@ -49,7 +49,7 @@ PATH="<out-dir>:$PATH" PROCTOR_NO_UPDATE_CHECK=1 sh -c 'proctor validate && proc
 
 Build into a folder under `/tmp`, not `bin/` or `~/go/bin`. `scripts/build.sh` builds the drivers' checksums into `proctor`, which refuses drivers that don't match (INT-17), so every program it builds is copied or installed together.
 
-A built `proctor` asks `api.github.com` for the latest published release on `validate`, `integrity`, `diff` and a local `run` (`internal/commands/update.go`); `PROCTOR_NO_UPDATE_CHECK=1`, `CI` or `GITHUB_ACTIONS` turns that off. Only the owner releases, as [Releasing](docs/development.md#releasing) describes.
+A built `proctor` asks `api.github.com` for the latest published release on `validate`, `diff` and a local `run` (`internal/commands/update.go`); `PROCTOR_NO_UPDATE_CHECK=1`, `CI` or `GITHUB_ACTIONS` turns that off. Only the owner releases, as [Releasing](docs/development.md#releasing) describes.
 
 ## Safety
 

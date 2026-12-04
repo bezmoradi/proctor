@@ -31,7 +31,7 @@ const updateCacheFor = 24 * time.Hour
 
 const updateCacheLimit = 4096
 
-var checkedCommands = map[string]bool{"validate": true, "integrity": true, "diff": true, "run": true}
+var checkedCommands = map[string]bool{"validate": true, "diff": true, "run": true}
 
 type updateCheck struct {
 	started time.Time

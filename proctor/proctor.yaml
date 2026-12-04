@@ -40,11 +40,6 @@ drivers:
           args: [validate, -c, proctor/environments/selfcheck/unlisted/proctor.yaml]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
-        integrity-unlisted:
-          program: proctor
-          args: [integrity, --commit, HEAD, -c, proctor/environments/selfcheck/unlisted/proctor.yaml]
-          kind: observe
-          env: [PROCTOR_NO_UPDATE_CHECK]
         validate-requires-missing:
           program: proctor
           args: [validate, -c, proctor/environments/selfcheck/requires-missing/proctor.yaml]
@@ -293,11 +288,11 @@ drivers:
           kind: observe
           extra_args: 4
           env: [PROCTOR_NO_UPDATE_CHECK]
-        commands-integrity:
+        commands-validate-commit:
           program: proctor
-          args: [integrity]
+          args: [validate, --commit, HEAD]
           kind: observe
-          extra_args: 5
+          extra_args: 3
           env: [PROCTOR_NO_UPDATE_CHECK]
         commands-report:
           program: proctor

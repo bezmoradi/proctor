@@ -402,7 +402,7 @@ scenarios:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor logs normalize: proctor/environments/selfcheck/commands-logs is a directory; give the log file itself, a regular file\n" }
 
   - id: CMD-011
-    name: validate, integrity, report and version print their JSON documents, integrity passes a clean commit, and validate --commit reads the commit
+    name: validate, report and version print their JSON documents, validate --commit passes a clean commit and reads the commit
     steps:
       - id: validate
         do: cli.run
@@ -424,16 +424,17 @@ scenarios:
         expect:
           equal: { $.exit_code: 4 }
           contains: { $.stdout_text: "INT-05  proctor/environments/selfcheck/unlisted/specs/extra.yaml: looks like a specification, but the manifest doesn't list it" }
-      - id: integrity-clean
+      - id: validate-commit-clean
         do: cli.run
-        with: { command: commands-integrity, args: [--commit, HEAD] }
+        with: { command: commands-validate-commit }
         timeout: 60s
         expect:
           equal: { $.exit_code: 0 }
           contains: { $.stdout_text: "\nRESULT: PASSED (exit 0, local, non-authoritative)\n" }
-      - id: integrity-json
+          matches: { $.stdout_text: "(?s).*\nCommit:          [0-9a-f]{40}\n.*" }
+      - id: validate-commit-json
         do: cli.run
-        with: { command: commands-integrity, args: [--commit, HEAD, --json, -c, proctor/environments/selfcheck/unlisted/proctor.yaml] }
+        with: { command: commands-validate-commit, args: [--json, -c, proctor/environments/selfcheck/unlisted/proctor.yaml] }
         expect:
           equal:
             $.exit_code: 4

@@ -60,7 +60,7 @@ the core speaks protocol <N>; this driver speaks protocol <M>
 
 which Proctor reads for the driver's version. The `protocol` member of `hello` and that message are the same in every version. A driver may speak several versions, answering `hello` with the one Proctor sent; that lets it work on both sides of an upgrade ([Protocol upgrades](../guides/repository-drivers.md#protocol-upgrades)).
 
-A driver that speaks another version, or doesn't say which, is refused when it starts, before any step: by `validate`, with or without `--binding`, `run`, an authoritative one included, `mutate` and `drivers pin` (exit 3, INT-24; exit 2 for an official driver from another release). `integrity` and `proctor diff` start no driver, so they don't check it, and neither does `validate` while it starts no repository driver, such as while an INT-12 or INT-21 finding stands. The message names the driver, both versions and what to do:
+A driver that speaks another version, or doesn't say which, is refused when it starts, before any step: by `validate`, with or without `--binding`, `run`, an authoritative one included, `mutate` and `drivers pin` (exit 3, INT-24; exit 2 for an official driver from another release). `proctor diff` starts no driver, so it doesn't check it, and neither does `validate` while it starts no repository driver, such as while an INT-12 or INT-21 finding stands. The message names the driver, both versions and what to do:
 
 ```text
 INVALID   driver k8s: its command python3 driver.py speaks protocol 1, and this proctor (0.8.0) speaks protocol 2, so Proctor can't use it; update the driver in proctor/drivers/k8s to protocol 2, as Proctor's docs/reference/driver-protocol.md describes (INT-24)

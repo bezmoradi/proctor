@@ -96,7 +96,7 @@ scenarios:
             $.stdout_text: "(?ms).*^approvals\\.not_compared$.*^cleanup\\.eventually$.*^cleanup\\.unless_passed$.*^diff\\.added_steps$.*^drivers\\.restart$.*^http\\.body_fill_fast$.*^http\\.cookies$.*^http\\.set_cookies$.*^http\\.virtual_hosts$.*^int05\\.validate_unlisted$.*^invariants$.*^mode03\\.identity_required$.*^mutants\\.validate_edits$.*^mutate\\.env_file$.*^mutate\\.scenarios_selection$.*^progress\\.revised_results$.*^rep11\\.images$.*^report\\.show$.*^requires$.*^run\\.only$.*^run\\.rerun_failed$.*^save\\.capture$.*^save\\.secret$.*"
 
   - id: SELF-008
-    name: validate and integrity refuse a specification file the manifest doesn't list
+    name: validate refuses a specification file the manifest doesn't list
     steps:
       - id: validate
         do: cli.run
@@ -104,12 +104,6 @@ scenarios:
         expect:
           equal: { $.exit_code: 4 }
           contains: { $.stdout_text: "INT-05  proctor/environments/selfcheck/unlisted/specs/extra.yaml: looks like a specification, but the manifest doesn't list it" }
-      - id: integrity
-        do: cli.run
-        with: { command: integrity-unlisted }
-        expect:
-          equal: { $.exit_code: 4 }
-          contains: { $.stdout_text: "INT-05  proctor/environments/selfcheck/unlisted/specs/extra.yaml" }
 
   - id: SELF-009
     name: a required feature this build doesn't have stops validation
@@ -123,7 +117,7 @@ scenarios:
           matches: { $.stdout_text: "(?s).*Specifications:  0   Scenarios: 0 .*\nINVALID   INT-22  proctor/environments/selfcheck/requires-missing/proctor\\.yaml: this Proctor \\([^\n]*\n\nRESULT: INVALID .*" }
 
   - id: SELF-010
-    name: "a used feature that requires.features leaves out is refused: a key, a cli command's env and matches on a number fact, and the whole list is printed once to paste, which integrity and an authoritative run refused before its drivers start give without the fact's use, the authoritative run as requires_features beside its errors"
+    name: "a used feature that requires.features leaves out is refused: a key, a cli command's env and matches on a number fact, and the whole list is printed once to paste, also by validate --commit, which an authoritative run refused before its drivers start gives without the fact's use, as requires_features beside its errors"
     steps:
       - id: validate
         do: cli.run
@@ -140,13 +134,14 @@ scenarios:
           equal:
             $.exit_code: 3
             $.stdout_json.report.requires_features: [cleanup, cli, cli.env_binding, matchers.matches, matchers.matches_numbers]
-      - id: integrity-json
+      - id: validate-commit-json
         do: cli.run
-        with: { command: commands-integrity, args: [-c, proctor/environments/selfcheck/requires-unlisted/proctor.yaml, --json] }
+        with: { command: commands-validate-commit, args: [-c, proctor/environments/selfcheck/requires-unlisted/proctor.yaml, --json] }
         expect:
           equal:
             $.exit_code: 3
-            $.stdout_json.report.requires_features: [cleanup, cli, cli.env_binding, matchers.matches]
+            $.stdout_json.report.requires_features: [cleanup, cli, cli.env_binding, matchers.matches, matchers.matches_numbers]
+          matches: { $.stdout_json.report.commit: "^[0-9a-f]{40}$" }
       - id: authoritative-json
         do: cli.run
         with:

@@ -97,6 +97,9 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 		src = cs
 	}
 	r := integrity.Load(src, c.config)
+	if cs != nil {
+		r.Commit = cs.OID()
+	}
 	if o.binding != "" {
 		if n, ok := instanceBinding(o.binding, r); ok {
 			fmt.Fprintln(stderr, "proctor validate: "+safe(instanceBindingRefusal("validate", o.binding, n)))

@@ -5,7 +5,7 @@
 The INT-22 column says what happens when `requires.features` is given and leaves the feature out:
 
 - **Yes**: validation refuses a specification set that uses the feature (exit 3, INT-22), naming where, because the configuration, the manifest or a specification shows the use.
-- **Partly**: refused where the use shows before anything runs, as the column says, and not elsewhere. A use seen through the type a driver's fact schema gives a path is found by `validate` and `run`, which start the drivers, and not by `integrity`, which doesn't.
+- **Partly**: refused where the use shows before anything runs, as the column says, and not elsewhere. A use seen through the type a driver's fact schema gives a path is found by `validate` and `run`, which start the drivers, and not by an authoritative run refused before it starts them.
 - **No**: nothing in the specification set shows the use, because the feature is something Proctor does (a check, a message, a report field, a `proctor diff` change), a command or flag, or a binding key. Listing it still refuses a build without it, but only `requires.proctor`, set to the release that added it, guards it when it isn't listed.
 
 | Feature | What it means | INT-22 |
@@ -226,10 +226,10 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `int03.configuration_error` | A run stopped by an invalid configuration reports every scenario NOT_RUN `configuration_error` | No |
 | `int03.not_started` | A scenario left without a result is NOT_RUN `not_started`, an integrity violation (INT-03) | No |
 | `int05.run_unlisted` | A local `run` and `mutate` refuse an unlisted YAML file under `proctor/` (INT-05) | No |
-| `int05.validate_unlisted` | `validate` and `integrity` refuse an unlisted YAML file under `proctor/` (INT-05) | No |
+| `int05.validate_unlisted` | `validate`, and `validate --commit` in the commit, refuse an unlisted YAML file under `proctor/` (INT-05) | No |
 | `int09.merge_base` | Authoritative mode checks the merge base and the test merge's parents (INT-09) | No |
 | `int11.not_found_cause` | INT-11's message for GitHub's HTTP 404 says whether the base has no CODEOWNERS file or GitHub can't see the repository or commit | No |
-| `int14.validate` | `validate` reports INT-14 for the working tree's Git attributes, and `validate --commit` for the commit's, as `integrity` does | No |
+| `int14.validate` | `validate` reports INT-14 for the working tree's Git attributes, and `validate --commit` for the commit's | No |
 | `int15.set_checks_skipped` | While a listed specification doesn't parse or can't be read, its finding comes first and the checks that need the whole set are skipped (INT-15) | No |
 | `int16.protected_paths_hashed` | The authoritative report hashes each file only `protected_paths` protects (INT-16) | No |
 | `int21.act_shows` | A repository driver that answers `shows` for a step that acts is refused (INT-21) | No |
@@ -480,7 +480,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `validate.env_file` | `proctor validate --binding --env-file` | No: a flag |
 | `validate.instance` | `proctor validate --instance N`, which starts the drivers with the binding, `PROCTOR_ENV_FILE` and `${instance.*}` values of instance N that `proctor env up` left up, without contacting the application | No: a flag |
 | `validate.instance_binding_refused` | `run --binding` and `validate --binding` refuse a binding an instance's `up` wrote (ENV-06), and `env up` prints the `validate --instance` command instead of the binding's and env file's paths | No |
-| `validate.integrity` | `validate`, a local `run` and `mutate` run on the working tree, as it is on disk, every static check `integrity` runs on a commit, with the same rule IDs: symbolic links, submodules, nested repositories and Git LFS where protected inputs live (INT-13), more than one CODEOWNERS file (INT-11) and diff-hiding Git attributes (INT-14); `validate --commit` runs them on the commit | No |
+| `validate.integrity` | `validate`, a local `run` and `mutate` run on the working tree, as it is on disk, the static checks on protected inputs: symbolic links, submodules, nested repositories and Git LFS where protected inputs live (INT-13), more than one CODEOWNERS file (INT-11) and diff-hiding Git attributes (INT-14); `validate --commit` runs them on the commit and gives its ID as `report.commit` | No |
 | `validate.no_git` | `proctor validate` outside a Git repository | No |
 | `version.protocol` | `proctor version --json` gives `protocol`, the driver protocol version this build speaks ([Protocol versions](driver-protocol.md#versions)) | No |
 | `waive.rows` | A table waiver that names its rows | Yes: `rows` |

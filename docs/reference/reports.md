@@ -2,7 +2,7 @@
 
 ## Exit codes
 
-Exit codes: 0 passed, 1 a scenario failed, 2 an infrastructure error, 3 invalid input, 4 integrity violation. When several apply, 4 wins over 3, 3 over 1, and 1 over 2. Every local `RESULT:` line, from `validate`, `integrity`, `run` and `mutate`, ends `(exit <n>, local, non-authoritative)`, a run that stops before it sends anything included; a partial run's ends `(exit <n>, local, non-authoritative; <k> of <m> scenarios selected)` instead, and a [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s `(exit <n>, rehearsal, non-authoritative)`.
+Exit codes: 0 passed, 1 a scenario failed, 2 an infrastructure error, 3 invalid input, 4 integrity violation. When several apply, 4 wins over 3, 3 over 1, and 1 over 2. Every local `RESULT:` line, from `validate`, `run` and `mutate`, ends `(exit <n>, local, non-authoritative)`, a run that stops before it sends anything included; a partial run's ends `(exit <n>, local, non-authoritative; <k> of <m> scenarios selected)` instead, and a [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s `(exit <n>, rehearsal, non-authoritative)`.
 
 On SIGINT or SIGTERM, `run` starts no new scenario, marks the rest NOT_RUN `aborted`, writes its report with `aborted: true` and exits 2 (1 if a scenario already failed); `mutate` likewise starts no new mutant. A panic inside a scenario makes it ERROR `internal` and the run goes on; a panic anywhere else exits 2 with `reason: internal`, and the report is still written.
 
@@ -94,7 +94,7 @@ It is information only: the result stays PASS, because each such wait is written
 Each command that takes `--json`, and `run` and `mutate` with `--report`, writes one JSON document:
 
 - `run --json` and a local `run --report` write [the run report](#the-run-report); `run --authoritative` writes [the authoritative report](#the-authoritative-report), and so does a [rehearsal](../guides/ci-github.md#rehearsing-a-run).
-- `validate --json` and `integrity --json` write [the validate and integrity report](#the-validate-and-integrity-report).
+- `validate --json` writes [the validate report](#the-validate-report).
 - `diff --json` writes [the diff report](#the-diff-report).
 - `mutate --report` writes [the mutate report](#the-mutate-report).
 
@@ -443,7 +443,7 @@ An instance:
 
 A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fields with `mode: rehearsal`, `trust.reason`, `trust.skipped` (each check it skipped, with its rule), and `skipped` as `trust.workflow_identity` and `trust.workflow_changed`.
 
-### The validate and integrity report
+### The validate report
 
 | Field | Type | When | Meaning |
 |---|---|---|---|
@@ -458,7 +458,7 @@ A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fie
 
 | Field | Type | When | Meaning |
 |---|---|---|---|
-| `commit` | text | when a commit was read | the commit checked |
+| `commit` | text | with `--commit` | the commit checked |
 | `config`, `protected_root` | text | | the configuration's path, and the protected folder |
 | `specifications`, `scenario_ids` | list of text | | the specification files, and the scenario IDs they declare |
 | `unlisted` | list of text | | the specification files under the protected folder that the manifest doesn't list |
