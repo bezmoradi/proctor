@@ -79,7 +79,9 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `diff.brief` | `proctor diff --brief`: one `PROCTOR WEAKENING:` line per weakening and a count line, or nothing when no protected file changed ([Brief output](diff.md#brief-output)) | No: a flag |
 | `diff.cleanup_outcomes` | `proctor diff` lists `cleanup_outcome_added` | No |
 | `diff.condition_weakened` | `proctor diff` lists `condition_weakened` for a `dynamodb.update` or `dynamodb.delete` step whose `condition` was removed or loosened | No |
+| `diff.consistency_weakened` | `proctor diff` lists `consistency_weakened` for a cassandra connection whose `consistency` became weaker, and `consistency_raised` with the driver changes for one that became stronger | No |
 | `diff.driver_program_changed` | `proctor diff` lists `driver_program_changed` | No |
+| `diff.driver_scope_widened` | `proctor diff` lists `driver_scope_widened` for a table, collection, key or channel pattern, topic, exchange, queue or alias added to what an official database or message driver may reach, and `driver_scope_narrowed` with the driver changes for one removed | No |
 | `diff.driver_timeout_longer` | `proctor diff` lists `driver_timeout_longer` for a longer cli command or lambda function, cassandra, mongodb, mysql or postgres connection, or sqlite database `timeout` | No |
 | `diff.environment` | `proctor diff` lists `environment_changed` and `environment_script_changed` | No |
 | `diff.expect_logs_narrowed` | `proctor diff` doesn't list an `expect_logs` mapping that holds every key of an earlier one, with equal values, as `log_error_allowed` | No |

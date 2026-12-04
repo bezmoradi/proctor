@@ -39,18 +39,18 @@ var timeoutDrivers = map[string]timeoutEntries{
 	officialSQLite:    {noun: "database", listKey: "databases", fallback: sqliteDefault},
 }
 
-func timeoutsLonger(name, wasOfficial, nowOfficial string, was, now any) ([]Weakening, bool, bool) {
+func timeoutsLonger(name, wasOfficial, nowOfficial string, was, now any) ([]Weakening, any, any, bool) {
 	kind, known := timeoutDrivers[wasOfficial]
 	if !known || wasOfficial != nowOfficial {
-		return nil, false, false
+		return nil, nil, nil, false
 	}
 	wasT, wasRest, ok := splitTimeouts(kind, was)
 	if !ok {
-		return nil, false, false
+		return nil, nil, nil, false
 	}
 	nowT, nowRest, ok := splitTimeouts(kind, now)
 	if !ok {
-		return nil, false, false
+		return nil, nil, nil, false
 	}
 	var out []Weakening
 	weaken := func(format string, args ...any) {
@@ -82,7 +82,7 @@ func timeoutsLonger(name, wasOfficial, nowOfficial string, was, now any) ([]Weak
 			weaken("%s %s became %s; a slower call may now pass instead of timing out, and a step's own timeout may be that long", what, b, h)
 		}
 	}
-	return out, canonical(wasRest) != canonical(nowRest), true
+	return out, wasRest, nowRest, true
 }
 
 const defaultNote = " (the default)"

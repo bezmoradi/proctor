@@ -618,11 +618,20 @@ func compareDrivers(b, h *model.Config) ([]Weakening, []DriverChange) {
 			}
 			nb, nh = wasRest, nowRest
 		}
-		if longer, rest, ok := timeoutsLonger(name, bd.Official, hd.Official, nb, nh); ok {
-			out = append(out, longer...)
-			if !rest {
+		if widened, narrowed, wasRest, nowRest, ok := scopeChanged(name, bd.Official, hd.Official, nb, nh); ok {
+			out = append(out, widened...)
+			added = append(added, narrowed...)
+			if canonical(wasRest) == canonical(nowRest) {
 				continue
 			}
+			nb, nh = wasRest, nowRest
+		}
+		if longer, wasRest, nowRest, ok := timeoutsLonger(name, bd.Official, hd.Official, nb, nh); ok {
+			out = append(out, longer...)
+			if canonical(wasRest) == canonical(nowRest) {
+				continue
+			}
+			nb, nh = wasRest, nowRest
 		}
 		if gained, declared, ok := httpPolicyGained(name, bd.Official, hd.Official, nb, nh); ok {
 			out = append(out, gained...)
@@ -633,7 +642,7 @@ func compareDrivers(b, h *model.Config) ([]Weakening, []DriverChange) {
 			out = append(out, changed...)
 			continue
 		}
-		out = append(out, policyChanged(name, "", bp, hp))
+		out = append(out, policyChanged(name, "", nb, nh))
 	}
 	for _, name := range sortedKeys(h.Drivers) {
 		if _, inBase := b.Drivers[name]; inBase {
