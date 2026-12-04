@@ -226,25 +226,27 @@ jobs:
         run: |
           docker load -i "$RUNNER_TEMP/image/image.tar"
           test "$(docker image inspect --format '{{.Id}}' proctor-subject:tested)" = "$BUILT"
-      - name: Put the pull request's proctor on PATH, run only in a container
+      - name: Take the image's programs out, to run only in the sandbox
         env:
           BUILT: ${{ needs.build.outputs.digest }}
         run: |
           ws=$(pwd -P)
           subject="$RUNNER_TEMP/subject"
-          rm -rf "$subject"
-          mkdir -p "$subject/bin"
-          kafka="$subject/proctor-driver-kafka"
+          work="$RUNNER_TEMP/work"
+          rm -rf "$subject" "$work"
+          mkdir -p "$subject" "$work"
           cid=$(docker create --platform linux/amd64 --network none "$BUILT")
-          docker cp "$cid:/opt/kafka/proctor-driver-kafka" "$kafka"
+          docker cp "$cid:/opt/proctor/." "$subject/bin"
+          docker cp "$cid:/opt/kafka/proctor-driver-kafka" "$subject/proctor-driver-kafka"
           running=$(docker inspect --format '{{.Image}}' "$cid")
           docker rm "$cid" > /dev/null
           test "$running" = "$BUILT"
-          if [ -L "$kafka" ] || [ ! -f "$kafka" ]; then
-            echo "::error::The image's /opt/kafka/proctor-driver-kafka isn't a regular file."
+          if [ -n "$(find "$subject" -mindepth 1 ! -type f ! -type d -print -quit)" ]; then
+            echo "::error::The image's programs include something that isn't a regular file or a folder."
             exit 1
           fi
-          echo "the image's kafka driver has sha256 $(sha256sum "$kafka" | cut -d' ' -f1)"
+          test -f "$subject/bin/proctor" && test -f "$subject/proctor-driver-kafka"
+          echo "the image's proctor has sha256 $(sha256sum "$subject/bin/proctor" | cut -d' ' -f1)"
           dir=${KAFKA_DRIVER%/bin/*}
           sub=
           for part in $(printf '%s' "$dir" | tr '/' ' '); do
@@ -255,33 +257,20 @@ jobs:
             fi
           done
           mkdir "$dir/bin"
-          : > "$KAFKA_DRIVER"
-          for value in "$ws" "$subject" "$running" "$KAFKA_DRIVER"; do
+          install -m 0755 "$subject/proctor-driver-kafka" "$KAFKA_DRIVER"
+          rm "$subject/proctor-driver-kafka"
+          for value in "$ws" "$subject" "$work" "$running"; do
             if ! printf '%s' "$value" | grep -qE '^[A-Za-z0-9/._:-]+$'; then
-              echo "::error::$value can't be written into the shim."
+              echo "::error::$value can't be written into the binding."
               exit 1
             fi
           done
-          cat > "$subject/bin/proctor" <<EOF
-          #!/bin/sh
-          here=\$(pwd -P) || exit 125
-          case "\$here/" in
-          $ws/*) ;;
-          *)
-            echo "proctor: \$here isn't in the checkout $ws" >&2
-            exit 125
-            ;;
-          esac
-          exec docker run --rm -i --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges \\
-            --user $(id -u):$(id -g) --tmpfs /tmp:rw,exec,nosuid,nodev,size=512m --env HOME=/tmp --env TMPDIR=/tmp \\
-            \${PROCTOR_NO_UPDATE_CHECK+--env PROCTOR_NO_UPDATE_CHECK} \\
-            --mount type=bind,src=$ws,dst=$ws,readonly \\
-            --mount type=bind,src=$kafka,dst=$ws/$KAFKA_DRIVER,readonly \\
-            --workdir "\$here" $running "\$@"
-          EOF
-          chmod 0755 "$subject/bin/proctor"
-          cat "$subject/bin/proctor"
-          echo "RUNNING=$running" >> "$GITHUB_ENV"
+          {
+            echo "RUNNING=$running"
+            echo "SUBJECT_BIN=$subject/bin"
+            echo "WORK=$work"
+            echo "CHECKOUT=$ws"
+          } >> "$GITHUB_ENV"
       - name: Download the earlier attempts' reports
         if: fromJSON(github.run_attempt) > 1
         continue-on-error: true
@@ -305,7 +294,9 @@ jobs:
           binding="$RUNNER_TEMP/binding.yaml"
           {
             printf 'environment: github-actions\n'
-            printf 'drivers:\n  cli: { PROCTOR_NO_UPDATE_CHECK_env: PROCTOR_NO_UPDATE_CHECK }\n'
+            printf 'drivers:\n  cli:\n    PROCTOR_NO_UPDATE_CHECK_env: PROCTOR_NO_UPDATE_CHECK\n'
+            printf '    wrapper: ["%s", --image, "%s", --ro, "%s", --ro, "%s", --rw, "%s", --env, PROCTOR_NO_UPDATE_CHECK, --]\n' \
+              "$RUNNER_TEMP/verifier/proctor-sandbox" "$RUNNING" "$CHECKOUT" "$SUBJECT_BIN" "$WORK"
             printf 'image: { built_digest: "%s", running_digest: "%s" }\n' "$BUILT" "$RUNNING"
           } > "$binding"
 
@@ -315,7 +306,7 @@ jobs:
             merge_group) set -- --base "$BASE" ;;
           esac
           mkdir -p "$RUNNER_TEMP/earlier-reports"
-          PATH="$RUNNER_TEMP/subject/bin:$PATH" PROCTOR_NO_UPDATE_CHECK=1 "$verifier" run --authoritative --config proctor/proctor.yaml \
+          PATH="$SUBJECT_BIN:$PATH" TMPDIR="$WORK" PROCTOR_NO_UPDATE_CHECK=1 "$verifier" run --authoritative --config proctor/proctor.yaml \
             --binding "$binding" --earlier-reports "$RUNNER_TEMP/earlier-reports" \
             --report "$RUNNER_TEMP/report-$GITHUB_RUN_ATTEMPT.json" "$@"
       - name: Upload the report
