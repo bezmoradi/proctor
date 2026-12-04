@@ -210,14 +210,25 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		}
 	}
 	if q, ok := m["query"].(string); ok {
-		if strings.TrimSpace(q) == "" {
+		switch {
+		case strings.TrimSpace(q) == "":
 			add("DB-01", "$.with.query", "query is required")
-		}
-		if refs.Has(q) {
+		case refs.Has(q):
 			add("DB-01", "$.with.query", "query can't contain ${...}; pass values as args, written ? in the query")
-		}
-		if strings.ContainsRune(q, 0) {
+		case strings.ContainsRune(q, 0):
 			add("DB-01", "$.with.query", "query contains a NUL character")
+		default:
+			if why := queryProblem(q); why != "" {
+				add(QueryRule, "$.with.query", "%s", why)
+			}
+			if name, _ := m["connection"].(string); d.conns[name] != nil {
+				if named := namedObjects(q, d.conns[name].objects); len(named) > 0 {
+					r.Targets = nil
+					for _, o := range named {
+						r.Targets = append(r.Targets, name+"/"+o)
+					}
+				}
+			}
 		}
 	}
 	args, _ := m["args"].([]any)

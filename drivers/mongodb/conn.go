@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -118,18 +119,24 @@ func bind(names []string, conns map[string]*conn, connection any, secrets protoc
 			c.secrets = append(c.secrets, cs.Password)
 		}
 		var refused []string
+		written := optionNames(uri)
 		for _, k := range sortedKeys(cs.Options) {
 			if why, ok := refusedOptions[k]; ok {
-				refused = append(refused, fmt.Sprintf("%s (%s)", k, why))
+				refused = append(refused, fmt.Sprintf("%s (%s)", written(k), why))
 			}
 		}
 		for _, k := range sortedKeys(cs.UnknownOptions) {
 			if _, said := refusedOptions[k]; said {
 				continue
 			}
-			refused = append(refused, fmt.Sprintf("%s (not an option the Go driver knows, so it would be ignored)", k))
+			refused = append(refused, fmt.Sprintf("%s (not an option the Go driver knows, so it would be ignored)", written(k)))
 		}
-		if len(refused) > 0 {
+		switch len(refused) {
+		case 0:
+		case 1:
+			bad("connection %s: the URI sets %s; leave it out", name, refused[0])
+			continue
+		default:
 			bad("connection %s: the URI sets %s; leave them out", name, strings.Join(refused, ", "))
 			continue
 		}
@@ -284,4 +291,22 @@ func (c *conn) ping(ctx context.Context) error {
 		return e
 	}
 	return nil
+}
+
+func optionNames(uri string) func(string) string {
+	names := map[string]string{}
+	if i := strings.IndexByte(uri, '?'); i >= 0 {
+		for _, pair := range strings.FieldsFunc(uri[i+1:], func(r rune) bool { return r == '&' || r == ';' }) {
+			key, _, _ := strings.Cut(pair, "=")
+			if k, err := url.QueryUnescape(key); err == nil && k != "" {
+				names[strings.ToLower(k)] = k
+			}
+		}
+	}
+	return func(lower string) string {
+		if k, ok := names[lower]; ok {
+			return k
+		}
+		return lower
+	}
 }

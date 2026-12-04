@@ -22,6 +22,7 @@ import (
 
 const (
 	MaxRows        = 10000
+	MaxBytes       = 12 << 20
 	QueryTimeout   = 5 * time.Second
 	MaxTimeout     = time.Minute
 	ConnectTimeout = 5 * time.Second
@@ -223,6 +224,58 @@ func (c *conn) run(ctx context.Context, q string, args []any) ([]string, [][]any
 		return nil, nil, c.fail(ctx, err, "connection "+c.name+": begin")
 	}
 	defer func() { _ = tx.Rollback() }()
+	before, err := c.exceeded(ctx, tx)
+	if err != nil {
+		return nil, nil, err
+	}
+	start := time.Now()
+	cols, out, err := c.read(ctx, tx, q, args)
+	elapsed := time.Since(start)
+	if err != nil {
+		return nil, nil, err
+	}
+	after, err := c.exceeded(ctx, tx)
+	if err != nil {
+		return nil, nil, err
+	}
+	switch {
+	case after > before:
+		return nil, nil, protocol.Errorf(protocol.CauseTimeout, "query: the server stopped the query at its time limit of %s (%s went up), and its answer can be what it had by then, such as 1 from an interrupted SLEEP() or 0 from BENCHMARK(); %s", timeout.Round(time.Millisecond), c.exceededStatus(), c.limitAdvice())
+	case elapsed >= timeout:
+		return nil, nil, protocol.Errorf(protocol.CauseTimeout, "query: the query took %s, as long as its time limit of %s, so the server may have cut it short; %s", elapsed.Round(time.Millisecond), timeout.Round(time.Millisecond), c.limitAdvice())
+	}
+	return cols, out, nil
+}
+
+func (c *conn) limitAdvice() string {
+	return fmt.Sprintf("the driver stops a query at connection %s's timeout of %s, or sooner when the step's deadline comes first, so give a slower query a longer timeout in the mysql driver's policy in proctor.yaml", c.name, c.timeout)
+}
+
+func (c *conn) exceededStatus() string {
+	if c.mariadb {
+		return "Max_statement_time_exceeded"
+	}
+	return "Max_execution_time_exceeded"
+}
+
+func (c *conn) exceeded(ctx context.Context, tx *sql.Tx) (int64, error) {
+	status := c.exceededStatus()
+	var name, value string
+	err := tx.QueryRowContext(ctx, "SHOW SESSION STATUS LIKE '"+status+"'").Scan(&name, &value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, protocol.Lastingf(protocol.CauseQueryError, "connection %s: the server reports no %s status, so the driver can't tell a query its time limit cut short from one that finished; the mysql driver needs MySQL 5.7.8 or later, or MariaDB 10.1 or later", c.name, status)
+	}
+	if err != nil {
+		return 0, c.fail(ctx, err, "connection "+c.name+": reading "+status)
+	}
+	n, err := strconv.ParseInt(value, 10, 64)
+	if err != nil {
+		return 0, protocol.Errorf(protocol.CauseQueryError, "connection %s: %s is %q, not a number", c.name, status, value)
+	}
+	return n, nil
+}
+
+func (c *conn) read(ctx context.Context, tx *sql.Tx, q string, args []any) ([]string, [][]any, error) {
 	rows, err := tx.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, nil, c.fail(ctx, err, "query")
@@ -237,6 +290,7 @@ func (c *conn) run(ctx context.Context, q string, args []any) ([]string, [][]any
 		return nil, nil, c.fail(ctx, err, "query")
 	}
 	var out [][]any
+	size := 0
 	for rows.Next() {
 		if len(out) == MaxRows {
 			return nil, nil, protocol.Errorf(protocol.CauseUnsupportedResult, "query returned more than %d rows", MaxRows)
@@ -248,6 +302,19 @@ func (c *conn) run(ctx context.Context, q string, args []any) ([]string, [][]any
 		}
 		if err := rows.Scan(ptrs...); err != nil {
 			return nil, nil, c.fail(ctx, err, "query")
+		}
+		for _, v := range raw {
+			switch t := v.(type) {
+			case []byte:
+				size += len(t)
+			case string:
+				size += len(t)
+			default:
+				size += 8
+			}
+		}
+		if size > MaxBytes {
+			return nil, nil, protocol.Errorf(protocol.CauseResponseTooLarge, "query returned more than %d MiB of values; select fewer columns or rows, or a part of a long value, such as LEFT(column, 100) or LENGTH(column)", MaxBytes>>20)
 		}
 		row := make([]any, len(raw))
 		for i, v := range raw {

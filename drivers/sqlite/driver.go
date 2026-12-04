@@ -174,6 +174,11 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 		if repo, err = bindPaths(names, dbs, p.Connection); err != nil {
 			return err
 		}
+		for _, name := range names {
+			if err := dbs[name].linkProblem(repo); err != nil {
+				return err
+			}
+		}
 	}
 	d.names, d.dbs, d.problems, d.repo = names, dbs, problems, repo
 	return nil
@@ -263,6 +268,14 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		default:
 			if kw := firstKeyword(q); kw != "SELECT" && kw != "WITH" && kw != "VALUES" {
 				add(queryRule, "$.with.query", "query starts with %s; a database check runs one read-only SELECT, WITH or VALUES statement", shownKeyword(kw))
+			}
+			if name, _ := m["database"].(string); d.dbs[name] != nil {
+				if named := namedObjects(q, d.dbs[name].objects); len(named) > 0 {
+					r.Targets = nil
+					for _, o := range named {
+						r.Targets = append(r.Targets, name+"/"+o)
+					}
+				}
 			}
 		}
 	}

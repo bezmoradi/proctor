@@ -60,48 +60,48 @@ func (c *conn) roleProblems(ctx context.Context) (string, []string, []string, er
 	}
 	var problems []string
 	held := map[string]bool{}
+	var order []string
+	extra := map[string]map[string]bool{}
+	note := func(where string, actions ...string) {
+		if extra[where] == nil {
+			extra[where] = map[string]bool{}
+			order = append(order, where)
+		}
+		for _, a := range actions {
+			extra[where][a] = true
+		}
+	}
 	for _, pv := range st.AuthInfo.Privileges {
-		actions := append([]string(nil), pv.Actions...)
-		sort.Slice(actions, func(i, j int) bool {
-			pi, pj := writesFirst[actions[i]], writesFirst[actions[j]]
-			if pi != pj {
-				return pi > pj
-			}
-			return actions[i] < actions[j]
-		})
 		db, dbOK := pv.Resource["db"].(string)
 		coll, collOK := pv.Resource["collection"].(string)
 		switch {
 		case pv.Resource["cluster"] == true:
-			problems = append(problems, fmt.Sprintf("the user holds %s on the cluster", list(actions)))
+			note("the cluster", pv.Actions...)
 			continue
 		case pv.Resource["anyResource"] == true:
-			problems = append(problems, fmt.Sprintf("the user holds %s on every resource", list(actions)))
+			note("every resource", pv.Actions...)
 			continue
 		case !dbOK || !collOK || len(pv.Resource) != 2:
-			problems = append(problems, fmt.Sprintf("the user holds %s on %s, which the driver can't read as one database and collection", list(actions), describeRaw(pv.Resource)))
+			note(describeRaw(pv.Resource), pv.Actions...)
 			continue
 		}
-		where := describe(db, coll)
-		var reads, other []string
-		for _, action := range actions {
+		for _, action := range pv.Actions {
 			switch {
 			case collectionReads[action] && db == c.database && coll != "" && declared[coll]:
 				held[action] = true
 			case databaseReads[action] && db == c.database && coll == "":
 				held[action] = true
-			case collectionReads[action] || databaseReads[action]:
-				reads = append(reads, action)
 			default:
-				other = append(other, action)
+				note(describe(db, coll), action)
 			}
 		}
-		if len(other) > 0 {
-			problems = append(problems, fmt.Sprintf("the user holds %s on %s", list(other), where))
+	}
+	if len(order) > 0 {
+		parts := make([]string, len(order))
+		for i, where := range order {
+			parts[i] = fmt.Sprintf("%s on %s", list(sortedActions(extra[where])), where)
 		}
-		if len(reads) > 0 {
-			problems = append(problems, fmt.Sprintf("the user can read %s (%s), which proctor.yaml doesn't declare", where, list(reads)))
-		}
+		problems = append(problems, fmt.Sprintf("the user holds more than find on the declared collections of %s: %s; grant it a role with only find on them", c.database, strings.Join(parts, "; ")))
 	}
 	if len(problems) == 0 {
 		enforced, err := c.enforced(qctx, client)
@@ -128,7 +128,22 @@ func (c *conn) enforced(ctx context.Context, client *mongo.Client) (bool, error)
 	return false, c.classify(err, "listDatabases")
 }
 
-const actionsShown = 8
+const actionsShown = 4
+
+func sortedActions(set map[string]bool) []string {
+	actions := make([]string, 0, len(set))
+	for a := range set {
+		actions = append(actions, a)
+	}
+	sort.Slice(actions, func(i, j int) bool {
+		pi, pj := writesFirst[actions[i]], writesFirst[actions[j]]
+		if pi != pj {
+			return pi > pj
+		}
+		return actions[i] < actions[j]
+	})
+	return actions
+}
 
 var writesFirst = map[string]int{
 	"insert": 9, "update": 9, "remove": 9, "dropDatabase": 8, "dropCollection": 8, "createCollection": 7,

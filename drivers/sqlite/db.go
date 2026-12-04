@@ -25,6 +25,8 @@ import (
 
 const (
 	MaxRows        = 10000
+	MaxBytes       = 12 << 20
+	MaxLength      = 64 << 20
 	QueryTimeout   = 5 * time.Second
 	MaxTimeout     = time.Minute
 	readyTimeout   = 2 * time.Second
@@ -119,6 +121,28 @@ func bindPaths(names []string, dbs map[string]*database, raw any) (*location, er
 		return nil, fail()
 	}
 	return repo, nil
+}
+
+func (db *database) linkProblem(repo *location) error {
+	realDir, err := db.outside(repo)
+	if err != nil || realDir == "" {
+		return nil
+	}
+	full := filepath.Join(realDir, filepath.Base(db.given))
+	fi, err := os.Lstat(full)
+	if err != nil {
+		return nil
+	}
+	switch {
+	case fi.Mode()&fs.ModeSymlink != 0:
+		return protocol.Lastingf(protocol.CauseInvalidRequest, "binding: databases.%s: %s is a symbolic link, which the driver never follows; give the binding the database file itself (%s)", db.name, full, fileRule)
+	case !fi.Mode().IsRegular():
+		return protocol.Lastingf(protocol.CauseInvalidRequest, "binding: databases.%s: %s isn't a regular file (%s)", db.name, full, fileRule)
+	}
+	if n, ok := links(fi); ok && n > 1 {
+		return protocol.Lastingf(protocol.CauseInvalidRequest, "binding: databases.%s: %s has %d hard links, so it may share its content with a file elsewhere; the driver reads only a database file with one link (%s)", db.name, full, n, fileRule)
+	}
+	return nil
 }
 
 func (db *database) outside(repo *location) (string, error) {
@@ -221,6 +245,8 @@ type session struct {
 	c      *sqlite3.Conn
 	db     *database
 	denied string
+	ctes   map[string]bool
+	named  map[string]bool
 }
 
 func (db *database) open(path string, busy time.Duration) (*session, error) {
@@ -243,6 +269,7 @@ func (s *session) setup(busy time.Duration) error {
 	if err := s.c.BusyTimeout(busy); err != nil {
 		return s.classify(err, "setting the busy timeout")
 	}
+	s.c.Limit(sqlite3.LIMIT_LENGTH, MaxLength)
 	if err := s.c.Exec("PRAGMA query_only=ON"); err != nil {
 		return s.classify(err, "turning on query_only")
 	}
@@ -263,9 +290,12 @@ func (s *session) setup(busy time.Duration) error {
 		return err
 	}
 	return s.c.SetAuthorizer(func(action sqlite3.AuthorizerActionCode, name3rd, name4th, schemaName, inner string) sqlite3.AuthorizerReturnCode {
-		why := s.db.refusal(action, name3rd, name4th, schemaName, shadowed)
+		why := s.db.refusal(action, name3rd, name4th, schemaName, shadowed, s.ctes)
 		if why == "" {
 			return sqlite3.AUTH_OK
+		}
+		if action == sqlite3.AUTH_READ && s.named[strings.ToLower(name3rd)] {
+			why += fmt.Sprintf("; if %s names a CTE of the query, rename it, since the database has a table, view or table-valued function of that name", name3rd)
 		}
 		if s.denied == "" {
 			s.denied = why
@@ -302,7 +332,7 @@ func (s *session) shadowedFunctions() (map[string]bool, error) {
 	return out, nil
 }
 
-func (db *database) refusal(action sqlite3.AuthorizerActionCode, name3rd, name4th, schemaName string, shadowed map[string]bool) string {
+func (db *database) refusal(action sqlite3.AuthorizerActionCode, name3rd, name4th, schemaName string, shadowed, ctes map[string]bool) string {
 	switch action {
 	case sqlite3.AUTH_SELECT, sqlite3.AUTH_RECURSIVE:
 		return ""
@@ -316,7 +346,7 @@ func (db *database) refusal(action sqlite3.AuthorizerActionCode, name3rd, name4t
 		if schemaName != "" && schemaName != "main" {
 			return fmt.Sprintf("the query reads %s.%s; the driver reads only the database file itself, schema main", schemaName, name3rd)
 		}
-		if db.allowed[table] {
+		if db.allowed[table] || (name4th == "" && schemaName == "" && ctes[table]) {
 			return ""
 		}
 		for _, f := range tableFunctions {
@@ -379,6 +409,12 @@ func (s *session) classify(err error, what string) error {
 		return protocol.Errorf(protocol.CauseTimeout, "%s: interrupted; the driver stops a query at database %s's timeout of %s, or sooner when the step's deadline comes first, so give a slower query a longer timeout in the sqlite driver's policy in proctor.yaml", what, s.db.name, s.db.timeout)
 	case errors.Is(err, sqlite3.BUSY):
 		return protocol.Errorf(protocol.CauseTimeout, "%s: the database stayed locked until the deadline: %v", what, err)
+	case errors.Is(err, sqlite3.TOOBIG):
+		return protocol.Errorf(protocol.CauseResponseTooLarge, "%s: %v; the driver lets SQLite build a text or blob of at most %d MiB, so select a part of a long value, such as substr(column, 1, 100) or length(column)", what, err, MaxLength>>20)
+	case errors.Is(err, sqlite3.READONLY):
+		return protocol.Errorf(protocol.CauseQueryError, "%s: %v; the driver opens the file read-only, so SQLite can't roll back a write it finds half done: the application stopped in the middle of a write, which its next open of the file rolls back, or it writes the file from another kernel whose locks SQLite can't see, such as from a container under Docker Desktop on macOS, so run it on the same kernel as Proctor (Sharing the file, in the SQLite checks of Proctor's docs/reference/drivers.md)", what, err)
+	case errors.Is(err, sqlite3.NOMEM):
+		return protocol.Errorf(protocol.CauseResponseTooLarge, "%s: %v; the query needs more memory than the driver has, so read fewer rows or smaller values", what, err)
 	}
 	return protocol.Errorf(protocol.CauseQueryError, "%s: %v", what, err)
 }
@@ -453,7 +489,13 @@ func (db *database) proveReadOnly(ctx context.Context, repo *location) error {
 	return nil
 }
 
-func (db *database) query(ctx context.Context, repo *location, sql string, args []any) ([]string, [][]any, error) {
+func (db *database) query(ctx context.Context, repo *location, sql string, args []any) (cols []string, out [][]any, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			cols, out = nil, nil
+			err = protocol.Errorf(protocol.CauseResponseTooLarge, "query: SQLite stopped: %v; read fewer rows or smaller values, such as substr(column, 1, 100) or length(column)", r)
+		}
+	}()
 	timeout, err := callTimeout(ctx, db.timeout)
 	if err != nil {
 		return nil, nil, err
@@ -470,6 +512,9 @@ func (db *database) query(ctx context.Context, repo *location, sql string, args 
 	}
 	defer s.close()
 	s.c.SetInterrupt(ctx)
+	if err := s.findCTEs(sql); err != nil {
+		return nil, nil, err
+	}
 	st, tail, err := s.c.Prepare(sql)
 	if err != nil {
 		return nil, nil, s.classify(err, "query")
@@ -493,14 +538,23 @@ func (db *database) query(ctx context.Context, repo *location, sql string, args 
 	if err := bind(st, args); err != nil {
 		return nil, nil, err
 	}
-	cols := make([]string, st.ColumnCount())
+	cols = make([]string, st.ColumnCount())
 	for i := range cols {
 		cols[i] = st.ColumnName(i)
 	}
-	var out [][]any
+	size := 0
 	for st.Step() {
 		if len(out) == MaxRows {
 			return nil, nil, protocol.Errorf(protocol.CauseUnsupportedResult, "query returned more than %d rows", MaxRows)
+		}
+		for i := range cols {
+			size += 8
+			if t := st.ColumnType(i); t == sqlite3.TEXT || t == sqlite3.BLOB {
+				size += len(st.ColumnRawBlob(i))
+			}
+		}
+		if size > MaxBytes {
+			return nil, nil, protocol.Errorf(protocol.CauseResponseTooLarge, "query returned more than %d MiB of values; select fewer columns or rows, or a part of a long value, such as substr(column, 1, 100) or length(column)", MaxBytes>>20)
 		}
 		row := make([]any, len(cols))
 		for i := range cols {
@@ -516,6 +570,28 @@ func (db *database) query(ctx context.Context, repo *location, sql string, args 
 		return nil, nil, s.classify(err, "query")
 	}
 	return cols, out, nil
+}
+
+func (s *session) findCTEs(sql string) error {
+	s.ctes, s.named = map[string]bool{}, map[string]bool{}
+	for _, name := range cteCandidates(sql) {
+		if s.db.allowed[name] {
+			continue
+		}
+		s.named[name] = true
+		probe, _, err := s.c.Prepare(`SELECT 1 FROM "` + strings.ReplaceAll(name, `"`, `""`) + `"`)
+		if probe != nil {
+			_ = probe.Close()
+		}
+		if err != nil && errors.Is(err, sqlite3.INTERRUPT) {
+			return s.classify(err, "query")
+		}
+		if err != nil && strings.Contains(err.Error(), "no such table") {
+			s.ctes[name] = true
+		}
+	}
+	s.denied = ""
+	return nil
 }
 
 func bind(st *sqlite3.Stmt, args []any) error {

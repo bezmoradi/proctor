@@ -80,6 +80,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 					add(ruleTables, "$.with.query", "%s", why)
 				} else {
 					r.Uses = []string{tableEntry(c.name, sel.table)}
+					r.Targets = []string{c.name + "/" + sel.table}
 				}
 			}
 			if argsOK && sel.markers != len(args) {
@@ -137,7 +138,14 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	return r, nil
 }
 
+func systemKeyspace(ks string) bool {
+	return ks == "system" || strings.HasPrefix(ks, "system_")
+}
+
 func (c *conn) tableProblem(s selectStmt) string {
+	if s.keyspace != "" && s.keyspace != c.keyspace && systemKeyspace(s.keyspace) {
+		return fmt.Sprintf("the query reads %s.%s, in keyspace %s, one of Cassandra's own, which the driver never reads; read the application's tables in keyspace %s instead", s.keyspace, s.table, s.keyspace, c.keyspace)
+	}
 	if s.keyspace != "" && s.keyspace != c.keyspace {
 		return fmt.Sprintf("the query reads %s.%s, in keyspace %s, but connection %s reads keyspace %s; declare another connection for keyspace %s in the cassandra driver's policy in proctor.yaml", s.keyspace, s.table, s.keyspace, c.name, c.keyspace, s.keyspace)
 	}

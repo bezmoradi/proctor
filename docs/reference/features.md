@@ -72,6 +72,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `cli.validate_programs` | `validate` refuses a cli program under the protected root that isn't in the repository, one under a protected folder that isn't an executable regular file (CLI-01), and an `observe` program in the unprotected tree (CLI-04) | No |
 | `cli.wrapper` | The cli binding's `wrapper`, the program every command runs through, refused inside the checkout in authoritative mode (MODE-01), and the proof `wrapper` | No: a binding key |
 | `db04.owns_any_object` | The postgres driver refuses a verification role that owns any object (DB-04) | No |
+| `db09.read_queries` | Validation refuses a mysql or postgres query that isn't one read, such as one that starts with another keyword, writes, locks rows or holds a second statement (DB-09) | No |
 | `desktop` | The desktop driver: keys, typing, sound into a virtual microphone, the clipboard, windows and their text through AT-SPI, in an X11 session reached through the binding's `wrapper` ([Desktop checks](drivers.md#desktop-checks)) | Yes: `official: desktop` |
 | `diff.added_steps` | `proctor diff` lists every added scenario, table row and step under `Added steps` | No |
 | `diff.approval_refreshed_with_code` | `proctor diff` lists `approval_refreshed_with_code` for an approved transcript or log changed or removed beside a change outside the protected tree | No |
@@ -287,6 +288,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `references.time` | `${time.now}` and `${time.today}`, with offsets and formats, read once per scenario, and the report's `time_now` ([Times](specifications.md#times)) | Yes: `${time...}` in a step's `with`, expectations or `retry` |
 | `references.uuid` | `${uuid.<label>}`, a random version-4 UUID made once per scenario run and label, which counts as `${run.id}` does for FIX-05 and EXE-09 ([UUIDs](specifications.md#uuids)) | Yes: `${uuid...}` in a step's `with`, expectations or `retry`, or in `expect_logs` |
 | `relations` | `relations`, state checks across drivers (INT-20) | Yes: `relations` |
+| `relations.tables` | A cassandra, mysql, postgres or sqlite read reports `<connection>/<table>` for each declared table its query names, so a relation can name one table ([Database targets](drivers.md#database-targets)) | No |
 | `relations.wildcards` | Each `{}` in a relation's target matches any text within one segment, and a read whose target lies below a `shows` target counts (INT-20) | No |
 | `rep11.images` | The binding's `images`, one digest pair per image (REP-11) | No: a binding key |
 | `rep11.programs` | The binding's `programs`, a program file's SHA-256 as what the run tests, read by Proctor and compared with the build's (REP-11) | No: a binding key |
@@ -364,6 +366,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `sim_ws.forwarded` | `GET /__proctor/routes` on `proctor-sim-ws` gives `forwarded: true` when a proxy passed the request on with forwarding headers | No |
 | `spy` | `proctor-spy`, shipped with `proctor`, records the arguments, environment variable names and secrets that reach a program the application starts, then runs it ([Watching a subprocess](../guides/environments.md#watching-a-subprocess)) | No: a program |
 | `sqlite` | The sqlite driver: `sqlite.query` reads an SQLite database file read-only, through SQLite's authorizer ([SQLite checks](drivers.md#sqlite-checks)) | Yes: `official: sqlite` |
+| `sqlite.ctes` | A sqlite query may read its own common table expressions, `WITH RECURSIVE` included (SQLITE-03) | No |
 | `sqs.peek_hold` | The sqs policy's `peek_hold` (SQS-03) | Yes: `peek_hold` |
 | `sqs.peek_redrive_refused` | `sqs.peek` refuses a queue that has a redrive policy (SQS-04) | No |
 | `step.repeat` | `repeat` on a step or a table of one step, which sends it several times, and `${repeat.index}` (EXE-17, TIME-15, [Pacing and repeating a step](../guides/specifications.md#pacing-and-repeating-a-step)) | Yes: `repeat` |

@@ -22,11 +22,49 @@ func bindArgs(cols []gocql.ColumnInfo, args []any) ([]any, error) {
 	for i, a := range args {
 		v, err := bindValue(cols[i].TypeInfo, a, true)
 		if err != nil {
-			return nil, fmt.Errorf("args[%d], for the ? that stands for %s (%s): %v", i, markerName(cols[i]), cols[i].TypeInfo, err)
+			return nil, fmt.Errorf("args[%d], for the ? that stands for %s (%s): %v", i, markerName(cols[i]), cqlType(cols[i].TypeInfo), err)
 		}
 		out[i] = v
 	}
 	return out, nil
+}
+
+var cqlNames = map[gocql.Type]string{
+	gocql.TypeAscii: "ascii", gocql.TypeBigInt: "bigint", gocql.TypeBlob: "blob", gocql.TypeBoolean: "boolean",
+	gocql.TypeCounter: "counter", gocql.TypeDate: "date", gocql.TypeDecimal: "decimal", gocql.TypeDouble: "double",
+	gocql.TypeDuration: "duration", gocql.TypeFloat: "float", gocql.TypeInet: "inet", gocql.TypeInt: "int",
+	gocql.TypeSmallInt: "smallint", gocql.TypeText: "text", gocql.TypeTime: "time", gocql.TypeTimestamp: "timestamp",
+	gocql.TypeTimeUUID: "timeuuid", gocql.TypeTinyInt: "tinyint", gocql.TypeUUID: "uuid", gocql.TypeVarchar: "varchar",
+	gocql.TypeVarint: "varint",
+}
+
+func cqlType(info gocql.TypeInfo) string {
+	switch t := info.(type) {
+	case nil:
+		return "unknown type"
+	case gocql.VectorType:
+		return fmt.Sprintf("vector<%s, %d>", cqlType(t.SubType), t.Dimensions)
+	case gocql.CollectionType:
+		switch t.Type() {
+		case gocql.TypeMap:
+			return fmt.Sprintf("map<%s, %s>", cqlType(t.Key), cqlType(t.Elem))
+		case gocql.TypeSet:
+			return fmt.Sprintf("set<%s>", cqlType(t.Elem))
+		}
+		return fmt.Sprintf("list<%s>", cqlType(t.Elem))
+	case gocql.TupleTypeInfo:
+		elems := make([]string, len(t.Elems))
+		for i, e := range t.Elems {
+			elems[i] = cqlType(e)
+		}
+		return "tuple<" + strings.Join(elems, ", ") + ">"
+	case gocql.UDTTypeInfo:
+		return t.Name
+	}
+	if name, ok := cqlNames[info.Type()]; ok {
+		return name
+	}
+	return "custom type"
 }
 
 func markerName(c gocql.ColumnInfo) string {

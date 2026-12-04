@@ -17,6 +17,7 @@ import (
 
 const (
 	MaxRows        = 10000
+	MaxBytes       = 12 << 20
 	QueryTimeout   = 5 * time.Second
 	MaxTimeout     = time.Minute
 	ConnectTimeout = 5 * time.Second
@@ -173,11 +174,18 @@ func (c *conn) query(ctx context.Context, sql string, args []any) ([]string, [][
 		cols[i] = fd.Name
 	}
 	var out [][]any
+	size := 0
 	for rows.Next() {
 		if len(out) == MaxRows {
 			return nil, nil, protocol.Errorf(protocol.CauseUnsupportedResult, "query returned more than %d rows", MaxRows)
 		}
 		raw := rows.RawValues()
+		for _, b := range raw {
+			size += len(b)
+		}
+		if size > MaxBytes {
+			return nil, nil, protocol.Errorf(protocol.CauseResponseTooLarge, "query returned more than %d MiB of values; select fewer columns or rows, or a part of a long value, such as left(column, 100) or length(column)", MaxBytes>>20)
+		}
 		row := make([]any, len(raw))
 		for i, b := range raw {
 			v, err := convert(fds[i].DataTypeOID, b)

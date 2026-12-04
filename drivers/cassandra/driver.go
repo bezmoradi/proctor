@@ -191,7 +191,7 @@ func parsePolicy(raw any) ([]string, map[string]*conn, error) {
 		switch {
 		case !keyspaceName.MatchString(pc.Keyspace):
 			bad(rulePolicy, "%s.keyspace %q isn't a keyspace name (lower-case, unquoted, a letter then letters, digits or _, at most 48)", at, pc.Keyspace)
-		case pc.Keyspace == "system" || strings.HasPrefix(pc.Keyspace, "system_"):
+		case systemKeyspace(pc.Keyspace):
 			bad(rulePolicy, "%s.keyspace %s is one of Cassandra's own keyspaces; the driver reads what the application stored", at, pc.Keyspace)
 		}
 		if len(pc.Tables) == 0 {
