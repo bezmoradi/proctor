@@ -18,8 +18,8 @@ import (
 )
 
 const (
-	proofName     = "scoped_permissions (" + ruleProof + ")"
-	proofMonitor  = "monitoring_user (" + ruleProof + ")"
+	proofName     = "scoped_permissions"
+	proofMonitor  = "monitoring_user"
 	proveTimeout  = 8 * time.Second
 	probeWait     = 2 * time.Second
 	permConfigure = "configure"
@@ -163,7 +163,7 @@ func (d *Driver) proveScoped(ctx context.Context) protocol.Proof {
 		residual += fmt.Sprintf(". Write permission on amq.default lets the user publish to every queue of the vhost, not only %s, and RabbitMQ has no narrower grant for it", listText(d.pol.publishQ))
 	}
 	proof := func(status, detail string) protocol.Proof {
-		return protocol.Proof{Name: proofName, Status: status, Detail: detail + ". " + residual}
+		return protocol.Proof{Name: proofName, Status: status, Detail: detail + ". " + residual + " (" + ruleProof + ")"}
 	}
 	c, err := d.connection(ctx)
 	if err != nil {
@@ -212,7 +212,7 @@ func (d *Driver) amqpUserTags(ctx context.Context) (string, bool) {
 func (d *Driver) proveMonitor(ctx context.Context) protocol.Proof {
 	m := d.conn.mgmt
 	proof := func(status, detail string) protocol.Proof {
-		return protocol.Proof{Name: proofMonitor, Status: status, Detail: detail}
+		return protocol.Proof{Name: proofMonitor, Status: status, Detail: detail + " (" + ruleProof + ")"}
 	}
 	need := fmt.Sprintf("give it only the monitoring tag and access to the vhost with no permissions: rabbitmqctl set_user_tags %s monitoring; rabbitmqctl set_permissions -p %s %s '^$' '^$' '^$'", shellQuote(m.user), shellQuote(d.conn.vhost), shellQuote(m.user))
 	var w whoami

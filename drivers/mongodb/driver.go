@@ -288,10 +288,10 @@ func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 		if err != nil {
 			return protocol.ProveResult{}, wrap(err, "connection %s: checking the read-only user (%s)", name, RoleRule)
 		}
-		proof := protocol.Proof{Name: "connection " + name + ": read-only user (" + RoleRule + ")"}
+		proof := protocol.Proof{Name: "read_only"}
 		if len(problems) == 0 {
 			proof.Status = protocol.ProofProven
-			proof.Detail = fmt.Sprintf("connection %s: user %s holds only %s, on database %s and its declared collections %s", name, who, strings.Join(held, ", "), c.database, strings.Join(c.collections, ", "))
+			proof.Detail = fmt.Sprintf("connection %s: user %s holds only %s, on database %s and its declared collections %s (%s)", name, who, strings.Join(held, ", "), c.database, strings.Join(c.collections, ", "), RoleRule)
 		} else {
 			proof.Status = protocol.ProofFailed
 			var lines []string

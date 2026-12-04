@@ -397,10 +397,10 @@ func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 		if err != nil {
 			return protocol.ProveResult{}, wrap(err, "connection %s: checking the read-only role (DB-04)", name)
 		}
-		proof := protocol.Proof{Name: "connection " + name + ": read-only role (DB-04)"}
+		proof := protocol.Proof{Name: "read_only"}
 		if len(problems) == 0 {
 			proof.Status = protocol.ProofProven
-			proof.Detail = fmt.Sprintf("connection %s: the role can't write, create or own anything and can read only the declared objects %s", name, strings.Join(c.objects, ", "))
+			proof.Detail = fmt.Sprintf("connection %s: the role can't write, create or own anything and can read only the declared objects %s (DB-04)", name, strings.Join(c.objects, ", "))
 		} else {
 			proof.Status = protocol.ProofFailed
 			var lines []string

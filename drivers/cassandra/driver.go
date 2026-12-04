@@ -257,14 +257,14 @@ func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 		return protocol.ProveResult{}, protocol.Errorf(protocol.CauseNotConfigured, "the cassandra driver has no connection")
 	}
 	c := d.conns[d.names[0]]
-	proof := protocol.Proof{Name: "read-only role (" + ruleRole + ")"}
+	proof := protocol.Proof{Name: "read_only"}
 	problems, err := d.roleProblems(ctx, c)
 	if err != nil {
 		return protocol.ProveResult{}, wrap(err, "checking the read-only role (%s)", ruleRole)
 	}
 	if len(problems) == 0 {
 		proof.Status = protocol.ProofProven
-		proof.Detail = fmt.Sprintf("role %s isn't a superuser, holds no permission but SELECT and DESCRIBE, and can read only the declared tables %s", d.bind.user, strings.Join(d.declared(), ", "))
+		proof.Detail = fmt.Sprintf("role %s isn't a superuser, holds no permission but SELECT and DESCRIBE, and can read only the declared tables %s (%s)", d.bind.user, strings.Join(d.declared(), ", "), ruleRole)
 		return protocol.ProveResult{Proofs: []protocol.Proof{proof}}, nil
 	}
 	proof.Status = protocol.ProofFailed

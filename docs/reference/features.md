@@ -365,6 +365,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `report.local_label` | Every local `RESULT:` line ends `(exit <n>, local, non-authoritative)` | No |
 | `report.not_run_once` | A run whose every scenario is NOT_RUN for one reason prints one line for them, not one per scenario and step, and names the reason on its `RESULT` line | No |
 | `report.passes_with_help` | `summary.passes_with_help` and the line under `RESULT` list the passes that needed help: an `eventually` past its first sample, or a `consistently` or `never` passed on samples (TIME-05) ([Passes that needed help](reports.md#passes-that-needed-help)) | No |
+| `report.proof_names` | The official drivers name each proof with an identifier, such as `read_only` or `scoped_permissions`, the same for every connection, with the connection and the rule in its `detail`, so `report verdict --proof` can require it ([Messages](driver-protocol.md#messages)) | No |
 | `report.repository_image` | A repository driver's `image` is in the report's `drivers[]` whenever `proctor.yaml` gives it, also when the driver ran on this machine ([Reports](reports.md)) | No |
 | `report.scenario_duration` | A scenario's `duration_ms` in the report | No |
 | `report.show` | The `proctor report show` and `proctor report failed` commands | No: a command |
@@ -373,6 +374,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `report.status_response` | When an `equal` on `$.status` fails, the report shows the response's `error` and `message` | No |
 | `report.summary_fields` | The summary's `plain_scenarios`, `table_cases`, `steps`, `failed_ids` and `errored_ids` | No |
 | `report.verdict` | The `proctor report verdict` command: a pipeline's final gate on a saved report ([The verdict](../guides/ci-github.md#the-verdict)) | No: a command |
+| `report.verdict_driver_proof` | `proctor report verdict --proof DRIVER/NAME` requires the proof of the driver `proctor.yaml` names `DRIVER` only ([The verdict](../guides/ci-github.md#the-verdict)) | No |
 | `report.verdict_unowned_changes` | `proctor report verdict` rejects an authoritative report whose `trust.unowned_protected_changes` is missing or lists a file (INT-25, [The verdict](../guides/ci-github.md#the-verdict)) | No |
 | `requires` | `requires` in `proctor.yaml` (INT-22) | No: a Proctor without it refuses the key |
 | `requires.disposable_environment` | `requires: disposable_environment` on a scenario or table | Yes: `requires: disposable_environment` |

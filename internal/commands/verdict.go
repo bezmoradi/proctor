@@ -60,7 +60,7 @@ See docs/guides/ci-github.md.`,
 	f.StringVar(&o.version, "proctor-version", "", "the Proctor version that must have written the report (provenance.proctor_version); a leading v is ignored")
 	f.IntVar(&o.protected, "protected-changes", 0, "authoritative: the number of protected changes the report must count (summary.protected_changes), as a trusted job's proctor diff found them")
 	f.StringVar(&o.needs, "needs", "", "GitHub Actions' needs context as JSON (${{ toJSON(needs) }}): every job in it must have succeeded")
-	f.StringArrayVar(&o.proofs, "proof", nil, "a driver proof the report must hold, proven, such as sandbox; repeat for more")
+	f.StringArrayVar(&o.proofs, "proof", nil, "a driver proof the report must hold, such as sandbox or read_only, or one driver's, as db/read_only: at least one driver reports it, and every proof of that name, one for each connection included, is proven; repeat for more")
 	f.BoolVar(&o.github, "github", false, "take --commit from GITHUB_SHA and, in authoritative mode, --run-id and --run-attempt from GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT")
 	return cmd
 }
@@ -124,7 +124,7 @@ func reportVerdict(o verdictOptions, stdout, stderr io.Writer) int {
 	}
 	for _, p := range o.proofs {
 		if !proofName.MatchString(p) {
-			return refuse("--proof %q isn't a proof name, such as sandbox", p)
+			return refuse("--proof %q isn't a proof name, or a driver's name, / and a proof name: lower-case letters, digits and _, starting with a letter, such as sandbox, read_only or db/read_only", p)
 		}
 	}
 	if o.set("protected-changes") && o.protected < 0 {
@@ -313,15 +313,22 @@ func checkVerdict(o verdictOptions, doc map[string]any, v *verdictCheck) {
 	}
 }
 
-var proofName = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,63}$`)
+var proofName = regexp.MustCompile(`^([a-z][a-z0-9_]{0,63}/)?[a-z][a-z0-9_]{0,63}$`)
 
 func checkProofs(names []string, doc map[string]any, v *verdictCheck) {
 	drivers, _ := doc["drivers"].([]any)
-	for _, name := range names {
+	for _, want := range names {
+		driver, name, scoped := strings.Cut(want, "/")
+		if !scoped {
+			driver, name = "", want
+		}
 		seen := 0
 		var bad []string
 		for _, d := range drivers {
 			dm, _ := d.(map[string]any)
+			if dn, _ := str(dm, "name"); driver != "" && dn != driver {
+				continue
+			}
 			proofs, _ := dm["proofs"].([]any)
 			for _, p := range proofs {
 				pm, _ := p.(map[string]any)
@@ -336,10 +343,12 @@ func checkProofs(names []string, doc map[string]any, v *verdictCheck) {
 			}
 		}
 		switch {
+		case seen == 0 && driver != "":
+			v.fail("the driver %s reports no proof %s, so nothing shows it held; check the driver's name in proctor.yaml, and run with the setup that gives the proof", driver, name)
 		case seen == 0:
 			v.fail("no driver reports the proof %s, so nothing shows it held; run with the setup that gives it, such as proctor-sandbox from the same release for sandbox", name)
 		case len(bad) > 0:
-			v.fail("the proof %s isn't proven (%s); run with the setup that gives it, such as proctor-sandbox from the same release for sandbox", name, strings.Join(bad, ", "))
+			v.fail("the proof %s isn't proven in %d of the %d places the report gives it (%s); run with the setup that gives it, such as proctor-sandbox from the same release for sandbox, or a read-only role for read_only, or name the driver it must hold for, as --proof <driver>/%s", want, len(bad), seen, strings.Join(bad, ", "), name)
 		}
 	}
 }

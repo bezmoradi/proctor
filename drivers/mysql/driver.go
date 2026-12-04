@@ -339,10 +339,10 @@ func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 		if err != nil {
 			return protocol.ProveResult{}, wrap(err, "connection %s: checking the read-only user (DB-04)", name)
 		}
-		proof := protocol.Proof{Name: "connection " + name + ": read-only user (DB-04)"}
+		proof := protocol.Proof{Name: "read_only"}
 		if len(problems) == 0 {
 			proof.Status = protocol.ProofProven
-			proof.Detail = fmt.Sprintf("connection %s: the user holds no role and no privilege but USAGE and SELECT on the declared objects %s, so it can't write, create or administer anything", name, strings.Join(c.objects, ", "))
+			proof.Detail = fmt.Sprintf("connection %s: the user holds no role and no privilege but USAGE and SELECT on the declared objects %s, so it can't write, create or administer anything (DB-04)", name, strings.Join(c.objects, ", "))
 		} else {
 			proof.Status = protocol.ProofFailed
 			var lines []string

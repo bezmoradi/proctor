@@ -85,7 +85,7 @@
 | `report verdict --proctor-version V` | | the version `provenance.proctor_version` must have; a leading `v` is ignored |
 | `report verdict --protected-changes N` | | authoritative only: the count `summary.protected_changes` must have, as a trusted job's `proctor diff` found it |
 | `report verdict --needs JSON` | | GitHub Actions' `needs` context, `${{ toJSON(needs) }}`: every job in it must have the result `success` |
-| `report verdict --proof NAME` | | a driver proof, such as `sandbox`, that at least one driver must report and every driver reporting it must report `proven`; repeat for more |
+| `report verdict --proof NAME` | | a driver proof, such as `sandbox` or `read_only`, that at least one driver must report and that must be `proven` wherever it is reported, one for each connection included; `DRIVER/NAME`, such as `db/read_only`, looks only at that driver; repeat for more |
 
 - `approve` without `--received` takes the folder under `$TMPDIR/proctor-received/<project>/` whose `manifest.json` changed last; with it, the folder must exist outside the repository (exit 3). `--all` and IDs don't go together, and one of them is needed (exit 3). End of input at its prompt prints `No answer; stopping.` and exits 0.
 - `scripts/build.sh [--install] [OUTDIR]` builds into `bin/` by default; `--install` also copies every program into `$(go env GOPATH)/bin`. `proctor` holds its drivers' checksums and refuses one that doesn't match (exit 4, INT-17), so copy the programs together.

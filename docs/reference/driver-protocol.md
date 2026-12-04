@@ -46,6 +46,8 @@ Proctor sends, in this order:
 | `close` | `handle`, a handle the driver returned (see [Handles](#handles)) | `{}` |
 | `shutdown` | none | `{}`, then it exits within 2 s |
 
+A proof's `name` says what it proves, in lower-case letters, digits and `_`, starting with a letter, at most 64, such as `read_only` or `sandbox`, and the same for every connection and run, so a pipeline can require it with [`report verdict --proof NAME`](../guides/ci-github.md#the-verdict); a name in another form can't be required there. Put what varies, such as the connection it is about, the rule it applies and what was found, in `detail`. A driver with several connections answers one proof of the same name for each, and `--proof` then needs every one of them proven. Proctor copies `name` into the report as it is, without checking its form.
+
 `validate` params are `op`, `args`, `identity`, `variant`, `expect`, `setup`, `save` and `files`. After `configure` with a `null` connection, Proctor sends only `validate`: check the policy then and leave the connection alone. `ready`, `prove`, `call` and `close` may answer `not_configured` before `configure`. Each instance of the environment has its own drivers, and a driver that overran its deadline or crashed is started again before the next scenario, from `hello`.
 
 ## Versions
