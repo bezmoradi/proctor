@@ -367,6 +367,7 @@ var features = []string{
 	"report.status_response",
 	"report.summary_fields",
 	"report.verdict",
+	"report.verdict_all_proofs",
 	"report.verdict_driver_proof",
 	"report.verdict_unowned_changes",
 	"requires",

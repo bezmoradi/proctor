@@ -181,5 +181,5 @@ jobs:
           PROCTOR_BIN: ${{ steps.proctor.outputs.bin }}
           NEEDS: ${{ toJSON(needs) }}
         run: |
-          "$PROCTOR_BIN/proctor" report verdict --github --needs "$NEEDS" --proof sandbox \
+          "$PROCTOR_BIN/proctor" report verdict --github --needs "$NEEDS" \
             --proctor-version "$PROCTOR_VERSION" --report "$RUNNER_TEMP/report/report-$GITHUB_RUN_ATTEMPT.json"

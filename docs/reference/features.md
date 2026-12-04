@@ -374,7 +374,8 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `report.status_response` | When an `equal` on `$.status` fails, the report shows the response's `error` and `message` | No |
 | `report.summary_fields` | The summary's `plain_scenarios`, `table_cases`, `steps`, `failed_ids` and `errored_ids` | No |
 | `report.verdict` | The `proctor report verdict` command: a pipeline's final gate on a saved report ([The verdict](../guides/ci-github.md#the-verdict)) | No: a command |
-| `report.verdict_driver_proof` | `proctor report verdict --proof DRIVER/NAME` requires the proof of the driver `proctor.yaml` names `DRIVER` only ([The verdict](../guides/ci-github.md#the-verdict)) | No |
+| `report.verdict_all_proofs` | `proctor report verdict` rejects a report with a driver proof that isn't `proven` unless `--allow-unproven` names it, and `--proof` only requires that a driver reports a proof ([The verdict](../guides/ci-github.md#the-verdict)) | No |
+| `report.verdict_driver_proof` | `proctor report verdict --proof DRIVER/NAME` and `--allow-unproven DRIVER/NAME` look only at the proofs of the driver `proctor.yaml` names `DRIVER` ([The verdict](../guides/ci-github.md#the-verdict)) | No |
 | `report.verdict_unowned_changes` | `proctor report verdict` rejects an authoritative report whose `trust.unowned_protected_changes` is missing or lists a file (INT-25, [The verdict](../guides/ci-github.md#the-verdict)) | No |
 | `requires` | `requires` in `proctor.yaml` (INT-22) | No: a Proctor without it refuses the key |
 | `requires.disposable_environment` | `requires: disposable_environment` on a scenario or table | Yes: `requires: disposable_environment` |
