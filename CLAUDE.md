@@ -37,6 +37,7 @@ for m in . protocol drivers/* simulators/* examples/sample examples/sample/proct
 grep -rnE '^\s*//' --include='*.go' . | grep -vE '//(go:|nolint)'
 find . \( -name '*_test.go' -o -name testdata \) -not -path './.git/*'
 scripts/build.sh <out-dir> && <out-dir>/proctor version && <out-dir>/proctor version --features
+sh scripts/check-docs.sh <out-dir>/proctor
 (cd examples/sample/proctor/drivers/kafka && GOWORK=off CGO_ENABLED=0 go build -o bin/proctor-driver-kafka ./cmd/proctor-driver-kafka) && PATH="<out-dir>:$PATH" PROCTOR_NO_UPDATE_CHECK=1 sh -c 'proctor validate && proctor run --binding proctor/environments/local.yaml'
 ```
 

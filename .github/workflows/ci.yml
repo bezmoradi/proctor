@@ -106,12 +106,9 @@ jobs:
       - name: Run proctor version and list its features
         run: |
           "$RUNNER_TEMP/proctor/proctor" version
-          features=$("$RUNNER_TEMP/proctor/proctor" version --features)
-          printf '%s\n' "$features"
-          if [ -z "$features" ]; then
-            echo "::error::proctor version --features listed no features."
-            exit 1
-          fi
+          "$RUNNER_TEMP/proctor/proctor" version --features
+      - name: The docs list the features, rule IDs and result reasons the code defines
+        run: sh scripts/check-docs.sh "$RUNNER_TEMP/proctor/proctor"
       - name: The build leaves the tree as it was
         run: |
           changed=$(git status --porcelain --untracked-files=all)

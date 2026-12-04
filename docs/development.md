@@ -6,7 +6,14 @@ To build from source, with Go 1.27.4 or later: in Proctor's checkout, `scripts/b
 go build ./... && go vet ./... && test -z "$(gofmt -l .)"
 sh scripts/check-arch.sh
 scripts/build.sh /tmp/proctor-bin && /tmp/proctor-bin/proctor version --features
+sh scripts/check-docs.sh /tmp/proctor-bin/proctor
 ```
+
+`scripts/check-docs.sh` checks that the reference pages list what the code defines, and prints every difference with where to fix it. It asks the `proctor` you give it, or the one on `PATH`:
+
+- Features: the feature column of [Features](reference/features.md) is byte-sorted and equals `proctor version --features`, and the list in `internal/commands/features.go` is byte-sorted.
+- Rule IDs: each rule ID (two or more capitals or digits, a hyphen and two digits) that a Go file under `internal/`, `drivers/`, `simulators/`, `protocol/` or `cmd/` names has one row in [Rules](reference/rules.md), whose first column it reads, ranges such as `WS-01 to WS-03` included. `protocol/cmd/` is left out: its drivers are templates for repository drivers. Each row's ID is named in that code too, except the few in the script's `rules_no_message_names`, which describe behavior no message names. Any rule ID a tracked Markdown file names has a row, except the examples in `not_rules`.
+- Result reasons: the reasons in [Results and reasons](reference/reports.md#results-and-reasons) and [Passes that needed help](reference/reports.md#passes-that-needed-help) equal the `Reason…` constants under `internal/` and `cmd/` and the `Help…` constants in `internal/runner/`.
 
 CI (`.github/workflows/ci.yml`) runs these and the rest of the checks in [CLAUDE.md](../CLAUDE.md#verify) on every pull request. A pull request needs a linked issue (`Closes #<n>`) to merge. This repository doesn't include Proctor's test suite.
 
