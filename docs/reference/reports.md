@@ -490,7 +490,7 @@ A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fie
 | `expectation_changes` | list of objects | | each changed action or expectation, with `scenario`, `step`, `what`, `from` and `to` |
 | `assertion_moves` | list of objects | | each assertion that moved to another step sending the same request, with `scenario`, `from_step`, `to_step`, `assertion` and `value` |
 | `added_steps` | list of objects | when a step was added | each added step, with `table` or `scenario`, `step`, `phase`, `do`, `identity`, `variant`, `with`, `timing`, `unless_passed` and `expect` |
-| `information` | list of objects | when there is any | each piece of [information](diff.md#information), with `kind`, `scenario` and `detail` |
+| `information` | list of objects | when there is any | each piece of [information](diff.md#information), with `kind`, `detail`, and the place it applies to, `scenario` or `file` |
 | `unparsed` | list of text | when there are any | the specification files that don't parse on one side, so their scenarios weren't compared |
 
 ### The mutate report

@@ -125,6 +125,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `diff.sim_ws_routes` | `proctor diff` compares `proctor-sim-ws` route files route by route, as it compares `proctor-sim-http` ones | No |
 | `diff.split` | `proctor diff` lists a manifest entry gaining `split` as a weakening (`split_enabled`) | No |
 | `diff.start_allowed` | `proctor diff` lists `start_allowed` for a cli command or a compose job that gained `start: true` | No |
+| `diff.unprotected_environment_files` | `proctor diff` lists, as information and never as a weakening, each changed file outside the protected paths that a protected environment file names by its own path (`unprotected_environment_file`, [Information](diff.md#information)), also when no protected file changed | No |
 | `diff.weakenings_first` | `proctor diff` prints the weakenings first | No |
 | `diff.workflows` | `proctor diff` lists `workflow_changed` and `codeowners_changed` | No |
 | `diff.working_tree` | `proctor diff --base REV --working-tree` compares the merge base of `REV` and `HEAD` with the working tree, uncommitted and untracked files included ([Comparing with the working tree](diff.md#comparing-with-the-working-tree)) | No: a flag |

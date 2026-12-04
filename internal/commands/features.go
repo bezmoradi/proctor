@@ -118,6 +118,7 @@ var features = []string{
 	"diff.sim_ws_routes",
 	"diff.split",
 	"diff.start_allowed",
+	"diff.unprotected_environment_files",
 	"diff.weakenings_first",
 	"diff.workflows",
 	"diff.working_tree",

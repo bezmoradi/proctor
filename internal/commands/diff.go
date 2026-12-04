@@ -126,6 +126,10 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "PROCTOR DIFF\n\nBase: %s\nHead: %s\n\n", safe(res.Base), safe(res.Head))
 	if res.Count() == 0 {
+		if len(res.Information) > 0 {
+			writeInformation(stdout, res.Information)
+			fmt.Fprintln(stdout)
+		}
 		fmt.Fprintln(stdout, "Protected changes against base: none")
 		return code
 	}
@@ -176,10 +180,8 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 		}
 	}
 	if len(res.Information) > 0 {
-		fmt.Fprintln(stdout, "\nInformation (not weakenings):")
-		for _, in := range res.Information {
-			fmt.Fprintf(stdout, "  %-24s %s: %s\n", safe(in.Kind), safe(in.Scenario), safe(in.Detail))
-		}
+		fmt.Fprintln(stdout)
+		writeInformation(stdout, res.Information)
 	}
 	if len(res.Drivers) > 0 {
 		fmt.Fprintln(stdout, "\nDrivers:")
@@ -212,8 +214,16 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 
 const briefDetailLimit = 160
 
+func writeInformation(w io.Writer, info []protdiff.Information) {
+	fmt.Fprintln(w, "Information (not weakenings):")
+	for _, in := range info {
+		fmt.Fprintf(w, "  %-24s %s: %s\n", safe(in.Kind), safe(in.Place()), safe(in.Detail))
+	}
+}
+
 func writeBrief(w io.Writer, res *protdiff.Result, config string, o diffOptions) {
 	if res.Count() == 0 {
+		writeNotes(w, res.Information)
 		return
 	}
 	for _, wk := range res.Weakenings {
@@ -228,9 +238,7 @@ func writeBrief(w io.Writer, res *protdiff.Result, config string, o diffOptions)
 		line += ": " + string(detail) + ". Restore it, or say why in the pull request: a code owner must approve it."
 		fmt.Fprintln(w, safe(line))
 	}
-	for _, in := range res.Information {
-		fmt.Fprintln(w, safe(fmt.Sprintf("PROCTOR NOTE: %s: %s: %s.", in.Scenario, in.Kind, in.Detail)))
-	}
+	writeNotes(w, res.Information)
 	var where string
 	switch {
 	case o.workingTree:
@@ -241,6 +249,12 @@ func writeBrief(w io.Writer, res *protdiff.Result, config string, o diffOptions)
 		where = fmt.Sprintf("in %s against %s", shortID(res.Head), shortID(res.Base))
 	}
 	fmt.Fprintln(w, safe(fmt.Sprintf("PROCTOR: %d weakening(s), %d changed action(s) or expectation(s), %d added step(s), %d protected file(s) changed %s; a code owner must approve each, and proctor diff without --brief lists every change.", len(res.Weakenings), len(res.Expectations), len(res.Added), res.Count(), where)))
+}
+
+func writeNotes(w io.Writer, info []protdiff.Information) {
+	for _, in := range info {
+		fmt.Fprintln(w, safe(fmt.Sprintf("PROCTOR NOTE: %s: %s: %s.", in.Place(), in.Kind, in.Detail)))
+	}
 }
 
 func shortID(oid string) string {

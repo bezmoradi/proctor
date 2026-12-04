@@ -861,6 +861,9 @@ func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out 
 		for _, f := range ar.ProtectedChanges.Files {
 			fmt.Fprintf(w, "APPROVAL REQUIRED  %s %s\n", safe(f.Change), safe(f.Path))
 		}
+		for _, in := range ar.ProtectedChanges.Information {
+			fmt.Fprintf(w, "NOTE               %s %s: %s\n", safe(in.Kind), safe(in.Place()), safe(in.Detail))
+		}
 	}
 	if n := len(ar.Trust.UnownedProtectedPaths); n > 0 && rep != nil && rep.Config != nil && len(rep.Config.ProtectedOwners) == 0 {
 		fmt.Fprintf(w, "UNOWNED            %d protected file(s): %s sets no protected_owners, so none was checked against CODEOWNERS; set it to the owners who must review them (reported only, OD-16; the report's trust.unowned_protected_paths lists them)\n", n, safe(rep.ConfigPath))
@@ -987,6 +990,14 @@ func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config str
 			}
 			fmt.Fprintln(w)
 		}
+	}
+	if ar.ProtectedChanges != nil && len(ar.ProtectedChanges.Information) > 0 {
+		fmt.Fprintln(w, "### Information: not weakenings")
+		fmt.Fprintln(w)
+		for _, in := range ar.ProtectedChanges.Information {
+			fmt.Fprintf(w, "- %s %s: %s\n", md(in.Kind), code(in.Place()), md(in.Detail))
+		}
+		fmt.Fprintln(w)
 	}
 	for _, v := range ar.Violations {
 		fmt.Fprintf(w, "- integrity violation: %s\n", md(v))

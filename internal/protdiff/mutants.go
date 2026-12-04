@@ -148,8 +148,16 @@ const ScenarioKillsNoMutant = "scenario_kills_no_mutant"
 
 type Information struct {
 	Kind     string `json:"kind"`
-	Scenario string `json:"scenario"`
+	Scenario string `json:"scenario,omitempty"`
+	File     string `json:"file,omitempty"`
 	Detail   string `json:"detail"`
+}
+
+func (in Information) Place() string {
+	if in.Scenario != "" {
+		return in.Scenario
+	}
+	return in.File
 }
 
 func uncaughtScenarios(repo Source, ht map[string]gitrepo.Entry, hc *model.Config, configPath string, changes []ScenarioChange, hs map[string]scenarioVersion) ([]Information, error) {

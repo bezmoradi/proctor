@@ -1,0 +1,6 @@
+version: 2
+project: diffmut-envfiles
+manifest: manifest.yaml
+drivers:
+  api: { official: http }
+environment: { up: env/up.sh, down: env/down.sh }
