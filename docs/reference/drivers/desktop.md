@@ -39,9 +39,10 @@ drivers:
 
 ## The desktop image
 
-[`drivers/desktop/image/`](../../../drivers/desktop/image/Dockerfile) is the recipe of an image to build the application's on. Build it from the release you run, then install the application on top of it:
+[`drivers/desktop/image/`](../../../drivers/desktop/image/Dockerfile) is the recipe of an image to build the application's on. Build it from the release you run, 0.8.0 or later, the first with the desktop driver (a release's `proctor version` prints its version, such as `0.8.0`), then install the application on top of it:
 
 ```sh
+VERSION=$(proctor version)
 docker build -t proctor-desktop "https://github.com/bezmoradi/proctor.git#v$VERSION:drivers/desktop/image"
 ```
 
@@ -52,7 +53,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends notes && rm -rf
 USER desktop
 ```
 
-- It is Debian 12 with Xvfb, xdotool, xclip, PulseAudio, a session D-Bus with AT-SPI, and Python 3 with python3-xlib and the AT-SPI bindings, which the driver's helper uses. It runs as the user `desktop` (uid 1000).
+- It is Debian 12 with Xvfb, xdotool, xclip, PulseAudio, a session D-Bus with AT-SPI, and Python 3 with python3-xlib and the AT-SPI bindings, which the driver's helper uses. It runs as the user `desktop`, with uid and gid 1000 unless the build arguments `DESKTOP_UID` and `DESKTOP_GID` say otherwise. Give it your own ids when the application writes files you read or remove on the host, such as into a bind-mounted folder an [fs root](programs.md#file-checks) names, so on Linux they are yours and not uid 1000's:
+
+  ```sh
+  docker build -t proctor-desktop --build-arg DESKTOP_UID="$(id -u)" --build-arg DESKTOP_GID="$(id -g)" \
+    "https://github.com/bezmoradi/proctor.git#v$VERSION:drivers/desktop/image"
+  ```
+
+  A `DESKTOP_GID` that a group of the image already has, such as 20 (`dialout`, the gid of a macOS user's `staff`), makes `desktop` a member of that group; any other makes a group `desktop` with it. A `DESKTOP_UID` the image already uses, such as 0, fails the build. The user keeps its name and home folder whatever its ids, so an image built on it still switches back with `USER desktop`.
 - Its entry point runs under tini, which reaps the processes the session leaves, such as the `xclip` that held an earlier clipboard text, and starts the X server on `DISPLAY=:99` at `PROCTOR_DESKTOP_SCREEN` (`1280x800x24`), the session bus at `DBUS_SESSION_BUS_ADDRESS`, and PulseAudio with two null sinks: `proctor_mic`, the virtual microphone, whose monitor is the default source `proctor_mic_source`, so an application that records from the default source hears what the driver plays, and `proctor_speaker`, the default sink. It writes `/tmp/proctor-desktop/ready` once all three answer, then runs the image's command (`sleep infinity` by default), such as the application.
 - There is no window manager: a window gets the keyboard when a step names it in `window`, and the window keeps the size and place the application gives it.
 - GTK 3 applications expose their text through AT-SPI without more setup. A Qt application needs `QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1` in its environment, and Chromium and Electron need `--force-renderer-accessibility`; without it, `desktop.text` finds the window with `found: false`.

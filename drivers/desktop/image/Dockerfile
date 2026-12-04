@@ -7,9 +7,13 @@ RUN apt-get update \
       dbus at-spi2-core \
       python3 python3-xlib python3-gi gir1.2-atspi-2.0 \
  && rm -rf /var/lib/apt/lists/* \
- && useradd --create-home --uid 1000 --shell /bin/sh desktop \
  && mkdir -p -m 1777 /tmp/.X11-unix \
  && mkdir -p -m 0755 /etc/proctor-desktop
+
+ARG DESKTOP_UID=1000
+ARG DESKTOP_GID=1000
+RUN getent group "$DESKTOP_GID" >/dev/null || groupadd --gid "$DESKTOP_GID" desktop \
+ && useradd --no-log-init --create-home --uid "$DESKTOP_UID" --gid "$DESKTOP_GID" --shell /bin/sh desktop
 
 COPY --chmod=0755 session.sh /usr/local/bin/proctor-desktop-session
 COPY --chmod=0644 pulse.pa /etc/proctor-desktop/pulse.pa
