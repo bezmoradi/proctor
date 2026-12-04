@@ -4,6 +4,11 @@ scenarios:
   - id: USR-001
     name: A created user can be read back, is stored, published and traced
     steps:
+      - id: listen
+        do: kafka.subscribe
+        as: events
+        with: { topics: [sample-users] }
+        expect: { equal: { $.subscribed: true } }
       - id: create
         do: http.request
         identity: admin
@@ -37,16 +42,17 @@ scenarios:
             $.row_count: 1
             "$.rows[0].name": "Ada ${run.id}"
       - id: published
-        do: kafka.events
-        with:
-          topic: users
-          where: { type: user.created, data.id: "${user_id}", data.name: "Ada ${run.id}" }
+        do: kafka.messages
+        on: events
+        with: { text_contains: "Ada ${run.id}" }
         eventually: { within: 10s, every: 250ms }
         expect:
-          length: { $.records: 1 }
+          length: { $.messages: 1 }
           equal:
-            "$.records[0].value.version": 1
-            "$.records[0].value.data.name": "Ada ${run.id}"
+            "$.messages[0].json.type": user.created
+            "$.messages[0].json.version": 1
+            "$.messages[0].json.data.id": "${user_id}"
+            "$.messages[0].json.data.name": "Ada ${run.id}"
       - id: traced
         do: otel.spans
         with: { trace_id: "${trace}", kind: server }
@@ -59,6 +65,11 @@ scenarios:
   - id: USR-002
     name: A user's name can be changed
     steps:
+      - id: listen
+        do: kafka.subscribe
+        as: events
+        with: { topics: [sample-users] }
+        expect: { equal: { $.subscribed: true } }
       - id: create
         do: http.request
         identity: admin
@@ -90,18 +101,24 @@ scenarios:
         expect:
           equal: { $.row_count: 1, "$.rows[0].name": "Grace Hopper ${run.id}" }
       - id: published
-        do: kafka.events
-        with:
-          topic: users
-          where: { type: user.updated, data.id: "${user_id}", data.name: "Grace Hopper ${run.id}" }
+        do: kafka.messages
+        on: events
+        with: { text_contains: "Grace Hopper ${run.id}" }
         eventually: { within: 10s, every: 250ms }
         expect:
-          length: { $.records: 1 }
-          equal: { "$.records[0].value.data.name": "Grace Hopper ${run.id}" }
+          count:
+            $.messages:
+              where: { json.type: user.updated, json.data.id: "${user_id}", json.data.name: "Grace Hopper ${run.id}" }
+              is: 1
 
   - id: USR-003
     name: A deleted user is gone
     steps:
+      - id: listen
+        do: kafka.subscribe
+        as: events
+        with: { topics: [sample-users] }
+        expect: { equal: { $.subscribed: true } }
       - id: create
         do: http.request
         identity: admin
@@ -132,17 +149,22 @@ scenarios:
         expect:
           equal: { $.row_count: 0 }
       - id: published
-        do: kafka.events
-        with:
-          topic: users
-          where: { type: user.deleted, data.id: "${user_id}" }
+        do: kafka.messages
+        on: events
+        with: { text_contains: "${user_id}" }
         eventually: { within: 10s, every: 250ms }
         expect:
-          length: { $.records: 1 }
+          count:
+            $.messages: { where: { json.type: user.deleted, json.data.id: "${user_id}" }, is: 1 }
 
   - id: USR-004
     name: The list pages through users with a cursor
     steps:
+      - id: listen
+        do: kafka.subscribe
+        as: events
+        with: { topics: [sample-users] }
+        expect: { equal: { $.subscribed: true } }
       - id: create-first
         do: http.request
         identity: admin
@@ -189,21 +211,25 @@ scenarios:
         expect:
           equal: { $.status: 400, $.body.error: Invalid pagination cursor }
       - id: published-first
-        do: kafka.events
-        with:
-          topic: users
-          where: { type: user.created, data.id: "${first_id}", data.name: "Mary ${run.id}" }
+        do: kafka.messages
+        on: events
+        with: { text_contains: "Mary ${run.id}" }
         eventually: { within: 10s, every: 250ms }
         expect:
-          length: { $.records: 1 }
+          count:
+            $.messages:
+              where: { json.type: user.created, json.data.id: "${first_id}", json.data.name: "Mary ${run.id}" }
+              is: 1
       - id: published-second
-        do: kafka.events
-        with:
-          topic: users
-          where: { type: user.created, data.id: "${second_id}", data.name: "Ken ${run.id}" }
+        do: kafka.messages
+        on: events
+        with: { text_contains: "Ken ${run.id}" }
         eventually: { within: 10s, every: 250ms }
         expect:
-          length: { $.records: 1 }
+          count:
+            $.messages:
+              where: { json.type: user.created, json.data.id: "${second_id}", json.data.name: "Ken ${run.id}" }
+              is: 1
 
   - id: USR-005
     name: Bad requests get the agreed error answers and store nothing

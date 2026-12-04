@@ -32,7 +32,6 @@ var officialSum string
 var (
 	officialName = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 	sumHex       = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	releaseName  = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 )
 
 type host struct {
@@ -659,10 +658,7 @@ func (h *host) versionProblem(spoken int) (int, string) {
 	if !h.repo {
 		return ExitError, fmt.Sprintf("driver %s: %s %s, and this proctor (%s) speaks protocol %d, so Proctor can't use it; it comes from another Proctor release: install the drivers released with this proctor (INT-24)", h.name, h.path, what, CoreVersion, protocol.Version)
 	}
-	update := fmt.Sprintf("update the driver in %s to protocol %d, as Proctor's docs/reference/driver-protocol.md describes (a Go driver requires github.com/bezmoradi/proctor/protocol@v%s)", h.rel, protocol.Version, CoreVersion)
-	if !releaseName.MatchString(CoreVersion) {
-		update = fmt.Sprintf("update the driver in %s to protocol %d, as Proctor's docs/reference/driver-protocol.md describes (this proctor is built between releases, so a Go driver replaces github.com/bezmoradi/proctor/protocol with the protocol folder of the source it was built from)", h.rel, protocol.Version)
-	}
+	update := fmt.Sprintf("update the driver in %s to protocol %d, as Proctor's docs/reference/driver-protocol.md describes", h.rel, protocol.Version)
 	if h.origin == OriginImage && h.folder == "" {
 		update = fmt.Sprintf("publish an image of the driver that speaks protocol %d and run proctor drivers pin %s", protocol.Version, h.name)
 	}
