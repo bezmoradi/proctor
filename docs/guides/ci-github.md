@@ -61,7 +61,8 @@ GitHub must be configured so that nothing merges without the check and a code ow
 - required code-owner review with at least one required approval (with 0, GitHub doesn't enforce code-owner review), stale approvals dismissed, approval of the most recent push required, and no bypass for administrators;
 - the workflow's aggregator job as the required status check, pinned to the GitHub Actions app, so a status posted with a person's token can't satisfy it;
 - branches up to date before merging;
-- actions pinned by commit SHA, and each job's token limited to the `permissions` it needs.
+- actions pinned by commit SHA, and each job's token limited to the `permissions` it needs;
+- the coding agent pushing under its own GitHub identity, one that isn't a code owner and can't approve, add the override label or administer the repository ([What it assumes](../security-model.md#what-it-assumes)).
 
 Code owners and branch protection in a private repository need a paid GitHub plan. [`examples/github/README.md`](../../examples/github/README.md) gives these settings as a branch protection request and the results of testing them.
 
