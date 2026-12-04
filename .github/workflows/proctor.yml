@@ -164,7 +164,7 @@ jobs:
 
   verify:
     name: verify
-    needs: build
+    needs: [build, approval]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -231,8 +231,9 @@ jobs:
           BUILT: ${{ needs.build.outputs.digest }}
         run: |
           ws=$(pwd -P)
-          subject="$RUNNER_TEMP/subject"
-          work="$RUNNER_TEMP/work"
+          temp=$(cd "$RUNNER_TEMP" && pwd -P)
+          subject="$temp/subject"
+          work="$temp/work"
           rm -rf "$subject" "$work"
           mkdir -p "$subject" "$work"
           cid=$(docker create --platform linux/amd64 --network none "$BUILT")
@@ -286,6 +287,8 @@ jobs:
           BUILT: ${{ needs.build.outputs.digest }}
           BASE: ${{ steps.base.outputs.base }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          TESTED: ${{ github.sha }}
+          APPROVED: ${{ needs.approval.outputs.approved }}
         run: |
           verifier="$RUNNER_TEMP/verifier/proctor"
           echo "executing proctor with sha256 $(sha256sum "$verifier" | cut -d' ' -f1)"
@@ -305,6 +308,9 @@ jobs:
             pull_request) set -- --pr-head "$PR_HEAD" ;;
             merge_group) set -- --base "$BASE" ;;
           esac
+          if [ "$APPROVED" = true ]; then
+            set -- "$@" --approved-head "${PR_HEAD:-$TESTED}"
+          fi
           mkdir -p "$RUNNER_TEMP/earlier-reports"
           PATH="$SUBJECT_BIN:$PATH" TMPDIR="$WORK" PROCTOR_NO_UPDATE_CHECK=1 "$verifier" run --authoritative --config proctor/proctor.yaml \
             --binding "$binding" --earlier-reports "$RUNNER_TEMP/earlier-reports" \
