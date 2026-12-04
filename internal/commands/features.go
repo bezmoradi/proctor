@@ -266,6 +266,8 @@ var features = []string{
 	"mutate.logs",
 	"mutate.scenarios_selection",
 	"mysql",
+	"notebook",
+	"notebook.secret_scan",
 	"od16.unowned_summary",
 	"oidcstub",
 	"oidcstub.config_file",

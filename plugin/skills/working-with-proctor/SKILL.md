@@ -41,7 +41,7 @@ It prints one `PROCTOR WEAKENING:` line per weakening, nothing when no protected
 1. `proctor init` in the repository root writes `proctor/proctor.yaml` (drivers and identities), `proctor/manifest.yaml` (every specification file; an unlisted YAML file under `proctor/` is refused, INT-05), `proctor/specs/health.yaml` and the binding `proctor/environments/local.yaml`. See the [quick start](../../../README.md#quick-start) and [Concepts](../../../docs/concepts.md).
 2. Read the application's code first: its entry points, what it stores, what it calls, and what programs it starts. Each answer picks a driver or a fake: [Drivers for each technology](references/drivers.md).
 3. Write the environment scripts on the kit, and get the loop below working before writing many scenarios: [Environment](references/environment.md).
-4. Fake every upstream service with a Proctor simulator or a local emulator; never point a suite at a real third-party service, a real identity provider or a real cloud account: [Fakes](references/fakes.md).
+4. Fake every upstream service with a Proctor simulator, a local emulator or a fake of your own that writes a notebook; never point a suite at a real third-party service, a real identity provider or a real cloud account: [Fakes](references/fakes.md).
 5. Write the specifications so they pass integrity (below), run them, and fix the application or the environment, not the specification, until they pass.
 6. For CI, follow [Authoritative mode](../../../docs/guides/ci-github.md); local results are never authoritative. `proctor run --authoritative --rehearse` finds on your machine what only that mode refuses, such as a stub without its route file (SIM-01).
 

@@ -12,9 +12,10 @@ A suite never reaches a real third-party service, a real identity provider or a 
 | A gRPC service | `proctor-sim-grpc` ([gRPC fakes](../../../../docs/reference/drivers.md#grpc-fakes)) | `grpcstub` | `grpcstub.received` | `grpcstub.fail` |
 | Amazon SES over HTTP | `proctor-sim-ses` ([ses](../../../../docs/reference/drivers.md#ses)) | `ses` | `ses.sent` | |
 | An OpenTelemetry collector | `proctor-sim-otel` ([Telemetry](../../../../docs/reference/drivers.md#telemetry)) | `otel` | `otel.spans`, `otel.logs` | |
+| A service no simulator covers, such as an SMS gateway or a device protocol | a fake you write in any language that writes a notebook, one JSON line per message ([Home-made fakes](../../../../docs/reference/drivers.md#home-made-fakes)) | `notebook` | `notebook.received` | the fake itself |
 | DynamoDB, SQS and other AWS services | a local emulator the kit starts ([A local AWS emulator](../../../../docs/guides/environments.md#a-local-aws-emulator)) | `dynamodb`, `sqs` | | |
 
-The reads of every simulator but `proctor-sim-ses` also look for each credential and secret Proctor knows in what the application sent, and fail the step when one reached the fake (`secret_sent_to_fake`).
+The reads of every simulator but `proctor-sim-ses`, and `notebook.received`, also look for each credential and secret Proctor knows in what the application sent, and fail the step when one reached the fake (`secret_sent_to_fake`).
 
 ## Protected route files and protos
 

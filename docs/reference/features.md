@@ -273,6 +273,8 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `mutate.logs` | `proctor mutate` writes each script's output to a log file and one progress line per copy (`--scenario-progress` for every scenario) | No |
 | `mutate.scenarios_selection` | `proctor mutate --scenarios` takes table and specification ids | No: a flag |
 | `mysql` | The mysql driver: `mysql.query` runs one parameterized, read-only query on MySQL or MariaDB, after the check that its user can only read the declared objects (DB-04, MYSQL-01, [MySQL checks](drivers.md#mysql-checks)) | Yes: `official: mysql` |
+| `notebook` | The notebook driver: `notebook.received` reads the notebook a home-made fake writes, one JSON line per message the application sent it ([Home-made fakes](drivers.md#home-made-fakes)) | Yes: `official: notebook` |
+| `notebook.secret_scan` | A credential or secret Proctor knows in what the application sent, as a `notebook.received` step read it, fails the step (`secret_sent_to_fake`, see [Reading a notebook](drivers.md#reading-a-notebook)) | No |
 | `od16.unowned_summary` | Without `protected_owners`, authoritative mode prints one `UNOWNED` line with the number of protected files (OD-16) | No |
 | `oidcstub` | The oidcstub driver: `oidcstub.login` sets who logs in through `proctor-sim-oidc`, with which claims, or which error it answers, until the scenario ends, and `oidcstub.received` reads the requests the sim got ([OpenID Connect fakes](drivers.md#openid-connect-fakes)) | Yes: `official: oidcstub` |
 | `oidcstub.config_file` | The oidcstub policy's `config`, the configuration the sim must serve, checked before the first scenario (`proof sim_file`, SIM-01) | Yes: `config` |

@@ -66,7 +66,7 @@ What a worker needs ([Workers](../../../../docs/guides/environments.md#workers))
 
 ## Upstream services the application calls
 
-Fake them with Proctor's simulators, each read by its own driver: HTTP (`stub`), WebSocket (`wsstub`), OpenID Connect (`oidcstub`), mail (`mailstub`), gRPC (`grpcstub`), SES (`ses`) and OpenTelemetry (`otel`). See [Fakes](fakes.md).
+Fake them with Proctor's simulators, each read by its own driver: HTTP (`stub`), WebSocket (`wsstub`), OpenID Connect (`oidcstub`), mail (`mailstub`), gRPC (`grpcstub`), SES (`ses`) and OpenTelemetry (`otel`), or with a fake of your own whose notebook the `notebook` driver reads. See [Fakes](fakes.md).
 
 ## A driver the official ones don't cover
 

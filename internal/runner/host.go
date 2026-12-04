@@ -417,17 +417,18 @@ func openSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 }
 
 const (
-	officialCLI     = "cli"
-	officialDesktop = "desktop"
-	officialFS      = "fs"
-	officialSQLite  = "sqlite"
-	repositoryKey   = "repository"
+	officialCLI      = "cli"
+	officialDesktop  = "desktop"
+	officialFS       = "fs"
+	officialNotebook = "notebook"
+	officialSQLite   = "sqlite"
+	repositoryKey    = "repository"
 )
 
 func addRepository(cfg *model.Config, b *model.Binding, opt Options, conns map[string]any, probs *problems) {
 	for _, name := range sortedKeys(cfg.Drivers) {
 		dc := cfg.Drivers[name]
-		if dc.Program != "" || (dc.Official != officialCLI && dc.Official != officialDesktop && dc.Official != officialFS && dc.Official != officialSQLite) || opt.Withheld[name] != "" {
+		if dc.Program != "" || (dc.Official != officialCLI && dc.Official != officialDesktop && dc.Official != officialFS && dc.Official != officialNotebook && dc.Official != officialSQLite) || opt.Withheld[name] != "" {
 			continue
 		}
 		set := false
@@ -445,6 +446,9 @@ func addRepository(cfg *model.Config, b *model.Binding, opt Options, conns map[s
 		case (opt.Checkout == "" || err != nil) && dc.Official == officialFS:
 			probs.add(ExitError, "driver %s: this command has no repository for the driver to keep its roots outside of", name)
 			continue
+		case (opt.Checkout == "" || err != nil) && dc.Official == officialNotebook:
+			probs.add(ExitError, "driver %s: this command has no repository for the driver to keep its notebook outside of", name)
+			continue
 		case (opt.Checkout == "" || err != nil) && dc.Official == officialSQLite:
 			probs.add(ExitError, "driver %s: this command has no repository for the driver to keep its databases outside of", name)
 			continue
@@ -459,7 +463,7 @@ func addRepository(cfg *model.Config, b *model.Binding, opt Options, conns map[s
 		if conn == nil {
 			conn = map[string]any{}
 		}
-		if dc.Official == officialFS || dc.Official == officialSQLite {
+		if dc.Official == officialFS || dc.Official == officialNotebook || dc.Official == officialSQLite {
 			conn[repositoryKey] = map[string]any{"root": root}
 			conns[name] = conn
 			continue
