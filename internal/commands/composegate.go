@@ -61,7 +61,7 @@ func checkComposeFiles(dir string, cfg *model.Config, b *model.Binding, invalid 
 		}
 		if p, ok := b.Drivers[name]["outputs_dir"].(string); ok {
 			if inside, err := within(dir, p); err == nil && inside {
-				invalid("MODE-01: the binding's drivers.%s.outputs_dir %s is inside the repository checkout; in authoritative mode give it a folder outside it, such as $(proctor_instance_dir job-outputs) in the base commit's up script, so the files a job writes can't land among the files the run reads from the checkout", name, p)
+				invalid("MODE-01: the binding's drivers.%s.outputs_dir %s is inside the repository checkout; in authoritative mode give it a folder outside it, such as $PROCTOR_INSTANCE_DIR/job-outputs in the base commit's up script, so the files a job writes can't land among the files the run reads from the checkout", name, p)
 			}
 		}
 	}

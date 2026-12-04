@@ -111,7 +111,6 @@ type Plan struct {
 	KeepGoing   bool
 	Env         []string
 	SharedDir   string
-	KitDir      string
 	InstanceDir string
 	Progress    func(Event)
 	Describe    func(runner.Assertion) string
@@ -201,7 +200,7 @@ func (p Plan) prepare(ctx context.Context) *Script {
 		return &Script{Path: p.Prepare, ExitCode: -1, Error: "couldn't take its lock: " + err.Error(), Log: logPath}
 	}
 	defer release()
-	s := p.script(ctx, nil, p.Prepare, p.RepoDir, nil, lifecycle.ScriptEnv("PROCTOR_INSTANCES=1", lifecycle.SharedDirVar+"="+p.SharedDir, lifecycle.KitDirVar+"="+p.KitDir, lifecycle.CheckoutVar+"="+p.RepoDir), p.UpTimeout, logPath)
+	s := p.script(ctx, nil, p.Prepare, p.RepoDir, nil, lifecycle.ScriptEnv("PROCTOR_INSTANCES=1", lifecycle.SharedDirVar+"="+p.SharedDir, lifecycle.CheckoutVar+"="+p.RepoDir), p.UpTimeout, logPath)
 	return &s
 }
 

@@ -227,7 +227,7 @@ jobs:
       - name: The example's down left nothing running
         if: always()
         run: |
-          left=$(docker ps -a --format '{{.Label "com.docker.compose.project"}} {{.Names}}' | grep '^kit-example-' || true)
+          left=$(docker ps -a --format '{{.Label "com.docker.compose.project"}} {{.Names}}' | grep '^env-example-' || true)
           if [ -n "$left" ]; then
             printf '%s\n' "$left"
             echo "::error::The example's down left these containers behind."
@@ -236,7 +236,7 @@ jobs:
       - name: Show the instances' logs
         if: failure()
         run: |
-          dir="${TMPDIR:-/tmp}/proctor-instances/kit-example"
+          dir="${TMPDIR:-/tmp}/proctor-instances/env-example"
           if [ -d "$dir" ]; then
             find "$dir" -name '*.log' -type f | sort | while read -r f; do
               echo "== $f"

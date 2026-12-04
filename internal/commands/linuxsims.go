@@ -73,7 +73,7 @@ func archiveURL(arch string) string {
 func writeLinuxSims(dir, platform string) ([]string, error) {
 	arch, ok := strings.CutPrefix(platform, "linux/")
 	if !ok || !slices.Contains(simPlatforms, platform) {
-		return nil, fmt.Errorf("--sims takes %s, the platform Docker runs, which docker version --format '{{.Server.Os}}/{{.Server.Arch}}' prints, not %q", strings.Join(simPlatforms, " or "), platform)
+		return nil, fmt.Errorf("--platform takes %s, the platform Docker runs, which docker version --format '{{.Server.Os}}/{{.Server.Arch}}' prints, not %q", strings.Join(simPlatforms, " or "), platform)
 	}
 	pins, err := linuxPins(arch)
 	if err != nil {
@@ -84,6 +84,9 @@ func writeLinuxSims(dir, platform string) ([]string, error) {
 	}
 	if len(pins) == 0 {
 		return nil, fmt.Errorf("this proctor (%s) isn't a release build, so it holds no checksums of a release's linux programs and no release archive matches it; cross-build the sims and proctor-spy from the source it was built from with Go, as docs/reference/drivers/fakes.md#simulators-in-containers shows", Version)
+	}
+	if err := simsFolder(dir); err != nil {
+		return nil, err
 	}
 	url := archiveURL(arch)
 	ctx, cancel := context.WithTimeout(context.Background(), simsTimeout)
@@ -190,4 +193,17 @@ func verifiedTemp(dir, name, sum string, r io.Reader) (string, error) {
 		return "", err
 	}
 	return tmp.Name(), nil
+}
+
+func simsFolder(dir string) error {
+	fi, err := os.Lstat(dir)
+	switch {
+	case err == nil && (fi.Mode()&fs.ModeSymlink != 0 || !fi.IsDir()):
+		return fmt.Errorf("%s isn't a folder, or is a symbolic link", dir)
+	case err == nil:
+		return nil
+	case errors.Is(err, fs.ErrNotExist):
+		return os.MkdirAll(dir, 0o700)
+	}
+	return err
 }

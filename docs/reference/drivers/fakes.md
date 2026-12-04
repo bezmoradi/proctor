@@ -760,10 +760,10 @@ Without a fault, take the mark with a read: `do: payments.received`, `save: { ma
 Each release's linux archives (`proctor-<version>-linux-amd64.tar.gz` and `proctor-<version>-linux-arm64.tar.gz`) hold `proctor-sim-grpc`, `proctor-sim-http`, `proctor-sim-mail`, `proctor-sim-oidc`, `proctor-sim-otel`, `proctor-sim-ses` and `proctor-sim-ws` as static programs, so a sim can run in a container on the application's own network, from a Mac too. A release's `proctor` writes the ones of its own release for the platform Docker runs (Docker Desktop on Apple silicon runs `linux/arm64`), with `proctor-spy`, into an ignored folder such as `.proctor-sims/`:
 
 ```sh
-proctor kit --sims "linux/$(docker version --format '{{.Server.Arch}}')" .proctor-sims
+proctor sims download --platform "linux/$(docker version --format '{{.Server.Arch}}')" .proctor-sims
 ```
 
-It downloads that release's archive and writes a program only when its SHA-256 is the one the running `proctor` holds, which its release build recorded, so the sims match the `proctor` that reads them and need no other check; nothing is written unless every one matches (exit 2), and the archive itself isn't kept (feature `kit.sims`). Or download and check the archive yourself as [Other ways to install](../../guides/install.md#other-ways-to-install) shows. Keep the programs outside the repository's tree or in an ignored folder, and mount the one you need read-only into a small image without a shell:
+It downloads that release's archive and writes a program only when its SHA-256 is the one the running `proctor` holds, which its release build recorded, so the sims match the `proctor` that reads them and need no other check; nothing is written unless every one matches (exit 2), and the archive itself isn't kept (feature `sims.download`). Or download and check the archive yourself as [Other ways to install](../../guides/install.md#other-ways-to-install) shows. Keep the programs outside the repository's tree or in an ignored folder, and mount the one you need read-only into a small image without a shell:
 
 ```yaml
 # compose.yaml
@@ -780,8 +780,8 @@ services:
 - The application calls `http://payments-sim:18194`, and the stub driver, which runs on the host, `http://127.0.0.1:18194`. Inside a container the sim must listen on `0.0.0.0`; publish its port on `127.0.0.1` only.
 - A sim that writes its CA (`--ca-out`) needs a folder it can write: bind-mount one, such as `./.proctor-sims/ca:/ca`, and run the sim as your own user, `user: "${SIM_USER:?set SIM_USER to your user and group ids, such as 1000:1000}"`, with `SIM_USER="$(id -u):$(id -g)"` exported by the environment's scripts before each `docker compose` command. The file then lands on the host, where the stub driver's `ca_bundle` reads it, and the application mounts the same folder read-only. A cli `observe` command can't name a file in the repository's tree (CLI-04), so give one that needs the CA, such as `curl --cacert`, a folder outside the repository instead.
 - Proctor publishes no sim image: the archive is what each release checksums and attests, so a program from it needs no second thing to verify and pin.
-- The same archives hold `proctor-spy`, static too, which goes into the application's container the same way; `proctor kit --sims` writes it, and the recipe below builds it too ([Watching a subprocess](../../guides/environments.md#watching-a-subprocess)).
-- `docker version --format '{{.Server.Arch}}'` prints the architecture the containers run, `arm64` or `amd64`, whatever the host's own. A build that isn't a release, such as a checkout you changed, has no release to download and holds no checksums to check one with, so `proctor kit --sims` refuses it (exit 2). Cross-build the sim from the source it was built from with Go instead, from your repository's root with `src` set to Proctor's checkout; each sim is a module of its own, and `CGO_ENABLED=0` makes it static:
+- The same archives hold `proctor-spy`, static too, which goes into the application's container the same way; `proctor sims download` writes it, and the recipe below builds it too ([Watching a subprocess](../../guides/environments.md#watching-a-subprocess)).
+- `docker version --format '{{.Server.Arch}}'` prints the architecture the containers run, `arm64` or `amd64`, whatever the host's own. A build that isn't a release, such as a checkout you changed, has no release to download and holds no checksums to check one with, so `proctor sims download` refuses it (exit 2). Cross-build the sim from the source it was built from with Go instead, from your repository's root with `src` set to Proctor's checkout; each sim is a module of its own, and `CGO_ENABLED=0` makes it static:
 
   ```sh
   arch=$(docker version --format '{{.Server.Arch}}')
@@ -789,11 +789,11 @@ services:
   (cd "$src" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" GOWORK=off go build -trimpath -o "$OLDPWD/.proctor-sims/proctor-spy" ./cmd/proctor-spy)
   ```
 
-  `proctor` doesn't carry the Linux sims itself: that would multiply its size, while the release archive is already the checked, attested way to get them, and `--sims` reads it with the checksums the release build gave `proctor`.
+  `proctor` doesn't carry the Linux sims itself: that would multiply its size, while the release archive is already the checked, attested way to get them, and `proctor sims download` reads it with the checksums the release build gave `proctor`.
 
 ### SSRF-guarded clients
 
-An application that refuses to call private addresses, such as a gateway, a webhook sender or a link previewer, refuses a sim on `127.0.0.1` or on a default Compose network (`172.16.0.0/12` and the like). Give the sim an address such a guard allows: a Compose network in `192.88.99.0/24`, the former 6to4 relay anycast block, which RFC 7526 deprecated and no host should use, with the sim on that network alone. The kit's [`proctor_fake_subnet`](../../guides/environments.md#addresses-for-guarded-clients) gives each instance a `/28` of it and its addresses, such as `192.88.99.0/28` with the sim on `192.88.99.2` for instance 1:
+An application that refuses to call private addresses, such as a gateway, a webhook sender or a link previewer, refuses a sim on `127.0.0.1` or on a default Compose network (`172.16.0.0/12` and the like). Give the sim an address such a guard allows: a Compose network in `192.88.99.0/24`, the former 6to4 relay anycast block, which RFC 7526 deprecated and no host should use, with the sim on that network alone. Give each instance a `/28` of it, so Docker doesn't refuse one instance's network for overlapping another's, such as `192.88.99.0/28` with the sim on `192.88.99.2` for instance 1, as the up script under [Clients that ignore the proxy](#clients-that-ignore-the-proxy) does:
 
 ```yaml
 # compose.yaml
@@ -866,22 +866,24 @@ services:
 ```
 
 ```sh
-subnet=$(proctor_fake_subnet)
-sim=$(proctor_fake_subnet 1)
-hosts=$(proctor_extra_hosts "$sim" api.vendor.example.test accounts.vendor.example.test)
-proctor_write "$PWD/compose.net.yaml" <<YAML
+slice=$(((PROCTOR_INSTANCE - 1) * 16))
+sim=192.88.99.$((slice + 2))
+cat >"$PROCTOR_INSTANCE_DIR/compose.net.yaml" <<YAML
 networks:
-  vendors: { ipam: { config: [{ subnet: $subnet }] } }
+  vendors: { ipam: { config: [{ subnet: 192.88.99.$slice/28 }] } }
 services:
   vendor-sim: { networks: { vendors: { ipv4_address: $sim } } }
-  app: { networks: [default, vendors], extra_hosts: $hosts }
+  app:
+    networks: [default, vendors]
+    extra_hosts: ['api.vendor.example.test:$sim', 'accounts.vendor.example.test:$sim']
 YAML
 SIM_USER="$(id -u):$(id -g)"
 export SIM_USER
-proctor_compose_up "$PWD/compose.yaml" "$PWD/compose.net.yaml"
+docker compose --project-name "$PROCTOR_INSTANCE_NAME" --file "$PWD/compose.yaml" \
+  --file "$PROCTOR_INSTANCE_DIR/compose.net.yaml" up --detach --wait
 ```
 
-- [`proctor_fake_subnet`](../../guides/environments.md#addresses-for-guarded-clients) gives the network an address range a guard against private addresses allows ([SSRF-guarded clients](#ssrf-guarded-clients)), and `proctor_extra_hosts` prints the `extra_hosts` list, `['api.vendor.example.test:192.88.99.2', 'accounts.vendor.example.test:192.88.99.2']`, which Docker writes into the container's `/etc/hosts`. Every route matches its own name with `host`, as in [Fixed HTTPS hosts](#fixed-https-hosts), and the stub driver reads the sim on `https://127.0.0.1:18443`, the name `--tls-name` ends with, with the CA as `ca_bundle`.
+- Each instance's network is its own `/28` of `192.88.99.0/24`, an address range a guard against private addresses allows ([SSRF-guarded clients](#ssrf-guarded-clients)): `192.88.99.0/28` for instance 1 and `192.88.99.16/28` for instance 2, with Docker taking the slice's first host address for the gateway and the sim the second. The block holds 16 slices, so instance 17 has none. `extra_hosts` points each name at the sim, and Docker writes it into the container's `/etc/hosts`. Every route matches its own name with `host`, as in [Fixed HTTPS hosts](#fixed-https-hosts), and the stub driver reads the sim on `https://127.0.0.1:18443`, the name `--tls-name` ends with, with the CA as `ca_bundle`.
 - `/etc/hosts` reaches a client that resolves through the C library, Go's resolver, Python, Java, `curl` and Node.js's `dns.lookup`, which `http` and `fetch` use, but not one that asks a DNS server itself, such as Node.js's `dns.resolve` or a client with DNS over HTTPS: give such a client a network alias for each name on the sim's network instead (`vendors: { ipv4_address: $sim, aliases: [api.vendor.example.test] }`), which Docker's DNS server answers.
 - The sim listens on 443 as a user without privileges, since Docker (20.10 and later) lets a container's users bind any port. Its certificate holds only the `--tls-name` names, so a client that sends it another name fails the handshake (curl exits 60) instead of reaching a route by mistake.
 - A client that trusts only the sim's CA fails its handshake with any real host it reaches (curl exits 60), so a host left out of `extra_hosts` shows as a TLS error, not as a call to the real service. `SSL_CERT_FILE` replaces the roots of OpenSSL, `curl`, Go and Python's `ssl`, and `REQUESTS_CA_BUNDLE` those of Python's `requests`; `NODE_EXTRA_CA_CERTS` only adds the CA to Node.js's own roots, so TLS doesn't stop a Node.js client from reaching a real host that `extra_hosts` leaves out: list every host it calls, and check with `stub.received` that each call reached the sim. A client with its own pinned key or certificate can't be faked this way and needs a test-only setting.

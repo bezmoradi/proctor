@@ -168,7 +168,7 @@ For CI, see [Authoritative mode](docs/guides/ci-github.md) and [`examples/github
 - [Writing specifications](docs/guides/specifications.md): scenarios, tables, cleanup, invariants, fixtures and the log check.
 - [Reading a failed run](docs/guides/failures.md): what to read first when a run doesn't pass, and what to change.
 - [Approved transcripts and logs](docs/guides/approvals.md): approve a scenario's story or log once, and compare later runs with it.
-- [Environments](docs/guides/environments.md): the shell library and emulator recipes for `prepare`, `up` and `down`.
+- [Environments](docs/guides/environments.md): writing `prepare`, `up` and `down` in plain shell.
 - [Parallel instances](docs/guides/parallel-instances.md): one run split across several copies of the environment.
 - [Mutation testing](docs/guides/mutation-testing.md): how to check that the specifications catch the defects you declare.
 - [Repository drivers](docs/guides/repository-drivers.md): your own driver, in any language, kept in the repository and run from the base commit in authoritative mode.

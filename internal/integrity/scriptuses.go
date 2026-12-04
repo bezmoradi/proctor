@@ -21,22 +21,8 @@ var (
 		pattern *regexp.Regexp
 		feature string
 	}{
-		{regexp.MustCompile(`PROCTOR_KIT_DIR|proctor-env\.sh`), "environment.kit"},
 		{regexp.MustCompile(`\bPROCTOR_SHARED_DIR\b`), "environment.shared_dir"},
 		{regexp.MustCompile(`\bPROCTOR_CHECKOUT\b`), "environment.checkout"},
-		{regexp.MustCompile(`\bproctor_cassandra_reader\b`), "environment.kit_cassandra_reader"},
-		{regexp.MustCompile(`\bproctor_compose_logs\b`), "environment.kit_compose_logs"},
-		{regexp.MustCompile(`\bproctor_extra_hosts\b`), "environment.kit_extra_hosts"},
-		{regexp.MustCompile(`\bproctor_fake_subnet\b`), "environment.kit_fake_subnet"},
-		{regexp.MustCompile(`\bproctor_kafka_up\b`), "environment.kit_kafka"},
-		{regexp.MustCompile(`\bproctor_mongo_reader\b`), "environment.kit_mongo_reader"},
-		{regexp.MustCompile(`\bproctor_mysql_reader\b`), "environment.kit_mysql_reader"},
-		{regexp.MustCompile(`\bproctor_need\b`), "environment.kit_need"},
-		{regexp.MustCompile(`\bproctor_pg_reader\b`), "environment.kit_pg_reader"},
-		{regexp.MustCompile(`\bproctor_redis_up\b`), "environment.kit_redis_password"},
-		{regexp.MustCompile(`\bproctor_wait_cmd\b`), "environment.kit_wait_cmd"},
-		{regexp.MustCompile(`\bproctor_wait_file\b`), "environment.kit_wait_file"},
-		{regexp.MustCompile(`\bproctor_wait_log\b`), "environment.kit_wait_log"},
 		{regexp.MustCompile(`\bproctor-spy\b`), "spy"},
 		{regexp.MustCompile(`\bproctor-sim-grpc\b`), "sim_grpc"},
 		{regexp.MustCompile(`\bproctor-sim-mail\b`), "sim_mail"},

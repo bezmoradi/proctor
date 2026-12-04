@@ -53,7 +53,7 @@ func environmentVars(list []string) ([]string, error) {
 
 func proctorSets(name string) bool {
 	switch name {
-	case lifecycle.EnvFileVar, lifecycle.SharedDirVar, lifecycle.KitDirVar, lifecycle.CheckoutVar:
+	case lifecycle.EnvFileVar, lifecycle.SharedDirVar, lifecycle.CheckoutVar:
 		return true
 	}
 	return strings.HasPrefix(name, "PROCTOR_INSTANCE") || strings.HasPrefix(name, "PROCTOR_MUTANT")

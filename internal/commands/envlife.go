@@ -25,7 +25,7 @@ const (
 )
 
 type envPlace struct {
-	base, here, shared, kit string
+	base, here, shared string
 }
 
 func openEnvPlace(prefix, repoDir string) (envPlace, string, error) {
@@ -40,9 +40,6 @@ func openEnvPlace(prefix, repoDir string) (envPlace, string, error) {
 	p.shared = filepath.Join(p.here, sharedDir)
 	if err = privateFolder(p.shared); err != nil {
 		return p, "the shared folder: ", err
-	}
-	if p.kit, err = lifecycle.KitIn(p.here, Version); err != nil {
-		return p, "the environment kit: ", err
 	}
 	return p, "", nil
 }
@@ -76,7 +73,7 @@ func (p envPlace) prepare(ctx context.Context, s envScripts, count int, timeout 
 	}
 	defer release()
 	sr := runScript(ctx, nil, s.prepare, s.workDir, filepath.Join(p.here, "prepare.log"), timeout,
-		s.env("PROCTOR_INSTANCES="+strconv.Itoa(count), lifecycle.SharedDirVar+"="+p.shared, lifecycle.KitDirVar+"="+p.kit, lifecycle.CheckoutVar+"="+s.checkout))
+		s.env("PROCTOR_INSTANCES="+strconv.Itoa(count), lifecycle.SharedDirVar+"="+p.shared, lifecycle.CheckoutVar+"="+s.checkout))
 	if why := sr.failure("prepare", hidden); why != "" {
 		return sr, why + "; see " + sr.Log
 	}
@@ -99,7 +96,7 @@ func (p envPlace) life(s envScripts, slot, count int, run *instanceRun) *instanc
 	in.Dir = filepath.Join(home, "state")
 	envFile := filepath.Join(home, "env")
 	vars := s.env("PROCTOR_INSTANCE="+strconv.Itoa(slot), "PROCTOR_INSTANCES="+strconv.Itoa(count), "PROCTOR_INSTANCE_NAME="+in.Name,
-		"PROCTOR_INSTANCE_DIR="+in.Dir, lifecycle.EnvFileVar+"="+envFile, lifecycle.SharedDirVar+"="+p.shared, lifecycle.KitDirVar+"="+p.kit,
+		"PROCTOR_INSTANCE_DIR="+in.Dir, lifecycle.EnvFileVar+"="+envFile, lifecycle.SharedDirVar+"="+p.shared,
 		lifecycle.CheckoutVar+"="+s.checkout)
 	run.Index, run.Name, run.Dir, run.Logs = in.Index, in.Name, in.Dir, home
 	return &instanceLife{p: p, s: s, in: in, home: home, envFile: envFile, vars: vars, run: run}

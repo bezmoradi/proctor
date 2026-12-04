@@ -44,20 +44,21 @@ http.createServer((req, res) => {
 }).listen(Number(process.argv[2]), "127.0.0.1");
 ```
 
-Keep the fake's source under `proctor/environments/`, such as `proctor/environments/fakes/sms.js`, so a change to what it writes is protected and `proctor diff` shows it. An `up` script ([Environments](../../guides/environments.md)) makes each instance's notebook, empty, in the instance's folder, starts the fake and gives the driver the path:
+Keep the fake's source under `proctor/environments/`, such as `proctor/environments/fakes/sms.js`, so a change to what it writes is protected and `proctor diff` shows it. An `up` script ([Environments](../../guides/environments.md)) makes each instance's notebook, empty, in the instance's folder, starts the fake as a [process on the host](../../guides/environments.md#processes-on-the-host), and gives the driver the path; before it returns, it waits until the fake listens, as [Waiting until it answers](../../guides/environments.md#waiting-until-it-answers) shows:
 
 ```sh
-notebook="$(proctor_instance_dir fakes)/sms.jsonl"
-: > "$notebook"
-sms_port=$(proctor_port 2)
-proctor_start sms env SMS_NOTEBOOK="$notebook" node proctor/environments/fakes/sms.js "$sms_port"
-proctor_wait_tcp "127.0.0.1:$sms_port" 30 sms
-nb=$(proctor_yaml "$notebook")
-proctor_write "$PROCTOR_INSTANCE_DIR/binding.yaml" <<YAML
+notebook=$PROCTOR_INSTANCE_DIR/sms.jsonl
+: >"$notebook"
+sms_port=$((20000 + (PROCTOR_INSTANCE - 1) * 100 + 2))
+SMS_NOTEBOOK=$notebook node proctor/environments/fakes/sms.js "$sms_port" \
+  </dev/null >>"$PROCTOR_INSTANCE_DIR/sms.log" 2>&1 &
+echo $! >"$PROCTOR_INSTANCE_DIR/sms.pid"
+cat >"$PROCTOR_INSTANCE_DIR/binding.yaml.part" <<YAML
 environment: myapp-$PROCTOR_INSTANCE
 drivers:
-  sms: { file: $nb }
+  sms: { file: '$notebook' }
 YAML
+mv -f "$PROCTOR_INSTANCE_DIR/binding.yaml.part" "$PROCTOR_INSTANCE_DIR/binding.yaml"
 ```
 
 - Each instance needs its own notebook, as above ([Parallel instances](../../guides/parallel-instances.md#give-each-instance-its-own-state)): two instances writing one file read each other's messages, and Proctor doesn't check for it.

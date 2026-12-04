@@ -264,7 +264,7 @@ drivers:
 ```
 
 ```yaml
-# the binding, written by up, with outputs=$(proctor_instance_dir job-outputs)
+# the binding, written by up after mkdir "$PROCTOR_INSTANCE_DIR/job-outputs"
 drivers:
   jobs:
     project: shop-proctor-1
@@ -291,7 +291,7 @@ drivers:
 ```
 
 - `outputs` holds at most 16 clean absolute paths in the container, none of them `/` and none inside another (exit 3, COMPOSE-01). A path is copied from the exited container with `docker cp`, from the container's own files or a named volume mounted there; a tmpfs is gone once the container exits, so nothing on it is.
-- `outputs_dir` is a clean absolute path to a folder that exists and isn't a symbolic link, required when a job lists `outputs` (exit 3, COMPOSE-02). Give each instance its own, such as `$(proctor_instance_dir job-outputs)` in `up`, and the fs driver a root on it. In an authoritative run the base commit's `up` names it, as it writes the rest of the binding, and it must be outside the checkout (MODE-01), so what a job writes can't land among the files the run reads.
+- `outputs_dir` is a clean absolute path to a folder that exists and isn't a symbolic link, required when a job lists `outputs` (exit 3, COMPOSE-02). Give each instance its own, such as `$PROCTOR_INSTANCE_DIR/job-outputs`, made by `up`, and the fs driver a root on it. In an authoritative run the base commit's `up` names it, as it writes the rest of the binding, and it must be outside the checkout (MODE-01), so what a job writes can't land among the files the run reads.
 - Each run copies into a new folder, `<job>-<16 hex digits>`, under `outputs_dir`, keeping each path below it, so `/out/summary.json` lands at `<folder>/out/summary.json`, and no run overwrites another's, two started at once included. The fact's `outputs_folder` names the folder: save it and read under it.
 - The driver writes every file and folder itself from `docker cp`'s archive, with its permissions less group and other write. It never writes a symbolic link, hard link, device or other entry, and copies at most 4096 files and 64 MiB a run; what it leaves out it counts.
 - `outputs` in the fact has one entry for each path, in the policy's order: `path`, `exists` (false when the job left nothing there), `files` and `bytes` copied, `skipped`, and `reason` when the path wasn't there or something wasn't copied. A `docker cp` that fails otherwise is ERROR `query_error`, and an `outputs_dir` that is no longer a folder ERROR `driver_failed`. `<name>.run` copies when the job exits, a timed-out one included; a started job is copied by the first output step that sees it exited, and one no such step reads isn't copied.

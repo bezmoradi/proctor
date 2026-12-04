@@ -170,10 +170,6 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	if err := privateFolder(shared); err != nil {
 		return refuse("the shared folder: " + err.Error())
 	}
-	kitDir, err := lifecycle.KitIn(here, Version)
-	if err != nil {
-		return refuse("the environment kit: " + err.Error())
-	}
 	slots, err := lifecycle.AcquireSlots(base, 1, maxSlots, keptAt(base))
 	if err != nil {
 		return refuse("instance slots: " + err.Error())
@@ -186,7 +182,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	if _, _, envDown := rep.EnvironmentScripts(); envDown != "" && leftUp(home) {
 		kept = filepath.Join(base, strconv.Itoa(inst.Index)+"."+recoverLog)
 		vars := lifecycle.ScriptEnv("PROCTOR_INSTANCE="+strconv.Itoa(inst.Index), "PROCTOR_INSTANCES=1", "PROCTOR_INSTANCE_NAME="+inst.Name,
-			"PROCTOR_INSTANCE_DIR="+inst.Dir, lifecycle.EnvFileVar+"="+filepath.Join(home, "env"), lifecycle.SharedDirVar+"="+shared, lifecycle.KitDirVar+"="+kitDir, lifecycle.CheckoutVar+"="+repo.Dir())
+			"PROCTOR_INSTANCE_DIR="+inst.Dir, lifecycle.EnvFileVar+"="+filepath.Join(home, "env"), lifecycle.SharedDirVar+"="+shared, lifecycle.CheckoutVar+"="+repo.Dir())
 		r := runLogged(context.WithoutCancel(ctx), nil, filepath.Join(repo.Dir(), filepath.FromSlash(envDown)), repo.Dir(), kept, o.downTimeout, vars)
 		fmt.Fprintf(stderr, "proctor: instance %d's last run never ran its down script, so it ran first: %s; see %s\n", inst.Index, scriptLine(&r), filepath.Join(home, recoverLog))
 	}
@@ -198,9 +194,8 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	abs := func(p string) string { return filepath.Join(repo.Dir(), filepath.FromSlash(p)) }
 	plan := mutate.Plan{
 		Env: []string{"PROCTOR_INSTANCE=" + strconv.Itoa(inst.Index), "PROCTOR_INSTANCES=1", "PROCTOR_INSTANCE_NAME=" + inst.Name, "PROCTOR_INSTANCE_DIR=" + inst.Dir,
-			lifecycle.SharedDirVar + "=" + shared, lifecycle.KitDirVar + "=" + kitDir},
+			lifecycle.SharedDirVar + "=" + shared},
 		SharedDir:   shared,
-		KitDir:      kitDir,
 		InstanceDir: inst.Dir,
 		RepoDir:     repo.Dir(), Files: files, Mutants: mutants,
 		Up: abs(ml.Up), Down: abs(ml.Down), LogDir: home,

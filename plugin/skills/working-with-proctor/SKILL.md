@@ -1,6 +1,6 @@
 ---
 name: working-with-proctor
-description: Use when a repository has a proctor/ folder, or the task mentions Proctor, its YAML specifications, proctor validate, run, diff, mutate or kit, or end-to-end checks an AI agent must not weaken. Teaches adopting Proctor in a repository (environment scripts built on the kit, the driver for each technology, simulators for upstream services such as HTTP APIs, AI models, mail, OpenID Connect and gRPC), writing specifications that pass its integrity checks, running them, reading failures, and changing the application, not the agreement, to make a run pass.
+description: Use when a repository has a proctor/ folder, or the task mentions Proctor, its YAML specifications, proctor validate, run, diff or mutate, or end-to-end checks an AI agent must not weaken. Teaches adopting Proctor in a repository (environment scripts in plain shell, the driver for each technology, simulators for upstream services such as HTTP APIs, AI models, mail, OpenID Connect and gRPC), writing specifications that pass its integrity checks, running them, reading failures, and changing the application, not the agreement, to make a run pass.
 ---
 
 # Working with Proctor
@@ -52,7 +52,7 @@ Don't propose features, flags or workarounds that would make Proctor do any of t
 
 1. `proctor init` in the repository root writes `proctor/proctor.yaml` (drivers and identities), `proctor/manifest.yaml` (every specification file; an unlisted YAML file under `proctor/` is refused, INT-05), `proctor/specs/health.yaml` and the binding `proctor/environments/local.yaml`. See the [quick start](../../../README.md#quick-start) and [Concepts](../../../docs/concepts.md).
 2. Read the application's code first: its entry points, what it stores, what it calls, and what programs it starts. Each answer picks a driver or a fake: [Drivers for each technology](references/drivers.md).
-3. Write the environment scripts on the kit, and get the loop below working before writing many scenarios: [Environment](references/environment.md).
+3. Write the environment scripts, and get the loop below working before writing many scenarios: [Environment](references/environment.md).
 4. Fake every upstream service with a Proctor simulator, a local emulator or a fake of your own that writes a notebook; never point a suite at a real third-party service, a real identity provider or a real cloud account: [Fakes](references/fakes.md).
 5. Write the specifications so they pass integrity (below), run them, and fix the application or the environment, not the specification, until they pass.
 6. For CI, follow [Authoritative mode](../../../docs/guides/ci-github.md); local results are never authoritative. `proctor run --authoritative --rehearse` finds on your machine what only that mode refuses, such as a stub without its route file (SIM-01).
@@ -71,11 +71,11 @@ proctor env down
 
 `proctor run --keep-environment` leaves the instances of an ordinary run up the same way. In CI, `proctor run --authoritative --base-environment` runs the base commit's scripts, never the pull request's ([The environment from the base commit](../../../docs/guides/ci-github.md#the-environment-from-the-base-commit)).
 
-A plain `proctor run` meanwhile takes the next free instance number, so it doesn't touch the one kept up; finish with one, which starts and stops everything itself. When another project on the machine uses ports from 20000, set `proctor_port_base` (and `proctor_port_stride`) in `up`.
+A plain `proctor run` meanwhile takes the next free instance number, so it doesn't touch the one kept up; finish with one, which starts and stops everything itself. When another project on the machine uses the ports `up` takes, move their base in `up` and `down` alike.
 
 ### Requirements
 
-`requires` in `proctor.yaml` names the Proctor version and every feature the suite uses. Don't write the feature list by hand: `proctor validate` names each used feature the list leaves out (INT-22) and prints the whole `requires` block the suite needs, sorted, ready to replace the one in `proctor.yaml` ([Requirements](../../../docs/guides/install.md#requirements)). Paste it, and validate again. Then check it against what only your environment scripts use, such as the kit's functions (`environment.kit_*` in [Features](../../../docs/reference/features.md)), which validation may not see in a shell script.
+`requires` in `proctor.yaml` names the Proctor version and every feature the suite uses. Don't write the feature list by hand: `proctor validate` names each used feature the list leaves out (INT-22) and prints the whole `requires` block the suite needs, sorted, ready to replace the one in `proctor.yaml` ([Requirements](../../../docs/guides/install.md#requirements)). Paste it, and validate again. Then check it against what only your environment scripts use, such as a sim started through a variable, which validation may not see in a shell script ([Features](../../../docs/reference/features.md)).
 
 ## Writing specifications that pass integrity
 
