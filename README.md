@@ -183,7 +183,7 @@ For CI, see [Authoritative mode](docs/guides/ci-github.md) and [`examples/github
 - [Environments](docs/guides/environments.md): the shell library and emulator recipes for `prepare`, `up` and `down`.
 - [Parallel instances](docs/guides/parallel-instances.md): one run split across several copies of the environment.
 - [Mutation testing](docs/guides/mutation-testing.md): how to check that the specifications catch the defects you declare.
-- [Repository drivers](docs/guides/repository-drivers.md): your own driver, kept in the repository and pinned by checksum.
+- [Repository drivers](docs/guides/repository-drivers.md): your own driver, in any language, kept in the repository and run from the base commit in authoritative mode.
 - [Coding agents](docs/guides/agents.md): warn an agent of a weakening before it pushes, and teach agents Proctor with the plugin's skill.
 - [Authoritative mode](docs/guides/ci-github.md): the trusted CI job, and how GitHub must be configured for it.
 - [`examples/github/`](examples/github/README.md): the reference workflows, CODEOWNERS file and branch protection settings.

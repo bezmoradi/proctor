@@ -40,6 +40,9 @@ func addSimFiles(cfg *model.Config, b *model.Binding, opt Options, conns map[str
 		}
 		conn[model.SimFileConn] = map[string]any{"path": f.Path, "sha256": f.SHA256, "files": files}
 	}
+}
+
+func checkAuthoritativeSims(cfg *model.Config, opt Options, probs *problems) {
 	if !opt.Authoritative {
 		return
 	}

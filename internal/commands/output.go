@@ -144,16 +144,20 @@ func writeRequiresNote(w io.Writer, r *integrity.Report) {
 		return
 	}
 	fmt.Fprintf(w, "\nNote: %s has no requires, so an older Proctor that lacks a feature these specifications use isn't refused before it misreads them (INT-22); add this block to it:\n\nrequires:\n", safe(r.ConfigPath))
-	if v := integrity.RunningMinimum(); v != "" {
+	v := integrity.RunningMinimum()
+	if v != "" {
 		fmt.Fprintf(w, "  proctor: %s\n", safe(strconv.Quote(v)))
 	}
 	if len(features) == 0 {
 		fmt.Fprintln(w, "  features: []")
-		return
+	} else {
+		fmt.Fprintln(w, "  features:")
+		for _, f := range features {
+			fmt.Fprintf(w, "    - %s\n", safe(f))
+		}
 	}
-	fmt.Fprintln(w, "  features:")
-	for _, f := range features {
-		fmt.Fprintf(w, "    - %s\n", safe(f))
+	if v == "" {
+		fmt.Fprintf(w, "\nThis proctor (%s) is built between releases, so the block names no proctor floor: the first release with these features isn't out yet, and requires.features already refuses a build that lacks one. Add proctor: \">=X.Y.Z\" naming that release once it is.\n", safe(integrity.Running.Version))
 	}
 }
 
@@ -177,38 +181,33 @@ func writeDrivers(w io.Writer, drivers []runner.DriverInfo) {
 		seen[d.Instance] = true
 	}
 	many := len(seen) > 1
-	lineOf := func(d runner.DriverInfo) string {
-		sum := d.SHA256
-		if len(sum) > 16 {
-			sum = sum[:16]
-		}
-		return fmt.Sprintf("  %-14s %s %s  %s  sha256 %s", safe(d.Name), safe(programOf(d)), safe(orDash(d.Version)), safe(d.Origin), safe(orDash(sum)))
-	}
 	in := map[string]map[int]bool{}
+	starts := map[string][]int64{}
 	for _, d := range drivers {
 		if len(d.Proofs) == 0 {
-			l := lineOf(d)
+			l := driverLine(d)
 			if in[l] == nil {
 				in[l] = map[int]bool{}
 			}
 			in[l][d.Instance] = true
+			starts[l] = append(starts[l], d.StartMS)
 		}
 	}
 	shared := func(d runner.DriverInfo) bool {
-		return many && len(d.Proofs) == 0 && len(in[lineOf(d)]) == len(seen)
+		return many && len(d.Proofs) == 0 && len(in[driverLine(d)]) == len(seen)
 	}
 	shown := map[string]bool{}
 	for _, d := range drivers {
-		if l := lineOf(d); shared(d) && !shown[l] {
+		if l := driverLine(d); shared(d) && !shown[l] {
 			shown[l] = true
-			fmt.Fprintln(w, l+"  (all instances)")
+			fmt.Fprintln(w, l+startText(starts[l]...)+"  (all instances)")
 		}
 	}
 	for _, d := range drivers {
 		if shared(d) {
 			continue
 		}
-		line := lineOf(d)
+		line := driverLine(d) + startText(d.StartMS)
 		if many {
 			line += fmt.Sprintf("  (instance %d)", d.Instance)
 		}
@@ -224,6 +223,55 @@ func writeDrivers(w io.Writer, drivers []runner.DriverInfo) {
 			fmt.Fprintln(w, line)
 		}
 	}
+}
+
+func driverLine(d runner.DriverInfo) string {
+	if d.Official != "" {
+		sum := d.SHA256
+		if len(sum) > 16 {
+			sum = sum[:16]
+		}
+		return fmt.Sprintf("  %-14s %s %s  %s  sha256 %s", safe(d.Name), safe(programOf(d)), safe(orDash(d.Version)), safe(d.Origin), safe(orDash(sum)))
+	}
+	line := fmt.Sprintf("  %-14s %s  %s", safe(d.Name), safe(programOf(d)), safe(orDash(d.Version)))
+	if d.SourceCommit != "" {
+		line += "  source from base " + safe(shortCommit(d.SourceCommit))
+	}
+	return line
+}
+
+func shortCommit(c string) string {
+	if len(c) > 12 {
+		return c[:12]
+	}
+	return c
+}
+
+func startText(ms ...int64) string {
+	lo, hi := int64(-1), int64(0)
+	for _, m := range ms {
+		if m <= 0 {
+			continue
+		}
+		if lo < 0 || m < lo {
+			lo = m
+		}
+		hi = max(hi, m)
+	}
+	switch {
+	case lo < 0:
+		return ""
+	case lo == hi || seconds(lo) == seconds(hi):
+		return "  started in " + seconds(hi)
+	}
+	return "  started in " + seconds(lo) + " to " + seconds(hi)
+}
+
+func seconds(ms int64) string {
+	if ms < 1000 {
+		return strconv.FormatInt(ms, 10) + "ms"
+	}
+	return strconv.FormatFloat(float64(ms)/1000, 'f', 1, 64) + "s"
 }
 
 func writeRestarts(w io.Writer, out *runner.Outcome) {
@@ -257,21 +305,25 @@ func writeShutdownProblems(w io.Writer, drivers []runner.DriverInfo) {
 			name += fmt.Sprintf(" (instance %d)", d.Instance)
 		}
 		for _, m := range d.ShutdownProblems {
-			fmt.Fprintf(w, "\nWARNING  driver %s: %s. This doesn't change the result; a driver should answer shutdown and exit with status 0 within 2s, and its stderr, in the report's drivers[].stderr, may say why.\n", name, safe(m))
+			fmt.Fprintf(w, "\nWARNING  driver %s: %s. This doesn't change the result; a driver should answer shutdown and exit with status 0 within 2s, or 10s in its image, and its stderr, in the report's drivers[].stderr, may say why.\n", name, safe(m))
 		}
 	}
 }
 
 func programOf(d runner.DriverInfo) string {
-	switch {
-	case d.Image != "" && len(d.Command) > 0:
-		return "image " + shortImage(d.Image) + " command " + strings.Join(d.Command, " ")
-	case d.Image != "":
-		return "image " + shortImage(d.Image)
-	case len(d.Command) > 0:
-		return "command " + strings.Join(d.Command, " ")
+	if d.Official != "" {
+		return "proctor-driver-" + d.Official
 	}
-	return "proctor-driver-" + d.Official
+	program := strings.Join(d.Command, " ")
+	switch {
+	case d.Origin == runner.OriginImage && program == "":
+		return "image " + shortImage(d.Image) + " (its entrypoint)"
+	case d.Origin == runner.OriginImage:
+		return program + " in image " + shortImage(d.Image)
+	case d.HostProgram != "" && len(d.Command) > 0 && !strings.Contains(d.Command[0], "/"):
+		return program + " on this machine (" + d.Command[0] + " is " + d.HostProgram + ")"
+	}
+	return program + " on this machine"
 }
 
 func shortImage(ref string) string {

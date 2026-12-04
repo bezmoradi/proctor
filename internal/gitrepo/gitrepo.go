@@ -206,7 +206,11 @@ func (r *Repo) Attributes(commit string, paths []string) (map[string]map[string]
 		in.WriteString(p)
 		in.WriteByte(0)
 	}
-	out, err := r.git(&in, "check-attr", "-a", "-z", "--stdin", "--source="+commit)
+	args := []string{"check-attr", "-a", "-z", "--stdin"}
+	if commit != "" {
+		args = append(args, "--source="+commit)
+	}
+	out, err := r.git(&in, args...)
 	if err != nil {
 		return nil, err
 	}

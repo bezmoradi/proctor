@@ -236,7 +236,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		if msg := instancesRefusal(rep, o); msg != "" {
 			return refuse("proctor run: ", msg)
 		}
-		opt := runner.Options{CallTimeout: o.callTimeout, ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, LookupEnv: os.LookupEnv, RepoDir: repo.Dir(),
+		opt := runner.Options{CallTimeout: o.callTimeout, ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true), LookupEnv: os.LookupEnv, RepoDir: repo.Dir(),
 			Checkout: repo.Dir(), ProtectedRoot: rep.ProtectedRoot}
 		return runInstances(ctx, o, rep, repo.Dir(), opt, o.noProgress, stderr, emit)
 	}
@@ -261,7 +261,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		se := &runner.SetupError{ExitCode: exitError, Msgs: []string{"the run was interrupted before any scenario started"}}
 		return emit(func(w io.Writer, asJSON bool) int { return setupFailed(w, asJSON, rep, se, true) })
 	}
-	opt := runner.Options{CallTimeout: o.callTimeout, ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, LookupEnv: lookup, Progress: progress, RepoDir: repo.Dir(),
+	opt := runner.Options{CallTimeout: o.callTimeout, ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true), LookupEnv: lookup, Progress: progress, RepoDir: repo.Dir(),
 		Checkout: repo.Dir(), ProtectedRoot: rep.ProtectedRoot}
 	info, drivers, se := describeSteps(ctx, rep, b, opt)
 	if se != nil {
@@ -294,6 +294,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		rn.SetReceived(rd.write)
 	}
 	out := rn.Run(ctx)
+	runner.KeepSlowestStart(out.Drivers, drivers)
 	if sel != nil {
 		out.Selection = sel
 		if out.ExitCode == exitOK {

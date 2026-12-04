@@ -70,4 +70,4 @@ Fake them with Proctor's simulators, each read by its own driver: HTTP (`stub`),
 
 ## A driver the official ones don't cover
 
-Write a repository driver in any language that speaks Proctor's [driver protocol](../../../../docs/reference/driver-protocol.md), with its source in `drivers/<name>/` beside `proctor.yaml`, a `command` and a runtime `image` pinned by digest ([Repository drivers](../../../../docs/guides/repository-drivers.md)). Prefer an official driver and a relation when one can read the state.
+Write a repository driver in any language that speaks Proctor's [driver protocol](../../../../docs/reference/driver-protocol.md), with its source in `drivers/<name>/` beside `proctor.yaml`, a `command`, and a runtime `image` pinned by digest unless it needs the CI machine's tools, such as `docker` ([Repository drivers](../../../../docs/guides/repository-drivers.md)). Prefer an official driver and a relation when one can read the state.

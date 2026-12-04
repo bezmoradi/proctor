@@ -135,7 +135,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	}
 	dc := &driverCheck{}
 	if rep.Config != nil {
-		_, dc.drivers, dc.setup = describeSteps(ctx, rep, nil, runner.Options{RepoDir: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, CallTimeout: o.callTimeout, StartTimeout: o.startTimeout, InImages: o.inImages})
+		_, dc.drivers, dc.setup = describeSteps(ctx, rep, nil, runner.Options{RepoDir: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, CallTimeout: o.callTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true)})
 	}
 	code = rep.ExitCode()
 	if dc.setup != nil && dc.setup.ExitCode > code {
@@ -193,7 +193,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	if err := homeFolder(home, inst.Dir, kept); err != nil {
 		return refuse("instance folder: " + err.Error())
 	}
-	opt := runner.Options{CallTimeout: o.callTimeout, ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, LookupEnv: os.LookupEnv, Progress: progress, RepoDir: repo.Dir(),
+	opt := runner.Options{CallTimeout: o.callTimeout, ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true), LookupEnv: os.LookupEnv, Progress: progress, RepoDir: repo.Dir(),
 		ProtectedRoot: rep.ProtectedRoot, Instance: &inst}
 	abs := func(p string) string { return filepath.Join(repo.Dir(), filepath.FromSlash(p)) }
 	plan := mutate.Plan{

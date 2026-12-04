@@ -51,6 +51,7 @@ func (r *Report) loadSimFiles(src Source, c *model.Config) {
 		switch d.Official {
 		case model.OfficialStub:
 			names, err = answerFiles(data)
+			r.scanRouteFile(full, data)
 			what, sim = "a route's respond.file", "proctor-sim-http route file"
 		case model.OfficialGRPCStub:
 			names, err = protoFiles(data)

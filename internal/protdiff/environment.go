@@ -189,10 +189,26 @@ func analysedElsewhere(configPath string, b, h tamperSide, bb, hb map[string]bin
 	for p := range routeFiles {
 		skip[p] = true
 	}
+	var driverFolders []string
+	for _, side := range []tamperSide{b, h} {
+		if side.cfg == nil {
+			continue
+		}
+		for name, d := range side.cfg.Drivers {
+			if d.Repository() {
+				driverFolders = append(driverFolders, model.DriverFolder(root, name)+"/")
+			}
+		}
+	}
 	for _, side := range []tamperSide{b, h} {
 		for p := range side.tree {
 			if strings.HasPrefix(p, approvedRoot(configPath)) {
 				skip[p] = true
+			}
+			for _, f := range driverFolders {
+				if strings.HasPrefix(p, f) {
+					skip[p] = true
+				}
 			}
 		}
 	}

@@ -136,18 +136,35 @@ func CheckCommit(repo *gitrepo.Repo, commit, configPath string) *Report {
 		r.add(Violation, "INT-11", "", "more than one CODEOWNERS file (%s); keep exactly one", strings.Join(codeowners, ", "))
 	}
 
-	attrs, err := repo.Attributes(oid, protectedPaths)
+	r.CheckAttributes(repo, oid, protectedPaths)
+	return r
+}
+
+func (r *Report) CheckAttributes(repo *gitrepo.Repo, commit string, paths []string) {
+	if r.ProtectedRoot == "" {
+		return
+	}
+	var extra []string
+	if r.Config != nil {
+		extra = r.Config.ProtectedPaths
+	}
+	var protected []string
+	for _, p := range paths {
+		if Protected(p, r.ProtectedRoot, extra) {
+			protected = append(protected, p)
+		}
+	}
+	attrs, err := repo.Attributes(commit, protected)
 	if err != nil {
 		r.add(Violation, "INT-14", "", "cannot evaluate Git attributes: %v", err)
 	}
-	for _, p := range protectedPaths {
+	for _, p := range protected {
 		for _, a := range sortedKeys(attrs[p]) {
 			if forbiddenAttr(a) {
 				r.add(Violation, "INT-14", p, "Git attribute %q is %s on a protected path", a, attrs[p][a])
 			}
 		}
 	}
-	return r
 }
 
 func protectedDirs(root string, extra []string) []string {
@@ -193,6 +210,10 @@ func (r *Report) CheckUnlisted(paths []string, err error) {
 		r.Unlisted = append(r.Unlisted, p)
 		r.add(Violation, "INT-05", p, "looks like a specification, but the manifest doesn't list it, so it would never run; list it in the manifest, or move a file that isn't a specification under %s/environments/, or declare it as mutation.mutants or dimensions in %s", r.ProtectedRoot, r.ConfigPath)
 	}
+}
+
+func (s *CommitSource) OID() string {
+	return s.oid
 }
 
 func (s *CommitSource) RegularPaths() []string {

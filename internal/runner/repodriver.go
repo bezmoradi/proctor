@@ -35,11 +35,13 @@ const (
 	pullTimeout     = 15 * time.Minute
 	dockerTimeout   = 30 * time.Second
 	removeAgain     = 2 * time.Second
+	ImageCloseGrace = 10 * time.Second
 )
 
 var (
-	containerName = regexp.MustCompile(`^` + containerPrefix + `[0-9a-f]{16}$`)
-	dockerEnvKeys = []string{"PATH", "HOME", "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY", "XDG_RUNTIME_DIR"}
+	containerName    = regexp.MustCompile(`^` + containerPrefix + `[0-9a-f]{16}$`)
+	driverDockerKeys = []string{"DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY", "XDG_RUNTIME_DIR"}
+	dockerEnvKeys    = append([]string{"PATH", "HOME"}, driverDockerKeys...)
 )
 
 func dockerEnv() []string {
@@ -107,18 +109,14 @@ func resolveRepoHost(ctx context.Context, name string, dc model.DriverConfig, op
 	h := &host{name: name, repo: true, command: dc.Command, image: dc.Image, declared: dc.Operations}
 	h.rel = model.DriverFolder(opt.ProtectedRoot, name)
 	h.folder = opt.DriverFolders[name]
-	if h.folder == "" && opt.RepoDir != "" && opt.ProtectedRoot != "" {
+	if h.folder == "" && !opt.Authoritative && opt.RepoDir != "" && opt.ProtectedRoot != "" {
 		h.folder = filepath.Join(opt.RepoDir, filepath.FromSlash(h.rel))
 	}
 	if opt.Authoritative {
 		h.commit = opt.DriverCommit
 	}
 	inImage := dc.Image != "" && (opt.Authoritative || opt.InImages || dc.Command == nil)
-	switch {
-	case opt.Authoritative && dc.Image == "":
-		probs.add(ExitIntegrity, "driver %s: an authoritative run starts a repository driver only in the image the base commit pins, and drivers.%s has no image (INT-21)", name, name)
-		return nil
-	case !inImage && opt.InImages:
+	if !inImage && opt.InImages {
 		probs.add(ExitInvalid, "driver %s: --drivers-in-images runs each repository driver in its image, and drivers.%s has no image; give it image: <runtime>@sha256:<digest>, such as python:3.13-slim pinned with proctor drivers pin %s", name, name, name)
 		return nil
 	}
@@ -140,6 +138,10 @@ func resolveRepoHost(ctx context.Context, name string, dc model.DriverConfig, op
 	h.folder = folder
 	if !inImage {
 		h.origin = OriginCommand
+		h.hostProg = hostProgram(h.folder, dc.Command[0])
+		if opt.Authoritative && !h.makeState(opt, probs) {
+			return nil
+		}
 		return h
 	}
 	h.origin = OriginImage
@@ -155,25 +157,79 @@ func resolveRepoHost(ctx context.Context, name string, dc model.DriverConfig, op
 		return nil
 	}
 	h.platform = platform
-	state, err := os.MkdirTemp("", "proctor-driver-")
-	if err != nil {
-		probs.add(ExitError, "driver %s: cannot make its home and temporary folders under TMPDIR: %v", name, err)
+	if !h.makeState(opt, probs) {
 		return nil
-	}
-	h.tmp = state
-	for _, sub := range []string{"home", "tmp"} {
-		if err := os.Mkdir(filepath.Join(state, sub), 0o700); err != nil {
-			probs.add(ExitError, "driver %s: cannot make its %s folder under %s: %v", name, sub, state, err)
-			_ = os.RemoveAll(state)
-			return nil
-		}
 	}
 	return h
 }
 
+func hostProgram(folder, program string) string {
+	if strings.Contains(program, "/") {
+		return filepath.Join(folder, filepath.FromSlash(program))
+	}
+	if p, err := exec.LookPath(program); err == nil {
+		if abs, err := filepath.Abs(p); err == nil {
+			return abs
+		}
+		return p
+	}
+	return ""
+}
+
+func (h *host) makeState(opt Options, probs *problems) bool {
+	state, err := os.MkdirTemp("", "proctor-driver-")
+	if err != nil {
+		probs.add(ExitError, "driver %s: cannot make its temporary folder under TMPDIR: %v", h.name, err)
+		return false
+	}
+	h.tmp = state
+	if err := os.Mkdir(filepath.Join(state, "tmp"), 0o700); err != nil {
+		probs.add(ExitError, "driver %s: cannot make its temporary folder under %s: %v", h.name, state, err)
+		_ = os.RemoveAll(state)
+		h.tmp = ""
+		return false
+	}
+	homes := opt.Homes
+	if homes == nil || opt.Authoritative && homes.keep {
+		homes = NewDriverHomes(false)
+		h.ownHomes = homes
+	}
+	home, err := homes.home(h.name, h.image, opt.RepoDir)
+	if err != nil {
+		probs.add(ExitError, "driver %s: cannot make its home folder: %v", h.name, err)
+		h.ownHomes.Close()
+		_ = os.RemoveAll(state)
+		h.tmp, h.ownHomes = "", nil
+		return false
+	}
+	h.home = home
+	return true
+}
+
+func hostCommandEnv(home, tmp string) []string {
+	var env []string
+	for _, k := range append([]string{"PATH", "HOME", "TMPDIR"}, driverDockerKeys...) {
+		v, ok := os.LookupEnv(k)
+		switch {
+		case k == "HOME" && home != "":
+			v, ok = home, true
+		case k == "TMPDIR" && tmp != "":
+			v, ok = tmp, true
+		}
+		if ok {
+			env = append(env, k+"="+v)
+		}
+	}
+	return env
+}
+
 func (h *host) startProcess(ctx context.Context) (*protocol.Client, error) {
 	if h.origin == OriginCommand {
-		return protocol.StartIn(ctx, h.folder, h.command[0], h.command[1:], driverEnv())
+		tmp := ""
+		if h.tmp != "" {
+			tmp = filepath.Join(h.tmp, "tmp")
+		}
+		return protocol.StartIn(ctx, h.folder, h.command[0], h.command[1:], hostCommandEnv(h.home, tmp))
 	}
 	b := make([]byte, 8)
 	if _, err := rand.Read(b); err != nil {
@@ -183,17 +239,21 @@ func (h *host) startProcess(ctx context.Context) (*protocol.Client, error) {
 	if err := watchContainer(h.docker, h.container); err != nil {
 		return nil, fmt.Errorf("cannot start the process that removes the driver's container if proctor is killed: %v", err)
 	}
-	return protocol.StartIn(ctx, "", h.docker, h.containerArgs(), dockerEnv())
+	c, err := protocol.StartIn(ctx, "", h.docker, h.containerArgs(), dockerEnv())
+	if err == nil {
+		c.SetCloseGrace(ImageCloseGrace)
+	}
+	return c, err
 }
 
 func (h *host) containerArgs() []string {
-	args := []string{"run", "--rm", "-i", "--pull", "never", "--name", h.container, "--label", "proctor.driver=" + h.name,
+	args := []string{"run", "-i", "--pull", "never", "--name", h.container, "--label", "proctor.driver=" + h.name,
 		"--network", "host", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--init"}
 	if user := containerUser(); user != "" {
 		args = append(args, "--user", user)
 	}
 	args = append(args,
-		"--mount", "type=bind,src="+filepath.Join(h.tmp, "home")+",dst="+containerHome,
+		"--mount", "type=bind,src="+h.home+",dst="+containerHome,
 		"--mount", "type=bind,src="+filepath.Join(h.tmp, "tmp")+",dst="+containerTmp,
 		"--env", "HOME="+containerHome, "--env", "TMPDIR="+containerTmp)
 	if h.folder != "" {
@@ -217,6 +277,17 @@ func (h *host) where() string {
 		return "image " + h.image
 	}
 	return "command " + strings.Join(h.command, " ")
+}
+
+func (h *host) removeTemporary() {
+	if h.tmp != "" {
+		removeState(h.tmp)
+		h.tmp = ""
+	}
+	if h.ownHomes != nil {
+		h.ownHomes.Close()
+		h.ownHomes = nil
+	}
 }
 
 var watcher struct {

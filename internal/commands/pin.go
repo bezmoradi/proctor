@@ -59,6 +59,7 @@ type pinDriver struct {
 	Digest    string   `json:"digest"`
 	Platforms []string `json:"platforms"`
 	Version   string   `json:"version"`
+	StartMS   int64    `json:"start_ms"`
 	Status    string   `json:"status"`
 	reference string
 	node      *yaml.Node
@@ -84,8 +85,29 @@ func newDriversCmd(stdout, stderr io.Writer) *cobra.Command {
 			return exitCode(exitInvalid)
 		},
 	}
-	cmd.AddCommand(newDriversPinCmd(stdout, stderr))
+	cmd.AddCommand(newDriversPinCmd(stdout, stderr), newDriversCleanCmd(stdout, stderr))
 	return cmd
+}
+
+func newDriversCleanCmd(stdout, stderr io.Writer) *cobra.Command {
+	return &cobra.Command{
+		Use:   "clean",
+		Short: "Remove the home folders that drivers in their images keep between local runs, such as Go's build cache",
+		Long: `Local runs, validate, mutate, approve and drivers pin keep the home folder of each
+repository driver that runs in its image, keyed by the repository, the driver's name and
+its image, in this user's cache folder, so the next run starts warm. This removes all of
+them. Authoritative runs never use these folders.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, err := runner.CleanHomeCache()
+			if err != nil {
+				fmt.Fprintln(stderr, "proctor drivers clean: "+safe(err.Error()))
+				return exitWith(exitError)
+			}
+			fmt.Fprintf(stdout, "Removed the drivers' home folders in %s.\n", safe(dir))
+			return nil
+		},
+	}
 }
 
 func newDriversPinCmd(stdout, stderr io.Writer) *cobra.Command {
@@ -146,7 +168,7 @@ func pinText(w io.Writer, res pinResult) {
 		if len(d.Platforms) > 0 {
 			fmt.Fprintf(w, "  platforms %s\n", safe(strings.Join(d.Platforms, ", ")))
 		}
-		fmt.Fprintf(w, "  started in it and answered hello (version %s)\n", safe(orDash(d.Version)))
+		fmt.Fprintf(w, "  started in it and answered hello in %s (version %s)\n", seconds(d.StartMS), safe(orDash(d.Version)))
 		if d.Status == "unchanged" {
 			fmt.Fprintln(w, "  unchanged")
 		} else {
@@ -238,7 +260,7 @@ func pinRun(o pinOptions, names []string, res *pinResult, stderr io.Writer) erro
 		dc := cfg.Drivers[d.Name]
 		dc.Image = d.Image
 		cfg.Drivers = map[string]model.DriverConfig{d.Name: dc}
-		info, err := runner.CheckDriver(ctx, &cfg, d.Name, runner.Options{RepoDir: repoDir, ProtectedRoot: rep.ProtectedRoot, InImages: true, StartTimeout: o.startTimeout})
+		info, err := runner.CheckDriver(ctx, &cfg, d.Name, runner.Options{RepoDir: repoDir, ProtectedRoot: rep.ProtectedRoot, InImages: true, Homes: runner.NewDriverHomes(true), StartTimeout: o.startTimeout})
 		if err != nil {
 			code := exitError
 			var se *runner.SetupError
@@ -248,7 +270,7 @@ func pinRun(o pinOptions, names []string, res *pinResult, stderr io.Writer) erro
 			}
 			return pinFail(code, "driver %s in %s: %v; nothing was written", d.Name, d.Image, err)
 		}
-		d.Version = info.Version
+		d.Version, d.StartMS = info.Version, info.StartMS
 		d.Status = "changed"
 		if d.Image == d.Was {
 			d.Status = "unchanged"

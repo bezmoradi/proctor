@@ -26,8 +26,9 @@ var Running Build
 const requiresRule = "INT-22"
 
 var (
-	minVersion  = regexp.MustCompile(`^>=\s*(\d+)\.(\d+)\.(\d+)$`)
-	coreVersion = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)`)
+	minVersion     = regexp.MustCompile(`^>=\s*(\d+)\.(\d+)\.(\d+)$`)
+	coreVersion    = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)`)
+	releaseVersion = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)$`)
 )
 
 func (r *Report) checkRunningBuild(configPath string, data []byte) bool {
@@ -74,7 +75,7 @@ func (r *Report) checkRunningBuild(configPath string, data []byte) bool {
 }
 
 func RunningMinimum() string {
-	if have := coreVersion.FindStringSubmatch(Running.Version); have != nil {
+	if have := releaseVersion.FindStringSubmatch(Running.Version); have != nil {
 		return ">=" + have[1] + "." + have[2] + "." + have[3]
 	}
 	return ""
@@ -112,8 +113,10 @@ func (r *Report) checkUsedFeatures(c *model.Config) {
 		return
 	}
 	used := usedFeatures(c, r.ConfigPath, r.Specs, r.Manifest)
-	if r.kitUse != "" {
-		used["environment.kit"] = r.kitUse
+	for _, f := range sortedKeys(r.fileUses) {
+		if _, ok := used[f]; !ok {
+			used[f] = r.fileUses[f]
+		}
 	}
 	if d := r.Dimensions; d != nil {
 		for _, name := range sortedKeys(d.Sets) {
@@ -264,6 +267,8 @@ var (
 		"wsstub":   {"routes": "wsstub.routes_file"},
 	}
 )
+
+var officialSims = map[string]string{"grpcstub": "sim_grpc", "mailstub": "sim_mail", "oidcstub": "sim_oidc", "wsstub": "sim_ws"}
 
 var fillMessageDrivers = map[string]bool{"grpc": true, "kafka": true, "lambda": true, "rabbitmq": true, "sqs": true}
 
@@ -458,6 +463,9 @@ func (u *featureUses) config(cfg string) {
 		switch d.Official {
 		case "browser", "cassandra", "cli", "desktop", "docker", "fs", "grpc", "grpcstub", "kafka", "lambda", "mailstub", "mcp", "mongodb", "mysql", "notebook", "oidcstub", "otel", "rabbitmq", "redis", "sqlite", "stub", "totp", "wsstub":
 			u.note(d.Official, where)
+		}
+		if sim := officialSims[d.Official]; sim != "" {
+			u.note(sim, where)
 		}
 		if d.Command != nil {
 			u.note("drivers.command", where+" command")

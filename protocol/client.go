@@ -37,6 +37,7 @@ type Client struct {
 	nextID   int
 	broken   *Error
 	closed   bool
+	grace    time.Duration
 }
 
 func Start(ctx context.Context, path string, args []string, env []string) (*Client, error) {
@@ -67,6 +68,7 @@ func StartIn(ctx context.Context, dir, path string, args []string, env []string)
 		stop:   make(chan struct{}),
 		exited: make(chan struct{}),
 		stderr: &tail{limit: StderrLimit},
+		grace:  closeGrace,
 	}
 	cmd.Stderr = c.stderr
 	if err := cmd.Start(); err != nil {
@@ -228,6 +230,14 @@ func (c *Client) exitDetail() string {
 	}
 }
 
+func (c *Client) SetCloseGrace(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if d > 0 {
+		c.grace = d
+	}
+}
+
 func (c *Client) Close() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -237,7 +247,7 @@ func (c *Client) Close() error {
 	c.closed = true
 	var err error
 	if c.broken == nil {
-		ctx, cancel := context.WithTimeout(context.Background(), closeGrace)
+		ctx, cancel := context.WithTimeout(context.Background(), c.grace)
 		if err = c.call(ctx, MethodShutdown, Empty{}, nil); err != nil {
 			err = fmt.Errorf("the driver didn't answer shutdown: %w", err)
 		}
@@ -248,9 +258,9 @@ func (c *Client) Close() error {
 			if err == nil && c.waitErr != nil {
 				err = fmt.Errorf("the driver exited after shutdown with %v", c.waitErr)
 			}
-		case <-time.After(closeGrace):
+		case <-time.After(c.grace):
 			if err == nil {
-				err = fmt.Errorf("the driver didn't exit within %v of shutdown, so Proctor killed it", closeGrace)
+				err = fmt.Errorf("the driver didn't exit within %v of shutdown, so Proctor killed it", c.grace)
 			}
 		}
 	}

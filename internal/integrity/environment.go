@@ -219,14 +219,9 @@ func (r *Report) loadEnvironment(src Source, c *model.Config) {
 		default:
 			r.Hashes[full] = sha(data)
 			r.checkRunnable(src, full, data)
-			if r.kitUse == "" && kitReference.Match(data) {
-				r.kitUse = full
-			}
 		}
 	}
 }
-
-var kitReference = regexp.MustCompile(`PROCTOR_KIT_DIR|proctor-env\.sh`)
 
 type modeSource interface {
 	notExecutable(p string) (fix string, notExec bool)

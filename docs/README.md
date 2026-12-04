@@ -16,7 +16,7 @@ Each topic has one page. Guides say how to do a task; reference pages list every
 - [Environments](guides/environments.md): the environment kit, a shell library for `prepare`, `up` and `down` that starts and stops processes, waits for them, writes credentials and the binding safely and gives each instance its own ports, makes read-only database users, and pinned recipes for a local AWS emulator, Redis with Sentinel and Kafka.
 - [Parallel instances](guides/parallel-instances.md): let `proctor run` start the environment, split a run across several copies of it at once, and keep files together or on every copy.
 - [Mutation testing](guides/mutation-testing.md): check that the specifications catch defects you declare, generate candidate mutants, and read the HTML report.
-- [Repository drivers](guides/repository-drivers.md): keep your own driver, in any language, in the repository, and run it from the base commit in a runtime image pinned by digest.
+- [Repository drivers](guides/repository-drivers.md): keep your own driver, in any language, in the repository, and run it from the base commit, in a runtime image pinned by digest or on the CI machine.
 - [Coding agents](guides/agents.md): warn an agent or a developer of a weakening before it is pushed, with the Claude Code plugin, a Git hook or any agent's hook, and teach agents Proctor with the plugin's skill.
 
 ## Run it in CI

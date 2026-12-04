@@ -31,31 +31,31 @@ const (
 )
 
 const (
-	ReasonSetupFailed          = "setup_failed"
-	ReasonEarlierStepFailed    = "earlier_step_failed"
-	ReasonMissingSavedValue    = "missing_saved_value"
-	ReasonEarlierStepErrored   = "earlier_step_errored"
-	ReasonEnvironmentNotReady  = "environment_not_ready"
-	ReasonAborted              = "aborted"
-	ReasonTrustViolation       = "trust_violation"
-	ReasonAppLogs              = "app_logs"
-	ReasonCleanupFailed        = "cleanup_failed"
-	ReasonCleanupUnguarded     = "cleanup_unguarded"
-	ReasonCleanupNotNeeded     = "cleanup_not_needed"
-	ReasonInvariantError       = "invariant_error"
-	ReasonLeftStateBehind      = "left_state_behind"
-	ReasonHandleNotOpen        = "handle_not_open"
-	ReasonHandleCloseFailed    = "handle_close_failed"
-	ReasonNotDisposable        = "disposable_environment_required"
-	ReasonInternal             = "internal"
-	ReasonConfigurationError   = "configuration_error"
-	ReasonNotStarted           = "not_started"
-	ReasonSecretInTelemetry    = "secret_in_telemetry"
-	ReasonSecretInAppLog       = "secret_in_app_log"
-	ReasonSecretSentToFake     = "secret_sent_to_fake"
-	ReasonSecretInStorage      = "secret_in_storage"
-	ReasonDriverImageNotInBase = "driver_image_not_in_base"
-	ReasonDriverStopped        = "driver_stopped"
+	ReasonSetupFailed         = "setup_failed"
+	ReasonEarlierStepFailed   = "earlier_step_failed"
+	ReasonMissingSavedValue   = "missing_saved_value"
+	ReasonEarlierStepErrored  = "earlier_step_errored"
+	ReasonEnvironmentNotReady = "environment_not_ready"
+	ReasonAborted             = "aborted"
+	ReasonTrustViolation      = "trust_violation"
+	ReasonAppLogs             = "app_logs"
+	ReasonCleanupFailed       = "cleanup_failed"
+	ReasonCleanupUnguarded    = "cleanup_unguarded"
+	ReasonCleanupNotNeeded    = "cleanup_not_needed"
+	ReasonInvariantError      = "invariant_error"
+	ReasonLeftStateBehind     = "left_state_behind"
+	ReasonHandleNotOpen       = "handle_not_open"
+	ReasonHandleCloseFailed   = "handle_close_failed"
+	ReasonNotDisposable       = "disposable_environment_required"
+	ReasonInternal            = "internal"
+	ReasonConfigurationError  = "configuration_error"
+	ReasonNotStarted          = "not_started"
+	ReasonSecretInTelemetry   = "secret_in_telemetry"
+	ReasonSecretInAppLog      = "secret_in_app_log"
+	ReasonSecretSentToFake    = "secret_sent_to_fake"
+	ReasonSecretInStorage     = "secret_in_storage"
+	ReasonDriverNotInBase     = "driver_not_in_base"
+	ReasonDriverStopped       = "driver_stopped"
 )
 
 const (
@@ -325,9 +325,11 @@ type DriverInfo struct {
 	Image            string          `json:"image,omitempty"`
 	SourceCommit     string          `json:"source_commit,omitempty"`
 	Platform         string          `json:"platform,omitempty"`
+	HostProgram      string          `json:"host_program,omitempty"`
 	Version          string          `json:"version"`
 	Origin           string          `json:"origin"`
-	SHA256           string          `json:"sha256"`
+	SHA256           string          `json:"sha256,omitempty"`
+	StartMS          int64           `json:"start_ms"`
 	Proofs           []Proof         `json:"proofs,omitempty"`
 	Stderr           string          `json:"stderr,omitempty"`
 	StderrDropped    int64           `json:"stderr_dropped_bytes,omitempty"`
@@ -388,8 +390,9 @@ type SetupError struct {
 func (e *SetupError) Error() string { return strings.Join(e.Msgs, "; ") }
 
 type problems struct {
-	code int
-	msgs []string
+	code  int
+	msgs  []string
+	codes []int
 }
 
 func (p *problems) add(code int, format string, args ...any) {
@@ -397,6 +400,7 @@ func (p *problems) add(code int, format string, args ...any) {
 		p.code = code
 	}
 	p.msgs = append(p.msgs, fmt.Sprintf(format, args...))
+	p.codes = append(p.codes, code)
 }
 
 func (p *problems) err(s *scrubber) error {
@@ -425,6 +429,7 @@ type Options struct {
 	DriverFolders map[string]string
 	DriverCommit  string
 	InImages      bool
+	Homes         *DriverHomes
 	StartTimeout  time.Duration
 	Checkout      string
 	ProtectedRoot string
@@ -1275,6 +1280,8 @@ func (r *Runner) readyWithin(ctx, rctx context.Context, h *host) string {
 			switch {
 			case pe.Data.Lasting:
 				return fmt.Sprintf("driver %s: %s; not retried, because waiting won't fix it", h.name, pe.Message)
+			case pe.Data.Cause == CauseNotConfigured:
+				return fmt.Sprintf("driver %s: not_configured: %s; not retried, because waiting won't fix how the driver was configured", h.name, pe.Message)
 			case rctx.Err() != nil && ctx.Err() == nil:
 				return fmt.Sprintf("driver %s: not ready after %s: %s", h.name, r.opt.ReadyTimeout, last)
 			case brokenClient(err):

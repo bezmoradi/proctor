@@ -162,6 +162,7 @@ func Load(src Source, configPath string) *Report {
 	r.unreadFirst(mark)
 	r.loadMutation(src, cfg)
 	r.loadEnvironment(src, cfg)
+	r.scanScripts(src, cfg)
 	r.loadSimFiles(src, cfg)
 	r.loadProtoFiles(src, cfg)
 	r.checkScopeFilters(cfg)
@@ -356,6 +357,9 @@ func DriverTreeProblems(tree map[string]gitrepo.Entry, folder, where string) []s
 		if !e.Regular() {
 			out = append(out, fmt.Sprintf("%s has %s at %s (Git mode %s); a repository driver's folder holds only regular files and folders, since its files are what runs", where, kindOf(e), p, e.Mode))
 		}
+		if msg := gitFileProblem(p); msg != "" {
+			out = append(out, where+" has "+msg)
+		}
 	}
 	return out
 }
@@ -401,6 +405,9 @@ func folderProblem(abs, rel string) string {
 			return fs.SkipAll
 		case e.IsDir():
 			return nil
+		case gitFileProblem(sub) != "":
+			problem = gitFileProblem(sub)
+			return fs.SkipAll
 		case !e.Type().IsRegular():
 			problem = fmt.Sprintf("%s isn't a regular file; a repository driver's folder holds only regular files and folders", sub)
 			return fs.SkipAll
@@ -420,6 +427,16 @@ func folderProblem(abs, rel string) string {
 		return fmt.Sprintf("cannot read %s: %v", rel, err)
 	}
 	return problem
+}
+
+func gitFileProblem(p string) string {
+	switch path.Base(p) {
+	case ".gitattributes":
+		return p + ", a .gitattributes file: Git attributes in a driver's folder can hide its files' diffs from review (INT-14); vendoring tools copy them from third-party modules, so delete it"
+	case ".gitignore":
+		return p + ", a .gitignore file: it can keep a file the driver needs out of Git, so the base commit's folder an authoritative run starts differs from the one local runs use; vendoring tools copy them from third-party modules, so delete it, and ignore build output from a .gitignore outside the driver's folder"
+	}
+	return ""
 }
 
 func (r *Report) DriverPathFindings() bool {

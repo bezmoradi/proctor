@@ -50,6 +50,10 @@ type host struct {
 	declared  map[string]string
 	scans     scanMemory
 	tmp       string
+	home      string
+	ownHomes  *DriverHomes
+	hostProg  string
+	startMS   int64
 	path      string
 	sha       string
 	origin    string
@@ -77,10 +81,14 @@ type host struct {
 }
 
 type session struct {
-	opt   Options
-	hosts map[string]*host
-	scrub *scrubber
-	files model.ProtectedFiles
+	opt      Options
+	hosts    map[string]*host
+	scrub    *scrubber
+	files    model.ProtectedFiles
+	policies map[string]any
+	conns    map[string]any
+	secrets  map[string]protocol.Secrets
+	bound    bool
 }
 
 func pins() (map[string]string, error) {
@@ -194,20 +202,61 @@ func checkValue(sch any, v any) []string {
 }
 
 func openSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt Options, s *scrubber) (*session, error) {
-	sess := &session{opt: opt, hosts: map[string]*host{}, scrub: s, files: cfg.Files()}
-	var probs problems
+	sess, probs := planSession(ctx, cfg, b, opt, s, false)
+	if err := probs.err(s); err != nil {
+		sess.close()
+		return nil, err
+	}
+	for _, h := range sess.ordered() {
+		sec := sess.secrets[h.name]
+		if sec == nil {
+			sec = protocol.Secrets{}
+		}
+		sess.start(ctx, h, sess.policies[h.name], sess.conns[h.name], sec, probs)
+	}
+	if err := probs.err(s); err != nil {
+		sess.close()
+		return nil, err
+	}
+	return sess, nil
+}
+
+func Precheck(cfg *model.Config, b *model.Binding, opt Options) (violations, errs []string) {
+	opt, err := opt.withDefaults(cfg)
+	if err != nil {
+		return nil, nil
+	}
+	s := &scrubber{}
+	_, probs := planSession(context.Background(), cfg, b, opt, s, true)
+	for i, m := range probs.msgs {
+		if probs.codes[i] == ExitIntegrity {
+			violations = append(violations, s.clean(m))
+		} else {
+			errs = append(errs, s.clean(m))
+		}
+	}
+	return violations, errs
+}
+
+func planSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt Options, s *scrubber, dry bool) (*session, *problems) {
+	sess := &session{opt: opt, hosts: map[string]*host{}, scrub: s, files: cfg.Files(), policies: map[string]any{}, conns: map[string]any{}, secrets: map[string]protocol.Secrets{}, bound: b != nil}
+	probs := &problems{}
 	sums, err := pins()
 	if err != nil {
 		probs.add(ExitIntegrity, "%v", err)
-		return nil, probs.err(s)
+		return sess, probs
 	}
 	for _, name := range sortedKeys(cfg.Drivers) {
 		dc := cfg.Drivers[name]
 		if opt.Withheld[name] != "" {
 			continue
 		}
+		if dc.Repository() && dry {
+			sess.hosts[name] = &host{name: name, repo: true}
+			continue
+		}
 		if dc.Repository() {
-			if h := resolveRepoHost(ctx, name, dc, opt, &probs); h != nil {
+			if h := resolveRepoHost(ctx, name, dc, opt, probs); h != nil {
 				sess.hosts[name] = h
 			}
 			continue
@@ -239,8 +288,6 @@ func openSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 		}
 		sess.hosts[name] = h
 	}
-	conns := map[string]any{}
-	secrets := map[string]protocol.Secrets{}
 	if b != nil {
 		for _, name := range sortedKeys(b.Drivers) {
 			if _, ok := cfg.Drivers[name]; !ok && opt.Withheld[name] == "" {
@@ -248,17 +295,16 @@ func openSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 			}
 		}
 		for _, name := range sortedKeys(cfg.Drivers) {
-			conns[name], secrets[name] = resolveConnection(name, b.Drivers[name], opt.LookupEnv, &probs, s)
+			sess.conns[name], sess.secrets[name] = resolveConnection(name, b.Drivers[name], opt.LookupEnv, probs, s)
 		}
-		addRepository(cfg, b, opt, conns, &probs)
-		addSimFiles(cfg, b, opt, conns, &probs)
-		checkBindingAppLogs(cfg, b, &probs)
+		addRepository(cfg, b, opt, sess.conns, probs)
+		addSimFiles(cfg, b, opt, sess.conns, probs)
+		checkBindingAppLogs(cfg, b, probs)
 	}
-	if err := probs.err(s); err != nil {
-		sess.close()
-		return nil, err
+	checkAuthoritativeSims(cfg, opt, probs)
+	if len(probs.msgs) > 0 || dry {
+		return sess, probs
 	}
-	policies := map[string]any{}
 	for _, h := range sess.ordered() {
 		policy, err := cfg.PolicyOf(h.name)
 		if err != nil {
@@ -269,24 +315,9 @@ func openSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 		for _, msg := range instanceRefProblems(dc.Policy, dc.Official == officialCLI && !dc.Repository()) {
 			probs.add(ExitInvalid, "proctor.yaml: driver %s: policy %s (ENV-01)", h.name, msg)
 		}
-		policies[h.name] = withProtoFiles(cfg, h.name, opt.Instance.Apply(policy), &probs)
+		sess.policies[h.name] = withProtoFiles(cfg, h.name, opt.Instance.Apply(policy), probs)
 	}
-	if err := probs.err(s); err != nil {
-		sess.close()
-		return nil, err
-	}
-	for _, h := range sess.ordered() {
-		sec := secrets[h.name]
-		if sec == nil {
-			sec = protocol.Secrets{}
-		}
-		sess.start(ctx, h, policies[h.name], conns[h.name], sec, &probs)
-	}
-	if err := probs.err(s); err != nil {
-		sess.close()
-		return nil, err
-	}
-	return sess, nil
+	return sess, probs
 }
 
 const (
@@ -404,6 +435,7 @@ func (sess *session) start(ctx context.Context, h *host, policy, conn any, secre
 	h.policy, h.conn, h.secrets = policy, conn, secrets
 	var c *protocol.Client
 	var err error
+	began := time.Now()
 	if h.repo {
 		c, err = h.startProcess(ctx)
 	} else {
@@ -442,6 +474,9 @@ func (sess *session) start(ctx context.Context, h *host, policy, conn any, secre
 		code, msg := h.versionProblem(spoken.Protocol)
 		probs.add(code, "%s", msg)
 		return
+	}
+	if h.startMS == 0 {
+		h.startMS = max(time.Since(began).Milliseconds(), 1)
 	}
 	if err := protocol.Decode(hello, &h.hello); err != nil {
 		probs.add(ExitError, "driver %s: hello failed: unreadable result of hello: %v%s", h.name, err, sess.stderrHint(c))
@@ -485,6 +520,18 @@ func (sess *session) start(ctx context.Context, h *host, policy, conn any, secre
 	}
 	for _, m := range h.takeEntries(configured.Entries) {
 		probs.add(ExitError, "driver %s: configure: %s", h.name, m)
+	}
+	if sess.bound && conn == nil && h.hello.ConnectionSchema != nil {
+		cctx, cancel = sess.callCtx(ctx)
+		err = c.Call(cctx, protocol.MethodReady, protocol.Empty{}, &protocol.ReadyResult{})
+		cancel()
+		switch pe := asProtocolError(err); {
+		case err == nil:
+		case pe.Data.Cause == protocol.CauseNotConfigured:
+			probs.add(ExitInvalid, "binding: drivers.%s is missing, and driver %s needs it: it answered ready with not_configured (%s); give the driver's connection under drivers.%s in the binding", h.name, h.name, sess.scrub.clean(pe.Message), h.name)
+		case brokenClient(err):
+			probs.add(ExitError, "driver %s: ready failed: %v", h.name, sess.withStderr(c, err))
+		}
 	}
 }
 
@@ -721,8 +768,8 @@ func (h *host) checkOperations() []string {
 
 func (sess *session) close() {
 	for _, h := range sess.ordered() {
-		if h.tmp != "" && (h.client == nil || h.closed) {
-			removeState(h.tmp)
+		if h.client == nil || h.closed {
+			h.removeTemporary()
 		}
 		if h.closed || h.client == nil && len(h.restarts) == 0 {
 			continue
@@ -745,20 +792,15 @@ func (sess *session) close() {
 			raw = raw[cut:]
 		}
 		h.stderr = raw
-		if h.tmp != "" {
-			removeState(h.tmp)
-		}
+		h.removeTemporary()
 	}
 }
 
 func (sess *session) infos() []DriverInfo {
 	var out []DriverInfo
 	for _, h := range sess.ordered() {
-		d := DriverInfo{Name: h.name, Official: h.official, Command: h.command, Platform: h.platform, Version: h.hello.Version, Origin: h.origin, SHA256: h.sha,
-			Proofs: h.proofs, Stderr: h.stderr, StderrDropped: h.dropped, Restarts: h.restarts}
-		if h.origin == OriginImage {
-			d.Image, d.SourceCommit = h.image, h.commit
-		}
+		d := DriverInfo{Name: h.name, Official: h.official, Command: h.command, Image: h.image, SourceCommit: h.commit, Platform: h.platform, HostProgram: h.hostProg,
+			Version: h.hello.Version, Origin: h.origin, SHA256: h.sha, StartMS: h.startMS, Proofs: h.proofs, Stderr: h.stderr, StderrDropped: h.dropped, Restarts: h.restarts}
 		if h.dead && h.stopped == "" {
 			d.StoppedAtEnd = h.deadBy
 		}
