@@ -246,9 +246,8 @@ func envUp(o envOptions, stdout, stderr io.Writer) int {
 	doc.finish(scrub)
 	writeInstanceLines(stdout, doc)
 	cflag := configFlag(o.config)
-	fmt.Fprintf(stdout, "Binding:         %s\n", safe(l.in.Text(site.scripts.binding)))
-	fmt.Fprintf(stdout, "Env file:        %s\n", safe(l.envFile))
 	fmt.Fprintf(stdout, "Logs:            %s\n", safe(l.home))
+	fmt.Fprintf(stdout, "Validate:        proctor validate --instance %d%s\n", l.in.Index, cflag)
 	fmt.Fprintf(stdout, "Run:             proctor run --instance %d%s\n", l.in.Index, cflag)
 	fmt.Fprintf(stdout, "Stop:            proctor env down --instance %d%s\n", l.in.Index, cflag)
 	return exitOK
@@ -349,7 +348,7 @@ func envStatus(o envOptions, stdout, stderr io.Writer) int {
 			if k.Checkout == site.repoDir {
 				here = ", this checkout"
 			}
-			parts = append(parts, fmt.Sprintf("kept up since %s, started from %s%s; binding %s", k.Since, k.Checkout, here, k.Binding))
+			parts = append(parts, fmt.Sprintf("kept up since %s, started from %s%s; run against it with proctor run --instance %d", k.Since, k.Checkout, here, i))
 		case !errors.Is(kerr, fs.ErrNotExist):
 			parts = append(parts, "kept up, but its record can't be read: "+kerr.Error())
 		case leftUp(home):

@@ -451,6 +451,8 @@ var features = []string{
 	"update_check.cache",
 	"validate.binding",
 	"validate.env_file",
+	"validate.instance",
+	"validate.instance_binding_refused",
 	"validate.integrity",
 	"validate.no_git",
 	"version.protocol",

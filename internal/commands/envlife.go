@@ -154,13 +154,10 @@ type keptRecord struct {
 	Checkout string `json:"checkout"`
 	Config   string `json:"config"`
 	Since    string `json:"since"`
-	Binding  string `json:"binding"`
-	EnvFile  string `json:"env_file"`
 }
 
 func (l *instanceLife) keepUp(config string) error {
-	data, err := json.MarshalIndent(keptRecord{Checkout: l.s.checkout, Config: config, Since: time.Now().UTC().Format(time.RFC3339),
-		Binding: l.in.Text(l.s.binding), EnvFile: l.envFile}, "", "  ")
+	data, err := json.MarshalIndent(keptRecord{Checkout: l.s.checkout, Config: config, Since: time.Now().UTC().Format(time.RFC3339)}, "", "  ")
 	if err == nil {
 		err = writePrivate(filepath.Join(l.home, keptFile), append(data, '\n'))
 	}
@@ -226,4 +223,54 @@ func shellWord(s string) string {
 		return s
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+func instanceBinding(binding string, rep *integrity.Report) (int, bool) {
+	real := realPath(binding)
+	tmp, err := filepath.Abs(os.TempDir())
+	if err == nil {
+		if t, err := filepath.EvalSymlinks(tmp); err == nil {
+			tmp = t
+		}
+	}
+	root := filepath.Join(tmp, instancesBase)
+	if rel, err := filepath.Rel(root, real); err == nil && filepath.IsLocal(rel) {
+		parts := strings.Split(rel, string(filepath.Separator))
+		if len(parts) >= 3 {
+			if n, err := strconv.Atoi(parts[1]); err == nil && n >= 1 && n <= maxSlots {
+				return n, true
+			}
+		}
+	}
+	if rep.Config == nil || rep.Config.Environment == nil {
+		return 0, false
+	}
+	prefix := rep.Config.InstancePrefix()
+	base := filepath.Join(root, model.InstanceBase(prefix))
+	for i := 1; i <= maxSlots; i++ {
+		in := model.NewInstance(prefix, i)
+		in.Dir = filepath.Join(base, strconv.Itoa(i), "state")
+		if realPath(in.Text(rep.Config.Environment.BindingTemplate())) == real {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+func instanceBindingRefusal(command, binding string, n int) string {
+	return fmt.Sprintf("--binding %s is where the environment's up script writes the binding of instance %d; with --binding, ${instance.index}, ${instance.name} and ${instance.dir} are instance 1's values and a new empty folder, not instance %d's, so a check scoped by them can look at another stack or at nothing and pass without looking: run proctor %s --instance %d instead (%s)", binding, n, n, command, n, keptRule)
+}
+
+func realPath(p string) string {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return filepath.Clean(p)
+	}
+	if r, err := filepath.EvalSymlinks(abs); err == nil {
+		return r
+	}
+	if d, err := filepath.EvalSymlinks(filepath.Dir(abs)); err == nil {
+		return filepath.Join(d, filepath.Base(abs))
+	}
+	return abs
 }

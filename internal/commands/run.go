@@ -245,6 +245,11 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		dc := &driverCheck{stopped: stoppedOutcome(rep, code, false, nil)}
 		return emit(func(w io.Writer, asJSON bool) int { return write(w, asJSON, "RUN", rep, dc, code, resultName(code)) })
 	}
+	if bindingPath != "" {
+		if n, ok := instanceBinding(bindingPath, rep); ok {
+			return refuse("proctor run: ", instanceBindingRefusal("run", bindingPath, n))
+		}
+	}
 	if rep.Config.Environment == nil && o.set("instance") {
 		return refuse("proctor run: ", "--instance needs environment: { up, down } in "+rep.ConfigPath+" ("+keptRule+")")
 	}

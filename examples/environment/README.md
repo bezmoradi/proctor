@@ -43,10 +43,11 @@ You need Git, Go, Docker with Compose v2 and curl. Run every command from the ro
 
    ```sh
    proctor env up -c examples/environment/proctor/proctor.yaml
+   proctor validate -c examples/environment/proctor/proctor.yaml --instance 1
    proctor run -c examples/environment/proctor/proctor.yaml --instance 1
    proctor env down -c examples/environment/proctor/proctor.yaml
    ```
 
-   `env up` starts instance 1 as `run` does and leaves it up, printing its binding and the two commands after it; a `run` started meanwhile takes instance 2 ([Keep an environment up](../../docs/guides/parallel-instances.md#keep-an-environment-up)).
+   `env up` starts instance 1 as `run` does and leaves it up, printing its folder and the commands to validate, run and stop it; a `run` started meanwhile takes instance 2 ([Keep an environment up](../../docs/guides/parallel-instances.md#keep-an-environment-up)).
 
 The emulator's keys, `emulatorlocal` and `emulator-local-not-a-secret`, are dummies that real AWS refuses. `up` sends nothing to an endpoint that doesn't answer for the emulator's account, `000000000000` ([A local AWS emulator](../../docs/guides/environments.md#a-local-aws-emulator)).

@@ -64,8 +64,9 @@ The binding says where the application runs and names the environment variables 
 `proctor run` alone runs `environment`'s `prepare`, `up` and `down` scripts, each as a program, so start each with `#!/bin/sh`, `chmod +x` it and commit the mode (ENV-01) ([Parallel instances](../../../docs/guides/parallel-instances.md#start-the-environment-from-proctor)). While you build them, keep an instance up, so a failing scenario leaves the environment there to inspect ([Keep an environment up](../../../docs/guides/parallel-instances.md#keep-an-environment-up)):
 
 ```sh
-proctor env up              # prepare and up, as proctor run runs them; prints the instance's number and binding
-proctor run --instance 1    # edit, proctor validate, run again, as often as needed
+proctor env up                 # prepare and up, as proctor run runs them; prints the instance's number
+proctor validate --instance 1  # after each edit: validate with instance 1's binding and values
+proctor run --instance 1       # run again, as often as needed
 proctor env down
 ```
 
@@ -102,7 +103,7 @@ Every cli command declares its `kind`: `observe` for a check that only reads, `a
 
 ## Running and reading results
 
-- `proctor validate` checks everything without contacting the application; run it after every edit. With `--binding FILE --env-file F` it also checks the binding and what depends on the machine, but it logs in nowhere: only `run` shows that a database user proves read-only or that a password is right.
+- `proctor validate` checks everything without contacting the application, including every static check `proctor integrity` runs (symbolic links, submodules, Git LFS, CODEOWNERS, Git attributes); run it after every edit. With `--instance N` for an instance `proctor env up` left up, or `--binding FILE --env-file F` for an application you started, it also checks the binding and what depends on the machine, but it logs in nowhere: only `run` shows that a database user proves read-only or that a password is right. Never give `--binding` the binding an instance's `up` wrote: `run` and `validate` refuse it (ENV-06).
 - `proctor run --binding FILE` runs against an application you started; `proctor run` alone uses `environment`. `--only ID` and `--rerun-failed REPORT` run a selection, `--report FILE` keeps the JSON report ([Commands](../../../docs/reference/cli.md)).
 - The `RESULT:` line ends with the exit code: 0 passed, 1 a scenario failed, 2 an infrastructure error, 3 invalid input, 4 an integrity violation. FAIL means the application didn't do what the specification says; ERROR means the check couldn't be completed; NOT_RUN means nothing was sent, with a reason ([Reports and exit codes](../../../docs/reference/reports.md)).
 - `proctor run --brief` prints only what you need to act on: one line per scenario that didn't pass, with its first failing or erroring step and assertion, expected and actual, then the `RESULT` line ([Brief run output](../../../docs/reference/cli.md#brief-run-output)). Prefer it to the full output; add `--report FILE` to keep the whole report.
