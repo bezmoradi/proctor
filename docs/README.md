@@ -16,7 +16,7 @@ Each topic has one page. Guides say how to do a task; reference pages list every
 - [Environments](guides/environments.md): the environment kit, a shell library for `prepare`, `up` and `down` that starts and stops processes, waits for them, writes credentials and the binding safely and gives each instance its own ports, makes read-only database users, and pinned recipes for a local AWS emulator, Redis with Sentinel and Kafka.
 - [Parallel instances](guides/parallel-instances.md): let `proctor run` start the environment, split a run across several copies of it at once, and keep files together or on every copy.
 - [Mutation testing](guides/mutation-testing.md): check that the specifications catch defects you declare, generate candidate mutants, and read the HTML report.
-- [Repository drivers](guides/repository-drivers.md): keep your own driver in the repository, pinned by checksum.
+- [Repository drivers](guides/repository-drivers.md): keep your own driver, in any language, in the repository, and run it from the base commit in a runtime image pinned by digest.
 - [Coding agents](guides/agents.md): warn an agent or a developer of a weakening before it is pushed, with the Claude Code plugin, a Git hook or any agent's hook, and teach agents Proctor with the plugin's skill.
 
 ## Run it in CI
@@ -29,6 +29,7 @@ Each topic has one page. Guides say how to do a task; reference pages list every
 - [Commands](reference/cli.md): every command, flag and default.
 - [Configuration](reference/configuration.md): `proctor.yaml`, the binding, and environment variables.
 - [Specification format](reference/specifications.md): validation rules, matchers, paths, references and state checks across drivers.
+- [Driver protocol](reference/driver-protocol.md): the messages a driver in any language answers on stdin and stdout, the version handshake and what Proctor does with each answer.
 - [Drivers](reference/drivers.md): each official driver's operations, facts, policy, binding and limits, and the simulators: faking fixed HTTPS hosts, the WebSocket services an application connects to and the OpenID Connect provider it logs users in through, running a sim in a container, reaching one from a client that refuses private addresses, and checking a fake you write yourself through its notebook.
 - [Features](reference/features.md): every feature `proctor version --features` lists, what it means, and whether validation finds its use for `requires.features` (INT-22).
 - [Rules](reference/rules.md): every rule ID a message can name, such as EXE-14 or INT-22, what it refuses and its exit code.

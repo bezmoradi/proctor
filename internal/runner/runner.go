@@ -31,31 +31,31 @@ const (
 )
 
 const (
-	ReasonSetupFailed         = "setup_failed"
-	ReasonEarlierStepFailed   = "earlier_step_failed"
-	ReasonMissingSavedValue   = "missing_saved_value"
-	ReasonEarlierStepErrored  = "earlier_step_errored"
-	ReasonEnvironmentNotReady = "environment_not_ready"
-	ReasonAborted             = "aborted"
-	ReasonTrustViolation      = "trust_violation"
-	ReasonAppLogs             = "app_logs"
-	ReasonCleanupFailed       = "cleanup_failed"
-	ReasonCleanupUnguarded    = "cleanup_unguarded"
-	ReasonCleanupNotNeeded    = "cleanup_not_needed"
-	ReasonInvariantError      = "invariant_error"
-	ReasonLeftStateBehind     = "left_state_behind"
-	ReasonHandleNotOpen       = "handle_not_open"
-	ReasonHandleCloseFailed   = "handle_close_failed"
-	ReasonNotDisposable       = "disposable_environment_required"
-	ReasonInternal            = "internal"
-	ReasonConfigurationError  = "configuration_error"
-	ReasonNotStarted          = "not_started"
-	ReasonSecretInTelemetry   = "secret_in_telemetry"
-	ReasonSecretInAppLog      = "secret_in_app_log"
-	ReasonSecretSentToFake    = "secret_sent_to_fake"
-	ReasonSecretInStorage     = "secret_in_storage"
-	ReasonDriverNotInBase     = "driver_not_in_base"
-	ReasonDriverStopped       = "driver_stopped"
+	ReasonSetupFailed          = "setup_failed"
+	ReasonEarlierStepFailed    = "earlier_step_failed"
+	ReasonMissingSavedValue    = "missing_saved_value"
+	ReasonEarlierStepErrored   = "earlier_step_errored"
+	ReasonEnvironmentNotReady  = "environment_not_ready"
+	ReasonAborted              = "aborted"
+	ReasonTrustViolation       = "trust_violation"
+	ReasonAppLogs              = "app_logs"
+	ReasonCleanupFailed        = "cleanup_failed"
+	ReasonCleanupUnguarded     = "cleanup_unguarded"
+	ReasonCleanupNotNeeded     = "cleanup_not_needed"
+	ReasonInvariantError       = "invariant_error"
+	ReasonLeftStateBehind      = "left_state_behind"
+	ReasonHandleNotOpen        = "handle_not_open"
+	ReasonHandleCloseFailed    = "handle_close_failed"
+	ReasonNotDisposable        = "disposable_environment_required"
+	ReasonInternal             = "internal"
+	ReasonConfigurationError   = "configuration_error"
+	ReasonNotStarted           = "not_started"
+	ReasonSecretInTelemetry    = "secret_in_telemetry"
+	ReasonSecretInAppLog       = "secret_in_app_log"
+	ReasonSecretSentToFake     = "secret_sent_to_fake"
+	ReasonSecretInStorage      = "secret_in_storage"
+	ReasonDriverImageNotInBase = "driver_image_not_in_base"
+	ReasonDriverStopped        = "driver_stopped"
 )
 
 const (
@@ -77,9 +77,8 @@ const (
 )
 
 const (
-	OriginOfficial   = "official"
-	OriginRepository = "repository"
-	OriginUnpinned   = "unpinned"
+	OriginOfficial = "official"
+	OriginUnpinned = "unpinned"
 )
 
 const (
@@ -94,6 +93,7 @@ const redacted = "[redacted]"
 const (
 	defaultCallTimeout  = 10 * time.Second
 	defaultReadyTimeout = 30 * time.Second
+	DefaultStartTimeout = 3 * time.Minute
 	defaultEvery        = 500 * time.Millisecond
 	defaultExcerpt      = 4096
 	callMargin          = time.Second
@@ -321,7 +321,9 @@ type DriverInfo struct {
 	Instance         int             `json:"instance,omitempty"`
 	Name             string          `json:"name"`
 	Official         string          `json:"official"`
-	Program          string          `json:"program,omitempty"`
+	Command          []string        `json:"command,omitempty"`
+	Image            string          `json:"image,omitempty"`
+	SourceCommit     string          `json:"source_commit,omitempty"`
 	Platform         string          `json:"platform,omitempty"`
 	Version          string          `json:"version"`
 	Origin           string          `json:"origin"`
@@ -420,7 +422,10 @@ type Options struct {
 	Authoritative bool
 	DriverDir     string
 	RepoDir       string
-	DriverRoots   map[string]string
+	DriverFolders map[string]string
+	DriverCommit  string
+	InImages      bool
+	StartTimeout  time.Duration
 	Checkout      string
 	ProtectedRoot string
 	Withheld      map[string]string
@@ -463,6 +468,9 @@ func (o Options) withDefaults(cfg *model.Config) (Options, error) {
 	}
 	if o.ReadyTimeout <= 0 {
 		o.ReadyTimeout = defaultReadyTimeout
+	}
+	if o.StartTimeout <= 0 {
+		o.StartTimeout = DefaultStartTimeout
 	}
 	if o.LookupEnv == nil {
 		o.LookupEnv = func(string) (string, bool) { return "", false }

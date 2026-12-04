@@ -24,7 +24,7 @@ func (r *Report) cliPrograms() []cliProgram {
 	var out []cliProgram
 	for _, name := range sortedKeys(r.Config.Drivers) {
 		d := r.Config.Drivers[name]
-		if d.Official != officialCLI || d.Program != "" || d.PolicyFrom != "" {
+		if d.Official != officialCLI || d.Repository() || d.PolicyFrom != "" {
 			continue
 		}
 		pol, _ := d.Policy.(map[string]any)

@@ -31,9 +31,10 @@ type runOptions struct {
 	common
 	binding, commit, base, prHead, report string
 	received, kind, kindSource, earlier   string
-	programs, approved                    string
-	upgradePrograms                       string
+	approved                              string
 	authoritative, noProgress, rehearse   bool
+	inImages                              bool
+	startTimeout                          time.Duration
 	githubEvent                           bool
 	keep, baseEnvironment                 bool
 	reuse                                 int
@@ -79,6 +80,7 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 	f.StringVarP(&o.binding, "binding", "b", "", "environment binding file (required)")
 	f.DurationVar(&o.callTimeout, "call-timeout", 10*time.Second, "time limit for each driver call of a step without its own timeout; at most time_limits.max_call, and when not given, 10s or max_call if that is shorter")
 	f.DurationVar(&o.readyTimeout, "ready-timeout", 30*time.Second, "how long to wait for every driver to report its target ready")
+	addDriverFlags(cmd, &o.inImages, &o.startTimeout)
 	f.BoolVar(&o.authoritative, "authoritative", false, "check a commit for the trusted CI job")
 	f.BoolVar(&o.rehearse, "rehearse", false, "with --authoritative: rehearse the authoritative run on this machine, with every check but the GitHub-only ones (the job's OIDC identity and GitHub's CODEOWNERS check); the report's mode is rehearsal, which no verdict accepts, and it is refused when CI or GITHUB_ACTIONS is set")
 	f.StringVar(&o.commit, "commit", "HEAD", "with --authoritative: the tested commit")
@@ -90,8 +92,6 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 	addChangeKind(cmd, &o.kind, &o.kindSource)
 	f.StringVar(&o.earlier, "earlier-reports", "", "with --authoritative: folder, outside the repository, holding the JSON reports of this workflow run's earlier attempts; the report and job summary name each earlier attempt that recorded a behavioral FAIL for the same tested commit and input hashes, and each attempt without such a report as unknown, without changing the result (REP-10)")
 	f.StringVar(&o.approved, "approved-head", "", "with --authoritative: the pull request head (with --pr-head) or the tested commit (with --base) that a code owner approved, which the trusted job checked; only then does a run start cli commands while the tested commit makes protected changes or changes a file a command names (INT-23)")
-	f.StringVar(&o.programs, "driver-programs", "", "with --authoritative: folder to read repository drivers' programs from, at their program paths, instead of the checkout; the reference workflow builds the base commit's drivers there")
-	f.StringVar(&o.upgradePrograms, "upgrade-programs", "", "with --authoritative: folder holding, at their program paths, the tested commit's builds of repository drivers whose source changes only the protocol module's version, to this proctor's release; such a driver runs from there instead of from the base")
 	f.StringSliceVar(&o.only, "only", nil, "local mode only: run just these scenarios, tables, table cases or specification ids (comma-separated or repeated); the run is reported as partial")
 	f.StringVar(&o.rerunFailed, "rerun-failed", "", "local mode only: run just the scenarios and table cases that didn't pass in this saved JSON report; the run is reported as partial")
 	f.IntVar(&o.instances, "instances", 1, "local mode only: start this many instances of the environment with proctor.yaml's environment scripts, run the selected specifications split among them at once, and report them as one run; more than 1 needs environment.parallel_safe")
@@ -126,8 +126,11 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 			return refuse("proctor run: ", "--report "+err.Error())
 		}
 	}
-	if o.callTimeout <= 0 || o.readyTimeout <= 0 {
-		return refuse("proctor run: ", "--call-timeout and --ready-timeout must be positive")
+	if o.callTimeout <= 0 || o.readyTimeout <= 0 || o.startTimeout <= 0 {
+		return refuse("proctor run: ", "--call-timeout, --ready-timeout and --start-timeout must be positive")
+	}
+	if o.authoritative && o.inImages {
+		return refuse("proctor run: ", "--drivers-in-images is for local runs: an authoritative run always starts each repository driver in the image the base commit pins")
 	}
 	if !o.set("call-timeout") {
 		o.callTimeout = 0
@@ -192,10 +195,10 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		return runAuthoritative(ctx, authOptions{c: c, binding: bindingPath, commit: o.commit, base: o.base, prHead: o.prHead, report: o.report,
 			received: o.received, callTimeout: o.callTimeout, readyTimeout: o.readyTimeout, progress: progress,
 			kind: o.kind, kindSource: o.kindSource, kindGiven: o.set("change-kind"), kindSourceGiven: o.set("change-kind-source"),
-			earlier: o.earlier, earlierGiven: o.set("earlier-reports"), programs: o.programs, upgradePrograms: o.upgradePrograms, envFile: o.envFile, rehearse: o.rehearse,
+			earlier: o.earlier, earlierGiven: o.set("earlier-reports"), startTimeout: o.startTimeout, envFile: o.envFile, rehearse: o.rehearse,
 			approved: o.approved, approvedGiven: o.set("approved-head"), event: o.githubEvent, baseEnvironment: o.baseEnvironment, envVars: given, upTimeout: o.upTimeout, downTimeout: o.downTimeout}, stdout, stderr)
 	}
-	for _, name := range []string{"commit", "base", "pr-head", "change-kind", "change-kind-source", "earlier-reports", "driver-programs", "upgrade-programs", "rehearse", "approved-head", "github-event", "base-environment", "environment-var"} {
+	for _, name := range []string{"commit", "base", "pr-head", "change-kind", "change-kind-source", "earlier-reports", "rehearse", "approved-head", "github-event", "base-environment", "environment-var"} {
 		if o.set(name) {
 			return refuse("proctor run: ", "--"+name+" is only for --authoritative")
 		}
@@ -221,7 +224,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	}
 	rep := integrity.Load(integrity.WorkTreeSource{Root: repo.Dir()}, c.config)
 	rep.CheckUnlisted(workTreeFiles(repo.Dir()))
-	rep.CheckTrackedWorkTree(repo.Index)
+	rep.CheckDriverFolders(repo.Dir())
 	if code := rep.ExitCode(); code != exitOK {
 		dc := &driverCheck{stopped: stoppedOutcome(rep, code, false, nil)}
 		return emit(func(w io.Writer, asJSON bool) int { return write(w, asJSON, "RUN", rep, dc, code, resultName(code)) })
@@ -233,7 +236,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		if msg := instancesRefusal(rep, o); msg != "" {
 			return refuse("proctor run: ", msg)
 		}
-		opt := runner.Options{CallTimeout: o.callTimeout, ReadyTimeout: o.readyTimeout, LookupEnv: os.LookupEnv, RepoDir: repo.Dir(),
+		opt := runner.Options{CallTimeout: o.callTimeout, ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, LookupEnv: os.LookupEnv, RepoDir: repo.Dir(),
 			Checkout: repo.Dir(), ProtectedRoot: rep.ProtectedRoot}
 		return runInstances(ctx, o, rep, repo.Dir(), opt, o.noProgress, stderr, emit)
 	}
@@ -258,7 +261,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		se := &runner.SetupError{ExitCode: exitError, Msgs: []string{"the run was interrupted before any scenario started"}}
 		return emit(func(w io.Writer, asJSON bool) int { return setupFailed(w, asJSON, rep, se, true) })
 	}
-	opt := runner.Options{CallTimeout: o.callTimeout, ReadyTimeout: o.readyTimeout, LookupEnv: lookup, Progress: progress, RepoDir: repo.Dir(),
+	opt := runner.Options{CallTimeout: o.callTimeout, ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, LookupEnv: lookup, Progress: progress, RepoDir: repo.Dir(),
 		Checkout: repo.Dir(), ProtectedRoot: rep.ProtectedRoot}
 	info, drivers, se := describeSteps(ctx, rep, b, opt)
 	if se != nil {
@@ -536,7 +539,7 @@ func holdRepositoryDrivers(rep *integrity.Report, opt *runner.Options) []string 
 	}
 	hold := map[string]string{}
 	for name, dc := range rep.Config.Drivers {
-		if dc.Program != "" {
+		if dc.Repository() {
 			hold[name] = runner.ReasonTrustViolation
 		}
 	}
@@ -720,4 +723,10 @@ func envFileLookup(path string) (func(string) (string, bool), error) {
 		}
 		return os.LookupEnv(name)
 	}, nil
+}
+
+func addDriverFlags(cmd *cobra.Command, inImages *bool, start *time.Duration) {
+	f := cmd.Flags()
+	f.BoolVar(inImages, "drivers-in-images", false, "local mode: run each repository driver's command in its image, with its folder mounted read-only, as an authoritative run does, instead of on this machine")
+	f.DurationVar(start, "start-timeout", runner.DefaultStartTimeout, "how long a driver may take to answer hello each time it starts, such as while a compiled driver builds")
 }

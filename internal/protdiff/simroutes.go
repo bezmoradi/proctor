@@ -659,7 +659,7 @@ func stubReadRoutes(official, read string, bs, hs map[string]scenarioVersion, bc
 			continue
 		}
 		for name, d := range c.Drivers {
-			if d.Official == official && d.Program == "" {
+			if d.Official == official && !d.Repository() {
 				stubs[name] = true
 			}
 		}

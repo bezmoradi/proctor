@@ -21,7 +21,7 @@ func (c *Config) ProtoFiles(driver string) (map[string]string, bool) {
 
 func ProtoNames(c *Config, driver string) (root string, names []any, named bool) {
 	d, ok := c.Drivers[driver]
-	if !ok || d.Program != "" || d.Official != OfficialGRPC {
+	if !ok || d.Repository() || d.Official != OfficialGRPC {
 		return "", nil, false
 	}
 	pol, err := c.PolicyOf(driver)

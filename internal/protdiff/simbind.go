@@ -106,7 +106,7 @@ func simTargetWeakening(name string) Weakening {
 }
 
 func addedSimTarget(name string, d model.DriverConfig, policy any) []Weakening {
-	if d.Program != "" || !model.AppFacing(d.Official) {
+	if d.Repository() || !model.AppFacing(d.Official) {
 		return nil
 	}
 	if v, _, ok := stripKey(policy, model.SimTargetKey); ok && v == true {

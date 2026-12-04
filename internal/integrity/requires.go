@@ -453,8 +453,11 @@ func (u *featureUses) config(cfg string) {
 		case "browser", "cassandra", "cli", "desktop", "docker", "fs", "grpc", "grpcstub", "kafka", "lambda", "mailstub", "mcp", "mongodb", "mysql", "notebook", "oidcstub", "otel", "rabbitmq", "redis", "sqlite", "stub", "totp", "wsstub":
 			u.note(d.Official, where)
 		}
-		if d.Program != "" {
-			u.note("drivers.repository", where)
+		if d.Command != nil {
+			u.note("drivers.command", where+" command")
+		}
+		if d.Image != "" {
+			u.note("drivers.image", where+" image")
 		}
 		for _, op := range sortedKeys(d.Operations) {
 			if d.Operations[op] == kindCompute {
@@ -464,7 +467,7 @@ func (u *featureUses) config(cfg string) {
 		if d.PolicyFrom != "" {
 			u.note("policy_from", where)
 		}
-		if d.Program == "" {
+		if !d.Repository() {
 			u.policy(d.Official, d.Policy, where)
 		}
 	}

@@ -27,7 +27,7 @@ const cliApprovedNote = "the tested commit can change what its cli commands run,
 func cliDrivers(cfg *model.Config) []string {
 	var out []string
 	for _, name := range sortedNames(cfg.Drivers) {
-		if d := cfg.Drivers[name]; d.Program == "" && d.Official == officialCLI {
+		if d := cfg.Drivers[name]; !d.Repository() && d.Official == officialCLI {
 			out = append(out, name)
 		}
 	}

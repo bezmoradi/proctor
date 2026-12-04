@@ -235,7 +235,7 @@ func Compute(repo Source, base, head, configPath string) (*Result, error) {
 	}
 	switch {
 	case bc != nil && hc != nil:
-		ws, ds := compareDrivers(bc, hc)
+		ws, ds := compareDrivers(bc, hc, bt, ht, root)
 		res.Weakenings = append(res.Weakenings, ws...)
 		res.Drivers = append(res.Drivers, ds...)
 		res.Weakenings = append(res.Weakenings, compareConfig(bc, hc)...)
@@ -273,7 +273,7 @@ func Compute(repo Source, base, head, configPath string) (*Result, error) {
 		res.Weakenings = append(res.Weakenings, pw...)
 		res.Expectations = append(res.Expectations, pe...)
 	case hc != nil && !bFound:
-		ws, ds := compareDrivers(&model.Config{}, hc)
+		ws, ds := compareDrivers(&model.Config{}, hc, bt, ht, root)
 		res.Weakenings = append(res.Weakenings, ws...)
 		res.Drivers = append(res.Drivers, ds...)
 		res.Weakenings = append(res.Weakenings, compareRelations(&model.Config{}, hc)...)
@@ -551,7 +551,7 @@ func readConfig(repo Source, tree map[string]gitrepo.Entry, configPath string) (
 	return &cfg, true, nil
 }
 
-func compareDrivers(b, h *model.Config) ([]Weakening, []DriverChange) {
+func compareDrivers(b, h *model.Config, bt, ht map[string]gitrepo.Entry, root string) ([]Weakening, []DriverChange) {
 	var out []Weakening
 	var added []DriverChange
 	for _, name := range sortedKeys(b.Drivers) {
@@ -561,15 +561,15 @@ func compareDrivers(b, h *model.Config) ([]Weakening, []DriverChange) {
 		}
 		bd := b.Drivers[name]
 		switch {
-		case bd.Program == "" && hd.Program == "" && bd.Official != hd.Official:
+		case !bd.Repository() && !hd.Repository() && bd.Official != hd.Official:
 			out = append(out, Weakening{Driver: name, Kind: "driver_origin_changed",
 				Detail: fmt.Sprintf("official %s became official %s; every step that names %s now runs another program",
 					orNone(bd.Official), orNone(hd.Official), name)})
-		case bd.Program != hd.Program || bd.Official != hd.Official:
+		case bd.Repository() != hd.Repository() || bd.Official != hd.Official:
 			out = append(out, Weakening{Driver: name, Kind: "driver_origin_changed",
-				Detail: fmt.Sprintf("%s became %s; every step that names %s now runs another program", bd.Label(), hd.Label(), name)})
-		case hd.Program != "":
-			ws, ds := compareProgram(name, bd, hd)
+				Detail: fmt.Sprintf("%s became %s; every step that names %s now runs another program", originLabel(bd), originLabel(hd), name)})
+		case hd.Repository():
+			ws, ds := compareRepository(name, bd, hd, bt, ht, model.DriverFolder(root, name))
 			out = append(out, ws...)
 			added = append(added, ds...)
 		}
@@ -655,8 +655,8 @@ func compareDrivers(b, h *model.Config) ([]Weakening, []DriverChange) {
 			from = fmt.Sprintf(" (policy_from %s, so it shares state checks with it)", hd.PolicyFrom)
 		}
 		origin := "official " + orNone(hd.Official)
-		if hd.Program != "" {
-			origin = fmt.Sprintf("program %s pinned %s, operations %s,", hd.Program, canonical(hd.SHA256), canonical(hd.Operations))
+		if hd.Repository() {
+			origin = fmt.Sprintf("repository driver in %s/ with command %s, image %s, operations %s,", model.DriverFolder(root, name), canonical(hd.Command), orNone(hd.Image), canonical(hd.Operations))
 		}
 		added = append(added, DriverChange{Driver: name, Kind: "driver_added",
 			Detail: fmt.Sprintf("%s with policy %s%s; its steps may touch what this policy allows", origin, canonical(hp), from)})
@@ -670,24 +670,31 @@ func compareDrivers(b, h *model.Config) ([]Weakening, []DriverChange) {
 	return out, added
 }
 
-func compareProgram(name string, b, h model.DriverConfig) ([]Weakening, []DriverChange) {
+func originLabel(d model.DriverConfig) string {
+	if d.Repository() {
+		return "a repository driver"
+	}
+	return "official " + orNone(d.Official)
+}
+
+func compareRepository(name string, b, h model.DriverConfig, bt, ht map[string]gitrepo.Entry, folder string) ([]Weakening, []DriverChange) {
 	var out []Weakening
 	var changes []DriverChange
-	source := path.Dir(h.Program)
-	if path.Base(source) == "bin" {
-		source = path.Dir(source)
+	if changed := folderFiles(bt, ht, folder+"/"); len(changed) > 0 {
+		out = append(out, Weakening{Driver: name, Kind: "driver_source_changed",
+			Detail: fmt.Sprintf("%s/ changed (%s): every step that names %s runs other code once this merges; review the change as you would the application's", folder, strings.Join(changed, ", "), name)})
 	}
-	for _, pl := range keysOf(b.SHA256, h.SHA256) {
-		was, inBase := b.SHA256[pl]
-		now, inHead := h.SHA256[pl]
-		switch {
-		case inBase && !inHead:
-			changes = append(changes, DriverChange{Driver: name, Kind: "driver_pin_removed",
-				Detail: fmt.Sprintf("sha256 %s %s was removed, so an authoritative run on %s refuses the driver", pl, was, pl)})
-		case !inBase || was != now:
-			out = append(out, Weakening{Driver: name, Kind: "driver_program_changed",
-				Detail: fmt.Sprintf("sha256 %s %s became %s: every step that names %s now runs another program; read the change under %s/ and rebuild it to check the pin", pl, orNone(was), now, name, source)})
-		}
+	if !slices.Equal(b.Command, h.Command) {
+		out = append(out, Weakening{Driver: name, Kind: "driver_command_changed",
+			Detail: fmt.Sprintf("command %s became %s: every step that names %s runs another command once this merges", canonical(b.Command), canonical(h.Command), name)})
+	}
+	switch {
+	case b.Image != "" && h.Image == "":
+		changes = append(changes, DriverChange{Driver: name, Kind: "driver_image_removed",
+			Detail: fmt.Sprintf("image %s was removed, so an authoritative run no longer starts %s and every scenario that uses it is NOT_RUN", b.Image, name)})
+	case b.Image != h.Image:
+		out = append(out, Weakening{Driver: name, Kind: "driver_image_changed",
+			Detail: fmt.Sprintf("image %s became %s: every step that names %s runs in another image once this merges; check where the image comes from before approving", orNone(b.Image), h.Image, name)})
 	}
 	for _, op := range keysOf(b.Operations, h.Operations) {
 		was, inBase := b.Operations[op]
@@ -2411,4 +2418,23 @@ func compareInvariants(b, h *model.Config) ([]Weakening, []ExpectationChange) {
 		}
 	}
 	return ws, es
+}
+
+func folderFiles(base, head map[string]gitrepo.Entry, prefix string) []string {
+	seen := map[string]bool{}
+	for p, e := range head {
+		if was, ok := base[p]; strings.HasPrefix(p, prefix) && (!ok || was.OID != e.OID || was.Mode != e.Mode) {
+			seen[p] = true
+		}
+	}
+	for p := range base {
+		if _, ok := head[p]; strings.HasPrefix(p, prefix) && !ok {
+			seen[p] = true
+		}
+	}
+	out := slices.Sorted(maps.Keys(seen))
+	if len(out) > 10 {
+		out = append(out[:10], fmt.Sprintf("and %d more", len(out)-10))
+	}
+	return out
 }

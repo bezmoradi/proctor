@@ -72,7 +72,7 @@ func conditionalWrite(do string, c *model.Config) (string, bool) {
 		return "", false
 	}
 	d, declared := c.Drivers[driver]
-	if !declared || d.Program != "" || d.Official != officialDynamoDB || op != "update" && op != "delete" {
+	if !declared || d.Repository() || d.Official != officialDynamoDB || op != "update" && op != "delete" {
 		return "", false
 	}
 	return op, true

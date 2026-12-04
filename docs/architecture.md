@@ -43,7 +43,7 @@ With `environment` and no `--binding`, `commands` runs the environment's scripts
 | `cmd/proctor-spy/` | `proctor-spy`, which records how the application starts another program ([Watching a subprocess](guides/environments.md#watching-a-subprocess)) |
 | `drivers/<name>/` | The official drivers, one Go module each (`browser`, `cassandra`, `cli`, `desktop`, `docker`, `dynamodb`, `fs`, `grpc`, `grpcstub`, `http`, `kafka`, `lambda`, `mailstub`, `mcp`, `mongodb`, `mysql`, `notebook`, `oidcstub`, `otel`, `postgres`, `rabbitmq`, `redis`, `ses`, `sqlite`, `sqs`, `stub`, `totp`, `ws`, `wsstub`) |
 | `drivers/cli/cmd/proctor-sandbox/`, `drivers/cli/sandbox/` | `proctor-sandbox`, which runs a cli command in a locked-down container, and its options, which the cli driver reads too to prove `sandbox` ([proctor-sandbox](reference/drivers.md#proctor-sandbox)) |
-| `protocol/` | The protocol between `proctor` and its drivers, Go module `github.com/bezmoradi/proctor/protocol`; `protocol/cmd/proctor-driver-example/` is a driver to copy for a [repository driver](guides/repository-drivers.md) |
+| `protocol/` | The Go module `github.com/bezmoradi/proctor/protocol`, which implements the [driver protocol](reference/driver-protocol.md) for `proctor` and Go drivers; `protocol/cmd/proctor-driver-example/` is a Go driver to copy for a [repository driver](guides/repository-drivers.md) |
 | `simulators/grpc/` | `proctor-sim-grpc`, a gRPC fake for the grpcstub driver |
 | `simulators/http/` | `proctor-sim-http`, a general HTTP fake for the stub driver |
 | `simulators/mail/` | `proctor-sim-mail`, an SMTP and IMAP server fake for the mailstub driver |
@@ -62,5 +62,6 @@ With `environment` and no `--binding`, `commands` runs the environment's scripts
 | `examples/github/` | The reference GitHub workflow and CODEOWNERS file |
 | `examples/github/env/`, `examples/github/environments/` | An example disposable environment for the workflow, whose `up` and `down` scripts authoritative mode runs from the base commit, copied to `proctor/env/` and `proctor/environments/` |
 | `examples/sample/` | A sample users API and its `proctor/` folder, with the `kafka` repository driver, run end to end in CI |
+| `examples/driver-python/` | A repository driver in one Python file with no dependencies, and a project that runs it on the host and in its pinned `python` image; CI runs it against the sample |
 | `proctor/` | Proctor's check of itself with the cli driver, run in CI (see [Self-check](development.md#self-check)) |
 | `.claude-plugin/marketplace.json`, `plugin/` | The Claude Code plugin marketplace and its `proctor` plugin: the skill, the `Stop` hook and the Git `pre-push` hook of [Coding agents](guides/agents.md) |

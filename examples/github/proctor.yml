@@ -54,61 +54,6 @@ jobs:
         with:
           version: ${{ env.PROCTOR_VERSION }}
           sha256: ${{ env.PROCTOR_SHA256 }}
-      - name: Find the base from the event, before anything from the pull request runs
-        id: base
-        env:
-          PROCTOR_BIN: ${{ steps.proctor.outputs.bin }}
-        run: |
-          base=$("$PROCTOR_BIN/proctor" ci base)
-          echo "base=$base" >> "$GITHUB_OUTPUT"
-      - name: Build repository drivers from the base
-        env:
-          BASE: ${{ steps.base.outputs.base }}
-        run: |
-          dest="$RUNNER_TEMP/base-drivers"
-          rm -rf "$dest"
-          mkdir -p "$dest"
-          if [ -n "$(git ls-tree --full-tree "$BASE" -- proctor/drivers)" ]; then
-            git archive --format=tar "$BASE" -- proctor/drivers/ | tar -x -C "$dest" --no-same-owner
-          fi
-          for dir in "$dest"/proctor/drivers/*/; do
-            [ -d "$dir" ] || continue
-            dir=${dir%/}
-            name=${dir##*/}
-            [ -d "$dir/cmd/proctor-driver-$name" ] || continue
-            if ! printf '%s' "$name" | grep -qE '^[a-z][a-z0-9_-]*$'; then
-              echo "::error::proctor/drivers/$name at the base: a repository driver's folder name must match ^[a-z][a-z0-9_-]*$."
-              exit 1
-            fi
-            mod='readonly'
-            [ ! -f "$dir/vendor/modules.txt" ] || mod=vendor
-            (cd "$dir" && env -i PATH="$PATH" HOME="$HOME" GOWORK=off GOTOOLCHAIN=go1.27.4 CGO_ENABLED=0 GOFLAGS="-mod=$mod" \
-              GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -o "bin/proctor-driver-$name" "./cmd/proctor-driver-$name")
-            echo "built proctor/drivers/$name/bin/proctor-driver-$name from $BASE with sha256 $(sha256sum "$dir/bin/proctor-driver-$name" | cut -d' ' -f1)"
-          done
-      - name: Build repository drivers that only move to the release's protocol module
-        env:
-          BASE: ${{ steps.base.outputs.base }}
-        run: |
-          dest="$RUNNER_TEMP/upgrade-drivers"
-          rm -rf "$dest"
-          mkdir -p "$dest"
-          for dir in "$RUNNER_TEMP"/base-drivers/proctor/drivers/*/; do
-            [ -d "$dir" ] || continue
-            dir=${dir%/}
-            name=${dir##*/}
-            src="proctor/drivers/$name"
-            [ -d "$dir/cmd/proctor-driver-$name" ] && [ ! -d "$dir/vendor" ] || continue
-            changed=$(git diff --name-only "$BASE" HEAD -- "$src/")
-            [ -n "$changed" ] || continue
-            if printf '%s\n' "$changed" | grep -qvxE "$src/go\.(mod|sum)"; then
-              continue
-            fi
-            git archive --format=tar HEAD -- "$src/" | tar -x -C "$dest" --no-same-owner
-            (cd "$dest/$src" && env -i PATH="$PATH" HOME="$HOME" GOWORK=off GOTOOLCHAIN=go1.27.4 CGO_ENABLED=0 GOFLAGS=-mod=readonly \
-              GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -o "bin/proctor-driver-$name" "./cmd/proctor-driver-$name")
-            echo "built $src/bin/proctor-driver-$name from the tested commit, whose only change in $src is go.mod or go.sum"
-          done
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: image
@@ -138,7 +83,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/earlier-reports"
           "$PROCTOR_BIN/proctor" run --authoritative --github-event --base-environment --config proctor/proctor.yaml \
             --environment-var APP_IMAGE=proctor-verify-app:tested --environment-var "APP_BUILT_DIGEST=$BUILT" \
-            --earlier-reports "$RUNNER_TEMP/earlier-reports" --driver-programs "$RUNNER_TEMP/base-drivers" --upgrade-programs "$RUNNER_TEMP/upgrade-drivers" \
+            --earlier-reports "$RUNNER_TEMP/earlier-reports" \
             --report "$RUNNER_TEMP/report-$GITHUB_RUN_ATTEMPT.json"
       - name: Upload the report
         if: always()

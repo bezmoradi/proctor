@@ -9,12 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -39,25 +36,32 @@ var (
 )
 
 type host struct {
-	name     string
-	official string
-	program  string
-	platform string
-	declared map[string]string
-	scans    scanMemory
-	tmp      string
-	path     string
-	sha      string
-	origin   string
-	client   *protocol.Client
-	hello    protocol.HelloResult
-	ops      map[string]protocol.Operation
-	entries  map[string]protocol.PolicyEntry
-	proofs   []Proof
-	stderr   string
-	dropped  int64
-	closed   bool
-	dead     bool
+	name      string
+	official  string
+	repo      bool
+	command   []string
+	image     string
+	folder    string
+	rel       string
+	docker    string
+	container string
+	commit    string
+	platform  string
+	declared  map[string]string
+	scans     scanMemory
+	tmp       string
+	path      string
+	sha       string
+	origin    string
+	client    *protocol.Client
+	hello     protocol.HelloResult
+	ops       map[string]protocol.Operation
+	entries   map[string]protocol.PolicyEntry
+	proofs    []Proof
+	stderr    string
+	dropped   int64
+	closed    bool
+	dead      bool
 
 	policy, conn   any
 	secrets        protocol.Secrets
@@ -116,137 +120,6 @@ func fileSHA(path string) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-const maxProgram = 256 << 20
-
-func runPlatform() string { return runtime.GOOS + "/" + runtime.GOARCH }
-
-func resolveRepoHost(name string, dc model.DriverConfig, opt Options, probs *problems) *host {
-	h := &host{name: name, program: dc.Program, platform: runPlatform(), declared: dc.Operations}
-	root := opt.RepoDir
-	if r := opt.DriverRoots[name]; r != "" {
-		root = r
-	}
-	if root == "" {
-		probs.add(ExitError, "driver %s: this command has no repository to read the program %s from", name, dc.Program)
-		return nil
-	}
-	tmp, file, sha, code, err := copyRepoProgram(root, dc.Program)
-	if err != nil {
-		probs.add(code, "driver %s: %v", name, err)
-		return nil
-	}
-	h.tmp, h.path, h.sha = tmp, file, sha
-	want, pinned := dc.SHA256[h.platform]
-	switch {
-	case pinned && want != sha && opt.Authoritative:
-		probs.add(ExitIntegrity, "driver %s: program %s has checksum %s on %s, but the base commit's drivers.%s.sha256.%s pins %s; an authoritative run takes the program built from the base's source and the base's pin, so build it with the fixed command in Proctor's docs/guides/repository-drivers.md, or correct the pin on the base branch with proctor drivers pin %s (INT-17)", name, dc.Program, sha, h.platform, name, h.platform, want, name)
-	case pinned && want != sha:
-		probs.add(ExitIntegrity, "driver %s: program %s has checksum %s on %s, but drivers.%s.sha256.%s pins %s; run proctor drivers pin %s, which builds it from its source for every pinned platform and updates the pins, then review the change (INT-17)", name, dc.Program, sha, h.platform, name, h.platform, want, name)
-	case !pinned && opt.Authoritative:
-		probs.add(ExitIntegrity, "driver %s: drivers.%s.sha256 pins no checksum for %s, this run's platform, and an authoritative run refuses unpinned drivers (INT-17)", name, name, h.platform)
-	case pinned:
-		h.origin = OriginRepository
-		return h
-	default:
-		h.origin = OriginUnpinned
-		return h
-	}
-	_ = os.RemoveAll(tmp)
-	return nil
-}
-
-func copyRepoProgram(repoDir, rel string) (tmp, file, sum string, code int, err error) {
-	if !filepath.IsLocal(filepath.FromSlash(rel)) || path.Clean(rel) != rel || strings.ContainsAny(rel, "\\\x00") {
-		return "", "", "", ExitInvalid, fmt.Errorf("program %q isn't a clean path inside the repository (INT-12)", rel)
-	}
-	root, err := os.OpenRoot(repoDir)
-	if err != nil {
-		return "", "", "", ExitError, fmt.Errorf("cannot open the repository %s: %v", repoDir, err)
-	}
-	defer root.Close()
-	parts := strings.Split(rel, "/")
-	var last fs.FileInfo
-	for i := range parts {
-		sub := strings.Join(parts[:i+1], "/")
-		fi, err := root.Lstat(filepath.FromSlash(sub))
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			return "", "", "", ExitError, fmt.Errorf("program %s doesn't exist; build it from its source first, with the command in Proctor's docs/guides/repository-drivers.md", rel)
-		case err != nil:
-			return "", "", "", ExitError, fmt.Errorf("cannot read program %s: %v", rel, err)
-		case fi.Mode()&fs.ModeSymlink != 0:
-			return "", "", "", ExitIntegrity, fmt.Errorf("%s is a symbolic link; a repository driver's program and the folders above it must be a regular file and folders in the repository (INT-21)", sub)
-		case i < len(parts)-1 && !fi.IsDir():
-			return "", "", "", ExitError, fmt.Errorf("program %s doesn't exist: %s isn't a folder", rel, sub)
-		}
-		last = fi
-	}
-	switch {
-	case !last.Mode().IsRegular():
-		return "", "", "", ExitIntegrity, fmt.Errorf("program %s isn't a regular file (INT-21)", rel)
-	case last.Size() > maxProgram:
-		return "", "", "", ExitIntegrity, fmt.Errorf("program %s is larger than 256 MiB, the most Proctor runs (INT-21)", rel)
-	}
-	f, err := root.Open(filepath.FromSlash(rel))
-	if err != nil {
-		return "", "", "", ExitError, fmt.Errorf("cannot read program %s: %v", rel, err)
-	}
-	defer f.Close()
-	opened, err := f.Stat()
-	if err != nil {
-		return "", "", "", ExitError, fmt.Errorf("cannot read program %s: %v", rel, err)
-	}
-	if !os.SameFile(opened, last) || !opened.Mode().IsRegular() {
-		return "", "", "", ExitIntegrity, fmt.Errorf("program %s changed while it was read (INT-21)", rel)
-	}
-	tmp, err = os.MkdirTemp("", "proctor-driver-")
-	if err != nil {
-		return "", "", "", ExitError, fmt.Errorf("cannot make a private folder for program %s under TMPDIR: %v", rel, err)
-	}
-	fail := func(code int, format string, args ...any) (string, string, string, int, error) {
-		_ = os.RemoveAll(tmp)
-		return "", "", "", code, fmt.Errorf(format, args...)
-	}
-	file = filepath.Join(tmp, path.Base(rel))
-	out, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o700)
-	if err != nil {
-		return fail(ExitError, "cannot copy program %s to %s: %v", rel, tmp, err)
-	}
-	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(out, h), io.LimitReader(f, maxProgram+1))
-	if cerr := out.Close(); err == nil {
-		err = cerr
-	}
-	switch {
-	case err != nil:
-		return fail(ExitError, "cannot copy program %s to %s: %v", rel, tmp, err)
-	case n > maxProgram:
-		return fail(ExitIntegrity, "program %s is larger than 256 MiB, the most Proctor runs (INT-21)", rel)
-	}
-	return tmp, file, hex.EncodeToString(h.Sum(nil)), 0, nil
-}
-
-func ResolveDrivers(cfg *model.Config, opt Options) []string {
-	var out []string
-	if cfg == nil {
-		return nil
-	}
-	for _, name := range sortedKeys(cfg.Drivers) {
-		dc := cfg.Drivers[name]
-		if dc.Program == "" || opt.Withheld[name] != "" {
-			continue
-		}
-		var probs problems
-		if h := resolveRepoHost(name, dc, opt, &probs); h != nil {
-			_ = os.RemoveAll(h.tmp)
-		}
-		if probs.code == ExitIntegrity {
-			out = append(out, probs.msgs...)
-		}
-	}
-	return out
 }
 
 func WithoutDrivers(cfg *model.Config, names map[string]string) *model.Config {
@@ -333,8 +206,8 @@ func openSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 		if opt.Withheld[name] != "" {
 			continue
 		}
-		if dc.Program != "" {
-			if h := resolveRepoHost(name, dc, opt, &probs); h != nil {
+		if dc.Repository() {
+			if h := resolveRepoHost(ctx, name, dc, opt, &probs); h != nil {
 				sess.hosts[name] = h
 			}
 			continue
@@ -393,7 +266,7 @@ func openSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 			continue
 		}
 		dc := cfg.Drivers[h.name]
-		for _, msg := range instanceRefProblems(dc.Policy, dc.Official == officialCLI && dc.Program == "") {
+		for _, msg := range instanceRefProblems(dc.Policy, dc.Official == officialCLI && !dc.Repository()) {
 			probs.add(ExitInvalid, "proctor.yaml: driver %s: policy %s (ENV-01)", h.name, msg)
 		}
 		policies[h.name] = withProtoFiles(cfg, h.name, opt.Instance.Apply(policy), &probs)
@@ -428,7 +301,7 @@ const (
 func addRepository(cfg *model.Config, b *model.Binding, opt Options, conns map[string]any, probs *problems) {
 	for _, name := range sortedKeys(cfg.Drivers) {
 		dc := cfg.Drivers[name]
-		if dc.Program != "" || (dc.Official != officialCLI && dc.Official != officialDesktop && dc.Official != officialFS && dc.Official != officialNotebook && dc.Official != officialSQLite) || opt.Withheld[name] != "" {
+		if dc.Repository() || (dc.Official != officialCLI && dc.Official != officialDesktop && dc.Official != officialFS && dc.Official != officialNotebook && dc.Official != officialSQLite) || opt.Withheld[name] != "" {
 			continue
 		}
 		set := false
@@ -529,9 +402,15 @@ func (sess *session) callCtx(ctx context.Context) (context.Context, context.Canc
 
 func (sess *session) start(ctx context.Context, h *host, policy, conn any, secrets protocol.Secrets, probs *problems) {
 	h.policy, h.conn, h.secrets = policy, conn, secrets
-	c, err := protocol.Start(ctx, h.path, nil, driverEnv())
-	if err != nil && h.program != "" {
-		probs.add(ExitError, "driver %s: cannot start the private copy %s of program %s: %v; it sits under TMPDIR (%s), which must allow running programs", h.name, h.path, h.program, err, os.TempDir())
+	var c *protocol.Client
+	var err error
+	if h.repo {
+		c, err = h.startProcess(ctx)
+	} else {
+		c, err = protocol.Start(ctx, h.path, nil, driverEnv())
+	}
+	if err != nil && h.repo {
+		probs.add(ExitError, "driver %s: cannot start its %s: %v", h.name, h.where(), err)
 		return
 	}
 	if err != nil {
@@ -539,7 +418,7 @@ func (sess *session) start(ctx context.Context, h *host, policy, conn any, secre
 		return
 	}
 	h.client = c
-	cctx, cancel := sess.callCtx(ctx)
+	cctx, cancel := context.WithTimeout(ctx, sess.opt.StartTimeout+callMargin)
 	var hello json.RawMessage
 	err = c.Call(cctx, protocol.MethodHello, protocol.HelloParams{Protocol: protocol.Version, CoreVersion: CoreVersion}, &hello)
 	cancel()
@@ -549,7 +428,11 @@ func (sess *session) start(ctx context.Context, h *host, policy, conn any, secre
 		return
 	}
 	if err != nil {
-		probs.add(ExitError, "driver %s: hello failed: %v%s", h.name, err, sess.stderrHint(c))
+		hint := ""
+		if errors.Is(err, protocol.ErrTimeout) {
+			hint = fmt.Sprintf("; it had %s, the --start-timeout, to start and answer hello, so a driver that builds when it starts needs a longer one", sess.opt.StartTimeout)
+		}
+		probs.add(ExitError, "driver %s: hello failed: %v%s%s", h.name, err, hint, sess.stderrHint(c))
 		return
 	}
 	var spoken struct {
@@ -686,21 +569,20 @@ func (h *host) versionProblem(spoken int) (int, string) {
 	if spoken == 0 {
 		what = "doesn't say which protocol it speaks"
 	}
-	if h.program == "" {
+	if !h.repo {
 		return ExitError, fmt.Sprintf("driver %s: %s %s, and this proctor (%s) speaks protocol %d, so Proctor can't use it; it comes from another Proctor release: install the drivers released with this proctor (INT-24)", h.name, h.path, what, CoreVersion, protocol.Version)
 	}
-	where := "in the driver's source folder"
-	if path.Base(path.Dir(h.program)) == "bin" && path.Dir(path.Dir(h.program)) != "." {
-		where = "in " + path.Dir(path.Dir(h.program))
-	}
-	rebuild := fmt.Sprintf("rebuild it against this proctor's protocol module: %s, run go get github.com/bezmoradi/proctor/protocol@v%s", where, CoreVersion)
+	update := fmt.Sprintf("update the driver in %s to protocol %d, as Proctor's docs/reference/driver-protocol.md describes (a Go driver requires github.com/bezmoradi/proctor/protocol@v%s)", h.rel, protocol.Version, CoreVersion)
 	if !releaseName.MatchString(CoreVersion) {
-		rebuild = fmt.Sprintf("rebuild it against this proctor's protocol module: this proctor is built between releases, so %s, replace github.com/bezmoradi/proctor/protocol with the protocol folder of the source it was built from", where)
+		update = fmt.Sprintf("update the driver in %s to protocol %d, as Proctor's docs/reference/driver-protocol.md describes (this proctor is built between releases, so a Go driver replaces github.com/bezmoradi/proctor/protocol with the protocol folder of the source it was built from)", h.rel, protocol.Version)
+	}
+	if h.origin == OriginImage && h.folder == "" {
+		update = fmt.Sprintf("publish an image of the driver that speaks protocol %d and run proctor drivers pin %s", protocol.Version, h.name)
 	}
 	if spoken > protocol.Version {
-		rebuild = "install the Proctor release whose protocol module the driver requires, or " + rebuild
+		update = "install the Proctor release the driver was written for, or " + update
 	}
-	return ExitInvalid, fmt.Sprintf("driver %s: program %s %s, and this proctor (%s) speaks protocol %d, so Proctor can't use it; %s, then run proctor drivers pin %s (INT-24)", h.name, h.program, what, CoreVersion, protocol.Version, rebuild, h.name)
+	return ExitInvalid, fmt.Sprintf("driver %s: its %s %s, and this proctor (%s) speaks protocol %d, so Proctor can't use it; %s (INT-24)", h.name, h.where(), what, CoreVersion, protocol.Version, update)
 }
 
 func checkHello(h *host) []string {
@@ -813,7 +695,7 @@ func computeHelloProblems(where string, op protocol.Operation) []string {
 }
 
 func (h *host) checkOperations() []string {
-	if h.program == "" {
+	if !h.repo {
 		return nil
 	}
 	var msgs []string
@@ -840,7 +722,7 @@ func (h *host) checkOperations() []string {
 func (sess *session) close() {
 	for _, h := range sess.ordered() {
 		if h.tmp != "" && (h.client == nil || h.closed) {
-			_ = os.RemoveAll(h.tmp)
+			removeState(h.tmp)
 		}
 		if h.closed || h.client == nil && len(h.restarts) == 0 {
 			continue
@@ -864,7 +746,7 @@ func (sess *session) close() {
 		}
 		h.stderr = raw
 		if h.tmp != "" {
-			_ = os.RemoveAll(h.tmp)
+			removeState(h.tmp)
 		}
 	}
 }
@@ -872,8 +754,11 @@ func (sess *session) close() {
 func (sess *session) infos() []DriverInfo {
 	var out []DriverInfo
 	for _, h := range sess.ordered() {
-		d := DriverInfo{Name: h.name, Official: h.official, Program: h.program, Platform: h.platform, Version: h.hello.Version, Origin: h.origin, SHA256: h.sha,
+		d := DriverInfo{Name: h.name, Official: h.official, Command: h.command, Platform: h.platform, Version: h.hello.Version, Origin: h.origin, SHA256: h.sha,
 			Proofs: h.proofs, Stderr: h.stderr, StderrDropped: h.dropped, Restarts: h.restarts}
+		if h.origin == OriginImage {
+			d.Image, d.SourceCommit = h.image, h.commit
+		}
 		if h.dead && h.stopped == "" {
 			d.StoppedAtEnd = h.deadBy
 		}
@@ -1082,14 +967,14 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 		}
 		if len(extra) > 0 {
 			rule := "EXE-01"
-			if h.program != "" {
+			if h.repo {
 				rule = "INT-21"
 			}
 			problem(rule, "do", "driver %s answered %s for %s, which computes; a compute step reaches no system, so it has no target, changes nothing and checks no state: leave these out of the answer", name, strings.Join(extra, ", "), st.Do)
 		}
 		res.Destructive, res.FixedTarget, res.Targets, res.ExactTargets, res.Shows, res.ShowsEntries, res.StateCheck, res.NoStateChange = false, false, nil, nil, nil, nil, nil, false
 	}
-	for _, p := range secretArgProblems(st.Do, st.With, op.SecretArgs, h.program != "", info.Problems) {
+	for _, p := range secretArgProblems(st.Do, st.With, op.SecretArgs, h.repo, info.Problems) {
 		problem(p.Rule, p.Path, "%s", p.Message)
 	}
 	info.Destructive, info.FixedTarget = res.Destructive, res.FixedTarget
@@ -1117,13 +1002,13 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 		info.Timeout, info.TimeoutFrom = time.Duration(res.TimeoutMS)*time.Millisecond, sess.scrub.clean(res.TimeoutFrom)
 	}
 	switch {
-	case res.NoStateChange && h.program != "":
+	case res.NoStateChange && h.repo:
 		problem("INT-21", "do", "driver %s answered no_state_change for %s, which a repository driver can't use; an act on a repository driver needs a state check like any act", name, st.Do)
 	case res.NoStateChange:
 		info.NoStateChange = info.Kind == protocol.KindAct
 	}
 	switch {
-	case res.OutsideApp && h.program != "":
+	case res.OutsideApp && h.repo:
 		problem("INT-21", "do", "driver %s answered outside_application for %s, which a repository driver can't use; Proctor can't confirm that its calls never reach the application", name, st.Do)
 	case res.OutsideApp:
 		info.OutsideApp = true

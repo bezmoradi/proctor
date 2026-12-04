@@ -15,8 +15,8 @@ In this mode Proctor:
 - reports whether the workflow that ran differs from the base branch's;
 - refuses to run unless the binding names what the run tests (REP-11): an `image` (or each entry of `images`) with equal `built_digest` and `running_digest`, or, for a suite whose cli commands run the project's own program, `programs`, each entry naming a file with the SHA-256 the build gave (see [A cli suite](#a-cli-suite)). Proctor only compares the image digests, so the trusted job that writes the binding must read them itself, the built one from its build and the running one from the started container, as the reference workflow does; a program's SHA-256 Proctor reads from the file itself;
 - with `--base-environment` instead of `--binding`, starts the environment itself with the base commit's environment scripts, copied outside the checkout, never the tested commit's (see [The environment from the base commit](#the-environment-from-the-base-commit));
-- takes each repository driver's `program`, `sha256` and `operations` from the base commit's `proctor.yaml`, and reads its program from `--driver-programs DIR` (default: the checkout), except a driver whose source changes only the protocol module's version, to this release's, which it reads from `--upgrade-programs DIR` ([Protocol versions](repository-drivers.md#protocol-versions)); see [Repository drivers](repository-drivers.md);
-- refuses a repository driver that isn't pinned for the job's platform or that the commit tracks;
+- takes each repository driver's `command`, `image` and `operations` from the base commit's `proctor.yaml` and its folder from the base commit's Git objects, and runs it in that image, never the tested commit's driver; a driver the base pins no image for isn't started ([In authoritative mode](repository-drivers.md#in-authoritative-mode));
+- refuses a repository driver whose folder, at the base or in the tested commit, holds anything but regular files and folders (INT-21);
 - refuses a stub, wsstub, grpcstub, oidcstub or mailstub driver whose policy doesn't name the file its sim serves (exit 4, SIM-01; [The file a sim serves](../reference/drivers.md#the-file-a-sim-serves)), and an http, mcp, browser or ws driver with `sim_target: true` (exit 4, SIM-02);
 - with a cli driver, refuses a binding that gives it no `wrapper` (exit 3, MODE-06), and starts no cli command while the tested commit makes a protected change or changes a file a command names, until `--approved-head` names the tested head (exit 4, INT-23); see [A cli suite](#a-cli-suite);
 - with `--earlier-reports DIR`, says which earlier attempts of the same workflow run failed a scenario for the same commit and inputs (see [Re-runs](#re-runs)).
@@ -32,7 +32,7 @@ flowchart TB
   subgraph base["Base commit"]
     env["proctor/env/, proctor/environments/: the environment"]
     drvsrc["proctor/drivers/: repository driver source"]
-    pins["proctor.yaml: environment, driver pins and operations"]
+    pins["proctor.yaml: environment, driver commands, images and operations"]
   end
   release["pinned Proctor release, checked by SHA-256"]
   code -->|"build job"| image["image"]
@@ -40,9 +40,8 @@ flowchart TB
   env -->|"copied outside the checkout"| proctor
   proctor -->|"the base's up script"| app["running application"]
   image --> app
-  drvsrc -->|"built outside the checkout"| programs["driver programs"]
+  drvsrc -->|"copied outside the checkout"| proctor
   pins --> proctor
-  programs --> proctor
   release --> proctor
   proctor -->|"steps, through the drivers"| app
   proctor -->|"JSON report"| verdict["verdict job: the required check"]
@@ -93,7 +92,7 @@ What runs from the tested commit is what the scripts start from it: the image or
 Authoritative mode takes some inputs from the base commit, never from the tested one, so the pull request that adds them can't pass on them. Before `verdict` can pass, the target branch must already hold:
 
 - a CODEOWNERS file (`.github/CODEOWNERS`, `CODEOWNERS` or `docs/CODEOWNERS`). Proctor asks GitHub for its errors at the base, and with none there it exits 4 (INT-11), saying so; `protected_owners` is checked against the base's file too;
-- each repository driver: its `program`, `sha256` and `operations` in the base's `proctor.yaml` and, for the reference workflow, its source under `proctor/drivers/`, which the workflow builds. A driver the base doesn't have isn't started, and every scenario that uses it is NOT_RUN `driver_not_in_base` (exit 2);
+- each repository driver: its `command`, `image` and `operations` in the base's `proctor.yaml`, and its folder under `proctor/drivers/`. A driver the base pins no image for, or doesn't have, isn't started, and every scenario that uses it is NOT_RUN `driver_image_not_in_base` (exit 2);
 - with `--base-environment`, as in the reference workflow, `environment` in the base's `proctor.yaml` and its scripts; without them the run exits 3 (ENV-07).
 
 The workflow file can come in the same pull request, but the report then says `trust.workflow_changed: true`, and the job summary that the result isn't authoritative until that change is approved.
@@ -142,7 +141,7 @@ The verdict still takes the report's `result` as the run's: with every cli comma
 
 A workflow needs the base to compare with, and in authoritative mode the pull request head, from the event that started it. Proctor reads them itself from `GITHUB_EVENT_NAME`, `GITHUB_EVENT_PATH` and `GITHUB_SHA`, so the workflow needs no script of its own:
 
-- `proctor ci base` prints the base, for steps before the run that need it, such as building repository drivers or taking the environment from the base;
+- `proctor ci base` prints the base, for steps before the run that need it, such as taking files from the base;
 - `proctor run --authoritative --github-event` and `proctor diff --github-event` take the commits from the event instead of `--pr-head` or `--base`, and the change kind from the pull request's `proctor:` label ([Change kind](#change-kind)) instead of `--change-kind`, which they refuse beside it (exit 3, MODE-07).
 
 | Event | Base | Checked |
@@ -187,7 +186,7 @@ with `NEEDS: ${{ toJSON(needs) }}` in the step's `env`. It accepts the report (e
 proctor run --authoritative --rehearse --binding /tmp/binding.yaml --base main --report /tmp/report.json
 ```
 
-It takes the flags the workflow passes, `--env-file`, `--base-environment`, `--environment-var`, `--driver-programs` and `--earlier-reports` included, runs every check above and then the scenarios, and skips only what GitHub alone can answer: the job's OIDC identity (MODE-03), with it whether the workflow changed (MODE-04), and GitHub's CODEOWNERS check (INT-11). OD-16 still reads the base's CODEOWNERS file. A rehearsal is never authoritative:
+It takes the flags the workflow passes, `--env-file`, `--base-environment`, `--environment-var` and `--earlier-reports` included, runs every check above and then the scenarios, and skips only what GitHub alone can answer: the job's OIDC identity (MODE-03), with it whether the workflow changed (MODE-04), and GitHub's CODEOWNERS check (INT-11). OD-16 still reads the base's CODEOWNERS file. A rehearsal is never authoritative:
 
 - its header and `RESULT` line say `rehearsal, non-authoritative`, and it lists each skipped check as `SKIPPED`;
 - its report has `mode: rehearsal`, `trust.reason`, the skipped checks in `trust.skipped`, and `skipped` for `trust.workflow_identity` and `trust.workflow_changed`, so a verdict that accepts only `mode: authoritative` with a verified identity, as the reference ones do, refuses it, and `--earlier-reports` ignores it;

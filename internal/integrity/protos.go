@@ -17,7 +17,7 @@ const (
 func (r *Report) loadProtoFiles(src Source, c *model.Config) {
 	for _, name := range sortedKeys(c.Drivers) {
 		d := c.Drivers[name]
-		if d.Program != "" || d.Official != model.OfficialGRPC {
+		if d.Repository() || d.Official != model.OfficialGRPC {
 			continue
 		}
 		refuse := func(format string, args ...any) {

@@ -10,7 +10,6 @@ import (
 	"io"
 	"maps"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -31,11 +30,11 @@ type authOptions struct {
 	c                             common
 	binding, commit, base, prHead string
 	report, received, repoDir     string
-	programs                      string
-	upgradePrograms               string
-	driverRoots                   map[string]string
+	driverFolders                 map[string]string
+	baseDrivers                   *baseDrivers
 	withheld                      map[string]string
 	callTimeout, readyTimeout     time.Duration
+	startTimeout                  time.Duration
 	progress                      func(runner.Progress)
 	kind, kindSource              string
 	kindGiven, kindSourceGiven    bool
@@ -72,9 +71,8 @@ var digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 const protectedPathKey = "protected_paths:"
 
 const (
-	fromBaseNote  = "the tested commit changes this repository driver, but this run used the base commit's program, pins and operations; the change takes effect once merged"
-	upgradeNote   = "the tested commit changes only this repository driver's protocol module, to this proctor's release, so this run used the tested commit's build of the base commit's unchanged code"
-	notInBaseNote = "the base commit has no such repository driver, so it wasn't started and every scenario that uses it is NOT_RUN (" + runner.ReasonDriverNotInBase + "); it takes effect once merged"
+	fromBaseNote       = "the tested commit changes this repository driver, but this run used the base commit's folder, command, image and operations; the change takes effect once merged"
+	imageNotInBaseNote = "the base commit pins no image for this repository driver, so it wasn't started and every scenario that uses it is NOT_RUN (" + runner.ReasonDriverImageNotInBase + "); it takes effect once merged"
 )
 
 type authReport struct {
@@ -113,17 +111,16 @@ type authTrust struct {
 	WorkflowIdentity any      `json:"workflow_identity"`
 	Environment      string   `json:"environment,omitempty"`
 
-	WorkflowChanged                  any      `json:"workflow_changed"`
-	CodeownersErrors                 []string `json:"codeowners_errors"`
-	UnownedProtectedPaths            []string `json:"unowned_protected_paths"`
-	ProtectedDiffersFromPRHead       *bool    `json:"protected_differs_from_pr_head"`
-	ApprovalRequired                 bool     `json:"approval_required"`
-	RepositoryDriversFromBase        []string `json:"repository_drivers_from_base"`
-	RepositoryDriversNotInBase       []string `json:"repository_drivers_not_in_base"`
-	RepositoryDriversProtocolUpgrade []string `json:"repository_drivers_protocol_upgrade"`
-	CLICommands                      string   `json:"cli_commands"`
-	CLIFilesChanged                  []string `json:"cli_files_changed"`
-	ApprovedHead                     *string  `json:"approved_head"`
+	WorkflowChanged                 any      `json:"workflow_changed"`
+	CodeownersErrors                []string `json:"codeowners_errors"`
+	UnownedProtectedPaths           []string `json:"unowned_protected_paths"`
+	ProtectedDiffersFromPRHead      *bool    `json:"protected_differs_from_pr_head"`
+	ApprovalRequired                bool     `json:"approval_required"`
+	RepositoryDriversFromBase       []string `json:"repository_drivers_from_base"`
+	RepositoryDriversImageNotInBase []string `json:"repository_drivers_image_not_in_base"`
+	CLICommands                     string   `json:"cli_commands"`
+	CLIFilesChanged                 []string `json:"cli_files_changed"`
+	ApprovedHead                    *string  `json:"approved_head"`
 }
 
 type authProvenance struct {
@@ -165,9 +162,6 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		return refusalReport(o.report, mode, o.c.json, exitInvalid, err.Error(), stdout, stderr)
 	}
 	o.repoDir = repo.Dir()
-	if o.programs == "" {
-		o.programs = o.repoDir
-	}
 	ar := newAuthReport(mode)
 	violate := func(rule, format string, args ...any) {
 		ar.Violations = append(ar.Violations, rule+": "+fmt.Sprintf(format, args...))
@@ -207,14 +201,6 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 			invalid("%v", err)
 		} else {
 			o.lookup = lookup
-		}
-	}
-	if fi, err := os.Stat(o.programs); err != nil || !fi.IsDir() {
-		invalid("--driver-programs %s isn't a folder", o.programs)
-	}
-	if o.upgradePrograms != "" {
-		if fi, err := os.Stat(o.upgradePrograms); err != nil || !fi.IsDir() {
-			invalid("--upgrade-programs %s isn't a folder", o.upgradePrograms)
 		}
 	}
 	if o.earlierGiven && o.earlier == "" {
@@ -297,8 +283,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	}
 
 	if rep != nil && rep.Config != nil {
-		o.driverRoots = map[string]string{}
-		o.withheld = driversFromBase(repo, base, tested, rep, ar, o.c.config, o.upgradePrograms, o.driverRoots, violate)
+		o.withheld, o.baseDrivers = driversFromBase(repo, base, tested, rep, ar, o.c.config, violate)
 	}
 
 	var b *model.Binding
@@ -407,10 +392,6 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	if base != "" && rep != nil && rep.Config != nil {
 		ar.Trust.UnownedProtectedPaths = unowned(repo, base, tested, rep)
 	}
-	if rep != nil && rep.Config != nil {
-		ar.Violations = append(ar.Violations, runner.ResolveDrivers(rep.Config, runner.Options{Authoritative: true, RepoDir: o.programs, DriverRoots: o.driverRoots, Withheld: o.withheld})...)
-	}
-
 	code := exitOK
 	switch {
 	case len(ar.Violations) > 0:
@@ -481,20 +462,47 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	return code
 }
 
-func driversFromBase(repo *gitrepo.Repo, base, tested string, rep *integrity.Report, ar *authReport, config, upgradeDir string, roots map[string]string, violate func(rule, format string, args ...any)) map[string]string {
+type baseDrivers struct {
+	repo   *gitrepo.Repo
+	commit string
+	root   string
+	files  []gitrepo.Entry
+	names  []string
+}
+
+func (bd *baseDrivers) folders(dir string, sizes map[string]int64, ar *authReport) (map[string]string, bool) {
+	out := map[string]string{}
+	ok := true
+	for _, name := range bd.names {
+		folder := model.DriverFolder(bd.root, name)
+		var total int64
+		for p, n := range sizes {
+			if strings.HasPrefix(p, folder+"/") {
+				total += n
+			}
+		}
+		if total > integrity.MaxDriverFolder {
+			ar.Violations = append(ar.Violations, fmt.Sprintf("INT-21: driver %q: %s at the base commit holds more than 256 MiB, the most Proctor runs from a driver's folder", name, folder))
+			ok = false
+		}
+		out[name] = filepath.Join(dir, filepath.FromSlash(folder))
+	}
+	return out, ok
+}
+
+func driversFromBase(repo *gitrepo.Repo, base, tested string, rep *integrity.Report, ar *authReport, config string, violate func(rule, format string, args ...any)) (map[string]string, *baseDrivers) {
 	cfg := rep.Config
 	var names []string
 	for _, name := range sortedNames(cfg.Drivers) {
-		if cfg.Drivers[name].Program != "" {
+		if cfg.Drivers[name].Repository() {
 			names = append(names, name)
 		}
 	}
 	if len(names) == 0 {
-		return nil
+		return nil, nil
 	}
 	var baseCfg *model.Config
 	var baseTree, tree map[string]gitrepo.Entry
-	var baseEntries []gitrepo.Entry
 	if base != "" {
 		cs, err := integrity.NewCommitSource(repo, base)
 		if err == nil {
@@ -508,159 +516,44 @@ func driversFromBase(repo *gitrepo.Repo, base, tested string, rep *integrity.Rep
 			violate("INT-08", "reading the repository drivers of the base commit: %v", err)
 			baseCfg = nil
 		}
-		for _, e := range baseTree {
-			baseEntries = append(baseEntries, e)
-		}
 	}
 	eff := *cfg
 	eff.Drivers = maps.Clone(cfg.Drivers)
 	withheld := map[string]string{}
+	bd := &baseDrivers{repo: repo, commit: base, root: rep.ProtectedRoot}
 	for _, name := range names {
 		d := cfg.Drivers[name]
 		var was model.DriverConfig
 		if baseCfg != nil {
 			was = baseCfg.Drivers[name]
 		}
-		if was.Program == "" {
+		if !was.Repository() || was.Image == "" {
 			delete(eff.Drivers, name)
-			withheld[name] = runner.ReasonDriverNotInBase
-			ar.Trust.RepositoryDriversNotInBase = append(ar.Trust.RepositoryDriversNotInBase, name)
+			withheld[name] = runner.ReasonDriverImageNotInBase
+			ar.Trust.RepositoryDriversImageNotInBase = append(ar.Trust.RepositoryDriversImageNotInBase, name)
 			continue
 		}
-		if what, found := integrity.TrackedProgram(was.Program, baseEntries, "the base commit"); found {
-			violate("INT-21", "%s: driver %q: %s; build it in the job from the reviewed source instead", was.Program, name, what)
+		folder := model.DriverFolder(rep.ProtectedRoot, name)
+		for _, msg := range integrity.DriverTreeProblems(baseTree, folder, "the base commit") {
+			violate("INT-21", "%s: driver %q: %s", config, name, msg)
 		}
-		if was.Program != d.Program || !maps.Equal(was.SHA256, d.SHA256) || !maps.Equal(was.Operations, d.Operations) ||
-			folderChanged(baseTree, tree, driverSource(was.Program)) || folderChanged(baseTree, tree, driverSource(d.Program)) {
-			if upgradeDir != "" && protocolUpgradeOnly(repo, baseTree, tree, was, d) {
-				if what, found := integrity.TrackedProgram(d.Program, treeEntries(tree), "the tested commit"); found {
-					violate("INT-21", "%s: driver %q: %s; build it in the job from the reviewed source instead", d.Program, name, what)
-				}
-				roots[name] = upgradeDir
-				ar.Trust.RepositoryDriversProtocolUpgrade = append(ar.Trust.RepositoryDriversProtocolUpgrade, name)
-				eff.Drivers[name] = d
-				continue
-			}
+		if !slices.Equal(was.Command, d.Command) || was.Image != d.Image || !maps.Equal(was.Operations, d.Operations) || folderChanged(baseTree, tree, folder+"/") {
 			ar.Trust.RepositoryDriversFromBase = append(ar.Trust.RepositoryDriversFromBase, name)
 		}
-		d.Program, d.SHA256, d.Operations = was.Program, was.SHA256, was.Operations
+		d.Command, d.Image, d.Operations = was.Command, was.Image, was.Operations
 		eff.Drivers[name] = d
+		if was.Command == nil {
+			continue
+		}
+		bd.names = append(bd.names, name)
+		for _, p := range sortedNames(baseTree) {
+			if e := baseTree[p]; strings.HasPrefix(p, folder+"/") && e.Regular() {
+				bd.files = append(bd.files, e)
+			}
+		}
 	}
 	rep.Config = &eff
-	return withheld
-}
-
-var (
-	releaseVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
-	protocolLine   = regexp.MustCompile(`^(require\s+)?github\.com/bezmoradi/proctor/protocol\s+(v\S+)(\s+//.*)?$`)
-)
-
-func treeEntries(t map[string]gitrepo.Entry) []gitrepo.Entry {
-	out := make([]gitrepo.Entry, 0, len(t))
-	for _, e := range t {
-		out = append(out, e)
-	}
-	return out
-}
-
-func protocolUpgradeOnly(repo *gitrepo.Repo, base, head map[string]gitrepo.Entry, was, d model.DriverConfig) bool {
-	prefix := driverSource(d.Program)
-	if prefix == "" || was.Program != d.Program || !maps.Equal(was.Operations, d.Operations) || !releaseVersion.MatchString(runner.CoreVersion) {
-		return false
-	}
-	mod, sum := prefix+"go.mod", prefix+"go.sum"
-	for _, p := range changedPaths(base, head, prefix) {
-		if p != mod && p != sum {
-			return false
-		}
-	}
-	want := "v" + runner.CoreVersion
-	removed, added, ok := changedLines(repo, base[mod], head[mod])
-	if !ok || len(removed) != 1 || len(added) != 1 {
-		return false
-	}
-	if m := protocolLine.FindStringSubmatch(removed[0]); m == nil || m[2] == want {
-		return false
-	}
-	if m := protocolLine.FindStringSubmatch(added[0]); m == nil || m[2] != want {
-		return false
-	}
-	removed, added, ok = changedLines(repo, base[sum], head[sum])
-	if !ok {
-		return false
-	}
-	for _, l := range append(removed, added...) {
-		if !strings.HasPrefix(l, "github.com/bezmoradi/proctor/protocol ") {
-			return false
-		}
-	}
-	return true
-}
-
-func changedPaths(base, head map[string]gitrepo.Entry, prefix string) []string {
-	seen := map[string]bool{}
-	for p, e := range head {
-		if was, ok := base[p]; strings.HasPrefix(p, prefix) && (!ok || was.OID != e.OID || was.Mode != e.Mode) {
-			seen[p] = true
-		}
-	}
-	for p := range base {
-		if _, ok := head[p]; strings.HasPrefix(p, prefix) && !ok {
-			seen[p] = true
-		}
-	}
-	return slices.Sorted(maps.Keys(seen))
-}
-
-func changedLines(repo *gitrepo.Repo, a, b gitrepo.Entry) (removed, added []string, ok bool) {
-	if a.OID == b.OID {
-		return nil, nil, true
-	}
-	if a.OID == "" || b.OID == "" || a.Mode != "100644" || b.Mode != "100644" {
-		return nil, nil, false
-	}
-	x, err := repo.Blob(a.OID)
-	if err != nil {
-		return nil, nil, false
-	}
-	y, err := repo.Blob(b.OID)
-	if err != nil {
-		return nil, nil, false
-	}
-	count := map[string]int{}
-	for _, l := range modLines(x) {
-		count[l]++
-	}
-	for _, l := range modLines(y) {
-		count[l]--
-	}
-	for _, l := range slices.Sorted(maps.Keys(count)) {
-		for ; count[l] > 0; count[l]-- {
-			removed = append(removed, l)
-		}
-		for ; count[l] < 0; count[l]++ {
-			added = append(added, l)
-		}
-	}
-	return removed, added, true
-}
-
-func modLines(b []byte) []string {
-	var out []string
-	for _, l := range strings.Split(string(b), "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			out = append(out, l)
-		}
-	}
-	return out
-}
-
-func driverSource(program string) string {
-	dir := path.Dir(path.Dir(program))
-	if dir == "." {
-		return ""
-	}
-	return dir + "/"
+	return withheld, bd
 }
 
 func folderChanged(base, head map[string]gitrepo.Entry, prefix string) bool {
@@ -706,7 +599,7 @@ func newAuthReport(mode string) *authReport {
 	ar := &authReport{Mode: mode, Violations: []string{}, Errors: []string{}, Drivers: []runner.DriverInfo{}, Scenarios: []runner.ScenarioResult{},
 		EarlierAttempts: notCheckedEarlier("the run stopped before it read any earlier report")}
 	ar.Trust = authTrust{WorkflowIdentity: "unverified", WorkflowChanged: "unknown", CodeownersErrors: []string{}, UnownedProtectedPaths: []string{},
-		RepositoryDriversFromBase: []string{}, RepositoryDriversNotInBase: []string{}, RepositoryDriversProtocolUpgrade: []string{}, CLICommands: cliNotYet, CLIFilesChanged: []string{}}
+		RepositoryDriversFromBase: []string{}, RepositoryDriversImageNotInBase: []string{}, CLICommands: cliNotYet, CLIFilesChanged: []string{}}
 	ar.Provenance = authProvenance{ProctorVersion: Version, StartedAt: time.Now().UTC().Format(time.RFC3339Nano),
 		CIRunID: os.Getenv("GITHUB_RUN_ID"), CIRunAttempt: os.Getenv("GITHUB_RUN_ATTEMPT"), Repository: os.Getenv("GITHUB_REPOSITORY")}
 	if mode == rehearsalMode {
@@ -717,7 +610,29 @@ func newAuthReport(mode string) *authReport {
 }
 
 func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.Report, b *model.Binding) (int, *runner.Outcome) {
-	opt := runner.Options{CallTimeout: o.callTimeout, ReadyTimeout: o.readyTimeout, LookupEnv: o.lookup, Authoritative: true, Progress: o.progress, RepoDir: o.programs, DriverRoots: o.driverRoots, Withheld: o.withheld,
+	if bd := o.baseDrivers; bd != nil && len(bd.names) > 0 && o.driverFolders == nil {
+		dir, err := os.MkdirTemp("", "proctor-base-drivers-")
+		if err != nil {
+			ar.Errors = append(ar.Errors, "taking the repository drivers from the base commit: "+err.Error())
+			return exitError, nil
+		}
+		defer os.RemoveAll(dir)
+		sizes, err := exportEntries(bd.repo, bd.files, dir)
+		if err != nil {
+			ar.Errors = append(ar.Errors, "taking the repository drivers from the base commit: "+err.Error())
+			return exitError, nil
+		}
+		folders, ok := bd.folders(dir, sizes, ar)
+		if !ok {
+			return exitIntegrity, nil
+		}
+		o.driverFolders = folders
+	}
+	commit := ""
+	if o.baseDrivers != nil {
+		commit = o.baseDrivers.commit
+	}
+	opt := runner.Options{CallTimeout: o.callTimeout, ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, LookupEnv: o.lookup, Authoritative: true, Progress: o.progress, RepoDir: o.repoDir, DriverFolders: o.driverFolders, DriverCommit: commit, Withheld: o.withheld,
 		Checkout: o.repoDir, ProtectedRoot: rep.ProtectedRoot, Instance: o.instance, Scrub: o.scrub}
 	refused := func(se *runner.SetupError) int {
 		if se.ExitCode == exitIntegrity {
@@ -954,11 +869,8 @@ func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out 
 	for _, n := range ar.Trust.RepositoryDriversFromBase {
 		fmt.Fprintf(w, "FROM BASE          driver %s: %s\n", safe(n), fromBaseNote)
 	}
-	for _, n := range ar.Trust.RepositoryDriversProtocolUpgrade {
-		fmt.Fprintf(w, "PROTOCOL UPGRADE   driver %s: %s\n", safe(n), upgradeNote)
-	}
-	for _, n := range ar.Trust.RepositoryDriversNotInBase {
-		fmt.Fprintf(w, "NOT IN BASE        driver %s: %s\n", safe(n), notInBaseNote)
+	for _, n := range ar.Trust.RepositoryDriversImageNotInBase {
+		fmt.Fprintf(w, "NOT IN BASE        driver %s: %s\n", safe(n), imageNotInBaseNote)
 	}
 	for _, l := range cliGateLines(ar.Trust) {
 		fmt.Fprintf(w, "%-18s %s\n", l[0], safe(l[1]))
@@ -1077,16 +989,13 @@ func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config str
 	for _, n := range ar.Trust.RepositoryDriversFromBase {
 		fmt.Fprintf(w, "- driver %s: %s\n", code(n), md(fromBaseNote))
 	}
-	for _, n := range ar.Trust.RepositoryDriversProtocolUpgrade {
-		fmt.Fprintf(w, "- driver %s: %s\n", code(n), md(upgradeNote))
-	}
-	for _, n := range ar.Trust.RepositoryDriversNotInBase {
-		fmt.Fprintf(w, "- driver %s: %s\n", code(n), md(notInBaseNote))
+	for _, n := range ar.Trust.RepositoryDriversImageNotInBase {
+		fmt.Fprintf(w, "- driver %s: %s\n", code(n), md(imageNotInBaseNote))
 	}
 	for _, l := range cliGateLines(ar.Trust) {
 		fmt.Fprintf(w, "- %s: %s\n", strings.ToLower(l[0]), md(l[1]))
 	}
-	if len(ar.Trust.RepositoryDriversFromBase)+len(ar.Trust.RepositoryDriversNotInBase)+len(ar.Trust.RepositoryDriversProtocolUpgrade)+len(cliGateLines(ar.Trust)) > 0 {
+	if len(ar.Trust.RepositoryDriversFromBase)+len(ar.Trust.RepositoryDriversImageNotInBase)+len(cliGateLines(ar.Trust)) > 0 {
 		fmt.Fprintln(w)
 	}
 	if ar.Trust.WorkflowChanged == true {
@@ -1229,7 +1138,7 @@ func checkCLIWrappers(dir string, cfg *model.Config, b *model.Binding, invalid f
 	}
 	for _, name := range sortedNames(cfg.Drivers) {
 		d := cfg.Drivers[name]
-		if d.Program != "" || (d.Official != "cli" && d.Official != "desktop") {
+		if d.Repository() || (d.Official != "cli" && d.Official != "desktop") {
 			continue
 		}
 		list, _ := b.Drivers[name]["wrapper"].([]any)

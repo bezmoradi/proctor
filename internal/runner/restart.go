@@ -118,6 +118,7 @@ func (h *host) closeClient() {
 	if err := h.client.Close(); err != nil {
 		h.shutdown = append(h.shutdown, err.Error())
 	}
+	h.removeContainer()
 }
 
 func (r *Runner) stoppedDriver(sc model.Scenario) *host {

@@ -197,7 +197,7 @@ func grpcReadMethods(bs, hs map[string]scenarioVersion, bc, hc *model.Config) na
 			continue
 		}
 		for name, d := range c.Drivers {
-			if d.Official == model.OfficialGRPCStub && d.Program == "" {
+			if d.Official == model.OfficialGRPCStub && !d.Repository() {
 				stubs[name] = true
 			}
 		}

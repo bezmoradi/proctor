@@ -263,10 +263,22 @@ func writeShutdownProblems(w io.Writer, drivers []runner.DriverInfo) {
 }
 
 func programOf(d runner.DriverInfo) string {
-	if d.Program != "" {
-		return d.Program
+	switch {
+	case d.Image != "" && len(d.Command) > 0:
+		return "image " + shortImage(d.Image) + " command " + strings.Join(d.Command, " ")
+	case d.Image != "":
+		return "image " + shortImage(d.Image)
+	case len(d.Command) > 0:
+		return "command " + strings.Join(d.Command, " ")
 	}
 	return "proctor-driver-" + d.Official
+}
+
+func shortImage(ref string) string {
+	if i := strings.LastIndex(ref, "@sha256:"); i >= 0 && len(ref) > i+20 {
+		return ref[:i+20]
+	}
+	return ref
 }
 
 func writeRun(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode string) {

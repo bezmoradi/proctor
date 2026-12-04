@@ -1,0 +1,10 @@
+version: 2
+project: driver-python
+manifest: manifest.yaml
+drivers:
+  status:
+    command: [python3, driver.py]
+    image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+    operations: { get: observe }
+    policy:
+      paths: [/readyz]

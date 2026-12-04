@@ -134,18 +134,20 @@ func baseEnvPath(p, root string, extra []string) bool {
 	return false
 }
 
-func exportBase(repo *gitrepo.Repo, be *baseEnv, dir string) error {
-	for _, e := range be.files {
+func exportEntries(repo *gitrepo.Repo, files []gitrepo.Entry, dir string) (map[string]int64, error) {
+	sizes := map[string]int64{}
+	for _, e := range files {
 		data, err := repo.Blob(e.OID)
 		if err != nil {
-			return fmt.Errorf("%s: %v", e.Path, err)
+			return nil, fmt.Errorf("%s: %v", e.Path, err)
 		}
+		sizes[e.Path] = int64(len(data))
 		dest := filepath.Join(dir, filepath.FromSlash(e.Path))
 		if rel, err := filepath.Rel(dir, dest); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || path.Clean(e.Path) != e.Path {
-			return fmt.Errorf("%s isn't a clean path inside the repository", e.Path)
+			return nil, fmt.Errorf("%s isn't a clean path inside the repository", e.Path)
 		}
 		if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
-			return err
+			return nil, err
 		}
 		mode := os.FileMode(0o644)
 		if e.Mode == "100755" {
@@ -153,14 +155,14 @@ func exportBase(repo *gitrepo.Repo, be *baseEnv, dir string) error {
 		}
 		f, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL|noFollow, mode)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		_, werr := f.Write(data)
 		if err := errors.Join(werr, f.Close(), os.Chmod(dest, mode)); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return sizes, nil
 }
 
 func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.Report, be *baseEnv, repo *gitrepo.Repo,
@@ -181,8 +183,16 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 		return stopped(exitError, "taking the environment from the base commit: "+err.Error())
 	}
 	defer os.RemoveAll(dir)
-	if err := exportBase(repo, be, dir); err != nil {
+	sizes, err := exportEntries(repo, be.files, dir)
+	if err != nil {
 		return stopped(exitError, "taking the environment from the base commit: "+err.Error())
+	}
+	if bd := o.baseDrivers; bd != nil && len(bd.names) > 0 {
+		folders, ok := bd.folders(dir, sizes, ar)
+		if !ok {
+			return exitIntegrity, nil
+		}
+		o.driverFolders = folders
 	}
 	abs := func(p string) string {
 		if p == "" {

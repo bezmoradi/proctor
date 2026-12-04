@@ -247,7 +247,7 @@ scenarios:
 
 
   - id: DIF-003
-    name: proctor diff lists each loosened driver, policy, configuration, mutation, coverage, scrub, invariant and manifest setting as a weakening, and a removed pin, a changed operation and an added driver or destructive request with the driver changes
+    name: proctor diff lists each loosened driver, policy, configuration, mutation, coverage, scrub, invariant and manifest setting as a weakening, and a changed operation and an added driver or destructive request with the driver changes
     steps:
       - id: drivers
         do: cli.run
@@ -255,7 +255,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_json.protected_changes: 5
+            $.stdout_json.protected_changes: 6
             $.stdout_json.weakenings: 45
             $.stdout_json.diff.weakenings[0].kind: read_declared
             $.stdout_json.diff.weakenings[0].driver: api
@@ -269,9 +269,9 @@ scenarios:
             $.stdout_json.diff.weakenings[4].driver: shell
             $.stdout_json.diff.weakenings[5].kind: driver_origin_changed
             $.stdout_json.diff.weakenings[5].driver: swap
-            $.stdout_json.diff.weakenings[6].kind: driver_program_changed
+            $.stdout_json.diff.weakenings[6].kind: driver_source_changed
             $.stdout_json.diff.weakenings[6].driver: tool
-            $.stdout_json.diff.weakenings[7].kind: driver_program_changed
+            $.stdout_json.diff.weakenings[7].kind: driver_image_changed
             $.stdout_json.diff.weakenings[7].driver: tool
             $.stdout_json.diff.weakenings[8].kind: operation_now_observes
             $.stdout_json.diff.weakenings[8].driver: tool
@@ -285,24 +285,23 @@ scenarios:
             $.stdout_json.diff.weakenings[24].driver: web
             $.stdout_json.diff.weakenings[25].kind: identity_check_changed
             $.stdout_json.diff.weakenings[25].driver: web
-            $.stdout_json.diff.driver_changes[0]: { driver: tool, kind: driver_pin_removed, detail: "sha256 darwin/arm64 f1bb49e5b012d839990d575d807a53c6d3c4588d5d9d5452728b654eb5f7a9c5 was removed, so an authoritative run on darwin/arm64 refuses the driver" }
-            $.stdout_json.diff.driver_changes[1]: { driver: tool, kind: operations_changed, detail: operation tool.list was added as observe }
-            $.stdout_json.diff.driver_changes[2]: { driver: tool, kind: operations_changed, detail: operation tool.peek was observe and is now act }
-            $.stdout_json.diff.driver_changes[3].kind: destructive_declared
-            $.stdout_json.diff.driver_changes[3].driver: web
-            $.stdout_json.diff.driver_changes[4].kind: driver_added
-            $.stdout_json.diff.driver_changes[4].driver: extra
+            $.stdout_json.diff.driver_changes[0]: { driver: tool, kind: operations_changed, detail: operation tool.list was added as observe }
+            $.stdout_json.diff.driver_changes[1]: { driver: tool, kind: operations_changed, detail: operation tool.peek was observe and is now act }
+            $.stdout_json.diff.driver_changes[2].kind: destructive_declared
+            $.stdout_json.diff.driver_changes[2].driver: web
+            $.stdout_json.diff.driver_changes[3].kind: driver_added
+            $.stdout_json.diff.driver_changes[3].driver: extra
           contains:
             $.stdout_json.diff.weakenings[1].detail: POST /api/find now shows /api/items
             $.stdout_json.diff.weakenings[2].detail: docker scope gained team=core
             $.stdout_json.diff.weakenings[3].detail: docker scope lost tier=web
-            $.stdout_json.diff.weakenings[6].detail: sha256 linux/amd64 e1deb7432511a553936c60487a082207c1932333b67957d249dc615b190bc82e became 7bb16d70b25beacfd8a668df1d77a828797777fda7674c3e2964108902de8f2d
-            $.stdout_json.diff.weakenings[7].detail: sha256 linux/arm64 (none) became 9daca9467e4b0edc8c3f3243b2ef11aab741cac3561b81b80317b2dc861492ca
+            $.stdout_json.diff.weakenings[6].detail: proctor/drivers/tool/ changed (proctor/drivers/tool/tool.py)
+            $.stdout_json.diff.weakenings[7].detail: image python:3.13-slim@sha256:e1deb7432511a553936c60487a082207c1932333b67957d249dc615b190bc82e became python:3.13-slim@sha256:7bb16d70b25beacfd8a668df1d77a828797777fda7674c3e2964108902de8f2d
             $.stdout_json.diff.weakenings[8].detail: operation tool.write was act and is now observe
             $.stdout_json.diff.weakenings[9].detail: destructive lost POST /api/reset
             $.stdout_json.diff.weakenings[24].detail: "relations gained { act: { driver: web, target: \"/api/items\" }, shows: [{ driver: shell, target: \"items\" }] }"
-            $.stdout_json.diff.driver_changes[3].detail: destructive gained DELETE /api/items
-          length: { $.stdout_json.diff.weakenings: 45, $.stdout_json.diff.driver_changes: 5 }
+            $.stdout_json.diff.driver_changes[2].detail: destructive gained DELETE /api/items
+          length: { $.stdout_json.diff.weakenings: 45, $.stdout_json.diff.driver_changes: 4 }
       - id: configuration
         do: cli.run
         with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/config/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/config/head] }

@@ -30,6 +30,8 @@ type mutateOptions struct {
 	killedByOnly, scenarioProgress       bool
 	upTimeout, downTimeout               time.Duration
 	callTimeout, readyTimeout            time.Duration
+	startTimeout                         time.Duration
+	inImages                             bool
 	set                                  func(name string) bool
 }
 
@@ -57,6 +59,7 @@ func newMutateCmd(stdout, stderr io.Writer) *cobra.Command {
 	f.DurationVar(&o.downTimeout, "down-timeout", 10*time.Minute, "time limit for each run of the down script")
 	f.DurationVar(&o.callTimeout, "call-timeout", 10*time.Second, "time limit for each driver call of a step without its own timeout; at most time_limits.max_call, and when not given, 10s or max_call if that is shorter")
 	f.DurationVar(&o.readyTimeout, "ready-timeout", 30*time.Second, "how long to wait for every driver to report its target ready")
+	addDriverFlags(cmd, &o.inImages, &o.startTimeout)
 	f.BoolVar(&o.killedByOnly, "killed-by-only", false, "run each mutant that has killed_by against only those scenarios, so a scenario that kills a mutant it doesn't name goes unseen (no killed_elsewhere)")
 	f.BoolVar(&o.noProgress, "no-progress", false, "don't write a line to stderr as each copy finishes")
 	f.BoolVar(&o.scenarioProgress, "scenario-progress", false, "also write a line to stderr as each scenario of each copy finishes")
@@ -119,7 +122,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	src := integrity.WorkTreeSource{Root: repo.Dir()}
 	rep := integrity.Load(src, o.config)
 	rep.CheckUnlisted(workTreeFiles(repo.Dir()))
-	rep.CheckTrackedWorkTree(repo.Index)
+	rep.CheckDriverFolders(repo.Dir())
 	if rep.Config != nil && rep.Config.Mutation == nil {
 		return refuse(o.config + " has no mutation key, so there are no mutants to run; see MUT-01")
 	}
@@ -132,7 +135,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	}
 	dc := &driverCheck{}
 	if rep.Config != nil {
-		_, dc.drivers, dc.setup = describeSteps(ctx, rep, nil, runner.Options{RepoDir: repo.Dir(), CallTimeout: o.callTimeout})
+		_, dc.drivers, dc.setup = describeSteps(ctx, rep, nil, runner.Options{RepoDir: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, CallTimeout: o.callTimeout, StartTimeout: o.startTimeout, InImages: o.inImages})
 	}
 	code = rep.ExitCode()
 	if dc.setup != nil && dc.setup.ExitCode > code {
@@ -190,7 +193,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	if err := homeFolder(home, inst.Dir, kept); err != nil {
 		return refuse("instance folder: " + err.Error())
 	}
-	opt := runner.Options{CallTimeout: o.callTimeout, ReadyTimeout: o.readyTimeout, LookupEnv: os.LookupEnv, Progress: progress, RepoDir: repo.Dir(),
+	opt := runner.Options{CallTimeout: o.callTimeout, ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, LookupEnv: os.LookupEnv, Progress: progress, RepoDir: repo.Dir(),
 		ProtectedRoot: rep.ProtectedRoot, Instance: &inst}
 	abs := func(p string) string { return filepath.Join(repo.Dir(), filepath.FromSlash(p)) }
 	plan := mutate.Plan{

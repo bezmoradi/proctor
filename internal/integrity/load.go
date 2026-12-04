@@ -3,9 +3,13 @@ package integrity
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -23,11 +27,9 @@ var idPattern = model.ID
 
 var driverName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
-var programName = regexp.MustCompile(`^proctor-driver-[a-z][a-z0-9_-]*$`)
+var imageName = regexp.MustCompile(`^[a-z0-9][A-Za-z0-9._/:-]{0,254}$`)
 
-var platformKey = regexp.MustCompile(`^[a-z0-9]+/[a-z0-9]+$`)
-
-var sumHex = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var imageDigest = regexp.MustCompile(`^[a-z0-9][A-Za-z0-9._/:-]{0,254}@sha256:[0-9a-f]{64}$`)
 
 var headerName = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 
@@ -73,7 +75,7 @@ func LoadConfig(src Source, configPath string) *Report {
 	}
 	r.validateConfig(&cfg)
 	if cs, ok := src.(*CommitSource); ok {
-		r.checkTrackedPrograms(&cfg, cs)
+		r.checkDriverTree(&cfg, cs)
 	}
 	return r
 }
@@ -202,17 +204,17 @@ func (r *Report) validateConfig(c *model.Config) {
 			r.add(Invalid, "INT-12", p, "invalid driver name %q (a lower-case letter, then lower-case letters, digits or _)", name)
 		}
 		switch {
-		case d.Official != "" && d.Program != "":
-			r.add(Invalid, "INT-12", p, "driver %q has both official and program; give official for a driver that ships with Proctor, or program for one kept in the repository", name)
-		case d.Program != "":
-			r.validateProgram(c, name, d)
+		case d.Official != "" && d.Repository():
+			r.add(Invalid, "INT-12", p, "driver %q has both official and command or image; give official for a driver that ships with Proctor, or command and image for one whose source is in %s/", name, model.DriverFolder(r.ProtectedRoot, name))
+		case d.Repository():
+			r.validateRepository(name, d)
 		case d.Official == "":
-			r.add(Invalid, "INT-12", p, "driver %q must name its official driver (official: <name>)", name)
+			r.add(Invalid, "INT-12", p, "driver %q must name its official driver (official: <name>), or give command and image for a repository driver whose source is in %s/", name, model.DriverFolder(r.ProtectedRoot, name))
 		case !driverName.MatchString(d.Official):
 			r.add(Invalid, "INT-12", p, "driver %q: invalid official driver name %q (a lower-case letter, then lower-case letters, digits or _)", name, d.Official)
 		}
-		if d.Official != "" && d.Program == "" && (d.SHA256 != nil || d.Operations != nil) {
-			r.add(Invalid, "INT-12", p, "driver %q: sha256 and operations are only for a driver with program; an official driver's checksum is built into proctor", name)
+		if d.Official != "" && !d.Repository() && d.Operations != nil {
+			r.add(Invalid, "INT-12", p, "driver %q: operations is only for a repository driver; an official driver lists its own", name)
 		}
 		switch {
 		case name == "logs" || d.Official == "logs":
@@ -292,32 +294,34 @@ func (r *Report) validateConfig(c *model.Config) {
 	r.validateFixtures(c)
 }
 
-func (r *Report) validateProgram(c *model.Config, name string, d model.DriverConfig) {
+const MaxDriverFolder = 256 << 20
+
+func (r *Report) validateRepository(name string, d model.DriverConfig) {
 	p := r.ConfigPath
-	pathOK := false
-	switch err := checkRelPath(d.Program); {
-	case err != nil:
-		r.add(Invalid, "INT-12", p, "driver %q: program: %v; give the program's path from the repository root, such as proctor/drivers/%s/bin/proctor-driver-%s", name, err, name, name)
-	case strings.Contains(d.Program, "${"):
-		r.add(Invalid, "INT-12", p, "driver %q: program %q can't use ${...}; name the file as written", name, d.Program)
-	case !programName.MatchString(path.Base(d.Program)):
-		r.add(Invalid, "INT-12", p, "driver %q: program %q must be a file named proctor-driver-<name>, where <name> is a lower-case letter, then lower-case letters, digits, _ or -", name, d.Program)
+	folder := model.DriverFolder(r.ProtectedRoot, name)
+	if d.Command != nil && len(d.Command) == 0 {
+		r.add(Invalid, "INT-12", p, "driver %q: command is empty; list the program and its arguments, such as command: [python3, driver.py], run in %s/", name, folder)
+	}
+	for i, a := range d.Command {
+		switch {
+		case a == "" || strings.ContainsRune(a, 0):
+			r.add(Invalid, "INT-12", p, "driver %q: command[%d] is empty or holds a NUL byte", name, i)
+		case strings.Contains(a, "${"):
+			r.add(Invalid, "INT-12", p, "driver %q: command[%d] %q can't use ${...}; the command is run as written, with no shell", name, i, a)
+		case i == 0 && strings.Contains(a, "/") && checkRelPath(strings.TrimPrefix(a, "./")) != nil:
+			r.add(Invalid, "INT-12", p, "driver %q: command[0] %q must be a program on PATH, such as python3, or a clean path inside the driver's folder %s/, such as bin/proctor-driver-%s", name, a, folder, name)
+		}
+	}
+	switch {
+	case d.Image == "":
+	case imageDigest.MatchString(d.Image):
+	case imageName.MatchString(d.Image):
+		r.add(Invalid, "INT-12", p, "driver %q: image %q isn't pinned by digest; run proctor drivers pin %s, which resolves its tag and writes <name>:<tag>@sha256:<digest>", name, d.Image, name)
 	default:
-		pathOK = true
-	}
-	if len(d.SHA256) == 0 {
-		r.add(Invalid, "INT-12", p, "driver %q: sha256 must pin the program's checksum for at least one platform: list the platforms, such as sha256: { linux/amd64: \"\", darwin/arm64: \"\" }, and run proctor drivers pin %s to fill them in", name, name)
-	}
-	for _, k := range slices.Sorted(maps.Keys(d.SHA256)) {
-		if !platformKey.MatchString(k) {
-			r.add(Invalid, "INT-12", p, "driver %q: sha256 key %q isn't a platform <os>/<arch>, such as linux/amd64 or darwin/arm64", name, k)
-		}
-		if !sumHex.MatchString(d.SHA256[k]) {
-			r.add(Invalid, "INT-12", p, "driver %q: sha256 %s must be 64 lower-case hex digits, as shasum -a 256 prints them; proctor drivers pin %s writes it from a build of the driver's source", name, k, name)
-		}
+		r.add(Invalid, "INT-12", p, "driver %q: image %q must be an image pinned by digest, <name>[:<tag>]@sha256:<64 lower-case hex digits>, such as python:3.13-slim@sha256:...", name, d.Image)
 	}
 	if len(d.Operations) == 0 {
-		r.add(Invalid, "INT-12", p, "driver %q: operations must list every operation of the program, each act, observe or compute, such as operations: { read: observe }", name)
+		r.add(Invalid, "INT-12", p, "driver %q: operations must list every operation of the driver, each act, observe or compute, such as operations: { read: observe }", name)
 	}
 	for _, op := range slices.Sorted(maps.Keys(d.Operations)) {
 		if !driverName.MatchString(op) {
@@ -329,51 +333,93 @@ func (r *Report) validateProgram(c *model.Config, name string, d model.DriverCon
 			r.add(Invalid, "INT-12", p, "driver %q: operation %q is %q; a repository driver's operation is act, observe or compute", name, op, d.Operations[op])
 		}
 	}
-	if pathOK && !ProtectedFolder(path.Dir(d.Program), r.ProtectedRoot, c.ProtectedPaths) {
-		r.add(Violation, "INT-21", p, "driver %q: program %s is in %s, which isn't a protected folder, so its source could change without review; keep it under %s/, or list its folder in protected_paths with a trailing /", name, d.Program, path.Dir(d.Program), r.ProtectedRoot)
-	}
 }
 
-func (r *Report) checkTrackedPrograms(c *model.Config, cs *CommitSource) {
-	entries := make([]gitrepo.Entry, 0, len(cs.tree))
-	for _, e := range cs.tree {
-		entries = append(entries, e)
-	}
+func (r *Report) checkDriverTree(c *model.Config, cs *CommitSource) {
 	for _, name := range sortedKeys(c.Drivers) {
-		prog := c.Drivers[name].Program
-		if prog == "" || checkRelPath(prog) != nil {
+		if !c.Drivers[name].Repository() || !driverName.MatchString(name) {
 			continue
 		}
-		if what, found := TrackedProgram(prog, entries, "the commit"); found {
-			r.add(Violation, "INT-21", prog, "driver %q: %s; build it in the job from the reviewed source instead, so remove it with git rm --cached and ignore it", name, what)
+		for _, msg := range DriverTreeProblems(cs.tree, model.DriverFolder(r.ProtectedRoot, name), "the commit") {
+			r.add(Violation, "INT-21", r.ConfigPath, "driver %q: %s", name, msg)
 		}
 	}
 }
 
-func (r *Report) CheckTrackedWorkTree(index func() ([]gitrepo.Entry, error)) {
-	if r.Config == nil {
+func DriverTreeProblems(tree map[string]gitrepo.Entry, folder, where string) []string {
+	var out []string
+	for _, p := range sortedKeys(tree) {
+		e := tree[p]
+		if !strings.HasPrefix(p+"/", folder+"/") {
+			continue
+		}
+		if !e.Regular() {
+			out = append(out, fmt.Sprintf("%s has %s at %s (Git mode %s); a repository driver's folder holds only regular files and folders, since its files are what runs", where, kindOf(e), p, e.Mode))
+		}
+	}
+	return out
+}
+
+func (r *Report) CheckDriverFolders(repoDir string) {
+	if r.Config == nil || r.ProtectedRoot == "" {
 		return
 	}
-	var entries []gitrepo.Entry
-	var err error
-	read := false
 	for _, name := range sortedKeys(r.Config.Drivers) {
-		prog := r.Config.Drivers[name].Program
-		if prog == "" || checkRelPath(prog) != nil {
+		if !r.Config.Drivers[name].Repository() || !driverName.MatchString(name) {
 			continue
 		}
-		if !read {
-			entries, err = index()
-			read = true
-		}
-		if err != nil {
-			r.add(Violation, "INT-21", prog, "driver %q: cannot tell whether Git tracks the program, so it isn't started: %v", name, err)
-			continue
-		}
-		if what, found := TrackedProgram(prog, entries, "the index"); found {
-			r.add(Violation, "INT-21", prog, "driver %q: %s; build it from the reviewed source instead, so remove it with git rm --cached and ignore it", name, what)
+		folder := model.DriverFolder(r.ProtectedRoot, name)
+		if msg := folderProblem(filepath.Join(repoDir, filepath.FromSlash(folder)), folder); msg != "" {
+			r.add(Violation, "INT-21", folder, "driver %q: %s", name, msg)
 		}
 	}
+}
+
+func folderProblem(abs, rel string) string {
+	fi, err := os.Lstat(abs)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return ""
+	case err != nil:
+		return fmt.Sprintf("cannot read %s: %v", rel, err)
+	case !fi.IsDir():
+		return fmt.Sprintf("%s isn't a folder; a repository driver's folder holds only regular files and folders", rel)
+	}
+	var total int64
+	var problem string
+	err = filepath.WalkDir(abs, func(p string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		sub := rel
+		if p != abs {
+			sub = rel + "/" + filepath.ToSlash(strings.TrimPrefix(p, abs+string(filepath.Separator)))
+		}
+		switch {
+		case e.Type()&fs.ModeSymlink != 0:
+			problem = fmt.Sprintf("%s is a symbolic link; a repository driver's folder holds only regular files and folders, since its files are what runs", sub)
+			return fs.SkipAll
+		case e.IsDir():
+			return nil
+		case !e.Type().IsRegular():
+			problem = fmt.Sprintf("%s isn't a regular file; a repository driver's folder holds only regular files and folders", sub)
+			return fs.SkipAll
+		}
+		info, err := e.Info()
+		if err != nil {
+			return err
+		}
+		total += info.Size()
+		if total > MaxDriverFolder {
+			problem = fmt.Sprintf("%s holds more than 256 MiB, the most Proctor runs from a driver's folder", rel)
+			return fs.SkipAll
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Sprintf("cannot read %s: %v", rel, err)
+	}
+	return problem
 }
 
 func (r *Report) DriverPathFindings() bool {

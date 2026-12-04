@@ -230,16 +230,24 @@ func (a *AppLogs) MessageKey() string {
 
 type DriverConfig struct {
 	Official   string            `yaml:"official"`
-	Program    string            `yaml:"program"`
-	SHA256     map[string]string `yaml:"sha256"`
+	Command    []string          `yaml:"command"`
+	Image      string            `yaml:"image"`
 	Operations map[string]string `yaml:"operations"`
 	Policy     any               `yaml:"policy"`
 	PolicyFrom string            `yaml:"policy_from"`
 }
 
+func (d DriverConfig) Repository() bool {
+	return d.Command != nil || d.Image != ""
+}
+
+func DriverFolder(root, name string) string {
+	return root + "/drivers/" + name
+}
+
 func (d DriverConfig) Label() string {
-	if d.Program != "" {
-		return "program " + d.Program
+	if d.Repository() {
+		return "a repository driver"
 	}
 	if d.Official == "" {
 		return "official none"
@@ -261,10 +269,12 @@ func (c *Config) PolicyOf(name string) (any, error) {
 		return nil, fmt.Errorf("driver %q: policy_from names the driver itself", name)
 	case !ok:
 		return nil, fmt.Errorf("driver %q: policy_from names %q, which isn't a driver in proctor.yaml", name, d.PolicyFrom)
-	case src.Program == "" && d.Program == "" && src.Official != d.Official:
+	case !src.Repository() && !d.Repository() && src.Official != d.Official:
 		return nil, fmt.Errorf("driver %q: policy_from names %q, whose official driver is %q, not %q; only drivers of the same official program can share a policy", name, d.PolicyFrom, src.Official, d.Official)
-	case src.Program != d.Program || src.Official != d.Official:
-		return nil, fmt.Errorf("driver %q: policy_from names %q, which runs %s, not %s; only drivers of the same official program or the same program can share a policy", name, d.PolicyFrom, src.Label(), d.Label())
+	case src.Repository() || d.Repository():
+		return nil, fmt.Errorf("driver %q: policy_from names %q, but a repository driver runs its own folder's code, so it can't share a policy; give each its own policy", name, d.PolicyFrom)
+	case src.Official != d.Official:
+		return nil, fmt.Errorf("driver %q: policy_from names %q, which runs %s, not %s; only drivers of the same official program can share a policy", name, d.PolicyFrom, src.Label(), d.Label())
 	case src.PolicyFrom != "":
 		return nil, fmt.Errorf("driver %q: policy_from names %q, which takes its own policy from %q; name the driver that holds the policy", name, d.PolicyFrom, src.PolicyFrom)
 	case d.Policy != nil:

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -21,9 +22,11 @@ import (
 
 type validateOptions struct {
 	common
-	commit  string
-	binding string
-	envFile string
+	commit       string
+	binding      string
+	envFile      string
+	inImages     bool
+	startTimeout time.Duration
 }
 
 func newValidateCmd(stdout, stderr io.Writer) *cobra.Command {
@@ -43,6 +46,7 @@ func newValidateCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd.Flags().StringVar(&o.commit, "commit", "", "read files from this commit instead of the working tree")
 	cmd.Flags().StringVar(&o.binding, "binding", "", "also start the drivers with this binding, as run does before it sends anything, without contacting the application; ready checks and proofs, such as a read-only database role's (DB-04), run only at run")
 	cmd.Flags().StringVar(&o.envFile, "env-file", "", "with --binding: a file of NAME=value lines where every variable the binding names is looked up before Proctor's own environment, as run --env-file reads it")
+	addDriverFlags(cmd, &o.inImages, &o.startTimeout)
 	return cmd
 }
 
@@ -88,7 +92,7 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 		r.CheckUnlisted(folderFiles(repoDir, r.ProtectedRoot))
 	}
 	if inGit {
-		r.CheckTrackedWorkTree(repo.Index)
+		r.CheckDriverFolders(repo.Dir())
 	}
 	if r.Config != nil && r.Config.Mutation != nil {
 		if inGit {
@@ -104,7 +108,7 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 	if r.Config != nil {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 		defer stop()
-		opt := runner.Options{RepoDir: repoDir}
+		opt := runner.Options{RepoDir: repoDir, ProtectedRoot: r.ProtectedRoot, InImages: o.inImages, StartTimeout: o.startTimeout}
 		var b *model.Binding
 		var bound *runner.SetupError
 		if o.binding != "" {

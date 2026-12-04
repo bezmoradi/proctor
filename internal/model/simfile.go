@@ -44,7 +44,7 @@ func (c *Config) SimFile(driver string) (SimFile, bool) {
 
 func SimFileName(c *Config, driver string) (string, bool) {
 	d, ok := c.Drivers[driver]
-	if !ok || d.Program != "" {
+	if !ok || d.Repository() {
 		return "", false
 	}
 	key := SimFileKey(d.Official)
@@ -69,7 +69,7 @@ func SimFileName(c *Config, driver string) (string, bool) {
 
 func SimTargetAllowed(c *Config, driver string) bool {
 	d, ok := c.Drivers[driver]
-	if !ok || d.Program != "" || !appFacing[d.Official] {
+	if !ok || d.Repository() || !appFacing[d.Official] {
 		return false
 	}
 	pol, err := c.PolicyOf(driver)

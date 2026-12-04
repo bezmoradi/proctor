@@ -11,22 +11,22 @@ drivers:
           args: [-c, "echo ok"]
           kind: observe
           targets: [checks]
-  outside:
-    program: nowhere/proctor-driver-outside
-    sha256: { linux/amd64: 0000000000000000000000000000000000000000000000000000000000000000 }
+  unpinned:
+    command: [python3, driver.py]
+    image: python:3.13-slim
     operations: { read: observe }
   both:
     official: cli
-    program: proctor/environments/selfcheck/validation-drivers/drivers/proctor-driver-both
+    command: [bin/proctor-driver-both]
   neither:
     policy: {}
-  badname:
-    program: proctor/environments/selfcheck/validation-drivers/drivers/driver-badname
-    sha256: { linux/amd64: 0000000000000000000000000000000000000000000000000000000000000000 }
+  badcommand:
+    command: [../escape/driver.sh]
+    image: python:3.13-slim@sha256:0000000000000000000000000000000000000000000000000000000000000000
     operations: { read: observe }
-  pinned:
+  listed:
     official: cli
-    sha256: { linux/amd64: 0000000000000000000000000000000000000000000000000000000000000000 }
+    operations: { read: observe }
   logs:
     official: logs
   itself:

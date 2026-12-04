@@ -40,10 +40,15 @@ type Client struct {
 }
 
 func Start(ctx context.Context, path string, args []string, env []string) (*Client, error) {
+	return StartIn(ctx, "", path, args, env)
+}
+
+func StartIn(ctx context.Context, dir, path string, args []string, env []string) (*Client, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	cmd := exec.Command(path, args...)
+	cmd.Dir = dir
 	cmd.Env = append([]string{}, env...)
 	cmd.WaitDelay = closeGrace
 	ownGroup(cmd)

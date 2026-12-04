@@ -14,10 +14,8 @@ drivers:
     policy:
       scope: [{ label: app, value: diffmut }, { label: tier, value: web }]
   tool:
-    program: proctor/drivers/tool/bin/proctor-driver-tool
-    sha256:
-      linux/amd64: e1deb7432511a553936c60487a082207c1932333b67957d249dc615b190bc82e
-      darwin/arm64: f1bb49e5b012d839990d575d807a53c6d3c4588d5d9d5452728b654eb5f7a9c5
+    command: [python3, tool.py]
+    image: python:3.13-slim@sha256:e1deb7432511a553936c60487a082207c1932333b67957d249dc615b190bc82e
     operations: { write: act, read: observe, peek: observe }
   swap: { official: http }
   shell:

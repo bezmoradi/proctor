@@ -42,7 +42,7 @@ func collectAppRequests(bs, hs map[string]scenarioVersion, bc, hc *model.Config)
 			continue
 		}
 		for name, d := range c.Drivers {
-			if d.Program == "" && model.AppFacing(d.Official) {
+			if !d.Repository() && model.AppFacing(d.Official) {
 				official[name] = d.Official
 			}
 		}

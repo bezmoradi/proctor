@@ -45,7 +45,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `cleanup` | Cleanup steps (EXE-14) | Yes: `cleanup` |
 | `cleanup.eventually` | `eventually` on a cleanup step | Yes: `eventually` in `cleanup` |
 | `cleanup.expect_one_of` | `expect_one_of` on a cleanup step | Yes: `expect_one_of` |
-| `cleanup.guard_handle_closes` | A table row whose handle didn't close counts as a row that didn't pass, so a guard in it doesn't prove a fixed target for a later row's cleanup or the teardown ([Handles](../guides/repository-drivers.md#handles)) | No |
+| `cleanup.guard_handle_closes` | A table row whose handle didn't close counts as a row that didn't pass, so a guard in it doesn't prove a fixed target for a later row's cleanup or the teardown ([Handles](driver-protocol.md#handles)) | No |
 | `cleanup.guard_results` | A destructive cleanup act on a fixed target that EXE-09 accepts through a guard is sent after a failure when one of its guards passed and none failed, and its `cleanup_unguarded` message names them | No |
 | `cleanup.retry` | `retry` on a cleanup act | Yes: `retry` |
 | `cleanup.unless_passed` | `unless_passed` on a cleanup step | Yes: `unless_passed` |
@@ -82,8 +82,10 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `diff.cleanup_outcomes` | `proctor diff` lists `cleanup_outcome_added` | No |
 | `diff.condition_weakened` | `proctor diff` lists `condition_weakened` for a `dynamodb.update` or `dynamodb.delete` step whose `condition` was removed or loosened | No |
 | `diff.consistency_weakened` | `proctor diff` lists `consistency_weakened` for a cassandra connection whose `consistency` became weaker, and `consistency_raised` with the driver changes for one that became stronger | No |
-| `diff.driver_program_changed` | `proctor diff` lists `driver_program_changed` | No |
+| `diff.driver_command_changed` | `proctor diff` lists `driver_command_changed` for a repository driver's changed `command` | No |
+| `diff.driver_image_changed` | `proctor diff` lists `driver_image_changed` for a repository driver's changed `image`, and `driver_image_removed` with the driver changes for one removed | No |
 | `diff.driver_scope_widened` | `proctor diff` lists `driver_scope_widened` for a table, collection, key or channel pattern, topic, consumer group, exchange, queue or alias added to what an official database or message driver may reach, and `driver_scope_narrowed` with the driver changes for one removed | No |
+| `diff.driver_source_changed` | `proctor diff` lists `driver_source_changed` for a changed file in a repository driver's folder, `drivers/<name>/` beside `proctor.yaml` | No |
 | `diff.driver_timeout_longer` | `proctor diff` lists `driver_timeout_longer` for a longer cli command or lambda function, cassandra, mongodb, mysql or postgres connection, or sqlite database `timeout` | No |
 | `diff.environment` | `proctor diff` lists `environment_changed` and `environment_script_changed` | No |
 | `diff.expect_logs_narrowed` | `proctor diff` doesn't list an `expect_logs` mapping that holds every key of an earlier one, with equal values, as `log_error_allowed` | No |
@@ -115,21 +117,22 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `diff.working_tree` | `proctor diff --base REV --working-tree` compares the merge base of `REV` and `HEAD` with the working tree, uncommitted and untracked files included ([Comparing with the working tree](diff.md#comparing-with-the-working-tree)) | No: a flag |
 | `docker` | The docker driver | Yes: `official: docker` |
 | `docker.volume_socket` | The docker driver reads a Docker socket reached through a bind or a local bind volume as `docker_socket` | No |
-| `drivers.args_object` | A step without `with` sends a driver `{}`, not `null`, when its operation's `args_schema` refuses `null` and accepts an object ([Repository drivers](../guides/repository-drivers.md#what-a-driver-gets)) | No |
+| `drivers.args_object` | A step without `with` sends a driver `{}`, not `null`, when its operation's `args_schema` refuses `null` and accepts an object ([Repository drivers](driver-protocol.md#what-a-driver-gets)) | No |
+| `drivers.command` | Repository drivers run by `command` from their folder `drivers/<name>/` beside `proctor.yaml` ([Repository drivers](../guides/repository-drivers.md)) | Yes: `command` |
 | `drivers.compute` | An operation of kind `compute`, which only calculates a value from its arguments and the clock: its steps need no expectation, may stand in setup, and are never an act's state check ([Compute](../concepts.md#acts-observations-and-state-checks)); a repository driver's `operations` may name it | Yes: `compute` in a repository driver's `operations` |
 | `drivers.crash_stderr` | A driver that stops or breaks the protocol before it answers has one line of its stderr, such as a `panic:` line, scrubbed and cut at 240 bytes, at the end of the message ([Step timeouts](../guides/specifications.md#step-timeouts)) | No |
+| `drivers.image` | A repository driver's `image`, pinned by digest: the runtime its `command` runs in, or the whole driver without `command`; an authoritative run starts the driver only in the base commit's image, with the base commit's folder mounted ([Repository drivers](../guides/repository-drivers.md)) | Yes: `image` |
+| `drivers.image_pin` | The `proctor drivers pin` command, which resolves each image's tag to its digest, checks that the driver starts in it, and writes the digest ([Pinning](../guides/repository-drivers.md#pinning)) | No: a command |
+| `drivers.in_images` | `--drivers-in-images` on `run`, `validate`, `mutate` and `approve` runs each repository driver's command in its image, as an authoritative run does | No: a flag |
 | `drivers.open_on_as` | A call's `open` is true for every step that names `as` on an operation that opens a handle, not only a `handle_optional` one | No |
-| `drivers.pin` | The `proctor drivers pin` command, with `--check` ([Pinning](../guides/repository-drivers.md#pinning)) | No: a command |
-| `drivers.process_group` | A driver's child processes are stopped with it | No |
-| `drivers.protocol_upgrade` | An authoritative run with `--upgrade-programs` runs the tested commit's build of a repository driver whose source changes only the protocol module's version, to this release's, so the pull request that upgrades Proctor across a protocol version can pass ([Protocol versions](../guides/repository-drivers.md#protocol-versions)) | No |
-| `drivers.protocol_version` | A driver built for another protocol version than this build's is refused when it starts, before any step, with a message naming both versions and how to rebuild it (INT-24, [Protocol versions](../guides/repository-drivers.md#protocol-versions)) | No |
-| `drivers.repository` | Repository drivers, `program` instead of `official` | Yes: `program` |
-| `drivers.repository_from_base` | Authoritative mode runs repository drivers from the base commit | No |
-| `drivers.repository_tracked_worktree` | A repository driver's program that Git tracks is refused in the working tree too (INT-21) | No |
+| `drivers.process_group` | A driver's child processes are stopped with it, and a driver in a container has its container removed | No |
+| `drivers.protocol_version` | A driver that speaks another protocol version than this build's is refused when it starts, before any step, with a message naming both versions and how to update it (INT-24, [Versions](driver-protocol.md#versions)) | No |
+| `drivers.repository_from_base` | Authoritative mode runs repository drivers from the base commit: its folder, `command`, `image` and `operations` | No |
 | `drivers.restart` | A driver stopped after it overran its deadline or crashed is started again before the next scenario | No |
 | `drivers.restart_at_close` | A driver that stopped while Proctor closed a handle after the scenario's steps is named at the close, as `<scenario>/close <handle>`, in `restarts[].after` and the terminal, not at the scenario's last step, and the handle's close message says whether it was started again ([Step timeouts](../guides/specifications.md#step-timeouts)) | No |
 | `drivers.schema_lengths` | A driver's schemas may use `minLength`, `maxLength`, `minItems` and `maxItems` | No |
 | `drivers.secret_args` | An operation lists the arguments that take a secret in `secret_args`, and `${secret.<name>}` anywhere else in `with` is refused for every driver (AUTH-07) ([Where a secret may stand](specifications.md#where-a-secret-may-stand)) | No: a driver's `hello` field and a check |
+| `drivers.start_timeout` | `--start-timeout`, the time a driver has to start and answer `hello`, 3 minutes unless given, apart from the call timeout | No: a flag |
 | `drivers.stopped_at_end` | A driver that stopped when no scenario ran after it is named, with where it stopped, in the report's `stopped_at_end` and a terminal line ([Reports](reports.md)) | No |
 | `dynamodb.delete` | `dynamodb.delete`, a destructive act on one item by its whole key, with an optional `condition` ([DynamoDB updates and deletes](drivers.md#dynamodb-updates-and-deletes)) | Yes: `dynamodb.delete` |
 | `dynamodb.sets` | DynamoDB sets written and read as `{ $ss: [...] }`, `{ $ns: [...] }` and `{ $bs: [...] }` instead of lists (DDB-05) | Partly: a dynamodb step's `with`, expectation or save that names `$ss`, `$ns` or `$bs`; not a claim that relies on a set reading as an object without naming its key |
@@ -302,7 +305,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `redaction.sensitive_numbers` | A number at a path with a [sensitive name](../security-model.md#what-proctor-enforces) is hidden, as a text there is | No |
 | `redaction.step_scoped` | A value only a sensitive name above it marks, such as at `$.components['cmd-hashpassword'].in[0]`, is hidden in its step's result but not in the rest of the run, unless it is a text under a name that holds `password`, `secret`, `token` or `api_key` as a whole word, at any depth, such as `$.password.hash.value` or `$.tokens[0].value`; a text of only letters shorter than 16 is hidden only in its step; and a field whose name only describes the value, such as `password.type` or `password.format`, isn't hidden for the name above it ([Security model](../security-model.md#what-proctor-enforces)) | No |
 | `redaction.token_counts` | A name that counts tokens, whose last word is `tokens` after a word such as `max`, `input`, `output` or `total`, as in `max_tokens`, isn't a sensitive name, so its number shows ([Security model](../security-model.md#what-proctor-enforces)) | No |
-| `redaction.wildcard` | `[*]`, for every element of a list, in `redaction.json_paths` and in an operation's `redact` and `scan` lists ([Operations](../guides/repository-drivers.md#operations)) | Partly: a `redaction.json_paths` entry with `[*]`; not an operation's `redact` or `scan` list, which the driver gives |
+| `redaction.wildcard` | `[*]`, for every element of a list, in `redaction.json_paths` and in an operation's `redact` and `scan` lists ([Operations](driver-protocol.md#operations)) | Partly: a `redaction.json_paths` entry with `[*]`; not an operation's `redact` or `scan` list, which the driver gives |
 | `redis` | The redis driver | Yes: `official: redis` |
 | `redis.pubsub` | The redis driver's Pub/Sub reads, `redis.subscribe` and `redis.messages`, and its policy's `channels` | Yes: `redis.subscribe`, `redis.messages`, policy `channels` |
 | `references.escape` | `$${` writes a literal `${` wherever Proctor replaces references | Yes: `$${` in a step's `with` or expectations, a driver policy or a `binding` template |
@@ -329,8 +332,8 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `report.cleanup_not_needed` | A scenario whose cleanup steps were each NOT_RUN `cleanup_not_needed` reports its cleanup as `NOT_NEEDED`, not `PASS` | No |
 | `report.earlier_attempts` | The authoritative report's `earlier_attempts` (REP-10) | No |
 | `report.first_failure` | A scenario's `first_failure` in the report | No |
-| `report.handle_close_failed` | A handle whose close failed turns a passing scenario into ERROR, reason `handle_close_failed` ([Handles](../guides/repository-drivers.md#handles)) | No |
-| `report.handle_close_gone` | A handle that couldn't be closed because its driver had stopped (`gone`) turns a passing scenario into ERROR `handle_close_failed`, as a `failed` close does, and the message names each such handle ([Handles](../guides/repository-drivers.md#handles)) | No |
+| `report.handle_close_failed` | A handle whose close failed turns a passing scenario into ERROR, reason `handle_close_failed` ([Handles](driver-protocol.md#handles)) | No |
+| `report.handle_close_gone` | A handle that couldn't be closed because its driver had stopped (`gone`) turns a passing scenario into ERROR `handle_close_failed`, as a `failed` close does, and the message names each such handle ([Handles](driver-protocol.md#handles)) | No |
 | `report.instance_problem_once` | A scenario NOT_RUN `instance_not_started` refers to its instance's `problem`, given once, instead of repeating it | No |
 | `report.local_commit` | A local report's `provenance.commit` and `provenance.worktree_dirty`: the commit checked out when the run started, and whether the working tree had changes then | No |
 | `report.local_label` | Every local `RESULT:` line ends `(exit <n>, local, non-authoritative)` | No |
@@ -435,7 +438,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `validate.binding` | `proctor validate --binding`, which starts the drivers with the binding as `run` does, without contacting the application | No: a flag |
 | `validate.env_file` | `proctor validate --binding --env-file` | No: a flag |
 | `validate.no_git` | `proctor validate` outside a Git repository | No |
-| `version.protocol` | `proctor version --json` gives `protocol`, the driver protocol version this build speaks ([Protocol versions](../guides/repository-drivers.md#protocol-versions)) | No |
+| `version.protocol` | `proctor version --json` gives `protocol`, the driver protocol version this build speaks ([Protocol versions](driver-protocol.md#versions)) | No |
 | `waive.rows` | A table waiver that names its rows | Yes: `rows` |
 | `ws.ca_bundle` | `ca_bundle` in the ws binding: a `wss` or `https` `base_url` trusts only the CA certificates of that PEM file ([ws](drivers.md#ws)) | No: the binding |
 | `ws.sim_target` | The ws policy's `sim_target: true`, which lets `base_url` be a Proctor sim (SIM-02) | Yes: `sim_target` |

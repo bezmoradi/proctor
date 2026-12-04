@@ -149,10 +149,7 @@ jobs:
           "$RUNNER_TEMP/proctor/proctor" validate
       - name: Build the sample's repository driver
         working-directory: examples/sample/proctor/drivers/kafka
-        run: |
-          GOWORK=off GOTOOLCHAIN=go1.27.4 CGO_ENABLED=0 GOFLAGS=-mod=readonly GOOS=linux GOARCH=amd64 \
-            go build -trimpath -buildvcs=false -o bin/proctor-driver-kafka ./cmd/proctor-driver-kafka
-          shasum -a 256 bin/proctor-driver-kafka
+        run: GOWORK=off CGO_ENABLED=0 go build -o bin/proctor-driver-kafka ./cmd/proctor-driver-kafka
       - name: Start the sample's stack
         run: docker compose -f examples/sample/compose.yaml up -d --build --wait
       - name: proctor validate
@@ -170,11 +167,17 @@ jobs:
           export SAMPLE_TOKEN
           "$RUNNER_TEMP/proctor/proctor" run -c examples/sample/proctor/proctor.yaml \
             --binding examples/sample/proctor/environments/local.yaml --report "$RUNNER_TEMP/sample-report.json"
-      - name: The repository driver ran pinned
+      - name: The Python example driver, on the host and in its image
         run: |
-          origin=$(jq -r '.drivers[] | select(.name == "kafka") | .origin' "$RUNNER_TEMP/sample-report.json")
-          if [ "$origin" != repository ]; then
-            echo "::error::The kafka driver's origin is \"$origin\", not repository: its pin in examples/sample/proctor/proctor.yaml doesn't hold for linux/amd64."
+          config=examples/driver-python/proctor/proctor.yaml
+          binding=examples/driver-python/proctor/environments/local.yaml
+          "$RUNNER_TEMP/proctor/proctor" validate -c "$config"
+          "$RUNNER_TEMP/proctor/proctor" run -c "$config" --binding "$binding"
+          "$RUNNER_TEMP/proctor/proctor" validate --drivers-in-images -c "$config"
+          "$RUNNER_TEMP/proctor/proctor" run --drivers-in-images -c "$config" --binding "$binding" --report "$RUNNER_TEMP/python-report.json"
+          origin=$(jq -r '.drivers[] | select(.name == "status") | .origin' "$RUNNER_TEMP/python-report.json")
+          if [ "$origin" != image ]; then
+            echo "::error::The Python example driver's origin is \"$origin\", not image: --drivers-in-images didn't run it in its pinned image."
             exit 1
           fi
       - name: Proctor checks itself

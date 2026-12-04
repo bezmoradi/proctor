@@ -80,7 +80,7 @@ func (r *Report) validateEnvironment(c *model.Config) {
 func (r *Report) checkInstanceScopes(c *model.Config) {
 	for _, name := range sortedKeys(c.Drivers) {
 		d := c.Drivers[name]
-		if d.Official != "docker" || d.Program != "" {
+		if d.Official != "docker" || d.Repository() {
 			continue
 		}
 		pol, err := c.PolicyOf(name)
@@ -115,7 +115,7 @@ func (r *Report) dockerScopes(c *model.Config) map[string][]scopeEntry {
 	out := map[string][]scopeEntry{}
 	for _, name := range sortedKeys(c.Drivers) {
 		d := c.Drivers[name]
-		if d.Official != "docker" || d.Program != "" {
+		if d.Official != "docker" || d.Repository() {
 			continue
 		}
 		pol, err := c.PolicyOf(name)

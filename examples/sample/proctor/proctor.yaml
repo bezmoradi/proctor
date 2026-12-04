@@ -10,10 +10,7 @@ drivers:
         app: { schemas: [public], objects: [users] }
   otel: { official: otel }
   kafka:
-    program: examples/sample/proctor/drivers/kafka/bin/proctor-driver-kafka
-    sha256:
-      linux/amd64: 22e4538c3b1aa2873ee64764420fdf5a9324417fa4e170ed1a84e26d32c35414
-      darwin/arm64: ea2d308ae20cdab68edfaf2fe84e7ae7249635ff1614b4dd366c3aa17fc374ac
+    command: [bin/proctor-driver-kafka]
     operations: { events: observe }
     policy:
       topics: { users: sample-users }

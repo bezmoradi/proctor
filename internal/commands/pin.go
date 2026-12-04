@@ -2,6 +2,7 @@ package commands
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -11,13 +12,14 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path"
 	"path/filepath"
 	"reflect"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/spf13/cobra"
@@ -25,19 +27,18 @@ import (
 
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
+	"proctor/internal/model"
+	"proctor/internal/runner"
 	"proctor/internal/strictyaml"
 )
 
-const pinToolchain = "go1.27.4"
+const pinResolveTimeout = 2 * time.Minute
 
-var (
-	pinProgramName = regexp.MustCompile(`^proctor-driver-[a-z][a-z0-9_-]*$`)
-	pinPlatform    = regexp.MustCompile(`^[a-z0-9]+/[a-z0-9]+$`)
-)
+var pinImageName = regexp.MustCompile(`^[a-z0-9][A-Za-z0-9._/:-]{0,254}$`)
 
 type pinOptions struct {
 	common
-	check bool
+	startTimeout time.Duration
 }
 
 type pinFailure struct {
@@ -51,29 +52,22 @@ func pinFail(code int, format string, args ...any) *pinFailure {
 	return &pinFailure{code: code, msg: fmt.Sprintf(format, args...)}
 }
 
-type pinSlot struct {
-	Platform string `json:"platform"`
-	Pinned   string `json:"pinned"`
-	Built    string `json:"built"`
-	Status   string `json:"status"`
-	node     *yaml.Node
-	start    int
-	end      int
-}
-
 type pinDriver struct {
-	Name      string    `json:"name"`
-	Program   string    `json:"program"`
-	Source    string    `json:"source"`
-	Mod       string    `json:"mod"`
-	Platforms []pinSlot `json:"platforms"`
-	Installed bool      `json:"installed"`
-	program   []byte
+	Name      string   `json:"name"`
+	Was       string   `json:"was"`
+	Image     string   `json:"image"`
+	Digest    string   `json:"digest"`
+	Platforms []string `json:"platforms"`
+	Version   string   `json:"version"`
+	Status    string   `json:"status"`
+	reference string
+	node      *yaml.Node
+	start     int
+	end       int
 }
 
 type pinResult struct {
 	Config  string      `json:"config"`
-	Check   bool        `json:"check"`
 	Drivers []pinDriver `json:"drivers"`
 	Written bool        `json:"written"`
 	Result  string      `json:"result"`
@@ -82,7 +76,7 @@ type pinResult struct {
 func newDriversCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "drivers",
-		Short: "Work with the repository drivers proctor.yaml pins",
+		Short: "Work with the repository drivers in proctor.yaml",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmd.SetOut(stderr)
@@ -98,122 +92,84 @@ func newDriversPinCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o pinOptions
 	cmd := &cobra.Command{
 		Use:   "pin [NAME...]",
-		Short: "Build each repository driver from its source for every platform its sha256 lists, write the checksums there, and install this machine's build",
-		Long: `Builds each repository driver (or each one named) from its source folder with the fixed,
-reproducible command of docs/guides/repository-drivers.md, once for every platform
-drivers.<name>.sha256 lists, and writes the checksums there. The build for this machine's
-platform is installed at the driver's program path. The program already there is never read.
-
-With --check it builds and compares instead, writes nothing, and exits 4 (INT-17) when a pin
-doesn't match its build. Without --check it is refused when CI or GITHUB_ACTIONS is set.`,
+		Short: "Resolve each repository driver's image tag to its digest, check that the driver starts in it, and write the digest",
+		Long: `Reads the tag of each repository driver's image (or each one named), such as
+python:3.13-slim, from its registry with docker buildx imagetools, and takes the digest
+of what the tag names now. It pulls that digest, starts the driver in it as
+--drivers-in-images does, with the driver's folder mounted, and checks its hello. Then it
+writes <name>:<tag>@sha256:<digest> into drivers.<name>.image, changing nothing else in
+proctor.yaml. It is refused when CI or GITHUB_ACTIONS is set.`,
 		Example: `  proctor drivers pin
-  proctor drivers pin k8s
-  proctor drivers pin --check`,
+  proctor drivers pin k8s`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return exitWith(driversPin(o, args, stdout, stderr))
 		},
 	}
 	addCommon(cmd, &o.common)
-	cmd.Flags().BoolVar(&o.check, "check", false, "build and compare with the pins, writing nothing; exit 4 (INT-17) when one doesn't match")
+	cmd.Flags().DurationVar(&o.startTimeout, "start-timeout", runner.DefaultStartTimeout, "how long the driver may take to answer hello when it starts, such as while a compiled driver builds")
 	return cmd
 }
 
 func driversPin(o pinOptions, names []string, stdout, stderr io.Writer) int {
-	res := pinResult{Config: o.config, Check: o.check}
-	err := pinRun(o, names, &res, stdout, stderr)
+	res := pinResult{Config: o.config}
+	err := pinRun(o, names, &res, stderr)
 	var f *pinFailure
+	code := exitOK
 	switch {
 	case err == nil:
 	case errors.As(err, &f):
-		res.Result = resultName(f.code)
-		if o.json {
-			pinJSON(stdout, res)
-		}
+		code = f.code
 		fmt.Fprintln(stderr, "proctor drivers pin: "+safe(f.msg))
-		return f.code
 	default:
+		code = exitError
 		fmt.Fprintln(stderr, "proctor drivers pin: "+safe(err.Error()))
-		return exitError
-	}
-	code := exitOK
-	for _, d := range res.Drivers {
-		for _, s := range d.Platforms {
-			if s.Status == "mismatch" {
-				code = exitIntegrity
-			}
-		}
 	}
 	res.Result = resultName(code)
+	if res.Drivers == nil {
+		res.Drivers = []pinDriver{}
+	}
 	if o.json {
-		pinJSON(stdout, res)
-	} else {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(res)
+		return code
+	}
+	if code == exitOK {
 		pinText(stdout, res)
 	}
 	return code
 }
 
-func pinJSON(w io.Writer, res pinResult) {
-	if res.Drivers == nil {
-		res.Drivers = []pinDriver{}
-	}
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(res)
-}
-
 func pinText(w io.Writer, res pinResult) {
-	changed, mismatched := 0, 0
 	for _, d := range res.Drivers {
-		fmt.Fprintf(w, "driver %s: built %s with %s and GOFLAGS=-mod=%s\n", d.Name, d.Source, pinToolchain, d.Mod)
-		for _, s := range d.Platforms {
-			was := s.Pinned
-			if was == "" {
-				was = "nothing"
-			}
-			switch s.Status {
-			case "matches":
-				fmt.Fprintf(w, "  %-13s %s  matches its pin\n", s.Platform, s.Built)
-			case "mismatch":
-				mismatched++
-				fmt.Fprintf(w, "  %-13s %s  doesn't match its pin, %s (INT-17)\n", s.Platform, s.Built, safe(was))
-			case "unchanged":
-				fmt.Fprintf(w, "  %-13s %s  unchanged\n", s.Platform, s.Built)
-			default:
-				changed++
-				fmt.Fprintf(w, "  %-13s %s  pinned, was %s\n", s.Platform, s.Built, safe(was))
-			}
+		fmt.Fprintf(w, "driver %s: %s\n", safe(d.Name), safe(d.Image))
+		if len(d.Platforms) > 0 {
+			fmt.Fprintf(w, "  platforms %s\n", safe(strings.Join(d.Platforms, ", ")))
 		}
-		here := runtime.GOOS + "/" + runtime.GOARCH
-		switch {
-		case res.Check:
-		case d.Installed:
-			fmt.Fprintf(w, "  installed %s, the %s build\n", d.Program, here)
-		default:
-			fmt.Fprintf(w, "  %s, this machine's platform, has no pin, so %s wasn't installed; add %s: \"\" to drivers.%s.sha256 to pin and install it\n", here, d.Program, here, d.Name)
+		fmt.Fprintf(w, "  started in it and answered hello (version %s)\n", safe(orDash(d.Version)))
+		if d.Status == "unchanged" {
+			fmt.Fprintln(w, "  unchanged")
+		} else {
+			fmt.Fprintf(w, "  pinned, was %s\n", safe(d.Was))
 		}
 	}
-	switch {
-	case res.Check && mismatched > 0:
-		fmt.Fprintf(w, "%d pin(s) don't match a build of the driver's source (INT-17): run proctor drivers pin on a person's machine and have a code owner review the change with the source.\n", mismatched)
-	case res.Check:
-		fmt.Fprintln(w, "Every pin matches a build of its driver's source.")
-	case res.Written:
-		fmt.Fprintf(w, "Wrote %d pin(s) to %s. proctor diff lists a changed pin as driver_program_changed: have a code owner review it with the driver's source.\n", changed, res.Config)
-	default:
-		fmt.Fprintf(w, "Every pin already matches its build; %s is unchanged.\n", res.Config)
+	if res.Written {
+		fmt.Fprintf(w, "Wrote the digests to %s. proctor diff lists a changed image as driver_image_changed: have a code owner review it.\n", safe(res.Config))
+	} else {
+		fmt.Fprintln(w, "Every image already names its tag's digest; nothing was written.")
 	}
 }
 
-func pinRun(o pinOptions, names []string, res *pinResult, stdout, stderr io.Writer) error {
-	if !o.check {
-		for _, name := range []string{"CI", "GITHUB_ACTIONS"} {
-			if _, set := os.LookupEnv(name); set {
-				return pinFail(exitInvalid, "%s is set: pins are written only on a person's machine, never in CI, since a pin a job writes would accept whatever source the job checked out; a pin counts once a code owner reviews it with the driver's source. Run proctor drivers pin --check to compare the pins with the source", name)
-			}
+func pinRun(o pinOptions, names []string, res *pinResult, stderr io.Writer) error {
+	for _, name := range []string{"CI", "GITHUB_ACTIONS"} {
+		if _, set := os.LookupEnv(name); set {
+			return pinFail(exitInvalid, "%s is set: digests are written only on a person's machine, never in CI, since a pin a job writes would accept whatever the tag named when the job ran; a pin counts once a code owner reviews it", name)
 		}
+	}
+	if o.startTimeout <= 0 {
+		return pinFail(exitInvalid, "--start-timeout must be positive")
 	}
 	repoDir := ""
-	var repo *gitrepo.Repo
 	r, err := gitrepo.Open(o.repo)
 	if err != nil {
 		var plain *gitrepo.NotRepositoryError
@@ -222,7 +178,7 @@ func pinRun(o pinOptions, names []string, res *pinResult, stdout, stderr io.Writ
 		}
 		repoDir = plain.Dir
 	} else {
-		repo, repoDir = r, r.Dir()
+		repoDir = r.Dir()
 	}
 	config := path.Clean(filepath.ToSlash(o.config))
 	if !filepath.IsLocal(filepath.FromSlash(config)) {
@@ -233,8 +189,8 @@ func pinRun(o pinOptions, names []string, res *pinResult, stdout, stderr io.Writ
 		return pinFail(exitError, "cannot open the repository %s: %v", repoDir, err)
 	}
 	defer root.Close()
-	if err := plainPath(root, config, false); err != nil {
-		return err
+	if fi, err := root.Lstat(filepath.FromSlash(config)); err != nil || !fi.Mode().IsRegular() {
+		return pinFail(exitInvalid, "%s isn't a regular file in the repository", config)
 	}
 	data, err := root.ReadFile(filepath.FromSlash(config))
 	if err != nil {
@@ -248,81 +204,105 @@ func pinRun(o pinOptions, names []string, res *pinResult, stdout, stderr io.Writ
 	if err != nil {
 		return err
 	}
-	var index []gitrepo.Entry
-	if repo != nil {
-		if index, err = repo.Index(); err != nil {
-			return pinFail(exitError, "cannot read Git's index to tell whether it tracks a driver's program: %v", err)
-		}
-	}
 	lines := pinLines(data)
 	for i := range drivers {
-		d := &drivers[i]
-		if err := pinSource(root, d); err != nil {
+		if err := locateImage(lines, &drivers[i], config); err != nil {
 			return err
-		}
-		if what, found := integrity.TrackedProgram(d.Program, index, "the index"); found {
-			return pinFail(exitIntegrity, "driver %s: %s; a repository driver's program is built, never committed, so remove it from Git (INT-21)", d.Name, what)
-		}
-		for j := range d.Platforms {
-			if err := locateValue(lines, &d.Platforms[j], d.Name, config); err != nil {
-				return err
-			}
 		}
 	}
+	rep := integrity.LoadConfig(integrity.WorkTreeSource{Root: repoDir}, config)
+	if rep.Config == nil {
+		for _, f := range rep.Findings {
+			fmt.Fprintf(stderr, "proctor drivers pin: %s %s\n", safe(f.Rule), safe(strings.TrimPrefix(f.Path+": ", ": ")+f.Message))
+		}
+		return pinFail(exitInvalid, "%s doesn't decode, so its drivers can't be started", config)
+	}
+	rep.CheckDriverFolders(repoDir)
+	for _, f := range rep.Findings {
+		if f.Rule == "INT-21" {
+			return pinFail(exitIntegrity, "%s: %s (INT-21)", f.Path, f.Message)
+		}
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	docker, err := exec.LookPath("docker")
+	if err != nil {
+		return pinFail(exitError, "docker isn't on PATH: pin reads each image's tag with docker buildx imagetools and starts the driver in it")
+	}
 	for i := range drivers {
-		if err := buildDriver(repoDir, &drivers[i], stderr); err != nil {
+		d := &drivers[i]
+		if err := resolveTag(ctx, docker, d); err != nil {
 			return err
+		}
+		cfg := *rep.Config
+		dc := cfg.Drivers[d.Name]
+		dc.Image = d.Image
+		cfg.Drivers = map[string]model.DriverConfig{d.Name: dc}
+		info, err := runner.CheckDriver(ctx, &cfg, d.Name, runner.Options{RepoDir: repoDir, ProtectedRoot: rep.ProtectedRoot, InImages: true, StartTimeout: o.startTimeout})
+		if err != nil {
+			code := exitError
+			var se *runner.SetupError
+			if errors.As(err, &se) {
+				code = se.ExitCode
+				err = errors.New(strings.Join(se.Msgs, "; "))
+			}
+			return pinFail(code, "driver %s in %s: %v; nothing was written", d.Name, d.Image, err)
+		}
+		d.Version = info.Version
+		d.Status = "changed"
+		if d.Image == d.Was {
+			d.Status = "unchanged"
 		}
 	}
 	res.Drivers = drivers
-	if o.check {
-		for i := range drivers {
-			for j := range drivers[i].Platforms {
-				s := &drivers[i].Platforms[j]
-				s.Status = "matches"
-				if s.Pinned != s.Built {
-					s.Status = "mismatch"
-				}
-			}
-		}
-		return nil
-	}
-	if err := writePins(root, config, data, doc, drivers); err != nil {
+	if err := writeImages(root, config, data, doc, drivers); err != nil {
 		return err
 	}
 	for _, d := range drivers {
-		for _, s := range d.Platforms {
-			if s.Status == "changed" {
-				res.Written = true
-			}
-		}
-	}
-	for i := range res.Drivers {
-		if err := installProgram(root, &res.Drivers[i]); err != nil {
-			return err
+		if d.Status == "changed" {
+			res.Written = true
 		}
 	}
 	return nil
 }
 
-func plainPath(root *os.Root, rel string, dir bool) error {
-	parts := strings.Split(rel, "/")
-	for i := range parts {
-		sub := strings.Join(parts[:i+1], "/")
-		fi, err := root.Lstat(filepath.FromSlash(sub))
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			return pinFail(exitInvalid, "%s doesn't exist", sub)
-		case err != nil:
-			return pinFail(exitError, "cannot read %s: %v", sub, err)
-		case fi.Mode()&fs.ModeSymlink != 0:
-			return pinFail(exitIntegrity, "%s is a symbolic link; a driver's source, its program's folder and proctor.yaml must be plain files and folders in the repository (INT-21)", sub)
-		case i < len(parts)-1 && !fi.IsDir():
-			return pinFail(exitInvalid, "%s isn't a folder", sub)
-		case i == len(parts)-1 && dir && !fi.IsDir():
-			return pinFail(exitInvalid, "%s isn't a folder", sub)
-		case i == len(parts)-1 && !dir && !fi.Mode().IsRegular():
-			return pinFail(exitInvalid, "%s isn't a regular file", sub)
+func resolveTag(ctx context.Context, docker string, d *pinDriver) error {
+	ctx, cancel := context.WithTimeout(ctx, pinResolveTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, docker, "buildx", "imagetools", "inspect", "--raw", d.reference)
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(errOut.String())
+		if i := strings.LastIndexByte(msg, '\n'); i >= 0 {
+			msg = msg[i+1:]
+		}
+		return pinFail(exitError, "driver %s: cannot read %s from its registry with docker buildx imagetools inspect: %v %s; nothing was written", d.Name, d.reference, err, msg)
+	}
+	sum := sha256.Sum256(out.Bytes())
+	d.Digest = "sha256:" + hex.EncodeToString(sum[:])
+	d.Image = d.reference + "@" + d.Digest
+	var m struct {
+		Manifests []struct {
+			Platform *struct {
+				OS           string `json:"os"`
+				Architecture string `json:"architecture"`
+				Variant      string `json:"variant"`
+			} `json:"platform"`
+		} `json:"manifests"`
+	}
+	if json.Unmarshal(out.Bytes(), &m) == nil {
+		for _, e := range m.Manifests {
+			if e.Platform == nil || e.Platform.OS == "unknown" {
+				continue
+			}
+			p := e.Platform.OS + "/" + e.Platform.Architecture
+			if e.Platform.Variant != "" {
+				p += "/" + e.Platform.Variant
+			}
+			if !slices.Contains(d.Platforms, p) {
+				d.Platforms = append(d.Platforms, p)
+			}
 		}
 	}
 	return nil
@@ -349,30 +329,30 @@ func pinDrivers(doc *yaml.Node, config string, names []string) ([]pinDriver, err
 	if all != nil && all.Kind != yaml.MappingNode {
 		return nil, pinFail(exitInvalid, "%s: drivers must be a mapping", config)
 	}
-	var repoNames []string
+	var imageNames []string
 	byName := map[string]*yaml.Node{}
 	if all != nil {
 		for i := 0; i+1 < len(all.Content); i += 2 {
 			name, d := all.Content[i].Value, all.Content[i+1]
 			byName[name] = d
-			if mappingValue(d, "program") != nil {
-				repoNames = append(repoNames, name)
+			if mappingValue(d, "image") != nil {
+				imageNames = append(imageNames, name)
 			}
 		}
 	}
-	if len(repoNames) == 0 {
-		return nil, pinFail(exitInvalid, "%s declares no repository driver, a driver with program, so there is nothing to pin", config)
+	if len(imageNames) == 0 {
+		return nil, pinFail(exitInvalid, "%s declares no repository driver with an image, so there is nothing to pin; give one image: <name>:<tag>, such as python:3.13-slim, and run proctor drivers pin again", config)
 	}
-	want := repoNames
+	want := imageNames
 	if len(names) > 0 {
 		want = nil
 		for _, n := range names {
 			d, ok := byName[n]
 			switch {
 			case !ok:
-				return nil, pinFail(exitInvalid, "%s declares no driver %q; its repository drivers are %s", config, n, strings.Join(repoNames, ", "))
-			case mappingValue(d, "program") == nil:
-				return nil, pinFail(exitInvalid, "driver %s has no program: an official driver's checksum is built into proctor, so there is nothing to pin; its repository drivers are %s", n, strings.Join(repoNames, ", "))
+				return nil, pinFail(exitInvalid, "%s declares no driver %q; its drivers with an image are %s", config, n, strings.Join(imageNames, ", "))
+			case mappingValue(d, "image") == nil:
+				return nil, pinFail(exitInvalid, "driver %s has no image to pin; its drivers with an image are %s", n, strings.Join(imageNames, ", "))
 			case slices.Contains(want, n):
 				return nil, pinFail(exitInvalid, "driver %s is named twice", n)
 			}
@@ -381,69 +361,18 @@ func pinDrivers(doc *yaml.Node, config string, names []string) ([]pinDriver, err
 	}
 	var out []pinDriver
 	for _, name := range want {
-		d := byName[name]
-		prog := mappingValue(d, "program")
-		if prog.Kind != yaml.ScalarNode {
-			return nil, pinFail(exitInvalid, "drivers.%s.program must be a path (INT-12)", name)
+		img := mappingValue(byName[name], "image")
+		if img.Kind != yaml.ScalarNode || img.Value == "" {
+			return nil, pinFail(exitInvalid, "drivers.%s.image must be an image reference, such as python:3.13-slim (INT-12)", name)
 		}
-		pd := pinDriver{Name: name, Program: prog.Value}
-		sums := mappingValue(d, "sha256")
-		if sums == nil || sums.Kind != yaml.MappingNode || len(sums.Content) == 0 {
-			return nil, pinFail(exitInvalid, "drivers.%s has no sha256 platforms to pin: list them, such as sha256: { linux/amd64: \"\", darwin/arm64: \"\" }, and run proctor drivers pin again", name)
+		ref, _, _ := strings.Cut(img.Value, "@")
+		slash := strings.LastIndex(ref, "/")
+		if !pinImageName.MatchString(ref) || !strings.Contains(ref[slash+1:], ":") {
+			return nil, pinFail(exitInvalid, "drivers.%s.image %q names no tag to follow; write <name>:<tag>, such as python:3.13-slim or ghcr.io/acme/driver:main, and pin reads the tag's digest", name, img.Value)
 		}
-		for i := 0; i+1 < len(sums.Content); i += 2 {
-			k, v := sums.Content[i], sums.Content[i+1]
-			if !pinPlatform.MatchString(k.Value) {
-				return nil, pinFail(exitInvalid, "drivers.%s.sha256 key %q isn't a platform <os>/<arch>, such as linux/amd64 or darwin/arm64 (INT-12)", name, k.Value)
-			}
-			if v.Kind != yaml.ScalarNode {
-				return nil, pinFail(exitInvalid, "drivers.%s.sha256.%s must be text, the checksum or \"\"", name, k.Value)
-			}
-			pinned := v.Value
-			if v.Tag == "!!null" {
-				pinned = ""
-			}
-			pd.Platforms = append(pd.Platforms, pinSlot{Platform: k.Value, Pinned: pinned, node: v})
-		}
-		out = append(out, pd)
+		out = append(out, pinDriver{Name: name, Was: img.Value, reference: ref, node: img})
 	}
 	return out, nil
-}
-
-func pinSource(root *os.Root, d *pinDriver) error {
-	p := d.Program
-	switch {
-	case !filepath.IsLocal(filepath.FromSlash(p)) || path.Clean(p) != p || strings.ContainsAny(p, "\\\x00") || strings.Contains(p, "${"):
-		return pinFail(exitInvalid, "driver %s: program %q isn't a clean path inside the repository (INT-12)", d.Name, p)
-	case !pinProgramName.MatchString(path.Base(p)):
-		return pinFail(exitInvalid, "driver %s: program %q must be a file named proctor-driver-<name> (INT-12)", d.Name, p)
-	case path.Base(path.Dir(p)) != "bin" || path.Dir(path.Dir(p)) == ".":
-		return pinFail(exitInvalid, "driver %s: program %s isn't in a bin folder inside its source folder, so its source can't be found; keep the source in <folder>/ (go.mod, cmd/%s/) and the program at <folder>/bin/%s, as docs/guides/repository-drivers.md lays it out", d.Name, p, path.Base(p), path.Base(p))
-	}
-	d.Source = path.Dir(path.Dir(p))
-	if err := plainPath(root, d.Source+"/go.mod", false); err != nil {
-		var f *pinFailure
-		if errors.As(err, &f) && f.code == exitInvalid {
-			return pinFail(exitInvalid, "driver %s: its source folder %s needs go.mod, a Go module of its own: %s", d.Name, d.Source, f.msg)
-		}
-		return err
-	}
-	cmdDir := d.Source + "/cmd/" + path.Base(p)
-	if err := plainPath(root, cmdDir, true); err != nil {
-		var f *pinFailure
-		if errors.As(err, &f) && f.code == exitInvalid {
-			return pinFail(exitInvalid, "driver %s: its program is built from %s, the package with its main function: %s", d.Name, cmdDir, f.msg)
-		}
-		return err
-	}
-	if fi, err := root.Lstat(filepath.FromSlash(path.Dir(p))); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
-		return pinFail(exitIntegrity, "driver %s: %s is a symbolic link; the program's folder must be a plain folder in the repository (INT-21)", d.Name, path.Dir(p))
-	}
-	d.Mod = "readonly"
-	if fi, err := root.Lstat(filepath.FromSlash(d.Source + "/vendor/modules.txt")); err == nil && fi.Mode().IsRegular() {
-		d.Mod = "vendor"
-	}
-	return nil
 }
 
 type pinLine struct {
@@ -463,9 +392,9 @@ func pinLines(data []byte) []pinLine {
 	return append(out, pinLine{start: start, text: string(data[start:])})
 }
 
-func locateValue(lines []pinLine, s *pinSlot, name, config string) error {
-	n := s.node
-	where := fmt.Sprintf("%s: drivers.%s.sha256.%s (line %d)", config, name, s.Platform, n.Line)
+func locateImage(lines []pinLine, d *pinDriver, config string) error {
+	n := d.node
+	where := fmt.Sprintf("%s: drivers.%s.image (line %d)", config, d.Name, n.Line)
 	var token string
 	switch {
 	case strings.ContainsAny(n.Value, "\n\r"):
@@ -473,11 +402,11 @@ func locateValue(lines []pinLine, s *pinSlot, name, config string) error {
 		token = "\"" + n.Value + "\""
 	case n.Style == yaml.SingleQuotedStyle && !strings.Contains(n.Value, "'"):
 		token = "'" + n.Value + "'"
-	case n.Style == 0 && n.Value != "":
+	case n.Style == 0:
 		token = n.Value
 	}
 	if token == "" || n.Line < 1 || n.Line > len(lines) || n.Column < 1 {
-		return pinFail(exitInvalid, "%s: write the value on its line as the checksum or \"\", such as %s: \"\", so pin can rewrite it", where, s.Platform)
+		return pinFail(exitInvalid, "%s: write the image on its line, such as image: python:3.13-slim, so pin can rewrite it", where)
 	}
 	l := lines[n.Line-1]
 	off, col := 0, 1
@@ -489,92 +418,40 @@ func locateValue(lines []pinLine, s *pinSlot, name, config string) error {
 	rest := l.text[off:]
 	after := strings.TrimPrefix(rest, token)
 	if !strings.HasPrefix(rest, token) || after != "" && !strings.ContainsAny(after[:1], " \t,}#") {
-		return pinFail(exitInvalid, "%s: write the value on its line as the checksum or \"\", such as %s: \"\", so pin can rewrite it", where, s.Platform)
+		return pinFail(exitInvalid, "%s: write the image on its line, such as image: python:3.13-slim, so pin can rewrite it", where)
 	}
-	s.start, s.end = l.start+off, l.start+off+len(token)
+	d.start, d.end = l.start+off, l.start+off+len(token)
 	return nil
 }
 
-func buildDriver(repoDir string, d *pinDriver, stderr io.Writer) error {
-	goBin, err := exec.LookPath("go")
-	if err != nil {
-		return pinFail(exitError, "go isn't on PATH: pin builds each driver with the Go command, which fetches %s itself (GOTOOLCHAIN); install Go 1.21 or later", pinToolchain)
-	}
-	tmp, err := os.MkdirTemp("", "proctor-pin-")
-	if err != nil {
-		return pinFail(exitError, "cannot make a folder for the builds under TMPDIR: %v", err)
-	}
-	defer os.RemoveAll(tmp)
-	prog := path.Base(d.Program)
-	here := runtime.GOOS + "/" + runtime.GOARCH
-	for i := range d.Platforms {
-		s := &d.Platforms[i]
-		goos, goarch, _ := strings.Cut(s.Platform, "/")
-		out := filepath.Join(tmp, strings.ReplaceAll(s.Platform, "/", "-"), prog)
-		cmd := exec.Command(goBin, "build", "-trimpath", "-buildvcs=false", "-o", out, "./cmd/"+prog)
-		cmd.Dir = filepath.Join(repoDir, filepath.FromSlash(d.Source))
-		cmd.Env = []string{
-			"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"),
-			"GOWORK=off", "GOTOOLCHAIN=" + pinToolchain, "CGO_ENABLED=0", "GOFLAGS=-mod=" + d.Mod,
-			"GOOS=" + goos, "GOARCH=" + goarch,
-		}
-		var buf bytes.Buffer
-		cmd.Stdout, cmd.Stderr = &buf, &buf
-		if err := cmd.Run(); err != nil {
-			for _, line := range strings.Split(strings.TrimRight(buf.String(), "\n"), "\n") {
-				fmt.Fprintln(stderr, safe(line))
-			}
-			return pinFail(exitError, "driver %s: building %s for %s failed: %v; nothing was written", d.Name, d.Source, s.Platform, err)
-		}
-		b, err := os.ReadFile(out)
-		if err != nil {
-			return pinFail(exitError, "driver %s: cannot read the %s build: %v", d.Name, s.Platform, err)
-		}
-		sum := sha256.Sum256(b)
-		s.Built = hex.EncodeToString(sum[:])
-		switch {
-		case s.Pinned == s.Built:
-			s.Status = "unchanged"
-		default:
-			s.Status = "changed"
-		}
-		if s.Platform == here {
-			d.program = b
-		}
-	}
-	return nil
-}
-
-func pinToken(s pinSlot) string {
-	switch s.node.Style {
+func imageToken(d pinDriver) string {
+	switch d.node.Style {
 	case yaml.DoubleQuotedStyle:
-		return "\"" + s.Built + "\""
+		return "\"" + d.Image + "\""
 	case yaml.SingleQuotedStyle:
-		return "'" + s.Built + "'"
+		return "'" + d.Image + "'"
 	}
 	var v any
-	if yaml.Unmarshal([]byte(s.Built), &v) != nil || v != s.Built {
-		return "\"" + s.Built + "\""
+	if yaml.Unmarshal([]byte(d.Image), &v) != nil || v != d.Image {
+		return "\"" + d.Image + "\""
 	}
-	return s.Built
+	return d.Image
 }
 
-func writePins(root *os.Root, config string, data []byte, doc *yaml.Node, drivers []pinDriver) error {
-	var edits []pinSlot
+func writeImages(root *os.Root, config string, data []byte, doc *yaml.Node, drivers []pinDriver) error {
+	var edits []pinDriver
 	for _, d := range drivers {
-		for _, s := range d.Platforms {
-			if s.Status == "changed" {
-				edits = append(edits, s)
-			}
+		if d.Status == "changed" {
+			edits = append(edits, d)
 		}
 	}
 	if len(edits) == 0 {
 		return nil
 	}
-	slices.SortFunc(edits, func(a, b pinSlot) int { return b.start - a.start })
+	slices.SortFunc(edits, func(a, b pinDriver) int { return b.start - a.start })
 	out := append([]byte(nil), data...)
 	for _, e := range edits {
-		out = slices.Concat(out[:e.start], []byte(pinToken(e)), out[e.end:])
+		out = slices.Concat(out[:e.start], []byte(imageToken(e)), out[e.end:])
 	}
 	var before, after any
 	newDoc, err := strictyaml.Parse(out)
@@ -590,31 +467,25 @@ func writePins(root *os.Root, config string, data []byte, doc *yaml.Node, driver
 	top, _ := before.(map[string]any)
 	all, _ := top["drivers"].(map[string]any)
 	for _, d := range drivers {
-		entry, _ := all[d.Name].(map[string]any)
-		sums, _ := entry["sha256"].(map[string]any)
-		for _, s := range d.Platforms {
-			if sums != nil {
-				sums[s.Platform] = s.Built
-			}
+		if entry, ok := all[d.Name].(map[string]any); ok {
+			entry["image"] = d.Image
 		}
 	}
 	if !reflect.DeepEqual(before, after) {
-		return pinFail(exitError, "rewriting the pins in %s would change more than the pins; nothing was written", config)
+		return pinFail(exitError, "rewriting the images in %s would change more than the images; nothing was written", config)
 	}
 	now, err := root.ReadFile(filepath.FromSlash(config))
 	if err != nil || !bytes.Equal(now, data) {
-		return pinFail(exitError, "%s changed while the drivers were built; nothing was written, so run proctor drivers pin again", config)
+		return pinFail(exitError, "%s changed while the drivers were checked; nothing was written, so run proctor drivers pin again", config)
 	}
-	return replaceFile(root, config, out, 0)
+	return replaceFile(root, config, out)
 }
 
-func replaceFile(root *os.Root, rel string, data []byte, mode fs.FileMode) error {
+func replaceFile(root *os.Root, rel string, data []byte) error {
 	native := filepath.FromSlash(rel)
-	if mode == 0 {
-		mode = 0o644
-		if fi, err := root.Lstat(native); err == nil {
-			mode = fi.Mode().Perm()
-		}
+	mode := fs.FileMode(0o644)
+	if fi, err := root.Lstat(native); err == nil {
+		mode = fi.Mode().Perm()
 	}
 	tmp := filepath.Join(filepath.Dir(native), "."+filepath.Base(native)+".pin-tmp")
 	_ = root.Remove(tmp)
@@ -636,26 +507,5 @@ func replaceFile(root *os.Root, rel string, data []byte, mode fs.FileMode) error
 		_ = root.Remove(tmp)
 		return pinFail(exitError, "cannot write %s: %v", rel, err)
 	}
-	return nil
-}
-
-func installProgram(root *os.Root, d *pinDriver) error {
-	if d.program == nil {
-		return nil
-	}
-	dir := path.Dir(d.Program)
-	if err := root.MkdirAll(filepath.FromSlash(dir), 0o755); err != nil {
-		return pinFail(exitError, "driver %s: cannot make %s: %v", d.Name, dir, err)
-	}
-	if err := plainPath(root, dir, true); err != nil {
-		return err
-	}
-	if fi, err := root.Lstat(filepath.FromSlash(d.Program)); err == nil && !fi.Mode().IsRegular() {
-		return pinFail(exitIntegrity, "driver %s: %s isn't a regular file, so it wasn't replaced (INT-21)", d.Name, d.Program)
-	}
-	if err := replaceFile(root, d.Program, d.program, 0o755); err != nil {
-		return err
-	}
-	d.Installed = true
 	return nil
 }

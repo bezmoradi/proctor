@@ -376,7 +376,7 @@ func (r *Report) describeSteps(p string, sc *model.Scenario, ats []stepAt, info 
 				}
 				if in.Kind == kindAct && len(in.Shows) > 0 {
 					rule := "EXE-01"
-					if c.Drivers[driver].Program != "" {
+					if c.Drivers[driver].Repository() {
 						rule = "INT-21"
 					}
 					r.add(Invalid, rule, p, "%s: driver %s answered shows (%s) for %s, which acts; shows is for a read, naming the targets of acts on its driver that the read shows too, so an act's shows would count for nothing: report those targets in the shows of the read that shows them, or leave shows out", where, driver, strings.Join(in.Shows, ", "), st.Do)

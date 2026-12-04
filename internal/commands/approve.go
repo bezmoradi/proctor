@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -31,8 +32,10 @@ const maxManifestBytes = 16 << 20
 
 type approveOptions struct {
 	common
-	received string
-	all, yes bool
+	received     string
+	all, yes     bool
+	inImages     bool
+	startTimeout time.Duration
 }
 
 func newApproveCmd(stdin io.Reader, stdout, stderr io.Writer) *cobra.Command {
@@ -48,6 +51,7 @@ func newApproveCmd(stdin io.Reader, stdout, stderr io.Writer) *cobra.Command {
 	}
 	addCommon(cmd, &o.common)
 	f := cmd.Flags()
+	addDriverFlags(cmd, &o.inImages, &o.startTimeout)
 	f.StringVar(&o.received, "received", "", "the folder proctor run wrote the received transcripts and logs to (default: the newest run's folder under $TMPDIR/proctor-received/<project>/)")
 	f.BoolVar(&o.all, "all", false, "every received transcript or log that differs from its approved one, or has none")
 	f.BoolVar(&o.yes, "yes", false, "approve without asking; needed when stdin isn't a terminal")
@@ -105,7 +109,7 @@ func approve(o approveOptions, ids []string, stdin io.Reader, stdout, stderr io.
 		return refuse("%v", err)
 	}
 	rep := integrity.Load(integrity.WorkTreeSource{Root: repo.Dir()}, o.config)
-	rep.CheckTrackedWorkTree(repo.Index)
+	rep.CheckDriverFolders(repo.Dir())
 	if rep.Config == nil || rep.ExitCode() != exitOK {
 		for _, f := range rep.Findings {
 			fmt.Fprintf(stderr, "proctor approve: %s %s\n", safe(f.Rule), safe(strings.TrimPrefix(f.Path+": ", ": ")+f.Message))
@@ -114,7 +118,7 @@ func approve(o approveOptions, ids []string, stdin io.Reader, stdout, stderr io.
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	if _, _, se := describeSteps(ctx, rep, nil, runner.Options{RepoDir: repo.Dir()}); se != nil || rep.ExitCode() != exitOK {
+	if _, _, se := describeSteps(ctx, rep, nil, runner.Options{RepoDir: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, InImages: o.inImages, StartTimeout: o.startTimeout}); se != nil || rep.ExitCode() != exitOK {
 		if se != nil {
 			for _, m := range se.Msgs {
 				fmt.Fprintf(stderr, "proctor approve: %s\n", safe(m))

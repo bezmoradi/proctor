@@ -8,7 +8,7 @@ import (
 func addSimFiles(cfg *model.Config, b *model.Binding, opt Options, conns map[string]any, probs *problems) {
 	for _, name := range sortedKeys(cfg.Drivers) {
 		dc := cfg.Drivers[name]
-		if dc.Program != "" || model.SimFileKey(dc.Official) == "" || opt.Withheld[name] != "" {
+		if dc.Repository() || model.SimFileKey(dc.Official) == "" || opt.Withheld[name] != "" {
 			continue
 		}
 		set := false
@@ -64,7 +64,7 @@ func addSimFiles(cfg *model.Config, b *model.Binding, opt Options, conns map[str
 
 func simFileUnnamed(cfg *model.Config, name string) bool {
 	dc := cfg.Drivers[name]
-	if dc.Program != "" || model.SimFileKey(dc.Official) == "" {
+	if dc.Repository() || model.SimFileKey(dc.Official) == "" {
 		return false
 	}
 	if _, err := cfg.PolicyOf(name); err != nil {

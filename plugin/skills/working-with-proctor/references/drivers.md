@@ -70,4 +70,4 @@ Fake them with Proctor's simulators, each read by its own driver: HTTP (`stub`),
 
 ## A driver the official ones don't cover
 
-Write a repository driver, a program of your own that speaks Proctor's driver protocol, and pin its checksum ([Repository drivers](../../../../docs/guides/repository-drivers.md)). Prefer an official driver and a relation when one can read the state.
+Write a repository driver in any language that speaks Proctor's [driver protocol](../../../../docs/reference/driver-protocol.md), with its source in `drivers/<name>/` beside `proctor.yaml`, a `command` and a runtime `image` pinned by digest ([Repository drivers](../../../../docs/guides/repository-drivers.md)). Prefer an official driver and a relation when one can read the state.

@@ -50,6 +50,9 @@ func addCommon(cmd *cobra.Command, c *common) {
 }
 
 func Execute(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == runner.WatchArg {
+		return runner.Watch(args[1:])
+	}
 	runner.CoreVersion = Version
 	integrity.Running = integrity.Build{Version: Version, Features: features}
 	u := &updateCheck{}
