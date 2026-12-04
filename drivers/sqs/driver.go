@@ -409,7 +409,11 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		return r, nil
 	}
 	r.Refs = refs.NamesIn(p.Args)
-	refs.RefuseFill(add, "$.with", p.Args, "an SQS step")
+	var fillAt []string
+	if p.Op == OpSend {
+		fillAt = []string{"$.with.body", "$.with.attributes"}
+	}
+	refs.RefuseFill(add, "$.with", p.Args, "an SQS step", fillAt...)
 	m, _ := p.Args.(map[string]any)
 	if raw, ok := m["queue"]; ok {
 		alias, isText := raw.(string)

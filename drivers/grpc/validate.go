@@ -45,7 +45,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		return v.r, nil
 	}
 	v.r.Refs = refs.NamesIn(p.Args)
-	refs.RefuseFill(v.add, "$.with", p.Args, "a gRPC call")
+	refs.RefuseFill(v.add, "$.with", p.Args, "a gRPC call", "$.with.message", "$.with.messages", "$.with.metadata")
 	args, _ := p.Args.(map[string]any)
 	if len(schema.Check(CallArgs, p.Args, schema.AllowRefs)) > 0 {
 		return v.r, nil

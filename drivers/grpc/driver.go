@@ -27,6 +27,7 @@ const (
 	BindingRule = "GRPC-04"
 
 	MaxMessage      = 4 << 20
+	MaxSend         = 16 << 20
 	MaxFact         = 8 << 20
 	MaxResponses    = 1000
 	MaxEntries      = 200

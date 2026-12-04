@@ -18,6 +18,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
 )
@@ -95,6 +96,11 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 		}
 		sent = append(sent, msg)
 	}
+	for i, m := range sent {
+		if n := proto.Size(m); n > MaxSend {
+			return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "%s: %s is %d bytes, over the %d bytes the driver sends in one message; nothing was sent", ArgRule, sentName(md, i), n, MaxSend)
+		}
+	}
 	out, err := d.outgoing(a.Metadata, p.Credential)
 	if err != nil {
 		return protocol.CallResult{}, err
@@ -116,7 +122,7 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 		return protocol.CallResult{}, res
 	}
 	st := statusOf(o.err)
-	if st.Code() == codes.ResourceExhausted && strings.HasPrefix(st.Message(), "grpc: received message larger than max") {
+	if st.Code() == codes.ResourceExhausted && strings.HasPrefix(st.Message(), "grpc: received message larger than max") && len(o.header) > 0 {
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseResponseTooLarge, "%s -> a response message is larger than %d bytes, the most the driver reads", full, MaxMessage)
 	}
 	if o.local != nil {
@@ -155,6 +161,13 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 			DurationMS:      took.Milliseconds(),
 		},
 	}, nil
+}
+
+func sentName(md protoreflect.MethodDescriptor, i int) string {
+	if md.IsStreamingClient() {
+		return fmt.Sprintf("messages[%d]", i)
+	}
+	return "message"
 }
 
 func nonNilList(l []any) []any {

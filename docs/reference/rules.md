@@ -141,7 +141,7 @@ Each driver checks its own steps, policy and binding during `validate` and befor
 
 | Rule | What it refuses or reports | Exit |
 |---|---|---|
-| HTTP-02 | `${secret...}` in an argument its driver takes no secret in ([where a secret may stand](specifications.md#where-a-secret-may-stand)), or `${fill(N)}` outside an http request's body or headers, a `ws.connect`'s headers, a `ws.send`'s `json` or `text`, or a `browser.fill` value | 3 |
+| HTTP-02 | `${secret...}` in an argument its driver takes no secret in ([where a secret may stand](specifications.md#where-a-secret-may-stand)), or `${fill(N)}` outside an http request's body or headers, a `ws.connect`'s headers, a `ws.send`'s `json` or `text`, a `browser.fill` value, a `kafka.produce`'s key, value or header values, a `rabbitmq.publish`'s body or header values, an `sqs.send`'s body or attribute values, a `grpc.call`'s `message`, `messages` or `metadata` values, a `lambda.invoke`'s `event`, or a `lambda.url`'s `headers`, `body` or `body_text` | 3 |
 | HTTP-04 | A binding without `user_agent`, or a specification or the binding's `headers` that sets `User-Agent` | 3 |
 | HTTP-05 | A path that doesn't start with `/` or holds `?`, `#`, `\`, a space or a control character once values are inserted, a specification or the binding's `headers` that sets `Host`, a `host` that isn't a lower-case host name or matches none of the binding's `virtual_hosts`, and a request that would leave the target | 3 or step |
 | HTTP-08 | A path in an http step's `expect` or `save` that names a response header with capital letters, since the fact holds header names in lower case, or a header both expected and absent | 3 |

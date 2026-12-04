@@ -296,6 +296,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `redis` | The redis driver | Yes: `official: redis` |
 | `redis.pubsub` | The redis driver's Pub/Sub reads, `redis.subscribe` and `redis.messages`, and its policy's `channels` | Yes: `redis.subscribe`, `redis.messages`, policy `channels` |
 | `references.escape` | `$${` writes a literal `${` wherever Proctor replaces references | Yes: `$${` in a step's `with` or expectations, a driver policy or a `binding` template |
+| `references.fill_messages` | `${fill(N)}` in the message a step sends on kafka, rabbitmq, sqs, grpc and lambda: a `kafka.produce`'s key, value and header values, a `rabbitmq.publish`'s body and header values, an `sqs.send`'s body and attribute values, a `grpc.call`'s `message`, `messages` and `metadata` values, a `lambda.invoke`'s `event`, and a `lambda.url`'s `headers`, `body` and `body_text` ([References](specifications.md#references-and-tables)) | Yes: `${fill(N)}` in a step's `with` on one of those drivers |
 | `references.hmac` | `${hmac.sha256(...)}` and `${hmac.sha512(...)}` sign a step's arguments with a declared secret ([Signatures](specifications.md#signatures)) | Yes: `${hmac...}` in a step's `with` |
 | `references.secret_matchers` | `${secret.<name>}` in `excludes` and `differs` | Yes: `${secret...}` in a step's `excludes` or `differs` |
 | `references.text_where_text` | A whole reference to a number or a boolean is sent as its text where the operation's `args_schema` takes only text | No: how Proctor fills in a value |

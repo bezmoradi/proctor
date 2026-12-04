@@ -43,7 +43,14 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		return v.r, nil
 	}
 	v.r.Refs = refs.NamesIn(p.Args)
-	refs.RefuseFill(v.add, "$.with", p.Args, "a Lambda step")
+	var fillAt []string
+	switch p.Op {
+	case OpInvoke:
+		fillAt = []string{"$.with.event"}
+	case OpURL:
+		fillAt = []string{"$.with.headers", "$.with.body", "$.with.body_text"}
+	}
+	refs.RefuseFill(v.add, "$.with", p.Args, "a Lambda step", fillAt...)
 	args, isObject := p.Args.(map[string]any)
 	if !isObject {
 		v.add("EXE-01", "$.with", "with must be an object that names the function")

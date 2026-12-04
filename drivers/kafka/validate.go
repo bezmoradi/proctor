@@ -43,7 +43,11 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		v.add("FIX-03", "$.do", "reading Kafka is a verification step; setup goes through the application, or produces with kafka.produce")
 	}
 	v.r.Refs = refs.NamesIn(p.Args)
-	refs.RefuseFill(v.add, "$.with", p.Args, "a Kafka step")
+	var fillAt []string
+	if p.Op == OpProduce {
+		fillAt = []string{"$.with.key", "$.with.value", "$.with.headers"}
+	}
+	refs.RefuseFill(v.add, "$.with", p.Args, "a Kafka step", fillAt...)
 	if len(schema.Check(argsSchema, p.Args, schema.AllowRefs)) > 0 {
 		return v.r, nil
 	}

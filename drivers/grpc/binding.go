@@ -105,7 +105,7 @@ func (d *Driver) parseBinding(raw any, secrets protocol.Secrets) error {
 			Backoff:           backoff.Config{BaseDelay: 100 * time.Millisecond, Multiplier: 1.6, Jitter: 0.2, MaxDelay: time.Second},
 			MinConnectTimeout: 5 * time.Second,
 		}),
-		grpclib.WithDefaultCallOptions(grpclib.MaxCallRecvMsgSize(MaxMessage), grpclib.MaxCallSendMsgSize(MaxMessage)),
+		grpclib.WithDefaultCallOptions(grpclib.MaxCallRecvMsgSize(MaxMessage), grpclib.MaxCallSendMsgSize(MaxSend)),
 	)
 	if err != nil {
 		return ruleError([]string{fmt.Sprintf("connection: target %q: %v", b.Target, err)}, BindingRule)

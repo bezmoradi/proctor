@@ -265,6 +265,8 @@ var (
 	}
 )
 
+var fillMessageDrivers = map[string]bool{"grpc": true, "kafka": true, "lambda": true, "rabbitmq": true, "sqs": true}
+
 func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Manifest) map[string]string {
 	u := &featureUses{c: c, used: map[string]string{}}
 	u.config(cfg)
@@ -616,6 +618,9 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 	official := u.c.Drivers[name].Official
 	if f := opFeatures[official+"."+op]; f != "" {
 		u.note(f, where)
+	}
+	if fillMessageDrivers[official] && holdsRef(st.With, expr.IsFill) {
+		u.note("references.fill_messages", where)
 	}
 	if official == "dynamodb" && holdsSetForm([]any{st.With, st.Expect, st.ExpectOneOf, st.Save}) {
 		u.note("dynamodb.sets", where)

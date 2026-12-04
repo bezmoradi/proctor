@@ -27,7 +27,7 @@ const (
 	MaxOpen       = 16
 	MaxMessages   = 10000
 	MaxKept       = 12 << 20
-	MaxRecord     = 1 << 20
+	MaxRecord     = 8 << 20
 	MaxHeaders    = 64
 	MaxTopicName  = 249
 	MaxGroupName  = 255
@@ -286,6 +286,7 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 		kgo.ProducerLinger(0),
 		kgo.RecordDeliveryTimeout(CallTimeout),
 		kgo.ProducerBatchMaxBytes(MaxRecord+(64<<10)),
+		kgo.ProducerBatchCompression(kgo.NoCompression()),
 	)...)
 	if err != nil {
 		return protocol.Lastingf(protocol.CauseInvalidRequest, "connection: %s (%s)", b.scrub(err.Error()), ruleBinding)

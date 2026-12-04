@@ -289,6 +289,7 @@ var features = []string{
 	"redis",
 	"redis.pubsub",
 	"references.escape",
+	"references.fill_messages",
 	"references.hmac",
 	"references.secret_matchers",
 	"references.text_where_text",

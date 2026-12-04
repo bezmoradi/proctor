@@ -58,6 +58,11 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		v.add("EXE-03", "$.expect", "%s needs at least one expectation", what)
 	}
 	v.r.Refs = refs.NamesIn(p.Args)
+	var fillAt []string
+	if p.Op == OpPublish {
+		fillAt = []string{"$.with.body", "$.with.properties.headers"}
+	}
+	refs.RefuseFill(v.add, "$.with", p.Args, "a RabbitMQ step", fillAt...)
 	if len(schema.Check(argsSchema, p.Args, schema.AllowRefs)) > 0 {
 		return v.r, nil
 	}
@@ -245,7 +250,6 @@ func (v *validation) key(at, s string) bool {
 		switch {
 		case name == "run.id", savedRE.MatchString(name), valueRE.MatchString(name), refs.Computed(name), secretRE.MatchString(name):
 		case fillRE.MatchString(name):
-			v.add("HTTP-02", at, refs.FillRefusal, name, "a RabbitMQ step")
 			ok = false
 		default:
 			v.add(ruleArgs, at, "unsupported reference ${%s}: use ${run.id}, ${<identity>.<value>} or a value saved by an earlier step", name)
