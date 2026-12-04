@@ -240,6 +240,7 @@ var features = []string{
 	"manifest.groups",
 	"manifest.place",
 	"manifest.split",
+	"matchers.absent_parent",
 	"matchers.at_least",
 	"matchers.at_most",
 	"matchers.contains_each_some",

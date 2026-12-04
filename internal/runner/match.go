@@ -515,6 +515,31 @@ func filterMiss(c check, sel expr.Selection) (string, bool) {
 	return "", false
 }
 
+func absentParent(c check, fact any) (string, bool) {
+	segs := c.path.Segments()
+	if len(segs) < 2 || segs[0].IsIndex || segs[0].Name != "body" {
+		return "", false
+	}
+	parent := c.path.Prefix(len(segs) - 1)
+	sel := parent.Lookup(fact)
+	if !sel.Found {
+		return fmt.Sprintf("absent can't be judged: %s is %s, so nothing shows that %s is missing from it; absent below $.body passes only when the field above the path is there and %s", parent.String(), notPresent, c.target, parentKind(segs)), true
+	}
+	_, isObj := sel.Value.(map[string]any)
+	_, isList := sel.Value.([]any)
+	if last := segs[len(segs)-1]; last.IsIndex && !isList || !last.IsIndex && !isObj {
+		return fmt.Sprintf("absent can't be judged: %s is %s, so nothing shows that %s is missing from it; absent below $.body passes only when the field above the path is there and %s", parent.String(), expr.KindOf(sel.Value), c.target, parentKind(segs)), true
+	}
+	return "", false
+}
+
+func parentKind(segs []expr.Segment) string {
+	if segs[len(segs)-1].IsIndex {
+		return "a list"
+	}
+	return "an object"
+}
+
 func textsOnly(list []any) bool {
 	for _, el := range list {
 		if _, isText := el.(string); !isText {
@@ -746,6 +771,9 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 		if ok {
 			a.Present, a.Actual = true, got
 			fail("present in the fact, expected absent")
+		} else if why, unjudged := absentParent(c, fact); unjudged {
+			a.vacuous = true
+			fail(why)
 		}
 	case "keys":
 		want := c.want.([]string)

@@ -551,6 +551,8 @@ func vacuityOf(checks []check, s sampleResult, op string) string {
 			add(fmt.Sprintf("the driver left %s out of %s (%s: true)", unit, list, overflowMarkName))
 		} else if got, isList := got.([]any); c.kind == "excludes" && isList && len(got) == 0 {
 			add(fmt.Sprintf("%s is an empty list, so excludes on it can't be judged", c.target))
+		} else if c.kind == "absent" {
+			add(fmt.Sprintf("the field above %s isn't there as an object or list, so absent on it can't be judged", c.target))
 		} else if c.kind == "excludes" {
 			add(fmt.Sprintf("%s holds no text, key or number, so excludes on it can't be judged", c.target))
 		} else if m, _ := keyInNoElement(c.subs, got); m.kind != "" {
