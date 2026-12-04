@@ -223,8 +223,11 @@ func write(rec record) {
 	if dir == "" || !filepath.IsAbs(dir) {
 		fail(exitNoStart, "%s must name a folder by its absolute path, where each run's record is written", envOut)
 	}
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		fail(exitNoStart, "%s %s doesn't exist and couldn't be made: %v; make its parent folder, or point it at a folder the program's user can write", envOut, dir, err)
+	}
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-		fail(exitNoStart, "%s %s isn't a folder", envOut, dir)
+		fail(exitNoStart, "%s %s isn't a folder; point it at a folder the program's user can write", envOut, dir)
 	}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)

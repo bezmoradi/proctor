@@ -8,12 +8,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 )
 
 const (
 	WatchArg        = "-container-watch"
 	containerPrefix = "proctor-job-"
+	dirPrefix       = "proctor-compose-"
 	removeAgain     = 2 * time.Second
 )
 
@@ -41,6 +43,10 @@ func startWatcher(docker string) (*watcher, error) {
 	}
 	_ = cmd.Process.Release()
 	return &watcher{w: w}, nil
+}
+
+func jobDir(name string) string {
+	return filepath.Join(os.TempDir(), dirPrefix+strings.TrimPrefix(name, containerPrefix))
 }
 
 func (w *watcher) add(name string) error {
@@ -87,6 +93,9 @@ func Watch(docker string) int {
 		_ = cmd.Run()
 	}
 	remove()
+	for _, name := range names {
+		_ = os.RemoveAll(jobDir(name))
+	}
 	time.Sleep(removeAgain)
 	remove()
 	return 0

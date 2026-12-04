@@ -189,8 +189,11 @@ func (d *Driver) launch(pr prepared) (*proc, error) {
 		return nil, err
 	}
 	name := containerPrefix + hex.EncodeToString(b)
-	dir, err := os.MkdirTemp("", "proctor-compose-")
-	if err != nil {
+	if err := d.watch(name); err != nil {
+		return nil, protocol.Errorf(protocol.CauseDriverFailed, "cannot start the process that removes the job's container and folder if the driver is stopped: %v", err)
+	}
+	dir := jobDir(name)
+	if err := os.Mkdir(dir, 0o700); err != nil {
 		return nil, protocol.Errorf(protocol.CauseDriverFailed, "cannot make a folder for the job's Compose file: %v", err)
 	}
 	data, err := svc.runFile(d.conn.project, j.Name)
@@ -200,10 +203,6 @@ func (d *Driver) launch(pr prepared) (*proc, error) {
 	if err != nil {
 		_ = os.RemoveAll(dir)
 		return nil, protocol.Errorf(protocol.CauseDriverFailed, "cannot write the job's Compose file: %v", err)
-	}
-	if err := d.watch(name); err != nil {
-		_ = os.RemoveAll(dir)
-		return nil, protocol.Errorf(protocol.CauseDriverFailed, "cannot start the process that removes the job's container if the driver is stopped: %v", err)
 	}
 	argv := []string{"compose", "--project-name", d.conn.project, "--file", filepath.Join(dir, "job.json"), "--project-directory", d.conn.dir, "--progress", "quiet", "run", "-T", "--no-deps", "--name", name, svc.name}
 	argv = append(argv, pr.args...)

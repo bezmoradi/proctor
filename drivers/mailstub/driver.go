@@ -184,14 +184,14 @@ func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 	if d.client == nil {
 		return protocol.ProveResult{Proofs: []protocol.Proof{}}, nil
 	}
-	return proveSimFile(ctx, d.want, func(ctx context.Context) (string, map[string]string, bool, error) {
+	return proveSimFile(ctx, d.want, func(ctx context.Context) (string, error) {
 		ctx, cancel := context.WithTimeout(ctx, CallTimeout)
 		defer cancel()
 		rs, err := d.routes(ctx)
 		if err != nil {
-			return "", nil, false, err
+			return "", err
 		}
-		return rs.SHA256, nil, false, nil
+		return rs.SHA256, nil
 	})
 }
 

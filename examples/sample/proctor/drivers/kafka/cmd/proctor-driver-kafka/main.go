@@ -200,7 +200,7 @@ func (d *kafkaDriver) PolicyEntries() []protocol.PolicyEntry {
 	sort.Strings(aliases)
 	out := make([]protocol.PolicyEntry, 0, len(aliases))
 	for _, a := range aliases {
-		out = append(out, protocol.PolicyEntry{Key: "topics: " + a, Rule: "KAFKA-03", Use: "a kafka.events read of topic " + a})
+		out = append(out, protocol.PolicyEntry{Key: "topics: " + a, Rule: "SAMPLE-03", Use: "a kafka.events read of topic " + a})
 	}
 	return out
 }
@@ -211,7 +211,7 @@ func (d *kafkaDriver) Validate(ctx context.Context, p protocol.ValidateParams) (
 		r.Problems = append(r.Problems, protocol.Problem{Rule: rule, Message: fmt.Sprintf(format, a...), Path: path})
 	}
 	if p.Op != opEvents {
-		add("KAFKA-01", "$.do", "unknown operation %q; the kafka driver has %q", p.Op, opEvents)
+		add("SAMPLE-01", "$.do", "unknown operation %q; the kafka driver has %q", p.Op, opEvents)
 		return r, nil
 	}
 	if p.Setup {
@@ -222,14 +222,14 @@ func (d *kafkaDriver) Validate(ctx context.Context, p protocol.ValidateParams) (
 		return r, nil
 	}
 	if _, ok := d.topics[a.Topic]; !ok {
-		add("KAFKA-03", "$.with.topic", "topic %q isn't an alias in the policy's topics; name one of them, or add it there", a.Topic)
+		add("SAMPLE-03", "$.with.topic", "topic %q isn't an alias in the policy's topics; name one of them, or add it there", a.Topic)
 		return r, nil
 	}
 	scoped := false
 	check := func(path, s string) {
 		names, err := refs.Names(s)
 		if err != nil {
-			add("KAFKA-01", path, "%v", err)
+			add("SAMPLE-01", path, "%v", err)
 		}
 		for _, n := range names {
 			switch {
@@ -237,7 +237,7 @@ func (d *kafkaDriver) Validate(ctx context.Context, p protocol.ValidateParams) (
 				scoped = true
 			case valueRE.MatchString(n):
 			default:
-				add("KAFKA-01", path, "unsupported reference ${%s}: use ${run.id}, ${<identity>.<value>} or a value saved by an earlier step", n)
+				add("SAMPLE-01", path, "unsupported reference ${%s}: use ${run.id}, ${<identity>.<value>} or a value saved by an earlier step", n)
 			}
 		}
 	}
@@ -246,20 +246,20 @@ func (d *kafkaDriver) Validate(ctx context.Context, p protocol.ValidateParams) (
 	}
 	if a.ValueContains != nil {
 		if *a.ValueContains == "" {
-			add("KAFKA-01", "$.with.value_contains", "value_contains needs text to look for")
+			add("SAMPLE-01", "$.with.value_contains", "value_contains needs text to look for")
 		}
 		check("$.with.value_contains", *a.ValueContains)
 	}
 	for _, k := range sortedKeys(a.Where) {
 		if !whereKey.MatchString(k) {
-			add("KAFKA-01", "$.with.where", "where key %q must be a dotted path of names into the record's JSON value, such as data.id", k)
+			add("SAMPLE-01", "$.with.where", "where key %q must be a dotted path of names into the record's JSON value, such as data.id", k)
 		}
 		if s, ok := a.Where[k].(string); ok {
 			check("$.with.where['"+k+"']", s)
 		}
 	}
 	if !scoped {
-		add("KAFKA-02", "$.with", "%s", errScoped)
+		add("SAMPLE-02", "$.with", "%s", errScoped)
 	}
 	r.Refs = refs.NamesIn(p.Args)
 	r.Uses = []string{"topics: " + a.Topic}

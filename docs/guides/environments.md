@@ -445,7 +445,8 @@ It writes one JSON file into the folder `PROCTOR_SPY_OUT` names, `<time in ns>-<
 | `secret_places` | where each was found, a list of `{ name, place }` sorted by `name`, such as `{ name: VENDOR_API_KEY, place: env VENDOR_API_KEY }` or `{ name: DB_PASSWORD, place: argv 2 }` |
 
 - `PROCTOR_SPY_SECRETS` names a file of `NAME=VALUE` lines, the format of `PROCTOR_ENV_FILE`, with blank lines and lines starting with `#` skipped; mount it read-only. A value shorter than 8 bytes is refused, since it would be found where it isn't, and the file's values are never written or shown.
-- Anything that keeps it from writing its record (`PROCTOR_SPY_OUT` unset, not an absolute path or not a folder it can write, a malformed secrets file) stops it before the program starts, with a `proctor-spy: ...` line on standard error and exit 127 (126 for a program it can't run), so a program never runs unrecorded. Give the container's user a folder it can write, and the host a way to read it, such as a bind mount.
+- When the folder `PROCTOR_SPY_OUT` names doesn't exist, it makes it, with mode 0700, but not its parent folders, so a mistyped path fails instead of making a tree somewhere else.
+- Anything that keeps it from writing its record (`PROCTOR_SPY_OUT` unset, not an absolute path, a missing folder whose parent is missing too, or not a folder it can write, a malformed secrets file) stops it before the program starts, with a `proctor-spy: ...` line on standard error and exit 127 (126 for a program it can't run), so a program never runs unrecorded. Give the container's user a folder it can write, and the host a way to read it, such as a bind mount.
 - It refuses to run itself, such as `PROCTOR_SPY_REAL_DIR` pointing at the folder it was mounted into.
 
 To put it in front of a program the application finds on `PATH`, give the application a folder first on its `PATH` holding a copy of `proctor-spy` named like the program, and `PROCTOR_SPY_REAL_DIR` the folder of the real one. For a program the application runs by its absolute path, such as one bundled in its image, copy the real program out of the image, and mount it beside the spy, which takes its place:
@@ -475,7 +476,7 @@ A scenario reads the records with the [fs driver](../reference/drivers/programs.
 
 The spy changes what runs in the container, so in front of a program the application's long-running services run, use it only in local runs, never in the environment an [authoritative run](ci-github.md) checks. A bind mount leaves the image's digest alone: authoritative mode's check that the binding's `built_digest` equals its `running_digest` (REP-11) still passes, while the container runs a program the image doesn't hold. A spy built into an image of its own changes the running digest instead, and REP-11 refuses the run (exit 4).
 
-A [one-shot job](#one-shot-jobs) the compose driver runs can't bind the spy's folder, which is writable (COMPOSE-03), so the spy writes into the job's own container and the driver copies its records out with the job's [`outputs`](../reference/drivers/programs.md#job-outputs). Mount `proctor-spy` and the secrets file as read-only files, which a job may have; point `PROCTOR_SPY_REAL_DIR` at the folder the real program has in the image, when the spy takes a name found earlier on `PATH`, or mount a copy of the real program as a read-only file; and point `PROCTOR_SPY_OUT` at a folder of the container's own files that the job's user can write, such as `/tmp`, not a tmpfs, which is gone when the job exits. Each run is a new container, so the folder holds only that run's records, beside anything else the job writes there:
+A [one-shot job](#one-shot-jobs) the compose driver runs can't bind the spy's folder, which is writable (COMPOSE-03), so the spy writes into the job's own container and the driver copies its records out with the job's [`outputs`](../reference/drivers/programs.md#job-outputs). Mount `proctor-spy` and the secrets file as read-only files, which a job may have; point `PROCTOR_SPY_REAL_DIR` at the folder the real program has in the image, when the spy takes a name found earlier on `PATH`, or mount a copy of the real program as a read-only file; and point `PROCTOR_SPY_OUT` at a folder of the container's own files in a folder the job's user can write, such as `/tmp/spy`, which the spy makes, not on a tmpfs, which is gone when the job exits. Each run is a new container, so the folder holds only that run's records:
 
 ```yaml
 # proctor/environments/compose.yaml: the job's service
@@ -483,7 +484,7 @@ A [one-shot job](#one-shot-jobs) the compose driver runs can't bind the spy's fo
     image: ${APP_IMAGE:?}
     profiles: [jobs]
     environment:
-      PROCTOR_SPY_OUT: /tmp
+      PROCTOR_SPY_OUT: /tmp/spy
       PROCTOR_SPY_REAL_DIR: /usr/bin
       PROCTOR_SPY_SECRETS: /run/proctor-spy/secrets.env
     volumes:
@@ -493,10 +494,10 @@ A [one-shot job](#one-shot-jobs) the compose driver runs can't bind the spy's fo
 
 ```yaml
 # proctor/proctor.yaml: the job's policy
-        invoices: { service: invoices, kind: act, targets: [invoices], outputs: [/tmp] }
+        invoices: { service: invoices, kind: act, targets: [invoices], outputs: [/tmp/spy] }
 ```
 
-A step saves the run's `$.outputs_folder`, and the fs steps read the records under `<folder>/tmp`, with a root on the binding's `outputs_dir`. This works in an authoritative run too: the base commit's Compose files mount the spy, the report's `proof job_container` names every file mounted into the job, and the driver, not the tested commit, copies the records out. The records are written inside the container the tested image runs in, though, so the job's own code could write or change one there: a record shows what the spy saw only as far as the tested program leaves the folder alone.
+A step saves the run's `$.outputs_folder`, and the fs steps read the records under `<folder>/tmp/spy`, with a root on the binding's `outputs_dir`. This works in an authoritative run too: the base commit's Compose files mount the spy, the report's `proof job_container` names every file mounted into the job, and the driver, not the tested commit, copies the records out. The records are written inside the container the tested image runs in, though, so the job's own code could write or change one there: a record shows what the spy saw only as far as the tested program leaves the folder alone.
 
 ## What the kit needs
 
