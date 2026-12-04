@@ -36,7 +36,7 @@ The scenarios are the tested commit's. A change to a protected file, in `proctor
 
 ## Releasing
 
-Only the owner (bezmoradi) can release: `.github/workflows/release.yml` refuses a tag pushed by anyone else, one not on main, and one that isn't `vMAJOR.MINOR.PATCH` or `vMAJOR.MINOR.PATCH-PRERELEASE`. A prerelease tag makes a prerelease, which `latest` and the update check skip.
+Only the owner (bezmoradi) can release: `.github/workflows/release.yml` refuses a tag pushed by anyone else, one not on main, and one that isn't `vMAJOR.MINOR.PATCH` or `vMAJOR.MINOR.PATCH-PRERELEASE`. A prerelease tag makes a prerelease, which `latest` and the update check skip, and the [`setup-proctor` action](guides/install.md#in-ci) refuses. That action checks a release against `release.yml`'s path and the archive layout `scripts/release.sh` builds, so a change to either changes `actions/setup-proctor/setup.sh` too.
 
 1. Set the new version: the tag is the version, and the only file that names it is [Repository drivers](guides/repository-drivers.md#writing-a-driver), whose `go get github.com/bezmoradi/proctor/protocol@vX.Y.Z` line must name the new version; change it in a pull request first.
 2. Tag main for Proctor and for the protocol module, and push both tags:

@@ -5,7 +5,7 @@
 To use them:
 
 1. Copy `proctor.yml` to `.github/workflows/`, `CODEOWNERS` to `.github/`, and `verify/` to `proctor/verify/`, so `/proctor/` in CODEOWNERS covers it.
-2. Replace the owners. Set `PROCTOR_VERSION` to a release, and `PROCTOR_SHA256` to the line for `proctor-<version>-linux-amd64.tar.gz` in that release's `SHA256SUMS`, after you have verified the archive's signature (see [Other ways to install](../../docs/guides/install.md#other-ways-to-install)).
+2. Replace the owners. Set `PROCTOR_VERSION` to a release, `PROCTOR_SHA256` to the line for `proctor-<version>-linux-amd64.tar.gz` in that release's `SHA256SUMS`, and `<commit>` in `bezmoradi/proctor/actions/setup-proctor@<commit>` to a commit of Proctor's repository (see [In CI](../../docs/guides/install.md#in-ci)).
 3. Set `PROCTOR_IDENTITIES` to the `bearer` identities `proctor/proctor.yaml` declares, and adapt `verify/compose.verify.yaml` to the application: its dependencies, port 8080 and its issuer setting. Pin every image there by digest.
 4. Protect the target branch with the settings below.
 
@@ -19,7 +19,7 @@ To use them:
   - loads the image and checks its ID against the build's digest.
   - takes `proctor/verify/` **from the base commit**, never from the pull request, and refuses anything there that isn't a regular file. An unapproved change to the environment, such as a privileged container or a host mount, never runs on this host with this job's token. A change to `proctor/verify/` takes effect once it's merged.
   - starts the environment with `docker compose up --wait` under `env -i`, so no variable of the job, such as the OIDC request token, reaches a container. Then it checks that the running container's image is the built one.
-  - downloads the release archive, checks its SHA-256 against the pin right before use, extracts it under `$RUNNER_TEMP` (outside the checkout), checks the archive's own `SHA256SUMS`, and logs the SHA-256 of the `proctor` it runs. Its drivers sit beside it, as INT-17 requires.
+  - installs the pinned release with the [`setup-proctor` action](../../docs/guides/install.md#in-ci) in the step right before it runs Proctor: the action checks the signed provenance of the archive and of the release's `SHA256SUMS`, the archive against the pin and `SHA256SUMS`, its files against its own `SHA256SUMS` and `proctor version`, extracts it under `$RUNNER_TEMP` (outside the checkout), and logs the SHA-256 of the `proctor` it installed. Its drivers sit beside it, as INT-17 requires.
   - asks the environment's identity provider for each identity's token, masks it, and passes it to Proctor in an environment variable that the binding names. The binding (mode 0600, under `$RUNNER_TEMP`) holds variable names, never tokens, and marks the environment `disposable: true`.
   - runs Proctor with `--pr-head` for a pull request, or `--base` for a merge group, and uploads the report, also when Proctor failed. Finally it tears the environment down and deletes the binding.
 - **verdict** is the required check. It runs with `if: always()` and no permissions, downloads this attempt's report and fails when any job didn't succeed, or when the report is missing or isn't one JSON object that is an authoritative, passing report (`result: passed`, `exit_code: 0`) for this commit, run and attempt with a verified workflow identity (`trust.workflow_identity` an object, not `unverified`) (REP-13, MODE-03). A pull request from a fork gets no OIDC token, so Proctor refuses it (exit 4, MODE-03) and the verdict fails.

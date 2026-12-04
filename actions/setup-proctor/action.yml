@@ -1,0 +1,44 @@
+name: Set up Proctor
+description: Download a Proctor release, check its signed provenance, its checksums and its version, and put it on PATH.
+
+inputs:
+  version:
+    description: The release, latest or MAJOR.MINOR.PATCH without a v, such as 0.7.0.
+    required: false
+    default: latest
+  sha256:
+    description: The SHA-256 of the release's archive for the runner's platform, from its SHA256SUMS; needs version to name the release.
+    required: false
+    default: ''
+  install-dir:
+    description: A new or empty folder to install into; by default, a new folder under RUNNER_TEMP.
+    required: false
+    default: ''
+  resolve-only:
+    description: true to only find the release, for a job that runs once and passes version to the others; nothing is downloaded.
+    required: false
+    default: 'false'
+
+outputs:
+  version:
+    description: The release's version, such as 0.7.0.
+    value: ${{ steps.setup.outputs.version }}
+  tag:
+    description: The release's tag, such as v0.7.0.
+    value: ${{ steps.setup.outputs.tag }}
+  bin:
+    description: The folder holding proctor, its drivers, the simulators and proctor-spy; empty with resolve-only.
+    value: ${{ steps.setup.outputs.bin }}
+
+runs:
+  using: composite
+  steps:
+    - id: setup
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        SETUP_PROCTOR_VERSION: ${{ inputs.version }}
+        SETUP_PROCTOR_SHA256: ${{ inputs.sha256 }}
+        SETUP_PROCTOR_INSTALL_DIR: ${{ inputs.install-dir }}
+        SETUP_PROCTOR_RESOLVE_ONLY: ${{ inputs.resolve-only }}
+      run: bash "$GITHUB_ACTION_PATH/setup.sh"

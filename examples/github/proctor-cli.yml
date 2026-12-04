@@ -167,12 +167,15 @@ jobs:
           pattern: proctor-report-*
           merge-multiple: true
           path: ${{ runner.temp }}/earlier-reports
-      - name: Download Proctor
-        run: |
-          curl -fsSL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/proctor.tar.gz" \
-            "https://github.com/bezmoradi/proctor/releases/download/v$PROCTOR_VERSION/proctor-$PROCTOR_VERSION-linux-amd64.tar.gz"
+      - name: Set up Proctor
+        id: proctor
+        uses: bezmoradi/proctor/actions/setup-proctor@<commit>
+        with:
+          version: ${{ env.PROCTOR_VERSION }}
+          sha256: ${{ env.PROCTOR_SHA256 }}
       - name: Run Proctor
         env:
+          PROCTOR_BIN: ${{ steps.proctor.outputs.bin }}
           GITHUB_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           BUILT: ${{ needs.build.outputs.sha256 }}
@@ -181,15 +184,6 @@ jobs:
           TESTED: ${{ github.sha }}
           APPROVED: ${{ needs.approval.outputs.approved }}
         run: |
-          echo "$PROCTOR_SHA256  $RUNNER_TEMP/proctor.tar.gz" | sha256sum -c -
-          dist="$RUNNER_TEMP/proctor-dist"
-          rm -rf "$dist"
-          mkdir -p "$dist"
-          tar -xzf "$RUNNER_TEMP/proctor.tar.gz" -C "$dist" --no-same-owner
-          bin="$dist/proctor-$PROCTOR_VERSION-linux-amd64"
-          (cd "$bin" && sha256sum --strict -c SHA256SUMS)
-          echo "executing proctor with sha256 $(sha256sum "$bin/proctor" | cut -d' ' -f1)"
-
           umask 077
           binding="$RUNNER_TEMP/binding.yaml"
           {
@@ -207,7 +201,7 @@ jobs:
             set -- "$@" --approved-head "$head"
           fi
           mkdir -p "$RUNNER_TEMP/earlier-reports"
-          PATH="$RUNNER_TEMP/subject:$PATH" TMPDIR="$RUNNER_TEMP/work" "$bin/proctor" run --authoritative --config proctor/proctor.yaml \
+          PATH="$RUNNER_TEMP/subject:$PATH" TMPDIR="$RUNNER_TEMP/work" "$PROCTOR_BIN/proctor" run --authoritative --config proctor/proctor.yaml \
             --binding "$binding" --earlier-reports "$RUNNER_TEMP/earlier-reports" --received "$RUNNER_TEMP/received" \
             --report "$RUNNER_TEMP/report-$GITHUB_RUN_ATTEMPT.json" "$@"
       - name: Upload the report
