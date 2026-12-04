@@ -337,7 +337,7 @@ func (r *Report) describeSteps(p string, sc *model.Scenario, ats []stepAt, info 
 			in, found := info[at.ref]
 			if !found {
 				if _, configured := c.Drivers[driver]; doOK && configured {
-					r.add(Invalid, "EXE-01", p, "%s: driver %q gave no description of this step", where, driver)
+					r.add(Invalid, "EXE-01", p, "%s: driver %q gave no description of this step; a driver must describe every step it validates, so fix the driver or report it to its author", where, driver)
 				}
 				return
 			}
@@ -385,10 +385,10 @@ func (r *Report) describeSteps(p string, sc *model.Scenario, ats []stepAt, info 
 				r.checkHandleUse(p, where, st, in)
 			case "":
 				if len(in.Problems) == 0 {
-					r.add(Invalid, "EXE-01", p, "%s: driver %q gave no kind for this step; a step must act, observe or compute", where, driver)
+					r.add(Invalid, "EXE-01", p, "%s: driver %q gave no kind for this step; a step must act, observe or compute, so fix the driver or report it to its author", where, driver)
 				}
 			default:
-				r.add(Invalid, "EXE-01", p, "%s: driver %q described this step as %q; a step must act, observe or compute", where, driver, in.Kind)
+				r.add(Invalid, "EXE-01", p, "%s: driver %q described this step as %q; a step must act, observe or compute, so fix the driver or report it to its author", where, driver, in.Kind)
 			}
 			r.checkDriverTimeout(p, where, st, in, c)
 			seenRef := map[string]bool{}
@@ -419,7 +419,7 @@ func (r *Report) describeSteps(p string, sc *model.Scenario, ats []stepAt, info 
 				}
 			}
 			if in.Kind == kindAct && hasTime(st) && (!at.cleanup || st.Eventually != nil) {
-				r.add(Invalid, "TIME-11", p, "%s: eventually, consistently and never are only for steps that observe; this step acts", where)
+				r.add(Invalid, "TIME-11", p, "%s: eventually, consistently and never are only for steps that observe; this step acts, so remove it and wait with eventually on a later step that reads the result", where)
 			}
 			if in.Kind == kindObserve && at.cleanup && !hasTime(st) {
 				r.add(Invalid, "EXE-14", p, "%s: this step observes without eventually; in cleanup a step acts, or observes with eventually to wait until an act took effect (such as a stop before a delete), since an observation's other expectations are checks of the scenario, which belong in steps, where a mismatch fails it", where)
@@ -438,10 +438,10 @@ func (r *Report) describeSteps(p string, sc *model.Scenario, ats []stepAt, info 
 
 func (r *Report) checkCompute(p, where string, st *model.Step, at stepAt) {
 	if st.Repeat != nil {
-		r.add(Invalid, repeatRule, p, "%s: repeat can't be used on a step that computes; it reads no system, so every repetition would give the same value", where)
+		r.add(Invalid, repeatRule, p, "%s: repeat can't be used on a step that computes; it reads no system, so every repetition would give the same value; remove repeat", where)
 	}
 	if hasTime(st) {
-		r.add(Invalid, "TIME-11", p, "%s: eventually, consistently and never are only for steps that observe; this step computes a value from its arguments and the clock, which reads no system, so there is nothing to wait for", where)
+		r.add(Invalid, "TIME-11", p, "%s: eventually, consistently and never are only for steps that observe; this step computes a value from its arguments and the clock, which reads no system, so there is nothing to wait for; remove it", where)
 	}
 	if at.cleanup {
 		r.add(Invalid, "EXE-14", p, "%s: this step computes a value, which only a later step can use, and cleanup can't save one; compute it in steps or setup and save it there", where)
@@ -463,13 +463,13 @@ func targetsRunScoped(targets []string, saved map[string]bool) bool {
 func (r *Report) checkHandleUse(p, where string, st *model.Step, in model.StepInfo) {
 	switch {
 	case st.As != "" && !in.OpensHandle:
-		r.add(Invalid, "HND-05", p, "%s: as %q: operation %s doesn't open a handle, so the step can't name one", where, st.As, st.Do)
+		r.add(Invalid, "HND-05", p, "%s: as %q: operation %s doesn't open a handle, so the step can't name one; remove as", where, st.As, st.Do)
 	case st.As == "" && in.OpensHandle && !in.HandleOptional:
 		r.add(Invalid, "HND-05", p, "%s: operation %s opens a handle; name it with as, so later steps can use it with on", where, st.Do)
 	}
 	switch {
 	case st.On != "" && !in.UsesHandle:
-		r.add(Invalid, "HND-06", p, "%s: on %q: operation %s doesn't use a handle, so the step can't name one", where, st.On, st.Do)
+		r.add(Invalid, "HND-06", p, "%s: on %q: operation %s doesn't use a handle, so the step can't name one; remove on", where, st.On, st.Do)
 	case st.On == "" && in.UsesHandle && !in.HandleOptional:
 		r.add(Invalid, "HND-06", p, "%s: operation %s works on a handle; name the handle with on, as opened by an earlier step's as", where, st.Do)
 	}
@@ -553,7 +553,7 @@ func (r *Report) checkStateChecks(p, where string, ds []described, c *model.Conf
 		st := d.at.step
 		if !d.acts() {
 			if st.NoStateCheck != "" {
-				r.add(Invalid, "EXE-07", p, "%s: no_state_check is only for steps that act", stepIn(where, st.ID, d.at.row))
+				r.add(Invalid, "EXE-07", p, "%s: no_state_check is only for steps that act; remove it", stepIn(where, st.ID, d.at.row))
 			}
 			continue
 		}
@@ -601,7 +601,7 @@ func (r *Report) checkStateChecks(p, where string, ds []described, c *model.Conf
 			if len(rejected) > 0 {
 				notCounted = "; not counted: " + strings.Join(rejected, "; ")
 			}
-			r.add(Invalid, "EXE-07", p, "%s acts, but no later step of the scenario checks the state it changed (add a later step that observes it%s, with at least one expectation, an accepted credential and an outcome its driver counts as reading state, which for http is a 2xx, 3xx, 404, 409, 410, 412 or 423 status; or set no_state_check to the reason none is possible)%s",
+			r.add(Invalid, "EXE-07", p, "%s acts, but no later step of the scenario checks the state it changed (add a later step that observes it%s, with at least one expectation, an accepted credential and an outcome its driver counts as reading state, which for http is a 2xx, 3xx, 404, 409, 410, 412 or 423 status; or set no_state_check to the reason none is possible, which weakens the check)%s",
 				stepIn(where, st.ID, d.at.row), reads, notCounted)
 		}
 	}
@@ -620,7 +620,7 @@ func guardFor(act, earlier described, accepted bool, c *model.Config) (bool, str
 			if earlier.at.ref.Scenario != act.at.ref.Scenario {
 				name = fmt.Sprintf("%s (row %s)", st.ID, earlier.at.ref.Scenario)
 			}
-			return false, fmt.Sprintf("step %s acts on the same target, but EXE-09 accepted it only through its waiver, and a waived act guards nothing (waive EXE-09 here too, with its own reason, or guard this step)", name)
+			return false, fmt.Sprintf("step %s acts on the same target, but EXE-09 accepted it only through its waiver, and a waived act guards nothing (guard this step, or waive EXE-09 here too, with its own reason, which weakens the check)", name)
 		}
 		return accepted && related, ""
 	case !earlier.observes():
@@ -747,7 +747,7 @@ func (r *Report) checkRunScoped(p, where string, ds []described, c *model.Config
 					if later.opener != nil {
 						inputs += fmt.Sprintf(" (with those of step %s, which opened its handle)", later.opener.ID)
 					}
-					msgs = append(msgs, fmt.Sprintf("%s sends %q and %s expects it, but neither the value nor %s hold ${run.id}, a ${uuid.<label>} or a saved value, so data from an earlier run could match (use ${run.id} or a ${uuid.<label>} in the value, in %s, such as the name of what it reads, or in what %s expects beside the value: another key of the same claim, a filter on its path, or an equal on a field of an object it is in; or, before %s, add a step that does the same %s with the same inputs as %s and expects each path where %s expects it to hold something else: equal with another literal, absent, or none; or waive FIX-05 on %s, which sends the value, with the reason it can't vary)", name, v, stepWord(later.at), inputs, inputs, stepWord(later.at), stepWord(d.at), later.at.step.Do, stepWord(later.at), stepWord(later.at), stepWord(d.at)))
+					msgs = append(msgs, fmt.Sprintf("%s sends %q and %s expects it, but neither the value nor %s hold ${run.id}, a ${uuid.<label>} or a saved value, so data from an earlier run could match (use ${run.id} or a ${uuid.<label>} in the value, in %s, such as the name of what it reads, or in what %s expects beside the value: another key of the same claim, a filter on its path, or an equal on a field of an object it is in; or, before %s, add a step that does the same %s with the same inputs as %s and expects each path where %s expects it to hold something else: equal with another literal, absent, or none; or waive FIX-05 on %s, which sends the value, with the reason it can't vary, which weakens the check)", name, v, stepWord(later.at), inputs, inputs, stepWord(later.at), stepWord(d.at), later.at.step.Do, stepWord(later.at), stepWord(later.at), stepWord(d.at)))
 					break
 				}
 			}
@@ -807,7 +807,7 @@ func (r *Report) checkRunScoped(p, where string, ds []described, c *model.Config
 			if len(notGuarding) > 0 {
 				notCounted = "; not counted: " + strings.Join(notGuarding, "; ")
 			}
-			r.add(Invalid, "EXE-09", p, "%s acts destructively on a fixed target (%s %s), which the scenario didn't create and may hold data that isn't the test's: the target refers to neither ${run.id}, a ${uuid.<label>} nor a value saved earlier in the scenario, and an identity value, a secret or a literal is the same in every scenario and run. Check it first with an earlier step on the same driver, or one sharing its policy (policy_from), that reads it, with at least one expectation and an outcome its driver counts as reading state (for example that it doesn't exist): the same target as written, a path above or below it, or a read whose policy entry shows it (shows); or act on it only after an earlier destructive step on the same target that EXE-09 accepted without a waiver; or use a target with a saved value, ${run.id} or a ${uuid.<label>}; or waive EXE-09 with the reason it's safe%s",
+			r.add(Invalid, "EXE-09", p, "%s acts destructively on a fixed target (%s %s), which the scenario didn't create and may hold data that isn't the test's: the target refers to neither ${run.id}, a ${uuid.<label>} nor a value saved earlier in the scenario, and an identity value, a secret or a literal is the same in every scenario and run. Check it first with an earlier step on the same driver, or one sharing its policy (policy_from), that reads it, with at least one expectation and an outcome its driver counts as reading state (for example that it doesn't exist): the same target as written, a path above or below it, or a read whose policy entry shows it (shows); or act on it only after an earlier destructive step on the same target that EXE-09 accepted without a waiver; or use a target with a saved value, ${run.id} or a ${uuid.<label>}; or waive EXE-09 with the reason it's safe, which weakens the check%s",
 				name, st.Do, strings.Join(writtenTargets(d), ", "), notCounted)
 		}
 	}
@@ -853,7 +853,7 @@ func (r *Report) checkWaiverUse(p, where, name string, d described, rule string,
 		checkedRows[key] = true
 		for _, named := range w.Rows {
 			if !rows[named] {
-				r.add(Invalid, rule, p, "%s: the %s waiver names row %q, which the table doesn't have", stepIn(where, st.ID, d.at.row), rule, named)
+				r.add(Invalid, rule, p, "%s: the %s waiver names row %q, which the table doesn't have; name a case id of the table", stepIn(where, st.ID, d.at.row), rule, named)
 			}
 		}
 	}

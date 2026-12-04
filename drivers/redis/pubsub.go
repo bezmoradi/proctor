@@ -228,16 +228,16 @@ func (d *Driver) checkSubscribe(a subscribeArgs) error {
 			}
 			if !isGlob {
 				if !allows(d.channels, s) {
-					return refuse("channel %q, with the saved values inserted, isn't inside the policy's channel patterns (%s), so nothing is subscribed (%s)", s, d.channelText(), rulePolicy)
+					return refuse("channel %q, with the saved values inserted, isn't inside the policy's channel patterns (%s), so nothing is subscribed; insert values that keep it inside them (%s)", s, d.channelText(), rulePolicy)
 				}
 				continue
 			}
 			g, err := parseGlob(s)
 			if err != nil {
-				return refuse("pattern %q, with the saved values inserted, isn't a valid pattern: every [ needs its ], so nothing is subscribed (%s)", s, ruleArgs)
+				return refuse("pattern %q, with the saved values inserted, isn't a valid pattern: every [ needs its ], so nothing is subscribed; insert values without [ or ] (%s)", s, ruleArgs)
 			}
 			if len(covering(d.channels, g)) == 0 {
-				return refuse("pattern %q, with the saved values inserted, can match channels outside the policy's channel patterns (%s), so nothing is subscribed (%s)", s, d.channelText(), rulePolicy)
+				return refuse("pattern %q, with the saved values inserted, can match channels outside the policy's channel patterns (%s), so nothing is subscribed; insert values that keep it inside them (%s)", s, d.channelText(), rulePolicy)
 			}
 		}
 		return nil

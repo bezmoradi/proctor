@@ -276,7 +276,7 @@ func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 		}
 		lines = append(lines, fmt.Sprintf("%s (%s)", p, ruleRole))
 	}
-	proof.Detail = strings.Join(lines, "; ")
+	proof.Detail = strings.Join(lines, "; ") + "; grant the role SELECT on the declared tables and nothing else, through no superuser role, and declare only tables that exist"
 	return protocol.ProveResult{Proofs: []protocol.Proof{proof}}, nil
 }
 

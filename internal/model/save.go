@@ -132,13 +132,13 @@ func CapturePattern(pattern string) (*regexp.Regexp, error) {
 	case pattern == "":
 		return nil, fmt.Errorf("capture is empty; give a pattern with one group, such as code=([0-9a-f]+)")
 	case len(pattern) > MaxPatternBytes:
-		return nil, fmt.Errorf("the capture pattern is %d bytes, longer than %d", len(pattern), MaxPatternBytes)
+		return nil, fmt.Errorf("the capture pattern is %d bytes, longer than %d; shorten it", len(pattern), MaxPatternBytes)
 	case strings.Contains(pattern, "${"):
 		return nil, fmt.Errorf("capture %q holds ${...}, which capture doesn't expand; write the pattern itself", pattern)
 	}
 	re, err := regexp.Compile(pattern)
 	if err != nil {
-		return nil, fmt.Errorf("capture %q isn't a valid RE2 regular expression: %v", pattern, err)
+		return nil, fmt.Errorf("capture %q isn't a valid RE2 regular expression: %v; correct it, without lookarounds or backreferences, which RE2 doesn't have", pattern, err)
 	}
 	if re.NumSubexp() != 1 {
 		return nil, fmt.Errorf("capture %q has %d groups; it needs exactly one, the part to save (write (?:...) for a group that isn't saved)", pattern, re.NumSubexp())

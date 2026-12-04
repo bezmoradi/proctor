@@ -62,9 +62,9 @@ func (w *wrapper) hash() (string, error) {
 	case err != nil:
 		return "", fmt.Errorf("program %s can't be run: %v", w.path, pathProblem(err))
 	case !fi.Mode().IsRegular():
-		return "", fmt.Errorf("program %s isn't a regular file", w.path)
+		return "", fmt.Errorf("program %s isn't a regular file; point wrapper at the program file itself", w.path)
 	case fi.Mode().Perm()&0o111 == 0:
-		return "", fmt.Errorf("program %s isn't executable; the driver runs it directly, without a shell", w.path)
+		return "", fmt.Errorf("program %s isn't executable; the driver runs it directly, without a shell, so set its executable bit (chmod +x)", w.path)
 	}
 	f, err := os.Open(w.path)
 	if err != nil {
@@ -84,7 +84,7 @@ func (w *wrapper) unchanged() error {
 	case err != nil:
 		return fmt.Errorf("the binding's wrapper: %v (%s)", err, BindingRule)
 	case sum != w.sha256:
-		return fmt.Errorf("the binding's wrapper %s changed since the driver started: its sha256 was %s and is now %s, so the report would name another program than the one that ran (%s)", w.path, w.sha256, sum, BindingRule)
+		return fmt.Errorf("the binding's wrapper %s changed since the driver started: its sha256 was %s and is now %s, so the report would name another program than the one that ran; leave the wrapper unchanged while Proctor runs, and run again (%s)", w.path, w.sha256, sum, BindingRule)
 	}
 	return nil
 }
@@ -137,7 +137,7 @@ func (r *repository) checkOutside(p string) error {
 		return fmt.Errorf("%s can't be resolved: %v", p, pathProblem(err))
 	}
 	if rel, inside := r.inside(real); inside && !r.protected(rel) {
-		return fmt.Errorf("%s resolves to %s, in the repository's unprotected tree, where a pull request could change what runs on this machine", p, rel)
+		return fmt.Errorf("%s resolves to %s, in the repository's unprotected tree, where a pull request could change what runs on this machine; keep what it resolves to under %s/ or a protected_paths folder, or outside the repository", p, rel, r.protectedRoot)
 	}
 	return nil
 }

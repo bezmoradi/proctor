@@ -95,7 +95,7 @@ func (d *Driver) connect(ctx context.Context, p protocol.CallParams, start time.
 	}
 	for name, value := range a.Headers {
 		if hasControl(value) {
-			return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "%s: header %s holds a line break or control character once its values are filled in", ArgRule, name)
+			return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "%s: header %s holds a line break or control character once its values are filled in; insert a value without one", ArgRule, name)
 		}
 	}
 	s := &session{endpoint: strings.TrimRight(d.base.String(), "/") + a.Path, headers: a.Headers}

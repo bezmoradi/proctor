@@ -290,7 +290,7 @@ func (d *Driver) parsePolicy(raw any) error {
 			case s == alias:
 				bad("functions.%s.shows[%d] names the function itself; a read of a function already counts for its own invocations", alias, i)
 			case pol.Functions[s] == nil:
-				bad("functions.%s.shows[%d] %q isn't a function the policy names (it names %s)", alias, i, s, strings.Join(aliases, ", "))
+				bad("functions.%s.shows[%d] %q isn't a function the policy names (it names %s); name one of them", alias, i, s, strings.Join(aliases, ", "))
 			case seen[s]:
 				bad("functions.%s.shows names %q twice", alias, s)
 			}
@@ -425,7 +425,7 @@ func localOnly(network, address string, _ syscall.RawConn) error {
 	}
 	ip := net.ParseIP(host)
 	if ip == nil || !localIP(ip) {
-		return fmt.Errorf("the endpoint resolved to %s, which is neither a loopback nor a private address, so the driver didn't connect (%s)", host, EndpointRule)
+		return fmt.Errorf("the endpoint resolved to %s, which is neither a loopback nor a private address, so the driver didn't connect; point the endpoint at an emulator on this machine or a private network (%s)", host, EndpointRule)
 	}
 	return nil
 }
@@ -458,7 +458,7 @@ func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 	}
 	if len(outside) > 0 {
 		return protocol.ProveResult{Proofs: []protocol.Proof{{Name: "local_endpoints", Status: protocol.ProofFailed,
-			Detail: strings.Join(outside, "; ") + ", which is neither a loopback nor a private address; the driver invokes only functions that run locally (" + EndpointRule + ")"}}}, nil
+			Detail: strings.Join(outside, "; ") + ", which is neither a loopback nor a private address; the driver invokes only functions that run locally, so point each endpoint at an emulator on this machine or a private network (" + EndpointRule + ")"}}}, nil
 	}
 	return protocol.ProveResult{Proofs: []protocol.Proof{{Name: "local_endpoints", Status: protocol.ProofProven,
 		Detail: "every function's endpoint is a loopback address or a local name that resolves only to loopback or private addresses, and the driver sends no AWS credentials or signatures"}}}, nil

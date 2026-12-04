@@ -164,7 +164,7 @@ func (v *validation) connect(args map[string]any) {
 		}
 		seen[lower] = name
 		if s, _ := headers[name].(string); !refs.Has(s) && hasControl(s) {
-			v.add(ArgRule, "$.with.headers", "header %s holds a line break or control character", name)
+			v.add(ArgRule, "$.with.headers", "header %s holds a line break or control character; remove it", name)
 		}
 	}
 }
@@ -188,10 +188,10 @@ func (d *Driver) checkCallTool(v *validation, p protocol.ValidateParams, args ma
 		v.add(ArgRule, "$.with.name", "name is empty; give the name of a tool the policy declares")
 		return
 	case e == nil && written != name:
-		v.add(DeclareRule, "$.with.name", "tool %q, %q with each ${...} written as {}, isn't declared in the mcp driver's policy (%s); only declared tools are called", name, written, declared(d.policy.Tools))
+		v.add(DeclareRule, "$.with.name", "tool %q, %q with each ${...} written as {}, isn't declared in the mcp driver's policy (%s); only declared tools are called; declare it under tools in the policy, with its kind and targets", name, written, declared(d.policy.Tools))
 		return
 	case e == nil:
-		v.add(DeclareRule, "$.with.name", "tool %q isn't declared in the mcp driver's policy (%s); only declared tools are called", name, declared(d.policy.Tools))
+		v.add(DeclareRule, "$.with.name", "tool %q isn't declared in the mcp driver's policy (%s); only declared tools are called; declare it under tools in the policy, with its kind and targets", name, declared(d.policy.Tools))
 		return
 	}
 	v.r.Uses = []string{toolKey(written)}
@@ -264,15 +264,15 @@ func checkPath(p string) error {
 	case !strings.HasPrefix(p, "/"):
 		return fmt.Errorf("path %q must start with /", p)
 	case strings.HasPrefix(p, "//"):
-		return fmt.Errorf("path %q can't start with //", p)
+		return fmt.Errorf("path %q can't start with //, which names a host; start it with a single /", p)
 	case strings.ContainsAny(p, "?#\\ "):
 		return fmt.Errorf("path %q can't hold ?, #, \\ or a space", p)
 	case hasControl(p):
-		return fmt.Errorf("path %q holds a control character", p)
+		return fmt.Errorf("path %q holds a control character; remove it", p)
 	}
 	for _, seg := range strings.Split(p[1:], "/") {
 		if seg == "." || seg == ".." {
-			return fmt.Errorf("path %q has a . or .. segment", p)
+			return fmt.Errorf("path %q has a . or .. segment; write the path it stands for without them", p)
 		}
 	}
 	return nil

@@ -602,7 +602,7 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 	}
 	if why, bad := invalidBody(c, fact); bad {
 		a.Expected, a.vacuous = c.want, true
-		fail(fmt.Sprintf("the response body isn't valid JSON (body_invalid: %s), so %s on %s can't be judged (HTTP-10); its text is in $.%s", why, c.kind, c.target, cutTextName))
+		fail(fmt.Sprintf("the response body isn't valid JSON (body_invalid: %s), so %s on %s can't be judged (HTTP-10); fix the application so the body it sends as JSON is valid JSON, or claim on its text, which is in $.%s", why, c.kind, c.target, cutTextName))
 		return r.redactAssertion(a, c, elem, red)
 	}
 	sel := c.path.Lookup(fact)

@@ -89,7 +89,7 @@ func Allowed(method string, u *url.URL) error {
 			return fmt.Errorf("path %q refused: a network is inspected only by the 64-digit ID Docker gave", u.Path)
 		}
 	default:
-		return fmt.Errorf("path %q refused: it isn't on the docker driver's list (DKR-05)", u.Path)
+		return fmt.Errorf("path %q refused: it isn't on the docker driver's list, which is a fault in the driver, not in the specification (DKR-05)", u.Path)
 	}
 	for k, vs := range query {
 		if !slices.Contains(keys, k) {

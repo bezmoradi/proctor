@@ -30,19 +30,19 @@ func (r *Report) checkRepeat(p, where string, at stepAt, st *model.Step) {
 		return
 	}
 	if at.cleanup {
-		r.add(Invalid, repeatRule, p, "%s: repeat can't be used in cleanup or teardown; a cleanup step frees what the scenario made once, and retry sends a busy act again", where)
+		r.add(Invalid, repeatRule, p, "%s: repeat can't be used in cleanup or teardown; a cleanup step frees what the scenario made once, and retry sends a busy act again; remove repeat", where)
 	}
 	if hasTime(st) {
-		r.add(Invalid, repeatRule, p, "%s: a step can't have both repeat and eventually, consistently or never; repeat sends the step a set number of times and judges each answer, while those sample a read over a window", where)
+		r.add(Invalid, repeatRule, p, "%s: a step can't have both repeat and eventually, consistently or never; repeat sends the step a set number of times and judges each answer, while those sample a read over a window; keep one of them", where)
 	}
 	if st.As != "" {
-		r.add(Invalid, repeatRule, p, "%s: repeat can't be used with as, since every repetition would open another handle under one name", where)
+		r.add(Invalid, repeatRule, p, "%s: repeat can't be used with as, since every repetition would open another handle under one name; open the handle in an earlier step, and repeat a step that uses it with on", where)
 	}
 	switch {
 	case rp.Times < 2:
 		r.add(Invalid, repeatRule, p, "%s: repeat.times is %d; give 2 or more, since a step sent once needs no repeat", where, rp.Times)
 	case rp.Times > r.limits.maxSamples:
-		r.add(Invalid, repeatRule, p, "%s: repeat.times is %d, more than time_limits.max_samples (%d), the most calls one step may make", where, rp.Times, r.limits.maxSamples)
+		r.add(Invalid, repeatRule, p, "%s: repeat.times is %d, more than time_limits.max_samples (%d), the most calls one step may make; give fewer times, or raise max_samples in proctor.yaml, where review sees it", where, rp.Times, r.limits.maxSamples)
 	}
 	switch rp.Check {
 	case "", model.RepeatCheckEach, model.RepeatCheckLast:
@@ -64,6 +64,6 @@ func (r *Report) checkRepeat(p, where string, at stepAt, st *model.Step) {
 		return
 	}
 	if span := time.Duration(rp.Times-1) * every; span > r.limits.maxWindow || span/time.Duration(rp.Times-1) != every {
-		r.add(Invalid, waitRule, p, "%s: repeat of %d every %s spans %s from the first repetition to the last, longer than time_limits.max_window (%s)", where, rp.Times, every, span, r.limits.maxWindow)
+		r.add(Invalid, waitRule, p, "%s: repeat of %d every %s spans %s from the first repetition to the last, longer than time_limits.max_window (%s); give fewer times or a shorter every", where, rp.Times, every, span, r.limits.maxWindow)
 	}
 }

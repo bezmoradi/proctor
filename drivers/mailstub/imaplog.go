@@ -50,7 +50,7 @@ func validateIMAPLog(p protocol.ValidateParams) protocol.ValidateResult {
 	r := protocol.ValidateResult{Kind: protocol.KindObserve, StateCheck: &yes, Targets: []string{IMAPTarget}}
 	pr := problems{&r}
 	if p.Setup {
-		pr.add("FIX-03", "$.do", "reading the IMAP commands the sim received is a verification step; setup goes through the application")
+		pr.add("FIX-03", "$.do", "reading the IMAP commands the sim received is a verification step; setup goes through the application, so move this read into a scenario's steps")
 	}
 	if p.Args != nil {
 		if _, ok := p.Args.(map[string]any); !ok {
@@ -120,7 +120,7 @@ func (d *Driver) imapLog(ctx context.Context, p protocol.CallParams) (protocol.C
 	se := readSimError(body)
 	switch {
 	case status == http.StatusBadRequest && se.Code == "unknown_user":
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: %s", rule02, se.Error)
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: %s; name a user the sim's configuration has, or add it there", rule02, se.Error)
 	case status == http.StatusBadRequest:
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: the sim refused the read: %s", rule01, se.Error)
 	case status == http.StatusNotFound:

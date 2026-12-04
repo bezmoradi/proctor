@@ -85,7 +85,7 @@ func (b *book) open() (*os.File, error) {
 			sub, err := descend(dir, name)
 			_ = dir.Close()
 			if err != nil {
-				return nil, failf(protocol.CauseQueryError, "the notebook %s: %s, on the way to it, %v; the driver opens the notebook's folder at the real path it had when the driver became ready, without following a link (%s)", b.real, at, problem(err), fileRule)
+				return nil, failf(protocol.CauseQueryError, "the notebook %s: %s, on the way to it, %v; the driver opens the notebook's folder at the real path it had when the driver became ready, without following a link; keep its folder where it was, not moved, replaced or linked, while Proctor runs (%s)", b.real, at, problem(err), fileRule)
 			}
 			dir = sub
 		}
@@ -98,12 +98,12 @@ func (b *book) open() (*os.File, error) {
 	case err != nil:
 		return nil, failf(protocol.CauseQueryError, "the notebook %s can't be read: %s (%s)", b.real, pathProblem(err), fileRule)
 	case fi.Mode()&fs.ModeSymlink != 0:
-		return nil, failf(protocol.CauseUnsupportedResult, "the notebook %s is now a symbolic link, and the driver never follows one (%s)", b.real, fileRule)
+		return nil, failf(protocol.CauseUnsupportedResult, "the notebook %s is now a symbolic link, and the driver never follows one; let the fake append to the file itself (%s)", b.real, fileRule)
 	case !fi.Mode().IsRegular():
-		return nil, failf(protocol.CauseUnsupportedResult, "the notebook %s is no longer a regular file (%s)", b.real, fileRule)
+		return nil, failf(protocol.CauseUnsupportedResult, "the notebook %s is no longer a regular file; let the fake append to the file itself (%s)", b.real, fileRule)
 	}
 	if n, ok := links(fi); ok && n != 1 {
-		return nil, failf(protocol.CauseUnsupportedResult, "the notebook %s now has %d hard links, so it may share its content with a file elsewhere, and the driver reads only a file with one (%s)", b.real, n, fileRule)
+		return nil, failf(protocol.CauseUnsupportedResult, "the notebook %s now has %d hard links, so it may share its content with a file elsewhere, and the driver reads only a file with one; let the fake append to a file of its own (%s)", b.real, n, fileRule)
 	}
 	f, err := dir.OpenFile(b.name, os.O_RDONLY|openFlags, 0)
 	if err != nil {
@@ -112,7 +112,7 @@ func (b *book) open() (*os.File, error) {
 	st, err := f.Stat()
 	if err != nil || !st.Mode().IsRegular() || !os.SameFile(fi, st) {
 		_ = f.Close()
-		return nil, failf(protocol.CauseQueryError, "the notebook %s changed while the driver opened it (%s)", b.real, fileRule)
+		return nil, failf(protocol.CauseQueryError, "the notebook %s changed while the driver opened it; let the fake append to the file, never replace it (%s)", b.real, fileRule)
 	}
 	return f, nil
 }

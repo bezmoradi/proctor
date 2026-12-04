@@ -93,12 +93,12 @@ func (d *Driver) checkMethod(v *validation, args map[string]any) protoreflect.Me
 	}
 	sd := d.schema.services[svc]
 	if sd == nil {
-		v.add(DeclareRule, "$.with.service", "service %s isn't defined by the protos the grpc driver's policy names (%s)", svc, d.schema.serviceNames())
+		v.add(DeclareRule, "$.with.service", "service %s isn't defined by the protos the grpc driver's policy names (%s); name one of them, or add the .proto file that defines it to protos", svc, d.schema.serviceNames())
 		return nil
 	}
 	md := sd.Methods().ByName(protoreflect.Name(method))
 	if md == nil {
-		v.add(DeclareRule, "$.with.method", "service %s has no method %s (it has %s)", svc, method, methodNames(sd))
+		v.add(DeclareRule, "$.with.method", "service %s has no method %s (it has %s); name one of them", svc, method, methodNames(sd))
 		return nil
 	}
 	return md
@@ -151,7 +151,7 @@ func (v *validation) checkMessage(d *Driver, at string, m any, desc protoreflect
 	}
 	filled := placeholders(obj, desc)
 	if _, err := toMessage(filled, desc, d.schema.types); err != nil {
-		v.add(ArgRule, at, "%s isn't a %s as protojson reads it: %v", strings.TrimPrefix(at, "$."), desc.FullName(), err)
+		v.add(ArgRule, at, "%s isn't a %s as protojson reads it: %v; write its fields as the .proto file defines them", strings.TrimPrefix(at, "$."), desc.FullName(), err)
 	}
 }
 
@@ -321,7 +321,7 @@ func (v *validation) checkExpect(p protocol.ValidateParams, md protoreflect.Meth
 	check := func(at, path string) {
 		switch {
 		case !timing && under(path, durationPath):
-			v.add("EXE-03", at, "%s is in the fact only when the call sets %s: true", path, timingArg)
+			v.add("EXE-03", at, "%s is in the fact only when the call sets %s: true; set it, or remove the expectation", path, timingArg)
 		case md != nil && !md.IsStreamingServer() && (under(path, responsesPath) || under(path, countPath) || under(path, overflowPath) || under(path, overflowWhy)):
 			v.add(ArgRule, at, "%s is in the fact only for a method that streams its answers; %s/%s answers once, in %s", path, md.Parent().FullName(), md.Name(), responsePath)
 		case md != nil && md.IsStreamingServer() && under(path, responsePath):

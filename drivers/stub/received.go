@@ -71,7 +71,7 @@ func validateReceived(p protocol.ValidateParams) protocol.ValidateResult {
 	r := protocol.ValidateResult{Kind: protocol.KindObserve, StateCheck: &yes, Targets: []string{RoutesTarget}}
 	pr := problems{&r}
 	if p.Setup {
-		pr.add("FIX-03", "$.do", "reading the sim's request log is a verification step; setup goes through the application")
+		pr.add("FIX-03", "$.do", "reading the sim's request log is a verification step; setup goes through the application, so move this read into a scenario's steps")
 	}
 	if p.Args != nil {
 		if _, ok := p.Args.(map[string]any); !ok {
@@ -103,7 +103,7 @@ func validateReceived(p protocol.ValidateParams) protocol.ValidateResult {
 			pr.add("EXE-01", "$.with.path", "path %q must be the request's escaped path, starting with /", v)
 		}
 		if strings.ContainsAny(v, "?#") {
-			pr.add("EXE-01", "$.with.path", "path %q can't hold ? or #; the log keeps the query apart", v)
+			pr.add("EXE-01", "$.with.path", "path %q can't hold ? or #; the log keeps the query apart, so leave them out", v)
 		}
 	}
 	if v, ok := m["after"].(string); ok {
@@ -174,7 +174,7 @@ func (d *Driver) received(ctx context.Context, p protocol.CallParams) (protocol.
 			return protocol.CallResult{}, err
 		}
 		if !rs.has(*a.Route) {
-			return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "STUB-02: route %q is not in the sim's route file (sha256 %s), so no request can match it; its routes are %s", *a.Route, rs.SHA256, rs.ids())
+			return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "STUB-02: route %q is not in the sim's route file (sha256 %s), so no request can match it; its routes are %s; name one of them, or add it to the route file", *a.Route, rs.SHA256, rs.ids())
 		}
 		q.Set("route", *a.Route)
 		scope = append(scope, "route "+*a.Route)
@@ -201,7 +201,7 @@ func (d *Driver) received(ctx context.Context, p protocol.CallParams) (protocol.
 	}
 	switch {
 	case status == http.StatusBadRequest && readSimError(body).Code == "unknown_route":
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "STUB-02: %s", readSimError(body).Error)
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "STUB-02: %s; name a route the sim's route file has, or add it there", readSimError(body).Error)
 	case status == http.StatusNotFound:
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s answered 404; the endpoint must be %s", ReceivedPath, SimName)
 	case status != http.StatusOK:

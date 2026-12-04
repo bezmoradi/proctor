@@ -239,7 +239,7 @@ func (r *Report) checkExpectLogs(p, where string, list []model.LogExpectation, c
 			r.add(Invalid, "EXE-10", p, "%s: count must be at least 1, got %d", at, *e.Count)
 		}
 		if j, dup := seen[e.Key()]; dup {
-			r.add(Invalid, "EXE-10", p, "%s: repeats expect_logs[%d] (same level, ignoring case, and message)", at, j)
+			r.add(Invalid, "EXE-10", p, "%s: repeats expect_logs[%d] (same level, ignoring case, and message); keep one entry, with count for how many such lines", at, j)
 		} else {
 			seen[e.Key()] = i
 		}
@@ -270,7 +270,7 @@ func (r *Report) checkLogRefs(p, where string, sc *model.Scenario, c *model.Conf
 			case sc.Case != nil && expr.VarName(name) && !saved[name]:
 				r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't saved by the table's setup; expect_logs is checked once for the whole table, so it can use only what the setup saves", at, name)
 			case secret[name], expr.IsFixture(name) && c.FixtureSaves()[expr.FixtureName(name)].From.Secret:
-				r.add(Invalid, "EXE-10", p, "%s: ${%s} is saved with secret: true, and a log line that holds a secret fails the scenario (secret_in_app_log) whatever expect_logs lists", at, name)
+				r.add(Invalid, "EXE-10", p, "%s: ${%s} is saved with secret: true, and a log line that holds a secret fails the scenario (secret_in_app_log) whatever expect_logs lists; match the line by text that leaves the secret out", at, name)
 			default:
 				r.checkRefAt(p, at, name, saved, c, sc, placeOther)
 			}
@@ -303,10 +303,10 @@ func (r *Report) validateStep(p string, at stepAt, sc *model.Scenario, c *model.
 		}
 	}
 	if st.NoStateCheck != "" && strings.TrimSpace(st.NoStateCheck) == "" && !tableChecked && !at.cleanup {
-		r.add(Invalid, "EXE-07", p, "%s: no_state_check must state a reason", where)
+		r.add(Invalid, "EXE-07", p, "%s: no_state_check must state a reason: add a later step that reads the state this step changed and remove no_state_check, or, only when no driver can read that state, give the reason, which weakens the check", where)
 	}
 	if st.NoStateCheck != "" && at.setup {
-		r.add(Invalid, "EXE-07", p, "%s: no_state_check is only for verification steps", where)
+		r.add(Invalid, "EXE-07", p, "%s: no_state_check is only for verification steps; remove it", where)
 	}
 	switch driver, _, ok := model.SplitDo(st.Do); {
 	case strings.TrimSpace(st.Do) == "":
@@ -320,7 +320,7 @@ func (r *Report) validateStep(p string, at stepAt, sc *model.Scenario, c *model.
 	}
 	if st.With != nil {
 		if err := checkJSONValue(st.With); err != nil {
-			r.add(Invalid, "EXE-01", p, "%s: with can't be sent as JSON: %v", where, err)
+			r.add(Invalid, "EXE-01", p, "%s: with can't be sent as JSON: %v; quote such a value to send it as text", where, err)
 		}
 	}
 	r.checkIdentity(p, where, at, c)
@@ -368,7 +368,7 @@ func (r *Report) validateStep(p string, at stepAt, sc *model.Scenario, c *model.
 		if !expr.VarName(name) {
 			r.add(Invalid, "EXE-02", p, "%s: save name %q must be a letter or _ followed by letters, digits or _", where, name)
 		} else if saved[name] {
-			r.add(Invalid, "EXE-02", p, "%s: %q is already saved by an earlier step", where, name)
+			r.add(Invalid, "EXE-02", p, "%s: %q is already saved by an earlier step; give this value another name", where, name)
 		}
 		if q, err := expr.ParseQuery(st.Save[name].From); err != nil {
 			r.add(Invalid, "EXE-02", p, "%s: save %s: %v", where, name, err)
@@ -398,9 +398,9 @@ func (r *Report) validateStep(p string, at stepAt, sc *model.Scenario, c *model.
 		w := st.Waive[rule]
 		switch {
 		case !waivable[rule]:
-			r.add(Invalid, "EXE-07", p, "%s: waive names %q; only FIX-05, HTTP-09 and EXE-09 can be waived (EXE-07 uses no_state_check)", where, rule)
+			r.add(Invalid, "EXE-07", p, "%s: waive names %q; only FIX-05, HTTP-09 and EXE-09 can be waived (EXE-07 uses no_state_check); remove the entry and meet the rule", where, rule)
 		case strings.TrimSpace(w.Reason) == "":
-			r.add(Invalid, rule, p, "%s: the %s waiver must state a reason", where, rule)
+			r.add(Invalid, rule, p, "%s: the %s waiver must state a reason: meet the rule and remove the waiver, or, only when the rule truly doesn't matter here, give the reason, which weakens the check", where, rule)
 		}
 		if !w.Listed {
 			continue
@@ -414,7 +414,7 @@ func (r *Report) validateStep(p string, at stepAt, sc *model.Scenario, c *model.
 		default:
 			for _, row := range w.Rows {
 				if named[row] {
-					r.add(Invalid, rule, p, "%s: the %s waiver names row %q twice", where, rule, row)
+					r.add(Invalid, rule, p, "%s: the %s waiver names row %q twice; name it once", where, rule, row)
 				}
 				named[row] = true
 			}
@@ -459,7 +459,7 @@ func (r *Report) checkHandles(p string, at stepAt, sc *model.Scenario, hs handle
 		case hs.later[st.On] != "" && hs.later[st.On] != st.ID:
 			r.add(Invalid, "HND-03", p, "%s: on %q names a handle that is opened only later, by step %s; open it with as in an earlier step", where, st.On, hs.later[st.On])
 		default:
-			r.add(Invalid, "HND-03", p, "%s: on %q doesn't name a handle opened with as by an earlier step of this scenario", where, st.On)
+			r.add(Invalid, "HND-03", p, "%s: on %q doesn't name a handle opened with as by an earlier step of this scenario; open it with as in an earlier step, or correct the name", where, st.On)
 		}
 	}
 	if st.As != "" {
@@ -535,13 +535,13 @@ func (r *Report) checkUnlessPassed(p, where string, st *model.Step, sc *model.Sc
 	}
 	switch {
 	case sc.Case != nil && sc.Case.Multi:
-		r.add(Invalid, "EXE-14", p, "%s: unless_passed %q names no setup step of the table and none of the row's steps", where, name)
+		r.add(Invalid, "EXE-14", p, "%s: unless_passed %q names no setup step of the table and none of the row's steps; name one of them", where, name)
 		return
 	case sc.Case != nil:
 		r.add(Invalid, "EXE-14", p, "%s: unless_passed %q names no setup step of the table; name one of them, or case for the row's own step", where, name)
 		return
 	}
-	r.add(Invalid, "EXE-14", p, "%s: unless_passed %q names no setup or verification step of the scenario", where, name)
+	r.add(Invalid, "EXE-14", p, "%s: unless_passed %q names no setup or verification step of the scenario; name one of them by its id", where, name)
 }
 
 func (r *Report) checkCleanupStep(p, where string, st *model.Step) {
@@ -549,13 +549,13 @@ func (r *Report) checkCleanupStep(p, where string, st *model.Step) {
 		r.add(Invalid, "EXE-14", p, "%s: consistently and never can't be used in cleanup; they check that something holds, which belongs in steps, and cleanup only frees what the scenario made (eventually may wait there for that)", where)
 	}
 	if len(st.Save) > 0 {
-		r.add(Invalid, "EXE-14", p, "%s: save can't be used in cleanup; no step runs after cleanup to use the value", where)
+		r.add(Invalid, "EXE-14", p, "%s: save can't be used in cleanup; no step runs after cleanup to use the value, so remove save", where)
 	}
 	if st.NoStateCheck != "" {
 		r.add(Invalid, "EXE-14", p, "%s: no_state_check means nothing in cleanup, since cleanup steps need no state check (EXE-07); remove it", where)
 	}
 	if st.As != "" {
-		r.add(Invalid, "EXE-14", p, "%s: as can't be used in cleanup; a handle opened there could never be used, since nothing runs after cleanup", where)
+		r.add(Invalid, "EXE-14", p, "%s: as can't be used in cleanup; a handle opened there could never be used, since nothing runs after cleanup, so remove as", where)
 	}
 	r.checkRetry(p, where, st)
 	r.checkOneOf(p, where, st)
@@ -668,7 +668,7 @@ func (r *Report) checkWindow(p, where, name, field, windowText, everyText string
 	} else if werr != nil {
 		r.add(Invalid, "TIME-07", p, "%s: %s.%s: %v", where, t.name, t.field, werr)
 	} else if window > r.limits.maxWindow {
-		r.add(Invalid, "TIME-07", p, "%s: %s.%s is %s, longer than time_limits.max_window (%s)", where, t.name, t.field, window, r.limits.maxWindow)
+		r.add(Invalid, "TIME-07", p, "%s: %s.%s is %s, longer than time_limits.max_window (%s); shorten it, or raise max_window in proctor.yaml, where review sees it", where, t.name, t.field, window, r.limits.maxWindow)
 	}
 	every, label := defaultEvery, fmt.Sprintf("%s.every (default %s)", t.name, defaultEvery)
 	var eerr error
@@ -682,13 +682,13 @@ func (r *Report) checkWindow(p, where, name, field, windowText, everyText string
 		return
 	}
 	if every < r.limits.minInterval {
-		r.add(Invalid, "TIME-07", p, "%s: %s is %s, shorter than time_limits.min_interval (%s)", where, label, every, r.limits.minInterval)
+		r.add(Invalid, "TIME-07", p, "%s: %s is %s, shorter than time_limits.min_interval (%s); give a longer every", where, label, every, r.limits.minInterval)
 	}
 	if werr != nil || t.window == "" {
 		return
 	}
 	if every*2 > window {
-		r.add(Invalid, "TIME-07", p, "%s: %s is %s, more than half of %s.%s (%s)", where, label, every, t.name, t.field, window)
+		r.add(Invalid, "TIME-07", p, "%s: %s is %s, more than half of %s.%s (%s); give a shorter every or a longer window", where, label, every, t.name, t.field, window)
 		return
 	}
 	samples := int64(window/every) + 1
@@ -696,7 +696,7 @@ func (r *Report) checkWindow(p, where, name, field, windowText, everyText string
 		samples++
 	}
 	if samples > int64(r.limits.maxSamples) {
-		r.add(Invalid, "TIME-07", p, "%s: %s.%s %s sampled every %s schedules %d samples, more than time_limits.max_samples (%d)",
+		r.add(Invalid, "TIME-07", p, "%s: %s.%s %s sampled every %s schedules %d samples, more than time_limits.max_samples (%d); give a longer every or a shorter window",
 			where, t.name, t.field, window, every, samples, r.limits.maxSamples)
 	}
 }
@@ -715,7 +715,7 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 	for _, k := range sortedKeys(ex.Equal) {
 		note("equal", k)
 		if err := checkJSONValue(ex.Equal[k]); err != nil {
-			r.add(Invalid, "EXE-03", p, "%s: equal: expected value for %s isn't a JSON value: %v", where, k, err)
+			r.add(Invalid, "EXE-03", p, "%s: equal: expected value for %s isn't a JSON value: %v; quote it to expect text", where, k, err)
 		}
 	}
 	for _, k := range sortedKeys(ex.Contains) {
@@ -726,18 +726,18 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 			r.add(Invalid, "EXE-03", p, "%s: contains: the expected text for %s must be text, a list of texts, or { each: ... } or { some: ... } holding one", where, k)
 			continue
 		case multi && len(texts) == 0:
-			r.add(Invalid, "EXE-03", p, "%s: contains of %s lists no texts", where, k)
+			r.add(Invalid, "EXE-03", p, "%s: contains of %s lists no texts; list at least one, or remove it", where, k)
 		}
 		if qp, err := expr.ParseQuery(k); quant != "" && err == nil && len(qp.Filters()) == 0 {
-			r.add(Invalid, "EXE-03", p, "%s: contains of %s: %s judges the elements a filter on the path picks, such as [?@.role=='user'], but the path has no filter", where, k, quant)
+			r.add(Invalid, "EXE-03", p, "%s: contains of %s: %s judges the elements a filter on the path picks, such as [?@.role=='user'], but the path has no filter; add a filter to the path, or give the text without %s", where, k, quant, quant)
 		}
 		seen := map[string]bool{}
 		for _, t := range texts {
 			switch {
 			case t == "":
-				r.add(Invalid, "EXE-03", p, "%s: contains of %s has an empty text, which every text contains, so it checks nothing", where, k)
+				r.add(Invalid, "EXE-03", p, "%s: contains of %s has an empty text, which every text contains, so it checks nothing; give the text to look for", where, k)
 			case seen[t]:
-				r.add(Invalid, "EXE-03", p, "%s: contains of %s lists %q twice", where, k, t)
+				r.add(Invalid, "EXE-03", p, "%s: contains of %s lists %q twice; list it once", where, k, t)
 			}
 			seen[t] = true
 		}
@@ -754,7 +754,7 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 	for _, k := range sortedKeys(ex.AtLeast) {
 		least, isLeast := boundNumber(ex.AtLeast[k])
 		if most, isMost := boundNumber(ex.AtMost[k]); isLeast && isMost && least.Cmp(most) > 0 {
-			r.add(Invalid, "EXE-03", p, "%s: at_least of %s is %s, above its at_most %s, so the step can never pass", where, k, expr.ToText(ex.AtLeast[k]), expr.ToText(ex.AtMost[k]))
+			r.add(Invalid, "EXE-03", p, "%s: at_least of %s is %s, above its at_most %s, so the step can never pass; correct one of the bounds", where, k, expr.ToText(ex.AtLeast[k]), expr.ToText(ex.AtMost[k]))
 		}
 	}
 	for _, k := range sortedKeys(ex.Equal) {
@@ -763,10 +763,10 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 			continue
 		}
 		if least, ok := boundNumber(ex.AtLeast[k]); ok && want.Cmp(least) < 0 {
-			r.add(Invalid, "EXE-03", p, "%s: equal of %s is %s, below its at_least %s, so the step can never pass", where, k, expr.ToText(ex.Equal[k]), expr.ToText(ex.AtLeast[k]))
+			r.add(Invalid, "EXE-03", p, "%s: equal of %s is %s, below its at_least %s, so the step can never pass; correct the value or the bound", where, k, expr.ToText(ex.Equal[k]), expr.ToText(ex.AtLeast[k]))
 		}
 		if most, ok := boundNumber(ex.AtMost[k]); ok && want.Cmp(most) > 0 {
-			r.add(Invalid, "EXE-03", p, "%s: equal of %s is %s, above its at_most %s, so the step can never pass", where, k, expr.ToText(ex.Equal[k]), expr.ToText(ex.AtMost[k]))
+			r.add(Invalid, "EXE-03", p, "%s: equal of %s is %s, above its at_most %s, so the step can never pass; correct the value or the bound", where, k, expr.ToText(ex.Equal[k]), expr.ToText(ex.AtMost[k]))
 		}
 	}
 	for _, k := range sortedKeys(ex.Matches) {
@@ -788,15 +788,15 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 			r.add(Invalid, "EXE-12", p, "%s: excludes: the text for %s must be text or a list of texts", where, k)
 			continue
 		case multi && len(texts) == 0:
-			r.add(Invalid, "EXE-12", p, "%s: excludes of %s lists no texts", where, k)
+			r.add(Invalid, "EXE-12", p, "%s: excludes of %s lists no texts; list at least one, or remove it", where, k)
 		}
 		seen := map[string]bool{}
 		for _, t := range texts {
 			switch {
 			case t == "":
-				r.add(Invalid, "EXE-12", p, "%s: excludes of %s has an empty text, which every text contains, so the step could never pass", where, k)
+				r.add(Invalid, "EXE-12", p, "%s: excludes of %s has an empty text, which every text contains, so the step could never pass; give the text that must not appear", where, k)
 			case seen[t]:
-				r.add(Invalid, "EXE-12", p, "%s: excludes of %s lists %q twice", where, k, t)
+				r.add(Invalid, "EXE-12", p, "%s: excludes of %s lists %q twice; list it once", where, k, t)
 			}
 			seen[t] = true
 		}
@@ -804,7 +804,7 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 	for _, k := range sortedKeys(ex.Differs) {
 		note("differs", k)
 		if err := checkJSONValue(ex.Differs[k]); err != nil {
-			r.add(Invalid, "EXE-12", p, "%s: differs: the value for %s isn't a JSON value: %v", where, k, err)
+			r.add(Invalid, "EXE-12", p, "%s: differs: the value for %s isn't a JSON value: %v; quote it to compare text", where, k, err)
 		}
 	}
 	for _, list := range []struct {
@@ -813,7 +813,7 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 	}{{"present", ex.Present}, {"absent", ex.Absent}} {
 		for _, k := range list.paths {
 			if contains(in[k], list.name) {
-				r.add(Invalid, "EXE-03", p, "%s: %s lists %s twice", where, list.name, k)
+				r.add(Invalid, "EXE-03", p, "%s: %s lists %s twice; list it once", where, list.name, k)
 			} else if list.name == "present" {
 				for _, m := range []string{"equal", "contains", "matches", "excludes", "differs", "at_least", "at_most"} {
 					if contains(in[k], m) {
@@ -839,7 +839,7 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 		seen := map[string]bool{}
 		for _, name := range ex.Keys[k] {
 			if seen[name] {
-				r.add(Invalid, "EXE-03", p, "%s: keys of %s lists %q twice", where, k, name)
+				r.add(Invalid, "EXE-03", p, "%s: keys of %s lists %q twice; list it once", where, k, name)
 			}
 			seen[name] = true
 		}
@@ -851,7 +851,7 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 	for _, k := range sortedKeys(ex.Unordered) {
 		note("unordered", k)
 		if err := checkJSONValue(ex.Unordered[k]); err != nil {
-			r.add(Invalid, "EXE-03", p, "%s: unordered: expected values for %s aren't JSON values: %v", where, k, err)
+			r.add(Invalid, "EXE-03", p, "%s: unordered: expected values for %s aren't JSON values: %v; quote a value to expect text", where, k, err)
 		}
 	}
 	for _, m := range []struct {
@@ -862,23 +862,23 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 			note(m.name, k)
 			claims := m.vals[k]
 			if claims.Multi && len(claims.List) == 0 {
-				r.add(Invalid, "EXE-03", p, "%s: %s of %s lists no claims", where, m.name, k)
+				r.add(Invalid, "EXE-03", p, "%s: %s of %s lists no claims; give at least one, or remove it", where, m.name, k)
 			}
 			seen := map[string]int{}
 			for i, claim := range claims.All() {
 				of := m.name + " of " + k + claimLabel(claims.Multi, i)
 				if j, dup := seen[canonicalJSON(claim)]; dup {
-					r.add(Invalid, "EXE-03", p, "%s: %s repeats claim[%d]", where, of, j)
+					r.add(Invalid, "EXE-03", p, "%s: %s repeats claim[%d]; remove one of them", where, of, j)
 				}
 				seen[canonicalJSON(claim)] = i
 				for _, sub := range sortedKeys(claim) {
 					if strings.TrimSpace(sub) == "" {
-						r.add(Invalid, "EXE-03", p, "%s: %s has an empty field name", where, of)
+						r.add(Invalid, "EXE-03", p, "%s: %s has an empty field name; name the field", where, of)
 					} else if _, err := expr.ParseRelativeQuery(sub); err != nil {
 						r.add(Invalid, "EXE-03", p, "%s: %s: claim key %s: %v", where, of, sub, err)
 					}
 					if err := checkJSONValue(claim[sub]); err != nil {
-						r.add(Invalid, "EXE-03", p, "%s: %s: expected value for %s isn't a JSON value: %v", where, of, sub, err)
+						r.add(Invalid, "EXE-03", p, "%s: %s: expected value for %s isn't a JSON value: %v; quote it to expect text", where, of, sub, err)
 					}
 				}
 			}
@@ -892,7 +892,7 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 		for i, n := range ex.None[k].All() {
 			for j, a := range anyClaims.All() {
 				if claimWithin(n, a) {
-					r.add(Invalid, "EXE-03", p, "%s: none of %s%s forbids every element that any of %s%s requires, so the step can never pass", where, k, claimLabel(ex.None[k].Multi, i), k, claimLabel(anyClaims.Multi, j))
+					r.add(Invalid, "EXE-03", p, "%s: none of %s%s forbids every element that any of %s%s requires, so the step can never pass; correct one of the claims", where, k, claimLabel(ex.None[k].Multi, i), k, claimLabel(anyClaims.Multi, j))
 				}
 			}
 		}
@@ -901,13 +901,13 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 		note("count", k)
 		claims := ex.Counts[k]
 		if claims.Multi && len(claims.List) == 0 {
-			r.add(Invalid, "EXE-03", p, "%s: count of %s lists no claims", where, k)
+			r.add(Invalid, "EXE-03", p, "%s: count of %s lists no claims; give at least one, or remove it", where, k)
 		}
 		seen := map[string]int{}
 		for i, cm := range claims.All() {
 			of := "count of " + k + claimLabel(claims.Multi, i)
 			if j, dup := seen[canonicalJSON(cm.Where)]; dup && cm.Where != nil {
-				r.add(Invalid, "EXE-03", p, "%s: %s counts the same where as claim[%d]", where, of, j)
+				r.add(Invalid, "EXE-03", p, "%s: %s counts the same where as claim[%d]; remove one of them", where, of, j)
 			}
 			seen[canonicalJSON(cm.Where)] = i
 			if cm.Where == nil {
@@ -915,12 +915,12 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 			}
 			for _, sub := range sortedKeys(cm.Where) {
 				if strings.TrimSpace(sub) == "" {
-					r.add(Invalid, "EXE-03", p, "%s: %s has an empty field name in where", where, of)
+					r.add(Invalid, "EXE-03", p, "%s: %s has an empty field name in where; name the field", where, of)
 				} else if _, err := expr.ParseRelativeQuery(sub); err != nil {
 					r.add(Invalid, "EXE-03", p, "%s: %s: where key %s: %v", where, of, sub, err)
 				}
 				if err := checkJSONValue(cm.Where[sub]); err != nil {
-					r.add(Invalid, "EXE-03", p, "%s: %s: expected value for %s isn't a JSON value: %v", where, of, sub, err)
+					r.add(Invalid, "EXE-03", p, "%s: %s: expected value for %s isn't a JSON value: %v; quote it to expect text", where, of, sub, err)
 				}
 			}
 			r.checkWhole(p, where, of+": is", cm.Is)
@@ -932,7 +932,7 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 		}
 		for _, other := range in[k] {
 			if other != "absent" {
-				r.add(Invalid, "EXE-03", p, "%s: %s is both absent and in %s", where, k, other)
+				r.add(Invalid, "EXE-03", p, "%s: %s is both absent and in %s, so the step can never pass; keep one of them", where, k, other)
 			}
 		}
 	}
@@ -973,7 +973,7 @@ func (r *Report) checkLength(p, where, k string, v any) {
 	most, hasMost := bounds[model.LengthAtMost].(int)
 	switch {
 	case hasLeast && hasMost && least > most:
-		r.add(Invalid, "EXE-03", p, "%s: length of %s has %s %d above its %s %d, so the step can never pass", where, k, model.LengthAtLeast, least, model.LengthAtMost, most)
+		r.add(Invalid, "EXE-03", p, "%s: length of %s has %s %d above its %s %d, so the step can never pass; correct one of the bounds", where, k, model.LengthAtLeast, least, model.LengthAtMost, most)
 	case hasLeast && least == 0 && len(bounds) == 1:
 		r.add(Invalid, "EXE-03", p, "%s: length of %s has %s 0, which every list meets, so it checks only that the value is a list; give a bound above 0, or add %s", where, k, model.LengthAtLeast, model.LengthAtMost)
 	}
@@ -1191,7 +1191,7 @@ func (r *Report) checkRefAt(p, where, name string, saved map[string]bool, c *mod
 		case name+"." == expr.UUIDPrefix:
 			r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't saved by an earlier step of this scenario; for a random UUID, write ${%s<label>}, such as ${%sevent}, which is the same wherever the scenario uses that label", where, name, expr.UUIDPrefix, expr.UUIDPrefix)
 		default:
-			r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't saved by an earlier step of this scenario", where, name)
+			r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't saved by an earlier step of this scenario; save it in an earlier step, or correct the name", where, name)
 		}
 	case expr.IsFixture(name):
 		r.checkFixtureRef(p, where, name, saved, c)
@@ -1215,7 +1215,7 @@ func (r *Report) checkRefAt(p, where, name string, saved map[string]bool, c *mod
 		} else if sc.Case == nil {
 			r.add(Invalid, "TBL-05", p, "%s: ${%s} can be used only in a table", where, name)
 		} else if i := indexOf(sc.Case.Columns, col); i < 1 {
-			r.add(Invalid, "TBL-05", p, "%s: ${%s} isn't one of the table's columns", where, name)
+			r.add(Invalid, "TBL-05", p, "%s: ${%s} isn't one of the table's columns; name one of them, or add the column", where, name)
 		}
 	default:
 		ident, value, ok := identityRef(name)
@@ -1224,11 +1224,11 @@ func (r *Report) checkRefAt(p, where, name string, saved map[string]bool, c *mod
 			return
 		}
 		if id, declared := c.Identities[ident]; !declared || reservedNames[ident] {
-			r.add(Invalid, "EXE-02", p, "%s: ${%s} names identity %q, which proctor.yaml doesn't declare", where, name, ident)
+			r.add(Invalid, "EXE-02", p, "%s: ${%s} names identity %q, which proctor.yaml doesn't declare; declare it under identities, or correct the name", where, name, ident)
 		} else if id.Minted {
 			r.add(Invalid, mintedRule, p, "%s: ${%s}: identity %q is minted, so the binding gives it no values; save the value you need from the answer of the step that obtains its credential", where, name, ident)
 		} else if !expr.VarName(value) {
-			r.add(Invalid, "EXE-02", p, "%s: ${%s}: %q isn't a valid identity value name", where, name, value)
+			r.add(Invalid, "EXE-02", p, "%s: ${%s}: %q isn't a valid identity value name; write a letter or _ followed by letters, digits or _", where, name, value)
 		}
 	}
 }
@@ -1276,7 +1276,7 @@ func (r *Report) checkSetupExercised(checked map[model.StepRef]bool) {
 	for _, key := range order {
 		if !verified[key] {
 			u := setup[key]
-			r.add(Invalid, "FIX-08", u.spec, "%s setup step %s uses %s, but no verification step in the set exercises that operation with that outcome, and it isn't a non-destructive act followed in its scenario by a verification step that checks state on the same driver; a defect in it would be reported only as a setup ERROR",
+			r.add(Invalid, "FIX-08", u.spec, "%s setup step %s uses %s, but no verification step in the set exercises that operation with that outcome, and it isn't a non-destructive act followed in its scenario by a verification step that checks state on the same driver; a defect in it would be reported only as a setup ERROR; add a verification step that runs the same operation with the same outcome",
 				u.scenario, u.step, u.desc)
 		}
 	}

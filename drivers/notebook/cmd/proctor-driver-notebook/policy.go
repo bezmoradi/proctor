@@ -235,7 +235,7 @@ func (b *book) settle() error {
 	case fi.Mode()&fs.ModeSymlink != 0:
 		return fmt.Errorf("the notebook %s is a symbolic link, and the driver never follows one; give the path of the file itself (%s)", b.given, fileRule)
 	case !fi.Mode().IsRegular():
-		return fmt.Errorf("the notebook %s isn't a regular file (%s)", b.given, fileRule)
+		return fmt.Errorf("the notebook %s isn't a regular file; give the path of a file the fake appends to (%s)", b.given, fileRule)
 	}
 	if n, ok := links(fi); ok && n != 1 {
 		return fmt.Errorf("the notebook %s has %d hard links, so it may share its content with a file elsewhere; give the fake a file of its own (%s)", b.given, n, fileRule)

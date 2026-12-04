@@ -183,7 +183,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	}
 	r.Targets = []string{Mailbox}
 	if p.Setup {
-		add("FIX-03", "$.do", "reading sent emails is a verification step; setup goes through the application")
+		add("FIX-03", "$.do", "reading sent emails is a verification step; setup goes through the application, so move this read into a scenario's steps")
 	}
 	if p.Args != nil {
 		if _, ok := p.Args.(map[string]any); !ok {
@@ -220,7 +220,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		}
 		if len(names) == 0 {
 			if _, err := mail.ParseAddress(v); err != nil {
-				add("EXE-01", path, "%s %q is not an email address: %v", key, v, err)
+				add("EXE-01", path, "%s %q is not an email address: %v; give one such as ops@example.com", key, v, err)
 			}
 		}
 	}

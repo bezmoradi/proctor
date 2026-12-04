@@ -293,7 +293,7 @@ func loaderVariables(commands map[string]*command) []string {
 	for _, name := range sortedKeys(commands) {
 		for _, k := range sortedKeys(commands[name].FixedEnv) {
 			if sandbox.LoaderName(k) {
-				msgs = append(msgs, fmt.Sprintf("policy: commands.%s: fixed_env.%s would load a library into %s, the binding's wrapper, which runs on the host; the container gets only the variables the wrapper's --env names, never a loader variable (%s)", name, k, sandbox.Program, connectionRule))
+				msgs = append(msgs, fmt.Sprintf("policy: commands.%s: fixed_env.%s would load a library into %s, the binding's wrapper, which runs on the host; the container gets only the variables the wrapper's --env names, never a loader variable; remove it from fixed_env and set it in the container's image instead (%s)", name, k, sandbox.Program, connectionRule))
 			}
 		}
 	}
@@ -409,7 +409,7 @@ func (d *driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 func (d *driver) Close(ctx context.Context, p protocol.CloseParams) error {
 	proc := d.procs.take(p.Handle)
 	if proc == nil {
-		return protocol.Errorf(protocol.CauseInvalidRequest, "no process the driver started has handle %q (%s)", p.Handle, processRule)
+		return protocol.Errorf(protocol.CauseInvalidRequest, "no process the driver started has handle %q; give on the handle that a cli.start earlier in this scenario opened with as (%s)", p.Handle, processRule)
 	}
 	return proc.stop(proc.c.grace)
 }

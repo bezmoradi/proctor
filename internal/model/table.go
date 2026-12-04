@@ -179,7 +179,7 @@ func (s *Spec) ExpandTables(decode func([]byte, any) error) []Problem {
 			if og, ok := group[t.SetupFrom]; ok {
 				g = og
 			} else {
-				add("TBL-04", "%s: setup_from %q isn't a table defined earlier in this specification", where, t.SetupFrom)
+				add("TBL-04", "%s: setup_from %q isn't a table defined earlier in this specification; name one, or give this table its own setup", where, t.SetupFrom)
 			}
 			if t.Teardown != nil {
 				add("TBL-04", "%s: has teardown, but reuses the setup of table %s through setup_from; teardown undoes a setup, so write it on table %s, where it runs once, after the last row of every table that shares the setup", where, t.SetupFrom, t.SetupFrom)
@@ -222,7 +222,7 @@ func (s *Spec) ExpandTables(decode func([]byte, any) error) []Problem {
 				continue
 			}
 			if len(rowColumns(t.Do)) > 0 {
-				add("TBL-05", "%s: ${row...} can't be used in do", where)
+				add("TBL-05", "%s: ${row...} can't be used in do; write the operation itself, and put what changes from row to row in with", where)
 				continue
 			}
 			if t.Expect.Kind != yaml.MappingNode {
@@ -240,7 +240,7 @@ func (s *Spec) ExpandTables(decode func([]byte, any) error) []Problem {
 				add("TBL-01", "%s: invalid column name %q (lower case letters, digits and _)", where, c)
 			}
 			if _, dup := colIndex[c]; dup {
-				add("TBL-01", "%s: column %q is listed twice", where, c)
+				add("TBL-01", "%s: column %q is listed twice; list it once", where, c)
 			}
 			colIndex[c] = i
 		}
@@ -252,13 +252,13 @@ func (s *Spec) ExpandTables(decode func([]byte, any) error) []Problem {
 			i, known := colIndex[r.col]
 			switch {
 			case r.key:
-				msg = fmt.Sprintf("${row.%s} can't be used in a key", r.col)
+				msg = fmt.Sprintf("${row.%s} can't be used in a key; write the key itself", r.col)
 			case !r.fill:
 				msg = fmt.Sprintf("${row.%s} can't be used in %s; only %s are filled in for each row", r.col, r.field, allowed)
 			case !known:
-				msg = fmt.Sprintf("${row.%s} isn't one of the columns (%s)", r.col, strings.Join(t.Columns, ", "))
+				msg = fmt.Sprintf("${row.%s} isn't one of the columns (%s); name one of them, or add the column", r.col, strings.Join(t.Columns, ", "))
 			case i == 0:
-				msg = fmt.Sprintf("${row.%s} is the case id column; it can't be used in a step", r.col)
+				msg = fmt.Sprintf("${row.%s} is the case id column; it can't be used in a step, so add a column for the value", r.col)
 			}
 			if msg == "" {
 				return true
@@ -317,9 +317,9 @@ func (s *Spec) ExpandTables(decode func([]byte, any) error) []Problem {
 				continue
 			}
 			if multi {
-				add("TBL-01", "%s: column %q isn't used by the identity, variant, with or expect of any of the steps", where, c)
+				add("TBL-01", "%s: column %q isn't used by the identity, variant, with or expect of any of the steps; use it in a step, or remove the column", where, c)
 			} else {
-				add("TBL-01", "%s: column %q isn't used by identity, variant, with or expect", where, c)
+				add("TBL-01", "%s: column %q isn't used by identity, variant, with or expect; use it, or remove the column", where, c)
 			}
 			bad = true
 		}
@@ -347,7 +347,7 @@ func (s *Spec) ExpandTables(decode func([]byte, any) error) []Problem {
 				continue
 			}
 			if len(row.Content) != len(t.Columns) {
-				add("TBL-03", "%s: has %d cells, but the table has %d columns", rw, len(row.Content), len(t.Columns))
+				add("TBL-03", "%s: has %d cells, but the table has %d columns; give one cell per column", rw, len(row.Content), len(t.Columns))
 				continue
 			}
 			idCell := row.Content[0]
@@ -371,7 +371,7 @@ func (s *Spec) ExpandTables(decode func([]byte, any) error) []Problem {
 					display[i] = strings.TrimSpace(string(b))
 				}
 				if len(rowColumns(display[i])) > 0 {
-					add("TBL-05", "%s: a cell can't refer to another cell (%s)", rw, display[i])
+					add("TBL-05", "%s: a cell can't refer to another cell (%s); write the value itself", rw, display[i])
 					ok = false
 				}
 			}

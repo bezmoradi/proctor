@@ -215,7 +215,7 @@ func validateAnswer(pr problems, at string, a map[string]any) {
 				checkRefs(pr, "HTTP-02", hat, s)
 				checkTemplate(pr, hat, s)
 				if strings.ContainsAny(s, "\r\n") {
-					pr.add("STUB-01", hat, "the value holds a line break")
+					pr.add("STUB-01", hat, "the value holds a line break; write it on one line")
 				}
 			}
 		}
@@ -356,7 +356,7 @@ func (d *Driver) respond(ctx context.Context, p protocol.CallParams) (protocol.C
 	case status == http.StatusConflict && se.Fault != nil:
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "STUB-03: answers on route %s would overlap the active fault or answers %s on route %s, which expire at %s; ones an earlier scenario or run left behind block new ones until they expire or are deleted with DELETE %s/%s", a.Route, se.Fault.ID, se.Fault.Route, se.Fault.ExpiresAt, FaultsPath, se.Fault.ID)
 	case status == http.StatusNotFound && se.Code == "unknown_route":
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "STUB-02: %s", se.Error)
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "STUB-02: %s; name a route the sim's route file has, or add it there", se.Error)
 	case status == http.StatusNotFound:
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "POST %s answered 404; the endpoint must be %s", FaultsPath, SimName)
 	case status == http.StatusBadRequest:

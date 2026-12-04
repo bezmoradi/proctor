@@ -98,7 +98,7 @@ func readSimFile(src Source, full string) ([]byte, error) {
 	case err != nil:
 		return nil, err
 	case !found:
-		return nil, fmt.Errorf("%s isn't there (the path must match byte for byte)", full)
+		return nil, fmt.Errorf("%s isn't there (the path must match byte for byte); add the file, or correct the path", full)
 	case len(data) > maxSimFile:
 		return nil, fmt.Errorf("%s is larger than %d bytes", full, maxSimFile)
 	}

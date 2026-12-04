@@ -215,6 +215,7 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.Lo
 		if res.UnexpectedCount > len(res.Unexpected) {
 			parts[0] += fmt.Sprintf(" (the first %d are listed)", len(res.Unexpected))
 		}
+		parts[0] += ": fix what logs them, or list them in expect_logs when the scenario should cause them"
 	}
 	if unseen > 0 {
 		parts = append(parts, fmt.Sprintf("%d expected log(s) not seen", unseen))

@@ -175,7 +175,7 @@ func (d *Driver) fail(ctx context.Context, p protocol.CallParams) (protocol.Call
 	case status == http.StatusConflict && se.Fault != nil:
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "GRPCSTUB-03: a fault on %s would overlap the active fault %s on %s, which expires at %s; a fault an earlier scenario or run left behind blocks a new one until it expires or is deleted with DELETE %s/%s", a.Method, se.Fault.ID, se.Fault.Method, se.Fault.ExpiresAt, FaultsPath, se.Fault.ID)
 	case status == http.StatusNotFound && se.Code == "unknown_method":
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "GRPCSTUB-02: %s", se.Error)
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "GRPCSTUB-02: %s; name a method the sim's protos define, or add it there", se.Error)
 	case status == http.StatusNotFound:
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "POST %s answered 404; the endpoint must be %s", FaultsPath, SimName)
 	case status == http.StatusBadRequest:

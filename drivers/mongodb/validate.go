@@ -53,7 +53,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		v.add(ArgRule, "$.with", "%s", msg)
 	}
 	if p.Setup {
-		v.add("FIX-03", "$.do", "database checks are verification steps; setup goes through the application")
+		v.add("FIX-03", "$.do", "database checks are verification steps; setup goes through the application, so move this read into a scenario's steps")
 	}
 	m, _ := p.Args.(map[string]any)
 	d.target(v, m)
@@ -86,7 +86,7 @@ func (d *Driver) target(v *validation, m map[string]any) {
 	}
 	c := d.conns[name]
 	if c == nil {
-		v.add(TargetRule, "$.with.connection", "MongoDB connection %q is not declared in the mongodb driver's policy in proctor.yaml (connections: %s)", name, strings.Join(d.names, ", "))
+		v.add(TargetRule, "$.with.connection", "MongoDB connection %q is not declared in the mongodb driver's policy in proctor.yaml (connections: %s); name one of them, or declare it in the policy", name, strings.Join(d.names, ", "))
 		return
 	}
 	v.r.Problems = append(v.r.Problems, d.problems[name]...)
@@ -99,7 +99,7 @@ func (d *Driver) target(v *validation, m map[string]any) {
 	case refs.Has(coll):
 		v.add(ArgRule, "$.with.collection", "collection must name a declared collection literally, not through ${...}")
 	case !c.declares(coll):
-		v.add(TargetRule, "$.with.collection", "collection %q isn't declared for connection %s in the mongodb driver's policy in proctor.yaml (collections: %s)", coll, name, strings.Join(c.collections, ", "))
+		v.add(TargetRule, "$.with.collection", "collection %q isn't declared for connection %s in the mongodb driver's policy in proctor.yaml (collections: %s); name one of them, or add it to the connection's collections", coll, name, strings.Join(c.collections, ", "))
 	default:
 		key := entryKey(name, coll)
 		v.r.Targets, v.r.Uses = []string{key}, []string{key}
@@ -117,7 +117,7 @@ func (c *conn) declares(coll string) bool {
 
 func (v *validation) document(path string, val any, depth int, valueRefs bool) {
 	if depth > maxDepth {
-		v.add(ArgRule, path, "nests deeper than %d levels", maxDepth)
+		v.add(ArgRule, path, "nests deeper than %d levels; flatten it", maxDepth)
 		return
 	}
 	switch t := val.(type) {

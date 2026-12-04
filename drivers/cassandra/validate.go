@@ -40,7 +40,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		add(ruleQuery, "$.with", "%s", msg)
 	}
 	if p.Setup {
-		add("FIX-03", "$.do", "database checks are verification steps; setup goes through the application")
+		add("FIX-03", "$.do", "database checks are verification steps; setup goes through the application, so move this read into a scenario's steps")
 	}
 	m, _ := p.Args.(map[string]any)
 	var c *conn

@@ -185,7 +185,7 @@ func (v *validation) checkReplayArg(args map[string]any) {
 	}
 	at := "$.with." + replayArgKey
 	if names := refNames(raw); len(names) > 0 {
-		v.add("EXE-01", at, "%s names the cookie as written, so it can't hold a reference such as ${%s}", replayArgKey, names[0])
+		v.add("EXE-01", at, "%s names the cookie as written, so it can't hold a reference such as ${%s}; write the cookie's name itself", replayArgKey, names[0])
 		return
 	}
 	var r replayArg

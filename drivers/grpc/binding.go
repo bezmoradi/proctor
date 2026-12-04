@@ -73,7 +73,7 @@ func (d *Driver) parseBinding(raw any, secrets protocol.Secrets) error {
 	var roots *x509.CertPool
 	switch {
 	case b.Plaintext && (b.CABundle != "" || b.ServerName != ""):
-		bad("plaintext: true sends unencrypted HTTP/2, so ca_bundle and server_name, which are for TLS, can't be given with it")
+		bad("plaintext: true sends unencrypted HTTP/2, so ca_bundle and server_name, which are for TLS, can't be given with it; leave them out, or drop plaintext to use TLS")
 	case b.CABundle != "":
 		pool, err := loadCABundle(b.CABundle)
 		if err != nil {
@@ -254,13 +254,13 @@ func parseDefaults(b binding, secrets protocol.Secrets) ([]defaultEntry, []strin
 		v, ok := secrets[name]
 		switch {
 		case !ok:
-			bad("secret_metadata: %s takes its value from %s_env, which the binding doesn't set", key, name)
+			bad("secret_metadata: %s takes its value from %s_env, which the binding doesn't set; set %s_env in the binding", key, name, name)
 			continue
 		case metadataValueProblem(key, v) != "":
 			bad("secret_metadata: the value of %s_env, for %s, isn't one gRPC metadata can carry: printable ASCII, or base64 under a key ending in -bin", name, key)
 			continue
 		case len(strings.TrimSpace(v)) < minSecretValue:
-			bad("secret_metadata: the value of %s_env, for %s, is shorter than %d characters, so it couldn't be hidden in the report", name, key, minSecretValue)
+			bad("secret_metadata: the value of %s_env, for %s, is shorter than %d characters, so it couldn't be hidden in the report; use a longer secret", name, key, minSecretValue)
 			continue
 		}
 		out = append(out, defaultEntry{key: key, value: v, secret: true})

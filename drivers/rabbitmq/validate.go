@@ -48,7 +48,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		return v.r, nil
 	}
 	if p.Setup && p.Op != OpPublish {
-		v.add("FIX-03", "$.do", "reading RabbitMQ is a verification step; setup goes through the application")
+		v.add("FIX-03", "$.do", "reading RabbitMQ is a verification step; setup goes through the application, so move this read into a scenario's steps")
 	}
 	if matchers(p.Expect) == 0 {
 		what := "a RabbitMQ check"

@@ -142,7 +142,7 @@ func (r *reader) matches(labels map[string]string, terms []string) bool {
 }
 
 func outsideFilter(k *kind) error {
-	return protocol.Lastingf(protocol.CauseUnsupportedResult, "Docker returned a %s outside the filter, so its answers can't be trusted (DKR-06)", k.single)
+	return protocol.Lastingf(protocol.CauseUnsupportedResult, "Docker returned a %s outside the filter, so its answers can't be trusted; point the binding's socket at Docker itself, not at a proxy that changes its answers (DKR-06)", k.single)
 }
 
 func (r *reader) listQuery(k *kind, s scopeEntry, terms []string) (string, url.Values, error) {

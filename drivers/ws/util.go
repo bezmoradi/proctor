@@ -161,15 +161,15 @@ func forbiddenHeader(name string) (rule, why string) {
 	lower := strings.ToLower(name)
 	switch {
 	case lower == "host":
-		return "EXE-01", "the target comes from the binding"
+		return "EXE-01", "the target comes from the binding, so remove it"
 	case lower == "authorization" || lower == "proxy-authorization" || lower == "cookie":
 		return "AUTH-02", "credentials come from identities, never from specifications"
 	case lower == "connection" || lower == "upgrade" || lower == "content-length" || lower == "transfer-encoding":
-		return "EXE-01", "the WebSocket client sets it"
+		return "EXE-01", "the WebSocket client sets it, so remove it"
 	case lower == "sec-websocket-protocol":
 		return "EXE-01", "list subprotocols in subprotocols"
 	case strings.HasPrefix(lower, "sec-websocket-"):
-		return "EXE-01", "the WebSocket client sets it"
+		return "EXE-01", "the WebSocket client sets it, so remove it"
 	}
 	return "", ""
 }
@@ -216,28 +216,28 @@ func checkPath(p string, resolved bool) error {
 	case !strings.HasPrefix(p, "/"):
 		return fmt.Errorf("path %q must start with /%s", p, after)
 	case strings.HasPrefix(p, doubleSlash):
-		return fmt.Errorf("path %q starts with %s%s, which names a host", p, doubleSlash, after)
+		return fmt.Errorf("path %q starts with %s%s, which names a host; start it with a single /", p, doubleSlash, after)
 	case strings.ContainsAny(p, "?#\\"):
 		return fmt.Errorf("path %q contains ?, # or \\%s; put query parameters in query", p, after)
 	}
 	for _, r := range p {
 		if r <= ' ' || r == 0x7f {
-			return fmt.Errorf("path %q contains a space or control character%s", p, after)
+			return fmt.Errorf("path %q contains a space or control character%s; remove it, or percent-encode it, such as %%20 for a space", p, after)
 		}
 	}
 	if !resolved {
 		lower := strings.ToLower(p)
 		if strings.Contains(lower, "%2f") || strings.Contains(lower, "%5c") {
-			return fmt.Errorf("path %q contains a percent-encoded / or \\", p)
+			return fmt.Errorf("path %q contains a percent-encoded / or \\; write each segment between plain / characters", p)
 		}
 	}
 	for _, seg := range strings.Split(p[1:], "/") {
 		dec, err := url.PathUnescape(seg)
 		if err != nil {
-			return fmt.Errorf("path %q: %v", p, err)
+			return fmt.Errorf("path %q: %v; write a literal %% as %%25", p, err)
 		}
 		if dec == "." || dec == ".." {
-			return fmt.Errorf("path %q contains a . or .. segment%s", p, after)
+			return fmt.Errorf("path %q contains a . or .. segment%s; write the path it stands for without them", p, after)
 		}
 	}
 	return nil

@@ -45,7 +45,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		if s, ok := args["value"].(string); ok {
 			for _, m := range refs.NamesIn(s) {
 				if n, ok := fillSize(m); ok && n > maxValue {
-					v.add("BROWSER-05", "$.with.value", "${%s} is longer than the %d bytes fill types", m, maxValue)
+					v.add("BROWSER-05", "$.with.value", "${%s} is longer than the %d bytes fill types; fill a shorter value", m, maxValue)
 				}
 			}
 		}
@@ -111,7 +111,7 @@ func (v *validation) open(args map[string]any, p protocol.ValidateParams) {
 	query, _ := args["query"].(map[string]any)
 	for _, k := range sortedKeys(query) {
 		if k == "" || hasControl(k) {
-			v.add("BROWSER-01", "$.with.query", "query parameter name %q is empty or has a control character", k)
+			v.add("BROWSER-01", "$.with.query", "query parameter name %q is empty or has a control character; give a name of printable characters", k)
 		}
 	}
 	if raw, has := args["auth"]; has {
@@ -119,7 +119,7 @@ func (v *validation) open(args map[string]any, p protocol.ValidateParams) {
 			if _, err := parseAuth(s); err != nil {
 				v.add("BROWSER-02", "$.with.auth", "%v", err)
 			} else if p.Identity == "" {
-				v.add("BROWSER-02", "$.with.auth", "auth %q says where the credential goes, but the step names no identity", s)
+				v.add("BROWSER-02", "$.with.auth", "auth %q says where the credential goes, but the step names no identity; give the step an identity, or leave auth out", s)
 			}
 		}
 	}
@@ -149,7 +149,7 @@ func (v *validation) navigate(args map[string]any) {
 	query, _ := args["query"].(map[string]any)
 	for _, k := range sortedKeys(query) {
 		if k == "" || hasControl(k) {
-			v.add("BROWSER-01", "$.with.query", "query parameter name %q is empty or has a control character", k)
+			v.add("BROWSER-01", "$.with.query", "query parameter name %q is empty or has a control character; give a name of printable characters", k)
 		}
 	}
 	for _, key := range []string{"path", "query", "reload"} {

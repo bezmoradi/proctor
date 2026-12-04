@@ -59,7 +59,7 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 func (d *Driver) matcher(alias string) (map[string]any, error) {
 	w := d.policy.Windows[alias]
 	if w == nil {
-		return nil, protocol.Errorf(protocol.CauseInvalidRequest, "window %q isn't an alias in the desktop driver's policy (%s)", alias, WindowRule)
+		return nil, protocol.Errorf(protocol.CauseInvalidRequest, "window %q isn't an alias in the desktop driver's policy; name one of its windows (%s)", alias, WindowRule)
 	}
 	m := map[string]any{}
 	if w.Title != "" {
@@ -194,7 +194,7 @@ func sound(files map[string]protocol.File, at string, raw any) ([]byte, string, 
 	case len(f.Data) > soundLimit:
 		return nil, "", protocol.Errorf(protocol.CauseInvalidRequest, "%s is %d bytes; a sound may be at most %d bytes (%s)", name, len(f.Data), soundLimit, ArgRule)
 	case len(f.Data) < 44 || !bytes.Equal(f.Data[0:4], []byte("RIFF")) || !bytes.Equal(f.Data[8:12], []byte("WAVE")):
-		return nil, "", protocol.Errorf(protocol.CauseInvalidRequest, "%s isn't a WAV file: it doesn't start with a RIFF WAVE header (%s)", name, ArgRule)
+		return nil, "", protocol.Errorf(protocol.CauseInvalidRequest, "%s isn't a WAV file: it doesn't start with a RIFF WAVE header; convert the sound to WAV (%s)", name, ArgRule)
 	}
 	return f.Data, name, nil
 }

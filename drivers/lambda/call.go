@@ -170,7 +170,7 @@ func (d *Driver) invoke(ctx context.Context, alias string, event any, what strin
 		return invocation{}, protocol.Errorf(protocol.CauseInvalidRequest, "%s: the event can't be written as JSON: %v", ArgRule, err)
 	}
 	if len(body) > MaxEvent {
-		return invocation{}, protocol.Errorf(protocol.CauseInvalidRequest, "%s: the event is %d bytes, over the 6 MiB (%d bytes) a synchronous invocation takes", ArgRule, len(body), MaxEvent)
+		return invocation{}, protocol.Errorf(protocol.CauseInvalidRequest, "%s: the event is %d bytes, over the 6 MiB (%d bytes) a synchronous invocation takes; send a smaller event", ArgRule, len(body), MaxEvent)
 	}
 	if err := e.slot.take(ctx, what, d.now); err != nil {
 		return invocation{}, err

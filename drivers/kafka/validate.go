@@ -40,7 +40,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		return v.r, nil
 	}
 	if p.Setup && p.Op != OpProduce {
-		v.add("FIX-03", "$.do", "reading Kafka is a verification step; setup goes through the application, or produces with kafka.produce")
+		v.add("FIX-03", "$.do", "reading Kafka is a verification step; setup goes through the application, or produces with kafka.produce, so move this read into a scenario's steps")
 	}
 	v.r.Refs = refs.NamesIn(p.Args)
 	var fillAt []string
@@ -129,7 +129,7 @@ func (d *Driver) validateProduce(v *validation, m map[string]any) {
 		kp = &key
 	}
 	if n := recordSize(kp, value, headers); n > MaxRecord {
-		v.add(ruleArgs, "$.with", "the message's key, value and headers hold %d bytes, over the %d bytes the driver sends in one message", n, MaxRecord)
+		v.add(ruleArgs, "$.with", "the message's key, value and headers hold %d bytes, over the %d bytes the driver sends in one message; send a smaller message", n, MaxRecord)
 	}
 }
 

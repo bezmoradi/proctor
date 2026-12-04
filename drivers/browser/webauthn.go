@@ -65,7 +65,7 @@ func checkRPID(s string) error {
 func checkUserHandle(s string) error {
 	switch {
 	case s == "":
-		return errors.New("credential user_handle is empty")
+		return errors.New("credential user_handle is empty; give the user's id in the application, 1 to 64 bytes")
 	case len(s) > maxUserHandle:
 		return fmt.Errorf("credential user_handle is %d bytes; WebAuthn allows at most %d", len(s), maxUserHandle)
 	}

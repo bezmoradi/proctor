@@ -51,13 +51,13 @@ func lex(q string) ([]token, error) {
 		case strings.HasPrefix(q[i:], "/*"):
 			end := strings.Index(q[i+2:], "*/")
 			if end < 0 {
-				return nil, errors.New("the query has a /* comment that never ends")
+				return nil, errors.New("the query has a /* comment that never ends; close it with */")
 			}
 			i += 2 + end + 2
 		case strings.HasPrefix(q[i:], "$$"):
 			end := strings.Index(q[i+2:], "$$")
 			if end < 0 {
-				return nil, errors.New("the query has a $$ string that never ends")
+				return nil, errors.New("the query has a $$ string that never ends; close it with $$")
 			}
 			out = append(out, token{tokString, q[i+2 : i+2+end]})
 			i += 2 + end + 2
@@ -81,9 +81,9 @@ func lex(q string) ([]token, error) {
 			}
 			if !closed {
 				if b == '"' {
-					return nil, errors.New("the query has a quoted name that never ends")
+					return nil, errors.New("the query has a quoted name that never ends; close it with a double quote")
 				}
-				return nil, errors.New("the query has a string that never ends")
+				return nil, errors.New("the query has a string that never ends; close it with a single quote")
 			}
 			kind := tokString
 			if b == '"' {
@@ -119,7 +119,7 @@ func parseSelect(q string) (selectStmt, error) {
 		toks = toks[:n-1]
 	}
 	if len(toks) == 0 {
-		return s, errors.New("the query holds no statement")
+		return s, errors.New("the query holds no statement; write one SELECT")
 	}
 	for _, t := range toks {
 		if t.kind == tokPunct && t.text == ";" {
@@ -171,13 +171,13 @@ func parseSelect(q string) (selectStmt, error) {
 	}
 	first1, ok := name(from + 1)
 	if !ok {
-		return s, errors.New("the query's FROM isn't followed by a table name")
+		return s, errors.New("the query's FROM isn't followed by a table name; name a declared table after FROM")
 	}
 	next := from + 2
 	if next < len(toks) && toks[next].kind == tokPunct && toks[next].text == "." {
 		second, ok := name(next + 1)
 		if !ok {
-			return s, fmt.Errorf("the query's FROM %s. isn't followed by a table name", first1)
+			return s, fmt.Errorf("the query's FROM %s. isn't followed by a table name; name a declared table after it", first1)
 		}
 		s.keyspace, s.table = first1, second
 	} else {

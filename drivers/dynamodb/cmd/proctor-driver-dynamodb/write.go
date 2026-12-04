@@ -108,7 +108,7 @@ func (d *driver) condition(e *expression, t target, cond map[string]any) (string
 	parts := []string{"attribute_exists(" + e.name("k", 0, t.pair.partition) + ")"}
 	for i, attr := range sortedKeys(cond) {
 		if attr == "" {
-			return "", protocol.Lastingf(protocol.CauseInvalidRequest, "condition has an attribute with an empty name (DDB-04)")
+			return "", protocol.Lastingf(protocol.CauseInvalidRequest, "condition has an attribute with an empty name; name every attribute (DDB-04)")
 		}
 		av, err := toAttr(cond[attr], "$.condition."+attr)
 		if err != nil {
@@ -150,7 +150,7 @@ func (d *driver) update(ctx context.Context, a updateArgsT) (protocol.CallResult
 		removes = append(removes, e.name("r", i, attr))
 	}
 	if len(sets) == 0 && len(removes) == 0 {
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "update on %s: set and remove name no attribute (DDB-04)", a.Table)
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "update on %s: set and remove name no attribute; name at least one (DDB-04)", a.Table)
 	}
 	var clauses []string
 	if len(sets) > 0 {

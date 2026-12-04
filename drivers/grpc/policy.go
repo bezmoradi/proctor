@@ -136,7 +136,7 @@ func compileProtos(pol policy) (*schemaSet, []string) {
 		case why != "":
 			msgs = append(msgs, fmt.Sprintf("protos[%d] %q %s", i, name, why))
 		case !strings.HasSuffix(name, ".proto"):
-			msgs = append(msgs, fmt.Sprintf("protos[%d] %q doesn't end in .proto", i, name))
+			msgs = append(msgs, fmt.Sprintf("protos[%d] %q doesn't end in .proto; name only .proto files", i, name))
 		case seen[name]:
 			msgs = append(msgs, fmt.Sprintf("protos names %q twice", name))
 		case !hasKey(pol.ProtoFiles, name):
@@ -292,7 +292,7 @@ func checkEntry(bad func(string, ...any), at string, e *entry) {
 	case e.Kind == protocol.KindAct && len(e.Targets) == 0:
 		bad("%s acts, so it needs targets: the names of what it changes, such as targets: [orders], which a later read of one of them checks (EXE-07)", at)
 	case e.Destructive && e.Kind != protocol.KindAct:
-		bad("%s is destructive but observes; only an act can be destructive", at)
+		bad("%s is destructive but observes; only an act can be destructive, so drop destructive or make it an act", at)
 	case len(e.Targets) > maxTargets:
 		bad("%s has %d targets; at most %d are allowed", at, len(e.Targets), maxTargets)
 	}

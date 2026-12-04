@@ -84,7 +84,7 @@ func (d *Driver) produce(ctx context.Context, p protocol.CallParams, start time.
 		return refuse("%v, so nothing is produced (%s)", err, ruleArgs)
 	}
 	if n := recordSize(a.Key, value, a.Headers); n > MaxRecord {
-		return refuse("the message's key, value and headers, with the saved values inserted, hold %d bytes, over the %d bytes the driver sends in one message, so nothing is produced (%s)", n, MaxRecord, ruleArgs)
+		return refuse("the message's key, value and headers, with the saved values inserted, hold %d bytes, over the %d bytes the driver sends in one message, so nothing is produced; insert smaller values (%s)", n, MaxRecord, ruleArgs)
 	}
 	rec := &kgo.Record{Topic: a.Topic, Value: value}
 	if a.Key != nil {

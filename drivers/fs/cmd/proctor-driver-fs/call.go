@@ -45,7 +45,7 @@ func (d *driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 	r := d.roots[a.Root]
 	switch {
 	case r == nil:
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "root %q isn't one the fs driver's policy names (%s)", a.Root, argsRule)
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "root %q isn't one the fs driver's policy names; name one of its roots (%s)", a.Root, argsRule)
 	case r.real == "":
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseNotConfigured, "root %s isn't ready", a.Root)
 	}
@@ -308,7 +308,7 @@ func (w *walker) fileErr(p string, err error) error {
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
 		return err
 	case errors.Is(err, errChanged):
-		return failf(protocol.CauseQueryError, "%s changed while the driver opened it (%s)", shown(w.root, p), readRule)
+		return failf(protocol.CauseQueryError, "%s changed while the driver opened it; read it again, such as with eventually, once the program has finished writing it (%s)", shown(w.root, p), readRule)
 	}
 	return failf(protocol.CauseQueryError, "cannot read %s: %v", shown(w.root, p), pathProblem(err))
 }
@@ -416,13 +416,13 @@ func (d *driver) read(ctx context.Context, r *root, rel string, a callArgs) (pro
 	o, err := openFile(loc.dir, loc.name, loc.info)
 	if err != nil {
 		if errors.Is(err, errChanged) {
-			return protocol.CallResult{}, failf(protocol.CauseQueryError, "%s changed while the driver opened it (%s)", shown(r, rel), readRule)
+			return protocol.CallResult{}, failf(protocol.CauseQueryError, "%s changed while the driver opened it; read it again, such as with eventually, once the program has finished writing it (%s)", shown(r, rel), readRule)
 		}
 		return protocol.CallResult{}, failf(protocol.CauseQueryError, "cannot read %s: %v", shown(r, rel), pathProblem(err))
 	}
 	defer o.f.Close()
 	if n, ok := links(o.info); ok && n != 1 {
-		return protocol.CallResult{}, failf(protocol.CauseUnsupportedResult, "%s has %d hard links, so its content may be another file's, outside the root; the fs driver reads only files with one link (%s)", shown(r, rel), n, readRule)
+		return protocol.CallResult{}, failf(protocol.CauseUnsupportedResult, "%s has %d hard links, so its content may be another file's, outside the root; the fs driver reads only files with one link; have the program write a file of its own there, not a hard link (%s)", shown(r, rel), n, readRule)
 	}
 	c, err := readAll(ctx, o.f, keepBytes)
 	if err != nil {

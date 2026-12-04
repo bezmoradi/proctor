@@ -323,7 +323,7 @@ func (d *Driver) parseBinding(raw any) error {
 	if b.CABundle != "" {
 		switch {
 		case base != nil && base.Scheme != "https":
-			bad("ca_bundle applies only to an https base_url")
+			bad("ca_bundle applies only to an https base_url; leave it out, or use https")
 		default:
 			pool, err := loadCABundle(b.CABundle)
 			if err != nil {

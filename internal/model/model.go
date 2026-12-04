@@ -571,7 +571,7 @@ func QuoteRef(value string) string { return "(?:" + regexp.QuoteMeta(value) + ")
 
 func MatchPattern(pattern string) (*regexp.Regexp, error) {
 	if len(pattern) > MaxPatternBytes {
-		return nil, fmt.Errorf("the pattern is %d bytes, longer than %d", len(pattern), MaxPatternBytes)
+		return nil, fmt.Errorf("the pattern is %d bytes, longer than %d; shorten it", len(pattern), MaxPatternBytes)
 	}
 	return compilePattern(fmt.Sprintf("%q", pattern), refs.Resolve(pattern, func(string) (string, bool) { return QuoteRef("x"), true }))
 }
@@ -591,7 +591,7 @@ func CompilePattern(written, source string) (*regexp.Regexp, error) {
 
 func compilePattern(shown, source string) (*regexp.Regexp, error) {
 	if _, err := regexp.Compile(source); err != nil {
-		return nil, fmt.Errorf("pattern %s isn't a valid RE2 regular expression: %v", shown, err)
+		return nil, fmt.Errorf("pattern %s isn't a valid RE2 regular expression: %v; correct it, without lookarounds or backreferences, which RE2 doesn't have", shown, err)
 	}
 	re, err := regexp.Compile(`\A(?:` + source + `)\z`)
 	if err != nil {

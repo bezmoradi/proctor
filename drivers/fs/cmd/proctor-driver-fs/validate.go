@@ -45,7 +45,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	}
 	refs.RefuseFill(v.add, "$.with", p.Args, "an fs step")
 	if p.Setup {
-		v.add("FIX-03", "$.do", "fs.%s reads files, so it's a verification step; setup goes through an act, such as a cli command, or the application", p.Op)
+		v.add("FIX-03", "$.do", "fs.%s reads files, so it's a verification step; setup goes through an act, such as a cli command, or the application, so move this read into a scenario's steps", p.Op)
 	}
 	args, _ := p.Args.(map[string]any)
 	name, isText := args["root"].(string)
@@ -54,7 +54,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	case refs.Has(name):
 		v.add(argsRule, "$.with.root", "root %q must be written as the policy names it; it can't hold ${...}", name)
 	case d.roots[name] == nil:
-		v.add(argsRule, "$.with.root", "root %q isn't one the fs driver's policy names (it names %s); the driver reads only inside its roots", name, strings.Join(sortedKeys(d.roots), ", "))
+		v.add(argsRule, "$.with.root", "root %q isn't one the fs driver's policy names (it names %s); the driver reads only inside its roots; name one of them, or add it to the policy's roots", name, strings.Join(sortedKeys(d.roots), ", "))
 	default:
 		v.r.Uses = []string{entryKey(name)}
 		v.r.Targets = []string{"root/" + name}

@@ -84,7 +84,7 @@ func (w *wrapper) hash() (string, error) {
 	case err != nil:
 		return "", fmt.Errorf("the program %s can't be run: %v", w.path, pathProblem(err))
 	case !fi.Mode().IsRegular():
-		return "", fmt.Errorf("the program %s isn't a regular file", w.path)
+		return "", fmt.Errorf("the program %s isn't a regular file; point wrapper at the program file itself", w.path)
 	case fi.Mode().Perm()&0o111 == 0:
 		return "", fmt.Errorf("the program %s isn't executable; the driver runs it directly, without a shell, so set its executable bit (chmod +x, with a #! line for a script)", w.path)
 	}
@@ -106,7 +106,7 @@ func (w *wrapper) unchanged() error {
 	case err != nil:
 		return fmt.Errorf("the binding's wrapper: %v (%s)", err, connectionRule)
 	case sum != w.sha256:
-		return fmt.Errorf("the binding's wrapper %s changed since the driver started: its sha256 was %s and is now %s, so the report would name another program than the one that ran (%s)", w.path, w.sha256, sum, connectionRule)
+		return fmt.Errorf("the binding's wrapper %s changed since the driver started: its sha256 was %s and is now %s, so the report would name another program than the one that ran; leave the wrapper unchanged while Proctor runs, and run again (%s)", w.path, w.sha256, sum, connectionRule)
 	}
 	return nil
 }

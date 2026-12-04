@@ -62,7 +62,7 @@ func (v *validation) checkOpenStatus(ex expectation, p protocol.ValidateParams) 
 	case !has:
 		v.add("EXE-03", "$.expect.equal", "expect.equal[%q] is required: it says whether the stream opens (a 2xx) or is refused", statusPath)
 	case !valid:
-		v.add("EXE-03", "$.expect.equal", "status %s is not an HTTP status", show(raw))
+		v.add("EXE-03", "$.expect.equal", "status %s is not an HTTP status; give a whole number from 100 to 599", show(raw))
 	}
 	if p.Variant == "" {
 		return

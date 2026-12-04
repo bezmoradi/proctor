@@ -495,7 +495,7 @@ func volumeSocket(container, name, destination string, subpath *string, v *visib
 	case !in:
 		return false, protocol.Lastingf(protocol.CauseUnsupportedResult, "container %s mounts a volume outside the scope at %s, so the driver can't read its options or tell whether it reaches Docker's socket; give the volume a label of the scope (DKR-07)", container, oneLine(destination))
 	case v.volumeDrivers[name] != "local":
-		return false, protocol.Lastingf(protocol.CauseUnsupportedResult, "container %s mounts volume %s at %s, whose driver %s isn't local, so the driver can't tell whether it reaches Docker's socket (DKR-07)", container, name, oneLine(destination), oneLine(v.volumeDrivers[name]))
+		return false, protocol.Lastingf(protocol.CauseUnsupportedResult, "container %s mounts volume %s at %s, whose driver %s isn't local, so the driver can't tell whether it reaches Docker's socket; mount a local volume instead (DKR-07)", container, name, oneLine(destination), oneLine(v.volumeDrivers[name]))
 	case !o.bind:
 		return false, nil
 	case o.bindsSocket:

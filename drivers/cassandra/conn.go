@@ -92,7 +92,7 @@ func parseBinding(raw any, secrets protocol.Secrets, conns map[string]*conn) (*b
 		}
 	}
 	if c.Datacenter != "" && (strings.TrimSpace(c.Datacenter) != c.Datacenter || strings.ContainsFunc(c.Datacenter, unicode.IsControl)) {
-		bad("datacenter %q has a leading or trailing space or a control character", c.Datacenter)
+		bad("datacenter %q has a leading or trailing space or a control character; remove it", c.Datacenter)
 	}
 	user, password := c.Username, secrets["password"]
 	if secrets["username"] != "" {
@@ -108,7 +108,7 @@ func parseBinding(raw any, secrets protocol.Secrets, conns map[string]*conn) (*b
 		bad("give password_env, the variable that holds the role's password")
 	}
 	if c.CABundle != "" && !c.TLS {
-		bad("ca_bundle is set but tls isn't true")
+		bad("ca_bundle is set but tls isn't true; set tls: true, or leave ca_bundle out")
 	}
 	if c.CABundle != "" && !filepath.IsAbs(c.CABundle) {
 		bad("ca_bundle must be an absolute path")
@@ -133,7 +133,7 @@ func parseBinding(raw any, secrets protocol.Secrets, conns map[string]*conn) (*b
 		if c.CABundle != "" {
 			pool, err := readCABundle(c.CABundle)
 			if err != nil {
-				bad("ca_bundle %s: %v", c.CABundle, err)
+				bad("ca_bundle %s: %v; give the path of a PEM file of at most 1 MiB", c.CABundle, err)
 				return nil, fail()
 			}
 			cfg.RootCAs = pool

@@ -282,7 +282,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 3 }
           matches:
-            $.stdout_text: "(?s)^.*\nINVALID   driver lambda: configure was refused: invalid_request: policy: functions\\.api\\.shows\\[0\\] names the function itself[^\n]*; policy: functions\\.api\\.shows\\[1\\] \"ghost\" isn't a function the policy names \\(it names api\\); policy: functions\\.api\\.shows needs url: true[^\n]*; policy: functions\\.api\\.timeout must be a whole number of seconds from 1s to 15m[^\n]*not 2\\.5s \\(LAMBDA-04\\)\n.*RESULT: INVALID \\(exit 3, local, non-authoritative\\)\n$"
+            $.stdout_text: "(?s)^.*\nINVALID   driver lambda: configure was refused: invalid_request: policy: functions\\.api\\.shows\\[0\\] names the function itself[^\n]*; policy: functions\\.api\\.shows\\[1\\] \"ghost\" isn't a function the policy names \\(it names api\\); name one of them; policy: functions\\.api\\.shows needs url: true[^\n]*; policy: functions\\.api\\.timeout must be a whole number of seconds from 1s to 15m[^\n]*not 2\\.5s \\(LAMBDA-04\\)\n.*RESULT: INVALID \\(exit 3, local, non-authoritative\\)\n$"
 
   - id: DRV-013
     name: the mcp driver refuses a bad connect, an undeclared tool or method, a tool call that doesn't expect its outcome, a method it sends itself, a secret outside the arguments that take one, a header path its fact can't hold, an unused policy entry, a bad policy and a bad binding, and its tool calls get EXE-07, EXE-09 and FIX-05
@@ -304,7 +304,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 3 }
           matches:
-            $.stdout_text: "(?s)^.*\\$\\.with\\.path: path \"mcp\" must start with /\n.*protocol_version \"latest\" isn't a protocol version; MCP names each as a date.*headers can't set Authorization: the step's identity sets it\n.*tool \"drop_tables\" isn't declared in the mcp driver's policy \\(it declares add_note, delete_note, list_notes, unused, \\{\\}_echo\\); only declared tools are called\n.*_search\", \"\\{\\}_search\" with each .* written as \\{\\}, isn't declared.*expect\\.equal\\[\"\\$\\.is_error\"\\] is required.*mcp\\.request can't send tools/call: a tool is called with mcp\\.call_tool.*method admin/reset isn't a read the driver knows.*can't be sent here: mcp\\.read_resource takes a secret in no argument.*step add sends \"groceries\" and step listed expects it.*step delete acts destructively on a fixed target \\(mcp\\.call_tool notes\\).*$"
+            $.stdout_text: "(?s)^.*\\$\\.with\\.path: path \"mcp\" must start with /\n.*protocol_version \"latest\" isn't a protocol version; MCP names each as a date.*headers can't set Authorization: the step's identity sets it\n.*tool \"drop_tables\" isn't declared in the mcp driver's policy \\(it declares add_note, delete_note, list_notes, unused, \\{\\}_echo\\); only declared tools are called; declare it under tools in the policy, with its kind and targets\n.*_search\", \"\\{\\}_search\" with each .* written as \\{\\}, isn't declared.*expect\\.equal\\[\"\\$\\.is_error\"\\] is required.*mcp\\.request can't send tools/call: a tool is called with mcp\\.call_tool.*method admin/reset isn't a read the driver knows.*can't be sent here: mcp\\.read_resource takes a secret in no argument.*step add sends \"groceries\" and step listed expects it.*step delete acts destructively on a fixed target \\(mcp\\.call_tool notes\\).*$"
       - id: binding
         do: cli.run
         with:

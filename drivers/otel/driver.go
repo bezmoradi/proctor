@@ -289,7 +289,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		return v.r, nil
 	}
 	if p.Setup {
-		v.add("FIX-03", "$.do", "reading telemetry is a verification step; setup goes through the application")
+		v.add("FIX-03", "$.do", "reading telemetry is a verification step; setup goes through the application, so move this read into a scenario's steps")
 	}
 	args := map[string]any{}
 	if p.Args != nil {
@@ -345,10 +345,10 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		for _, name := range sortedKeys(m) {
 			path := fmt.Sprintf("$.with.%s['%s']", key, name)
 			if strings.TrimSpace(name) == "" {
-				v.add("EXE-01", "$.with."+key, "%s has an empty attribute name", key)
+				v.add("EXE-01", "$.with."+key, "%s has an empty attribute name; name the attribute", key)
 			}
 			if refs.Has(name) {
-				v.add("EXE-01", "$.with."+key, "attribute name %q can't hold a reference", name)
+				v.add("EXE-01", "$.with."+key, "attribute name %q can't hold a reference; write the name itself", name)
 			}
 			s, isText := m[name].(string)
 			if !isText {

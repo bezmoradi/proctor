@@ -31,11 +31,11 @@ func (r *repository) resolve(c *command) (string, error) {
 		found, err := exec.LookPath(c.Program)
 		switch {
 		case errors.Is(err, exec.ErrDot):
-			return "", fmt.Errorf("program %s is found only through a relative folder on PATH, which the driver doesn't use", c.Program)
+			return "", fmt.Errorf("program %s is found only through a relative folder on PATH, which the driver doesn't use; put its folder on PATH as an absolute path, or give program as an absolute path (%s)", c.Program, policyRule)
 		case err != nil:
-			return "", fmt.Errorf("program %s isn't on PATH", c.Program)
+			return "", fmt.Errorf("program %s isn't on PATH; install it, put its folder on PATH, or give program as an absolute path (%s)", c.Program, policyRule)
 		case !filepath.IsAbs(found):
-			return "", fmt.Errorf("program %s resolves to %s, which isn't an absolute path", c.Program, found)
+			return "", fmt.Errorf("program %s resolves to %s, which isn't an absolute path; put its folder on PATH as an absolute path, or give program as an absolute path (%s)", c.Program, found, policyRule)
 		}
 		p = found
 	}
@@ -44,7 +44,7 @@ func (r *repository) resolve(c *command) (string, error) {
 	case err != nil:
 		return "", fmt.Errorf("program %s can't be run: %v (%s)", c.Program, pathProblem(err), policyRule)
 	case !fi.Mode().IsRegular():
-		return "", fmt.Errorf("program %s (%s) isn't a regular file (%s)", c.Program, p, policyRule)
+		return "", fmt.Errorf("program %s (%s) isn't a regular file; point program at the program file itself (%s)", c.Program, p, policyRule)
 	case fi.Mode().Perm()&0o111 == 0:
 		return "", fmt.Errorf("program %s (%s) isn't executable; the driver runs it directly, without a shell, so set its executable bit (chmod +x, with a #! line for a script) (%s)", c.Program, p, policyRule)
 	}
@@ -70,10 +70,10 @@ func (r *repository) checkObserved(p, what, hint string) error {
 	}
 	real, err := filepath.EvalSymlinks(p)
 	if err != nil {
-		return fmt.Errorf("%s can't be resolved: %v (%s)", what, pathProblem(err), locationRule)
+		return fmt.Errorf("%s can't be resolved: %v; check that it is there (%s)", what, pathProblem(err), locationRule)
 	}
 	if rel, inside := r.inside(real); inside && !r.protected(rel) {
-		return fmt.Errorf("%s resolves to %s, in the repository's unprotected tree, where a pull request could change what the check reports%s (%s)", what, rel, hint, locationRule)
+		return fmt.Errorf("%s resolves to %s, in the repository's unprotected tree, where a pull request could change what the check reports; keep what it resolves to under %s/ or a protected_paths folder, or outside the repository%s (%s)", what, rel, r.protectedRoot, hint, locationRule)
 	}
 	return nil
 }
@@ -157,7 +157,7 @@ func (r *repository) workDir(dir string) (string, error) {
 	case err != nil:
 		return "", fmt.Errorf("%s can't be used: %v", dir, pathProblem(err))
 	case !fi.IsDir():
-		return "", fmt.Errorf("%s isn't a folder", dir)
+		return "", fmt.Errorf("%s isn't a folder; point dir at a folder", dir)
 	}
 	return p, nil
 }

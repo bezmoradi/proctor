@@ -239,12 +239,12 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		add("DB-01", "$.with", "%s", msg)
 	}
 	if p.Setup {
-		add("FIX-03", "$.do", "database checks are verification steps; setup goes through the application")
+		add("FIX-03", "$.do", "database checks are verification steps; setup goes through the application, so move this read into a scenario's steps")
 	}
 	m, _ := p.Args.(map[string]any)
 	if name, ok := m["database"].(string); ok {
 		if _, declared := d.dbs[name]; !declared {
-			add("INT-12", "$.with.database", "SQLite database %q is not declared in the driver's policy in proctor.yaml", name)
+			add("INT-12", "$.with.database", "SQLite database %q is not declared in the driver's policy in proctor.yaml; name a declared database, or declare it", name)
 		} else {
 			r.Problems = append(r.Problems, d.problems[name]...)
 			r.Targets = []string{name}

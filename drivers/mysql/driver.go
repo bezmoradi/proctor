@@ -192,12 +192,12 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		add("DB-01", "$.with", "%s", msg)
 	}
 	if p.Setup {
-		add("FIX-03", "$.do", "database checks are verification steps; setup goes through the application")
+		add("FIX-03", "$.do", "database checks are verification steps; setup goes through the application, so move this read into a scenario's steps")
 	}
 	m, _ := p.Args.(map[string]any)
 	if name, ok := m["connection"].(string); ok {
 		if _, declared := d.conns[name]; !declared {
-			add("INT-12", "$.with.connection", "MySQL connection %q is not declared in the driver's policy in proctor.yaml", name)
+			add("INT-12", "$.with.connection", "MySQL connection %q is not declared in the driver's policy in proctor.yaml; name a declared connection, or declare it", name)
 		} else {
 			r.Problems = append(r.Problems, d.problems[name]...)
 			r.Targets = []string{name}
@@ -353,7 +353,7 @@ func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 				}
 				lines = append(lines, fmt.Sprintf("connection %s: %s (DB-04)", name, p))
 			}
-			proof.Detail = strings.Join(lines, "; ")
+			proof.Detail = strings.Join(lines, "; ") + "; give the user USAGE and SELECT on the declared tables and views and nothing else, directly, not through a role, and declare only objects that exist"
 		}
 		out.Proofs = append(out.Proofs, proof)
 	}

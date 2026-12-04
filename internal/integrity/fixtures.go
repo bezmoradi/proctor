@@ -42,7 +42,7 @@ func (r *Report) validateFixtures(c *model.Config) {
 		r.validateStep(p, at, sc, c, ids, saved, false)
 		where := fmt.Sprintf("%s (%s)", at.label, st.ID)
 		if st.As != "" || st.On != "" {
-			r.add(Invalid, fixtureRule, p, "%s: a fixture can't open or use a handle (as, on); fixtures run once per instance, outside every scenario, and each scenario's handles are its own", where)
+			r.add(Invalid, fixtureRule, p, "%s: a fixture can't open or use a handle (as, on); fixtures run once per instance, outside every scenario, and each scenario's handles are its own; open the handle in the scenarios that use it", where)
 		}
 		if id, ok := c.Identities[st.Identity]; ok && id.Minted && minted[st.Identity] == "" {
 			r.add(Invalid, mintedRule, p, "%s: identity %q is minted, but no earlier fixture step saves its credential; save it with secret: true and credential_for: %s in an earlier fixture step", where, st.Identity, st.Identity)
@@ -95,9 +95,9 @@ func (r *Report) checkFixtureRef(p, where, name string, saved map[string]bool, c
 	case !expr.VarName(v):
 		r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't a fixture reference; write ${%s<name>}, where <name> is a value a fixture step saves", where, name, expr.FixturePrefix)
 	case !ok && c.Fixtures == nil:
-		r.add(Invalid, fixtureRule, p, "%s: ${%s}: proctor.yaml has no fixtures, so nothing saves %s", where, name, v)
+		r.add(Invalid, fixtureRule, p, "%s: ${%s}: proctor.yaml has no fixtures, so nothing saves %s; add a fixture step that saves it, or use a value the scenario saves", where, name, v)
 	case !ok:
-		r.add(Invalid, fixtureRule, p, "%s: ${%s}: no fixture step saves %s", where, name, v)
+		r.add(Invalid, fixtureRule, p, "%s: ${%s}: no fixture step saves %s; save it in a fixture step, or correct the name", where, name, v)
 	case r.fixtures && !saved[v]:
 		r.add(Invalid, fixtureRule, p, "%s: ${%s} is saved only by fixture step %s, which runs later; a fixture step can use only what an earlier one saves", where, name, fs.StepID)
 	}

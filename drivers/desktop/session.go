@@ -82,7 +82,7 @@ func startSession(ctx context.Context, w *wrapper, helper []byte) (*session, err
 	s := &session{cmd: cmd, stdin: stdin, answers: make(chan answer, 1), exited: make(chan struct{}), tail: &tailBuffer{}}
 	cmd.Stderr = s.tail
 	if err := cmd.Start(); err != nil {
-		return nil, protocol.Errorf(protocol.CauseUnreachable, "the wrapper %s can't start: %v (%s)", w.path, err, SessionRule)
+		return nil, protocol.Errorf(protocol.CauseUnreachable, "the wrapper %s can't start: %v; check that the wrapper is there and executable (%s)", w.path, err, SessionRule)
 	}
 	go s.read(stdout)
 	go func() {
@@ -112,7 +112,7 @@ func startSession(ctx context.Context, w *wrapper, helper []byte) (*session, err
 		}
 	case <-sctx.Done():
 		s.kill()
-		return nil, protocol.Errorf(protocol.CauseUnreachable, "the session through the wrapper %s didn't start the helper in time (the step's deadline, or %s at most)%s (%s)", w.path, startTimeout, s.said(), SessionRule)
+		return nil, protocol.Errorf(protocol.CauseUnreachable, "the session through the wrapper %s didn't start the helper in time (the step's deadline, or %s at most)%s; check that the container it names is running and has python3 (%s)", w.path, startTimeout, s.said(), SessionRule)
 	}
 	return s, nil
 }
@@ -280,7 +280,7 @@ func (d *Driver) request(ctx context.Context, req map[string]any, limit time.Dur
 	}
 	d.sess = nil
 	s.kill()
-	return nil, protocol.Errorf(protocol.CauseTimeout, "the helper didn't answer before the step's deadline, so the driver ended its session; the next step starts a new one (%s)", SessionRule)
+	return nil, protocol.Errorf(protocol.CauseTimeout, "the helper didn't answer before the step's deadline, so the driver ended its session; the next step starts a new one; give a slow step a longer timeout (%s)", SessionRule)
 }
 
 func (e *helperError) Error() string {

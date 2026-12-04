@@ -68,7 +68,7 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 			return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "key: %v", err)
 		}
 		if a.Key == "" || !d.allows(a.Key) {
-			return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "key %q doesn't match the policy's key patterns (%s), so it isn't read (%s)", a.Key, d.policyText(), rulePolicy)
+			return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "key %q doesn't match the policy's key patterns (%s), so it isn't read; insert values that keep the key inside them (%s)", a.Key, d.policyText(), rulePolicy)
 		}
 		fact, r, err := d.readKey(ctx, a.Key)
 		if err != nil {
@@ -87,10 +87,10 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 	}
 	g, err := parseGlob(a.Match)
 	if err != nil {
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "match %q, with the saved values inserted, isn't a valid pattern: every [ needs its ], so nothing is read (%s)", a.Match, ruleArgs)
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "match %q, with the saved values inserted, isn't a valid pattern: every [ needs its ], so nothing is read; insert values without [ or ] (%s)", a.Match, ruleArgs)
 	}
 	if a.Match == "" || len(d.covering(g)) == 0 {
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "match %q, with the saved values inserted, can name keys outside the policy's key patterns (%s), so nothing is read (%s)", a.Match, d.policyText(), rulePolicy)
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "match %q, with the saved values inserted, can name keys outside the policy's key patterns (%s), so nothing is read; insert values that keep the match inside them (%s)", a.Match, d.policyText(), rulePolicy)
 	}
 	fact, calls, err := d.scanKeys(ctx, a.Match)
 	if err != nil {

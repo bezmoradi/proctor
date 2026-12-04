@@ -116,7 +116,7 @@ func parseBinding(raw any, secrets protocol.Secrets) (*binding, error) {
 		bad("sasl_mechanism %s needs the SASL user, in username or username_env, and password_env, the variable that holds its password", c.Mechanism)
 	}
 	if c.CABundle != "" && !c.TLS {
-		bad("ca_bundle is set but tls isn't true")
+		bad("ca_bundle is set but tls isn't true; set tls: true, or leave ca_bundle out")
 	}
 	if c.CABundle != "" && !filepath.IsAbs(c.CABundle) {
 		bad("ca_bundle must be an absolute path")
@@ -130,7 +130,7 @@ func parseBinding(raw any, secrets protocol.Secrets) (*binding, error) {
 		if c.CABundle != "" {
 			pool, err := readCABundle(c.CABundle)
 			if err != nil {
-				bad("ca_bundle %s: %v", c.CABundle, err)
+				bad("ca_bundle %s: %v; give the path of a PEM file of at most 1 MiB", c.CABundle, err)
 				return nil, fail()
 			}
 			cfg.RootCAs = pool

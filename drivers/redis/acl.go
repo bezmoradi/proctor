@@ -42,7 +42,7 @@ func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 		case isServer && strings.HasPrefix(msg, "NOPERM"):
 			return proof(protocol.ProofUnproven, "the user can't run %s, so the driver can't read its rules; grant it +acl|whoami +acl|getuser to let the driver prove it can't write. The driver itself sends only read commands", command)
 		case isServer && (strings.Contains(strings.ToLower(msg), "unknown command") || strings.Contains(strings.ToLower(msg), "unknown subcommand")):
-			return proof(protocol.ProofUnproven, "the server answers %s with %q: it has no ACL (Redis before 6), so nothing stops the connection from writing. The driver itself sends only read commands", command, d.conn.scrub(msg))
+			return proof(protocol.ProofUnproven, "the server answers %s with %q: it has no ACL (Redis before 6), so nothing stops the connection from writing; use Redis 6 or later, with a user that can only read. The driver itself sends only read commands", command, d.conn.scrub(msg))
 		}
 		return proof(protocol.ProofFailed, "%s", d.conn.classify(ctx, err, command+" on "+d.conn.where()).Message)
 	}

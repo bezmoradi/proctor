@@ -137,10 +137,10 @@ func (db *database) linkProblem(repo *location) error {
 	case fi.Mode()&fs.ModeSymlink != 0:
 		return protocol.Lastingf(protocol.CauseInvalidRequest, "binding: databases.%s: %s is a symbolic link, which the driver never follows; give the binding the database file itself (%s)", db.name, full, fileRule)
 	case !fi.Mode().IsRegular():
-		return protocol.Lastingf(protocol.CauseInvalidRequest, "binding: databases.%s: %s isn't a regular file (%s)", db.name, full, fileRule)
+		return protocol.Lastingf(protocol.CauseInvalidRequest, "binding: databases.%s: %s isn't a regular file; give the binding the database file itself (%s)", db.name, full, fileRule)
 	}
 	if n, ok := links(fi); ok && n > 1 {
-		return protocol.Lastingf(protocol.CauseInvalidRequest, "binding: databases.%s: %s has %d hard links, so it may share its content with a file elsewhere; the driver reads only a database file with one link (%s)", db.name, full, n, fileRule)
+		return protocol.Lastingf(protocol.CauseInvalidRequest, "binding: databases.%s: %s has %d hard links, so it may share its content with a file elsewhere; the driver reads only a database file with one link; let the application keep a database file of its own (%s)", db.name, full, n, fileRule)
 	}
 	return nil
 }
@@ -220,7 +220,7 @@ func (db *database) file(repo *location) (string, error) {
 	case realDir == "":
 		return "", protocol.Errorf(protocol.CauseUnreachable, "the folder of %s doesn't exist; the driver never creates a database, so the application must make it first (%s)", db.given, fileRule)
 	case db.realDir != "" && realDir != db.realDir:
-		return "", protocol.Lastingf(protocol.CauseQueryError, "the folder of %s is now %s, not %s as when the driver became ready, so a folder on its way became a symbolic link or was moved (%s)", db.given, realDir, db.realDir, fileRule)
+		return "", protocol.Lastingf(protocol.CauseQueryError, "the folder of %s is now %s, not %s as when the driver became ready, so a folder on its way became a symbolic link or was moved; keep the folder where it was while Proctor runs (%s)", db.given, realDir, db.realDir, fileRule)
 	}
 	full := filepath.Join(realDir, filepath.Base(db.given))
 	fi, err := os.Lstat(full)
@@ -232,10 +232,10 @@ func (db *database) file(repo *location) (string, error) {
 	case fi.Mode()&fs.ModeSymlink != 0:
 		return "", protocol.Lastingf(protocol.CauseQueryError, "%s is a symbolic link, which the driver never follows; give the binding the database file itself (%s)", full, fileRule)
 	case !fi.Mode().IsRegular():
-		return "", protocol.Lastingf(protocol.CauseQueryError, "%s isn't a regular file (%s)", full, fileRule)
+		return "", protocol.Lastingf(protocol.CauseQueryError, "%s isn't a regular file; give the binding the database file itself (%s)", full, fileRule)
 	}
 	if n, ok := links(fi); ok && n > 1 {
-		return "", protocol.Lastingf(protocol.CauseQueryError, "%s has %d hard links, so it may share its content with a file elsewhere; the driver reads only a database file with one link (%s)", full, n, fileRule)
+		return "", protocol.Lastingf(protocol.CauseQueryError, "%s has %d hard links, so it may share its content with a file elsewhere; the driver reads only a database file with one link; let the application keep a database file of its own (%s)", full, n, fileRule)
 	}
 	db.realDir = realDir
 	return full, nil
@@ -253,7 +253,7 @@ func (db *database) open(path string, busy time.Duration) (*session, error) {
 	c, err := sqlite3.OpenFlags(path, sqlite3.OPEN_READONLY|sqlite3.OPEN_NOFOLLOW)
 	if err != nil {
 		if errors.Is(err, sqlite3.CANTOPEN_SYMLINK) {
-			return nil, protocol.Lastingf(protocol.CauseQueryError, "%s is reached through a symbolic link, which the driver never follows (%s)", path, fileRule)
+			return nil, protocol.Lastingf(protocol.CauseQueryError, "%s is reached through a symbolic link, which the driver never follows; give the binding the real path (%s)", path, fileRule)
 		}
 		return nil, protocol.Errorf(protocol.CauseUnreachable, "opening %s read-only: %v", path, err)
 	}
@@ -338,13 +338,13 @@ func (db *database) refusal(action sqlite3.AuthorizerActionCode, name3rd, name4t
 		return ""
 	case sqlite3.AUTH_FUNCTION:
 		if strings.EqualFold(name4th, "load_extension") {
-			return "the query calls load_extension"
+			return "the query calls load_extension; a check can't load an extension, so read with plain SQL"
 		}
 		return ""
 	case sqlite3.AUTH_READ:
 		table := strings.ToLower(name3rd)
 		if schemaName != "" && schemaName != "main" {
-			return fmt.Sprintf("the query reads %s.%s; the driver reads only the database file itself, schema main", schemaName, name3rd)
+			return fmt.Sprintf("the query reads %s.%s; the driver reads only the database file itself, schema main, so read the table there", schemaName, name3rd)
 		}
 		if db.allowed[table] || (name4th == "" && schemaName == "" && ctes[table]) {
 			return ""
@@ -520,7 +520,7 @@ func (db *database) query(ctx context.Context, repo *location, sql string, args 
 		return nil, nil, s.classify(err, "query")
 	}
 	if st == nil {
-		return nil, nil, protocol.Errorf(protocol.CauseQueryError, "query holds no statement (%s)", queryRule)
+		return nil, nil, protocol.Errorf(protocol.CauseQueryError, "query holds no statement; write one SELECT (%s)", queryRule)
 	}
 	defer func() { _ = st.Close() }()
 	if tail != "" {
@@ -533,7 +533,7 @@ func (db *database) query(ctx context.Context, repo *location, sql string, args 
 		}
 	}
 	if !st.ReadOnly() {
-		return nil, nil, protocol.Errorf(protocol.CauseQueryError, "query isn't a read-only statement (%s)", queryRule)
+		return nil, nil, protocol.Errorf(protocol.CauseQueryError, "query isn't a read-only statement; write one SELECT, WITH or VALUES that only reads (%s)", queryRule)
 	}
 	if err := bind(st, args); err != nil {
 		return nil, nil, err

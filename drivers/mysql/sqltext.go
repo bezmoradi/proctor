@@ -34,13 +34,13 @@ func lex(q string) ([]token, error) {
 			}
 			end := strings.Index(q[i+2:], "*/")
 			if end < 0 {
-				return nil, errors.New("the query holds a comment that never ends")
+				return nil, errors.New("the query holds a comment that never ends; close it")
 			}
 			i += end + 4
 		case c == '\'' || c == '"' || c == '`':
 			j, ok := closeQuote(q, i, c, c != '`')
 			if !ok {
-				return nil, errors.New("the query holds a string or quoted name that never ends")
+				return nil, errors.New("the query holds a string or quoted name that never ends; close it with its quote")
 			}
 			if c == '`' {
 				out = append(out, token{text: strings.ReplaceAll(q[i+1:j], "``", "`"), quoted: true})
@@ -102,7 +102,7 @@ func queryProblem(q string) string {
 		first++
 	}
 	if first == len(toks) {
-		return "the query holds no statement"
+		return "the query holds no statement; write one SELECT"
 	}
 	if t := toks[first]; !t.word || !readStarts[strings.ToUpper(t.text)] {
 		shown := "no keyword"

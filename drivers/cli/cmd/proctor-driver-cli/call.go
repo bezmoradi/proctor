@@ -160,7 +160,7 @@ func (d *driver) callStart(p protocol.CallParams) (protocol.CallResult, error) {
 	case !c.Start:
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "command %s isn't declared with start: true, so a step can only run it with cli.run (%s)", c.Name, processRule)
 	case d.procs.count() >= maxProcesses:
-		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "the scenario already has %d processes open, the most it may have; each stops when the scenario ends (%s)", maxProcesses, processRule)
+		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "the scenario already has %d processes open, the most it may have; each stops when the scenario ends; start fewer processes in one scenario (%s)", maxProcesses, processRule)
 	}
 	pr.r.limit = c.limit
 	proc, err := startProcess(pr.r, c)

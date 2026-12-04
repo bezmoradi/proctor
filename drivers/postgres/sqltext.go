@@ -43,21 +43,21 @@ func lex(q string) ([]token, error) {
 				}
 			}
 			if depth > 0 {
-				return nil, errors.New("the query holds a comment that never ends")
+				return nil, errors.New("the query holds a comment that never ends; close it")
 			}
 			i = j
 		case c == '\'':
 			escapes := i > 0 && (q[i-1] == 'E' || q[i-1] == 'e') && (len(out) > 0 && out[len(out)-1].word && strings.EqualFold(out[len(out)-1].text, "E"))
 			j, ok := closeQuote(q, i, '\'', escapes)
 			if !ok {
-				return nil, errors.New("the query holds a string that never ends")
+				return nil, errors.New("the query holds a string that never ends; close it with a single quote")
 			}
 			out = append(out, token{text: "'"})
 			i = j + 1
 		case c == '"':
 			j, ok := closeQuote(q, i, '"', false)
 			if !ok {
-				return nil, errors.New("the query holds a quoted name that never ends")
+				return nil, errors.New("the query holds a quoted name that never ends; close it with a double quote")
 			}
 			out = append(out, token{text: strings.ReplaceAll(q[i+1:j], `""`, `"`), quoted: true})
 			i = j + 1
@@ -65,7 +65,7 @@ func lex(q string) ([]token, error) {
 			tag := dollarTag(q[i:])
 			end := strings.Index(q[i+len(tag):], tag)
 			if end < 0 {
-				return nil, errors.New("the query holds a dollar-quoted string that never ends")
+				return nil, errors.New("the query holds a dollar-quoted string that never ends; close it with the same $tag$ it opened with")
 			}
 			out = append(out, token{text: "'"})
 			i += len(tag) + end + len(tag)
@@ -134,7 +134,7 @@ func queryProblem(q string) string {
 		first++
 	}
 	if first == len(toks) {
-		return "the query holds no statement"
+		return "the query holds no statement; write one SELECT"
 	}
 	if t := toks[first]; !t.word || !readStarts[strings.ToUpper(t.text)] {
 		shown := "no keyword"

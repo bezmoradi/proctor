@@ -290,7 +290,7 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return protocol.CallResult{}, protocol.Errorf(protocol.CauseTimeout, "%s: the step's deadline came while the driver waited for the time step that starts at %s", WaitRule, due.UTC().Format(time.RFC3339))
+			return protocol.CallResult{}, protocol.Errorf(protocol.CauseTimeout, "%s: the step's deadline came while the driver waited for the time step that starts at %s; give the step a longer timeout", WaitRule, due.UTC().Format(time.RFC3339))
 		case <-timer.C:
 		}
 	}

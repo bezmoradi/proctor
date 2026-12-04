@@ -127,7 +127,7 @@ func checkEntry(bad func(string, ...any), at string, e *entry) {
 	case e.Kind == protocol.KindAct && len(e.Targets) == 0:
 		bad("%s acts, so it needs targets: the names of what it changes, such as targets: [notes], which a later read of one of them checks (EXE-07)", at)
 	case e.Destructive && e.Kind != protocol.KindAct:
-		bad("%s is destructive but observes; only an act can be destructive", at)
+		bad("%s is destructive but observes; only an act can be destructive, so drop destructive or make it an act", at)
 	case len(e.Targets) > maxTargets:
 		bad("%s has %d targets; at most %d are allowed", at, len(e.Targets), maxTargets)
 	}

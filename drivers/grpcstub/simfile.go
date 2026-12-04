@@ -94,7 +94,7 @@ func simFileProofOf(want *simFile, gotSHA string, gotFiles map[string]string, fi
 		sort.Strings(sorted)
 		for _, n := range sorted {
 			if want.Files[n] != gotFiles[n] {
-				wrong = append(wrong, fmt.Sprintf(".proto file %s: the sim read sha256 %s, and the one beside %s has sha256 %s", n, orNone(gotFiles[n]), want.Path, orNone(want.Files[n])))
+				wrong = append(wrong, fmt.Sprintf(".proto file %s: the sim read sha256 %s, and the one beside %s has sha256 %s; start the sim with the files beside it, unchanged", n, orNone(gotFiles[n]), want.Path, orNone(want.Files[n])))
 			}
 		}
 	}

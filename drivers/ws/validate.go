@@ -51,14 +51,14 @@ func (v *validation) connect(args map[string]any, p protocol.ValidateParams) {
 	if noOrigin, _ := args["no_origin"].(bool); noOrigin {
 		for name := range headers {
 			if strings.EqualFold(name, "origin") {
-				v.add("EXE-01", "$.with.no_origin", "no_origin sends the handshake without an Origin header, but headers also sets %s", name)
+				v.add("EXE-01", "$.with.no_origin", "no_origin sends the handshake without an Origin header, but headers also sets %s; keep one of them", name)
 			}
 		}
 	}
 	if list, ok := args["subprotocols"].([]any); ok {
 		for i, raw := range list {
 			if sp, ok := raw.(string); ok && !refs.Has(sp) && !isToken(sp) {
-				v.add("EXE-01", fmt.Sprintf("$.with.subprotocols[%d]", i), "subprotocol %q is not a valid token", sp)
+				v.add("EXE-01", fmt.Sprintf("$.with.subprotocols[%d]", i), "subprotocol %q is not a valid token; write it without spaces, quotes or separators such as , ; / =", sp)
 			}
 		}
 	}
@@ -82,16 +82,16 @@ func (v *validation) checkHeaders(headers map[string]any) {
 			continue
 		}
 		if !isToken(name) {
-			v.add("EXE-01", at, "header name %q is not a valid HTTP header name", name)
+			v.add("EXE-01", at, "header name %q is not a valid HTTP header name; use letters, digits and -, such as X-Request-Id", name)
 			continue
 		}
 		lower := strings.ToLower(name)
 		if prev, dup := seen[lower]; dup {
-			v.add("EXE-01", at, "headers %q and %q name the same header (header names ignore case)", prev, name)
+			v.add("EXE-01", at, "headers %q and %q name the same header (header names ignore case); keep one of them", prev, name)
 		}
 		seen[lower] = name
 		if s, ok := headers[name].(string); ok && hasControl(s) {
-			v.add("EXE-01", at, "header %s contains a line break or control character", name)
+			v.add("EXE-01", at, "header %s contains a line break or control character; remove it", name)
 		}
 	}
 }
@@ -107,17 +107,17 @@ func (v *validation) checkAuth(s string, query, headers map[string]any, identity
 		return
 	}
 	if identity == "" {
-		v.add("WS-03", at, "auth %q says where the credential goes, but the step names no identity", s)
+		v.add("WS-03", at, "auth %q says where the credential goes, but the step names no identity; give the step an identity, or leave auth out", s)
 	}
 	switch place.kind {
 	case "query":
 		if _, taken := query[place.name]; taken {
-			v.add("WS-03", at, "auth %q puts the credential in query parameter %s, which query also sets", s, place.name)
+			v.add("WS-03", at, "auth %q puts the credential in query parameter %s, which query also sets; remove it from query", s, place.name)
 		}
 	case "header":
 		for name := range headers {
 			if strings.EqualFold(name, place.name) {
-				v.add("WS-03", at, "auth %q puts the credential in header %s, which headers also sets", s, place.name)
+				v.add("WS-03", at, "auth %q puts the credential in header %s, which headers also sets; remove it from headers", s, place.name)
 			}
 		}
 	}

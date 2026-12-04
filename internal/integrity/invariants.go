@@ -21,9 +21,9 @@ func (r *Report) validateInvariants(c *model.Config) {
 		where := fmt.Sprintf("invariants[%d] (%s)", i, st.ID)
 		switch {
 		case !idPattern.MatchString(st.ID):
-			r.add(Invalid, invariantRule, p, "invariants[%d]: invalid id %q", i, st.ID)
+			r.add(Invalid, invariantRule, p, "invariants[%d]: invalid id %q; start with a letter or digit, then up to 127 letters, digits, ., _ or -", i, st.ID)
 		case seen[st.ID]:
-			r.add(Invalid, invariantRule, p, "%s: the id is used twice", where)
+			r.add(Invalid, invariantRule, p, "%s: the id is used twice; give each invariant its own id", where)
 		}
 		seen[st.ID] = true
 		switch driver, _, ok := model.SplitDo(st.Do); {
@@ -53,7 +53,7 @@ func (r *Report) validateInvariants(c *model.Config) {
 			{len(st.Waive) > 0, "waive"}, {st.HasUnlessPassed(), "unless_passed"}, {st.Wait != "", "wait"}, {st.Repeat != nil, "repeat"},
 		} {
 			if bad.set {
-				r.add(Invalid, invariantRule, p, "%s: %s can't be used in an invariant, a read that only observes the environment between scenarios", where, bad.name)
+				r.add(Invalid, invariantRule, p, "%s: %s can't be used in an invariant, a read that only observes the environment between scenarios; remove it", where, bad.name)
 			}
 		}
 		r.checkExpect(p, where, st.Expect)
@@ -73,13 +73,13 @@ func (r *Report) validateInvariants(c *model.Config) {
 			for _, n := range names {
 				switch {
 				case n == expr.RunID:
-					r.add(Invalid, invariantRule, p, "%s: ${run.id} can't be used in an invariant, which belongs to no scenario, so it would match nothing and always hold", where)
+					r.add(Invalid, invariantRule, p, "%s: ${run.id} can't be used in an invariant, which belongs to no scenario, so it would match nothing and always hold; check a value every scenario must leave as it found it", where)
 				case expr.IsUUID(n):
-					r.add(Invalid, invariantRule, p, "%s: ${%s} can't be used in an invariant, which belongs to no scenario, so it would match nothing and always hold", where, n)
+					r.add(Invalid, invariantRule, p, "%s: ${%s} can't be used in an invariant, which belongs to no scenario, so it would match nothing and always hold; check a value every scenario must leave as it found it", where, n)
 				case expr.VarName(n):
-					r.add(Invalid, invariantRule, p, "%s: ${%s} can't be used in an invariant: no step saves values for it", where, n)
+					r.add(Invalid, invariantRule, p, "%s: ${%s} can't be used in an invariant: no step saves values for it; write the value itself", where, n)
 				case strings.HasPrefix(n, "row."):
-					r.add(Invalid, invariantRule, p, "%s: ${%s} can't be used in an invariant, which belongs to no table", where, n)
+					r.add(Invalid, invariantRule, p, "%s: ${%s} can't be used in an invariant, which belongs to no table; write the value itself", where, n)
 				default:
 					r.checkRefAt(p, where, n, nil, c, &model.Scenario{}, part.place)
 				}
@@ -96,7 +96,7 @@ func (r *Report) applyInvariantInfo(c *model.Config, info map[model.StepRef]mode
 		in, found := info[model.InvariantRef(i)]
 		if !found {
 			if _, configured := c.Drivers[driver]; configured {
-				r.add(Invalid, "EXE-01", r.ConfigPath, "%s: driver %q gave no description of this step", where, driver)
+				r.add(Invalid, "EXE-01", r.ConfigPath, "%s: driver %q gave no description of this step; a driver must describe every step it validates, so fix the driver or report it to its author", where, driver)
 			}
 			continue
 		}
@@ -113,7 +113,7 @@ func (r *Report) applyInvariantInfo(c *model.Config, info map[model.StepRef]mode
 		}
 		r.checkDriverTimeout(r.ConfigPath, where, st, in, c)
 		if in.Kind != kindObserve {
-			r.add(Invalid, invariantRule, r.ConfigPath, "%s: driver %q describes this step as %q; an invariant must only observe, so it can never change or hide what a scenario left behind", where, driver, in.Kind)
+			r.add(Invalid, invariantRule, r.ConfigPath, "%s: driver %q describes this step as %q; an invariant must only observe, so it can never change or hide what a scenario left behind; use an operation that only reads", where, driver, in.Kind)
 		}
 		for _, k := range in.Uses {
 			use(used, c.PolicyGroup(driver), k)

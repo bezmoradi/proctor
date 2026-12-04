@@ -191,9 +191,9 @@ func checkAdvance(s string) (time.Duration, error) {
 	case d <= 0:
 		return 0, fmt.Errorf("advance %q must be above 0; the clock moves only forward, so use set to go back", s)
 	case d > maxAdvance:
-		return 0, fmt.Errorf("advance %q is more than %s", s, maxAdvance)
+		return 0, fmt.Errorf("advance %q is more than %s; advance in several steps, or use set", s, maxAdvance)
 	case d%time.Millisecond != 0:
-		return 0, fmt.Errorf("advance %q isn't a whole number of milliseconds", s)
+		return 0, fmt.Errorf("advance %q isn't a whole number of milliseconds; round it to one", s)
 	}
 	return d, nil
 }

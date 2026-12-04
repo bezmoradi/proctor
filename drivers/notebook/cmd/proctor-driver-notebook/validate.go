@@ -26,7 +26,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	}
 	refs.RefuseFill(v.add, "$.with", p.Args, "a notebook step")
 	if p.Setup {
-		v.add("FIX-03", "$.do", "notebook.received reads what the application sent a fake, so it's a verification step; setup goes through the application")
+		v.add("FIX-03", "$.do", "notebook.received reads what the application sent a fake, so it's a verification step; setup goes through the application, so move this read into a scenario's steps")
 	}
 	args := map[string]any{}
 	if p.Args != nil {

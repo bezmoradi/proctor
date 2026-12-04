@@ -37,7 +37,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		return v.r, nil
 	}
 	if p.Setup {
-		v.add("FIX-03", "$.do", "reading Docker is a verification step; setup goes through the application")
+		v.add("FIX-03", "$.do", "reading Docker is a verification step; setup goes through the application, so move this read into a scenario's steps")
 	}
 	args, isObject := p.Args.(map[string]any)
 	if o.list {

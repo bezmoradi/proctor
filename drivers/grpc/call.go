@@ -69,11 +69,11 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 	}
 	sd := d.schema.services[a.Service]
 	if sd == nil {
-		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "%s: service %s isn't defined by the protos the policy names", DeclareRule, a.Service)
+		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "%s: service %s isn't defined by the protos the policy names; name a service they define", DeclareRule, a.Service)
 	}
 	md := sd.Methods().ByName(protoreflect.Name(a.Method))
 	if md == nil {
-		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "%s: service %s has no method %s", DeclareRule, a.Service, a.Method)
+		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "%s: service %s has no method %s; name a method it has", DeclareRule, a.Service, a.Method)
 	}
 	full := "/" + a.Service + "/" + a.Method
 	var sent []*dynamicpb.Message
@@ -81,7 +81,7 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 		for i, m := range a.Messages {
 			msg, err := toMessage(m, md.Input(), d.schema.types)
 			if err != nil {
-				return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "%s: messages[%d] isn't a %s as protojson reads it once its values are filled in: %v; nothing was sent", ArgRule, i, md.Input().FullName(), err)
+				return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "%s: messages[%d] isn't a %s as protojson reads it once its values are filled in: %v; nothing was sent; insert values of the types the .proto file defines", ArgRule, i, md.Input().FullName(), err)
 			}
 			sent = append(sent, msg)
 		}
@@ -92,13 +92,13 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 		}
 		msg, err := toMessage(in, md.Input(), d.schema.types)
 		if err != nil {
-			return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "%s: message isn't a %s as protojson reads it once its values are filled in: %v; nothing was sent", ArgRule, md.Input().FullName(), err)
+			return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "%s: message isn't a %s as protojson reads it once its values are filled in: %v; nothing was sent; insert values of the types the .proto file defines", ArgRule, md.Input().FullName(), err)
 		}
 		sent = append(sent, msg)
 	}
 	for i, m := range sent {
 		if n := proto.Size(m); n > MaxSend {
-			return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "%s: %s is %d bytes, over the %d bytes the driver sends in one message; nothing was sent", ArgRule, sentName(md, i), n, MaxSend)
+			return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "%s: %s is %d bytes, over the %d bytes the driver sends in one message; nothing was sent; send a smaller message", ArgRule, sentName(md, i), n, MaxSend)
 		}
 	}
 	out, err := d.outgoing(a.Metadata, p.Credential)

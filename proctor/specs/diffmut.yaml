@@ -663,7 +663,7 @@ scenarios:
         with: { command: diffmut-mutate-root }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "proctor mutate: proctor/proctor.yaml has no mutation key, so there are no mutants to run; see MUT-01" }
+          contains: { $.stderr_text: "proctor mutate: proctor/proctor.yaml has no mutation key, so there are no mutants to run; add one that names the mutants file, as the mutation testing guide shows; see MUT-01" }
       - id: unknown-mutant
         do: cli.run
         with: { command: diffmut-mutate, args: [--only, M-99] }

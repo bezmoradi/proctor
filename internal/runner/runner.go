@@ -1778,7 +1778,7 @@ func (r *Runner) cleanupBlocked(p string, sc model.Scenario, phase string, i int
 	const head = "this step acts destructively on a fixed target, which EXE-09 accepted only because an earlier step guards it"
 	guards := r.guards[ref]
 	if len(guards) == 0 {
-		return ReasonCleanupUnguarded, head + "; an earlier step (in a table, also one of an earlier row) didn't pass, or an earlier row's handle didn't close, so the guard isn't proven for this run and nothing was sent"
+		return ReasonCleanupUnguarded, head + "; an earlier step (in a table, also one of an earlier row) didn't pass, or an earlier row's handle didn't close, so the guard isn't proven for this run and nothing was sent; to send it whatever happens, target ${run.id} or a value saved earlier in the scenario"
 	}
 	var names, failed, notRun []string
 	held := false
@@ -1788,7 +1788,7 @@ func (r *Runner) cleanupBlocked(p string, sc model.Scenario, phase string, i int
 		res, known := ran.result(sc, g)
 		switch {
 		case !known:
-			return ReasonCleanupUnguarded, fmt.Sprintf("%s, step %s among them; an earlier step of the table didn't pass, or an earlier row's handle didn't close, so the guard isn't proven for this run and nothing was sent. A guard in an earlier row counts only when every earlier step of the table passed and every earlier row's handles closed; to send it whatever happens, target ${run.id} or a value saved earlier, or waive EXE-09 with the reason it's safe", head, name)
+			return ReasonCleanupUnguarded, fmt.Sprintf("%s, step %s among them; an earlier step of the table didn't pass, or an earlier row's handle didn't close, so the guard isn't proven for this run and nothing was sent. A guard in an earlier row counts only when every earlier step of the table passed and every earlier row's handles closed; to send it whatever happens, target ${run.id} or a value saved earlier, or waive EXE-09 with the reason it's safe, which weakens the check", head, name)
 		case res == Pass:
 			held = true
 		case res == NotRun:
@@ -1800,7 +1800,7 @@ func (r *Runner) cleanupBlocked(p string, sc model.Scenario, phase string, i int
 	if held && len(failed) == 0 {
 		return "", ""
 	}
-	const tail = ". It is sent when one of the steps that guard it passes and none fails; to send it whatever happens, target ${run.id} or a value saved earlier in the scenario, or waive EXE-09 with the reason it's safe"
+	const tail = ". It is sent when one of the steps that guard it passes and none fails; to send it whatever happens, target ${run.id} or a value saved earlier in the scenario, or waive EXE-09 with the reason it's safe, which weakens the check"
 	switch {
 	case len(names) == 1 && len(failed) > 0:
 		return ReasonCleanupUnguarded, fmt.Sprintf("%s; its guard, step %s, didn't pass, so the target may hold data that isn't the test's, and nothing was sent%s", head, names[0], tail)

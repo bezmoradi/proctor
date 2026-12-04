@@ -100,7 +100,7 @@ func FactPaths(do string, factSchema any, ex *model.Expect, save map[string]stri
 			continue
 		}
 		if _, why := walkShape(root, p, "$"); why != "" {
-			f.add("save."+name, "%s: the fact of %s can't hold this path (%s), so nothing could ever be saved", save[name], do, why)
+			f.add("save."+name, "%s: the fact of %s can't hold this path (%s), so nothing could ever be saved; save a path the fact holds, as the driver's reference lists it", save[name], do, why)
 		}
 	}
 	return f.problems
@@ -177,15 +177,15 @@ func (f *factPaths) check(root schema.Shape, matcher, target string) (schema.Sha
 	at := "expect." + matcher
 	sh, why := walkShape(root, p, "$")
 	if why != "" {
-		f.add(at, "%s: the fact of %s can't hold this path (%s), so %s %s", target, f.do, why, matcher, consequence(matcher))
+		f.add(at, "%s: the fact of %s can't hold this path (%s), so %s %s; use a path the fact holds, as the driver's reference lists it", target, f.do, why, matcher, consequence(matcher))
 		return schema.Shape{}, false
 	}
 	if needs := factPathNeeds[matcher]; len(needs) > 0 && !sh.Open() && !allowsAny(sh, needs) {
 		if matcher == "excludes" {
-			f.add(at, "%s: excludes needs a value that can hold text, such as text, a number, a list or an object, but the fact of %s holds %s there", target, f.do, sh.TypeText())
+			f.add(at, "%s: excludes needs a value that can hold text, such as text, a number, a list or an object, but the fact of %s holds %s there; check that value with equal instead", target, f.do, sh.TypeText())
 			return schema.Shape{}, false
 		}
-		f.add(at, "%s: %s needs %s, but the fact of %s holds %s there", target, matcher, needsText(needs), f.do, sh.TypeText())
+		f.add(at, "%s: %s needs %s, but the fact of %s holds %s there; use a matcher for that kind of value, or a path that holds %s", target, matcher, needsText(needs), f.do, sh.TypeText(), needsText(needs))
 		return schema.Shape{}, false
 	}
 	return sh, true
@@ -225,11 +225,11 @@ func (f *factPaths) claims(root schema.Shape, matcher, target string, claims []m
 				continue
 			}
 			if _, why := walkShape(elem, p, target+"[*]"); why != "" {
-				f.add("expect."+matcher, "%s%s: claim key %s: an element of %s can't hold it (%s), so the claim %s", target, label, sk, target, why, claimConsequence(matcher))
+				f.add("expect."+matcher, "%s%s: claim key %s: an element of %s can't hold it (%s), so the claim %s; claim a key the elements hold", target, label, sk, target, why, claimConsequence(matcher))
 				continue
 			}
 			if t, known := jsonType(claim[sk]); len(p.Segments()) == 0 && known && !elem.Open() && !elem.Never() && !elem.Allows(t) {
-				f.add("expect."+matcher, "%s%s: the claimed value %s is %s, but an element of %s is %s, so the claim %s", target, label, expr.ToText(claim[sk]), typeWords[t], target, elem.TypeText(), claimConsequence(matcher))
+				f.add("expect."+matcher, "%s%s: the claimed value %s is %s, but an element of %s is %s, so the claim %s; claim a value of the kind the elements are", target, label, expr.ToText(claim[sk]), typeWords[t], target, elem.TypeText(), claimConsequence(matcher))
 			}
 		}
 	}

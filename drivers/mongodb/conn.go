@@ -112,7 +112,7 @@ func bind(names []string, conns map[string]*conn, connection any, secrets protoc
 		c.secrets = []string{uri}
 		cs, err := connstring.ParseAndValidate(uri)
 		if err != nil {
-			bad("connection %s: the URI doesn't parse: %s", name, c.scrub(err.Error()))
+			bad("connection %s: the URI doesn't parse: %s; correct the URI in the variable", name, c.scrub(err.Error()))
 			continue
 		}
 		if cs.PasswordSet && cs.Password != "" {

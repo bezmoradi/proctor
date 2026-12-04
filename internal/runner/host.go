@@ -934,7 +934,7 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 	}
 	h := sess.hosts[name]
 	if h == nil {
-		problem("EXE-01", "do", "driver %q isn't declared in proctor.yaml", name)
+		problem("EXE-01", "do", "driver %q isn't declared in proctor.yaml; declare it under drivers, or correct the name", name)
 		return info, nil
 	}
 	op, ok := h.ops[opName]
@@ -945,9 +945,9 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 	info.OpensHandle, info.UsesHandle, info.HandleOptional, info.Accumulates, info.StartsSource = op.OpensHandle, op.UsesHandle, op.HandleOptional, op.Accumulates, op.StartsSource
 	switch {
 	case st.Variant != "" && st.Identity == "":
-		problem("EXE-01", "variant", "variant %q needs an identity", st.Variant)
+		problem("EXE-01", "variant", "variant %q needs an identity; name the identity it is a variant of", st.Variant)
 	case st.Identity != "" && op.Credential == protocol.CredentialNone:
-		problem("EXE-01", "identity", "operation %s takes no credential, so it can't have an identity", st.Do)
+		problem("EXE-01", "identity", "operation %s takes no credential, so it can't have an identity; remove identity", st.Do)
 	case st.Identity == "" && op.Credential == protocol.CredentialRequired:
 		problem("EXE-01", "identity", "operation %s needs a credential; name an identity", st.Do)
 	}
@@ -1028,7 +1028,7 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 			info.Kind = res.Kind
 		default:
 			info.Kind = protocol.KindAct
-			problem("EXE-01", "do", "driver %s answered kind %q for %s; expected act or observe", name, res.Kind, st.Do)
+			problem("EXE-01", "do", "driver %s answered kind %q for %s; expected act or observe, so fix the driver or report it to its author", name, res.Kind, st.Do)
 		}
 	default:
 		info.Kind = op.Kind
@@ -1079,7 +1079,7 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 	}
 	switch {
 	case res.TimeoutMS < 0 || res.TimeoutMS > 0 && strings.TrimSpace(res.TimeoutFrom) == "":
-		problem("EXE-01", "do", "driver %s answered timeout_ms %d for %s; a driver's timeout must be positive and come with timeout_from, which names the setting it comes from", name, res.TimeoutMS, st.Do)
+		problem("EXE-01", "do", "driver %s answered timeout_ms %d for %s; a driver's timeout must be positive and come with timeout_from, which names the setting it comes from, so fix the driver or report it to its author", name, res.TimeoutMS, st.Do)
 	case res.TimeoutMS > 0:
 		info.Timeout, info.TimeoutFrom = time.Duration(res.TimeoutMS)*time.Millisecond, sess.scrub.clean(res.TimeoutFrom)
 	}

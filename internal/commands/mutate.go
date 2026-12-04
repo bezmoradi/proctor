@@ -124,7 +124,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	rep.CheckUnlisted(workTreeFiles(repo.Dir()))
 	rep.CheckDriverFolders(repo.Dir())
 	if rep.Config != nil && rep.Config.Mutation == nil {
-		return refuse(o.config + " has no mutation key, so there are no mutants to run; see MUT-01")
+		return refuse(o.config + " has no mutation key, so there are no mutants to run; add one that names the mutants file, as the mutation testing guide shows; see MUT-01")
 	}
 	files, err := mutate.ListFiles(repo.Dir())
 	if err != nil {

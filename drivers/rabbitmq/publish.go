@@ -128,7 +128,7 @@ func (d *Driver) publish(ctx context.Context, p protocol.CallParams, start time.
 	}
 	acked, err := conf.WaitContext(ctx)
 	if err != nil {
-		return protocol.CallResult{}, protocol.Errorf(protocol.CauseTimeout, "publish to %s: the broker didn't confirm the message by the step's deadline; it may or may not have been routed (%s)", where, rulePublish)
+		return protocol.CallResult{}, protocol.Errorf(protocol.CauseTimeout, "publish to %s: the broker didn't confirm the message by the step's deadline; it may or may not have been routed; give the step a longer timeout, or check that the broker is healthy (%s)", where, rulePublish)
 	}
 	if !acked {
 		select {
@@ -138,7 +138,7 @@ func (d *Driver) publish(ctx context.Context, p protocol.CallParams, start time.
 			}
 		default:
 		}
-		return protocol.CallResult{}, protocol.Errorf(protocol.CauseQueryError, "publish to %s: the broker nacked the message, so it may not have reached any queue (%s)", where, rulePublish)
+		return protocol.CallResult{}, protocol.Errorf(protocol.CauseQueryError, "publish to %s: the broker nacked the message, so it may not have reached any queue; check the broker's log for why, such as a queue length limit or a disk alarm (%s)", where, rulePublish)
 	}
 	select {
 	case r, ok := <-returns:
@@ -164,7 +164,7 @@ func (d *Driver) publish(ctx context.Context, p protocol.CallParams, start time.
 
 func (d *Driver) unroutable(r amqp.Return, where string, a publishArgs) *protocol.Error {
 	if a.Exchange == "" {
-		return protocol.Errorf(protocol.CauseQueryError, "publish to %s: the broker returned the message as unroutable (%d %s): queue %s doesn't exist, so the message reached no queue (%s)", where, r.ReplyCode, d.conn.scrub(r.ReplyText), a.RoutingKey, rulePublish)
+		return protocol.Errorf(protocol.CauseQueryError, "publish to %s: the broker returned the message as unroutable (%d %s): queue %s doesn't exist, so the message reached no queue; publish once the application has declared the queue (%s)", where, r.ReplyCode, d.conn.scrub(r.ReplyText), a.RoutingKey, rulePublish)
 	}
 	return protocol.Errorf(protocol.CauseQueryError, "publish to %s: the broker returned the message as unroutable (%d %s): no queue is bound to exchange %s with a binding that matches routing key %q, so the message reached no queue; publish once the application has bound its queue, or give mandatory: false to accept a message no queue receives (%s)", where, r.ReplyCode, d.conn.scrub(r.ReplyText), a.Exchange, a.RoutingKey, rulePublish)
 }
@@ -172,7 +172,7 @@ func (d *Driver) unroutable(r amqp.Return, where string, a publishArgs) *protoco
 func (d *Driver) publishClosed(ctx context.Context, e *amqp.Error, where string, a publishArgs) *protocol.Error {
 	switch e.Code {
 	case amqp.NotFound:
-		return protocol.Errorf(protocol.CauseQueryError, "publish to %s: exchange %s doesn't exist (404 %s), so nothing was published", where, a.Exchange, d.conn.scrub(e.Reason))
+		return protocol.Errorf(protocol.CauseQueryError, "publish to %s: exchange %s doesn't exist (404 %s), so nothing was published; publish once the application has declared the exchange (%s)", where, a.Exchange, d.conn.scrub(e.Reason), rulePublish)
 	case amqp.AccessRefused:
 		return protocol.Lastingf(protocol.CauseQueryError, "publish to %s: RabbitMQ refused it (403 %s); user %s needs write permission on exchange %s, as %s grants", where, d.conn.scrub(e.Reason), d.conn.user, exchangeName(a.Exchange), d.conn.grant)
 	}

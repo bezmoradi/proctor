@@ -87,7 +87,7 @@ func (d *Driver) function(v *validation, args map[string]any) (string, *function
 	case refs.Has(alias):
 		v.add(ArgRule, "$.with.function", "function must name a function alias from the policy literally, not through ${...}")
 	case d.policy.Functions[alias] == nil:
-		v.add(FunctionRule, "$.with.function", "function %q isn't an alias in the lambda driver's policy in proctor.yaml (aliases: %s)", alias, strings.Join(d.aliases, ", "))
+		v.add(FunctionRule, "$.with.function", "function %q isn't an alias in the lambda driver's policy in proctor.yaml (aliases: %s); name one of them, or add it to the policy's functions", alias, strings.Join(d.aliases, ", "))
 	default:
 		return alias, d.policy.Functions[alias]
 	}
@@ -127,7 +127,7 @@ func (v *validation) url(p protocol.ValidateParams, args map[string]any, alias s
 	case !hasStatus:
 		v.add("EXE-03", "$.expect.equal", "expect.equal[%q] is required: a lambda.url step checks the status the function answered, as an http step does", statusPath)
 	case !validStatus:
-		v.add("EXE-03", "$.expect.equal", "status %s is not an HTTP status", show(expectedRaw(p.Expect)))
+		v.add("EXE-03", "$.expect.equal", "status %s is not an HTTP status; give a whole number from 100 to 599", show(expectedRaw(p.Expect)))
 	}
 	exact := targetPrefix + alias + path
 	v.r.Targets = []string{refs.Template(exact, "{}")}

@@ -215,14 +215,14 @@ func (d *kafkaDriver) Validate(ctx context.Context, p protocol.ValidateParams) (
 		return r, nil
 	}
 	if p.Setup {
-		add("FIX-03", "$.do", "reading events is a verification step; setup goes through the application")
+		add("FIX-03", "$.do", "reading events is a verification step; setup goes through the application, so move this read into a scenario's steps")
 	}
 	var a args
 	if len(r.Problems) > 0 || len(schema.Check(argsSchema, p.Args, schema.AllowRefs)) > 0 || protocol.Decode(p.Args, &a) != nil {
 		return r, nil
 	}
 	if _, ok := d.topics[a.Topic]; !ok {
-		add("KAFKA-03", "$.with.topic", "topic %q isn't an alias in the policy's topics", a.Topic)
+		add("KAFKA-03", "$.with.topic", "topic %q isn't an alias in the policy's topics; name one of them, or add it there", a.Topic)
 		return r, nil
 	}
 	scoped := false

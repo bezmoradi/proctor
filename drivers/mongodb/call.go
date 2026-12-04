@@ -51,7 +51,7 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "connection %q is not declared in the policy", a.Connection)
 	}
 	if !c.declares(a.Collection) {
-		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "collection %q isn't declared for connection %s in the policy (%s)", a.Collection, c.name, TargetRule)
+		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "collection %q isn't declared for connection %s in the policy; name one of its collections (%s)", a.Collection, c.name, TargetRule)
 	}
 	m, _ := p.Args.(map[string]any)
 	check := &validation{}
@@ -65,7 +65,7 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 	}
 	filter, err := toBSON(a.Filter)
 	if err != nil {
-		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "$.with.filter: filter isn't valid Extended JSON once its values are inserted: %v (%s)", err, ArgRule)
+		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "$.with.filter: filter isn't valid Extended JSON once its values are inserted: %v; insert values that keep it valid (%s)", err, ArgRule)
 	}
 	client, err := c.open()
 	if err != nil {

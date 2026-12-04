@@ -32,7 +32,7 @@ func (r *Report) checkSignatures(p, where string, with any) {
 			default:
 				for _, inner := range refs.NamesIn(text) {
 					if expr.IsHMAC(inner) {
-						r.add(Invalid, "EXE-02", p, "%s: with: ${%s}: with.%s holds a signature itself, so neither could be computed first", where, name, part.With)
+						r.add(Invalid, "EXE-02", p, "%s: with: ${%s}: with.%s holds a signature itself, so neither could be computed first; sign an argument that holds no signature", where, name, part.With)
 						break
 					}
 				}

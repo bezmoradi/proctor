@@ -88,7 +88,7 @@ func (ps *processes) get(id string) (*process, error) {
 	defer ps.mu.Unlock()
 	p := ps.open[id]
 	if p == nil {
-		return nil, protocol.Errorf(protocol.CauseInvalidRequest, "no process the driver started has handle %q (%s)", id, processRule)
+		return nil, protocol.Errorf(protocol.CauseInvalidRequest, "no process the driver started has handle %q; give on the handle that a cli.start earlier in this scenario opened with as (%s)", id, processRule)
 	}
 	return p, nil
 }
@@ -288,7 +288,7 @@ func (p *process) stop(grace time.Duration) error {
 	_ = p.outR.Close()
 	_ = p.errR.Close()
 	if held {
-		problems = append(problems, "after its process group was killed, something still held its stdout or stderr open: a process that left the group, as setsid does, may still run, and the driver can't stop it")
+		problems = append(problems, "after its process group was killed, something still held its stdout or stderr open: a process that left the group, as setsid does, may still run, and the driver can't stop it; keep the started program and what it starts in its process group")
 	}
 	if len(problems) > 0 {
 		return protocol.Errorf(protocol.CauseDriverFailed, "command %s: %s (%s)", p.c.Name, strings.Join(problems, "; "), processRule)
@@ -354,7 +354,7 @@ func (p *process) write(ctx context.Context, text string, closeAfter bool) (int,
 	switch {
 	case p.inClosed:
 		p.inMu.Unlock()
-		return 0, protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: its stdin is already closed, by an earlier cli.stdin with close: true (%s)", p.c.Name, processRule)
+		return 0, protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: its stdin is already closed, by an earlier cli.stdin with close: true; write all its text before the step that closes it (%s)", p.c.Name, processRule)
 	case p.inBusy:
 		p.inMu.Unlock()
 		return 0, protocol.Errorf(protocol.CauseInvalidRequest, "command %s hasn't read all of the stdin an earlier step wrote yet; wait for its output before writing more (%s)", p.c.Name, processRule)

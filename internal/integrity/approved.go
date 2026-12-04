@@ -79,7 +79,7 @@ func (r *Report) loadApproved(src Source, c *model.Config) {
 			}
 			ap := model.ApprovedPath(r.ProtectedRoot, specID, sc.ID)
 			if err := checkRelPath(ap); err != nil || path.Dir(path.Dir(ap)) != root || path.Base(path.Dir(ap)) != specID {
-				r.add(Invalid, "TRN-04", sf.Path, "%s: the approved transcript's path %q isn't inside %s/", scenarioWhere(sc), ap, root)
+				r.add(Invalid, "TRN-04", sf.Path, "%s: the approved transcript's path %q isn't inside %s/; give the specification and the scenario plain ids, such as USR-001", scenarioWhere(sc), ap, root)
 				continue
 			}
 			if other, clash := folded[strings.ToLower(ap)]; clash && other != ap {
@@ -109,10 +109,10 @@ func (r *Report) loadApproved(src Source, c *model.Config) {
 		}
 		switch {
 		case err != nil:
-			r.add(Invalid, "TRN-04", ap, "the approved transcript of %s can't be read: %v", o.scenario, err)
+			r.add(Invalid, "TRN-04", ap, "the approved transcript of %s can't be read: %v; replace it with a regular file by approving the received transcript with proctor approve", o.scenario, err)
 			continue
 		case found && len(data) > limit:
-			r.add(Invalid, "TRN-04", ap, "the approved transcript is %d bytes, more than transcripts.max_bytes (%d), so no run could match it", len(data), limit)
+			r.add(Invalid, "TRN-04", ap, "the approved transcript is %d bytes, more than transcripts.max_bytes (%d), so no run could match it; raise max_bytes, or run the scenario and approve its transcript again", len(data), limit)
 			continue
 		case found && !bytes.HasPrefix(data, []byte(model.TranscriptFirstLine+"\n")):
 			r.add(Invalid, "TRN-04", ap, "isn't a transcript: its first line must be %q; approve the received file with proctor approve instead of writing it by hand", model.TranscriptFirstLine)

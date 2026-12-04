@@ -46,7 +46,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		return v.r, nil
 	}
 	if p.Setup {
-		v.add("FIX-03", "$.do", "reading Redis is a verification step; setup goes through the application")
+		v.add("FIX-03", "$.do", "reading Redis is a verification step; setup goes through the application, so move this read into a scenario's steps")
 	}
 	for _, msg := range schema.Check(argsSchema, p.Args, schema.AllowRefs) {
 		v.add(ruleArgs, "$.with", "%s", msg)

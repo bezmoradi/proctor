@@ -103,7 +103,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	} else {
 		v.r.ExactTargets = exactTargets(c, extra)
 		if p.Setup {
-			v.add("FIX-03", "$.do", "command %s observes, so it's a verification step; setup goes through an act command or the application", name)
+			v.add("FIX-03", "$.do", "command %s observes, so it's a verification step; setup goes through an act command or the application, so move this read into a scenario's steps", name)
 		}
 	}
 	if p.Op == opStart {

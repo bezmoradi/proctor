@@ -280,7 +280,7 @@ func (d *Driver) login(ctx context.Context, p protocol.CallParams) (protocol.Cal
 	case status == http.StatusConflict && se.Login != nil:
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "OIDCSTUB-03: client %s already has the active login %s, which expires at %s; a login an earlier scenario or run left behind blocks a new one until it expires or is deleted with DELETE %s/%s", client, se.Login.ID, se.Login.ExpiresAt, LoginsPath, se.Login.ID)
 	case status == http.StatusNotFound && (se.Code == "unknown_client" || se.Code == "unknown_user"):
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "OIDCSTUB-02: %s", se.Error)
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "OIDCSTUB-02: %s; name a client or user the sim's configuration has, or add it there", se.Error)
 	case status == http.StatusNotFound:
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "POST %s answered 404; the endpoint must be %s", LoginsPath, SimName)
 	case status == http.StatusBadRequest:

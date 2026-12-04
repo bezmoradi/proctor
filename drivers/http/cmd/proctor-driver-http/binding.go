@@ -38,7 +38,7 @@ func bindingHeaderProblem(name string) string {
 	case "authorization", "proxy-authorization", "cookie":
 		return "credentials come from identities and cookies from a step's cookie jar (AUTH-02)"
 	case "content-length", "transfer-encoding", "connection":
-		return "the HTTP client sets it (EXE-01)"
+		return "the HTTP client sets it, so remove it (EXE-01)"
 	case traceHeader:
 		return "a step's trace: true sends its own"
 	case "content-type":

@@ -111,7 +111,7 @@ func validateSessions(p protocol.ValidateParams) protocol.ValidateResult {
 	r := protocol.ValidateResult{Kind: protocol.KindObserve, StateCheck: &yes, Targets: []string{RoutesTarget}}
 	pr := problems{&r}
 	if p.Setup {
-		pr.add("FIX-03", "$.do", "reading the sim's session log is a verification step; setup goes through the application")
+		pr.add("FIX-03", "$.do", "reading the sim's session log is a verification step; setup goes through the application, so move this read into a scenario's steps")
 	}
 	if p.Args != nil {
 		if _, ok := p.Args.(map[string]any); !ok {
@@ -210,7 +210,7 @@ func (d *Driver) sessions(ctx context.Context, p protocol.CallParams) (protocol.
 	se := readSimError(body)
 	switch {
 	case status == http.StatusBadRequest && se.Code == "unknown_route":
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "WSSTUB-02: %s", se.Error)
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "WSSTUB-02: %s; name a route the sim's route file has, or add it there", se.Error)
 	case status == http.StatusNotFound:
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s answered 404; the endpoint must be %s", SessionsPath, SimName)
 	case status != http.StatusOK:

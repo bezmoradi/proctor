@@ -365,7 +365,7 @@ func validateScript(p protocol.ValidateParams) protocol.ValidateResult {
 					if s, ok := h[name].(string); ok {
 						checkRefs(pr, at, s)
 						if strings.ContainsAny(s, "\r\n") {
-							pr.add(rule01, at, "the value holds a line break")
+							pr.add(rule01, at, "the value holds a line break; write it on one line")
 						}
 					}
 				}
@@ -420,7 +420,7 @@ func (d *Driver) script(ctx context.Context, p protocol.CallParams) (protocol.Ca
 	case status == http.StatusConflict && se.Script != nil:
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "WSSTUB-03: route %s already has the active script %s, which expires at %s; a script an earlier scenario or run left behind blocks a new one until it expires or is deleted with DELETE %s/%s", route, se.Script.ID, se.Script.ExpiresAt, ScriptsPath, se.Script.ID)
 	case status == http.StatusNotFound && se.Code == "unknown_route":
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "WSSTUB-02: %s", se.Error)
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "WSSTUB-02: %s; name a route the sim's route file has, or add it there", se.Error)
 	case status == http.StatusNotFound:
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "POST %s answered 404; the endpoint must be %s", ScriptsPath, SimName)
 	case status == http.StatusBadRequest:

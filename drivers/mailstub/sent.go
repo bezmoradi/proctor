@@ -85,7 +85,7 @@ func validateSent(p protocol.ValidateParams) protocol.ValidateResult {
 	r := protocol.ValidateResult{Kind: protocol.KindObserve, StateCheck: &yes, Targets: []string{SMTPTarget}}
 	pr := problems{&r}
 	if p.Setup {
-		pr.add("FIX-03", "$.do", "reading the mail the sim received is a verification step; setup goes through the application")
+		pr.add("FIX-03", "$.do", "reading the mail the sim received is a verification step; setup goes through the application, so move this read into a scenario's steps")
 	}
 	if p.Args != nil {
 		if _, ok := p.Args.(map[string]any); !ok {
@@ -106,11 +106,11 @@ func validateSent(p protocol.ValidateParams) protocol.ValidateResult {
 		re, err := regexp.Compile("^(?:" + v + ")$")
 		switch {
 		case err != nil:
-			pr.add("EXE-12", "$.with.subject_matches", "subject_matches %q is not an RE2 pattern: %v", v, err)
+			pr.add("EXE-12", "$.with.subject_matches", "subject_matches %q is not an RE2 pattern: %v; correct it, without lookarounds or backreferences, which RE2 doesn't have", v, err)
 		case len(v) > maxPattern:
-			pr.add("EXE-12", "$.with.subject_matches", "subject_matches is longer than 1 KiB")
+			pr.add("EXE-12", "$.with.subject_matches", "subject_matches is longer than 1 KiB; shorten it")
 		case re.MatchString(""):
-			pr.add("EXE-12", "$.with.subject_matches", "subject_matches %q matches an empty subject, so it narrows nothing", v)
+			pr.add("EXE-12", "$.with.subject_matches", "subject_matches %q matches an empty subject, so it narrows nothing; require at least one character, or leave it out", v)
 		}
 	}
 	checkAfter(pr, m)

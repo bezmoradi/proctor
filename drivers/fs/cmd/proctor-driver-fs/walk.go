@@ -53,7 +53,7 @@ func openRoot(r *root) (*os.Root, error) {
 			if at != r.real {
 				where = fmt.Sprintf("%s, on the way to %s,", at, r.real)
 			}
-			return nil, failf(protocol.CauseQueryError, "root %s: %s %v, so the driver reads nothing in it; it opens each root at the real path it had when the driver became ready, without following a link (%s)", r.name, where, problem(err), readRule)
+			return nil, failf(protocol.CauseQueryError, "root %s: %s %v, so the driver reads nothing in it; it opens each root at the real path it had when the driver became ready, without following a link; keep the root's folder where it was, not moved, replaced or linked, while Proctor runs (%s)", r.name, where, problem(err), readRule)
 		}
 		dir = sub
 	}

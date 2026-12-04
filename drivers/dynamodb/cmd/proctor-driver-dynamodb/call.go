@@ -161,7 +161,7 @@ func decodeArgs(in any, out any) error {
 func (d *driver) table(alias string) (string, error) {
 	name, ok := d.tables[alias]
 	if !ok {
-		return "", protocol.Lastingf(protocol.CauseInvalidRequest, "table %q is not an alias in the driver's policy (DDB-01)", alias)
+		return "", protocol.Lastingf(protocol.CauseInvalidRequest, "table %q is not an alias in the driver's policy; name one of its tables (DDB-01)", alias)
 	}
 	return name, nil
 }

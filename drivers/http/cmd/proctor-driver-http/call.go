@@ -252,7 +252,7 @@ func (d *driver) build(ctx context.Context, a requestArgs, cred *protocol.Creden
 		wantHost = d.hostPort(a.Host)
 	}
 	if req.URL.Scheme != d.base.Scheme || req.URL.Host != wantHost || !strings.HasPrefix(req.URL.EscapedPath(), d.basePath()+"/") {
-		return out, fmt.Errorf("request URL %s leaves the target (HTTP-05)", u)
+		return out, fmt.Errorf("request URL %s leaves the target; insert values that keep the request on base_url (HTTP-05)", u)
 	}
 	d.applyDefaults(req)
 	if a.Body != nil {

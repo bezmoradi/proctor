@@ -117,7 +117,7 @@ func validateReceived(p protocol.ValidateParams) protocol.ValidateResult {
 	r := protocol.ValidateResult{Kind: protocol.KindObserve, StateCheck: &yes, Targets: []string{ClientsTarget}}
 	pr := problems{&r}
 	if p.Setup {
-		pr.add("FIX-03", "$.do", "reading the sim's request log is a verification step; setup goes through the application")
+		pr.add("FIX-03", "$.do", "reading the sim's request log is a verification step; setup goes through the application, so move this read into a scenario's steps")
 	}
 	if p.Args != nil {
 		if _, ok := p.Args.(map[string]any); !ok {
@@ -217,7 +217,7 @@ func (d *Driver) received(ctx context.Context, p protocol.CallParams) (protocol.
 	se := readSimError(body)
 	switch {
 	case status == http.StatusBadRequest && (se.Code == "unknown_client" || se.Code == "unknown_route"):
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "OIDCSTUB-02: %s", se.Error)
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "OIDCSTUB-02: %s; name a client or user the sim's configuration has, or add it there", se.Error)
 	case status == http.StatusNotFound:
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s answered 404; the endpoint must be %s", ReceivedPath, SimName)
 	case status != http.StatusOK:

@@ -570,29 +570,29 @@ func (r *Report) validateAppLogs(c *model.Config) {
 		u := strings.ToUpper(l)
 		switch {
 		case strings.TrimSpace(l) == "":
-			r.add(Invalid, "EXE-10", p, "app_logs.levels[%d] is empty", i)
+			r.add(Invalid, "EXE-10", p, "app_logs.levels[%d] is empty; name a level or remove the entry", i)
 		case seen[u]:
-			r.add(Invalid, "EXE-10", p, "app_logs.levels lists %s twice (levels are compared ignoring case)", l)
+			r.add(Invalid, "EXE-10", p, "app_logs.levels lists %s twice (levels are compared ignoring case); list it once", l)
 		}
 		seen[u] = true
 	}
 	for _, f := range []struct{ key, value string }{{"level_field", a.LevelField}, {"message_field", a.MessageField}} {
 		if f.value != "" && strings.TrimSpace(f.value) != f.value {
-			r.add(Invalid, "EXE-10", p, "app_logs.%s %q has leading or trailing spaces", f.key, f.value)
+			r.add(Invalid, "EXE-10", p, "app_logs.%s %q has leading or trailing spaces; remove them", f.key, f.value)
 		}
 	}
 	if a.LevelKey() == a.MessageKey() {
-		r.add(Invalid, "EXE-10", p, "app_logs.level_field and app_logs.message_field both name %q", a.LevelKey())
+		r.add(Invalid, "EXE-10", p, "app_logs.level_field and app_logs.message_field both name %q; name the field that holds each", a.LevelKey())
 	}
 	switch a.Format {
 	case "", model.AppLogFormatJSON, model.AppLogFormatLogfmt:
 	default:
-		r.add(Invalid, "EXE-10", p, "app_logs.format %q isn't json or logfmt", a.Format)
+		r.add(Invalid, "EXE-10", p, "app_logs.format %q isn't json or logfmt; give one of them, or leave it out for json", a.Format)
 	}
 	switch a.Unparsed {
 	case "", model.AppLogUnparsedStrict, model.AppLogUnparsedAllow:
 	default:
-		r.add(Invalid, "EXE-10", p, "app_logs.unparsed %q isn't strict or allow", a.Unparsed)
+		r.add(Invalid, "EXE-10", p, "app_logs.unparsed %q isn't strict or allow; give one of them, or leave it out for strict", a.Unparsed)
 	}
 	if a.FlushWait != "" {
 		d, err := time.ParseDuration(a.FlushWait)
@@ -600,7 +600,7 @@ func (r *Report) validateAppLogs(c *model.Config) {
 		case err != nil || d <= 0:
 			r.add(Invalid, "EXE-10", p, "app_logs.flush_wait %q isn't a positive duration, such as 300ms or 1.5s", a.FlushWait)
 		case d > model.MaxFlushWait:
-			r.add(Invalid, "EXE-10", p, "app_logs.flush_wait %s is longer than %s, the most a scenario waits for the application's last log lines", d, model.MaxFlushWait)
+			r.add(Invalid, "EXE-10", p, "app_logs.flush_wait %s is longer than %s, the most a scenario waits for the application's last log lines; give a shorter one", d, model.MaxFlushWait)
 		}
 	}
 	if a.LevelNumbers != nil && len(a.LevelNumbers) == 0 {
@@ -615,7 +615,7 @@ func (r *Report) validateAppLogs(c *model.Config) {
 		case strings.TrimSpace(v) == "":
 			r.add(Invalid, "EXE-10", p, "app_logs.level_numbers %s maps to no level; give the level's name, such as ERROR", k)
 		case strings.TrimSpace(v) != v:
-			r.add(Invalid, "EXE-10", p, "app_logs.level_numbers %s: %q has leading or trailing spaces", k, v)
+			r.add(Invalid, "EXE-10", p, "app_logs.level_numbers %s: %q has leading or trailing spaces; remove them", k, v)
 		}
 	}
 }
@@ -667,7 +667,7 @@ func (r *Report) validateTimeLimits(c *model.Config) {
 	}
 	switch {
 	case tl.MaxSamples < 0:
-		r.add(Invalid, "TIME-07", p, "time_limits.max_samples can't be negative, got %d", tl.MaxSamples)
+		r.add(Invalid, "TIME-07", p, "time_limits.max_samples can't be negative, got %d; give a positive number, or leave it out for the default", tl.MaxSamples)
 	case tl.MaxSamples > 0:
 		r.limits.maxSamples = tl.MaxSamples
 	}
@@ -679,7 +679,7 @@ func (r *Report) validateTimeLimits(c *model.Config) {
 		}
 	}
 	if r.limits.minInterval > r.limits.maxWindow {
-		r.add(Invalid, "TIME-07", p, "time_limits.min_interval (%s) is longer than time_limits.max_window (%s)", r.limits.minInterval, r.limits.maxWindow)
+		r.add(Invalid, "TIME-07", p, "time_limits.min_interval (%s) is longer than time_limits.max_window (%s); lower min_interval or raise max_window", r.limits.minInterval, r.limits.maxWindow)
 	}
 	if tl.MaxCall != "" {
 		if d, err := parseDuration(tl.MaxCall); err != nil {

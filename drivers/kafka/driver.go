@@ -376,11 +376,11 @@ func topicProblem(t string) string {
 	case t == "":
 		return "is empty"
 	case t == "." || t == "..":
-		return "isn't a topic name Kafka accepts"
+		return "isn't a topic name Kafka accepts; name the application's topic"
 	case len(t) > MaxTopicName:
 		return fmt.Sprintf("is longer than %d characters, the most Kafka accepts", MaxTopicName)
 	case strings.HasPrefix(t, "__"):
-		return "starts with __, which marks Kafka's internal topics, such as __consumer_offsets"
+		return "starts with __, which marks Kafka's internal topics, such as __consumer_offsets; name the application's own topic"
 	}
 	for _, r := range t {
 		switch {

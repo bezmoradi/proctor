@@ -28,7 +28,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	switch p.Op {
 	case opGet, opQuery:
 		if p.Setup {
-			v.add("FIX-03", "$.do", "reading DynamoDB is a verification step; setup goes through the application")
+			v.add("FIX-03", "$.do", "reading DynamoDB is a verification step; setup goes through the application, so move this read into a scenario's steps")
 		}
 	case opPut:
 		v.r.Kind = protocol.KindAct
@@ -51,7 +51,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		if refs.Has(t) {
 			v.add("DDB-01", "$.with.table", "table must name a table alias from the driver's policy literally, not through ${...}")
 		} else if _, declared := d.tables[t]; !declared {
-			v.add("DDB-01", "$.with.table", "table %q is not an alias in the dynamodb driver's policy in proctor.yaml (aliases: %s)", t, strings.Join(d.aliases, ", "))
+			v.add("DDB-01", "$.with.table", "table %q is not an alias in the dynamodb driver's policy in proctor.yaml (aliases: %s); name one of them, or add the table to the policy's tables", t, strings.Join(d.aliases, ", "))
 		} else {
 			alias = t
 			v.r.Targets = []string{t}
@@ -129,7 +129,7 @@ func describeValue(x any) string {
 func (v *validation) names(rule, path, what string, m map[string]any) bool {
 	for name := range m {
 		if name == "" {
-			v.add(rule, path, "%s has an attribute with an empty name", what)
+			v.add(rule, path, "%s has an attribute with an empty name; name every attribute", what)
 			return false
 		}
 	}

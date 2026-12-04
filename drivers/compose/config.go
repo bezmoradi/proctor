@@ -60,7 +60,7 @@ func resolve(ctx context.Context, docker string, c *connection, jobs map[string]
 	defer cancel()
 	out, err := dockerRun(ctx, docker, c.configEnv(docker), args...)
 	if err != nil {
-		return nil, fmt.Errorf("docker compose config couldn't resolve the services %s from %s: %v (%s)", strings.Join(names, ", "), strings.Join(c.files, ", "), err, serviceRule)
+		return nil, fmt.Errorf("docker compose config couldn't resolve the services %s from %s: %v; fix the Compose files or the binding's values so that docker compose config resolves them (%s)", strings.Join(names, ", "), strings.Join(c.files, ", "), err, serviceRule)
 	}
 	var cfg struct {
 		Services map[string]map[string]any `json:"services"`
@@ -79,7 +79,7 @@ func resolve(ctx context.Context, docker string, c *connection, jobs map[string]
 	for _, name := range names {
 		raw, ok := cfg.Services[name]
 		if !ok {
-			msgs = append(msgs, fmt.Sprintf("service %s isn't in the Compose files %s", name, strings.Join(c.files, ", ")))
+			msgs = append(msgs, fmt.Sprintf("service %s isn't in the Compose files %s; name a service they define, or add the file that defines it to the binding's files", name, strings.Join(c.files, ", ")))
 			continue
 		}
 		s := &service{name: name, pin: c.images[name], networks: map[string]map[string]any{}, volumes: map[string]any{}, secrets: map[string]any{}, configs: map[string]any{}}
@@ -129,7 +129,7 @@ func (s *service) check(raw map[string]any, networks, volumes, secrets, configs 
 		case slices.Contains(checkedKeys, k):
 			cfg[k] = v
 		default:
-			bad("%s isn't a setting a job may have: the driver takes only settings that keep the job inside its container, and refuses the rest, such as privileged, cap_add, devices, network_mode, pid, ipc, userns_mode, sysctls, volumes_from, runtime and use_api_socket", k)
+			bad("%s isn't a setting a job may have: the driver takes only settings that keep the job inside its container, and refuses the rest, such as privileged, cap_add, devices, network_mode, pid, ipc, userns_mode, sysctls, volumes_from, runtime and use_api_socket; remove it from the job's service, or give the job a service of its own without it", k)
 		}
 	}
 	if logging, ok := cfg["logging"].(map[string]any); ok {
@@ -199,13 +199,13 @@ func (s *service) checkNetworks(cfg map[string]any, top map[string]map[string]an
 		}
 		def, ok := top[name]
 		if !ok {
-			bad("networks.%s isn't a network the Compose files declare", name)
+			bad("networks.%s isn't a network the Compose files declare; declare it under networks in the Compose files", name)
 			continue
 		}
 		real, _ := def["name"].(string)
 		drv, _ := def["driver"].(string)
 		if real == "host" || drv == "host" {
-			bad("networks.%s is Docker's host network, which would put the job in the host's network namespace", name)
+			bad("networks.%s is Docker's host network, which would put the job in the host's network namespace; give the job a network the Compose files declare", name)
 			continue
 		}
 		s.networks[name] = def
@@ -233,7 +233,7 @@ func (s *service) checkVolumes(cfg map[string]any, top map[string]map[string]any
 				bad("volumes[%d] at %s is an anonymous volume; give the job a named volume of the Compose files, or a tmpfs", i, dst)
 				continue
 			case !ok:
-				bad("volumes[%d] names the volume %s, which the Compose files don't declare", i, src)
+				bad("volumes[%d] names the volume %s, which the Compose files don't declare; declare it under volumes in the Compose files", i, src)
 				continue
 			}
 			for _, k := range sortedKeys(def) {
@@ -263,7 +263,7 @@ func (s *service) checkVolumes(cfg map[string]any, top map[string]map[string]any
 			if opts, ok := m["bind"].(map[string]any); ok {
 				for _, k := range sortedKeys(opts) {
 					if k != "create_host_path" && k != "selinux" {
-						bad("volumes[%d].bind.%s isn't allowed", i, k)
+						bad("volumes[%d].bind.%s isn't allowed; remove it", i, k)
 					}
 				}
 			}
@@ -281,7 +281,7 @@ func (s *service) checkFiles(cfg map[string]any, key string, top map[string]map[
 		src, _ := m["source"].(string)
 		def, ok := top[src]
 		if !ok {
-			bad("%s[%d] names %s, which the Compose files don't declare", key, i, show(src))
+			bad("%s[%d] names %s, which the Compose files don't declare; declare it in the Compose files", key, i, show(src))
 			continue
 		}
 		for _, k := range sortedKeys(def) {

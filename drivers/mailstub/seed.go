@@ -202,7 +202,7 @@ func (d *Driver) seed(ctx context.Context, p protocol.CallParams) (protocol.Call
 	se := readSimError(body)
 	switch {
 	case status == http.StatusNotFound && (se.Code == "unknown_user" || se.Code == "unknown_folder"):
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: %s", rule02, se.Error)
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: %s; name a user and folder the sim's configuration has, or add them there", rule02, se.Error)
 	case status == http.StatusNotFound:
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "POST %s answered 404; the endpoint must be %s's control API", SeedsPath, SimName)
 	case status == http.StatusBadRequest:

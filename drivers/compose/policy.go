@@ -236,7 +236,7 @@ func parseConnection(raw any, secrets protocol.Secrets) (*connection, error) {
 		if err := cleanAbs(c.dir); err != nil {
 			bad("project_directory: %v", err)
 		} else if fi, err := os.Stat(c.dir); err != nil || !fi.IsDir() {
-			bad("project_directory %s isn't a folder", c.dir)
+			bad("project_directory %s isn't a folder; give the folder the Compose files' relative paths start from", c.dir)
 		}
 	}
 	for _, name := range sortedKeys(in.Values) {
@@ -315,13 +315,13 @@ func regularFile(p string) error {
 	fi, err := os.Lstat(p)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return fmt.Errorf("%s doesn't exist", p)
+		return fmt.Errorf("%s doesn't exist; give the path of a file that is there", p)
 	case err != nil:
 		return err
 	case fi.Mode()&fs.ModeSymlink != 0:
 		return fmt.Errorf("%s is a symbolic link; give the file it points to", p)
 	case !fi.Mode().IsRegular():
-		return fmt.Errorf("%s isn't a regular file", p)
+		return fmt.Errorf("%s isn't a regular file; give the path of the file itself", p)
 	}
 	return nil
 }

@@ -279,9 +279,9 @@ func holdQueues(list []string, queues map[string]*queue) []string {
 		case seen[alias]:
 			msgs = append(msgs, fmt.Sprintf("peek_hold[%d]: queue %q is listed twice", i, alias))
 		case q == nil:
-			msgs = append(msgs, fmt.Sprintf("peek_hold[%d]: %q is not a queue alias declared in queues", i, alias))
+			msgs = append(msgs, fmt.Sprintf("peek_hold[%d]: %q is not a queue alias declared in queues; declare it there, or remove it", i, alias))
 		case q.fifo():
-			msgs = append(msgs, fmt.Sprintf("peek_hold[%d]: queue %s is a FIFO queue; SQS returns no more of a message group while one of its messages is held, so a hold can't read past it and would stop the group's consumers", i, q.label()))
+			msgs = append(msgs, fmt.Sprintf("peek_hold[%d]: queue %s is a FIFO queue; SQS returns no more of a message group while one of its messages is held, so a hold can't read past it and would stop the group's consumers; remove it from peek_hold", i, q.label()))
 		default:
 			q.hold = true
 		}
@@ -402,7 +402,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		r.Kind = protocol.KindAct
 	case OpPeek, OpDepth:
 		if p.Setup {
-			add("FIX-03", "$.do", "reading a queue is a verification step; setup goes through the application")
+			add("FIX-03", "$.do", "reading a queue is a verification step; setup goes through the application, so move this read into a scenario's steps")
 		}
 	default:
 		add("EXE-01", "$.do", "the sqs driver has no operation %q; it has %s, %s and %s", p.Op, OpSend, OpPeek, OpDepth)
@@ -422,7 +422,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		case refs.Has(alias):
 			add("SQS-01", "$.with.queue", "queue must name a queue alias from the driver's policy as plain text, not %q", alias)
 		case d.queues[alias] == nil:
-			add("SQS-01", "$.with.queue", "queue %q is not declared in the sqs driver's policy in proctor.yaml (declared: %s)", alias, strings.Join(d.aliases, ", "))
+			add("SQS-01", "$.with.queue", "queue %q is not declared in the sqs driver's policy in proctor.yaml (declared: %s); name one of them, or declare it in the policy's queues", alias, strings.Join(d.aliases, ", "))
 		default:
 			r.Targets = []string{alias}
 		}

@@ -110,7 +110,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		}
 		v.r.Destructive = destructive(method) || declaredDestructive
 	} else {
-		v.add("EXE-01", "$.with.method", "unsupported method %s", show(args["method"]))
+		v.add("EXE-01", "$.with.method", "unsupported method %s; use one of %s", show(args["method"]), strings.Join(methods, ", "))
 	}
 
 	host := v.checkHost(args)
@@ -181,7 +181,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	v.checkConflicts(ex)
 	v.checkUnordered(ex)
 	if (method == "GET" || declaredRead) && len(ex.Length) > 0 && len(query) == 0 {
-		v.add("HTTP-09", "$.expect.length", "asserts a list length on a request with no query parameters; the list may include records the scenario didn't create (filter the request, or waive HTTP-09 with the reason it can't)")
+		v.add("HTTP-09", "$.expect.length", "asserts a list length on a request with no query parameters; the list may include records the scenario didn't create (filter the request with a query parameter that picks out what this scenario made, such as one holding ${run.id}; or, only if the API can't filter, waive HTTP-09 with the reason, which weakens the check)")
 	}
 	return v.r, nil
 }
@@ -201,12 +201,12 @@ func (v *validation) checkTrace(args, headers map[string]any, ex expectation, sa
 	}
 	for _, p := range ex.paths() {
 		if tracePath(p) {
-			v.add("EXE-03", "$.expect", "%s is in the fact only when the request sets trace: true", p)
+			v.add("EXE-03", "$.expect", "%s is in the fact only when the request sets trace: true; set it, or remove the expectation", p)
 		}
 	}
 	for _, name := range sortedKeys(save) {
 		if tracePath(save[name]) {
-			v.add("EXE-03", "$.save."+name, "%s is in the fact only when the request sets trace: true", save[name])
+			v.add("EXE-03", "$.save."+name, "%s is in the fact only when the request sets trace: true; set it, or remove the save", save[name])
 		}
 	}
 }
@@ -229,12 +229,12 @@ func (v *validation) checkTiming(args map[string]any, ex expectation, save map[s
 	}
 	for _, p := range ex.paths() {
 		if rootIs(p, durationPath) {
-			v.add("EXE-03", "$.expect", "%s is in the fact only when the request sets %s: true", p, timingArg)
+			v.add("EXE-03", "$.expect", "%s is in the fact only when the request sets %s: true; set it, or remove the expectation", p, timingArg)
 		}
 	}
 	for _, name := range sortedKeys(save) {
 		if rootIs(save[name], durationPath) {
-			v.add("EXE-03", "$.save."+name, "%s is in the fact only when the request sets %s: true", save[name], timingArg)
+			v.add("EXE-03", "$.save."+name, "%s is in the fact only when the request sets %s: true; set it, or remove the save", save[name], timingArg)
 		}
 	}
 }
@@ -289,16 +289,16 @@ func (v *validation) checkHeaders(headers map[string]any) {
 			continue
 		}
 		if !validHeaderName(name) {
-			v.add("EXE-01", at, "header name %q is not a valid HTTP header name", name)
+			v.add("EXE-01", at, "header name %q is not a valid HTTP header name; use letters, digits and -, such as X-Request-Id", name)
 			continue
 		}
 		lower := strings.ToLower(name)
 		if prev, dup := seen[lower]; dup {
-			v.add("EXE-01", at, "headers %q and %q name the same header (header names ignore case)", prev, name)
+			v.add("EXE-01", at, "headers %q and %q name the same header (header names ignore case); keep one of them", prev, name)
 		}
 		seen[lower] = name
 		if s, ok := headers[name].(string); ok && strings.ContainsAny(s, "\r\n") {
-			v.add("EXE-01", at, "header %s contains a line break", name)
+			v.add("EXE-01", at, "header %s contains a line break; write the value on one line", name)
 		}
 	}
 }
@@ -319,7 +319,7 @@ func (d *driver) hostProblem(v *validation, host string) {
 		return
 	}
 	if d.client != nil && !d.allowedHost(host) {
-		v.add("HTTP-05", "$.with.host", "host %q matches none of the binding's virtual_hosts for this driver", host)
+		v.add("HTTP-05", "$.with.host", "host %q matches none of the binding's virtual_hosts for this driver; name a host they match, or add a pattern for it to virtual_hosts in the binding", host)
 	}
 }
 
@@ -387,7 +387,7 @@ func (v *validation) checkStatus(ex expectation, p protocol.ValidateParams) {
 	case !has:
 		v.add("EXE-03", "$.expect.equal", "expect.equal[%q] is required", statusPath)
 	case !valid:
-		v.add("EXE-03", "$.expect.equal", "status %s is not an HTTP status", show(raw))
+		v.add("EXE-03", "$.expect.equal", "status %s is not an HTTP status; give a whole number from 100 to 599", show(raw))
 	}
 	if p.Variant != "" {
 		switch {

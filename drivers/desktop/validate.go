@@ -46,7 +46,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		return v.r, nil
 	}
 	if op.kind == protocol.KindObserve && p.Setup {
-		v.add("FIX-03", "$.do", "desktop.%s reads the desktop, so it's a verification step; setup goes through an act, such as desktop.keys, or the application", p.Op)
+		v.add("FIX-03", "$.do", "desktop.%s reads the desktop, so it's a verification step; setup goes through an act, such as desktop.keys, or the application, so move this read into a scenario's steps", p.Op)
 	}
 	alias, hasWindow := d.windowArg(v, args)
 	target := displayTarget
@@ -103,7 +103,7 @@ func (d *Driver) windowArg(v *validation, args map[string]any) (string, bool) {
 	case d.policy.Windows[alias] == nil && len(d.aliases) == 0:
 		v.add(WindowRule, "$.with.window", "window %q isn't declared: the desktop driver's policy in proctor.yaml has no windows; declare it as windows: { %s: { title: <its title> } }", alias, alias)
 	case d.policy.Windows[alias] == nil:
-		v.add(WindowRule, "$.with.window", "window %q isn't an alias in the desktop driver's policy in proctor.yaml (aliases: %s)", alias, strings.Join(d.aliases, ", "))
+		v.add(WindowRule, "$.with.window", "window %q isn't an alias in the desktop driver's policy in proctor.yaml (aliases: %s); name one of them, or declare it under windows in the policy", alias, strings.Join(d.aliases, ", "))
 	default:
 		v.r.Uses = []string{entryPrefix + alias}
 		return alias, true

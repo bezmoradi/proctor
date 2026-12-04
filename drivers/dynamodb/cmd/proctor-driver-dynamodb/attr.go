@@ -168,7 +168,7 @@ func (c converter) set(tag string, v any, at string) (types.AttributeValue, erro
 			}
 			r, ok := new(big.Rat).SetString(n.String())
 			if !ok {
-				return nil, attrErr(fmt.Sprintf("%s[%d]", at, i), "%s isn't a number DynamoDB can store", n)
+				return nil, attrErr(fmt.Sprintf("%s[%d]", at, i), "%s isn't a number DynamoDB can store; give at most 38 significant digits, between 1E-130 and 1E+126", n)
 			}
 			for _, o := range seen {
 				if o.Cmp(r) == 0 {
