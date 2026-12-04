@@ -8,7 +8,7 @@ The script:
 
 - runs on linux and darwin, amd64 and arm64, and stops with one line on anything else, or when `curl`, `tar`, `git`, or `sha256sum` or `shasum` is missing; it needs no Go;
 - downloads the release's archive for your platform, checks it against the SHA-256 written into the script and against the archive's own `SHA256SUMS`, and checks that its `proctor version` prints the release's version;
-- installs `proctor`, its drivers, the simulators, [`proctor-sandbox`](../reference/drivers.md#proctor-sandbox) and [`proctor-spy`](environments.md#watching-a-subprocess) together into one folder, `~/.local/bin` by default, without sudo, since `proctor` refuses a driver whose checksum it doesn't hold (INT-17);
+- installs `proctor`, its drivers, the simulators, [`proctor-sandbox`](../reference/drivers/programs.md#proctor-sandbox) and [`proctor-spy`](environments.md#watching-a-subprocess) together into one folder, `~/.local/bin` by default, without sudo, since `proctor` refuses a driver whose checksum it doesn't hold (INT-17);
 - changes nothing in the folder when a download or check fails.
 
 `latest` is the newest published release that isn't a prerelease; `releases/download/v<version>/install.sh` installs that version.

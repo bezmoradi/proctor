@@ -34,7 +34,7 @@ From a saved report, `proctor report failed --report FILE` lists what didn't pas
 
 Under the failing step:
 
-- each assertion that didn't pass, with what was expected and what came back, and for a long or structured value its `differences`: where the two part, at most 10 lines ([Reports](../reference/reports.md#reports));
+- each assertion that didn't pass, with what was expected and what came back, and for a long or structured value its `differences`: where the two part, at most 10 lines ([Assertions](../reference/reports.md#assertions));
 - the step's `message`, when the assertions don't say it all, such as how many samples an `eventually` took before its window closed;
 - the request and the response, in the report's `evidence` (`request_excerpt`, `response_excerpt`), and for a failed `equal` on `$.status` the response's `error` and `message`.
 

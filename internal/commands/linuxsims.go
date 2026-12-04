@@ -83,7 +83,7 @@ func writeLinuxSims(dir, platform string) ([]string, error) {
 		return nil, fmt.Errorf("this proctor (%s) holds no checksums of the programs for %s", Version, platform)
 	}
 	if len(pins) == 0 {
-		return nil, fmt.Errorf("this proctor (%s) isn't a release build, so it holds no checksums of a release's linux programs and no release archive matches it; cross-build the sims and proctor-spy from the source it was built from with Go, as docs/reference/drivers.md#simulators-in-containers shows", Version)
+		return nil, fmt.Errorf("this proctor (%s) isn't a release build, so it holds no checksums of a release's linux programs and no release archive matches it; cross-build the sims and proctor-spy from the source it was built from with Go, as docs/reference/drivers/fakes.md#simulators-in-containers shows", Version)
 	}
 	url := archiveURL(arch)
 	ctx, cancel := context.WithTimeout(context.Background(), simsTimeout)

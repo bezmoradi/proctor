@@ -174,7 +174,7 @@ What runs outside the script needs the same settings: give an application in Com
 
 ## Redis with Sentinel
 
-`redis.compose.yaml` runs Redis 8.12.0 (`redis:8.12.0-alpine`, pinned by digest) and one Sentinel monitoring it, with no persistence and read-only root file systems. `proctor_redis_up PORT SENTINEL_PORT [MASTER [PASSWORD_ENV]]` starts it as the Compose project `<instance name>-redis-<PORT>`, so each instance has its own, and an instance can start two on other ports, such as a cache and a queue; Redis on `127.0.0.1:PORT` and Sentinel on `127.0.0.1:SENTINEL_PORT`, watching the master `MASTER` (default `mymaster`), and waits until Sentinel names the master. The two containers share one network namespace, so Sentinel gives the master's address as `127.0.0.1:PORT`, which a client on the host, such as Proctor's [redis driver](../reference/drivers.md#redis-checks) with `sentinel: { addresses: ["127.0.0.1:<SENTINEL_PORT>"], master: <MASTER> }` or an application `proctor_start` started, can reach. A client in another container can't use that address; give such an application `network_mode: "service:redis"` in a Compose file of its own project, or use Redis without Sentinel. It is published on `127.0.0.1` only.
+`redis.compose.yaml` runs Redis 8.12.0 (`redis:8.12.0-alpine`, pinned by digest) and one Sentinel monitoring it, with no persistence and read-only root file systems. `proctor_redis_up PORT SENTINEL_PORT [MASTER [PASSWORD_ENV]]` starts it as the Compose project `<instance name>-redis-<PORT>`, so each instance has its own, and an instance can start two on other ports, such as a cache and a queue; Redis on `127.0.0.1:PORT` and Sentinel on `127.0.0.1:SENTINEL_PORT`, watching the master `MASTER` (default `mymaster`), and waits until Sentinel names the master. The two containers share one network namespace, so Sentinel gives the master's address as `127.0.0.1:PORT`, which a client on the host, such as Proctor's [redis driver](../reference/drivers/databases.md#redis-checks) with `sentinel: { addresses: ["127.0.0.1:<SENTINEL_PORT>"], master: <MASTER> }` or an application `proctor_start` started, can reach. A client in another container can't use that address; give such an application `network_mode: "service:redis"` in a Compose file of its own project, or use Redis without Sentinel. It is published on `127.0.0.1` only.
 
 Without `PASSWORD_ENV`, Redis has no password. With it, the name of a variable, Redis requires a password (`requirepass`) and Sentinel logs in to it with the same one (`auth-pass`); Sentinel itself needs none, as the redis driver expects:
 
@@ -204,20 +204,20 @@ kafka_port=$(proctor_port 2)
 proctor_kafka_up "$kafka_port" orders.commands orders.created:3
 ```
 
-- The broker never creates a topic on its own (`auto.create.topics.enable=false`), as many production clusters are set, so a topic the application uses that `up` didn't create fails where it is used instead of appearing with the broker's defaults. The kafka driver's ready check waits for every topic of its policy ([Kafka checks](../reference/drivers.md#kafka-checks)).
+- The broker never creates a topic on its own (`auto.create.topics.enable=false`), as many production clusters are set, so a topic the application uses that `up` didn't create fails where it is used instead of appearing with the broker's defaults. The kafka driver's ready check waits for every topic of its policy ([Kafka checks](../reference/drivers/brokers.md#kafka-checks)).
 - A consumer group's first member joins without the broker's usual 3-second wait (`group.initial.rebalance.delay.ms=0`), so a worker starts consuming sooner; still wait for the worker's own ready line ([Workers](#workers)).
 - The broker has no authentication or TLS, and is published on `127.0.0.1` only. A client on the host, such as the kafka driver with `bootstrap_servers: ["127.0.0.1:<PORT>"]` or an application `proctor_start` started, reaches it. A client in a container doesn't, since the broker tells every client to connect to `127.0.0.1:PORT`: run the Kafka of an application in Compose in the application's own Compose file.
 
 ## Addresses for guarded clients
 
-An application that refuses to call private addresses refuses a sim on a default Compose network, and one that ignores `HTTPS_PROXY` must find the sim under the real host's name. [SSRF-guarded clients](../reference/drivers.md#ssrf-guarded-clients) and [Clients that ignore the proxy](../reference/drivers.md#clients-that-ignore-the-proxy) show the Compose recipes; two functions give them their addresses:
+An application that refuses to call private addresses refuses a sim on a default Compose network, and one that ignores `HTTPS_PROXY` must find the sim under the real host's name. [SSRF-guarded clients](../reference/drivers/fakes.md#ssrf-guarded-clients) and [Clients that ignore the proxy](../reference/drivers/fakes.md#clients-that-ignore-the-proxy) show the Compose recipes; two functions give them their addresses:
 
 - `proctor_fake_subnet [INDEX]` prints instance `PROCTOR_INSTANCE`'s `/28` of `192.88.99.0/24`, the block those pages explain, such as `192.88.99.0/28` for instance 1 and `192.88.99.16/28` for instance 2, so each instance's network is its own and Docker doesn't refuse one for overlapping another. With `INDEX`, it prints one address of the slice instead: `0` the gateway Docker takes, the slice's first host address (`192.88.99.1`), and `1` to `13` an address for a container (`192.88.99.2` to `192.88.99.14`). The block holds 16 slices, so instance 17 has none and fails. `proctor_fake_offset` (default 0) moves every instance up that many slices, for a second project that runs on the machine at the same time, and `proctor_fake_prefix` (default `192.88.99`) takes the slices from another `/24`.
 - `proctor_extra_hosts ADDRESS HOST...` prints a Compose `extra_hosts` list that points each host name at `ADDRESS`, an IPv4 address, as one YAML line: `proctor_extra_hosts 192.88.99.2 api.vendor.example.test accounts.vendor.example.test` prints `['api.vendor.example.test:192.88.99.2', 'accounts.vendor.example.test:192.88.99.2']`, for a Compose file the script writes with `proctor_write`. It refuses a name that isn't in lower case, one given twice, and an address that isn't IPv4.
 
 ## One-shot jobs
 
-An application that runs once and exits, such as a nightly invoice run, an import or a report, is a service of the instance's Compose project that the [compose driver](../reference/drivers.md#compose-jobs) runs once per step, checked by its exit code, what it printed and what it changed. Give the service a Compose profile of its own, such as `profiles: [jobs]`, so `proctor_compose_up` doesn't start it with the rest: `up --wait` fails on a container that exits, and the driver runs a service whatever its profile. `up` writes into the binding the project, the files it started it with, the variables they interpolate, and the job's image ID, and the binding's `app_logs.file` receives the job's stderr:
+An application that runs once and exits, such as a nightly invoice run, an import or a report, is a service of the instance's Compose project that the [compose driver](../reference/drivers/programs.md#compose-jobs) runs once per step, checked by its exit code, what it printed and what it changed. Give the service a Compose profile of its own, such as `profiles: [jobs]`, so `proctor_compose_up` doesn't start it with the rest: `up --wait` fails on a container that exits, and the driver runs a service whatever its profile. `up` writes into the binding the project, the files it started it with, the variables they interpolate, and the job's image ID, and the binding's `app_logs.file` receives the job's stderr:
 
 ```yaml
 # proctor/proctor.yaml
@@ -264,13 +264,13 @@ The job's `timeout` bounds the whole job and can't be longer than `time_limits.m
 
 A worker consumes messages and has no port: start it on the host with `proctor_start`, or as a service with [`proctor_compose_logs`](#services-in-compose) following its log, and give the binding its log as `app_logs.file`.
 
-- **Ready.** The broker drivers' ready checks wait for the broker and its topics or queues, not for the application's consumer, except the kafka driver's for each group of its policy's `ready_groups` ([Consumer groups](../reference/drivers.md#consumer-groups)). Otherwise wait in `up` for the line the worker writes once it consumes, such as after its consumer group has joined, with [`proctor_wait_log`](#waiting-until-it-answers). A line it writes as it starts, before it subscribes, doesn't do: the first scenario's message then waits for the group to join, and can outlast the step's window.
-- **A message it must ignore.** A check that something didn't happen, such as `never`, a short `consistently` or a count of 0 rows, passes before the worker has even read a message it should drop, and the line the worker logs when it drops it can land in the next scenario's log window. Make the scenario wait until the worker has handled that message: send a valid marker message after it, on the same partition (the same key) or queue, and wait for the marker's effect, such as its row, before the absence check. A worker that reads in order has handled the earlier message by then. Where a broker driver can read how far the application's consumer has got, waiting for that does the same without a marker: `kafka.group_offsets` until `lag: 0` ([Consumer groups](../reference/drivers.md#consumer-groups)), or `rabbitmq.queue` until `messages: 0` ([Queue depth](../reference/drivers.md#queue-depth)).
-- **A worker on RabbitMQ's default exchange**, consuming a queue the application publishes to by its name, is started by a publish to that queue, and what it consumes is seen through the firehose ([The default exchange and the firehose](../reference/drivers.md#the-default-exchange-and-the-firehose)); `up` turns the firehose on.
+- **Ready.** The broker drivers' ready checks wait for the broker and its topics or queues, not for the application's consumer, except the kafka driver's for each group of its policy's `ready_groups` ([Consumer groups](../reference/drivers/brokers.md#consumer-groups)). Otherwise wait in `up` for the line the worker writes once it consumes, such as after its consumer group has joined, with [`proctor_wait_log`](#waiting-until-it-answers). A line it writes as it starts, before it subscribes, doesn't do: the first scenario's message then waits for the group to join, and can outlast the step's window.
+- **A message it must ignore.** A check that something didn't happen, such as `never`, a short `consistently` or a count of 0 rows, passes before the worker has even read a message it should drop, and the line the worker logs when it drops it can land in the next scenario's log window. Make the scenario wait until the worker has handled that message: send a valid marker message after it, on the same partition (the same key) or queue, and wait for the marker's effect, such as its row, before the absence check. A worker that reads in order has handled the earlier message by then. Where a broker driver can read how far the application's consumer has got, waiting for that does the same without a marker: `kafka.group_offsets` until `lag: 0` ([Consumer groups](../reference/drivers/brokers.md#consumer-groups)), or `rabbitmq.queue` until `messages: 0` ([Queue depth](../reference/drivers/brokers.md#queue-depth)).
+- **A worker on RabbitMQ's default exchange**, consuming a queue the application publishes to by its name, is started by a publish to that queue, and what it consumes is seen through the firehose ([The default exchange and the firehose](../reference/drivers/brokers.md#the-default-exchange-and-the-firehose)); `up` turns the firehose on.
 
 ## SQLite files
 
-An SQLite database is a file, so `up` has nothing to start for it: give each instance its own file under `$PROCTOR_INSTANCE_DIR` (the sqlite driver refuses a file inside the repository), let the application create it, and write its path into the binding. [SQLite checks](../reference/drivers.md#sqlite-checks) says how the application and the driver share the file.
+An SQLite database is a file, so `up` has nothing to start for it: give each instance its own file under `$PROCTOR_INSTANCE_DIR` (the sqlite driver refuses a file inside the repository), let the application create it, and write its path into the binding. [SQLite checks](../reference/drivers/databases.md#sqlite-checks) says how the application and the driver share the file.
 
 ## Memory for JVM servers
 
@@ -294,7 +294,7 @@ Each database driver reads as a user or role that can only read what `proctor.ya
 
 ### PostgreSQL
 
-The [postgres driver](../reference/drivers.md#postgresql-checks) reads with a role that can only read the tables `proctor.yaml` declares, and refuses one that can do more (DB-04). `proctor_pg_reader DSN ROLE TABLE...` makes that role:
+The [postgres driver](../reference/drivers/databases.md#postgresql-checks) reads with a role that can only read the tables `proctor.yaml` declares, and refuses one that can do more (DB-04). `proctor_pg_reader DSN ROLE TABLE...` makes that role:
 
 ```sh
 reader_pw=$(proctor_pg_reader "postgres://postgres:$admin_pw@127.0.0.1:$db_port/app?sslmode=disable" "proctor_reader_$PROCTOR_INSTANCE" public.orders customers)
@@ -317,7 +317,7 @@ proctor_env APP_DB_READER_DSN "postgres://proctor_reader_$PROCTOR_INSTANCE:$read
 
 ### MySQL and MariaDB
 
-The [mysql driver](../reference/drivers.md#mysql-checks) reads with a user that holds `SELECT` on the declared tables and nothing else (DB-04). `proctor_mysql_reader ADMIN USER TABLE...` makes that user, on MySQL or MariaDB:
+The [mysql driver](../reference/drivers/databases.md#mysql-checks) reads with a user that holds `SELECT` on the declared tables and nothing else (DB-04). `proctor_mysql_reader ADMIN USER TABLE...` makes that user, on MySQL or MariaDB:
 
 ```sh
 proctor_mysql="proctor_compose exec -T -e MYSQL_PWD db mysql"
@@ -338,7 +338,7 @@ proctor_env APP_DB_READER_DSN "proctor_reader_$PROCTOR_INSTANCE:$reader_pw@tcp(1
 
 ### MongoDB
 
-The [mongodb driver](../reference/drivers.md#mongodb-checks) reads with a user that can only `find` in the declared collections (MONGO-05). `proctor_mongo_reader ADMIN USER DATABASE COLLECTION...` makes that user:
+The [mongodb driver](../reference/drivers/databases.md#mongodb-checks) reads with a user that can only `find` in the declared collections (MONGO-05). `proctor_mongo_reader ADMIN USER DATABASE COLLECTION...` makes that user:
 
 ```sh
 proctor_mongosh="proctor_compose exec -T mongo mongosh"
@@ -360,7 +360,7 @@ healthcheck:
 
 ### Cassandra
 
-The [cassandra driver](../reference/drivers.md#the-cassandra-binding-and-role) reads with a role that is no superuser and can only read the declared tables, and refuses a cluster that lets clients in without a password or keeps no permissions (DB-04): the `cassandra` image does both until told otherwise. Turn on `PasswordAuthenticator` and `CassandraAuthorizer` in the service's command, size its memory ([Memory for JVM servers](#memory-for-jvm-servers)), and check its health by logging in:
+The [cassandra driver](../reference/drivers/databases.md#the-cassandra-binding-and-role) reads with a role that is no superuser and can only read the declared tables, and refuses a cluster that lets clients in without a password or keeps no permissions (DB-04): the `cassandra` image does both until told otherwise. Turn on `PasswordAuthenticator` and `CassandraAuthorizer` in the service's command, size its memory ([Memory for JVM servers](#memory-for-jvm-servers)), and check its health by logging in:
 
 ```yaml
 services:
@@ -395,11 +395,11 @@ proctor_env APP_CASSANDRA_PASSWORD "$reader_pw"
 
 - `ADMIN` is `USER:PASSWORD` of a role that can create roles and grant on the tables, such as the superuser. `proctor_cqlsh` (default `cqlsh`) is the command that runs cqlsh; the function adds `-u USER` and gives the password on standard input, never in an argument.
 - It drops `ROLE` when it exists and creates it, with `LOGIN`, not a superuser, with the new password and `SELECT` on each `KEYSPACE.TABLE`, lower-case and unquoted. Making the role afresh, rather than changing its password, also keeps clear of Cassandra 5, which can refuse a second password change for a role within 5 seconds.
-- Cassandra caches roles and credentials, for 2 s by default, so the function then logs in as the role, trying again for up to `proctor_cassandra_wait` seconds (15), and checks what DB-04 will from `LIST ALL PERMISSIONS` and `LIST ROLES`: no superuser, and no permission but `DESCRIBE` and `SELECT` on a listed table. The binding names the role in `username` and its password in `password_env` ([The cassandra binding and role](../reference/drivers.md#the-cassandra-binding-and-role)).
+- Cassandra caches roles and credentials, for 2 s by default, so the function then logs in as the role, trying again for up to `proctor_cassandra_wait` seconds (15), and checks what DB-04 will from `LIST ALL PERMISSIONS` and `LIST ROLES`: no superuser, and no permission but `DESCRIBE` and `SELECT` on a listed table. The binding names the role in `username` and its password in `password_env` ([The cassandra binding and role](../reference/drivers/databases.md#the-cassandra-binding-and-role)).
 
 ## Watching a subprocess
 
-`proctor-spy` shows how the application starts another program, such as a command-line tool it bundles or an agent it runs, without changing that program: the arguments it gets, the names of its environment variables, and whether a secret reached it. It is a small static program, in every release archive beside `proctor` and built by `scripts/build.sh`; the Linux archives' copy runs in a container from a Mac too, and `proctor kit --sims linux/<arch> DIR` writes it ([Simulators in containers](../reference/drivers.md#simulators-in-containers) says how, and how to cross-build it). It isn't a driver: it runs inside the environment, in front of the real program, and a scenario reads what it wrote.
+`proctor-spy` shows how the application starts another program, such as a command-line tool it bundles or an agent it runs, without changing that program: the arguments it gets, the names of its environment variables, and whether a secret reached it. It is a small static program, in every release archive beside `proctor` and built by `scripts/build.sh`; the Linux archives' copy runs in a container from a Mac too, and `proctor kit --sims linux/<arch> DIR` writes it ([Simulators in containers](../reference/drivers/fakes.md#simulators-in-containers) says how, and how to cross-build it). It isn't a driver: it runs inside the environment, in front of the real program, and a scenario reads what it wrote.
 
 ```sh
 PROCTOR_SPY_OUT=/spy PROCTOR_SPY_SECRETS=/run/proctor-spy/secrets.env proctor-spy -- /usr/local/bin/vendor-cli sync --verbose
@@ -443,7 +443,7 @@ services:
       - ${PROCTOR_INSTANCE_DIR:?}/spy-secrets.env:/run/proctor-spy/secrets.env:ro
 ```
 
-A scenario reads the records with the [fs driver](../reference/drivers.md#file-checks), a root on the folder: `fs.tree` lists them and counts them, only those written since a mark with its [`after`](../reference/drivers.md#file-checks), and `fs.read` with `format: json` reads one, such as the path a `fs.tree` step saved from `$.entries[0].path`, with `$.json.secret_hits` expected to be `[]` and `$.json.secrets_checked` to be the number of secrets. `secret_hits` and `secret_places` hold names and places, never a value, so a failure shows them, such as `got ["DB_PASSWORD"]`, instead of `[redacted]`: their field names end in `hits` and `places`, which [aren't sensitive names](../security-model.md#what-proctor-enforces), and each entry's `name` and `place` are fields of their own, so a secret named like `VENDOR_API_KEY` doesn't hide the place it reached. A secret's value is never in the record, and Proctor still hides every value it knows, wherever it appears.
+A scenario reads the records with the [fs driver](../reference/drivers/programs.md#file-checks), a root on the folder: `fs.tree` lists them and counts them, only those written since a mark with its [`after`](../reference/drivers/programs.md#file-checks), and `fs.read` with `format: json` reads one, such as the path a `fs.tree` step saved from `$.entries[0].path`, with `$.json.secret_hits` expected to be `[]` and `$.json.secrets_checked` to be the number of secrets. `secret_hits` and `secret_places` hold names and places, never a value, so a failure shows them, such as `got ["DB_PASSWORD"]`, instead of `[redacted]`: their field names end in `hits` and `places`, which [aren't sensitive names](../security-model.md#what-proctor-enforces), and each entry's `name` and `place` are fields of their own, so a secret named like `VENDOR_API_KEY` doesn't hide the place it reached. A secret's value is never in the record, and Proctor still hides every value it knows, wherever it appears.
 
 The spy changes what runs in the container, so use it only in local runs, never in the environment an [authoritative run](ci-github.md) checks. A bind mount leaves the image's digest alone: authoritative mode's check that the binding's `built_digest` equals its `running_digest` (REP-11) still passes, while the container runs a program the image doesn't hold. A spy built into an image of its own changes the running digest instead, and REP-11 refuses the run (exit 4).
 

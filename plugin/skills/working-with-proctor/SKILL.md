@@ -98,7 +98,7 @@ A trap no check catches: an absence check after a message a worker must ignore p
 
 ### cli checks
 
-Every cli command declares its `kind`: `observe` for a check that only reads, `act` with `targets` for one that runs the application or changes state. A one-shot job that is a Compose service runs through the `compose` driver instead ([Compose jobs](../../../docs/reference/drivers.md#compose-jobs)). An `observe` program, and every repository file its arguments name, must be under `proctor/` (or a `protected_paths` folder) or outside the repository, so a pull request can't change what the check reports (CLI-04). Keep check scripts under `proctor/`, such as `proctor/checks/`, and declare them `observe` unless they change something ([CLI checks](../../../docs/reference/drivers.md#cli-checks)).
+Every cli command declares its `kind`: `observe` for a check that only reads, `act` with `targets` for one that runs the application or changes state. A one-shot job that is a Compose service runs through the `compose` driver instead ([Compose jobs](../../../docs/reference/drivers/programs.md#compose-jobs)). An `observe` program, and every repository file its arguments name, must be under `proctor/` (or a `protected_paths` folder) or outside the repository, so a pull request can't change what the check reports (CLI-04). Keep check scripts under `proctor/`, such as `proctor/checks/`, and declare them `observe` unless they change something ([CLI checks](../../../docs/reference/drivers/programs.md#cli-checks)).
 
 ## Running and reading results
 

@@ -1,18 +1,3 @@
-<h1 align="center">⚙️ Engineered, Not Vibe Coded</h1>
-
-<p align="center">
-  <img src="https://img.shields.io/badge/Engineered-not%20vibe%20coded-blue?style=for-the-badge" alt="Engineered, not vibe coded">
-</p>
-
-## #1 STOP VIBE CODING <img src="https://img.shields.io/badge/Merged-8957e5?style=flat-square&logo=git&logoColor=white" alt="Merged">
-
-```diff
-- vibe coded: shipped because it compiled
-+ engineered: designed, reviewed, documented
-```
-
-<sub>✅ Approved by human reviewers · All checks passed</sub>
-
 # Proctor
 
 Proctor checks that an application still does what people agreed it should do, and refuses to report a pass when the agreement itself was quietly changed. It is for codebases where AI coding agents change the code, the tests and the test configuration in the same pull request.
@@ -191,7 +176,7 @@ For CI, see [Authoritative mode](docs/guides/ci-github.md) and [`examples/github
 - [Commands](docs/reference/cli.md): every command, flag and default.
 - [Configuration](docs/reference/configuration.md): `proctor.yaml`, the binding and the environment variables.
 - [Specification format](docs/reference/specifications.md): validation rules, matchers, paths, references and state checks.
-- [Drivers](docs/reference/drivers.md): each official driver and simulator, with its operations and limits.
+- [Drivers](docs/reference/drivers.md): every official driver and simulator in one line, with a page per family for its operations and limits.
 - [Features](docs/reference/features.md): every feature `proctor version --features` lists.
 - [Rules](docs/reference/rules.md): every rule ID a message can name, such as EXE-14, and what it refuses.
 - [Reports and exit codes](docs/reference/reports.md): exit codes, result reasons and what each JSON report holds.

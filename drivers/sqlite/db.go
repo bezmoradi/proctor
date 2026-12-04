@@ -412,7 +412,7 @@ func (s *session) classify(err error, what string) error {
 	case errors.Is(err, sqlite3.TOOBIG):
 		return protocol.Errorf(protocol.CauseResponseTooLarge, "%s: %v; the driver lets SQLite build a text or blob of at most %d MiB, so select a part of a long value, such as substr(column, 1, 100) or length(column)", what, err, MaxLength>>20)
 	case errors.Is(err, sqlite3.READONLY):
-		return protocol.Errorf(protocol.CauseQueryError, "%s: %v; the driver opens the file read-only, so SQLite can't roll back a write it finds half done: the application stopped in the middle of a write, which its next open of the file rolls back, or it writes the file from another kernel whose locks SQLite can't see, such as from a container under Docker Desktop on macOS, so run it on the same kernel as Proctor (Sharing the file, in the SQLite checks of Proctor's docs/reference/drivers.md)", what, err)
+		return protocol.Errorf(protocol.CauseQueryError, "%s: %v; the driver opens the file read-only, so SQLite can't roll back a write it finds half done: the application stopped in the middle of a write, which its next open of the file rolls back, or it writes the file from another kernel whose locks SQLite can't see, such as from a container under Docker Desktop on macOS, so run it on the same kernel as Proctor (Sharing the file, in Proctor's docs/reference/drivers/databases.md#sharing-the-file)", what, err)
 	case errors.Is(err, sqlite3.NOMEM):
 		return protocol.Errorf(protocol.CauseResponseTooLarge, "%s: %v; the query needs more memory than the driver has, so read fewer rows or smaller values", what, err)
 	}

@@ -32,7 +32,8 @@ With --sims linux/amd64 or linux/arm64, a release build also downloads its own r
 archive for that platform and writes the simulators and proctor-spy from it into DIR, for
 containers on Docker, a Mac's included, each checked against the SHA-256 this proctor holds;
 nothing is written unless every one matches. A development build holds no such checksums and
-refuses; cross-build the programs with Go instead. See docs/reference/drivers.md.`,
+refuses; cross-build the programs with Go instead. See
+docs/reference/drivers/fakes.md#simulators-in-containers.`,
 		Example: `  export PROCTOR_KIT_DIR="$(proctor kit "$HOME/.cache/proctor-kit")"
   proctor kit /tmp/kit && cat /tmp/kit/proctor-env.sh
   proctor kit --sims "linux/$(docker version --format '{{.Server.Arch}}')" .proctor-sims`,
