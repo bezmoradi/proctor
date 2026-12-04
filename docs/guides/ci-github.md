@@ -11,6 +11,7 @@ In this mode Proctor:
 - takes the base from GitHub's test merge commit, after checking that its second parent is the pull request head, or with `--base` refuses a base that hasn't exactly one merge base with the tested commit (exit 4, INT-09);
 - lists every protected change as "approval required";
 - asks GitHub's API for CODEOWNERS errors at the base, so CODEOWNERS must be merged before the first pull request it checks (see [First pull request](#first-pull-request));
+- refuses a change that modifies, adds or removes a protected file, in `proctor/`, `.github/` or a `protected_paths` entry, that no rule in the base's CODEOWNERS gives an owner, since GitHub would merge it without a code owner's review (exit 4, INT-25), and lists each such file in `trust.unowned_protected_changes`, which [the verdict](#the-verdict) checks too;
 - requires the job's GitHub Actions OIDC token and verifies it against GitHub's published keys, so a job without one, such as a pull request from a fork, can't give an authoritative result (MODE-03);
 - reports whether the workflow that ran differs from the base branch's;
 - refuses to run unless the binding names what the run tests (REP-11): an `image` (or each entry of `images`) with equal `built_digest` and `running_digest`, for a service a [compose job](#a-suite-with-one-shot-jobs) runs `images.<service>.built_digest` alone, which every such service needs, or, for a suite whose cli commands run the project's own program, `programs`, each entry naming a file with the SHA-256 the build gave (see [A cli suite](#a-cli-suite)). Proctor only compares the image digests, so the trusted job that writes the binding must read them itself, the built one from its build and the running one from the started container, as the reference workflow does; a program's SHA-256 Proctor reads from the file itself;
@@ -56,7 +57,7 @@ These checks hold only while the pull request's code can't act as root on the jo
 
 GitHub must be configured so that nothing merges without the check and a code owner's approval:
 
-- CODEOWNERS on the protected folder, all of `.github/`, and the CODEOWNERS file itself;
+- CODEOWNERS on the protected folder, each `protected_paths` entry, all of `.github/`, and the CODEOWNERS file itself, each rule with at least one owner (a protected file the change touches with no owner fails INT-25);
 - required code-owner review with at least one required approval (with 0, GitHub doesn't enforce code-owner review), stale approvals dismissed, approval of the most recent push required, and no bypass for administrators;
 - the workflow's aggregator job as the required status check, pinned to the GitHub Actions app, so a status posted with a person's token can't satisfy it;
 - branches up to date before merging;
@@ -92,7 +93,7 @@ What runs from the tested commit is what the scripts start from it: the image or
 
 Authoritative mode takes some inputs from the base commit, never from the tested one, so the pull request that adds them can't pass on them. Before `verdict` can pass, the target branch must already hold:
 
-- a CODEOWNERS file (`.github/CODEOWNERS`, `CODEOWNERS` or `docs/CODEOWNERS`). Proctor asks GitHub for its errors at the base, and with none there it exits 4 (INT-11), saying so; `protected_owners` is checked against the base's file too;
+- a CODEOWNERS file (`.github/CODEOWNERS`, `CODEOWNERS` or `docs/CODEOWNERS`) with an owner for the protected folder and each `protected_paths` entry. Proctor asks GitHub for its errors at the base, and with none there it exits 4 (INT-11), saying so; a protected file the change touches that no rule there gives an owner exits 4 (INT-25), so a pull request that adds a `protected_paths` entry needs its CODEOWNERS rule merged first; `protected_owners` is checked against the base's file too;
 - each repository driver: its `command`, `image` and `operations` in the base's `proctor.yaml`, and its folder under `proctor/drivers/`. A driver the base doesn't have isn't started, and every scenario that uses it is NOT_RUN `driver_not_in_base` (exit 2);
 - with `--base-environment`, as in the reference workflow, `environment` in the base's `proctor.yaml` and its scripts; without them the run exits 3 (ENV-07).
 
@@ -182,6 +183,7 @@ with `NEEDS: ${{ toJSON(needs) }}` in the step's `env`. It accepts the report (e
 - its `mode` is `authoritative`, or with `--mode local` `local`; a rehearsal never passes;
 - `result` is `passed` and `exit_code` 0, it isn't `aborted`, it has no `selection` (an `--only` or `--rerun-failed` run), it lists at least one scenario and every one is PASS, as many as `summary.scenarios` counts, and it has no `violations`, `errors` or `summary.integrity_violations`;
 - in authoritative mode, `trust.workflow_identity` is a verified identity whose `sha`, `run_id` and `run_attempt` are the report's `provenance.tested_commit`, `ci_run_id` and `ci_run_attempt`;
+- in authoritative mode, `trust.unowned_protected_changes` is present and empty: every protected file the change modifies, adds or removes has an owner in the base's CODEOWNERS (INT-25), feature `report.verdict_unowned_changes`;
 - with `--commit SHA`, the report tested that commit: `provenance.tested_commit`, or in a local report `provenance.commit` with `provenance.worktree_dirty: false`, so a local run in CI is tied to the commit the job checked out, with nothing changed or added beside it that Git doesn't ignore;
 - with `--run-id` and `--run-attempt`, authoritative only, it comes from that run and attempt;
 - with `--proctor-version V`, `provenance.proctor_version` is `V`, a leading `v` ignored, so the report comes from the release the workflow pinned;

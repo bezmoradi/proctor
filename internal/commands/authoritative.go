@@ -111,6 +111,7 @@ type authTrust struct {
 	WorkflowChanged            any      `json:"workflow_changed"`
 	CodeownersErrors           []string `json:"codeowners_errors"`
 	UnownedProtectedPaths      []string `json:"unowned_protected_paths"`
+	UnownedProtectedChanges    []string `json:"unowned_protected_changes"`
 	ProtectedDiffersFromPRHead *bool    `json:"protected_differs_from_pr_head"`
 	ApprovalRequired           bool     `json:"approval_required"`
 	RepositoryDriversFromBase  []string `json:"repository_drivers_from_base"`
@@ -382,6 +383,13 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	}
 	if base != "" && rep != nil && rep.Config != nil {
 		ar.Trust.UnownedProtectedPaths = unowned(repo, base, tested, rep)
+	}
+	if base != "" && ar.ProtectedChanges != nil {
+		root := "proctor"
+		if rep != nil && rep.ProtectedRoot != "" {
+			root = rep.ProtectedRoot
+		}
+		ar.Trust.UnownedProtectedChanges = ownerlessChanges(repo, base, root, ar.ProtectedChanges, violate)
 	}
 	stopped := len(ar.Violations)+len(ar.Errors) > 0
 	if stopped && ctx.Err() == nil && rep != nil && rep.Config != nil {
@@ -862,6 +870,45 @@ func unowned(repo *gitrepo.Repo, base, tested string, rep *integrity.Report) []s
 	if out == nil {
 		out = []string{}
 	}
+	return out
+}
+
+func ownerlessChanges(repo *gitrepo.Repo, base, root string, ch *protdiff.Result, violate func(rule, format string, args ...any)) []string {
+	var paths []string
+	for _, f := range ch.Files {
+		paths = append(paths, f.Path)
+		if f.From != "" {
+			paths = append(paths, f.From)
+		}
+	}
+	sort.Strings(paths)
+	paths = slices.Compact(paths)
+	baseTree, err := repo.Tree(base)
+	if err != nil {
+		violate("INT-25", "reading the base commit's CODEOWNERS: %v; check that this clone has the base commit, and fetch it if not", err)
+		return []string{}
+	}
+	var codeowners []byte
+	file := ""
+	for _, p := range integrity.CodeownersPaths {
+		if e, ok := baseTree[p]; ok && e.Regular() {
+			if codeowners, err = repo.Blob(e.OID); err != nil {
+				violate("INT-25", "reading the base commit's %s: %v", p, err)
+				return []string{}
+			}
+			file = p
+			break
+		}
+	}
+	out := github.Ownerless(codeowners, paths)
+	if out == nil {
+		return []string{}
+	}
+	where := "no rule in the base commit's " + file + " gives an owner to"
+	if file == "" {
+		where = "the base commit has no CODEOWNERS file, so nothing gives an owner to"
+	}
+	violate("INT-25", "the change modifies, adds or removes %s, and %s %s, so GitHub merges such a change without a code owner's review; on the base branch first, add a CODEOWNERS rule with an owner that covers each protected file, such as /%s/, /.github/ and a line for each protected_paths entry, and run again", countOf(len(out), "protected file"), where, strings.Join(firstN(out, 10), ", "), root)
 	return out
 }
 

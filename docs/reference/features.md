@@ -240,6 +240,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `int22.scripts_and_sims` | INT-22 and the suggested `requires` block find the features the environment and mutation scripts, the `.sh` files they name and the stub route files use ([Requirements](../guides/install.md#requirements)) | No |
 | `int22.visible_uses` | INT-22 finds the use of every feature on this page marked Yes or Partly | No |
 | `int23.cli_needs_approval` | An authoritative run starts no cli command while the tested commit makes a protected change or changes a file a command names, unless `--approved-head` names the tested head (INT-23); the report's `trust.cli_commands`, `cli_files_changed` and `approved_head` | No: a check and a flag |
+| `int25.owner_required` | An authoritative run, or its rehearsal, refuses a change that modifies, adds or removes a protected file no rule in the base's CODEOWNERS gives an owner, and lists each in `trust.unowned_protected_changes` (INT-25) | No |
 | `invariants` | Environment invariants, `invariants` in `proctor.yaml` (INV-01) | Yes: `invariants` |
 | `invariants.outside_application` | Invariants whose drivers read only a system outside the application add no app-log waits | No |
 | `invariants.sample_once` | An invariant that failed is sampled once after each later scenario, without its wait, until it holds again | No |
@@ -372,6 +373,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `report.status_response` | When an `equal` on `$.status` fails, the report shows the response's `error` and `message` | No |
 | `report.summary_fields` | The summary's `plain_scenarios`, `table_cases`, `steps`, `failed_ids` and `errored_ids` | No |
 | `report.verdict` | The `proctor report verdict` command: a pipeline's final gate on a saved report ([The verdict](../guides/ci-github.md#the-verdict)) | No: a command |
+| `report.verdict_unowned_changes` | `proctor report verdict` rejects an authoritative report whose `trust.unowned_protected_changes` is missing or lists a file (INT-25, [The verdict](../guides/ci-github.md#the-verdict)) | No |
 | `requires` | `requires` in `proctor.yaml` (INT-22) | No: a Proctor without it refuses the key |
 | `requires.disposable_environment` | `requires: disposable_environment` on a scenario or table | Yes: `requires: disposable_environment` |
 | `run.base_environment` | `proctor run --authoritative --base-environment`: Proctor starts the environment with the base commit's scripts, copied outside the checkout, given Docker's `DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_CONFIG`, `DOCKER_CERT_PATH`, `DOCKER_TLS_VERIFY` and `XDG_RUNTIME_DIR` when set, and `--environment-var` ([The environment from the base commit](../guides/ci-github.md#the-environment-from-the-base-commit)) | No: a flag |

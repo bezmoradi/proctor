@@ -36,7 +36,8 @@ func newReportVerdictCmd(stdout, stderr io.Writer) *cobra.Command {
 		Long: `Accepts the report only when it is one JSON object, read from a regular file, that says the run
 passed: the expected mode, result passed with exit code 0, not aborted, not a selection of the
 scenarios, at least one scenario and every one PASS, no violation or error, and in authoritative
-mode a verified workflow identity for the tested commit, run and attempt the report names. The
+mode a verified workflow identity for the tested commit, run and attempt the report names, and no
+changed protected file that no CODEOWNERS rule at the base gives an owner. The
 flags add what the report must match. It prints every condition the report doesn't meet, as
 ::error:: lines when GITHUB_ACTIONS is true.
 
@@ -366,12 +367,31 @@ func checkAuthoritativeVerdict(o verdictOptions, doc, prov map[string]any, v *ve
 	if o.runID != "" && (runID != o.runID || attempt != o.runAttempt) {
 		v.fail("the report comes from run %q attempt %q, not run %s attempt %s; give the verdict the report of this run and attempt", runID, attempt, o.runID, o.runAttempt)
 	}
+	checkOwnerless(doc, v)
 	if o.set("protected-changes") {
 		n, ok := obj(doc, "summary")["protected_changes"].(float64)
 		if !ok || n != float64(o.protected) {
 			v.fail("the report counts %v protected changes (summary.protected_changes), not the %d the trusted job found between the commits; give the verdict the report of the run on the same base and tested commit", obj(doc, "summary")["protected_changes"], o.protected)
 		}
 	}
+}
+
+func checkOwnerless(doc map[string]any, v *verdictCheck) {
+	list, ok := obj(doc, "trust")["unowned_protected_changes"].([]any)
+	if !ok {
+		v.fail("the report doesn't list the changed protected files that no CODEOWNERS rule gives an owner (trust.unowned_protected_changes), so nothing shows a code owner had to review the change (INT-25); run with a Proctor that writes it")
+		return
+	}
+	if len(list) == 0 {
+		return
+	}
+	var paths []string
+	for _, p := range list {
+		if s, ok := p.(string); ok {
+			paths = append(paths, s)
+		}
+	}
+	v.fail("the change modifies, adds or removes %s that no rule in the base commit's CODEOWNERS gives an owner (trust.unowned_protected_changes: %s; INT-25), so GitHub merges it without a code owner's review; on the base branch first, add a CODEOWNERS rule with an owner that covers each protected file, and run again", countOf(len(list), "protected file"), strings.Join(firstN(paths, 10), ", "))
 }
 
 func firstN(list []string, n int) []string {
