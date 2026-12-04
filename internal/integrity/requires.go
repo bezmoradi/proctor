@@ -598,6 +598,9 @@ func (u *featureUses) policy(official string, policy any, where string) {
 		if dir, _ := cmd["dir"].(string); strings.HasPrefix(dir, "/") || strings.HasPrefix(dir, "${"+model.InstanceDirRef+"}") {
 			u.note("cli.dir_outside_repository", where+" policy commands."+name+".dir")
 		}
+		if prog, _ := cmd["program"].(string); strings.HasPrefix(prog, "${"+model.InstanceDirRef+"}") {
+			u.note("cli.program_instance_dir", where+" policy commands."+name+".program")
+		}
 	}
 }
 
@@ -701,6 +704,9 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 	}
 	if with, isMap := st.With.(map[string]any); isMap && official == "fs" && op == "tree" && with["after"] != nil {
 		u.note("fs.tree_after", where)
+	}
+	if with, isMap := st.With.(map[string]any); isMap && official == "cli" && op == "start" && with["close_stdin"] != nil {
+		u.note("cli.start_close_stdin", where)
 	}
 	if with, isMap := st.With.(map[string]any); isMap && official == "kafka" && op == "subscribe" && with["from"] != nil {
 		u.note("kafka.subscribe_from", where)

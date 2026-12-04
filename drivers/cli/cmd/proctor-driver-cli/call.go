@@ -25,10 +25,11 @@ const (
 )
 
 type callArgs struct {
-	Command string            `json:"command"`
-	Args    []string          `json:"args"`
-	Stdin   *string           `json:"stdin"`
-	Env     map[string]string `json:"env"`
+	Command    string            `json:"command"`
+	Args       []string          `json:"args"`
+	Stdin      *string           `json:"stdin"`
+	Env        map[string]string `json:"env"`
+	CloseStdin bool              `json:"close_stdin"`
 }
 
 type prepared struct {
@@ -49,14 +50,14 @@ func (d *driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 	case opRun:
 		return d.callRun(ctx, p)
 	case opStart:
-		return d.callStart(p)
+		return d.callStart(ctx, p)
 	case opOutput, opSignal, opStdin:
 		return d.callProcess(ctx, p)
 	}
 	return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "unknown operation %q; the cli driver has %s", p.Op, strings.Join([]string{opRun, opStart, opOutput, opSignal, opStdin}, ", "))
 }
 
-func (d *driver) prepare(p protocol.CallParams) (prepared, error) {
+func (d *driver) prepare(ctx context.Context, p protocol.CallParams) (prepared, error) {
 	if p.Handle != "" {
 		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s takes no handle", p.Op)
 	}
@@ -72,6 +73,8 @@ func (d *driver) prepare(p protocol.CallParams) (prepared, error) {
 		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "command %s takes at most %d arguments from a step, not %d (%s)", c.Name, c.ExtraArgs, len(a.Args), argsRule)
 	case a.Stdin != nil && len(*a.Stdin) > stdinLimit:
 		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "stdin holds %d bytes; at most %d are allowed (%s)", len(*a.Stdin), stdinLimit, argsRule)
+	case a.CloseStdin && p.Op != opStart:
+		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "close_stdin is for cli.start; cli.run always closes stdin once it is written (%s)", argsRule)
 	}
 	for _, s := range a.Args {
 		if strings.ContainsRune(s, 0) {
@@ -86,6 +89,19 @@ func (d *driver) prepare(p protocol.CallParams) (prepared, error) {
 			return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "the step's env %s holds a NUL character (%s)", name, argsRule)
 		}
 	}
+	argv := append(append([]string{c.Program}, c.Args...), a.Args...)
+	stdin := ""
+	if a.Stdin != nil {
+		stdin = *a.Stdin
+	}
+	if d.target != nil {
+		prog, err := d.prepareContainer(ctx, c, a, argv)
+		if err != nil {
+			return prepared{}, err
+		}
+		r := run{path: prog, argv: argv, dir: c.Dir, env: d.environ(c, a.Env, false), stdin: stdin, grace: c.grace, closeStdin: a.CloseStdin}
+		return prepared{c: c, a: a, r: r, started: prog + " in " + d.target.describe()}, nil
+	}
 	prog, err := d.repo.resolve(c)
 	if err != nil {
 		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: %v", c.Name, err)
@@ -94,7 +110,6 @@ func (d *driver) prepare(p protocol.CallParams) (prepared, error) {
 	if err != nil {
 		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: dir: %v", c.Name, err)
 	}
-	argv := append(append([]string{c.Program}, c.Args...), a.Args...)
 	if c.Kind == protocol.KindObserve {
 		if err := d.repo.checkArgFiles(c, argv[1:]); err != nil {
 			return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: %v", c.Name, err)
@@ -102,10 +117,6 @@ func (d *driver) prepare(p protocol.CallParams) (prepared, error) {
 		if err := d.repo.checkEnvFiles(c, a.Env); err != nil {
 			return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: %v", c.Name, err)
 		}
-	}
-	stdin := ""
-	if a.Stdin != nil {
-		stdin = *a.Stdin
 	}
 	path, started := prog, c.Program
 	if w := d.wrapper; w != nil {
@@ -115,12 +126,12 @@ func (d *driver) prepare(p protocol.CallParams) (prepared, error) {
 		argv = append(append(append([]string{w.path}, w.args...), prog), argv[1:]...)
 		path, started = w.path, "the wrapper "+w.path
 	}
-	r := run{path: path, argv: argv, dir: dir, env: d.environ(c, a.Env), stdin: stdin, grace: c.grace, offline: c.Network == networkNone}
+	r := run{path: path, argv: argv, dir: dir, env: d.environ(c, a.Env, true), stdin: stdin, grace: c.grace, offline: c.Network == networkNone, closeStdin: a.CloseStdin}
 	return prepared{c: c, a: a, r: r, started: started}, nil
 }
 
 func (d *driver) callRun(ctx context.Context, p protocol.CallParams) (protocol.CallResult, error) {
-	pr, err := d.prepare(p)
+	pr, err := d.prepare(ctx, p)
 	if err != nil {
 		return protocol.CallResult{}, err
 	}
@@ -136,22 +147,27 @@ func (d *driver) callRun(ctx context.Context, p protocol.CallParams) (protocol.C
 		limit = c.limit
 	}
 	pr.r.limit = limit
-	out, err := execute(ctx, pr.r)
+	var out outcome
+	if d.target != nil {
+		out, err = d.runInContainer(ctx, pr.r, c)
+	} else {
+		out, err = execute(ctx, pr.r)
+	}
 	if err != nil {
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "command %s: cannot start %s: %v", c.Name, pr.started, err)
 	}
 	fact := out.fact(c.Name)
 	return protocol.CallResult{Fact: fact, Evidence: protocol.Evidence{
 		Summary:         summary(c, out, deadline),
-		RequestExcerpt:  requestExcerpt(pr.r.argv, pr.r.dir, pr.a.Env, pr.a.Stdin, pr.r.offline),
+		RequestExcerpt:  d.requestExcerpt(pr),
 		ResponseExcerpt: responseExcerpt(out),
 		DurationMS:      out.duration.Milliseconds(),
 	}}, nil
 }
 
-func (d *driver) callStart(p protocol.CallParams) (protocol.CallResult, error) {
+func (d *driver) callStart(ctx context.Context, p protocol.CallParams) (protocol.CallResult, error) {
 	began := time.Now()
-	pr, err := d.prepare(p)
+	pr, err := d.prepare(ctx, p)
 	if err != nil {
 		return protocol.CallResult{}, err
 	}
@@ -163,12 +179,17 @@ func (d *driver) callStart(p protocol.CallParams) (protocol.CallResult, error) {
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "the scenario already has %d processes open, the most it may have; each stops when the scenario ends; start fewer processes in one scenario (%s)", maxProcesses, processRule)
 	}
 	pr.r.limit = c.limit
-	proc, err := startProcess(pr.r, c)
+	var proc *process
+	if d.target != nil {
+		proc, err = d.startContainer(ctx, pr.r, c)
+	} else {
+		proc, err = startProcess(pr.r, c)
+	}
 	if err != nil {
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "command %s: cannot start %s: %v", c.Name, pr.started, err)
 	}
 	d.procs.add(proc)
-	pid := proc.cmd.Process.Pid
+	pid := proc.pid
 	lifetime := "until the scenario ends"
 	if c.limit > 0 {
 		lifetime = fmt.Sprintf("until the scenario ends or its timeout of %s", c.limit)
@@ -177,8 +198,8 @@ func (d *driver) callStart(p protocol.CallParams) (protocol.CallResult, error) {
 		Fact:   map[string]any{"command": c.Name, "pid": pid, "started": true},
 		Handle: proc.id,
 		Evidence: protocol.Evidence{
-			Summary:        fmt.Sprintf("act command %s started as pid %d in process group %d, which runs %s", c.Name, pid, proc.group, lifetime),
-			RequestExcerpt: requestExcerpt(pr.r.argv, pr.r.dir, pr.a.Env, pr.a.Stdin, pr.r.offline),
+			Summary:        fmt.Sprintf("act command %s started as pid %d in process group %d%s, which runs %s", c.Name, pid, proc.group, proc.where, lifetime),
+			RequestExcerpt: d.requestExcerpt(pr),
 			DurationMS:     time.Since(began).Milliseconds(),
 		},
 	}, nil
@@ -231,7 +252,7 @@ func (d *driver) callProcess(ctx context.Context, p protocol.CallParams) (protoc
 		if !running {
 			state = "whose program had already exited, so only what it left in the group got it"
 		}
-		return done(map[string]any{"command": proc.c.Name, "signal": a.Signal, "running": running}, fmt.Sprintf("sent SIG%s to the process group of command %s (pid %d), %s", a.Signal, proc.c.Name, proc.cmd.Process.Pid, state))
+		return done(map[string]any{"command": proc.c.Name, "signal": a.Signal, "running": running}, fmt.Sprintf("sent SIG%s to the process group of command %s (pid %d), %s", a.Signal, proc.c.Name, proc.pid, state))
 	}
 	var a stdinArgs
 	if err := protocol.Decode(p.Args, &a); err != nil {
@@ -253,7 +274,7 @@ func (d *driver) callProcess(ctx context.Context, p protocol.CallParams) (protoc
 	if err != nil {
 		return protocol.CallResult{}, err
 	}
-	summary := fmt.Sprintf("wrote %d bytes to the stdin of command %s (pid %d)", n, proc.c.Name, proc.cmd.Process.Pid)
+	summary := fmt.Sprintf("wrote %d bytes to the stdin of command %s (pid %d)", n, proc.c.Name, proc.pid)
 	if a.Close {
 		summary += ", then closed it"
 	}
@@ -265,10 +286,10 @@ func (d *driver) callProcess(ctx context.Context, p protocol.CallParams) (protoc
 	return res, nil
 }
 
-func (d *driver) environ(c *command, step map[string]string) []string {
+func (d *driver) environ(c *command, step map[string]string, host bool) []string {
 	var env []string
 	for _, k := range passedEnv {
-		if _, fixed := c.FixedEnv[k]; fixed {
+		if _, fixed := c.FixedEnv[k]; fixed || !host {
 			continue
 		}
 		if v, ok := os.LookupEnv(k); ok {
@@ -432,6 +453,24 @@ func stopText(o outcome, limit string) string {
 		return fmt.Sprintf("got SIGTERM with its process group %s before %s, its grace, and was killed with it at that limit, still running", o.grace.Round(time.Millisecond), limit)
 	}
 	return fmt.Sprintf("got SIGTERM with its process group %s before %s, its grace, and ended within it, exit code %d", o.grace.Round(time.Millisecond), limit, o.exitCode)
+}
+
+func (d *driver) requestExcerpt(pr prepared) string {
+	dir := pr.r.dir
+	if d.target != nil {
+		if dir == "" {
+			dir = "its working folder"
+		}
+		dir = d.target.describe() + " at " + dir
+	}
+	s := requestExcerpt(pr.r.argv, dir, pr.a.Env, pr.a.Stdin, pr.r.offline)
+	switch {
+	case pr.r.closeStdin && pr.a.Stdin == nil:
+		s += " with stdin closed"
+	case pr.r.closeStdin:
+		s += ", then close it"
+	}
+	return s
 }
 
 func requestExcerpt(argv []string, dir string, env map[string]string, stdin *string, offline bool) string {

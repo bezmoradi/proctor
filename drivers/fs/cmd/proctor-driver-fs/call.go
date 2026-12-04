@@ -88,8 +88,11 @@ func base(r *root, rel string) map[string]any {
 	return map[string]any{"root": r.name, "path": rel, "exists": false, "overflow": false}
 }
 
-func requestExcerpt(op string, r *root, rel string, extra string) string {
+func (d *driver) requestExcerpt(op string, r *root, rel string, extra string) string {
 	s := fmt.Sprintf("fs.%s %s, in root %s at %s", op, shown(r, rel), r.name, r.real)
+	if d.target != nil {
+		s += " in " + d.target.describe()
+	}
 	if extra != "" {
 		s += ", " + extra
 	}
@@ -111,11 +114,6 @@ type walker struct {
 }
 
 func (d *driver) tree(ctx context.Context, r *root, rel string, a callArgs) (protocol.CallResult, error) {
-	loc, err := locate(r, rel)
-	if err != nil {
-		return protocol.CallResult{}, err
-	}
-	defer loc.close()
 	fact := base(r, rel)
 	var opts []string
 	if a.Depth > 0 {
@@ -130,30 +128,7 @@ func (d *driver) tree(ctx context.Context, r *root, rel string, a callArgs) (pro
 	if a.After != nil {
 		opts = append(opts, fmt.Sprintf("after %q", *a.After))
 	}
-	ev := protocol.Evidence{RequestExcerpt: requestExcerpt(opTree, r, rel, strings.Join(opts, ", "))}
-	if !loc.exists {
-		ev.Summary = fmt.Sprintf("%s doesn't exist", shown(r, rel))
-		return protocol.CallResult{Fact: fact, Evidence: ev}, nil
-	}
-	fact["exists"] = true
-	for k, v := range describe(loc.dir, loc.name, loc.info) {
-		if k == "type" || k == "mode" || k == "target" {
-			fact[k] = v
-		}
-	}
-	if kindOf(loc.info) != typeDir {
-		ev.Summary = fmt.Sprintf("%s is a %s, not a folder, so it lists no entries%s", shown(r, rel), kindWord(loc.info), linkNote(fact))
-		return protocol.CallResult{Fact: fact, Evidence: ev}, nil
-	}
-	dir := loc.dir
-	if loc.name != "." {
-		sub, _, err := descend(loc.dir, loc.name)
-		if err != nil {
-			return protocol.CallResult{}, failf(protocol.CauseQueryError, "%s %v (%s)", shown(r, rel), problem(err), readRule)
-		}
-		defer sub.Close()
-		dir = sub
-	}
+	ev := protocol.Evidence{RequestExcerpt: d.requestExcerpt(opTree, r, rel, strings.Join(opts, ", "))}
 	depth := a.Depth
 	if depth == 0 {
 		depth = maxDepth
@@ -162,7 +137,55 @@ func (d *driver) tree(ctx context.Context, r *root, rel string, a callArgs) (pro
 	for _, e := range a.Exclude {
 		w.exclude[e] = true
 	}
-	if err := w.walk(dir, "", 1); err != nil {
+	var desc map[string]any
+	var word string
+	var walk func() error
+	if d.target != nil {
+		ce, err := d.locateContainer(ctx, r, rel)
+		if err != nil {
+			return protocol.CallResult{}, err
+		}
+		if ce.exists {
+			desc, word = ce.describe(), ce.word()
+		}
+		walk = func() error { return w.containerWalk(ctx, d, r, rel) }
+	} else {
+		loc, err := locate(r, rel)
+		if err != nil {
+			return protocol.CallResult{}, err
+		}
+		defer loc.close()
+		if loc.exists {
+			desc, word = describe(loc.dir, loc.name, loc.info), kindWord(loc.info)
+		}
+		walk = func() error {
+			dir := loc.dir
+			if loc.name != "." {
+				sub, _, err := descend(loc.dir, loc.name)
+				if err != nil {
+					return failf(protocol.CauseQueryError, "%s %v (%s)", shown(r, rel), problem(err), readRule)
+				}
+				defer sub.Close()
+				dir = sub
+			}
+			return w.walk(dir, "", 1)
+		}
+	}
+	if desc == nil {
+		ev.Summary = fmt.Sprintf("%s doesn't exist", shown(r, rel))
+		return protocol.CallResult{Fact: fact, Evidence: ev}, nil
+	}
+	fact["exists"] = true
+	for k, v := range desc {
+		if k == "type" || k == "mode" || k == "target" {
+			fact[k] = v
+		}
+	}
+	if desc["type"] != typeFolder {
+		ev.Summary = fmt.Sprintf("%s is a %s, not a folder, so it lists no entries%s", shown(r, rel), word, linkNote(fact))
+		return protocol.CallResult{Fact: fact, Evidence: ev}, nil
+	}
+	if err := walk(); err != nil {
 		return protocol.CallResult{}, err
 	}
 	if w.deep != "" && a.Depth == 0 {
@@ -238,7 +261,7 @@ func (w *walker) walk(dir *os.Root, prefix string, level int) error {
 		e := describe(dir, name, fi)
 		e["path"] = p
 		if !kept {
-			if e["type"] == typeDir && level < w.limit {
+			if e["type"] == typeFolder && level < w.limit {
 				if err := w.walkInto(dir, name, p, level); err != nil {
 					return err
 				}
@@ -257,7 +280,7 @@ func (w *walker) walk(dir *os.Root, prefix string, level int) error {
 			e["sha256"] = sum
 		}
 		w.entries = append(w.entries, e)
-		if e["type"] != typeDir {
+		if e["type"] != typeFolder {
 			continue
 		}
 		if level >= w.limit {
@@ -375,7 +398,7 @@ func kindWord(fi fs.FileInfo) string {
 		return "file"
 	case typeSymlink:
 		return "symbolic link"
-	case typeDir:
+	case typeFolder:
 		return "folder"
 	}
 	return "special file (such as a pipe or socket)"
@@ -393,40 +416,62 @@ func (d *driver) read(ctx context.Context, r *root, rel string, a callArgs) (pro
 	if format == "" {
 		format = formatText
 	}
-	loc, err := locate(r, rel)
-	if err != nil {
-		return protocol.CallResult{}, err
-	}
-	defer loc.close()
 	fact := base(r, rel)
 	fact["format"] = format
-	ev := protocol.Evidence{RequestExcerpt: requestExcerpt(opRead, r, rel, "as "+format)}
-	if !loc.exists {
-		ev.Summary = fmt.Sprintf("%s doesn't exist", shown(r, rel))
-		return protocol.CallResult{Fact: fact, Evidence: ev}, nil
-	}
-	fact["exists"] = true
-	for k, v := range describe(loc.dir, loc.name, loc.info) {
-		fact[k] = v
-	}
-	if kindOf(loc.info) != typeFile {
-		ev.Summary = fmt.Sprintf("%s is a %s, so the driver read no content%s", shown(r, rel), kindWord(loc.info), linkNote(fact))
-		return protocol.CallResult{Fact: fact, Evidence: ev}, nil
-	}
-	o, err := openFile(loc.dir, loc.name, loc.info)
-	if err != nil {
-		if errors.Is(err, errChanged) {
-			return protocol.CallResult{}, failf(protocol.CauseQueryError, "%s changed while the driver opened it; read it again, such as with eventually, once the program has finished writing it (%s)", shown(r, rel), readRule)
+	ev := protocol.Evidence{RequestExcerpt: d.requestExcerpt(opRead, r, rel, "as "+format)}
+	var c content
+	if d.target != nil {
+		ce, err := d.locateContainer(ctx, r, rel)
+		if err != nil {
+			return protocol.CallResult{}, err
 		}
-		return protocol.CallResult{}, failf(protocol.CauseQueryError, "cannot read %s: %v", shown(r, rel), pathProblem(err))
-	}
-	defer o.f.Close()
-	if n, ok := links(o.info); ok && n != 1 {
-		return protocol.CallResult{}, failf(protocol.CauseUnsupportedResult, "%s has %d hard links, so its content may be another file's, outside the root; the fs driver reads only files with one link; have the program write a file of its own there, not a hard link (%s)", shown(r, rel), n, readRule)
-	}
-	c, err := readAll(ctx, o.f, keepBytes)
-	if err != nil {
-		return protocol.CallResult{}, err
+		if !ce.exists {
+			ev.Summary = fmt.Sprintf("%s doesn't exist", shown(r, rel))
+			return protocol.CallResult{Fact: fact, Evidence: ev}, nil
+		}
+		fact["exists"] = true
+		for k, v := range ce.describe() {
+			fact[k] = v
+		}
+		if ce.kind() != typeFile {
+			ev.Summary = fmt.Sprintf("%s is a %s, so the driver read no content%s", shown(r, rel), ce.word(), linkNote(fact))
+			return protocol.CallResult{Fact: fact, Evidence: ev}, nil
+		}
+		if c, err = d.containerContent(ctx, r, rel, ce); err != nil {
+			return protocol.CallResult{}, err
+		}
+	} else {
+		loc, err := locate(r, rel)
+		if err != nil {
+			return protocol.CallResult{}, err
+		}
+		defer loc.close()
+		if !loc.exists {
+			ev.Summary = fmt.Sprintf("%s doesn't exist", shown(r, rel))
+			return protocol.CallResult{Fact: fact, Evidence: ev}, nil
+		}
+		fact["exists"] = true
+		for k, v := range describe(loc.dir, loc.name, loc.info) {
+			fact[k] = v
+		}
+		if kindOf(loc.info) != typeFile {
+			ev.Summary = fmt.Sprintf("%s is a %s, so the driver read no content%s", shown(r, rel), kindWord(loc.info), linkNote(fact))
+			return protocol.CallResult{Fact: fact, Evidence: ev}, nil
+		}
+		o, err := openFile(loc.dir, loc.name, loc.info)
+		if err != nil {
+			if errors.Is(err, errChanged) {
+				return protocol.CallResult{}, failf(protocol.CauseQueryError, "%s changed while the driver opened it; read it again, such as with eventually, once the program has finished writing it (%s)", shown(r, rel), readRule)
+			}
+			return protocol.CallResult{}, failf(protocol.CauseQueryError, "cannot read %s: %v", shown(r, rel), pathProblem(err))
+		}
+		defer o.f.Close()
+		if n, ok := links(o.info); ok && n != 1 {
+			return protocol.CallResult{}, failf(protocol.CauseUnsupportedResult, "%s has %d hard links, so its content may be another file's, outside the root; the fs driver reads only files with one link; have the program write a file of its own there, not a hard link (%s)", shown(r, rel), n, readRule)
+		}
+		if c, err = readAll(ctx, o.f, keepBytes); err != nil {
+			return protocol.CallResult{}, err
+		}
 	}
 	fact["size"] = c.total
 	fact["sha256"] = c.sum

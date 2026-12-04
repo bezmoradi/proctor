@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol"
@@ -20,9 +19,13 @@ type repository struct {
 	protectedPaths []string
 }
 
+var errInstanceDir = errors.New("program holds " + instanceDirRef + ", which Proctor fills in only when it runs the command")
+
 func (r *repository) resolve(c *command) (string, error) {
 	var p string
 	switch {
+	case strings.HasPrefix(c.Program, instanceDirRef):
+		return "", errInstanceDir
 	case filepath.IsAbs(c.Program):
 		p = c.Program
 	case strings.Contains(c.Program, "/"):
@@ -167,27 +170,8 @@ func (r *repository) checkArgFiles(c *command, args []string) error {
 	if err != nil {
 		return err
 	}
-	from := "the repository root"
-	if c.Dir != "" {
-		from = c.Dir + "/"
-	}
-	for i, a := range args {
-		if a == "" || strings.ContainsRune(a, 0) || c.FileArgs != nil && !slices.Contains(*c.FileArgs, i+1) {
-			continue
-		}
-		p := a
-		if strings.HasPrefix(a, "-") {
-			_, value, isOption := strings.Cut(a, "=")
-			if !isOption || value == "" {
-				continue
-			}
-			p = value
-		}
-		hint := ""
-		if c.FileArgs == nil {
-			hint = fmt.Sprintf(", or, if the program doesn't read argument %d as a path from %s, list in the command's file_args the positions of the arguments that do (file_args: [] when none does)", i+1, from)
-		}
-		if err := r.checkFile(wd, p, fmt.Sprintf("argument %d (%s)", i+1, a), hint); err != nil {
+	for _, f := range argFiles(c, args, "the repository root") {
+		if err := r.checkFile(wd, f.path, f.what, f.hint); err != nil {
 			return err
 		}
 	}

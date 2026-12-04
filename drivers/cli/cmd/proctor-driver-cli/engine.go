@@ -1,0 +1,321 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"syscall"
+	"time"
+)
+
+const (
+	apiVersion     = "1.44"
+	apiPrefix      = "/v" + apiVersion
+	apiHost        = "docker"
+	apiDial        = 5 * time.Second
+	apiTimeout     = 10 * time.Second
+	apiMaxResponse = 8 << 20
+	scriptLimit    = 1 << 20
+)
+
+var errNoContainer = errors.New("no such container")
+
+type engine struct {
+	socket string
+	hc     *http.Client
+}
+
+func newEngine(socket string) *engine {
+	dialer := &net.Dialer{Timeout: apiDial}
+	transport := &http.Transport{
+		Proxy: nil,
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return dialer.DialContext(ctx, "unix", socket)
+		},
+		MaxIdleConns:           4,
+		IdleConnTimeout:        30 * time.Second,
+		ResponseHeaderTimeout:  apiTimeout,
+		MaxResponseHeaderBytes: 64 << 10,
+		DisableCompression:     true,
+	}
+	return &engine{socket: socket, hc: &http.Client{
+		Transport:     transport,
+		Timeout:       apiTimeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}
+}
+
+func (e *engine) call(ctx context.Context, method, p string, body, out any) error {
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		rd = bytes.NewReader(b)
+	}
+	u := &url.URL{Scheme: "http", Host: apiHost, Path: apiPrefix + p}
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), rd)
+	if err != nil {
+		return err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := e.hc.Do(req)
+	if err != nil {
+		return e.transportError(err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, apiMaxResponse+1))
+	switch {
+	case err != nil:
+		return e.transportError(err)
+	case len(data) > apiMaxResponse:
+		return fmt.Errorf("%s %s answered more than %d bytes", method, p, apiMaxResponse)
+	case resp.StatusCode == http.StatusNotFound:
+		return fmt.Errorf("%w: %s", errNoContainer, dockerMessage(data))
+	case resp.StatusCode < 200 || resp.StatusCode > 299:
+		return fmt.Errorf("Docker answered %d: %s", resp.StatusCode, dockerMessage(data))
+	case out == nil:
+		return nil
+	}
+	if err := json.Unmarshal(data, out); err != nil {
+		return fmt.Errorf("%s %s: the answer isn't what Docker's API %s sends: %v", method, p, apiVersion, err)
+	}
+	return nil
+}
+
+func (e *engine) transportError(err error) error {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+		return errors.New("Docker didn't answer in time")
+	case errors.Is(err, syscall.EACCES), errors.Is(err, syscall.EPERM):
+		return fmt.Errorf("this user can't open the binding's container.socket %s; on Linux add it to the docker group", e.socket)
+	case errors.Is(err, syscall.ENOENT):
+		return fmt.Errorf("the binding's container.socket %s doesn't exist; is Docker running?", e.socket)
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return fmt.Errorf("the binding's container.socket %s refused the connection; is Docker running?", e.socket)
+	case errors.Is(err, syscall.ENOTSOCK):
+		return fmt.Errorf("the binding's container.socket %s isn't a Unix socket", e.socket)
+	}
+	return fmt.Errorf("reaching Docker through %s failed: %v", e.socket, err)
+}
+
+func dockerMessage(body []byte) string {
+	var m struct {
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal(body, &m); err != nil || m.Message == "" {
+		return "(no message)"
+	}
+	s := strings.Join(strings.Fields(m.Message), " ")
+	if len(s) > 512 {
+		s = strings.ToValidUTF8(s[:512], "") + "..."
+	}
+	return s
+}
+
+type mount struct {
+	Type        string `json:"Type"`
+	Source      string `json:"Source"`
+	Destination string `json:"Destination"`
+	RW          bool   `json:"RW"`
+}
+
+type inspected struct {
+	ID    string `json:"Id"`
+	Name  string `json:"Name"`
+	Image string `json:"Image"`
+	State struct {
+		Running bool   `json:"Running"`
+		Status  string `json:"Status"`
+	} `json:"State"`
+	Config struct {
+		User       string `json:"User"`
+		WorkingDir string `json:"WorkingDir"`
+		Image      string `json:"Image"`
+	} `json:"Config"`
+	HostConfig struct {
+		Privileged     bool     `json:"Privileged"`
+		PidMode        string   `json:"PidMode"`
+		IpcMode        string   `json:"IpcMode"`
+		NetworkMode    string   `json:"NetworkMode"`
+		UTSMode        string   `json:"UTSMode"`
+		UsernsMode     string   `json:"UsernsMode"`
+		CapAdd         []string `json:"CapAdd"`
+		CapDrop        []string `json:"CapDrop"`
+		SecurityOpt    []string `json:"SecurityOpt"`
+		ReadonlyRootfs bool     `json:"ReadonlyRootfs"`
+		Devices        []struct {
+			PathOnHost string `json:"PathOnHost"`
+		} `json:"Devices"`
+	} `json:"HostConfig"`
+	Mounts []mount `json:"Mounts"`
+}
+
+func (e *engine) inspect(ctx context.Context, name string) (inspected, error) {
+	var out inspected
+	err := e.call(ctx, http.MethodGet, "/containers/"+url.PathEscape(name)+"/json", nil, &out)
+	return out, err
+}
+
+type execConfig struct {
+	AttachStdin  bool     `json:"AttachStdin"`
+	AttachStdout bool     `json:"AttachStdout"`
+	AttachStderr bool     `json:"AttachStderr"`
+	Tty          bool     `json:"Tty"`
+	Env          []string `json:"Env"`
+	Cmd          []string `json:"Cmd"`
+	WorkingDir   string   `json:"WorkingDir,omitempty"`
+}
+
+func (e *engine) create(ctx context.Context, container string, cmd, env []string, dir string) (string, error) {
+	if env == nil {
+		env = []string{}
+	}
+	var out struct {
+		ID string `json:"Id"`
+	}
+	cfg := execConfig{AttachStdin: true, AttachStdout: true, AttachStderr: true, Env: env, Cmd: cmd, WorkingDir: dir}
+	if err := e.call(ctx, http.MethodPost, "/containers/"+url.PathEscape(container)+"/exec", cfg, &out); err != nil {
+		return "", err
+	}
+	if out.ID == "" {
+		return "", errors.New("Docker gave the exec no ID")
+	}
+	return out.ID, nil
+}
+
+type execState struct {
+	Running  bool `json:"Running"`
+	ExitCode *int `json:"ExitCode"`
+}
+
+func (e *engine) state(ctx context.Context, id string) (execState, error) {
+	var out execState
+	err := e.call(ctx, http.MethodGet, "/exec/"+url.PathEscape(id)+"/json", nil, &out)
+	return out, err
+}
+
+type attached struct {
+	conn net.Conn
+	rd   *bufio.Reader
+}
+
+func (e *engine) attach(ctx context.Context, id string) (*attached, error) {
+	dialer := &net.Dialer{Timeout: apiDial}
+	conn, err := dialer.DialContext(ctx, "unix", e.socket)
+	if err != nil {
+		return nil, e.transportError(err)
+	}
+	body := `{"Detach":false,"Tty":false}`
+	req := fmt.Sprintf("POST %s/exec/%s/start HTTP/1.1\r\nHost: %s\r\nContent-Type: application/json\r\nConnection: Upgrade\r\nUpgrade: tcp\r\nContent-Length: %d\r\n\r\n%s", apiPrefix, url.PathEscape(id), apiHost, len(body), body)
+	_ = conn.SetDeadline(time.Now().Add(apiTimeout))
+	if _, err := io.WriteString(conn, req); err != nil {
+		_ = conn.Close()
+		return nil, e.transportError(err)
+	}
+	rd := bufio.NewReader(conn)
+	resp, err := http.ReadResponse(rd, nil)
+	if err != nil {
+		_ = conn.Close()
+		return nil, e.transportError(err)
+	}
+	if resp.StatusCode != http.StatusSwitchingProtocols && resp.StatusCode != http.StatusOK {
+		data, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		_ = conn.Close()
+		return nil, fmt.Errorf("Docker answered %d: %s", resp.StatusCode, dockerMessage(data))
+	}
+	_ = conn.SetDeadline(time.Time{})
+	return &attached{conn: conn, rd: rd}, nil
+}
+
+func (a *attached) demux(stdout, stderr io.Writer) error {
+	var head [8]byte
+	for {
+		if _, err := io.ReadFull(a.rd, head[:]); err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return err
+		}
+		n := int64(binary.BigEndian.Uint32(head[4:]))
+		w := io.Discard
+		switch head[0] {
+		case 1:
+			w = stdout
+		case 2:
+			w = stderr
+		}
+		if _, err := io.CopyN(w, a.rd, n); err != nil {
+			return err
+		}
+	}
+}
+
+func (a *attached) CloseWrite() error {
+	if uc, ok := a.conn.(*net.UnixConn); ok {
+		return uc.CloseWrite()
+	}
+	return a.conn.Close()
+}
+
+type limited struct {
+	buf bytes.Buffer
+}
+
+func (l *limited) Write(b []byte) (int, error) {
+	if room := scriptLimit - l.buf.Len(); room > 0 {
+		l.buf.Write(b[:min(len(b), room)])
+	}
+	return len(b), nil
+}
+
+func (e *engine) script(ctx context.Context, container string, cmd []string, stdin string) ([]byte, []byte, int, error) {
+	id, err := e.create(ctx, container, cmd, nil, "")
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	a, err := e.attach(ctx, id)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	defer func() { _ = a.conn.Close() }()
+	stop := context.AfterFunc(ctx, func() { _ = a.conn.Close() })
+	defer stop()
+	go func() {
+		_, _ = io.WriteString(a.conn, stdin)
+		_ = a.CloseWrite()
+	}()
+	var out, errOut limited
+	if err := a.demux(&out, &errOut); err != nil && ctx.Err() == nil {
+		return nil, nil, 0, err
+	}
+	if ctx.Err() != nil {
+		return nil, nil, 0, errors.New("Docker didn't answer in time")
+	}
+	for {
+		st, err := e.state(ctx, id)
+		if err != nil {
+			return nil, nil, 0, err
+		}
+		if !st.Running && st.ExitCode != nil {
+			return out.buf.Bytes(), errOut.buf.Bytes(), *st.ExitCode, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, nil, 0, errors.New("Docker didn't answer in time")
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+}

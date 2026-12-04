@@ -89,3 +89,7 @@ func exitSignal(ps *os.ProcessState) string {
 	}
 	return strconv.Itoa(int(sig))
 }
+
+func ignoreStops() {
+	signal.Ignore(syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP, syscall.SIGQUIT, syscall.SIGPIPE)
+}

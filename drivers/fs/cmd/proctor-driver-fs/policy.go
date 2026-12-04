@@ -83,24 +83,29 @@ func parsePolicy(raw any) (map[string]*root, error) {
 	return out, nil
 }
 
-func parseConnection(raw any, roots map[string]*root) (*location, error) {
+func parseConnection(raw any, roots map[string]*root) (*location, *containerTarget, error) {
 	var msgs []string
 	bad := func(format string, args ...any) {
 		msgs = append(msgs, "connection: "+fmt.Sprintf(format, args...))
 	}
 	var conn struct {
 		Roots      map[string]string `json:"roots"`
+		Container  map[string]any    `json:"container"`
 		Repository *struct {
 			Root string `json:"root"`
 		} `json:"repository"`
 	}
 	if err := protocol.Decode(raw, &conn); err != nil {
-		bad("%v; the fs binding has only roots: { <name>: <absolute path> }", err)
-		return nil, ruleError(msgs, bindingRule)
+		bad("%v; the fs binding has only roots: { <name>: <absolute path> } and container: { name, socket }", err)
+		return nil, nil, ruleError(msgs, bindingRule)
 	}
 	if conn.Repository == nil || !clean(conn.Repository.Root) {
 		bad("repository.root is set by Proctor, as the clean absolute path of the repository; this command gave none")
-		return nil, ruleError(msgs, bindingRule)
+		return nil, nil, ruleError(msgs, bindingRule)
+	}
+	var target *containerTarget
+	if conn.Container != nil {
+		target = parseContainer(conn.Container, bad)
 	}
 	repo := &location{given: conn.Repository.Root}
 	if real, err := filepath.EvalSymlinks(repo.given); err == nil {
@@ -121,6 +126,11 @@ func parseConnection(raw any, roots map[string]*root) (*location, error) {
 			bad("roots.%s names a root the policy doesn't (it names %s); remove it, or add it to the fs driver's policy in proctor.yaml", name, strings.Join(sortedKeys(roots), ", "))
 		case !clean(p):
 			bad("roots.%s %q must be a clean absolute path, with no .., . or repeated separator", name, p)
+		case target != nil:
+			if p == "/" {
+				bad("roots.%s is the container's /; give the folder whose files the steps read, such as the application's home", name)
+			}
+			r.given = p
 		default:
 			r.given = p
 			if _, _, err := r.locate(repo); err != nil {
@@ -129,9 +139,9 @@ func parseConnection(raw any, roots map[string]*root) (*location, error) {
 		}
 	}
 	if len(msgs) > 0 {
-		return nil, ruleError(msgs, bindingRule)
+		return nil, nil, ruleError(msgs, bindingRule)
 	}
-	return repo, nil
+	return repo, target, nil
 }
 
 func (r *root) settle(repo *location) error {

@@ -55,6 +55,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `cli.args_line_breaks` | A cli step's argument or `env` value can hold a tab, a line feed or a carriage return, which the request excerpt shows escaped; NUL and other control characters are still refused (CLI-03) | Yes: a cli step's argument that holds one |
 | `cli.binding_values` | The cli binding's `values`, the plain value of a variable a command lists in `env`, which the report shows (CLI-02) | No: a binding key |
 | `cli.command_timeout_deadline` | A cli step without its own `timeout` waits for its command's policy `timeout` instead of `--call-timeout` | Yes: a step without `timeout` that runs a command with `timeout` |
+| `cli.container` | The cli binding's `container`, `{ name, socket }`: every command runs in a running container through Docker's API, its program checked there, signals and the deadline delivered to its process group inside the container, and a keeper that stops what is left when the driver ends; with `proof sandbox` proven from what Docker reports, it stands in for `wrapper` in authoritative mode (MODE-06) ([Commands in a container](drivers/programs.md#commands-in-a-container)) | No: a binding key |
 | `cli.dir_outside_repository` | A cli command's `dir` outside the repository: `${instance.dir}`, a folder below it, or an absolute path | Yes: a command's `dir` that starts with `/` or `${instance.dir}` |
 | `cli.env_binding` | A cli command's `env`, each variable's value from the binding's `<NAME>_env` (CLI-02) | Yes: a command's `env` |
 | `cli.file_args` | A cli command's `file_args`, the positions of the arguments CLI-04 checks as repository files | Yes: a command's `file_args` |
@@ -68,7 +69,9 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `cli.overflow` | Output past 1 MiB a stream is cut, with `overflow` and `overflow_reason` in the fact | Partly: a claim or save on a cli step's `$.overflow` or `$.overflow_reason` |
 | `cli.process_group` | Each command runs in its own process group, stopped at its deadline and when it exits | No |
 | `cli.processes` | A cli command's `start: true`, and `cli.start`, `cli.output`, `cli.signal` and `cli.stdin`: a step starts a process, reads its output while it runs, signals it, writes to its stdin and sees it exit; the process group is stopped when the scenario ends (CLI-07), and the proof `processes` | Yes: a command's `start`, a step's `do` |
+| `cli.program_instance_dir` | A cli command's `program` can start with `${instance.dir}`, a program in the instance's folder ([CLI checks](drivers/programs.md#cli-checks)) | Yes: a command's `program` that starts with `${instance.dir}` |
 | `cli.repository` | Proctor gives the cli driver the repository, the mutant's copy under `mutate` | No |
+| `cli.start_close_stdin` | `cli.start` takes `close_stdin: true`, which closes the program's stdin once `stdin` is written ([Processes](drivers/programs.md#processes)) | Yes: `close_stdin` in a `cli.start` step |
 | `cli.step_env` | A cli command's `step_env`, the variables a step may set with `with.env`, and a cli step's `env` (CLI-01, CLI-03) | Yes: a command's `step_env`, a cli step's `env` |
 | `cli.unused_entries` | Every declared command must be used by a step (CLI-01) | No |
 | `cli.validate_programs` | `validate` refuses a cli program under the protected root that isn't in the repository, one under a protected folder that isn't an executable regular file (CLI-01), and an `observe` program in the unprotected tree (CLI-04) | No |
@@ -173,6 +176,8 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `fixtures` | `fixtures.steps` in `proctor.yaml`, run once per environment instance before the first scenario, whose saves every scenario and invariant of the instance uses as `${fixture.<name>}`, and a minted identity a fixture saves the credential of; the report's `fixtures` and the NOT_RUN reason `fixture_failed` (FIX-09, [Fixtures](../guides/specifications.md#fixtures)) | Yes: `fixtures` |
 | `fixtures.refresh` | `fixtures.refresh`: a fixture step that saved a JWT credential runs again between scenarios when the credential nears its `exp`, and the NOT_RUN reason `fixture_refresh_failed` (FIX-10) | Yes: `fixtures.refresh` |
 | `fs` | The fs driver, read-only file checks inside named roots, never following a link ([File checks](drivers/programs.md#file-checks)) | Yes: `official: fs` |
+| `fs.container` | The fs binding's `container`, `{ name, socket }`: the roots are folders in a running container, read through Docker's archive API without a mount ([Files in a container](drivers/programs.md#files-in-a-container)) | No: a binding key |
+| `fs.folder_type` | The fs driver reports a folder's `type` as `folder`, not `dir`; `type` is `file`, `folder`, `symlink` or `other` ([File checks](drivers/programs.md#file-checks)) | No |
 | `fs.tree_after` | `fs.tree` takes `after`, a path, and lists only the entries that sort after it, and its fact gives `last_path` to save as the mark ([File checks](drivers/programs.md#file-checks)) | Yes: `after` in an `fs.tree` step |
 | `grpc` | The grpc driver: `grpc.call` calls unary and streaming methods of a gRPC API that `.proto` files inside `proctor/` define, with the policy declaring what each method reads or changes ([grpc](drivers/apis.md#grpc)) | Yes: `official: grpc` |
 | `grpc.health` | The grpc policy's `health`, which waits for `grpc.health.v1.Health/Check` to answer `SERVING` | Yes: `health` |
@@ -206,7 +211,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `http08.full_path` | HTTP-08's message for a header path with capital letters gives the whole path to write instead, such as `$.headers.location[0]` for `$.headers.Location[0]` | No |
 | `identities.minted` | An identity with `minted: true`, whose bearer credential is the value a step of the scenario or table row saves with `secret: true` and `credential_for` (AUTH-08), and the report's `action.credential_from` | Yes: `minted`, `credential_for` |
 | `init` | The `proctor init` command | No: a command |
-| `instance.dir` | `${instance.dir}` in steps, expectations, invariants and a cli command's `dir`, `args` and `fixed_env`, and the folder Proctor makes for it in a run that starts no instance | Yes: the reference in any of those |
+| `instance.dir` | `${instance.dir}` in steps, expectations, invariants and a cli command's `program`, `dir`, `args` and `fixed_env`, and the folder Proctor makes for it in a run that starts no instance | Yes: the reference in any of those |
 | `instance.values` | `${instance.index}` and `${instance.name}` | Yes: either reference |
 | `int02.table_ids` | Validation refuses a table id that isn't a letter or digit followed by up to 127 letters, digits, `.`, `_` or `-` (INT-02) | No |
 | `int03.configuration_error` | A run stopped by an invalid configuration reports every scenario NOT_RUN `configuration_error` | No |

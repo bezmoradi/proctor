@@ -681,7 +681,7 @@ scenarios:
             $.stdout_json.report.findings: 6
 
   - id: VAL-020
-    name: validation refuses a reference in a driver policy other than the instance's index and name, and its folder in a cli command's dir, args and fixed_env, and an unclosed one, and accepts those three and an escaped one (ENV-01)
+    name: validation refuses a reference in a driver policy other than the instance's index and name, and its folder in a cli command's program, dir, args and fixed_env, its folder anywhere but at the start of a program, and an unclosed one, and accepts those three, the folder at a program's start and an escaped one (ENV-01)
     steps:
       - id: validate
         do: cli.run
@@ -691,7 +691,7 @@ scenarios:
             $.exit_code: 3
             $.stdout_json.result: "invalid"
           matches:
-            $.stdout_json.errors[0]: "proctor\\.yaml: driver cli: policy commands\\.folder\\.program: \\$\\{instance\\.dir\\} works in the cli driver's policy only in a command's dir, args and fixed_env.* \\(ENV-01\\)"
+            $.stdout_json.errors[0]: "proctor\\.yaml: driver cli: policy commands\\.folder\\.program: a command's program and dir can hold \\$\\{instance\\.dir\\} only at their start.* \\(ENV-01\\)"
             $.stdout_json.errors[1]: "proctor\\.yaml: driver cli: policy commands\\.open\\.args\\[1\\]: unclosed \\$\\{ in .* \\(ENV-01\\)"
             $.stdout_json.errors[2]: "proctor\\.yaml: driver cli: policy commands\\.token\\.args\\[1\\]: \\$\\{secret\\.token\\} can't be used in a driver policy, which is fixed in proctor\\.yaml.* \\(ENV-01\\)"
           length:

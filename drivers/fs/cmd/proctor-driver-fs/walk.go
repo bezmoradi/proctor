@@ -152,15 +152,14 @@ func kindOf(fi fs.FileInfo) string {
 	case m&fs.ModeSymlink != 0:
 		return typeSymlink
 	case m.IsDir():
-		return typeDir
+		return typeFolder
 	case m.IsRegular():
 		return typeFile
 	}
 	return typeOther
 }
 
-func modeText(fi fs.FileInfo) string {
-	m := fi.Mode()
+func modeText(m fs.FileMode) string {
 	bits := uint32(m.Perm())
 	if m&fs.ModeSetuid != 0 {
 		bits |= 0o4000
@@ -179,12 +178,12 @@ func describe(dir *os.Root, name string, fi fs.FileInfo) map[string]any {
 	switch kindOf(fi) {
 	case typeFile:
 		out["size"] = fi.Size()
-		out["mode"] = modeText(fi)
+		out["mode"] = modeText(fi.Mode())
 		if n, ok := links(fi); ok {
 			out["links"] = n
 		}
-	case typeDir:
-		out["mode"] = modeText(fi)
+	case typeFolder:
+		out["mode"] = modeText(fi.Mode())
 	case typeSymlink:
 		if t, err := dir.Readlink(name); err == nil {
 			out["target"] = t
@@ -217,7 +216,7 @@ type content struct {
 	sum   string
 }
 
-func readAll(ctx context.Context, f *os.File, keep int) (content, error) {
+func readAll(ctx context.Context, f io.Reader, keep int) (content, error) {
 	h := sha256.New()
 	buf := make([]byte, 64<<10)
 	var c content

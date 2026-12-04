@@ -1,0 +1,532 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/bezmoradi/proctor/protocol"
+)
+
+const (
+	containerShell = "/bin/sh"
+	checkTimeout   = 30 * time.Second
+)
+
+var containerNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$`)
+
+const checkScript = `real() {
+  if r=$(readlink -f "$1" 2>/dev/null) && [ -n "$r" ]; then printf '%s' "$r"; return; fi
+  case $1 in */*) d=${1%/*}; [ -n "$d" ] || d=/ ;; *) d=. ;; esac
+  if q=$(cd -P "$d" 2>/dev/null && pwd -P); then printf '%s/%s' "${q%/}" "${1##*/}"; else printf '%s' "$1"; fi
+}
+prog() {
+  if [ -n "$1" ] && ! cd "$1" 2>/dev/null; then printf 'nodir\000\000\000'; return 1; fi
+  p=$2
+  case $p in
+  /*) ;;
+  *) p=$(command -v "$p" 2>/dev/null) || p=
+     case $p in /*) ;; *) printf 'notfound\000\000\000'; return 1 ;; esac ;;
+  esac
+  if [ ! -e "$p" ]; then s=missing; elif [ ! -f "$p" ]; then s=notfile; elif [ ! -x "$p" ]; then s=notexec; else s=ok; fi
+  printf '%s\000%s\000' "$s" "$p"; real "$p"; printf '\000'
+  [ "$s" = ok ]
+}
+mode=$1; shift
+case $mode in
+programs)
+  while [ $# -gt 1 ]; do (prog "$1" "$2"); shift 2; done ;;
+command)
+  prog "$1" "$2" || exit 0
+  shift 2
+  for f in "$@"; do
+    if [ -f "$f" ]; then printf 'file\000'; real "$f"; printf '\000'; else printf 'none\000\000'; fi
+  done ;;
+esac
+`
+
+const launchScript = `printf '%s\n' "$$"; exec "$@"`
+
+const killScript = `kill -"$1" -"$2" 2>/dev/null || kill -"$1" "$2" 2>/dev/null; exit 0`
+
+type containerTarget struct {
+	name   string
+	socket string
+	api    *engine
+
+	mu     sync.Mutex
+	info   inspected
+	keeper *containerKeeper
+}
+
+func (t *containerTarget) id() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.info.ID
+}
+
+func (t *containerTarget) describe() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.info.ID == "" {
+		return "container " + t.name
+	}
+	return fmt.Sprintf("container %s (%s)", t.name, shortID(t.info.ID))
+}
+
+func shortID(id string) string {
+	if len(id) > 12 {
+		return id[:12]
+	}
+	return id
+}
+
+func parseContainer(raw map[string]any, bad func(string, ...any)) *containerTarget {
+	t := &containerTarget{}
+	for _, k := range sortedKeys(raw) {
+		if k != "name" && k != "socket" {
+			bad("container: unknown key %q; it has name, the container's name or ID, and socket, Docker's Unix socket", k)
+		}
+	}
+	name, _ := raw["name"].(string)
+	socket, _ := raw["socket"].(string)
+	switch {
+	case name == "":
+		bad("container.name is required: the name or ID of the running container the commands run in, such as the one the environment's up script started")
+	case !containerNameRE.MatchString(name):
+		bad("container.name %q isn't a container name or ID", name)
+	}
+	switch {
+	case socket == "":
+		bad("container.socket is required: the path of Docker's Unix socket, such as /var/run/docker.sock; the driver doesn't read DOCKER_HOST or a Docker context")
+	case !filepath.IsAbs(socket) || filepath.Clean(socket) != socket || hasControl(socket):
+		bad("container.socket %q must be a clean absolute path", socket)
+	}
+	t.name, t.socket = name, socket
+	return t
+}
+
+func (d *driver) checkContainerCommands() []string {
+	var msgs []string
+	for _, name := range sortedKeys(d.commands) {
+		c := d.commands[name]
+		at := "policy: commands." + name
+		switch p := c.Program; {
+		case strings.HasPrefix(p, "/"), strings.HasPrefix(p, instanceDirRef), !strings.Contains(p, "/"):
+		default:
+			msgs = append(msgs, fmt.Sprintf("%s: program %s is a path from the repository root, but the binding runs the commands in %s, so program names a file in the container: give its absolute path there, or a name the container's PATH finds (%s)", at, p, d.target.describe(), connectionRule))
+		}
+		if c.Dir != "" && !strings.HasPrefix(c.Dir, "/") && !strings.HasPrefix(c.Dir, instanceDirRef) {
+			msgs = append(msgs, fmt.Sprintf("%s: dir %s is a folder in the repository, but the binding runs the commands in %s, so dir names a folder in the container: give its absolute path there, or leave dir out for the container's working folder (%s)", at, c.Dir, d.target.describe(), connectionRule))
+		}
+		if c.Network == networkNone {
+			msgs = append(msgs, fmt.Sprintf("%s: network: none is enforced only for a command the driver runs on this machine; the binding runs the commands in %s, which has its own network: start that container without network, or run the command on this machine (%s)", at, d.target.describe(), networkRule))
+		}
+	}
+	return msgs
+}
+
+func (t *containerTarget) settle(ctx context.Context) (string, bool) {
+	info, err := t.api.inspect(ctx, t.name)
+	switch {
+	case errors.Is(err, errNoContainer):
+		return fmt.Sprintf("container %s isn't there; start it before the run, as the environment's up script does, and give its name in the binding's container.name (%s)", t.name, connectionRule), false
+	case err != nil:
+		return fmt.Sprintf("container %s: %v (%s)", t.name, err, connectionRule), false
+	case !info.State.Running:
+		return fmt.Sprintf("container %s is %s, not running; the commands run in it with docker exec, so start it before the run (%s)", t.name, info.State.Status, connectionRule), false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.info.ID != "" && t.info.ID != info.ID {
+		return fmt.Sprintf("container %s is now %s, not %s, the container the driver became ready with; keep the container in place while Proctor runs (%s)", t.name, shortID(info.ID), shortID(t.info.ID), connectionRule), true
+	}
+	t.info = info
+	return "", false
+}
+
+func (t *containerTarget) current(ctx context.Context) error {
+	id := t.id()
+	if id == "" {
+		return protocol.Errorf(protocol.CauseNotConfigured, "%s isn't ready", t.describe())
+	}
+	info, err := t.api.inspect(ctx, id)
+	switch {
+	case errors.Is(err, errNoContainer):
+		return protocol.Errorf(protocol.CauseUnreachable, "%s, which the driver became ready with, is gone; keep the container in place while Proctor runs (%s)", t.describe(), connectionRule)
+	case err != nil:
+		return protocol.Errorf(protocol.CauseUnreachable, "%s: %v", t.describe(), err)
+	case !info.State.Running:
+		return protocol.Errorf(protocol.CauseUnreachable, "%s is %s, not running (%s)", t.describe(), info.State.Status, connectionRule)
+	}
+	return nil
+}
+
+type checked struct {
+	status string
+	path   string
+	real   string
+	files  []string
+}
+
+func splitNUL(b []byte) []string {
+	parts := strings.Split(string(b), "\x00")
+	if len(parts) > 0 && parts[len(parts)-1] == "" {
+		parts = parts[:len(parts)-1]
+	}
+	return parts
+}
+
+func (t *containerTarget) checkPrograms(ctx context.Context, cs []*command) ([]checked, error) {
+	args := []string{containerShell, "-c", checkScript, "proctor-check", "programs"}
+	for _, c := range cs {
+		args = append(args, c.Dir, c.Program)
+	}
+	out, errOut, code, err := t.api.script(ctx, t.id(), args, "")
+	if err != nil {
+		return nil, err
+	}
+	parts := splitNUL(out)
+	if code != 0 || len(parts) != 3*len(cs) {
+		return nil, shellProblem(code, errOut)
+	}
+	res := make([]checked, len(cs))
+	for i := range cs {
+		res[i] = checked{status: parts[3*i], path: parts[3*i+1], real: parts[3*i+2]}
+	}
+	return res, nil
+}
+
+func (t *containerTarget) checkCommand(ctx context.Context, c *command, files []string) (checked, error) {
+	args := append([]string{containerShell, "-c", checkScript, "proctor-check", "command", c.Dir, c.Program}, files...)
+	out, errOut, code, err := t.api.script(ctx, t.id(), args, "")
+	if err != nil {
+		return checked{}, err
+	}
+	parts := splitNUL(out)
+	if code != 0 || len(parts) < 3 {
+		return checked{}, shellProblem(code, errOut)
+	}
+	res := checked{status: parts[0], path: parts[1], real: parts[2]}
+	if res.status != "ok" {
+		return res, nil
+	}
+	if len(parts) != 3+2*len(files) {
+		return checked{}, shellProblem(code, errOut)
+	}
+	for i := range files {
+		real := ""
+		if parts[3+2*i] == "file" {
+			real = parts[4+2*i]
+		}
+		res.files = append(res.files, real)
+	}
+	return res, nil
+}
+
+func shellProblem(code int, errOut []byte) error {
+	msg := strings.Join(strings.Fields(string(bytes.ToValidUTF8(errOut, []byte("?")))), " ")
+	if len(msg) > 300 {
+		msg = msg[:300] + "..."
+	}
+	if msg == "" {
+		msg = "no message"
+	}
+	return fmt.Errorf("the driver's check in the container exited %d (%s); the driver needs %s in the container, a POSIX shell, to check a program and to start, signal and stop a command", code, msg, containerShell)
+}
+
+func (r checked) problem(c *command, where string) error {
+	switch r.status {
+	case "ok":
+		return nil
+	case "nodir":
+		return fmt.Errorf("dir %s isn't a folder in %s (%s)", c.Dir, where, policyRule)
+	case "notfound":
+		return fmt.Errorf("program %s isn't on the PATH of %s; install it in the container's image, or give program as its absolute path in the container (%s)", c.Program, where, policyRule)
+	case "missing":
+		return fmt.Errorf("program %s (%s) isn't in %s; give program the path of a file there (%s)", c.Program, r.path, where, policyRule)
+	case "notfile":
+		return fmt.Errorf("program %s (%s) isn't a regular file in %s; point program at the program file itself (%s)", c.Program, r.path, where, policyRule)
+	case "notexec":
+		return fmt.Errorf("program %s (%s) isn't executable in %s; the driver runs it directly, without a shell, so set its executable bit (chmod +x, with a #! line for a script) (%s)", c.Program, r.path, where, policyRule)
+	}
+	return fmt.Errorf("program %s: the driver's check in %s answered %q", c.Program, where, r.status)
+}
+
+func (t *containerTarget) repositoryMount(p string) (mount, string, bool) {
+	t.mu.Lock()
+	mounts := t.info.Mounts
+	t.mu.Unlock()
+	best := -1
+	for i, m := range mounts {
+		d := path.Clean(m.Destination)
+		if p != d && !strings.HasPrefix(p, strings.TrimSuffix(d, "/")+"/") {
+			continue
+		}
+		if best < 0 || len(d) > len(path.Clean(mounts[best].Destination)) {
+			best = i
+		}
+	}
+	if best < 0 || mounts[best].Type != "bind" || !filepath.IsAbs(mounts[best].Source) {
+		return mount{}, "", false
+	}
+	m := mounts[best]
+	rest := strings.TrimPrefix(p, path.Clean(m.Destination))
+	return m, filepath.Join(m.Source, filepath.FromSlash(rest)), true
+}
+
+func (d *driver) checkContainerObserved(paths []string, what, hint string) error {
+	seen := map[string]bool{}
+	for _, p := range paths {
+		if p == "" || !strings.HasPrefix(p, "/") || seen[p] {
+			continue
+		}
+		seen[p] = true
+		m, host, ok := d.target.repositoryMount(p)
+		if !ok {
+			continue
+		}
+		if _, inside := d.repo.inside(host); !inside {
+			if real, err := filepath.EvalSymlinks(host); err != nil {
+				continue
+			} else if _, inside := d.repo.inside(real); !inside {
+				continue
+			}
+		}
+		at := fmt.Sprintf("%s (%s in %s, which mounts %s there from %s)", what, p, d.target.describe(), m.Destination, m.Source)
+		if err := d.repo.checkObserved(host, at, hint); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (d *driver) prepareContainer(ctx context.Context, c *command, a callArgs, argv []string) (string, error) {
+	if err := d.target.current(ctx); err != nil {
+		return "", err
+	}
+	cctx, cancel := context.WithTimeout(ctx, checkTimeout)
+	defer cancel()
+	var files []argFile
+	if c.Kind == protocol.KindObserve {
+		files = argFiles(c, argv[1:], "the container's working folder")
+		for _, name := range sortedKeys(a.Env) {
+			if v := a.Env[name]; v != "" {
+				files = append(files, argFile{path: v, what: fmt.Sprintf("the step's env %s (%s)", name, v)})
+			}
+		}
+	}
+	list := make([]string, len(files))
+	for i, f := range files {
+		list[i] = f.path
+	}
+	res, err := d.target.checkCommand(cctx, c, list)
+	if err != nil {
+		return "", protocol.Errorf(protocol.CauseUnreachable, "command %s: %s: %v", c.Name, d.target.describe(), err)
+	}
+	if err := res.problem(c, d.target.describe()); err != nil {
+		return "", protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: %v", c.Name, err)
+	}
+	if c.Kind == protocol.KindObserve {
+		if err := d.checkContainerObserved([]string{res.path, res.real}, "program "+c.Program, ""); err != nil {
+			return "", protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: %v", c.Name, err)
+		}
+		for i, f := range files {
+			if res.files[i] == "" {
+				continue
+			}
+			p := f.path
+			if !strings.HasPrefix(p, "/") {
+				p = res.files[i]
+			}
+			if err := d.checkContainerObserved([]string{p, res.files[i]}, f.what, f.hint); err != nil {
+				return "", protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: %v", c.Name, err)
+			}
+		}
+	}
+	return res.path, nil
+}
+
+func (d *driver) readyContainer(ctx context.Context) protocol.ReadyResult {
+	msg, lasting := d.target.settle(ctx)
+	if msg != "" {
+		return protocol.ReadyResult{Detail: msg, Lasting: lasting}
+	}
+	names := sortedKeys(d.commands)
+	cs := make([]*command, len(names))
+	for i, name := range names {
+		cs[i] = d.commands[name]
+	}
+	cctx, cancel := context.WithTimeout(ctx, checkTimeout)
+	defer cancel()
+	res, err := d.target.checkPrograms(cctx, cs)
+	if err != nil {
+		return protocol.ReadyResult{Detail: fmt.Sprintf("%s: %v", d.target.describe(), err), Lasting: true}
+	}
+	for i, c := range cs {
+		if err := res[i].problem(c, d.target.describe()); err != nil {
+			return protocol.ReadyResult{Detail: fmt.Sprintf("command %s: %v", c.Name, err), Lasting: c.Kind == protocol.KindObserve}
+		}
+		if c.Kind == protocol.KindObserve {
+			if err := d.checkContainerObserved([]string{res[i].path, res[i].real}, "program "+c.Program, ""); err != nil {
+				return protocol.ReadyResult{Detail: fmt.Sprintf("command %s: %v", c.Name, err), Lasting: true}
+			}
+		}
+	}
+	return protocol.ReadyResult{Ready: true, Detail: fmt.Sprintf("%d commands resolve to programs in %s, where they run", len(cs), d.target.describe())}
+}
+
+func (t *containerTarget) isolation() (bool, string) {
+	t.mu.Lock()
+	info := t.info
+	t.mu.Unlock()
+	h := info.HostConfig
+	var gaps []string
+	if h.Privileged {
+		gaps = append(gaps, "it is privileged")
+	}
+	for _, ns := range []struct{ name, mode string }{{"PID", h.PidMode}, {"IPC", h.IpcMode}, {"network", h.NetworkMode}, {"UTS", h.UTSMode}} {
+		if ns.mode == "host" {
+			gaps = append(gaps, "it shares the host's "+ns.name+" namespace")
+		}
+	}
+	if len(h.CapAdd) > 0 {
+		gaps = append(gaps, "it adds capabilities "+strings.Join(h.CapAdd, ", "))
+	}
+	if len(h.Devices) > 0 {
+		var devs []string
+		for _, dv := range h.Devices {
+			devs = append(devs, dv.PathOnHost)
+		}
+		gaps = append(gaps, "it is given the host's devices "+strings.Join(devs, ", "))
+	}
+	for _, o := range h.SecurityOpt {
+		switch strings.ReplaceAll(o, ":", "=") {
+		case "seccomp=unconfined", "apparmor=unconfined", "label=disable", "systempaths=unconfined":
+			gaps = append(gaps, "it runs with security option "+o)
+		}
+	}
+	var mounts []string
+	for _, m := range info.Mounts {
+		if dockerSocketMount(m) {
+			gaps = append(gaps, fmt.Sprintf("it mounts %s at %s, which reaches Docker's socket or the folder that holds it", m.Source, m.Destination))
+		}
+		mode := "read-only"
+		if m.RW {
+			mode = "writable"
+		}
+		mounts = append(mounts, fmt.Sprintf("%s %s %s", m.Destination, m.Type, mode))
+	}
+	slices.Sort(mounts)
+	user := info.Config.User
+	if user == "" {
+		user = "the image's default user"
+	}
+	shown := "none"
+	if len(mounts) > 0 {
+		shown = strings.Join(mounts, ", ")
+	}
+	facts := fmt.Sprintf("container %s (%s, image %s) runs each command as %s, with network %s, read-only root %t, capabilities dropped %s, and mounts %s", strings.TrimPrefix(info.Name, "/"), shortID(info.ID), info.Config.Image, user, orDefault(h.NetworkMode), h.ReadonlyRootfs, listOrNone(h.CapDrop), shown)
+	if len(gaps) > 0 {
+		return false, facts + "; it doesn't keep a command off the host, since " + strings.Join(gaps, "; ")
+	}
+	return true, facts
+}
+
+func orDefault(s string) string {
+	if s == "" {
+		return "default"
+	}
+	return s
+}
+
+func dockerSocketMount(m mount) bool {
+	for _, p := range []string{m.Source, m.Destination} {
+		p = path.Clean(p)
+		base := path.Base(p)
+		switch {
+		case base == "docker.sock", base == "docker.proxy.sock", strings.HasSuffix(base, ".sock") && strings.Contains(base, "docker"):
+			return true
+		case p == "/", p == "/run", p == "/var/run", p == "/var", p == "/var/lib/docker", strings.HasPrefix(p, "/var/lib/docker/"), p == "/run/host-services":
+			return true
+		}
+	}
+	return false
+}
+
+func (d *driver) containerProofs(observe int) []protocol.Proof {
+	t := d.target
+	where := t.describe()
+	proofs := []protocol.Proof{{
+		Name:   "observe_files",
+		Status: protocol.ProofProven,
+		Detail: fmt.Sprintf("each of the %d observe commands runs a program file in %s, and is given argument files and files a step's env values name there, none of which is in a folder the container mounts from the repository's unprotected tree, followed through links in the container and on this machine; the driver checks it again in the container before every run (%s). The container's own files are the environment's, as the application's are: it doesn't prove what the container's image holds, which may come from the tested commit, nor what the program reads or runs beyond those files", observe, where, locationRule),
+	}}
+	ok, facts := t.isolation()
+	isolated := protocol.Proof{Name: "sandbox", Status: protocol.ProofUnproven, Detail: "every command runs in " + where + " through Docker's API at " + t.socket + ", never on this machine, with only the container's own variables and the ones its command's env, fixed_env and step_env give; " + facts}
+	if ok {
+		isolated.Status = protocol.ProofProven
+		isolated.Detail += "; Docker reported it unprivileged, in its own PID, IPC, network and UTS namespaces, with no added capability or device, no unconfined security option and no mount of Docker's socket, as the driver read it when it became ready. Every command runs in that container, by its ID. It proves what Docker reports, not Docker's own isolation: the container shares the host's kernel, and what its image and mounts hold, and what its network reaches, are the environment's"
+	}
+	proofs = append(proofs, isolated)
+	if started := startCommands(d.commands); len(started) > 0 {
+		proofs = append(proofs, protocol.Proof{
+			Name:   "processes",
+			Status: protocol.ProofProven,
+			Detail: fmt.Sprintf("each process a step starts with cli.start (commands %s) runs in %s in a process group of its own, which docker exec gives it; the driver signals the group in the container with its %s, and when the handle closes at the end of the scenario sends it SIGTERM, waits up to the command's grace for the program, then kills the group with SIGKILL; a keeper process on this machine, in a session of its own, kills every group the driver started that is still running as soon as the driver ends, however it ends. It doesn't prove that nothing left the group: a process that makes a group or session of its own isn't stopped (%s)", strings.Join(started, ", "), where, containerShell, processRule),
+		})
+	}
+	return proofs
+}
+
+type argFile struct {
+	path string
+	what string
+	hint string
+}
+
+func argFiles(c *command, args []string, from string) []argFile {
+	if c.Dir != "" {
+		from = c.Dir + "/"
+	}
+	var out []argFile
+	for i, a := range args {
+		if a == "" || strings.ContainsRune(a, 0) || c.FileArgs != nil && !slices.Contains(*c.FileArgs, i+1) {
+			continue
+		}
+		p := a
+		if strings.HasPrefix(a, "-") {
+			_, value, isOption := strings.Cut(a, "=")
+			if !isOption || value == "" {
+				continue
+			}
+			p = value
+		}
+		hint := ""
+		if c.FileArgs == nil {
+			hint = fmt.Sprintf(", or, if the program doesn't read argument %d as a path from %s, list in the command's file_args the positions of the arguments that do (file_args: [] when none does)", i+1, from)
+		}
+		out = append(out, argFile{path: p, what: fmt.Sprintf("argument %d (%s)", i+1, a), hint: hint})
+	}
+	return out
+}
+
+func (t *containerTarget) kill(ctx context.Context, group int, name string) error {
+	_, errOut, code, err := t.api.script(ctx, t.id(), []string{containerShell, "-c", killScript, "proctor-kill", name, strconv.Itoa(group)}, "")
+	if err != nil {
+		return err
+	}
+	if code != 0 {
+		return shellProblem(code, errOut)
+	}
+	return nil
+}

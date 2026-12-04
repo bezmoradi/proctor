@@ -1362,7 +1362,27 @@ func (r *Runner) proveHost(ctx context.Context, h *host) ([]Proof, []string, str
 	if failed > shown {
 		out = append(out, fmt.Sprintf("driver %s: and %d more failed proofs", h.name, failed-shown))
 	}
+	if msg := r.containerIsolation(h.name, proofs); msg != "" {
+		out = append(out, msg)
+	}
 	return proofs, out, ""
+}
+
+func (r *Runner) containerIsolation(name string, proofs []Proof) string {
+	dc := r.cfg.Drivers[name]
+	if !r.opt.Authoritative || dc.Repository() || dc.Official != officialCLI {
+		return ""
+	}
+	conn, _ := r.sess.conns[name].(map[string]any)
+	if _, ok := conn[cliContainerKey].(map[string]any); !ok {
+		return ""
+	}
+	for _, p := range proofs {
+		if p.Name == "sandbox" && p.Status == protocol.ProofProven {
+			return ""
+		}
+	}
+	return fmt.Sprintf("driver %s: MODE-06: in authoritative mode the binding's container must keep every cli command off the job's host, and the driver's proof sandbox isn't proven, so it doesn't; start the container unprivileged, in its own PID, IPC, network and UTS namespaces, with no added capability or device, no unconfined security option and no mount of Docker's socket, or give drivers.%s.wrapper instead", name, name)
 }
 
 type tableGroup struct {

@@ -322,6 +322,7 @@ func planSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 
 const (
 	officialCLI      = "cli"
+	cliContainerKey  = "container"
 	officialCompose  = "compose"
 	officialDesktop  = "desktop"
 	officialFS       = "fs"
@@ -1128,9 +1129,9 @@ func argsSent(argsSchema, with any) any {
 	return with
 }
 
-var cliDirKey = regexp.MustCompile(`^commands\.[^.]+\.dir$`)
+var cliDirKey = regexp.MustCompile(`^commands\.[^.]+\.(dir|program)$`)
 
-var cliDirPlaces = regexp.MustCompile(`^commands\.[^.]+\.(dir|args\[[0-9]+\]|fixed_env\.[A-Za-z_][A-Za-z0-9_]*)$`)
+var cliDirPlaces = regexp.MustCompile(`^commands\.[^.]+\.(program|dir|args\[[0-9]+\]|fixed_env\.[A-Za-z_][A-Za-z0-9_]*)$`)
 
 func instanceRefProblems(policy any, cli bool) []string {
 	var out []string
@@ -1142,16 +1143,16 @@ func instanceRefProblems(policy any, cli bool) []string {
 		for _, name := range names {
 			switch {
 			case name == model.InstanceDirRef && cli && cliDirKey.MatchString(at) && !strings.HasPrefix(s, "${"+name+"}"):
-				out = append(out, fmt.Sprintf("%s: a command's dir can hold ${%s} only at its start, as ${%s} or ${%s}/<folder>", at, name, name, name))
+				out = append(out, fmt.Sprintf("%s: a command's program and dir can hold ${%s} only at their start, such as ${%s}/<path>", at, name, name))
 			case name == model.InstanceDirRef && cli && cliDirPlaces.MatchString(at):
 			case name == model.InstanceDirRef && cli:
-				out = append(out, fmt.Sprintf("%s: ${%s} works in the cli driver's policy only in a command's dir, args and fixed_env, so a command can run in the instance's folder and be given paths in it; ${%s} and ${%s} work anywhere in the policy, and Proctor fills in all three before the driver starts", at, name, expr.InstanceName, expr.InstanceIndex))
+				out = append(out, fmt.Sprintf("%s: ${%s} works in the cli driver's policy only in a command's program, dir, args and fixed_env, so a command can run a program in the instance's folder, run in it and be given paths in it; ${%s} and ${%s} work anywhere in the policy, and Proctor fills in all three before the driver starts", at, name, expr.InstanceName, expr.InstanceIndex))
 			case name == model.InstanceDirRef:
-				out = append(out, fmt.Sprintf("%s: ${%s} isn't available in this driver's policy, only in the cli driver's dir, args and fixed_env, in steps, expectations and invariants, and in environment.binding and mutation.binding; a policy can use ${%s} and ${%s}, which Proctor fills in before the driver starts", at, name, expr.InstanceName, expr.InstanceIndex))
+				out = append(out, fmt.Sprintf("%s: ${%s} isn't available in this driver's policy, only in the cli driver's program, dir, args and fixed_env, in steps, expectations and invariants, and in environment.binding and mutation.binding; a policy can use ${%s} and ${%s}, which Proctor fills in before the driver starts", at, name, expr.InstanceName, expr.InstanceIndex))
 			case strings.HasPrefix(name, "instance.") && !expr.IsInstance(name):
-				out = append(out, fmt.Sprintf("%s: ${%s} isn't an instance reference; a driver policy can use ${%s} and ${%s}, and a cli command's dir, args and fixed_env ${%s} too, which Proctor fills in before the driver starts", at, name, expr.InstanceName, expr.InstanceIndex, expr.InstanceDir))
+				out = append(out, fmt.Sprintf("%s: ${%s} isn't an instance reference; a driver policy can use ${%s} and ${%s}, and a cli command's program, dir, args and fixed_env ${%s} too, which Proctor fills in before the driver starts", at, name, expr.InstanceName, expr.InstanceIndex, expr.InstanceDir))
 			case !expr.IsInstance(name):
-				out = append(out, fmt.Sprintf("%s: ${%s} can't be used in a driver policy, which is fixed in proctor.yaml: Proctor fills in only ${%s} and ${%s} there, and ${%s} in a cli command's dir, args and fixed_env. Write {} where an entry stands for a step's reference, such as a path in an http policy, and $${ for a literal ${", at, name, expr.InstanceName, expr.InstanceIndex, expr.InstanceDir))
+				out = append(out, fmt.Sprintf("%s: ${%s} can't be used in a driver policy, which is fixed in proctor.yaml: Proctor fills in only ${%s} and ${%s} there, and ${%s} in a cli command's program, dir, args and fixed_env. Write {} where an entry stands for a step's reference, such as a path in an http policy, and $${ for a literal ${", at, name, expr.InstanceName, expr.InstanceIndex, expr.InstanceDir))
 			}
 		}
 	}

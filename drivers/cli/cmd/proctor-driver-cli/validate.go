@@ -82,11 +82,11 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		v.r.TimeoutMS, v.r.TimeoutFrom = c.limit.Milliseconds(), fmt.Sprintf("command %s's timeout", name)
 	}
 	extra := v.checkExtra(args, c)
-	if c.Kind == protocol.KindObserve && d.repo != nil && len(v.r.Problems) == 0 {
+	if c.Kind == protocol.KindObserve && d.repo != nil && d.target == nil && len(v.r.Problems) == 0 {
 		v.checkArgFiles(d.repo, c, extra)
 	}
 	env := v.checkEnv(args, c)
-	if c.Kind == protocol.KindObserve && d.repo != nil && len(v.r.Problems) == 0 && len(env) > 0 {
+	if c.Kind == protocol.KindObserve && d.repo != nil && d.target == nil && len(v.r.Problems) == 0 && len(env) > 0 {
 		if err := d.repo.checkEnvFiles(c, env); err != nil {
 			v.add(locationRule, "$.with.env", "%s", strings.TrimSuffix(err.Error(), " ("+locationRule+")"))
 		}

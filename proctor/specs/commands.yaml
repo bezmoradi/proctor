@@ -2,7 +2,7 @@ version: 2
 suite: commands
 scenarios:
   - id: CMD-001
-    name: an authoritative run with no OIDC token and no GITHUB_TOKEN, a binding inside the checkout whose images don't match and earlier reports inside the checkout reports each problem (MODE-03, INT-11, REP-11, MODE-01, REP-10, MODE-06 for a cli driver without a wrapper), checks the cli commands' changes against the base (INT-23), exits 4 and runs nothing
+    name: an authoritative run with no OIDC token and no GITHUB_TOKEN, a binding inside the checkout whose images don't match and earlier reports inside the checkout reports each problem (MODE-03, INT-11, REP-11, MODE-01, REP-10, MODE-06 for a cli driver without a wrapper or a container), checks the cli commands' changes against the base (INT-23), exits 4 and runs nothing
     steps:
       - id: json
         do: cli.run
@@ -33,7 +33,7 @@ scenarios:
             $.stdout_json.errors:
               - "MODE-01: the binding proctor/environments/selfcheck/commands-auth/mismatched.yaml is inside the repository checkout; in authoritative mode it must come from outside it"
               - "REP-10: the earlier reports' folder proctor/environments/selfcheck/commands-auth is inside the repository checkout; it must come from outside it"
-              - "MODE-06: the binding gives the cli driver cli no wrapper, so its commands would run on the job's host, where a command can read the job's tokens and rewrite the report; in authoritative mode give drivers.cli.wrapper, a program outside the checkout that runs each command isolated from the host, such as in a container without network"
+              - "MODE-06: the binding gives the cli driver cli neither a wrapper nor a container, so its commands would run on the job's host, where a command can read the job's tokens and rewrite the report; in authoritative mode give drivers.cli.container, the environment's running container to run each command in, or drivers.cli.wrapper, a program outside the checkout that runs each command isolated from the host, such as proctor-sandbox"
             $.stdout_json.trust.cli_commands: unchanged
             $.stdout_json.trust.cli_files_changed: []
             $.stdout_json.trust.approved_head: null
@@ -53,7 +53,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 4 }
           matches:
-            $.stdout_text: "(?s)PROCTOR RUN  \\(authoritative\\)\n.*\nWorkflow:        unverified\n.*\nINTEGRITY MODE-03: the job offers no OIDC token, [^\n]*\nINTEGRITY INT-11: can't ask GitHub to check CODEOWNERS[^\n]*\nINVALID   MODE-01: the binding [^\n]* is inside the repository checkout[^\n]*\nINVALID   MODE-06: the binding gives the cli driver cli no wrapper[^\n]*\n\nNo scenario was run\\.\nRESULT: INTEGRITY_VIOLATION \\(exit 4, authoritative\\)\n"
+            $.stdout_text: "(?s)PROCTOR RUN  \\(authoritative\\)\n.*\nWorkflow:        unverified\n.*\nINTEGRITY MODE-03: the job offers no OIDC token, [^\n]*\nINTEGRITY INT-11: can't ask GitHub to check CODEOWNERS[^\n]*\nINVALID   MODE-01: the binding [^\n]* is inside the repository checkout[^\n]*\nINVALID   MODE-06: the binding gives the cli driver cli neither a wrapper nor a container[^\n]*\n\nNo scenario was run\\.\nRESULT: INTEGRITY_VIOLATION \\(exit 4, authoritative\\)\n"
 
   - id: CMD-002
     name: an authoritative run without --base or --pr-head, with a binding that gives no image digests, is refused (INT-09, REP-11, MODE-01, MODE-06, INT-23), computes no protected changes, exits 4 and runs nothing
@@ -74,7 +74,7 @@ scenarios:
             $.stdout_json.errors:
               - "MODE-01: the binding proctor/environments/selfcheck/commands-auth/unpinned.yaml is inside the repository checkout; in authoritative mode it must come from outside it"
               - "INT-09: --pr-head or --base is required in authoritative mode, so protected changes are found against the right base"
-              - "MODE-06: the binding gives the cli driver cli no wrapper, so its commands would run on the job's host, where a command can read the job's tokens and rewrite the report; in authoritative mode give drivers.cli.wrapper, a program outside the checkout that runs each command isolated from the host, such as in a container without network"
+              - "MODE-06: the binding gives the cli driver cli neither a wrapper nor a container, so its commands would run on the job's host, where a command can read the job's tokens and rewrite the report; in authoritative mode give drivers.cli.container, the environment's running container to run each command in, or drivers.cli.wrapper, a program outside the checkout that runs each command isolated from the host, such as proctor-sandbox"
             $.stdout_json.provenance.base: ""
             $.stdout_json.trust.cli_commands: refused
             $.stdout_json.protected_changes: null
@@ -515,7 +515,7 @@ scenarios:
           matches: { $.stdout_text: "[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?\n" }
 
   - id: CMD-013
-    name: a rehearsal of an authoritative run skips only the OIDC identity and GitHub's CODEOWNERS check, says so, and still refuses a binding's malformed programs (REP-11), an --env-file inside the checkout (MODE-01) and a cli driver without a wrapper (MODE-06); version --features lists rehearsals, program subjects, the authoritative --env-file, the UNOWNED count, the INT-11 404 cause, INT-23 and MODE-06
+    name: a rehearsal of an authoritative run skips only the OIDC identity and GitHub's CODEOWNERS check, says so, and still refuses a binding's malformed programs (REP-11), an --env-file inside the checkout (MODE-01) and a cli driver without a wrapper or a container (MODE-06); version --features lists rehearsals, program subjects, the authoritative --env-file, the UNOWNED count, the INT-11 404 cause, INT-23 and MODE-06
     steps:
       - id: json
         do: cli.run
@@ -541,7 +541,7 @@ scenarios:
             $.stdout_json.errors:
               - "MODE-01: the binding proctor/environments/selfcheck/commands-auth/programs.yaml is inside the repository checkout; in authoritative mode it must come from outside it"
               - "MODE-01: the --env-file proctor/environments/selfcheck/commands-auth/programs.yaml is inside the repository checkout; in authoritative mode it must come from outside it, as the binding does, so the tested commit can't choose the values of the binding's variables"
-              - "MODE-06: the binding gives the cli driver cli no wrapper, so its commands would run on the job's host, where a command can read the job's tokens and rewrite the report; in authoritative mode give drivers.cli.wrapper, a program outside the checkout that runs each command isolated from the host, such as in a container without network"
+              - "MODE-06: the binding gives the cli driver cli neither a wrapper nor a container, so its commands would run on the job's host, where a command can read the job's tokens and rewrite the report; in authoritative mode give drivers.cli.container, the environment's running container to run each command in, or drivers.cli.wrapper, a program outside the checkout that runs each command isolated from the host, such as proctor-sandbox"
             $.stdout_json.trust.cli_commands: unchanged
           matches:
             $.stdout_json.trust.reason: "^a rehearsal runs the authoritative checks on this machine .*no verdict may accept it$"

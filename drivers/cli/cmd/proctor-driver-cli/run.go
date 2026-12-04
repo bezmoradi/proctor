@@ -15,14 +15,15 @@ const (
 )
 
 type run struct {
-	path    string
-	argv    []string
-	dir     string
-	env     []string
-	stdin   string
-	limit   time.Duration
-	grace   time.Duration
-	offline bool
+	path       string
+	argv       []string
+	dir        string
+	env        []string
+	stdin      string
+	limit      time.Duration
+	grace      time.Duration
+	offline    bool
+	closeStdin bool
 }
 
 type outcome struct {

@@ -284,11 +284,18 @@ func (c *command) check() []string {
 func checkProgram(p string) error {
 	switch {
 	case p == "":
-		return fmt.Errorf("is required: a program on PATH, such as psql, an absolute path, or a path from the repository root, such as bin/admin")
+		return fmt.Errorf("is required: a program on PATH, such as psql, an absolute path, a path from the repository root, such as bin/admin, or a path in the instance's folder, such as ${instance.dir}/bin/app")
 	case hasControl(p):
 		return fmt.Errorf("can't hold a control character")
 	case strings.ContainsAny(p, "\\"):
 		return fmt.Errorf("can't hold a backslash")
+	case strings.HasPrefix(p, instanceDirRef):
+		if sub, ok := strings.CutPrefix(strings.TrimPrefix(p, instanceDirRef), "/"); ok && sub != "" && checkRelative(sub) == nil {
+			return nil
+		}
+		return fmt.Errorf("%q must be %s/ followed by a clean relative path, such as %s/bin/app", p, instanceDirRef, instanceDirRef)
+	case strings.Contains(p, instanceDirRef):
+		return fmt.Errorf("%q can hold %s only at its start", p, instanceDirRef)
 	case strings.HasPrefix(p, "/"):
 		if path.Clean(p) != p {
 			return fmt.Errorf("%q must be a clean path, with no .., . or repeated /", p)
@@ -362,7 +369,7 @@ func checkLocal(p string) error {
 	return nil
 }
 
-func parseConnection(raw any, secrets protocol.Secrets, commands map[string]*command) (*repository, map[string]string, *wrapper, error) {
+func parseConnection(raw any, secrets protocol.Secrets, commands map[string]*command) (*repository, map[string]string, *wrapper, *containerTarget, error) {
 	var msgs []string
 	bad := func(format string, args ...any) {
 		msgs = append(msgs, "connection: "+fmt.Sprintf(format, args...))
@@ -373,16 +380,17 @@ func parseConnection(raw any, secrets protocol.Secrets, commands map[string]*com
 			ProtectedRoot  string   `json:"protected_root"`
 			ProtectedPaths []string `json:"protected_paths"`
 		} `json:"repository"`
-		Values  map[string]string `json:"values"`
-		Wrapper []string          `json:"wrapper"`
+		Values    map[string]string `json:"values"`
+		Wrapper   []string          `json:"wrapper"`
+		Container map[string]any    `json:"container"`
 	}
 	if err := protocol.Decode(raw, &conn); err != nil {
-		bad("%v; the cli binding has repository, values, wrapper and <NAME>_env keys only", err)
-		return nil, nil, nil, ruleError(msgs, connectionRule)
+		bad("%v; the cli binding has repository, values, wrapper, container and <NAME>_env keys only", err)
+		return nil, nil, nil, nil, ruleError(msgs, connectionRule)
 	}
 	if conn.Repository == nil {
 		bad("repository is required: { root, protected_root, protected_paths }, the repository the commands run in and the folders a pull request can't change without review")
-		return nil, nil, nil, ruleError(msgs, connectionRule)
+		return nil, nil, nil, nil, ruleError(msgs, connectionRule)
 	}
 	r := conn.Repository
 	repo := &repository{root: r.Root, protectedRoot: r.ProtectedRoot}
@@ -443,17 +451,23 @@ func parseConnection(raw any, secrets protocol.Secrets, commands map[string]*com
 		}
 	}
 	var wrap *wrapper
-	if conn.Wrapper != nil {
+	var target *containerTarget
+	switch {
+	case conn.Wrapper != nil && conn.Container != nil:
+		bad("gives both wrapper and container; give container to run every command in a running container, or wrapper to run every command through a program on this machine, not both")
+	case conn.Wrapper != nil:
 		w, problems := parseWrapper(conn.Wrapper)
 		for _, m := range problems {
 			bad("wrapper: %s", m)
 		}
 		wrap = w
+	case conn.Container != nil:
+		target = parseContainer(conn.Container, bad)
 	}
 	if len(msgs) > 0 {
-		return nil, nil, nil, ruleError(msgs, connectionRule)
+		return nil, nil, nil, nil, ruleError(msgs, connectionRule)
 	}
-	return repo, env, wrap, nil
+	return repo, env, wrap, target, nil
 }
 
 func ruleError(msgs []string, rule string) error {
