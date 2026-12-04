@@ -331,19 +331,24 @@ scenarios:
         do: cli.run
         with:
           command: commands-approve
-          args: [--all, --yes, -c, proctor/environments/selfcheck/run/proctor.yaml, --received, proctor/environments]
+          args: [--all, -c, proctor/environments/selfcheck/run/proctor.yaml, --received, proctor/environments]
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
           matches: { $.stderr_text: "proctor approve: --received [^\n]*/proctor/environments is inside the repository \\([^\n]*\\); received transcripts are written outside it, [^\n]*\n" }
 
   - id: CMD-009
-    name: approve refuses --json, ids together with --all or neither, a stdin that isn't a terminal without --yes, and a received folder that isn't there
+    name: approve has no --json or --yes, and refuses ids together with --all or neither, a stdin that isn't a terminal, and a received folder that isn't there
     steps:
       - id: json
         do: cli.run
         with: { command: commands-approve, args: [--json] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor approve: --json isn't available: approve asks a person about each file\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown flag: --json\nRun 'proctor --help' for usage.\n" }
+      - id: yes
+        do: cli.run
+        with: { command: commands-approve, args: [--all, --yes] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown flag: --yes\nRun 'proctor --help' for usage.\n" }
       - id: both
         do: cli.run
         with: { command: commands-approve, args: [--all, R-001] }
@@ -358,10 +363,10 @@ scenarios:
         do: cli.run
         with: { command: commands-approve, args: [--all] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor approve: stdin isn't a terminal, so no one can answer; run it in a terminal, or give --yes to approve without asking\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor approve: stdin isn't a terminal, so no one can answer; an approval is a person's decision: run proctor approve yourself, in a terminal\n" }
       - id: no-received
         do: cli.run
-        with: { command: commands-approve, args: [--all, --yes, -c, proctor/environments/selfcheck/run/proctor.yaml, --received, /tmp/proctor-commands-nowhere] }
+        with: { command: commands-approve, args: [--all, -c, proctor/environments/selfcheck/run/proctor.yaml, --received, /tmp/proctor-commands-nowhere] }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor approve: --received /tmp/proctor-commands-nowhere doesn't exist\n" }
 

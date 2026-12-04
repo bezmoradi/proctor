@@ -31,9 +31,9 @@ import (
 const maxManifestBytes = 16 << 20
 
 type approveOptions struct {
-	common
+	repo, config string
 	received     string
-	all, yes     bool
+	all          bool
 	inImages     bool
 	startTimeout time.Duration
 }
@@ -49,12 +49,12 @@ func newApproveCmd(stdin io.Reader, stdout, stderr io.Writer) *cobra.Command {
 			return exitWith(approve(o, args, stdin, stdout, stderr))
 		},
 	}
-	addCommon(cmd, &o.common)
 	f := cmd.Flags()
+	f.StringVarP(&o.repo, "repo", "r", ".", "repository directory")
+	f.StringVarP(&o.config, "config", "c", defaultConfig, "path of proctor.yaml inside the repository")
 	addDriverFlags(cmd, &o.inImages, &o.startTimeout)
 	f.StringVar(&o.received, "received", "", "the folder proctor run wrote the received transcripts and logs to (default: the newest run's folder under $TMPDIR/proctor-received/<project>/)")
 	f.BoolVar(&o.all, "all", false, "every received transcript or log that differs from its approved one, or has none")
-	f.BoolVar(&o.yes, "yes", false, "approve without asking; needed when stdin isn't a terminal")
 	return cmd
 }
 
@@ -83,9 +83,6 @@ func approve(o approveOptions, ids []string, stdin io.Reader, stdout, stderr io.
 		fmt.Fprintln(stderr, "proctor approve: "+safe(fmt.Sprintf(format, args...)))
 		return exitInvalid
 	}
-	if o.json {
-		return refuse("--json isn't available: approve asks a person about each file")
-	}
 	for _, name := range []string{"CI", "GITHUB_ACTIONS"} {
 		if _, set := os.LookupEnv(name); set {
 			return refuse("%s is set: proctor approve runs only on a person's machine, never in CI; the approval that counts is the code-owner review of the changed approved file", name)
@@ -94,12 +91,6 @@ func approve(o approveOptions, ids []string, stdin io.Reader, stdout, stderr io.
 	if o.all == (len(ids) > 0) {
 		return refuse("name the scenarios or table cases to approve, or give --all, not both")
 	}
-	if !o.yes {
-		f, ok := stdin.(*os.File)
-		if !ok || !isTerminal(f) {
-			return refuse("stdin isn't a terminal, so no one can answer; run it in a terminal, or give --yes to approve without asking")
-		}
-	}
 	repo, err := gitrepo.Open(o.repo)
 	if err != nil {
 		return refuse("%v", err)
@@ -107,6 +98,15 @@ func approve(o approveOptions, ids []string, stdin io.Reader, stdout, stderr io.
 	root, err := repoRoot(repo.Dir())
 	if err != nil {
 		return refuse("%v", err)
+	}
+	dir := ""
+	if o.received != "" {
+		if dir, err = receivedFolder(o.received, root, nil); err != nil {
+			return refuse("%v", err)
+		}
+	}
+	if f, ok := stdin.(*os.File); !ok || !isTerminal(f) {
+		return refuse("stdin isn't a terminal, so no one can answer; an approval is a person's decision: run proctor approve yourself, in a terminal")
 	}
 	rep := integrity.Load(integrity.WorkTreeSource{Root: repo.Dir()}, o.config)
 	rep.CheckDriverFolders(repo.Dir())
@@ -129,9 +129,10 @@ func approve(o approveOptions, ids []string, stdin io.Reader, stdout, stderr io.
 		}
 		return refuse("the drivers don't accept the specifications; fix them, run again, then approve")
 	}
-	dir, err := receivedFolder(o.received, root, rep)
-	if err != nil {
-		return refuse("%v", err)
+	if dir == "" {
+		if dir, err = receivedFolder("", root, rep); err != nil {
+			return refuse("%v", err)
+		}
 	}
 	doc, err := readReceivedDoc(dir)
 	if err != nil {
@@ -189,20 +190,18 @@ func approve(o approveOptions, ids []string, stdin io.Reader, stdout, stderr io.
 			fmt.Fprintln(stdout, safe(l))
 		}
 		fmt.Fprintln(stdout, d.Changed())
-		if !o.yes {
-			fmt.Fprintf(stdout, "Approve %s? [y/N] ", safe(a.entry.Approved))
-			answer, err := in.ReadString('\n')
-			if err != nil && answer == "" {
-				fmt.Fprintln(stdout)
-				fmt.Fprintln(stdout, "No answer; stopping.")
-				break
-			}
-			switch strings.ToLower(strings.TrimSpace(answer)) {
-			case "y", "yes":
-			default:
-				fmt.Fprintf(stdout, "not approved  %s\n", safe(a.entry.Approved))
-				continue
-			}
+		fmt.Fprintf(stdout, "Approve %s? [y/N] ", safe(a.entry.Approved))
+		answer, err := in.ReadString('\n')
+		if err != nil && answer == "" {
+			fmt.Fprintln(stdout)
+			fmt.Fprintln(stdout, "No answer; stopping.")
+			break
+		}
+		switch strings.ToLower(strings.TrimSpace(answer)) {
+		case "y", "yes":
+		default:
+			fmt.Fprintf(stdout, "not approved  %s\n", safe(a.entry.Approved))
+			continue
 		}
 		if err := writeApproved(repo.Dir(), rep, a); err != nil {
 			fmt.Fprintf(stderr, "proctor approve: writing %s: %s\n", safe(a.entry.Approved), safe(err.Error()))
