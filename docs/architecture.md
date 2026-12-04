@@ -30,7 +30,7 @@ With `environment` and no `--binding`, `commands` runs the environment's scripts
 | `internal/integrity` | Loading the protected inputs from the working tree or a commit, validation, integrity checks and `requires` |
 | `internal/runner` | Starting the drivers, readiness and proofs, running fixtures, scenarios, tables, cleanup and invariants, matching expectations, scrubbing |
 | `internal/transcript`, `internal/applogs` | Approved transcripts, and reading, checking and approving application logs |
-| `internal/protdiff` | The semantic diff of protected changes, weakenings and change kinds |
+| `internal/protdiff` | The semantic diff of protected changes and weakenings |
 | `internal/gitrepo`, `internal/github` | Reading Git objects; GitHub's OIDC token and CODEOWNERS API |
 | `internal/lifecycle` | [Environment scripts](guides/environments.md) and their `PROCTOR_ENV_FILE`, instance slots, and the plan that shares files among instances |
 | `internal/mutate`, `internal/mutgen`, `internal/mutreport` | Mutation runs, generating mutants, and the HTML report |

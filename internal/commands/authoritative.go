@@ -36,8 +36,6 @@ type authOptions struct {
 	callTimeout, readyTimeout     time.Duration
 	startTimeout                  time.Duration
 	progress                      func(runner.Progress)
-	kind, kindSource              string
-	kindGiven, kindSourceGiven    bool
 	earlier, envFile              string
 	earlierGiven, rehearse        bool
 	approved                      string
@@ -84,7 +82,6 @@ type authReport struct {
 	Trust            authTrust               `json:"trust"`
 	Provenance       authProvenance          `json:"provenance"`
 	ProtectedChanges *protdiff.Result        `json:"protected_changes"`
-	ChangeKind       *protdiff.KindCheck     `json:"change_kind"`
 	EarlierAttempts  *earlierAttempts        `json:"earlier_attempts"`
 	Violations       []string                `json:"violations"`
 	Errors           []string                `json:"errors"`
@@ -170,19 +167,10 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	var event *ghEvent
 	if o.event {
 		ev, err := readGitHubEvent()
-		if err == nil {
-			event = ev
-			o.kind, err = ev.changeKind()
-			o.kindGiven, o.kindSourceGiven, o.kindSource = o.kind != "", o.kind != "", protdiff.KindFromLabel
-		}
 		if err != nil {
 			invalid("%v", err)
 		}
-	}
-	if kc, err := protdiff.ParseKind(o.kind, o.kindGiven, o.kindSource, o.kindSourceGiven); err != nil {
-		invalid("CHG-01: %v", err)
-	} else {
-		ar.ChangeKind = kc
+		event = ev
 	}
 
 	ar.Trust.Environment = envFromBinding
@@ -304,7 +292,6 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		} else {
 			ar.ProtectedChanges = ch
 			ar.Trust.ApprovalRequired = ch.Count() > 0
-			checkChangeKind(repo, ar, ch, o.c.config, violate)
 		}
 	}
 	if rep != nil && rep.Config != nil {
@@ -584,27 +571,6 @@ func sortedNames[V any](m map[string]V) []string {
 	return slices.Sorted(maps.Keys(m))
 }
 
-func checkChangeKind(repo *gitrepo.Repo, ar *authReport, ch *protdiff.Result, config string, violate func(rule, format string, args ...any)) {
-	k := ar.ChangeKind
-	if k == nil {
-		return
-	}
-	if err := k.Check(repo, ch, config); err != nil {
-		violate("INT-08", "comparing the protected changes with change kind %s: %v; check that this clone has both commits, and fetch them if not", k.Kind, err)
-		return
-	}
-	for _, m := range k.Mismatches {
-		violate("CHG-02", "change kind %s (%s): %s: %s; take it out of the change, or claim the kind that fits it", k.Kind, k.SourceText(), m.Place, m.Reason)
-	}
-}
-
-func changeKindText(k *protdiff.KindCheck) string {
-	if k == nil {
-		return "invalid (CHG-01)"
-	}
-	return changeKindLine(k)
-}
-
 func newAuthReport(mode string) *authReport {
 	ar := &authReport{Mode: mode, Violations: []string{}, Errors: []string{}, Drivers: []runner.DriverInfo{}, Scenarios: []runner.ScenarioResult{},
 		EarlierAttempts: notCheckedEarlier("the run stopped before it read any earlier report")}
@@ -875,7 +841,6 @@ func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out 
 		fmt.Fprintf(w, "Workflow:        unverified\n")
 	}
 	fmt.Fprintf(w, "Workflow changed: %v\n", ar.Trust.WorkflowChanged)
-	fmt.Fprintf(w, "Change kind:     %s\n", changeKindText(ar.ChangeKind))
 	if ar.Trust.Environment == envFromBase {
 		fmt.Fprintf(w, "Environment:     %s\n", baseEnvNote)
 	}
@@ -951,23 +916,6 @@ func errorLabel(code int) string {
 	return "INVALID  "
 }
 
-func writeKindSummary(w io.Writer, k *protdiff.KindCheck) {
-	switch {
-	case k == nil:
-		fmt.Fprintln(w, "Change kind: invalid (CHG-01).")
-	case k.Source == protdiff.KindFromLabel:
-		fmt.Fprintf(w, "Change kind: %s, from the pull request label %s.\n", code(k.Kind), code(k.Label))
-	case k.Source == protdiff.KindFromFlag:
-		fmt.Fprintf(w, "Change kind: %s, from %s.\n", code(k.Kind), code("--change-kind"))
-	default:
-		fmt.Fprintf(w, "Change kind: %s (not given).\n", code(k.Kind))
-	}
-	fmt.Fprintln(w)
-	if k != nil && len(k.Mismatches) > 0 {
-		fmt.Fprintf(w, "**Change kind %s doesn't match the protected changes** (CHG-02: %s); each mismatch is listed as an integrity violation below.\n\n", code(k.Kind), md(k.Rule))
-	}
-}
-
 func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config string) {
 	fmt.Fprintf(w, "## Proctor: %s (exit %d)\n\n", strings.ToUpper(ar.Result), ar.ExitCode)
 	if ar.Aborted {
@@ -981,7 +929,6 @@ func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config str
 	}
 	fmt.Fprintln(w, ".")
 	fmt.Fprintln(w)
-	writeKindSummary(w, ar.ChangeKind)
 	if ar.Trust.Environment == envFromBase {
 		fmt.Fprintf(w, "Environment: %s.\n\n", md(baseEnvNote))
 	}

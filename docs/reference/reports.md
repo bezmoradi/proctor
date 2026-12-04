@@ -405,7 +405,6 @@ An instance:
 | `trust` | object | | below |
 | `provenance` | object | | below |
 | `protected_changes` | object | once compared | the [diff](#the-diff-report) of the protected files between the base and the tested commit |
-| `change_kind` | object | once checked | [Change kind](#change-kind) |
 | `earlier_attempts` | object | | [Earlier attempts](#earlier-attempts) |
 | `requires_features` | list of text | when INT-22 refuses a used feature `requires.features` leaves out | the whole list, as in the validate report's `report.requires_features`, since this report has no `report` object (feature `int22.full_list_authoritative`) |
 | `instances` | object | with `--base-environment` | [Instances](#instances), for its one instance |
@@ -458,18 +457,6 @@ A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fie
 | `attempts` | list of objects | | each earlier attempt, with `attempt`, `status`, `result`, `failed` (the scenarios that failed), `files` and `reason` |
 | `ignored` | list of objects | | each file ignored, with `file` and `reason` |
 
-#### Change kind
-
-`change_kind`, in the authoritative and the diff report ([Change kind](../guides/ci-github.md#change-kind)):
-
-| Field | Type | When | Meaning |
-|---|---|---|---|
-| `kind` | text | | `refactor`, `docs`, `fix`, `feature`, or `unspecified` without one |
-| `source` | text | | where the kind came from: `flag`, `label` or `none` |
-| `label` | text | when it came from a label | the label |
-| `rule` | text | | what the kind allows |
-| `mismatches` | list of objects | | each change the kind doesn't allow, with `place` and `reason` |
-
 ### The validate and integrity report
 
 | Field | Type | When | Meaning |
@@ -502,7 +489,6 @@ A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fie
 |---|---|---|---|
 | `result`, `exit_code` | text, number | | as in the run report |
 | `protected_changes`, `weakenings` | number | | how many protected files changed, and how many weakenings there are |
-| `change_kind` | object | | [Change kind](#change-kind) |
 | `diff` | object | | below |
 
 `diff`, which is also the authoritative report's `protected_changes`; [proctor diff](diff.md) describes each kind:

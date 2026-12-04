@@ -22,7 +22,7 @@ Each topic has one page. Guides say how to do a task; reference pages list every
 
 ## Run it in CI
 
-- [Authoritative mode](guides/ci-github.md): what the trusted job checks, how GitHub must be configured, a suite that runs your own cli program, rehearsing a run locally, re-runs and change kinds.
+- [Authoritative mode](guides/ci-github.md): what the trusted job checks, how GitHub must be configured, a suite that runs your own cli program, rehearsing a run locally and re-runs.
 - [`examples/github/`](../examples/github/README.md): the reference workflows, for an application image and for a cli suite, the CODEOWNERS file and branch protection settings, and how to adapt them.
 
 ## Look something up

@@ -64,7 +64,7 @@ GitHub must be configured so that nothing merges without the check and a code ow
 
 Code owners and branch protection in a private repository need a paid GitHub plan. [`examples/github/README.md`](../../examples/github/README.md) gives these settings as a branch protection request and the results of testing them.
 
-The reference workflow ([`examples/github/proctor.yml`](../../examples/github/proctor.yml)) builds the image in one job and verifies it in another, with a pinned Proctor release whose signed provenance and checksums it checks. The verify job takes the base and the change kind from the [GitHub event](#the-github-event). A third job, `verdict`, is the required check: [`proctor report verdict`](#the-verdict) fails it if any prerequisite failed or was skipped, or the report isn't a passing authoritative one for this commit and attempt.
+The reference workflow ([`examples/github/proctor.yml`](../../examples/github/proctor.yml)) builds the image in one job and verifies it in another, with a pinned Proctor release whose signed provenance and checksums it checks. The verify job takes the base from the [GitHub event](#the-github-event). A third job, `verdict`, is the required check: [`proctor report verdict`](#the-verdict) fails it if any prerequisite failed or was skipped, or the report isn't a passing authoritative one for this commit and attempt.
 
 Copy `examples/github/` as its README says, and pin `PROCTOR_VERSION` and `PROCTOR_SHA256` to a release, which the workflow installs with the `setup-proctor` action (see [In CI](install.md#in-ci)). The workflow handles `merge_group` too. It has Proctor start the disposable environment with `--base-environment`, from the base commit's scripts, never the pull request's, so merge an environment change before the change that needs it. Its binding marks the environment `disposable: true`.
 
@@ -153,7 +153,7 @@ The verdict still takes the report's `result` as the run's: with every cli comma
 A workflow needs the base to compare with, and in authoritative mode the pull request head, from the event that started it. Proctor reads them itself from `GITHUB_EVENT_NAME`, `GITHUB_EVENT_PATH` and `GITHUB_SHA`, so the workflow needs no script of its own:
 
 - `proctor ci base` prints the base, for steps before the run that need it, such as taking files from the base;
-- `proctor run --authoritative --github-event` and `proctor diff --github-event` take the commits from the event instead of `--pr-head` or `--base`, and the change kind from the pull request's `proctor:` label ([Change kind](#change-kind)) instead of `--change-kind`, which they refuse beside it (exit 3, MODE-07).
+- `proctor run --authoritative --github-event` and `proctor diff --github-event` take the commits from the event instead of `--pr-head` or `--base`, which they refuse beside it (exit 3, MODE-07).
 
 | Event | Base | Checked |
 |---|---|---|
@@ -222,22 +222,6 @@ REJECTED (report-2.json, REP-13): 1 unmet condition
 ```
 
 "The same" means what `earlier_attempts` matches on: the same repository, workflow run and tested commit, and the same input hashes in `provenance.sha256` but the binding's. The binding isn't compared, since a re-run that builds the image again writes another digest into it, while the change under test is the same commit's; the protected inputs come from that commit, so they differ only when the run read other files, such as another `protected_paths` entry. Only a FAIL counts: an attempt that only had ERROR or NOT_RUN scenarios, such as one whose environment didn't start, checked nothing, so a re-run after it passes as usual, and so does one after an attempt left as `unknown`, whose report the folder doesn't hold. A new commit gets a new workflow run with no earlier attempts; [Reading a failed run](failures.md) says how to find what failed. Proctor needs no token or API call for this. A folder inside the checkout, or the flag in local mode, exits 3.
-
-## Change kind
-
-A pull request can claim what kind of change it is, and Proctor fails it when its protected changes don't fit the claim:
-
-| Kind | Fails when |
-|---|---|
-| `refactor`, `docs` | any protected file changed |
-| `fix` | anything but additions: a weakening, a changed expected value or request, a moved assertion, a specification file that doesn't parse, or a changed protected file other than specification files, new manifest entries and new approved files (so a `proctor.yaml` change fails a fix) |
-| `feature`, or no kind | never; every protected change still needs code-owner approval |
-
-```sh
-proctor diff --base main --head HEAD --change-kind fix
-```
-
-The kind is only a claim, so it can add a failure and never removes one: `feature` keeps today's rules. `proctor diff` exits 4 on a mismatch and lists each one with its place; `proctor run --authoritative` reports each as a `CHG-02` integrity violation and runs nothing. An unknown kind exits 3. With `--github-event`, as in the reference workflow ([`examples/github/proctor.yml`](../../examples/github/proctor.yml)), the pull request's label `proctor:refactor`, `proctor:docs`, `proctor:fix` or `proctor:feature`, in any letter case, sets the kind; two `proctor:` labels, or one naming no kind, exit 3 (CHG-03) and nothing runs. The report's `change_kind` and the job summary record the kind and the label it came from (`source: label`); without `--github-event`, pass `--change-kind KIND --change-kind-source label`. Anyone who can label the pull request can pick the kind, and Proctor judges only the protected files, not the application code.
 
 ## The OIDC token
 

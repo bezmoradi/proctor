@@ -29,7 +29,7 @@ In every mode:
 In authoritative mode, `proctor run --authoritative` also:
 
 - reads every protected input from the tested commit's Git objects, never the working tree, and refuses symbolic links, submodules, LFS pointers and diff-hiding Git attributes there, unlisted specifications (INT-05) and a second CODEOWNERS file;
-- lists every protected change against the base as "approval required", weakenings first, and checks the claimed change kind (CHG-02);
+- lists every protected change against the base as "approval required", weakenings first;
 - verifies the job's GitHub Actions OIDC token against GitHub's published keys and refuses one naming another commit, repository, run or attempt, so a job without a token, such as a pull request from a fork, can't give an authoritative result (MODE-03); it reports whether the workflow that ran differs from the base branch's (`trust.workflow_changed`);
 - asks GitHub's API for CODEOWNERS errors at the base (INT-11);
 - refuses a binding, an `--env-file`, a cli or desktop `wrapper` or a compose driver's Compose files or `outputs_dir` inside the checkout (MODE-01), so the tested commit can't choose what the binding's variables hold or how its commands and jobs run, nor a job write among the files the run reads, and refuses to run unless the binding names what the run tests: equal built and running image digests, the built image ID of each service a compose job runs, or a program file whose SHA-256, which Proctor reads itself, is the built one (REP-11);
@@ -76,7 +76,6 @@ Proctor approves nothing. The merge decision is GitHub's, so these settings carr
 - **That the specifications are right or complete.** They are the agreement people approved. [Mutation testing](guides/mutation-testing.md) measures how many declared defects they catch.
 - **That a person read what they approved.** `proctor approve` can't tell whether a person answered; the code-owner review of the committed files is the approval.
 - **That a passing re-run hides nothing.** A re-run that passes replaces the failure in the merge check. Proctor lists earlier attempts that failed a scenario for the same commit and inputs (see [Re-runs](guides/ci-github.md#re-runs)), and the result doesn't change.
-- **That a change kind is honest.** Anyone who can label the pull request picks it, and Proctor judges only the protected files against it, not the application code.
 - **Whose a minted credential is.** The identity check can't check a credential a scenario obtains, since it doesn't exist before the first scenario; the scenario asserts it, such as with a `GET /api/me` step.
 - **That nothing happened between samples.** `consistently` and `never` check at sample times only (TIME-05).
 - **That a browser screenshot holds no secret.** Proctor scrubs the credentials, secrets and redacted values it knows from the text it writes, but it can't find them in an image: a PNG that `run --browser-screenshots` saves shows whatever the page showed, including values the run typed, such as a `${secret...}` in a `fill`, and the application's data. That is why the flag is off by default, takes only a folder outside the repository that no other user can read, and is refused in authoritative mode and its rehearsal (MODE-08), so a screenshot never reaches a CI artifact ([Browser screenshots](reference/drivers/browser.md#browser-screenshots)).

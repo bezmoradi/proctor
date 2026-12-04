@@ -4,7 +4,7 @@
 
 ## Comparing two folders
 
-`proctor diff --base-dir DIR --head-dir DIR` compares two folders instead of two commits, without Git: each folder stands for the repository's root, and `-c` names the configuration inside both (default `proctor/proctor.yaml`). The result, `--change-kind` included, is the one two commits holding the same files would give, with the folders' paths for `base` and `head`.
+`proctor diff --base-dir DIR --head-dir DIR` compares two folders instead of two commits, without Git: each folder stands for the repository's root, and `-c` names the configuration inside both (default `proctor/proctor.yaml`). The result is the one two commits holding the same files would give, with the folders' paths for `base` and `head`.
 
 - Every file under each folder is compared, ignored ones included, except `.git`; a file's executable bit and a symbolic link's target count as Git records them. A folder holding anything else, such as a socket, stops the comparison (exit 4, INT-08).
 - Give both flags, and none of `--base`, `--head` and `--pr-head`; a folder that isn't there is refused (exit 3).
@@ -27,7 +27,7 @@ PROCTOR WEAKENING: USR-001 read: assertion_removed (1 assertion(s) lost): equal 
 PROCTOR: 1 weakening(s), 0 changed action(s) or expectation(s), 0 added step(s), 1 protected file(s) changed in the working tree since main (merge base 230f6a003eb8); a code owner must approve each, and proctor diff without --brief lists every change.
 ```
 
-- One `PROCTOR WEAKENING:` line for each weakening, in the full output's order: its place, kind, `assertions_lost` when there are any, and detail, cut at 160 characters. With `--change-kind`, one `PROCTOR CHANGE KIND:` line for each mismatch. One `PROCTOR NOTE:` line for each piece of [information](#information), which is never a weakening. Then one `PROCTOR:` line counting the weakenings, the changed actions and expectations (an edited approved file among them), the added steps and the changed protected files; a code owner must approve every protected change, weakening or not.
+- One `PROCTOR WEAKENING:` line for each weakening, in the full output's order: its place, kind, `assertions_lost` when there are any, and detail, cut at 160 characters. One `PROCTOR NOTE:` line for each piece of [information](#information), which is never a weakening. Then one `PROCTOR:` line counting the weakenings, the changed actions and expectations (an edited approved file among them), the added steps and the changed protected files; a code owner must approve every protected change, weakening or not.
 - Nothing at all when no protected file changed, so a hook stays silent on a clean tree.
 - The exit code is `proctor diff`'s: 0 whether or not there are weakenings, so a hook that prints it never fails. A script that must tell them apart gives `--fail-on-weakening`, which exits 1 when there is at least one (feature `diff.fail_on_weakening`), or reads `weakenings` from `--json`. `--brief` and `--json` don't go together (exit 3).
 
@@ -102,7 +102,7 @@ Every added scenario, table row and step is listed under `Added steps`, one line
 
 ## Information
 
-Information is listed under `Information (not weakenings)`, after the added steps (`information` with `--json`, each with `kind`, `scenario` and `detail`, and `PROCTOR NOTE:` lines with `--brief`). It is never a weakening, never counted by `--fail-on-weakening` or `--change-kind`, and needs nothing beyond the approval the changed file needs anyway.
+Information is listed under `Information (not weakenings)`, after the added steps (`information` with `--json`, each with `kind`, `scenario` and `detail`, and `PROCTOR NOTE:` lines with `--brief`). It is never a weakening, never counted by `--fail-on-weakening`, and needs nothing beyond the approval the changed file needs anyway.
 
 - `scenario_kills_no_mutant`: when the head's configuration has `mutation.mutants` and its file decodes as a list of mutants, each scenario or table case the change adds that no mutant names in `killed_by` (feature `diff.scenario_kills_no_mutant`). Nothing shows that it catches any declared defect: a scenario written beside the code can assert what the code does rather than what was agreed, and a mutant it kills is evidence that it doesn't. Add a mutant that plants the defect the scenario is meant to catch, with `killed_by` naming it; an added mutant isn't a weakening, while adding the scenario to an existing mutant's `killed_by` is `mutant_changed`. A mutant without `killed_by` names no scenario, so it doesn't count. See [Mutation testing](../guides/mutation-testing.md).
 
@@ -139,4 +139,4 @@ These kinds are compared only when the base has the configuration, so the change
 - In a configuration, clients and users pair by `id`. A client that accepts a redirect URI, post-logout redirect URI, grant or scope it refused, no longer lists `scopes`, has `pkce: optional` where PKCE was required, lost `secret_env`, or names another `audience`, is `sim_client_widened`, each change listed under it; a user whose `sub` or `claims` changed is `sim_user_changed`, and so is another user first in the list, since that user logs in when no scenario says otherwise; a longer lifetime is `sim_lifetime_longer`, and a `redact` entry added is `sim_redact_widened`.
 - In a mail configuration, users pair by `name`, ignoring case. A user whose folders, seeded messages, addresses, `save_sent` or `password_env` changed is `sim_user_changed`, each changed path listed under it, since what the application reads, or where its mail lands, is then another mailbox; a `redact.headers` entry added is `sim_redact_widened`.
 
-Within a file, the weakenings on routes a `stub.received` step names with `route`, on a driver that is `official: stub` in either commit, a `wsstub.sessions` step on a `wsstub` driver, or a `grpcstub.received` step that names the route's method on a `grpcstub` driver, come first, with the steps that read them. A route file's change still needs approval like any protected file, and it doesn't match `--change-kind fix`.
+Within a file, the weakenings on routes a `stub.received` step names with `route`, on a driver that is `official: stub` in either commit, a `wsstub.sessions` step on a `wsstub` driver, or a `grpcstub.received` step that names the route's method on a `grpcstub` driver, come first, with the steps that read them. A route file's change still needs approval like any protected file.

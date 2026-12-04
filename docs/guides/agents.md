@@ -72,4 +72,4 @@ prints one line for each scenario that didn't pass, with its first failing or er
 
 ## When a weakening is meant
 
-Sometimes the agreed behavior really changed, and a weakening is the right change: an endpoint was retired, so its scenario goes. Keep the change, and say in the pull request which weakenings it makes and why, naming each `PROCTOR WEAKENING:` line or each kind and place `proctor diff` lists, so the code owner who must approve the protected change can judge it. A [change kind](ci-github.md#change-kind) can say what the pull request claims to be, and fails it when the changes don't match.
+Sometimes the agreed behavior really changed, and a weakening is the right change: an endpoint was retired, so its scenario goes. Keep the change, and say in the pull request which weakenings it makes and why, naming each `PROCTOR WEAKENING:` line or each kind and place `proctor diff` lists, so the code owner who must approve the protected change can judge it.

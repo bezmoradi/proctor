@@ -28,7 +28,6 @@ type ghEvent struct {
 	prHead  string
 	base    string
 	after   string
-	labels  []string
 	isPR    bool
 	isGroup bool
 }
@@ -122,9 +121,6 @@ func readGitHubEvent() (*ghEvent, error) {
 			Head *struct {
 				SHA *string `json:"sha"`
 			} `json:"head"`
-			Labels []struct {
-				Name *string `json:"name"`
-			} `json:"labels"`
 		} `json:"pull_request"`
 		MergeGroup *struct {
 			BaseSHA *string `json:"base_sha"`
@@ -151,12 +147,6 @@ func readGitHubEvent() (*ghEvent, error) {
 		if ev.prHead, err = field(doc.PullRequest.Head.SHA, "pull_request.head.sha"); err != nil {
 			return nil, err
 		}
-		for _, l := range doc.PullRequest.Labels {
-			if l.Name == nil {
-				return nil, eventFail("MODE-07", "the %s event file has a pull_request.labels entry without a name; leave GITHUB_EVENT_PATH as GitHub sets it", name)
-			}
-			ev.labels = append(ev.labels, *l.Name)
-		}
 	case ev.isGroup:
 		if doc.MergeGroup == nil {
 			return nil, eventFail("MODE-07", "the merge_group event file has no merge_group; leave GITHUB_EVENT_PATH as GitHub sets it")
@@ -182,44 +172,6 @@ func readGitHubEvent() (*ghEvent, error) {
 		return nil, eventFail("MODE-07", "the %s event names commit %s, but GITHUB_SHA is %s; leave GITHUB_SHA and GITHUB_EVENT_PATH as GitHub sets them", name, ev.after, sha)
 	}
 	return ev, nil
-}
-
-func (ev *ghEvent) changeKind() (string, error) {
-	var found []string
-	for _, l := range ev.labels {
-		if strings.HasPrefix(strings.ToLower(l), protdiff.KindLabelPrefix) {
-			found = append(found, l)
-		}
-	}
-	switch len(found) {
-	case 0:
-		return "", nil
-	case 1:
-		kind := strings.TrimPrefix(strings.ToLower(found[0]), protdiff.KindLabelPrefix)
-		for _, k := range protdiff.Kinds {
-			if k == kind {
-				return kind, nil
-			}
-		}
-		return "", eventFail("CHG-03", "the pull request's label %q names no change kind; use %s", found[0], kindLabels())
-	}
-	return "", eventFail("CHG-03", "the pull request has %d proctor: labels (%s); keep one of %s", len(found), strings.Join(quoteAll(found), ", "), kindLabels())
-}
-
-func kindLabels() string {
-	var out []string
-	for _, k := range protdiff.Kinds {
-		out = append(out, protdiff.KindLabelPrefix+k)
-	}
-	return strings.Join(out, ", ")
-}
-
-func quoteAll(list []string) []string {
-	out := make([]string, len(list))
-	for i, s := range list {
-		out[i] = fmt.Sprintf("%q", s)
-	}
-	return out
 }
 
 func (ev *ghEvent) commits(repo *gitrepo.Repo, head string) (base, prHead string, err error) {

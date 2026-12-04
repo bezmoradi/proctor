@@ -42,7 +42,6 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `browser.viewport` | Every page is 1280 by 800, in a `remote_url` browser too | No |
 | `browser.wait_for_met` | A `browser.click`'s `wait_for` that isn't met answers `wait_for_met: false`, which the step must expect to be `true` (BROWSER-04), so the step FAILs instead of being ERROR `timeout`; a path the page is already on is met only after the page navigates back to it | Yes: a claim or save on a browser step's `$.wait_for_met` |
 | `cassandra` | The cassandra driver: `cassandra.query` runs one CQL `SELECT` on a declared table at the connection's consistency, and the run starts only once the role is proven to read nothing else (DB-04) ([Cassandra checks](drivers/databases.md#cassandra-checks)) | Yes: `official: cassandra` |
-| `change_kind` | `--change-kind` on `proctor diff` and an authoritative `run` | No: a flag |
 | `ci.base` | The `proctor ci base` command: the base commit of a GitHub Actions job's pull request, merge group or push, read from its event and checked against the checkout ([The GitHub event](../guides/ci-github.md#the-github-event)) | No: a command |
 | `cleanup` | Cleanup steps (EXE-14) | Yes: `cleanup` |
 | `cleanup.eventually` | `eventually` on a cleanup step | Yes: `eventually` in `cleanup` |
@@ -98,7 +97,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `diff.expect_logs_narrowed` | `proctor diff` doesn't list an `expect_logs` mapping that holds every key of an earlier one, with equal values, as `log_error_allowed` | No |
 | `diff.fail_on_weakening` | `proctor diff --fail-on-weakening` exits 1 when it finds a weakening | No: a flag |
 | `diff.folders` | `proctor diff --base-dir DIR --head-dir DIR` | No: a flag |
-| `diff.github_event` | `proctor diff --github-event`: the base and the change kind from the GitHub Actions job's event ([The GitHub event](../guides/ci-github.md#the-github-event)) | No: a flag |
+| `diff.github_event` | `proctor diff --github-event`: the base from the GitHub Actions job's event ([The GitHub event](../guides/ci-github.md#the-github-event)) | No: a flag |
 | `diff.identities` | `proctor diff` lists `identity_type_changed` and `step_identity_changed`, and not an identity renamed with every step that used it | No |
 | `diff.network_allowed` | `proctor diff` lists `network_allowed` for a cli command that lost `network: none` | No |
 | `diff.none_removed` | `proctor diff` pairs assertions by matcher and path, so a removed `none` beside an `any` or `count` already on its path is `assertion_removed`, not `assertion_weakened` | No |
@@ -364,7 +363,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `run.env_file` | `proctor run --env-file` | No: a flag |
 | `run.env_file_authoritative` | `proctor run --authoritative --env-file`, from a file outside the checkout (MODE-01) | No: a flag |
 | `run.findings_one_pass` | An authoritative run, or a rehearsal, that an integrity finding stops still reports the findings that need no driver started, such as SIM-01 beside INT-14, the binding's and the official drivers' checksums (INT-17) | No |
-| `run.github_event` | `proctor run --authoritative --github-event`: the pull request head or base and the change kind from the GitHub Actions job's event, with its name checked against the OIDC token's `event_name` ([The GitHub event](../guides/ci-github.md#the-github-event)) | No: a flag |
+| `run.github_event` | `proctor run --authoritative --github-event`: the pull request head or base from the GitHub Actions job's event, with its name checked against the OIDC token's `event_name` ([The GitHub event](../guides/ci-github.md#the-github-event)) | No: a flag |
 | `run.id_placed_instance` | On more than one instance, a placed scenario's `${run.id}` holds the instance's number, so it differs on each | No: the form of a value Proctor makes |
 | `run.id_placed_letters` | A placed scenario's `${run.id}` adds `i` and the instance's number, so the run id keeps to lower-case letters, digits and `-` on any number of instances | No: the form of a value Proctor makes |
 | `run.instance` | `proctor run --instance N` runs against an instance that `proctor env up` or `--keep-environment` left up | No: a flag |

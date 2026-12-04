@@ -470,49 +470,18 @@ scenarios:
           length: { $.stdout_json.diff.weakenings: 2, $.stdout_json.diff.driver_changes: 1 }
 
   - id: DIF-006
-    name: proctor diff --change-kind passes a fix that only adds scenarios and assertions, fails a fix that weakens and a refactor that changes a protected file (CHG-02), and refuses an unknown kind (CHG-01)
+    name: proctor diff lists an added specification and its manifest entry as protected changes, with no weakening
     steps:
-      - id: fix-adds
+      - id: adds
         do: cli.run
-        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/added/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/added/head, --change-kind, fix, --change-kind-source, label] }
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/added/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/added/head] }
         expect:
           equal:
             $.exit_code: 0
             $.stdout_json.result: passed
             $.stdout_json.protected_changes: 3
             $.stdout_json.weakenings: 0
-            $.stdout_json.change_kind.kind: fix
-            $.stdout_json.change_kind.source: label
-            $.stdout_json.change_kind.label: proctor:fix
-            $.stdout_json.change_kind.mismatches: []
             $.stdout_json.diff.files[2]: { change: added, path: proctor/specs/b.yaml, new_mode: "100644" }
-      - id: fix-weakens
-        do: cli.run
-        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/steps/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/steps/head, --change-kind, fix] }
-        expect:
-          equal:
-            $.exit_code: 4
-            $.stdout_json.result: integrity_violation
-            $.stdout_json.change_kind.mismatches[0]: { place: proctor/approved/a/D-021.transcript.yaml, reason: "modified; a fix may add approved files, not change, move or remove them" }
-            $.stdout_json.change_kind.mismatches[1]: { place: D-001, reason: "weakening scenario_removed: the scenario and all its assertions were removed" }
-            $.stdout_json.change_kind.mismatches[43]: { place: D-003 b, reason: "step changed from verification step to removed; 1 of 1 assertion(s) moved to a" }
-            $.stdout_json.change_kind.mismatches[50]: { place: D-003 b, reason: assertion equal $.stdout_text moved to step a }
-          length: { $.stdout_json.change_kind.mismatches: 53 }
-      - id: refactor
-        do: cli.run
-        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/added/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/added/head, --change-kind, refactor] }
-        expect:
-          equal:
-            $.exit_code: 4
-            $.stdout_json.change_kind.mismatches[0]: { place: proctor/manifest.yaml, reason: "modified; a refactor changes no protected file" }
-            $.stdout_json.change_kind.mismatches[2]: { place: proctor/specs/b.yaml, reason: "added; a refactor changes no protected file" }
-          length: { $.stdout_json.change_kind.mismatches: 3 }
-      - id: unknown
-        do: cli.run
-        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/added/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/added/head, --change-kind, nope] }
-        expect:
-          equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "proctor diff: CHG-01: unknown change kind \"nope\"" }
 
   - id: DIF-007
     name: proctor diff refuses arguments that name neither two commits nor two folders, and a folder that isn't there

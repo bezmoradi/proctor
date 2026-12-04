@@ -7,7 +7,6 @@ Proctor's words, and the model behind its checks. Each term links to the page th
 - **Specification:** a YAML file under `proctor/` holding a suite of scenarios and tables. The manifest lists every specification, and an unlisted YAML file there is refused (INT-05) by `validate`, `integrity`, `run` and `mutate` before anything starts, so a scenario can't be dropped by leaving it out.
 - **Protected inputs:** the files whose change changes what Proctor checks: everything under the folder holding `proctor.yaml` (`proctor/` by default), `.github/`, `.gitattributes`, `.gitmodules`, `.lfsconfig`, CODEOWNERS, and any `protected_paths`. CODEOWNERS makes a person approve each change to them; Proctor finds and lists the changes, and approves nothing.
 - **Weakening:** a protected change after which the checks catch less, such as a removed assertion, an added waiver, a longer wait or a step moved into setup. `proctor diff` lists weakenings first, and lists every added step with what it asserts. See [`proctor diff`](reference/diff.md).
-- **Change kind:** what a pull request claims it is (`refactor`, `docs`, `fix` or `feature`). A claim can add a failure, never remove one. See [Change kind](guides/ci-github.md#change-kind).
 
 ## Scenarios and steps
 

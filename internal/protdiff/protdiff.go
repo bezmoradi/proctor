@@ -62,8 +62,6 @@ type ExpectationChange struct {
 	What     string `json:"what"`
 	From     string `json:"from"`
 	To       string `json:"to"`
-
-	approvedFile bool
 }
 
 type AssertionMove struct {
@@ -106,6 +104,24 @@ type AddedStep struct {
 }
 
 func (r *Result) Count() int { return len(r.Files) }
+
+func (w Weakening) Place(configPath string) string {
+	switch {
+	case w.Scenario != "":
+		return strings.TrimSpace(w.Scenario + " " + w.Step)
+	case w.Driver != "":
+		return "driver " + w.Driver
+	case w.Mutant != "":
+		return "mutant " + w.Mutant
+	case w.Coverage != "":
+		return w.Coverage
+	case w.File != "" && w.Route != "":
+		return w.File + " route " + w.Route
+	case w.File != "":
+		return w.File
+	}
+	return configPath
+}
 
 func BaseForTestMerge(repo *gitrepo.Repo, merge, prHead string) (string, error) {
 	m, err := repo.ResolveCommit(merge)

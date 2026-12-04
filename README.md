@@ -6,7 +6,7 @@ Proctor checks that an application still does what people agreed it should do, a
 
 - The expected behavior lives in YAML specifications under a protected folder, and people approve changes to them through code-owner review.
 - A trusted CI job runs every listed scenario against the application built from the tested commit and records what it checked. Proctor approves nothing; GitHub's branch protection does, using Proctor's check and report as evidence.
-- Static integrity checks and a semantic diff of protected changes list weakenings first, with an optional [change kind](docs/guides/ci-github.md#change-kind).
+- Static integrity checks and a semantic diff of protected changes list weakenings first.
 - Official drivers:
   - **Web and APIs:** HTTP (with streams and binary, large and file bodies), gRPC (unary and streaming calls checked against your `.proto` files), WebSocket, a headless browser, and Model Context Protocol (MCP) servers.
   - **Databases, read-only:** PostgreSQL, MySQL and MariaDB, MongoDB, SQLite, Apache Cassandra, and Redis (with Pub/Sub).

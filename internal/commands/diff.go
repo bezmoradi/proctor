@@ -16,7 +16,6 @@ type diffOptions struct {
 	common
 	base, head, prHead string
 	baseDir, headDir   string
-	kind, kindSource   string
 	workingTree, brief bool
 	githubEvent        bool
 	failOnWeakening    bool
@@ -31,7 +30,6 @@ func newDiffCmd(stdout, stderr io.Writer) *cobra.Command {
 		Example: `  proctor diff --base main --head HEAD
   proctor diff --head "$TEST_MERGE" --pr-head "$PR_HEAD" --json
   proctor diff --github-event --json
-  proctor diff --base main --head HEAD --change-kind fix
   proctor diff --base-dir /tmp/before --head-dir /tmp/after
   proctor diff --base origin/main --working-tree --brief`,
 		Args: cobra.NoArgs,
@@ -49,19 +47,15 @@ func newDiffCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd.Flags().BoolVar(&o.workingTree, "working-tree", false, "compare the merge base of --base and HEAD with the working tree: uncommitted changes and untracked files that Git doesn't ignore")
 	cmd.Flags().BoolVar(&o.brief, "brief", false, "print one PROCTOR WEAKENING line per weakening and a count line, or nothing when no protected file changed; for hooks")
 	cmd.Flags().BoolVar(&o.failOnWeakening, "fail-on-weakening", false, "exit 1 when the comparison finds a weakening")
-	cmd.Flags().BoolVar(&o.githubEvent, "github-event", false, "compare the checked-out commit, or --head, with the base this GitHub Actions job's event gives, with the change kind from a proctor: label, as proctor ci base and run --github-event read them; instead of --base, --pr-head, --change-kind and --change-kind-source")
-	addChangeKind(cmd, &o.kind, &o.kindSource)
+	cmd.Flags().BoolVar(&o.githubEvent, "github-event", false, "compare the checked-out commit, or --head, with the base this GitHub Actions job's event gives, as proctor ci base and run --github-event read them; instead of --base and --pr-head")
 	return cmd
 }
 
 func diff(o diffOptions, stdout, stderr io.Writer) int {
-	kindGiven, sourceGiven := o.set("change-kind"), o.set("change-kind-source")
 	if o.githubEvent {
-		code := diffEvent(&o, stderr)
-		if code != exitOK {
+		if code := diffEvent(&o, stderr); code != exitOK {
 			return code
 		}
-		kindGiven, sourceGiven = o.kind != "", o.kind != ""
 	}
 	c, base, head, prHead := o.common, o.base, o.head, o.prHead
 	folders := o.baseDir != "" || o.headDir != ""
@@ -73,11 +67,6 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 	}
 	if o.brief && c.json {
 		fmt.Fprintln(stderr, "proctor diff: --brief and --json are two output forms; give one")
-		return exitInvalid
-	}
-	kind, err := protdiff.ParseKind(o.kind, kindGiven, o.kindSource, sourceGiven)
-	if err != nil {
-		fmt.Fprintf(stderr, "proctor diff: CHG-01: %s\n", safe(err.Error()))
 		return exitInvalid
 	}
 	var src protdiff.Source
@@ -121,27 +110,21 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 	if err != nil {
 		return diffError(stdout, stderr, c.json, err)
 	}
-	if err := kind.Check(src, res, c.config); err != nil {
-		return diffError(stdout, stderr, c.json, err)
-	}
 	code := exitOK
-	switch {
-	case len(kind.Mismatches) > 0:
-		code = exitIntegrity
-	case o.failOnWeakening && len(res.Weakenings) > 0:
+	if o.failOnWeakening && len(res.Weakenings) > 0 {
 		code = exitFailed
 	}
 	if c.json {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
-		_ = enc.Encode(map[string]any{"result": resultName(code), "exit_code": code, "protected_changes": res.Count(), "weakenings": len(res.Weakenings), "change_kind": kind, "diff": res})
+		_ = enc.Encode(map[string]any{"result": resultName(code), "exit_code": code, "protected_changes": res.Count(), "weakenings": len(res.Weakenings), "diff": res})
 		return code
 	}
 	if o.brief {
-		writeBrief(stdout, res, kind, c.config, o)
+		writeBrief(stdout, res, c.config, o)
 		return code
 	}
-	fmt.Fprintf(stdout, "PROCTOR DIFF\n\nBase: %s\nHead: %s\nChange kind: %s\n\n", safe(res.Base), safe(res.Head), changeKindLine(kind))
+	fmt.Fprintf(stdout, "PROCTOR DIFF\n\nBase: %s\nHead: %s\n\n", safe(res.Base), safe(res.Head))
 	if res.Count() == 0 {
 		fmt.Fprintln(stdout, "Protected changes against base: none")
 		return code
@@ -224,14 +207,13 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "  scenarios not compared (file doesn't parse on one side): %s\n", safe(u))
 	}
 	fmt.Fprintf(stdout, "\nProtected changes against base: %d (approval required)\n", res.Count())
-	writeKindMismatches(stdout, kind)
 	return code
 }
 
 const briefDetailLimit = 160
 
-func writeBrief(w io.Writer, res *protdiff.Result, kind *protdiff.KindCheck, config string, o diffOptions) {
-	if res.Count() == 0 && len(kind.Mismatches) == 0 {
+func writeBrief(w io.Writer, res *protdiff.Result, config string, o diffOptions) {
+	if res.Count() == 0 {
 		return
 	}
 	for _, wk := range res.Weakenings {
@@ -245,9 +227,6 @@ func writeBrief(w io.Writer, res *protdiff.Result, kind *protdiff.KindCheck, con
 		}
 		line += ": " + string(detail) + ". Restore it, or say why in the pull request: a code owner must approve it."
 		fmt.Fprintln(w, safe(line))
-	}
-	for _, m := range kind.Mismatches {
-		fmt.Fprintln(w, safe(fmt.Sprintf("PROCTOR CHANGE KIND: %s: %s; take it out of the change, or claim the kind that fits it (CHG-02)", m.Place, m.Reason)))
 	}
 	for _, in := range res.Information {
 		fmt.Fprintln(w, safe(fmt.Sprintf("PROCTOR NOTE: %s: %s: %s.", in.Scenario, in.Kind, in.Detail)))
@@ -269,28 +248,6 @@ func shortID(oid string) string {
 		return oid[:12]
 	}
 	return oid
-}
-
-func addChangeKind(cmd *cobra.Command, kind, source *string) {
-	cmd.Flags().StringVar(kind, "change-kind", "", "the kind of change the author claims: refactor, docs, fix or feature; a refactor or docs change fails on any protected change and a fix on anything but added scenarios and assertions (CHG-02)")
-	cmd.Flags().StringVar(source, "change-kind-source", protdiff.KindFromFlag, "where --change-kind came from, recorded in the report: flag, or label when the workflow mapped a proctor:<kind> pull request label")
-}
-
-func changeKindLine(k *protdiff.KindCheck) string {
-	if k.Source == protdiff.KindFromNone {
-		return k.Kind
-	}
-	return safe(k.Kind) + " (" + safe(k.SourceText()) + ")"
-}
-
-func writeKindMismatches(w io.Writer, k *protdiff.KindCheck) {
-	if len(k.Mismatches) == 0 {
-		return
-	}
-	fmt.Fprintf(w, "\nChange kind %s doesn't match the protected changes (CHG-02: %s): %d mismatch(es); take each out of the change, or, if the change really is of another kind, claim that kind\n", safe(k.Kind), safe(k.Rule), len(k.Mismatches))
-	for _, m := range k.Mismatches {
-		fmt.Fprintf(w, "  %s: %s\n", safe(m.Place), safe(m.Reason))
-	}
 }
 
 const int08Fix = "; check that this clone has both commits (fetch-depth: 0 in CI), and that the folders compared hold only files, folders and links"
@@ -370,17 +327,13 @@ func addedLine(a protdiff.AddedStep) string {
 }
 
 func diffEvent(o *diffOptions, stderr io.Writer) int {
-	for _, name := range []string{"base", "pr-head", "base-dir", "head-dir", "working-tree", "change-kind", "change-kind-source"} {
+	for _, name := range []string{"base", "pr-head", "base-dir", "head-dir", "working-tree"} {
 		if o.set(name) {
-			fmt.Fprintf(stderr, "proctor diff: MODE-07: --github-event takes the commits and the change kind from the event; don't give --%s with it\n", name)
+			fmt.Fprintf(stderr, "proctor diff: MODE-07: --github-event takes the commits from the event; don't give --%s with it\n", name)
 			return exitInvalid
 		}
 	}
 	ev, err := readGitHubEvent()
-	if err == nil {
-		o.kind, err = ev.changeKind()
-		o.kindSource = protdiff.KindFromLabel
-	}
 	if err != nil {
 		fmt.Fprintf(stderr, "proctor diff: %s\n", safe(err.Error()))
 		return eventExit(err)
