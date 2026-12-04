@@ -39,7 +39,7 @@ Database drivers read only. Each connects as a verification role or user that ca
 
 Each postgres, mysql and sqlite query must be one read-only statement (validation refuses anything else: DB-09, SQLITE-03), and a cassandra query one `SELECT` from a declared table (CASSANDRA-01/02); what a query may read is enforced by sqlite's authorizer at run time and, for postgres and mysql, by the verification role's grants, which Proctor proves before the run (DB-04), so an undeclared table is a run-time `query_error`, not a validation error. A connection's `timeout` bounds its steps (TIME-13).
 
-A saved value, like `${run.id}`, is text, while an integer column reads as a number, so `equal` between them fails: cast in the query, such as `SELECT CAST(id AS CHAR) AS id` on MySQL or `id::text` on PostgreSQL, to compare with an id the API returned as text.
+`${run.id}` is text, and a saved value keeps the type it had where it was saved, so an id the API returned as text doesn't `equal` an integer column, which reads as a number: cast in the query, such as `SELECT CAST(id AS CHAR) AS id` on MySQL or `id::text` on PostgreSQL, to compare with an id the API returned as text.
 
 ## Workers and messages
 
