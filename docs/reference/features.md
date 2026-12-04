@@ -134,7 +134,9 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `dynamodb.delete` | `dynamodb.delete`, a destructive act on one item by its whole key, with an optional `condition` ([DynamoDB updates and deletes](drivers.md#dynamodb-updates-and-deletes)) | Yes: `dynamodb.delete` |
 | `dynamodb.sets` | DynamoDB sets written and read as `{ $ss: [...] }`, `{ $ns: [...] }` and `{ $bs: [...] }` instead of lists (DDB-05) | Partly: a dynamodb step's `with`, expectation or save that names `$ss`, `$ns` or `$bs`; not a claim that relies on a set reading as an object without naming its key |
 | `dynamodb.update` | `dynamodb.update`, a destructive act that writes and removes attributes of one existing item, with an optional `condition` (DDB-04) | Yes: `dynamodb.update` |
+| `env.commands` | `proctor env up`, `env down` and `env status`: an instance of the environment that stays up between runs ([Keep an environment up](../guides/parallel-instances.md#keep-an-environment-up)) | No: a command |
 | `environment` | `environment`: `proctor run` starts and stops the environment with your scripts (ENV-01) | Yes: `environment` |
+| `environment.checkout` | `PROCTOR_CHECKOUT`, the checkout under test, for `prepare`, `up` and `down`, which in a `--base-environment` run don't run in it | No: a script's variable |
 | `environment.kit` | The [environment kit](../guides/environments.md): `PROCTOR_KIT_DIR`, the folder of this build's shell library and emulator recipes, for `prepare`, `up` and `down`, and `proctor kit DIR`, which writes it | Partly: an `environment` script (`prepare`, `up` or `down`) whose text names `PROCTOR_KIT_DIR` or `proctor-env.sh`; a script that reaches the kit only through another file it runs or sources, and a `mutation` script, aren't read for it, so list it by hand then |
 | `environment.kit_cassandra_reader` | `proctor_cassandra_reader ADMIN ROLE KEYSPACE.TABLE...` in the [environment kit](../guides/environments.md#cassandra) makes a role that can only read the tables given, checks it as DB-04 does, and prints its password | No: a kit function |
 | `environment.kit_compose_logs` | `proctor_compose_logs SERVICE [NAME]` in the [environment kit](../guides/environments.md#services-in-compose) follows a running Compose service's log into a file of the instance, for `app_logs.file` and `proctor_wait_log` | No: a kit function |
@@ -340,14 +342,17 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `report.verdict` | The `proctor report verdict` command: a pipeline's final gate on a saved report ([The verdict](../guides/ci-github.md#the-verdict)) | No: a command |
 | `requires` | `requires` in `proctor.yaml` (INT-22) | No: a Proctor without it refuses the key |
 | `requires.disposable_environment` | `requires: disposable_environment` on a scenario or table | Yes: `requires: disposable_environment` |
+| `run.base_environment` | `proctor run --authoritative --base-environment`: Proctor starts the environment with the base commit's scripts, copied outside the checkout, and `--environment-var` ([The environment from the base commit](../guides/ci-github.md#the-environment-from-the-base-commit)) | No: a flag |
 | `run.env_file` | `proctor run --env-file` | No: a flag |
 | `run.env_file_authoritative` | `proctor run --authoritative --env-file`, from a file outside the checkout (MODE-01) | No: a flag |
 | `run.github_event` | `proctor run --authoritative --github-event`: the pull request head or base and the change kind from the GitHub Actions job's event, with its name checked against the OIDC token's `event_name` ([The GitHub event](../guides/ci-github.md#the-github-event)) | No: a flag |
 | `run.id_placed_instance` | On more than one instance, a placed scenario's `${run.id}` holds the instance's number, so it differs on each | No: the form of a value Proctor makes |
 | `run.id_placed_letters` | A placed scenario's `${run.id}` adds `i` and the instance's number, so the run id keeps to lower-case letters, digits and `-` on any number of instances | No: the form of a value Proctor makes |
+| `run.instance` | `proctor run --instance N` runs against an instance that `proctor env up` or `--keep-environment` left up | No: a flag |
 | `run.instances` | Parallel instances: `environment.instances`, `parallel_safe` and `proctor run --instances` | Yes: `instances`, `parallel_safe` |
 | `run.instances_driver_list` | On several instances, the terminal lists drivers the same on every instance once, marked `(all instances)`, before each instance's own drivers ([Parallel instances](../guides/parallel-instances.md#run)) | No |
 | `run.json_refusals` | A `run` refused before it reads the configuration reports on stdout with `--json` | No |
+| `run.keep_environment` | `proctor run --keep-environment` leaves each instance whose `up` succeeded up, with `kept` in the report | No: a flag |
 | `run.only` | `proctor run --only` | No: a flag |
 | `run.plan_busiest` | The plan's floor line names the heaviest file or group and gives this run's busiest instance's weight beside it, and each placed file's weight | No |
 | `run.plan_fewer_reason` | When a run starts fewer instances than `--instances` asks for, the plan says why | No |

@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -46,14 +45,17 @@ type instanceRun struct {
 	Up             *scriptRun `json:"up,omitempty"`
 	Down           *scriptRun `json:"down,omitempty"`
 	LeftRunning    []string   `json:"left_running,omitempty"`
+	Kept           bool       `json:"kept,omitempty"`
 	Problem        string     `json:"problem,omitempty"`
 	bound          bool
+	left           []string
 }
 
 type instancesDoc struct {
 	Prepare        *scriptRun    `json:"prepare,omitempty"`
 	PrepareProblem string        `json:"prepare_problem,omitempty"`
 	Runs           []instanceRun `json:"runs"`
+	keptShown      bool
 }
 
 type scriptRun struct {
@@ -611,22 +613,11 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	if err != nil {
 		return setup(exitInvalid, err.Error())
 	}
-	base, err := instancesFolder(rep.Config.InstancePrefix(), repoDir)
+	place, what, err := openEnvPlace(rep.Config.InstancePrefix(), repoDir)
 	if err != nil {
-		return setup(pathErrorCode(err), "instance folders: "+err.Error())
+		return setup(pathErrorCode(err), what+err.Error())
 	}
-	here, err := checkoutFolder(base, repoDir)
-	if err != nil {
-		return setup(pathErrorCode(err), "instance folders: "+err.Error())
-	}
-	sharedFolder := filepath.Join(here, sharedDir)
-	if err := privateFolder(sharedFolder); err != nil {
-		return setup(pathErrorCode(err), "the shared folder: "+err.Error())
-	}
-	kitDir, err := lifecycle.KitIn(here, Version)
-	if err != nil {
-		return setup(exitError, "the environment kit: "+err.Error())
-	}
+	base, here := place.base, place.here
 	past, err := loadTimings(o.timings, here)
 	if err != nil {
 		return setup(exitInvalid, err.Error())
@@ -635,22 +626,39 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	weighed := planFiles(rep, units, past)
 	plan := lifecycle.MakePlan(weighed, o.instances)
 	floor := lifecycle.PlanFloor(weighed, env.MaxInstances())
-	slots, err := lifecycle.AcquireSlots(base, len(plan.Shares), maxSlots)
-	if err != nil {
+	var slots *lifecycle.Slots
+	if o.reuse > 0 {
+		var busy bool
+		slots, busy, err = lifecycle.AcquireSlot(base, o.reuse)
+		switch {
+		case err != nil:
+			return setup(exitError, "instance slots: "+err.Error())
+		case busy:
+			return setup(exitError, fmt.Sprintf("instance %d is in use by another run of this project; wait for it to finish", o.reuse))
+		}
+		if !keptAt(base)(o.reuse) {
+			slots.Release()
+			return setup(exitInvalid, fmt.Sprintf("instance %d isn't kept up: start it with proctor env up --instance %d, or run with --keep-environment; proctor env status lists the instances that are up (%s)", o.reuse, o.reuse, keptRule))
+		}
+	} else if slots, err = lifecycle.AcquireSlots(base, len(plan.Shares), maxSlots, keptAt(base)); err != nil {
 		return setup(exitError, "instance slots: "+err.Error())
 	}
 	defer slots.Release()
+	scripts := localScripts(rep, repoDir)
+	doc := &instancesDoc{Runs: make([]instanceRun, len(plan.Shares))}
+	lives := make([]*instanceLife, len(plan.Shares))
 	insts := make([]model.Instance, len(plan.Shares))
-	homes := make([]string, len(plan.Shares))
 	stale := make([]bool, len(plan.Shares))
 	for k, slot := range slots.Indexes {
-		homes[k] = filepath.Join(base, strconv.Itoa(slot))
-		insts[k] = model.NewInstance(rep.Config.InstancePrefix(), slot)
-		insts[k].Dir = filepath.Join(homes[k], "state")
-		if stale[k] = leftUp(homes[k]); stale[k] {
+		lives[k] = place.life(scripts, slot, len(plan.Shares), &doc.Runs[k])
+		insts[k] = lives[k].in
+		if o.reuse > 0 {
 			continue
 		}
-		if err := homeFolder(homes[k], insts[k].Dir, ""); err != nil {
+		if stale[k] = leftUp(lives[k].home); stale[k] {
+			continue
+		}
+		if err := homeFolder(lives[k].home, insts[k].Dir, ""); err != nil {
 			return setup(pathErrorCode(err), "instance folder: "+err.Error())
 		}
 	}
@@ -667,9 +675,6 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	if rd != nil {
 		shared = &sharedReceived{dir: rd, sums: map[string][32]byte{}}
 	}
-	prepare, up, down := rep.EnvironmentScripts()
-	abs := func(p string) string { return filepath.Join(repoDir, filepath.FromSlash(p)) }
-	doc := &instancesDoc{Runs: make([]instanceRun, len(insts))}
 	parts := make([]runner.Part, len(insts))
 	shares := make([][]runner.SpecFile, len(insts))
 	for k := range insts {
@@ -681,18 +686,8 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 		}
 	}
 	hidden := sensitiveEnv()
-	if prepare != "" {
-		release, err := lifecycle.Lock(ctx, filepath.Join(base, "prepare.lock"))
-		if err != nil {
-			doc.PrepareProblem = "the prepare script couldn't take its lock: " + err.Error()
-		} else {
-			doc.Prepare = runScript(ctx, nil, abs(prepare), repoDir, filepath.Join(here, "prepare.log"), o.upTimeout,
-				lifecycle.ScriptEnv("PROCTOR_INSTANCES="+strconv.Itoa(len(insts)), lifecycle.SharedDirVar+"="+sharedFolder, lifecycle.KitDirVar+"="+kitDir))
-			release()
-			if why := doc.Prepare.failure("prepare", hidden); why != "" {
-				doc.PrepareProblem = why + "; see " + doc.Prepare.Log
-			}
-		}
+	if o.reuse == 0 {
+		doc.Prepare, doc.PrepareProblem = place.prepare(ctx, scripts, len(insts), o.upTimeout, hidden)
 	}
 	placed := map[string]bool{}
 	for _, idx := range [][]int{plan.First, plan.Last} {
@@ -706,10 +701,9 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 		wg.Add(1)
 		go func(k int) {
 			defer wg.Done()
-			in := insts[k]
-			run := &doc.Runs[k]
-			home := homes[k]
-			run.Index, run.Name, run.Dir, run.Logs = in.Index, in.Name, in.Dir, home
+			l := lives[k]
+			in := l.in
+			run := l.run
 			parts[k] = runner.Part{Instance: in, Specs: shares[k]}
 			fail := func(code int, why string) {
 				run.Problem = why
@@ -727,60 +721,42 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 			}
 			p, stop := newInstanceProgress(stderr, progressOff, prefix, progressMu)
 			defer stop()
-			envFile := filepath.Join(home, "env")
-			vars := lifecycle.ScriptEnv("PROCTOR_INSTANCE="+strconv.Itoa(in.Index), "PROCTOR_INSTANCES="+strconv.Itoa(len(insts)),
-				"PROCTOR_INSTANCE_NAME="+in.Name, "PROCTOR_INSTANCE_DIR="+in.Dir, lifecycle.EnvFileVar+"="+envFile, lifecycle.SharedDirVar+"="+sharedFolder, lifecycle.KitDirVar+"="+kitDir)
-			if stale[k] {
-				kept := filepath.Join(base, strconv.Itoa(slots.Indexes[k])+"."+recoverLog)
-				run.Recovered = runScript(context.WithoutCancel(ctx), nil, abs(down), repoDir, kept, o.downTimeout, vars)
-				hide := append(envFileValues(envFile), hidden...)
-				if err := homeFolder(home, in.Dir, kept); err != nil {
-					fail(pathErrorCode(err), "instance folder: "+err.Error())
+			if o.reuse > 0 {
+				run.Kept = true
+			} else {
+				if stale[k] {
+					if err := l.recoverDown(ctx, o.downTimeout, hidden); err != nil {
+						fail(pathErrorCode(err), "instance folder: "+err.Error())
+						return
+					}
+				}
+				code, why := l.startUp(ctx, o.upTimeout, hidden)
+				if run.Up != nil {
+					defer func() {
+						if o.keep && why == "" {
+							err := l.keepUp(len(insts), rep.ConfigPath)
+							if err == nil {
+								return
+							}
+							run.Problem = strings.TrimPrefix(run.Problem+"; "+err.Error()+", so down ran", "; ")
+						}
+						if why := l.stopDown(ctx, o.downTimeout, hidden); why != "" {
+							run.Problem = strings.TrimPrefix(run.Problem+"; "+why, "; ")
+							parts[k].Code, parts[k].Problem = runner.WorseExit(parts[k].Code, exitError), run.Problem
+						}
+					}()
+				}
+				if why != "" {
+					fail(code, why)
 					return
 				}
-				run.Recovered.Log = filepath.Join(home, recoverLog)
-				run.Recovered.failure("down", hide)
 			}
-			if err := os.WriteFile(envFile, nil, 0o600); err != nil {
-				fail(exitError, "cannot create PROCTOR_ENV_FILE: "+err.Error())
-				return
-			}
-			defer os.Remove(envFile)
-			if err := os.WriteFile(filepath.Join(home, upMarker), nil, 0o600); err != nil {
-				fail(exitError, "cannot mark the instance as started: "+err.Error())
-				return
-			}
-			group, err := lifecycle.HoldGroup()
-			if err != nil {
-				fail(exitError, err.Error())
-				return
-			}
-			run.Up = runScript(ctx, group, abs(up), repoDir, filepath.Join(home, "up.log"), o.upTimeout, vars)
-			defer func() {
-				run.Down = runScript(context.WithoutCancel(ctx), group, abs(down), repoDir, filepath.Join(home, "down.log"), o.downTimeout, vars)
-				left, err := group.Stop()
-				run.LeftRunning = left
-				if err != nil {
-					run.LeftRunning = append(run.LeftRunning, err.Error())
-				}
-				if why := run.Down.failure("down", append(envFileValues(envFile), hidden...)); why != "" {
-					why += "; it may have left containers, processes or files behind; see " + run.Down.Log
-					run.Problem = strings.TrimPrefix(run.Problem+"; "+why, "; ")
-					parts[k].Code, parts[k].Problem = runner.WorseExit(parts[k].Code, exitError), run.Problem
-				} else {
-					_ = os.Remove(filepath.Join(home, upMarker))
-				}
-			}()
-			if why := run.Up.failure("up", append(envFileValues(envFile), hidden...)); why != "" {
-				fail(exitError, why+"; see "+run.Up.Log)
-				return
-			}
-			written, err := lifecycle.ReadEnvFile(envFile)
+			written, err := lifecycle.ReadEnvFile(l.envFile)
 			if err != nil {
 				fail(exitError, "PROCTOR_ENV_FILE, as the up script left it: "+err.Error())
 				return
 			}
-			b, err := readBinding(in.Text(env.BindingTemplate()))
+			b, err := readBinding(in.Text(scripts.binding))
 			if err != nil {
 				fail(exitInvalid, err.Error())
 				return
@@ -825,15 +801,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 		fmt.Fprintf(stderr, "proctor: saving the scenario durations for the next run's plan: %s\n", safe(err.Error()))
 	}
 	out.ScrubWith(opt.Scrub, rep.Config)
-	doc.PrepareProblem = opt.Scrub.Clean(doc.PrepareProblem)
-	doc.Prepare.finish(opt.Scrub)
-	for k := range doc.Runs {
-		r := &doc.Runs[k]
-		r.Problem = opt.Scrub.Clean(r.Problem)
-		for _, sr := range []*scriptRun{r.Recovered, r.Up, r.Down} {
-			sr.finish(opt.Scrub)
-		}
-	}
+	doc.finish(opt.Scrub)
 	if sel != nil {
 		out.Selection = sel
 		if out.ExitCode == exitOK {
@@ -847,7 +815,21 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 			out.Result = resultName(out.ExitCode)
 		}
 	}
-	return emit(func(w io.Writer, asJSON bool) int { return writeInstancesRun(w, asJSON, rep, out, doc, o.tree) })
+	return emit(func(w io.Writer, asJSON bool) int {
+		return writeInstancesRun(w, asJSON, rep, out, doc, o.tree, configFlag(o.config))
+	})
+}
+
+func (doc *instancesDoc) finish(sh *runner.SharedScrub) {
+	doc.PrepareProblem = sh.Clean(doc.PrepareProblem)
+	doc.Prepare.finish(sh)
+	for k := range doc.Runs {
+		r := &doc.Runs[k]
+		r.Problem = sh.Clean(r.Problem)
+		for _, sr := range []*scriptRun{r.Recovered, r.Up, r.Down} {
+			sr.finish(sh)
+		}
+	}
 }
 
 func runLogged(ctx context.Context, g *lifecycle.Group, path, workDir, logPath string, timeout time.Duration, env []string) lifecycle.Script {
@@ -859,7 +841,7 @@ func runLogged(ctx context.Context, g *lifecycle.Group, path, workDir, logPath s
 	return g.Run(ctx, path, workDir, nil, env, timeout, f)
 }
 
-func writeInstancesRun(w io.Writer, asJSON bool, rep *integrity.Report, out *runner.Outcome, doc *instancesDoc, tree treeState) int {
+func writeInstancesRun(w io.Writer, asJSON bool, rep *integrity.Report, out *runner.Outcome, doc *instancesDoc, tree treeState, cflag string) int {
 	if asJSON {
 		return writeLocalRunDoc(w, rep, out, tree, map[string]any{"instances": doc})
 	}
@@ -867,11 +849,11 @@ func writeInstancesRun(w io.Writer, asJSON bool, rep *integrity.Report, out *run
 	if shown.Target == "" && !slices.ContainsFunc(doc.Runs, func(r instanceRun) bool { return r.bound }) {
 		shown.Target = notStartedTarget
 	}
-	writeRunWith(w, rep, &shown, localMode, func(w io.Writer) { writeInstanceLines(w, doc) })
+	writeRunWith(w, rep, &shown, localMode, func(w io.Writer) { writeInstanceLines(w, doc, cflag) })
 	return out.ExitCode
 }
 
-func writeInstanceLines(w io.Writer, doc *instancesDoc) {
+func writeInstanceLines(w io.Writer, doc *instancesDoc, cflag string) {
 	if doc.Prepare != nil {
 		fmt.Fprintf(w, "Prepare:         %s\n", scriptLine(&doc.Prepare.Script))
 	}
@@ -880,7 +862,10 @@ func writeInstanceLines(w io.Writer, doc *instancesDoc) {
 		writeLogTail(w, doc.Prepare)
 	}
 	for _, r := range doc.Runs {
-		line := fmt.Sprintf("instance %d (%s): %s", r.Index, safe(r.Name), safe(strings.Join(r.Specifications, ", ")))
+		line := fmt.Sprintf("instance %d (%s)", r.Index, safe(r.Name))
+		if len(r.Specifications) > 0 {
+			line += ": " + safe(strings.Join(r.Specifications, ", "))
+		}
 		if r.Recovered != nil {
 			line += "; the last run here never ran down, so down ran first: " + scriptLine(&r.Recovered.Script)
 		}
@@ -889,6 +874,17 @@ func writeInstanceLines(w io.Writer, doc *instancesDoc) {
 		}
 		if r.Down != nil {
 			line += ", down " + scriptLine(&r.Down.Script)
+		}
+		switch {
+		case r.Kept && r.Up == nil:
+			line += "; already up, and left up"
+		case r.Kept && doc.keptShown:
+			line += "; kept up"
+		case r.Kept:
+			line += fmt.Sprintf("; kept up: proctor run --instance %d%s runs against it again, proctor env down --instance %d%s stops it", r.Index, cflag, r.Index, cflag)
+		}
+		if len(r.left) > 0 {
+			line += "; still running in up's process group, which Proctor no longer holds, so down must stop it: " + safe(strings.Join(r.left, ", "))
 		}
 		if r.Up == nil && doc.PrepareProblem != "" {
 			line += "; not started, because the prepare script failed"

@@ -44,6 +44,11 @@ type authOptions struct {
 	approved                      string
 	approvedGiven, event          bool
 	lookup                        func(string) (string, bool)
+	baseEnvironment               bool
+	envVars                       []string
+	upTimeout, downTimeout        time.Duration
+	instance                      *model.Instance
+	scrub                         *runner.SharedScrub
 }
 
 const (
@@ -97,6 +102,7 @@ type authReport struct {
 	Scenarios        []runner.ScenarioResult `json:"scenarios"`
 	Tables           []runner.TableResult    `json:"tables,omitempty"`
 	Received         string                  `json:"received,omitempty"`
+	Instances        *instancesDoc           `json:"instances,omitempty"`
 
 	runViolationsFrom int
 }
@@ -105,6 +111,7 @@ type authTrust struct {
 	Reason           string   `json:"reason,omitempty"`
 	Skipped          []string `json:"skipped,omitempty"`
 	WorkflowIdentity any      `json:"workflow_identity"`
+	Environment      string   `json:"environment,omitempty"`
 
 	WorkflowChanged                  any      `json:"workflow_changed"`
 	CodeownersErrors                 []string `json:"codeowners_errors"`
@@ -148,7 +155,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		fmt.Fprintln(stderr, "proctor run: "+msg)
 		return refusalReport("", mode, o.c.json, exitInvalid, msg, stdout, stderr)
 	}
-	if o.binding == "" {
+	if o.binding == "" && !o.baseEnvironment {
 		fmt.Fprintln(stderr, "proctor run: --binding is required")
 		return refusalReport(o.report, mode, o.c.json, exitInvalid, "--binding is required", stdout, stderr)
 	}
@@ -184,10 +191,11 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		ar.ChangeKind = kc
 	}
 
-	if inside, err := within(repo.Dir(), o.binding); err != nil {
-		invalid("binding: %v", err)
-	} else if inside {
-		invalid("MODE-01: the binding %s is inside the repository checkout; in authoritative mode it must come from outside it", o.binding)
+	ar.Trust.Environment = envFromBinding
+	if o.baseEnvironment {
+		ar.Trust.Environment = envFromBase
+	} else {
+		bindingOutside(repo.Dir(), o.binding, invalid)
 	}
 	o.lookup = os.LookupEnv
 	if o.envFile != "" {
@@ -293,25 +301,13 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		o.withheld = driversFromBase(repo, base, tested, rep, ar, o.c.config, o.upgradePrograms, o.driverRoots, violate)
 	}
 
-	var b model.Binding
-	if data, err := os.ReadFile(o.binding); err != nil {
-		invalid("binding: %v", err)
-	} else if err := strictyaml.Decode(data, &b); err != nil {
-		invalid("binding %s: %v", o.binding, err)
-	} else {
-		sum := sha256.Sum256(data)
-		if ar.Provenance.SHA256 == nil {
-			ar.Provenance.SHA256 = map[string]string{}
-		}
-		ar.Provenance.SHA256["binding"] = hex.EncodeToString(sum[:])
-		ar.Provenance.Environment = b.Environment
-		ar.Provenance.Image = b.Image
-		ar.Provenance.Images = b.Images
-		ar.Provenance.Programs = checkSubjects(&b, violate)
-		if rep != nil {
-			checkCLIWrappers(repo.Dir(), rep.Config, &b, invalid)
-			requireCLIWrapper(rep.Config, &b, invalid)
-		}
+	var b *model.Binding
+	var be *baseEnv
+	switch {
+	case o.binding != "":
+		b = authBinding(ar, repo.Dir(), rep, o.binding, violate, invalid)
+	case base != "" && o.baseEnvironment:
+		be = loadBaseEnv(repo, base, o.c.config, violate, invalid)
 	}
 	if ar.Provenance.Environment == "" {
 		ar.Provenance.Environment = "unnamed"
@@ -423,8 +419,12 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		code = exitInvalid
 	}
 	var out *runner.Outcome
-	if code == exitOK && ctx.Err() == nil {
-		code, out = authRun(ctx, o, ar, rep, &b)
+	switch {
+	case code != exitOK || ctx.Err() != nil:
+	case be != nil:
+		code, out = authEnvRun(ctx, o, ar, rep, be, repo, violate, invalid)
+	default:
+		code, out = authRun(ctx, o, ar, rep, b)
 	}
 	if rep != nil && rep.Config != nil && rep.Config.Requires != nil {
 		ar.RequiresFeatures = rep.RequiresFeatures
@@ -718,7 +718,7 @@ func newAuthReport(mode string) *authReport {
 
 func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.Report, b *model.Binding) (int, *runner.Outcome) {
 	opt := runner.Options{CallTimeout: o.callTimeout, ReadyTimeout: o.readyTimeout, LookupEnv: o.lookup, Authoritative: true, Progress: o.progress, RepoDir: o.programs, DriverRoots: o.driverRoots, Withheld: o.withheld,
-		Checkout: o.repoDir, ProtectedRoot: rep.ProtectedRoot}
+		Checkout: o.repoDir, ProtectedRoot: rep.ProtectedRoot, Instance: o.instance, Scrub: o.scrub}
 	refused := func(se *runner.SetupError) int {
 		if se.ExitCode == exitIntegrity {
 			ar.Violations = append(ar.Violations, se.Msgs...)
@@ -789,6 +789,44 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 		ar.Drivers = out.Drivers
 	}
 	return out.ExitCode, out
+}
+
+func authBinding(ar *authReport, repoDir string, rep *integrity.Report, path string, violate func(rule, format string, args ...any), invalid func(format string, args ...any)) *model.Binding {
+	b := &model.Binding{}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		invalid("binding: %v", err)
+		return b
+	}
+	if err := strictyaml.Decode(data, b); err != nil {
+		invalid("binding %s: %v", path, err)
+		return b
+	}
+	sum := sha256.Sum256(data)
+	if ar.Provenance.SHA256 == nil {
+		ar.Provenance.SHA256 = map[string]string{}
+	}
+	ar.Provenance.SHA256["binding"] = hex.EncodeToString(sum[:])
+	ar.Provenance.Environment = b.Environment
+	if b.Environment == "" {
+		ar.Provenance.Environment = "unnamed"
+	}
+	ar.Provenance.Image = b.Image
+	ar.Provenance.Images = b.Images
+	ar.Provenance.Programs = checkSubjects(b, violate)
+	if rep != nil {
+		checkCLIWrappers(repoDir, rep.Config, b, invalid)
+		requireCLIWrapper(rep.Config, b, invalid)
+	}
+	return b
+}
+
+func bindingOutside(repoDir, path string, invalid func(format string, args ...any)) {
+	if inside, err := within(repoDir, path); err != nil {
+		invalid("binding: %v", err)
+	} else if inside {
+		invalid("MODE-01: the binding %s is inside the repository checkout; in authoritative mode it must come from outside it", path)
+	}
 }
 
 func within(dir, path string) (bool, error) {
@@ -905,6 +943,12 @@ func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out 
 	}
 	fmt.Fprintf(w, "Workflow changed: %v\n", ar.Trust.WorkflowChanged)
 	fmt.Fprintf(w, "Change kind:     %s\n", changeKindText(ar.ChangeKind))
+	if ar.Trust.Environment == envFromBase {
+		fmt.Fprintf(w, "Environment:     %s\n", baseEnvNote)
+	}
+	if ar.Instances != nil {
+		writeInstanceLines(w, ar.Instances, "")
+	}
 	writeEarlier(w, ar.EarlierAttempts)
 	writeDrivers(w, ar.Drivers)
 	for _, n := range ar.Trust.RepositoryDriversFromBase {
@@ -1008,6 +1052,16 @@ func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config str
 	fmt.Fprintln(w, ".")
 	fmt.Fprintln(w)
 	writeKindSummary(w, ar.ChangeKind)
+	if ar.Trust.Environment == envFromBase {
+		fmt.Fprintf(w, "Environment: %s.\n\n", md(baseEnvNote))
+	}
+	if ar.Instances != nil {
+		for _, r := range ar.Instances.Runs {
+			if r.Problem != "" {
+				fmt.Fprintf(w, "- instance %d: %s\n\n", r.Index, md(r.Problem))
+			}
+		}
+	}
 	writeEarlierSummary(w, ar.EarlierAttempts)
 	if len(ar.Drivers) > 0 {
 		fmt.Fprintln(w, "| Driver | Program | Version | Origin | Proofs |\n|---|---|---|---|---|")

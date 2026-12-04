@@ -201,7 +201,7 @@ func (p Plan) prepare(ctx context.Context) *Script {
 		return &Script{Path: p.Prepare, ExitCode: -1, Error: "couldn't take its lock: " + err.Error(), Log: logPath}
 	}
 	defer release()
-	s := p.script(ctx, nil, p.Prepare, p.RepoDir, nil, lifecycle.ScriptEnv("PROCTOR_INSTANCES=1", lifecycle.SharedDirVar+"="+p.SharedDir, lifecycle.KitDirVar+"="+p.KitDir), p.UpTimeout, logPath)
+	s := p.script(ctx, nil, p.Prepare, p.RepoDir, nil, lifecycle.ScriptEnv("PROCTOR_INSTANCES=1", lifecycle.SharedDirVar+"="+p.SharedDir, lifecycle.KitDirVar+"="+p.KitDir, lifecycle.CheckoutVar+"="+p.RepoDir), p.UpTimeout, logPath)
 	return &s
 }
 
@@ -484,7 +484,7 @@ func applyEdits(dir string, edits []model.Edit) ([]FileHash, error) {
 }
 
 func scriptEnv(label, dir, envFile string, extra []string) []string {
-	return lifecycle.ScriptEnv(append([]string{"PROCTOR_MUTANT=" + label, "PROCTOR_MUTANT_DIR=" + dir, lifecycle.EnvFileVar + "=" + envFile}, extra...)...)
+	return lifecycle.ScriptEnv(append([]string{"PROCTOR_MUTANT=" + label, "PROCTOR_MUTANT_DIR=" + dir, lifecycle.EnvFileVar + "=" + envFile, lifecycle.CheckoutVar + "=" + dir}, extra...)...)
 }
 
 func emptyFolder(dir string) error {

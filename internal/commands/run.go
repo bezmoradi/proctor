@@ -35,6 +35,9 @@ type runOptions struct {
 	upgradePrograms                       string
 	authoritative, noProgress, rehearse   bool
 	githubEvent                           bool
+	keep, baseEnvironment                 bool
+	reuse                                 int
+	envVars                               []string
 	only                                  []string
 	rerunFailed, timings, envFile         string
 	instances                             int
@@ -92,6 +95,10 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 	f.StringSliceVar(&o.only, "only", nil, "local mode only: run just these scenarios, tables, table cases or specification ids (comma-separated or repeated); the run is reported as partial")
 	f.StringVar(&o.rerunFailed, "rerun-failed", "", "local mode only: run just the scenarios and table cases that didn't pass in this saved JSON report; the run is reported as partial")
 	f.IntVar(&o.instances, "instances", 1, "local mode only: start this many instances of the environment with proctor.yaml's environment scripts, run the selected specifications split among them at once, and report them as one run; more than 1 needs environment.parallel_safe")
+	f.BoolVar(&o.keep, "keep-environment", false, "local mode, with environment: leave each instance whose up script succeeded up after the run instead of running down, for proctor run --instance N to run against again and proctor env down to stop")
+	f.IntVar(&o.reuse, "instance", 0, "local mode, with environment: run against instance N, which proctor env up or run --keep-environment left up, without running prepare, up or down")
+	f.BoolVar(&o.baseEnvironment, "base-environment", false, "with --authoritative, instead of --binding: start one instance of the environment with the base commit's environment scripts, copied from its Git objects to a folder outside the checkout, run the scenarios against the binding its up script writes, and run its down script")
+	f.StringArrayVar(&o.envVars, "environment-var", nil, "with --base-environment: NAME=VALUE, or NAME to pass on Proctor's own value, given to the base commit's environment scripts, which get no other variable of Proctor's environment but PATH, HOME, TMPDIR, USER, LOGNAME, LANG and LC_ALL; repeat it for each variable")
 	f.StringVar(&o.timings, "timings", "", "with environment: a saved JSON report whose scenario durations balance the instances' shares, or none to weigh each scenario by its steps; without it, the durations of the earlier runs of this checkout do")
 	f.DurationVar(&o.upTimeout, "up-timeout", 45*time.Minute, "with environment: time limit for each run of the prepare and up scripts")
 	f.DurationVar(&o.downTimeout, "down-timeout", 10*time.Minute, "with environment: time limit for each run of the down script")
@@ -140,6 +147,21 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	if o.authoritative && o.set("instances") {
 		return refuse("proctor run: ", "--instances is for local runs: an authoritative run checks one environment, which the trusted workflow starts, and never runs the tested commit's environment scripts ("+instancesRule+")")
 	}
+	for _, name := range []string{"keep-environment", "instance"} {
+		if o.set(name) && (o.authoritative || bindingPath != "") {
+			return refuse("proctor run: ", "--"+name+" is for local runs that use proctor.yaml's environment scripts, not with --authoritative or --binding ("+keptRule+")")
+		}
+	}
+	if o.set("instance") {
+		for _, name := range []string{"instances", "keep-environment", "up-timeout", "down-timeout"} {
+			if o.set(name) {
+				return refuse("proctor run: ", "--instance and --"+name+" don't go together: --instance runs against an instance that is already up, without starting or stopping it ("+keptRule+")")
+			}
+		}
+		if msg := instanceFlagRefusal(o.reuse); msg != "" {
+			return refuse("proctor run: ", msg)
+		}
+	}
 	if o.upTimeout <= 0 || o.downTimeout <= 0 {
 		return refuse("proctor run: ", "--up-timeout and --down-timeout must be positive")
 	}
@@ -151,13 +173,29 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		}
 	}
 	if o.authoritative {
+		switch {
+		case o.baseEnvironment && bindingPath != "":
+			return refuse("proctor run: ", "--base-environment and --binding don't go together: give --binding for an environment the workflow starts, or --base-environment for Proctor to start the base commit's ("+baseEnvRule+")")
+		case !o.baseEnvironment:
+			for _, name := range []string{"environment-var", "up-timeout", "down-timeout"} {
+				if o.set(name) {
+					return refuse("proctor run: ", "--"+name+" goes with --base-environment ("+baseEnvRule+")")
+				}
+			}
+		case o.set("env-file"):
+			return refuse("proctor run: ", "--env-file goes with --binding: with --base-environment, the base commit's up script writes the file Proctor names in PROCTOR_ENV_FILE ("+baseEnvRule+")")
+		}
+		given, err := environmentVars(o.envVars)
+		if err != nil {
+			return refuse("proctor run: ", err.Error())
+		}
 		return runAuthoritative(ctx, authOptions{c: c, binding: bindingPath, commit: o.commit, base: o.base, prHead: o.prHead, report: o.report,
 			received: o.received, callTimeout: o.callTimeout, readyTimeout: o.readyTimeout, progress: progress,
 			kind: o.kind, kindSource: o.kindSource, kindGiven: o.set("change-kind"), kindSourceGiven: o.set("change-kind-source"),
 			earlier: o.earlier, earlierGiven: o.set("earlier-reports"), programs: o.programs, upgradePrograms: o.upgradePrograms, envFile: o.envFile, rehearse: o.rehearse,
-			approved: o.approved, approvedGiven: o.set("approved-head"), event: o.githubEvent}, stdout, stderr)
+			approved: o.approved, approvedGiven: o.set("approved-head"), event: o.githubEvent, baseEnvironment: o.baseEnvironment, envVars: given, upTimeout: o.upTimeout, downTimeout: o.downTimeout}, stdout, stderr)
 	}
-	for _, name := range []string{"commit", "base", "pr-head", "change-kind", "change-kind-source", "earlier-reports", "driver-programs", "upgrade-programs", "rehearse", "approved-head", "github-event"} {
+	for _, name := range []string{"commit", "base", "pr-head", "change-kind", "change-kind-source", "earlier-reports", "driver-programs", "upgrade-programs", "rehearse", "approved-head", "github-event", "base-environment", "environment-var"} {
 		if o.set(name) {
 			return refuse("proctor run: ", "--"+name+" is only for --authoritative")
 		}
@@ -187,6 +225,9 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	if code := rep.ExitCode(); code != exitOK {
 		dc := &driverCheck{stopped: stoppedOutcome(rep, code, false, nil)}
 		return emit(func(w io.Writer, asJSON bool) int { return write(w, asJSON, "RUN", rep, dc, code, resultName(code)) })
+	}
+	if rep.Config.Environment == nil && (o.set("keep-environment") || o.set("instance")) {
+		return refuse("proctor run: ", "--keep-environment and --instance need environment: { up, down } in "+rep.ConfigPath+" ("+keptRule+")")
 	}
 	if bindingPath == "" && (rep.Config.Environment != nil || o.set("instances")) {
 		if msg := instancesRefusal(rep, o); msg != "" {

@@ -171,7 +171,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	if err != nil {
 		return refuse("the environment kit: " + err.Error())
 	}
-	slots, err := lifecycle.AcquireSlots(base, 1, maxSlots)
+	slots, err := lifecycle.AcquireSlots(base, 1, maxSlots, keptAt(base))
 	if err != nil {
 		return refuse("instance slots: " + err.Error())
 	}
@@ -183,7 +183,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	if _, _, envDown := rep.EnvironmentScripts(); envDown != "" && leftUp(home) {
 		kept = filepath.Join(base, strconv.Itoa(inst.Index)+"."+recoverLog)
 		vars := lifecycle.ScriptEnv("PROCTOR_INSTANCE="+strconv.Itoa(inst.Index), "PROCTOR_INSTANCES=1", "PROCTOR_INSTANCE_NAME="+inst.Name,
-			"PROCTOR_INSTANCE_DIR="+inst.Dir, lifecycle.EnvFileVar+"="+filepath.Join(home, "env"), lifecycle.SharedDirVar+"="+shared, lifecycle.KitDirVar+"="+kitDir)
+			"PROCTOR_INSTANCE_DIR="+inst.Dir, lifecycle.EnvFileVar+"="+filepath.Join(home, "env"), lifecycle.SharedDirVar+"="+shared, lifecycle.KitDirVar+"="+kitDir, lifecycle.CheckoutVar+"="+repo.Dir())
 		r := runLogged(context.WithoutCancel(ctx), nil, filepath.Join(repo.Dir(), filepath.FromSlash(envDown)), repo.Dir(), kept, o.downTimeout, vars)
 		fmt.Fprintf(stderr, "proctor: instance %d's last run never ran its down script, so it ran first: %s; see %s\n", inst.Index, scriptLine(&r), filepath.Join(home, recoverLog))
 	}

@@ -12,9 +12,6 @@ permissions: {}
 env:
   PROCTOR_VERSION: <version>
   PROCTOR_SHA256: <sha256 of proctor-<version>-linux-amd64.tar.gz, from the release's SHA256SUMS>
-  PROCTOR_IDENTITIES: alice bob
-  VERIFY_DIR: proctor/verify
-  VERIFY_COMPOSE: compose.verify.yaml
 
 jobs:
   build:
@@ -124,35 +121,6 @@ jobs:
           test "$(docker image inspect --format '{{.Id}}' app:tested)" = "$BUILT"
           docker tag "$BUILT" proctor-verify-app:tested
           test "$(docker image inspect --format '{{.Id}}' proctor-verify-app:tested)" = "$BUILT"
-      - name: Take the dependency definitions from the base
-        env:
-          BASE: ${{ steps.base.outputs.base }}
-        run: |
-          dest="$RUNNER_TEMP/verify-env"
-          rm -rf "$dest"
-          mkdir -p "$dest"
-          git ls-tree -r -z --full-tree "$BASE" -- "$VERIFY_DIR/" > "$RUNNER_TEMP/verify-tree"
-          test -s "$RUNNER_TEMP/verify-tree"
-          if tr '\0' '\n' < "$RUNNER_TEMP/verify-tree" | grep -vqE '^100(644|755) blob '; then
-            echo "::error::$VERIFY_DIR at the base holds something other than regular files (INT-13)."
-            exit 1
-          fi
-          git archive --format=tar "$BASE" -- "$VERIFY_DIR" | tar -x -C "$dest" --no-same-owner
-          test -f "$dest/$VERIFY_DIR/$VERIFY_COMPOSE"
-          echo "dependency definitions from $BASE, $VERIFY_COMPOSE sha256 $(sha256sum "$dest/$VERIFY_DIR/$VERIFY_COMPOSE" | cut -d' ' -f1)"
-      - name: Start the disposable environment
-        env:
-          BUILT: ${{ needs.build.outputs.digest }}
-        run: |
-          dir="$RUNNER_TEMP/verify-env/$VERIFY_DIR"
-          compose() {
-            env -i PATH="$PATH" HOME="$HOME" APP_IMAGE=proctor-verify-app:tested \
-              docker compose --project-name proctor-verify --project-directory "$dir" -f "$dir/$VERIFY_COMPOSE" "$@"
-          }
-          compose up --detach --wait --wait-timeout 180 --quiet-pull
-          running=$(docker inspect --format '{{.Image}}' "$(compose ps -q app)")
-          test "$running" = "$BUILT"
-          echo "RUNNING=$running" >> "$GITHUB_ENV"
       - name: Download the earlier attempts' reports
         if: fromJSON(github.run_attempt) > 1
         continue-on-error: true
@@ -167,37 +135,10 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           BUILT: ${{ needs.build.outputs.digest }}
         run: |
-          umask 077
-          binding="$RUNNER_TEMP/binding.yaml"
-          {
-            printf 'environment: github-actions\ndisposable: true\n'
-            printf 'drivers:\n  http: { base_url: "http://127.0.0.1:18080", user_agent: proctor-ci/0 }\n'
-            printf 'image: { built_digest: "%s", running_digest: "%s" }\n' "$BUILT" "$RUNNING"
-            printf 'identities:\n'
-          } > "$binding"
-          for id in $PROCTOR_IDENTITIES; do
-            if ! printf '%s' "$id" | grep -qE '^[a-z][a-z0-9_]*$'; then
-              echo "::error::Each name in PROCTOR_IDENTITIES must be lower-case letters, digits and _."
-              exit 1
-            fi
-            token=$(curl -fsS --max-time 10 -H 'Host: idp:8080' \
-              --data-urlencode grant_type=client_credentials --data-urlencode "client_id=$id" \
-              --data-urlencode client_secret=unused --data-urlencode scope=app \
-              http://127.0.0.1:18090/proctor/token | jq -r '.access_token // empty')
-            if [ -z "$token" ] || [ "$(printf '%s' "$token" | wc -l)" -ne 0 ]; then
-              echo "::error::The environment's identity provider gave no usable token for $id."
-              exit 1
-            fi
-            echo "::add-mask::$token"
-            var="PROCTOR_$(printf '%s' "$id" | tr '[:lower:]' '[:upper:]')_TOKEN"
-            export "$var=$token"
-            printf '  %s: { token_env: %s, values: { user_id: "%s" } }\n' "$id" "$var" "$id" >> "$binding"
-          done
-          unset token
-
           mkdir -p "$RUNNER_TEMP/earlier-reports"
-          "$PROCTOR_BIN/proctor" run --authoritative --github-event --config proctor/proctor.yaml \
-            --binding "$binding" --earlier-reports "$RUNNER_TEMP/earlier-reports" --driver-programs "$RUNNER_TEMP/base-drivers" --upgrade-programs "$RUNNER_TEMP/upgrade-drivers" \
+          "$PROCTOR_BIN/proctor" run --authoritative --github-event --base-environment --config proctor/proctor.yaml \
+            --environment-var APP_IMAGE=proctor-verify-app:tested --environment-var "APP_BUILT_DIGEST=$BUILT" \
+            --earlier-reports "$RUNNER_TEMP/earlier-reports" --driver-programs "$RUNNER_TEMP/base-drivers" --upgrade-programs "$RUNNER_TEMP/upgrade-drivers" \
             --report "$RUNNER_TEMP/report-$GITHUB_RUN_ATTEMPT.json"
       - name: Upload the report
         if: always()
@@ -206,16 +147,6 @@ jobs:
           name: proctor-report-${{ github.run_attempt }}
           path: ${{ runner.temp }}/report-${{ github.run_attempt }}.json
           if-no-files-found: error
-      - name: Tear down the disposable environment
-        if: always()
-        run: |
-          rm -f "$RUNNER_TEMP/binding.yaml"
-          dir="$RUNNER_TEMP/verify-env/$VERIFY_DIR"
-          if [ -f "$dir/$VERIFY_COMPOSE" ]; then
-            env -i PATH="$PATH" HOME="$HOME" APP_IMAGE=proctor-verify-app:tested \
-              docker compose --project-name proctor-verify --project-directory "$dir" -f "$dir/$VERIFY_COMPOSE" \
-              down --volumes --remove-orphans --timeout 10
-          fi
 
   verdict:
     needs: [build, verify]

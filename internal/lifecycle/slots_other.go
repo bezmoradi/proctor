@@ -8,8 +8,12 @@ type Slots struct {
 	Indexes []int
 }
 
-func AcquireSlots(dir string, n, limit int) (*Slots, error) {
+func AcquireSlots(dir string, n, limit int, taken func(int) bool) (*Slots, error) {
 	return nil, Supported()
+}
+
+func AcquireSlot(dir string, i int) (*Slots, bool, error) {
+	return nil, false, Supported()
 }
 
 func (s *Slots) Release() {}

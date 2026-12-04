@@ -15,7 +15,7 @@ flowchart LR
   cmd -->|"terminal, JSON report, job summary"| out["outputs"]
 ```
 
-With `environment` and no `--binding`, `commands` runs the environment's scripts (`lifecycle`), one runner for each instance at once, and merges their results into one report. In authoritative mode, `commands` also verifies the job's identity and asks GitHub for CODEOWNERS errors (`github`), reads the inputs from the tested commit (`gitrepo`), and lists the protected changes against the base (`protdiff`), before any driver starts.
+With `environment` and no `--binding`, `commands` runs the environment's scripts (`lifecycle`), one runner for each instance at once, and merges their results into one report. `proctor env` runs the same scripts for an instance that stays up between runs, and `--base-environment` runs the base commit's, copied from its Git objects. In authoritative mode, `commands` also verifies the job's identity and asks GitHub for CODEOWNERS errors (`github`), reads the inputs from the tested commit (`gitrepo`), and lists the protected changes against the base (`protdiff`), before any driver starts.
 
 ## Packages
 
@@ -60,7 +60,7 @@ With `environment` and no `--binding`, `commands` runs the environment's scripts
 | `.go-arch-lint.yml`, `scripts/check-arch.sh` | Which packages may import which; `internal/model`, `internal/expr`, `internal/transcript` and `internal/strictyaml` stay free of file, process and network access |
 | `examples/environment/` | An environment built with the [environment kit](guides/environments.md): the AWS emulator recipe and a stand-in service, on one or two instances |
 | `examples/github/` | The reference GitHub workflow and CODEOWNERS file |
-| `examples/github/verify/` | An example disposable environment for the workflow, copied to `proctor/verify/` |
+| `examples/github/env/`, `examples/github/environments/` | An example disposable environment for the workflow, whose `up` and `down` scripts authoritative mode runs from the base commit, copied to `proctor/env/` and `proctor/environments/` |
 | `examples/sample/` | A sample users API and its `proctor/` folder, with the `kafka` repository driver, run end to end in CI |
 | `proctor/` | Proctor's check of itself with the cli driver, run in CI (see [Self-check](development.md#self-check)) |
 | `.claude-plugin/marketplace.json`, `plugin/` | The Claude Code plugin marketplace and its `proctor` plugin: the skill, the `Stop` hook and the Git `pre-push` hook of [Coding agents](guides/agents.md) |

@@ -18,31 +18,11 @@ So the library and the recipes are always the ones of the `proctor` that runs th
 
 Proctor runs each script as a program, so it must start with `#!`, such as `#!/bin/sh`, and be executable: `chmod +x proctor/env/*.sh`, and commit the mode, which Git keeps (`git update-index --chmod=+x FILE` sets it where the file system can't). Validation refuses a script that isn't (ENV-01).
 
-### Run the scripts yourself
+### Keep it up while you write
 
-While you write the scripts, run them yourself, so a failing scenario leaves the environment up to look at; do the same to start the environment for `proctor run --binding` or for the trusted job in [authoritative mode](ci-github.md). Set the variables Proctor would set, and run the scripts in its order: `prepare` once, with only `PROCTOR_INSTANCES`, `PROCTOR_SHARED_DIR` and `PROCTOR_KIT_DIR`, then `up`, the runs and `down`. `proctor kit DIR` writes the kit and prints the folder's absolute path:
+While you write the scripts or the specifications, start the environment with `proctor env up`, so a failing scenario leaves it up to look at, run against it with `proctor run --instance N` as often as needed, and stop it with `proctor env down`; the scripts run exactly as `proctor run` runs them, with nothing to set by hand ([Keep an environment up](parallel-instances.md#keep-an-environment-up)). A CI job starts the environment the same way, from the base commit's scripts, with [`--base-environment`](ci-github.md#the-environment-from-the-base-commit).
 
-```sh
-cache="$HOME/.cache/myapp-proctor"
-export PROCTOR_KIT_DIR="$(proctor kit "$cache/kit")"
-export PROCTOR_INSTANCES=1 PROCTOR_SHARED_DIR="$cache/shared"
-mkdir -p "$PROCTOR_SHARED_DIR" && chmod 700 "$PROCTOR_SHARED_DIR"
-proctor/env/prepare.sh
-export PROCTOR_INSTANCE=1 PROCTOR_INSTANCE_NAME=myapp-1
-export PROCTOR_INSTANCE_DIR="$(mktemp -d)" PROCTOR_ENV_FILE="$(mktemp)"
-proctor/env/up.sh
-proctor run --binding "$PROCTOR_INSTANCE_DIR/binding.yaml" --env-file "$PROCTOR_ENV_FILE"
-# edit, proctor validate, run again, as often as needed
-proctor/env/down.sh
-```
-
-- Run each script as a program, as Proctor does, not with `sh script`, so one that isn't executable fails here first. Leave out `prepare` when `environment` has none.
-- `myapp` stands for the environment's `name` ([Start the environment from Proctor](parallel-instances.md#start-the-environment-from-proctor)). The instance is number 1, named `<name>-1`, because a run with `--binding` gives `${instance.index}` and `${instance.name}` instance 1's values: a stack under another name makes a scope built from `${instance.name}` match nothing ([Give each instance its own state](parallel-instances.md#give-each-instance-its-own-state)).
-- So this instance has the ports and Compose project names a plain `proctor run` gives its first instance. Run `down` before a plain `proctor run` of the project, from this checkout or another. While this instance is up, such a run's `up` stops at its first `proctor_port`, which finds the port taken, as long as `up` takes every port before it starts anything: an `up` that started a Compose project first would leave that project to its `down`, which would take this instance's project down.
-- `PROCTOR_SHARED_DIR` here is a folder of your own that stays from run to run, as Proctor's does, so a stamp `prepare` leaves there still saves work the next time. It isn't the folder `proctor run` gives `prepare` (in `$TMPDIR/proctor-instances/`, see [Parallel instances](parallel-instances.md#start-the-environment-from-proctor)), so a plain run prepares once more for itself.
-- When another project on the machine uses ports from 20000, set `proctor_port_base` in `up` ([Ports and folders](#ports-and-folders)).
-
-`proctor kit` makes the folder (mode 0700) when it is missing and replaces the kit's files in it, never through a symbolic link.
+For a script that runs outside Proctor, `proctor kit DIR` writes the kit into `DIR`, making the folder (mode 0700) when it is missing and replacing the kit's files in it, never through a symbolic link, and prints the folder's absolute path for `PROCTOR_KIT_DIR`.
 
 ## A pair of scripts
 

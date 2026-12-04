@@ -49,23 +49,17 @@ The binding says where the application runs and names the environment variables 
 
 ### The environment loop
 
-`proctor run` alone runs `environment`'s `prepare`, `up` and `down` scripts, each as a program, so start each with `#!/bin/sh`, `chmod +x` it and commit the mode (ENV-01) ([Parallel instances](../../../docs/guides/parallel-instances.md#start-the-environment-from-proctor)). While you build them, run them yourself, in Proctor's order and with its variables, so a failing scenario leaves the environment up to inspect ([Run the scripts yourself](../../../docs/guides/environments.md#run-the-scripts-yourself)):
+`proctor run` alone runs `environment`'s `prepare`, `up` and `down` scripts, each as a program, so start each with `#!/bin/sh`, `chmod +x` it and commit the mode (ENV-01) ([Parallel instances](../../../docs/guides/parallel-instances.md#start-the-environment-from-proctor)). While you build them, keep an instance up, so a failing scenario leaves the environment there to inspect ([Keep an environment up](../../../docs/guides/parallel-instances.md#keep-an-environment-up)):
 
 ```sh
-cache="$HOME/.cache/myapp-proctor"
-export PROCTOR_KIT_DIR="$(proctor kit "$cache/kit")"
-export PROCTOR_INSTANCES=1 PROCTOR_SHARED_DIR="$cache/shared"
-mkdir -p "$PROCTOR_SHARED_DIR" && chmod 700 "$PROCTOR_SHARED_DIR"
-proctor/env/prepare.sh
-export PROCTOR_INSTANCE=1 PROCTOR_INSTANCE_NAME=myapp-1
-export PROCTOR_INSTANCE_DIR="$(mktemp -d)" PROCTOR_ENV_FILE="$(mktemp)"
-proctor/env/up.sh
-proctor run --binding "$PROCTOR_INSTANCE_DIR/binding.yaml" --env-file "$PROCTOR_ENV_FILE"
-# edit, proctor validate, run again, as often as needed
-proctor/env/down.sh
+proctor env up              # prepare and up, as proctor run runs them; prints the instance's number and binding
+proctor run --instance 1    # edit, proctor validate, run again, as often as needed
+proctor env down
 ```
 
-`myapp` is the environment's `name`. This is instance 1, with instance 1's ports and Compose project names, so run `down` when you stop, after a failure too, before a plain `proctor run`, and finish with a plain `proctor run`, which starts and stops everything itself. When another project on the machine uses ports from 20000, set `proctor_port_base` (and `proctor_port_stride`) in `up`.
+`proctor run --keep-environment` leaves the instances of an ordinary run up the same way. In CI, `proctor run --authoritative --base-environment` runs the base commit's scripts, never the pull request's ([The environment from the base commit](../../../docs/guides/ci-github.md#the-environment-from-the-base-commit)).
+
+A plain `proctor run` meanwhile takes the next free instance number, so it doesn't touch the one kept up; finish with one, which starts and stops everything itself. When another project on the machine uses ports from 20000, set `proctor_port_base` (and `proctor_port_stride`) in `up`.
 
 ### Requirements
 

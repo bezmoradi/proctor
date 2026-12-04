@@ -20,9 +20,10 @@ that environment scripts source, and the Compose recipes aws.compose.yaml, kafka
 and redis.compose.yaml.
 It prints DIR as an absolute path, for PROCTOR_KIT_DIR.
 
-proctor run and proctor mutate write the same kit themselves and give its folder to prepare, up
-and down as PROCTOR_KIT_DIR; use this command for a script you run yourself, such as one that
-starts the environment for --binding or in a trusted CI job. See docs/guides/environments.md.`,
+proctor run, proctor env and proctor mutate write the same kit themselves and give its folder
+to prepare, up and down as PROCTOR_KIT_DIR; use this command for a script that runs outside
+Proctor. To keep the environment up between runs, use proctor env up; in a trusted CI job,
+proctor run --authoritative --base-environment. See docs/guides/environments.md.`,
 		Example: `  export PROCTOR_KIT_DIR="$(proctor kit "$HOME/.cache/proctor-kit")"
   proctor kit /tmp/kit && cat /tmp/kit/proctor-env.sh`,
 		Args: cobra.ExactArgs(1),
