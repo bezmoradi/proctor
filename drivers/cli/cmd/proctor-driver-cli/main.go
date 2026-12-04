@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"proctor/drivers/cli/sandbox"
 )
 
 var Version = "0.0.0-dev"
@@ -252,6 +253,9 @@ func (d *driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 		if err := repo.checkObserved(wrap.path, "connection: wrapper "+wrap.path, ", since every command, observe ones included, runs through it"); err != nil {
 			msgs = append(msgs, err.Error())
 		}
+		if wrap.sandbox != nil {
+			msgs = append(msgs, loaderVariables(commands)...)
+		}
 	}
 	for _, name := range sortedKeys(commands) {
 		c := commands[name]
@@ -282,6 +286,18 @@ func (d *driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	}
 	d.repo, d.env, d.wrapper = repo, env, wrap
 	return nil
+}
+
+func loaderVariables(commands map[string]*command) []string {
+	var msgs []string
+	for _, name := range sortedKeys(commands) {
+		for _, k := range sortedKeys(commands[name].FixedEnv) {
+			if sandbox.LoaderName(k) {
+				msgs = append(msgs, fmt.Sprintf("policy: commands.%s: fixed_env.%s would load a library into %s, the binding's wrapper, which runs on the host; the container gets only the variables the wrapper's --env names, never a loader variable (%s)", name, k, sandbox.Program, connectionRule))
+			}
+		}
+	}
+	return msgs
 }
 
 func offlineCommands(commands map[string]*command) []string {
@@ -336,15 +352,22 @@ func (d *driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 			Detail: fmt.Sprintf("every command runs as the binding's wrapper %s, followed by its program's path and arguments; the wrapper's program %s has sha256 %s, which the driver checks again before every run. The binding, which the job writes, chose it; what it isolates is the job's to prove, and sandbox says what the driver itself can't", w.describe(), w.path, w.sha256),
 		})
 	}
-	sandbox := "a command runs as Proctor's user, with that user's files and network; the driver runs only declared programs, without a shell, in the repository or the folder its dir names, with only PATH, HOME, TMPDIR and the variables the command's env, fixed_env and step_env give, and stops its process group at the deadline, with SIGTERM its grace before it and SIGKILL at it, but it can't limit what the program does"
-	if d.wrapper != nil {
-		sandbox = "every command runs through the binding's wrapper, as Proctor's user, with only PATH, HOME, TMPDIR and the variables the command's env, fixed_env and step_env give, and the wrapper's process group is stopped at the deadline, with SIGTERM its grace before it and SIGKILL at it; the driver can't tell what the wrapper isolates, such as a container without network, so a command runs with that user's files and network unless the wrapper takes them away"
+	isolated := protocol.Proof{Name: "sandbox", Status: protocol.ProofUnproven, Detail: "a command runs as Proctor's user, with that user's files and network; the driver runs only declared programs, without a shell, in the repository or the folder its dir names, with only PATH, HOME, TMPDIR and the variables the command's env, fixed_env and step_env give, and stops its process group at the deadline, with SIGTERM its grace before it and SIGKILL at it, but it can't limit what the program does"}
+	switch w := d.wrapper; {
+	case w != nil && w.sandbox != nil:
+		isolated.Status = protocol.ProofProven
+		isolated.Detail = fmt.Sprintf("every command runs through %s, the program this cli driver was built with (sha256 %s), which runs it in %s. Each command's program and arguments, and its folder, which must be inside a mounted one, are passed on unchanged; the sandbox reaches Docker only through the docker program at a fixed path, with none of the command's variables but those named, and refuses a mount with a symbolic link on its path or inside a writable one (%s). It proves what the driver asks Docker for, not Docker's own isolation: the container shares the host's kernel, and the image's contents and what the mounted folders hold are the job's", sandbox.Program, w.sha256, w.sandbox.Describe(), connectionRule)
+	case w != nil:
+		isolated.Detail = "every command runs through the binding's wrapper, as Proctor's user, with only PATH, HOME, TMPDIR and the variables the command's env, fixed_env and step_env give, and the wrapper's process group is stopped at the deadline, with SIGTERM its grace before it and SIGKILL at it; the driver can't tell what the wrapper isolates, such as a container without network, so a command runs with that user's files and network unless the wrapper takes them away"
+		if sandboxSHA256 != "" {
+			isolated.Detail += fmt.Sprintf("; with %s, the program this driver was built with (sha256 %s), as the wrapper, the driver proves what the container takes away", sandbox.Program, sandboxSHA256)
+		}
 	}
 	offline := offlineCommands(d.commands)
 	if len(offline) > 0 {
-		sandbox += fmt.Sprintf("; network_none says how the commands with network: none (%s) are cut off", strings.Join(offline, ", "))
+		isolated.Detail += fmt.Sprintf("; network_none says how the commands with network: none (%s) are cut off", strings.Join(offline, ", "))
 	}
-	proofs = append(proofs, protocol.Proof{Name: "sandbox", Status: protocol.ProofUnproven, Detail: sandbox})
+	proofs = append(proofs, isolated)
 	if started := startCommands(d.commands); len(started) > 0 {
 		proofs = append(proofs, protocol.Proof{
 			Name:   "processes",

@@ -58,7 +58,7 @@ Leaving a specification out of the manifest isn't in the table, because `validat
 curl -fsSL https://github.com/bezmoradi/proctor/releases/latest/download/install.sh | sh
 ```
 
-The script runs on linux and darwin, amd64 and arm64, checks the archive's SHA-256, and installs `proctor`, its drivers, the simulators and `proctor-spy` into `~/.local/bin`. [Installation](docs/guides/install.md) covers verifying the script first, other folders, updating, pinning a release in CI and `requires`.
+The script runs on linux and darwin, amd64 and arm64, checks the archive's SHA-256, and installs `proctor`, its drivers, the simulators, `proctor-sandbox` and `proctor-spy` into `~/.local/bin`. [Installation](docs/guides/install.md) covers verifying the script first, other folders, updating, pinning a release in CI and `requires`.
 
 ## Quick start
 

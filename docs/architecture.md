@@ -42,6 +42,7 @@ With `environment` and no `--binding`, `commands` runs the environment's scripts
 | `cmd/proctor`, `internal/` | The CLI |
 | `cmd/proctor-spy/` | `proctor-spy`, which records how the application starts another program ([Watching a subprocess](guides/environments.md#watching-a-subprocess)) |
 | `drivers/<name>/` | The official drivers, one Go module each (`browser`, `cassandra`, `cli`, `desktop`, `docker`, `dynamodb`, `fs`, `grpc`, `grpcstub`, `http`, `kafka`, `lambda`, `mailstub`, `mcp`, `mongodb`, `mysql`, `oidcstub`, `otel`, `postgres`, `rabbitmq`, `redis`, `ses`, `sqlite`, `sqs`, `stub`, `totp`, `ws`, `wsstub`) |
+| `drivers/cli/cmd/proctor-sandbox/`, `drivers/cli/sandbox/` | `proctor-sandbox`, which runs a cli command in a locked-down container, and its options, which the cli driver reads too to prove `sandbox` ([proctor-sandbox](reference/drivers.md#proctor-sandbox)) |
 | `protocol/` | The protocol between `proctor` and its drivers, Go module `github.com/bezmoradi/proctor/protocol`; `protocol/cmd/proctor-driver-example/` is a driver to copy for a [repository driver](guides/repository-drivers.md) |
 | `simulators/grpc/` | `proctor-sim-grpc`, a gRPC fake for the grpcstub driver |
 | `simulators/http/` | `proctor-sim-http`, a general HTTP fake for the stub driver |
@@ -50,7 +51,7 @@ With `environment` and no `--binding`, `commands` runs the environment's scripts
 | `simulators/otel/` | `proctor-sim-otel`, a local OTLP/HTTP receiver for the otel driver |
 | `simulators/ses/` | `proctor-sim-ses`, a local SES stand-in for the ses driver |
 | `simulators/ws/` | `proctor-sim-ws`, a WebSocket fake for the wsstub driver |
-| `scripts/build.sh` | Builds `proctor`, its drivers, the simulators and `proctor-spy` |
+| `scripts/build.sh` | Builds `proctor`, its drivers, the simulators, `proctor-sandbox` and `proctor-spy` |
 | `scripts/release.sh`, `.github/workflows/release.yml` | Builds the release archives; drafts a release from a `v*` tag on main |
 | `scripts/install.sh`, `scripts/release-install.sh` | The install script's template, which refuses to run; `release.sh` renders it into the release with the version and the archives' checksums |
 | `.github/workflows/ci.yml`, `pull-requests.yml`, `workflow-guard.yml` | CI and pull request checks |

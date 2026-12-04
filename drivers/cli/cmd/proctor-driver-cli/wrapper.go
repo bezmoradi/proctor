@@ -9,14 +9,19 @@ import (
 	"path"
 	"strconv"
 	"strings"
+
+	"proctor/drivers/cli/sandbox"
 )
 
 const maxWrapperArgs = 64
 
+var sandboxSHA256 string
+
 type wrapper struct {
-	path   string
-	args   []string
-	sha256 string
+	path    string
+	args    []string
+	sha256  string
+	sandbox *sandbox.Spec
 }
 
 func parseWrapper(list []string) (*wrapper, []string) {
@@ -52,6 +57,24 @@ func parseWrapper(list []string) (*wrapper, []string) {
 		return nil, msgs
 	}
 	w.sha256 = sum
+	if sandboxSHA256 == "" || sum != sandboxSHA256 {
+		return w, nil
+	}
+	spec, rest, err := sandbox.Parse(w.args)
+	switch {
+	case err != nil:
+		bad("is %s, so its arguments must be its options, ending with --: %v", sandbox.Program, err)
+	case len(rest) > 0:
+		bad("is %s, so its arguments must end with --, after which the driver gives each command's program and arguments; remove %q", sandbox.Program, rest)
+	default:
+		if err := spec.Check(); err != nil {
+			bad("is %s: %v", sandbox.Program, err)
+		}
+	}
+	if len(msgs) > 0 {
+		return nil, msgs
+	}
+	w.sandbox = &spec
 	return w, nil
 }
 

@@ -105,16 +105,22 @@ xflags() {
 }
 
 build_module() {
-	local dir=$1 prog=$2
+	local dir=$1 prog=$2 extra=${3:-}
 	(
 		cd "$root/$dir"
-		GOWORK=off go build -trimpath -buildvcs=false -ldflags "$(xflags)" -o "$out/$prog" "./cmd/$prog"
+		GOWORK=off go build -trimpath -buildvcs=false -ldflags "$(xflags) $extra" -o "$out/$prog" "./cmd/$prog"
 	)
 	echo "built $out/$prog"
 }
 
+(cd "$root/drivers/cli" && CGO_ENABLED=0 GOWORK=off go build -trimpath -buildvcs=false -o "$out/proctor-sandbox" ./cmd/proctor-sandbox)
+echo "built $out/proctor-sandbox"
+sandbox_sum=$(cd "$out" && sum proctor-sandbox | cut -d' ' -f1)
+
 for d in $drivers; do
-	build_module "drivers/$d" "proctor-driver-$d"
+	extra=""
+	[ "$d" != cli ] || extra="-X main.sandboxSHA256=$sandbox_sum"
+	build_module "drivers/$d" "proctor-driver-$d" "$extra"
 done
 for s in $sims; do
 	build_module "simulators/$s" "proctor-sim-$s"
@@ -143,7 +149,7 @@ if [ "$install" -eq 1 ]; then
 	gopath=$(go env GOPATH)
 	dest="${gopath%%:*}/bin"
 	mkdir -p "$dest"
-	for f in proctor proctor-spy $(for d in $drivers; do echo "proctor-driver-$d"; done) $(for s in $sims; do echo "proctor-sim-$s"; done); do
+	for f in proctor proctor-sandbox proctor-spy $(for d in $drivers; do echo "proctor-driver-$d"; done) $(for s in $sims; do echo "proctor-sim-$s"; done); do
 		cp "$out/$f" "$dest/$f"
 		echo "installed $dest/$f"
 	done

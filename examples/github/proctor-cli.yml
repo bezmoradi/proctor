@@ -112,7 +112,7 @@ jobs:
         with:
           name: program
           path: ${{ runner.temp }}/subject
-      - name: Write a wrapper that runs every cli command only in a container
+      - name: Check the tested program and pull the image the cli commands run in
         env:
           BUILT: ${{ needs.build.outputs.sha256 }}
         run: |
@@ -124,41 +124,8 @@ jobs:
           test "$(sha256sum "$subject" | cut -d' ' -f1)" = "$BUILT"
           chmod 0555 "$subject"
           docker pull --quiet "$TOOL_IMAGE"
-          ws=$(pwd -P)
-          progdir="$RUNNER_TEMP/subject"
-          work="$RUNNER_TEMP/work"
-          sandbox="$RUNNER_TEMP/sandbox"
-          rm -rf "$work" "$sandbox"
-          mkdir -p "$work" "$sandbox"
-          if ! printf '%s' "$TOOL" | grep -qE '^[a-z0-9][a-z0-9_.-]{0,62}$'; then
-            echo "::error::TOOL must be lower-case letters, digits, '.', '_' and '-'."
-            exit 1
-          fi
-          for value in "$ws" "$progdir" "$work" "$TOOL_IMAGE"; do
-            if ! printf '%s' "$value" | grep -qE '^[A-Za-z0-9/._:@-]+$'; then
-              echo "::error::$value can't be written into the wrapper."
-              exit 1
-            fi
-          done
-          cat > "$sandbox/run" <<EOF
-          #!/bin/sh
-          here=\$(pwd -P) || exit 125
-          case "\$here/" in
-          $ws/*) ;;
-          *)
-            echo "wrapper: \$here isn't in the checkout $ws" >&2
-            exit 125
-            ;;
-          esac
-          exec docker run --rm -i --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges \\
-            --user $(id -u):$(id -g) --tmpfs /tmp:rw,nosuid,nodev,size=256m --env HOME=/tmp --env TMPDIR=$work \\
-            --mount type=bind,src=$ws,dst=$ws,readonly \\
-            --mount type=bind,src=$work,dst=$work \\
-            --mount type=bind,src=$progdir,dst=$progdir,readonly \\
-            --workdir "\$here" $TOOL_IMAGE "\$@"
-          EOF
-          chmod 0555 "$sandbox/run"
-          cat "$sandbox/run"
+          rm -rf "$RUNNER_TEMP/work"
+          mkdir -p "$RUNNER_TEMP/work"
       - name: Download the earlier attempts' reports
         if: fromJSON(github.run_attempt) > 1
         continue-on-error: true
@@ -184,12 +151,25 @@ jobs:
           TESTED: ${{ github.sha }}
           APPROVED: ${{ needs.approval.outputs.approved }}
         run: |
+          ws=$(pwd -P)
+          temp=$(cd "$RUNNER_TEMP" && pwd -P)
+          if ! printf '%s' "$TOOL" | grep -qE '^[a-z0-9][a-z0-9_.-]{0,62}$'; then
+            echo "::error::TOOL must be lower-case letters, digits, '.', '_' and '-'."
+            exit 1
+          fi
+          for value in "$ws" "$temp" "$PROCTOR_BIN" "$TOOL_IMAGE"; do
+            if ! printf '%s' "$value" | grep -qE '^[A-Za-z0-9/._:@-]+$'; then
+              echo "::error::$value can't be written into the binding."
+              exit 1
+            fi
+          done
           umask 077
           binding="$RUNNER_TEMP/binding.yaml"
           {
             printf 'environment: github-actions\n'
-            printf 'programs:\n  %s: { path: "%s", built_sha256: "%s" }\n' "$TOOL" "$RUNNER_TEMP/subject/$TOOL" "$BUILT"
-            printf 'drivers:\n  cli: { wrapper: ["%s"] }\n' "$RUNNER_TEMP/sandbox/run"
+            printf 'programs:\n  %s: { path: "%s", built_sha256: "%s" }\n' "$TOOL" "$temp/subject/$TOOL" "$BUILT"
+            printf 'drivers:\n  cli:\n    wrapper: ["%s", --image, "%s", --ro, "%s", --ro, "%s", --rw, "%s", --]\n' \
+              "$PROCTOR_BIN/proctor-sandbox" "$TOOL_IMAGE" "$ws" "$temp/subject" "$temp/work"
           } > "$binding"
 
           set --
@@ -201,7 +181,7 @@ jobs:
             set -- "$@" --approved-head "$head"
           fi
           mkdir -p "$RUNNER_TEMP/earlier-reports"
-          PATH="$RUNNER_TEMP/subject:$PATH" TMPDIR="$RUNNER_TEMP/work" "$PROCTOR_BIN/proctor" run --authoritative --config proctor/proctor.yaml \
+          PATH="$temp/subject:$PATH" TMPDIR="$temp/work" "$PROCTOR_BIN/proctor" run --authoritative --config proctor/proctor.yaml \
             --binding "$binding" --earlier-reports "$RUNNER_TEMP/earlier-reports" --received "$RUNNER_TEMP/received" \
             --report "$RUNNER_TEMP/report-$GITHUB_RUN_ATTEMPT.json" "$@"
       - name: Upload the report
@@ -253,8 +233,9 @@ jobs:
                 and .provenance.tested_commit == $tested
                 and .provenance.ci_run_id == $run
                 and .provenance.ci_run_attempt == $attempt
-                and (.scenarios | type == "array"))' "$report" > /dev/null; then
-            echo "::error::The report isn't a passing authoritative Proctor report with a verified workflow identity for $TESTED from this attempt (REP-13, MODE-03)."
+                and (.scenarios | type == "array")
+                and ([.drivers[]? | .proofs[]? | select(.name == "sandbox") | .status] | length > 0 and all(. == "proven")))' "$report" > /dev/null; then
+            echo "::error::The report isn't a passing authoritative Proctor report with a verified workflow identity for $TESTED from this attempt, whose cli commands ran in proctor-sandbox (REP-13, MODE-03)."
             ok=0
           else
             jq -r '"report: \(.result), exit \(.exit_code), tested \(.provenance.tested_commit), base \(.provenance.base)"' "$report"

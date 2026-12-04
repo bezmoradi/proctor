@@ -357,6 +357,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `run.timings` | `proctor run --timings`, and instances balanced by scenario durations | No: a flag |
 | `run.timings_kept` | Runs with `environment` keep scenario durations on the machine for the next run | No |
 | `run.timings_per_checkout` | `timings.json` and `prepare.log` are kept per checkout of the repository, while instance numbers stay per project | No |
+| `sandbox` | `proctor-sandbox`, shipped with `proctor`, runs a program in a Docker container without network, with a read-only root and only the folders and variables it is given, and removes the container even when it is killed; as the cli binding's `wrapper`, the cli driver checks its options (CLI-02) and reports `proof sandbox: proven` ([proctor-sandbox](drivers.md#proctor-sandbox)) | No: a program |
 | `save.capture` | `save` with `from` and `capture` | Yes: `capture` |
 | `save.secret` | `save` with `secret: true` | Yes: `secret: true` |
 | `save.secret_on_failure` | A `secret: true` save is hidden also when its step fails, times out, runs out its window or is interrupted | Yes: `secret: true` |

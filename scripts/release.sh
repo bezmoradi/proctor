@@ -59,7 +59,7 @@ if [ -z "$drivers" ]; then
 	echo "release: no drivers found under drivers/<name>/cmd/proctor-driver-<name>" >&2
 	exit 1
 fi
-programs=".:./cmd/proctor .:./cmd/proctor-spy"
+programs=".:./cmd/proctor .:./cmd/proctor-spy drivers/cli:./cmd/proctor-sandbox"
 for d in $drivers; do programs="$programs drivers/$d:./cmd/proctor-driver-$d"; done
 for s in $sims; do programs="$programs simulators/$s:./cmd/proctor-sim-$s"; done
 targets="linux/amd64 linux/arm64 darwin/amd64 darwin/arm64"
@@ -80,7 +80,7 @@ fi
 notices="$out/proctor-$version-NOTICES.txt"
 {
 	echo "Proctor $version, built from commit $commit with $(go version | cut -d' ' -f3)"
-	echo "Programs: proctor proctor-spy$(for d in $drivers; do printf ' proctor-driver-%s' "$d"; done)$(for s in $sims; do printf ' proctor-sim-%s' "$s"; done)"
+	echo "Programs: proctor proctor-sandbox proctor-spy$(for d in $drivers; do printf ' proctor-driver-%s' "$d"; done)$(for s in $sims; do printf ' proctor-sim-%s' "$s"; done)"
 	echo
 	echo "==== Proctor ===="
 	cat LICENSE
@@ -123,12 +123,20 @@ for t in $targets; do
 	name="proctor-$version-$os-$arch"
 	pkg="$stage/$name"
 	mkdir -p "$pkg"
+	(
+		cd "$root/drivers/cli"
+		CGO_ENABLED=0 GOOS=$os GOARCH=$arch GOWORK=off go build -trimpath -buildvcs=false \
+			-ldflags "-s -w -buildid=" -o "$pkg/proctor-sandbox" ./cmd/proctor-sandbox
+	)
+	sandbox_sum=$(cd "$pkg" && sum proctor-sandbox | cut -d' ' -f1)
 	for d in $drivers; do
+		extra=""
+		[ "$d" != cli ] || extra="-X main.sandboxSHA256=$sandbox_sum"
 		(
 			cd "$root/drivers/$d"
 			mod=$(GOWORK=off go list -m)
 			CGO_ENABLED=0 GOOS=$os GOARCH=$arch GOWORK=off go build -trimpath -buildvcs=false \
-				-ldflags "$ldflags -X $mod.Version=$version" -o "$pkg/proctor-driver-$d" "./cmd/proctor-driver-$d"
+				-ldflags "$ldflags -X $mod.Version=$version $extra" -o "$pkg/proctor-driver-$d" "./cmd/proctor-driver-$d"
 		)
 	done
 	for s in $sims; do

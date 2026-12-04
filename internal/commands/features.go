@@ -350,6 +350,7 @@ var features = []string{
 	"run.timings",
 	"run.timings_kept",
 	"run.timings_per_checkout",
+	"sandbox",
 	"save.capture",
 	"save.secret",
 	"save.secret_on_failure",
