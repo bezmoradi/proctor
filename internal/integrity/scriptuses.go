@@ -26,7 +26,6 @@ var (
 		{regexp.MustCompile(`\bPROCTOR_CHECKOUT\b`), "environment.checkout"},
 		{regexp.MustCompile(`\bproctor_cassandra_reader\b`), "environment.kit_cassandra_reader"},
 		{regexp.MustCompile(`\bproctor_compose_logs\b`), "environment.kit_compose_logs"},
-		{regexp.MustCompile(`\bproctor_compose_run_logged\b`), "environment.kit_compose_run_logged"},
 		{regexp.MustCompile(`\bproctor_extra_hosts\b`), "environment.kit_extra_hosts"},
 		{regexp.MustCompile(`\bproctor_fake_subnet\b`), "environment.kit_fake_subnet"},
 		{regexp.MustCompile(`\bproctor_kafka_up\b`), "environment.kit_kafka"},

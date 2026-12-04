@@ -39,5 +39,6 @@ type BindingProgram struct {
 
 type BindingImage struct {
 	BuiltDigest   string `yaml:"built_digest" json:"built_digest"`
-	RunningDigest string `yaml:"running_digest" json:"running_digest"`
+	RunningDigest string `yaml:"running_digest" json:"running_digest,omitempty"`
+	RunBy         string `yaml:"-" json:"run_by,omitempty"`
 }

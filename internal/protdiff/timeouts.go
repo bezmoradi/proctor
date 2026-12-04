@@ -9,6 +9,7 @@ import (
 const (
 	officialCassandra = "cassandra"
 	officialCLI       = "cli"
+	officialCompose   = "compose"
 	officialLambda    = "lambda"
 	officialMongoDB   = "mongodb"
 	officialMySQL     = "mysql"
@@ -32,6 +33,7 @@ type timeoutEntries struct {
 var timeoutDrivers = map[string]timeoutEntries{
 	officialCassandra: {noun: "connection", listKey: "connections", fallback: cassandraDefault},
 	officialCLI:       {noun: "command", listKey: "commands"},
+	officialCompose:   {noun: "job", listKey: "jobs"},
 	officialLambda:    {noun: "function", listKey: "functions", margin: lambdaAnswer},
 	officialMongoDB:   {noun: "connection", listKey: "connections", fallback: mongodbDefault},
 	officialMySQL:     {noun: "connection", listKey: "connections", fallback: mysqlDefault},

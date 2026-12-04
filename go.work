@@ -5,6 +5,7 @@ use (
 	./drivers/browser
 	./drivers/cassandra
 	./drivers/cli
+	./drivers/compose
 	./drivers/desktop
 	./drivers/docker
 	./drivers/dynamodb

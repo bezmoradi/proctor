@@ -38,7 +38,7 @@ An application that keeps running can be a service of the instance's Compose pro
 
 ## One-shot jobs
 
-An application that runs once and exits, such as a nightly report or an import, is started by a cli `act` command whose script runs it, and checked by its exit code, its output and what it changed. `proctor_compose_run_logged [OPTIONS...] SERVICE [ARGS...]` runs it with `docker compose run` in the instance's project, with per-run options such as `-e NAME=VALUE` and `-v VOLUME` before `SERVICE`, passes standard output through to the step, and appends each standard error line to the binding's `app_logs.file`, so the scenario's log check reads it ([One-shot jobs](../../../../docs/guides/environments.md#one-shot-jobs)). Set the command's `timeout` to what the job needs, within `time_limits.max_call` (TIME-13).
+An application that runs once and exits, such as a nightly report or an import, is a Compose service in a profile of its own that the `compose` driver runs once per step, checked by its exit code, its output and what it changed; `up` writes into the binding the project, its Compose files, the variables they interpolate and `images.<service>.built_digest`, and the job's stderr lines go to the binding's `app_logs.file`, so the scenario's log check reads them ([One-shot jobs](../../../../docs/guides/environments.md#one-shot-jobs), [Compose jobs](../../../../docs/reference/drivers.md#compose-jobs)). The same specification runs in authoritative mode without a cli `wrapper`. Set the job's `timeout` to what it needs, within `time_limits.max_call` (TIME-13).
 
 ## Guarded clients
 

@@ -41,7 +41,7 @@ With `environment` and no `--binding`, `commands` runs the environment's scripts
 |---|---|
 | `cmd/proctor`, `internal/` | The CLI |
 | `cmd/proctor-spy/` | `proctor-spy`, which records how the application starts another program ([Watching a subprocess](guides/environments.md#watching-a-subprocess)) |
-| `drivers/<name>/` | The official drivers, one Go module each (`browser`, `cassandra`, `cli`, `desktop`, `docker`, `dynamodb`, `fs`, `grpc`, `grpcstub`, `http`, `kafka`, `lambda`, `mailstub`, `mcp`, `mongodb`, `mysql`, `notebook`, `oidcstub`, `otel`, `postgres`, `rabbitmq`, `redis`, `ses`, `sqlite`, `sqs`, `stub`, `totp`, `ws`, `wsstub`) |
+| `drivers/<name>/` | The official drivers, one Go module each (`browser`, `cassandra`, `cli`, `compose`, `desktop`, `docker`, `dynamodb`, `fs`, `grpc`, `grpcstub`, `http`, `kafka`, `lambda`, `mailstub`, `mcp`, `mongodb`, `mysql`, `notebook`, `oidcstub`, `otel`, `postgres`, `rabbitmq`, `redis`, `ses`, `sqlite`, `sqs`, `stub`, `totp`, `ws`, `wsstub`) |
 | `drivers/cli/cmd/proctor-sandbox/`, `drivers/cli/sandbox/` | `proctor-sandbox`, which runs a cli command in a locked-down container, and its options, which the cli driver reads too to prove `sandbox` ([proctor-sandbox](reference/drivers.md#proctor-sandbox)) |
 | `protocol/` | The Go module `github.com/bezmoradi/proctor/protocol`, which implements the [driver protocol](reference/driver-protocol.md) for `proctor` and Go drivers; `protocol/cmd/proctor-driver-example/` is a Go driver to copy for a [repository driver](guides/repository-drivers.md) |
 | `simulators/grpc/` | `proctor-sim-grpc`, a gRPC fake for the grpcstub driver |

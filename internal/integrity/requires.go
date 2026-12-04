@@ -461,7 +461,7 @@ func (u *featureUses) config(cfg string) {
 		d := c.Drivers[name]
 		where := fmt.Sprintf("%s driver %s", cfg, name)
 		switch d.Official {
-		case "browser", "cassandra", "cli", "desktop", "docker", "fs", "grpc", "grpcstub", "kafka", "lambda", "mailstub", "mcp", "mongodb", "mysql", "notebook", "oidcstub", "otel", "rabbitmq", "redis", "sqlite", "stub", "totp", "wsstub":
+		case "browser", "cassandra", "cli", "compose", "desktop", "docker", "fs", "grpc", "grpcstub", "kafka", "lambda", "mailstub", "mcp", "mongodb", "mysql", "notebook", "oidcstub", "otel", "rabbitmq", "redis", "sqlite", "stub", "totp", "wsstub":
 			u.note(d.Official, where)
 		}
 		if sim := officialSims[d.Official]; sim != "" {

@@ -298,6 +298,7 @@ func planSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 			sess.conns[name], sess.secrets[name] = resolveConnection(name, b.Drivers[name], opt.LookupEnv, probs, s)
 		}
 		addRepository(cfg, b, opt, sess.conns, probs)
+		addCompose(cfg, b, opt, sess.conns, probs)
 		addSimFiles(cfg, b, opt, sess.conns, probs)
 		checkBindingAppLogs(cfg, b, probs)
 	}
@@ -322,11 +323,14 @@ func planSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 
 const (
 	officialCLI      = "cli"
+	officialCompose  = "compose"
 	officialDesktop  = "desktop"
 	officialFS       = "fs"
 	officialNotebook = "notebook"
 	officialSQLite   = "sqlite"
 	repositoryKey    = "repository"
+	composeImagesKey = "images"
+	composeAppLogKey = "app_log"
 )
 
 func addRepository(cfg *model.Config, b *model.Binding, opt Options, conns map[string]any, probs *problems) {
@@ -377,6 +381,42 @@ func addRepository(cfg *model.Config, b *model.Binding, opt Options, conns map[s
 			paths = append(paths, p)
 		}
 		conn[repositoryKey] = map[string]any{"root": root, "protected_root": opt.ProtectedRoot, "protected_paths": paths}
+		conns[name] = conn
+	}
+}
+
+func addCompose(cfg *model.Config, b *model.Binding, opt Options, conns map[string]any, probs *problems) {
+	for _, name := range sortedKeys(cfg.Drivers) {
+		dc := cfg.Drivers[name]
+		if dc.Repository() || dc.Official != officialCompose || opt.Withheld[name] != "" {
+			continue
+		}
+		set := false
+		for _, k := range []string{composeImagesKey, composeImagesKey + "_env", composeAppLogKey, composeAppLogKey + "_env"} {
+			if _, has := b.Drivers[name][k]; has {
+				probs.add(ExitInvalid, "binding: drivers.%s.%s is set by Proctor; remove it", name, k)
+				set = true
+			}
+		}
+		if set {
+			continue
+		}
+		conn, _ := conns[name].(map[string]any)
+		if conn == nil {
+			continue
+		}
+		images := map[string]any{}
+		for _, svc := range sortedKeys(b.Images) {
+			if im := b.Images[svc]; im != nil && im.BuiltDigest != "" {
+				images[svc] = im.BuiltDigest
+			}
+		}
+		if len(images) > 0 {
+			conn[composeImagesKey] = images
+		}
+		if cfg.AppLogs != nil && b.AppLogs != nil && b.AppLogs.File != "" {
+			conn[composeAppLogKey] = b.AppLogs.File
+		}
 		conns[name] = conn
 	}
 }

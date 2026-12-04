@@ -741,10 +741,15 @@ func authBinding(ar *authReport, repoDir string, rep *integrity.Report, path str
 	}
 	ar.Provenance.Image = b.Image
 	ar.Provenance.Images = b.Images
-	ar.Provenance.Programs = checkSubjects(b, violate)
+	var jobs map[string]string
+	if rep != nil {
+		jobs = composeJobServices(rep.Config)
+	}
+	ar.Provenance.Programs = checkSubjects(b, jobs, violate)
 	if rep != nil {
 		checkCLIWrappers(repoDir, rep.Config, b, invalid)
 		requireCLIWrapper(rep.Config, b, invalid)
+		checkComposeFiles(repoDir, rep.Config, b, invalid)
 	}
 	return b
 }
@@ -1105,12 +1110,19 @@ type programSubject struct {
 
 var hexDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-func checkSubjects(b *model.Binding, violate func(rule, format string, args ...any)) map[string]*programSubject {
+func checkSubjects(b *model.Binding, jobs map[string]string, violate func(rule, format string, args ...any)) map[string]*programSubject {
+	for _, svc := range sortedNames(jobs) {
+		if im := b.Images[svc]; im == nil || im.BuiltDigest == "" {
+			violate("REP-11", "the compose driver %s runs jobs of the service %s, so the binding must pin its image as images.%s.built_digest, the image ID the build job built; the driver then runs only that image", jobs[svc], svc, svc)
+		}
+	}
 	if b.Image == nil && len(b.Images) == 0 && len(b.Programs) == 0 {
-		violate("REP-11", "the binding names nothing the run tests: give image.built_digest and image.running_digest, images.<service>.built_digest and running_digest for each image the environment runs, or programs.<name>.path and built_sha256 for each program built from the tested commit that the cli commands run")
+		if len(jobs) == 0 {
+			violate("REP-11", "the binding names nothing the run tests: give image.built_digest and image.running_digest, images.<service>.built_digest and running_digest for each image the environment runs, or programs.<name>.path and built_sha256 for each program built from the tested commit that the cli commands run")
+		}
 		return nil
 	}
-	checkImages(b, violate)
+	checkImages(b, jobs, violate)
 	return checkPrograms(b.Programs, violate)
 }
 
@@ -1219,9 +1231,15 @@ func codeownersNotFound(repo *gitrepo.Repo, base, repository string) string {
 	}
 }
 
-func checkImages(b *model.Binding, violate func(rule, format string, args ...any)) {
+func checkImages(b *model.Binding, jobs map[string]string, violate func(rule, format string, args ...any)) {
 	check := func(key string, im *model.BindingImage) {
 		switch {
+		case im != nil && im.RunBy != "" && im.BuiltDigest == "":
+		case im != nil && im.RunBy != "" && !digestPattern.MatchString(im.BuiltDigest):
+			violate("REP-11", "%s.built_digest must be sha256: followed by 64 lowercase hex digits", key)
+		case im != nil && im.RunBy != "" && im.RunningDigest != "" && im.RunningDigest != im.BuiltDigest:
+			violate("REP-11", "%s: the running container was started from %s, not from the built image %s", key, im.RunningDigest, im.BuiltDigest)
+		case im != nil && im.RunBy != "":
 		case im == nil || im.BuiltDigest == "" || im.RunningDigest == "":
 			violate("REP-11", "the binding must give %s.built_digest and %s.running_digest", key, key)
 		case !digestPattern.MatchString(im.BuiltDigest) || !digestPattern.MatchString(im.RunningDigest):
@@ -1244,6 +1262,9 @@ func checkImages(b *model.Binding, violate func(rule, format string, args ...any
 		if !imageName.MatchString(name) {
 			violate("REP-11", "images: %q isn't a service name (lower-case letters, digits, '.', '_' and '-', at most 63)", name)
 			continue
+		}
+		if driver, ok := jobs[name]; ok && b.Images[name] != nil {
+			b.Images[name].RunBy = driver
 		}
 		check("images."+name, b.Images[name])
 	}

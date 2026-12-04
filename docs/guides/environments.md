@@ -217,66 +217,48 @@ An application that refuses to call private addresses refuses a sim on a default
 
 ## One-shot jobs
 
-An application that runs once and exits, such as a nightly invoice run, an import or a report, is started by a cli `act` command, such as a script that runs it with `docker compose run`, and checked by its exit code, what it printed and what it changed ([CLI checks](../reference/drivers.md#cli-checks)). `proctor_compose_run_logged [OPTIONS...] SERVICE [ARGS...]` runs `docker compose run --rm -T OPTIONS... SERVICE ARGS...` in the instance's Compose project, and keeps the job's two streams apart:
-
-- Standard output passes through untouched, so the step's `stdout_text` and `stdout_json` hold what the job printed, and standard input reaches the job, so the step's `stdin` does too.
-- Each line on standard error is appended, as it arrives, to `proctor_app_log`, the absolute path of the binding's `app_logs.file` ([Application logs](specifications.md#application-logs)): a line that is a JSON object as it is, and any other line as `{"level":"INFO","msg":"<the line>","service":"<SERVICE>","stream":"stderr"}`, with `"` and `\` escaped, a tab as `\t` and other control characters as `\u00XX`. `proctor_log_level` sets that level (default `INFO`); empty lines are skipped. Compose's own progress output is off (`--progress quiet`), so only the job's lines arrive. The scenario's app-log check then reads them like any other line: an `ERROR` line fails the scenario unless `expect_logs` lists it.
-- It returns the job's exit code, so a script with `set -e` exits with it, and the step's `exit_code` is the job's.
-- `OPTIONS`, before `SERVICE`, are the `docker compose run` options that set what one run gets, each value as the next argument: `-e NAME=VALUE` or `-e NAME` (`--env`, the value from the script's own environment, which keeps a secret off the command line), `-v VOLUME` (`--volume`), `-w DIR` (`--workdir`), `-u USER` (`--user`), `--entrypoint PROGRAM`, `-l LABEL=VALUE` (`--label`) and `--no-deps`. Any other option, a value written into its option (`--env=X`), a value that starts with `-` or holds a line break, and an `-e` name that isn't letters, digits and `_` are refused before Compose runs, without showing the value; each value reaches Compose as one argument, never through a shell (feature `environment.kit_compose_run_options`). So a per-run value needs no Compose interpolation: `proctor_compose_run_logged -e "RUN_ID=$1" -v "$PROCTOR_INSTANCE_DIR/spy:/spy" digest`.
-
-The project is `PROCTOR_INSTANCE_NAME`, as for `proctor_compose`, and Compose finds the project's files through `COMPOSE_FILE` or in the folder it runs in: give it the files `up` started the project with. A cli command gets only `PATH`, `HOME`, `TMPDIR` and what its policy gives, so the policy passes the instance's variables, and `up` writes the rest into the binding:
+An application that runs once and exits, such as a nightly invoice run, an import or a report, is a service of the instance's Compose project that the [compose driver](../reference/drivers.md#compose-jobs) runs once per step, checked by its exit code, what it printed and what it changed. Give the service a Compose profile of its own, such as `profiles: [jobs]`, so `proctor_compose_up` doesn't start it with the rest: `up --wait` fails on a container that exits, and the driver runs a service whatever its profile. `up` writes into the binding the project, the files it started it with, the variables they interpolate, and the job's image ID, and the binding's `app_logs.file` receives the job's stderr:
 
 ```yaml
 # proctor/proctor.yaml
 app_logs: {}
 drivers:
-  cli:
-    official: cli
+  jobs:
+    official: compose
     policy:
-      commands:
-        invoices:
-          program: proctor/environments/invoices.sh
-          kind: act
-          targets: [invoices]
-          extra_args: 1
-          timeout: 1m
-          env: [PROCTOR_KIT_DIR, APP_LOG, COMPOSE_FILE]
-          fixed_env: { PROCTOR_INSTANCE: "${instance.index}", PROCTOR_INSTANCE_NAME: "${instance.name}", PROCTOR_INSTANCE_DIR: "${instance.dir}" }
+      jobs:
+        invoices: { service: invoices, kind: act, targets: [invoices], extra_args: 1, timeout: 1m }
 ```
 
 ```sh
-#!/bin/sh
-# proctor/environments/invoices.sh
-set -eu
-. "$PROCTOR_KIT_DIR/proctor-env.sh"
-proctor_app_log=$APP_LOG
-proctor_compose_run_logged invoices "$@"
-```
-
-```sh
-# in up, after proctor_compose_up
+# in up
+envdir=$(cd "$(dirname "$0")/../environments" && pwd)
+export APP_IMAGE APP_PORT
+proctor_compose_up "$envdir/compose.yaml"
 log=$(proctor_instance_dir logs)/app.log
 : >"$log"
+built=$(docker image inspect --format '{{.Id}}' "$APP_IMAGE")
 proctor_write "$PROCTOR_INSTANCE_DIR/binding.yaml" <<YAML
 environment: $PROCTOR_INSTANCE_NAME
 app_logs: { file: $(proctor_yaml "$log") }
+images:
+  invoices: { built_digest: "$built" }
 drivers:
-  cli:
-    values:
-      PROCTOR_KIT_DIR: $(proctor_yaml "$PROCTOR_KIT_DIR")
-      APP_LOG: $(proctor_yaml "$log")
-      COMPOSE_FILE: $(proctor_yaml "$PWD/proctor/environments/compose.yaml")
+  jobs:
+    project: $PROCTOR_INSTANCE_NAME
+    files: [$(proctor_yaml "$envdir/compose.yaml")]
+    values: { APP_IMAGE: $(proctor_yaml "$APP_IMAGE"), APP_PORT: "$APP_PORT" }
 YAML
 ```
 
 ```yaml
 - id: invoices
-  do: cli.run
-  with: { command: invoices, args: ["${run.id}"] }
+  do: jobs.run
+  with: { job: invoices, args: ["${run.id}"] }
   expect: { equal: { $.exit_code: 3, $.stdout_json.sent: 2, $.stdout_json.failed: 1 } }
 ```
 
-Give the service a Compose profile of its own, such as `profiles: [jobs]`, so `proctor_compose_up` doesn't start it with the rest: `up --wait` fails on a container that exits, and `docker compose run` starts a service whatever its profile. The command's `timeout` bounds the whole job, Compose's start included, and can't be longer than `time_limits.max_call` (TIME-13). Like any act, the step needs a later state check (EXE-07), such as a read of what the job wrote.
+The job's `timeout` bounds the whole job and can't be longer than `time_limits.max_call` (TIME-13). Like any act, the step needs a later state check (EXE-07), such as a read of what the job wrote, through a relation when another driver reads it. The same specification runs in [authoritative mode](ci-github.md#a-suite-with-one-shot-jobs), where the service must keep to what the driver allows (COMPOSE-03) and the image must be pinned (REP-11).
 
 ## Workers
 
@@ -467,7 +449,7 @@ The spy changes what runs in the container, so use it only in local runs, never 
 
 ## What the kit needs
 
-A POSIX `sh` (dash, bash, BusyBox ash and macOS's `sh` work), `awk`, `sed`, `od`, `mktemp`, `tr`, `wc`, `grep` and `date +%s`; `setsid` or `perl` for `proctor_start`; `ps` where there is no `/proc`; `curl` for waiting on HTTP and for the AWS functions; `bash`, `nc` or `python3` for TCP; the database's client for each reader function, `psql`, `mysql` or `mariadb`, `mongosh` or `cqlsh`, on the host or in a container; and Docker with Compose v2 for the recipes, `proctor_compose_logs` and `proctor_compose_run_logged`, Compose 2.20 or later for its `--progress quiet`.
+A POSIX `sh` (dash, bash, BusyBox ash and macOS's `sh` work), `awk`, `sed`, `od`, `mktemp`, `tr`, `wc`, `grep` and `date +%s`; `setsid` or `perl` for `proctor_start`; `ps` where there is no `/proc`; `curl` for waiting on HTTP and for the AWS functions; `bash`, `nc` or `python3` for TCP; the database's client for each reader function, `psql`, `mysql` or `mariadb`, `mongosh` or `cqlsh`, on the host or in a container; and Docker with Compose v2 for the recipes and `proctor_compose_logs`.
 
 ## Functions and variables
 
@@ -481,7 +463,6 @@ A POSIX `sh` (dash, bash, BusyBox ash and macOS's `sh` work), `awk`, `sed`, `od`
 | `proctor_compose_up FILE...`, `proctor_compose ARGS...` | [Compose](#compose) |
 | `proctor_compose_logs SERVICE [NAME]` | [Services in Compose](#services-in-compose) |
 | `proctor_fake_subnet [INDEX]`, `proctor_extra_hosts ADDRESS HOST...` | [Addresses for guarded clients](#addresses-for-guarded-clients) |
-| `proctor_compose_run_logged [OPTIONS...] SERVICE [ARGS...]` | [One-shot jobs](#one-shot-jobs) |
 | `proctor_aws_up`, `proctor_aws_use`, `proctor_aws_check`, `proctor_aws_call` | [A local AWS emulator](#a-local-aws-emulator) |
 | `proctor_redis_up PORT SENTINEL_PORT [MASTER [PASSWORD_ENV]]` | [Redis with Sentinel](#redis-with-sentinel) |
 | `proctor_kafka_up PORT [TOPIC[:PARTITIONS]...]` | [Kafka](#kafka) |
@@ -498,7 +479,6 @@ A POSIX `sh` (dash, bash, BusyBox ash and macOS's `sh` work), `awk`, `sed`, `od`
 | `proctor_wait_cacert` | the PEM file an `https` wait trusts |
 | `proctor_aws_account` | the emulator's account, `000000000000` |
 | `proctor_fake_prefix`, `proctor_fake_offset` | `192.88.99` and 0: the `/24` `proctor_fake_subnet` cuts, and the slice instance 1 takes |
-| `proctor_app_log`, `proctor_log_level` | the binding's `app_logs.file`, and the level of a plain stderr line (`INFO`), for `proctor_compose_run_logged` |
 | `proctor_psql` | the command `proctor_pg_reader` runs psql with (`psql`) |
 | `proctor_mysql` | the command `proctor_mysql_reader` runs the MySQL or MariaDB client with (`mysql`) |
 | `proctor_mongosh` | the command `proctor_mongo_reader` runs mongosh with (`mongosh`) |
