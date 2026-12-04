@@ -97,14 +97,28 @@ A group of its own is what lets `down` stop a server's children, but it takes th
 | `proctor_wait_tcp HOST:PORT [SECONDS [NAME]]` | something accepts a TCP connection on the address |
 | `proctor_wait_http URL [SECONDS [NAME]]` | a `GET` of the URL answers with a 2xx or 3xx status, without following redirects or using a proxy; an `https` URL is checked against the system's roots, or the PEM file in `proctor_wait_cacert` |
 | `proctor_wait_log NAME PATTERN [SECONDS]` | a line that process `NAME` wrote to its log since `proctor_start` started it matches `PATTERN`, an extended regular expression as `grep -E` reads it, such as `'"msg":"consumer started"'` |
+| `proctor_wait_cmd SECONDS [NAME] -- COMMAND [ARGS...]` | `COMMAND` exits 0: a program, or a function of the script, run with standard input from `/dev/null` |
+| `proctor_wait_file PATH [SECONDS [NAME]]` | `PATH`, an absolute path, is a regular file that isn't empty |
 
-Each tries every 0.2 s until `SECONDS` (default `proctor_wait_seconds`, else 60) have passed, then fails naming what it waited for and the last answer:
+Each tries every 0.2 s until `SECONDS` (default `proctor_wait_seconds`, else 60; `proctor_wait_cmd` has no default) have passed, then fails naming what it waited for and the last answer:
 
 ```text
 proctor kit: gave up after 30s waiting for http://127.0.0.1:20000/readyz (app) to answer with a 2xx or 3xx status: the last answer was HTTP 503
 ```
 
 With `NAME`, a process `proctor_start` started, the wait stops as soon as that process exits, and prints the last 20 lines of its log instead of waiting out the deadline. A URL with a user or password in it is refused, since the messages name it. `proctor_wait_http` needs `curl`, and `proctor_wait_tcp` and `proctor_port` need `bash`, `nc` or `python3`.
+
+`proctor_wait_cmd` waits on what the other waits can't see, such as a client's own check or a file inside a container. `SECONDS` comes first, and is needed, because `--` ends the kit's arguments and `COMMAND` takes the rest. A try that runs past the deadline is stopped with SIGTERM. Each try's output is thrown away, except the last one's: when the wait gives up, it prints the try's exit status and the last 10 lines it wrote, so don't wait on a command that prints a secret. Its messages name only the program, never its arguments, so a password given to it as an argument isn't shown, though other users of the machine can see the arguments in the process list while it runs; give a secret through the environment instead, such as `REDISCLI_AUTH` to `redis-cli`:
+
+```sh
+ca_ready() {
+  proctor_compose exec -T emulator test -s /certs/ca.pem
+}
+proctor_wait_cmd 60 -- ca_ready
+proctor_wait_file "$PROCTOR_INSTANCE_DIR/app/ready" 30 app
+```
+
+`proctor_wait_file` fails at once on a symbolic link or a folder at `PATH`. It sees the file as soon as it holds a byte, so a program that writes the file in pieces should write it under another name and rename it into place, as `proctor_write` does.
 
 `proctor_wait_log` is for a program with no port to wait on, such as a worker that consumes a queue: wait for the line it writes once it is ready, such as after its consumer has joined its group, not one it writes as it starts, since a message produced before it consumes can be missed or wait out a step's window. It reads `$PROCTOR_INSTANCE_DIR/logs/NAME.log` from where it stood when `proctor_start` started `NAME`, so a line from an earlier start doesn't count, stops as soon as the process exits, and prints the log's last 20 lines when it gives up. For a service in Compose, follow its log with [`proctor_compose_logs`](#services-in-compose) and wait on that.
 
@@ -115,6 +129,21 @@ With `NAME`, a process `proctor_start` started, the wait stops as soon as that p
 The binding is YAML, so a value from the environment must be quoted before it goes into it. `proctor_yaml VALUE` prints the value as a single-quoted YAML scalar, doubling each `'`, and refuses a line break or another control character than a tab, without showing the value. `proctor_write FILE` writes its standard input to `FILE`, an absolute path, through a new file of mode 0600 in the same folder that it then renames into place, so a reader never sees half a binding; it refuses a symbolic link or a folder at `FILE`. Keep secrets out of the binding: put them in `PROCTOR_ENV_FILE` and name them with `<key>_env`.
 
 `proctor_random [BYTES]` prints `BYTES` (default 16, at most 256) random bytes from `/dev/urandom` in hexadecimal, for a password the environment makes up for itself.
+
+## Tools the scripts need
+
+`proctor_need TOOL...` checks that every program named is on `PATH`, and fails with one line that names all the missing ones, so a machine short of three tools learns it in one run instead of three:
+
+```sh
+proctor_need curl jq docker compose proctor-sim-http
+```
+
+```text
+proctor kit: up.sh needs jq and proctor-sim-http, which aren't on PATH
+```
+
+- `compose` stands for Docker's Compose plugin, `docker compose`, at least 2.20, the version the kit's functions need ([What the kit needs](#what-the-kit-needs)); a machine with an older one fails with its version named.
+- On macOS, a script that Proctor runs from an editor or an agent can get a shorter `PATH` than a terminal, without Docker Desktop's programs. When `docker` isn't on `PATH`, the kit looks for it in `/Applications/Docker.app/Contents/Resources/bin`, then `/opt/homebrew/bin`, and adds the first folder that holds it to the end of `PATH`, saying so. Every kit function that runs `docker` does the same, so a script needs no `PATH` fix-up of its own.
 
 ## Ports and folders
 
@@ -165,7 +194,26 @@ What runs outside the script needs the same settings: give an application in Com
 
 ## Redis with Sentinel
 
-`redis.compose.yaml` runs Redis 8.12.0 (`redis:8.12.0-alpine`, pinned by digest) and one Sentinel monitoring it, with no persistence and read-only root file systems. `proctor_redis_up PORT SENTINEL_PORT [MASTER]` starts it as the Compose project `<instance name>-redis`, Redis on `127.0.0.1:PORT` and Sentinel on `127.0.0.1:SENTINEL_PORT`, watching the master `MASTER` (default `mymaster`), and waits until Sentinel names the master. The two containers share one network namespace, so Sentinel gives the master's address as `127.0.0.1:PORT`, which a client on the host, such as Proctor's [redis driver](../reference/drivers.md#redis-checks) with `sentinel: { addresses: ["127.0.0.1:<SENTINEL_PORT>"], master: <MASTER> }` or an application `proctor_start` started, can reach. A client in another container can't use that address; give such an application `network_mode: "service:redis"` in a Compose file of its own project, or use Redis without Sentinel. The recipe has no password; it is published on `127.0.0.1` only.
+`redis.compose.yaml` runs Redis 8.12.0 (`redis:8.12.0-alpine`, pinned by digest) and one Sentinel monitoring it, with no persistence and read-only root file systems. `proctor_redis_up PORT SENTINEL_PORT [MASTER [PASSWORD_ENV]]` starts it as the Compose project `<instance name>-redis-<PORT>`, so each instance has its own, and an instance can start two on other ports, such as a cache and a queue; Redis on `127.0.0.1:PORT` and Sentinel on `127.0.0.1:SENTINEL_PORT`, watching the master `MASTER` (default `mymaster`), and waits until Sentinel names the master. The two containers share one network namespace, so Sentinel gives the master's address as `127.0.0.1:PORT`, which a client on the host, such as Proctor's [redis driver](../reference/drivers.md#redis-checks) with `sentinel: { addresses: ["127.0.0.1:<SENTINEL_PORT>"], master: <MASTER> }` or an application `proctor_start` started, can reach. A client in another container can't use that address; give such an application `network_mode: "service:redis"` in a Compose file of its own project, or use Redis without Sentinel. It is published on `127.0.0.1` only.
+
+Without `PASSWORD_ENV`, Redis has no password. With it, the name of a variable, Redis requires a password (`requirepass`) and Sentinel logs in to it with the same one (`auth-pass`); Sentinel itself needs none, as the redis driver expects:
+
+```sh
+redis_port=$(proctor_port 3)
+sentinel_port=$(proctor_port 4)
+proctor_redis_up "$redis_port" "$sentinel_port" mymaster MYAPP_REDIS_PASSWORD
+```
+
+```yaml
+drivers:
+  cache:
+    sentinel: { addresses: ["127.0.0.1:<SENTINEL_PORT>"], master: mymaster }
+    password_env: MYAPP_REDIS_PASSWORD
+```
+
+- When the variable is empty or unset, the kit makes a password with `proctor_random 24` and writes it to `PROCTOR_ENV_FILE` with `proctor_env`, so the driver reads it there and Proctor hides it in the scripts' logs and the report. When the script has set it, the kit uses its value, which must be letters, digits, `.`, `_`, `~`, `+`, `/`, `=` and `-`, and writes nothing: put it in `PROCTOR_ENV_FILE` yourself unless Proctor's own environment has it.
+- Either way the variable is exported afterwards, so an application `proctor_start` starts gets it. A name starting with `PROCTOR_` is refused.
+- The password never appears in the kit's messages or the containers' arguments: Compose passes it to the two containers in their environment, which `docker inspect` shows to whoever may use Docker, and each writes it to its configuration file on its own tmpfs.
 
 ## Kafka
 
@@ -445,15 +493,16 @@ A POSIX `sh` (dash, bash, BusyBox ash and macOS's `sh` work), `awk`, `sed`, `od`
 | Name | What it does |
 |---|---|
 | `proctor_start NAME PROGRAM [ARGS...]`, `proctor_stop NAME`, `proctor_stop_all` | [Processes](#processes) |
-| `proctor_wait_tcp`, `proctor_wait_http`, `proctor_wait_log` | [Waiting until it answers](#waiting-until-it-answers) |
+| `proctor_wait_tcp`, `proctor_wait_http`, `proctor_wait_log`, `proctor_wait_cmd`, `proctor_wait_file` | [Waiting until it answers](#waiting-until-it-answers) |
 | `proctor_env NAME VALUE`, `proctor_yaml VALUE`, `proctor_write FILE`, `proctor_random [BYTES]` | [Credentials and the binding](#credentials-and-the-binding) |
+| `proctor_need TOOL...` | [Tools the scripts need](#tools-the-scripts-need) |
 | `proctor_port OFFSET`, `proctor_instance_dir [PATH]` | [Ports and folders](#ports-and-folders) |
 | `proctor_compose_up FILE...`, `proctor_compose ARGS...` | [Compose](#compose) |
 | `proctor_compose_logs SERVICE [NAME]` | [Services in Compose](#services-in-compose) |
 | `proctor_fake_subnet [INDEX]`, `proctor_extra_hosts ADDRESS HOST...` | [Addresses for guarded clients](#addresses-for-guarded-clients) |
 | `proctor_compose_run_logged SERVICE [ARGS...]` | [One-shot jobs](#one-shot-jobs) |
 | `proctor_aws_up`, `proctor_aws_use`, `proctor_aws_check`, `proctor_aws_call` | [A local AWS emulator](#a-local-aws-emulator) |
-| `proctor_redis_up` | [Redis with Sentinel](#redis-with-sentinel) |
+| `proctor_redis_up PORT SENTINEL_PORT [MASTER [PASSWORD_ENV]]` | [Redis with Sentinel](#redis-with-sentinel) |
 | `proctor_kafka_up PORT [TOPIC[:PARTITIONS]...]` | [Kafka](#kafka) |
 | `proctor_pg_reader DSN ROLE TABLE...` | [PostgreSQL](#postgresql) |
 | `proctor_mysql_reader ADMIN USER TABLE...` | [MySQL and MariaDB](#mysql-and-mariadb) |

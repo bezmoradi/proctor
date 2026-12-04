@@ -27,6 +27,8 @@ Run the same command again: it replaces `proctor`, its drivers, the simulators a
 
 Set `PROCTOR_NO_UPDATE_CHECK=1` to turn the check off; it is also off when `CI` or `GITHUB_ACTIONS` is set, and in authoritative mode. It asks `api.github.com` for the latest release and sends only `proctor/<version>` as the User-Agent (see [Privacy](../security-model.md#privacy)).
 
+It asks at most once a day. When it asks, it records the time, and then the answer, in `proctor/update-check.json` in your cache folder (`~/Library/Caches` on macOS, `$XDG_CACHE_HOME` or else `~/.cache` on Linux), and every command for the next 24 hours reads the file instead of asking, so `proctor validate && proctor run` waits for GitHub once at most. A question GitHub doesn't answer within 2 seconds of the command's start also counts, and the command then tells of the newer release the file named before, if any. Delete the file to ask again at once. Proctor neither reads nor writes the file when it is a symbolic link or not a regular file, or when it or its folder belongs to another user: it says so after the command, and asks GitHub every time until the file is removed or the check is off.
+
 ## Check the script first
 
 With a signed-in `gh`:

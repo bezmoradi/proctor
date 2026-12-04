@@ -3,7 +3,7 @@ set -eu
 . "${PROCTOR_KIT_DIR:?run this from proctor run, or see examples/environment/README.md}/proctor-env.sh"
 
 here=$(cd "$(dirname "$0")" && pwd)
-command -v proctor-sim-http >/dev/null 2>&1 || proctor_fail "proctor-sim-http isn't on PATH; build Proctor with scripts/build.sh and put its folder first on PATH"
+proctor_need curl docker compose proctor-sim-http
 
 aws_port=$(proctor_port 0)
 status_port=$(proctor_port 1)

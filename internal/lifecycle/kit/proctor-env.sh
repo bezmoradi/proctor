@@ -19,8 +19,102 @@ _proctor_nl='
 '
 _proctor_cr=$(printf '\r')
 
+_proctor_docker_path() {
+	command -v docker >/dev/null 2>&1 && return 0
+	[ "$(uname -s 2>/dev/null)" = Darwin ] || return 1
+	for _proctor_dp_dir in /Applications/Docker.app/Contents/Resources/bin /opt/homebrew/bin; do
+		if [ -f "$_proctor_dp_dir/docker" ] && [ -x "$_proctor_dp_dir/docker" ]; then
+			PATH=$PATH:$_proctor_dp_dir
+			export PATH
+			proctor_say "docker isn't on PATH, so $_proctor_dp_dir is added to its end"
+			return 0
+		fi
+	done
+	return 1
+}
+
+_proctor_has() {
+	case $1 in
+	docker) _proctor_docker_path ;;
+	*) command -v "$1" >/dev/null 2>&1 ;;
+	esac
+}
+
 _proctor_need() {
-	command -v "$1" >/dev/null 2>&1 || proctor_fail "$2 needs $1, which isn't on PATH"
+	_proctor_has "$1" || proctor_fail "$2 needs $1, which isn't on PATH"
+}
+
+_proctor_and() {
+	_proctor_an_out=
+	_proctor_an_n=$#
+	_proctor_an_i=0
+	for _proctor_an_item in "$@"; do
+		_proctor_an_i=$((_proctor_an_i + 1))
+		if [ "$_proctor_an_i" -eq 1 ]; then
+			_proctor_an_out=$_proctor_an_item
+		elif [ "$_proctor_an_i" -eq "$_proctor_an_n" ]; then
+			_proctor_an_out="$_proctor_an_out and $_proctor_an_item"
+		else
+			_proctor_an_out="$_proctor_an_out, $_proctor_an_item"
+		fi
+	done
+	printf '%s\n' "$_proctor_an_out"
+}
+
+proctor_need() {
+	[ $# -ge 1 ] || proctor_fail "usage: proctor_need TOOL..."
+	for _proctor_nd_tool in "$@"; do
+		case $_proctor_nd_tool in
+		'' | -* | *[!A-Za-z0-9._+-]*) proctor_fail "proctor_need takes program names, such as curl or proctor-sim-http, or compose, not '$_proctor_nd_tool'" ;;
+		esac
+	done
+	_proctor_nd_missing=
+	_proctor_nd_compose=
+	for _proctor_nd_tool in "$@"; do
+		if [ "$_proctor_nd_tool" = compose ]; then
+			_proctor_nd_compose=1
+			_proctor_nd_tool=docker
+		fi
+		case " $_proctor_nd_missing " in
+		*" $_proctor_nd_tool "*) continue ;;
+		esac
+		_proctor_has "$_proctor_nd_tool" || _proctor_nd_missing="$_proctor_nd_missing${_proctor_nd_missing:+ }$_proctor_nd_tool"
+	done
+	_proctor_nd_old=
+	if [ -n "$_proctor_nd_compose" ]; then
+		case " $_proctor_nd_missing " in
+		*" docker "*) _proctor_nd_old="Docker Compose 2.20 or later" ;;
+		*)
+			_proctor_nd_v=$(docker compose version --short 2>/dev/null) || _proctor_nd_v=
+			_proctor_nd_v=${_proctor_nd_v#v}
+			_proctor_nd_major=${_proctor_nd_v%%.*}
+			_proctor_nd_minor=${_proctor_nd_v#*.}
+			_proctor_nd_minor=${_proctor_nd_minor%%[!0-9]*}
+			case $_proctor_nd_major.$_proctor_nd_minor in
+			*[!0-9.]* | .* | *.) _proctor_nd_old="Docker Compose 2.20 or later, which docker compose version doesn't report" ;;
+			*)
+				if [ "$_proctor_nd_major" -lt 2 ] || { [ "$_proctor_nd_major" -eq 2 ] && [ "$_proctor_nd_minor" -lt 20 ]; }; then
+					_proctor_nd_old="Docker Compose 2.20 or later, not $_proctor_nd_v"
+				fi
+				;;
+			esac
+			;;
+		esac
+	fi
+	[ -n "$_proctor_nd_missing$_proctor_nd_old" ] || return 0
+	_proctor_nd_msg=
+	if [ -n "$_proctor_nd_missing" ]; then
+		# shellcheck disable=SC2086
+		_proctor_nd_msg=$(_proctor_and $_proctor_nd_missing)
+		case $_proctor_nd_missing in
+		*" "*) _proctor_nd_msg="$_proctor_nd_msg, which aren't on PATH" ;;
+		*) _proctor_nd_msg="$_proctor_nd_msg, which isn't on PATH" ;;
+		esac
+	fi
+	if [ -n "$_proctor_nd_old" ]; then
+		_proctor_nd_msg="$_proctor_nd_msg${_proctor_nd_msg:+, and }$_proctor_nd_old"
+	fi
+	proctor_fail "${0##*/} needs $_proctor_nd_msg"
 }
 
 _proctor_count() {
@@ -447,6 +541,96 @@ proctor_wait_log() {
 	proctor_say "a line of $1's log matches $2"
 }
 
+_proctor_running() {
+	if [ -r "/proc/$1/stat" ]; then
+		awk '{ s = $0; sub(/.*\) /, "", s); exit (substr(s, 1, 1) == "Z") }' "/proc/$1/stat" 2>/dev/null
+	else
+		_proctor_rs=$(ps -o stat= -p "$1" 2>/dev/null) || return 1
+		case $_proctor_rs in
+		'' | *Z*) return 1 ;;
+		esac
+	fi
+}
+
+proctor_wait_cmd() {
+	_proctor_wc_usage="usage: proctor_wait_cmd SECONDS [NAME] -- COMMAND [ARGUMENTS...]"
+	[ $# -ge 3 ] || proctor_fail "$_proctor_wc_usage"
+	_proctor_wc_seconds=$1
+	_proctor_wc_name=
+	if [ "$2" = -- ]; then
+		shift 2
+	else
+		[ $# -ge 4 ] && [ "$3" = -- ] || proctor_fail "$_proctor_wc_usage"
+		_proctor_wc_name=$2
+		shift 3
+	fi
+	[ -n "$1" ] || proctor_fail "$_proctor_wc_usage"
+	command -v "$1" >/dev/null 2>&1 || proctor_fail "proctor_wait_cmd's COMMAND $1 isn't a program on PATH, a function or a builtin"
+	_proctor_count SECONDS "$_proctor_wc_seconds"
+	[ "$_proctor_wc_seconds" -ge 1 ] || proctor_fail "proctor_wait_cmd's SECONDS must be at least 1"
+	_proctor_wait_args "$_proctor_wc_seconds" "$_proctor_wc_name" proctor_wait_cmd
+	_proctor_wc_prog=${1##*/}
+	_proctor_wc_out=$(umask 077 && mktemp "${TMPDIR:-/tmp}/proctor-kit.XXXXXX") || proctor_fail "couldn't make a temporary file"
+	while :; do
+		"$@" </dev/null >"$_proctor_wc_out" 2>&1 &
+		_proctor_wc_pid=$!
+		while _proctor_running "$_proctor_wc_pid"; do
+			if [ "$(date +%s)" -gt "$_proctor_wa_end" ]; then
+				kill -TERM "$_proctor_wc_pid" 2>/dev/null || :
+				wait "$_proctor_wc_pid" 2>/dev/null || :
+				rm -f "$_proctor_wc_out"
+				proctor_fail "gave up after ${_proctor_wa_seconds}s waiting for $_proctor_wc_prog${_proctor_wa_name:+ ($_proctor_wa_name)} to succeed: the last try was still running, and was stopped"
+			fi
+			_proctor_sleep 0.05
+		done
+		_proctor_wc_rc=0
+		wait "$_proctor_wc_pid" || _proctor_wc_rc=$?
+		[ "$_proctor_wc_rc" -ne 0 ] || break
+		if [ -n "$_proctor_wa_pid" ] && ! _proctor_group_alive "$_proctor_wa_pid"; then
+			rm -f "$_proctor_wc_out"
+			_proctor_wait_exited "$_proctor_wc_prog succeeded"
+		fi
+		if [ "$(date +%s)" -ge "$_proctor_wa_end" ]; then
+			if [ -s "$_proctor_wc_out" ]; then
+				proctor_say "gave up after ${_proctor_wa_seconds}s waiting for $_proctor_wc_prog${_proctor_wa_name:+ ($_proctor_wa_name)} to succeed: the last try exited with status $_proctor_wc_rc, and the last lines it wrote were:"
+				tail -n 10 "$_proctor_wc_out" | sed 's/^/  /' >&2
+				rm -f "$_proctor_wc_out"
+				exit 1
+			fi
+			rm -f "$_proctor_wc_out"
+			proctor_fail "gave up after ${_proctor_wa_seconds}s waiting for $_proctor_wc_prog${_proctor_wa_name:+ ($_proctor_wa_name)} to succeed: the last try exited with status $_proctor_wc_rc, and wrote nothing"
+		fi
+		_proctor_sleep 0.2
+	done
+	rm -f "$_proctor_wc_out"
+	proctor_say "$_proctor_wc_prog succeeded${_proctor_wa_name:+ ($_proctor_wa_name)}"
+}
+
+proctor_wait_file() {
+	[ $# -ge 1 ] && [ $# -le 3 ] || proctor_fail "usage: proctor_wait_file PATH [SECONDS [NAME]]"
+	case $1 in
+	/*) ;;
+	*) proctor_fail "proctor_wait_file takes an absolute path, not '$1'" ;;
+	esac
+	_proctor_wait_args "${2:-}" "${3:-}" proctor_wait_file
+	while :; do
+		[ ! -L "$1" ] || proctor_fail "$1 is a symbolic link; proctor_wait_file waits for a regular file"
+		if [ -e "$1" ]; then
+			[ -f "$1" ] || proctor_fail "$1 isn't a regular file"
+			[ ! -s "$1" ] || break
+			_proctor_wf_last="it is empty"
+		else
+			_proctor_wf_last="it doesn't exist"
+		fi
+		_proctor_wait_exited "$1 was written"
+		if [ "$(date +%s)" -ge "$_proctor_wa_end" ]; then
+			proctor_fail "gave up after ${_proctor_wa_seconds}s waiting for $1${_proctor_wa_name:+ ($_proctor_wa_name)} to be a file with something in it: $_proctor_wf_last"
+		fi
+		_proctor_sleep 0.2
+	done
+	proctor_say "$1 is written${_proctor_wa_name:+ ($_proctor_wa_name)}"
+}
+
 _proctor_var_name() {
 	case $2 in
 	'' | [0-9]* | *[!A-Za-z0-9_]*) proctor_fail "$1 must be letters, digits and _, not starting with a digit, not '$2'" ;;
@@ -785,7 +969,7 @@ proctor_aws_up() {
 }
 
 proctor_redis_up() {
-	[ $# -ge 2 ] && [ $# -le 3 ] || proctor_fail "usage: proctor_redis_up PORT SENTINEL_PORT [MASTER]"
+	[ $# -ge 2 ] && [ $# -le 4 ] || proctor_fail "usage: proctor_redis_up PORT SENTINEL_PORT [MASTER [PASSWORD_ENV]]"
 	_proctor_count PORT "$1"
 	_proctor_count SENTINEL_PORT "$2"
 	_proctor_instance proctor_redis_up
@@ -793,11 +977,34 @@ proctor_redis_up() {
 	*[!A-Za-z0-9_-]*) proctor_fail "the master's name must be letters, digits, _ and -, not '$3'" ;;
 	esac
 	_proctor_rp_file=$(_proctor_kit_file redis.compose.yaml) || exit 1
+	_proctor_rp_pw=
+	if [ -n "${4:-}" ]; then
+		_proctor_var_name "proctor_redis_up's PASSWORD_ENV" "$4"
+		case $4 in
+		PROCTOR_* | _proctor_*) proctor_fail "proctor_redis_up's PASSWORD_ENV $4 is a name Proctor or the kit uses; give the variable the application reads" ;;
+		esac
+		eval "_proctor_rp_pw=\${$4:-}"
+		if [ -n "$_proctor_rp_pw" ]; then
+			case $_proctor_rp_pw in
+			*[!A-Za-z0-9._~+/=-]*) proctor_fail "the password in $4 must be letters, digits, ., _, ~, +, /, = and -, which a Redis configuration line takes unquoted; it isn't shown" ;;
+			esac
+		else
+			_proctor_rp_pw=$(proctor_random 24) || exit 1
+			proctor_env "$4" "$_proctor_rp_pw"
+		fi
+		eval "$4=\$_proctor_rp_pw"
+		export "${4?}"
+	fi
 	PROCTOR_KIT_REDIS_PORT=$1
 	PROCTOR_KIT_SENTINEL_PORT=$2
 	PROCTOR_KIT_REDIS_MASTER=${3:-mymaster}
 	export PROCTOR_KIT_REDIS_PORT PROCTOR_KIT_SENTINEL_PORT PROCTOR_KIT_REDIS_MASTER
-	_proctor_compose_up "$PROCTOR_INSTANCE_NAME-redis" "$_proctor_rp_file"
+	(
+		PROCTOR_KIT_REDIS_PASSWORD=$_proctor_rp_pw
+		export PROCTOR_KIT_REDIS_PASSWORD
+		_proctor_compose_up "$PROCTOR_INSTANCE_NAME-redis-$1" "$_proctor_rp_file"
+	) || exit 1
+	proctor_say "Redis answers on 127.0.0.1:$1${4:+, with the password in $4,} and Sentinel on 127.0.0.1:$2"
 }
 
 proctor_kafka_up() {
