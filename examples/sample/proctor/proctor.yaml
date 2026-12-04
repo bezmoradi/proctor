@@ -10,10 +10,9 @@ drivers:
         app: { schemas: [public], objects: [users] }
   otel: { official: otel }
   kafka:
-    command: [bin/proctor-driver-kafka]
-    operations: { events: observe }
+    official: kafka
     policy:
-      topics: { users: sample-users }
+      read_topics: [sample-users]
 identities:
   admin: { type: bearer }
   anonymous: { type: none }

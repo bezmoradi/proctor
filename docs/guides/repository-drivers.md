@@ -34,7 +34,7 @@ So the source that runs in an authoritative run is always the base's reviewed fo
 
 A local run executes the working tree's code, so it proves nothing about review and needs no pin: its `drivers[].origin` is `command`, or `image` for a driver in its image. Each instance of the environment starts its own drivers.
 
-A driver gets `--start-timeout` (3 minutes unless given, on `run`, `validate`, `mutate`, `approve` and `drivers pin`) to start and answer `hello` each time it starts, so one that builds when it starts, such as `go run`, has time to; every call after that has the call timeout. The `Drivers:` lines of `validate` and `run`, `drivers pin` and the report's `drivers[].start_ms` give how long it took, the slowest start of the run, so you can set `--start-timeout` from what you see. A cold build of a small Go driver in `golang:1.27.4` took 6 s on an 8-core Mac, and of the sample's `kafka` driver 35 s; with the [kept home folder](#the-container) a later local run starts it in under half a second.
+A driver gets `--start-timeout` (3 minutes unless given, on `run`, `validate`, `mutate`, `approve` and `drivers pin`) to start and answer `hello` each time it starts, so one that builds when it starts, such as `go run`, has time to; every call after that has the call timeout. The `Drivers:` lines of `validate` and `run`, `drivers pin` and the report's `drivers[].start_ms` give how long it took, the slowest start of the run, so you can set `--start-timeout` from what you see. A cold build of a small Go driver in `golang:1.27.4` took 6 s on an 8-core Mac, and of one with a Kafka client among its modules 35 s; with the [kept home folder](#the-container) a later local run starts it in under half a second.
 
 ### A command on this machine
 
@@ -106,7 +106,7 @@ When the tested commit changes the driver's `command`, `image`, `operations` or 
 
 An authoritative run starts the base's driver with the `proctor` the workflow installs. When a Proctor release speaks another [protocol version](../reference/driver-protocol.md#versions), upgrade in two pull requests, merged one after the other:
 
-1. Move the driver to the new protocol: a Go driver requires the new release's `protocol` module, and a driver of your own changes the number, or answers `hello` with whichever of the two versions Proctor sends. Its own run uses the old `proctor` and the base's driver, so it passes.
+1. Move the driver to the new protocol: make the changes the new release's [Driver protocol](../reference/driver-protocol.md) page describes and answer `hello` with the new number, or answer it with whichever of the two versions Proctor sends. Its own run uses the old `proctor` and the base's driver, so it passes.
 2. Move the workflow to the new release. It runs the new `proctor` with the driver the first pull request merged.
 
 Between the two merges, other pull requests' runs fail INT-24, unless the driver speaks both versions; a merge queue holding the two in order avoids that.
@@ -125,13 +125,51 @@ Copy [`examples/driver-python/proctor/drivers/status/driver.py`](../../examples/
 
 ### In Go
 
-The Go module `github.com/bezmoradi/proctor/protocol` implements the protocol: `protocol.Serve` answers Proctor's messages on stdin and stdout and sends `os.Stdout` to stderr, and its `refs`, `schema` and `jsonpath` packages read references, check values against a schema and read paths as Proctor does. It needs Go 1.27.4 or later. Each Proctor release tags it `protocol/vX.Y.Z` with its own version; require the version of the release you run:
+A Go driver needs only the standard library, and implements the same tables as a driver in any other language. Read each request as one line of stdin with a `bufio.Scanner` whose buffer holds the protocol's longest line, 16 MiB, decode it with `encoding/json`, and write each answer as one line of stdout with a `json.Encoder`, which ends each value with `\n` and, on `os.Stdout`, writes it at once. Log to stderr, as the `log` package does, and keep everything else, such as a module that prints, off stdout. The loop, as in the Python driver:
 
-```sh
-go get github.com/bezmoradi/proctor/protocol@v0.8.0
+```go
+type rpcError struct {
+    Code    int    `json:"code"`
+    Message string `json:"message"`
+    Data    struct {
+        Cause   string `json:"cause"`
+        Lasting bool   `json:"lasting"`
+    } `json:"data"`
+}
+
+func main() {
+    in := bufio.NewScanner(os.Stdin)
+    in.Buffer(nil, 17<<20)
+    out := json.NewEncoder(os.Stdout)
+    for in.Scan() {
+        var req struct {
+            ID     int64           `json:"id"`
+            Method string          `json:"method"`
+            Params json.RawMessage `json:"params"`
+        }
+        if err := json.Unmarshal(in.Bytes(), &req); err != nil {
+            log.Fatalf("unreadable request: %v", err)
+        }
+        answer := map[string]any{"jsonrpc": "2.0", "id": req.ID}
+        if result, rpcErr := handle(req.Method, req.Params); rpcErr != nil {
+            answer["error"] = rpcErr
+        } else {
+            answer["result"] = result
+        }
+        if err := out.Encode(answer); err != nil {
+            log.Fatal(err)
+        }
+        if req.Method == "shutdown" {
+            return
+        }
+    }
+    if err := in.Err(); err != nil {
+        log.Fatal(err)
+    }
+}
 ```
 
-To start, copy [`protocol/cmd/proctor-driver-example/`](../../protocol/cmd/proctor-driver-example/main.go), a driver with one `observe` operation; the [sample's kafka driver](../../examples/sample/README.md) is a larger one. Keep the module in `drivers/<name>/`, and run it with `command: [go, run, ./cmd/proctor-driver-<name>]`, with `image: golang:1.27.4`, pinned, or without `image` on the job's Go ([What runs where](#what-runs-where)). Run `go mod vendor` there so it builds without the network, or keep `go.sum` so the modules it downloads at start are checked. A `replace` to a folder outside the driver's folder works only vendored.
+`handle` answers each method of [Messages](../reference/driver-protocol.md#messages) with a value that encodes to exactly the members its table lists, or with an error of [Requests and answers](../reference/driver-protocol.md#requests-and-answers), such as code `-32601` for a method it doesn't know. Keep the module in `drivers/<name>/`, and run it with `command: [go, run, ./cmd/proctor-driver-<name>]`, with `image: golang:1.27.4`, pinned, or without `image` on the job's Go ([What runs where](#what-runs-where)). A driver that requires other modules, such as a client for the system it reads, needs them in the folder or pinned there: run `go mod vendor` so it builds without the network, or keep `go.sum` so the modules it downloads at start are checked. A `replace` to a folder outside the driver's folder works only vendored.
 
 Vendored code is part of the protected folder, so read what `go mod vendor` brings in:
 

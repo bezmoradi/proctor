@@ -1,6 +1,6 @@
 # Driver protocol
 
-A driver is a program that speaks this protocol on its stdin and stdout, in any language. Proctor only reads its answers, so this page is all a driver must do; [Repository drivers](../guides/repository-drivers.md) says how to declare, run and pin one. The Go module `github.com/bezmoradi/proctor/protocol` implements it (`protocol.Serve`), and [`examples/driver-python/`](../../examples/driver-python/proctor/drivers/status/driver.py) is a driver in one Python file with no dependencies.
+A driver is a program that speaks this protocol on its stdin and stdout, in any language. Proctor only reads its answers, so this page is all a driver must do; [Repository drivers](../guides/repository-drivers.md) says how to declare, run and pin one. [`examples/driver-python/`](../../examples/driver-python/proctor/drivers/status/driver.py) is a driver in one Python file with no dependencies.
 
 ## Transport
 
@@ -61,10 +61,8 @@ which Proctor reads for the driver's version. The `protocol` member of `hello` a
 A driver that speaks another version, or doesn't say which, is refused when it starts, before any step: by `validate`, with or without `--binding`, `run`, an authoritative one included, `mutate` and `drivers pin` (exit 3, INT-24; exit 2 for an official driver from another release). `integrity` and `proctor diff` start no driver, so they don't check it, and neither does `validate` while it starts no repository driver, such as while an INT-12 or INT-21 finding stands. The message names the driver, both versions and what to do:
 
 ```text
-INVALID   driver k8s: its command python3 driver.py speaks protocol 1, and this proctor (0.8.0) speaks protocol 2, so Proctor can't use it; update the driver in proctor/drivers/k8s to protocol 2, as Proctor's docs/reference/driver-protocol.md describes (a Go driver requires github.com/bezmoradi/proctor/protocol@v0.8.0) (INT-24)
+INVALID   driver k8s: its command python3 driver.py speaks protocol 1, and this proctor (0.8.0) speaks protocol 2, so Proctor can't use it; update the driver in proctor/drivers/k8s to protocol 2, as Proctor's docs/reference/driver-protocol.md describes (INT-24)
 ```
-
-A `proctor` built from source between releases has no published module to name, so its message asks a Go driver for a `replace` to the `protocol` folder of the source it was built from instead: use one only to try the driver, and require the release's version before you merge.
 
 ## Operations
 
@@ -86,7 +84,7 @@ A `proctor` built from source between releases has no published module to name, 
 | `scan` | fact paths, with `[*]` as in `redact`, whose text Proctor searches for known credentials and secrets after every sample (`secret_in_telemetry`, see [Telemetry](drivers/telemetry.md)); one that doesn't parse stops the run (exit 2). When the path reaches into a list, such as `$.records[*]` or `$.records[*].body`, and the first list element it passes through, here `$.records[3]`, is an object with a number `seq`, what it matches there is searched only in the first scenario or table case that reads it, and again when it changes, as [Telemetry](drivers/telemetry.md) describes; otherwise, as under `$.records` itself or in an element without `seq`, every read is searched |
 | `secret_args` | argument paths that take a declared secret, with what lies below them: `${secret.<name>}` there reaches `call` in the clear, and the report hides it; validation refuses one anywhere else (exit 3, AUTH-07). Older Proctor versions fail `hello` on this field (feature `drivers.secret_args`) |
 
-A schema is an object or `true` or `false`. It may use `type` (`object`, `array`, `string`, `integer`, `number`, `boolean`, `null`, or a list of them), `properties`, `required`, `additionalProperties`, `items`, `enum`, `minimum`, `maximum`, `pattern` (a Go regular expression), `minLength` and `maxLength` (in characters), `minItems` and `maxItems`, and the annotations `title`, `description`, `default`, `examples`, `$schema`, `$id` and `$comment`. Any other keyword fails `hello` (exit 2). The Go module's `schema` package checks a value the same way (`schema.Check`). Against a step's `with`, a value that is a whole `${...}` reference passes any schema, `minLength` and `maxLength` don't apply to text holding a reference, and `pattern` is matched against the text as written.
+A schema is an object or `true` or `false`. It may use `type` (`object`, `array`, `string`, `integer`, `number`, `boolean`, `null`, or a list of them), `properties`, `required`, `additionalProperties`, `items`, `enum`, `minimum`, `maximum`, `pattern` (a Go regular expression), `minLength` and `maxLength` (in characters), `minItems` and `maxItems`, and the annotations `title`, `description`, `default`, `examples`, `$schema`, `$id` and `$comment`. Any other keyword fails `hello` (exit 2). Against a step's `with`, a value that is a whole `${...}` reference passes any schema, `minLength` and `maxLength` don't apply to text holding a reference, and `pattern` is matched against the text as written.
 
 ## Policy entries
 
@@ -94,17 +92,9 @@ A policy reaches `configure` as written in `proctor.yaml`, with only `${instance
 
 ## What a driver gets
 
-`validate` gets the step's `with` as written, with its `${...}` references and `$${` escapes, and `call` gets it with both replaced. A reference is `${` followed by its name and `}`; right before `{`, each `$$` stands for one `$`, and an odd `$` left over starts a reference, so `$${x}` is the text `${x}` ([References](specifications.md#references-and-tables)). A driver that reports targets writes each reference in them as `{}` (see [What validate answers](#what-validate-answers)). A value is the run's own when it holds `${run.id}`, a `${uuid.<label>}` or a saved value; Proctor makes `${time...}`, `${hmac...}` and `${uuid...}` itself, so accept them wherever you accept a saved value. `${fill(N)}` is taken only by the http, ws and browser drivers, so refuse it in `with`. For a step without `with`, both get `{}` when `args_schema` refuses `null` and accepts an object, and `null` otherwise. The Go module's `refs` package does all of this (`refs.Names`, `refs.NamesIn`, `refs.Template`, `refs.RunScoped`, `refs.Computed`, `refs.RefuseFill`, `refs.IsFill`, `refs.FillRefusal` and `refs.SecretRefusal`, the formats the official drivers report with).
+`validate` gets the step's `with` as written, with its `${...}` references and `$${` escapes, and `call` gets it with both replaced. A reference is `${` followed by its name and `}`; right before `{`, each `$$` stands for one `$`, and an odd `$` left over starts a reference, so `$${x}` is the text `${x}` ([References](specifications.md#references-and-tables)). A driver that reports targets writes each reference in them as `{}` (see [What validate answers](#what-validate-answers)). A value is the run's own when it holds `${run.id}`, a `${uuid.<label>}` or a saved value; Proctor makes `${time...}`, `${hmac...}` and `${uuid...}` itself, so accept them wherever you accept a saved value. `${fill(N)}` is taken only by the http, ws and browser drivers, so refuse it in `with`. For a step without `with`, both get `{}` when `args_schema` refuses `null` and accepts an object, and `null` otherwise.
 
-Before `validate`, Proctor checks `with` against `args_schema` and reports what doesn't match as EXE-01, then sends the step anyway. A driver needn't check the schema again; to skip the rest of its checks on a step that doesn't match, check quietly and return no problems. In Go:
-
-```go
-if len(schema.Check(argsSchema, p.Args, schema.AllowRefs)) > 0 {
-    return r, nil
-}
-```
-
-A problem the driver reports in the same words as an EXE-01 one, at the same place (`schema.Check`'s message with no `path`, or the message after its `$…:` at `path` `$.with…`), is dropped, so it isn't reported twice. Give each problem a `rule` of the driver's own, such as `K8S-01`, or a Proctor rule it enforces, such as FIX-03 for a read in setup, and a `path` into the step, such as `$.with.namespace` or `$.do`.
+Before `validate`, Proctor checks `with` against `args_schema` and reports what doesn't match as EXE-01, then sends the step anyway. A driver needn't check the schema again, and may answer no problems for a step that doesn't match it. A problem the driver reports in the same words as one of those EXE-01 findings, at the same place, is dropped, so it isn't reported twice: the schema check's whole line, such as `$.replicas: expected integer, got string`, with no `path`, or its text after the `$…:` and a space, here `expected integer, got string`, with `path` `$.with.replicas`. Give each problem a `rule` of the driver's own, such as `K8S-01`, or a Proctor rule it enforces, such as FIX-03 for a read in setup, and a `path` into the step, such as `$.with.namespace` or `$.do`.
 
 `validate` also gets `identity`, `variant`, `expect` (the step's expectations), `setup` (true for a step in `setup`, `cleanup` or `teardown`), `save` and `files`. `call` also gets `credential` (`identity`, `variant`, `scheme`, which is `bearer` or `header`, and `value`), `handle`, `open`, `deadline_ms`, the time left for the call, and `files`.
 

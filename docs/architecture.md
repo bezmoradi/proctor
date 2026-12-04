@@ -1,6 +1,6 @@
 # Architecture
 
-`proctor` is one Go program. It reads the protected inputs, checks them, and runs each step through a driver: a separate program it starts and speaks to with JSON-RPC 2.0 over the driver's stdin and stdout (the protocol module, `github.com/bezmoradi/proctor/protocol`). Drivers send every step's requests and queries. `proctor` itself contacts only GitHub (the update check, and in authoritative mode the OIDC keys and the CODEOWNERS API) and, with `app_logs.otel`, the `proctor-sim-otel` receiver.
+`proctor` is one Go program. It reads the protected inputs, checks them, and runs each step through a driver: a separate program it starts and speaks to with JSON-RPC 2.0 over the driver's stdin and stdout ([Driver protocol](reference/driver-protocol.md)). Drivers send every step's requests and queries. `proctor` itself contacts only GitHub (the update check, and in authoritative mode the OIDC keys and the CODEOWNERS API) and, with `app_logs.otel`, the `proctor-sim-otel` receiver.
 
 ## A run
 
@@ -43,7 +43,7 @@ With `environment` and no `--binding`, `commands` runs the environment's scripts
 | `cmd/proctor-spy/` | `proctor-spy`, which records how the application starts another program ([Watching a subprocess](guides/environments.md#watching-a-subprocess)) |
 | `drivers/<name>/` | The official drivers, one Go module each (`browser`, `cassandra`, `cli`, `compose`, `desktop`, `docker`, `dynamodb`, `fs`, `grpc`, `grpcstub`, `http`, `kafka`, `lambda`, `mailstub`, `mcp`, `mongodb`, `mysql`, `notebook`, `oidcstub`, `otel`, `postgres`, `rabbitmq`, `redis`, `ses`, `sqlite`, `sqs`, `stub`, `totp`, `ws`, `wsstub`) |
 | `drivers/cli/cmd/proctor-sandbox/`, `drivers/cli/sandbox/` | `proctor-sandbox`, which runs a cli command in a locked-down container, and its options, which the cli driver reads too to prove `sandbox` ([proctor-sandbox](reference/drivers/programs.md#proctor-sandbox)) |
-| `protocol/` | The Go module `github.com/bezmoradi/proctor/protocol`, which implements the [driver protocol](reference/driver-protocol.md) for `proctor` and Go drivers; `protocol/cmd/proctor-driver-example/` is a Go driver to copy for a [repository driver](guides/repository-drivers.md) |
+| `protocol/` | The Go module `github.com/bezmoradi/proctor/protocol`, Proctor's own implementation of the [driver protocol](reference/driver-protocol.md), shared by `proctor` and the official drivers and not offered to drivers outside this repository, which implement the protocol themselves ([Writing a driver](guides/repository-drivers.md#writing-a-driver)); `protocol/cmd/proctor-driver-fake/` is a driver with test operations (`echo`, `fail`, `sleep`, `open`, `poke`, `die`) that no release ships |
 | `simulators/grpc/` | `proctor-sim-grpc`, a gRPC fake for the grpcstub driver |
 | `simulators/http/` | `proctor-sim-http`, a general HTTP fake for the stub driver |
 | `simulators/mail/` | `proctor-sim-mail`, an SMTP and IMAP server fake for the mailstub driver |
