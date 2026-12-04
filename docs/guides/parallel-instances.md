@@ -17,7 +17,7 @@ environment:
   parallel_safe: true
 ```
 
-- `up` and `down` are required, `prepare` is optional; each is a path under `proctor/`, protected and hashed like the rest of it (ENV-01). Keep a YAML file the scripts read, such as a Compose file, under `proctor/environments/`: any other YAML file under `proctor/` must be a specification the manifest lists (INT-05).
+- `up` and `down` are required, `prepare` is optional; each is a path under `proctor/`, protected and hashed like the rest of it (ENV-01). Proctor runs each as a program, not through a shell, so it must start with a `#!` line, such as `#!/bin/sh` or `#!/usr/bin/env bash`, and be executable: `chmod +x` it and commit the bit (Git mode 100755), or `git update-index --chmod=+x` it. `validate`, `integrity`, `run` and `mutate` refuse one that isn't (ENV-01), reading the mode from the working tree, or from the commit with `validate --commit`, `integrity` and `run --authoritative`. Keep a YAML file the scripts read, such as a Compose file, under `proctor/environments/`: any other YAML file under `proctor/` must be a specification the manifest lists (INT-05).
 - `binding` is where `up` writes the instance's [binding](../reference/configuration.md), an absolute path that holds `${instance.dir}`, `${instance.index}` or `${instance.name}`; it defaults to `${instance.dir}/binding.yaml`.
 - `name` is the start of every instance's name (`<name>-<number>`), such as a prefix your scripts already give Compose projects and containers: 1 to 40 lower-case letters, digits and single dashes, starting and ending with a letter or digit (ENV-01). Without it, Proctor makes it from `project`.
 - `instances.max` caps `--instances`, from 1 to 32; without it the cap is 1.

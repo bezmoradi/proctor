@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -305,6 +306,24 @@ func (s *CommitSource) ReadFile(p string) ([]byte, bool, error) {
 
 type WorkTreeSource struct {
 	Root string
+}
+
+func (s WorkTreeSource) notExecutable(p string) (string, bool) {
+	if runtime.GOOS == "windows" {
+		return "", false
+	}
+	fi, err := os.Stat(filepath.Join(s.Root, filepath.FromSlash(p)))
+	if err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm()&0o111 != 0 {
+		return "", false
+	}
+	return "set its executable bit (chmod +x " + p + ") and commit the change", true
+}
+
+func (s *CommitSource) notExecutable(p string) (string, bool) {
+	if e, ok := s.tree[p]; !ok || e.Mode != "100644" {
+		return "", false
+	}
+	return "its Git mode in the commit is 100644, not 100755; set its executable bit (chmod +x " + p + ", or git update-index --chmod=+x " + p + ") and commit the change", true
 }
 
 func (s WorkTreeSource) ReadFile(p string) ([]byte, bool, error) {

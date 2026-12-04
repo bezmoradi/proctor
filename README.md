@@ -75,6 +75,9 @@ It writes a starting `proctor/` folder with four files and prints the next steps
 version: 2
 project: my-api
 manifest: manifest.yaml
+requires:
+  proctor: ">=0.8.0"   # the version of the proctor that ran init
+  features: []
 drivers:
   http: { official: http }
 identities:

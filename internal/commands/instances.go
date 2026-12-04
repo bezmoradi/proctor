@@ -47,6 +47,7 @@ type instanceRun struct {
 	Down           *scriptRun `json:"down,omitempty"`
 	LeftRunning    []string   `json:"left_running,omitempty"`
 	Problem        string     `json:"problem,omitempty"`
+	bound          bool
 }
 
 type instancesDoc struct {
@@ -784,7 +785,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 				fail(exitInvalid, err.Error())
 				return
 			}
-			run.Target = b.Environment
+			run.Target, run.bound = b.Environment, true
 			iopt := opt
 			iopt.Instance = &in
 			iopt.Progress = p
@@ -862,7 +863,11 @@ func writeInstancesRun(w io.Writer, asJSON bool, rep *integrity.Report, out *run
 	if asJSON {
 		return writeLocalRunDoc(w, rep, out, map[string]any{"instances": doc})
 	}
-	writeRunWith(w, rep, out, localMode, func(w io.Writer) { writeInstanceLines(w, doc) })
+	shown := *out
+	if shown.Target == "" && !slices.ContainsFunc(doc.Runs, func(r instanceRun) bool { return r.bound }) {
+		shown.Target = notStartedTarget
+	}
+	writeRunWith(w, rep, &shown, localMode, func(w io.Writer) { writeInstanceLines(w, doc) })
 	return out.ExitCode
 }
 

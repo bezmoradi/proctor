@@ -78,6 +78,8 @@ expect:
 save: { environment: "$.body.labels['com.example-shop.environment']" }
 ```
 
+Inside a YAML flow mapping `{ }`, quote a path that holds `[`, as in `{ "$.rows[0].name": Ada }`: unquoted, `[` and `]` end the key there, and the YAML error (INT-15) says to quote it.
+
 Without the brackets, `$.body.labels.com.example-shop.environment` reads three nested names. Proctor reads every path in one spelling (`$['body']['id']` is `$.body.id`, `[?@.id == "x"]` is `[?@.id=='x']`), in the drivers, the report and `proctor diff` too, and refuses a matcher that names one path twice in two spellings (EXE-13).
 
 A negative index counts from the end of a list: `[-1]` is the last element, `[-2]` the one before it. A filter picks the one element of a list whose value at a path equals a value: `[?@.id=='c-${run.id}']`, where `@` is the element, followed by the path of one of its values (`@` alone for the element itself), `==`, and a quoted text, a number, `true`, `false` or `null`, compared as `equal` compares (`'7'` doesn't pick `7`). Every matcher can then check that element, and `save` can take a value from it:

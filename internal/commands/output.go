@@ -30,13 +30,19 @@ func resultName(code int) string {
 }
 
 type driverCheck struct {
-	drivers    []runner.DriverInfo
-	setup      *runner.SetupError
-	outsideGit bool
-	stopped    *runner.Outcome
+	drivers      []runner.DriverInfo
+	setup        *runner.SetupError
+	outsideGit   bool
+	stopped      *runner.Outcome
+	requiresNote bool
 }
 
 const localMode = "local, non-authoritative"
+
+const (
+	unnamedTarget    = "unnamed (the binding gives no environment)"
+	notStartedTarget = "(not started)"
+)
 
 var localTrust = map[string]any{"authoritative": false, "reason": "local mode reads the working tree; the result is not evidence for a commit"}
 
@@ -108,6 +114,9 @@ func write(w io.Writer, asJSON bool, title string, r *integrity.Report, dc *driv
 	}
 	writeShutdownProblems(w, dc.drivers)
 	writeRequiresFeatures(w, r)
+	if dc.requiresNote {
+		writeRequiresNote(w, r)
+	}
 	if dc.setup != nil {
 		fmt.Fprintln(w, "\nThe drivers didn't check the steps, so the specifications are only partly validated.")
 	}
@@ -125,6 +134,25 @@ func writeRequiresFeatures(w io.Writer, r *integrity.Report) {
 	}
 	fmt.Fprintln(w, "  features:")
 	for _, f := range r.RequiresFeatures {
+		fmt.Fprintf(w, "    - %s\n", safe(f))
+	}
+}
+
+func writeRequiresNote(w io.Writer, r *integrity.Report) {
+	features, missing := r.MissingRequires()
+	if !missing {
+		return
+	}
+	fmt.Fprintf(w, "\nNote: %s has no requires, so an older Proctor that lacks a feature these specifications use isn't refused before it misreads them (INT-22); add this block to it:\n\nrequires:\n", safe(r.ConfigPath))
+	if v := integrity.RunningMinimum(); v != "" {
+		fmt.Fprintf(w, "  proctor: %s\n", safe(strconv.Quote(v)))
+	}
+	if len(features) == 0 {
+		fmt.Fprintln(w, "  features: []")
+		return
+	}
+	fmt.Fprintln(w, "  features:")
+	for _, f := range features {
 		fmt.Fprintf(w, "    - %s\n", safe(f))
 	}
 }
@@ -246,7 +274,11 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 	if mode != authoritativeMode && mode != rehearsalLabel {
 		fmt.Fprintf(w, "PROCTOR RUN  (%s)\n\n", mode)
 	}
-	fmt.Fprintf(w, "Target:          %s\n", safe(out.Target))
+	target := out.Target
+	if target == "" {
+		target = unnamedTarget
+	}
+	fmt.Fprintf(w, "Target:          %s\n", safe(target))
 	fmt.Fprintf(w, "Configuration:   %s\n", safe(rep.ConfigPath))
 	if extra != nil {
 		extra(w)
@@ -355,7 +387,7 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 	case allStopped:
 		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; every scenario NOT_RUN %s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, safe(stoppedBy))
 	case sel != nil:
-		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; %d of %d scenarios ran)\n", strings.ToUpper(out.Result), out.ExitCode, mode, sel.Selected, sel.Total)
+		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; %d of %d scenarios selected)\n", strings.ToUpper(out.Result), out.ExitCode, mode, sel.Selected, sel.Total)
 	default:
 		fmt.Fprintf(w, "RESULT: %s (exit %d, %s)\n", strings.ToUpper(out.Result), out.ExitCode, mode)
 	}
@@ -662,18 +694,12 @@ func writeAppLogs(w io.Writer, al *runner.AppLogResult) {
 		fmt.Fprintf(w, "                    note: %s\n", safe(al.Note))
 	}
 	if al.FirstUnparsed != "" {
-		fmt.Fprintf(w, "                    first_unparsed: %s\n", safe(al.FirstUnparsed))
+		fmt.Fprintf(w, "                    first_unparsed: %s\n", safe(cutLogLine(al.FirstUnparsed)))
 	}
 	if al.FirstUnmapped != "" {
-		fmt.Fprintf(w, "                    first_unmapped (level %s): %s\n", safe(al.UnmappedLevel), safe(al.FirstUnmapped))
+		fmt.Fprintf(w, "                    first_unmapped (level %s): %s\n", safe(al.UnmappedLevel), safe(cutLogLine(al.FirstUnmapped)))
 	}
-	for _, l := range al.Unexpected {
-		at := ""
-		if l.Time != "" {
-			at = " at " + safe(l.Time)
-		}
-		fmt.Fprintf(w, "                    unexpected %s %s%s: %s\n", safe(l.Level), safe(show(l.Message)), at, safe(l.Line))
-	}
+	writeUnexpected(w, al.Unexpected)
 	for _, e := range al.Expected {
 		if e.Result == runner.Pass {
 			continue
@@ -683,6 +709,59 @@ func writeAppLogs(w io.Writer, al *runner.AppLogResult) {
 			count = fmt.Sprintf(" (count %d)", *e.Count)
 		}
 		fmt.Fprintf(w, "                    expect_logs %s %s%s: %s\n", safe(e.Level), safe(show(e.Message)), count, safe(e.Problem))
+	}
+}
+
+const logLineWidth = 240
+
+func cutLogLine(t string) string {
+	if len(t) <= logLineWidth {
+		return t
+	}
+	n := logLineWidth
+	for n > 0 && !utf8.RuneStart(t[n]) {
+		n--
+	}
+	return fmt.Sprintf("%s [cut at %d of %d bytes; the JSON report has the whole line]", t[:n], n, len(t))
+}
+
+func writeUnexpected(w io.Writer, lines []runner.AppLogLine) {
+	type group struct {
+		first runner.AppLogLine
+		more  int
+		last  string
+	}
+	var order []string
+	groups := map[string]*group{}
+	for _, l := range lines {
+		key := l.Level + "\x00" + show(l.Message)
+		if g, ok := groups[key]; ok {
+			g.more++
+			g.last = l.Time
+			continue
+		}
+		groups[key] = &group{first: l}
+		order = append(order, key)
+	}
+	for _, key := range order {
+		g := groups[key]
+		l := g.first
+		at := ""
+		if l.Time != "" {
+			at = " at " + safe(l.Time)
+		}
+		fmt.Fprintf(w, "                    unexpected %s %s%s: %s\n", safe(l.Level), safe(cutLogLine(show(l.Message))), at, safe(cutLogLine(l.Line)))
+		if g.more > 0 {
+			last := ""
+			if g.last != "" {
+				last = ", the last at " + safe(g.last)
+			}
+			noun := "line"
+			if g.more > 1 {
+				noun = "lines"
+			}
+			fmt.Fprintf(w, "                    and %d more unexpected %s with the same level and message%s\n", g.more, noun, last)
+		}
 	}
 }
 

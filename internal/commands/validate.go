@@ -41,7 +41,7 @@ func newValidateCmd(stdout, stderr io.Writer) *cobra.Command {
 	}
 	addCommon(cmd, &o.common)
 	cmd.Flags().StringVar(&o.commit, "commit", "", "read files from this commit instead of the working tree")
-	cmd.Flags().StringVar(&o.binding, "binding", "", "also start the drivers with this binding, as run does before it sends anything, without contacting the application")
+	cmd.Flags().StringVar(&o.binding, "binding", "", "also start the drivers with this binding, as run does before it sends anything, without contacting the application; ready checks and proofs, such as a read-only database role's (DB-04), run only at run")
 	cmd.Flags().StringVar(&o.envFile, "env-file", "", "with --binding: a file of NAME=value lines where every variable the binding names is looked up before Proctor's own environment, as run --env-file reads it")
 	return cmd
 }
@@ -124,6 +124,10 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 	code := r.ExitCode()
 	if dc.setup != nil && dc.setup.ExitCode > code {
 		code = dc.setup.ExitCode
+	}
+	if features, missing := r.MissingRequires(); missing && code == exitOK {
+		dc.requiresNote = true
+		r.RequiresFeatures = features
 	}
 	return write(stdout, c.json, "VALIDATE", r, dc, code, resultName(code))
 }

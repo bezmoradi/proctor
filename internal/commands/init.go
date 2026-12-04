@@ -8,11 +8,14 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
+
+	"proctor/internal/integrity"
 )
 
 const (
@@ -82,7 +85,7 @@ func initRun(o initOptions, stdout, stderr io.Writer) int {
 	if !o.projectSet {
 		o.project = projectSegment(filepath.Base(real))
 	}
-	files := initFiles(o)
+	files := withRequires(initFiles(o))
 	fresh, err := initPlan(files)
 	if err != nil {
 		return refuse(exitInvalid, err.Error())
@@ -244,6 +247,35 @@ scenarios:
     ready_path: ` + yamlScalar(o.readyPath) + `
 `},
 	}
+}
+
+type initSource map[string]string
+
+func (s initSource) ReadFile(p string) ([]byte, bool, error) {
+	data, ok := s[p]
+	return []byte(data), ok, nil
+}
+
+func withRequires(files []initFile) []initFile {
+	src := initSource{}
+	for _, f := range files {
+		src[f.path] = f.data
+	}
+	config := initFolder + "/proctor.yaml"
+	features, _ := integrity.Load(src, config).MissingRequires()
+	block := "requires:\n"
+	if v := integrity.RunningMinimum(); v != "" {
+		block += "  proctor: " + strconv.Quote(v) + "\n"
+	}
+	block += "  features: [" + strings.Join(features, ", ") + "]\n"
+	out := make([]initFile, len(files))
+	for i, f := range files {
+		if f.path == config {
+			f.data = strings.Replace(f.data, "manifest: manifest.yaml\n", "manifest: manifest.yaml\n"+block, 1)
+		}
+		out[i] = f
+	}
+	return out
 }
 
 func initPlan(files []initFile) (fresh bool, err error) {

@@ -68,6 +68,7 @@ type Report struct {
 
 	listed       map[string]bool
 	featuresUsed map[string]bool
+	kitUse       string
 	limits       limits
 	incomplete   map[string]bool
 	repeating    bool

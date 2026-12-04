@@ -43,7 +43,7 @@ func (r *Report) checkRunningBuild(configPath string, data []byte) bool {
 		r.add(Invalid, requiresRule, configPath, format, args...)
 		ok = false
 	}
-	if req.Proctor == "" && len(req.Features) == 0 {
+	if req.Proctor == "" && req.Features == nil {
 		refuse("requires names neither proctor nor features; remove it, or say what the specifications need")
 	}
 	if req.Proctor != "" {
@@ -73,6 +73,13 @@ func (r *Report) checkRunningBuild(configPath string, data []byte) bool {
 	return ok
 }
 
+func RunningMinimum() string {
+	if have := coreVersion.FindStringSubmatch(Running.Version); have != nil {
+		return ">=" + have[1] + "." + have[2] + "." + have[3]
+	}
+	return ""
+}
+
 func compareVersions(a, b []string) int {
 	for i := range a {
 		x, _ := strconv.Atoi(a[i])
@@ -88,7 +95,7 @@ func compareVersions(a, b []string) int {
 }
 
 func listedFeatures(c *model.Config) map[string]bool {
-	if c == nil || c.Requires == nil || len(c.Requires.Features) == 0 {
+	if c == nil || c.Requires == nil || c.Requires.Features == nil {
 		return nil
 	}
 	listed := map[string]bool{}
@@ -101,22 +108,49 @@ func listedFeatures(c *model.Config) map[string]bool {
 var capitalMutantID = regexp.MustCompile(`^[A-Z][A-Z0-9]*-[0-9]+$`)
 
 func (r *Report) checkUsedFeatures(c *model.Config) {
-	if listed := listedFeatures(c); listed != nil {
-		used := usedFeatures(c, r.ConfigPath, r.Specs, r.Manifest)
-		if d := r.Dimensions; d != nil {
-			for _, name := range sortedKeys(d.Sets) {
-				if _, ok := used["tables.covers_modes"]; !ok && d.Sets[name].Mode != "" {
-					used["tables.covers_modes"] = fmt.Sprintf("%s set %s", r.DimensionsPath, name)
-				}
-			}
-		}
-		for _, mu := range r.Mutants {
-			if _, ok := used["mutants.id_form"]; !ok && model.ID.MatchString(mu.ID) && !capitalMutantID.MatchString(mu.ID) {
-				used["mutants.id_form"] = fmt.Sprintf("%s mutant %s", r.MutantsPath, mu.ID)
-			}
-		}
-		r.refuseUnlisted(listed, used)
+	if c == nil || listedFeatures(c) == nil && c.Requires != nil {
+		return
 	}
+	used := usedFeatures(c, r.ConfigPath, r.Specs, r.Manifest)
+	if r.kitUse != "" {
+		used["environment.kit"] = r.kitUse
+	}
+	if d := r.Dimensions; d != nil {
+		for _, name := range sortedKeys(d.Sets) {
+			if _, ok := used["tables.covers_modes"]; !ok && d.Sets[name].Mode != "" {
+				used["tables.covers_modes"] = fmt.Sprintf("%s set %s", r.DimensionsPath, name)
+			}
+		}
+	}
+	for _, mu := range r.Mutants {
+		if _, ok := used["mutants.id_form"]; !ok && model.ID.MatchString(mu.ID) && !capitalMutantID.MatchString(mu.ID) {
+			used["mutants.id_form"] = fmt.Sprintf("%s mutant %s", r.MutantsPath, mu.ID)
+		}
+	}
+	r.judgeUsed(c, used)
+}
+
+func (r *Report) judgeUsed(c *model.Config, used map[string]string) {
+	if listed := listedFeatures(c); listed != nil {
+		r.refuseUnlisted(listed, used)
+		return
+	}
+	if c.Requires != nil {
+		return
+	}
+	if r.featuresUsed == nil {
+		r.featuresUsed = map[string]bool{}
+	}
+	for f := range used {
+		r.featuresUsed[f] = true
+	}
+}
+
+func (r *Report) MissingRequires() ([]string, bool) {
+	if r.Config == nil || r.Config.Requires != nil {
+		return nil, false
+	}
+	return sortedKeys(r.featuresUsed), true
 }
 
 func (r *Report) refuseUnlisted(listed map[string]bool, used map[string]string) {
@@ -133,7 +167,7 @@ func (r *Report) refuseUnlisted(listed map[string]bool, used map[string]string) 
 		r.featuresUsed[f] = true
 		if !listed[f] {
 			missing = true
-			r.add(Invalid, requiresRule, r.ConfigPath, "%s uses %s, but requires.features doesn't list it; add it, so an older Proctor is refused before it misreads the specifications", used[f], f)
+			r.add(Invalid, requiresRule, r.ConfigPath, "%s uses %s, but requires.features doesn't list it; add it, so an older Proctor is refused before it misreads the specifications", strings.TrimPrefix(used[f], r.ConfigPath+" "), f)
 		}
 	}
 	if missing {
@@ -762,8 +796,7 @@ func claimKeyFeatures(ex *model.Expect) []string {
 }
 
 func (r *Report) checkFactFeatures(c *model.Config, info map[model.StepRef]model.StepInfo) {
-	listed := listedFeatures(c)
-	if listed == nil {
+	if c == nil || listedFeatures(c) == nil && c.Requires != nil {
 		return
 	}
 	u := &featureUses{c: c, used: map[string]string{}}
@@ -794,7 +827,7 @@ func (r *Report) checkFactFeatures(c *model.Config, info map[model.StepRef]model
 			}
 		}
 	}
-	r.refuseUnlisted(listed, u.used)
+	r.judgeUsed(c, u.used)
 }
 
 func holdsInstanceRef(v any) bool {

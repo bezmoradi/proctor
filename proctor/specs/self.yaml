@@ -132,7 +132,7 @@ scenarios:
           equal: { $.exit_code: 3 }
           contains: { $.stdout_text: "\n\nrequires.features must list every feature the specifications use (INT-22); replace requires in proctor/environments/selfcheck/requires-unlisted/proctor.yaml with:\n\nrequires:\n  features:\n    - cleanup\n    - cli\n    - cli.env_binding\n    - matchers.matches\n    - matchers.matches_numbers\n\nRESULT: INVALID " }
           matches:
-            $.stdout_text: "(?s).*\nINVALID   INT-22  proctor/environments/selfcheck/requires-unlisted/proctor\\.yaml: proctor/environments/selfcheck/requires-unlisted/specs/requires-unlisted\\.yaml scenario Q-002 uses cleanup, but requires\\.features doesn't list it; [^\n]*\nINVALID   INT-22  proctor/environments/selfcheck/requires-unlisted/proctor\\.yaml: proctor/environments/selfcheck/requires-unlisted/proctor\\.yaml driver cli policy commands\\.ok\\.env uses cli\\.env_binding, but requires\\.features doesn't list it; [^\n]*\nINVALID   INT-22  proctor/environments/selfcheck/requires-unlisted/proctor\\.yaml: proctor/environments/selfcheck/requires-unlisted/specs/requires-unlisted\\.yaml scenario Q-002 step ok uses matchers\\.matches_numbers, but requires\\.features doesn't list it; [^\n]*\n\nrequires\\.features must list every feature the specifications use \\(INT-22\\); .*"
+            $.stdout_text: "(?s).*\nINVALID   INT-22  proctor/environments/selfcheck/requires-unlisted/proctor\\.yaml: proctor/environments/selfcheck/requires-unlisted/specs/requires-unlisted\\.yaml scenario Q-002 uses cleanup, but requires\\.features doesn't list it; [^\n]*\nINVALID   INT-22  proctor/environments/selfcheck/requires-unlisted/proctor\\.yaml: driver cli policy commands\\.ok\\.env uses cli\\.env_binding, but requires\\.features doesn't list it; [^\n]*\nINVALID   INT-22  proctor/environments/selfcheck/requires-unlisted/proctor\\.yaml: proctor/environments/selfcheck/requires-unlisted/specs/requires-unlisted\\.yaml scenario Q-002 step ok uses matchers\\.matches_numbers, but requires\\.features doesn't list it; [^\n]*\n\nrequires\\.features must list every feature the specifications use \\(INT-22\\); .*"
       - id: validate-json
         do: cli.run
         with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/requires-unlisted/proctor.yaml, --json] }
@@ -248,7 +248,7 @@ scenarios:
         with: { command: run-only }
         expect:
           equal: { $.exit_code: 0 }
-          contains: { $.stdout_text: "RESULT: PARTIAL (exit 0, local, non-authoritative; 1 of 6 scenarios ran)" }
+          contains: { $.stdout_text: "RESULT: PARTIAL (exit 0, local, non-authoritative; 1 of 6 scenarios selected)" }
       - id: json
         do: cli.run
         with:

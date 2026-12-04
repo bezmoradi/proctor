@@ -1,6 +1,7 @@
 package integrity
 
 import (
+	"bytes"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -217,8 +218,39 @@ func (r *Report) loadEnvironment(src Source, c *model.Config) {
 			r.add(Invalid, envRule, full, "the environment script named in %s isn't there", r.ConfigPath)
 		default:
 			r.Hashes[full] = sha(data)
+			r.checkRunnable(src, full, data)
+			if r.kitUse == "" && kitReference.Match(data) {
+				r.kitUse = full
+			}
 		}
 	}
+}
+
+var kitReference = regexp.MustCompile(`PROCTOR_KIT_DIR|proctor-env\.sh`)
+
+type modeSource interface {
+	notExecutable(p string) (fix string, notExec bool)
+}
+
+func (r *Report) checkRunnable(src Source, full string, data []byte) {
+	if ms, ok := src.(modeSource); ok {
+		if fix, notExec := ms.notExecutable(full); notExec {
+			r.add(Invalid, envRule, full, "the environment script isn't executable, so run couldn't start it (permission denied); Proctor runs it as a program, not through a shell: %s", fix)
+			return
+		}
+	}
+	if !bytes.HasPrefix(data, []byte("#!")) && !executableBinary(data) {
+		r.add(Invalid, envRule, full, "the environment script has no #! line, so the system can't run it as a program (exec format error); make its first line name its interpreter, such as #!/bin/sh or #!/usr/bin/env bash")
+	}
+}
+
+func executableBinary(data []byte) bool {
+	for _, magic := range [][]byte{{0x7f, 'E', 'L', 'F'}, {0xfe, 0xed, 0xfa, 0xce}, {0xfe, 0xed, 0xfa, 0xcf}, {0xce, 0xfa, 0xed, 0xfe}, {0xcf, 0xfa, 0xed, 0xfe}, {0xca, 0xfe, 0xba, 0xbe}} {
+		if bytes.HasPrefix(data, magic) {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *Report) validatePlacement(man *model.Manifest, manifestPath string) {

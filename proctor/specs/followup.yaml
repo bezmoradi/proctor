@@ -219,4 +219,4 @@ scenarios:
           args: [-c, proctor/environments/selfcheck/followup-requires-used/settings.yaml]
         expect:
           equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "INVALID   INT-22  proctor/environments/selfcheck/followup-requires-used/settings.yaml: proctor/environments/selfcheck/followup-requires-used/settings.yaml environment uses environment, but requires.features doesn't list it; " }
+          contains: { $.stdout_text: "INVALID   INT-22  proctor/environments/selfcheck/followup-requires-used/settings.yaml: environment uses environment, but requires.features doesn't list it; " }
