@@ -186,20 +186,29 @@ func (v *validation) selector(args map[string]any, key string) {
 
 func (v *validation) page(args map[string]any) {
 	sel, _ := args["selectors"].(map[string]any)
-	if len(sel) > maxSelectors {
-		v.add("BROWSER-03", "$.with.selectors", "selectors names %d elements; a read takes at most %d", len(sel), maxSelectors)
+	counts, _ := args["counts"].(map[string]any)
+	if n := len(sel) + len(counts); n > maxSelectors {
+		v.add("BROWSER-03", "$.with", "selectors and counts name %d elements; a read takes at most %d", n, maxSelectors)
 	}
-	for _, name := range sortedKeys(sel) {
-		if !nameRE.MatchString(name) {
-			v.add("BROWSER-03", "$.with.selectors", "selector name %q must match ^[a-z][a-z0-9_]{0,62}$, so $.selectors.<name> reads it", name)
-		}
-		s, ok := sel[name].(string)
-		switch {
-		case ok && strings.TrimSpace(s) == "":
-			v.add("BROWSER-03", "$.with.selectors."+name, "selector %s is empty; give a CSS, role= or text= selector", name)
-		case ok && !refs.Has(s):
-			if _, err := parseSelector(s); err != nil {
-				v.add("BROWSER-03", "$.with.selectors."+name, "selector %s %v", name, err)
+	for _, key := range []string{"selectors", "counts"} {
+		group, _ := args[key].(map[string]any)
+		for _, name := range sortedKeys(group) {
+			if !nameRE.MatchString(name) {
+				v.add("BROWSER-03", "$.with."+key, "%s name %q must match ^[a-z][a-z0-9_]{0,62}$, so $.%s.<name> reads it", key, name, key)
+			}
+			s, ok := group[name].(string)
+			at := "$.with." + key + "." + name
+			switch {
+			case ok && strings.TrimSpace(s) == "":
+				v.add("BROWSER-03", at, "%s %s is empty; give a CSS, role= or text= selector", key, name)
+			case ok && !refs.Has(s):
+				parsed, err := parseSelector(s)
+				switch {
+				case err != nil:
+					v.add("BROWSER-03", at, "%s %s %v", key, name, err)
+				case key == "counts" && parsed.indexed:
+					v.add("BROWSER-03", at, "counts %s %q counts every match, so it can't pick one with nth; read one element under selectors", name, s)
+				}
 			}
 		}
 	}

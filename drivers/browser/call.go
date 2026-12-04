@@ -47,6 +47,7 @@ type clickArgs struct {
 
 type pageArgs struct {
 	Selectors map[string]string `json:"selectors"`
+	Counts    map[string]string `json:"counts"`
 }
 
 func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.CallResult, error) {
@@ -77,6 +78,8 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 		return d.storage(ctx, p)
 	case OpClock:
 		return d.clock(ctx, p)
+	case OpScreenshot:
+		return d.screenshot(ctx, p)
 	}
 	return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "the browser driver has no operation %q", p.Op)
 }
@@ -387,7 +390,9 @@ func transient(err error) bool {
 }
 
 const fillScript = `(function (spec, value, typed, picked) {` + findJS + `
-	const el = findOne(spec, picked);
+	const r = resolve(spec, picked);
+	if (r.ambiguous) return {state: "ambiguous", count: r.count, sample: r.sample};
+	const el = r.el;
 	if (!el) return {state: "missing"};
 	const tag = el.tagName;
 	const type = (el.getAttribute("type") || "").toLowerCase();
@@ -430,16 +435,20 @@ const fillScript = `(function (spec, value, typed, picked) {` + findJS + `
 })`
 
 const fillCheckScript = `(function (spec, value, picked) {` + findJS + `
-	const el = findOne(spec, picked);
+	const r = resolve(spec, picked);
+	if (r.ambiguous) return {state: "ambiguous", count: r.count, sample: r.sample};
+	const el = r.el;
 	if (!el) return {state: "missing"};
 	el.dispatchEvent(new Event("change", {bubbles: true}));
 	return {state: "done", filled: (el.isContentEditable ? el.textContent : el.value) === value};
 })`
 
 type fillState struct {
-	State  string `json:"state"`
-	Kind   string `json:"kind"`
-	Filled bool   `json:"filled"`
+	State  string   `json:"state"`
+	Kind   string   `json:"kind"`
+	Filled bool     `json:"filled"`
+	Count  int      `json:"count"`
+	Sample []string `json:"sample"`
 }
 
 func jsCall(fn string, args ...any) (string, error) {
@@ -478,8 +487,8 @@ func (d *Driver) fill(ctx context.Context, p protocol.CallParams) (protocol.Call
 	what := fmt.Sprintf("fill %s on %s", a.Selector, p.Handle)
 	wctx, wcancel := waitWithin(cctx)
 	defer wcancel()
-	if err := chromedp.Do(wctx, waitVisible(sel)); err != nil {
-		return protocol.CallResult{}, t.waitFailed(wctx, cctx, what, "the element isn't visible", err)
+	if err := t.awaitOne(wctx, cctx, what, sel); err != nil {
+		return protocol.CallResult{}, err
 	}
 	sels, spec := []selector{sel}, sel.spec()
 	st, err := scriptOnce[fillState](cctx, fillScript, []any{spec, a.Value, true}, sels, []map[string]any{spec})
@@ -487,6 +496,8 @@ func (d *Driver) fill(ctx context.Context, p protocol.CallParams) (protocol.Call
 		return protocol.CallResult{}, failed(cctx, what, err)
 	}
 	switch st.State {
+	case "ambiguous":
+		return protocol.CallResult{}, t.ambiguous(what, sel, st.Count, st.Sample)
 	case "missing":
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseQueryError, "%s: no element matches the selector any more%s", what, t.state(cctx).note())
 	case "unsupported":
@@ -500,7 +511,10 @@ func (d *Driver) fill(ctx context.Context, p protocol.CallParams) (protocol.Call
 		if st, err = scriptOnce[fillState](cctx, fillCheckScript, []any{spec, a.Value}, sels, []map[string]any{spec}); err != nil {
 			return protocol.CallResult{}, failed(cctx, what, err)
 		}
-		if st.State == "missing" {
+		switch st.State {
+		case "ambiguous":
+			return protocol.CallResult{}, t.ambiguous(what, sel, st.Count, st.Sample)
+		case "missing":
 			return protocol.CallResult{}, protocol.Errorf(protocol.CauseQueryError, "%s: the element went away while typing%s", what, t.state(cctx).note())
 		}
 	}
@@ -513,6 +527,21 @@ func (d *Driver) fill(ctx context.Context, p protocol.CallParams) (protocol.Call
 			DurationMS:      time.Since(start).Milliseconds(),
 		},
 	}, nil
+}
+
+func (t *tab) ambiguous(what string, s selector, count int, sample []string) error {
+	return protocol.Errorf(protocol.CauseQueryError, "%s: %s", what, t.scrub(ambiguity(s, count, sample)))
+}
+
+func (t *tab) awaitOne(wctx, ctx context.Context, what string, s selector) error {
+	pr, err := t.waitOne(wctx, s)
+	switch {
+	case err == nil && pr.Ambiguous:
+		return t.ambiguous(what, s, pr.Count, pr.Sample)
+	case err != nil:
+		return t.waitFailed(wctx, ctx, what, s.unseen(pr), err)
+	}
+	return nil
 }
 
 func (t *tab) waitFailed(wctx, ctx context.Context, what, why string, err error) error {
@@ -564,6 +593,9 @@ func (d *Driver) click(ctx context.Context, p protocol.CallParams) (protocol.Cal
 	}
 	navs, loads := t.counters()
 	commits := t.committed()
+	if err := t.awaitOne(wctx, cctx, what, sel); err != nil {
+		return protocol.CallResult{}, err
+	}
 	if err := chromedp.Do(wctx, clickOn(sel)); err != nil {
 		return protocol.CallResult{}, t.waitFailed(wctx, cctx, what, "the element isn't visible", err)
 	}
@@ -580,10 +612,13 @@ func (d *Driver) click(ctx context.Context, p protocol.CallParams) (protocol.Cal
 			}
 		}
 	case a.WaitFor != "":
-		if err := chromedp.Do(wctx, waitVisible(waitSel)); err != nil {
-			if wctx.Err() == nil || cctx.Err() != nil {
-				return protocol.CallResult{}, t.waitFailed(wctx, cctx, what, fmt.Sprintf("wait_for %s didn't appear", a.WaitFor), err)
-			}
+		pr, err := t.waitOne(wctx, waitSel)
+		switch {
+		case err == nil && pr.Ambiguous:
+			return protocol.CallResult{}, t.ambiguous(what+": wait_for", waitSel, pr.Count, pr.Sample)
+		case err != nil && (wctx.Err() == nil || cctx.Err() != nil):
+			return protocol.CallResult{}, t.waitFailed(wctx, cctx, what, fmt.Sprintf("wait_for %s didn't appear", a.WaitFor), err)
+		case err != nil:
 			unmet = fmt.Sprintf("wait_for %s didn't appear", a.WaitFor)
 		}
 	default:
@@ -664,20 +699,30 @@ func (t *tab) settle(ctx context.Context, navs, loads int) error {
 	}
 }
 
-const pageScript = `(function (sels, textLimit, attrLimit, picked) {` + findJS + `
-	const out = {url: location.href, title: document.title, selectors: {}};
+const pageScript = `(function (sels, counts, textLimit, attrLimit, picked) {` + findJS + `
+	const out = {url: location.href, title: document.title, selectors: {}, counts: {}};
+	for (const name of Object.keys(counts)) {
+		try {
+			out.counts[name] = {count: resolve(counts[name], picked).count};
+		} catch (e) {
+			out.counts[name] = {invalid: String(e && e.message || e)};
+		}
+	}
 	for (const name of Object.keys(sels)) {
 		let found;
 		try {
-			found = findAll(sels[name], picked);
+			found = resolve(sels[name], picked);
 		} catch (e) {
 			out.selectors[name] = {invalid: String(e && e.message || e)};
 			continue;
 		}
-		const all = found.all;
-		const r = {count: found.count >= 0 ? found.count : all.length, text: "", visible: false, attributes: {}};
-		if (all.length > 0) {
-			const el = all[0];
+		if (found.ambiguous) {
+			out.selectors[name] = {ambiguous: true, count: found.count, sample: found.sample};
+			continue;
+		}
+		const r = {count: found.el ? 1 : 0, text: "", visible: false, attributes: {}};
+		if (found.el) {
+			const el = found.el;
 			const text = (typeof el.innerText === "string" ? el.innerText : el.textContent) || "";
 			r.text = text.length > textLimit ? text.slice(0, textLimit + 1) : text;
 			if (typeof el.checkVisibility === "function") {
@@ -697,6 +742,8 @@ const pageScript = `(function (sels, textLimit, attrLimit, picked) {` + findJS +
 
 type element struct {
 	Invalid    string            `json:"invalid"`
+	Ambiguous  bool              `json:"ambiguous"`
+	Sample     []string          `json:"sample"`
 	Count      int               `json:"count"`
 	Text       string            `json:"text"`
 	Visible    bool              `json:"visible"`
@@ -707,6 +754,7 @@ type pageRead struct {
 	URL       string             `json:"url"`
 	Title     string             `json:"title"`
 	Selectors map[string]element `json:"selectors"`
+	Counts    map[string]element `json:"counts"`
 }
 
 func (d *Driver) page(ctx context.Context, p protocol.CallParams) (protocol.CallResult, error) {
@@ -720,22 +768,34 @@ func (d *Driver) page(ctx context.Context, p protocol.CallParams) (protocol.Call
 			return protocol.CallResult{}, invalid(OpPage, err)
 		}
 	}
-	if len(a.Selectors) > maxSelectors {
-		return protocol.CallResult{}, invalid(OpPage, fmt.Errorf("selectors names %d elements; a read takes at most %d", len(a.Selectors), maxSelectors))
+	if n := len(a.Selectors) + len(a.Counts); n > maxSelectors {
+		return protocol.CallResult{}, invalid(OpPage, fmt.Errorf("selectors and counts name %d elements; a read takes at most %d", n, maxSelectors))
 	}
 	var parsed []selector
 	var specList []map[string]any
-	specs := map[string]any{}
-	for _, name := range sortedKeys(a.Selectors) {
-		if !nameRE.MatchString(name) || strings.TrimSpace(a.Selectors[name]) == "" {
-			return protocol.CallResult{}, invalid(OpPage, fmt.Errorf("selector %q needs a name matching ^[a-z][a-z0-9_]{0,62}$ and a selector", name))
+	specs, countSpecs, bySel := map[string]any{}, map[string]any{}, map[string]selector{}
+	for _, group := range []struct {
+		key   string
+		sels  map[string]string
+		specs map[string]any
+	}{{"selectors", a.Selectors, specs}, {"counts", a.Counts, countSpecs}} {
+		for _, name := range sortedKeys(group.sels) {
+			if !nameRE.MatchString(name) || strings.TrimSpace(group.sels[name]) == "" {
+				return protocol.CallResult{}, invalid(OpPage, fmt.Errorf("%s: %q needs a name matching ^[a-z][a-z0-9_]{0,62}$ and a selector", group.key, name))
+			}
+			s, err := parseSelector(group.sels[name])
+			if err != nil {
+				return protocol.CallResult{}, invalid(OpPage, fmt.Errorf("%s: %s %v", group.key, name, err))
+			}
+			if group.key == "counts" && s.indexed {
+				return protocol.CallResult{}, invalid(OpPage, fmt.Errorf("counts: %s %q counts every match, so it can't pick one with nth", name, group.sels[name]))
+			}
+			if group.key == "selectors" {
+				bySel[name] = s
+			}
+			spec := s.spec()
+			parsed, specList, group.specs[name] = append(parsed, s), append(specList, spec), spec
 		}
-		s, err := parseSelector(a.Selectors[name])
-		if err != nil {
-			return protocol.CallResult{}, invalid(OpPage, fmt.Errorf("selector %s %v", name, err))
-		}
-		spec := s.spec()
-		parsed, specList, specs[name] = append(parsed, s), append(specList, spec), spec
 	}
 	sels := a.Selectors
 	if sels == nil {
@@ -744,13 +804,34 @@ func (d *Driver) page(ctx context.Context, p protocol.CallParams) (protocol.Call
 	start := time.Now()
 	cctx, cancel := within(ctx, t.ctx)
 	defer cancel()
-	read, err := runScript[pageRead](cctx, pageScript, []any{specs, textBytes, attrBytes}, parsed, specList)
+	read, err := runScript[pageRead](cctx, pageScript, []any{specs, countSpecs, textBytes, attrBytes}, parsed, specList)
 	if err != nil {
 		return protocol.CallResult{}, failed(cctx, "page on "+p.Handle, err)
 	}
+	counts := map[string]any{}
+	var sb strings.Builder
+	for _, name := range sortedKeys(a.Counts) {
+		el, ok := read.Counts[name]
+		switch {
+		case !ok:
+			return protocol.CallResult{}, protocol.Errorf(protocol.CauseUnreadableResponse, "page on %s: the page gave no answer for counts %s", p.Handle, name)
+		case el.Invalid != "":
+			return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "page on %s: counts %s (%q) isn't valid CSS: %s", p.Handle, name, a.Counts[name], el.Invalid)
+		}
+		counts[name] = el.Count
+		fmt.Fprintf(&sb, "%s (%s): %d matches\n", name, a.Counts[name], el.Count)
+	}
+	var unsure []string
+	for _, name := range sortedKeys(sels) {
+		if el := read.Selectors[name]; el.Ambiguous {
+			unsure = append(unsure, fmt.Sprintf("selectors %s: %s", name, ambiguity(bySel[name], el.Count, el.Sample)))
+		}
+	}
+	if len(unsure) > 0 {
+		return protocol.CallResult{}, protocol.Errorf(protocol.CauseQueryError, "page on %s: %s. A selector under selectors reads one element; to count every match, name it under counts instead", p.Handle, t.scrub(strings.Join(unsure, "; ")))
+	}
 	console, failedReqs, overflow, reasons := t.snapshot()
 	selectors := map[string]any{}
-	var sb strings.Builder
 	for _, name := range sortedKeys(sels) {
 		el, ok := read.Selectors[name]
 		if !ok {
@@ -783,6 +864,7 @@ func (d *Driver) page(ctx context.Context, p protocol.CallParams) (protocol.Call
 		"url":             t.scrub(read.URL),
 		"title":           t.scrub(read.Title),
 		"selectors":       selectors,
+		"counts":          counts,
 		"console_errors":  console,
 		"failed_requests": failedReqs,
 		"overflow":        overflow,
@@ -797,7 +879,7 @@ func (d *Driver) page(ctx context.Context, p protocol.CallParams) (protocol.Call
 	return protocol.CallResult{
 		Fact: fact,
 		Evidence: protocol.Evidence{
-			Summary:         fmt.Sprintf("page on %s: %s, %d selectors, %d console errors, %d failed requests%s", p.Handle, shownPath(t.scrub(read.URL)), len(sels), len(console), len(failedReqs), state),
+			Summary:         fmt.Sprintf("page on %s: %s, %d selectors, %d counts, %d console errors, %d failed requests%s", p.Handle, shownPath(t.scrub(read.URL)), len(sels), len(a.Counts), len(console), len(failedReqs), state),
 			ResponseExcerpt: excerpt(t.state(cctx).lines() + "\n" + sb.String()),
 			DurationMS:      time.Since(start).Milliseconds(),
 		},
@@ -893,4 +975,25 @@ func waitWithin(ctx context.Context) (context.Context, context.CancelFunc) {
 		return context.WithCancel(ctx)
 	}
 	return context.WithDeadline(ctx, dl.Add(-min(waitReserve, time.Until(dl)/5)))
+}
+
+func (d *Driver) screenshot(ctx context.Context, p protocol.CallParams) (protocol.CallResult, error) {
+	t, err := d.lookup(p.Handle)
+	if err != nil {
+		return protocol.CallResult{}, err
+	}
+	start := time.Now()
+	cctx, cancel := within(ctx, t.ctx)
+	defer cancel()
+	r, err := chromedp.Call(cctx, page.CaptureScreenshot, page.CaptureScreenshotParams{Format: page.CaptureScreenshotFormatPng})
+	if err != nil {
+		return protocol.CallResult{}, failed(cctx, "screenshot of "+p.Handle, err)
+	}
+	if len(r.Data) > maxScreenshot {
+		return protocol.CallResult{}, protocol.Errorf(protocol.CauseResponseTooLarge, "screenshot of %s: the PNG is %d bytes, over %d", p.Handle, len(r.Data), maxScreenshot)
+	}
+	return protocol.CallResult{
+		Fact:     map[string]any{"png": r.Data},
+		Evidence: protocol.Evidence{Summary: fmt.Sprintf("screenshot of %s: %d bytes", p.Handle, len(r.Data)), DurationMS: time.Since(start).Milliseconds()},
+	}, nil
 }

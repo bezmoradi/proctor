@@ -743,6 +743,11 @@ func writeStepLine(w io.Writer, st runner.StepResult) {
 			fmt.Fprintf(w, "                    response: %s\n", safe(a.Response))
 		}
 	}
+	if ev := st.Evidence; ev != nil && ev.Screenshot != "" {
+		fmt.Fprintf(w, "                    screenshot: %s\n", safe(ev.Screenshot))
+	} else if ev != nil && ev.ScreenshotError != "" {
+		fmt.Fprintf(w, "                    no screenshot: %s\n", safe(ev.ScreenshotError))
+	}
 }
 
 func writeAppLogs(w io.Writer, al *runner.AppLogResult) {

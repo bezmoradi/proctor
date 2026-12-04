@@ -28,6 +28,7 @@ const (
 	OpCredentials   = "credentials"
 	OpStorage       = "storage"
 	OpClock         = "clock"
+	OpScreenshot    = "screenshot"
 
 	defaultTimeout = 10 * time.Second
 	readyAttempt   = 3 * time.Second
@@ -45,6 +46,7 @@ const (
 	urlBytes       = 2 << 10
 	maxEntries     = 1000
 	maxValue       = 1 << 20
+	maxScreenshot  = 8 << 20
 	maxFill        = 16 << 20
 	excerptBytes   = 4 << 10
 	stateBytes     = 1 << 10
@@ -249,6 +251,7 @@ var PageArgsSchema = map[string]any{
 	"type": []string{"object", "null"},
 	"properties": map[string]any{
 		"selectors": map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}},
+		"counts":    map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}},
 	},
 	"additionalProperties": false,
 }
@@ -256,7 +259,7 @@ var PageArgsSchema = map[string]any{
 var elementSchema = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
-		"count":          map[string]any{"type": "integer", "minimum": 0},
+		"count":          map[string]any{"type": "integer", "minimum": 0, "maximum": 1},
 		"text":           map[string]any{"type": "string"},
 		"text_truncated": map[string]any{"type": "boolean"},
 		"visible":        map[string]any{"type": "boolean"},
@@ -297,12 +300,13 @@ var PageFactSchema = map[string]any{
 		"url":             map[string]any{"type": "string"},
 		"title":           map[string]any{"type": "string"},
 		"selectors":       map[string]any{"type": "object", "additionalProperties": elementSchema},
+		"counts":          map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "integer", "minimum": 0}},
 		"console_errors":  map[string]any{"type": "array", "items": consoleSchema},
 		"failed_requests": map[string]any{"type": "array", "items": failedSchema},
 		"overflow":        map[string]any{"type": "boolean"},
 		"overflow_reason": map[string]any{"type": "string"},
 	},
-	"required":             []string{"url", "title", "selectors", "console_errors", "failed_requests", "overflow"},
+	"required":             []string{"url", "title", "selectors", "counts", "console_errors", "failed_requests", "overflow"},
 	"additionalProperties": false,
 }
 

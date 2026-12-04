@@ -502,6 +502,26 @@ func browserRoleOrText(with map[string]any) bool {
 	return false
 }
 
+var browserNth = regexp.MustCompile(`>>\s*nth=-?[0-9]+$`)
+
+func browserPicksOrCounts(with map[string]any) bool {
+	if with["counts"] != nil {
+		return true
+	}
+	texts := []any{with["selector"], with["wait_for"]}
+	if sels, ok := with["selectors"].(map[string]any); ok {
+		for _, k := range sortedKeys(sels) {
+			texts = append(texts, sels[k])
+		}
+	}
+	for _, t := range texts {
+		if s, ok := t.(string); ok && browserNth.MatchString(s) {
+			return true
+		}
+	}
+	return false
+}
+
 func (u *featureUses) policy(official string, policy any, where string) {
 	p, ok := policy.(map[string]any)
 	if !ok {
@@ -661,6 +681,9 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 		}
 		if browserRoleOrText(with) {
 			u.note("browser.role_text_selectors", where)
+		}
+		if browserPicksOrCounts(with) {
+			u.note("browser.strict_selectors", where)
 		}
 	}
 	if with, isMap := st.With.(map[string]any); isMap && official == "fs" && op == "tree" && with["after"] != nil {

@@ -141,6 +141,8 @@ type Evidence struct {
 	RequestExcerpt   string `json:"request_excerpt,omitempty"`
 	ResponseExcerpt  string `json:"response_excerpt,omitempty"`
 	DriverDurationMS int64  `json:"driver_duration_ms,omitempty"`
+	Screenshot       string `json:"screenshot,omitempty"`
+	ScreenshotError  string `json:"screenshot_error,omitempty"`
 }
 
 type StepResult struct {
@@ -442,6 +444,7 @@ type Options struct {
 	Instance      *model.Instance
 	Placed        map[string]bool
 	Scrub         *SharedScrub
+	Screenshots   string
 }
 
 type Progress struct {
@@ -533,6 +536,7 @@ type Runner struct {
 	logMoved bool
 	at       string
 	atStep   string
+	runID    string
 
 	failingInv map[string]bool
 	invOutside bool
@@ -955,6 +959,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 	if runID == "" {
 		runID = NewRunID()
 	}
+	r.runID = runID
 	out := &Outcome{Target: r.b.Environment, RunID: runID}
 	stopAll := ""
 	if msg := r.waitReady(ctx); msg != "" {

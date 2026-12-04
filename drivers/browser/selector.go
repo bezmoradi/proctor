@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,20 +24,46 @@ const (
 	pickGroup = "proctor-pick"
 )
 
-var roleRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
+var (
+	roleRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
+	nthRE  = regexp.MustCompile(`\s*>>\s*nth=(-?[0-9]+)$`)
+)
+
+const (
+	nthLimit     = 9999
+	shownMatches = 3
+)
 
 type selector struct {
-	raw   string
-	kind  string
-	role  string
-	name  string
-	named bool
-	text  string
-	exact bool
+	raw     string
+	base    string
+	kind    string
+	role    string
+	name    string
+	named   bool
+	text    string
+	exact   bool
+	nth     int
+	indexed bool
 }
 
-func parseSelector(s string) (selector, error) {
-	sel := selector{raw: s, kind: selCSS}
+func parseSelector(raw string) (selector, error) {
+	sel := selector{raw: raw, base: raw, kind: selCSS}
+	s := raw
+	if m := nthRE.FindStringSubmatchIndex(raw); m != nil {
+		n, err := strconv.Atoi(raw[m[2]:m[3]])
+		if err != nil || n > nthLimit || n < -nthLimit {
+			return sel, fmt.Errorf("%q: nth must be a whole number from %d to %d", raw, -nthLimit, nthLimit)
+		}
+		s, sel.nth, sel.indexed = raw[:m[0]], n, true
+		sel.base = s
+		if strings.TrimSpace(s) == "" {
+			return sel, fmt.Errorf("%q has no selector before >> nth=", raw)
+		}
+	}
+	if strings.Contains(unquoted(s), ">>") {
+		return sel, fmt.Errorf("%q: only nth=<index> may follow >>, at the end, such as %s >> nth=0 for the first match (write text with >> in it as text=\"...\")", raw, strings.TrimSpace(strings.SplitN(s, ">>", 2)[0]))
+	}
 	switch {
 	case strings.TrimSpace(s) == "":
 		return sel, errors.New("is empty")
@@ -45,22 +72,22 @@ func parseSelector(s string) (selector, error) {
 		rest := strings.TrimPrefix(s, "role=")
 		role, attr, has := strings.Cut(rest, "[")
 		if !roleRE.MatchString(role) {
-			return sel, fmt.Errorf("%q needs an ARIA role in lower case after role=, such as role=button or role=link", s)
+			return sel, fmt.Errorf("%q needs an ARIA role in lower case after role=, such as role=button or role=link", raw)
 		}
 		sel.role = role
 		if !has {
 			return sel, nil
 		}
 		if !strings.HasPrefix(attr, "name=") || !strings.HasSuffix(attr, "]") {
-			return sel, fmt.Errorf("%q: after the role, only [name=\"...\"] may follow, such as role=button[name=\"Log out\"]", s)
+			return sel, fmt.Errorf("%q: after the role, only [name=\"...\"] may follow, such as role=button[name=\"Log out\"]", raw)
 		}
 		name, err := unquote(strings.TrimSuffix(strings.TrimPrefix(attr, "name="), "]"))
 		if err != nil {
-			return sel, fmt.Errorf("%q: the name %v", s, err)
+			return sel, fmt.Errorf("%q: the name %v", raw, err)
 		}
 		sel.name, sel.named = fold(name), true
 		if sel.name == "" {
-			return sel, fmt.Errorf("%q: the name is empty; leave [name=...] out to match any name", s)
+			return sel, fmt.Errorf("%q: the name is empty; leave [name=...] out to match any name", raw)
 		}
 	case strings.HasPrefix(s, "text="):
 		sel.kind = selText
@@ -68,13 +95,13 @@ func parseSelector(s string) (selector, error) {
 		if strings.HasPrefix(rest, `"`) {
 			t, err := unquote(rest)
 			if err != nil {
-				return sel, fmt.Errorf("%q: the text %v", s, err)
+				return sel, fmt.Errorf("%q: the text %v", raw, err)
 			}
 			rest, sel.exact = t, true
 		}
 		sel.text = fold(rest)
 		if sel.text == "" {
-			return sel, fmt.Errorf("%q has no text after text=", s)
+			return sel, fmt.Errorf("%q has no text after text=", raw)
 		}
 	}
 	return sel, nil
@@ -105,14 +132,50 @@ func fold(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
+func unquoted(s string) string {
+	var b strings.Builder
+	in := false
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case in && c == '\\' && i+1 < len(s):
+			i++
+		case c == '"':
+			in = !in
+		case !in:
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}
+
 func (s selector) spec() map[string]any {
+	out := map[string]any{"nth": nil}
+	if s.indexed {
+		out["nth"] = s.nth
+	}
 	switch s.kind {
 	case selText:
-		return map[string]any{"text": s.text, "exact": s.exact}
+		out["text"], out["exact"] = s.text, s.exact
 	case selRole:
-		return map[string]any{"pick": -1, "count": 0}
+		out["pick"], out["count"], out["sample"] = -1, 0, []int{}
+	default:
+		out["css"] = s.base
 	}
-	return map[string]any{"css": s.raw}
+	return out
+}
+
+func (s selector) pickIndex(count int) int {
+	switch {
+	case !s.indexed && count == 1:
+		return 0
+	case !s.indexed:
+		return -1
+	case s.nth < 0 && count+s.nth >= 0:
+		return count + s.nth
+	case s.nth >= 0 && s.nth < count:
+		return s.nth
+	}
+	return -1
 }
 
 const findJS = `
@@ -144,21 +207,70 @@ const findJS = `
 		if (root) visit(root);
 		return out;
 	};
-	const findAll = (spec, picked) => {
-		if (spec.css !== undefined) return {all: Array.from(document.querySelectorAll(spec.css)), count: -1};
-		if (spec.text !== undefined) return {all: byText(spec.text, spec.exact), count: -1};
-		return {all: spec.pick >= 0 ? [picked[spec.pick]] : [], count: spec.count};
+	const describe = (el) => {
+		let d = String(el.tagName || "").toLowerCase();
+		if (el.id) d += "#" + el.id;
+		const cls = typeof el.className === "string" ? el.className.trim().split(/\s+/).filter(Boolean).slice(0, 3) : [];
+		for (const c of cls) d += "." + c;
+		const text = fold(typeof el.innerText === "string" ? el.innerText : el.textContent);
+		const short = (t) => JSON.stringify(t.length > 40 ? t.slice(0, 40) + "..." : t);
+		if (text) {
+			d += " " + short(text);
+		} else {
+			for (const a of ["aria-label", "placeholder", "name", "title"]) {
+				const v = fold(el.getAttribute(a));
+				if (v) {
+					d += "[" + a + "=" + short(v) + "]";
+					break;
+				}
+			}
+		}
+		if (!shown(el)) d += " (hidden)";
+		return d;
 	};
-	const findOne = (spec, picked) => {
-		if (spec.css !== undefined) return document.querySelector(spec.css);
-		const r = findAll(spec, picked);
-		return r.all.length > 0 ? r.all[0] : null;
+	const resolve = (spec, picked) => {
+		let all = null, count;
+		if (spec.css !== undefined) {
+			all = Array.from(document.querySelectorAll(spec.css));
+			count = all.length;
+		} else if (spec.text !== undefined) {
+			all = byText(spec.text, spec.exact);
+			count = all.length;
+		} else {
+			count = spec.count;
+		}
+		const sample = all ? all.slice(0, 3) : spec.sample.map((i) => picked[i]);
+		let el = null;
+		if (spec.nth !== null) {
+			if (all) {
+				const i = spec.nth < 0 ? count + spec.nth : spec.nth;
+				el = i >= 0 && i < count ? all[i] : null;
+			} else if (spec.pick >= 0) {
+				el = picked[spec.pick];
+			}
+		} else if (count === 1) {
+			el = all ? all[0] : picked[spec.pick];
+		}
+		return {count: count, el: el, ambiguous: spec.nth === null && count > 1, sample: sample.map(describe)};
 	};
 `
 
-func textQuery(s selector) string {
-	b, _ := json.Marshal(s.text)
-	return fmt.Sprintf("(function (want, exact) {%s\treturn byText(want, exact)[0] || null;\n})(%s, %t)", findJS, b, s.exact)
+const probeScript = `(function (spec, picked) {` + findJS + `
+	const r = resolve(spec, picked);
+	return {count: r.count, found: !!r.el, visible: !!r.el && shown(r.el), ambiguous: r.ambiguous, sample: r.sample};
+})`
+
+type matchState struct {
+	Count     int      `json:"count"`
+	Found     bool     `json:"found"`
+	Visible   bool     `json:"visible"`
+	Ambiguous bool     `json:"ambiguous"`
+	Sample    []string `json:"sample"`
+}
+
+func elementQuery(s selector) string {
+	b, _ := json.Marshal(s.spec())
+	return fmt.Sprintf("(function (spec) {%s\tconst r = resolve(spec, []);\n\treturn r.ambiguous ? null : r.el;\n})(%s)", findJS, b)
 }
 
 func (s selector) roleMatches(nodes []*accessibility.Node) []cdp.BackendNodeID {
@@ -189,10 +301,11 @@ func roleLookup(s selector) func(context.Context, *chromedp.Target, *chromedp.No
 			return nil, err
 		}
 		found := s.roleMatches(res.Nodes)
-		if len(found) == 0 {
+		i := s.pickIndex(len(found))
+		if i < 0 {
 			return []cdp.NodeID{}, nil
 		}
-		pushed, err := cdp.Call(ctx, t, dom.PushNodesByBackendIDsToFrontend, dom.PushNodesByBackendIDsToFrontendParams{BackendNodeIDs: found[:1]})
+		pushed, err := cdp.Call(ctx, t, dom.PushNodesByBackendIDsToFrontend, dom.PushNodesByBackendIDsToFrontendParams{BackendNodeIDs: found[i : i+1]})
 		if err != nil {
 			return nil, err
 		}
@@ -200,24 +313,55 @@ func roleLookup(s selector) func(context.Context, *chromedp.Target, *chromedp.No
 	}
 }
 
-func waitVisible(s selector) chromedp.Action[chromedp.Void] {
-	switch s.kind {
-	case selRole:
-		return chromedp.WaitVisible(s.raw, chromedp.ByFunc(roleLookup(s)))
-	case selText:
-		return chromedp.WaitVisible(chromedp.JSPath(textQuery(s)))
+func clickOn(s selector) chromedp.Action[chromedp.Void] {
+	if s.kind == selRole {
+		return chromedp.Click(s.raw, chromedp.ByFunc(roleLookup(s)))
 	}
-	return chromedp.WaitVisible(chromedp.CSS(s.raw))
+	return chromedp.Click(chromedp.JSPath(elementQuery(s)))
 }
 
-func clickOn(s selector) chromedp.Action[chromedp.Void] {
-	switch s.kind {
-	case selRole:
-		return chromedp.Click(s.raw, chromedp.ByFunc(roleLookup(s)))
-	case selText:
-		return chromedp.Click(chromedp.JSPath(textQuery(s)))
+func matchesNote(count int, sample []string) string {
+	shown := strings.Join(sample, ", ")
+	if more := count - len(sample); more > 0 {
+		shown += fmt.Sprintf(" and %d more", more)
 	}
-	return chromedp.Click(chromedp.CSS(s.raw))
+	return shown
+}
+
+func ambiguity(s selector, count int, sample []string) string {
+	order := "document order"
+	if s.kind == selRole {
+		order = "the accessibility tree's order"
+	}
+	return fmt.Sprintf("the selector %s matches %d elements, and the browser driver never picks one of several: %s. Make the selector match only the element you mean, or pick one with %s >> nth=<index> (0 is the first match in %s, -1 the last)", s.raw, count, matchesNote(count, sample), s.base, order)
+}
+
+func (t *tab) waitOne(ctx context.Context, s selector) (matchState, error) {
+	sels, spec := []selector{s}, s.spec()
+	for {
+		p, err := scriptOnce[matchState](ctx, probeScript, []any{spec}, sels, []map[string]any{spec})
+		switch {
+		case err != nil && (ctx.Err() != nil || !transient(err)):
+			return p, err
+		case err == nil && (p.Ambiguous || p.Visible):
+			return p, nil
+		}
+		select {
+		case <-ctx.Done():
+			return p, ctx.Err()
+		case <-time.After(pollEvery):
+		}
+	}
+}
+
+func (s selector) unseen(p matchState) string {
+	switch {
+	case p.Count == 0:
+		return "no element matched the selector"
+	case !p.Found:
+		return fmt.Sprintf("nth=%d picked no element (%d matched)", s.nth, p.Count)
+	}
+	return "the element isn't visible"
 }
 
 func hasRole(sels []selector) bool {
@@ -236,7 +380,7 @@ func resolveRoles(ctx context.Context, sels []selector, specs []map[string]any) 
 		if s.kind != selRole {
 			continue
 		}
-		specs[i]["pick"], specs[i]["count"] = -1, 0
+		specs[i]["pick"], specs[i]["count"], specs[i]["sample"] = -1, 0, []int{}
 		if doc == "" {
 			r, err := chromedp.Call(ctx, runtime.Evaluate, runtime.EvaluateParams{Expression: "document", ObjectGroup: pickGroup})
 			if err != nil {
@@ -255,18 +399,33 @@ func resolveRoles(ctx context.Context, sels []selector, specs []map[string]any) 
 		}
 		found := s.roleMatches(res.Nodes)
 		specs[i]["count"] = len(found)
-		if len(found) == 0 {
-			continue
+		resolve := func(id cdp.BackendNodeID) (int, error) {
+			obj, err := chromedp.Call(ctx, dom.ResolveNode, dom.ResolveNodeParams{BackendNodeID: id, ObjectGroup: pickGroup})
+			if err != nil {
+				return 0, err
+			}
+			if obj.Object == nil || obj.Object.ObjectID == "" {
+				return 0, fmt.Errorf("selector %s matched an element the page can't hand over", s.raw)
+			}
+			objs = append(objs, obj.Object.ObjectID)
+			return len(objs) - 1, nil
 		}
-		obj, err := chromedp.Call(ctx, dom.ResolveNode, dom.ResolveNodeParams{BackendNodeID: found[0], ObjectGroup: pickGroup})
-		if err != nil {
-			return nil, err
+		var sample []int
+		for _, id := range found[:min(len(found), shownMatches)] {
+			k, err := resolve(id)
+			if err != nil {
+				return nil, err
+			}
+			sample = append(sample, k)
 		}
-		if obj.Object == nil || obj.Object.ObjectID == "" {
-			return nil, fmt.Errorf("selector %s matched an element the page can't hand over", s.raw)
+		specs[i]["sample"] = sample
+		if k := s.pickIndex(len(found)); k >= 0 {
+			if k < len(sample) {
+				specs[i]["pick"] = sample[k]
+			} else if specs[i]["pick"], err = resolve(found[k]); err != nil {
+				return nil, err
+			}
 		}
-		specs[i]["pick"] = len(objs)
-		objs = append(objs, obj.Object.ObjectID)
 	}
 	return objs, nil
 }

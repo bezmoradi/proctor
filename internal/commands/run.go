@@ -41,6 +41,7 @@ type runOptions struct {
 	envVars                               []string
 	only                                  []string
 	rerunFailed, timings, envFile         string
+	screenshots                           string
 	instances                             int
 	callTimeout, readyTimeout             time.Duration
 	upTimeout, downTimeout                time.Duration
@@ -103,6 +104,7 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 	f.DurationVar(&o.upTimeout, "up-timeout", 45*time.Minute, "with environment: time limit for each run of the prepare and up scripts")
 	f.DurationVar(&o.downTimeout, "down-timeout", 10*time.Minute, "with environment: time limit for each run of the down script")
 	f.StringVar(&o.envFile, "env-file", "", "with --binding: a file of NAME=value lines, one per line, where every variable the binding names (token_env, header_env, a secret's env, a driver's *_env) is looked up before Proctor's own environment, as for the file an environment's up script writes; with --authoritative it must be outside the checkout (MODE-01)")
+	f.StringVar(&o.screenshots, "browser-screenshots", "", "local mode only: folder, outside the repository, where Proctor saves a PNG of the page when a browser step on a page fails or errors, and names it in the step's evidence; a screenshot isn't redacted and shows whatever the page showed ("+screenshotsRule+")")
 	f.StringVar(&o.received, "received", "", "folder, outside the repository and new or empty, for the received transcripts and logs of scenarios with transcript: true or approved_log: true (default: a new folder under $TMPDIR/proctor-received/<project>/)")
 	return cmd
 }
@@ -137,6 +139,9 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	}
 	progress, endProgress := newProgress(stderr, o.noProgress)
 	defer endProgress()
+	if o.set("browser-screenshots") && o.authoritative {
+		return refuse("proctor run: ", "--browser-screenshots is for local runs: a screenshot shows whatever the page showed, including values the run typed and secrets, and can't be redacted the way a report's text is, so an authoritative run and its rehearsal never take one ("+screenshotsRule+")")
+	}
 	if o.authoritative && (o.set("only") || o.set("rerun-failed")) {
 		return refuse("proctor run: ", "--only and --rerun-failed are for local runs; an authoritative run always runs every listed scenario")
 	}
@@ -219,6 +224,13 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		return refuse("proctor: ", err.Error())
 	}
 	o.tree = readTreeState(repo)
+	if o.set("browser-screenshots") {
+		dir, err := screenshotsFolder(o.screenshots, repo.Dir())
+		if err != nil {
+			return refuse("proctor run: ", err.Error())
+		}
+		o.screenshots = dir
+	}
 	emit := func(render func(w io.Writer, asJSON bool) int) int {
 		return emitLocal(o.report, c.json, stdout, stderr, render)
 	}
@@ -237,7 +249,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 			return refuse("proctor run: ", msg)
 		}
 		opt := runner.Options{CallTimeout: o.callTimeout, ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true), LookupEnv: os.LookupEnv, RepoDir: repo.Dir(),
-			Checkout: repo.Dir(), ProtectedRoot: rep.ProtectedRoot}
+			Checkout: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, Screenshots: o.screenshots}
 		return runInstances(ctx, o, rep, repo.Dir(), opt, o.noProgress, stderr, emit)
 	}
 	if bindingPath == "" {
@@ -262,7 +274,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		return emit(func(w io.Writer, asJSON bool) int { return setupFailed(w, asJSON, rep, se, true) })
 	}
 	opt := runner.Options{CallTimeout: o.callTimeout, ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true), LookupEnv: lookup, Progress: progress, RepoDir: repo.Dir(),
-		Checkout: repo.Dir(), ProtectedRoot: rep.ProtectedRoot}
+		Checkout: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, Screenshots: o.screenshots}
 	info, drivers, se := describeSteps(ctx, rep, b, opt)
 	if se != nil {
 		return emit(func(w io.Writer, asJSON bool) int { return setupFailed(w, asJSON, rep, se, ctx.Err() != nil) })
@@ -310,6 +322,54 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		}
 	}
 	return emit(func(w io.Writer, asJSON bool) int { return writeLocalRun(w, asJSON, rep, out, o.tree) })
+}
+
+const screenshotsRule = "MODE-08"
+
+func screenshotsFolder(flag, repoDir string) (string, error) {
+	const what = "--browser-screenshots"
+	if strings.TrimSpace(flag) == "" {
+		return "", fmt.Errorf("%s needs a folder outside the repository (%s)", what, screenshotsRule)
+	}
+	root, err := repoRoot(repoDir)
+	if err != nil {
+		return "", err
+	}
+	abs, err := filepath.Abs(flag)
+	if err != nil {
+		return "", err
+	}
+	abs = filepath.Clean(abs)
+	parent := filepath.Dir(abs)
+	pfi, err := os.Stat(parent)
+	if err != nil || !pfi.IsDir() {
+		return "", fmt.Errorf("%s %s: its folder %s doesn't exist; create it first (%s)", what, flag, parent, screenshotsRule)
+	}
+	realParent, err := filepath.EvalSymlinks(parent)
+	if err != nil {
+		return "", err
+	}
+	target := filepath.Join(realParent, filepath.Base(abs))
+	if insideRepo(parent, target, root) {
+		return "", fmt.Errorf("%s %s is inside the repository (%s); screenshots aren't redacted, so they are written outside it, where they can't be committed by mistake (%s)", what, target, root, screenshotsRule)
+	}
+	if err := os.Mkdir(target, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return "", fmt.Errorf("%s %s: %v", what, target, err)
+	}
+	fi, err := os.Lstat(target)
+	switch {
+	case err != nil:
+		return "", fmt.Errorf("%s %s: %v", what, target, err)
+	case fi.Mode()&fs.ModeSymlink != 0:
+		return "", fmt.Errorf("%s %s is a symbolic link; give a real folder (%s)", what, target, screenshotsRule)
+	case !fi.IsDir():
+		return "", fmt.Errorf("%s %s isn't a folder (%s)", what, target, screenshotsRule)
+	case !ownedByMe(fi):
+		return "", fmt.Errorf("%s %s belongs to another user; give a folder of your own (%s)", what, target, screenshotsRule)
+	case fi.Mode().Perm()&0o077 != 0:
+		return "", fmt.Errorf("%s %s can be read or written by other users (mode %s); screenshots aren't redacted, so give a folder only you can use, such as one made with mkdir -m 700 (%s)", what, target, fi.Mode().Perm(), screenshotsRule)
+	}
+	return target, nil
 }
 
 func writeLocalRun(w io.Writer, asJSON bool, rep *integrity.Report, out *runner.Outcome, tree treeState) int {

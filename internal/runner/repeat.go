@@ -47,7 +47,7 @@ func (r *Runner) step(ctx context.Context, ref model.StepRef, st model.Step, sr 
 		out = r.repeat(ctx, ref, st, sr, vars, hs)
 	}
 	out.WaitedMS = waited
-	return out
+	return r.screenshot(ctx, ref, st, out, hs)
 }
 
 func pause(ctx context.Context, d time.Duration) bool {
