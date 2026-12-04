@@ -19,6 +19,32 @@ drivers:
 
 The protocol is [Driver protocol](../reference/driver-protocol.md); [`examples/driver-python/`](../../examples/driver-python/proctor/proctor.yaml) is a project with a driver in one Python file.
 
+## Three ways to run a driver
+
+`command` and `image` give three forms. Start with `command` and `image` together, and use another only when its reason applies:
+
+```yaml
+drivers:
+  k8s:
+    command: [python3, driver.py]
+    image: python:3.13-slim@sha256:<64 hex digits>
+    operations: { pods: observe }
+  containers:
+    command: [python3, driver.py]
+    operations: { exec: act }
+  shared:
+    image: ghcr.io/acme/proctor-driver-shared@sha256:<64 hex digits>
+    operations: { read: observe }
+```
+
+| Form | What runs | Choose it when | What a reviewer approves |
+|---|---|---|---|
+| `command` and `image` (`k8s`) | The source in `drivers/k8s/`, on this machine in a local run and in the pinned image in an authoritative run | The runtime must be the same on every machine and every run; this is the default | The source and the runtime's digest |
+| `command` only (`containers`) | The source in `drivers/containers/`, with the runtime of whichever machine runs Proctor | The driver needs the host's tools, such as `docker exec` into the environment's containers or a socket on the host | The source; the CI workflow, which is protected too, decides the runtime |
+| `image` only (`shared`) | The image's entrypoint, with nothing of the repository mounted | The driver's code can't live in the driver's folder, such as one driver shared by several repositories, or needs what no runtime image holds | Only a digest: they trust whoever built the image |
+
+Each row's details are in [What runs where](#what-runs-where) and [A published driver image](#a-published-driver-image).
+
 ## What runs where
 
 | Command | Runs |
