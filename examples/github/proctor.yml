@@ -17,45 +17,7 @@ env:
   VERIFY_COMPOSE: compose.verify.yaml
 
 jobs:
-  kind:
-    runs-on: ubuntu-24.04
-    permissions: {}
-    outputs:
-      kind: ${{ steps.kind.outputs.kind }}
-    steps:
-      - name: Map the proctor label to a change kind
-        id: kind
-        env:
-          EVENT: ${{ github.event_name }}
-          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
-        run: |
-          if [ "$EVENT" = merge_group ]; then
-            echo "A merge group carries no labels, so its run passes no change kind."
-            echo "kind=" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          kind=$(printf '%s' "$LABELS" | jq -r '
-            [(. // [])[] | select(type == "string" and (ascii_downcase | startswith("proctor:")))]
-            | if length > 1 then "several"
-              elif length == 0 then "none"
-              else {"proctor:refactor": "refactor", "proctor:docs": "docs", "proctor:fix": "fix", "proctor:feature": "feature"}[.[0] | ascii_downcase] // "unknown"
-              end')
-          case "$kind" in
-            none) kind="" ;;
-            refactor | docs | fix | feature) ;;
-            several)
-              echo "::error::The pull request has more than one proctor: label; keep one of proctor:refactor, proctor:docs, proctor:fix and proctor:feature."
-              exit 1
-              ;;
-            *)
-              echo "::error::The pull request has a proctor: label that names no change kind; use proctor:refactor, proctor:docs, proctor:fix or proctor:feature."
-              exit 1
-              ;;
-          esac
-          echo "kind=$kind" >> "$GITHUB_OUTPUT"
-
   build:
-    needs: kind
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -79,7 +41,7 @@ jobs:
           if-no-files-found: error
 
   verify:
-    needs: [kind, build]
+    needs: build
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -89,27 +51,18 @@ jobs:
         with:
           fetch-depth: ${{ github.event_name == 'merge_group' && '0' || '2' }}
           persist-credentials: false
-      - name: Find the base
+      - name: Set up Proctor
+        id: proctor
+        uses: bezmoradi/proctor/actions/setup-proctor@<commit>
+        with:
+          version: ${{ env.PROCTOR_VERSION }}
+          sha256: ${{ env.PROCTOR_SHA256 }}
+      - name: Find the base from the event, before anything from the pull request runs
         id: base
         env:
-          EVENT: ${{ github.event_name }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          PROCTOR_BIN: ${{ steps.proctor.outputs.bin }}
         run: |
-          case "$EVENT" in
-            pull_request)
-              test "$(git rev-parse --verify 'HEAD^2^{commit}')" = "$PR_HEAD"
-              base=$(git rev-parse --verify 'HEAD^1^{commit}')
-              ;;
-            merge_group)
-              base=$(git rev-parse --verify "$GROUP_BASE^{commit}")
-              git merge-base --is-ancestor "$base" HEAD
-              ;;
-            *)
-              echo "::error::The workflow doesn't handle the $EVENT event."
-              exit 1
-              ;;
-          esac
+          base=$("$PROCTOR_BIN/proctor" ci base)
           echo "base=$base" >> "$GITHUB_OUTPUT"
       - name: Build repository drivers from the base
         env:
@@ -208,21 +161,11 @@ jobs:
           pattern: proctor-report-*
           merge-multiple: true
           path: ${{ runner.temp }}/earlier-reports
-      - name: Set up Proctor
-        id: proctor
-        uses: bezmoradi/proctor/actions/setup-proctor@<commit>
-        with:
-          version: ${{ env.PROCTOR_VERSION }}
-          sha256: ${{ env.PROCTOR_SHA256 }}
       - name: Run Proctor
         env:
           PROCTOR_BIN: ${{ steps.proctor.outputs.bin }}
           GITHUB_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
           BUILT: ${{ needs.build.outputs.digest }}
-          BASE: ${{ steps.base.outputs.base }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          CHANGE_KIND: ${{ needs.kind.outputs.kind }}
         run: |
           umask 077
           binding="$RUNNER_TEMP/binding.yaml"
@@ -252,18 +195,10 @@ jobs:
           done
           unset token
 
-          set --
-          case "$EVENT" in
-            pull_request) set -- --pr-head "$PR_HEAD" ;;
-            merge_group) set -- --base "$BASE" ;;
-          esac
-          if [ -n "$CHANGE_KIND" ]; then
-            set -- "$@" --change-kind "$CHANGE_KIND" --change-kind-source label
-          fi
           mkdir -p "$RUNNER_TEMP/earlier-reports"
-          "$PROCTOR_BIN/proctor" run --authoritative --config proctor/proctor.yaml \
+          "$PROCTOR_BIN/proctor" run --authoritative --github-event --config proctor/proctor.yaml \
             --binding "$binding" --earlier-reports "$RUNNER_TEMP/earlier-reports" --driver-programs "$RUNNER_TEMP/base-drivers" --upgrade-programs "$RUNNER_TEMP/upgrade-drivers" \
-            --report "$RUNNER_TEMP/report-$GITHUB_RUN_ATTEMPT.json" "$@"
+            --report "$RUNNER_TEMP/report-$GITHUB_RUN_ATTEMPT.json"
       - name: Upload the report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -283,7 +218,7 @@ jobs:
           fi
 
   verdict:
-    needs: [kind, build, verify]
+    needs: [build, verify]
     if: always()
     runs-on: ubuntu-24.04
     permissions: {}
@@ -294,37 +229,16 @@ jobs:
         with:
           name: proctor-report-${{ github.run_attempt }}
           path: ${{ runner.temp }}/report
+      - name: Set up Proctor
+        id: proctor
+        uses: bezmoradi/proctor/actions/setup-proctor@<commit>
+        with:
+          version: ${{ env.PROCTOR_VERSION }}
+          sha256: ${{ env.PROCTOR_SHA256 }}
       - name: Every prerequisite succeeded and the report passed
         env:
-          KIND: ${{ needs.kind.result }}
-          BUILD: ${{ needs.build.result }}
-          VERIFY: ${{ needs.verify.result }}
-          TESTED: ${{ github.sha }}
-          RUN_ID: ${{ github.run_id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
+          PROCTOR_BIN: ${{ steps.proctor.outputs.bin }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "kind: $KIND, build: $BUILD, verify: $VERIFY"
-          ok=1
-          for result in "$KIND" "$BUILD" "$VERIFY"; do
-            [ "$result" = success ] || ok=0
-          done
-          report="$RUNNER_TEMP/report/report-$RUN_ATTEMPT.json"
-          if [ ! -f "$report" ] || [ -L "$report" ]; then
-            echo "::error::This attempt left no Proctor report (REP-13)."
-            ok=0
-          elif ! jq -e -s --arg tested "$TESTED" --arg run "$RUN_ID" --arg attempt "$RUN_ATTEMPT" '
-              length == 1 and (.[0] | type == "object"
-                and .mode == "authoritative"
-                and .result == "passed" and .exit_code == 0
-                and (.trust | type == "object") and (.trust.workflow_identity | type == "object")
-                and (.provenance | type == "object")
-                and .provenance.tested_commit == $tested
-                and .provenance.ci_run_id == $run
-                and .provenance.ci_run_attempt == $attempt
-                and (.scenarios | type == "array"))' "$report" > /dev/null; then
-            echo "::error::The report isn't a passing authoritative Proctor report with a verified workflow identity for $TESTED from this attempt (REP-13, MODE-03)."
-            ok=0
-          else
-            jq -r '"report: \(.result), exit \(.exit_code), tested \(.provenance.tested_commit), base \(.provenance.base)"' "$report"
-          fi
-          test "$ok" = 1
+          "$PROCTOR_BIN/proctor" report verdict --github --needs "$NEEDS" \
+            --proctor-version "$PROCTOR_VERSION" --report "$RUNNER_TEMP/report/report-$GITHUB_RUN_ATTEMPT.json"

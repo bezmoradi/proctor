@@ -15,7 +15,7 @@ In the Exit column, 3 means invalid input and 4 an integrity violation; `validat
 | INT-05 | A `.yaml` or `.yml` file under `proctor/` that the manifest doesn't list, outside the files and folders that are exempt (see [Configuration](configuration.md)): `validate`, a local `run`, with `--binding` or with the environment scripts, and `mutate` find it in the working tree before anything starts, and `integrity` and an authoritative `run` in the commit | 4 |
 | INT-07 | A protected file that can't be read | 4 |
 | INT-08 | A Git error, or a folder entry that isn't a file, folder or link, while `proctor diff` reads the commits or folders it compares | 4 |
-| INT-09 | A base and tested commit without exactly one merge base, or a test merge whose parents aren't the base and the pull request head | 4 |
+| INT-09 | A base and tested commit without exactly one merge base, or a test merge whose parents aren't the base and the pull request head; from a GitHub event, also a checked-out commit that isn't `GITHUB_SHA`, and a merge group's or push's base that isn't an ancestor of it, or is it | 4 |
 | INT-11 | More than one CODEOWNERS file; in authoritative mode, a CODEOWNERS error GitHub reports at the base, no `GITHUB_REPOSITORY` and `GITHUB_TOKEN` to ask with, or a 404 from GitHub, whose message says whether the base has no CODEOWNERS file or GitHub can't see the repository or commit; a rehearsal doesn't ask GitHub | 4 |
 | INT-12 | A driver with both or neither of `official` and `program`, a step or invariant whose `do` names a driver or whose `identity` names an identity `proctor.yaml` doesn't configure, and a `program` that isn't a clean path inside the repository | 3 |
 | INT-13 | A symbolic link, or anything but a folder, where protected inputs live (4); a `body_file` that is absolute, holds `..` or `${...}`, ends in `.yaml` or `.yml`, or passes through a symbolic link (3) | 4 or 3 |
@@ -38,17 +38,18 @@ See [Installation](../guides/install.md#requirements) for `requires`, [Features]
 | Rule | What it refuses or reports | Exit |
 |---|---|---|
 | MODE-01 | A `proctor.yaml` at the repository root rather than inside a protected folder, a configuration path that isn't clean, and in authoritative mode a binding, an `--env-file` or a cli or desktop `wrapper` inside the checkout | 3 |
-| MODE-03 | Authoritative mode without the job's OIDC token, with one that doesn't verify, or with one naming another commit, repository, run or attempt; a rehearsal (`--rehearse`) skips it, with MODE-04 | 4 |
+| MODE-03 | Authoritative mode without the job's OIDC token, with one that doesn't verify, or with one naming another commit, repository, run or attempt, or with `--github-event` another event; a rehearsal (`--rehearse`) skips it, with MODE-04 | 4 |
 | MODE-04 | Authoritative mode can't compare the workflow that ran with the base branch's | 4 |
 | MODE-05 | `--authoritative` without `--report`; with `--json`, the refusal's report is printed on stdout | 3 |
 | MODE-06 | An authoritative run, or its rehearsal, whose binding gives a cli driver no `wrapper`, so its commands would run on the job's host ([A cli suite](../guides/ci-github.md#a-cli-suite)) | 3 |
+| MODE-07 | `proctor ci base`, `run --github-event` or `diff --github-event`: an event other than `pull_request`, `pull_request_review`, `merge_group` or `push`, no `GITHUB_EVENT_NAME`, `GITHUB_EVENT_PATH` or `GITHUB_SHA`, an event file that isn't one JSON object in a regular file or lacks the commits the event needs, a push that created its branch, an event naming another commit than `GITHUB_SHA`, and `--github-event` beside `--base`, `--pr-head` or `--change-kind` ([The GitHub event](../guides/ci-github.md#the-github-event)) | 3 |
 | CHG-01 | An unknown `--change-kind` or `--change-kind-source` | 3 |
 | CHG-02 | Protected changes that don't fit the claimed change kind | 4 |
-| CHG-03 | The reference workflow's `kind` job: two `proctor:` labels, or one naming no kind, fail it before anything is built | workflow |
+| CHG-03 | With `--github-event`: a pull request with two `proctor:` labels, or one naming no kind; nothing runs ([Change kind](../guides/ci-github.md#change-kind)) | 3 |
 | REP-06 | A bad `redaction.json_paths` or `redaction.headers` entry (3); the identity check's answer for another user, with both IDs hidden | 3 |
 | REP-10, OD-15 | Reported: earlier attempts of the same workflow run that failed a scenario for the same commit and inputs, in `earlier_attempts` | Reported |
 | REP-11 | An authoritative binding that names nothing the run tests, whose `image` or an `images` entry lacks equal `built_digest` and `running_digest`, or whose `programs` entry lacks an absolute `path` to a regular file whose SHA-256 is its `built_sha256` | 4 |
-| REP-13 | The reference workflow's `verdict` job: fails unless the report is a passing authoritative report for this commit, run and attempt | workflow |
+| REP-13 | `proctor report verdict`: a report that isn't a passing, complete run of the expected mode, or doesn't match the commit, run, attempt, version or protected-change count given, or prerequisite jobs that didn't succeed (1); a report that is missing or isn't one JSON object in a regular file (3) ([The verdict](../guides/ci-github.md#the-verdict)) | 1 or 3 |
 | OD-16 | Reported: a protected file whose CODEOWNERS rule names none of `protected_owners`, as `UNOWNED`; without `protected_owners`, one `UNOWNED` line counts the protected files | Reported |
 
 See [Authoritative mode](../guides/ci-github.md) and [`examples/github/`](../../examples/github/README.md).

@@ -847,7 +847,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 			out.Result = resultName(out.ExitCode)
 		}
 	}
-	return emit(func(w io.Writer, asJSON bool) int { return writeInstancesRun(w, asJSON, rep, out, doc) })
+	return emit(func(w io.Writer, asJSON bool) int { return writeInstancesRun(w, asJSON, rep, out, doc, o.tree) })
 }
 
 func runLogged(ctx context.Context, g *lifecycle.Group, path, workDir, logPath string, timeout time.Duration, env []string) lifecycle.Script {
@@ -859,9 +859,9 @@ func runLogged(ctx context.Context, g *lifecycle.Group, path, workDir, logPath s
 	return g.Run(ctx, path, workDir, nil, env, timeout, f)
 }
 
-func writeInstancesRun(w io.Writer, asJSON bool, rep *integrity.Report, out *runner.Outcome, doc *instancesDoc) int {
+func writeInstancesRun(w io.Writer, asJSON bool, rep *integrity.Report, out *runner.Outcome, doc *instancesDoc, tree treeState) int {
 	if asJSON {
-		return writeLocalRunDoc(w, rep, out, map[string]any{"instances": doc})
+		return writeLocalRunDoc(w, rep, out, tree, map[string]any{"instances": doc})
 	}
 	shown := *out
 	if shown.Target == "" && !slices.ContainsFunc(doc.Runs, func(r instanceRun) bool { return r.bound }) {

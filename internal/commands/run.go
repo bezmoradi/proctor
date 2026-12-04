@@ -34,12 +34,27 @@ type runOptions struct {
 	programs, approved                    string
 	upgradePrograms                       string
 	authoritative, noProgress, rehearse   bool
+	githubEvent                           bool
 	only                                  []string
 	rerunFailed, timings, envFile         string
 	instances                             int
 	callTimeout, readyTimeout             time.Duration
 	upTimeout, downTimeout                time.Duration
 	set                                   func(name string) bool
+	tree                                  treeState
+}
+
+type treeState struct {
+	commit string
+	dirty  bool
+}
+
+func readTreeState(repo *gitrepo.Repo) treeState {
+	var t treeState
+	t.commit, _ = repo.ResolveCommit("HEAD")
+	dirty, err := repo.Dirty()
+	t.dirty = dirty || err != nil
+	return t
 }
 
 func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
@@ -66,6 +81,7 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 	f.StringVar(&o.commit, "commit", "HEAD", "with --authoritative: the tested commit")
 	f.StringVar(&o.base, "base", "", "with --authoritative: the base commit, when the pull request head is tested directly")
 	f.StringVar(&o.prHead, "pr-head", "", "with --authoritative: the pull request head, when the tested commit is GitHub's test merge")
+	f.BoolVar(&o.githubEvent, "github-event", false, "with --authoritative: take the base or pull request head, and the change kind from a proctor: label, from this GitHub Actions job's event (GITHUB_EVENT_NAME and GITHUB_EVENT_PATH), as proctor ci base reads them; instead of --base, --pr-head, --change-kind and --change-kind-source")
 	f.StringVar(&o.report, "report", "", "where to write the JSON report: required with --authoritative; in local mode it gets the document --json prints, with mode 0600")
 	f.BoolVar(&o.noProgress, "no-progress", false, "don't write a line to stderr as each scenario finishes")
 	addChangeKind(cmd, &o.kind, &o.kindSource)
@@ -127,14 +143,21 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	if o.upTimeout <= 0 || o.downTimeout <= 0 {
 		return refuse("proctor run: ", "--up-timeout and --down-timeout must be positive")
 	}
+	if o.authoritative && o.githubEvent {
+		for _, name := range []string{"base", "pr-head", "change-kind", "change-kind-source"} {
+			if o.set(name) {
+				return refuse("proctor run: ", "MODE-07: --github-event takes the commits and the change kind from the event; don't give --"+name+" with it")
+			}
+		}
+	}
 	if o.authoritative {
 		return runAuthoritative(ctx, authOptions{c: c, binding: bindingPath, commit: o.commit, base: o.base, prHead: o.prHead, report: o.report,
 			received: o.received, callTimeout: o.callTimeout, readyTimeout: o.readyTimeout, progress: progress,
 			kind: o.kind, kindSource: o.kindSource, kindGiven: o.set("change-kind"), kindSourceGiven: o.set("change-kind-source"),
 			earlier: o.earlier, earlierGiven: o.set("earlier-reports"), programs: o.programs, upgradePrograms: o.upgradePrograms, envFile: o.envFile, rehearse: o.rehearse,
-			approved: o.approved, approvedGiven: o.set("approved-head")}, stdout, stderr)
+			approved: o.approved, approvedGiven: o.set("approved-head"), event: o.githubEvent}, stdout, stderr)
 	}
-	for _, name := range []string{"commit", "base", "pr-head", "change-kind", "change-kind-source", "earlier-reports", "driver-programs", "upgrade-programs", "rehearse", "approved-head"} {
+	for _, name := range []string{"commit", "base", "pr-head", "change-kind", "change-kind-source", "earlier-reports", "driver-programs", "upgrade-programs", "rehearse", "approved-head", "github-event"} {
 		if o.set(name) {
 			return refuse("proctor run: ", "--"+name+" is only for --authoritative")
 		}
@@ -154,6 +177,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	if err != nil {
 		return refuse("proctor: ", err.Error())
 	}
+	o.tree = readTreeState(repo)
 	emit := func(render func(w io.Writer, asJSON bool) int) int {
 		return emitLocal(o.report, c.json, stdout, stderr, render)
 	}
@@ -240,30 +264,35 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 			}
 		}
 	}
-	return emit(func(w io.Writer, asJSON bool) int { return writeLocalRun(w, asJSON, rep, out) })
+	return emit(func(w io.Writer, asJSON bool) int { return writeLocalRun(w, asJSON, rep, out, o.tree) })
 }
 
-func writeLocalRun(w io.Writer, asJSON bool, rep *integrity.Report, out *runner.Outcome) int {
+func writeLocalRun(w io.Writer, asJSON bool, rep *integrity.Report, out *runner.Outcome, tree treeState) int {
 	if asJSON {
-		return writeLocalRunDoc(w, rep, out, nil)
+		return writeLocalRunDoc(w, rep, out, tree, nil)
 	}
 	writeRun(w, rep, out, localMode)
 	return out.ExitCode
 }
 
-func writeLocalRunDoc(w io.Writer, rep *integrity.Report, out *runner.Outcome, extra map[string]any) int {
+func writeLocalRunDoc(w io.Writer, rep *integrity.Report, out *runner.Outcome, tree treeState, extra map[string]any) int {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
+	prov := map[string]any{
+		"proctor_version": Version,
+		"config":          rep.ConfigPath,
+		"sha256":          rep.Hashes,
+		"worktree_dirty":  tree.dirty,
+	}
+	if tree.commit != "" {
+		prov["commit"] = tree.commit
+	}
 	doc := map[string]any{
-		"result":    out.Result,
-		"exit_code": out.ExitCode,
-		"mode":      "local",
-		"trust":     localTrust,
-		"provenance": map[string]any{
-			"proctor_version": Version,
-			"config":          rep.ConfigPath,
-			"sha256":          rep.Hashes,
-		},
+		"result":         out.Result,
+		"exit_code":      out.ExitCode,
+		"mode":           "local",
+		"trust":          localTrust,
+		"provenance":     prov,
 		"run_id":         out.RunID,
 		"target":         out.Target,
 		"readiness":      out.Readiness,

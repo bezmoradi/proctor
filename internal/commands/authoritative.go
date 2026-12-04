@@ -42,7 +42,7 @@ type authOptions struct {
 	earlier, envFile              string
 	earlierGiven, rehearse        bool
 	approved                      string
-	approvedGiven                 bool
+	approvedGiven, event          bool
 	lookup                        func(string) (string, bool)
 }
 
@@ -166,6 +166,18 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		ar.Violations = append(ar.Violations, rule+": "+fmt.Sprintf(format, args...))
 	}
 	invalid := func(format string, args ...any) { ar.Errors = append(ar.Errors, fmt.Sprintf(format, args...)) }
+	var event *ghEvent
+	if o.event {
+		ev, err := readGitHubEvent()
+		if err == nil {
+			event = ev
+			o.kind, err = ev.changeKind()
+			o.kindGiven, o.kindSourceGiven, o.kindSource = o.kind != "", o.kind != "", protdiff.KindFromLabel
+		}
+		if err != nil {
+			invalid("%v", err)
+		}
+	}
 	if kc, err := protdiff.ParseKind(o.kind, o.kindGiven, o.kindSource, o.kindSourceGiven); err != nil {
 		invalid("CHG-01: %v", err)
 	} else {
@@ -215,6 +227,17 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	}
 	base, prHead := "", ""
 	switch {
+	case o.event && event == nil:
+	case event != nil && tested != "":
+		if base, prHead, err = event.commits(repo, tested); err != nil {
+			var ee *eventError
+			if errors.As(err, &ee) && ee.rule == "INT-09" {
+				violate(ee.rule, "%s", ee.msg)
+			} else {
+				invalid("%v", err)
+			}
+		}
+	case event != nil:
 	case o.base != "" && o.prHead != "":
 		invalid("give --pr-head (the tested commit is GitHub's test merge) or --base (the head is tested directly), not both")
 	case o.prHead != "" && tested != "":
@@ -341,6 +364,9 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		}
 		if tested != "" && ident.SHA != tested {
 			violate("MODE-03", "the workflow ran for commit %s, but the tested commit is %s", ident.SHA, tested)
+		}
+		if event != nil && ident.EventName != event.name {
+			violate("MODE-03", "the OIDC token is for a %s event, but GITHUB_EVENT_NAME, which --github-event read, is %s", ident.EventName, event.name)
 		}
 		if ar.Provenance.CIRunID == "" {
 			ar.Provenance.CIRunID, ar.Provenance.CIRunAttempt = ident.RunID, ident.RunAttempt

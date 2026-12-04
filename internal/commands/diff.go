@@ -18,6 +18,7 @@ type diffOptions struct {
 	baseDir, headDir   string
 	kind, kindSource   string
 	workingTree, brief bool
+	githubEvent        bool
 	failOnWeakening    bool
 	set                func(name string) bool
 }
@@ -29,6 +30,7 @@ func newDiffCmd(stdout, stderr io.Writer) *cobra.Command {
 		Short: "List every changed protected file and scenario between two commits, two folders, or the base and the working tree, weakenings first",
 		Example: `  proctor diff --base main --head HEAD
   proctor diff --head "$TEST_MERGE" --pr-head "$PR_HEAD" --json
+  proctor diff --github-event --json
   proctor diff --base main --head HEAD --change-kind fix
   proctor diff --base-dir /tmp/before --head-dir /tmp/after
   proctor diff --base origin/main --working-tree --brief`,
@@ -47,11 +49,20 @@ func newDiffCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd.Flags().BoolVar(&o.workingTree, "working-tree", false, "compare the merge base of --base and HEAD with the working tree: uncommitted changes and untracked files that Git doesn't ignore")
 	cmd.Flags().BoolVar(&o.brief, "brief", false, "print one PROCTOR WEAKENING line per weakening and a count line, or nothing when no protected file changed; for hooks")
 	cmd.Flags().BoolVar(&o.failOnWeakening, "fail-on-weakening", false, "exit 1 when the comparison finds a weakening")
+	cmd.Flags().BoolVar(&o.githubEvent, "github-event", false, "compare the checked-out commit, or --head, with the base this GitHub Actions job's event gives, with the change kind from a proctor: label, as proctor ci base and run --github-event read them; instead of --base, --pr-head, --change-kind and --change-kind-source")
 	addChangeKind(cmd, &o.kind, &o.kindSource)
 	return cmd
 }
 
 func diff(o diffOptions, stdout, stderr io.Writer) int {
+	kindGiven, sourceGiven := o.set("change-kind"), o.set("change-kind-source")
+	if o.githubEvent {
+		code := diffEvent(&o, stderr)
+		if code != exitOK {
+			return code
+		}
+		kindGiven, sourceGiven = o.kind != "", o.kind != ""
+	}
 	c, base, head, prHead := o.common, o.base, o.head, o.prHead
 	folders := o.baseDir != "" || o.headDir != ""
 	if folders && (o.baseDir == "" || o.headDir == "" || head != "" || base != "" || prHead != "" || o.workingTree) ||
@@ -64,7 +75,7 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "proctor diff: --brief and --json are two output forms; give one")
 		return exitInvalid
 	}
-	kind, err := protdiff.ParseKind(o.kind, o.set("change-kind"), o.kindSource, o.set("change-kind-source"))
+	kind, err := protdiff.ParseKind(o.kind, kindGiven, o.kindSource, sourceGiven)
 	if err != nil {
 		fmt.Fprintf(stderr, "proctor diff: CHG-01: %s\n", safe(err.Error()))
 		return exitInvalid
@@ -345,4 +356,45 @@ func addedLine(a protdiff.AddedStep) string {
 		return line + " -> (no expectation)"
 	}
 	return line + " -> " + strings.Join(a.Expect, "; ")
+}
+
+func diffEvent(o *diffOptions, stderr io.Writer) int {
+	for _, name := range []string{"base", "pr-head", "base-dir", "head-dir", "working-tree", "change-kind", "change-kind-source"} {
+		if o.set(name) {
+			fmt.Fprintf(stderr, "proctor diff: MODE-07: --github-event takes the commits and the change kind from the event; don't give --%s with it\n", name)
+			return exitInvalid
+		}
+	}
+	ev, err := readGitHubEvent()
+	if err == nil {
+		o.kind, err = ev.changeKind()
+		o.kindSource = protdiff.KindFromLabel
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "proctor diff: %s\n", safe(err.Error()))
+		return eventExit(err)
+	}
+	repo, err := gitrepo.Open(o.repo)
+	if err != nil {
+		fmt.Fprintf(stderr, "proctor: %s\n", safe(err.Error()))
+		return exitInvalid
+	}
+	if o.head == "" {
+		o.head = "HEAD"
+	}
+	head, err := repo.ResolveCommit(o.head)
+	if err == nil {
+		o.head = head
+		o.base, o.prHead, err = ev.commits(repo, head)
+		if o.prHead != "" {
+			o.base = ""
+		}
+	} else {
+		err = eventFail("INT-09", "%v", err)
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "proctor diff: %s\n", safe(err.Error()))
+		return eventExit(err)
+	}
+	return exitOK
 }

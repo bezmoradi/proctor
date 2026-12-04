@@ -261,3 +261,11 @@ func cleanEnv() []string {
 		"LC_ALL=C",
 	)
 }
+
+func (r *Repo) Dirty() (bool, error) {
+	out, err := r.git(nil, "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=none")
+	if err != nil {
+		return false, err
+	}
+	return len(out) > 0, nil
+}

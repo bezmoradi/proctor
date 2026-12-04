@@ -108,6 +108,7 @@ Exit codes: 0 passed, 1 failed, 2 error, 3 invalid, 4 integrity violation.`,
 		newDriversCmd(stdout, stderr),
 		newKitCmd(stdout, stderr),
 		newReportCmd(stdout, stderr),
+		newCICmd(stdout, stderr),
 		newVersionCmd(stdout),
 	)
 	return root
