@@ -191,6 +191,7 @@ scenarios:
         do: http.request
         identity: admin
         with: { method: GET, path: /api/v1/users, query: { limit: "1" } }
+        waive: { HTTP-09: "the users API has no filter, only limit and cursor; limit 1 bounds the page, so the length claim is the page size, which other runs' users can't change, and second-page then follows the saved cursor" }
         expect:
           equal: { $.status: 200, $.body.message: Fetched users successfully }
           length: { $.body.data: 1 }

@@ -210,6 +210,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `http.unused_entries` | Every `reads`, `shows` and `destructive` entry must be used by a step (HTTP-12) | No |
 | `http.virtual_hosts` | `host` on an http step, matched against the binding's `virtual_hosts` (HTTP-05) | Yes: `host` |
 | `http08.full_path` | HTTP-08's message for a header path with capital letters gives the whole path to write instead, such as `$.headers.location[0]` for `$.headers.Location[0]` | No |
+| `http09.whole_lists` | HTTP-09 judges every claim about a whole list on an http read (`length`, `unordered`, `count` and an `equal` holding a list), and only `${run.id}`, a `${uuid.<label>}` or a saved value in the path, query, `host` or body scopes the read ([http](drivers/apis.md#http)) | No |
 | `identities.minted` | An identity with `minted: true`, whose bearer credential is the value a step of the scenario or table row saves with `secret: true` and `credential_for` (AUTH-08), and the report's `action.credential_from` | Yes: `minted`, `credential_for` |
 | `init` | The `proctor init` command | No: a command |
 | `instance.dir` | `${instance.dir}` in steps, expectations, invariants and a cli command's `program`, `dir`, `args` and `fixed_env`, and the folder Proctor makes for it in a run that starts no instance | Yes: the reference in any of those |

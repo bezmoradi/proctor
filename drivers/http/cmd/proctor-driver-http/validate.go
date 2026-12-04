@@ -177,8 +177,8 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	v.checkHeaderCase(ex, p.Save)
 	v.checkConflicts(ex)
 	v.checkUnordered(ex)
-	if (method == "GET" || declaredRead) && len(ex.Length) > 0 && len(query) == 0 {
-		v.add("HTTP-09", "$.expect.length", "asserts a list length on a request with no query parameters; the list may include records the scenario didn't create (filter the request with a query parameter that picks out what this scenario made, such as one holding ${run.id}; or, only if the API can't filter, waive HTTP-09 with the reason, which weakens the check)")
+	if method == "GET" || declaredRead {
+		v.checkWholeLists(ex, refNames([]any{args["path"], query, args[hostArg], args["body"], args["body_text"]}))
 	}
 	return v.r, nil
 }
@@ -484,6 +484,67 @@ func positiveClaims(ex expectation) int {
 		}
 	}
 	return n
+}
+
+func (v *validation) checkWholeLists(ex expectation, inputs []string) {
+	if runScoped(inputs) {
+		return
+	}
+	var claims []string
+	add := func(matcher, p string) {
+		if under(p, "$.body") && !runScoped(refNames(p)) {
+			claims = append(claims, matcher+" "+p)
+		}
+	}
+	for _, p := range sortedKeys(ex.Length) {
+		add("length", p)
+	}
+	for _, p := range sortedKeys(ex.Equal) {
+		if holdsList(ex.Equal[p]) {
+			add("equal", p)
+		}
+	}
+	for _, p := range sortedKeys(ex.Unordered) {
+		add("unordered", p)
+	}
+	for _, p := range sortedKeys(ex.Count) {
+		if !runScoped(refNames(countWheres(ex.Count[p]))) {
+			add("count", p)
+		}
+	}
+	if len(claims) == 0 {
+		return
+	}
+	v.add("HTTP-09", "$.expect", "%s claims a whole list, but the request's path, query, host and body hold neither ${run.id}, a ${uuid.<label>} nor a saved value, so the list may include records the scenario didn't create (scope the read to what this scenario made, with a path segment or query parameter holding ${run.id}, a ${uuid.<label>} or a value saved when it was made; or, only if the API can't filter, waive HTTP-09 with the reason, which weakens the check)", strings.Join(claims, ", "))
+}
+
+func holdsList(x any) bool {
+	switch t := x.(type) {
+	case []any:
+		return true
+	case map[string]any:
+		for _, k := range sortedKeys(t) {
+			if holdsList(t[k]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func countWheres(x any) []any {
+	var out []any
+	switch t := x.(type) {
+	case map[string]any:
+		out = append(out, t["where"])
+	case []any:
+		for _, c := range t {
+			if m, isObject := c.(map[string]any); isObject {
+				out = append(out, m["where"])
+			}
+		}
+	}
+	return out
 }
 
 func loneBodyAbsence(ex expectation) string {

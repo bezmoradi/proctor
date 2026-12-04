@@ -203,6 +203,7 @@ var features = []string{
 	"http.unused_entries",
 	"http.virtual_hosts",
 	"http08.full_path",
+	"http09.whole_lists",
 	"identities.minted",
 	"init",
 	"instance.dir",
