@@ -207,6 +207,8 @@ proctor_start() {
 	_proctor_st_log=$_proctor_st_logs/$_proctor_st_name.log
 	[ ! -L "$_proctor_st_log" ] || proctor_fail "$_proctor_st_log is a symbolic link"
 	(umask 077 && : >>"$_proctor_st_log") || proctor_fail "couldn't open $_proctor_st_log"
+	_proctor_st_size=$(wc -c <"$_proctor_st_log" | tr -d ' ') || proctor_fail "couldn't read the size of $_proctor_st_log"
+	printf '%s\n' "$_proctor_st_size" >"$_proctor_state_dir/$_proctor_st_name.logstart" || proctor_fail "couldn't write $_proctor_state_dir/$_proctor_st_name.logstart"
 	if command -v setsid >/dev/null 2>&1; then
 		setsid "$@" </dev/null >>"$_proctor_st_log" 2>&1 &
 	elif command -v perl >/dev/null 2>&1; then
@@ -414,6 +416,37 @@ proctor_wait_http() {
 	proctor_say "$1 answers HTTP $_proctor_wh_code${_proctor_wa_name:+ ($_proctor_wa_name)}"
 }
 
+proctor_wait_log() {
+	[ $# -ge 2 ] && [ $# -le 3 ] || proctor_fail "usage: proctor_wait_log NAME PATTERN [SECONDS]"
+	[ -n "$2" ] || proctor_fail "proctor_wait_log's PATTERN is empty, which every line matches"
+	_proctor_one_line "proctor_wait_log's PATTERN" "$2"
+	_proctor_wl_rc=0
+	printf '\n' | grep -E -- "$2" >/dev/null 2>&1 || _proctor_wl_rc=$?
+	[ "$_proctor_wl_rc" -le 1 ] || proctor_fail "proctor_wait_log's PATTERN isn't an extended regular expression grep -E reads: $2"
+	_proctor_wait_args "${3:-}" "$1" proctor_wait_log
+	_proctor_wl_log=$PROCTOR_INSTANCE_DIR/logs/$1.log
+	_proctor_wl_from=0
+	if [ -f "$_proctor_state_dir/$1.logstart" ]; then
+		_proctor_wl_from=$(sed -n 1p "$_proctor_state_dir/$1.logstart")
+		case $_proctor_wl_from in
+		'' | *[!0-9]*) _proctor_wl_from=0 ;;
+		esac
+	fi
+	while ! tail -c +"$((_proctor_wl_from + 1))" "$_proctor_wl_log" 2>/dev/null | grep -Eq -- "$2"; do
+		if ! _proctor_group_alive "$_proctor_wa_pid"; then
+			tail -c +"$((_proctor_wl_from + 1))" "$_proctor_wl_log" 2>/dev/null | grep -Eq -- "$2" && break
+			_proctor_wait_exited "a line matched $2"
+		fi
+		if [ "$(date +%s)" -ge "$_proctor_wa_end" ]; then
+			proctor_say "gave up after ${_proctor_wa_seconds}s waiting for a line that $1 wrote since proctor_start started it to match $2; the last lines of $_proctor_wl_log:"
+			tail -n 20 "$_proctor_wl_log" >&2 2>/dev/null || :
+			exit 1
+		fi
+		_proctor_sleep 0.2
+	done
+	proctor_say "a line of $1's log matches $2"
+}
+
 _proctor_var_name() {
 	case $2 in
 	'' | [0-9]* | *[!A-Za-z0-9_]*) proctor_fail "$1 must be letters, digits and _, not starting with a digit, not '$2'" ;;
@@ -593,6 +626,26 @@ proctor_compose_run_logged() {
 	return "$_proctor_rl_rc"
 }
 
+proctor_compose_logs() {
+	[ $# -ge 1 ] && [ $# -le 2 ] || proctor_fail "usage: proctor_compose_logs SERVICE [NAME]"
+	_proctor_instance proctor_compose_logs
+	_proctor_need docker proctor_compose_logs
+	case $1 in
+	'' | -* | *[!A-Za-z0-9._-]*) proctor_fail "proctor_compose_logs's SERVICE must be a Compose service name, not '$1'" ;;
+	esac
+	_proctor_cl_name=${2:-$1}
+	case $_proctor_cl_name in
+	'' | *[!a-z0-9_-]* | [!a-z0-9]*)
+		[ $# -eq 2 ] || proctor_fail "the service $1 isn't a name proctor_start takes; give proctor_compose_logs a NAME of lower-case letters, digits, _ and -"
+		;;
+	esac
+	_proctor_name NAME "$_proctor_cl_name"
+	_proctor_cl_id=$(docker compose --project-name "$PROCTOR_INSTANCE_NAME" ps --quiet --status running "$1" 2>/dev/null) || _proctor_cl_id=
+	[ -n "$_proctor_cl_id" ] ||
+		proctor_fail "the service $1 of the Compose project $PROCTOR_INSTANCE_NAME isn't running; start it with proctor_compose_up before following its logs"
+	proctor_start "$_proctor_cl_name" docker compose --project-name "$PROCTOR_INSTANCE_NAME" logs --follow --no-color --no-log-prefix "$1"
+}
+
 _proctor_kit_file() {
 	[ -n "${PROCTOR_KIT_DIR:-}" ] && [ -f "$PROCTOR_KIT_DIR/$1" ] ||
 		proctor_fail "PROCTOR_KIT_DIR doesn't hold $1: run the script from proctor run, or write the kit with proctor kit DIR and set PROCTOR_KIT_DIR to DIR"
@@ -747,6 +800,45 @@ proctor_redis_up() {
 	_proctor_compose_up "$PROCTOR_INSTANCE_NAME-redis" "$_proctor_rp_file"
 }
 
+proctor_kafka_up() {
+	[ $# -ge 1 ] || proctor_fail "usage: proctor_kafka_up PORT [TOPIC[:PARTITIONS]...]"
+	_proctor_count PORT "$1"
+	_proctor_instance proctor_kafka_up
+	_proctor_kp_file=$(_proctor_kit_file kafka.compose.yaml) || exit 1
+	PROCTOR_KIT_KAFKA_PORT=$1
+	export PROCTOR_KIT_KAFKA_PORT
+	shift
+	for _proctor_kp_topic in "$@"; do
+		case $_proctor_kp_topic in
+		*:*)
+			_proctor_count "the partitions of ${_proctor_kp_topic%%:*}" "${_proctor_kp_topic#*:}"
+			[ "${_proctor_kp_topic#*:}" -ge 1 ] || proctor_fail "a topic needs at least 1 partition, not '$_proctor_kp_topic'"
+			_proctor_kp_name=${_proctor_kp_topic%%:*}
+			;;
+		*) _proctor_kp_name=$_proctor_kp_topic ;;
+		esac
+		case $_proctor_kp_name in
+		'' | . | .. | *[!A-Za-z0-9._-]*) proctor_fail "a Kafka topic is letters, digits, ., _ and -, not '$_proctor_kp_name'" ;;
+		esac
+		[ "${#_proctor_kp_name}" -le 249 ] || proctor_fail "the topic $_proctor_kp_name is longer than Kafka's 249 characters"
+	done
+	_proctor_kp_project=$PROCTOR_INSTANCE_NAME-kafka
+	_proctor_compose_up "$_proctor_kp_project" "$_proctor_kp_file"
+	[ $# -gt 0 ] || {
+		proctor_say "Kafka answers on 127.0.0.1:$PROCTOR_KIT_KAFKA_PORT"
+		return 0
+	}
+	if ! docker compose --project-name "$_proctor_kp_project" -f "$_proctor_kp_file" exec -T -e KAFKA_HEAP_OPTS=-Xmx128m kafka sh -c '
+		for t; do
+			n=1
+			case $t in *:*) n=${t#*:}; t=${t%%:*} ;; esac
+			/opt/kafka/bin/kafka-topics.sh --bootstrap-server "127.0.0.1:$PORT" --create --if-not-exists --topic "$t" --partitions "$n" --replication-factor 1 || exit 1
+		done' proctor-kit "$@" >>"$PROCTOR_INSTANCE_DIR/logs/compose-$_proctor_kp_project.log" 2>&1; then
+		proctor_fail "couldn't create the topics $*; kafka-topics.sh's output is in $PROCTOR_INSTANCE_DIR/logs/compose-$_proctor_kp_project.log"
+	fi
+	proctor_say "Kafka answers on 127.0.0.1:$PROCTOR_KIT_KAFKA_PORT with the topics $*"
+}
+
 _proctor_pg_ident() {
 	case $2 in
 	'' | [!a-z_]* | *[!a-z0-9_]*) proctor_fail "$1 must be a lower-case, unquoted name of letters, digits and _, not '$2'" ;;
@@ -856,4 +948,337 @@ SQL
 	fi
 	proctor_say "the role $_proctor_pr_role can log in and only read $*"
 	printf '%s\n' "$_proctor_pr_pw"
+}
+
+_proctor_admin() {
+	case $2 in
+	?*:*) ;;
+	*) proctor_fail "$1's ADMIN must be USER:PASSWORD, such as root:\$admin_pw; it isn't shown" ;;
+	esac
+	_proctor_one_line "$1's ADMIN" "$2"
+	_proctor_ad_user=${2%%:*}
+	_proctor_ad_pw=${2#*:}
+	case $_proctor_ad_user in
+	*[!A-Za-z0-9_.@-]*) proctor_fail "$1's ADMIN user must be letters, digits, _, ., @ and -; it isn't shown" ;;
+	esac
+}
+
+_proctor_filtered() {
+	_proctor_fd_file=$1
+	shift
+	_proctor_fd_pats=$(umask 077 && mktemp "${TMPDIR:-/tmp}/proctor-kit.XXXXXX") || return 1
+	for _proctor_fd_s in "$@"; do
+		[ -z "$_proctor_fd_s" ] || printf '%s\n' "$_proctor_fd_s" >>"$_proctor_fd_pats"
+	done
+	if [ -s "$_proctor_fd_pats" ]; then
+		grep -v -F -f "$_proctor_fd_pats" "$_proctor_fd_file" | sed 's/^/  /' >&2
+	else
+		sed 's/^/  /' "$_proctor_fd_file" >&2
+	fi
+	rm -f "$_proctor_fd_pats"
+}
+
+_proctor_reader_failed() {
+	proctor_say "$1; it said:"
+	_proctor_filtered "$2" "$_proctor_ad_pw" "${3:-}"
+	rm -f "$2"
+	exit 1
+}
+
+_proctor_my_client() {
+	(
+		if [ -n "$_proctor_ad_pw" ]; then
+			MYSQL_PWD=$_proctor_ad_pw
+			export MYSQL_PWD
+		fi
+		if [ -n "${proctor_mysql:-}" ]; then
+			# shellcheck disable=SC2086
+			$proctor_mysql --user="$_proctor_ad_user" --batch --skip-column-names
+		else
+			exec mysql --user="$_proctor_ad_user" --batch --skip-column-names
+		fi
+	)
+}
+
+_proctor_my_name() {
+	case $2 in
+	'' | *[!A-Za-z0-9_$]*) proctor_fail "$1 must be an unquoted name of letters, digits, _ and \$, not '$2'" ;;
+	esac
+	[ "${#2}" -le 64 ] || proctor_fail "$1 $2 is longer than MySQL's 64 characters"
+}
+
+proctor_mysql_reader() {
+	[ $# -ge 3 ] || proctor_fail "usage: proctor_mysql_reader ADMIN USER TABLE..."
+	_proctor_admin proctor_mysql_reader "$1"
+	case $2 in
+	'' | *[!a-z0-9_]*) proctor_fail "proctor_mysql_reader's USER must be lower-case letters, digits and _, not '$2'" ;;
+	esac
+	[ "${#2}" -le 32 ] || proctor_fail "proctor_mysql_reader's USER $2 is longer than MySQL's 32 characters"
+	_proctor_mr_user=$2
+	shift 2
+	for _proctor_mr_t in "$@"; do
+		case $_proctor_mr_t in
+		*.*.*) proctor_fail "proctor_mysql_reader takes TABLE or DATABASE.TABLE, not '$_proctor_mr_t'" ;;
+		*.*)
+			_proctor_my_name "the database of $_proctor_mr_t" "${_proctor_mr_t%%.*}"
+			_proctor_my_name "the table $_proctor_mr_t" "${_proctor_mr_t#*.}"
+			;;
+		*) _proctor_my_name "the table" "$_proctor_mr_t" ;;
+		esac
+	done
+	[ -n "${proctor_mysql:-}" ] || _proctor_need mysql proctor_mysql_reader
+	_proctor_mr_err=$(umask 077 && mktemp "${TMPDIR:-/tmp}/proctor-kit.XXXXXX") || proctor_fail "couldn't make a temporary file"
+	if ! _proctor_mr_info=$(printf '%s\n' "SELECT CONCAT('proctor-version ', VERSION());" "SELECT CONCAT('proctor-database ', COALESCE(DATABASE(), ''));" |
+		_proctor_my_client 2>"$_proctor_mr_err"); then
+		case $(cat "$_proctor_mr_err") in
+		*"using password: NO"*)
+			[ -z "$_proctor_ad_pw" ] || proctor_say "the client got no password: a client in a container needs it passed in, such as proctor_mysql=\"proctor_compose exec -T -e MYSQL_PWD db mysql\""
+			;;
+		esac
+		_proctor_reader_failed "proctor_mysql_reader couldn't connect as $_proctor_ad_user" "$_proctor_mr_err"
+	fi
+	_proctor_mr_version=$(printf '%s\n' "$_proctor_mr_info" | sed -n 's/^proctor-version //p')
+	_proctor_mr_db=$(printf '%s\n' "$_proctor_mr_info" | sed -n 's/^proctor-database //p')
+	[ -n "$_proctor_mr_version" ] || _proctor_reader_failed "proctor_mysql_reader didn't get the server's version from the client" "$_proctor_mr_err"
+	_proctor_mr_q="'$_proctor_mr_user'@'%'"
+	_proctor_mr_pw=$(proctor_random 24) || exit 1
+	_proctor_mr_allowed='GRANT USAGE ON *.*'
+	_proctor_mr_sql=
+	_proctor_mr_grants=
+	for _proctor_mr_t in "$@"; do
+		case $_proctor_mr_t in
+		*.*)
+			_proctor_mr_d=${_proctor_mr_t%%.*}
+			_proctor_mr_n=${_proctor_mr_t#*.}
+			_proctor_mr_on="\`$_proctor_mr_d\`.\`$_proctor_mr_n\`"
+			;;
+		*)
+			[ -n "$_proctor_mr_db" ] || proctor_fail "proctor_mysql_reader's table $_proctor_mr_t has no database, and the client has none selected: write it as DATABASE.TABLE"
+			_proctor_mr_d=$_proctor_mr_db
+			_proctor_mr_n=$_proctor_mr_t
+			_proctor_mr_on="\`$_proctor_mr_n\`"
+			;;
+		esac
+		_proctor_mr_allowed="$_proctor_mr_allowed|GRANT SELECT ON \`$_proctor_mr_d\`.\`$_proctor_mr_n\`"
+		_proctor_mr_sql="$_proctor_mr_sql${_proctor_nl}SELECT CONCAT('proctor-problem ', '$_proctor_mr_d.$_proctor_mr_n', ' is not a table or view, or does not exist yet') FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = '$_proctor_mr_d' AND TABLE_NAME = '$_proctor_mr_n' AND TABLE_TYPE IN ('BASE TABLE', 'VIEW', 'SYSTEM VERSIONED'));"
+		_proctor_mr_grants="${_proctor_mr_grants}GRANT SELECT ON $_proctor_mr_on TO $_proctor_mr_q;$_proctor_nl"
+	done
+	_proctor_mr_public=
+	case $_proctor_mr_version in
+	*MariaDB*)
+		_proctor_mr_major=${_proctor_mr_version%%.*}
+		_proctor_mr_minor=${_proctor_mr_version#*.}
+		_proctor_mr_minor=${_proctor_mr_minor%%[!0-9]*}
+		case $_proctor_mr_major$_proctor_mr_minor in
+		*[!0-9]* | '') ;;
+		*) if [ "$_proctor_mr_major" -gt 10 ] || { [ "$_proctor_mr_major" -eq 10 ] && [ "${_proctor_mr_minor:-0}" -ge 11 ]; }; then _proctor_mr_public='SHOW GRANTS FOR PUBLIC;'; fi ;;
+		esac
+		;;
+	*) _proctor_mr_public="SELECT CONCAT('proctor-problem the server''s mandatory_roles gives every account the roles ', @@GLOBAL.mandatory_roles) FROM DUAL WHERE @@GLOBAL.mandatory_roles <> '';" ;;
+	esac
+	if ! _proctor_mr_out=$(_proctor_my_client 2>"$_proctor_mr_err" <<SQL
+$_proctor_mr_sql
+DROP USER IF EXISTS $_proctor_mr_q;
+CREATE USER $_proctor_mr_q IDENTIFIED BY '$_proctor_mr_pw';
+${_proctor_mr_grants}SELECT CONCAT('proctor-problem an anonymous account, ''''@''', Host, ''', exists, which a login from that host matches before $_proctor_mr_user') FROM mysql.user WHERE User = '';
+SHOW GRANTS FOR $_proctor_mr_q;
+$_proctor_mr_public
+SQL
+	); then
+		case $(cat "$_proctor_mr_err") in
+		*"doesn't exist"*) proctor_say "make the reader after the application has made its tables, such as after its migrations ran or it answered" ;;
+		esac
+		_proctor_reader_failed "proctor_mysql_reader couldn't set up the user $_proctor_mr_user" "$_proctor_mr_err" "$_proctor_mr_pw"
+	fi
+	rm -f "$_proctor_mr_err"
+	_proctor_mr_problems=$(printf '%s\n' "$_proctor_mr_out" | LC_ALL=C awk -v allowed="$_proctor_mr_allowed" -v user="$_proctor_mr_user" '
+		BEGIN { n = split(allowed, a, "|"); for (i = 1; i <= n; i++) ok[a[i]] = 1 }
+		/^proctor-problem / { sub(/^proctor-problem /, ""); print; next }
+		/^GRANT / {
+			i = index($0, " TO ")
+			head = i ? substr($0, 1, i - 1) : $0
+			who = ($0 ~ / TO PUBLIC/) ? "PUBLIC, and so every account," : "the user " user
+			if (!(head in ok)) print who " holds " substr(head, 7)
+		}')
+	if [ -n "$_proctor_mr_problems" ]; then
+		proctor_say "the user $_proctor_mr_user can do more than read the tables it lists, so the mysql driver would refuse it (DB-04):"
+		printf '%s\n' "$_proctor_mr_problems" | sed 's/^/  /' >&2
+		case $_proctor_mr_problems in
+		*"does not exist yet"*) proctor_say "make the reader after the application has made its tables, such as after its migrations ran or it answered" ;;
+		esac
+		exit 1
+	fi
+	proctor_say "the user $_proctor_mr_user@'%' can log in and only read $*"
+	printf '%s\n' "$_proctor_mr_pw"
+}
+
+_proctor_mongosh() {
+	if [ -n "${proctor_mongosh:-}" ]; then
+		# shellcheck disable=SC2086
+		$proctor_mongosh "$@"
+	else
+		mongosh "$@"
+	fi
+}
+
+proctor_mongo_reader() {
+	[ $# -ge 4 ] || proctor_fail "usage: proctor_mongo_reader ADMIN USER DATABASE COLLECTION..."
+	_proctor_admin proctor_mongo_reader "$1"
+	[ -n "$_proctor_ad_pw" ] || proctor_fail "proctor_mongo_reader's ADMIN has no password"
+	case $2 in
+	'' | *[!A-Za-z0-9_-]*) proctor_fail "proctor_mongo_reader's USER must be letters, digits, _ and -, not '$2'" ;;
+	esac
+	case $3 in
+	'' | *[!A-Za-z0-9_-]*) proctor_fail "proctor_mongo_reader's DATABASE must be letters, digits, _ and -, not '$3'" ;;
+	esac
+	[ "${#3}" -le 63 ] || proctor_fail "the database $3 is longer than MongoDB's 63 characters"
+	_proctor_mg_user=$2
+	_proctor_mg_db=$3
+	shift 3
+	_proctor_mg_colls=
+	for _proctor_mg_c in "$@"; do
+		case $_proctor_mg_c in
+		'' | .* | system.* | *[!A-Za-z0-9_.-]*) proctor_fail "proctor_mongo_reader's COLLECTION must be letters, digits, ., _ and -, not starting with . or system., not '$_proctor_mg_c'" ;;
+		esac
+		_proctor_mg_colls="$_proctor_mg_colls${_proctor_mg_colls:+, }\"$_proctor_mg_c\""
+	done
+	[ -n "${proctor_mongosh:-}" ] || _proctor_need mongosh proctor_mongo_reader
+	_proctor_mg_pw=$(proctor_random 24) || exit 1
+	_proctor_mg_js='const input = require("fs").readFileSync(0, "utf8").split("\n");
+const say = (s) => print("proctor-" + s);
+db.getSiblingDB("admin").auth(ADMIN, input[0]);
+const sec = (db.adminCommand({ getCmdLineOpts: 1 }).parsed || {}).security || {};
+if (sec.authorization !== "enabled" && !sec.keyFile && !sec.clusterAuthMode) say("problem the server does not enforce access control, so any client could write; start mongod with authorization enabled, as the mongo image does once MONGO_INITDB_ROOT_USERNAME is set");
+const d = db.getSiblingDB(DB);
+const privileges = COLLS.map((c) => ({ resource: { db: DB, collection: c }, actions: ["find"] }));
+if (d.getRole(USER)) d.updateRole(USER, { privileges: privileges, roles: [] }); else d.createRole({ role: USER, privileges: privileges, roles: [] });
+const roles = [{ role: USER, db: DB }];
+if (d.getUser(USER)) d.updateUser(USER, { pwd: input[1], roles: roles }); else d.createUser({ user: USER, pwd: input[1], roles: roles });
+const one = { find: 1, collStats: 1, listIndexes: 1 }, whole = { listCollections: 1, dbStats: 1 };
+for (const p of d.getUser(USER, { showPrivileges: true }).inheritedPrivileges) {
+	const r = p.resource;
+	const where = r.cluster ? "the cluster" : r.anyResource ? "any resource" : (r.db || "every database") + "." + (r.collection || "*");
+	for (const a of p.actions) {
+		if (r.db === DB && COLLS.includes(r.collection) && one[a]) continue;
+		if (r.db === DB && r.collection === "" && whole[a]) continue;
+		say("problem holds " + a + " on " + where);
+	}
+}
+say("done");'
+	_proctor_mg_js="const DB = \"$_proctor_mg_db\", USER = \"$_proctor_mg_user\", ADMIN = \"$_proctor_ad_user\", COLLS = [$_proctor_mg_colls];$_proctor_nl$_proctor_mg_js"
+	_proctor_mg_err=$(umask 077 && mktemp "${TMPDIR:-/tmp}/proctor-kit.XXXXXX") || proctor_fail "couldn't make a temporary file"
+	if ! _proctor_mg_out=$(printf '%s\n%s\n' "$_proctor_ad_pw" "$_proctor_mg_pw" | _proctor_mongosh --quiet --norc --eval "$_proctor_mg_js" 2>"$_proctor_mg_err"); then
+		_proctor_reader_failed "proctor_mongo_reader couldn't set up the user $_proctor_mg_user in $_proctor_mg_db as $_proctor_ad_user" "$_proctor_mg_err" "$_proctor_mg_pw"
+	fi
+	case $_proctor_mg_out in
+	*proctor-done*) ;;
+	*) _proctor_reader_failed "proctor_mongo_reader's script didn't finish, so the user $_proctor_mg_user isn't known to be set up" "$_proctor_mg_err" "$_proctor_mg_pw" ;;
+	esac
+	rm -f "$_proctor_mg_err"
+	_proctor_mg_problems=$(printf '%s\n' "$_proctor_mg_out" | sed -n 's/^proctor-problem //p')
+	if [ -n "$_proctor_mg_problems" ]; then
+		proctor_say "the user $_proctor_mg_user can do more than read the collections it lists, so the mongodb driver would refuse it (MONGO-05):"
+		printf '%s\n' "$_proctor_mg_problems" | sed 's/^/  /' >&2
+		exit 1
+	fi
+	proctor_say "the user $_proctor_mg_user of database $_proctor_mg_db can log in and only read $*"
+	printf '%s\n' "$_proctor_mg_pw"
+}
+
+_proctor_cqlsh() {
+	if [ -n "${proctor_cqlsh:-}" ]; then
+		# shellcheck disable=SC2086
+		$proctor_cqlsh "$@"
+	else
+		cqlsh "$@"
+	fi
+}
+
+_proctor_cql_failed() {
+	grep -qE '(Error|Exception|Unauthorized|InvalidRequest)' "$1" 2>/dev/null
+}
+
+_proctor_cql_quiet() {
+	grep -v -e 'GetPassWarning' -e 'Password input may be echoed' -e '^Password: *$' "$1" >"$1.part" 2>/dev/null
+	mv -f "$1.part" "$1"
+}
+
+proctor_cassandra_reader() {
+	[ $# -ge 3 ] || proctor_fail "usage: proctor_cassandra_reader ADMIN ROLE KEYSPACE.TABLE..."
+	_proctor_admin proctor_cassandra_reader "$1"
+	[ -n "$_proctor_ad_pw" ] || proctor_fail "proctor_cassandra_reader's ADMIN has no password"
+	case $2 in
+	'' | [!a-z]* | *[!a-z0-9_]*) proctor_fail "proctor_cassandra_reader's ROLE must be a lower-case name of letters, digits and _, not '$2'" ;;
+	esac
+	_proctor_ca_role=$2
+	shift 2
+	_proctor_ca_cql=
+	_proctor_ca_allowed=
+	for _proctor_ca_t in "$@"; do
+		case $_proctor_ca_t in
+		system.* | system_*.*) proctor_fail "the table $_proctor_ca_t is in a keyspace of Cassandra's own, which the cassandra driver never reads" ;;
+		[a-z]*.[a-z]*) ;;
+		*) proctor_fail "proctor_cassandra_reader takes KEYSPACE.TABLE, lower-case and unquoted, not '$_proctor_ca_t'" ;;
+		esac
+		case $_proctor_ca_t in
+		*.*.* | *[!a-z0-9_.]*) proctor_fail "proctor_cassandra_reader takes KEYSPACE.TABLE, lower-case and unquoted, not '$_proctor_ca_t'" ;;
+		esac
+		_proctor_ca_cql="${_proctor_ca_cql}GRANT SELECT ON TABLE $_proctor_ca_t TO $_proctor_ca_role;$_proctor_nl"
+		_proctor_ca_allowed="$_proctor_ca_allowed<table $_proctor_ca_t>|"
+	done
+	[ -n "${proctor_cqlsh:-}" ] || _proctor_need cqlsh proctor_cassandra_reader
+	_proctor_ca_pw=$(proctor_random 24) || exit 1
+	_proctor_ca_err=$(umask 077 && mktemp "${TMPDIR:-/tmp}/proctor-kit.XXXXXX") || proctor_fail "couldn't make a temporary file"
+	_proctor_ca_rc=0
+	printf '%s\n%s' "$_proctor_ad_pw" "DROP ROLE IF EXISTS $_proctor_ca_role;
+CREATE ROLE $_proctor_ca_role WITH LOGIN = true AND SUPERUSER = false AND PASSWORD = '$_proctor_ca_pw';
+$_proctor_ca_cql" | _proctor_cqlsh -u "$_proctor_ad_user" >/dev/null 2>"$_proctor_ca_err" || _proctor_ca_rc=$?
+	if [ "$_proctor_ca_rc" -ne 0 ] || _proctor_cql_failed "$_proctor_ca_err"; then
+		case $(cat "$_proctor_ca_err") in
+		*AllowAll* | *"support PASSWORD"* | *"not supported"*)
+			proctor_say "the cluster doesn't authenticate clients or keep permissions: set authenticator: PasswordAuthenticator and authorizer: CassandraAuthorizer in cassandra.yaml"
+			;;
+		*"doesn't exist"*)
+			proctor_say "make the reader after the application has made its keyspace and tables, such as after it answered"
+			;;
+		esac
+		_proctor_cql_quiet "$_proctor_ca_err"
+		_proctor_reader_failed "proctor_cassandra_reader couldn't set up the role $_proctor_ca_role as $_proctor_ad_user" "$_proctor_ca_err" "$_proctor_ca_pw"
+	fi
+	_proctor_ca_end=$(($(date +%s) + ${proctor_cassandra_wait:-15}))
+	while :; do
+		_proctor_ca_rc=0
+		_proctor_ca_out=$(printf '%s\n%s\n' "$_proctor_ca_pw" "LIST ALL PERMISSIONS OF $_proctor_ca_role;
+LIST ROLES OF $_proctor_ca_role;" | _proctor_cqlsh -u "$_proctor_ca_role" 2>"$_proctor_ca_err") || _proctor_ca_rc=$?
+		if [ "$_proctor_ca_rc" -eq 0 ] && ! _proctor_cql_failed "$_proctor_ca_err"; then
+			break
+		fi
+		if [ "$(date +%s)" -ge "$_proctor_ca_end" ]; then
+			_proctor_cql_quiet "$_proctor_ca_err"
+			_proctor_reader_failed "the role $_proctor_ca_role couldn't log in and list its permissions within ${proctor_cassandra_wait:-15}s" "$_proctor_ca_err" "$_proctor_ca_pw"
+		fi
+		_proctor_sleep 1
+	done
+	rm -f "$_proctor_ca_err"
+	_proctor_ca_problems=$(printf '%s\n' "$_proctor_ca_out" | LC_ALL=C awk -F'|' -v allowed="$_proctor_ca_allowed" '
+		function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+		BEGIN { n = split(allowed, a, "|"); for (i = 1; i <= n; i++) if (a[i] != "") ok[a[i]] = 1 }
+		NF == 4 {
+			role = trim($1); res = trim($3); perm = trim($4)
+			if (role == "role") next
+			if (perm == "DESCRIBE") next
+			if (perm == "SELECT" && (res in ok)) next
+			print "role " role " holds " perm " on " res
+		}
+		NF == 5 {
+			role = trim($1)
+			if (role != "role" && trim($2) == "True") print "role " role " is a superuser"
+		}')
+	if [ -n "$_proctor_ca_problems" ]; then
+		proctor_say "the role $_proctor_ca_role can do more than read the tables it lists, so the cassandra driver would refuse it (DB-04):"
+		printf '%s\n' "$_proctor_ca_problems" | sed 's/^/  /' >&2
+		exit 1
+	fi
+	proctor_say "the role $_proctor_ca_role can log in and only read $*"
+	printf '%s\n' "$_proctor_ca_pw"
 }

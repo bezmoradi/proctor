@@ -1,8 +1,8 @@
 # Environments
 
-The [environment scripts](parallel-instances.md#start-the-environment-from-proctor) `prepare`, `up` and `down` start and stop what a suite runs against. Most of what they do is the same in every project: start a server and stop it again, its children included; wait until it answers; write credentials to `PROCTOR_ENV_FILE` and the binding without leaking them; give each instance its own ports and folders; start a local AWS emulator or a Redis with Sentinel. The environment kit does these, so a script holds only what is particular to the project. [`examples/environment/`](../../examples/environment/README.md) is a whole environment built with it.
+The [environment scripts](parallel-instances.md#start-the-environment-from-proctor) `prepare`, `up` and `down` start and stop what a suite runs against. Most of what they do is the same in every project: start a server and stop it again, its children included; wait until it answers; write credentials to `PROCTOR_ENV_FILE` and the binding without leaking them; give each instance its own ports and folders; make a database user that can only read what the checks read; start a local AWS emulator, a Redis with Sentinel or a Kafka broker. The environment kit does these, so a script holds only what is particular to the project. [`examples/environment/`](../../examples/environment/README.md) is a whole environment built with it.
 
-The kit is part of each build of Proctor: a POSIX `sh` library, `proctor-env.sh`, and two Compose recipes, `aws.compose.yaml` and `redis.compose.yaml`, with their images pinned by digest.
+The kit is part of each build of Proctor: a POSIX `sh` library, `proctor-env.sh`, and three Compose recipes, `aws.compose.yaml`, `kafka.compose.yaml` and `redis.compose.yaml`, with their images pinned by digest.
 
 ## Get the kit
 
@@ -16,16 +16,31 @@ set -eu
 
 So the library and the recipes are always the ones of the `proctor` that runs the scripts: there is no copy in the repository to fall behind, and upgrading Proctor upgrades the kit. Pin the kit by pinning Proctor, the way [Requirements](install.md#requirements) pins any feature: list `environment.kit` in `requires.features`, and set `requires.proctor` to the release your scripts were written against. `proctor_kit_version` prints the version of the build the kit came from.
 
-To run a script yourself, such as an `up` that starts the environment for `proctor run --binding` or for the trusted job in [authoritative mode](ci-github.md), write the kit with `proctor kit DIR`, which prints the folder's absolute path, and set the variables Proctor would set:
+Proctor runs each script as a program, so it must start with `#!`, such as `#!/bin/sh`, and be executable: `chmod +x proctor/env/*.sh`, and commit the mode, which Git keeps (`git update-index --chmod=+x FILE` sets it where the file system can't). Validation refuses a script that isn't (ENV-01).
+
+### Run the scripts yourself
+
+While you write the scripts, run them yourself, so a failing scenario leaves the environment up to look at; do the same to start the environment for `proctor run --binding` or for the trusted job in [authoritative mode](ci-github.md). Set the variables Proctor would set, and run the scripts in its order: `prepare` once, with only `PROCTOR_INSTANCES`, `PROCTOR_SHARED_DIR` and `PROCTOR_KIT_DIR`, then `up`, the runs and `down`. `proctor kit DIR` writes the kit and prints the folder's absolute path:
 
 ```sh
-export PROCTOR_KIT_DIR="$(proctor kit "$HOME/.cache/myapp-kit")"
+cache="$HOME/.cache/myapp-proctor"
+export PROCTOR_KIT_DIR="$(proctor kit "$cache/kit")"
+export PROCTOR_INSTANCES=1 PROCTOR_SHARED_DIR="$cache/shared"
+mkdir -p "$PROCTOR_SHARED_DIR" && chmod 700 "$PROCTOR_SHARED_DIR"
+proctor/env/prepare.sh
 export PROCTOR_INSTANCE=1 PROCTOR_INSTANCE_NAME=myapp-1
 export PROCTOR_INSTANCE_DIR="$(mktemp -d)" PROCTOR_ENV_FILE="$(mktemp)"
-sh proctor/env/up.sh
+proctor/env/up.sh
 proctor run --binding "$PROCTOR_INSTANCE_DIR/binding.yaml" --env-file "$PROCTOR_ENV_FILE"
-sh proctor/env/down.sh
+# edit, proctor validate, run again, as often as needed
+proctor/env/down.sh
 ```
+
+- Run each script as a program, as Proctor does, not with `sh script`, so one that isn't executable fails here first. Leave out `prepare` when `environment` has none.
+- `myapp` stands for the environment's `name` ([Start the environment from Proctor](parallel-instances.md#start-the-environment-from-proctor)). The instance is number 1, named `<name>-1`, because a run with `--binding` gives `${instance.index}` and `${instance.name}` instance 1's values: a stack under another name makes a scope built from `${instance.name}` match nothing ([Give each instance its own state](parallel-instances.md#give-each-instance-its-own-state)).
+- So this instance has the ports and Compose project names a plain `proctor run` gives its first instance. Run `down` before a plain `proctor run` of the project, from this checkout or another. While this instance is up, such a run's `up` stops at its first `proctor_port`, which finds the port taken, as long as `up` takes every port before it starts anything: an `up` that started a Compose project first would leave that project to its `down`, which would take this instance's project down.
+- `PROCTOR_SHARED_DIR` here is a folder of your own that stays from run to run, as Proctor's does, so a stamp `prepare` leaves there still saves work the next time. It isn't the folder `proctor run` gives `prepare` (in `$TMPDIR/proctor-instances/`, see [Parallel instances](parallel-instances.md#start-the-environment-from-proctor)), so a plain run prepares once more for itself.
+- When another project on the machine uses ports from 20000, set `proctor_port_base` in `up` ([Ports and folders](#ports-and-folders)).
 
 `proctor kit` makes the folder (mode 0700) when it is missing and replaces the kit's files in it, never through a symbolic link.
 
@@ -81,6 +96,7 @@ A group of its own is what lets `down` stop a server's children, but it takes th
 |---|---|
 | `proctor_wait_tcp HOST:PORT [SECONDS [NAME]]` | something accepts a TCP connection on the address |
 | `proctor_wait_http URL [SECONDS [NAME]]` | a `GET` of the URL answers with a 2xx or 3xx status, without following redirects or using a proxy; an `https` URL is checked against the system's roots, or the PEM file in `proctor_wait_cacert` |
+| `proctor_wait_log NAME PATTERN [SECONDS]` | a line that process `NAME` wrote to its log since `proctor_start` started it matches `PATTERN`, an extended regular expression as `grep -E` reads it, such as `'"msg":"consumer started"'` |
 
 Each tries every 0.2 s until `SECONDS` (default `proctor_wait_seconds`, else 60) have passed, then fails naming what it waited for and the last answer:
 
@@ -89,6 +105,8 @@ proctor kit: gave up after 30s waiting for http://127.0.0.1:20000/readyz (app) t
 ```
 
 With `NAME`, a process `proctor_start` started, the wait stops as soon as that process exits, and prints the last 20 lines of its log instead of waiting out the deadline. A URL with a user or password in it is refused, since the messages name it. `proctor_wait_http` needs `curl`, and `proctor_wait_tcp` and `proctor_port` need `bash`, `nc` or `python3`.
+
+`proctor_wait_log` is for a program with no port to wait on, such as a worker that consumes a queue: wait for the line it writes once it is ready, such as after its consumer has joined its group, not one it writes as it starts, since a message produced before it consumes can be missed or wait out a step's window. It reads `$PROCTOR_INSTANCE_DIR/logs/NAME.log` from where it stood when `proctor_start` started `NAME`, so a line from an earlier start doesn't count, stops as soon as the process exits, and prints the log's last 20 lines when it gives up. For a service in Compose, follow its log with [`proctor_compose_logs`](#services-in-compose) and wait on that.
 
 ## Credentials and the binding
 
@@ -107,6 +125,25 @@ The binding is YAML, so a value from the environment must be quoted before it go
 ## Compose
 
 `proctor_compose_up FILE...` starts a Compose project named `PROCTOR_INSTANCE_NAME`, the name a docker driver's `scope` uses ([Parallel instances](parallel-instances.md#give-each-instance-its-own-state)), from the files given, with `up --detach --wait`, which waits until every service with a health check is healthy, at most `proctor_wait_seconds` (default 120). Compose's output goes to `$PROCTOR_INSTANCE_DIR/logs/compose-<project>.log`, with the services' last 50 log lines when it fails. The project is recorded before it starts, so `proctor_stop_all` takes it down even when `up` failed halfway. `proctor_compose ARGS...` runs any other `docker compose` command on the project, such as `proctor_compose exec -T db psql`. A Compose file under `proctor/` belongs under `proctor/environments/` (INT-05).
+
+## Services in Compose
+
+An application that keeps running, such as an API or a worker, can run as a service of the instance's Compose project beside its databases; one that runs once and exits is a [one-shot job](#one-shot-jobs) instead. `proctor_compose_up` waits for each service's health check, so give every long-running service one that passes only once it is ready to serve: the [MongoDB](#mongodb) and [Cassandra](#cassandra) checks below show why a check can pass too early.
+
+`proctor_compose_logs SERVICE [NAME]` follows the log of a running service of the instance's project into `$PROCTOR_INSTANCE_DIR/logs/NAME.log`, `NAME` being `SERVICE` unless given, as a process `proctor_start` starts, so `proctor_stop_all` stops it. The file gets the service's two streams, each line as the service wrote it, without Compose's prefix or colors, from the service's first line on, so nothing written while it started is lost; it stops growing when the service stops. Give it to the binding as `app_logs.file`, read in the application's own format ([Application logs](specifications.md#application-logs)), and wait for the service's ready line with `proctor_wait_log`:
+
+```sh
+proctor_compose_up "$PWD/proctor/environments/compose.yaml"
+proctor_compose_logs worker
+proctor_wait_log worker '"msg":"consumer started"' 60
+log=$(proctor_yaml "$PROCTOR_INSTANCE_DIR/logs/worker.log")
+proctor_write "$PROCTOR_INSTANCE_DIR/binding.yaml" <<YAML
+environment: $PROCTOR_INSTANCE_NAME
+app_logs: { file: $log }
+YAML
+```
+
+It fails when the service isn't running, and needs a `NAME` when the service's name isn't one `proctor_start` takes (lower-case letters, digits, `_` and `-`).
 
 ## A local AWS emulator
 
@@ -129,6 +166,19 @@ What runs outside the script needs the same settings: give an application in Com
 ## Redis with Sentinel
 
 `redis.compose.yaml` runs Redis 8.12.0 (`redis:8.12.0-alpine`, pinned by digest) and one Sentinel monitoring it, with no persistence and read-only root file systems. `proctor_redis_up PORT SENTINEL_PORT [MASTER]` starts it as the Compose project `<instance name>-redis`, Redis on `127.0.0.1:PORT` and Sentinel on `127.0.0.1:SENTINEL_PORT`, watching the master `MASTER` (default `mymaster`), and waits until Sentinel names the master. The two containers share one network namespace, so Sentinel gives the master's address as `127.0.0.1:PORT`, which a client on the host, such as Proctor's [redis driver](../reference/drivers.md#redis-checks) with `sentinel: { addresses: ["127.0.0.1:<SENTINEL_PORT>"], master: <MASTER> }` or an application `proctor_start` started, can reach. A client in another container can't use that address; give such an application `network_mode: "service:redis"` in a Compose file of its own project, or use Redis without Sentinel. The recipe has no password; it is published on `127.0.0.1` only.
+
+## Kafka
+
+`kafka.compose.yaml` runs one Apache Kafka 4.4.0 broker (`apache/kafka:4.4.0`, pinned by digest) in KRaft mode, as its own controller, with its data on a tmpfs, a 384 MiB heap and a 1 GiB memory limit. `proctor_kafka_up PORT [TOPIC[:PARTITIONS]...]` starts it as the Compose project `<instance name>-kafka`, published and advertised on `127.0.0.1:PORT`, waits for its health check, then creates each `TOPIC` with `PARTITIONS` partitions (default 1) and one replica, leaving a topic that exists as it is:
+
+```sh
+kafka_port=$(proctor_port 2)
+proctor_kafka_up "$kafka_port" orders.commands orders.created:3
+```
+
+- The broker never creates a topic on its own (`auto.create.topics.enable=false`), as many production clusters are set, so a topic the application uses that `up` didn't create fails where it is used instead of appearing with the broker's defaults. The kafka driver's ready check waits for every topic of its policy ([Kafka checks](../reference/drivers.md#kafka-checks)).
+- A consumer group's first member joins without the broker's usual 3-second wait (`group.initial.rebalance.delay.ms=0`), so a worker starts consuming sooner; still wait for the worker's own ready line ([Workers](#workers)).
+- The broker has no authentication or TLS, and is published on `127.0.0.1` only. A client on the host, such as the kafka driver with `bootstrap_servers: ["127.0.0.1:<PORT>"]` or an application `proctor_start` started, reaches it. A client in a container doesn't, since the broker tells every client to connect to `127.0.0.1:PORT`: run the Kafka of an application in Compose in the application's own Compose file.
 
 ## Addresses for guarded clients
 
@@ -199,7 +249,39 @@ YAML
 
 Give the service a Compose profile of its own, such as `profiles: [jobs]`, so `proctor_compose_up` doesn't start it with the rest: `up --wait` fails on a container that exits, and `docker compose run` starts a service whatever its profile. The command's `timeout` bounds the whole job, Compose's start included, and can't be longer than `time_limits.max_call` (TIME-13). Like any act, the step needs a later state check (EXE-07), such as a read of what the job wrote.
 
+## Workers
+
+A worker consumes messages and has no port: start it on the host with `proctor_start`, or as a service with [`proctor_compose_logs`](#services-in-compose) following its log, and give the binding its log as `app_logs.file`.
+
+- **Ready.** The broker drivers' ready checks wait for the broker and its topics or queues, not for the application's consumer. Wait in `up` for the line the worker writes once it consumes, such as after its consumer group has joined, with [`proctor_wait_log`](#waiting-until-it-answers). A line it writes as it starts, before it subscribes, doesn't do: the first scenario's message then waits for the group to join, and can outlast the step's window.
+- **A message it must ignore.** A check that something didn't happen, such as `never`, a short `consistently` or a count of 0 rows, passes before the worker has even read a message it should drop, and the line the worker logs when it drops it can land in the next scenario's log window. Make the scenario wait until the worker has handled that message: send a valid marker message after it, on the same partition (the same key) or queue, and wait for the marker's effect, such as its row, before the absence check. A worker that reads in order has handled the earlier message by then. Where a broker driver can read how far the application's consumer has got, waiting for that does the same without a marker ([Kafka checks](../reference/drivers.md#kafka-checks), [RabbitMQ checks](../reference/drivers.md#rabbitmq-checks)).
+- **A worker on RabbitMQ's default exchange**, consuming a queue the application publishes to by its name, is started by a publish to that queue, and what it consumes is seen through the firehose ([The default exchange and the firehose](../reference/drivers.md#the-default-exchange-and-the-firehose)); `up` turns the firehose on.
+
+## SQLite files
+
+An SQLite database is a file, so `up` has nothing to start for it: give each instance its own file under `$PROCTOR_INSTANCE_DIR` (the sqlite driver refuses a file inside the repository), let the application create it, and write its path into the binding. [SQLite checks](../reference/drivers.md#sqlite-checks) says how the application and the driver share the file.
+
+## Memory for JVM servers
+
+Kafka and Cassandra run on the JVM, which sizes its heap from the memory it sees: on Docker Desktop, the whole VM's. Give each a heap and a memory limit, so two instances fit beside each other and a server isn't killed for memory halfway through a run:
+
+| Server | Heap | `mem_limit` | Notes |
+|---|---|---|---|
+| Kafka (the kit's recipe) | `KAFKA_HEAP_OPTS: -Xmx384m -Xms384m` | `1g` | Uses about 400 MB, and starts in 10 to 20 s |
+| Cassandra 5 | `MAX_HEAP_SIZE: 512M`, `HEAP_NEWSIZE: 128M` | `1400m` | Uses about 1.2 GB, so `1200m` is too tight; starts in 30 s to 2 min, so raise `proctor_wait_seconds` above its 120 s default when it is slower |
+
+Docker Desktop's memory setting must hold every instance's servers at once: Cassandra, Kafka and a MySQL with a small buffer pool take about 2 GB per instance, before the application's own.
+
 ## A read-only database role
+
+Each database driver reads as a user or role that can only read what `proctor.yaml` declares, never as the application, and refuses one that can do more before the first scenario (DB-04, MONGO-05). The kit makes that user for PostgreSQL, MySQL and MariaDB, MongoDB and Cassandra. Each function makes it again on every call, with a new random password, so a user an earlier run left converges; checks it as the driver will, so a server that grants too much shows in `up`, not as a run that won't start; and prints only the password, 48 hexadecimal characters, which a DSN or URI can hold as it is. Put the password in `PROCTOR_ENV_FILE` with `proctor_env`, never in the binding; the functions show the database's messages without it.
+
+- A user belongs to the whole server, so instances that share one server need one each, such as `proctor_reader_$PROCTOR_INSTANCE`; one name for all would have each instance change the others' password.
+- A grant names a table, so make the user after the application has made its tables, such as after its migrations ran or it answered: a table that doesn't exist yet fails.
+- Each function runs the database's own client, `psql`, `mysql` or `mariadb`, `mongosh` or `cqlsh`, on `PATH`, or the command in a variable, which the kit splits at spaces, such as one that runs the client in the database's container with `proctor_compose exec -T`.
+- `validate --binding` doesn't log in, so only the function and `run` show that the user proves.
+
+### PostgreSQL
 
 The [postgres driver](../reference/drivers.md#postgresql-checks) reads with a role that can only read the tables `proctor.yaml` declares, and refuses one that can do more (DB-04). `proctor_pg_reader DSN ROLE TABLE...` makes that role:
 
@@ -218,10 +300,91 @@ proctor_env APP_DB_READER_DSN "postgres://proctor_reader_$PROCTOR_INSTANCE:$read
   proctor kit: PostgreSQL 14 and older let every role CREATE in public; revoke it with REVOKE CREATE ON SCHEMA public FROM PUBLIC
   ```
 
-- It prints only the password, 48 hexadecimal characters, which a DSN can hold as it is: put it in `PROCTOR_ENV_FILE` with `proctor_env`, never in the binding. psql's messages are shown without it.
-- `ROLE` and each `TABLE` are lower-case, unquoted names, a `TABLE` as `table` or `schema.table`, as the policy's `objects` are; an object that isn't a table or view fails. A role belongs to the whole server, so instances that share one server need a role each, such as `proctor_reader_$PROCTOR_INSTANCE`; one name for all would have each instance change the others' password.
+- `ROLE` and each `TABLE` are lower-case, unquoted names, a `TABLE` as `table` or `schema.table`, as the policy's `objects` are; an object that isn't a table or view fails.
 - The role logs in with a password, so `pg_hba.conf` must let it: the `postgres` image's default line, `host all all all scram-sha-256`, does. A server with a stricter file needs a line for it above any that rejects it, such as `hostssl app proctor_reader_1 0.0.0.0/0 scram-sha-256` (`host` without TLS), and `SELECT pg_reload_conf()`.
 - It needs `psql` on `PATH`, or `proctor_psql` set to a command that runs one, such as `proctor_psql="docker compose --project-name $PROCTOR_INSTANCE_NAME exec -T db psql"`, which the kit splits at spaces; the DSN is then the one the database's container reaches. `psql` gets the DSN as an argument, so other users of the machine can see it in the process list while it runs.
+
+### MySQL and MariaDB
+
+The [mysql driver](../reference/drivers.md#mysql-checks) reads with a user that holds `SELECT` on the declared tables and nothing else (DB-04). `proctor_mysql_reader ADMIN USER TABLE...` makes that user, on MySQL or MariaDB:
+
+```sh
+proctor_mysql="proctor_compose exec -T -e MYSQL_PWD db mysql"
+reader_pw=$(proctor_mysql_reader "root:$root_pw" "proctor_reader_$PROCTOR_INSTANCE" app.users app.orders)
+proctor_env APP_DB_READER_DSN "proctor_reader_$PROCTOR_INSTANCE:$reader_pw@tcp(127.0.0.1:$db_port)/app"
+```
+
+- `ADMIN` is `USER:PASSWORD` of an account that can create users and grant on the tables, such as `root`. The function runs the client as that user with the password in `MYSQL_PWD`, never in an argument, and the SQL on standard input. `proctor_mysql` (default `mysql`) is the command that runs the client: one in a container needs the variable passed in, with `-e MYSQL_PWD` as above, and the `mariadb` image's client is `mariadb`. An empty password, as in `root:`, leaves `MYSQL_PWD` alone, for an account that logs in through the server's socket.
+- It drops `'USER'@'%'` when it exists and creates it, so whatever an earlier run granted it is gone, with the new password and `SELECT` on each `TABLE`, written `table`, in the client's database, or `database.table`, as the policy's `objects` are. The host is `'%'` because the driver connects from outside the database's container, through the Docker network's gateway, never as `localhost`.
+- Then it checks what DB-04 will: each table exists and is a table or view; `SHOW GRANTS` gives the user nothing more; no anonymous account exists that a login could be taken for; on MySQL, `mandatory_roles` is empty; and on MariaDB 10.11 and later, `PUBLIC`, whose grants every account holds, holds nothing (`SHOW GRANTS FOR PUBLIC`):
+
+  ```text
+  proctor kit: the user proctor_reader_1 can do more than read the tables it lists, so the mysql driver would refuse it (DB-04):
+    PUBLIC, and so every account, holds INSERT ON `app`.`users`
+  ```
+
+- `USER` is lower-case letters, digits and `_`, at most 32 characters, and each name in a `TABLE` letters, digits, `_` and `$`.
+
+### MongoDB
+
+The [mongodb driver](../reference/drivers.md#mongodb-checks) reads with a user that can only `find` in the declared collections (MONGO-05). `proctor_mongo_reader ADMIN USER DATABASE COLLECTION...` makes that user:
+
+```sh
+proctor_mongosh="proctor_compose exec -T mongo mongosh"
+reader_pw=$(proctor_mongo_reader "root:$root_pw" "proctor_reader_$PROCTOR_INSTANCE" shop orders users)
+proctor_env APP_MONGO_READER_URI "mongodb://proctor_reader_$PROCTOR_INSTANCE:$reader_pw@127.0.0.1:$mongo_port/shop?authSource=shop"
+```
+
+- `ADMIN` is `USER:PASSWORD` of a user of the `admin` database that can manage users and roles, such as the root user the `mongo` image makes from `MONGO_INITDB_ROOT_USERNAME` and `MONGO_INITDB_ROOT_PASSWORD`. `proctor_mongosh` (default `mongosh`) is the command that runs mongosh, connected to the server without credentials: the function gives it both passwords on standard input, never in an argument, and its script logs in with them, so a mongosh in a container needs nothing passed in.
+- It makes, or resets, a role named `USER` in `DATABASE` with only `find` on each `COLLECTION`, and the user `USER` in `DATABASE` with that role alone, so the URI's `authSource` is `DATABASE`. Then it checks what MONGO-05 will: every privilege the user holds, through every role, is `find`, `collStats` or `listIndexes` on a listed collection or `listCollections` or `dbStats` on the database, and the server enforces access control.
+
+The `mongo` image's first start runs a temporary server, listening on `127.0.0.1` inside the container, to make the root user, then restarts it with access control. A health check that pings `127.0.0.1` passes against the temporary server, before the root user exists, so `proctor_compose_up` returns while logging in still fails. Ping the container's own address, where only the final server listens:
+
+```yaml
+healthcheck:
+  test: ["CMD-SHELL", "mongosh --quiet --host \"$$(hostname -i)\" --eval 'db.adminCommand(\"ping\").ok' | grep -qx 1"]
+  interval: 1s
+  retries: 120
+```
+
+### Cassandra
+
+The [cassandra driver](../reference/drivers.md#the-cassandra-binding-and-role) reads with a role that is no superuser and can only read the declared tables, and refuses a cluster that lets clients in without a password or keeps no permissions (DB-04): the `cassandra` image does both until told otherwise. Turn on `PasswordAuthenticator` and `CassandraAuthorizer` in the service's command, size its memory ([Memory for JVM servers](#memory-for-jvm-servers)), and check its health by logging in:
+
+```yaml
+services:
+  cassandra:
+    image: cassandra:5.0
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        sed -i -e 's/^authenticator:.*/authenticator: PasswordAuthenticator/'
+        -e 's/^authorizer:.*/authorizer: CassandraAuthorizer/' /etc/cassandra/cassandra.yaml &&
+        exec docker-entrypoint.sh cassandra -f
+    environment:
+      MAX_HEAP_SIZE: 512M
+      HEAP_NEWSIZE: 128M
+      CASSANDRA_NUM_TOKENS: "1"
+    mem_limit: 1400m
+    ports: ["127.0.0.1:${CASSANDRA_PORT:?}:9042"]
+    healthcheck:
+      test: ["CMD-SHELL", "printf 'cassandra\\nSELECT release_version FROM system.local;\\n' | cqlsh -u cassandra >/dev/null 2>&1"]
+      interval: 2s
+      timeout: 15s
+      retries: 90
+```
+
+The node makes its built-in superuser, `cassandra` with the password `cassandra`, some seconds after it accepts connections, so a check that logs in as it passes only once logging in works; cqlsh reads the password from standard input, where it asks for it. Keep such a node on `127.0.0.1`. The application must now log in too, as a role of its own, such as through gocql's `PasswordAuthenticator`; an application written for a cluster without authentication needs that added.
+
+```sh
+proctor_cqlsh="proctor_compose exec -T cassandra cqlsh"
+reader_pw=$(proctor_cassandra_reader cassandra:cassandra "proctor_reader_$PROCTOR_INSTANCE" shop.users shop.orders_by_user)
+proctor_env APP_CASSANDRA_PASSWORD "$reader_pw"
+```
+
+- `ADMIN` is `USER:PASSWORD` of a role that can create roles and grant on the tables, such as the superuser. `proctor_cqlsh` (default `cqlsh`) is the command that runs cqlsh; the function adds `-u USER` and gives the password on standard input, never in an argument.
+- It drops `ROLE` when it exists and creates it, with `LOGIN`, not a superuser, with the new password and `SELECT` on each `KEYSPACE.TABLE`, lower-case and unquoted. Making the role afresh, rather than changing its password, also keeps clear of Cassandra 5, which can refuse a second password change for a role within 5 seconds.
+- Cassandra caches roles and credentials, for 2 s by default, so the function then logs in as the role, trying again for up to `proctor_cassandra_wait` seconds (15), and checks what DB-04 will from `LIST ALL PERMISSIONS` and `LIST ROLES`: no superuser, and no permission but `DESCRIBE` and `SELECT` on a listed table. The binding names the role in `username` and its password in `password_env` ([The cassandra binding and role](../reference/drivers.md#the-cassandra-binding-and-role)).
 
 ## Watching a subprocess
 
@@ -275,22 +438,27 @@ The spy changes what runs in the container, so use it only in local runs, never 
 
 ## What the kit needs
 
-A POSIX `sh` (dash, bash, BusyBox ash and macOS's `sh` work), `awk`, `sed`, `od`, `mktemp`, `tr` and `date +%s`; `setsid` or `perl` for `proctor_start`; `ps` where there is no `/proc`; `curl` for waiting on HTTP and for the AWS functions; `bash`, `nc` or `python3` for TCP; `psql` for `proctor_pg_reader`; and Docker with Compose v2 for the recipes and `proctor_compose_run_logged`, Compose 2.20 or later for its `--progress quiet`.
+A POSIX `sh` (dash, bash, BusyBox ash and macOS's `sh` work), `awk`, `sed`, `od`, `mktemp`, `tr`, `wc`, `grep` and `date +%s`; `setsid` or `perl` for `proctor_start`; `ps` where there is no `/proc`; `curl` for waiting on HTTP and for the AWS functions; `bash`, `nc` or `python3` for TCP; the database's client for each reader function, `psql`, `mysql` or `mariadb`, `mongosh` or `cqlsh`, on the host or in a container; and Docker with Compose v2 for the recipes, `proctor_compose_logs` and `proctor_compose_run_logged`, Compose 2.20 or later for its `--progress quiet`.
 
 ## Functions and variables
 
 | Name | What it does |
 |---|---|
 | `proctor_start NAME PROGRAM [ARGS...]`, `proctor_stop NAME`, `proctor_stop_all` | [Processes](#processes) |
-| `proctor_wait_tcp`, `proctor_wait_http` | [Waiting until it answers](#waiting-until-it-answers) |
+| `proctor_wait_tcp`, `proctor_wait_http`, `proctor_wait_log` | [Waiting until it answers](#waiting-until-it-answers) |
 | `proctor_env NAME VALUE`, `proctor_yaml VALUE`, `proctor_write FILE`, `proctor_random [BYTES]` | [Credentials and the binding](#credentials-and-the-binding) |
 | `proctor_port OFFSET`, `proctor_instance_dir [PATH]` | [Ports and folders](#ports-and-folders) |
 | `proctor_compose_up FILE...`, `proctor_compose ARGS...` | [Compose](#compose) |
+| `proctor_compose_logs SERVICE [NAME]` | [Services in Compose](#services-in-compose) |
 | `proctor_fake_subnet [INDEX]`, `proctor_extra_hosts ADDRESS HOST...` | [Addresses for guarded clients](#addresses-for-guarded-clients) |
 | `proctor_compose_run_logged SERVICE [ARGS...]` | [One-shot jobs](#one-shot-jobs) |
 | `proctor_aws_up`, `proctor_aws_use`, `proctor_aws_check`, `proctor_aws_call` | [A local AWS emulator](#a-local-aws-emulator) |
 | `proctor_redis_up` | [Redis with Sentinel](#redis-with-sentinel) |
-| `proctor_pg_reader DSN ROLE TABLE...` | [A read-only database role](#a-read-only-database-role) |
+| `proctor_kafka_up PORT [TOPIC[:PARTITIONS]...]` | [Kafka](#kafka) |
+| `proctor_pg_reader DSN ROLE TABLE...` | [PostgreSQL](#postgresql) |
+| `proctor_mysql_reader ADMIN USER TABLE...` | [MySQL and MariaDB](#mysql-and-mariadb) |
+| `proctor_mongo_reader ADMIN USER DATABASE COLLECTION...` | [MongoDB](#mongodb) |
+| `proctor_cassandra_reader ADMIN ROLE KEYSPACE.TABLE...` | [Cassandra](#cassandra) |
 | `proctor_say MESSAGE`, `proctor_fail MESSAGE` | print `proctor kit: MESSAGE` on stderr; `proctor_fail` then exits 1 |
 | `proctor_kit_version` | prints the version of the build the kit came from |
 | `proctor_port_base`, `proctor_port_stride` | 20000 and 100: where instance 1's ports start, and how many each instance has |
@@ -301,3 +469,6 @@ A POSIX `sh` (dash, bash, BusyBox ash and macOS's `sh` work), `awk`, `sed`, `od`
 | `proctor_fake_prefix`, `proctor_fake_offset` | `192.88.99` and 0: the `/24` `proctor_fake_subnet` cuts, and the slice instance 1 takes |
 | `proctor_app_log`, `proctor_log_level` | the binding's `app_logs.file`, and the level of a plain stderr line (`INFO`), for `proctor_compose_run_logged` |
 | `proctor_psql` | the command `proctor_pg_reader` runs psql with (`psql`) |
+| `proctor_mysql` | the command `proctor_mysql_reader` runs the MySQL or MariaDB client with (`mysql`) |
+| `proctor_mongosh` | the command `proctor_mongo_reader` runs mongosh with (`mongosh`) |
+| `proctor_cqlsh`, `proctor_cassandra_wait` | the command `proctor_cassandra_reader` runs cqlsh with (`cqlsh`), and how many seconds it tries to log in as the new role (15) |

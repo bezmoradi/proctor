@@ -18,7 +18,7 @@ Each driver is declared under `drivers` in `proctor.yaml` with `official: <name>
 | A Linux desktop program | `desktop` ([Desktop checks](../../../../docs/reference/drivers.md#desktop-checks)) | Runs in the driver's own container image |
 | OpenTelemetry traces or logs | `otel` ([Telemetry](../../../../docs/reference/drivers.md#telemetry)) | Reads what the application exported to `proctor-sim-otel` |
 
-When a step on the application can't read back what it changed, read it where it landed, with one of the drivers below, and declare a `relations` entry from the act's target to the read's ([State checks across drivers](../../../../docs/reference/specifications.md#state-checks-across-drivers)). Declare one only when the application's code shows that the act changes what the read reads.
+When a step on the application can't read back what it changed, read it where it landed, with one of the drivers below, and declare a `relations` entry from the act's target to the read's ([State checks across drivers](../../../../docs/reference/specifications.md#state-checks-across-drivers)). Declare one only when the application's code shows that the act changes what the read reads. Reads of cassandra, mysql, postgres and sqlite report `<connection>/<table>` targets, so a relation's `shows` can name one table, such as `{ driver: db, target: app/users }`; naming the connection covers all its tables.
 
 ## Reading what the application stored
 
@@ -27,16 +27,18 @@ Database drivers read only. Each connects as a verification role or user that ca
 | Store | Driver | The reader it needs |
 |---|---|---|
 | PostgreSQL | `postgres` ([PostgreSQL checks](../../../../docs/reference/drivers.md#postgresql-checks)) | A role that can only read the declared objects; the kit's `proctor_pg_reader` makes one ([A read-only database role](../../../../docs/guides/environments.md#a-read-only-database-role)) |
-| MySQL or MariaDB | `mysql` ([MySQL checks](../../../../docs/reference/drivers.md#mysql-checks)) | A user with `SELECT` on the declared tables only |
-| SQLite | `sqlite` ([SQLite checks](../../../../docs/reference/drivers.md#sqlite-checks)) | Opens the file read-only (`read_only: proven`) |
-| MongoDB | `mongodb` ([MongoDB checks](../../../../docs/reference/drivers.md#mongodb-checks)) | A user that can only read the declared collections |
-| Apache Cassandra | `cassandra` ([Cassandra checks](../../../../docs/reference/drivers.md#cassandra-checks)) | A role that is no superuser and can only read the declared tables, on a cluster that authenticates clients |
+| MySQL or MariaDB | `mysql` ([MySQL checks](../../../../docs/reference/drivers.md#mysql-checks)) | A user with `SELECT` on the declared tables only; the kit's `proctor_mysql_reader` makes one ([MySQL and MariaDB](../../../../docs/guides/environments.md#mysql-and-mariadb)) |
+| SQLite | `sqlite` ([SQLite checks](../../../../docs/reference/drivers.md#sqlite-checks)) | Opens the file read-only (`read_only: proven`); the file must be outside the repository |
+| MongoDB | `mongodb` ([MongoDB checks](../../../../docs/reference/drivers.md#mongodb-checks)) | A user that can only read the declared collections; the kit's `proctor_mongo_reader` makes one ([MongoDB](../../../../docs/guides/environments.md#mongodb)) |
+| Apache Cassandra | `cassandra` ([Cassandra checks](../../../../docs/reference/drivers.md#cassandra-checks)) | A role that is no superuser and can only read the declared tables, on a cluster that authenticates clients; the kit's `proctor_cassandra_reader` makes one ([Cassandra](../../../../docs/guides/environments.md#cassandra)) |
 | DynamoDB | `dynamodb` ([DynamoDB and SQS checks](../../../../docs/reference/drivers.md#dynamodb-and-sqs-checks)) | A local emulator only; the kit's `proctor_aws_up` starts one ([A local AWS emulator](../../../../docs/guides/environments.md#a-local-aws-emulator)) |
 | Redis | `redis` ([Redis checks](../../../../docs/reference/drivers.md#redis-checks)) | A user that can't write |
 | Files the application writes | `fs` ([File checks](../../../../docs/reference/drivers.md#file-checks)) | Reads below the roots its policy names |
 | Containers, networks, volumes | `docker` ([Docker checks](../../../../docs/reference/drivers.md#docker-checks)) | Sees only objects with the labels its policy lists |
 
-Each query names only objects its policy declares, and a connection's `timeout` bounds its steps (TIME-13).
+Each postgres, mysql and sqlite query must be one read-only statement (validation refuses anything else: DB-09, SQLITE-03), and a cassandra query one `SELECT` from a declared table (CASSANDRA-01/02); what a query may read is enforced by sqlite's authorizer at run time and, for postgres and mysql, by the verification role's grants, which Proctor proves before the run (DB-04), so an undeclared table is a run-time `query_error`, not a validation error. A connection's `timeout` bounds its steps (TIME-13).
+
+A saved value, like `${run.id}`, is text, while an integer column reads as a number, so `equal` between them fails: cast in the query, such as `SELECT CAST(id AS CHAR) AS id` on MySQL or `id::text` on PostgreSQL, to compare with an id the API returned as text.
 
 ## Workers and messages
 
@@ -51,7 +53,12 @@ To check a worker, send it the message it consumes, then read what it publishes 
 
 A worker that writes to a database instead is checked through that database's driver and a relation.
 
-When the worker requires a UUID, such as an event id, send `${uuid.<label>}` and expect the same label in later steps; each run makes a new one, so a worker that skips ids it has seen still stores the event ([UUIDs the application requires](../../../../docs/guides/specifications.md#uuids-the-application-requires)).
+What a worker needs ([Workers](../../../../docs/guides/environments.md#workers)):
+
+- **Its event ids.** A consumer that requires a UUID as the event's id gets one from `${uuid.<label>}`, a new UUID for each scenario and label, which counts as unique to the run for FIX-05; `${run.id}` isn't a UUID.
+- **Ready before the first scenario.** A broker driver's ready check covers the broker and its topics or queues, not the application's consumer: `up` waits for the worker's own line saying it consumes, such as after its group joined, with `proctor_wait_log`.
+- **Proof it handled a message it should ignore.** An absence check, such as `never` or a count of 0 rows, passes before the worker has even read the message. Wait until it has: send a valid marker message after it, on the same key or queue, and wait for the marker's effect before the absence check; or, where the driver can read the consumer group's progress, wait for that.
+- **RabbitMQ's default exchange.** A worker that consumes a queue the application publishes to by name is started with `rabbitmq.publish` to `exchange: ""` with the queue as `routing_key` and in `publish_queues`, and a relation from `queue/<queue>` to where the worker writes; what it consumes is seen through the firehose ([The default exchange and the firehose](../../../../docs/reference/drivers.md#the-default-exchange-and-the-firehose)).
 
 ## Upstream services the application calls
 

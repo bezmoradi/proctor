@@ -49,23 +49,27 @@ The binding says where the application runs and names the environment variables 
 
 ### The environment loop
 
-`proctor run` alone runs `environment`'s `prepare`, `up` and `down` scripts ([Parallel instances](../../../docs/guides/parallel-instances.md#start-the-environment-from-proctor)). While you build them, run `up` yourself, so a failing scenario leaves the environment up to inspect ([Get the kit](../../../docs/guides/environments.md#get-the-kit)):
+`proctor run` alone runs `environment`'s `prepare`, `up` and `down` scripts, each as a program, so start each with `#!/bin/sh`, `chmod +x` it and commit the mode (ENV-01) ([Parallel instances](../../../docs/guides/parallel-instances.md#start-the-environment-from-proctor)). While you build them, run them yourself, in Proctor's order and with its variables, so a failing scenario leaves the environment up to inspect ([Run the scripts yourself](../../../docs/guides/environments.md#run-the-scripts-yourself)):
 
 ```sh
-export PROCTOR_KIT_DIR="$(proctor kit "$HOME/.cache/proctor-kit")"
+cache="$HOME/.cache/myapp-proctor"
+export PROCTOR_KIT_DIR="$(proctor kit "$cache/kit")"
+export PROCTOR_INSTANCES=1 PROCTOR_SHARED_DIR="$cache/shared"
+mkdir -p "$PROCTOR_SHARED_DIR" && chmod 700 "$PROCTOR_SHARED_DIR"
+proctor/env/prepare.sh
 export PROCTOR_INSTANCE=1 PROCTOR_INSTANCE_NAME=myapp-1
 export PROCTOR_INSTANCE_DIR="$(mktemp -d)" PROCTOR_ENV_FILE="$(mktemp)"
-sh proctor/env/up.sh
+proctor/env/up.sh
 proctor run --binding "$PROCTOR_INSTANCE_DIR/binding.yaml" --env-file "$PROCTOR_ENV_FILE"
 # edit, proctor validate, run again, as often as needed
-sh proctor/env/down.sh
+proctor/env/down.sh
 ```
 
-Run `down` when you stop, after a failure too, and finish with a plain `proctor run`, which starts and stops everything itself.
+`myapp` is the environment's `name`. This is instance 1, with instance 1's ports and Compose project names, so run `down` when you stop, after a failure too, before a plain `proctor run`, and finish with a plain `proctor run`, which starts and stops everything itself. When another project on the machine uses ports from 20000, set `proctor_port_base` (and `proctor_port_stride`) in `up`.
 
 ### Requirements
 
-`requires` in `proctor.yaml` names the Proctor version and every feature the suite uses. Don't write the feature list by hand: when it leaves out a used feature, `proctor validate` exits 3 (INT-22), names each use, then prints the whole `requires` block the suite needs, sorted, ready to replace the one in `proctor.yaml` ([Requirements](../../../docs/guides/install.md#requirements)). Paste it, and validate again.
+`requires` in `proctor.yaml` names the Proctor version and every feature the suite uses. Don't write the feature list by hand: `proctor validate` names each used feature the list leaves out (INT-22) and prints the whole `requires` block the suite needs, sorted, ready to replace the one in `proctor.yaml` ([Requirements](../../../docs/guides/install.md#requirements)). Paste it, and validate again. Then check it against what only your environment scripts use, such as the kit's functions (`environment.kit_*` in [Features](../../../docs/reference/features.md)), which validation may not see in a shell script.
 
 ## Writing specifications that pass integrity
 
@@ -82,13 +86,15 @@ Read [Writing specifications](../../../docs/guides/specifications.md) and the [S
 - A step timeout can't be longer than `time_limits.max_call` (60 s by default) or than its driver's limit for the call, such as a cli command's or a database connection's `timeout` (TIME-13). Give a long act, such as a job that runs for minutes, a command `timeout`, and raise `max_call` in `proctor.yaml` only as far as the job needs.
 - A waiver needs a true written reason and shows in every diff; add one only when the rule can't apply, never to silence a finding.
 
+Two traps that show only as a parse error or a mismatch: quote a path key that holds `[` inside a `{ }` mapping, as in `equal: { $.row_count: 1, "$.rows[0].name": Ada }`; and a saved value is text, so compare it with a numeric column by casting in the query, such as `SELECT CAST(id AS CHAR) AS id` ([Drivers for each technology](references/drivers.md#reading-what-the-application-stored)).
+
 ### cli checks
 
 Every cli command declares its `kind`: `observe` for a check that only reads, `act` with `targets` for one that runs the application or changes state, such as a one-shot job. An `observe` program, and every repository file its arguments name, must be under `proctor/` (or a `protected_paths` folder) or outside the repository, so a pull request can't change what the check reports (CLI-04). Keep check scripts under `proctor/`, such as `proctor/checks/`, and declare them `observe` unless they change something ([CLI checks](../../../docs/reference/drivers.md#cli-checks)).
 
 ## Running and reading results
 
-- `proctor validate` checks everything without contacting the application; run it after every edit. With `--binding FILE --env-file F` it also checks the binding and what depends on the machine.
+- `proctor validate` checks everything without contacting the application; run it after every edit. With `--binding FILE --env-file F` it also checks the binding and what depends on the machine, but it logs in nowhere: only `run` shows that a database user proves read-only or that a password is right.
 - `proctor run --binding FILE` runs against an application you started; `proctor run` alone uses `environment`. `--only ID` and `--rerun-failed REPORT` run a selection, `--report FILE` keeps the JSON report ([Commands](../../../docs/reference/cli.md)).
 - The `RESULT:` line ends with the exit code: 0 passed, 1 a scenario failed, 2 an infrastructure error, 3 invalid input, 4 an integrity violation. FAIL means the application didn't do what the specification says; ERROR means the check couldn't be completed; NOT_RUN means nothing was sent, with a reason ([Reports and exit codes](../../../docs/reference/reports.md)).
 - `proctor report failed --report FILE` lists what didn't pass, and `proctor report show ID --report FILE` shows one scenario's steps with expected and actual values. When an environment script fails, the terminal shows its log's path and last lines.

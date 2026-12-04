@@ -16,7 +16,8 @@ func newKitCmd(stdout, stderr io.Writer) *cobra.Command {
 		Short: "Write this build's environment kit, the shell library and emulator recipes, into DIR",
 		Long: `Writes the environment kit of this build of Proctor into DIR, making the folder (mode 0700)
 when it doesn't exist and replacing the kit's files in it: proctor-env.sh, the POSIX sh library
-that environment scripts source, and the Compose recipes aws.compose.yaml and redis.compose.yaml.
+that environment scripts source, and the Compose recipes aws.compose.yaml, kafka.compose.yaml
+and redis.compose.yaml.
 It prints DIR as an absolute path, for PROCTOR_KIT_DIR.
 
 proctor run and proctor mutate write the same kit themselves and give its folder to prepare, up
