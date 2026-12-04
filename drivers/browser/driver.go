@@ -560,13 +560,8 @@ func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 	if err != nil {
 		return protocol.ReadyResult{Detail: err.Error(), Lasting: lasting(err)}, nil
 	}
-	if d.engine.needsProbe() {
-		t, err := d.openTab(ctx, credential{})
-		if err != nil {
-			return protocol.ReadyResult{Detail: fmt.Sprintf("%s, but it couldn't open a page yet: %v", detail, err), Lasting: lasting(err)}, nil
-		}
-		d.discard(t)
-		d.engine.markProbed()
+	if err := d.engine.probe(ctx, d.openProbe); err != nil {
+		return protocol.ReadyResult{Detail: fmt.Sprintf("%s, but it couldn't open a page yet: %v", detail, err), Lasting: lasting(err)}, nil
 	}
 	if d.readyPath == "" {
 		return protocol.ReadyResult{Ready: true, Detail: detail + "; no ready_path is set, so there is nothing else to wait for"}, nil
@@ -599,6 +594,9 @@ func (d *Driver) Close(ctx context.Context, p protocol.CloseParams) error {
 
 func (d *Driver) Shutdown() {
 	by := time.Now().Add(shutdownWithin)
+	if d.engine != nil {
+		d.engine.stopProbe()
+	}
 	d.mu.Lock()
 	all := make([]*tab, 0, len(d.tabs))
 	for id, t := range d.tabs {
@@ -620,6 +618,15 @@ func (d *Driver) Shutdown() {
 	if d.engine != nil {
 		d.engine.stop(by)
 	}
+}
+
+func (d *Driver) openProbe(ctx context.Context) error {
+	t, err := d.openTab(ctx, credential{})
+	if err != nil {
+		return err
+	}
+	d.discard(t)
+	return nil
 }
 
 func (d *Driver) discard(t *tab) {

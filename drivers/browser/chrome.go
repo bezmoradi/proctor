@@ -41,6 +41,8 @@ type engine struct {
 	detail   string
 	stopped  bool
 	probed   bool
+	probing  *probe
+	probeErr error
 	gate     *gate
 	profile  *profile
 	openers  map[target.ID]*tab
@@ -156,20 +158,65 @@ func (e *engine) start(done chan struct{}) {
 	e.mu.Lock()
 	e.ctx, e.cancel, e.alloc, e.detail = bctx, bcancel, allocCancel, detail
 	e.openers = map[target.ID]*tab{}
-	e.probed = false
+	e.probed, e.probing, e.probeErr = false, nil, nil
 	e.mu.Unlock()
 }
 
-func (e *engine) needsProbe() bool {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return !e.probed
+type probe struct {
+	done   chan struct{}
+	began  time.Time
+	cancel context.CancelFunc
+	err    error
 }
 
-func (e *engine) markProbed() {
+func (e *engine) probe(ctx context.Context, open func(context.Context) error) error {
 	e.mu.Lock()
-	e.probed = true
+	if e.probed {
+		e.mu.Unlock()
+		return nil
+	}
+	p := e.probing
+	if p == nil {
+		pctx, cancel := context.WithCancel(e.life)
+		p = &probe{done: make(chan struct{}), began: time.Now(), cancel: cancel}
+		e.probing = p
+		e.d.closing.Go(func() { e.runProbe(pctx, p, open) })
+	}
+	before := e.probeErr
 	e.mu.Unlock()
+	select {
+	case <-p.done:
+		return p.err
+	case <-ctx.Done():
+		msg := fmt.Sprintf("still opening one after %s", time.Since(p.began).Round(100*time.Millisecond))
+		if before != nil {
+			msg += fmt.Sprintf("; the try before failed: %v", before)
+		}
+		return errors.New(msg)
+	}
+}
+
+func (e *engine) runProbe(ctx context.Context, p *probe, open func(context.Context) error) {
+	err := open(ctx)
+	p.cancel()
+	e.mu.Lock()
+	if e.probing == p {
+		e.probing = nil
+		e.probed = err == nil
+		e.probeErr = err
+	}
+	e.mu.Unlock()
+	p.err = err
+	close(p.done)
+}
+
+func (e *engine) stopProbe() {
+	e.mu.Lock()
+	p := e.probing
+	e.mu.Unlock()
+	if p != nil {
+		p.cancel()
+	}
 }
 
 func (e *engine) gateOutcome(target string) string {
