@@ -349,6 +349,7 @@ func (r *Report) checkDriverTree(c *model.Config, cs *CommitSource) {
 
 func DriverTreeProblems(tree map[string]gitrepo.Entry, folder, where string) []string {
 	var out []string
+	var gitFiles []string
 	for _, p := range sortedKeys(tree) {
 		e := tree[p]
 		if !strings.HasPrefix(p+"/", folder+"/") {
@@ -357,9 +358,12 @@ func DriverTreeProblems(tree map[string]gitrepo.Entry, folder, where string) []s
 		if !e.Regular() {
 			out = append(out, fmt.Sprintf("%s has %s at %s (Git mode %s); a repository driver's folder holds only regular files and folders, since its files are what runs", where, kindOf(e), p, e.Mode))
 		}
-		if msg := gitFileProblem(p); msg != "" {
-			out = append(out, where+" has "+msg)
+		if gitFileProblem(p) != "" {
+			gitFiles = append(gitFiles, p)
 		}
+	}
+	if msg := gitFilesProblem(folder, gitFiles, where); msg != "" {
+		out = append(out, msg)
 	}
 	return out
 }
@@ -373,24 +377,25 @@ func (r *Report) CheckDriverFolders(repoDir string) {
 			continue
 		}
 		folder := model.DriverFolder(r.ProtectedRoot, name)
-		if msg := folderProblem(filepath.Join(repoDir, filepath.FromSlash(folder)), folder); msg != "" {
+		for _, msg := range folderProblems(filepath.Join(repoDir, filepath.FromSlash(folder)), folder) {
 			r.add(Violation, "INT-21", folder, "driver %q: %s", name, msg)
 		}
 	}
 }
 
-func folderProblem(abs, rel string) string {
+func folderProblems(abs, rel string) []string {
 	fi, err := os.Lstat(abs)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return ""
+		return nil
 	case err != nil:
-		return fmt.Sprintf("cannot read %s: %v", rel, err)
+		return []string{fmt.Sprintf("cannot read %s: %v", rel, err)}
 	case !fi.IsDir():
-		return fmt.Sprintf("%s isn't a folder; a repository driver's folder holds only regular files and folders", rel)
+		return []string{fmt.Sprintf("%s isn't a folder; a repository driver's folder holds only regular files and folders", rel)}
 	}
 	var total int64
-	var problem string
+	var problems, gitFiles []string
+	var tooLarge string
 	err = filepath.WalkDir(abs, func(p string, e fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -401,16 +406,16 @@ func folderProblem(abs, rel string) string {
 		}
 		switch {
 		case e.Type()&fs.ModeSymlink != 0:
-			problem = fmt.Sprintf("%s is a symbolic link; a repository driver's folder holds only regular files and folders, since its files are what runs", sub)
-			return fs.SkipAll
+			problems = append(problems, fmt.Sprintf("%s is a symbolic link; a repository driver's folder holds only regular files and folders, since its files are what runs", sub))
+			return nil
 		case e.IsDir():
 			return nil
 		case gitFileProblem(sub) != "":
-			problem = gitFileProblem(sub)
-			return fs.SkipAll
+			gitFiles = append(gitFiles, sub)
+			return nil
 		case !e.Type().IsRegular():
-			problem = fmt.Sprintf("%s isn't a regular file; a repository driver's folder holds only regular files and folders", sub)
-			return fs.SkipAll
+			problems = append(problems, fmt.Sprintf("%s isn't a regular file; a repository driver's folder holds only regular files and folders", sub))
+			return nil
 		}
 		info, err := e.Info()
 		if err != nil {
@@ -418,15 +423,70 @@ func folderProblem(abs, rel string) string {
 		}
 		total += info.Size()
 		if total > MaxDriverFolder {
-			problem = fmt.Sprintf("%s holds more than 256 MiB, the most Proctor runs from a driver's folder", rel)
+			tooLarge = fmt.Sprintf("%s holds more than 256 MiB, the most Proctor runs from a driver's folder", rel)
 			return fs.SkipAll
 		}
 		return nil
 	})
 	if err != nil {
-		return fmt.Sprintf("cannot read %s: %v", rel, err)
+		return []string{fmt.Sprintf("cannot read %s: %v", rel, err)}
 	}
-	return problem
+	if len(problems) > rowsShown {
+		problems = append(problems[:rowsShown], fmt.Sprintf("and %d more symbolic links or files that aren't regular in %s", len(problems)-rowsShown, rel))
+	}
+	if tooLarge != "" {
+		problems = append(problems, tooLarge)
+	}
+	if msg := gitFilesProblem(rel, gitFiles, ""); msg != "" {
+		problems = append(problems, msg)
+	}
+	return problems
+}
+
+func gitFilesProblem(folder string, files []string, where string) string {
+	switch len(files) {
+	case 0:
+		return ""
+	case 1:
+		if where != "" {
+			return where + " has " + gitFileProblem(files[0])
+		}
+		return gitFileProblem(files[0])
+	}
+	holder := folder
+	if where != "" {
+		holder = where + "'s " + folder
+	}
+	var attributes, ignores bool
+	for _, f := range files {
+		switch path.Base(f) {
+		case ".gitattributes":
+			attributes = true
+		case ".gitignore":
+			ignores = true
+		}
+	}
+	var why []string
+	if attributes {
+		why = append(why, "a .gitattributes file can hide the driver's files' diffs from review (INT-14)")
+	}
+	if ignores {
+		why = append(why, "a .gitignore file can keep a file the driver needs out of Git, so the base commit's folder an authoritative run starts differs from the one local runs use")
+	}
+	msg := fmt.Sprintf("%s holds %d Git files: %s; %s. Vendoring tools copy them from third-party modules, so delete them all, from the repository's root: find %s \\( -name .gitattributes -o -name .gitignore \\) -delete", holder, len(files), someRows(files), strings.Join(why, ", and "), shellWord(folder))
+	if ignores {
+		msg += "; and ignore build output from a .gitignore outside the driver's folder"
+	}
+	return msg
+}
+
+var plainWord = regexp.MustCompile(`^[A-Za-z0-9_./-]+$`)
+
+func shellWord(s string) string {
+	if plainWord.MatchString(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 func gitFileProblem(p string) string {

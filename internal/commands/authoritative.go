@@ -1075,7 +1075,7 @@ func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config str
 		}
 	}
 	if ar.Summary != nil {
-		if text := passesWithHelpText(ar.Summary.PassesWithHelp); text != "" {
+		if text, _ := passesWithHelpText(ar.Summary.PassesWithHelp); text != "" {
 			fmt.Fprintf(w, "\n%s (information only; `summary.passes_with_help` in the report).\n", md(text))
 		}
 	}

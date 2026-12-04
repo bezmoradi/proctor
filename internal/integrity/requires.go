@@ -109,7 +109,7 @@ func listedFeatures(c *model.Config) map[string]bool {
 var capitalMutantID = regexp.MustCompile(`^[A-Z][A-Z0-9]*-[0-9]+$`)
 
 func (r *Report) checkUsedFeatures(c *model.Config) {
-	if c == nil || listedFeatures(c) == nil && c.Requires != nil {
+	if c == nil {
 		return
 	}
 	used := usedFeatures(c, r.ConfigPath, r.Specs, r.Manifest)
@@ -138,9 +138,6 @@ func (r *Report) judgeUsed(c *model.Config, used map[string]string) {
 		r.refuseUnlisted(listed, used)
 		return
 	}
-	if c.Requires != nil {
-		return
-	}
 	if r.featuresUsed == nil {
 		r.featuresUsed = map[string]bool{}
 	}
@@ -150,7 +147,7 @@ func (r *Report) judgeUsed(c *model.Config, used map[string]string) {
 }
 
 func (r *Report) MissingRequires() ([]string, bool) {
-	if r.Config == nil || r.Config.Requires != nil {
+	if r.Config == nil || r.Config.Requires != nil && r.Config.Requires.Features != nil {
 		return nil, false
 	}
 	return sortedKeys(r.featuresUsed), true
@@ -866,7 +863,7 @@ func claimKeyFeatures(ex *model.Expect) []string {
 }
 
 func (r *Report) checkFactFeatures(c *model.Config, info map[model.StepRef]model.StepInfo) {
-	if c == nil || listedFeatures(c) == nil && c.Requires != nil {
+	if c == nil {
 		return
 	}
 	u := &featureUses{c: c, used: map[string]string{}}

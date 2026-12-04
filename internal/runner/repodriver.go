@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -105,6 +106,32 @@ func ensureImage(ctx context.Context, docker, image string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+func exampleImage(name string, command []string) string {
+	program := ""
+	if len(command) > 0 {
+		program = filepath.Base(command[0])
+	}
+	tag := ""
+	switch {
+	case program == "go":
+		if v := goLine.FindStringSubmatch(runtime.Version()); v != nil {
+			tag = "golang:" + v[1]
+		} else {
+			tag = "golang:<version>"
+		}
+	case strings.HasPrefix(program, "python"):
+		tag = "python:3.13-slim"
+	case program == "node" || program == "nodejs":
+		tag = "node:24-slim"
+	}
+	if tag == "" {
+		return fmt.Sprintf("image: <image>@sha256:<digest>, of an image that holds what %s needs to run: write image: <name>:<tag> and run proctor drivers pin %s, which adds the digest", strings.Join(command, " "), name)
+	}
+	return fmt.Sprintf("such as image: %s, then run proctor drivers pin %s, which adds the digest", tag, name)
+}
+
+var goLine = regexp.MustCompile(`^go(\d+\.\d+)`)
+
 func resolveRepoHost(ctx context.Context, name string, dc model.DriverConfig, opt Options, probs *problems) *host {
 	h := &host{name: name, repo: true, command: dc.Command, image: dc.Image, declared: dc.Operations}
 	h.rel = model.DriverFolder(opt.ProtectedRoot, name)
@@ -117,7 +144,7 @@ func resolveRepoHost(ctx context.Context, name string, dc model.DriverConfig, op
 	}
 	inImage := dc.Image != "" && (opt.Authoritative || opt.InImages || dc.Command == nil)
 	if !inImage && opt.InImages {
-		probs.add(ExitInvalid, "driver %s: --drivers-in-images runs each repository driver in its image, and drivers.%s has no image; give it image: <runtime>@sha256:<digest>, such as python:3.13-slim pinned with proctor drivers pin %s", name, name, name)
+		probs.add(ExitInvalid, "driver %s: --drivers-in-images runs each repository driver in its image, and drivers.%s has no image. Either give it a pinned image, %s; or run without --drivers-in-images: then its command runs on this machine, and in an authoritative run the base commit's command runs on the CI machine, with a new HOME and TMPDIR (INT-12)", name, name, exampleImage(name, dc.Command))
 		return nil
 	}
 	folder := ""

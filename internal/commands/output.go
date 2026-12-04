@@ -125,7 +125,7 @@ func write(w io.Writer, asJSON bool, title string, r *integrity.Report, dc *driv
 }
 
 func writeRequiresFeatures(w io.Writer, r *integrity.Report) {
-	if len(r.RequiresFeatures) == 0 || r.Config == nil || r.Config.Requires == nil {
+	if len(r.RequiresFeatures) == 0 || r.Config == nil || r.Config.Requires == nil || r.Config.Requires.Features == nil {
 		return
 	}
 	fmt.Fprintf(w, "\nrequires.features must list every feature the specifications use (INT-22); replace requires in %s with:\n\nrequires:\n", safe(r.ConfigPath))
@@ -143,8 +143,15 @@ func writeRequiresNote(w io.Writer, r *integrity.Report) {
 	if !missing {
 		return
 	}
-	fmt.Fprintf(w, "\nNote: %s has no requires, so an older Proctor that lacks a feature these specifications use isn't refused before it misreads them (INT-22); add this block to it:\n\nrequires:\n", safe(r.ConfigPath))
 	v := integrity.RunningMinimum()
+	if req := r.Config.Requires; req != nil {
+		fmt.Fprintf(w, "\nNote: %s has requires without features, so an older Proctor that lacks a feature these specifications use isn't refused before it misreads them (INT-22); replace requires with this block:\n\nrequires:\n", safe(r.ConfigPath))
+		if req.Proctor != "" {
+			v = req.Proctor
+		}
+	} else {
+		fmt.Fprintf(w, "\nNote: %s has no requires, so an older Proctor that lacks a feature these specifications use isn't refused before it misreads them (INT-22); add this block to it:\n\nrequires:\n", safe(r.ConfigPath))
+	}
 	if v != "" {
 		fmt.Fprintf(w, "  proctor: %s\n", safe(strconv.Quote(v)))
 	}

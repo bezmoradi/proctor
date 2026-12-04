@@ -83,7 +83,8 @@ docker run -i --pull never --name proctor-driver-<random> --label proctor.driver
 Proctor refuses:
 
 - an entry with `official` and `command` or `image`, an empty `command`, an element of it that is empty or holds `${`, a first element that is a path outside the driver's folder, an `image` not pinned by digest, and missing `operations` (exit 3, INT-12);
-- a driver folder that holds a symbolic link, a submodule or anything but regular files and folders, a `.gitattributes` or `.gitignore` file at any depth, or more than 256 MiB: in the working tree for `validate`, `run`, `approve`, `mutate` and `drivers pin`, in a commit for `integrity`, `validate --commit` and an authoritative run, and at the base for an authoritative run (exit 4, INT-21); a missing folder for `command` on this machine exits 2;
+- with `--drivers-in-images`, a driver without `image` (exit 3, INT-12): the message suggests an image for the program `command` starts, such as `golang:1.27`, the Go line this `proctor` was built with, for `go`, `python:3.13-slim` for `python3` or `node:24-slim` for `node`, to pin with `proctor drivers pin`, or else running without the flag, so `command` runs on this machine, and in an authoritative run the base's `command` runs on the CI machine ([What runs where](#what-runs-where));
+- a driver folder that holds a symbolic link, a submodule or anything but regular files and folders, a `.gitattributes` or `.gitignore` file at any depth, or more than 256 MiB: in the working tree for `validate`, `run`, `approve`, `mutate` and `drivers pin`, in a commit for `integrity`, `validate --commit` and an authoritative run, and at the base for an authoritative run (exit 4, INT-21); a missing folder for `command` on this machine exits 2. Every such file is reported, the first ten by name; `.gitattributes` and `.gitignore` files in one finding per folder, with one `find <folder> \( -name .gitattributes -o -name .gitignore \) -delete` that deletes them all;
 - a driver that speaks another protocol version than this `proctor`'s, when it starts (exit 3, INT-24; see [Versions](../reference/driver-protocol.md#versions));
 - a driver whose `hello` doesn't list exactly the operations in `operations`, with the same kinds (exit 3, INT-21);
 - a driver that answers `no_state_change` for a step, which only official drivers may (exit 3, INT-21), so every act on a repository driver needs a state check;
@@ -91,7 +92,7 @@ Proctor refuses:
 - a driver that answers `shows` for a step that acts (exit 3, INT-21), since `shows` says what a read shows;
 - a driver that answers `timeout_ms` for a step that isn't positive or comes without `timeout_from` (exit 3, EXE-01).
 
-No repository driver starts while an INT-12 or INT-21 finding stands.
+No repository driver starts while an INT-12 or INT-21 finding stands. `validate` and `run` say so for each one, and skip the checks built on its descriptions of steps until it starts: an act whose later steps include one on it gets no EXE-07, since that step may be the act's state check.
 
 ## In authoritative mode
 

@@ -566,8 +566,13 @@ func (r *Report) checkStateChecks(p, where string, ds []described, c *model.Conf
 		}
 		checker := ""
 		var rejected []string
+		undescribed := false
 		for _, later := range ds[i+1:] {
 			if later.at.setup || later.at.cleanup {
+				continue
+			}
+			if !later.known {
+				undescribed = true
 				continue
 			}
 			counts, why, uses := stateCheckFor(d, later, c)
@@ -587,7 +592,7 @@ func (r *Report) checkStateChecks(p, where string, ds []described, c *model.Conf
 			}
 			continue
 		}
-		if checker == "" {
+		if checker == "" && !undescribed {
 			reads := ""
 			if len(d.info.Targets) > 0 {
 				reads = fmt.Sprintf(", on the same driver or one sharing its policy (policy_from), that reads %s%s, or on another driver, that reads a target a relation in proctor.yaml says this act shows (relations)", strings.Join(d.info.Targets, ", "), pathKin(d, "the read"))

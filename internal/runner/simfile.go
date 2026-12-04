@@ -1,6 +1,9 @@
 package runner
 
 import (
+	"os"
+	"path/filepath"
+
 	"proctor/internal/integrity"
 	"proctor/internal/model"
 )
@@ -57,12 +60,24 @@ func checkAuthoritativeSims(cfg *model.Config, opt Options, probs *problems) {
 			if key == "config" {
 				what = "configuration"
 			}
-			probs.add(ExitIntegrity, "proctor.yaml: drivers.%s.policy.%s is missing: an authoritative run proves that each sim serves a reviewed file, so give the %s driver policy.%s, the %s its sim serves, as a path relative to %s/, such as environments/sims/%s.yaml; without it the sim could answer from a file no one reviewed (%s)", name, key, dc.Official, key, what, opt.ProtectedRoot, name, integrity.SimFileRule)
+			probs.add(ExitIntegrity, "proctor.yaml: drivers.%s.policy.%s is missing: an authoritative run proves that each sim serves a reviewed file, so give the %s driver policy.%s, the %s its sim serves, as a path relative to %s/%s; without it the sim could answer from a file no one reviewed (%s)", name, key, dc.Official, key, what, opt.ProtectedRoot, simFileExample(opt, name), integrity.SimFileRule)
 		}
 		if model.SimTargetAllowed(cfg, name) {
 			probs.add(ExitIntegrity, "proctor.yaml: drivers.%s.policy.%s: an authoritative run checks the application itself, so no driver of the application may stand on a Proctor sim; remove it (%s)", name, model.SimTargetKey, integrity.SimTargetRule)
 		}
 	}
+}
+
+func simFileExample(opt Options, name string) string {
+	rel := "environments/sims/" + name + ".yaml"
+	if opt.RepoDir == "" || opt.ProtectedRoot == "" {
+		return ""
+	}
+	fi, err := os.Stat(filepath.Join(opt.RepoDir, filepath.FromSlash(opt.ProtectedRoot), filepath.FromSlash(rel)))
+	if err != nil || !fi.Mode().IsRegular() {
+		return ""
+	}
+	return ", such as " + rel
 }
 
 func simFileUnnamed(cfg *model.Config, name string) bool {

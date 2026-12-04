@@ -53,7 +53,7 @@ Each scenario, table case and step is PASS, FAIL, ERROR or NOT_RUN. FAIL means t
 
 ## Passes that needed help
 
-A PASS is a PASS, but some needed more than one look. The report's `summary.passes_with_help` lists each setup or verification step of a passing scenario or table case that passed only this way, with `id` (a table case as `<table>/<case>`), `step`, `reason` and `samples`, and the terminal prints one line under `RESULT` that groups the scenarios by reason (feature `report.passes_with_help`):
+A PASS is a PASS, but some needed more than one look. The report's `summary.passes_with_help` lists each setup or verification step of a passing scenario or table case that passed only this way, with `id` (a table case as `<table>/<case>`), `step`, `reason` and `samples`, and the terminal prints one line under `RESULT` that counts them and groups them by reason (feature `report.passes_with_help`). The line names the first five scenarios and counts the rest, as `and 7 more`, and then says that `summary.passes_with_help` in `run --json` or `--report FILE` lists every one:
 
 ```text
 RESULT: FAILED (exit 1, local, non-authoritative)
@@ -65,7 +65,7 @@ RESULT: FAILED (exit 1, local, non-authoritative)
 | `eventually` | An `eventually` step passed on a later sample than its first: what it waits for wasn't so when the step began |
 | `sampled` | A `consistently` or `never` step passed on samples, and a change between them, or after its window, can't be seen (TIME-05) |
 
-It is information only: the result stays PASS, because each such wait is written in the specification, where `proctor diff` lists a change to it (`time_check_changed`, `wait_longer`, `window_shorter`, `sampling_sparser`). A scenario placed on every instance is listed once. Cleanup and teardown steps, whose `eventually` and `retry` wait for the environment rather than check the application, and invariants aren't listed. A driver Proctor [started again](../guides/specifications.md#step-timeouts) isn't a reason: it starts again only before a scenario, so no passing scenario ran across a restart, and `drivers[].restarts` names each one. The field is left out when no pass needed help; the authoritative job summary has the same line.
+It is information only: the result stays PASS, because each such wait is written in the specification, where `proctor diff` lists a change to it (`time_check_changed`, `wait_longer`, `window_shorter`, `sampling_sparser`). A scenario placed on every instance is listed once. Cleanup and teardown steps, whose `eventually` and `retry` wait for the environment rather than check the application, and invariants aren't listed. A driver Proctor [started again](../guides/specifications.md#step-timeouts) isn't a reason: it starts again only before a scenario, so no passing scenario ran across a restart, and `drivers[].restarts` names each one. The field is left out when no pass needed help; the authoritative job summary has the same line, which points at the report's field.
 
 ## Reports
 
@@ -457,7 +457,7 @@ A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fie
 | `unlisted` | list of text | | the specification files under the protected folder that the manifest doesn't list |
 | `sha256` | object | | the SHA-256 of each protected input |
 | `findings` | list of objects | | each problem found, with `kind` (3 for invalid input, 4 for an integrity violation), `rule`, `path` and `message` |
-| `requires_features` | list of text | when INT-22 refuses a used feature `requires.features` leaves out, and from a `validate` that passes when `proctor.yaml` has no `requires` and the specifications use a feature | the whole list the specifications need ([Requirements](../guides/install.md#requirements)) |
+| `requires_features` | list of text | when INT-22 refuses a used feature `requires.features` leaves out, and from a `validate` that passes when `proctor.yaml` has no `requires`, or one without `features`, and the specifications use a feature | the whole list the specifications need ([Requirements](../guides/install.md#requirements)) |
 | `mutants`, `dimensions` | text | when the configuration names them | the mutants file and the dimensions file |
 
 ### The diff report

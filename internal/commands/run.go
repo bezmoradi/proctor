@@ -634,7 +634,7 @@ func withHeld(se *runner.SetupError, held []string, rep *integrity.Report) *runn
 	}
 	out := &runner.SetupError{ExitCode: rep.ExitCode()}
 	for _, name := range held {
-		out.Msgs = append(out.Msgs, fmt.Sprintf("driver %s wasn't started, because the configuration's INT-12 or INT-21 findings stand; fix them first", name))
+		out.Msgs = append(out.Msgs, fmt.Sprintf("driver %s wasn't started, because the configuration's INT-12 or INT-21 findings stand, so the checks built on its descriptions of steps were skipped, such as whether a read on it checks the state an earlier act changed (EXE-07); fix them first", name))
 	}
 	if se != nil {
 		out.ExitCode = max(out.ExitCode, se.ExitCode)
