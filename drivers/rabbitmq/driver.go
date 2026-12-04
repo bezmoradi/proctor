@@ -22,6 +22,7 @@ const (
 	OpPublish     = "publish"
 	OpSubscribe   = "subscribe"
 	OpMessages    = "messages"
+	OpQueue       = "queue"
 	TraceExchange = "amq.rabbitmq.trace"
 	DefaultName   = "amq.default"
 	MaxNames      = 64
@@ -41,6 +42,7 @@ const (
 	keyPublishX   = "publish_exchanges"
 	keyPublishQ   = "publish_queues"
 	keyBindX      = "bind_exchanges"
+	keyObserveQ   = "observe_queues"
 )
 
 var nameRE = regexp.MustCompile(`^[A-Za-z0-9_.:-]+$`)
@@ -173,12 +175,35 @@ var MessagesFactSchema = map[string]any{
 	"additionalProperties": false,
 }
 
+var QueueArgsSchema = map[string]any{
+	"type":                 "object",
+	"properties":           map[string]any{"queue": text},
+	"required":             []string{"queue"},
+	"additionalProperties": false,
+}
+
+var QueueFactSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"queue":                   text,
+		"type":                    text,
+		"state":                   text,
+		"consumers":               count,
+		"messages":                count,
+		"messages_ready":          count,
+		"messages_unacknowledged": count,
+	},
+	"required":             []string{"queue"},
+	"additionalProperties": false,
+}
+
 var PolicySchema = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
 		keyPublishX: textList,
 		keyPublishQ: textList,
 		keyBindX:    textList,
+		keyObserveQ: textList,
 	},
 	"additionalProperties": false,
 }
@@ -193,6 +218,7 @@ type policy struct {
 	publishX []string
 	publishQ []string
 	bindX    []string
+	observeQ []string
 }
 
 func (p policy) has(list []string, name string) bool {
@@ -247,6 +273,12 @@ func (d *Driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 			UsesHandle:  true,
 			Accumulates: true,
 			Credential:  protocol.CredentialNone,
+		}, {
+			Name:       OpQueue,
+			Kind:       protocol.KindObserve,
+			ArgsSchema: QueueArgsSchema,
+			FactSchema: QueueFactSchema,
+			Credential: protocol.CredentialNone,
 		}},
 		PolicySchema:     PolicySchema,
 		ConnectionSchema: ConnectionSchema,
@@ -276,12 +308,13 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 
 func parsePolicy(raw any) (policy, error) {
 	if msgs := schema.Check(PolicySchema, raw); len(msgs) > 0 {
-		return policy{}, fmt.Errorf("policy: %s; the rabbitmq driver's policy is %s: [<exchange>, ...], the exchanges steps may publish to, %s: [<queue>, ...], the queues they may publish to through the default exchange, and %s: [<exchange>, ...], the exchanges they may bind a queue to (%s)", strings.Join(msgs, "; "), keyPublishX, keyPublishQ, keyBindX, rulePolicy)
+		return policy{}, fmt.Errorf("policy: %s; the rabbitmq driver's policy is %s: [<exchange>, ...], the exchanges steps may publish to, %s: [<queue>, ...], the queues they may publish to through the default exchange, %s: [<exchange>, ...], the exchanges they may bind a queue to, and %s: [<queue>, ...], the queues rabbitmq.queue may read through the management API (%s)", strings.Join(msgs, "; "), keyPublishX, keyPublishQ, keyBindX, keyObserveQ, rulePolicy)
 	}
 	var given struct {
 		PublishX *[]string `json:"publish_exchanges"`
 		PublishQ *[]string `json:"publish_queues"`
 		BindX    *[]string `json:"bind_exchanges"`
+		ObserveQ *[]string `json:"observe_queues"`
 	}
 	if err := protocol.Decode(raw, &given); err != nil {
 		return policy{}, fmt.Errorf("policy: %v (%s)", err, rulePolicy)
@@ -290,8 +323,8 @@ func parsePolicy(raw any) (policy, error) {
 	bad := func(format string, args ...any) {
 		msgs = append(msgs, "policy: "+fmt.Sprintf(format, args...))
 	}
-	if given.PublishX == nil && given.PublishQ == nil && given.BindX == nil {
-		bad("give %s, the exchanges steps may publish to, %s, the queues they may publish to through the default exchange, %s, the exchanges they may bind a queue to, or more than one", keyPublishX, keyPublishQ, keyBindX)
+	if given.PublishX == nil && given.PublishQ == nil && given.BindX == nil && given.ObserveQ == nil {
+		bad("give %s, the exchanges steps may publish to, %s, the queues they may publish to through the default exchange, %s, the exchanges they may bind a queue to, %s, the queues they may read the depth and consumers of, or more than one", keyPublishX, keyPublishQ, keyBindX, keyObserveQ)
 	}
 	list := func(key string, in *[]string, queue bool) []string {
 		if in == nil {
@@ -332,6 +365,7 @@ func parsePolicy(raw any) (policy, error) {
 		publishX: list(keyPublishX, given.PublishX, false),
 		publishQ: list(keyPublishQ, given.PublishQ, true),
 		bindX:    list(keyBindX, given.BindX, false),
+		observeQ: list(keyObserveQ, given.ObserveQ, true),
 	}
 	if len(msgs) > 0 {
 		return policy{}, fmt.Errorf("%s (%s)", strings.Join(msgs, "; "), rulePolicy)
@@ -372,6 +406,9 @@ func (d *Driver) PolicyEntries() []protocol.PolicyEntry {
 	for _, n := range d.pol.bindX {
 		out = append(out, protocol.PolicyEntry{Key: entry(keyBindX, n), Rule: rulePolicy, Use: "a rabbitmq.subscribe on exchange " + n})
 	}
+	for _, n := range d.pol.observeQ {
+		out = append(out, protocol.PolicyEntry{Key: entry(keyObserveQ, n), Rule: rulePolicy, Use: "a rabbitmq.queue that reads queue " + n})
+	}
 	return out
 }
 
@@ -392,6 +429,9 @@ func (d *Driver) reach() string {
 	}
 	if len(d.pol.bindX) > 0 {
 		parts = append(parts, "binds queues of its own, server-named, exclusive and auto-delete, to exchanges "+listText(d.pol.bindX))
+	}
+	if len(d.pol.observeQ) > 0 {
+		parts = append(parts, "reads the depth and consumers of queues "+listText(d.pol.observeQ)+" through the management API")
 	}
 	return strings.Join(parts, "; ")
 }
@@ -441,6 +481,9 @@ func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 	}
 	if len(missing) > 0 {
 		return protocol.ReadyResult{Detail: fmt.Sprintf("%s: %s %s exist yet; the driver waits for the application or the environment to declare %s", d.conn.where(), strings.Join(missing, ", "), plural(len(missing), "doesn't", "don't"), plural(len(missing), "it", "them"))}, nil
+	}
+	if r, done := d.readyQueues(ctx); done {
+		return r, nil
 	}
 	return protocol.ReadyResult{Ready: true, Detail: fmt.Sprintf("connected to %s, where every exchange of the policy exists; the driver %s", d.conn.where(), d.reach())}, nil
 }

@@ -2,6 +2,7 @@ package kafka
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"regexp"
@@ -36,8 +37,10 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		argsSchema = SubscribeArgsSchema
 	case OpMessages:
 		argsSchema = MessagesArgsSchema
+	case OpGroup:
+		argsSchema = GroupArgsSchema
 	default:
-		v.add("EXE-01", "$.do", "unknown operation %q; the kafka driver has %q, %q and %q", p.Op, OpProduce, OpSubscribe, OpMessages)
+		v.add("EXE-01", "$.do", "unknown operation %q; the kafka driver has %q, %q, %q and %q", p.Op, OpGroup, OpMessages, OpProduce, OpSubscribe)
 		return v.r, nil
 	}
 	if p.Setup && p.Op != OpProduce {
@@ -57,6 +60,8 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		d.validateProduce(v, m)
 	case OpSubscribe:
 		d.validateSubscribe(v, m)
+	case OpGroup:
+		d.validateGroup(v, m)
 	default:
 		validateMessages(v, m)
 	}
@@ -162,6 +167,90 @@ func (d *Driver) validateSubscribe(v *validation, m map[string]any) {
 			continue
 		}
 		v.r.Uses = append(v.r.Uses, readEntry(t))
+	}
+	d.validateFrom(v, m)
+}
+
+func (d *Driver) validateFrom(v *validation, m map[string]any) {
+	f, ok := m["from"].(map[string]any)
+	if !ok {
+		return
+	}
+	switch x := f["timestamp"].(type) {
+	case string:
+		if refs.Has(x) {
+			return
+		}
+		if _, err := fromTime(x); err != nil {
+			v.add(ruleArgs, "$.with.from.timestamp", "%v", err)
+		}
+	case json.Number:
+		if _, err := fromTime(x); err != nil {
+			v.add(ruleArgs, "$.with.from.timestamp", "%v", err)
+		}
+	case float64:
+		if x < 0 || x != float64(int64(x)) {
+			v.add(ruleArgs, "$.with.from.timestamp", "from.timestamp %v isn't a whole number of milliseconds since 1970", x)
+		}
+	}
+}
+
+func (d *Driver) validateGroup(v *validation, m map[string]any) {
+	g, _ := m["group"].(string)
+	known := false
+	switch {
+	case refs.Has(g):
+		v.add(ruleArgs, "$.with.group", "a consumer group is named as plain text, not through ${...}, so the policy can be checked before the run: %q", g)
+	case groupProblem(g) != "":
+		v.add(ruleArgs, "$.with.group", "consumer group %q %s", g, groupProblem(g))
+	default:
+		v.r.Targets = []string{"group/" + g}
+		v.r.ExactTargets = []string{"group/" + g}
+		if has(d.groups, g) {
+			known = true
+			v.r.Uses = append(v.r.Uses, groupEntry(g))
+		} else {
+			v.add(rulePolicy, "$.with.group", "consumer group %q isn't in the policy's %s (%s); read one of them, or add it to %s in the kafka driver's policy in proctor.yaml", g, groupsKey, listText(d.groups), groupsKey)
+		}
+	}
+	list, _ := m["topics"].([]any)
+	switch {
+	case len(list) == 0:
+		v.add(ruleArgs, "$.with.topics", "list the topics whose offsets to read, 1 to %d of the policy's %s and %s", MaxTopics, readTopicsKey, produceKey)
+		return
+	case len(list) > MaxTopics:
+		v.add(ruleArgs, "$.with.topics", "topics holds %d entries; one read takes at most %d", len(list), MaxTopics)
+		return
+	}
+	seen := map[string]int{}
+	for i, raw := range list {
+		t, isText := raw.(string)
+		if !isText {
+			continue
+		}
+		at := fmt.Sprintf("$.with.topics[%d]", i)
+		if j, dup := seen[t]; dup {
+			v.add(ruleArgs, at, "repeats topics[%d] (%s)", j, t)
+			continue
+		}
+		seen[t] = i
+		if !v.topic(at, t) {
+			continue
+		}
+		if known {
+			if v.r.ShowsEntries == nil {
+				v.r.ShowsEntries = map[string]string{}
+			}
+			v.r.Shows = append(v.r.Shows, target(t))
+			v.r.ShowsEntries[target(t)] = groupEntry(g)
+		}
+		switch {
+		case has(d.reads, t):
+			v.r.Uses = append(v.r.Uses, readEntry(t))
+		case has(d.produces, t):
+		default:
+			v.add(rulePolicy, at, "topic %q is in neither %s (%s) nor %s (%s) of the policy; read the offsets of a policy topic, or add it to the kafka driver's policy in proctor.yaml", t, readTopicsKey, listText(d.reads), produceKey, listText(d.produces))
+		}
 	}
 }
 

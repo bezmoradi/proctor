@@ -27,6 +27,27 @@ const (
 
 type subscribeArgs struct {
 	Topics []string `json:"topics"`
+	From   *struct {
+		Timestamp any `json:"timestamp"`
+	} `json:"from"`
+}
+
+func fromTime(v any) (time.Time, error) {
+	switch x := v.(type) {
+	case string:
+		t, err := time.Parse(time.RFC3339Nano, x)
+		if err != nil {
+			return time.Time{}, fmt.Errorf("from.timestamp %q isn't an RFC 3339 time, such as 2026-01-02T15:04:05Z or ${time.now-5m}, or a whole number of milliseconds since 1970", x)
+		}
+		return t, nil
+	case json.Number:
+		ms, err := x.Int64()
+		if err != nil || ms < 0 {
+			return time.Time{}, fmt.Errorf("from.timestamp %s isn't a whole number of milliseconds since 1970", x)
+		}
+		return time.UnixMilli(ms), nil
+	}
+	return time.Time{}, fmt.Errorf("from.timestamp must be an RFC 3339 time or a whole number of milliseconds since 1970")
 }
 
 type messagesArgs struct {
@@ -222,6 +243,14 @@ func (d *Driver) subscribe(ctx context.Context, p protocol.CallParams, start tim
 	if err := d.checkSubscribe(a); err != nil {
 		return protocol.CallResult{}, err
 	}
+	var since time.Time
+	if a.From != nil {
+		t, err := fromTime(a.From.Timestamp)
+		if err != nil {
+			return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%v, so nothing is subscribed (%s)", err, ruleArgs)
+		}
+		since = t
+	}
 	d.mu.Lock()
 	open := len(d.subs)
 	d.mu.Unlock()
@@ -229,9 +258,18 @@ func (d *Driver) subscribe(ctx context.Context, p protocol.CallParams, start tim
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%d subscriptions are open, the most the kafka driver keeps at once; each closes at the end of its scenario", open)
 	}
 	what := "subscribe to " + strings.Join(a.Topics, ", ")
-	listed, err := kadm.NewClient(d.client).ListCommittedOffsets(ctx, a.Topics...)
+	adm := kadm.NewClient(d.client)
+	listing := "listing each partition's end"
+	var listed kadm.ListedOffsets
+	var err error
+	if since.IsZero() {
+		listed, err = adm.ListCommittedOffsets(ctx, a.Topics...)
+	} else {
+		listing = "listing each partition's first offset at or after " + since.UTC().Format(time.RFC3339Nano)
+		listed, err = adm.ListOffsetsAfterMilli(ctx, since.UnixMilli(), a.Topics...)
+	}
 	if err != nil {
-		return protocol.CallResult{}, d.conn.classify(ctx, err, what+" on "+d.conn.where()+": listing each partition's end")
+		return protocol.CallResult{}, d.conn.classify(ctx, err, what+" on "+d.conn.where()+": "+listing)
 	}
 	offsets := map[string]map[int32]kgo.Offset{}
 	var starts []string
@@ -283,11 +321,18 @@ func (d *Driver) subscribe(ctx context.Context, p protocol.CallParams, start tim
 		Fact:   map[string]any{"subscribed": true, "topics": topics, "partitions": partitions},
 		Handle: id,
 		Evidence: protocol.Evidence{
-			Summary:        fmt.Sprintf("%s on %s -> reading %d %s from their ends as %s, in no consumer group", what, d.conn.where(), partitions, plural(partitions, "partition", "partitions"), id),
+			Summary:        fmt.Sprintf("%s on %s -> reading %d %s from %s as %s, in no consumer group", what, d.conn.where(), partitions, plural(partitions, "partition", "partitions"), startText(since), id),
 			RequestExcerpt: strings.Join(starts, "\n"),
 			DurationMS:     time.Since(start).Milliseconds(),
 		},
 	}, nil
+}
+
+func startText(since time.Time) string {
+	if since.IsZero() {
+		return "their ends"
+	}
+	return "the first message at or after " + since.UTC().Format(time.RFC3339Nano)
 }
 
 func (d *Driver) messages(p protocol.CallParams, start time.Time) (protocol.CallResult, error) {

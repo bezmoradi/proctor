@@ -43,8 +43,10 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		argsSchema = SubscribeArgsSchema
 	case OpMessages:
 		argsSchema = MessagesArgsSchema
+	case OpQueue:
+		argsSchema = QueueArgsSchema
 	default:
-		v.add("EXE-01", "$.do", "unknown operation %q; the rabbitmq driver has %q, %q and %q", p.Op, OpPublish, OpSubscribe, OpMessages)
+		v.add("EXE-01", "$.do", "unknown operation %q; the rabbitmq driver has %q, %q, %q and %q", p.Op, OpMessages, OpPublish, OpQueue, OpSubscribe)
 		return v.r, nil
 	}
 	if p.Setup && p.Op != OpPublish {
@@ -69,6 +71,8 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		d.validateSubscribe(v, m)
 	case OpMessages:
 		validateMessages(v, m)
+	case OpQueue:
+		d.validateQueue(v, m)
 	}
 	return v.r, nil
 }
@@ -172,6 +176,29 @@ func (d *Driver) validateSubscribe(v *validation, m map[string]any) {
 	}
 	v.r.Targets = []string{"exchange/" + ex + "/" + refs.Template(rk, "{}")}
 	v.r.ExactTargets = []string{"exchange/" + ex + "/" + rk}
+	if q, ok := strings.CutPrefix(rk, "deliver."); ok && ex == TraceExchange && !refs.Has(rk) && !refs.HasEscape(rk) && nameProblem(q, true) == "" {
+		v.r.Targets = append(v.r.Targets, "queue/"+q)
+		v.r.ExactTargets = append(v.r.ExactTargets, "queue/"+q)
+	}
+}
+
+func (d *Driver) validateQueue(v *validation, m map[string]any) {
+	q, _ := m["queue"].(string)
+	switch {
+	case refs.Has(q) || refs.HasEscape(q):
+		v.add(ruleArgs, "$.with.queue", "queue must be written as plain text, a name from the policy's %s, not %q", keyObserveQ, q)
+		return
+	case nameProblem(q, true) != "":
+		v.add(ruleArgs, "$.with.queue", "queue %q %s", q, nameProblem(q, true))
+		return
+	}
+	v.r.Targets = []string{"queue/" + q}
+	v.r.ExactTargets = []string{"queue/" + q}
+	if !d.pol.has(d.pol.observeQ, q) {
+		v.add(rulePolicy, "$.with.queue", "queue %q isn't in the policy's %s (%s); read a queue listed there, or add it to the rabbitmq driver's policy in proctor.yaml", q, keyObserveQ, listText(d.pol.observeQ))
+		return
+	}
+	v.r.Uses = append(v.r.Uses, entry(keyObserveQ, q))
 }
 
 func wildcard(key string) bool {

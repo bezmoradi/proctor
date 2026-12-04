@@ -45,7 +45,7 @@ type publishArgs struct {
 func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.CallResult, error) {
 	start := time.Now()
 	switch p.Op {
-	case OpPublish, OpSubscribe, OpMessages:
+	case OpPublish, OpSubscribe, OpMessages, OpQueue:
 	default:
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "unknown operation %q", p.Op)
 	}
@@ -62,6 +62,8 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 		return d.publish(ctx, p, start)
 	case OpSubscribe:
 		return d.subscribe(ctx, p, start)
+	case OpQueue:
+		return d.queue(ctx, p, start)
 	}
 	return d.messages(p, start)
 }

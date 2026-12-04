@@ -27,6 +27,7 @@ const (
 	Heartbeat   = 10 * time.Second
 	maxCABundle = 1 << 20
 	secretURL   = "url"
+	secretMgmt  = "management_url"
 	shutWait    = 2 * time.Second
 )
 
@@ -39,6 +40,7 @@ type binding struct {
 	password string
 	tls      *tls.Config
 	grant    string
+	mgmt     *management
 }
 
 func parseBinding(raw any, secrets protocol.Secrets) (*binding, error) {
@@ -50,8 +52,8 @@ func parseBinding(raw any, secrets protocol.Secrets) (*binding, error) {
 		return fmt.Errorf("%s (%s)", strings.Join(msgs, "; "), ruleBinding)
 	}
 	for _, k := range sortedKeys(secrets) {
-		if k != secretURL {
-			bad("%s_env isn't a key of the rabbitmq driver's binding; the only secret is url_env, the variable that holds the AMQP URI", k)
+		if k != secretURL && k != secretMgmt {
+			bad("%s_env isn't a key of the rabbitmq driver's binding; its secrets are url_env, the variable that holds the AMQP URI, and management_url_env, the one that holds the management API's URL with a monitoring user", k)
 		}
 	}
 	for _, m := range schema.Check(ConnectionSchema, raw) {
@@ -77,9 +79,17 @@ func parseBinding(raw any, secrets protocol.Secrets) (*binding, error) {
 		bad("the AMQP URI in url_env %s", why)
 		return nil, fail()
 	}
+	if raw, ok := secrets[secretMgmt]; ok {
+		m, why := parseManagement(raw)
+		if why != "" {
+			bad("the management API URL in management_url_env %s", why)
+			return nil, fail()
+		}
+		b.mgmt = m
+	}
 	switch {
-	case c.CABundle != "" && b.tls == nil:
-		bad("ca_bundle is set but the URI's scheme is amqp; use amqps for TLS")
+	case c.CABundle != "" && b.tls == nil && (b.mgmt == nil || b.mgmt.tls == nil):
+		bad("ca_bundle is set but neither the AMQP URI nor the management API URL uses TLS; use amqps or https")
 	case c.CABundle != "" && !filepath.IsAbs(c.CABundle):
 		bad("ca_bundle must be an absolute path")
 	case c.CABundle != "":
@@ -88,7 +98,12 @@ func parseBinding(raw any, secrets protocol.Secrets) (*binding, error) {
 			bad("ca_bundle %s: %v", c.CABundle, err)
 			break
 		}
-		b.tls.RootCAs = pool
+		if b.tls != nil {
+			b.tls.RootCAs = pool
+		}
+		if b.mgmt != nil && b.mgmt.tls != nil {
+			b.mgmt.tls.RootCAs = pool
+		}
 	}
 	if len(msgs) > 0 {
 		return nil, fail()
@@ -163,7 +178,11 @@ func (b *binding) where() string {
 }
 
 func (b *binding) scrub(s string) string {
-	for _, secret := range []string{b.url, b.password, url.QueryEscape(b.password), url.PathEscape(b.password)} {
+	secrets := []string{b.url, b.password, url.QueryEscape(b.password), url.PathEscape(b.password)}
+	if b.mgmt != nil {
+		secrets = append(secrets, b.mgmt.raw, b.mgmt.password, url.QueryEscape(b.mgmt.password), url.PathEscape(b.mgmt.password))
+	}
+	for _, secret := range secrets {
 		if secret != "" {
 			s = strings.ReplaceAll(s, secret, "[redacted]")
 		}

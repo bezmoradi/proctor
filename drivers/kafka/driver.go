@@ -21,6 +21,7 @@ const (
 	OpProduce     = "produce"
 	OpSubscribe   = "subscribe"
 	OpMessages    = "messages"
+	OpGroup       = "group_offsets"
 	MaxTopics     = 16
 	MaxPolicy     = 64
 	MaxOpen       = 16
@@ -29,6 +30,7 @@ const (
 	MaxRecord     = 1 << 20
 	MaxHeaders    = 64
 	MaxTopicName  = 249
+	MaxGroupName  = 255
 	CallTimeout   = 10 * time.Second
 	ReadyAttempt  = 3 * time.Second
 	excerptBytes  = 4096
@@ -37,6 +39,8 @@ const (
 	ruleBinding   = "KAFKA-03"
 	readTopicsKey = "read_topics"
 	produceKey    = "produce_topics"
+	groupsKey     = "read_groups"
+	readyKey      = "ready_groups"
 )
 
 var (
@@ -70,8 +74,16 @@ var ProduceFactSchema = map[string]any{
 }
 
 var SubscribeArgsSchema = map[string]any{
-	"type":                 "object",
-	"properties":           map[string]any{"topics": textList},
+	"type": "object",
+	"properties": map[string]any{
+		"topics": textList,
+		"from": map[string]any{
+			"type":                 "object",
+			"properties":           map[string]any{"timestamp": map[string]any{"type": []string{"string", "integer"}}},
+			"required":             []string{"timestamp"},
+			"additionalProperties": false,
+		},
+	},
 	"required":             []string{"topics"},
 	"additionalProperties": false,
 }
@@ -131,11 +143,50 @@ var MessagesFactSchema = map[string]any{
 	"additionalProperties": false,
 }
 
+var GroupArgsSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"group":  text,
+		"topics": textList,
+	},
+	"required":             []string{"group", "topics"},
+	"additionalProperties": false,
+}
+
+var GroupFactSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"group":   text,
+		"state":   text,
+		"members": count,
+		"lag":     count,
+		"partitions": map[string]any{
+			"type": "array",
+			"items": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"topic":     text,
+					"partition": count,
+					"committed": count,
+					"end":       count,
+					"lag":       count,
+				},
+				"required":             []string{"end", "lag", "partition", "topic"},
+				"additionalProperties": false,
+			},
+		},
+	},
+	"required":             []string{"group", "lag", "members", "partitions", "state"},
+	"additionalProperties": false,
+}
+
 var PolicySchema = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
 		readTopicsKey: textList,
 		produceKey:    textList,
+		groupsKey:     textList,
+		readyKey:      textList,
 	},
 	"additionalProperties": false,
 }
@@ -153,11 +204,17 @@ var ConnectionSchema = map[string]any{
 	"additionalProperties": false,
 }
 
-type Driver struct {
+type policy struct {
 	reads    []string
 	produces []string
-	conn     *binding
-	client   *kgo.Client
+	groups   []string
+	ready    []string
+}
+
+type Driver struct {
+	policy
+	conn   *binding
+	client *kgo.Client
 
 	mu   sync.Mutex
 	next int
@@ -196,6 +253,12 @@ func (d *Driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 			UsesHandle:  true,
 			Accumulates: true,
 			Credential:  protocol.CredentialNone,
+		}, {
+			Name:       OpGroup,
+			Kind:       protocol.KindObserve,
+			ArgsSchema: GroupArgsSchema,
+			FactSchema: GroupFactSchema,
+			Credential: protocol.CredentialNone,
 		}},
 		PolicySchema:     PolicySchema,
 		ConnectionSchema: ConnectionSchema,
@@ -203,11 +266,11 @@ func (d *Driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 }
 
 func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) error {
-	reads, produces, err := parsePolicy(p.Policy)
+	pol, err := parsePolicy(p.Policy)
 	if err != nil {
 		return protocol.Lastingf(protocol.CauseInvalidRequest, "%v", err)
 	}
-	d.reads, d.produces = reads, produces
+	d.policy = pol
 	if p.Connection == nil {
 		if len(p.Secrets) > 0 {
 			return protocol.Lastingf(protocol.CauseInvalidRequest, "connection: a secret was given without a connection (%s)", ruleBinding)
@@ -231,16 +294,18 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	return nil
 }
 
-func parsePolicy(raw any) ([]string, []string, error) {
+func parsePolicy(raw any) (policy, error) {
 	if msgs := schema.Check(PolicySchema, raw); len(msgs) > 0 {
-		return nil, nil, fmt.Errorf("policy: %s; the kafka driver's policy is %s: [<topic>, ...], the topics kafka.subscribe may read, and %s: [<topic>, ...], the topics kafka.produce may write to (%s)", strings.Join(msgs, "; "), readTopicsKey, produceKey, rulePolicy)
+		return policy{}, fmt.Errorf("policy: %s; the kafka driver's policy is %s: [<topic>, ...], the topics kafka.subscribe may read, %s: [<topic>, ...], the topics kafka.produce may write to, %s: [<group>, ...], the consumer groups kafka.group_offsets may read, and %s: [<group>, ...], the consumer groups the ready check waits for (%s)", strings.Join(msgs, "; "), readTopicsKey, produceKey, groupsKey, readyKey, rulePolicy)
 	}
 	var pol struct {
 		Reads    *[]string `json:"read_topics"`
 		Produces *[]string `json:"produce_topics"`
+		Groups   *[]string `json:"read_groups"`
+		Ready    *[]string `json:"ready_groups"`
 	}
 	if err := protocol.Decode(raw, &pol); err != nil {
-		return nil, nil, fmt.Errorf("policy: %v (%s)", err, rulePolicy)
+		return policy{}, fmt.Errorf("policy: %v (%s)", err, rulePolicy)
 	}
 	var msgs []string
 	bad := func(format string, args ...any) {
@@ -249,22 +314,22 @@ func parsePolicy(raw any) ([]string, []string, error) {
 	if pol.Reads == nil && pol.Produces == nil {
 		bad("give %s, the topics steps may subscribe to, such as orders.created, %s, the topics they may produce to, or both", readTopicsKey, produceKey)
 	}
-	list := func(name string, given *[]string) []string {
+	list := func(name, noun string, given *[]string, problem func(string) string) []string {
 		if given == nil {
 			return nil
 		}
 		switch {
 		case len(*given) == 0:
-			bad("%s is empty; list the topics by name, or leave %s out", name, name)
+			bad("%s is empty; list the %ss by name, or leave %s out", name, noun, name)
 		case len(*given) > MaxPolicy:
-			bad("%s has %d topics; at most %d are allowed", name, len(*given), MaxPolicy)
+			bad("%s has %d %ss; at most %d are allowed", name, len(*given), noun, MaxPolicy)
 		}
 		seen := map[string]int{}
 		var out []string
 		for i, t := range *given {
 			at := fmt.Sprintf("%s[%d]", name, i)
-			if why := topicProblem(t); why != "" {
-				bad("%s: topic %q %s", at, t, why)
+			if why := problem(t); why != "" {
+				bad("%s: %s %q %s", at, noun, t, why)
 				continue
 			}
 			if j, dup := seen[t]; dup {
@@ -276,12 +341,33 @@ func parsePolicy(raw any) ([]string, []string, error) {
 		}
 		return out
 	}
-	reads := list(readTopicsKey, pol.Reads)
-	produces := list(produceKey, pol.Produces)
-	if len(msgs) > 0 {
-		return nil, nil, fmt.Errorf("%s (%s)", strings.Join(msgs, "; "), rulePolicy)
+	out := policy{
+		reads:    list(readTopicsKey, "topic", pol.Reads, topicProblem),
+		produces: list(produceKey, "topic", pol.Produces, topicProblem),
+		groups:   list(groupsKey, "group", pol.Groups, groupProblem),
+		ready:    list(readyKey, "group", pol.Ready, groupProblem),
 	}
-	return reads, produces, nil
+	if len(msgs) > 0 {
+		return policy{}, fmt.Errorf("%s (%s)", strings.Join(msgs, "; "), rulePolicy)
+	}
+	return out, nil
+}
+
+func groupProblem(g string) string {
+	switch {
+	case g == "":
+		return "is empty"
+	case len(g) > MaxGroupName:
+		return fmt.Sprintf("is longer than %d characters", MaxGroupName)
+	}
+	for _, r := range g {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '_', r == '-':
+		default:
+			return "may hold only letters, digits, ., _ and -, the characters the driver takes in a group name"
+		}
+	}
+	return ""
 }
 
 func topicProblem(t string) string {
@@ -313,13 +399,20 @@ func produceEntry(t string) string {
 	return produceKey + ": " + t
 }
 
+func groupEntry(g string) string {
+	return groupsKey + ": " + g
+}
+
 func (d *Driver) PolicyEntries() []protocol.PolicyEntry {
-	out := make([]protocol.PolicyEntry, 0, len(d.reads)+len(d.produces))
+	out := make([]protocol.PolicyEntry, 0, len(d.reads)+len(d.produces)+len(d.groups))
 	for _, t := range d.reads {
-		out = append(out, protocol.PolicyEntry{Key: readEntry(t), Rule: rulePolicy, Use: "a kafka.subscribe that reads topic " + t})
+		out = append(out, protocol.PolicyEntry{Key: readEntry(t), Rule: rulePolicy, Use: "a kafka.subscribe or kafka.group_offsets that reads topic " + t})
 	}
 	for _, t := range d.produces {
 		out = append(out, protocol.PolicyEntry{Key: produceEntry(t), Rule: rulePolicy, Use: "a kafka.produce that writes to topic " + t})
+	}
+	for _, g := range d.groups {
+		out = append(out, protocol.PolicyEntry{Key: groupEntry(g), Rule: rulePolicy, Use: "a kafka.group_offsets that reads consumer group " + g})
 	}
 	return out
 }
@@ -397,7 +490,7 @@ func callContext(ctx context.Context) (context.Context, context.CancelFunc) {
 func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.CallResult, error) {
 	start := time.Now()
 	switch p.Op {
-	case OpProduce, OpSubscribe, OpMessages:
+	case OpProduce, OpSubscribe, OpMessages, OpGroup:
 	default:
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "unknown operation %q", p.Op)
 	}
@@ -411,6 +504,8 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 		return d.produce(ctx, p, start)
 	case OpSubscribe:
 		return d.subscribe(ctx, p, start)
+	case OpGroup:
+		return d.groupOffsets(ctx, p, start)
 	}
 	return d.messages(p, start)
 }

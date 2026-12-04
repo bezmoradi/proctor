@@ -230,6 +230,10 @@ var (
 		"dynamodb.update": "dynamodb.update",
 		"http.open":       "http.stream",
 		"http.frames":     "http.stream",
+
+		"kafka.group_offsets": "kafka.group_offsets",
+
+		"rabbitmq.queue":  "rabbitmq.queue",
 		"redis.messages":  "redis.pubsub",
 		"redis.subscribe": "redis.pubsub",
 		"stub.fail":       "stub.fail",
@@ -248,9 +252,11 @@ var (
 		"browser":  {"origins": "browser.origins", "sim_target": "browser.sim_target"},
 		"grpc":     {"health": "grpc.health", "sim_target": "grpc.sim_target"},
 		"grpcstub": {"routes": "grpcstub.routes_file"},
+		"kafka":    {"read_groups": "kafka.group_offsets", "ready_groups": "kafka.ready_groups"},
 		"mcp":      {"sim_target": "mcp.sim_target"},
 		"mailstub": {"config": "mailstub.config_file"},
 		"oidcstub": {"config": "oidcstub.config_file"},
+		"rabbitmq": {"observe_queues": "rabbitmq.queue"},
 		"redis":    {"channels": "redis.pubsub"},
 		"sqs":      {"peek_hold": "sqs.peek_hold"},
 		"stub":     {"routes": "stub.routes_file"},
@@ -634,6 +640,9 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 		if browserRoleOrText(with) {
 			u.note("browser.role_text_selectors", where)
 		}
+	}
+	if with, isMap := st.With.(map[string]any); isMap && official == "kafka" && op == "subscribe" && with["from"] != nil {
+		u.note("kafka.subscribe_from", where)
 	}
 	if with, isMap := st.With.(map[string]any); isMap && official == "stub" && op == "received" && with["method"] == "CONNECT" {
 		u.note("stub.received_connect", where)

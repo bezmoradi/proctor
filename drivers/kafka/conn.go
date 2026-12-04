@@ -219,7 +219,7 @@ func (b *binding) classify(ctx context.Context, err error, what string) *protoco
 		case kerr.SaslAuthenticationFailed, kerr.IllegalSaslState, kerr.UnsupportedSaslMechanism:
 			return protocol.Lastingf(protocol.CauseUnreachable, "%s: the brokers refused the binding's SASL login: %s", what, msg)
 		case kerr.TopicAuthorizationFailed, kerr.ClusterAuthorizationFailed, kerr.GroupAuthorizationFailed, kerr.TransactionalIDAuthorizationFailed:
-			return protocol.Lastingf(protocol.CauseQueryError, "%s: the user lacks an ACL the driver needs (Describe on every policy topic, Read on read_topics, Write on produce_topics): %s", what, msg)
+			return protocol.Lastingf(protocol.CauseQueryError, "%s: the user lacks an ACL the driver needs (Describe on every policy topic and on each group of read_groups and ready_groups, Read on read_topics, Write on produce_topics): %s", what, msg)
 		case kerr.UnknownTopicOrPartition:
 			return protocol.Lastingf(protocol.CauseQueryError, "%s: the topic doesn't exist; the driver never creates topics: %s", what, msg)
 		}
@@ -307,5 +307,54 @@ func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 	if len(missing) > 0 {
 		return protocol.ReadyResult{Detail: fmt.Sprintf("the brokers at %s answered, but these policy topics don't exist yet: %s; the driver never creates topics, so the environment or the application must create them", d.conn.where(), strings.Join(missing, ", "))}, nil
 	}
-	return protocol.ReadyResult{Ready: true, Detail: fmt.Sprintf("the brokers at %s answered, and every policy topic exists; the driver subscribes to %s and produces to %s", d.conn.where(), listText(d.reads), listText(d.produces))}, nil
+	waiting, r, done := d.readyGroups(ctx)
+	if done {
+		return r, nil
+	}
+	if len(waiting) > 0 {
+		return protocol.ReadyResult{Detail: fmt.Sprintf("the brokers at %s answered, and every policy topic exists, but these consumer groups of %s aren't stable with members yet: %s; the driver waits for the application to join them", d.conn.where(), readyKey, strings.Join(waiting, ", "))}, nil
+	}
+	detail := fmt.Sprintf("the brokers at %s answered, and every policy topic exists; the driver subscribes to %s and produces to %s", d.conn.where(), listText(d.reads), listText(d.produces))
+	if len(d.groups) > 0 {
+		detail += ", and reads the offsets of consumer groups " + listText(d.groups)
+	}
+	if len(d.ready) > 0 {
+		detail += "; consumer groups " + listText(d.ready) + " are stable with members"
+	}
+	return protocol.ReadyResult{Ready: true, Detail: detail}, nil
+}
+
+func (d *Driver) readyGroups(ctx context.Context) ([]string, protocol.ReadyResult, bool) {
+	seen := map[string]bool{}
+	var all []string
+	for _, g := range append(append([]string(nil), d.groups...), d.ready...) {
+		if !seen[g] {
+			seen[g] = true
+			all = append(all, g)
+		}
+	}
+	sort.Strings(all)
+	var waiting, denied []string
+	for _, g := range all {
+		st, err := d.describeGroup(ctx, g)
+		if errors.Is(err, kerr.GroupAuthorizationFailed) {
+			denied = append(denied, g)
+			continue
+		}
+		if err != nil {
+			e := d.conn.classify(ctx, err, "describing consumer group "+g+" on "+d.conn.where())
+			return nil, protocol.ReadyResult{Detail: e.Message, Lasting: e.Data.Lasting}, true
+		}
+		switch {
+		case !has(d.ready, g) || st.state == "Stable" && st.members > 0:
+		case st.state == groupDead:
+			waiting = append(waiting, g+" (no such group yet)")
+		default:
+			waiting = append(waiting, fmt.Sprintf("%s (%s, %d %s)", g, st.state, st.members, plural(st.members, "member", "members")))
+		}
+	}
+	if len(denied) > 0 {
+		return nil, protocol.ReadyResult{Lasting: true, Detail: fmt.Sprintf("the brokers at %s don't let the binding's user describe these consumer groups: %s; grant it Describe on each group of %s and %s", d.conn.where(), strings.Join(denied, ", "), groupsKey, readyKey)}, true
+	}
+	return waiting, protocol.ReadyResult{}, false
 }
