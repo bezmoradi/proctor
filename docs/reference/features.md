@@ -345,7 +345,6 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `report.assertion_secrets` | An assertion that didn't pass names, in `secrets`, what its `expected` or `actual` holds that Proctor shows as `[redacted]` | No |
 | `report.claim_differences` | A failed `any` names its closest element and the claim keys it differs at, and says in `differences` where its values differ | No |
 | `report.cleanup_not_needed` | A scenario whose cleanup steps were each NOT_RUN `cleanup_not_needed` reports its cleanup as `NOT_NEEDED`, not `PASS` | No |
-| `report.earlier_attempts` | The authoritative report's `earlier_attempts` (REP-10) | No |
 | `report.first_failure` | A scenario's `first_failure` in the report | No |
 | `report.handle_close_failed` | A handle whose close failed turns a passing scenario into ERROR, reason `handle_close_failed` ([Handles](driver-protocol.md#handles)) | No |
 | `report.handle_close_gone` | A handle that couldn't be closed because its driver had stopped (`gone`) turns a passing scenario into ERROR `handle_close_failed`, as a `failed` close does, and the message names each such handle ([Handles](driver-protocol.md#handles)) | No |
@@ -362,7 +361,6 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `report.status_response` | When an `equal` on `$.status` fails, the report shows the response's `error` and `message` | No |
 | `report.summary_fields` | The summary's `plain_scenarios`, `table_cases`, `steps`, `failed_ids` and `errored_ids` | No |
 | `report.verdict` | The `proctor report verdict` command: a pipeline's final gate on a saved report ([The verdict](../guides/ci-github.md#the-verdict)) | No: a command |
-| `report.verdict_earlier_failures` | `proctor report verdict` rejects an authoritative report whose `earlier_attempts` recorded a scenario FAIL on the same tested commit and inputs (REP-10, [The verdict](../guides/ci-github.md#the-verdict)) | No |
 | `requires` | `requires` in `proctor.yaml` (INT-22) | No: a Proctor without it refuses the key |
 | `requires.disposable_environment` | `requires: disposable_environment` on a scenario or table | Yes: `requires: disposable_environment` |
 | `run.base_environment` | `proctor run --authoritative --base-environment`: Proctor starts the environment with the base commit's scripts, copied outside the checkout, given Docker's `DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_CONFIG`, `DOCKER_CERT_PATH`, `DOCKER_TLS_VERIFY` and `XDG_RUNTIME_DIR` when set, and `--environment-var` ([The environment from the base commit](../guides/ci-github.md#the-environment-from-the-base-commit)) | No: a flag |

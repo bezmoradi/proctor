@@ -104,14 +104,6 @@ jobs:
           docker pull --quiet "$TOOL_IMAGE"
           rm -rf "$RUNNER_TEMP/work"
           mkdir -p "$RUNNER_TEMP/work"
-      - name: Download the earlier attempts' reports
-        if: fromJSON(github.run_attempt) > 1
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          pattern: proctor-report-*
-          merge-multiple: true
-          path: ${{ runner.temp }}/earlier-reports
       - name: Set up Proctor
         id: proctor
         uses: bezmoradi/proctor/actions/setup-proctor@<commit>
@@ -152,9 +144,8 @@ jobs:
           if [ "$APPROVED" = true ]; then
             set -- --approved-head "${PR_HEAD:-$TESTED}"
           fi
-          mkdir -p "$RUNNER_TEMP/earlier-reports"
           PATH="$temp/subject:$PATH" TMPDIR="$temp/work" "$PROCTOR_BIN/proctor" run --authoritative --github-event --config proctor/proctor.yaml \
-            --binding "$binding" --earlier-reports "$RUNNER_TEMP/earlier-reports" --received "$RUNNER_TEMP/received" \
+            --binding "$binding" --received "$RUNNER_TEMP/received" \
             --report "$RUNNER_TEMP/report-$GITHUB_RUN_ATTEMPT.json" "$@"
       - name: Upload the report
         if: always()

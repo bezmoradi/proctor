@@ -64,3 +64,10 @@ func writePassesWithHelp(w io.Writer, list []runner.PassWithHelp) {
 	}
 	fmt.Fprintln(w, safe(text))
 }
+
+func shortList(items []string, max int) string {
+	if len(items) <= max {
+		return strings.Join(items, ", ")
+	}
+	return strings.Join(items[:max], ", ") + fmt.Sprintf(" and %d more", len(items)-max)
+}

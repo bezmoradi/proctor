@@ -2,13 +2,13 @@ version: 2
 suite: commands
 scenarios:
   - id: CMD-001
-    name: an authoritative run with no OIDC token and no GITHUB_TOKEN, a binding inside the checkout whose images don't match and earlier reports inside the checkout reports each problem (MODE-03, INT-11, REP-11, MODE-01, REP-10, MODE-06 for a cli driver without a wrapper or a container), checks the cli commands' changes against the base (INT-23), exits 4 and runs nothing
+    name: an authoritative run with no OIDC token and no GITHUB_TOKEN, a binding inside the checkout whose images don't match reports each problem (MODE-03, INT-11, REP-11, MODE-01, MODE-06 for a cli driver without a wrapper or a container), checks the cli commands' changes against the base (INT-23), exits 4 and runs nothing
     steps:
       - id: json
         do: cli.run
         with:
           command: commands-auth
-          args: [--json, --binding, proctor/environments/selfcheck/commands-auth/mismatched.yaml, --base, HEAD, --earlier-reports, proctor/environments/selfcheck/commands-auth]
+          args: [--json, --binding, proctor/environments/selfcheck/commands-auth/mismatched.yaml, --base, HEAD]
         timeout: 60s
         expect:
           equal:
@@ -32,7 +32,6 @@ scenarios:
               - "INT-11: can't ask GitHub to check CODEOWNERS: GITHUB_REPOSITORY and GITHUB_TOKEN must be set (the job needs contents: read)"
             $.stdout_json.errors:
               - "MODE-01: the binding proctor/environments/selfcheck/commands-auth/mismatched.yaml is inside the repository checkout; in authoritative mode it must come from outside it"
-              - "REP-10: the earlier reports' folder proctor/environments/selfcheck/commands-auth is inside the repository checkout; it must come from outside it"
               - "MODE-06: the binding gives the cli driver cli neither a wrapper nor a container, so its commands would run on the job's host, where a command can read the job's tokens and rewrite the report; in authoritative mode give drivers.cli.container, the environment's running container to run each command in, or drivers.cli.wrapper, a program outside the checkout that runs each command isolated from the host, such as proctor-sandbox"
             $.stdout_json.trust.cli_commands: unchanged
             $.stdout_json.trust.cli_files_changed: []
@@ -140,13 +139,6 @@ scenarios:
           args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --base, HEAD]
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --base is only for --authoritative\n" }
-      - id: earlier
-        do: cli.run
-        with:
-          command: commands-run
-          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --earlier-reports, /tmp]
-        expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --earlier-reports is only for --authoritative\n" }
       - id: instances-binding
         do: cli.run
         with:

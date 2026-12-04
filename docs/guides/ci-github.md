@@ -20,7 +20,6 @@ In this mode Proctor:
 - refuses a stub, wsstub, grpcstub, oidcstub or mailstub driver whose policy doesn't name the file its sim serves (exit 4, SIM-01; [The file a sim serves](../reference/drivers/fakes.md#the-file-a-sim-serves)), and an http, mcp, browser or ws driver with `sim_target: true` (exit 4, SIM-02);
 - with a cli driver, refuses a binding that gives it neither a `wrapper` nor a `container` (exit 3, MODE-06), and a `container` whose `proof sandbox` isn't `proven` (exit 4, MODE-06), and starts no cli command while the tested commit makes a protected change or changes a file a command names, until `--approved-head` names the tested head (exit 4, INT-23); see [A cli suite](#a-cli-suite);
 - with a compose driver, runs each one-shot job itself, in the image the binding pins, from the service the base commit's Compose files define, and refuses Compose files inside the checkout (exit 3, MODE-01); see [A suite with one-shot jobs](#a-suite-with-one-shot-jobs);
-- with `--earlier-reports DIR`, says which earlier attempts of the same workflow run failed a scenario for the same commit and inputs, which makes [the verdict](#the-verdict) reject a passing re-run (see [Re-runs](#re-runs)).
 
 In the reference workflow, what the pull request can change and what comes from the base commit:
 
@@ -182,7 +181,6 @@ with `NEEDS: ${{ toJSON(needs) }}` in the step's `env`. It accepts the report (e
 - its `mode` is `authoritative`, or with `--mode local` `local`; a rehearsal never passes;
 - `result` is `passed` and `exit_code` 0, it isn't `aborted`, it has no `selection` (an `--only` or `--rerun-failed` run), it lists at least one scenario and every one is PASS, as many as `summary.scenarios` counts, and it has no `violations`, `errors` or `summary.integrity_violations`;
 - in authoritative mode, `trust.workflow_identity` is a verified identity whose `sha`, `run_id` and `run_attempt` are the report's `provenance.tested_commit`, `ci_run_id` and `ci_run_attempt`;
-- in authoritative mode, `earlier_attempts.status` isn't `failed`: no earlier attempt of the same workflow run had a scenario FAIL on the same tested commit and inputs, and a report from attempt 2 or later checked its earlier attempts (`earlier_attempts` present and not `not_checked`, so the workflow passed `--earlier-reports`) ([Re-runs](#re-runs)), feature `report.verdict_earlier_failures`;
 - with `--commit SHA`, the report tested that commit: `provenance.tested_commit`, or in a local report `provenance.commit` with `provenance.worktree_dirty: false`, so a local run in CI is tied to the commit the job checked out, with nothing changed or added beside it that Git doesn't ignore;
 - with `--run-id` and `--run-attempt`, authoritative only, it comes from that run and attempt;
 - with `--proctor-version V`, `provenance.proctor_version` is `V`, a leading `v` ignored, so the report comes from the release the workflow pinned;
@@ -190,7 +188,7 @@ with `NEEDS: ${{ toJSON(needs) }}` in the step's `env`. It accepts the report (e
 - with `--needs JSON`, GitHub's `needs` context, every job in it has the result `success`; a skipped or cancelled job fails it.
 - with `--proof NAME`, which can be repeated, at least one driver in `drivers[]` reports that proof and every one that does reports it `proven`: `--proof sandbox` fails a cli run whose commands didn't run in [`proctor-sandbox`](../reference/drivers/programs.md#proctor-sandbox), as the cli example's verdict requires, and `--proof job_container --proof pinned_image` one whose compose jobs didn't run, or ran an image the binding didn't pin ([A suite with one-shot jobs](#a-suite-with-one-shot-jobs)).
 
-`--github` takes `--commit` from `GITHUB_SHA` and, in authoritative mode, `--run-id` and `--run-attempt` from `GITHUB_RUN_ID` and `GITHUB_RUN_ATTEMPT`. A bad flag value exits 3. The verdict can only judge what the report says: whoever can write the report on the verify job's host can write one that passes, which is why that host must never run the pull request's code ([A cli suite](#a-cli-suite)).
+`--github` takes `--commit` from `GITHUB_SHA` and, in authoritative mode, `--run-id` and `--run-attempt` from `GITHUB_RUN_ID` and `GITHUB_RUN_ATTEMPT`. A bad flag value exits 3. The verdict can only judge what the report says: whoever can write the report on the verify job's host can write one that passes, which is why that host must never run the pull request's code ([A cli suite](#a-cli-suite)). It judges one attempt, not the ones before it: a re-run that passes replaces a failure in the merge check ([What it doesn't guarantee](../security-model.md#what-it-doesnt-guarantee)).
 
 ## Rehearsing a run
 
@@ -200,30 +198,13 @@ with `NEEDS: ${{ toJSON(needs) }}` in the step's `env`. It accepts the report (e
 proctor run --authoritative --rehearse --binding /tmp/binding.yaml --base main --report /tmp/report.json
 ```
 
-It takes the flags the workflow passes, `--env-file`, `--base-environment`, `--environment-var` and `--earlier-reports` included, runs every check above and then the scenarios, and skips only what GitHub alone can answer: the job's OIDC identity (MODE-03), with it whether the workflow changed (MODE-04), and GitHub's CODEOWNERS check (INT-11). OD-16 still reads the base's CODEOWNERS file. A rehearsal is never authoritative:
+It takes the flags the workflow passes, `--env-file`, `--base-environment` and `--environment-var` included, runs every check above and then the scenarios, and skips only what GitHub alone can answer: the job's OIDC identity (MODE-03), with it whether the workflow changed (MODE-04), and GitHub's CODEOWNERS check (INT-11). OD-16 still reads the base's CODEOWNERS file. A rehearsal is never authoritative:
 
 - its header and `RESULT` line say `rehearsal, non-authoritative`, and it lists each skipped check as `SKIPPED`;
-- its report has `mode: rehearsal`, `trust.reason`, the skipped checks in `trust.skipped`, and `skipped` for `trust.workflow_identity` and `trust.workflow_changed`, so a verdict that accepts only `mode: authoritative` with a verified identity, as the reference ones do, refuses it, and `--earlier-reports` ignores it;
+- its report has `mode: rehearsal`, `trust.reason`, the skipped checks in `trust.skipped`, and `skipped` for `trust.workflow_identity` and `trust.workflow_changed`, so a verdict that accepts only `mode: authoritative` with a verified identity, as the reference ones do, refuses it;
 - it writes no job summary, and is refused when `CI` or `GITHUB_ACTIONS` is set (exit 3), so a CI job can't run it in place of the authoritative run.
 
 Its exit codes are an authoritative run's.
-
-## Re-runs
-
-Anyone with write access can re-run a failed job, and a passing re-run would replace the failure in the merge check. Re-running until green hides real failures, so the verdict refuses it: a scenario that FAILed once on a commit, with a value the application got wrong, isn't made right by a later attempt that passed. The reference workflow uploads each attempt's report as the artifact `proctor-report-<attempt>`, and on a re-run downloads the earlier ones into a folder outside the checkout and passes it with `--earlier-reports`. Proctor then lists, in the report's `earlier_attempts`, on the terminal and in the job summary:
-
-- each earlier attempt that recorded a scenario FAIL for the same run, tested commit and input hashes, the binding's left out, with the failing scenario IDs (an ERROR or an integrity violation doesn't count);
-- each earlier attempt without such a report, as `unknown`, never as clean;
-- each file in the folder it ignored, with the reason: another run, commit or input hashes, a later attempt, a symbolic link or anything but a regular file, more than 64 MiB, or not an authoritative report.
-
-The run's result and exit code don't change, but [`proctor report verdict`](#the-verdict) rejects a report whose `earlier_attempts.status` is `failed` (exit 1, REP-13), naming each earlier attempt and the scenarios it failed:
-
-```text
-REJECTED (report-2.json, REP-13): 1 unmet condition
-  an earlier attempt of this workflow run had a scenario FAIL on the same tested commit and inputs (attempt 1 failed USR-004; REP-10), and a passing re-run doesn't replace a real failure: fix what failed, in the application, or in proctor/ if the agreed specification is what's wrong, where proctor diff shows it, and push; the new commit's run starts with no earlier attempts
-```
-
-"The same" means what `earlier_attempts` matches on: the same repository, workflow run and tested commit, and the same input hashes in `provenance.sha256` but the binding's. The binding isn't compared, since a re-run that builds the image again writes another digest into it, while the change under test is the same commit's; the protected inputs come from that commit, so they differ only when the run read other files, such as another `protected_paths` entry. Only a FAIL counts: an attempt that only had ERROR or NOT_RUN scenarios, such as one whose environment didn't start, checked nothing, so a re-run after it passes as usual, and so does one after an attempt left as `unknown`, whose report the folder doesn't hold. A new commit gets a new workflow run with no earlier attempts; [Reading a failed run](failures.md) says how to find what failed. Proctor needs no token or API call for this. A folder inside the checkout, or the flag in local mode, exits 3.
 
 ## The OIDC token
 

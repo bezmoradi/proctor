@@ -56,7 +56,7 @@ One of three:
 proctor run --rerun-failed /tmp/report.json --report /tmp/report-2.json
 ```
 
-runs only what didn't pass in that report, reported as partial ([Commands](../reference/cli.md#commands)). Run it once to tell a lasting failure from a passing accident, not until it passes: a scenario that fails only sometimes is a race or a leak, in the application or the environment, and is worth an issue of its own. In CI a re-run can't hide it either: [the verdict](ci-github.md#re-runs) rejects a passing re-run of a commit that failed a scenario before. A passing run that needed more than one look says so under `RESULT` ([Passes that needed help](../reference/reports.md#passes-that-needed-help)).
+runs only what didn't pass in that report, reported as partial ([Commands](../reference/cli.md#commands)). Run it once to tell a lasting failure from a passing accident, not until it passes: a scenario that fails only sometimes is a race or a leak, in the application or the environment, and is worth an issue of its own. In CI a re-run that passes replaces the failure in the merge check ([What it doesn't guarantee](../security-model.md#what-it-doesnt-guarantee)), so find the cause instead. A passing run that needed more than one look says so under `RESULT` ([Passes that needed help](../reference/reports.md#passes-that-needed-help)).
 
 ## 6. Write the issue
 

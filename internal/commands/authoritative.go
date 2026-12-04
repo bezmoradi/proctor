@@ -36,8 +36,8 @@ type authOptions struct {
 	callTimeout, readyTimeout     time.Duration
 	startTimeout                  time.Duration
 	progress                      func(runner.Progress)
-	earlier, envFile              string
-	earlierGiven, rehearse        bool
+	envFile                       string
+	rehearse                      bool
 	approved                      string
 	approvedGiven, event, brief   bool
 	lookup                        func(string) (string, bool)
@@ -82,7 +82,6 @@ type authReport struct {
 	Trust            authTrust               `json:"trust"`
 	Provenance       authProvenance          `json:"provenance"`
 	ProtectedChanges *protdiff.Result        `json:"protected_changes"`
-	EarlierAttempts  *earlierAttempts        `json:"earlier_attempts"`
 	Violations       []string                `json:"violations"`
 	Errors           []string                `json:"errors"`
 	RequiresFeatures []string                `json:"requires_features,omitempty"`
@@ -189,13 +188,6 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 			invalid("%v", err)
 		} else {
 			o.lookup = lookup
-		}
-	}
-	if o.earlierGiven && o.earlier == "" {
-		invalid("REP-10: --earlier-reports needs a folder; give the folder that holds the earlier attempts' reports")
-	} else if o.earlierGiven {
-		if inside, err := within(repo.Dir(), o.earlier); err == nil && inside {
-			invalid("REP-10: the earlier reports' folder %s is inside the repository checkout; it must come from outside it", o.earlier)
 		}
 	}
 
@@ -428,7 +420,6 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		n := ar.ProtectedChanges.Count()
 		ar.Summary.ProtectedChanges = &n
 	}
-	ar.EarlierAttempts = checkEarlier(o.earlier, o.earlierGiven, ar.Provenance)
 	ar.Provenance.EndedAt = time.Now().UTC().Format(time.RFC3339Nano)
 
 	data, err := json.MarshalIndent(ar, "", "  ")
@@ -572,8 +563,7 @@ func sortedNames[V any](m map[string]V) []string {
 }
 
 func newAuthReport(mode string) *authReport {
-	ar := &authReport{Mode: mode, Violations: []string{}, Errors: []string{}, Drivers: []runner.DriverInfo{}, Scenarios: []runner.ScenarioResult{},
-		EarlierAttempts: notCheckedEarlier("the run stopped before it read any earlier report")}
+	ar := &authReport{Mode: mode, Violations: []string{}, Errors: []string{}, Drivers: []runner.DriverInfo{}, Scenarios: []runner.ScenarioResult{}}
 	ar.Trust = authTrust{WorkflowIdentity: "unverified", WorkflowChanged: "unknown", CodeownersErrors: []string{}, UnownedProtectedPaths: []string{},
 		RepositoryDriversFromBase: []string{}, RepositoryDriversNotInBase: []string{}, CLICommands: cliNotYet, CLIFilesChanged: []string{}}
 	ar.Provenance = authProvenance{ProctorVersion: Version, StartedAt: time.Now().UTC().Format(time.RFC3339Nano),
@@ -847,7 +837,6 @@ func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out 
 	if ar.Instances != nil {
 		writeInstanceLines(w, ar.Instances)
 	}
-	writeEarlier(w, ar.EarlierAttempts)
 	writeDrivers(w, ar.Drivers)
 	for _, n := range ar.Trust.RepositoryDriversFromBase {
 		fmt.Fprintf(w, "FROM BASE          driver %s: %s\n", safe(n), fromBaseNote)
@@ -939,7 +928,6 @@ func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config str
 			}
 		}
 	}
-	writeEarlierSummary(w, ar.EarlierAttempts)
 	if len(ar.Drivers) > 0 {
 		fmt.Fprintln(w, "| Driver | Program | Version | Origin | Proofs |\n|---|---|---|---|---|")
 		for _, d := range ar.Drivers {

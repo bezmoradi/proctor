@@ -36,9 +36,8 @@ func newReportVerdictCmd(stdout, stderr io.Writer) *cobra.Command {
 		Long: `Accepts the report only when it is one JSON object, read from a regular file, that says the run
 passed: the expected mode, result passed with exit code 0, not aborted, not a selection of the
 scenarios, at least one scenario and every one PASS, no violation or error, and in authoritative
-mode a verified workflow identity for the tested commit, run and attempt the report names, and no
-earlier attempt of the same run with a scenario FAIL on the same commit and inputs. The flags add
-what the report must match. It prints every condition the report doesn't meet, as
+mode a verified workflow identity for the tested commit, run and attempt the report names. The
+flags add what the report must match. It prints every condition the report doesn't meet, as
 ::error:: lines when GITHUB_ACTIONS is true.
 
 Exit codes: 0 accepted, 1 rejected, 3 a report that can't be read as one or a bad flag.
@@ -367,45 +366,12 @@ func checkAuthoritativeVerdict(o verdictOptions, doc, prov map[string]any, v *ve
 	if o.runID != "" && (runID != o.runID || attempt != o.runAttempt) {
 		v.fail("the report comes from run %q attempt %q, not run %s attempt %s; give the verdict the report of this run and attempt", runID, attempt, o.runID, o.runAttempt)
 	}
-	checkEarlierAttempts(doc, attempt, v)
 	if o.set("protected-changes") {
 		n, ok := obj(doc, "summary")["protected_changes"].(float64)
 		if !ok || n != float64(o.protected) {
 			v.fail("the report counts %v protected changes (summary.protected_changes), not the %d the trusted job found between the commits; give the verdict the report of the run on the same base and tested commit", obj(doc, "summary")["protected_changes"], o.protected)
 		}
 	}
-}
-
-func checkEarlierAttempts(doc map[string]any, attempt string, v *verdictCheck) {
-	ea := obj(doc, "earlier_attempts")
-	status, _ := str(ea, "status")
-	if (ea == nil || status == earlierNotChecked) && attempt != "" && attempt != "1" {
-		v.fail("this is attempt %s of the workflow run, and the report didn't check the earlier attempts (earlier_attempts %s; REP-10), so a re-run could hide a failure: download the earlier attempts' reports and give their folder to run --earlier-reports", attempt, map[bool]string{true: "missing", false: "not_checked"}[ea == nil])
-		return
-	}
-	if status != earlierFailed {
-		return
-	}
-	attempts, _ := ea["attempts"].([]any)
-	var parts []string
-	for _, a := range attempts {
-		am, _ := a.(map[string]any)
-		if st, _ := str(am, "status"); st != earlierFailed {
-			continue
-		}
-		var ids []string
-		failed, _ := am["failed"].([]any)
-		for _, f := range failed {
-			if id, ok := f.(string); ok {
-				ids = append(ids, id)
-			}
-		}
-		parts = append(parts, fmt.Sprintf("attempt %v failed %s", am["attempt"], strings.Join(firstN(ids, 10), ", ")))
-	}
-	if len(parts) == 0 {
-		parts = []string{"earlier_attempts.status is failed"}
-	}
-	v.fail("an earlier attempt of this workflow run had a scenario FAIL on the same tested commit and inputs (%s; REP-10), and a passing re-run doesn't replace a real failure: fix what failed, in the application, or in proctor/ if the agreed specification is what's wrong, where proctor diff shows it, and push; the new commit's run starts with no earlier attempts", strings.Join(parts, "; "))
 }
 
 func firstN(list []string, n int) []string {

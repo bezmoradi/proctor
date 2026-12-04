@@ -30,7 +30,7 @@ import (
 type runOptions struct {
 	common
 	binding, commit, base, prHead, report string
-	received, earlier                     string
+	received                              string
 	approved                              string
 	authoritative, noProgress, rehearse   bool
 	brief                                 bool
@@ -92,7 +92,6 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 	f.StringVar(&o.report, "report", "", "where to write the JSON report: required with --authoritative; in local mode it gets the document --json prints, with mode 0600")
 	f.BoolVar(&o.noProgress, "no-progress", false, "don't write a line to stderr as each scenario finishes")
 	f.BoolVar(&o.brief, "brief", false, "print one line for each scenario that didn't pass, with its first failing or erroring step and that step's first failed assertion, expected and actual, then the RESULT line, and no progress lines; for agents and scripts; not with --json")
-	f.StringVar(&o.earlier, "earlier-reports", "", "with --authoritative: folder, outside the repository, holding the JSON reports of this workflow run's earlier attempts; the report and job summary name each earlier attempt that recorded a behavioral FAIL for the same tested commit and input hashes, and each attempt without such a report as unknown, without changing the result; proctor report verdict rejects a report with such a FAIL (REP-10)")
 	f.StringVar(&o.approved, "approved-head", "", "with --authoritative: the pull request head (with --pr-head) or the tested commit (with --base) that a code owner approved, which the trusted job checked; only then does a run start cli commands while the tested commit makes protected changes or changes a file a command names (INT-23)")
 	f.StringSliceVar(&o.only, "only", nil, "local mode only: run just these scenarios, tables, table cases or specification ids (comma-separated or repeated); the run is reported as partial")
 	f.StringVar(&o.rerunFailed, "rerun-failed", "", "local mode only: run just the scenarios and table cases that didn't pass in this saved JSON report; the run is reported as partial")
@@ -201,10 +200,10 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		}
 		return runAuthoritative(ctx, authOptions{c: c, binding: bindingPath, commit: o.commit, base: o.base, prHead: o.prHead, report: o.report,
 			received: o.received, callTimeout: o.callTimeout, readyTimeout: o.readyTimeout, progress: progress,
-			earlier: o.earlier, earlierGiven: o.set("earlier-reports"), startTimeout: o.startTimeout, envFile: o.envFile, rehearse: o.rehearse,
+			startTimeout: o.startTimeout, envFile: o.envFile, rehearse: o.rehearse,
 			approved: o.approved, approvedGiven: o.set("approved-head"), brief: o.brief, event: o.githubEvent, baseEnvironment: o.baseEnvironment, envVars: given, upTimeout: o.upTimeout, downTimeout: o.downTimeout}, stdout, stderr)
 	}
-	for _, name := range []string{"commit", "base", "pr-head", "earlier-reports", "rehearse", "approved-head", "github-event", "base-environment", "environment-var"} {
+	for _, name := range []string{"commit", "base", "pr-head", "rehearse", "approved-head", "github-event", "base-environment", "environment-var"} {
 		if o.set(name) {
 			return refuse("proctor run: ", "--"+name+" is only for --authoritative")
 		}

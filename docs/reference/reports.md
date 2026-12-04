@@ -405,7 +405,6 @@ An instance:
 | `trust` | object | | below |
 | `provenance` | object | | below |
 | `protected_changes` | object | once compared | the [diff](#the-diff-report) of the protected files between the base and the tested commit |
-| `earlier_attempts` | object | | [Earlier attempts](#earlier-attempts) |
 | `requires_features` | list of text | when INT-22 refuses a used feature `requires.features` leaves out | the whole list, as in the validate report's `report.requires_features`, since this report has no `report` object (feature `int22.full_list_authoritative`) |
 | `instances` | object | with `--base-environment` | [Instances](#instances), for its one instance |
 
@@ -444,18 +443,6 @@ An instance:
 | `started_at`, `ended_at` | text | | when it started and ended |
 
 A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fields with `mode: rehearsal`, `trust.reason`, `trust.skipped` (each check it skipped, with its rule), and `skipped` as `trust.workflow_identity` and `trust.workflow_changed`.
-
-#### Earlier attempts
-
-`earlier_attempts` lists what earlier attempts of the same workflow run recorded ([Re-runs](../guides/ci-github.md#re-runs); feature `report.earlier_attempts`):
-
-| Field | Type | When | Meaning |
-|---|---|---|---|
-| `status` | text | | `first_attempt` (none recorded), `no_fail`, `failed` (one had a scenario FAIL on the same tested commit and inputs, which [`proctor report verdict`](../guides/ci-github.md#the-verdict) rejects, REP-13), `unknown` or `not_checked` |
-| `reason` | text | when it is `unknown` or `not_checked` | why |
-| `folder` | text | with `--earlier-reports` | the folder read |
-| `attempts` | list of objects | | each earlier attempt, with `attempt`, `status`, `result`, `failed` (the scenarios that failed), `files` and `reason` |
-| `ignored` | list of objects | | each file ignored, with `file` and `reason` |
 
 ### The validate and integrity report
 

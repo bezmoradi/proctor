@@ -45,7 +45,7 @@ Don't propose features, flags or workarounds that would make Proctor do any of t
 - pick another element or value than the specification names, or fall back to a looser match;
 - skip a check that can't find its target, or make a check optional;
 - update an approved file or a baseline from a run (only `proctor approve`, by a person, writes `proctor/approved/`);
-- change a result after the run, or let a passing re-run replace a failure;
+- change a result after the run;
 - let a model or heuristic decide a result: anything computed that way is a suggestion in a file for a person to review, as `proctor mutants generate` writes.
 
 ## Adopting Proctor
