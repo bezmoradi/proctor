@@ -47,7 +47,7 @@ Each scenario, table case and step is PASS, FAIL, ERROR or NOT_RUN. FAIL means t
 | `setup_failed` | A setup step didn't pass, so the scenario's steps didn't run: the scenario is ERROR, the setup step ERROR and each step NOT_RUN with this reason, while its cleanup still runs. When a table's setup doesn't pass, its rows are NOT_RUN and the table is ERROR, each with this reason |
 | `transcript_not_approved`, `transcript_changed` | FAIL: the scenario has no approved transcript yet, or its transcript differs from the approved one (see [Approved transcripts](../guides/approvals.md#approved-transcripts)) |
 | `transcript_too_large`, `transcript_not_written`, `transcript_unusable` | ERROR: the transcript is over `max_bytes`, the received file couldn't be written, or the approved file couldn't be compared |
-| `trust_violation` | A driver's proof failed, such as the read-only check of a database role (DB-04) or a Redis user (REDIS-05), so no scenario ran (exit 4) |
+| `trust_violation` | A driver's proof failed, such as the read-only check of a database role (DB-04) or a Redis user (REDIS-05), so no scenario ran (exit 4). The terminal prints each failed proof once, as an `INTEGRITY` line naming the driver and the proof, not also under the driver in `Drivers:`; the report keeps it in `violations` and `drivers[].proofs` (feature `run.proof_once`) |
 
 ## Reports
 

@@ -604,7 +604,7 @@ func (r *Runner) sample(ctx context.Context, h *host, op protocol.Operation, arg
 	defer cancel()
 	var res protocol.CallResult
 	p := protocol.CallParams{Op: op.Name, Args: args, Credential: cred, Handle: handle, Open: open, DeadlineMS: callTimeout.Milliseconds(), Files: files}
-	err := h.client.Call(cctx, protocol.MethodCall, p, &res)
+	err := r.sess.withStderr(h.client, h.client.Call(cctx, protocol.MethodCall, p, &res))
 	if err != nil {
 		if brokenClient(err) {
 			r.markDead(h)

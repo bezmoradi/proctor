@@ -214,6 +214,9 @@ func writeDrivers(w io.Writer, drivers []runner.DriverInfo) {
 		}
 		fmt.Fprintln(w, line)
 		for _, p := range d.Proofs {
+			if p.Failed() {
+				continue
+			}
 			line := fmt.Sprintf("  %-14s proof %s: %s", "", safe(p.Name), safe(p.Status))
 			if p.Detail != "" {
 				line += " (" + safe(p.Detail) + ")"

@@ -62,7 +62,7 @@ go get github.com/bezmoradi/proctor/protocol@v0.8.0
 
 Rebuild the driver when you upgrade Proctor, since another release's module may speak another [protocol version](#protocol-versions). A `replace` to a folder outside the driver's repository makes a program no one else can rebuild, so require the module by version. To build without downloading modules, run `go mod vendor` in the driver's folder: `pin` and the reference workflow then build with `-mod=vendor`, and the vendored code is protected and reviewed with the rest.
 
-To start, copy [`protocol/cmd/proctor-driver-example/`](../../protocol/cmd/proctor-driver-example/main.go), a driver with one `observe` operation; the [sample's kafka driver](../../examples/sample/README.md) is a larger one. `protocol.Serve` answers Proctor's JSON-RPC messages on stdin and stdout, and sends `os.Stdout` to stderr, so log to stderr: the report's `drivers[].stderr` keeps it. Proctor sends, in this order:
+To start, copy [`protocol/cmd/proctor-driver-example/`](../../protocol/cmd/proctor-driver-example/main.go), a driver with one `observe` operation; the [sample's kafka driver](../../examples/sample/README.md) is a larger one. `protocol.Serve` answers Proctor's JSON-RPC messages on stdin and stdout, and sends `os.Stdout` to stderr, so log to stderr: the report's `drivers[].stderr` keeps it, and when the driver stops before it answers, the message shows its `panic:` line or last line ([Step timeouts](specifications.md#step-timeouts)). Proctor sends, in this order:
 
 | Message | The driver | Go method |
 |---|---|---|

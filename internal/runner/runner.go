@@ -312,6 +312,10 @@ type Proof struct {
 	Detail string `json:"detail,omitempty"`
 }
 
+func (p Proof) Failed() bool {
+	return p.Status != protocol.ProofProven && p.Status != protocol.ProofUnproven
+}
+
 type DriverInfo struct {
 	Instance         int             `json:"instance,omitempty"`
 	Name             string          `json:"name"`
@@ -1252,7 +1256,7 @@ func (r *Runner) readyWithin(ctx, rctx context.Context, h *host) string {
 	for {
 		var res protocol.ReadyResult
 		cctx, ccancel := context.WithTimeout(rctx, r.opt.CallTimeout+callMargin)
-		err := h.client.Call(cctx, protocol.MethodReady, protocol.Empty{}, &res)
+		err := r.sess.withStderr(h.client, h.client.Call(cctx, protocol.MethodReady, protocol.Empty{}, &res))
 		ccancel()
 		if err == nil && res.Ready {
 			return ""
@@ -1304,7 +1308,7 @@ func (r *Runner) prove(ctx context.Context) ([]string, string) {
 func (r *Runner) proveHost(ctx context.Context, h *host) ([]Proof, []string, string) {
 	var res protocol.ProveResult
 	cctx, cancel := context.WithTimeout(ctx, r.opt.CallTimeout+callMargin)
-	err := h.client.Call(cctx, protocol.MethodProve, protocol.Empty{}, &res)
+	err := r.sess.withStderr(h.client, h.client.Call(cctx, protocol.MethodProve, protocol.Empty{}, &res))
 	cancel()
 	if err != nil {
 		pe := asProtocolError(err)
@@ -1315,9 +1319,9 @@ func (r *Runner) proveHost(ctx context.Context, h *host) ([]Proof, []string, str
 	var out []string
 	failed := 0
 	for _, p := range res.Proofs {
-		proofs = append(proofs, Proof{Name: p.Name, Status: p.Status, Detail: p.Detail})
-		switch p.Status {
-		case protocol.ProofProven, protocol.ProofUnproven:
+		proof := Proof{Name: p.Name, Status: p.Status, Detail: p.Detail}
+		proofs = append(proofs, proof)
+		if !proof.Failed() {
 			continue
 		}
 		failed++

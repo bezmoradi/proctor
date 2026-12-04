@@ -115,6 +115,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `docker.volume_socket` | The docker driver reads a Docker socket reached through a bind or a local bind volume as `docker_socket` | No |
 | `drivers.args_object` | A step without `with` sends a driver `{}`, not `null`, when its operation's `args_schema` refuses `null` and accepts an object ([Repository drivers](../guides/repository-drivers.md#what-a-driver-gets)) | No |
 | `drivers.compute` | An operation of kind `compute`, which only calculates a value from its arguments and the clock: its steps need no expectation, may stand in setup, and are never an act's state check ([Compute](../concepts.md#acts-observations-and-state-checks)); a repository driver's `operations` may name it | Yes: `compute` in a repository driver's `operations` |
+| `drivers.crash_stderr` | A driver that stops or breaks the protocol before it answers has one line of its stderr, such as a `panic:` line, scrubbed and cut at 240 bytes, at the end of the message ([Step timeouts](../guides/specifications.md#step-timeouts)) | No |
 | `drivers.open_on_as` | A call's `open` is true for every step that names `as` on an operation that opens a handle, not only a `handle_optional` one | No |
 | `drivers.pin` | The `proctor drivers pin` command, with `--check` ([Pinning](../guides/repository-drivers.md#pinning)) | No: a command |
 | `drivers.process_group` | A driver's child processes are stopped with it | No |
@@ -340,6 +341,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `run.plan_busiest` | The plan's floor line names the heaviest file or group and gives this run's busiest instance's weight beside it, and each placed file's weight | No |
 | `run.plan_fewer_reason` | When a run starts fewer instances than `--instances` asks for, the plan says why | No |
 | `run.plan_floor` | The plan of a run on instances names its floor, the heaviest file or group | No |
+| `run.proof_once` | A failed driver proof is printed once, as its `INTEGRITY` line, not also under its driver in the `Drivers:` list ([Results and reasons](reports.md#results-and-reasons)) | No |
 | `run.recover_down` | A run first runs `down` for an instance number whose last run never finished its own | No |
 | `run.rehearse` | `proctor run --authoritative --rehearse`: every authoritative check but the GitHub-only ones, reported as `mode: rehearsal` | No: a flag |
 | `run.report_path_checked` | `proctor run` checks the `--report` path before anything starts | No |

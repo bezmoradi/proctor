@@ -545,7 +545,7 @@ func (sess *session) start(ctx context.Context, h *host, policy, conn any, secre
 		return
 	}
 	if err != nil {
-		probs.add(ExitError, "driver %s: hello failed: %v%s", h.name, err, stderrHint(c))
+		probs.add(ExitError, "driver %s: hello failed: %v%s", h.name, err, sess.stderrHint(c))
 		return
 	}
 	var spoken struct {
@@ -557,7 +557,7 @@ func (sess *session) start(ctx context.Context, h *host, policy, conn any, secre
 		return
 	}
 	if err := protocol.Decode(hello, &h.hello); err != nil {
-		probs.add(ExitError, "driver %s: hello failed: unreadable result of hello: %v%s", h.name, err, stderrHint(c))
+		probs.add(ExitError, "driver %s: hello failed: unreadable result of hello: %v%s", h.name, err, sess.stderrHint(c))
 		return
 	}
 	if msgs := checkHello(h); len(msgs) > 0 {
@@ -586,7 +586,7 @@ func (sess *session) start(ctx context.Context, h *host, policy, conn any, secre
 	}
 	cctx, cancel = sess.callCtx(ctx)
 	var configured protocol.ConfigureResult
-	err = c.Call(cctx, protocol.MethodConfigure, protocol.ConfigureParams{Policy: policy, Connection: conn, Secrets: secrets}, &configured)
+	err = sess.withStderr(c, c.Call(cctx, protocol.MethodConfigure, protocol.ConfigureParams{Policy: policy, Connection: conn, Secrets: secrets}, &configured))
 	cancel()
 	if err != nil {
 		code := ExitInvalid
@@ -633,18 +633,48 @@ func (sess *session) entries() map[string][]model.PolicyEntry {
 	return out
 }
 
-func stderrHint(c *protocol.Client) string {
-	b := strings.TrimSpace(string(c.Stderr()))
-	if b == "" {
+const stderrShown = 240
+
+func (sess *session) stderrHint(c *protocol.Client) string {
+	line := stderrLine(string(c.Stderr()))
+	if line == "" {
 		return ""
 	}
-	if i := strings.LastIndexByte(b, '\n'); i >= 0 {
-		b = b[i+1:]
+	return "; its stderr: " + cut(sess.scrub.clean(line), stderrShown)
+}
+
+func stderrLine(raw string) string {
+	lines := strings.Split(raw, "\n")
+	for _, l := range lines {
+		if strings.HasPrefix(l, "panic: ") || strings.HasPrefix(l, "fatal error: ") {
+			return strings.TrimSpace(l)
+		}
 	}
-	if len(b) > 200 {
-		b = b[:200]
+	for i := len(lines) - 1; i >= 0; i-- {
+		l := strings.TrimSpace(lines[i])
+		if l == "" || l != strings.TrimLeft(lines[i], " \t") || strings.HasPrefix(l, "goroutine ") || strings.HasPrefix(l, "proctor: ") {
+			continue
+		}
+		return l
 	}
-	return "; its last log line: " + b
+	return ""
+}
+
+func (sess *session) withStderr(c *protocol.Client, err error) error {
+	if c == nil || !brokenClient(err) || errors.Is(err, protocol.ErrTimeout) {
+		return err
+	}
+	hint := sess.stderrHint(c)
+	if hint == "" {
+		return err
+	}
+	var pe *protocol.Error
+	if errors.As(err, &pe) {
+		cp := *pe
+		cp.Message += hint
+		return &cp
+	}
+	return fmt.Errorf("%w%s", err, hint)
 }
 
 func (h *host) versionProblem(spoken int) (int, string) {
@@ -1000,8 +1030,8 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 	for i, ex := range expects {
 		var got protocol.ValidateResult
 		cctx, cancel := sess.callCtx(ctx)
-		err := h.client.Call(cctx, protocol.MethodValidate, protocol.ValidateParams{Op: opName, Args: args, Identity: st.Identity,
-			Variant: st.Variant, Expect: ex, Setup: setup, Save: model.SavePaths(st.Save), Files: sent}, &got)
+		err := sess.withStderr(h.client, h.client.Call(cctx, protocol.MethodValidate, protocol.ValidateParams{Op: opName, Args: args, Identity: st.Identity,
+			Variant: st.Variant, Expect: ex, Setup: setup, Save: model.SavePaths(st.Save), Files: sent}, &got))
 		cancel()
 		if err != nil {
 			return info, fmt.Errorf("driver %s: validate failed: %v", name, err)

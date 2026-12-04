@@ -143,7 +143,7 @@ func (r *Runner) closeHandles(ctx context.Context, hs *handleSet) []HandleRecord
 			continue
 		}
 		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), r.opt.CallTimeout+callMargin)
-		err := ref.h.client.Call(cctx, protocol.MethodClose, protocol.CloseParams{Handle: ref.id}, nil)
+		err := r.sess.withStderr(ref.h.client, ref.h.client.Call(cctx, protocol.MethodClose, protocol.CloseParams{Handle: ref.id}, nil))
 		cancel()
 		if err != nil {
 			if brokenClient(err) {
