@@ -47,6 +47,7 @@ jobs:
           FROM $SUBJECT_BASE_IMAGE
           COPY proctor/ /opt/proctor/
           COPY proctor-driver-kafka /opt/kafka/proctor-driver-kafka
+          ENV PATH=/opt/proctor:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
           ENTRYPOINT ["/opt/proctor/proctor"]
           EOF
           docker build --platform linux/amd64 --file "$RUNNER_TEMP/Dockerfile" --tag proctor-subject:tested "$RUNNER_TEMP/subject-image"
