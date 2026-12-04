@@ -1,5 +1,7 @@
 # Proctor
 
+**Proctor is under active development and hasn't reached 1.0. Any release may rename or remove a command, flag, configuration key, specification field or rule, with no deprecation period, so pin the version you install and run `proctor validate` after you upgrade.**
+
 Proctor checks that an application still does what people agreed it should do, and refuses to report a pass when the agreement itself was quietly changed. It is for codebases where AI coding agents change the code, the tests and the test configuration in the same pull request.
 
 - The expected behavior lives in YAML specifications under a protected folder, and people approve changes to them through code-owner review.
