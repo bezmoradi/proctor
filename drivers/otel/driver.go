@@ -318,7 +318,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 				v.add("HTTP-02", path, secretRefusal, n, "a telemetry filter")
 			case fillRE.MatchString(n):
 				v.add("HTTP-02", path, fillRefusal, n, "a telemetry filter")
-			case n == "run.id", savedRE.MatchString(n):
+			case refs.RunScoped(n), savedRE.MatchString(n):
 				scoped = true
 			}
 		}
@@ -370,7 +370,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		scoped = true
 	}
 	if !scoped {
-		v.add("OTEL-01", "$.with", "otel.%s reads every record the receiver holds, other scenarios' and earlier runs' included; set trace_id (save it from an http.request with trace: true), or filter on a value that holds ${run.id} or a saved value", p.Op)
+		v.add("OTEL-01", "$.with", "otel.%s reads every record the receiver holds, other scenarios' and earlier runs' included; set trace_id (save it from an http.request with trace: true), or filter on a value that holds ${run.id}, a ${uuid.<label>} or a saved value", p.Op)
 	}
 	v.r.Refs = refs.NamesIn(args)
 	return v.r, nil

@@ -18,7 +18,6 @@ import (
 )
 
 const (
-	runIDRef       = "run.id"
 	codePath       = "$.code"
 	codeNumberPath = "$.code_number"
 	durationPath   = "$.duration_ms"
@@ -200,7 +199,7 @@ func (v *validation) entry(p protocol.ValidateParams, e *entry, fallback string)
 
 func runScoped(names []string) bool {
 	for _, n := range names {
-		if n == runIDRef || savedNameRE.MatchString(n) {
+		if refs.RunScoped(n) || savedNameRE.MatchString(n) {
 			return true
 		}
 	}

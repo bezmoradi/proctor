@@ -24,7 +24,7 @@ var (
 	secretRE = regexp.MustCompile(`^secret\.`)
 )
 
-const errScoped = "redis.keys lists every key that matches, other scenarios' and earlier runs' included; give a match that holds ${run.id} or a value saved by an earlier step, such as session:${run.id}:*"
+const errScoped = "redis.keys lists every key that matches, other scenarios' and earlier runs' included; give a match that holds ${run.id}, a ${uuid.<label>} or a value saved by an earlier step, such as session:${run.id}:*"
 
 type validation struct {
 	r protocol.ValidateResult
@@ -219,7 +219,7 @@ func (v *validation) template(at, s string, isGlob bool) (glob, bool, bool) {
 		before = ""
 		name := t.Name
 		switch {
-		case name == "run.id", savedRE.MatchString(name):
+		case refs.RunScoped(name), savedRE.MatchString(name):
 			scoped = true
 		case valueRE.MatchString(name), refs.Computed(name):
 		case secretRE.MatchString(name):

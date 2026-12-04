@@ -151,7 +151,7 @@ tables:
       - [kv_b, b, beta]
 ```
 
-A row's steps are checked as a scenario's are: a later step of the row checks an act's state (EXE-07), FIX-05 and EXE-09 look across the table's rows as they do for rows of one step, and each step can have its own `eventually`, `timeout`, `save` (the value is the row's own), `no_state_check`, `waive` (a waiver can name its `rows`), and `as` and `on` for a handle that the row's later steps and cleanup use. The report and the terminal name a step `case <case id> <step id>`; `--only` takes a case id, a transcript is approved per case, and a mutant's `killed_by` names cases. Rows share the table's `${run.id}`, so build what a row creates from its cells as well. A table with `steps` can't also have `do`, `identity`, `variant`, `with`, `expect`, `eventually`, `consistently`, `never`, `timeout`, `wait`, `repeat`, `no_state_check` or `waive`, which go on its steps (TBL-01); every column but the case id must be used by the `identity`, `variant`, `with` or `expect` of one of the steps (TBL-01), and `${row...}` anywhere else in a step, such as `save` or `eventually`, is refused (TBL-05), both exit 3. Older Proctor versions refuse `steps` on a table (feature `tables.steps`).
+A row's steps are checked as a scenario's are: a later step of the row checks an act's state (EXE-07), FIX-05 and EXE-09 look across the table's rows as they do for rows of one step, and each step can have its own `eventually`, `timeout`, `save` (the value is the row's own), `no_state_check`, `waive` (a waiver can name its `rows`), and `as` and `on` for a handle that the row's later steps and cleanup use. The report and the terminal name a step `case <case id> <step id>`; `--only` takes a case id, a transcript is approved per case, and a mutant's `killed_by` names cases. Rows share the table's `${run.id}`, so build what a row creates from its cells as well, or from a [`${uuid.<label>}`](#uuids-the-application-requires) that only the row's steps use, which each row makes anew. A table with `steps` can't also have `do`, `identity`, `variant`, `with`, `expect`, `eventually`, `consistently`, `never`, `timeout`, `wait`, `repeat`, `no_state_check` or `waive`, which go on its steps (TBL-01); every column but the case id must be used by the `identity`, `variant`, `with` or `expect` of one of the steps (TBL-01), and `${row...}` anywhere else in a step, such as `save` or `eventually`, is refused (TBL-05), both exit 3. Older Proctor versions refuse `steps` on a table (feature `tables.steps`).
 
 ### Setup, cleanup and teardown
 
@@ -492,6 +492,27 @@ The application's log must never hold a credential or secret Proctor knows: an i
 An application that exports its logs over OTLP is checked the same way with `app_logs: { otel: <endpoint> }` in the binding, the address of the `proctor-sim-otel` receiver it exports to (see [Telemetry](../reference/drivers.md#telemetry)), instead of `file`; give exactly one of the two (exit 3). The window is the receiver's log records from the scenario's start to its end, whoever sent them, so an undeclared ERROR from any service fails the scenario. A record's level is its `severity`, its message the body (a map body is an object message), and it reads as one JSON line, `{"time","level","msg","service","trace_id","span_id",<attributes>}`, with an attribute whose name clashes with one of those under `attributes`; `expect_logs`, approved logs and redaction work as with a file. A record without a severity is ERROR `app_logs_unparsed` unless `unparsed: allow`, and `format`, `level_field`, `message_field` and `level_numbers` can't be set with `otel` (exit 3). A receiver that refuses log records during a scenario (it's full, or a record is too large), or restarts, makes the scenario ERROR `app_logs_unreadable`.
 
 Before reading the window, a scenario waits `app_logs.flush_wait` for the application's last lines: `300ms` by default with a file, `1500ms` with `otel` (exporters send logs in batches), at most `10s`.
+
+## UUIDs the application requires
+
+`${run.id}` keeps what a scenario writes apart from what earlier runs left, but an application that takes only a UUID, such as a worker whose events carry a UUID id, can't be given one built from it, and a fixed UUID matches what the last run against the same environment stored: a worker that ignores an event id it has seen (`ON CONFLICT DO NOTHING`) would then pass without storing anything. Write `${uuid.<label>}` instead: a random UUID, made once for the scenario, that every step naming the same label sends or expects (feature `references.uuid`):
+
+```yaml
+- id: event
+  do: bus.produce
+  with:
+    topic: users.events
+    key: "${uuid.event}"
+    value: { id: "${uuid.event}", type: user.created, data: { name: "Ada ${run.id}" } }
+  expect: { at_least: { $.offset: 0 } }
+- id: stored
+  do: db.query
+  with: { connection: app, query: "select name from users where event_id = $1", args: ["${uuid.event}"] }
+  eventually: { within: 10s, every: 200ms }
+  expect: { equal: { $.row_count: 1, "$.rows[0].name": "Ada ${run.id}" } }
+```
+
+Each run sends a new id, and FIX-05 counts a value that holds `${uuid.event}` as the run's own, as it does `${run.id}`. A [repeated step](#pacing-and-repeating-a-step) sends the same id each time, so `repeat: { times: 2 }` on `event` checks that a worker stores an event delivered twice once. A table's rows each get their own value of a label, unless the table's `setup`, `teardown` or `expect_logs` uses it. [UUIDs](../reference/specifications.md#uuids) has the rules.
 
 ## Dates and times
 

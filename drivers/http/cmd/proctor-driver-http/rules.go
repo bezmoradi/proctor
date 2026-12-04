@@ -20,7 +20,6 @@ var (
 
 const (
 	maxFill     = 16 << 20
-	runIDRef    = "run.id"
 	doubleSlash = "/" + "/"
 )
 

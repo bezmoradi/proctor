@@ -74,6 +74,8 @@ func (r *Report) validateInvariants(c *model.Config) {
 				switch {
 				case n == expr.RunID:
 					r.add(Invalid, invariantRule, p, "%s: ${run.id} can't be used in an invariant, which belongs to no scenario, so it would match nothing and always hold", where)
+				case expr.IsUUID(n):
+					r.add(Invalid, invariantRule, p, "%s: ${%s} can't be used in an invariant, which belongs to no scenario, so it would match nothing and always hold", where, n)
 				case expr.VarName(n):
 					r.add(Invalid, invariantRule, p, "%s: ${%s} can't be used in an invariant: no step saves values for it", where, n)
 				case strings.HasPrefix(n, "row."):

@@ -16,8 +16,6 @@ import (
 	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
-const runIDRef = "run.id"
-
 var savedNameRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 type validation struct {
@@ -222,7 +220,7 @@ func (v *validation) condition(args map[string]any) {
 
 func runScoped(names []string) bool {
 	for _, n := range names {
-		if n == runIDRef || savedNameRE.MatchString(n) {
+		if refs.RunScoped(n) || savedNameRE.MatchString(n) {
 			return true
 		}
 	}

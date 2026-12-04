@@ -51,6 +51,8 @@ To check a worker, send it the message it consumes, then read what it publishes 
 
 A worker that writes to a database instead is checked through that database's driver and a relation.
 
+When the worker requires a UUID, such as an event id, send `${uuid.<label>}` and expect the same label in later steps; each run makes a new one, so a worker that skips ids it has seen still stores the event ([UUIDs the application requires](../../../../docs/guides/specifications.md#uuids-the-application-requires)).
+
 ## Upstream services the application calls
 
 Fake them with Proctor's simulators, each read by its own driver: HTTP (`stub`), WebSocket (`wsstub`), OpenID Connect (`oidcstub`), mail (`mailstub`), gRPC (`grpcstub`), SES (`ses`) and OpenTelemetry (`otel`). See [Fakes](fakes.md).

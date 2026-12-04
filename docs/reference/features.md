@@ -285,6 +285,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `references.secret_matchers` | `${secret.<name>}` in `excludes` and `differs` | Yes: `${secret...}` in a step's `excludes` or `differs` |
 | `references.text_where_text` | A whole reference to a number or a boolean is sent as its text where the operation's `args_schema` takes only text | No: how Proctor fills in a value |
 | `references.time` | `${time.now}` and `${time.today}`, with offsets and formats, read once per scenario, and the report's `time_now` ([Times](specifications.md#times)) | Yes: `${time...}` in a step's `with`, expectations or `retry` |
+| `references.uuid` | `${uuid.<label>}`, a random version-4 UUID made once per scenario run and label, which counts as `${run.id}` does for FIX-05 and EXE-09 ([UUIDs](specifications.md#uuids)) | Yes: `${uuid...}` in a step's `with`, expectations or `retry`, or in `expect_logs` |
 | `relations` | `relations`, state checks across drivers (INT-20) | Yes: `relations` |
 | `relations.wildcards` | Each `{}` in a relation's target matches any text within one segment, and a read whose target lies below a `shows` target counts (INT-20) | No |
 | `rep11.images` | The binding's `images`, one digest pair per image (REP-11) | No: a binding key |

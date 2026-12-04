@@ -1387,6 +1387,7 @@ func (r *Runner) tableCase(ctx context.Context, p string, sc model.Scenario, run
 		for k, v := range g.vars {
 			cleanVars[k] = v
 		}
+		addUUIDs(cleanVars, rowUUIDs(sc))
 		r.fixtureVars(cleanVars)
 	}
 	if g.rowFailed == nil {
@@ -1414,6 +1415,7 @@ func (r *Runner) tableCaseSteps(ctx context.Context, p string, sc model.Scenario
 	if !g.ran {
 		g.ran, g.ok = true, true
 		g.vars = r.baseVars(r.runScope(p, runID) + "-" + sc.Case.RunScope)
+		addUUIDs(g.vars, tableUUIDs(sc))
 		for i, st := range sc.Setup {
 			if !g.ok {
 				res.Steps = append(res.Steps, StepResult{ID: st.ID, Phase: PhaseSetup, Result: NotRun, Reason: ReasonSetupFailed})
@@ -1435,10 +1437,12 @@ func (r *Runner) tableCaseSteps(ctx context.Context, p string, sc model.Scenario
 		}
 		return res, nil
 	}
+	addUUIDs(g.vars, tableUUIDs(sc))
 	vars := expr.Vars{}
 	for k, v := range g.vars {
 		vars[k] = v
 	}
+	addUUIDs(vars, rowUUIDs(sc))
 	r.fixtureVars(vars)
 	stop, failed, skippedAct := "", false, false
 	for i, st := range sc.Steps {
@@ -1484,6 +1488,7 @@ func (r *Runner) tableCaseSteps(ctx context.Context, p string, sc model.Scenario
 func (r *Runner) scenario(ctx context.Context, p string, sc model.Scenario, runID string) ScenarioResult {
 	res := ScenarioResult{ID: sc.ID, Name: sc.Name, Spec: p, Result: Pass}
 	vars := r.baseVars(r.runScope(p, runID) + "-" + sc.ID)
+	addUUIDs(vars, scenarioUUIDs(sc))
 	hs := newHandleSet()
 	keep := r.wantsTranscript(sc)
 	stop, failed, skippedAct := "", false, false
@@ -1548,7 +1553,9 @@ func (r *Runner) tableLogVars(p string, sc model.Scenario, runID string, g *tabl
 	if g != nil && g.vars != nil {
 		return g.vars
 	}
-	return r.baseVars(r.runScope(p, runID) + "-" + sc.Case.RunScope)
+	vars := r.baseVars(r.runScope(p, runID) + "-" + sc.Case.RunScope)
+	addUUIDs(vars, tableUUIDs(sc))
+	return vars
 }
 
 func stepRef(p, scenario, phase string, i int) model.StepRef {

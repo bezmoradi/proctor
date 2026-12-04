@@ -18,7 +18,6 @@ import (
 )
 
 const (
-	runIDRef   = "run.id"
 	statusPath = "$.status"
 )
 
@@ -177,7 +176,7 @@ func checksState(code int) bool {
 
 func runScoped(names []string) bool {
 	for _, n := range names {
-		if n == runIDRef || savedNameRE.MatchString(n) {
+		if refs.RunScoped(n) || savedNameRE.MatchString(n) {
 			return true
 		}
 	}

@@ -17,7 +17,6 @@ import (
 )
 
 const (
-	runIDRef    = "run.id"
 	isErrorPath = "$.is_error"
 	errorPath   = "$.error"
 	statusPath  = "$.status"
@@ -283,7 +282,7 @@ func checkPath(p string) error {
 
 func runScoped(names []string) bool {
 	for _, n := range names {
-		if n == runIDRef || savedNameRE.MatchString(n) {
+		if refs.RunScoped(n) || savedNameRE.MatchString(n) {
 			return true
 		}
 	}

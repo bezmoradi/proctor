@@ -241,7 +241,7 @@ func (v *validation) checkTiming(args map[string]any, ex expectation, save map[s
 
 func runScoped(names []string) bool {
 	for _, n := range names {
-		if n == runIDRef || savedNameRE.MatchString(n) {
+		if refs.RunScoped(n) || savedNameRE.MatchString(n) {
 			return true
 		}
 	}

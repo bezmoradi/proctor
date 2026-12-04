@@ -278,6 +278,7 @@ var features = []string{
 	"references.secret_matchers",
 	"references.text_where_text",
 	"references.time",
+	"references.uuid",
 	"relations",
 	"relations.wildcards",
 	"rep11.images",

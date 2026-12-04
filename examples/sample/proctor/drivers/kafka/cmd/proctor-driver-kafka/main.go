@@ -233,7 +233,7 @@ func (d *kafkaDriver) Validate(ctx context.Context, p protocol.ValidateParams) (
 		}
 		for _, n := range names {
 			switch {
-			case n == "run.id", savedRE.MatchString(n):
+			case refs.RunScoped(n), savedRE.MatchString(n):
 				scoped = true
 			case valueRE.MatchString(n):
 			default:

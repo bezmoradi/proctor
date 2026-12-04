@@ -277,7 +277,7 @@ func (v *validation) refs(at, s string) {
 
 func runScoped(names []string) bool {
 	for _, n := range names {
-		if n == runIDRef || savedName.MatchString(n) {
+		if refs.RunScoped(n) || savedName.MatchString(n) {
 			return true
 		}
 	}

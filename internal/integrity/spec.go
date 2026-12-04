@@ -1152,6 +1152,9 @@ func (r *Report) checkRefAt(p, where, name string, saved map[string]bool, c *mod
 	inWith := place == placeWith
 	switch {
 	case name == expr.RunID:
+	case expr.IsUUID(name):
+	case strings.HasPrefix(name, expr.UUIDPrefix):
+		r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't a UUID reference; write ${%s<label>}, such as ${%sevent}, where the label starts with a letter or _ and holds only letters, digits and _", where, name, expr.UUIDPrefix, expr.UUIDPrefix)
 	case expr.IsInstance(name):
 	case expr.IsRepeat(name):
 		switch {
@@ -1184,7 +1187,11 @@ func (r *Report) checkRefAt(p, where, name string, saved map[string]bool, c *mod
 	case expr.VarName(name) && r.fixtures:
 		r.add(Invalid, fixtureRule, p, "%s: ${%s}: a fixture runs before every scenario, so it can't use a value a scenario saves; a fixture step uses what an earlier fixture step saves as ${%s%s}", where, name, expr.FixturePrefix, name)
 	case expr.VarName(name):
-		if !saved[name] {
+		switch {
+		case saved[name]:
+		case name+"." == expr.UUIDPrefix:
+			r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't saved by an earlier step of this scenario; for a random UUID, write ${%s<label>}, such as ${%sevent}, which is the same wherever the scenario uses that label", where, name, expr.UUIDPrefix, expr.UUIDPrefix)
+		default:
 			r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't saved by an earlier step of this scenario", where, name)
 		}
 	case expr.IsFixture(name):
@@ -1214,7 +1221,7 @@ func (r *Report) checkRefAt(p, where, name string, saved map[string]bool, c *mod
 	default:
 		ident, value, ok := identityRef(name)
 		if !ok {
-			r.add(Invalid, "EXE-02", p, "%s: unsupported reference ${%s}: supported are ${run.id}, ${instance.index}, ${instance.name}, ${instance.dir}, ${repeat.index}, ${fill(N)}, ${secret.<name>}, ${time.now}, ${time.today}, ${hmac.sha256(...)}, ${fixture.<name>}, ${<identity>.<value>} and ${name} for values saved by earlier steps", where, name)
+			r.add(Invalid, "EXE-02", p, "%s: unsupported reference ${%s}: supported are ${run.id}, ${uuid.<label>}, ${instance.index}, ${instance.name}, ${instance.dir}, ${repeat.index}, ${fill(N)}, ${secret.<name>}, ${time.now}, ${time.today}, ${hmac.sha256(...)}, ${fixture.<name>}, ${<identity>.<value>} and ${name} for values saved by earlier steps", where, name)
 			return
 		}
 		if id, declared := c.Identities[ident]; !declared || reservedNames[ident] {

@@ -91,7 +91,7 @@ scenarios:
             $.stdout_json.report.findings[4].message: "scenarios[2]: invalid id \"bad id\""
             $.stdout_json.report.findings[6].message: "scenario D-002 step mark acts, but no later step of the scenario checks the state it changed"
           matches:
-            $.stdout_json.report.findings[7].message: ".*scenario D-002 step write sends \"fixed-note\" and step read expects it, but neither the value nor step read's inputs hold \\$\\{run\\.id\\} or a saved value.*waive FIX-05 on step write, which sends the value.*"
+            $.stdout_json.report.findings[7].message: ".*scenario D-002 step write sends \"fixed-note\" and step read expects it, but neither the value nor step read's inputs hold \\$\\{run\\.id\\}, a \\$\\{uuid\\.<label>\\} or a saved value.*waive FIX-05 on step write, which sends the value.*"
             $.stdout_json.report.findings[1].message: "specifications\\[2\\]: duplicate specification id \"two\".*"
             $.stdout_json.report.findings[5].message: "specifications\\[3\\]: proctor/environments/selfcheck/validation-duplicate/specs/one\\.yaml is listed twice.*"
           length:
@@ -135,7 +135,7 @@ scenarios:
             $.stdout_json.report.findings[12].message: "scenario S-011 cleanup[0] (wipe): this step acts destructively on a fixed target, so it's sent only when every earlier step passed (cleanup_unguarded), and unless_passed skips it exactly then, so it could never be sent"
             $.stdout_json.report.findings[14].message: "scenario S-013 step blank sends \"fixed-note\" and step rows expects it"
           matches:
-            $.stdout_json.report.findings[9].message: ".*scenario S-006 step write sends \"fixed-note\" and step read expects it, but neither the value nor step read's inputs hold \\$\\{run\\.id\\} or a saved value, so data from an earlier run could match.*"
+            $.stdout_json.report.findings[9].message: ".*scenario S-006 step write sends \"fixed-note\" and step read expects it, but neither the value nor step read's inputs hold \\$\\{run\\.id\\}, a \\$\\{uuid\\.<label>\\} or a saved value, so data from an earlier run could match.*"
             $.stdout_json.report.findings[4].message: "^scenario S-001 step stamp acts, but no later step .*; not counted: step ok reads checks, which isn't stamp$"
             $.stdout_json.report.findings[5].message: "^scenario S-002 step stamp acts, but no later step .*; not counted: step stamped is on driver other, which isn't driver cli and doesn't share its policy \\(policy_from\\); it reads stamp, and counts only through a relation in proctor\\.yaml .*"
             $.stdout_json.report.findings[13].message: "^scenario S-012 step again acts destructively on a fixed target .*; not counted: step first acts on the same target, but EXE-09 accepted it only through its waiver, and a waived act guards nothing .*"

@@ -339,6 +339,12 @@ func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Mani
 					break
 				}
 			}
+			for _, e := range sc.ExpectLogs {
+				if holdsRef(e.Message.Value(), holdsUUID) {
+					u.note("references.uuid", where+" expect_logs")
+					break
+				}
+			}
 			for k, part := range [][]model.Step{sc.Setup, sc.Steps, sc.Cleanup, sc.Teardown} {
 				for j := range part {
 					u.step(&part[j], stepIn(where, part[j].ID, k == 1 && rowStep(sc)), k >= 2)
@@ -586,6 +592,9 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 	}
 	if holdsRef(st.With, expr.IsHMAC) {
 		u.note("references.hmac", where)
+	}
+	if holdsRef([]any{st.With, st.Expect, st.ExpectOneOf, st.Retry}, holdsUUID) {
+		u.note("references.uuid", where)
 	}
 	for _, ex := range st.Expects() {
 		if ex != nil && holdsRef([]any{ex.Excludes, ex.Differs}, expr.IsSecret) {
@@ -891,6 +900,8 @@ func holdsRef(v any, match func(string) bool) bool {
 	names, _ := refs.Names(string(data))
 	return slices.ContainsFunc(names, match)
 }
+
+func holdsUUID(name string) bool { return len(expr.UUIDs([]string{name})) > 0 }
 
 func holdsEscape(v any) bool {
 	data, err := json.Marshal(v)

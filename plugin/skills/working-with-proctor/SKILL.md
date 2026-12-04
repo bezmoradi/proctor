@@ -73,7 +73,7 @@ Read [Writing specifications](../../../docs/guides/specifications.md) and the [S
 
 - Every act needs a later state check that reads what it changed (EXE-07): after a POST, read the record back, through the same target or one a `relations` entry says shows it ([State checks across drivers](../../../docs/reference/specifications.md#state-checks-across-drivers)). A status code alone isn't evidence, and a 2xx step must assert more than its status (EXE-03).
 - A sim fault or answer sequence a scenario sets as input, such as `stub.fail` or `stub.respond`, is an act too, and needs a later read on the same driver, such as `stub.received`, as its state check (EXE-07): [Faults and answers as input](references/fakes.md#faults-and-answers-as-input).
-- Every value a scenario writes and later matches holds `${run.id}` or a saved value, so what an earlier run left can't match (FIX-05).
+- Every value a scenario writes and later matches holds `${run.id}`, a `${uuid.<label>}` (where the application requires a UUID, such as an event id) or a saved value, so what an earlier run left can't match (FIX-05).
 - A destructive request on a fixed target needs an earlier read of that target, its guard (EXE-09).
 - A setup step's operation must also be exercised by a verification step, or have its state checked by one (FIX-08).
 - Assert exact values with `equal`. For values that change per run, save them and assert them later, or use `matches` (an anchored RE2 pattern, never one that matches empty text, EXE-12), `excludes` or `differs` ([Matchers](../../../docs/reference/specifications.md#matchers)).

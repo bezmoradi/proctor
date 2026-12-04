@@ -89,14 +89,41 @@ const (
 
 func IsRepeat(ref string) bool { return strings.HasPrefix(ref, RepeatPrefix) }
 
+const UUIDPrefix = refs.UUIDPrefix
+
+func IsUUID(ref string) bool { return refs.IsUUID(ref) }
+
+func RunScoped(ref string) bool { return refs.RunScoped(ref) }
+
+func UUIDs(names []string) []string {
+	var out []string
+	for _, n := range names {
+		switch {
+		case IsUUID(n):
+			out = append(out, n)
+		case IsHMAC(n):
+			h, err := ParseHMAC(n)
+			if err != nil {
+				continue
+			}
+			for _, p := range h.Parts {
+				if IsUUID(p.Ref) {
+					out = append(out, p.Ref)
+				}
+			}
+		}
+	}
+	return out
+}
+
 func References(s string) ([]string, error) {
 	names, err := refs.Names(s)
 	if err != nil {
 		return nil, err
 	}
 	for _, n := range names {
-		if n != RunID && !IsInstance(n) && n != RepeatIndex && !varName.MatchString(n) && !IsFill(n) && !IsSecret(n) && !IsTime(n) && !IsHMAC(n) {
-			return nil, fmt.Errorf("unsupported reference ${%s}: supported are ${run.id}, ${instance.index}, ${instance.name}, ${instance.dir}, ${repeat.index}, ${fill(N)}, ${secret.name}, ${time.now}, ${time.today}, ${hmac.sha256(...)} and ${name} for values saved by earlier steps", n)
+		if n != RunID && !IsUUID(n) && !IsInstance(n) && n != RepeatIndex && !varName.MatchString(n) && !IsFill(n) && !IsSecret(n) && !IsTime(n) && !IsHMAC(n) {
+			return nil, fmt.Errorf("unsupported reference ${%s}: supported are ${run.id}, ${uuid.<label>}, ${instance.index}, ${instance.name}, ${instance.dir}, ${repeat.index}, ${fill(N)}, ${secret.name}, ${time.now}, ${time.today}, ${hmac.sha256(...)} and ${name} for values saved by earlier steps", n)
 		}
 	}
 	return names, nil

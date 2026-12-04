@@ -172,5 +172,25 @@ func Resolve(s string, f func(name string) (string, bool)) string {
 }
 
 func Computed(name string) bool {
-	return strings.HasPrefix(name, "time.") || strings.HasPrefix(name, "hmac.")
+	return strings.HasPrefix(name, "time.") || strings.HasPrefix(name, "hmac.") || IsUUID(name)
 }
+
+const (
+	RunID      = "run.id"
+	UUIDPrefix = "uuid."
+)
+
+func IsUUID(name string) bool {
+	label, ok := strings.CutPrefix(name, UUIDPrefix)
+	if !ok || label == "" {
+		return false
+	}
+	for i, c := range label {
+		if c != '_' && (c < 'A' || c > 'Z') && (c < 'a' || c > 'z') && (i == 0 || c < '0' || c > '9') {
+			return false
+		}
+	}
+	return true
+}
+
+func RunScoped(name string) bool { return name == RunID || IsUUID(name) }

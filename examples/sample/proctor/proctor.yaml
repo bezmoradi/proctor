@@ -12,8 +12,8 @@ drivers:
   kafka:
     program: examples/sample/proctor/drivers/kafka/bin/proctor-driver-kafka
     sha256:
-      linux/amd64: 93fb5df850e649240417b0071654e3e7f7fd4058e7e0a90e3eced98cde73a25e
-      darwin/arm64: ad5ca544c19cf6d3cf694fb3b38f1380e1813f6723d3e4bcb594b000a02cad25
+      linux/amd64: e5a218ef2274a665a21affffbea9730d71d1e90dd847dfc909ee0cf618e74bd7
+      darwin/arm64: f61b100ece1292bcaf71eede6d6a1c7a418be9fbc4e2aa3e2b3a66b42ddc10f5
     operations: { events: observe }
     policy:
       topics: { users: sample-users }

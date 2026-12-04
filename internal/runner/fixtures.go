@@ -55,6 +55,7 @@ type FixtureRefresh struct {
 type fixtureState struct {
 	scope   string
 	vars    expr.Vars
+	uuids   expr.Vars
 	expires map[string]time.Time
 	margin  time.Duration
 	run     *FixtureRun
@@ -90,11 +91,12 @@ func (r *Runner) runFixtures(ctx context.Context, runID string, total int, stopA
 	if len(steps) == 0 {
 		return stopAll
 	}
-	fs := &fixtureState{scope: r.fixtureScope(runID), vars: expr.Vars{}, expires: map[string]time.Time{}, run: &FixtureRun{Result: Pass, Steps: []StepResult{}}}
+	fs := &fixtureState{scope: r.fixtureScope(runID), vars: expr.Vars{}, uuids: expr.Vars{}, expires: map[string]time.Time{}, run: &FixtureRun{Result: Pass, Steps: []StepResult{}}}
 	if r.cfg.Fixtures.Refreshes() {
 		fs.margin, _ = r.cfg.Fixtures.Refresh.Margin()
 		fs.run.BeforeExpiry = fs.margin.String()
 	}
+	addUUIDs(fs.uuids, uuidNames(steps, nil))
 	r.fix = fs
 	notRun := func(reason, msg string) string {
 		fs.run.Result, fs.run.Reason, fs.run.Message = NotRun, reason, msg
@@ -119,7 +121,7 @@ func (r *Runner) runFixtures(ctx context.Context, runID string, total int, stopA
 	r.progress(Progress{Index: 0, Total: total, ID: model.FixturesPhase})
 	r.at, r.atStep = model.FixturesPhase, ""
 	began := time.Now()
-	vars := r.baseVars(fs.scope)
+	vars := r.fixtureBase(fs)
 	hs := newHandleSet()
 	stop := ""
 	for i, st := range steps {
@@ -229,7 +231,7 @@ func (r *Runner) refreshFixtures(ctx context.Context, before string, done, total
 	r.at, r.atStep = RefreshProgress, ""
 	began := time.Now()
 	rf := FixtureRefresh{Before: before, Result: Pass, Steps: []StepResult{}}
-	vars := r.baseVars(fs.scope)
+	vars := r.fixtureBase(fs)
 	hs := newHandleSet()
 	steps := r.cfg.Fixtures.Steps
 	for _, i := range order {
@@ -338,4 +340,12 @@ func jwtExpiry(v any) (time.Time, bool) {
 	}
 	ms, _ := new(big.Rat).Mul(exp, big.NewRat(1000, 1)).Float64()
 	return time.UnixMilli(int64(ms)), true
+}
+
+func (r *Runner) fixtureBase(fs *fixtureState) expr.Vars {
+	vars := r.baseVars(fs.scope)
+	for k, v := range fs.uuids {
+		vars[k] = v
+	}
+	return vars
 }

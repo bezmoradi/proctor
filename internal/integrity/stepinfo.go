@@ -452,7 +452,7 @@ func targetsRunScoped(targets []string, saved map[string]bool) bool {
 	for _, t := range targets {
 		names, _ := refs.Names(t)
 		for _, n := range names {
-			if n == expr.RunID || expr.VarName(n) && saved[n] {
+			if expr.RunScoped(n) || expr.VarName(n) && saved[n] {
 				return true
 			}
 		}
@@ -727,7 +727,7 @@ func (r *Report) checkRunScoped(p, where string, ds []described, c *model.Config
 		var msgs []string
 		if d.acts() {
 			for _, v := range dataLeaves(st.With, d.info.Data) {
-				if v == "" || refersTo(v, expr.RunID) || refersToSaved(v) {
+				if v == "" || refersToRunScoped(v) || refersToSaved(v) {
 					continue
 				}
 				for _, later := range ds[i+1:] {
@@ -742,7 +742,7 @@ func (r *Report) checkRunScoped(p, where string, ds []described, c *model.Config
 					if later.opener != nil {
 						inputs += fmt.Sprintf(" (with those of step %s, which opened its handle)", later.opener.ID)
 					}
-					msgs = append(msgs, fmt.Sprintf("%s sends %q and %s expects it, but neither the value nor %s hold ${run.id} or a saved value, so data from an earlier run could match (use ${run.id} in the value, in %s, such as the name of what it reads, or in what %s expects beside the value: another key of the same claim, a filter on its path, or an equal on a field of an object it is in; or, before %s, add a step that does the same %s with the same inputs as %s and expects each path where %s expects it to hold something else: equal with another literal, absent, or none; or waive FIX-05 on %s, which sends the value, with the reason it can't vary)", name, v, stepWord(later.at), inputs, inputs, stepWord(later.at), stepWord(d.at), later.at.step.Do, stepWord(later.at), stepWord(later.at), stepWord(d.at)))
+					msgs = append(msgs, fmt.Sprintf("%s sends %q and %s expects it, but neither the value nor %s hold ${run.id}, a ${uuid.<label>} or a saved value, so data from an earlier run could match (use ${run.id} or a ${uuid.<label>} in the value, in %s, such as the name of what it reads, or in what %s expects beside the value: another key of the same claim, a filter on its path, or an equal on a field of an object it is in; or, before %s, add a step that does the same %s with the same inputs as %s and expects each path where %s expects it to hold something else: equal with another literal, absent, or none; or waive FIX-05 on %s, which sends the value, with the reason it can't vary)", name, v, stepWord(later.at), inputs, inputs, stepWord(later.at), stepWord(d.at), later.at.step.Do, stepWord(later.at), stepWord(later.at), stepWord(d.at)))
 					break
 				}
 			}
@@ -802,7 +802,7 @@ func (r *Report) checkRunScoped(p, where string, ds []described, c *model.Config
 			if len(notGuarding) > 0 {
 				notCounted = "; not counted: " + strings.Join(notGuarding, "; ")
 			}
-			r.add(Invalid, "EXE-09", p, "%s acts destructively on a fixed target (%s %s), which the scenario didn't create and may hold data that isn't the test's: the target refers to neither ${run.id} nor a value saved earlier in the scenario, and an identity value, a secret or a literal is the same in every scenario and run. Check it first with an earlier step on the same driver, or one sharing its policy (policy_from), that reads it, with at least one expectation and an outcome its driver counts as reading state (for example that it doesn't exist): the same target as written, a path above or below it, or a read whose policy entry shows it (shows); or act on it only after an earlier destructive step on the same target that EXE-09 accepted without a waiver; or use a target with a saved value or ${run.id}; or waive EXE-09 with the reason it's safe%s",
+			r.add(Invalid, "EXE-09", p, "%s acts destructively on a fixed target (%s %s), which the scenario didn't create and may hold data that isn't the test's: the target refers to neither ${run.id}, a ${uuid.<label>} nor a value saved earlier in the scenario, and an identity value, a secret or a literal is the same in every scenario and run. Check it first with an earlier step on the same driver, or one sharing its policy (policy_from), that reads it, with at least one expectation and an outcome its driver counts as reading state (for example that it doesn't exist): the same target as written, a path above or below it, or a read whose policy entry shows it (shows); or act on it only after an earlier destructive step on the same target that EXE-09 accepted without a waiver; or use a target with a saved value, ${run.id} or a ${uuid.<label>}; or waive EXE-09 with the reason it's safe%s",
 				name, st.Do, strings.Join(writtenTargets(d), ", "), notCounted)
 		}
 	}
@@ -884,7 +884,7 @@ func readsRunScoped(d described) bool {
 }
 
 func runRef(v string) bool {
-	return refersTo(v, expr.RunID) || refersToSaved(v)
+	return refersToRunScoped(v) || refersToSaved(v)
 }
 
 func hasRunRef(v any) bool {
@@ -971,9 +971,14 @@ func (sc runScope) covers(p string) bool {
 	return false
 }
 
-func refersTo(v, name string) bool {
+func refersToRunScoped(v string) bool {
 	names, _ := refs.Names(v)
-	return contains(names, name)
+	for _, n := range names {
+		if expr.RunScoped(n) {
+			return true
+		}
+	}
+	return false
 }
 
 func refersToSaved(v string) bool {
