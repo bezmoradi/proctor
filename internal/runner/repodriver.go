@@ -40,9 +40,8 @@ const (
 )
 
 var (
-	containerName    = regexp.MustCompile(`^` + containerPrefix + `[0-9a-f]{16}$`)
-	driverDockerKeys = []string{"DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY", "XDG_RUNTIME_DIR"}
-	dockerEnvKeys    = append([]string{"PATH", "HOME"}, driverDockerKeys...)
+	containerName = regexp.MustCompile(`^` + containerPrefix + `[0-9a-f]{16}$`)
+	dockerEnvKeys = append([]string{"PATH", "HOME"}, model.DockerClientEnv...)
 )
 
 func dockerEnv() []string {
@@ -235,7 +234,7 @@ func (h *host) makeState(opt Options, probs *problems) bool {
 
 func hostCommandEnv(home, tmp string) []string {
 	var env []string
-	for _, k := range append([]string{"PATH", "HOME", "TMPDIR"}, driverDockerKeys...) {
+	for _, k := range append([]string{"PATH", "HOME", "TMPDIR"}, model.DockerClientEnv...) {
 		v, ok := os.LookupEnv(k)
 		switch {
 		case k == "HOME" && home != "":

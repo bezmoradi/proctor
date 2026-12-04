@@ -105,7 +105,7 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 		case prHead != "":
 			base, err = protdiff.BaseForTestMerge(repo, head, prHead)
 			if err != nil {
-				return diffError(stdout, stderr, c.json, err)
+				return diffBaseError(stdout, stderr, c.json, err)
 			}
 		default:
 			if err := protdiff.CheckMergeBase(repo, base, head); err != nil {

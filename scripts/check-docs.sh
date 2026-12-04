@@ -12,7 +12,7 @@ rules_doc=docs/reference/rules.md
 reports_doc=docs/reference/reports.md
 id_re='^[A-Z][A-Z0-9]+-[0-9][0-9]$'
 not_rules='K8S-01'
-rules_no_message_names='HTTP-13 HTTP-15 INT-16 TBL-08 TIME-08'
+rules_no_message_names='HTTP-15 INT-16 TBL-08 TIME-08'
 
 first_cells() {
 	awk -v section="$2" -v header="$3" '
@@ -183,11 +183,12 @@ reasons_from_code() {
 check_reasons() {
 	prefix=$1
 	section=$2
-	shift 2
+	header=$3
+	shift 3
 	reasons_from_code "$prefix" "$@" >"$tmp/r-code"
-	first_cells "$reports_doc" "$section" Reason | ticked >"$tmp/r-doc"
+	first_cells "$reports_doc" "$section" "$header" | ticked >"$tmp/r-doc"
 	[ -s "$tmp/r-code" ] || printf 'scripts/check-docs.sh: found no %s constants in %s\n' "$prefix" "$*" >>"$tmp/problems"
-	[ -s "$tmp/r-doc" ] || printf '%s: no Reason table under "%s"\n' "$reports_doc" "$section" >>"$tmp/problems"
+	[ -s "$tmp/r-doc" ] || printf '%s: no %s table under "%s"\n' "$reports_doc" "$header" "$section" >>"$tmp/problems"
 	only_left "$tmp/r-code" "$tmp/r-doc" | while IFS= read -r r; do
 		printf '%s: the table under "%s" has no row for %s, which the code defines (%s); add one\n' "$reports_doc" "$section" "$r" "$(where "$tmp/r-code" "$r")"
 	done >>"$tmp/problems"
@@ -196,8 +197,10 @@ check_reasons() {
 	done >>"$tmp/problems"
 }
 
-check_reasons Reason '## Results and reasons' 'internal/*.go' 'cmd/*.go'
-check_reasons Help '## Passes that needed help' 'internal/runner/*.go'
+check_reasons Reason '## Results and reasons' Reason 'internal/*.go' 'cmd/*.go'
+check_reasons Help '## Passes that needed help' Reason 'internal/runner/*.go'
+check_reasons Cause '## Causes' Cause 'protocol/*.go' 'internal/*.go' 'cmd/*.go' ':(exclude)protocol/cmd' ':(exclude)internal/runner/identitycheck.go'
+check_reasons Cause '#### Identity check' Cause 'internal/runner/identitycheck.go'
 
 if [ -s "$tmp/problems" ]; then
 	cat "$tmp/problems"
@@ -205,6 +208,7 @@ if [ -s "$tmp/problems" ]; then
 	echo "scripts/check-docs.sh: $n differences between the docs and the code"
 	exit 1
 fi
-printf 'Docs: %s features, %s rule IDs and %s result reasons match the code.\n' \
+printf 'Docs: %s features, %s rule IDs, %s result reasons and %s causes match the code.\n' \
 	"$(wc -l <"$tmp/fdoc" | tr -d ' ')" "$(cut -f1 "$tmp/rules" | sort -u | wc -l | tr -d ' ')" \
-	"$(first_cells "$reports_doc" '## Results and reasons' Reason | ticked | wc -l | tr -d ' ')"
+	"$(first_cells "$reports_doc" '## Results and reasons' Reason | ticked | wc -l | tr -d ' ')" \
+	"$( (first_cells "$reports_doc" '## Causes' Cause; first_cells "$reports_doc" '#### Identity check' Cause) | ticked | wc -l | tr -d ' ')"

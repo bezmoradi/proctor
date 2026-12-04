@@ -10,11 +10,11 @@ func networkAllowed(name, wasOfficial, nowOfficial string, was, now any) ([]Weak
 	if wasOfficial != officialCLI || nowOfficial != officialCLI {
 		return nil, nil, nil, false
 	}
-	wasN, wasRest, ok := splitCommandKey(was, "network")
+	wasN, wasRest, ok := splitEntryKey(was, "commands", "network")
 	if !ok {
 		return nil, nil, nil, false
 	}
-	nowN, nowRest, ok := splitCommandKey(now, "network")
+	nowN, nowRest, ok := splitEntryKey(now, "commands", "network")
 	if !ok {
 		return nil, nil, nil, false
 	}
@@ -34,12 +34,12 @@ func networkAllowed(name, wasOfficial, nowOfficial string, was, now any) ([]Weak
 	return out, wasRest, nowRest, true
 }
 
-func splitCommandKey(policy any, key string) (map[string]any, any, bool) {
+func splitEntryKey(policy any, listKey, key string) (map[string]any, any, bool) {
 	pol, isObject := policy.(map[string]any)
 	if !isObject {
 		return nil, nil, false
 	}
-	entries, isObject := pol["commands"].(map[string]any)
+	entries, isObject := pol[listKey].(map[string]any)
 	if !isObject {
 		return nil, nil, false
 	}
@@ -65,6 +65,6 @@ func splitCommandKey(policy any, key string) (map[string]any, any, bool) {
 		}
 		stripped[name] = copied
 	}
-	rest["commands"] = stripped
+	rest[listKey] = stripped
 	return values, rest, true
 }

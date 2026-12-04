@@ -392,7 +392,7 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 			sr.Result = Fail
 		case isCut:
 			a.Present, a.CutAt = true, kept
-			a.Result, a.Message = Fail, fmt.Sprintf("can't save %s: it was cut at %d bytes (%s: true), so the saved value wouldn't be the whole text; save from a shorter text, such as a field of a JSON body", at, kept, mark)
+			a.Result, a.Message = Fail, fmt.Sprintf("can't save %s: it was cut at %d bytes (%s: true), so the saved value wouldn't be the whole text (HTTP-13); save from a shorter text, such as a field of a JSON body", at, kept, mark)
 			sr.Result = Fail
 		case capture != nil:
 			a.Present = true

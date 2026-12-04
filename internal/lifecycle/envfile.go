@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"proctor/internal/model"
 )
 
 type Script struct {
@@ -57,7 +59,7 @@ func ScriptEnv(set ...string) []string {
 	return append(env, set...)
 }
 
-var minimalNames = []string{"PATH", "HOME", "TMPDIR", "USER", "LOGNAME", "LANG", "LC_ALL"}
+var minimalNames = append([]string{"PATH", "HOME", "TMPDIR", "USER", "LOGNAME", "LANG", "LC_ALL"}, model.DockerClientEnv...)
 
 func MinimalScriptEnv(given []string, set ...string) []string {
 	var env []string

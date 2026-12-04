@@ -23,6 +23,8 @@ type InstanceLimits struct {
 	Max int `yaml:"max" json:"max"`
 }
 
+var DockerClientEnv = []string{"DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY", "XDG_RUNTIME_DIR"}
+
 const (
 	DefaultInstanceBinding = "${instance.dir}/binding.yaml"
 	MaxInstances           = 32

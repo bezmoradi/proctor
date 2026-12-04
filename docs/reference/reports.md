@@ -14,7 +14,7 @@ A run's `Target:` line names the binding's `environment`: `unnamed (the binding 
 
 ## Results and reasons
 
-Each scenario, table case and step is PASS, FAIL, ERROR or NOT_RUN. FAIL means the application didn't do what the specification says; ERROR means the check itself couldn't be completed, such as a timeout or a driver problem; NOT_RUN means nothing was sent. Anything but PASS carries a `reason`, and an ERROR often a `cause` too, such as `timeout`, `invalid_request` or `unsupported_result`. `proctor report failed --report FILE` lists them from a saved report.
+Each scenario, table case and step is PASS, FAIL, ERROR or NOT_RUN. FAIL means the application didn't do what the specification says; ERROR means the check itself couldn't be completed, such as a timeout or a driver problem; NOT_RUN means nothing was sent. Anything but PASS carries a `reason`, and an ERROR often a `cause` too, such as `timeout`, `invalid_request` or `unsupported_result` ([Causes](#causes)). `proctor report failed --report FILE` lists them from a saved report.
 
 | Reason | Means |
 |---|---|
@@ -50,6 +50,28 @@ Each scenario, table case and step is PASS, FAIL, ERROR or NOT_RUN. FAIL means t
 | `transcript_not_approved`, `transcript_changed` | FAIL: the scenario has no approved transcript yet, or its transcript differs from the approved one (see [Approved transcripts](../guides/approvals.md#approved-transcripts)) |
 | `transcript_too_large`, `transcript_not_written`, `transcript_unusable` | ERROR: the transcript is over `max_bytes`, the received file couldn't be written, or the approved file couldn't be compared |
 | `trust_violation` | A driver's proof failed, such as the read-only check of a database role (DB-04) or a Redis user (REDIS-05), so no scenario ran (exit 4). The terminal prints each failed proof once, as an `INTEGRITY` line naming the driver and the proof, not also under the driver in `Drivers:`; the report keeps it in `violations` and `drivers[].proofs` (feature `run.proof_once`) |
+
+## Causes
+
+A step's, a scenario's or the app-log check's `cause` says what kept a check from completing, or, on a FAIL step, that the application's answer didn't meet its expectations. A driver gives one of the first nine in an error ([Driver protocol](driver-protocol.md)); Proctor gives the rest.
+
+| Cause | Means |
+|---|---|
+| `unreachable` | The driver couldn't reach the target, such as a refused connection or a name that doesn't resolve |
+| `timeout` | The target or the driver didn't answer before the step's deadline ([Step timeouts](../guides/specifications.md#step-timeouts)) |
+| `unreadable_response` | The target answered with something the driver couldn't read |
+| `response_too_large` | The answer was larger than the driver or the protocol takes; read less, such as with a narrower query |
+| `invalid_request` | The driver or Proctor refused the step's request, such as an argument its policy doesn't allow, a value out of range or a file it may not read; the message says which |
+| `query_error` | The target refused or failed the request, such as an SQL error or a failed `docker cp` |
+| `unsupported_result` | The target answered with a value the driver can't turn into a fact, such as a column type it doesn't know |
+| `driver_failed` | The driver failed: it crashed, broke the protocol, didn't answer within a second after the deadline, failed in a way it couldn't name, or gave a cause not in this table |
+| `not_configured` | The driver got a call it can't serve as configured: before `configure`, or configured for validation only |
+| `unexpected_response` | FAIL: the step's expectations didn't hold, or a fixture's saved credential expired before it could be sent; its assertions or message say which |
+| `interrupted` | An interrupt (Ctrl-C or SIGTERM) cut the step or scenario short; its reason is `aborted`, or `setup_failed` for a setup step |
+| `internal` | A panic inside Proctor stopped the scenario; its reason is `internal` |
+| `app_logs_unparsed` | The app-log check: a log line doesn't read under the declared format, or none of the scenario's lines does ([Application logs](../guides/specifications.md#application-logs)) |
+| `app_logs_unmapped_level` | The app-log check: a line's numeric level isn't in `level_numbers` |
+| `app_logs_unreadable` | The app-log check: the log file or the receiver couldn't be read, or the receiver refused or lost records during the scenario |
 
 ## Passes that needed help
 
@@ -320,6 +342,18 @@ The [identity check](configuration.md) before the first scenario:
 | `driver`, `path`, `user_id` | text | | as `identity_check` gives them |
 | `result`, `reason`, `message` | text | `reason` and `message` when it didn't pass | its result, and why |
 | `identities` | list of objects | | each identity checked, with `identity`, `result`, `cause` and `message` when it didn't pass, `status` (the answer's HTTP status), `expected` and `actual` (the two user IDs, when they differ and aren't hidden), `ids_hidden` (true when they are hidden, being at a sensitive path) and `duration_ms` |
+
+An identity's `cause` is a [driver's cause](#causes) when its request failed, or one of:
+
+| Cause | Means |
+|---|---|
+| `user_id_mismatch` | FAIL: the answer names another user than the binding's `values` for the identity; give the identity a token of that user, or correct the value |
+| `unexpected_status` | FAIL: the answer's status isn't 2xx |
+| `unreadable_body` | FAIL: the answer has no body, or one that isn't JSON; point `identity_check.path` at a path that answers with the calling user as JSON |
+| `no_user_id` | FAIL: the body has no string or number at `identity_check.user_id` |
+| `no_credential` | NOT_RUN: the identity's type is `none`, so it sends no credential |
+| `minted` | NOT_RUN: a step of each scenario that uses the identity saves its credential, so there is none before the first scenario |
+| `not_used` | NOT_RUN: no listed scenario uses the identity, so its credential isn't loaded |
 
 #### Fixtures
 

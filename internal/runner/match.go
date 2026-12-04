@@ -1030,9 +1030,9 @@ func cutMarkOf(name string) (string, bool) {
 
 func cutAdvice(mark, kind string) string {
 	if mark == cutMarkName {
-		return fmt.Sprintf("the driver keeps only the start of a longer body, so %s can't judge the text after the cut; assert on a smaller response", kind)
+		return fmt.Sprintf("the driver keeps only the start of a longer body, so %s can't judge the text after the cut (HTTP-13); assert on a smaller response", kind)
 	}
-	return fmt.Sprintf("the driver keeps only the start of a longer text, so %s can't judge the text after the cut; assert on a shorter text", kind)
+	return fmt.Sprintf("the driver keeps only the start of a longer text, so %s can't judge the text after the cut (HTTP-13); assert on a shorter text", kind)
 }
 
 func (r *Runner) responseCause(fact any, red []string) string {

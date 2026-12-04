@@ -133,7 +133,7 @@ scenarios:
             $.stdout_json.scenarios[0].steps[0].assertions[1].kind: excludes
             $.stdout_json.scenarios[0].steps[0].assertions[1].result: FAIL
             $.stdout_json.scenarios[0].steps[0].assertions[1].cut_at: 1048576
-            $.stdout_json.scenarios[0].steps[0].assertions[1].message: "$.stdout_text was cut at 1048576 bytes (stdout_truncated: true): the driver keeps only the start of a longer text, so excludes can't judge the text after the cut; assert on a shorter text"
+            $.stdout_json.scenarios[0].steps[0].assertions[1].message: "$.stdout_text was cut at 1048576 bytes (stdout_truncated: true): the driver keeps only the start of a longer text, so excludes can't judge the text after the cut (HTTP-13); assert on a shorter text"
 
   - id: JDG-005
     name: eventually passes at the first sample that holds and gives up when its window ends, consistently and never pass and fail, never fails on a claim it can't judge, and a step's timeout cuts a slow command short
