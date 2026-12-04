@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/simprobe"
 )
 
 var Version = "0.0.0-dev"
@@ -212,7 +213,7 @@ var PolicySchema = map[string]any{
 	"properties": map[string]any{
 		"tools":      map[string]any{"type": "object", "additionalProperties": entrySchema},
 		"methods":    map[string]any{"type": "object", "additionalProperties": entrySchema},
-		simTargetKey: map[string]any{"type": "boolean"},
+		simprobe.Key: map[string]any{"type": "boolean"},
 	},
 	"additionalProperties": false,
 }
@@ -415,7 +416,7 @@ func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 	if d.client == nil {
 		return protocol.ProveResult{Proofs: []protocol.Proof{}}, nil
 	}
-	return protocol.ProveResult{Proofs: []protocol.Proof{probeSim(ctx, d.client, d.base, d.userAgent, d.policy.SimTarget)}}, nil
+	return protocol.ProveResult{Proofs: []protocol.Proof{simprobe.Probe(ctx, simprobe.Target{Origin: simprobe.Origin(d.base), Clients: []*http.Client{d.client}, UserAgent: d.userAgent, Allowed: d.policy.SimTarget, Field: "base_url"})}}, nil
 }
 
 func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {

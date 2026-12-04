@@ -10,6 +10,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/schema"
+	"github.com/bezmoradi/proctor/protocol/simprobe"
 	"github.com/bufbuild/protocompile"
 	"github.com/bufbuild/protocompile/linker"
 	"github.com/bufbuild/protocompile/reporter"
@@ -85,7 +86,7 @@ func parsePolicy(raw any) (policy, *schemaSet, error) {
 	if err := protocol.Decode(raw, &pol); err != nil {
 		return policy{}, nil, ruleError([]string{"policy: " + err.Error()}, PolicyRule)
 	}
-	if _, err := parseSimTarget(raw); err != nil {
+	if _, err := simprobe.Allowed(raw); err != nil {
 		bad("%s", strings.TrimPrefix(err.Error(), "policy: "))
 	}
 	set := empty

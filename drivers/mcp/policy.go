@@ -7,6 +7,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/schema"
+	"github.com/bezmoradi/proctor/protocol/simprobe"
 )
 
 const (
@@ -82,7 +83,7 @@ func parsePolicy(raw any) (policy, error) {
 	if err := protocol.Decode(raw, &pol); err != nil {
 		return policy{}, ruleError([]string{"policy: " + err.Error()}, PolicyRule)
 	}
-	if _, err := parseSimTarget(raw); err != nil {
+	if _, err := simprobe.Allowed(raw); err != nil {
 		bad("%s", strings.TrimPrefix(err.Error(), "policy: "))
 	}
 	if len(pol.Tools) > MaxEntries {

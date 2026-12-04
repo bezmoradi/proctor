@@ -20,6 +20,7 @@ const (
 	TracesPath   = "/v1/traces"
 	LogsPath     = "/v1/logs"
 	MetricsPath  = "/v1/metrics"
+	RoutesPath   = "/__proctor/routes"
 	StatsPath    = "/__proctor/stats"
 	SpansPath    = "/__proctor/spans"
 	LogsReadPath = "/__proctor/logs"
@@ -116,6 +117,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.export(w, r, sigLogs)
 	case MetricsPath:
 		s.export(w, r, sigMetrics)
+	case RoutesPath:
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"sim": Name, "version": s.version, "forwarded": forwarded(r)})
 	case StatsPath:
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
@@ -145,6 +153,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		http.Error(w, fmt.Sprintf("%s answers POST %s, %s and %s (OTLP/HTTP) and the read API under /__proctor/; %s is not one of them", Name, TracesPath, LogsPath, MetricsPath, r.URL.Path), http.StatusNotFound)
 	}
+}
+
+func forwarded(r *http.Request) bool {
+	for _, h := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "Via"} {
+		if r.Header.Get(h) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func grpcFault() *fault {

@@ -8,6 +8,7 @@ drivers:
     policy: { sim_target: true }
   otlp:
     official: http
+    policy: { sim_target: true }
   otel:
     official: otel
   vendor:

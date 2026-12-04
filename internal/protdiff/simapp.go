@@ -10,8 +10,9 @@ import (
 )
 
 const (
-	rpcToolsCall = "tools/call"
-	anyMethod    = "*"
+	rpcToolsCall     = "tools/call"
+	lambdaInvokePath = "/2015-03-31/functions/function/invocations"
+	anyMethod        = "*"
 )
 
 var mcpOpMethods = map[string]string{
@@ -111,6 +112,8 @@ func appRequestOf(kind, op string, with map[string]any) *appRequest {
 			method = anyMethod
 		}
 		return pathRequest(kind, method, text("path"), false)
+	case kind == "lambda" && (op == "invoke" || op == "url"):
+		return pathRequest(kind, "POST", lambdaInvokePath, false)
 	case kind == "browser" && (op == "open" || op == "navigate"):
 		return pathRequest(kind, "GET", text("path"), false)
 	case kind == "ws" && op == "connect":

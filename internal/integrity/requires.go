@@ -261,6 +261,7 @@ var (
 		"grpc":     {"health": "grpc.health", "sim_target": "grpc.sim_target"},
 		"grpcstub": {"routes": "grpcstub.routes_file"},
 		"kafka":    {"read_groups": "kafka.group_offsets", "ready_groups": "kafka.ready_groups"},
+		"lambda":   {"sim_target": "lambda.sim_target"},
 		"mcp":      {"sim_target": "mcp.sim_target"},
 		"mailstub": {"config": "mailstub.config_file"},
 		"oidcstub": {"config": "oidcstub.config_file"},

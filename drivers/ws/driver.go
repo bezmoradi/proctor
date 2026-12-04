@@ -13,6 +13,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/schema"
+	"github.com/bezmoradi/proctor/protocol/simprobe"
 )
 
 var Version = "0.0.0-dev"
@@ -193,9 +194,9 @@ func (d *Driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 
 func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) error {
 	if msgs := schema.Check(PolicySchema, p.Policy); p.Policy != nil && len(msgs) > 0 {
-		return protocol.Lastingf(protocol.CauseInvalidRequest, "policy: %s; the ws driver's policy has only %s", strings.Join(msgs, "; "), simTargetKey)
+		return protocol.Lastingf(protocol.CauseInvalidRequest, "policy: %s; the ws driver's policy has only %s", strings.Join(msgs, "; "), simprobe.Key)
 	}
-	simTarget, err := parseSimTarget(p.Policy)
+	simTarget, err := simprobe.Allowed(p.Policy)
 	if err != nil {
 		return protocol.Lastingf(protocol.CauseInvalidRequest, "%v", err)
 	}
@@ -268,7 +269,7 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 var PolicySchema = map[string]any{
 	"type": []string{"object", "null"},
 	"properties": map[string]any{
-		simTargetKey: map[string]any{"type": "boolean"},
+		simprobe.Key: map[string]any{"type": "boolean"},
 	},
 	"additionalProperties": false,
 }
@@ -277,7 +278,7 @@ func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 	if !d.configured {
 		return protocol.ProveResult{Proofs: []protocol.Proof{}}, nil
 	}
-	return protocol.ProveResult{Proofs: []protocol.Proof{probeSim(ctx, d.client, d.base, "", d.simTarget)}}, nil
+	return protocol.ProveResult{Proofs: []protocol.Proof{simprobe.Probe(ctx, simprobe.Target{Origin: simprobe.Origin(d.base), Clients: []*http.Client{d.client}, Allowed: d.simTarget, Field: "base_url"})}}, nil
 }
 
 func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {

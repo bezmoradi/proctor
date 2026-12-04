@@ -10,7 +10,7 @@ const (
 	SimTargetKey     = "sim_target"
 )
 
-var appFacing = map[string]bool{"http": true, "mcp": true, "browser": true, "ws": true, OfficialGRPC: true}
+var appFacing = map[string]bool{"http": true, "mcp": true, "browser": true, "ws": true, OfficialGRPC: true, "lambda": true}
 
 func SimFileKey(official string) string {
 	switch official {

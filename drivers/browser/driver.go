@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/simprobe"
 )
 
 var Version = "0.0.0-dev"
@@ -314,7 +315,7 @@ var PolicySchema = map[string]any{
 	"type": []string{"object", "null"},
 	"properties": map[string]any{
 		"origins":    map[string]any{"type": "array", "items": map[string]any{"type": "string", "pattern": `^https?://[^/?#\s]+/?$`}},
-		simTargetKey: map[string]any{"type": "boolean"},
+		simprobe.Key: map[string]any{"type": "boolean"},
 	},
 	"additionalProperties": false,
 }
@@ -466,7 +467,7 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	}
 	var msgs []string
 	bad := func(format string, args ...any) { msgs = append(msgs, fmt.Sprintf(format, args...)) }
-	if _, err := parseSimTarget(p.Policy); err != nil {
+	if _, err := simprobe.Allowed(p.Policy); err != nil {
 		bad("%v", err)
 	}
 	allowed := map[string]bool{}
@@ -551,7 +552,7 @@ func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 	if !d.configured {
 		return protocol.ProveResult{Proofs: []protocol.Proof{}}, nil
 	}
-	return protocol.ProveResult{Proofs: []protocol.Proof{probeSim(ctx, d.client, d.base, "", d.simTarget)}}, nil
+	return protocol.ProveResult{Proofs: []protocol.Proof{simprobe.Probe(ctx, simprobe.Target{Origin: simprobe.Origin(d.base), Clients: []*http.Client{d.client}, Allowed: d.simTarget, Field: "base_url"})}}, nil
 }
 
 func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
