@@ -13,8 +13,6 @@ import (
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
-const fillRefusal = "${%s} can't stand in %s: ${fill(N)} may stand only in an http request's body or headers, a ws.connect's headers, a ws.send's json or text, or a browser.fill value"
-
 var (
 	savedRE  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	valueRE  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$`)
@@ -247,7 +245,7 @@ func (v *validation) key(at, s string) bool {
 		switch {
 		case name == "run.id", savedRE.MatchString(name), valueRE.MatchString(name), refs.Computed(name), secretRE.MatchString(name):
 		case fillRE.MatchString(name):
-			v.add("HTTP-02", at, fillRefusal, name, "a RabbitMQ step")
+			v.add("HTTP-02", at, refs.FillRefusal, name, "a RabbitMQ step")
 			ok = false
 		default:
 			v.add(ruleArgs, at, "unsupported reference ${%s}: use ${run.id}, ${<identity>.<value>} or a value saved by an earlier step", name)

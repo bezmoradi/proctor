@@ -30,7 +30,6 @@ const (
 var (
 	headerNameRE = regexp.MustCompile("^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$")
 	varName      = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$`)
-	fillRE       = regexp.MustCompile(`^fill\([0-9]+\)$`)
 	secretRE     = regexp.MustCompile(`^secret\.`)
 	templateRE   = regexp.MustCompile(`^\{\{message((?:\.[^.{}]+)*)\}\}$`)
 )
@@ -90,7 +89,7 @@ func references(s string) ([]string, error) {
 		return nil, err
 	}
 	for _, m := range found {
-		if m != "run.id" && !varName.MatchString(m) && !fillRE.MatchString(m) && !secretRE.MatchString(m) && !refs.Computed(m) {
+		if m != "run.id" && !varName.MatchString(m) && !refs.IsFill(m) && !secretRE.MatchString(m) && !refs.Computed(m) {
 			return nil, fmt.Errorf("unsupported reference ${%s}: supported are ${run.id}, ${<identity>.<value>} and ${name} for values saved by earlier steps", m)
 		}
 		names = append(names, m)
@@ -105,7 +104,7 @@ func checkRefs(pr problems, path, s string) {
 		return
 	}
 	for _, n := range names {
-		if fillRE.MatchString(n) || secretRE.MatchString(n) {
+		if refs.IsFill(n) || secretRE.MatchString(n) {
 			pr.add(rule01, path, "${%s} can't be used with the wsstub driver: the sim's session log and the report would hold it", n)
 		}
 	}

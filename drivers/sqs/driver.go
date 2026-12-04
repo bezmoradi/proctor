@@ -7,12 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"regexp"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,7 +21,6 @@ import (
 	awssqs "github.com/aws/aws-sdk-go-v2/service/sqs"
 
 	"github.com/bezmoradi/proctor/protocol"
-	"github.com/bezmoradi/proctor/protocol/jsonpath"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
@@ -412,7 +409,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		return r, nil
 	}
 	r.Refs = refs.NamesIn(p.Args)
-	refuseFill(add, "$.with", p.Args, "an SQS step")
+	refs.RefuseFill(add, "$.with", p.Args, "an SQS step")
 	m, _ := p.Args.(map[string]any)
 	if raw, ok := m["queue"]; ok {
 		alias, isText := raw.(string)
@@ -492,28 +489,4 @@ func (d *Driver) scrub(s string) string {
 		}
 	}
 	return s
-}
-
-const fillRefusal = "${%s} can't stand in %s: ${fill(N)} may stand only in an http request's body or headers, a ws.connect's headers, a ws.send's json or text, or a browser.fill value"
-
-var fillRE = regexp.MustCompile(`^fill\([0-9]+\)$`)
-
-func refuseFill(add func(rule, path, format string, args ...any), at string, value any, place string) {
-	switch x := value.(type) {
-	case string:
-		for _, n := range refs.NamesIn(x) {
-			if fillRE.MatchString(n) {
-				add("HTTP-02", at, fillRefusal, n, place)
-			}
-		}
-	case map[string]any:
-		for _, k := range slices.Sorted(maps.Keys(x)) {
-			refuseFill(add, jsonpath.Child(at, k), k, place)
-			refuseFill(add, jsonpath.Child(at, k), x[k], place)
-		}
-	case []any:
-		for i, e := range x {
-			refuseFill(add, fmt.Sprintf("%s[%d]", at, i), e, place)
-		}
-	}
 }

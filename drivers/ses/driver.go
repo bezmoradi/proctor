@@ -22,11 +22,6 @@ import (
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
-const (
-	secretRefusal = "${%s} can't stand in %s: the ses driver takes a secret in no argument; a declared secret may stand only in an argument that takes one, as the key of ${hmac...}, and in excludes and differs (Proctor's docs/reference/specifications.md, \"Where a secret may stand\")"
-	fillRefusal   = "${%s} can't stand in %s: ${fill(N)} may stand only in an http request's body or headers, a ws.connect's headers, a ws.send's json or text, or a browser.fill value"
-)
-
 var Version = "0.0.0-dev"
 
 const (
@@ -41,7 +36,6 @@ const (
 
 var (
 	varName  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$`)
-	fillRE   = regexp.MustCompile(`^fill\([0-9]+\)$`)
 	secretRE = regexp.MustCompile(`^secret\.`)
 )
 
@@ -219,9 +213,9 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		for _, n := range names {
 			switch {
 			case secretRE.MatchString(n):
-				add("HTTP-02", path, secretRefusal, n, "an email filter")
-			case fillRE.MatchString(n):
-				add("HTTP-02", path, fillRefusal, n, "an email filter")
+				add("HTTP-02", path, refs.SecretRefusal("ses"), n, "an email filter")
+			case refs.IsFill(n):
+				add("HTTP-02", path, refs.FillRefusal, n, "an email filter")
 			}
 		}
 		if len(names) == 0 {
@@ -248,7 +242,7 @@ func references(s string) ([]string, error) {
 		return nil, err
 	}
 	for _, m := range found {
-		if m != "run.id" && !varName.MatchString(m) && !fillRE.MatchString(m) && !secretRE.MatchString(m) && !refs.Computed(m) {
+		if m != "run.id" && !varName.MatchString(m) && !refs.IsFill(m) && !secretRE.MatchString(m) && !refs.Computed(m) {
 			return nil, fmt.Errorf("unsupported reference ${%s}: supported are ${run.id}, ${<identity>.<value>} and ${name} for values saved by earlier steps", m)
 		}
 		names = append(names, m)

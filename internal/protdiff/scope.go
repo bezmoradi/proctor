@@ -39,11 +39,13 @@ var (
 		"kafka": {lists: []scopeKey{
 			{key: "read_topics", noun: "topic", verb: "read"},
 			{key: "produce_topics", noun: "topic", verb: "produce to"},
+			{key: "read_groups", noun: "consumer group", verb: "read the state and committed offsets of"},
 		}},
 		"rabbitmq": {lists: []scopeKey{
 			{key: "publish_exchanges", noun: "exchange", verb: "publish to"},
 			{key: "publish_queues", noun: "queue", verb: "publish to through the default exchange"},
 			{key: "bind_exchanges", noun: "exchange", verb: "bind a queue to and receive from"},
+			{key: "observe_queues", noun: "queue", verb: "read the depth and consumers of"},
 		}},
 	}
 

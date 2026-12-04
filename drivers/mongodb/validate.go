@@ -15,11 +15,6 @@ import (
 )
 
 const (
-	secretRefusal = "${%s} can't stand in %s: the mongodb driver takes a secret in no argument; a declared secret may stand only in an argument that takes one, as the key of ${hmac...}, and in excludes and differs (Proctor's docs/reference/specifications.md, \"Where a secret may stand\")"
-	fillRefusal   = "${%s} can't stand in %s: ${fill(N)} may stand only in an http request's body or headers, a ws.connect's headers, a ws.send's json or text, or a browser.fill value"
-)
-
-const (
 	MaxDocuments = 1000
 	maxDepth     = 100
 	countPath    = "$.count"
@@ -159,9 +154,9 @@ func (v *validation) document(path string, val any, depth int, valueRefs bool) {
 		for _, n := range names {
 			switch {
 			case secretRE.MatchString(n):
-				v.add("HTTP-02", path, secretRefusal, n, "a database query's filter")
+				v.add("HTTP-02", path, refs.SecretRefusal("mongodb"), n, "a database query's filter")
 			case isFill(n):
-				v.add("HTTP-02", path, fillRefusal, n, "a database query's filter")
+				v.add("HTTP-02", path, refs.FillRefusal, n, "a database query's filter")
 			}
 		}
 	}

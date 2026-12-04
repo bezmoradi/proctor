@@ -15,11 +15,6 @@ import (
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
-const (
-	secretRefusal = "${%s} can't stand in %s: the cassandra driver takes a secret in no argument; a declared secret may stand only in an argument that takes one, as the key of ${hmac...}, and in excludes and differs (Proctor's docs/reference/specifications.md, \"Where a secret may stand\")"
-	fillRefusal   = "${%s} can't stand in %s: ${fill(N)} may stand only in an http request's body or headers, a ws.connect's headers, a ws.send's json or text, or a browser.fill value"
-)
-
 var (
 	varName  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	fillRE   = regexp.MustCompile(`^fill\(([1-9][0-9]{0,7})\)$`)
@@ -97,9 +92,9 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		for _, n := range names {
 			switch {
 			case secretRE.MatchString(n):
-				add("HTTP-02", path, secretRefusal, n, "a database query's args")
+				add("HTTP-02", path, refs.SecretRefusal("cassandra"), n, "a database query's args")
 			case isFill(n):
-				add("HTTP-02", path, fillRefusal, n, "a database query's args")
+				add("HTTP-02", path, refs.FillRefusal, n, "a database query's args")
 			}
 		}
 	}

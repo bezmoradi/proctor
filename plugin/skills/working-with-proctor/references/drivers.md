@@ -42,23 +42,27 @@ A saved value, like `${run.id}`, is text, while an integer column reads as a num
 
 ## Workers and messages
 
-To check a worker, send it the message it consumes, then read what it publishes or stores. Subscribe before the act, since a subscription reads only what arrives after it opens.
+To check a worker, send it the message it consumes, then read what it publishes or stores. Subscribe before the act, since a subscription reads only what arrives after it opens; a Kafka message written before the scenario, such as the event the application publishes when it starts, is read with `kafka.subscribe` `from: { timestamp: ... }`, claiming what tells this application's message apart ([Kafka checks](../../../../docs/reference/drivers.md#kafka-checks)).
 
-| Broker | Driver | Start the worker with | See what it publishes with |
-|---|---|---|---|
-| Kafka | `kafka` ([Kafka checks](../../../../docs/reference/drivers.md#kafka-checks)) | `kafka.produce` | `kafka.subscribe`, then `kafka.messages` |
-| RabbitMQ | `rabbitmq` ([RabbitMQ checks](../../../../docs/reference/drivers.md#rabbitmq-checks)) | `rabbitmq.publish` | `rabbitmq.subscribe`, then `rabbitmq.messages` |
-| SQS | `sqs` ([DynamoDB and SQS checks](../../../../docs/reference/drivers.md#dynamodb-and-sqs-checks)) | `sqs.send` | `sqs.peek` or `sqs.depth` on the queue it writes to |
-| Redis Pub/Sub | `redis` ([Pub/Sub](../../../../docs/reference/drivers.md#pubsub)) | the application | `redis.subscribe`, then `redis.messages` |
+| Broker | Driver | Start the worker with | See that it consumed with | See what it publishes with |
+|---|---|---|---|---|
+| Kafka | `kafka` ([Kafka checks](../../../../docs/reference/drivers.md#kafka-checks)) | `kafka.produce` | `kafka.group_offsets` on its group (`read_groups`) | `kafka.subscribe`, then `kafka.messages` |
+| RabbitMQ | `rabbitmq` ([RabbitMQ checks](../../../../docs/reference/drivers.md#rabbitmq-checks)) | `rabbitmq.publish` | `rabbitmq.queue` on its queue (`observe_queues`), or a firehose subscription to `deliver.<queue>` | `rabbitmq.subscribe`, then `rabbitmq.messages` |
+| SQS | `sqs` ([DynamoDB and SQS checks](../../../../docs/reference/drivers.md#dynamodb-and-sqs-checks)) | `sqs.send` | a marker message | `sqs.peek` or `sqs.depth` on the queue it writes to |
+| Redis Pub/Sub | `redis` ([Pub/Sub](../../../../docs/reference/drivers.md#pubsub)) | the application | a marker message | `redis.subscribe`, then `redis.messages` |
 
 A worker that writes to a database instead is checked through that database's driver and a relation.
 
 What a worker needs ([Workers](../../../../docs/guides/environments.md#workers)):
 
 - **Its event ids.** A consumer that requires a UUID as the event's id gets one from `${uuid.<label>}`, a new UUID for each scenario and label, which counts as unique to the run for FIX-05; `${run.id}` isn't a UUID.
-- **Ready before the first scenario.** A broker driver's ready check covers the broker and its topics or queues, not the application's consumer: `up` waits for the worker's own line saying it consumes, such as after its group joined, with `proctor_wait_log`.
-- **Proof it handled a message it should ignore.** An absence check, such as `never` or a count of 0 rows, passes before the worker has even read the message. Wait until it has: send a valid marker message after it, on the same key or queue, and wait for the marker's effect before the absence check; or, where the driver can read the consumer group's progress, wait for that.
-- **RabbitMQ's default exchange.** A worker that consumes a queue the application publishes to by name is started with `rabbitmq.publish` to `exchange: ""` with the queue as `routing_key` and in `publish_queues`, and a relation from `queue/<queue>` to where the worker writes; what it consumes is seen through the firehose ([The default exchange and the firehose](../../../../docs/reference/drivers.md#the-default-exchange-and-the-firehose)).
+- **Ready before the first scenario.** On Kafka, list the worker's group in the policy's `ready_groups`: the ready check then waits until the group is `Stable` with a member ([Consumer groups](../../../../docs/reference/drivers.md#consumer-groups)). Other brokers' ready checks cover the broker and its topics or queues, not the application's consumer, so `up` waits for the worker's own line saying it consumes with `proctor_wait_log`.
+- **Proof it handled a message it should ignore.** An absence check, such as `never` or a count of 0 rows, passes before the worker has even read the message. Wait until it has, then check the absence:
+  - Kafka: `kafka.group_offsets` on the worker's group and the topic, with `eventually` until `lag: 0`. It shows the topic, so it is also the produce's state check (EXE-07; [Consumer groups](../../../../docs/reference/drivers.md#consumer-groups)).
+  - RabbitMQ: `rabbitmq.queue` on the worker's queue, with `eventually` until `messages: 0` and the `consumers` you expect; it reads the management API, so the binding needs `management_url_env` ([Queue depth](../../../../docs/reference/drivers.md#queue-depth)). It is the state check of a publish to that queue.
+  - Elsewhere, such as on SQS, Redis Pub/Sub or a repository driver that can't read the consumer's progress: send a valid marker message after it, on the same key or queue, and wait for the marker's effect before the absence check.
+- **RabbitMQ's default exchange.** A worker that consumes a queue the application publishes to by name is started with `rabbitmq.publish` to `exchange: ""` with the queue as `routing_key` and in `publish_queues`. `rabbitmq.queue` on that queue, or a firehose subscription with routing key `deliver.<queue>` opened before the publish, checks it on the same driver, and the firehose copy's `redelivered` and `properties.headers.user` show who consumed it and whether it came back ([The default exchange and the firehose](../../../../docs/reference/drivers.md#the-default-exchange-and-the-firehose)); what the worker then did is still read where it wrote.
+- **A limited broker user.** Give the driver's user only what the policy names. The rabbitmq driver probes its user's permissions before the first scenario, and a user allowed more, such as a `.*` grant or the `administrator` tag, stops the run (RABBITMQ-04, exit 4; [The binding and permissions](../../../../docs/reference/drivers.md#the-binding-and-permissions)). The kafka driver can't prove it, so its ACLs must ([Kafka ACLs and the ready check](../../../../docs/reference/drivers.md#kafka-acls-and-the-ready-check)).
 
 ## Upstream services the application calls
 

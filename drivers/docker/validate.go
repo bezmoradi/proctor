@@ -11,11 +11,6 @@ import (
 )
 
 const (
-	secretRefusal = "${%s} can't stand in %s: the docker driver takes a secret in no argument; a declared secret may stand only in an argument that takes one, as the key of ${hmac...}, and in excludes and differs (Proctor's docs/reference/specifications.md, \"Where a secret may stand\")"
-	fillRefusal   = "${%s} can't stand in %s: ${fill(N)} may stand only in an http request's body or headers, a ws.connect's headers, a ws.send's json or text, or a browser.fill value"
-)
-
-const (
 	argsRule    = "DKR-03"
 	maxLabels   = 20
 	ruleUnknown = "EXE-01"
@@ -23,7 +18,6 @@ const (
 
 var (
 	varName  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$`)
-	fillRE   = regexp.MustCompile(`^fill\([0-9]+\)$`)
 	secretRE = regexp.MustCompile(`^secret\.`)
 )
 
@@ -99,10 +93,10 @@ func (v *validation) refs(at, s string) ([]string, bool) {
 	for _, n := range names {
 		switch {
 		case secretRE.MatchString(n):
-			v.add("HTTP-02", at, secretRefusal, n, "a Docker read")
+			v.add("HTTP-02", at, refs.SecretRefusal("docker"), n, "a Docker read")
 			ok = false
-		case fillRE.MatchString(n):
-			v.add("HTTP-02", at, fillRefusal, n, "a Docker read")
+		case refs.IsFill(n):
+			v.add("HTTP-02", at, refs.FillRefusal, n, "a Docker read")
 			ok = false
 		}
 	}
@@ -181,7 +175,7 @@ func references(s string) ([]string, error) {
 		return nil, err
 	}
 	for _, m := range found {
-		if m != "run.id" && !varName.MatchString(m) && !fillRE.MatchString(m) && !secretRE.MatchString(m) && !refs.Computed(m) {
+		if m != "run.id" && !varName.MatchString(m) && !refs.IsFill(m) && !secretRE.MatchString(m) && !refs.Computed(m) {
 			return nil, fmt.Errorf("unsupported reference ${%s}: supported are ${run.id}, ${<identity>.<value>} and ${name} for values saved by earlier steps", m)
 		}
 		names = append(names, m)

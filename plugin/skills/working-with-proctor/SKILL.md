@@ -88,6 +88,8 @@ Read [Writing specifications](../../../docs/guides/specifications.md) and the [S
 
 Two traps that show only as a parse error or a mismatch: quote a path key that holds `[` inside a `{ }` mapping, as in `equal: { $.row_count: 1, "$.rows[0].name": Ada }`; and a saved value is text, so compare it with a numeric column by casting in the query, such as `SELECT CAST(id AS CHAR) AS id` ([Drivers for each technology](references/drivers.md#reading-what-the-application-stored)).
 
+A trap no check catches: an absence check after a message a worker must ignore passes before the worker has read it. Wait first for the read that shows it consumed, `kafka.group_offsets` reaching `lag: 0` or `rabbitmq.queue` reaching `messages: 0`, and send a marker message where the broker has none ([Workers and messages](references/drivers.md#workers-and-messages)).
+
 ### cli checks
 
 Every cli command declares its `kind`: `observe` for a check that only reads, `act` with `targets` for one that runs the application or changes state, such as a one-shot job. An `observe` program, and every repository file its arguments name, must be under `proctor/` (or a `protected_paths` folder) or outside the repository, so a pull request can't change what the check reports (CLI-04). Keep check scripts under `proctor/`, such as `proctor/checks/`, and declare them `observe` unless they change something ([CLI checks](../../../docs/reference/drivers.md#cli-checks)).

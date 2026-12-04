@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -44,7 +43,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		v.add("EXE-01", "$.do", "the fs driver has no operation %q; it has %s and %s", p.Op, opTree, opRead)
 		return v.r, nil
 	}
-	refuseFill(v.add, "$.with", p.Args, "an fs step")
+	refs.RefuseFill(v.add, "$.with", p.Args, "an fs step")
 	if p.Setup {
 		v.add("FIX-03", "$.do", "fs.%s reads files, so it's a verification step; setup goes through an act, such as a cli command, or the application", p.Op)
 	}
@@ -95,7 +94,7 @@ func (v *validation) checkPath(s string) {
 		case strings.HasPrefix(n, "secret."):
 			v.add(argsRule, "$.with.path", "${%s} can't name a file; a path is shown in the report", n)
 			return
-		case fillRE.MatchString(n):
+		case refs.IsFill(n):
 			return
 		case n != runIDRef && !varName.MatchString(n) && !refs.Computed(n):
 			v.add(argsRule, "$.with.path", "unsupported reference ${%s}: supported are ${run.id}, ${<identity>.<value>}, ${instance.name}, ${instance.index} and ${name} for values saved by earlier steps", n)
@@ -168,28 +167,4 @@ func claimPaths(raw any) []string {
 		return []string{x}
 	}
 	return nil
-}
-
-const fillRefusal = "${%s} can't stand in %s: ${fill(N)} may stand only in an http request's body or headers, a ws.connect's headers, a ws.send's json or text, or a browser.fill value"
-
-var fillRE = regexp.MustCompile(`^fill\([0-9]+\)$`)
-
-func refuseFill(add func(rule, path, format string, args ...any), at string, value any, place string) {
-	switch x := value.(type) {
-	case string:
-		for _, n := range refs.NamesIn(x) {
-			if fillRE.MatchString(n) {
-				add("HTTP-02", at, fillRefusal, n, place)
-			}
-		}
-	case map[string]any:
-		for _, k := range slices.Sorted(maps.Keys(x)) {
-			refuseFill(add, jsonpath.Child(at, k), k, place)
-			refuseFill(add, jsonpath.Child(at, k), x[k], place)
-		}
-	case []any:
-		for i, e := range x {
-			refuseFill(add, fmt.Sprintf("%s[%d]", at, i), e, place)
-		}
-	}
 }
