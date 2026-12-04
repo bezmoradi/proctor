@@ -230,7 +230,7 @@ func policyProblems(name string, schemas, objects []string) []protocol.Problem {
 		if !objectName.MatchString(o) {
 			add("DB-07", "connection %q: invalid object name %q (schema.name or name, lower-case, unquoted)", name, o)
 		} else if len(schemas) == 0 && !strings.Contains(o, ".") {
-			add("DB-03", "connection %q declares no schemas, so object %q must be schema-qualified", name, o)
+			add("DB-03", "connection %q declares no schemas, so object %q must be schema-qualified, such as public.%s, or its schema listed, such as schemas: [public]", name, o, o)
 		}
 	}
 	return out

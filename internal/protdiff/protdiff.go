@@ -312,10 +312,10 @@ func Compute(repo Source, base, head, configPath string) (*Result, error) {
 				key := hs[c.ID].file + "\x00" + h.Case.Key
 				if !logTables[key] {
 					logTables[key] = true
-					res.Weakenings = append(res.Weakenings, compareExpectLogs("table "+h.Case.Label(), b.ExpectLogs, h.ExpectLogs)...)
+					res.Weakenings = append(res.Weakenings, compareExpectLogs("table "+h.Case.Label(), b.ExpectLogs, h.ExpectLogs, failingLevels(bc), failingLevels(hc))...)
 				}
 			default:
-				res.Weakenings = append(res.Weakenings, compareExpectLogs(c.ID, b.ExpectLogs, h.ExpectLogs)...)
+				res.Weakenings = append(res.Weakenings, compareExpectLogs(c.ID, b.ExpectLogs, h.ExpectLogs, failingLevels(bc), failingLevels(hc))...)
 			}
 		}
 		switch {
@@ -1197,16 +1197,39 @@ func flushText(a *model.AppLogs) string {
 	return a.FlushWait
 }
 
-func compareExpectLogs(scenario string, b, h []model.LogExpectation) []Weakening {
+func failingLevels(c *model.Config) []string {
+	if c == nil || c.AppLogs == nil {
+		return (&model.AppLogs{}).EffectiveLevels()
+	}
+	return c.AppLogs.EffectiveLevels()
+}
+
+func compareExpectLogs(scenario string, b, h []model.LogExpectation, bLevels, hLevels []string) []Weakening {
 	var out []Weakening
 	weaken := func(kind, format string, args ...any) {
 		out = append(out, Weakening{Scenario: scenario, Kind: kind, Detail: fmt.Sprintf(format, args...)})
 	}
-	head := map[string]bool{}
+	head := map[string]model.LogExpectation{}
 	for _, e := range h {
-		head[e.Key()] = true
+		head[e.Key()] = e
+	}
+	for _, e := range b {
+		if slices.Contains(bLevels, strings.ToUpper(e.Level)) {
+			continue
+		}
+		what := fmt.Sprintf("%s %s", strings.ToUpper(e.Level), canonical(e.Message))
+		now, kept := head[e.Key()]
+		switch {
+		case !kept:
+			weaken("log_expectation_removed", "expect_logs %s was removed; the scenario no longer checks that the application writes such a line", what)
+		case e.Count != nil && now.Count == nil:
+			weaken("log_expectation_removed", "expect_logs %s: count %d was removed; any number of such lines, one or more, now passes", what, *e.Count)
+		}
 	}
 	for _, e := range h {
+		if !slices.Contains(hLevels, strings.ToUpper(e.Level)) {
+			continue
+		}
 		what := fmt.Sprintf("%s %s", strings.ToUpper(e.Level), canonical(e.Message))
 		allowed, was, by := logLimit(b, e)
 		_, now, _ := logLimit(h, e)
@@ -1218,7 +1241,7 @@ func compareExpectLogs(scenario string, b, h []model.LogExpectation) []Weakening
 			weaken("log_count_removed", "expect_logs %s: count %d was removed; any number of such lines is now accepted", what, *was)
 		case by.Key() == e.Key() && *now > *was:
 			weaken("log_count_raised", "expect_logs %s: count %d became %d; more such lines are now accepted", what, *was, *now)
-		case head[by.Key()]:
+		case headHas(head, by.Key()):
 		case now == nil:
 			weaken("log_count_removed", "expect_logs %s: any number of such lines is now accepted; before, they also matched %s %s, whose count allowed exactly %d", what, strings.ToUpper(by.Level), canonical(by.Message), *was)
 		case *now > *was:
@@ -1226,6 +1249,11 @@ func compareExpectLogs(scenario string, b, h []model.LogExpectation) []Weakening
 		}
 	}
 	return out
+}
+
+func headHas(head map[string]model.LogExpectation, key string) bool {
+	_, ok := head[key]
+	return ok
 }
 
 func logLimit(list []model.LogExpectation, e model.LogExpectation) (bool, *int, model.LogExpectation) {
@@ -2095,8 +2123,12 @@ func (d *stepDiff) compareValues(b, h assertion, name string, weaker func(string
 		}
 		d.change(name, canonical(bm), canonical(hm))
 	case "contains":
-		bt, _, bok := model.TextList(b.value)
-		ht, _, hok := model.TextList(h.value)
+		bt, _, bq, bok := model.ContainsTexts(b.value)
+		ht, _, hq, hok := model.ContainsTexts(h.value)
+		if bok && hok && containsQuantRank(hq) > containsQuantRank(bq) {
+			weaker("%s now passes when %s: %s became %s", name, containsQuantText(hq), b.shown(), h.shown())
+			return
+		}
 		var lost []string
 		for _, t := range bt {
 			if !containedBy(t, ht) {
@@ -2437,4 +2469,21 @@ func folderFiles(base, head map[string]gitrepo.Entry, prefix string) []string {
 		out = append(out[:10], fmt.Sprintf("and %d more", len(out)-10))
 	}
 	return out
+}
+
+func containsQuantRank(q string) int {
+	switch q {
+	case model.ContainsEach:
+		return 1
+	case model.ContainsSome:
+		return 2
+	}
+	return 0
+}
+
+func containsQuantText(q string) string {
+	if q == model.ContainsSome {
+		return "one element its filter picks contains the text"
+	}
+	return "every element its filter picks contains the text, however many it picks"
 }

@@ -365,11 +365,27 @@ Without an authenticator, a page's `navigator.credentials.create` or `get` waits
 
 ## PostgreSQL checks
 
-- `postgres.query`: `connection`, `query`, `args`; fact `row_count`, `rows`. Policy `connections: { <name>: { schemas, objects, timeout } }`, with `objects` required and names lower-case and unquoted, and `timeout` (default 5s, at most 1m; DB-08 refuses another) the most a query call on the connection takes, connecting included; binding `<name>_dsn_env`. Sessions run with `application_name=proctor` and `default_transaction_read_only=on`; connecting times out after 5 s; `timeout` is the deadline of a step without a `timeout` of its own, and validation refuses a step `timeout` longer than it (exit 3, TIME-13), since the driver cancels the statement 250 ms before the deadline anyway; `NaN` and `Infinity` read as text; the role check also refuses `MAINTAIN` on PostgreSQL 17 and later.
+- `postgres.query`: `connection`, `query`, `args`; fact `row_count`, `rows`. Policy `connections: { <name>: { schemas, objects, timeout } }`, with `objects` required and names lower-case and unquoted, and `timeout` (default 5s, at most 1m; DB-08 refuses another) the most a query call on the connection takes, connecting included; binding `<name>_dsn_env`. Sessions run with `application_name=proctor` and `default_transaction_read_only=on`; connecting times out after 5 s; `timeout` is the deadline of a step without a `timeout` of its own, and validation refuses a step `timeout` longer than it (exit 3, TIME-13), since the driver cancels the statement 250 ms before the deadline anyway; values read as [PostgreSQL values](#postgresql-values) says; the role check also refuses `MAINTAIN` on PostgreSQL 17 and later.
 
 A database check runs one parameterized, read-only query. `query` is one statement starting with `SELECT`, `WITH`, `TABLE` or `VALUES`, possibly after `(`; validation refuses another, a second statement after `;`, an `INSERT`, `UPDATE`, `DELETE`, `MERGE` or `INTO` anywhere in it, a locking clause such as `FOR UPDATE` or `FOR SHARE`, and a string, quoted name or comment that never ends (exit 3, DB-09). It reads strings, `$$` strings, quoted names and comments as PostgreSQL does, so a word inside one doesn't count; a column named `update` is written `"update"`. The read-only session and the role check below still stop anything this misses. More than 10,000 rows is ERROR `unsupported_result`, and values that come to more than 12 MiB are ERROR `response_too_large`: select fewer columns or rows, or `left(column, 100)` or `length(column)` of a long value. A query reports a target for each declared object it names, `<connection>/<object>` with the object as the policy writes it, so it counts as an act's state check only through a relation that names that object or the whole connection (see [Database targets](#database-targets)).
 
-Before using the verification role, Proctor checks that the role can only read the objects `proctor.yaml` declares and owns no object at all, types, domains, large objects, extensions and the other catalog objects included (DB-04).
+An unqualified object, such as `runs`, is looked up in the connection's `schemas`, which become the session's `search_path`, so a connection that lists unqualified objects lists their schemas too, such as `schemas: [public]` (DB-03 refuses one with no `schemas`).
+
+Before using the verification role, Proctor checks that the role can only read the objects `proctor.yaml` declares and owns no object at all, types, domains, large objects, extensions and the other catalog objects included (DB-04). A declared unqualified object that isn't in `schemas` but exists in another schema fails it with one message naming where it is, such as `declared object runs isn't in the connection's schemas (work) … it exists as public.runs`, rather than as a missing object beside an undeclared one.
+
+### PostgreSQL values
+
+A value reads as JSON, the same with or without `args` (feature `postgres.arrays` for arrays):
+
+| Column type | In the fact |
+|---|---|
+| `smallint`, `integer`, `bigint`, `oid`, `real`, `double precision`, `numeric` | A number, a `numeric` with its scale; `NaN`, `Infinity` and `-Infinity` read as text |
+| `boolean` | `true` or `false` |
+| `json`, `jsonb` | The JSON value |
+| An array of any type, such as `text[]`, `integer[]`, an enum's array or a two-dimensional `integer[][]` | A list, each element read as its type reads, `NULL` as `null`, a quoted element as its text, and a multidimensional array as lists of lists; the bounds of an array that doesn't start at 1 are dropped |
+| `bytea`, or an array of it | Refused, ERROR `unsupported_result`; select `encode(column, 'hex')` instead |
+| `NULL` | `null` |
+| Any other type, such as `text`, `uuid`, `timestamptz`, `date`, `interval` or an enum | Text as the server writes it |
 
 ### Database targets
 
@@ -1187,7 +1203,18 @@ routes:
 - `anthropic` takes `text`, `tool_use: { name, input }` or both (text first), or `content`, a list of `{ text: ... }` and `{ tool_use: { name, input } }` blocks in order; `stop_reason` (`end_turn`, `max_tokens`, `stop_sequence` with `stop_sequence`, `tool_use`, `pause_turn`, `refusal` or `model_context_window_exceeded`; default `tool_use` when there is a tool block, else `end_turn`); `model` (default: the request's `model`); and `usage: { input_tokens, output_tokens }` (default 0). The reply has `id` `msg_sim_<seq>` and each tool block `toolu_sim_<seq>_<index>`. Streamed, it is `message_start`, then for each block `content_block_start`, its deltas (`text_delta` word by word, or `input_json_delta` holding the input's JSON in pieces) and `content_block_stop`, a `ping` after the first block's start, then `message_delta` with the stop reason and `output_tokens`, and `message_stop`, as in Anthropic's [streaming](https://platform.claude.com/docs/en/build-with-claude/streaming) reference.
 - `openai` takes `text`, `tool_calls` (a list of `{ name, arguments }`) or both; `finish_reason` (`stop`, `length`, `tool_calls` or `content_filter`; default `tool_calls` when there are calls, else `stop`); `model`; and `usage: { prompt_tokens, completion_tokens }`. `arguments` is a mapping, sent as the JSON text the API sends. Streamed, it is `chat.completion.chunk` events: the role, the text word by word, each call's `id`, `type` and `name` then its arguments in pieces, a last chunk with `finish_reason`, a usage chunk with no choices when the request asks for it with `stream_options.include_usage`, and `data: [DONE]`.
 - A tool's name holds only letters, digits, `_` and `-`, and its `input` or `arguments` is a mapping (default `{}`). Templates work in texts, inputs and `model`, as in `json`. An unknown key, a second body, a status other than 200 and a `Content-Type` header are refused (exit 2); answer an API error, such as a 529 `overloaded_error`, with `status` and `json`.
-- `match.anthropic` and `match.openai` (one per route) take `tools_exactly` (the request offers exactly these tools, in any order; `[]` for none), `tools_include` (it offers at least these), `prompt_matches` (an RE2 pattern the text of the last `user` message must match as a whole, its text blocks joined by line breaks; write `(?s).*word.*` to find a word) and `system_matches` (the same for the system prompt: Anthropic's `system`, or OpenAI's `system` and `developer` messages). A tool's name is its `name`, or for OpenAI `function.name`. A request that isn't a JSON object with `messages` never matches.
+- `match.anthropic` and `match.openai` (one per route) take `tools_exactly` (the request offers exactly these tools, in any order; `[]` for none), `tools_include` (it offers at least these), `prompt_matches` (an RE2 pattern the text of the last `user` message must match as a whole, its text blocks joined by line breaks; write `(?s).*word.*` to find a word), `first_prompt_matches` (the same for the first `user` message, the prompt that started the conversation, which an agent's later requests still carry), `system_matches` (the same for the system prompt: Anthropic's `system`, or OpenAI's `system` and `developer` messages) and `turn` (`first` for a request whose `messages` hold no `assistant` message yet, `followup` for one that holds one or more, such as the request that returns a tool's result). A tool's name is its `name`, or for OpenAI `function.name`. A request that isn't a JSON object with `messages` never matches (feature `sim_http.ai_turns` for `first_prompt_matches` and `turn`).
+- An agent's follow-up request ends with a `user` message that holds only `tool_result` blocks, whose text is empty, so `prompt_matches` can't tie it to its conversation. Match it by the prompt that started the conversation instead, and tell the turns apart with `turn`:
+
+  ```yaml
+  - id: digest-first
+    match: { method: POST, path: /v1/messages, anthropic: { turn: first, first_prompt_matches: '(?s).*digest.*' } }
+    respond: { anthropic: { tool_use: { name: fetch_feed, input: { feed: news } } } }
+  - id: digest-followup
+    match: { method: POST, path: /v1/messages, anthropic: { turn: followup, first_prompt_matches: '(?s).*digest.*' } }
+    respond: { anthropic: { text: Digest written. } }
+  ```
+
 - One scenario gets other replies in turn with [answer sequences](#answer-sequences), such as a tool call, then an overloaded error, then the final text. Claim what the application sent, such as the tool results it returned, on `stub.received`.
 
 ### Operations and limits
@@ -1869,7 +1896,13 @@ services:
 
 ## Simulators in containers
 
-Each release's linux archives (`proctor-<version>-linux-amd64.tar.gz` and `proctor-<version>-linux-arm64.tar.gz`) hold `proctor-sim-grpc`, `proctor-sim-http`, `proctor-sim-mail`, `proctor-sim-oidc`, `proctor-sim-otel`, `proctor-sim-ses` and `proctor-sim-ws` as static programs, so a sim can run in a container on the application's own network, from a Mac too. Download and check the archive for the Docker host's architecture as [Other ways to install](../guides/install.md#other-ways-to-install) shows (Docker Desktop on Apple silicon runs `linux-arm64`), keep the programs outside the repository's tree or in an ignored folder such as `.proctor-sims/`, and mount the one you need read-only into a small image without a shell:
+Each release's linux archives (`proctor-<version>-linux-amd64.tar.gz` and `proctor-<version>-linux-arm64.tar.gz`) hold `proctor-sim-grpc`, `proctor-sim-http`, `proctor-sim-mail`, `proctor-sim-oidc`, `proctor-sim-otel`, `proctor-sim-ses` and `proctor-sim-ws` as static programs, so a sim can run in a container on the application's own network, from a Mac too. A release's `proctor` writes the ones of its own release for the platform Docker runs (Docker Desktop on Apple silicon runs `linux/arm64`), with `proctor-spy`, into an ignored folder such as `.proctor-sims/`:
+
+```sh
+proctor kit --sims "linux/$(docker version --format '{{.Server.Arch}}')" .proctor-sims
+```
+
+It downloads that release's archive and writes a program only when its SHA-256 is the one the running `proctor` holds, which its release build recorded, so the sims match the `proctor` that reads them and need no other check; nothing is written unless every one matches (exit 2), and the archive itself isn't kept (feature `kit.sims`). Or download and check the archive yourself as [Other ways to install](../guides/install.md#other-ways-to-install) shows. Keep the programs outside the repository's tree or in an ignored folder, and mount the one you need read-only into a small image without a shell:
 
 ```yaml
 # compose.yaml
@@ -1886,8 +1919,8 @@ services:
 - The application calls `http://payments-sim:18194`, and the stub driver, which runs on the host, `http://127.0.0.1:18194`. Inside a container the sim must listen on `0.0.0.0`; publish its port on `127.0.0.1` only.
 - A sim that writes its CA (`--ca-out`) needs a folder it can write: bind-mount one, such as `./.proctor-sims/ca:/ca`, and run the sim as your own user, `user: "${SIM_USER:?set SIM_USER to your user and group ids, such as 1000:1000}"`, with `SIM_USER="$(id -u):$(id -g)"` exported by the environment's scripts before each `docker compose` command. The file then lands on the host, where the stub driver's `ca_bundle` reads it, and the application mounts the same folder read-only. A cli `observe` command can't name a file in the repository's tree (CLI-04), so give one that needs the CA, such as `curl --cacert`, a folder outside the repository instead.
 - Proctor publishes no sim image: the archive is what each release checksums and attests, so a program from it needs no second thing to verify and pin.
-- The same archives hold `proctor-spy`, static too, which goes into the application's container the same way, and the recipe below builds it too ([Watching a subprocess](../guides/environments.md#watching-a-subprocess)).
-- `docker version --format '{{.Server.Arch}}'` prints the architecture the containers run, `arm64` or `amd64`, whatever the host's own. For a build that isn't a release, such as a checkout you changed, cross-build the sim from Proctor's source with Go instead, from your repository's root with `src` set to Proctor's checkout; each sim is a module of its own, and `CGO_ENABLED=0` makes it static:
+- The same archives hold `proctor-spy`, static too, which goes into the application's container the same way; `proctor kit --sims` writes it, and the recipe below builds it too ([Watching a subprocess](../guides/environments.md#watching-a-subprocess)).
+- `docker version --format '{{.Server.Arch}}'` prints the architecture the containers run, `arm64` or `amd64`, whatever the host's own. A build that isn't a release, such as a checkout you changed, has no release to download and holds no checksums to check one with, so `proctor kit --sims` refuses it (exit 2). Cross-build the sim from the source it was built from with Go instead, from your repository's root with `src` set to Proctor's checkout; each sim is a module of its own, and `CGO_ENABLED=0` makes it static:
 
   ```sh
   arch=$(docker version --format '{{.Server.Arch}}')
@@ -1895,7 +1928,7 @@ services:
   (cd "$src" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" GOWORK=off go build -trimpath -o "$OLDPWD/.proctor-sims/proctor-spy" ./cmd/proctor-spy)
   ```
 
-  `proctor kit` doesn't write Linux sims: `proctor` has no Go toolchain to build them, and carrying every sim for two more platforms would multiply its size, while the archive is already the checked, attested way to get them.
+  `proctor` doesn't carry the Linux sims itself: that would multiply its size, while the release archive is already the checked, attested way to get them, and `--sims` reads it with the checksums the release build gave `proctor`.
 
 ### SSRF-guarded clients
 
@@ -2601,9 +2634,23 @@ drivers:
 - Content is read up to 1 MiB. Past that, `text` keeps the first 1 MiB with `text_truncated: true`, `lines` lists the lines that end before the cut, and `json`, `yaml` and `dotenv` aren't parsed; each sets `overflow` and `overflow_reason`. A claim on a cut text fails (HTTP-13), and on a cut `lines` only `any`, `present` and checks on a line that is there are judged. `size` and `sha256` always cover the whole file.
 - A value under a [sensitive name](../security-model.md#what-proctor-enforces) in `json`, `yaml` or `dotenv` is hidden and scrubbed from the run's output like any fact's ([Security model](../security-model.md#what-proctor-enforces)), so read a `.env` file with `format: dotenv`, not as text. The step's response excerpt holds the first 1 KiB of the file, except for `dotenv`, and its request excerpt the root's real path.
 - `fs.tree` takes `depth` (1 to 64; 1 lists the folder's own entries), `sha256` and `exclude`, at most 32 names, each skipped with all it holds wherever it appears, such as `.git`. Its fact has `root`, `path`, `exists`, `type`, `mode` and `target` as `fs.read`'s, and for a folder `entries`, sorted by path, and `count`. Each entry has `path` (relative to the step's `path`), `type`, `size` and `links` for a file, `mode` for a file or folder, `target` for a link, and with `sha256: true` the `sha256` of each file with one link. Past 10,000 entries, past 12 MiB of answer, or, without `depth`, below 64 levels, the listing stops with `overflow: true` and `overflow_reason`, and every claim on `$.entries` or `$.count` but `any` and `present` fails.
+- `fs.tree` also takes `after`, a path: it then lists only the entries whose path sorts after it, byte by byte, as `entries` are sorted, and `count` counts those. Its fact's `last_path` is the path of the last entry under the step's `path`, with `after` or without, `""` for an empty folder. Save it as a mark before an act and give it as `after` to read only what came after, such as the [`proctor-spy`](../guides/environments.md#watching-a-subprocess) records a run wrote, which are named by the time they were written (feature `fs.tree_after`):
+
+  ```yaml
+  - id: mark
+    do: files.tree
+    with: { root: spy }
+    save: { mark: $.last_path }
+  # ... the act that runs the program ...
+  - id: new-records
+    do: files.tree
+    with: { root: spy, after: "${mark}" }
+    expect: { equal: { $.count: 1 } }
+  ```
+
 - Both reads are verification steps, refused in setup (FIX-03), and need an expectation (EXE-03). They report `root/<root>` as their target, so they count as an act's state check through a relation, as above (INT-20). They read files, not the application, so an [invariant](../guides/specifications.md#environment-invariants) on them adds no app-log wait. The step's deadline bounds the read: hashing a large tree may need a longer step `timeout`. `proctor diff` lists a changed `roots` as `driver_policy_changed`.
 
-- `fs.tree` (`root`, `path`, `depth`, `sha256`, `exclude`; fact `root`, `path`, `exists`, `type`, `mode`, `target`, `entries`, `count`, `overflow`, `overflow_reason`) and `fs.read` (`root`, `path`, `format`; fact `root`, `path`, `exists`, `type`, `size`, `mode`, `links`, `target`, `sha256`, `format`, `text`, `text_truncated`, `lines`, `json`, `yaml`, `dotenv`, `parse_error`, `overflow`, `overflow_reason`). Policy `roots`, 1 to 16 names; binding `roots: { <name>: <absolute path> }` for each, and `repository`, which Proctor sets. See [File checks](#file-checks).
+- `fs.tree` (`root`, `path`, `depth`, `sha256`, `exclude`, `after`; fact `root`, `path`, `exists`, `type`, `mode`, `target`, `entries`, `count`, `last_path`, `overflow`, `overflow_reason`) and `fs.read` (`root`, `path`, `format`; fact `root`, `path`, `exists`, `type`, `size`, `mode`, `links`, `target`, `sha256`, `format`, `text`, `text_truncated`, `lines`, `json`, `yaml`, `dotenv`, `parse_error`, `overflow`, `overflow_reason`). Policy `roots`, 1 to 16 names; binding `roots: { <name>: <absolute path> }` for each, and `repository`, which Proctor sets. See [File checks](#file-checks).
 
 ## Desktop checks
 

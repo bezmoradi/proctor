@@ -536,7 +536,7 @@ scenarios:
             $.stdout_json.report.findings[5].message: "scenario H-003 steps[3] (unknown): on \"nojar\" doesn't name a handle opened with as by an earlier step of this scenario"
             $.stdout_json.report.findings[6].message: "scenario H-003 steps[4] (sampled): as can't be used with eventually, consistently or never"
             $.stdout_json.report.findings[7].message: "scenario H-003 steps[5] (badname): as \"Jar\" isn't a valid handle name"
-            $.stdout_json.report.findings[8].message: "scenario H-004: expect_logs[0]: level debug isn't one of app_logs.levels (ERROR, FATAL)"
+            $.stdout_json.report.findings[8].message: "scenario H-004: expect_logs[0]: level is required"
             $.stdout_json.report.findings[9].message: "scenario H-004: expect_logs[1]: message is required"
             $.stdout_json.report.findings[10].message: "scenario H-004: expect_logs[3]: repeats expect_logs[2]"
             $.stdout_json.report.findings[11].message: "scenario H-004 steps[3] (long): timeout is 45s, longer than time_limits.max_call (30s)"

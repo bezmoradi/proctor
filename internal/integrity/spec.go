@@ -221,15 +221,11 @@ func (r *Report) checkExpectLogs(p, where string, list []model.LogExpectation, c
 		r.add(Invalid, "EXE-10", p, "%s: expect_logs lists no entries; remove it", where)
 		return
 	}
-	levels := c.AppLogs.EffectiveLevels()
 	seen := map[string]int{}
 	for i, e := range list {
 		at := fmt.Sprintf("%s: expect_logs[%d]", where, i)
-		switch {
-		case strings.TrimSpace(e.Level) == "":
+		if strings.TrimSpace(e.Level) == "" {
 			r.add(Invalid, "EXE-10", p, "%s: level is required", at)
-		case !contains(levels, strings.ToUpper(e.Level)):
-			r.add(Invalid, "EXE-10", p, "%s: level %s isn't one of app_logs.levels (%s), so no line at it could fail the scenario", at, e.Level, strings.Join(levels, ", "))
 		}
 		switch {
 		case e.Message.Empty():
@@ -724,13 +720,16 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 	}
 	for _, k := range sortedKeys(ex.Contains) {
 		note("contains", k)
-		texts, multi, ok := model.TextList(ex.Contains[k])
+		texts, multi, quant, ok := model.ContainsTexts(ex.Contains[k])
 		switch {
 		case !ok:
-			r.add(Invalid, "EXE-03", p, "%s: contains: the expected text for %s must be text or a list of texts", where, k)
+			r.add(Invalid, "EXE-03", p, "%s: contains: the expected text for %s must be text, a list of texts, or { each: ... } or { some: ... } holding one", where, k)
 			continue
 		case multi && len(texts) == 0:
 			r.add(Invalid, "EXE-03", p, "%s: contains of %s lists no texts", where, k)
+		}
+		if qp, err := expr.ParseQuery(k); quant != "" && err == nil && len(qp.Filters()) == 0 {
+			r.add(Invalid, "EXE-03", p, "%s: contains of %s: %s judges the elements a filter on the path picks, such as [?@.role=='user'], but the path has no filter", where, k, quant)
 		}
 		seen := map[string]bool{}
 		for _, t := range texts {

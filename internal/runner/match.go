@@ -33,6 +33,7 @@ type check struct {
 	bare    bool
 	pattern *regexp.Regexp
 	lo, hi  int
+	quant   string
 }
 
 func newCheck(kind, target string) check {
@@ -134,13 +135,14 @@ func (r *Runner) prepareChecks(ex *model.Expect, vars expr.Vars) ([]check, error
 		}
 	}
 	for _, key := range sortedKeys(ex.Contains) {
-		texts, multi, ok := model.TextList(ex.Contains[key])
+		texts, multi, quant, ok := model.ContainsTexts(ex.Contains[key])
 		if !ok {
-			return nil, fmt.Errorf("contains %s: the expected text must be text or a list of texts", key)
+			return nil, fmt.Errorf("contains %s: the expected text must be text, a list of texts, or { each: ... } or { some: ... } holding one", key)
 		}
 		for i, text := range texts {
 			c := newCheck("contains", key)
 			c.claim = claimIndex(multi, i)
+			c.quant = quant
 			want, err := vars.Text(text, nil)
 			if err != nil {
 				return nil, fmt.Errorf("contains %s%s: %v", key, claimLabel(c.claim), err)
@@ -623,7 +625,13 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 		}
 		return r.redactAssertion(a, c, elem, red)
 	}
+	if c.quant != "" {
+		return r.judgeEach(c, fact, red, a)
+	}
 	if why, unjudged := filterMiss(c, sel); unjudged {
+		if c.kind == "contains" && sel.Miss != nil && len(sel.Miss.Matches) > 1 {
+			why += ", or write { each: <text> } to judge every element it picks, or { some: <text> } for one of them"
+		}
 		a.Expected = c.want
 		fail(why)
 		return r.redactAssertion(a, c, elem, red)
@@ -1525,4 +1533,52 @@ func ownSensitive(p string) bool {
 func describingKey(name string) bool {
 	words := nameWords(strings.Trim(name, `'"]`))
 	return len(words) > 0 && (describingWords[words[len(words)-1]] || describingKeys[words[len(words)-1]])
+}
+
+func (r *Runner) judgeEach(c check, fact any, red []string, a Assertion) Assertion {
+	want := c.want.(string)
+	a.Expected = want
+	elem := c.target + "[0]"
+	picks, miss := c.path.LookupEach(fact)
+	if miss != nil {
+		a.Result, a.Message = Fail, fmt.Sprintf("%s; contains with %s needs it to pick at least one", miss.NonePicked(), c.quant)
+		return r.redactAssertion(a, c, elem, red)
+	}
+	failed := -1
+	var texts []any
+	passed := 0
+	for i, sel := range picks {
+		text, isText := sel.Value.(string)
+		if sel.Found && isText && strings.Contains(text, want) {
+			passed++
+		} else if failed < 0 {
+			failed = i
+		}
+		if sel.Found {
+			texts = append(texts, sel.Value)
+		}
+	}
+	a.Present = true
+	switch {
+	case c.quant == model.ContainsEach && failed >= 0:
+		sel := picks[failed]
+		c.target = sel.At.String()
+		a.At, elem = c.target, c.target+"[0]"
+		text, isText := sel.Value.(string)
+		switch {
+		case !sel.Found:
+			a.Present = false
+			a.Result, a.Message = Fail, fmt.Sprintf("%s, one of the %d elements the filter picks, is %s", c.target, len(picks), notPresent)
+		case !isText:
+			a.Actual = sel.Value
+			a.Result, a.Message = Fail, fmt.Sprintf("%s, one of the %d elements the filter picks, is not text", c.target, len(picks))
+		default:
+			a.Actual = text
+			a.Result, a.Message = Fail, fmt.Sprintf("%s, one of the %d elements the filter picks, doesn't contain the expected text (%d of %d do)", c.target, len(picks), passed, len(picks))
+		}
+	case c.quant == model.ContainsSome && passed == 0:
+		a.Actual = texts
+		a.Result, a.Message = Fail, fmt.Sprintf("none of the %d elements the filter picks contains the expected text", len(picks))
+	}
+	return r.redactAssertion(a, c, elem, red)
 }

@@ -67,6 +67,13 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	if list, isList := args["exclude"].([]any); isList {
 		v.checkExclude(list)
 	}
+	if s, isText := args["after"].(string); isText {
+		for _, n := range refs.NamesIn(s) {
+			if strings.HasPrefix(n, "secret.") {
+				v.add(argsRule, "$.with.after", "${%s} can't be a mark; after is shown in the report", n)
+			}
+		}
+	}
 	v.r.Refs = refs.NamesIn(args)
 	if p.Op == opRead {
 		format, _ := args["format"].(string)

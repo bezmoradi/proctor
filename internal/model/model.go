@@ -603,6 +603,30 @@ func compilePattern(shown, source string) (*regexp.Regexp, error) {
 	return re, nil
 }
 
+const (
+	ContainsEach = "each"
+	ContainsSome = "some"
+)
+
+func ContainsTexts(v any) ([]string, bool, string, bool) {
+	m, isMap := v.(map[string]any)
+	if !isMap {
+		texts, multi, ok := TextList(v)
+		return texts, multi, "", ok
+	}
+	if len(m) != 1 {
+		return nil, false, "", false
+	}
+	for k, x := range m {
+		if k != ContainsEach && k != ContainsSome {
+			return nil, false, "", false
+		}
+		texts, multi, ok := TextList(x)
+		return texts, multi, k, ok
+	}
+	return nil, false, "", false
+}
+
 func TextList(v any) ([]string, bool, bool) {
 	switch x := v.(type) {
 	case string:
@@ -755,13 +779,18 @@ func (e *Expect) Count() int {
 		return 0
 	}
 	n := len(e.Equal) + len(e.Present) + len(e.Absent) + len(e.Keys) + len(e.Length) + len(e.Unordered) + len(e.Matches) + len(e.Differs) + len(e.AtLeast) + len(e.AtMost)
-	for _, m := range []map[string]any{e.Contains, e.Excludes} {
-		for _, v := range m {
-			if texts, _, ok := TextList(v); ok {
-				n += len(texts)
-			} else {
-				n++
-			}
+	for _, v := range e.Contains {
+		if texts, _, _, ok := ContainsTexts(v); ok {
+			n += len(texts)
+		} else {
+			n++
+		}
+	}
+	for _, v := range e.Excludes {
+		if texts, _, ok := TextList(v); ok {
+			n += len(texts)
+		} else {
+			n++
 		}
 	}
 	for _, c := range e.Any {

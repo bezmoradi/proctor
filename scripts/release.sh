@@ -114,8 +114,33 @@ echo "wrote $notices"
 
 stage="$out/.stage"
 sumfile="$root/internal/runner/official.sum"
-trap ': > "$sumfile"; rm -rf "$stage"' EXIT
+linuxsum="$root/internal/commands/linux.sum"
+trap ': > "$sumfile"; : > "$linuxsum"; rm -rf "$stage"' EXIT
 ldflags="-s -w -buildid= -X main.Version=$version"
+
+build_sims() {
+	local os=$1 arch=$2 dest=$3 s mod
+	mkdir -p "$dest"
+	for s in $sims; do
+		(
+			cd "$root/simulators/$s"
+			mod=$(GOWORK=off go list -m)
+			CGO_ENABLED=0 GOOS=$os GOARCH=$arch GOWORK=off go build -trimpath -buildvcs=false \
+				-ldflags "$ldflags -X $mod.Version=$version" -o "$dest/proctor-sim-$s" "./cmd/proctor-sim-$s"
+		)
+	done
+	CGO_ENABLED=0 GOOS=$os GOARCH=$arch GOWORK=off go build -trimpath -buildvcs=false \
+		-ldflags "-s -w -buildid=" -o "$dest/proctor-spy" ./cmd/proctor-spy
+}
+
+: > "$linuxsum"
+for t in $targets; do
+	[ "${t%/*}" = linux ] || continue
+	build_sims linux "${t#*/}" "$stage/sims-${t#*/}"
+	(cd "$stage/sims-${t#*/}" && for f in proctor-sim-* proctor-spy; do printf '%s  linux/%s/%s\n' "$(sum "$f" | cut -d' ' -f1)" "${t#*/}" "$f"; done) >> "$linuxsum"
+done
+echo "pinned the linux programs:"
+cat "$linuxsum"
 
 for t in $targets; do
 	os=${t%/*}
@@ -139,16 +164,11 @@ for t in $targets; do
 				-ldflags "$ldflags -X $mod.Version=$version $extra" -o "$pkg/proctor-driver-$d" "./cmd/proctor-driver-$d"
 		)
 	done
-	for s in $sims; do
-		(
-			cd "$root/simulators/$s"
-			mod=$(GOWORK=off go list -m)
-			CGO_ENABLED=0 GOOS=$os GOARCH=$arch GOWORK=off go build -trimpath -buildvcs=false \
-				-ldflags "$ldflags -X $mod.Version=$version" -o "$pkg/proctor-sim-$s" "./cmd/proctor-sim-$s"
-		)
-	done
-	CGO_ENABLED=0 GOOS=$os GOARCH=$arch GOWORK=off go build -trimpath -buildvcs=false \
-		-ldflags "-s -w -buildid=" -o "$pkg/proctor-spy" ./cmd/proctor-spy
+	if [ "$os" = linux ]; then
+		cp "$stage/sims-$arch"/proctor-sim-* "$stage/sims-$arch/proctor-spy" "$pkg/"
+	else
+		build_sims "$os" "$arch" "$pkg"
+	fi
 	(cd "$pkg" && for d in $drivers; do sum "proctor-driver-$d"; done) > "$sumfile"
 	echo "pinned for $os/$arch:"
 	cat "$sumfile"
@@ -164,6 +184,7 @@ for t in $targets; do
 done
 rm -rf "$stage"
 : > "$sumfile"
+: > "$linuxsum"
 trap - EXIT
 
 (cd "$out" && sum proctor-"$version"-*.tar.gz > SHA256SUMS)

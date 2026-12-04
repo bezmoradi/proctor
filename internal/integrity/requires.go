@@ -348,6 +348,12 @@ func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Mani
 				}
 			}
 			for _, e := range sc.ExpectLogs {
+				if c.AppLogs != nil && !contains(c.AppLogs.EffectiveLevels(), strings.ToUpper(e.Level)) {
+					u.note("app_logs.expect_any_level", where+" expect_logs")
+					break
+				}
+			}
+			for _, e := range sc.ExpectLogs {
 				if holdsRef(e.Message.Value(), holdsUUID) {
 					u.note("references.uuid", where+" expect_logs")
 					break
@@ -649,6 +655,9 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 			u.note("browser.role_text_selectors", where)
 		}
 	}
+	if with, isMap := st.With.(map[string]any); isMap && official == "fs" && op == "tree" && with["after"] != nil {
+		u.note("fs.tree_after", where)
+	}
 	if with, isMap := st.With.(map[string]any); isMap && official == "kafka" && op == "subscribe" && with["from"] != nil {
 		u.note("kafka.subscribe_from", where)
 	}
@@ -705,8 +714,12 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 			}
 		}
 		for _, k := range sortedKeys(ex.Contains) {
-			if _, isList := ex.Contains[k].([]any); isList {
+			_, multi, quant, _ := model.ContainsTexts(ex.Contains[k])
+			if multi {
 				u.note("matchers.contains_lists", where)
+			}
+			if quant != "" {
+				u.note("matchers.contains_each_some", where)
 			}
 		}
 		for _, k := range sortedKeys(ex.Matches) {

@@ -50,7 +50,7 @@ func SensitiveName(name string) bool {
 	if name == "" || strings.IndexFunc(name, notNameRune) >= 0 {
 		return false
 	}
-	if words := nameWords(name); len(words) > 1 && (describingWords[words[len(words)-1]] || tokenCount(words)) {
+	if words := nameWords(name); len(words) > 1 && (describingWords[words[len(words)-1]] || hitWords[words[len(words)-1]] || tokenCount(words)) {
 		return false
 	}
 	lower := strings.ToLower(name)
@@ -373,6 +373,8 @@ const redactedShown = 5
 var sensitiveWords = []string{"password", "secret", "token", "api_key"}
 
 var describingWords = map[string]bool{"type": true, "kind": true, "name": true, "label": true, "count": true, "url": true, "uri": true, "said": true}
+
+var hitWords = map[string]bool{"hits": true, "places": true}
 
 var describingKeys = map[string]bool{"$ref": true, "description": true, "enum": true, "format": true, "length": true, "pattern": true, "title": true}
 

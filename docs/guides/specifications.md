@@ -468,9 +468,9 @@ With `app_logs` in `proctor.yaml` and `app_logs: { file: <absolute path> }` in t
 
 `unparsed: allow` skips such lines instead, for a log that also holds lines in another format, such as a runtime's or an emulator's. The scenario is judged by the lines that read, and one none of whose lines reads isn't an error by itself (feature `app_logs.allow_none_parsed`). Nothing in that window was checked, though: an `expect_logs` entry still fails as not seen, with a message saying that no line read, and the report's `app_logs` has `lines_parsed: 0` and the first skipped line under `first_unparsed`, so a wrong `format` or `level_field` shows there. Every line is still scanned for credentials and secrets, read or not. `proctor diff` reports adding `unparsed: allow` as a weakening.
 
-Each `expect_logs` entry names a line at a failing level that the scenario is allowed, and expected, to write; a line matches it when both its level and its message do:
+Each `expect_logs` entry names a line the scenario is expected to write; a line matches it when both its level and its message do. An entry at a failing level also allows such lines, which would otherwise fail the scenario; an entry at any other level, such as `INFO`, only checks that the application writes the line, such as `another run holds the lock` when a second job starts while one runs, and allows nothing (feature `app_logs.expect_any_level`):
 
-- `level` (required): one of `app_logs.levels`, compared with the line's level ignoring case. Any other level is refused (exit 3, EXE-10), since a line at it can't fail the scenario.
+- `level` (required): compared with the line's level ignoring case: one of `app_logs.levels`, or any other level the application writes, such as `INFO` or `DEBUG`, or a name `level_numbers` maps a number to.
 - `message` (required): text, compared with the whole value of the line's message field (`message_field`, default `msg`) exactly, byte for byte, with its case and spaces: not a pattern or a part of the text. A message field that isn't text reads as its JSON text, an object with its keys sorted, as the report's `unexpected` shows it. To match an object by some of its keys instead, such as an error record `{"level":"ERROR","message":{"errorType":"Error","errorMessage":"boom","stackTrace":[…]}}`, give `message` as a mapping: a line matches when its message field is an object holding each listed key with an equal value (numbers by value, a nested object or list whole), whatever other keys it has (feature `app_logs.message_object`). An empty mapping, or a mapping with `format: logfmt`, whose messages are text, is refused (exit 3, EXE-10).
 - `count` (optional, at least 1): without it, the entry needs at least one such line; with it, exactly that many.
 
@@ -481,6 +481,8 @@ expect_logs:
   - level: ERROR
     message: { errorType: Error, errorMessage: boom }
     count: 1
+  - level: INFO
+    message: another run holds the lock
 ```
 
 A line that matches several entries counts for each, and two entries with the same level, ignoring case, and the same message are refused (exit 3, EXE-10).

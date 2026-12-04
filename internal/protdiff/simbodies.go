@@ -37,7 +37,9 @@ type simAI struct {
 	exactly    []string
 	include    []string
 	prompt     *simValue
+	first      *simValue
 	system     *simValue
+	turn       string
 }
 
 func (a *simAI) String() string {
@@ -51,8 +53,14 @@ func (a *simAI) String() string {
 	if a.prompt != nil {
 		conds = append(conds, "prompt_matches "+strconv.Quote(a.prompt.pattern))
 	}
+	if a.first != nil {
+		conds = append(conds, "first_prompt_matches "+strconv.Quote(a.first.pattern))
+	}
 	if a.system != nil {
 		conds = append(conds, "system_matches "+strconv.Quote(a.system.pattern))
+	}
+	if a.turn != "" {
+		conds = append(conds, "turn "+a.turn)
 	}
 	return a.kind + " " + strings.Join(conds, ", ")
 }
@@ -61,7 +69,7 @@ func (a *simAI) key() any {
 	if a == nil {
 		return nil
 	}
-	return []any{a.kind, a.hasExactly, a.exactly, a.include, a.prompt, a.system}
+	return []any{a.kind, a.hasExactly, a.exactly, a.include, a.prompt, a.first, a.system, a.turn}
 }
 
 func parseSimBodyPaths(n *yaml.Node) (map[string]simBodyPath, error) {
@@ -128,7 +136,14 @@ func parseSimAI(kind string, n *yaml.Node) (*simAI, error) {
 			return nil, err
 		}
 	}
-	for _, key := range []string{"prompt_matches", "system_matches"} {
+	if c := nodeChild(n, "turn"); c != nil {
+		t, ok := scalarText(c)
+		if !ok || t != "first" && t != "followup" {
+			return nil, errors.New("turn isn't first or followup")
+		}
+		a.turn = t
+	}
+	for _, key := range []string{"prompt_matches", "first_prompt_matches", "system_matches"} {
 		c := nodeChild(n, key)
 		if c == nil {
 			continue
@@ -141,9 +156,12 @@ func parseSimAI(kind string, n *yaml.Node) (*simAI, error) {
 			return nil, err
 		}
 		v := &simValue{pattern: src, isRE: true}
-		if key == "prompt_matches" {
+		switch key {
+		case "prompt_matches":
 			a.prompt = v
-		} else {
+		case "first_prompt_matches":
+			a.first = v
+		default:
 			a.system = v
 		}
 	}
@@ -244,7 +262,7 @@ func aiWidened(b, h *simAI) []string {
 	for _, pair := range []struct {
 		key  string
 		b, h *simValue
-	}{{"prompt_matches", b.prompt, h.prompt}, {"system_matches", b.system, h.system}} {
+	}{{"prompt_matches", b.prompt, h.prompt}, {"first_prompt_matches", b.first, h.first}, {"system_matches", b.system, h.system}} {
 		switch {
 		case pair.b == nil:
 		case pair.h == nil:
@@ -252,6 +270,13 @@ func aiWidened(b, h *simAI) []string {
 		case !valueNarrower(*pair.b, *pair.h):
 			out = append(out, b.kind+"."+pair.key+": "+pair.b.String()+" -> "+pair.h.String())
 		}
+	}
+	switch {
+	case b.turn == "":
+	case h.turn == "":
+		out = append(out, b.kind+".turn: - "+b.turn)
+	case h.turn != b.turn:
+		out = append(out, b.kind+".turn: "+b.turn+" -> "+h.turn)
 	}
 	return out
 }
@@ -262,6 +287,9 @@ func bodyMatchesDisjoint(x, y *simRoute) bool {
 		if both && xv.op == "" && yv.op == "" && !strings.Contains(p, "[*]") && !strings.Contains(p, "[?") && canonical(xv.value) != canonical(yv.value) {
 			return true
 		}
+	}
+	if x.ai != nil && y.ai != nil && x.ai.kind == y.ai.kind && x.ai.turn != "" && y.ai.turn != "" && x.ai.turn != y.ai.turn {
+		return true
 	}
 	if x.ai != nil && y.ai != nil && x.ai.kind == y.ai.kind && x.ai.hasExactly && y.ai.hasExactly && strings.Join(x.ai.exactly, "\x00") != strings.Join(y.ai.exactly, "\x00") {
 		return true

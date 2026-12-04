@@ -63,58 +63,58 @@ _proctor_and() {
 
 proctor_need() {
 	[ $# -ge 1 ] || proctor_fail "usage: proctor_need TOOL..."
-	for _proctor_nd_tool in "$@"; do
-		case $_proctor_nd_tool in
-		'' | -* | *[!A-Za-z0-9._+-]*) proctor_fail "proctor_need takes program names, such as curl or proctor-sim-http, or compose, not '$_proctor_nd_tool'" ;;
+	for _proctor_need_tool in "$@"; do
+		case $_proctor_need_tool in
+		'' | -* | *[!A-Za-z0-9._+-]*) proctor_fail "proctor_need takes program names, such as curl or proctor-sim-http, or compose, not '$_proctor_need_tool'" ;;
 		esac
 	done
-	_proctor_nd_missing=
-	_proctor_nd_compose=
-	for _proctor_nd_tool in "$@"; do
-		if [ "$_proctor_nd_tool" = compose ]; then
-			_proctor_nd_compose=1
-			_proctor_nd_tool=docker
+	_proctor_need_missing=
+	_proctor_need_compose=
+	for _proctor_need_tool in "$@"; do
+		if [ "$_proctor_need_tool" = compose ]; then
+			_proctor_need_compose=1
+			_proctor_need_tool=docker
 		fi
-		case " $_proctor_nd_missing " in
-		*" $_proctor_nd_tool "*) continue ;;
+		case " $_proctor_need_missing " in
+		*" $_proctor_need_tool "*) continue ;;
 		esac
-		_proctor_has "$_proctor_nd_tool" || _proctor_nd_missing="$_proctor_nd_missing${_proctor_nd_missing:+ }$_proctor_nd_tool"
+		_proctor_has "$_proctor_need_tool" || _proctor_need_missing="$_proctor_need_missing${_proctor_need_missing:+ }$_proctor_need_tool"
 	done
-	_proctor_nd_old=
-	if [ -n "$_proctor_nd_compose" ]; then
-		case " $_proctor_nd_missing " in
-		*" docker "*) _proctor_nd_old="Docker Compose 2.20 or later" ;;
+	_proctor_need_old=
+	if [ -n "$_proctor_need_compose" ]; then
+		case " $_proctor_need_missing " in
+		*" docker "*) _proctor_need_old="Docker Compose 2.20 or later" ;;
 		*)
-			_proctor_nd_v=$(docker compose version --short 2>/dev/null) || _proctor_nd_v=
-			_proctor_nd_v=${_proctor_nd_v#v}
-			_proctor_nd_major=${_proctor_nd_v%%.*}
-			_proctor_nd_minor=${_proctor_nd_v#*.}
-			_proctor_nd_minor=${_proctor_nd_minor%%[!0-9]*}
-			case $_proctor_nd_major.$_proctor_nd_minor in
-			*[!0-9.]* | .* | *.) _proctor_nd_old="Docker Compose 2.20 or later, which docker compose version doesn't report" ;;
+			_proctor_need_v=$(docker compose version --short 2>/dev/null) || _proctor_need_v=
+			_proctor_need_v=${_proctor_need_v#v}
+			_proctor_need_major=${_proctor_need_v%%.*}
+			_proctor_need_minor=${_proctor_need_v#*.}
+			_proctor_need_minor=${_proctor_need_minor%%[!0-9]*}
+			case $_proctor_need_major.$_proctor_need_minor in
+			*[!0-9.]* | .* | *.) _proctor_need_old="Docker Compose 2.20 or later, which docker compose version doesn't report" ;;
 			*)
-				if [ "$_proctor_nd_major" -lt 2 ] || { [ "$_proctor_nd_major" -eq 2 ] && [ "$_proctor_nd_minor" -lt 20 ]; }; then
-					_proctor_nd_old="Docker Compose 2.20 or later, not $_proctor_nd_v"
+				if [ "$_proctor_need_major" -lt 2 ] || { [ "$_proctor_need_major" -eq 2 ] && [ "$_proctor_need_minor" -lt 20 ]; }; then
+					_proctor_need_old="Docker Compose 2.20 or later, not $_proctor_need_v"
 				fi
 				;;
 			esac
 			;;
 		esac
 	fi
-	[ -n "$_proctor_nd_missing$_proctor_nd_old" ] || return 0
-	_proctor_nd_msg=
-	if [ -n "$_proctor_nd_missing" ]; then
+	[ -n "$_proctor_need_missing$_proctor_need_old" ] || return 0
+	_proctor_need_msg=
+	if [ -n "$_proctor_need_missing" ]; then
 		# shellcheck disable=SC2086
-		_proctor_nd_msg=$(_proctor_and $_proctor_nd_missing)
-		case $_proctor_nd_missing in
-		*" "*) _proctor_nd_msg="$_proctor_nd_msg, which aren't on PATH" ;;
-		*) _proctor_nd_msg="$_proctor_nd_msg, which isn't on PATH" ;;
+		_proctor_need_msg=$(_proctor_and $_proctor_need_missing)
+		case $_proctor_need_missing in
+		*" "*) _proctor_need_msg="$_proctor_need_msg, which aren't on PATH" ;;
+		*) _proctor_need_msg="$_proctor_need_msg, which isn't on PATH" ;;
 		esac
 	fi
-	if [ -n "$_proctor_nd_old" ]; then
-		_proctor_nd_msg="$_proctor_nd_msg${_proctor_nd_msg:+, and }$_proctor_nd_old"
+	if [ -n "$_proctor_need_old" ]; then
+		_proctor_need_msg="$_proctor_need_msg${_proctor_need_msg:+, and }$_proctor_need_old"
 	fi
-	proctor_fail "${0##*/} needs $_proctor_nd_msg"
+	proctor_fail "${0##*/} needs $_proctor_need_msg"
 }
 
 _proctor_count() {
@@ -248,8 +248,16 @@ proctor_port() {
 	_proctor_pt=$((_proctor_pt_base + (PROCTOR_INSTANCE - 1) * _proctor_pt_stride + $1))
 	[ "$_proctor_pt" -ge 1024 ] && [ "$_proctor_pt" -le 65535 ] ||
 		proctor_fail "port $_proctor_pt, instance $PROCTOR_INSTANCE's offset $1 from $_proctor_pt_base, isn't between 1024 and 65535; lower proctor_port_base or proctor_port_stride"
+	_proctor_pt_wait=${proctor_port_wait:-30}
+	_proctor_count proctor_port_wait "$_proctor_pt_wait"
 	if _proctor_tcp_open 127.0.0.1 "$_proctor_pt"; then
-		proctor_fail "port $_proctor_pt (instance $PROCTOR_INSTANCE, offset $1) is already taken on 127.0.0.1; stop what listens there, or move every instance's ports with proctor_port_base"
+		_proctor_pt_end=$(($(date +%s) + _proctor_pt_wait))
+		proctor_say "port $_proctor_pt (instance $PROCTOR_INSTANCE, offset $1) is taken on 127.0.0.1; waiting up to ${_proctor_pt_wait}s for it to be released, as after the last environment's down"
+		while _proctor_tcp_open 127.0.0.1 "$_proctor_pt"; do
+			[ "$(date +%s)" -lt "$_proctor_pt_end" ] ||
+				proctor_fail "port $_proctor_pt (instance $PROCTOR_INSTANCE, offset $1) is still taken on 127.0.0.1 after ${_proctor_pt_wait}s (proctor_port_wait); stop what listens there, or move every instance's ports with proctor_port_base"
+			_proctor_sleep 0.5
+		done
 	fi
 	printf '%s\n' "$_proctor_pt"
 }
@@ -746,11 +754,41 @@ proctor_compose_up() {
 }
 
 proctor_compose_run_logged() {
-	[ $# -ge 1 ] || proctor_fail "usage: proctor_compose_run_logged SERVICE [ARGS...]"
+	_proctor_rl_usage="usage: proctor_compose_run_logged [-e NAME=VALUE] [-v VOLUME] [-w DIR] [-u USER] [--entrypoint PROGRAM] [-l LABEL=VALUE] [--no-deps] SERVICE [ARGS...]"
+	[ $# -ge 1 ] || proctor_fail "$_proctor_rl_usage"
 	_proctor_instance proctor_compose_run_logged
 	_proctor_need docker proctor_compose_run_logged
-	case $1 in
-	'' | -* | *[!A-Za-z0-9._-]*) proctor_fail "proctor_compose_run_logged's SERVICE must be a Compose service name, not '$1'" ;;
+	_proctor_rl_service=
+	_proctor_rl_option=
+	for _proctor_rl_arg in "$@"; do
+		if [ -n "$_proctor_rl_option" ]; then
+			case $_proctor_rl_arg in
+			'' | -* | *"$_proctor_nl"* | *"$_proctor_cr"*) proctor_fail "proctor_compose_run_logged's $_proctor_rl_option needs a value on one line that doesn't start with -" ;;
+			esac
+			case $_proctor_rl_option in
+			-e | --env)
+				case ${_proctor_rl_arg%%=*} in
+				[!A-Za-z_]* | *[!A-Za-z0-9_]*) proctor_fail "proctor_compose_run_logged's $_proctor_rl_option takes NAME=VALUE or NAME, with a NAME of letters, digits and _; the value isn't shown" ;;
+				esac
+				;;
+			esac
+			_proctor_rl_option=
+			continue
+		fi
+		case $_proctor_rl_arg in
+		-e | --env | -v | --volume | -w | --workdir | -u | --user | --entrypoint | -l | --label) _proctor_rl_option=$_proctor_rl_arg ;;
+		--no-deps) ;;
+		-*) proctor_fail "proctor_compose_run_logged takes the run options -e, -v, -w, -u, --entrypoint, -l and --no-deps, each value as the next argument, before SERVICE, not '$_proctor_rl_arg'" ;;
+		*)
+			_proctor_rl_service=$_proctor_rl_arg
+			break
+			;;
+		esac
+	done
+	[ -z "$_proctor_rl_option" ] || proctor_fail "proctor_compose_run_logged's $_proctor_rl_option needs a value, then SERVICE"
+	[ -n "$_proctor_rl_service" ] || proctor_fail "$_proctor_rl_usage"
+	case $_proctor_rl_service in
+	*[!A-Za-z0-9._-]*) proctor_fail "proctor_compose_run_logged's SERVICE must be a Compose service name, not '$_proctor_rl_service'" ;;
 	esac
 	_proctor_rl_log=${proctor_app_log:-}
 	case $_proctor_rl_log in
@@ -765,8 +803,6 @@ proctor_compose_run_logged() {
 	case $_proctor_rl_level in
 	'' | *[!A-Za-z]*) proctor_fail "proctor_log_level must be letters, such as INFO or ERROR, not '$_proctor_rl_level'" ;;
 	esac
-	_proctor_rl_service=$1
-	shift
 	_proctor_rl_awk=
 	case $(awk -W version 2>&1 </dev/null) in
 	mawk*) _proctor_rl_awk=-Winteractive ;;
@@ -776,7 +812,7 @@ proctor_compose_run_logged() {
 			{
 				{
 					_proctor_rl_st=0
-					docker compose --project-name "$PROCTOR_INSTANCE_NAME" --progress quiet run --rm -T "$_proctor_rl_service" "$@" 2>&1 1>&3 3>&- 4>&- || _proctor_rl_st=$?
+					docker compose --project-name "$PROCTOR_INSTANCE_NAME" --progress quiet run --rm -T "$@" 2>&1 1>&3 3>&- 4>&- || _proctor_rl_st=$?
 					printf '%s\n' "$_proctor_rl_st" >&4
 				} | LC_ALL=C awk ${_proctor_rl_awk:+"$_proctor_rl_awk"} -v level="$_proctor_rl_level" -v service="$_proctor_rl_service" '
 					BEGIN { for (i = 1; i < 32; i++) ctl = ctl sprintf("%c", i) }

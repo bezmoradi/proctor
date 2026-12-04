@@ -168,7 +168,7 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.Lo
 				res.FirstUnmapped, _ = r.redactLogLine(line)
 			}
 		}
-		if !rd.Failing {
+		if !rd.Parsed || rd.Unmapped != "" {
 			continue
 		}
 		c := rd.Entry
@@ -184,7 +184,7 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.Lo
 				allowed = true
 			}
 		}
-		if allowed {
+		if allowed || !rd.Failing {
 			continue
 		}
 		res.UnexpectedCount++

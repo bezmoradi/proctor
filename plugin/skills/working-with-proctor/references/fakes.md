@@ -37,7 +37,7 @@ A route matches on `method`, `path`, `host`, `query`, `headers`, and on the body
 
 - `body` is a JSON subset: every key it lists must match, and lists must be equal.
 - `match.body_paths` matches values inside a JSON body by path, with `[*]` for any element of a list and filters such as `[?@.role=='user']`, each value exact, `{ matches: <RE2> }` or `{ contains: <value> }`. Use it for a regular expression inside a body or one element of a list, which `body` can't express.
-- `match.anthropic` and `match.openai` tell AI-model requests apart by the tools they offer (`tools_exactly`, `tools_include`) and by the prompt (`prompt_matches`, `system_matches`).
+- `match.anthropic` and `match.openai` tell AI-model requests apart by the tools they offer (`tools_exactly`, `tools_include`) by the prompt (`prompt_matches` for the last user message, `first_prompt_matches` for the one that started the conversation, `system_matches`) and by `turn: first` or `turn: followup`, so an agent's tool-result request is tied to its conversation.
 
 The first matching route wins; a request no route matches gets a 404 and is counted in `unmatched`, which a read can claim is 0.
 

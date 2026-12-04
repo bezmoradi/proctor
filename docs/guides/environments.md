@@ -127,7 +127,7 @@ proctor kit: up.sh needs jq and proctor-sim-http, which aren't on PATH
 
 ## Ports and folders
 
-`proctor_port OFFSET` prints instance `PROCTOR_INSTANCE`'s port number `OFFSET`: `proctor_port_base + (PROCTOR_INSTANCE - 1) × proctor_port_stride + OFFSET`, 20000 and 100 by default, so instance 1 has 20000 to 20099 and instance 2 has 20100 to 20199. `OFFSET` must be below the stride. It fails when something on `127.0.0.1` already listens on the port, naming it, so a port another program holds is found before the server that needs it fails in its own way. Set `proctor_port_base` before the first call when another project on the machine uses that range.
+`proctor_port OFFSET` prints instance `PROCTOR_INSTANCE`'s port number `OFFSET`: `proctor_port_base + (PROCTOR_INSTANCE - 1) × proctor_port_stride + OFFSET`, 20000 and 100 by default, so instance 1 has 20000 to 20099 and instance 2 has 20100 to 20199. `OFFSET` must be below the stride. When something on `127.0.0.1` already listens on the port, it says so and waits for the port to be released, checking every half second for up to `proctor_port_wait` seconds (default 30; 0 fails at once), since a container the last environment's `down` stopped, such as the previous mutant's, can hold its port for a moment after; then it fails naming the port, so a port another program holds is found before the server that needs it fails in its own way (feature `environment.kit_port_wait`). Set `proctor_port_base` before the first call when another project on the machine uses that range.
 
 `proctor_instance_dir [PATH]` prints `PROCTOR_INSTANCE_DIR`, or makes (mode 0700) and prints the folder `PATH` below it, a relative path without `.` or `..` parts.
 
@@ -217,11 +217,12 @@ An application that refuses to call private addresses refuses a sim on a default
 
 ## One-shot jobs
 
-An application that runs once and exits, such as a nightly invoice run, an import or a report, is started by a cli `act` command, such as a script that runs it with `docker compose run`, and checked by its exit code, what it printed and what it changed ([CLI checks](../reference/drivers.md#cli-checks)). `proctor_compose_run_logged SERVICE [ARGS...]` runs `docker compose run --rm -T SERVICE ARGS...` in the instance's Compose project, and keeps the job's two streams apart:
+An application that runs once and exits, such as a nightly invoice run, an import or a report, is started by a cli `act` command, such as a script that runs it with `docker compose run`, and checked by its exit code, what it printed and what it changed ([CLI checks](../reference/drivers.md#cli-checks)). `proctor_compose_run_logged [OPTIONS...] SERVICE [ARGS...]` runs `docker compose run --rm -T OPTIONS... SERVICE ARGS...` in the instance's Compose project, and keeps the job's two streams apart:
 
 - Standard output passes through untouched, so the step's `stdout_text` and `stdout_json` hold what the job printed, and standard input reaches the job, so the step's `stdin` does too.
 - Each line on standard error is appended, as it arrives, to `proctor_app_log`, the absolute path of the binding's `app_logs.file` ([Application logs](specifications.md#application-logs)): a line that is a JSON object as it is, and any other line as `{"level":"INFO","msg":"<the line>","service":"<SERVICE>","stream":"stderr"}`, with `"` and `\` escaped, a tab as `\t` and other control characters as `\u00XX`. `proctor_log_level` sets that level (default `INFO`); empty lines are skipped. Compose's own progress output is off (`--progress quiet`), so only the job's lines arrive. The scenario's app-log check then reads them like any other line: an `ERROR` line fails the scenario unless `expect_logs` lists it.
 - It returns the job's exit code, so a script with `set -e` exits with it, and the step's `exit_code` is the job's.
+- `OPTIONS`, before `SERVICE`, are the `docker compose run` options that set what one run gets, each value as the next argument: `-e NAME=VALUE` or `-e NAME` (`--env`, the value from the script's own environment, which keeps a secret off the command line), `-v VOLUME` (`--volume`), `-w DIR` (`--workdir`), `-u USER` (`--user`), `--entrypoint PROGRAM`, `-l LABEL=VALUE` (`--label`) and `--no-deps`. Any other option, a value written into its option (`--env=X`), a value that starts with `-` or holds a line break, and an `-e` name that isn't letters, digits and `_` are refused before Compose runs, without showing the value; each value reaches Compose as one argument, never through a shell (feature `environment.kit_compose_run_options`). So a per-run value needs no Compose interpolation: `proctor_compose_run_logged -e "RUN_ID=$1" -v "$PROCTOR_INSTANCE_DIR/spy:/spy" digest`.
 
 The project is `PROCTOR_INSTANCE_NAME`, as for `proctor_compose`, and Compose finds the project's files through `COMPOSE_FILE` or in the folder it runs in: give it the files `up` started the project with. A cli command gets only `PATH`, `HOME`, `TMPDIR` and what its policy gives, so the policy passes the instance's variables, and `up` writes the rest into the binding:
 
@@ -416,7 +417,7 @@ proctor_env APP_CASSANDRA_PASSWORD "$reader_pw"
 
 ## Watching a subprocess
 
-`proctor-spy` shows how the application starts another program, such as a command-line tool it bundles or an agent it runs, without changing that program: the arguments it gets, the names of its environment variables, and whether a secret reached it. It is a small static program, in every release archive beside `proctor` and built by `scripts/build.sh`; the Linux archives' copy runs in a container from a Mac too ([Simulators in containers](../reference/drivers.md#simulators-in-containers) says how to get it and how to cross-build it). It isn't a driver: it runs inside the environment, in front of the real program, and a scenario reads what it wrote.
+`proctor-spy` shows how the application starts another program, such as a command-line tool it bundles or an agent it runs, without changing that program: the arguments it gets, the names of its environment variables, and whether a secret reached it. It is a small static program, in every release archive beside `proctor` and built by `scripts/build.sh`; the Linux archives' copy runs in a container from a Mac too, and `proctor kit --sims linux/<arch> DIR` writes it ([Simulators in containers](../reference/drivers.md#simulators-in-containers) says how, and how to cross-build it). It isn't a driver: it runs inside the environment, in front of the real program, and a scenario reads what it wrote.
 
 ```sh
 PROCTOR_SPY_OUT=/spy PROCTOR_SPY_SECRETS=/run/proctor-spy/secrets.env proctor-spy -- /usr/local/bin/vendor-cli sync --verbose
@@ -431,7 +432,7 @@ It writes one JSON file into the folder `PROCTOR_SPY_OUT` names, `<time in ns>-<
 | `env_names` | the names of its environment variables, sorted, without the spy's own `PROCTOR_SPY_*`; never a value |
 | `secrets_checked` | how many secrets `PROCTOR_SPY_SECRETS` named, 0 without it, so a check can show the search ran |
 | `secret_hits` | the names of the secrets whose value appears in an argument or in an environment variable's value, sorted |
-| `secret_places` | for each of those, where: `argv 2` or `env VENDOR_API_KEY` |
+| `secret_places` | where each was found, a list of `{ name, place }` sorted by `name`, such as `{ name: VENDOR_API_KEY, place: env VENDOR_API_KEY }` or `{ name: DB_PASSWORD, place: argv 2 }` |
 
 - `PROCTOR_SPY_SECRETS` names a file of `NAME=VALUE` lines, the format of `PROCTOR_ENV_FILE`, with blank lines and lines starting with `#` skipped; mount it read-only. A value shorter than 8 bytes is refused, since it would be found where it isn't, and the file's values are never written or shown.
 - Anything that keeps it from writing its record (`PROCTOR_SPY_OUT` unset, not an absolute path or not a folder it can write, a malformed secrets file) stops it before the program starts, with a `proctor-spy: ...` line on standard error and exit 127 (126 for a program it can't run), so a program never runs unrecorded. Give the container's user a folder it can write, and the host a way to read it, such as a bind mount.
@@ -460,7 +461,7 @@ services:
       - ${PROCTOR_INSTANCE_DIR:?}/spy-secrets.env:/run/proctor-spy/secrets.env:ro
 ```
 
-A scenario reads the records with the [fs driver](../reference/drivers.md#file-checks), a root on the folder: `fs.tree` lists them and counts them, and `fs.read` with `format: json` reads one, such as the path a `fs.tree` step saved from `$.entries[0].path`, with `$.json.secret_hits` expected to be `[]` and `$.json.secrets_checked` to be the number of secrets.
+A scenario reads the records with the [fs driver](../reference/drivers.md#file-checks), a root on the folder: `fs.tree` lists them and counts them, only those written since a mark with its [`after`](../reference/drivers.md#file-checks), and `fs.read` with `format: json` reads one, such as the path a `fs.tree` step saved from `$.entries[0].path`, with `$.json.secret_hits` expected to be `[]` and `$.json.secrets_checked` to be the number of secrets. `secret_hits` and `secret_places` hold names and places, never a value, so a failure shows them, such as `got ["DB_PASSWORD"]`, instead of `[redacted]`: their field names end in `hits` and `places`, which [aren't sensitive names](../security-model.md#what-proctor-enforces), and each entry's `name` and `place` are fields of their own, so a secret named like `VENDOR_API_KEY` doesn't hide the place it reached. A secret's value is never in the record, and Proctor still hides every value it knows, wherever it appears.
 
 The spy changes what runs in the container, so use it only in local runs, never in the environment an [authoritative run](ci-github.md) checks. A bind mount leaves the image's digest alone: authoritative mode's check that the binding's `built_digest` equals its `running_digest` (REP-11) still passes, while the container runs a program the image doesn't hold. A spy built into an image of its own changes the running digest instead, and REP-11 refuses the run (exit 4).
 
@@ -480,7 +481,7 @@ A POSIX `sh` (dash, bash, BusyBox ash and macOS's `sh` work), `awk`, `sed`, `od`
 | `proctor_compose_up FILE...`, `proctor_compose ARGS...` | [Compose](#compose) |
 | `proctor_compose_logs SERVICE [NAME]` | [Services in Compose](#services-in-compose) |
 | `proctor_fake_subnet [INDEX]`, `proctor_extra_hosts ADDRESS HOST...` | [Addresses for guarded clients](#addresses-for-guarded-clients) |
-| `proctor_compose_run_logged SERVICE [ARGS...]` | [One-shot jobs](#one-shot-jobs) |
+| `proctor_compose_run_logged [OPTIONS...] SERVICE [ARGS...]` | [One-shot jobs](#one-shot-jobs) |
 | `proctor_aws_up`, `proctor_aws_use`, `proctor_aws_check`, `proctor_aws_call` | [A local AWS emulator](#a-local-aws-emulator) |
 | `proctor_redis_up PORT SENTINEL_PORT [MASTER [PASSWORD_ENV]]` | [Redis with Sentinel](#redis-with-sentinel) |
 | `proctor_kafka_up PORT [TOPIC[:PARTITIONS]...]` | [Kafka](#kafka) |
@@ -491,6 +492,7 @@ A POSIX `sh` (dash, bash, BusyBox ash and macOS's `sh` work), `awk`, `sed`, `od`
 | `proctor_say MESSAGE`, `proctor_fail MESSAGE` | print `proctor kit: MESSAGE` on stderr; `proctor_fail` then exits 1 |
 | `proctor_kit_version` | prints the version of the build the kit came from |
 | `proctor_port_base`, `proctor_port_stride` | 20000 and 100: where instance 1's ports start, and how many each instance has |
+| `proctor_port_wait` | 30: how many seconds `proctor_port` waits for a taken port to be released |
 | `proctor_wait_seconds` | the default deadline of a wait (60) and of a Compose start (120) |
 | `proctor_stop_grace` | seconds between SIGTERM and SIGKILL (10) |
 | `proctor_wait_cacert` | the PEM file an `https` wait trusts |

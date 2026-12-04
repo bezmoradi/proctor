@@ -24,7 +24,8 @@ const (
 var (
 	anthropicStops   = []string{"end_turn", "max_tokens", "stop_sequence", "tool_use", "pause_turn", "refusal", "model_context_window_exceeded"}
 	openaiFinishes   = []string{"stop", "length", "tool_calls", "content_filter"}
-	aiMatchKeys      = []string{"tools_exactly", "tools_include", "prompt_matches", "system_matches"}
+	aiMatchKeys      = []string{"tools_exactly", "tools_include", "prompt_matches", "first_prompt_matches", "system_matches", "turn"}
+	aiTurns          = []string{"first", "followup"}
 	anthropicKeys    = []string{"text", "tool_use", "content", "stop_reason", "stop_sequence", "model", "usage"}
 	anthropicBlock   = []string{"text", "tool_use"}
 	toolUseKeys      = []string{"name", "input"}
@@ -42,8 +43,11 @@ type aiMatch struct {
 	toolsInclude []string
 	prompt       *regexp.Regexp
 	promptSrc    string
+	first        *regexp.Regexp
+	firstSrc     string
 	system       *regexp.Regexp
 	systemSrc    string
+	turn         string
 }
 
 type aiBlock struct {
@@ -122,7 +126,7 @@ func buildAIMatch(kind string, v any) (*aiMatch, error) {
 	if am.hasExactly && len(am.toolsInclude) > 0 {
 		return nil, fmt.Errorf("%s takes tools_exactly or tools_include, not both", at)
 	}
-	for _, key := range []string{"prompt_matches", "system_matches"} {
+	for _, key := range []string{"prompt_matches", "first_prompt_matches", "system_matches"} {
 		x, ok := m[key]
 		if !ok {
 			continue
@@ -135,17 +139,27 @@ func buildAIMatch(kind string, v any) (*aiMatch, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s.%s: invalid RE2 pattern: %v", at, key, err)
 		}
-		if key == "prompt_matches" {
+		switch key {
+		case "prompt_matches":
 			am.prompt, am.promptSrc = re, src
-		} else {
+		case "first_prompt_matches":
+			am.first, am.firstSrc = re, src
+		default:
 			am.system, am.systemSrc = re, src
 		}
+	}
+	if x, ok := m["turn"]; ok {
+		t, isText := x.(string)
+		if !isText || !contains(aiTurns, t) {
+			return nil, fmt.Errorf("%s.turn is first (no assistant message yet) or followup (one or more), got %v", at, x)
+		}
+		am.turn = t
 	}
 	return am, nil
 }
 
 func (m *aiMatch) key() []any {
-	return []any{m.kind, m.hasExactly, m.toolsExactly, m.toolsInclude, m.promptSrc, m.prompt != nil, m.systemSrc, m.system != nil}
+	return []any{m.kind, m.hasExactly, m.toolsExactly, m.toolsInclude, m.promptSrc, m.prompt != nil, m.firstSrc, m.first != nil, m.systemSrc, m.system != nil, m.turn}
 }
 
 func (m *aiMatch) holds(body any) bool {
@@ -175,6 +189,12 @@ func (m *aiMatch) holds(body any) bool {
 		}
 	}
 	if m.prompt != nil && !m.prompt.MatchString(lastUserText(msgs)) {
+		return false
+	}
+	if m.first != nil && !m.first.MatchString(firstUserText(msgs)) {
+		return false
+	}
+	if m.turn != "" && (m.turn == "followup") != hasAssistant(msgs) {
 		return false
 	}
 	if m.system != nil && !m.system.MatchString(m.systemText(req, msgs)) {
@@ -230,6 +250,26 @@ func lastUserText(msgs []any) string {
 		}
 	}
 	return ""
+}
+
+func firstUserText(msgs []any) string {
+	for _, e := range msgs {
+		msg, ok := e.(map[string]any)
+		if ok && msg["role"] == "user" {
+			return contentText(msg["content"])
+		}
+	}
+	return ""
+}
+
+func hasAssistant(msgs []any) bool {
+	for _, e := range msgs {
+		msg, ok := e.(map[string]any)
+		if ok && msg["role"] == "assistant" {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *aiMatch) systemText(req map[string]any, msgs []any) string {

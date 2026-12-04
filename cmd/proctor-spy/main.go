@@ -30,15 +30,20 @@ const (
 )
 
 type record struct {
-	Time           string              `json:"time"`
-	PID            int                 `json:"pid"`
-	Program        string              `json:"program"`
-	Dir            string              `json:"dir"`
-	Argv           []string            `json:"argv"`
-	EnvNames       []string            `json:"env_names"`
-	SecretsChecked int                 `json:"secrets_checked"`
-	SecretHits     []string            `json:"secret_hits"`
-	SecretPlaces   map[string][]string `json:"secret_places"`
+	Time           string   `json:"time"`
+	PID            int      `json:"pid"`
+	Program        string   `json:"program"`
+	Dir            string   `json:"dir"`
+	Argv           []string `json:"argv"`
+	EnvNames       []string `json:"env_names"`
+	SecretsChecked int      `json:"secrets_checked"`
+	SecretHits     []string `json:"secret_hits"`
+	SecretPlaces   []place  `json:"secret_places"`
+}
+
+type place struct {
+	Name  string `json:"name"`
+	Place string `json:"place"`
 }
 
 type secret struct{ name, value string }
@@ -168,15 +173,17 @@ func build(path string, argv, env []string, secrets []secret) record {
 		EnvNames:       []string{},
 		SecretsChecked: len(secrets),
 		SecretHits:     []string{},
-		SecretPlaces:   map[string][]string{},
+		SecretPlaces:   []place{},
 	}
 	byLength := append([]secret(nil), secrets...)
 	sort.SliceStable(byLength, func(i, j int) bool { return len(byLength[i].value) > len(byLength[j].value) })
-	hit := func(s secret, place string) {
-		if len(rec.SecretPlaces[s.name]) == 0 {
+	hits := map[string]bool{}
+	hit := func(s secret, where string) {
+		if !hits[s.name] {
+			hits[s.name] = true
 			rec.SecretHits = append(rec.SecretHits, s.name)
 		}
-		rec.SecretPlaces[s.name] = append(rec.SecretPlaces[s.name], place)
+		rec.SecretPlaces = append(rec.SecretPlaces, place{Name: s.name, Place: where})
 	}
 	for i, a := range argv {
 		for _, s := range byLength {
@@ -207,6 +214,7 @@ func build(path string, argv, env []string, secrets []secret) record {
 	}
 	sort.Strings(rec.EnvNames)
 	sort.Strings(rec.SecretHits)
+	sort.SliceStable(rec.SecretPlaces, func(i, j int) bool { return rec.SecretPlaces[i].Name < rec.SecretPlaces[j].Name })
 	return rec
 }
 

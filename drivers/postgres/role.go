@@ -140,9 +140,15 @@ func (c *conn) roleProblems(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	allowed := map[string]bool{}
+	elsewhere := map[string]bool{}
 	for _, name := range c.objects {
 		o := declared[name]
 		switch {
+		case o.kind == "" && len(o.others) > 0:
+			problems = append(problems, fmt.Sprintf("declared object %s isn't in the connection's schemas (%s), which an unqualified name is looked up in; it exists as %s: add its schema to schemas, or declare it schema-qualified, such as %s", name, strings.Join(c.schemas, ", "), strings.Join(o.others, ", "), o.others[0]))
+			for _, full := range o.others {
+				elsewhere[full] = true
+			}
 		case o.kind == "":
 			problems = append(problems, fmt.Sprintf("declared object %s doesn't exist", name))
 		case !strings.Contains("rpvmf", o.kind):
@@ -157,7 +163,7 @@ func (c *conn) roleProblems(ctx context.Context) ([]string, error) {
 			if row[2+i] != true {
 				continue
 			}
-			if priv == "SELECT" && allowed[name] {
+			if priv == "SELECT" && (allowed[name] || elsewhere[name]) {
 				continue
 			}
 			if priv == "SELECT" {
@@ -184,7 +190,10 @@ func (c *conn) roleProblems(ctx context.Context) ([]string, error) {
 	return problems, nil
 }
 
-type object struct{ full, kind string }
+type object struct {
+	full, kind string
+	others     []string
+}
 
 func (c *conn) resolve(ctx context.Context) (map[string]object, error) {
 	out := map[string]object{}
@@ -195,7 +204,24 @@ func (c *conn) resolve(ctx context.Context) (map[string]object, error) {
 			return nil, err
 		}
 		if len(rows) == 0 {
-			out[o] = object{}
+			var others []string
+			if !strings.Contains(o, ".") {
+				_, found, err := c.query(ctx, `SELECT n.nspname || '.' || c.relname
+					FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+					WHERE c.relname = $1 AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+					  AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+					  AND n.nspname NOT LIKE 'pg\_toast%' AND n.nspname NOT LIKE 'pg\_temp%'
+					ORDER BY 1`, []any{o})
+				if err != nil {
+					return nil, err
+				}
+				for _, row := range found {
+					if full, ok := row[0].(string); ok {
+						others = append(others, full)
+					}
+				}
+			}
+			out[o] = object{others: others}
 			continue
 		}
 		full, _ := rows[0][0].(string)

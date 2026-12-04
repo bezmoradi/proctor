@@ -24,6 +24,7 @@ type callArgs struct {
 	SHA256  bool     `json:"sha256"`
 	Exclude []string `json:"exclude"`
 	Format  string   `json:"format"`
+	After   *string  `json:"after"`
 }
 
 func (d *driver) Call(ctx context.Context, p protocol.CallParams) (protocol.CallResult, error) {
@@ -105,6 +106,8 @@ type walker struct {
 	size    int
 	why     string
 	deep    string
+	after   *string
+	last    string
 }
 
 func (d *driver) tree(ctx context.Context, r *root, rel string, a callArgs) (protocol.CallResult, error) {
@@ -123,6 +126,9 @@ func (d *driver) tree(ctx context.Context, r *root, rel string, a callArgs) (pro
 	}
 	if len(a.Exclude) > 0 {
 		opts = append(opts, "excluding "+strings.Join(a.Exclude, ", "))
+	}
+	if a.After != nil {
+		opts = append(opts, fmt.Sprintf("after %q", *a.After))
 	}
 	ev := protocol.Evidence{RequestExcerpt: requestExcerpt(opTree, r, rel, strings.Join(opts, ", "))}
 	if !loc.exists {
@@ -152,7 +158,7 @@ func (d *driver) tree(ctx context.Context, r *root, rel string, a callArgs) (pro
 	if depth == 0 {
 		depth = maxDepth
 	}
-	w := &walker{ctx: ctx, root: r, sha: a.SHA256, limit: depth, exclude: map[string]bool{}}
+	w := &walker{ctx: ctx, root: r, sha: a.SHA256, limit: depth, exclude: map[string]bool{}, after: a.After}
 	for _, e := range a.Exclude {
 		w.exclude[e] = true
 	}
@@ -169,6 +175,7 @@ func (d *driver) tree(ctx context.Context, r *root, rel string, a callArgs) (pro
 	}
 	fact["entries"] = list
 	fact["count"] = len(list)
+	fact["last_path"] = w.last
 	if w.why != "" {
 		fact["overflow"] = true
 		fact["overflow_reason"] = w.why
@@ -220,12 +227,24 @@ func (w *walker) walk(dir *os.Root, prefix string, level int) error {
 		if err != nil {
 			return failf(protocol.CauseQueryError, "cannot read %s: %v", shown(w.root, p), pathProblem(err))
 		}
-		if len(w.entries) >= maxEntries {
+		if p > w.last {
+			w.last = p
+		}
+		kept := w.after == nil || p > *w.after
+		if kept && len(w.entries) >= maxEntries {
 			w.over(fmt.Sprintf("more than %d entries; narrow path, lower depth or exclude folders such as .git", maxEntries))
 			return nil
 		}
 		e := describe(dir, name, fi)
 		e["path"] = p
+		if !kept {
+			if e["type"] == typeDir && level < w.limit {
+				if err := w.walkInto(dir, name, p, level); err != nil {
+					return err
+				}
+			}
+			continue
+		}
 		if w.size += entrySize(e); w.size > answerBudget {
 			w.over(fmt.Sprintf("the entries listed before %s fill the driver's %d MiB answer; narrow path, lower depth or exclude folders", p, answerBudget>>20))
 			return nil
@@ -247,17 +266,21 @@ func (w *walker) walk(dir *os.Root, prefix string, level int) error {
 			}
 			continue
 		}
-		sub, _, err := descend(dir, name)
-		if err != nil {
-			return failf(protocol.CauseQueryError, "%s %v (%s)", shown(w.root, p), problem(err), readRule)
-		}
-		err = w.walk(sub, p+"/", level+1)
-		_ = sub.Close()
-		if err != nil {
+		if err := w.walkInto(dir, name, p, level); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (w *walker) walkInto(dir *os.Root, name, p string, level int) error {
+	sub, _, err := descend(dir, name)
+	if err != nil {
+		return failf(protocol.CauseQueryError, "%s %v (%s)", shown(w.root, p), problem(err), readRule)
+	}
+	err = w.walk(sub, p+"/", level+1)
+	_ = sub.Close()
+	return err
 }
 
 func single(e map[string]any) bool {

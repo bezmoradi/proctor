@@ -97,6 +97,13 @@ func (m Miss) Error() string {
 	return fmt.Sprintf("the filter %s picks %d of the %d elements of %s, %s; it must pick exactly one, so filter on a value only one element has, such as one holding ${run.id}", m.Filter, len(m.Matches), m.Len, m.List, strings.Join(at, ", "))
 }
 
+func (m Miss) NonePicked() string {
+	if m.NotList != "" {
+		return m.Error()
+	}
+	return fmt.Sprintf("the filter %s picks none of the %d elements of %s", m.Filter, m.Len, m.List)
+}
+
 type Selection struct {
 	Value   any
 	Found   bool
@@ -204,3 +211,56 @@ func SegmentText(s Segment) string {
 type Filter = jsonpath.Filter
 
 func Plain(name string) bool { return jsonpath.Plain(name) }
+
+func (p Path) LookupEach(doc any) ([]Selection, *Miss) {
+	var out []Selection
+	var miss *Miss
+	var walk func(cur any, i int, at Path)
+	walk = func(cur any, i int, at Path) {
+		for ; i < len(p.steps); i++ {
+			st := p.steps[i]
+			if st.Filter == nil {
+				j := i
+				for j < len(p.steps) && p.steps[j].Filter == nil {
+					j++
+				}
+				part := Path{steps: p.steps[i:j]}.lookup(cur, true)
+				at = Path{steps: append(append([]jsonpath.Segment(nil), at.steps...), part.At.steps...)}
+				if !part.Found {
+					out = append(out, Selection{At: at, Reached: i + part.Reached})
+					return
+				}
+				cur, i = part.Value, j-1
+				continue
+			}
+			arr, ok := cur.([]any)
+			if !ok {
+				if miss == nil {
+					miss = &Miss{List: at.String(), Filter: jsonpath.String(p.steps[i : i+1])[1:], NotList: KindOf(cur)}
+				}
+				return
+			}
+			operand := Path{steps: st.Filter.Path}
+			var hits []int
+			for n, el := range arr {
+				if got := operand.lookup(el, false); got.Found && Equal(st.Filter.Value, got.Value) {
+					hits = append(hits, n)
+				}
+			}
+			if len(hits) == 0 {
+				if miss == nil {
+					miss = &Miss{List: at.String(), Filter: jsonpath.String(p.steps[i : i+1])[1:], Len: len(arr)}
+				}
+				return
+			}
+			for _, n := range hits {
+				next := Path{steps: append(append([]jsonpath.Segment(nil), at.steps...), jsonpath.Segment{Index: n, IsIndex: true})}
+				walk(arr[n], i+1, next)
+			}
+			return
+		}
+		out = append(out, Selection{Value: cur, Found: true, At: at, Reached: len(p.steps)})
+	}
+	walk(doc, 0, Path{})
+	return out, miss
+}

@@ -33,6 +33,7 @@ type conn struct {
 	objects []string
 	timeout time.Duration
 	pg      *pgx.Conn
+	types   map[uint32]arrayType
 }
 
 func lastingState(code string) bool {
@@ -113,6 +114,7 @@ func (c *conn) open(ctx context.Context) error {
 }
 
 func (c *conn) drop() {
+	c.types = nil
 	if c.pg == nil {
 		return
 	}
@@ -173,10 +175,14 @@ func (c *conn) query(ctx context.Context, sql string, args []any) ([]string, [][
 	for i, fd := range fds {
 		cols[i] = fd.Name
 	}
-	var out [][]any
+	oids := make([]uint32, len(fds))
+	for i, fd := range fds {
+		oids[i] = fd.DataTypeOID
+	}
+	var raws [][][]byte
 	size := 0
 	for rows.Next() {
-		if len(out) == MaxRows {
+		if len(raws) == MaxRows {
 			return nil, nil, protocol.Errorf(protocol.CauseUnsupportedResult, "query returned more than %d rows", MaxRows)
 		}
 		raw := rows.RawValues()
@@ -186,18 +192,33 @@ func (c *conn) query(ctx context.Context, sql string, args []any) ([]string, [][
 		if size > MaxBytes {
 			return nil, nil, protocol.Errorf(protocol.CauseResponseTooLarge, "query returned more than %d MiB of values; select fewer columns or rows, or a part of a long value, such as left(column, 100) or length(column)", MaxBytes>>20)
 		}
+		kept := make([][]byte, len(raw))
+		for i, b := range raw {
+			if b != nil {
+				kept[i] = append([]byte{}, b...)
+			}
+		}
+		raws = append(raws, kept)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, c.classify(ctx, err, "query")
+	}
+	rows.Close()
+	types, err := c.arrayTypes(ctx, tx, oids)
+	if err != nil {
+		return nil, nil, err
+	}
+	out := make([][]any, 0, len(raws))
+	for _, raw := range raws {
 		row := make([]any, len(raw))
 		for i, b := range raw {
-			v, err := convert(fds[i].DataTypeOID, b)
+			v, err := convertValue(types[oids[i]], oids[i], b)
 			if err != nil {
 				return nil, nil, protocol.Errorf(protocol.CauseUnsupportedResult, "column %s: %v", cols[i], err)
 			}
 			row[i] = v
 		}
 		out = append(out, row)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, nil, c.classify(ctx, err, "query")
 	}
 	return cols, out, nil
 }

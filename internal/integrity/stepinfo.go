@@ -1094,7 +1094,7 @@ func sitesOf(ex *model.Expect, v string) ([]site, bool) {
 		if sc.covers(p) {
 			continue
 		}
-		texts, _, _ := model.TextList(ex.Contains[p])
+		texts, _, _, _ := model.ContainsTexts(ex.Contains[p])
 		for _, t := range texts {
 			if t != "" && strings.Contains(v, t) {
 				out = append(out, site{kind: siteText, path: canonicalPath(p), text: t})
