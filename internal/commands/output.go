@@ -910,9 +910,6 @@ func writeTable(w io.Writer, out *runner.Outcome, spec, id string, instance int,
 	if tag {
 		line += fmt.Sprintf(", instance %d", t.Instance)
 	}
-	if t.SetupFrom != "" {
-		line += ", setup from " + safe(t.SetupFrom)
-	}
 	if t.Reason != "" {
 		line += ", " + safe(t.Reason)
 	}

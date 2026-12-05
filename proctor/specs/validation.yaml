@@ -464,7 +464,7 @@ scenarios:
             $.stdout_json.tables: 2
 
   - id: VAL-014
-    name: validation refuses a table without columns, a bad or unused column, a short row, setup together with setup_from or one naming a later table, a row in do or teardown or outside a table, a column the table lacks and covers without a dimensions file
+    name: validation refuses a table without columns, a bad or unused column, a short row, a table without an id, a row in do or teardown or outside a table, a column the table lacks and covers without a dimensions file
     steps:
       - id: validate
         do: cli.run
@@ -477,28 +477,26 @@ scenarios:
             $.stdout_json.report.findings[1].rule: "TBL-01"
             $.stdout_json.report.findings[2].rule: "TBL-01"
             $.stdout_json.report.findings[3].rule: "TBL-03"
-            $.stdout_json.report.findings[4].rule: "TBL-04"
-            $.stdout_json.report.findings[5].rule: "TBL-04"
+            $.stdout_json.report.findings[4].rule: "TBL-05"
+            $.stdout_json.report.findings[5].rule: "TBL-05"
             $.stdout_json.report.findings[6].rule: "TBL-05"
-            $.stdout_json.report.findings[7].rule: "TBL-05"
-            $.stdout_json.report.findings[8].rule: "TBL-05"
-            $.stdout_json.report.findings[9].rule: "TBL-07"
-            $.stdout_json.report.findings[10].rule: "TBL-05"
+            $.stdout_json.report.findings[7].rule: "INT-02"
+            $.stdout_json.report.findings[8].rule: "TBL-07"
+            $.stdout_json.report.findings[9].rule: "TBL-05"
           contains:
             $.stdout_json.report.findings[0].message: "table B-T01: columns are required"
             $.stdout_json.report.findings[1].message: "table B-T02: invalid column name \"Word\""
             $.stdout_json.report.findings[2].message: "table B-T03: column \"unused\" isn't used by identity, variant, with or expect"
             $.stdout_json.report.findings[3].message: "table B-T04 rows[1]: has 2 cells, but the table has 3 columns"
-            $.stdout_json.report.findings[4].message: "table B-T05: has both setup and setup_from"
-            $.stdout_json.report.findings[5].message: "table B-T05: setup_from \"B-T09\" isn't a table defined earlier in this specification"
-            $.stdout_json.report.findings[9].message: "table B-T09: covers names set \"words\", but proctor/environments/selfcheck/validation-tables/proctor.yaml names no dimensions file"
+            $.stdout_json.report.findings[7].message: "tables[4]: id is required"
+            $.stdout_json.report.findings[8].message: "table B-T09: covers names set \"words\", but proctor/environments/selfcheck/validation-tables/proctor.yaml names no dimensions file"
           matches:
-            $.stdout_json.report.findings[6].message: ".*table B-T06: \\$\\{row\\.\\.\\.\\} can't be used in do.*"
-            $.stdout_json.report.findings[7].message: ".*table B-T07: \\$\\{row\\.other\\} isn't one of the columns.*"
-            $.stdout_json.report.findings[8].message: ".*table B-T08 teardown\\[0\\] \\(stamp\\): \\$\\{row\\.word\\} can't be used in teardown.*"
-            $.stdout_json.report.findings[10].message: ".*scenario B-001 steps\\[0\\] \\(say\\): with: \\$\\{row\\.word\\} can be used only in a table.*"
+            $.stdout_json.report.findings[4].message: ".*table B-T06: \\$\\{row\\.\\.\\.\\} can't be used in do.*"
+            $.stdout_json.report.findings[5].message: ".*table B-T07: \\$\\{row\\.other\\} isn't one of the columns.*"
+            $.stdout_json.report.findings[6].message: ".*table B-T08 teardown\\[0\\] \\(stamp\\): \\$\\{row\\.word\\} can't be used in teardown.*"
+            $.stdout_json.report.findings[9].message: ".*scenario B-001 steps\\[0\\] \\(say\\): with: \\$\\{row\\.word\\} can be used only in a table.*"
           length:
-            $.stdout_json.report.findings: 11
+            $.stdout_json.report.findings: 10
 
   - id: VAL-015
     name: validation accepts credential variants, handles, identity_check, expect_logs, secrets, redaction, time_limits, a timeout and a docker scope per instance, and refuses variants, handles, log expectations, a timeout and absence-only waits used wrongly, and a setup operation no step exercises

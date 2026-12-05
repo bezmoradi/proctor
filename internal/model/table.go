@@ -13,7 +13,6 @@ type Table struct {
 	ID           string            `yaml:"id"`
 	Name         string            `yaml:"name"`
 	Setup        []Step            `yaml:"setup"`
-	SetupFrom    string            `yaml:"setup_from"`
 	Do           string            `yaml:"do"`
 	Identity     string            `yaml:"identity"`
 	Variant      string            `yaml:"variant"`
@@ -43,7 +42,6 @@ type TableCase struct {
 	Group      string
 	GroupKey   string
 	RunScope   string
-	SetupFrom  string
 	Columns    []string
 	Cells      []string
 	First      bool
@@ -158,7 +156,7 @@ func (s *Spec) ExpandTables(decode func([]byte, any) error) []Problem {
 		steps      []Step
 		teardown   []Step
 	}
-	group := map[string]setupGroup{}
+	seen := map[string]bool{}
 	scopes := map[string]string{}
 	firstSeen := map[string]bool{}
 	for ti := range s.Tables {
@@ -170,29 +168,16 @@ func (s *Spec) ExpandTables(decode func([]byte, any) error) []Problem {
 			where, label = "table "+t.ID, t.ID
 		}
 		g := setupGroup{label: label, key: key, steps: t.Setup}
-		if t.SetupFrom != "" {
-			if len(t.Setup) > 0 {
-				add("TBL-04", "%s: has both setup and setup_from; use one", where)
-			}
-			if og, ok := group[t.SetupFrom]; ok {
-				g = og
-			} else {
-				add("TBL-04", "%s: setup_from %q isn't a table defined earlier in this specification; name one, or give this table its own setup", where, t.SetupFrom)
-			}
-			if t.Teardown != nil {
-				add("TBL-04", "%s: has teardown, but reuses the setup of table %s through setup_from; teardown undoes a setup, so write it on table %s, where it runs once, after the last row of every table that shares the setup", where, t.SetupFrom, t.SetupFrom)
-			}
-		}
 		badTeardown := false
-		if t.SetupFrom == "" && t.Teardown != nil {
+		if t.Teardown != nil {
 			td, ok := tableTeardown(t, where, decode, add)
 			g.teardown, badTeardown = td, !ok
 		}
 		if t.ID != "" {
-			if _, dup := group[t.ID]; dup {
+			if seen[t.ID] {
 				add("INT-02", "%s: table id %q is used twice in this specification; give each table an id of its own", where, t.ID)
 			}
-			group[t.ID] = g
+			seen[t.ID] = true
 		}
 		st := g.steps
 		if strings.TrimSpace(t.Name) == "" {
@@ -419,7 +404,7 @@ func (s *Spec) ExpandTables(decode func([]byte, any) error) []Problem {
 				ExpectLogs:  t.ExpectLogs,
 				Transcript:  t.Transcript,
 				ApprovedLog: t.ApprovedLog,
-				Case: &TableCase{Table: t.ID, Key: key, Group: g.label, GroupKey: g.key, RunScope: scopes[g.key], SetupFrom: t.SetupFrom,
+				Case: &TableCase{Table: t.ID, Key: key, Group: g.label, GroupKey: g.key, RunScope: scopes[g.key],
 					Columns: t.Columns, Cells: display, First: !firstSeen[g.key], FirstRow: !expanded, Multi: multi, RowCleanup: rowCleanup, Canon: canon},
 			})
 			firstSeen[g.key] = true

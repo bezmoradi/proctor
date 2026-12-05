@@ -39,14 +39,12 @@ tables:
     rows:
       - [t04_full, hello, "hello\n"]
       - [t04_short, hello]
-  - id: B-T05
-    name: has both setup and setup_from, naming a later table
+  - name: has no id
     setup:
       - id: stamp
         do: cli.run
         with: { command: stamp }
         expect: { equal: { $.exit_code: 0 } }
-    setup_from: B-T09
     do: cli.run
     with: { command: say, args: ["${row.word}"] }
     expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.word}\n" } }

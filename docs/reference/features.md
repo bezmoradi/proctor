@@ -440,7 +440,6 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `tables.run_id_first_case` | A table's rows share one `${run.id}`, made from its first row's id | No: the form of a value Proctor makes |
 | `tables.steps` | A table's `steps`: each row runs several steps as its own scenario | Yes: `steps` on a table |
 | `tables.teardown` | A table's `teardown`, run once after its last row | Yes: `teardown` on a table |
-| `tables.unnamed_grid` | A table without an `id` is told apart by its position and named `tables[<n>]` | Yes: a table without `id` |
 | `tbl09.cleanup_undoes_setup` | Validation refuses a table's cleanup that undoes its setup after every row (TBL-09) | No |
 | `time05.notice` | A passing `consistently` or `never` step has a `notice` (TIME-05) | No |
 | `time08.due_schedule` | Samples are due on a fixed schedule, and due samples a slow sample overran are counted (TIME-08) | No |

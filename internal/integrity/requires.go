@@ -386,12 +386,8 @@ func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Mani
 		if sf.Spec == nil {
 			continue
 		}
-		for i, t := range sf.Spec.Tables {
+		for _, t := range sf.Spec.Tables {
 			where := fmt.Sprintf("%s table %s", sf.Path, t.ID)
-			if t.ID == "" {
-				where = fmt.Sprintf("%s table tables[%d]", sf.Path, i)
-				u.note("tables.unnamed_grid", where)
-			}
 			if t.Covers.Kind != 0 {
 				u.note("tables.covers", where)
 			}

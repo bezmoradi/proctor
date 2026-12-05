@@ -259,7 +259,6 @@ type TableResult struct {
 	ID          string            `json:"id"`
 	Name        string            `json:"name"`
 	Spec        string            `json:"specification"`
-	SetupFrom   string            `json:"setup_from,omitempty"`
 	Columns     []string          `json:"columns"`
 	Rows        []TableRow        `json:"rows"`
 	Result      Result            `json:"result"`
@@ -1875,7 +1874,7 @@ func (o *Outcome) addTableRow(p string, sc model.Scenario, res ScenarioResult) {
 		}
 	}
 	if t == nil {
-		o.Tables = append(o.Tables, TableResult{ID: sc.Case.Label(), Name: sc.Name, Spec: p, SetupFrom: sc.Case.SetupFrom,
+		o.Tables = append(o.Tables, TableResult{ID: sc.Case.Label(), Name: sc.Name, Spec: p,
 			Columns: sc.Case.Columns, Result: Pass, key: sc.Case.Key})
 		t = &o.Tables[len(o.Tables)-1]
 	}

@@ -229,9 +229,8 @@ A handle the scenario opened ([Handles](driver-protocol.md#handles)):
 | Field | Type | When | Meaning |
 |---|---|---|---|
 | `instance` | number | on instances | the instance it ran on |
-| `id`, `name` | text | | its `id` and `name`; a table without an `id` is shown as a grid named `tables[<n>]`, which is also its `id` and its cases' `table` |
+| `id`, `name` | text | | its `id` and `name` |
 | `specification` | text | | the specification file's path |
-| `setup_from` | text | with `setup_from` | the earlier table whose setup it shares |
 | `columns` | list of text | | its columns |
 | `rows` | list of objects | | one per case: `case`, `cells`, `result`, and `reason` on a row whose own steps passed but which the table-wide `app_logs` check failed, such as `app_logs` (feature `tables.row_reason`) |
 | `result`, `reason` | text | `reason` when there is one | the worst of its rows' results, or ERROR `setup_failed` when its setup didn't pass |

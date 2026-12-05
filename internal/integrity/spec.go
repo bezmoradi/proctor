@@ -105,7 +105,10 @@ func (r *Report) validateSpec(sf SpecFile, c *model.Config, seen map[string]stri
 		r.add(Violation, "INT-04", p, "the specification defines no scenarios; add at least one scenario or table")
 	}
 	for i := range s.Tables {
-		if id := s.Tables[i].ID; id != "" && !idPattern.MatchString(id) {
+		switch id := s.Tables[i].ID; {
+		case id == "":
+			r.add(Invalid, "INT-02", p, "tables[%d]: id is required; give the table an id, as a scenario has, such as USR-T01, which its cases, reports and --only use", i)
+		case !idPattern.MatchString(id):
 			r.add(Invalid, "INT-02", p, "tables[%d]: invalid table id %q; a table id, like a scenario id, is a letter or digit followed by up to 127 letters, digits, '.', '_' or '-'", i, id)
 		}
 	}

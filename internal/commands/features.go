@@ -433,7 +433,6 @@ var features = []string{
 	"tables.run_id_first_case",
 	"tables.steps",
 	"tables.teardown",
-	"tables.unnamed_grid",
 	"tbl09.cleanup_undoes_setup",
 	"time05.notice",
 	"time08.due_schedule",
