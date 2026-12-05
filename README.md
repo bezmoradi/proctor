@@ -185,7 +185,7 @@ For CI, see [Authoritative mode](docs/guides/ci-github.md) and [`examples/github
 - [Repository drivers](docs/guides/repository-drivers.md): your own driver, in any language, kept in the repository and run from the base commit in authoritative mode.
 - [Coding agents](docs/guides/agents.md): instructions to paste into `AGENTS.md` or `CLAUDE.md`, warn an agent of a weakening before it pushes, and teach agents Proctor with the plugin's skill.
 - [Authoritative mode](docs/guides/ci-github.md): the trusted CI job, and how GitHub must be configured for it.
-- [`examples/github/`](examples/github/README.md): the reference workflows, CODEOWNERS file and branch protection settings.
+- [`examples/github/`](examples/github/README.md): the reference workflows, CODEOWNERS file, environment scripts and branch protection settings, which CI runs against a small application.
 - [Commands](docs/reference/cli.md): every command, flag and default.
 - [Configuration](docs/reference/configuration.md): `proctor.yaml`, the binding and the environment variables.
 - [Specification format](docs/reference/specifications.md): validation rules, matchers, paths, references and state checks.
