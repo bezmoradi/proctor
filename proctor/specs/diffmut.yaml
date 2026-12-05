@@ -746,26 +746,31 @@ scenarios:
           matches: { $.stdout_text: "(?s).*\\n\\n(?:INVALID   MUT-01  [^\\n]*\\n){15}\\nRESULT: INVALID .*" }
 
   - id: DIF-013
-    name: proctor mutate html refuses a call without --from, a report older than mutate html and a report whose counts don't match its mutants
+    name: proctor mutants html refuses a call without a report, a report older than the HTML report and a report whose counts don't match its mutants, and proctor mutate html is no command
     steps:
-      - id: no-from
+      - id: no-report
         do: cli.run
         with: { command: diffmut-mutate-html }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "proctor mutate html: --from and --out are required" }
+          contains: { $.stderr_text: "proctor mutants html: give the JSON report proctor mutate --report wrote, and --out, the folder for the pages: proctor mutants html REPORT --out DIR\n" }
       - id: old-report
         do: cli.run
-        with: { command: diffmut-mutate-html, args: [--from, proctor/environments/selfcheck/diffmut-html/old.json] }
+        with: { command: diffmut-mutate-html, args: [proctor/environments/selfcheck/diffmut-html/old.json] }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
           contains: { $.stderr_text: "old.json has no provenance.repository and no edits for its mutants" }
       - id: counts
         do: cli.run
-        with: { command: diffmut-mutate-html, args: [--from, proctor/environments/selfcheck/diffmut-html/counts.json] }
+        with: { command: diffmut-mutate-html, args: [proctor/environments/selfcheck/diffmut-html/counts.json] }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
           contains: { $.stderr_text: "counts.json isn't a report of proctor mutate: its counts say 1 killed, but its mutants list has 0" }
+      - id: mutate-html
+        do: cli.run
+        with: { command: diffmut-mutate-root, args: [html] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown command \"html\" for \"proctor mutate\"\nRun 'proctor --help' for usage.\n" }
 
   - id: DIF-014
     name: proctor mutants generate refuses a call without --out and an --out inside the protected root

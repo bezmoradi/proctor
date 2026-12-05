@@ -16,14 +16,14 @@ import (
 )
 
 type verdictOptions struct {
-	report, mode, commit string
-	runID, runAttempt    string
-	version, needs       string
-	proofs               []string
-	allowUnproven        []string
-	protected            int
-	github               bool
-	set                  func(name string) bool
+	mode, commit      string
+	runID, runAttempt string
+	version, needs    string
+	proofs            []string
+	allowUnproven     []string
+	protected         int
+	github            bool
+	set               func(name string) bool
 }
 
 var attemptPattern = regexp.MustCompile(`^[1-9][0-9]{0,8}$`)
@@ -33,7 +33,7 @@ var runIDPattern = regexp.MustCompile(`^[1-9][0-9]{0,19}$`)
 func newReportVerdictCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o verdictOptions
 	cmd := &cobra.Command{
-		Use:   "verdict",
+		Use:   "verdict REPORT",
 		Short: "Accept or reject a saved JSON report as a pipeline's final gate: a passing, complete run of the expected mode, commit, run, attempt and version",
 		Long: `Accepts the report only when it is one JSON object, read from a regular file, that says the run
 passed: the expected mode, result passed with exit code 0, not aborted, not a selection of the
@@ -45,16 +45,15 @@ that no CODEOWNERS rule at the base gives an owner. The flags add what the repor
 
 Exit codes: 0 accepted, 1 rejected, 3 a report that can't be read as one or a bad flag.
 See docs/guides/ci-github.md.`,
-		Example: `  proctor report verdict --report "$RUNNER_TEMP/report/report-$GITHUB_RUN_ATTEMPT.json" --github --needs "$NEEDS" --proctor-version "$PROCTOR_VERSION"
-  proctor report verdict --mode local --report report.json --commit "$(git rev-parse HEAD)"`,
-		Args: cobra.NoArgs,
+		Example: `  proctor report verdict "$RUNNER_TEMP/report/report-$GITHUB_RUN_ATTEMPT.json" --github --needs "$NEEDS" --proctor-version "$PROCTOR_VERSION"
+  proctor report verdict report.json --mode local --commit "$(git rev-parse HEAD)"`,
+		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.set = cmd.Flags().Changed
-			return exitWith(reportVerdict(o, stdout, stderr))
+			return exitWith(reportVerdict(o, args, stdout, stderr))
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&o.report, "report", "", "the JSON report proctor run wrote (required)")
 	f.StringVar(&o.mode, "mode", authoritativeMode, "the mode the report must have: authoritative or local")
 	f.StringVar(&o.commit, "commit", "", "the commit the report must have tested: provenance.tested_commit, or a local report's provenance.commit with a clean working tree")
 	f.StringVar(&o.runID, "run-id", "", "authoritative: the CI run the report must come from (provenance.ci_run_id)")
@@ -76,14 +75,15 @@ func (v *verdictCheck) fail(format string, args ...any) {
 	v.unmet = append(v.unmet, fmt.Sprintf(format, args...))
 }
 
-func reportVerdict(o verdictOptions, stdout, stderr io.Writer) int {
+func reportVerdict(o verdictOptions, args []string, stdout, stderr io.Writer) int {
 	refuse := func(format string, args ...any) int {
 		fmt.Fprintf(stderr, "proctor report verdict: %s\n", safe(fmt.Sprintf(format, args...)))
 		return exitInvalid
 	}
-	if o.report == "" {
-		return refuse("--report is required")
+	if len(args) != 1 {
+		return refuse("give one JSON report, the one proctor run wrote with --report: proctor report verdict REPORT")
 	}
+	report := args[0]
 	if o.mode != authoritativeMode && o.mode != "local" {
 		return refuse("--mode %q: give authoritative or local", o.mode)
 	}
@@ -171,7 +171,7 @@ func reportVerdict(o verdictOptions, stdout, stderr io.Writer) int {
 		}
 	}
 
-	doc, code := readVerdictReport(o.report, v)
+	doc, code := readVerdictReport(report, v)
 	if doc != nil {
 		checkVerdict(o, doc, v)
 	}
@@ -187,7 +187,7 @@ func reportVerdict(o verdictOptions, stdout, stderr io.Writer) int {
 	if code == exitInvalid {
 		what = "REJECTED: the report can't be read as one Proctor report"
 	}
-	fmt.Fprintf(stdout, "%s (%s, REP-13): %s\n", what, safe(o.report), countOf(len(v.unmet), "unmet condition"))
+	fmt.Fprintf(stdout, "%s (%s, REP-13): %s\n", what, safe(report), countOf(len(v.unmet), "unmet condition"))
 	for _, msg := range v.unmet {
 		if annotate {
 			fmt.Fprintf(stdout, "::error title=Proctor verdict::%s\n", workflowEscape(safe(msg)))

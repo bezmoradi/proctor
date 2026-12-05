@@ -97,7 +97,7 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 	f.StringSliceVar(&o.only, "only", nil, "local mode only: run just these scenarios, tables, table cases or specification ids (comma-separated or repeated); the run is reported as partial")
 	f.StringVar(&o.rerunFailed, "rerun-failed", "", "local mode only: run just the scenarios and table cases that didn't pass in this saved JSON report; the run is reported as partial")
 	f.IntVar(&o.instances, "instances", 1, "local mode only: start this many instances of the environment with proctor.yaml's environment scripts, run the selected specifications split among them at once, and report them as one run; more than 1 needs environment.parallel_safe")
-	f.IntVar(&o.reuse, "instance", 0, "local mode, with environment: run against instance N, which proctor env up left up, without running prepare, up or down")
+	f.IntVar(&o.reuse, "reuse-instance", 0, "local mode, with environment: run against instance N, which proctor env up left up, without running prepare, up or down")
 	f.BoolVar(&o.baseEnvironment, "base-environment", false, "with --authoritative, instead of --binding: start one instance of the environment with the base commit's environment scripts, copied from its Git objects to a folder outside the checkout, run the scenarios against the binding its up script writes, and run its down script")
 	f.StringArrayVar(&o.envVars, "environment-var", nil, "with --base-environment: NAME=VALUE, or NAME to pass on Proctor's own value, given to the base commit's environment scripts, which get no other variable of Proctor's environment but PATH, HOME, TMPDIR, USER, LOGNAME, LANG and LC_ALL; repeat it for each variable")
 	f.StringVar(&o.timings, "timings", "", "with environment: a saved JSON report whose scenario durations balance the instances' shares, or none to weigh each scenario by its steps; without it, the durations of the earlier runs of this checkout do")
@@ -159,16 +159,16 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	if o.authoritative && o.set("instances") {
 		return refuse("proctor run: ", "--instances is for local runs: an authoritative run checks one environment, which the trusted workflow starts, and never runs the tested commit's environment scripts ("+instancesRule+")")
 	}
-	if o.set("instance") {
+	if o.set("reuse-instance") {
 		if o.authoritative {
-			return refuse("proctor run: ", "--instance is for local runs, not with --authoritative ("+keptRule+")")
+			return refuse("proctor run: ", "--reuse-instance is for local runs, not with --authoritative ("+keptRule+")")
 		}
 		for _, name := range []string{"instances", "up-timeout", "down-timeout"} {
 			if o.set(name) {
-				return refuse("proctor run: ", "--instance and --"+name+" don't go together: --instance runs against an instance that is already up, without starting or stopping it ("+keptRule+")")
+				return refuse("proctor run: ", "--reuse-instance and --"+name+" don't go together: --reuse-instance runs against an instance that is already up, without starting or stopping it ("+keptRule+")")
 			}
 		}
-		if msg := instanceFlagRefusal(o.reuse); msg != "" {
+		if msg := instanceFlagRefusal("reuse-instance", o.reuse); msg != "" {
 			return refuse("proctor run: ", msg)
 		}
 	}
@@ -206,7 +206,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	}
 	for _, name := range []string{"binding", "env-file"} {
 		if o.set(name) {
-			return refuse("proctor run: ", "--"+name+" is only for --authoritative: a local run starts the application with proctor.yaml's environment scripts and reads the binding their up script writes, so give proctor.yaml environment: { up, down } and run proctor run, or proctor run --instance N against an instance proctor env up keeps up ("+localEnvRule+")")
+			return refuse("proctor run: ", "--"+name+" is only for --authoritative: a local run starts the application with proctor.yaml's environment scripts and reads the binding their up script writes, so give proctor.yaml environment: { up, down } and run proctor run, or proctor run --reuse-instance N against an instance proctor env up keeps up ("+localEnvRule+")")
 		}
 	}
 	for _, name := range []string{"commit", "base", "pr-head", "rehearse", "approved-head", "github-event", "base-environment", "environment-var"} {
@@ -240,8 +240,8 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		return emit(func(w io.Writer, asJSON bool) int { return write(w, asJSON, "RUN", rep, dc, code, resultName(code)) })
 	}
 	if rep.Config.Environment == nil {
-		if o.set("instance") {
-			return refuse("proctor run: ", "--instance needs environment: { up, down } in "+rep.ConfigPath+" ("+keptRule+")")
+		if o.set("reuse-instance") {
+			return refuse("proctor run: ", "--reuse-instance needs environment: { up, down } in "+rep.ConfigPath+" ("+keptRule+")")
 		}
 		return refuse("proctor run: ", rep.ConfigPath+" has no environment: a local run starts the application with environment: { up, down }, scripts of your own whose up writes the binding that says where the application runs (proctor init writes a pair to start from); add them, then run proctor run ("+localEnvRule+")")
 	}

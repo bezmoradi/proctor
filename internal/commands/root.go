@@ -49,6 +49,14 @@ func addCommon(cmd *cobra.Command, c *common) {
 	f.BoolVar(&c.json, "json", false, "write machine-readable JSON")
 }
 
+func parentHelp(stderr io.Writer) func(*cobra.Command, []string) error {
+	return func(cmd *cobra.Command, args []string) error {
+		cmd.SetOut(stderr)
+		_ = cmd.Help()
+		return exitCode(exitInvalid)
+	}
+}
+
 func Execute(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == runner.WatchArg {
 		return runner.Watch(args[1:])
@@ -83,11 +91,7 @@ Exit codes: 0 passed, 1 failed, 2 error, 3 invalid, 4 integrity violation.`,
 		Version:       Version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cmd.SetOut(stderr)
-			_ = cmd.Help()
-			return exitCode(exitInvalid)
-		},
+		RunE:          parentHelp(stderr),
 		PersistentPreRun: func(cmd *cobra.Command, args []string) {
 			if wantsUpdateCheck(cmd) {
 				u.start()

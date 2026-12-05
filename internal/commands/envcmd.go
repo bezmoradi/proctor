@@ -1,6 +1,8 @@
 package commands
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -22,6 +24,7 @@ import (
 
 type envOptions struct {
 	repo, config           string
+	json                   bool
 	instance               int
 	upTimeout, downTimeout time.Duration
 	set                    func(name string) bool
@@ -32,15 +35,11 @@ func newEnvCmd(stdout, stderr io.Writer) *cobra.Command {
 		Use:   "env",
 		Short: "Start, stop and list instances of proctor.yaml's environment that stay up between runs",
 		Long: `Starts an instance of the environment that proctor.yaml's environment scripts define and
-leaves it up, so proctor run --instance N runs against it as often as needed, and stops it again.
+leaves it up, so proctor run --reuse-instance N runs against it as often as needed, and stops it again.
 The scripts run exactly as proctor run runs them: the same instance numbers, folders, variables,
 logs and recovery of an instance whose last run never ran down. See docs/guides/parallel-instances.md.`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cmd.SetOut(stderr)
-			_ = cmd.Help()
-			return exitCode(exitInvalid)
-		},
+		RunE: parentHelp(stderr),
 	}
 	cmd.AddCommand(newEnvUpCmd(stdout, stderr), newEnvDownCmd(stdout, stderr), newEnvStatusCmd(stdout, stderr))
 	return cmd
@@ -50,6 +49,70 @@ func envFlags(cmd *cobra.Command, o *envOptions) {
 	f := cmd.Flags()
 	f.StringVarP(&o.repo, "repo", "r", ".", "repository directory")
 	f.StringVarP(&o.config, "config", "c", defaultConfig, "path of proctor.yaml inside the repository")
+	f.BoolVar(&o.json, "json", false, "write machine-readable JSON")
+}
+
+type envReport struct {
+	Command   string            `json:"command"`
+	Result    string            `json:"result"`
+	ExitCode  int               `json:"exit_code"`
+	Errors    []string          `json:"errors,omitempty"`
+	Instances *instancesDoc     `json:"instances,omitempty"`
+	Status    *[]envStatusEntry `json:"status,omitempty"`
+}
+
+type envStatusEntry struct {
+	Index        int    `json:"index"`
+	Name         string `json:"name"`
+	KeptSince    string `json:"kept_since,omitempty"`
+	Checkout     string `json:"checkout,omitempty"`
+	ThisCheckout bool   `json:"this_checkout,omitempty"`
+	KeptProblem  string `json:"kept_problem,omitempty"`
+	LeftUp       bool   `json:"left_up,omitempty"`
+	InUse        bool   `json:"in_use,omitempty"`
+}
+
+type lineRecorder struct {
+	w     io.Writer
+	lines []string
+	part  []byte
+}
+
+func (l *lineRecorder) Write(p []byte) (int, error) {
+	l.part = append(l.part, p...)
+	for {
+		i := bytes.IndexByte(l.part, '\n')
+		if i < 0 {
+			break
+		}
+		l.lines = append(l.lines, string(l.part[:i]))
+		l.part = l.part[i+1:]
+	}
+	return l.w.Write(p)
+}
+
+func envEmit(command string, asJSON bool, stdout, stderr io.Writer, run func(out, errw io.Writer, rep *envReport) int) int {
+	rep := &envReport{Command: command}
+	if !asJSON {
+		return run(stdout, stderr, rep)
+	}
+	rec := &lineRecorder{w: stderr}
+	code := run(io.Discard, rec, rep)
+	rep.ExitCode, rep.Result = code, resultName(code)
+	for _, l := range rec.lines {
+		rep.Errors = append(rep.Errors, strings.TrimPrefix(l, "proctor "+command+": "))
+	}
+	if rep.Instances != nil {
+		for k := range rep.Instances.Runs {
+			if rep.Instances.Runs[k].Specifications == nil {
+				rep.Instances.Runs[k].Specifications = []string{}
+			}
+		}
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(rep)
+	return code
 }
 
 func newEnvUpCmd(stdout, stderr io.Writer) *cobra.Command {
@@ -62,7 +125,7 @@ func newEnvUpCmd(stdout, stderr io.Writer) *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.set = cmd.Flags().Changed
-			return exitWith(envUp(o, stdout, stderr))
+			return exitWith(envEmit("env up", o.json, stdout, stderr, func(out, errw io.Writer, rep *envReport) int { return envUp(o, rep, out, errw) }))
 		},
 	}
 	envFlags(cmd, &o)
@@ -83,7 +146,7 @@ func newEnvDownCmd(stdout, stderr io.Writer) *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.set = cmd.Flags().Changed
-			return exitWith(envDown(o, stdout, stderr))
+			return exitWith(envEmit("env down", o.json, stdout, stderr, func(out, errw io.Writer, rep *envReport) int { return envDown(o, rep, out, errw) }))
 		},
 	}
 	envFlags(cmd, &o)
@@ -100,7 +163,7 @@ func newEnvStatusCmd(stdout, stderr io.Writer) *cobra.Command {
 		Short: "List the project's instances that are up, kept up or left up",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return exitWith(envStatus(o, stdout, stderr))
+			return exitWith(envEmit("env status", o.json, stdout, stderr, func(out, errw io.Writer, rep *envReport) int { return envStatus(o, rep, out, errw) }))
 		},
 	}
 	envFlags(cmd, &o)
@@ -152,7 +215,7 @@ func openEnvSite(o envOptions, what string, stderr io.Writer) (*envSite, int) {
 	return &envSite{rep: rep, repoDir: repo.Dir(), place: place, scripts: localScripts(rep, repo.Dir())}, exitOK
 }
 
-func envUp(o envOptions, stdout, stderr io.Writer) int {
+func envUp(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 	ctx, stop := interruptContext()
 	defer stop()
 	if o.upTimeout <= 0 || o.downTimeout <= 0 {
@@ -160,7 +223,7 @@ func envUp(o envOptions, stdout, stderr io.Writer) int {
 		return exitInvalid
 	}
 	if o.set("instance") {
-		if msg := instanceFlagRefusal(o.instance); msg != "" {
+		if msg := instanceFlagRefusal("instance", o.instance); msg != "" {
 			fmt.Fprintln(stderr, "proctor env up: "+msg)
 			return exitInvalid
 		}
@@ -185,7 +248,7 @@ func envUp(o envOptions, stdout, stderr io.Writer) int {
 		}
 		if keptAt(base)(o.instance) {
 			slots.Release()
-			fmt.Fprintf(stderr, "proctor env up: instance %d is already up; run against it with proctor run --instance %d, or stop it with proctor env down --instance %d (%s)\n", o.instance, o.instance, o.instance, keptRule)
+			fmt.Fprintf(stderr, "proctor env up: instance %d is already up; run against it with proctor run --reuse-instance %d, or stop it with proctor env down --instance %d (%s)\n", o.instance, o.instance, o.instance, keptRule)
 			return exitInvalid
 		}
 	} else if slots, err = lifecycle.AcquireSlots(base, 1, maxSlots, keptAt(base)); err != nil {
@@ -194,6 +257,7 @@ func envUp(o envOptions, stdout, stderr io.Writer) int {
 	}
 	defer slots.Release()
 	doc := &instancesDoc{Runs: make([]instanceRun, 1)}
+	rep.Instances = doc
 	l := site.place.life(site.scripts, slots.Indexes[0], 1, &doc.Runs[0])
 	hidden := sensitiveEnv()
 	scrub := runner.NewSharedScrub()
@@ -247,13 +311,13 @@ func envUp(o envOptions, stdout, stderr io.Writer) int {
 	writeInstanceLines(stdout, doc)
 	cflag := configFlag(o.config)
 	fmt.Fprintf(stdout, "Logs:            %s\n", safe(l.home))
-	fmt.Fprintf(stdout, "Validate:        proctor validate --instance %d%s\n", l.in.Index, cflag)
-	fmt.Fprintf(stdout, "Run:             proctor run --instance %d%s\n", l.in.Index, cflag)
+	fmt.Fprintf(stdout, "Validate:        proctor validate --reuse-instance %d%s\n", l.in.Index, cflag)
+	fmt.Fprintf(stdout, "Run:             proctor run --reuse-instance %d%s\n", l.in.Index, cflag)
 	fmt.Fprintf(stdout, "Stop:            proctor env down --instance %d%s\n", l.in.Index, cflag)
 	return exitOK
 }
 
-func envDown(o envOptions, stdout, stderr io.Writer) int {
+func envDown(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 	ctx, stop := interruptContext()
 	defer stop()
 	if o.downTimeout <= 0 {
@@ -261,7 +325,7 @@ func envDown(o envOptions, stdout, stderr io.Writer) int {
 		return exitInvalid
 	}
 	if o.set("instance") {
-		if msg := instanceFlagRefusal(o.instance); msg != "" {
+		if msg := instanceFlagRefusal("instance", o.instance); msg != "" {
 			fmt.Fprintln(stderr, "proctor env down: "+msg)
 			return exitInvalid
 		}
@@ -271,6 +335,7 @@ func envDown(o envOptions, stdout, stderr io.Writer) int {
 		return code
 	}
 	base := site.place.base
+	rep.Instances = &instancesDoc{Runs: []instanceRun{}}
 	var targets []int
 	if o.set("instance") {
 		home := filepath.Join(base, strconv.Itoa(o.instance))
@@ -324,15 +389,17 @@ func envDown(o envOptions, stdout, stderr io.Writer) int {
 		slots.Release()
 		doc.finish(scrub)
 		writeInstanceLines(stdout, doc)
+		rep.Instances.Runs = append(rep.Instances.Runs, doc.Runs...)
 	}
 	return worst
 }
 
-func envStatus(o envOptions, stdout, stderr io.Writer) int {
+func envStatus(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 	site, code := openEnvSite(o, "status", stderr)
 	if site == nil {
 		return code
 	}
+	rep.Status = &[]envStatusEntry{}
 	base := site.place.base
 	n := 0
 	for i := 1; i <= maxSlots; i++ {
@@ -341,6 +408,7 @@ func envStatus(o envOptions, stdout, stderr io.Writer) int {
 			continue
 		}
 		var parts []string
+		entry := envStatusEntry{Index: i, Name: model.NewInstance(site.scripts.prefix, i).Name}
 		k, kerr := readKept(home)
 		switch {
 		case kerr == nil:
@@ -348,22 +416,27 @@ func envStatus(o envOptions, stdout, stderr io.Writer) int {
 			if k.Checkout == site.repoDir {
 				here = ", this checkout"
 			}
-			parts = append(parts, fmt.Sprintf("kept up since %s, started from %s%s; run against it with proctor run --instance %d", k.Since, k.Checkout, here, i))
+			entry.KeptSince, entry.Checkout, entry.ThisCheckout = k.Since, k.Checkout, k.Checkout == site.repoDir
+			parts = append(parts, fmt.Sprintf("kept up since %s, started from %s%s; run against it with proctor run --reuse-instance %d", k.Since, k.Checkout, here, i))
 		case !errors.Is(kerr, fs.ErrNotExist):
+			entry.KeptProblem = kerr.Error()
 			parts = append(parts, "kept up, but its record can't be read: "+kerr.Error())
 		case leftUp(home):
+			entry.LeftUp = true
 			parts = append(parts, fmt.Sprintf("left up by a run or proctor env up that never ran down; the next one to take number %d runs down first, or proctor env down --instance %d does", i, i))
 		}
 		if slots, busy, err := lifecycle.AcquireSlot(base, i); err == nil && !busy {
 			slots.Release()
 		} else if busy {
+			entry.InUse = true
 			parts = append(parts, "in use by a run now")
 		}
 		if len(parts) == 0 {
 			continue
 		}
 		n++
-		fmt.Fprintf(stdout, "Instance:        %d (%s): %s\n", i, safe(model.NewInstance(site.scripts.prefix, i).Name), safe(strings.Join(parts, "; ")))
+		*rep.Status = append(*rep.Status, entry)
+		fmt.Fprintf(stdout, "Instance:        %d (%s): %s\n", i, safe(entry.Name), safe(strings.Join(parts, "; ")))
 	}
 	if n == 0 {
 		fmt.Fprintf(stdout, "No instance of %s is up.\n", safe(site.scripts.prefix))

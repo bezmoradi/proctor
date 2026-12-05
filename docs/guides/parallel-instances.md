@@ -112,17 +112,18 @@ Authoritative mode checks one environment, which the trusted workflow starts, or
 While you write specifications or scripts, start an instance once and run against it as often as needed:
 
 ```sh
-proctor env up              # prepare, then up for the lowest free number, left up
-proctor validate --instance 1  # validate with instance 1's binding and values, as run does before it sends anything
-proctor run --instance 1    # the scenarios against instance 1, without prepare, up or down
-proctor env status          # the project's instances that are up
-proctor env down            # down for each instance this checkout keeps up
+proctor env up                      # prepare, then up for the lowest free number, left up
+proctor validate --reuse-instance 1 # validate with instance 1's binding and values, as run does before it sends anything
+proctor run --reuse-instance 1      # the scenarios against instance 1, without prepare, up or down
+proctor env status                  # the project's instances that are up
+proctor env down                    # down for each instance this checkout keeps up
 ```
 
 - `proctor env up` runs the scripts as `proctor run` does: the same numbers, folders, variables, logs, process group, limits (`--up-timeout`, `--down-timeout`) and `down` first on a number whose last run never ran its own. `--instance N` asks for number N, from 1 to 64. When `up` succeeds and its `PROCTOR_ENV_FILE` and binding can be read, it records the instance as kept up (`kept.json` in the number's folder), prints its folder, which holds its logs, and the commands to validate and run against it and stop it, and exits 0. Otherwise it runs `down` and exits as a run would: 2 when a script fails, the case where a run's scenarios are NOT_RUN `instance_not_started`, and 3 when the binding can't be read. A number already kept up is refused (exit 3, ENV-06), and one a run holds exits 2.
-- `proctor run --instance N` runs the selected specifications against kept-up instance N, with its binding, its `PROCTOR_ENV_FILE` and its `${instance.index}`, `${instance.name}` and `${instance.dir}`, and locks its number while it runs; the instance stays up. A number that isn't kept up is refused (exit 3, ENV-06), and one another run holds exits 2. It doesn't go with `--instances`, `--authoritative`, `--up-timeout` or `--down-timeout` (exit 3, ENV-06).
-- `proctor validate --instance N` also starts the drivers with kept-up instance N's binding, its `PROCTOR_ENV_FILE` and its `${instance.*}` values, as `run` does before it sends anything, so it checks the binding and what depends on the machine without contacting the application; it doesn't lock the number. A number that isn't kept up, or a configuration without `environment`, is refused (exit 3, ENV-06), and it doesn't go with `--commit` (exit 3, ENV-06).
+- `proctor run --reuse-instance N` runs the selected specifications against kept-up instance N, with its binding, its `PROCTOR_ENV_FILE` and its `${instance.index}`, `${instance.name}` and `${instance.dir}`, and locks its number while it runs; the instance stays up. A number that isn't kept up is refused (exit 3, ENV-06), and one another run holds exits 2. It doesn't go with `--instances`, `--authoritative`, `--up-timeout` or `--down-timeout` (exit 3, ENV-06).
+- `proctor validate --reuse-instance N` also starts the drivers with kept-up instance N's binding, its `PROCTOR_ENV_FILE` and its `${instance.*}` values, as `run` does before it sends anything, so it checks the binding and what depends on the machine without contacting the application; it doesn't lock the number. A number that isn't kept up, or a configuration without `environment`, is refused (exit 3, ENV-06), and it doesn't go with `--commit` (exit 3, ENV-06).
 - A kept number stays taken: `run`, `mutate` and `env up` skip it, and a run that can't get enough numbers says how many are kept.
 - `proctor env down` runs `down` for each instance this checkout keeps up, or with `--instance N` for that one, kept up or left up by a run that never ran its `down`, from any checkout of the project. It then stops what is left in that `down`'s process group, clears the mark and deletes `PROCTOR_ENV_FILE`. With nothing kept up it says so and exits 0; a `down` that fails exits 2 and leaves the number marked, so the next run on it runs `down` first.
 - `proctor env status` lists the project's instances that are kept up (since when, from which checkout, and the command to run against it), left up by a run that never ran `down`, or held by a run now.
+- `env up`, `env down` and `env status` take `--json` for a script or an agent, which prints [the env report](../reference/reports.md#the-env-report) instead of these lines.
 - Proctor holds an instance's process group only while a command runs. A process `up` started with `&` that still runs when `env up` ends keeps running, and the `Instance:` line names it; `down` must stop it, since Proctor can't once it has let the group go. [Processes on the host](environments.md#processes-on-the-host) shows how.

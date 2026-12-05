@@ -204,9 +204,9 @@ func dropKept(home string) {
 	_ = os.Remove(filepath.Join(home, keptFile))
 }
 
-func instanceFlagRefusal(n int) string {
+func instanceFlagRefusal(flag string, n int) string {
 	if n < 1 || n > maxSlots {
-		return fmt.Sprintf("--instance must be from 1 to %d, the instance numbers a project's runs share (%s)", maxSlots, keptRule)
+		return fmt.Sprintf("--%s must be from 1 to %d, the instance numbers a project's runs share (%s)", flag, maxSlots, keptRule)
 	}
 	return ""
 }

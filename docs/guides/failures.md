@@ -28,7 +28,7 @@ PROCTOR FAIL: USR-001 step read: equal $.body.role: value differs: expected "adm
 RESULT: FAILED: 1 failed, 0 errors, 0 not run, 5 passed of 6 scenarios (exit 1, local, non-authoritative)
 ```
 
-`proctor run --brief` prints one line for each scenario that didn't pass ([Brief run output](../reference/cli.md#brief-run-output)). From a saved report, `proctor report show USR-001 --report FILE` prints that scenario's steps as the run did, with `cause: <step> failed first` (`first_failure` in the report) on a FAIL.
+`proctor run --brief` prints one line for each scenario that didn't pass ([Brief run output](../reference/cli.md#brief-run-output)). From a saved report, `proctor report show USR-001 FILE` prints that scenario's steps as the run did, with `cause: <step> failed first` (`first_failure` in the report) on a FAIL.
 
 ## 3. Read what came back
 

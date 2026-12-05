@@ -447,7 +447,7 @@ scenarios:
           matches: { $.stdout_json.report.commit: "[0-9a-f]{40}" }
       - id: show
         do: cli.run
-        with: { command: commands-report, args: [show, R-002, --json, --report, proctor/environments/selfcheck/run/report.json] }
+        with: { command: commands-report, args: [show, R-002, --json, proctor/environments/selfcheck/run/report.json] }
         expect:
           equal:
             $.exit_code: 0
@@ -459,12 +459,12 @@ scenarios:
           length: { $.stdout_json.scenarios: 1 }
       - id: show-unknown
         do: cli.run
-        with: { command: commands-report, args: [show, NOPE, --report, proctor/environments/selfcheck/run/report.json] }
+        with: { command: commands-report, args: [show, NOPE, proctor/environments/selfcheck/run/report.json] }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor report show: proctor/environments/selfcheck/run/report.json has no scenario, table or table case \"NOPE\"\n" }
       - id: show-missing
         do: cli.run
-        with: { command: commands-report, args: [show, R-002, --report, /tmp/proctor-commands-nowhere.json] }
+        with: { command: commands-report, args: [show, R-002, /tmp/proctor-commands-nowhere.json] }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
           contains: { $.stderr_text: "proctor report show: open /tmp/proctor-commands-nowhere.json: " }
@@ -478,7 +478,7 @@ scenarios:
             $.stdout_text: "(?s)\\{\n  \"version\": \"[^\"]+\",\n  \"protocol\": 2,\n  \"features\": \\[\n.*\n    \"run\\.instances\",\n.*\n    \"validate\\.no_git\",\n.*\\]\n\\}\n"
 
   - id: CMD-012
-    name: proctor alone, an unknown command and proctor mutants alone exit 3, and proctor -v prints the version
+    name: proctor alone, an unknown command, proctor mutants, report and logs alone and the removed report failed exit 3, and proctor -v prints the version
     steps:
       - id: alone
         do: cli.run
@@ -497,6 +497,23 @@ scenarios:
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
           contains: { $.stderr_text: "Available Commands:\n  generate " }
+      - id: report
+        do: cli.run
+        with: { command: commands-proctor, args: [report] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "Available Commands:\n  show " }
+      - id: logs
+        do: cli.run
+        with: { command: commands-proctor, args: [logs] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "Available Commands:\n  normalize " }
+      - id: report-failed
+        do: cli.run
+        with: { command: commands-report, args: [failed] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown command \"failed\" for \"proctor report\"\nRun 'proctor --help' for usage.\n" }
       - id: version
         do: cli.run
         with: { command: commands-proctor, args: [-v] }

@@ -74,7 +74,7 @@ Exit codes: 0 decided, approved or not; 2 GitHub's API failed; 3 a bad flag, eve
 	}
 	f := cmd.Flags()
 	f.StringVarP(&o.repo, "repo", "r", ".", "repository directory")
-	f.StringVarP(&o.config, "config", "c", "proctor/proctor.yaml", "the configuration whose protected files count")
+	f.StringVarP(&o.config, "config", "c", "proctor/proctor.yaml", "path of proctor.yaml inside the repository, whose protected files count")
 	f.StringVar(&o.label, "label", "", "a label that approves the head when an allowed actor added it after the head's last push, such as review-override")
 	f.StringArrayVar(&o.owners, "owner", nil, "a GitHub login allowed to approve with --label; repeat for more; without it, a user CODEOWNERS names for every changed protected file")
 	return cmd

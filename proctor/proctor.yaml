@@ -75,7 +75,7 @@ drivers:
           env: [PROCTOR_NO_UPDATE_CHECK]
         report-show:
           program: proctor
-          args: [report, show, R-002, --report, proctor/environments/selfcheck/run/report.json]
+          args: [report, show, R-002, proctor/environments/selfcheck/run/report.json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         authoritative-only:
@@ -256,7 +256,7 @@ drivers:
           extra_args: 1
         diffmut-mutate-html:
           program: proctor
-          args: [mutate, html, --out, /tmp/diffmut-html]
+          args: [mutants, html, --out, /tmp/diffmut-html]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
           extra_args: 2

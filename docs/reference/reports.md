@@ -96,6 +96,7 @@ Each command that takes `--json`, and `run` and `mutate` with `--report`, writes
 - `validate --json` writes [the validate report](#the-validate-report).
 - `diff --json` writes [the diff report](#the-diff-report).
 - `mutate --report` writes [the mutate report](#the-mutate-report).
+- `env up --json`, `env down --json` and `env status --json` write [the env report](#the-env-report).
 
 In the tables below, a field is always there unless its "When" column says otherwise; a field Proctor has nothing for may also be empty, `null` or left out. A table case is listed among the scenarios with its `table`, and named `<table>/<case>` in a list of IDs.
 
@@ -390,7 +391,7 @@ An instance:
 | `up`, `down` | object | when they ran | `path`, `exit_code`, `timed_out`, `interrupted`, `error`, `duration_ms`, `log`, the path of its log, and, when it failed, `log_tail`, the log's last lines, [scrubbed](../guides/parallel-instances.md#start-the-environment-from-proctor) |
 | `recovered_down` | object | when the run before on that number never finished its own `down` | the same fields, for the `down` run first |
 | `left_running` | list of text | when there are any | each process `up` or `down` left in their process group, as `name (pid N)`, which Proctor stopped after `down` |
-| `kept` | boolean | when true | the run ran against an instance [kept up](../guides/parallel-instances.md#keep-an-environment-up) by `proctor env up`, with `--instance`, without `prepare`, `up` or `down`, and the instance stays up |
+| `kept` | boolean | when true | the run ran against an instance [kept up](../guides/parallel-instances.md#keep-an-environment-up) by `proctor env up`, with `--reuse-instance`, without `prepare`, `up` or `down`, and the instance stays up |
 | `problem` | text | when it didn't start | why, given once for the scenarios NOT_RUN `instance_not_started` on it |
 
 ### The authoritative report
@@ -529,3 +530,26 @@ The baseline and each mutant:
 `failures` has one entry per scenario that FAILed, in run order: `scenario`, `table` for a table case, `reason` when the scenario or that step has one, and, from the first step that failed, `step`, `case`, `message` and `assertion` (`kind`, `target`, `claim`, and `message`, the line the terminal prints for it: what was expected and what came back, secrets and credentials shown as `[redacted]` as in a `run` report). A scenario that failed after its steps passed, such as on its application log or transcript, has only `reason` and `message`.
 
 `first_error`, on a copy whose verdict is `error` after its scenarios ran, names what kept it from a verdict: the first ERROR scenario, or else the first NOT_RUN one, with `scenario`, `table`, `result`, `reason`, `cause` and `message`, and `phase`, `step` and `case` from its first ERROR step; for `environment_not_ready`, `message` is the run's readiness message. The terminal prints it under the copy's line, and on its progress line, as `first error: <scenario> step <step>: ERROR (<reason>, cause <cause>): <message>` (feature `mutate.first_error`).
+
+### The env report
+
+`env up --json`, `env down --json` and `env status --json` ([Keep an environment up](../guides/parallel-instances.md#keep-an-environment-up)) print it on stdout instead of their lines, and their messages still go to stderr (feature `env.json`):
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `command` | text | | `env up`, `env down` or `env status` |
+| `result`, `exit_code` | text, number | | as in the run report: `passed` and 0 when the command did what it was asked |
+| `errors` | list of text | when there are any | each message the command wrote on stderr, such as a refusal or a script that failed, without its `proctor env <command>:` prefix |
+| `instances` | object | `env up` once it took a number; `env down` once it read the configuration | [Instances](#instances): `env up`'s one instance, with `kept: true` once it is kept up, and each instance `env down` ran `down` for, none when nothing was kept up; `specifications` is empty |
+| `status` | list of objects | `env status`, when it read the configuration | each of the project's instances that is up, below; empty when none is |
+
+An instance `env status` lists:
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `index`, `name` | number, text | | its number and name |
+| `kept_since`, `checkout` | text | when it is kept up | when `env up` started it, and the checkout it started from |
+| `this_checkout` | boolean | when true | it was started from this checkout |
+| `kept_problem` | text | when its record of being kept up can't be read | why |
+| `left_up` | boolean | when true | a run or `env up` started it and never ran its `down`; the next one to take the number runs `down` first |
+| `in_use` | boolean | when true | a run holds its number now |

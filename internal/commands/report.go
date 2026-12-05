@@ -14,45 +14,37 @@ import (
 const maxReportBytes = 1 << 30
 
 type reportOptions struct {
-	report string
-	json   bool
+	json bool
 }
 
 func newReportCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "report",
 		Short: "Read a saved JSON report: one scenario's steps, or whether a pipeline may accept it",
+		Args:  cobra.NoArgs,
+		RunE:  parentHelp(stderr),
 	}
 	cmd.AddCommand(newReportShowCmd(stdout, stderr), newReportVerdictCmd(stdout, stderr))
 	return cmd
 }
 
-func addReportFlags(cmd *cobra.Command, o *reportOptions) {
-	f := cmd.Flags()
-	f.StringVar(&o.report, "report", "", "the JSON report proctor run wrote with --report or --json (required)")
-	f.BoolVar(&o.json, "json", false, "write machine-readable JSON")
-}
-
 func newReportShowCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o reportOptions
 	cmd := &cobra.Command{
-		Use:   "show <id>...",
-		Short: "Print each named scenario, table or table case from a saved report, with its steps, expected and actual values, as a run's terminal output does",
-		Example: `  proctor report show USR-001 --report /tmp/report.json
-  proctor report show u5_fail U5-TABLE --report /tmp/report.json`,
-		Args: cobra.MinimumNArgs(1),
+		Use:   "show ID... REPORT",
+		Short: "Print each named scenario, table or table case from the JSON report proctor run wrote with --report or --json, with its steps, expected and actual values, as a run's terminal output does",
+		Example: `  proctor report show USR-001 /tmp/report.json
+  proctor report show u5_fail U5-TABLE /tmp/report.json`,
+		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return exitWith(reportShow(o, args, stdout, stderr))
 		},
 	}
-	addReportFlags(cmd, &o)
+	cmd.Flags().BoolVar(&o.json, "json", false, "write machine-readable JSON")
 	return cmd
 }
 
 func readReport(path string) (*runner.Outcome, error) {
-	if path == "" {
-		return nil, fmt.Errorf("--report is required")
-	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -80,8 +72,13 @@ func readReport(path string) (*runner.Outcome, error) {
 	return &out, nil
 }
 
-func reportShow(o reportOptions, ids []string, stdout, stderr io.Writer) int {
-	out, err := readReport(o.report)
+func reportShow(o reportOptions, args []string, stdout, stderr io.Writer) int {
+	if len(args) < 2 {
+		fmt.Fprintln(stderr, "proctor report show: give the scenario, table or table case ids, then the JSON report proctor run wrote: proctor report show ID... REPORT")
+		return exitInvalid
+	}
+	ids, path := args[:len(args)-1], args[len(args)-1]
+	out, err := readReport(path)
 	if err != nil {
 		fmt.Fprintf(stderr, "proctor report show: %s\n", safe(err.Error()))
 		return exitInvalid
@@ -96,14 +93,14 @@ func reportShow(o reportOptions, ids []string, stdout, stderr io.Writer) int {
 			}
 		}
 		if !found {
-			fmt.Fprintf(stderr, "proctor report show: %s has no scenario, table or table case %q\n", safe(o.report), safe(id))
+			fmt.Fprintf(stderr, "proctor report show: %s has no scenario, table or table case %q\n", safe(path), safe(id))
 			return exitInvalid
 		}
 	}
 	if o.json {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
-		_ = enc.Encode(map[string]any{"report": o.report, "scenarios": picked})
+		_ = enc.Encode(map[string]any{"report": path, "scenarios": picked})
 		return exitOK
 	}
 	for i, sc := range picked {

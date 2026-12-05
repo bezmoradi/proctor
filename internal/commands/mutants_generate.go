@@ -40,15 +40,11 @@ type generateOptions struct {
 func newMutantsCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "mutants",
-		Short: "Work with the mutants proctor mutate runs",
+		Short: "Generate mutants for proctor mutate to run, and draw its report as HTML pages",
 		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cmd.SetOut(stderr)
-			_ = cmd.Help()
-			return exitCode(exitInvalid)
-		},
+		RunE:  parentHelp(stderr),
 	}
-	cmd.AddCommand(newMutantsGenerateCmd(stdout, stderr))
+	cmd.AddCommand(newMutantsGenerateCmd(stdout, stderr), newMutantsHTMLCmd(stdout, stderr))
 	return cmd
 }
 

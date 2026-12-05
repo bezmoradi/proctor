@@ -18,42 +18,42 @@ import (
 	"proctor/internal/mutreport"
 )
 
-type mutateHTMLOptions struct {
-	from, out, coverage string
-	force               bool
+type mutantsHTMLOptions struct {
+	out, coverage string
+	force         bool
 }
 
 const maxMutateReport = 512 << 20
 
-func newMutateHTMLCmd(stdout, stderr io.Writer) *cobra.Command {
-	var o mutateHTMLOptions
+func newMutantsHTMLCmd(stdout, stderr io.Writer) *cobra.Command {
+	var o mutantsHTMLOptions
 	cmd := &cobra.Command{
-		Use:   "html",
-		Short: "Draw a JSON report of proctor mutate as HTML pages: a summary, and each mutated file's source with its mutants",
-		Example: `  proctor mutate html --from /tmp/mutate.json --out /tmp/mutate-html
-  proctor mutate html --from /tmp/mutate.json --out /tmp/mutate-html --coverage /tmp/cover.txt --force`,
-		Args: cobra.NoArgs,
+		Use:   "html REPORT --out DIR",
+		Short: "Draw the JSON report proctor mutate --report wrote as HTML pages: a summary, and each mutated file's source with its mutants",
+		Example: `  proctor mutants html /tmp/mutate.json --out /tmp/mutate-html
+  proctor mutants html /tmp/mutate.json --out /tmp/mutate-html --coverage /tmp/cover.txt --force`,
+		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return exitWith(mutateHTMLRun(o, stdout, stderr))
+			return exitWith(mutantsHTMLRun(o, args, stdout, stderr))
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&o.from, "from", "", "the JSON report proctor mutate --report wrote (required)")
 	f.StringVar(&o.out, "out", "", "the folder to write the pages to, outside the repository; new or empty unless --force (required)")
 	f.StringVar(&o.coverage, "coverage", "", "a Go coverage profile in text form; lines the specifications never ran are greyed")
 	f.BoolVar(&o.force, "force", false, "write into a folder that isn't empty, replacing the pages' files in it")
 	return cmd
 }
 
-func mutateHTMLRun(o mutateHTMLOptions, stdout, stderr io.Writer) int {
+func mutantsHTMLRun(o mutantsHTMLOptions, args []string, stdout, stderr io.Writer) int {
 	refuse := func(code int, msg string) int {
-		fmt.Fprintln(stderr, "proctor mutate html: "+safe(msg))
+		fmt.Fprintln(stderr, "proctor mutants html: "+safe(msg))
 		return code
 	}
-	if o.from == "" || o.out == "" {
-		return refuse(exitInvalid, "--from and --out are required: --from names the JSON report of proctor mutate, --out the folder for the pages")
+	if len(args) != 1 || o.out == "" {
+		return refuse(exitInvalid, "give the JSON report proctor mutate --report wrote, and --out, the folder for the pages: proctor mutants html REPORT --out DIR")
 	}
-	doc, err := readMutateReport(o.from)
+	from := args[0]
+	doc, err := readMutateReport(from)
 	if err != nil {
 		return refuse(exitInvalid, err.Error())
 	}
@@ -104,7 +104,7 @@ func mutateHTMLRun(o mutateHTMLOptions, stdout, stderr io.Writer) int {
 		return refuse(exitError, "drawing the pages: "+err.Error())
 	}
 	warnings = append(warnings, more...)
-	inputs := []string{o.from}
+	inputs := []string{from}
 	if o.coverage != "" {
 		inputs = append(inputs, o.coverage)
 	}
@@ -131,7 +131,7 @@ func mutateHTMLRun(o mutateHTMLOptions, stdout, stderr io.Writer) int {
 		}
 	}
 	for _, w := range warnings {
-		fmt.Fprintln(stderr, "proctor mutate html: warning: "+safe(w))
+		fmt.Fprintln(stderr, "proctor mutants html: warning: "+safe(w))
 	}
 	fmt.Fprintf(stdout, "Wrote %d files (%d file pages) to %s; open %s\n", len(pages), len(pages)-1, safe(out), safe(filepath.Join(out, "index.html")))
 	return exitOK
@@ -140,21 +140,21 @@ func mutateHTMLRun(o mutateHTMLOptions, stdout, stderr io.Writer) int {
 func readMutateReport(p string) (*mutateDoc, error) {
 	f, err := os.Open(p)
 	if err != nil {
-		return nil, fmt.Errorf("--from: %v", err)
+		return nil, err
 	}
 	defer f.Close()
 	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("--from %s isn't a regular file", p)
+		return nil, fmt.Errorf("%s isn't a regular file", p)
 	}
 	data, err := io.ReadAll(io.LimitReader(f, maxMutateReport+1))
 	if err != nil {
-		return nil, fmt.Errorf("--from: %v", err)
+		return nil, fmt.Errorf("%s: %v", p, err)
 	}
 	if len(data) > maxMutateReport {
-		return nil, fmt.Errorf("--from %s is over %d MiB, too large for a report of proctor mutate", p, maxMutateReport>>20)
+		return nil, fmt.Errorf("%s is over %d MiB, too large for a report of proctor mutate", p, maxMutateReport>>20)
 	}
 	notReport := func(why string) error {
-		return fmt.Errorf("--from %s isn't a report of proctor mutate: %s", p, why)
+		return fmt.Errorf("%s isn't a report of proctor mutate: %s", p, why)
 	}
 	var doc mutateDoc
 	if err := json.Unmarshal(data, &doc); err != nil {
@@ -164,7 +164,7 @@ func readMutateReport(p string) (*mutateDoc, error) {
 		return nil, notReport("it has no \"command\": \"mutate\" with a mutants list and counts (a refused run's report has only its errors)")
 	}
 	if doc.Provenance.Repository == "" {
-		return nil, fmt.Errorf("--from %s has no provenance.repository and no edits for its mutants: it was written by a Proctor older than mutate html; rerun proctor mutate with this build", p)
+		return nil, fmt.Errorf("%s has no provenance.repository and no edits for its mutants: it was written by a Proctor older than the HTML report; rerun proctor mutate with this build", p)
 	}
 	if !filepath.IsAbs(doc.Provenance.Repository) {
 		return nil, notReport("its provenance.repository isn't an absolute path")
@@ -175,7 +175,7 @@ func readMutateReport(p string) (*mutateDoc, error) {
 			return nil, notReport(fmt.Sprintf("mutant %s has the verdict %q, which isn't one proctor mutate gives", m.ID, m.Verdict))
 		}
 		if len(m.Edits) == 0 {
-			return nil, fmt.Errorf("--from %s: mutant %s has no edits: the report was written by a Proctor older than mutate html; rerun proctor mutate with this build", p, m.ID)
+			return nil, fmt.Errorf("%s: mutant %s has no edits: the report was written by a Proctor older than the HTML report; rerun proctor mutate with this build", p, m.ID)
 		}
 		for _, e := range m.Edits {
 			if !mutreport.CleanPath(e.File) {

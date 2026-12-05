@@ -277,7 +277,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-validate
-          args: [--instance, "1", -c, proctor/environments/selfcheck/drivers-lambda-invalid/proctor.yaml]
+          args: [--reuse-instance, "1", -c, proctor/environments/selfcheck/drivers-lambda-invalid/proctor.yaml]
         expect:
           equal: { $.exit_code: 3 }
           matches:
@@ -309,7 +309,7 @@ scenarios:
           equal: { $.exit_code: 0 }
 
   - id: DRV-013
-    name: the mcp driver refuses a bad connect, an undeclared tool or method, a tool call that doesn't expect its outcome, a method it sends itself, a secret outside the arguments that take one, a header path its fact can't hold, an unused policy entry, a bad policy and a bad binding, and its tool calls get EXE-07, EXE-09 and FIX-05
+    name: the mcp driver refuses a bad connect, an undeclared tool or method, a tool call that doesn't expect its outcome, a method it sends itself, a secret outside the arguments that take one, a header path its fact can't hold, an unused policy entry, a bad policy and a bad binding, and its tool calls get EXE-07, EXE-09 and FIX-05; env status --json and env down --json report the instance kept up for the binding check
     steps:
       - id: steps
         do: cli.run
@@ -341,19 +341,37 @@ scenarios:
         do: cli.run
         with:
           command: commands-validate
-          args: [--instance, "1", -c, proctor/environments/selfcheck/drivers-mcp-invalid/proctor.yaml]
+          args: [--reuse-instance, "1", -c, proctor/environments/selfcheck/drivers-mcp-invalid/proctor.yaml]
         expect:
           equal: { $.exit_code: 3 }
           matches:
             $.stdout_text: "(?s)^.*\nINVALID   driver mcp: configure was refused: invalid_request: connection: base_url \"ftp://127\\.0\\.0\\.1:18601/mcp\" must start with http:// or https://[^\n]*; connection: ca_bundle ca\\.pem must be an absolute path \\(MCP-04\\)\n.*RESULT: INVALID \\(exit 3, local, non-authoritative\\)\n$"
+      - id: binding-status
+        do: cli.run
+        with:
+          command: commands-env
+          args: [status, --json, -c, proctor/environments/selfcheck/drivers-mcp-invalid/proctor.yaml]
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.command: env status
+            $.stdout_json.result: passed
+            $.stdout_json.status[0].index: 1
+            $.stdout_json.status[0].this_checkout: true
+          length: { $.stdout_json.status: 1 }
       - id: binding-down
         do: cli.run
         with:
           command: commands-env
-          args: [down, -c, proctor/environments/selfcheck/drivers-mcp-invalid/proctor.yaml]
+          args: [down, --json, -c, proctor/environments/selfcheck/drivers-mcp-invalid/proctor.yaml]
         expect:
-          equal: { $.exit_code: 0 }
-          contains: { $.stdout_text: "down ok" }
+          equal:
+            $.exit_code: 0
+            $.stdout_json.command: env down
+            $.stdout_json.result: passed
+            $.stdout_json.instances.runs[0].index: 1
+            $.stdout_json.instances.runs[0].down.exit_code: 0
+          length: { $.stdout_json.instances.runs: 1 }
       - id: policy
         do: cli.run
         with:

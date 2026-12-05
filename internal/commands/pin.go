@@ -79,11 +79,7 @@ func newDriversCmd(stdout, stderr io.Writer) *cobra.Command {
 		Use:   "drivers",
 		Short: "Work with the repository drivers in proctor.yaml",
 		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cmd.SetOut(stderr)
-			_ = cmd.Help()
-			return exitCode(exitInvalid)
-		},
+		RunE:  parentHelp(stderr),
 	}
 	cmd.AddCommand(newDriversPinCmd(stdout, stderr), newDriversCleanCmd(stdout, stderr))
 	return cmd

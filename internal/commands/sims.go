@@ -14,11 +14,8 @@ func newSimsCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "sims",
 		Short: "Get this release's simulators and proctor-spy for containers",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cmd.SetOut(stderr)
-			_ = cmd.Help()
-			return exitCode(exitInvalid)
-		},
+		Args:  cobra.NoArgs,
+		RunE:  parentHelp(stderr),
 	}
 	var platform string
 	download := &cobra.Command{

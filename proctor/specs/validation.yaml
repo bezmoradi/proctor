@@ -718,7 +718,7 @@ scenarios:
             $.stdout_json.report.findings: 5
 
   - id: VAL-022
-    name: validate --instance starts the cli driver with the binding the kept-up instance's up wrote, so it refuses a command's env without a binding value and a step argument naming a repository file, unless file_args leaves it out
+    name: validate --reuse-instance starts the cli driver with the binding the kept-up instance's up wrote, so it refuses a command's env without a binding value and a step argument naming a repository file, unless file_args leaves it out
     steps:
       - id: missing-up
         do: cli.run
@@ -733,7 +733,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-validate
-          args: [--json, --instance, "1", -c, proctor/environments/selfcheck/validation-cli-binding/proctor.yaml]
+          args: [--json, --reuse-instance, "1", -c, proctor/environments/selfcheck/validation-cli-binding/proctor.yaml]
         expect:
           equal:
             $.exit_code: 3
@@ -759,7 +759,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-validate
-          args: [--json, --instance, "1", -c, proctor/environments/selfcheck/validation-cli-binding/proctor.yaml]
+          args: [--json, --reuse-instance, "1", -c, proctor/environments/selfcheck/validation-cli-binding/proctor.yaml]
         expect:
           equal:
             $.exit_code: 3

@@ -43,8 +43,8 @@ You need Git, Go, Docker with Compose v2 and curl. Run every command from the ro
 
    ```sh
    proctor env up -c examples/environment/proctor/proctor.yaml
-   proctor validate -c examples/environment/proctor/proctor.yaml --instance 1
-   proctor run -c examples/environment/proctor/proctor.yaml --instance 1
+   proctor validate -c examples/environment/proctor/proctor.yaml --reuse-instance 1
+   proctor run -c examples/environment/proctor/proctor.yaml --reuse-instance 1
    proctor env down -c examples/environment/proctor/proctor.yaml
    ```
 

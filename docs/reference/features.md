@@ -63,7 +63,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `cli.file_args` | A cli command's `file_args`, the positions of the arguments CLI-04 checks as repository files | Yes: a command's `file_args` |
 | `cli.fixed_env` | A cli command's `fixed_env`, variables whose values the policy gives, `PATH`, `HOME` and `TMPDIR` included (CLI-01) | Yes: a command's `fixed_env` |
 | `cli.grace` | A cli command's `grace`: its process group gets SIGTERM that long before its deadline (2s by default, never more than half the deadline) and SIGKILL at it, and the fact's `killed` | Partly: a command's `grace`, and a claim or save on a cli step's `$.killed`; not the default grace |
-| `cli.literal_args_checked` | With the repository known, at `validate --instance` and `run`, a cli step argument without `${...}` that names a file a pull request can change is refused before anything is sent (CLI-04) | No |
+| `cli.literal_args_checked` | With the repository known, at `validate --reuse-instance` and `run`, a cli step argument without `${...}` that names a file a pull request can change is refused before anything is sent (CLI-04) | No |
 | `cli.max_commands_200` | A cli policy may declare up to 200 commands, not 100 ([CLI checks](drivers/programs.md#cli-checks)) | No |
 | `cli.network_none` | A cli command's `network: none`: it runs without network, enforced by the operating system and checked with a probe, or the run is refused (CLI-06), and the proof `network_none` | Yes: a command's `network` |
 | `cli.observe_files_proof` | The cli driver's proof is `observe_files`, which says it covers the program and argument files, not what a program reads or runs beyond them | No |
@@ -164,6 +164,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `dynamodb.sets` | DynamoDB sets written and read as `{ $ss: [...] }`, `{ $ns: [...] }` and `{ $bs: [...] }` instead of lists (DDB-05) | Partly: a dynamodb step's `with`, expectation or save that names `$ss`, `$ns` or `$bs`; not a claim that relies on a set reading as an object without naming its key |
 | `dynamodb.update` | `dynamodb.update`, a destructive act that writes and removes attributes of one existing item, with an optional `condition` (DDB-04) | Yes: `dynamodb.update` |
 | `env.commands` | `proctor env up`, `env down` and `env status`: an instance of the environment that stays up between runs ([Keep an environment up](../guides/parallel-instances.md#keep-an-environment-up)) | No: a command |
+| `env.json` | `proctor env up`, `env down` and `env status` take `--json` ([Reports](reports.md#the-env-report)) | No: a flag |
 | `env08.environment_required` | A local `run` refuses a configuration without `environment`, and `--binding` and `--env-file`, which are only for `--authoritative` (ENV-08) | No |
 | `environment` | `environment`: `proctor run` starts and stops the environment with your scripts (ENV-01) | Yes: `environment` |
 | `environment.checkout` | `PROCTOR_CHECKOUT`, the checkout under test, for `prepare`, `up` and `down`, which in a `--base-environment` run don't run in it | Partly: an `environment` script, or a `.sh` file under `proctor/` one names, whose text names `PROCTOR_CHECKOUT` ([Requirements](../guides/install.md#requirements)) |
@@ -292,6 +293,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `mutants.build_check_exit2` | `proctor mutants generate --build-check` exits 2 when the unchanged copy doesn't build | No |
 | `mutants.generate` | The `proctor mutants generate` command | No: a command |
 | `mutants.grouped_findings` | A MUT-01 finding several mutants share is one line with their count and ids | No: a message |
+| `mutants.html` | The `proctor mutants html REPORT --out DIR` command, which draws a report of `proctor mutate` as HTML pages ([The HTML report](../guides/mutation-testing.md#the-html-report)) | No: a command |
 | `mutants.id_form` | A mutant's id takes the form a scenario's id does, lower-case letters, `.` and `_` included (MUT-01) | Yes: a mutant id other than capital letters and digits, a hyphen and a number |
 | `mutants.validate_edits` | `validate` applies every mutant's edits (MUT-01) | No |
 | `mutate` | Mutation testing, `mutation` in `proctor.yaml` and `proctor mutate` | Yes: `mutation` |
@@ -300,7 +302,6 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `mutate.environment` | `proctor mutate` runs `environment`'s `prepare` once and its `up` and `down` from each copy, and reads `environment.binding` | Yes: `mutation` |
 | `mutate.failures` | `proctor mutate`'s report and terminal give the first failing step and check of each scenario that failed (`failures`) | No: a report field |
 | `mutate.first_error` | `proctor mutate` names, for a copy whose verdict is `error`, its first ERROR step, or the first scenario that didn't run, with its message, in the terminal and as `first_error` in the report | No: a report field |
-| `mutate.html` | The `proctor mutate html` command | No: a command |
 | `mutate.instance_dir` | `proctor mutate` gives each copy a fresh instance folder | No |
 | `mutate.instance_slot` | `proctor mutate` takes one instance number, as `run` does, and passes `PROCTOR_INSTANCE` to its scripts | No |
 | `mutate.killed_by_only` | `proctor mutate --killed-by-only` runs each mutant with `killed_by` against only those scenarios | No: a flag |
@@ -365,6 +366,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `report.assertion_secrets` | An assertion that didn't pass names, in `secrets`, what its `expected` or `actual` holds that Proctor shows as `[redacted]` | No |
 | `report.claim_differences` | A failed `any` names its closest element and the claim keys it differs at, and says in `differences` where its values differ | No |
 | `report.cleanup_not_needed` | A scenario whose cleanup steps were each NOT_RUN `cleanup_not_needed` reports its cleanup as `NOT_NEEDED`, not `PASS` | No |
+| `report.file_argument` | `proctor report show`, `report verdict` and `mutants html` take the report they read as their last argument ([Commands](cli.md#commands)) | No: a command's arguments |
 | `report.first_failure` | A scenario's `first_failure` in the report | No |
 | `report.handle_close_failed` | A handle whose close failed turns a passing scenario into ERROR, reason `handle_close_failed` ([Handles](driver-protocol.md#handles)) | No |
 | `report.handle_close_gone` | A handle that couldn't be closed because its driver had stopped (`gone`) turns a passing scenario into ERROR `handle_close_failed`, as a `failed` close does, and the message names each such handle ([Handles](driver-protocol.md#handles)) | No |
@@ -394,7 +396,6 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `run.github_event` | `proctor run --authoritative --github-event`: the pull request head or base from the GitHub Actions job's event, with its name checked against the OIDC token's `event_name` ([The GitHub event](../guides/ci-github.md#the-github-event)) | No: a flag |
 | `run.id_placed_instance` | On more than one instance, a placed scenario's `${run.id}` holds the instance's number, so it differs on each | No: the form of a value Proctor makes |
 | `run.id_placed_letters` | A placed scenario's `${run.id}` adds `i` and the instance's number, so the run id keeps to lower-case letters, digits and `-` on any number of instances | No: the form of a value Proctor makes |
-| `run.instance` | `proctor run --instance N` runs against an instance that `proctor env up` left up | No: a flag |
 | `run.instances` | Parallel instances: `environment.instances`, `parallel_safe` and `proctor run --instances` | Yes: `instances`, `parallel_safe` |
 | `run.instances_driver_list` | On several instances, the terminal lists drivers the same on every instance once, marked `(all instances)`, before each instance's own drivers ([Parallel instances](../guides/parallel-instances.md#run)) | No |
 | `run.json_refusals` | A `run` refused before it reads the configuration reports on stdout with `--json` | No |
@@ -407,6 +408,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `run.rehearse` | `proctor run --authoritative --rehearse`: every authoritative check but the GitHub-only ones, reported as `mode: rehearsal` | No: a flag |
 | `run.report_path_checked` | `proctor run` checks the `--report` path before anything starts | No |
 | `run.rerun_failed` | `proctor run --rerun-failed` | No: a flag |
+| `run.reuse_instance` | `proctor run --reuse-instance N` runs against an instance that `proctor env up` left up | No: a flag |
 | `run.script_log_tail` | A failed `prepare`, `up` or `down` shows its log's last lines, scrubbed, in the terminal and as `log_tail` in the report; a failed `prepare` is reported once, not per instance | No |
 | `run.stop_leftovers` | After `down`, Proctor stops what is still in the scripts' process group (`left_running`) | No |
 | `run.timings` | `proctor run --timings`, and instances balanced by scenario durations | No: a flag |
@@ -482,9 +484,9 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `totp.used_until_per_secret` | The totp binding's `used_until` maps a name to a Unix time and holds back only the codes of the shared secret that `<name>_env` gives, not those of a secret a step saved during the run, such as an enrolment's `otpauth://` URI ([totp](drivers/totp.md)) | No: a binding key |
 | `transcripts` | Approved transcripts, `transcript: true` and `transcripts` in `proctor.yaml` | Yes: `transcript: true`, `transcripts` |
 | `update_check.cache` | The update check asks GitHub at most once a day, keeping its answer in `proctor/update-check.json` in the user's cache folder ([Update](../guides/install.md#update)) | No |
-| `validate.instance` | `proctor validate --instance N`, which starts the drivers with the binding, `PROCTOR_ENV_FILE` and `${instance.*}` values of instance N that `proctor env up` left up, without contacting the application | No: a flag |
 | `validate.integrity` | `validate`, a local `run` and `mutate` run on the working tree, as it is on disk, the static checks on protected inputs: symbolic links, submodules, nested repositories and Git LFS where protected inputs live (INT-13), more than one CODEOWNERS file (INT-11) and diff-hiding Git attributes (INT-14); `validate --commit` runs them on the commit and gives its ID as `report.commit` | No |
 | `validate.no_git` | `proctor validate` outside a Git repository | No |
+| `validate.reuse_instance` | `proctor validate --reuse-instance N`, which starts the drivers with the binding, `PROCTOR_ENV_FILE` and `${instance.*}` values of instance N that `proctor env up` left up, without contacting the application | No: a flag |
 | `version.protocol` | `proctor version --json` gives `protocol`, the driver protocol version this build speaks ([Protocol versions](driver-protocol.md#versions)) | No |
 | `waive.reason_length` | Validation refuses a waiver whose reason is shorter than 10 characters, under the waived rule ([Validation](specifications.md#validation)) | No |
 | `waive.rows` | A table waiver that names its rows | Yes: `rows` |

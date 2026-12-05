@@ -66,9 +66,9 @@ The binding says where the application runs and names the environment variables 
 `proctor run` alone runs `environment`'s `prepare`, `up` and `down` scripts, each as a program, so start each with `#!/bin/sh`, `chmod +x` it and commit the mode (ENV-01) ([Parallel instances](../../../docs/guides/parallel-instances.md#start-the-environment-from-proctor)). While you build them, keep an instance up, so a failing scenario leaves the environment there to inspect ([Keep an environment up](../../../docs/guides/parallel-instances.md#keep-an-environment-up)):
 
 ```sh
-proctor env up                 # prepare and up, as proctor run runs them; prints the instance's number
-proctor validate --instance 1  # after each edit: validate with instance 1's binding and values
-proctor run --instance 1       # run again, as often as needed
+proctor env up                       # prepare and up, as proctor run runs them; prints the instance's number
+proctor validate --reuse-instance 1  # after each edit: validate with instance 1's binding and values
+proctor run --reuse-instance 1       # run again, as often as needed
 proctor env down
 ```
 
@@ -107,11 +107,11 @@ Every cli command declares its `kind`: `observe` for a check that only reads, `a
 
 ## Running and reading results
 
-- `proctor validate` checks everything without contacting the application, including the static checks on protected inputs (symbolic links, submodules, Git LFS, CODEOWNERS, Git attributes), which `--commit REV` runs on a commit; run it after every edit. With `--instance N` for an instance `proctor env up` left up, it also checks that instance's binding and what depends on the machine, but it logs in nowhere: only `run` shows that a database user proves read-only or that a password is right.
-- `proctor run` starts the environment with its scripts, runs against it and stops it; `proctor run --instance N` runs against an instance `proctor env up` keeps up. `--binding` is only for `--authoritative` (ENV-08). `--only ID` and `--rerun-failed REPORT` run a selection, `--report FILE` keeps the JSON report ([Commands](../../../docs/reference/cli.md)).
+- `proctor validate` checks everything without contacting the application, including the static checks on protected inputs (symbolic links, submodules, Git LFS, CODEOWNERS, Git attributes), which `--commit REV` runs on a commit; run it after every edit. With `--reuse-instance N` for an instance `proctor env up` left up, it also checks that instance's binding and what depends on the machine, but it logs in nowhere: only `run` shows that a database user proves read-only or that a password is right.
+- `proctor run` starts the environment with its scripts, runs against it and stops it; `proctor run --reuse-instance N` runs against an instance `proctor env up` keeps up. `--binding` is only for `--authoritative` (ENV-08). `--only ID` and `--rerun-failed REPORT` run a selection, `--report FILE` keeps the JSON report ([Commands](../../../docs/reference/cli.md)).
 - The `RESULT:` line ends with the exit code: 0 passed, 1 a scenario failed, 2 an infrastructure error, 3 invalid input, 4 an integrity violation. FAIL means the application didn't do what the specification says; ERROR means the check couldn't be completed; NOT_RUN means nothing was sent, with a reason ([Reports and exit codes](../../../docs/reference/reports.md)).
 - `proctor run --brief` prints only what you need to act on: one line per scenario that didn't pass, with its first failing or erroring step and assertion, expected and actual, then the `RESULT` line ([Brief run output](../../../docs/reference/cli.md#brief-run-output)). Prefer it to the full output; add `--report FILE` to keep the whole report.
-- `proctor report show ID --report FILE` shows one scenario's steps from a saved report with expected and actual values. When an environment script fails, the terminal shows its log's path and last lines.
+- `proctor report show ID FILE` shows one scenario's steps from a saved report with expected and actual values. When an environment script fails, the terminal shows its log's path and last lines.
 - When a run fails, follow [Reading a failed run](../../../docs/guides/failures.md): the exit code first, then each scenario's first failing step, not later ones; decide whether the application, the environment or the agreed specification is wrong, and change `proctor/` only for the last; run it again once with `--rerun-failed`, never until it passes. A line under `RESULT` that lists passes that needed help is information, not a failure.
 - `proctor mutate` checks that the specifications catch declared defects; a surviving mutant is a behavior nothing checks ([Mutation testing](../../../docs/guides/mutation-testing.md)). Asked to draft mutants, read the application's code but not `proctor/`, write them to a file outside the repository, each planting one defect a user would notice that still builds, and leave adding them to the mutants file to a person ([Drafting mutants with an agent](../../../docs/guides/mutation-testing.md#drafting-mutants-with-an-agent)).
 - `proctor diff --base REV --head REV`, or `--working-tree`, lists every protected change, weakenings first ([`proctor diff`](../../../docs/reference/diff.md)).

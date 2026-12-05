@@ -198,8 +198,8 @@ The event file is a file on the job's host that any process of the runner's user
 The required check's job runs one command, so every pipeline checks the report the same way:
 
 ```sh
-proctor report verdict --github --needs "$NEEDS" --proctor-version "$PROCTOR_VERSION" \
-  --report "$RUNNER_TEMP/report/report-$GITHUB_RUN_ATTEMPT.json"
+proctor report verdict "$RUNNER_TEMP/report/report-$GITHUB_RUN_ATTEMPT.json" \
+  --github --needs "$NEEDS" --proctor-version "$PROCTOR_VERSION"
 ```
 
 with `NEEDS: ${{ toJSON(needs) }}` in the step's `env`. It accepts the report (exit 0) only when all of these hold, and otherwise prints every one that doesn't (exit 1), as `::error::` lines when `GITHUB_ACTIONS` is `true`:

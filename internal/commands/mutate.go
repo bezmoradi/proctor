@@ -67,7 +67,6 @@ func newMutateCmd(stdout, stderr io.Writer) *cobra.Command {
 	f.BoolVar(&o.scenarioProgress, "scenario-progress", false, "also write a line to stderr as each scenario of each copy finishes")
 	f.BoolVar(&o.authoritative, "authoritative", false, "refused: proctor mutate runs in local mode only")
 	_ = f.MarkHidden("authoritative")
-	cmd.AddCommand(newMutateHTMLCmd(stdout, stderr))
 	return cmd
 }
 

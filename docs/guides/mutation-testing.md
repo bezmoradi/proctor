@@ -75,11 +75,11 @@ The verdicts mean the same: a mutant is killed only when a scenario its `killed_
 
 ## The HTML report
 
-`proctor mutate html` draws a report `proctor mutate --report` wrote as pages to open in a browser, so a long run can be looked at again without running it again:
+`proctor mutants html` draws a report `proctor mutate --report` wrote as pages to open in a browser, so a long run can be looked at again without running it again:
 
 ```sh
 proctor mutate --report /tmp/mutate.json
-proctor mutate html --from /tmp/mutate.json --out /tmp/mutate-html --coverage /tmp/cover.txt
+proctor mutants html /tmp/mutate.json --out /tmp/mutate-html --coverage /tmp/cover.txt
 open /tmp/mutate-html/index.html
 ```
 
@@ -88,7 +88,7 @@ open /tmp/mutate-html/index.html
 - The pages are read from the repository the report names, as it is now. A mutant whose edit applied in the run but whose `find` is no longer in its file, or no longer at its `line`, refuses the pages (exit 2), naming the mutant, rather than drawing the wrong lines; a file that changed elsewhere gets a warning and a note on its page.
 - Each page is plain HTML that stands alone, with the stylesheet inline in one `<style>` element: no script, no other file, nothing loaded from the network, so it renders the same opened from disk. Its Content-Security-Policy is `default-src 'none'; style-src 'sha256-…'; img-src 'none'`, the hash computed from the same embedded stylesheet bytes the page holds, so only that `<style>` element applies and no `style=` attribute is used. All text, source code, titles, scenario ids and file names included, is escaped by `html/template`, and file pages are named `file-0001.html` and so on, never after their paths.
 - `--out` must be outside the repository (exit 3: the pages hold its source code), not a symbolic link, and new or empty unless `--force`, which replaces the pages' files in it and leaves its other files. Each file is written with mode 0600 and the folder, when Proctor creates it, with 0700.
-- The report must come from a Proctor with this command (feature `mutate.html`): older reports have no `provenance.repository` and no `edits` per mutant, and are refused (exit 3).
+- The report must come from a Proctor that draws it (feature `mutants.html`): older reports have no `provenance.repository` and no `edits` per mutant, and are refused (exit 3).
 
 ## Drafting mutants with an agent
 
