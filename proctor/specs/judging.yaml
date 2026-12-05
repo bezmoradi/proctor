@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: JDG-001
     name: every matcher fails on a value it doesn't accept, with its own message

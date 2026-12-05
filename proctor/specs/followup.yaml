@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: FUP-001
     name: a local run, in its terminal output and with --json, and mutate refuse an unlisted specification (INT-05) before anything starts, as validate does

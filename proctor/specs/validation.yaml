@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: VAL-001
     name: run refuses a suite whose only finding is an act nothing checks, and runs none of it, before it starts an instance
@@ -373,7 +372,7 @@ scenarios:
             $.stdout_json.report.findings: 1
 
   - id: VAL-011
-    name: strict YAML refuses an unknown key, an anchor, a merge key, a second document, a repeated key and a version key
+    name: strict YAML refuses an unknown key, an anchor, a merge key, a second document, a repeated key and a version key, which no file has
     steps:
       - id: validate
         do: cli.run
@@ -388,22 +387,16 @@ scenarios:
             $.stdout_json.report.findings[3].rule: "INT-15"
             $.stdout_json.report.findings[4].rule: "INT-15"
             $.stdout_json.report.findings[5].rule: "INT-15"
-            $.stdout_json.report.findings[6].rule: "INT-15"
-            $.stdout_json.report.findings[7].rule: "INT-15"
-            $.stdout_json.report.findings[0].path: "proctor/environments/selfcheck/validation-yaml/proctor.yaml"
-            $.stdout_json.report.findings[1].path: "proctor/environments/selfcheck/validation-yaml/manifest.yaml"
-            $.stdout_json.report.findings[7].path: "proctor/environments/selfcheck/validation-yaml/specs/old.yaml"
+            $.stdout_json.report.findings[5].path: "proctor/environments/selfcheck/validation-yaml/specs/old.yaml"
           contains:
-            $.stdout_json.report.findings[0].message: "unknown key \"version\"; delete the line"
-            $.stdout_json.report.findings[1].message: "unknown key \"version\"; delete the line"
-            $.stdout_json.report.findings[2].message: "line 10: unknown key \"absnet\" in expect"
-            $.stdout_json.report.findings[3].message: "line 8: anchor &same is not allowed"
-            $.stdout_json.report.findings[4].message: "line 9: merge key << is not allowed"
-            $.stdout_json.report.findings[5].message: "line 9: more than one YAML document"
-            $.stdout_json.report.findings[6].message: "line 10: duplicate key \"equal\" (first at line 9)"
-            $.stdout_json.report.findings[7].message: "unknown key \"version\"; delete the line"
+            $.stdout_json.report.findings[0].message: "line 10: unknown key \"absnet\" in expect"
+            $.stdout_json.report.findings[1].message: "line 8: anchor &same is not allowed"
+            $.stdout_json.report.findings[2].message: "line 9: merge key << is not allowed"
+            $.stdout_json.report.findings[3].message: "line 9: more than one YAML document"
+            $.stdout_json.report.findings[4].message: "line 10: duplicate key \"equal\" (first at line 9)"
+            $.stdout_json.report.findings[5].message: "line 1: unknown key \"version\" in the top level (allowed: scenarios, tables)"
           length:
-            $.stdout_json.report.findings: 8
+            $.stdout_json.report.findings: 6
 
   - id: VAL-012
     name: requires refuses another release series, a requires.proctor that isn't a series, a feature listed twice and an empty requires, and stops loading there

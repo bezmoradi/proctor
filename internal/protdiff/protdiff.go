@@ -568,7 +568,7 @@ func readConfig(repo Source, tree map[string]gitrepo.Entry, configPath string) (
 		return nil, true, err
 	}
 	var cfg model.Config
-	if strictyaml.Decode(data, &cfg) != nil || !model.Unversioned(cfg.Version) {
+	if strictyaml.Decode(data, &cfg) != nil {
 		return nil, true, nil
 	}
 	return &cfg, true, nil

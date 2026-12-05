@@ -1,4 +1,3 @@
-version: 1
 specifications:
   - { id: unknown, path: specs/unknown.yaml }
   - { id: anchor, path: specs/anchor.yaml }
