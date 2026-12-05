@@ -144,7 +144,7 @@ scenarios:
             $.stdout_json.report.findings: 16
 
   - id: VAL-006
-    name: validation refuses an act without an expectation, matches patterns that pass for any text, with a reference too, or don't compile, a bad excludes, a path named in two spellings, a path the fact can't hold, contradicting matchers, sampling an act, bad windows and bad timeouts
+    name: validation refuses an act without an expectation, matches patterns that pass for any text, with a reference too, or don't compile, a bad excludes, a path named in two spellings, a path the fact can't hold, contradicting matchers, a count that should be none or length, sampling an act, bad windows and bad timeouts
     steps:
       - id: validate
         do: cli.run
@@ -162,17 +162,19 @@ scenarios:
             $.stdout_json.report.findings[6].rule: "EXE-03"
             $.stdout_json.report.findings[7].rule: "EXE-03"
             $.stdout_json.report.findings[8].rule: "EXE-03"
-            $.stdout_json.report.findings[9].rule: "TIME-07"
-            $.stdout_json.report.findings[10].rule: "TIME-07"
+            $.stdout_json.report.findings[9].rule: "EXE-03"
+            $.stdout_json.report.findings[10].rule: "EXE-03"
             $.stdout_json.report.findings[11].rule: "TIME-07"
-            $.stdout_json.report.findings[12].rule: "TIME-11"
-            $.stdout_json.report.findings[13].rule: "TIME-13"
-            $.stdout_json.report.findings[14].rule: "TIME-13"
-            $.stdout_json.report.findings[15].rule: "CLI-05"
-            $.stdout_json.report.findings[16].rule: "EXE-03"
-            $.stdout_json.report.findings[17].rule: "EXE-11"
-            $.stdout_json.report.findings[18].rule: "EXE-11"
-            $.stdout_json.report.findings[19].rule: "TIME-11"
+            $.stdout_json.report.findings[12].rule: "TIME-07"
+            $.stdout_json.report.findings[13].rule: "TIME-07"
+            $.stdout_json.report.findings[14].rule: "TIME-11"
+            $.stdout_json.report.findings[15].rule: "TIME-13"
+            $.stdout_json.report.findings[16].rule: "TIME-13"
+            $.stdout_json.report.findings[17].rule: "CLI-05"
+            $.stdout_json.report.findings[18].rule: "EXE-03"
+            $.stdout_json.report.findings[19].rule: "EXE-11"
+            $.stdout_json.report.findings[20].rule: "EXE-11"
+            $.stdout_json.report.findings[21].rule: "TIME-11"
           contains:
             $.stdout_json.report.findings[0].message: "scenario E-003 steps[0] (twice): equal names the path $.stdout_text twice, as $.stdout_text and as $['stdout_text']"
             $.stdout_json.report.findings[1].message: "scenario E-002 steps[0] (anything): matches $.stdout_text: pattern \".*\" matches empty text, so it would pass an empty value"
@@ -182,20 +184,22 @@ scenarios:
             $.stdout_json.report.findings[6].message: "scenario E-005 steps[0] (present): present of $.stdout_json.items repeats what equal already requires, since equal fails when the path is missing; drop $.stdout_json.items from present"
             $.stdout_json.report.findings[7].message: "scenario E-005 steps[1] (absent): $.stdout_json.items is both absent and in equal"
             $.stdout_json.report.findings[8].message: "scenario E-005 steps[2] (none): none of $.stdout_json.items forbids every element that any of $.stdout_json.items requires"
-            $.stdout_json.report.findings[9].message: "scenario E-006 steps[1] (window): eventually.within is required"
-            $.stdout_json.report.findings[10].message: "scenario E-006 steps[2] (half): eventually.every is 900ms, more than half of eventually.within (1s)"
-            $.stdout_json.report.findings[11].message: "scenario E-006 steps[3] (fast): consistently.every is 10ms, shorter than time_limits.min_interval (100ms)"
-            $.stdout_json.report.findings[12].message: "scenario E-006 steps[4] (saves): save can't be used with never"
-            $.stdout_json.report.findings[13].message: "scenario E-006 steps[5] (long): timeout is 5m0s, longer than time_limits.max_call (1m0s, the default when proctor.yaml doesn't set it)"
-            $.stdout_json.report.findings[14].message: "scenario E-006 steps[6] (unitless): timeout: \"5\" is not a duration with a unit"
-            $.stdout_json.report.findings[16].message: "scenario E-001 steps[0] (touch): this step acts, so it must state at least one expectation"
-            $.stdout_json.report.findings[17].message: "scenario E-004 steps[0] (misspelt): expect.absent: $.stdout_jsn: the fact of cli.run can't hold this path ($ has no field stdout_jsn;"
-            $.stdout_json.report.findings[18].message: "scenario E-004 steps[1] (kind): expect.length: $.stdout_text: length needs a list, but the fact of cli.run holds string there"
-            $.stdout_json.report.findings[19].message: "scenario E-006 steps[0] (touch): eventually, consistently and never are only for steps that observe; this step acts"
+            $.stdout_json.report.findings[9].message: "scenario E-005 steps[3] (count-none): count of $.stdout_json.items has is: 0, so it says no element matches where; use none instead: none: { $.stdout_json.items: {\"id\":2} }"
+            $.stdout_json.report.findings[10].message: "scenario E-005 steps[4] (count-all): count of $.stdout_json.items has an empty where, so it counts every element; use length instead: length: { $.stdout_json.items: <n> }"
+            $.stdout_json.report.findings[11].message: "scenario E-006 steps[1] (window): eventually.within is required"
+            $.stdout_json.report.findings[12].message: "scenario E-006 steps[2] (half): eventually.every is 900ms, more than half of eventually.within (1s)"
+            $.stdout_json.report.findings[13].message: "scenario E-006 steps[3] (fast): consistently.every is 10ms, shorter than time_limits.min_interval (100ms)"
+            $.stdout_json.report.findings[14].message: "scenario E-006 steps[4] (saves): save can't be used with never"
+            $.stdout_json.report.findings[15].message: "scenario E-006 steps[5] (long): timeout is 5m0s, longer than time_limits.max_call (1m0s, the default when proctor.yaml doesn't set it)"
+            $.stdout_json.report.findings[16].message: "scenario E-006 steps[6] (unitless): timeout: \"5\" is not a duration with a unit"
+            $.stdout_json.report.findings[18].message: "scenario E-001 steps[0] (touch): this step acts, so it must state at least one expectation"
+            $.stdout_json.report.findings[19].message: "scenario E-004 steps[0] (misspelt): expect.absent: $.stdout_jsn: the fact of cli.run can't hold this path ($ has no field stdout_jsn;"
+            $.stdout_json.report.findings[20].message: "scenario E-004 steps[1] (kind): expect.length: $.stdout_text: length needs a list, but the fact of cli.run holds string there"
+            $.stdout_json.report.findings[21].message: "scenario E-006 steps[0] (touch): eventually, consistently and never are only for steps that observe; this step acts"
           matches:
             $.stdout_json.report.findings[2].message: ".*scenario E-002 steps\\[1\\] \\(reference\\): matches \\$\\.stdout_text: pattern \"\\$\\{run\\.id\\}\\?\" matches empty text.*"
           length:
-            $.stdout_json.report.findings: 20
+            $.stdout_json.report.findings: 22
 
   - id: VAL-007
     name: validation refuses an observe in cleanup that doesn't wait, an empty cleanup, save, an EXE-07 waiver and a bad unless_passed in cleanup, a bad retry and a bad expect_one_of

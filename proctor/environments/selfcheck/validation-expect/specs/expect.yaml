@@ -69,6 +69,14 @@ scenarios:
           equal: { $.exit_code: 0 }
           any: { $.stdout_json.items: { id: 1 } }
           none: { $.stdout_json.items: { id: 1 } }
+      - id: count-none
+        do: cli.run
+        with: { command: json }
+        expect: { equal: { $.exit_code: 0 }, count: { $.stdout_json.items: { where: { id: 2 }, is: 0 } } }
+      - id: count-all
+        do: cli.run
+        with: { command: json }
+        expect: { equal: { $.exit_code: 0 }, count: { $.stdout_json.items: { where: {}, is: 1 } } }
 
   - id: E-006
     name: samples an act, and samples with bad windows and timeouts

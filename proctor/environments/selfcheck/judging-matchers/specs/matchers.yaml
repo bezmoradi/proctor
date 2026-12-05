@@ -88,6 +88,11 @@ scenarios:
   - id: M-003
     name: a claim that can't fail fails instead of passing
     steps:
+      - id: zero
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.z: 0 } }
+        save: { zero: $.stdout_json.z }
       - id: none-vacuous
         do: cli.run
         with: { command: fixed }
@@ -95,7 +100,7 @@ scenarios:
       - id: count-vacuous
         do: cli.run
         with: { command: fixed }
-        expect: { equal: { $.exit_code: 0 }, count: { $.stdout_json.items: { where: { b: 2 }, is: 0 } } }
+        expect: { equal: { $.exit_code: 0 }, count: { $.stdout_json.items: { where: { b: 2 }, is: "${zero}" } } }
       - id: excludes-empty
         do: cli.run
         with: { command: fixed }

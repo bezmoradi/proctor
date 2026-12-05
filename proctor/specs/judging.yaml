@@ -93,7 +93,7 @@ scenarios:
           length: { "$.stdout_json.scenarios[1].steps[0].assertions": 16 }
 
   - id: JDG-003
-    name: a none or count claim whose key is in no element and excludes on an empty list fail instead of passing
+    name: a none claim, or a count whose is reference holds 0, whose key is in no element and excludes on an empty list fail instead of passing
     steps:
       - id: run
         do: cli.run
@@ -104,16 +104,17 @@ scenarios:
             $.exit_code: 1
             $.stdout_json.scenarios[2].id: M-003
             $.stdout_json.scenarios[2].result: FAIL
-            $.stdout_json.scenarios[2].steps[0].result: FAIL
-            $.stdout_json.scenarios[2].steps[0].assertions[1].kind: none
-            $.stdout_json.scenarios[2].steps[0].assertions[1].message: "claim key b is in no element of $.stdout_json.items; the claim can't fail (EXE-11): check the key against an element, or add a claim that some element has it (any, or count with is above 0)"
+            $.stdout_json.scenarios[2].steps[0].result: PASS
             $.stdout_json.scenarios[2].steps[1].result: FAIL
-            $.stdout_json.scenarios[2].steps[1].assertions[1].kind: count
+            $.stdout_json.scenarios[2].steps[1].assertions[1].kind: none
             $.stdout_json.scenarios[2].steps[1].assertions[1].message: "claim key b is in no element of $.stdout_json.items; the claim can't fail (EXE-11): check the key against an element, or add a claim that some element has it (any, or count with is above 0)"
             $.stdout_json.scenarios[2].steps[2].result: FAIL
-            $.stdout_json.scenarios[2].steps[2].assertions[1].kind: excludes
-            $.stdout_json.scenarios[2].steps[2].assertions[1].message: "$.stdout_json.l is an empty list, so excludes can't be judged: no element could hold the text. Assert that the list has elements too, or that it is empty with length"
-          length: { "$.stdout_json.scenarios[2].steps": 3 }
+            $.stdout_json.scenarios[2].steps[2].assertions[1].kind: count
+            $.stdout_json.scenarios[2].steps[2].assertions[1].message: "claim key b is in no element of $.stdout_json.items; the claim can't fail (EXE-11): check the key against an element, or add a claim that some element has it (any, or count with is above 0)"
+            $.stdout_json.scenarios[2].steps[3].result: FAIL
+            $.stdout_json.scenarios[2].steps[3].assertions[1].kind: excludes
+            $.stdout_json.scenarios[2].steps[3].assertions[1].message: "$.stdout_json.l is an empty list, so excludes can't be judged: no element could hold the text. Assert that the list has elements too, or that it is empty with length"
+          length: { "$.stdout_json.scenarios[2].steps": 4 }
 
   - id: JDG-004
     name: a claim on text the driver cut fails, though the start it kept doesn't hold the excluded text

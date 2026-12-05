@@ -11,7 +11,7 @@ drivers:
       commands:
         fixed:
           program: sh
-          args: [-c, "printf '%s' '{\"n\":3,\"s\":\"hello\",\"o\":{\"a\":1,\"b\":2},\"items\":[{\"a\":1},{\"a\":2}],\"tags\":[\"x\",\"y\"],\"l\":[]}'"]
+          args: [-c, "printf '%s' '{\"n\":3,\"s\":\"hello\",\"o\":{\"a\":1,\"b\":2},\"items\":[{\"a\":1},{\"a\":2}],\"tags\":[\"x\",\"y\"],\"l\":[],\"z\":0}'"]
           kind: observe
           targets: [checks]
 environment:

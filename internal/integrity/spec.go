@@ -915,8 +915,13 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 				r.add(Invalid, "EXE-03", p, "%s: %s counts the same where as claim[%d]; remove one of them", where, of, j)
 			}
 			seen[canonicalJSON(cm.Where)] = i
-			if cm.Where == nil {
+			switch {
+			case cm.Where == nil:
 				r.add(Invalid, "EXE-03", p, "%s: %s needs where, the fields an element must have to be counted", where, of)
+			case len(cm.Where) == 0:
+				r.add(Invalid, "EXE-03", p, "%s: %s has an empty where, so it counts every element; use length instead: length: { %s: <n> }", where, of, k)
+			case cm.Is == 0:
+				r.add(Invalid, "EXE-03", p, "%s: %s has is: 0, so it says no element matches where; use none instead: none: { %s: %s }", where, of, k, canonicalJSON(cm.Where))
 			}
 			for _, sub := range sortedKeys(cm.Where) {
 				if strings.TrimSpace(sub) == "" {
