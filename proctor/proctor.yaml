@@ -264,12 +264,6 @@ drivers:
           args: [validate, -c, proctor/environments/selfcheck/diffmut-mutants-invalid/proctor.yaml]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
-        diffmut-generate:
-          program: proctor
-          args: [mutants, generate, -c, proctor/environments/selfcheck/diffmut-generate/proctor.yaml, --json]
-          kind: observe
-          env: [PROCTOR_NO_UPDATE_CHECK]
-          extra_args: 2
         commands-auth:
           program: proctor
           args: [run, --authoritative, -c, proctor/environments/selfcheck/run/proctor.yaml, --report, /tmp/proctor-commands-auth.json]

@@ -14,7 +14,6 @@ import (
 
 	"proctor/internal/gitrepo"
 	"proctor/internal/mutate"
-	"proctor/internal/mutgen"
 	"proctor/internal/mutreport"
 )
 
@@ -24,6 +23,17 @@ type mutantsHTMLOptions struct {
 }
 
 const maxMutateReport = 512 << 20
+
+func newMutantsCmd(stdout, stderr io.Writer) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "mutants",
+		Short: "Draw proctor mutate's report as HTML pages",
+		Args:  cobra.NoArgs,
+		RunE:  parentHelp(stderr),
+	}
+	cmd.AddCommand(newMutantsHTMLCmd(stdout, stderr))
+	return cmd
+}
 
 func newMutantsHTMLCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o mutantsHTMLOptions
@@ -80,7 +90,7 @@ func mutantsHTMLRun(o mutantsHTMLOptions, args []string, stdout, stderr io.Write
 	var warnings []string
 	var cov mutreport.Coverage
 	if o.coverage != "" {
-		c, err := mutgen.ReadCoverage(o.coverage, root, files)
+		c, err := mutreport.ReadCoverage(o.coverage, root, files)
 		if err != nil {
 			return refuse(exitInvalid, err.Error())
 		}

@@ -771,22 +771,6 @@ scenarios:
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown command \"html\" for \"proctor mutate\"\nRun 'proctor --help' for usage.\n" }
 
-  - id: DIF-014
-    name: proctor mutants generate refuses a call without --out and an --out inside the protected root
-    steps:
-      - id: no-out
-        do: cli.run
-        with: { command: diffmut-generate }
-        expect:
-          equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "proctor mutants generate: --out is required" }
-      - id: protected-out
-        do: cli.run
-        with: { command: diffmut-generate, args: [--out, proctor/environments/selfcheck/diffmut-generate/generated.yaml] }
-        expect:
-          equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "proctor mutants generate: --out proctor/environments/selfcheck/diffmut-generate/generated.yaml is inside the protected inputs" }
-
   - id: DIF-015
     name: proctor mutate --killed-by-only runs a mutant with killed_by against only those scenarios, and the baseline against only the scenarios the mutants' killed_by name, so one only another scenario catches survives instead of being killed_elsewhere
     steps:

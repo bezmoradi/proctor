@@ -495,7 +495,7 @@ scenarios:
         with: { command: commands-proctor, args: [mutants] }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "Available Commands:\n  generate " }
+          contains: { $.stderr_text: "Available Commands:\n  html " }
       - id: report
         do: cli.run
         with: { command: commands-proctor, args: [report] }

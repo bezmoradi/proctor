@@ -33,7 +33,7 @@ In local mode, `commands` runs the environment's scripts (`lifecycle`), one runn
 | `internal/protdiff` | The semantic diff of protected changes and weakenings |
 | `internal/gitrepo`, `internal/github` | Reading Git objects; GitHub's OIDC token and CODEOWNERS API |
 | `internal/lifecycle` | [Environment scripts](guides/environments.md) and their `PROCTOR_ENV_FILE`, instance slots, and the plan that shares files among instances |
-| `internal/mutate`, `internal/mutgen`, `internal/mutreport` | Mutation runs, generating mutants, and the HTML report |
+| `internal/mutate`, `internal/mutreport` | Mutation runs and the HTML report |
 
 ## Repository layout
 

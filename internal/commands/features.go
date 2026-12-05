@@ -289,8 +289,6 @@ var features = []string{
 	"mode06.cli_wrapper_required",
 	"mode09.tool_path",
 	"mongodb",
-	"mutants.build_check_exit2",
-	"mutants.generate",
 	"mutants.grouped_findings",
 	"mutants.html",
 	"mutants.id_form",

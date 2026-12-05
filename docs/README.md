@@ -16,7 +16,7 @@ Each topic has one page. Guides say how to do a task; reference pages list every
 - [Approved transcripts and logs](guides/approvals.md): approve a scenario's whole story or its log once, and compare later runs with it.
 - [Environments](guides/environments.md): how `proctor run` starts and stops the environment, the variables and folders its scripts get, one pair of scripts for your machine and CI, keeping an environment up while you work, and writing `prepare`, `up` and `down` in plain shell: ports and Compose projects of each instance's own, credentials and the binding written safely, waiting until a service answers, read-only database users, a local AWS emulator that can't reach real AWS, one-shot jobs, workers and watching a subprocess.
 - [Parallel instances](guides/parallel-instances.md): split a run across several copies of the environment at once, give each its own state, and keep files together or on every copy.
-- [Mutation testing](guides/mutation-testing.md): check that the specifications catch defects you declare, generate candidate mutants, and read the HTML report.
+- [Mutation testing](guides/mutation-testing.md): check that the specifications catch defects you declare, draft mutants with an agent, and read the HTML report.
 - [Repository drivers](guides/repository-drivers.md): keep your own driver, in any language, in the repository, and run it from the base commit, in a runtime image pinned by digest or on the CI machine.
 - [Coding agents](guides/agents.md): instructions to paste into `AGENTS.md` or `CLAUDE.md`, warn an agent or a developer of a weakening before it is pushed, with the Claude Code plugin, a Git hook or any agent's hook, and teach agents Proctor with the plugin's skill.
 

@@ -296,8 +296,6 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `mode06.cli_wrapper_required` | An authoritative run, or its rehearsal, refuses a cli driver without a binding `wrapper` (MODE-06) | No: a binding check |
 | `mode09.tool_path` | An authoritative run, or its rehearsal, runs `git`, `docker`, `ps` and a repository driver's command given by name only from `PATH` folders outside the checkout and the binding's program folders, gives the drivers and environment scripts that `PATH`, and refuses a tool found only there (MODE-09) | No |
 | `mongodb` | The mongodb driver: `mongodb.find` and `mongodb.count` read the documents the application stored in MongoDB, as a user the driver proves can only read the declared collections (MONGO-05) ([MongoDB checks](drivers/databases.md#mongodb-checks)) | Yes: `official: mongodb` |
-| `mutants.build_check_exit2` | `proctor mutants generate --build-check` exits 2 when the unchanged copy doesn't build | No |
-| `mutants.generate` | The `proctor mutants generate` command | No: a command |
 | `mutants.grouped_findings` | A MUT-01 finding several mutants share is one line with their count and ids | No: a message |
 | `mutants.html` | The `proctor mutants html REPORT --out DIR` command, which draws a report of `proctor mutate` as HTML pages ([The HTML report](../guides/mutation-testing.md#the-html-report)) | No: a command |
 | `mutants.id_form` | A mutant's id takes the form a scenario's id does, lower-case letters, `.` and `_` included (MUT-01) | Yes: a mutant id other than capital letters and digits, a hyphen and a number |

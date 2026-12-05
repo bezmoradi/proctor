@@ -15,7 +15,6 @@ import (
 
 	"proctor/internal/model"
 	"proctor/internal/mutate"
-	"proctor/internal/mutgen"
 )
 
 //go:embed assets/*.tmpl
@@ -109,7 +108,6 @@ type mutantView struct {
 	Anchor   string
 	ID       string
 	Title    string
-	Operator string
 	Message  string
 	KilledBy []string
 	Failed   []string
@@ -443,21 +441,9 @@ func addVerdict(vs []verdictView, v mutate.Verdict) []verdictView {
 
 func mutantOf(m mutate.Result, anchor string) mutantView {
 	return mutantView{
-		verdictView: verdict(m.Verdict), Anchor: anchor, ID: m.ID, Title: m.Title, Operator: operator(m),
+		verdictView: verdict(m.Verdict), Anchor: anchor, ID: m.ID, Title: m.Title,
 		Message: m.Message, KilledBy: m.KilledBy, Failed: m.Failed, Failures: failures(m.Failures), Errors: m.Errors, Duration: duration(m.DurationMS),
 	}
-}
-
-func operator(m mutate.Result) string {
-	if !strings.HasPrefix(m.ID, "GEN-") {
-		return ""
-	}
-	for _, op := range mutgen.Operators {
-		if strings.HasPrefix(m.Title, op+" in ") {
-			return op
-		}
-	}
-	return ""
 }
 
 func verdict(v mutate.Verdict) verdictView {

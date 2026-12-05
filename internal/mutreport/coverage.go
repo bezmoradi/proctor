@@ -1,4 +1,4 @@
-package mutgen
+package mutreport
 
 import (
 	"bufio"
@@ -17,7 +17,7 @@ type block struct {
 	count                                int64
 }
 
-type Coverage struct {
+type Profile struct {
 	blocks    map[string][]block
 	unmatched map[string]bool
 	entries   int
@@ -27,7 +27,7 @@ type module struct {
 	path, dir string
 }
 
-func ReadCoverage(profile, root string, files []string) (*Coverage, error) {
+func ReadCoverage(profile, root string, files []string) (*Profile, error) {
 	data, err := os.ReadFile(profile)
 	if err != nil {
 		return nil, fmt.Errorf("--coverage: %v", err)
@@ -40,7 +40,7 @@ func ReadCoverage(profile, root string, files []string) (*Coverage, error) {
 	for _, f := range files {
 		listed[f] = true
 	}
-	c := &Coverage{blocks: map[string][]block{}, unmatched: map[string]bool{}}
+	c := &Profile{blocks: map[string][]block{}, unmatched: map[string]bool{}}
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 1<<20), 1<<24)
 	n := 0
@@ -198,64 +198,30 @@ func mapPath(file, root string, mods []module, listed map[string]bool) (string, 
 	return "", false
 }
 
-func (c *Coverage) covers(file string, line, col int) string {
-	bs := c.blocks[file]
-	if len(bs) == 0 {
-		return "no"
-	}
-	inside := false
-	for _, b := range bs {
-		if before(line, col, b.startLine, b.startCol) || before(b.endLine, b.endCol, line, col) {
-			continue
-		}
-		inside = true
-		if b.count > 0 {
-			return "yes"
-		}
-	}
-	if inside {
-		return "no"
-	}
-	for _, b := range bs {
-		if b.count > 0 && b.startLine <= line && line <= b.endLine {
-			return "yes"
-		}
-	}
-	return "no"
-}
+func (c *Profile) Profiled(file string) bool { return len(c.blocks[file]) > 0 }
 
-func (c *Coverage) packageRan(file string) string {
-	dir := path.Dir(file)
-	for f, bs := range c.blocks {
-		if path.Dir(f) != dir {
-			continue
-		}
-		for _, b := range bs {
+func (c *Profile) LineRan(file string, line int) (tracked, ran bool) {
+	for _, b := range c.blocks[file] {
+		if b.startLine <= line && line <= b.endLine {
+			tracked = true
 			if b.count > 0 {
-				return "yes"
+				return true, true
 			}
 		}
 	}
-	return "no"
+	return tracked, false
 }
 
-func before(l1, c1, l2, c2 int) bool {
-	return l1 < l2 || (l1 == l2 && c1 < c2)
-}
+func (c *Profile) Unmatched() int { return len(c.unmatched) }
 
-func (c *Coverage) check(files []*goFile) []string {
-	var warn []string
-	missing := 0
-	for _, f := range files {
-		if len(f.cands) > 0 && len(c.blocks[f.path]) == 0 {
-			missing++
+func skippedDir(dir string) bool {
+	if dir == "." || dir == "" {
+		return false
+	}
+	for _, s := range strings.Split(dir, "/") {
+		if s == "vendor" || s == "testdata" || strings.HasPrefix(s, ".") || strings.HasPrefix(s, "_") {
+			return true
 		}
 	}
-	if missing > 0 {
-		warn = append(warn, fmt.Sprintf("%d scanned files with candidates aren't in the coverage profile; their lines count as not run", missing))
-	}
-	if len(c.unmatched) > 0 {
-		warn = append(warn, fmt.Sprintf("%d files named in the coverage profile aren't files of this repository (another module, or files Git doesn't list); they were ignored", len(c.unmatched)))
-	}
-	return warn
+	return false
 }
