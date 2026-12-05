@@ -103,6 +103,7 @@ var features = []string{
 	"diff.network_allowed",
 	"diff.none_removed",
 	"diff.observation_changed",
+	"diff.observation_on",
 	"diff.placement",
 	"diff.policy_paths",
 	"diff.protection_narrowed",

@@ -1878,12 +1878,14 @@ func (d *stepDiff) compare(b, h model.Step, verify bool) {
 	default:
 		d.change("do", b.Do, h.Do)
 	}
-	withFlagged, saveFlagged := d.compareObservation(b, h, verify)
+	withFlagged, onFlagged, saveFlagged := d.compareObservation(b, h, verify)
 	if !withFlagged && canonical(b.With) != canonical(h.With) {
 		d.change("changed action", shownWith(b.With), shownWith(h.With))
 	}
 	d.change("changed action", "as "+orNone(b.As), "as "+orNone(h.As))
-	d.change("changed action", "on "+orNone(b.On), "on "+orNone(h.On))
+	if !onFlagged {
+		d.change("changed action", "on "+orNone(b.On), "on "+orNone(h.On))
+	}
 	d.change("identity", orNone(b.Identity), orNone(h.Identity))
 	switch {
 	case b.Variant != "" && h.Variant == "":

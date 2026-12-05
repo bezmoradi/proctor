@@ -52,3 +52,23 @@ scenarios:
         expect:
           equal: { $.status: 200, $.body.role: user }
           absent: [$.body.secret]
+
+  - id: R-003
+    name: a read through another handle
+    steps:
+      - id: first
+        do: api.open
+        identity: anonymous
+        as: one
+        with: { method: GET, path: "/api/events/${run.id}", format: ndjson }
+        expect: { equal: { $.status: 200 } }
+      - id: second
+        do: api.open
+        identity: anonymous
+        as: two
+        with: { method: GET, path: /api/events/other, format: ndjson }
+        expect: { equal: { $.status: 200 } }
+      - id: frames
+        do: api.frames
+        on: one
+        expect: { length: { $.frames: { at_least: 1 } } }

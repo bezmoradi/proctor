@@ -839,7 +839,7 @@ scenarios:
           length: { $.stdout_json.diff.weakenings: 4 }
 
   - id: DIF-018
-    name: proctor diff lists a changed with or save on a step that reads, an expected value that became a saved one, and an assertion only a saved value covers as weakenings, and the same changes on an act or a literal as changes
+    name: proctor diff lists a changed with, on or save on a step that reads, an expected value that became a saved one, and an assertion only a saved value covers as weakenings, and the same changes on an act or a literal as changes
     steps:
       - id: diff
         do: cli.run
@@ -848,7 +848,7 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_json.result: passed
-            $.stdout_json.weakenings: 8
+            $.stdout_json.weakenings: 9
             $.stdout_json.diff.weakenings[0]: { scenario: R-001, step: saving, kind: observation_changed, detail: "db.query reads rather than acts, and what it reads changed: with {\"database\":\"main\",\"query\":\"SELECT role FROM users WHERE id = 1\"} became {\"database\":\"main\",\"query\":\"SELECT 'user' AS role\"}; its expectations and saves may now hold on a value that doesn't show what the scenario checks", assertions_lost: 0 }
             $.stdout_json.diff.weakenings[1].step: get
             $.stdout_json.diff.weakenings[1].kind: observation_changed
@@ -863,6 +863,7 @@ scenarios:
             $.stdout_json.diff.weakenings[6].kind: assertion_removed
             $.stdout_json.diff.weakenings[7].step: again
             $.stdout_json.diff.weakenings[7].kind: assertion_removed
+            $.stdout_json.diff.weakenings[8]: { scenario: R-003, step: frames, kind: observation_changed, detail: "api.frames reads rather than acts, and the handle it reads changed: on one became on two; its expectations and saves may now hold on another session or page than the one the scenario checks", assertions_lost: 0 }
             $.stdout_json.diff.expectation_changes[0]: { scenario: R-001, step: plain, what: changed action, from: "{\"database\":\"main\",\"query\":\"SELECT 1 AS one\"}", to: "{\"database\":\"main\",\"query\":\"SELECT 2 AS one\"}" }
             $.stdout_json.diff.expectation_changes[1].step: create
             $.stdout_json.diff.expectation_changes[1].what: changed action
@@ -874,7 +875,7 @@ scenarios:
           contains:
             $.stdout_json.diff.weakenings[4].detail: "what it saves changed: save {\"stored_role\":\"$.rows[0].role\"} became {\"more\":\"$.rows[0].id\",\"stored_role\":\"$.rows[0].expected_role\"}"
             $.stdout_json.diff.weakenings[6].detail: "equal $.body \"$${created}\", on a value holding it, doesn't fix it to what it asserted"
-          length: { $.stdout_json.diff.weakenings: 8, $.stdout_json.diff.expectation_changes: 7 }
+          length: { $.stdout_json.diff.weakenings: 9, $.stdout_json.diff.expectation_changes: 7 }
 
   - id: DIF-019
     name: proctor diff lists a changed file outside the protected paths that an environment script names as information, also when no protected file changed, and not one it reaches only through an unprotected file or a folder

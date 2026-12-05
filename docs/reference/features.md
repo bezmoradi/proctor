@@ -110,6 +110,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `diff.network_allowed` | `proctor diff` lists `network_allowed` for a cli command that lost `network: none` | No |
 | `diff.none_removed` | `proctor diff` pairs assertions by matcher and path, so a removed `none` beside an `any` or `count` already on its path is `assertion_removed`, not `assertion_weakened` | No |
 | `diff.observation_changed` | `proctor diff` lists `observation_changed` for a changed `with`, or a changed or removed saved value, on a step that reads ([What a step reads](diff.md#what-a-step-reads)) | No |
+| `diff.observation_on` | `proctor diff` lists `observation_changed` for a changed `on` on a step that reads ([What a step reads](diff.md#what-a-step-reads)) | No |
 | `diff.placement` | `proctor diff` lists `group_left` and `place_changed` | No |
 | `diff.policy_paths` | `proctor diff` lists each changed path of a driver's policy, with its old and new values, under `driver_policy_changed` | No |
 | `diff.protection_narrowed` | `proctor diff` lists `protection_narrowed` for a narrowed `protected_paths` or a changed `protected_owners` | No |

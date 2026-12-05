@@ -148,17 +148,21 @@ func observesText(c *model.Config, st model.Step) (string, bool) {
 	return "", false
 }
 
-func (d *stepDiff) compareObservation(b, h model.Step, verify bool) (bool, bool) {
+func (d *stepDiff) compareObservation(b, h model.Step, verify bool) (bool, bool, bool) {
 	why, observes := observesText(d.hc, h)
 	if !observes {
 		why, observes = observesText(d.bc, b)
 	}
 	if !observes || !verify && len(b.Save) == 0 && len(h.Save) == 0 {
-		return false, false
+		return false, false, false
 	}
 	withChanged := canonical(b.With) != canonical(h.With)
 	if withChanged {
 		d.weaken("observation_changed", 0, "%s, and what it reads changed: with %s became %s; its expectations and saves may now hold on a value that doesn't show what the scenario checks", why, shownWith(b.With), shownWith(h.With))
+	}
+	onChanged := b.On != h.On
+	if onChanged {
+		d.weaken("observation_changed", 0, "%s, and the handle it reads changed: on %s became on %s; its expectations and saves may now hold on another session or page than the one the scenario checks", why, orNone(b.On), orNone(h.On))
 	}
 	saveChanged := false
 	for _, name := range sortedKeys(b.Save) {
@@ -169,7 +173,7 @@ func (d *stepDiff) compareObservation(b, h model.Step, verify bool) (bool, bool)
 	if saveChanged {
 		d.weaken("observation_changed", 0, "%s, and what it saves changed: save %s became %s; a later step that uses a saved value now compares with something else", why, canonical(b.Save), canonical(h.Save))
 	}
-	return withChanged, saveChanged
+	return withChanged, onChanged, saveChanged
 }
 
 func appAnswerRefs(v any) []string {
