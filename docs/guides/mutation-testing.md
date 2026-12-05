@@ -2,6 +2,13 @@
 
 `proctor mutate` checks that your specifications catch defects you declare. Each mutant is an exact text edit of the application; the [environment scripts](environments.md) `proctor run` uses build and start the changed copy, and Proctor runs the scenarios against it. A mutant is killed when at least one scenario FAILs.
 
+In short:
+
+1. Make `up` build and start the copy it runs in, not an application already running ([How mutate runs the environment's scripts](#how-mutate-runs-the-environments-scripts)).
+2. Write mutants in `proctor/mutants.yaml`, each an exact edit of the application, with the scenarios meant to catch it in `killed_by`, and name the file under `mutation` in `proctor.yaml`.
+3. Run `proctor validate`, which checks that every edit applies, then `proctor mutate`.
+4. For each mutant that survives, add or tighten a scenario until it is killed ([The HTML report](#the-html-report)).
+
 ```yaml
 # proctor/proctor.yaml
 environment:

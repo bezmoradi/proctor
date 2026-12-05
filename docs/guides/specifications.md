@@ -1,6 +1,19 @@
 # Writing specifications
 
-A specification is a suite of scenarios, and a scenario a list of steps, such as the quick start's `proctor/specs/users.yaml`. A step names a driver's operation in `do`, the identity it acts as (required whenever the operation can send a credential, `anonymous` of type `none` for one that sends none; AUTH-05), the operation's arguments in `with`, what the answer must hold in `expect`, and the values it `save`s for later steps.
+A specification is a suite of scenarios, and a scenario a list of steps, such as the quick start's `proctor/specs/users.yaml`. A step names a driver's operation in `do`, the identity it acts as, the operation's arguments in `with`, what the answer must hold in `expect`, and the values it `save`s for later steps.
+
+Check a first specification against these rules before you run it. Validation refuses a file that breaks one (exit 3), and [Validation](../reference/specifications.md#validation) has them in full:
+
+- **An identity on every step that can send a credential**, such as every `http.request`; a step that sends none names an identity of type `none`, such as `anonymous` (AUTH-05).
+- **A claim on what a 2xx answer holds**, not only its status (EXE-03).
+- **A state check after every act**: a later read of what it changed, [tied to the act](../reference/specifications.md#reads-tied-to-the-act), such as reading back the record a POST created (EXE-07).
+- **`${run.id}`, a `${uuid.<label>}` or a saved value in every value a scenario writes and later matches**, so what an earlier run left can't match (FIX-05).
+- **A read before a destructive act on a fixed target**, such as a DELETE of a path that holds no `${run.id}` or saved value (EXE-09).
+- **Setup only for what a verification step also does** (FIX-08).
+- **Every specification file in the manifest** (INT-05).
+- **A waiver only with a real reason** the rule doesn't matter there; `proctor diff` lists every added waiver as a weakening ([Validation](../reference/specifications.md#validation)).
+
+Run `proctor validate` after each edit; it checks all of these without starting anything. The rest of this page covers what a scenario can do beyond its first steps.
 
 How a scenario's steps run:
 
@@ -473,7 +486,7 @@ fixtures:
   expect: { equal: { $.status: 200, $.body.id: "${fixture.org_id}" } }
 ```
 
-- **When.** Each instance runs the fixture steps once, in order, after its readiness check, the drivers' proofs and `identity_check`, and before the environment invariants' first check and the first scenario; an authoritative run runs them once on the environment it checks. A step runs as a scenario's setup step does, with its expectations, saves, `wait`, `repeat` and time checks. `${run.id}` in a fixture is the run id followed by `-fixtures` (on more than one instance, `i` and the instance's number come before the `-`), so what a fixture writes is unique to the run. With `app_logs`, a fixture's log lines are in no scenario's window: Proctor waits `app_logs.flush_wait` after the fixtures.
+- **When.** Each instance runs the fixture steps once, in order, after its readiness check, the drivers' proofs and `identity_check`, and before the environment invariants' first check and the first scenario; an authoritative run runs them once on the environment it checks. A step runs as a scenario's setup step does, with its expectations, saves, `wait`, `repeat` and time checks. A fixture has a `${run.id}` of its own, unique to the run ([The run id](../reference/specifications.md#the-run-id)). With `app_logs`, a fixture's log lines are in no scenario's window: Proctor waits `app_logs.flush_wait` after the fixtures.
 - **Values.** Each value a fixture step saves is `${fixture.<name>}` in every later fixture step, and in every scenario, table and invariant the instance runs: their steps, setup, cleanup and teardown, `with` and `expect`. A fixture step can't use a value a scenario saves (`${<name>}`), `${row...}` or a value only a later fixture step saves (exit 3, FIX-09), and `${fixture.<name>}` must name a value a fixture step saves (FIX-09). A `secret: true` save stays hidden, `[redacted]`, in the terminal, the report and transcripts, as any [secret save](../reference/specifications.md#saving-part-of-a-value) does, and can't be in `expect_logs` (EXE-10); a transcript shows any other fixture value as `${fixture.<name>}`, and text built from a fixture's `${run.id}` as `${run.id}`, so it reads the same in every run. A fixture value is shared by every scenario of the instance, so it doesn't count as a saved value for FIX-05 and EXE-09: a scenario still builds what it writes from `${run.id}`, and a destructive act on a target built from a fixture value needs its guard, since it would take away what later scenarios use.
 - **Credentials.** A [minted identity](../reference/specifications.md#credentials-a-step-obtains) whose credential a fixture step saves with `secret: true` and `credential_for` is sent by every later fixture step and by every scenario, table setup and teardown, and invariant of the instance that uses it; the report's `action.credential_from` is `fixture.<name>`. Each minted identity has one source: a scenario that saves `credential_for` an identity a fixture feeds, a fixture step that uses a minted identity before an earlier fixture step saves its credential, and a credential saved without `secret: true` are refused (exit 3, AUTH-08).
 - **Rules.** A fixture step is a setup step, and the checks of setup apply: no `variant`, EXE-07 waiver, `unless_passed`, `retry` or `expect_one_of`; a read-only check such as `docker` or `redis` is refused (FIX-03); its operation, with its outcome, must be one a verification step of the set exercises, unless it computes (FIX-08); and EXE-09 and FIX-05 hold among the fixture steps. A fixture can't open or use a handle (`as`, `on`), and an empty `steps` is refused (exit 3, FIX-09). The name `fixture` is reserved for identities (INT-12).

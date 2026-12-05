@@ -1,6 +1,13 @@
 # Repository drivers
 
-A driver doesn't have to ship with Proctor. Write one in any language that reads and writes JSON lines, keep its source in the repository, and declare how it runs in `proctor.yaml`:
+A driver doesn't have to ship with Proctor. In short:
+
+1. Write it in any language that reads and writes JSON lines, as [Driver protocol](../reference/driver-protocol.md) describes ([Writing a driver](#writing-a-driver)).
+2. Keep its source in `proctor/drivers/<name>/`, and declare its `command`, `image` and `operations` in `proctor.yaml`.
+3. Pin the image's digest with `proctor drivers pin` ([Pinning](#pinning)).
+4. Merge the driver before the specifications that use it: an authoritative run takes it from the base commit ([In authoritative mode](#in-authoritative-mode)).
+
+Declare how it runs in `proctor.yaml`:
 
 ```yaml
 drivers:

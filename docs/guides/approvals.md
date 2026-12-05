@@ -1,5 +1,12 @@
 # Approved transcripts and logs
 
+In short:
+
+1. Mark a scenario `transcript: true`, or `approved_log: true` for its log.
+2. `proctor run` fails it as not approved and writes what it saw to a folder outside the repository.
+3. Read each file, and approve it with `proctor approve <scenario id>`, which writes it under `proctor/approved/`.
+4. Commit the approved files: a code owner's review of them is the approval. Later runs compare with them.
+
 ## Approved transcripts
 
 A transcript is a scenario's whole story: each step's interpolated request and the fact that came back, setup included. You read and approve it once; later runs compare their transcript with the approved one byte for byte. It adds a check and replaces none: the scenario's explicit assertions stay the reviewed contract.

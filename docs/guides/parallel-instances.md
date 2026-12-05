@@ -4,6 +4,13 @@ A long suite spends most of its time waiting on the application. `proctor run` s
 
 Proctor knows an instance only by its number and name. What the number means, such as ports, container and database names or folders, is up to your scripts.
 
+In short:
+
+1. Make `up` safe to run several times at once: derive ports and names from the instance ([Give each instance its own state](#give-each-instance-its-own-state)).
+2. Set `instances.max` and `parallel_safe: true` under `environment` ([Allow more than one instance](#allow-more-than-one-instance)).
+3. Keep files that depend on each other in one `group`, and place a check of the environment itself on every instance ([Keep files together or place them on every instance](#keep-files-together-or-place-them-on-every-instance)).
+4. `proctor run --instances 3` ([Run](#run)).
+
 ## Allow more than one instance
 
 ```yaml
@@ -54,7 +61,7 @@ specifications:
 - `place: every_instance_first` runs a file on every instance before its share, such as a check of the environment itself, and `every_instance_last` after it, such as a check of what everything before it left. They must be listed first and last in the manifest, so one instance runs files in manifest order, and can't be in a group (ENV-04).
 - `split: scenarios` shares a file's scenarios out one by one, for a file of many scenarios that don't depend on each other, such as checks of one command's options (feature `manifest.split`). A table runs whole on one instance, with every table that shares its setup through `setup_from`, since its rows share that setup, its teardown and its `${run.id}`, and a row may read what an earlier row left. Each scenario has its own `${run.id}`, saved values, handles and cookie jars, but Proctor can't tell whether one relies on another having run before it on the same environment, such as through a fixed target, a fixed path in `${instance.dir}` or the application's state: `split` is a promise that review of the manifest makes. One instance runs a split file's scenarios in the file's order, and the results and the report keep the file's order, each scenario tagged with the instance that ran it; the file is listed under each instance that ran some of it (`instances.runs[].specifications`). A placed or grouped file can't be split (ENV-04), and `proctor diff` lists a file gaining `split` as a weakening (`split_enabled`).
 
-A placed file's scenarios run once per instance: each run is in the report, and the summary counts the scenario once, as FAIL if any run failed, else ERROR, else NOT_RUN, else PASS. On more than one instance, each run of a placed scenario has its own `${run.id}`, which holds the instance's number (its form is in [Concepts](../concepts.md#scenarios-and-steps)), so two instances writing a value built from it never write the same one.
+A placed file's scenarios run once per instance: each run is in the report, and the summary counts the scenario once, as FAIL if any run failed, else ERROR, else NOT_RUN, else PASS. On more than one instance, each run of a placed scenario has its own `${run.id}`, which holds the instance's number ([The run id](../reference/specifications.md#the-run-id)), so two instances writing a value built from it never write the same one.
 
 ## Run
 

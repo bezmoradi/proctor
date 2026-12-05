@@ -2,6 +2,14 @@
 
 The environment scripts `prepare`, `up` and `down` start and stop what a suite runs against. They are programs of your own, usually a few lines of POSIX `sh`: Proctor gives them the instance's number, name and folder and a file for credentials, and reads the [binding](../reference/configuration.md) `up` writes. This page says how Proctor runs them and how to write them; [Parallel instances](parallel-instances.md) adds what changes when one run starts several copies at once. [`examples/environment/`](../../examples/environment/README.md) is a whole environment: a local AWS emulator with a table, and a stand-in service, on one instance or two.
 
+In short:
+
+1. Name the scripts in `proctor.yaml`, `environment: { up: env/up.sh, down: env/down.sh }`, start each with `#!/bin/sh` and make it executable (ENV-01).
+2. Make `up` start what the suite runs against, with names and ports taken from `PROCTOR_INSTANCE`, wait until it answers, write secrets to `PROCTOR_ENV_FILE`, and write the binding to `$PROCTOR_INSTANCE_DIR/binding.yaml`.
+3. Make `down` stop everything `up` started, and succeed when nothing, or only part, is up.
+4. While you work, keep an instance up with `proctor env up` and run against it with `proctor run --reuse-instance 1` ([Keep an environment up](#keep-an-environment-up)).
+5. In CI, the same scripts run from the base commit with `--base-environment` ([A pair of scripts for your machine and CI](#a-pair-of-scripts-for-your-machine-and-ci)).
+
 ## Start the environment from Proctor
 
 ```yaml
@@ -413,88 +421,4 @@ services:
 
 ## Watching a subprocess
 
-`proctor-spy` shows how the application starts another program, such as a command-line tool it bundles or an agent it runs, without changing that program: the arguments it gets, the names of its environment variables, and whether a secret reached it. It is a small static program, in every release archive beside `proctor` and built by `scripts/build.sh`; the Linux archives' copy runs in a container from a Mac too, and `proctor sims download --platform linux/<arch> DIR` writes it ([Simulators in containers](../reference/drivers/fakes.md#simulators-in-containers) says how, and how to cross-build it). It runs inside the environment, in front of the real program, and a fake of mode `spy` reads what it wrote ([Programs the application starts](../reference/drivers/fakes.md#programs-the-application-starts) lists the record's fields):
-
-```sh
-PROCTOR_SPY_FILE=/spy/records.jsonl PROCTOR_SPY_SECRETS=/run/proctor-spy/secrets.env proctor-spy -- /usr/local/bin/vendor-cli sync --verbose
-```
-
-It appends one JSON line for the run to the file `PROCTOR_SPY_FILE` names, under a lock and in one write, so runs started at once never mix their lines, then replaces itself with the program (`execve`): the program has the same process, standard streams, environment and signals, and its exit code is the caller's. Started under another name, such as a copy named `vendor-cli`, it runs `$PROCTOR_SPY_REAL_DIR/vendor-cli` with its arguments the same way, with the name it was started by as the program's `argv[0]`.
-
-- `PROCTOR_SPY_SECRETS` names a file of `NAME=VALUE` lines, the format of `PROCTOR_ENV_FILE`, with blank lines and lines starting with `#` skipped; mount it read-only. A value shorter than 8 bytes is refused, since it would be found where it isn't, and the file's values are never written or shown: the record names each secret it found and where, and writes `[redacted]` for its value in the arguments.
-- It makes the file when it isn't there, and its folder, with mode 0700, when the folder's parent exists, so a mistyped path fails instead of making a tree somewhere else.
-- Write one file either from containers or from the host, never both: on Docker Desktop's bind mounts the lock keeps whole the lines written from one side, but lines written from the host and a container at once can mix. A mixed line reads as FAKE-04, never as a record.
-- Anything that keeps it from appending its record (`PROCTOR_SPY_FILE` unset or not an absolute path, a missing folder whose parent is missing too, a file that isn't a regular file or that it can't write, a malformed secrets file) stops it before the program starts, with a `proctor-spy: ...` line on standard error and exit 127 (126 for a program it can't run), so a program never runs unrecorded. Give the container's user a folder it can write, and the host a way to read it, such as a bind mount.
-- It refuses to run itself, such as `PROCTOR_SPY_REAL_DIR` pointing at the folder it was mounted into.
-
-To put it in front of a program the application finds on `PATH`, give the application a folder first on its `PATH` holding a copy of `proctor-spy` named like the program, and `PROCTOR_SPY_REAL_DIR` the folder of the real one. For a program the application runs by its absolute path, such as one bundled in its image, copy the real program out of the image, and mount it beside the spy, which takes its place; `up` also makes the record file, empty:
-
-```sh
-docker create --name myapp-spy-copy myapp:test >/dev/null
-docker cp myapp-spy-copy:/usr/local/bin/vendor-cli "$PROCTOR_INSTANCE_DIR/real/vendor-cli"
-docker rm myapp-spy-copy >/dev/null
-mkdir -p "$PROCTOR_INSTANCE_DIR/spy"
-: >"$PROCTOR_INSTANCE_DIR/spy/records.jsonl"
-```
-
-```yaml
-# proctor/environments/compose.spy.yaml, used by local runs only
-services:
-  app:
-    environment:
-      PROCTOR_SPY_FILE: /spy/records.jsonl
-      PROCTOR_SPY_SECRETS: /run/proctor-spy/secrets.env
-      PROCTOR_SPY_REAL_DIR: /opt/proctor-spy/real
-    volumes:
-      - ./.proctor-sims/proctor-spy:/usr/local/bin/vendor-cli:ro
-      - ${PROCTOR_INSTANCE_DIR:?}/real:/opt/proctor-spy/real:ro
-      - ${PROCTOR_INSTANCE_DIR:?}/spy:/spy
-      - ${PROCTOR_INSTANCE_DIR:?}/spy-secrets.env:/run/proctor-spy/secrets.env:ro
-```
-
-Declare `vendor: { official: fake, policy: { mode: spy } }` in `proctor.yaml`, and give it the file on the host in the binding, `vendor: { file: <instance folder>/spy/records.jsonl }`. A scenario marks where it starts and reads the runs since, as for any [fake](../reference/drivers/fakes.md#reading-what-a-fake-received), such as `where: { "$.argv[1]": sync }` with `"$.entries[0].secret_hits"` expected to be `[]` and `"$.entries[0].secrets_checked"` the number of secrets. `secret_hits` and `secret_places` hold names and places, never a value, so a failure shows them, such as `got ["DB_PASSWORD"]`, instead of `[redacted]`: their field names end in `hits` and `places`, which [aren't sensitive names](../security-model.md#what-proctor-enforces), and each place's `name` and `place` are fields of their own, so a secret named like `VENDOR_API_KEY` doesn't hide the place it reached.
-
-The spy changes what runs in the container, so in front of a program the application's long-running services run, use it only in local runs, never in the environment an [authoritative run](ci-github.md) checks. A bind mount leaves the image's digest alone: authoritative mode's check that the binding's `built_digest` equals its `running_digest` (REP-11) still passes, while the container runs a program the image doesn't hold. A spy built into an image of its own changes the running digest instead, and REP-11 refuses the run (exit 4).
-
-A [one-shot job](#one-shot-jobs) the compose driver runs can't bind the spy's folder, which is writable (COMPOSE-03), so the spy writes into the job's own container and the driver copies its file out with the job's [`outputs`](../reference/drivers/programs.md#job-outputs). Mount `proctor-spy` and the secrets file as read-only files, which a job may have; point `PROCTOR_SPY_REAL_DIR` at the folder the real program has in the image, when the spy takes a name found earlier on `PATH`, or mount a copy of the real program as a read-only file; and point `PROCTOR_SPY_FILE` at a file in a folder of the container's own files the job's user can write, such as `/tmp/spy/records.jsonl`, which the spy makes, not on a tmpfs, which is gone when the job exits. Each run is a new container, so the file holds only that run's records:
-
-```yaml
-# proctor/environments/compose.yaml: the job's service
-  invoices:
-    image: ${APP_IMAGE:?}
-    profiles: [jobs]
-    environment:
-      PROCTOR_SPY_FILE: /tmp/spy/records.jsonl
-      PROCTOR_SPY_REAL_DIR: /usr/bin
-      PROCTOR_SPY_SECRETS: /run/proctor-spy/secrets.env
-    volumes:
-      - ./.proctor-sims/proctor-spy:/usr/local/bin/vendor-cli:ro
-      - ${PROCTOR_INSTANCE_DIR:?}/spy-secrets.env:/run/proctor-spy/secrets.env:ro
-```
-
-```yaml
-# proctor/proctor.yaml
-drivers:
-  jobs:
-    official: compose
-    policy:
-      jobs:
-        invoices: { service: invoices, kind: act, targets: [invoices], outputs: [/tmp/spy] }
-  vendor: { official: fake, policy: { mode: spy } }
-```
-
-The fake's binding is `folder`, the compose binding's `outputs_dir`, and each read names the run's file under it ([Reading a JSONL file](../reference/drivers/fakes.md#reading-a-jsonl-file)):
-
-```yaml
-- id: invoices
-  do: jobs.run
-  with: { job: invoices }
-  expect: { equal: { $.exit_code: 0, "$.outputs[0].exists": true } }
-  save: { out: $.outputs_folder }
-- id: ran
-  do: vendor.received
-  with: { file: "${out}/tmp/spy/records.jsonl", where: { "$.argv[1]": sync } }
-  expect: { equal: { $.count: 1, "$.entries[0].secret_hits": [] } }
-```
-
-This works in an authoritative run too: the base commit's Compose files mount the spy, the report's `proof job_container` names every file mounted into the job, and the driver, not the tested commit, copies the file out. The records are written inside the container the tested image runs in, though, so the job's own code could write or change one there: a record shows what the spy saw only as far as the tested program leaves the file alone.
+To see how the application starts another program, such as a command-line tool it bundles or an agent it runs, put `proctor-spy` in front of that program in the environment. It records each run's arguments, the names of its environment variables and whether a secret reached it, and a fake of mode `spy` reads the records. `up` copies the real program out of the image and makes the record file empty, and a Compose overlay for local runs mounts the spy in the program's place. In front of a long-running service, use it in local runs only; in a one-shot job it works in an authoritative run too. [Programs the application starts](../reference/drivers/fakes.md#programs-the-application-starts) has the scripts, the overlay, the job's service and the record's fields.

@@ -1,5 +1,14 @@
 # Authoritative mode
 
+To make Proctor a required check on GitHub:
+
+1. Copy the reference workflow, CODEOWNERS file and environment scripts from [`examples/github/`](../../examples/github/README.md), and pin a Proctor release in the workflow ([In CI](install.md#in-ci)).
+2. Rehearse the run on your machine, with the flags the workflow passes and `--base main` ([Rehearsing a run](#rehearsing-a-run)).
+3. Merge them in a first pull request, before the check is required; that pull request's own verdict fails ([First pull request](#first-pull-request)).
+4. Protect the target branch: require the `verdict` check and a code owner's review ([Branch protection](../../examples/github/README.md#branch-protection)).
+
+The rest of this page says what the run checks and why each setting matters.
+
 ```sh
 proctor run --authoritative --config proctor/proctor.yaml \
   --binding "$RUNNER_TEMP/binding.yaml" --pr-head "$PR_HEAD_SHA" --report "$RUNNER_TEMP/report.json"
@@ -209,11 +218,7 @@ with `NEEDS: ${{ toJSON(needs) }}` in the step's `env`. It accepts the report (e
 - `result` is `passed` and `exit_code` 0, it isn't `aborted`, it has no `selection` (an `--only` or `--rerun-failed` run), it lists at least one scenario and every one is PASS, as many as `summary.scenarios` counts, and it has no `violations`, `errors` or `summary.integrity_violations`;
 - in authoritative mode, `trust.workflow_identity` is a verified identity whose `sha`, `run_id` and `run_attempt` are the report's `provenance.tested_commit`, `ci_run_id` and `ci_run_attempt`;
 - in authoritative mode, `trust.unowned_protected_changes` is present and empty: every protected file the change modifies, adds or removes has an owner in the base's CODEOWNERS (INT-25), feature `report.verdict_unowned_changes`;
-- with `--commit SHA`, the report tested that commit: `provenance.tested_commit`, or in a local report `provenance.commit` with `provenance.worktree_dirty: false`, so a local run in CI is tied to the commit the job checked out, with nothing changed or added beside it that Git doesn't ignore;
-- with `--run-id` and `--run-attempt`, authoritative only, it comes from that run and attempt;
-- with `--proctor-version V`, `provenance.proctor_version` is `V`, a leading `v` ignored, so the report comes from the release the workflow pinned;
-- with `--protected-changes N`, authoritative only, `summary.protected_changes` is `N`, the count a trusted job found with `proctor diff` ([Deciding approval in the verdict](#deciding-approval-in-the-verdict));
-- with `--needs JSON`, GitHub's `needs` context, every job in it has the result `success`; a skipped or cancelled job fails it.
+- it matches what each flag asks for: with `--commit` the commit it tested, a local report's with nothing changed or added beside it that Git doesn't ignore, so a local run in CI is tied to the commit the job checked out; with `--run-id` and `--run-attempt` the run and attempt it came from; with `--proctor-version` the release the workflow pinned; with `--protected-changes` the count a trusted job found ([Deciding approval in the verdict](#deciding-approval-in-the-verdict)); and with `--needs`, GitHub's `needs` context, every job's result `success`, so a skipped or cancelled job fails it. [`report verdict`'s flags](../reference/cli.md#commands-and-flags) give each one's exact check;
 - every proof a driver reports in `drivers[]` is `proven`, in both modes (feature `report.verdict_all_proofs`): a cli run whose commands didn't run in [`proctor-sandbox`](../reference/drivers/programs.md#proctor-sandbox), compose jobs that ran an image the binding didn't pin ([A suite with one-shot jobs](#a-suite-with-one-shot-jobs)), or a postgres, mysql, mongodb, cassandra, redis or sqlite driver that couldn't prove it only reads fails it with no flag. `--allow-unproven NAME`, which can be repeated, lets a proof of that name be `unproven`, never `failed`, and `--allow-unproven DRIVER/NAME` only the one the driver `proctor.yaml` names `DRIVER` reports, for what nothing can prove in your setup: the docker and dynamodb drivers' `read_only`, which they always report unproven (`--allow-unproven containers/read_only`), or `sandbox` with a wrapper of your own. A proof name is lower-case letters, digits and `_` ([Messages](../reference/driver-protocol.md#messages));
 - with `--proof NAME` or `DRIVER/NAME`, which can be repeated, at least one driver, or that driver, reports that proof, so a report from a run without it fails: `--proof job_container` rejects a report no compose driver wrote, even after an approved change to `proctor.yaml` removes the driver. A name given to both flags is refused (exit 3).
 
