@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -146,7 +147,7 @@ func exportEntries(repo *gitrepo.Repo, files []gitrepo.Entry, dir string) (map[s
 		if rel, err := filepath.Rel(dir, dest); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || path.Clean(e.Path) != e.Path {
 			return nil, fmt.Errorf("%s isn't a clean path inside the repository", e.Path)
 		}
-		if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
+		if err := exportFolders(dir, path.Dir(e.Path)); err != nil {
 			return nil, err
 		}
 		mode := os.FileMode(0o644)
@@ -163,6 +164,25 @@ func exportEntries(repo *gitrepo.Repo, files []gitrepo.Entry, dir string) (map[s
 		}
 	}
 	return sizes, nil
+}
+
+func exportFolders(dir, rel string) error {
+	if rel == "." {
+		return nil
+	}
+	cur := dir
+	for _, part := range strings.Split(rel, "/") {
+		cur = filepath.Join(cur, part)
+		switch err := os.Mkdir(cur, 0o755); {
+		case err == nil:
+			if err := os.Chmod(cur, 0o755); err != nil {
+				return err
+			}
+		case !errors.Is(err, fs.ErrExist):
+			return err
+		}
+	}
+	return nil
 }
 
 func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.Report, be *baseEnv, repo *gitrepo.Repo,
