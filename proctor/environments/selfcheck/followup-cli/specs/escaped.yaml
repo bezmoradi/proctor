@@ -1,5 +1,3 @@
-version: 2
-suite: escaped
 scenarios:
   - id: E-001
     name: 1 MiB of JSON on stdout and 1 MiB on stderr, all written as six bytes each in JSON, still fit one answer, with stdout whole and stderr cut

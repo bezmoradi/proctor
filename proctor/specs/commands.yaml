@@ -1,14 +1,13 @@
 version: 2
-suite: commands
 scenarios:
   - id: CMD-001
-    name: an authoritative run with no OIDC token and no GITHUB_TOKEN, a binding inside the checkout whose images don't match, an unknown change kind and earlier reports inside the checkout reports each problem (MODE-03, INT-11, REP-11, MODE-01, CHG-01, REP-10, MODE-06 for a cli driver without a wrapper), checks the cli commands' changes against the base (INT-23), exits 4 and runs nothing
+    name: an authoritative run with no OIDC token and no GITHUB_TOKEN, a binding inside the checkout whose images don't match reports each problem (MODE-03, INT-11, REP-11, MODE-01, MODE-06 for a cli driver without a wrapper or a container), checks the cli commands' changes against the base (INT-23), exits 4 and runs nothing
     steps:
       - id: json
         do: cli.run
         with:
           command: commands-auth
-          args: [--json, --binding, proctor/environments/selfcheck/commands-auth/mismatched.yaml, --base, HEAD, --change-kind, bogus, --earlier-reports, proctor/environments/selfcheck/commands-auth]
+          args: [--json, --binding, proctor/environments/selfcheck/commands-auth/mismatched.yaml, --base, HEAD]
         timeout: 60s
         expect:
           equal:
@@ -18,7 +17,6 @@ scenarios:
             $.stdout_json.mode: authoritative
             $.stdout_json.trust.workflow_identity: unverified
             $.stdout_json.trust.workflow_changed: unknown
-            $.stdout_json.trust.approval_required: false
             $.stdout_json.trust.codeowners_errors: []
             $.stdout_json.provenance.repository: ""
             $.stdout_json.provenance.environment: commands-auth
@@ -31,10 +29,8 @@ scenarios:
               - "MODE-03: the job offers no OIDC token, so the workflow that ran can't be verified; grant the job permissions: id-token: write (a pull request from a fork gets no token, so it can't give an authoritative result)"
               - "INT-11: can't ask GitHub to check CODEOWNERS: GITHUB_REPOSITORY and GITHUB_TOKEN must be set (the job needs contents: read)"
             $.stdout_json.errors:
-              - "CHG-01: unknown change kind \"bogus\"; give refactor, docs, fix or feature"
               - "MODE-01: the binding proctor/environments/selfcheck/commands-auth/mismatched.yaml is inside the repository checkout; in authoritative mode it must come from outside it"
-              - "REP-10: the earlier reports' folder proctor/environments/selfcheck/commands-auth is inside the repository checkout; it must come from outside it"
-              - "MODE-06: the binding gives the cli driver cli no wrapper, so its commands would run on the job's host, where a command can read the job's tokens and rewrite the report; in authoritative mode give drivers.cli.wrapper, a program outside the checkout that runs each command isolated from the host, such as in a container without network"
+              - "MODE-06: the binding gives the cli driver cli neither a wrapper nor a container, so its commands would run on the job's host, where a command can read the job's tokens and rewrite the report; in authoritative mode give drivers.cli.container, the environment's running container to run each command in, or drivers.cli.wrapper, a program outside the checkout that runs each command isolated from the host, such as proctor-sandbox"
             $.stdout_json.trust.cli_commands: unchanged
             $.stdout_json.trust.cli_files_changed: []
             $.stdout_json.trust.approved_head: null
@@ -46,6 +42,7 @@ scenarios:
             $.stdout_json.provenance.tested_commit: "[0-9a-f]{40}"
             $.stdout_json.provenance.base: "[0-9a-f]{40}"
           length: { $.stdout_json.scenarios: 0, $.stdout_json.drivers: 0, $.stdout_json.summary.integrity_violations: 7 }
+          absent: [$.stdout_json.trust.approval_required]
       - id: text
         do: cli.run
         with:
@@ -54,7 +51,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 4 }
           matches:
-            $.stdout_text: "(?s)PROCTOR RUN  \\(authoritative\\)\n.*\nWorkflow:        unverified\n.*\nINTEGRITY MODE-03: the job offers no OIDC token, [^\n]*\nINTEGRITY INT-11: can't ask GitHub to check CODEOWNERS[^\n]*\nINVALID   MODE-01: the binding [^\n]* is inside the repository checkout[^\n]*\nINVALID   MODE-06: the binding gives the cli driver cli no wrapper[^\n]*\n\nNo scenario was run\\.\nRESULT: INTEGRITY_VIOLATION \\(exit 4, authoritative\\)\n"
+            $.stdout_text: "(?s)PROCTOR RUN  \\(authoritative\\)\n.*\nWorkflow:        unverified\n.*\nINTEGRITY MODE-03: the job offers no OIDC token, [^\n]*\nINTEGRITY INT-11: can't ask GitHub to check CODEOWNERS[^\n]*\nINVALID   MODE-01: the binding [^\n]* is inside the repository checkout[^\n]*\nINVALID   MODE-06: the binding gives the cli driver cli neither a wrapper nor a container[^\n]*\n\nNo scenario was run\\.\nRESULT: INTEGRITY_VIOLATION \\(exit 4, authoritative\\)\n"
 
   - id: CMD-002
     name: an authoritative run without --base or --pr-head, with a binding that gives no image digests, is refused (INT-09, REP-11, MODE-01, MODE-06, INT-23), computes no protected changes, exits 4 and runs nothing
@@ -75,7 +72,7 @@ scenarios:
             $.stdout_json.errors:
               - "MODE-01: the binding proctor/environments/selfcheck/commands-auth/unpinned.yaml is inside the repository checkout; in authoritative mode it must come from outside it"
               - "INT-09: --pr-head or --base is required in authoritative mode, so protected changes are found against the right base"
-              - "MODE-06: the binding gives the cli driver cli no wrapper, so its commands would run on the job's host, where a command can read the job's tokens and rewrite the report; in authoritative mode give drivers.cli.wrapper, a program outside the checkout that runs each command isolated from the host, such as in a container without network"
+              - "MODE-06: the binding gives the cli driver cli neither a wrapper nor a container, so its commands would run on the job's host, where a command can read the job's tokens and rewrite the report; in authoritative mode give drivers.cli.container, the environment's running container to run each command in, or drivers.cli.wrapper, a program outside the checkout that runs each command isolated from the host, such as proctor-sandbox"
             $.stdout_json.provenance.base: ""
             $.stdout_json.trust.cli_commands: refused
             $.stdout_json.protected_changes: null
@@ -125,30 +122,23 @@ scenarios:
             $.stdout_json.result: integrity_violation
             $.stdout_json.provenance.base: ""
             $.stdout_json.protected_changes: null
-            $.stdout_json.trust.protected_differs_from_pr_head: false
           matches:
             $.stdout_json.provenance.pr_head: "[0-9a-f]{40}"
             $.stdout_json.violations[0]: "INT-09: (commit [0-9a-f]{40} has [0-9]+ parents; a test merge has exactly 2, so check out GitHub's test merge of the pull request, with fetch-depth: 2|second parent of [0-9a-f]{40} is [0-9a-f]{40}, not the pull request head [0-9a-f]{40}; give --pr-head the head of the pull request whose test merge is checked out)"
           length: { $.stdout_json.scenarios: 0, $.stdout_json.drivers: 0 }
+          absent: [$.stdout_json.trust.protected_differs_from_pr_head]
 
   - id: CMD-004
-    name: a local run refuses the flags that are only for authoritative mode or only for runs that start the environment, non-positive timeouts, and --instances with --authoritative
+    name: a local run refuses the flags that are only for authoritative mode, --binding and --env-file among them, non-positive timeouts, and --instances with --authoritative
     steps:
       - id: base
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --base, HEAD]
+          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --base, HEAD]
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --base is only for --authoritative\n" }
-      - id: earlier
-        do: cli.run
-        with:
-          command: commands-run
-          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --earlier-reports, /tmp]
-        expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --earlier-reports is only for --authoritative\n" }
-      - id: instances-binding
+      - id: binding
         do: cli.run
         with:
           command: commands-run
@@ -156,19 +146,21 @@ scenarios:
         timeout: 60s
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "proctor run: --instances and --binding don't go together: " }
-      - id: timings-binding
+          contains: { $.stderr_text: "proctor run: --binding is only for --authoritative: a local run starts the application with proctor.yaml's environment scripts and reads the binding their up script writes" }
+          matches: { $.stderr_text: "(?s).*\\(ENV-08\\)\n" }
+      - id: env-file
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --timings, none]
+          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --env-file, proctor/environments/selfcheck/envfile/environments/vars.env]
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --timings is for runs that start the environment with proctor.yaml's environment scripts, not with --binding\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "proctor run: --env-file is only for --authoritative: " }
       - id: ready-timeout
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --ready-timeout, 0s]
+          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --ready-timeout, 0s]
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --call-timeout, --ready-timeout and --start-timeout must be positive\n" }
       - id: down-timeout
@@ -194,7 +186,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --only, "R-001,NOPE", --json]
+          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --only, "R-001,NOPE", --json]
         expect:
           equal:
             $.exit_code: 3
@@ -270,7 +262,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/commands-not-ready/proctor.yaml, --binding, proctor/environments/selfcheck/commands-not-ready/environments/closed.yaml, --ready-timeout, 1s, --json]
+          args: [-c, proctor/environments/selfcheck/commands-not-ready/proctor.yaml, --ready-timeout, 1s, --json]
         expect:
           equal:
             $.exit_code: 2
@@ -279,7 +271,7 @@ scenarios:
             $.stdout_json.summary.not_run: 1
             $.stdout_json.scenarios[0].result: NOT_RUN
             $.stdout_json.scenarios[0].reason: environment_not_ready
-          matches: { $.stdout_json.readiness: "not ready: driver http: not ready after 1s: .*" }
+          matches: { $.stdout_json.readiness: "instance 1 \\(commands-not-ready-1\\): not ready: driver http: not ready after 1s: .*" }
       - id: missing-driver
         do: cli.run
         with:
@@ -308,7 +300,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --received, proctor/environments/selfcheck/commands-paths]
+          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --received, proctor/environments/selfcheck/commands-paths]
         expect:
           equal: { $.exit_code: 3 }
           matches: { $.stdout_text: "(?s).*\nINVALID   received transcripts: --received [^\n]*/proctor/environments/selfcheck/commands-paths is inside the repository \\([^\n]*\\); received transcripts are written outside it, [^\n]*\n\nNothing was sent to the application\\.\n.*" }
@@ -316,7 +308,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --received, /tmp/proctor-commands-nowhere/received]
+          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --received, /tmp/proctor-commands-nowhere/received]
         expect:
           equal: { $.exit_code: 3 }
           contains: { $.stdout_text: "INVALID   received transcripts: --received /tmp/proctor-commands-nowhere/received: its folder /tmp/proctor-commands-nowhere doesn't exist; create it first\n" }
@@ -324,7 +316,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --received, proctor/manifest.yaml]
+          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --received, proctor/manifest.yaml]
         expect:
           equal: { $.exit_code: 3 }
           contains: { $.stdout_text: "INVALID   received transcripts: --received proctor/manifest.yaml isn't a folder\n" }
@@ -332,19 +324,24 @@ scenarios:
         do: cli.run
         with:
           command: commands-approve
-          args: [--all, --yes, -c, proctor/environments/selfcheck/run/proctor.yaml, --received, proctor/environments]
+          args: [--all, -c, proctor/environments/selfcheck/run/proctor.yaml, --received, proctor/environments]
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
           matches: { $.stderr_text: "proctor approve: --received [^\n]*/proctor/environments is inside the repository \\([^\n]*\\); received transcripts are written outside it, [^\n]*\n" }
 
   - id: CMD-009
-    name: approve refuses --json, ids together with --all or neither, a stdin that isn't a terminal without --yes, and a received folder that isn't there
+    name: approve has no --json or --yes, and refuses ids together with --all or neither, a stdin that isn't a terminal, and a received folder that isn't there
     steps:
       - id: json
         do: cli.run
         with: { command: commands-approve, args: [--json] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor approve: --json isn't available: approve asks a person about each file\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown flag: --json\nRun 'proctor --help' for usage.\n" }
+      - id: yes
+        do: cli.run
+        with: { command: commands-approve, args: [--all, --yes] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown flag: --yes\nRun 'proctor --help' for usage.\n" }
       - id: both
         do: cli.run
         with: { command: commands-approve, args: [--all, R-001] }
@@ -359,10 +356,10 @@ scenarios:
         do: cli.run
         with: { command: commands-approve, args: [--all] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor approve: stdin isn't a terminal, so no one can answer; run it in a terminal, or give --yes to approve without asking\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor approve: stdin isn't a terminal, so no one can answer; an approval is a person's decision: run proctor approve yourself, in a terminal\n" }
       - id: no-received
         do: cli.run
-        with: { command: commands-approve, args: [--all, --yes, -c, proctor/environments/selfcheck/run/proctor.yaml, --received, /tmp/proctor-commands-nowhere] }
+        with: { command: commands-approve, args: [--all, -c, proctor/environments/selfcheck/run/proctor.yaml, --received, /tmp/proctor-commands-nowhere] }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor approve: --received /tmp/proctor-commands-nowhere doesn't exist\n" }
 
@@ -406,7 +403,7 @@ scenarios:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor logs normalize: proctor/environments/selfcheck/commands-logs is a directory; give the log file itself, a regular file\n" }
 
   - id: CMD-011
-    name: validate, integrity, report and version print their JSON documents, integrity passes a clean commit, and validate --commit reads the commit
+    name: validate, report and version print their JSON documents, validate --commit passes a clean commit and reads the commit
     steps:
       - id: validate
         do: cli.run
@@ -428,16 +425,17 @@ scenarios:
         expect:
           equal: { $.exit_code: 4 }
           contains: { $.stdout_text: "INT-05  proctor/environments/selfcheck/unlisted/specs/extra.yaml: looks like a specification, but the manifest doesn't list it" }
-      - id: integrity-clean
+      - id: validate-commit-clean
         do: cli.run
-        with: { command: commands-integrity, args: [--commit, HEAD] }
+        with: { command: commands-validate-commit }
         timeout: 60s
         expect:
           equal: { $.exit_code: 0 }
           contains: { $.stdout_text: "\nRESULT: PASSED (exit 0, local, non-authoritative)\n" }
-      - id: integrity-json
+          matches: { $.stdout_text: "(?s).*\nCommit:          [0-9a-f]{40}\n.*" }
+      - id: validate-commit-json
         do: cli.run
-        with: { command: commands-integrity, args: [--commit, HEAD, --json, -c, proctor/environments/selfcheck/unlisted/proctor.yaml] }
+        with: { command: commands-validate-commit, args: [--json, -c, proctor/environments/selfcheck/unlisted/proctor.yaml] }
         expect:
           equal:
             $.exit_code: 4
@@ -447,18 +445,9 @@ scenarios:
             $.stdout_json.report.findings[0].rule: INT-05
             $.stdout_json.report.findings[0].path: proctor/environments/selfcheck/unlisted/specs/extra.yaml
           matches: { $.stdout_json.report.commit: "[0-9a-f]{40}" }
-      - id: failed
-        do: cli.run
-        with: { command: commands-report, args: [failed, --json, --report, proctor/environments/selfcheck/run/report.json] }
-        expect:
-          equal:
-            $.exit_code: 0
-            $.stdout_json.result: failed
-            $.stdout_json.scenarios: 2
-            $.stdout_json.not_passed: [{ id: R-002, specification: proctor/environments/selfcheck/run/specs/run.yaml, result: FAIL }]
       - id: show
         do: cli.run
-        with: { command: commands-report, args: [show, R-002, --json, --report, proctor/environments/selfcheck/run/report.json] }
+        with: { command: commands-report, args: [show, R-002, --json, proctor/environments/selfcheck/run/report.json] }
         expect:
           equal:
             $.exit_code: 0
@@ -470,15 +459,15 @@ scenarios:
           length: { $.stdout_json.scenarios: 1 }
       - id: show-unknown
         do: cli.run
-        with: { command: commands-report, args: [show, NOPE, --report, proctor/environments/selfcheck/run/report.json] }
+        with: { command: commands-report, args: [show, NOPE, proctor/environments/selfcheck/run/report.json] }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor report show: proctor/environments/selfcheck/run/report.json has no scenario, table or table case \"NOPE\"\n" }
-      - id: failed-missing
+      - id: show-missing
         do: cli.run
-        with: { command: commands-report, args: [failed, --report, /tmp/proctor-commands-nowhere.json] }
+        with: { command: commands-report, args: [show, R-002, /tmp/proctor-commands-nowhere.json] }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "proctor report failed: open /tmp/proctor-commands-nowhere.json: " }
+          contains: { $.stderr_text: "proctor report show: open /tmp/proctor-commands-nowhere.json: " }
       - id: version
         do: cli.run
         with: { command: commands-proctor, args: [version, --json] }
@@ -489,7 +478,7 @@ scenarios:
             $.stdout_text: "(?s)\\{\n  \"version\": \"[^\"]+\",\n  \"protocol\": 2,\n  \"features\": \\[\n.*\n    \"run\\.instances\",\n.*\n    \"validate\\.no_git\",\n.*\\]\n\\}\n"
 
   - id: CMD-012
-    name: proctor alone, an unknown command and proctor mutants alone exit 3, and proctor -v prints the version
+    name: proctor alone, an unknown command, proctor mutants, report and logs alone and the removed report failed exit 3, and proctor -v prints the version
     steps:
       - id: alone
         do: cli.run
@@ -508,6 +497,23 @@ scenarios:
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
           contains: { $.stderr_text: "Available Commands:\n  generate " }
+      - id: report
+        do: cli.run
+        with: { command: commands-proctor, args: [report] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "Available Commands:\n  show " }
+      - id: logs
+        do: cli.run
+        with: { command: commands-proctor, args: [logs] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "Available Commands:\n  normalize " }
+      - id: report-failed
+        do: cli.run
+        with: { command: commands-report, args: [failed] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown command \"failed\" for \"proctor report\"\nRun 'proctor --help' for usage.\n" }
       - id: version
         do: cli.run
         with: { command: commands-proctor, args: [-v] }
@@ -516,7 +522,7 @@ scenarios:
           matches: { $.stdout_text: "[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?\n" }
 
   - id: CMD-013
-    name: a rehearsal of an authoritative run skips only the OIDC identity and GitHub's CODEOWNERS check, says so, and still refuses a binding's malformed programs (REP-11), an --env-file inside the checkout (MODE-01) and a cli driver without a wrapper (MODE-06); version --features lists rehearsals, program subjects, the authoritative --env-file, the UNOWNED count, the INT-11 404 cause, INT-23 and MODE-06
+    name: a rehearsal of an authoritative run skips only the OIDC identity and GitHub's CODEOWNERS check, says so, and still refuses a binding's malformed programs (REP-11), an --env-file inside the checkout (MODE-01) and a cli driver without a wrapper or a container (MODE-06); version --features lists rehearsals, program subjects, the authoritative --env-file, the UNOWNED count, the INT-11 404 cause, INT-23 and MODE-06
     steps:
       - id: json
         do: cli.run
@@ -542,7 +548,7 @@ scenarios:
             $.stdout_json.errors:
               - "MODE-01: the binding proctor/environments/selfcheck/commands-auth/programs.yaml is inside the repository checkout; in authoritative mode it must come from outside it"
               - "MODE-01: the --env-file proctor/environments/selfcheck/commands-auth/programs.yaml is inside the repository checkout; in authoritative mode it must come from outside it, as the binding does, so the tested commit can't choose the values of the binding's variables"
-              - "MODE-06: the binding gives the cli driver cli no wrapper, so its commands would run on the job's host, where a command can read the job's tokens and rewrite the report; in authoritative mode give drivers.cli.wrapper, a program outside the checkout that runs each command isolated from the host, such as in a container without network"
+              - "MODE-06: the binding gives the cli driver cli neither a wrapper nor a container, so its commands would run on the job's host, where a command can read the job's tokens and rewrite the report; in authoritative mode give drivers.cli.container, the environment's running container to run each command in, or drivers.cli.wrapper, a program outside the checkout that runs each command isolated from the host, such as proctor-sandbox"
             $.stdout_json.trust.cli_commands: unchanged
           matches:
             $.stdout_json.trust.reason: "^a rehearsal runs the authoritative checks on this machine .*no verdict may accept it$"

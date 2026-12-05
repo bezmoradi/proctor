@@ -1,9 +1,7 @@
-version: 2
 project: judging-cut
 manifest: manifest.yaml
 requires:
-  proctor: ">=0.0.0"
-  features: [cli, matchers.excludes]
+  features: [cli, environment, matchers.excludes]
 drivers:
   cli:
     official: cli
@@ -14,3 +12,6 @@ drivers:
           args: [-c, "head -c 1100000 /dev/zero | tr '\\000' x; echo y"]
           kind: observe
           targets: [checks]
+environment:
+  up: env/up.sh
+  down: env/down.sh

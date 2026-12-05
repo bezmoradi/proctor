@@ -101,7 +101,7 @@ func approvedChanges(repo Source, bt, ht map[string]gitrepo.Entry, configPath st
 			id, what, reason = logID, "approved log ", "removed; the scenario or table fails log_not_approved until one is approved, or its approved_log is dropped"
 		}
 		d := transcript.Compare(was, now, 0, true)
-		c := ExpectationChange{Scenario: id, What: what + p, approvedFile: true}
+		c := ExpectationChange{Scenario: id, What: what + p}
 		switch {
 		case !inBase:
 			c.From, c.To = "none", fmt.Sprintf("added, %d lines", d.Added)

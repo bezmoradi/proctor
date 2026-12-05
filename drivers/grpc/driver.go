@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/simprobe"
 	grpclib "google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/health/grpc_health_v1"
@@ -87,7 +88,7 @@ var PolicySchema = map[string]any{
 		protoFilesKey: map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}},
 		"methods":     map[string]any{"type": "object", "additionalProperties": entrySchema},
 		"health":      closed(map[string]any{"service": map[string]any{"type": "string"}}),
-		simTargetKey:  map[string]any{"type": "boolean"},
+		simprobe.Key:  map[string]any{"type": "boolean"},
 	},
 	"additionalProperties": false,
 }

@@ -8,10 +8,10 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/fakerec"
 	_ "google.golang.org/genproto/googleapis/rpc/errdetails"
 	spb "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc"
@@ -29,7 +29,8 @@ import (
 )
 
 const (
-	SimName       = "proctor-sim-grpc"
+	SimName       = "proctor-sim"
+	Mode          = "grpc"
 	ControlRoot   = "__proctor"
 	ControlPrefix = "/" + ControlRoot + "/"
 	RoutesPath    = ControlPrefix + "routes"
@@ -361,7 +362,7 @@ func (s *Server) routesInfo(fwd bool) map[string]any {
 	for _, r := range s.routes.List {
 		list = append(list, routeInfo{ID: r.ID, Service: r.Service, Method: r.Method})
 	}
-	return map[string]any{"sim": SimName, "version": s.version, "sha256": s.routes.SHA256, "files": s.routes.Files, "routes": list, "methods": s.routes.MethodNames(), "forwarded": fwd}
+	return map[string]any{"sim": SimName, "mode": Mode, "version": s.version, "sha256": s.routes.SHA256, "files": s.routes.Files, "routes": list, "methods": s.routes.MethodNames(), "forwarded": fwd}
 }
 
 func (s *Server) unknownMethod(name string) string {
@@ -369,40 +370,26 @@ func (s *Server) unknownMethod(name string) string {
 }
 
 func (s *Server) received(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	var rq ReceivedQuery
-	if v := q.Get("after"); v != "" {
-		n, err := strconv.ParseUint(v, 10, 64)
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, controlError{Error: fmt.Sprintf("after %q must be a whole number", v), Code: "bad_request"})
-			return
-		}
-		rq.After = n
-	}
-	rq.Method = q.Get("method")
-	desc, known := s.routes.Methods[rq.Method]
-	if rq.Method != "" && !known {
-		writeJSON(w, http.StatusBadRequest, controlError{Error: s.unknownMethod(rq.Method), Code: "unknown_method"})
+	sc, err := fakerec.ScopeFromValues(r.URL.Query())
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, controlError{Error: err.Error(), Code: "bad_query"})
 		return
 	}
-	if raw, has := q["message"]; has {
-		if rq.Method == "" {
-			writeJSON(w, http.StatusBadRequest, controlError{Error: "message needs method, whose request type it is read as", Code: "bad_request"})
-			return
+	if v, ok := sc.Where.Exact("$.method"); ok {
+		if name, isText := v.(string); isText {
+			if _, known := s.routes.Methods[name]; !known {
+				writeJSON(w, http.StatusBadRequest, controlError{Error: s.unknownMethod(name), Code: "unknown_method"})
+				return
+			}
 		}
-		v, err := decodeJSON([]byte(raw[0]))
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, controlError{Error: "message is not JSON: " + err.Error(), Code: "bad_message"})
-			return
-		}
-		c, err := s.routes.canonicalSubset(desc.Input(), v)
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, controlError{Error: fmt.Sprintf("message isn't a part of %s: %v", desc.Input().FullName(), err), Code: "bad_message"})
-			return
-		}
-		rq.Message, rq.HasMsg = c, true
 	}
-	a, err := s.journal.query(rq)
+	if v, ok := sc.Where.Exact("$.route"); ok {
+		if id, isText := v.(string); isText && id != "" && !s.routes.Has(id) {
+			writeJSON(w, http.StatusBadRequest, controlError{Error: fmt.Sprintf("route %q is not in the route file", id), Code: "unknown_route"})
+			return
+		}
+	}
+	a, err := s.journal.query(sc)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, controlError{Error: err.Error(), Code: "internal"})
 		return

@@ -37,6 +37,7 @@ var (
 type host struct {
 	name      string
 	official  string
+	mode      string
 	repo      bool
 	command   []string
 	image     string
@@ -265,7 +266,7 @@ func planSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 			continue
 		}
 		file := "proctor-driver-" + dc.Official
-		h := &host{name: name, official: dc.Official, path: filepath.Join(opt.DriverDir, file)}
+		h := &host{name: name, official: dc.Official, mode: model.FakeMode(cfg, name), path: filepath.Join(opt.DriverDir, file)}
 		sha, err := fileSHA(h.path)
 		if err != nil {
 			probs.add(ExitError, "driver %s: cannot read %s: %v", name, h.path, err)
@@ -322,12 +323,13 @@ func planSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 
 const (
 	officialCLI      = "cli"
+	cliContainerKey  = "container"
 	officialCompose  = "compose"
 	officialDesktop  = "desktop"
 	officialFS       = "fs"
-	officialNotebook = "notebook"
 	officialSQLite   = "sqlite"
 	repositoryKey    = "repository"
+	programsKey      = "programs"
 	composeImagesKey = "images"
 	composeAppLogKey = "app_log"
 )
@@ -335,11 +337,16 @@ const (
 func addRepository(cfg *model.Config, b *model.Binding, opt Options, conns map[string]any, probs *problems) {
 	for _, name := range sortedKeys(cfg.Drivers) {
 		dc := cfg.Drivers[name]
-		if dc.Repository() || (dc.Official != officialCLI && dc.Official != officialDesktop && dc.Official != officialFS && dc.Official != officialNotebook && dc.Official != officialSQLite) || opt.Withheld[name] != "" {
+		fileFake := model.FileFake(model.FakeMode(cfg, name))
+		if dc.Repository() || (dc.Official != officialCLI && dc.Official != officialDesktop && dc.Official != officialFS && !fileFake && dc.Official != officialSQLite) || opt.Withheld[name] != "" {
 			continue
 		}
 		set := false
-		for _, k := range []string{repositoryKey, repositoryKey + "_env"} {
+		keys := []string{repositoryKey, repositoryKey + "_env"}
+		if dc.Official == officialCLI {
+			keys = append(keys, programsKey, programsKey+"_env")
+		}
+		for _, k := range keys {
 			if _, has := b.Drivers[name][k]; has {
 				probs.add(ExitInvalid, "binding: drivers.%s.%s is set by Proctor; remove it", name, k)
 				set = true
@@ -353,8 +360,8 @@ func addRepository(cfg *model.Config, b *model.Binding, opt Options, conns map[s
 		case (opt.Checkout == "" || err != nil) && dc.Official == officialFS:
 			probs.add(ExitError, "driver %s: this command has no repository for the driver to keep its roots outside of", name)
 			continue
-		case (opt.Checkout == "" || err != nil) && dc.Official == officialNotebook:
-			probs.add(ExitError, "driver %s: this command has no repository for the driver to keep its notebook outside of", name)
+		case (opt.Checkout == "" || err != nil) && fileFake:
+			probs.add(ExitError, "driver %s: this command has no repository for the driver to keep the file its fake writes outside of", name)
 			continue
 		case (opt.Checkout == "" || err != nil) && dc.Official == officialSQLite:
 			probs.add(ExitError, "driver %s: this command has no repository for the driver to keep its databases outside of", name)
@@ -370,7 +377,7 @@ func addRepository(cfg *model.Config, b *model.Binding, opt Options, conns map[s
 		if conn == nil {
 			conn = map[string]any{}
 		}
-		if dc.Official == officialFS || dc.Official == officialNotebook || dc.Official == officialSQLite {
+		if dc.Official == officialFS || fileFake || dc.Official == officialSQLite {
 			conn[repositoryKey] = map[string]any{"root": root}
 			conns[name] = conn
 			continue
@@ -380,6 +387,15 @@ func addRepository(cfg *model.Config, b *model.Binding, opt Options, conns map[s
 			paths = append(paths, p)
 		}
 		conn[repositoryKey] = map[string]any{"root": root, "protected_root": opt.ProtectedRoot, "protected_paths": paths}
+		if dc.Official == officialCLI && len(b.Programs) > 0 {
+			programs := map[string]any{}
+			for _, p := range sortedKeys(b.Programs) {
+				if pr := b.Programs[p]; pr != nil && pr.Path != "" {
+					programs[p] = pr.Path
+				}
+			}
+			conn[programsKey] = programs
+		}
 		conns[name] = conn
 	}
 }
@@ -426,7 +442,7 @@ func checkBindingAppLogs(cfg *model.Config, b *model.Binding, probs *problems) {
 		probs.add(ExitInvalid, "binding: app_logs is set, but proctor.yaml has no app_logs, so the application's log would not be checked; remove app_logs from the binding or add it to proctor.yaml (EXE-10)")
 	case cfg.AppLogs == nil:
 	case b.AppLogs == nil || (b.AppLogs.File == "" && b.AppLogs.OTel == ""):
-		probs.add(ExitInvalid, "binding: app_logs.file or app_logs.otel is required, because proctor.yaml has app_logs: give the path of the application's log file, or the endpoint of the proctor-sim-otel receiver the application exports its logs to (EXE-10)")
+		probs.add(ExitInvalid, "binding: app_logs.file or app_logs.otel is required, because proctor.yaml has app_logs: give the path of the application's log file, or the endpoint of the proctor-sim otel receiver the application exports its logs to (EXE-10)")
 	case b.AppLogs.File != "" && b.AppLogs.OTel != "":
 		probs.add(ExitInvalid, "binding: app_logs has both file and otel; give exactly one (EXE-10)")
 	case b.AppLogs.OTel != "":
@@ -945,7 +961,9 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 	case st.Identity != "" && op.Credential == protocol.CredentialNone:
 		problem("EXE-01", "identity", "operation %s takes no credential, so it can't have an identity; remove identity", st.Do)
 	case st.Identity == "" && op.Credential == protocol.CredentialRequired:
-		problem("EXE-01", "identity", "operation %s needs a credential; name an identity", st.Do)
+		problem("AUTH-05", "identity", "operation %s needs a credential; name the identity it sends", st.Do)
+	case st.Identity == "" && op.Credential == protocol.CredentialOptional:
+		problem("AUTH-05", "identity", "operation %s can send a credential, so name the identity it acts as: one it sends, or one of type none, such as anonymous, to send none", st.Do)
 	}
 	args := argsSent(op.ArgsSchema, st.With)
 	repeated := map[string]bool{}
@@ -1128,9 +1146,9 @@ func argsSent(argsSchema, with any) any {
 	return with
 }
 
-var cliDirKey = regexp.MustCompile(`^commands\.[^.]+\.dir$`)
+var cliDirKey = regexp.MustCompile(`^commands\.[^.]+\.(dir|program)$`)
 
-var cliDirPlaces = regexp.MustCompile(`^commands\.[^.]+\.(dir|args\[[0-9]+\]|fixed_env\.[A-Za-z_][A-Za-z0-9_]*)$`)
+var cliDirPlaces = regexp.MustCompile(`^commands\.[^.]+\.(program|dir|args\[[0-9]+\]|fixed_env\.[A-Za-z_][A-Za-z0-9_]*)$`)
 
 func instanceRefProblems(policy any, cli bool) []string {
 	var out []string
@@ -1142,16 +1160,16 @@ func instanceRefProblems(policy any, cli bool) []string {
 		for _, name := range names {
 			switch {
 			case name == model.InstanceDirRef && cli && cliDirKey.MatchString(at) && !strings.HasPrefix(s, "${"+name+"}"):
-				out = append(out, fmt.Sprintf("%s: a command's dir can hold ${%s} only at its start, as ${%s} or ${%s}/<folder>", at, name, name, name))
+				out = append(out, fmt.Sprintf("%s: a command's program and dir can hold ${%s} only at their start, such as ${%s}/<path>", at, name, name))
 			case name == model.InstanceDirRef && cli && cliDirPlaces.MatchString(at):
 			case name == model.InstanceDirRef && cli:
-				out = append(out, fmt.Sprintf("%s: ${%s} works in the cli driver's policy only in a command's dir, args and fixed_env, so a command can run in the instance's folder and be given paths in it; ${%s} and ${%s} work anywhere in the policy, and Proctor fills in all three before the driver starts", at, name, expr.InstanceName, expr.InstanceIndex))
+				out = append(out, fmt.Sprintf("%s: ${%s} works in the cli driver's policy only in a command's program, dir, args and fixed_env, so a command can run a program in the instance's folder, run in it and be given paths in it; ${%s} and ${%s} work anywhere in the policy, and Proctor fills in all three before the driver starts", at, name, expr.InstanceName, expr.InstanceIndex))
 			case name == model.InstanceDirRef:
-				out = append(out, fmt.Sprintf("%s: ${%s} isn't available in this driver's policy, only in the cli driver's dir, args and fixed_env, in steps, expectations and invariants, and in environment.binding and mutation.binding; a policy can use ${%s} and ${%s}, which Proctor fills in before the driver starts", at, name, expr.InstanceName, expr.InstanceIndex))
+				out = append(out, fmt.Sprintf("%s: ${%s} isn't available in this driver's policy, only in the cli driver's program, dir, args and fixed_env, in steps, expectations and invariants, and in environment.binding; a policy can use ${%s} and ${%s}, which Proctor fills in before the driver starts", at, name, expr.InstanceName, expr.InstanceIndex))
 			case strings.HasPrefix(name, "instance.") && !expr.IsInstance(name):
-				out = append(out, fmt.Sprintf("%s: ${%s} isn't an instance reference; a driver policy can use ${%s} and ${%s}, and a cli command's dir, args and fixed_env ${%s} too, which Proctor fills in before the driver starts", at, name, expr.InstanceName, expr.InstanceIndex, expr.InstanceDir))
+				out = append(out, fmt.Sprintf("%s: ${%s} isn't an instance reference; a driver policy can use ${%s} and ${%s}, and a cli command's program, dir, args and fixed_env ${%s} too, which Proctor fills in before the driver starts", at, name, expr.InstanceName, expr.InstanceIndex, expr.InstanceDir))
 			case !expr.IsInstance(name):
-				out = append(out, fmt.Sprintf("%s: ${%s} can't be used in a driver policy, which is fixed in proctor.yaml: Proctor fills in only ${%s} and ${%s} there, and ${%s} in a cli command's dir, args and fixed_env. Write {} where an entry stands for a step's reference, such as a path in an http policy, and $${ for a literal ${", at, name, expr.InstanceName, expr.InstanceIndex, expr.InstanceDir))
+				out = append(out, fmt.Sprintf("%s: ${%s} can't be used in a driver policy, which is fixed in proctor.yaml: Proctor fills in only ${%s} and ${%s} there, and ${%s} in a cli command's program, dir, args and fixed_env. Write {} where an entry stands for a step's reference, such as a path in an http policy, and $${ for a literal ${", at, name, expr.InstanceName, expr.InstanceIndex, expr.InstanceDir))
 			}
 		}
 	}

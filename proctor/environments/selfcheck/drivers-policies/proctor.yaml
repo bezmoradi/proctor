@@ -1,4 +1,3 @@
-version: 2
 project: drivers-policies
 manifest: manifest.yaml
 drivers:
@@ -24,3 +23,5 @@ drivers:
     policy:
       scope:
         - { label: com.docker.compose.project, value: "p-*" }
+identities:
+  anonymous: { type: none }

@@ -1,12 +1,12 @@
-version: 2
 project: validation-scope
 manifest: manifest.yaml
 drivers:
   http: { official: http }
   vault: { official: http }
   ws: { official: ws }
-  api: { official: stub }
+  api: { official: fake, policy: { mode: http } }
 identities:
+  anonymous: { type: none }
   alice: { type: bearer }
 relations:
   - act: { driver: http, target: "/api/rooms/{}/messages" }

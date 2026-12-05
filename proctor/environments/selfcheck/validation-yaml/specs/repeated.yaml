@@ -1,5 +1,3 @@
-version: 2
-suite: repeated
 scenarios:
   - id: Y-005
     name: states one expected value twice

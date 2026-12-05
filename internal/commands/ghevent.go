@@ -23,14 +23,16 @@ var fullSHA = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 var eventNames = "pull_request, pull_request_review, merge_group and push"
 
 type ghEvent struct {
-	name    string
-	sha     string
-	prHead  string
-	base    string
-	after   string
-	labels  []string
-	isPR    bool
-	isGroup bool
+	name     string
+	sha      string
+	prHead   string
+	base     string
+	after    string
+	isPR     bool
+	isGroup  bool
+	number   int
+	headRef  string
+	headRepo string
 }
 
 type eventError struct {
@@ -119,12 +121,14 @@ func readGitHubEvent() (*ghEvent, error) {
 		Before      *string `json:"before"`
 		After       *string `json:"after"`
 		PullRequest *struct {
-			Head *struct {
-				SHA *string `json:"sha"`
+			Number int `json:"number"`
+			Head   *struct {
+				SHA  *string `json:"sha"`
+				Ref  string  `json:"ref"`
+				Repo *struct {
+					FullName string `json:"full_name"`
+				} `json:"repo"`
 			} `json:"head"`
-			Labels []struct {
-				Name *string `json:"name"`
-			} `json:"labels"`
 		} `json:"pull_request"`
 		MergeGroup *struct {
 			BaseSHA *string `json:"base_sha"`
@@ -151,11 +155,9 @@ func readGitHubEvent() (*ghEvent, error) {
 		if ev.prHead, err = field(doc.PullRequest.Head.SHA, "pull_request.head.sha"); err != nil {
 			return nil, err
 		}
-		for _, l := range doc.PullRequest.Labels {
-			if l.Name == nil {
-				return nil, eventFail("MODE-07", "the %s event file has a pull_request.labels entry without a name; leave GITHUB_EVENT_PATH as GitHub sets it", name)
-			}
-			ev.labels = append(ev.labels, *l.Name)
+		ev.number, ev.headRef = doc.PullRequest.Number, doc.PullRequest.Head.Ref
+		if doc.PullRequest.Head.Repo != nil {
+			ev.headRepo = doc.PullRequest.Head.Repo.FullName
 		}
 	case ev.isGroup:
 		if doc.MergeGroup == nil {
@@ -182,44 +184,6 @@ func readGitHubEvent() (*ghEvent, error) {
 		return nil, eventFail("MODE-07", "the %s event names commit %s, but GITHUB_SHA is %s; leave GITHUB_SHA and GITHUB_EVENT_PATH as GitHub sets them", name, ev.after, sha)
 	}
 	return ev, nil
-}
-
-func (ev *ghEvent) changeKind() (string, error) {
-	var found []string
-	for _, l := range ev.labels {
-		if strings.HasPrefix(strings.ToLower(l), protdiff.KindLabelPrefix) {
-			found = append(found, l)
-		}
-	}
-	switch len(found) {
-	case 0:
-		return "", nil
-	case 1:
-		kind := strings.TrimPrefix(strings.ToLower(found[0]), protdiff.KindLabelPrefix)
-		for _, k := range protdiff.Kinds {
-			if k == kind {
-				return kind, nil
-			}
-		}
-		return "", eventFail("CHG-03", "the pull request's label %q names no change kind; use %s", found[0], kindLabels())
-	}
-	return "", eventFail("CHG-03", "the pull request has %d proctor: labels (%s); keep one of %s", len(found), strings.Join(quoteAll(found), ", "), kindLabels())
-}
-
-func kindLabels() string {
-	var out []string
-	for _, k := range protdiff.Kinds {
-		out = append(out, protdiff.KindLabelPrefix+k)
-	}
-	return strings.Join(out, ", ")
-}
-
-func quoteAll(list []string) []string {
-	out := make([]string, len(list))
-	for i, s := range list {
-		out[i] = fmt.Sprintf("%q", s)
-	}
-	return out
 }
 
 func (ev *ghEvent) commits(repo *gitrepo.Repo, head string) (base, prHead string, err error) {
@@ -261,57 +225,10 @@ func (ev *ghEvent) commits(repo *gitrepo.Repo, head string) (base, prHead string
 func newCICmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ci",
-		Short: "Read what a GitHub Actions job is about from its event",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cmd.SetOut(stderr)
-			_ = cmd.Help()
-			return exitCode(exitInvalid)
-		},
+		Short: "Decide from a GitHub Actions job's event and GitHub's API whether its pull request head is approved",
+		Args:  cobra.NoArgs,
+		RunE:  parentHelp(stderr),
 	}
-	var repoDir string
-	base := &cobra.Command{
-		Use:   "base",
-		Short: "Print the base commit of this GitHub Actions job's pull request, merge group or push, checked against the checkout",
-		Long: `Reads GITHUB_EVENT_NAME, GITHUB_EVENT_PATH and GITHUB_SHA and prints the base commit to compare
-the checked-out commit with: for pull_request and pull_request_review, the first parent of GitHub's
-test merge, after checking that its second parent is the pull request head; for merge_group,
-merge_group.base_sha; for push, before. A merge group's or push's base must be an ancestor of the
-checked-out commit, and a push that created the branch has none. Any other event exits 3.
-
-Run it before any code from the pull request runs on the job's host, which could rewrite the
-event file. See docs/guides/ci-github.md.`,
-		Example: `  echo "base=$(proctor ci base)" >> "$GITHUB_OUTPUT"`,
-		Args:    cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return exitWith(ciBase(repoDir, stdout, stderr))
-		},
-	}
-	base.Flags().StringVarP(&repoDir, "repo", "r", ".", "repository directory")
-	cmd.AddCommand(base)
+	cmd.AddCommand(newCIApprovalCmd(stdout, stderr))
 	return cmd
-}
-
-func ciBase(repoDir string, stdout, stderr io.Writer) int {
-	ev, err := readGitHubEvent()
-	if err != nil {
-		fmt.Fprintf(stderr, "proctor ci base: %s\n", safe(err.Error()))
-		return eventExit(err)
-	}
-	repo, err := gitrepo.Open(repoDir)
-	if err != nil {
-		fmt.Fprintf(stderr, "proctor: %s\n", safe(err.Error()))
-		return exitInvalid
-	}
-	head, err := repo.ResolveCommit("HEAD")
-	if err != nil {
-		fmt.Fprintf(stderr, "proctor ci base: INT-09: the checkout: %s; run it in a Git checkout of the commit the event is about\n", safe(err.Error()))
-		return exitIntegrity
-	}
-	base, _, err := ev.commits(repo, head)
-	if err != nil {
-		fmt.Fprintf(stderr, "proctor ci base: %s\n", safe(err.Error()))
-		return eventExit(err)
-	}
-	fmt.Fprintln(stdout, base)
-	return exitOK
 }

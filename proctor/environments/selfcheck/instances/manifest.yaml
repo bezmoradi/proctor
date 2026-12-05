@@ -1,4 +1,3 @@
-version: 2
 specifications:
   - { id: first, path: specs/first.yaml, place: every_instance_first }
   - { id: a, path: specs/a.yaml }

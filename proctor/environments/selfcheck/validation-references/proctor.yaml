@@ -1,4 +1,3 @@
-version: 2
 project: selfcheck-validation-references
 manifest: manifest.yaml
 secrets: [key]
@@ -18,3 +17,5 @@ drivers:
           kind: observe
           targets: [values]
           extra_args: 1
+identities:
+  anonymous: { type: none }

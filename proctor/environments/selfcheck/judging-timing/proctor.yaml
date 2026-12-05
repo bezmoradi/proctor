@@ -1,9 +1,7 @@
-version: 2
 project: judging-timing
 manifest: manifest.yaml
 requires:
-  proctor: ">=0.0.0"
-  features: [cleanup, cli, matchers.matches, step.timeout]
+  features: [cleanup, cli, environment, matchers.matches, step.timeout]
 drivers:
   cli:
     official: cli
@@ -36,3 +34,6 @@ drivers:
           args: [-c, "sleep 3; echo done"]
           kind: observe
           targets: [checks]
+environment:
+  up: env/up.sh
+  down: env/down.sh

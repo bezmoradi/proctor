@@ -1,4 +1,3 @@
-version: 2
 project: drivers-lambda-policy
 manifest: manifest.yaml
 drivers:

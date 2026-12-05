@@ -19,17 +19,124 @@ import (
 type Build struct {
 	Version  string
 	Features []string
+	Repo     string
 }
 
 var Running Build
 
 const requiresRule = "INT-22"
 
+type Series struct {
+	Major, Minor int
+}
+
+func (s Series) String() string { return strconv.Itoa(s.Major) + "." + strconv.Itoa(s.Minor) }
+
+func (s Series) next() Series { return Series{s.Major, s.Minor + 1} }
+
+func (s Series) Before(o Series) bool {
+	return s.Major < o.Major || s.Major == o.Major && s.Minor < o.Minor
+}
+
 var (
-	minVersion     = regexp.MustCompile(`^>=\s*(\d+)\.(\d+)\.(\d+)$`)
-	coreVersion    = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)`)
-	releaseVersion = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)$`)
+	seriesForm   = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$`)
+	versionForm  = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})(?:-(.+))?$`)
+	describeTail = regexp.MustCompile(`(?:^|-)(?:[0-9]+-g[0-9a-f]+|dirty)(?:-|$)`)
 )
+
+func ParseSeries(s string) (Series, bool) {
+	m := seriesForm.FindStringSubmatch(s)
+	if m == nil {
+		return Series{}, false
+	}
+	major, _ := strconv.Atoi(m[1])
+	minor, _ := strconv.Atoi(m[2])
+	return Series{major, minor}, true
+}
+
+type BuildSeries struct {
+	From        Series
+	Known       bool
+	Development bool
+}
+
+func SeriesOf(version string) BuildSeries {
+	m := versionForm.FindStringSubmatch(version)
+	if m == nil || m[1] == "0" && m[2] == "0" && m[3] == "0" {
+		return BuildSeries{}
+	}
+	from, _ := ParseSeries(m[1] + "." + m[2])
+	return BuildSeries{From: from, Known: true, Development: m[4] != "" && describeTail.MatchString(m[4])}
+}
+
+func (b BuildSeries) Reads(s Series) bool {
+	return b.Known && (s == b.From || b.Development && s == b.From.next())
+}
+
+func (b BuildSeries) Writes() string {
+	switch {
+	case !b.Known:
+		return ""
+	case b.Development:
+		return b.From.next().String()
+	}
+	return b.From.String()
+}
+
+func RunningSeries() BuildSeries { return SeriesOf(Running.Version) }
+
+func releasesPage() string { return "https://github.com/" + Running.Repo + "/releases" }
+
+func ReleaseNotes(s Series) string { return releasesPage() + "/tag/v" + s.String() + ".0" }
+
+func InstallCommand(s Series) string {
+	return "curl -fsSL " + releasesPage() + "/download/v" + s.String() + ".0/install.sh | sh"
+}
+
+const maxNotesLinks = 3
+
+func BreakingNotes(after, upTo Series) string {
+	if after.Major == upTo.Major && upTo.Minor-after.Minor <= maxNotesLinks {
+		var links []string
+		for m := after.Minor + 1; m <= upTo.Minor; m++ {
+			links = append(links, ReleaseNotes(Series{upTo.Major, m}))
+		}
+		return strings.Join(links, ", ")
+	}
+	return fmt.Sprintf("the notes of each release from %s to %s on %s", after.next(), upTo, releasesPage())
+}
+
+func describeRunning(b BuildSeries) string {
+	switch {
+	case !b.Known:
+		return Running.Version + ", built from a clone without Proctor's release tags, so it doesn't know its series and reads none"
+	case b.Development:
+		return fmt.Sprintf("%s, a development build that reads series %s and %s", Running.Version, b.From, b.From.next())
+	}
+	return fmt.Sprintf("%s, of series %s", Running.Version, b.From)
+}
+
+func seriesRefusal(configPath string, want Series, b BuildSeries) string {
+	head := fmt.Sprintf("%s is written for Proctor %s (requires.proctor), and this Proctor is %s. ", configPath, want, describeRunning(b))
+	install := fmt.Sprintf("Install %s with %s (or a later %s patch from %s)", want, InstallCommand(want), want, releasesPage())
+	switch {
+	case !b.Known:
+		return head + install + ", or build this one again from a clone that has the tags (git fetch --tags)"
+	case want.Before(b.From):
+		return head + install + fmt.Sprintf(", or make the edits listed under Breaking changes in %s and set requires.proctor to %q", BreakingNotes(want, b.From), b.From.String())
+	}
+	return head + install + fmt.Sprintf("; what changed is listed under Breaking changes in %s", BreakingNotes(b.From, want))
+}
+
+func DeclaredSeries(config []byte) (Series, bool) {
+	var head struct {
+		Requires *model.Requirements `yaml:"requires"`
+	}
+	if yaml.Unmarshal(config, &head) != nil || head.Requires == nil {
+		return Series{}, false
+	}
+	return ParseSeries(head.Requires.Proctor)
+}
 
 func (r *Report) checkRunningBuild(configPath string, data []byte) bool {
 	var head struct {
@@ -48,13 +155,14 @@ func (r *Report) checkRunningBuild(configPath string, data []byte) bool {
 		refuse("requires names neither proctor nor features; remove it, or say what the specifications need")
 	}
 	if req.Proctor != "" {
-		want := minVersion.FindStringSubmatch(strings.TrimSpace(req.Proctor))
-		have := coreVersion.FindStringSubmatch(Running.Version)
+		want, valid := ParseSeries(req.Proctor)
+		b := RunningSeries()
 		switch {
-		case want == nil:
-			refuse("requires.proctor %q must be >= and a version, such as \">=0.5.0\"", req.Proctor)
-		case have == nil || compareVersions(have[1:], want[1:]) < 0:
-			refuse("this Proctor is %s, and %s requires %s; install a release that meets it", Running.Version, configPath, req.Proctor)
+		case !valid:
+			refuse("requires.proctor %q must name a release series, its major and minor version%s; a series covers its patch releases", req.Proctor, seriesExample(b))
+		case !b.Reads(want):
+			refuse("%s", seriesRefusal(configPath, want, b))
+			return false
 		}
 	}
 	has := map[string]bool{}
@@ -74,25 +182,11 @@ func (r *Report) checkRunningBuild(configPath string, data []byte) bool {
 	return ok
 }
 
-func RunningMinimum() string {
-	if have := releaseVersion.FindStringSubmatch(Running.Version); have != nil {
-		return ">=" + have[1] + "." + have[2] + "." + have[3]
+func seriesExample(b BuildSeries) string {
+	if s := b.Writes(); s != "" {
+		return fmt.Sprintf(", such as %q", s)
 	}
 	return ""
-}
-
-func compareVersions(a, b []string) int {
-	for i := range a {
-		x, _ := strconv.Atoi(a[i])
-		y, _ := strconv.Atoi(b[i])
-		if x != y {
-			if x < y {
-				return -1
-			}
-			return 1
-		}
-	}
-	return 0
 }
 
 func listedFeatures(c *model.Config) map[string]bool {
@@ -239,9 +333,7 @@ var (
 		"rabbitmq.queue":  "rabbitmq.queue",
 		"redis.messages":  "redis.pubsub",
 		"redis.subscribe": "redis.pubsub",
-		"stub.fail":       "stub.fail",
-		"stub.received":   "stub.received",
-		"stub.respond":    "stub.respond",
+		"fake.received":   "fake.received",
 	}
 	browserOpFeatures = map[string]string{
 		"authenticator": "browser.authenticator",
@@ -254,21 +346,15 @@ var (
 		"http":     {"reads": "http.reads", "shows": "http.shows", "destructive": "http.destructive", "sim_target": "http.sim_target"},
 		"browser":  {"origins": "browser.origins", "sim_target": "browser.sim_target"},
 		"grpc":     {"health": "grpc.health", "sim_target": "grpc.sim_target"},
-		"grpcstub": {"routes": "grpcstub.routes_file"},
 		"kafka":    {"read_groups": "kafka.group_offsets", "ready_groups": "kafka.ready_groups"},
+		"lambda":   {"sim_target": "lambda.sim_target"},
 		"mcp":      {"sim_target": "mcp.sim_target"},
-		"mailstub": {"config": "mailstub.config_file"},
-		"oidcstub": {"config": "oidcstub.config_file"},
 		"rabbitmq": {"observe_queues": "rabbitmq.queue"},
 		"redis":    {"channels": "redis.pubsub"},
 		"sqs":      {"peek_hold": "sqs.peek_hold"},
-		"stub":     {"routes": "stub.routes_file"},
 		"ws":       {"sim_target": "ws.sim_target"},
-		"wsstub":   {"routes": "wsstub.routes_file"},
 	}
 )
-
-var officialSims = map[string]string{"grpcstub": "sim_grpc", "mailstub": "sim_mail", "oidcstub": "sim_oidc", "wsstub": "sim_ws"}
 
 var fillMessageDrivers = map[string]bool{"grpc": true, "kafka": true, "lambda": true, "rabbitmq": true, "sqs": true}
 
@@ -337,9 +423,6 @@ func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Mani
 			if sc.ApprovedLog.Kind == yaml.ScalarNode && sc.ApprovedLog.Value == "true" {
 				u.note("approved_logs", where)
 			}
-			if sc.Requires == model.RequiresDisposableEnvironment {
-				u.note("requires.disposable_environment", where)
-			}
 			for _, e := range sc.ExpectLogs {
 				if e.Message.Fields != nil {
 					u.note("app_logs.message_object", where+" expect_logs")
@@ -391,7 +474,7 @@ func (u *featureUses) config(cfg string) {
 			u.note("run.instances", cfg+" environment.parallel_safe")
 		}
 	}
-	if holdsInstanceRef(c.Drivers) || holdsInstanceRef(c.Invariants) || c.Mutation != nil && holdsInstanceRef(c.Mutation.Binding) {
+	if holdsInstanceRef(c.Drivers) || holdsInstanceRef(c.Invariants) {
 		u.note("instance.values", cfg)
 	}
 	if holdsInstanceDir(c.Drivers) || holdsInstanceDir(c.Invariants) {
@@ -403,7 +486,7 @@ func (u *featureUses) config(cfg string) {
 	if c.Fixtures.Refreshes() {
 		u.note("fixtures.refresh", cfg+" fixtures.refresh")
 	}
-	if holdsEscape([]any{c.Drivers, c.Environment.BindingTemplate(), c.Mutation.BindingTemplate()}) {
+	if holdsEscape([]any{c.Drivers, c.Environment.BindingTemplate()}) {
 		u.note("references.escape", cfg)
 	}
 	if a := c.AppLogs; a != nil {
@@ -439,9 +522,7 @@ func (u *featureUses) config(cfg string) {
 	}
 	if c.Mutation != nil {
 		u.note("mutate", cfg+" mutation")
-		if c.Mutation.Up == "" && c.Mutation.Down == "" && c.Environment != nil {
-			u.note("mutate.environment", cfg+" mutation without up and down")
-		}
+		u.note("mutate.environment", cfg+" mutation")
 	}
 	if len(c.Relations) > 0 {
 		u.note("relations", cfg+" relations")
@@ -461,11 +542,17 @@ func (u *featureUses) config(cfg string) {
 		d := c.Drivers[name]
 		where := fmt.Sprintf("%s driver %s", cfg, name)
 		switch d.Official {
-		case "browser", "cassandra", "cli", "compose", "desktop", "docker", "fs", "grpc", "grpcstub", "kafka", "lambda", "mailstub", "mcp", "mongodb", "mysql", "notebook", "oidcstub", "otel", "rabbitmq", "redis", "sqlite", "stub", "totp", "wsstub":
+		case "browser", "cassandra", "cli", "compose", "desktop", "docker", "fs", "fake", "grpc", "kafka", "lambda", "mcp", "mongodb", "mysql", "otel", "rabbitmq", "redis", "sqlite", "totp":
 			u.note(d.Official, where)
 		}
-		if sim := officialSims[d.Official]; sim != "" {
-			u.note(sim, where)
+		switch mode := model.FakeMode(c, name); {
+		case model.FileFake(mode):
+			u.note("fake.file", where+" mode "+mode)
+			if mode == model.FakeSpy {
+				u.note("spy.jsonl", where+" mode spy")
+			}
+		case mode != "":
+			u.note("sim.modes", where+" mode "+mode)
 		}
 		if d.Command != nil {
 			u.note("drivers.command", where+" command")
@@ -598,6 +685,9 @@ func (u *featureUses) policy(official string, policy any, where string) {
 		if dir, _ := cmd["dir"].(string); strings.HasPrefix(dir, "/") || strings.HasPrefix(dir, "${"+model.InstanceDirRef+"}") {
 			u.note("cli.dir_outside_repository", where+" policy commands."+name+".dir")
 		}
+		if prog, _ := cmd["program"].(string); strings.HasPrefix(prog, "${"+model.InstanceDirRef+"}") {
+			u.note("cli.program_instance_dir", where+" policy commands."+name+".program")
+		}
 	}
 }
 
@@ -663,6 +753,9 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 		if st.Waive[name].Listed {
 			u.note("waive.rows", where)
 		}
+		if name == stateCheckRule {
+			u.note("waive.state_check", where)
+		}
 	}
 	name, op, _ := model.SplitDo(st.Do)
 	official := u.c.Drivers[name].Official
@@ -702,11 +795,14 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 	if with, isMap := st.With.(map[string]any); isMap && official == "fs" && op == "tree" && with["after"] != nil {
 		u.note("fs.tree_after", where)
 	}
+	if with, isMap := st.With.(map[string]any); isMap && official == "cli" && op == "start" && with["close_stdin"] != nil {
+		u.note("cli.start_close_stdin", where)
+	}
 	if with, isMap := st.With.(map[string]any); isMap && official == "kafka" && op == "subscribe" && with["from"] != nil {
 		u.note("kafka.subscribe_from", where)
 	}
-	if with, isMap := st.With.(map[string]any); isMap && official == "stub" && op == "received" && with["method"] == "CONNECT" {
-		u.note("stub.received_connect", where)
+	if with, isMap := st.With.(map[string]any); isMap && official == model.OfficialFake && op == "respond" && with["then"] == "keep" {
+		u.note("fake.respond_keep", where)
 	}
 	if official == "cli" && op == "run" && st.Timeout == "" && u.commandTimeout(name, st.With) {
 		u.note("cli.command_timeout_deadline", where)
@@ -909,6 +1005,9 @@ func (r *Report) checkFactFeatures(c *model.Config, info map[model.StepRef]model
 				}
 			}
 		}
+	}
+	for _, where := range r.guardUses {
+		u.note("exe09.relation_guard", where)
 	}
 	r.judgeUsed(c, u.used)
 }

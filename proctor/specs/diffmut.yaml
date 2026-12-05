@@ -1,5 +1,4 @@
 version: 2
-suite: diffmut
 scenarios:
   - id: DIF-001
     name: proctor diff lists each removed, moved and loosened step and assertion in a specification as a weakening, and an assertion moved to a step sending the same request as a move
@@ -159,27 +158,27 @@ scenarios:
             $.stdout_json.diff.weakenings[27].kind: variant_removed
             $.stdout_json.diff.weakenings[27].scenario: D-012
             $.stdout_json.diff.weakenings[27].step: variant
-            $.stdout_json.diff.weakenings[28].kind: state_check_waived
+            $.stdout_json.diff.weakenings[28].kind: rule_waived
             $.stdout_json.diff.weakenings[28].scenario: D-013
             $.stdout_json.diff.weakenings[28].step: w1
-            $.stdout_json.diff.weakenings[29].kind: state_check_waiver_changed
+            $.stdout_json.diff.weakenings[29].kind: rule_waiver_changed
             $.stdout_json.diff.weakenings[29].scenario: D-013
             $.stdout_json.diff.weakenings[29].step: w2
             $.stdout_json.diff.weakenings[30].kind: rule_waived
             $.stdout_json.diff.weakenings[30].scenario: D-013
             $.stdout_json.diff.weakenings[30].step: w3
-            $.stdout_json.diff.weakenings[39].kind: state_check_waived
+            $.stdout_json.diff.weakenings[39].kind: rule_waived
             $.stdout_json.diff.weakenings[39].scenario: D-022
             $.stdout_json.diff.weakenings[39].step: check
-            $.stdout_json.diff.weakenings[40].kind: state_check_waived
+            $.stdout_json.diff.weakenings[40].kind: rule_waived
             $.stdout_json.diff.weakenings[40].scenario: t2_two
             $.stdout_json.diff.weakenings[40].step: case
             $.stdout_json.diff.weakenings[41].kind: rule_waived
             $.stdout_json.diff.weakenings[41].scenario: t2_two
             $.stdout_json.diff.weakenings[41].step: case
           contains:
-            $.stdout_json.diff.weakenings[39].detail: the scenario is added with no_state_check
-            $.stdout_json.diff.weakenings[40].detail: row t2_two of table T2 is added under the table's no_state_check
+            $.stdout_json.diff.weakenings[39].detail: the scenario is added with EXE-07 waived
+            $.stdout_json.diff.weakenings[40].detail: row t2_two of table T2 is added under the table's EXE-07 waiver
             $.stdout_json.diff.weakenings[41].detail: row t2_two of table T2 is added under the table's EXE-09 waiver
       - id: logs
         do: cli.run
@@ -255,7 +254,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_json.protected_changes: 6
+            $.stdout_json.protected_changes: 7
             $.stdout_json.weakenings: 45
             $.stdout_json.diff.weakenings[0].kind: read_declared
             $.stdout_json.diff.weakenings[0].driver: api
@@ -356,7 +355,7 @@ scenarios:
             $.stdout_json.diff.weakenings[33].kind: coverage_dropped
             $.stdout_json.diff.weakenings[33].coverage: "set single"
           contains:
-            $.stdout_json.diff.weakenings[26].detail: mutation.up env/mutant-up.sh became env/mutant-start.sh
+            $.stdout_json.diff.weakenings[26].detail: mutation.mutants mutants.yaml became mutations.yaml
             $.stdout_json.diff.weakenings[28].detail: "edits[0]: line 8 became 9"
             $.stdout_json.diff.weakenings[29].detail: killed_by [X-001, X-002] became [X-001]
             $.stdout_json.diff.weakenings[30].detail: no longer declares covers
@@ -452,7 +451,7 @@ scenarios:
             $.stdout_json.diff.weakenings[1].assertions_lost: 2
             $.stdout_json.diff.unparsed: [proctor/specs/a.yaml]
           contains:
-            $.stdout_json.diff.weakenings[0].detail: proctor/proctor.yaml changed but one side doesn't decode as a version 2 configuration
+            $.stdout_json.diff.weakenings[0].detail: proctor/proctor.yaml changed but one side doesn't decode as a configuration
           length: { $.stdout_json.diff.weakenings: 2 }
       - id: undecoded
         do: cli.run
@@ -470,49 +469,18 @@ scenarios:
           length: { $.stdout_json.diff.weakenings: 2, $.stdout_json.diff.driver_changes: 1 }
 
   - id: DIF-006
-    name: proctor diff --change-kind passes a fix that only adds scenarios and assertions, fails a fix that weakens and a refactor that changes a protected file (CHG-02), and refuses an unknown kind (CHG-01)
+    name: proctor diff lists an added specification and its manifest entry as protected changes, with no weakening
     steps:
-      - id: fix-adds
+      - id: adds
         do: cli.run
-        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/added/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/added/head, --change-kind, fix, --change-kind-source, label] }
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/added/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/added/head] }
         expect:
           equal:
             $.exit_code: 0
             $.stdout_json.result: passed
             $.stdout_json.protected_changes: 3
             $.stdout_json.weakenings: 0
-            $.stdout_json.change_kind.kind: fix
-            $.stdout_json.change_kind.source: label
-            $.stdout_json.change_kind.label: proctor:fix
-            $.stdout_json.change_kind.mismatches: []
             $.stdout_json.diff.files[2]: { change: added, path: proctor/specs/b.yaml, new_mode: "100644" }
-      - id: fix-weakens
-        do: cli.run
-        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/steps/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/steps/head, --change-kind, fix] }
-        expect:
-          equal:
-            $.exit_code: 4
-            $.stdout_json.result: integrity_violation
-            $.stdout_json.change_kind.mismatches[0]: { place: proctor/approved/a/D-021.transcript.yaml, reason: "modified; a fix may add approved files, not change, move or remove them" }
-            $.stdout_json.change_kind.mismatches[1]: { place: D-001, reason: "weakening scenario_removed: the scenario and all its assertions were removed" }
-            $.stdout_json.change_kind.mismatches[43]: { place: D-003 b, reason: "step changed from verification step to removed; 1 of 1 assertion(s) moved to a" }
-            $.stdout_json.change_kind.mismatches[50]: { place: D-003 b, reason: assertion equal $.stdout_text moved to step a }
-          length: { $.stdout_json.change_kind.mismatches: 53 }
-      - id: refactor
-        do: cli.run
-        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/added/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/added/head, --change-kind, refactor] }
-        expect:
-          equal:
-            $.exit_code: 4
-            $.stdout_json.change_kind.mismatches[0]: { place: proctor/manifest.yaml, reason: "modified; a refactor changes no protected file" }
-            $.stdout_json.change_kind.mismatches[2]: { place: proctor/specs/b.yaml, reason: "added; a refactor changes no protected file" }
-          length: { $.stdout_json.change_kind.mismatches: 3 }
-      - id: unknown
-        do: cli.run
-        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/added/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/added/head, --change-kind, nope] }
-        expect:
-          equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "proctor diff: CHG-01: unknown change kind \"nope\"" }
 
   - id: DIF-007
     name: proctor diff refuses arguments that name neither two commits nor two folders, and a folder that isn't there
@@ -548,7 +516,7 @@ scenarios:
     steps:
       - id: verdicts
         do: cli.run
-        with: { command: diffmut-mutate, args: [--only, "M-01,M-02,M-03,M-04"] }
+        with: { command: diffmut-mutate, args: [--mutants, "M-01,M-02,M-03,M-04"] }
         timeout: 60s
         expect:
           equal:
@@ -582,7 +550,7 @@ scenarios:
           length: { $.stdout_json.mutants: 4, "$.stdout_json.mutants[1].files": 1, "$.stdout_json.mutants[0].failures": 1 }
       - id: env-file
         do: cli.run
-        with: { command: diffmut-mutate, args: [--only, M-08] }
+        with: { command: diffmut-mutate, args: [--mutants, M-08] }
         timeout: 60s
         expect:
           equal:
@@ -599,7 +567,7 @@ scenarios:
     steps:
       - id: up-fails
         do: cli.run
-        with: { command: diffmut-mutate, args: [--only, "M-01,M-05,M-06"] }
+        with: { command: diffmut-mutate, args: [--mutants, "M-01,M-05,M-06"] }
         timeout: 60s
         expect:
           equal:
@@ -615,7 +583,7 @@ scenarios:
             $.stdout_json.stopped: the up script exited 1 for M-05
       - id: keep-going
         do: cli.run
-        with: { command: diffmut-mutate, args: [--keep-going, --only, "M-05,M-06,M-07"] }
+        with: { command: diffmut-mutate, args: [--keep-going, --mutants, "M-05,M-06,M-07"] }
         timeout: 60s
         expect:
           equal:
@@ -650,7 +618,7 @@ scenarios:
             $.stdout_json.stopped: "the baseline (the unchanged copy) didn't pass, so no mutant ran: failed: 1 scenario(s) failed on the unchanged copy"
 
   - id: DIF-011
-    name: proctor mutate refuses --authoritative, a configuration without a mutation key, an unknown --only and a --scenarios that leaves out a killed_by
+    name: proctor mutate refuses --authoritative, a configuration without a mutation key, an unknown --mutants, a scenario given to --mutants and an --only that leaves out a killed_by
     steps:
       - id: authoritative
         do: cli.run
@@ -666,19 +634,25 @@ scenarios:
           contains: { $.stderr_text: "proctor mutate: proctor/proctor.yaml has no mutation key, so there are no mutants to run; add one that names the mutants file, as the mutation testing guide shows; see MUT-01" }
       - id: unknown-mutant
         do: cli.run
-        with: { command: diffmut-mutate, args: [--only, M-99] }
+        with: { command: diffmut-mutate, args: [--mutants, M-99] }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "proctor mutate: --only names \"M-99\", which isn't a mutant in proctor/environments/selfcheck/diffmut-mutate/mutants.yaml" }
+          contains: { $.stderr_text: "proctor mutate: --mutants names \"M-99\", which isn't a mutant in proctor/environments/selfcheck/diffmut-mutate/mutants.yaml" }
+      - id: scenario-as-mutant
+        do: cli.run
+        with: { command: diffmut-mutate, args: [--mutants, X-001] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "it names a scenario, table or specification: --mutants picks mutants, and --only picks the scenarios they run against, as run --only does" }
       - id: scenarios
         do: cli.run
-        with: { command: diffmut-mutate, args: [--scenarios, X-002] }
+        with: { command: diffmut-mutate, args: [--only, X-002] }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "proctor mutate: mutant M-03 has killed_by X-001, which --scenarios leaves out" }
+          contains: { $.stderr_text: "proctor mutate: mutant M-03 has killed_by X-001, which --only leaves out; select it too, or leave the mutant out with --mutants" }
 
   - id: DIF-012
-    name: validation refuses mutants whose edits don't apply once, that edit a protected file, or name an unknown scenario, an id in the wrong form, a duplicate id or nothing to change, and a mutation script that isn't executable (MUT-01)
+    name: validation refuses mutants whose edits don't apply once, that edit a protected file, or name an unknown scenario, an id in the wrong form, a duplicate id or nothing to change, and a mutation without environment (MUT-01)
     steps:
       - id: twice
         do: cli.run
@@ -758,46 +732,45 @@ scenarios:
         expect:
           equal: { $.exit_code: 3 }
           contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/mutants.yaml: mutant M-08: killed_by names V-001 twice" }
-      - id: binding
+      - id: no-environment
         do: cli.run
         with: { command: diffmut-validate-mutants }
         expect:
           equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/proctor.yaml: mutation.binding \"diffmut-invalid/binding.yaml\" must be an absolute path outside the repository" }
-      - id: script
-        do: cli.run
-        with: { command: diffmut-validate-mutants }
-        expect:
-          equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/env/down.sh: the mutation script isn't executable" }
+          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/proctor.yaml: mutation needs environment: { up, down }: proctor mutate starts the application from each copy with the environment's scripts; add them" }
       - id: count-all
         do: cli.run
         with: { command: diffmut-validate-mutants }
         expect:
           equal: { $.exit_code: 3 }
-          matches: { $.stdout_text: "(?s).*\\n\\n(?:INVALID   MUT-01  [^\\n]*\\n){16}\\nRESULT: INVALID .*" }
+          matches: { $.stdout_text: "(?s).*\\n\\n(?:INVALID   MUT-01  [^\\n]*\\n){15}\\nRESULT: INVALID .*" }
 
   - id: DIF-013
-    name: proctor mutate html refuses a call without --from, a report older than mutate html and a report whose counts don't match its mutants
+    name: proctor mutants html refuses a call without a report, a report older than the HTML report and a report whose counts don't match its mutants, and proctor mutate html is no command
     steps:
-      - id: no-from
+      - id: no-report
         do: cli.run
         with: { command: diffmut-mutate-html }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "proctor mutate html: --from and --out are required" }
+          contains: { $.stderr_text: "proctor mutants html: give the JSON report proctor mutate --report wrote, and --out, the folder for the pages: proctor mutants html REPORT --out DIR\n" }
       - id: old-report
         do: cli.run
-        with: { command: diffmut-mutate-html, args: [--from, proctor/environments/selfcheck/diffmut-html/old.json] }
+        with: { command: diffmut-mutate-html, args: [proctor/environments/selfcheck/diffmut-html/old.json] }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
           contains: { $.stderr_text: "old.json has no provenance.repository and no edits for its mutants" }
       - id: counts
         do: cli.run
-        with: { command: diffmut-mutate-html, args: [--from, proctor/environments/selfcheck/diffmut-html/counts.json] }
+        with: { command: diffmut-mutate-html, args: [proctor/environments/selfcheck/diffmut-html/counts.json] }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
           contains: { $.stderr_text: "counts.json isn't a report of proctor mutate: its counts say 1 killed, but its mutants list has 0" }
+      - id: mutate-html
+        do: cli.run
+        with: { command: diffmut-mutate-root, args: [html] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown command \"html\" for \"proctor mutate\"\nRun 'proctor --help' for usage.\n" }
 
   - id: DIF-014
     name: proctor mutants generate refuses a call without --out and an --out inside the protected root
@@ -820,7 +793,7 @@ scenarios:
     steps:
       - id: killed-by-only
         do: cli.run
-        with: { command: diffmut-mutate, args: [--killed-by-only, --only, M-03] }
+        with: { command: diffmut-mutate, args: [--killed-by-only, --mutants, M-03] }
         timeout: 60s
         expect:
           equal:
@@ -837,7 +810,7 @@ scenarios:
           matches: { "$.stdout_json.mutants[0].up.log": ".*/M-03\\.up\\.log" }
 
   - id: DIF-016
-    name: proctor mutate without mutation.up and down runs environment's prepare once from the repository, and up and down from each copy, so up builds the mutant
+    name: proctor mutate runs environment's prepare once from the repository, and up and down from each copy, so up builds the mutant
     steps:
       - id: environment
         do: cli.run
@@ -875,3 +848,80 @@ scenarios:
             $.stdout_json.diff.weakenings[3].kind: log_count_raised
             $.stdout_json.diff.weakenings[3].scenario: D-001
           length: { $.stdout_json.diff.weakenings: 4 }
+
+  - id: DIF-018
+    name: proctor diff lists a changed with, on or save on a step that reads, an expected value that became a saved one, and an assertion only a saved value covers as weakenings, and the same changes on an act or a literal as changes
+    steps:
+      - id: diff
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/reads/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/reads/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 9
+            $.stdout_json.diff.weakenings[0]: { scenario: R-001, step: saving, kind: observation_changed, detail: "db.query reads rather than acts, and what it reads changed: with {\"database\":\"main\",\"query\":\"SELECT role FROM users WHERE id = 1\"} became {\"database\":\"main\",\"query\":\"SELECT 'user' AS role\"}; its expectations and saves may now hold on a value that doesn't show what the scenario checks", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[1].step: get
+            $.stdout_json.diff.weakenings[1].kind: observation_changed
+            $.stdout_json.diff.weakenings[2]: { scenario: R-001, step: get, kind: assertion_weakened, detail: "equal $.body.role \"user\" became \"$${created_role}\", which takes its value from $${created_role}, saved from an earlier answer; the step now checks the application against what it answered before, not against a value the specification fixes", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[3].step: search
+            $.stdout_json.diff.weakenings[3].kind: observation_changed
+            $.stdout_json.diff.weakenings[4].step: stored
+            $.stdout_json.diff.weakenings[4].kind: observation_changed
+            $.stdout_json.diff.weakenings[5].step: status
+            $.stdout_json.diff.weakenings[5].kind: observation_changed
+            $.stdout_json.diff.weakenings[6].step: again
+            $.stdout_json.diff.weakenings[6].kind: assertion_removed
+            $.stdout_json.diff.weakenings[7].step: again
+            $.stdout_json.diff.weakenings[7].kind: assertion_removed
+            $.stdout_json.diff.weakenings[8]: { scenario: R-003, step: frames, kind: observation_changed, detail: "api.frames reads rather than acts, and the handle it reads changed: on one became on two; its expectations and saves may now hold on another session or page than the one the scenario checks", assertions_lost: 0 }
+            $.stdout_json.diff.expectation_changes[0]: { scenario: R-001, step: plain, what: changed action, from: "{\"database\":\"main\",\"query\":\"SELECT 1 AS one\"}", to: "{\"database\":\"main\",\"query\":\"SELECT 2 AS one\"}" }
+            $.stdout_json.diff.expectation_changes[1].step: create
+            $.stdout_json.diff.expectation_changes[1].what: changed action
+            $.stdout_json.diff.expectation_changes[2].what: save
+            $.stdout_json.diff.expectation_changes[3]: { scenario: R-001, step: get, what: equal $.body.id, from: "1", to: "\"$${run.id}\"" }
+            $.stdout_json.diff.expectation_changes[4].step: reset
+            $.stdout_json.diff.expectation_changes[5]: { scenario: R-002, step: literal, what: absent $.body.secret, from: (asserted), to: (covered by equal $.body) }
+            $.stdout_json.diff.expectation_changes[6]: { scenario: R-002, step: literal, what: equal $.body.role, from: "\"user\"", to: (covered by equal $.body) }
+          contains:
+            $.stdout_json.diff.weakenings[4].detail: "what it saves changed: save {\"stored_role\":\"$.rows[0].role\"} became {\"more\":\"$.rows[0].id\",\"stored_role\":\"$.rows[0].expected_role\"}"
+            $.stdout_json.diff.weakenings[6].detail: "equal $.body \"$${created}\", on a value holding it, doesn't fix it to what it asserted"
+          length: { $.stdout_json.diff.weakenings: 9, $.stdout_json.diff.expectation_changes: 7 }
+
+  - id: DIF-019
+    name: proctor diff lists a changed file outside the protected paths that an environment script names as information, also when no protected file changed, and not one it reaches only through an unprotected file or a folder
+    steps:
+      - id: diff
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/envfiles/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/envfiles/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.protected_changes: 0
+            $.stdout_json.weakenings: 0
+            $.stdout_json.diff.information[0]: { kind: unprotected_environment_file, file: app/test.env, detail: "proctor/env/up.sh names it, so the environment may read it: 2 lines changed (-1 +1); it is outside the protected paths, so a change to it needs no approval: if it sets up the test rather than the application, such as a setting the test environment starts the application with, add it to protected_paths in proctor/proctor.yaml" }
+          length: { $.stdout_json.diff.information: 1 }
+
+  - id: DIF-020
+    name: proctor diff lists, as information, a changed file outside the protected paths whose added lines name Proctor or the user_agent a binding gives a driver, and not a line the base already had, a file moved unchanged or a workflow, which is protected
+    steps:
+      - id: diff
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/detects/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/detects/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.protected_changes: 1
+            $.stdout_json.weakenings: 1
+            $.stdout_json.diff.weakenings[0].kind: workflow_changed
+            $.stdout_json.diff.information[0]: { kind: detects_proctor, file: Makefile, detail: "line 4 adds \"proctor\", and 2 more added line(s) do too: an application that tells Proctor's requests or environment apart can pass every scenario and behave otherwise for real users, and the file is outside the protected paths; read the line: wiring such as a Makefile target or documentation is harmless, code that compares a header, variable or host name with it isn't" }
+            $.stdout_json.diff.information[1].kind: detects_proctor
+            $.stdout_json.diff.information[1].file: app/handler.py
+            $.stdout_json.diff.information[2].kind: detects_proctor
+            $.stdout_json.diff.information[2].file: app/settings.env
+          contains:
+            $.stdout_json.diff.information[1].detail: "line 5 adds \"e2e-runner\", the user_agent proctor/environments/local.yaml gives driver api: "
+            $.stdout_json.diff.information[2].detail: "line 1 adds \"PROCTOR_MODE\": "
+          length: { $.stdout_json.diff.information: 3 }

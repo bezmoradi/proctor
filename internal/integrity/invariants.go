@@ -49,7 +49,7 @@ func (r *Report) validateInvariants(c *model.Config) {
 			name string
 		}{
 			{len(st.Save) > 0, "save"}, {st.As != "", "as"}, {st.On != "", "on"}, {st.Variant != "", "variant"},
-			{st.Consistently != nil, "consistently"}, {st.Never != nil, "never"}, {st.NoStateCheck != "", "no_state_check"},
+			{st.Consistently != nil, "consistently"}, {st.Never != nil, "never"},
 			{len(st.Waive) > 0, "waive"}, {st.HasUnlessPassed(), "unless_passed"}, {st.Wait != "", "wait"}, {st.Repeat != nil, "repeat"},
 		} {
 			if bad.set {

@@ -1,4 +1,3 @@
-version: 2
 project: drivers-mcp-policy
 manifest: manifest.yaml
 drivers:
@@ -13,3 +12,5 @@ drivers:
         tools/call: { kind: act, targets: [tools] }
         prompts/get: { kind: observe }
         admin/reset: { kind: act, targets: [state, state] }
+identities:
+  anonymous: { type: none }

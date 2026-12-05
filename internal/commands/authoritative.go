@@ -24,6 +24,7 @@ import (
 	"proctor/internal/protdiff"
 	"proctor/internal/runner"
 	"proctor/internal/strictyaml"
+	"proctor/internal/toolpath"
 )
 
 type authOptions struct {
@@ -36,10 +37,8 @@ type authOptions struct {
 	callTimeout, readyTimeout     time.Duration
 	startTimeout                  time.Duration
 	progress                      func(runner.Progress)
-	kind, kindSource              string
-	kindGiven, kindSourceGiven    bool
-	earlier, envFile              string
-	earlierGiven, rehearse        bool
+	envFile                       string
+	rehearse                      bool
 	approved                      string
 	approvedGiven, event, brief   bool
 	lookup                        func(string) (string, bool)
@@ -84,8 +83,6 @@ type authReport struct {
 	Trust            authTrust               `json:"trust"`
 	Provenance       authProvenance          `json:"provenance"`
 	ProtectedChanges *protdiff.Result        `json:"protected_changes"`
-	ChangeKind       *protdiff.KindCheck     `json:"change_kind"`
-	EarlierAttempts  *earlierAttempts        `json:"earlier_attempts"`
 	Violations       []string                `json:"violations"`
 	Errors           []string                `json:"errors"`
 	RequiresFeatures []string                `json:"requires_features,omitempty"`
@@ -114,8 +111,7 @@ type authTrust struct {
 	WorkflowChanged            any      `json:"workflow_changed"`
 	CodeownersErrors           []string `json:"codeowners_errors"`
 	UnownedProtectedPaths      []string `json:"unowned_protected_paths"`
-	ProtectedDiffersFromPRHead *bool    `json:"protected_differs_from_pr_head"`
-	ApprovalRequired           bool     `json:"approval_required"`
+	UnownedProtectedChanges    []string `json:"unowned_protected_changes"`
 	RepositoryDriversFromBase  []string `json:"repository_drivers_from_base"`
 	RepositoryDriversNotInBase []string `json:"repository_drivers_not_in_base"`
 	CLICommands                string   `json:"cli_commands"`
@@ -156,6 +152,14 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		fmt.Fprintln(stderr, "proctor run: --binding is required")
 		return refusalReport(o.report, mode, o.c.json, exitInvalid, "--binding is required", stdout, stderr)
 	}
+	fenceTools(o.c.repo, o.binding)
+	if _, err := toolpath.Look("git"); err != nil {
+		var fe *toolpath.FencedError
+		if errors.As(err, &fe) {
+			fmt.Fprintf(stderr, "proctor run: %s\n", safe(err.Error()))
+			return refusalReport(o.report, mode, o.c.json, exitInvalid, err.Error(), stdout, stderr)
+		}
+	}
 	repo, err := gitrepo.Open(o.c.repo)
 	if err != nil {
 		fmt.Fprintf(stderr, "proctor: %s\n", safe(err.Error()))
@@ -166,23 +170,17 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	violate := func(rule, format string, args ...any) {
 		ar.Violations = append(ar.Violations, rule+": "+fmt.Sprintf(format, args...))
 	}
+	for _, m := range toolpath.Restrict(toolpath.Fence{Dir: repo.Dir(), Why: checkoutFence, Tree: true}) {
+		violate(toolpath.Rule, "%s", m)
+	}
 	invalid := func(format string, args ...any) { ar.Errors = append(ar.Errors, fmt.Sprintf(format, args...)) }
 	var event *ghEvent
 	if o.event {
 		ev, err := readGitHubEvent()
-		if err == nil {
-			event = ev
-			o.kind, err = ev.changeKind()
-			o.kindGiven, o.kindSourceGiven, o.kindSource = o.kind != "", o.kind != "", protdiff.KindFromLabel
-		}
 		if err != nil {
 			invalid("%v", err)
 		}
-	}
-	if kc, err := protdiff.ParseKind(o.kind, o.kindGiven, o.kindSource, o.kindSourceGiven); err != nil {
-		invalid("CHG-01: %v", err)
-	} else {
-		ar.ChangeKind = kc
+		event = ev
 	}
 
 	ar.Trust.Environment = envFromBinding
@@ -201,13 +199,6 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 			invalid("%v", err)
 		} else {
 			o.lookup = lookup
-		}
-	}
-	if o.earlierGiven && o.earlier == "" {
-		invalid("REP-10: --earlier-reports needs a folder; give the folder that holds the earlier attempts' reports")
-	} else if o.earlierGiven {
-		if inside, err := within(repo.Dir(), o.earlier); err == nil && inside {
-			invalid("REP-10: the earlier reports' folder %s is inside the repository checkout; it must come from outside it", o.earlier)
 		}
 	}
 
@@ -303,8 +294,6 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 			violate("INT-08", "%v; check that this clone has both commits, and fetch them if not", err)
 		} else {
 			ar.ProtectedChanges = ch
-			ar.Trust.ApprovalRequired = ch.Count() > 0
-			checkChangeKind(repo, ar, ch, o.c.config, violate)
 		}
 	}
 	if rep != nil && rep.Config != nil {
@@ -313,14 +302,6 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 			head = tested
 		}
 		gateCLI(repo, base, tested, head, approved, rep, ar, violate)
-	}
-	if prHead != "" && tested != "" {
-		if d, err := protdiff.Compute(repo, prHead, tested, o.c.config); err != nil {
-			violate("INT-08", "comparing the tested commit with the pull request head: %v; check that this clone has both commits, and fetch them if not", err)
-		} else {
-			v := d.Count() > 0
-			ar.Trust.ProtectedDiffersFromPRHead = &v
-		}
 	}
 
 	client := github.Client(10 * time.Second)
@@ -392,6 +373,13 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	if base != "" && rep != nil && rep.Config != nil {
 		ar.Trust.UnownedProtectedPaths = unowned(repo, base, tested, rep)
 	}
+	if base != "" && ar.ProtectedChanges != nil {
+		root := "proctor"
+		if rep != nil && rep.ProtectedRoot != "" {
+			root = rep.ProtectedRoot
+		}
+		ar.Trust.UnownedProtectedChanges = ownerlessChanges(repo, base, root, ar.ProtectedChanges, violate)
+	}
 	stopped := len(ar.Violations)+len(ar.Errors) > 0
 	if stopped && ctx.Err() == nil && rep != nil && rep.Config != nil {
 		v, e := runner.Precheck(rep.Config, b, runner.Options{Authoritative: true, LookupEnv: o.lookup, RepoDir: repo.Dir(), Checkout: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, Withheld: o.withheld})
@@ -441,7 +429,6 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		n := ar.ProtectedChanges.Count()
 		ar.Summary.ProtectedChanges = &n
 	}
-	ar.EarlierAttempts = checkEarlier(o.earlier, o.earlierGiven, ar.Provenance)
 	ar.Provenance.EndedAt = time.Now().UTC().Format(time.RFC3339Nano)
 
 	data, err := json.MarshalIndent(ar, "", "  ")
@@ -584,30 +571,8 @@ func sortedNames[V any](m map[string]V) []string {
 	return slices.Sorted(maps.Keys(m))
 }
 
-func checkChangeKind(repo *gitrepo.Repo, ar *authReport, ch *protdiff.Result, config string, violate func(rule, format string, args ...any)) {
-	k := ar.ChangeKind
-	if k == nil {
-		return
-	}
-	if err := k.Check(repo, ch, config); err != nil {
-		violate("INT-08", "comparing the protected changes with change kind %s: %v; check that this clone has both commits, and fetch them if not", k.Kind, err)
-		return
-	}
-	for _, m := range k.Mismatches {
-		violate("CHG-02", "change kind %s (%s): %s: %s; take it out of the change, or claim the kind that fits it", k.Kind, k.SourceText(), m.Place, m.Reason)
-	}
-}
-
-func changeKindText(k *protdiff.KindCheck) string {
-	if k == nil {
-		return "invalid (CHG-01)"
-	}
-	return changeKindLine(k)
-}
-
 func newAuthReport(mode string) *authReport {
-	ar := &authReport{Mode: mode, Violations: []string{}, Errors: []string{}, Drivers: []runner.DriverInfo{}, Scenarios: []runner.ScenarioResult{},
-		EarlierAttempts: notCheckedEarlier("the run stopped before it read any earlier report")}
+	ar := &authReport{Mode: mode, Violations: []string{}, Errors: []string{}, Drivers: []runner.DriverInfo{}, Scenarios: []runner.ScenarioResult{}}
 	ar.Trust = authTrust{WorkflowIdentity: "unverified", WorkflowChanged: "unknown", CodeownersErrors: []string{}, UnownedProtectedPaths: []string{},
 		RepositoryDriversFromBase: []string{}, RepositoryDriversNotInBase: []string{}, CLICommands: cliNotYet, CLIFilesChanged: []string{}}
 	ar.Provenance = authProvenance{ProctorVersion: Version, StartedAt: time.Now().UTC().Format(time.RFC3339Nano),
@@ -746,12 +711,53 @@ func authBinding(ar *authReport, repoDir string, rep *integrity.Report, path str
 		jobs = composeJobServices(rep.Config)
 	}
 	ar.Provenance.Programs = checkSubjects(b, jobs, violate)
+	for _, m := range toolpath.Restrict(programFences(b)...) {
+		violate(toolpath.Rule, "%s", m)
+	}
 	if rep != nil {
 		checkCLIWrappers(repoDir, rep.Config, b, invalid)
 		requireCLIWrapper(rep.Config, b, invalid)
 		checkComposeFiles(repoDir, rep.Config, b, invalid)
 	}
 	return b
+}
+
+const checkoutFence = "inside the repository checkout"
+
+func fenceTools(repoArg, binding string) {
+	var fences []toolpath.Fence
+	if dir, err := filepath.Abs(repoArg); err == nil {
+		fences = append(fences, toolpath.Fence{Dir: dir, Why: checkoutFence, Tree: true})
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = real
+		}
+		for d := dir; ; d = filepath.Dir(d) {
+			if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
+				fences = append(fences, toolpath.Fence{Dir: d, Why: checkoutFence, Tree: true})
+				break
+			}
+			if filepath.Dir(d) == d {
+				break
+			}
+		}
+	}
+	if binding != "" {
+		b := &model.Binding{}
+		if data, err := os.ReadFile(binding); err == nil && strictyaml.Decode(data, b) == nil {
+			fences = append(fences, programFences(b)...)
+		}
+	}
+	toolpath.Restrict(fences...)
+}
+
+func programFences(b *model.Binding) []toolpath.Fence {
+	var out []toolpath.Fence
+	for _, name := range sortedNames(b.Programs) {
+		if pr := b.Programs[name]; pr != nil && filepath.IsAbs(pr.Path) {
+			out = append(out, toolpath.Fence{Dir: filepath.Dir(filepath.Clean(pr.Path)), Why: "the folder of the binding's program " + name})
+		}
+	}
+	return out
 }
 
 func bindingOutside(repoDir, path string, invalid func(format string, args ...any)) {
@@ -856,6 +862,45 @@ func unowned(repo *gitrepo.Repo, base, tested string, rep *integrity.Report) []s
 	return out
 }
 
+func ownerlessChanges(repo *gitrepo.Repo, base, root string, ch *protdiff.Result, violate func(rule, format string, args ...any)) []string {
+	var paths []string
+	for _, f := range ch.Files {
+		paths = append(paths, f.Path)
+		if f.From != "" {
+			paths = append(paths, f.From)
+		}
+	}
+	sort.Strings(paths)
+	paths = slices.Compact(paths)
+	baseTree, err := repo.Tree(base)
+	if err != nil {
+		violate("INT-25", "reading the base commit's CODEOWNERS: %v; check that this clone has the base commit, and fetch it if not", err)
+		return []string{}
+	}
+	var codeowners []byte
+	file := ""
+	for _, p := range integrity.CodeownersPaths {
+		if e, ok := baseTree[p]; ok && e.Regular() {
+			if codeowners, err = repo.Blob(e.OID); err != nil {
+				violate("INT-25", "reading the base commit's %s: %v", p, err)
+				return []string{}
+			}
+			file = p
+			break
+		}
+	}
+	out := github.Ownerless(codeowners, paths)
+	if out == nil {
+		return []string{}
+	}
+	where := "no rule in the base commit's " + file + " gives an owner to"
+	if file == "" {
+		where = "the base commit has no CODEOWNERS file, so nothing gives an owner to"
+	}
+	violate("INT-25", "the change modifies, adds or removes %s, and %s %s, so GitHub merges such a change without a code owner's review; on the base branch first, add a CODEOWNERS rule with an owner that covers each protected file, such as /%s/, /.github/ and a line for each protected_paths entry, and run again", countOf(len(out), "protected file"), where, strings.Join(firstN(out, 10), ", "), root)
+	return out
+}
+
 const summaryAddedLimit = 200
 
 func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out *runner.Outcome) {
@@ -875,14 +920,12 @@ func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out 
 		fmt.Fprintf(w, "Workflow:        unverified\n")
 	}
 	fmt.Fprintf(w, "Workflow changed: %v\n", ar.Trust.WorkflowChanged)
-	fmt.Fprintf(w, "Change kind:     %s\n", changeKindText(ar.ChangeKind))
 	if ar.Trust.Environment == envFromBase {
 		fmt.Fprintf(w, "Environment:     %s\n", baseEnvNote)
 	}
 	if ar.Instances != nil {
-		writeInstanceLines(w, ar.Instances, "")
+		writeInstanceLines(w, ar.Instances)
 	}
-	writeEarlier(w, ar.EarlierAttempts)
 	writeDrivers(w, ar.Drivers)
 	for _, n := range ar.Trust.RepositoryDriversFromBase {
 		fmt.Fprintf(w, "FROM BASE          driver %s: %s\n", safe(n), fromBaseNote)
@@ -906,6 +949,9 @@ func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out 
 		}
 		for _, f := range ar.ProtectedChanges.Files {
 			fmt.Fprintf(w, "APPROVAL REQUIRED  %s %s\n", safe(f.Change), safe(f.Path))
+		}
+		for _, in := range ar.ProtectedChanges.Information {
+			fmt.Fprintf(w, "NOTE               %s %s: %s\n", safe(in.Kind), safe(in.Place()), safe(in.Detail))
 		}
 	}
 	if n := len(ar.Trust.UnownedProtectedPaths); n > 0 && rep != nil && rep.Config != nil && len(rep.Config.ProtectedOwners) == 0 {
@@ -951,23 +997,6 @@ func errorLabel(code int) string {
 	return "INVALID  "
 }
 
-func writeKindSummary(w io.Writer, k *protdiff.KindCheck) {
-	switch {
-	case k == nil:
-		fmt.Fprintln(w, "Change kind: invalid (CHG-01).")
-	case k.Source == protdiff.KindFromLabel:
-		fmt.Fprintf(w, "Change kind: %s, from the pull request label %s.\n", code(k.Kind), code(k.Label))
-	case k.Source == protdiff.KindFromFlag:
-		fmt.Fprintf(w, "Change kind: %s, from %s.\n", code(k.Kind), code("--change-kind"))
-	default:
-		fmt.Fprintf(w, "Change kind: %s (not given).\n", code(k.Kind))
-	}
-	fmt.Fprintln(w)
-	if k != nil && len(k.Mismatches) > 0 {
-		fmt.Fprintf(w, "**Change kind %s doesn't match the protected changes** (CHG-02: %s); each mismatch is listed as an integrity violation below.\n\n", code(k.Kind), md(k.Rule))
-	}
-}
-
 func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config string) {
 	fmt.Fprintf(w, "## Proctor: %s (exit %d)\n\n", strings.ToUpper(ar.Result), ar.ExitCode)
 	if ar.Aborted {
@@ -981,7 +1010,6 @@ func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config str
 	}
 	fmt.Fprintln(w, ".")
 	fmt.Fprintln(w)
-	writeKindSummary(w, ar.ChangeKind)
 	if ar.Trust.Environment == envFromBase {
 		fmt.Fprintf(w, "Environment: %s.\n\n", md(baseEnvNote))
 	}
@@ -992,7 +1020,6 @@ func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config str
 			}
 		}
 	}
-	writeEarlierSummary(w, ar.EarlierAttempts)
 	if len(ar.Drivers) > 0 {
 		fmt.Fprintln(w, "| Driver | Program | Version | Origin | Proofs |\n|---|---|---|---|---|")
 		for _, d := range ar.Drivers {
@@ -1052,6 +1079,14 @@ func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config str
 			}
 			fmt.Fprintln(w)
 		}
+	}
+	if ar.ProtectedChanges != nil && len(ar.ProtectedChanges.Information) > 0 {
+		fmt.Fprintln(w, "### Information: not weakenings")
+		fmt.Fprintln(w)
+		for _, in := range ar.ProtectedChanges.Information {
+			fmt.Fprintf(w, "- %s %s: %s\n", md(in.Kind), code(in.Place()), md(in.Detail))
+		}
+		fmt.Fprintln(w)
 	}
 	for _, v := range ar.Violations {
 		fmt.Fprintf(w, "- integrity violation: %s\n", md(v))

@@ -1,0 +1,17 @@
+project: github-example
+manifest: manifest.yaml
+protected_owners: ["@your-org/verification-owners"]
+requires:
+  proctor: "0.8"
+  features: [auth04.identity_check, environment, environment.checkout]
+environment:
+  up: env/up.sh
+  down: env/down.sh
+drivers:
+  http:
+    official: http
+identities:
+  anonymous: { type: none }
+  alice: { type: bearer }
+  bob: { type: bearer }
+identity_check: { path: /api/me, user_id: $.user_id }

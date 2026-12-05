@@ -14,7 +14,7 @@ updates:
       - /
       - /protocol
       - /drivers/*
-      - /simulators/*
+      - /simulators
       - /examples/sample
     schedule:
       interval: weekly

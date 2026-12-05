@@ -1,0 +1,9 @@
+scenarios:
+  - id: P-001
+    name: stays as it was
+    steps:
+      - id: read
+        do: api.request
+        identity: anonymous
+        with: { method: GET, path: /api/users/1 }
+        expect: { equal: { $.status: 200, $.body.role: user } }

@@ -1,6 +1,13 @@
 # Repository drivers
 
-A driver doesn't have to ship with Proctor. Write one in any language that reads and writes JSON lines, keep its source in the repository, and declare how it runs in `proctor.yaml`:
+A driver doesn't have to ship with Proctor. In short:
+
+1. Write it in any language that reads and writes JSON lines, as [Driver protocol](../reference/driver-protocol.md) describes ([Writing a driver](#writing-a-driver)).
+2. Keep its source in `proctor/drivers/<name>/`, and declare its `command`, `image` and `operations` in `proctor.yaml`.
+3. Pin the image's digest with `proctor drivers pin` ([Pinning](#pinning)).
+4. Merge the driver before the specifications that use it: an authoritative run takes it from the base commit ([In authoritative mode](#in-authoritative-mode)).
+
+Declare how it runs in `proctor.yaml`:
 
 ```yaml
 drivers:
@@ -19,17 +26,43 @@ drivers:
 
 The protocol is [Driver protocol](../reference/driver-protocol.md); [`examples/driver-python/`](../../examples/driver-python/proctor/proctor.yaml) is a project with a driver in one Python file.
 
+## Three ways to run a driver
+
+`command` and `image` give three forms. Start with `command` and `image` together, and use another only when its reason applies:
+
+```yaml
+drivers:
+  k8s:
+    command: [python3, driver.py]
+    image: python:3.13-slim@sha256:<64 hex digits>
+    operations: { pods: observe }
+  containers:
+    command: [python3, driver.py]
+    operations: { exec: act }
+  shared:
+    image: ghcr.io/acme/proctor-driver-shared@sha256:<64 hex digits>
+    operations: { read: observe }
+```
+
+| Form | What runs | Choose it when | What a reviewer approves |
+|---|---|---|---|
+| `command` and `image` (`k8s`) | The source in `drivers/k8s/`, on this machine in a local run and in the pinned image in an authoritative run | The runtime must be the same on every machine and every run; this is the default | The source and the runtime's digest |
+| `command` only (`containers`) | The source in `drivers/containers/`, with the runtime of whichever machine runs Proctor | The driver needs the host's tools, such as `docker exec` into the environment's containers or a socket on the host | The source; the CI workflow, which is protected too, decides the runtime |
+| `image` only (`shared`) | The image's entrypoint, with nothing of the repository mounted | The driver's code can't live in the driver's folder, such as one driver shared by several repositories, or needs what no runtime image holds | Only a digest: they trust whoever built the image |
+
+Each row's details are in [What runs where](#what-runs-where) and [A published driver image](#a-published-driver-image).
+
 ## What runs where
 
 | Command | Runs |
 |---|---|
 | `validate`, a local `run`, `run --instances N`, `mutate`, `approve` | `command` on this machine, in the working tree's driver folder, with [this machine's environment](#a-command-on-this-machine). With `--drivers-in-images`, `command` in `image`, with the working tree's folder mounted read-only, as an authoritative run does; a driver without `image` is then refused (exit 3). A driver with only `image` runs its image. |
 | `run --authoritative`, with or without `--rehearse` | The base commit's `command`, `image` and `operations`, with the base commit's folder, copied from its Git objects, never the tested commit's ([In authoritative mode](#in-authoritative-mode)): in `image` when the base gives one, else `command` on this machine with a new `HOME` and `TMPDIR` |
-| `integrity`, `diff` | Reads Git objects only; no driver starts |
+| `diff` | Reads Git objects only; no driver starts |
 
 So the source that runs in an authoritative run is always the base's reviewed folder, and `image` decides where its runtime comes from:
 
-- **Without `image`**, the runtime is the CI machine's: whatever `python3`, `node` or `go` the job's `PATH` holds, so the workflow file decides it. That file is under `.github/`, which is always protected, so a code owner reviews a change to it, and the report's `trust.workflow_changed` says when the workflow that ran isn't the base's. Choose this for a driver that needs the host's tools, such as one that runs `docker exec` against the environment's containers or reaches a socket on the host, which a runtime image doesn't have.
+- **Without `image`**, the runtime is the CI machine's: whatever `python3`, `node` or `go` the job's `PATH` holds, so the workflow file decides it; an authoritative run looks it up only in folders outside the checkout and the binding's program folders, and gives the driver that `PATH` (MODE-09, [Authoritative mode](ci-github.md#authoritative-mode)). That file is under `.github/`, which is always protected, so a code owner reviews a change to it, and the report's `trust.workflow_changed` says when the workflow that ran isn't the base's. Choose this for a driver that needs the host's tools, such as one that runs `docker exec` against the environment's containers or reaches a socket on the host, which a runtime image doesn't have.
 - **With `image`**, the runtime is pinned by digest too, and the driver sees nothing of the host but its folder and the network. Choose this when the runtime must be the same on every machine and every run.
 
 A local run executes the working tree's code, so it proves nothing about review and needs no pin: its `drivers[].origin` is `command`, or `image` for a driver in its image. Each instance of the environment starts its own drivers.
@@ -84,7 +117,7 @@ Proctor refuses:
 
 - an entry with `official` and `command` or `image`, an empty `command`, an element of it that is empty or holds `${`, a first element that is a path outside the driver's folder, an `image` not pinned by digest, and missing `operations` (exit 3, INT-12);
 - with `--drivers-in-images`, a driver without `image` (exit 3, INT-12): the message suggests an image for the program `command` starts, such as `golang:1.27`, the Go line this `proctor` was built with, for `go`, `python:3.13-slim` for `python3` or `node:24-slim` for `node`, to pin with `proctor drivers pin`, or else running without the flag, so `command` runs on this machine, and in an authoritative run the base's `command` runs on the CI machine ([What runs where](#what-runs-where));
-- a driver folder that holds a symbolic link, a submodule or anything but regular files and folders, a `.gitattributes` or `.gitignore` file at any depth, or more than 256 MiB: in the working tree for `validate`, `run`, `approve`, `mutate` and `drivers pin`, in a commit for `integrity`, `validate --commit` and an authoritative run, and at the base for an authoritative run (exit 4, INT-21); a missing folder for `command` on this machine exits 2. Every such file is reported, the first ten by name; `.gitattributes` and `.gitignore` files in one finding per folder, with one `find <folder> \( -name .gitattributes -o -name .gitignore \) -delete` that deletes them all;
+- a driver folder that holds a symbolic link, a submodule or anything but regular files and folders, a `.gitattributes` or `.gitignore` file at any depth, or more than 256 MiB: in the working tree for `validate`, `run`, `approve`, `mutate` and `drivers pin`, in a commit for `validate --commit` and an authoritative run, and at the base for an authoritative run (exit 4, INT-21); a missing folder for `command` on this machine exits 2. Every such file is reported, the first ten by name; `.gitattributes` and `.gitignore` files in one finding per folder, with one `find <folder> \( -name .gitattributes -o -name .gitignore \) -delete` that deletes them all;
 - a driver that speaks another protocol version than this `proctor`'s, when it starts (exit 3, INT-24; see [Versions](../reference/driver-protocol.md#versions));
 - a driver whose `hello` doesn't list exactly the operations in `operations`, with the same kinds (exit 3, INT-21);
 - a driver that answers `no_state_change` for a step, which only official drivers may (exit 3, INT-21), so every act on a repository driver needs a state check;

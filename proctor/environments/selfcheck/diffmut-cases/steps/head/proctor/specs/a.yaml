@@ -1,5 +1,3 @@
-version: 2
-suite: a
 scenarios:
   - id: D-002
     name: loses a verification step
@@ -187,12 +185,12 @@ scenarios:
         do: cli.run
         with: { command: w1 }
         expect: { equal: { $.exit_code: 0 } }
-        no_state_check: a new reason
+        waive: { EXE-07: a new reason }
       - id: w2
         do: cli.run
         with: { command: w2 }
         expect: { equal: { $.exit_code: 0 } }
-        no_state_check: the second reason
+        waive: { EXE-07: the second reason }
       - id: w3
         do: cli.run
         with: { command: w3 }
@@ -247,7 +245,7 @@ scenarios:
         do: cli.run
         with: { command: x }
         expect: { equal: { $.exit_code: 0, $.stdout_text: x } }
-        no_state_check: the added step reads only
+        waive: { EXE-07: the added step reads only }
 
 tables:
   - id: T1
@@ -264,8 +262,7 @@ tables:
     do: cli.run
     with: { command: "${row.command}" }
     expect: { equal: { $.exit_code: 0 } }
-    no_state_check: the table reads only
-    waive: { EXE-09: { rows: [t2_two], reason: the row's target is made by the setup } }
+    waive: { EXE-07: the table reads only, EXE-09: { rows: [t2_two], reason: the row's target is made by the setup } }
     columns: [case, command]
     rows:
       - [t2_one, x]

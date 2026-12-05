@@ -1,6 +1,6 @@
 # AWS emulator drivers
 
-The drivers for AWS services, which run only against local emulators, never AWS: `dynamodb`, `sqs`, `ses` and `lambda`.
+The drivers for AWS services, which run only against local emulators, never AWS: `dynamodb`, `sqs` and `lambda`. Amazon SES is faked by `proctor-sim ses`, read by a fake of mode `ses` ([SES fakes](fakes.md#ses-fakes)).
 
 ## DynamoDB and SQS checks
 
@@ -86,10 +86,6 @@ A held peek hides each message it receives from every other consumer, your appli
 
 `sqs.peek` refuses a queue that has a redrive policy (rule SQS-04). Every receive, held or not, raises each message's `ApproximateReceiveCount`, which counts towards the policy's `maxReceiveCount`, so repeated peeks, for example under `eventually`, would move the queue's messages to its dead-letter queue. Before its first receive, a peek reads the queue's `RedrivePolicy`; if there is one, the step is ERROR (`invalid_request`, not retried), naming the dead-letter queue and `maxReceiveCount`, and nothing is received. Check such a queue with `sqs.depth`, and peek its dead-letter queue instead; `sqs.send` works on it as usual. `validate` can't see a redrive policy, since it doesn't contact SQS, so a `peek_hold` entry for such a queue is accepted and its peeks are refused at run time. Feature `sqs.peek_redrive_refused`.
 
-## ses
-
-- `ses.sent` (`to`, matched against to, cc and bcc, and `from`, both ignoring case; fact `count`, `emails` with `message_id`, `from`, `to`, `cc`, `bcc`, `reply_to`, `subject`, `text`, `html`, `sent_at`) reads `GET <endpoint>/__proctor/sent`; a 404 isn't retried and an answer over 15 MiB is ERROR. Binding `endpoint`, `ca_bundle`; no policy. `proctor-sim-ses [--addr 127.0.0.1:18193] [--identity SENDER]` answers SESv2 `POST /v2/email/outbound-emails` and `/__proctor/sent`, and keeps the newest 10,000 emails, each with at most 50 recipients and a 40 MiB raw message.
-
 ## lambda
 
 The lambda driver invokes AWS Lambda handlers that run locally under the Lambda Runtime Interface Emulator (RIE), which the `public.ecr.aws/lambda/*` base images bundle, so a scenario can check a function that a schedule, a queue or a Function URL triggers. It never reaches AWS: it sends plain HTTP to the emulator's `/2015-03-31/functions/function/invocations`, with no AWS credentials or signature.
@@ -116,6 +112,7 @@ drivers:
   expect: { equal: { $.status: 200, $.result.result: pass }, absent: [$.error] }
 - id: status
   do: lambda.url
+  identity: anonymous
   with: { function: api, path: /v1/status.json, query: { component: api } }
   expect: { equal: { $.status: 200, $.body.overall_status: operational } }
 ```
@@ -125,12 +122,14 @@ drivers:
 - A `lambda.url` with `GET`, `HEAD` or `OPTIONS` reads, and the other methods act; `PUT`, `PATCH` and `DELETE` are destructive (EXE-09). Its target is `function/<alias><path>`, such as `function/api/v1/items/{}`, so a read counts for an act on the same function at that path or one above or below it, or for an invocation of the function. Every `lambda.url` step expects `$.status` (EXE-03), and a read counts as a state check with a 2xx, 3xx, 404, 409, 410, 412 or 423 status. A path must start with `/`, and can't hold `?`, `#`, `\`, a space, a control character or a `.` or `..` segment; header names are written in lower case (LAMBDA-01). A function without `url: true` in the policy can't be called this way (LAMBDA-02).
 - A declared secret may stand in an invocation's `event`, and in a `lambda.url`'s `headers`, `body` and `body_text` ([Where a secret may stand](../specifications.md#where-a-secret-may-stand)).
 - `${fill(N)}` may stand in a `lambda.invoke`'s `event`, in any text at any depth, and in a `lambda.url`'s `headers` values, `body` and `body_text`, and nowhere else in a lambda step's `with` (HTTP-02), so a step can check the size a function accepts. An event over 6 MiB as JSON, the most a synchronous invocation takes, is ERROR `invalid_request` with nothing sent (LAMBDA-01).
-- Policy: `functions: { <alias>: { url, shows, timeout } }`, with at least one alias, each lower case. `url: true` lets `lambda.url` call the function. `shows` lists other functions whose invocations a `lambda.url` read of this one shows, such as a status API that reads what a probe wrote, and needs `url: true`. `timeout` is the function's own timeout, a whole number of seconds from 1s to 15m, as its emulator's `AWS_LAMBDA_FUNCTION_TIMEOUT` sets it: a step on the function without a `timeout` of its own waits that long and 2 s more for the answer, and validation refuses a step `timeout` above that (TIME-13). Without it, a step waits `--call-timeout`. A bad policy is refused (LAMBDA-04), and so is an alias no step uses (LAMBDA-03).
+- Policy: `functions: { <alias>: { url, shows, timeout } }`, with at least one alias, each lower case, and `sim_target` ([Lambda endpoints](#lambda-endpoints)). `url: true` lets `lambda.url` call the function. `shows` lists other functions whose invocations a `lambda.url` read of this one shows, such as a status API that reads what a probe wrote, and needs `url: true`. `timeout` is the function's own timeout, a whole number of seconds from 1s to 15m, as its emulator's `AWS_LAMBDA_FUNCTION_TIMEOUT` sets it: a step on the function without a `timeout` of its own waits that long and 2 s more for the answer, and validation refuses a step `timeout` above that (TIME-13). Without it, a step waits `--call-timeout`. A bad policy is refused (LAMBDA-04), and so is an alias no step uses (LAMBDA-03).
 - Binding: `functions: { <alias>: { endpoint } }`, one for each alias in the policy, such as `http://127.0.0.1:9001` for an emulator whose port 8080 is published there, or `http://api:8080` when Proctor runs on the emulator's network. No key may end in `_env`.
 
 ### Lambda endpoints
 
 The binding names where each function runs, so it is what keeps a run from invoking a real function. An endpoint must be `http://<host>[:<port>]`, with nothing after it, whose host is a loopback address, `localhost`, a name under `.localhost` or `.internal`, such as `host.docker.internal`, or a single-label name, such as a Compose service. Validation with a binding, and `run`, refuse anything else (exit 3, LAMBDA-05), and name an AWS address, such as one under `amazonaws.com`, `amazonaws.com.cn`, `api.aws` or `on.aws`, as one. A name is checked again where it leads: the driver connects only to loopback and private addresses, and before the first scenario reports `proof local_endpoints: proven` when every endpoint's name resolves only to them, or `failed`, which stops the run (`trust_violation`). Link-local addresses, such as the cloud metadata service's, are refused. Proxy settings are ignored and redirects aren't followed.
+
+A loopback endpoint can still be the wrong program: a Proctor sim started on the emulator's port would answer every invocation from its route file, and the steps would check a fake instead of the function. So, after the emulators accept connections, the driver sends one `GET /__proctor/routes` to each endpoint, as the drivers of an application's API do ([Fakes standing in for the application](fakes.md#fakes-standing-in-for-the-application)): `proof not_a_sim` is `proven` when no endpoint answers as a Proctor sim, `failed`, which stops the run (`trust_violation`, exit 4, SIM-02), naming the function, when one does, and `unproven` when a request fails or the sim says a proxy passed the request on. Only when the function under test is itself a sim, set `sim_target: true` in the policy, which leaves the proof `unproven` and which an authoritative run refuses (features `lambda.not_a_sim` and `lambda.sim_target`).
 
 ### Function errors and timeouts
 

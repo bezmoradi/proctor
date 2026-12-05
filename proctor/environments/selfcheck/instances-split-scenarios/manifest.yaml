@@ -1,3 +1,2 @@
-version: 2
 specifications:
   - { id: many, path: specs/many.yaml, split: scenarios }

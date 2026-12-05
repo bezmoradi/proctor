@@ -1,4 +1,3 @@
-version: 2
 specifications:
   - { id: stream, path: specs/stream.yaml }
   - { id: alone, path: specs/alone.yaml }

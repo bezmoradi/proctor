@@ -1,9 +1,7 @@
-version: 2
 project: selfcheck-run
 manifest: manifest.yaml
 requires:
-  proctor: ">=0.0.0"
-  features: [cleanup, cleanup.unless_passed, cli, invariants]
+  features: [cleanup, cleanup.unless_passed, cli, environment, invariants]
 drivers:
   cli:
     official: cli
@@ -39,3 +37,6 @@ invariants:
     do: cli.run
     with: { command: state }
     expect: { equal: { $.exit_code: 0, $.stdout_text: "clean\n" } }
+environment:
+  up: env/up.sh
+  down: env/down.sh

@@ -1,11 +1,10 @@
-version: 2
-suite: judged
 scenarios:
   - id: J-001
     name: a credential the application leaks into a span fails the read, and the report shows it only as redacted
     steps:
       - id: export
         do: otlp.request
+        identity: anonymous
         with:
           method: POST
           path: /v1/traces
@@ -34,7 +33,8 @@ scenarios:
     steps:
       - id: refused
         do: otlp.request
-        with: { method: POST, path: /v1/traces, headers: { Content-Type: text/plain }, body_text: spans }
+        identity: anonymous
+        with: { method: POST, path: /v1/traces, headers: { Content-Type: text/plain }, body_text: 6b8efff798038103d269b633813fc60c }
         expect: { equal: { $.status: 415 } }
       - id: none
         do: otel.spans
@@ -50,23 +50,25 @@ scenarios:
         save: { mark: $.last_seq }
       - id: login
         do: app.request
+        identity: anonymous
         with: { method: POST, path: /login, headers: { X-Api-Key: fixture }, body: { user: proctor } }
         expect: { equal: { $.status: 200, $.body.ok: true, "$.headers.set-cookie[0]": "vendor-session=sim-token; Path=/; HttpOnly" } }
       - id: logged-in
         do: vendor.received
-        with: { route: login, after: "${mark}" }
+        with: { where: { $.route: login }, after: "${mark}" }
         expect:
-          equal: { $.count: 1, "$.requests[0].headers['x-api-key'][0]": "[redacted]" }
+          equal: { $.count: 1, "$.entries[0].headers['x-api-key'][0]": "[redacted]" }
       - id: upload
         do: app.request
+        identity: anonymous
         with: { method: POST, path: /upload, headers: { Content-Type: application/octet-stream }, body_fill: { bytes: 70000, pattern: x } }
         expect: { equal: { $.status: 200, $.body.stored: true } }
       - id: uploaded
         do: vendor.received
-        with: { route: upload, after: "${mark}" }
+        with: { where: { $.route: upload }, after: "${mark}" }
         expect:
-          any: { $.requests: { body_bytes: 70000, body_truncated: true } }
-          none: { $.requests: { status: 500 } }
+          any: { $.entries: { body_bytes: 70000, body_truncated: true } }
+          none: { $.entries: { status: 500 } }
 
   - id: J-004
     name: a cli command's credential is scrubbed from the report, its output past 1 MiB overflows, a timeout stops it, and a file named after = is checked
@@ -116,18 +118,19 @@ scenarios:
         save: { item: $.stdout_text }
       - id: get
         do: app.request
+        identity: anonymous
         with: { method: GET, path: "/items/${item}" }
         expect: { equal: { $.status: 404, "$.headers.x-proctor-sim[0]": unmatched } }
       - id: seen
         do: vendor.received
-        with: { path: /items/a%2Fb, after: "${mark}" }
-        expect: { equal: { $.count: 1, "$.requests[0].path": /items/a%2Fb } }
+        with: { where: { $.path: /items/a%2Fb }, after: "${mark}" }
+        expect: { equal: { $.count: 1, "$.entries[0].path": /items/a%2Fb } }
 
   - id: J-006
-    name: a route the sim doesn't have is ERROR STUB-02 at the first sample, not sampled again until within
+    name: a route the sim doesn't have is ERROR FAKE-02 at the first sample, not sampled again until within
     steps:
       - id: nosuch
         do: vendor.received
-        with: { route: nosuch }
+        with: { where: { $.route: nosuch } }
         eventually: { within: 5s, every: 100ms }
-        expect: { any: { $.requests: { status: 200 } } }
+        expect: { any: { $.entries: { status: 200 } } }

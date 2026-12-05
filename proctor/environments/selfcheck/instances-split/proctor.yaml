@@ -1,8 +1,6 @@
-version: 2
 project: selfcheck-split
 manifest: manifest.yaml
 requires:
-  proctor: ">=0.0.0"
   features: [cli, environment, environment.name, run.instances, instance.values, manifest.place]
 drivers:
   cli:

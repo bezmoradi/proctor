@@ -11,7 +11,7 @@ import (
 func addSimFiles(cfg *model.Config, b *model.Binding, opt Options, conns map[string]any, probs *problems) {
 	for _, name := range sortedKeys(cfg.Drivers) {
 		dc := cfg.Drivers[name]
-		if dc.Repository() || model.SimFileKey(dc.Official) == "" || opt.Withheld[name] != "" {
+		if dc.Repository() || !model.SimFileMode(model.FakeMode(cfg, name)) || opt.Withheld[name] != "" {
 			continue
 		}
 		set := false
@@ -30,7 +30,7 @@ func addSimFiles(cfg *model.Config, b *model.Binding, opt Options, conns map[str
 		}
 		f, read := cfg.SimFile(name)
 		if !read {
-			probs.add(ExitError, "driver %s: policy %s names %q, which this command didn't read (%s)", name, model.SimFileKey(dc.Official), rel, integrity.SimFileRule)
+			probs.add(ExitError, "driver %s: policy %s names %q, which this command didn't read (%s)", name, model.SimFileKey, rel, integrity.SimFileRule)
 			continue
 		}
 		conn, _ := conns[name].(map[string]any)
@@ -54,13 +54,12 @@ func checkAuthoritativeSims(cfg *model.Config, opt Options, probs *problems) {
 			continue
 		}
 		if simFileUnnamed(cfg, name) {
-			dc := cfg.Drivers[name]
-			key := model.SimFileKey(dc.Official)
+			mode := model.FakeMode(cfg, name)
 			what := "route file"
-			if key == "config" {
+			if mode == model.FakeOIDC || mode == model.FakeMail {
 				what = "configuration"
 			}
-			probs.add(ExitIntegrity, "proctor.yaml: drivers.%s.policy.%s is missing: an authoritative run proves that each sim serves a reviewed file, so give the %s driver policy.%s, the %s its sim serves, as a path relative to %s/%s; without it the sim could answer from a file no one reviewed (%s)", name, key, dc.Official, key, what, opt.ProtectedRoot, simFileExample(opt, name), integrity.SimFileRule)
+			probs.add(ExitIntegrity, "proctor.yaml: drivers.%s.policy.%s is missing: an authoritative run proves that each sim serves a reviewed file, so give the fake driver of mode %s policy.%s, the %s its sim serves, as a path relative to %s/%s; without it the sim could answer from a file no one reviewed (%s)", name, model.SimFileKey, mode, model.SimFileKey, what, opt.ProtectedRoot, simFileExample(opt, name), integrity.SimFileRule)
 		}
 		if model.SimTargetAllowed(cfg, name) {
 			probs.add(ExitIntegrity, "proctor.yaml: drivers.%s.policy.%s: an authoritative run checks the application itself, so no driver of the application may stand on a Proctor sim; remove it (%s)", name, model.SimTargetKey, integrity.SimTargetRule)
@@ -81,8 +80,7 @@ func simFileExample(opt Options, name string) string {
 }
 
 func simFileUnnamed(cfg *model.Config, name string) bool {
-	dc := cfg.Drivers[name]
-	if dc.Repository() || model.SimFileKey(dc.Official) == "" {
+	if !model.SimFileMode(model.FakeMode(cfg, name)) {
 		return false
 	}
 	if _, err := cfg.PolicyOf(name); err != nil {

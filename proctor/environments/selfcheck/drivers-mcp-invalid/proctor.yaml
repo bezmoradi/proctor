@@ -1,7 +1,7 @@
-version: 2
 project: drivers-mcp-invalid
 manifest: manifest.yaml
 identities:
+  anonymous: { type: none }
   agent: { type: bearer }
 secrets: [key]
 drivers:
@@ -14,3 +14,6 @@ drivers:
         delete_note: { kind: act, targets: [notes], destructive: true }
         "{}_echo": { kind: observe }
         unused: { kind: observe }
+environment:
+  up: env/up.sh
+  down: env/down.sh

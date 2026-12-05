@@ -1,4 +1,3 @@
-version: 2
 project: drivers-accepted
 manifest: manifest.yaml
 drivers:
@@ -46,9 +45,11 @@ drivers:
     policy:
       queues: { jobs: jobs-queue }
   mail:
-    official: ses
+    official: fake
+    policy: { mode: ses }
   pay:
-    official: stub
+    official: fake
+    policy: { mode: http }
   otel:
     official: otel
   docker:
@@ -65,3 +66,5 @@ relations:
   - act: { driver: web, target: page/signup }
     shows:
       - { driver: db, target: app }
+identities:
+  anonymous: { type: none }

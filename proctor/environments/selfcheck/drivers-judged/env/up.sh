@@ -3,18 +3,16 @@ set -eu
 if exe=$(readlink "/proc/$PPID/exe" 2>/dev/null); then
 	bin=$(dirname "$exe")
 else
-	bin=$(dirname "$(command -v proctor-sim-otel)")
+	bin=$(dirname "$(command -v proctor-sim)")
 fi
-for sim in proctor-sim-otel proctor-sim-http; do
-	if [ ! -x "$bin/$sim" ]; then
-		echo "up: $sim isn't in $bin" >&2
-		exit 1
-	fi
-done
+if [ ! -x "$bin/proctor-sim" ]; then
+	echo "up: proctor-sim isn't in $bin" >&2
+	exit 1
+fi
 dir=$PROCTOR_INSTANCE_DIR
-"$bin/proctor-sim-otel" --http 127.0.0.1:0 >"$dir/otel.log" 2>&1 &
+"$bin/proctor-sim" otel --addr 127.0.0.1:0 >"$dir/otel.log" 2>&1 &
 echo $! >"$dir/otel.pid"
-"$bin/proctor-sim-http" --routes proctor/environments/selfcheck/drivers-judged/environments/routes.yaml --addr 127.0.0.1:0 >"$dir/http.log" 2>&1 &
+"$bin/proctor-sim" http --file proctor/environments/selfcheck/drivers-judged/environments/routes.yaml --addr 127.0.0.1:0 >"$dir/http.log" 2>&1 &
 echo $! >"$dir/http.pid"
 port() {
 	tries=0

@@ -28,12 +28,10 @@ type Table struct {
 	Steps        []yaml.Node       `yaml:"steps,omitempty"`
 	Columns      []string          `yaml:"columns"`
 	Rows         []yaml.Node       `yaml:"rows"`
-	NoStateCheck string            `yaml:"no_state_check"`
 	Waive        map[string]Waiver `yaml:"waive"`
 	Cleanup      []yaml.Node       `yaml:"cleanup,omitempty"`
 	Teardown     []yaml.Node       `yaml:"teardown,omitempty"`
 	ExpectLogs   []LogExpectation  `yaml:"expect_logs,omitempty"`
-	Requires     Requirement       `yaml:"requires,omitempty"`
 	Covers       yaml.Node         `yaml:"covers,omitempty"`
 	Transcript   yaml.Node         `yaml:"transcript,omitempty"`
 	ApprovedLog  yaml.Node         `yaml:"approved_log,omitempty"`
@@ -74,7 +72,7 @@ func rowColumns(s string) []string {
 var (
 	rowStepFields    = map[string]bool{"identity": true, "variant": true, "with": true, "expect": true}
 	rowCleanupFields = map[string]bool{"identity": true, "variant": true, "with": true, "expect": true, "expect_one_of": true}
-	singleStepKeys   = []string{"do", "identity", "variant", "with", "expect", "eventually", "consistently", "never", "timeout", "wait", "repeat", "no_state_check", "waive"}
+	singleStepKeys   = []string{"do", "identity", "variant", "with", "expect", "eventually", "consistently", "never", "timeout", "wait", "repeat", "waive"}
 	decodeLine       = regexp.MustCompile(`line \d+: `)
 )
 
@@ -419,7 +417,6 @@ func (s *Spec) ExpandTables(decode func([]byte, any) error) []Problem {
 				Cleanup:     cleanup,
 				Teardown:    g.teardown,
 				ExpectLogs:  t.ExpectLogs,
-				Requires:    t.Requires,
 				Transcript:  t.Transcript,
 				ApprovedLog: t.ApprovedLog,
 				Case: &TableCase{Table: t.ID, Key: key, Group: g.label, GroupKey: g.key, RunScope: scopes[g.key], SetupFrom: t.SetupFrom,
@@ -477,8 +474,6 @@ func (t *Table) hasStepKey(k string) bool {
 		return t.Wait != ""
 	case "repeat":
 		return t.Repeat != nil
-	case "no_state_check":
-		return t.NoStateCheck != ""
 	case "waive":
 		return t.Waive != nil
 	}
@@ -486,7 +481,7 @@ func (t *Table) hasStepKey(k string) bool {
 }
 
 func (t *Table) singleStep(cells map[string]*yaml.Node, caseID string, decode func([]byte, any) error, add func(string, string, ...any)) (Step, bool) {
-	step := Step{ID: "case", Do: t.Do, NoStateCheck: t.NoStateCheck, Waive: t.Waive, Expect: &Expect{},
+	step := Step{ID: "case", Do: t.Do, Waive: t.Waive, Expect: &Expect{},
 		Eventually: t.Eventually, Consistently: t.Consistently, Never: t.Never, Timeout: t.Timeout, Wait: t.Wait, Repeat: t.Repeat}
 	var err error
 	if step.Identity, err = substituteText(t.Identity, cells); err != nil {

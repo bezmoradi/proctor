@@ -1,0 +1,7 @@
+project: diffmut-envfiles
+manifest: manifest.yaml
+drivers:
+  api: { official: http }
+environment: { up: env/up.sh, down: env/down.sh }
+identities:
+  anonymous: { type: none }

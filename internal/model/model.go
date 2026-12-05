@@ -18,7 +18,7 @@ import (
 var HandleName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 type Config struct {
-	Version         int                     `yaml:"version"`
+	Version         *int                    `yaml:"version"`
 	Requires        *Requirements           `yaml:"requires"`
 	Project         string                  `yaml:"project"`
 	Manifest        string                  `yaml:"manifest"`
@@ -50,6 +50,10 @@ const InvariantsPhase = "invariants"
 func InvariantRef(i int) StepRef {
 	return StepRef{Phase: InvariantsPhase, Index: i}
 }
+
+func Unversioned(v *int) bool { return v == nil || *v == 2 }
+
+const VersionRefusal = "unknown key \"version\"; delete the line, since proctor.yaml, the manifest and specifications have no version"
 
 type Requirements struct {
 	Proctor  string   `yaml:"proctor"`
@@ -334,12 +338,11 @@ func (r *Redaction) HeaderNames() map[string]bool {
 }
 
 type ReportPolicy struct {
-	Formats      []string `yaml:"formats"`
-	ExcerptBytes int      `yaml:"excerpt_bytes"`
+	ExcerptBytes int `yaml:"excerpt_bytes"`
 }
 
 type Manifest struct {
-	Version        int             `yaml:"version"`
+	Version        *int            `yaml:"version"`
 	Specifications []ManifestEntry `yaml:"specifications"`
 }
 
@@ -352,8 +355,7 @@ type ManifestEntry struct {
 }
 
 type Spec struct {
-	Version   int        `yaml:"version"`
-	Suite     string     `yaml:"suite"`
+	Version   *int       `yaml:"version"`
 	Scenarios []Scenario `yaml:"scenarios"`
 	Tables    []Table    `yaml:"tables"`
 }
@@ -365,7 +367,6 @@ type Scenario struct {
 	Steps       []Step           `yaml:"steps"`
 	Cleanup     []Step           `yaml:"cleanup"`
 	ExpectLogs  []LogExpectation `yaml:"expect_logs"`
-	Requires    Requirement      `yaml:"requires,omitempty"`
 	Transcript  yaml.Node        `yaml:"transcript,omitempty"`
 	ApprovedLog yaml.Node        `yaml:"approved_log,omitempty"`
 
@@ -472,7 +473,6 @@ type Step struct {
 	Never        *Window             `yaml:"never"`
 	Timeout      string              `yaml:"timeout,omitempty"`
 	Save         map[string]SaveFrom `yaml:"save"`
-	NoStateCheck string              `yaml:"no_state_check"`
 	Waive        map[string]Waiver   `yaml:"waive"`
 	UnlessPassed yaml.Node           `yaml:"unless_passed,omitempty"`
 	Retry        *Retry              `yaml:"retry,omitempty"`

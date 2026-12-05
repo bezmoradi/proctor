@@ -443,24 +443,27 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 	return sr
 }
 
-var fakeDrivers = map[string]bool{"grpcstub": true, "mailstub": true, "notebook": true, "oidcstub": true, "stub": true, "wsstub": true}
-
 func leakFailure(sr StepResult, leaks []leak, n int, t timing, h *host) StepResult {
 	first := leaks[0]
 	sr.Result, sr.Reason = Fail, ReasonSecretInTelemetry
 	sr.Message = fmt.Sprintf("%s is in the telemetry at %s (shown as %s): whoever can read the telemetry can read it", first.what, first.path, redacted)
-	if fakeDrivers[h.official] {
-		file := "route file"
-		if h.official == "oidcstub" {
-			file = "sim's configuration"
-		}
+	if h.official == model.OfficialFake {
 		sr.Reason = ReasonSecretSentToFake
-		sr.Message = fmt.Sprintf("%s is in what the application sent to %s, the fake of a service it calls, at %s (shown as %s): the real service would get it; if the application is meant to send it there, list that place under the %s's redact", first.what, h.name, first.path, redacted, file)
-		if h.official == "mailstub" {
+		switch h.mode {
+		case model.FakeMail:
 			sr.Message = fmt.Sprintf("%s is in mail the application sent through %s, the fake of a mail server it uses, at %s (shown as %s): every recipient of that mail would get it; if it is a header the application is meant to send, list the header under redact.headers in the sim's configuration", first.what, h.name, first.path, redacted)
-		}
-		if h.official == "notebook" {
-			sr.Message = fmt.Sprintf("%s is in what the application sent to %s, a fake of a service it calls, at %s (shown as %s): the real service would get it; if the application is meant to send it there, list that place under the notebook driver's policy redact in proctor.yaml", first.what, h.name, first.path, redacted)
+		case model.FakeSES:
+			sr.Message = fmt.Sprintf("%s is in mail the application sent through %s, the fake of Amazon SES, at %s (shown as %s): every recipient of that mail would get it", first.what, h.name, first.path, redacted)
+		case model.FakeCustom:
+			sr.Message = fmt.Sprintf("%s is in what the application sent to %s, a fake of a service it calls, at %s (shown as %s): the real service would get it; if the application is meant to send it there, list that place under the driver's policy redact in proctor.yaml", first.what, h.name, first.path, redacted)
+		case model.FakeSpy:
+			sr.Message = fmt.Sprintf("%s is in how the application started the program %s watches, at %s (shown as %s): the program, and whoever can list the machine's processes, gets it; if the application is meant to pass it there, list that place under the driver's policy redact in proctor.yaml", first.what, h.name, first.path, redacted)
+		default:
+			file := "route file"
+			if h.mode == model.FakeOIDC {
+				file = "sim's configuration"
+			}
+			sr.Message = fmt.Sprintf("%s is in what the application sent to %s, the fake of a service it calls, at %s (shown as %s): the real service would get it; if the application is meant to send it there, list that place under the %s's redact", first.what, h.name, first.path, redacted, file)
 		}
 	}
 	if h.official == "browser" {
@@ -484,7 +487,7 @@ func (r *Runner) scanFact(h *host, window uint64, paths []string, fact any) []le
 	var out []leak
 	var walk func(at string, v any)
 	hit := func(at, text string) {
-		if what, found := r.scrub.leaked(text); found && len(out) < leaksShown {
+		if what, found := r.scrub.leaked(text); found && len(out) < leaksShown && !h.scans.earlier(window, fact, at, text) {
 			out = append(out, leak{path: at, what: what})
 		}
 	}
@@ -511,11 +514,7 @@ func (r *Runner) scanFact(h *host, window uint64, paths []string, fact any) []le
 		if err != nil {
 			continue
 		}
-		parsed.Each(fact, func(at string, v any) {
-			if !h.scans.earlier(window, fact, at, v) {
-				walk(at, v)
-			}
-		})
+		parsed.Each(fact, walk)
 	}
 	return sameMessage(out)
 }
@@ -548,6 +547,8 @@ func vacuityOf(checks []check, s sampleResult, op string) string {
 			add(fmt.Sprintf("the driver left %s out of %s (%s: true)", unit, list, overflowMarkName))
 		} else if got, isList := got.([]any); c.kind == "excludes" && isList && len(got) == 0 {
 			add(fmt.Sprintf("%s is an empty list, so excludes on it can't be judged", c.target))
+		} else if c.kind == "absent" {
+			add(fmt.Sprintf("the field above %s isn't there as an object or list, so absent on it can't be judged", c.target))
 		} else if c.kind == "excludes" {
 			add(fmt.Sprintf("%s holds no text, key or number, so excludes on it can't be judged", c.target))
 		} else if m, _ := keyInNoElement(c.subs, got); m.kind != "" {

@@ -22,8 +22,8 @@ func (r *Report) loadSimFiles(src Source, c *model.Config) {
 		if !ok {
 			continue
 		}
-		d := c.Drivers[name]
-		key := model.SimFileKey(d.Official)
+		mode := model.FakeMode(c, name)
+		key := model.SimFileKey
 		refuse := func(format string, args ...any) {
 			r.add(Invalid, SimFileRule, r.ConfigPath, "drivers.%s.policy.%s: %s", name, key, fmt.Sprintf(format, args...))
 		}
@@ -48,14 +48,13 @@ func (r *Report) loadSimFiles(src Source, c *model.Config) {
 		r.Hashes[full] = f.SHA256
 		var names []string
 		var what, sim string
-		switch d.Official {
-		case model.OfficialStub:
+		switch mode {
+		case model.FakeHTTP:
 			names, err = answerFiles(data)
-			r.scanRouteFile(full, data)
-			what, sim = "a route's respond.file", "proctor-sim-http route file"
-		case model.OfficialGRPCStub:
+			what, sim = "a route's respond.file", "proctor-sim http route file"
+		case model.FakeGRPC:
 			names, err = protoFiles(data)
-			what, sim = "protos", "proctor-sim-grpc route file"
+			what, sim = "protos", "proctor-sim grpc route file"
 		}
 		if err != nil {
 			refuse("%s doesn't read as a %s: %v", full, sim, err)

@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"proctor/internal/expr"
@@ -21,7 +22,12 @@ const (
 	phaseTeardown = "teardown"
 )
 
-var waivable = map[string]bool{"FIX-05": true, "HTTP-09": true, "EXE-09": true}
+var waivable = map[string]bool{stateCheckRule: true, "FIX-05": true, "HTTP-09": true, "EXE-09": true}
+
+const (
+	stateCheckRule  = "EXE-07"
+	minWaiverReason = 10
+)
 
 const defaultEvery = 500 * time.Millisecond
 
@@ -95,8 +101,8 @@ func stepsOf(p string, sc *model.Scenario) []stepAt {
 
 func (r *Report) validateSpec(sf SpecFile, c *model.Config, seen map[string]string) {
 	p, s := sf.Path, sf.Spec
-	if s.Version != 2 {
-		r.add(Invalid, "INT-15", p, "version must be 2, got %d", s.Version)
+	if !model.Unversioned(s.Version) {
+		r.add(Invalid, "INT-15", p, "%s", model.VersionRefusal)
 	}
 	if len(s.Scenarios) == 0 && len(s.Tables) == 0 {
 		r.add(Violation, "INT-04", p, "the specification defines no scenarios; add at least one scenario or table")
@@ -302,11 +308,8 @@ func (r *Report) validateStep(p string, at stepAt, sc *model.Scenario, c *model.
 			r.add(Invalid, oneOfRule, p, "%s: expect_one_of is only for cleanup steps; a verification step states the one outcome it checks", where)
 		}
 	}
-	if st.NoStateCheck != "" && strings.TrimSpace(st.NoStateCheck) == "" && !tableChecked && !at.cleanup {
-		r.add(Invalid, "EXE-07", p, "%s: no_state_check must state a reason: add a later step that reads the state this step changed and remove no_state_check, or, only when no driver can read that state, give the reason, which weakens the check", where)
-	}
-	if st.NoStateCheck != "" && at.setup {
-		r.add(Invalid, "EXE-07", p, "%s: no_state_check is only for verification steps; remove it", where)
+	if _, ok := st.Waive[stateCheckRule]; ok && at.setup && !at.cleanup {
+		r.add(Invalid, stateCheckRule, p, "%s: the EXE-07 waiver is only for verification steps, since setup steps need no state check; remove it", where)
 	}
 	switch driver, _, ok := model.SplitDo(st.Do); {
 	case strings.TrimSpace(st.Do) == "":
@@ -398,9 +401,11 @@ func (r *Report) validateStep(p string, at stepAt, sc *model.Scenario, c *model.
 		w := st.Waive[rule]
 		switch {
 		case !waivable[rule]:
-			r.add(Invalid, "EXE-07", p, "%s: waive names %q; only FIX-05, HTTP-09 and EXE-09 can be waived (EXE-07 uses no_state_check); remove the entry and meet the rule", where, rule)
+			r.add(Invalid, stateCheckRule, p, "%s: waive names %q; only EXE-07, EXE-09, FIX-05 and HTTP-09 can be waived; remove the entry and meet the rule", where, rule)
 		case strings.TrimSpace(w.Reason) == "":
 			r.add(Invalid, rule, p, "%s: the %s waiver must state a reason: meet the rule and remove the waiver, or, only when the rule truly doesn't matter here, give the reason, which weakens the check", where, rule)
+		case utf8.RuneCountInString(strings.TrimSpace(w.Reason)) < minWaiverReason:
+			r.add(Invalid, rule, p, "%s: the %s waiver's reason %q is too short; write why the rule doesn't matter here as a sentence of at least %d characters, or meet the rule and remove the waiver", where, rule, strings.TrimSpace(w.Reason), minWaiverReason)
 		}
 		if !w.Listed {
 			continue
@@ -551,8 +556,8 @@ func (r *Report) checkCleanupStep(p, where string, st *model.Step) {
 	if len(st.Save) > 0 {
 		r.add(Invalid, "EXE-14", p, "%s: save can't be used in cleanup; no step runs after cleanup to use the value, so remove save", where)
 	}
-	if st.NoStateCheck != "" {
-		r.add(Invalid, "EXE-14", p, "%s: no_state_check means nothing in cleanup, since cleanup steps need no state check (EXE-07); remove it", where)
+	if _, ok := st.Waive[stateCheckRule]; ok {
+		r.add(Invalid, "EXE-14", p, "%s: the EXE-07 waiver means nothing in cleanup, since cleanup steps need no state check (EXE-07); remove it", where)
 	}
 	if st.As != "" {
 		r.add(Invalid, "EXE-14", p, "%s: as can't be used in cleanup; a handle opened there could never be used, since nothing runs after cleanup, so remove as", where)
@@ -910,8 +915,13 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 				r.add(Invalid, "EXE-03", p, "%s: %s counts the same where as claim[%d]; remove one of them", where, of, j)
 			}
 			seen[canonicalJSON(cm.Where)] = i
-			if cm.Where == nil {
+			switch {
+			case cm.Where == nil:
 				r.add(Invalid, "EXE-03", p, "%s: %s needs where, the fields an element must have to be counted", where, of)
+			case len(cm.Where) == 0:
+				r.add(Invalid, "EXE-03", p, "%s: %s has an empty where, so it counts every element; use length instead: length: { %s: <n> }", where, of, k)
+			case cm.Is == 0:
+				r.add(Invalid, "EXE-03", p, "%s: %s has is: 0, so it says no element matches where; use none instead: none: { %s: %s }", where, of, k, canonicalJSON(cm.Where))
 			}
 			for _, sub := range sortedKeys(cm.Where) {
 				if strings.TrimSpace(sub) == "" {
@@ -936,6 +946,66 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 			}
 		}
 	}
+	r.checkEmptyLists(p, where, ex, in)
+}
+
+func (r *Report) checkEmptyLists(p, where string, ex *model.Expect, in map[string][]string) {
+	type emptyList struct{ matcher, path string }
+	var lists []emptyList
+	for _, k := range sortedKeys(ex.Length) {
+		if emptyLength(ex.Length[k]) {
+			lists = append(lists, emptyList{"length", k})
+		}
+	}
+	for _, k := range sortedKeys(ex.Equal) {
+		if items, isList := ex.Equal[k].([]any); isList && len(items) == 0 {
+			lists = append(lists, emptyList{"equal", k})
+		}
+	}
+	for _, l := range lists {
+		list := canonicalPath(l.path)
+		for _, k := range sortedKeys(in) {
+			path := canonicalPath(k)
+			for _, m := range in[k] {
+				needs := false
+				switch {
+				case path == list:
+					needs = m == "any" || m == "count" && positiveCount(ex.Counts[k])
+				case m == "absent":
+					parent, ok := parentPath(path)
+					if ok && throughElement(parent, list) {
+						r.add(Invalid, "EXE-03", p, "%s: %s of %s says the list is empty, and absent of %s fails when %s, the field above it, is missing, as it is in an empty list, so the step can never pass; drop absent of %s, since an empty list holds no element to have it", where, l.matcher, l.path, k, parent, k)
+					}
+				default:
+					needs = throughElement(path, list)
+				}
+				if needs {
+					r.add(Invalid, "EXE-03", p, "%s: %s of %s needs an element of %s, which %s of %s says is empty, so the step can never pass; drop %s of %s if the list must be empty, or the %s if it mustn't", where, m, k, l.path, l.matcher, l.path, m, k, l.matcher)
+				}
+			}
+		}
+	}
+}
+
+func positiveCount(claims model.Claims[model.CountMatch]) bool {
+	for _, c := range claims.All() {
+		if positive(c.Is) {
+			return true
+		}
+	}
+	return false
+}
+
+func parentPath(p string) (string, bool) {
+	q, err := expr.ParseQuery(p)
+	if err != nil {
+		return "", false
+	}
+	segs := q.Segments()
+	if len(segs) < 2 {
+		return "", false
+	}
+	return expr.PathOf(segs[:len(segs)-1]).String(), true
 }
 
 func (r *Report) checkWhole(p, where, what string, v any) {

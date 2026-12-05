@@ -5,16 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
+	"proctor/internal/lifecycle"
 	"proctor/internal/model"
 	"proctor/internal/mutate"
 	"proctor/internal/runner"
@@ -23,10 +22,10 @@ import (
 type validateOptions struct {
 	common
 	commit       string
-	binding      string
-	envFile      string
+	instance     int
 	inImages     bool
 	startTimeout time.Duration
+	set          func(name string) bool
 }
 
 func newValidateCmd(stdout, stderr io.Writer) *cobra.Command {
@@ -35,30 +34,32 @@ func newValidateCmd(stdout, stderr io.Writer) *cobra.Command {
 		Use:   "validate",
 		Short: "Check the configuration, manifest and specifications, with each driver's own checks, without contacting the application",
 		Example: `  proctor validate
-  proctor validate --binding proctor/environments/local.yaml
+  proctor validate --reuse-instance 1
   proctor validate --commit HEAD~1 --json`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			o.set = cmd.Flags().Changed
 			return exitWith(validate(o, stdout, stderr))
 		},
 	}
 	addCommon(cmd, &o.common)
 	cmd.Flags().StringVar(&o.commit, "commit", "", "read files from this commit instead of the working tree")
-	cmd.Flags().StringVar(&o.binding, "binding", "", "also start the drivers with this binding, as run does before it sends anything, without contacting the application; ready checks and proofs, such as a read-only database role's (DB-04), run only at run")
-	cmd.Flags().StringVar(&o.envFile, "env-file", "", "with --binding: a file of NAME=value lines where every variable the binding names is looked up before Proctor's own environment, as run --env-file reads it")
+	cmd.Flags().IntVar(&o.instance, "reuse-instance", 0, "with environment: start the drivers with the binding and PROCTOR_ENV_FILE of instance N, which proctor env up left up, and that instance's ${instance.*} values, as run --reuse-instance does before it sends anything, without contacting the application")
 	addDriverFlags(cmd, &o.inImages, &o.startTimeout)
 	return cmd
 }
 
 func validate(o validateOptions, stdout, stderr io.Writer) int {
 	c, commit := o.common, o.commit
-	if commit != "" && o.binding != "" {
-		fmt.Fprintln(stderr, "proctor validate: --binding starts the drivers on the working tree, as a local run would, so it doesn't go with --commit")
-		return exitInvalid
-	}
-	if o.envFile != "" && o.binding == "" {
-		fmt.Fprintln(stderr, "proctor validate: --env-file goes with --binding: it gives the variables the binding names, and without --binding no driver is started with them")
-		return exitInvalid
+	if o.set("reuse-instance") {
+		if commit != "" {
+			fmt.Fprintf(stderr, "proctor validate: --reuse-instance starts the drivers with the binding and PROCTOR_ENV_FILE that instance's up script wrote, on the working tree, so it doesn't go with --commit (%s)\n", keptRule)
+			return exitInvalid
+		}
+		if msg := instanceFlagRefusal("reuse-instance", o.instance); msg != "" {
+			fmt.Fprintln(stderr, "proctor validate: "+msg)
+			return exitInvalid
+		}
 	}
 	repoDir, inGit := "", true
 	repo, err := gitrepo.Open(c.repo)
@@ -83,21 +84,19 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 		src = cs
 	}
 	r := integrity.Load(src, c.config)
+	if cs != nil {
+		r.Commit = cs.OID()
+	}
 	switch {
 	case cs != nil:
-		r.CheckUnlisted(cs.RegularPaths(), nil)
+		r.CheckCommitTree(repo, cs)
 	case inGit:
-		r.CheckUnlisted(workTreeFiles(repoDir))
+		r.CheckWorkTree(repo)
 	default:
-		r.CheckUnlisted(folderFiles(repoDir, r.ProtectedRoot))
+		r.CheckFolder(repoDir)
 	}
 	if inGit {
 		r.CheckDriverFolders(repo.Dir())
-		if cs != nil {
-			r.CheckAttributes(repo, cs.OID(), cs.RegularPaths())
-		} else if files, err := workTreeFiles(repoDir); err == nil {
-			r.CheckAttributes(repo, "", files)
-		}
 	}
 	if r.Config != nil && r.Config.Mutation != nil {
 		if inGit {
@@ -116,16 +115,16 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 		opt := runner.Options{RepoDir: repoDir, ProtectedRoot: r.ProtectedRoot, InImages: o.inImages, Homes: runner.NewDriverHomes(true), StartTimeout: o.startTimeout}
 		var b *model.Binding
 		var bound *runner.SetupError
-		if o.binding != "" {
-			lookup, err := envFileLookup(o.envFile)
-			if err != nil {
-				bound = &runner.SetupError{ExitCode: exitInvalid, Msgs: []string{err.Error()}}
-			} else {
-				b, bound = validateBinding(r, o.binding, lookup)
-				opt.Checkout, opt.ProtectedRoot, opt.LookupEnv = repoDir, r.ProtectedRoot, lookup
+		if o.set("reuse-instance") {
+			var in *model.Instance
+			var lookup func(string) (string, bool)
+			in, lookup, bound = keptInstance(r, repoDir, o.instance)
+			if bound == nil {
+				b, bound = validateBinding(r, in.Text(r.Config.Environment.BindingTemplate()), lookup)
+				opt.Checkout, opt.LookupEnv, opt.Instance = repoDir, lookup, in
 			}
 		}
-		if b != nil || o.binding == "" {
+		if b != nil || !o.set("reuse-instance") {
 			_, dc.drivers, dc.setup = describeSteps(ctx, r, b, opt)
 		}
 		dc.setup = joinSetup(bound, dc.setup)
@@ -203,40 +202,33 @@ func checkMutation(r *integrity.Report, repoDir string, src integrity.Source, li
 	r.CheckMutantFiles(repoDir, src, integrity.WorkTreeState(repoDir, listed), lines)
 }
 
-func workTreeFiles(dir string) ([]string, error) {
-	listed, err := mutate.ListFiles(dir)
+func keptInstance(r *integrity.Report, repoDir string, n int) (*model.Instance, func(string) (string, bool), *runner.SetupError) {
+	refuse := func(code int, msg string) (*model.Instance, func(string) (string, bool), *runner.SetupError) {
+		return nil, nil, &runner.SetupError{ExitCode: code, Msgs: []string{msg}}
+	}
+	if r.Config.Environment == nil {
+		return refuse(exitInvalid, "--reuse-instance needs environment: { up, down } in "+r.ConfigPath+" ("+keptRule+")")
+	}
+	if err := lifecycle.Supported(); err != nil {
+		return refuse(exitInvalid, err.Error())
+	}
+	place, what, err := openEnvPlace(r.Config.InstancePrefix(), repoDir)
 	if err != nil {
-		return nil, err
+		return refuse(pathErrorCode(err), what+err.Error())
 	}
-	var out []string
-	for _, p := range listed {
-		if fi, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(p))); err == nil && fi.Mode().IsRegular() {
-			out = append(out, p)
+	if !keptAt(place.base)(n) {
+		return refuse(exitInvalid, fmt.Sprintf("instance %d isn't kept up: start it with proctor env up --instance %d; proctor env status lists the instances that are up (%s)", n, n, keptRule))
+	}
+	l := place.life(localScripts(r, repoDir), n, 1, &instanceRun{})
+	written, err := lifecycle.ReadEnvFile(l.envFile)
+	if err != nil {
+		return refuse(exitError, fmt.Sprintf("PROCTOR_ENV_FILE of instance %d, as its up script left it: %v", n, err))
+	}
+	in := l.in
+	return &in, func(name string) (string, bool) {
+		if v, ok := written[name]; ok {
+			return v, true
 		}
-	}
-	return out, nil
-}
-
-func folderFiles(dir, root string) ([]string, error) {
-	if root == "" {
-		return nil, nil
-	}
-	var out []string
-	err := filepath.WalkDir(filepath.Join(dir, filepath.FromSlash(root)), func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.Type().IsRegular() {
-			rel, err := filepath.Rel(dir, p)
-			if err != nil {
-				return err
-			}
-			out = append(out, filepath.ToSlash(rel))
-		}
-		return nil
-	})
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	return out, err
+		return os.LookupEnv(name)
+	}, nil
 }

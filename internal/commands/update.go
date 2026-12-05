@@ -19,6 +19,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"proctor/internal/github"
+	"proctor/internal/integrity"
 )
 
 var UpdateRepo = "bezmoradi/proctor"
@@ -31,12 +32,14 @@ const updateCacheFor = 24 * time.Hour
 
 const updateCacheLimit = 4096
 
-var checkedCommands = map[string]bool{"validate": true, "integrity": true, "diff": true, "run": true}
+var checkedCommands = map[string]bool{"validate": true, "diff": true, "run": true}
 
 type updateCheck struct {
 	started time.Time
 	result  chan string
 	problem string
+	config  string
+	repo    string
 }
 
 func wantsUpdateCheck(cmd *cobra.Command) bool {
@@ -55,7 +58,9 @@ func wantsUpdateCheck(cmd *cobra.Command) bool {
 	return ok && Version != devVersion && UpdateRepo != ""
 }
 
-func (u *updateCheck) start() {
+func (u *updateCheck) start(cmd *cobra.Command) {
+	u.repo, _ = cmd.Flags().GetString("repo")
+	u.config, _ = cmd.Flags().GetString("config")
 	u.started = time.Now()
 	u.result = make(chan string, 1)
 	c := openUpdateCache()
@@ -90,11 +95,41 @@ func (u *updateCheck) report(w io.Writer) {
 	}
 	select {
 	case latest := <-u.result:
-		if latest != "" {
-			fmt.Fprintf(w, "\nproctor %s is available (you have %s). To update:\n  curl -fsSL https://github.com/%s/releases/latest/download/install.sh | %ssh\nSet PROCTOR_NO_UPDATE_CHECK=1 to stop this check.\n", latest, Version, UpdateRepo, installDirPrefix())
+		if latest == "" {
+			break
 		}
+		to := integrity.SeriesOf(latest).From
+		project, declared := u.declaredSeries()
+		switch {
+		case declared && to.Before(project):
+			return
+		case declared && project.Before(to):
+			fmt.Fprintf(w, "\nproctor %s is available (you have %s), and it refuses %s, which is written for %s: moving to %s needs the edits listed under Breaking changes in %s, and requires.proctor set to %q. Then update:\n", latest, Version, safe(u.config), project, to, integrity.BreakingNotes(project, to), to.String())
+		default:
+			fmt.Fprintf(w, "\nproctor %s is available (you have %s). To update:\n", latest, Version)
+		}
+		fmt.Fprintf(w, "  curl -fsSL https://github.com/%s/releases/latest/download/install.sh | %ssh\nSet PROCTOR_NO_UPDATE_CHECK=1 to stop this check.\n", UpdateRepo, installDirPrefix())
 	case <-time.After(wait):
 	}
+}
+
+func (u *updateCheck) declaredSeries() (integrity.Series, bool) {
+	if u.config == "" || filepath.IsAbs(u.config) {
+		return integrity.Series{}, false
+	}
+	f, err := os.OpenFile(filepath.Join(u.repo, u.config), os.O_RDONLY|nonBlock, 0)
+	if err != nil {
+		return integrity.Series{}, false
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
+		return integrity.Series{}, false
+	}
+	data, err := io.ReadAll(io.LimitReader(f, 1<<20))
+	if err != nil {
+		return integrity.Series{}, false
+	}
+	return integrity.DeclaredSeries(data)
 }
 
 func updateSource() string {

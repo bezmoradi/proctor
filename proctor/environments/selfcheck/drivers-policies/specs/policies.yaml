@@ -1,11 +1,10 @@
-version: 2
-suite: policies
 scenarios:
   - id: P-001
     name: reads through every driver whose policy is refused
     steps:
       - id: things
         do: http.request
+        identity: anonymous
         with: { method: GET, path: "/api/things/${run.id}" }
         expect: { equal: { $.status: 404, $.body.error: not_found } }
       - id: depth
@@ -17,6 +16,7 @@ scenarios:
         expect: { equal: { $.count: 0 } }
       - id: open
         do: web.open
+        identity: anonymous
         as: page
         with: { path: / }
         expect: { equal: { $.status: 200, $.title: Home } }

@@ -8,19 +8,20 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/fakerec"
 	"github.com/coder/websocket"
 )
 
 const (
-	SimName        = "proctor-sim-ws"
+	SimName        = "proctor-sim"
+	Mode           = "ws"
 	ControlPrefix  = "/" + ControlRoot + "/"
 	RoutesPath     = ControlPrefix + "routes"
-	SessionsPath   = ControlPrefix + "sessions"
+	ReceivedPath   = ControlPrefix + "received"
 	ScriptsPath    = ControlPrefix + "scripts"
 	ResetPath      = ControlPrefix + "reset"
 	MaxMessageRead = 16 << 20
@@ -140,7 +141,7 @@ func (s *Server) handshake(w http.ResponseWriter, r *http.Request) {
 		matchOn[k] = v
 	}
 	route := s.routes.match(requestSegments(escaped), query, matchOn)
-	sess := &Session{Path: escaped, TLS: r.TLS != nil, Query: map[string][]string{}, Headers: map[string][]string{}, Messages: []Message{}, Matched: []int{}}
+	sess := &Session{Kind: "session", Path: escaped, TLS: r.TLS != nil, Query: map[string][]string{}, Headers: map[string][]string{}, Messages: []Message{}, Matched: []int{}}
 	for k, v := range query {
 		if s.routes.redactQuery[k] {
 			v = []string{Redacted}
@@ -532,13 +533,13 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request) {
 		for _, rt := range s.routes.List {
 			list = append(list, routeInfo{ID: rt.ID, Path: rt.Path})
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"sim": SimName, "version": s.version, "sha256": s.routes.SHA256, "routes": list, "forwarded": forwarded(r)})
-	case p == SessionsPath:
+		writeJSON(w, http.StatusOK, map[string]any{"sim": SimName, "mode": Mode, "version": s.version, "sha256": s.routes.SHA256, "routes": list, "forwarded": forwarded(r)})
+	case p == ReceivedPath:
 		if !read {
 			notAllowed(w, "GET, HEAD")
 			return
 		}
-		s.sessions(w, r)
+		s.received(w, r)
 	case p == ScriptsPath:
 		switch {
 		case read:
@@ -570,27 +571,23 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request) {
 		s.logf("reset: the session log and the scripts were cleared (seq continues after %d)", s.journal.last())
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		writeJSON(w, http.StatusNotFound, controlError{Error: fmt.Sprintf("%s has no control endpoint %s; it has %s, %s, %s and %s", SimName, p, RoutesPath, SessionsPath, ScriptsPath, ResetPath), Code: "unknown_endpoint"})
+		writeJSON(w, http.StatusNotFound, controlError{Error: fmt.Sprintf("%s has no control endpoint %s; it has %s, %s, %s and %s", SimName, p, RoutesPath, ReceivedPath, ScriptsPath, ResetPath), Code: "unknown_endpoint"})
 	}
 }
 
-func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	var sq SessionsQuery
-	if v := q.Get("after"); v != "" {
-		n, err := strconv.ParseUint(v, 10, 64)
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, controlError{Error: fmt.Sprintf("after %q must be a whole number", v), Code: "bad_request"})
-			return
-		}
-		sq.After = n
-	}
-	sq.Route = q.Get("route")
-	if sq.Route != "" && !s.routes.Has(sq.Route) {
-		writeJSON(w, http.StatusBadRequest, controlError{Error: fmt.Sprintf("route %q is not in the route file (sha256 %s), so no session can match it; its routes are %s", sq.Route, s.routes.SHA256, s.routes.ids()), Code: "unknown_route"})
+func (s *Server) received(w http.ResponseWriter, r *http.Request) {
+	sc, err := fakerec.ScopeFromValues(r.URL.Query())
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, controlError{Error: err.Error(), Code: "bad_query"})
 		return
 	}
-	a, err := s.journal.query(sq)
+	if v, ok := sc.Where.Exact("$.route"); ok {
+		if id, isText := v.(string); isText && id != "" && !s.routes.Has(id) {
+			writeJSON(w, http.StatusBadRequest, controlError{Error: fmt.Sprintf("route %q is not in the route file (sha256 %s), so no session can match it; its routes are %s", id, s.routes.SHA256, s.routes.ids()), Code: "unknown_route"})
+			return
+		}
+	}
+	a, err := s.journal.query(sc)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, controlError{Error: err.Error(), Code: "internal"})
 		return

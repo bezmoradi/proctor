@@ -30,7 +30,7 @@ if [ -s "$tmp/unmapped" ]; then
 	failed=1
 fi
 
-for dir in protocol drivers/*/ simulators/*/; do
+for dir in protocol drivers/*/ simulators; do
 	dir=${dir%/}
 	[ -d "$dir" ] || continue
 	if [ ! -f "$dir/go.mod" ]; then

@@ -1,5 +1,3 @@
-version: 2
-suite: extra
 scenarios:
   - id: L-002
     name: the labels hold beta, though the manifest doesn't list this file

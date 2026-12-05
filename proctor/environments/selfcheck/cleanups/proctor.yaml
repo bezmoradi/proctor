@@ -1,9 +1,7 @@
-version: 2
 project: selfcheck-cleanups
 manifest: manifest.yaml
 requires:
-  proctor: ">=0.0.0"
-  features: [cleanup, cleanup.retry, cleanup.expect_one_of, cli]
+  features: [cleanup, cleanup.expect_one_of, cleanup.retry, cli, environment]
 drivers:
   cli:
     official: cli
@@ -25,3 +23,6 @@ drivers:
           args: [-c, "echo gone; exit 1"]
           kind: act
           targets: [jobs]
+environment:
+  up: env/up.sh
+  down: env/down.sh

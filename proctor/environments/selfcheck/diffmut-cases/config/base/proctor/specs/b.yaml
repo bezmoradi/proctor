@@ -1,5 +1,3 @@
-version: 2
-suite: b
 scenarios:
   - id: X-002
     name: b

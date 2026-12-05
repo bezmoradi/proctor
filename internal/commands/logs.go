@@ -26,6 +26,8 @@ func newLogsCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "logs",
 		Short: "Work with application logs outside a run",
+		Args:  cobra.NoArgs,
+		RunE:  parentHelp(stderr),
 	}
 	cmd.AddCommand(newLogsNormalizeCmd(stdout, stderr))
 	return cmd

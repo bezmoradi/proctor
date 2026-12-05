@@ -14,15 +14,22 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/bezmoradi/proctor/protocol/fakerec"
 )
 
 const (
+	SimName       = "proctor-sim"
+	Mode          = "ses"
 	SendPath      = "/v2/email/outbound-emails"
-	SentPath      = "/__proctor/sent"
+	ControlPrefix = "/__proctor/"
+	RoutesPath    = ControlPrefix + "routes"
+	ReceivedPath  = ControlPrefix + "received"
 	MaxRequest    = 50 << 20
 	MaxRawMessage = 40 << 20
 	MaxRecipients = 50
 	MaxKept       = 10000
+	MaxKeptBytes  = 128 << 20
 )
 
 type Content struct {
@@ -91,42 +98,82 @@ type SendEmailInput struct {
 	TenantName                                *string         `json:"TenantName,omitempty"`
 }
 
-type Sent struct {
-	MessageID string         `json:"message_id"`
-	SentAt    string         `json:"sent_at"`
-	Request   SendEmailInput `json:"request"`
+type kept struct {
+	email Email
+	size  int64
 }
 
 type Server struct {
+	version    string
 	identities []string
 	logger     *log.Logger
 	mu         sync.Mutex
-	sent       []Sent
+	sent       []*kept
+	bytes      int64
 	seq        uint64
+	dropped    uint64
 }
 
-func New(identities []string, logger *log.Logger) *Server {
+func New(version string, identities []string, logger *log.Logger) *Server {
 	ids := make([]string, 0, len(identities))
 	for _, id := range identities {
 		if id = strings.ToLower(strings.TrimSpace(id)); id != "" {
 			ids = append(ids, id)
 		}
 	}
-	return &Server{identities: ids, logger: logger}
+	return &Server{version: version, identities: ids, logger: logger}
+}
+
+type controlError struct {
+	Error string `json:"error"`
+	Code  string `json:"code,omitempty"`
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(v)
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == SendPath && r.Method == http.MethodPost:
 		s.send(w, r)
-	case r.URL.Path == SentPath && (r.Method == http.MethodGet || r.Method == http.MethodHead):
-		s.list(w)
-	case r.URL.Path == SentPath:
-		w.Header().Set("Allow", "GET, HEAD")
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	case strings.HasPrefix(r.URL.Path, ControlPrefix):
+		s.control(w, r)
 	default:
-		awsError(w, http.StatusNotFound, "UnknownOperationException", fmt.Sprintf("proctor-sim-ses answers only POST %s; %s %s is not an operation it knows", SendPath, r.Method, r.URL.Path))
+		awsError(w, http.StatusNotFound, "UnknownOperationException", fmt.Sprintf("%s answers POST %s, and GET %s and %s for Proctor; %s %s is not an operation it knows", SimName, SendPath, RoutesPath, ReceivedPath, r.Method, r.URL.Path))
 	}
+}
+
+func (s *Server) control(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != RoutesPath && r.URL.Path != ReceivedPath {
+		writeJSON(w, http.StatusNotFound, controlError{Error: fmt.Sprintf("%s has no control endpoint %s; it has %s and %s", SimName, r.URL.Path, RoutesPath, ReceivedPath), Code: "unknown_endpoint"})
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		writeJSON(w, http.StatusMethodNotAllowed, controlError{Error: "method not allowed; use GET, HEAD", Code: "method_not_allowed"})
+		return
+	}
+	if r.URL.Path == RoutesPath {
+		ids := append([]string{}, s.identities...)
+		writeJSON(w, http.StatusOK, map[string]any{"sim": SimName, "mode": Mode, "version": s.version, "identities": ids, "forwarded": forwarded(r)})
+		return
+	}
+	s.received(w, r)
+}
+
+func forwarded(r *http.Request) bool {
+	for _, h := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "Via"} {
+		if r.Header.Get(h) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 type awsFault struct {
@@ -172,27 +219,63 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	s.seq++
-	id := messageID(s.seq)
-	s.sent = append(s.sent, Sent{MessageID: id, SentAt: time.Now().UTC().Format(time.RFC3339Nano), Request: in})
-	if len(s.sent) > MaxKept {
-		s.sent = append([]Sent(nil), s.sent[len(s.sent)-MaxKept:]...)
+	seq := s.seq
+	id := messageID(seq)
+	s.sent = append(s.sent, &kept{email: toEmail(seq, id, time.Now().UTC().Format(time.RFC3339Nano), &in), size: int64(len(b))})
+	s.bytes += int64(len(b))
+	drop := 0
+	for len(s.sent)-drop > MaxKept || (s.bytes > MaxKeptBytes && len(s.sent)-drop > 1) {
+		s.bytes -= s.sent[drop].size
+		s.dropped = s.sent[drop].email.Seq
+		s.sent[drop] = nil
+		drop++
 	}
+	if drop > 0 {
+		s.sent = append([]*kept(nil), s.sent[drop:]...)
+	}
+	dropped := s.dropped
 	s.mu.Unlock()
 	if s.logger != nil {
-		s.logger.Printf("accepted SendEmail %s (%s content)", id, kind(in.Content))
+		s.logger.Printf("accepted SendEmail %s as seq %d (%s content)", id, seq, kind(in.Content))
+		switch {
+		case drop == 1:
+			s.logger.Printf("dropped the oldest email from the log, which keeps the newest %d and %d MiB; a read from before seq %d reports overflow", MaxKept, MaxKeptBytes>>20, dropped+1)
+		case drop > 1:
+			s.logger.Printf("dropped the oldest %d emails from the log, which keeps the newest %d and %d MiB; a read from before seq %d reports overflow", drop, MaxKept, MaxKeptBytes>>20, dropped+1)
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Amzn-RequestId", requestID())
 	_ = json.NewEncoder(w).Encode(map[string]string{"MessageId": id})
 }
 
-func (s *Server) list(w http.ResponseWriter) {
+func (s *Server) received(w http.ResponseWriter, r *http.Request) {
+	sc, err := fakerec.ScopeFromValues(r.URL.Query())
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, controlError{Error: err.Error(), Code: "bad_query"})
+		return
+	}
+	sc.Where = sc.Where.FoldCase("from", "to", "cc", "bcc", "reply_to")
 	s.mu.Lock()
-	out := append([]Sent{}, s.sent...)
+	entries := append([]*kept(nil), s.sent...)
+	last, first := s.seq, s.dropped+1
 	s.mu.Unlock()
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(map[string]any{"emails": out})
+	b := fakerec.NewBuilder(sc)
+	b.Dropped(first, fmt.Sprintf("the sim's log, which keeps the newest %d emails and %d MiB", MaxKept, MaxKeptBytes>>20))
+	for _, e := range entries {
+		if e.email.Seq <= sc.After {
+			continue
+		}
+		rec, err := fakerec.ToRecord(e.email)
+		if err == nil {
+			err = b.Add(e.email.Seq, rec)
+		}
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, controlError{Error: err.Error(), Code: "internal"})
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, b.Finish(last, 0))
 }
 
 func kind(c *EmailContent) string {
@@ -264,7 +347,7 @@ func (s *Server) check(in *SendEmailInput, region string) *awsFault {
 		case t.TemplateArn != nil && *t.TemplateArn != "":
 			return &awsFault{http.StatusNotFound, "NotFoundException", fmt.Sprintf("Template %s does not exist.", *t.TemplateArn)}
 		case len(t.TemplateContent) > 0:
-			return badRequest("proctor-sim-ses does not render inline TemplateContent; send Simple or Raw content")
+			return badRequest("proctor-sim ses does not render inline TemplateContent; send Simple or Raw content")
 		}
 		return badRequest("Template must name TemplateName, TemplateArn or TemplateContent")
 	}

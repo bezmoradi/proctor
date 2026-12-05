@@ -82,7 +82,7 @@ services:
 
   otel:
     build:
-      context: ../../simulators/otel
-      dockerfile: ../../examples/sample/otel-sim.Dockerfile
+      context: ../..
+      dockerfile: examples/sample/otel-sim.Dockerfile
     ports:
       - "127.0.0.1:${SAMPLE_OTEL_PORT:-14318}:4318"

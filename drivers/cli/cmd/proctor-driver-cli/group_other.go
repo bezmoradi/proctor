@@ -18,3 +18,5 @@ func killGroup(cmd *exec.Cmd) {
 	}
 	_ = cmd.Process.Kill()
 }
+
+func ownSession(cmd *exec.Cmd) {}

@@ -3,10 +3,13 @@ package simws
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/bezmoradi/proctor/protocol/fakerec"
 )
 
 const (
@@ -15,8 +18,6 @@ const (
 	MaxMessagesKept = 1000
 	MaxSessionText  = 1 << 20
 	MaxTextKept     = 64 << 10
-	MaxAnswer       = 100
-	MaxAnswerBytes  = 12 << 20
 	Redacted        = "[redacted]"
 	messageOverhead = 64
 )
@@ -31,7 +32,9 @@ type Message struct {
 
 type Session struct {
 	Seq               uint64              `json:"seq"`
+	Kind              string              `json:"kind"`
 	At                string              `json:"at"`
+	Truncated         bool                `json:"truncated"`
 	Route             string              `json:"route"`
 	Path              string              `json:"path"`
 	TLS               bool                `json:"tls"`
@@ -147,52 +150,28 @@ func (j *Journal) reset() {
 	j.mu.Unlock()
 }
 
-type SessionsQuery struct {
-	After uint64
-	Route string
-}
-
-type SessionsAnswer struct {
-	LastSeq      uint64            `json:"last_seq"`
-	FirstKeptSeq uint64            `json:"first_kept_seq"`
-	More         bool              `json:"more"`
-	Total        int               `json:"total"`
-	Unmatched    int               `json:"unmatched"`
-	Recorded     int               `json:"recorded"`
-	Sessions     []json.RawMessage `json:"sessions"`
-}
-
-func (j *Journal) query(q SessionsQuery) (SessionsAnswer, error) {
+func (j *Journal) query(sc fakerec.Scope) (fakerec.Answer, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	a := SessionsAnswer{LastSeq: j.seq, FirstKeptSeq: j.dropped + 1, Recorded: len(j.sessions), Sessions: []json.RawMessage{}}
-	size := 0
+	b := fakerec.NewBuilder(sc)
+	b.Dropped(j.dropped+1, fmt.Sprintf("the sim's log, which keeps the newest %d sessions and %d MiB", MaxKept, MaxKeptBytes>>20))
 	for _, s := range j.sessions {
-		if s.Seq <= q.After {
+		if s.Seq <= sc.After {
 			continue
 		}
-		if s.Route == "" {
-			a.Unmatched++
+		s.Truncated = s.MessagesTruncated
+		for _, m := range s.Messages {
+			s.Truncated = s.Truncated || m.Truncated
 		}
-		if q.Route != "" && s.Route != q.Route {
-			continue
-		}
-		a.Total++
-		if a.More {
-			continue
-		}
-		b, err := marshal(s)
+		rec, err := fakerec.ToRecord(s)
 		if err != nil {
-			return SessionsAnswer{}, err
+			return fakerec.Answer{}, err
 		}
-		if len(a.Sessions) >= MaxAnswer || size+len(b) > MaxAnswerBytes {
-			a.More = true
-			continue
+		if err := b.Add(s.Seq, rec); err != nil {
+			return fakerec.Answer{}, err
 		}
-		size += len(b)
-		a.Sessions = append(a.Sessions, b)
 	}
-	return a, nil
+	return b.Finish(j.seq, 0), nil
 }
 
 func marshal(v any) ([]byte, error) {

@@ -1,4 +1,3 @@
-version: 2
 project: validation-drivers
 manifest: manifest.yaml
 drivers:
@@ -27,8 +26,6 @@ drivers:
   listed:
     official: cli
     operations: { read: observe }
-  logs:
-    official: logs
   itself:
     official: cli
     policy_from: itself

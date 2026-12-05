@@ -1,8 +1,6 @@
-version: 2
 project: paths-filters-invalid
 manifest: manifest.yaml
 requires:
-  proctor: ">=0.0.0"
   features: [cli, matchers.excludes]
 drivers:
   cli:

@@ -15,6 +15,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/schema"
+	"github.com/bezmoradi/proctor/protocol/simprobe"
 )
 
 var Version = "0.0.0-dev"
@@ -130,6 +131,7 @@ var PolicySchema = map[string]any{
 				"additionalProperties": false,
 			},
 		},
+		simprobe.Key: map[string]any{"type": "boolean"},
 	},
 	"required":             []string{"functions"},
 	"additionalProperties": false,
@@ -164,6 +166,7 @@ type function struct {
 
 type policy struct {
 	Functions map[string]*function `json:"functions"`
+	SimTarget bool                 `json:"sim_target"`
 }
 
 type binding struct {
@@ -174,6 +177,7 @@ type binding struct {
 
 type endpoint struct {
 	alias  string
+	origin string
 	invoke string
 	host   string
 	addr   string
@@ -268,6 +272,9 @@ func (d *Driver) parsePolicy(raw any) error {
 	if err := protocol.Decode(raw, &pol); err != nil {
 		return ruleError([]string{"policy: " + err.Error()}, PolicyRule)
 	}
+	if _, err := simprobe.Allowed(raw); err != nil {
+		bad("%s", strings.TrimPrefix(err.Error(), "policy: "))
+	}
 	switch {
 	case len(pol.Functions) == 0:
 		bad("functions is empty; name at least one function, such as functions: { api: { url: true } }")
@@ -347,7 +354,7 @@ func (d *Driver) parseBinding(raw any) error {
 		if slots[addr] == nil {
 			slots[addr] = newSlot()
 		}
-		out[alias] = &endpoint{alias: alias, invoke: "http://" + u.Host + InvokePath, host: u.Hostname(), addr: addr, slot: slots[addr]}
+		out[alias] = &endpoint{alias: alias, origin: "http://" + u.Host, invoke: "http://" + u.Host + InvokePath, host: u.Hostname(), addr: addr, slot: slots[addr]}
 	}
 	for _, alias := range sortedKeys(b.Functions) {
 		if d.policy.Functions[alias] == nil {
@@ -460,8 +467,44 @@ func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 		return protocol.ProveResult{Proofs: []protocol.Proof{{Name: "local_endpoints", Status: protocol.ProofFailed,
 			Detail: strings.Join(outside, "; ") + ", which is neither a loopback nor a private address; the driver invokes only functions that run locally, so point each endpoint at an emulator on this machine or a private network (" + EndpointRule + ")"}}}, nil
 	}
-	return protocol.ProveResult{Proofs: []protocol.Proof{{Name: "local_endpoints", Status: protocol.ProofProven,
-		Detail: "every function's endpoint is a loopback address or a local name that resolves only to loopback or private addresses, and the driver sends no AWS credentials or signatures"}}}, nil
+	local := protocol.Proof{Name: "local_endpoints", Status: protocol.ProofProven,
+		Detail: "every function's endpoint is a loopback address or a local name that resolves only to loopback or private addresses, and the driver sends no AWS credentials or signatures"}
+	if len(d.endpoints) == 0 {
+		return protocol.ProveResult{Proofs: []protocol.Proof{local}}, nil
+	}
+	return protocol.ProveResult{Proofs: []protocol.Proof{local, d.notSim(ctx)}}, nil
+}
+
+func (d *Driver) notSim(ctx context.Context) protocol.Proof {
+	byOrigin := map[string][]string{}
+	for _, alias := range sortedKeys(d.endpoints) {
+		e := d.endpoints[alias]
+		byOrigin[e.origin] = append(byOrigin[e.origin], alias)
+	}
+	found := map[string][]string{}
+	for _, origin := range sortedKeys(byOrigin) {
+		aliases := byOrigin[origin]
+		p := simprobe.Probe(ctx, simprobe.Target{Origin: origin, Clients: []*http.Client{d.client}, Allowed: d.policy.SimTarget, Field: "the binding's " + fieldNames(aliases)})
+		noun := "function "
+		if len(aliases) > 1 {
+			noun = "functions "
+		}
+		found[p.Status] = append(found[p.Status], noun+strings.Join(aliases, ", ")+": "+p.Detail)
+	}
+	for _, status := range []string{protocol.ProofFailed, protocol.ProofUnproven} {
+		if len(found[status]) > 0 {
+			return protocol.Proof{Name: simprobe.ProofName, Status: status, Detail: strings.Join(found[status], "; ")}
+		}
+	}
+	return protocol.Proof{Name: simprobe.ProofName, Status: protocol.ProofProven, Detail: strings.Join(found[protocol.ProofProven], "; ")}
+}
+
+func fieldNames(aliases []string) string {
+	names := make([]string, len(aliases))
+	for i, a := range aliases {
+		names[i] = "functions." + a + ".endpoint"
+	}
+	return strings.Join(names, " and ")
 }
 
 func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {

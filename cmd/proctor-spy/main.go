@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,7 +18,7 @@ import (
 
 const (
 	self        = "proctor-spy"
-	envOut      = "PROCTOR_SPY_OUT"
+	envFile     = "PROCTOR_SPY_FILE"
 	envSecrets  = "PROCTOR_SPY_SECRETS"
 	envRealDir  = "PROCTOR_SPY_REAL_DIR"
 	minSecret   = 8
@@ -30,15 +29,16 @@ const (
 )
 
 type record struct {
-	Time           string   `json:"time"`
-	PID            int      `json:"pid"`
-	Program        string   `json:"program"`
-	Dir            string   `json:"dir"`
-	Argv           []string `json:"argv"`
-	EnvNames       []string `json:"env_names"`
-	SecretsChecked int      `json:"secrets_checked"`
-	SecretHits     []string `json:"secret_hits"`
-	SecretPlaces   []place  `json:"secret_places"`
+	Kind         string   `json:"kind"`
+	At           string   `json:"at"`
+	PID          int      `json:"pid"`
+	Program      string   `json:"program"`
+	Dir          string   `json:"dir"`
+	Argv         []string `json:"argv"`
+	EnvNames     []string `json:"env_names"`
+	SecretCount  int      `json:"secret_count"`
+	SecretHits   []string `json:"secret_hits"`
+	SecretPlaces []place  `json:"secret_places"`
 }
 
 type place struct {
@@ -77,7 +77,7 @@ func target(args []string) (string, []string) {
 		return filepath.Join(dir, name), append([]string(nil), args...)
 	}
 	if len(args) < 3 || args[1] != "--" || args[2] == "" {
-		fail(exitNoStart, "usage: %s=DIR [%s=FILE] %s -- PROGRAM [ARGS...]", envOut, envSecrets, self)
+		fail(exitNoStart, "usage: %s=FILE [%s=FILE] %s -- PROGRAM [ARGS...]", envFile, envSecrets, self)
 	}
 	return args[2], append([]string(nil), args[2:]...)
 }
@@ -165,15 +165,16 @@ func validName(name string) bool {
 func build(path string, argv, env []string, secrets []secret) record {
 	dir, _ := os.Getwd()
 	rec := record{
-		Time:           time.Now().UTC().Format(time.RFC3339Nano),
-		PID:            os.Getpid(),
-		Program:        path,
-		Dir:            dir,
-		Argv:           make([]string, len(argv)),
-		EnvNames:       []string{},
-		SecretsChecked: len(secrets),
-		SecretHits:     []string{},
-		SecretPlaces:   []place{},
+		Kind:         "exec",
+		At:           time.Now().UTC().Format(time.RFC3339Nano),
+		PID:          os.Getpid(),
+		Program:      path,
+		Dir:          dir,
+		Argv:         make([]string, len(argv)),
+		EnvNames:     []string{},
+		SecretCount:  len(secrets),
+		SecretHits:   []string{},
+		SecretPlaces: []place{},
 	}
 	byLength := append([]secret(nil), secrets...)
 	sort.SliceStable(byLength, func(i, j int) bool { return len(byLength[i].value) > len(byLength[j].value) })
@@ -199,7 +200,7 @@ func build(path string, argv, env []string, secrets []secret) record {
 	names := map[string]bool{}
 	for _, kv := range env {
 		name, value, _ := strings.Cut(kv, "=")
-		if name == envOut || name == envSecrets || name == envRealDir {
+		if name == envFile || name == envSecrets || name == envRealDir {
 			continue
 		}
 		if !names[name] {
@@ -219,37 +220,48 @@ func build(path string, argv, env []string, secrets []secret) record {
 }
 
 func write(rec record) {
-	dir := os.Getenv(envOut)
-	if dir == "" || !filepath.IsAbs(dir) {
-		fail(exitNoStart, "%s must name a folder by its absolute path, where each run's record is written", envOut)
+	file := os.Getenv(envFile)
+	if file == "" || !filepath.IsAbs(file) {
+		fail(exitNoStart, "%s must name a file by its absolute path, where the spy appends one JSON line for each program it runs", envFile)
 	}
+	dir := filepath.Dir(file)
 	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
-		fail(exitNoStart, "%s %s doesn't exist and couldn't be made: %v; make its parent folder, or point it at a folder the program's user can write", envOut, dir, err)
+		fail(exitNoStart, "%s: the folder %s doesn't exist and couldn't be made: %v; make it, or point %s at a file in a folder the program's user can write", envFile, dir, err, envFile)
 	}
-	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-		fail(exitNoStart, "%s %s isn't a folder; point it at a folder the program's user can write", envOut, dir)
-	}
-	var buf bytes.Buffer
+	var buf strings.Builder
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
 	if err := enc.Encode(rec); err != nil {
 		fail(exitNoStart, "couldn't encode the record: %v", err)
 	}
-	name := fmt.Sprintf("%d-%d.json", time.Now().UnixNano(), rec.PID)
-	part := filepath.Join(dir, "."+name+".part")
-	f, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	line := []byte(buf.String())
+	f, err := os.OpenFile(file, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
 	if err != nil {
-		fail(exitNoStart, "couldn't write a record in %s: %v", dir, err)
+		fail(exitNoStart, "couldn't open %s %s to append its record: %v", envFile, file, err)
 	}
-	_, werr := f.Write(buf.Bytes())
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		_ = f.Close()
+		fail(exitNoStart, "%s %s isn't a regular file; point it at a file the spy appends to", envFile, file)
+	}
+	if err := lock(f); err != nil {
+		_ = f.Close()
+		fail(exitNoStart, "couldn't lock %s to append its record: %v", file, err)
+	}
+	n, werr := f.Write(line)
+	if werr == nil && n != len(line) {
+		werr = fmt.Errorf("wrote %d of %d bytes", n, len(line))
+	}
 	cerr := f.Close()
 	if werr != nil || cerr != nil {
-		_ = os.Remove(part)
-		fail(exitNoStart, "couldn't write %s: %v", part, errors.Join(werr, cerr))
+		fail(exitNoStart, "couldn't append its record to %s: %v", file, errors.Join(werr, cerr))
 	}
-	if err := os.Rename(part, filepath.Join(dir, name)); err != nil {
-		_ = os.Remove(part)
-		fail(exitNoStart, "couldn't write a record in %s: %v", dir, err)
+}
+
+func lock(f *os.File) error {
+	for {
+		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX)
+		if !errors.Is(err, syscall.EINTR) {
+			return err
+		}
 	}
 }

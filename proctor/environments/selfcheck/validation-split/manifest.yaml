@@ -1,4 +1,3 @@
-version: 2
 specifications:
   - { id: b, path: specs/b.yaml, place: every_instance_first, split: scenarios }
   - { id: a, path: specs/a.yaml, split: rows }

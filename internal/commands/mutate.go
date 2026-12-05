@@ -25,7 +25,8 @@ import (
 
 type mutateOptions struct {
 	common
-	only, scenarios, report              string
+	report                               string
+	mutants, only                        []string
 	keepGoing, authoritative, noProgress bool
 	killedByOnly, scenarioProgress       bool
 	upTimeout, downTimeout               time.Duration
@@ -41,7 +42,8 @@ func newMutateCmd(stdout, stderr io.Writer) *cobra.Command {
 		Use:   "mutate",
 		Short: "Build and run each declared mutant of the application from a copy of the working tree, and check that the specifications fail it",
 		Example: `  proctor mutate
-  proctor mutate --only M-01,M-02 --report /tmp/mutate.json
+  proctor mutate --mutants M-01,M-02 --report /tmp/mutate.json
+  proctor mutate --mutants M-03 --only USR-001 --only USR-002
   proctor mutate --killed-by-only`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -51,8 +53,8 @@ func newMutateCmd(stdout, stderr io.Writer) *cobra.Command {
 	}
 	addCommon(cmd, &o.common)
 	f := cmd.Flags()
-	f.StringVar(&o.only, "only", "", "run only these mutants, by id, comma-separated (the baseline always runs)")
-	f.StringVar(&o.scenarios, "scenarios", "", "run only these scenarios, tables, table cases or specifications, by id, comma-separated, in file order")
+	f.StringSliceVar(&o.mutants, "mutants", nil, "run only these mutants, by id (comma-separated or repeated); the baseline always runs")
+	f.StringSliceVar(&o.only, "only", nil, "run every copy against just these scenarios, tables, table cases or specification ids, as run --only takes them (comma-separated or repeated); every selected mutant's killed_by must be among them")
 	f.StringVar(&o.report, "report", "", "where to write the JSON report, with mode 0600")
 	f.BoolVar(&o.keepGoing, "keep-going", false, "go on to the next mutant after an up script fails (never after a down script fails or an up script times out)")
 	f.DurationVar(&o.upTimeout, "up-timeout", 45*time.Minute, "time limit for each run of the up script")
@@ -65,7 +67,6 @@ func newMutateCmd(stdout, stderr io.Writer) *cobra.Command {
 	f.BoolVar(&o.scenarioProgress, "scenario-progress", false, "also write a line to stderr as each scenario of each copy finishes")
 	f.BoolVar(&o.authoritative, "authoritative", false, "refused: proctor mutate runs in local mode only")
 	_ = f.MarkHidden("authoritative")
-	cmd.AddCommand(newMutateHTMLCmd(stdout, stderr))
 	return cmd
 }
 
@@ -104,11 +105,11 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	if !o.set("call-timeout") {
 		o.callTimeout = 0
 	}
-	only, err := idList("--only", o.only)
+	chosen, err := idList("--mutants", o.mutants)
 	if err != nil {
 		return refuse(err.Error())
 	}
-	picked, err := idList("--scenarios", o.scenarios)
+	picked, err := idList("--only", o.only)
 	if err != nil {
 		return refuse(err.Error())
 	}
@@ -121,7 +122,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	}
 	src := integrity.WorkTreeSource{Root: repo.Dir()}
 	rep := integrity.Load(src, o.config)
-	rep.CheckUnlisted(workTreeFiles(repo.Dir()))
+	rep.CheckWorkTree(repo)
 	rep.CheckDriverFolders(repo.Dir())
 	if rep.Config != nil && rep.Config.Mutation == nil {
 		return refuse(o.config + " has no mutation key, so there are no mutants to run; add one that names the mutants file, as the mutation testing guide shows; see MUT-01")
@@ -144,7 +145,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	if code != exitOK {
 		return emit(func(w io.Writer, asJSON bool) int { return write(w, asJSON, "MUTATE", rep, dc, code, resultName(code)) })
 	}
-	mutants, specs, err := selectMutation(rep, only, picked)
+	mutants, specs, err := selectMutation(rep, chosen, picked)
 	if err != nil {
 		return refuse(err.Error())
 	}
@@ -157,7 +158,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	}
 	progress, endProgress := newProgress(stderr, !o.scenarioProgress)
 	defer endProgress()
-	ml := rep.MutationLifecycle()
+	envPrepare, envUp, envDown := rep.EnvironmentScripts()
 	base, err := instancesFolder(rep.Config.InstancePrefix(), repo.Dir())
 	if err != nil {
 		return refuse("instance folders: " + err.Error())
@@ -170,10 +171,6 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	if err := privateFolder(shared); err != nil {
 		return refuse("the shared folder: " + err.Error())
 	}
-	kitDir, err := lifecycle.KitIn(here, Version)
-	if err != nil {
-		return refuse("the environment kit: " + err.Error())
-	}
 	slots, err := lifecycle.AcquireSlots(base, 1, maxSlots, keptAt(base))
 	if err != nil {
 		return refuse("instance slots: " + err.Error())
@@ -183,10 +180,10 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	home := filepath.Join(base, strconv.Itoa(inst.Index))
 	inst.Dir = filepath.Join(home, "state")
 	kept := ""
-	if _, _, envDown := rep.EnvironmentScripts(); envDown != "" && leftUp(home) {
+	if leftUp(home) {
 		kept = filepath.Join(base, strconv.Itoa(inst.Index)+"."+recoverLog)
 		vars := lifecycle.ScriptEnv("PROCTOR_INSTANCE="+strconv.Itoa(inst.Index), "PROCTOR_INSTANCES=1", "PROCTOR_INSTANCE_NAME="+inst.Name,
-			"PROCTOR_INSTANCE_DIR="+inst.Dir, lifecycle.EnvFileVar+"="+filepath.Join(home, "env"), lifecycle.SharedDirVar+"="+shared, lifecycle.KitDirVar+"="+kitDir, lifecycle.CheckoutVar+"="+repo.Dir())
+			"PROCTOR_INSTANCE_DIR="+inst.Dir, lifecycle.EnvFileVar+"="+filepath.Join(home, "env"), lifecycle.SharedDirVar+"="+shared, lifecycle.CheckoutVar+"="+repo.Dir())
 		r := runLogged(context.WithoutCancel(ctx), nil, filepath.Join(repo.Dir(), filepath.FromSlash(envDown)), repo.Dir(), kept, o.downTimeout, vars)
 		fmt.Fprintf(stderr, "proctor: instance %d's last run never ran its down script, so it ran first: %s; see %s\n", inst.Index, scriptLine(&r), filepath.Join(home, recoverLog))
 	}
@@ -198,15 +195,14 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	abs := func(p string) string { return filepath.Join(repo.Dir(), filepath.FromSlash(p)) }
 	plan := mutate.Plan{
 		Env: []string{"PROCTOR_INSTANCE=" + strconv.Itoa(inst.Index), "PROCTOR_INSTANCES=1", "PROCTOR_INSTANCE_NAME=" + inst.Name, "PROCTOR_INSTANCE_DIR=" + inst.Dir,
-			lifecycle.SharedDirVar + "=" + shared, lifecycle.KitDirVar + "=" + kitDir},
+			lifecycle.SharedDirVar + "=" + shared},
 		SharedDir:   shared,
-		KitDir:      kitDir,
 		InstanceDir: inst.Dir,
 		RepoDir:     repo.Dir(), Files: files, Mutants: mutants,
-		Up: abs(ml.Up), Down: abs(ml.Down), LogDir: home,
+		Up: envUp, Down: envDown, LogDir: home, Marker: filepath.Join(home, upMarker),
 		UpTimeout: o.upTimeout, DownTimeout: o.downTimeout, KeepGoing: o.keepGoing, Describe: assertionText,
 		Scenarios: func(ctx context.Context, copyDir string, written map[string]string, mu *model.Mutant) (*runner.Outcome, error) {
-			b, err := readBinding(inst.Text(ml.Binding))
+			b, err := readBinding(inst.Text(rep.Config.Environment.BindingTemplate()))
 			if err != nil {
 				return nil, err
 			}
@@ -236,12 +232,8 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 			return rn.Run(ctx), nil
 		},
 	}
-	if ml.FromEnvironment {
-		plan.Up, plan.Down, plan.FromCopy = ml.Up, ml.Down, true
-		plan.Marker = filepath.Join(home, upMarker)
-		if ml.Prepare != "" {
-			plan.Prepare, plan.PrepareLock = abs(ml.Prepare), filepath.Join(base, "prepare.lock")
-		}
+	if envPrepare != "" {
+		plan.Prepare, plan.PrepareLock = abs(envPrepare), filepath.Join(base, "prepare.lock")
 	}
 	if !o.noProgress {
 		mp := &mutateProgress{w: stderr}
@@ -596,16 +588,13 @@ func (p *mutateProgress) close() {
 	p.halt()
 }
 
-func idList(flag, raw string) ([]string, error) {
-	if raw == "" {
-		return nil, nil
-	}
+func idList(flag string, raw []string) ([]string, error) {
 	var out []string
 	seen := map[string]bool{}
-	for _, part := range strings.Split(raw, ",") {
+	for _, part := range raw {
 		id := strings.TrimSpace(part)
 		if id == "" {
-			return nil, fmt.Errorf("%s has an empty id; give ids separated by commas", flag)
+			return nil, fmt.Errorf("%s has an empty id; give ids separated by commas or repeat the flag", flag)
 		}
 		if !seen[id] {
 			seen[id] = true
@@ -615,17 +604,17 @@ func idList(flag, raw string) ([]string, error) {
 	return out, nil
 }
 
-func selectMutation(rep *integrity.Report, only, picked []string) ([]model.Mutant, []runner.SpecFile, error) {
+func selectMutation(rep *integrity.Report, chosen, picked []string) ([]model.Mutant, []runner.SpecFile, error) {
 	mutants := rep.Mutants
-	if len(only) > 0 {
+	if len(chosen) > 0 {
 		known := map[string]bool{}
 		for _, m := range rep.Mutants {
 			known[m.ID] = true
 		}
 		want := map[string]bool{}
-		for _, id := range only {
+		for _, id := range chosen {
 			if !known[id] {
-				return nil, nil, fmt.Errorf("--only names %q, which isn't a mutant in %s%s", id, rep.MutantsPath, scenarioHint(rep, id))
+				return nil, nil, fmt.Errorf("--mutants names %q, which isn't a mutant in %s%s", id, rep.MutantsPath, scenarioHint(rep, id))
 			}
 			want[id] = true
 		}
@@ -642,7 +631,7 @@ func selectMutation(rep *integrity.Report, only, picked []string) ([]model.Mutan
 	}
 	selected, _, err := selectScenarios(rep, picked, "")
 	if err != nil {
-		return nil, nil, fmt.Errorf("--scenarios: %v", err)
+		return nil, nil, fmt.Errorf("--only: %v", err)
 	}
 	want := map[string]bool{}
 	var out []runner.SpecFile
@@ -657,7 +646,7 @@ func selectMutation(rep *integrity.Report, only, picked []string) ([]model.Mutan
 	for _, m := range mutants {
 		for _, id := range m.KilledBy {
 			if !want[id] {
-				return nil, nil, fmt.Errorf("mutant %s has killed_by %s, which --scenarios leaves out; select it too, or leave the mutant out with --only", m.ID, id)
+				return nil, nil, fmt.Errorf("mutant %s has killed_by %s, which --only leaves out; select it too, or leave the mutant out with --mutants", m.ID, id)
 			}
 		}
 	}
@@ -666,9 +655,9 @@ func selectMutation(rep *integrity.Report, only, picked []string) ([]model.Mutan
 
 func scenarioHint(rep *integrity.Report, id string) string {
 	if _, _, err := selectScenarios(rep, []string{id}, ""); err == nil {
-		return "; it names a scenario, table or specification: mutate's --only picks mutants, and --scenarios picks the scenarios they run against"
+		return "; it names a scenario, table or specification: --mutants picks mutants, and --only picks the scenarios they run against, as run --only does"
 	}
-	return "; to choose scenarios, use --scenarios"
+	return ""
 }
 
 func mutantIDs(ms []model.Mutant) []string {

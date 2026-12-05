@@ -1,5 +1,12 @@
 # Approved transcripts and logs
 
+In short:
+
+1. Mark a scenario `transcript: true`, or `approved_log: true` for its log.
+2. `proctor run` fails it as not approved and writes what it saw to a folder outside the repository.
+3. Read each file, and approve it with `proctor approve <scenario id>`, which writes it under `proctor/approved/`.
+4. Commit the approved files: a code owner's review of them is the approval. Later runs compare with them.
+
 ## Approved transcripts
 
 A transcript is a scenario's whole story: each step's interpolated request and the fact that came back, setup included. You read and approve it once; later runs compare their transcript with the approved one byte for byte. It adds a check and replaces none: the scenario's explicit assertions stay the reviewed contract.
@@ -30,14 +37,14 @@ Before comparing, Proctor scrubs each step's `with` and `fact`, and those of eac
 
 The flow:
 
-1. `proctor run --binding …` fails a scenario with no approved transcript as `transcript_not_approved`, and writes what it saw to a new private folder outside the repository, printed as `Received:` (default `$TMPDIR/proctor-received/<project>/<run id>/`, or `--received DIR`, which must be new or empty).
+1. `proctor run` fails a scenario with no approved transcript as `transcript_not_approved`, and writes what it saw to a new private folder outside the repository, printed as `Received:` (default `$TMPDIR/proctor-received/<project>/<run id>/`, or `--received DIR`, which must be new or empty).
 2. Read each received file. `proctor approve RPT-001` (or `--all`) shows the diff and asks `[y/N]` per file; `y` writes `proctor/approved/<spec id>/<scenario id>.transcript.yaml`.
 3. Commit the approved files. They're protected inputs, so the pull request needs code-owner review: that review is the approval. `proctor approve` can't tell whether a person answered.
 4. Later runs FAIL `transcript_changed` with a short diff when the story changes, and ERROR `transcript_too_large` over `max_bytes`. A scenario's own FAIL or ERROR stands, and its transcript isn't compared or written, since it couldn't be approved: the terminal shows one `not_compared` line instead of a diff, and the report's `transcript.result` is `not_compared`.
 
 Transcripts and approved logs are compared once the last scenario has finished, so each is scrubbed with every value the run learned. A scenario's progress line is printed as it finishes, with its own result; when the comparison then changes that result, its progress line is printed again with the new result and reason, such as `[12/40] FAIL     RPT-001    (transcript_changed)`, so the last progress line for each scenario agrees with the summary.
 
-`approve` refuses when `CI` or `GITHUB_ACTIONS` is set, when stdin isn't a terminal and `--yes` isn't given, when any specification, the configuration or the `transcripts` settings changed since the run, when a received or approved file changed since the run, and for a scenario that failed on its own. Validation refuses a file under `proctor/approved/` that no opted-in scenario owns (INT-19), a link anywhere there, an approved file over `max_bytes` or without its format line, and two ids that differ only in letter case. `proctor diff` lists `transcript_dropped`, `scrub_widened` and each changed approved file with the lines changed. Authoritative mode reads the approved files from the tested commit and writes nothing under the checkout.
+`approve` refuses when `CI` or `GITHUB_ACTIONS` is set, when stdin isn't a terminal, since an approval is a person's answer and no flag answers for them, when any specification, the configuration or the `transcripts` settings changed since the run, when a received or approved file changed since the run, and for a scenario that failed on its own. Validation refuses a file under `proctor/approved/` that no opted-in scenario owns (INT-19), a link anywhere there, an approved file over `max_bytes` or without its format line, and two ids that differ only in letter case. `proctor diff` lists `transcript_dropped`, `scrub_widened` and each changed approved file with the lines changed. Authoritative mode reads the approved files from the tested commit and writes nothing under the checkout.
 
 ## Approved logs
 

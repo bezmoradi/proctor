@@ -1,3 +1,2 @@
-version: 2
 specifications:
   - { id: features, path: specs/features.yaml }

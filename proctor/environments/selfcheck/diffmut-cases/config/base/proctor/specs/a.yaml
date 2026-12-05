@@ -1,9 +1,8 @@
-version: 2
-suite: a
 tables:
   - id: TA
     name: covers every route and method
     do: web.request
+    identity: anonymous
     with: { method: "${row.method}", path: "${row.route}" }
     expect: { equal: { $.status: 405 } }
     covers: pairs

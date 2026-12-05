@@ -18,8 +18,7 @@ import (
 )
 
 const (
-	officialStub   = "stub"
-	stubReceived   = "received"
+	fakeReceived   = "received"
 	simValueKinds  = 3
 	shownPlaces    = 3
 	answerNone     = "(none)"
@@ -104,8 +103,8 @@ func (l simLoad) parsed() bool {
 
 func compareSimRoutes(repo Source, root string, bt, ht map[string]gitrepo.Entry, protected []string, bs, hs map[string]scenarioVersion, bc, hc *model.Config) ([]Weakening, []ExpectationChange, map[string]bool, error) {
 	named := map[string]namedRoutes{
-		simKindHTTP: stubReadRoutes(officialStub, stubReceived, bs, hs, bc, hc),
-		simKindWS:   stubReadRoutes(model.OfficialWSStub, wsstubSessions, bs, hs, bc, hc),
+		simKindHTTP: fakeReadRoutes(model.FakeHTTP, "$.route", bs, hs, bc, hc),
+		simKindWS:   fakeReadRoutes(model.FakeWS, "$.route", bs, hs, bc, hc),
 	}
 	apps := collectAppRequests(bs, hs, bc, hc)
 	kinds, renames := simBindings(root, bc, hc, bt, ht)
@@ -645,22 +644,20 @@ func (r *simRoute) matchText() string {
 	return text
 }
 
-const wsstubSessions = "sessions"
-
 type namedRoutes struct {
 	label  string
 	places map[string][]string
 }
 
-func stubReadRoutes(official, read string, bs, hs map[string]scenarioVersion, bc, hc *model.Config) namedRoutes {
-	stubs := map[string]bool{}
+func fakeReadRoutes(mode, key string, bs, hs map[string]scenarioVersion, bc, hc *model.Config) namedRoutes {
+	fakes := map[string]bool{}
 	for _, c := range []*model.Config{bc, hc} {
 		if c == nil {
 			continue
 		}
-		for name, d := range c.Drivers {
-			if d.Official == official && !d.Repository() {
-				stubs[name] = true
+		for name := range c.Drivers {
+			if model.FakeMode(c, name) == mode {
+				fakes[name] = true
 			}
 		}
 	}
@@ -674,10 +671,11 @@ func stubReadRoutes(official, read string, bs, hs map[string]scenarioVersion, bc
 			for _, st := range append(append(append(append([]model.Step(nil), sc.Setup...), sc.Steps...), sc.Cleanup...), sc.Teardown...) {
 				driver, op, ok := strings.Cut(st.Do, ".")
 				with, isMap := st.With.(map[string]any)
-				if !ok || op != read || !stubs[driver] || !isMap {
+				if !ok || op != fakeReceived || !fakes[driver] || !isMap {
 					continue
 				}
-				route, isText := with["route"].(string)
+				where, _ := with["where"].(map[string]any)
+				route, isText := where[key].(string)
 				if !isText {
 					continue
 				}
@@ -688,7 +686,7 @@ func stubReadRoutes(official, read string, bs, hs map[string]scenarioVersion, bc
 			}
 		}
 	}
-	out := namedRoutes{label: official + "." + read, places: map[string][]string{}}
+	out := namedRoutes{label: model.OfficialFake + "." + fakeReceived, places: map[string][]string{}}
 	for route, places := range seen {
 		out.places[route] = sortedKeys(places)
 	}

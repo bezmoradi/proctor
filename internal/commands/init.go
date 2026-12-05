@@ -23,7 +23,8 @@ const (
 	initBaseURL   = "http://127.0.0.1:8080"
 	initReadyPath = "/readyz"
 	initSpec      = initFolder + "/specs/health.yaml"
-	initBinding   = initFolder + "/environments/local.yaml"
+	initUp        = initFolder + "/env/up.sh"
+	initDown      = initFolder + "/env/down.sh"
 )
 
 type initOptions struct {
@@ -34,13 +35,14 @@ type initOptions struct {
 type initFile struct {
 	path string
 	data string
+	exec bool
 }
 
 func newInitCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o initOptions
 	cmd := &cobra.Command{
 		Use:   "init",
-		Short: "Write a starting proctor/ folder in the current folder: proctor.yaml, the manifest, one specification and a local binding",
+		Short: "Write a starting proctor/ folder in the current folder: proctor.yaml, the manifest, one specification and the environment scripts up.sh and down.sh",
 		Example: `  proctor init
   proctor init --project shop-api --base-url http://127.0.0.1:3000 --ready-path /healthz`,
 		Args: cobra.NoArgs,
@@ -51,8 +53,8 @@ func newInitCmd(stdout, stderr io.Writer) *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringVar(&o.project, "project", "", "the project name in proctor.yaml (default: the current folder's name, kept to letters, digits, ., _ and -)")
-	f.StringVar(&o.baseURL, "base-url", initBaseURL, "where the application runs, written to the local binding")
-	f.StringVar(&o.readyPath, "ready-path", initReadyPath, "the application's health path: the binding's ready_path and the path the starting scenario reads")
+	f.StringVar(&o.baseURL, "base-url", initBaseURL, "where the application runs, written to the binding up.sh writes")
+	f.StringVar(&o.readyPath, "ready-path", initReadyPath, "the application's health path: the ready_path of the binding up.sh writes and the path the starting scenario reads")
 	return cmd
 }
 
@@ -104,19 +106,27 @@ func initRun(o initOptions, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintln(stdout, "\nNext:")
 	steps := []string{
-		"Edit " + initSpec + " to say what the application must do, and list each new specification in " + initFolder + "/manifest.yaml.",
-		"Start the application at " + safe(o.baseURL) + "; a run waits until GET " + safe(o.readyPath) + " answers 2xx.",
+		"Edit " + initSpec + ": its scenario claims GET " + safe(o.readyPath) + " answers 200 with the JSON body {\"status\": \"ok\"}; change that to what the application's health endpoint answers. Then say what else the application must do, and list each new specification in " + initFolder + "/manifest.yaml.",
+		"Start the application at " + safe(o.baseURL) + ", where the binding " + initUp + " writes says it runs; a run waits until GET " + safe(o.readyPath) + " answers 2xx. Or make " + initUp + " start it and " + initDown + " stop it, so each proctor run starts and stops it.",
 		"proctor validate",
 	}
 	if !inGit {
 		steps = append(steps, "git init: proctor run reads the specifications from Git, so it needs a repository.")
 	}
-	steps = append(steps, "proctor run --binding "+initBinding)
+	steps = append(steps, "proctor run")
 	for i, s := range steps {
 		fmt.Fprintf(stdout, "  %d. %s\n", i+1, s)
 	}
 	fmt.Fprintln(stdout, "\nFor CI, see "+ciGuide()+".")
+	fmt.Fprintln(stdout, "For coding agents, paste the instructions in "+agentsGuide()+" into AGENTS.md or CLAUDE.md.")
 	return exitOK
+}
+
+func agentsGuide() string {
+	if UpdateRepo == "" {
+		return "docs/guides/agents.md in Proctor's repository"
+	}
+	return "https://github.com/" + UpdateRepo + "/blob/main/docs/guides/agents.md#instructions-for-agentsmd-and-claudemd"
 }
 
 func ciGuide() string {
@@ -210,22 +220,21 @@ func yamlScalar(s string) string {
 
 func initFiles(o initOptions) []initFile {
 	return []initFile{
-		{initFolder + "/proctor.yaml", `version: 2
-project: ` + yamlScalar(o.project) + `
+		{initFolder + "/proctor.yaml", `project: ` + yamlScalar(o.project) + `
 manifest: manifest.yaml
 drivers:
   http: { official: http }
 identities:
   anonymous: { type: none }
-`},
-		{initFolder + "/manifest.yaml", `version: 2
-specifications:
+environment:
+  up: env/up.sh
+  down: env/down.sh
+`, false},
+		{initFolder + "/manifest.yaml", `specifications:
   - id: health
     path: specs/health.yaml
-`},
-		{initSpec, `version: 2
-suite: health
-scenarios:
+`, false},
+		{initSpec, `scenarios:
   - id: HLT-001
     name: The application answers its health check
     steps:
@@ -238,14 +247,21 @@ scenarios:
         expect:
           equal:
             $.status: 200
-          absent: [$.body_invalid]
-`},
-		{initBinding, `drivers:
+            $.body.status: ok
+`, false},
+		{initUp, `#!/bin/sh
+set -eu
+cat >"$PROCTOR_INSTANCE_DIR/binding.yaml" <<'EOF'
+environment: local
+drivers:
   http:
     base_url: ` + yamlScalar(o.baseURL) + `
     user_agent: proctor-local/0
     ready_path: ` + yamlScalar(o.readyPath) + `
-`},
+EOF
+`, true},
+		{initDown, `#!/bin/sh
+`, true},
 	}
 }
 
@@ -264,7 +280,7 @@ func withRequires(files []initFile) []initFile {
 	config := initFolder + "/proctor.yaml"
 	features, _ := integrity.Load(src, config).MissingRequires()
 	block := "requires:\n"
-	if v := integrity.RunningMinimum(); v != "" {
+	if v := integrity.RunningSeries().Writes(); v != "" {
 		block += "  proctor: " + strconv.Quote(v) + "\n"
 	}
 	block += "  features: [" + strings.Join(features, ", ") + "]\n"
@@ -347,7 +363,7 @@ func writeInitFresh(files []initFile) error {
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			return err
 		}
-		if err := createInitFile(p, f.data); err != nil {
+		if err := createInitFile(p, f); err != nil {
 			return err
 		}
 	}
@@ -377,7 +393,7 @@ func writeInitInto(files []initFile) (err error) {
 				return fmt.Errorf("%s isn't a folder any more", filepath.ToSlash(dir))
 			}
 		}
-		if err := createInitFile(p, f.data); err != nil {
+		if err := createInitFile(p, f); err != nil {
 			return err
 		}
 		made = append(made, p)
@@ -385,8 +401,12 @@ func writeInitInto(files []initFile) (err error) {
 	return nil
 }
 
-func createInitFile(p, data string) (err error) {
-	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL|noFollow, 0o644)
+func createInitFile(p string, file initFile) (err error) {
+	mode := os.FileMode(0o644)
+	if file.exec {
+		mode = 0o755
+	}
+	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL|noFollow, mode)
 	if err != nil {
 		return err
 	}
@@ -398,7 +418,7 @@ func createInitFile(p, data string) (err error) {
 			os.Remove(p)
 		}
 	}()
-	if _, err = f.WriteString(data); err != nil {
+	if _, err = f.WriteString(file.data); err != nil {
 		return err
 	}
 	return f.Sync()

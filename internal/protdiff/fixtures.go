@@ -17,7 +17,7 @@ func compareFixtures(b, h *model.Config) ([]Weakening, []ExpectationChange) {
 	base := map[string]bool{}
 	for _, st := range bs {
 		base[st.ID] = true
-		d := &stepDiff{scenario: model.FixturesPhase, step: st.ID}
+		d := &stepDiff{scenario: model.FixturesPhase, step: st.ID, bc: b, hc: h}
 		if hst, ok := head[st.ID]; ok {
 			d.compare(st, hst, false)
 		} else {

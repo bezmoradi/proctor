@@ -1,5 +1,3 @@
-version: 2
-suite: cut
 scenarios:
   - id: C-001
     name: a claim on text the driver cut fails, though the kept start doesn't hold the excluded text

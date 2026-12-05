@@ -1,4 +1,3 @@
-version: 2
 project: selfcheck-validation-cli-binding
 manifest: manifest.yaml
 drivers:
@@ -20,3 +19,6 @@ drivers:
           kind: observe
           extra_args: 1
           file_args: []
+environment:
+  up: env/up.sh
+  down: env/down.sh

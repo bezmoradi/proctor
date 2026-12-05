@@ -15,9 +15,7 @@ const (
 	simKindGRPC = "grpc"
 )
 
-var simKindOf = map[string]string{model.OfficialStub: simKindHTTP, model.OfficialWSStub: simKindWS, model.OfficialOIDCStub: simKindOIDC, model.OfficialMailStub: simKindMail, model.OfficialGRPCStub: simKindGRPC}
-
-var simKindName = map[string]string{simKindHTTP: "proctor-sim-http route file", simKindWS: "proctor-sim-ws route file", simKindOIDC: "proctor-sim-oidc configuration", simKindMail: "proctor-sim-mail configuration", simKindGRPC: "proctor-sim-grpc route file"}
+var simKindName = map[string]string{simKindHTTP: "proctor-sim http route file", simKindWS: "proctor-sim ws route file", simKindOIDC: "proctor-sim oidc configuration", simKindMail: "proctor-sim mail configuration", simKindGRPC: "proctor-sim grpc route file"}
 
 func simBindings(root string, bc, hc *model.Config, bt, ht map[string]gitrepo.Entry) (map[string]string, map[string]string) {
 	kinds := map[string]string{}
@@ -29,7 +27,7 @@ func simBindings(root string, bc, hc *model.Config, bt, ht map[string]gitrepo.En
 		if !ok || rel == "" {
 			return "", ""
 		}
-		return root + "/" + rel, simKindOf[c.Drivers[name].Official]
+		return root + "/" + rel, model.FakeMode(c, name)
 	}
 	for _, c := range []*model.Config{bc, hc} {
 		if c == nil {
@@ -116,8 +114,9 @@ func addedSimTarget(name string, d model.DriverConfig, policy any) []Weakening {
 }
 
 func simFileBound(name, wasOfficial, nowOfficial string, was, now any) ([]Weakening, []DriverChange, any, any, bool) {
-	key := model.SimFileKey(nowOfficial)
-	if wasOfficial != nowOfficial || key == "" {
+	key := model.SimFileKey
+	mode := model.FakeModeOf(nowOfficial, now)
+	if wasOfficial != nowOfficial || model.FakeModeOf(wasOfficial, was) != mode || !model.SimFileMode(mode) {
 		return nil, nil, nil, nil, false
 	}
 	wasV, wasRest, ok := stripKey(was, key)
@@ -130,7 +129,7 @@ func simFileBound(name, wasOfficial, nowOfficial string, was, now any) ([]Weaken
 	}
 	wasP, _ := wasV.(string)
 	nowP, _ := nowV.(string)
-	what := simKindName[simKindOf[nowOfficial]]
+	what := simKindName[mode]
 	switch {
 	case canonical(wasV) == canonical(nowV):
 		return nil, nil, wasRest, nowRest, true

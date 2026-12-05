@@ -262,12 +262,13 @@ func CodeownersErrors(ctx context.Context, c *http.Client, apiURL, repo, token, 
 	return *resp.Errors, nil
 }
 
-func Unowned(codeowners []byte, paths, owners []string) []string {
-	type rule struct {
-		re     *regexp.Regexp
-		owners []string
-	}
-	var rules []rule
+type ownerRule struct {
+	re     *regexp.Regexp
+	owners []string
+}
+
+func ownerRules(codeowners []byte) []ownerRule {
+	var rules []ownerRule
 	for _, line := range strings.Split(string(codeowners), "\n") {
 		line = strings.TrimSpace(line)
 		if i := strings.Index(line, " #"); i >= 0 {
@@ -277,8 +278,22 @@ func Unowned(codeowners []byte, paths, owners []string) []string {
 		if len(f) == 0 || strings.HasPrefix(f[0], "#") {
 			continue
 		}
-		rules = append(rules, rule{patternRegexp(f[0]), f[1:]})
+		rules = append(rules, ownerRule{patternRegexp(f[0]), f[1:]})
 	}
+	return rules
+}
+
+func ownersOf(rules []ownerRule, p string) []string {
+	for i := len(rules) - 1; i >= 0; i-- {
+		if rules[i].re.MatchString(p) {
+			return rules[i].owners
+		}
+	}
+	return nil
+}
+
+func Unowned(codeowners []byte, paths, owners []string) []string {
+	rules := ownerRules(codeowners)
 	want := map[string]bool{}
 	for _, o := range owners {
 		want[strings.ToLower(o)] = true
@@ -286,17 +301,23 @@ func Unowned(codeowners []byte, paths, owners []string) []string {
 	var out []string
 	for _, p := range paths {
 		owned := false
-		for i := len(rules) - 1; i >= 0; i-- {
-			if rules[i].re.MatchString(p) {
-				for _, o := range rules[i].owners {
-					if want[strings.ToLower(o)] {
-						owned = true
-					}
-				}
-				break
+		for _, o := range ownersOf(rules, p) {
+			if want[strings.ToLower(o)] {
+				owned = true
 			}
 		}
 		if !owned {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func Ownerless(codeowners []byte, paths []string) []string {
+	rules := ownerRules(codeowners)
+	var out []string
+	for _, p := range paths {
+		if len(ownersOf(rules, p)) == 0 {
 			out = append(out, p)
 		}
 	}

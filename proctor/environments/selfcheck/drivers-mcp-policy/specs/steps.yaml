@@ -1,11 +1,10 @@
-version: 2
-suite: steps
 scenarios:
   - id: M-201
     name: a bad policy is refused before any step
     steps:
       - id: connect
         do: mcp.connect
+        identity: anonymous
         as: s
         with: { path: /mcp }
         expect: { equal: { $.connected: true } }

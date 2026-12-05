@@ -3,12 +3,14 @@ package simgrpc
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
+	"github.com/bezmoradi/proctor/protocol/fakerec"
 	"google.golang.org/grpc/metadata"
 )
 
@@ -16,14 +18,14 @@ const (
 	MaxKept        = 10000
 	MaxKeptBytes   = 128 << 20
 	MaxMessageKept = 64 << 10
-	MaxAnswer      = 100
-	MaxAnswerBytes = 12 << 20
 	Redacted       = "[redacted]"
 )
 
 type Entry struct {
 	Seq              uint64              `json:"seq"`
+	Kind             string              `json:"kind"`
 	At               string              `json:"at"`
+	Truncated        bool                `json:"truncated"`
 	Route            string              `json:"route"`
 	Method           string              `json:"method"`
 	TLS              bool                `json:"tls"`
@@ -38,8 +40,7 @@ type Entry struct {
 	Sent             int                 `json:"sent"`
 	Fault            bool                `json:"fault"`
 
-	filter any
-	size   int64
+	size int64
 }
 
 type Journal struct {
@@ -88,62 +89,33 @@ func (j *Journal) reset() {
 	j.mu.Unlock()
 }
 
-type ReceivedQuery struct {
-	After   uint64
-	Method  string
-	Message any
-	HasMsg  bool
-}
-
-type ReceivedAnswer struct {
-	LastSeq      uint64            `json:"last_seq"`
-	FirstKeptSeq uint64            `json:"first_kept_seq"`
-	More         bool              `json:"more"`
-	Total        int               `json:"total"`
-	Unmatched    int               `json:"unmatched"`
-	Recorded     int               `json:"recorded"`
-	Calls        []json.RawMessage `json:"calls"`
-}
-
-func (j *Journal) query(q ReceivedQuery) (ReceivedAnswer, error) {
+func (j *Journal) query(sc fakerec.Scope) (fakerec.Answer, error) {
 	j.mu.Lock()
 	snapshot := make([]Entry, 0, len(j.entries))
 	for _, e := range j.entries {
-		if e.Seq > q.After {
+		if e.Seq > sc.After {
 			snapshot = append(snapshot, *e)
 		}
 	}
-	a := ReceivedAnswer{LastSeq: j.seq, FirstKeptSeq: j.dropped + 1, Recorded: len(j.entries), Calls: []json.RawMessage{}}
+	last, first := j.seq, j.dropped+1
 	j.mu.Unlock()
-	size := 0
+	b := fakerec.NewBuilder(sc)
+	b.Dropped(first, fmt.Sprintf("the sim's log, which keeps the newest %d calls and %d MiB", MaxKept, MaxKeptBytes>>20))
 	for i := range snapshot {
-		e := &snapshot[i]
-		if e.Route == "" {
-			a.Unmatched++
-		}
-		if q.Method != "" && e.Method != q.Method || q.HasMsg && (e.filter == nil || !subset(q.Message, e.filter)) {
-			continue
-		}
-		a.Total++
-		if a.More {
-			continue
-		}
-		b, err := json.Marshal(e)
+		rec, err := fakerec.ToRecord(&snapshot[i])
 		if err != nil {
-			return ReceivedAnswer{}, err
+			return fakerec.Answer{}, err
 		}
-		if len(a.Calls) >= MaxAnswer || size+len(b) > MaxAnswerBytes {
-			a.More = true
-			continue
+		if err := b.Add(snapshot[i].Seq, rec); err != nil {
+			return fakerec.Answer{}, err
 		}
-		size += len(b)
-		a.Calls = append(a.Calls, b)
 	}
-	return a, nil
+	return b.Finish(last, 0), nil
 }
 
 func (rs *Routes) entry(method string, md metadata.MD, tls bool) *Entry {
 	e := &Entry{
+		Kind:     "call",
 		At:       time.Now().UTC().Format(time.RFC3339Nano),
 		Method:   method,
 		TLS:      tls,
@@ -175,7 +147,6 @@ func (rs *Routes) keepMessage(e *Entry, rendered any) {
 	for _, p := range rs.redactFields {
 		rendered = redactPath(rendered, p)
 	}
-	e.filter = rendered
 	b, err := json.Marshal(rendered)
 	if err != nil {
 		e.MessageInvalid = err.Error()
@@ -187,7 +158,7 @@ func (rs *Routes) keepMessage(e *Entry, rendered any) {
 		return
 	}
 	s := cutText(b, MaxMessageKept)
-	e.MessageText, e.MessageTruncated, e.filter = &s, true, nil
+	e.MessageText, e.MessageTruncated, e.Truncated = &s, true, true
 	e.size += int64(len(s))
 }
 

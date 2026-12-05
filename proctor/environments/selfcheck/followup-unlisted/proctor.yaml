@@ -1,4 +1,3 @@
-version: 2
 project: followup-unlisted
 manifest: manifest.yaml
 drivers:
@@ -17,5 +16,3 @@ environment:
   down: env/down.sh
 mutation:
   mutants: mutants.yaml
-  up: env/up.sh
-  down: env/down.sh

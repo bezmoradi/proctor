@@ -1,5 +1,3 @@
-version: 2
-suite: two
 scenarios:
   - id: W-002
     name: lists one outcome in expect_one_of

@@ -1,0 +1,2 @@
+specifications:
+  - { id: read, path: specs/read.yaml }

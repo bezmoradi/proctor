@@ -1,4 +1,3 @@
-version: 2
 project: selfcheck-runstate-closes
 manifest: manifest.yaml
 drivers:
@@ -25,3 +24,6 @@ drivers:
           kind: act
           targets: [store]
           destructive: true
+environment:
+  up: env/up.sh
+  down: env/down.sh

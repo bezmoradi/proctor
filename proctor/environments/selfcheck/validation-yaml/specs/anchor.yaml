@@ -1,5 +1,3 @@
-version: 2
-suite: anchor
 scenarios:
   - id: Y-002
     name: reuses an expectation through an anchor

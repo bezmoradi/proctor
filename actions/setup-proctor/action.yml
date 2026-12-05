@@ -14,10 +14,6 @@ inputs:
     description: A new or empty folder to install into; by default, a new folder under RUNNER_TEMP.
     required: false
     default: ''
-  resolve-only:
-    description: true to only find the release, for a job that runs once and passes version to the others; nothing is downloaded.
-    required: false
-    default: 'false'
 
 outputs:
   version:
@@ -27,7 +23,7 @@ outputs:
     description: The release's tag, such as v0.7.0.
     value: ${{ steps.setup.outputs.tag }}
   bin:
-    description: The folder holding proctor, its drivers, the simulators and proctor-spy; empty with resolve-only.
+    description: The folder holding proctor, its drivers, proctor-sim and proctor-spy.
     value: ${{ steps.setup.outputs.bin }}
 
 runs:
@@ -40,5 +36,4 @@ runs:
         SETUP_PROCTOR_VERSION: ${{ inputs.version }}
         SETUP_PROCTOR_SHA256: ${{ inputs.sha256 }}
         SETUP_PROCTOR_INSTALL_DIR: ${{ inputs.install-dir }}
-        SETUP_PROCTOR_RESOLVE_ONLY: ${{ inputs.resolve-only }}
       run: bash "$GITHUB_ACTION_PATH/setup.sh"

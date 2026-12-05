@@ -1,4 +1,3 @@
-version: 2
 project: selfcheck-requires-missing
 manifest: manifest.yaml
 requires:

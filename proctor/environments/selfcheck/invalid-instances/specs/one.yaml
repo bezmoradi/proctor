@@ -1,5 +1,3 @@
-version: 2
-suite: one
 scenarios:
   - id: W-001
     name: retries a verification step

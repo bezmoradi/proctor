@@ -1,16 +1,16 @@
-version: 2
-suite: accepted
 scenarios:
   - id: H-001
     name: a read expecting 404 checks the state a POST changed
     steps:
       - id: create
         do: http.request
+        identity: anonymous
         with: { method: POST, path: /api/things, body: { name: "t-${run.id}" } }
         expect: { equal: { $.status: 201 }, present: [$.body.id] }
       - id: listed
         do: http.request
-        with: { method: GET, path: /api/things }
+        identity: anonymous
+        with: { method: GET, path: /api/things, query: { name: "t-${run.id}" } }
         expect: { equal: { $.status: 404, $.body.error: not_found } }
 
   - id: H-002
@@ -18,10 +18,12 @@ scenarios:
     steps:
       - id: delete
         do: http.request
+        identity: anonymous
         with: { method: DELETE, path: "/api/things/${run.id}" }
         expect: { equal: { $.status: 204 }, absent: [$.body, $.body_text] }
       - id: gone
         do: http.request
+        identity: anonymous
         with: { method: GET, path: "/api/things/${run.id}" }
         expect: { equal: { $.status: 404, $.body.error: not_found } }
 
@@ -30,15 +32,18 @@ scenarios:
     steps:
       - id: guard
         do: http.request
+        identity: anonymous
         with: { method: GET, path: /api/things/fixed }
         expect: { equal: { $.status: 404, $.body.error: not_found } }
       - id: delete
         do: http.request
+        identity: anonymous
         with: { method: DELETE, path: /api/things/fixed }
         expect: { equal: { $.status: 404 }, present: [$.body.error] }
       - id: gone
         do: http.request
-        with: { method: GET, path: /api/things/fixed }
+        identity: anonymous
+        with: { method: GET, path: /api/things/fixed, query: { run: "${run.id}" } }
         expect: { equal: { $.status: 404, $.body.error: not_found } }
 
   - id: H-004
@@ -46,19 +51,23 @@ scenarios:
     steps:
       - id: add
         do: http.request
+        identity: anonymous
         with: { method: POST, path: /api/cart/add, body: { item: "i-${run.id}" } }
         expect: { equal: { $.status: 201 }, present: [$.body.id] }
       - id: cart
         do: http.request
+        identity: anonymous
         with: { method: POST, path: /api/cart, body: { item: "i-${run.id}" } }
         expect: { equal: { $.status: 200 }, present: [$.body.items] }
       - id: remove
         do: http.request
+        identity: anonymous
         with: { method: POST, path: /api/remove, body: { item: "i-${run.id}" } }
         expect: { equal: { $.status: 200 }, present: [$.body.removed] }
       - id: removed
         do: http.request
-        with: { method: GET, path: /api/remove }
+        identity: anonymous
+        with: { method: GET, path: /api/remove, query: { item: "i-${run.id}" } }
         expect: { equal: { $.status: 404, $.body.error: not_found } }
 
   - id: H-005
@@ -66,10 +75,12 @@ scenarios:
     steps:
       - id: mark-read
         do: http.request
+        identity: anonymous
         with: { method: POST, path: /api/messages/mark-read, body: { user: "${run.id}" } }
         expect: { equal: { $.status: 204 }, absent: [$.body, $.body_text] }
       - id: messages
         do: http.request
+        identity: anonymous
         with: { method: GET, path: "/api/users/${run.id}/messages" }
         expect: { equal: { $.status: 200 }, present: [$.body.unread] }
 
@@ -80,6 +91,10 @@ scenarios:
         do: cli.run
         with: { command: wipe, args: ["${run.id}"] }
         expect: { equal: { $.exit_code: 0 } }
+      - id: own-count
+        do: cli.run
+        with: { command: count, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "0\n" } }
       - id: guard
         do: cli.run
         with: { command: count, args: [fixed] }
@@ -98,6 +113,7 @@ scenarios:
     steps:
       - id: open
         do: web.open
+        identity: anonymous
         as: page
         with: { path: /signup }
         expect: { equal: { $.status: 200, $.title: Sign up } }
@@ -127,6 +143,10 @@ scenarios:
         do: ddb.get
         with: { table: things, key: { id: "t-${run.id}" } }
         expect: { equal: { $.found: true } }
+      - id: empty
+        do: sqs.depth
+        with: { queue: jobs }
+        expect: { equal: { $.visible: 0 } }
       - id: send
         do: sqs.send
         with: { queue: jobs, body: "j-${run.id}" }
@@ -142,9 +162,9 @@ scenarios:
         expect: { equal: { $.active: true } }
       - id: received
         do: pay.received
-        with: { route: charge }
+        with: { where: { $.route: charge } }
         eventually: { within: 2s }
-        expect: { any: { $.requests: { fault: true } } }
+        expect: { any: { $.entries: { fault: true } } }
 
   - id: O-001
     name: scoped reads of telemetry, Redis, Docker and mail, and claims that wait
@@ -183,12 +203,13 @@ scenarios:
         with: { name: drivers-accepted-app-1 }
         expect: { equal: { "$.container.docker_socket": false } }
       - id: mail
-        do: mail.sent
-        with: { to: "a-${run.id}@example.com" }
+        do: mail.received
+        with: { where: { $.to: { contains: "a-${run.id}@example.com" } } }
         eventually: { within: 2s }
-        expect: { length: { $.emails: 1 } }
+        expect: { length: { $.entries: 1 } }
       - id: connect
         do: ws.connect
+        identity: anonymous
         as: sock
         with: { path: /ws }
         expect: { equal: { $.connected: true } }

@@ -1,5 +1,3 @@
-version: 2
-suite: features
 scenarios:
   - id: F-001
     name: sets up a stamp, reads it on a driver sharing the policy, waits within a raised call limit, and frees it
@@ -17,7 +15,7 @@ scenarios:
       - id: ping
         do: cli.run
         with: { command: ping }
-        no_state_check: the ping changes nothing a command can read
+        waive: { EXE-07: the ping changes nothing a command can read }
         expect: { equal: { $.exit_code: 0, $.stdout_text: "pong\n" } }
     cleanup:
       - id: unstamp

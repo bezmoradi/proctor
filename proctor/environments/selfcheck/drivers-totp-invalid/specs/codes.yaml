@@ -1,5 +1,3 @@
-version: 2
-suite: codes
 scenarios:
   - id: T-101
     name: a bad seed or URI, a secret in another argument, a wait and a compute step in cleanup are refused

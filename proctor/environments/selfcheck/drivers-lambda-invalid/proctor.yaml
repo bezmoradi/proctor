@@ -1,7 +1,7 @@
-version: 2
 project: drivers-lambda-invalid
 manifest: manifest.yaml
 identities:
+  anonymous: { type: none }
   alice: { type: bearer }
 drivers:
   lambda:
@@ -10,3 +10,6 @@ drivers:
       functions:
         api: { url: true, timeout: 5s }
         job: {}
+environment:
+  up: env/up.sh
+  down: env/down.sh

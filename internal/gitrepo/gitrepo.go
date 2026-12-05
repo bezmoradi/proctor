@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"proctor/internal/toolpath"
 )
 
 type Repo struct {
@@ -115,11 +117,15 @@ func (r *Repo) MergeBases(a, b string) ([]string, error) {
 	if !oidPattern.MatchString(a) || !oidPattern.MatchString(b) {
 		return nil, fmt.Errorf("merge base of %q and %q: both must be full commit IDs", a, b)
 	}
-	cmd := exec.Command("git", "-C", r.dir, "merge-base", "--all", "--end-of-options", a, b)
+	git, err := toolpath.Look("git")
+	if err != nil {
+		return nil, fmt.Errorf("git merge-base: %w", err)
+	}
+	cmd := exec.Command(git, "-C", r.dir, "merge-base", "--all", "--end-of-options", a, b)
 	cmd.Env = cleanEnv()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
+	err = cmd.Run()
 	if msg := strings.TrimSpace(stderr.String()); msg != "" {
 		return nil, fmt.Errorf("git merge-base: %s", msg)
 	}
@@ -226,15 +232,19 @@ func (r *Repo) Attributes(commit string, paths []string) (map[string]map[string]
 }
 
 func (r *Repo) git(stdin *bytes.Buffer, args ...string) ([]byte, error) {
+	git, err := toolpath.Look("git")
+	if err != nil {
+		return nil, fmt.Errorf("git %s: %w", args[0], err)
+	}
 	full := append([]string{"-C", r.dir, "-c", "core.quotePath=false"}, args...)
-	cmd := exec.Command("git", full...)
+	cmd := exec.Command(git, full...)
 	cmd.Env = cleanEnv()
 	if stdin != nil {
 		cmd.Stdin = stdin
 	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
+	err = cmd.Run()
 	msg := strings.TrimSpace(stderr.String())
 	if err != nil {
 		if msg == "" {
@@ -272,4 +282,23 @@ func (r *Repo) Dirty() (bool, error) {
 		return false, err
 	}
 	return len(out) > 0, nil
+}
+
+func (r *Repo) WorkingPaths() ([]string, error) {
+	out, err := r.git(nil, "ls-files", "-z", "-c", "-o", "--exclude-standard")
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var paths []string
+	for _, rec := range bytes.Split(out, []byte{0}) {
+		p := string(rec)
+		if p == "" || seen[p] {
+			continue
+		}
+		seen[p] = true
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	return paths, nil
 }

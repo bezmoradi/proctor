@@ -1,9 +1,7 @@
-version: 2
 project: runstate-minted
 manifest: manifest.yaml
 requires:
-  proctor: ">=0.0.0"
-  features: [cleanup, environment, environment.name, http.sim_target, identities.minted, save.secret, save.secret_on_failure]
+  features: [cleanup, environment, environment.name, http.sim_target, identities.minted, save.secret, save.secret_on_failure, sim.modes, waive.state_check]
 drivers:
   api:
     official: http

@@ -10,6 +10,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/refs"
+	"github.com/bezmoradi/proctor/protocol/simprobe"
 )
 
 const (
@@ -119,15 +120,15 @@ func parsePolicy(raw any) (policy, error) {
 	c := &policyCheck{}
 	pol, isObject := raw.(map[string]any)
 	if !isObject {
-		c.bad("must be an object with %s, %s, %s, %s or %s, not %s", readsKey, showsKey, destructiveKey, maxBodyKey, simTargetKey, show(raw))
+		c.bad("must be an object with %s, %s, %s, %s or %s, not %s", readsKey, showsKey, destructiveKey, maxBodyKey, simprobe.Key, show(raw))
 		return policy{}, c.err()
 	}
 	for _, k := range sortedKeys(pol) {
-		if k != readsKey && k != showsKey && k != destructiveKey && k != maxBodyKey && k != simTargetKey {
-			c.bad("unknown key %q; the http driver's policy has only %s, %s, %s, %s and %s", k, readsKey, showsKey, destructiveKey, maxBodyKey, simTargetKey)
+		if k != readsKey && k != showsKey && k != destructiveKey && k != maxBodyKey && k != simprobe.Key {
+			c.bad("unknown key %q; the http driver's policy has only %s, %s, %s, %s and %s", k, readsKey, showsKey, destructiveKey, maxBodyKey, simprobe.Key)
 		}
 	}
-	simTarget, err := parseSimTarget(raw)
+	simTarget, err := simprobe.Allowed(raw)
 	if err != nil {
 		c.bad("%s", strings.TrimPrefix(err.Error(), "policy: "))
 	}
@@ -136,7 +137,7 @@ func parsePolicy(raw any) (policy, error) {
 	_, hasDestructive := pol[destructiveKey]
 	rawMax, hasMax := pol[maxBodyKey]
 	if !hasReads && !hasShows && !hasDestructive && !hasMax && !simTarget {
-		c.bad("%s, %s, %s, %s or %s is required; leave policy out when no request is declared a read or destructive, no read is declared to show a path, the request body limit is the default and the target isn't a sim", readsKey, showsKey, destructiveKey, maxBodyKey, simTargetKey)
+		c.bad("%s, %s, %s, %s or %s is required; leave policy out when no request is declared a read or destructive, no read is declared to show a path, the request body limit is the default and the target isn't a sim", readsKey, showsKey, destructiveKey, maxBodyKey, simprobe.Key)
 	}
 	out := policy{reads: map[readRequest][]string{}, readBodies: map[readRequest]map[string]any{}, shows: map[string][]string{}, destructive: map[readRequest]bool{}, simTarget: simTarget}
 	if hasReads {

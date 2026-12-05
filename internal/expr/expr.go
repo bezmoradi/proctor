@@ -129,6 +129,8 @@ func References(s string) ([]string, error) {
 	return names, nil
 }
 
+func NamesIn(v any) []string { return refs.NamesIn(v) }
+
 func ReferencesIn(v any) ([]string, error) {
 	var out []string
 	var walk func(any) error

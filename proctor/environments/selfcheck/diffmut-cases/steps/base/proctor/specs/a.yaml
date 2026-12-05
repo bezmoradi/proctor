@@ -1,5 +1,3 @@
-version: 2
-suite: a
 scenarios:
   - id: D-001
     name: removed with its three assertions
@@ -224,7 +222,7 @@ scenarios:
         do: cli.run
         with: { command: w2 }
         expect: { equal: { $.exit_code: 0 } }
-        no_state_check: the first reason
+        waive: { EXE-07: the first reason }
       - id: w3
         do: cli.run
         with: { command: w3 }
@@ -299,7 +297,7 @@ tables:
     do: cli.run
     with: { command: "${row.command}" }
     expect: { equal: { $.exit_code: 0 } }
-    no_state_check: the table reads only
+    waive: { EXE-07: the table reads only }
     columns: [case, command]
     rows:
       - [t2_one, x]

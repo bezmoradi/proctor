@@ -33,7 +33,7 @@ steps:
     expect: { equal: { $.selectors.thanks.text: "Thanks, Ada ${run.id}", $.selectors.thanks.visible: true } }
 ```
 
-- `browser.open`, `browser.fill` and `browser.click` act on `page/<path>`, the path `open` was given (`page/signup` above, with `{}` for a `${...}`). `open` and `fill` change nothing on the server, so they need no state check and refuse `no_state_check` (EXE-07). A `click` does need one: `browser.page` reads the browser, not the application, so it never counts as a state check, and a click's state check is a read on another driver through a relation, such as `{ act: { driver: web, target: page/signup }, shows: [{ driver: db, target: app }] }`, or `no_state_check` with the reason, for a click that changes nothing on the server. TIME-14 applies to `browser.page` (see [Streams](apis.md#streams)).
+- `browser.open`, `browser.fill` and `browser.click` act on `page/<path>`, the path `open` was given (`page/signup` above, with `{}` for a `${...}`). `open` and `fill` change nothing on the server, so they need no state check and refuse an EXE-07 waiver (EXE-07). A `click` does need one: `browser.page` reads the browser, not the application, so it never counts as a state check, and a click's state check is a read on another driver through a relation, such as `{ act: { driver: web, target: page/signup }, shows: [{ driver: db, target: app }] }`, or an EXE-07 waiver with the reason, for a click that changes nothing on the server. TIME-14 applies to `browser.page` (see [Streams](apis.md#streams)).
 - Each `open` gets its own tab in its own browser context, so handles share no cookies or storage. An identity's credential goes to `base_url`'s origin only: in the `Authorization` header by default (`Bearer <token>`), or `auth: header:<name>` or `auth: cookie:<name>` (an HTTP-only cookie for `base_url`'s host, which a browser sends to every port of that host). A bad `path` or query name is refused (BROWSER-01), and so is a bad `auth` or one without an identity (BROWSER-02).
 - `fill` waits until its selector picks one visible element ([One element per selector](#one-element-per-selector)), clears it and types the value as text input, then fires `change`; a select or a date, time, color or range input gets the value set directly, with `input` and `change`. It clears and sets a value through the element's own value setter, as a user's edit would, so a field a framework such as React controls takes the new value; a second `fill` of a field replaces what the first typed. It refuses buttons, checkboxes, radios and file inputs (click those), and a value over 1 MiB or with a control character other than a tab or a line break (BROWSER-05). `filled` says whether the field then holds exactly the value. `${secret.<name>}` and `${fill(N)}` may be used in a `fill` value, and nowhere else in a browser step's `with` (HTTP-02).
 - `click` waits until its selector picks one visible element and clicks its center. `wait_for` waits for a CSS selector to be visible, or, starting with `/`, for the page's path under `base_url` to be that path. A selector already visible before the click is met at once. A path the page is already on is met only once the page has navigated, to a new document or through its history, and is back on it, so a round trip such as a sign-in redirect that ends where it started isn't met before it begins.
@@ -62,7 +62,7 @@ A malformed role or text selector, such as `role=Button` or `text=` with nothing
   do: web.click
   on: page
   with: { selector: 'role=button[name="Log out"]', wait_for: 'text="Signed out"' }
-  no_state_check: signing out is checked by the next request
+  waive: { EXE-07: signing out is checked by the next request }
   expect: { equal: { $.wait_for_met: true } }
 ```
 
@@ -87,7 +87,7 @@ A browser step never chooses among several elements for you. `fill`'s and `click
 
 ## Navigating a handle
 
-`browser.navigate` loads another page in the same handle, so the page keeps its cookies, local and session storage, its virtual authenticator and its fake clock, which a second `open`, a new browser context, loses (feature `browser.navigate`). `path` and `query` follow the rules of `open`'s, so the page stays under `base_url` (BROWSER-01), and `reload: true` loads the current page again. It takes exactly one of `path` and `reload` (BROWSER-01), and answers as `open` does once the page has loaded. Like `open`, it changes nothing on the server, so it needs no state check and refuses `no_state_check` (EXE-07); the identity's credential stays as `open` set it.
+`browser.navigate` loads another page in the same handle, so the page keeps its cookies, local and session storage, its virtual authenticator and its fake clock, which a second `open`, a new browser context, loses (feature `browser.navigate`). `path` and `query` follow the rules of `open`'s, so the page stays under `base_url` (BROWSER-01), and `reload: true` loads the current page again. It takes exactly one of `path` and `reload` (BROWSER-01), and answers as `open` does once the page has loaded. Like `open`, it changes nothing on the server, so it needs no state check and refuses an EXE-07 waiver (EXE-07); the identity's credential stays as `open` set it.
 
 ## Passkeys
 
@@ -97,7 +97,7 @@ Without an authenticator, a page's `navigator.credentials.create` or `get` waits
 - `credential: { user_handle: <text> }` puts a discoverable credential in it first, with a new random key, for the relying party `rp_id`, by default `base_url`'s host; `user_handle` is at most 64 bytes, and the credential needs `resident_key: true` (BROWSER-07). The answer's `credential_id` is its ID in base64url. The application has never seen the key, so the credential is for checking what the page does with a passkey its server doesn't know.
 - A handle has at most one authenticator; a second `browser.authenticator` on it is ERROR `invalid_request`. The authenticator lasts as long as the handle, across `navigate` and reloads. Add it before the step that makes the page ask: a page that asks as it loads, such as conditional mediation for autofill, asks again after `navigate` with `reload: true`.
 - `browser.credentials` reads the credentials it holds, never their private keys: `credential_id` and `user_handle` in base64url, `user_handle_text` when the handle is UTF-8 text, `rp_id`, `resident`, `sign_count`, which grows with each sign-in, and `user_name` and `user_display_name` when the browser gives them. On a handle without an authenticator it is ERROR `invalid_request`.
-- `browser.authenticator` changes nothing on the server, so it needs no state check and refuses `no_state_check` (EXE-07). Like `browser.page`, `browser.credentials` reads the browser, so it never counts as a state check.
+- `browser.authenticator` changes nothing on the server, so it needs no state check and refuses an EXE-07 waiver (EXE-07). Like `browser.page`, `browser.credentials` reads the browser, so it never counts as a state check.
 
 ```yaml
 - id: authenticator
@@ -135,7 +135,7 @@ Without an authenticator, a page's `navigator.credentials.create` or `get` waits
 - `set: <time>`, an RFC 3339 time such as `2030-01-01T00:00:00Z`, makes `Date` read that time from now on, forward or back, and runs no timer; a timer keeps the delay it has left.
 - `now` is the page's `Date` afterwards, RFC 3339 in UTC with milliseconds. Exactly one of `advance` and `set` is given, a duration or time it can't read is refused (BROWSER-08), and `browser.clock` on a handle opened without `clock: install` is ERROR `invalid_request`.
 - The clock covers the page and its same-origin frames, and keeps its time across `navigate` and reloads; a new page starts its timers afresh. It doesn't cover workers, `requestAnimationFrame`, CSS animations, other origins' frames or the server, which keep real time, so what a fired timer starts, such as a request, runs at real speed: read its effect with `eventually`.
-- A timer the clock fires may change state on the server, as a token refresh does, so `browser.clock`, like `click`, needs a state check or `no_state_check`.
+- A timer the clock fires may change state on the server, as a token refresh does, so `browser.clock`, like `click`, needs a state check or an EXE-07 waiver.
 
 ```yaml
 - id: open
@@ -148,7 +148,7 @@ Without an authenticator, a page's `navigator.credentials.create` or `get` waits
   do: web.clock
   on: page
   with: { advance: 13m }
-  no_state_check: the refreshed token lives only in the page, which the next step reads
+  waive: { EXE-07: the refreshed token lives only in the page, which the next step reads }
   expect: { at_least: { $.fired: 1 } }
 - id: refreshed
   do: web.page
@@ -164,5 +164,5 @@ Without an authenticator, a page's `navigator.credentials.create` or `get` waits
 
 - A step on a page is one with `on`, or a `browser.open` with `as` whose page loaded; an `open` that is ERROR has no page. After the step's result is known, Proctor asks the driver for the page's 1280 by 800 viewport as the step left it, and writes it to `<folder>/<run id>-<scenario>[-<case>][-<phase>]-<step>.png` (the phase when it isn't `steps`, `fixtures` for a fixture; `-2`, `-3` and on when the name is taken), with mode 0600.
 - The step's `evidence.screenshot` in the report holds the file's path, and the terminal prints it on a `screenshot:` line under the step. When no screenshot could be taken, such as when the driver had stopped, `evidence.screenshot_error` says why; either way the step's result stays as it was.
-- The folder must be outside the repository, a real folder of your own that no other user can read or write; it is created with mode 0700 when its parent exists. It works in every local run: with `--binding`, and with an environment, `--instances` or `--instance`. An authoritative run and its rehearsal refuse it (MODE-08).
+- The folder must be outside the repository, a real folder of your own that no other user can read or write; it is created with mode 0700 when its parent exists. It works in every local run, with `--instances` or `--reuse-instance` too. An authoritative run and its rehearsal refuse it (MODE-08).
 - A screenshot isn't redacted: it shows whatever the page showed, including values the run typed, such as a `${secret...}` in a `fill`, and the application's data ([What Proctor doesn't guarantee](../../security-model.md#what-it-doesnt-guarantee)). Keep the folder to yourself and delete it when you are done.

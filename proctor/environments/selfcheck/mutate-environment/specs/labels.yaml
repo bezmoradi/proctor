@@ -1,5 +1,3 @@
-version: 2
-suite: labels
 scenarios:
   - id: E-001
     name: the labels up built hold alpha

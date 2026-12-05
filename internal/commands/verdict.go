@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -15,13 +16,14 @@ import (
 )
 
 type verdictOptions struct {
-	report, mode, commit string
-	runID, runAttempt    string
-	version, needs       string
-	proofs               []string
-	protected            int
-	github               bool
-	set                  func(name string) bool
+	mode, commit      string
+	runID, runAttempt string
+	version, needs    string
+	proofs            []string
+	allowUnproven     []string
+	protected         int
+	github            bool
+	set               func(name string) bool
 }
 
 var attemptPattern = regexp.MustCompile(`^[1-9][0-9]{0,8}$`)
@@ -31,28 +33,27 @@ var runIDPattern = regexp.MustCompile(`^[1-9][0-9]{0,19}$`)
 func newReportVerdictCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o verdictOptions
 	cmd := &cobra.Command{
-		Use:   "verdict",
+		Use:   "verdict REPORT",
 		Short: "Accept or reject a saved JSON report as a pipeline's final gate: a passing, complete run of the expected mode, commit, run, attempt and version",
 		Long: `Accepts the report only when it is one JSON object, read from a regular file, that says the run
 passed: the expected mode, result passed with exit code 0, not aborted, not a selection of the
-scenarios, at least one scenario and every one PASS, no violation or error, and in authoritative
-mode a verified workflow identity for the tested commit, run and attempt the report names, and no
-earlier attempt of the same run with a scenario FAIL on the same commit and inputs. The flags add
-what the report must match. It prints every condition the report doesn't meet, as
+scenarios, at least one scenario and every one PASS, no violation or error, every proof a driver
+reports proven unless --allow-unproven names it, and in authoritative mode a verified workflow
+identity for the tested commit, run and attempt the report names, and no changed protected file
+that no CODEOWNERS rule at the base gives an owner. The flags add what the report must match. It prints every condition the report doesn't meet, as
 ::error:: lines when GITHUB_ACTIONS is true.
 
 Exit codes: 0 accepted, 1 rejected, 3 a report that can't be read as one or a bad flag.
 See docs/guides/ci-github.md.`,
-		Example: `  proctor report verdict --report "$RUNNER_TEMP/report/report-$GITHUB_RUN_ATTEMPT.json" --github --needs "$NEEDS" --proctor-version "$PROCTOR_VERSION"
-  proctor report verdict --mode local --report report.json --commit "$(git rev-parse HEAD)"`,
-		Args: cobra.NoArgs,
+		Example: `  proctor report verdict "$RUNNER_TEMP/report/report-$GITHUB_RUN_ATTEMPT.json" --github --needs "$NEEDS" --proctor-version "$PROCTOR_VERSION"
+  proctor report verdict report.json --mode local --commit "$(git rev-parse HEAD)"`,
+		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.set = cmd.Flags().Changed
-			return exitWith(reportVerdict(o, stdout, stderr))
+			return exitWith(reportVerdict(o, args, stdout, stderr))
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&o.report, "report", "", "the JSON report proctor run wrote (required)")
 	f.StringVar(&o.mode, "mode", authoritativeMode, "the mode the report must have: authoritative or local")
 	f.StringVar(&o.commit, "commit", "", "the commit the report must have tested: provenance.tested_commit, or a local report's provenance.commit with a clean working tree")
 	f.StringVar(&o.runID, "run-id", "", "authoritative: the CI run the report must come from (provenance.ci_run_id)")
@@ -60,7 +61,8 @@ See docs/guides/ci-github.md.`,
 	f.StringVar(&o.version, "proctor-version", "", "the Proctor version that must have written the report (provenance.proctor_version); a leading v is ignored")
 	f.IntVar(&o.protected, "protected-changes", 0, "authoritative: the number of protected changes the report must count (summary.protected_changes), as a trusted job's proctor diff found them")
 	f.StringVar(&o.needs, "needs", "", "GitHub Actions' needs context as JSON (${{ toJSON(needs) }}): every job in it must have succeeded")
-	f.StringArrayVar(&o.proofs, "proof", nil, "a driver proof the report must hold, proven, such as sandbox; repeat for more")
+	f.StringArrayVar(&o.proofs, "proof", nil, "a driver proof the report must hold at all, such as sandbox, or one driver's, as db/read_only; every proof a driver reports must be proven anyway; repeat for more")
+	f.StringArrayVar(&o.allowUnproven, "allow-unproven", nil, "a proof that may be unproven, such as read_only, or one driver's, as containers/read_only, for a setup where nothing can prove it; a failed proof is never allowed; repeat for more")
 	f.BoolVar(&o.github, "github", false, "take --commit from GITHUB_SHA and, in authoritative mode, --run-id and --run-attempt from GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT")
 	return cmd
 }
@@ -73,14 +75,15 @@ func (v *verdictCheck) fail(format string, args ...any) {
 	v.unmet = append(v.unmet, fmt.Sprintf(format, args...))
 }
 
-func reportVerdict(o verdictOptions, stdout, stderr io.Writer) int {
+func reportVerdict(o verdictOptions, args []string, stdout, stderr io.Writer) int {
 	refuse := func(format string, args ...any) int {
 		fmt.Fprintf(stderr, "proctor report verdict: %s\n", safe(fmt.Sprintf(format, args...)))
 		return exitInvalid
 	}
-	if o.report == "" {
-		return refuse("--report is required")
+	if len(args) != 1 {
+		return refuse("give one JSON report, the one proctor run wrote with --report: proctor report verdict REPORT")
 	}
+	report := args[0]
 	if o.mode != authoritativeMode && o.mode != "local" {
 		return refuse("--mode %q: give authoritative or local", o.mode)
 	}
@@ -122,9 +125,23 @@ func reportVerdict(o verdictOptions, stdout, stderr io.Writer) int {
 	if o.set("proctor-version") && strings.TrimPrefix(o.version, "v") == "" {
 		return refuse("--proctor-version needs a version")
 	}
-	for _, p := range o.proofs {
-		if !proofName.MatchString(p) {
-			return refuse("--proof %q isn't a proof name, such as sandbox", p)
+	for _, flag := range []struct {
+		name string
+		refs []string
+	}{{"proof", o.proofs}, {"allow-unproven", o.allowUnproven}} {
+		for _, p := range flag.refs {
+			if !proofName.MatchString(p) {
+				return refuse("--%s %q isn't a proof name, or a driver's name, / and a proof name: lower-case letters, digits and _, starting with a letter, such as sandbox, read_only or db/read_only", flag.name, p)
+			}
+		}
+	}
+	for _, r := range o.proofs {
+		for _, a := range o.allowUnproven {
+			rd, rn := proofRef(r)
+			ad, an := proofRef(a)
+			if rn == an && (rd == "" || ad == "" || rd == ad) {
+				return refuse("--proof %s and --allow-unproven %s name the same proof: require it or allow it unproven, not both", r, a)
+			}
 		}
 	}
 	if o.set("protected-changes") && o.protected < 0 {
@@ -154,7 +171,7 @@ func reportVerdict(o verdictOptions, stdout, stderr io.Writer) int {
 		}
 	}
 
-	doc, code := readVerdictReport(o.report, v)
+	doc, code := readVerdictReport(report, v)
 	if doc != nil {
 		checkVerdict(o, doc, v)
 	}
@@ -170,7 +187,7 @@ func reportVerdict(o verdictOptions, stdout, stderr io.Writer) int {
 	if code == exitInvalid {
 		what = "REJECTED: the report can't be read as one Proctor report"
 	}
-	fmt.Fprintf(stdout, "%s (%s, REP-13): %s\n", what, safe(o.report), countOf(len(v.unmet), "unmet condition"))
+	fmt.Fprintf(stdout, "%s (%s, REP-13): %s\n", what, safe(report), countOf(len(v.unmet), "unmet condition"))
 	for _, msg := range v.unmet {
 		if annotate {
 			fmt.Fprintf(stdout, "::error title=Proctor verdict::%s\n", workflowEscape(safe(msg)))
@@ -277,7 +294,7 @@ func checkVerdict(o verdictOptions, doc map[string]any, v *verdictCheck) {
 			v.fail("%s didn't pass: %s; fix what failed, as docs/guides/failures.md describes, and run again", countOf(len(notPass), "scenario"), strings.Join(firstN(notPass, 10), ", "))
 		}
 	}
-	checkProofs(o.proofs, doc, v)
+	checkProofs(o.proofs, o.allowUnproven, doc, v)
 	summary := obj(doc, "summary")
 	if n, ok := summary["scenarios"].(float64); ok && scenarios != nil && int(n) != len(scenarios) {
 		v.fail("the summary counts %v scenarios, but the report lists %d; give the verdict the JSON report the run wrote with --report", n, len(scenarios))
@@ -313,33 +330,68 @@ func checkVerdict(o verdictOptions, doc map[string]any, v *verdictCheck) {
 	}
 }
 
-var proofName = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,63}$`)
+var proofName = regexp.MustCompile(`^([a-z][a-z0-9_]{0,63}/)?[a-z][a-z0-9_]{0,63}$`)
 
-func checkProofs(names []string, doc map[string]any, v *verdictCheck) {
+func proofsAre(n int) string {
+	if n == 1 {
+		return "1 proof is"
+	}
+	return strconv.Itoa(n) + " proofs are"
+}
+
+func proofRef(ref string) (string, string) {
+	if driver, name, ok := strings.Cut(ref, "/"); ok {
+		return driver, name
+	}
+	return "", ref
+}
+
+func proofMatches(ref, driver, name string) bool {
+	d, n := proofRef(ref)
+	return n == name && (d == "" || d == driver)
+}
+
+func checkProofs(required, allowed []string, doc map[string]any, v *verdictCheck) {
 	drivers, _ := doc["drivers"].([]any)
-	for _, name := range names {
-		seen := 0
-		var bad []string
-		for _, d := range drivers {
-			dm, _ := d.(map[string]any)
-			proofs, _ := dm["proofs"].([]any)
-			for _, p := range proofs {
-				pm, _ := p.(map[string]any)
-				if n, _ := str(pm, "name"); n != name {
-					continue
-				}
-				seen++
-				if st, _ := str(pm, "status"); st != "proven" {
-					dn, _ := str(dm, "name")
-					bad = append(bad, fmt.Sprintf("%s: %s", dn, st))
+	var bad, unproven []string
+	seen := map[string]int{}
+	for _, d := range drivers {
+		dm, _ := d.(map[string]any)
+		dn, _ := str(dm, "name")
+		proofs, _ := dm["proofs"].([]any)
+		for _, p := range proofs {
+			pm, _ := p.(map[string]any)
+			name, _ := str(pm, "name")
+			st, _ := str(pm, "status")
+			for _, r := range required {
+				if proofMatches(r, dn, name) {
+					seen[r]++
 				}
 			}
+			switch {
+			case st == "proven":
+			case st == "unproven" && slices.ContainsFunc(allowed, func(a string) bool { return proofMatches(a, dn, name) }):
+			case st == "unproven":
+				unproven = append(unproven, dn+"/"+name)
+			default:
+				bad = append(bad, fmt.Sprintf("%s/%s: %s", dn, name, st))
+			}
 		}
-		switch {
-		case seen == 0:
-			v.fail("no driver reports the proof %s, so nothing shows it held; run with the setup that gives it, such as proctor-sandbox from the same release for sandbox", name)
-		case len(bad) > 0:
-			v.fail("the proof %s isn't proven (%s); run with the setup that gives it, such as proctor-sandbox from the same release for sandbox", name, strings.Join(bad, ", "))
+	}
+	if len(unproven) > 0 {
+		v.fail("%s unproven (%s), and every proof a driver reports must be proven; run with the setup that proves it, such as proctor-sandbox from the same release for sandbox or a read-only role for read_only, or, where nothing can prove it, such as the docker driver's read_only, allow it by name with --allow-unproven, as --allow-unproven %s", proofsAre(len(unproven)), strings.Join(firstN(unproven, 10), ", "), unproven[0])
+	}
+	if len(bad) > 0 {
+		v.fail("%s didn't hold (%s); a failed proof is never allowed: fix what it reports and run again", countOf(len(bad), "proof"), strings.Join(firstN(bad, 10), ", "))
+	}
+	for _, r := range required {
+		if seen[r] > 0 {
+			continue
+		}
+		if d, n := proofRef(r); d != "" {
+			v.fail("--proof %s: the driver %s reports no proof %s, so nothing shows it held; check the driver's name in proctor.yaml, and run with the setup that gives the proof", r, d, n)
+		} else {
+			v.fail("--proof %s: no driver reports the proof %s, so nothing shows it held; run with the setup that gives it", r, n)
 		}
 	}
 }
@@ -367,7 +419,7 @@ func checkAuthoritativeVerdict(o verdictOptions, doc, prov map[string]any, v *ve
 	if o.runID != "" && (runID != o.runID || attempt != o.runAttempt) {
 		v.fail("the report comes from run %q attempt %q, not run %s attempt %s; give the verdict the report of this run and attempt", runID, attempt, o.runID, o.runAttempt)
 	}
-	checkEarlierAttempts(doc, attempt, v)
+	checkOwnerless(doc, v)
 	if o.set("protected-changes") {
 		n, ok := obj(doc, "summary")["protected_changes"].(float64)
 		if !ok || n != float64(o.protected) {
@@ -376,36 +428,22 @@ func checkAuthoritativeVerdict(o verdictOptions, doc, prov map[string]any, v *ve
 	}
 }
 
-func checkEarlierAttempts(doc map[string]any, attempt string, v *verdictCheck) {
-	ea := obj(doc, "earlier_attempts")
-	status, _ := str(ea, "status")
-	if (ea == nil || status == earlierNotChecked) && attempt != "" && attempt != "1" {
-		v.fail("this is attempt %s of the workflow run, and the report didn't check the earlier attempts (earlier_attempts %s; REP-10), so a re-run could hide a failure: download the earlier attempts' reports and give their folder to run --earlier-reports", attempt, map[bool]string{true: "missing", false: "not_checked"}[ea == nil])
+func checkOwnerless(doc map[string]any, v *verdictCheck) {
+	list, ok := obj(doc, "trust")["unowned_protected_changes"].([]any)
+	if !ok {
+		v.fail("the report doesn't list the changed protected files that no CODEOWNERS rule gives an owner (trust.unowned_protected_changes), so nothing shows a code owner had to review the change (INT-25); run with a Proctor that writes it")
 		return
 	}
-	if status != earlierFailed {
+	if len(list) == 0 {
 		return
 	}
-	attempts, _ := ea["attempts"].([]any)
-	var parts []string
-	for _, a := range attempts {
-		am, _ := a.(map[string]any)
-		if st, _ := str(am, "status"); st != earlierFailed {
-			continue
+	var paths []string
+	for _, p := range list {
+		if s, ok := p.(string); ok {
+			paths = append(paths, s)
 		}
-		var ids []string
-		failed, _ := am["failed"].([]any)
-		for _, f := range failed {
-			if id, ok := f.(string); ok {
-				ids = append(ids, id)
-			}
-		}
-		parts = append(parts, fmt.Sprintf("attempt %v failed %s", am["attempt"], strings.Join(firstN(ids, 10), ", ")))
 	}
-	if len(parts) == 0 {
-		parts = []string{"earlier_attempts.status is failed"}
-	}
-	v.fail("an earlier attempt of this workflow run had a scenario FAIL on the same tested commit and inputs (%s; REP-10), and a passing re-run doesn't replace a real failure: fix what failed, in the application, or in proctor/ if the agreed specification is what's wrong, where proctor diff shows it, and push; the new commit's run starts with no earlier attempts", strings.Join(parts, "; "))
+	v.fail("the change modifies, adds or removes %s that no rule in the base commit's CODEOWNERS gives an owner (trust.unowned_protected_changes: %s; INT-25), so GitHub merges it without a code owner's review; on the base branch first, add a CODEOWNERS rule with an owner that covers each protected file, and run again", countOf(len(list), "protected file"), strings.Join(firstN(paths, 10), ", "))
 }
 
 func firstN(list []string, n int) []string {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -38,6 +39,19 @@ var argsSchema = map[string]any{
 		"args":    textList,
 		"stdin":   text,
 		"env":     map[string]any{"type": "object", "additionalProperties": text},
+	},
+	"required":             []string{"command"},
+	"additionalProperties": false,
+}
+
+var startArgsSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"command":     commandRef,
+		"args":        textList,
+		"stdin":       text,
+		"env":         map[string]any{"type": "object", "additionalProperties": text},
+		"close_stdin": flag,
 	},
 	"required":             []string{"command"},
 	"additionalProperties": false,
@@ -168,8 +182,15 @@ var connectionSchema = map[string]any{
 			"required":             []string{"root", "protected_root"},
 			"additionalProperties": false,
 		},
-		"values":  map[string]any{"type": "object", "additionalProperties": text},
-		"wrapper": textList,
+		"programs": map[string]any{"type": "object", "additionalProperties": text},
+		"values":   map[string]any{"type": "object", "additionalProperties": text},
+		"wrapper":  textList,
+		"container": map[string]any{
+			"type":                 "object",
+			"properties":           map[string]any{"name": text, "socket": text},
+			"required":             []string{"name", "socket"},
+			"additionalProperties": false,
+		},
 	},
 	"required":             []string{"repository"},
 	"additionalProperties": false,
@@ -180,6 +201,7 @@ type driver struct {
 	repo     *repository
 	env      map[string]string
 	wrapper  *wrapper
+	target   *containerTarget
 	procs    processes
 }
 
@@ -198,7 +220,7 @@ func (d *driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 		}, {
 			Name:         opStart,
 			Kind:         protocol.KindAct,
-			ArgsSchema:   argsSchema,
+			ArgsSchema:   startArgsSchema,
 			FactSchema:   startFactSchema,
 			OpensHandle:  true,
 			StartsSource: true,
@@ -244,9 +266,19 @@ func (d *driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 		}
 		return nil
 	}
-	repo, env, wrap, err := parseConnection(p.Connection, p.Secrets, commands)
+	repo, env, wrap, target, err := parseConnection(p.Connection, p.Secrets, commands)
 	if err != nil {
 		return protocol.Lastingf(protocol.CauseInvalidRequest, "%v", err)
+	}
+	if target != nil {
+		d.target = target
+		if msgs := d.checkContainerCommands(repo.programs); len(msgs) > 0 {
+			d.target = nil
+			return protocol.Lastingf(protocol.CauseInvalidRequest, "%s", strings.Join(msgs, "; "))
+		}
+		target.api = newEngine(target.socket)
+		d.repo, d.env = repo, env
+		return nil
 	}
 	var msgs []string
 	if wrap != nil {
@@ -259,7 +291,7 @@ func (d *driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	}
 	for _, name := range sortedKeys(commands) {
 		c := commands[name]
-		if _, err := repo.resolve(c); err != nil {
+		if _, err := repo.resolve(c); err != nil && !errors.Is(err, errInstanceDir) {
 			msgs = append(msgs, fmt.Sprintf("policy: commands.%s: %v", name, err))
 			continue
 		}
@@ -271,7 +303,7 @@ func (d *driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 			}
 		}
 		if c.Kind == protocol.KindObserve {
-			if err := repo.checkArgFiles(c, c.Args); err != nil {
+			if err := repo.checkArgFiles(c, c.Args, c.ExtraArgs == 0); err != nil {
 				msgs = append(msgs, fmt.Sprintf("policy: commands.%s: %v", name, err))
 			}
 		}
@@ -340,10 +372,13 @@ func (d *driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 			observe++
 		}
 	}
+	if d.target != nil {
+		return protocol.ProveResult{Proofs: d.containerProofs(observe)}, nil
+	}
 	proofs := []protocol.Proof{{
 		Name:   "observe_files",
 		Status: protocol.ProofProven,
-		Detail: fmt.Sprintf("each of the %d observe commands runs a program file, and is given argument files and files a step's env values name, that the tested commit can't change: outside %s or under a protected folder, with no symbolic link inside the repository on the path; the driver checks it again before every run (%s). It doesn't prove what the program reads or runs beyond those files, such as a file or program named inside an argument's text (sh -c), or a program a protected script starts", observe, d.repo.root, locationRule),
+		Detail: fmt.Sprintf("each of the %d observe commands runs a program file, and is given argument files and folders, and files and folders a step's env values name, that the tested commit can't change: outside %s or under a protected folder, with no symbolic link inside the repository on the path and no folder that holds the repository; a runner, such as make, npm, go or python -m, finds the project files it reads from its working folder, such as a Makefile, package.json or go.mod, only in protected folders; the driver checks it again before every run (%s). It doesn't prove what the program reads or runs beyond those files, such as a file or program named inside an argument's text (sh -c), a runner started through another program (env make), a module a protected script loads from elsewhere, such as node_modules, or a program a protected script starts", observe, d.repo.root, locationRule),
 	}}
 	if w := d.wrapper; w != nil {
 		proofs = append(proofs, protocol.Proof{
@@ -393,6 +428,9 @@ func (d *driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 	if d.repo == nil {
 		return protocol.ReadyResult{}, protocol.Errorf(protocol.CauseNotConfigured, "the cli driver has no connection")
 	}
+	if d.target != nil {
+		return d.readyContainer(ctx), nil
+	}
 	for _, name := range sortedKeys(d.commands) {
 		c := d.commands[name]
 		if _, err := d.repo.resolve(c); err != nil {
@@ -420,6 +458,9 @@ func main() {
 	}
 	if len(os.Args) == 2 && os.Args[1] == keeperArg {
 		os.Exit(keeperChild())
+	}
+	if len(os.Args) == 4 && os.Args[1] == containerKeeperArg {
+		os.Exit(containerKeeperChild(os.Args[2], os.Args[3]))
 	}
 	d := &driver{}
 	err := protocol.Serve(d)

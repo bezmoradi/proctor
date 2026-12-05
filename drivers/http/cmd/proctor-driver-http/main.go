@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/simprobe"
 )
 
 var Version = "0.0.0-dev"
@@ -347,7 +348,7 @@ func (d *driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 	if d.client == nil {
 		return protocol.ProveResult{Proofs: []protocol.Proof{}}, nil
 	}
-	return protocol.ProveResult{Proofs: []protocol.Proof{probeSim(ctx, d.client, d.base, d.userAgent, d.policy.simTarget)}}, nil
+	return protocol.ProveResult{Proofs: []protocol.Proof{simprobe.Probe(ctx, simprobe.Target{Origin: simprobe.Origin(d.base), Clients: []*http.Client{d.client}, UserAgent: d.userAgent, Allowed: d.policy.simTarget, Field: "base_url"})}}, nil
 }
 
 func (d *driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {

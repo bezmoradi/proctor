@@ -1,8 +1,6 @@
-version: 2
 project: commands-logs
 manifest: manifest.yaml
 requires:
-  proctor: ">=0.0.0"
 app_logs:
   format: logfmt
   approved:

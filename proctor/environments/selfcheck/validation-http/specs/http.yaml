@@ -1,5 +1,3 @@
-version: 2
-suite: http
 scenarios:
   - id: H-001
     name: creates an item, reads it with a refused and an accepted credential, opens a session and checks its trace and log
@@ -43,6 +41,7 @@ scenarios:
         expect: { equal: { $.status: 201, $.body.item: "${item}" } }
       - id: session
         do: http.request
+        identity: anonymous
         on: jar
         with: { method: GET, path: /api/v1/session }
         expect: { equal: { $.status: 200, $.body.item: "${item}" } }
@@ -106,6 +105,7 @@ scenarios:
         expect: { equal: { $.status: 200, $.body.item: none } }
       - id: unknown
         do: http.request
+        identity: anonymous
         on: nojar
         with: { method: GET, path: /api/v1/session }
         expect: { equal: { $.status: 200, $.body.item: none } }

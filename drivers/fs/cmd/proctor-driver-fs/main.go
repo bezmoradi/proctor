@@ -36,7 +36,7 @@ var formats = []string{formatText, formatLines, formatJSON, formatYAML, formatDo
 
 const (
 	typeFile    = "file"
-	typeDir     = "dir"
+	typeFolder  = "folder"
 	typeSymlink = "symlink"
 	typeOther   = "other"
 )
@@ -47,7 +47,7 @@ var (
 	count    = map[string]any{"type": "integer", "minimum": 0}
 	textList = map[string]any{"type": "array", "items": text}
 	rootName = map[string]any{"type": "string", "pattern": `^[a-z][a-z0-9_-]{0,63}$`}
-	types    = map[string]any{"type": "string", "enum": []string{typeFile, typeDir, typeSymlink, typeOther}}
+	types    = map[string]any{"type": "string", "enum": []string{typeFile, typeFolder, typeSymlink, typeOther}}
 )
 
 var treeArgsSchema = map[string]any{
@@ -149,6 +149,12 @@ var connectionSchema = map[string]any{
 	"type": []string{"object", "null"},
 	"properties": map[string]any{
 		"roots": map[string]any{"type": "object", "additionalProperties": text},
+		"container": map[string]any{
+			"type":                 "object",
+			"properties":           map[string]any{"name": text, "socket": text},
+			"required":             []string{"name", "socket"},
+			"additionalProperties": false,
+		},
 		"repository": map[string]any{
 			"type":                 "object",
 			"properties":           map[string]any{"root": text},
@@ -161,8 +167,9 @@ var connectionSchema = map[string]any{
 }
 
 type driver struct {
-	roots map[string]*root
-	repo  *location
+	roots  map[string]*root
+	repo   *location
+	target *containerTarget
 }
 
 func (d *driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.HelloResult, error) {
@@ -200,11 +207,14 @@ func (d *driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	if p.Connection == nil {
 		return nil
 	}
-	repo, err := parseConnection(p.Connection, roots)
+	repo, target, err := parseConnection(p.Connection, roots)
 	if err != nil {
 		return protocol.Lastingf(protocol.CauseInvalidRequest, "%v", err)
 	}
-	d.repo = repo
+	if target != nil {
+		target.api = newEngine(target.socket)
+	}
+	d.repo, d.target = repo, target
 	return nil
 }
 
@@ -225,6 +235,13 @@ func (d *driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 	for _, name := range sortedKeys(d.roots) {
 		where = append(where, fmt.Sprintf("%s (%s)", name, d.roots[name].real))
 	}
+	if t := d.target; t != nil {
+		return protocol.ProveResult{Proofs: []protocol.Proof{{
+			Name:   "rooted_reads",
+			Status: protocol.ProofProven,
+			Detail: fmt.Sprintf("the driver only reads, through Docker's archive API at %s, and only inside %s, by its ID, and its roots %s there, each a folder reached without a link when the driver became ready, in no folder the container mounts from the repository: every read checks, one name at a time from the container's /, that each folder on the way is a folder and not a symbolic link, reports a symbolic link it is asked for as a link without following it, and reads the content only of a regular file. Docker reads as the container's root and resolves the path again when it reads, so a folder swapped for a link between the check and the read is followed, but only within the container; a hard link can share content only with a file the container holds, and Docker's archive doesn't count links (%s)", t.socket, t.describe(), strings.Join(where, ", "), readRule),
+		}}}, nil
+	}
 	return protocol.ProveResult{Proofs: []protocol.Proof{{
 		Name:   "rooted_reads",
 		Status: protocol.ProofProven,
@@ -235,6 +252,9 @@ func (d *driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 func (d *driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 	if d.repo == nil {
 		return protocol.ReadyResult{}, protocol.Errorf(protocol.CauseNotConfigured, "the fs driver has no connection")
+	}
+	if d.target != nil {
+		return d.readyContainer(ctx), nil
 	}
 	var shown []string
 	for _, name := range sortedKeys(d.roots) {

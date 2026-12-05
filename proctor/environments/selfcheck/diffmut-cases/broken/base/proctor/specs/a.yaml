@@ -1,10 +1,9 @@
-version: 2
-suite: a
 scenarios:
   - id: B-001
     name: stays
     steps:
       - id: check
         do: web.request
+        identity: anonymous
         with: { method: GET, path: /a }
         expect: { equal: { $.status: 200 } }

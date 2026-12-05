@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"proctor/internal/gitrepo"
@@ -58,10 +59,6 @@ func environmentSeeds(c *model.Config, root string) []envSeed {
 		add("environment.down", e.Down)
 		add("environment.prepare", e.Prepare)
 	}
-	if m := c.Mutation; m != nil {
-		add("mutation.up", m.Up)
-		add("mutation.down", m.Down)
-	}
 	return out
 }
 
@@ -77,9 +74,10 @@ func checkSeed(rel string) bool {
 	return true
 }
 
-func environmentFilesChanged(repo Source, configPath string, extra []string, b, h tamperSide, bb, hb map[string]bindingDoc, routeFiles map[string]bool) ([]Weakening, error) {
+func environmentFilesChanged(repo Source, configPath string, extra []string, b, h tamperSide, bb, hb map[string]bindingDoc, routeFiles map[string]bool) ([]Weakening, []Information, error) {
 	root := path.Dir(configPath)
 	reason := map[string]string{}
+	namedBy, linked := map[string][]string{}, map[string][]string{}
 	var queue []string
 	visit := func(p, why string) {
 		if _, done := reason[p]; done {
@@ -94,7 +92,7 @@ func environmentFilesChanged(repo Source, configPath string, extra []string, b, 
 		}
 	}
 	if len(queue) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	skip := analysedElsewhere(configPath, b, h, bb, hb, routeFiles)
 	all := union(b.tree, h.tree)
@@ -105,6 +103,7 @@ func environmentFilesChanged(repo Source, configPath string, extra []string, b, 
 			}
 		}
 	}
+	seeded := len(queue)
 	files, dirs := map[string]bool{}, map[string][]string{}
 	for _, p := range all {
 		files[p] = true
@@ -127,7 +126,7 @@ func environmentFilesChanged(repo Source, configPath string, extra []string, b, 
 			}
 			data, err := repo.Blob(e.OID)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			if len(data) > maxNamingFile {
 				continue
@@ -142,28 +141,68 @@ func environmentFilesChanged(repo Source, configPath string, extra []string, b, 
 					case cand == p:
 					case files[cand]:
 						visit(cand, "a file "+p+" names")
+						if !containsString(namedBy[cand], p) {
+							namedBy[cand] = append(namedBy[cand], p)
+							linked[cand] = append(linked[cand], p)
+						}
 					case len(dirs[cand]) > 0 && !tooWide(cand):
 						for _, f := range dirs[cand] {
 							visit(f, "a file in "+cand+"/, which "+p+" names")
+							linked[f] = append(linked[f], p)
 						}
 					}
 				}
 			}
 		}
 	}
+	protected := func(p string) bool { return integrity.Protected(p, root, extra) }
 	var out []Weakening
 	for _, p := range sortedKeys(reason) {
-		if skip[p] || !integrity.Protected(p, root, extra) || !changedEntry(b.tree, h.tree, p) {
+		if skip[p] || !protected(p) || !changedEntry(b.tree, h.tree, p) {
 			continue
 		}
 		what, err := fileChangeText(repo, b.tree, h.tree, p)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		out = append(out, Weakening{File: p, Kind: "environment_script_changed",
 			Detail: fmt.Sprintf("%s: %s; the environment the scenarios run against may now differ, such as a stand-in answering where the application did; read the file diff", reason[p], what)})
 	}
-	return out, nil
+	trusted := map[string]bool{}
+	for _, p := range queue[:seeded] {
+		trusted[p] = protected(p)
+	}
+	for grew := true; grew; {
+		grew = false
+		for _, p := range queue {
+			if !trusted[p] && protected(p) && slices.ContainsFunc(linked[p], func(by string) bool { return trusted[by] }) {
+				trusted[p], grew = true, true
+			}
+		}
+	}
+	var info []Information
+	for _, p := range sortedKeys(namedBy) {
+		namers := slices.DeleteFunc(slices.Clone(namedBy[p]), func(by string) bool { return !trusted[by] })
+		if len(namers) == 0 || protected(p) || skip[p] || !changedEntry(b.tree, h.tree, p) {
+			continue
+		}
+		what, err := fileChangeText(repo, b.tree, h.tree, p)
+		if err != nil {
+			return nil, nil, err
+		}
+		info = append(info, Information{Kind: UnprotectedEnvironmentFile, File: p,
+			Detail: fmt.Sprintf("%s it, so the environment may read it: %s; it is outside the protected paths, so a change to it needs no approval: if it sets up the test rather than the application, such as a setting the test environment starts the application with, add it to protected_paths in %s", namesText(namers), what, configPath)})
+	}
+	return out, info, nil
+}
+
+const UnprotectedEnvironmentFile = "unprotected_environment_file"
+
+func namesText(namers []string) string {
+	if len(namers) == 1 {
+		return namers[0] + " names"
+	}
+	return someOf(namers, 3) + " name"
 }
 
 func analysedElsewhere(configPath string, b, h tamperSide, bb, hb map[string]bindingDoc, routeFiles map[string]bool) map[string]bool {

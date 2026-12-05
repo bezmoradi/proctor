@@ -1,4 +1,3 @@
-version: 2
 project: selfcheck-invalid
 manifest: manifest.yaml
 drivers:

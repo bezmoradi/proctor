@@ -1,5 +1,4 @@
 version: 2
-suite: self
 scenarios:
   - id: SELF-001
     name: proctor version prints its version
@@ -32,15 +31,16 @@ scenarios:
           contains: { $.stdout_text: "RESULT: PASSED" }
 
   - id: SELF-004
-    name: proctor run without --binding says which file it needs
+    name: a local proctor run refuses --binding and points at the environment scripts, whose up writes the binding
     steps:
       - id: run
         do: cli.run
-        with: { command: run-without-binding }
+        with: { command: run-local-binding }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
           contains:
-            $.stderr_text: "--binding is required in local mode: the file that says where the application runs"
+            $.stderr_text: "proctor run: --binding is only for --authoritative: a local run starts the application with proctor.yaml's environment scripts and reads the binding their up script writes, so give proctor.yaml environment: { up, down } and run proctor run"
+          matches: { $.stderr_text: "(?s).*\\(ENV-08\\)\n" }
 
   - id: SELF-005
     name: proctor init below the repository's root refuses and writes nothing
@@ -93,10 +93,10 @@ scenarios:
         expect:
           equal: { $.exit_code: 0, $.stdout_truncated: false }
           matches:
-            $.stdout_text: "(?ms).*^approvals\\.not_compared$.*^cleanup\\.eventually$.*^cleanup\\.unless_passed$.*^diff\\.added_steps$.*^drivers\\.restart$.*^http\\.body_fill_fast$.*^http\\.cookies$.*^http\\.set_cookies$.*^http\\.virtual_hosts$.*^int05\\.validate_unlisted$.*^invariants$.*^mode03\\.identity_required$.*^mutants\\.validate_edits$.*^mutate\\.env_file$.*^mutate\\.scenarios_selection$.*^progress\\.revised_results$.*^rep11\\.images$.*^report\\.show$.*^requires$.*^run\\.only$.*^run\\.rerun_failed$.*^save\\.capture$.*^save\\.secret$.*"
+            $.stdout_text: "(?ms).*^approvals\\.not_compared$.*^cleanup\\.eventually$.*^cleanup\\.unless_passed$.*^diff\\.added_steps$.*^drivers\\.restart$.*^http\\.body_fill_fast$.*^http\\.cookies$.*^http\\.set_cookies$.*^http\\.virtual_hosts$.*^int05\\.validate_unlisted$.*^invariants$.*^mode03\\.identity_required$.*^mutants\\.validate_edits$.*^mutate\\.env_file$.*^mutate\\.selection$.*^progress\\.revised_results$.*^rep11\\.images$.*^report\\.show$.*^requires$.*^run\\.only$.*^run\\.rerun_failed$.*^save\\.capture$.*^save\\.secret$.*"
 
   - id: SELF-008
-    name: validate and integrity refuse a specification file the manifest doesn't list
+    name: validate refuses a specification file the manifest doesn't list
     steps:
       - id: validate
         do: cli.run
@@ -104,12 +104,6 @@ scenarios:
         expect:
           equal: { $.exit_code: 4 }
           contains: { $.stdout_text: "INT-05  proctor/environments/selfcheck/unlisted/specs/extra.yaml: looks like a specification, but the manifest doesn't list it" }
-      - id: integrity
-        do: cli.run
-        with: { command: integrity-unlisted }
-        expect:
-          equal: { $.exit_code: 4 }
-          contains: { $.stdout_text: "INT-05  proctor/environments/selfcheck/unlisted/specs/extra.yaml" }
 
   - id: SELF-009
     name: a required feature this build doesn't have stops validation
@@ -123,7 +117,7 @@ scenarios:
           matches: { $.stdout_text: "(?s).*Specifications:  0   Scenarios: 0 .*\nINVALID   INT-22  proctor/environments/selfcheck/requires-missing/proctor\\.yaml: this Proctor \\([^\n]*\n\nRESULT: INVALID .*" }
 
   - id: SELF-010
-    name: "a used feature that requires.features leaves out is refused: a key, a cli command's env and matches on a number fact, and the whole list is printed once to paste, which integrity and an authoritative run refused before its drivers start give without the fact's use, the authoritative run as requires_features beside its errors"
+    name: "a used feature that requires.features leaves out is refused: a key, a cli command's env and matches on a number fact, and the whole list is printed once to paste, also by validate --commit, which an authoritative run refused before its drivers start gives without the fact's use, as requires_features beside its errors"
     steps:
       - id: validate
         do: cli.run
@@ -140,13 +134,14 @@ scenarios:
           equal:
             $.exit_code: 3
             $.stdout_json.report.requires_features: [cleanup, cli, cli.env_binding, matchers.matches, matchers.matches_numbers]
-      - id: integrity-json
+      - id: validate-commit-json
         do: cli.run
-        with: { command: commands-integrity, args: [-c, proctor/environments/selfcheck/requires-unlisted/proctor.yaml, --json] }
+        with: { command: commands-validate-commit, args: [-c, proctor/environments/selfcheck/requires-unlisted/proctor.yaml, --json] }
         expect:
           equal:
             $.exit_code: 3
-            $.stdout_json.report.requires_features: [cleanup, cli, cli.env_binding, matchers.matches]
+            $.stdout_json.report.requires_features: [cleanup, cli, cli.env_binding, matchers.matches, matchers.matches_numbers]
+          matches: { $.stdout_json.report.commit: "^[0-9a-f]{40}$" }
       - id: authoritative-json
         do: cli.run
         with:
@@ -213,19 +208,19 @@ scenarios:
             $.stdout_json.scenarios[0].result: PASS
             $.stdout_json.scenarios[1].result: FAIL
             $.stdout_json.scenarios[2].result: PASS
-            $.stdout_json.scenarios[2].steps[4].id: clear-fallback
-            $.stdout_json.scenarios[2].steps[4].result: NOT_RUN
-            $.stdout_json.scenarios[2].steps[4].reason: cleanup_not_needed
+            $.stdout_json.scenarios[2].steps[5].id: clear-fallback
+            $.stdout_json.scenarios[2].steps[5].result: NOT_RUN
+            $.stdout_json.scenarios[2].steps[5].reason: cleanup_not_needed
             $.stdout_json.scenarios[2].cleanup: NOT_NEEDED
             $.stdout_json.scenarios[3].result: FAIL
             $.stdout_json.scenarios[3].cleanup: PASS
             $.stdout_json.scenarios[3].first_failure: broken
-            $.stdout_json.scenarios[3].steps[3].reason: earlier_step_failed
-            $.stdout_json.scenarios[3].steps[4].id: cleared
-            $.stdout_json.scenarios[3].steps[4].result: FAIL
-            $.stdout_json.scenarios[3].steps[4].after_skipped_act: true
-            $.stdout_json.scenarios[3].steps[5].id: clear-fallback
-            $.stdout_json.scenarios[3].steps[5].result: PASS
+            $.stdout_json.scenarios[3].steps[4].reason: earlier_step_failed
+            $.stdout_json.scenarios[3].steps[5].id: cleared
+            $.stdout_json.scenarios[3].steps[5].result: FAIL
+            $.stdout_json.scenarios[3].steps[5].after_skipped_act: true
+            $.stdout_json.scenarios[3].steps[6].id: clear-fallback
+            $.stdout_json.scenarios[3].steps[6].result: PASS
             $.stdout_json.scenarios[4].result: ERROR
             $.stdout_json.scenarios[4].reason: left_state_behind
             $.stdout_json.scenarios[4].left_state_behind[0].id: clean
@@ -253,7 +248,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --only, R-001, --json]
+          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --only, R-001, --json]
         expect:
           equal:
             $.exit_code: 0
@@ -279,16 +274,6 @@ scenarios:
             $.stdout_json.selection.total: 6
             $.stdout_json.scenarios[0].id: R-002
           length: { $.stdout_json.scenarios: 1 }
-
-  - id: SELF-015
-    name: report failed lists what didn't pass in a saved report
-    steps:
-      - id: failed
-        do: cli.run
-        with: { command: report-failed }
-        expect:
-          equal: { $.exit_code: 0 }
-          matches: { $.stdout_text: "FAIL     R-002  proctor/environments/selfcheck/run/specs/run\\.yaml\n\n1 of 2 didn't pass; the run's result was failed\\. .*\n" }
 
   - id: SELF-016
     name: report show prints one scenario's steps with expected and actual values
@@ -368,14 +353,15 @@ scenarios:
           contains: { $.stderr_text: "floor: 3.0, the weight of the heaviest file, a, which one instance runs whole; this run's busiest instance, 1, is at the floor; by the weights alone (step counts, not durations), 3 instance(s) bring the busiest down to the floor, and more can't finish sooner" }
 
   - id: SELF-020
-    name: Proctor's own suite declares no environment, so --instances is refused
+    name: a local run of a configuration without environment is refused, --instances or not, since only the environment scripts say where the application runs
     steps:
       - id: run
         do: cli.run
-        with: { command: run-instances-here }
+        with: { command: run-no-environment }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "--instances needs environment: { up, down } in proctor/proctor.yaml" }
+          contains: { $.stderr_text: "proctor run: proctor/environments/selfcheck/drivers-accepted/proctor.yaml has no environment: a local run starts the application with environment: { up, down }" }
+          matches: { $.stderr_text: "(?s).*\\(ENV-08\\)\n" }
 
   - id: SELF-021
     name: a cleanup act is sent again while it answers busy, and a cleanup step accepts one of several outcomes
@@ -578,7 +564,7 @@ scenarios:
           length: { "$.stdout_json.baseline.left_running": 1, "$.stdout_json.mutants[0].left_running": 1 }
 
   - id: SELF-026
-    name: run --binding with --env-file looks up the binding's variables in the file first, and refuses a malformed file
+    name: a run looks up the binding's variables in the PROCTOR_ENV_FILE up writes before its own environment, and refuses a malformed file
     steps:
       - id: with-file
         do: cli.run
@@ -590,10 +576,10 @@ scenarios:
         with: { command: run-envfile-missing }
         expect:
           equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "environment variable SELFCHECK_GREETING is not set" }
+          contains: { $.stdout_text: "ERROR            instance 1: binding: drivers.cli.GREETING_env: environment variable SELFCHECK_GREETING is not set" }
       - id: set-twice
         do: cli.run
         with: { command: run-envfile-twice }
         expect:
-          equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "twice.env: line 2: SELFCHECK_GREETING is set twice" }
+          equal: { $.exit_code: 2 }
+          contains: { $.stdout_text: "ERROR            instance 1: PROCTOR_ENV_FILE, as the up script left it: line 2: SELFCHECK_GREETING is set twice" }

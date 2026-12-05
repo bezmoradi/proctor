@@ -8,7 +8,7 @@ The script:
 
 - runs on linux and darwin, amd64 and arm64, and stops with one line on anything else, or when `curl`, `tar`, `git`, or `sha256sum` or `shasum` is missing; it needs no Go;
 - downloads the release's archive for your platform, checks it against the SHA-256 written into the script and against the archive's own `SHA256SUMS`, and checks that its `proctor version` prints the release's version;
-- installs `proctor`, its drivers, the simulators, [`proctor-sandbox`](../reference/drivers/programs.md#proctor-sandbox) and [`proctor-spy`](environments.md#watching-a-subprocess) together into one folder, `~/.local/bin` by default, without sudo, since `proctor` refuses a driver whose checksum it doesn't hold (INT-17);
+- installs `proctor`, its drivers, the simulators, [`proctor-sandbox`](../reference/drivers/programs.md#proctor-sandbox) and [`proctor-spy`](../reference/drivers/fakes.md#programs-the-application-starts) together into one folder, `~/.local/bin` by default, without sudo, since `proctor` refuses a driver whose checksum it doesn't hold (INT-17);
 - changes nothing in the folder when a download or check fails.
 
 `latest` is the newest published release that isn't a prerelease; `releases/download/v<version>/install.sh` installs that version.
@@ -23,7 +23,9 @@ curl -fsSL https://github.com/bezmoradi/proctor/releases/latest/download/install
 
 ## Update
 
-Run the same command again: it replaces `proctor`, its drivers, the simulators, `proctor-sandbox` and `proctor-spy`, and leaves other files in the folder alone. `validate`, `integrity`, `diff` and a local `run` say when a newer release exists, and print the command that updates the programs in the folder `proctor` runs from.
+Run the same command again: it replaces `proctor`, its drivers, the simulators, `proctor-sandbox` and `proctor-spy`, and leaves other files in the folder alone. `validate`, `diff` and a local `run` say when a newer release exists, and print the command that updates the programs in the folder `proctor` runs from.
+
+When the newer release is of a later series than the `requires.proctor` of the `proctor.yaml` the command read (`-c`, in the folder `-r` names), it refuses those specifications until they are moved ([Requirements](#requirements)), so the notice says so instead: it names the series they are written for and the notes of each release in between, whose "Breaking changes" section lists the edits they need, and says to set `requires.proctor` to the new series before running the command. A newer release of the series the specifications name is announced as a plain update, and one of an earlier series than theirs, which a development build can see, isn't announced.
 
 Set `PROCTOR_NO_UPDATE_CHECK=1` to turn the check off; it is also off when `CI` or `GITHUB_ACTIONS` is set, and in authoritative mode. It asks `api.github.com` for the latest release and sends only `proctor/<version>` as the User-Agent (see [Privacy](../security-model.md#privacy)).
 
@@ -85,52 +87,38 @@ It installs nothing unless every check passes:
 | `version` | `latest` | `latest`, the newest published release that isn't a prerelease, or a release's version without the `v`, such as `0.7.0`. A prerelease isn't accepted. |
 | `sha256` | none | The SHA-256 of the archive for the runner's platform, from the release's `SHA256SUMS`. Needs `version` to name the release. |
 | `install-dir` | a new folder under `RUNNER_TEMP` | A folder that doesn't exist yet or is empty, so no other program sits beside the drivers; a relative path is from the workspace. Keep it outside the checkout. |
-| `resolve-only` | `false` | `true` only finds the release and sets `version` and `tag`: nothing is downloaded, and `sha256` and `install-dir` are refused. |
 
-Its outputs are `version` (`0.7.0`), `tag` (`v0.7.0`) and `bin`, the folder, empty with `resolve-only`. It needs `bash`, `gh`, `curl` and `tar`, which GitHub-hosted runners have, and uses only the job's token, which needs no permissions, since the release and its attestations are public.
+Its outputs are `version` (`0.7.0`), `tag` (`v0.7.0`) and `bin`, the folder. It needs `bash`, `gh`, `curl` and `tar`, which GitHub-hosted runners have, and uses only the job's token, which needs no permissions, since the release and its attestations are public.
 
-For a required check, pin `version` and `sha256`, as the [reference workflows](../../examples/github/README.md) do: a new release then can't change the verdict on an unchanged commit, the upgrade is a reviewed change, and the pin still holds if a tag were ever moved. To follow the latest release instead, find it in one job and pass its version to the others, so every job of the run uses the same release:
-
-```yaml
-jobs:
-  release:
-    runs-on: ubuntu-24.04
-    permissions: {}
-    outputs:
-      version: ${{ steps.latest.outputs.version }}
-    steps:
-      - id: latest
-        uses: bezmoradi/proctor/actions/setup-proctor@<commit>
-        with:
-          resolve-only: true
-  check:
-    needs: release
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    steps:
-      - uses: bezmoradi/proctor/actions/setup-proctor@<commit>
-        with:
-          version: ${{ needs.release.outputs.version }}
-```
+For a required check, pin `version` and `sha256`, as the [reference workflows](../../examples/github/README.md) do: a new release then can't change the verdict on an unchanged commit, the upgrade is a reviewed change, and the pin still holds if a tag were ever moved. Pin a release of the series `requires.proctor` names, and move the pin to another series in the same change that moves the specifications ([Requirements](#requirements)). With `latest`, each job asks for the newest release when it starts, so a release published during a run can give its jobs different versions.
 
 Elsewhere, download and check an archive as [Other ways to install](#other-ways-to-install) shows.
 
 ## Requirements
 
-`proctor.yaml` can name the Proctor its specifications need, so an older one is refused before it reads them:
+`proctor.yaml` names the release series its specifications are written for and the features they use, so a Proctor that would read them differently is refused before it reads them:
 
 ```yaml
 requires:
-  proctor: ">=0.5.0"
+  proctor: "0.8"
   features: [cleanup, cleanup.unless_passed, matchers.matches]
 ```
 
-Every command that reads the configuration checks it first and exits 3 (INT-22) naming what's missing: a version below `proctor` (`>=` and a version; a development build counts as the version it was built from), or a feature this build's `proctor version --features` doesn't list. With `features`, an empty list included, validation also refuses a specification set that uses a feature the list leaves out, naming where it's used. It finds only the uses the specification set shows, and [Features](../reference/features.md) says for each feature whether it does; for one it doesn't, such as a check Proctor makes, a flag or a binding key, only `proctor`, set to the release that added it, keeps an older Proctor out. Besides `proctor.yaml`, the manifest and the specifications, it reads:
+A series is a release's major and minor version, in quotes: `"0.8"` covers 0.8.0 and every later 0.8 patch. Before 1.0, any minor release can change which keys a specification takes or what one means, so a release reads only specifications of its own series, and a patch release changes nothing a specification relies on. Every command that reads the configuration checks `requires` first and exits 3 (INT-22) when:
 
-- the `environment` and `mutation` scripts, and every `.sh` or `.bash` file under `proctor/` they name, again and again up to 64 files, for the [environment kit](environments.md)'s functions they call (`proctor_wait_cmd` is `environment.kit_wait_cmd`), `PROCTOR_KIT_DIR` or `proctor-env.sh` (`environment.kit`), `PROCTOR_SHARED_DIR`, `PROCTOR_CHECKOUT`, and the programs `proctor-spy`, `proctor-sim-grpc`, `proctor-sim-mail`, `proctor-sim-oidc` and `proctor-sim-ws`. A name in a comment counts too. It doesn't see a script reached any other way, such as through a variable or from a Compose file, a function called under another name, or a sim's flags, such as `proctor-sim-http --proxy`;
-- the route file a stub policy's `routes` names, for the `proctor-sim-http` keys that are features, such as `respond.anthropic` or `match.body_paths`, and `{{body.` in an answer; a wsstub, grpcstub, oidcstub or mailstub driver counts as using its sim. A Proctor older than the `requires` feature refuses the key as unknown (exit 3).
+- `proctor` isn't a series, such as `">=0.7.0"` or `"0.7.1"`;
+- this build is of another series. The message names the series the specifications are written for, this build's version, the command that installs that series, and the notes of each release in between, whose "Breaking changes" section lists each change with the edit a specification needs; nothing else is checked then. The command installs the series' first release, such as `curl -fsSL https://github.com/bezmoradi/proctor/releases/download/v0.7.0/install.sh | sh`; a later patch that [the releases page](https://github.com/bezmoradi/proctor/releases) lists installs the same way, with its version in the path;
+- `features` lists a feature this build's `proctor version --features` doesn't list, or one twice.
 
-After the lines naming each use the list leaves out, `validate`, `integrity`, `run`, local or authoritative, and `mutate` refused for them, print once the whole `requires` block the specification set needs: `proctor` as given, and in `features` the entries the list has and the missing ones, sorted, ready to replace the block in `proctor.yaml`. With `--json`, the list is `report.requires_features`, and `requires_features` in an authoritative report. `integrity` starts no driver, so it misses a use only a driver's fact schema shows (Partly in [Features](../reference/features.md)), and so does an authoritative run refused before it starts the drivers; `validate` finds it.
+To move a suite to a newer series, make the edits listed under "Breaking changes" in the notes of each release from the one after the suite's series to the new one, then set `proctor` to the new series.
 
-Without `requires`, nothing is refused, and a `validate` that finds nothing else wrong ends with a note and the block to add (with `requires` but no `features`, the same note says to replace it, and the block keeps `proctor` as given): `proctor` set to the release that ran (`>=` and its version) and `features` listing what the specification set uses, also `report.requires_features` with `--json`. A development build, whose version names commits after a release, such as `0.7.0-26-g4c1e2f3`, leaves `proctor` out of the block and says so: the features it lists may not be in that release, and the first release that has them isn't out yet, so name it once it is; `features` already refuses a build that lacks one. `proctor init` writes `requires` with its own version, left out on a development build likewise, and the features its starting files use, none, as `features: []`, so the first `validate` after a specification uses a feature prints the whole block. Written by hand, start from `features: []` and paste the block `validate` prints.
+A development build, whose version names commits after a release, such as `0.7.0-26-g4c1e2f3` (ending in `-dirty-` and a hash with uncommitted changes), reads two series: its release's (`0.7`) and the next (`0.8`). Its commits lead to the next release, so specifications already moved for it run, and so do ones not moved yet, which the commits since the release may break. A build from a clone without Proctor's release tags, whose version starts with `0.0.0-`, doesn't know its series and refuses every `proctor`; run `git fetch --tags` and build it again.
+
+With `features`, an empty list included, validation also refuses a specification set that uses a feature the list leaves out, naming where it's used. It finds only the uses the specification set shows, and [Features](../reference/features.md) says for each feature whether it does; list one it doesn't find by hand, such as a check Proctor makes, a flag or a binding key, since `proctor` keeps out only other series. Besides `proctor.yaml`, the manifest and the specifications, it reads:
+
+- the `environment` scripts, and every `.sh` or `.bash` file under `proctor/` they name, again and again up to 64 files, for `PROCTOR_SHARED_DIR`, `PROCTOR_CHECKOUT` and the programs `proctor-spy` and `proctor-sim` and the variable `PROCTOR_SPY_FILE`. A name in a comment counts too. It doesn't see a script reached any other way, such as through a variable or from a Compose file, or a sim's flags, such as `proctor-sim http --proxy`;
+- a fake's `mode`: a sim mode counts as using `sim.modes`, and modes `custom` and `spy` as using `fake.file`, mode `spy` also `spy.jsonl`.
+
+After the lines naming each use the list leaves out, `validate`, `run`, local or authoritative, and `mutate` refused for them, print once the whole `requires` block the specification set needs: `proctor` as given, and in `features` the entries the list has and the missing ones, sorted, ready to replace the block in `proctor.yaml`. With `--json`, the list is `report.requires_features`, and `requires_features` in an authoritative report. An authoritative run refused before it starts the drivers misses a use only a driver's fact schema shows (Partly in [Features](../reference/features.md)); `validate` finds it.
+
+Without `requires`, nothing is refused, and a `validate` that finds nothing else wrong ends with a note and the block to add (with `requires` but no `features`, the same note says to replace it, and the block keeps `proctor` as given): `proctor` set to the series of the build that ran, and `features` listing what the specification set uses, also `report.requires_features` with `--json`. A development build names the next series, the one its commits lead to, and says so, since a release of its own series may not read what it wrote; a build without release tags leaves `proctor` out and says so. `proctor init` writes `requires` with its series likewise, and the features its starting files use, `features: [environment]`, so the first `validate` after a specification uses another feature prints the whole block. Written by hand, start from `features: []` and paste the block `validate` prints.

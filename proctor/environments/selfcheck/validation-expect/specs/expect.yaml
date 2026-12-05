@@ -1,5 +1,3 @@
-version: 2
-suite: expect
 scenarios:
   - id: E-001
     name: acts without an expectation
@@ -9,7 +7,7 @@ scenarios:
         with: { command: touch }
       - id: ok
         do: cli.run
-        with: { command: ok }
+        with: { command: ok, args: ["${run.id}"] }
         expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
 
   - id: E-002
@@ -70,6 +68,26 @@ scenarios:
           equal: { $.exit_code: 0 }
           any: { $.stdout_json.items: { id: 1 } }
           none: { $.stdout_json.items: { id: 1 } }
+      - id: count-none
+        do: cli.run
+        with: { command: json }
+        expect: { equal: { $.exit_code: 0 }, count: { $.stdout_json.items: { where: { id: 2 }, is: 0 } } }
+      - id: count-all
+        do: cli.run
+        with: { command: json }
+        expect: { equal: { $.exit_code: 0 }, count: { $.stdout_json.items: { where: {}, is: 1 } } }
+      - id: empty-absent
+        do: cli.run
+        with: { command: json }
+        expect: { equal: { $.exit_code: 0 }, length: { $.stdout_json.items: 0 }, absent: ["$.stdout_json.items[0].id"] }
+      - id: empty-any
+        do: cli.run
+        with: { command: json }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.items: [] }, any: { $.stdout_json.items: { id: 1 } } }
+      - id: empty-ok
+        do: cli.run
+        with: { command: json }
+        expect: { equal: { $.exit_code: 0 }, length: { $.stdout_json.items: { at_most: 0 } }, absent: ["$.stdout_json.items[0]"] }
 
   - id: E-006
     name: samples an act, and samples with bad windows and timeouts
@@ -81,7 +99,7 @@ scenarios:
         expect: { equal: { $.exit_code: 0, $.stdout_text: "touched\n" } }
       - id: window
         do: cli.run
-        with: { command: ok }
+        with: { command: ok, args: ["${run.id}"] }
         eventually: {}
         expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
       - id: half

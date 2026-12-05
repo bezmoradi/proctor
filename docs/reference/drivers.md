@@ -38,7 +38,6 @@ Each official driver's operations, facts, policy, binding and limits, and the si
 [AWS emulator drivers](drivers/aws.md), which reach local emulators only, never AWS:
 
 - [`dynamodb` and `sqs`](drivers/aws.md#dynamodb-and-sqs-checks): read DynamoDB items, and send to, peek at and count an SQS queue.
-- [`ses`](drivers/aws.md#ses): reads the emails the application sent through `proctor-sim-ses`.
 - [`lambda`](drivers/aws.md#lambda): invokes a Lambda handler running under the Lambda Runtime Interface Emulator.
 
 ## Programs, containers and files
@@ -60,13 +59,15 @@ Each official driver's operations, facts, policy, binding and limits, and the si
 
 ## Fakes
 
-[Fakes](drivers/fakes.md): each simulator stands in for a service the application calls, and its driver reads what the simulator received and changes how it answers for one scenario.
+[Fakes](drivers/fakes.md): each fake stands in for a service the application calls, and the [`fake`](drivers/fakes.md#the-fake-driver) driver, in the fake's mode, reads what it received and changes how it answers for one scenario. `proctor-sim MODE` is the fake for:
 
-- [`proctor-sim-http` and `stub`](drivers/fakes.md#http-fakes): an HTTP service, a fixed HTTPS host or an AI model's API.
-- [`proctor-sim-ws` and `wsstub`](drivers/fakes.md#websocket-fakes): a WebSocket service the application connects to as a client.
-- [`proctor-sim-oidc` and `oidcstub`](drivers/fakes.md#openid-connect-fakes): the OpenID Connect provider the application logs its users in through.
-- [`proctor-sim-mail` and `mailstub`](drivers/fakes.md#mail-fakes): a mail provider over SMTP and IMAP.
-- [`proctor-sim-grpc` and `grpcstub`](drivers/fakes.md#grpc-fakes): a gRPC service the application calls.
-- [`proctor-sim-otel` and `otel`](drivers/telemetry.md): an OpenTelemetry receiver, and the spans and log records the application exported to it.
-- [`notebook`](drivers/notebook.md): reads what a fake you write yourself, in any language, wrote down in its notebook.
+- [`http`](drivers/fakes.md#http-fakes): an HTTP service, a fixed HTTPS host or an AI model's API.
+- [`ws`](drivers/fakes.md#websocket-fakes): a WebSocket service the application connects to as a client.
+- [`oidc`](drivers/fakes.md#openid-connect-fakes): the OpenID Connect provider the application logs its users in through.
+- [`mail`](drivers/fakes.md#mail-fakes): a mail provider over SMTP and IMAP.
+- [`ses`](drivers/fakes.md#ses-fakes): Amazon SES, for the email the application sends through its API.
+- [`grpc`](drivers/fakes.md#grpc-fakes): a gRPC service the application calls.
+- [`otel`](drivers/telemetry.md): an OpenTelemetry receiver, which the `otel` driver reads the spans and log records the application exported to.
+
+The same driver reads a [fake you write yourself](drivers/fakes.md#fakes-you-write), in any language (mode `custom`), and the runs [`proctor-spy`](drivers/fakes.md#programs-the-application-starts) records of a program the application starts (mode `spy`).
 - [Simulators in containers](drivers/fakes.md#simulators-in-containers): running a simulator in a container, and reaching one from a client that refuses private addresses or ignores the proxy.

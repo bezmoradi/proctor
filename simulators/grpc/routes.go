@@ -736,7 +736,7 @@ func literalMessage(n *yaml.Node, id, at string) error {
 			if id == "" {
 				return errors.New("{ matches: ... } isn't supported in a message")
 			}
-			return errAt(n, "route %s: %s: { matches: ... } isn't supported in message, which is matched as exact values, so it would only match a message whose one field is matches; leave the field out of match and check it with a matcher on grpcstub.received", id, at)
+			return errAt(n, "route %s: %s: { matches: ... } isn't supported in message, which is matched as exact values, so it would only match a message whose one field is matches; leave the field out of match and check it with a matcher on the fake driver's received", id, at)
 		}
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			if err := literalMessage(n.Content[i+1], id, at+"."+n.Content[i].Value); err != nil {

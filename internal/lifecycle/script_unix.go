@@ -15,6 +15,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"proctor/internal/toolpath"
 )
 
 const killGrace = 5 * time.Second
@@ -99,7 +101,7 @@ func (g *Group) release() {
 }
 
 func (g *Group) members() ([]string, error) {
-	ps, err := exec.LookPath("ps")
+	ps, err := toolpath.Look("ps")
 	if err != nil {
 		return nil, fmt.Errorf("cannot list the process group: %w", err)
 	}

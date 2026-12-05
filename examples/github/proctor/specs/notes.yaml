@@ -1,0 +1,50 @@
+scenarios:
+  - id: NOTE-001
+    name: A note a user writes reads back
+    steps:
+      - id: write
+        do: http.request
+        identity: alice
+        with: { method: POST, path: /api/notes, body: { text: "groceries ${run.id}" } }
+        expect:
+          equal: { $.status: 201, $.body.owner: alice, $.body.text: "groceries ${run.id}" }
+        save: { note: $.body.id }
+      - id: read
+        do: http.request
+        identity: alice
+        with: { method: GET, path: "/api/notes/${note}" }
+        expect:
+          equal: { $.status: 200, $.body.id: "${note}", $.body.owner: alice, $.body.text: "groceries ${run.id}" }
+
+  - id: NOTE-002
+    name: Another user can't read a user's note
+    steps:
+      - id: write
+        do: http.request
+        identity: alice
+        with: { method: POST, path: /api/notes, body: { text: "private ${run.id}" } }
+        expect:
+          equal: { $.status: 201, $.body.owner: alice }
+        save: { note: $.body.id }
+      - id: owner-reads
+        do: http.request
+        identity: alice
+        with: { method: GET, path: "/api/notes/${note}" }
+        expect:
+          equal: { $.status: 200, $.body.text: "private ${run.id}" }
+      - id: other-reads
+        do: http.request
+        identity: bob
+        with: { method: GET, path: "/api/notes/${note}" }
+        expect:
+          equal: { $.status: 404, $.body.error: not_found }
+
+  - id: NOTE-003
+    name: A request without a token is refused
+    steps:
+      - id: me
+        do: http.request
+        identity: anonymous
+        with: { method: GET, path: /api/me }
+        expect:
+          equal: { $.status: 401, $.body.error: unauthorized }

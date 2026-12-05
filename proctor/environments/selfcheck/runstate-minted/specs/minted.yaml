@@ -1,5 +1,3 @@
-version: 2
-suite: minted
 scenarios:
   - id: MT-001
     name: the session a sign-in returns creates an API key, and only that key reads the data
@@ -9,7 +7,7 @@ scenarios:
         identity: anonymous
         with: { method: POST, path: /api/sessions, body: { email: "u-${run.id}@example.test" } }
         expect: { equal: { $.status: 201, $.body.kind: user } }
-        no_state_check: the session it opens is what the next steps use
+        waive: { EXE-07: the session it opens is what the next steps use }
         save:
           session: { from: $.body.session, secret: true, credential_for: signed_in }
       - id: me
@@ -24,11 +22,12 @@ scenarios:
         expect: { equal: { $.status: 201, $.body.id: k-1 } }
         save:
           key: { from: $.body.key, secret: true, credential_for: key_holder }
+          key_id: $.body.id
       - id: keys
         do: api.request
         identity: signed_in
         with: { method: GET, path: /api/keys }
-        expect: { equal: { $.status: 200, "$.body.keys[0].id": k-1 } }
+        expect: { equal: { $.status: 200, "$.body.keys[0].id": "${key_id}" } }
       - id: data
         do: api.request
         identity: key_holder
@@ -47,7 +46,7 @@ scenarios:
         identity: anonymous
         with: { method: POST, path: /api/sessions/broken, body: { email: "u-${run.id}@example.test" } }
         expect: { equal: { $.status: 201, $.body.kind: user } }
-        no_state_check: the session it opens is what the next step uses
+        waive: { EXE-07: the session it opens is what the next step uses }
         save:
           session: { from: $.body.session, secret: true, credential_for: signed_in }
       - id: me
@@ -70,7 +69,7 @@ scenarios:
         identity: anonymous
         with: { method: POST, path: /api/sessions/number, body: { email: "u-${run.id}@example.test" } }
         expect: { equal: { $.status: 201 } , present: [$.body.session] }
-        no_state_check: the session it opens is what the next step uses
+        waive: { EXE-07: the session it opens is what the next step uses }
         save:
           session: { from: $.body.session, secret: true, credential_for: signed_in }
       - id: me

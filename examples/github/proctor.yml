@@ -3,7 +3,7 @@ name: proctor
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened]
   merge_group:
     types: [checks_requested]
 
@@ -66,24 +66,14 @@ jobs:
           test "$(docker image inspect --format '{{.Id}}' app:tested)" = "$BUILT"
           docker tag "$BUILT" proctor-verify-app:tested
           test "$(docker image inspect --format '{{.Id}}' proctor-verify-app:tested)" = "$BUILT"
-      - name: Download the earlier attempts' reports
-        if: fromJSON(github.run_attempt) > 1
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          pattern: proctor-report-*
-          merge-multiple: true
-          path: ${{ runner.temp }}/earlier-reports
       - name: Run Proctor
         env:
           PROCTOR_BIN: ${{ steps.proctor.outputs.bin }}
           GITHUB_TOKEN: ${{ github.token }}
           BUILT: ${{ needs.build.outputs.digest }}
         run: |
-          mkdir -p "$RUNNER_TEMP/earlier-reports"
           "$PROCTOR_BIN/proctor" run --authoritative --github-event --base-environment --config proctor/proctor.yaml \
             --environment-var APP_IMAGE=proctor-verify-app:tested --environment-var "APP_BUILT_DIGEST=$BUILT" \
-            --earlier-reports "$RUNNER_TEMP/earlier-reports" \
             --report "$RUNNER_TEMP/report-$GITHUB_RUN_ATTEMPT.json"
       - name: Upload the report
         if: always()
@@ -116,5 +106,5 @@ jobs:
           PROCTOR_BIN: ${{ steps.proctor.outputs.bin }}
           NEEDS: ${{ toJSON(needs) }}
         run: |
-          "$PROCTOR_BIN/proctor" report verdict --github --needs "$NEEDS" \
-            --proctor-version "$PROCTOR_VERSION" --report "$RUNNER_TEMP/report/report-$GITHUB_RUN_ATTEMPT.json"
+          "$PROCTOR_BIN/proctor" report verdict "$RUNNER_TEMP/report/report-$GITHUB_RUN_ATTEMPT.json" \
+            --github --needs "$NEEDS" --proctor-version "$PROCTOR_VERSION"

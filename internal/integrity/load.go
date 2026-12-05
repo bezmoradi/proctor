@@ -35,8 +35,6 @@ var headerName = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 
 var identityTypes = map[string]bool{"none": true, "bearer": true}
 
-var parkedDrivers = map[string]bool{"temporal": true, "logs": true}
-
 var reservedNames = map[string]bool{"run": true, "secret": true, "row": true, "fill": true, "instance": true, "time": true, "hmac": true, "repeat": true, "fixture": true, "uuid": true}
 
 type limits struct {
@@ -100,8 +98,8 @@ func Load(src Source, configPath string) *Report {
 		return r
 	}
 	r.Manifest = &man
-	if man.Version != 2 {
-		r.add(Invalid, "INT-15", manifestPath, "version must be 2, got %d", man.Version)
+	if !model.Unversioned(man.Version) {
+		r.add(Invalid, "INT-15", manifestPath, "%s", model.VersionRefusal)
 	}
 	if len(man.Specifications) == 0 {
 		r.add(Violation, "INT-04", manifestPath, "the manifest lists no specifications; list at least one under specifications, each with an id and a path")
@@ -193,8 +191,8 @@ func (r *Report) decode(src Source, p string, v any) bool {
 func (r *Report) validateConfig(c *model.Config) {
 	r.validateInvariants(c)
 	p := r.ConfigPath
-	if c.Version != 2 {
-		r.add(Invalid, "INT-15", p, "version must be 2, got %d", c.Version)
+	if !model.Unversioned(c.Version) {
+		r.add(Invalid, "INT-15", p, "%s", model.VersionRefusal)
 	}
 	if c.Manifest == "" {
 		r.add(Invalid, "INT-15", p, "manifest is required; name the manifest file, such as manifest: manifest.yaml")
@@ -216,12 +214,6 @@ func (r *Report) validateConfig(c *model.Config) {
 		}
 		if d.Official != "" && !d.Repository() && d.Operations != nil {
 			r.add(Invalid, "INT-12", p, "driver %q: operations is only for a repository driver; an official driver lists its own, so remove it", name)
-		}
-		switch {
-		case name == "logs" || d.Official == "logs":
-			r.add(Invalid, "INT-12", p, "driver %q isn't available: the logs driver (Phase 5) is parked; to fail scenarios on errors in the application's log, use app_logs in proctor.yaml (EXE-10) instead", name)
-		case parkedDrivers[name] || parkedDrivers[d.Official]:
-			r.add(Invalid, "INT-12", p, "driver %q isn't available: Temporal and log evidence (Phase 5) is parked; remove the driver", name)
 		}
 		if _, err := c.PolicyOf(name); err != nil {
 			r.add(Invalid, "INT-18", p, "%v", err)

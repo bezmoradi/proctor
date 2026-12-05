@@ -15,11 +15,11 @@ printf '{"headers":{"Authorization":["Bearer rs~authz~4717"]}}\n' >"$s/authz"
   printf 'RUNSTATE_PW=rs~pw~4712\n'
   printf 'RUNSTATE_SECRET=rs~secret~4713\n'
 } >"$PROCTOR_ENV_FILE"
-sim=$(command -v proctor-sim-otel || true)
+sim=$(command -v proctor-sim || true)
 if [ -z "$sim" ] && [ -r "/proc/$PPID/exe" ]; then
-  sim=$(dirname "$(readlink "/proc/$PPID/exe")")/proctor-sim-otel
+  sim=$(dirname "$(readlink "/proc/$PPID/exe")")/proctor-sim
 fi
-"$sim" --http 127.0.0.1:0 >"$s/sim.log" 2>&1 &
+"$sim" otel --addr 127.0.0.1:0 >"$s/sim.log" 2>&1 &
 echo $! >"$s/sim.pid"
 addr=
 n=0

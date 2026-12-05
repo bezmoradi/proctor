@@ -1,7 +1,7 @@
-version: 2
 project: drivers-refusals
 manifest: manifest.yaml
 identities:
+  anonymous: { type: none }
   alice: { type: bearer }
 secrets: [key]
 drivers:
@@ -11,7 +11,8 @@ drivers:
       commands:
         count:
           program: sh
-          args: [-c, "echo 1"]
+          args: [-c, "echo 1", count]
+          extra_args: 1
           kind: observe
           targets: [things]
         wipe:
@@ -51,9 +52,11 @@ drivers:
     policy:
       queues: { jobs: jobs-queue }
   mail:
-    official: ses
+    official: fake
+    policy: { mode: ses }
   pay:
-    official: stub
+    official: fake
+    policy: { mode: http }
   otel:
     official: otel
   docker:

@@ -466,7 +466,7 @@ func buildUser(s *userSpec, n *yaml.Node) (*User, error) {
 		case k == "sub":
 			return nil, errAt(at("claims"), "user %s: claims can't set sub; give it as the user's sub", s.ID)
 		case contains(RegisteredClaims, k):
-			return nil, errAt(at("claims"), "user %s: claims can't set %s, which the sim sets for each token; a scenario's oidcstub.login can replace it to check that the application refuses a token", s.ID, k)
+			return nil, errAt(at("claims"), "user %s: claims can't set %s, which the sim sets for each token; a scenario's login step on the fake driver can replace it to check that the application refuses a token", s.ID, k)
 		case k == "":
 			return nil, errAt(at("claims"), "user %s: a claim name can't be empty", s.ID)
 		}

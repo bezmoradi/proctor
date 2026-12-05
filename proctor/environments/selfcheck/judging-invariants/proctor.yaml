@@ -1,9 +1,7 @@
-version: 2
 project: judging-invariants
 manifest: manifest.yaml
 requires:
-  proctor: ">=0.0.0"
-  features: [cli, invariants]
+  features: [cli, environment, invariants]
 drivers:
   cli:
     official: cli
@@ -34,3 +32,6 @@ invariants:
     do: cli.run
     with: { command: state }
     expect: { equal: { $.exit_code: 0, $.stdout_text: "clean\n" } }
+environment:
+  up: env/up.sh
+  down: env/down.sh

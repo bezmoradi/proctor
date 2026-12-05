@@ -2,7 +2,7 @@ package simoidc
 
 import (
 	"bytes"
-	"encoding/json"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -11,21 +11,23 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/bezmoradi/proctor/protocol/fakerec"
 )
 
 const (
-	MaxKept        = 10000
-	MaxKeptBytes   = 64 << 20
-	MaxBodyKept    = 64 << 10
-	MaxBodyRead    = 1 << 20
-	MaxAnswer      = 100
-	MaxAnswerBytes = 12 << 20
-	Redacted       = "[redacted]"
+	MaxKept      = 10000
+	MaxKeptBytes = 64 << 20
+	MaxBodyKept  = 64 << 10
+	MaxBodyRead  = 1 << 20
+	Redacted     = "[redacted]"
 )
 
 type Entry struct {
 	Seq           uint64              `json:"seq"`
+	Kind          string              `json:"kind"`
 	At            string              `json:"at"`
+	Truncated     bool                `json:"truncated"`
 	Endpoint      string              `json:"endpoint"`
 	Method        string              `json:"method"`
 	Host          string              `json:"host"`
@@ -92,56 +94,35 @@ func (j *Journal) reset() {
 	j.mu.Unlock()
 }
 
-type ReceivedQuery struct {
-	After    uint64
-	Endpoint string
-	Client   string
-}
-
-type ReceivedAnswer struct {
-	LastSeq      uint64            `json:"last_seq"`
-	FirstKeptSeq uint64            `json:"first_kept_seq"`
-	More         bool              `json:"more"`
-	Total        int               `json:"total"`
-	Unmatched    int               `json:"unmatched"`
-	Recorded     int               `json:"recorded"`
-	Requests     []json.RawMessage `json:"requests"`
-}
-
-func (j *Journal) query(q ReceivedQuery) (ReceivedAnswer, error) {
+func (j *Journal) query(sc fakerec.Scope) (fakerec.Answer, error) {
 	j.mu.Lock()
 	snapshot := make([]Entry, 0, len(j.entries))
 	for _, e := range j.entries {
-		if e.Seq > q.After {
+		if e.Seq > sc.After {
 			snapshot = append(snapshot, *e)
 		}
 	}
-	a := ReceivedAnswer{LastSeq: j.seq, FirstKeptSeq: j.dropped + 1, Recorded: len(j.entries), Requests: []json.RawMessage{}}
+	last, first := j.seq, j.dropped+1
 	j.mu.Unlock()
-	size := 0
+	b := fakerec.NewBuilder(sc)
+	b.Dropped(first, fmt.Sprintf("the sim's log, which keeps the newest %d requests and %d MiB", MaxKept, MaxKeptBytes>>20))
+	unmatched := 0
 	for i := range snapshot {
 		e := &snapshot[i]
 		if e.Endpoint == "" {
-			a.Unmatched++
+			unmatched++
 		}
-		if q.Endpoint != "" && e.Endpoint != q.Endpoint || q.Client != "" && e.Client != q.Client {
-			continue
-		}
-		a.Total++
-		if a.More {
-			continue
-		}
-		b, err := json.Marshal(e)
+		e.Truncated = e.BodyTruncated
+		rec, err := fakerec.ToRecord(e)
 		if err != nil {
-			return ReceivedAnswer{}, err
+			return fakerec.Answer{}, err
 		}
-		if len(a.Requests) >= MaxAnswer || size+len(b) > MaxAnswerBytes {
-			a.More = true
-			continue
+		if err := b.Add(e.Seq, rec); err != nil {
+			return fakerec.Answer{}, err
 		}
-		size += len(b)
-		a.Requests = append(a.Requests, b)
 	}
+	a := b.Finish(last, 0)
+	a.Unmatched = unmatched
 	return a, nil
 }
 
@@ -182,6 +163,7 @@ func readBody(r *http.Request) body {
 
 func (c *Config) entry(r *http.Request, endpoint string, b body) *Entry {
 	e := &Entry{
+		Kind:      "request",
 		At:        time.Now().UTC().Format(time.RFC3339Nano),
 		Endpoint:  endpoint,
 		Method:    r.Method,

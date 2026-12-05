@@ -1,0 +1,117 @@
+---
+name: working-with-proctor
+description: Use when a repository has a proctor/ folder, or the task mentions Proctor, its YAML specifications, proctor validate, run, diff or mutate, or end-to-end checks an AI agent must not weaken. Teaches adopting Proctor in a repository (environment scripts in plain shell, the driver for each technology, simulators for upstream services such as HTTP APIs, AI models, mail, OpenID Connect and gRPC), writing specifications that pass its integrity checks, running them, reading failures, and changing the application, not the agreement, to make a run pass.
+---
+
+# Working with Proctor
+
+Proctor runs YAML specifications of what an application must do against the running application, and refuses to report a pass when the specifications themselves were quietly weakened. Everything under `proctor/` is a protected input: a code owner approves every change to it, and `proctor diff` lists the weakenings first.
+
+## Reading the docs
+
+Proctor's `docs/` folder is the source of truth; this skill only points into it. Read the page a step names before writing anything it covers, and look up each rule ID, such as EXE-07, in [Rules](../../../docs/reference/rules.md).
+
+Every link to `docs/` here is relative to Proctor's repository, so it opens in a checkout of Proctor. An installed plugin is a copy of the `claude-plugin/` folder alone, where these links don't resolve: read the docs of the `proctor` you run instead, at its release tag, `https://github.com/bezmoradi/proctor/blob/v<version>/docs/<path>`, with the `<version>` that `proctor version` prints and the link's path from `docs/` on. The marketplace's clone, `~/.claude/plugins/marketplaces/proctor/docs/`, holds the docs of the plugin's commit, which can be newer than the installed `proctor`.
+
+Check what the installed build supports with `proctor version --features` before you rely on a feature the docs name.
+
+## The rule that matters most
+
+Never weaken a specification to make a run pass. When a scenario fails, the application or the environment is wrong until shown otherwise: fix it there. These are weakenings, and `proctor diff` lists each one ([kinds](../../../docs/reference/diff.md#proctor-diff-kinds)):
+
+- removing or loosening an assertion, such as `equal` becoming `present`, or removing a step, a scenario or a table row;
+- adding a waiver: `waive` for EXE-07, EXE-09, FIX-05 or HTTP-09, always with a reason that says why the rule doesn't matter there;
+- moving a verification step into setup or cleanup;
+- raising a `timeout` or a `wait`, giving `eventually` longer or `consistently` and `never` less time, or lowering a `repeat`;
+- pointing a step at another driver, or widening a driver's policy, a sim's route match or a binding's target;
+- dropping an approved transcript or log comparison.
+
+Also listed, as protected changes a code owner must approve: an edited approved transcript, a binding kept under `proctor/`, and every other file there. Don't hand-write approved files; `proctor approve` writes them after a person reads them.
+
+If the agreed behavior really changed, change the specification openly and say in the pull request which weakening it makes and why. Before finishing a task that touched `proctor/`, run:
+
+```sh
+proctor diff --base origin/main --working-tree --brief
+```
+
+It prints one `PROCTOR WEAKENING:` line per weakening, nothing when no protected file changed. Restore each one you didn't mean, and explain each one you did ([Coding agents](../../../docs/guides/agents.md)).
+
+A `PROCTOR NOTE:` line `scenario_kills_no_mutant` names a scenario you added that no mutant names in `killed_by`, when the project has a mutants file. It isn't a weakening, but nothing shows the scenario catches a defect rather than repeating what the code does: add a new mutant that plants the defect it is meant to catch, with `killed_by: [<its id>]`, and check with `proctor mutate --mutants <mutant id>` that it is killed. Don't add the scenario to an existing mutant's `killed_by`, which is a weakening (`mutant_changed`) ([Information](../../../docs/reference/diff.md#information)).
+
+A `PROCTOR NOTE:` line `detects_proctor` names a file outside `proctor/` whose added lines hold `proctor` or the `user_agent` a binding sets. Never make the application behave differently under test, such as by comparing the `User-Agent`, a `PROCTOR_` variable or a host name with Proctor's: it passes every scenario while real users get the bug. If the line is wiring, such as a Makefile target or documentation, say so in the pull request.
+
+## What Proctor never does
+
+Don't propose features, flags or workarounds that would make Proctor do any of these; they are refused by design ([What Proctor never does](../../../docs/security-model.md#what-proctor-never-does)):
+
+- pick another element or value than the specification names, or fall back to a looser match;
+- skip a check that can't find its target, or make a check optional;
+- update an approved file or a baseline from a run (only `proctor approve`, by a person, writes `proctor/approved/`);
+- change a result after the run;
+- let a model or heuristic decide a result: anything computed that way is a suggestion in a file for a person to review, as `proctor mutants generate` writes.
+
+## Adopting Proctor
+
+1. `proctor init` in the repository root writes `proctor/proctor.yaml` (drivers and identities), `proctor/manifest.yaml` (every specification file; an unlisted YAML file under `proctor/` is refused, INT-05), `proctor/specs/health.yaml`, and the environment scripts `proctor/env/up.sh`, which writes the binding for an application already running at `--base-url`, and `proctor/env/down.sh`, named under `environment`. See the [quick start](../../../README.md#quick-start) and [Concepts](../../../docs/concepts.md).
+2. Read the application's code first: its entry points, what it stores, what it calls, and what programs it starts. Each answer picks a driver or a fake: [Drivers for each technology](references/drivers.md).
+3. Write the environment scripts, and get the loop below working before writing many scenarios: [Environment](references/environment.md).
+4. Fake every upstream service with a Proctor simulator, a local emulator or a fake of your own that appends a JSON line per message to a file; never point a suite at a real third-party service, a real identity provider or a real cloud account: [Fakes](references/fakes.md).
+5. Write the specifications so they pass integrity (below), run them, and fix the application or the environment, not the specification, until they pass.
+6. For CI, follow [Authoritative mode](../../../docs/guides/ci-github.md); local results are never authoritative. `proctor run --authoritative --rehearse` finds on your machine what only that mode refuses, such as a sim fake without its `file` (SIM-01).
+
+The binding says where the application runs and names the environment variables that hold credentials; never put a secret in it or in a specification ([Configuration](../../../docs/reference/configuration.md)).
+
+### The environment loop
+
+`proctor run` alone runs `environment`'s `prepare`, `up` and `down` scripts, each as a program, so start each with `#!/bin/sh`, `chmod +x` it and commit the mode (ENV-01) ([Start the environment from Proctor](../../../docs/guides/environments.md#start-the-environment-from-proctor)). While you build them, keep an instance up, so a failing scenario leaves the environment there to inspect ([Keep an environment up](../../../docs/guides/environments.md#keep-an-environment-up)):
+
+```sh
+proctor env up                       # prepare and up, as proctor run runs them; prints the instance's number
+proctor validate --reuse-instance 1  # after each edit: validate with instance 1's binding and values
+proctor run --reuse-instance 1       # run again, as often as needed
+proctor env down
+```
+
+In CI, `proctor run --authoritative --base-environment` runs the base commit's scripts, never the pull request's ([The environment from the base commit](../../../docs/guides/ci-github.md#the-environment-from-the-base-commit)).
+
+A plain `proctor run` meanwhile takes the next free instance number, so it doesn't touch the one kept up; finish with one, which starts and stops everything itself. When another project on the machine uses the ports `up` takes, move their base in `up` and `down` alike.
+
+### Requirements
+
+`requires` in `proctor.yaml` names the Proctor release series the suite is written for, such as `proctor: "0.8"`, and every feature it uses; a build of another series refuses the suite (INT-22) and names the release notes whose "Breaking changes" list the edits that move it. Don't write the feature list by hand: `proctor validate` names each used feature the list leaves out (INT-22) and prints the whole `requires` block the suite needs, sorted, ready to replace the one in `proctor.yaml` ([Requirements](../../../docs/guides/install.md#requirements)). Paste it, and validate again. Then check it against what only your environment scripts use, such as a sim started through a variable, which validation may not see in a shell script ([Features](../../../docs/reference/features.md)).
+
+## Writing specifications that pass integrity
+
+Read [Writing specifications](../../../docs/guides/specifications.md) and the [Specification reference](../../../docs/reference/specifications.md). Validation has no warnings; each of these refuses the files (exit 3):
+
+- Every act needs a later state check that reads what it changed (EXE-07): after a POST, read the record back, through the same target or one a `relations` entry says shows it ([State checks across drivers](../../../docs/reference/specifications.md#state-checks-across-drivers)). A status code alone isn't evidence, and a 2xx step must assert more than its status (EXE-03).
+- A sim fault or answer sequence a scenario sets as input, such as a fake's `fail` or `respond`, is an act too, and needs a later `received` on the same driver as its state check (EXE-07): [Faults and answers as input](references/fakes.md#faults-and-answers-as-input).
+- Every value a scenario writes and later matches holds `${run.id}`, a `${uuid.<label>}` (where the application requires a UUID, such as an event id) or a saved value, so what an earlier run left can't match (FIX-05).
+- A destructive request on a fixed target needs an earlier read of that target, its guard (EXE-09), on the same driver or through a `relations` entry that names the target as written ([Guards across drivers](../../../docs/reference/specifications.md#guards-across-drivers)).
+- A setup step's operation must also be exercised by a verification step, or have its state checked by one (FIX-08).
+- Assert exact values with `equal`. For values that change per run, save them and assert them later, or use `matches` (an anchored RE2 pattern, never one that matches empty text, EXE-12), `excludes` or `differs` ([Matchers](../../../docs/reference/specifications.md#matchers)).
+- `${secret.<name>}` stands only in an argument its operation takes a secret in, as a signature's key, and in `excludes` and `differs`; a driver that takes no secret refuses it (HTTP-02, AUTH-07; [Where a secret may stand](../../../docs/reference/specifications.md#where-a-secret-may-stand)).
+- Only an observing step can wait with `eventually` (TIME-11); keep windows and `timeout` as short as the behavior allows ([Step timeouts](../../../docs/guides/specifications.md#step-timeouts)).
+- A step timeout can't be longer than `time_limits.max_call` (60 s by default) or than its driver's limit for the call, such as a cli command's or a database connection's `timeout` (TIME-13). Give a long act, such as a job that runs for minutes, a command `timeout`, and raise `max_call` in `proctor.yaml` only as far as the job needs.
+- Every step whose operation can send a credential, such as `http.request`, names its `identity`; a step that sends none names one of type `none`, such as `anonymous` (AUTH-05).
+- Write `none` for "no element matches" and `length` for "how many elements"; `count` is only for how many elements match a `where`, so `is: 0` and `where: {}` are refused (EXE-03).
+- A waiver, `waive: { <rule>: <reason> }`, needs a true written reason of at least 10 characters and shows in every diff; add one only when the rule can't apply, never to silence a finding.
+
+Two traps that show only as a parse error or a mismatch: quote a path key that holds `[` inside a `{ }` mapping, as in `equal: { $.row_count: 1, "$.rows[0].name": Ada }`; and a saved value is text, so compare it with a numeric column by casting in the query, such as `SELECT CAST(id AS CHAR) AS id` ([Drivers for each technology](references/drivers.md#reading-what-the-application-stored)).
+
+A trap no check catches: an absence check after a message a worker must ignore passes before the worker has read it. Wait first for the read that shows it consumed, `kafka.group_offsets` reaching `lag: 0` or `rabbitmq.queue` reaching `messages: 0`, and send a marker message where the broker has none ([Workers and messages](references/drivers.md#workers-and-messages)).
+
+### cli checks
+
+Every cli command declares its `kind`: `observe` for a check that only reads, `act` with `targets` for one that runs the application or changes state. A one-shot job that is a Compose service runs through the `compose` driver instead ([Compose jobs](../../../docs/reference/drivers/programs.md#compose-jobs)). An `observe` program, and every repository file or folder its arguments name, must be under `proctor/` (or a `protected_paths` folder) or outside the repository, so a pull request can't change what the check reports (CLI-04). A runner that reads a project file from its working folder, such as `make` (the `Makefile`), `npm` (`package.json`), `go` (`go.mod`) or `python -m`, needs a `dir` under `proctor/` that holds that file, such as `dir: proctor/checks` with `proctor/checks/Makefile`, or run the script directly instead. Keep check scripts under `proctor/`, such as `proctor/checks/`, and declare them `observe` unless they change something ([CLI checks](../../../docs/reference/drivers/programs.md#cli-checks)).
+
+## Running and reading results
+
+- `proctor validate` checks everything without contacting the application, including the static checks on protected inputs (symbolic links, submodules, Git LFS, CODEOWNERS, Git attributes), which `--commit REV` runs on a commit; run it after every edit. With `--reuse-instance N` for an instance `proctor env up` left up, it also checks that instance's binding and what depends on the machine, but it logs in nowhere: only `run` shows that a database user proves read-only or that a password is right.
+- `proctor run` starts the environment with its scripts, runs against it and stops it; `proctor run --reuse-instance N` runs against an instance `proctor env up` keeps up. `--binding` is only for `--authoritative` (ENV-08). `--only ID` and `--rerun-failed REPORT` run a selection, `--report FILE` keeps the JSON report ([Commands](../../../docs/reference/cli.md)).
+- The `RESULT:` line ends with the exit code: 0 passed, 1 a scenario failed, 2 an infrastructure error, 3 invalid input, 4 an integrity violation. FAIL means the application didn't do what the specification says; ERROR means the check couldn't be completed; NOT_RUN means nothing was sent, with a reason ([Reports and exit codes](../../../docs/reference/reports.md)).
+- `proctor run --brief` prints only what you need to act on: one line per scenario that didn't pass, with its first failing or erroring step and assertion, expected and actual, then the `RESULT` line ([Brief run output](../../../docs/reference/cli.md#brief-run-output)). Prefer it to the full output; add `--report FILE` to keep the whole report.
+- `proctor report show ID FILE` shows one scenario's steps from a saved report with expected and actual values. When an environment script fails, the terminal shows its log's path and last lines.
+- When a run fails, follow [Reading a failed run](../../../docs/guides/failures.md): the exit code first, then each scenario's first failing step, not later ones; decide whether the application, the environment or the agreed specification is wrong, and change `proctor/` only for the last; run it again once with `--rerun-failed`, never until it passes. A line under `RESULT` that lists passes that needed help is information, not a failure.
+- `proctor mutate` checks that the specifications catch declared defects; a surviving mutant is a behavior nothing checks ([Mutation testing](../../../docs/guides/mutation-testing.md)). Asked to draft mutants, read the application's code but not `proctor/`, write them to a file outside the repository, each planting one defect a user would notice that still builds, and leave adding them to the mutants file to a person ([Drafting mutants with an agent](../../../docs/guides/mutation-testing.md#drafting-mutants-with-an-agent)).
+- `proctor diff --base REV --head REV`, or `--working-tree`, lists every protected change, weakenings first ([`proctor diff`](../../../docs/reference/diff.md)).

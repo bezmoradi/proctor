@@ -1,9 +1,7 @@
-version: 2
 project: selfcheck-envfile
 manifest: manifest.yaml
 requires:
-  proctor: ">=0.0.0"
-  features: [cli, cli.env_binding, matchers.matches, run.env_file]
+  features: [cli, cli.env_binding, environment, matchers.matches]
 drivers:
   cli:
     official: cli
@@ -21,3 +19,6 @@ drivers:
           kind: observe
           targets: [greeting]
           env: [GREETING]
+environment:
+  up: env/up.sh
+  down: env/down.sh

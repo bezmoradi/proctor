@@ -13,7 +13,8 @@ import (
 )
 
 const (
-	SimName     = "proctor-sim-mail"
+	SimName     = "proctor-sim"
+	Mode        = "mail"
 	IdleTimeout = 5 * time.Minute
 )
 

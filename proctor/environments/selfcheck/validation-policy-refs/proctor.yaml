@@ -1,4 +1,3 @@
-version: 2
 project: selfcheck-validation-policy-refs
 manifest: manifest.yaml
 drivers:
@@ -11,7 +10,10 @@ drivers:
           args: [-c, "echo ${secret.token}"]
           kind: observe
         folder:
-          program: ${instance.dir}/ls
+          program: /opt/${instance.dir}/ls
+          kind: observe
+        tool:
+          program: ${instance.dir}/bin/tool
           kind: observe
         open:
           program: sh

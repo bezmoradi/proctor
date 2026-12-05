@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"path"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -62,8 +63,6 @@ type ExpectationChange struct {
 	What     string `json:"what"`
 	From     string `json:"from"`
 	To       string `json:"to"`
-
-	approvedFile bool
 }
 
 type AssertionMove struct {
@@ -106,6 +105,24 @@ type AddedStep struct {
 }
 
 func (r *Result) Count() int { return len(r.Files) }
+
+func (w Weakening) Place(configPath string) string {
+	switch {
+	case w.Scenario != "":
+		return strings.TrimSpace(w.Scenario + " " + w.Step)
+	case w.Driver != "":
+		return "driver " + w.Driver
+	case w.Mutant != "":
+		return "mutant " + w.Mutant
+	case w.Coverage != "":
+		return w.Coverage
+	case w.File != "" && w.Route != "":
+		return w.File + " route " + w.Route
+	case w.File != "":
+		return w.File
+	}
+	return configPath
+}
 
 func BaseForTestMerge(repo *gitrepo.Repo, merge, prHead string) (string, error) {
 	m, err := repo.ResolveCommit(merge)
@@ -282,7 +299,7 @@ func Compute(repo Source, base, head, configPath string) (*Result, error) {
 		res.Drivers = append(res.Drivers, ic...)
 	case bFound && hFound && (bt[configPath].OID != ht[configPath].OID || bt[configPath].Mode != ht[configPath].Mode):
 		res.Weakenings = append(res.Weakenings, Weakening{Kind: "not_analysed",
-			Detail: configPath + " changed but one side doesn't decode as a version 2 configuration, so its drivers weren't compared; read the file diff"})
+			Detail: configPath + " changed but one side doesn't decode as a configuration, so its drivers weren't compared; read the file diff"})
 	}
 
 	bs, bOrder, bUnparsed, err := scenarios(repo, bt, root, configPath, mutantsPath(bc, configPath))
@@ -337,7 +354,7 @@ func Compute(repo Source, base, head, configPath string) (*Result, error) {
 			}
 			res.Added = append(res.Added, addedSteps(c.ID, h, nil, addedTables)...)
 		case (c.Change == "modified" || c.Modified) && b != nil && h != nil:
-			w, e, m := compareSteps(c.ID, b, h)
+			w, e, m := compareSteps(c.ID, b, h, bc, hc)
 			w = append(w, compareCredentialSources(c.ID, b, h, bc, hc)...)
 			w = append(w, compareConditions(c.ID, b, h, bc, hc)...)
 			for _, x := range w {
@@ -551,7 +568,7 @@ func readConfig(repo Source, tree map[string]gitrepo.Entry, configPath string) (
 		return nil, true, err
 	}
 	var cfg model.Config
-	if strictyaml.Decode(data, &cfg) != nil || cfg.Version != 2 {
+	if strictyaml.Decode(data, &cfg) != nil || !model.Unversioned(cfg.Version) {
 		return nil, true, nil
 	}
 	return &cfg, true, nil
@@ -1133,7 +1150,7 @@ func compareRelations(b, h *model.Config) []Weakening {
 			}
 			reported[e] = true
 			out = append(out, Weakening{Driver: rel.Act.Driver, Kind: "state_check_declared",
-				Detail: fmt.Sprintf("relations gained %s: a read on driver %s of %s now counts as the state check after an act on driver %s on %s, which EXE-07 would otherwise refuse as on another driver; judge whether the act really changes what that read shows", e, sh.Driver, sh.Target, rel.Act.Driver, rel.Act.Target)})
+				Detail: fmt.Sprintf("relations gained %s: a read on driver %s of %s now counts as the state check after an act on driver %s on %s, which EXE-07 would otherwise refuse as on another driver, and as the guard before a destructive act on it as written (EXE-09); judge whether the act really changes what that read shows", e, sh.Driver, sh.Target, rel.Act.Driver, rel.Act.Target)})
 		}
 	}
 	return out
@@ -1582,6 +1599,7 @@ func indexSteps(sc *model.Scenario) (map[string]located, []string) {
 
 type stepDiff struct {
 	scenario, step string
+	bc, hc         *model.Config
 	ws             []Weakening
 	es             []ExpectationChange
 }
@@ -1596,7 +1614,7 @@ func (d *stepDiff) change(what, from, to string) {
 	}
 }
 
-func compareSteps(id string, b, h *model.Scenario) ([]Weakening, []ExpectationChange, []AssertionMove) {
+func compareSteps(id string, b, h *model.Scenario, bc, hc *model.Config) ([]Weakening, []ExpectationChange, []AssertionMove) {
 	var ws []Weakening
 	var es []ExpectationChange
 	var ms []AssertionMove
@@ -1606,7 +1624,7 @@ func compareSteps(id string, b, h *model.Scenario) ([]Weakening, []ExpectationCh
 	for _, sid := range border {
 		bs := bm[sid]
 		hs, ok := hm[sid]
-		d := &stepDiff{scenario: id, step: sid}
+		d := &stepDiff{scenario: id, step: sid, bc: bc, hc: hc}
 		if (bs.teardown || ok && hs.teardown) && h.Case != nil {
 			d.scenario = "table " + h.Case.Label()
 		}
@@ -1691,10 +1709,6 @@ func phaseName(l located) string {
 
 func addedStepWaivers(id string, st model.Step, added string) []Weakening {
 	var out []Weakening
-	if st.NoStateCheck != "" {
-		out = append(out, Weakening{Scenario: id, Step: st.ID, Kind: "state_check_waived",
-			Detail: fmt.Sprintf("%s with no_state_check: %s", added, st.NoStateCheck)})
-	}
 	for _, rule := range sortedKeys(st.Waive) {
 		if w := st.Waive[rule]; w.Covers(id) {
 			out = append(out, Weakening{Scenario: id, Step: st.ID, Kind: "rule_waived",
@@ -1864,11 +1878,14 @@ func (d *stepDiff) compare(b, h model.Step, verify bool) {
 	default:
 		d.change("do", b.Do, h.Do)
 	}
-	if canonical(b.With) != canonical(h.With) {
+	withFlagged, onFlagged, saveFlagged := d.compareObservation(b, h, verify)
+	if !withFlagged && canonical(b.With) != canonical(h.With) {
 		d.change("changed action", shownWith(b.With), shownWith(h.With))
 	}
 	d.change("changed action", "as "+orNone(b.As), "as "+orNone(h.As))
-	d.change("changed action", "on "+orNone(b.On), "on "+orNone(h.On))
+	if !onFlagged {
+		d.change("changed action", "on "+orNone(b.On), "on "+orNone(h.On))
+	}
 	d.change("identity", orNone(b.Identity), orNone(h.Identity))
 	switch {
 	case b.Variant != "" && h.Variant == "":
@@ -1876,18 +1893,14 @@ func (d *stepDiff) compare(b, h model.Step, verify bool) {
 	default:
 		d.change("variant", orNone(b.Variant), orNone(h.Variant))
 	}
-	d.change("save", canonical(b.Save), canonical(h.Save))
+	if !saveFlagged {
+		d.change("save", canonical(b.Save), canonical(h.Save))
+	}
 	d.compareTime(b, h)
 	d.compareTimeout(b.Timeout, h.Timeout)
 	d.compareWait(b.Wait, h.Wait)
 	d.compareRepeat(b.Repeat, h.Repeat)
 	d.compareAssertions(b.Expect, h.Expect, verify)
-	switch {
-	case b.NoStateCheck == "" && h.NoStateCheck != "":
-		d.weaken("state_check_waived", 0, "no_state_check added: %s", h.NoStateCheck)
-	case b.NoStateCheck != "" && h.NoStateCheck != "" && b.NoStateCheck != h.NoStateCheck:
-		d.weaken("state_check_waiver_changed", 0, "no_state_check changed from %q to %q", b.NoStateCheck, h.NoStateCheck)
-	}
 	for _, rule := range sortedKeys(h.Waive) {
 		now := h.Waive[rule]
 		if !now.Covers(d.scenario) {
@@ -1897,6 +1910,8 @@ func (d *stepDiff) compare(b, h model.Step, verify bool) {
 		switch {
 		case !had || !was.Covers(d.scenario):
 			d.weaken("rule_waived", 0, "%s waived%s: %s", rule, rowNote(now, d.scenario), now.Reason)
+		case was.Reason != now.Reason:
+			d.weaken("rule_waiver_changed", 0, "the %s waiver's reason changed from %q to %q", rule, was.Reason, now.Reason)
 		default:
 			d.change("waive "+rule, waiverText(was), waiverText(now))
 		}
@@ -1916,10 +1931,6 @@ func addedRowWaivers(id string, h *model.Scenario) []Weakening {
 		under = "its step's"
 	}
 	for _, st := range h.Steps {
-		if st.NoStateCheck != "" {
-			out = append(out, Weakening{Scenario: id, Step: st.ID, Kind: "state_check_waived",
-				Detail: fmt.Sprintf("row %s of table %s is added under %s no_state_check: %s", id, h.Case.Label(), under, st.NoStateCheck)})
-		}
 		for _, rule := range sortedKeys(st.Waive) {
 			if w := st.Waive[rule]; w.Covers(id) {
 				out = append(out, Weakening{Scenario: id, Step: st.ID, Kind: "rule_waived",
@@ -2087,13 +2098,17 @@ func (d *stepDiff) compareAssertions(b, h *model.Expect, verify bool) {
 			case len(others) > 0 && len(hs) == 0:
 				d.weaken("assertion_weakened", 0, "%s became %s", name, strings.Join(others, " and "))
 			default:
-				d.weaken("assertion_removed", 1, "%s is no longer asserted", name)
+				d.weaken("assertion_removed", 1, "%s is no longer asserted%s", name, unfixedBy(a, h))
 			}
 		}
 	}
 }
 
 func (d *stepDiff) compareValues(b, h assertion, name string, weaker func(string, ...any)) {
+	if saved := appAnswerRefs(h.value); len(saved) > 0 && len(appAnswerRefs(b.value)) == 0 {
+		weaker("%s %s became %s, which takes its value from %s, saved from an earlier answer; the step now checks the application against what it answered before, not against a value the specification fixes", name, b.shown(), h.shown(), savedRefText(saved))
+		return
+	}
 	switch b.matcher {
 	case "unordered":
 		bv, hv := sortedCanon(b.value.([]any)), sortedCanon(h.value.([]any))
@@ -2240,21 +2255,77 @@ func coveringEqual(a assertion, h *model.Expect) string {
 		if !ok {
 			continue
 		}
-		if a.matcher != "absent" {
-			return p
-		}
-		if rel == "" {
-			continue
-		}
 		rp, err := expr.ParsePath("$" + rel)
 		if err != nil {
 			continue
 		}
-		if _, found := rp.Select(h.Equal[p]); !found {
+		if held, found := rp.Select(h.Equal[p]); impliedBy(a, rel, held, found, h.Equal[p]) {
 			return p
 		}
 	}
 	return ""
+}
+
+func unfixedBy(a assertion, h *model.Expect) string {
+	if h == nil {
+		return ""
+	}
+	for _, p := range sortedKeys(h.Equal) {
+		if _, ok := under(a.path, p); ok {
+			return fmt.Sprintf("; equal %s %s, on a value holding it, doesn't fix it to what it asserted", p, canonical(h.Equal[p]))
+		}
+	}
+	return ""
+}
+
+func impliedBy(a assertion, rel string, held any, found bool, whole any) bool {
+	literal := func(v any) bool {
+		if list, isList := v.([]string); isList {
+			v = anyList(list)
+		}
+		return len(expr.NamesIn(v)) == 0
+	}
+	switch a.matcher {
+	case "equal":
+		return found && (canonical(held) == canonical(a.value) || literal(held) && literal(a.value) && expr.Equal(a.value, held))
+	case "present":
+		return found
+	case "absent":
+		return rel != "" && !found && literal(whole)
+	case "differs":
+		return found && literal(held) && literal(a.value) && !expr.Equal(a.value, held)
+	case "matches":
+		text, isText := held.(string)
+		pattern, isPattern := a.value.(string)
+		if !found || !isText || !isPattern || !literal(held) || !literal(a.value) {
+			return false
+		}
+		re, err := regexp.Compile("^(?:" + pattern + ")$")
+		return err == nil && re.MatchString(text)
+	case "contains":
+		text, isText := held.(string)
+		texts, _, quant, ok := model.ContainsTexts(a.value)
+		if !found || !isText || !ok || quant != "" || !literal(held) || !literal(a.value) {
+			return false
+		}
+		for _, t := range texts {
+			if !strings.Contains(text, t) {
+				return false
+			}
+		}
+		return true
+	case "at_least", "at_most":
+		want, wantOK := expr.Number(a.value)
+		got, gotOK := expr.Number(held)
+		if !found || !wantOK || !gotOK || !literal(a.value) {
+			return false
+		}
+		if a.matcher == "at_least" {
+			return got.Cmp(want) >= 0
+		}
+		return got.Cmp(want) <= 0
+	}
+	return false
 }
 
 func under(q, p string) (string, bool) {

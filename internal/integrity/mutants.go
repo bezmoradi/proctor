@@ -10,7 +10,6 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/bezmoradi/proctor/protocol/refs"
 	"proctor/internal/gitrepo"
 	"proctor/internal/model"
 	"proctor/internal/strictyaml"
@@ -23,89 +22,22 @@ type FileState struct {
 	Kind    string
 }
 
-type MutationLifecycle struct {
-	Prepare, Up, Down string
-	Binding           string
-	FromEnvironment   bool
-}
-
-func (r *Report) MutationLifecycle() MutationLifecycle {
-	if r.Config == nil || r.Config.Mutation == nil {
-		return MutationLifecycle{}
-	}
-	m := r.Config.Mutation
-	if m.Up == "" && m.Down == "" && r.Config.Environment != nil {
-		prepare, up, down := r.EnvironmentScripts()
-		return MutationLifecycle{Prepare: prepare, Up: up, Down: down, Binding: r.Config.Environment.BindingTemplate(), FromEnvironment: true}
-	}
-	return MutationLifecycle{Up: r.ProtectedRoot + "/" + m.Up, Down: r.ProtectedRoot + "/" + m.Down, Binding: m.BindingTemplate()}
-}
-
 func (r *Report) loadMutation(src Source, c *model.Config) {
 	m := c.Mutation
 	if m == nil {
 		return
 	}
 	p := r.ConfigPath
-	paths := true
-	fields := []struct{ key, value string }{{"mutants", m.Mutants}}
+	if c.Environment == nil {
+		r.add(Invalid, "MUT-01", p, "mutation needs environment: { up, down }: proctor mutate starts the application from each copy with the environment's scripts; add them")
+	}
 	switch {
-	case m.Up == "" && m.Down == "" && c.Environment == nil:
-		r.add(Invalid, "MUT-01", p, "mutation.up and mutation.down are required without environment: give both, or add environment: { up, down } for mutate to run those scripts in each copy")
-	case m.Up == "" && m.Down == "":
-		if m.Binding != "" {
-			r.add(Invalid, "MUT-01", p, "mutation.binding goes with mutation.up and mutation.down; without them mutate runs environment's scripts and reads environment.binding, so remove mutation.binding")
-		}
-	case m.Up == "" || m.Down == "":
-		if c.Environment == nil {
-			r.add(Invalid, "MUT-01", p, "mutation.up and mutation.down go together: give both, or neither and add environment: { up, down } for mutate to run those scripts in each copy")
-		} else {
-			r.add(Invalid, "MUT-01", p, "mutation.up and mutation.down go together: give both, or neither for mutate to run environment's scripts in each copy")
-		}
-	default:
-		fields = append(fields, struct{ key, value string }{"up", m.Up}, struct{ key, value string }{"down", m.Down})
-	}
-	for _, f := range fields {
-		if f.value == "" {
-			r.add(Invalid, "MUT-01", p, "mutation.%s is required", f.key)
-			paths = false
-			continue
-		}
-		if err := checkRelPath(f.value); err != nil {
-			r.add(Invalid, "MUT-01", p, "mutation.%s: %v; give a path relative to %s/", f.key, err, r.ProtectedRoot)
-			paths = false
-		}
-	}
-	if m.Up != "" && m.Down != "" {
-		tmpl := m.BindingTemplate()
-		got := model.Instance{Index: 1, Name: "proctor-1", Dir: sampleInstDir}.Text(tmpl)
-		onlyInstance, _ := model.TemplateRefs(tmpl)
-		switch {
-		case !onlyInstance:
-			r.add(Invalid, "MUT-01", p, "mutation.binding %q may hold only ${instance.dir}, ${instance.index} and ${instance.name}", tmpl)
-		case !filepath.IsAbs(got):
-			r.add(Invalid, "MUT-01", p, "mutation.binding %q must be an absolute path outside the repository, such as %s", tmpl, model.DefaultInstanceBinding)
-		case filepath.Clean(got) != got:
-			r.add(Invalid, "MUT-01", p, "mutation.binding %q is not in clean form (expected %q); write it that way", tmpl, filepath.Clean(got))
-		}
-	}
-	if !paths {
+	case m.Mutants == "":
+		r.add(Invalid, "MUT-01", p, "mutation.mutants is required")
 		return
-	}
-	for _, s := range []string{m.Up, m.Down} {
-		if s == "" {
-			continue
-		}
-		full := r.ProtectedRoot + "/" + s
-		data, ok, err := src.ReadFile(full)
-		switch {
-		case err != nil:
-			r.add(Invalid, "MUT-01", full, "cannot read the mutation script: %v; make it a readable file", err)
-		case !ok:
-			r.add(Invalid, "MUT-01", full, "the mutation script named in %s isn't there; create it, or correct the path", p)
-		default:
-			r.Hashes[full] = sha(data)
-		}
+	case checkRelPath(m.Mutants) != nil:
+		r.add(Invalid, "MUT-01", p, "mutation.mutants: %v; give a path relative to %s/", checkRelPath(m.Mutants), r.ProtectedRoot)
+		return
 	}
 	full := r.ProtectedRoot + "/" + m.Mutants
 	if full == r.ConfigPath || full == r.ProtectedRoot+"/"+c.Manifest || r.listed[full] {
@@ -253,30 +185,6 @@ func (r *Report) CheckMutantFiles(repoDir string, src Source, state func(p strin
 	if r.Config == nil || r.Config.Mutation == nil {
 		return
 	}
-	p := r.ConfigPath
-	if b := (model.Instance{}).Text(r.Config.Mutation.Binding); !refs.Has(r.Config.Mutation.Binding) && filepath.IsAbs(b) && filepath.Clean(b) == b {
-		if inside, err := insideDir(repoDir, b); err != nil {
-			r.add(Invalid, "MUT-01", p, "mutation.binding: %v", err)
-		} else if inside {
-			r.add(Invalid, "MUT-01", p, "mutation.binding %s is inside the repository; the binding must be written outside it", b)
-		}
-	}
-	if m := r.Config.Mutation; r.MutantsPath != "" && m.Up != "" && m.Down != "" {
-		ml := r.MutationLifecycle()
-		for _, s := range dedupeStrings([]string{ml.Up, ml.Down}) {
-			st, err := state(s)
-			switch {
-			case err != nil:
-				r.add(Invalid, "MUT-01", s, "%v", err)
-			case !st.Listed:
-				r.add(Invalid, "MUT-01", s, "the mutation script isn't tracked by Git, nor an untracked file Git doesn't ignore; add it to Git, or stop ignoring it")
-			case !st.Regular:
-				r.add(Invalid, "MUT-01", s, "the mutation script is a %s; it must be a regular file", st.Kind)
-			case !st.Exec:
-				r.add(Invalid, "MUT-01", s, "the mutation script isn't executable; Proctor runs it as a program (chmod +x, and a #! line)")
-			}
-		}
-	}
 	usable := map[string]bool{}
 	checked := map[string]bool{}
 	var g mutantFindings
@@ -386,35 +294,6 @@ func fileKind(m fs.FileMode) string {
 		return "regular file"
 	}
 	return "special file"
-}
-
-func insideDir(dir, p string) (bool, error) {
-	d, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		return false, err
-	}
-	existing, rest := p, ""
-	for {
-		if _, err := os.Lstat(existing); err == nil {
-			break
-		}
-		parent := filepath.Dir(existing)
-		if parent == existing {
-			break
-		}
-		rest = filepath.Join(filepath.Base(existing), rest)
-		existing = parent
-	}
-	resolved, err := filepath.EvalSymlinks(existing)
-	if err != nil {
-		return false, err
-	}
-	full := filepath.Join(resolved, rest)
-	rel, err := filepath.Rel(d, full)
-	if err != nil {
-		return false, err
-	}
-	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))), nil
 }
 
 func dedupeStrings(in []string) []string {

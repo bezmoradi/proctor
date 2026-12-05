@@ -1,12 +1,129 @@
 # Fakes
 
-The simulators that stand in for the services an application calls, and the stub drivers that read what each one received: HTTP, WebSocket, OpenID Connect, mail and gRPC, and how to run them in containers.
+A fake stands in for a service the application calls, and the `fake` driver reads what the application sent it and changes how it answers for one scenario. One program, `proctor-sim`, is the fake for HTTP, WebSocket, gRPC, OpenID Connect, mail and Amazon SES services; a fake you write yourself covers any other service, and [`proctor-spy`](#programs-the-application-starts) watches a program the application starts. All of them are read the same way.
+
+## The fake driver
+
+Declare one `fake` driver per fake, with the fake's `mode` in its policy:
+
+```yaml
+# proctor/proctor.yaml
+drivers:
+  payments: { official: fake, policy: { mode: http, file: environments/sims/payments.yaml } }
+  mail: { official: fake, policy: { mode: mail, file: environments/sims/mail.yaml } }
+  sms: { official: fake, policy: { mode: custom, redact: [$.body.card.number] } }
+  vendor: { official: fake, policy: { mode: spy } }
+```
+
+| Mode | Stands in for | Program | Operations | Entry `kind` |
+|---|---|---|---|---|
+| `http` | An HTTP service, an AI model's API included ([HTTP fakes](#http-fakes)) | `proctor-sim http` | `received`, `fail`, `respond` | `request` |
+| `ws` | A WebSocket service ([WebSocket fakes](#websocket-fakes)) | `proctor-sim ws` | `received`, `script` | `session` |
+| `grpc` | A gRPC service ([gRPC fakes](#grpc-fakes)) | `proctor-sim grpc` | `received`, `fail` | `call` |
+| `oidc` | An OpenID Connect provider ([OpenID Connect fakes](#openid-connect-fakes)) | `proctor-sim oidc` | `received`, `login` | `request` |
+| `mail` | A mail provider over SMTP and IMAP ([Mail fakes](#mail-fakes)) | `proctor-sim mail` | `received`, `fail`, `seed` | `email`, `refusal`, `imap` |
+| `ses` | Amazon SES ([SES fakes](#ses-fakes)) | `proctor-sim ses` | `received` | `email` |
+| `custom` | Any other service, through a fake you write ([Fakes you write](#fakes-you-write)) | yours | `received` | `message` |
+| `spy` | A program the application starts ([Programs the application starts](#programs-the-application-starts)) | `proctor-spy` | `received` | `exec` |
+
+- The policy is `mode`, required; `file`, the settings file the sim serves, for modes `http`, `ws`, `grpc`, `oidc` and `mail` ([The file a sim serves](#the-file-a-sim-serves)); and `redact`, for modes `custom` and `spy` ([Hiding what a fake records](#hiding-what-a-fake-records)). A missing or unknown mode, an unknown key, or a key the mode doesn't take is refused (exit 3, FAKE-01). `proctor diff` lists a changed `mode` or `redact` as `driver_policy_changed`.
+- The binding of a sim mode is `endpoint`, the sim's address as `http://` or `https://` (`http://` only for `mail`, its control API, and `ses`), `ca_bundle`, the CA file of a sim that serves TLS (modes `http`, `ws`, `grpc` and `oidc`), and `sim_file`, which Proctor sets. The binding of `custom` and `spy` is `file`, the absolute path of the JSONL file the fake writes, or `folder`, a folder whose files each read names ([Reading a JSONL file](#reading-a-jsonl-file)), and `repository`, which Proctor sets. No key may end in `_env`. A wrong binding is refused (exit 3, FAKE-05).
+- A sim-mode driver is ready when `GET <endpoint>/__proctor/routes` answers as `proctor-sim` in the policy's mode. An answer that shows the endpoint isn't that sim, or can't reach it as written, isn't retried, so readiness fails at once naming the cause: a 404, an endpoint that doesn't speak HTTP, an `https://` endpoint on a plain-HTTP server or an `http://` one on an HTTPS server, a certificate `ca_bundle` doesn't trust, or another mode, such as `GET /__proctor/routes answered as proctor-sim http, and driver mode is ws; point the endpoint at a proctor-sim ws, or set the driver's policy mode to http`. An answer over 15 MiB is ERROR.
+
+### Reading what a fake received
+
+Every scenario shares a fake, so a scenario marks where it starts and reads after the mark. `<driver>.received` reads what the fake recorded, oldest first:
+
+```yaml
+steps:
+  - id: mark
+    do: mail.received
+    expect: { present: [$.last_seq] }
+    save: { mark: $.last_seq }
+  - id: send
+    do: app.run
+    with: { command: send-invoice }
+    expect: { equal: { $.exit_code: 0 } }
+  - id: sent
+    do: mail.received
+    with: { after: "${mark}", where: { $.kind: email, $.envelope_to: { contains: customer@example.test } } }
+    expect:
+      equal: { $.count: 1, "$.entries[0].subject": "Invoice INV-${run.id}" }
+      contains: { "$.entries[0].text": "Total: 42.00 EUR" }
+```
+
+A scenario whose entry holds `${run.id}` needs no mark: `with: { text_contains: "INV-${run.id}" }`.
+
+- `received` takes, all optional:
+  - `after`: a whole number, or a saved `"${mark}"` written as the whole value; only entries with a larger `seq` are in scope.
+  - `where`: at most 32 entry paths, each mapped to an exact JSON value, `{ matches: <RE2> }`, which must match the whole of a text value, or `{ contains: <value> }`, which holds for a list with an element equal to the value and for a text holding the value as a substring. An entry is in scope when every path holds. A path is written as in specifications, `$` then `.name`, `['name']`, `[0]` or `[-1]` (from the end), plus `[*]` for every element of a list and a filter, `[?@.role=='user']`; a path through `[*]` or a filter holds when any value it reaches does, and a path that reaches nothing never holds. An object whose one key is `matches` or `contains` reads as the condition. In modes `mail` and `ses`, a path under an address field (`envelope_from`, `envelope_to`, `from`, `to`, `cc`, `bcc`, `reply_to`) compares text without regard to case, as mail does, so `customer@example.test` matches `Customer@Example.TEST`; every other path compares exactly (feature `fake.address_case`). A pattern is written out, never through `${...}`, and `$.route` (modes `http` and `ws`), `$.method` (`grpc`) and `$.client` (`oidc`) take a name written out, so the step's target is fixed.
+  - `text_contains`: keeps an entry when a text, number or key anywhere in it but `seq`, `truncated`, `at` and `kind` holds the text.
+  - `file`: for `custom` and `spy` with a `folder` binding only, the file to read under the folder ([Reading a JSONL file](#reading-a-jsonl-file)).
+- The fact is `count` (every entry in scope, not only those returned), `entries` (at most 100 and 12 MiB of them, oldest first), `unmatched` (in modes `http`, `ws` and `grpc`, entries after `after` no route matched, and in mode `oidc` requests to a path that isn't an endpoint, whatever `where` says; 0 in the other modes), `last_seq` (the newest entry's `seq`, whatever `where` keeps), `partial_bytes` (in modes `custom` and `spy`, the bytes of a last line without its line feed, not read yet; 0 for a sim), `overflow` and `overflow_reason`.
+- An entry is one JSON object: `seq` and `truncated`, which the reader sets, `at` (when it arrived, RFC 3339) and `kind`, with the mode's own fields beside them, so a claim reads `"$.entries[0].subject"`. Each mode's section lists its fields. `truncated` is true when something in the entry was cut, such as a body over 64 KiB.
+- `overflow` is true when entries in scope were dropped (a sim's log keeps the newest ones; a JSONL file was truncated or replaced), when more than 100 entries or 12 MiB of them are in scope, when an entry in scope is `truncated`, or, in a JSONL file, when a line in scope is over 1 MiB or is one an earlier step was ERROR FAKE-04 for. Then every claim on `$.entries` or `$.count` but `any` and `present` fails, naming the reason; narrow the read with `after` or `where`.
+- Validation refuses an operation, a `with` key or a `where` path the mode doesn't have, and an `expect` or `save` path into `$.entries` naming a field the mode's entry doesn't have, `any`, `none` and `count` claims and `expect_one_of` included, so a claim on a mistyped field can't pass (exit 3, FAKE-01). It also refuses `received` in setup (FIX-03), and `${fill(...)}` and `${secret...}` anywhere. TIME-14 applies (see [Streams](apis.md#streams)).
+- A name in `where` the sim's settings file doesn't have, such as a `$.route`, `$.method`, `$.client` or `$.user`, is ERROR FAKE-02 at run time, never a count of 0.
+
+### Faults and answers
+
+The operations besides `received` change how a sim answers for one scenario: `fail` (modes `http`, `grpc` and `mail`) injects a fault, `respond` (`http`) gives a route a list of answers, `script` (`ws`) changes how a route answers, `login` (`oidc`) says who logs in, and `seed` (`mail`) puts messages into a mailbox. Each mode's section gives its arguments. Each opens a handle that lasts until the end of the scenario, passed, failed or errored: the driver deletes it then, and any still open when it stops, and `for` (1s to 1h, default 10m) bounds it, so one a stopped run left behind ends by itself.
+
+- The fact of each is `id`, `target` (what it acts on, such as `routes/vendor_login`), `active`, `expires_at` and `last_seq`, the sim's newest `seq` when it took effect, which a step saves as its mark.
+- A control that overlaps an active one on the same target is ERROR FAKE-03, naming the active one and its expiry; wait for it to expire, or delete it with `DELETE` on the sim's control API.
+- Each acts on its target and needs a later `received` on the same driver as its state check (EXE-07). A `received` counts as the state check of a step on the application only through a relation, declared when the application's code shows that the step reaches that fake: `{ act: { driver: http, target: /api/refunds }, shows: [{ driver: payments, target: routes/create_refund }] }`. Each mode's section names its targets.
+
+### Secrets sent to a fake
+
+After every sample of `received`, Proctor looks in each entry for every credential and secret it knows, as it does in [telemetry](telemetry.md). A hit FAILs the step at once with reason `secret_sent_to_fake`, without sampling again, since the service the fake stands for, every recipient of the mail, or the program the application started, would get it (feature `fake.secret_scan`). A value found in an entry fails only the first scenario that reads it there, so an entry that grows between reads, such as a WebSocket session or a request whose status is filled in after the answer, fails a later scenario only for what is new in it; an entry no read covers isn't searched; the report names the path, such as `$.entries[0].headers.x-api-key`, and whose value it holds, and shows the value only as `[redacted]`. In mode `spy` the program's `argv` is searched too.
+
+A value the application is meant to send there, such as the credential of the user it acts for in a header the sim doesn't already hide, belongs under the sim's `redact` ([Hiding what a fake records](#hiding-what-a-fake-records)), which the sim applies before it keeps anything. A spy's own `secret_hits` never fails a step by itself: a program may be meant to get a secret, so a specification claims `"$.entries[0].secret_hits": []` where it must not.
+
+### Hiding what a fake records
+
+- Every sim writes `[redacted]` in place of `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Auth-Token`, `X-Subject-Token`, `Private-Token` and `X-Api-Key` (gRPC metadata of the same names), and of what its settings file's `redact` lists, before it keeps anything, so a hidden value is never in the log or the report. Each mode's section says what its `redact` takes.
+- In modes `custom` and `spy`, the driver hides the same headers of a custom entry and each place the policy's `redact` lists, before anything else sees the entry: at most 32 paths starting with one of the mode's entry fields, with indexes and `[*]` but no filters, such as `redact: [$.body.card.number]` or `redact: [$.argv[2]]`. Each value there reads as `[redacted]`. List a place the application is meant to send a credential to, and have the fake check that credential itself and note the result in `meta`, such as `"meta": {"key_ok": true}`.
+
+### The file a sim serves
+
+The policy of a `http`, `ws`, `grpc`, `oidc` or `mail` fake names the file its sim must serve, so a run can't pass against a sim that answers from another file:
+
+```yaml
+drivers:
+  payments: { official: fake, policy: { mode: http, file: environments/sims/payments.yaml } }
+  stream: { official: fake, policy: { mode: ws, file: environments/sims/stream.yaml } }
+  ledger: { official: fake, policy: { mode: grpc, file: environments/sims/ledger.yaml } }
+  idp: { official: fake, policy: { mode: oidc, file: environments/sims/identity.yaml } }
+  mail: { official: fake, policy: { mode: mail, file: environments/sims/mail.yaml } }
+```
+
+- `file` is a clean path relative to `proctor/`, written out rather than through `${...}`. Validation reads and hashes the file, and in mode `http` each `file` its routes answer with, and in mode `grpc` each `.proto` file its `protos` lists, beside it, and refuses a path that isn't clean, leaves `proctor/` or isn't there (exit 3, SIM-01). Keep the file under `proctor/environments/`, such as `proctor/environments/sims/payments.yaml`, so it's protected and `proctor diff` shows its changes; elsewhere under `proctor/` it would be taken for an unlisted specification (INT-05).
+- Proctor gives the driver the file's SHA-256 in the binding as `sim_file`, and refuses a binding that sets it (exit 3, SIM-01). Before the first scenario, the driver compares it with the one the sim reports in `GET /__proctor/routes`, and the answer files' and `.proto` files' with its `files`. `proof sim_file: proven` names the file; a sim started with another file, an edited copy, or the same file beside other answer or `.proto` files fails it, which stops the run (`trust_violation`, exit 4, SIM-01). An authoritative run reads the file from the tested commit, so its sim must serve the committed bytes.
+- In a local run, without `file`, `proof sim_file` is `unproven`: nothing ties the sim to a reviewed file, and the file may even sit outside the protected folder, where `proctor diff` doesn't see it. Name the file whenever the sim serves it as committed; leave the key out only when the environment writes the file as it starts, such as one holding each instance's ports, and keep its template under `proctor/environments/`.
+- An authoritative run, and its rehearsal, refuses a fake of these modes without `file` before any driver starts (`integrity_violation`, exit 4, SIM-01), naming the key to add, and `environments/sims/<driver name>.yaml` as its value only when that file exists: a result for a commit can't rest on a fake that may answer from a file no one reviewed. An authoritative run has one instance, so a file that would hold an instance's ports can be committed with that instance's values. `proctor validate` doesn't know the mode of the run and accepts the driver; rehearse the run ([Rehearsing a run](../../guides/ci-github.md#rehearsing-a-run)) to see the refusal before a pull request does. Feature `sim01.authoritative_file_required`.
+- `proctor diff` reads a file `file` names as that sim's file, and lists the key removed as `sim_file_unbound` ([Simulator route files](../diff.md#simulator-route-files)).
+
+### Fakes standing in for the application
+
+A sim stands in for a service the application calls, never for the application. Before the first scenario, the `browser`, `grpc`, `http`, `lambda`, `mcp` and `ws` drivers each send one `GET /__proctor/routes` to their `base_url`'s origin (`ws://` read as `http://` and `wss://` as `https://`), a grpc driver's `target`, over HTTP/1.1 and, when that fails, over HTTP/2, since a gRPC server answers only HTTP/2, or each lambda function's `endpoint` (feature `lambda.not_a_sim`):
+
+- An answer as `proctor-sim`, in any mode, fails `proof not_a_sim` and stops the run (`trust_violation`, exit 4, SIM-02), so a binding or script that points the application's driver at a fake, such as a sim started on the application's port, can't pass. Any other answer, a 404 included, proves it; a request that fails leaves it `unproven`.
+- A sim adds `forwarded: true` to its answer when the request carried `Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto` or `Via`, as when an application passes paths it doesn't serve on to a faked service; the proof is then `unproven`, since the target may only be forwarding.
+- A program that is itself a sim, as in Proctor's own checks and the [environment example](../../../examples/environment/README.md), says so with `sim_target: true` in its driver's policy, and the proof is then `unproven` (features `browser.sim_target`, `grpc.sim_target`, `http.sim_target`, `lambda.sim_target`, `mcp.sim_target` and `ws.sim_target`). An authoritative run checks the application itself, so it refuses the key (exit 4, SIM-02), and `proctor diff` lists it gained as `sim_target_allowed`.
+- The check finds Proctor's own sims only; a fake written by hand doesn't answer as one. `proctor diff` also lists a sim route, added or changed, that could answer what a step sends to the application, as `sim_route_answers_app` ([Simulator route files](../diff.md#simulator-route-files)).
+
+### The sim program
+
+`proctor-sim MODE [flags]` runs one sim, with MODE one of `http`, `ws`, `grpc`, `oidc`, `mail`, `ses` and `otel` (the [telemetry receiver](telemetry.md)); without a mode, or with an unknown one, it prints its usage and exits 2, and `proctor-sim version` prints its version. Run one sim per faked service, each with its own address, settings file and driver.
+
+- `--file FILE` is the settings file in modes `http`, `ws` and `grpc` (a route file) and `oidc` and `mail` (a configuration). It is strict YAML, like Proctor's own files: unknown or duplicate keys, anchors, aliases, merge keys, explicit tags and a second document are refused, and the sim exits 2 naming the line.
+- `--addr` is the address it listens on (mail's ports have flags of their own). `--tls-name NAMES --ca-out FILE`, or `--cert FILE --key FILE`, serve TLS ([HTTP fakes](#http-fakes)).
+- Every mode answers `GET /__proctor/routes` with `sim: proctor-sim`, its `mode`, its version, and what the mode adds, such as the settings file's `sha256`, and every fake mode serves `GET /__proctor/received?after=N&where=<JSON object>&text_contains=TEXT`, which answers the fact `received` gives; a wrong parameter answers 400 with `code: bad_query`. `POST /__proctor/reset` clears the log and the mode's faults, answers, scripts, logins or seeds, for scripts between runs; `seq` keeps counting.
+- A sim logs one line per request, session, call or message, without headers, bodies or credentials, exits 2 on any problem with its settings file or flags, and stops within 5 s on SIGINT or SIGTERM.
 
 ## HTTP fakes
 
-`proctor-sim-http` stands in for an HTTP service your application calls, such as a vendor API, and the `stub` driver reads the requests it got and makes it fail on demand. Run one sim per faked service, each with its own `--addr`, route file and driver, such as `payments: { official: stub }` in `proctor.yaml` and `payments: { endpoint: "https://payments.sim.test:18194", ca_bundle: /tmp/sim/payments-ca.pem }` in the binding.
-
-Keep the route file under `proctor/environments/`, such as `proctor/environments/sims/payments.yaml`, so it's protected and `proctor diff` shows its changes; elsewhere under `proctor/` it would be taken for an unlisted specification (INT-05). Name it in the driver's policy, `payments: { official: stub, policy: { routes: environments/sims/payments.yaml } }`, so a run checks that the sim serves it ([The file a sim serves](#the-file-a-sim-serves)). It is strict YAML, like Proctor's own files: unknown or duplicate keys, anchors, aliases, merge keys, explicit tags and a second document are refused, and the sim exits 2 naming the line.
+`proctor-sim http` stands in for an HTTP service your application calls, such as a vendor API, and a fake of mode `http` reads the requests it got and makes it fail or answer otherwise on demand: `payments: { official: fake, policy: { mode: http, file: environments/sims/payments.yaml } }` in `proctor.yaml`, and `payments: { endpoint: "https://payments.sim.test:18194", ca_bundle: /tmp/sim/payments-ca.pem }` in the binding. The route file, here `proctor/environments/sims/payments.yaml`, is what the sim answers from:
 
 ```yaml
 # proctor/environments/sims/payments.yaml
@@ -92,11 +209,9 @@ routes:
 - `cors` answers a browser that calls the faked service from another origin, such as a single-page application. `origins` lists origins in lower case, with `:*` for any port (`http://127.0.0.1:*`); `credentials: true` adds `Access-Control-Allow-Credentials: true`; `headers` lists the request headers a preflight may ask for, in any case (a page sending JSON asks for `content-type`); `expose` lists the answer headers the page may read. Every answer then has `Vary: Origin`, and an answer to a listed `Origin` has `Access-Control-Allow-Origin` with that origin, faults and unmatched requests included, so the page sees an injected status instead of a network error.
 - With `cors`, the sim answers a preflight (`OPTIONS` with `Origin` and `Access-Control-Request-Method`) itself: 204, allowing the method and headers asked for, when the origin is listed, every header asked for is in `headers`, and a route has that method and path; otherwise 403 with `X-Proctor-Sim: cors` and the reason, which the sim's log line also gives. A preflight is logged with `route: "(cors)"`, isn't counted in `unmatched`, and takes no fault, not even one on `"*"`.
 
-The sim logs every request before it answers. It writes `[redacted]` in place of `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Auth-Token`, `X-Subject-Token`, `Private-Token`, `X-Api-Key` and what `redact` lists before it keeps anything, so a hidden value is never in the log or the report: `headers`, `json_paths` (keys joined by dots, in a JSON body), `query`, and `form`, field names whose values it replaces as `name=[redacted]` in any body that isn't JSON. To check that the application sent the right credential, match it in a route (`headers: { authorization: "Bearer sim-vendor" }`, or `form: { client_secret: sim-secret }`) and count that route's requests. Other bodies are kept as they are.
+The sim logs every request before it answers, hiding what [Hiding what a fake records](#hiding-what-a-fake-records) says. The route file's `redact` adds `headers`, `json_paths` (keys joined by dots, in a JSON body), `query`, and `form`, field names whose values it replaces as `name=[redacted]` in any body that isn't JSON. To check that the application sent the right credential, match it in a route (`headers: { authorization: "Bearer sim-vendor" }`, or `form: { client_secret: sim-secret }`) and count that route's requests. Other bodies are kept as they are.
 
-After every sample of `stub.received` or `wsstub.sessions`, Proctor looks in what the application sent, as the sim kept it, for every credential and secret it knows, as it does in [telemetry](telemetry.md): each request's `path`, `query`, `headers`, `body` and `body_text`, and each session's `path`, `query`, `headers` and its messages' `text` and `json`. A hit FAILs the step at once with reason `secret_sent_to_fake`, without sampling again, since the service the sim stands for would get it; a request or session is searched in the first scenario that reads it, and a session's later messages in the scenario that reads them, as for [telemetry](telemetry.md); the report names the path, such as `$.sessions[0].messages[0].json.token`, and whose value it holds, counting a message's `text` and its `json` as one place, and shows the value only as `[redacted]` (features `stub.secret_scan` and `wsstub.secret_scan`). A value the application is meant to send there, such as the credential of the user it acts for in a header the sim doesn't already hide, belongs under `redact`, which the sim applies before it keeps anything.
-
-Every scenario shares the sim's log, so a scenario marks where it starts and reads after the mark. `stub.fail` opens a handle whose fault lasts until the end of the scenario, passed, failed or errored:
+A fault makes a route fail until the end of the scenario:
 
 ```yaml
 steps:
@@ -113,41 +228,28 @@ steps:
     expect: { equal: { $.status: 502, $.body.error: upstream_unavailable } }
   - id: saw-fault
     do: payments.received
-    with: { route: vendor_login, after: "${mark}" }
+    with: { after: "${mark}", where: { $.route: vendor_login } }
     expect:
       equal: { $.count: 2, $.unmatched: 0 }
-      any: { $.requests: { fault: true, status: 503 } }
+      any: { $.entries: { fault: true, status: 503 } }
 ```
 
 Without a fault, take the mark with a read: `do: payments.received`, `save: { mark: $.last_seq }`.
 
-A fault is also how one scenario gets another answer from a route: `status: 200` with `json` (or `text`) replaces the route's answer until the scenario ends, as for an introspection that says a token is inactive, while every other scenario still gets the route's own answer; for different answers in turn, use `stub.respond` ([Answer sequences](#answer-sequences)). It is a `stub.fail` like any other: it acts, so a later `stub.received` on the driver checks it (EXE-07), and its requests are logged with `fault: true`. It carries the file's `headers` and `cors` headers, not the route's own.
+- An entry (`kind: request`) has `route`, `method`, `host`, `path` (escaped, without the query), `tls`, `query`, `headers`, `body` or `body_text`, `body_truncated`, `body_invalid`, `body_bytes`, `status` and `fault`. `status` is 0 when no answer was sent: a `reset`, or a client that gave up during a delay. `truncated` is `body_truncated`: the body was cut at 64 KiB.
+- `route` is `""` when no route matched the request, `"(cors)"` for a preflight and `"(tunnel)"` for a `CONNECT` the sim opened a tunnel for. `tls` is true when the request reached the sim over TLS: through such a tunnel, or on a sim that serves HTTPS. `headers` and `query` map each name to the list of its values, in the order sent, with header names in lower case: claim `"$.entries[0].headers.user-agent": [shop/1.4]`, or one value with `"$.entries[0].headers.user-agent[0]"`.
+- `fail` takes `route` (an id, or `"*"` for every request, unmatched ones included), then exactly one of `status` (400 to 599, with optional `headers` and `json` or `text`) and `reset: true` (the connection is reset without an answer), with an optional `delay` before either; `delay` alone gives a slow but normal answer, which with the application's timeout is a timeout. `times` (1 to 10,000) limits how many requests it changes, and `for` how long it lasts. A status that isn't an error is refused (FAKE-01): give the route another answer with `respond` ([Answer sequences](#answer-sequences)). A faulted request is logged with `fault: true`, and its answer carries the file's `headers` and `cors` headers, not the route's own.
+- A route has at most one active fault or set of answers, and `"*"` overlaps every route (FAKE-03). `fail` and `respond` act on `routes/<id>` (`routes` for `"*"`); `received` reads `routes/<id>` when `where` names an exact `$.route`, else `routes`.
+- Validation also refuses a wrong combination of `fail`'s or `respond`'s arguments (FAKE-01).
 
-```yaml
-- id: token-revoked
-  do: identity.fail
-  as: revoked
-  with: { route: introspect_active, status: 200, json: { active: false } }
-  expect: { equal: { $.active: true } }
-  save: { mark: $.last_seq }
-```
-
-- `stub.received` takes `route`, `method` (`CONNECT` too), `path` (the escaped path, without the query) and `after` (a number, or a saved `"${mark}"`), all optional. Its fact has `count`, `requests` (oldest first, each with `seq`, `at`, `route`, `method`, `host`, `path`, `tls`, `query`, `headers`, `body` or `body_text`, `body_truncated`, `body_invalid`, `body_bytes`, `status` and `fault`), `unmatched` (requests no route matched after `after`, whatever the other filters), `last_seq`, `overflow` and `overflow_reason`. `status` is 0 when no answer was sent: a `reset`, or a client that gave up during a delay.
-- A request's `route` is `""` when no route matched it, `"(cors)"` for a preflight and `"(tunnel)"` for a `CONNECT` the sim opened a tunnel for. `tls` is true when the request reached the sim over TLS: through such a tunnel, or on a sim that serves HTTPS. Its `headers` and `query` map each name to the list of its values, in the order sent, with header names in lower case: claim `"$.requests[0].headers.user-agent": [shop/1.4]`, or one value with `"$.requests[0].headers.user-agent[0]"`.
-- `overflow` is true when requests in scope were dropped from the log, when more than 100 are in scope, or when an in-scope body was cut at 64 KiB. Then every claim on `$.requests` or `$.count` but `any` and `present` fails, naming the reason; narrow the read with `after`, `route` or `path`.
-- `stub.fail` takes `route` (an id, or `"*"` for every request, unmatched ones included), then exactly one of `status` (with optional `headers` and `json` or `text`) and `reset: true` (the connection is reset without an answer), with an optional `delay` before either; `delay` alone gives a slow but normal answer, which with the application's timeout is a timeout. `times` (1 to 10,000) limits how many requests it changes, and `for` (1s to 1h, default 10m) how long it lasts, so a fault a stopped run left behind ends by itself. Its fact is `id`, `route`, `active`, `expires_at` and `last_seq`. The driver deletes the fault when the scenario ends, and any fault still open when it stops.
-- A route has at most one active fault or set of answers, and `"*"` overlaps every route: another on it is ERROR STUB-03, naming the active one and its expiry. A `route` that isn't in the sim's route file is ERROR STUB-02 at run time, never a count of 0.
-- Validation refuses a wrong combination of `fail`'s or `respond`'s arguments (STUB-01), `stub.received` in setup (FIX-03), and `${fill(...)}` and `${secret...}` in any of them. `stub.fail` and `stub.respond` act on `routes/<id>` (`routes` for `"*"`) and need a later `stub.received` on the same driver as their state check (EXE-07); TIME-14 applies to `stub.received` (see [Streams](apis.md#streams)).
-- A read on the sim counts as the state check of a request to the application only through a relation, declared when the application's code shows that the request calls that route: `{ act: { driver: http, target: /api/refunds }, shows: [{ driver: payments, target: routes/create_refund }] }`.
-
-For HTTPS, `--tls-name payments.sim.test,127.0.0.1 --ca-out /tmp/sim/payments-ca.pem` makes a CA in memory, valid for 30 days, signs a certificate with those names, and writes only the CA certificate (mode 0644; a symbolic link there is refused). No key touches the disk: the CA's key lives in the sim's memory and goes when it stops. The CA can sign only the names the sim starts with, those of `--tls-name` and of the route file's `intercept` ([Fixed HTTPS hosts](#fixed-https-hosts)), through a critical name constraint, so a client that trusts it accepts it for no other host; even so, make only the test client trust it, never a system store or a browser profile you use. A restarted sim makes a new CA, so start it before the clients that read the file, and mount the file's folder into a container rather than the file, which the sim replaces. Make the application trust that file (for example with `SSL_CERT_FILE` or `NODE_EXTRA_CA_CERTS`), give it to the driver as `ca_bundle`, and reach the host name through a compose network alias or a hosts entry. `--cert FILE --key FILE` serves your own pair instead. TLS 1.2 is the minimum, the sim speaks HTTP/1.1 only, and client certificates aren't supported. The route file's sha256 is in `GET /__proctor/routes`, with each `file` answer's as `files` (feature `sim_http.files_sha256`), and in the sim's first log line.
+For HTTPS, `--tls-name payments.sim.test,127.0.0.1 --ca-out /tmp/sim/payments-ca.pem` makes a CA in memory, valid for 30 days, signs a certificate with those names, and writes only the CA certificate (mode 0644; a symbolic link there is refused). No key touches the disk: the CA's key lives in the sim's memory and goes when it stops. The CA can sign only the names the sim starts with, those of `--tls-name` and of the route file's `intercept` ([Fixed HTTPS hosts](#fixed-https-hosts)), through a critical name constraint, so a client that trusts it accepts it for no other host; even so, make only the test client trust it, never a system store or a browser profile you use. A restarted sim makes a new CA, so start it before the clients that read the file, and mount the file's folder into a container rather than the file, which the sim replaces. Make the application trust that file (for example with `SSL_CERT_FILE` or `NODE_EXTRA_CA_CERTS`), give it to the driver as `ca_bundle`, and reach the host name through a compose network alias or a hosts entry. `--cert FILE --key FILE` serves your own pair instead. TLS 1.2 is the minimum, the sim speaks HTTP/1.1 only, and client certificates aren't supported. The route file's sha256 is in `GET /__proctor/routes`, with each `file` answer's as `files`, and in the sim's first log line.
 
 To see which hosts a command or application tries to reach, start the sim with `--proxy` and point the program's proxy at it, such as `HTTPS_PROXY` and `http_proxy` set to `http://127.0.0.1:18194` through the cli binding's `values`. The sim forwards nothing to any real host:
 
-- each `CONNECT host:port`, which an HTTPS request through a proxy starts with, is logged with `method: CONNECT`, `host: <host>:<port>`, `path: ""` and `route: ""`, counted in `unmatched`, and answered `403` with `X-Proctor-Sim: proxy`, so no tunnel opens and the client fails (curl exits 56); a `stub.fail` on `"*"` changes that answer, as for any unmatched request. A host the route file's `intercept` lists is answered instead ([Fixed HTTPS hosts](#fixed-https-hosts));
+- each `CONNECT host:port`, which an HTTPS request through a proxy starts with, is logged with `method: CONNECT`, `host: <host>:<port>`, `path: ""` and `route: ""`, counted in `unmatched`, and answered `403` with `X-Proctor-Sim: proxy`, so no tunnel opens and the client fails (curl exits 56); a `fail` on `"*"` changes that answer, as for any unmatched request. A host the route file's `intercept` lists is answered instead ([Fixed HTTPS hosts](#fixed-https-hosts));
 - a plain-HTTP proxy request, such as `GET http://updates.example.test/latest`, is matched against the routes by its host and path like any request, so a route can answer it, and logged with that `host`; with `--proxy` it never reaches `/__proctor/`, whatever its path.
 
-Without `--proxy`, a `CONNECT` is logged the same way and answered `405` with `X-Proctor-Sim: not-a-proxy`. A read on the sim's stub driver, here named `proxy`, shows each host the program tried:
+Without `--proxy`, a `CONNECT` is logged the same way and answered `405` with `X-Proctor-Sim: not-a-proxy`. A read of the sim's fake, here named `proxy`, shows each host the program tried:
 
 ```yaml
 - id: tried
@@ -156,13 +258,13 @@ Without `--proxy`, a `CONNECT` is logged the same way and answered `405` with `X
   expect:
     equal:
       $.count: 1
-      $.requests[0].method: CONNECT
-      $.requests[0].host: "updates.example.test:443"
+      $.entries[0].method: CONNECT
+      $.entries[0].host: "updates.example.test:443"
 ```
 
 A `network: none` cli command can't reach the sim either, since loopback is cut too ([CLI checks](programs.md#cli-checks)): use the proxy to see what a command tries, and `network: none` to show that it works without any of it.
 
-`POST /__proctor/reset` clears the log, the faults and the answers, for scripts between runs; `seq` keeps counting. Not supported: state kept between requests (for answers in turn, use [answer sequences](#answer-sequences)), record mode, forwarding a request to its real host, OpenAPI-generated answers, XML bodies, HTTP/2, streaming answers other than an AI model's event stream, WebSockets ([WebSocket fakes](#websocket-fakes) has a sim of its own) and reloading the route file.
+Not supported: state kept between requests (for answers in turn, use [answer sequences](#answer-sequences)), record mode, forwarding a request to its real host, OpenAPI-generated answers, XML bodies, HTTP/2, streaming answers other than an AI model's event stream, WebSockets ([WebSocket fakes](#websocket-fakes) has a sim of its own) and reloading the route file.
 
 ### Fixed HTTPS hosts
 
@@ -179,7 +281,7 @@ routes:
 ```
 
 ```sh
-proctor-sim-http --routes proctor/environments/sims/vendor.yaml --addr 127.0.0.1:18194 --proxy --ca-out /tmp/sim/vendor-ca.pem
+proctor-sim http --file proctor/environments/sims/vendor.yaml --addr 127.0.0.1:18194 --proxy --ca-out /tmp/sim/vendor-ca.pem
 HTTPS_PROXY=http://127.0.0.1:18194 curl --cacert /tmp/sim/vendor-ca.pem https://api.vendor.example.test/repos/acme/tool/releases/latest
 ```
 
@@ -196,17 +298,17 @@ HTTPS_PROXY=http://127.0.0.1:18194 curl --cacert /tmp/sim/vendor-ca.pem https://
   expect: { equal: { $.exit_code: 0, $.stdout_json.latest: v1.4.0 } }
 - id: asked
   do: vendor.received
-  with: { route: latest_release, after: "${mark}" }
+  with: { after: "${mark}", where: { $.route: latest_release } }
   expect:
     equal:
       $.count: 1
-      $.requests[0].tls: true
-      "$.requests[0].headers.user-agent": [tool/1.3.0]
+      $.entries[0].tls: true
+      "$.entries[0].headers.user-agent": [tool/1.3.0]
 ```
 
 ### Answer sequences
 
-`stub.respond` gives one scenario a list of answers for one route, served in order, one to each request the route matches, then the route's own answer again. Each answer takes what a route's `respond` takes but `file`: `status` (default 200), `headers`, at most one of `json`, `text`, `anthropic` and `openai`, and `delay`, with the same templates, so `{{body.id}}` copies the request's `id` and `{{seq}}` is the request's number in the log. Like a fault it opens a handle, lasts until the scenario ends (`for`, 1s to 1h, default 10m, bounds it), carries the file's `headers` and `cors` headers but not the route's own, and logs each request it answers with `fault: true`:
+`respond` gives one scenario a list of answers for one route, served in order, one to each request the route matches, then the route's own answer again, or, with `then: keep`, the last answer again until the scenario ends (feature `fake.respond_keep`). Each answer takes what a route's `respond` takes but `file`: `status` (default 200), `headers`, at most one of `json`, `text`, `anthropic` and `openai`, and `delay`, with the same templates, so `{{body.id}}` copies the request's `id` and `{{seq}}` is the request's number in the log. Like a fault it carries the file's `headers` and `cors` headers but not the route's own, and logs each request it answers with `fault: true`:
 
 ```yaml
 - id: retry-then-answer
@@ -218,12 +320,23 @@ HTTPS_PROXY=http://127.0.0.1:18194 curl --cacert /tmp/sim/vendor-ca.pem https://
       - { status: 529, json: { type: error, error: { type: overloaded_error, message: Overloaded } } }
       - { anthropic: { tool_use: { name: route_ticket, input: { queue: billing } } } }
       - { anthropic: { text: "Ticket from {{body.metadata.user_id}} sent to billing." } }
-  expect: { equal: { $.active: true, $.answers: 3 } }
+  expect: { equal: { $.active: true } }
   save: { mark: $.last_seq }
 ```
 
-- `stub.respond` takes `route` (a route id; not `"*"`), `answers` (1 to 100) and `for`. Its fact is `id`, `route`, `active`, `answers` (how many it set), `expires_at` and `last_seq`, as for `stub.fail`. It acts on `routes/<id>`, so a later `stub.received` on the driver checks it (EXE-07).
-- Validation refuses a reference in `route`, `status`, `delay` or `for`, more than one body in an answer, a body on a 204 or 304, an `anthropic` or `openai` answer with a status other than 200 or its own `Content-Type`, an unknown template and an unknown key (STUB-01, EXE-01). The sim checks the rest when the step runs, such as a `{{path.<name>}}` the route's path lacks or a `tool_use` stop without a tool block, and the step is ERROR STUB-01 naming the answer.
+One scenario gets another answer from a route for all its requests with `then: keep`, as for an introspection that says a token is inactive, while every other scenario still gets the route's own answer:
+
+```yaml
+- id: token-revoked
+  do: identity.respond
+  as: revoked
+  with: { route: introspect_active, answers: [{ json: { active: false } }], then: keep }
+  expect: { equal: { $.active: true } }
+  save: { mark: $.last_seq }
+```
+
+- `respond` takes `route` (a route id; not `"*"`), `answers` (1 to 100), `then` (`route`, the default, or `keep`) and `for`. It acts on `routes/<id>`.
+- Validation refuses a reference in `route`, `status`, `delay`, `then` or `for`, more than one body in an answer, an `anthropic` or `openai` answer with a status other than 200 or its own `Content-Type`, an unknown template and an unknown key (FAKE-01, EXE-01). The sim checks the rest when the step runs, such as a `{{path.<name>}}` the route's path lacks or a `tool_use` stop without a tool block, and the step is ERROR FAKE-01 naming the answer.
 
 ### Faking an AI model
 
@@ -252,7 +365,7 @@ routes:
 - `anthropic` takes `text`, `tool_use: { name, input }` or both (text first), or `content`, a list of `{ text: ... }` and `{ tool_use: { name, input } }` blocks in order; `stop_reason` (`end_turn`, `max_tokens`, `stop_sequence` with `stop_sequence`, `tool_use`, `pause_turn`, `refusal` or `model_context_window_exceeded`; default `tool_use` when there is a tool block, else `end_turn`); `model` (default: the request's `model`); and `usage: { input_tokens, output_tokens }` (default 0). The reply has `id` `msg_sim_<seq>` and each tool block `toolu_sim_<seq>_<index>`. Streamed, it is `message_start`, then for each block `content_block_start`, its deltas (`text_delta` word by word, or `input_json_delta` holding the input's JSON in pieces) and `content_block_stop`, a `ping` after the first block's start, then `message_delta` with the stop reason and `output_tokens`, and `message_stop`, as in Anthropic's [streaming](https://platform.claude.com/docs/en/build-with-claude/streaming) reference.
 - `openai` takes `text`, `tool_calls` (a list of `{ name, arguments }`) or both; `finish_reason` (`stop`, `length`, `tool_calls` or `content_filter`; default `tool_calls` when there are calls, else `stop`); `model`; and `usage: { prompt_tokens, completion_tokens }`. `arguments` is a mapping, sent as the JSON text the API sends. Streamed, it is `chat.completion.chunk` events: the role, the text word by word, each call's `id`, `type` and `name` then its arguments in pieces, a last chunk with `finish_reason`, a usage chunk with no choices when the request asks for it with `stream_options.include_usage`, and `data: [DONE]`.
 - A tool's name holds only letters, digits, `_` and `-`, and its `input` or `arguments` is a mapping (default `{}`). Templates work in texts, inputs and `model`, as in `json`. An unknown key, a second body, a status other than 200 and a `Content-Type` header are refused (exit 2); answer an API error, such as a 529 `overloaded_error`, with `status` and `json`.
-- `match.anthropic` and `match.openai` (one per route) take `tools_exactly` (the request offers exactly these tools, in any order; `[]` for none), `tools_include` (it offers at least these), `prompt_matches` (an RE2 pattern the text of the last `user` message must match as a whole, its text blocks joined by line breaks; write `(?s).*word.*` to find a word), `first_prompt_matches` (the same for the first `user` message, the prompt that started the conversation, which an agent's later requests still carry), `system_matches` (the same for the system prompt: Anthropic's `system`, or OpenAI's `system` and `developer` messages) and `turn` (`first` for a request whose `messages` hold no `assistant` message yet, `followup` for one that holds one or more, such as the request that returns a tool's result). A tool's name is its `name`, or for OpenAI `function.name`. A request that isn't a JSON object with `messages` never matches (feature `sim_http.ai_turns` for `first_prompt_matches` and `turn`).
+- `match.anthropic` and `match.openai` (one per route) take `tools_exactly` (the request offers exactly these tools, in any order; `[]` for none), `tools_include` (it offers at least these), `prompt_matches` (an RE2 pattern the text of the last `user` message must match as a whole, its text blocks joined by line breaks; write `(?s).*word.*` to find a word), `first_prompt_matches` (the same for the first `user` message, the prompt that started the conversation, which an agent's later requests still carry), `system_matches` (the same for the system prompt: Anthropic's `system`, or OpenAI's `system` and `developer` messages) and `turn` (`first` for a request whose `messages` hold no `assistant` message yet, `followup` for one that holds one or more, such as the request that returns a tool's result). A tool's name is its `name`, or for OpenAI `function.name`. A request that isn't a JSON object with `messages` never matches.
 - An agent's follow-up request ends with a `user` message that holds only `tool_result` blocks, whose text is empty, so `prompt_matches` can't tie it to its conversation. Match it by the prompt that started the conversation instead, and tell the turns apart with `turn`:
 
   ```yaml
@@ -264,47 +377,16 @@ routes:
     respond: { anthropic: { text: Digest written. } }
   ```
 
-- One scenario gets other replies in turn with [answer sequences](#answer-sequences), such as a tool call, then an overloaded error, then the final text. Claim what the application sent, such as the tool results it returned, on `stub.received`.
+- One scenario gets other replies in turn with [answer sequences](#answer-sequences), such as a tool call, then an overloaded error, then the final text. Claim what the application sent, such as the tool results it returned, with `received`.
 
-### Operations and limits
+### The HTTP sim
 
-- `stub.received`, `stub.fail` and `stub.respond` (both with `as`; see [HTTP fakes](#http-fakes) and [Answer sequences](#answer-sequences)) read `GET <endpoint>/__proctor/received` and post to `/__proctor/faults`. An answer that shows the endpoint isn't the sim, or can't reach it as written, isn't retried, so readiness fails at once naming the cause: a 404, an endpoint that doesn't speak HTTP, an `https://` endpoint on a plain-HTTP server or an `http://` one on an HTTPS server, and a certificate `ca_bundle` doesn't trust; an endpoint that answers as `proctor-sim-ws` or `proctor-sim-oidc` is named, with the `wsstub` or `oidcstub` driver that reads it. Binding `endpoint`, `ca_bundle`, and `sim_file`, which Proctor sets; policy `routes` ([The file a sim serves](#the-file-a-sim-serves)).
-- `proctor-sim-http --routes FILE [--addr 127.0.0.1:18194] [--cert FILE --key FILE | --tls-name NAMES] [--ca-out FILE] [--proxy]` serves the route file and `/__proctor/routes` (which also lists the `intercept` hosts), `received`, `faults` and `reset`, logs one line per request without headers or bodies, exits 2 on any problem with the route file or flags, and stops within 5 s on SIGINT or SIGTERM, open tunnels included. `--tls-name` and a route file with `intercept` need `--ca-out`, which needs one of them.
-
-- `proctor-sim-http` keeps the newest 10,000 requests and 128 MiB of them (bodies, headers and queries), the first 64 KiB of each body (it reads up to 16 MiB and counts the rest in `body_bytes`), and answers at most 100 requests (12 MiB) per read. A route's, a fault's and an answer's `delay` are at most 10m, a fault's or answers' `for` at most 1h, a fault's `times` at most 10,000 and `stub.respond`'s `answers` at most 100; a route's `body_paths` lists at most 32 paths; a `file` answer is at most 8 MiB.
-
-### The file a sim serves
-
-A stub, wsstub, oidcstub, mailstub or grpcstub driver's policy names the file its sim must serve, so a run can't pass against a sim that answers from another file:
-
-```yaml
-drivers:
-  payments: { official: stub, policy: { routes: environments/sims/payments.yaml } }
-  stream: { official: wsstub, policy: { routes: environments/sims/stream.yaml } }
-  ledger: { official: grpcstub, policy: { routes: environments/sims/ledger.yaml } }
-  idp: { official: oidcstub, policy: { config: environments/sims/identity.yaml } }
-  mail: { official: mailstub, policy: { config: environments/sims/mail.yaml } }
-```
-
-- `routes` names a stub's, a wsstub's or a grpcstub's route file and `config` an oidcstub's or a mailstub's configuration, as a clean path relative to `proctor/`, written out rather than through `${...}`. Validation reads and hashes the file, and for a stub each `file` its routes answer with, beside it, and refuses a path that isn't clean, leaves `proctor/` or isn't there (exit 3, SIM-01). Features `stub.routes_file`, `wsstub.routes_file`, `grpcstub.routes_file`, `oidcstub.config_file` and `mailstub.config_file`.
-- `routes` also names a grpcstub's route file, and validation hashes each `.proto` file its `protos` lists, beside it, the same way: the driver compares them with the `files` its sim reports, so a sim that compiled an edited `.proto` file fails `proof sim_file` like one serving another route file (feature `grpcstub.routes_file`).
-- Proctor gives the driver the file's SHA-256 in the binding as `sim_file`, and refuses a binding that sets it (exit 3, SIM-01). Before the first scenario, the driver compares it with the one the sim reports in `GET /__proctor/routes`, and a stub driver also compares each answer file's with `files`. `proof sim_file: proven` names the file; a sim started with another file, an edited copy, or the same route file beside other answer files fails it, which stops the run (`trust_violation`, exit 4, SIM-01). An authoritative run reads the file from the tested commit, so its sim must serve the committed bytes.
-- In a local run, without the key, `proof sim_file` is `unproven`: nothing ties the sim to a reviewed file, and the file may even sit outside the protected folder, where `proctor diff` doesn't see it. Name the file whenever the sim serves it as committed; leave the key out only when the environment writes the file as it starts, such as one holding each instance's ports, and keep its template under `proctor/environments/`.
-- An authoritative run, and its rehearsal, refuses a stub, wsstub or grpcstub driver without `routes` and an oidcstub or mailstub driver without `config` before any driver starts (`integrity_violation`, exit 4, SIM-01), naming the key to add, and `environments/sims/<driver name>.yaml` as its value only when that file exists: a result for a commit can't rest on a fake that may answer from a file no one reviewed. An authoritative run has one instance, so a file that would hold an instance's ports can be committed with that instance's values. `proctor validate` doesn't know the mode and accepts the driver; rehearse the run ([Rehearsing a run](../../guides/ci-github.md#rehearsing-a-run)) to see the refusal before a pull request does. Feature `sim01.authoritative_file_required`.
-- `proctor diff` reads a file these keys name as that sim's file, and lists a key removed as `sim_file_unbound` ([Simulator route files](../diff.md#simulator-route-files)).
-
-### Fakes standing in for the application
-
-A sim stands in for a service the application calls, never for the application. Before the first scenario, the `browser`, `grpc`, `http`, `mcp` and `ws` drivers each send one `GET /__proctor/routes` to their `base_url`'s origin (`ws://` read as `http://` and `wss://` as `https://`), or a grpc driver's `target`, over HTTP/1.1 and, when that fails, over HTTP/2, since a gRPC server answers only HTTP/2:
-
-- An answer as `proctor-sim-http`, `proctor-sim-ws`, `proctor-sim-oidc`, `proctor-sim-mail` (its control API) or `proctor-sim-grpc` fails `proof not_a_sim` and stops the run (`trust_violation`, exit 4, SIM-02), so a binding or script that points the application's driver at a fake, such as a sim started on the application's port, can't pass. Any other answer, a 404 included, proves it; a request that fails leaves it `unproven`.
-- A sim adds `forwarded: true` to its answer when the request carried `Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto` or `Via`, as when an application passes paths it doesn't serve on to a faked service; the proof is then `unproven`, since the target may only be forwarding (features `sim_http.forwarded`, `sim_ws.forwarded`, `sim_oidc.forwarded` and `sim_mail.forwarded`, and `sim_grpc` for `proctor-sim-grpc`).
-- A program that is itself a sim, as in Proctor's own checks and the [environment example](../../../examples/environment/README.md), says so with `sim_target: true` in its driver's policy, and the proof is then `unproven` (features `browser.sim_target`, `grpc.sim_target`, `http.sim_target`, `mcp.sim_target` and `ws.sim_target`). An authoritative run checks the application itself, so it refuses the key (exit 4, SIM-02), and `proctor diff` lists it gained as `sim_target_allowed`.
-- The check finds Proctor's own sims only; a fake written by hand doesn't answer as one. `proctor diff` also lists a sim route, added or changed, that could answer what a step sends to the application, as `sim_route_answers_app` ([Simulator route files](../diff.md#simulator-route-files)).
+- `proctor-sim http --file FILE [--addr 127.0.0.1:18194] [--cert FILE --key FILE | --tls-name NAMES] [--ca-out FILE] [--proxy]` serves the route file and `/__proctor/routes` (which also lists the routes, the answer files' sha256 as `files` and the `intercept` hosts), `/__proctor/received`, `GET` and `POST /__proctor/faults`, `DELETE /__proctor/faults/<id>` and `POST /__proctor/reset`. `--tls-name` and a route file with `intercept` need `--ca-out`, which needs one of them.
+- It keeps the newest 10,000 requests and 128 MiB of them (bodies, headers and queries), the first 64 KiB of each body (it reads up to 16 MiB and counts the rest in `body_bytes`), and answers at most 100 requests (12 MiB) per read. A route's, a fault's and an answer's `delay` are at most 10m, a fault's `times` at most 10,000 and `respond`'s `answers` at most 100; a route's `body_paths` lists at most 32 paths; a `file` answer is at most 8 MiB.
 
 ## WebSocket fakes
 
-`proctor-sim-ws` stands in for a WebSocket service your application connects to as a client, such as a streaming speech, chat or market-data API, and the `wsstub` driver reads the sessions it recorded and changes how it answers for one scenario. Run one sim per faked service, each with its own `--addr`, route file and driver, such as `stream: { official: wsstub }` in `proctor.yaml` and `stream: { endpoint: "http://127.0.0.1:18195" }` in the binding, while the application connects to `ws://127.0.0.1:18195`. Keep the route file under `proctor/environments/`, as for [HTTP fakes](#http-fakes). It is strict YAML in the same way, and the sim exits 2 naming the line and the key, such as `line 9: routes[0].on_message[1].match: match takes exactly one of json, text, binary_frames and binary_bytes`.
+`proctor-sim ws` stands in for a WebSocket service your application connects to as a client, such as a streaming speech, chat or market-data API, and a fake of mode `ws` reads the sessions it recorded and changes how it answers for one scenario: `stream: { official: fake, policy: { mode: ws, file: environments/sims/stream.yaml } }` in `proctor.yaml` and `stream: { endpoint: "http://127.0.0.1:18195" }` in the binding, while the application connects to `ws://127.0.0.1:18195`. The sim exits 2 on a wrong route file naming the line and the key, such as `line 9: routes[0].on_message[1].match: match takes exactly one of json, text, binary_frames and binary_bytes`.
 
 ```yaml
 # proctor/environments/sims/stream.yaml
@@ -330,20 +412,22 @@ routes:
 
 - A route's `id` matches `^[a-z][a-z0-9_]{0,62}$`. Its `match` takes `path`, required, where `{name}` is one whole segment, and optional `query` and `headers` (`host` among them, the handshake's `Host`), each value exact text or `{ matches: <RE2> }`, matched as in HTTP fakes. The first matching route wins, and two routes with the same `match` are refused. A handshake no route matches gets 404 with `X-Proctor-Sim: unmatched`, and a request on a route that isn't a WebSocket handshake gets 426 with `X-Proctor-Sim: not-websocket`, unless the route refuses it as below.
 - `refuse: { status, headers, json | text }` (status 400 to 599) answers the handshake with that status and opens no connection, so it takes none of the other keys. Otherwise the sim accepts the handshake, with the first subprotocol the client offers that `subprotocols` lists, or none (the client then decides whether to go on), sends the `on_open` frames, and closes with the route's `close` if it has one. Then it answers each message from the client with the first `on_message` rule that matches it: the rule's `reply` frames, then its `close`, if it has one.
-- A frame is exactly one of `json`, sent as a text frame of compact JSON with its keys sorted, `text` and `binary`, written in standard base64, with an optional `delay` before it (1ms to 10m). Frames go out in order, and a delay holds every later frame and reply of the session; messages that arrive meanwhile are recorded at once and answered after it. A close from the client, or a dropped connection, ends the delay: the sim sends nothing more, and still matches the messages that came before it, without replying (feature `sim_ws.close_during_delay`).
+- A frame is exactly one of `json`, sent as a text frame of compact JSON with its keys sorted, `text` and `binary`, written in standard base64, with an optional `delay` before it (1ms to 10m). Frames go out in order, and a delay holds every later frame and reply of the session; messages that arrive meanwhile are recorded at once and answered after it. A close from the client, or a dropped connection, ends the delay: the sim sends nothing more, and still matches the messages that came before it, without replying.
 - A rule's `match` is exactly one of `json`, a JSON subset of a text message that is JSON (every key it lists must match, and lists and other values must be equal, as a route's `body` in HTTP fakes), `text`, the exact text or `{ matches: <RE2> }` over the whole message, `binary_frames: N` and `binary_bytes: N`. A binary rule matches the binary frame with which the session's binary frames, or their bytes, reach N or more, and only once. A rule needs `reply`, `close` or both.
 - In a `json` frame of a reply to a `match.json` rule, a value that is exactly `{{message.<path>}}` becomes that field of the matched message, named by keys and list indexes joined by dots, as a JSON value, or `null` when it's missing; `{{message}}` is the whole message. So a reply can carry a request's `id`, as JSON-RPC and GraphQL over WebSocket need. Any other `{{...}}` value, and a template anywhere else, is refused.
 - `close` takes `code` (1000 to 1014 but not 1004, 1005 or 1006, or 3000 to 4999), `reason` (at most 123 bytes) and `delay`.
 
 ### Sessions
 
-The sim records each handshake as a session before it answers, and adds to it as messages arrive. It writes `[redacted]` in place of the values of the headers HTTP fakes hide (`Authorization`, `Cookie` and the rest) and of what `redact` lists: `headers`, `query`, and `json_paths`, keys joined by dots, in a JSON message from the client, whose `text` is then `[redacted]` too. To check that the application sent the right credential, match it in a route (`headers: { authorization: "Bearer sim-key" }`) and read that route's sessions. A binary frame's content isn't kept. A known credential or secret in what the client sent fails the `wsstub.sessions` step that reads it, as in [HTTP fakes](#http-fakes).
+The sim records each handshake as a session before it answers, and adds to it as messages arrive. Besides the headers every sim hides ([Hiding what a fake records](#hiding-what-a-fake-records)), it writes `[redacted]` in place of what `redact` lists: `headers`, `query`, and `json_paths`, keys joined by dots, in a JSON message from the client, whose `text` is then `[redacted]` too. To check that the application sent the right credential, match it in a route (`headers: { authorization: "Bearer sim-key" }`) and read that route's sessions. A binary frame's content isn't kept.
 
-A session has `seq`, `at`, `route` (`""` when no route matched), `path`, `tls`, `query` and `headers` (each name mapped to the list of its values, header names in lower case), `status` (101 when it opened, or the refusal's, 404 or 426), `upgraded`, `subprotocol`, `script` (the id of the script that answered, `""` for the route's own answer), `open`, `messages`, `messages_truncated`, `text_frames`, `binary_frames`, `binary_bytes`, `min_binary_bytes` and `max_binary_bytes`, `matched` (the index of each rule that fired, in order), and `closed_by`, `close_code` and `close_reason`. `messages` lists what the client sent, oldest first: `type` (`text` or `binary`), `bytes`, and for a text message `text` and, when it is JSON, `json`, with `truncated: true` on one cut at 64 KiB. `closed_by` is `client` or `server` for the side whose close frame came first, with its code and reason, `dropped` when the connection ended without one, and `""` while the session is open or when it never opened.
+An entry (`kind: session`) has `route` (`""` when no route matched), `path`, `tls`, `query` and `headers` (each name mapped to the list of its values, header names in lower case), `status` (101 when it opened, or the refusal's, 404 or 426), `upgraded`, `subprotocol`, `script` (the id of the script that answered, `""` for the route's own answer), `open`, `messages`, `messages_truncated`, `text_frames`, `binary_frames`, `binary_bytes`, `min_binary_bytes` and `max_binary_bytes`, `matched` (the index of each rule that fired, in order), and `closed_by`, `close_code` and `close_reason`. `messages` lists what the client sent, oldest first: `type` (`text` or `binary`), `bytes`, and for a text message `text` and, when it is JSON, `json`, with `truncated: true` on one cut at 64 KiB. `closed_by` is `client` or `server` for the side whose close frame came first, with its code and reason, `dropped` when the connection ended without one, and `""` while the session is open or when it never opened. The entry's `truncated` is true when `messages_truncated` is or a message was cut.
+
+A session's messages count as [above](#secrets-sent-to-a-fake): each found value fails only the first scenario that reads it, counting a message's `text` and its `json` as one place.
 
 ### Scripts and reads
 
-Every scenario shares the sim's log, so a scenario marks where it starts and reads after the mark. `wsstub.script` opens a handle that changes how the sim answers a route until the end of the scenario, passed, failed or errored:
+`script` opens a handle that changes how the sim answers a route until the end of the scenario:
 
 ```yaml
 steps:
@@ -364,37 +448,32 @@ steps:
     with: { command: dictate }
     expect: { equal: { $.exit_code: 0, $.stdout_text: "Dictated ${run.id}.\n" } }
   - id: session
-    do: stream.sessions
-    with: { route: stream, after: "${mark}" }
+    do: stream.received
+    with: { after: "${mark}", where: { $.route: stream } }
     eventually: { within: 5s, every: 200ms }
     expect:
       equal:
         $.count: 1
-        "$.sessions[0].query.encoding": [pcm_s16le]
-        "$.sessions[0].closed_by": server
-        "$.sessions[0].close_code": 1000
-      any: { "$.sessions[0].messages": { json.type: terminate } }
-      at_least: { "$.sessions[0].min_binary_bytes": 1600 }
+        "$.entries[0].query.encoding": [pcm_s16le]
+        "$.entries[0].closed_by": server
+        "$.entries[0].close_code": 1000
+      any: { "$.entries[0].messages": { json.type: terminate } }
+      at_least: { "$.entries[0].min_binary_bytes": 1600 }
 ```
 
-Without a script, take the mark with a read: `do: stream.sessions`, `save: { mark: $.last_seq }`.
-
-- `wsstub.script` takes `route`, the keys a route answers with (`refuse`, or `subprotocols`, `on_open`, `on_message` and `close`), which replace the route's own for each handshake on it from then on, and `for` (1s to 1h, default 10m), how long the script lasts, so one a stopped run left behind ends by itself. A session already open keeps the answer it started with. Its fact is `id`, `route`, `active`, `expires_at` and `last_seq`. The driver deletes the script when the scenario ends, and any script still open when it stops.
-- References such as `${run.id}` and saved values may stand in frame values, a refusal's body and header values, `match.json`, `match.text` and a close's `reason`, and not in `route`, a duration, a code, a count or a pattern.
-- A route has at most one active script, so another is ERROR WSSTUB-03, naming the active one and its expiry, and a `route` that isn't in the sim's route file is ERROR WSSTUB-02 at run time, on `wsstub.script` and `wsstub.sessions`. Validation refuses wrong arguments (WSSTUB-01), `wsstub.sessions` in setup (FIX-03), and `${fill(...)}` and `${secret...}`.
-- `wsstub.sessions` takes `route` and `after` (a number, or a saved `"${mark}"`), both optional. Its fact has `count`, `sessions` (oldest first), `unmatched` (handshakes no route matched after `after`, whatever `route` says), `last_seq`, `overflow` and `overflow_reason`. `overflow` is true when sessions in scope were dropped from the log, when more than 100 are in scope, or when a session in scope has `messages_truncated` or a cut text message; then every claim on `$.sessions` or `$.count` but `any` and `present` fails, naming the reason. TIME-14 applies (see [Streams](apis.md#streams)).
-- `wsstub.script` acts on `routes/<id>` and needs a later `wsstub.sessions` on the same driver as its state check (EXE-07). `wsstub.sessions` reads `routes/<id>`, or `routes` without `route`, and counts as the state check of a step on the application only through a relation: `{ act: { driver: cli, target: dictate }, shows: [{ driver: stream, target: routes/stream }] }`.
+- `script` takes `route`, the keys a route answers with (`refuse`, or `subprotocols`, `on_open`, `on_message` and `close`), which replace the route's own for each handshake on it from then on, and `for`. A session already open keeps the answer it started with. It acts on `routes/<id>`; `received` reads `routes/<id>` when `where` names an exact `$.route`, else `routes`.
+- References such as `${run.id}` and saved values may stand in frame values, a refusal's body and header values, `match.json`, `match.text` and a close's `reason`, and not in `route`, a duration, a code, a count or a pattern. A route has at most one active script (FAKE-03), and a `route` that isn't in the sim's route file is ERROR FAKE-02. Validation refuses wrong arguments (FAKE-01).
 
 ### The WebSocket sim
 
-- `proctor-sim-ws --routes FILE [--addr 127.0.0.1:18195] [--cert FILE --key FILE | --tls-name NAMES --ca-out FILE]` serves the routes and, on the same address, `GET /__proctor/routes`, `GET /__proctor/sessions` (`route`, `after`), `POST /__proctor/scripts`, `DELETE /__proctor/scripts/<id>` and `POST /__proctor/reset`, which clears the sessions and the scripts for scripts between runs (`seq` keeps counting); a route path under `/__proctor/` is refused. It logs one line per handshake and per session end, without headers or messages, exits 2 on any problem with the route file or flags, and on SIGINT or SIGTERM closes each open session with 1001 and stops within 5 s.
-- `--tls-name` and `--ca-out`, or `--cert` and `--key`, serve TLS as for `proctor-sim-http` ([HTTP fakes](#http-fakes)): clients connect with `wss://`, and the driver's endpoint is `https://` with the CA as `ca_bundle`, as is a [ws](apis.md#ws) driver's `base_url` that connects to the sim itself. A client that calls a fixed `wss://` host reaches the sim through a hosts entry or a network alias for that name, with a certificate `--tls-name` makes for it; `proctor-sim-http --proxy` doesn't pass a WebSocket handshake on ([Fixed HTTPS hosts](#fixed-https-hosts)).
-- The wsstub driver's binding is `endpoint`, the sim's address as `http://` or `https://`, `ca_bundle`, and `sim_file`, which Proctor sets; its policy is `routes` ([The file a sim serves](#the-file-a-sim-serves)). It is ready when `GET /__proctor/routes` answers as `proctor-sim-ws`; an endpoint that answers as another sim, such as `proctor-sim-http`, or with 404, or can't be reached as written, isn't retried.
+- `proctor-sim ws --file FILE [--addr 127.0.0.1:18195] [--cert FILE --key FILE | --tls-name NAMES --ca-out FILE]` serves the routes and, on the same address, `GET /__proctor/routes`, `GET /__proctor/received`, `POST /__proctor/scripts`, `DELETE /__proctor/scripts/<id>` and `POST /__proctor/reset`; a route path under `/__proctor/` is refused. It logs one line per handshake and per session end, and on SIGINT or SIGTERM closes each open session with 1001.
+- `--tls-name` and `--ca-out`, or `--cert` and `--key`, serve TLS as for `proctor-sim http` ([HTTP fakes](#http-fakes)): clients connect with `wss://`, and the driver's endpoint is `https://` with the CA as `ca_bundle`, as is a [ws](apis.md#ws) driver's `base_url` that connects to the sim itself. A client that calls a fixed `wss://` host reaches the sim through a hosts entry or a network alias for that name, with a certificate `--tls-name` makes for it; `proctor-sim http --proxy` doesn't pass a WebSocket handshake on ([Fixed HTTPS hosts](#fixed-https-hosts)).
+
 - The sim accepts any `Origin`, compresses nothing and answers pings. It keeps the newest 1,000 sessions and 64 MiB of them, at most 1,000 messages and 1 MiB of text a session, the first 64 KiB of each text message, and answers at most 100 sessions (12 MiB) per read. A message over 16 MiB closes its session with 1009. While a delay holds a session's replies, the sim reads on until 10,000 messages or 16 MiB of text wait to be answered, then stops reading until they are. A route file holds at most 100 routes, a route or script at most 100 rules and 100 frames in each list, and a frame at most 1 MiB. Not supported: a frame repeated on a timer, such as a heartbeat, more than one rule answering one message, pings, forwarding to a real host, and reloading the route file.
 
 ## OpenID Connect fakes
 
-`proctor-sim-oidc` stands in for the OpenID Connect provider an application logs its users in through, and the `oidcstub` driver says who logs in for one scenario and reads the requests the sim got. Run one sim per provider, each with its own `--addr` and configuration file, such as `idp: { official: oidcstub }` in `proctor.yaml` and `idp: { endpoint: "http://127.0.0.1:18196" }` in the binding, while the application's issuer is `http://127.0.0.1:18196` (or `--issuer`, below). Keep the configuration under `proctor/environments/`, as for [HTTP fakes](#http-fakes). It is strict YAML in the same way, and the sim exits 2 naming the line.
+`proctor-sim oidc` stands in for the OpenID Connect provider an application logs its users in through, and a fake of mode `oidc` says who logs in for one scenario and reads the requests the sim got: `idp: { official: fake, policy: { mode: oidc, file: environments/sims/identity.yaml } }` in `proctor.yaml` and `idp: { endpoint: "http://127.0.0.1:18196" }` in the binding, while the application's issuer is `http://127.0.0.1:18196` (or `--issuer`, below). The configuration:
 
 ```yaml
 # proctor/environments/sims/identity.yaml
@@ -462,7 +541,7 @@ The sim refuses what a provider must refuse, with the error the specifications n
 
 ### Logins and reads
 
-Every scenario shares the sim, so a scenario that needs another user or outcome says so with `oidcstub.login`, which opens a handle that lasts until the end of the scenario, passed, failed or errored:
+A scenario that needs another user or outcome says so with `login`, which lasts until the end of the scenario:
 
 ```yaml
 steps:
@@ -478,17 +557,18 @@ steps:
     save: { mark: $.last_seq }
   - id: sign-in
     do: web.open
+    identity: anonymous
     as: page
     with: { path: /login }
     expect: { equal: { $.status: 200, $.title: "Orders of bob-${run.id}" } }
   - id: provider-saw
     do: idp.received
-    with: { client: shop-web, endpoint: authorize, after: "${mark}" }
+    with: { after: "${mark}", where: { $.client: shop-web, $.endpoint: authorize } }
     expect:
       equal:
         $.count: 1
-        "$.requests[0].user": bob
-        "$.requests[0].query.code_challenge_method": [S256]
+        "$.entries[0].user": bob
+        "$.entries[0].query.code_challenge_method": [S256]
 ```
 
 A user who denies consent, or a provider that fails, is a login too:
@@ -506,27 +586,27 @@ A user who denies consent, or a provider that fails, is a login too:
   expect: { equal: { $.active: true } }
 ```
 
-- `oidcstub.login` takes `client`, required, and either `user` (a user id from the configuration; the first user when absent), with optional `claims`, `access_token_claims`, `lifetimes` and `token_error`, or `error` alone. `times` (1 to 10,000) limits how many authorization requests it answers, after which the client logs the first user in again, and `for` (1s to 1h, default 10m) how long it lasts, so one a stopped run left behind ends by itself. Its fact is `id`, `client`, `active`, `expires_at` and `last_seq`. The driver deletes the login when the scenario ends, and any login still open when it stops.
+- `login` takes `client`, required, and either `user` (a user id from the configuration; the first user when absent), with optional `claims`, `access_token_claims`, `lifetimes` and `token_error`, or `error` alone. `times` (1 to 10,000) limits how many authorization requests it answers, after which the client logs the first user in again, and `for` how long it lasts. It acts on `clients/<id>`.
 - `claims` are added to the user's in the `id_token` and userinfo; `sub` there replaces the user's in every token and in userinfo, so each run can log in a user of its own. A claim the sim sets, such as `nonce`, `aud`, `iss` or `exp`, replaces the sim's value in the `id_token` only, to check that the application refuses a token whose nonce or audience is wrong. `access_token_claims` are added to the access token, and may replace its claims the same way.
 - `lifetimes` take `code`, `access_token`, `id_token` and `refresh_token` in the ranges of the configuration. Each login keeps them, and its claims, through every refresh.
 - `error` redirects the authorization request back with `code` (`access_denied`, `login_required`, `consent_required`, `interaction_required`, `account_selection_required`, `invalid_request`, `invalid_scope`, `unauthorized_client`, `unsupported_response_type`, `server_error` or `temporarily_unavailable`), its `description` and the `state`. `token_error` lets the authorization succeed and answers the code exchange with `code` (`invalid_grant`, `invalid_request`, `invalid_client`, `unauthorized_client`, `unsupported_grant_type`, `invalid_scope`, `server_error` or `temporarily_unavailable`), its `description` and `status` (400 to 599; 401 for `invalid_client`, 500 for `server_error`, 503 for `temporarily_unavailable` and 400 for the rest when absent).
-- References such as `${run.id}` and saved values may stand in claim values and descriptions, not in `client`, `user`, a code, a status, a duration or a count. A client has at most one active login, so another is ERROR OIDCSTUB-03, naming the active one and its expiry, and a `client` or `user` that isn't in the configuration is ERROR OIDCSTUB-02. Validation refuses wrong arguments (OIDCSTUB-01), `oidcstub.received` in setup (FIX-03), and `${fill(...)}` and `${secret...}`.
-- `oidcstub.received` takes `endpoint` (one of the endpoint names above), `client` and `after` (a number, or a saved `"${mark}"`), all optional. Its fact has `count`, `requests` (oldest first), `unmatched` (requests to a path that isn't an endpoint, after `after`), `last_seq`, `overflow` and `overflow_reason`, as `stub.received` has. A request has `seq`, `at`, `endpoint` (`""` when unmatched), `method`, `host`, `path`, `tls`, `query`, `headers` and `form` (each name mapped to the list of its values, header names in lower case), `body_text` for a body that isn't a form, `body_bytes`, `body_truncated`, `client` (the client it named or authenticated as), `user` (the user it logged in or acted for), `status`, `error` (the OAuth error the sim answered or redirected with, `""` for none) and `login` (the id of the login that answered it, `""` for the configuration's own answer). `overflow` is true when requests in scope were dropped from the log, when more than 100 are in scope, or when a body was cut; then every claim on `$.requests` or `$.count` but `any` and `present` fails. TIME-14 applies (see [Streams](apis.md#streams)).
-- `oidcstub.login` acts on `clients/<id>` and needs a later `oidcstub.received` on the same driver as its state check (EXE-07). `oidcstub.received` reads `clients/<id>`, or `clients` without `client`, and counts as the state check of a step on the application only through a relation: `{ act: { driver: app, target: /auth/callback }, shows: [{ driver: idp, target: clients/shop-web }] }`.
+- References such as `${run.id}` and saved values may stand in claim values and descriptions, not in `client`, `user`, a code, a status, a duration or a count. A client has at most one active login (FAKE-03), and a `client` or `user` that isn't in the configuration is ERROR FAKE-02. Validation refuses wrong arguments (FAKE-01).
+- An entry (`kind: request`) has `endpoint` (one of the endpoint names above, `""` when unmatched), `method`, `host`, `path`, `tls`, `query`, `headers` and `form` (each name mapped to the list of its values, header names in lower case), `body_text` for a body that isn't a form, `body_bytes`, `body_truncated`, `client` (the client it named or authenticated as), `user` (the user it logged in or acted for), `status`, `error` (the OAuth error the sim answered or redirected with, `""` for none) and `login` (the id of the login that answered it, `""` for the configuration's own answer). `truncated` is `body_truncated`. `received` reads `clients/<id>` when `where` names an exact `$.client`, else `clients`.
 
-The sim writes `[redacted]` in place of the headers HTTP fakes hide, of the form fields `client_secret`, `client_assertion`, `assertion`, `code`, `code_verifier`, `refresh_token`, `token`, `id_token_hint` and `password`, of the query parameters `access_token`, `client_secret` and `id_token_hint`, and of what `redact` lists, before it keeps anything, so what a provider is meant to receive never fails a read. A known credential or secret anywhere else in what the application sent fails the `oidcstub.received` step that reads it, as in [HTTP fakes](#http-fakes) (feature `oidcstub.secret_scan`).
+Besides the headers every sim hides, the sim writes `[redacted]` in place of the form fields `client_secret`, `client_assertion`, `assertion`, `code`, `code_verifier`, `refresh_token`, `token`, `id_token_hint` and `password`, of the query parameters `access_token`, `client_secret` and `id_token_hint`, and of what `redact` lists, before it keeps anything, so what a provider is meant to receive never fails a read.
 
 ### The OpenID Connect sim
 
-- `proctor-sim-oidc --config FILE [--addr 127.0.0.1:18196] [--issuer URL] [--cert FILE --key FILE | --tls-name NAMES --ca-out FILE]` serves the endpoints and, on the same address, `GET /__proctor/routes` (the issuer, endpoints, clients and users), `GET /__proctor/received` (`endpoint`, `client`, `after`), `POST /__proctor/logins`, `DELETE /__proctor/logins/<id>` and `POST /__proctor/reset`, which clears the log, the logins and every code and token, for scripts between runs (`seq` keeps counting; the key stays). It logs one line per request, with its endpoint, status, error, client, user and login but no headers, bodies or tokens, exits 2 on any problem with the configuration or flags, and stops within 5 s on SIGINT or SIGTERM.
+- `proctor-sim oidc --file FILE [--addr 127.0.0.1:18196] [--issuer URL] [--cert FILE --key FILE | --tls-name NAMES --ca-out FILE]` serves the endpoints and, on the same address, `GET /__proctor/routes` (the issuer, endpoints, clients and users), `GET /__proctor/received`, `POST /__proctor/logins`, `DELETE /__proctor/logins/<id>` and `POST /__proctor/reset`, which also clears every code and token (the key stays). It logs one line per request, with its endpoint, status, error, client, user and login but no headers, bodies or tokens.
+
 - `--issuer` is the URL the application reaches the sim at, compared exactly with what tokens hold, such as `http://oidc-sim:18196` from a container while the driver's endpoint is `http://127.0.0.1:18196`; without it the issuer is `http://` (or `https://`) and the address the sim listens on, so `--addr 127.0.0.1:0` works for an instance, and an address such as `0.0.0.0:18196` needs `--issuer`. It has no query, fragment or trailing `/`, and its scheme matches whether the sim serves TLS.
-- `--tls-name` and `--ca-out`, or `--cert` and `--key`, serve HTTPS as for `proctor-sim-http` ([HTTP fakes](#http-fakes)): the issuer is `https://`, the application trusts the CA file, and the driver's endpoint is `https://` with it as `ca_bundle`.
-- The oidcstub driver's binding is `endpoint`, the sim's address as `http://` or `https://`, `ca_bundle`, and `sim_file`, which Proctor sets; its policy is `config` ([The file a sim serves](#the-file-a-sim-serves)). It is ready when `GET /__proctor/routes` answers as `proctor-sim-oidc`; an endpoint that answers as another sim, or with 404, or can't be reached as written, isn't retried.
+- `--tls-name` and `--ca-out`, or `--cert` and `--key`, serve HTTPS as for `proctor-sim http` ([HTTP fakes](#http-fakes)): the issuer is `https://`, the application trusts the CA file, and the driver's endpoint is `https://` with it as `ca_bundle`.
+
 - The sim keeps the newest 10,000 requests and 64 MiB of them, the first 64 KiB of a body that isn't a form, and reads at most 1 MiB of a body (413 past it). It keeps the newest 100,000 codes and tokens, and answers at most 100 requests (12 MiB) per read. A configuration holds at most 100 clients and 1,000 users. Not supported: a login page, the implicit and hybrid flows, `response_mode` other than `query`, request objects, `private_key_jwt` and `client_secret_jwt`, signing algorithms other than `RS256`, encrypted tokens, pushed authorization requests, device authorization, token exchange, DPoP, front- and back-channel logout, dynamic client registration, filtering userinfo claims by scope, and reloading the configuration.
 
 ## Mail fakes
 
-`proctor-sim-mail` stands in for the mail provider an application sends through over SMTP or reads a mailbox from over IMAP, and the `mailstub` driver reads the mail the sim accepted and the IMAP commands it answered, puts messages into a mailbox and makes an SMTP stage or IMAP command fail, each for one scenario. The sim relays nothing: mail it accepts stays in its log, and in its own mailboxes when a recipient is one of its users. Run one sim per provider, such as `mail: { official: mailstub, policy: { config: environments/sims/mail.yaml } }` in `proctor.yaml` ([The file a sim serves](#the-file-a-sim-serves)) and `mail: { endpoint: "http://127.0.0.1:18197" }` in the binding, the sim's control API. Keep the configuration under `proctor/environments/`, as for [HTTP fakes](#http-fakes). It is strict YAML in the same way, and the sim exits 2 naming the line.
+`proctor-sim mail` stands in for the mail provider an application sends through over SMTP or reads a mailbox from over IMAP, and a fake of mode `mail` reads the mail the sim accepted, what it refused and the IMAP commands it answered, puts messages into a mailbox and makes an SMTP stage or IMAP command fail, each for one scenario. The sim relays nothing: mail it accepts stays in its log, and in its own mailboxes when a recipient is one of its users. Declare `mail: { official: fake, policy: { mode: mail, file: environments/sims/mail.yaml } }` in `proctor.yaml` and `mail: { endpoint: "http://127.0.0.1:18197" }` in the binding, the sim's control API. The configuration:
 
 ```yaml
 # proctor/environments/sims/mail.yaml
@@ -560,7 +640,7 @@ users:
 The sim speaks SMTP and IMAP only over TLS, as a provider does, with a certificate for the names `--tls-name` lists, signed by a CA it makes at start and writes to `--ca-out`, as for [HTTP fakes](#http-fakes) (or `--cert` and `--key`):
 
 ```sh
-MAIL_BILLING_PASSWORD=... proctor-sim-mail --config proctor/environments/sims/mail.yaml \
+MAIL_BILLING_PASSWORD=... proctor-sim mail --file proctor/environments/sims/mail.yaml \
   --smtp 127.0.0.1:18587 --imaps 127.0.0.1:18993 --control 127.0.0.1:18197 \
   --tls-name mail.sim.test,127.0.0.1 --ca-out /tmp/sim/mail-ca.pem
 ```
@@ -575,12 +655,12 @@ services:
   mail-sim:
     image: gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
     user: "${SIM_USER:?set SIM_USER to your user and group ids, such as 1000:1000}"
-    command: [/opt/proctor/proctor-sim-mail, --config, /sims/mail.yaml, --smtp, "0.0.0.0:587", --imaps, "0.0.0.0:993", --control, "0.0.0.0:18197",
+    command: [/opt/proctor/proctor-sim, mail, --file, /sims/mail.yaml, --smtp, "0.0.0.0:587", --imaps, "0.0.0.0:993", --control, "0.0.0.0:18197",
       --tls-name, "smtp.mail.example.test,imap.mail.example.test", --ca-out, /ca/mail-ca.pem]
     environment: [MAIL_BILLING_PASSWORD]
     sysctls: { net.ipv4.ip_unprivileged_port_start: "0" }
     volumes:
-      - ./.proctor-sims/proctor-sim-mail:/opt/proctor/proctor-sim-mail:ro
+      - ./.proctor-sims/proctor-sim:/opt/proctor/proctor-sim:ro
       - ./proctor/environments/sims:/sims:ro
       - ./.proctor-sims/ca:/ca
     networks:
@@ -598,32 +678,7 @@ services:
 
 ### Reads, seeds and faults
 
-Every scenario shares the sim's log, so a scenario marks where it starts and reads after the mark:
-
-```yaml
-steps:
-  - id: mark
-    do: mail.sent
-    expect: { present: [$.last_seq] }
-    save: { mark: $.last_seq }
-  - id: send
-    do: app.run
-    with: { command: send-invoice }
-    expect: { equal: { $.exit_code: 0 } }
-  - id: sent
-    do: mail.sent
-    with: { to: customer@example.test, after: "${mark}" }
-    expect:
-      equal:
-        $.count: 1
-        $.emails[0].auth_user: billing@example.test
-        $.emails[0].subject: "Invoice INV-${run.id}"
-      contains:
-        $.emails[0].text: "Total: 42.00 EUR"
-        $.emails[0].html: "<td>42.00 EUR</td>"
-```
-
-`mailstub.seed` puts messages into a user's folder, and `mailstub.fail` makes an SMTP stage or IMAP command fail; each opens a handle, and the driver removes the messages, or the fault, when the scenario ends, passed, failed or errored:
+[Reading what a fake received](#reading-what-a-fake-received) reads the mail an application sent. `seed` puts messages into a user's folder, and `fail` makes an SMTP stage or IMAP command fail; the driver removes the messages, or the fault, when the scenario ends:
 
 ```yaml
 - id: reply
@@ -648,30 +703,30 @@ steps:
   expect: { equal: { $.active: true } }
 ```
 
-- `mailstub.sent` takes `to` (matched against the envelope recipients, `To` and `Cc`) and `from` (the envelope sender or `From`), each one address compared ignoring case, `subject_matches` (an RE2 pattern the whole decoded subject must match, written out), and `after` (a number, or a saved `"${mark}"`), all optional. Its fact has `count` (the emails), `emails` (oldest first), `refused` (each refusal after `after` the filters keep), `last_seq`, `overflow` and `overflow_reason`.
-- An email has `seq`, `at`, `session`, `auth_user` (the user it logged in as), `tls`, `envelope_from` and `envelope_to` (from `MAIL FROM` and `RCPT TO`, so a Bcc recipient shows only there), `from`, `to`, `cc` and `reply_to` (the addresses in those headers), `subject` (decoded), `message_id`, `date`, `text` and `html` (the first plain and HTML parts that aren't attachments, decoded to UTF-8, with lines ending in `\n`; `null` when there is none), `attachments` (`filename`, `content_type`, `bytes`, and `text` for a text attachment), `headers` (each name in lower case mapped to its decoded values), `size`, `body_truncated` and `delivered` (the `user/folder` mailboxes it went into). A refusal has `seq`, `at`, `session`, `stage` (`connect`, `auth`, `mail`, `rcpt` or `data`), `code`, `text`, `fault` (true when a `mailstub.fail` answered), `auth_user` (for a failed login, the name the application gave), `tls`, `envelope_from`, `envelope_to` and `subject` (at `data`). The sim refuses a wrong password (535), a login or mail before STARTTLS (530), mail before a login (530), and a message over 35 MiB (552).
-- `mailstub.imap_log` takes `user`, `command` (one of the commands below, in capitals; `FETCH` also reads `UID FETCH`, and likewise for the other UID commands) and `after`, all optional. Its fact has `count`, `commands` (oldest first), `last_seq`, `overflow` and `overflow_reason`. A command has `seq`, `at`, `session`, `user`, `tls`, `tag`, `command` (such as `UID FETCH`), `args` (as sent, with LOGIN's and AUTHENTICATE's credentials and an APPEND's message hidden), `mailbox` (the selected folder), `status` (`OK`, `NO`, `BAD` or `BYE`), `text` (the answer's, with its response code) and `fault`.
-- `overflow` is true when entries in scope were dropped from the log, when more than 100 are in scope, or when an email's text or HTML was cut at 256 KiB; then every claim on the list or `$.count` but `any` and `present` fails, naming the reason. TIME-14 applies to both reads (see [Streams](apis.md#streams)).
-- `mailstub.seed` takes `user`, required, `folder` (INBOX when absent), `messages` (1 to 100, each as in the configuration, without `folder`), and `for` (1s to 1h, default 10m), after which the sim removes the messages itself, so a seed a stopped run left behind ends by itself. The messages get the next UIDs, and a session that has the folder selected sees them arrive (`EXISTS`, and in `IDLE` at once) and go (`EXPUNGE`); a copy or move of one goes with it. Its fact is `id`, `user`, `folder`, `uids`, `uidvalidity`, `active`, `expires_at` and `last_seq`.
-- `mailstub.fail` takes `smtp: { stage, code, text }` or `imap: { command, answer, text }`, `times` (1 to 10,000; each answer it changes counts) and `for` (1s to 1h, default 10m). An SMTP fault answers `code` (400 to 599) and `text` at its stage: `connect` in the greeting, closing the connection, `auth` after the client sent its credentials, `mail`, `rcpt` for each recipient, and `data` after the message's end, which then isn't kept. An IMAP fault answers `command` (`APPEND`, `AUTHENTICATE`, `CAPABILITY`, `CHECK`, `CLOSE`, `COPY`, `CREATE`, `DELETE`, `ENABLE`, `EXAMINE`, `EXPUNGE`, `FETCH`, `ID`, `IDLE`, `LIST`, `LOGIN`, `LOGOUT`, `LSUB`, `MOVE`, `NAMESPACE`, `NOOP`, `RENAME`, `SEARCH`, `SELECT`, `STARTTLS`, `STATUS`, `STORE`, `SUBSCRIBE`, `UNSELECT` or `UNSUBSCRIBE`, the UID form included) with `NO` or `BAD` and `text`, or with `BYE`, closing the connection; `CONNECT` refuses the connection in its greeting with `BYE`. Its fact is `id`, `target`, `active`, `expires_at` and `last_seq`. A client that retries on its own counts every try: Python's `smtplib` tries PLAIN, then LOGIN, so `times: 1` refuses only the first.
-- References such as `${run.id}` and saved values may stand in a seeded message's text, addresses, headers, `raw` and `date`, a fault's `text`, and a read's `to` and `from`; not in `user`, `folder`, a stage, command, answer, code, pattern, duration or count. A stage or command has at most one active fault, so another is ERROR MAILSTUB-03, naming the active one and its expiry, and a `user` or `folder` the configuration doesn't have is ERROR MAILSTUB-02. Validation refuses wrong arguments (MAILSTUB-01), the reads in setup (FIX-03), and `${fill(...)}` and `${secret...}`.
-- `mailstub.sent` reads `smtp` and `mailstub.imap_log` reads `imap`. `mailstub.fail` acts on `smtp/<stage>` or `imap/commands/<command>`, and `mailstub.seed` on `imap/users/<user>/<folder>`; each needs a later read on the same driver as its state check (EXE-07), `mailstub.sent` for an SMTP fault and `mailstub.imap_log` for the rest. A read counts as the state check of a step on the application only through a relation: `{ act: { driver: app, target: invoices }, shows: [{ driver: mail, target: smtp }] }`.
+- The sim records three kinds of entry in one sequence, so `where: { $.kind: email }` reads only the mail. Addresses are kept as the application wrote them, so a `where` on one compares them exactly.
+- An `email` has `session`, `auth_user` (the user it logged in as), `tls`, `envelope_from` and `envelope_to` (from `MAIL FROM` and `RCPT TO`, so a Bcc recipient shows only there), `from`, `to`, `cc` and `reply_to` (the addresses in those headers), `subject` (decoded), `message_id`, `date`, `text` and `html` (the first plain and HTML parts that aren't attachments, decoded to UTF-8, with lines ending in `\n`; `null` when there is none), `attachments` (`filename`, `content_type`, `bytes`, and `text` for a text attachment), `headers` (each name in lower case mapped to its decoded values), `size`, `body_truncated` and `delivered` (the `user/folder` mailboxes it went into). Its `truncated` is true when its text, HTML or a text attachment was cut at 256 KiB.
+- A `refusal` has `session`, `stage` (`connect`, `auth`, `mail`, `rcpt` or `data`), `code`, `text`, `fault` (true when a `fail` answered), `auth_user` (for a failed login, the name the application gave), `tls`, `envelope_from`, `envelope_to` and `subject` (at `data`). The sim refuses a wrong password (535), a login or mail before STARTTLS (530), mail before a login (530), and a message over 35 MiB (552).
+- An `imap` entry has `session`, `user`, `tls`, `tag`, `command` (such as `UID FETCH`), `args` (as sent, with LOGIN's and AUTHENTICATE's credentials and an APPEND's message hidden), `mailbox` (the selected folder), `status` (`OK`, `NO`, `BAD` or `BYE`), `text` (the answer's, with its response code) and `fault`. `where: { $.command: FETCH }` also reads `UID FETCH`, and likewise for the other UID commands.
+- `seed` takes `user`, required, `folder` (INBOX when absent), `messages` (1 to 100, each as in the configuration, without `folder`), and `for`, after which the sim removes the messages itself. The messages get the next UIDs, and a session that has the folder selected sees them arrive (`EXISTS`, and in `IDLE` at once) and go (`EXPUNGE`); a copy or move of one goes with it. It acts on `imap/users/<user>/<folder>`.
+- `fail` takes `smtp: { stage, code, text }` or `imap: { command, answer, text }`, `times` (1 to 10,000; each answer it changes counts) and `for`. An SMTP fault answers `code` (400 to 599) and `text` at its stage: `connect` in the greeting, closing the connection, `auth` after the client sent its credentials, `mail`, `rcpt` for each recipient, and `data` after the message's end, which then isn't kept. An IMAP fault answers `command` (`APPEND`, `AUTHENTICATE`, `CAPABILITY`, `CHECK`, `CLOSE`, `COPY`, `CREATE`, `DELETE`, `ENABLE`, `EXAMINE`, `EXPUNGE`, `FETCH`, `ID`, `IDLE`, `LIST`, `LOGIN`, `LOGOUT`, `LSUB`, `MOVE`, `NAMESPACE`, `NOOP`, `RENAME`, `SEARCH`, `SELECT`, `STARTTLS`, `STATUS`, `STORE`, `SUBSCRIBE`, `UNSELECT` or `UNSUBSCRIBE`, the UID form included) with `NO` or `BAD` and `text`, or with `BYE`, closing the connection; `CONNECT` refuses the connection in its greeting with `BYE`. It acts on `smtp/<stage>` or `imap/commands/<command>`. A client that retries on its own counts every try: Python's `smtplib` tries PLAIN, then LOGIN, so `times: 1` refuses only the first.
+- References such as `${run.id}` and saved values may stand in a seeded message's text, addresses, headers, `raw` and `date`, and a fault's `text`; not in `user`, `folder`, a stage, command, answer, code, duration or count. A stage or command has at most one active fault (FAKE-03), and a `user` or `folder` the configuration doesn't have is ERROR FAKE-02. Validation refuses wrong arguments (FAKE-01).
+- `received` reads `smtp` for `email` and `refusal` entries and `imap` for `imap` ones; a relation names one: `{ act: { driver: app, target: invoices }, shows: [{ driver: mail, target: smtp }] }`.
 
-After every sample of `mailstub.sent` or `mailstub.imap_log`, Proctor looks for every credential and secret it knows, as for [HTTP fakes](#http-fakes), in each email's `subject`, `text`, `html`, `headers` and attachments' `text`, a refusal's `subject` and an IMAP command's `args`. A hit FAILs the step with reason `secret_sent_to_fake`, since every recipient of the mail would get it (feature `mailstub.secret_scan`); the content of an attachment that isn't text isn't searched. The sim never keeps a password the application logs in with.
+The secret scan covers every entry: what a recipient would read, and an IMAP command's `args`; the content of an attachment that isn't text isn't kept. The sim never keeps a password the application logs in with, and `redact.headers` hides a header of the mail the application is meant to send.
 
 ### The mail sim
 
-- `proctor-sim-mail --config FILE [--smtp ADDR] [--smtps ADDR] [--imap ADDR] [--imaps ADDR] [--control ADDR] [--hostname NAME] (--tls-name NAMES --ca-out FILE | --cert FILE --key FILE)` serves SMTP and IMAP on the ports given and, on `--control`, `GET /__proctor/routes` (the configuration's sha256, the ports, the users and their folders), `GET /__proctor/sent` (`to`, `from`, `subject_matches`, `after`), `GET /__proctor/imap` (`user`, `command`, `after`), `GET` and `POST /__proctor/faults`, `DELETE /__proctor/faults/<id>`, `GET` and `POST /__proctor/seeds`, `DELETE /__proctor/seeds/<id>` and `POST /__proctor/reset`, which clears the log, the faults and the seeds and puts the configuration's messages back, for scripts between runs (`seq` keeps counting). `--hostname` is the name in the greetings, the first `--tls-name` host name by default. It logs one line per message accepted, refusal, login and IMAP command answered `NO`, `BAD` or `BYE`, without passwords or message content, exits 2 on any problem with the configuration or flags, and stops within 5 s on SIGINT or SIGTERM.
-- The mailstub driver's binding is `endpoint`, the control API as `http://`, and `sim_file`, which Proctor sets; its policy is `config` ([The file a sim serves](#the-file-a-sim-serves)). It is ready when `GET /__proctor/routes` answers as `proctor-sim-mail`; an endpoint that answers as another sim, with 404, or not with HTTP, as an SMTP or IMAP port does, isn't retried.
+- `proctor-sim mail --file FILE [--smtp ADDR] [--smtps ADDR] [--imap ADDR] [--imaps ADDR] [--control ADDR] [--hostname NAME] (--tls-name NAMES --ca-out FILE | --cert FILE --key FILE)` serves SMTP and IMAP on the ports given and, on `--control`, `GET /__proctor/routes` (the configuration's sha256, the ports, the users and their folders), `GET /__proctor/received`, `GET` and `POST /__proctor/faults`, `DELETE /__proctor/faults/<id>`, `GET` and `POST /__proctor/seeds`, `DELETE /__proctor/seeds/<id>` and `POST /__proctor/reset`, which also puts the configuration's messages back. `--hostname` is the name in the greetings, the first `--tls-name` host name by default. It logs one line per message accepted, refusal, login and IMAP command answered `NO`, `BAD` or `BYE`, without passwords or message content. The driver's endpoint is the control API, which doesn't answer on an SMTP or IMAP port.
+
 - SMTP: EHLO and the older greeting it replaces, STARTTLS, AUTH PLAIN and LOGIN (with or without an initial response), MAIL (`SIZE` checked), RCPT (at most 100), DATA, RSET, NOOP, VRFY, HELP and QUIT, advertising `SIZE`, `8BITMIME`, `ENHANCEDSTATUSCODES` and `SMTPUTF8`; not `PIPELINING`, `CHUNKING` (BDAT), `DSN` or other mechanisms.
 - IMAP4rev1 with `LITERAL+`, `SASL-IR`, `ID`, `IDLE`, `MOVE`, `NAMESPACE`, `SPECIAL-USE`, `UIDPLUS`, `UNSELECT`, `ENABLE` and `CHILDREN`: CAPABILITY, NOOP, LOGOUT, ID, STARTTLS, LOGIN, AUTHENTICATE PLAIN, ENABLE, NAMESPACE, LIST and LSUB (with `*` and `%`, the special-use attribute on each folder, and the `SPECIAL-USE` selection option), STATUS, SELECT, EXAMINE, APPEND, SUBSCRIBE, CHECK, CLOSE, UNSELECT, EXPUNGE, SEARCH, FETCH, STORE, COPY and MOVE, the last five also as UID commands, and IDLE. SEARCH takes `ALL`, the flag keys (`SEEN`, `UNSEEN` and the rest), `KEYWORD`, `FROM`, `TO`, `CC`, `BCC`, `SUBJECT`, `HEADER`, `BODY`, `TEXT`, `SINCE`, `BEFORE`, `ON`, `SENTSINCE`, `SENTBEFORE`, `SENTON`, `LARGER`, `SMALLER`, `UID`, sequence sets, `NOT`, `OR` and groups, matching text ignoring case in decoded headers. FETCH takes `FLAGS`, `UID`, `INTERNALDATE`, `RFC822.SIZE`, `ENVELOPE`, `BODY`, `BODYSTRUCTURE`, `RFC822`, `RFC822.HEADER`, `RFC822.TEXT`, the macros `ALL`, `FAST` and `FULL`, and `BODY[section]<start.length>` and `BODY.PEEK[...]` with `HEADER`, `HEADER.FIELDS`, `HEADER.FIELDS.NOT`, `TEXT`, `MIME` and part numbers; a `BODY[...]` fetch without `PEEK` sets `\Seen` in a folder opened with SELECT. A folder opened with EXAMINE refuses STORE, EXPUNGE and MOVE.
 - Limits: a message is at most 35 MiB; the mailboxes hold at most 512 MiB; the log keeps the newest 10,000 entries and 128 MiB, and the first 256 KiB of an email's text and of its HTML; a read answers at most 100 entries (12 MiB). An idle connection is closed after 5 minutes, IDLE after 30. Not supported: relaying or forwarding mail anywhere, unauthenticated SMTP, SMTP without TLS, CRAM-MD5, XOAUTH2 and other SASL mechanisms, `\Recent` (always 0), CONDSTORE, QRESYNC, ESEARCH, SORT, THREAD, BINARY, COMPRESS, NOTIFY, METADATA, quotas, ACLs, creating, deleting or renaming folders over IMAP, POP3, character sets other than UTF-8, US-ASCII and ISO-8859-1 (and Windows-1252, read as ISO-8859-1) when decoding text, and reloading the configuration.
 
 ## gRPC fakes
 
-`proctor-sim-grpc` stands in for a gRPC service your application calls, such as a payment service, and the `grpcstub` driver reads the calls it recorded and makes a method fail or answer late for one scenario. Run one sim per faked service, each with its own `--addr`, route file and driver, such as `payments: { official: grpcstub, policy: { routes: environments/sims/payments.yaml } }` in `proctor.yaml` and `payments: { endpoint: "http://127.0.0.1:18198" }` in the binding, while the application dials `127.0.0.1:18198`. The sim answers gRPC and its control API on the same address.
+`proctor-sim grpc` stands in for a gRPC service your application calls, such as a payment service, and a fake of mode `grpc` reads the calls it recorded and makes a method fail or answer late for one scenario: `payments: { official: fake, policy: { mode: grpc, file: environments/sims/payments.yaml } }` in `proctor.yaml` and `payments: { endpoint: "http://127.0.0.1:18198" }` in the binding, while the application dials `127.0.0.1:18198`. The sim answers gRPC and its control API on the same address.
 
-Keep the route file, and a copy of each `.proto` file it names, under `proctor/environments/`, as for [HTTP fakes](#http-fakes), so they're protected and `proctor diff` shows their changes. The route file is strict YAML in the same way, and the sim exits 2 naming the line, such as `line 9: route charge_ok: respond.message for payments.v1.ChargeResult: unknown field "colour"`.
+Keep the route file, and a copy of each `.proto` file it names, under `proctor/environments/` ([The file a sim serves](#the-file-a-sim-serves)), so they're protected and `proctor diff` shows their changes. The sim exits 2 on a wrong route file naming the line, such as `line 9: route charge_ok: respond.message for payments.v1.ChargeResult: unknown field "colour"`.
 
 ```yaml
 # proctor/environments/sims/payments.yaml
@@ -701,15 +756,15 @@ routes:
 
 - `protos` lists the `.proto` files the sim compiles when it starts, as clean paths relative to the route file's folder, which is also where their imports are looked up: a file that imports `payments/v1/common.proto` finds it at `payments/v1/common.proto` beside the route file. Every file a compile needs is listed, imports included, so Proctor hashes each one ([The file a sim serves](#the-file-a-sim-serves)); an import that isn't listed, a file that doesn't compile, a symbolic link, `..` and a list without a service exit 2. The standard imports (`google/protobuf/*.proto`) are built in and aren't listed. At most 100 files of 8 MiB each.
 - A route's `id` matches `^[a-z][a-z0-9_]{0,62}$`. `match` takes `service`, the service's full name, and `method`, both required and defined in `protos`, and optional `message` and `metadata`. The sim answers unary and server-streaming methods; a route on a client-streaming or bidirectional method exits 2, and so do routes on `grpc.health.v1.Health` and `proctor.sim.v1.Sim`, which the sim answers itself (below).
-- `message` is a subset of the request, as a route's `body` is in HTTP fakes: every field it lists must match, and lists, maps' listed keys and other values must be equal. The sim reads it with the method's request type when it starts, so a field the type doesn't have, or a value of the wrong kind, exits 2, and a field may be written by its name in the `.proto` file or its JSON name (`amount_cents` or `amountCents`). Values are compared as protobuf's JSON mapping writes them, so `amount_cents: 999` matches an `int64` field the JSON shows as `"999"`, an enum matches by name or number, and a field the request doesn't set matches its default (`0`, `""`, `false`), as proto3 sends it. `{ matches: ... }` in `message` exits 2; leave a field that varies out of the match and claim it on `grpcstub.received`.
+- `message` is a subset of the request, as a route's `body` is in HTTP fakes: every field it lists must match, and lists, maps' listed keys and other values must be equal. The sim reads it with the method's request type when it starts, so a field the type doesn't have, or a value of the wrong kind, exits 2, and a field may be written by its name in the `.proto` file or its JSON name (`amount_cents` or `amountCents`). Values are compared as protobuf's JSON mapping writes them, so `amount_cents: 999` matches an `int64` field the JSON shows as `"999"`, an enum matches by name or number, and a field the request doesn't set matches its default (`0`, `""`, `false`), as proto3 sends it. `{ matches: ... }` in `message` exits 2; leave a field that varies out of the match and claim it with `received`.
 - `metadata` matches request metadata, keys in any case, each value exact text or `{ matches: <RE2> }` over the whole value; a key sent more than once matches when any of its values does. A `-bin` key's values are compared as standard base64. Keys starting `grpc-` exit 2.
-- The first matching route wins, and two routes with the same `match` exit 2, compared after reading `message` with the request type, so `amountCents: 5` and `amount_cents: "5"` are the same match. A call no route matches is answered `UNIMPLEMENTED`, with the message `proctor-sim-grpc: no route matches <method>` and the trailer `x-proctor-sim: unmatched`, logged and counted in `unmatched`: `UNIMPLEMENTED` is what a gRPC server answers for a method it doesn't serve, while `NOT_FOUND` is an answer an application may take as its own, such as an unknown customer, and pass on. A call to a method `protos` don't define, or to a client-streaming or bidirectional one, is answered the same way without reading its messages.
+- The first matching route wins, and two routes with the same `match` exit 2, compared after reading `message` with the request type, so `amountCents: 5` and `amount_cents: "5"` are the same match. A call no route matches is answered `UNIMPLEMENTED`, with the message `proctor-sim grpc: no route matches <method>` and the trailer `x-proctor-sim: unmatched`, logged and counted in `unmatched`: `UNIMPLEMENTED` is what a gRPC server answers for a method it doesn't serve, while `NOT_FOUND` is an answer an application may take as its own, such as an unknown customer, and pass on. A call to a method `protos` don't define, or to a client-streaming or bidirectional one, is answered the same way without reading its messages.
 - `respond` takes, for a unary method, exactly one of `message` and `status`, and for a server-streaming method `messages`, a list of at most 1,000 messages sent in order, `status`, or both, the status ending the stream after the messages; and `delay` (1ms to 10m) before the first. A message is read with the method's response type when the sim starts, so an unknown field or a wrong value exits 2.
 - `status` takes `code`, a canonical code name other than `OK` (`CANCELLED`, `UNKNOWN`, `INVALID_ARGUMENT`, `DEADLINE_EXCEEDED`, `NOT_FOUND`, `ALREADY_EXISTS`, `PERMISSION_DENIED`, `RESOURCE_EXHAUSTED`, `FAILED_PRECONDITION`, `ABORTED`, `OUT_OF_RANGE`, `UNIMPLEMENTED`, `INTERNAL`, `UNAVAILABLE`, `DATA_LOSS`, `UNAUTHENTICATED`), an optional `message`, and optional `details`, at most 20 messages written as protobuf's JSON mapping writes an `Any`, with `"@type"` and the message's fields. `"@type"` is a full name, such as `google.rpc.ErrorInfo`, or a type URL; the `google.rpc` error details (`ErrorInfo`, `RetryInfo`, `BadRequest` and the rest) are built in, and a message from `protos` works too. The details reach the client in `grpc-status-details-bin`, as gRPC's status API reads them.
 
-The sim logs every call before it answers. It writes `[redacted]` in place of the metadata values HTTP fakes hide (`authorization`, `proxy-authorization`, `cookie`, `set-cookie`, `x-auth-token`, `x-subject-token`, `private-token`, `x-api-key`) and of what `redact` lists before it keeps anything: `metadata` keys, and `fields`, field names joined by dots in the request message, such as `card.number`, written by their names in the `.proto` file. To check that the application sent the right credential, match it in a route (`metadata: { authorization: "Bearer sim-key" }`) and read that route's calls. A known credential or secret in what the application sent fails the `grpcstub.received` step that reads it, as in [HTTP fakes](#http-fakes) (feature `grpcstub.secret_scan`).
+Besides the metadata every sim hides, the sim writes `[redacted]` in place of what `redact` lists before it keeps anything: `metadata` keys, and `fields`, field names joined by dots in the request message, such as `card.number`, written by their names in the `.proto` file. To check that the application sent the right credential, match it in a route (`metadata: { authorization: "Bearer sim-key" }`) and read that route's calls.
 
-Every scenario shares the sim's log, so a scenario marks where it starts and reads after the mark. `grpcstub.fail` opens a handle whose fault lasts until the end of the scenario, passed, failed or errored:
+`fail` makes a method fail until the end of the scenario:
 
 ```yaml
 steps:
@@ -726,74 +781,303 @@ steps:
     expect: { equal: { $.status: 503, $.body.error: payments_unavailable } }
   - id: saw-fault
     do: payments.received
-    with: { method: payments.v1.Payments/Charge, message: { customer_id: "c-${run.id}" }, after: "${mark}" }
+    with: { after: "${mark}", where: { $.method: payments.v1.Payments/Charge, $.message.customer_id: "c-${run.id}" } }
     expect:
       equal:
         $.count: 1
-        "$.calls[0].fault": true
-        "$.calls[0].code": UNAVAILABLE
-        "$.calls[0].metadata.x-vendor-key": ["[redacted]"]
-        "$.calls[0].message.amount_cents": "1500"
+        "$.entries[0].fault": true
+        "$.entries[0].code": UNAVAILABLE
+        "$.entries[0].metadata.x-vendor-key": ["[redacted]"]
+        "$.entries[0].message.amount_cents": "1500"
 ```
 
-Without a fault, take the mark with a read: `do: payments.received`, `save: { mark: $.last_seq }`.
-
-- A method is named `package.Service/Method`, such as `payments.v1.Payments/Charge`, without a leading `/`, in the driver's arguments, targets and facts.
-- `grpcstub.received` takes `method`, `message` (a subset of the request, read with the method's request type as in a route, and compared with what the sim kept, so a redacted field reads as `[redacted]`; it needs `method`) and `after` (a number, or a saved `"${mark}"`), all optional. Its fact has `count`, `calls` (oldest first, each with `seq`, `at`, `route`, `method`, `tls`, `metadata`, `message` or `message_text`, `message_truncated`, `message_invalid`, `message_bytes`, `unknown_fields`, `code`, `sent` and `fault`), `unmatched` (calls no route matched after `after`, whatever the other filters), `last_seq`, `overflow` and `overflow_reason`.
-- A call's `route` is `""` when no route matched it. `metadata` maps each key, in lower case, to the list of its values, `-bin` values in standard base64, with the `:authority`, `content-type` and `user-agent` the client sent. `message` is the request as protobuf's JSON mapping writes it, with field names from the `.proto` file and every field present, unset ones at their defaults, so `"$.calls[0].message.amount_cents": "1500"` claims an `int64`; it is `null`, with `message_invalid` saying why, when the request didn't decode or no message came, and `null` for a method `protos` don't define and for a client-streaming or bidirectional one, whose messages the sim doesn't read. `unknown_fields` is true when the request held fields the request type doesn't have, as when the application was built from a newer `.proto` file. `code` is the canonical name the sim answered with, `OK` included, and `""` when it sent none, as when the client gave up during a delay; `sent` counts the messages it sent.
-- `overflow` is true when calls in scope were dropped from the log, when more than 100 are in scope, or when an in-scope message was cut at 64 KiB of JSON (`message_truncated`, with the cut text in `message_text`). Then every claim on `$.calls` or `$.count` but `any` and `present` fails, naming the reason; narrow the read with `after`, `method` or `message`.
-- `grpcstub.fail` takes `method` (or `"*"` for every call, unmatched ones and methods `protos` don't define included), then `code`, with an optional `message`, `delay`, or `delay` before `code`; `delay` alone gives a slow but normal answer, which with the application's deadline is `DEADLINE_EXCEEDED`. `code` is a canonical name other than `OK`. `times` (1 to 10,000) limits how many calls it changes, and `for` (1s to 1h, default 10m) how long it lasts. Its fact is `id`, `method`, `active`, `expires_at` and `last_seq`. The driver deletes the fault when the scenario ends, and any fault still open when it stops. A faulted call carries the trailer `x-proctor-sim: fault`.
-- A method has at most one active fault, and `"*"` overlaps every method: another fault is ERROR GRPCSTUB-03, naming the active fault and its expiry. A `method` that `protos` don't define, on either operation, and a `message` field the request type doesn't have, are ERROR GRPCSTUB-02 at run time, never a count of 0.
-- Validation refuses a wrong `method`, a wrong combination of `fail`'s arguments, `message` without `method`, a reference in `method`, `code`, `delay`, `times`, `for` or a field name (GRPCSTUB-01), `grpcstub.received` in setup (FIX-03), and `${fill(...)}` and `${secret...}` anywhere. References such as `${run.id}` and saved values may stand in `message` values and a fault's `message`. `grpcstub.fail` acts on `methods/<method>` (`methods` for `"*"`) and needs a later `grpcstub.received` on the same driver as its state check (EXE-07); `grpcstub.received` reads `methods/<method>`, or `methods` without `method`, and counts as the state check of a step on the application only through a relation: `{ act: { driver: http, target: /api/checkout }, shows: [{ driver: payments, target: methods/payments.v1.Payments/Charge }] }`. TIME-14 applies to `grpcstub.received` (see [Streams](apis.md#streams)).
+- A method is named `package.Service/Method`, such as `payments.v1.Payments/Charge`, without a leading `/`, in the driver's arguments, targets and entries.
+- An entry (`kind: call`) has `route`, `method`, `tls`, `metadata`, `message` or `message_text`, `message_truncated`, `message_invalid`, `message_bytes`, `unknown_fields`, `code`, `sent` and `fault`. `route` is `""` when no route matched the call. `metadata` maps each key, in lower case, to the list of its values, `-bin` values in standard base64, with the `:authority`, `content-type` and `user-agent` the client sent. `message` is the request as protobuf's JSON mapping writes it, with field names from the `.proto` file and every field present, unset ones at their defaults, so `"$.entries[0].message.amount_cents": "1500"` claims an `int64`; a `where` on it compares that JSON too, so it gives an `int64` as text and an enum by name. It is `null`, with `message_invalid` saying why, when the request didn't decode or no message came, and `null` for a method `protos` don't define and for a client-streaming or bidirectional one, whose messages the sim doesn't read. `unknown_fields` is true when the request held fields the request type doesn't have, as when the application was built from a newer `.proto` file. `code` is the canonical name the sim answered with, `OK` included, and `""` when it sent none, as when the client gave up during a delay; `sent` counts the messages it sent. `truncated` is `message_truncated`: the message was cut at 64 KiB of JSON, with the cut text in `message_text`.
+- `fail` takes `method` (or `"*"` for every call, unmatched ones and methods `protos` don't define included), then `code`, with an optional `message`, `delay`, or `delay` before `code`; `delay` alone gives a slow but normal answer, which with the application's deadline is `DEADLINE_EXCEEDED`. `code` is a canonical name other than `OK`. `times` (1 to 10,000) limits how many calls it changes, and `for` how long it lasts. A faulted call carries the trailer `x-proctor-sim: fault`. It acts on `methods/<method>` (`methods` for `"*"`); `received` reads `methods/<method>` when `where` names an exact `$.method`, else `methods`: `{ act: { driver: http, target: /api/checkout }, shows: [{ driver: payments, target: methods/payments.v1.Payments/Charge }] }`.
+- A method has at most one active fault, and `"*"` overlaps every method (FAKE-03). A `method` that `protos` don't define is ERROR FAKE-02 at run time, never a count of 0. Validation refuses a wrong `method`, a wrong combination of `fail`'s arguments, and a reference in `method`, `code`, `delay`, `times` or `for` (FAKE-01); references such as `${run.id}` and saved values may stand in a fault's `message`.
 
 ### The gRPC sim
 
-- `proctor-sim-grpc --routes FILE [--addr 127.0.0.1:18198] [--cert FILE --key FILE | --tls-name NAMES --ca-out FILE]` serves gRPC and, on the same address, over HTTP/1.1 or HTTP/2, `GET /__proctor/routes` (the route file's sha256, each `.proto` file's as `files`, the routes and every method `protos` define as `methods`), `GET /__proctor/received` (`method`, `message` as JSON, `after`), `GET` and `POST /__proctor/faults`, `DELETE /__proctor/faults/<id>` and `POST /__proctor/reset`, which clears the log and the faults for scripts between runs (`seq` keeps counting). It logs one line per call, with its method, route and code but no metadata or messages, exits 2 on any problem with the route file, its `.proto` files or the flags, and stops within 5 s on SIGINT or SIGTERM.
-- Without TLS it serves gRPC over cleartext HTTP/2 with prior knowledge (h2c), as a client that dials with insecure credentials speaks. `--tls-name` and `--ca-out`, or `--cert` and `--key`, serve TLS as for `proctor-sim-http` ([HTTP fakes](#http-fakes)), offering HTTP/2 and HTTP/1.1: the application trusts the CA file and dials the name the certificate holds, and the driver's endpoint is `https://` with the CA as `ca_bundle`. Client certificates aren't supported.
+- `proctor-sim grpc --file FILE [--addr 127.0.0.1:18198] [--cert FILE --key FILE | --tls-name NAMES --ca-out FILE]` serves gRPC and, on the same address, over HTTP/1.1 or HTTP/2, `GET /__proctor/routes` (the route file's sha256, each `.proto` file's as `files`, the routes and every method `protos` define as `methods`), `GET /__proctor/received`, `GET` and `POST /__proctor/faults`, `DELETE /__proctor/faults/<id>` and `POST /__proctor/reset`. It logs one line per call, with its method, route and code but no metadata or messages, and exits 2 on any problem with the route file, its `.proto` files or the flags.
+
+- Without TLS it serves gRPC over cleartext HTTP/2 with prior knowledge (h2c), as a client that dials with insecure credentials speaks. `--tls-name` and `--ca-out`, or `--cert` and `--key`, serve TLS as for `proctor-sim http` ([HTTP fakes](#http-fakes)), offering HTTP/2 and HTTP/1.1: the application trusts the CA file and dials the name the certificate holds, and the driver's endpoint is `https://` with the CA as `ca_bundle`. Client certificates aren't supported.
 - It serves the standard health service, `grpc.health.v1.Health`, answering `SERVING` for `""` and for each service `protos` define (`NOT_SERVING` while it stops), so a gRPC health client, such as `grpc_health_probe` or a load balancer, sees it ready. Health calls aren't logged and take no fault.
 - It answers the unary method `/proctor.sim.v1.Sim/Routes` with a `google.protobuf.StringValue` holding the JSON of `GET /__proctor/routes`, with `forwarded: true` when the call carried `forwarded`, `x-forwarded-for`, `x-forwarded-host`, `x-forwarded-proto` or `via` metadata, so a gRPC client can tell the sim from the application without speaking HTTP ([Fakes standing in for the application](#fakes-standing-in-for-the-application)). It isn't logged and takes no fault.
-- The grpcstub driver's binding is `endpoint`, the sim's address as `http://` or `https://`, `ca_bundle`, and `sim_file`, which Proctor sets; its policy is `routes` ([The file a sim serves](#the-file-a-sim-serves)). It is ready when `GET /__proctor/routes` answers as `proctor-sim-grpc`; an endpoint that answers as another sim, such as `proctor-sim-http`, or with 404, or can't be reached as written, isn't retried.
+
 - The sim keeps the newest 10,000 calls and 128 MiB of them, the first 64 KiB of each message's JSON, and answers at most 100 calls (12 MiB) per read. It reads messages of at most 16 MiB, gzip-compressed ones included. A route file holds at most 1,000 routes. Not supported: client-streaming and bidirectional methods, a server-streaming route that waits between messages, answer sequences (for "the first call fails and the retry succeeds", use a fault with `times: 1`), templates that copy the request into the answer, response metadata, server reflection, gRPC-Web, forwarding to a real service, and reloading the route file.
+
+## SES fakes
+
+`proctor-sim ses` stands in for Amazon SES: the application sends its email to the sim, and a fake of mode `ses` reads what the sim got: `mail: { official: fake, policy: { mode: ses } }` in `proctor.yaml` and `mail: { endpoint: "http://127.0.0.1:18193" }` in the binding, while the application's SES client uses that address as its endpoint.
+
+```yaml
+- id: mark
+  do: mail.received
+  expect: { present: [$.last_seq] }
+  save: { mark: $.last_seq }
+- id: signup
+  do: app.request
+  identity: anonymous
+  with: { method: POST, path: /signup, body: { email: "user-${run.id}@example.com" } }
+  expect: { equal: { $.status: 201 }, present: [$.body.id] }
+- id: welcome
+  do: mail.received
+  with: { after: "${mark}", where: { $.to: { contains: "user-${run.id}@example.com" } } }
+  expect:
+    equal: { $.count: 1, "$.entries[0].from": noreply@example.com, "$.entries[0].subject": Welcome }
+```
+
+- An entry (`kind: email`) has `message_id`, `from`, `to`, `cc`, `bcc`, `reply_to`, `subject`, `text` and `html`: for `Simple` content the request's fields, and for `Raw` content the first plain and HTML parts that aren't attachments, decoded to UTF-8 with lines ending in `\n`, and the recipients from the message's headers when `Destination` names none. Headers and attachments of a `Raw` message aren't kept, so they aren't searched for secrets. `truncated` is always false.
+- `received` reads `sent`: `{ act: { driver: app, target: /signup }, shows: [{ driver: mail, target: sent }] }`. The mode has no policy keys besides `mode`, and its binding is `endpoint` alone, as `http://`.
+- `proctor-sim ses [--addr 127.0.0.1:18193] [--identity SENDER]` serves plain HTTP: SESv2 `POST /v2/email/outbound-emails`, `GET /__proctor/routes` (with `identities`) and `GET /__proctor/received`. `--identity`, repeatable or comma-separated, is a verified domain or address, and a sender outside them is refused with `MessageRejected`, as SES refuses an unverified one; without it every sender is accepted. A request names at most 50 recipients and a raw message is at most 40 MiB; `Template` content is refused, since the sim renders no templates. The log keeps the newest 10,000 emails and 128 MiB of requests, and logs a line when it drops the oldest; a read answers at most 100 emails (12 MiB).
+
+## Fakes you write
+
+A fake you write yourself, in any language, for a service Proctor has no simulator for, such as an SMS gateway, a payment provider's SOAP API or a device protocol, is checked without a driver of your own: the fake writes down each message the application sends it, one JSON line per message, in a file, and a fake of mode `custom` reads that file with the expectations of any other step. Declare one driver per fake, such as `sms: { official: fake, policy: { mode: custom } }` in `proctor.yaml`, and give it the file's path in the binding, `sms: { file: <absolute path> }` ([Reading a JSONL file](#reading-a-jsonl-file); feature `fake.file`).
+
+### The record format
+
+The file is UTF-8 text with one JSON object per line, each line ending in a line feed (JSON Lines, `.jsonl`):
+
+```json
+{"at":"2026-12-04T13:33:32.462Z","to":"POST /v1/messages","headers":{"content-type":"application/json"},"body":{"to":"+15550100","text":"Your code is 1234"}}
+```
+
+| Key | Required | Value |
+|---|---|---|
+| `to` | yes | Text, 1 to 4,096 bytes: where the message went, as the fake tells its endpoints apart, such as `POST /v1/messages`, a queue's name or a recipient |
+| `at` | no | When the fake got it, as RFC 3339 text with a time zone, such as `2026-12-04T13:33:32.462Z` |
+| `from` | no | Text: who sent it, as the fake knows, such as a client id or a sender address |
+| `headers` | no | An object mapping each name to a text or a list of texts: the metadata the message carried, such as HTTP headers or gRPC metadata |
+| `body` | no | Any JSON value: what the message held, as the parsed value when it was JSON, else as its text |
+| `body_base64` | no | Standard base64 with padding, for content that isn't UTF-8 text; not with `body` |
+| `meta` | no | An object: anything else the fake notes, such as the status it answered with or whether the credential it got was the expected one |
+| `kind` | no | `message`, which the driver sets when the line leaves it out |
+
+- Any other key, `seq` and `truncated` included, which the driver sets, a key repeated at any depth, text that isn't UTF-8 and a value of the wrong type make the line unreadable, so a typo such as `bdy` can't make a message look bodiless and a `none` claim on the body pass without looking. Put anything else under `meta`. There is no version field.
+- The driver reads header names in lower case and each value as a list, as a sim does, so `{"Accept": "a", "accept": ["b"]}` reads as `"accept": ["a", "b"]` and the same specification holds against fakes in languages that keep a header's case and ones that don't. It hides the headers every sim hides and what the policy's `redact` lists ([Hiding what a fake records](#hiding-what-a-fake-records)).
+
+### Writing a fake
+
+This fake, in Node.js, answers `POST` requests with 202 and writes each one into the file that `SMS_FILE` names; one in Python's `http.server`, or any other language, is as short:
+
+```js
+const http = require("node:http"), fs = require("node:fs");
+const file = process.env.SMS_FILE;
+fs.appendFileSync(file, "");
+http.createServer((req, res) => {
+  let data = "";
+  req.on("data", (chunk) => (data += chunk));
+  req.on("end", () => {
+    fs.appendFileSync(file, JSON.stringify({ at: new Date().toISOString(), to: `${req.method} ${req.url}`, headers: req.headers, body: data ? JSON.parse(data) : null }) + "\n");
+    res.writeHead(202).end();
+  });
+}).listen(Number(process.argv[2]), "127.0.0.1");
+```
+
+Keep the fake's source under `proctor/environments/`, such as `proctor/environments/fakes/sms.js`, so a change to what it writes is protected and `proctor diff` shows it. An `up` script ([Environments](../../guides/environments.md)) makes each instance's file, empty, in the instance's folder, starts the fake as a [process on the host](../../guides/environments.md#processes-on-the-host), and gives the driver the path; before it returns, it waits until the fake listens, as [Waiting until it answers](../../guides/environments.md#waiting-until-it-answers) shows:
+
+```sh
+file=$PROCTOR_INSTANCE_DIR/sms.jsonl
+: >"$file"
+sms_port=$((20000 + (PROCTOR_INSTANCE - 1) * 100 + 2))
+SMS_FILE=$file node proctor/environments/fakes/sms.js "$sms_port" \
+  </dev/null >>"$PROCTOR_INSTANCE_DIR/sms.log" 2>&1 &
+echo $! >"$PROCTOR_INSTANCE_DIR/sms.pid"
+cat >"$PROCTOR_INSTANCE_DIR/binding.yaml.part" <<YAML
+environment: myapp-$PROCTOR_INSTANCE
+drivers:
+  sms: { file: '$file' }
+YAML
+mv -f "$PROCTOR_INSTANCE_DIR/binding.yaml.part" "$PROCTOR_INSTANCE_DIR/binding.yaml"
+```
+
+- Each instance needs its own file, as above ([Parallel instances](../../guides/parallel-instances.md#give-each-instance-its-own-state)): two instances writing one file read each other's messages, and Proctor doesn't check for it.
+- Run in a container, the fake writes the file through a mounted folder, as the user Proctor runs as (`user:`, as for [Simulators in containers](#simulators-in-containers)). Mount that folder into the fake's container only, never the application's: the driver can't tell who wrote a line, so an application that could write the file could write the message a check expects.
+- Proctor can't prove which program wrote the file either. That the fake records what it gets rests on its source, which review of `proctor/environments/` vouches for.
+
+```yaml
+- id: texted
+  do: sms.received
+  with: { after: "${mark}", where: { $.to: "POST /v1/messages" }, text_contains: "o-${run.id}" }
+  eventually: { within: 5s, every: 200ms }
+  expect:
+    equal: { $.count: 1, "$.entries[0].body.to": "+15550100" }
+```
+
+An entry has `seq`, which is its line number for as long as the file is only appended to, `kind`, `truncated`, and the keys the line has. `received` reads `messages`: `{ act: { driver: cli, target: remind }, shows: [{ driver: sms, target: messages }] }`.
+
+## Programs the application starts
+
+`proctor-spy` shows how the application starts another program, such as a command-line tool it bundles or an agent it runs, without changing that program: the arguments it gets, the names of its environment variables, and whether a secret reached it. It is a small static program, in every release archive beside `proctor` and built by `scripts/build.sh`; the Linux archives' copy runs in a container from a Mac too, and `proctor sims download --platform linux/<arch> DIR` writes it ([Simulators in containers](#simulators-in-containers) says how, and how to cross-build it). It runs inside the environment, in front of the real program, and a fake of mode `spy` reads what it wrote ([The spy record](#the-spy-record) lists its fields):
+
+```sh
+PROCTOR_SPY_FILE=/spy/records.jsonl PROCTOR_SPY_SECRETS=/run/proctor-spy/secrets.env proctor-spy -- /usr/local/bin/vendor-cli sync --verbose
+```
+
+It appends one JSON line for the run to the file `PROCTOR_SPY_FILE` names, under a lock and in one write, so runs started at once never mix their lines, then replaces itself with the program (`execve`): the program has the same process, standard streams, environment and signals, and its exit code is the caller's. Started under another name, such as a copy named `vendor-cli`, it runs `$PROCTOR_SPY_REAL_DIR/vendor-cli` with its arguments the same way, with the name it was started by as the program's `argv[0]`.
+
+- `PROCTOR_SPY_SECRETS` names a file of `NAME=VALUE` lines, the format of `PROCTOR_ENV_FILE`, with blank lines and lines starting with `#` skipped; mount it read-only. A value shorter than 8 bytes is refused, since it would be found where it isn't, and the file's values are never written or shown: the record names each secret it found and where, and writes `[redacted]` for its value in the arguments.
+- It makes the file when it isn't there, and its folder, with mode 0700, when the folder's parent exists, so a mistyped path fails instead of making a tree somewhere else.
+- Write one file either from containers or from the host, never both: on Docker Desktop's bind mounts the lock keeps whole the lines written from one side, but lines written from the host and a container at once can mix. A mixed line reads as FAKE-04, never as a record.
+- Anything that keeps it from appending its record (`PROCTOR_SPY_FILE` unset or not an absolute path, a missing folder whose parent is missing too, a file that isn't a regular file or that it can't write, a malformed secrets file) stops it before the program starts, with a `proctor-spy: ...` line on standard error and exit 127 (126 for a program it can't run), so a program never runs unrecorded. Give the container's user a folder it can write, and the host a way to read it, such as a bind mount.
+- It refuses to run itself, such as `PROCTOR_SPY_REAL_DIR` pointing at the folder it was mounted into.
+
+### Putting the spy in front of a program
+
+To put it in front of a program the application finds on `PATH`, give the application a folder first on its `PATH` holding a copy of `proctor-spy` named like the program, and `PROCTOR_SPY_REAL_DIR` the folder of the real one. For a program the application runs by its absolute path, such as one bundled in its image, copy the real program out of the image, and mount it beside the spy, which takes its place; `up` also makes the record file, empty:
+
+```sh
+docker create --name myapp-spy-copy myapp:test >/dev/null
+docker cp myapp-spy-copy:/usr/local/bin/vendor-cli "$PROCTOR_INSTANCE_DIR/real/vendor-cli"
+docker rm myapp-spy-copy >/dev/null
+mkdir -p "$PROCTOR_INSTANCE_DIR/spy"
+: >"$PROCTOR_INSTANCE_DIR/spy/records.jsonl"
+```
+
+```yaml
+# proctor/environments/compose.spy.yaml, used by local runs only
+services:
+  app:
+    environment:
+      PROCTOR_SPY_FILE: /spy/records.jsonl
+      PROCTOR_SPY_SECRETS: /run/proctor-spy/secrets.env
+      PROCTOR_SPY_REAL_DIR: /opt/proctor-spy/real
+    volumes:
+      - ./.proctor-sims/proctor-spy:/usr/local/bin/vendor-cli:ro
+      - ${PROCTOR_INSTANCE_DIR:?}/real:/opt/proctor-spy/real:ro
+      - ${PROCTOR_INSTANCE_DIR:?}/spy:/spy
+      - ${PROCTOR_INSTANCE_DIR:?}/spy-secrets.env:/run/proctor-spy/secrets.env:ro
+```
+
+Declare `vendor: { official: fake, policy: { mode: spy } }` in `proctor.yaml`, and give it the file on the host in the binding, `vendor: { file: <instance folder>/spy/records.jsonl }`. A scenario marks where it starts and reads the runs since, as for any [fake](#reading-what-a-fake-received), such as `where: { "$.argv[1]": sync }` with `"$.entries[0].secret_hits"` expected to be `[]` and `"$.entries[0].secret_count"` the number of secrets. `secret_hits` and `secret_places` hold names and places, never a value, so a failure shows them, such as `got ["DB_PASSWORD"]`, instead of `[redacted]`: their field names end in `hits` and `places`, which [aren't sensitive names](../../security-model.md#what-proctor-enforces), and each place's `name` and `place` are fields of their own, so a secret named like `VENDOR_API_KEY` doesn't hide the place it reached.
+
+The spy changes what runs in the container, so in front of a program the application's long-running services run, use it only in local runs, never in the environment an [authoritative run](../../guides/ci-github.md) checks. A bind mount leaves the image's digest alone: authoritative mode's check that the binding's `built_digest` equals its `running_digest` (REP-11) still passes, while the container runs a program the image doesn't hold. A spy built into an image of its own changes the running digest instead, and REP-11 refuses the run (exit 4).
+
+### The spy in a one-shot job
+
+A [one-shot job](../../guides/environments.md#one-shot-jobs) the compose driver runs can't bind the spy's folder, which is writable (COMPOSE-03), so the spy writes into the job's own container and the driver copies its file out with the job's [`outputs`](programs.md#job-outputs). Mount `proctor-spy` and the secrets file as read-only files, which a job may have; point `PROCTOR_SPY_REAL_DIR` at the folder the real program has in the image, when the spy takes a name found earlier on `PATH`, or mount a copy of the real program as a read-only file; and point `PROCTOR_SPY_FILE` at a file in a folder of the container's own files the job's user can write, such as `/tmp/spy/records.jsonl`, which the spy makes, not on a tmpfs, which is gone when the job exits. Each run is a new container, so the file holds only that run's records:
+
+```yaml
+# proctor/environments/compose.yaml: the job's service
+  invoices:
+    image: ${APP_IMAGE:?}
+    profiles: [jobs]
+    environment:
+      PROCTOR_SPY_FILE: /tmp/spy/records.jsonl
+      PROCTOR_SPY_REAL_DIR: /usr/bin
+      PROCTOR_SPY_SECRETS: /run/proctor-spy/secrets.env
+    volumes:
+      - ./.proctor-sims/proctor-spy:/usr/local/bin/vendor-cli:ro
+      - ${PROCTOR_INSTANCE_DIR:?}/spy-secrets.env:/run/proctor-spy/secrets.env:ro
+```
+
+```yaml
+# proctor/proctor.yaml
+drivers:
+  jobs:
+    official: compose
+    policy:
+      jobs:
+        invoices: { service: invoices, kind: act, targets: [invoices], outputs: [/tmp/spy] }
+  vendor: { official: fake, policy: { mode: spy } }
+```
+
+The fake's binding is `folder`, the compose binding's `outputs_dir`, and each read names the run's file under it ([Reading a JSONL file](#reading-a-jsonl-file)):
+
+```yaml
+- id: invoices
+  do: jobs.run
+  with: { job: invoices }
+  expect: { equal: { $.exit_code: 0, "$.outputs[0].exists": true } }
+  save: { out: $.outputs_folder }
+- id: ran
+  do: vendor.received
+  with: { file: "${out}/tmp/spy/records.jsonl", where: { "$.argv[1]": sync } }
+  expect: { equal: { $.count: 1, "$.entries[0].secret_hits": [] } }
+```
+
+This works in an authoritative run too: the base commit's Compose files mount the spy, the report's `proof job_container` names every file mounted into the job, and the driver, not the tested commit, copies the file out. The records are written inside the container the tested image runs in, though, so the job's own code could write or change one there: a record shows what the spy saw only as far as the tested program leaves the file alone.
+
+### The spy record
+
+A fake of mode `spy` reads the file `PROCTOR_SPY_FILE` names, a line for each run (feature `spy.jsonl`):
+
+```yaml
+- id: ran
+  do: vendor.received
+  with: { after: "${mark}", where: { "$.argv[1]": sync } }
+  expect: { equal: { $.count: 1, "$.entries[0].secret_hits": [], "$.entries[0].secret_count": 2 } }
+```
+
+An entry (`kind: exec`) has these fields, and a line with any other key, or without one of them, is unreadable (FAKE-04):
+
+| Field | Value |
+|---|---|
+| `at` | when the spy started the program, RFC 3339 |
+| `pid` | the process id, which the real program keeps |
+| `program` | the absolute path of the program it ran |
+| `dir` | the working folder |
+| `argv` | the arguments, the program's name first, with each value of the secrets file written as `[redacted]` |
+| `env_names` | the names of its environment variables, sorted, without the spy's own `PROCTOR_SPY_*`; never a value |
+| `secret_count` | how many secrets the secrets file named |
+| `secret_hits` | the names of those secrets found in the arguments or in any environment variable's value, sorted |
+| `secret_places` | each place a secret was found, as `{ name, place }`, such as `{ name: TOKEN, place: "argv 2" }` or `{ name: TOKEN, place: "env VENDOR_TOKEN" }` |
+
+`received` reads `execs`: `{ act: { driver: app, target: /api/sync }, shows: [{ driver: vendor, target: execs }] }`. Proctor's secret scan covers each entry, `argv` included ([Secrets sent to a fake](#secrets-sent-to-a-fake)); `secret_hits` is only what a specification claims on.
+
+### Reading a JSONL file
+
+Modes `custom` and `spy` read an append-only JSONL file:
+
+- The binding's `file` is the file's clean absolute path. It must exist when the run starts, made empty by `up`, or the driver isn't ready, and isn't waited for: a wrong path can't read as a file with no entries, where every `none` claim would pass.
+- For a [one-shot job](programs.md#job-outputs), whose spy's file the compose driver copies into a new folder under its `outputs_dir` each run, the binding's `folder` is that `outputs_dir` instead, and each read names its file under it with `with.file`, a clean relative path such as `"${out}/tmp/spy/records.jsonl"`, with `out` saved from the job's `$.outputs_folder`. A `with.file` without a `folder` binding, or a `folder` binding without `with.file`, is ERROR FAKE-05. A file that isn't there is ERROR FAKE-06, never a file with no entries; claim that the program didn't run on the job's `$.outputs`.
+- `validate` and `run` refuse a missing `file` or `folder`, a path that isn't clean and absolute, and a path inside the repository, compared as written and with links resolved, since the tested commit could commit a file that already holds the entry a step expects (exit 3, FAKE-05).
+- When the driver becomes ready it resolves the file's folder once, which the report's `proof rooted_reads: proven` names. Every read walks from the file system's root to that folder one name at a time, and reads only a regular file with one hard link that isn't a symbolic link: anything else is ERROR FAKE-06, at readiness or in the step.
+- The last line is still being written until it ends in a line feed: it isn't read or counted, and `partial_bytes` says how many bytes wait, which shows a writer that forgets the line break. A `\r` before the line feed is dropped, and a blank line is skipped.
+- Open the file for appending and write each line, line feed included, in one write; `proctor-spy` does, under a lock. Never truncate, rotate or replace the file during a run: a driver that finds it shorter, replaced or rewritten keeps counting `seq` from where it was, and every read whose scope reaches back before that point has `overflow: true` naming it, since what the old file held after the driver's last read is lost.
+- A line in scope that isn't one JSON object of the mode's entry is ERROR FAKE-04 (cause `unreadable_response`) in the first step that reads it, naming the file, the line and the problem, but no value from the line, which is what the application sent; a later read skips it and has `overflow: true`. Lines before `after` aren't parsed, so a broken line written in one scenario doesn't stop a later one that reads after its own mark. A line over 1 MiB reads as `{ seq, kind, truncated: true }`, neither read nor searched for secrets.
+- A read takes only the bytes written since the last one and the lines in its scope, at most 256 MiB of them; the step's deadline bounds it.
 
 ## Simulators in containers
 
-Each release's linux archives (`proctor-<version>-linux-amd64.tar.gz` and `proctor-<version>-linux-arm64.tar.gz`) hold `proctor-sim-grpc`, `proctor-sim-http`, `proctor-sim-mail`, `proctor-sim-oidc`, `proctor-sim-otel`, `proctor-sim-ses` and `proctor-sim-ws` as static programs, so a sim can run in a container on the application's own network, from a Mac too. A release's `proctor` writes the ones of its own release for the platform Docker runs (Docker Desktop on Apple silicon runs `linux/arm64`), with `proctor-spy`, into an ignored folder such as `.proctor-sims/`:
+Each release's linux archives (`proctor-<version>-linux-amd64.tar.gz` and `proctor-<version>-linux-arm64.tar.gz`) hold `proctor-sim` as a static program, so a sim can run in a container on the application's own network, from a Mac too. A release's `proctor` writes the one of its own release for the platform Docker runs (Docker Desktop on Apple silicon runs `linux/arm64`), with `proctor-spy`, into an ignored folder such as `.proctor-sims/`:
 
 ```sh
-proctor kit --sims "linux/$(docker version --format '{{.Server.Arch}}')" .proctor-sims
+proctor sims download --platform "linux/$(docker version --format '{{.Server.Arch}}')" .proctor-sims
 ```
 
-It downloads that release's archive and writes a program only when its SHA-256 is the one the running `proctor` holds, which its release build recorded, so the sims match the `proctor` that reads them and need no other check; nothing is written unless every one matches (exit 2), and the archive itself isn't kept (feature `kit.sims`). Or download and check the archive yourself as [Other ways to install](../../guides/install.md#other-ways-to-install) shows. Keep the programs outside the repository's tree or in an ignored folder, and mount the one you need read-only into a small image without a shell:
+It downloads that release's archive and writes a program only when its SHA-256 is the one the running `proctor` holds, which its release build recorded, so the sims match the `proctor` that reads them and need no other check; nothing is written unless every one matches (exit 2), and the archive itself isn't kept (feature `sims.download`). Or download and check the archive yourself as [Other ways to install](../../guides/install.md#other-ways-to-install) shows. Keep the programs outside the repository's tree or in an ignored folder, and mount `proctor-sim` read-only into a small image without a shell:
 
 ```yaml
 # compose.yaml
 services:
   payments-sim:
     image: gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
-    command: [/opt/proctor/proctor-sim-http, --routes, /routes/payments.yaml, --addr, "0.0.0.0:18194"]
+    command: [/opt/proctor/proctor-sim, http, --file, /routes/payments.yaml, --addr, "0.0.0.0:18194"]
     volumes:
-      - ./.proctor-sims/proctor-sim-http:/opt/proctor/proctor-sim-http:ro
+      - ./.proctor-sims/proctor-sim:/opt/proctor/proctor-sim:ro
       - ./proctor/environments/sims:/routes:ro
     ports: ["127.0.0.1:18194:18194"]
 ```
 
-- The application calls `http://payments-sim:18194`, and the stub driver, which runs on the host, `http://127.0.0.1:18194`. Inside a container the sim must listen on `0.0.0.0`; publish its port on `127.0.0.1` only.
-- A sim that writes its CA (`--ca-out`) needs a folder it can write: bind-mount one, such as `./.proctor-sims/ca:/ca`, and run the sim as your own user, `user: "${SIM_USER:?set SIM_USER to your user and group ids, such as 1000:1000}"`, with `SIM_USER="$(id -u):$(id -g)"` exported by the environment's scripts before each `docker compose` command. The file then lands on the host, where the stub driver's `ca_bundle` reads it, and the application mounts the same folder read-only. A cli `observe` command can't name a file in the repository's tree (CLI-04), so give one that needs the CA, such as `curl --cacert`, a folder outside the repository instead.
+- The application calls `http://payments-sim:18194`, and the fake, whose driver runs on the host, `http://127.0.0.1:18194`. Inside a container the sim must listen on `0.0.0.0`; publish its port on `127.0.0.1` only.
+- A sim that writes its CA (`--ca-out`) needs a folder it can write: bind-mount one, such as `./.proctor-sims/ca:/ca`, and run the sim as your own user, `user: "${SIM_USER:?set SIM_USER to your user and group ids, such as 1000:1000}"`, with `SIM_USER="$(id -u):$(id -g)"` exported by the environment's scripts before each `docker compose` command. The file then lands on the host, where the fake's `ca_bundle` reads it, and the application mounts the same folder read-only. A cli `observe` command can't name a file in the repository's tree (CLI-04), so give one that needs the CA, such as `curl --cacert`, a folder outside the repository instead.
 - Proctor publishes no sim image: the archive is what each release checksums and attests, so a program from it needs no second thing to verify and pin.
-- The same archives hold `proctor-spy`, static too, which goes into the application's container the same way; `proctor kit --sims` writes it, and the recipe below builds it too ([Watching a subprocess](../../guides/environments.md#watching-a-subprocess)).
-- `docker version --format '{{.Server.Arch}}'` prints the architecture the containers run, `arm64` or `amd64`, whatever the host's own. A build that isn't a release, such as a checkout you changed, has no release to download and holds no checksums to check one with, so `proctor kit --sims` refuses it (exit 2). Cross-build the sim from the source it was built from with Go instead, from your repository's root with `src` set to Proctor's checkout; each sim is a module of its own, and `CGO_ENABLED=0` makes it static:
+- The same archives hold `proctor-spy`, static too, which goes into the application's container the same way; `proctor sims download` writes it, and the recipe below builds it too ([Putting the spy in front of a program](#putting-the-spy-in-front-of-a-program)).
+- `docker version --format '{{.Server.Arch}}'` prints the architecture the containers run, `arm64` or `amd64`, whatever the host's own. A build that isn't a release, such as a checkout you changed, has no release to download and holds no checksums to check one with, so `proctor sims download` refuses it (exit 2). Cross-build the sim from the source it was built from with Go instead, from your repository's root with `src` set to Proctor's checkout; the sims are one module, and `CGO_ENABLED=0` makes the program static:
 
   ```sh
   arch=$(docker version --format '{{.Server.Arch}}')
-  (cd "$src/simulators/http" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" GOWORK=off go build -trimpath -o "$OLDPWD/.proctor-sims/proctor-sim-http" ./cmd/proctor-sim-http)
+  (cd "$src/simulators" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" GOWORK=off go build -trimpath -o "$OLDPWD/.proctor-sims/proctor-sim" ./cmd/proctor-sim)
   (cd "$src" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" GOWORK=off go build -trimpath -o "$OLDPWD/.proctor-sims/proctor-spy" ./cmd/proctor-spy)
   ```
 
-  `proctor` doesn't carry the Linux sims itself: that would multiply its size, while the release archive is already the checked, attested way to get them, and `--sims` reads it with the checksums the release build gave `proctor`.
+  `proctor` doesn't carry the Linux sims itself: that would multiply its size, while the release archive is already the checked, attested way to get them, and `proctor sims download` reads it with the checksums the release build gave `proctor`.
 
 ### SSRF-guarded clients
 
-An application that refuses to call private addresses, such as a gateway, a webhook sender or a link previewer, refuses a sim on `127.0.0.1` or on a default Compose network (`172.16.0.0/12` and the like). Give the sim an address such a guard allows: a Compose network in `192.88.99.0/24`, the former 6to4 relay anycast block, which RFC 7526 deprecated and no host should use, with the sim on that network alone. The kit's [`proctor_fake_subnet`](../../guides/environments.md#addresses-for-guarded-clients) gives each instance a `/28` of it and its addresses, such as `192.88.99.0/28` with the sim on `192.88.99.2` for instance 1:
+An application that refuses to call private addresses, such as a gateway, a webhook sender or a link previewer, refuses a sim on `127.0.0.1` or on a default Compose network (`172.16.0.0/12` and the like). Give the sim an address such a guard allows: a Compose network in `192.88.99.0/24`, the former 6to4 relay anycast block, which RFC 7526 deprecated and no host should use, with the sim on that network alone. Give each instance a `/28` of it, so Docker doesn't refuse one instance's network for overlapping another's, such as `192.88.99.0/28` with the sim on `192.88.99.2` for instance 1, as the up script under [Clients that ignore the proxy](#clients-that-ignore-the-proxy) does:
 
 ```yaml
 # compose.yaml
@@ -806,9 +1090,9 @@ services:
   vendor-sim:
     image: gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
     user: "${SIM_USER:?set SIM_USER to your user and group ids, such as 1000:1000}"
-    command: [/opt/proctor/proctor-sim-http, --routes, /routes/vendor.yaml, --addr, "0.0.0.0:18194", --proxy, --ca-out, /ca/vendor-ca.pem]
+    command: [/opt/proctor/proctor-sim, http, --file, /routes/vendor.yaml, --addr, "0.0.0.0:18194", --proxy, --ca-out, /ca/vendor-ca.pem]
     volumes:
-      - ./.proctor-sims/proctor-sim-http:/opt/proctor/proctor-sim-http:ro
+      - ./.proctor-sims/proctor-sim:/opt/proctor/proctor-sim:ro
       - ./proctor/environments/sims:/routes:ro
       - ./.proctor-sims/ca:/ca
     networks:
@@ -826,7 +1110,7 @@ services:
 
 - The application calls a configurable upstream at `http://vendor-sim:18194`, which resolves to `192.88.99.2` only, and a fixed `https://` host the route file's `intercept` lists through `HTTPS_PROXY` ([Fixed HTTPS hosts](#fixed-https-hosts)). With `SSL_CERT_FILE` holding only the sim's CA, a request that escapes to a real host fails its handshake.
 - Keep the sim on that one network: a container on two networks has an address on each, and a guard that finds a private one among a name's addresses refuses it. The application can be on other networks too.
-- Don't make the network `internal: true`: Docker publishes no port of a container that is only on internal networks, and the stub driver reads the sim through its published port.
+- Don't make the network `internal: true`: Docker publishes no port of a container that is only on internal networks, and the fake reads the sim through its published port.
 - `192.88.99.0/24` passes the common guards, which a documentation range such as TEST-NET-3 (`203.0.113.0/24`) doesn't:
 
   | Guard | `192.88.99.2` | `203.0.113.10` |
@@ -849,10 +1133,10 @@ services:
   vendor-sim:
     image: gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
     user: "${SIM_USER:?set SIM_USER to your user and group ids, such as 1000:1000}"
-    command: [/opt/proctor/proctor-sim-http, --routes, /routes/vendor.yaml, --addr, "0.0.0.0:443",
+    command: [/opt/proctor/proctor-sim, http, --file, /routes/vendor.yaml, --addr, "0.0.0.0:443",
       --tls-name, "api.vendor.example.test,accounts.vendor.example.test,127.0.0.1", --ca-out, /ca/vendor-ca.pem]
     volumes:
-      - ./.proctor-sims/proctor-sim-http:/opt/proctor/proctor-sim-http:ro
+      - ./.proctor-sims/proctor-sim:/opt/proctor/proctor-sim:ro
       - ./proctor/environments/sims:/routes:ro
       - ./.proctor-sims/ca:/ca
     ports: ["127.0.0.1:18443:443"]
@@ -866,23 +1150,25 @@ services:
 ```
 
 ```sh
-subnet=$(proctor_fake_subnet)
-sim=$(proctor_fake_subnet 1)
-hosts=$(proctor_extra_hosts "$sim" api.vendor.example.test accounts.vendor.example.test)
-proctor_write "$PWD/compose.net.yaml" <<YAML
+slice=$(((PROCTOR_INSTANCE - 1) * 16))
+sim=192.88.99.$((slice + 2))
+cat >"$PROCTOR_INSTANCE_DIR/compose.net.yaml" <<YAML
 networks:
-  vendors: { ipam: { config: [{ subnet: $subnet }] } }
+  vendors: { ipam: { config: [{ subnet: 192.88.99.$slice/28 }] } }
 services:
   vendor-sim: { networks: { vendors: { ipv4_address: $sim } } }
-  app: { networks: [default, vendors], extra_hosts: $hosts }
+  app:
+    networks: [default, vendors]
+    extra_hosts: ['api.vendor.example.test:$sim', 'accounts.vendor.example.test:$sim']
 YAML
 SIM_USER="$(id -u):$(id -g)"
 export SIM_USER
-proctor_compose_up "$PWD/compose.yaml" "$PWD/compose.net.yaml"
+docker compose --project-name "$PROCTOR_INSTANCE_NAME" --file "$PWD/compose.yaml" \
+  --file "$PROCTOR_INSTANCE_DIR/compose.net.yaml" up --detach --wait
 ```
 
-- [`proctor_fake_subnet`](../../guides/environments.md#addresses-for-guarded-clients) gives the network an address range a guard against private addresses allows ([SSRF-guarded clients](#ssrf-guarded-clients)), and `proctor_extra_hosts` prints the `extra_hosts` list, `['api.vendor.example.test:192.88.99.2', 'accounts.vendor.example.test:192.88.99.2']`, which Docker writes into the container's `/etc/hosts`. Every route matches its own name with `host`, as in [Fixed HTTPS hosts](#fixed-https-hosts), and the stub driver reads the sim on `https://127.0.0.1:18443`, the name `--tls-name` ends with, with the CA as `ca_bundle`.
+- Each instance's network is its own `/28` of `192.88.99.0/24`, an address range a guard against private addresses allows ([SSRF-guarded clients](#ssrf-guarded-clients)): `192.88.99.0/28` for instance 1 and `192.88.99.16/28` for instance 2, with Docker taking the slice's first host address for the gateway and the sim the second. The block holds 16 slices, so instance 17 has none. `extra_hosts` points each name at the sim, and Docker writes it into the container's `/etc/hosts`. Every route matches its own name with `host`, as in [Fixed HTTPS hosts](#fixed-https-hosts), and the fake reads the sim on `https://127.0.0.1:18443`, the name `--tls-name` ends with, with the CA as `ca_bundle`.
 - `/etc/hosts` reaches a client that resolves through the C library, Go's resolver, Python, Java, `curl` and Node.js's `dns.lookup`, which `http` and `fetch` use, but not one that asks a DNS server itself, such as Node.js's `dns.resolve` or a client with DNS over HTTPS: give such a client a network alias for each name on the sim's network instead (`vendors: { ipv4_address: $sim, aliases: [api.vendor.example.test] }`), which Docker's DNS server answers.
 - The sim listens on 443 as a user without privileges, since Docker (20.10 and later) lets a container's users bind any port. Its certificate holds only the `--tls-name` names, so a client that sends it another name fails the handshake (curl exits 60) instead of reaching a route by mistake.
-- A client that trusts only the sim's CA fails its handshake with any real host it reaches (curl exits 60), so a host left out of `extra_hosts` shows as a TLS error, not as a call to the real service. `SSL_CERT_FILE` replaces the roots of OpenSSL, `curl`, Go and Python's `ssl`, and `REQUESTS_CA_BUNDLE` those of Python's `requests`; `NODE_EXTRA_CA_CERTS` only adds the CA to Node.js's own roots, so TLS doesn't stop a Node.js client from reaching a real host that `extra_hosts` leaves out: list every host it calls, and check with `stub.received` that each call reached the sim. A client with its own pinned key or certificate can't be faked this way and needs a test-only setting.
+- A client that trusts only the sim's CA fails its handshake with any real host it reaches (curl exits 60), so a host left out of `extra_hosts` shows as a TLS error, not as a call to the real service. `SSL_CERT_FILE` replaces the roots of OpenSSL, `curl`, Go and Python's `ssl`, and `REQUESTS_CA_BUNDLE` those of Python's `requests`; `NODE_EXTRA_CA_CERTS` only adds the CA to Node.js's own roots, so TLS doesn't stop a Node.js client from reaching a real host that `extra_hosts` leaves out: list every host it calls, and check with `received` that each call reached the sim. A client with its own pinned key or certificate can't be faked this way and needs a test-only setting.
 - A restarted sim makes a new CA valid for 30 days ([HTTP fakes](#http-fakes)), so mount its folder, as above, and start the sim before the application reads the file.

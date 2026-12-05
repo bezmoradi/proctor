@@ -40,6 +40,11 @@ func (t *reportedTargets) note(group string, d described) {
 	for _, x := range d.info.Targets {
 		(*m)[group][x] = true
 	}
+	if d.acts() && d.info.Destructive {
+		for _, x := range d.info.ExactTargets {
+			(*m)[group][refs.Template(x, "{}")] = true
+		}
+	}
 }
 
 func (r *Report) validateRelations(c *model.Config) {
@@ -98,7 +103,7 @@ func (r *Report) checkRelationEnd(c *model.Config, at string, e model.RelationEn
 func targetProblem(t string) string {
 	switch {
 	case t == "":
-		return "target is required: the target as the driver reports it (for browser page/<path> of the open, for cassandra, mysql and postgres <connection>/<object> for one declared table or view, or the connection for all of them, for cli the command's targets or command/<name>, for desktop display, display/window/<alias>, display/clipboard or display/primary, for docker <kind>/<name> or the list operation's name, for dynamodb the table alias, for fs root/<root>, for grpc the method's targets or method/<service>/<method>, for grpcstub methods/<package.Service/Method> or methods, for http and ws the path with each ${...} written as {}, for kafka topic/<topic> or group/<group>, for lambda function/<alias>, followed by the path for lambda.url, for mailstub smtp, smtp/<stage>, imap, imap/commands/<command> or imap/users/<user>/<folder>, for mcp the tool's or method's targets, tool/<name>, method/<method>, session, tools, resources or prompts, for mongodb collection/<connection>/<collection>, for notebook messages, for oidcstub clients/<id> or clients, for otel spans or logs, for rabbitmq exchange/<exchange>/<routing key>, exchange/<exchange> or queue/<queue>, for redis key/<key or match> with each ${...} written as {}, channel/<channel> or pattern/<pattern>, for ses sent, for sqlite <database>/<object> for one declared table or view, or the database for all of them, for sqs the queue alias, for stub and wsstub routes/<id> or routes)"
+		return "target is required: the target as the driver reports it (for browser page/<path> of the open, for cassandra, mysql and postgres <connection>/<object> for one declared table or view, or the connection for all of them, for cli the command's targets or command/<name>, for desktop display, display/window/<alias>, display/clipboard or display/primary, for docker <kind>/<name> or the list operation's name, for dynamodb the table alias, for fake by mode: http and ws routes/<id> or routes, grpc methods/<package.Service/Method> or methods, oidc clients/<id> or clients, mail smtp, smtp/<stage>, imap, imap/commands/<command> or imap/users/<user>/<folder>, ses sent, custom messages and spy execs, for fs root/<root>, for grpc the method's targets or method/<service>/<method>, for http and ws the path with each ${...} written as {}, for kafka topic/<topic> or group/<group>, for lambda function/<alias>, followed by the path for lambda.url, for mcp the tool's or method's targets, tool/<name>, method/<method>, session, tools, resources or prompts, for mongodb collection/<connection>/<collection>, for otel spans or logs, for rabbitmq exchange/<exchange>/<routing key>, exchange/<exchange> or queue/<queue>, for redis key/<key or match> with each ${...} written as {}, channel/<channel> or pattern/<pattern>, for sqlite <database>/<object> for one declared table or view, or the database for all of them, for sqs the queue alias)"
 	case refs.Has(t):
 		return fmt.Sprintf("target %q has a ${...} reference; write {} where a step's target has one, since targets are compared with each reference replaced by {}, and $${ for a literal ${", t)
 	case strings.TrimSpace(t) != t || strings.IndexFunc(t, unicode.IsControl) >= 0:
@@ -193,7 +198,7 @@ func (r *Report) checkRelationsUsed(c *model.Config, seen reportedTargets, used 
 			case !seenTarget(seen.reads[group], refs.Literal(sh.Target), true):
 				r.add(Invalid, ruleRelations, p, "relations[%d].shows[%d] %s: no step that observes on driver %s, or one sharing its policy, reports this target (its reads report: %s); name the read's target as its driver reports it, or, if no scenario reads it yet, remove it from the relation until one does. "+wholeSuite, i, j, sh, group, listOrNone(seen.reads[group]))
 			case !used[relationKey{i, j}]:
-				r.add(Invalid, ruleRelations, p, "relations[%d].shows[%d]: no step of the listed specifications uses %s, which needs a step on driver %s that acts on %s and, later in its scenario, a step on driver %s that reads %s with at least one expectation and an outcome its driver counts as reading state; a relation nothing uses declares nothing today and would silently count a read added later, so remove it, or add the steps it was written for. "+wholeSuite, i, j, rel.Entry(sh), actGroup, rel.Act.Target, group, sh.Target)
+				r.add(Invalid, ruleRelations, p, "relations[%d].shows[%d]: no step of the listed specifications uses %s, which needs a step on driver %s that acts on %s and, later in its scenario, a step on driver %s that reads %s with at least one expectation and an outcome its driver counts as reading state, as its state check, or such a read earlier than a destructive step on that target as written, as its guard; a relation nothing uses declares nothing today and would silently count a read added later, so remove it, or add the steps it was written for. "+wholeSuite, i, j, rel.Entry(sh), actGroup, rel.Act.Target, group, sh.Target)
 			}
 		}
 	}

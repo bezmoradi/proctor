@@ -54,14 +54,13 @@ discover() {
 }
 
 drivers=$(discover drivers proctor-driver)
-sims=$(discover simulators proctor-sim)
 if [ -z "$drivers" ]; then
 	echo "release: no drivers found under drivers/<name>/cmd/proctor-driver-<name>" >&2
 	exit 1
 fi
 programs=".:./cmd/proctor .:./cmd/proctor-spy drivers/cli:./cmd/proctor-sandbox"
 for d in $drivers; do programs="$programs drivers/$d:./cmd/proctor-driver-$d"; done
-for s in $sims; do programs="$programs simulators/$s:./cmd/proctor-sim-$s"; done
+programs="$programs simulators:./cmd/proctor-sim"
 targets="linux/amd64 linux/arm64 darwin/amd64 darwin/arm64"
 
 goroot=$(go env GOROOT)
@@ -80,7 +79,7 @@ fi
 notices="$out/proctor-$version-NOTICES.txt"
 {
 	echo "Proctor $version, built from commit $commit with $(go version | cut -d' ' -f3)"
-	echo "Programs: proctor proctor-sandbox proctor-spy$(for d in $drivers; do printf ' proctor-driver-%s' "$d"; done)$(for s in $sims; do printf ' proctor-sim-%s' "$s"; done)"
+	echo "Programs: proctor proctor-sandbox proctor-spy proctor-sim$(for d in $drivers; do printf ' proctor-driver-%s' "$d"; done)"
 	echo
 	echo "==== Proctor ===="
 	cat LICENSE
@@ -119,16 +118,13 @@ trap ': > "$sumfile"; : > "$linuxsum"; rm -rf "$stage"' EXIT
 ldflags="-s -w -buildid= -X main.Version=$version"
 
 build_sims() {
-	local os=$1 arch=$2 dest=$3 s mod
+	local os=$1 arch=$2 dest=$3
 	mkdir -p "$dest"
-	for s in $sims; do
-		(
-			cd "$root/simulators/$s"
-			mod=$(GOWORK=off go list -m)
-			CGO_ENABLED=0 GOOS=$os GOARCH=$arch GOWORK=off go build -trimpath -buildvcs=false \
-				-ldflags "$ldflags -X $mod.Version=$version" -o "$dest/proctor-sim-$s" "./cmd/proctor-sim-$s"
-		)
-	done
+	(
+		cd "$root/simulators"
+		CGO_ENABLED=0 GOOS=$os GOARCH=$arch GOWORK=off go build -trimpath -buildvcs=false \
+			-ldflags "$ldflags" -o "$dest/proctor-sim" ./cmd/proctor-sim
+	)
 	CGO_ENABLED=0 GOOS=$os GOARCH=$arch GOWORK=off go build -trimpath -buildvcs=false \
 		-ldflags "-s -w -buildid=" -o "$dest/proctor-spy" ./cmd/proctor-spy
 }
@@ -137,7 +133,7 @@ build_sims() {
 for t in $targets; do
 	[ "${t%/*}" = linux ] || continue
 	build_sims linux "${t#*/}" "$stage/sims-${t#*/}"
-	(cd "$stage/sims-${t#*/}" && for f in proctor-sim-* proctor-spy; do printf '%s  linux/%s/%s\n' "$(sum "$f" | cut -d' ' -f1)" "${t#*/}" "$f"; done) >> "$linuxsum"
+	(cd "$stage/sims-${t#*/}" && for f in proctor-sim proctor-spy; do printf '%s  linux/%s/%s\n' "$(sum "$f" | cut -d' ' -f1)" "${t#*/}" "$f"; done) >> "$linuxsum"
 done
 echo "pinned the linux programs:"
 cat "$linuxsum"
@@ -165,7 +161,7 @@ for t in $targets; do
 		)
 	done
 	if [ "$os" = linux ]; then
-		cp "$stage/sims-$arch"/proctor-sim-* "$stage/sims-$arch/proctor-spy" "$pkg/"
+		cp "$stage/sims-$arch/proctor-sim" "$stage/sims-$arch/proctor-spy" "$pkg/"
 	else
 		build_sims "$os" "$arch" "$pkg"
 	fi

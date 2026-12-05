@@ -1,8 +1,7 @@
 version: 2
-suite: drivers
 scenarios:
   - id: DRV-001
-    name: validate sees the http driver describe a POST and a DELETE as acts, a fixed DELETE and a declared destructive POST as destructive, a 401 read as no state check and a declared POST read as a read, and refuses an expect path and a save path naming a header with capital letters (HTTP-08), each with the whole path to write instead, and an unused policy entry
+    name: validate sees the http driver describe a POST and a DELETE as acts, a fixed DELETE and a declared destructive POST as destructive, a 401 read as no state check and a declared POST read as a read, and refuses an expect path and a save path naming a header with capital letters (HTTP-08), each with the whole path to write instead, a request that names no identity (AUTH-05), and an unused policy entry
     steps:
       - id: validate
         do: cli.run
@@ -10,9 +9,9 @@ scenarios:
         timeout: 60s
         expect:
           equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "\nINVALID   HTTP-08 proctor/environments/selfcheck/drivers-refusals/specs/refusals.yaml: scenario H-006 steps[0] (located): $.expect: $.header_lists.Content-Type[0] names header \"Content-Type\" with capital letters; the driver reports header names in lower case, so write $.header_lists.content-type[0]\nINVALID   HTTP-08 proctor/environments/selfcheck/drivers-refusals/specs/refusals.yaml: scenario H-006 steps[0] (located): $.save.loc: $.headers.Location[0] names header \"Location\" with capital letters; the driver reports header names in lower case, so write $.headers.location[0]\n" }
+          contains: { $.stdout_text: ["\nINVALID   HTTP-08 proctor/environments/selfcheck/drivers-refusals/specs/refusals.yaml: scenario H-006 steps[0] (located): $.expect: $.header_lists.Content-Type[0] names header \"Content-Type\" with capital letters; the driver reports header names in lower case, so write $.header_lists.content-type[0]\nINVALID   HTTP-08 proctor/environments/selfcheck/drivers-refusals/specs/refusals.yaml: scenario H-006 steps[0] (located): $.save.loc: $.headers.Location[0] names header \"Location\" with capital letters; the driver reports header names in lower case, so write $.headers.location[0]\n", "\nINVALID   AUTH-05 proctor/environments/selfcheck/drivers-refusals/specs/refusals.yaml: scenario H-007 steps[0] (nameless): identity: operation http.request can send a credential, so name the identity it acts as: one it sends, or one of type none, such as anonymous, to send none\n"] }
           matches:
-            $.stdout_text: "(?s).*EXE-07 +[^\\n]*scenario H-001 step create acts, but no later step of the scenario checks the state it changed.*EXE-07 +[^\\n]*scenario H-002 step create acts, but no later step of the scenario checks the state it changed[^\\n]*not counted: step refused expects an outcome its driver doesn't count as reading state.*EXE-09 +[^\\n]*scenario H-003 step delete acts destructively on a fixed target \\(http\\.request /api/things/fixed\\).*EXE-09 +[^\\n]*scenario H-004 step remove acts destructively on a fixed target \\(http\\.request /api/remove \\{\"id\":\"fixed\"\\}\\).*EXE-07 +[^\\n]*scenario H-005 step search: no_state_check is only for steps that act.*HTTP-12 +[^\\n]*proctor/environments/selfcheck/drivers-refusals/proctor\\.yaml: drivers\\.http\\.policy: destructive POST /api/unused: no step of the listed specifications uses this entry.*"
+            $.stdout_text: "(?s).*EXE-07 +[^\\n]*scenario H-001 step create acts, but no later step of the scenario checks the state it changed.*EXE-07 +[^\\n]*scenario H-002 step create acts, but no later step of the scenario checks the state it changed[^\\n]*not counted: step refused expects an outcome its driver doesn't count as reading state.*EXE-09 +[^\\n]*scenario H-003 step delete acts destructively on a fixed target \\(http\\.request /api/things/fixed\\).*EXE-09 +[^\\n]*scenario H-004 step remove acts destructively on a fixed target \\(http\\.request /api/remove \\{\"id\":\"fixed\"\\}\\).*EXE-07 +[^\\n]*scenario H-005 step search: waives EXE-07, but the rule doesn't apply to this step: the step doesn't act.*HTTP-12 +[^\\n]*proctor/environments/selfcheck/drivers-refusals/proctor\\.yaml: drivers\\.http\\.policy: destructive POST /api/unused: no step of the listed specifications uses this entry.*"
       - id: features
         do: cli.run
         with: { command: features }
@@ -42,7 +41,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 3 }
           matches:
-            $.stdout_text: "(?s).*EXE-07 +[^\\n]*scenario B-001 step submit acts, but no later step of the scenario checks the state it changed[^\\n]*not counted: step thanks expects an outcome its driver doesn't count as reading state.*EXE-07 +[^\\n]*scenario B-002 step open: no_state_check waives a state check, but driver web says web\\.open changes no state, so the step needs none; remove the waiver.*EXE-07 +[^\\n]*scenario B-002 step name: no_state_check waives a state check, but driver web says web\\.fill changes no state, so the step needs none; remove the waiver.*"
+            $.stdout_text: "(?s).*EXE-07 +[^\\n]*scenario B-001 step submit acts, but no later step of the scenario checks the state it changed[^\\n]*not counted: step thanks expects an outcome its driver doesn't count as reading state.*EXE-07 +[^\\n]*scenario B-002 step open: waives EXE-07, but the rule doesn't apply to this step: driver web says web\\.open changes no state, so the step needs no state check; remove the waiver.*EXE-07 +[^\\n]*scenario B-002 step name: waives EXE-07, but the rule doesn't apply to this step: driver web says web\\.fill changes no state, so the step needs no state check; remove the waiver.*"
 
   - id: DRV-004
     name: validate refuses eventually with only none or a zero length on every read a driver says accumulates (TIME-14)
@@ -54,7 +53,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 3 }
           matches:
-            $.stdout_text: "(?s).*TIME-14 +[^\\n]*scenario T-001 steps\\[1\\] \\(frames\\): eventually: http\\.frames reports what has arrived so far.*TIME-14 +[^\\n]*scenario T-001 steps\\[3\\] \\(messages\\): eventually: ws\\.messages reports what has arrived so far.*TIME-14 +[^\\n]*scenario T-001 steps\\[5\\] \\(page-read\\): eventually: web\\.page reports what has arrived so far.*TIME-14 +[^\\n]*scenario T-001 steps\\[6\\] \\(sent\\): eventually: mail\\.sent reports what has arrived so far.*TIME-14 +[^\\n]*scenario T-001 steps\\[7\\] \\(received\\): eventually: pay\\.received reports what has arrived so far.*TIME-14 +[^\\n]*scenario T-001 steps\\[8\\] \\(spans\\): eventually: otel\\.spans reports what has arrived so far.*TIME-14 +[^\\n]*scenario T-001 steps\\[9\\] \\(logs\\): eventually: otel\\.logs reports what has arrived so far.*"
+            $.stdout_text: "(?s).*TIME-14 +[^\\n]*scenario T-001 steps\\[1\\] \\(frames\\): eventually: http\\.frames reports what has arrived so far.*TIME-14 +[^\\n]*scenario T-001 steps\\[3\\] \\(messages\\): eventually: ws\\.messages reports what has arrived so far.*TIME-14 +[^\\n]*scenario T-001 steps\\[5\\] \\(page-read\\): eventually: web\\.page reports what has arrived so far.*TIME-14 +[^\\n]*scenario T-001 steps\\[6\\] \\(sent\\): eventually: mail\\.received reports what has arrived so far.*TIME-14 +[^\\n]*scenario T-001 steps\\[7\\] \\(received\\): eventually: pay\\.received reports what has arrived so far.*TIME-14 +[^\\n]*scenario T-001 steps\\[8\\] \\(spans\\): eventually: otel\\.spans reports what has arrived so far.*TIME-14 +[^\\n]*scenario T-001 steps\\[9\\] \\(logs\\): eventually: otel\\.logs reports what has arrived so far.*"
 
   - id: DRV-005
     name: validate refuses every store, telemetry, fake and Docker read in setup (FIX-03), dynamodb and sqs included
@@ -66,7 +65,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 3 }
           matches:
-            $.stdout_text: "(?s).*FIX-03 +[^\\n]*S-001 setup\\[0\\] \\(rows\\): \\$\\.do: database checks are verification steps.*FIX-03 +[^\\n]*S-001 setup\\[1\\] \\(ddb-get\\): \\$\\.do: reading DynamoDB is a verification step.*FIX-03 +[^\\n]*S-001 setup\\[2\\] \\(ddb-query\\): \\$\\.do: reading DynamoDB is a verification step.*FIX-03 +[^\\n]*S-001 setup\\[3\\] \\(sqs-peek\\): \\$\\.do: reading a queue is a verification step.*FIX-03 +[^\\n]*S-001 setup\\[4\\] \\(sqs-depth\\): \\$\\.do: reading a queue is a verification step.*FIX-03 +[^\\n]*S-001 setup\\[5\\] \\(mail\\): \\$\\.do: reading sent emails is a verification step.*FIX-03 +[^\\n]*S-001 setup\\[6\\] \\(pay\\): \\$\\.do: reading the sim's request log is a verification step.*FIX-03 +[^\\n]*S-001 setup\\[7\\] \\(spans\\): \\$\\.do: reading telemetry is a verification step.*FIX-03 +[^\\n]*S-001 setup\\[8\\] \\(docker\\): \\$\\.do: reading Docker is a verification step.*FIX-03 +[^\\n]*S-001 setup\\[9\\] \\(redis\\): \\$\\.do: reading Redis is a verification step.*"
+            $.stdout_text: "(?s).*FIX-03 +[^\\n]*S-001 setup\\[0\\] \\(rows\\): \\$\\.do: database checks are verification steps.*FIX-03 +[^\\n]*S-001 setup\\[1\\] \\(ddb-get\\): \\$\\.do: reading DynamoDB is a verification step.*FIX-03 +[^\\n]*S-001 setup\\[2\\] \\(ddb-query\\): \\$\\.do: reading DynamoDB is a verification step.*FIX-03 +[^\\n]*S-001 setup\\[3\\] \\(sqs-peek\\): \\$\\.do: reading a queue is a verification step.*FIX-03 +[^\\n]*S-001 setup\\[4\\] \\(sqs-depth\\): \\$\\.do: reading a queue is a verification step.*FIX-03 +[^\\n]*S-001 setup\\[5\\] \\(mail\\): \\$\\.do: reading what the application sent a fake is a verification step.*FIX-03 +[^\\n]*S-001 setup\\[6\\] \\(pay\\): \\$\\.do: reading what the application sent a fake is a verification step.*FIX-03 +[^\\n]*S-001 setup\\[7\\] \\(spans\\): \\$\\.do: reading telemetry is a verification step.*FIX-03 +[^\\n]*S-001 setup\\[8\\] \\(docker\\): \\$\\.do: reading Docker is a verification step.*FIX-03 +[^\\n]*S-001 setup\\[9\\] \\(redis\\): \\$\\.do: reading Redis is a verification step.*"
 
   - id: DRV-006
     name: validate sees each driver refuse unscoped reads, writes without a later read and arguments it can't run
@@ -94,7 +93,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 3 }
           matches:
-            $.stdout_text: "(?s).*STUB-01 +[^\\n]*scenario A-002 steps\\[0\\] \\(stub-both\\): \\$\\.with: reset: true closes the connection without an answer.*DKR-03 +[^\\n]*scenario A-002 steps\\[2\\] \\(docker-no-name\\): \\$\\.with\\.name: name is required.*DB-01 +[^\\n]*scenario A-002 steps\\[3\\] \\(db-ref\\): \\$\\.with\\.query: query can't contain \\$\\{\\.\\.\\.\\}.*DDB-01 +[^\\n]*scenario A-002 steps\\[4\\] \\(ddb-alias\\): \\$\\.with\\.table: table \"nothing\" is not an alias.*SQS-01 +[^\\n]*scenario A-002 steps\\[5\\] \\(sqs-alias\\): \\$\\.with\\.queue: queue \"nothing\" is not declared.*WS-02 +[^\\n]*scenario A-002 steps\\[7\\] \\(ws-both\\): \\$\\.with: send needs exactly one of json and text.*BROWSER-01 +[^\\n]*scenario A-002 steps\\[9\\] \\(web-open\\): \\$\\.with\\.path: path \"/a b\" contains a space or control character.*"
+            $.stdout_text: "(?s).*FAKE-01 +[^\\n]*scenario A-002 steps\\[0\\] \\(fake-both\\): \\$\\.with: reset: true closes the connection without an answer.*DKR-03 +[^\\n]*scenario A-002 steps\\[2\\] \\(docker-no-name\\): \\$\\.with\\.name: name is required.*DB-01 +[^\\n]*scenario A-002 steps\\[3\\] \\(db-ref\\): \\$\\.with\\.query: query can't contain \\$\\{\\.\\.\\.\\}.*DDB-01 +[^\\n]*scenario A-002 steps\\[4\\] \\(ddb-alias\\): \\$\\.with\\.table: table \"nothing\" is not an alias.*SQS-01 +[^\\n]*scenario A-002 steps\\[5\\] \\(sqs-alias\\): \\$\\.with\\.queue: queue \"nothing\" is not declared.*WS-02 +[^\\n]*scenario A-002 steps\\[7\\] \\(ws-both\\): \\$\\.with: send needs exactly one of json and text.*BROWSER-01 +[^\\n]*scenario A-002 steps\\[9\\] \\(web-open\\): \\$\\.with\\.path: path \"/a b\" contains a space or control character.*"
 
   - id: DRV-007
     name: "validate starts every official driver and accepts the counterparts of those refusals: a 404 read, a DELETE scoped to the run, a guarded fixed target, a declared POST read and a GET the policy says shows a write, and open and fill without a state check"
@@ -108,7 +107,7 @@ scenarios:
           contains:
             $.stdout_text: "RESULT: PASSED"
           matches:
-            $.stdout_text: "(?s).*Drivers:\n  cli +proctor-driver-cli [^\\n]* official [^\\n]*\\n  db +proctor-driver-postgres [^\\n]* official [^\\n]*\\n  ddb +proctor-driver-dynamodb [^\\n]* official [^\\n]*\\n  docker +proctor-driver-docker [^\\n]* official [^\\n]*\\n  http +proctor-driver-http [^\\n]* official [^\\n]*\\n  mail +proctor-driver-ses [^\\n]* official [^\\n]*\\n  otel +proctor-driver-otel [^\\n]* official [^\\n]*\\n  pay +proctor-driver-stub [^\\n]* official [^\\n]*\\n  redis +proctor-driver-redis [^\\n]* official [^\\n]*\\n  sqs +proctor-driver-sqs [^\\n]* official [^\\n]*\\n  web +proctor-driver-browser [^\\n]* official [^\\n]*\\n  ws +proctor-driver-ws [^\\n]* official [^\\n]*\\nSpecifications: .*"
+            $.stdout_text: "(?s).*Drivers:\n  cli +proctor-driver-cli [^\\n]* official [^\\n]*\\n  db +proctor-driver-postgres [^\\n]* official [^\\n]*\\n  ddb +proctor-driver-dynamodb [^\\n]* official [^\\n]*\\n  docker +proctor-driver-docker [^\\n]* official [^\\n]*\\n  http +proctor-driver-http [^\\n]* official [^\\n]*\\n  mail +proctor-driver-fake [^\\n]* official [^\\n]*\\n  otel +proctor-driver-otel [^\\n]* official [^\\n]*\\n  pay +proctor-driver-fake [^\\n]* official [^\\n]*\\n  redis +proctor-driver-redis [^\\n]* official [^\\n]*\\n  sqs +proctor-driver-sqs [^\\n]* official [^\\n]*\\n  web +proctor-driver-browser [^\\n]* official [^\\n]*\\n  ws +proctor-driver-ws [^\\n]* official [^\\n]*\\nSpecifications: .*"
 
   - id: DRV-008
     name: validate shows the http, docker, sqs and browser drivers refusing a bad policy
@@ -123,7 +122,7 @@ scenarios:
             $.stdout_text: "(?s).*INVALID   driver docker: configure was refused: invalid_request: policy: scope\\[0\\]: value \"p-\\*\" can't hold \\*; the scope matches exact values only \\(DKR-01\\)\\n.*INVALID   driver http: configure was refused: invalid_request: policy: reads\\[0\\]: method \"DELETE\": only POST requests can be declared reads[^\\n]*; policy: destructive\\[0\\]: POST /api/remove is also in reads; a request can't both observe and destroy \\(HTTP-11\\)\\n.*INVALID   driver sqs: configure was refused: invalid_request: policy: peek_hold\\[0\\]: queue jobs \\(jobs\\.fifo\\) is a FIFO queue[^\\n]*\\(SQS-03\\)\\n.*INVALID   driver web: configure was refused: invalid_request: policy: origins\\[1\\] \"https://cdn\\.example\\.com\" is listed twice \\(BROWSER-06\\)\\n.*"
 
   - id: DRV-009
-    name: run refuses an observe command whose program, bare argument or file after = in an option is in the unprotected tree, and accepts a flag and a protected file (CLI-04)
+    name: run refuses an observe command whose program, bare argument, file after = in an option or folder argument is in the unprotected tree, or that runs a runner such as make in an unprotected working folder, and accepts a flag and a protected file (CLI-04)
     steps:
       - id: run
         do: cli.run
@@ -132,12 +131,12 @@ scenarios:
         expect:
           equal: { $.exit_code: 3 }
           contains:
-            $.stdout_text: "Nothing was sent to the application."
+            $.stdout_text: "instance 1 (drivers-cli-located-1) didn't start; the reason is given once, on the instance's line above"
           matches:
-            $.stdout_text: "(?s).*INVALID   driver cli: configure was refused: invalid_request: policy: commands\\.bare: argument 1 \\(scripts/build\\.sh\\) is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\); policy: commands\\.long: argument 1 \\(--file=scripts/build\\.sh\\) \\(scripts/build\\.sh\\) is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\); policy: commands\\.program: program scripts/build\\.sh is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\); policy: commands\\.short: argument 1 \\(-f=scripts/build\\.sh\\) \\(scripts/build\\.sh\\) is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\)\n.*"
+            $.stdout_text: "(?s).*\nERROR +instance 1: driver cli: configure was refused: invalid_request: policy: commands\\.bare: argument 1 \\(scripts/build\\.sh\\) is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\); policy: commands\\.folder: argument 1 \\(scripts\\) is in the repository's unprotected tree[^;]*;[^;]*name a folder outside the repository[^;]*\\(CLI-04\\); policy: commands\\.long: argument 1 \\(--file=scripts/build\\.sh\\) \\(scripts/build\\.sh\\) is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\); policy: commands\\.program: program scripts/build\\.sh is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\); policy: commands\\.runner: program [^ ]*/drivers-cli-located/bin/make reads Makefile, makefile or GNUmakefile from its working folder, the repository root, which is in the repository's unprotected tree[^;]*;[^;]*/checks/Makefile[^;]*\\(CLI-04\\); policy: commands\\.short: argument 1 \\(-f=scripts/build\\.sh\\) \\(scripts/build\\.sh\\) is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\)\n.*"
 
   - id: DRV-010
-    name: a run on the loopback simulators fails a read that finds a secret in telemetry, judges overflow on the otel, stub and cli facts, keeps credentials and cookies out of the report, reports a cli timeout as -1, checks a file named after = before running, sends a saved value with a slash as one path segment, and ends eventually at the first driver error
+    name: a run on the loopback simulators fails a read that finds a secret in telemetry, judges overflow on the otel, http fake and cli facts, keeps credentials and cookies out of the report, reports a cli timeout as -1, checks a file named after = before running, sends a saved value with a slash as one path segment, and ends eventually at the first driver error
     steps:
       - id: run
         do: cli.run
@@ -185,8 +184,8 @@ scenarios:
             "$.stdout_json.scenarios[0].steps[1].message": "secret \"leak\" is in the telemetry at $.spans[0].attributes.token (shown as [redacted])"
             "$.stdout_json.scenarios[1].steps[1].assertions[0].message": "the driver left records out of $.spans (overflow: true; the receiver refused 1 requests"
             "$.stdout_json.scenarios[2].steps[1].evidence.response_excerpt": "Set-Cookie: [hidden]"
-            "$.stdout_json.scenarios[5].steps[0].message": "STUB-02"
-            "$.stdout_json.scenarios[2].steps[4].assertions[1].message": "the driver left records out of $.requests (overflow: true; the body of request 2 was cut at 64 KiB"
+            "$.stdout_json.scenarios[5].steps[0].message": "FAKE-02"
+            "$.stdout_json.scenarios[2].steps[4].assertions[1].message": "the driver left records out of $.entries (overflow: true; record 2 in scope was cut short (truncated)"
             "$.stdout_json.scenarios[3].steps[2].assertions[1].message": "$.stdout_text was cut at 1048576 bytes (stdout_truncated: true)"
             "$.stdout_json.scenarios[3].steps[5].message": "command cat: argument 1 (--file=scripts/build.sh) (scripts/build.sh) is in the repository's unprotected tree"
           matches: { "$.stdout_json.scenarios[5].steps[0].duration_ms": "^([0-9]{1,3}|[1-3][0-9]{3})(\\.[0-9]+)?$" }
@@ -199,7 +198,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/drivers-totp/proctor.yaml, --binding, proctor/environments/selfcheck/drivers-totp/environments/local.yaml, --json]
+          args: [-c, proctor/environments/selfcheck/drivers-totp/proctor.yaml, --json]
         timeout: 30s
         expect:
           equal:
@@ -221,7 +220,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/drivers-totp-seeded/proctor.yaml, --binding, proctor/environments/selfcheck/drivers-totp-seeded/environments/local.yaml, --env-file, proctor/environments/selfcheck/drivers-totp-seeded/environments/vars.env, --json]
+          args: [-c, proctor/environments/selfcheck/drivers-totp-seeded/proctor.yaml, --json]
         timeout: 30s
         expect:
           equal:
@@ -239,10 +238,11 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/drivers-totp-seeded/proctor.yaml, --binding, proctor/environments/selfcheck/drivers-totp-seeded/environments/invalid.yaml, --env-file, proctor/environments/selfcheck/drivers-totp-seeded/environments/vars.env]
+          args: [-c, proctor/environments/selfcheck/drivers-totp-seeded/proctor.yaml]
+          env: { SELFCHECK_BINDING: invalid }
         expect:
           equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "INVALID   driver totp: configure was refused: invalid_request: connection: seeded_env gives a shared secret that used_until doesn't name; the driver takes a secret from the binding only to know until when the environment's scripts used its codes, so add used_until.seeded, a Unix time, or leave seeded_env out; used_until.unnamed names no secret; give unnamed_env, the environment variable that holds the shared secret whose codes the environment's scripts used\n" }
+          contains: { $.stdout_text: "\nERROR            instance 1: driver totp: configure was refused: invalid_request: connection: seeded_env gives a shared secret that used_until doesn't name; the driver takes a secret from the binding only to know until when the environment's scripts used its codes, so add used_until.seeded, a Unix time, or leave seeded_env out; used_until.unnamed names no secret; give unnamed_env, the environment variable that holds the shared secret whose codes the environment's scripts used\n" }
       - id: refusals
         do: cli.run
         with:
@@ -265,15 +265,31 @@ scenarios:
           equal: { $.exit_code: 3 }
           matches:
             $.stdout_text: "(?s)^.*\nINVALID   LAMBDA-02 proctor/environments/selfcheck/drivers-lambda-invalid/specs/steps.yaml: scenario L-101 steps\\[0\\] \\(no-url\\): \\$\\.with\\.function: function job has no Function URL in the policy[^\n]*\nINVALID   LAMBDA-03 [^\n]*\\(unknown\\): [^\n]*function \"ghost\" isn't an alias in the lambda driver's policy[^\n]*\nINVALID   LAMBDA-01 [^\n]*\\(bad-request\\): \\$\\.with\\.path: [^\n]* has a \\. or \\.\\. segment[^\n]*\nINVALID   LAMBDA-01 [^\n]*header name \"X-Trace\" must be written in lower case[^\n]*\nINVALID   LAMBDA-01 [^\n]*headers sets authorization, which the step's identity \"alice\" also sets[^\n]*\nINVALID   LAMBDA-01 [^\n]*: a GET sends no body[^\n]*\nINVALID   EXE-03  [^\n]*\\(no-status\\): [^\n]* is required: a lambda\\.url step checks the status[^\n]*\nINVALID   TIME-13 [^\n]*\\(slow\\): timeout is 9s, longer than function api's timeout of 5s plus 2s for its answer \\(7s\\)[^\n]*\n\nRESULT: INVALID \\(exit 3, local, non-authoritative\\)\n$"
+      - id: endpoints-up
+        do: cli.run
+        with:
+          command: commands-env
+          args: [up, --instance, "1", -c, proctor/environments/selfcheck/drivers-lambda-invalid/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "; kept up\n" }
       - id: endpoints
         do: cli.run
         with:
           command: commands-validate
-          args: [-c, proctor/environments/selfcheck/drivers-lambda-invalid/proctor.yaml, --binding, proctor/environments/selfcheck/drivers-lambda-invalid/environments/aws.yaml]
+          args: [--reuse-instance, "1", -c, proctor/environments/selfcheck/drivers-lambda-invalid/proctor.yaml]
         expect:
           equal: { $.exit_code: 3 }
           matches:
             $.stdout_text: "(?s)^.*\nINVALID   driver lambda: configure was refused: invalid_request: connection: functions\\.api\\.endpoint \"https://lambda\\.us-east-1\\.amazonaws\\.com\" is an AWS address; the lambda driver invokes only functions that run locally under the Lambda Runtime Interface Emulator, never AWS itself[^\n]*; connection: functions\\.job\\.endpoint \"http://example\\.com:9000\" names a host that isn't local[^\n]* \\(LAMBDA-05\\)\n.*RESULT: INVALID \\(exit 3, local, non-authoritative\\)\n$"
+      - id: endpoints-down
+        do: cli.run
+        with:
+          command: commands-env
+          args: [down, -c, proctor/environments/selfcheck/drivers-lambda-invalid/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "down ok" }
       - id: policy
         do: cli.run
         with:
@@ -283,9 +299,17 @@ scenarios:
           equal: { $.exit_code: 3 }
           matches:
             $.stdout_text: "(?s)^.*\nINVALID   driver lambda: configure was refused: invalid_request: policy: functions\\.api\\.shows\\[0\\] names the function itself[^\n]*; policy: functions\\.api\\.shows\\[1\\] \"ghost\" isn't a function the policy names \\(it names api\\); name one of them; policy: functions\\.api\\.shows needs url: true[^\n]*; policy: functions\\.api\\.timeout must be a whole number of seconds from 1s to 15m[^\n]*not 2\\.5s \\(LAMBDA-04\\)\n.*RESULT: INVALID \\(exit 3, local, non-authoritative\\)\n$"
+    cleanup:
+      - id: down
+        do: cli.run
+        with:
+          command: env-down
+          args: [-c, proctor/environments/selfcheck/drivers-lambda-invalid/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 0 }
 
   - id: DRV-013
-    name: the mcp driver refuses a bad connect, an undeclared tool or method, a tool call that doesn't expect its outcome, a method it sends itself, a secret outside the arguments that take one, a header path its fact can't hold, an unused policy entry, a bad policy and a bad binding, and its tool calls get EXE-07, EXE-09 and FIX-05
+    name: the mcp driver refuses a bad connect, an undeclared tool or method, a tool call that doesn't expect its outcome, a method it sends itself, a secret outside the arguments that take one, a header path its fact can't hold, an unused policy entry, a bad policy and a bad binding, and its tool calls get EXE-07, EXE-09 and FIX-05; env status --json and env down --json report the instance kept up for the binding check
     steps:
       - id: steps
         do: cli.run
@@ -305,15 +329,49 @@ scenarios:
           equal: { $.exit_code: 3 }
           matches:
             $.stdout_text: "(?s)^.*\\$\\.with\\.path: path \"mcp\" must start with /\n.*protocol_version \"latest\" isn't a protocol version; MCP names each as a date.*headers can't set Authorization: the step's identity sets it\n.*tool \"drop_tables\" isn't declared in the mcp driver's policy \\(it declares add_note, delete_note, list_notes, unused, \\{\\}_echo\\); only declared tools are called; declare it under tools in the policy, with its kind and targets\n.*_search\", \"\\{\\}_search\" with each .* written as \\{\\}, isn't declared.*expect\\.equal\\[\"\\$\\.is_error\"\\] is required.*mcp\\.request can't send tools/call: a tool is called with mcp\\.call_tool.*method admin/reset isn't a read the driver knows.*can't be sent here: mcp\\.read_resource takes a secret in no argument.*step add sends \"groceries\" and step listed expects it.*step delete acts destructively on a fixed target \\(mcp\\.call_tool notes\\).*$"
+      - id: binding-up
+        do: cli.run
+        with:
+          command: commands-env
+          args: [up, --instance, "1", -c, proctor/environments/selfcheck/drivers-mcp-invalid/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "; kept up\n" }
       - id: binding
         do: cli.run
         with:
           command: commands-validate
-          args: [-c, proctor/environments/selfcheck/drivers-mcp-invalid/proctor.yaml, --binding, proctor/environments/selfcheck/drivers-mcp-invalid/environments/remote.yaml]
+          args: [--reuse-instance, "1", -c, proctor/environments/selfcheck/drivers-mcp-invalid/proctor.yaml]
         expect:
           equal: { $.exit_code: 3 }
           matches:
             $.stdout_text: "(?s)^.*\nINVALID   driver mcp: configure was refused: invalid_request: connection: base_url \"ftp://127\\.0\\.0\\.1:18601/mcp\" must start with http:// or https://[^\n]*; connection: ca_bundle ca\\.pem must be an absolute path \\(MCP-04\\)\n.*RESULT: INVALID \\(exit 3, local, non-authoritative\\)\n$"
+      - id: binding-status
+        do: cli.run
+        with:
+          command: commands-env
+          args: [status, --json, -c, proctor/environments/selfcheck/drivers-mcp-invalid/proctor.yaml]
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.command: env status
+            $.stdout_json.result: passed
+            $.stdout_json.status[0].index: 1
+            $.stdout_json.status[0].this_checkout: true
+          length: { $.stdout_json.status: 1 }
+      - id: binding-down
+        do: cli.run
+        with:
+          command: commands-env
+          args: [down, --json, -c, proctor/environments/selfcheck/drivers-mcp-invalid/proctor.yaml]
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.command: env down
+            $.stdout_json.result: passed
+            $.stdout_json.instances.runs[0].index: 1
+            $.stdout_json.instances.runs[0].down.exit_code: 0
+          length: { $.stdout_json.instances.runs: 1 }
       - id: policy
         do: cli.run
         with:
@@ -329,8 +387,17 @@ scenarios:
         expect:
           equal: { $.exit_code: 0, $.stdout_truncated: false }
           matches: { $.stdout_text: "(?ms).*^mcp05\\.full_path$.*" }
+    cleanup:
+      - id: down
+        do: cli.run
+        with:
+          command: env-down
+          args: [-c, proctor/environments/selfcheck/drivers-mcp-invalid/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 0 }
+
   - id: DRV-014
-    name: proctor-sim-ws on two instances sends a route's frames, answers a matching message and closes with its code, records what the client sent and a client's close during a delayed reply, takes a scenario's script and refusal, keeps each instance's sessions apart and refuses a bad route file; a known secret the client sends it fails the read in that scenario only; the ws driver connects over wss with ca_bundle; the stub driver names the WebSocket sim; validate refuses wrong wsstub steps
+    name: proctor-sim ws on two instances sends a route's frames, answers a matching message and closes with its code, records what the client sent and a client's close during a delayed reply, takes a scenario's script and refusal, keeps each instance's sessions apart and refuses a bad route file; a known secret the client sends it fails the read in that scenario only; the ws driver connects over wss with ca_bundle; an http fake names the ws sim its endpoint answers as; validate refuses wrong ws fake steps
     steps:
       - id: run
         do: cli.run
@@ -354,7 +421,7 @@ scenarios:
             "$.stdout_json.scenarios[6].id": W-007
             "$.stdout_json.scenarios[6].steps[5].result": FAIL
             "$.stdout_json.scenarios[6].steps[5].reason": secret_sent_to_fake
-            "$.stdout_json.scenarios[6].steps[5].assertions[0].target": "$.sessions[1].messages[0].json.grant"
+            "$.stdout_json.scenarios[6].steps[5].assertions[0].target": "$.entries[1].messages[0].json.grant"
             "$.stdout_json.scenarios[6].steps[5].assertions[0].actual": "[redacted]"
             "$.stdout_json.scenarios[7].id": W-008
             "$.stdout_json.scenarios[7].result": PASS
@@ -366,19 +433,19 @@ scenarios:
             "$.stdout_json.instances.runs[1].specifications": [alone]
           length: { $.stdout_json.instances.runs: 2, "$.stdout_json.scenarios[6].steps[5].assertions": 1 }
           contains:
-            "$.stdout_json.scenarios[6].steps[5].message": "the secret saved as \"grant\" is in what the application sent to stream, the fake of a service it calls, at $.sessions[1].messages[0].json.grant (shown as [redacted])"
-      - id: stub-on-ws-sim
+            "$.stdout_json.scenarios[6].steps[5].message": "the secret saved as \"grant\" is in what the application sent to stream, the fake of a service it calls, at $.entries[1].messages[0].json.grant (shown as [redacted])"
+      - id: http-fake-on-ws-sim
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/drivers-ws-stub/proctor.yaml, --json]
+          args: [-c, proctor/environments/selfcheck/drivers-ws-wrong-mode/proctor.yaml, --json]
         timeout: 60s
         expect:
           equal:
             $.exit_code: 2
             "$.stdout_json.scenarios[0].reason": environment_not_ready
           contains:
-            $.stdout_json.readiness: "driver payments: GET /__proctor/routes answered as proctor-sim-ws, the WebSocket sim, and the stub driver reads proctor-sim-http; read proctor-sim-ws with a driver declared as official: wsstub"
+            $.stdout_json.readiness: "driver payments: GET /__proctor/routes answered as proctor-sim ws, and driver mode is http; point the endpoint at a proctor-sim http, or set the driver's policy mode to ws"
       - id: refusals
         do: cli.run
         with:
@@ -387,4 +454,4 @@ scenarios:
         expect:
           equal: { $.exit_code: 3 }
           matches:
-            $.stdout_text: "(?s)^.*\nINVALID   FIX-03  [^\n]*\\(in-setup\\): \\$\\.do: reading the sim's session log is a verification step[^\n]*\nINVALID   WSSTUB-01 [^\n]*\\(two-kinds\\): \\$\\.with\\.on_open\\[0\\]: a frame needs exactly one of json, text and binary\nINVALID   WSSTUB-01 [^\n]*\\(refuse-and-open\\): \\$\\.with: a refused handshake opens no connection, so refuse can't come with on_open\nINVALID   WSSTUB-01 [^\n]*\\(copy-outside-json-rule\\): [^\n]*copies from the message a rule matched, so only a reply of a rule with match\\.json can hold it\nINVALID   WSSTUB-01 [^\n]*\\(reserved-close\\): \\$\\.with\\.route: route takes a route id from the route file, not a reference[^\n]*\nINVALID   WSSTUB-01 [^\n]*\\(reserved-close\\): \\$\\.with\\.close\\.code: a close code must be 1000 to 1014 \\(but not 1004, 1005 or 1006\\) or 3000 to 4999, not 1006\n.*RESULT: INVALID \\(exit 3, local, non-authoritative\\)\n$"
+            $.stdout_text: "(?s)^.*\nINVALID   FIX-03  [^\n]*\\(in-setup\\): \\$\\.do: reading what the application sent a fake is a verification step[^\n]*\nINVALID   FAKE-01 [^\n]*\\(two-kinds\\): \\$\\.with\\.on_open\\[0\\]: a frame needs exactly one of json, text and binary\nINVALID   FAKE-01 [^\n]*\\(refuse-and-open\\): \\$\\.with: a refused handshake opens no connection, so refuse can't come with on_open\nINVALID   FAKE-01 [^\n]*\\(copy-outside-json-rule\\): [^\n]*copies from the message a rule matched, so only a reply of a rule with match\\.json can hold it\nINVALID   FAKE-01 [^\n]*\\(reserved-close\\): \\$\\.with\\.route: route takes a route id from the route file, not a reference[^\n]*\nINVALID   FAKE-01 [^\n]*\\(reserved-close\\): \\$\\.with\\.close\\.code: a close code must be 1000 to 1014 \\(but not 1004, 1005 or 1006\\) or 3000 to 4999, not 1006\n.*RESULT: INVALID \\(exit 3, local, non-authoritative\\)\n$"

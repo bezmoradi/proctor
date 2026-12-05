@@ -1,4 +1,3 @@
-version: 2
 project: selfcheck-unlisted
 manifest: manifest.yaml
 drivers:

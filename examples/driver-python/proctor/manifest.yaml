@@ -1,4 +1,3 @@
-version: 2
 specifications:
   - id: status
     path: specs/status.yaml

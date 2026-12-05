@@ -1,8 +1,6 @@
-version: 2
 project: selfcheck-instances
 manifest: manifest.yaml
 requires:
-  proctor: ">=0.0.0"
   features: [cli, environment, environment.name, run.instances, instance.values, manifest.groups, manifest.place, relations]
 drivers:
   cli:
@@ -16,7 +14,8 @@ drivers:
           targets: [instance]
         stamp:
           program: sh
-          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; printf stamped >"$d/proctor-selfcheck-${instance.name}.stamp"']
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; printf "%s" "$1" >"$d/proctor-selfcheck-${instance.name}.stamp"', stamp]
+          extra_args: 1
           kind: act
           targets: [stamp]
   cli_b:

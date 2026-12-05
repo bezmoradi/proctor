@@ -3,6 +3,9 @@ project: proctor
 manifest: manifest.yaml
 protected_paths: [examples/sample/proctor/]
 protected_owners: ["@bezmoradi"]
+environment:
+  up: env/up.sh
+  down: env/down.sh
 drivers:
   cli:
     official: cli
@@ -21,9 +24,9 @@ drivers:
           args: [validate, -c, examples/sample/proctor/proctor.yaml]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
-        run-without-binding:
+        run-local-binding:
           program: proctor
-          args: [run]
+          args: [run, --binding, proctor/environments/selfcheck/run/environments/local.yaml]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         init-in-subfolder:
@@ -38,11 +41,6 @@ drivers:
         validate-unlisted:
           program: proctor
           args: [validate, -c, proctor/environments/selfcheck/unlisted/proctor.yaml]
-          kind: observe
-          env: [PROCTOR_NO_UPDATE_CHECK]
-        integrity-unlisted:
-          program: proctor
-          args: [integrity, --commit, HEAD, -c, proctor/environments/selfcheck/unlisted/proctor.yaml]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         validate-requires-missing:
@@ -62,27 +60,22 @@ drivers:
           env: [PROCTOR_NO_UPDATE_CHECK]
         run-fixture:
           program: proctor
-          args: [run, -c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --no-progress, --json]
+          args: [run, -c, proctor/environments/selfcheck/run/proctor.yaml, --no-progress, --json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         run-only:
           program: proctor
-          args: [run, -c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --no-progress, --only, R-001]
+          args: [run, -c, proctor/environments/selfcheck/run/proctor.yaml, --no-progress, --only, R-001]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         run-rerun-failed:
           program: proctor
-          args: [run, -c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --no-progress, --json, --rerun-failed, proctor/environments/selfcheck/run/report.json]
-          kind: observe
-          env: [PROCTOR_NO_UPDATE_CHECK]
-        report-failed:
-          program: proctor
-          args: [report, failed, --report, proctor/environments/selfcheck/run/report.json]
+          args: [run, -c, proctor/environments/selfcheck/run/proctor.yaml, --no-progress, --json, --rerun-failed, proctor/environments/selfcheck/run/report.json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         report-show:
           program: proctor
-          args: [report, show, R-002, --report, proctor/environments/selfcheck/run/report.json]
+          args: [report, show, R-002, proctor/environments/selfcheck/run/report.json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         authoritative-only:
@@ -120,9 +113,9 @@ drivers:
           args: [run, -c, proctor/environments/selfcheck/instances-split/proctor.yaml, --instances, "2", --timings, none, --no-progress, --json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
-        run-instances-here:
+        run-no-environment:
           program: proctor
-          args: [run, --instances, "2"]
+          args: [run, -c, proctor/environments/selfcheck/drivers-accepted/proctor.yaml, --instances, "2"]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         run-logsecrets:
@@ -147,57 +140,60 @@ drivers:
           env: [PROCTOR_NO_UPDATE_CHECK]
         run-envfile:
           program: proctor
-          args: [run, -c, proctor/environments/selfcheck/envfile/proctor.yaml, --binding, proctor/environments/selfcheck/envfile/environments/local.yaml, --env-file, proctor/environments/selfcheck/envfile/environments/vars.env, --no-progress, --json]
+          args: [run, -c, proctor/environments/selfcheck/envfile/proctor.yaml, --no-progress, --json]
+          fixed_env: { SELFCHECK_ENV_FILE: vars }
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         run-envfile-missing:
           program: proctor
-          args: [run, -c, proctor/environments/selfcheck/envfile/proctor.yaml, --binding, proctor/environments/selfcheck/envfile/environments/local.yaml, --no-progress]
+          args: [run, -c, proctor/environments/selfcheck/envfile/proctor.yaml, --no-progress]
+          fixed_env: { SELFCHECK_ENV_FILE: none }
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         run-envfile-twice:
           program: proctor
-          args: [run, -c, proctor/environments/selfcheck/envfile/proctor.yaml, --binding, proctor/environments/selfcheck/envfile/environments/local.yaml, --env-file, proctor/environments/selfcheck/envfile/environments/twice.env, --no-progress]
+          args: [run, -c, proctor/environments/selfcheck/envfile/proctor.yaml, --no-progress]
+          fixed_env: { SELFCHECK_ENV_FILE: twice }
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         run-cleanups:
           program: proctor
-          args: [run, -c, proctor/environments/selfcheck/cleanups/proctor.yaml, --binding, proctor/environments/selfcheck/cleanups/environments/local.yaml, --no-progress, --json]
+          args: [run, -c, proctor/environments/selfcheck/cleanups/proctor.yaml, --no-progress, --json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         run-cleanup-guards:
           program: proctor
-          args: [run, -c, proctor/environments/selfcheck/runstate-cleanup-guards/proctor.yaml, --binding, proctor/environments/selfcheck/runstate-cleanup-guards/environments/local.yaml, --no-progress, --json]
+          args: [run, -c, proctor/environments/selfcheck/runstate-cleanup-guards/proctor.yaml, --no-progress, --json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         judging-matchers:
           program: proctor
-          args: [run, -c, proctor/environments/selfcheck/judging-matchers/proctor.yaml, --binding, proctor/environments/selfcheck/judging-matchers/environments/local.yaml, --no-progress, --json]
+          args: [run, -c, proctor/environments/selfcheck/judging-matchers/proctor.yaml, --no-progress, --json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         judging-cut:
           program: proctor
-          args: [run, -c, proctor/environments/selfcheck/judging-cut/proctor.yaml, --binding, proctor/environments/selfcheck/judging-cut/environments/local.yaml, --no-progress, --json]
+          args: [run, -c, proctor/environments/selfcheck/judging-cut/proctor.yaml, --no-progress, --json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         judging-timing:
           program: proctor
-          args: [run, -c, proctor/environments/selfcheck/judging-timing/proctor.yaml, --binding, proctor/environments/selfcheck/judging-timing/environments/local.yaml, --no-progress, --json]
+          args: [run, -c, proctor/environments/selfcheck/judging-timing/proctor.yaml, --no-progress, --json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         judging-errors:
           program: proctor
-          args: [run, -c, proctor/environments/selfcheck/judging-errors/proctor.yaml, --binding, proctor/environments/selfcheck/judging-errors/environments/local.yaml, --no-progress, --json]
+          args: [run, -c, proctor/environments/selfcheck/judging-errors/proctor.yaml, --no-progress, --json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         judging-flow:
           program: proctor
-          args: [run, -c, proctor/environments/selfcheck/judging-flow/proctor.yaml, --binding, proctor/environments/selfcheck/judging-flow/environments/local.yaml, --no-progress, --json]
+          args: [run, -c, proctor/environments/selfcheck/judging-flow/proctor.yaml, --no-progress, --json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         judging-invariants:
           program: proctor
-          args: [run, -c, proctor/environments/selfcheck/judging-invariants/proctor.yaml, --binding, proctor/environments/selfcheck/judging-invariants/environments/local.yaml, --no-progress, --json]
+          args: [run, -c, proctor/environments/selfcheck/judging-invariants/proctor.yaml, --no-progress, --json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         runstate-secrets:
@@ -260,7 +256,7 @@ drivers:
           extra_args: 1
         diffmut-mutate-html:
           program: proctor
-          args: [mutate, html, --out, /tmp/diffmut-html]
+          args: [mutants, html, --out, /tmp/diffmut-html]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
           extra_args: 2
@@ -286,18 +282,33 @@ drivers:
           args: [run, --no-progress]
           kind: observe
           extra_args: 12
+          step_env: [SELFCHECK_BINDING]
           env: [PROCTOR_NO_UPDATE_CHECK]
         commands-validate:
           program: proctor
           args: [validate]
           kind: observe
-          extra_args: 4
+          extra_args: 5
           env: [PROCTOR_NO_UPDATE_CHECK]
-        commands-integrity:
+        commands-env:
           program: proctor
-          args: [integrity]
+          args: [env]
           kind: observe
           extra_args: 5
+          step_env: [SELFCHECK_BINDING]
+          env: [PROCTOR_NO_UPDATE_CHECK]
+        env-down:
+          program: proctor
+          args: [env, down]
+          kind: act
+          extra_args: 2
+          targets: [kept_instances]
+          env: [PROCTOR_NO_UPDATE_CHECK]
+        commands-validate-commit:
+          program: proctor
+          args: [validate, --commit, HEAD]
+          kind: observe
+          extra_args: 3
           env: [PROCTOR_NO_UPDATE_CHECK]
         commands-report:
           program: proctor
@@ -319,9 +330,9 @@ drivers:
           args: []
           kind: observe
           extra_args: 2
-        validation-run-binding:
+        validation-run-one:
           program: proctor
-          args: [run, -c, proctor/environments/selfcheck/validation-run/proctor.yaml, --binding, proctor/environments/selfcheck/validation-run/environments/local.yaml, --no-progress, --json]
+          args: [run, -c, proctor/environments/selfcheck/validation-run/proctor.yaml, --no-progress, --json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         validation-run-instances:
@@ -332,11 +343,6 @@ drivers:
         validation-run-over-max:
           program: proctor
           args: [run, -c, proctor/environments/selfcheck/validation-run/proctor.yaml, --instances, "3", --no-progress]
-          kind: observe
-          env: [PROCTOR_NO_UPDATE_CHECK]
-        validation-run-instances-binding:
-          program: proctor
-          args: [run, -c, proctor/environments/selfcheck/validation-run/proctor.yaml, --instances, "2", --binding, proctor/environments/selfcheck/validation-run/environments/local.yaml, --no-progress]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         validation-run-authoritative-instances:
@@ -351,7 +357,7 @@ drivers:
           env: [PROCTOR_NO_UPDATE_CHECK]
         validation-duplicate-run:
           program: proctor
-          args: [run, -c, proctor/environments/selfcheck/validation-duplicate/proctor.yaml, --binding, proctor/environments/selfcheck/validation-duplicate/environments/local.yaml, --no-progress, --json]
+          args: [run, -c, proctor/environments/selfcheck/validation-duplicate/proctor.yaml, --no-progress, --json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         validation-state:
@@ -404,16 +410,6 @@ drivers:
           args: [validate, --json, -c, proctor/environments/selfcheck/validation-cli/proctor.yaml]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
-        validation-cli-binding-missing:
-          program: proctor
-          args: [validate, --json, -c, proctor/environments/selfcheck/validation-cli-binding/proctor.yaml, --binding, proctor/environments/selfcheck/validation-cli-binding/environments/missing.yaml]
-          kind: observe
-          env: [PROCTOR_NO_UPDATE_CHECK]
-        validation-cli-binding:
-          program: proctor
-          args: [validate, --json, -c, proctor/environments/selfcheck/validation-cli-binding/proctor.yaml, --binding, proctor/environments/selfcheck/validation-cli-binding/environments/local.yaml]
-          kind: observe
-          env: [PROCTOR_NO_UPDATE_CHECK]
         validation-requires-newer:
           program: proctor
           args: [validate, -c, proctor/environments/selfcheck/validation-requires/newer.yaml]
@@ -436,7 +432,7 @@ drivers:
           env: [PROCTOR_NO_UPDATE_CHECK]
         validation-features:
           program: proctor
-          args: [run, -c, proctor/environments/selfcheck/validation-features/proctor.yaml, --binding, proctor/environments/selfcheck/validation-features/environments/local.yaml, --no-progress, --json]
+          args: [run, -c, proctor/environments/selfcheck/validation-features/proctor.yaml, --no-progress, --json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         validation-features-unsafe:
@@ -481,7 +477,7 @@ drivers:
           env: [PROCTOR_NO_UPDATE_CHECK]
         drivers-run-located:
           program: proctor
-          args: [run, -c, proctor/environments/selfcheck/drivers-cli-located/proctor.yaml, --binding, proctor/environments/selfcheck/drivers-cli-located/environments/local.yaml, --no-progress]
+          args: [run, -c, proctor/environments/selfcheck/drivers-cli-located/proctor.yaml, --no-progress]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         drivers-run-judged:
@@ -517,3 +513,4 @@ drivers:
           args: [status, --porcelain, --untracked-files=all, --]
           kind: observe
           extra_args: 1
+          file_args: []

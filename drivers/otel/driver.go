@@ -23,7 +23,7 @@ const (
 	Name         = "otel"
 	OpSpans      = "spans"
 	OpLogs       = "logs"
-	Receiver     = "proctor-sim-otel"
+	Receiver     = "proctor-sim otel"
 	StatsPath    = "/__proctor/stats"
 	SpansPath    = "/__proctor/spans"
 	LogsPath     = "/__proctor/logs"

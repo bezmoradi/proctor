@@ -1,8 +1,6 @@
-version: 2
-suite: located
 scenarios:
   - id: L-001
-    name: runs observe commands whose program or argument files are in the unprotected tree
+    name: runs observe commands whose program, argument files or folders, or runner's working folder are in the unprotected tree
     steps:
       - id: program
         do: cli.run
@@ -19,6 +17,14 @@ scenarios:
       - id: short
         do: cli.run
         with: { command: short }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "" } }
+      - id: folder
+        do: cli.run
+        with: { command: folder }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "" } }
+      - id: runner
+        do: cli.run
+        with: { command: runner }
         expect: { equal: { $.exit_code: 0, $.stdout_text: "" } }
       - id: flag
         do: cli.run

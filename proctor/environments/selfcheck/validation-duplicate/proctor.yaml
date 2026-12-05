@@ -1,4 +1,3 @@
-version: 2
 project: validation-duplicate
 manifest: manifest.yaml
 drivers:
@@ -23,3 +22,6 @@ drivers:
           args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; cat "$d/validation-duplicate-note"']
           kind: observe
           targets: [notes]
+environment:
+  up: env/up.sh
+  down: env/down.sh

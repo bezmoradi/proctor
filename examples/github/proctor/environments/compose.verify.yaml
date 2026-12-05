@@ -1,0 +1,37 @@
+services:
+  app:
+    image: ${APP_IMAGE:?up.sh sets APP_IMAGE to the application image}
+    pull_policy: never
+    ports:
+      - "127.0.0.1:${APP_PORT:?up.sh sets APP_PORT}:8080"
+    environment:
+      DATABASE_URL: postgres://app@db:5432/app?sslmode=disable
+      OIDC_ISSUER: http://idp:8080/proctor
+    depends_on:
+      db:
+        condition: service_healthy
+      idp:
+        condition: service_started
+
+  db:
+    image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_DB: app
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "app", "-d", "app"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  idp:
+    image: ghcr.io/navikt/mock-oauth2-server:7.0.2@sha256:95966a61e512c003daa3c884623665c2bbf04f46f85ce97d7ee659384d804202
+    environment:
+      SERVER_PORT: "8080"
+    ports:
+      - "127.0.0.1:${IDP_PORT:?up.sh sets IDP_PORT}:8080"

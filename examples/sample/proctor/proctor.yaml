@@ -1,4 +1,3 @@
-version: 2
 project: sample
 manifest: manifest.yaml
 drivers:
@@ -31,6 +30,6 @@ transcripts:
     - { name: date_parts, path: "$.header_lists.date", numbered: false }
 mutation:
   mutants: mutants.yaml
-  up: env/mutant-up.sh
-  down: env/mutant-down.sh
-  binding: /tmp/proctor-sample-mutant/binding.yaml
+environment:
+  up: env/up.sh
+  down: env/down.sh

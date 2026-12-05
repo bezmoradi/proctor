@@ -63,8 +63,6 @@ func LoadConfig() (Config, error) {
 		return Config{}, errors.New("JWT_AUDIENCE is not set")
 	case cfg.username == "":
 		return Config{}, errors.New("AUTH_USERNAME is not set")
-	case os.Getenv("AUTH_PASSWORD") != "":
-		return Config{}, errors.New("AUTH_PASSWORD (plaintext) is no longer read; remove it and set AUTH_PASSWORD_HASH (make hash-password)")
 	}
 	if raw := os.Getenv("JWT_TTL"); raw != "" {
 		ttl, err := time.ParseDuration(raw)
@@ -78,7 +76,7 @@ func LoadConfig() (Config, error) {
 		return Config{}, fmt.Errorf("AUTH_PASSWORD_HASH: %w (make hash-password prints a valid one)", err)
 	}
 	if hash.matches(placeholderPassword) {
-		return Config{}, errors.New("AUTH_PASSWORD_HASH is the hash of the old demo password; set a new one with make hash-password")
+		return Config{}, errors.New("AUTH_PASSWORD_HASH is the hash of the documented placeholder password; set your own with make hash-password")
 	}
 	cfg.passwordHash = hash
 	return cfg, nil

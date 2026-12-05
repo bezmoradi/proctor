@@ -1,5 +1,7 @@
-version: 2
 project: drivers-totp
 manifest: manifest.yaml
 drivers:
   totp: { official: totp }
+environment:
+  up: env/up.sh
+  down: env/down.sh

@@ -1,9 +1,7 @@
-version: 2
 project: runstate-invariants
 manifest: manifest.yaml
 requires:
-  proctor: ">=0.0.0"
-  features: [cli, environment, environment.name, instance.values, invariants, requires.disposable_environment]
+  features: [cli, environment, environment.name, instance.values, invariants]
 drivers:
   cli:
     official: cli

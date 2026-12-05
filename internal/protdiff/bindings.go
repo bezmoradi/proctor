@@ -19,12 +19,9 @@ type bindingDoc struct {
 }
 
 const (
-	officialWSStub   = "wsstub"
-	officialOIDCStub = "oidcstub"
-	officialGRPCStub = "grpcstub"
-	bindingDrivers   = "drivers"
-	bindingIDs       = "identities"
-	bindingSecrets   = "secrets"
+	bindingDrivers = "drivers"
+	bindingIDs     = "identities"
+	bindingSecrets = "secrets"
 )
 
 type bindingReader struct {
@@ -212,8 +209,7 @@ func fakeDriver(bc, hc *model.Config, name string) bool {
 		if c == nil {
 			continue
 		}
-		switch c.Drivers[name].Official {
-		case officialStub, officialWSStub, officialOIDCStub, model.OfficialMailStub, officialGRPCStub:
+		if mode := model.FakeMode(c, name); mode != "" && !model.FileFake(mode) {
 			return true
 		}
 	}

@@ -55,11 +55,25 @@ func compareTampering(repo Source, configPath string, protected []string, baseFo
 		res.Weakenings = append(res.Weakenings, ws...)
 		res.Expectations = es
 	}
-	ew, err := environmentFilesChanged(repo, configPath, extra, b, h, bb, hb, res.routeFiles)
+	ew, ei, err := environmentFilesChanged(repo, configPath, extra, b, h, bb, hb, res.routeFiles)
 	if err != nil {
 		return err
 	}
 	res.Weakenings = append(res.Weakenings, ew...)
+	res.Information = append(res.Information, ei...)
+	pb, err := reader.read(b.tree, protected)
+	if err != nil {
+		return err
+	}
+	ph, err := reader.read(h.tree, protected)
+	if err != nil {
+		return err
+	}
+	di, err := detectsProctor(repo, configPath, extra, b, h, pb, ph)
+	if err != nil {
+		return err
+	}
+	res.Information = append(res.Information, di...)
 	res.Weakenings = append(res.Weakenings, protectionNarrowed(repo, configPath, wasExtra, nowExtra, b.tree, h.tree)...)
 	aw, err := approvalsRefreshed(repo, configPath, extra, b.tree, h.tree)
 	if err != nil {

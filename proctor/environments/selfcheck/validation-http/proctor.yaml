@@ -1,4 +1,3 @@
-version: 2
 project: validation-http
 manifest: manifest.yaml
 drivers:

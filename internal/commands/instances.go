@@ -55,7 +55,6 @@ type instancesDoc struct {
 	Prepare        *scriptRun    `json:"prepare,omitempty"`
 	PrepareProblem string        `json:"prepare_problem,omitempty"`
 	Runs           []instanceRun `json:"runs"`
-	keptShown      bool
 }
 
 type scriptRun struct {
@@ -162,8 +161,6 @@ func instancesRefusal(rep *integrity.Report, o runOptions) string {
 	env := rep.Config.Environment
 	n := o.instances
 	switch {
-	case o.set("instances") && env == nil:
-		return "--instances needs environment: { up, down } in " + rep.ConfigPath + ", so Proctor can start and stop each instance itself (" + instancesRule + ")"
 	case n < 1:
 		return "--instances must be at least 1 (" + instancesRule + ")"
 	case n > env.MaxInstances():
@@ -638,7 +635,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 		}
 		if !keptAt(base)(o.reuse) {
 			slots.Release()
-			return setup(exitInvalid, fmt.Sprintf("instance %d isn't kept up: start it with proctor env up --instance %d, or run with --keep-environment; proctor env status lists the instances that are up (%s)", o.reuse, o.reuse, keptRule))
+			return setup(exitInvalid, fmt.Sprintf("instance %d isn't kept up: start it with proctor env up --instance %d; proctor env status lists the instances that are up (%s)", o.reuse, o.reuse, keptRule))
 		}
 	} else if slots, err = lifecycle.AcquireSlots(base, len(plan.Shares), maxSlots, keptAt(base)); err != nil {
 		return setup(exitError, "instance slots: "+err.Error())
@@ -735,13 +732,6 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 				code, why := l.startUp(ctx, o.upTimeout, hidden)
 				if run.Up != nil {
 					defer func() {
-						if o.keep && why == "" {
-							err := l.keepUp(len(insts), rep.ConfigPath)
-							if err == nil {
-								return
-							}
-							run.Problem = strings.TrimPrefix(run.Problem+"; "+err.Error()+", so down ran", "; ")
-						}
 						if why := l.stopDown(ctx, o.downTimeout, hidden); why != "" {
 							run.Problem = strings.TrimPrefix(run.Problem+"; "+why, "; ")
 							parts[k].Code, parts[k].Problem = runner.WorseExit(parts[k].Code, exitError), run.Problem
@@ -818,7 +808,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 		}
 	}
 	return emit(func(w io.Writer, asJSON bool) int {
-		return writeInstancesRun(w, asJSON, rep, out, doc, o.tree, configFlag(o.config))
+		return writeInstancesRun(w, asJSON, rep, out, doc, o.tree)
 	})
 }
 
@@ -843,7 +833,7 @@ func runLogged(ctx context.Context, g *lifecycle.Group, path, workDir, logPath s
 	return g.Run(ctx, path, workDir, nil, env, timeout, f)
 }
 
-func writeInstancesRun(w io.Writer, asJSON bool, rep *integrity.Report, out *runner.Outcome, doc *instancesDoc, tree treeState, cflag string) int {
+func writeInstancesRun(w io.Writer, asJSON bool, rep *integrity.Report, out *runner.Outcome, doc *instancesDoc, tree treeState) int {
 	if asJSON {
 		return writeLocalRunDoc(w, rep, out, tree, map[string]any{"instances": doc})
 	}
@@ -851,11 +841,11 @@ func writeInstancesRun(w io.Writer, asJSON bool, rep *integrity.Report, out *run
 	if shown.Target == "" && !slices.ContainsFunc(doc.Runs, func(r instanceRun) bool { return r.bound }) {
 		shown.Target = notStartedTarget
 	}
-	writeRunWith(w, rep, &shown, localMode, func(w io.Writer) { writeInstanceLines(w, doc, cflag) })
+	writeRunWith(w, rep, &shown, localMode, func(w io.Writer) { writeInstanceLines(w, doc) })
 	return out.ExitCode
 }
 
-func writeInstanceLines(w io.Writer, doc *instancesDoc, cflag string) {
+func writeInstanceLines(w io.Writer, doc *instancesDoc) {
 	if doc.Prepare != nil {
 		fmt.Fprintf(w, "Prepare:         %s\n", scriptLine(&doc.Prepare.Script))
 	}
@@ -880,10 +870,8 @@ func writeInstanceLines(w io.Writer, doc *instancesDoc, cflag string) {
 		switch {
 		case r.Kept && r.Up == nil:
 			line += "; already up, and left up"
-		case r.Kept && doc.keptShown:
-			line += "; kept up"
 		case r.Kept:
-			line += fmt.Sprintf("; kept up: proctor run --instance %d%s runs against it again, proctor env down --instance %d%s stops it", r.Index, cflag, r.Index, cflag)
+			line += "; kept up"
 		}
 		if len(r.left) > 0 {
 			line += "; still running in up's process group, which Proctor no longer holds, so down must stop it: " + safe(strings.Join(r.left, ", "))

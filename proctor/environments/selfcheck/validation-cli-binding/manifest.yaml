@@ -1,3 +1,2 @@
-version: 2
 specifications:
   - { id: binding, path: specs/binding.yaml }

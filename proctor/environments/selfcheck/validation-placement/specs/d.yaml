@@ -1,5 +1,3 @@
-version: 2
-suite: d
 scenarios:
   - id: P-00D
     name: reads

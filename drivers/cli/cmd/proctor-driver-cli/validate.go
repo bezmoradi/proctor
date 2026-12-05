@@ -82,11 +82,11 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		v.r.TimeoutMS, v.r.TimeoutFrom = c.limit.Milliseconds(), fmt.Sprintf("command %s's timeout", name)
 	}
 	extra := v.checkExtra(args, c)
-	if c.Kind == protocol.KindObserve && d.repo != nil && len(v.r.Problems) == 0 {
+	if c.Kind == protocol.KindObserve && d.repo != nil && d.target == nil && len(v.r.Problems) == 0 {
 		v.checkArgFiles(d.repo, c, extra)
 	}
 	env := v.checkEnv(args, c)
-	if c.Kind == protocol.KindObserve && d.repo != nil && len(v.r.Problems) == 0 && len(env) > 0 {
+	if c.Kind == protocol.KindObserve && d.repo != nil && d.target == nil && len(v.r.Problems) == 0 && len(env) > 0 {
 		if err := d.repo.checkEnvFiles(c, env); err != nil {
 			v.add(locationRule, "$.with.env", "%s", strings.TrimSuffix(err.Error(), " ("+locationRule+")"))
 		}
@@ -227,14 +227,14 @@ func (v *validation) checkEnv(args map[string]any, c *command) map[string]string
 }
 
 func (v *validation) checkArgFiles(repo *repository, c *command, extra []string) {
-	list := make([]string, len(c.Args), len(c.Args)+len(extra))
-	for _, a := range extra {
+	list := make([]string, 0, len(c.Args)+len(extra))
+	for _, a := range append(append([]string(nil), c.Args...), extra...) {
 		if refs.Has(a) {
 			a = ""
 		}
 		list = append(list, a)
 	}
-	if err := repo.checkArgFiles(c, list); err != nil {
+	if err := repo.checkArgFiles(c, list, true); err != nil {
 		v.add(locationRule, "$.with.args", "%s", strings.TrimSuffix(err.Error(), " ("+locationRule+")"))
 	}
 }

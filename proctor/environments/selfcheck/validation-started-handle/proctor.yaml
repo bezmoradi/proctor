@@ -1,4 +1,3 @@
-version: 2
 project: validation-started-handle
 manifest: manifest.yaml
 drivers:
@@ -10,7 +9,8 @@ drivers:
       commands:
         write:
           program: sh
-          args: [-c, "echo ready > state.txt"]
+          args: [-c, 'echo "$1" > state.txt', write]
+          extra_args: 1
           kind: act
           targets: [state]
         show:
@@ -21,7 +21,8 @@ drivers:
           start: true
         client:
           program: sh
-          args: [-c, "echo connected; exec sleep 30"]
+          args: [-c, 'echo "$1"; exec sleep 30', client]
+          extra_args: 1
           kind: act
           targets: [client]
           start: true
@@ -32,3 +33,5 @@ relations:
   - act: { driver: http, target: "/api/rooms/{}/messages" }
     shows:
       - { driver: ws, target: "/rooms/{}" }
+identities:
+  anonymous: { type: none }

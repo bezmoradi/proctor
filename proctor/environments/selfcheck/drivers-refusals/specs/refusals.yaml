@@ -1,11 +1,10 @@
-version: 2
-suite: refusals
 scenarios:
   - id: H-001
     name: a POST acts, so it needs a later read
     steps:
       - id: create
         do: http.request
+        identity: anonymous
         with: { method: POST, path: /api/things, body: { name: "t-${run.id}" } }
         expect: { equal: { $.status: 201 }, present: [$.body.id] }
 
@@ -14,10 +13,12 @@ scenarios:
     steps:
       - id: create
         do: http.request
+        identity: anonymous
         with: { method: POST, path: /api/things, body: { name: "t-${run.id}" } }
         expect: { equal: { $.status: 201 }, present: [$.body.id] }
       - id: refused
         do: http.request
+        identity: anonymous
         with: { method: GET, path: /api/things }
         expect: { equal: { $.status: 401, $.body.error: unauthorized } }
 
@@ -26,11 +27,13 @@ scenarios:
     steps:
       - id: delete
         do: http.request
+        identity: anonymous
         with: { method: DELETE, path: /api/things/fixed }
         expect: { equal: { $.status: 204 }, absent: [$.body, $.body_text] }
       - id: gone
         do: http.request
-        with: { method: GET, path: /api/things/fixed }
+        identity: anonymous
+        with: { method: GET, path: /api/things/fixed, query: { run: "${run.id}" } }
         expect: { equal: { $.status: 404, $.body.error: not_found } }
 
   - id: H-004
@@ -38,11 +41,13 @@ scenarios:
     steps:
       - id: remove
         do: http.request
+        identity: anonymous
         with: { method: POST, path: /api/remove, body: { id: fixed } }
         expect: { equal: { $.status: 200 }, present: [$.body.removed] }
       - id: gone
         do: http.request
-        with: { method: GET, path: /api/remove }
+        identity: anonymous
+        with: { method: GET, path: /api/remove, query: { id: fixed } }
         expect: { equal: { $.status: 404, $.body.error: not_found } }
 
   - id: H-005
@@ -50,7 +55,8 @@ scenarios:
     steps:
       - id: search
         do: http.request
-        no_state_check: it only reads
+        identity: anonymous
+        waive: { EXE-07: it only reads }
         with: { method: POST, path: /api/search, body: { q: "${run.id}" } }
         expect: { equal: { $.status: 200 }, present: [$.body.items] }
 
@@ -59,9 +65,18 @@ scenarios:
     steps:
       - id: located
         do: http.request
+        identity: anonymous
         with: { method: GET, path: /api/things }
         expect: { equal: { $.status: 200 }, present: [$.headers.location], contains: { "$.header_lists.Content-Type[0]": json } }
         save: { loc: "$.headers.Location[0]" }
+
+  - id: H-007
+    name: a request that names no identity, though an http request can send a credential
+    steps:
+      - id: nameless
+        do: http.request
+        with: { method: GET, path: "/api/things/${run.id}" }
+        expect: { equal: { $.status: 404, $.body.error: not_found } }
 
   - id: C-001
     name: a cli step must expect an exit code, and an observe something more
@@ -84,7 +99,7 @@ scenarios:
         expect: { equal: { $.exit_code: 0 } }
       - id: count
         do: cli.run
-        with: { command: count }
+        with: { command: count, args: [fixed] }
         expect: { equal: { $.exit_code: 0, $.stdout_text: "0\n" } }
 
   - id: C-003
@@ -109,6 +124,7 @@ scenarios:
     steps:
       - id: open
         do: web.open
+        identity: anonymous
         as: page
         with: { path: /signup }
         expect: { equal: { $.status: 200, $.title: Sign up } }
@@ -128,14 +144,15 @@ scenarios:
     steps:
       - id: open
         do: web.open
+        identity: anonymous
         as: page
-        no_state_check: opening a page
+        waive: { EXE-07: opening a page }
         with: { path: /signup }
         expect: { equal: { $.status: 200, $.title: Sign up } }
       - id: name
         do: web.fill
         on: page
-        no_state_check: typing a name
+        waive: { EXE-07: typing a name }
         with: { selector: "#name", value: "Ada ${run.id}" }
         expect: { equal: { $.filled: true } }
 
@@ -144,6 +161,7 @@ scenarios:
     steps:
       - id: open
         do: http.open
+        identity: anonymous
         as: feed
         with: { path: /api/feed }
         expect: { equal: { $.status: 200, $.open: true } }
@@ -154,6 +172,7 @@ scenarios:
         expect: { none: { $.frames: { json.type: error } } }
       - id: connect
         do: ws.connect
+        identity: anonymous
         as: sock
         with: { path: /ws }
         expect: { equal: { $.connected: true } }
@@ -164,6 +183,7 @@ scenarios:
         expect: { none: { $.messages: { json.type: error } } }
       - id: page
         do: web.open
+        identity: anonymous
         as: page
         with: { path: /home }
         expect: { equal: { $.status: 200, $.title: Home } }
@@ -174,15 +194,15 @@ scenarios:
         eventually: { within: 2s }
         expect: { equal: { $.selectors.err.count: 0 } }
       - id: sent
-        do: mail.sent
-        with: { to: "a-${run.id}@example.com" }
+        do: mail.received
+        with: { where: { $.to: { contains: "a-${run.id}@example.com" } } }
         eventually: { within: 2s }
-        expect: { length: { $.emails: 0 } }
+        expect: { length: { $.entries: 0 } }
       - id: received
         do: pay.received
-        with: { route: charge }
+        with: { where: { $.route: charge } }
         eventually: { within: 2s }
-        expect: { none: { $.requests: { status: 500 } } }
+        expect: { none: { $.entries: { status: 500 } } }
       - id: spans
         do: otel.spans
         with: { trace_id: 0af7651916cd43dd8448eb211c80319c }
@@ -218,12 +238,12 @@ scenarios:
         with: { queue: jobs }
         expect: { equal: { $.visible: 0 } }
       - id: mail
-        do: mail.sent
-        with: { to: "a-${run.id}@example.com" }
+        do: mail.received
+        with: { where: { $.to: { contains: "a-${run.id}@example.com" } } }
         expect: { equal: { $.count: 0 } }
       - id: pay
         do: pay.received
-        with: { route: charge }
+        with: { where: { $.route: charge } }
         expect: { equal: { $.count: 0 } }
       - id: spans
         do: otel.spans
@@ -291,14 +311,14 @@ scenarios:
   - id: A-002
     name: each driver refuses arguments it can't run
     steps:
-      - id: stub-both
+      - id: fake-both
         do: pay.fail
         as: down
         with: { route: charge, status: 503, reset: true }
         expect: { equal: { $.active: true } }
-      - id: stub-read
+      - id: fake-read
         do: pay.received
-        with: { route: charge }
+        with: { where: { $.route: charge } }
         expect: { equal: { $.count: 0 } }
       - id: docker-no-name
         do: docker.container
@@ -318,6 +338,7 @@ scenarios:
         expect: { equal: { $.visible: 0 } }
       - id: ws-connect
         do: ws.connect
+        identity: anonymous
         as: sock
         with: { path: /ws }
         expect: { equal: { $.connected: true } }
@@ -332,6 +353,7 @@ scenarios:
         expect: { any: { $.messages: { json.a: 1 } } }
       - id: web-open
         do: web.open
+        identity: anonymous
         as: page
         with: { path: "/a b" }
         expect: { equal: { $.status: 200, $.title: A } }

@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	proofName    = "read_only (" + ruleReadOnly + ")"
+	proofName    = "read_only"
 	proveTimeout = 5 * time.Second
 	grant        = "+@read +acl|whoami +acl|getuser"
 )
@@ -29,7 +29,7 @@ var subscribeGrants = map[string]bool{"subscribe": true, "psubscribe": true, "@p
 
 func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 	proof := func(status, format string, args ...any) (protocol.ProveResult, error) {
-		return protocol.ProveResult{Proofs: []protocol.Proof{{Name: proofName, Status: status, Detail: fmt.Sprintf(format, args...)}}}, nil
+		return protocol.ProveResult{Proofs: []protocol.Proof{{Name: proofName, Status: status, Detail: fmt.Sprintf(format, args...) + " (" + ruleReadOnly + ")"}}}, nil
 	}
 	if d.client == nil {
 		return protocol.ProveResult{}, protocol.Errorf(protocol.CauseNotConfigured, "the redis driver has no connection")

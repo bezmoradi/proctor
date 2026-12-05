@@ -30,15 +30,13 @@ var signalNames = []string{"TERM", "INT", "HUP", "QUIT", "KILL", "USR1", "USR2"}
 type process struct {
 	id      string
 	c       *command
-	cmd     *exec.Cmd
-	keeper  *exec.Cmd
-	watch   *os.File
+	ops     processOps
+	pid     int
 	group   int
+	where   string
 	start   time.Time
 	stdout  *capture
 	stderr  *capture
-	outR    *os.File
-	errR    *os.File
 	waited  chan struct{}
 	stopped chan struct{}
 
@@ -55,9 +53,55 @@ type process struct {
 	grace    time.Duration
 
 	inMu     sync.Mutex
-	in       *os.File
+	in       io.WriteCloser
 	inBusy   bool
 	inClosed bool
+}
+
+type processOps interface {
+	signal(name string) error
+	kill()
+	closeOutput()
+	release()
+}
+
+type hostOps struct {
+	cmd    *exec.Cmd
+	keeper *exec.Cmd
+	watch  *os.File
+	group  int
+	outR   *os.File
+	errR   *os.File
+}
+
+func (h *hostOps) signal(name string) error {
+	return signalGroup(h.group, name)
+}
+
+func (h *hostOps) kill() {
+	_ = signalGroup(h.group, "KILL")
+	_ = h.cmd.Process.Kill()
+}
+
+func (h *hostOps) closeOutput() {
+	_ = h.outR.Close()
+	_ = h.errR.Close()
+}
+
+func (h *hostOps) release() {
+	_ = h.watch.Close()
+	_ = h.keeper.Process.Kill()
+	done := make(chan struct{})
+	go func() {
+		_ = h.keeper.Wait()
+		close(done)
+	}()
+	t := time.NewTimer(reapWait)
+	defer t.Stop()
+	select {
+	case <-done:
+	case <-t.C:
+	}
 }
 
 type processes struct {
@@ -119,13 +163,15 @@ func startProcess(r run, c *command) (*process, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the driver can't start the keeper that stops the process group if the driver ends: %v", err)
 	}
-	p := &process{c: c, keeper: keeper, watch: watch, group: group, waited: make(chan struct{}), stopped: make(chan struct{}), stdout: newCapture(), stderr: newCapture()}
+	ops := &hostOps{keeper: keeper, watch: watch, group: group}
+	p := newProcess(c, ops)
+	p.group = group
 	var opened []*os.File
 	fail := func(err error) (*process, error) {
 		for _, f := range opened {
 			_ = f.Close()
 		}
-		p.reapKeeper()
+		p.release()
 		return nil, err
 	}
 	pipe := func() (*os.File, *os.File, error) {
@@ -161,31 +207,49 @@ func startProcess(r run, c *command) (*process, error) {
 	_ = outW.Close()
 	_ = errW.Close()
 	_ = inR.Close()
-	p.cmd, p.outR, p.errR, p.in = cmd, outR, errR, inW
+	ops.cmd, ops.outR, ops.errR = cmd, outR, errR
+	p.pid, p.in = cmd.Process.Pid, inW
 	go p.stdout.drain(outR)
 	go p.stderr.drain(errR)
 	go func() {
 		_ = cmd.Wait()
-		p.mu.Lock()
-		p.end = time.Now()
-		p.exitCode = cmd.ProcessState.ExitCode()
-		p.signal = exitSignal(cmd.ProcessState)
-		p.mu.Unlock()
-		close(p.waited)
+		p.exit(cmd.ProcessState.ExitCode(), exitSignal(cmd.ProcessState))
 	}()
-	if r.stdin != "" {
-		p.inBusy = true
-		go func() {
-			_, _ = io.WriteString(inW, r.stdin)
-			p.inMu.Lock()
-			p.inBusy = false
-			p.inMu.Unlock()
-		}()
-	}
+	p.feed(r)
 	if r.limit > 0 {
 		go p.deadline(r.limit, r.grace)
 	}
 	return p, nil
+}
+
+func newProcess(c *command, ops processOps) *process {
+	return &process{c: c, ops: ops, waited: make(chan struct{}), stopped: make(chan struct{}), stdout: newCapture(), stderr: newCapture()}
+}
+
+func (p *process) exit(code int, sig string) {
+	p.mu.Lock()
+	p.end = time.Now()
+	p.exitCode = code
+	p.signal = sig
+	p.mu.Unlock()
+	close(p.waited)
+}
+
+func (p *process) feed(r run) {
+	if r.stdin == "" && !r.closeStdin {
+		return
+	}
+	p.inBusy = true
+	p.inClosed = r.closeStdin
+	go func() {
+		_, _ = io.WriteString(p.in, r.stdin)
+		if r.closeStdin {
+			_ = p.in.Close()
+		}
+		p.inMu.Lock()
+		p.inBusy = false
+		p.inMu.Unlock()
+	}()
 }
 
 func (p *process) deadline(limit, grace time.Duration) {
@@ -220,8 +284,15 @@ func (p *process) deadline(limit, grace time.Duration) {
 	p.mu.Lock()
 	p.killed = true
 	p.mu.Unlock()
-	_ = p.send("KILL")
-	_ = p.cmd.Process.Kill()
+	p.kill()
+}
+
+func (p *process) kill() {
+	p.sigMu.Lock()
+	defer p.sigMu.Unlock()
+	if !p.gone {
+		p.ops.kill()
+	}
 }
 
 func (p *process) send(name string) error {
@@ -230,7 +301,7 @@ func (p *process) send(name string) error {
 	if p.gone {
 		return nil
 	}
-	return signalGroup(p.group, name)
+	return p.ops.signal(name)
 }
 
 func (p *process) exited() bool {
@@ -257,21 +328,20 @@ func (p *process) stop(grace time.Duration) error {
 		}
 		t.Stop()
 	}
-	_ = p.send("KILL")
-	_ = p.cmd.Process.Kill()
+	p.kill()
 	t := time.NewTimer(reapWait)
 	defer t.Stop()
 	var problems []string
 	select {
 	case <-p.waited:
 	case <-t.C:
-		problems = append(problems, fmt.Sprintf("the program (pid %d) didn't end within %s of SIGKILL", p.cmd.Process.Pid, reapWait))
+		problems = append(problems, fmt.Sprintf("the program (pid %d%s) didn't end within %s of SIGKILL", p.pid, p.where, reapWait))
 	}
 	p.inMu.Lock()
 	p.inClosed = true
 	_ = p.in.Close()
 	p.inMu.Unlock()
-	p.reapKeeper()
+	p.release()
 	drained := time.NewTimer(drainGrace)
 	defer drained.Stop()
 	held := false
@@ -280,15 +350,13 @@ func (p *process) stop(grace time.Duration) error {
 		case <-c.done:
 		case <-drained.C:
 			held = true
-			_ = p.outR.Close()
-			_ = p.errR.Close()
+			p.ops.closeOutput()
 			<-c.done
 		}
 	}
-	_ = p.outR.Close()
-	_ = p.errR.Close()
+	p.ops.closeOutput()
 	if held {
-		problems = append(problems, "after its process group was killed, something still held its stdout or stderr open: a process that left the group, as setsid does, may still run, and the driver can't stop it; keep the started program and what it starts in its process group")
+		problems = append(problems, fmt.Sprintf("after its process group was killed, something%s still held its stdout or stderr open: a process that left the group, as setsid does, may still run, and the driver can't stop it; keep the started program and what it starts in its process group", p.where))
 	}
 	if len(problems) > 0 {
 		return protocol.Errorf(protocol.CauseDriverFailed, "command %s: %s (%s)", p.c.Name, strings.Join(problems, "; "), processRule)
@@ -296,23 +364,11 @@ func (p *process) stop(grace time.Duration) error {
 	return nil
 }
 
-func (p *process) reapKeeper() {
+func (p *process) release() {
 	p.sigMu.Lock()
 	p.gone = true
 	p.sigMu.Unlock()
-	_ = p.watch.Close()
-	_ = p.keeper.Process.Kill()
-	done := make(chan struct{})
-	go func() {
-		_ = p.keeper.Wait()
-		close(done)
-	}()
-	t := time.NewTimer(reapWait)
-	defer t.Stop()
-	select {
-	case <-done:
-	case <-t.C:
-	}
+	p.ops.release()
 }
 
 func (p *process) fact() (map[string]any, string) {
@@ -346,7 +402,7 @@ func (p *process) fact() (map[string]any, string) {
 			state += fmt.Sprintf(", stopped at its timeout of %s", p.c.limit)
 		}
 	}
-	return fact, fmt.Sprintf("command %s (pid %d) %s; stdout %d bytes, stderr %d bytes", p.c.Name, p.cmd.Process.Pid, state, stdoutTotal, stderrTotal)
+	return fact, fmt.Sprintf("command %s (pid %d%s) %s; stdout %d bytes, stderr %d bytes", p.c.Name, p.pid, p.where, state, stdoutTotal, stderrTotal)
 }
 
 func (p *process) write(ctx context.Context, text string, closeAfter bool) (int, error) {
@@ -354,7 +410,7 @@ func (p *process) write(ctx context.Context, text string, closeAfter bool) (int,
 	switch {
 	case p.inClosed:
 		p.inMu.Unlock()
-		return 0, protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: its stdin is already closed, by an earlier cli.stdin with close: true; write all its text before the step that closes it (%s)", p.c.Name, processRule)
+		return 0, protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: its stdin is already closed, by an earlier cli.stdin with close: true or by cli.start with close_stdin: true; write all its text before the step that closes it (%s)", p.c.Name, processRule)
 	case p.inBusy:
 		p.inMu.Unlock()
 		return 0, protocol.Errorf(protocol.CauseInvalidRequest, "command %s hasn't read all of the stdin an earlier step wrote yet; wait for its output before writing more (%s)", p.c.Name, processRule)

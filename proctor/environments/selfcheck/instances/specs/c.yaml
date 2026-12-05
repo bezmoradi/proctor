@@ -1,5 +1,3 @@
-version: 2
-suite: c
 scenarios:
   - id: C-001
     name: reads the state its own instance's up script wrote
@@ -10,9 +8,9 @@ scenarios:
         expect: { equal: { $.exit_code: 0, $.stdout_text: "${instance.name}\n" } }
       - id: stamp
         do: cli.run
-        with: { command: stamp }
+        with: { command: stamp, args: ["stamped-${run.id}"] }
         expect: { equal: { $.exit_code: 0 } }
       - id: stamped
         do: cli_b.run
         with: { command: stamped }
-        expect: { equal: { $.exit_code: 0, $.stdout_text: stamped } }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "stamped-${run.id}" } }

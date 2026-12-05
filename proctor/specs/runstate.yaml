@@ -1,5 +1,4 @@
 version: 2
-suite: runstate
 scenarios:
   - id: RST-001
     name: a run hides a loaded credential, a binding _env value, a declared secret and a save.secret value everywhere in its JSON report, a failed assertion names what it hides, a value captured as secret by a failing step is hidden but not saved, a text at a path named password is hidden in the excerpt too and its assertion says why, as is a text under a key named after a credential header such as Authorization, and telemetry holding one fails its step
@@ -138,7 +137,7 @@ scenarios:
           matches: { $.stderr_text: "(?s).*\\[6/8\\] PASS     L-006 .*\\[8/8\\] PASS     T-002 .*\\[6/8\\] FAIL     L-006      \\(log_changed\\)\n\\[8/8\\] FAIL     T-002      \\(transcript_changed\\)\n" }
 
   - id: RST-006
-    name: invariants mark the start dirty, blame a leak, sample a failing invariant once, make a scenario after which one can't be checked an error, and keep the run dirty when one fails as another errors; a scenario that ran has a duration and one that didn't has 0
+    name: invariants mark the start dirty, blame a leak, sample a failing invariant once, make a scenario after which one can't be checked an error, and keep the run dirty when one fails as another errors; a scenario that ran has a duration
     steps:
       - id: run
         do: cli.run
@@ -180,9 +179,6 @@ scenarios:
             $.stdout_json.scenarios[9].invariant_errors[0].notice: sampled once, without its eventually window, because it didn't hold at the last check; once it holds it waits its whole window again
             $.stdout_json.scenarios[10].result: PASS
             $.stdout_json.scenarios[10].dirty_since: I-009
-            $.stdout_json.scenarios[11].result: NOT_RUN
-            $.stdout_json.scenarios[11].reason: disposable_environment_required
-            $.stdout_json.scenarios[11].duration_ms: 0
           matches:
             $.stdout_json.scenarios[0].duration_ms: "([1-9][0-9]*|0\\.[0-9]*[1-9][0-9]*)(\\.[0-9]+)?"
             $.stdout_json.scenarios[1].duration_ms: "([4-9][0-9]{2}|[1-9][0-9]{3,})(\\.[0-9]+)?"
@@ -195,7 +191,7 @@ scenarios:
             - $.stdout_json.scenarios[6].dirty_since
             - $.stdout_json.scenarios[6].left_state_behind
             - $.stdout_json.scenarios[8].dirty_since
-          length: { $.stdout_json.scenarios: 12 }
+          length: { $.stdout_json.scenarios: 11 }
 
   - id: RST-007
     name: a down script that fails on one instance makes a run whose scenarios all passed an error, naming the problem
@@ -397,7 +393,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/runstate-closes/proctor.yaml, --binding, proctor/environments/selfcheck/runstate-closes/environments/local.yaml, --json]
+          args: [-c, proctor/environments/selfcheck/runstate-closes/proctor.yaml, --json]
         timeout: 60s
         expect:
           equal:
@@ -431,7 +427,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/runstate-closes/proctor.yaml, --binding, proctor/environments/selfcheck/runstate-closes/environments/local.yaml]
+          args: [-c, proctor/environments/selfcheck/runstate-closes/proctor.yaml]
         timeout: 60s
         expect:
           equal: { $.exit_code: 2 }
@@ -445,7 +441,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/runstate-restarts/proctor.yaml, --binding, proctor/environments/selfcheck/runstate-restarts/environments/local.yaml, --call-timeout, 1s, --json]
+          args: [-c, proctor/environments/selfcheck/runstate-restarts/proctor.yaml, --call-timeout, 1s, --json]
         timeout: 60s
         expect:
           equal:
@@ -470,7 +466,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/runstate-restarts/proctor.yaml, --binding, proctor/environments/selfcheck/runstate-restarts/environments/local.yaml, --call-timeout, 1s]
+          args: [-c, proctor/environments/selfcheck/runstate-restarts/proctor.yaml, --call-timeout, 1s]
         timeout: 60s
         expect:
           equal: { $.exit_code: 2 }

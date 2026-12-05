@@ -49,12 +49,20 @@ func addCommon(cmd *cobra.Command, c *common) {
 	f.BoolVar(&c.json, "json", false, "write machine-readable JSON")
 }
 
+func parentHelp(stderr io.Writer) func(*cobra.Command, []string) error {
+	return func(cmd *cobra.Command, args []string) error {
+		cmd.SetOut(stderr)
+		_ = cmd.Help()
+		return exitCode(exitInvalid)
+	}
+}
+
 func Execute(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == runner.WatchArg {
 		return runner.Watch(args[1:])
 	}
 	runner.CoreVersion = Version
-	integrity.Running = integrity.Build{Version: Version, Features: features}
+	integrity.Running = integrity.Build{Version: Version, Features: features, Repo: UpdateRepo}
 	u := &updateCheck{}
 	root := newRootCmd(stdout, stderr, u)
 	root.SetArgs(args)
@@ -83,14 +91,10 @@ Exit codes: 0 passed, 1 failed, 2 error, 3 invalid, 4 integrity violation.`,
 		Version:       Version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cmd.SetOut(stderr)
-			_ = cmd.Help()
-			return exitCode(exitInvalid)
-		},
+		RunE:          parentHelp(stderr),
 		PersistentPreRun: func(cmd *cobra.Command, args []string) {
 			if wantsUpdateCheck(cmd) {
-				u.start()
+				u.start(cmd)
 			}
 		},
 	}
@@ -101,7 +105,6 @@ Exit codes: 0 passed, 1 failed, 2 error, 3 invalid, 4 integrity violation.`,
 	root.AddCommand(
 		newInitCmd(stdout, stderr),
 		newValidateCmd(stdout, stderr),
-		newIntegrityCmd(stdout, stderr),
 		newDiffCmd(stdout, stderr),
 		newRunCmd(stdout, stderr),
 		newApproveCmd(os.Stdin, stdout, stderr),
@@ -109,8 +112,8 @@ Exit codes: 0 passed, 1 failed, 2 error, 3 invalid, 4 integrity violation.`,
 		newMutateCmd(stdout, stderr),
 		newMutantsCmd(stdout, stderr),
 		newDriversCmd(stdout, stderr),
-		newKitCmd(stdout, stderr),
 		newEnvCmd(stdout, stderr),
+		newSimsCmd(stdout, stderr),
 		newReportCmd(stdout, stderr),
 		newCICmd(stdout, stderr),
 		newVersionCmd(stdout),

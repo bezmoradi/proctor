@@ -270,6 +270,9 @@ func requireCLIWrapper(cfg *model.Config, b *model.Binding, invalid func(format 
 		if list, ok := b.Drivers[name]["wrapper"].([]any); ok && len(list) > 0 {
 			continue
 		}
-		invalid("MODE-06: the binding gives the cli driver %s no wrapper, so its commands would run on the job's host, where a command can read the job's tokens and rewrite the report; in authoritative mode give drivers.%s.wrapper, a program outside the checkout that runs each command isolated from the host, such as in a container without network", name, name)
+		if _, ok := b.Drivers[name]["container"].(map[string]any); ok {
+			continue
+		}
+		invalid("MODE-06: the binding gives the cli driver %s neither a wrapper nor a container, so its commands would run on the job's host, where a command can read the job's tokens and rewrite the report; in authoritative mode give drivers.%s.container, the environment's running container to run each command in, or drivers.%s.wrapper, a program outside the checkout that runs each command isolated from the host, such as proctor-sandbox", name, name, name)
 	}
 }

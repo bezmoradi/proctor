@@ -1,4 +1,3 @@
-version: 2
 project: tables-steps
 manifest: manifest.yaml
 dimensions: dimensions.yaml
@@ -43,3 +42,6 @@ drivers:
           extra_args: 1
           destructive: true
           env: [WORK]
+environment:
+  up: env/up.sh
+  down: env/down.sh

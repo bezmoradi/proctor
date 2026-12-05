@@ -101,7 +101,6 @@ type Plan struct {
 	Files       []string
 	Prepare     string
 	Up, Down    string
-	FromCopy    bool
 	PrepareLock string
 	LogDir      string
 	Marker      string
@@ -111,7 +110,6 @@ type Plan struct {
 	KeepGoing   bool
 	Env         []string
 	SharedDir   string
-	KitDir      string
 	InstanceDir string
 	Progress    func(Event)
 	Describe    func(runner.Assertion) string
@@ -201,7 +199,7 @@ func (p Plan) prepare(ctx context.Context) *Script {
 		return &Script{Path: p.Prepare, ExitCode: -1, Error: "couldn't take its lock: " + err.Error(), Log: logPath}
 	}
 	defer release()
-	s := p.script(ctx, nil, p.Prepare, p.RepoDir, nil, lifecycle.ScriptEnv("PROCTOR_INSTANCES=1", lifecycle.SharedDirVar+"="+p.SharedDir, lifecycle.KitDirVar+"="+p.KitDir, lifecycle.CheckoutVar+"="+p.RepoDir), p.UpTimeout, logPath)
+	s := p.script(ctx, nil, p.Prepare, p.RepoDir, nil, lifecycle.ScriptEnv("PROCTOR_INSTANCES=1", lifecycle.SharedDirVar+"="+p.SharedDir, lifecycle.CheckoutVar+"="+p.RepoDir), p.UpTimeout, logPath)
 	return &s
 }
 
@@ -288,10 +286,7 @@ func (p Plan) one(ctx context.Context, src string, m *model.Mutant, out *Outcome
 		return res
 	}
 	env := scriptEnv(label, dir, envFile, p.Env)
-	up, down, workDir, args := p.Up, p.Down, p.RepoDir, []string{dir}
-	if p.FromCopy {
-		up, down, workDir, args = filepath.Join(dir, filepath.FromSlash(p.Up)), filepath.Join(dir, filepath.FromSlash(p.Down)), dir, nil
-	}
+	up, down, workDir := filepath.Join(dir, filepath.FromSlash(p.Up)), filepath.Join(dir, filepath.FromSlash(p.Down)), dir
 	if p.Marker != "" {
 		if err := os.WriteFile(p.Marker, nil, 0o600); err != nil {
 			_, _ = group.Stop()
@@ -300,7 +295,7 @@ func (p Plan) one(ctx context.Context, src string, m *model.Mutant, out *Outcome
 			return res
 		}
 	}
-	res.Up = ptr(p.script(ctx, group, up, workDir, args, env, p.UpTimeout, filepath.Join(p.LogDir, label+".up.log")))
+	res.Up = ptr(p.script(ctx, group, up, workDir, nil, env, p.UpTimeout, filepath.Join(p.LogDir, label+".up.log")))
 	if res.Up.OK() {
 		vars, err := lifecycle.ReadEnvFile(envFile)
 		if err != nil {
@@ -315,7 +310,7 @@ func (p Plan) one(ctx context.Context, src string, m *model.Mutant, out *Outcome
 			res.infraStop = "the up script " + res.Up.Problem() + " for " + label
 		}
 	}
-	res.Down = ptr(p.script(context.WithoutCancel(ctx), group, down, workDir, args, env, p.DownTimeout, filepath.Join(p.LogDir, label+".down.log")))
+	res.Down = ptr(p.script(context.WithoutCancel(ctx), group, down, workDir, nil, env, p.DownTimeout, filepath.Join(p.LogDir, label+".down.log")))
 	left, gerr := group.Stop()
 	res.LeftRunning = left
 	if gerr != nil {

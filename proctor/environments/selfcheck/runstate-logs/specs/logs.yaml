@@ -1,5 +1,3 @@
-version: 2
-suite: logs
 scenarios:
   - id: L-001
     name: an ERROR line it doesn't expect fails it
@@ -48,6 +46,10 @@ scenarios:
         do: cli.run
         with: { command: log, args: ['{"level":"INFO","msg":"fine"}'] }
         expect: { equal: { $.exit_code: 0 } }
+      - id: parsed-last
+        do: cli.run
+        with: { command: last }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "{\"level\":\"INFO\",\"msg\":\"fine\"}\n" } }
       - id: unparsed
         do: cli.run
         with: { command: log, args: ["not a JSON line"] }

@@ -23,3 +23,5 @@ func joinGroup(cmd *exec.Cmd, group int) {}
 func signalGroup(group int, name string) error { return errNoGroups }
 
 func exitSignal(ps *os.ProcessState) string { return "" }
+
+func ignoreStops() {}

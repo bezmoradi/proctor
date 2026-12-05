@@ -4,18 +4,19 @@ A users API, with its tests and comments removed, and a `proctor/` folder that c
 
 | Path | Contents |
 |---|---|
-| `compose.yaml` | The app, PostgreSQL, a single-node Kafka and `proctor-sim-otel`, on `127.0.0.1` ports 18480, 15480, 19480 and 14318 |
+| `compose.yaml` | The app, PostgreSQL, a single-node Kafka and `proctor-sim otel`, on `127.0.0.1` ports 18480, 15480, 19480 and 14318 |
 | `db/proctor-reader.sql` | The read-only role the `postgres` driver checks with |
 | `proctor/proctor.yaml` | The official drivers (`http`, `postgres`, `otel` and `kafka`), identities, relations, the app-log check, transcript scrubbing and mutation |
 | `proctor/specs/` | Create, read, update, delete and list, the 400, 404, 422 and 401 answers, each write checked in the database and on Kafka, and one request's spans |
 | `proctor/approved/` | The approved transcript of USR-005 |
-| `proctor/mutants.yaml`, `proctor/env/` | Three mutants and the scripts that build and start each one |
+| `proctor/env/` | The environment scripts: `up.sh` builds and starts the stack as Compose project `proctor-sample`, logs in and writes the binding, and `down.sh` stops it and deletes its volumes |
+| `proctor/mutants.yaml` | Three mutants, which `proctor mutate` builds and starts with the same scripts |
 
 The login (`admin`, `sample-demo-password`), the JWT signing value and the trust authentication in `compose.yaml` are local demo values; never reuse them.
 
 ## Walkthrough
 
-You need Git, Go 1.27.4 or later, Docker with Compose v2 and curl. Run every command from the root of Proctor's checkout.
+You need Git, Go 1.27.4 or later, Docker with Compose v2 and curl. Nothing else may use the stack's ports while it runs. Run every command from the root of Proctor's checkout.
 
 1. Build Proctor and its drivers:
 
@@ -24,55 +25,35 @@ You need Git, Go 1.27.4 or later, Docker with Compose v2 and curl. Run every com
    export PATH="/tmp/proctor-bin:$PATH" PROCTOR_NO_UPDATE_CHECK=1
    ```
 
-2. Start the stack, then take a token from the demo login and name the read-only database role:
-
-   ```sh
-   docker compose -f examples/sample/compose.yaml up -d --build --wait
-   export SAMPLE_TOKEN=$(curl -fsS --retry 10 --retry-all-errors --retry-delay 1 -X POST http://127.0.0.1:18480/login \
-     -H 'Content-Type: application/json' -d '{"username":"admin","password":"sample-demo-password"}' |
-     sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
-   export SAMPLE_DB_DSN='postgres://proctor_reader@127.0.0.1:15480/sample?sslmode=disable'
-   ```
-
-   The token is valid for an hour; take a new one the same way.
-
-3. Validate the specifications and run them:
+2. Validate the specifications and run them:
 
    ```sh
    proctor validate -c examples/sample/proctor/proctor.yaml
-   proctor run -c examples/sample/proctor/proctor.yaml --binding examples/sample/proctor/environments/local.yaml
+   proctor run -c examples/sample/proctor/proctor.yaml
    ```
 
-   `validate` ends with `RESULT: PASSED (exit 0, local, non-authoritative)`. `run` lists the four official drivers with their checksums, proves that the database role can only read `users` (DB-04), passes all six scenarios and ends with `RESULT: PASSED (exit 0, local, non-authoritative)`.
+   `validate` ends with `RESULT: PASSED (exit 0, local, non-authoritative)`. `run` runs `proctor/env/up.sh`, which builds and starts the stack, takes a token from the demo login and writes it, with the read-only database role's DSN, to the file Proctor names in `PROCTOR_ENV_FILE`, and writes the binding. The run lists the four official drivers with their checksums, proves that the database role can only read `users` (DB-04), passes all six scenarios, runs `proctor/env/down.sh`, which stops the stack, and ends with `RESULT: PASSED (exit 0, local, non-authoritative)`. To keep the stack up between runs while you look around, use `proctor env up -c examples/sample/proctor/proctor.yaml`, `proctor run -c examples/sample/proctor/proctor.yaml --reuse-instance 1` and `proctor env down -c examples/sample/proctor/proctor.yaml` ([Keep an environment up](../../docs/guides/environments.md#keep-an-environment-up)).
 
-4. Break agreed behavior. In `examples/sample/internal/adapters/repositories/postgres/repository.go`, change `"UPDATE %v SET name = $1 WHERE id = $2"` to `"UPDATE %v SET nickname = $1 WHERE id = $2"`, rebuild the app and run again:
+3. Break agreed behavior. In `examples/sample/internal/adapters/repositories/postgres/repository.go`, change `"UPDATE %v SET name = $1 WHERE id = $2"` to `"UPDATE %v SET nickname = $1 WHERE id = $2"` and run again; `up.sh` rebuilds the app:
 
    ```sh
-   docker compose -f examples/sample/compose.yaml up -d --build --wait app
-   proctor run -c examples/sample/proctor/proctor.yaml --binding examples/sample/proctor/environments/local.yaml
+   proctor run -c examples/sample/proctor/proctor.yaml
    ```
 
-   USR-002, "A user's name can be changed", fails and the run exits 1 with `RESULT: FAILED (exit 1, local, non-authoritative)`. The rename answers 500 instead of 200, the read and the database still hold the old name, no `user.updated` event reaches Kafka, and the app-log check reports the unexpected ERROR line `update user failed` with PostgreSQL's error. Undo the change and rebuild:
+   USR-002, "A user's name can be changed", fails and the run exits 1 with `RESULT: FAILED (exit 1, local, non-authoritative)`. The rename answers 500 instead of 200, the read and the database still hold the old name, no `user.updated` event reaches Kafka, and the app-log check reports the unexpected ERROR line `update user failed` with PostgreSQL's error. Undo the change:
 
    ```sh
    git checkout examples/sample/internal/adapters/repositories/postgres/repository.go
-   docker compose -f examples/sample/compose.yaml up -d --build --wait app
    ```
 
-5. Run the mutants:
+4. Run the mutants:
 
    ```sh
    proctor mutate -c examples/sample/proctor/proctor.yaml
    ```
 
-   For the unchanged copy and each mutant in `proctor/mutants.yaml`, `proctor/env/mutant-up.sh` restarts the stack from a copy of the checkout and `mutant-down.sh` stops it. The baseline passes, the three mutants are `killed`, and the command ends with `RESULT: PASSED (exit 0, local, non-authoritative)` after a few minutes. It leaves the stack stopped.
-
-6. Tear down:
-
-   ```sh
-   docker compose -f examples/sample/compose.yaml down -v --rmi local
-   ```
+   For the unchanged copy and each mutant in `proctor/mutants.yaml`, `up.sh` builds and starts the stack from a copy of the checkout and `down.sh` stops it. The baseline passes, the three mutants are `killed`, and the command ends with `RESULT: PASSED (exit 0, local, non-authoritative)` after a few minutes. It leaves the stack stopped.
 
 ## Your own driver
 
-The sample uses only official drivers: `kafka` subscribes to `sample-users` before each write and reads the events that arrive, as [Kafka checks](../../docs/reference/drivers/brokers.md#kafka-checks) describes. To check something no official driver reaches, write a [repository driver](../../docs/guides/repository-drivers.md#writing-a-driver) in any language: [`examples/driver-python/`](../driver-python/proctor/proctor.yaml) is one in a single Python file, which runs against this sample's app.
+The sample uses only official drivers: `kafka` subscribes to `sample-users` before each write and reads the events that arrive, as [Kafka checks](../../docs/reference/drivers/brokers.md#kafka-checks) describes. To check something no official driver reaches, write a [repository driver](../../docs/guides/repository-drivers.md#writing-a-driver) in any language: [`examples/driver-python/`](../driver-python/proctor/proctor.yaml) is one in a single Python file, which runs against this sample's app: `proctor run -c examples/driver-python/proctor/proctor.yaml`, whose `up` starts the sample's `app` service and whose `down` stops the stack.

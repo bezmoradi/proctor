@@ -1,3 +1,2 @@
-version: 2
 specifications:
   - { id: tables, path: specs/tables.yaml }

@@ -1,4 +1,3 @@
-version: 2
 project: diffmut-mutate
 manifest: manifest.yaml
 drivers:
@@ -22,8 +21,9 @@ drivers:
           kind: observe
           targets: [word]
           env: [WORD]
-mutation:
-  mutants: mutants.yaml
+environment:
   up: env/up.sh
   down: env/down.sh
   binding: /tmp/diffmut-mutate-${instance.name}/binding.yaml
+mutation:
+  mutants: mutants.yaml

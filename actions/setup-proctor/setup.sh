@@ -37,22 +37,15 @@ done
 version=${SETUP_PROCTOR_VERSION-}
 pin=${SETUP_PROCTOR_SHA256-}
 dir=${SETUP_PROCTOR_INSTALL_DIR-}
-resolve=${SETUP_PROCTOR_RESOLVE_ONLY-}
 
-case $resolve in
-true | false) ;;
-*) fail "resolve-only is '$(shown "$resolve")', not true or false." ;;
-esac
 if [ "$version" != latest ] && ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
 	fail "version is '$(shown "$version")', not latest or a release version MAJOR.MINOR.PATCH without a v, such as 0.7.0."
 fi
 if [ -n "$pin" ]; then
 	[[ $pin =~ ^[0-9a-f]{64}$ ]] || fail "sha256 isn't 64 lower-case hexadecimal digits."
-	[ "$resolve" = false ] || fail "resolve-only downloads nothing, so it takes no sha256."
 	[ "$version" != latest ] || fail "sha256 pins one release's archive, so give that release's version too, not latest."
 fi
 if [ -n "$dir" ]; then
-	[ "$resolve" = false ] || fail "resolve-only installs nothing, so it takes no install-dir."
 	! [[ $dir =~ [[:cntrl:]] ]] || fail "install-dir holds a control character."
 fi
 
@@ -68,11 +61,6 @@ fi
 	echo "version=$version"
 	echo "tag=$tag"
 } >>"$GITHUB_OUTPUT"
-
-if [ "$resolve" = true ]; then
-	echo "Proctor $tag; pass version $version to setup-proctor in the later jobs so the whole run uses it."
-	exit 0
-fi
 
 for var in GITHUB_PATH RUNNER_OS RUNNER_ARCH; do
 	[ -n "${!var-}" ] || fail "$var isn't set; setup-proctor runs as a step of a GitHub Actions job."

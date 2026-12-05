@@ -1,5 +1,3 @@
-version: 2
-suite: restarts
 scenarios:
   - id: R-001
     name: a process that ignores SIGTERM holds its close past the call timeout, so the driver is stopped while closing the handle
