@@ -70,8 +70,8 @@ In GitHub Actions, the `setup-proctor` action installs a release for the runner'
 - id: proctor
   uses: bezmoradi/proctor/actions/setup-proctor@<commit>
   with:
-    version: 0.8.0
-    sha256: <the SHA-256 the release's SHA256SUMS lists for proctor-0.8.0-linux-amd64.tar.gz>
+    version: 0.8.1
+    sha256: <the SHA-256 the release's SHA256SUMS lists for proctor-0.8.1-linux-amd64.tar.gz>
 - run: proctor validate
 ```
 
