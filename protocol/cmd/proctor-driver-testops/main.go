@@ -115,11 +115,11 @@ func find(op string) (protocol.Operation, bool) {
 func (f *testops) Validate(ctx context.Context, p protocol.ValidateParams) (protocol.ValidateResult, error) {
 	o, ok := find(p.Op)
 	if !ok {
-		return protocol.ValidateResult{Kind: protocol.KindObserve, Problems: []protocol.Problem{{Rule: "FAKE-01", Message: fmt.Sprintf("unknown operation %q", p.Op), Path: "$.do"}}}, nil
+		return protocol.ValidateResult{Kind: protocol.KindObserve, Problems: []protocol.Problem{{Rule: "TESTOPS-01", Message: fmt.Sprintf("unknown operation %q", p.Op), Path: "$.do"}}}, nil
 	}
 	r := protocol.ValidateResult{Kind: o.Kind, Refs: refs.NamesIn(p.Args)}
 	for _, msg := range schema.Check(o.ArgsSchema, p.Args, schema.AllowRefs) {
-		r.Problems = append(r.Problems, protocol.Problem{Rule: "FAKE-02", Message: msg})
+		r.Problems = append(r.Problems, protocol.Problem{Rule: "TESTOPS-02", Message: msg})
 	}
 	return r, nil
 }

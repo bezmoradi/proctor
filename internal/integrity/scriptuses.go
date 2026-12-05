@@ -23,7 +23,7 @@ var (
 		{regexp.MustCompile(`\bPROCTOR_CHECKOUT\b`), "environment.checkout"},
 		{regexp.MustCompile(`\bproctor-spy\b`), "spy"},
 		{regexp.MustCompile(`\bPROCTOR_SPY_FILE\b`), "spy.jsonl"},
-		{regexp.MustCompile(`\bproctor-sim\b`), "sim.modes"},
+		{regexp.MustCompile(`\bproctor-sim["']?[\s,]+["']?(?:http|ws|grpc|oidc|mail|ses|otel)\b`), "sim.modes"},
 	}
 	scriptName = regexp.MustCompile(`[A-Za-z0-9._/-]+\.(?:sh|bash)\b`)
 )
