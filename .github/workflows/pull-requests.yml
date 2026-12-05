@@ -2,7 +2,7 @@ name: Pull requests
 
 on:
   pull_request:
-    types: [opened, edited, reopened, synchronize, ready_for_review]
+    types: [opened, edited, reopened, synchronize, ready_for_review, labeled, unlabeled]
 
 permissions: {}
 
@@ -36,3 +36,30 @@ jobs:
           fi
           echo "Linked issues:"
           echo "$issues"
+
+  breaking-label:
+    name: Breaking label
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    steps:
+      - name: Require exactly one of the labels breaking and not-breaking
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          labels=$(gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels" --jq '.[].name | select(. == "breaking" or . == "not-breaking")')
+          if [ -z "$labels" ] && [ "$AUTHOR" = 'dependabot[bot]' ]; then
+            echo "Dependabot's pull requests count as not-breaking unless labelled breaking."
+            exit 0
+          fi
+          case "$labels" in
+            breaking | not-breaking)
+              echo "Labelled $labels."
+              exit 0
+              ;;
+          esac
+          echo "::error title=Breaking or not::Label this pull request with exactly one of breaking, if a suite, binding, workflow or driver that worked needs an edit after it, and not-breaking. Labelling it runs this check again; a patch release refuses a pull request labelled breaking or neither."
+          exit 1

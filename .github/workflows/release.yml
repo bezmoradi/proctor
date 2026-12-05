@@ -11,7 +11,25 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  patch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: A patch release holds only pull requests labelled not-breaking
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: scripts/check-patch-release.sh "$GITHUB_REPOSITORY" "$TAG"
+
   build:
+    needs: patch
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -149,11 +167,16 @@ jobs:
           case "$VERSION" in *-*) set -- --prerelease ;; esac
           fence='```'
           series=${VERSION%%-*}
+          patch=${series##*.}
           series=${series%.*}
+          breaking='None.'
+          if [ "$patch" = 0 ]; then
+            breaking='TODO: list each change since the previous release that a suite must be edited for, with the edit.'
+          fi
           cat > "$RUNNER_TEMP/notes.md" <<EOF
           ## Breaking changes
 
-          TODO: list each change since the previous release that a suite must be edited for, with the edit, or write "None." for a patch release.
+          $breaking
 
           This release reads specifications whose \`requires.proctor\` is \`"$series"\`. To move a suite written for an earlier series, make the edits above, and those in the notes of each release in between, then set \`requires.proctor\` to \`"$series"\`.
 
