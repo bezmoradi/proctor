@@ -178,6 +178,7 @@ var features = []string{
 	"exe09.waivers_guard_nothing",
 	"exe11.fact_paths",
 	"fake",
+	"fake.address_case",
 	"fake.file",
 	"fake.received",
 	"fake.respond_keep",

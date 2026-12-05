@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/big"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -22,6 +23,7 @@ type Match struct {
 	Op    string
 	Value any
 	re    *regexp.Regexp
+	fold  bool
 }
 
 func NewMatch(p Path, op string, value any) (Match, error) {
@@ -62,15 +64,29 @@ func (m Match) test(v any) bool {
 		switch x := v.(type) {
 		case []any:
 			for _, e := range x {
-				if JSONEqual(m.Value, e) {
+				if m.equal(e) {
 					return true
 				}
 			}
 		case string:
 			want, ok := m.Value.(string)
+			if m.fold {
+				return ok && strings.Contains(strings.ToLower(x), strings.ToLower(want))
+			}
 			return ok && strings.Contains(x, want)
 		}
 		return false
+	}
+	return m.equal(v)
+}
+
+func (m Match) equal(v any) bool {
+	if m.fold {
+		want, isText := m.Value.(string)
+		got, gotText := v.(string)
+		if isText && gotText {
+			return strings.EqualFold(want, got)
+		}
 	}
 	return JSONEqual(m.Value, v)
 }
@@ -121,6 +137,20 @@ func ParseWhere(v any) (Where, error) {
 		w = append(w, m)
 	}
 	return w, nil
+}
+
+func (w Where) FoldCase(heads ...string) Where {
+	out := make(Where, len(w))
+	for i, m := range w {
+		if head, ok := m.Path.Head(); ok && slices.Contains(heads, head) {
+			m.fold = true
+			if m.re != nil {
+				m.re = regexp.MustCompile("(?i)" + m.re.String())
+			}
+		}
+		out[i] = m
+	}
+	return out
 }
 
 func (w Where) Holds(doc any) bool {

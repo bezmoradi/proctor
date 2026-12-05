@@ -185,6 +185,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `exe09.waivers_guard_nothing` | A waived destructive request guards no later one (EXE-09) | No |
 | `exe11.fact_paths` | Expectation and save paths are checked against each operation's fact schema (EXE-11) | No |
 | `fake` | The fake driver: one driver per fake, with policy `mode` (`http`, `ws`, `grpc`, `oidc`, `mail`, `ses`, `custom` or `spy`), `received` reading what the fake recorded and the mode's faults and answers ([Fakes](drivers/fakes.md#the-fake-driver)) | Yes: `official: fake` |
+| `fake.address_case` | In modes `mail` and `ses`, `where` compares address fields without regard to case ([Reading what a fake received](drivers/fakes.md#reading-what-a-fake-received)) | No |
 | `fake.file` | Modes `custom` and `spy` read an append-only JSONL file, bound as `file`, or as `folder` with each read's `with.file` ([Reading a JSONL file](drivers/fakes.md#reading-a-jsonl-file)) | Yes: a fake of mode `custom` or `spy` |
 | `fake.received` | `received` takes `after`, `where` and `text_contains`, and answers `count`, `entries`, `unmatched`, `last_seq`, `partial_bytes`, `overflow` and `overflow_reason` in every mode ([Reading what a fake received](drivers/fakes.md#reading-what-a-fake-received)) | Yes: a `received` step on a fake |
 | `fake.respond_keep` | `respond` takes `then: keep`, which repeats the last answer until the scenario ends ([Answer sequences](drivers/fakes.md#answer-sequences)) | Yes: `then: keep` on a `respond` step |

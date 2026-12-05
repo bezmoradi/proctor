@@ -193,3 +193,5 @@ func (j *Journal) Received(sc fakerec.Scope) (fakerec.Answer, error) {
 	}
 	return b.Finish(j.seq, 0), nil
 }
+
+var addressFields = []string{"envelope_from", "envelope_to", "from", "to", "cc", "reply_to"}

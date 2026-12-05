@@ -172,6 +172,7 @@ func (s *Server) received(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	sc.Where = sc.Where.FoldCase(addressFields...)
 	a, err := s.journal.Received(sc)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, controlError{Error: err.Error(), Code: "internal"})

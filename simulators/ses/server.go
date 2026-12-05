@@ -255,6 +255,7 @@ func (s *Server) received(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, controlError{Error: err.Error(), Code: "bad_query"})
 		return
 	}
+	sc.Where = sc.Where.FoldCase("from", "to", "cc", "bcc", "reply_to")
 	s.mu.Lock()
 	entries := append([]*kept(nil), s.sent...)
 	last, first := s.seq, s.dropped+1
