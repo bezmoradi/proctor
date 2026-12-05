@@ -51,7 +51,7 @@ proctor diff --base origin/main --working-tree --brief
 compares the branch's merge base with the working tree, uncommitted changes and untracked files included, and prints one `PROCTOR WEAKENING:` line for each weakening, with where it is, its kind and what to do, then one line counting the weakenings and the other changes:
 
 ```text
-PROCTOR WEAKENING: USR-001 create: step_moved_to_setup (2 assertion(s) lost): a verification step became setup; its expectations no longer count as evidence and a mismatch is ERROR, not FAIL. Restore it, or say why in the pull request: a code owner must approve it.
+PROCTOR WEAKENING: USR-001 create: step_moved_to_setup (2 assertion(s) lost): a verification step became setup; its expectations no longer count as evidence and a mismatch is ERROR, not FAIL. If the change wasn't meant, restore it; if it was, say why in the pull request: a code owner must approve it.
 PROCTOR: 1 weakening(s), 0 changed action(s) or expectation(s), 0 added step(s), 1 protected file(s) changed in the working tree since origin/main (merge base 230f6a003eb8); a code owner must approve each, and proctor diff without --brief lists every change.
 ```
 

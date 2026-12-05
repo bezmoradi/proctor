@@ -1,0 +1,11 @@
+project: diffmut-contains
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        version:
+          program: sh
+          args: [-c, "echo tool v1.3.0"]
+          kind: observe

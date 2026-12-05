@@ -2142,6 +2142,15 @@ func (d *stepDiff) compareValues(b, h assertion, name string, weaker func(string
 			d.change(name, b.shown(), h.shown())
 		case len(bt) == 1 && len(ht) == 1 && strings.Contains(bt[0], ht[0]):
 			weaker("%s now looks for less of the text: %s became %s", name, b.shown(), h.shown())
+		case newTexts(ht, bt) >= len(lost):
+			what := "another text"
+			if len(lost) > 1 {
+				what = "other texts"
+			}
+			if len(bt) > 1 {
+				what += " instead of " + strings.Join(lost, ", ")
+			}
+			weaker("%s now looks for %s, which counts as weaker since Proctor can't tell whether a new text matches more output: %s became %s", name, what, b.shown(), h.shown())
 		default:
 			weaker("%s no longer looks for %s: %s became %s", name, strings.Join(lost, ", "), b.shown(), h.shown())
 		}
@@ -2216,6 +2225,16 @@ func containedBy(text string, now []string) bool {
 		}
 	}
 	return false
+}
+
+func newTexts(now, before []string) int {
+	n := 0
+	for _, t := range now {
+		if !excludedBy(t, before) {
+			n++
+		}
+	}
+	return n
 }
 
 func excludedBy(text string, now []string) bool {

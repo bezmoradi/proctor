@@ -23,7 +23,7 @@
 `--brief` prints a short form for hooks and agents, with any way of choosing the two sides (feature `diff.brief`):
 
 ```text
-PROCTOR WEAKENING: USR-001 read: assertion_removed (1 assertion(s) lost): equal $.body.role is no longer asserted. Restore it, or say why in the pull request: a code owner must approve it.
+PROCTOR WEAKENING: USR-001 read: assertion_removed (1 assertion(s) lost): equal $.body.role is no longer asserted. If the change wasn't meant, restore it; if it was, say why in the pull request: a code owner must approve it.
 PROCTOR: 1 weakening(s), 0 changed action(s) or expectation(s), 0 added step(s), 1 protected file(s) changed in the working tree since main (merge base 230f6a003eb8); a code owner must approve each, and proctor diff without --brief lists every change.
 ```
 

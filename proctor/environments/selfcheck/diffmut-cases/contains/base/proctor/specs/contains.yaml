@@ -1,0 +1,40 @@
+scenarios:
+  - id: C-001
+    name: contains texts replaced, dropped and shortened
+    steps:
+      - id: replaced
+        do: cli.run
+        with: { command: version }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "tool v1.3.0\n" }
+      - id: replaced-in-list
+        do: cli.run
+        with: { command: version }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: [tool, v1.3.0] }
+      - id: two-replaced
+        do: cli.run
+        with: { command: version }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: [tool, v1.3.0, v2] }
+      - id: dropped
+        do: cli.run
+        with: { command: version }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: [tool, v1.3.0] }
+      - id: replaced-by-longer-kept
+        do: cli.run
+        with: { command: version }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: [tool, v1.3.0] }
+      - id: shortened
+        do: cli.run
+        with: { command: version }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: v1.3.0 }

@@ -1,0 +1,2 @@
+specifications:
+  - { id: contains, path: specs/contains.yaml }
