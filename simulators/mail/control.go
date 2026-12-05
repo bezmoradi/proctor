@@ -5,17 +5,16 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"regexp"
-	"strconv"
 	"strings"
 	"time"
+
+	"github.com/bezmoradi/proctor/protocol/fakerec"
 )
 
 const (
 	ControlPrefix = "/__proctor/"
 	RoutesPath    = ControlPrefix + "routes"
-	SentPath      = ControlPrefix + "sent"
-	IMAPPath      = ControlPrefix + "imap"
+	ReceivedPath  = ControlPrefix + "received"
 	FaultsPath    = ControlPrefix + "faults"
 	SeedsPath     = ControlPrefix + "seeds"
 	ResetPath     = ControlPrefix + "reset"
@@ -72,18 +71,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.routes(w, forwarded(r))
-	case p == SentPath:
+	case p == ReceivedPath:
 		if !read {
 			notAllowed(w, "GET, HEAD")
 			return
 		}
-		s.sent(w, r)
-	case p == IMAPPath:
-		if !read {
-			notAllowed(w, "GET, HEAD")
-			return
-		}
-		s.imapLog(w, r)
+		s.received(w, r)
 	case p == FaultsPath:
 		switch {
 		case read:
@@ -141,7 +134,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.logf("reset: the log, the faults and the seeds were cleared and the mailboxes hold the configuration's messages again (seq continues after %d)", s.journal.last())
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		writeJSON(w, http.StatusNotFound, controlError{Error: fmt.Sprintf("%s has no control endpoint %s; it has %s, %s, %s, %s, %s and %s", SimName, p, RoutesPath, SentPath, IMAPPath, FaultsPath, SeedsPath, ResetPath), Code: "unknown_endpoint"})
+		writeJSON(w, http.StatusNotFound, controlError{Error: fmt.Sprintf("%s has no control endpoint %s; it has %s, %s, %s, %s and %s", SimName, p, RoutesPath, ReceivedPath, FaultsPath, SeedsPath, ResetPath), Code: "unknown_endpoint"})
 	}
 }
 
@@ -162,62 +155,24 @@ func (s *Server) routes(w http.ResponseWriter, fwd bool) {
 	for _, l := range s.listeners {
 		listeners[l.Kind] = l.Addr
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"sim": SimName, "version": s.version, "sha256": s.config.SHA256, "hostname": s.hostname, "listeners": listeners, "users": users, "forwarded": fwd})
+	writeJSON(w, http.StatusOK, map[string]any{"sim": SimName, "mode": Mode, "version": s.version, "sha256": s.config.SHA256, "hostname": s.hostname, "listeners": listeners, "users": users, "forwarded": fwd})
 }
 
-func parseAfter(w http.ResponseWriter, v string) (uint64, bool) {
-	if v == "" {
-		return 0, true
-	}
-	n, err := strconv.ParseUint(v, 10, 64)
+func (s *Server) received(w http.ResponseWriter, r *http.Request) {
+	sc, err := fakerec.ScopeFromValues(r.URL.Query())
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, controlError{Error: fmt.Sprintf("after %q must be a whole number", v), Code: "bad_request"})
-		return 0, false
-	}
-	return n, true
-}
-
-func (s *Server) sent(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	var sq SentQuery
-	var ok bool
-	if sq.After, ok = parseAfter(w, q.Get("after")); !ok {
+		writeJSON(w, http.StatusBadRequest, controlError{Error: err.Error(), Code: "bad_query"})
 		return
 	}
-	sq.To, sq.From = q.Get("to"), q.Get("from")
-	if pat := q.Get("subject_matches"); pat != "" {
-		re, err := regexp.Compile("^(?:" + pat + ")$")
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, controlError{Error: fmt.Sprintf("subject_matches: %v", err), Code: "bad_request"})
-			return
+	for _, path := range []string{"$.user"} {
+		if v, ok := sc.Where.Exact(path); ok {
+			if name, isText := v.(string); isText && name != "" && s.config.User(name) == nil {
+				writeJSON(w, http.StatusBadRequest, controlError{Error: fmt.Sprintf("user %q is not in the sim's configuration %s", name, s.config.Path), Code: "unknown_user"})
+				return
+			}
 		}
-		sq.SubjectMatches = re
 	}
-	a, err := s.journal.Sent(sq)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, controlError{Error: err.Error(), Code: "internal"})
-		return
-	}
-	writeJSON(w, http.StatusOK, a)
-}
-
-func (s *Server) imapLog(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	var iq IMAPQuery
-	var ok bool
-	if iq.After, ok = parseAfter(w, q.Get("after")); !ok {
-		return
-	}
-	iq.User, iq.Command = q.Get("user"), strings.ToUpper(q.Get("command"))
-	if iq.User != "" && s.config.User(iq.User) == nil {
-		writeJSON(w, http.StatusBadRequest, controlError{Error: fmt.Sprintf("user %q is not in the sim's configuration %s", iq.User, s.config.Path), Code: "unknown_user"})
-		return
-	}
-	if iq.Command != "" && !contains(IMAPCommands, iq.Command) {
-		writeJSON(w, http.StatusBadRequest, controlError{Error: fmt.Sprintf("command %q is not one of %s", iq.Command, strings.Join(IMAPCommands, ", ")), Code: "bad_request"})
-		return
-	}
-	a, err := s.journal.IMAP(iq)
+	a, err := s.journal.Received(sc)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, controlError{Error: err.Error(), Code: "internal"})
 		return

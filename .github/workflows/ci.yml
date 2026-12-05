@@ -46,7 +46,7 @@ jobs:
       - name: Vet and build each module on its own
         run: |
           failed=
-          for m in protocol drivers/* simulators/* examples/sample; do
+          for m in protocol drivers/* simulators examples/sample; do
             (cd "$m" && GOWORK=off go vet ./... && GOWORK=off go build -o /dev/null ./...) || failed="$failed $m"
           done
           if [ -n "$failed" ]; then
@@ -57,7 +57,7 @@ jobs:
         run: |
           root=$PWD
           failed=
-          for m in . protocol drivers/* simulators/* examples/sample; do
+          for m in . protocol drivers/* simulators examples/sample; do
             echo "golangci-lint: $m"
             (cd "$m" && GOWORK=off go run "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$GOLANGCI_LINT_VERSION" run --config "$root/.golangci.yml" ./...) || failed="$failed $m"
           done
@@ -101,7 +101,7 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
-      - name: Build proctor, its drivers and the simulators
+      - name: Build proctor, its drivers and proctor-sim
         run: scripts/build.sh "$RUNNER_TEMP/proctor"
       - name: Run proctor version and list its features
         run: |
@@ -134,7 +134,7 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
-      - name: Build proctor, its drivers and the simulators
+      - name: Build proctor, its drivers and proctor-sim
         run: scripts/build.sh "$RUNNER_TEMP/proctor"
       - name: proctor init in a new repository, then proctor validate
         run: |
@@ -200,7 +200,7 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
-      - name: Build proctor, its drivers and the simulators
+      - name: Build proctor, its drivers and proctor-sim
         run: scripts/build.sh "$RUNNER_TEMP/proctor"
       - name: proctor validate
         run: |
@@ -260,7 +260,7 @@ jobs:
         run: |
           failed=
           for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
-            for m in . protocol drivers/* simulators/* examples/sample; do
+            for m in . protocol drivers/* simulators examples/sample; do
               echo "cross-build: $t $m"
               (cd "$m" && export GOOS="${t%/*}" GOARCH="${t#*/}" CGO_ENABLED=0 GOWORK=off && go build -o /dev/null ./... && go vet ./...) || failed="$failed $t:$m"
             done
@@ -289,7 +289,7 @@ jobs:
       - name: govulncheck each module
         run: |
           failed=
-          for m in . protocol drivers/* simulators/* examples/sample; do
+          for m in . protocol drivers/* simulators examples/sample; do
             echo "govulncheck: $m"
             (cd "$m" && GOWORK=off go run "golang.org/x/vuln/cmd/govulncheck@$GOVULNCHECK_VERSION" ./...) || failed="$failed $m"
           done

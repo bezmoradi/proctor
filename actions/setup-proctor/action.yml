@@ -23,7 +23,7 @@ outputs:
     description: The release's tag, such as v0.7.0.
     value: ${{ steps.setup.outputs.tag }}
   bin:
-    description: The folder holding proctor, its drivers, the simulators and proctor-spy.
+    description: The folder holding proctor, its drivers, proctor-sim and proctor-spy.
     value: ${{ steps.setup.outputs.bin }}
 
 runs:

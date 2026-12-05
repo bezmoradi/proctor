@@ -4,5 +4,5 @@ __pycache__/
 /dist/
 /.claude/
 /drivers/*/proctor-driver-*
-/simulators/*/proctor-sim-*
+/simulators/proctor-sim
 /CLAUDE.local.md

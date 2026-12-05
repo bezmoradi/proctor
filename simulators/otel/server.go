@@ -16,7 +16,8 @@ import (
 )
 
 const (
-	Name         = "proctor-sim-otel"
+	Name         = "proctor-sim"
+	Mode         = "otel"
 	TracesPath   = "/v1/traces"
 	LogsPath     = "/v1/logs"
 	MetricsPath  = "/v1/metrics"
@@ -123,7 +124,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"sim": Name, "version": s.version, "forwarded": forwarded(r)})
+		writeJSON(w, http.StatusOK, map[string]any{"sim": Name, "mode": Mode, "version": s.version, "forwarded": forwarded(r)})
 	case StatsPath:
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
@@ -311,7 +312,7 @@ func (s *Server) statsLocked() Stats {
 		services[k] = v
 	}
 	return Stats{
-		Receiver:        Name,
+		Receiver:        Name + " " + Mode,
 		Version:         s.version,
 		Spans:           len(s.spans),
 		Logs:            len(s.logs),

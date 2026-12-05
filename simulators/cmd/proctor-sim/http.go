@@ -18,26 +18,25 @@ import (
 	simhttp "proctor/simulators/http"
 )
 
-var Version = "0.0.0-dev"
-
-func main() {
-	addr := flag.String("addr", "127.0.0.1:18194", "address to listen on")
-	routesFile := flag.String("routes", "", "the route file (required)")
-	certFile := flag.String("cert", "", "TLS: your own PEM certificate (with --key)")
-	keyFile := flag.String("key", "", "TLS: your own PEM private key (with --cert)")
-	tlsNames := flag.String("tls-name", "", "TLS: comma-separated host names and IP addresses for a certificate made at start (with --ca-out)")
-	caOut := flag.String("ca-out", "", "TLS: where to write the CA certificate that signs the --tls-name certificate and the route file's intercept hosts' certificates")
-	proxy := flag.Bool("proxy", false, "also take requests meant for other hosts: open a TLS tunnel for each CONNECT to a host the route file's intercept lists and answer its requests from the routes, record every other CONNECT host:port and answer it 403, and match a plain-HTTP proxy request (GET http://host/path) against the routes")
-	flag.Parse()
+func runHTTP(args []string) {
+	flags := flag.NewFlagSet("proctor-sim http", flag.ExitOnError)
+	addr := flags.String("addr", "127.0.0.1:18194", "address to listen on")
+	routesFile := flags.String("file", "", "the route file (required)")
+	certFile := flags.String("cert", "", "TLS: your own PEM certificate (with --key)")
+	keyFile := flags.String("key", "", "TLS: your own PEM private key (with --cert)")
+	tlsNames := flags.String("tls-name", "", "TLS: comma-separated host names and IP addresses for a certificate made at start (with --ca-out)")
+	caOut := flags.String("ca-out", "", "TLS: where to write the CA certificate that signs the --tls-name certificate and the route file's intercept hosts' certificates")
+	proxy := flags.Bool("proxy", false, "also take requests meant for other hosts: open a TLS tunnel for each CONNECT to a host the route file's intercept lists and answer its requests from the routes, record every other CONNECT host:port and answer it 403, and match a plain-HTTP proxy request (GET http://host/path) against the routes")
+	_ = flags.Parse(args)
 	fail := func(format string, args ...any) {
-		fmt.Fprintf(os.Stderr, "proctor-sim-http: "+format+"\n", args...)
+		fmt.Fprintf(os.Stderr, "proctor-sim http: "+format+"\n", args...)
 		os.Exit(2)
 	}
-	if flag.NArg() > 0 {
-		fail("unexpected argument %q", flag.Arg(0))
+	if flags.NArg() > 0 {
+		fail("unexpected argument %q", flags.Arg(0))
 	}
 	if *routesFile == "" {
-		fail("--routes FILE is required")
+		fail("--file FILE is required")
 	}
 	switch {
 	case (*certFile == "") != (*keyFile == ""):
@@ -59,7 +58,7 @@ func main() {
 	case *caOut != "" && *tlsNames == "" && len(routes.Intercept) == 0:
 		fail("--ca-out writes the CA for --tls-name or the route file's intercept hosts, and there are neither")
 	}
-	logger := log.New(os.Stderr, "proctor-sim-http: ", log.LstdFlags|log.LUTC)
+	logger := log.New(os.Stderr, "proctor-sim http: ", log.LstdFlags|log.LUTC)
 
 	var dns []string
 	var ips []net.IP

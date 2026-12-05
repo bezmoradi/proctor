@@ -17,6 +17,10 @@ const (
 	MinTTL     = time.Second
 	MaxTTL     = time.Hour
 	DefaultTTL = 10 * time.Minute
+
+	MinFaultStatus = 400
+	ThenKeep       = "keep"
+	ThenRoute      = "route"
 )
 
 type FaultSpec struct {
@@ -30,6 +34,7 @@ type FaultSpec struct {
 	Times   int               `json:"times,omitempty"`
 	TTLMS   int64             `json:"ttl_ms,omitempty"`
 	Answers []AnswerSpec      `json:"answers,omitempty"`
+	Then    string            `json:"then,omitempty"`
 }
 
 type Fault struct {
@@ -51,11 +56,12 @@ type FaultInfo struct {
 	DelayMS   int64  `json:"delay_ms,omitempty"`
 	Times     int    `json:"times,omitempty"`
 	Answers   int    `json:"answers,omitempty"`
+	Then      string `json:"then,omitempty"`
 	Remaining *int   `json:"remaining,omitempty"`
 }
 
 func (f *Fault) info() FaultInfo {
-	i := FaultInfo{ID: f.ID, Route: f.Spec.Route, ExpiresAt: f.Expires.UTC().Format(time.RFC3339Nano), Status: f.Spec.Status, Reset: f.Spec.Reset, DelayMS: f.Spec.DelayMS, Times: f.Spec.Times, Answers: len(f.Spec.Answers)}
+	i := FaultInfo{ID: f.ID, Route: f.Spec.Route, ExpiresAt: f.Expires.UTC().Format(time.RFC3339Nano), Status: f.Spec.Status, Reset: f.Spec.Reset, DelayMS: f.Spec.DelayMS, Times: f.Spec.Times, Answers: len(f.Spec.Answers), Then: f.Spec.Then}
 	if f.Spec.Times > 0 || len(f.Spec.Answers) > 0 {
 		left := f.Remaining
 		i.Remaining = &left
@@ -89,6 +95,8 @@ func (s FaultSpec) check() error {
 			return fmt.Errorf("answers take a route id: they replace one route's answer")
 		case s.Reset || s.Status != 0 || s.Headers != nil || s.JSON != nil || s.Text != nil || s.DelayMS != 0 || s.Times != 0:
 			return fmt.Errorf("answers come alone, each with its own status, headers, body and delay_ms; they can't come with reset, status, headers, json, text, delay_ms or times")
+		case s.Then != "" && s.Then != ThenKeep && s.Then != ThenRoute:
+			return fmt.Errorf("then must be %s (the last answer repeats until the answers are deleted or expire) or %s (the route answers again, the default)", ThenKeep, ThenRoute)
 		case len(s.Answers) == 0 || len(s.Answers) > MaxAnswers:
 			return fmt.Errorf("answers must list 1 to %d answers", MaxAnswers)
 		case s.TTLMS < 0 || s.TTLMS > 0 && (time.Duration(s.TTLMS)*time.Millisecond < MinTTL || time.Duration(s.TTLMS)*time.Millisecond > MaxTTL):
@@ -97,18 +105,18 @@ func (s FaultSpec) check() error {
 		return nil
 	}
 	switch {
+	case s.Then != "":
+		return fmt.Errorf("then goes with answers, which a fault doesn't have")
 	case s.Route == "":
 		return fmt.Errorf("route is required: a route id or %q", AllRoutes)
 	case s.Reset && (s.Status != 0 || s.Headers != nil || s.JSON != nil || s.Text != nil):
 		return fmt.Errorf("reset sends no answer, so it can't come with status, headers, json or text")
 	case s.Status == 0 && (s.Headers != nil || s.JSON != nil || s.Text != nil):
 		return fmt.Errorf("headers, json and text need a status")
-	case s.Status != 0 && (s.Status < 200 || s.Status > 599):
-		return fmt.Errorf("status must be from 200 to 599")
+	case s.Status != 0 && (s.Status < MinFaultStatus || s.Status > 599):
+		return fmt.Errorf("status %d isn't a fault: a fault's status is from %d to 599; to answer with another successful answer, give answers instead", s.Status, MinFaultStatus)
 	case s.JSON != nil && s.Text != nil:
 		return fmt.Errorf("give json or text, not both")
-	case (s.Status == 204 || s.Status == 304) && (s.JSON != nil || s.Text != nil):
-		return fmt.Errorf("a %d answer has no body", s.Status)
 	case s.DelayMS < 0 || s.DelayMS > 0 && (time.Duration(s.DelayMS)*time.Millisecond < MinDelay || time.Duration(s.DelayMS)*time.Millisecond > MaxDelay):
 		return fmt.Errorf("delay_ms must be from 1 to %d", MaxDelay.Milliseconds())
 	case !s.Reset && s.Status == 0 && s.DelayMS == 0:
@@ -182,6 +190,10 @@ func (fs *Faults) take(route string) *Fault {
 		if len(f.answers) > 0 {
 			c.AnswerNo = len(f.answers) - f.Remaining + 1
 			c.Answer = f.answers[c.AnswerNo-1]
+		}
+		if len(f.answers) > 0 && f.Spec.Then == ThenKeep && f.Remaining <= 1 {
+			c.Remaining = f.Remaining
+			return &c
 		}
 		if f.Spec.Times > 0 || len(f.answers) > 0 {
 			f.Remaining--

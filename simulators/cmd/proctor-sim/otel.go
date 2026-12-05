@@ -16,12 +16,11 @@ import (
 	"proctor/simulators/otel"
 )
 
-var Version = "0.0.0-dev"
-
-func main() {
-	addr := flag.String("http", "127.0.0.1:4318", "address for OTLP/HTTP (protobuf and JSON) and the read API")
-	flag.Parse()
-	logger := log.New(os.Stderr, "proctor-sim-otel: ", log.LstdFlags|log.LUTC)
+func runOtel(args []string) {
+	flags := flag.NewFlagSet("proctor-sim otel", flag.ExitOnError)
+	addr := flags.String("addr", "127.0.0.1:4318", "address for OTLP/HTTP (protobuf and JSON) and the read API")
+	_ = flags.Parse(args)
+	logger := log.New(os.Stderr, "proctor-sim otel: ", log.LstdFlags|log.LUTC)
 
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {

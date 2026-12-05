@@ -9,13 +9,15 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
+
+	"github.com/bezmoradi/proctor/protocol/fakerec"
 )
 
 const (
-	SimName       = "proctor-sim-http"
+	SimName       = "proctor-sim"
+	Mode          = "http"
 	ControlPrefix = "/" + ControlRoot + "/"
 	RoutesPath    = ControlPrefix + "routes"
 	ReceivedPath  = ControlPrefix + "received"
@@ -364,26 +366,22 @@ func (s *Server) listRoutes(w http.ResponseWriter, fwd bool) {
 	for _, h := range s.routes.Intercept {
 		intercept = append(intercept, h.String())
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"sim": SimName, "version": s.version, "sha256": s.routes.SHA256, "files": s.routes.Files, "routes": list, "intercept": intercept, "forwarded": fwd})
+	writeJSON(w, http.StatusOK, map[string]any{"sim": SimName, "mode": Mode, "version": s.version, "sha256": s.routes.SHA256, "files": s.routes.Files, "routes": list, "intercept": intercept, "forwarded": fwd})
 }
 
 func (s *Server) received(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	var rq ReceivedQuery
-	if v := q.Get("after"); v != "" {
-		n, err := strconv.ParseUint(v, 10, 64)
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, controlError{Error: fmt.Sprintf("after %q must be a whole number", v), Code: "bad_request"})
-			return
-		}
-		rq.After = n
-	}
-	rq.Route, rq.Method, rq.Path = q.Get("route"), q.Get("method"), q.Get("path")
-	if rq.Route != "" && !s.routes.Has(rq.Route) {
-		writeJSON(w, http.StatusBadRequest, controlError{Error: fmt.Sprintf("route %q is not in the route file", rq.Route), Code: "unknown_route"})
+	sc, err := fakerec.ScopeFromValues(r.URL.Query())
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, controlError{Error: err.Error(), Code: "bad_query"})
 		return
 	}
-	a, err := s.journal.query(rq)
+	if v, ok := sc.Where.Exact("$.route"); ok {
+		if id, isText := v.(string); isText && id != "" && !s.routes.Has(id) {
+			writeJSON(w, http.StatusBadRequest, controlError{Error: fmt.Sprintf("route %q is not in the route file", id), Code: "unknown_route"})
+			return
+		}
+	}
+	a, err := s.journal.query(sc)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, controlError{Error: err.Error(), Code: "internal"})
 		return

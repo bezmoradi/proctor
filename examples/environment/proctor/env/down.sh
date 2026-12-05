@@ -7,7 +7,7 @@ failed=0
 pidfile=$PROCTOR_INSTANCE_DIR/status.pid
 if [ -f "$pidfile" ]; then
 	pid=$(cat "$pidfile")
-	if ps -p "$pid" -o args= 2>/dev/null | grep -q proctor-sim-http; then
+	if ps -p "$pid" -o args= 2>/dev/null | grep -q 'proctor-sim http'; then
 		kill "$pid" || failed=1
 	fi
 	rm -f "$pidfile"

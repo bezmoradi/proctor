@@ -11,26 +11,25 @@ import (
 	"log"
 	"net/http"
 	"net/mail"
-	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/bezmoradi/proctor/protocol/fakerec"
 )
 
 const (
-	SimName        = "proctor-sim-ses"
-	SendPath       = "/v2/email/outbound-emails"
-	ControlPrefix  = "/__proctor/"
-	RoutesPath     = ControlPrefix + "routes"
-	SentPath       = ControlPrefix + "sent"
-	MaxRequest     = 50 << 20
-	MaxRawMessage  = 40 << 20
-	MaxRecipients  = 50
-	MaxKept        = 10000
-	MaxKeptBytes   = 128 << 20
-	MaxAnswer      = 100
-	MaxAnswerBytes = 12 << 20
+	SimName       = "proctor-sim"
+	Mode          = "ses"
+	SendPath      = "/v2/email/outbound-emails"
+	ControlPrefix = "/__proctor/"
+	RoutesPath    = ControlPrefix + "routes"
+	ReceivedPath  = ControlPrefix + "received"
+	MaxRequest    = 50 << 20
+	MaxRawMessage = 40 << 20
+	MaxRecipients = 50
+	MaxKept       = 10000
+	MaxKeptBytes  = 128 << 20
 )
 
 type Content struct {
@@ -99,17 +98,8 @@ type SendEmailInput struct {
 	TenantName                                *string         `json:"TenantName,omitempty"`
 }
 
-type Sent struct {
-	Seq       uint64         `json:"seq"`
-	MessageID string         `json:"message_id"`
-	SentAt    string         `json:"sent_at"`
-	Request   SendEmailInput `json:"request"`
-}
-
 type kept struct {
-	sent  Sent
-	from  string
-	rcpts []string
+	email Email
 	size  int64
 }
 
@@ -155,13 +145,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(r.URL.Path, ControlPrefix):
 		s.control(w, r)
 	default:
-		awsError(w, http.StatusNotFound, "UnknownOperationException", fmt.Sprintf("%s answers POST %s, and GET %s and %s for Proctor; %s %s is not an operation it knows", SimName, SendPath, RoutesPath, SentPath, r.Method, r.URL.Path))
+		awsError(w, http.StatusNotFound, "UnknownOperationException", fmt.Sprintf("%s answers POST %s, and GET %s and %s for Proctor; %s %s is not an operation it knows", SimName, SendPath, RoutesPath, ReceivedPath, r.Method, r.URL.Path))
 	}
 }
 
 func (s *Server) control(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != RoutesPath && r.URL.Path != SentPath {
-		writeJSON(w, http.StatusNotFound, controlError{Error: fmt.Sprintf("%s has no control endpoint %s; it has %s and %s", SimName, r.URL.Path, RoutesPath, SentPath), Code: "unknown_endpoint"})
+	if r.URL.Path != RoutesPath && r.URL.Path != ReceivedPath {
+		writeJSON(w, http.StatusNotFound, controlError{Error: fmt.Sprintf("%s has no control endpoint %s; it has %s and %s", SimName, r.URL.Path, RoutesPath, ReceivedPath), Code: "unknown_endpoint"})
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -171,10 +161,10 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == RoutesPath {
 		ids := append([]string{}, s.identities...)
-		writeJSON(w, http.StatusOK, map[string]any{"sim": SimName, "version": s.version, "identities": ids, "forwarded": forwarded(r)})
+		writeJSON(w, http.StatusOK, map[string]any{"sim": SimName, "mode": Mode, "version": s.version, "identities": ids, "forwarded": forwarded(r)})
 		return
 	}
-	s.list(w, r)
+	s.received(w, r)
 }
 
 func forwarded(r *http.Request) bool {
@@ -227,17 +217,16 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 		awsError(w, fault.status, fault.kind, fault.msg)
 		return
 	}
-	from, rcpts := addresses(&in)
 	s.mu.Lock()
 	s.seq++
 	seq := s.seq
 	id := messageID(seq)
-	s.sent = append(s.sent, &kept{sent: Sent{Seq: seq, MessageID: id, SentAt: time.Now().UTC().Format(time.RFC3339Nano), Request: in}, from: from, rcpts: rcpts, size: int64(len(b))})
+	s.sent = append(s.sent, &kept{email: toEmail(seq, id, time.Now().UTC().Format(time.RFC3339Nano), &in), size: int64(len(b))})
 	s.bytes += int64(len(b))
 	drop := 0
 	for len(s.sent)-drop > MaxKept || (s.bytes > MaxKeptBytes && len(s.sent)-drop > 1) {
 		s.bytes -= s.sent[drop].size
-		s.dropped = s.sent[drop].sent.Seq
+		s.dropped = s.sent[drop].email.Seq
 		s.sent[drop] = nil
 		drop++
 	}
@@ -260,97 +249,32 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"MessageId": id})
 }
 
-type SentAnswer struct {
-	LastSeq      uint64            `json:"last_seq"`
-	FirstKeptSeq uint64            `json:"first_kept_seq"`
-	More         bool              `json:"more"`
-	Total        int               `json:"total"`
-	Recorded     int               `json:"recorded"`
-	Emails       []json.RawMessage `json:"emails"`
-}
-
-func (s *Server) list(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	var after uint64
-	if v := q.Get("after"); v != "" {
-		n, err := strconv.ParseUint(v, 10, 64)
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, controlError{Error: fmt.Sprintf("after %q must be a whole number", v), Code: "bad_request"})
-			return
-		}
-		after = n
+func (s *Server) received(w http.ResponseWriter, r *http.Request) {
+	sc, err := fakerec.ScopeFromValues(r.URL.Query())
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, controlError{Error: err.Error(), Code: "bad_query"})
+		return
 	}
-	to, from := strings.ToLower(strings.TrimSpace(q.Get("to"))), strings.ToLower(strings.TrimSpace(q.Get("from")))
 	s.mu.Lock()
 	entries := append([]*kept(nil), s.sent...)
-	a := SentAnswer{LastSeq: s.seq, FirstKeptSeq: s.dropped + 1, Recorded: len(s.sent), Emails: []json.RawMessage{}}
+	last, first := s.seq, s.dropped+1
 	s.mu.Unlock()
-	size := 0
+	b := fakerec.NewBuilder(sc)
+	b.Dropped(first, fmt.Sprintf("the sim's log, which keeps the newest %d emails and %d MiB", MaxKept, MaxKeptBytes>>20))
 	for _, e := range entries {
-		if e.sent.Seq <= after || to != "" && !slices.Contains(e.rcpts, to) || from != "" && e.from != from {
+		if e.email.Seq <= sc.After {
 			continue
 		}
-		a.Total++
-		if a.More {
-			continue
+		rec, err := fakerec.ToRecord(e.email)
+		if err == nil {
+			err = b.Add(e.email.Seq, rec)
 		}
-		b, err := json.Marshal(e.sent)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, controlError{Error: err.Error(), Code: "internal"})
 			return
 		}
-		if len(a.Emails) >= MaxAnswer || size+len(b) > MaxAnswerBytes {
-			a.More = true
-			continue
-		}
-		size += len(b)
-		a.Emails = append(a.Emails, b)
 	}
-	writeJSON(w, http.StatusOK, a)
-}
-
-func addresses(in *SendEmailInput) (string, []string) {
-	var from string
-	if in.FromEmailAddress != nil {
-		from = bare(*in.FromEmailAddress)
-	}
-	var rcpts []string
-	if d := in.Destination; d != nil {
-		for _, list := range [][]string{d.ToAddresses, d.CcAddresses, d.BccAddresses} {
-			for _, a := range list {
-				rcpts = append(rcpts, bare(a))
-			}
-		}
-	}
-	if in.Content == nil || in.Content.Raw == nil || (from != "" && len(rcpts) > 0) {
-		return from, rcpts
-	}
-	msg, err := mail.ReadMessage(bytes.NewReader(in.Content.Raw.Data))
-	if err != nil {
-		return from, rcpts
-	}
-	if from == "" {
-		if l, err := msg.Header.AddressList("From"); err == nil && len(l) > 0 {
-			from = strings.ToLower(l[0].Address)
-		}
-	}
-	if len(rcpts) == 0 {
-		for _, h := range []string{"To", "Cc", "Bcc"} {
-			l, _ := msg.Header.AddressList(h)
-			for _, a := range l {
-				rcpts = append(rcpts, strings.ToLower(a.Address))
-			}
-		}
-	}
-	return from, rcpts
-}
-
-func bare(a string) string {
-	a = strings.TrimSpace(a)
-	if p, err := mail.ParseAddress(a); err == nil {
-		a = p.Address
-	}
-	return strings.ToLower(a)
+	writeJSON(w, http.StatusOK, b.Finish(last, 0))
 }
 
 func kind(c *EmailContent) string {
@@ -422,7 +346,7 @@ func (s *Server) check(in *SendEmailInput, region string) *awsFault {
 		case t.TemplateArn != nil && *t.TemplateArn != "":
 			return &awsFault{http.StatusNotFound, "NotFoundException", fmt.Sprintf("Template %s does not exist.", *t.TemplateArn)}
 		case len(t.TemplateContent) > 0:
-			return badRequest("proctor-sim-ses does not render inline TemplateContent; send Simple or Raw content")
+			return badRequest("proctor-sim ses does not render inline TemplateContent; send Simple or Raw content")
 		}
 		return badRequest("Template must name TemplateName, TemplateArn or TemplateContent")
 	}

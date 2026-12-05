@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/fakerec"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -135,7 +136,7 @@ type Route struct {
 	form      []valueMatch
 	body      any
 	hasBody   bool
-	bodyPaths []bodyPathMatch
+	bodyPaths []fakerec.Match
 	aiMatch   *aiMatch
 	ai        *aiAnswer
 	status    int

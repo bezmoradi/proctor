@@ -17,26 +17,25 @@ import (
 	simoidc "proctor/simulators/oidc"
 )
 
-var Version = "0.0.0-dev"
-
-func main() {
-	addr := flag.String("addr", "127.0.0.1:18196", "address to listen on")
-	configFile := flag.String("config", "", "the configuration file: clients, users and lifetimes (required)")
-	issuer := flag.String("issuer", "", "the issuer URL the application reaches the sim at, such as http://oidc-sim:18196 (default: http:// or https:// and --addr)")
-	certFile := flag.String("cert", "", "TLS: your own PEM certificate (with --key)")
-	keyFile := flag.String("key", "", "TLS: your own PEM private key (with --cert)")
-	tlsNames := flag.String("tls-name", "", "TLS: comma-separated host names and IP addresses for a certificate made at start (with --ca-out)")
-	caOut := flag.String("ca-out", "", "TLS: where to write the CA certificate that signs the --tls-name certificate")
-	flag.Parse()
+func runOIDC(args []string) {
+	flags := flag.NewFlagSet("proctor-sim oidc", flag.ExitOnError)
+	addr := flags.String("addr", "127.0.0.1:18196", "address to listen on")
+	configFile := flags.String("file", "", "the configuration file: clients, users and lifetimes (required)")
+	issuer := flags.String("issuer", "", "the issuer URL the application reaches the sim at, such as http://oidc-sim:18196 (default: http:// or https:// and --addr)")
+	certFile := flags.String("cert", "", "TLS: your own PEM certificate (with --key)")
+	keyFile := flags.String("key", "", "TLS: your own PEM private key (with --cert)")
+	tlsNames := flags.String("tls-name", "", "TLS: comma-separated host names and IP addresses for a certificate made at start (with --ca-out)")
+	caOut := flags.String("ca-out", "", "TLS: where to write the CA certificate that signs the --tls-name certificate")
+	_ = flags.Parse(args)
 	fail := func(format string, args ...any) {
-		fmt.Fprintf(os.Stderr, "proctor-sim-oidc: "+format+"\n", args...)
+		fmt.Fprintf(os.Stderr, "proctor-sim oidc: "+format+"\n", args...)
 		os.Exit(2)
 	}
-	if flag.NArg() > 0 {
-		fail("unexpected argument %q", flag.Arg(0))
+	if flags.NArg() > 0 {
+		fail("unexpected argument %q", flags.Arg(0))
 	}
 	if *configFile == "" {
-		fail("--config FILE is required")
+		fail("--file FILE is required")
 	}
 	switch {
 	case (*certFile == "") != (*keyFile == ""):
@@ -64,7 +63,7 @@ func main() {
 	if err != nil {
 		fail("%s: %v", *configFile, err)
 	}
-	logger := log.New(os.Stderr, "proctor-sim-oidc: ", log.LstdFlags|log.LUTC)
+	logger := log.New(os.Stderr, "proctor-sim oidc: ", log.LstdFlags|log.LUTC)
 
 	var tlsConfig *tls.Config
 	switch {

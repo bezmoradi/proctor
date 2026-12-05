@@ -1,29 +1,29 @@
 package simmail
 
 import (
-	"encoding/json"
-	"regexp"
-	"strings"
+	"fmt"
 	"sync"
+
+	"github.com/bezmoradi/proctor/protocol/fakerec"
 )
 
 const (
-	MaxKept        = 10000
-	MaxKeptBytes   = 128 << 20
-	MaxTextKept    = 256 << 10
-	MaxAnswer      = 100
-	MaxAnswerBytes = 12 << 20
-	Redacted       = "[redacted]"
+	MaxKept      = 10000
+	MaxKeptBytes = 128 << 20
+	MaxTextKept  = 256 << 10
+	Redacted     = "[redacted]"
 )
 
 const (
 	kindEmail   = "email"
-	kindRefused = "refused"
+	kindRefused = "refusal"
 	kindIMAP    = "imap"
 )
 
 type Email struct {
 	Seq           uint64              `json:"seq"`
+	Kind          string              `json:"kind"`
+	Truncated     bool                `json:"truncated"`
 	At            string              `json:"at"`
 	Session       uint64              `json:"session"`
 	AuthUser      string              `json:"auth_user"`
@@ -48,6 +48,8 @@ type Email struct {
 
 type Refusal struct {
 	Seq          uint64   `json:"seq"`
+	Kind         string   `json:"kind"`
+	Truncated    bool     `json:"truncated"`
 	At           string   `json:"at"`
 	Session      uint64   `json:"session"`
 	Stage        string   `json:"stage"`
@@ -62,18 +64,20 @@ type Refusal struct {
 }
 
 type Command struct {
-	Seq     uint64 `json:"seq"`
-	At      string `json:"at"`
-	Session uint64 `json:"session"`
-	User    string `json:"user"`
-	TLS     bool   `json:"tls"`
-	Tag     string `json:"tag"`
-	Command string `json:"command"`
-	Args    string `json:"args"`
-	Mailbox string `json:"mailbox"`
-	Status  string `json:"status"`
-	Text    string `json:"text"`
-	Fault   bool   `json:"fault"`
+	Seq       uint64 `json:"seq"`
+	Kind      string `json:"kind"`
+	Truncated bool   `json:"truncated"`
+	At        string `json:"at"`
+	Session   uint64 `json:"session"`
+	User      string `json:"user"`
+	TLS       bool   `json:"tls"`
+	Tag       string `json:"tag"`
+	Command   string `json:"command"`
+	Args      string `json:"args"`
+	Mailbox   string `json:"mailbox"`
+	Status    string `json:"status"`
+	Text      string `json:"text"`
+	Fault     bool   `json:"fault"`
 }
 
 type entry struct {
@@ -100,11 +104,15 @@ func (j *Journal) add(e *entry) uint64 {
 	e.seq = j.seq
 	switch {
 	case e.email != nil:
-		e.email.Seq = j.seq
+		e.email.Seq, e.email.Kind = j.seq, kindEmail
+		e.email.Truncated = e.email.BodyTruncated
+		for _, a := range e.email.Attachments {
+			e.email.Truncated = e.email.Truncated || a.Truncated
+		}
 	case e.refusal != nil:
-		e.refusal.Seq = j.seq
+		e.refusal.Seq, e.refusal.Kind = j.seq, kindRefused
 	case e.command != nil:
-		e.command.Seq = j.seq
+		e.command.Seq, e.command.Kind = j.seq, kindIMAP
 	}
 	j.entries = append(j.entries, e)
 	j.bytes += e.size
@@ -157,147 +165,31 @@ func (j *Journal) reset() {
 	j.mu.Unlock()
 }
 
-type SentQuery struct {
-	After          uint64
-	To             string
-	From           string
-	SubjectMatches *regexp.Regexp
-}
-
-type SentAnswer struct {
-	LastSeq      uint64            `json:"last_seq"`
-	FirstKeptSeq uint64            `json:"first_kept_seq"`
-	More         bool              `json:"more"`
-	Total        int               `json:"total"`
-	Recorded     int               `json:"recorded"`
-	Emails       []json.RawMessage `json:"emails"`
-	Refused      []json.RawMessage `json:"refused"`
-}
-
-func anyEqualFold(list []string, s string) bool {
-	for _, v := range list {
-		if strings.EqualFold(v, s) {
-			return true
-		}
-	}
-	return false
-}
-
-func (q SentQuery) email(e *Email) bool {
-	switch {
-	case q.To != "" && !anyEqualFold(e.EnvelopeTo, q.To) && !anyEqualFold(e.To, q.To) && !anyEqualFold(e.Cc, q.To):
-		return false
-	case q.From != "" && !strings.EqualFold(e.EnvelopeFrom, q.From) && !anyEqualFold(e.From, q.From):
-		return false
-	case q.SubjectMatches != nil && !q.SubjectMatches.MatchString(e.Subject):
-		return false
-	}
-	return true
-}
-
-func (q SentQuery) refusal(r *Refusal) bool {
-	switch {
-	case q.To != "" && !anyEqualFold(r.EnvelopeTo, q.To):
-		return false
-	case q.From != "" && !strings.EqualFold(r.EnvelopeFrom, q.From):
-		return false
-	case q.SubjectMatches != nil && !q.SubjectMatches.MatchString(r.Subject):
-		return false
-	}
-	return true
-}
-
-func (j *Journal) snapshot(after uint64, kinds ...string) ([]*entry, uint64, uint64, int) {
+func (j *Journal) Received(sc fakerec.Scope) (fakerec.Answer, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	out := []*entry{}
-	recorded := 0
+	b := fakerec.NewBuilder(sc)
+	b.Dropped(j.dropped+1, fmt.Sprintf("the sim's log, which keeps the newest %d records and %d MiB", MaxKept, MaxKeptBytes>>20))
 	for _, e := range j.entries {
-		if !contains(kinds, e.kind) {
+		if e.seq <= sc.After {
 			continue
 		}
-		recorded++
-		if e.seq > after {
-			out = append(out, e)
-		}
-	}
-	return out, j.seq, j.dropped + 1, recorded
-}
-
-func (j *Journal) Sent(q SentQuery) (SentAnswer, error) {
-	entries, last, first, recorded := j.snapshot(q.After, kindEmail, kindRefused)
-	a := SentAnswer{LastSeq: last, FirstKeptSeq: first, Recorded: recorded, Emails: []json.RawMessage{}, Refused: []json.RawMessage{}}
-	size := 0
-	for _, e := range entries {
 		var v any
 		switch {
-		case e.email != nil && q.email(e.email):
+		case e.email != nil:
 			v = e.email
-		case e.refusal != nil && q.refusal(e.refusal):
+		case e.refusal != nil:
 			v = e.refusal
 		default:
-			continue
+			v = e.command
 		}
-		a.Total++
-		if a.More {
-			continue
-		}
-		b, err := json.Marshal(v)
+		rec, err := fakerec.ToRecord(v)
 		if err != nil {
-			return SentAnswer{}, err
+			return fakerec.Answer{}, err
 		}
-		if len(a.Emails)+len(a.Refused) >= MaxAnswer || size+len(b) > MaxAnswerBytes {
-			a.More = true
-			continue
-		}
-		size += len(b)
-		if e.email != nil {
-			a.Emails = append(a.Emails, b)
-		} else {
-			a.Refused = append(a.Refused, b)
+		if err := b.Add(e.seq, rec); err != nil {
+			return fakerec.Answer{}, err
 		}
 	}
-	return a, nil
-}
-
-type IMAPQuery struct {
-	After   uint64
-	User    string
-	Command string
-}
-
-type IMAPAnswer struct {
-	LastSeq      uint64            `json:"last_seq"`
-	FirstKeptSeq uint64            `json:"first_kept_seq"`
-	More         bool              `json:"more"`
-	Total        int               `json:"total"`
-	Recorded     int               `json:"recorded"`
-	Commands     []json.RawMessage `json:"commands"`
-}
-
-func (j *Journal) IMAP(q IMAPQuery) (IMAPAnswer, error) {
-	entries, last, first, recorded := j.snapshot(q.After, kindIMAP)
-	a := IMAPAnswer{LastSeq: last, FirstKeptSeq: first, Recorded: recorded, Commands: []json.RawMessage{}}
-	size := 0
-	for _, e := range entries {
-		c := e.command
-		if q.User != "" && !strings.EqualFold(c.User, q.User) || q.Command != "" && strings.TrimPrefix(c.Command, "UID ") != q.Command {
-			continue
-		}
-		a.Total++
-		if a.More {
-			continue
-		}
-		b, err := json.Marshal(c)
-		if err != nil {
-			return IMAPAnswer{}, err
-		}
-		if len(a.Commands) >= MaxAnswer || size+len(b) > MaxAnswerBytes {
-			a.More = true
-			continue
-		}
-		size += len(b)
-		a.Commands = append(a.Commands, b)
-	}
-	return a, nil
+	return b.Finish(j.seq, 0), nil
 }

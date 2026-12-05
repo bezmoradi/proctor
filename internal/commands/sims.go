@@ -13,16 +13,16 @@ import (
 func newSimsCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "sims",
-		Short: "Get this release's simulators and proctor-spy for containers",
+		Short: "Get this release's proctor-sim and proctor-spy for containers",
 		Args:  cobra.NoArgs,
 		RunE:  parentHelp(stderr),
 	}
 	var platform string
 	download := &cobra.Command{
 		Use:   "download --platform linux/ARCH DIR",
-		Short: "Download this release's Linux simulators and proctor-spy into DIR, each checked against the SHA-256 this proctor holds",
+		Short: "Download this release's Linux proctor-sim and proctor-spy into DIR, each checked against the SHA-256 this proctor holds",
 		Long: `Downloads the release archive of this build of Proctor for linux/amd64 or linux/arm64, the
-platform Docker runs, a Mac's included, and writes the simulators and proctor-spy from it into
+platform Docker runs, a Mac's included, and writes proctor-sim and proctor-spy from it into
 DIR, making the folder (mode 0700) when it doesn't exist, for containers to mount. Each program
 is checked against the SHA-256 this proctor holds, which its release build recorded; nothing is
 written unless every one matches, and the archive itself isn't kept. It prints DIR as an

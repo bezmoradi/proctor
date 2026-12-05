@@ -13,21 +13,23 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/bezmoradi/proctor/protocol/fakerec"
 )
 
 const (
-	MaxKept        = 10000
-	MaxKeptBytes   = 128 << 20
-	MaxBodyKept    = 64 << 10
-	MaxBodyRead    = 16 << 20
-	MaxAnswer      = 100
-	MaxAnswerBytes = 12 << 20
-	Redacted       = "[redacted]"
+	MaxKept      = 10000
+	MaxKeptBytes = 128 << 20
+	MaxBodyKept  = 64 << 10
+	MaxBodyRead  = 16 << 20
+	Redacted     = "[redacted]"
 )
 
 type Entry struct {
 	Seq           uint64              `json:"seq"`
+	Kind          string              `json:"kind"`
 	At            string              `json:"at"`
+	Truncated     bool                `json:"truncated"`
 	Route         string              `json:"route"`
 	Method        string              `json:"method"`
 	Host          string              `json:"host"`
@@ -92,58 +94,28 @@ func (j *Journal) reset() {
 	j.mu.Unlock()
 }
 
-type ReceivedQuery struct {
-	After  uint64
-	Route  string
-	Method string
-	Path   string
-}
-
-type ReceivedAnswer struct {
-	LastSeq      uint64            `json:"last_seq"`
-	FirstKeptSeq uint64            `json:"first_kept_seq"`
-	More         bool              `json:"more"`
-	Total        int               `json:"total"`
-	Unmatched    int               `json:"unmatched"`
-	Recorded     int               `json:"recorded"`
-	Requests     []json.RawMessage `json:"requests"`
-}
-
-func (j *Journal) query(q ReceivedQuery) (ReceivedAnswer, error) {
+func (j *Journal) query(sc fakerec.Scope) (fakerec.Answer, error) {
 	j.mu.Lock()
 	snapshot := make([]Entry, 0, len(j.entries))
 	for _, e := range j.entries {
-		if e.Seq > q.After {
+		if e.Seq > sc.After {
 			snapshot = append(snapshot, *e)
 		}
 	}
-	a := ReceivedAnswer{LastSeq: j.seq, FirstKeptSeq: j.dropped + 1, Recorded: len(j.entries), Requests: []json.RawMessage{}}
+	last, first := j.seq, j.dropped+1
 	j.mu.Unlock()
-	size := 0
+	b := fakerec.NewBuilder(sc)
+	b.Dropped(first, fmt.Sprintf("the sim's log, which keeps the newest %d requests and %d MiB", MaxKept, MaxKeptBytes>>20))
 	for i := range snapshot {
-		e := &snapshot[i]
-		if e.Route == "" {
-			a.Unmatched++
-		}
-		if q.Route != "" && e.Route != q.Route || q.Method != "" && e.Method != q.Method || q.Path != "" && e.Path != q.Path {
-			continue
-		}
-		a.Total++
-		if a.More {
-			continue
-		}
-		b, err := json.Marshal(e)
+		rec, err := fakerec.ToRecord(&snapshot[i])
 		if err != nil {
-			return ReceivedAnswer{}, err
+			return fakerec.Answer{}, err
 		}
-		if len(a.Requests) >= MaxAnswer || size+len(b) > MaxAnswerBytes {
-			a.More = true
-			continue
+		if err := b.Add(snapshot[i].Seq, rec); err != nil {
+			return fakerec.Answer{}, err
 		}
-		size += len(b)
-		a.Requests = append(a.Requests, b)
 	}
-	return a, nil
+	return b.Finish(last, 0), nil
 }
 
 type capture struct {
@@ -169,6 +141,7 @@ func readBody(r io.Reader) capture {
 
 func (rs *Routes) entry(r *http.Request, route string, body capture) *Entry {
 	e := &Entry{
+		Kind:      "request",
 		At:        time.Now().UTC().Format(time.RFC3339Nano),
 		Route:     route,
 		Method:    r.Method,
@@ -203,6 +176,7 @@ func (rs *Routes) entry(r *http.Request, route string, body capture) *Entry {
 		}
 	}
 	rs.keepBody(e, r.Header.Get("Content-Type"), body)
+	e.Truncated = e.BodyTruncated
 	e.size += int64(len(e.Body))
 	if e.BodyText != nil {
 		e.size += int64(len(*e.BodyText))

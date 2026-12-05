@@ -33,11 +33,5 @@ use (
 	./drivers/ws
 	./drivers/wsstub
 	./protocol
-	./simulators/grpc
-	./simulators/http
-	./simulators/mail
-	./simulators/oidc
-	./simulators/otel
-	./simulators/ses
-	./simulators/ws
+	./simulators
 )

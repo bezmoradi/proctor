@@ -51,7 +51,6 @@ discover() {
 }
 
 drivers=$(discover drivers proctor-driver)
-sims=$(discover simulators proctor-sim)
 if [ -z "$drivers" ]; then
 	echo "build: no drivers found under drivers/<name>/cmd/proctor-driver-<name>" >&2
 	exit 1
@@ -122,9 +121,7 @@ for d in $drivers; do
 	[ "$d" != cli ] || extra="-X main.sandboxSHA256=$sandbox_sum"
 	build_module "drivers/$d" "proctor-driver-$d" "$extra"
 done
-for s in $sims; do
-	build_module "simulators/$s" "proctor-sim-$s"
-done
+build_module simulators proctor-sim
 
 CGO_ENABLED=0 GOWORK=off go build -trimpath -buildvcs=false -o "$out/proctor-spy" ./cmd/proctor-spy
 echo "built $out/proctor-spy"
@@ -149,7 +146,7 @@ if [ "$install" -eq 1 ]; then
 	gopath=$(go env GOPATH)
 	dest="${gopath%%:*}/bin"
 	mkdir -p "$dest"
-	for f in proctor proctor-sandbox proctor-spy $(for d in $drivers; do echo "proctor-driver-$d"; done) $(for s in $sims; do echo "proctor-sim-$s"; done); do
+	for f in proctor proctor-sandbox proctor-spy proctor-sim $(for d in $drivers; do echo "proctor-driver-$d"; done); do
 		cp "$out/$f" "$dest/$f"
 		echo "installed $dest/$f"
 	done

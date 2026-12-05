@@ -7,13 +7,15 @@ import (
 	"log"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
+
+	"github.com/bezmoradi/proctor/protocol/fakerec"
 )
 
 const (
-	SimName       = "proctor-sim-oidc"
+	SimName       = "proctor-sim"
+	Mode          = "oidc"
 	ControlRoot   = "__proctor"
 	ControlPrefix = "/" + ControlRoot + "/"
 	RoutesPath    = ControlPrefix + "routes"
@@ -388,30 +390,28 @@ func (s *Server) listRoutes(w http.ResponseWriter, fwd bool) {
 	for _, u := range s.config.Users {
 		users = append(users, u.ID)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"sim": SimName, "version": s.version, "sha256": s.config.SHA256, "issuer": s.Issuer, "kid": s.signer.Kid, "routes": list, "clients": clients, "users": users, "forwarded": fwd})
+	writeJSON(w, http.StatusOK, map[string]any{"sim": SimName, "mode": Mode, "version": s.version, "sha256": s.config.SHA256, "issuer": s.Issuer, "kid": s.signer.Kid, "routes": list, "clients": clients, "users": users, "forwarded": fwd})
 }
 
 func (s *Server) received(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	var rq ReceivedQuery
-	if v := q.Get("after"); v != "" {
-		n, err := strconv.ParseUint(v, 10, 64)
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, controlError{Error: fmt.Sprintf("after %q must be a whole number", v), Code: "bad_request"})
+	sc, err := fakerec.ScopeFromValues(r.URL.Query())
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, controlError{Error: err.Error(), Code: "bad_query"})
+		return
+	}
+	if v, ok := sc.Where.Exact("$.endpoint"); ok {
+		if id, isText := v.(string); isText && id != "" && !contains(EndpointIDs(), id) {
+			writeJSON(w, http.StatusBadRequest, controlError{Error: fmt.Sprintf("endpoint %q is not one of the sim's endpoints: %s", id, strings.Join(EndpointIDs(), ", ")), Code: "unknown_route"})
 			return
 		}
-		rq.After = n
 	}
-	rq.Endpoint, rq.Client = q.Get("endpoint"), q.Get("client")
-	if rq.Endpoint != "" && !contains(EndpointIDs(), rq.Endpoint) {
-		writeJSON(w, http.StatusBadRequest, controlError{Error: fmt.Sprintf("endpoint %q is not one of the sim's endpoints: %s", rq.Endpoint, strings.Join(EndpointIDs(), ", ")), Code: "unknown_route"})
-		return
+	if v, ok := sc.Where.Exact("$.client"); ok {
+		if id, isText := v.(string); isText && id != "" && s.config.Client(id) == nil {
+			writeJSON(w, http.StatusBadRequest, controlError{Error: fmt.Sprintf("client %q is not in the sim's configuration %s", id, s.config.Path), Code: "unknown_client"})
+			return
+		}
 	}
-	if rq.Client != "" && s.config.Client(rq.Client) == nil {
-		writeJSON(w, http.StatusBadRequest, controlError{Error: fmt.Sprintf("client %q is not in the sim's configuration %s", rq.Client, s.config.Path), Code: "unknown_client"})
-		return
-	}
-	a, err := s.journal.query(rq)
+	a, err := s.journal.query(sc)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, controlError{Error: err.Error(), Code: "internal"})
 		return

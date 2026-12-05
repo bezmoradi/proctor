@@ -14,13 +14,13 @@ import (
 )
 
 const (
-	Key        = "sim_target"
-	ProofName  = "not_a_sim"
-	Rule       = "SIM-02"
-	Path       = "/__proctor/routes"
-	Wait       = 5 * time.Second
-	maxAnswer  = 1 << 20
-	namePrefix = "proctor-sim-"
+	Key       = "sim_target"
+	ProofName = "not_a_sim"
+	Rule      = "SIM-02"
+	Path      = "/__proctor/routes"
+	Wait      = 5 * time.Second
+	maxAnswer = 1 << 20
+	SimName   = "proctor-sim"
 )
 
 func Allowed(policy any) (bool, error) {
@@ -84,12 +84,13 @@ func judge(what string, resp *http.Response, t Target) protocol.Proof {
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
 	var answer struct {
 		Sim       *string `json:"sim"`
+		Mode      string  `json:"mode"`
 		Forwarded bool    `json:"forwarded"`
 	}
-	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &answer) != nil || answer.Sim == nil || !strings.HasPrefix(*answer.Sim, namePrefix) {
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &answer) != nil || answer.Sim == nil || *answer.Sim != SimName {
 		return protocol.Proof{Name: ProofName, Status: protocol.ProofProven, Detail: fmt.Sprintf("%s answered %d over %s, not as a Proctor sim", what, resp.StatusCode, resp.Proto)}
 	}
-	sim := *answer.Sim
+	sim := strings.TrimSpace(*answer.Sim + " " + answer.Mode)
 	switch {
 	case answer.Forwarded:
 		return protocol.Proof{Name: ProofName, Status: protocol.ProofUnproven, Detail: fmt.Sprintf("%s answered as %s through a proxy, which passed the request on with forwarding headers, so the target forwards /__proctor/ to a sim and the driver can't tell whether the target itself is one", what, sim)}

@@ -18,30 +18,29 @@ import (
 	simmail "proctor/simulators/mail"
 )
 
-var Version = "0.0.0-dev"
-
-func main() {
-	configFile := flag.String("config", "", "the configuration file: users, their folders and seeded messages (required)")
-	smtpAddr := flag.String("smtp", "127.0.0.1:18587", "SMTP submission with STARTTLS; empty turns it off")
-	smtpsAddr := flag.String("smtps", "", "SMTP over implicit TLS (SMTPS); empty turns it off")
-	imapAddr := flag.String("imap", "", "IMAP with STARTTLS; empty turns it off")
-	imapsAddr := flag.String("imaps", "127.0.0.1:18993", "IMAP over implicit TLS; empty turns it off")
-	controlAddr := flag.String("control", "127.0.0.1:18197", "the HTTP control API the mailstub driver reads")
-	hostname := flag.String("hostname", "", "the name in the SMTP and IMAP greetings (default: the first --tls-name host name)")
-	certFile := flag.String("cert", "", "TLS: your own PEM certificate (with --key)")
-	keyFile := flag.String("key", "", "TLS: your own PEM private key (with --cert)")
-	tlsNames := flag.String("tls-name", "", "TLS: comma-separated host names and IP addresses for a certificate made at start (with --ca-out)")
-	caOut := flag.String("ca-out", "", "TLS: where to write the CA certificate that signs the --tls-name certificate")
-	flag.Parse()
+func runMail(args []string) {
+	flags := flag.NewFlagSet("proctor-sim mail", flag.ExitOnError)
+	configFile := flags.String("file", "", "the configuration file: users, their folders and seeded messages (required)")
+	smtpAddr := flags.String("smtp", "127.0.0.1:18587", "SMTP submission with STARTTLS; empty turns it off")
+	smtpsAddr := flags.String("smtps", "", "SMTP over implicit TLS (SMTPS); empty turns it off")
+	imapAddr := flags.String("imap", "", "IMAP with STARTTLS; empty turns it off")
+	imapsAddr := flags.String("imaps", "127.0.0.1:18993", "IMAP over implicit TLS; empty turns it off")
+	controlAddr := flags.String("control", "127.0.0.1:18197", "the HTTP control API the fake driver reads")
+	hostname := flags.String("hostname", "", "the name in the SMTP and IMAP greetings (default: the first --tls-name host name)")
+	certFile := flags.String("cert", "", "TLS: your own PEM certificate (with --key)")
+	keyFile := flags.String("key", "", "TLS: your own PEM private key (with --cert)")
+	tlsNames := flags.String("tls-name", "", "TLS: comma-separated host names and IP addresses for a certificate made at start (with --ca-out)")
+	caOut := flags.String("ca-out", "", "TLS: where to write the CA certificate that signs the --tls-name certificate")
+	_ = flags.Parse(args)
 	fail := func(format string, args ...any) {
-		fmt.Fprintf(os.Stderr, "proctor-sim-mail: "+format+"\n", args...)
+		fmt.Fprintf(os.Stderr, "proctor-sim mail: "+format+"\n", args...)
 		os.Exit(2)
 	}
-	if flag.NArg() > 0 {
-		fail("unexpected argument %q", flag.Arg(0))
+	if flags.NArg() > 0 {
+		fail("unexpected argument %q", flags.Arg(0))
 	}
 	if *configFile == "" {
-		fail("--config FILE is required")
+		fail("--file FILE is required")
 	}
 	switch {
 	case (*certFile == "") != (*keyFile == ""):
@@ -57,7 +56,7 @@ func main() {
 	case *smtpAddr == "" && *smtpsAddr == "" && *imapAddr == "" && *imapsAddr == "":
 		fail("--smtp, --smtps, --imap and --imaps are all off; turn on at least one")
 	case *controlAddr == "":
-		fail("--control is required: the mailstub driver reads the sim through it")
+		fail("--control is required: the fake driver reads the sim through it")
 	}
 	config, err := simmail.Load(*configFile, os.Getenv)
 	if err != nil {
@@ -97,7 +96,7 @@ func main() {
 	if strings.ContainsAny(*hostname, " \r\n") {
 		fail("--hostname %q holds a space or a line break", *hostname)
 	}
-	logger := log.New(os.Stderr, "proctor-sim-mail: ", log.LstdFlags|log.LUTC)
+	logger := log.New(os.Stderr, "proctor-sim mail: ", log.LstdFlags|log.LUTC)
 	sim, err := simmail.New(config, tlsConfig, *hostname, Version, logger)
 	if err != nil {
 		fail("%s: %v", *configFile, err)
@@ -113,7 +112,7 @@ func main() {
 		}
 		ln, err := net.Listen("tcp", l.addr)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "proctor-sim-mail: --%s %s: %v\n", l.kind, l.addr, err)
+			fmt.Fprintf(os.Stderr, "proctor-sim mail: --%s %s: %v\n", l.kind, l.addr, err)
 			os.Exit(1)
 		}
 		sim.AddListener(l.kind, ln)
@@ -121,7 +120,7 @@ func main() {
 	}
 	cln, err := net.Listen("tcp", *controlAddr)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "proctor-sim-mail: --control %s: %v\n", *controlAddr, err)
+		fmt.Fprintf(os.Stderr, "proctor-sim mail: --control %s: %v\n", *controlAddr, err)
 		os.Exit(1)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

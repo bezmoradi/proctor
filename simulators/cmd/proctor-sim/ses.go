@@ -17,8 +17,6 @@ import (
 	"proctor/simulators/ses"
 )
 
-var Version = "0.0.0-dev"
-
 type list []string
 
 func (l *list) String() string { return strings.Join(*l, ",") }
@@ -32,12 +30,13 @@ func (l *list) Set(v string) error {
 	return nil
 }
 
-func main() {
-	addr := flag.String("addr", "127.0.0.1:18193", "address to listen on")
+func runSES(args []string) {
+	flags := flag.NewFlagSet("proctor-sim ses", flag.ExitOnError)
+	addr := flags.String("addr", "127.0.0.1:18193", "address to listen on")
 	var identities list
-	flag.Var(&identities, "identity", "verified sender identity, a domain or an address (repeatable or comma-separated); none means every sender is accepted")
-	flag.Parse()
-	logger := log.New(os.Stderr, "proctor-sim-ses: ", log.LstdFlags|log.LUTC)
+	flags.Var(&identities, "identity", "verified sender identity, a domain or an address (repeatable or comma-separated); none means every sender is accepted")
+	_ = flags.Parse(args)
+	logger := log.New(os.Stderr, "proctor-sim ses: ", log.LstdFlags|log.LUTC)
 
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {

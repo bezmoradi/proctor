@@ -8,7 +8,7 @@ fail() {
 }
 
 missing=
-for tool in curl docker proctor-sim-http; do
+for tool in curl docker proctor-sim; do
 	command -v "$tool" >/dev/null || missing="$missing $tool"
 done
 [ -z "$missing" ] || fail "these aren't on PATH:$missing"
@@ -53,7 +53,7 @@ curl -fsS --noproxy '*' --max-time 30 -o /dev/null -H "Authorization: $(sign dyn
 }
 JSON
 
-proctor-sim-http --routes "$envdir/status.yaml" --addr "127.0.0.1:$status_port" \
+proctor-sim http --file "$envdir/status.yaml" --addr "127.0.0.1:$status_port" \
 	</dev/null >>"$PROCTOR_INSTANCE_DIR/status.log" 2>&1 &
 echo $! >"$PROCTOR_INSTANCE_DIR/status.pid"
 

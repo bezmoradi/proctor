@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	OTelReceiver   = "proctor-sim-otel"
+	OTelReceiver   = "proctor-sim otel"
 	otelStatsPath  = "/__proctor/stats"
 	otelLogsPath   = "/__proctor/logs"
 	otelMaxAnswer  = 64 << 20

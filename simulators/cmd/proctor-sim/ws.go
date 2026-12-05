@@ -14,28 +14,27 @@ import (
 	"syscall"
 	"time"
 
-	simgrpc "proctor/simulators/grpc"
+	simws "proctor/simulators/ws"
 )
 
-var Version = "0.0.0-dev"
-
-func main() {
-	addr := flag.String("addr", "127.0.0.1:18198", "address to listen on")
-	routesFile := flag.String("routes", "", "the route file (required)")
-	certFile := flag.String("cert", "", "TLS: your own PEM certificate (with --key)")
-	keyFile := flag.String("key", "", "TLS: your own PEM private key (with --cert)")
-	tlsNames := flag.String("tls-name", "", "TLS: comma-separated host names and IP addresses for a certificate made at start (with --ca-out)")
-	caOut := flag.String("ca-out", "", "TLS: where to write the CA certificate that signs the --tls-name certificate")
-	flag.Parse()
+func runWs(args []string) {
+	flags := flag.NewFlagSet("proctor-sim ws", flag.ExitOnError)
+	addr := flags.String("addr", "127.0.0.1:18195", "address to listen on")
+	routesFile := flags.String("file", "", "the route file (required)")
+	certFile := flags.String("cert", "", "TLS: your own PEM certificate (with --key)")
+	keyFile := flags.String("key", "", "TLS: your own PEM private key (with --cert)")
+	tlsNames := flags.String("tls-name", "", "TLS: comma-separated host names and IP addresses for a certificate made at start (with --ca-out)")
+	caOut := flags.String("ca-out", "", "TLS: where to write the CA certificate that signs the --tls-name certificate")
+	_ = flags.Parse(args)
 	fail := func(format string, args ...any) {
-		fmt.Fprintf(os.Stderr, "proctor-sim-grpc: "+format+"\n", args...)
+		fmt.Fprintf(os.Stderr, "proctor-sim ws: "+format+"\n", args...)
 		os.Exit(2)
 	}
-	if flag.NArg() > 0 {
-		fail("unexpected argument %q", flag.Arg(0))
+	if flags.NArg() > 0 {
+		fail("unexpected argument %q", flags.Arg(0))
 	}
 	if *routesFile == "" {
-		fail("--routes FILE is required")
+		fail("--file FILE is required")
 	}
 	switch {
 	case (*certFile == "") != (*keyFile == ""):
@@ -43,15 +42,15 @@ func main() {
 	case *tlsNames != "" && *caOut == "":
 		fail("--tls-name needs --ca-out, the file the CA that signs its certificate is written to")
 	case *caOut != "" && *tlsNames == "":
-		fail("--ca-out writes the CA for --tls-name, and there is none")
+		fail("--ca-out writes the CA for --tls-name, and there is no --tls-name")
 	case *certFile != "" && *tlsNames != "":
 		fail("--cert/--key and --tls-name/--ca-out are two ways to serve TLS; give one")
 	}
-	routes, err := simgrpc.Load(*routesFile)
+	routes, err := simws.Load(*routesFile)
 	if err != nil {
 		fail("%s: %v", *routesFile, err)
 	}
-	logger := log.New(os.Stderr, "proctor-sim-grpc: ", log.LstdFlags|log.LUTC)
+	logger := log.New(os.Stderr, "proctor-sim ws: ", log.LstdFlags|log.LUTC)
 
 	var tlsConfig *tls.Config
 	switch {
@@ -60,13 +59,13 @@ func main() {
 		if err != nil {
 			fail("--cert/--key: %v", err)
 		}
-		tlsConfig = simgrpc.ServerTLS(cert)
+		tlsConfig = simws.ServerTLS(cert)
 	case *tlsNames != "":
-		dns, ips, err := simgrpc.SplitNames(*tlsNames)
+		dns, ips, err := simws.SplitNames(*tlsNames)
 		if err != nil {
 			fail("%v", err)
 		}
-		ca, err := simgrpc.NewCA(dns, ips)
+		ca, err := simws.NewCA(dns, ips)
 		if err != nil {
 			fail("making the CA: %v", err)
 		}
@@ -74,10 +73,10 @@ func main() {
 		if err != nil {
 			fail("making the TLS certificate: %v", err)
 		}
-		tlsConfig = simgrpc.ServerTLS(cert)
-		if err := simgrpc.WriteCA(*caOut, ca.PEM); err != nil {
+		if err := simws.WriteCA(*caOut, ca.PEM); err != nil {
 			fail("%v", err)
 		}
+		tlsConfig = simws.ServerTLS(cert)
 	}
 
 	ln, err := net.Listen("tcp", *addr)
@@ -87,36 +86,31 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	sim := simgrpc.New(routes, Version, logger)
-	var protocols http.Protocols
-	protocols.SetHTTP1(true)
-	protocols.SetHTTP2(true)
-	protocols.SetUnencryptedHTTP2(true)
+	sim := simws.New(routes, Version, logger)
 	srv := &http.Server{
 		Handler:           sim,
-		Protocols:         &protocols,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
+		TLSNextProto:      map[string]func(*http.Server, *tls.Conn, http.Handler){},
 		BaseContext:       func(net.Listener) context.Context { return ctx },
-		ErrorLog:          logger,
 	}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		<-ctx.Done()
-		sim.Stop()
-		shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		sim.Stop(3 * time.Second)
+		shut, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
 		if err := srv.Shutdown(shut); err != nil {
 			_ = srv.Close()
 		}
 	}()
-	scheme := "plaintext HTTP/2 (h2c) and HTTP/1.1"
+	scheme, control := "ws", "http"
 	if tlsConfig != nil {
-		scheme = "TLS"
+		scheme, control = "wss", "https"
 		ln = tls.NewListener(ln, tlsConfig)
 	}
-	logger.Printf("version %s listening on %s with %s (%d routes, %d methods from %d protos in %s, sha256 %s)", Version, ln.Addr(), scheme, len(routes.List), len(routes.Methods), len(routes.Files), *routesFile, routes.SHA256)
+	logger.Printf("version %s listening on %s://%s, control API %s://%s/%s/ (%d routes from %s, sha256 %s)", Version, scheme, ln.Addr(), control, ln.Addr(), simws.ControlRoot, len(routes.List), *routesFile, routes.SHA256)
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
