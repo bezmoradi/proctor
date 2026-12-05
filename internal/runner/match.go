@@ -1086,7 +1086,7 @@ func (r *Runner) responseCause(fact any, red []string) string {
 	if text == "" {
 		return ""
 	}
-	if limit := r.excerpt + responseSlack; len(text) > limit {
+	if limit := defaultExcerpt + responseSlack; len(text) > limit {
 		text = cut(text, limit)
 	}
 	return "body " + text

@@ -519,7 +519,6 @@ type Runner struct {
 	values   map[string]string
 	redactJS map[string]bool
 	headers  map[string]bool
-	excerpt  int
 	scrub    *scrubber
 	info     map[model.StepRef]model.StepInfo
 	guards   map[model.StepRef][]model.StepRef
@@ -576,14 +575,11 @@ func New(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Options) (*R
 func newRunner(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Options) (*Runner, error) {
 	var err error
 	r := &Runner{cfg: cfg, specs: specs, b: b, opt: opt, creds: map[string]protocol.Credential{}, secrets: map[string]string{},
-		values: map[string]string{}, redactJS: jsonPathSet(cfg.Redaction), excerpt: defaultExcerpt, scrub: &scrubber{}, fixCreds: cfg.FixtureCredentials()}
+		values: map[string]string{}, redactJS: jsonPathSet(cfg.Redaction), scrub: &scrubber{}, fixCreds: cfg.FixtureCredentials()}
 	if opt.Scrub != nil {
 		r.scrub = opt.Scrub.s
 	}
 	r.headers = cfg.Redaction.HeaderNames()
-	if cfg.Report != nil && cfg.Report.ExcerptBytes > 0 {
-		r.excerpt = cfg.Report.ExcerptBytes
-	}
 	var probs problems
 	r.loadCredentials(&probs)
 	if err := probs.err(r.scrub); err != nil {

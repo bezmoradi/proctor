@@ -28,7 +28,6 @@ type Config struct {
 	TimeLimits      *TimeLimits             `yaml:"time_limits"`
 	Redaction       *Redaction              `yaml:"redaction"`
 	Secrets         []string                `yaml:"secrets"`
-	Report          *ReportPolicy           `yaml:"report"`
 	AppLogs         *AppLogs                `yaml:"app_logs"`
 	Mutation        *Mutation               `yaml:"mutation"`
 	Environment     *Environment            `yaml:"environment"`
@@ -328,10 +327,6 @@ func (r *Redaction) HeaderNames() map[string]bool {
 		out[strings.ToLower(h)] = true
 	}
 	return out
-}
-
-type ReportPolicy struct {
-	ExcerptBytes int `yaml:"excerpt_bytes"`
 }
 
 type Manifest struct {

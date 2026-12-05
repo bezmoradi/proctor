@@ -15,7 +15,7 @@ A 2xx step must also claim what the response holds (EXE-03): `equal`, `contains`
 
 A claim about a whole list on a `GET`, or on a POST the policy declares a read (`reads`, below), is refused unless the request is scoped to the scenario's own records (HTTP-09): `length`, `unordered`, `count` (except one whose `where` holds `${run.id}`, a `${uuid.<label>}` or a saved value), and `equal` with a value that is or holds a list, on `$.body` or below it. The request is scoped when its path, query, `host` or body holds `${run.id}`, a `${uuid.<label>}` or a saved value, such as `GET /api/lists/l-${run.id}/items` or `query: { owner: "${user_id}" }`, and so is a claim whose path has a filter holding one. A literal query, such as `page: "1"`, doesn't scope it: the list can still hold records other runs made, which can make the claim pass or fail. Only when the API can't filter, waive HTTP-09 on the step with the reason, which weakens the check.
 
-When an `equal` on `$.status` fails, the report shows the response's top-level `error` and `message`, or the start of the body, scrubbed and within `report.excerpt_bytes` (`response` in the JSON report). Progress lines name a table's row as `<table>/<case>`, with `tables[<n>]` for a table without an `id`.
+When an `equal` on `$.status` fails, the report shows the response's top-level `error` and `message`, or the start of the body, scrubbed and cut at 4096 bytes (`response` in the JSON report). Progress lines name a table's row as `<table>/<case>`, with `tables[<n>]` for a table without an `id`.
 
 An http request sends at most one body: `body` (JSON), `body_text` (text as written), or one of three forms for bytes that aren't JSON or text (HTTP-14):
 

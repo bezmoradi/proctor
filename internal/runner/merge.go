@@ -264,10 +264,7 @@ func (o *Outcome) summarizeOnce() {
 
 var onceRank = map[Result]int{Pass: 0, NotRun: 1, Error: 2, Fail: 3}
 
-func (o *Outcome) ScrubWith(sh *SharedScrub, cfg *model.Config) {
-	r := &Runner{scrub: sh.s, excerpt: defaultExcerpt}
-	if cfg != nil && cfg.Report != nil && cfg.Report.ExcerptBytes > 0 {
-		r.excerpt = cfg.Report.ExcerptBytes
-	}
+func (o *Outcome) ScrubWith(sh *SharedScrub) {
+	r := &Runner{scrub: sh.s}
 	r.scrubOutcome(o)
 }

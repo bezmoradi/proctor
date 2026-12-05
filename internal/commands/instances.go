@@ -792,7 +792,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	if err := saveTimings(context.WithoutCancel(ctx), here, ranTimings(out.Scenarios), present); err != nil {
 		fmt.Fprintf(stderr, "proctor: saving the scenario durations for the next run's plan: %s\n", safe(err.Error()))
 	}
-	out.ScrubWith(opt.Scrub, rep.Config)
+	out.ScrubWith(opt.Scrub)
 	doc.finish(opt.Scrub)
 	if sel != nil {
 		out.Selection = sel

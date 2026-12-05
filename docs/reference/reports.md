@@ -250,7 +250,7 @@ A step is listed in a scenario's `steps`, a fixture's `steps`, `dirty_at_start`,
 | `message` | text | when there is one | why it didn't pass, when the assertions alone don't say |
 | `driver`, `origin` | text | once its driver is known | the driver it used, and the driver's `origin` ([Drivers](#drivers)) |
 | `action` | object | once its driver is known | `driver`, `op`, `identity`, `variant`, `as`, `on`, `summary` (the driver's one line on what it did) and, on a step that sends a [minted identity](specifications.md#credentials-a-step-obtains)'s credential, `credential_from`, the name of the save it came from, never the value (feature `identities.minted`) |
-| `evidence` | object | when the driver gave any | `request_excerpt`, `response_excerpt` and `driver_duration_ms`, and with [`run --browser-screenshots`](drivers/browser.md#browser-screenshots), on a browser step on a page that failed or errored, `screenshot`, the PNG's path, or `screenshot_error`, why none was saved (feature `run.browser_screenshots`) |
+| `evidence` | object | when the driver gave any | `request_excerpt` and `response_excerpt`, each scrubbed and cut at 4096 bytes, and `driver_duration_ms`, and with [`run --browser-screenshots`](drivers/browser.md#browser-screenshots), on a browser step on a page that failed or errored, `screenshot`, the PNG's path, or `screenshot_error`, why none was saved (feature `run.browser_screenshots`) |
 | `duration_ms` | number | when it ran | how long it took, without `waited_ms` |
 | `samples` | number | a sampled step | how many samples it took |
 | `samples_skipped` | number | when above 0 | the due times a slow sample overran |
