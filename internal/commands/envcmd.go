@@ -37,7 +37,7 @@ func newEnvCmd(stdout, stderr io.Writer) *cobra.Command {
 		Long: `Starts an instance of the environment that proctor.yaml's environment scripts define and
 leaves it up, so proctor run --reuse-instance N runs against it as often as needed, and stops it again.
 The scripts run exactly as proctor run runs them: the same instance numbers, folders, variables,
-logs and recovery of an instance whose last run never ran down. See docs/guides/parallel-instances.md.`,
+logs and recovery of an instance whose last run never ran down. See docs/guides/environments.md.`,
 		Args: cobra.NoArgs,
 		RunE: parentHelp(stderr),
 	}

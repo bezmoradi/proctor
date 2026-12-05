@@ -10,7 +10,7 @@ On SIGINT or SIGTERM, `run` starts no new scenario, marks the rest NOT_RUN `abor
 
 When every scenario of a run is NOT_RUN for one reason, such as `environment_not_ready`, the terminal prints one `NOT_RUN  all <n> scenarios and their <m> steps  (<reason>)` line in their place, with the message they share, if any, under it, and the `RESULT` line ends `; every scenario NOT_RUN <reason>)`, or for a partial run `; <k> of <m> scenarios selected, every one NOT_RUN <reason>)`; the JSON report still lists every scenario and step (feature `report.not_run_once`). Each such scenario's progress line on stderr names its reason in place of its time (feature `progress.not_run_reason`).
 
-A run's `Target:` line names the binding's `environment`: `unnamed (the binding gives no environment)` without one, and `(not started)` when no instance of an [environment run](../guides/parallel-instances.md) got as far as reading its binding. Under a scenario's `app-logs` line, the terminal shows each unexpected log line, and `first_unparsed` and `first_unmapped`, cut at 240 bytes with `[cut at <n> of <m> bytes; the JSON report has the whole line]`, and shows a line once for each level and message, followed by `and <k> more unexpected lines with the same level and message`, such as a line a [repeated step](../guides/specifications.md#pacing-and-repeating-a-step) logs each time; the report's `app_logs.unexpected` keeps each line it lists whole.
+A run's `Target:` line names the binding's `environment`: `unnamed (the binding gives no environment)` without one, and `(not started)` when no instance of an [environment run](../guides/environments.md) got as far as reading its binding. Under a scenario's `app-logs` line, the terminal shows each unexpected log line, and `first_unparsed` and `first_unmapped`, cut at 240 bytes with `[cut at <n> of <m> bytes; the JSON report has the whole line]`, and shows a line once for each level and message, followed by `and <k> more unexpected lines with the same level and message`, such as a line a [repeated step](../guides/specifications.md#pacing-and-repeating-a-step) logs each time; the report's `app_logs.unexpected` keeps each line it lists whole.
 
 ## Results and reasons
 
@@ -388,10 +388,10 @@ An instance:
 | `logs` | text | | the folder of its `up.log` and `down.log` |
 | `specifications` | list of text | | the ids it ran, placed files included, and a file with `split: scenarios` under each instance that ran some of it |
 | `target` | text | | its binding's `environment` |
-| `up`, `down` | object | when they ran | `path`, `exit_code`, `timed_out`, `interrupted`, `error`, `duration_ms`, `log`, the path of its log, and, when it failed, `log_tail`, the log's last lines, [scrubbed](../guides/parallel-instances.md#start-the-environment-from-proctor) |
+| `up`, `down` | object | when they ran | `path`, `exit_code`, `timed_out`, `interrupted`, `error`, `duration_ms`, `log`, the path of its log, and, when it failed, `log_tail`, the log's last lines, [scrubbed](../guides/environments.md#logs-numbers-and-what-is-left-running) |
 | `recovered_down` | object | when the run before on that number never finished its own `down` | the same fields, for the `down` run first |
 | `left_running` | list of text | when there are any | each process `up` or `down` left in their process group, as `name (pid N)`, which Proctor stopped after `down` |
-| `kept` | boolean | when true | the run ran against an instance [kept up](../guides/parallel-instances.md#keep-an-environment-up) by `proctor env up`, with `--reuse-instance`, without `prepare`, `up` or `down`, and the instance stays up |
+| `kept` | boolean | when true | the run ran against an instance [kept up](../guides/environments.md#keep-an-environment-up) by `proctor env up`, with `--reuse-instance`, without `prepare`, `up` or `down`, and the instance stays up |
 | `problem` | text | when it didn't start | why, given once for the scenarios NOT_RUN `instance_not_started` on it |
 
 ### The authoritative report
@@ -533,7 +533,7 @@ The baseline and each mutant:
 
 ### The env report
 
-`env up --json`, `env down --json` and `env status --json` ([Keep an environment up](../guides/parallel-instances.md#keep-an-environment-up)) print it on stdout instead of their lines, and their messages still go to stderr (feature `env.json`):
+`env up --json`, `env down --json` and `env status --json` ([Keep an environment up](../guides/environments.md#keep-an-environment-up)) print it on stdout instead of their lines, and their messages still go to stderr (feature `env.json`):
 
 | Field | Type | When | Meaning |
 |---|---|---|---|

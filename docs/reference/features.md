@@ -164,7 +164,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `dynamodb.delete` | `dynamodb.delete`, a destructive act on one item by its whole key, with an optional `condition` ([DynamoDB updates and deletes](drivers/aws.md#dynamodb-updates-and-deletes)) | Yes: `dynamodb.delete` |
 | `dynamodb.sets` | DynamoDB sets written and read as `{ $ss: [...] }`, `{ $ns: [...] }` and `{ $bs: [...] }` instead of lists (DDB-05) | Partly: a dynamodb step's `with`, expectation or save that names `$ss`, `$ns` or `$bs`; not a claim that relies on a set reading as an object without naming its key |
 | `dynamodb.update` | `dynamodb.update`, a destructive act that writes and removes attributes of one existing item, with an optional `condition` (DDB-04) | Yes: `dynamodb.update` |
-| `env.commands` | `proctor env up`, `env down` and `env status`: an instance of the environment that stays up between runs ([Keep an environment up](../guides/parallel-instances.md#keep-an-environment-up)) | No: a command |
+| `env.commands` | `proctor env up`, `env down` and `env status`: an instance of the environment that stays up between runs ([Keep an environment up](../guides/environments.md#keep-an-environment-up)) | No: a command |
 | `env.json` | `proctor env up`, `env down` and `env status` take `--json` ([Reports](reports.md#the-env-report)) | No: a flag |
 | `env08.environment_required` | A local `run` refuses a configuration without `environment`, and `--binding` and `--env-file`, which are only for `--authoritative` (ENV-08) | No |
 | `environment` | `environment`: `proctor run` starts and stops the environment with your scripts (ENV-01) | Yes: `environment` |

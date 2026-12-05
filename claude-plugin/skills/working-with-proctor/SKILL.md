@@ -63,7 +63,7 @@ The binding says where the application runs and names the environment variables 
 
 ### The environment loop
 
-`proctor run` alone runs `environment`'s `prepare`, `up` and `down` scripts, each as a program, so start each with `#!/bin/sh`, `chmod +x` it and commit the mode (ENV-01) ([Parallel instances](../../../docs/guides/parallel-instances.md#start-the-environment-from-proctor)). While you build them, keep an instance up, so a failing scenario leaves the environment there to inspect ([Keep an environment up](../../../docs/guides/parallel-instances.md#keep-an-environment-up)):
+`proctor run` alone runs `environment`'s `prepare`, `up` and `down` scripts, each as a program, so start each with `#!/bin/sh`, `chmod +x` it and commit the mode (ENV-01) ([Start the environment from Proctor](../../../docs/guides/environments.md#start-the-environment-from-proctor)). While you build them, keep an instance up, so a failing scenario leaves the environment there to inspect ([Keep an environment up](../../../docs/guides/environments.md#keep-an-environment-up)):
 
 ```sh
 proctor env up                       # prepare and up, as proctor run runs them; prints the instance's number

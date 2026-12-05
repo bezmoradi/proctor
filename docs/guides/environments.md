@@ -1,16 +1,68 @@
 # Environments
 
-The [environment scripts](parallel-instances.md#start-the-environment-from-proctor) `prepare`, `up` and `down` start and stop what a suite runs against. They are programs of your own, usually a few lines of POSIX `sh`: Proctor gives them the instance's number, name and folder and a file for credentials (the [variables](parallel-instances.md#start-the-environment-from-proctor)), and reads the binding `up` writes. This page shows a pair of scripts and what most environments need beyond it. [`examples/environment/`](../../examples/environment/README.md) is a whole environment: a local AWS emulator with a table, and a stand-in service, on one instance or two.
+The environment scripts `prepare`, `up` and `down` start and stop what a suite runs against. They are programs of your own, usually a few lines of POSIX `sh`: Proctor gives them the instance's number, name and folder and a file for credentials, and reads the [binding](../reference/configuration.md) `up` writes. This page says how Proctor runs them and how to write them; [Parallel instances](parallel-instances.md) adds what changes when one run starts several copies at once. [`examples/environment/`](../../examples/environment/README.md) is a whole environment: a local AWS emulator with a table, and a stand-in service, on one instance or two.
 
-Proctor runs each script as a program, so it must start with `#!`, such as `#!/bin/sh`, and be executable: `chmod +x proctor/env/*.sh`, and commit the mode, which Git keeps (`git update-index --chmod=+x FILE` sets it where the file system can't). Validation refuses a script that isn't (ENV-01).
+## Start the environment from Proctor
 
-Every local `proctor run` and `proctor mutate` starts the environment with these scripts. [`proctor init`](../reference/cli.md) writes a pair to start from: `proctor/env/up.sh` starts nothing and writes the binding for an application already running at its `--base-url`, and `proctor/env/down.sh` does nothing. That is enough to check an application you start yourself; when each run should start its own, and before a CI job or `proctor mutate` can use them, make them start and stop it, as the pair below does.
+```yaml
+# proctor/proctor.yaml
+environment:
+  prepare: env/prepare.sh
+  up: env/up.sh
+  down: env/down.sh
+  binding: "${instance.dir}/binding.yaml"
+```
 
-While you write the scripts or the specifications, start the environment with `proctor env up`, so a failing scenario leaves it up to look at, validate and run against it with `proctor validate --reuse-instance N` and `proctor run --reuse-instance N` as often as needed, and stop it with `proctor env down`; the scripts run exactly as `proctor run` runs them, with nothing to set by hand ([Keep an environment up](parallel-instances.md#keep-an-environment-up)). A CI job starts the environment the same way, from the base commit's scripts, with [`--base-environment`](ci-github.md#the-environment-from-the-base-commit).
+- `up` and `down` are required, `prepare` is optional; each is a path under `proctor/`, protected and hashed like the rest of it (ENV-01). Proctor runs each as a program, not through a shell, so it must start with a `#!` line, such as `#!/bin/sh` or `#!/usr/bin/env bash`, and be executable: `chmod +x proctor/env/*.sh` and commit the bit (Git mode 100755), or `git update-index --chmod=+x FILE` where the file system can't keep it. `validate`, `run` and `mutate` refuse one that isn't (ENV-01), reading the mode from the working tree, or from the commit with `validate --commit` and `run --authoritative`. Keep a YAML file the scripts read, such as a Compose file, under `proctor/environments/`: any other YAML file under `proctor/` must be a specification the manifest lists (INT-05).
+- `binding` is where `up` writes the instance's [binding](../reference/configuration.md), an absolute path that holds `${instance.dir}`, `${instance.index}` or `${instance.name}`; it defaults to `${instance.dir}/binding.yaml`.
+- `name` is the start of every instance's name (`<name>-<number>`), such as a prefix your scripts already give Compose projects and containers: 1 to 40 lower-case letters, digits and single dashes, starting and ending with a letter or digit (ENV-01). Without it, Proctor makes it from `project`.
+- `instances` and `parallel_safe` let one run start several copies ([Parallel instances](parallel-instances.md#allow-more-than-one-instance)).
 
-## A pair of scripts
+`proctor run` then runs `prepare` once, `up` for each instance, the specifications, and `down` for each instance whose `up` was started, also when the run fails, errors or is interrupted. Every local run, and every `proctor mutate`, starts the environment this way: a configuration without `environment` is refused, and so are `--binding` and `--env-file`, which only an [authoritative run](ci-github.md) takes (exit 3, ENV-08).
 
-`up` starts the application and its database as a Compose project of the instance's own, on ports of its own, and writes the binding:
+[`proctor init`](../reference/cli.md) writes a pair to start from: `proctor/env/up.sh` starts nothing and writes the binding for an application already running at its `--base-url`, and `proctor/env/down.sh` does nothing. That is enough to check an application you start yourself; when each run should start its own, and before a CI job or `proctor mutate` can use them, make them start and stop it, as [the pair below](#a-pair-of-scripts-for-your-machine-and-ci) does.
+
+### What the scripts get
+
+Each script runs from the repository root, or with [`--base-environment`](ci-github.md#the-environment-from-the-base-commit) from a copy of the base commit's files, with its output in a log file, never on the terminal, and with these variables in place of any of the same name in Proctor's own environment:
+
+| Variable | Value |
+|---|---|
+| `PROCTOR_INSTANCE` | the instance's number, from 1 |
+| `PROCTOR_INSTANCES` | how many instances this run starts |
+| `PROCTOR_INSTANCE_NAME` | `<name>-<number>`, where `<name>` is `environment.name`, or else `project` in lower case with every other character run as one `-`, at most 40 characters |
+| `PROCTOR_INSTANCE_DIR` | the instance's own folder, mode 0700, emptied when the instance starts, for its binding, logs and state; the script may empty it itself, since Proctor keeps nothing in it |
+| `PROCTOR_ENV_FILE` | an empty file, mode 0600, outside `PROCTOR_INSTANCE_DIR`, for `NAME=value` lines such as credentials, which Proctor looks up before the environment when it loads the binding, as `mutate` does; it is deleted after `down` |
+| `PROCTOR_SHARED_DIR` | the checkout's shared folder, mode 0700, which stays from run to run, for what every instance and every later run can reuse, such as a download cache (below) |
+| `PROCTOR_CHECKOUT` | the checkout under test, the repository root: the folder the script runs in, except with `--base-environment`, whose scripts run in the base commit's copy and reach the tested files only through this variable (feature `environment.checkout`) |
+
+`prepare` gets only `PROCTOR_INSTANCES`, `PROCTOR_SHARED_DIR` and `PROCTOR_CHECKOUT` of these, runs under a lock so two runs of the project never prepare at once, and logs to its checkout's `prepare.log` (below): build shared images or fill a download cache there, so the `up` scripts, which run at the same time, don't race on them. `PROCTOR_SHARED_DIR` is `shared/` in the checkout's folder (below), so two checkouts never share it, and Proctor makes it and never empties it, so it survives runs: keep there what makes the next run faster, with a stamp of what it was made from, such as the SHA-256 of a lock file, so `prepare` can skip work that is already done (feature `environment.shared_dir`). Let `prepare` write it and `up` and `down` only read it, and write a file whole and rename it into place, since a second run of the checkout can prepare while the first one's instances read it. Delete the folder whenever no run of the checkout is going, to start afresh; the next `prepare` fills it again, and the system may clear `$TMPDIR` too.
+
+### Logs, numbers and what is left running
+
+`up` and `down` log to `up.log` and `down.log` in `$TMPDIR/proctor-instances/<name>/<number>/`, which also holds the instance's folder, `state/`, and stays after the run until the instance's number is used again. Proctor marks the number's folder before `up` and clears the mark after a `down` that succeeds. When a run takes a number whose mark is still there, because the run before was killed, the machine stopped, or its `down` failed, Proctor first runs `down` with the old folder and the same variables, so `down` still finds what `up` recorded there, such as process ids, and only then empties the folder; that `down` logs to `recover.log`, and the run's `Instance:` line says it ran. A `mutate` run also runs `down` first on a marked number, and marks the number before each copy's `up` as a run does ([How mutate runs the environment's scripts](mutation-testing.md#how-mutate-runs-the-environments-scripts)). `--up-timeout` (default 45m, for `prepare` too) and `--down-timeout` (10m) bound them; a script that overruns has its process group stopped. `up` and `down` run in one process group that Proctor holds open for the instance's whole run, so its number can't be given to anyone else's processes. After `down`, Proctor stops whatever is still in it, such as a server `up` started with `&` that `down` didn't stop (SIGTERM, then SIGKILL after 5 seconds), and the `Instance:` line and the report's `left_running` name each one. A process started with `setsid`, a daemon that leaves its session, and containers, which the container engine runs, aren't in the group: `down` must stop those itself.
+
+Instance folders live under `$TMPDIR/proctor-instances/<name>/`. Each run locks the numbers it uses there for as long as it runs, lowest free first: a lone run gets 1 to N, and a second run started meanwhile gets the next free numbers. A number [kept up](#keep-an-environment-up) isn't free. The numbers, and the `prepare` lock, belong to the project on the whole machine, so two checkouts of one repository, such as Git worktrees, never get the same number, whose ports and names their scripts would share. What belongs to one checkout, `timings.json`, `prepare.log` and the shared folder `shared/`, lives in `$TMPDIR/proctor-instances/<name>/checkouts/<checkout>/`, where `<checkout>` is the first 16 hexadecimal digits of the SHA-256 of the repository root's real path, so each checkout plans with its own durations; the plan's `weights:` line names the file it read. `proctor mutate` takes one number the same way, and passes `PROCTOR_INSTANCE`, `PROCTOR_INSTANCES` and `PROCTOR_INSTANCE_NAME` to the scripts. Scripts, slots and `--instances` need a Unix system.
+
+When `prepare`, `up` or `down` fails, the terminal says so once for `prepare`, which runs once for all instances (`ERROR prepare: no instance started, because …`), and per instance for `up` and `down`, each with the path of its log and its last 20 lines, each cut at 240 bytes. Before it shows them, Proctor replaces with `[redacted]` the credentials and secrets the run knows, the value of each of its own environment variables with a [sensitive name](../security-model.md#what-proctor-enforces), and, for `up` and `down`, every value in `PROCTOR_ENV_FILE`. The report has the same lines in the script's `log_tail` (see [Instances in the report](../reference/reports.md#instances)).
+
+### Instance names and folders
+
+Specifications and `proctor.yaml` use the instance's number, name and folder through these references, which Proctor fills in itself; no binding can set them:
+
+| Reference | Value | Where it works |
+|---|---|---|
+| `${instance.index}` | the instance's number, as in `PROCTOR_INSTANCE` | steps' `with`, expectations, invariants, driver policies and `environment.binding` |
+| `${instance.name}` | the instance's name, as in `PROCTOR_INSTANCE_NAME` | the same places |
+| `${instance.dir}` | the instance's own folder, as in `PROCTOR_INSTANCE_DIR` | steps' `with`, expectations, invariants, a cli command's `program` and `dir` (at their start), `args` and `fixed_env`, and `environment.binding` (feature `instance.dir`); any other driver policy that holds it is refused (exit 3, ENV-01) |
+
+A cli command runs a program in the instance's folder, runs in it, or gets a path in it, through `${instance.dir}` in its policy, `program: ${instance.dir}/bin/app`, `dir: ${instance.dir}/work` or `fixed_env: { HOME: "${instance.dir}/home" }`, and a step names a file there as `${instance.dir}/work/out.txt` (see [CLI checks](../reference/drivers/programs.md#cli-checks)); the report shows the path as it is. Every scenario the instance runs shares the folder, so a scenario that writes there names what it writes with `${run.id}`, as `${instance.dir}/${run.id}`, so no other scenario can leave what it reads. An fs root gets the folder through the binding `up` writes, `drivers: { files: { roots: { work: <the folder> } } }` ([File checks](../reference/drivers/programs.md#file-checks)). A path that `up` gives a cli command goes into the binding as plain text, `drivers: { cli: { values: { WORK_DIR: <the folder> } } }`, or into the command's `fixed_env` as `${instance.dir}`, both of which work under [`--base-environment`](ci-github.md#the-environment-from-the-base-commit) too. Only a secret goes into `PROCTOR_ENV_FILE`, as `NAME=value`, with the binding naming it as `NAME_env: NAME`: Proctor treats every value it reads that way as a secret and hides it as `[redacted]` wherever it appears in the run's output, so a folder given that way also hides every other path that starts with it, such as a `wrapper` in that folder, which `proof wrapper` then shows as `[redacted]/bin/wrapper`.
+
+In an authoritative run with `--binding`, `${instance.index}` and `${instance.name}` are instance 1's values, so a stack the workflow starts for it must be named as instance 1 (`<name>-1`), the same as `up` names it under `PROCTOR_INSTANCE=1`: a stack under another name makes a scope built from `${instance.name}` match nothing, and every absence check pass without looking. `${instance.dir}` is then an empty folder, mode 0700, that Proctor makes in `$TMPDIR` for the run, only when the configuration or a selected specification uses it, and deletes when the run ends. No `up` ran to put anything there, so a suite that reads what `up` left in the instance's folder can't run this way: give such a path in the binding instead, as `values` or a root. `proctor mutate` fills all three in for the instance number it takes.
+
+## A pair of scripts for your machine and CI
+
+The same `up` and `down` start the environment for `proctor run` on your machine, for `proctor mutate`, and for the authoritative run in CI with [`--base-environment`](ci-github.md#the-environment-from-the-base-commit), which runs the base commit's copy of them. This `up` starts the application and its database as a Compose project of the instance's own, on ports of its own, and writes the binding:
 
 ```sh
 #!/bin/sh
@@ -18,26 +70,42 @@ set -eu
 umask 077
 
 missing=
-for tool in docker curl; do
+for tool in docker od; do
   command -v "$tool" >/dev/null || missing="$missing $tool"
 done
 [ -z "$missing" ] || { echo "up.sh needs these on PATH:$missing" >&2; exit 1; }
 
+here=$(cd "$(dirname "$0")" && pwd)
 port() { echo $((20000 + (PROCTOR_INSTANCE - 1) * 100 + $1)); }
 q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/''/g")"; }
+compose() { docker compose --project-name "$PROCTOR_INSTANCE_NAME" --file "$here/../environments/compose.yaml" "$@"; }
+
+if [ -z "${APP_IMAGE:-}" ]; then
+  if [ "$(pwd -P)" != "$(cd "$PROCTOR_CHECKOUT" && pwd -P)" ]; then
+    echo "up.sh: no APP_IMAGE; the workflow passes it with --environment-var" >&2
+    exit 1
+  fi
+  APP_IMAGE="myapp:$PROCTOR_INSTANCE_NAME"
+  docker build --tag "$APP_IMAGE" "$PROCTOR_CHECKOUT"
+fi
+built=$(docker image inspect --format '{{.Id}}' "$APP_IMAGE")
+if [ -n "${APP_BUILT_DIGEST:-}" ] && [ "$built" != "$APP_BUILT_DIGEST" ]; then
+  echo "up.sh: $APP_IMAGE is $built, not $APP_BUILT_DIGEST, the image the build job built" >&2
+  exit 1
+fi
 
 APP_PORT=$(port 0)
 DB_PASSWORD=$(od -An -tx1 -N24 /dev/urandom | tr -d ' \n')
-export APP_PORT DB_PASSWORD
+export APP_IMAGE APP_PORT DB_PASSWORD
 printf 'MYAPP_DB_PASSWORD=%s\n' "$DB_PASSWORD" >>"$PROCTOR_ENV_FILE"
-
-docker compose --project-name "$PROCTOR_INSTANCE_NAME" --file proctor/environments/compose.yaml \
-  up --detach --wait --wait-timeout 120
+compose up --detach --wait --wait-timeout 120
+running=$(docker inspect --format '{{.Image}}' "$(compose ps -q app)")
 
 cat >"$PROCTOR_INSTANCE_DIR/binding.yaml.part" <<YAML
 environment: $(q "$PROCTOR_INSTANCE_NAME")
 drivers:
   api: { base_url: "http://127.0.0.1:$APP_PORT", user_agent: proctor/1 }
+image: { built_digest: "$built", running_digest: "$running" }
 YAML
 mv -f "$PROCTOR_INSTANCE_DIR/binding.yaml.part" "$PROCTOR_INSTANCE_DIR/binding.yaml"
 ```
@@ -45,17 +113,42 @@ mv -f "$PROCTOR_INSTANCE_DIR/binding.yaml.part" "$PROCTOR_INSTANCE_DIR/binding.y
 ```sh
 #!/bin/sh
 set -eu
-APP_PORT=$((20000 + (PROCTOR_INSTANCE - 1) * 100)) DB_PASSWORD=unused \
-  docker compose --project-name "$PROCTOR_INSTANCE_NAME" --file proctor/environments/compose.yaml \
+here=$(cd "$(dirname "$0")" && pwd)
+APP_IMAGE=unused APP_PORT=0 DB_PASSWORD=unused \
+  docker compose --project-name "$PROCTOR_INSTANCE_NAME" --file "$here/../environments/compose.yaml" \
   down --volumes --remove-orphans
 ```
 
-- **Names and ports.** Everything two instances could share is derived from `PROCTOR_INSTANCE` or `PROCTOR_INSTANCE_NAME`: the Compose project, so a docker driver's `scope` can name it ([Give each instance its own state](parallel-instances.md#give-each-instance-its-own-state)), and the ports, 100 per instance from 20000, so instance 1 has 20000 to 20099 and instance 2 20100 to 20199. Move the base when another project on the machine uses that range. `down` derives the same names, so it needs no record of what `up` did; it sets every variable the Compose file requires, with any value, since `down` only reads the project's name and services.
-- **`down` always runs.** Proctor runs `down` whenever `up` was started, also after `up` failed halfway, and runs it again with the same folder when an earlier run was killed before its `down` ([Start the environment from Proctor](parallel-instances.md#start-the-environment-from-proctor)), so it must succeed when nothing, or only part, is up: `docker compose down` on a project that doesn't exist does. Containers aren't in the process group Proctor stops after `down`, so `down` must stop them itself.
+- **What it tests.** In CI a build job builds the application from the tested commit, and the workflow passes the image and its ID with `--environment-var APP_IMAGE=… --environment-var APP_BUILT_DIGEST=…`. On your machine and under `mutate` nothing passes them, so `up` builds the image from `PROCTOR_CHECKOUT`, the copy under test: `proctor run` tests the working tree, and `APP_IMAGE=myapp:dev proctor run` an image you built. It builds only when it runs in that copy. Under `--base-environment` it runs in the base commit's copy, so a workflow that forgot `APP_IMAGE` fails instead of building the pull request's code on the verify job's host.
+- **Its files and variables.** It names its own files from `$(dirname "$0")`, which is the base commit's copy in CI, and the tested files from `PROCTOR_CHECKOUT`. Under `--base-environment` it gets only a few of the job's variables and the `--environment-var` values ([The environment from the base commit](ci-github.md#the-environment-from-the-base-commit)), so it reads nothing else from its environment.
+- **Names and ports.** Everything two instances could share is derived from `PROCTOR_INSTANCE` or `PROCTOR_INSTANCE_NAME`: the Compose project, so a docker driver's `scope` can name it ([Give each instance its own state](parallel-instances.md#give-each-instance-its-own-state)), the image tag, and the ports, 100 per instance from 20000, so instance 1 has 20000 to 20099 and instance 2 20100 to 20199. Move the base when another project on the machine uses that range. `down` derives the same names, so it needs no record of what `up` did; it sets every variable the Compose file requires, with any value, since `down` only reads the project's name and services.
+- **`down` always runs.** Proctor runs `down` whenever `up` was started, also after `up` failed halfway, and runs it again with the same folder when an earlier run was killed before its `down` ([Logs, numbers and what is left running](#logs-numbers-and-what-is-left-running)), so it must succeed when nothing, or only part, is up: `docker compose down` on a project that doesn't exist does. Containers aren't in the process group Proctor stops after `down`, so `down` must stop them itself.
 - **Credentials.** `PROCTOR_ENV_FILE` takes `NAME=value` lines: the value as it is, with no quoting, since Proctor takes everything after the first `=`, and no line break. Proctor hides every value of the file in the lines of the scripts' logs it shows and in the report, so write a secret there before anything can print it, as `up` writes the database's password before Compose starts; the binding names such a variable with `<key>_env`. A value that isn't secret, such as a path, goes into the binding as plain text.
-- **The binding.** It is YAML, so `q` quotes a value from outside the script as a single-quoted scalar, doubling each `'`; a value with a line break has no place in it. Write the binding whole under another name and rename it into place, so a reader never sees half of it; `umask 077` keeps it, like every file the script makes, to its owner.
+- **The binding.** It is YAML, so `q` quotes a value from outside the script as a single-quoted scalar, doubling each `'`; a value with a line break has no place in it. Write the binding whole under another name and rename it into place, so a reader never sees half of it; `umask 077` keeps it, like every file the script makes, to its owner. Its `image` names what the run tests, the running digest read from the started container: an authoritative run refuses a binding without it, or whose two digests differ (REP-11).
 - **Tools.** Check every tool the scripts need first and name all the missing ones at once, as `up` does, so a machine short of three tools learns it in one run. On macOS, a script that Proctor runs from an editor or an agent can get a shorter `PATH` than a terminal, without `/Applications/Docker.app/Contents/Resources/bin`, where Docker Desktop keeps `docker`: add it to `PATH` in the script when `docker` isn't found.
-- Keep a Compose file, a sim's route file and any other YAML the scripts read under `proctor/environments/` (INT-05).
+
+An authoritative run with `--binding` instead of `--base-environment` runs no script: the workflow starts the environment and writes the binding itself ([Authoritative mode](ci-github.md)), and the instance references take instance 1's values ([Instance names and folders](#instance-names-and-folders)). Prefer `--base-environment`, so CI runs the scripts you run. The [reference workflow](../../examples/github/README.md) runs a pair like this one, with identities from a stand-in identity provider, and Proctor's own CI runs it against a small application on every pull request.
+
+## Keep an environment up
+
+While you write specifications or scripts, start an instance once, so a failing scenario leaves it up to look at, and run against it as often as needed; the scripts run exactly as `proctor run` runs them, with nothing to set by hand:
+
+```sh
+proctor env up                      # prepare, then up for the lowest free number, left up
+proctor validate --reuse-instance 1 # validate with instance 1's binding and values, as run does before it sends anything
+proctor run --reuse-instance 1      # the scenarios against instance 1, without prepare, up or down
+proctor env status                  # the project's instances that are up
+proctor env down                    # down for each instance this checkout keeps up
+```
+
+- `proctor env up` runs the scripts as `proctor run` does: the same numbers, folders, variables, logs, process group, limits (`--up-timeout`, `--down-timeout`) and `down` first on a number whose last run never ran its own. `--instance N` asks for number N, from 1 to 64. When `up` succeeds and its `PROCTOR_ENV_FILE` and binding can be read, it records the instance as kept up (`kept.json` in the number's folder), prints its folder, which holds its logs, and the commands to validate and run against it and stop it, and exits 0. Otherwise it runs `down` and exits as a run would: 2 when a script fails, the case where a run's scenarios are NOT_RUN `instance_not_started`, and 3 when the binding can't be read. A number already kept up is refused (exit 3, ENV-06), and one a run holds exits 2.
+- `proctor run --reuse-instance N` runs the selected specifications against kept-up instance N, with its binding, its `PROCTOR_ENV_FILE` and its `${instance.index}`, `${instance.name}` and `${instance.dir}`, and locks its number while it runs; the instance stays up. A number that isn't kept up is refused (exit 3, ENV-06), and one another run holds exits 2. It doesn't go with `--instances`, `--authoritative`, `--up-timeout` or `--down-timeout` (exit 3, ENV-06).
+- `proctor validate --reuse-instance N` also starts the drivers with kept-up instance N's binding, its `PROCTOR_ENV_FILE` and its `${instance.*}` values, as `run` does before it sends anything, so it checks the binding and what depends on the machine without contacting the application; it doesn't lock the number. A number that isn't kept up, or a configuration without `environment`, is refused (exit 3, ENV-06), and it doesn't go with `--commit` (exit 3, ENV-06).
+- A kept number stays taken: `run`, `mutate` and `env up` skip it, and a run that can't get enough numbers says how many are kept.
+- `proctor env down` runs `down` for each instance this checkout keeps up, or with `--instance N` for that one, kept up or left up by a run that never ran its `down`, from any checkout of the project. It then stops what is left in that `down`'s process group, clears the mark and deletes `PROCTOR_ENV_FILE`. With nothing kept up it says so and exits 0; a `down` that fails exits 2 and leaves the number marked, so the next run on it runs `down` first.
+- `proctor env status` lists the project's instances that are kept up (since when, from which checkout, and the command to run against it), left up by a run that never ran `down`, or held by a run now.
+- `env up`, `env down` and `env status` take `--json` for a script or an agent, which prints [the env report](../reference/reports.md#the-env-report) instead of these lines.
+- Proctor holds an instance's process group only while a command runs. A process `up` started with `&` that still runs when `env up` ends keeps running, and the `Instance:` line names it; `down` must stop it, since Proctor can't once it has let the group go. [Processes on the host](#processes-on-the-host) shows how.
 
 ## Processes on the host
 
@@ -78,7 +171,7 @@ if [ -f "$pidfile" ]; then
 fi
 ```
 
-`down` checks that the process ID still belongs to the program before it stops it, since the number can belong to another program by then, such as after the machine restarted. Under `proctor run`, a program started with `&` stays in the process group Proctor holds for the instance, and Proctor stops whatever of it `down` leaves, naming it in the report's `left_running`; after `proctor env up`, Proctor has let the group go, so `down` must stop it ([Keep an environment up](parallel-instances.md#keep-an-environment-up)). A program that starts children of its own needs a process group of its own for `down` to stop them all: start it with `setsid PROGRAM...` on Linux, or `perl -e 'setpgrp(0, 0); exec @ARGV' PROGRAM...` on macOS, which has no `setsid`, and stop the group with `kill -TERM -- "-$pid"`.
+`down` checks that the process ID still belongs to the program before it stops it, since the number can belong to another program by then, such as after the machine restarted. Under `proctor run`, a program started with `&` stays in the process group Proctor holds for the instance, and Proctor stops whatever of it `down` leaves, naming it in the report's `left_running`; after `proctor env up`, Proctor has let the group go, so `down` must stop it ([Keep an environment up](#keep-an-environment-up)). A program that starts children of its own needs a process group of its own for `down` to stop them all: start it with `setsid PROGRAM...` on Linux, or `perl -e 'setpgrp(0, 0); exec @ARGV' PROGRAM...` on macOS, which has no `setsid`, and stop the group with `kill -TERM -- "-$pid"`.
 
 ## Waiting until it answers
 
@@ -134,7 +227,7 @@ drivers:
 ```
 
 ```sh
-# in up, with q from A pair of scripts
+# in up, with q from A pair of scripts for your machine and CI
 envdir=$(cd "$(dirname "$0")/../environments" && pwd)
 export APP_IMAGE APP_PORT
 docker compose --project-name "$PROCTOR_INSTANCE_NAME" --file "$envdir/compose.yaml" up --detach --wait
