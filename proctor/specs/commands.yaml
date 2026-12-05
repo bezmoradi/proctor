@@ -362,45 +362,6 @@ scenarios:
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor approve: --received /tmp/proctor-commands-nowhere doesn't exist\n" }
 
-  - id: CMD-010
-    name: logs normalize prints only the approved fields, scrubbed and redacted, keeps the lines a --field names, and refuses a malformed or repeated --field, a configuration without app_logs.approved and a folder
-    steps:
-      - id: all
-        do: cli.run
-        with: { command: commands-logs, args: [-c, proctor/environments/selfcheck/commands-logs/proctor.yaml, proctor/environments/selfcheck/commands-logs/app.log] }
-        expect:
-          equal:
-            $.exit_code: 0
-            $.stderr_text: ""
-            $.stdout_text: "format: \"proctor-log/1\"\ninfo \"report created\" method=POST path=/reports/7 status=201 user=alice request_id=<req-1> took=<dur-1>\nwarn \"report read\" method=GET path=/reports/7 status=200 user=bob request_id=<req-2> took=<dur-2> token=[redacted]\ninfo \"report read\" method=GET path=/reports/8 status=200 user=alice request_id=<req-1> took=<dur-3>\nunparsed lines: 1\n"
-      - id: field
-        do: cli.run
-        with: { command: commands-logs, args: [-c, proctor/environments/selfcheck/commands-logs/proctor.yaml, --field, request_id=8f2c, --field, user=alice, proctor/environments/selfcheck/commands-logs/app.log] }
-        expect:
-          equal:
-            $.exit_code: 0
-            $.stdout_text: "format: \"proctor-log/1\"\ninfo \"report created\" method=POST path=/reports/7 status=201 user=alice request_id=<req-1> took=<dur-1>\ninfo \"report read\" method=GET path=/reports/8 status=200 user=alice request_id=<req-1> took=<dur-2>\nunparsed lines: 1\n"
-      - id: malformed
-        do: cli.run
-        with: { command: commands-logs, args: [-c, proctor/environments/selfcheck/commands-logs/proctor.yaml, --field, x, proctor/environments/selfcheck/commands-logs/app.log] }
-        expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor logs normalize: --field \"x\" isn't k=v\n" }
-      - id: repeated
-        do: cli.run
-        with: { command: commands-logs, args: [-c, proctor/environments/selfcheck/commands-logs/proctor.yaml, --field, user=a, --field, user=b, proctor/environments/selfcheck/commands-logs/app.log] }
-        expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor logs normalize: --field names user twice; a line has one value per field\n" }
-      - id: no-approved
-        do: cli.run
-        with: { command: commands-logs, args: [proctor/environments/selfcheck/commands-logs/app.log] }
-        expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor logs normalize: proctor/proctor.yaml has no app_logs.approved, so there are no fields to keep; add app_logs.approved.fields first\n" }
-      - id: folder
-        do: cli.run
-        with: { command: commands-logs, args: [-c, proctor/environments/selfcheck/commands-logs/proctor.yaml, proctor/environments/selfcheck/commands-logs] }
-        expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor logs normalize: proctor/environments/selfcheck/commands-logs is a directory; give the log file itself, a regular file\n" }
-
   - id: CMD-011
     name: validate, report and version print their JSON documents, validate --commit passes a clean commit and reads the commit
     steps:
@@ -477,7 +438,7 @@ scenarios:
             $.stdout_text: "(?s)\\{\n  \"version\": \"[^\"]+\",\n  \"protocol\": 2,\n  \"features\": \\[\n.*\n    \"run\\.instances\",\n.*\n    \"validate\\.no_git\",\n.*\\]\n\\}\n"
 
   - id: CMD-012
-    name: proctor alone, an unknown command, proctor mutants, report and logs alone and the removed report failed exit 3, and proctor -v prints the version
+    name: proctor alone, an unknown command, proctor mutants and report alone and the removed logs normalize and report failed exit 3, and proctor -v prints the version
     steps:
       - id: alone
         do: cli.run
@@ -504,10 +465,9 @@ scenarios:
           contains: { $.stderr_text: "Available Commands:\n  show " }
       - id: logs
         do: cli.run
-        with: { command: commands-proctor, args: [logs] }
+        with: { command: commands-proctor, args: [logs, normalize] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "Available Commands:\n  normalize " }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown command \"logs\" for \"proctor\"\nRun 'proctor --help' for usage.\n" }
       - id: report-failed
         do: cli.run
         with: { command: commands-report, args: [failed] }

@@ -313,11 +313,6 @@ drivers:
           args: [approve]
           kind: observe
           extra_args: 7
-        commands-logs:
-          program: proctor
-          args: [logs, normalize]
-          kind: observe
-          extra_args: 7
         commands-proctor:
           program: proctor
           args: []

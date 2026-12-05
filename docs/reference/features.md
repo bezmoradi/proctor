@@ -23,7 +23,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `approvals.not_compared` | A scenario that didn't pass on its own isn't compared with its approved transcript or log | No |
 | `approve` | The `proctor approve` command | No: a command |
 | `approved_logs` | Approved logs: `approved_log: true` and `app_logs.approved` | Yes: `approved_log: true`, `app_logs.approved` |
-| `approved_logs.json_paths` | An approved log, and `proctor logs normalize`, shows a field, a key inside one or the message at a path `redaction.json_paths` lists as `[redacted]`, as the report's app-log lines do | No |
+| `approved_logs.json_paths` | An approved log shows a field, a key inside one or the message at a path `redaction.json_paths` lists as `[redacted]`, as the report's app-log lines do | No |
 | `approved_logs.message_redacted` | An approved log shows a key with a sensitive name inside an object message as `[redacted]`, as it does inside a field | No |
 | `auth01.validate_types` | Validation refuses an identity type other than `none` or `bearer` (AUTH-01) | No |
 | `auth03.distinct_ids` | Identities' `id` and `user_id` values must differ (AUTH-03) | No |

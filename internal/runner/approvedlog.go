@@ -205,7 +205,7 @@ func (r *Runner) compareLog(a *model.Approval, owner string, rec *logRecord, set
 	if len(rec.vars) == 0 {
 		subs = r.placeholders(&scenarioRecord{vars: expr.Vars{}})
 	}
-	col := r.logRules.Collect(rec.window, settings.Fields, SensitiveField(r.cfg.Redaction), nil)
+	col := r.logRules.Collect(rec.window, settings.Fields, SensitiveField(r.cfg.Redaction))
 	data := applogs.Render(col, applogs.Scrub{Clean: r.scrub.clean, Subs: transcript.OrderSubs(subs), Rules: rules,
 		Message: r.logRules.MessageField, Sorted: settings.Sorted()})
 	r.judgeApproved(logKind, a, owner, data, settings.Limit(), lr, fail)

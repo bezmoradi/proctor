@@ -83,12 +83,3 @@ unparsed lines: 1
 ```
 
 The flow is the transcripts' flow: the first run FAILs `log_not_approved` and writes `<spec id>/<id>.log` to the `Received:` folder; read it, `proctor approve RPT-001` (an id names both a scenario's transcript and its log), commit `proctor/approved/<spec id>/<id>.log` for code-owner review; later runs FAIL `log_changed` with a diff. A log whose scenario didn't pass on its own, the app-log check included, isn't compared or written (`not_compared`), and `approve` refuses it; a table's log isn't compared when any of its rows didn't pass. `proctor diff` lists `approved_log_dropped`, `scrub_widened` (a field no longer listed, a rule added or changed) and `log_order_relaxed` (`order` became `sorted`).
-
-To compare a production incident with a scenario: take the incident's lines from production with your own tools; write a scenario that sends the same request as the same kind of identity, with `approved_log: true`; run it; then
-
-```sh
-proctor logs normalize excerpt.log --field request_id=8f2c > excerpt.normalized.log
-diff excerpt.normalized.log "$RECEIVED/users/RPT-001.log"
-```
-
-and change the scenario until the only difference is the defect (or nothing, once it's fixed), then approve. `normalize` prints to stdout only and never writes a file. Proctor doesn't know production's secrets, so only the field list, the sensitive names, `redaction.json_paths` and your scrub rules keep them out of its output: read it before you share it. Proctor never fetches production logs, and an approved log always comes from a test run.
