@@ -87,6 +87,7 @@ var features = []string{
 	"diff.condition_weakened",
 	"diff.consistency_weakened",
 	"diff.covered_by_literal",
+	"diff.detects_proctor",
 	"diff.driver_command_changed",
 	"diff.driver_folders_once",
 	"diff.driver_image_changed",

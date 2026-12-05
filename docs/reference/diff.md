@@ -28,7 +28,7 @@ PROCTOR: 1 weakening(s), 0 changed action(s) or expectation(s), 0 added step(s),
 ```
 
 - One `PROCTOR WEAKENING:` line for each weakening, in the full output's order: its place, kind, `assertions_lost` when there are any, and detail, cut at 160 characters. One `PROCTOR NOTE:` line for each piece of [information](#information), which is never a weakening. Then one `PROCTOR:` line counting the weakenings, the changed actions and expectations (an edited approved file among them), the added steps and the changed protected files; a code owner must approve every protected change, weakening or not.
-- Only the `PROCTOR NOTE:` lines when no protected file changed but there is information, such as a changed file outside the protected paths that the environment reads, and nothing at all when there is neither, so a hook stays silent on a clean tree.
+- Only the `PROCTOR NOTE:` lines when no protected file changed but there is information, such as a changed file outside the protected paths that the environment reads or that names Proctor, and nothing at all when there is neither, so a hook stays silent on a clean tree.
 - The exit code is `proctor diff`'s: 0 whether or not there are weakenings, so a hook that prints it never fails. A script that must tell them apart gives `--fail-on-weakening`, which exits 1 when there is at least one (feature `diff.fail_on_weakening`), or reads `weakenings` from `--json`. `--brief` and `--json` don't go together (exit 3).
 
 ## proctor diff kinds
@@ -82,6 +82,7 @@ Each kind is a weakening unless its row says otherwise. Where a row links a page
 | `mutant_removed`, `mutant_changed`, `mutation_changed`, `mutation_removed` | a mutant was removed or plants another defect, or the `mutation` key changed or was removed (see [Mutation testing](../guides/mutation-testing.md)) |
 | `scenario_kills_no_mutant` | not a weakening: listed under [Information](#information), for an added scenario or table case that no mutant names in `killed_by` |
 | `unprotected_environment_file` | not a weakening: listed under [Information](#information), for a changed file outside the protected paths that the environment reads |
+| `detects_proctor` | not a weakening: listed under [Information](#information), for a changed file outside the protected paths whose added lines name Proctor or a binding's `user_agent` |
 | `environment_changed`, `environment_script_changed` | `environment.up`, `down`, `prepare` or `binding` changed, was added or was removed; or a protected file the environment or mutation scripts depend on changed, was added or removed, or changed mode (see [Bindings, the environment and the gates](#bindings-the-environment-and-the-gates)) |
 | `parallel_safe_enabled` | `environment.parallel_safe` became true, so a run may split the files among instances |
 | `group_left`, `place_changed` | a manifest entry, matched by its id or else by its path, left its `group`, or its `place` changed or was removed, so it may run on another instance, or no longer first or last on each; an entry whose id and path both changed matches none, so only the changed manifest is listed; joining a group and gaining a place are listed with the other changes (see [Parallel instances](../guides/parallel-instances.md)) |
@@ -130,6 +131,13 @@ Information (not weakenings):
 ```text
 Information (not weakenings):
   unprotected_environment_file app/test.env: proctor/env/up.sh names it, so the environment may read it: 2 lines changed (-1 +1); it is outside the protected paths, so a change to it needs no approval: if it sets up the test rather than the application, such as a setting the test environment starts the application with, add it to protected_paths in proctor/proctor.yaml
+```
+
+- `detects_proctor`: when the base has the configuration, each file outside the protected paths that the change adds or changes, and that has a line the base's file doesn't have holding `proctor` in any letter case, such as `PROCTOR_ENV_FILE` or `proctor-e2e`, or the `user_agent` a protected binding gives a driver in either commit, or its part before the first `/`, of at least 4 characters and without `$` (feature `diff.detects_proctor`). One entry per file: the detail names the first such line's number and the word or value it holds, and counts the others. An application can tell Proctor's requests or environment apart, such as with `if strings.HasPrefix(r.UserAgent(), "proctor")`, and behave correctly only then, so every scenario passes while real users get the bug; nothing Proctor runs can see that, since the application behaves under test ([What it doesn't guarantee](../security-model.md#what-it-doesnt-guarantee)). Read each listed line: wiring such as a `proctor` target in a Makefile or a line of documentation is harmless, and a comparison of a header, an environment variable or a host name with it isn't. A file moved unchanged, a file Git sees as binary (it holds a NUL byte) and a line the base's file already had aren't listed; `.github/`, CODEOWNERS and the protected tree are protected paths, compared elsewhere. When the base's `project` is `proctor`, the repository is Proctor's own, whose code names itself on almost every line, so only a `user_agent` counts there. It lists what a reviewer should read, not every way to detect a test: an application can also recognize a test by its data, timing or addresses, which no text search finds.
+
+```text
+Information (not weakenings):
+  detects_proctor          app/handler.py: line 5 adds "e2e-runner", the user_agent proctor/environments/local.yaml gives driver api: an application that tells Proctor's requests or environment apart can pass every scenario and behave otherwise for real users, and the file is outside the protected paths; read the line: wiring such as a Makefile target or documentation is harmless, code that compares a header, variable or host name with it isn't
 ```
 
 ## Bindings, the environment and the gates

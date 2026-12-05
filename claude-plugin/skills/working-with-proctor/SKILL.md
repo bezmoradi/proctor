@@ -38,6 +38,8 @@ It prints one `PROCTOR WEAKENING:` line per weakening, nothing when no protected
 
 A `PROCTOR NOTE:` line `scenario_kills_no_mutant` names a scenario you added that no mutant names in `killed_by`, when the project has a mutants file. It isn't a weakening, but nothing shows the scenario catches a defect rather than repeating what the code does: add a new mutant that plants the defect it is meant to catch, with `killed_by: [<its id>]`, and check with `proctor mutate --only <mutant id>` that it is killed. Don't add the scenario to an existing mutant's `killed_by`, which is a weakening (`mutant_changed`) ([Information](../../../docs/reference/diff.md#information)).
 
+A `PROCTOR NOTE:` line `detects_proctor` names a file outside `proctor/` whose added lines hold `proctor` or the `user_agent` a binding sets. Never make the application behave differently under test, such as by comparing the `User-Agent`, a `PROCTOR_` variable or a host name with Proctor's: it passes every scenario while real users get the bug. If the line is wiring, such as a Makefile target or documentation, say so in the pull request.
+
 ## What Proctor never does
 
 Don't propose features, flags or workarounds that would make Proctor do any of these; they are refused by design ([What Proctor never does](../../../docs/security-model.md#what-proctor-never-does)):

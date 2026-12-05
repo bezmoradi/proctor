@@ -1,0 +1,5 @@
+version: 2
+project: diffmut-detects
+manifest: manifest.yaml
+drivers:
+  api: { official: http }

@@ -897,3 +897,26 @@ scenarios:
             $.stdout_json.weakenings: 0
             $.stdout_json.diff.information[0]: { kind: unprotected_environment_file, file: app/test.env, detail: "proctor/env/up.sh names it, so the environment may read it: 2 lines changed (-1 +1); it is outside the protected paths, so a change to it needs no approval: if it sets up the test rather than the application, such as a setting the test environment starts the application with, add it to protected_paths in proctor/proctor.yaml" }
           length: { $.stdout_json.diff.information: 1 }
+
+  - id: DIF-020
+    name: proctor diff lists, as information, a changed file outside the protected paths whose added lines name Proctor or the user_agent a binding gives a driver, and not a line the base already had, a file moved unchanged or a workflow, which is protected
+    steps:
+      - id: diff
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/detects/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/detects/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.protected_changes: 1
+            $.stdout_json.weakenings: 1
+            $.stdout_json.diff.weakenings[0].kind: workflow_changed
+            $.stdout_json.diff.information[0]: { kind: detects_proctor, file: Makefile, detail: "line 4 adds \"proctor\", and 2 more added line(s) do too: an application that tells Proctor's requests or environment apart can pass every scenario and behave otherwise for real users, and the file is outside the protected paths; read the line: wiring such as a Makefile target or documentation is harmless, code that compares a header, variable or host name with it isn't" }
+            $.stdout_json.diff.information[1].kind: detects_proctor
+            $.stdout_json.diff.information[1].file: app/handler.py
+            $.stdout_json.diff.information[2].kind: detects_proctor
+            $.stdout_json.diff.information[2].file: app/settings.env
+          contains:
+            $.stdout_json.diff.information[1].detail: "line 5 adds \"e2e-runner\", the user_agent proctor/environments/local.yaml gives driver api: "
+            $.stdout_json.diff.information[2].detail: "line 1 adds \"PROCTOR_MODE\": "
+          length: { $.stdout_json.diff.information: 3 }
