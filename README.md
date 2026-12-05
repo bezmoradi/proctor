@@ -1,6 +1,6 @@
 # Proctor
 
-**Proctor is under active development and hasn't reached 1.0. Any release may rename or remove a command, flag, configuration key, specification field or rule, with no deprecation period, so pin the version you install and run `proctor validate` after you upgrade.**
+Every Proctor release keeps working as published. A new release may rename or remove a command, flag, configuration key, specification field or rule, and older releases get no fixes; your project names the release it's written for (`requires.proctor`), so a new release changes nothing for you until you install it and make the edits its release notes list.
 
 Proctor checks that an application still does what people agreed it should do, and refuses to report a pass when the agreement itself was quietly changed. It is for codebases where AI coding agents change the code, the tests and the test configuration in the same pull request.
 
