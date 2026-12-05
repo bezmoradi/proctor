@@ -384,7 +384,7 @@ scenarios:
           length: { "$.stdout_json.scenarios[1].steps[1].assertions": 2 }
 
   - id: SELF-022
-    name: validation refuses missing environment scripts, a fixed docker scope with parallel_safe, a docker filter that can never match its scope while accepting one that follows the instance, a split group, retry outside cleanup and a lone expect_one_of
+    name: validation refuses missing environment scripts, a fixed docker scope with instances.max above 1, a docker filter that can never match its scope while accepting one that follows the instance, a split group, retry outside cleanup and a lone expect_one_of
     steps:
       - id: scripts
         do: cli.run

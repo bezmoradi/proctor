@@ -51,7 +51,7 @@ relations:
   - act: { driver: web, target: /api/items }
     shows:
       - { driver: shell, target: items }
-environment: { up: env/up.sh, down: env/down.sh, parallel_safe: true }
+environment: { up: env/up.sh, down: env/down.sh, instances: { max: 2 } }
 mutation:
   mutants: mutations.yaml
 invariants:

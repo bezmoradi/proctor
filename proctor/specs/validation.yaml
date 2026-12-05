@@ -598,7 +598,7 @@ scenarios:
             $.stdout_json.report.findings: 18
 
   - id: VAL-017
-    name: run refuses --instances above instances.max, with --authoritative, and above 1 without parallel_safe
+    name: run refuses --instances above instances.max, with --authoritative, and above 1 without instances.max
     steps:
       - id: over-max
         do: cli.run
@@ -608,7 +608,7 @@ scenarios:
             $.exit_code: 3
             $.stdout_text: ""
           contains:
-            $.stderr_text: "--instances 3 is more than environment.instances.max (2) in proctor/environments/selfcheck/validation-run/proctor.yaml; give at most 2, or raise instances.max once the environment can run more (ENV-02)"
+            $.stderr_text: "--instances 3 is more than environment.instances.max (2) in proctor/environments/selfcheck/validation-run/proctor.yaml; give at most 2, or, once each instance's up script gives it its own state, such as its own working tree, database and host ports, raise instances.max (ENV-02)"
       - id: authoritative
         do: cli.run
         with: { command: validation-run-authoritative-instances }
@@ -618,7 +618,7 @@ scenarios:
             $.stdout_text: ""
           contains:
             $.stderr_text: "--instances is for local runs: an authoritative run checks one environment, which the trusted workflow or --base-environment starts (ENV-02)"
-      - id: unsafe
+      - id: no-max
         do: cli.run
         with: { command: validation-features-unsafe }
         expect:
@@ -626,7 +626,7 @@ scenarios:
             $.exit_code: 3
             $.stdout_text: ""
           contains:
-            $.stderr_text: "--instances 2: proctor/environments/selfcheck/validation-features/proctor.yaml doesn't declare environment.parallel_safe: true"
+            $.stderr_text: "--instances 2 is more than environment.instances.max (1) in proctor/environments/selfcheck/validation-features/proctor.yaml; give at most 1, "
 
   - id: VAL-018
     name: validate refuses a proctor.yaml at the repository root

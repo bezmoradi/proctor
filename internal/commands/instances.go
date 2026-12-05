@@ -164,9 +164,7 @@ func instancesRefusal(rep *integrity.Report, o runOptions) string {
 	case n < 1:
 		return "--instances must be at least 1 (" + instancesRule + ")"
 	case n > env.MaxInstances():
-		return fmt.Sprintf("--instances %d is more than environment.instances.max (%d) in %s; give at most %d, or raise instances.max once the environment can run more (%s)", n, env.MaxInstances(), rep.ConfigPath, env.MaxInstances(), instancesRule)
-	case n > 1 && !env.ParallelSafe:
-		return fmt.Sprintf("--instances %d: %s doesn't declare environment.parallel_safe: true, so its instances may share state such as a working tree, a database or fixed host ports; run one instance, or make each instance's up script give it its own and declare parallel_safe (%s)", n, rep.ConfigPath, instancesRule)
+		return fmt.Sprintf("--instances %d is more than environment.instances.max (%d) in %s; give at most %d, or, once each instance's up script gives it its own state, such as its own working tree, database and host ports, raise instances.max (%s)", n, env.MaxInstances(), rep.ConfigPath, env.MaxInstances(), instancesRule)
 	}
 	if err := lifecycle.Supported(); err != nil {
 		return err.Error()
@@ -478,7 +476,7 @@ func writePlan(w io.Writer, rep *integrity.Report, files []runner.SpecFile, piec
 	if len(plan.Last) > 0 {
 		fmt.Fprintf(w, "  last on every instance, adding weight %.1f to each: %s\n", weight(plan.Last), safe(names(plan.Last)))
 	}
-	if env := rep.Config.Environment; len(floor.Files) > 0 && env.ParallelSafe && env.MaxInstances() > 1 {
+	if env := rep.Config.Environment; len(floor.Files) > 0 && env.MaxInstances() > 1 {
 		guess := "durations"
 		if past.from == "" {
 			guess = "step counts, not durations"

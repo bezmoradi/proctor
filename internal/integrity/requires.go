@@ -463,9 +463,6 @@ func (u *featureUses) config(cfg string) {
 		if e.Instances != nil {
 			u.note("run.instances", cfg+" environment.instances")
 		}
-		if e.ParallelSafe {
-			u.note("run.instances", cfg+" environment.parallel_safe")
-		}
 	}
 	if holdsInstanceRef(c.Drivers) || holdsInstanceRef(c.Invariants) {
 		u.note("instance.values", cfg)

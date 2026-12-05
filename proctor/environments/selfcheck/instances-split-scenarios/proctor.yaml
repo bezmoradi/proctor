@@ -33,4 +33,3 @@ environment:
   up: env/up.sh
   down: env/down.sh
   instances: { max: 3 }
-  parallel_safe: true

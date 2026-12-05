@@ -375,8 +375,9 @@ scenarios:
             $.stdout_json.diff.weakenings[39].kind: invariant_changed
             $.stdout_json.diff.weakenings[39].scenario: invariants
             $.stdout_json.diff.weakenings[39].step: slower
-            $.stdout_json.diff.weakenings[40].kind: parallel_safe_enabled
+            $.stdout_json.diff.weakenings[40].kind: instances_enabled
             $.stdout_json.diff.weakenings[40].scenario: environment
+            $.stdout_json.diff.weakenings[40].detail: "environment.instances.max 1 became 2: a run may now split the specifications among instances, so a file that relies on another having run before it on the same environment needs a group"
             $.stdout_json.diff.weakenings[41].kind: group_left
             $.stdout_json.diff.weakenings[41].scenario: manifest
             $.stdout_json.diff.weakenings[41].step: b

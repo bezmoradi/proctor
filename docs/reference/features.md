@@ -395,7 +395,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `run.github_event` | `proctor run --authoritative --github-event`: the pull request head or base from the GitHub Actions job's event, with its name checked against the OIDC token's `event_name` ([The GitHub event](../guides/ci-github.md#the-github-event)) | No: a flag |
 | `run.id_placed_instance` | On more than one instance, a placed scenario's `${run.id}` holds the instance's number, so it differs on each | No: the form of a value Proctor makes |
 | `run.id_placed_letters` | A placed scenario's `${run.id}` adds `i` and the instance's number, so the run id keeps to lower-case letters, digits and `-` on any number of instances | No: the form of a value Proctor makes |
-| `run.instances` | Parallel instances: `environment.instances`, `parallel_safe` and `proctor run --instances` | Yes: `instances`, `parallel_safe` |
+| `run.instances` | Parallel instances: `environment.instances` and `proctor run --instances` | Yes: `instances` |
 | `run.instances_driver_list` | On several instances, the terminal lists drivers the same on every instance once, marked `(all instances)`, before each instance's own drivers ([Parallel instances](../guides/parallel-instances.md#run)) | No |
 | `run.json_refusals` | A `run` refused before it reads the configuration reports on stdout with `--json` | No |
 | `run.only` | `proctor run --only` | No: a flag |

@@ -38,4 +38,4 @@ invariants:
 environment:
   up: env/missing-up.sh
   down: env/missing-down.sh
-  parallel_safe: true
+  instances: { max: 2 }

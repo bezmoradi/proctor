@@ -4,7 +4,7 @@ An environment whose `up` and `down` scripts are a few lines of POSIX `sh` and n
 
 | Path | Contents |
 |---|---|
-| `proctor/proctor.yaml` | The `dynamodb` and `http` drivers, the `http` one with `sim_target: true`, since the status service it checks is itself a sim ([Fakes standing in for the application](../../docs/reference/drivers/fakes.md#fakes-standing-in-for-the-application)), and `environment` with `up`, `down`, two instances at most and `parallel_safe` |
+| `proctor/proctor.yaml` | The `dynamodb` and `http` drivers, the `http` one with `sim_target: true`, since the status service it checks is itself a sim ([Fakes standing in for the application](../../docs/reference/drivers/fakes.md#fakes-standing-in-for-the-application)), and `environment` with `up`, `down`, two instances at most |
 | `proctor/env/up.sh` | Checks that `curl`, `docker` and `proctor-sim` are on `PATH`, takes two ports of the instance, starts the emulator and waits for its health check, points every AWS variable at it and checks it answers for the emulator's account, makes the `notes` table, starts and waits for the status service, writes the emulator's dummy keys to `PROCTOR_ENV_FILE` and the binding to the instance's folder |
 | `proctor/env/down.sh` | Stops the status service and takes the instance's Compose project down |
 | `proctor/environments/aws.compose.yaml` | The emulator, `motoserver/moto` pinned by digest, published on `127.0.0.1` only |

@@ -34,9 +34,9 @@ func readManifest(repo Source, tree map[string]gitrepo.Entry, cfg *model.Config,
 func comparePlacement(bm, hm *model.Manifest, bc, hc *model.Config) ([]Weakening, []ExpectationChange) {
 	ws := []Weakening{}
 	var es []ExpectationChange
-	if !parallelSafe(bc) && parallelSafe(hc) {
-		ws = append(ws, Weakening{Scenario: "environment", Kind: "parallel_safe_enabled",
-			Detail: "environment.parallel_safe became true: a run may now split the specifications among instances, so a file that relies on another having run before it on the same environment needs a group"})
+	if b, h := maxInstances(bc), maxInstances(hc); b <= 1 && h > 1 {
+		ws = append(ws, Weakening{Scenario: "environment", Kind: "instances_enabled",
+			Detail: fmt.Sprintf("environment.instances.max %d became %d: a run may now split the specifications among instances, so a file that relies on another having run before it on the same environment needs a group", b, h)})
 	}
 	if bm == nil || hm == nil {
 		return ws, es
@@ -78,8 +78,11 @@ func comparePlacement(bm, hm *model.Manifest, bc, hc *model.Config) ([]Weakening
 	return ws, es
 }
 
-func parallelSafe(c *model.Config) bool {
-	return c != nil && c.Environment != nil && c.Environment.ParallelSafe
+func maxInstances(c *model.Config) int {
+	if c == nil {
+		return 1
+	}
+	return c.Environment.MaxInstances()
 }
 
 func expectText(ex *model.Expect) string {

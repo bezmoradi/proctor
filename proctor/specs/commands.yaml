@@ -204,7 +204,7 @@ scenarios:
           contains: { $.stdout_text: "INVALID   --rerun-failed: every scenario in proctor/environments/selfcheck/commands-paths/passed.json passed, so there is nothing to run again\n\nNothing was sent to the application.\nRESULT: INVALID (exit 3, local, non-authoritative)\n" }
 
   - id: CMD-006
-    name: run on instances refuses more than environment.instances.max, fewer than 1, more than 1 without parallel_safe and a --timings value other than none, and runs one instance without --instances
+    name: run on instances refuses more than environment.instances.max, fewer than 1, more than 1 without instances.max and a --timings value other than none, and runs one instance without --instances
     steps:
       - id: max
         do: cli.run
@@ -213,7 +213,7 @@ scenarios:
           args: [-c, proctor/environments/selfcheck/instances/proctor.yaml, --instances, "4"]
         timeout: 60s
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --instances 4 is more than environment.instances.max (3) in proctor/environments/selfcheck/instances/proctor.yaml; give at most 3, or raise instances.max once the environment can run more (ENV-02)\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --instances 4 is more than environment.instances.max (3) in proctor/environments/selfcheck/instances/proctor.yaml; give at most 3, or, once each instance's up script gives it its own state, such as its own working tree, database and host ports, raise instances.max (ENV-02)\n" }
       - id: zero
         do: cli.run
         with:
@@ -221,14 +221,14 @@ scenarios:
           args: [-c, proctor/environments/selfcheck/commands-paths/proctor.yaml, --instances, "0"]
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --instances must be at least 1 (ENV-02)\n" }
-      - id: parallel-safe
+      - id: no-max
         do: cli.run
         with:
           command: commands-run
           args: [-c, proctor/environments/selfcheck/commands-paths/proctor.yaml, --instances, "2"]
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "proctor run: --instances 2: proctor/environments/selfcheck/commands-paths/proctor.yaml doesn't declare environment.parallel_safe: true, " }
+          contains: { $.stderr_text: "proctor run: --instances 2 is more than environment.instances.max (1) in proctor/environments/selfcheck/commands-paths/proctor.yaml; give at most 1, " }
       - id: timings
         do: cli.run
         with:

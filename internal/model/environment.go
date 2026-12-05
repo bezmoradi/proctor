@@ -10,11 +10,10 @@ import (
 )
 
 type Environment struct {
-	Up           string          `yaml:"up" json:"up"`
-	Down         string          `yaml:"down" json:"down"`
-	Prepare      string          `yaml:"prepare" json:"prepare,omitempty"`
-	Instances    *InstanceLimits `yaml:"instances" json:"instances,omitempty"`
-	ParallelSafe bool            `yaml:"parallel_safe" json:"parallel_safe,omitempty"`
+	Up        string          `yaml:"up" json:"up"`
+	Down      string          `yaml:"down" json:"down"`
+	Prepare   string          `yaml:"prepare" json:"prepare,omitempty"`
+	Instances *InstanceLimits `yaml:"instances" json:"instances,omitempty"`
 }
 
 type InstanceLimits struct {

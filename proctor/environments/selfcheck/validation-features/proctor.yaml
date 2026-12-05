@@ -41,4 +41,3 @@ time_limits: { max_call: 2m }
 environment:
   up: env/up.sh
   down: env/down.sh
-  instances: { max: 2 }

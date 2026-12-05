@@ -50,7 +50,7 @@ func (r *Report) validateEnvironment(c *model.Config) {
 	if e.Instances != nil && (e.Instances.Max < 1 || e.Instances.Max > model.MaxInstances) {
 		r.add(Invalid, envRule, p, "environment.instances.max must be from 1 to %d, got %d", model.MaxInstances, e.Instances.Max)
 	}
-	if e.ParallelSafe {
+	if e.MaxInstances() > 1 {
 		r.checkInstanceScopes(c)
 	}
 }
@@ -71,7 +71,7 @@ func (r *Report) checkInstanceScopes(c *model.Config) {
 			entry, _ := raw.(map[string]any)
 			value, _ := entry["value"].(string)
 			if !model.HasInstanceRef(value) {
-				r.add(Invalid, envScopeRule, r.ConfigPath, "driver %s: scope[%d] value %q holds no ${instance.name} or ${instance.index}, but environment.parallel_safe lets instances share the Docker daemon; each instance would read the others' objects, or none of its own, and an absence check would pass without looking; put ${instance.name} or ${instance.index} in it", name, i, value)
+				r.add(Invalid, envScopeRule, r.ConfigPath, "driver %s: scope[%d] value %q holds no ${instance.name} or ${instance.index}, but environment.instances.max lets several instances share the Docker daemon; each instance would read the others' objects, or none of its own, and an absence check would pass without looking; put ${instance.name} or ${instance.index} in it", name, i, value)
 			}
 		}
 	}
