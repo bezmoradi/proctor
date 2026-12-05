@@ -46,7 +46,7 @@ Writing mutants:
 - The baseline (the unchanged copy) must pass, or no mutant runs (exit 2). The first `up` or `down` that fails or times out (`--up-timeout`, default 45m; `--down-timeout`, default 10m) stops the run, and the rest are `not_run`; a script past its timeout is killed with its whole process group. `--keep-going` goes on after an `up` that exits non-zero, never after a failed `down`, which may have left containers or images behind.
 - Each script's output goes to a log file, never to the terminal: `prepare.log`, and `<id>.up.log` and `<id>.down.log` for the baseline (`baseline`) and each mutant, in the instance's folder, `$TMPDIR/proctor-instances/<name>/<number>/`, which the report names as `logs` and keeps until the number is used again; a script that fails names its log in the terminal. As each copy finishes, mutate writes one line on stderr, with its verdict, time and the scenarios that failed, and one every 15 seconds while a copy runs; `--scenario-progress` adds `run`'s line for each scenario, and `--no-progress` writes none.
 - The report and the terminal show, for each scenario that failed, its first failing step and check: what was expected and what came back, with secrets and credentials hidden as in a `run` report (see [The mutate report](../reference/reports.md#the-mutate-report)). For a copy whose verdict is `error` after its scenarios ran, they show its first ERROR step, or the first scenario that didn't run, with its reason and message (`first_error`), so you needn't run the mutant again to find it.
-- Write some mutants without reading the specifications, or have someone else write them, so the score measures the specifications rather than their fit to known defects. Each full image build takes time, so use `--only` while writing them, and `--killed-by-only` to run fewer scenarios per mutant.
+- Write some mutants without reading the specifications, or have someone else write them, so the score measures the specifications rather than their fit to known defects. Each full image build takes time, so use `--mutants` to run a few while writing them, `--only` to run them against a few scenarios, as `run --only` picks them, and `--killed-by-only` to run fewer scenarios per mutant.
 
 ## How mutate runs the environment's scripts
 
@@ -111,7 +111,7 @@ A good mutant changes what the application does, in a way a user or a caller cou
 
 1. Read each mutant and drop those that don't fit; the agent can't tell a defect from a change that's equally correct.
 2. Add the rest to the mutants file and run `proctor validate`, which refuses any edit that doesn't apply (MUT-01).
-3. Run them with `proctor mutate --only <id>,<id>`, or all of them, and read each survivor: either a scenario is missing, or the mutant doesn't change behavior and should go.
+3. Run them with `proctor mutate --mutants <id>,<id>`, or all of them, and read each survivor: either a scenario is missing, or the mutant doesn't change behavior and should go.
 
 The mutants file is under `proctor/`, so adding the draft needs a code owner's approval like any other protected change.
 

@@ -284,7 +284,7 @@ func (r *Report) checkEntriesUsed(entries map[string][]model.PolicyEntry, used m
 	}
 }
 
-const wholeSuite = "This check judges the whole suite, every listed specification, even under run --only or mutate --scenarios: while the suite grows, remove what no scenario uses yet, or add the scenario that uses it"
+const wholeSuite = "This check judges the whole suite, every listed specification, even under run --only or mutate --only: while the suite grows, remove what no scenario uses yet, or add the scenario that uses it"
 
 func markCheckedSetup(ds []described, c *model.Config, checked map[model.StepRef]bool) {
 	for i, d := range ds {

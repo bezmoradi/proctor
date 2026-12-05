@@ -306,7 +306,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `mutate.killed_by_only` | `proctor mutate --killed-by-only` runs each mutant with `killed_by` against only those scenarios | No: a flag |
 | `mutate.killed_by_only_baseline` | With `proctor mutate --killed-by-only`, the baseline runs only the scenarios the selected mutants' `killed_by` name when each of them has `killed_by`, and the `Baseline:` line and `selected.baseline_scenarios` say so | No: a flag |
 | `mutate.logs` | `proctor mutate` writes each script's output to a log file and one progress line per copy (`--scenario-progress` for every scenario) | No |
-| `mutate.scenarios_selection` | `proctor mutate --scenarios` takes table and specification ids | No: a flag |
+| `mutate.selection` | `proctor mutate --mutants` picks mutants and `--only` the scenarios, tables, table cases or specifications they run against, as `run --only` takes them; both take commas and repeats | No: a flag |
 | `mysql` | The mysql driver: `mysql.query` runs one parameterized, read-only query on MySQL or MariaDB, after the check that its user can only read the declared objects (DB-04, MYSQL-01, [MySQL checks](drivers/databases.md#mysql-checks)) | Yes: `official: mysql` |
 | `notebook` | The notebook driver: `notebook.received` reads the notebook a home-made fake writes, one JSON line per message the application sent it ([Home-made fakes](drivers/notebook.md)) | Yes: `official: notebook` |
 | `notebook.secret_scan` | A credential or secret Proctor knows in what the application sent, as a `notebook.received` step read it, fails the step (`secret_sent_to_fake`, see [Reading a notebook](drivers/notebook.md#reading-a-notebook)) | No |

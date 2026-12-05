@@ -25,7 +25,8 @@ import (
 
 type mutateOptions struct {
 	common
-	only, scenarios, report              string
+	report                               string
+	mutants, only                        []string
 	keepGoing, authoritative, noProgress bool
 	killedByOnly, scenarioProgress       bool
 	upTimeout, downTimeout               time.Duration
@@ -41,7 +42,8 @@ func newMutateCmd(stdout, stderr io.Writer) *cobra.Command {
 		Use:   "mutate",
 		Short: "Build and run each declared mutant of the application from a copy of the working tree, and check that the specifications fail it",
 		Example: `  proctor mutate
-  proctor mutate --only M-01,M-02 --report /tmp/mutate.json
+  proctor mutate --mutants M-01,M-02 --report /tmp/mutate.json
+  proctor mutate --mutants M-03 --only USR-001 --only USR-002
   proctor mutate --killed-by-only`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -51,8 +53,8 @@ func newMutateCmd(stdout, stderr io.Writer) *cobra.Command {
 	}
 	addCommon(cmd, &o.common)
 	f := cmd.Flags()
-	f.StringVar(&o.only, "only", "", "run only these mutants, by id, comma-separated (the baseline always runs)")
-	f.StringVar(&o.scenarios, "scenarios", "", "run only these scenarios, tables, table cases or specifications, by id, comma-separated, in file order")
+	f.StringSliceVar(&o.mutants, "mutants", nil, "run only these mutants, by id (comma-separated or repeated); the baseline always runs")
+	f.StringSliceVar(&o.only, "only", nil, "run every copy against just these scenarios, tables, table cases or specification ids, as run --only takes them (comma-separated or repeated); every selected mutant's killed_by must be among them")
 	f.StringVar(&o.report, "report", "", "where to write the JSON report, with mode 0600")
 	f.BoolVar(&o.keepGoing, "keep-going", false, "go on to the next mutant after an up script fails (never after a down script fails or an up script times out)")
 	f.DurationVar(&o.upTimeout, "up-timeout", 45*time.Minute, "time limit for each run of the up script")
@@ -104,11 +106,11 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	if !o.set("call-timeout") {
 		o.callTimeout = 0
 	}
-	only, err := idList("--only", o.only)
+	chosen, err := idList("--mutants", o.mutants)
 	if err != nil {
 		return refuse(err.Error())
 	}
-	picked, err := idList("--scenarios", o.scenarios)
+	picked, err := idList("--only", o.only)
 	if err != nil {
 		return refuse(err.Error())
 	}
@@ -144,7 +146,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	if code != exitOK {
 		return emit(func(w io.Writer, asJSON bool) int { return write(w, asJSON, "MUTATE", rep, dc, code, resultName(code)) })
 	}
-	mutants, specs, err := selectMutation(rep, only, picked)
+	mutants, specs, err := selectMutation(rep, chosen, picked)
 	if err != nil {
 		return refuse(err.Error())
 	}
@@ -587,16 +589,13 @@ func (p *mutateProgress) close() {
 	p.halt()
 }
 
-func idList(flag, raw string) ([]string, error) {
-	if raw == "" {
-		return nil, nil
-	}
+func idList(flag string, raw []string) ([]string, error) {
 	var out []string
 	seen := map[string]bool{}
-	for _, part := range strings.Split(raw, ",") {
+	for _, part := range raw {
 		id := strings.TrimSpace(part)
 		if id == "" {
-			return nil, fmt.Errorf("%s has an empty id; give ids separated by commas", flag)
+			return nil, fmt.Errorf("%s has an empty id; give ids separated by commas or repeat the flag", flag)
 		}
 		if !seen[id] {
 			seen[id] = true
@@ -606,17 +605,17 @@ func idList(flag, raw string) ([]string, error) {
 	return out, nil
 }
 
-func selectMutation(rep *integrity.Report, only, picked []string) ([]model.Mutant, []runner.SpecFile, error) {
+func selectMutation(rep *integrity.Report, chosen, picked []string) ([]model.Mutant, []runner.SpecFile, error) {
 	mutants := rep.Mutants
-	if len(only) > 0 {
+	if len(chosen) > 0 {
 		known := map[string]bool{}
 		for _, m := range rep.Mutants {
 			known[m.ID] = true
 		}
 		want := map[string]bool{}
-		for _, id := range only {
+		for _, id := range chosen {
 			if !known[id] {
-				return nil, nil, fmt.Errorf("--only names %q, which isn't a mutant in %s%s", id, rep.MutantsPath, scenarioHint(rep, id))
+				return nil, nil, fmt.Errorf("--mutants names %q, which isn't a mutant in %s%s", id, rep.MutantsPath, scenarioHint(rep, id))
 			}
 			want[id] = true
 		}
@@ -633,7 +632,7 @@ func selectMutation(rep *integrity.Report, only, picked []string) ([]model.Mutan
 	}
 	selected, _, err := selectScenarios(rep, picked, "")
 	if err != nil {
-		return nil, nil, fmt.Errorf("--scenarios: %v", err)
+		return nil, nil, fmt.Errorf("--only: %v", err)
 	}
 	want := map[string]bool{}
 	var out []runner.SpecFile
@@ -648,7 +647,7 @@ func selectMutation(rep *integrity.Report, only, picked []string) ([]model.Mutan
 	for _, m := range mutants {
 		for _, id := range m.KilledBy {
 			if !want[id] {
-				return nil, nil, fmt.Errorf("mutant %s has killed_by %s, which --scenarios leaves out; select it too, or leave the mutant out with --only", m.ID, id)
+				return nil, nil, fmt.Errorf("mutant %s has killed_by %s, which --only leaves out; select it too, or leave the mutant out with --mutants", m.ID, id)
 			}
 		}
 	}
@@ -657,9 +656,9 @@ func selectMutation(rep *integrity.Report, only, picked []string) ([]model.Mutan
 
 func scenarioHint(rep *integrity.Report, id string) string {
 	if _, _, err := selectScenarios(rep, []string{id}, ""); err == nil {
-		return "; it names a scenario, table or specification: mutate's --only picks mutants, and --scenarios picks the scenarios they run against"
+		return "; it names a scenario, table or specification: --mutants picks mutants, and --only picks the scenarios they run against, as run --only does"
 	}
-	return "; to choose scenarios, use --scenarios"
+	return ""
 }
 
 func mutantIDs(ms []model.Mutant) []string {

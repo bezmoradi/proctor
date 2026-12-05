@@ -93,7 +93,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 0, $.stdout_truncated: false }
           matches:
-            $.stdout_text: "(?ms).*^approvals\\.not_compared$.*^cleanup\\.eventually$.*^cleanup\\.unless_passed$.*^diff\\.added_steps$.*^drivers\\.restart$.*^http\\.body_fill_fast$.*^http\\.cookies$.*^http\\.set_cookies$.*^http\\.virtual_hosts$.*^int05\\.validate_unlisted$.*^invariants$.*^mode03\\.identity_required$.*^mutants\\.validate_edits$.*^mutate\\.env_file$.*^mutate\\.scenarios_selection$.*^progress\\.revised_results$.*^rep11\\.images$.*^report\\.show$.*^requires$.*^run\\.only$.*^run\\.rerun_failed$.*^save\\.capture$.*^save\\.secret$.*"
+            $.stdout_text: "(?ms).*^approvals\\.not_compared$.*^cleanup\\.eventually$.*^cleanup\\.unless_passed$.*^diff\\.added_steps$.*^drivers\\.restart$.*^http\\.body_fill_fast$.*^http\\.cookies$.*^http\\.set_cookies$.*^http\\.virtual_hosts$.*^int05\\.validate_unlisted$.*^invariants$.*^mode03\\.identity_required$.*^mutants\\.validate_edits$.*^mutate\\.env_file$.*^mutate\\.selection$.*^progress\\.revised_results$.*^rep11\\.images$.*^report\\.show$.*^requires$.*^run\\.only$.*^run\\.rerun_failed$.*^save\\.capture$.*^save\\.secret$.*"
 
   - id: SELF-008
     name: validate refuses a specification file the manifest doesn't list

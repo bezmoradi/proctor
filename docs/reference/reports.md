@@ -502,7 +502,7 @@ A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fie
 | `aborted` | boolean | after an interrupt | `true` |
 | `trust` | object | | as in the local run report |
 | `provenance` | object | | `proctor_version`, `repository`, `config`, `mutants` (the mutants file), `sha256`, `started_at`, `ended_at` and `duration_ms` |
-| `selected` | object | | `mutants`, `scenarios`, and `killed_by_only: true` with `--killed-by-only`, with `baseline_scenarios` when the baseline ran only the mutants' `killed_by` (feature `mutate.killed_by_only_baseline`) |
+| `selected` | object | | `mutants` (those `--mutants` picks, or every one), `scenarios` (the IDs `--only` gives), and `killed_by_only: true` with `--killed-by-only`, with `baseline_scenarios` when the baseline ran only the mutants' `killed_by` (feature `mutate.killed_by_only_baseline`) |
 | `logs` | text | | the folder of the scripts' logs |
 | `prepare` | object | when `environment` has `prepare` | the `prepare` script's run, as `up` below |
 | `baseline`, `mutants` | object, list of objects | | the unchanged copy and each mutant, below |

@@ -516,7 +516,7 @@ scenarios:
     steps:
       - id: verdicts
         do: cli.run
-        with: { command: diffmut-mutate, args: [--only, "M-01,M-02,M-03,M-04"] }
+        with: { command: diffmut-mutate, args: [--mutants, "M-01,M-02,M-03,M-04"] }
         timeout: 60s
         expect:
           equal:
@@ -550,7 +550,7 @@ scenarios:
           length: { $.stdout_json.mutants: 4, "$.stdout_json.mutants[1].files": 1, "$.stdout_json.mutants[0].failures": 1 }
       - id: env-file
         do: cli.run
-        with: { command: diffmut-mutate, args: [--only, M-08] }
+        with: { command: diffmut-mutate, args: [--mutants, M-08] }
         timeout: 60s
         expect:
           equal:
@@ -567,7 +567,7 @@ scenarios:
     steps:
       - id: up-fails
         do: cli.run
-        with: { command: diffmut-mutate, args: [--only, "M-01,M-05,M-06"] }
+        with: { command: diffmut-mutate, args: [--mutants, "M-01,M-05,M-06"] }
         timeout: 60s
         expect:
           equal:
@@ -583,7 +583,7 @@ scenarios:
             $.stdout_json.stopped: the up script exited 1 for M-05
       - id: keep-going
         do: cli.run
-        with: { command: diffmut-mutate, args: [--keep-going, --only, "M-05,M-06,M-07"] }
+        with: { command: diffmut-mutate, args: [--keep-going, --mutants, "M-05,M-06,M-07"] }
         timeout: 60s
         expect:
           equal:
@@ -618,7 +618,7 @@ scenarios:
             $.stdout_json.stopped: "the baseline (the unchanged copy) didn't pass, so no mutant ran: failed: 1 scenario(s) failed on the unchanged copy"
 
   - id: DIF-011
-    name: proctor mutate refuses --authoritative, a configuration without a mutation key, an unknown --only and a --scenarios that leaves out a killed_by
+    name: proctor mutate refuses --authoritative, a configuration without a mutation key, an unknown --mutants, a scenario given to --mutants and an --only that leaves out a killed_by
     steps:
       - id: authoritative
         do: cli.run
@@ -634,16 +634,22 @@ scenarios:
           contains: { $.stderr_text: "proctor mutate: proctor/proctor.yaml has no mutation key, so there are no mutants to run; add one that names the mutants file, as the mutation testing guide shows; see MUT-01" }
       - id: unknown-mutant
         do: cli.run
-        with: { command: diffmut-mutate, args: [--only, M-99] }
+        with: { command: diffmut-mutate, args: [--mutants, M-99] }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "proctor mutate: --only names \"M-99\", which isn't a mutant in proctor/environments/selfcheck/diffmut-mutate/mutants.yaml" }
+          contains: { $.stderr_text: "proctor mutate: --mutants names \"M-99\", which isn't a mutant in proctor/environments/selfcheck/diffmut-mutate/mutants.yaml" }
+      - id: scenario-as-mutant
+        do: cli.run
+        with: { command: diffmut-mutate, args: [--mutants, X-001] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "it names a scenario, table or specification: --mutants picks mutants, and --only picks the scenarios they run against, as run --only does" }
       - id: scenarios
         do: cli.run
-        with: { command: diffmut-mutate, args: [--scenarios, X-002] }
+        with: { command: diffmut-mutate, args: [--only, X-002] }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "proctor mutate: mutant M-03 has killed_by X-001, which --scenarios leaves out" }
+          contains: { $.stderr_text: "proctor mutate: mutant M-03 has killed_by X-001, which --only leaves out; select it too, or leave the mutant out with --mutants" }
 
   - id: DIF-012
     name: validation refuses mutants whose edits don't apply once, that edit a protected file, or name an unknown scenario, an id in the wrong form, a duplicate id or nothing to change, and a mutation without environment (MUT-01)
@@ -782,7 +788,7 @@ scenarios:
     steps:
       - id: killed-by-only
         do: cli.run
-        with: { command: diffmut-mutate, args: [--killed-by-only, --only, M-03] }
+        with: { command: diffmut-mutate, args: [--killed-by-only, --mutants, M-03] }
         timeout: 60s
         expect:
           equal:

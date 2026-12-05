@@ -299,7 +299,7 @@ var features = []string{
 	"mutate.killed_by_only",
 	"mutate.killed_by_only_baseline",
 	"mutate.logs",
-	"mutate.scenarios_selection",
+	"mutate.selection",
 	"mysql",
 	"notebook",
 	"notebook.secret_scan",
