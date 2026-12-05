@@ -38,12 +38,12 @@ version=${SETUP_PROCTOR_VERSION-}
 pin=${SETUP_PROCTOR_SHA256-}
 dir=${SETUP_PROCTOR_INSTALL_DIR-}
 
-if [ "$version" != latest ] && ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-	fail "version is '$(shown "$version")', not latest or a release version MAJOR.MINOR.PATCH without a v, such as 0.8.0."
+if [ "$version" != latest ] && ! [[ $version =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+	fail "version is '$(shown "$version")', not latest, a release series MAJOR.MINOR such as 0.8, or a release version MAJOR.MINOR.PATCH such as 0.8.1, without a v."
 fi
 if [ -n "$pin" ]; then
 	[[ $pin =~ ^[0-9a-f]{64}$ ]] || fail "sha256 isn't 64 lower-case hexadecimal digits."
-	[ "$version" != latest ] || fail "sha256 pins one release's archive, so give that release's version too, not latest."
+	[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "sha256 pins one release's archive, so give that release's version MAJOR.MINOR.PATCH too, not $version."
 fi
 if [ -n "$dir" ]; then
 	! [[ $dir =~ [[:cntrl:]] ]] || fail "install-dir holds a control character."
@@ -53,6 +53,12 @@ if [ "$version" = latest ]; then
 	command -v gh >/dev/null 2>&1 || fail "gh isn't installed, and setup-proctor asks GitHub for the latest release with it."
 	tag=$(gh release view -R "$repo" --json tagName --jq .tagName) || fail "couldn't ask GitHub for the latest release of $repo."
 	[[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "the latest release of $repo is tagged '$(shown "$tag")', not vMAJOR.MINOR.PATCH."
+	version=${tag#v}
+elif [[ $version =~ ^[0-9]+\.[0-9]+$ ]]; then
+	command -v gh >/dev/null 2>&1 || fail "gh isn't installed, and setup-proctor asks GitHub for the newest release of series $version with it."
+	tags=$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name') || fail "couldn't ask GitHub for the releases of $repo."
+	tag=$(printf '%s\n' "$tags" | { grep -Ex "v${version//./\\.}\.(0|[1-9][0-9]*)" || true; } | sort -t. -k3,3n | tail -n 1)
+	[ -n "$tag" ] || fail "$repo has no published release of series $version, tagged v$version.PATCH; see https://github.com/$repo/releases."
 	version=${tag#v}
 else
 	tag="v$version"

@@ -3,11 +3,11 @@ description: Download a Proctor release, check its signed provenance, its checks
 
 inputs:
   version:
-    description: The release, latest or MAJOR.MINOR.PATCH without a v, such as 0.8.0.
+    description: The release, without a v; latest, a release series MAJOR.MINOR such as "0.8" for its newest published release, or MAJOR.MINOR.PATCH such as 0.8.1.
     required: false
     default: latest
   sha256:
-    description: The SHA-256 of the release's archive for the runner's platform, from its SHA256SUMS; needs version to name the release.
+    description: The SHA-256 of the release's archive for the runner's platform, from its SHA256SUMS; needs version to be that release's MAJOR.MINOR.PATCH.
     required: false
     default: ''
   install-dir:
