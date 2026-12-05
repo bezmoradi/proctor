@@ -70,7 +70,7 @@ In GitHub Actions, the `setup-proctor` action installs a release for the runner'
 - id: proctor
   uses: bezmoradi/proctor/actions/setup-proctor@<commit>
   with:
-    version: "0.8"
+    version: "0.9"
 - run: proctor validate
 ```
 
