@@ -23,13 +23,16 @@ var fullSHA = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 var eventNames = "pull_request, pull_request_review, merge_group and push"
 
 type ghEvent struct {
-	name    string
-	sha     string
-	prHead  string
-	base    string
-	after   string
-	isPR    bool
-	isGroup bool
+	name     string
+	sha      string
+	prHead   string
+	base     string
+	after    string
+	isPR     bool
+	isGroup  bool
+	number   int
+	headRef  string
+	headRepo string
 }
 
 type eventError struct {
@@ -118,8 +121,13 @@ func readGitHubEvent() (*ghEvent, error) {
 		Before      *string `json:"before"`
 		After       *string `json:"after"`
 		PullRequest *struct {
-			Head *struct {
-				SHA *string `json:"sha"`
+			Number int `json:"number"`
+			Head   *struct {
+				SHA  *string `json:"sha"`
+				Ref  string  `json:"ref"`
+				Repo *struct {
+					FullName string `json:"full_name"`
+				} `json:"repo"`
 			} `json:"head"`
 		} `json:"pull_request"`
 		MergeGroup *struct {
@@ -146,6 +154,10 @@ func readGitHubEvent() (*ghEvent, error) {
 		}
 		if ev.prHead, err = field(doc.PullRequest.Head.SHA, "pull_request.head.sha"); err != nil {
 			return nil, err
+		}
+		ev.number, ev.headRef = doc.PullRequest.Number, doc.PullRequest.Head.Ref
+		if doc.PullRequest.Head.Repo != nil {
+			ev.headRepo = doc.PullRequest.Head.Repo.FullName
 		}
 	case ev.isGroup:
 		if doc.MergeGroup == nil {
@@ -239,7 +251,7 @@ event file. See docs/guides/ci-github.md.`,
 		},
 	}
 	base.Flags().StringVarP(&repoDir, "repo", "r", ".", "repository directory")
-	cmd.AddCommand(base)
+	cmd.AddCommand(base, newCIApprovalCmd(stdout, stderr))
 	return cmd
 }
 

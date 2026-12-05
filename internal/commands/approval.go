@@ -1,0 +1,374 @@
+package commands
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"proctor/internal/github"
+	"proctor/internal/gitrepo"
+	"proctor/internal/integrity"
+	"proctor/internal/protdiff"
+)
+
+type approvalOptions struct {
+	repo, config, label string
+	owners              []string
+}
+
+type approvalResult struct {
+	ApprovedHead     *string  `json:"approved_head"`
+	How              string   `json:"how,omitempty"`
+	By               []string `json:"by,omitempty"`
+	At               string   `json:"at,omitempty"`
+	ProtectedChanges int      `json:"protected_changes"`
+	Reason           string   `json:"reason,omitempty"`
+}
+
+const (
+	approvedByReview = "review"
+	approvedByLabel  = "label"
+	approvedByGroup  = "merge_group"
+)
+
+func newCIApprovalCmd(stdout, stderr io.Writer) *cobra.Command {
+	var o approvalOptions
+	cmd := &cobra.Command{
+		Use:   "approval",
+		Short: "Print whether a code owner approved this GitHub Actions job's pull request head, as JSON for run --approved-head",
+		Long: `Reads the job's event as proctor ci base does, counts the protected changes between the base and
+the checked-out commit from Git objects, as proctor diff does, and asks GitHub's API, with
+GITHUB_TOKEN, whether the pull request head is approved:
+
+  - by review: every changed protected file has an approval of the head itself, the reviewer's
+    latest review, by a user its rule in the base commit's CODEOWNERS names; a file a team owns
+    counts when GitHub's review decision for the head is APPROVED, since a job's token can't list
+    a team's members;
+  - by label, with --label NAME: the label is on the pull request, and the last time it was added
+    was by an allowed actor (--owner LOGIN, or else a user CODEOWNERS names for every changed
+    protected file), after the head was pushed: after this workflow's first run for the head and
+    after the last force push.
+
+A merge group is approved, since only pull requests that met the branch's rules join one, and a
+tested commit with no protected change needs no approval. It prints one JSON object:
+approved_head, the commit for run --approved-head, or null with reason; how (review, label or
+merge_group), by, at and protected_changes. The token needs contents: read and pull-requests:
+read, and actions: read with --label. GITHUB_API_URL and GITHUB_GRAPHQL_URL name the API.
+
+Exit codes: 0 decided, approved or not; 2 GitHub's API failed; 3 a bad flag, event or variable;
+4 the checkout doesn't match the event. See docs/guides/ci-github.md.`,
+		Example: `  approved=$(proctor ci approval --label review-override --owner octocat | jq -r '.approved_head // empty')`,
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return exitWith(ciApproval(cmd.Context(), o, stdout, stderr))
+		},
+	}
+	f := cmd.Flags()
+	f.StringVarP(&o.repo, "repo", "r", ".", "repository directory")
+	f.StringVarP(&o.config, "config", "c", "proctor/proctor.yaml", "the configuration whose protected files count")
+	f.StringVar(&o.label, "label", "", "a label that approves the head when an allowed actor added it after the head's last push, such as review-override")
+	f.StringArrayVar(&o.owners, "owner", nil, "a GitHub login allowed to approve with --label; repeat for more; without it, a user CODEOWNERS names for every changed protected file")
+	return cmd
+}
+
+func ciApproval(ctx context.Context, o approvalOptions, stdout, stderr io.Writer) int {
+	fail := func(code int, format string, args ...any) int {
+		fmt.Fprintf(stderr, "proctor ci approval: %s\n", safe(fmt.Sprintf(format, args...)))
+		return code
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	for _, l := range o.owners {
+		if !loginPattern.MatchString(strings.TrimPrefix(l, "@")) {
+			return fail(exitInvalid, "--owner %q isn't a GitHub login", l)
+		}
+	}
+	if len(o.owners) > 0 && o.label == "" {
+		return fail(exitInvalid, "--owner names who may add --label, so give --label too")
+	}
+	ev, err := readGitHubEvent()
+	if err != nil {
+		return fail(eventExit(err), "%s", err.Error())
+	}
+	if !ev.isPR && !ev.isGroup {
+		return fail(exitInvalid, "MODE-07: a %s event has no pull request to approve; run it on pull_request, pull_request_review or merge_group", ev.name)
+	}
+	repo, err := gitrepo.Open(o.repo)
+	if err != nil {
+		return fail(exitInvalid, "%s", err.Error())
+	}
+	head, err := repo.ResolveCommit("HEAD")
+	if err != nil {
+		return fail(exitIntegrity, "INT-09: the checkout: %s; run it in a Git checkout of the commit the event is about", err.Error())
+	}
+	base, prHead, err := ev.commits(repo, head)
+	if err != nil {
+		return fail(eventExit(err), "%s", err.Error())
+	}
+	ch, err := protdiff.Compute(repo, base, head, o.config)
+	if err != nil {
+		return fail(exitIntegrity, "INT-08: %v; check that this clone has both commits, and fetch them if not", err)
+	}
+	res := &approvalResult{ProtectedChanges: ch.Count()}
+	switch {
+	case ev.isGroup:
+		res.ApprovedHead, res.How = &head, approvedByGroup
+		res.Reason = "a merge group holds only pull requests that met the branch's rules"
+	case ch.Count() == 0:
+		res.Reason = "the tested commit makes no protected change, so nothing needs approval"
+	default:
+		codeowners, err := baseCodeowners(repo, base)
+		if err != nil {
+			return fail(exitIntegrity, "INT-08: reading the base commit's CODEOWNERS: %v", err)
+		}
+		api := &github.API{Client: github.Client(15 * time.Second), URL: os.Getenv("GITHUB_API_URL"), GraphQL: os.Getenv("GITHUB_GRAPHQL_URL"), Repo: os.Getenv("GITHUB_REPOSITORY"), Token: os.Getenv("GITHUB_TOKEN")}
+		if api.URL == "" {
+			api.URL = "https://api.github.com"
+		}
+		if api.GraphQL == "" {
+			api.GraphQL = strings.TrimRight(api.URL, "/") + "/graphql"
+		}
+		if os.Getenv("GITHUB_TOKEN") == "" || os.Getenv("GITHUB_REPOSITORY") == "" {
+			return fail(exitInvalid, "GITHUB_TOKEN and GITHUB_REPOSITORY must be set: the job's token, with contents: read and pull-requests: read, asks GitHub for the reviews (INT-23)")
+		}
+		if ev.number <= 0 {
+			return fail(exitInvalid, "MODE-07: the %s event file has no pull_request.number; leave GITHUB_EVENT_PATH as GitHub sets it", ev.name)
+		}
+		if err := decideApproval(ctx, api, ev, prHead, codeowners, changedPaths(ch), o, res); err != nil {
+			return fail(exitError, "asking GitHub: %v; check that the job's token has contents: read, pull-requests: read and, with --label, actions: read, and run again (INT-23)", err)
+		}
+	}
+	data, err := json.Marshal(res)
+	if err != nil {
+		return fail(exitError, "%v", err)
+	}
+	fmt.Fprintln(stdout, string(data))
+	return exitOK
+}
+
+func baseCodeowners(repo *gitrepo.Repo, base string) ([]byte, error) {
+	tree, err := repo.Tree(base)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range integrity.CodeownersPaths {
+		if e, ok := tree[p]; ok && e.Regular() {
+			return repo.Blob(e.OID)
+		}
+	}
+	return nil, nil
+}
+
+func changedPaths(ch *protdiff.Result) []string {
+	var paths []string
+	for _, f := range ch.Files {
+		paths = append(paths, f.Path)
+		if f.From != "" {
+			paths = append(paths, f.From)
+		}
+	}
+	sort.Strings(paths)
+	return slices.Compact(paths)
+}
+
+func ownerSets(codeowners []byte, paths []string) (users map[string][]string, teams map[string]bool) {
+	users, teams = map[string][]string{}, map[string]bool{}
+	for _, p := range paths {
+		for _, o := range github.Owners(codeowners, p) {
+			login := strings.ToLower(strings.TrimPrefix(o, "@"))
+			switch {
+			case !strings.HasPrefix(o, "@"):
+			case strings.Contains(login, "/"):
+				teams[p] = true
+			default:
+				users[p] = append(users[p], login)
+			}
+		}
+	}
+	return users, teams
+}
+
+func decideApproval(ctx context.Context, api *github.API, ev *ghEvent, prHead string, codeowners []byte, paths []string, o approvalOptions, res *approvalResult) error {
+	users, teams := ownerSets(codeowners, paths)
+	reviews, err := api.Reviews(ctx, ev.number)
+	if err != nil {
+		return err
+	}
+	latest := map[string]github.Review{}
+	for _, r := range reviews {
+		login := strings.ToLower(r.User.Login)
+		switch r.State {
+		case "APPROVED", "CHANGES_REQUESTED", "DISMISSED":
+			if prev, ok := latest[login]; !ok || !r.SubmittedAt.Before(prev.SubmittedAt) {
+				latest[login] = r
+			}
+		}
+	}
+	approvers := map[string]github.Review{}
+	stale := 0
+	for login, r := range latest {
+		switch {
+		case r.State != "APPROVED":
+		case r.CommitID != prHead:
+			stale++
+		default:
+			approvers[login] = r
+		}
+	}
+	decision := ""
+	var missing []string
+	var by []string
+	var at time.Time
+	for _, p := range paths {
+		ok := false
+		for _, u := range users[p] {
+			if r, approved := approvers[u]; approved {
+				ok = true
+				if !slices.Contains(by, u) {
+					by = append(by, u)
+				}
+				if r.SubmittedAt.After(at) {
+					at = r.SubmittedAt
+				}
+			}
+		}
+		if !ok && teams[p] && len(approvers) > 0 {
+			if decision == "" {
+				d, h, err := api.ReviewDecision(ctx, ev.number)
+				if err != nil {
+					return err
+				}
+				decision = d
+				if h != prHead {
+					decision = "for another head"
+				}
+			}
+			ok = decision == "APPROVED"
+		}
+		if !ok {
+			missing = append(missing, p)
+		}
+	}
+	if len(missing) == 0 {
+		head := prHead
+		sort.Strings(by)
+		if len(by) == 0 {
+			for login, r := range approvers {
+				by = append(by, login)
+				if r.SubmittedAt.After(at) {
+					at = r.SubmittedAt
+				}
+			}
+			sort.Strings(by)
+		}
+		res.ApprovedHead, res.How, res.By, res.At = &head, approvedByReview, by, at.UTC().Format(time.RFC3339)
+		return nil
+	}
+	reason := fmt.Sprintf("no code owner approved head %s for %s", prHead, strings.Join(firstN(missing, 10), ", "))
+	if stale > 0 {
+		reason += fmt.Sprintf("; %s approved an earlier head only, which doesn't count after a push", countOf(stale, "reviewer"))
+	}
+	if o.label == "" {
+		res.Reason = reason
+		return nil
+	}
+	why, err := labelApproval(ctx, api, ev, prHead, users, paths, o, res)
+	if err != nil {
+		return err
+	}
+	if res.ApprovedHead == nil {
+		res.Reason = reason + "; " + why
+	}
+	return nil
+}
+
+func labelApproval(ctx context.Context, api *github.API, ev *ghEvent, prHead string, users map[string][]string, paths []string, o approvalOptions, res *approvalResult) (string, error) {
+	labels, err := api.Labels(ctx, ev.number)
+	if err != nil {
+		return "", err
+	}
+	if !slices.ContainsFunc(labels, func(l github.Label) bool { return l.Name == o.label }) {
+		return fmt.Sprintf("the pull request doesn't have the label %s", o.label), nil
+	}
+	events, err := api.IssueEvents(ctx, ev.number)
+	if err != nil {
+		return "", err
+	}
+	sort.SliceStable(events, func(i, j int) bool { return events[i].CreatedAt.Before(events[j].CreatedAt) })
+	var added *github.IssueEvent
+	var forced time.Time
+	for i := range events {
+		e := &events[i]
+		switch {
+		case e.Event == "head_ref_force_pushed":
+			forced = e.CreatedAt
+		case e.Label == nil || e.Label.Name != o.label:
+		case e.Event == "labeled":
+			added = e
+		case e.Event == "unlabeled":
+			added = nil
+		}
+	}
+	if added == nil {
+		return fmt.Sprintf("GitHub's events don't show who added the label %s", o.label), nil
+	}
+	actor := strings.ToLower(added.Actor.Login)
+	if !labelActorAllowed(actor, users, paths, o.owners) {
+		allowed := "a user CODEOWNERS names for every changed protected file"
+		if len(o.owners) > 0 {
+			allowed = strings.Join(o.owners, ", ")
+		}
+		return fmt.Sprintf("%s added the label %s, and only %s may", added.Actor.Login, o.label, allowed), nil
+	}
+	runs, err := api.Runs(ctx, prHead)
+	if err != nil {
+		return "", err
+	}
+	workflow := os.Getenv("GITHUB_WORKFLOW")
+	var pushed time.Time
+	for _, r := range runs {
+		if r.HeadSHA != prHead || (r.Event != "pull_request" && r.Event != "pull_request_review") || (workflow != "" && r.Name != workflow) ||
+			(ev.headRef != "" && r.HeadBranch != ev.headRef) || (ev.headRepo != "" && !strings.EqualFold(r.HeadRepository.FullName, ev.headRepo)) {
+			continue
+		}
+		if pushed.IsZero() || r.CreatedAt.Before(pushed) {
+			pushed = r.CreatedAt
+		}
+	}
+	if pushed.IsZero() {
+		return fmt.Sprintf("GitHub lists no run of this workflow for head %s, so when it was pushed isn't known", prHead), nil
+	}
+	if forced.After(pushed) {
+		pushed = forced
+	}
+	if !added.CreatedAt.After(pushed) {
+		return fmt.Sprintf("%s added the label %s at %s, before head %s was pushed at %s; add it again after the latest push", added.Actor.Login, o.label, added.CreatedAt.UTC().Format(time.RFC3339), prHead, pushed.UTC().Format(time.RFC3339)), nil
+	}
+	head := prHead
+	res.ApprovedHead, res.How, res.By, res.At = &head, approvedByLabel, []string{added.Actor.Login}, added.CreatedAt.UTC().Format(time.RFC3339)
+	return "", nil
+}
+
+func labelActorAllowed(actor string, users map[string][]string, paths []string, owners []string) bool {
+	if len(owners) > 0 {
+		return slices.ContainsFunc(owners, func(o string) bool { return strings.EqualFold(strings.TrimPrefix(o, "@"), actor) })
+	}
+	for _, p := range paths {
+		if !slices.Contains(users[p], actor) {
+			return false
+		}
+	}
+	return len(paths) > 0
+}
+
+var loginPattern = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$`)

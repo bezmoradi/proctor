@@ -108,7 +108,7 @@ Without `protected_owners` in `proctor.yaml`, the run prints one `UNOWNED` line 
 
 A suite whose cli commands run the project's own program, with no application image or Compose, uses the reference workflow's three jobs and an `approval` job; [`examples/github/proctor-cli.yml`](../../examples/github/proctor-cli.yml) is the workflow:
 
-- **approval**, with only `pull-requests: read` and no checkout, asks GitHub for the pull request's `reviewDecision` and head, and outputs `approved: true` only when the decision is `APPROVED` for the head this run tests. That counts as a code owner's approval only with the branch protection below: code-owner review required, stale approvals dismissed and approval of the latest push required. A merge group counts as approved, since only pull requests that met those rules can join one. The workflow also runs on `pull_request_review`, so an approval or a dismissal starts it again.
+- **approval**, with only `contents: read` and `pull-requests: read`, checks out the tested commit with `persist-credentials: false`, runs nothing from it, and runs [`proctor ci approval`](#approval-from-github), whose `approved_head` it outputs: the pull request head once a code owner approved it, the tested commit in a merge group, or nothing. The workflow also runs on `pull_request_review`, so an approval or a dismissal starts it again.
 - **build** builds the tested program from the tested commit, in a job of its own with only `contents: read`, and outputs its SHA-256.
 - **verify** checks the downloaded program against that SHA-256, pulls the image the commands run in, pinned by digest, and gives the binding the release's [`proctor-sandbox`](../reference/drivers/programs.md#proctor-sandbox) as the wrapper, which runs whatever it is given only in a container: no network, a read-only root, every capability dropped, `no-new-privileges`, the runner's user, the checkout mounted read-only at its own path, the program's folder mounted read-only at its own path, one scratch folder writable (`$RUNNER_TEMP/work`, which is also Proctor's `TMPDIR`, so a command that reads back what another wrote finds it), and none of the job's variables. The binding names it, `drivers: { cli: { wrapper: [<dist>/proctor-sandbox, --image, <image>@sha256:<digest>, --ro, <checkout>, --ro, <program's folder>, --rw, <scratch folder>, --] } }` under the cli driver's name in `proctor.yaml`, so every command runs through it ([CLI checks](../reference/drivers/programs.md#cli-checks)), and names the program as the run's subject, `programs: { mytool: { path: <the downloaded file>, built_sha256: <the build's SHA-256> } }`; Proctor reads the file's SHA-256 before anything runs and refuses a mismatch (REP-11), and a cli command whose `program` is `mytool` runs that file, so the program's folder stays off `PATH`, where Proctor would refuse to find its own tools (MODE-09). A program that runs from an image built in the build job gives the image's digests as `image` instead. Proctor, a pinned release, runs on the host, with `--received` outside the scratch folder, and with `--approved-head`, the pull request head or, for a merge group, the tested commit, when `approval` said so.
 - **verdict** is the reference workflow's: the required check, which accepts only a passing authoritative report for this commit and attempt whose cli commands ran in `proctor-sandbox`, since the verdict requires every proof proven, `sandbox` included ([The verdict](#the-verdict)).
@@ -142,21 +142,46 @@ Proctor, not a command from the tested commit, makes the `docker` call, so nothi
 
 ## Deciding approval in the verdict
 
-The reference workflows leave approval to GitHub: code-owner review of the protected files is required, so `verdict` reads only whether the report passed. A verdict that decides for itself whether a pull request needs approval, such as one that lets a label stand in for a review, must not take that from the report's `trust.approval_required`: the report is written on the verify job's host, which code a [wrapper](#a-cli-suite) failed to contain could reach, so the report can say `false`. Compute it in a job that runs nothing from the pull request, from the commits alone, with a pinned Proctor or one built from the base commit:
+The reference workflow leaves approval to GitHub: code-owner review of the protected files is required, so `verdict` reads only whether the report passed. The cli example asks [`proctor ci approval`](#approval-from-github) only for `--approved-head`, since INT-23 keeps the tested commit's cli commands from starting until a code owner approves. A verdict that decides for itself whether a pull request needs approval, such as one that lets a label stand in for a review, must not take that from the report's `trust.approval_required`: the report is written on the verify job's host, which code a [wrapper](#a-cli-suite) failed to contain could reach, so the report can say `false`. Compute it in a job that runs nothing from the pull request, from the commits alone, with a pinned Proctor or one built from the base commit:
 
 ```sh
 proctor diff --github-event --json | jq -e '.protected_changes == 0'
 ```
 
-`proctor diff` reads only Git objects, starts no driver and runs nothing from the commits; `--github-event` compares the checked-out commit with the [event's base](#the-github-event). Check out with `persist-credentials: false` and `fetch-depth: 2`, so the test merge's parents are there (`0` for a merge group). GitHub's list of the pull request's changed files is another source, if the verdict matches it against the protected folder and `protected_paths` as Proctor does. Pass the count to the verdict as `proctor report verdict --protected-changes N`, which fails when the report's `summary.protected_changes` differs from it. Proctor's own workflow counts the changes so in its `approval` job and decides the approval there from the owner's label.
+`proctor diff` reads only Git objects, starts no driver and runs nothing from the commits; `--github-event` compares the checked-out commit with the [event's base](#the-github-event). Check out with `persist-credentials: false` and `fetch-depth: 2`, so the test merge's parents are there (`0` for a merge group). GitHub's list of the pull request's changed files is another source, if the verdict matches it against the protected folder and `protected_paths` as Proctor does. Pass the count to the verdict as `proctor report verdict --protected-changes N`, which fails when the report's `summary.protected_changes` differs from it. `proctor ci approval` gives the count as `protected_changes` with the approval; Proctor's own workflow runs it in its `approval` job, built from the base commit, with the owner's `review-override` label.
 
 The verdict still takes the report's `result` as the run's: with every cli command in the wrapper's container and INT-23 keeping unapproved changes from starting any, only code a code owner reviewed runs on the verify job's host, apart from what a command runs without naming it, and a forged report would need code that escaped the container. That is what the verdict trusts, with the checks Proctor made before the run.
+
+## Approval from GitHub
+
+```sh
+proctor ci approval --label review-override --owner octocat > "$RUNNER_TEMP/approval.json"
+```
+
+`proctor ci approval` (feature `ci.approval`) decides in one step whether the pull request head is approved, for `run --approved-head` and for a verdict that decides approval itself. It reads the job's event as `proctor ci base` does ([The GitHub event](#the-github-event)), counts the protected changes between the base and the checked-out commit from Git objects, as `proctor diff` does, and asks GitHub's API with `GITHUB_TOKEN`, whose job needs `contents: read` and `pull-requests: read`, and `actions: read` with `--label`. Nothing from the pull request runs: check out with `persist-credentials: false` and `fetch-depth: 2` (`0` for a merge group), and run a pinned Proctor or one built from the base commit. It prints one JSON object:
+
+| Field | Meaning |
+|---|---|
+| `approved_head` | the commit to pass as `run --approved-head`, or `null` |
+| `how` | `review`, `label` or `merge_group` |
+| `by`, `at` | the logins that approved, and when the last approval that counts was given |
+| `protected_changes` | the count, for `report verdict --protected-changes` |
+| `reason` | why `approved_head` is `null`, or why a merge group counts |
+
+The head is approved:
+
+- **by review** when every changed protected file, a moved file's old path included, has an approval of the head itself by a user its rule in the base commit's CODEOWNERS names, counting each reviewer's latest approval, change request or dismissal, so an approval of an earlier head, which a push makes stale, doesn't count. A job's token can't list a team's members, so a file a team owns counts when GitHub's own review decision for the head is `APPROVED`, which means a code owner approved only with code-owner review required in the branch protection;
+- **by label**, with `--label NAME`, when the pull request has the label and it was last added by an allowed actor, a `--owner LOGIN` or, without one, a user CODEOWNERS names for every changed protected file, after the head was pushed: after this workflow's first run for the head and after the last force push, which GitHub records. A repository with one owner, who can't approve their own pull request on GitHub, approves this way, as Proctor's own workflow does with `--label review-override`;
+- **in a merge group**, as the tested commit, since only pull requests that met the branch's rules join one.
+
+A tested commit with no protected change needs no approval: `approved_head` is `null` and `protected_changes` 0. It exits 0 once it has decided, approved or not; 2 when GitHub's API fails, such as for a token without the permissions above; 3 for a bad flag, a missing `GITHUB_TOKEN` or `GITHUB_REPOSITORY`, or an event other than `pull_request`, `pull_request_review` or `merge_group` (MODE-07); and 4 when the checkout doesn't match the event (INT-09). `GITHUB_API_URL` and `GITHUB_GRAPHQL_URL`, which GitHub sets, name the API.
 
 ## The GitHub event
 
 A workflow needs the base to compare with, and in authoritative mode the pull request head, from the event that started it. Proctor reads them itself from `GITHUB_EVENT_NAME`, `GITHUB_EVENT_PATH` and `GITHUB_SHA`, so the workflow needs no script of its own:
 
 - `proctor ci base` prints the base, for steps before the run that need it, such as taking files from the base;
+- `proctor ci approval` decides whether the pull request head is approved ([Approval from GitHub](#approval-from-github));
 - `proctor run --authoritative --github-event` and `proctor diff --github-event` take the commits from the event instead of `--pr-head` or `--base`, which they refuse beside it (exit 3, MODE-07).
 
 | Event | Base | Checked |

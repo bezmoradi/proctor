@@ -47,33 +47,31 @@ jobs:
   approval:
     runs-on: ubuntu-24.04
     permissions:
+      contents: read
       pull-requests: read
     outputs:
-      approved: ${{ steps.approved.outputs.approved }}
+      approved_head: ${{ steps.approval.outputs.approved_head }}
     steps:
-      - name: Ask GitHub whether the head this run tests has the reviews the branch requires
-        id: approved
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: ${{ github.event_name == 'merge_group' && '0' || '2' }}
+          persist-credentials: false
+      - name: Set up Proctor
+        id: proctor
+        uses: bezmoradi/proctor/actions/setup-proctor@<commit>
+        with:
+          version: ${{ env.PROCTOR_VERSION }}
+          sha256: ${{ env.PROCTOR_SHA256 }}
+      - name: Ask GitHub whether a code owner approved the head this run tests
+        id: approval
         env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-          NUMBER: ${{ github.event.pull_request.number }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          QUERY: 'query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviewDecision headRefOid } } }'
+          PROCTOR_BIN: ${{ steps.proctor.outputs.bin }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [ "$EVENT" = merge_group ]; then
-            echo "A merge group holds only pull requests that met the branch's review rules."
-            echo "approved=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          state=$(gh api graphql -f owner="${GITHUB_REPOSITORY%%/*}" -f name="${GITHUB_REPOSITORY#*/}" -F number="$NUMBER" -f query="$QUERY" \
-            --jq '.data.repository.pullRequest | "\(.reviewDecision) \(.headRefOid)"')
-          echo "review decision and head: $state"
-          approved=false
-          if [ "$state" = "APPROVED $PR_HEAD" ]; then
-            approved=true
-          fi
-          echo "approved=$approved" >> "$GITHUB_OUTPUT"
+          "$PROCTOR_BIN/proctor" ci approval > "$RUNNER_TEMP/approval.json"
+          cat "$RUNNER_TEMP/approval.json"
+          echo "approved_head=$(jq -r '.approved_head // empty' "$RUNNER_TEMP/approval.json")" >> "$GITHUB_OUTPUT"
 
   verify:
     needs: [build, approval]
@@ -115,9 +113,7 @@ jobs:
           PROCTOR_BIN: ${{ steps.proctor.outputs.bin }}
           GITHUB_TOKEN: ${{ github.token }}
           BUILT: ${{ needs.build.outputs.sha256 }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          TESTED: ${{ github.sha }}
-          APPROVED: ${{ needs.approval.outputs.approved }}
+          APPROVED: ${{ needs.approval.outputs.approved_head }}
         run: |
           ws=$(pwd -P)
           temp=$(cd "$RUNNER_TEMP" && pwd -P)
@@ -141,8 +137,8 @@ jobs:
           } > "$binding"
 
           set --
-          if [ "$APPROVED" = true ]; then
-            set -- --approved-head "${PR_HEAD:-$TESTED}"
+          if [ -n "$APPROVED" ]; then
+            set -- --approved-head "$APPROVED"
           fi
           TMPDIR="$temp/work" "$PROCTOR_BIN/proctor" run --authoritative --github-event --config proctor/proctor.yaml \
             --binding "$binding" --received "$RUNNER_TEMP/received" \
