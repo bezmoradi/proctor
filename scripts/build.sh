@@ -126,10 +126,27 @@ build_module simulators proctor-sim
 CGO_ENABLED=0 GOWORK=off go build -trimpath -buildvcs=false -o "$out/proctor-spy" ./cmd/proctor-spy
 echo "built $out/proctor-spy"
 
+linux_archs="amd64 arm64"
+for arch in $linux_archs; do
+	dest="$out/proctor-sims-linux-$arch"
+	mkdir -p "$dest"
+	chmod 0755 "$dest"
+	(
+		cd "$root/simulators"
+		CGO_ENABLED=0 GOOS=linux GOARCH=$arch GOWORK=off go build -trimpath -buildvcs=false -ldflags "$(xflags)" -o "$dest/proctor-sim" ./cmd/proctor-sim
+	)
+	CGO_ENABLED=0 GOOS=linux GOARCH=$arch GOWORK=off go build -trimpath -buildvcs=false -o "$dest/proctor-spy" ./cmd/proctor-spy
+	echo "built $dest/proctor-sim and proctor-spy"
+done
+
 sumfile="$root/internal/runner/official.sum"
+linuxsum="$root/internal/commands/linux.sum"
 coreflags=""
 [ -z "$version" ] || coreflags="-X proctor/internal/commands.Version=$version"
-trap ': > "$sumfile"' EXIT
+trap ': > "$sumfile"; : > "$linuxsum"' EXIT
+for arch in $linux_archs; do
+	(cd "$out/proctor-sims-linux-$arch" && for f in proctor-sim proctor-spy; do printf '%s  linux/%s/%s\n' "$(sum "$f" | cut -d' ' -f1)" "$arch" "$f"; done)
+done > "$linuxsum"
 (
 	cd "$out"
 	for d in $drivers; do
@@ -138,6 +155,7 @@ trap ': > "$sumfile"' EXIT
 ) > "$sumfile"
 GOWORK=off go build -trimpath -buildvcs=false -ldflags "$coreflags" -o "$out/proctor" ./cmd/proctor
 : > "$sumfile"
+: > "$linuxsum"
 trap - EXIT
 echo "built $out/proctor ${version:-(no version from git)} with these pinned drivers:"
 (cd "$out" && for d in $drivers; do sum "proctor-driver-$d"; done)
@@ -149,5 +167,13 @@ if [ "$install" -eq 1 ]; then
 	for f in proctor proctor-sandbox proctor-spy proctor-sim $(for d in $drivers; do echo "proctor-driver-$d"; done); do
 		cp "$out/$f" "$dest/$f"
 		echo "installed $dest/$f"
+	done
+	for arch in $linux_archs; do
+		mkdir -p "$dest/proctor-sims-linux-$arch"
+		chmod 0755 "$dest/proctor-sims-linux-$arch"
+		for f in proctor-sim proctor-spy; do
+			cp "$out/proctor-sims-linux-$arch/$f" "$dest/proctor-sims-linux-$arch/$f"
+		done
+		echo "installed $dest/proctor-sims-linux-$arch"
 	done
 fi

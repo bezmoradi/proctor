@@ -415,6 +415,7 @@ var features = []string{
 	"save.secret_on_failure",
 	"sim.modes",
 	"sim01.authoritative_file_required",
+	"sims.cache",
 	"sims.download",
 	"spy",
 	"spy.jsonl",

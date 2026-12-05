@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -19,19 +20,28 @@ func newSimsCmd(stdout, stderr io.Writer) *cobra.Command {
 	}
 	var platform string
 	download := &cobra.Command{
-		Use:   "download --platform linux/ARCH DIR",
-		Short: "Download this release's Linux proctor-sim and proctor-spy into DIR, each checked against the SHA-256 this proctor holds",
-		Long: `Downloads the release archive of this build of Proctor for linux/amd64 or linux/arm64, the
-platform Docker runs, a Mac's included, and writes proctor-sim and proctor-spy from it into
-DIR, making the folder (mode 0700) when it doesn't exist, for containers to mount. Each program
-is checked against the SHA-256 this proctor holds, which its release build recorded; nothing is
-written unless every one matches, and the archive itself isn't kept. It prints DIR as an
-absolute path.
+		Use:   "download --platform linux/ARCH [DIR]",
+		Short: "Get this build's Linux proctor-sim and proctor-spy, each checked against the SHA-256 this proctor holds, and print their folder",
+		Long: `Gets this build's proctor-sim and proctor-spy for linux/amd64 or linux/arm64, the platform
+Docker runs, a Mac's included, for containers to mount, and prints the absolute path of the
+folder that holds them. Each program is checked against the SHA-256 this proctor holds, which
+its release build, or scripts/build.sh, recorded.
 
-A development build holds no such checksums and refuses; cross-build the programs with Go
-instead. See docs/reference/drivers/fakes.md#simulators-in-containers.`,
-		Example: `  proctor sims download --platform "linux/$(docker version --format '{{.Server.Arch}}')" .proctor-sims`,
-		Args:    cobra.ExactArgs(1),
+They come from beside proctor when they are there: a Linux release's own on that architecture,
+or the proctor-sims-linux-ARCH folder scripts/build.sh cross-builds. Otherwise they come from
+this release's archive, which is downloaded and not kept.
+
+Without DIR, it prints that folder beside proctor, or else a folder in this user's cache
+folder, proctor/sims/VERSION/linux-ARCH, downloading into it only when a program there is
+missing or doesn't match. Every call checks the programs again. With DIR, it writes the
+programs into DIR, making the folder (mode 0700) when it doesn't exist, and nothing is written
+unless every one matches. Only the path goes to standard output.
+
+A build made without scripts/build.sh holds no checksums and refuses. See
+docs/reference/drivers/fakes.md#simulators-in-containers.`,
+		Example: `  sims=$(proctor sims download --platform "linux/$(docker version --format '{{.Server.Arch}}')")
+  proctor sims download --platform linux/arm64 /tmp/proctor-sims`,
+		Args: cobra.RangeArgs(0, 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if platform == "" {
 				fmt.Fprintf(stderr, "proctor sims download: give --platform %s, the platform Docker runs\n", strings.Join(simPlatforms, " or "))
@@ -41,16 +51,43 @@ instead. See docs/reference/drivers/fakes.md#simulators-in-containers.`,
 				fmt.Fprintf(stderr, "proctor sims download: --platform takes %s, the platform Docker runs, not %q\n", strings.Join(simPlatforms, " or "), safe(platform))
 				return exitCode(exitInvalid)
 			}
-			dir, err := filepath.Abs(args[0])
-			var written []string
-			if err == nil {
-				written, err = writeLinuxSims(dir, platform)
-			}
-			if err != nil {
+			fail := func(err error) error {
 				fmt.Fprintf(stderr, "proctor sims download: %s\n", safe(err.Error()))
 				return exitCode(exitError)
 			}
-			fmt.Fprintf(stderr, "proctor sims download: wrote %s for %s, from release %s, each matching its pinned SHA-256\n", strings.Join(written, ", "), platform, Version)
+			arch, pins, err := simsPins(platform)
+			if err != nil {
+				return fail(err)
+			}
+			local, err := localSims(arch, pins)
+			if err != nil {
+				return fail(err)
+			}
+			if len(args) == 0 {
+				dir := local
+				if dir == "" {
+					if dir, err = cachedSims(arch, pins, stderr); err != nil {
+						return fail(err)
+					}
+				}
+				fmt.Fprintln(stdout, dir)
+				return nil
+			}
+			dir, err := filepath.Abs(args[0])
+			if err != nil {
+				return fail(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), simsTimeout)
+			defer cancel()
+			written, err := writeLinuxSims(ctx, dir, arch, pins, local)
+			if err != nil {
+				return fail(err)
+			}
+			from := "release " + Version
+			if local != "" {
+				from = local
+			}
+			fmt.Fprintf(stderr, "proctor sims download: wrote %s for %s, from %s, each matching its pinned SHA-256\n", strings.Join(written, ", "), platform, safe(from))
 			fmt.Fprintln(stdout, dir)
 			return nil
 		},

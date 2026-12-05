@@ -15,10 +15,14 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
 	"time"
+
+	"proctor/internal/lifecycle"
 )
 
 //go:embed linux.sum
@@ -34,6 +38,10 @@ const (
 )
 
 var simPlatforms = []string{"linux/amd64", "linux/arm64"}
+
+const simsLocalPrefix = "proctor-sims-linux-"
+
+var simsVersion = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._+-]*$`)
 
 type pinnedProgram struct {
 	name, sum string
@@ -70,86 +78,210 @@ func archiveURL(arch string) string {
 	return fmt.Sprintf("%s/v%s/%s.tar.gz", strings.TrimSuffix(base, "/"), Version, name)
 }
 
-func writeLinuxSims(dir, platform string) ([]string, error) {
+func simsPins(platform string) (string, []pinnedProgram, error) {
 	arch, ok := strings.CutPrefix(platform, "linux/")
 	if !ok || !slices.Contains(simPlatforms, platform) {
-		return nil, fmt.Errorf("--platform takes %s, the platform Docker runs, which docker version --format '{{.Server.Os}}/{{.Server.Arch}}' prints, not %q", strings.Join(simPlatforms, " or "), platform)
+		return "", nil, fmt.Errorf("--platform takes %s, the platform Docker runs, which docker version --format '{{.Server.Os}}/{{.Server.Arch}}' prints, not %q", strings.Join(simPlatforms, " or "), platform)
 	}
 	pins, err := linuxPins(arch)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	if len(pins) == 0 && strings.TrimSpace(linuxSums) != "" {
-		return nil, fmt.Errorf("this proctor (%s) holds no checksums of the programs for %s", Version, platform)
+		return "", nil, fmt.Errorf("this proctor (%s) holds no checksums of the programs for %s", Version, platform)
 	}
 	if len(pins) == 0 {
-		return nil, fmt.Errorf("this proctor (%s) isn't a release build, so it holds no checksums of a release's linux programs and no release archive matches it; cross-build proctor-sim and proctor-spy from the source it was built from with Go, as docs/reference/drivers/fakes.md#simulators-in-containers shows", Version)
+		return "", nil, fmt.Errorf("this proctor (%s) wasn't built by scripts/build.sh or a release, so it holds no checksums of Linux programs to check any with; build it with scripts/build.sh, which cross-builds them into %s<arch> beside it, or install a release", Version, simsLocalPrefix)
 	}
+	return arch, pins, nil
+}
+
+func localSims(arch string, pins []pinnedProgram) (string, error) {
+	exe, err := os.Executable()
+	if err == nil {
+		exe, err = filepath.EvalSymlinks(exe)
+	}
+	if err != nil {
+		return "", nil
+	}
+	dir := filepath.Dir(exe)
+	places := []string{filepath.Join(dir, simsLocalPrefix+arch)}
+	if runtime.GOOS == "linux" && runtime.GOARCH == arch {
+		places = append(places, dir)
+	}
+	for _, place := range places {
+		present := false
+		for _, p := range pins {
+			if _, err := os.Lstat(filepath.Join(place, p.name)); err == nil {
+				present = true
+			}
+		}
+		if !present {
+			continue
+		}
+		for _, p := range pins {
+			if err := checkProgram(filepath.Join(place, p.name), p.sum, false); err != nil {
+				return "", fmt.Errorf("%v; install this proctor's release again, or build it again with scripts/build.sh, so the programs beside it are its own", err)
+			}
+		}
+		return place, nil
+	}
+	return "", nil
+}
+
+func checkProgram(file, sum string, everyone bool) error {
+	fi, err := os.Lstat(file)
+	if err != nil {
+		return err
+	}
+	if !fi.Mode().IsRegular() {
+		return fmt.Errorf("%s isn't a regular file", file)
+	}
+	if everyone && fi.Mode().Perm() != 0o755 {
+		return fmt.Errorf("%s has mode %04o, not 0755", file, fi.Mode().Perm())
+	}
+	f, err := os.OpenFile(file, os.O_RDONLY|noFollow|nonBlock, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err != nil || !os.SameFile(fi, st) {
+		return fmt.Errorf("%s changed while it was read", file)
+	}
+	h := sha256.New()
+	if _, err := io.Copy(h, io.LimitReader(f, simsProgramLimit+1)); err != nil {
+		return fmt.Errorf("reading %s: %v", file, err)
+	}
+	if got := hex.EncodeToString(h.Sum(nil)); got != sum {
+		return fmt.Errorf("%s has SHA-256 %s, but this proctor pins %s", file, got, sum)
+	}
+	return nil
+}
+
+func cachedSims(arch string, pins []pinnedProgram, stderr io.Writer) (string, error) {
+	base, err := os.UserCacheDir()
+	if err == nil && !filepath.IsAbs(base) {
+		err = fmt.Errorf("%q isn't an absolute path", base)
+	}
+	if err != nil {
+		return "", fmt.Errorf("can't find this user's cache folder (%v); give a folder to write the programs into instead", err)
+	}
+	if !simsVersion.MatchString(Version) {
+		return "", fmt.Errorf("this proctor's version %q can't name a folder", Version)
+	}
+	root := filepath.Join(base, "proctor", "sims", Version)
+	if err := os.MkdirAll(base, 0o700); err != nil {
+		return "", err
+	}
+	for _, d := range []string{filepath.Join(base, "proctor"), filepath.Join(base, "proctor", "sims"), root} {
+		if err := simsCacheFolder(d); err != nil {
+			return "", err
+		}
+	}
+	dest := filepath.Join(root, "linux-"+arch)
+	if cacheProblem(dest, pins) == nil {
+		return dest, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), simsTimeout)
+	defer cancel()
+	unlock, err := lifecycle.Lock(ctx, dest+".lock")
+	if err != nil {
+		return "", fmt.Errorf("locking %s: %v", dest+".lock", err)
+	}
+	defer unlock()
+	problem := cacheProblem(dest, pins)
+	if problem == nil {
+		return dest, nil
+	}
+	left, _ := filepath.Glob(filepath.Join(root, ".linux-"+arch+"-*"))
+	for _, l := range left {
+		os.RemoveAll(l)
+	}
+	tmp, err := os.MkdirTemp(root, ".linux-"+arch+"-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(tmp)
+	written, err := writeLinuxSims(ctx, tmp, arch, pins, "")
+	if err != nil {
+		return "", err
+	}
+	if err := os.Chmod(tmp, 0o755); err != nil {
+		return "", err
+	}
+	_, statErr := os.Lstat(dest)
+	if statErr == nil {
+		old := tmp + "-old"
+		if err := os.Rename(dest, old); err != nil {
+			return "", err
+		}
+		defer os.RemoveAll(old)
+	}
+	if err := os.Rename(tmp, dest); err != nil {
+		return "", err
+	}
+	if statErr == nil {
+		fmt.Fprintf(stderr, "proctor sims download: replaced %s, since %s; downloaded %s for linux/%s from release %s, each matching its pinned SHA-256\n", dest, safe(problem.Error()), strings.Join(written, ", "), arch, Version)
+	} else {
+		fmt.Fprintf(stderr, "proctor sims download: downloaded %s for linux/%s from release %s into %s, each matching its pinned SHA-256\n", strings.Join(written, ", "), arch, Version, dest)
+	}
+	return dest, nil
+}
+
+func cacheProblem(dest string, pins []pinnedProgram) error {
+	fi, err := os.Lstat(dest)
+	if err != nil {
+		return err
+	}
+	if p := foreignEntry(dest, fi, true); p != "" {
+		return errors.New(p)
+	}
+	if fi.Mode().Perm() != 0o755 {
+		return fmt.Errorf("%s has mode %04o, not 0755", dest, fi.Mode().Perm())
+	}
+	for _, p := range pins {
+		if err := checkProgram(filepath.Join(dest, p.name), p.sum, true); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func simsCacheFolder(dir string) error {
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	fi, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if p := foreignEntry(dir, fi, true); p != "" {
+		return errors.New(p)
+	}
+	if fi.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("%s can be written by other users (mode %04o)", dir, fi.Mode().Perm())
+	}
+	return nil
+}
+
+func writeLinuxSims(ctx context.Context, dir, arch string, pins []pinnedProgram, from string) ([]string, error) {
 	if err := simsFolder(dir); err != nil {
 		return nil, err
 	}
-	url := archiveURL(arch)
-	ctx, cancel := context.WithTimeout(context.Background(), simsTimeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", "proctor/"+Version)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("downloading %s: %v", url, err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("downloading %s: HTTP %d", url, resp.StatusCode)
-	}
-	gz, err := gzip.NewReader(io.LimitReader(resp.Body, simsArchiveLimit))
-	if err != nil {
-		return nil, fmt.Errorf("%s isn't a gzip archive: %v", url, err)
-	}
-	want := map[string]string{}
-	for _, p := range pins {
-		want[p.name] = p.sum
-	}
-	prefix := fmt.Sprintf("proctor-%s-linux-%s/", Version, arch)
 	temps := map[string]string{}
 	defer func() {
 		for _, t := range temps {
 			os.Remove(t)
 		}
 	}()
-	tr := tar.NewReader(gz)
-	for {
-		h, err := tr.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("reading %s: %v", url, err)
-		}
-		name, inside := strings.CutPrefix(h.Name, prefix)
-		sum, wanted := want[name]
-		if !inside || !wanted || h.Typeflag != tar.TypeReg || path.Base(name) != name {
-			continue
-		}
-		if _, dup := temps[name]; dup {
-			return nil, fmt.Errorf("%s holds %s twice", url, name)
-		}
-		tmp, err := verifiedTemp(dir, name, sum, tr)
-		if err != nil {
-			return nil, fmt.Errorf("%s from %s: %v", name, url, err)
-		}
-		temps[name] = tmp
+	var err error
+	if from != "" {
+		err = copySims(from, dir, pins, temps)
+	} else {
+		err = downloadSims(ctx, dir, arch, pins, temps)
 	}
-	var missing []string
-	for _, p := range pins {
-		if _, ok := temps[p.name]; !ok {
-			missing = append(missing, p.name)
-		}
-	}
-	if len(missing) > 0 {
-		return nil, fmt.Errorf("%s doesn't hold %s", url, strings.Join(missing, ", "))
+	if err != nil {
+		return nil, err
 	}
 	var written []string
 	for _, p := range pins {
@@ -166,6 +298,85 @@ func writeLinuxSims(dir, platform string) ([]string, error) {
 		written = append(written, p.name)
 	}
 	return written, nil
+}
+
+func copySims(from, dir string, pins []pinnedProgram, temps map[string]string) error {
+	for _, p := range pins {
+		file := filepath.Join(from, p.name)
+		f, err := os.OpenFile(file, os.O_RDONLY|noFollow|nonBlock, 0)
+		if err != nil {
+			return err
+		}
+		tmp, err := verifiedTemp(dir, p.name, p.sum, f)
+		f.Close()
+		if err != nil {
+			return fmt.Errorf("%s: %v", file, err)
+		}
+		temps[p.name] = tmp
+	}
+	return nil
+}
+
+func downloadSims(ctx context.Context, dir, arch string, pins []pinnedProgram, temps map[string]string) error {
+	url := archiveURL(arch)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", "proctor/"+Version)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("downloading %s: %v", url, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return fmt.Errorf("downloading %s: HTTP 404: no release %s is published there; a build that isn't a release takes these programs from the %s%s folder scripts/build.sh writes beside it, so keep that folder beside proctor", url, Version, simsLocalPrefix, arch)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("downloading %s: HTTP %d", url, resp.StatusCode)
+	}
+	gz, err := gzip.NewReader(io.LimitReader(resp.Body, simsArchiveLimit))
+	if err != nil {
+		return fmt.Errorf("%s isn't a gzip archive: %v", url, err)
+	}
+	want := map[string]string{}
+	for _, p := range pins {
+		want[p.name] = p.sum
+	}
+	prefix := fmt.Sprintf("proctor-%s-linux-%s/", Version, arch)
+	tr := tar.NewReader(gz)
+	for {
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("reading %s: %v", url, err)
+		}
+		name, inside := strings.CutPrefix(h.Name, prefix)
+		sum, wanted := want[name]
+		if !inside || !wanted || h.Typeflag != tar.TypeReg || path.Base(name) != name {
+			continue
+		}
+		if _, dup := temps[name]; dup {
+			return fmt.Errorf("%s holds %s twice", url, name)
+		}
+		tmp, err := verifiedTemp(dir, name, sum, tr)
+		if err != nil {
+			return fmt.Errorf("%s from %s: %v", name, url, err)
+		}
+		temps[name] = tmp
+	}
+	var missing []string
+	for _, p := range pins {
+		if _, ok := temps[p.name]; !ok {
+			missing = append(missing, p.name)
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("%s doesn't hold %s", url, strings.Join(missing, ", "))
+	}
+	return nil
 }
 
 func verifiedTemp(dir, name, sum string, r io.Reader) (string, error) {

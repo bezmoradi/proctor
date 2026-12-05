@@ -68,7 +68,7 @@ services:
   otel-sim:
     image: gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
     command: [/opt/proctor/proctor-sim, otel, --addr, "0.0.0.0:4318"]
-    volumes: ["./.proctor-sims/proctor-sim:/opt/proctor/proctor-sim:ro"]
+    volumes: ["${SIMS_DIR:?}/proctor-sim:/opt/proctor/proctor-sim:ro"]
     ports: ["127.0.0.1:4318:4318"]
   otel-collector:
     image: otel/opentelemetry-collector:0.140.0@sha256:6852803128c97a37fd2bafb989a04a10e3af920737d8eee998eefdfcebc698be

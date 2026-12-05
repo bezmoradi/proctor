@@ -48,7 +48,7 @@ A client that connects to a fixed host on port 443 without honouring `HTTPS_PROX
 
 ## Docker on macOS
 
-Containers run Linux even on a Mac, so a sim or `proctor-spy` in a container needs the Linux program, not the macOS one on your `PATH`. `proctor sims download --platform linux/<arch> .proctor-sims` writes the running release's, checked against the SHA-256 `proctor` holds, for the architecture `docker version --format '{{.Server.Arch}}'` prints; keep them in an ignored folder such as `.proctor-sims/`, and mount the one you need read-only into a small image; for a build that isn't a release, cross-build it with `CGO_ENABLED=0 GOOS=linux` ([Simulators in containers](../../../../docs/reference/drivers/fakes.md#simulators-in-containers)).
+Containers run Linux even on a Mac, so a sim or `proctor-spy` in a container needs the Linux program, not the macOS one on your `PATH`. In `up`, before the first `docker compose` command, `export SIMS_DIR="$(proctor sims download --platform "linux/$(docker version --format '{{.Server.Arch}}')")"` and mount `${SIMS_DIR:?}/proctor-sim` (or `proctor-spy`) read-only into a small image. The command prints only the path of a folder whose programs match the SHA-256 `proctor` holds: beside `proctor` on a Linux release of that architecture or a `scripts/build.sh` build, otherwise a folder in your cache it downloads the release's programs into once and checks on every call. No folder in the repository and no variable for the user to set ([Simulators in containers](../../../../docs/reference/drivers/fakes.md#simulators-in-containers)).
 
 ## Watching a subprocess
 
