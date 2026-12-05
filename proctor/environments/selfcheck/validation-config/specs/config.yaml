@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: G-001
     name: uses a driver and an identity proctor.yaml doesn't configure

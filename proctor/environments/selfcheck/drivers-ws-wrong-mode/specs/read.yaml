@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: W-301
     name: an http fake pointed at a ws sim is refused when it gets ready

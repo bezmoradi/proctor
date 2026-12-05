@@ -1,3 +1,2 @@
-version: 2
 specifications:
   - { id: judged, path: specs/judged.yaml }

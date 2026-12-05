@@ -67,7 +67,6 @@ It writes a starting `proctor/` folder with five files and prints the next steps
 
 ```yaml
 # proctor/proctor.yaml
-version: 2
 project: my-api
 manifest: manifest.yaml
 requires:
@@ -84,7 +83,6 @@ environment:
 
 ```yaml
 # proctor/manifest.yaml
-version: 2
 specifications:
   - id: health
     path: specs/health.yaml
@@ -92,7 +90,6 @@ specifications:
 
 ```yaml
 # proctor/specs/health.yaml
-version: 2
 scenarios:
   - id: HLT-001
     name: The application answers its health check
@@ -141,7 +138,6 @@ Next, say what the application does. This specification creates a user and reads
 
 ```yaml
 # proctor/specs/users.yaml
-version: 2
 scenarios:
   - id: USR-001
     name: A created user can be read back

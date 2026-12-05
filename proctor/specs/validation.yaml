@@ -369,7 +369,7 @@ scenarios:
             $.stdout_json.report.findings: 1
 
   - id: VAL-011
-    name: strict YAML refuses an unknown key, an anchor, a merge key, a second document, a repeated key and a version other than 2
+    name: strict YAML refuses an unknown key, an anchor, a merge key, a second document, a repeated key and a version key
     steps:
       - id: validate
         do: cli.run
@@ -390,14 +390,14 @@ scenarios:
             $.stdout_json.report.findings[1].path: "proctor/environments/selfcheck/validation-yaml/manifest.yaml"
             $.stdout_json.report.findings[7].path: "proctor/environments/selfcheck/validation-yaml/specs/old.yaml"
           contains:
-            $.stdout_json.report.findings[0].message: "version must be 2, got 1"
-            $.stdout_json.report.findings[1].message: "version must be 2, got 1"
-            $.stdout_json.report.findings[2].message: "line 11: unknown key \"absnet\" in expect"
-            $.stdout_json.report.findings[3].message: "line 9: anchor &same is not allowed"
-            $.stdout_json.report.findings[4].message: "line 10: merge key << is not allowed"
-            $.stdout_json.report.findings[5].message: "line 10: more than one YAML document"
-            $.stdout_json.report.findings[6].message: "line 11: duplicate key \"equal\" (first at line 10)"
-            $.stdout_json.report.findings[7].message: "version must be 2, got 1"
+            $.stdout_json.report.findings[0].message: "unknown key \"version\"; delete the line"
+            $.stdout_json.report.findings[1].message: "unknown key \"version\"; delete the line"
+            $.stdout_json.report.findings[2].message: "line 10: unknown key \"absnet\" in expect"
+            $.stdout_json.report.findings[3].message: "line 8: anchor &same is not allowed"
+            $.stdout_json.report.findings[4].message: "line 9: merge key << is not allowed"
+            $.stdout_json.report.findings[5].message: "line 9: more than one YAML document"
+            $.stdout_json.report.findings[6].message: "line 10: duplicate key \"equal\" (first at line 9)"
+            $.stdout_json.report.findings[7].message: "unknown key \"version\"; delete the line"
           length:
             $.stdout_json.report.findings: 8
 

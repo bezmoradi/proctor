@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: Q-002
     name: passes

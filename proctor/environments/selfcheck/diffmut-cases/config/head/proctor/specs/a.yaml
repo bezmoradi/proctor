@@ -1,4 +1,3 @@
-version: 2
 tables:
   - id: TA
     name: covers every route and method

@@ -1,4 +1,3 @@
-version: 2
 project: drivers-ws-invalid
 manifest: manifest.yaml
 drivers:

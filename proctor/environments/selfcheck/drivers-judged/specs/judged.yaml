@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: J-001
     name: a credential the application leaks into a span fails the read, and the report shows it only as redacted

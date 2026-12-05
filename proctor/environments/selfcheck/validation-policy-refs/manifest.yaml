@@ -1,4 +1,3 @@
-version: 2
 specifications:
   - id: refs
     path: specs/refs.yaml

@@ -1,4 +1,3 @@
-version: 2
 project: drivers-accepted
 manifest: manifest.yaml
 drivers:

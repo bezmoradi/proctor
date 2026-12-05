@@ -1,4 +1,3 @@
-version: 2
 specifications:
   - { id: ok, path: specs/ok.yaml }
   - { id: missing, path: specs/missing.yaml }

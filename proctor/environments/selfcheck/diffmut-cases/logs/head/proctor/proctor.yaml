@@ -1,4 +1,3 @@
-version: 2
 project: diffmut-logs
 manifest: manifest.yaml
 drivers:

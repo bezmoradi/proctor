@@ -1,4 +1,3 @@
-version: 2
 project: selfcheck-cleanups
 manifest: manifest.yaml
 requires:

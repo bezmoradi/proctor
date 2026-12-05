@@ -1,4 +1,3 @@
-version: 2
 project: commands-not-ready
 manifest: manifest.yaml
 requires:

@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: F-001
     name: sets up a stamp, reads it on a driver sharing the policy, waits within a raised call limit, and frees it

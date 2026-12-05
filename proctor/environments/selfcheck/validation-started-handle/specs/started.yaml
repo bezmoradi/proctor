@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: S-STARTED
     name: a program started after the act starts in the state it left, so its output checks the act

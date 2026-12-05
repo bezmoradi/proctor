@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: MT-001
     name: the session a sign-in returns creates an API key, and only that key reads the data

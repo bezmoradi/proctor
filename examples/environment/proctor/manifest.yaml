@@ -1,4 +1,3 @@
-version: 2
 specifications:
   - { id: notes, path: specs/notes.yaml }
   - { id: status, path: specs/status.yaml }

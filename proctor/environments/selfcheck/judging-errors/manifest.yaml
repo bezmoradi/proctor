@@ -1,3 +1,2 @@
-version: 2
 specifications:
   - { id: errors, path: specs/errors.yaml }

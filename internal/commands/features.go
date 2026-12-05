@@ -183,6 +183,7 @@ var features = []string{
 	"fake.received",
 	"fake.respond_keep",
 	"fake.secret_scan",
+	"files.no_version",
 	"fix04.cause_interrupted",
 	"fix05.form_patterns",
 	"fix05.handle_inputs",

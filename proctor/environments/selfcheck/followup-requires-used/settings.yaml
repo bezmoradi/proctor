@@ -1,4 +1,3 @@
-version: 2
 project: followup-requires-used
 manifest: manifest.yaml
 requires:

@@ -1,4 +1,3 @@
-version: 2
 project: selfcheck-validation-incomplete
 manifest: manifest.yaml
 drivers:

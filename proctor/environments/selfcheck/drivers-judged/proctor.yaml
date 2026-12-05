@@ -1,4 +1,3 @@
-version: 2
 project: drivers-judged
 manifest: manifest.yaml
 secrets: [leak]

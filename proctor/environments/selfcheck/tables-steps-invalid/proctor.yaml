@@ -1,4 +1,3 @@
-version: 2
 project: tables-steps-invalid
 manifest: manifest.yaml
 dimensions: dimensions.yaml

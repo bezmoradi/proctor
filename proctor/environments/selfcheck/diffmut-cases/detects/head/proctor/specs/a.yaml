@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: P-001
     name: stays as it was

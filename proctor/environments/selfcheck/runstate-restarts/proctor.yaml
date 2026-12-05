@@ -1,4 +1,3 @@
-version: 2
 project: selfcheck-runstate-restarts
 manifest: manifest.yaml
 drivers:

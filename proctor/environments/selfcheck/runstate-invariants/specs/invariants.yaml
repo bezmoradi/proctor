@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: I-001
     name: starts where up left state behind, and clears it

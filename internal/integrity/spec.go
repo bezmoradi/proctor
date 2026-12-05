@@ -101,8 +101,8 @@ func stepsOf(p string, sc *model.Scenario) []stepAt {
 
 func (r *Report) validateSpec(sf SpecFile, c *model.Config, seen map[string]string) {
 	p, s := sf.Path, sf.Spec
-	if s.Version != 2 {
-		r.add(Invalid, "INT-15", p, "version must be 2, got %d", s.Version)
+	if !model.Unversioned(s.Version) {
+		r.add(Invalid, "INT-15", p, "%s", model.VersionRefusal)
 	}
 	if len(s.Scenarios) == 0 && len(s.Tables) == 0 {
 		r.add(Violation, "INT-04", p, "the specification defines no scenarios; add at least one scenario or table")

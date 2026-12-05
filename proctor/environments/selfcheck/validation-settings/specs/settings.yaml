@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: N-001
     name: reads

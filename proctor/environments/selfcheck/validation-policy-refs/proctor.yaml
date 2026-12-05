@@ -1,4 +1,3 @@
-version: 2
 project: selfcheck-validation-policy-refs
 manifest: manifest.yaml
 drivers:

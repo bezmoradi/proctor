@@ -1,4 +1,3 @@
-version: 2
 project: sample
 manifest: manifest.yaml
 drivers:

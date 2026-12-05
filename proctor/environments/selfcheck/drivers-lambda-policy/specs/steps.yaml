@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: L-201
     name: a policy whose shows names the function itself or an unknown one, without url, and a timeout that isn't whole seconds is refused

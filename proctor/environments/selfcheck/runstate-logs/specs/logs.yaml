@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: L-001
     name: an ERROR line it doesn't expect fails it

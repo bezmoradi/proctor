@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: W-001
     name: the route file's script sends its frame on connect, answers a matching JSON message with a field copied from it, and closes with its code on a matching text message, and the sim records what the client sent

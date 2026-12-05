@@ -1,4 +1,3 @@
-version: 2
 project: selfcheck-validation-cli
 manifest: manifest.yaml
 drivers:

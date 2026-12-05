@@ -1,4 +1,3 @@
-version: 2
 project: diffmut-reads
 manifest: manifest.yaml
 drivers:

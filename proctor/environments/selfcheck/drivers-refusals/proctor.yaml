@@ -1,4 +1,3 @@
-version: 2
 project: drivers-refusals
 manifest: manifest.yaml
 identities:

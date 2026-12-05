@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: Y-004
     name: is followed by a second document
@@ -8,5 +7,4 @@ scenarios:
         with: { command: ok }
         expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
 ---
-version: 2
 scenarios: []

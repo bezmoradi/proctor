@@ -1,4 +1,3 @@
-version: 2
 project: selfcheck-split-scenarios
 manifest: manifest.yaml
 requires:

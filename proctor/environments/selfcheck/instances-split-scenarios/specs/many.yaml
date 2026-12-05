@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: SPL-001
     name: a step reads a file in the instance's folder by its absolute path

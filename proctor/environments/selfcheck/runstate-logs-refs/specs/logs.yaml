@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: R-001
     name: a text message is matched with its references replaced

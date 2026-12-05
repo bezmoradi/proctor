@@ -1,3 +1,2 @@
-version: 2
 specifications:
   - { id: minted, path: specs/minted.yaml }

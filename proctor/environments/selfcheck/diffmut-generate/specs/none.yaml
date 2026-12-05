@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: G-001
     name: is only here so the configuration loads

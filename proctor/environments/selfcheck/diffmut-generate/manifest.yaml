@@ -1,4 +1,3 @@
-version: 2
 specifications:
   - id: none
     path: specs/none.yaml

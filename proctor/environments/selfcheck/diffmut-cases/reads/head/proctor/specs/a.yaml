@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: R-001
     name: reads change what they read, acts change what they do

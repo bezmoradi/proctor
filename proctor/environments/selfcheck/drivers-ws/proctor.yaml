@@ -1,4 +1,3 @@
-version: 2
 project: drivers-ws
 manifest: manifest.yaml
 drivers:

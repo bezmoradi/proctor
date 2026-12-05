@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: P-00C
     name: reads

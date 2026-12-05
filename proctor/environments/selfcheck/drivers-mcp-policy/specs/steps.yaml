@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: M-201
     name: a bad policy is refused before any step

@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: W-003
     name: belongs to a group split by another file

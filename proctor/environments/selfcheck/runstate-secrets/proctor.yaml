@@ -1,4 +1,3 @@
-version: 2
 project: runstate-secrets
 manifest: manifest.yaml
 requires:

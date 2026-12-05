@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: H-001
     name: creates an item, reads it with a refused and an accepted credential, opens a session and checks its trace and log

@@ -1,3 +1,2 @@
-version: 2
 specifications:
   - { id: broken, path: specs/broken.yaml }

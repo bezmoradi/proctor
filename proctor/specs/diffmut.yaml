@@ -451,7 +451,7 @@ scenarios:
             $.stdout_json.diff.weakenings[1].assertions_lost: 2
             $.stdout_json.diff.unparsed: [proctor/specs/a.yaml]
           contains:
-            $.stdout_json.diff.weakenings[0].detail: proctor/proctor.yaml changed but one side doesn't decode as a version 2 configuration
+            $.stdout_json.diff.weakenings[0].detail: proctor/proctor.yaml changed but one side doesn't decode as a configuration
           length: { $.stdout_json.diff.weakenings: 2 }
       - id: undecoded
         do: cli.run

@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: VS-001
     name: an argument holds an escape character

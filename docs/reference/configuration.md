@@ -4,7 +4,6 @@
 
 | Key | Meaning |
 |---|---|
-| `version` | `2`; any other value is refused (exit 3, INT-15), as in the manifest and each specification |
 | `project` | the project's name: the default start of [instance](../guides/parallel-instances.md) names, and the folder under `$TMPDIR/proctor-received/` that `run` writes received transcripts and logs to |
 | `manifest` | the manifest's path relative to `proctor.yaml`'s folder, such as `manifest.yaml`: it lists every specification, each as `{ id, path }`, with `group`, `place` and `split` for [parallel instances](../guides/parallel-instances.md) (INT-01, INT-05) |
 | `requires` | `proctor: ">=X.Y.Z"` and `features: [...]`, names from [Features](features.md), checked before anything else (INT-22, see [Requirements](../guides/install.md#requirements)) |

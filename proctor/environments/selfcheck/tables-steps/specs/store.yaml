@@ -1,4 +1,3 @@
-version: 2
 tables:
   - id: TS-T01
     name: each value is stored and read back, its key removed after its row and the store after the last row

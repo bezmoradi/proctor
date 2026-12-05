@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: T-201
     name: the seed the binding's used_until names gets no code of a period that starts before that time

@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: VS-c
     name: one more file

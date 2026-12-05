@@ -1,4 +1,3 @@
-version: 2
 project: selfcheck-runstate-closes
 manifest: manifest.yaml
 drivers:

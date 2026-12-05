@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: W-201
     name: refused scripts and reads

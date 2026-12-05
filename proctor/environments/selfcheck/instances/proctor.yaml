@@ -1,4 +1,3 @@
-version: 2
 project: selfcheck-instances
 manifest: manifest.yaml
 requires:

@@ -1,4 +1,3 @@
-version: 2
 project: logsecrets
 manifest: manifest.yaml
 requires:

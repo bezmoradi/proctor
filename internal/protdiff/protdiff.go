@@ -299,7 +299,7 @@ func Compute(repo Source, base, head, configPath string) (*Result, error) {
 		res.Drivers = append(res.Drivers, ic...)
 	case bFound && hFound && (bt[configPath].OID != ht[configPath].OID || bt[configPath].Mode != ht[configPath].Mode):
 		res.Weakenings = append(res.Weakenings, Weakening{Kind: "not_analysed",
-			Detail: configPath + " changed but one side doesn't decode as a version 2 configuration, so its drivers weren't compared; read the file diff"})
+			Detail: configPath + " changed but one side doesn't decode as a configuration, so its drivers weren't compared; read the file diff"})
 	}
 
 	bs, bOrder, bUnparsed, err := scenarios(repo, bt, root, configPath, mutantsPath(bc, configPath))
@@ -568,7 +568,7 @@ func readConfig(repo Source, tree map[string]gitrepo.Entry, configPath string) (
 		return nil, true, err
 	}
 	var cfg model.Config
-	if strictyaml.Decode(data, &cfg) != nil || cfg.Version != 2 {
+	if strictyaml.Decode(data, &cfg) != nil || !model.Unversioned(cfg.Version) {
 		return nil, true, nil
 	}
 	return &cfg, true, nil

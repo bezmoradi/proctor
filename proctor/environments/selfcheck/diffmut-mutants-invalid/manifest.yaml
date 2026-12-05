@@ -1,4 +1,3 @@
-version: 2
 specifications:
   - id: labels
     path: specs/labels.yaml

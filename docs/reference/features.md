@@ -190,6 +190,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `fake.received` | `received` takes `after`, `where` and `text_contains`, and answers `count`, `entries`, `unmatched`, `last_seq`, `partial_bytes`, `overflow` and `overflow_reason` in every mode ([Reading what a fake received](drivers/fakes.md#reading-what-a-fake-received)) | Yes: a `received` step on a fake |
 | `fake.respond_keep` | `respond` takes `then: keep`, which repeats the last answer until the scenario ends ([Answer sequences](drivers/fakes.md#answer-sequences)) | Yes: `then: keep` on a `respond` step |
 | `fake.secret_scan` | A credential or secret Proctor knows in an entry a `received` step reads FAILs the step with reason `secret_sent_to_fake`, in every mode, a spy's `argv` included ([Secrets sent to a fake](drivers/fakes.md#secrets-sent-to-a-fake)) | No |
+| `files.no_version` | `proctor.yaml`, the manifest and specifications have no `version` key ([Configuration keys](configuration.md#configuration-keys)) | No: a Proctor without it refuses a file without `version` |
 | `fix04.cause_interrupted` | An ERROR an interrupt caused has cause `interrupted` | No |
 | `fix05.form_patterns` | A `matches` pattern counts as expecting a written value only when text every match must hold is part of the value, so a pattern such as `[0-9]{6}` doesn't ([Values an earlier run left](specifications.md#values-an-earlier-run-left)) | No |
 | `fix05.handle_inputs` | For a read `on` a handle, FIX-05 counts the inputs of the step that opened the handle as the read's own | No |

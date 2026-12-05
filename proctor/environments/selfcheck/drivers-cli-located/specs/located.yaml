@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: L-001
     name: runs observe commands whose program, argument files or folders, or runner's working folder are in the unprotected tree

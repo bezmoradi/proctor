@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: K-001
     name: a cleanup act is sent again while it answers busy

@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: RUN-001
     name: marks, then reads something else, so nothing checks the mark

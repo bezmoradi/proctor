@@ -1,3 +1,2 @@
-version: 2
 specifications:
   - { id: refusals, path: specs/refusals.yaml }

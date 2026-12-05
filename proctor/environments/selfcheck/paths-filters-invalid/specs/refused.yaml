@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: V-001
     name: paths and matchers Proctor refuses

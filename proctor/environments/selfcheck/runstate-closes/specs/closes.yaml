@@ -1,4 +1,3 @@
-version: 2
 tables:
   - id: C-T01
     name: a row whose server leaves its output open fails to close, so the next row's guarded cleanup and the teardown aren't sent

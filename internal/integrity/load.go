@@ -98,8 +98,8 @@ func Load(src Source, configPath string) *Report {
 		return r
 	}
 	r.Manifest = &man
-	if man.Version != 2 {
-		r.add(Invalid, "INT-15", manifestPath, "version must be 2, got %d", man.Version)
+	if !model.Unversioned(man.Version) {
+		r.add(Invalid, "INT-15", manifestPath, "%s", model.VersionRefusal)
 	}
 	if len(man.Specifications) == 0 {
 		r.add(Violation, "INT-04", manifestPath, "the manifest lists no specifications; list at least one under specifications, each with an id and a path")
@@ -191,8 +191,8 @@ func (r *Report) decode(src Source, p string, v any) bool {
 func (r *Report) validateConfig(c *model.Config) {
 	r.validateInvariants(c)
 	p := r.ConfigPath
-	if c.Version != 2 {
-		r.add(Invalid, "INT-15", p, "version must be 2, got %d", c.Version)
+	if !model.Unversioned(c.Version) {
+		r.add(Invalid, "INT-15", p, "%s", model.VersionRefusal)
 	}
 	if c.Manifest == "" {
 		r.add(Invalid, "INT-15", p, "manifest is required; name the manifest file, such as manifest: manifest.yaml")

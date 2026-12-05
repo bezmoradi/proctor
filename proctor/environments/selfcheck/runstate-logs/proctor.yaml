@@ -1,4 +1,3 @@
-version: 2
 project: runstate-logs
 manifest: manifest.yaml
 requires:

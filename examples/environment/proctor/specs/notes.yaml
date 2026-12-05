@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: NOTE-001
     name: A note written to the emulator's table can be read back

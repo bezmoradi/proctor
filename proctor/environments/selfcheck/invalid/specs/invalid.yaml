@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: V-001
     name: names unless_passed outside cleanup

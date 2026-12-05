@@ -1,4 +1,3 @@
-version: 2
 project: drivers-mcp-invalid
 manifest: manifest.yaml
 identities:

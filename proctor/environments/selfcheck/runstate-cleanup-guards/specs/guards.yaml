@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: G-001
     name: a guarded cleanup on a fixed target is sent when its guard passed and another step failed

@@ -1,4 +1,3 @@
-version: 2
 specifications:
   - id: listed
     path: specs/listed.yaml

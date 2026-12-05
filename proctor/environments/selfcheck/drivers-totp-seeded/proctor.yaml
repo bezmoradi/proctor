@@ -1,4 +1,3 @@
-version: 2
 project: drivers-totp-seeded
 manifest: manifest.yaml
 secrets: [seeded]

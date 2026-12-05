@@ -212,8 +212,7 @@ func yamlScalar(s string) string {
 
 func initFiles(o initOptions) []initFile {
 	return []initFile{
-		{initFolder + "/proctor.yaml", `version: 2
-project: ` + yamlScalar(o.project) + `
+		{initFolder + "/proctor.yaml", `project: ` + yamlScalar(o.project) + `
 manifest: manifest.yaml
 drivers:
   http: { official: http }
@@ -223,13 +222,11 @@ environment:
   up: env/up.sh
   down: env/down.sh
 `, false},
-		{initFolder + "/manifest.yaml", `version: 2
-specifications:
+		{initFolder + "/manifest.yaml", `specifications:
   - id: health
     path: specs/health.yaml
 `, false},
-		{initSpec, `version: 2
-scenarios:
+		{initSpec, `scenarios:
   - id: HLT-001
     name: The application answers its health check
     steps:

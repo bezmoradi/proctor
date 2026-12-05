@@ -1,4 +1,3 @@
-version: 2
 specifications:
   - id: users
     path: specs/users.yaml

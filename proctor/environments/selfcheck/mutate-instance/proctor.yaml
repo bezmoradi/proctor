@@ -1,4 +1,3 @@
-version: 2
 project: mutate-instance
 manifest: manifest.yaml
 drivers:

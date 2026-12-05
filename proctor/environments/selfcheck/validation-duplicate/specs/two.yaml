@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: D-002
     name: has its own id, so its unchecked mark and its fixed note are reported

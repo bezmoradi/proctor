@@ -1,4 +1,3 @@
-version: 2
 project: validation-started-handle
 manifest: manifest.yaml
 drivers:

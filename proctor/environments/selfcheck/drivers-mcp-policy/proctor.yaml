@@ -1,4 +1,3 @@
-version: 2
 project: drivers-mcp-policy
 manifest: manifest.yaml
 drivers:

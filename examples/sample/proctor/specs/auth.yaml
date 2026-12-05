@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: AUTH-001
     name: A caller without a token is refused and changes nothing

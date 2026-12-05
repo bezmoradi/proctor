@@ -1,3 +1,2 @@
-version: 2
 specifications:
   - { id: started, path: specs/started.yaml }

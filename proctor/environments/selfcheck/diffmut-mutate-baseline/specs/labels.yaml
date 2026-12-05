@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: Z-001
     name: the labels hold zeta, which the unchanged copy lacks

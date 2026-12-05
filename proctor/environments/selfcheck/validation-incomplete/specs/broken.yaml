@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: I-002
     name: the only step that runs other

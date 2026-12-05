@@ -1,4 +1,3 @@
-version: 2
 project: mutate-environment
 manifest: manifest.yaml
 drivers:

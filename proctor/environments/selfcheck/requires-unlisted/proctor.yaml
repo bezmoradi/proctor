@@ -1,4 +1,3 @@
-version: 2
 project: selfcheck-requires-unlisted
 manifest: manifest.yaml
 requires:

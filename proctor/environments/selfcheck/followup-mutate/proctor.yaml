@@ -1,4 +1,3 @@
-version: 2
 project: followup-mutate
 manifest: manifest.yaml
 time_limits: { max_call: 5s }

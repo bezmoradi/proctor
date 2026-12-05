@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: D-001
     name: removed with its three assertions

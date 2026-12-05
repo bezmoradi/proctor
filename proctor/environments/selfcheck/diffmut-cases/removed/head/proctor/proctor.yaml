@@ -1,4 +1,3 @@
-version: 2
 project: diffmut-removed
 manifest: manifest.yaml
 environment: { up: env/up.sh, down: env/up.sh }

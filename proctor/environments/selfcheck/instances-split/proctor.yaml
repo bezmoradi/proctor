@@ -1,4 +1,3 @@
-version: 2
 project: selfcheck-split
 manifest: manifest.yaml
 requires:

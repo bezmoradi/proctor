@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: A-003
     name: is added in a new file

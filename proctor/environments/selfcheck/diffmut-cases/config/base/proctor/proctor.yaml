@@ -1,4 +1,3 @@
-version: 2
 project: diffmut-config
 manifest: manifest.yaml
 dimensions: dimensions.yaml

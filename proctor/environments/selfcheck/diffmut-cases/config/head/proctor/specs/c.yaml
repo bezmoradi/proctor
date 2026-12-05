@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: X-003
     name: c

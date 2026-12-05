@@ -1,4 +1,3 @@
-version: 2
 project: diffmut-mutate
 manifest: manifest.yaml
 drivers:

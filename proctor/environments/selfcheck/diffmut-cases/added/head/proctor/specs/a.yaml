@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: A-001
     name: gains an assertion

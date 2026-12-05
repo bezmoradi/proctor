@@ -1,4 +1,3 @@
-version: 2
 project: validation-manifest
 manifest: manifest.yaml
 drivers:
