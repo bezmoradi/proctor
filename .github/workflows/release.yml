@@ -148,7 +148,17 @@ jobs:
           set --
           case "$VERSION" in *-*) set -- --prerelease ;; esac
           fence='```'
+          series=${VERSION%%-*}
+          series=${series%.*}
           cat > "$RUNNER_TEMP/notes.md" <<EOF
+          ## Breaking changes
+
+          TODO: list each change since the previous release that a suite must be edited for, with the edit, or write "None." for a patch release.
+
+          This release reads specifications whose \`requires.proctor\` is \`"$series"\`. To move a suite written for an earlier series, make the edits above, and those in the notes of each release in between, then set \`requires.proctor\` to \`"$series"\`.
+
+          ## Install
+
           Proctor $VERSION for linux/amd64, linux/arm64, darwin/amd64 and darwin/arm64. Each archive holds \`proctor\`, the drivers whose checksums are built into it (\`proctor-driver-*\`), the simulator \`proctor-sim\`, \`proctor-spy\`, \`proctor-sandbox\`, \`LICENSE\`, \`NOTICES.txt\` and a \`SHA256SUMS\` of its files. Keep the programs in one folder: \`proctor\` refuses drivers that don't match (INT-17).
 
           Install this version into \`~/.local/bin\` (or \`PROCTOR_INSTALL_DIR\`), with curl, tar, git and sha256sum or shasum, and no Go:

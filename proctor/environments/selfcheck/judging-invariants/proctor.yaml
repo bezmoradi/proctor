@@ -1,7 +1,6 @@
 project: judging-invariants
 manifest: manifest.yaml
 requires:
-  proctor: ">=0.0.0"
   features: [cli, environment, invariants]
 drivers:
   cli:

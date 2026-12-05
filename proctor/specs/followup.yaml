@@ -210,7 +210,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 3 }
           matches:
-            $.stdout_text: "(?s).*\nINVALID   INT-22  proctor/environments/selfcheck/followup-requires/newer\\.yaml: this Proctor is [^\n]*, and proctor/environments/selfcheck/followup-requires/newer\\.yaml requires >=999\\.0\\.0; install a release that meets it\nINVALID   INT-22  proctor/environments/selfcheck/followup-requires/newer\\.yaml: this Proctor \\([^\n]*\\) has no feature \"no-such-feature\", which proctor/environments/selfcheck/followup-requires/newer\\.yaml requires; install a release whose proctor version --features lists it\n.*"
+            $.stdout_text: "(?s).*\nINVALID   INT-22  proctor/environments/selfcheck/followup-requires/newer\\.yaml: this Proctor \\([^\n]*\\) has no feature \"no-such-feature\", which proctor/environments/selfcheck/followup-requires/newer\\.yaml requires; install a release whose proctor version --features lists it\n.*"
       - id: used
         do: cli.run
         with:

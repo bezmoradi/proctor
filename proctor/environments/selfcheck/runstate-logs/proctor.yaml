@@ -1,7 +1,6 @@
 project: runstate-logs
 manifest: manifest.yaml
 requires:
-  proctor: ">=0.0.0"
   features: [cli, environment, environment.name, instance.values, app_logs, app_logs.flush_wait, approved_logs, transcripts]
 drivers:
   cli:

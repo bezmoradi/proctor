@@ -1,7 +1,6 @@
 project: selfcheck-run
 manifest: manifest.yaml
 requires:
-  proctor: ">=0.0.0"
   features: [cleanup, cleanup.unless_passed, cli, environment, invariants]
 drivers:
   cli:

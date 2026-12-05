@@ -1,7 +1,6 @@
 project: commands-not-ready
 manifest: manifest.yaml
 requires:
-  proctor: ">=0.0.0"
 drivers:
   http: { official: http }
 environment:

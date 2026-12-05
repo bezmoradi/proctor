@@ -1,7 +1,6 @@
 project: judging-cut
 manifest: manifest.yaml
 requires:
-  proctor: ">=0.0.0"
   features: [cli, environment, matchers.excludes]
 drivers:
   cli:

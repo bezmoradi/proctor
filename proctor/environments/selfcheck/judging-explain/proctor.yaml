@@ -1,7 +1,6 @@
 project: judging-explain
 manifest: manifest.yaml
 requires:
-  proctor: ">=0.0.0"
   features: [cli, cli.command_timeout_deadline, cli.grace, environment, matchers.length_bounds, matchers.matches]
 drivers:
   cli:

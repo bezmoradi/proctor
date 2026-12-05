@@ -78,7 +78,7 @@ A plain `proctor run` meanwhile takes the next free instance number, so it doesn
 
 ### Requirements
 
-`requires` in `proctor.yaml` names the Proctor version and every feature the suite uses. Don't write the feature list by hand: `proctor validate` names each used feature the list leaves out (INT-22) and prints the whole `requires` block the suite needs, sorted, ready to replace the one in `proctor.yaml` ([Requirements](../../../docs/guides/install.md#requirements)). Paste it, and validate again. Then check it against what only your environment scripts use, such as a sim started through a variable, which validation may not see in a shell script ([Features](../../../docs/reference/features.md)).
+`requires` in `proctor.yaml` names the Proctor release series the suite is written for, such as `proctor: "0.8"`, and every feature it uses; a build of another series refuses the suite (INT-22) and names the release notes whose "Breaking changes" list the edits that move it. Don't write the feature list by hand: `proctor validate` names each used feature the list leaves out (INT-22) and prints the whole `requires` block the suite needs, sorted, ready to replace the one in `proctor.yaml` ([Requirements](../../../docs/guides/install.md#requirements)). Paste it, and validate again. Then check it against what only your environment scripts use, such as a sim started through a variable, which validation may not see in a shell script ([Features](../../../docs/reference/features.md)).
 
 ## Writing specifications that pass integrity
 

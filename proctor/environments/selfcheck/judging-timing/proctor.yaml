@@ -1,7 +1,6 @@
 project: judging-timing
 manifest: manifest.yaml
 requires:
-  proctor: ">=0.0.0"
   features: [cleanup, cli, environment, matchers.matches, step.timeout]
 drivers:
   cli:

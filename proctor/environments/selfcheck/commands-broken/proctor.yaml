@@ -1,7 +1,6 @@
 project: commands-broken
 manifest: manifest.yaml
 requires:
-  proctor: ">=0.0.0"
 drivers:
   gone:
     command: [bin/proctor-driver-gone]

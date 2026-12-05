@@ -1,7 +1,6 @@
 project: selfcheck-split-scenarios
 manifest: manifest.yaml
 requires:
-  proctor: ">=0.0.0"
   features: [cli, environment, environment.name, environment.prepare, environment.shared_dir, run.instances, manifest.split, instance.dir, cli.dir_outside_repository, cli.fixed_env, cli.step_env, cli.args_line_breaks, tables.steps]
 drivers:
   cli:

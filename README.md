@@ -1,6 +1,6 @@
 # Proctor
 
-Every Proctor release keeps working as published. A new release may rename or remove a command, flag, configuration key, specification field or rule, and older releases get no fixes; your project names the release it's written for (`requires.proctor`), so a new release changes nothing for you until you install it and make the edits its release notes list.
+Every Proctor release keeps working as published. A new minor release may rename or remove a command, flag, configuration key, specification field or rule, a patch release breaks nothing, and older releases get no fixes. Your project names the release series it's written for (`requires.proctor: "0.8"`), and a release of another series refuses it, so a new release changes nothing for you until you install it and make the edits its release notes list ([Requirements](docs/guides/install.md#requirements)).
 
 Proctor checks that an application still does what people agreed it should do, and refuses to report a pass when the agreement itself was quietly changed. It is for codebases where AI coding agents change the code, the tests and the test configuration in the same pull request.
 
@@ -70,7 +70,7 @@ It writes a starting `proctor/` folder with five files and prints the next steps
 project: my-api
 manifest: manifest.yaml
 requires:
-  proctor: ">=0.8.0"   # the version of the proctor that ran init
+  proctor: "0.8"   # the release series of the proctor that ran init
   features: [environment]
 drivers:
   http: { official: http }

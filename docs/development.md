@@ -43,13 +43,15 @@ The scenarios are the tested commit's. A change to a protected file, in `proctor
 
 Only the owner (bezmoradi) can release: `.github/workflows/release.yml` refuses a tag pushed by anyone else, one not on main, and one that isn't `vMAJOR.MINOR.PATCH` or `vMAJOR.MINOR.PATCH-PRERELEASE`. A prerelease tag makes a prerelease, which `latest` and the update check skip, and the [`setup-proctor` action](guides/install.md#in-ci) refuses. That action checks a release against `release.yml`'s path and the archive layout `scripts/release.sh` builds, so a change to either changes `actions/setup-proctor/setup.sh` too.
 
-1. Set the new version: the tag is the version, and the file that names it is [Driver protocol](reference/driver-protocol.md#versions), whose INT-24 message must name the new version; change it in a pull request first.
-2. Tag main and push the tag:
+1. Pick the version. A release with a breaking change since the previous one, any change after which a suite, binding, workflow or driver that worked needs an edit, starts a new series: before 1.0, raise the minor version (0.8.0 after 0.7.x). A patch release (0.7.1) has none, so it is tagged on a main commit from before the first breaking change after its series' first release, named instead of `origin/main` in step 3. Suites name the series in `requires.proctor`, and a build of another series refuses them ([Requirements](guides/install.md#requirements)).
+2. Set the new version: the tag is the version, and the file that names it is [Driver protocol](reference/driver-protocol.md#versions), whose INT-24 message must name the new version; change it in a pull request first.
+3. Tag main and push the tag:
 
    ```sh
    git fetch origin && git tag -a vX.Y.Z -m "proctor X.Y.Z" origin/main && git push origin vX.Y.Z
    ```
 
-3. Watch the release workflow: `gh run watch "$(gh run list --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')"`. It builds with `scripts/release.sh`, checks the archives and `install.sh`, signs their provenance and drafts the release.
-4. Check the draft: `gh release view vX.Y.Z` lists the four archives, the notices file, `install.sh` and `SHA256SUMS`.
-5. Publish it: `gh release edit vX.Y.Z --draft=false`, or on the releases page. From then on the one-command install installs it and older versions announce it.
+4. Watch the release workflow: `gh run watch "$(gh run list --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')"`. It builds with `scripts/release.sh`, checks the archives and `install.sh`, signs their provenance and drafts the release.
+5. Check the draft: `gh release view vX.Y.Z` lists the four archives, the notices file, `install.sh` and `SHA256SUMS`.
+6. Write its breaking changes. The draft's notes open with a "Breaking changes" section whose `TODO:` line the workflow wrote; replace it, on the releases page or with `gh release edit vX.Y.Z --notes-file`, with one entry per breaking change in the pull requests merged since the previous release (`git log --first-parent --oneline vPREV..vX.Y.Z`), each saying what changed and the edit a suite, binding, workflow or driver needs, such as "`requires.proctor` names a series: replace `">=0.7.0"` with `"0.8"`". Write "None." for a patch release. A build of another series links these notes when it refuses a suite, and so does the update notice, so a user moving to the release reads the edits here.
+7. Publish it once `gh release view vX.Y.Z --json body --jq .body | grep -c '^TODO:'` prints 0: `gh release edit vX.Y.Z --draft=false`, or on the releases page. From then on the one-command install installs it and older versions announce it.

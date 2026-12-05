@@ -1,7 +1,6 @@
 project: followup-requires-used
 manifest: manifest.yaml
 requires:
-  proctor: ">=0.0.0"
   features: [cli]
 drivers:
   cli:

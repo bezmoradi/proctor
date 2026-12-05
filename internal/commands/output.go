@@ -143,14 +143,16 @@ func writeRequiresNote(w io.Writer, r *integrity.Report) {
 	if !missing {
 		return
 	}
-	v := integrity.RunningMinimum()
+	b := integrity.RunningSeries()
+	v := b.Writes()
+	given := false
 	if req := r.Config.Requires; req != nil {
-		fmt.Fprintf(w, "\nNote: %s has requires without features, so an older Proctor that lacks a feature these specifications use isn't refused before it misreads them (INT-22); replace requires with this block:\n\nrequires:\n", safe(r.ConfigPath))
+		fmt.Fprintf(w, "\nNote: %s has requires without features, so a Proctor that lacks a feature these specifications use isn't refused before it misreads them (INT-22); replace requires with this block:\n\nrequires:\n", safe(r.ConfigPath))
 		if req.Proctor != "" {
-			v = req.Proctor
+			v, given = req.Proctor, true
 		}
 	} else {
-		fmt.Fprintf(w, "\nNote: %s has no requires, so an older Proctor that lacks a feature these specifications use isn't refused before it misreads them (INT-22); add this block to it:\n\nrequires:\n", safe(r.ConfigPath))
+		fmt.Fprintf(w, "\nNote: %s has no requires, so neither a Proctor of another release series nor one that lacks a feature these specifications use is refused before it misreads them (INT-22); add this block to it:\n\nrequires:\n", safe(r.ConfigPath))
 	}
 	if v != "" {
 		fmt.Fprintf(w, "  proctor: %s\n", safe(strconv.Quote(v)))
@@ -163,8 +165,12 @@ func writeRequiresNote(w io.Writer, r *integrity.Report) {
 			fmt.Fprintf(w, "    - %s\n", safe(f))
 		}
 	}
-	if v == "" {
-		fmt.Fprintf(w, "\nThis proctor (%s) is built between releases, so the block names no proctor floor: the first release with these features isn't out yet, and requires.features already refuses a build that lacks one. Add proctor: \">=X.Y.Z\" naming that release once it is.\n", safe(integrity.Running.Version))
+	switch {
+	case given:
+	case !b.Known:
+		fmt.Fprintf(w, "\nThis proctor (%s) was built from a clone without Proctor's release tags, so it doesn't know its release series and the block names none; add proctor: \"X.Y\" naming the series of the release you run, as proctor version prints it.\n", safe(integrity.Running.Version))
+	case b.Development:
+		fmt.Fprintf(w, "\nThis proctor (%s) is a development build after %s, so the block names %s, the series of the next release; a %s release refuses it.\n", safe(integrity.Running.Version), b.From, v, b.From)
 	}
 }
 

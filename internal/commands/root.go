@@ -62,7 +62,7 @@ func Execute(args []string, stdout, stderr io.Writer) int {
 		return runner.Watch(args[1:])
 	}
 	runner.CoreVersion = Version
-	integrity.Running = integrity.Build{Version: Version, Features: features}
+	integrity.Running = integrity.Build{Version: Version, Features: features, Repo: UpdateRepo}
 	u := &updateCheck{}
 	root := newRootCmd(stdout, stderr, u)
 	root.SetArgs(args)
@@ -94,7 +94,7 @@ Exit codes: 0 passed, 1 failed, 2 error, 3 invalid, 4 integrity violation.`,
 		RunE:          parentHelp(stderr),
 		PersistentPreRun: func(cmd *cobra.Command, args []string) {
 			if wantsUpdateCheck(cmd) {
-				u.start()
+				u.start(cmd)
 			}
 		},
 	}

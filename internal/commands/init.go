@@ -272,7 +272,7 @@ func withRequires(files []initFile) []initFile {
 	config := initFolder + "/proctor.yaml"
 	features, _ := integrity.Load(src, config).MissingRequires()
 	block := "requires:\n"
-	if v := integrity.RunningMinimum(); v != "" {
+	if v := integrity.RunningSeries().Writes(); v != "" {
 		block += "  proctor: " + strconv.Quote(v) + "\n"
 	}
 	block += "  features: [" + strings.Join(features, ", ") + "]\n"

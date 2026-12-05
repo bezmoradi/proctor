@@ -402,7 +402,7 @@ scenarios:
             $.stdout_json.report.findings: 8
 
   - id: VAL-012
-    name: requires refuses a newer Proctor version, a malformed version, a feature listed twice and an empty requires, and stops loading there
+    name: requires refuses another release series, a requires.proctor that isn't a series, a feature listed twice and an empty requires, and stops loading there
     steps:
       - id: newer
         do: cli.run
@@ -411,7 +411,7 @@ scenarios:
           equal:
             $.exit_code: 3
           matches:
-            $.stdout_text: "(?s).*Specifications:  0   Scenarios: 0 .*\nINVALID   INT-22  proctor/environments/selfcheck/validation-requires/newer\\.yaml: this Proctor is [^\n]*, and proctor/environments/selfcheck/validation-requires/newer\\.yaml requires >=999\\.0\\.0; install a release that meets it\nINVALID   INT-22  proctor/environments/selfcheck/validation-requires/newer\\.yaml: requires\\.features lists \"cli\" twice; list it once\n\nRESULT: INVALID .*"
+            $.stdout_text: "(?s).*Specifications:  0   Scenarios: 0 .*\nINVALID   INT-22  proctor/environments/selfcheck/validation-requires/newer\\.yaml: proctor/environments/selfcheck/validation-requires/newer\\.yaml is written for Proctor 999\\.0 \\(requires\\.proctor\\), and this Proctor is [^\n]*\\. Install 999\\.0 with curl -fsSL https://github\\.com/bezmoradi/proctor/releases/download/v999\\.0\\.0/install\\.sh \\| sh [^\n]*\n\nRESULT: INVALID .*"
       - id: form
         do: cli.run
         with: { command: validation-requires-form }
@@ -419,7 +419,9 @@ scenarios:
           equal:
             $.exit_code: 3
           contains:
-            $.stdout_text: "INT-22  proctor/environments/selfcheck/validation-requires/form.yaml: requires.proctor \"0.5\" must be >= and a version"
+            $.stdout_text: "INT-22  proctor/environments/selfcheck/validation-requires/form.yaml: requires.proctor \">=0.5.0\" must name a release series, its major and minor version"
+          matches:
+            $.stdout_text: "(?s).*\nINVALID   INT-22  proctor/environments/selfcheck/validation-requires/form\\.yaml: requires\\.proctor [^\n]*\nINVALID   INT-22  proctor/environments/selfcheck/validation-requires/form\\.yaml: requires\\.features lists \"cli\" twice; list it once\n\nRESULT: INVALID .*"
       - id: empty
         do: cli.run
         with: { command: validation-requires-empty }

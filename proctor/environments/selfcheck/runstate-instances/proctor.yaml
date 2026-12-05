@@ -1,7 +1,6 @@
 project: runstate-instances
 manifest: manifest.yaml
 requires:
-  proctor: ">=0.0.0"
   features: [cli, environment, environment.name, run.instances, manifest.place, matchers.matches, references.time]
 drivers:
   cli:

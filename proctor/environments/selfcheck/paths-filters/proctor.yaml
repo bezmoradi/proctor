@@ -1,7 +1,6 @@
 project: paths-filters
 manifest: manifest.yaml
 requires:
-  proctor: ">=0.0.0"
   features: [cli, environment, matchers.at_least, matchers.excludes, matchers.matches, matchers.value_claims, paths.filters, paths.negative_indexes]
 drivers:
   cli:

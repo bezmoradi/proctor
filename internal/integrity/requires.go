@@ -19,17 +19,124 @@ import (
 type Build struct {
 	Version  string
 	Features []string
+	Repo     string
 }
 
 var Running Build
 
 const requiresRule = "INT-22"
 
+type Series struct {
+	Major, Minor int
+}
+
+func (s Series) String() string { return strconv.Itoa(s.Major) + "." + strconv.Itoa(s.Minor) }
+
+func (s Series) next() Series { return Series{s.Major, s.Minor + 1} }
+
+func (s Series) Before(o Series) bool {
+	return s.Major < o.Major || s.Major == o.Major && s.Minor < o.Minor
+}
+
 var (
-	minVersion     = regexp.MustCompile(`^>=\s*(\d+)\.(\d+)\.(\d+)$`)
-	coreVersion    = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)`)
-	releaseVersion = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)$`)
+	seriesForm   = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$`)
+	versionForm  = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})(?:-(.+))?$`)
+	describeTail = regexp.MustCompile(`(?:^|-)(?:[0-9]+-g[0-9a-f]+|dirty)(?:-|$)`)
 )
+
+func ParseSeries(s string) (Series, bool) {
+	m := seriesForm.FindStringSubmatch(s)
+	if m == nil {
+		return Series{}, false
+	}
+	major, _ := strconv.Atoi(m[1])
+	minor, _ := strconv.Atoi(m[2])
+	return Series{major, minor}, true
+}
+
+type BuildSeries struct {
+	From        Series
+	Known       bool
+	Development bool
+}
+
+func SeriesOf(version string) BuildSeries {
+	m := versionForm.FindStringSubmatch(version)
+	if m == nil || m[1] == "0" && m[2] == "0" && m[3] == "0" {
+		return BuildSeries{}
+	}
+	from, _ := ParseSeries(m[1] + "." + m[2])
+	return BuildSeries{From: from, Known: true, Development: m[4] != "" && describeTail.MatchString(m[4])}
+}
+
+func (b BuildSeries) Reads(s Series) bool {
+	return b.Known && (s == b.From || b.Development && s == b.From.next())
+}
+
+func (b BuildSeries) Writes() string {
+	switch {
+	case !b.Known:
+		return ""
+	case b.Development:
+		return b.From.next().String()
+	}
+	return b.From.String()
+}
+
+func RunningSeries() BuildSeries { return SeriesOf(Running.Version) }
+
+func releasesPage() string { return "https://github.com/" + Running.Repo + "/releases" }
+
+func ReleaseNotes(s Series) string { return releasesPage() + "/tag/v" + s.String() + ".0" }
+
+func InstallCommand(s Series) string {
+	return "curl -fsSL " + releasesPage() + "/download/v" + s.String() + ".0/install.sh | sh"
+}
+
+const maxNotesLinks = 3
+
+func BreakingNotes(after, upTo Series) string {
+	if after.Major == upTo.Major && upTo.Minor-after.Minor <= maxNotesLinks {
+		var links []string
+		for m := after.Minor + 1; m <= upTo.Minor; m++ {
+			links = append(links, ReleaseNotes(Series{upTo.Major, m}))
+		}
+		return strings.Join(links, ", ")
+	}
+	return fmt.Sprintf("the notes of each release from %s to %s on %s", after.next(), upTo, releasesPage())
+}
+
+func describeRunning(b BuildSeries) string {
+	switch {
+	case !b.Known:
+		return Running.Version + ", built from a clone without Proctor's release tags, so it doesn't know its series and reads none"
+	case b.Development:
+		return fmt.Sprintf("%s, a development build that reads series %s and %s", Running.Version, b.From, b.From.next())
+	}
+	return fmt.Sprintf("%s, of series %s", Running.Version, b.From)
+}
+
+func seriesRefusal(configPath string, want Series, b BuildSeries) string {
+	head := fmt.Sprintf("%s is written for Proctor %s (requires.proctor), and this Proctor is %s. ", configPath, want, describeRunning(b))
+	install := fmt.Sprintf("Install %s with %s (or a later %s patch from %s)", want, InstallCommand(want), want, releasesPage())
+	switch {
+	case !b.Known:
+		return head + install + ", or build this one again from a clone that has the tags (git fetch --tags)"
+	case want.Before(b.From):
+		return head + install + fmt.Sprintf(", or make the edits listed under Breaking changes in %s and set requires.proctor to %q", BreakingNotes(want, b.From), b.From.String())
+	}
+	return head + install + fmt.Sprintf("; what changed is listed under Breaking changes in %s", BreakingNotes(b.From, want))
+}
+
+func DeclaredSeries(config []byte) (Series, bool) {
+	var head struct {
+		Requires *model.Requirements `yaml:"requires"`
+	}
+	if yaml.Unmarshal(config, &head) != nil || head.Requires == nil {
+		return Series{}, false
+	}
+	return ParseSeries(head.Requires.Proctor)
+}
 
 func (r *Report) checkRunningBuild(configPath string, data []byte) bool {
 	var head struct {
@@ -48,13 +155,14 @@ func (r *Report) checkRunningBuild(configPath string, data []byte) bool {
 		refuse("requires names neither proctor nor features; remove it, or say what the specifications need")
 	}
 	if req.Proctor != "" {
-		want := minVersion.FindStringSubmatch(strings.TrimSpace(req.Proctor))
-		have := coreVersion.FindStringSubmatch(Running.Version)
+		want, valid := ParseSeries(req.Proctor)
+		b := RunningSeries()
 		switch {
-		case want == nil:
-			refuse("requires.proctor %q must be >= and a version, such as \">=0.5.0\"", req.Proctor)
-		case have == nil || compareVersions(have[1:], want[1:]) < 0:
-			refuse("this Proctor is %s, and %s requires %s; install a release that meets it", Running.Version, configPath, req.Proctor)
+		case !valid:
+			refuse("requires.proctor %q must name a release series, its major and minor version%s; a series covers its patch releases", req.Proctor, seriesExample(b))
+		case !b.Reads(want):
+			refuse("%s", seriesRefusal(configPath, want, b))
+			return false
 		}
 	}
 	has := map[string]bool{}
@@ -74,25 +182,11 @@ func (r *Report) checkRunningBuild(configPath string, data []byte) bool {
 	return ok
 }
 
-func RunningMinimum() string {
-	if have := releaseVersion.FindStringSubmatch(Running.Version); have != nil {
-		return ">=" + have[1] + "." + have[2] + "." + have[3]
+func seriesExample(b BuildSeries) string {
+	if s := b.Writes(); s != "" {
+		return fmt.Sprintf(", such as %q", s)
 	}
 	return ""
-}
-
-func compareVersions(a, b []string) int {
-	for i := range a {
-		x, _ := strconv.Atoi(a[i])
-		y, _ := strconv.Atoi(b[i])
-		if x != y {
-			if x < y {
-				return -1
-			}
-			return 1
-		}
-	}
-	return 0
 }
 
 func listedFeatures(c *model.Config) map[string]bool {
