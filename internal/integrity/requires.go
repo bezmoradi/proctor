@@ -397,7 +397,7 @@ func (u *featureUses) config(cfg string) {
 			u.note("run.instances", cfg+" environment.parallel_safe")
 		}
 	}
-	if holdsInstanceRef(c.Drivers) || holdsInstanceRef(c.Invariants) || c.Mutation != nil && holdsInstanceRef(c.Mutation.Binding) {
+	if holdsInstanceRef(c.Drivers) || holdsInstanceRef(c.Invariants) {
 		u.note("instance.values", cfg)
 	}
 	if holdsInstanceDir(c.Drivers) || holdsInstanceDir(c.Invariants) {
@@ -409,7 +409,7 @@ func (u *featureUses) config(cfg string) {
 	if c.Fixtures.Refreshes() {
 		u.note("fixtures.refresh", cfg+" fixtures.refresh")
 	}
-	if holdsEscape([]any{c.Drivers, c.Environment.BindingTemplate(), c.Mutation.BindingTemplate()}) {
+	if holdsEscape([]any{c.Drivers, c.Environment.BindingTemplate()}) {
 		u.note("references.escape", cfg)
 	}
 	if a := c.AppLogs; a != nil {
@@ -445,9 +445,7 @@ func (u *featureUses) config(cfg string) {
 	}
 	if c.Mutation != nil {
 		u.note("mutate", cfg+" mutation")
-		if c.Mutation.Up == "" && c.Mutation.Down == "" && c.Environment != nil {
-			u.note("mutate.environment", cfg+" mutation without up and down")
-		}
+		u.note("mutate.environment", cfg+" mutation")
 	}
 	if len(c.Relations) > 0 {
 		u.note("relations", cfg+" relations")

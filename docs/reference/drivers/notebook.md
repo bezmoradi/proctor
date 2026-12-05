@@ -100,7 +100,7 @@ After every sample, Proctor looks in each message's `from`, `to`, `headers`, `bo
 
 ## The notebook binding
 
-- The binding's `file` is the notebook's clean absolute path, and `repository`, which Proctor sets; the driver takes no `<key>_env` secrets. `validate --binding` and `run` refuse a missing `file`, a path that isn't clean and absolute, and a notebook inside the repository, compared as written and with links resolved, since the tested commit could commit one that already holds the message a step expects (exit 3, NOTEBOOK-02).
+- The binding's `file` is the notebook's clean absolute path, and `repository`, which Proctor sets; the driver takes no `<key>_env` secrets. `validate --instance` and `run` refuse a missing `file`, a path that isn't clean and absolute, and a notebook inside the repository, compared as written and with links resolved, since the tested commit could commit one that already holds the message a step expects (exit 3, NOTEBOOK-02).
 - The notebook must be there when the run starts, or the driver isn't ready, and isn't waited for: a wrong path can't read as a notebook with no messages, where every `none` claim would pass.
 - When the driver becomes ready it resolves the notebook's folder once, which the report's `proof rooted_reads: proven` names. Every read walks from the file system's root to that folder one name at a time, and reads only a regular file with one hard link that isn't a symbolic link: anything else is ERROR NOTEBOOK-03, at readiness or in the step.
 - A read takes only the bytes written since the last one and the lines in its scope, at most 256 MiB of them; the step's deadline bounds it.

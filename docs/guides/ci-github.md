@@ -51,7 +51,7 @@ flowchart TB
 
 A pull request's change to the environment, the drivers or their pins takes effect only once it is merged; its change to the specifications is listed as "approval required".
 
-It always writes the JSON report and a job summary. A binding inside the checkout is refused, and so is an `--env-file` there, the file of `NAME=value` lines a local run can read the binding's variables from (MODE-01); one outside the checkout, written by the trusted job, is read as in a local run. Nothing runs while any of these checks fails. To try all of this before the first pull request, see [Rehearsing a run](#rehearsing-a-run).
+It always writes the JSON report and a job summary. A binding inside the checkout is refused, and so is an `--env-file` there, the file of `NAME=value` lines, in the format of an environment's `PROCTOR_ENV_FILE`, that the binding's variables are read from first (MODE-01); one outside the checkout, written by the trusted job, is read as a local run reads `PROCTOR_ENV_FILE`. Nothing runs while any of these checks fails. To try all of this before the first pull request, see [Rehearsing a run](#rehearsing-a-run).
 
 These checks hold only while the pull request's code can't act as root on the job's host. An application that mounts the host's Docker socket can, and then it can rewrite the report or read the job's tokens; run such an environment off the job's host (see [Adapting it](../../examples/github/README.md#adapting-it)).
 

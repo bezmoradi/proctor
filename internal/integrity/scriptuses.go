@@ -57,9 +57,6 @@ func (r *Report) scanScripts(src Source, c *model.Config) {
 	if e := c.Environment; e != nil {
 		seeds = append(seeds, e.Prepare, e.Up, e.Down)
 	}
-	if m := c.Mutation; m != nil {
-		seeds = append(seeds, m.Up, m.Down)
-	}
 	for _, s := range seeds {
 		if s != "" && checkRelPath(s) == nil {
 			add(r.ProtectedRoot + "/" + s)

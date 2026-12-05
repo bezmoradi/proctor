@@ -6,7 +6,4 @@ drivers:
   web: { official: http }
 mutation:
   mutants: mutants.yaml
-  up: env/up.sh
-  down: env/down.sh
-  binding: /tmp/diffmut-broken/binding.yaml
 identity_check: { driver: web, path: /me, user_id: $.id }

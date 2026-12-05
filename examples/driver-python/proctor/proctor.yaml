@@ -8,3 +8,6 @@ drivers:
     operations: { get: observe }
     policy:
       paths: [/readyz]
+environment:
+  up: env/up.sh
+  down: env/down.sh

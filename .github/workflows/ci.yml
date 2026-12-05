@@ -126,7 +126,6 @@ jobs:
       contents: read
     env:
       PROCTOR_NO_UPDATE_CHECK: "1"
-      SAMPLE_DB_DSN: postgres://proctor_reader@127.0.0.1:15480/sample?sslmode=disable
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -144,31 +143,17 @@ jobs:
           git init -q
           "$RUNNER_TEMP/proctor/proctor" init
           "$RUNNER_TEMP/proctor/proctor" validate
-      - name: Start the sample's stack
-        run: docker compose -f examples/sample/compose.yaml up -d --build --wait
       - name: proctor validate
         run: '"$RUNNER_TEMP/proctor/proctor" validate -c examples/sample/proctor/proctor.yaml'
-      - name: proctor run
-        run: |
-          SAMPLE_TOKEN=$(curl -fsS --retry 10 --retry-all-errors --retry-delay 1 -X POST http://127.0.0.1:18480/login \
-            -H 'Content-Type: application/json' -d '{"username":"admin","password":"sample-demo-password"}' |
-            sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
-          if [ -z "$SAMPLE_TOKEN" ]; then
-            echo "::error::POST /login returned no token."
-            exit 1
-          fi
-          echo "::add-mask::$SAMPLE_TOKEN"
-          export SAMPLE_TOKEN
-          "$RUNNER_TEMP/proctor/proctor" run -c examples/sample/proctor/proctor.yaml \
-            --binding examples/sample/proctor/environments/local.yaml --report "$RUNNER_TEMP/sample-report.json"
+      - name: proctor run, which starts and stops the sample's stack with its environment scripts
+        run: '"$RUNNER_TEMP/proctor/proctor" run -c examples/sample/proctor/proctor.yaml --report "$RUNNER_TEMP/sample-report.json"'
       - name: The Python example driver, on the host and in its image
         run: |
           config=examples/driver-python/proctor/proctor.yaml
-          binding=examples/driver-python/proctor/environments/local.yaml
           "$RUNNER_TEMP/proctor/proctor" validate -c "$config"
-          "$RUNNER_TEMP/proctor/proctor" run -c "$config" --binding "$binding"
+          "$RUNNER_TEMP/proctor/proctor" run -c "$config"
           "$RUNNER_TEMP/proctor/proctor" validate --drivers-in-images -c "$config"
-          "$RUNNER_TEMP/proctor/proctor" run --drivers-in-images -c "$config" --binding "$binding" --report "$RUNNER_TEMP/python-report.json"
+          "$RUNNER_TEMP/proctor/proctor" run --drivers-in-images -c "$config" --report "$RUNNER_TEMP/python-report.json"
           origin=$(jq -r '.drivers[] | select(.name == "status") | .origin' "$RUNNER_TEMP/python-report.json")
           if [ "$origin" != image ]; then
             echo "::error::The Python example driver's origin is \"$origin\", not image: --drivers-in-images didn't run it in its pinned image."
@@ -178,7 +163,7 @@ jobs:
         run: |
           export PATH="$RUNNER_TEMP/proctor:$PATH"
           proctor validate
-          proctor run --binding proctor/environments/local.yaml
+          proctor run
       - name: Upload the report
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -187,9 +172,14 @@ jobs:
           path: ${{ runner.temp }}/sample-report.json
           retention-days: 7
           if-no-files-found: ignore
-      - name: Show the stack's logs
+      - name: Show the instance logs
         if: failure()
-        run: docker compose -f examples/sample/compose.yaml logs --no-color
+        run: |
+          for f in "${TMPDIR:-/tmp}"/proctor-instances/*/*/*.log; do
+            [ -f "$f" ] || continue
+            echo "== $f"
+            tail -n 50 "$f"
+          done
       - name: Tear down
         if: always()
         run: docker compose -f examples/sample/compose.yaml down -v --rmi local

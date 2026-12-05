@@ -5,3 +5,6 @@ requires:
   proctor: ">=0.0.0"
 drivers:
   http: { official: http }
+environment:
+  up: env/up.sh
+  down: env/down.sh

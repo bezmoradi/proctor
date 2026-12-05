@@ -2,13 +2,13 @@ version: 2
 suite: followup
 scenarios:
   - id: FUP-001
-    name: a local run, with a binding or with the environment scripts, and mutate refuse an unlisted specification (INT-05) before anything starts, as validate does
+    name: a local run, in its terminal output and with --json, and mutate refuse an unlisted specification (INT-05) before anything starts, as validate does
     steps:
-      - id: binding
+      - id: text
         do: cli.run
         with:
           command: followup-run
-          args: [-c, proctor/environments/selfcheck/followup-unlisted/proctor.yaml, --binding, proctor/environments/selfcheck/followup-unlisted/environments/local.yaml]
+          args: [-c, proctor/environments/selfcheck/followup-unlisted/proctor.yaml]
         expect:
           equal: { $.exit_code: 4 }
           contains:
@@ -49,7 +49,7 @@ scenarios:
         do: cli.run
         with:
           command: followup-run
-          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --report, /dev/stdout]
+          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --report, /dev/stdout]
         timeout: 60s
         expect:
           equal:
@@ -60,7 +60,7 @@ scenarios:
         do: cli.run
         with:
           command: followup-run
-          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --report, proctor/environments/selfcheck/followup-app]
+          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --report, proctor/environments/selfcheck/followup-app]
         expect:
           equal:
             $.exit_code: 3
@@ -70,7 +70,7 @@ scenarios:
         do: cli.run
         with:
           command: followup-run
-          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --report, /tmp/proctor-followup-nowhere/report.json]
+          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --report, /tmp/proctor-followup-nowhere/report.json]
         expect:
           equal:
             $.exit_code: 3
@@ -150,7 +150,7 @@ scenarios:
         do: cli.run
         with:
           command: followup-run
-          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --json, --base, HEAD]
+          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --json, --base, HEAD]
         expect:
           equal:
             $.exit_code: 3
@@ -194,7 +194,7 @@ scenarios:
         do: cli.run
         with:
           command: followup-run
-          args: [-c, proctor/environments/selfcheck/followup-cli/proctor.yaml, --binding, proctor/environments/selfcheck/followup-cli/environments/local.yaml]
+          args: [-c, proctor/environments/selfcheck/followup-cli/proctor.yaml]
         expect:
           equal: { $.exit_code: 0 }
           contains: { $.stdout_text: "\nPASS     E-001      " }

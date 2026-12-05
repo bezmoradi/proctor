@@ -20,3 +20,6 @@ drivers:
           kind: observe
           extra_args: 1
           file_args: []
+environment:
+  up: env/up.sh
+  down: env/down.sh

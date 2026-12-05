@@ -334,7 +334,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/judging-explain/proctor.yaml, --binding, proctor/environments/selfcheck/judging-explain/environments/local.yaml, --json]
+          args: [-c, proctor/environments/selfcheck/judging-explain/proctor.yaml, --json]
         timeout: 60s
         expect:
           equal:
@@ -365,7 +365,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/paths-filters/proctor.yaml, --binding, proctor/environments/selfcheck/paths-filters/environments/local.yaml, --json]
+          args: [-c, proctor/environments/selfcheck/paths-filters/proctor.yaml, --json]
         expect:
           equal:
             $.exit_code: 1

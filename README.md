@@ -23,7 +23,7 @@ Proctor checks that an application still does what people agreed it should do, a
 ## How it works
 
 - **Protected inputs.** The specifications, `proctor.yaml` and the files they name live under `proctor/`. That folder, `.github/`, `.gitattributes`, `.gitmodules`, `.lfsconfig`, CODEOWNERS and any `protected_paths` are protected inputs: a change to them needs a code owner's approval, and `proctor diff` lists it with weakenings, such as a removed assertion or an added waiver, first.
-- **Local mode**, for development: `proctor validate` checks the specifications without contacting the application, and `proctor run --binding FILE` runs them against an application you started, or, with `environment` in `proctor.yaml`, starts and stops it with your scripts, on several [instances](docs/guides/parallel-instances.md) at once with `--instances N`, or keeps one up between runs with `proctor env up`. Every local `RESULT:` line says `local, non-authoritative`.
+- **Local mode**, for development: `proctor validate` checks the specifications without contacting the application, and `proctor run` starts the application with your [environment scripts](docs/guides/environments.md) under `environment` in `proctor.yaml`, runs the specifications against it and stops it, on several [instances](docs/guides/parallel-instances.md) at once with `--instances N`, or against one kept up between runs with `proctor env up`. Every local `RESULT:` line says `local, non-authoritative`.
 - **Authoritative mode**, for the trusted CI job: `proctor run --authoritative` reads every protected input from the tested commit, verifies the job's GitHub Actions identity, lists every protected change as "approval required", can start the environment with the base commit's scripts, never the tested commit's (`--base-environment`), and writes the JSON report and job summary that the required check and the reviewers rely on. See [Authoritative mode](docs/guides/ci-github.md).
 
 ## The cheap way out, caught
@@ -43,7 +43,7 @@ An agent told to make a failing run pass can change the specifications instead o
 | Point a step at a fake | `driver_changed: do http.request became sim.request` |
 | Expect what the application now returns | `USR-002 read equal $.status: 404 -> 500`, a changed expectation, not a weakening |
 | Edit an approved transcript | `approved transcript proctor/approved/users/USR-002.transcript.yaml: … 2 lines changed (-1 +1)`, a changed expectation |
-| Change the binding under `proctor/` | `modified  proctor/environments/local.yaml  approval required`, a protected change |
+| Change the binding the `up` script writes | `modified  proctor/env/up.sh  approval required`, a protected change |
 
 Leaving a specification out of the manifest isn't in the table, because `validate` and `run` refuse it before anything runs (INT-05).
 
@@ -63,7 +63,7 @@ With Proctor installed, from your application's repository root:
 proctor init
 ```
 
-It writes a starting `proctor/` folder with four files and prints the next steps. It reads no Git and contacts nothing. It refuses (exit 3) when any of the four files exists, when `proctor/` or a folder in it is a symbolic link or not a folder, and when run below a Git repository's root; it writes nothing when it fails (exit 2). In a folder named `my-api`:
+It writes a starting `proctor/` folder with five files and prints the next steps. It reads no Git and contacts nothing. It refuses (exit 3) when any of the five files exists, when `proctor/` or a folder in it is a symbolic link or not a folder, and when run below a Git repository's root; it writes nothing when it fails (exit 2). In a folder named `my-api`:
 
 ```yaml
 # proctor/proctor.yaml
@@ -72,11 +72,14 @@ project: my-api
 manifest: manifest.yaml
 requires:
   proctor: ">=0.8.0"   # the version of the proctor that ran init
-  features: [matchers.matches]
+  features: [environment]
 drivers:
   http: { official: http }
 identities:
   anonymous: { type: none }
+environment:
+  up: env/up.sh
+  down: env/down.sh
 ```
 
 ```yaml
@@ -104,29 +107,34 @@ scenarios:
         expect:
           equal:
             $.status: 200
-          matches:
-            "$.headers.content-type[0]": "(application/json|text/plain)(;.*)?"
+            $.body.status: ok
 ```
 
-A 2xx step must also claim what the response holds (EXE-03), so the starting scenario checks that the answer says it is JSON or text; change the claim to what your health endpoint answers, such as `equal: { $.body.status: ok }`. The binding tells Proctor where the application runs:
+The scenario claims that `GET /readyz` answers 200 with the JSON body `{"status": "ok"}`. Change that claim to what your application's health endpoint answers: a 2xx step must claim what the response holds (EXE-03), and the run fails until the claim matches. `proctor run` runs the environment's `up` script before the scenarios and its `down` script after them. The `up` that `init` writes starts nothing: it writes the binding, which tells Proctor where the application runs, and `down` does nothing. `proctor/env/up.sh`:
 
-```yaml
-# proctor/environments/local.yaml
+```sh
+#!/bin/sh
+set -eu
+cat >"$PROCTOR_INSTANCE_DIR/binding.yaml" <<'EOF'
+environment: local
 drivers:
   http:
     base_url: http://127.0.0.1:8080
     user_agent: proctor-local/0
     ready_path: /readyz
+EOF
 ```
 
-`--project`, `--base-url` and `--ready-path` set `project`, `base_url`, and both `ready_path` and the scenario's `path`. Then, from the repository root, with the application running:
+`--project`, `--base-url` and `--ready-path` set `project`, `base_url`, and both `ready_path` and the scenario's `path`. Then, from the repository root, with the application running at that address:
 
 ```sh
 proctor validate
-proctor run --binding proctor/environments/local.yaml
+proctor run
 ```
 
-`validate` needs neither the application nor Git: in a folder that isn't in a Git repository it reads the files as they are and says `not a Git repository: the folder was read as it is` (`"git": false` with `--json`); with `--commit` it needs Git, and so does every other command that reads the repository. The run waits for `/readyz` (set `ready_path` to your application's health endpoint), executes every listed scenario and prints `RESULT: PASSED (exit 0, local, non-authoritative)` when they all pass. Add `--json` for the machine-readable report. When one doesn't, [Reading a failed run](docs/guides/failures.md) says what to read first and what to change.
+When you'd rather have each run start and stop the application, make `up.sh` start it before it writes the binding and `down.sh` stop it; [Environments](docs/guides/environments.md) shows a pair that does, and a CI job starts the environment from the same scripts.
+
+`validate` needs neither the application nor Git: in a folder that isn't in a Git repository it reads the files as they are and says `not a Git repository: the folder was read as it is` (`"git": false` with `--json`); with `--commit` it needs Git, and so does every other command that reads the repository. The run waits for `/readyz` (set `ready_path` to your application's health endpoint), executes every listed scenario and prints `RESULT: PASSED (exit 0, local, non-authoritative)` when they all pass, which for the starting scenario holds once its claim matches what your health endpoint answers. Add `--json` for the machine-readable report. When one doesn't, [Reading a failed run](docs/guides/failures.md) says what to read first and what to change.
 
 To see Proctor working before you adopt it, follow [`examples/sample/README.md`](examples/sample/README.md). It starts a users API with PostgreSQL, Kafka and OpenTelemetry in Docker Compose, checks it with official drivers, breaks one agreed behavior to show the failing scenario, and runs the mutants. CI runs it on every pull request.
 

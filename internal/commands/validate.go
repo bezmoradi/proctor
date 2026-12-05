@@ -22,8 +22,6 @@ import (
 type validateOptions struct {
 	common
 	commit       string
-	binding      string
-	envFile      string
 	instance     int
 	inImages     bool
 	startTimeout time.Duration
@@ -36,7 +34,6 @@ func newValidateCmd(stdout, stderr io.Writer) *cobra.Command {
 		Use:   "validate",
 		Short: "Check the configuration, manifest and specifications, with each driver's own checks, without contacting the application",
 		Example: `  proctor validate
-  proctor validate --binding proctor/environments/local.yaml
   proctor validate --instance 1
   proctor validate --commit HEAD~1 --json`,
 		Args: cobra.NoArgs,
@@ -47,8 +44,6 @@ func newValidateCmd(stdout, stderr io.Writer) *cobra.Command {
 	}
 	addCommon(cmd, &o.common)
 	cmd.Flags().StringVar(&o.commit, "commit", "", "read files from this commit instead of the working tree")
-	cmd.Flags().StringVar(&o.binding, "binding", "", "also start the drivers with this binding, as run does before it sends anything, without contacting the application; ready checks and proofs, such as a read-only database role's (DB-04), run only at run")
-	cmd.Flags().StringVar(&o.envFile, "env-file", "", "with --binding: a file of NAME=value lines where every variable the binding names is looked up before Proctor's own environment, as run --env-file reads it")
 	cmd.Flags().IntVar(&o.instance, "instance", 0, "with environment: start the drivers with the binding and PROCTOR_ENV_FILE of instance N, which proctor env up left up, and that instance's ${instance.*} values, as run --instance does before it sends anything, without contacting the application")
 	addDriverFlags(cmd, &o.inImages, &o.startTimeout)
 	return cmd
@@ -56,23 +51,15 @@ func newValidateCmd(stdout, stderr io.Writer) *cobra.Command {
 
 func validate(o validateOptions, stdout, stderr io.Writer) int {
 	c, commit := o.common, o.commit
-	if commit != "" && o.binding != "" {
-		fmt.Fprintln(stderr, "proctor validate: --binding starts the drivers on the working tree, as a local run would, so it doesn't go with --commit")
-		return exitInvalid
-	}
 	if o.set("instance") {
-		if commit != "" || o.binding != "" || o.envFile != "" {
-			fmt.Fprintf(stderr, "proctor validate: --instance starts the drivers with the binding and PROCTOR_ENV_FILE that instance's up script wrote, on the working tree, so it doesn't go with --commit, --binding or --env-file (%s)\n", keptRule)
+		if commit != "" {
+			fmt.Fprintf(stderr, "proctor validate: --instance starts the drivers with the binding and PROCTOR_ENV_FILE that instance's up script wrote, on the working tree, so it doesn't go with --commit (%s)\n", keptRule)
 			return exitInvalid
 		}
 		if msg := instanceFlagRefusal(o.instance); msg != "" {
 			fmt.Fprintln(stderr, "proctor validate: "+msg)
 			return exitInvalid
 		}
-	}
-	if o.envFile != "" && o.binding == "" {
-		fmt.Fprintln(stderr, "proctor validate: --env-file goes with --binding: it gives the variables the binding names, and without --binding no driver is started with them")
-		return exitInvalid
 	}
 	repoDir, inGit := "", true
 	repo, err := gitrepo.Open(c.repo)
@@ -99,12 +86,6 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 	r := integrity.Load(src, c.config)
 	if cs != nil {
 		r.Commit = cs.OID()
-	}
-	if o.binding != "" {
-		if n, ok := instanceBinding(o.binding, r); ok {
-			fmt.Fprintln(stderr, "proctor validate: "+safe(instanceBindingRefusal("validate", o.binding, n)))
-			return exitInvalid
-		}
 	}
 	switch {
 	case cs != nil:
@@ -134,8 +115,7 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 		opt := runner.Options{RepoDir: repoDir, ProtectedRoot: r.ProtectedRoot, InImages: o.inImages, Homes: runner.NewDriverHomes(true), StartTimeout: o.startTimeout}
 		var b *model.Binding
 		var bound *runner.SetupError
-		switch {
-		case o.set("instance"):
+		if o.set("instance") {
 			var in *model.Instance
 			var lookup func(string) (string, bool)
 			in, lookup, bound = keptInstance(r, repoDir, o.instance)
@@ -143,16 +123,8 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 				b, bound = validateBinding(r, in.Text(r.Config.Environment.BindingTemplate()), lookup)
 				opt.Checkout, opt.LookupEnv, opt.Instance = repoDir, lookup, in
 			}
-		case o.binding != "":
-			lookup, err := envFileLookup(o.envFile)
-			if err != nil {
-				bound = &runner.SetupError{ExitCode: exitInvalid, Msgs: []string{err.Error()}}
-			} else {
-				b, bound = validateBinding(r, o.binding, lookup)
-				opt.Checkout, opt.ProtectedRoot, opt.LookupEnv = repoDir, r.ProtectedRoot, lookup
-			}
 		}
-		if b != nil || (o.binding == "" && !o.set("instance")) {
+		if b != nil || !o.set("instance") {
 			_, dc.drivers, dc.setup = describeSteps(ctx, r, b, opt)
 		}
 		dc.setup = joinSetup(bound, dc.setup)

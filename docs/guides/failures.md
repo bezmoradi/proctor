@@ -17,7 +17,7 @@ The `RESULT` line ends with it ([Exit codes](../reference/reports.md#exit-codes)
 
 Read each scenario's first step that failed or errored, not its last. A step after a failure can fail only because of it: a step not sent is NOT_RUN `earlier_step_failed`, and an observation that was still sent after a skipped act is marked `(after a skipped act)` (`after_skipped_act` in the report), so its result, a pass included, may come from the act that didn't run. Distrust it until the first failure is explained.
 
-`proctor run --brief` prints only that first step for each scenario that didn't pass, with its first failed assertion ([Brief run output](../reference/cli.md#brief-run-output)); add `--binding FILE` when you started the application yourself, as for every run:
+`proctor run --brief` prints only that first step for each scenario that didn't pass, with its first failed assertion ([Brief run output](../reference/cli.md#brief-run-output)):
 
 ```sh
 proctor run --brief --report /tmp/report.json

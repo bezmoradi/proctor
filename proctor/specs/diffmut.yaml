@@ -255,7 +255,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_json.protected_changes: 6
+            $.stdout_json.protected_changes: 7
             $.stdout_json.weakenings: 45
             $.stdout_json.diff.weakenings[0].kind: read_declared
             $.stdout_json.diff.weakenings[0].driver: api
@@ -356,7 +356,7 @@ scenarios:
             $.stdout_json.diff.weakenings[33].kind: coverage_dropped
             $.stdout_json.diff.weakenings[33].coverage: "set single"
           contains:
-            $.stdout_json.diff.weakenings[26].detail: mutation.up env/mutant-up.sh became env/mutant-start.sh
+            $.stdout_json.diff.weakenings[26].detail: mutation.mutants mutants.yaml became mutations.yaml
             $.stdout_json.diff.weakenings[28].detail: "edits[0]: line 8 became 9"
             $.stdout_json.diff.weakenings[29].detail: killed_by [X-001, X-002] became [X-001]
             $.stdout_json.diff.weakenings[30].detail: no longer declares covers
@@ -647,7 +647,7 @@ scenarios:
           contains: { $.stderr_text: "proctor mutate: mutant M-03 has killed_by X-001, which --scenarios leaves out" }
 
   - id: DIF-012
-    name: validation refuses mutants whose edits don't apply once, that edit a protected file, or name an unknown scenario, an id in the wrong form, a duplicate id or nothing to change, and a mutation script that isn't executable (MUT-01)
+    name: validation refuses mutants whose edits don't apply once, that edit a protected file, or name an unknown scenario, an id in the wrong form, a duplicate id or nothing to change, and a mutation without environment (MUT-01)
     steps:
       - id: twice
         do: cli.run
@@ -727,24 +727,18 @@ scenarios:
         expect:
           equal: { $.exit_code: 3 }
           contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/mutants.yaml: mutant M-08: killed_by names V-001 twice" }
-      - id: binding
+      - id: no-environment
         do: cli.run
         with: { command: diffmut-validate-mutants }
         expect:
           equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/proctor.yaml: mutation.binding \"diffmut-invalid/binding.yaml\" must be an absolute path outside the repository" }
-      - id: script
-        do: cli.run
-        with: { command: diffmut-validate-mutants }
-        expect:
-          equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/env/down.sh: the mutation script isn't executable" }
+          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/proctor.yaml: mutation needs environment: { up, down }: proctor mutate starts the application from each copy with the environment's scripts; add them" }
       - id: count-all
         do: cli.run
         with: { command: diffmut-validate-mutants }
         expect:
           equal: { $.exit_code: 3 }
-          matches: { $.stdout_text: "(?s).*\\n\\n(?:INVALID   MUT-01  [^\\n]*\\n){16}\\nRESULT: INVALID .*" }
+          matches: { $.stdout_text: "(?s).*\\n\\n(?:INVALID   MUT-01  [^\\n]*\\n){15}\\nRESULT: INVALID .*" }
 
   - id: DIF-013
     name: proctor mutate html refuses a call without --from, a report older than mutate html and a report whose counts don't match its mutants
@@ -806,7 +800,7 @@ scenarios:
           matches: { "$.stdout_json.mutants[0].up.log": ".*/M-03\\.up\\.log" }
 
   - id: DIF-016
-    name: proctor mutate without mutation.up and down runs environment's prepare once from the repository, and up and down from each copy, so up builds the mutant
+    name: proctor mutate runs environment's prepare once from the repository, and up and down from each copy, so up builds the mutant
     steps:
       - id: environment
         do: cli.run

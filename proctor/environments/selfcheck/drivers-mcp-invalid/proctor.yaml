@@ -14,3 +14,6 @@ drivers:
         delete_note: { kind: act, targets: [notes], destructive: true }
         "{}_echo": { kind: observe }
         unused: { kind: observe }
+environment:
+  up: env/up.sh
+  down: env/down.sh

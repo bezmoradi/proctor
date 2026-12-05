@@ -397,7 +397,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/runstate-closes/proctor.yaml, --binding, proctor/environments/selfcheck/runstate-closes/environments/local.yaml, --json]
+          args: [-c, proctor/environments/selfcheck/runstate-closes/proctor.yaml, --json]
         timeout: 60s
         expect:
           equal:
@@ -431,7 +431,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/runstate-closes/proctor.yaml, --binding, proctor/environments/selfcheck/runstate-closes/environments/local.yaml]
+          args: [-c, proctor/environments/selfcheck/runstate-closes/proctor.yaml]
         timeout: 60s
         expect:
           equal: { $.exit_code: 2 }
@@ -445,7 +445,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/runstate-restarts/proctor.yaml, --binding, proctor/environments/selfcheck/runstate-restarts/environments/local.yaml, --call-timeout, 1s, --json]
+          args: [-c, proctor/environments/selfcheck/runstate-restarts/proctor.yaml, --call-timeout, 1s, --json]
         timeout: 60s
         expect:
           equal:
@@ -470,7 +470,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/runstate-restarts/proctor.yaml, --binding, proctor/environments/selfcheck/runstate-restarts/environments/local.yaml, --call-timeout, 1s]
+          args: [-c, proctor/environments/selfcheck/runstate-restarts/proctor.yaml, --call-timeout, 1s]
         timeout: 60s
         expect:
           equal: { $.exit_code: 2 }

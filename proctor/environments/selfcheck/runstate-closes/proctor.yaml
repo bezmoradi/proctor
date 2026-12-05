@@ -25,3 +25,6 @@ drivers:
           kind: act
           targets: [store]
           destructive: true
+environment:
+  up: env/up.sh
+  down: env/down.sh

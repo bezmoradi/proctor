@@ -19,3 +19,6 @@ drivers:
           args: [-c, "echo looked"]
           kind: observe
           targets: [desk]
+environment:
+  up: env/up.sh
+  down: env/down.sh

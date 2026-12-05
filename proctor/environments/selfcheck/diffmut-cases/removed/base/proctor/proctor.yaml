@@ -1,6 +1,7 @@
 version: 2
 project: diffmut-removed
 manifest: manifest.yaml
+environment: { up: env/up.sh, down: env/up.sh }
 protected_paths: [extra/]
 dimensions: dimensions.yaml
 drivers:
@@ -10,6 +11,3 @@ app_logs:
   approved: { fields: [msg] }
 mutation:
   mutants: mutants.yaml
-  up: env/up.sh
-  down: env/up.sh
-  binding: /tmp/diffmut-removed/binding.yaml

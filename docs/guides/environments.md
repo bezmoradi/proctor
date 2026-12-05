@@ -4,6 +4,8 @@ The [environment scripts](parallel-instances.md#start-the-environment-from-proct
 
 Proctor runs each script as a program, so it must start with `#!`, such as `#!/bin/sh`, and be executable: `chmod +x proctor/env/*.sh`, and commit the mode, which Git keeps (`git update-index --chmod=+x FILE` sets it where the file system can't). Validation refuses a script that isn't (ENV-01).
 
+Every local `proctor run` and `proctor mutate` starts the environment with these scripts. [`proctor init`](../reference/cli.md) writes a pair to start from: `proctor/env/up.sh` starts nothing and writes the binding for an application already running at its `--base-url`, and `proctor/env/down.sh` does nothing. That is enough to check an application you start yourself; when each run should start its own, and before a CI job or `proctor mutate` can use them, make them start and stop it, as the pair below does.
+
 While you write the scripts or the specifications, start the environment with `proctor env up`, so a failing scenario leaves it up to look at, validate and run against it with `proctor validate --instance N` and `proctor run --instance N` as often as needed, and stop it with `proctor env down`; the scripts run exactly as `proctor run` runs them, with nothing to set by hand ([Keep an environment up](parallel-instances.md#keep-an-environment-up)). A CI job starts the environment the same way, from the base commit's scripts, with [`--base-environment`](ci-github.md#the-environment-from-the-base-commit).
 
 ## A pair of scripts
@@ -248,7 +250,7 @@ Each database driver reads as a user or role that can only read what `proctor.ya
 - Make up its password in `up`, `od -An -tx1 -N24 /dev/urandom | tr -d ' \n'`, and write it to `PROCTOR_ENV_FILE` before the database's client sees it, so Proctor hides it in what it shows of `up`'s log, whatever the client prints. The DSN or URI the binding names goes there too.
 - Run the database's own client in its container, `docker compose --project-name "$PROCTOR_INSTANCE_NAME" exec -T db psql`, and give it the statements, and any password, on standard input or in its environment, never as an argument, which other users of the machine can see in the process list.
 - A user belongs to the whole server, so instances that share one server need one each, such as `proctor_reader_$PROCTOR_INSTANCE`, or each instance would change the others' password. A server of the instance's own, started afresh by each `up`, needs no more than the `CREATE` below.
-- `validate --instance N` and `validate --binding` don't log in, so only `run` shows whether the user passes.
+- `validate --instance N` doesn't log in, so only `run` shows whether the user passes.
 
 ### PostgreSQL
 

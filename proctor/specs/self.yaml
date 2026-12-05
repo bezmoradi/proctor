@@ -32,15 +32,16 @@ scenarios:
           contains: { $.stdout_text: "RESULT: PASSED" }
 
   - id: SELF-004
-    name: proctor run without --binding says which file it needs
+    name: a local proctor run refuses --binding and points at the environment scripts, whose up writes the binding
     steps:
       - id: run
         do: cli.run
-        with: { command: run-without-binding }
+        with: { command: run-local-binding }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
           contains:
-            $.stderr_text: "--binding is required in local mode: the file that says where the application runs"
+            $.stderr_text: "proctor run: --binding is only for --authoritative: a local run starts the application with proctor.yaml's environment scripts and reads the binding their up script writes, so give proctor.yaml environment: { up, down } and run proctor run"
+          matches: { $.stderr_text: "(?s).*\\(ENV-08\\)\n" }
 
   - id: SELF-005
     name: proctor init below the repository's root refuses and writes nothing
@@ -248,7 +249,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --only, R-001, --json]
+          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --only, R-001, --json]
         expect:
           equal:
             $.exit_code: 0
@@ -363,14 +364,15 @@ scenarios:
           contains: { $.stderr_text: "floor: 3.0, the weight of the heaviest file, a, which one instance runs whole; this run's busiest instance, 1, is at the floor; by the weights alone (step counts, not durations), 3 instance(s) bring the busiest down to the floor, and more can't finish sooner" }
 
   - id: SELF-020
-    name: Proctor's own suite declares no environment, so --instances is refused
+    name: a local run of a configuration without environment is refused, --instances or not, since only the environment scripts say where the application runs
     steps:
       - id: run
         do: cli.run
-        with: { command: run-instances-here }
+        with: { command: run-no-environment }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "--instances needs environment: { up, down } in proctor/proctor.yaml" }
+          contains: { $.stderr_text: "proctor run: proctor/environments/selfcheck/drivers-accepted/proctor.yaml has no environment: a local run starts the application with environment: { up, down }" }
+          matches: { $.stderr_text: "(?s).*\\(ENV-08\\)\n" }
 
   - id: SELF-021
     name: a cleanup act is sent again while it answers busy, and a cleanup step accepts one of several outcomes
@@ -573,7 +575,7 @@ scenarios:
           length: { "$.stdout_json.baseline.left_running": 1, "$.stdout_json.mutants[0].left_running": 1 }
 
   - id: SELF-026
-    name: run --binding with --env-file looks up the binding's variables in the file first, and refuses a malformed file
+    name: a run looks up the binding's variables in the PROCTOR_ENV_FILE up writes before its own environment, and refuses a malformed file
     steps:
       - id: with-file
         do: cli.run
@@ -585,10 +587,10 @@ scenarios:
         with: { command: run-envfile-missing }
         expect:
           equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "environment variable SELFCHECK_GREETING is not set" }
+          contains: { $.stdout_text: "ERROR            instance 1: binding: drivers.cli.GREETING_env: environment variable SELFCHECK_GREETING is not set" }
       - id: set-twice
         do: cli.run
         with: { command: run-envfile-twice }
         expect:
-          equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "twice.env: line 2: SELFCHECK_GREETING is set twice" }
+          equal: { $.exit_code: 2 }
+          contains: { $.stdout_text: "ERROR            instance 1: PROCTOR_ENV_FILE, as the up script left it: line 2: SELFCHECK_GREETING is set twice" }

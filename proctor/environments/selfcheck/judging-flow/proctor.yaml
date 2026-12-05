@@ -3,7 +3,7 @@ project: judging-flow
 manifest: manifest.yaml
 requires:
   proctor: ">=0.0.0"
-  features: [cleanup, cleanup.unless_passed, cli]
+  features: [cleanup, cleanup.unless_passed, cli, environment]
 drivers:
   cli:
     official: cli
@@ -43,3 +43,6 @@ drivers:
           args: [-c, "echo gone; exit 1"]
           kind: act
           targets: [jobs]
+environment:
+  up: env/up.sh
+  down: env/down.sh

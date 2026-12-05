@@ -2,11 +2,11 @@ version: 2
 suite: validation
 scenarios:
   - id: VAL-001
-    name: run with --binding refuses a suite whose only finding is an act nothing checks, and runs none of it
+    name: run refuses a suite whose only finding is an act nothing checks, and runs none of it, before it starts an instance
     steps:
       - id: run
         do: cli.run
-        with: { command: validation-run-binding }
+        with: { command: validation-run-one }
         expect:
           equal:
             $.exit_code: 3
@@ -45,7 +45,7 @@ scenarios:
           absent: [$.stdout_json.instances]
 
   - id: VAL-003
-    name: run with --binding refuses a suite that repeats a scenario id in one file before it starts a driver
+    name: run refuses a suite that repeats a scenario id in one file before it starts an instance or a driver
     steps:
       - id: run
         do: cli.run
@@ -602,7 +602,7 @@ scenarios:
             $.stdout_json.report.findings: 20
 
   - id: VAL-017
-    name: run refuses --instances above instances.max, together with --binding or --authoritative, and above 1 without parallel_safe
+    name: run refuses --instances above instances.max, with --authoritative, and above 1 without parallel_safe
     steps:
       - id: over-max
         do: cli.run
@@ -613,15 +613,6 @@ scenarios:
             $.stdout_text: ""
           contains:
             $.stderr_text: "--instances 3 is more than environment.instances.max (2) in proctor/environments/selfcheck/validation-run/proctor.yaml; give at most 2, or raise instances.max once the environment can run more (ENV-02)"
-      - id: binding
-        do: cli.run
-        with: { command: validation-run-instances-binding }
-        expect:
-          equal:
-            $.exit_code: 3
-            $.stdout_text: ""
-          contains:
-            $.stderr_text: "--instances and --binding don't go together"
       - id: authoritative
         do: cli.run
         with: { command: validation-run-authoritative-instances }
@@ -722,19 +713,48 @@ scenarios:
             $.stdout_json.report.findings: 5
 
   - id: VAL-022
-    name: validate --binding starts the cli driver with the binding, so it refuses a command's env without a binding value and a step argument naming a repository file, unless file_args leaves it out
+    name: validate --instance starts the cli driver with the binding the kept-up instance's up wrote, so it refuses a command's env without a binding value and a step argument naming a repository file, unless file_args leaves it out
     steps:
+      - id: missing-up
+        do: cli.run
+        with:
+          command: commands-env
+          args: [up, --instance, "1", -c, proctor/environments/selfcheck/validation-cli-binding/proctor.yaml]
+          env: { SELFCHECK_BINDING: missing }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "; kept up\n" }
       - id: missing
         do: cli.run
-        with: { command: validation-cli-binding-missing }
+        with:
+          command: commands-validate
+          args: [--json, --instance, "1", -c, proctor/environments/selfcheck/validation-cli-binding/proctor.yaml]
         expect:
           equal:
             $.exit_code: 3
             $.stdout_json.result: "invalid"
             $.stdout_json.errors: ["driver cli: configure was refused: invalid_request: connection: CI_FLAG has no value: a command lists CI_FLAG in env, so give it in the binding, as values: { CI_FLAG: <value> } for a value the report shows, such as a path, or CI_FLAG_env: <VARIABLE> for a secret, the environment variable that holds it, which Proctor scrubs from the report (CLI-02)"]
+      - id: missing-down
+        do: cli.run
+        with:
+          command: commands-env
+          args: [down, -c, proctor/environments/selfcheck/validation-cli-binding/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "down ok" }
+      - id: bound-up
+        do: cli.run
+        with:
+          command: commands-env
+          args: [up, --instance, "1", -c, proctor/environments/selfcheck/validation-cli-binding/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "; kept up\n" }
       - id: bound
         do: cli.run
-        with: { command: validation-cli-binding }
+        with:
+          command: commands-validate
+          args: [--json, --instance, "1", -c, proctor/environments/selfcheck/validation-cli-binding/proctor.yaml]
         expect:
           equal:
             $.exit_code: 3
@@ -744,6 +764,22 @@ scenarios:
             $.stdout_json.report.findings[0].message: "scenario B-001 steps[1] (read): $.with.args: argument 1 (go.mod) is in the repository's unprotected tree"
           length:
             $.stdout_json.report.findings: 1
+      - id: bound-down
+        do: cli.run
+        with:
+          command: commands-env
+          args: [down, -c, proctor/environments/selfcheck/validation-cli-binding/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "down ok" }
+    cleanup:
+      - id: down
+        do: cli.run
+        with:
+          command: env-down
+          args: [-c, proctor/environments/selfcheck/validation-cli-binding/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 0 }
 
   - id: VAL-023
     name: a specification that doesn't parse is reported first, and the checks that need the whole set, such as a policy entry no step uses, wait until it parses (INT-15)
@@ -768,7 +804,7 @@ scenarios:
     steps:
       - id: run
         do: cli.run
-        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/tables-steps/proctor.yaml, --binding, proctor/environments/selfcheck/tables-steps/environments/local.yaml, --json] }
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/tables-steps/proctor.yaml, --json] }
         timeout: 60s
         expect:
           equal:

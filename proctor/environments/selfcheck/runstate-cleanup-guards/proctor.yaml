@@ -27,3 +27,6 @@ drivers:
           args: [-c, "echo failed; exit 1"]
           kind: act
           targets: [elsewhere]
+environment:
+  up: env/up.sh
+  down: env/down.sh

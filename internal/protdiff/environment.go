@@ -59,10 +59,6 @@ func environmentSeeds(c *model.Config, root string) []envSeed {
 		add("environment.down", e.Down)
 		add("environment.prepare", e.Prepare)
 	}
-	if m := c.Mutation; m != nil {
-		add("mutation.up", m.Up)
-		add("mutation.down", m.Down)
-	}
 	return out
 }
 

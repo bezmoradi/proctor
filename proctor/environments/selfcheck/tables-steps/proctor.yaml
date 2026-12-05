@@ -43,3 +43,6 @@ drivers:
           extra_args: 1
           destructive: true
           env: [WORK]
+environment:
+  up: env/up.sh
+  down: env/down.sh

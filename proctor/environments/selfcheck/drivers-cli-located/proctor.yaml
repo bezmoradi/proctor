@@ -37,3 +37,6 @@ drivers:
           program: cat
           args: [--file=proctor/environments/selfcheck/drivers-cli-located/proctor.yaml]
           kind: observe
+environment:
+  up: env/up.sh
+  down: env/down.sh

@@ -53,10 +53,7 @@ relations:
       - { driver: shell, target: items }
 environment: { up: env/up.sh, down: env/down.sh, parallel_safe: true }
 mutation:
-  mutants: mutants.yaml
-  up: env/mutant-start.sh
-  down: env/mutant-down.sh
-  binding: /tmp/diffmut-config/binding.yaml
+  mutants: mutations.yaml
 invariants:
   - id: slower
     do: shell.run

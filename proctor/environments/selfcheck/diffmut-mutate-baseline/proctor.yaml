@@ -11,8 +11,9 @@ drivers:
           args: [-c, "cat proctor/environments/selfcheck/diffmut-app/labels.txt"]
           kind: observe
           targets: [labels]
-mutation:
-  mutants: mutants.yaml
+environment:
   up: env/up.sh
   down: env/down.sh
   binding: /tmp/diffmut-baseline-${instance.name}/binding.yaml
+mutation:
+  mutants: mutants.yaml

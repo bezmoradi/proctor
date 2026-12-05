@@ -130,16 +130,16 @@ scenarios:
           absent: [$.stdout_json.trust.protected_differs_from_pr_head]
 
   - id: CMD-004
-    name: a local run refuses the flags that are only for authoritative mode or only for runs that start the environment, non-positive timeouts, and --instances with --authoritative
+    name: a local run refuses the flags that are only for authoritative mode, --binding and --env-file among them, non-positive timeouts, and --instances with --authoritative
     steps:
       - id: base
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --base, HEAD]
+          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --base, HEAD]
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --base is only for --authoritative\n" }
-      - id: instances-binding
+      - id: binding
         do: cli.run
         with:
           command: commands-run
@@ -147,19 +147,21 @@ scenarios:
         timeout: 60s
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "proctor run: --instances and --binding don't go together: " }
-      - id: timings-binding
+          contains: { $.stderr_text: "proctor run: --binding is only for --authoritative: a local run starts the application with proctor.yaml's environment scripts and reads the binding their up script writes" }
+          matches: { $.stderr_text: "(?s).*\\(ENV-08\\)\n" }
+      - id: env-file
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --timings, none]
+          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --env-file, proctor/environments/selfcheck/envfile/environments/vars.env]
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --timings is for runs that start the environment with proctor.yaml's environment scripts, not with --binding\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "proctor run: --env-file is only for --authoritative: " }
       - id: ready-timeout
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --ready-timeout, 0s]
+          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --ready-timeout, 0s]
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --call-timeout, --ready-timeout and --start-timeout must be positive\n" }
       - id: down-timeout
@@ -185,7 +187,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --only, "R-001,NOPE", --json]
+          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --only, "R-001,NOPE", --json]
         expect:
           equal:
             $.exit_code: 3
@@ -261,7 +263,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/commands-not-ready/proctor.yaml, --binding, proctor/environments/selfcheck/commands-not-ready/environments/closed.yaml, --ready-timeout, 1s, --json]
+          args: [-c, proctor/environments/selfcheck/commands-not-ready/proctor.yaml, --ready-timeout, 1s, --json]
         expect:
           equal:
             $.exit_code: 2
@@ -270,7 +272,7 @@ scenarios:
             $.stdout_json.summary.not_run: 1
             $.stdout_json.scenarios[0].result: NOT_RUN
             $.stdout_json.scenarios[0].reason: environment_not_ready
-          matches: { $.stdout_json.readiness: "not ready: driver http: not ready after 1s: .*" }
+          matches: { $.stdout_json.readiness: "instance 1 \\(commands-not-ready-1\\): not ready: driver http: not ready after 1s: .*" }
       - id: missing-driver
         do: cli.run
         with:
@@ -299,7 +301,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --received, proctor/environments/selfcheck/commands-paths]
+          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --received, proctor/environments/selfcheck/commands-paths]
         expect:
           equal: { $.exit_code: 3 }
           matches: { $.stdout_text: "(?s).*\nINVALID   received transcripts: --received [^\n]*/proctor/environments/selfcheck/commands-paths is inside the repository \\([^\n]*\\); received transcripts are written outside it, [^\n]*\n\nNothing was sent to the application\\.\n.*" }
@@ -307,7 +309,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --received, /tmp/proctor-commands-nowhere/received]
+          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --received, /tmp/proctor-commands-nowhere/received]
         expect:
           equal: { $.exit_code: 3 }
           contains: { $.stdout_text: "INVALID   received transcripts: --received /tmp/proctor-commands-nowhere/received: its folder /tmp/proctor-commands-nowhere doesn't exist; create it first\n" }
@@ -315,7 +317,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --binding, proctor/environments/selfcheck/run/environments/local.yaml, --received, proctor/manifest.yaml]
+          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --received, proctor/manifest.yaml]
         expect:
           equal: { $.exit_code: 3 }
           contains: { $.stdout_text: "INVALID   received transcripts: --received proctor/manifest.yaml isn't a folder\n" }

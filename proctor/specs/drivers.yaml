@@ -132,9 +132,9 @@ scenarios:
         expect:
           equal: { $.exit_code: 3 }
           contains:
-            $.stdout_text: "Nothing was sent to the application."
+            $.stdout_text: "instance 1 (drivers-cli-located-1) didn't start; the reason is given once, on the instance's line above"
           matches:
-            $.stdout_text: "(?s).*INVALID   driver cli: configure was refused: invalid_request: policy: commands\\.bare: argument 1 \\(scripts/build\\.sh\\) is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\); policy: commands\\.folder: argument 1 \\(scripts\\) is in the repository's unprotected tree[^;]*;[^;]*name a folder outside the repository[^;]*\\(CLI-04\\); policy: commands\\.long: argument 1 \\(--file=scripts/build\\.sh\\) \\(scripts/build\\.sh\\) is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\); policy: commands\\.program: program scripts/build\\.sh is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\); policy: commands\\.runner: program proctor/environments/selfcheck/drivers-cli-located/bin/make reads Makefile, makefile or GNUmakefile from its working folder, the repository root, which is in the repository's unprotected tree[^;]*;[^;]*/checks/Makefile[^;]*\\(CLI-04\\); policy: commands\\.short: argument 1 \\(-f=scripts/build\\.sh\\) \\(scripts/build\\.sh\\) is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\)\n.*"
+            $.stdout_text: "(?s).*\nERROR +instance 1: driver cli: configure was refused: invalid_request: policy: commands\\.bare: argument 1 \\(scripts/build\\.sh\\) is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\); policy: commands\\.folder: argument 1 \\(scripts\\) is in the repository's unprotected tree[^;]*;[^;]*name a folder outside the repository[^;]*\\(CLI-04\\); policy: commands\\.long: argument 1 \\(--file=scripts/build\\.sh\\) \\(scripts/build\\.sh\\) is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\); policy: commands\\.program: program scripts/build\\.sh is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\); policy: commands\\.runner: program [^ ]*/drivers-cli-located/bin/make reads Makefile, makefile or GNUmakefile from its working folder, the repository root, which is in the repository's unprotected tree[^;]*;[^;]*/checks/Makefile[^;]*\\(CLI-04\\); policy: commands\\.short: argument 1 \\(-f=scripts/build\\.sh\\) \\(scripts/build\\.sh\\) is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\)\n.*"
 
   - id: DRV-010
     name: a run on the loopback simulators fails a read that finds a secret in telemetry, judges overflow on the otel, stub and cli facts, keeps credentials and cookies out of the report, reports a cli timeout as -1, checks a file named after = before running, sends a saved value with a slash as one path segment, and ends eventually at the first driver error
@@ -199,7 +199,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/drivers-totp/proctor.yaml, --binding, proctor/environments/selfcheck/drivers-totp/environments/local.yaml, --json]
+          args: [-c, proctor/environments/selfcheck/drivers-totp/proctor.yaml, --json]
         timeout: 30s
         expect:
           equal:
@@ -221,7 +221,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/drivers-totp-seeded/proctor.yaml, --binding, proctor/environments/selfcheck/drivers-totp-seeded/environments/local.yaml, --env-file, proctor/environments/selfcheck/drivers-totp-seeded/environments/vars.env, --json]
+          args: [-c, proctor/environments/selfcheck/drivers-totp-seeded/proctor.yaml, --json]
         timeout: 30s
         expect:
           equal:
@@ -239,10 +239,11 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/drivers-totp-seeded/proctor.yaml, --binding, proctor/environments/selfcheck/drivers-totp-seeded/environments/invalid.yaml, --env-file, proctor/environments/selfcheck/drivers-totp-seeded/environments/vars.env]
+          args: [-c, proctor/environments/selfcheck/drivers-totp-seeded/proctor.yaml]
+          env: { SELFCHECK_BINDING: invalid }
         expect:
           equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "INVALID   driver totp: configure was refused: invalid_request: connection: seeded_env gives a shared secret that used_until doesn't name; the driver takes a secret from the binding only to know until when the environment's scripts used its codes, so add used_until.seeded, a Unix time, or leave seeded_env out; used_until.unnamed names no secret; give unnamed_env, the environment variable that holds the shared secret whose codes the environment's scripts used\n" }
+          contains: { $.stdout_text: "\nERROR            instance 1: driver totp: configure was refused: invalid_request: connection: seeded_env gives a shared secret that used_until doesn't name; the driver takes a secret from the binding only to know until when the environment's scripts used its codes, so add used_until.seeded, a Unix time, or leave seeded_env out; used_until.unnamed names no secret; give unnamed_env, the environment variable that holds the shared secret whose codes the environment's scripts used\n" }
       - id: refusals
         do: cli.run
         with:
@@ -265,15 +266,31 @@ scenarios:
           equal: { $.exit_code: 3 }
           matches:
             $.stdout_text: "(?s)^.*\nINVALID   LAMBDA-02 proctor/environments/selfcheck/drivers-lambda-invalid/specs/steps.yaml: scenario L-101 steps\\[0\\] \\(no-url\\): \\$\\.with\\.function: function job has no Function URL in the policy[^\n]*\nINVALID   LAMBDA-03 [^\n]*\\(unknown\\): [^\n]*function \"ghost\" isn't an alias in the lambda driver's policy[^\n]*\nINVALID   LAMBDA-01 [^\n]*\\(bad-request\\): \\$\\.with\\.path: [^\n]* has a \\. or \\.\\. segment[^\n]*\nINVALID   LAMBDA-01 [^\n]*header name \"X-Trace\" must be written in lower case[^\n]*\nINVALID   LAMBDA-01 [^\n]*headers sets authorization, which the step's identity \"alice\" also sets[^\n]*\nINVALID   LAMBDA-01 [^\n]*: a GET sends no body[^\n]*\nINVALID   EXE-03  [^\n]*\\(no-status\\): [^\n]* is required: a lambda\\.url step checks the status[^\n]*\nINVALID   TIME-13 [^\n]*\\(slow\\): timeout is 9s, longer than function api's timeout of 5s plus 2s for its answer \\(7s\\)[^\n]*\n\nRESULT: INVALID \\(exit 3, local, non-authoritative\\)\n$"
+      - id: endpoints-up
+        do: cli.run
+        with:
+          command: commands-env
+          args: [up, --instance, "1", -c, proctor/environments/selfcheck/drivers-lambda-invalid/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "; kept up\n" }
       - id: endpoints
         do: cli.run
         with:
           command: commands-validate
-          args: [-c, proctor/environments/selfcheck/drivers-lambda-invalid/proctor.yaml, --binding, proctor/environments/selfcheck/drivers-lambda-invalid/environments/aws.yaml]
+          args: [--instance, "1", -c, proctor/environments/selfcheck/drivers-lambda-invalid/proctor.yaml]
         expect:
           equal: { $.exit_code: 3 }
           matches:
             $.stdout_text: "(?s)^.*\nINVALID   driver lambda: configure was refused: invalid_request: connection: functions\\.api\\.endpoint \"https://lambda\\.us-east-1\\.amazonaws\\.com\" is an AWS address; the lambda driver invokes only functions that run locally under the Lambda Runtime Interface Emulator, never AWS itself[^\n]*; connection: functions\\.job\\.endpoint \"http://example\\.com:9000\" names a host that isn't local[^\n]* \\(LAMBDA-05\\)\n.*RESULT: INVALID \\(exit 3, local, non-authoritative\\)\n$"
+      - id: endpoints-down
+        do: cli.run
+        with:
+          command: commands-env
+          args: [down, -c, proctor/environments/selfcheck/drivers-lambda-invalid/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "down ok" }
       - id: policy
         do: cli.run
         with:
@@ -283,6 +300,14 @@ scenarios:
           equal: { $.exit_code: 3 }
           matches:
             $.stdout_text: "(?s)^.*\nINVALID   driver lambda: configure was refused: invalid_request: policy: functions\\.api\\.shows\\[0\\] names the function itself[^\n]*; policy: functions\\.api\\.shows\\[1\\] \"ghost\" isn't a function the policy names \\(it names api\\); name one of them; policy: functions\\.api\\.shows needs url: true[^\n]*; policy: functions\\.api\\.timeout must be a whole number of seconds from 1s to 15m[^\n]*not 2\\.5s \\(LAMBDA-04\\)\n.*RESULT: INVALID \\(exit 3, local, non-authoritative\\)\n$"
+    cleanup:
+      - id: down
+        do: cli.run
+        with:
+          command: env-down
+          args: [-c, proctor/environments/selfcheck/drivers-lambda-invalid/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 0 }
 
   - id: DRV-013
     name: the mcp driver refuses a bad connect, an undeclared tool or method, a tool call that doesn't expect its outcome, a method it sends itself, a secret outside the arguments that take one, a header path its fact can't hold, an unused policy entry, a bad policy and a bad binding, and its tool calls get EXE-07, EXE-09 and FIX-05
@@ -305,15 +330,31 @@ scenarios:
           equal: { $.exit_code: 3 }
           matches:
             $.stdout_text: "(?s)^.*\\$\\.with\\.path: path \"mcp\" must start with /\n.*protocol_version \"latest\" isn't a protocol version; MCP names each as a date.*headers can't set Authorization: the step's identity sets it\n.*tool \"drop_tables\" isn't declared in the mcp driver's policy \\(it declares add_note, delete_note, list_notes, unused, \\{\\}_echo\\); only declared tools are called; declare it under tools in the policy, with its kind and targets\n.*_search\", \"\\{\\}_search\" with each .* written as \\{\\}, isn't declared.*expect\\.equal\\[\"\\$\\.is_error\"\\] is required.*mcp\\.request can't send tools/call: a tool is called with mcp\\.call_tool.*method admin/reset isn't a read the driver knows.*can't be sent here: mcp\\.read_resource takes a secret in no argument.*step add sends \"groceries\" and step listed expects it.*step delete acts destructively on a fixed target \\(mcp\\.call_tool notes\\).*$"
+      - id: binding-up
+        do: cli.run
+        with:
+          command: commands-env
+          args: [up, --instance, "1", -c, proctor/environments/selfcheck/drivers-mcp-invalid/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "; kept up\n" }
       - id: binding
         do: cli.run
         with:
           command: commands-validate
-          args: [-c, proctor/environments/selfcheck/drivers-mcp-invalid/proctor.yaml, --binding, proctor/environments/selfcheck/drivers-mcp-invalid/environments/remote.yaml]
+          args: [--instance, "1", -c, proctor/environments/selfcheck/drivers-mcp-invalid/proctor.yaml]
         expect:
           equal: { $.exit_code: 3 }
           matches:
             $.stdout_text: "(?s)^.*\nINVALID   driver mcp: configure was refused: invalid_request: connection: base_url \"ftp://127\\.0\\.0\\.1:18601/mcp\" must start with http:// or https://[^\n]*; connection: ca_bundle ca\\.pem must be an absolute path \\(MCP-04\\)\n.*RESULT: INVALID \\(exit 3, local, non-authoritative\\)\n$"
+      - id: binding-down
+        do: cli.run
+        with:
+          command: commands-env
+          args: [down, -c, proctor/environments/selfcheck/drivers-mcp-invalid/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "down ok" }
       - id: policy
         do: cli.run
         with:
@@ -329,6 +370,15 @@ scenarios:
         expect:
           equal: { $.exit_code: 0, $.stdout_truncated: false }
           matches: { $.stdout_text: "(?ms).*^mcp05\\.full_path$.*" }
+    cleanup:
+      - id: down
+        do: cli.run
+        with:
+          command: env-down
+          args: [-c, proctor/environments/selfcheck/drivers-mcp-invalid/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 0 }
+
   - id: DRV-014
     name: proctor-sim-ws on two instances sends a route's frames, answers a matching message and closes with its code, records what the client sent and a client's close during a delayed reply, takes a scenario's script and refusal, keeps each instance's sessions apart and refuses a bad route file; a known secret the client sends it fails the read in that scenario only; the ws driver connects over wss with ca_bundle; the stub driver names the WebSocket sim; validate refuses wrong wsstub steps
     steps:

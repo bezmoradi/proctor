@@ -13,3 +13,6 @@ drivers:
           args: [-c, 'printf "%s" "otpauth://totp/Example:bob?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Example"']
           kind: observe
           targets: [enrolment]
+environment:
+  up: env/up.sh
+  down: env/down.sh

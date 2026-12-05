@@ -58,12 +58,8 @@ func compareMutation(repo Source, bt, ht map[string]gitrepo.Entry, b, h *model.C
 	case bm != nil && hm == nil:
 		weaken("", "mutation_removed", "mutation was removed from %s; proctor mutate no longer has mutants to run", configPath)
 	case bm != nil && hm != nil:
-		for _, f := range []struct{ key, was, now string }{
-			{"mutants", bm.Mutants, hm.Mutants}, {"up", bm.Up, hm.Up}, {"down", bm.Down, hm.Down}, {"binding", bm.Binding, hm.Binding},
-		} {
-			if f.was != f.now {
-				weaken("", "mutation_changed", "mutation.%s %s became %s", f.key, orNone(f.was), orNone(f.now))
-			}
+		if bm.Mutants != hm.Mutants {
+			weaken("", "mutation_changed", "mutation.mutants %s became %s", orNone(bm.Mutants), orNone(hm.Mutants))
 		}
 	}
 	bs, err := readMutants(repo, bt, b, configPath)

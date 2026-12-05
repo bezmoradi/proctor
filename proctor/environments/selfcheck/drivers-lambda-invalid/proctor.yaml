@@ -10,3 +10,6 @@ drivers:
       functions:
         api: { url: true, timeout: 5s }
         job: {}
+environment:
+  up: env/up.sh
+  down: env/down.sh

@@ -12,7 +12,8 @@ drivers:
           args: [-c, "cat proctor/environments/selfcheck/followup-app/labels.txt"]
           kind: observe
           targets: [labels]
-mutation:
-  mutants: mutants.yaml
+environment:
   up: env/up.sh
   down: env/down.sh
+mutation:
+  mutants: mutants.yaml

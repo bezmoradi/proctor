@@ -43,9 +43,6 @@ transcripts:
 environment: { up: env/up.sh, down: env/down.sh }
 mutation:
   mutants: mutants.yaml
-  up: env/mutant-up.sh
-  down: env/mutant-down.sh
-  binding: /tmp/diffmut-config/binding.yaml
 invariants:
   - id: gone
     do: shell.run

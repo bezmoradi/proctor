@@ -8,16 +8,6 @@ import (
 
 type Mutation struct {
 	Mutants string `yaml:"mutants" json:"mutants"`
-	Up      string `yaml:"up" json:"up"`
-	Down    string `yaml:"down" json:"down"`
-	Binding string `yaml:"binding" json:"binding"`
-}
-
-func (m *Mutation) BindingTemplate() string {
-	if m == nil || m.Binding == "" {
-		return DefaultInstanceBinding
-	}
-	return m.Binding
 }
 
 type Mutant struct {

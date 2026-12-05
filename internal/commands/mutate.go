@@ -157,7 +157,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	}
 	progress, endProgress := newProgress(stderr, !o.scenarioProgress)
 	defer endProgress()
-	ml := rep.MutationLifecycle()
+	envPrepare, envUp, envDown := rep.EnvironmentScripts()
 	base, err := instancesFolder(rep.Config.InstancePrefix(), repo.Dir())
 	if err != nil {
 		return refuse("instance folders: " + err.Error())
@@ -179,7 +179,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	home := filepath.Join(base, strconv.Itoa(inst.Index))
 	inst.Dir = filepath.Join(home, "state")
 	kept := ""
-	if _, _, envDown := rep.EnvironmentScripts(); envDown != "" && leftUp(home) {
+	if leftUp(home) {
 		kept = filepath.Join(base, strconv.Itoa(inst.Index)+"."+recoverLog)
 		vars := lifecycle.ScriptEnv("PROCTOR_INSTANCE="+strconv.Itoa(inst.Index), "PROCTOR_INSTANCES=1", "PROCTOR_INSTANCE_NAME="+inst.Name,
 			"PROCTOR_INSTANCE_DIR="+inst.Dir, lifecycle.EnvFileVar+"="+filepath.Join(home, "env"), lifecycle.SharedDirVar+"="+shared, lifecycle.CheckoutVar+"="+repo.Dir())
@@ -198,10 +198,10 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 		SharedDir:   shared,
 		InstanceDir: inst.Dir,
 		RepoDir:     repo.Dir(), Files: files, Mutants: mutants,
-		Up: abs(ml.Up), Down: abs(ml.Down), LogDir: home,
+		Up: envUp, Down: envDown, LogDir: home, Marker: filepath.Join(home, upMarker),
 		UpTimeout: o.upTimeout, DownTimeout: o.downTimeout, KeepGoing: o.keepGoing, Describe: assertionText,
 		Scenarios: func(ctx context.Context, copyDir string, written map[string]string, mu *model.Mutant) (*runner.Outcome, error) {
-			b, err := readBinding(inst.Text(ml.Binding))
+			b, err := readBinding(inst.Text(rep.Config.Environment.BindingTemplate()))
 			if err != nil {
 				return nil, err
 			}
@@ -231,12 +231,8 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 			return rn.Run(ctx), nil
 		},
 	}
-	if ml.FromEnvironment {
-		plan.Up, plan.Down, plan.FromCopy = ml.Up, ml.Down, true
-		plan.Marker = filepath.Join(home, upMarker)
-		if ml.Prepare != "" {
-			plan.Prepare, plan.PrepareLock = abs(ml.Prepare), filepath.Join(base, "prepare.lock")
-		}
+	if envPrepare != "" {
+		plan.Prepare, plan.PrepareLock = abs(envPrepare), filepath.Join(base, "prepare.lock")
 	}
 	if !o.noProgress {
 		mp := &mutateProgress{w: stderr}

@@ -13,6 +13,3 @@ drivers:
           targets: [labels]
 mutation:
   mutants: mutants.yaml
-  up: env/up.sh
-  down: env/down.sh
-  binding: diffmut-invalid/binding.yaml

@@ -161,8 +161,6 @@ func instancesRefusal(rep *integrity.Report, o runOptions) string {
 	env := rep.Config.Environment
 	n := o.instances
 	switch {
-	case o.set("instances") && env == nil:
-		return "--instances needs environment: { up, down } in " + rep.ConfigPath + ", so Proctor can start and stop each instance itself (" + instancesRule + ")"
 	case n < 1:
 		return "--instances must be at least 1 (" + instancesRule + ")"
 	case n > env.MaxInstances():

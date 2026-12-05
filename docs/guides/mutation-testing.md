@@ -1,17 +1,18 @@
 # Mutation testing
 
-`proctor mutate` checks that your specifications catch defects you declare. Each mutant is an exact text edit of the application; your own scripts build and start the changed copy, and Proctor runs the scenarios against it. A mutant is killed when at least one scenario FAILs.
+`proctor mutate` checks that your specifications catch defects you declare. Each mutant is an exact text edit of the application; the [environment scripts](environments.md) `proctor run` uses build and start the changed copy, and Proctor runs the scenarios against it. A mutant is killed when at least one scenario FAILs.
 
 ```yaml
 # proctor/proctor.yaml
+environment:
+  prepare: env/prepare.sh
+  up: env/up.sh
+  down: env/down.sh
 mutation:
   mutants: mutants.yaml            # under proctor/, so it is protected like the specifications
-  up: env/mutant-up.sh             # builds and starts the copy; receives the copy's folder as $1
-  down: env/mutant-down.sh         # stops it; always runs once up has started
-  binding: ${instance.dir}/binding.yaml  # the default; up writes it
 ```
 
-With `environment` in `proctor.yaml`, leave out `up`, `down` and `binding`, and mutate runs the environment's scripts in each copy instead (see [Use the environment's scripts](#use-the-environments-scripts)). `up` and `down` go together: giving one of them, or neither without `environment`, is refused (exit 3, MUT-01).
+`mutation` holds only `mutants`, and needs `environment`: a `mutation` without it is refused (exit 3, MUT-01). How each copy starts is under [How mutate runs the environment's scripts](#how-mutate-runs-the-environments-scripts).
 
 ```yaml
 # proctor/mutants.yaml
@@ -40,29 +41,20 @@ Writing mutants:
 - `proctor validate` applies each mutant's edits to the files as they are, without running anything, and refuses (exit 3, MUT-01) a `find` found another number of times than `count`, one that doesn't start at its `line`, and edits that overlap, so a code change that breaks a mutant shows before `proctor mutate` runs. A finding several mutants share, such as a `killed_by` naming a scenario that was renamed, is one line that ends with their count and ids.
 - An edit's `file` is repository-relative, a regular file tracked by Git or untracked and not ignored, and never a protected input: a mutant can't edit the specifications or Proctor's configuration.
 - `killed_by` names the scenarios meant to catch the mutant. If only other scenarios fail, the verdict is `killed_elsewhere`, which counts as survived.
-- Proctor copies the files `git ls-files -co --exclude-standard` lists into a fresh 0700 folder under `$TMPDIR` for the baseline and each mutant, without `.git` and without ignored files; a listed symbolic link refuses the run. `mutation.up` runs from your repository with the copy's folder as its argument, and `PROCTOR_MUTANT` (`baseline` or the mutant's id) and `PROCTOR_MUTANT_DIR` in its environment. A mutate run takes one [instance](parallel-instances.md) number for its length, as `proctor run` does, so it never shares a copy with a run started meanwhile: `up` and `down` also get `PROCTOR_INSTANCE`, `PROCTOR_INSTANCES` (1), `PROCTOR_INSTANCE_NAME`, `PROCTOR_INSTANCE_DIR`, the instance's own 0700 folder, which Proctor empties before each copy's `up`, and `PROCTOR_SHARED_DIR`, the checkout's [shared folder](parallel-instances.md#start-the-environment-from-proctor), and the [instance references](parallel-instances.md#give-each-instance-its-own-state) take that instance's values. `mutation.binding` is an absolute path outside the repository, `${instance.dir}/binding.yaml` by default (MUT-01). As in a [run](parallel-instances.md), `up` and `down` run in a process group Proctor holds, and whatever they left in it is stopped after `down` and listed under the copy's `left_running`. When the instance's number was last used by a `proctor run` that never ran its `down`, Proctor runs the environment's `down` first.
+- Proctor copies the files `git ls-files -co --exclude-standard` lists into a fresh 0700 folder under `$TMPDIR` for the baseline and each mutant, without `.git` and without ignored files; a listed symbolic link refuses the run. A mutate run takes one [instance](parallel-instances.md) number for its length, as `proctor run` does, so it never shares a copy with a run started meanwhile: `up` and `down` get `PROCTOR_INSTANCE`, `PROCTOR_INSTANCES` (1), `PROCTOR_INSTANCE_NAME`, `PROCTOR_INSTANCE_DIR`, the instance's own 0700 folder, which Proctor empties before each copy's `up`, and `PROCTOR_SHARED_DIR`, the checkout's [shared folder](parallel-instances.md#start-the-environment-from-proctor), and the [instance references](parallel-instances.md#give-each-instance-its-own-state) take that instance's values. As in a [run](parallel-instances.md), `up` and `down` run in a process group Proctor holds, and whatever they left in it is stopped after `down` and listed under the copy's `left_running`. When the instance's number was last used by a run that never ran its `down`, Proctor runs the environment's `down` first.
 - An application that issues a credential each time it starts, and refuses the one before, needs the new one for each mutant. `up` and `down` also get `PROCTOR_ENV_FILE`, an empty file (mode 0600, in its own 0700 folder under `$TMPDIR`) where `up` can write `NAME=value` lines, one per line, such as `MY_APP_TOKEN=…` for an identity whose `token_env` is `MY_APP_TOKEN`. Once `up` succeeds, Proctor reads it and looks up every variable the binding names (`token_env`, a variant's `token_env` or `header_env`, a secret's `env`, a driver's `*_env`) there first, then in its own environment, and scrubs those values like any credential. A line that isn't `NAME=value`, a name set twice, a value with a carriage return or NUL, a file over 1 MiB or one replaced by a link makes the mutant an ERROR. The file is removed after `down`. Since the binding is read again for each mutant, `up` can also rewrite it for values that aren't credentials.
 - The baseline (the unchanged copy) must pass, or no mutant runs (exit 2). The first `up` or `down` that fails or times out (`--up-timeout`, default 45m; `--down-timeout`, default 10m) stops the run, and the rest are `not_run`; a script past its timeout is killed with its whole process group. `--keep-going` goes on after an `up` that exits non-zero, never after a failed `down`, which may have left containers or images behind.
 - Each script's output goes to a log file, never to the terminal: `prepare.log`, and `<id>.up.log` and `<id>.down.log` for the baseline (`baseline`) and each mutant, in the instance's folder, `$TMPDIR/proctor-instances/<name>/<number>/`, which the report names as `logs` and keeps until the number is used again; a script that fails names its log in the terminal. As each copy finishes, mutate writes one line on stderr, with its verdict, time and the scenarios that failed, and one every 15 seconds while a copy runs; `--scenario-progress` adds `run`'s line for each scenario, and `--no-progress` writes none.
 - The report and the terminal show, for each scenario that failed, its first failing step and check: what was expected and what came back, with secrets and credentials hidden as in a `run` report (see [The mutate report](../reference/reports.md#the-mutate-report)). For a copy whose verdict is `error` after its scenarios ran, they show its first ERROR step, or the first scenario that didn't run, with its reason and message (`first_error`), so you needn't run the mutant again to find it.
 - Write some mutants without reading the specifications, or have someone else write them, so the score measures the specifications rather than their fit to known defects. Each full image build takes time, so use `--only` while writing them, and `--killed-by-only` to run fewer scenarios per mutant.
 
-## Use the environment's scripts
+## How mutate runs the environment's scripts
 
-When `proctor run` already starts the environment with `environment: { up, down }` (see [Parallel instances](parallel-instances.md)), mutate can run the same scripts, so you don't keep a second `up` that builds the application again:
-
-```yaml
-# proctor/proctor.yaml
-environment:
-  prepare: env/prepare.sh
-  up: env/up.sh
-  down: env/down.sh
-mutation:
-  mutants: mutants.yaml
-```
+Mutate runs the scripts `proctor run` runs ([Start the environment from Proctor](parallel-instances.md#start-the-environment-from-proctor)), so one `up` builds and starts both the application and each mutant:
 
 - `up` and `down` run from each copy, as if it were the repository: Proctor starts the copy's own copy of each script, the same file as yours since a mutant can't edit a protected input, with the copy's folder as its working folder. An `up` that builds from the folder it runs in, or from a path relative to its own (`"$(dirname "$0")/../.."`), builds the mutant without a change. They get `run`'s variables for one instance, `PROCTOR_ENV_FILE`, and `PROCTOR_MUTANT` (`baseline` or the mutant's id) and `PROCTOR_MUTANT_DIR` (the copy's folder); they get no argument, as under `run`.
-- The binding is read from `environment.binding`.
+- The binding is read from `environment.binding` after each copy's `up`, so `up` can write another for each copy.
+- An `up` that only writes the binding for an application already running, as the one `proctor init` writes, runs every copy against that unchanged application, so every mutant survives: mutate needs an `up` that builds and starts the copy it runs in.
 - `prepare` runs once, before the baseline, from your repository, under the same lock as `run`'s and within `--up-timeout`, with `PROCTOR_INSTANCES` (1), `PROCTOR_SHARED_DIR` and `PROCTOR_CHECKOUT` ([Start the environment from Proctor](parallel-instances.md#start-the-environment-from-proctor)), so it can fill caches or pull images; its log is `prepare.log`. What it builds comes from the unchanged repository and is shared with other runs, so it never holds a mutant: build the application in `up`. A `prepare` that builds the application makes every mutant survive, since every copy then runs the unchanged build. Should `prepare` fail, no copy starts (exit 2).
 - The copy has no `.git` and no ignored files, so an `up` that runs `git` or reads an ignored file, such as a local `.env`, fails on the baseline.
 - As under `run`, Proctor marks the instance's number before each copy's `up` and clears the mark after a `down` that succeeds, so a run that takes the number after a mutate that was killed runs `down` first.
@@ -79,7 +71,7 @@ The verdicts mean the same: a mutant is killed only when a scenario its `killed_
 - It can't show that a scenario outside `killed_by` also catches the mutant.
 - Each named scenario runs without the scenarios before it in the file, as `run --only` runs it. The baseline runs the scenarios of all the lists together, in order, so a scenario that passes only after others have run, which [environment invariants](specifications.md#environment-invariants) help find, can fail alone on a mutant and count as a kill.
 
-`proctor diff` lists a removed mutant (`mutant_removed`), a changed edit or `killed_by` (`mutant_changed`) and a changed or removed `mutation` key (`mutation_changed`, `mutation_removed`) as weakenings, and a mutants file that one side can't decode as a list of mutants as `not_analysed`; an added mutant isn't a weakening. It also lists, as information and never as a weakening, each scenario or table case the change adds that no mutant names in `killed_by` (`scenario_kills_no_mutant`, [Information](../reference/diff.md#information)): a new scenario is shown to catch something only by a mutant it kills, so add one, with `killed_by` naming the scenario.
+`proctor diff` lists a removed mutant (`mutant_removed`), a changed edit or `killed_by` (`mutant_changed`) and a changed `mutation.mutants` or a removed `mutation` key (`mutation_changed`, `mutation_removed`) as weakenings, and a mutants file that one side can't decode as a list of mutants as `not_analysed`; an added mutant isn't a weakening. It also lists, as information and never as a weakening, each scenario or table case the change adds that no mutant names in `killed_by` (`scenario_kills_no_mutant`, [Information](../reference/diff.md#information)): a new scenario is shown to catch something only by a mutant it kills, so add one, with `killed_by` naming the scenario.
 
 ## The HTML report
 
