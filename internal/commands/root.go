@@ -62,7 +62,7 @@ func Execute(args []string, stdout, stderr io.Writer) int {
 		return runner.Watch(args[1:])
 	}
 	runner.CoreVersion = Version
-	integrity.Running = integrity.Build{Version: Version, Features: features, Repo: UpdateRepo}
+	integrity.Running = integrity.Build{Version: Version, Features: featureReleases(), Repo: UpdateRepo}
 	u := &updateCheck{}
 	root := newRootCmd(stdout, stderr, u)
 	root.SetArgs(args)

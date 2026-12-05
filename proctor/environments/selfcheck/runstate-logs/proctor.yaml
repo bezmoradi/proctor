@@ -1,7 +1,5 @@
 project: runstate-logs
 manifest: manifest.yaml
-requires:
-  features: [cli, environment, instance.values, app_logs, app_logs.flush_wait, approved_logs, transcripts]
 drivers:
   cli:
     official: cli

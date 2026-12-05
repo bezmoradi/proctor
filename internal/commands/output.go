@@ -113,7 +113,7 @@ func write(w io.Writer, asJSON bool, title string, r *integrity.Report, dc *driv
 		fmt.Fprintf(w, "%s %s\n", setupLabel(dc.setup.ExitCode), safe(m))
 	}
 	writeShutdownProblems(w, dc.drivers)
-	writeRequiresFeatures(w, r)
+	writeRequiresBlock(w, r)
 	if dc.requiresNote {
 		writeRequiresNote(w, r)
 	}
@@ -124,54 +124,55 @@ func write(w io.Writer, asJSON bool, title string, r *integrity.Report, dc *driv
 	return code
 }
 
-func writeRequiresFeatures(w io.Writer, r *integrity.Report) {
-	if len(r.RequiresFeatures) == 0 || r.Config == nil || r.Config.Requires == nil || r.Config.Requires.Features == nil {
+func writeRequiresBlock(w io.Writer, r *integrity.Report) {
+	if r.RequiresProctor == "" || r.Config == nil || r.Config.Requires == nil {
 		return
 	}
-	fmt.Fprintf(w, "\nrequires.features must list every feature the specifications use (INT-22); replace requires in %s with:\n\nrequires:\n", safe(r.ConfigPath))
-	if p := r.Config.Requires.Proctor; p != "" {
-		fmt.Fprintf(w, "  proctor: %s\n", safe(strconv.Quote(p)))
-	}
-	fmt.Fprintln(w, "  features:")
-	for _, f := range r.RequiresFeatures {
-		fmt.Fprintf(w, "    - %s\n", safe(f))
+	fmt.Fprintf(w, "\nrequires.proctor must name a release with every feature the specifications use (INT-22); set it in %s:\n\nrequires:\n  proctor: %s\n", safe(r.ConfigPath), safe(strconv.Quote(r.RequiresProctor)))
+	if n, ok := r.Need(); ok && len(n.Unreleased) > 0 {
+		fmt.Fprintf(w, "\n%s\n", unreleasedHint(n))
 	}
 }
 
 func writeRequiresNote(w io.Writer, r *integrity.Report) {
-	features, missing := r.MissingRequires()
+	v, missing := r.MissingRequires()
 	if !missing {
 		return
 	}
+	fmt.Fprintf(w, "\nNote: %s has no requires, so neither a Proctor of another release series nor an earlier release without a feature these specifications use is refused before it misreads them (INT-22); ", safe(r.ConfigPath))
+	if v == "" {
+		fmt.Fprintf(w, "add requires to it. This proctor (%s) was built from a clone without Proctor's release tags, so it doesn't know its release series: give requires.proctor the series of the release you run, as proctor version prints it, such as \"X.Y\".\n", safe(integrity.Running.Version))
+	} else {
+		fmt.Fprintf(w, "add this block to it:\n\nrequires:\n  proctor: %s\n", safe(strconv.Quote(v)))
+	}
+	if lines := requiresReasons(r, v); len(lines) > 0 {
+		fmt.Fprintf(w, "\n%s\n", strings.Join(lines, "\n"))
+	}
+}
+
+func requiresReasons(r *integrity.Report, value string) []string {
+	n, ok := r.Need()
 	b := integrity.RunningSeries()
-	v := b.Writes()
-	given := false
-	if req := r.Config.Requires; req != nil {
-		fmt.Fprintf(w, "\nNote: %s has requires without features, so a Proctor that lacks a feature these specifications use isn't refused before it misreads them (INT-22); replace requires with this block:\n\nrequires:\n", safe(r.ConfigPath))
-		if req.Proctor != "" {
-			v, given = req.Proctor, true
-		}
-	} else {
-		fmt.Fprintf(w, "\nNote: %s has no requires, so neither a Proctor of another release series nor one that lacks a feature these specifications use is refused before it misreads them (INT-22); add this block to it:\n\nrequires:\n", safe(r.ConfigPath))
-	}
-	if v != "" {
-		fmt.Fprintf(w, "  proctor: %s\n", safe(strconv.Quote(v)))
-	}
-	if len(features) == 0 {
-		fmt.Fprintln(w, "  features: []")
-	} else {
-		fmt.Fprintln(w, "  features:")
-		for _, f := range features {
-			fmt.Fprintf(w, "    - %s\n", safe(f))
-		}
+	var lines []string
+	switch {
+	case ok && len(n.Unreleased) > 0:
+		return []string{unreleasedHint(n)}
+	case ok:
+		lines = append(lines, fmt.Sprintf("The lowest release with every feature these specifications use is %s, which brought %s (%s).", n.Lowest, n.Feature, safe(n.Where)))
 	}
 	switch {
-	case given:
-	case !b.Known:
-		fmt.Fprintf(w, "\nThis proctor (%s) was built from a clone without Proctor's release tags, so it doesn't know its release series and the block names none; add proctor: \"X.Y\" naming the series of the release you run, as proctor version prints it.\n", safe(integrity.Running.Version))
+	case value == "" || ok && n.Lowest.Requires() == value:
 	case b.Development:
-		fmt.Fprintf(w, "\nThis proctor (%s) is a development build after %s, so the block names %s, the series of the next release; a %s release refuses it.\n", safe(integrity.Running.Version), b.From, v, b.From)
+		lines = append(lines, fmt.Sprintf("requires.proctor names %s, the series of %s, which this proctor (%s), a development build, follows: a release of another series refuses the specifications.", value, b.At, safe(integrity.Running.Version)))
+	default:
+		lines = append(lines, fmt.Sprintf("requires.proctor names %s, the series of this build: a release of another series refuses the specifications.", value))
 	}
+	return lines
+}
+
+func unreleasedHint(n integrity.ReleaseNeed) string {
+	b := integrity.RunningSeries()
+	return fmt.Sprintf("These specifications use %s, which isn't in a release yet: this proctor (%s) is a development build after %s, so requires.proctor names the next series, %s.", strings.Join(n.Unreleased, ", "), safe(integrity.Running.Version), b.At, b.From.Next())
 }
 
 func setupLabel(code int) string {

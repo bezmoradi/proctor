@@ -1,7 +1,5 @@
 project: selfcheck
 manifest: manifest.yaml
-requires:
-  features: [cli, environment, run.instances, instance.values, manifest.groups, manifest.place, relations]
 drivers:
   cli:
     official: cli

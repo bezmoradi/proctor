@@ -1,7 +1,5 @@
 project: judging-invariants
 manifest: manifest.yaml
-requires:
-  features: [cli, environment, invariants]
 drivers:
   cli:
     official: cli

@@ -198,7 +198,7 @@ scenarios:
           matches: { $.stdout_text: "(?s).*\nScenarios: 1   passed 1   failed 0   errors 0   not run 0   assertions 7\nRESULT: PASSED \\(exit 0, local, non-authoritative\\)\n$" }
 
   - id: FUP-006
-    name: requires messages (INT-22) name the configuration file they read, whatever it is called
+    name: requires messages (INT-22) and the note on a missing requires name the configuration file they read, whatever it is called
     steps:
       - id: newer
         do: cli.run
@@ -208,12 +208,13 @@ scenarios:
         expect:
           equal: { $.exit_code: 3 }
           matches:
-            $.stdout_text: "(?s).*\nINVALID   INT-22  proctor/environments/selfcheck/followup-requires/newer\\.yaml: this Proctor \\([^\n]*\\) has no feature \"no-such-feature\", which proctor/environments/selfcheck/followup-requires/newer\\.yaml requires; install a release whose proctor version --features lists it\n.*"
+            $.stdout_text: "(?s).*\nINVALID   INT-22  proctor/environments/selfcheck/followup-requires/newer\\.yaml: proctor/environments/selfcheck/followup-requires/newer\\.yaml is written for Proctor 999\\.0 \\(requires\\.proctor\\), and this Proctor is [^\n]*\n.*"
       - id: used
         do: cli.run
         with:
           command: followup-validate
           args: [-c, proctor/environments/selfcheck/followup-requires-used/settings.yaml]
         expect:
-          equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "INVALID   INT-22  proctor/environments/selfcheck/followup-requires-used/settings.yaml: environment uses environment, but requires.features doesn't list it; " }
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "\nNote: proctor/environments/selfcheck/followup-requires-used/settings.yaml has no requires, so " }
+          matches: { $.stdout_text: "(?s).*\nThe lowest release with every feature these specifications use is 0\\.7\\.0, which brought environment \\(proctor/environments/selfcheck/followup-requires-used/settings\\.yaml environment\\)\\.\n.*" }

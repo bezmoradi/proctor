@@ -1,7 +1,5 @@
 project: runstate-inv
 manifest: manifest.yaml
-requires:
-  features: [cli, environment, instance.values, invariants]
 drivers:
   cli:
     official: cli

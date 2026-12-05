@@ -1,7 +1,5 @@
 project: splitsc
 manifest: manifest.yaml
-requires:
-  features: [cli, environment, environment.prepare, environment.shared_dir, run.instances, manifest.split, instance.dir, cli.dir_outside_repository, cli.fixed_env, cli.step_env, cli.args_line_breaks, tables.steps]
 drivers:
   cli:
     official: cli

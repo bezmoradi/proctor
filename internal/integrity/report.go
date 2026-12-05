@@ -48,7 +48,8 @@ type Report struct {
 	Hashes        map[string]string `json:"sha256"`
 	Findings      []Finding         `json:"findings"`
 
-	RequiresFeatures []string `json:"requires_features,omitempty"`
+	LowestRelease   string `json:"lowest_release,omitempty"`
+	RequiresProctor string `json:"requires_proctor,omitempty"`
 
 	Config      *model.Config   `json:"-"`
 	Manifest    *model.Manifest `json:"-"`
@@ -67,7 +68,8 @@ type Report struct {
 	CleanupGuards map[model.StepRef][]model.StepRef `json:"-"`
 
 	listed       map[string]bool
-	featuresUsed map[string]bool
+	featuresUsed map[string]string
+	minimum      *Release
 	guardUses    []string
 	fileUses     map[string]string
 	limits       limits

@@ -8,7 +8,7 @@ Every change updates, in the same piece of work:
 
 - the `docs/` page that owns the topic, with what users need, plus `docs/reference/rules.md` for a new or changed rule ID, `docs/reference/reports.md` for a new result reason or report field, and `docs/reference/diff.md` for a new `proctor diff` kind;
 - `README.md` only when what it covers changes;
-- `internal/commands/features.go`, for a new feature, so `proctor version --features` lists it.
+- `internal/commands/features.go`, for a new feature, with the release it comes in, so `proctor version --features` lists it ([Feature releases](docs/development.md#feature-releases)).
 
 CI's Markdown and link checks cover every tracked `.md` file, so a moved heading must take its links with it.
 

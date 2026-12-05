@@ -80,14 +80,14 @@ if ! "$proctor" version --features >"$tmp/built" 2>"$tmp/built.err"; then
 	printf '%s version --features failed: %s\n' "$proctor" "$(cat "$tmp/built.err")" >>"$tmp/problems"
 fi
 [ -s "$tmp/built" ] || echo "proctor version --features listed no features" >>"$tmp/problems"
-awk '{ print $0 "\t-" }' "$tmp/built" >"$tmp/built.t"
+awk '{ print $1 "\t-" }' "$tmp/built" >"$tmp/built.t"
 
 first_cells "$features_doc" "" Feature | ticked >"$tmp/fdoc"
 [ -s "$tmp/fdoc" ] || echo "$features_doc: no table with a Feature column found" >>"$tmp/problems"
 order "$features_doc" feature <"$tmp/fdoc" >>"$tmp/problems"
 
 awk '
-	/^var features = \[\]string\{/ { on = 1; next }
+	/^var features = \[\]feature\{/ { on = 1; next }
 	on && /^\}/ { exit }
 	on && match($0, /"[^"]*"/) { print substr($0, RSTART + 1, RLENGTH - 2) "\t" FNR }
 ' "$features_go" >"$tmp/fgo"
@@ -102,6 +102,48 @@ if [ -s "$tmp/built" ]; then
 		printf '%s:%s: feature %s isn'\''t in proctor version --features; add it to %s or remove the row\n' "$features_doc" "$(where "$tmp/fdoc" "$f")" "$f" "$features_go"
 	done >>"$tmp/problems"
 fi
+
+tag_features() {
+	git show "$1:$features_go" 2>/dev/null | awk '
+		/^var features = \[\]/ { on = 1; next }
+		on && /^\}/ { exit }
+		on && match($0, /"[^"]*"/) { print substr($0, RSTART + 1, RLENGTH - 2) }
+	'
+}
+
+git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^v//' | sort -t. -k1,1n -k2,2n -k3,3n >"$tmp/tags"
+: >"$tmp/first"
+while IFS= read -r v; do
+	tag_features "v$v" | awk -v v="$v" '{ print $0 "\t" v }' >>"$tmp/first"
+done <"$tmp/tags"
+newest=$(tail -n 1 "$tmp/tags")
+awk -F'\t' '!seen[$1]++' "$tmp/first" >"$tmp/first.once"
+awk '
+	/^var features = \[\]feature\{/ { on = 1; next }
+	on && /^\}/ { exit }
+	on && match($0, /"[^"]*", "[^"]*"/) {
+		split(substr($0, RSTART, RLENGTH), p, "\"")
+		print p[2] "\t" p[4] "\t" FNR
+	}
+' "$features_go" | awk -F'\t' -v file="$features_go" -v newest="$newest" -v tagged="$tmp/first.once" '
+	BEGIN { while ((getline line <tagged) > 0) { split(line, t, "\t"); first[t[1]] = t[2] } }
+	function above(a, b,  x, y, i) {
+		split(a, x, "."); split(b, y, ".")
+		for (i = 1; i <= 3; i++) if (x[i] + 0 != y[i] + 0) return x[i] + 0 > y[i] + 0
+		return 0
+	}
+	$2 !~ /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/ {
+		printf "%s:%s: feature %s has release %s; give the release that brought it, MAJOR.MINOR.PATCH\n", file, $3, $1, $2
+		next
+	}
+	($1 in first) && $2 != first[$1] {
+		printf "%s:%s: feature %s has release %s, but v%s is the first release tag that lists it; give %s\n", file, $3, $1, $2, first[$1], first[$1]
+		next
+	}
+	!($1 in first) && newest != "" && !above($2, newest) {
+		printf "%s:%s: feature %s has release %s, but no release tag lists it, so it comes in a release after %s; give that release\n", file, $3, $1, $2, newest
+	}
+' >>"$tmp/problems"
 
 listed 'internal/*.go' 'drivers/*.go' 'simulators/*.go' 'protocol/*.go' 'cmd/*.go' | grep -v '^protocol/cmd/' >"$tmp/go-files"
 [ -s "$tmp/go-files" ] || echo "scripts/check-docs.sh: git lists no Go files" >>"$tmp/problems"

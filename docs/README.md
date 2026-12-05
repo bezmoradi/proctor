@@ -42,7 +42,7 @@ Each topic has one page. Guides say how to do a task; reference pages list every
   - [One-time codes](reference/drivers/totp.md): `totp`.
   - [Fakes](reference/drivers/fakes.md): the `fake` driver and the HTTP, WebSocket, OpenID Connect, mail, gRPC and SES simulators of `proctor-sim`, fakes you write yourself and the programs `proctor-spy` watches, faking fixed HTTPS hosts and AI models, running a sim in a container, and reaching one from a client that refuses private addresses or ignores the proxy.
   - [Telemetry](reference/drivers/telemetry.md): `proctor-sim otel` and the `otel` driver.
-- [Features](reference/features.md): every feature `proctor version --features` lists, what it means, and whether validation finds its use for `requires.features` (INT-22).
+- [Features](reference/features.md): every feature `proctor version --features` lists, what it means, and whether validation finds its use, for the lowest release `validate` names and INT-22.
 - [Rules](reference/rules.md): every rule ID a message can name, such as EXE-14 or INT-22, what it refuses and its exit code.
 - [Reports and exit codes](reference/reports.md): exit codes, every result reason, and what each JSON report holds.
 - [`proctor diff`](reference/diff.md): every kind of change it lists, and which ones are weakenings.

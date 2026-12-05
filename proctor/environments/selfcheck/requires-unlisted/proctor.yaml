@@ -1,7 +1,5 @@
 project: selfcheck-requires-unlisted
 manifest: manifest.yaml
-requires:
-  features: [cli, matchers.matches]
 drivers:
   cli:
     official: cli

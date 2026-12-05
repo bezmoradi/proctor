@@ -1,7 +1,5 @@
 project: commands-paths
 manifest: manifest.yaml
-requires:
-  features: [cli, environment, run.instances]
 drivers:
   cli:
     official: cli

@@ -1,7 +1,5 @@
 project: runstate-instances
 manifest: manifest.yaml
-requires:
-  features: [cli, environment, run.instances, manifest.place, matchers.matches, references.time]
 drivers:
   cli:
     official: cli

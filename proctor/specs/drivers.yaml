@@ -16,7 +16,7 @@ scenarios:
         with: { command: features }
         expect:
           equal: { $.exit_code: 0, $.stdout_truncated: false }
-          matches: { $.stdout_text: "(?ms).*^http08\\.full_path$.*" }
+          matches: { $.stdout_text: "(?ms).*^http08\\.full_path .*" }
 
   - id: DRV-002
     name: validate sees the cli driver refuse a step without an exit code, an observe that asserts only it, an observe in setup, a secret in an argument and an unused command, and describe a destructive act on a fixed target
@@ -385,7 +385,7 @@ scenarios:
         with: { command: features }
         expect:
           equal: { $.exit_code: 0, $.stdout_truncated: false }
-          matches: { $.stdout_text: "(?ms).*^mcp05\\.full_path$.*" }
+          matches: { $.stdout_text: "(?ms).*^mcp05\\.full_path .*" }
     cleanup:
       - id: down
         do: cli.run

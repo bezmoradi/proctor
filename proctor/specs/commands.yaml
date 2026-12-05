@@ -435,7 +435,7 @@ scenarios:
           equal: { $.exit_code: 0, $.stderr_text: "", $.stdout_truncated: false, $.stdout_json.protocol: 2 }
           matches:
             $.stdout_json.version: "[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?"
-            $.stdout_text: "(?s)\\{\n  \"version\": \"[^\"]+\",\n  \"protocol\": 2,\n  \"features\": \\[\n.*\n    \"run\\.instances\",\n.*\n    \"validate\\.no_git\",\n.*\\]\n\\}\n"
+            $.stdout_text: "(?s)\\{\n  \"version\": \"[^\"]+\",\n  \"protocol\": 2,\n  \"features\": \\{\n.*\n    \"run\\.instances\": \"0\\.7\\.0\",\n.*\n    \"validate\\.no_git\": \"[0-9]+\\.[0-9]+\\.[0-9]+\",\n.*\\}\n\\}\n"
 
   - id: CMD-012
     name: proctor alone, an unknown command, proctor mutants and report alone and the removed logs normalize, report failed and -v exit 3
@@ -526,4 +526,4 @@ scenarios:
         expect:
           equal: { $.exit_code: 0, $.stdout_truncated: false }
           matches:
-            $.stdout_text: "(?ms).*^int11\\.not_found_cause$.*^int23\\.cli_needs_approval$.*^mode06\\.cli_wrapper_required$.*^od16\\.unowned_summary$.*^rep11\\.programs$.*^run\\.env_file_authoritative$.*^run\\.rehearse$.*"
+            $.stdout_text: "(?ms).*^int11\\.not_found_cause .*^int23\\.cli_needs_approval .*^mode06\\.cli_wrapper_required .*^od16\\.unowned_summary .*^rep11\\.programs .*^run\\.env_file_authoritative .*^run\\.rehearse .*"

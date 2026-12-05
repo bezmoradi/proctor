@@ -412,7 +412,7 @@ scenarios:
             $.stdout_json.report.findings: 11
 
   - id: VAL-012
-    name: requires refuses another release series, a requires.proctor that isn't a series, a feature listed twice and an empty requires, and stops loading there
+    name: requires refuses another release series and a requires.proctor that is neither a series nor a release, and stops loading there, and refuses a requires without proctor, which reads on, here to the missing manifest
     steps:
       - id: newer
         do: cli.run
@@ -431,15 +431,15 @@ scenarios:
           contains:
             $.stdout_text: "INT-22  proctor/environments/selfcheck/validation-requires/form.yaml: requires.proctor \">=0.5.0\" must name a release series, its major and minor version"
           matches:
-            $.stdout_text: "(?s).*\nINVALID   INT-22  proctor/environments/selfcheck/validation-requires/form\\.yaml: requires\\.proctor [^\n]*\nINVALID   INT-22  proctor/environments/selfcheck/validation-requires/form\\.yaml: requires\\.features lists \"cli\" twice; list it once\n\nRESULT: INVALID .*"
+            $.stdout_text: "(?s).*Specifications:  0   Scenarios: 0 .*\nINVALID   INT-22  proctor/environments/selfcheck/validation-requires/form\\.yaml: requires\\.proctor [^\n]*, or the lowest release of one that may run the specifications, its major, minor and patch version; [^\n]*\n\nRESULT: INVALID .*"
       - id: empty
         do: cli.run
         with: { command: validation-requires-empty }
         expect:
           equal:
-            $.exit_code: 3
+            $.exit_code: 4
           contains:
-            $.stdout_text: "INT-22  proctor/environments/selfcheck/validation-requires/empty.yaml: requires names neither proctor nor features"
+            $.stdout_text: "INT-22  proctor/environments/selfcheck/validation-requires/empty.yaml: requires names no proctor; give requires.proctor the release series the specifications are written for"
 
   - id: VAL-013
     name: a run substitutes each table row's cells, fails only the row whose cell differs, runs a table's setup and cleanup, and accepts setup, an EXE-07 waiver with a reason, a read on a driver sharing the policy and a timeout within time_limits

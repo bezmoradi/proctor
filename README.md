@@ -1,6 +1,6 @@
 # Proctor
 
-Every Proctor release keeps working as published. A new minor release may rename or remove a command, flag, configuration key, specification field or rule, a patch release breaks nothing, and older releases get no fixes. Your project names the release series it's written for (`requires.proctor: "0.8"`), and a release of another series refuses it, so a new release changes nothing for you until you install it and make the edits its release notes list ([Requirements](docs/guides/install.md#requirements)).
+Every Proctor release keeps working as published. A new minor release may rename or remove a command, flag, configuration key, specification field or rule, a patch release breaks nothing, and older releases get no fixes. Your project names the release series it's written for (`requires.proctor: "0.9"`), or the lowest release of it with every feature it uses (`"0.9.2"`), and a release of another series, or an earlier one, refuses it, so a new release changes nothing for you until you install it and make the edits its release notes list ([Requirements](docs/guides/install.md#requirements)).
 
 Proctor checks that an application still does what people agreed it should do, and refuses to report a pass when the agreement itself was quietly changed. It is for codebases where AI coding agents change the code, the tests and the test configuration in the same pull request.
 
@@ -18,7 +18,7 @@ Proctor checks that an application still does what people agreed it should do, a
 - Your own drivers, in any language, can live in your repository.
 - Exact JSON assertions, text matchers, time-based checks with per-step timeouts, and tables whose rows run one step or several and can cover every combination, every pair or every value of declared dimensions.
 - The application-log check, approved transcripts, approved logs, mutation testing, and local runs split across several copies of the environment at once.
-- `proctor version --features` tells a wrapper what a build supports.
+- `proctor version --features` tells a wrapper what a build supports, and the release that brought each feature.
 
 ## How it works
 
@@ -70,8 +70,7 @@ It writes a starting `proctor/` folder with five files and prints the next steps
 project: my-api
 manifest: manifest.yaml
 requires:
-  proctor: "0.8"   # the release series of the proctor that ran init
-  features: [environment]
+  proctor: "0.9"   # the lowest release with every feature these files use, in the series of the proctor that ran init
 drivers:
   http: { official: http }
 identities:

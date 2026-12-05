@@ -1,7 +1,5 @@
 project: env-example
 manifest: manifest.yaml
-requires:
-  features: [cleanup, dynamodb.delete, environment, http.sim_target, instance.values, run.instances, sim.modes]
 environment:
   up: env/up.sh
   down: env/down.sh

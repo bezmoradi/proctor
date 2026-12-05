@@ -1,7 +1,5 @@
 project: split
 manifest: manifest.yaml
-requires:
-  features: [cli, environment, run.instances, instance.values, manifest.place]
 drivers:
   cli:
     official: cli

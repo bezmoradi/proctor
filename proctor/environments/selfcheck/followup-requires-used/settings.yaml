@@ -1,7 +1,5 @@
 project: followup-requires-used
 manifest: manifest.yaml
-requires:
-  features: [cli]
 drivers:
   cli:
     official: cli

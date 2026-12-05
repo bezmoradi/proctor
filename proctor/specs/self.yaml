@@ -17,7 +17,7 @@ scenarios:
         with: { command: features }
         expect:
           equal: { $.exit_code: 0, $.stdout_truncated: false }
-          matches: { $.stdout_text: "(?ms).*^browser$.*^cli$.*^init$.*^redis$.*" }
+          matches: { $.stdout_text: "(?ms).*^browser .*^cli .*^init .*^redis .*" }
 
   - id: SELF-003
     name: proctor validate passes the sample's configuration
@@ -92,7 +92,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 0, $.stdout_truncated: false }
           matches:
-            $.stdout_text: "(?ms).*^approvals\\.not_compared$.*^cleanup\\.eventually$.*^cleanup\\.unless_passed$.*^diff\\.added_steps$.*^drivers\\.restart$.*^http\\.body_fill_fast$.*^http\\.cookies$.*^http\\.set_cookies$.*^http\\.virtual_hosts$.*^int05\\.validate_unlisted$.*^invariants$.*^mode03\\.identity_required$.*^mutants\\.validate_edits$.*^mutate\\.env_file$.*^mutate\\.selection$.*^progress\\.revised_results$.*^rep11\\.images$.*^report\\.show$.*^requires$.*^run\\.only$.*^run\\.rerun_failed$.*^save\\.capture$.*^save\\.secret$.*"
+            $.stdout_text: "(?ms).*^approvals\\.not_compared .*^cleanup\\.eventually .*^cleanup\\.unless_passed .*^diff\\.added_steps .*^drivers\\.restart .*^http\\.body_fill_fast .*^http\\.cookies .*^http\\.set_cookies .*^http\\.virtual_hosts .*^int05\\.validate_unlisted .*^invariants .*^mode03\\.identity_required .*^mutants\\.validate_edits .*^mutate\\.env_file .*^mutate\\.selection .*^progress\\.revised_results .*^rep11\\.images .*^report\\.show .*^requires .*^run\\.only .*^run\\.rerun_failed .*^save\\.capture .*^save\\.secret .*"
 
   - id: SELF-008
     name: validate refuses a specification file the manifest doesn't list
@@ -105,71 +105,46 @@ scenarios:
           contains: { $.stdout_text: "INT-05  proctor/environments/selfcheck/unlisted/specs/extra.yaml: looks like a specification, but the manifest doesn't list it" }
 
   - id: SELF-009
-    name: a required feature this build doesn't have stops validation
+    name: requires takes only proctor, so a requires.features left from an earlier release is refused as an unknown key, beside the missing proctor
     steps:
       - id: validate
         do: cli.run
         with: { command: validate-requires-missing }
         expect:
           equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "has no feature \"no-such-feature\", which proctor/environments/selfcheck/requires-missing/proctor.yaml requires" }
-          matches: { $.stdout_text: "(?s).*Specifications:  0   Scenarios: 0 .*\nINVALID   INT-22  proctor/environments/selfcheck/requires-missing/proctor\\.yaml: this Proctor \\([^\n]*\n\nRESULT: INVALID .*" }
+          matches: { $.stdout_text: "(?s).*\nINVALID   INT-22  proctor/environments/selfcheck/requires-missing/proctor\\.yaml: requires names no proctor; [^\n]*, or remove requires\nINVALID   INT-15  proctor/environments/selfcheck/requires-missing/proctor\\.yaml: line 4: unknown key \"features\" in requires \\(allowed: proctor\\)\n\nRESULT: INVALID .*" }
 
   - id: SELF-010
-    name: "a used feature that requires.features leaves out is refused: a key, a cli command's env and matches on a number fact, and the whole list is printed once to paste, also by validate --commit, which an authoritative run refused before its drivers start gives without the fact's use, as requires_features beside its errors"
+    name: "without requires, validate names the lowest release with every feature the specifications use, here a number fact's matches only the cli driver's fact schema shows, in its note and as report.lowest_release, also with --commit"
     steps:
       - id: validate
         do: cli.run
         with: { command: validate-requires-unlisted }
         expect:
-          equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "\n\nrequires.features must list every feature the specifications use (INT-22); replace requires in proctor/environments/selfcheck/requires-unlisted/proctor.yaml with:\n\nrequires:\n  features:\n    - cleanup\n    - cli\n    - cli.env_binding\n    - matchers.matches\n    - matchers.matches_numbers\n\nRESULT: INVALID " }
-          matches:
-            $.stdout_text: "(?s).*\nINVALID   INT-22  proctor/environments/selfcheck/requires-unlisted/proctor\\.yaml: proctor/environments/selfcheck/requires-unlisted/specs/requires-unlisted\\.yaml scenario Q-002 uses cleanup, but requires\\.features doesn't list it; [^\n]*\nINVALID   INT-22  proctor/environments/selfcheck/requires-unlisted/proctor\\.yaml: driver cli policy commands\\.ok\\.env uses cli\\.env_binding, but requires\\.features doesn't list it; [^\n]*\nINVALID   INT-22  proctor/environments/selfcheck/requires-unlisted/proctor\\.yaml: proctor/environments/selfcheck/requires-unlisted/specs/requires-unlisted\\.yaml scenario Q-002 step ok uses matchers\\.matches_numbers, but requires\\.features doesn't list it; [^\n]*\n\nrequires\\.features must list every feature the specifications use \\(INT-22\\); .*"
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "\nNote: proctor/environments/selfcheck/requires-unlisted/proctor.yaml has no requires, so neither a Proctor of another release series nor an earlier release without a feature these specifications use is refused before it misreads them (INT-22); " }
+          matches: { $.stdout_text: "(?s).*\nThe lowest release with every feature these specifications use is 0\\.4\\.0, which brought matchers\\.matches_numbers \\(proctor/environments/selfcheck/requires-unlisted/specs/requires-unlisted\\.yaml scenario Q-002 step ok\\)\\.\n.*\nRESULT: PASSED .*" }
       - id: validate-json
         do: cli.run
         with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/requires-unlisted/proctor.yaml, --json] }
         expect:
           equal:
-            $.exit_code: 3
-            $.stdout_json.report.requires_features: [cleanup, cli, cli.env_binding, matchers.matches, matchers.matches_numbers]
+            $.exit_code: 0
+            $.stdout_json.report.lowest_release: 0.4.0
       - id: validate-commit-json
         do: cli.run
         with: { command: commands-validate-commit, args: [-c, proctor/environments/selfcheck/requires-unlisted/proctor.yaml, --json] }
         expect:
           equal:
-            $.exit_code: 3
-            $.stdout_json.report.requires_features: [cleanup, cli, cli.env_binding, matchers.matches, matchers.matches_numbers]
+            $.exit_code: 0
+            $.stdout_json.report.lowest_release: 0.4.0
           matches: { $.stdout_json.report.commit: "^[0-9a-f]{40}$" }
-      - id: authoritative-json
-        do: cli.run
-        with:
-          command: commands-run
-          args: [--authoritative, --rehearse, -c, proctor/environments/selfcheck/requires-unlisted/proctor.yaml, --binding, /dev/null, --base, HEAD, --report, /tmp/proctor-self-requires-auth.json, --json]
-        timeout: 60s
-        expect:
-          equal:
-            $.exit_code: 3
-            $.stdout_json.result: invalid
-            $.stdout_json.requires_features: [cleanup, cli, cli.env_binding, matchers.matches]
-          contains:
-            $.stdout_json.errors[0]: "INT-22: proctor/environments/selfcheck/requires-unlisted/proctor.yaml: "
-          absent: [$.stdout_json.report]
-      - id: authoritative-text
-        do: cli.run
-        with:
-          command: commands-run
-          args: [--authoritative, --rehearse, -c, proctor/environments/selfcheck/requires-unlisted/proctor.yaml, --binding, /dev/null, --base, HEAD, --report, /tmp/proctor-self-requires-auth.json]
-        timeout: 60s
-        expect:
-          equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "\nINVALID   binding /dev/null: empty document\n\nrequires.features must list every feature the specifications use (INT-22); replace requires in proctor/environments/selfcheck/requires-unlisted/proctor.yaml with:\n\nrequires:\n  features:\n    - cleanup\n    - cli\n    - cli.env_binding\n    - matchers.matches\n\nNo scenario was run.\nRESULT: INVALID (exit 3, rehearsal, non-authoritative)\n" }
       - id: features
         do: cli.run
         with: { command: features }
         expect:
           equal: { $.exit_code: 0, $.stdout_truncated: false }
-          matches: { $.stdout_text: "(?ms).*^int22\\.full_list_authoritative$.*" }
+          matches: { $.stdout_text: "(?ms).*^matchers\\.matches_numbers 0\\.4\\.0$.*^requires\\.minimum 0\\.9\\.0$.*^version\\.feature_releases 0\\.9\\.0$.*" }
 
   - id: SELF-011
     name: validation refuses an invariant that saves or names an undeclared identity, unless_passed outside cleanup, a capture without exactly one group and consistently in cleanup
@@ -315,7 +290,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 0, $.stdout_truncated: false }
           matches:
-            $.stdout_text: "(?ms).*^cleanup\\.expect_one_of$.*^cleanup\\.retry$.*^diff\\.cleanup_outcomes$.*^diff\\.placement$.*^environment$.*^environment\\.prepare$.*^instance\\.values$.*^invariants\\.outside_application$.*^invariants\\.sample_once$.*^manifest\\.groups$.*^manifest\\.place$.*^mutate\\.instance_slot$.*^report\\.scenario_duration$.*^run\\.instances$.*^run\\.timings$.*^run\\.timings_kept$.*"
+            $.stdout_text: "(?ms).*^cleanup\\.expect_one_of .*^cleanup\\.retry .*^diff\\.cleanup_outcomes .*^diff\\.placement .*^environment .*^environment\\.prepare .*^instance\\.values .*^invariants\\.outside_application .*^invariants\\.sample_once .*^manifest\\.groups .*^manifest\\.place .*^mutate\\.instance_slot .*^report\\.scenario_duration .*^run\\.instances .*^run\\.timings .*^run\\.timings_kept .*"
 
   - id: SELF-019
     name: a run on three instances starts each with its own state, even when its up script empties its own folder, keeps a group together, weighs files by their steps, names the file that sets the floor beside the busiest instance, places files on every instance, stops what an up script left running and reports one run

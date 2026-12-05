@@ -478,4 +478,4 @@ scenarios:
         with: { command: features }
         expect:
           equal: { $.exit_code: 0, $.stdout_truncated: false }
-          matches: { $.stdout_text: "(?ms).*^drivers\\.restart_at_close$.*" }
+          matches: { $.stdout_text: "(?ms).*^drivers\\.restart_at_close .*" }

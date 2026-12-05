@@ -96,12 +96,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           check-latest: true
-      - name: Build proctor, its drivers and proctor-sim
+      - name: Build proctor, its drivers and proctor-sim, with the release tags, which check-docs.sh reads for each feature's release
         run: scripts/build.sh "$RUNNER_TEMP/proctor"
       - name: Run proctor version and list its features
         run: |

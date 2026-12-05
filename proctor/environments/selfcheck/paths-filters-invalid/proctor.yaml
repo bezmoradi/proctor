@@ -1,7 +1,5 @@
 project: paths-filters-invalid
 manifest: manifest.yaml
-requires:
-  features: [cli, matchers.excludes]
 drivers:
   cli:
     official: cli

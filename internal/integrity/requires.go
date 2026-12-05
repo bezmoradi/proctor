@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -18,7 +17,7 @@ import (
 
 type Build struct {
 	Version  string
-	Features []string
+	Features map[string]string
 	Repo     string
 }
 
@@ -32,30 +31,58 @@ type Series struct {
 
 func (s Series) String() string { return strconv.Itoa(s.Major) + "." + strconv.Itoa(s.Minor) }
 
-func (s Series) next() Series { return Series{s.Major, s.Minor + 1} }
+func (s Series) Next() Series { return Series{s.Major, s.Minor + 1} }
+
+func (s Series) first() Release { return Release{s.Major, s.Minor, 0} }
 
 func (s Series) Before(o Series) bool {
 	return s.Major < o.Major || s.Major == o.Major && s.Minor < o.Minor
 }
 
+type Release struct {
+	Major, Minor, Patch int
+}
+
+func (v Release) String() string { return v.Series().String() + "." + strconv.Itoa(v.Patch) }
+
+func (v Release) Series() Series { return Series{v.Major, v.Minor} }
+
+func (v Release) Before(o Release) bool {
+	return v.Series().Before(o.Series()) || v.Series() == o.Series() && v.Patch < o.Patch
+}
+
+func (v Release) Requires() string {
+	if v.Patch == 0 {
+		return v.Series().String()
+	}
+	return v.String()
+}
+
 var (
 	seriesForm   = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$`)
+	releaseForm  = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$`)
 	versionForm  = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})(?:-(.+))?$`)
 	describeTail = regexp.MustCompile(`(?:^|-)(?:[0-9]+-g[0-9a-f]+|dirty)(?:-|$)`)
 )
 
-func ParseSeries(s string) (Series, bool) {
-	m := seriesForm.FindStringSubmatch(s)
+func parseRelease(s string) (Release, bool) {
+	m := releaseForm.FindStringSubmatch(s)
 	if m == nil {
-		return Series{}, false
+		m = seriesForm.FindStringSubmatch(s)
 	}
-	major, _ := strconv.Atoi(m[1])
-	minor, _ := strconv.Atoi(m[2])
-	return Series{major, minor}, true
+	if m == nil {
+		return Release{}, false
+	}
+	var v [3]int
+	for i, part := range m[1:] {
+		v[i], _ = strconv.Atoi(part)
+	}
+	return Release{v[0], v[1], v[2]}, true
 }
 
 type BuildSeries struct {
 	From        Series
+	At          Release
 	Known       bool
 	Development bool
 }
@@ -65,22 +92,28 @@ func SeriesOf(version string) BuildSeries {
 	if m == nil || m[1] == "0" && m[2] == "0" && m[3] == "0" {
 		return BuildSeries{}
 	}
-	from, _ := ParseSeries(m[1] + "." + m[2])
-	return BuildSeries{From: from, Known: true, Development: m[4] != "" && describeTail.MatchString(m[4])}
+	at, _ := parseRelease(m[1] + "." + m[2] + "." + m[3])
+	return BuildSeries{From: at.Series(), At: at, Known: true, Development: m[4] != "" && describeTail.MatchString(m[4])}
 }
 
-func (b BuildSeries) Reads(s Series) bool {
-	return b.Known && (s == b.From || b.Development && s == b.From.next())
+func (b BuildSeries) Ceiling(s Series) (Release, bool) {
+	switch {
+	case !b.Known:
+	case s == b.From && b.Development:
+		return Release{b.At.Major, b.At.Minor, b.At.Patch + 1}, true
+	case s == b.From:
+		return b.At, true
+	case b.Development && s == b.From.Next():
+		return s.first(), true
+	}
+	return Release{}, false
 }
 
 func (b BuildSeries) Writes() string {
-	switch {
-	case !b.Known:
-		return ""
-	case b.Development:
-		return b.From.next().String()
+	if b.Known {
+		return b.From.String()
 	}
-	return b.From.String()
+	return ""
 }
 
 func RunningSeries() BuildSeries { return SeriesOf(Running.Version) }
@@ -89,8 +122,8 @@ func releasesPage() string { return "https://github.com/" + Running.Repo + "/rel
 
 func ReleaseNotes(s Series) string { return releasesPage() + "/tag/v" + s.String() + ".0" }
 
-func InstallCommand(s Series) string {
-	return "curl -fsSL " + releasesPage() + "/download/v" + s.String() + ".0/install.sh | sh"
+func InstallCommand(v Release) string {
+	return "curl -fsSL " + releasesPage() + "/download/v" + v.String() + "/install.sh | sh"
 }
 
 const maxNotesLinks = 3
@@ -103,7 +136,7 @@ func BreakingNotes(after, upTo Series) string {
 		}
 		return strings.Join(links, ", ")
 	}
-	return fmt.Sprintf("the notes of each release from %s to %s on %s", after.next(), upTo, releasesPage())
+	return fmt.Sprintf("the notes of each release from %s to %s on %s", after.Next(), upTo, releasesPage())
 }
 
 func describeRunning(b BuildSeries) string {
@@ -111,21 +144,31 @@ func describeRunning(b BuildSeries) string {
 	case !b.Known:
 		return Running.Version + ", built from a clone without Proctor's release tags, so it doesn't know its series and reads none"
 	case b.Development:
-		return fmt.Sprintf("%s, a development build that reads series %s and %s", Running.Version, b.From, b.From.next())
+		patch, _ := b.Ceiling(b.From)
+		return fmt.Sprintf("%s, a development build after %s, which counts as %s or %s, the next release of either series", Running.Version, b.At, patch, b.From.Next().first())
 	}
 	return fmt.Sprintf("%s, of series %s", Running.Version, b.From)
 }
 
-func seriesRefusal(configPath string, want Series, b BuildSeries) string {
-	head := fmt.Sprintf("%s is written for Proctor %s (requires.proctor), and this Proctor is %s. ", configPath, want, describeRunning(b))
-	install := fmt.Sprintf("Install %s with %s (or a later %s patch from %s)", want, InstallCommand(want), want, releasesPage())
+func describeWant(given string, want Release) string {
+	if seriesForm.MatchString(given) {
+		return given
+	}
+	return fmt.Sprintf("%s or a later %s release", given, want.Series())
+}
+
+func seriesRefusal(configPath, given string, want Release, b BuildSeries) string {
+	head := fmt.Sprintf("%s is written for Proctor %s (requires.proctor), and this Proctor is %s. ", configPath, describeWant(given, want), describeRunning(b))
+	install := fmt.Sprintf("Install %s with %s (or a later %s patch from %s)", want.Requires(), InstallCommand(want), want.Series(), releasesPage())
 	switch {
 	case !b.Known:
 		return head + install + ", or build this one again from a clone that has the tags (git fetch --tags)"
-	case want.Before(b.From):
-		return head + install + fmt.Sprintf(", or make the edits listed under Breaking changes in %s and set requires.proctor to %q", BreakingNotes(want, b.From), b.From.String())
+	case want.Series() == b.From || b.Development && want.Series() == b.From.Next():
+		return head + install
+	case want.Series().Before(b.From):
+		return head + install + fmt.Sprintf(", or make the edits listed under Breaking changes in %s and set requires.proctor to %q", BreakingNotes(want.Series(), b.From), b.From.String())
 	}
-	return head + install + fmt.Sprintf("; what changed is listed under Breaking changes in %s", BreakingNotes(b.From, want))
+	return head + install + fmt.Sprintf("; what changed is listed under Breaking changes in %s", BreakingNotes(b.From, want.Series()))
 }
 
 func DeclaredSeries(config []byte) (Series, bool) {
@@ -135,7 +178,8 @@ func DeclaredSeries(config []byte) (Series, bool) {
 	if yaml.Unmarshal(config, &head) != nil || head.Requires == nil {
 		return Series{}, false
 	}
-	return ParseSeries(head.Requires.Proctor)
+	v, ok := parseRelease(head.Requires.Proctor)
+	return v.Series(), ok
 }
 
 func (r *Report) checkRunningBuild(configPath string, data []byte) bool {
@@ -145,41 +189,23 @@ func (r *Report) checkRunningBuild(configPath string, data []byte) bool {
 	if yaml.Unmarshal(data, &head) != nil || head.Requires == nil {
 		return true
 	}
-	req := head.Requires
-	ok := true
-	refuse := func(format string, args ...any) {
-		r.add(Invalid, requiresRule, configPath, format, args...)
-		ok = false
+	given := head.Requires.Proctor
+	b := RunningSeries()
+	if given == "" {
+		r.add(Invalid, requiresRule, configPath, "requires names no proctor; give requires.proctor the release series the specifications are written for%s, or remove requires", seriesExample(b))
+		return true
 	}
-	if req.Proctor == "" && req.Features == nil {
-		refuse("requires names neither proctor nor features; remove it, or say what the specifications need")
+	want, valid := parseRelease(given)
+	if !valid {
+		r.add(Invalid, requiresRule, configPath, "requires.proctor %q must name a release series, its major and minor version%s, or the lowest release of one that may run the specifications, its major, minor and patch version; a series covers its patch releases", given, seriesExample(b))
+		return false
 	}
-	if req.Proctor != "" {
-		want, valid := ParseSeries(req.Proctor)
-		b := RunningSeries()
-		switch {
-		case !valid:
-			refuse("requires.proctor %q must name a release series, its major and minor version%s; a series covers its patch releases", req.Proctor, seriesExample(b))
-		case !b.Reads(want):
-			refuse("%s", seriesRefusal(configPath, want, b))
-			return false
-		}
+	if ceiling, reads := b.Ceiling(want.Series()); !reads || ceiling.Before(want) {
+		r.add(Invalid, requiresRule, configPath, "%s", seriesRefusal(configPath, given, want, b))
+		return false
 	}
-	has := map[string]bool{}
-	for _, f := range Running.Features {
-		has[f] = true
-	}
-	seen := map[string]bool{}
-	for _, f := range req.Features {
-		switch {
-		case seen[f]:
-			refuse("requires.features lists %q twice; list it once", f)
-		case !has[f]:
-			refuse("this Proctor (%s) has no feature %q, which %s requires; install a release whose proctor version --features lists it", Running.Version, f, configPath)
-		}
-		seen[f] = true
-	}
-	return ok
+	r.minimum = &want
+	return true
 }
 
 func seriesExample(b BuildSeries) string {
@@ -189,15 +215,65 @@ func seriesExample(b BuildSeries) string {
 	return ""
 }
 
-func listedFeatures(c *model.Config) map[string]bool {
-	if c == nil || c.Requires == nil || c.Requires.Features == nil {
-		return nil
+func featureRelease(f string) (v Release, unreleased, known bool) {
+	v, known = parseRelease(Running.Features[f])
+	if !known {
+		return Release{}, false, false
 	}
-	listed := map[string]bool{}
-	for _, f := range c.Requires.Features {
-		listed[f] = true
+	b := RunningSeries()
+	switch {
+	case !b.Known || !b.At.Before(v):
+		return v, false, true
+	case b.Development:
+		return v, true, true
 	}
-	return listed
+	return b.At, false, true
+}
+
+type ReleaseNeed struct {
+	Lowest     Release
+	Feature    string
+	Where      string
+	Unreleased []string
+}
+
+func (r *Report) Need() (ReleaseNeed, bool) {
+	var n ReleaseNeed
+	for _, f := range sortedKeys(r.featuresUsed) {
+		v, unreleased, ok := featureRelease(f)
+		if !ok {
+			continue
+		}
+		if unreleased {
+			n.Unreleased = append(n.Unreleased, f)
+		}
+		if n.Feature == "" || n.Lowest.Before(v) {
+			n.Lowest, n.Feature, n.Where = v, f, r.featuresUsed[f]
+		}
+	}
+	return n, n.Feature != ""
+}
+
+func (n ReleaseNeed) Suggest(target Series) Release {
+	switch {
+	case len(n.Unreleased) > 0:
+		return RunningSeries().From.Next().first()
+	case n.Lowest.Before(target.first()):
+		return target.first()
+	}
+	return n.Lowest
+}
+
+func (r *Report) MissingRequires() (string, bool) {
+	if r.Config == nil || r.Config.Requires != nil {
+		return "", false
+	}
+	b := RunningSeries()
+	if !b.Known {
+		return "", true
+	}
+	n, _ := r.Need()
+	return n.Suggest(b.From).Requires(), true
 }
 
 var capitalMutantID = regexp.MustCompile(`^[A-Z][A-Z0-9]*-[0-9]+$`)
@@ -229,55 +305,35 @@ func (r *Report) checkUsedFeatures(c *model.Config) {
 			}
 		}
 	}
-	r.judgeUsed(c, used)
+	r.judgeUsed(used)
 }
 
-func (r *Report) judgeUsed(c *model.Config, used map[string]string) {
-	if listed := listedFeatures(c); listed != nil {
-		r.refuseUnlisted(listed, used)
-		return
-	}
+func (r *Report) judgeUsed(used map[string]string) {
 	if r.featuresUsed == nil {
-		r.featuresUsed = map[string]bool{}
+		r.featuresUsed = map[string]string{}
 	}
-	for f := range used {
-		r.featuresUsed[f] = true
-	}
-}
-
-func (r *Report) MissingRequires() ([]string, bool) {
-	if r.Config == nil || r.Config.Requires != nil && r.Config.Requires.Features != nil {
-		return nil, false
-	}
-	return sortedKeys(r.featuresUsed), true
-}
-
-func (r *Report) refuseUnlisted(listed map[string]bool, used map[string]string) {
-	names := make([]string, 0, len(used))
-	for f := range used {
-		names = append(names, f)
-	}
-	sort.Strings(names)
-	if r.featuresUsed == nil {
-		r.featuresUsed = map[string]bool{}
-	}
-	missing := r.RequiresFeatures != nil
-	for _, f := range names {
-		r.featuresUsed[f] = true
-		if !listed[f] {
-			missing = true
-			r.add(Invalid, requiresRule, r.ConfigPath, "%s uses %s, but requires.features doesn't list it; add it, so an older Proctor is refused before it misreads the specifications", strings.TrimPrefix(used[f], r.ConfigPath+" "), f)
+	raised := false
+	for _, f := range sortedKeys(used) {
+		if _, seen := r.featuresUsed[f]; seen {
+			continue
+		}
+		r.featuresUsed[f] = used[f]
+		v, unreleased, ok := featureRelease(f)
+		if r.minimum == nil || !ok || !r.minimum.Before(v) {
+			continue
+		}
+		raised = true
+		where := strings.TrimPrefix(used[f], r.ConfigPath+" ")
+		given := r.Config.Requires.Proctor
+		if unreleased {
+			r.add(Invalid, requiresRule, r.ConfigPath, "%s uses %s, which isn't in a release yet, but requires.proctor %q lets a release without it run these specifications; raise requires.proctor, so such a release is refused before it misreads them", where, f, given)
+		} else {
+			r.add(Invalid, requiresRule, r.ConfigPath, "%s uses %s, which came in %s, but requires.proctor %q lets an earlier release run these specifications; raise requires.proctor, so such a release is refused before it misreads them", where, f, v, given)
 		}
 	}
-	if missing {
-		all := map[string]bool{}
-		for f := range listed {
-			all[f] = true
-		}
-		for f := range r.featuresUsed {
-			all[f] = true
-		}
-		r.RequiresFeatures = sortedKeys(all)
+	if r.minimum != nil && (raised || r.RequiresProctor != "") {
+		n, _ := r.Need()
+		r.RequiresProctor = n.Suggest(r.minimum.Series()).Requires()
 	}
 }
 
@@ -460,6 +516,9 @@ func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Mani
 
 func (u *featureUses) config(cfg string) {
 	c := u.c
+	if c.Requires != nil && releaseForm.MatchString(c.Requires.Proctor) {
+		u.note("requires.minimum", cfg+" requires.proctor")
+	}
 	if e := c.Environment; e != nil {
 		u.note("environment", cfg+" environment")
 		if e.Prepare != "" {
@@ -1004,7 +1063,7 @@ func (r *Report) checkFactFeatures(c *model.Config, info map[model.StepRef]model
 	for _, where := range r.guardUses {
 		u.note("exe09.relation_guard", where)
 	}
-	r.judgeUsed(c, u.used)
+	r.judgeUsed(u.used)
 }
 
 func holdsInstanceRef(v any) bool {

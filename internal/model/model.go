@@ -50,8 +50,7 @@ func InvariantRef(i int) StepRef {
 }
 
 type Requirements struct {
-	Proctor  string   `yaml:"proctor"`
-	Features []string `yaml:"features"`
+	Proctor string `yaml:"proctor"`
 }
 
 type IdentityCheck struct {

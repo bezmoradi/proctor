@@ -406,7 +406,7 @@ An instance:
 | `trust` | object | | below |
 | `provenance` | object | | below |
 | `protected_changes` | object | once compared | the [diff](#the-diff-report) of the protected files between the base and the tested commit |
-| `requires_features` | list of text | when INT-22 refuses a used feature `requires.features` leaves out | the whole list, as in the validate report's `report.requires_features`, since this report has no `report` object (feature `int22.full_list_authoritative`) |
+| `requires_proctor` | text | when INT-22 refuses a used feature that came in a later release than `requires.proctor` names | the value to give `requires.proctor`, as in the validate report's `report.requires_proctor`, since this report has no `report` object |
 | `instances` | object | with `--base-environment` | [Instances](#instances), for its one instance |
 
 `trust`:
@@ -465,7 +465,8 @@ A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fie
 | `unlisted` | list of text | | the specification files under the protected folder that the manifest doesn't list |
 | `sha256` | object | | the SHA-256 of each protected input |
 | `findings` | list of objects | | each problem found, with `kind` (3 for invalid input, 4 for an integrity violation), `rule`, `path` and `message` |
-| `requires_features` | list of text | when INT-22 refuses a used feature `requires.features` leaves out, and from a `validate` that passes when `proctor.yaml` has no `requires`, or one without `features`, and the specifications use a feature | the whole list the specifications need ([Requirements](../guides/install.md#requirements)) |
+| `lowest_release` | text | from `validate`, when the specifications use a feature | the lowest release with every feature they use, `X.Y.Z` ([Requirements](../guides/install.md#requirements)) |
+| `requires_proctor` | text | when INT-22 refuses a used feature that came in a later release than `requires.proctor` names, and from a `validate` that passes when `proctor.yaml` has no `requires` and this build knows its series | the value to give `requires.proctor` ([Requirements](../guides/install.md#requirements)) |
 | `mutants`, `dimensions` | text | when the configuration names them | the mutants file and the dimensions file |
 
 ### The diff report

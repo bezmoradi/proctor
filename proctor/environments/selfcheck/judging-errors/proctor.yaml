@@ -1,7 +1,5 @@
 project: judging-errors
 manifest: manifest.yaml
-requires:
-  features: [cleanup, cleanup.eventually, cleanup.expect_one_of, cleanup.retry, cleanup.unless_passed, cli, environment]
 drivers:
   cli:
     official: cli

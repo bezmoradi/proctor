@@ -1,7 +1,5 @@
 project: selfcheck-run
 manifest: manifest.yaml
-requires:
-  features: [cleanup, cleanup.unless_passed, cli, environment, invariants]
 drivers:
   cli:
     official: cli
