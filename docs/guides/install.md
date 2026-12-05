@@ -70,8 +70,7 @@ In GitHub Actions, the `setup-proctor` action installs a release for the runner'
 - id: proctor
   uses: bezmoradi/proctor/actions/setup-proctor@<commit>
   with:
-    version: 0.8.1
-    sha256: <the SHA-256 the release's SHA256SUMS lists for proctor-0.8.1-linux-amd64.tar.gz>
+    version: "0.8"
 - run: proctor validate
 ```
 
@@ -84,13 +83,15 @@ It installs nothing unless every check passes:
 
 | Input | Default | Meaning |
 |---|---|---|
-| `version` | `latest` | `latest`, the newest published release that isn't a prerelease, or a release's version without the `v`, such as `0.8.0`. A prerelease isn't accepted. |
-| `sha256` | none | The SHA-256 of the archive for the runner's platform, from the release's `SHA256SUMS`. Needs `version` to name the release. |
+| `version` | `latest` | Without the `v`: `latest`, the newest published release that isn't a prerelease; a release series `MAJOR.MINOR`, such as `"0.8"`, the newest published release of that series that isn't a prerelease, by patch number (0.8.10 after 0.8.9); or a release's version, such as `0.8.1`. A prerelease isn't accepted. |
+| `sha256` | none | The SHA-256 of the archive for the runner's platform, from the release's `SHA256SUMS`. Needs `version` to be that release's version, not `latest` or a series. |
 | `install-dir` | a new folder under `RUNNER_TEMP` | A folder that doesn't exist yet or is empty, so no other program sits beside the drivers; a relative path is from the workspace. Keep it outside the checkout. |
 
-Its outputs are `version` (`0.8.0`), `tag` (`v0.8.0`) and `bin`, the folder. It needs `bash`, `gh`, `curl` and `tar`, which GitHub-hosted runners have, and uses only the job's token, which needs no permissions, since the release and its attestations are public.
+Its outputs are `version`, the release it installed (`0.8.1`), `tag` (`v0.8.1`) and `bin`, the folder. It needs `bash`, `gh`, `curl` and `tar`, which GitHub-hosted runners have, and uses only the job's token, which needs no permissions, since the release and its attestations are public.
 
-For a required check, pin `version` and `sha256`, as the [reference workflows](../../examples/github/README.md) do: a new release then can't change the verdict on an unchanged commit, the upgrade is a reviewed change, and the pin still holds if a tag were ever moved. Pin a release of the series `requires.proctor` names, and move the pin to another series in the same change that moves the specifications ([Requirements](#requirements)). With `latest`, each job asks for the newest release when it starts, so a release published during a run can give its jobs different versions.
+Give `version` the series your `requires.proctor` names, in quotes as there, since YAML reads `0.10` unquoted as the number 0.1, and move both together in the change that moves the specifications ([Requirements](#requirements)). Each job then installs the newest patch of that series, which reads the same specifications, and never a release of another series, which refuses them (INT-22): `latest` breaks the suite the day a new series ships, and a release's version needs a change for every patch.
+
+The strictest pin is a release's version of that series with `sha256`, as the [reference workflows](../../examples/github/README.md) use for their required check: a new release then can't change the verdict on an unchanged commit, the upgrade is a reviewed change, and the pin still holds if a tag were ever moved. With a series or `latest`, each job asks for the newest release when it starts, so a release published during a run can give its jobs different versions; a later step that needs the version, such as `proctor report verdict --proctor-version`, takes the `version` output, not the input.
 
 Elsewhere, download and check an archive as [Other ways to install](#other-ways-to-install) shows.
 
