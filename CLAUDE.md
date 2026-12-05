@@ -12,6 +12,10 @@ Every change updates, in the same piece of work:
 
 CI's Markdown and link checks cover every tracked `.md` file, so a moved heading must take its links with it.
 
+## Say no first
+
+Every command, flag, configuration key and specification field is something each user must learn and every release must keep. Before adding one, show that no existing one can do the job, and name the user who needs it; without both, don't add it. Prefer removing or merging surface to adding it: two ways to do one thing is one too many.
+
 ## Compatibility
 
 **Proctor is never backward compatible, and that is on purpose; don't add compatibility code, even when it looks kind to users.** A release supports only itself: older releases get no fixes or support. Users aren't stranded, though: every release stays published, a project names the release series it was written for (`requires.proctor`, such as `"0.8"`), and Proctor refuses a project written for another series with a clear message instead of misreading it, so a team keeps running its old release without issues until it chooses to move.
