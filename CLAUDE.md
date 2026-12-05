@@ -33,9 +33,9 @@ Run from the repository root; the two searches must print nothing:
 
 ```sh
 go build ./... && go vet ./... && test -z "$(gofmt -l .)"
-for m in protocol drivers/* simulators/* examples/sample; do (cd "$m" && GOWORK=off go vet ./... && GOWORK=off go build -o /dev/null ./...) || echo "FAILED $m"; done
+for m in protocol drivers/* simulators examples/sample; do (cd "$m" && GOWORK=off go vet ./... && GOWORK=off go build -o /dev/null ./...) || echo "FAILED $m"; done
 sh scripts/check-arch.sh
-for m in . protocol drivers/* simulators/* examples/sample; do (cd "$m" && GOWORK=off go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run --config "$OLDPWD/.golangci.yml" ./...) || echo "FAILED $m"; done
+for m in . protocol drivers/* simulators examples/sample; do (cd "$m" && GOWORK=off go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run --config "$OLDPWD/.golangci.yml" ./...) || echo "FAILED $m"; done
 grep -rnE '^\s*//' --include='*.go' . | grep -vE '//(go:|nolint)'
 find . \( -name '*_test.go' -o -name testdata \) -not -path './.git/*'
 scripts/build.sh <out-dir> && <out-dir>/proctor version && <out-dir>/proctor version --features
