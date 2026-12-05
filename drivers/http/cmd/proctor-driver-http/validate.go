@@ -508,7 +508,7 @@ func (v *validation) checkWholeLists(ex expectation, inputs []string) {
 		add("unordered", p)
 	}
 	for _, p := range sortedKeys(ex.Count) {
-		if !runScoped(refNames(countWheres(ex.Count[p]))) {
+		if !runScoped(refNames(countFilters(ex.Count[p]))) {
 			add("count", p)
 		}
 	}
@@ -532,7 +532,7 @@ func holdsList(x any) bool {
 	return false
 }
 
-func countWheres(x any) []any {
+func countFilters(x any) []any {
 	var out []any
 	switch t := x.(type) {
 	case map[string]any:
