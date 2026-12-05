@@ -1,7 +1,7 @@
 project: logsecrets
 manifest: manifest.yaml
 requires:
-  features: [cli, cli.env_binding, environment, environment.name, instance.values, app_logs, app_logs.flush_wait, app_logs.secrets, waive.state_check]
+  features: [cli, cli.env_binding, environment, instance.values, app_logs, app_logs.flush_wait, app_logs.secrets, waive.state_check]
 drivers:
   cli:
     official: cli
@@ -22,6 +22,5 @@ drivers:
 app_logs:
   flush_wait: 10ms
 environment:
-  name: logsecrets
   up: env/up.sh
   down: env/down.sh

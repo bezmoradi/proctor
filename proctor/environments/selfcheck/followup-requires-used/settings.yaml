@@ -12,6 +12,5 @@ drivers:
           args: [-c, "echo ok"]
           kind: observe
 environment:
-  name: followup-requires-used
   up: env/up.sh
   down: env/down.sh

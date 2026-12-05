@@ -22,7 +22,6 @@ environment:
 
 - `up` and `down` are required, `prepare` is optional; each is a path under `proctor/`, protected and hashed like the rest of it (ENV-01). Proctor runs each as a program, not through a shell, so it must start with a `#!` line, such as `#!/bin/sh` or `#!/usr/bin/env bash`, and be executable: `chmod +x proctor/env/*.sh` and commit the bit (Git mode 100755), or `git update-index --chmod=+x FILE` where the file system can't keep it. `validate`, `run` and `mutate` refuse one that isn't (ENV-01), reading the mode from the working tree, or from the commit with `validate --commit` and `run --authoritative`. Keep a YAML file the scripts read, such as a Compose file, under `proctor/environments/`: any other YAML file under `proctor/` must be a specification the manifest lists (INT-05).
 - `up` writes the instance's [binding](../reference/configuration.md) to `$PROCTOR_INSTANCE_DIR/binding.yaml`, where Proctor reads it.
-- `name` is the start of every instance's name (`<name>-<number>`), such as a prefix your scripts already give Compose projects and containers: 1 to 40 lower-case letters, digits and single dashes, starting and ending with a letter or digit (ENV-01). Without it, Proctor makes it from `project`.
 - `instances` and `parallel_safe` let one run start several copies ([Parallel instances](parallel-instances.md#allow-more-than-one-instance)).
 
 `proctor run` then runs `prepare` once, `up` for each instance, the specifications, and `down` for each instance whose `up` was started, also when the run fails, errors or is interrupted. Every local run, and every `proctor mutate`, starts the environment this way: a configuration without `environment` is refused, and so are `--binding` and `--env-file`, which only an [authoritative run](ci-github.md) takes (exit 3, ENV-08).
@@ -37,7 +36,7 @@ Each script runs from the repository root, or with [`--base-environment`](ci-git
 |---|---|
 | `PROCTOR_INSTANCE` | the instance's number, from 1 |
 | `PROCTOR_INSTANCES` | how many instances this run starts |
-| `PROCTOR_INSTANCE_NAME` | `<name>-<number>`, where `<name>` is `environment.name`, or else `project` in lower case with every other character run as one `-`, at most 40 characters |
+| `PROCTOR_INSTANCE_NAME` | `<name>-<number>`, where `<name>` is `project` in lower case with every other character run as one `-`, at most 40 characters |
 | `PROCTOR_INSTANCE_DIR` | the instance's own folder, mode 0700, emptied when the instance starts, for its binding, logs and state; the script may empty it itself, since Proctor keeps nothing in it |
 | `PROCTOR_ENV_FILE` | an empty file, mode 0600, outside `PROCTOR_INSTANCE_DIR`, for `NAME=value` lines such as credentials, which Proctor looks up before the environment when it loads the binding, as `mutate` does; it is deleted after `down` |
 | `PROCTOR_SHARED_DIR` | the checkout's shared folder, mode 0700, which stays from run to run, for what every instance and every later run can reuse, such as a download cache (below) |

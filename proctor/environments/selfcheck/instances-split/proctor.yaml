@@ -1,7 +1,7 @@
-project: selfcheck-split
+project: split
 manifest: manifest.yaml
 requires:
-  features: [cli, environment, environment.name, run.instances, instance.values, manifest.place]
+  features: [cli, environment, run.instances, instance.values, manifest.place]
 drivers:
   cli:
     official: cli
@@ -18,7 +18,6 @@ drivers:
           kind: observe
           targets: [checks]
 environment:
-  name: split
   up: env/up.sh
   down: env/down.sh
   instances: { max: 2 }

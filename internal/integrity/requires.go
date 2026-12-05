@@ -457,9 +457,6 @@ func (u *featureUses) config(cfg string) {
 	c := u.c
 	if e := c.Environment; e != nil {
 		u.note("environment", cfg+" environment")
-		if e.Name != "" {
-			u.note("environment.name", cfg+" environment.name")
-		}
 		if e.Prepare != "" {
 			u.note("environment.prepare", cfg+" environment.prepare")
 		}

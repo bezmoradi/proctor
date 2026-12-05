@@ -1,7 +1,7 @@
-project: runstate-invariants
+project: runstate-inv
 manifest: manifest.yaml
 requires:
-  features: [cli, environment, environment.name, instance.values, invariants]
+  features: [cli, environment, instance.values, invariants]
 drivers:
   cli:
     official: cli
@@ -52,6 +52,5 @@ invariants:
     with: { command: probe }
     expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
 environment:
-  name: runstate-inv
   up: env/up.sh
   down: env/down.sh

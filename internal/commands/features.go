@@ -161,7 +161,6 @@ var features = []string{
 	"env08.environment_required",
 	"environment",
 	"environment.checkout",
-	"environment.name",
 	"environment.prepare",
 	"environment.shared_dir",
 	"exe01.driver_repeats_dropped",

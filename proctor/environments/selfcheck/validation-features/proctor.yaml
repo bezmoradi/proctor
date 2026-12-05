@@ -39,7 +39,6 @@ drivers:
     policy_from: cli
 time_limits: { max_call: 2m }
 environment:
-  name: validation-features
   up: env/up.sh
   down: env/down.sh
   instances: { max: 2 }

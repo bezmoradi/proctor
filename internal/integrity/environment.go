@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"regexp"
-	"strings"
 
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"proctor/internal/model"
@@ -16,10 +15,7 @@ const (
 	envManifest  = "ENV-04"
 )
 
-var (
-	groupPattern        = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
-	instanceNamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`)
-)
+var groupPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
 func (r *Report) EnvironmentScripts() (prepare, up, down string) {
 	if r.Config == nil || r.Config.Environment == nil {
@@ -50,9 +46,7 @@ func (r *Report) validateEnvironment(c *model.Config) {
 			r.add(Invalid, envRule, p, "environment.%s: %v; give a path relative to %s/", f.key, checkRelPath(f.value), r.ProtectedRoot)
 		}
 	}
-	if e.Name != "" && (!instanceNamePattern.MatchString(e.Name) || strings.Contains(e.Name, "--")) {
-		r.add(Invalid, envRule, p, "environment.name %q must be 1 to 40 lower-case letters, digits and single dashes, starting and ending with a letter or digit, since instance names (<name>-<number>) become Compose projects, container names and folder names", e.Name)
-	}
+
 	if e.Instances != nil && (e.Instances.Max < 1 || e.Instances.Max > model.MaxInstances) {
 		r.add(Invalid, envRule, p, "environment.instances.max must be from 1 to %d, got %d", model.MaxInstances, e.Instances.Max)
 	}

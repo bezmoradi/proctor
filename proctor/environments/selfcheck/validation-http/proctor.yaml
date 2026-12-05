@@ -17,7 +17,6 @@ secrets: [api_key]
 redaction: { json_paths: [$.body.token], headers: [X-Api-Key] }
 time_limits: { max_window: 1m, max_call: 30s }
 environment:
-  name: validation-http
   up: env/up.sh
   down: env/down.sh
   instances: { max: 2 }

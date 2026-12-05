@@ -168,7 +168,6 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `env08.environment_required` | A local `run` refuses a configuration without `environment`, and `--binding` and `--env-file`, which are only for `--authoritative` (ENV-08) | No |
 | `environment` | `environment`: `proctor run` starts and stops the environment with your scripts (ENV-01) | Yes: `environment` |
 | `environment.checkout` | `PROCTOR_CHECKOUT`, the checkout under test, for `prepare`, `up` and `down`, which in a `--base-environment` run don't run in it | Partly: an `environment` script, or a `.sh` file under `proctor/` one names, whose text names `PROCTOR_CHECKOUT` ([Requirements](../guides/install.md#requirements)) |
-| `environment.name` | `environment.name`, the start of every instance's name | Yes: `environment.name` |
 | `environment.prepare` | `environment.prepare`, a script run once before the instances start | Yes: `environment.prepare` |
 | `environment.shared_dir` | `PROCTOR_SHARED_DIR`, the checkout's folder that stays from run to run, for `prepare`, `up` and `down` | Partly: an `environment` script, or a `.sh` file under `proctor/` one names, whose text names `PROCTOR_SHARED_DIR` ([Requirements](../guides/install.md#requirements)) |
 | `exe01.driver_repeats_dropped` | A driver's problem that repeats one of EXE-01's `args_schema` problems word for word isn't reported twice | No |

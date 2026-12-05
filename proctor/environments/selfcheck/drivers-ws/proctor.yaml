@@ -35,7 +35,6 @@ relations:
     shows:
       - { driver: securestream, target: routes/stream }
 environment:
-  name: drivers-ws
   up: env/up.sh
   down: env/down.sh
   instances: { max: 2 }

@@ -1,7 +1,7 @@
 project: runstate-logs-allow
 manifest: manifest.yaml
 requires:
-  features: [cli, environment, environment.name, instance.values, app_logs, app_logs.allow_none_parsed, app_logs.flush_wait, app_logs.message_object]
+  features: [cli, environment, instance.values, app_logs, app_logs.allow_none_parsed, app_logs.flush_wait, app_logs.message_object]
 drivers:
   cli:
     official: cli
@@ -23,6 +23,5 @@ app_logs:
   message_field: message
   unparsed: allow
 environment:
-  name: runstate-logs-allow
   up: env/up.sh
   down: env/down.sh

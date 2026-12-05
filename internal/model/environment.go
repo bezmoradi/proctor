@@ -10,7 +10,6 @@ import (
 )
 
 type Environment struct {
-	Name         string          `yaml:"name" json:"name,omitempty"`
 	Up           string          `yaml:"up" json:"up"`
 	Down         string          `yaml:"down" json:"down"`
 	Prepare      string          `yaml:"prepare" json:"prepare,omitempty"`
@@ -33,9 +32,6 @@ const (
 func (c *Config) InstancePrefix() string {
 	if c == nil {
 		return ""
-	}
-	if c.Environment != nil && c.Environment.Name != "" {
-		return c.Environment.Name
 	}
 	return c.Project
 }
