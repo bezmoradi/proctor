@@ -6,6 +6,7 @@ There is no warning level. Every validation finding fails the command. A step ca
 
 Validation requires:
 
+- an `identity` on every step whose operation can send a credential (its driver's `credential` is `optional` or `required`), such as every `http.request`, `grpc.call`, `mcp.connect`, `lambda.url`, `ws.connect` and `browser.open`, so a step never sends as nobody by omission: name the identity it acts as, or, to send no credential, an identity of type `none`, such as `anonymous: { type: none }` (AUTH-05);
 - a later state check after every request that changes state, a read of what it changed that is [tied to the act](#reads-tied-to-the-act) (EXE-07). An official driver can say that an act changes no state, as `browser.open`, `browser.fill`, `browser.navigate` and `browser.authenticator` do, since they change nothing on the server; such a step needs no state check and refuses an EXE-07 waiver (EXE-07), and a repository driver that says so is refused (exit 3, INT-21);
 - `${run.id}`, a [`${uuid.<label>}`](#uuids) or a saved value in every value a scenario writes and later matches, or in the inputs of the step that matches it, such as the name of the file it reads, so what an earlier run left can't match (FIX-05, see [Values an earlier run left](#values-an-earlier-run-left)). The waiver goes on the step that writes the value;
 - every setup operation to also appear as a verification step, with the same outcome, unless it is a non-destructive act whose state a later verification step of its scenario checks, since that step then reads what it did (FIX-08). The operation is the `do` with every text, number or boolean in `with`, such as an http `method` and `path` or a cli `command`;
@@ -219,6 +220,7 @@ A webhook signed the way Stripe signs one, over its timestamp and its exact body
 ```yaml
 - id: deliver
   do: http.request
+  identity: anonymous
   with:
     method: POST
     path: /v1/billing/webhook

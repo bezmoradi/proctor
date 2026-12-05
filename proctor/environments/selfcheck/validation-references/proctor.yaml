@@ -18,3 +18,5 @@ drivers:
           kind: observe
           targets: [values]
           extra_args: 1
+identities:
+  anonymous: { type: none }

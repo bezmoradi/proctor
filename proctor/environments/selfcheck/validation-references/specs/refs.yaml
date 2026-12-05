@@ -9,6 +9,7 @@ scenarios:
         expect: { equal: { $.exit_code: 0, $.stdout_text: "${time.now-90s:epoch} ${time.today-89d}\n" } }
       - id: signed
         do: http.request
+        identity: anonymous
         waive: { EXE-07: the endpoint only checks the signature }
         with:
           method: POST
@@ -29,6 +30,7 @@ scenarios:
         expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: "${secret.key}" } }
       - id: signed
         do: http.request
+        identity: anonymous
         waive: { EXE-07: the endpoint only checks the signature }
         with:
           method: POST

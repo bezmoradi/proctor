@@ -20,6 +20,7 @@ drivers:
   save: { code: $.code }
 - id: verify
   do: http.request
+  identity: anonymous
   with: { method: POST, path: /mfa/verify, body: { code: "${code}" } }
   expect: { equal: { $.status: 200 } }
 ```

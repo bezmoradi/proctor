@@ -2,6 +2,7 @@ version: 2
 project: drivers-lambda-invalid
 manifest: manifest.yaml
 identities:
+  anonymous: { type: none }
   alice: { type: bearer }
 drivers:
   lambda:

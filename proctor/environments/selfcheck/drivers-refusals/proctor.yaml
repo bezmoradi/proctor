@@ -2,6 +2,7 @@ version: 2
 project: drivers-refusals
 manifest: manifest.yaml
 identities:
+  anonymous: { type: none }
   alice: { type: bearer }
 secrets: [key]
 drivers:

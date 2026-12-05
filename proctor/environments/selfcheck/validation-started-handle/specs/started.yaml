@@ -22,6 +22,7 @@ scenarios:
     steps:
       - id: publish
         do: http.request
+        identity: anonymous
         with: { method: POST, path: /api/feed, body: { item: "i-${run.id}" } }
         expect: { equal: { $.status: 201 }, present: [$.headers.location] }
       - id: start
@@ -39,11 +40,13 @@ scenarios:
     steps:
       - id: connect
         do: ws.connect
+        identity: anonymous
         as: room
         with: { path: "/rooms/${run.id}" }
         expect: { equal: { $.connected: true } }
       - id: post
         do: http.request
+        identity: anonymous
         with: { method: POST, path: "/api/rooms/${run.id}/messages", body: { text: "hi ${run.id}" } }
         expect: { equal: { $.status: 201 }, present: [$.headers.location] }
       - id: heard
@@ -57,10 +60,12 @@ scenarios:
     steps:
       - id: post
         do: http.request
+        identity: anonymous
         with: { method: POST, path: "/api/rooms/${run.id}/messages", body: { text: "hi ${run.id}" } }
         expect: { equal: { $.status: 201 }, present: [$.headers.location] }
       - id: connect
         do: ws.connect
+        identity: anonymous
         as: room
         with: { path: "/rooms/${run.id}" }
         expect: { equal: { $.connected: true } }

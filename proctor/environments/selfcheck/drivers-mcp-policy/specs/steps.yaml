@@ -5,6 +5,7 @@ scenarios:
     steps:
       - id: connect
         do: mcp.connect
+        identity: anonymous
         as: s
         with: { path: /mcp }
         expect: { equal: { $.connected: true } }

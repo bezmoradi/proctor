@@ -960,7 +960,9 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 	case st.Identity != "" && op.Credential == protocol.CredentialNone:
 		problem("EXE-01", "identity", "operation %s takes no credential, so it can't have an identity; remove identity", st.Do)
 	case st.Identity == "" && op.Credential == protocol.CredentialRequired:
-		problem("EXE-01", "identity", "operation %s needs a credential; name an identity", st.Do)
+		problem("AUTH-05", "identity", "operation %s needs a credential; name the identity it sends", st.Do)
+	case st.Identity == "" && op.Credential == protocol.CredentialOptional:
+		problem("AUTH-05", "identity", "operation %s can send a credential, so name the identity it acts as: one it sends, or one of type none, such as anonymous, to send none", st.Do)
 	}
 	args := argsSent(op.ArgsSchema, st.With)
 	repeated := map[string]bool{}

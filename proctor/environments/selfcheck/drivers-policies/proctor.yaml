@@ -24,3 +24,5 @@ drivers:
     policy:
       scope:
         - { label: com.docker.compose.project, value: "p-*" }
+identities:
+  anonymous: { type: none }

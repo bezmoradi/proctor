@@ -5,10 +5,12 @@ scenarios:
     steps:
       - id: create
         do: http.request
+        identity: anonymous
         with: { method: POST, path: /api/things, body: { name: "t-${run.id}" } }
         expect: { equal: { $.status: 201 }, present: [$.body.id] }
       - id: listed
         do: http.request
+        identity: anonymous
         with: { method: GET, path: /api/things, query: { name: "t-${run.id}" } }
         expect: { equal: { $.status: 404, $.body.error: not_found } }
 
@@ -17,10 +19,12 @@ scenarios:
     steps:
       - id: delete
         do: http.request
+        identity: anonymous
         with: { method: DELETE, path: "/api/things/${run.id}" }
         expect: { equal: { $.status: 204 }, absent: [$.body, $.body_text] }
       - id: gone
         do: http.request
+        identity: anonymous
         with: { method: GET, path: "/api/things/${run.id}" }
         expect: { equal: { $.status: 404, $.body.error: not_found } }
 
@@ -29,14 +33,17 @@ scenarios:
     steps:
       - id: guard
         do: http.request
+        identity: anonymous
         with: { method: GET, path: /api/things/fixed }
         expect: { equal: { $.status: 404, $.body.error: not_found } }
       - id: delete
         do: http.request
+        identity: anonymous
         with: { method: DELETE, path: /api/things/fixed }
         expect: { equal: { $.status: 404 }, present: [$.body.error] }
       - id: gone
         do: http.request
+        identity: anonymous
         with: { method: GET, path: /api/things/fixed, query: { run: "${run.id}" } }
         expect: { equal: { $.status: 404, $.body.error: not_found } }
 
@@ -45,18 +52,22 @@ scenarios:
     steps:
       - id: add
         do: http.request
+        identity: anonymous
         with: { method: POST, path: /api/cart/add, body: { item: "i-${run.id}" } }
         expect: { equal: { $.status: 201 }, present: [$.body.id] }
       - id: cart
         do: http.request
+        identity: anonymous
         with: { method: POST, path: /api/cart, body: { item: "i-${run.id}" } }
         expect: { equal: { $.status: 200 }, present: [$.body.items] }
       - id: remove
         do: http.request
+        identity: anonymous
         with: { method: POST, path: /api/remove, body: { item: "i-${run.id}" } }
         expect: { equal: { $.status: 200 }, present: [$.body.removed] }
       - id: removed
         do: http.request
+        identity: anonymous
         with: { method: GET, path: /api/remove, query: { item: "i-${run.id}" } }
         expect: { equal: { $.status: 404, $.body.error: not_found } }
 
@@ -65,10 +76,12 @@ scenarios:
     steps:
       - id: mark-read
         do: http.request
+        identity: anonymous
         with: { method: POST, path: /api/messages/mark-read, body: { user: "${run.id}" } }
         expect: { equal: { $.status: 204 }, absent: [$.body, $.body_text] }
       - id: messages
         do: http.request
+        identity: anonymous
         with: { method: GET, path: "/api/users/${run.id}/messages" }
         expect: { equal: { $.status: 200 }, present: [$.body.unread] }
 
@@ -101,6 +114,7 @@ scenarios:
     steps:
       - id: open
         do: web.open
+        identity: anonymous
         as: page
         with: { path: /signup }
         expect: { equal: { $.status: 200, $.title: Sign up } }
@@ -196,6 +210,7 @@ scenarios:
         expect: { length: { $.emails: 1 } }
       - id: connect
         do: ws.connect
+        identity: anonymous
         as: sock
         with: { path: /ws }
         expect: { equal: { $.connected: true } }

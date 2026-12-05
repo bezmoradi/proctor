@@ -5,6 +5,7 @@ scenarios:
     steps:
       - id: no-url
         do: lambda.url
+        identity: anonymous
         with: { function: job, path: /status }
         expect: { equal: { $.status: 200 } }
       - id: unknown
@@ -19,6 +20,7 @@ scenarios:
         expect: { equal: { $.status: 200 } }
       - id: no-status
         do: lambda.url
+        identity: anonymous
         with: { function: api, path: /status }
         expect: { present: [$.body] }
       - id: slow

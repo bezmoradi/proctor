@@ -6,4 +6,5 @@ drivers:
   web: { official: http }
 mutation:
   mutants: mutants.yaml
-
+identities:
+  anonymous: { type: none }

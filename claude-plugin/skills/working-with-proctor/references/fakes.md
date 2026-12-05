@@ -60,6 +60,7 @@ Each of these is an act: it changes what the sim does, so it needs a later read 
   save: { mark: $.last_seq }
 - id: checkout
   do: api.request
+  identity: anonymous
   with: { method: POST, path: /v1/orders, body: { sku: A1, ref: "o-${run.id}" } }
   expect: { equal: { $.status: 502, $.body.error: payment_unavailable } }
 - id: charge-attempted

@@ -65,3 +65,5 @@ relations:
   - act: { driver: web, target: page/signup }
     shows:
       - { driver: db, target: app }
+identities:
+  anonymous: { type: none }

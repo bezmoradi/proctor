@@ -11,3 +11,5 @@ app_logs:
   approved: { fields: [msg] }
 mutation:
   mutants: mutants.yaml
+identities:
+  anonymous: { type: none }

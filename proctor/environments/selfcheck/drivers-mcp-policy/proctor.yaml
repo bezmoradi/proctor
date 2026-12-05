@@ -13,3 +13,5 @@ drivers:
         tools/call: { kind: act, targets: [tools] }
         prompts/get: { kind: observe }
         admin/reset: { kind: act, targets: [state, state] }
+identities:
+  anonymous: { type: none }

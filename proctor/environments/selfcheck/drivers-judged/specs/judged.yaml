@@ -5,6 +5,7 @@ scenarios:
     steps:
       - id: export
         do: otlp.request
+        identity: anonymous
         with:
           method: POST
           path: /v1/traces
@@ -33,6 +34,7 @@ scenarios:
     steps:
       - id: refused
         do: otlp.request
+        identity: anonymous
         with: { method: POST, path: /v1/traces, headers: { Content-Type: text/plain }, body_text: 6b8efff798038103d269b633813fc60c }
         expect: { equal: { $.status: 415 } }
       - id: none
@@ -49,6 +51,7 @@ scenarios:
         save: { mark: $.last_seq }
       - id: login
         do: app.request
+        identity: anonymous
         with: { method: POST, path: /login, headers: { X-Api-Key: fixture }, body: { user: proctor } }
         expect: { equal: { $.status: 200, $.body.ok: true, "$.headers.set-cookie[0]": "vendor-session=sim-token; Path=/; HttpOnly" } }
       - id: logged-in
@@ -58,6 +61,7 @@ scenarios:
           equal: { $.count: 1, "$.requests[0].headers['x-api-key'][0]": "[redacted]" }
       - id: upload
         do: app.request
+        identity: anonymous
         with: { method: POST, path: /upload, headers: { Content-Type: application/octet-stream }, body_fill: { bytes: 70000, pattern: x } }
         expect: { equal: { $.status: 200, $.body.stored: true } }
       - id: uploaded
@@ -115,6 +119,7 @@ scenarios:
         save: { item: $.stdout_text }
       - id: get
         do: app.request
+        identity: anonymous
         with: { method: GET, path: "/items/${item}" }
         expect: { equal: { $.status: 404, "$.headers.x-proctor-sim[0]": unmatched } }
       - id: seen

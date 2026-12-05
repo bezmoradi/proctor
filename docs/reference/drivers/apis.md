@@ -153,11 +153,13 @@ steps:
       code: { from: $.body.url, capture: "[?&]code=([0-9a-f]+)" }
   - id: sign-in
     do: http.request
+    identity: anonymous
     as: tab
     with: { method: GET, host: "${box}.localhost", path: /, query: { code: "${code}" } }
     expect: { equal: { $.status: 303 }, present: [$.headers.set-cookie] }
   - id: page
     do: http.request
+    identity: anonymous
     on: tab
     with: { method: GET, host: "${box}.localhost", path: / }
     expect: { equal: { $.status: 200 }, contains: { $.body_text: "${box}" } }

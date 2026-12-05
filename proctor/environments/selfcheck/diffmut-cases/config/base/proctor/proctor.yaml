@@ -24,6 +24,7 @@ drivers:
       commands:
         check: { program: sh, args: [-c, "true"], kind: observe }
 identities:
+  anonymous: { type: none }
   alice: { type: bearer, variants: [expired] }
 time_limits: { max_window: 1m, max_samples: 100, min_interval: 1s, max_call: 10s }
 redaction:

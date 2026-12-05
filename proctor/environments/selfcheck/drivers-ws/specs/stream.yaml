@@ -10,6 +10,7 @@ scenarios:
         save: { mark: $.last_seq }
       - id: connect
         do: app.connect
+        identity: anonymous
         as: sock
         with: { path: /v1/stream, headers: { x-vendor-key: "key-${run.id}" } }
         expect: { equal: { $.connected: true } }
@@ -60,6 +61,7 @@ scenarios:
         save: { mark: $.last_seq, script: $.id }
       - id: connect
         do: app.connect
+        identity: anonymous
         as: sock
         with: { path: /v1/stream }
         expect: { equal: { $.connected: true } }
@@ -85,6 +87,7 @@ scenarios:
         save: { mark: $.last_seq }
       - id: connect
         do: app.connect
+        identity: anonymous
         as: sock
         with: { path: /v1/stream }
         expect:
@@ -114,6 +117,7 @@ scenarios:
         expect: { equal: { $.count: 0 } }
       - id: connect
         do: app.connect
+        identity: anonymous
         as: sock
         with: { path: /v1/slow }
         expect: { equal: { $.connected: true } }
@@ -153,6 +157,7 @@ scenarios:
         save: { mark: $.last_seq }
       - id: first
         do: app.connect
+        identity: anonymous
         as: first
         with: { path: /v1/vault }
         expect: { equal: { $.connected: true } }
@@ -164,6 +169,7 @@ scenarios:
         save: { grant: { from: "$.messages[0].json.grant", secret: true } }
       - id: second
         do: app.connect
+        identity: anonymous
         as: second
         with: { path: /v1/vault, headers: { x-vendor-key: "${grant}" } }
         expect: { equal: { $.connected: true } }
@@ -188,6 +194,7 @@ scenarios:
         save: { mark: $.last_seq }
       - id: connect
         do: secure.connect
+        identity: anonymous
         as: sock
         with: { path: /v1/stream }
         expect: { equal: { $.connected: true, $.status: 101 } }

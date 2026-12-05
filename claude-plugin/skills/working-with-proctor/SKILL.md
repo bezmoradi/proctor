@@ -93,7 +93,9 @@ Read [Writing specifications](../../../docs/guides/specifications.md) and the [S
 - `${secret.<name>}` stands only in an argument its operation takes a secret in, as a signature's key, and in `excludes` and `differs`; a driver that takes no secret refuses it (HTTP-02, AUTH-07; [Where a secret may stand](../../../docs/reference/specifications.md#where-a-secret-may-stand)).
 - Only an observing step can wait with `eventually` (TIME-11); keep windows and `timeout` as short as the behavior allows ([Step timeouts](../../../docs/guides/specifications.md#step-timeouts)).
 - A step timeout can't be longer than `time_limits.max_call` (60 s by default) or than its driver's limit for the call, such as a cli command's or a database connection's `timeout` (TIME-13). Give a long act, such as a job that runs for minutes, a command `timeout`, and raise `max_call` in `proctor.yaml` only as far as the job needs.
-- A waiver needs a true written reason and shows in every diff; add one only when the rule can't apply, never to silence a finding.
+- Every step whose operation can send a credential, such as `http.request`, names its `identity`; a step that sends none names one of type `none`, such as `anonymous` (AUTH-05).
+- Write `none` for "no element matches" and `length` for "how many elements"; `count` is only for how many elements match a `where`, so `is: 0` and `where: {}` are refused (EXE-03).
+- A waiver, `waive: { <rule>: <reason> }`, needs a true written reason of at least 10 characters and shows in every diff; add one only when the rule can't apply, never to silence a finding.
 
 Two traps that show only as a parse error or a mismatch: quote a path key that holds `[` inside a `{ }` mapping, as in `equal: { $.row_count: 1, "$.rows[0].name": Ada }`; and a saved value is text, so compare it with a numeric column by casting in the query, such as `SELECT CAST(id AS CHAR) AS id` ([Drivers for each technology](references/drivers.md#reading-what-the-application-stored)).
 

@@ -14,15 +14,18 @@ scenarios:
     steps:
       - id: create
         do: api.request
+        identity: anonymous
         with: { method: POST, path: /api/users, body: { name: ann } }
         expect: { equal: { $.status: 201 } }
         save: { created: $.body, created_role: $.body.role }
       - id: get
         do: api.request
+        identity: anonymous
         with: { method: GET, path: /api/users/1 }
         expect: { equal: { $.status: 200, $.body.role: user, $.body.id: 1 } }
       - id: search
         do: api.request
+        identity: anonymous
         with: { method: POST, path: /api/search, body: { name: ann } }
         expect: { equal: { $.status: 200 } }
       - id: stored
@@ -44,10 +47,12 @@ scenarios:
     steps:
       - id: again
         do: api.request
+        identity: anonymous
         with: { method: GET, path: /api/users/1 }
         expect: { equal: { $.status: 200, $.body.role: user, $.body.name: ann } }
       - id: literal
         do: api.request
+        identity: anonymous
         with: { method: GET, path: /api/users/2 }
         expect:
           equal: { $.status: 200, $.body.role: user }

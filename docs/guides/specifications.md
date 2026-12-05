@@ -1,6 +1,6 @@
 # Writing specifications
 
-A specification is a suite of scenarios, and a scenario a list of steps, such as the quick start's `proctor/specs/users.yaml`. A step names a driver's operation in `do`, the identity it acts as, the operation's arguments in `with`, what the answer must hold in `expect`, and the values it `save`s for later steps.
+A specification is a suite of scenarios, and a scenario a list of steps, such as the quick start's `proctor/specs/users.yaml`. A step names a driver's operation in `do`, the identity it acts as (required whenever the operation can send a credential, `anonymous` of type `none` for one that sends none; AUTH-05), the operation's arguments in `with`, what the answer must hold in `expect`, and the values it `save`s for later steps.
 
 How a scenario's steps run:
 
@@ -546,6 +546,7 @@ Retention windows, "the last N days", expiry and freshness depend on the date. W
 ```yaml
 - id: seed
   do: http.request
+  identity: anonymous
   with:
     method: POST
     path: /v1/samples
@@ -553,6 +554,7 @@ Retention windows, "the last N days", expiry and freshness depend on the date. W
   expect: { equal: { $.status: 201, $.body.component: "api-${run.id}" } }
 - id: window
   do: http.request
+  identity: anonymous
   with: { method: GET, path: "/v1/status/api-${run.id}" }
   expect: { equal: { $.status: 200, $.body.first_day: "${time.today-89d}" } }
 ```

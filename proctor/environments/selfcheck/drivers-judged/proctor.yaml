@@ -53,3 +53,5 @@ environment:
   name: drivers-judged
   up: env/up.sh
   down: env/down.sh
+identities:
+  anonymous: { type: none }

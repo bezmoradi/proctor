@@ -70,6 +70,7 @@ scenarios:
     steps:
       - id: connect
         do: ws.connect
+        identity: anonymous
         as: room
         with: { path: "/rooms/${run.id}" }
         expect: { equal: { $.connected: true } }
@@ -94,6 +95,7 @@ scenarios:
         expect: { equal: { $.status: 201 }, present: [$.headers.location] }
       - id: connect
         do: ws.connect
+        identity: anonymous
         as: room
         with: { path: "/rooms/${run.id}" }
         expect: { equal: { $.connected: true } }

@@ -28,6 +28,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `auth01.validate_types` | Validation refuses an identity type other than `none` or `bearer` (AUTH-01) | No |
 | `auth03.distinct_ids` | Identities' `id` and `user_id` values must differ (AUTH-03) | No |
 | `auth04.identity_check` | `identity_check` before the first scenario (AUTH-04) | Yes: `identity_check` |
+| `auth05.identity_named` | Validation refuses a step without `identity` whose operation can send a credential; a step that sends none names an identity of type `none` (AUTH-05) | No |
 | `browser` | The browser driver | Yes: `official: browser` |
 | `browser.authenticator` | `browser.authenticator` adds a virtual WebAuthn authenticator to a page, and `browser.credentials` reads its credentials (BROWSER-07) | Yes: a `browser.authenticator` or `browser.credentials` step |
 | `browser.clock` | `clock: install` on `browser.open` gives the page a fake clock, which `browser.clock` moves (BROWSER-08) | Yes: `clock` on `browser.open`, a `browser.clock` step |

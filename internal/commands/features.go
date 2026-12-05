@@ -21,6 +21,7 @@ var features = []string{
 	"auth01.validate_types",
 	"auth03.distinct_ids",
 	"auth04.identity_check",
+	"auth05.identity_named",
 	"browser",
 	"browser.authenticator",
 	"browser.clock",

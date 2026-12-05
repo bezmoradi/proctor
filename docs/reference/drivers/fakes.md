@@ -478,6 +478,7 @@ steps:
     save: { mark: $.last_seq }
   - id: sign-in
     do: web.open
+    identity: anonymous
     as: page
     with: { path: /login }
     expect: { equal: { $.status: 200, $.title: "Orders of bob-${run.id}" } }

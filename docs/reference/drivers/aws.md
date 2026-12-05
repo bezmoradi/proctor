@@ -97,6 +97,7 @@ A held peek hides each message it receives from every other consumer, your appli
   save: { mark: $.last_seq }
 - id: signup
   do: app.request
+  identity: anonymous
   with: { method: POST, path: /signup, body: { email: "user-${run.id}@example.com" } }
   expect: { equal: { $.status: 201 }, present: [$.body.id] }
 - id: welcome
@@ -139,6 +140,7 @@ drivers:
   expect: { equal: { $.status: 200, $.result.result: pass }, absent: [$.error] }
 - id: status
   do: lambda.url
+  identity: anonymous
   with: { function: api, path: /v1/status.json, query: { component: api } }
   expect: { equal: { $.status: 200, $.body.overall_status: operational } }
 ```

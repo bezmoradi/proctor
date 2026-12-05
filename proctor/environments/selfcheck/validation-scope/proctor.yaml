@@ -7,6 +7,7 @@ drivers:
   ws: { official: ws }
   api: { official: stub }
 identities:
+  anonymous: { type: none }
   alice: { type: bearer }
 relations:
   - act: { driver: http, target: "/api/rooms/{}/messages" }

@@ -5,6 +5,7 @@ scenarios:
     steps:
       - id: connect
         do: app.connect
+        identity: anonymous
         as: sock
         with: { path: /v1/stream }
         expect: { equal: { $.connected: true } }

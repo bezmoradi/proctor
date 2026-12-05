@@ -1,7 +1,7 @@
 version: 2
 scenarios:
   - id: DRV-001
-    name: validate sees the http driver describe a POST and a DELETE as acts, a fixed DELETE and a declared destructive POST as destructive, a 401 read as no state check and a declared POST read as a read, and refuses an expect path and a save path naming a header with capital letters (HTTP-08), each with the whole path to write instead, and an unused policy entry
+    name: validate sees the http driver describe a POST and a DELETE as acts, a fixed DELETE and a declared destructive POST as destructive, a 401 read as no state check and a declared POST read as a read, and refuses an expect path and a save path naming a header with capital letters (HTTP-08), each with the whole path to write instead, a request that names no identity (AUTH-05), and an unused policy entry
     steps:
       - id: validate
         do: cli.run
@@ -9,7 +9,7 @@ scenarios:
         timeout: 60s
         expect:
           equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "\nINVALID   HTTP-08 proctor/environments/selfcheck/drivers-refusals/specs/refusals.yaml: scenario H-006 steps[0] (located): $.expect: $.header_lists.Content-Type[0] names header \"Content-Type\" with capital letters; the driver reports header names in lower case, so write $.header_lists.content-type[0]\nINVALID   HTTP-08 proctor/environments/selfcheck/drivers-refusals/specs/refusals.yaml: scenario H-006 steps[0] (located): $.save.loc: $.headers.Location[0] names header \"Location\" with capital letters; the driver reports header names in lower case, so write $.headers.location[0]\n" }
+          contains: { $.stdout_text: ["\nINVALID   HTTP-08 proctor/environments/selfcheck/drivers-refusals/specs/refusals.yaml: scenario H-006 steps[0] (located): $.expect: $.header_lists.Content-Type[0] names header \"Content-Type\" with capital letters; the driver reports header names in lower case, so write $.header_lists.content-type[0]\nINVALID   HTTP-08 proctor/environments/selfcheck/drivers-refusals/specs/refusals.yaml: scenario H-006 steps[0] (located): $.save.loc: $.headers.Location[0] names header \"Location\" with capital letters; the driver reports header names in lower case, so write $.headers.location[0]\n", "\nINVALID   AUTH-05 proctor/environments/selfcheck/drivers-refusals/specs/refusals.yaml: scenario H-007 steps[0] (nameless): identity: operation http.request can send a credential, so name the identity it acts as: one it sends, or one of type none, such as anonymous, to send none\n"] }
           matches:
             $.stdout_text: "(?s).*EXE-07 +[^\\n]*scenario H-001 step create acts, but no later step of the scenario checks the state it changed.*EXE-07 +[^\\n]*scenario H-002 step create acts, but no later step of the scenario checks the state it changed[^\\n]*not counted: step refused expects an outcome its driver doesn't count as reading state.*EXE-09 +[^\\n]*scenario H-003 step delete acts destructively on a fixed target \\(http\\.request /api/things/fixed\\).*EXE-09 +[^\\n]*scenario H-004 step remove acts destructively on a fixed target \\(http\\.request /api/remove \\{\"id\":\"fixed\"\\}\\).*EXE-07 +[^\\n]*scenario H-005 step search: waives EXE-07, but the rule doesn't apply to this step: the step doesn't act.*HTTP-12 +[^\\n]*proctor/environments/selfcheck/drivers-refusals/proctor\\.yaml: drivers\\.http\\.policy: destructive POST /api/unused: no step of the listed specifications uses this entry.*"
       - id: features

@@ -13,3 +13,5 @@ drivers:
       commands:
         status: { program: sh, args: [-c, "true"], kind: observe, extra_args: 1 }
         reset: { program: sh, args: [-c, "true"], kind: act, targets: [state], extra_args: 1 }
+identities:
+  anonymous: { type: none }

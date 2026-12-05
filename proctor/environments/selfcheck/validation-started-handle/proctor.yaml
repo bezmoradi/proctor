@@ -34,3 +34,5 @@ relations:
   - act: { driver: http, target: "/api/rooms/{}/messages" }
     shows:
       - { driver: ws, target: "/rooms/{}" }
+identities:
+  anonymous: { type: none }

@@ -7,3 +7,5 @@ drivers:
 mutation:
   mutants: mutants.yaml
 identity_check: { driver: web, path: /me, user_id: $.id }
+identities:
+  anonymous: { type: none }
