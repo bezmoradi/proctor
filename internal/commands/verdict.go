@@ -41,7 +41,8 @@ scenarios, at least one scenario and every one PASS, no violation or error, ever
 reports proven unless --allow-unproven names it, and in authoritative mode a verified workflow
 identity for the tested commit, run and attempt the report names, and no changed protected file
 that no CODEOWNERS rule at the base gives an owner. The flags add what the report must match. It prints every condition the report doesn't meet, as
-::error:: lines when GITHUB_ACTIONS is true.
+::error:: lines when GITHUB_ACTIONS is true. When every job in --needs that didn't succeed was cancelled, it
+says in one line that the run was cancelled, without reading the report, and rejects it.
 
 Exit codes: 0 accepted, 1 rejected, 3 a report that can't be read as one or a bad flag.
 See docs/guides/ci-github.md.`,
@@ -146,6 +147,7 @@ func reportVerdict(o verdictOptions, args []string, stdout, stderr io.Writer) in
 			names = append(names, name)
 		}
 		sort.Strings(names)
+		var cancelled []string
 		for _, name := range names {
 			r := needs[name].Result
 			if r == nil {
@@ -154,6 +156,22 @@ func reportVerdict(o verdictOptions, args []string, stdout, stderr io.Writer) in
 			if *r != "success" {
 				v.fail("the job %s didn't succeed: its result is %s; fix that job first", name, *r)
 			}
+			if *r == "cancelled" {
+				cancelled = append(cancelled, name)
+			}
+		}
+		if len(v.unmet) > 0 && len(cancelled) == len(v.unmet) {
+			jobs := "the job " + cancelled[0] + " was"
+			if len(cancelled) > 1 {
+				jobs = "the jobs " + andList(cancelled) + " were"
+			}
+			line := fmt.Sprintf("REJECTED: this run was cancelled before it finished (%s cancelled), so it shows nothing; a newer run of the workflow, if one started, gives this commit's verdict (REP-13)", jobs)
+			if os.Getenv("GITHUB_ACTIONS") == "true" {
+				fmt.Fprintf(stdout, "::error title=Proctor verdict::%s\n", workflowEscape(safe(line)))
+			} else {
+				fmt.Fprintln(stdout, safe(line))
+			}
+			return exitFailed
 		}
 	}
 
