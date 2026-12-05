@@ -372,7 +372,7 @@ scenarios:
             $.stdout_json.report.findings: 1
 
   - id: VAL-011
-    name: strict YAML refuses an unknown key, a value of the wrong kind, an anchor and its alias, a merge key, a second document, a repeated key and a version key, which no file has, and lists every one in a file in one run
+    name: strict YAML refuses an unknown key, a value of the wrong kind, an anchor and its alias, a merge key, a second document, a repeated key and a version key, which no file has, lists every one in a file in one run, and still checks the rest of a file whose only problem is an unknown key
     steps:
       - id: validate
         do: cli.run
@@ -394,6 +394,8 @@ scenarios:
             $.stdout_json.report.findings[0].path: "proctor/environments/selfcheck/validation-yaml/specs/unknown.yaml"
             $.stdout_json.report.findings[3].path: "proctor/environments/selfcheck/validation-yaml/specs/unknown.yaml"
             $.stdout_json.report.findings[9].path: "proctor/environments/selfcheck/validation-yaml/specs/old.yaml"
+            $.stdout_json.report.findings[10].rule: "INT-12"
+            $.stdout_json.report.findings[10].path: "proctor/environments/selfcheck/validation-yaml/specs/old.yaml"
           contains:
             $.stdout_json.report.findings[0].message: "line 3: expected text, got a list"
             $.stdout_json.report.findings[1].message: "line 4: unknown key \"colour\" in scenarios"
@@ -405,8 +407,9 @@ scenarios:
             $.stdout_json.report.findings[7].message: "line 9: more than one YAML document"
             $.stdout_json.report.findings[8].message: "line 10: duplicate key \"equal\" (first at line 9)"
             $.stdout_json.report.findings[9].message: "line 1: unknown key \"version\" in the top level (allowed: scenarios, tables)"
+            $.stdout_json.report.findings[10].message: "scenario Y-006 steps[1] (other): do names driver \"nosuch\""
           length:
-            $.stdout_json.report.findings: 10
+            $.stdout_json.report.findings: 11
 
   - id: VAL-012
     name: requires refuses another release series, a requires.proctor that isn't a series, a feature listed twice and an empty requires, and stops loading there

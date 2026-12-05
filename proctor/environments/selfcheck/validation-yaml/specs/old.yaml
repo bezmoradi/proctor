@@ -1,9 +1,12 @@
 version: 1
 scenarios:
   - id: Y-006
-    name: is written in another format version
+    name: is written in another format version, and names a driver proctor.yaml doesn't configure
     steps:
       - id: ok
         do: cli.run
         with: { command: ok }
         expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+      - id: other
+        do: nosuch.run
+        expect: { equal: { $.exit_code: 0 } }

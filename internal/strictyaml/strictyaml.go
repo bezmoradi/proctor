@@ -15,8 +15,9 @@ import (
 )
 
 type Error struct {
-	Line int
-	Msg  string
+	Line    int
+	Msg     string
+	Unknown bool
 }
 
 func (e *Error) Error() string {
@@ -27,6 +28,19 @@ func (e *Error) Error() string {
 }
 
 type Errors []*Error
+
+func UnknownKeysOnly(err error) bool {
+	var list Errors
+	if !errors.As(err, &list) || len(list) == 0 {
+		return false
+	}
+	for _, e := range list {
+		if !e.Unknown {
+			return false
+		}
+	}
+	return true
+}
 
 func (l Errors) Error() string {
 	parts := make([]string, len(l))
@@ -89,6 +103,7 @@ func explain(err error, root reflect.Type) Errors {
 			e.Line, _ = strconv.Atoi(m[1])
 			e.Msg = m[2]
 		}
+		e.Unknown = unknownField.FindString(e.Msg) == e.Msg
 		e.Msg = sc.explain(e.Msg)
 		out = append(out, e)
 	}

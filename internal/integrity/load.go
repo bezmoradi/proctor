@@ -66,7 +66,8 @@ func LoadConfig(src Source, configPath string) *Report {
 		return r
 	}
 	var cfg model.Config
-	if !r.decode(src, configPath, &cfg) {
+	read, whole := r.decode(src, configPath, &cfg, false)
+	if !read {
 		return r
 	}
 	r.Config = &cfg
@@ -77,6 +78,9 @@ func LoadConfig(src Source, configPath string) *Report {
 	r.validateConfig(&cfg)
 	if cs, ok := src.(*CommitSource); ok {
 		r.checkDriverTree(&cfg, cs)
+	}
+	if !whole {
+		r.Config = nil
 	}
 	return r
 }
@@ -97,7 +101,7 @@ func Load(src Source, configPath string) *Report {
 	}
 	manifestPath := root + "/" + cfg.Manifest
 	var man model.Manifest
-	if !r.decode(src, manifestPath, &man) {
+	if read, _ := r.decode(src, manifestPath, &man, true); !read {
 		return r
 	}
 	r.Manifest = &man
@@ -141,7 +145,9 @@ func Load(src Source, configPath string) *Report {
 		var spec model.Spec
 		if err := strictyaml.Decode(data, &spec); err != nil {
 			r.addYAML("INT-15", full, err, r.setIncomplete(full))
-			continue
+			if !strictyaml.UnknownKeysOnly(err) {
+				continue
+			}
 		}
 		for _, pr := range spec.ExpandTables(strictyaml.Decode) {
 			note := ""
@@ -170,22 +176,32 @@ func Load(src Source, configPath string) *Report {
 	return r
 }
 
-func (r *Report) decode(src Source, p string, v any) bool {
+func (r *Report) decode(src Source, p string, v any, set bool) (read, whole bool) {
+	note := func() string {
+		if !set {
+			return ""
+		}
+		return r.setIncomplete(p)
+	}
 	data, ok, err := src.ReadFile(p)
 	switch {
 	case err != nil:
-		r.add(Violation, "INT-07", p, "cannot read: %v; check its permissions, so the user who runs Proctor can read it", err)
-		return false
+		r.add(Violation, "INT-07", p, "cannot read: %v; check its permissions, so the user who runs Proctor can read it%s", err, note())
+		return false, false
 	case !ok:
-		r.add(Violation, "INT-01", p, "not found; check the path that names it, or add the file")
-		return false
+		r.add(Violation, "INT-01", p, "not found; check the path that names it, or add the file%s", note())
+		return false, false
 	}
 	r.Hashes[p] = sha(data)
 	if err := strictyaml.Decode(data, v); err != nil {
-		r.addYAML("INT-15", p, err, "")
-		return false
+		if strictyaml.UnknownKeysOnly(err) {
+			r.addYAML("INT-15", p, err, "")
+			return true, false
+		}
+		r.addYAML("INT-15", p, err, note())
+		return false, false
 	}
-	return true
+	return true, true
 }
 
 func (r *Report) validateConfig(c *model.Config) {
