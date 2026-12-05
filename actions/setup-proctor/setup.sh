@@ -39,7 +39,7 @@ pin=${SETUP_PROCTOR_SHA256-}
 dir=${SETUP_PROCTOR_INSTALL_DIR-}
 
 if [ "$version" != latest ] && ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-	fail "version is '$(shown "$version")', not latest or a release version MAJOR.MINOR.PATCH without a v, such as 0.7.0."
+	fail "version is '$(shown "$version")', not latest or a release version MAJOR.MINOR.PATCH without a v, such as 0.8.0."
 fi
 if [ -n "$pin" ]; then
 	[[ $pin =~ ^[0-9a-f]{64}$ ]] || fail "sha256 isn't 64 lower-case hexadecimal digits."

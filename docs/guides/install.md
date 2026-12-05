@@ -70,8 +70,8 @@ In GitHub Actions, the `setup-proctor` action installs a release for the runner'
 - id: proctor
   uses: bezmoradi/proctor/actions/setup-proctor@<commit>
   with:
-    version: 0.7.0
-    sha256: <the SHA-256 the release's SHA256SUMS lists for proctor-0.7.0-linux-amd64.tar.gz>
+    version: 0.8.0
+    sha256: <the SHA-256 the release's SHA256SUMS lists for proctor-0.8.0-linux-amd64.tar.gz>
 - run: proctor validate
 ```
 
@@ -84,11 +84,11 @@ It installs nothing unless every check passes:
 
 | Input | Default | Meaning |
 |---|---|---|
-| `version` | `latest` | `latest`, the newest published release that isn't a prerelease, or a release's version without the `v`, such as `0.7.0`. A prerelease isn't accepted. |
+| `version` | `latest` | `latest`, the newest published release that isn't a prerelease, or a release's version without the `v`, such as `0.8.0`. A prerelease isn't accepted. |
 | `sha256` | none | The SHA-256 of the archive for the runner's platform, from the release's `SHA256SUMS`. Needs `version` to name the release. |
 | `install-dir` | a new folder under `RUNNER_TEMP` | A folder that doesn't exist yet or is empty, so no other program sits beside the drivers; a relative path is from the workspace. Keep it outside the checkout. |
 
-Its outputs are `version` (`0.7.0`), `tag` (`v0.7.0`) and `bin`, the folder. It needs `bash`, `gh`, `curl` and `tar`, which GitHub-hosted runners have, and uses only the job's token, which needs no permissions, since the release and its attestations are public.
+Its outputs are `version` (`0.8.0`), `tag` (`v0.8.0`) and `bin`, the folder. It needs `bash`, `gh`, `curl` and `tar`, which GitHub-hosted runners have, and uses only the job's token, which needs no permissions, since the release and its attestations are public.
 
 For a required check, pin `version` and `sha256`, as the [reference workflows](../../examples/github/README.md) do: a new release then can't change the verdict on an unchanged commit, the upgrade is a reviewed change, and the pin still holds if a tag were ever moved. Pin a release of the series `requires.proctor` names, and move the pin to another series in the same change that moves the specifications ([Requirements](#requirements)). With `latest`, each job asks for the newest release when it starts, so a release published during a run can give its jobs different versions.
 
@@ -112,7 +112,7 @@ A series is a release's major and minor version, in quotes: `"0.8"` covers 0.8.0
 
 To move a suite to a newer series, make the edits listed under "Breaking changes" in the notes of each release from the one after the suite's series to the new one, then set `proctor` to the new series.
 
-A development build, whose version names commits after a release, such as `0.7.0-26-g4c1e2f3` (ending in `-dirty-` and a hash with uncommitted changes), reads two series: its release's (`0.7`) and the next (`0.8`). Its commits lead to the next release, so specifications already moved for it run, and so do ones not moved yet, which the commits since the release may break. A build from a clone without Proctor's release tags, whose version starts with `0.0.0-`, doesn't know its series and refuses every `proctor`; run `git fetch --tags` and build it again.
+A development build, whose version names commits after a release, such as `0.8.0-26-g4c1e2f3` (ending in `-dirty-` and a hash with uncommitted changes), reads two series: its release's (`0.8`) and the next (`0.9`). Its commits lead to the next release, so specifications already moved for it run, and so do ones not moved yet, which the commits since the release may break. A build from a clone without Proctor's release tags, whose version starts with `0.0.0-`, doesn't know its series and refuses every `proctor`; run `git fetch --tags` and build it again.
 
 With `features`, an empty list included, validation also refuses a specification set that uses a feature the list leaves out, naming where it's used. It finds only the uses the specification set shows, and [Features](../reference/features.md) says for each feature whether it does; list one it doesn't find by hand, such as a check Proctor makes, a flag or a binding key, since `proctor` keeps out only other series. Besides `proctor.yaml`, the manifest and the specifications, it reads:
 
