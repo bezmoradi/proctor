@@ -10,13 +10,10 @@ import (
 )
 
 type Environment struct {
-	Name         string          `yaml:"name" json:"name,omitempty"`
-	Up           string          `yaml:"up" json:"up"`
-	Down         string          `yaml:"down" json:"down"`
-	Prepare      string          `yaml:"prepare" json:"prepare,omitempty"`
-	Binding      string          `yaml:"binding" json:"binding,omitempty"`
-	Instances    *InstanceLimits `yaml:"instances" json:"instances,omitempty"`
-	ParallelSafe bool            `yaml:"parallel_safe" json:"parallel_safe,omitempty"`
+	Up        string          `yaml:"up" json:"up"`
+	Down      string          `yaml:"down" json:"down"`
+	Prepare   string          `yaml:"prepare" json:"prepare,omitempty"`
+	Instances *InstanceLimits `yaml:"instances" json:"instances,omitempty"`
 }
 
 type InstanceLimits struct {
@@ -26,26 +23,16 @@ type InstanceLimits struct {
 var DockerClientEnv = []string{"DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY", "XDG_RUNTIME_DIR"}
 
 const (
-	DefaultInstanceBinding = "${instance.dir}/binding.yaml"
-	MaxInstances           = 32
-	maxInstanceBase        = 40
+	InstanceBinding = "${instance.dir}/binding.yaml"
+	MaxInstances    = 32
+	maxInstanceBase = 40
 )
 
 func (c *Config) InstancePrefix() string {
 	if c == nil {
 		return ""
 	}
-	if c.Environment != nil && c.Environment.Name != "" {
-		return c.Environment.Name
-	}
 	return c.Project
-}
-
-func (e *Environment) BindingTemplate() string {
-	if e == nil || e.Binding == "" {
-		return DefaultInstanceBinding
-	}
-	return e.Binding
 }
 
 func (e *Environment) MaxInstances() int {
@@ -120,20 +107,6 @@ func (in Instance) Text(s string) string {
 		}
 		return "", false
 	})
-}
-
-func TemplateRefs(s string) (onlyInstance, hasInstance bool) {
-	names, err := refs.Names(s)
-	onlyInstance = err == nil
-	for _, n := range names {
-		switch n {
-		case InstanceIndexRef, InstanceNameRef, InstanceDirRef:
-			hasInstance = true
-		default:
-			onlyInstance = false
-		}
-	}
-	return onlyInstance, hasInstance
 }
 
 func (in Instance) Apply(v any) any {

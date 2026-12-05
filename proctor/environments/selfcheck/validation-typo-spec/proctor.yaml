@@ -1,11 +1,11 @@
-project: diffmut-generate
+project: selfcheck-validation-typo-spec
 manifest: manifest.yaml
 drivers:
   cli:
     official: cli
     policy:
       commands:
-        ok:
+        say:
           program: sh
-          args: [-c, "echo ok"]
+          args: [-c, "echo said"]
           kind: observe

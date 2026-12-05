@@ -5,6 +5,5 @@ drivers:
     official: fake
     policy: { mode: http }
 environment:
-  name: drivers-ws-wrong-mode
   up: env/up.sh
   down: env/down.sh

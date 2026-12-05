@@ -1,7 +1,5 @@
 project: paths-filters
 manifest: manifest.yaml
-requires:
-  features: [cli, environment, matchers.at_least, matchers.excludes, matchers.matches, matchers.value_claims, paths.filters, paths.negative_indexes]
 drivers:
   cli:
     official: cli

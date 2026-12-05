@@ -76,7 +76,7 @@ func (r *Report) loadCoverage(src Source, c *model.Config) {
 	}
 	var d model.Dimensions
 	if err := strictyaml.Decode(data, &d); err != nil {
-		r.coverage(full, "%v", err)
+		r.addYAML(model.CoverageRule, full, err, "")
 		return
 	}
 	r.Dimensions = &d

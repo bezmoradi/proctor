@@ -56,14 +56,12 @@ See docs/guides/ci-github.md.`,
 	f := cmd.Flags()
 	f.StringVar(&o.mode, "mode", authoritativeMode, "the mode the report must have: authoritative or local")
 	f.StringVar(&o.commit, "commit", "", "the commit the report must have tested: provenance.tested_commit, or a local report's provenance.commit with a clean working tree")
-	f.StringVar(&o.runID, "run-id", "", "authoritative: the CI run the report must come from (provenance.ci_run_id)")
-	f.StringVar(&o.runAttempt, "run-attempt", "", "authoritative: the attempt of that run the report must come from (provenance.ci_run_attempt)")
 	f.StringVar(&o.version, "proctor-version", "", "the Proctor version that must have written the report (provenance.proctor_version); a leading v is ignored")
 	f.IntVar(&o.protected, "protected-changes", 0, "authoritative: the number of protected changes the report must count (summary.protected_changes), as a trusted job's proctor diff found them")
 	f.StringVar(&o.needs, "needs", "", "GitHub Actions' needs context as JSON (${{ toJSON(needs) }}): every job in it must have succeeded")
 	f.StringArrayVar(&o.proofs, "proof", nil, "a driver proof the report must hold at all, such as sandbox, or one driver's, as db/read_only; every proof a driver reports must be proven anyway; repeat for more")
 	f.StringArrayVar(&o.allowUnproven, "allow-unproven", nil, "a proof that may be unproven, such as read_only, or one driver's, as containers/read_only, for a setup where nothing can prove it; a failed proof is never allowed; repeat for more")
-	f.BoolVar(&o.github, "github", false, "take --commit from GITHUB_SHA and, in authoritative mode, --run-id and --run-attempt from GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT")
+	f.BoolVar(&o.github, "github", false, "take --commit from GITHUB_SHA and, in authoritative mode, require the report to come from this job's run and attempt, GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT")
 	return cmd
 }
 
@@ -88,10 +86,8 @@ func reportVerdict(o verdictOptions, args []string, stdout, stderr io.Writer) in
 		return refuse("--mode %q: give authoritative or local", o.mode)
 	}
 	if o.github {
-		for _, name := range []string{"commit", "run-id", "run-attempt"} {
-			if o.set(name) {
-				return refuse("--github takes --%s from the job's GITHUB_ variables; don't give both", name)
-			}
+		if o.set("commit") {
+			return refuse("--github takes --commit from the job's GITHUB_SHA; don't give both")
 		}
 		o.commit = os.Getenv("GITHUB_SHA")
 		if o.commit == "" {
@@ -99,28 +95,18 @@ func reportVerdict(o verdictOptions, args []string, stdout, stderr io.Writer) in
 		}
 		if o.mode == authoritativeMode {
 			o.runID, o.runAttempt = os.Getenv("GITHUB_RUN_ID"), os.Getenv("GITHUB_RUN_ATTEMPT")
-			if o.runID == "" || o.runAttempt == "" {
-				return refuse("--github: GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT must be set")
+			if !runIDPattern.MatchString(o.runID) || !attemptPattern.MatchString(o.runAttempt) {
+				return refuse("--github: GITHUB_RUN_ID %q and GITHUB_RUN_ATTEMPT %q must be positive whole numbers", o.runID, o.runAttempt)
 			}
 		}
 	}
-	if o.mode == "local" {
-		for _, name := range []string{"run-id", "run-attempt", "protected-changes"} {
-			if o.set(name) {
-				return refuse("--%s is for --mode authoritative: a local report has no %s", name, map[string]string{"run-id": "CI run", "run-attempt": "CI run", "protected-changes": "protected-change count"}[name])
-			}
-		}
+	if o.mode == "local" && o.set("protected-changes") {
+		return refuse("--protected-changes is for --mode authoritative: a local report has no protected-change count")
 	}
 	if o.set("commit") || o.github {
 		if !fullSHA.MatchString(o.commit) {
 			return refuse("the commit %q isn't a full commit ID", o.commit)
 		}
-	}
-	if (o.runID != "") != (o.runAttempt != "") {
-		return refuse("give --run-id and --run-attempt together")
-	}
-	if o.runID != "" && (!runIDPattern.MatchString(o.runID) || !attemptPattern.MatchString(o.runAttempt)) {
-		return refuse("--run-id %q and --run-attempt %q must be positive whole numbers", o.runID, o.runAttempt)
 	}
 	if o.set("proctor-version") && strings.TrimPrefix(o.version, "v") == "" {
 		return refuse("--proctor-version needs a version")
@@ -417,7 +403,7 @@ func checkAuthoritativeVerdict(o verdictOptions, doc, prov map[string]any, v *ve
 		v.fail("the report tested commit %q, not %s; give the verdict the report of the run on that commit", tested, o.commit)
 	}
 	if o.runID != "" && (runID != o.runID || attempt != o.runAttempt) {
-		v.fail("the report comes from run %q attempt %q, not run %s attempt %s; give the verdict the report of this run and attempt", runID, attempt, o.runID, o.runAttempt)
+		v.fail("the report comes from run %q attempt %q, not run %s attempt %s; give the verdict the report of this job's run and attempt", runID, attempt, o.runID, o.runAttempt)
 	}
 	checkOwnerless(doc, v)
 	if o.set("protected-changes") {

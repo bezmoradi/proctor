@@ -1,7 +1,5 @@
 project: commands-paths
 manifest: manifest.yaml
-requires:
-  features: [cli, environment, environment.name, run.instances]
 drivers:
   cli:
     official: cli
@@ -13,7 +11,5 @@ drivers:
           kind: observe
           targets: [checks]
 environment:
-  name: commands-paths
   up: env/up.sh
   down: env/down.sh
-  instances: { max: 2 }

@@ -1,7 +1,5 @@
 project: runstate-instances
 manifest: manifest.yaml
-requires:
-  features: [cli, environment, environment.name, run.instances, manifest.place, matchers.matches, references.time]
 drivers:
   cli:
     official: cli
@@ -24,8 +22,6 @@ drivers:
           targets: [checks]
           extra_args: 1
 environment:
-  name: runstate-instances
   up: env/up.sh
   down: env/down.sh
   instances: { max: 3 }
-  parallel_safe: true

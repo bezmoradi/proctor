@@ -57,14 +57,14 @@ func (r *Report) loadMutation(src Source, c *model.Config) {
 	r.Hashes[full] = sha(data)
 	var mutants []model.Mutant
 	if err := strictyaml.Decode(data, &mutants); err != nil {
-		r.add(Invalid, "MUT-01", full, "%v", err)
+		r.addYAML("MUT-01", full, err, "")
 		return
 	}
 	if doc, err := strictyaml.Parse(data); err == nil && len(doc.Content) > 0 && doc.Content[0].Kind != yaml.SequenceNode {
 		r.add(Invalid, "MUT-01", full, "the mutants file must be a list of mutants")
 		return
 	}
-	r.checkMutants(full, mutants, c)
+	r.checkMutants(full, mutants)
 	r.Mutants = mutants
 }
 
@@ -101,7 +101,7 @@ func (f *mutantFindings) report(r *Report, p string) {
 	}
 }
 
-func (r *Report) checkMutants(p string, mutants []model.Mutant, c *model.Config) {
+func (r *Report) checkMutants(p string, mutants []model.Mutant) {
 	if len(mutants) == 0 {
 		r.add(Invalid, "MUT-01", p, "the mutants file lists no mutants; list at least one")
 	}
@@ -142,10 +142,13 @@ func (r *Report) checkMutants(p string, mutants []model.Mutant, c *model.Config)
 		}
 		for j, e := range mu.Edits {
 			ew := fmt.Sprintf("edits[%d]", j)
-			if err := checkRelPath(e.File); err != nil {
+			switch err := checkRelPath(e.File); {
+			case err != nil:
 				g.add(who, "%s: file: %v; give a path relative to the repository root", ew, err)
-			} else if Protected(e.File, r.ProtectedRoot, c.ProtectedPaths) {
-				g.add(who, "%s: %s is a protected input; a mutant edits the application, never the specifications or Proctor's configuration", ew, e.File)
+			case strings.HasPrefix(e.File, r.ProtectedRoot+"/"):
+				g.add(who, "%s: %s is under %s/, which holds the specifications, Proctor's configuration and the environment scripts; a mutant edits the application, never those", ew, e.File, r.ProtectedRoot)
+			case Protected(e.File, r.ProtectedRoot, nil):
+				g.add(who, "%s: %s is protected whatever protected_paths says; a mutant edits the application, never the workflows under .github/, CODEOWNERS, .gitattributes, .gitmodules or .lfsconfig", ew, e.File)
 			}
 			switch {
 			case e.Find == "":
@@ -173,7 +176,7 @@ func (r *Report) checkMutants(p string, mutants []model.Mutant, c *model.Config)
 			switch {
 			case named[id]:
 				g.add(who, "killed_by names %s twice; name it once", id)
-			case !scenarios[id]:
+			case !scenarios[id] && !r.Incomplete():
 				g.add(who, "killed_by names %q, which isn't a scenario or table case of the listed specifications; correct the id, or remove it", id)
 			}
 			named[id] = true
@@ -194,7 +197,7 @@ func (r *Report) CheckMutantFiles(repoDir string, src Source, state func(p strin
 		byFile := map[string][]int{}
 		var order []string
 		for j, e := range mu.Edits {
-			if checkRelPath(e.File) != nil || Protected(e.File, r.ProtectedRoot, r.Config.ProtectedPaths) {
+			if checkRelPath(e.File) != nil || Protected(e.File, r.ProtectedRoot, nil) {
 				continue
 			}
 			if !checked[e.File] {

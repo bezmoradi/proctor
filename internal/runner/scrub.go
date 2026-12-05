@@ -591,8 +591,8 @@ func (r *Runner) scrubStep(st *StepResult) {
 		st.Repetitions[i].Summary = s.clean(st.Repetitions[i].Summary)
 	}
 	if st.Evidence != nil {
-		st.Evidence.RequestExcerpt = cut(s.clean(st.Evidence.RequestExcerpt), r.excerpt)
-		st.Evidence.ResponseExcerpt = cut(s.clean(st.Evidence.ResponseExcerpt), r.excerpt)
+		st.Evidence.RequestExcerpt = cut(s.clean(st.Evidence.RequestExcerpt), defaultExcerpt)
+		st.Evidence.ResponseExcerpt = cut(s.clean(st.Evidence.ResponseExcerpt), defaultExcerpt)
 	}
 	for k := range st.Assertions {
 		a := &st.Assertions[k]
@@ -613,7 +613,7 @@ func (r *Runner) scrubStep(st *StepResult) {
 		}
 		a.Expected, a.Actual, a.Message, a.Target = s.walk(a.Expected), s.walk(a.Actual), s.clean(a.Message), s.clean(a.Target)
 		if a.Response != "" {
-			a.Response = cut(s.clean(a.Response), r.excerpt)
+			a.Response = cut(s.clean(a.Response), defaultExcerpt)
 		}
 	}
 }
@@ -634,12 +634,12 @@ func (r *Runner) scrubAppLogs(al *AppLogResult) {
 	}
 	s := r.scrub
 	al.Message, al.Note = s.clean(al.Message), s.clean(al.Note)
-	al.FirstUnparsed = cut(s.clean(al.FirstUnparsed), r.excerpt)
-	al.UnmappedLevel, al.FirstUnmapped = cut(s.clean(al.UnmappedLevel), r.excerpt), cut(s.clean(al.FirstUnmapped), r.excerpt)
+	al.FirstUnparsed = cut(s.clean(al.FirstUnparsed), defaultExcerpt)
+	al.UnmappedLevel, al.FirstUnmapped = cut(s.clean(al.UnmappedLevel), defaultExcerpt), cut(s.clean(al.FirstUnmapped), defaultExcerpt)
 	for i := range al.Unexpected {
 		l := &al.Unexpected[i]
-		l.Level, l.Time = cut(s.clean(l.Level), r.excerpt), cut(s.clean(l.Time), r.excerpt)
-		l.Message, l.Line = cut(s.clean(l.Message), r.excerpt), cut(s.clean(l.Line), r.excerpt)
+		l.Level, l.Time = cut(s.clean(l.Level), defaultExcerpt), cut(s.clean(l.Time), defaultExcerpt)
+		l.Message, l.Line = cut(s.clean(l.Message), defaultExcerpt), cut(s.clean(l.Line), defaultExcerpt)
 	}
 	for i := range al.Expected {
 		e := &al.Expected[i]

@@ -7,3 +7,4 @@ wheres = "wheres"
 [default.extend-words]
 gir = "gir"
 unparseable = "unparseable"
+specificatons = "specificatons"

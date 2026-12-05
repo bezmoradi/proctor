@@ -34,7 +34,7 @@ type authOptions struct {
 	driverFolders                 map[string]string
 	baseDrivers                   *baseDrivers
 	withheld                      map[string]string
-	callTimeout, readyTimeout     time.Duration
+	readyTimeout                  time.Duration
 	startTimeout                  time.Duration
 	progress                      func(runner.Progress)
 	envFile                       string
@@ -85,7 +85,7 @@ type authReport struct {
 	ProtectedChanges *protdiff.Result        `json:"protected_changes"`
 	Violations       []string                `json:"violations"`
 	Errors           []string                `json:"errors"`
-	RequiresFeatures []string                `json:"requires_features,omitempty"`
+	RequiresProctor  string                  `json:"requires_proctor,omitempty"`
 	Drivers          []runner.DriverInfo     `json:"drivers"`
 	Target           string                  `json:"target,omitempty"`
 	Readiness        string                  `json:"readiness,omitempty"`
@@ -410,7 +410,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		code, out = authRun(ctx, o, ar, rep, b)
 	}
 	if rep != nil && rep.Config != nil && rep.Config.Requires != nil {
-		ar.RequiresFeatures = rep.RequiresFeatures
+		ar.RequiresProctor = rep.RequiresProctor
 	}
 	ar.Aborted = ctx.Err() != nil && (out == nil || out.Aborted)
 	if ar.Aborted && code == exitOK {
@@ -617,7 +617,7 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 	}
 	homes := runner.NewDriverHomes(false)
 	defer homes.Close()
-	opt := runner.Options{CallTimeout: o.callTimeout, ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, LookupEnv: o.lookup, Authoritative: true, Homes: homes, Progress: o.progress, RepoDir: o.repoDir, DriverFolders: o.driverFolders, DriverCommit: commit, Withheld: o.withheld,
+	opt := runner.Options{ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, LookupEnv: o.lookup, Authoritative: true, Homes: homes, Progress: o.progress, RepoDir: o.repoDir, DriverFolders: o.driverFolders, DriverCommit: commit, Withheld: o.withheld,
 		Checkout: o.repoDir, ProtectedRoot: rep.ProtectedRoot, Instance: o.instance, Scrub: o.scrub}
 	refused := func(se *runner.SetupError) int {
 		if se.ExitCode == exitIntegrity {
@@ -985,7 +985,7 @@ func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out 
 		fmt.Fprintf(w, "%s %s\n", errorLabel(ar.ExitCode), safe(e))
 	}
 	if rep != nil {
-		writeRequiresFeatures(w, rep)
+		writeRequiresBlock(w, rep)
 	}
 	if out == nil {
 		if ar.Aborted {
@@ -1104,7 +1104,7 @@ func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config str
 	}
 	if rep != nil {
 		var b strings.Builder
-		writeRequiresFeatures(&b, rep)
+		writeRequiresBlock(&b, rep)
 		if text := strings.TrimSpace(b.String()); text != "" {
 			fence := strings.Repeat("`", max(3, longestRun(text, '`')+1))
 			fmt.Fprintf(w, "\n%s\n%s\n%s\n\n", fence, text, fence)

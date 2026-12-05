@@ -44,7 +44,7 @@ type runOptions struct {
 	rerunFailed, timings, envFile         string
 	screenshots                           string
 	instances                             int
-	callTimeout, readyTimeout             time.Duration
+	readyTimeout                          time.Duration
 	upTimeout, downTimeout                time.Duration
 	set                                   func(name string) bool
 	tree                                  treeState
@@ -81,7 +81,6 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 	addCommon(cmd, &o.common)
 	f := cmd.Flags()
 	f.StringVarP(&o.binding, "binding", "b", "", "with --authoritative: the binding of the environment the trusted workflow started, written outside the checkout; a local run reads the binding its environment's up script writes")
-	f.DurationVar(&o.callTimeout, "call-timeout", 10*time.Second, "time limit for each driver call of a step without its own timeout; at most time_limits.max_call, and when not given, 10s or max_call if that is shorter")
 	f.DurationVar(&o.readyTimeout, "ready-timeout", 30*time.Second, "how long to wait for every driver to report its target ready")
 	addDriverFlags(cmd, &o.inImages, &o.startTimeout)
 	f.BoolVar(&o.authoritative, "authoritative", false, "check a commit for the trusted CI job")
@@ -96,11 +95,11 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 	f.StringVar(&o.approved, "approved-head", "", "with --authoritative: the pull request head (with --pr-head) or the tested commit (with --base) that a code owner approved, which the trusted job checked; only then does a run start cli commands while the tested commit makes protected changes or changes a file a command names (INT-23), and --base-environment take the environment from the tested commit")
 	f.StringSliceVar(&o.only, "only", nil, "local mode only: run just these scenarios, tables, table cases or specification ids (comma-separated or repeated); the run is reported as partial")
 	f.StringVar(&o.rerunFailed, "rerun-failed", "", "local mode only: run just the scenarios and table cases that didn't pass in this saved JSON report; the run is reported as partial")
-	f.IntVar(&o.instances, "instances", 1, "local mode only: start this many instances of the environment with proctor.yaml's environment scripts, run the selected specifications split among them at once, and report them as one run; more than 1 needs environment.parallel_safe")
+	f.IntVar(&o.instances, "instances", 1, "local mode only: start this many instances of the environment with proctor.yaml's environment scripts, run the selected specifications split among them at once, and report them as one run; at most environment.instances.max")
 	f.IntVar(&o.reuse, "reuse-instance", 0, "local mode, with environment: run against instance N, which proctor env up left up, without running prepare, up or down")
 	f.BoolVar(&o.baseEnvironment, "base-environment", false, "with --authoritative, instead of --binding: start one instance of the environment with the base commit's environment scripts, or the tested commit's when --approved-head names the head this run tests, copied from its Git objects to a folder outside the checkout, run the scenarios against the binding its up script writes, and run its down script")
 	f.StringArrayVar(&o.envVars, "environment-var", nil, "with --base-environment: NAME=VALUE, or NAME to pass on Proctor's own value, given to the environment scripts --base-environment starts, which get no other variable of Proctor's environment but PATH, HOME, TMPDIR, USER, LOGNAME, LANG and LC_ALL; repeat it for each variable")
-	f.StringVar(&o.timings, "timings", "", "with environment: a saved JSON report whose scenario durations balance the instances' shares, or none to weigh each scenario by its steps; without it, the durations of the earlier runs of this checkout do")
+	f.StringVar(&o.timings, "timings", "", "with environment: none weighs each scenario by its steps; without it, the durations of the earlier runs of this checkout balance the instances' shares")
 	f.DurationVar(&o.upTimeout, "up-timeout", 45*time.Minute, "with environment: time limit for each run of the prepare and up scripts")
 	f.DurationVar(&o.downTimeout, "down-timeout", 10*time.Minute, "with environment: time limit for each run of the down script")
 	f.StringVar(&o.envFile, "env-file", "", "with --authoritative and --binding: a file outside the checkout of NAME=value lines, one per line, where every variable the binding names (token_env, header_env, a secret's env, a driver's *_env) is looked up before Proctor's own environment, as for the file an environment's up script writes (MODE-01)")
@@ -128,14 +127,11 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 			return refuse("proctor run: ", "--report "+err.Error())
 		}
 	}
-	if o.callTimeout <= 0 || o.readyTimeout <= 0 || o.startTimeout <= 0 {
-		return refuse("proctor run: ", "--call-timeout, --ready-timeout and --start-timeout must be positive")
+	if o.readyTimeout <= 0 || o.startTimeout <= 0 {
+		return refuse("proctor run: ", "--ready-timeout and --start-timeout must be positive")
 	}
 	if o.authoritative && o.inImages {
 		return refuse("proctor run: ", "--drivers-in-images is for local runs: an authoritative run always starts each repository driver in the image the base commit pins")
-	}
-	if !o.set("call-timeout") {
-		o.callTimeout = 0
 	}
 	if o.brief && c.json {
 		return refuse("proctor run: ", "--brief and --json are two output forms; give one")
@@ -200,7 +196,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 			return refuse("proctor run: ", err.Error())
 		}
 		return runAuthoritative(ctx, authOptions{c: c, binding: bindingPath, commit: o.commit, base: o.base, prHead: o.prHead, report: o.report,
-			received: o.received, callTimeout: o.callTimeout, readyTimeout: o.readyTimeout, progress: progress,
+			received: o.received, readyTimeout: o.readyTimeout, progress: progress,
 			startTimeout: o.startTimeout, envFile: o.envFile, rehearse: o.rehearse,
 			approved: o.approved, approvedGiven: o.set("approved-head"), brief: o.brief, event: o.githubEvent, baseEnvironment: o.baseEnvironment, envVars: given, upTimeout: o.upTimeout, downTimeout: o.downTimeout}, stdout, stderr)
 	}
@@ -248,7 +244,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	if msg := instancesRefusal(rep, o); msg != "" {
 		return refuse("proctor run: ", msg)
 	}
-	opt := runner.Options{CallTimeout: o.callTimeout, ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true), LookupEnv: os.LookupEnv, RepoDir: repo.Dir(),
+	opt := runner.Options{ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true), LookupEnv: os.LookupEnv, RepoDir: repo.Dir(),
 		Checkout: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, Screenshots: o.screenshots}
 	return runInstances(ctx, o, rep, repo.Dir(), opt, o.noProgress, stderr, emit)
 }

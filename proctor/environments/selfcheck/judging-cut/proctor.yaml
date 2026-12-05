@@ -1,7 +1,5 @@
 project: judging-cut
 manifest: manifest.yaml
-requires:
-  features: [cli, environment, matchers.excludes]
 drivers:
   cli:
     official: cli

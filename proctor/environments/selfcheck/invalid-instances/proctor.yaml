@@ -36,7 +36,6 @@ invariants:
     with: { labels: { com.docker.compose.project: "${instance.name}" } }
     expect: { equal: { "$.count": 0 } }
 environment:
-  name: Bad--Name
   up: env/missing-up.sh
   down: env/missing-down.sh
-  parallel_safe: true
+  instances: { max: 2 }

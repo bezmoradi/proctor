@@ -87,7 +87,7 @@ func initRun(o initOptions, stdout, stderr io.Writer) int {
 	if !o.projectSet {
 		o.project = projectSegment(filepath.Base(real))
 	}
-	files := withRequires(initFiles(o))
+	files, requiresNote := withRequires(initFiles(o))
 	fresh, err := initPlan(files)
 	if err != nil {
 		return refuse(exitInvalid, err.Error())
@@ -103,6 +103,9 @@ func initRun(o initOptions, stdout, stderr io.Writer) int {
 	fmt.Fprintln(stdout, "Wrote:")
 	for _, f := range files {
 		fmt.Fprintln(stdout, "  "+f.path)
+	}
+	if len(requiresNote) > 0 {
+		fmt.Fprintln(stdout, "\n"+strings.Join(requiresNote, "\n"))
 	}
 	fmt.Fprintln(stdout, "\nNext:")
 	steps := []string{
@@ -272,18 +275,25 @@ func (s initSource) ReadFile(p string) ([]byte, bool, error) {
 	return []byte(data), ok, nil
 }
 
-func withRequires(files []initFile) []initFile {
+func withRequires(files []initFile) ([]initFile, []string) {
 	src := initSource{}
 	for _, f := range files {
 		src[f.path] = f.data
 	}
 	config := initFolder + "/proctor.yaml"
-	features, _ := integrity.Load(src, config).MissingRequires()
-	block := "requires:\n"
-	if v := integrity.RunningSeries().Writes(); v != "" {
-		block += "  proctor: " + strconv.Quote(v) + "\n"
+	r := integrity.Load(src, config)
+	v, _ := r.MissingRequires()
+	block := ""
+	if v != "" {
+		block = "requires:\n  proctor: " + strconv.Quote(v) + "\n"
 	}
-	block += "  features: [" + strings.Join(features, ", ") + "]\n"
+	var note []string
+	switch b := integrity.RunningSeries(); {
+	case !b.Known:
+		note = []string{fmt.Sprintf("%s has no requires: this proctor (%s) was built from a clone without Proctor's release tags, so it doesn't know its release series. Add requires.proctor with the series of the release you run, as proctor version prints it, such as \"X.Y\".", config, safe(Version))}
+	case b.Development:
+		note = append([]string{fmt.Sprintf("%s requires proctor %s.", config, strconv.Quote(v))}, requiresReasons(r, v)...)
+	}
 	out := make([]initFile, len(files))
 	for i, f := range files {
 		if f.path == config {
@@ -291,7 +301,7 @@ func withRequires(files []initFile) []initFile {
 		}
 		out[i] = f
 	}
-	return out
+	return out, note
 }
 
 func initPlan(files []initFile) (fresh bool, err error) {

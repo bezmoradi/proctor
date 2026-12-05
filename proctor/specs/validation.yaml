@@ -191,7 +191,7 @@ scenarios:
             $.stdout_json.report.findings[12].message: "scenario E-005 steps[6] (empty-any): any of $.stdout_json.items needs an element of $.stdout_json.items, which equal of $.stdout_json.items says is empty, so the step can never pass; drop any of $.stdout_json.items if the list must be empty, or the equal if it mustn't"
             $.stdout_json.report.findings[13].message: "scenario E-006 steps[1] (window): eventually.within is required"
             $.stdout_json.report.findings[14].message: "scenario E-006 steps[2] (half): eventually.every is 900ms, more than half of eventually.within (1s)"
-            $.stdout_json.report.findings[15].message: "scenario E-006 steps[3] (fast): consistently.every is 10ms, shorter than time_limits.min_interval (100ms)"
+            $.stdout_json.report.findings[15].message: "scenario E-006 steps[3] (fast): consistently.every is 10ms, shorter than 100ms, the shortest every"
             $.stdout_json.report.findings[16].message: "scenario E-006 steps[4] (saves): save can't be used with never"
             $.stdout_json.report.findings[17].message: "scenario E-006 steps[5] (long): timeout is 5m0s, longer than time_limits.max_call (1m0s, the default when proctor.yaml doesn't set it)"
             $.stdout_json.report.findings[18].message: "scenario E-006 steps[6] (unitless): timeout: \"5\" is not a duration with a unit"
@@ -372,7 +372,7 @@ scenarios:
             $.stdout_json.report.findings: 1
 
   - id: VAL-011
-    name: strict YAML refuses an unknown key, an anchor, a merge key, a second document, a repeated key and a version key, which no file has
+    name: strict YAML refuses an unknown key, a value of the wrong kind, an anchor and its alias, a merge key, a second document, a repeated key and a version key, which no file has, lists every one in a file in one run, and still checks the rest of a file whose only problem is an unknown key
     steps:
       - id: validate
         do: cli.run
@@ -387,19 +387,62 @@ scenarios:
             $.stdout_json.report.findings[3].rule: "INT-15"
             $.stdout_json.report.findings[4].rule: "INT-15"
             $.stdout_json.report.findings[5].rule: "INT-15"
-            $.stdout_json.report.findings[5].path: "proctor/environments/selfcheck/validation-yaml/specs/old.yaml"
+            $.stdout_json.report.findings[6].rule: "INT-15"
+            $.stdout_json.report.findings[7].rule: "INT-15"
+            $.stdout_json.report.findings[8].rule: "INT-15"
+            $.stdout_json.report.findings[9].rule: "INT-15"
+            $.stdout_json.report.findings[0].path: "proctor/environments/selfcheck/validation-yaml/specs/unknown.yaml"
+            $.stdout_json.report.findings[3].path: "proctor/environments/selfcheck/validation-yaml/specs/unknown.yaml"
+            $.stdout_json.report.findings[9].path: "proctor/environments/selfcheck/validation-yaml/specs/old.yaml"
+            $.stdout_json.report.findings[10].rule: "INT-12"
+            $.stdout_json.report.findings[10].path: "proctor/environments/selfcheck/validation-yaml/specs/old.yaml"
           contains:
-            $.stdout_json.report.findings[0].message: "line 10: unknown key \"absnet\" in expect"
-            $.stdout_json.report.findings[1].message: "line 8: anchor &same is not allowed"
-            $.stdout_json.report.findings[2].message: "line 9: merge key << is not allowed"
-            $.stdout_json.report.findings[3].message: "line 9: more than one YAML document"
-            $.stdout_json.report.findings[4].message: "line 10: duplicate key \"equal\" (first at line 9)"
-            $.stdout_json.report.findings[5].message: "line 1: unknown key \"version\" in the top level (allowed: scenarios, tables)"
+            $.stdout_json.report.findings[0].message: "line 3: expected text, got a list"
+            $.stdout_json.report.findings[1].message: "line 4: unknown key \"colour\" in scenarios"
+            $.stdout_json.report.findings[2].message: "line 8: unknown key \"retries\" in setup or steps or cleanup"
+            $.stdout_json.report.findings[3].message: "line 12: unknown key \"absnet\" in expect"
+            $.stdout_json.report.findings[4].message: "line 8: anchor &same is not allowed"
+            $.stdout_json.report.findings[5].message: "line 12: alias is not allowed"
+            $.stdout_json.report.findings[6].message: "line 9: merge key << is not allowed"
+            $.stdout_json.report.findings[7].message: "line 9: more than one YAML document"
+            $.stdout_json.report.findings[8].message: "line 10: duplicate key \"equal\" (first at line 9)"
+            $.stdout_json.report.findings[9].message: "line 1: unknown key \"version\" in the top level (allowed: scenarios, tables)"
+            $.stdout_json.report.findings[10].message: "scenario Y-006 steps[1] (other): do names driver \"nosuch\""
           length:
-            $.stdout_json.report.findings: 6
+            $.stdout_json.report.findings: 11
+
+  - id: VAL-033
+    name: a misspelled key that hides everything in the manifest or a specification is only an INT-15 finding, not a missing specification (INT-04) or an unlisted one (INT-05)
+    steps:
+      - id: manifest
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-typo-manifest/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0].rule: "INT-15"
+            $.stdout_json.report.findings[0].path: "proctor/environments/selfcheck/validation-typo-manifest/manifest.yaml"
+          contains:
+            $.stdout_json.report.findings[0].message: "line 1: unknown key \"specificatons\" in the top level (allowed: specifications)"
+          length:
+            $.stdout_json.report.findings: 1
+      - id: specification
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-typo-spec/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0].rule: "INT-15"
+            $.stdout_json.report.findings[0].path: "proctor/environments/selfcheck/validation-typo-spec/specs/say.yaml"
+          contains:
+            $.stdout_json.report.findings[0].message: "line 1: unknown key \"scenarois\" in the top level (allowed: scenarios, tables)"
+          length:
+            $.stdout_json.report.findings: 1
 
   - id: VAL-012
-    name: requires refuses another release series, a requires.proctor that isn't a series, a feature listed twice and an empty requires, and stops loading there
+    name: requires refuses another release series and a requires.proctor that is neither a series nor a release, and stops loading there, and refuses a requires without proctor, which reads on, here to the missing manifest
     steps:
       - id: newer
         do: cli.run
@@ -418,15 +461,15 @@ scenarios:
           contains:
             $.stdout_text: "INT-22  proctor/environments/selfcheck/validation-requires/form.yaml: requires.proctor \">=0.5.0\" must name a release series, its major and minor version"
           matches:
-            $.stdout_text: "(?s).*\nINVALID   INT-22  proctor/environments/selfcheck/validation-requires/form\\.yaml: requires\\.proctor [^\n]*\nINVALID   INT-22  proctor/environments/selfcheck/validation-requires/form\\.yaml: requires\\.features lists \"cli\" twice; list it once\n\nRESULT: INVALID .*"
+            $.stdout_text: "(?s).*Specifications:  0   Scenarios: 0 .*\nINVALID   INT-22  proctor/environments/selfcheck/validation-requires/form\\.yaml: requires\\.proctor [^\n]*, or the lowest release of one that may run the specifications, its major, minor and patch version; [^\n]*\n\nRESULT: INVALID .*"
       - id: empty
         do: cli.run
         with: { command: validation-requires-empty }
         expect:
           equal:
-            $.exit_code: 3
+            $.exit_code: 4
           contains:
-            $.stdout_text: "INT-22  proctor/environments/selfcheck/validation-requires/empty.yaml: requires names neither proctor nor features"
+            $.stdout_text: "INT-22  proctor/environments/selfcheck/validation-requires/empty.yaml: requires names no proctor; give requires.proctor the release series the specifications are written for"
 
   - id: VAL-013
     name: a run substitutes each table row's cells, fails only the row whose cell differs, runs a table's setup and cleanup, and accepts setup, an EXE-07 waiver with a reason, a read on a driver sharing the policy and a timeout within time_limits
@@ -464,7 +507,7 @@ scenarios:
             $.stdout_json.tables: 2
 
   - id: VAL-014
-    name: validation refuses a table without columns, a bad or unused column, a short row, setup together with setup_from or one naming a later table, a row in do or teardown or outside a table, a column the table lacks and covers without a dimensions file
+    name: validation refuses a table without columns, a bad or unused column, a short row, a table without an id, a row in do or teardown or outside a table, a column the table lacks and covers without a dimensions file
     steps:
       - id: validate
         do: cli.run
@@ -477,28 +520,26 @@ scenarios:
             $.stdout_json.report.findings[1].rule: "TBL-01"
             $.stdout_json.report.findings[2].rule: "TBL-01"
             $.stdout_json.report.findings[3].rule: "TBL-03"
-            $.stdout_json.report.findings[4].rule: "TBL-04"
-            $.stdout_json.report.findings[5].rule: "TBL-04"
+            $.stdout_json.report.findings[4].rule: "TBL-05"
+            $.stdout_json.report.findings[5].rule: "TBL-05"
             $.stdout_json.report.findings[6].rule: "TBL-05"
-            $.stdout_json.report.findings[7].rule: "TBL-05"
-            $.stdout_json.report.findings[8].rule: "TBL-05"
-            $.stdout_json.report.findings[9].rule: "TBL-07"
-            $.stdout_json.report.findings[10].rule: "TBL-05"
+            $.stdout_json.report.findings[7].rule: "INT-02"
+            $.stdout_json.report.findings[8].rule: "TBL-07"
+            $.stdout_json.report.findings[9].rule: "TBL-05"
           contains:
             $.stdout_json.report.findings[0].message: "table B-T01: columns are required"
             $.stdout_json.report.findings[1].message: "table B-T02: invalid column name \"Word\""
             $.stdout_json.report.findings[2].message: "table B-T03: column \"unused\" isn't used by identity, variant, with or expect"
             $.stdout_json.report.findings[3].message: "table B-T04 rows[1]: has 2 cells, but the table has 3 columns"
-            $.stdout_json.report.findings[4].message: "table B-T05: has both setup and setup_from"
-            $.stdout_json.report.findings[5].message: "table B-T05: setup_from \"B-T09\" isn't a table defined earlier in this specification"
-            $.stdout_json.report.findings[9].message: "table B-T09: covers names set \"words\", but proctor/environments/selfcheck/validation-tables/proctor.yaml names no dimensions file"
+            $.stdout_json.report.findings[7].message: "tables[4]: id is required"
+            $.stdout_json.report.findings[8].message: "table B-T09: covers names set \"words\", but proctor/environments/selfcheck/validation-tables/proctor.yaml names no dimensions file"
           matches:
-            $.stdout_json.report.findings[6].message: ".*table B-T06: \\$\\{row\\.\\.\\.\\} can't be used in do.*"
-            $.stdout_json.report.findings[7].message: ".*table B-T07: \\$\\{row\\.other\\} isn't one of the columns.*"
-            $.stdout_json.report.findings[8].message: ".*table B-T08 teardown\\[0\\] \\(stamp\\): \\$\\{row\\.word\\} can't be used in teardown.*"
-            $.stdout_json.report.findings[10].message: ".*scenario B-001 steps\\[0\\] \\(say\\): with: \\$\\{row\\.word\\} can be used only in a table.*"
+            $.stdout_json.report.findings[4].message: ".*table B-T06: \\$\\{row\\.\\.\\.\\} can't be used in do.*"
+            $.stdout_json.report.findings[5].message: ".*table B-T07: \\$\\{row\\.other\\} isn't one of the columns.*"
+            $.stdout_json.report.findings[6].message: ".*table B-T08 teardown\\[0\\] \\(stamp\\): \\$\\{row\\.word\\} can't be used in teardown.*"
+            $.stdout_json.report.findings[9].message: ".*scenario B-001 steps\\[0\\] \\(say\\): with: \\$\\{row\\.word\\} can be used only in a table.*"
           length:
-            $.stdout_json.report.findings: 11
+            $.stdout_json.report.findings: 10
 
   - id: VAL-015
     name: validation accepts credential variants, handles, identity_check, expect_logs, secrets, redaction, time_limits, a timeout and a docker scope per instance, and refuses variants, handles, log expectations, a timeout and absence-only waits used wrongly, and a setup operation no step exercises
@@ -567,17 +608,15 @@ scenarios:
             $.stdout_json.report.findings[6].rule: "REP-06"
             $.stdout_json.report.findings[7].rule: "REP-06"
             $.stdout_json.report.findings[8].rule: "TIME-07"
-            $.stdout_json.report.findings[9].rule: "TIME-07"
-            $.stdout_json.report.findings[10].rule: "TIME-13"
+            $.stdout_json.report.findings[9].rule: "TIME-13"
+            $.stdout_json.report.findings[10].rule: "EXE-10"
             $.stdout_json.report.findings[11].rule: "EXE-10"
-            $.stdout_json.report.findings[12].rule: "EXE-10"
+            $.stdout_json.report.findings[12].rule: "AUTH-04"
             $.stdout_json.report.findings[13].rule: "AUTH-04"
             $.stdout_json.report.findings[14].rule: "AUTH-04"
-            $.stdout_json.report.findings[15].rule: "AUTH-04"
+            $.stdout_json.report.findings[15].rule: "ENV-01"
             $.stdout_json.report.findings[16].rule: "ENV-01"
             $.stdout_json.report.findings[17].rule: "ENV-01"
-            $.stdout_json.report.findings[18].rule: "ENV-01"
-            $.stdout_json.report.findings[19].rule: "ENV-01"
           contains:
             $.stdout_json.report.findings[0].message: "identity \"admin\" has type \"basic\", which isn't supported"
             $.stdout_json.report.findings[1].message: "identity \"anonymous\" has type none, so it has no credential to vary"
@@ -587,24 +626,22 @@ scenarios:
             $.stdout_json.report.findings[5].message: "redaction.json_paths[0]: JSONPath \"body.token\" must start with $"
             $.stdout_json.report.findings[6].message: "redaction.headers[0]: \"X Api Key\" is not a header name"
             $.stdout_json.report.findings[7].message: "redaction.headers[2]: \"x-token\" repeats redaction.headers[1]"
-            $.stdout_json.report.findings[8].message: "time_limits.max_samples can't be negative, got -1"
-            $.stdout_json.report.findings[9].message: "time_limits.min_interval (2m0s) is longer than time_limits.max_window (1m0s)"
-            $.stdout_json.report.findings[10].message: "time_limits.max_call: \"soon\" is not a duration with a unit"
-            $.stdout_json.report.findings[11].message: "app_logs.levels lists error twice"
-            $.stdout_json.report.findings[12].message: "app_logs.levels[2] is empty"
-            $.stdout_json.report.findings[13].message: "identity_check needs an http driver"
-            $.stdout_json.report.findings[15].message: "identity_check.user_id: JSONPath \"id\" must start with $"
-            $.stdout_json.report.findings[16].message: "environment.up: path \"../outside/up.sh\" leaves its directory"
-            $.stdout_json.report.findings[17].message: "environment.down is required"
-            $.stdout_json.report.findings[19].message: "environment.instances.max must be from 1 to 32, got 33"
+            $.stdout_json.report.findings[8].message: "time_limits.max_window (50ms) is shorter than 100ms, the shortest every"
+            $.stdout_json.report.findings[9].message: "time_limits.max_call: \"soon\" is not a duration with a unit"
+            $.stdout_json.report.findings[10].message: "app_logs.levels lists error twice"
+            $.stdout_json.report.findings[11].message: "app_logs.levels[2] is empty"
+            $.stdout_json.report.findings[12].message: "identity_check needs an http driver"
+            $.stdout_json.report.findings[14].message: "identity_check.user_id: JSONPath \"id\" must start with $"
+            $.stdout_json.report.findings[15].message: "environment.up: path \"../outside/up.sh\" leaves its directory"
+            $.stdout_json.report.findings[16].message: "environment.down is required"
+            $.stdout_json.report.findings[17].message: "environment.instances.max must be from 1 to 32, got 33"
           matches:
-            $.stdout_json.report.findings[14].message: ".*identity_check\\.path \"/me/\\$\\{run\\.id\\}\" can't use \\$\\{\\.\\.\\.\\}.*"
-            $.stdout_json.report.findings[18].message: ".*environment\\.binding \"/tmp/validation-settings-binding\\.yaml\" holds no \\$\\{instance\\.dir\\}, \\$\\{instance\\.index\\} or \\$\\{instance\\.name\\}, so every instance would write the same file.*"
+            $.stdout_json.report.findings[13].message: ".*identity_check\\.path \"/me/\\$\\{run\\.id\\}\" can't use \\$\\{\\.\\.\\.\\}.*"
           length:
-            $.stdout_json.report.findings: 20
+            $.stdout_json.report.findings: 18
 
   - id: VAL-017
-    name: run refuses --instances above instances.max, with --authoritative, and above 1 without parallel_safe
+    name: run refuses --instances above instances.max, with --authoritative, and above 1 without instances.max
     steps:
       - id: over-max
         do: cli.run
@@ -614,7 +651,7 @@ scenarios:
             $.exit_code: 3
             $.stdout_text: ""
           contains:
-            $.stderr_text: "--instances 3 is more than environment.instances.max (2) in proctor/environments/selfcheck/validation-run/proctor.yaml; give at most 2, or raise instances.max once the environment can run more (ENV-02)"
+            $.stderr_text: "--instances 3 is more than environment.instances.max (2) in proctor/environments/selfcheck/validation-run/proctor.yaml; give at most 2, or, once each instance's up script gives it its own state, such as its own working tree, database and host ports, raise instances.max (ENV-02)"
       - id: authoritative
         do: cli.run
         with: { command: validation-run-authoritative-instances }
@@ -624,7 +661,7 @@ scenarios:
             $.stdout_text: ""
           contains:
             $.stderr_text: "--instances is for local runs: an authoritative run checks one environment, which the trusted workflow or --base-environment starts (ENV-02)"
-      - id: unsafe
+      - id: no-max
         do: cli.run
         with: { command: validation-features-unsafe }
         expect:
@@ -632,7 +669,7 @@ scenarios:
             $.exit_code: 3
             $.stdout_text: ""
           contains:
-            $.stderr_text: "--instances 2: proctor/environments/selfcheck/validation-features/proctor.yaml doesn't declare environment.parallel_safe: true"
+            $.stderr_text: "--instances 2 is more than environment.instances.max (1) in proctor/environments/selfcheck/validation-features/proctor.yaml; give at most 1, "
 
   - id: VAL-018
     name: validate refuses a proctor.yaml at the repository root
@@ -797,7 +834,7 @@ scenarios:
             $.stdout_json.report.findings[0].path: "proctor/environments/selfcheck/validation-incomplete/specs/broken.yaml"
             $.stdout_json.report.findings[1].rule: "INT-02"
           contains:
-            $.stdout_json.report.findings[0].message: "mapping values are not allowed in this context; correct the YAML on that line, such as its indentation, a missing colon or an unclosed quote or bracket; until every listed specification is read whole, the checks that need the whole set are skipped"
+            $.stdout_json.report.findings[0].message: "line 9: mapping values are not allowed in this context; correct the YAML on that line, such as its indentation, a missing colon or an unclosed quote or bracket; reading the YAML stopped at that line, so nothing else in this file is checked until it is fixed; until every listed specification is read whole, the checks that need the whole set are skipped"
           length:
             $.stdout_json.report.findings: 2
 

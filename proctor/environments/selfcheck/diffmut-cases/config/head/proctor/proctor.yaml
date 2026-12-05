@@ -30,7 +30,7 @@ drivers:
 identities:
   anonymous: { type: none }
   alice: { type: bearer, variants: [expired], accepted_variants: [expired] }
-time_limits: { max_window: 5m, max_samples: 200, min_interval: 500ms, max_call: 30s }
+time_limits: { max_window: 5m, max_call: 30s }
 redaction:
   json_paths: [$.a.b, "$['c'].d"]
   headers: [authorization]
@@ -51,7 +51,7 @@ relations:
   - act: { driver: web, target: /api/items }
     shows:
       - { driver: shell, target: items }
-environment: { up: env/up.sh, down: env/down.sh, parallel_safe: true }
+environment: { up: env/up.sh, down: env/down.sh, instances: { max: 2 } }
 mutation:
   mutants: mutations.yaml
 invariants:

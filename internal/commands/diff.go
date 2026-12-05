@@ -18,7 +18,6 @@ type diffOptions struct {
 	baseDir, headDir   string
 	workingTree, brief bool
 	githubEvent        bool
-	failOnWeakening    bool
 	set                func(name string) bool
 }
 
@@ -46,7 +45,6 @@ func newDiffCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd.Flags().StringVar(&o.headDir, "head-dir", "", "the folder holding the head's files, given with --base-dir")
 	cmd.Flags().BoolVar(&o.workingTree, "working-tree", false, "compare the merge base of --base and HEAD with the working tree: uncommitted changes and untracked files that Git doesn't ignore")
 	cmd.Flags().BoolVar(&o.brief, "brief", false, "print one PROCTOR WEAKENING line per weakening and a count line, or nothing when no protected file changed; for hooks")
-	cmd.Flags().BoolVar(&o.failOnWeakening, "fail-on-weakening", false, "exit 1 when the comparison finds a weakening")
 	cmd.Flags().BoolVar(&o.githubEvent, "github-event", false, "compare the checked-out commit, or --head, with the base this GitHub Actions job's event gives, as run --github-event reads them; instead of --base and --pr-head")
 	return cmd
 }
@@ -110,19 +108,15 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 	if err != nil {
 		return diffError(stdout, stderr, c.json, err)
 	}
-	code := exitOK
-	if o.failOnWeakening && len(res.Weakenings) > 0 {
-		code = exitFailed
-	}
 	if c.json {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
-		_ = enc.Encode(map[string]any{"result": resultName(code), "exit_code": code, "protected_changes": res.Count(), "weakenings": len(res.Weakenings), "diff": res})
-		return code
+		_ = enc.Encode(map[string]any{"result": resultName(exitOK), "exit_code": exitOK, "protected_changes": res.Count(), "weakenings": len(res.Weakenings), "diff": res})
+		return exitOK
 	}
 	if o.brief {
 		writeBrief(stdout, res, c.config, o)
-		return code
+		return exitOK
 	}
 	fmt.Fprintf(stdout, "PROCTOR DIFF\n\nBase: %s\nHead: %s\n\n", safe(res.Base), safe(res.Head))
 	if res.Count() == 0 {
@@ -131,7 +125,7 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stdout)
 		}
 		fmt.Fprintln(stdout, "Protected changes against base: none")
-		return code
+		return exitOK
 	}
 	if len(res.Weakenings) > 0 {
 		fmt.Fprintln(stdout, "Weakenings (review these first):")
@@ -209,7 +203,7 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "  scenarios not compared (file doesn't parse on one side): %s\n", safe(u))
 	}
 	fmt.Fprintf(stdout, "\nProtected changes against base: %d (approval required)\n", res.Count())
-	return code
+	return exitOK
 }
 
 const briefDetailLimit = 160

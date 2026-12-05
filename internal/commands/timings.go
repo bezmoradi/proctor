@@ -59,19 +59,7 @@ func loadTimings(path, base string) (timings, error) {
 		return timings{note: stepWeights + ", as --timings none asks"}, nil
 	}
 	if path != "" {
-		prev, err := readReport(path)
-		if err != nil {
-			return timings{}, fmt.Errorf("--timings: %v", err)
-		}
-		list := ranTimings(prev.Scenarios)
-		timed := false
-		for _, t := range list {
-			timed = timed || t.DurationMS > 0
-		}
-		if len(list) > 0 && !timed {
-			return timings{}, fmt.Errorf("--timings: %s records no scenario durations (duration_ms); write it again with this version of Proctor", path)
-		}
-		return makeTimings(list, "--timings "+path), nil
+		return timings{}, fmt.Errorf("--timings %q: give none, to weigh each scenario by its steps; without --timings, the durations of the earlier runs of this checkout balance the instances", path)
 	}
 	cache := filepath.Join(base, timingsName)
 	doc, err := readTimingsFile(cache)

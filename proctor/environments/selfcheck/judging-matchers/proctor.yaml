@@ -1,7 +1,5 @@
 project: judging-matchers
 manifest: manifest.yaml
-requires:
-  features: [cli, environment, matchers.differs, matchers.excludes, matchers.matches]
 drivers:
   cli:
     official: cli

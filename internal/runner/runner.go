@@ -259,7 +259,6 @@ type TableResult struct {
 	ID          string            `json:"id"`
 	Name        string            `json:"name"`
 	Spec        string            `json:"specification"`
-	SetupFrom   string            `json:"setup_from,omitempty"`
 	Columns     []string          `json:"columns"`
 	Rows        []TableRow        `json:"rows"`
 	Result      Result            `json:"result"`
@@ -471,12 +470,7 @@ func (o Options) withDefaults(cfg *model.Config) (Options, error) {
 	if err != nil {
 		limit = model.DefaultMaxCall
 	}
-	if o.CallTimeout <= 0 {
-		o.CallTimeout = min(defaultCallTimeout, limit)
-	}
-	if o.CallTimeout > limit {
-		return o, &SetupError{ExitCode: ExitInvalid, Msgs: []string{fmt.Sprintf("--call-timeout %s is longer than time_limits.max_call (%s%s); raise max_call in proctor.yaml, where review sees it, or give the slow steps their own timeout (TIME-13)", o.CallTimeout, limit, defaultNote(tl))}}
-	}
+	o.CallTimeout = min(defaultCallTimeout, limit)
 	if o.ReadyTimeout <= 0 {
 		o.ReadyTimeout = defaultReadyTimeout
 	}
@@ -524,7 +518,6 @@ type Runner struct {
 	values   map[string]string
 	redactJS map[string]bool
 	headers  map[string]bool
-	excerpt  int
 	scrub    *scrubber
 	info     map[model.StepRef]model.StepInfo
 	guards   map[model.StepRef][]model.StepRef
@@ -546,13 +539,6 @@ type Runner struct {
 	ownDir     string
 	fix        *fixtureState
 	fixCreds   map[string]model.CredentialSource
-}
-
-func defaultNote(tl *model.TimeLimits) string {
-	if tl == nil || tl.MaxCall == "" {
-		return ", the default when proctor.yaml doesn't set it"
-	}
-	return ""
 }
 
 func credKey(identity, variant string) string { return identity + "\x00" + variant }
@@ -588,14 +574,11 @@ func New(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Options) (*R
 func newRunner(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Options) (*Runner, error) {
 	var err error
 	r := &Runner{cfg: cfg, specs: specs, b: b, opt: opt, creds: map[string]protocol.Credential{}, secrets: map[string]string{},
-		values: map[string]string{}, redactJS: jsonPathSet(cfg.Redaction), excerpt: defaultExcerpt, scrub: &scrubber{}, fixCreds: cfg.FixtureCredentials()}
+		values: map[string]string{}, redactJS: jsonPathSet(cfg.Redaction), scrub: &scrubber{}, fixCreds: cfg.FixtureCredentials()}
 	if opt.Scrub != nil {
 		r.scrub = opt.Scrub.s
 	}
 	r.headers = cfg.Redaction.HeaderNames()
-	if cfg.Report != nil && cfg.Report.ExcerptBytes > 0 {
-		r.excerpt = cfg.Report.ExcerptBytes
-	}
 	var probs problems
 	r.loadCredentials(&probs)
 	if err := probs.err(r.scrub); err != nil {
@@ -1891,7 +1874,7 @@ func (o *Outcome) addTableRow(p string, sc model.Scenario, res ScenarioResult) {
 		}
 	}
 	if t == nil {
-		o.Tables = append(o.Tables, TableResult{ID: sc.Case.Label(), Name: sc.Name, Spec: p, SetupFrom: sc.Case.SetupFrom,
+		o.Tables = append(o.Tables, TableResult{ID: sc.Case.Label(), Name: sc.Name, Spec: p,
 			Columns: sc.Case.Columns, Result: Pass, key: sc.Case.Key})
 		t = &o.Tables[len(o.Tables)-1]
 	}

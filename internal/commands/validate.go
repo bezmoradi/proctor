@@ -120,7 +120,7 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 			var lookup func(string) (string, bool)
 			in, lookup, bound = keptInstance(r, repoDir, o.instance)
 			if bound == nil {
-				b, bound = validateBinding(r, in.Text(r.Config.Environment.BindingTemplate()), lookup)
+				b, bound = validateBinding(r, in.Text(model.InstanceBinding), lookup)
 				opt.Checkout, opt.LookupEnv, opt.Instance = repoDir, lookup, in
 			}
 		}
@@ -133,9 +133,12 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 	if dc.setup != nil && dc.setup.ExitCode > code {
 		code = dc.setup.ExitCode
 	}
-	if features, missing := r.MissingRequires(); missing && code == exitOK {
+	if n, ok := r.Need(); ok {
+		r.LowestRelease = n.Lowest.String()
+	}
+	if v, missing := r.MissingRequires(); missing && code == exitOK {
 		dc.requiresNote = true
-		r.RequiresFeatures = features
+		r.RequiresProctor = v
 	}
 	return write(stdout, c.json, "VALIDATE", r, dc, code, resultName(code))
 }

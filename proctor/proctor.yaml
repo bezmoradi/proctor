@@ -97,16 +97,6 @@ drivers:
           args: [run, -c, proctor/environments/selfcheck/instances/proctor.yaml, --instances, "3", --no-progress, --json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
-        run-instances-timed:
-          program: proctor
-          args: [run, -c, proctor/environments/selfcheck/instances/proctor.yaml, --instances, "3", --timings, proctor/environments/selfcheck/instances/timings.json, --no-progress, --json]
-          kind: observe
-          env: [PROCTOR_NO_UPDATE_CHECK]
-        run-instances-untimed:
-          program: proctor
-          args: [run, -c, proctor/environments/selfcheck/instances/proctor.yaml, --instances, "3", --timings, proctor/environments/selfcheck/instances/untimed.json, --no-progress, --json]
-          kind: observe
-          env: [PROCTOR_NO_UPDATE_CHECK]
         run-instances-split:
           program: proctor
           args: [run, -c, proctor/environments/selfcheck/instances-split/proctor.yaml, --instances, "2", --timings, none, --no-progress, --json]
@@ -264,12 +254,6 @@ drivers:
           args: [validate, -c, proctor/environments/selfcheck/diffmut-mutants-invalid/proctor.yaml]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
-        diffmut-generate:
-          program: proctor
-          args: [mutants, generate, -c, proctor/environments/selfcheck/diffmut-generate/proctor.yaml, --json]
-          kind: observe
-          env: [PROCTOR_NO_UPDATE_CHECK]
-          extra_args: 2
         commands-auth:
           program: proctor
           args: [run, --authoritative, -c, proctor/environments/selfcheck/run/proctor.yaml, --report, /tmp/proctor-commands-auth.json]
@@ -317,11 +301,6 @@ drivers:
         commands-approve:
           program: proctor
           args: [approve]
-          kind: observe
-          extra_args: 7
-        commands-logs:
-          program: proctor
-          args: [logs, normalize]
           kind: observe
           extra_args: 7
         commands-proctor:

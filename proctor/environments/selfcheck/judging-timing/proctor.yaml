@@ -1,7 +1,5 @@
 project: judging-timing
 manifest: manifest.yaml
-requires:
-  features: [cleanup, cli, environment, matchers.matches, step.timeout]
 drivers:
   cli:
     official: cli

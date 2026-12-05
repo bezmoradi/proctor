@@ -1,7 +1,5 @@
-project: selfcheck-instances
+project: selfcheck
 manifest: manifest.yaml
-requires:
-  features: [cli, environment, environment.name, run.instances, instance.values, manifest.groups, manifest.place, relations]
 drivers:
   cli:
     official: cli
@@ -32,8 +30,6 @@ relations:
     shows:
       - { driver: cli_b, target: stamp }
 environment:
-  name: selfcheck
   up: env/up.sh
   down: env/down.sh
   instances: { max: 3 }
-  parallel_safe: true

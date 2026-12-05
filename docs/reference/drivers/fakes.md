@@ -660,9 +660,9 @@ services:
     environment: [MAIL_BILLING_PASSWORD]
     sysctls: { net.ipv4.ip_unprivileged_port_start: "0" }
     volumes:
-      - ./.proctor-sims/proctor-sim:/opt/proctor/proctor-sim:ro
+      - ${SIMS_DIR:?}/proctor-sim:/opt/proctor/proctor-sim:ro
       - ./proctor/environments/sims:/sims:ro
-      - ./.proctor-sims/ca:/ca
+      - ${PROCTOR_INSTANCE_DIR:?}/ca:/ca
     networks:
       default: { aliases: [smtp.mail.example.test, imap.mail.example.test] }
     ports: ["127.0.0.1:18197:18197"]
@@ -671,7 +671,7 @@ services:
     environment:
       MAIL_PASSWORD: ${MAIL_BILLING_PASSWORD}
       SSL_CERT_FILE: /etc/mail-ca/mail-ca.pem
-    volumes: ["./.proctor-sims/ca:/etc/mail-ca:ro"]
+    volumes: ["${PROCTOR_INSTANCE_DIR:?}/ca:/etc/mail-ca:ro"]
 ```
 
 - `--control` (default `127.0.0.1:18197`) serves the HTTP control API the driver reads. It hands out every message the application sent, so keep it on loopback, or in a container publish it on `127.0.0.1` only; the sim warns at start when it listens beyond loopback. The driver's `endpoint` is `http://` and that address.
@@ -909,7 +909,7 @@ An entry has `seq`, which is its line number for as long as the file is only app
 
 ## Programs the application starts
 
-`proctor-spy` shows how the application starts another program, such as a command-line tool it bundles or an agent it runs, without changing that program: the arguments it gets, the names of its environment variables, and whether a secret reached it. It is a small static program, in every release archive beside `proctor` and built by `scripts/build.sh`; the Linux archives' copy runs in a container from a Mac too, and `proctor sims download --platform linux/<arch> DIR` writes it ([Simulators in containers](#simulators-in-containers) says how, and how to cross-build it). It runs inside the environment, in front of the real program, and a fake of mode `spy` reads what it wrote ([The spy record](#the-spy-record) lists its fields):
+`proctor-spy` shows how the application starts another program, such as a command-line tool it bundles or an agent it runs, without changing that program: the arguments it gets, the names of its environment variables, and whether a secret reached it. It is a small static program, in every release archive beside `proctor` and built by `scripts/build.sh`; for a container, from a Mac too, `proctor sims download --platform linux/<arch>` prints the folder of its Linux copy ([Simulators in containers](#simulators-in-containers)). It runs inside the environment, in front of the real program, and a fake of mode `spy` reads what it wrote ([The spy record](#the-spy-record) lists its fields):
 
 ```sh
 PROCTOR_SPY_FILE=/spy/records.jsonl PROCTOR_SPY_SECRETS=/run/proctor-spy/secrets.env proctor-spy -- /usr/local/bin/vendor-cli sync --verbose
@@ -944,7 +944,7 @@ services:
       PROCTOR_SPY_SECRETS: /run/proctor-spy/secrets.env
       PROCTOR_SPY_REAL_DIR: /opt/proctor-spy/real
     volumes:
-      - ./.proctor-sims/proctor-spy:/usr/local/bin/vendor-cli:ro
+      - ${SIMS_DIR:?}/proctor-spy:/usr/local/bin/vendor-cli:ro
       - ${PROCTOR_INSTANCE_DIR:?}/real:/opt/proctor-spy/real:ro
       - ${PROCTOR_INSTANCE_DIR:?}/spy:/spy
       - ${PROCTOR_INSTANCE_DIR:?}/spy-secrets.env:/run/proctor-spy/secrets.env:ro
@@ -968,7 +968,7 @@ A [one-shot job](../../guides/environments.md#one-shot-jobs) the compose driver 
       PROCTOR_SPY_REAL_DIR: /usr/bin
       PROCTOR_SPY_SECRETS: /run/proctor-spy/secrets.env
     volumes:
-      - ./.proctor-sims/proctor-spy:/usr/local/bin/vendor-cli:ro
+      - ${SIMS_DIR:?}/proctor-spy:/usr/local/bin/vendor-cli:ro
       - ${PROCTOR_INSTANCE_DIR:?}/spy-secrets.env:/run/proctor-spy/secrets.env:ro
 ```
 
@@ -983,7 +983,7 @@ drivers:
   vendor: { official: fake, policy: { mode: spy } }
 ```
 
-The fake's binding is `folder`, the compose binding's `outputs_dir`, and each read names the run's file under it ([Reading a JSONL file](#reading-a-jsonl-file)):
+The compose binding's `values` give the `SIMS_DIR` and `PROCTOR_INSTANCE_DIR` the files interpolate ([Compose jobs](programs.md#compose-jobs)). The fake's binding is `folder`, the compose binding's `outputs_dir`, and each read names the run's file under it ([Reading a JSONL file](#reading-a-jsonl-file)):
 
 ```yaml
 - id: invoices
@@ -1041,13 +1041,22 @@ Modes `custom` and `spy` read an append-only JSONL file:
 
 ## Simulators in containers
 
-Each release's linux archives (`proctor-<version>-linux-amd64.tar.gz` and `proctor-<version>-linux-arm64.tar.gz`) hold `proctor-sim` as a static program, so a sim can run in a container on the application's own network, from a Mac too. A release's `proctor` writes the one of its own release for the platform Docker runs (Docker Desktop on Apple silicon runs `linux/arm64`), with `proctor-spy`, into an ignored folder such as `.proctor-sims/`:
+A sim or `proctor-spy` in a container needs the Linux program for the platform Docker runs (Docker Desktop on Apple silicon runs `linux/arm64`), not the macOS one on your `PATH`. Each release's linux archives (`proctor-<version>-linux-amd64.tar.gz` and `proctor-<version>-linux-arm64.tar.gz`) hold `proctor-sim` and `proctor-spy` as static programs, so a sim can run in a container on the application's own network, from a Mac too. The environment's `up` script asks `proctor` for the folder that holds them, and exports it for Compose before its first `docker compose` command:
 
 ```sh
-proctor sims download --platform "linux/$(docker version --format '{{.Server.Arch}}')" .proctor-sims
+SIMS_DIR=$(proctor sims download --platform "linux/$(docker version --format '{{.Server.Arch}}')")
+export SIMS_DIR
 ```
 
-It downloads that release's archive and writes a program only when its SHA-256 is the one the running `proctor` holds, which its release build recorded, so the sims match the `proctor` that reads them and need no other check; nothing is written unless every one matches (exit 2), and the archive itself isn't kept (feature `sims.download`). Or download and check the archive yourself as [Other ways to install](../../guides/install.md#other-ways-to-install) shows. Keep the programs outside the repository's tree or in an ignored folder, and mount `proctor-sim` read-only into a small image without a shell:
+`proctor sims download` prints only the folder's absolute path on standard output, and every program in it has the SHA-256 the running `proctor` holds, which its release build, or `scripts/build.sh`, recorded, so the sims match the `proctor` that reads them and need no other check. When it can't give such a folder, it exits 2 with the reason on standard error. The folder is:
+
+- beside `proctor`, for a release on Linux of that architecture, whose archive already holds them;
+- `proctor-sims-linux-<arch>/` beside `proctor`, for a build of [`scripts/build.sh`](../../development.md), which cross-builds both platforms' programs there and builds their SHA-256 into `proctor`, so it downloads nothing; copy that folder with `proctor`. A `proctor` built any other way holds no SHA-256 to check one with, and refuses;
+- otherwise `proctor/sims/<version>/linux-<arch>/` in your cache folder: `$HOME/Library/Caches` on macOS, whatever `XDG_CACHE_HOME` says; on Linux `$XDG_CACHE_HOME` when it is set, which must then be an absolute path, or else `$HOME/.cache`. The first call downloads that release's archive from `https://github.com/bezmoradi/proctor/releases/download/`, or `PROCTOR_RELEASE_DOWNLOADS`, writes the two programs and doesn't keep the archive. Every later call checks them again and downloads nothing, unless one is missing, changed or not mode 0755, which it replaces with a fresh download, saying so on standard error. Calls at once, such as two instances' `up`, wait for one download. Old versions' folders stay until you delete them, which is safe whenever no environment is up (feature `sims.cache`).
+
+Docker must be able to mount that folder: Docker Desktop shares your home folder by default. Where Docker can't read your cache folder, give a folder it can read, as below; on Linux, pointing `XDG_CACHE_HOME` at one also works, but on macOS `XDG_CACHE_HOME` changes nothing. `proctor sims download --platform linux/<arch> DIR` writes the two programs into `DIR`, making it (mode 0700) when missing, and prints `DIR`; nothing is written unless every one matches (feature `sims.download`). Or download and check the archive yourself as [Other ways to install](../../guides/install.md#other-ways-to-install) shows.
+
+Mount `proctor-sim` read-only into a small image without a shell:
 
 ```yaml
 # compose.yaml
@@ -1056,24 +1065,16 @@ services:
     image: gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
     command: [/opt/proctor/proctor-sim, http, --file, /routes/payments.yaml, --addr, "0.0.0.0:18194"]
     volumes:
-      - ./.proctor-sims/proctor-sim:/opt/proctor/proctor-sim:ro
+      - ${SIMS_DIR:?set SIMS_DIR to the folder proctor sims download prints}/proctor-sim:/opt/proctor/proctor-sim:ro
       - ./proctor/environments/sims:/routes:ro
     ports: ["127.0.0.1:18194:18194"]
 ```
 
 - The application calls `http://payments-sim:18194`, and the fake, whose driver runs on the host, `http://127.0.0.1:18194`. Inside a container the sim must listen on `0.0.0.0`; publish its port on `127.0.0.1` only.
-- A sim that writes its CA (`--ca-out`) needs a folder it can write: bind-mount one, such as `./.proctor-sims/ca:/ca`, and run the sim as your own user, `user: "${SIM_USER:?set SIM_USER to your user and group ids, such as 1000:1000}"`, with `SIM_USER="$(id -u):$(id -g)"` exported by the environment's scripts before each `docker compose` command. The file then lands on the host, where the fake's `ca_bundle` reads it, and the application mounts the same folder read-only. A cli `observe` command can't name a file in the repository's tree (CLI-04), so give one that needs the CA, such as `curl --cacert`, a folder outside the repository instead.
-- Proctor publishes no sim image: the archive is what each release checksums and attests, so a program from it needs no second thing to verify and pin.
-- The same archives hold `proctor-spy`, static too, which goes into the application's container the same way; `proctor sims download` writes it, and the recipe below builds it too ([Putting the spy in front of a program](#putting-the-spy-in-front-of-a-program)).
-- `docker version --format '{{.Server.Arch}}'` prints the architecture the containers run, `arm64` or `amd64`, whatever the host's own. A build that isn't a release, such as a checkout you changed, has no release to download and holds no checksums to check one with, so `proctor sims download` refuses it (exit 2). Cross-build the sim from the source it was built from with Go instead, from your repository's root with `src` set to Proctor's checkout; the sims are one module, and `CGO_ENABLED=0` makes the program static:
-
-  ```sh
-  arch=$(docker version --format '{{.Server.Arch}}')
-  (cd "$src/simulators" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" GOWORK=off go build -trimpath -o "$OLDPWD/.proctor-sims/proctor-sim" ./cmd/proctor-sim)
-  (cd "$src" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" GOWORK=off go build -trimpath -o "$OLDPWD/.proctor-sims/proctor-spy" ./cmd/proctor-spy)
-  ```
-
-  `proctor` doesn't carry the Linux sims itself: that would multiply its size, while the release archive is already the checked, attested way to get them, and `proctor sims download` reads it with the checksums the release build gave `proctor`.
+- A sim that writes its CA (`--ca-out`) needs a folder it can write: make one in the instance's folder in `up`, `mkdir -p "$PROCTOR_INSTANCE_DIR/ca"`, bind-mount it, `${PROCTOR_INSTANCE_DIR:?}/ca:/ca`, and run the sim as your own user, `user: "${SIM_USER:?set SIM_USER to your user and group ids, such as 1000:1000}"`, with `SIM_USER="$(id -u):$(id -g)"` exported by the environment's scripts before each `docker compose` command. The file then lands on the host, where the fake's `ca_bundle` reads it, and the application mounts the same folder read-only. The instance's folder is outside the repository's tree, so a cli `observe` command that needs the CA, such as `curl --cacert`, can name the file there (CLI-04 refuses a file in the tree).
+- Proctor publishes no sim image: the archive is what each release checksums and attests, so a program from it needs no second thing to verify and pin. A release's `proctor` doesn't carry the other platform's programs either: that would multiply its size, while the archive is already the checked, attested way to get them.
+- The same folder holds `proctor-spy`, which goes into the application's container the same way ([Putting the spy in front of a program](#putting-the-spy-in-front-of-a-program)).
+- `docker version --format '{{.Server.Arch}}'` prints the architecture the containers run, `arm64` or `amd64`, whatever the host's own.
 
 ### SSRF-guarded clients
 
@@ -1092,9 +1093,9 @@ services:
     user: "${SIM_USER:?set SIM_USER to your user and group ids, such as 1000:1000}"
     command: [/opt/proctor/proctor-sim, http, --file, /routes/vendor.yaml, --addr, "0.0.0.0:18194", --proxy, --ca-out, /ca/vendor-ca.pem]
     volumes:
-      - ./.proctor-sims/proctor-sim:/opt/proctor/proctor-sim:ro
+      - ${SIMS_DIR:?}/proctor-sim:/opt/proctor/proctor-sim:ro
       - ./proctor/environments/sims:/routes:ro
-      - ./.proctor-sims/ca:/ca
+      - ${PROCTOR_INSTANCE_DIR:?}/ca:/ca
     networks:
       vendors: { ipv4_address: 192.88.99.2 }
     ports: ["127.0.0.1:18194:18194"]
@@ -1105,7 +1106,7 @@ services:
       VENDOR_BASE_URL: http://vendor-sim:18194
       HTTPS_PROXY: http://vendor-sim:18194
       SSL_CERT_FILE: /etc/vendor-ca/vendor-ca.pem
-    volumes: ["./.proctor-sims/ca:/etc/vendor-ca:ro"]
+    volumes: ["${PROCTOR_INSTANCE_DIR:?}/ca:/etc/vendor-ca:ro"]
 ```
 
 - The application calls a configurable upstream at `http://vendor-sim:18194`, which resolves to `192.88.99.2` only, and a fixed `https://` host the route file's `intercept` lists through `HTTPS_PROXY` ([Fixed HTTPS hosts](#fixed-https-hosts)). With `SSL_CERT_FILE` holding only the sim's CA, a request that escapes to a real host fails its handshake.
@@ -1136,9 +1137,9 @@ services:
     command: [/opt/proctor/proctor-sim, http, --file, /routes/vendor.yaml, --addr, "0.0.0.0:443",
       --tls-name, "api.vendor.example.test,accounts.vendor.example.test,127.0.0.1", --ca-out, /ca/vendor-ca.pem]
     volumes:
-      - ./.proctor-sims/proctor-sim:/opt/proctor/proctor-sim:ro
+      - ${SIMS_DIR:?}/proctor-sim:/opt/proctor/proctor-sim:ro
       - ./proctor/environments/sims:/routes:ro
-      - ./.proctor-sims/ca:/ca
+      - ${PROCTOR_INSTANCE_DIR:?}/ca:/ca
     ports: ["127.0.0.1:18443:443"]
   app:
     # the application under test, with its own image and settings
@@ -1146,7 +1147,7 @@ services:
       SSL_CERT_FILE: /etc/vendor-ca/vendor-ca.pem
       REQUESTS_CA_BUNDLE: /etc/vendor-ca/vendor-ca.pem
       NODE_EXTRA_CA_CERTS: /etc/vendor-ca/vendor-ca.pem
-    volumes: ["./.proctor-sims/ca:/etc/vendor-ca:ro"]
+    volumes: ["${PROCTOR_INSTANCE_DIR:?}/ca:/etc/vendor-ca:ro"]
 ```
 
 ```sh

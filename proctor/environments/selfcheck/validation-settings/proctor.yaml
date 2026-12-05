@@ -18,9 +18,8 @@ identities:
 identity_check: { path: "/me/${run.id}", user_id: id }
 secrets: [token, token]
 redaction: { json_paths: [body.token], headers: ["X Api Key", X-Token, x-token] }
-time_limits: { min_interval: 2m, max_window: 1m, max_samples: -1, max_call: soon }
+time_limits: { max_window: 50ms, max_call: soon }
 app_logs: { levels: [ERROR, error, ""] }
 environment:
   up: ../outside/up.sh
-  binding: /tmp/validation-settings-binding.yaml
   instances: { max: 33 }

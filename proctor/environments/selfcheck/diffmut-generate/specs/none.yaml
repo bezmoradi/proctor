@@ -1,8 +1,0 @@
-scenarios:
-  - id: G-001
-    name: is only here so the configuration loads
-    steps:
-      - id: ok
-        do: cli.run
-        with: { command: ok }
-        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }

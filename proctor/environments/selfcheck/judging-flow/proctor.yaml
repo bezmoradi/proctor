@@ -1,7 +1,5 @@
 project: judging-flow
 manifest: manifest.yaml
-requires:
-  features: [cleanup, cleanup.unless_passed, cli, environment]
 drivers:
   cli:
     official: cli

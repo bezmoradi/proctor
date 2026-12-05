@@ -75,9 +75,9 @@ func timeoutsLonger(name, wasOfficial, nowOfficial string, was, now any) ([]Weak
 			if kind.margin > 0 && herr == nil {
 				wait = (hd + kind.margin).String()
 			}
-			weaken("%s %s was added; steps that run it without a timeout of their own now wait up to %s instead of the run's --call-timeout, and a step's own timeout may be that long", what, h, wait)
+			weaken("%s %s was added; steps that run it without a timeout of their own now wait up to %s instead of the default call timeout, and a step's own timeout may be that long", what, h, wait)
 		case h == "":
-			weaken("%s %s was removed; steps that run it without a timeout of their own now wait for the run's --call-timeout, up to time_limits.max_call", what, b)
+			weaken("%s %s was removed; steps that run it without a timeout of their own now wait for the default call timeout, 10s or time_limits.max_call if that is shorter", what, b)
 		case berr != nil || herr != nil:
 			weaken("%s %s became %s, but one side doesn't parse; read the file diff", what, b, h)
 		case hd > bd:

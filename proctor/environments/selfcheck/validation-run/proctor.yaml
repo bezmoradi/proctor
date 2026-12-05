@@ -17,8 +17,6 @@ drivers:
           kind: observe
           targets: [other]
 environment:
-  name: validation-run
   up: env/up.sh
   down: env/down.sh
   instances: { max: 2 }
-  parallel_safe: true

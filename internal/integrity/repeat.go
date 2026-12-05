@@ -41,8 +41,8 @@ func (r *Report) checkRepeat(p, where string, at stepAt, st *model.Step) {
 	switch {
 	case rp.Times < 2:
 		r.add(Invalid, repeatRule, p, "%s: repeat.times is %d; give 2 or more, since a step sent once needs no repeat", where, rp.Times)
-	case rp.Times > r.limits.maxSamples:
-		r.add(Invalid, repeatRule, p, "%s: repeat.times is %d, more than time_limits.max_samples (%d), the most calls one step may make; give fewer times, or raise max_samples in proctor.yaml, where review sees it", where, rp.Times, r.limits.maxSamples)
+	case rp.Times > maxSamples:
+		r.add(Invalid, repeatRule, p, "%s: repeat.times is %d, more than %d, the most calls one step may make; give fewer times", where, rp.Times, maxSamples)
 	}
 	switch rp.Check {
 	case "", model.RepeatCheckEach, model.RepeatCheckLast:
@@ -57,10 +57,10 @@ func (r *Report) checkRepeat(p, where string, at stepAt, st *model.Step) {
 	case err != nil:
 		r.add(Invalid, waitRule, p, "%s: repeat.every: %v", where, err)
 		return
-	case every < r.limits.minInterval:
-		r.add(Invalid, waitRule, p, "%s: repeat.every is %s, shorter than time_limits.min_interval (%s); leave every out to send the repetitions back to back", where, every, r.limits.minInterval)
+	case every < minInterval:
+		r.add(Invalid, waitRule, p, "%s: repeat.every is %s, shorter than %s, the shortest every; leave every out to send the repetitions back to back", where, every, minInterval)
 	}
-	if rp.Times < 2 || rp.Times > r.limits.maxSamples {
+	if rp.Times < 2 || rp.Times > maxSamples {
 		return
 	}
 	if span := time.Duration(rp.Times-1) * every; span > r.limits.maxWindow || span/time.Duration(rp.Times-1) != every {

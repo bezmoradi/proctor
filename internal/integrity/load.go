@@ -38,13 +38,16 @@ var identityTypes = map[string]bool{"none": true, "bearer": true}
 var reservedNames = map[string]bool{"run": true, "secret": true, "row": true, "fill": true, "instance": true, "time": true, "hmac": true, "repeat": true, "fixture": true, "uuid": true}
 
 type limits struct {
-	minInterval time.Duration
-	maxSamples  int
-	maxWindow   time.Duration
-	maxCall     time.Duration
+	maxWindow time.Duration
+	maxCall   time.Duration
 }
 
-var defaultLimits = limits{minInterval: 100 * time.Millisecond, maxSamples: 1000, maxWindow: 10 * time.Minute, maxCall: model.DefaultMaxCall}
+var defaultLimits = limits{maxWindow: 10 * time.Minute, maxCall: model.DefaultMaxCall}
+
+const (
+	minInterval = 100 * time.Millisecond
+	maxSamples  = 1000
+)
 
 func LoadConfig(src Source, configPath string) *Report {
 	r := &Report{ConfigPath: configPath, Hashes: map[string]string{}, listed: map[string]bool{}, limits: defaultLimits, SpecIDs: map[string]string{}}
@@ -63,7 +66,8 @@ func LoadConfig(src Source, configPath string) *Report {
 		return r
 	}
 	var cfg model.Config
-	if !r.decode(src, configPath, &cfg) {
+	read, whole := r.decode(src, configPath, &cfg, false)
+	if !read {
 		return r
 	}
 	r.Config = &cfg
@@ -74,6 +78,9 @@ func LoadConfig(src Source, configPath string) *Report {
 	r.validateConfig(&cfg)
 	if cs, ok := src.(*CommitSource); ok {
 		r.checkDriverTree(&cfg, cs)
+	}
+	if !whole {
+		r.Config = nil
 	}
 	return r
 }
@@ -94,11 +101,13 @@ func Load(src Source, configPath string) *Report {
 	}
 	manifestPath := root + "/" + cfg.Manifest
 	var man model.Manifest
-	if !r.decode(src, manifestPath, &man) {
+	read, whole := r.decode(src, manifestPath, &man, true)
+	if !read {
 		return r
 	}
 	r.Manifest = &man
-	if len(man.Specifications) == 0 {
+	r.manifestPartial = !whole
+	if len(man.Specifications) == 0 && whole {
 		r.add(Violation, "INT-04", manifestPath, "the manifest lists no specifications; list at least one under specifications, each with an id and a path")
 	}
 	r.validatePlacement(&man, manifestPath)
@@ -108,6 +117,9 @@ func Load(src Source, configPath string) *Report {
 	mark := len(r.Findings)
 	for i, e := range man.Specifications {
 		where := fmt.Sprintf("specifications[%d]", i)
+		if !whole && (e.ID == "" || e.Path == "") {
+			continue
+		}
 		if !idPattern.MatchString(e.ID) {
 			r.add(Invalid, "INT-02", manifestPath, "%s: invalid id %q; an id is a letter or digit, then up to 127 letters, digits, '.', '_' or '-'", where, e.ID)
 		} else if seenSpecID[e.ID] {
@@ -137,8 +149,10 @@ func Load(src Source, configPath string) *Report {
 		r.Hashes[full] = sha(data)
 		var spec model.Spec
 		if err := strictyaml.Decode(data, &spec); err != nil {
-			r.add(Invalid, "INT-15", full, "%v%s%s", err, yamlFix(err), r.setIncomplete(full))
-			continue
+			r.addYAML("INT-15", full, err, r.setIncomplete(full))
+			if !strictyaml.UnknownKeysOnly(err) {
+				continue
+			}
 		}
 		for _, pr := range spec.ExpandTables(strictyaml.Decode) {
 			note := ""
@@ -167,22 +181,28 @@ func Load(src Source, configPath string) *Report {
 	return r
 }
 
-func (r *Report) decode(src Source, p string, v any) bool {
+func (r *Report) decode(src Source, p string, v any, set bool) (read, whole bool) {
+	note := func() string {
+		if !set {
+			return ""
+		}
+		return r.setIncomplete(p)
+	}
 	data, ok, err := src.ReadFile(p)
 	switch {
 	case err != nil:
-		r.add(Violation, "INT-07", p, "cannot read: %v; check its permissions, so the user who runs Proctor can read it", err)
-		return false
+		r.add(Violation, "INT-07", p, "cannot read: %v; check its permissions, so the user who runs Proctor can read it%s", err, note())
+		return false, false
 	case !ok:
-		r.add(Violation, "INT-01", p, "not found; check the path that names it, or add the file")
-		return false
+		r.add(Violation, "INT-01", p, "not found; check the path that names it, or add the file%s", note())
+		return false, false
 	}
 	r.Hashes[p] = sha(data)
 	if err := strictyaml.Decode(data, v); err != nil {
-		r.add(Invalid, "INT-15", p, "%v%s", err, yamlFix(err))
-		return false
+		r.addYAML("INT-15", p, err, note())
+		return strictyaml.UnknownKeysOnly(err), false
 	}
-	return true
+	return true, true
 }
 
 func (r *Report) validateConfig(c *model.Config) {
@@ -485,12 +505,18 @@ func gitFileProblem(p string) string {
 	return ""
 }
 
-func yamlFix(err error) string {
-	msg := err.Error()
-	if strings.HasPrefix(msg, "yaml: ") && !strings.Contains(msg, "quote it") {
-		return "; correct the YAML on that line, such as its indentation, a missing colon or an unclosed quote or bracket"
+func (r *Report) addYAML(rule, p string, err error, note string) {
+	var list strictyaml.Errors
+	if !errors.As(err, &list) {
+		list = strictyaml.Errors{{Msg: err.Error()}}
 	}
-	return ""
+	for i, e := range list {
+		end := ""
+		if i == len(list)-1 {
+			end = note
+		}
+		r.add(Invalid, rule, p, "%v%s", e, end)
+	}
 }
 
 func (r *Report) DriverPathFindings() bool {
@@ -652,19 +678,6 @@ func (r *Report) validateTimeLimits(c *model.Config) {
 		return
 	}
 	p := r.ConfigPath
-	if tl.MinInterval != "" {
-		if d, err := parseDuration(tl.MinInterval); err != nil {
-			r.add(Invalid, "TIME-07", p, "time_limits.min_interval: %v", err)
-		} else {
-			r.limits.minInterval = d
-		}
-	}
-	switch {
-	case tl.MaxSamples < 0:
-		r.add(Invalid, "TIME-07", p, "time_limits.max_samples can't be negative, got %d; give a positive number, or leave it out for the default", tl.MaxSamples)
-	case tl.MaxSamples > 0:
-		r.limits.maxSamples = tl.MaxSamples
-	}
 	if tl.MaxWindow != "" {
 		if d, err := parseDuration(tl.MaxWindow); err != nil {
 			r.add(Invalid, "TIME-07", p, "time_limits.max_window: %v", err)
@@ -672,8 +685,8 @@ func (r *Report) validateTimeLimits(c *model.Config) {
 			r.limits.maxWindow = d
 		}
 	}
-	if r.limits.minInterval > r.limits.maxWindow {
-		r.add(Invalid, "TIME-07", p, "time_limits.min_interval (%s) is longer than time_limits.max_window (%s); lower min_interval or raise max_window", r.limits.minInterval, r.limits.maxWindow)
+	if minInterval > r.limits.maxWindow {
+		r.add(Invalid, "TIME-07", p, "time_limits.max_window (%s) is shorter than %s, the shortest every; raise max_window", r.limits.maxWindow, minInterval)
 	}
 	if tl.MaxCall != "" {
 		if d, err := parseDuration(tl.MaxCall); err != nil {

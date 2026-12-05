@@ -3,25 +3,19 @@ package integrity
 import (
 	"bytes"
 	"fmt"
-	"path/filepath"
 	"regexp"
-	"strings"
 
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"proctor/internal/model"
 )
 
 const (
-	envRule       = "ENV-01"
-	envScopeRule  = "ENV-03"
-	envManifest   = "ENV-04"
-	sampleInstDir = "/proctor-instance-dir"
+	envRule      = "ENV-01"
+	envScopeRule = "ENV-03"
+	envManifest  = "ENV-04"
 )
 
-var (
-	groupPattern        = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
-	instanceNamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`)
-)
+var groupPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
 func (r *Report) EnvironmentScripts() (prepare, up, down string) {
 	if r.Config == nil || r.Config.Environment == nil {
@@ -52,27 +46,11 @@ func (r *Report) validateEnvironment(c *model.Config) {
 			r.add(Invalid, envRule, p, "environment.%s: %v; give a path relative to %s/", f.key, checkRelPath(f.value), r.ProtectedRoot)
 		}
 	}
-	if e.Name != "" && (!instanceNamePattern.MatchString(e.Name) || strings.Contains(e.Name, "--")) {
-		r.add(Invalid, envRule, p, "environment.name %q must be 1 to 40 lower-case letters, digits and single dashes, starting and ending with a letter or digit, since instance names (<name>-<number>) become Compose projects, container names and folder names", e.Name)
-	}
-	tmpl := e.BindingTemplate()
-	sample := model.Instance{Index: 1, Name: "proctor-1", Dir: sampleInstDir}
-	got := sample.Text(tmpl)
-	onlyInstance, hasInstance := model.TemplateRefs(tmpl)
-	switch {
-	case !onlyInstance:
-		r.add(Invalid, envRule, p, "environment.binding %q may hold only ${instance.dir}, ${instance.index} and ${instance.name}", tmpl)
-	case !filepath.IsAbs(got):
-		r.add(Invalid, envRule, p, "environment.binding %q must be an absolute path, such as %s, so it lies outside the repository", tmpl, model.DefaultInstanceBinding)
-	case filepath.Clean(got) != got:
-		r.add(Invalid, envRule, p, "environment.binding %q is not in clean form; write it with no . or .. segments and no doubled or trailing /", tmpl)
-	case !hasInstance:
-		r.add(Invalid, envRule, p, "environment.binding %q holds no ${instance.dir}, ${instance.index} or ${instance.name}, so every instance would write the same file; add one of them, such as %s", tmpl, model.DefaultInstanceBinding)
-	}
+
 	if e.Instances != nil && (e.Instances.Max < 1 || e.Instances.Max > model.MaxInstances) {
 		r.add(Invalid, envRule, p, "environment.instances.max must be from 1 to %d, got %d", model.MaxInstances, e.Instances.Max)
 	}
-	if e.ParallelSafe {
+	if e.MaxInstances() > 1 {
 		r.checkInstanceScopes(c)
 	}
 }
@@ -93,7 +71,7 @@ func (r *Report) checkInstanceScopes(c *model.Config) {
 			entry, _ := raw.(map[string]any)
 			value, _ := entry["value"].(string)
 			if !model.HasInstanceRef(value) {
-				r.add(Invalid, envScopeRule, r.ConfigPath, "driver %s: scope[%d] value %q holds no ${instance.name} or ${instance.index}, but environment.parallel_safe lets instances share the Docker daemon; each instance would read the others' objects, or none of its own, and an absence check would pass without looking; put ${instance.name} or ${instance.index} in it", name, i, value)
+				r.add(Invalid, envScopeRule, r.ConfigPath, "driver %s: scope[%d] value %q holds no ${instance.name} or ${instance.index}, but environment.instances.max lets several instances share the Docker daemon; each instance would read the others' objects, or none of its own, and an absence check would pass without looking; put ${instance.name} or ${instance.index} in it", name, i, value)
 			}
 		}
 	}

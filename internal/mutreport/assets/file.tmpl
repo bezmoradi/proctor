@@ -23,8 +23,7 @@
 {{define "mutant"}}<article class="mutant v-{{.Verdict}}" id="{{.Anchor}}">
 <h3>{{template "verdict" .}} {{.ID}}: {{.Title}}</h3>
 <dl>
-{{if .Operator}}<dt>Operator</dt><dd>{{.Operator}}</dd>
-{{end}}<dt>Verdict</dt><dd>{{.Label}}{{if .Message}}: {{.Message}}{{end}}</dd>
+<dt>Verdict</dt><dd>{{.Label}}{{if .Message}}: {{.Message}}{{end}}</dd>
 <dt>Caught by</dt><dd>{{if .Failed}}{{range $i, $s := .Failed}}{{if $i}}, {{end}}<code>{{$s}}</code>{{end}}{{else}}no scenario failed{{end}}</dd>
 {{if .Failures}}<dt>First failing check</dt><dd><ul>{{range .Failures}}<li><code>{{.Scenario}}</code>{{if .Case}} case <code>{{.Case}}</code>{{end}}{{if .Step}} step <code>{{.Step}}</code>{{end}}{{if .Check}}: {{.Check}}{{end}}{{if .Message}}: {{.Message}}{{end}}</li>{{end}}</ul></dd>
 {{end}}{{if .KilledBy}}<dt>Meant to be caught by</dt><dd>{{range $i, $s := .KilledBy}}{{if $i}}, {{end}}<code>{{$s}}</code>{{end}}</dd>

@@ -1,7 +1,5 @@
-project: selfcheck-split-scenarios
+project: splitsc
 manifest: manifest.yaml
-requires:
-  features: [cli, environment, environment.name, environment.prepare, environment.shared_dir, run.instances, manifest.split, instance.dir, cli.dir_outside_repository, cli.fixed_env, cli.step_env, cli.args_line_breaks, tables.steps]
 drivers:
   cli:
     official: cli
@@ -29,9 +27,7 @@ drivers:
           kind: observe
           targets: [checks]
 environment:
-  name: splitsc
   prepare: env/prepare.sh
   up: env/up.sh
   down: env/down.sh
   instances: { max: 3 }
-  parallel_safe: true

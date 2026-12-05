@@ -161,7 +161,7 @@ scenarios:
           command: commands-run
           args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --ready-timeout, 0s]
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --call-timeout, --ready-timeout and --start-timeout must be positive\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --ready-timeout and --start-timeout must be positive\n" }
       - id: down-timeout
         do: cli.run
         with:
@@ -204,7 +204,7 @@ scenarios:
           contains: { $.stdout_text: "INVALID   --rerun-failed: every scenario in proctor/environments/selfcheck/commands-paths/passed.json passed, so there is nothing to run again\n\nNothing was sent to the application.\nRESULT: INVALID (exit 3, local, non-authoritative)\n" }
 
   - id: CMD-006
-    name: run on instances refuses more than environment.instances.max, fewer than 1, more than 1 without parallel_safe and a --timings report that isn't there, and runs one instance without --instances
+    name: run on instances refuses more than environment.instances.max, fewer than 1, more than 1 without instances.max and a --timings value other than none, and runs one instance without --instances
     steps:
       - id: max
         do: cli.run
@@ -213,7 +213,7 @@ scenarios:
           args: [-c, proctor/environments/selfcheck/instances/proctor.yaml, --instances, "4"]
         timeout: 60s
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --instances 4 is more than environment.instances.max (3) in proctor/environments/selfcheck/instances/proctor.yaml; give at most 3, or raise instances.max once the environment can run more (ENV-02)\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --instances 4 is more than environment.instances.max (3) in proctor/environments/selfcheck/instances/proctor.yaml; give at most 3, or, once each instance's up script gives it its own state, such as its own working tree, database and host ports, raise instances.max (ENV-02)\n" }
       - id: zero
         do: cli.run
         with:
@@ -221,14 +221,14 @@ scenarios:
           args: [-c, proctor/environments/selfcheck/commands-paths/proctor.yaml, --instances, "0"]
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --instances must be at least 1 (ENV-02)\n" }
-      - id: parallel-safe
+      - id: no-max
         do: cli.run
         with:
           command: commands-run
           args: [-c, proctor/environments/selfcheck/commands-paths/proctor.yaml, --instances, "2"]
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "proctor run: --instances 2: proctor/environments/selfcheck/commands-paths/proctor.yaml doesn't declare environment.parallel_safe: true, " }
+          contains: { $.stderr_text: "proctor run: --instances 2 is more than environment.instances.max (1) in proctor/environments/selfcheck/commands-paths/proctor.yaml; give at most 1, " }
       - id: timings
         do: cli.run
         with:
@@ -236,7 +236,7 @@ scenarios:
           args: [-c, proctor/environments/selfcheck/commands-paths/proctor.yaml, --timings, /tmp/proctor-commands-nowhere.json]
         expect:
           equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "INVALID   --timings: open /tmp/proctor-commands-nowhere.json: " }
+          contains: { $.stdout_text: "INVALID   --timings \"/tmp/proctor-commands-nowhere.json\": give none, to weigh each scenario by its steps; " }
       - id: one
         do: cli.run
         with:
@@ -362,45 +362,6 @@ scenarios:
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor approve: --received /tmp/proctor-commands-nowhere doesn't exist\n" }
 
-  - id: CMD-010
-    name: logs normalize prints only the approved fields, scrubbed and redacted, keeps the lines a --field names, and refuses a malformed or repeated --field, a configuration without app_logs.approved and a folder
-    steps:
-      - id: all
-        do: cli.run
-        with: { command: commands-logs, args: [-c, proctor/environments/selfcheck/commands-logs/proctor.yaml, proctor/environments/selfcheck/commands-logs/app.log] }
-        expect:
-          equal:
-            $.exit_code: 0
-            $.stderr_text: ""
-            $.stdout_text: "format: \"proctor-log/1\"\ninfo \"report created\" method=POST path=/reports/7 status=201 user=alice request_id=<req-1> took=<dur-1>\nwarn \"report read\" method=GET path=/reports/7 status=200 user=bob request_id=<req-2> took=<dur-2> token=[redacted]\ninfo \"report read\" method=GET path=/reports/8 status=200 user=alice request_id=<req-1> took=<dur-3>\nunparsed lines: 1\n"
-      - id: field
-        do: cli.run
-        with: { command: commands-logs, args: [-c, proctor/environments/selfcheck/commands-logs/proctor.yaml, --field, request_id=8f2c, --field, user=alice, proctor/environments/selfcheck/commands-logs/app.log] }
-        expect:
-          equal:
-            $.exit_code: 0
-            $.stdout_text: "format: \"proctor-log/1\"\ninfo \"report created\" method=POST path=/reports/7 status=201 user=alice request_id=<req-1> took=<dur-1>\ninfo \"report read\" method=GET path=/reports/8 status=200 user=alice request_id=<req-1> took=<dur-2>\nunparsed lines: 1\n"
-      - id: malformed
-        do: cli.run
-        with: { command: commands-logs, args: [-c, proctor/environments/selfcheck/commands-logs/proctor.yaml, --field, x, proctor/environments/selfcheck/commands-logs/app.log] }
-        expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor logs normalize: --field \"x\" isn't k=v\n" }
-      - id: repeated
-        do: cli.run
-        with: { command: commands-logs, args: [-c, proctor/environments/selfcheck/commands-logs/proctor.yaml, --field, user=a, --field, user=b, proctor/environments/selfcheck/commands-logs/app.log] }
-        expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor logs normalize: --field names user twice; a line has one value per field\n" }
-      - id: no-approved
-        do: cli.run
-        with: { command: commands-logs, args: [proctor/environments/selfcheck/commands-logs/app.log] }
-        expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor logs normalize: proctor/proctor.yaml has no app_logs.approved, so there are no fields to keep; add app_logs.approved.fields first\n" }
-      - id: folder
-        do: cli.run
-        with: { command: commands-logs, args: [-c, proctor/environments/selfcheck/commands-logs/proctor.yaml, proctor/environments/selfcheck/commands-logs] }
-        expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor logs normalize: proctor/environments/selfcheck/commands-logs is a directory; give the log file itself, a regular file\n" }
-
   - id: CMD-011
     name: validate, report and version print their JSON documents, validate --commit passes a clean commit and reads the commit
     steps:
@@ -474,10 +435,10 @@ scenarios:
           equal: { $.exit_code: 0, $.stderr_text: "", $.stdout_truncated: false, $.stdout_json.protocol: 2 }
           matches:
             $.stdout_json.version: "[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?"
-            $.stdout_text: "(?s)\\{\n  \"version\": \"[^\"]+\",\n  \"protocol\": 2,\n  \"features\": \\[\n.*\n    \"run\\.instances\",\n.*\n    \"validate\\.no_git\",\n.*\\]\n\\}\n"
+            $.stdout_text: "(?s)\\{\n  \"version\": \"[^\"]+\",\n  \"protocol\": 2,\n  \"features\": \\{\n.*\n    \"run\\.instances\": \"0\\.7\\.0\",\n.*\n    \"validate\\.no_git\": \"[0-9]+\\.[0-9]+\\.[0-9]+\",\n.*\\}\n\\}\n"
 
   - id: CMD-012
-    name: proctor alone, an unknown command, proctor mutants, report and logs alone and the removed report failed exit 3, and proctor -v prints the version
+    name: proctor alone, an unknown command, proctor mutants and report alone and the removed logs normalize, report failed and -v exit 3
     steps:
       - id: alone
         do: cli.run
@@ -495,7 +456,7 @@ scenarios:
         with: { command: commands-proctor, args: [mutants] }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "Available Commands:\n  generate " }
+          contains: { $.stderr_text: "Available Commands:\n  html " }
       - id: report
         do: cli.run
         with: { command: commands-proctor, args: [report] }
@@ -504,10 +465,9 @@ scenarios:
           contains: { $.stderr_text: "Available Commands:\n  show " }
       - id: logs
         do: cli.run
-        with: { command: commands-proctor, args: [logs] }
+        with: { command: commands-proctor, args: [logs, normalize] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "Available Commands:\n  normalize " }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown command \"logs\" for \"proctor\"\nRun 'proctor --help' for usage.\n" }
       - id: report-failed
         do: cli.run
         with: { command: commands-report, args: [failed] }
@@ -517,8 +477,7 @@ scenarios:
         do: cli.run
         with: { command: commands-proctor, args: [-v] }
         expect:
-          equal: { $.exit_code: 0, $.stderr_text: "" }
-          matches: { $.stdout_text: "[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown shorthand flag: 'v' in -v\nRun 'proctor --help' for usage.\n" }
 
   - id: CMD-013
     name: a rehearsal of an authoritative run skips only the OIDC identity and GitHub's CODEOWNERS check, says so, and still refuses a binding's malformed programs (REP-11), an --env-file inside the checkout (MODE-01) and a cli driver without a wrapper or a container (MODE-06); version --features lists rehearsals, program subjects, the authoritative --env-file, the UNOWNED count, the INT-11 404 cause, INT-23 and MODE-06
@@ -567,4 +526,4 @@ scenarios:
         expect:
           equal: { $.exit_code: 0, $.stdout_truncated: false }
           matches:
-            $.stdout_text: "(?ms).*^int11\\.not_found_cause$.*^int23\\.cli_needs_approval$.*^mode06\\.cli_wrapper_required$.*^od16\\.unowned_summary$.*^rep11\\.programs$.*^run\\.env_file_authoritative$.*^run\\.rehearse$.*"
+            $.stdout_text: "(?ms).*^int11\\.not_found_cause .*^int23\\.cli_needs_approval .*^mode06\\.cli_wrapper_required .*^od16\\.unowned_summary .*^rep11\\.programs .*^run\\.env_file_authoritative .*^run\\.rehearse .*"

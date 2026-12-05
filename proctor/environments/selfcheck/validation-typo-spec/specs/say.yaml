@@ -1,0 +1,8 @@
+scenarois:
+  - id: SAY-001
+    name: says what it says
+    steps:
+      - id: say
+        do: cli.run
+        with: { command: say }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "said\n" } }

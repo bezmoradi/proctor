@@ -1,13 +1,9 @@
 project: env-example
 manifest: manifest.yaml
-requires:
-  features: [cleanup, dynamodb.delete, environment, environment.name, http.sim_target, instance.values, run.instances, sim.modes]
 environment:
-  name: env-example
   up: env/up.sh
   down: env/down.sh
   instances: { max: 2 }
-  parallel_safe: true
 drivers:
   notes:
     official: dynamodb

@@ -412,7 +412,7 @@ scenarios:
             $.stdout_json.scenarios[1].steps[3].assertions[2].message: "nothing to save: the filter [?@.id=='b'] picks 2 of the 3 elements"
 
   - id: JDG-011
-    name: validation refuses [*], a filter with two comparisons, absent of the element a filter picks, an unsaved value in a filter, present beside excludes, and a filter that requires.features leaves out
+    name: validation refuses [*], a filter with two comparisons, absent of the element a filter picks, an unsaved value in a filter, and present beside excludes
     steps:
       - id: validate
         do: cli.run
@@ -430,7 +430,5 @@ scenarios:
             $.stdout_json.report.findings[3].rule: EXE-02
             $.stdout_json.report.findings[4].rule: EXE-03
             $.stdout_json.report.findings[4].message: "scenario V-001 steps[4] (present-and-excludes): present of $.stdout_json.s repeats what excludes already requires, since excludes fails when the path is missing; drop $.stdout_json.s from present"
-            $.stdout_json.report.findings[5].rule: INT-22
-            $.stdout_json.report.findings[5].message: "proctor/environments/selfcheck/paths-filters-invalid/specs/refused.yaml scenario V-001 step absent-element uses paths.filters, but requires.features doesn't list it; add it, so an older Proctor is refused before it misreads the specifications"
-          absent: ["$.stdout_json.report.findings[6]"]
+          absent: ["$.stdout_json.report.findings[5]"]
           contains: { "$.stdout_json.report.findings[3].message": "{nope} isn't saved by an earlier step of this scenario" }

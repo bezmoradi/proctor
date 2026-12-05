@@ -1,9 +1,11 @@
 scenarios:
   - id: Y-001
-    name: misspells a matcher
+    name: [misspells keys and gives a list for its name]
+    colour: blue
     steps:
       - id: ok
         do: cli.run
+        retries: 2
         with: { command: ok }
         expect:
           equal: { $.exit_code: 0, $.stdout_text: "ok\n" }

@@ -10,6 +10,8 @@ On SIGINT or SIGTERM, `run` starts no new scenario, marks the rest NOT_RUN `abor
 
 When every scenario of a run is NOT_RUN for one reason, such as `environment_not_ready`, the terminal prints one `NOT_RUN  all <n> scenarios and their <m> steps  (<reason>)` line in their place, with the message they share, if any, under it, and the `RESULT` line ends `; every scenario NOT_RUN <reason>)`, or for a partial run `; <k> of <m> scenarios selected, every one NOT_RUN <reason>)`; the JSON report still lists every scenario and step (feature `report.not_run_once`). Each such scenario's progress line on stderr names its reason in place of its time (feature `progress.not_run_reason`).
 
+The `Drivers:` list of `validate` and `run` gives an official driver as `<name>  official <version>  sha256 <first 16 hex digits>`, and names its kind after `official` only when the name differs from it, as `db  official postgres 0.9.0  sha256 …`, so each fact is said once; `unpinned` stands before `sha256` for one whose checksum `proctor` doesn't hold (INT-17). A repository driver's line names its program and where it runs ([Repository drivers](../guides/repository-drivers.md#in-authoritative-mode)). The JSON report's [`drivers`](#drivers) give the same facts as fields (feature `drivers.kind_once`).
+
 A run's `Target:` line names the binding's `environment`: `unnamed (the binding gives no environment)` without one, and `(not started)` when no instance of an [environment run](../guides/environments.md) got as far as reading its binding. Under a scenario's `app-logs` line, the terminal shows each unexpected log line, and `first_unparsed` and `first_unmapped`, cut at 240 bytes with `[cut at <n> of <m> bytes; the JSON report has the whole line]`, and shows a line once for each level and message, followed by `and <k> more unexpected lines with the same level and message`, such as a line a [repeated step](../guides/specifications.md#pacing-and-repeating-a-step) logs each time; the report's `app_logs.unexpected` keeps each line it lists whole.
 
 ## Results and reasons
@@ -229,9 +231,8 @@ A handle the scenario opened ([Handles](driver-protocol.md#handles)):
 | Field | Type | When | Meaning |
 |---|---|---|---|
 | `instance` | number | on instances | the instance it ran on |
-| `id`, `name` | text | | its `id` and `name`; a table without an `id` is shown as a grid named `tables[<n>]`, which is also its `id` and its cases' `table` |
+| `id`, `name` | text | | its `id` and `name` |
 | `specification` | text | | the specification file's path |
-| `setup_from` | text | with `setup_from` | the earlier table whose setup it shares |
 | `columns` | list of text | | its columns |
 | `rows` | list of objects | | one per case: `case`, `cells`, `result`, and `reason` on a row whose own steps passed but which the table-wide `app_logs` check failed, such as `app_logs` (feature `tables.row_reason`) |
 | `result`, `reason` | text | `reason` when there is one | the worst of its rows' results, or ERROR `setup_failed` when its setup didn't pass |
@@ -250,7 +251,7 @@ A step is listed in a scenario's `steps`, a fixture's `steps`, `dirty_at_start`,
 | `message` | text | when there is one | why it didn't pass, when the assertions alone don't say |
 | `driver`, `origin` | text | once its driver is known | the driver it used, and the driver's `origin` ([Drivers](#drivers)) |
 | `action` | object | once its driver is known | `driver`, `op`, `identity`, `variant`, `as`, `on`, `summary` (the driver's one line on what it did) and, on a step that sends a [minted identity](specifications.md#credentials-a-step-obtains)'s credential, `credential_from`, the name of the save it came from, never the value (feature `identities.minted`) |
-| `evidence` | object | when the driver gave any | `request_excerpt`, `response_excerpt` and `driver_duration_ms`, and with [`run --browser-screenshots`](drivers/browser.md#browser-screenshots), on a browser step on a page that failed or errored, `screenshot`, the PNG's path, or `screenshot_error`, why none was saved (feature `run.browser_screenshots`) |
+| `evidence` | object | when the driver gave any | `request_excerpt` and `response_excerpt`, each scrubbed and cut at 4096 bytes, and `driver_duration_ms`, and with [`run --browser-screenshots`](drivers/browser.md#browser-screenshots), on a browser step on a page that failed or errored, `screenshot`, the PNG's path, or `screenshot_error`, why none was saved (feature `run.browser_screenshots`) |
 | `duration_ms` | number | when it ran | how long it took, without `waited_ms` |
 | `samples` | number | a sampled step | how many samples it took |
 | `samples_skipped` | number | when above 0 | the due times a slow sample overran |
@@ -405,7 +406,7 @@ An instance:
 | `trust` | object | | below |
 | `provenance` | object | | below |
 | `protected_changes` | object | once compared | the [diff](#the-diff-report) of the protected files between the base and the tested commit |
-| `requires_features` | list of text | when INT-22 refuses a used feature `requires.features` leaves out | the whole list, as in the validate report's `report.requires_features`, since this report has no `report` object (feature `int22.full_list_authoritative`) |
+| `requires_proctor` | text | when INT-22 refuses a used feature that came in a later release than `requires.proctor` names | the value to give `requires.proctor`, as in the validate report's `report.requires_proctor`, since this report has no `report` object |
 | `instances` | object | with `--base-environment` | [Instances](#instances), for its one instance |
 
 `trust`:
@@ -464,7 +465,8 @@ A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fie
 | `unlisted` | list of text | | the specification files under the protected folder that the manifest doesn't list |
 | `sha256` | object | | the SHA-256 of each protected input |
 | `findings` | list of objects | | each problem found, with `kind` (3 for invalid input, 4 for an integrity violation), `rule`, `path` and `message` |
-| `requires_features` | list of text | when INT-22 refuses a used feature `requires.features` leaves out, and from a `validate` that passes when `proctor.yaml` has no `requires`, or one without `features`, and the specifications use a feature | the whole list the specifications need ([Requirements](../guides/install.md#requirements)) |
+| `lowest_release` | text | from `validate`, when the specifications use a feature | the lowest release with every feature they use, `X.Y.Z` ([Requirements](../guides/install.md#requirements)) |
+| `requires_proctor` | text | when INT-22 refuses a used feature that came in a later release than `requires.proctor` names, and from a `validate` that passes when `proctor.yaml` has no `requires` and this build knows its series | the value to give `requires.proctor` ([Requirements](../guides/install.md#requirements)) |
 | `mutants`, `dimensions` | text | when the configuration names them | the mutants file and the dimensions file |
 
 ### The diff report

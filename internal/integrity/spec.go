@@ -101,11 +101,14 @@ func stepsOf(p string, sc *model.Scenario) []stepAt {
 
 func (r *Report) validateSpec(sf SpecFile, c *model.Config, seen map[string]string) {
 	p, s := sf.Path, sf.Spec
-	if len(s.Scenarios) == 0 && len(s.Tables) == 0 {
+	if len(s.Scenarios) == 0 && len(s.Tables) == 0 && !r.incomplete[p] {
 		r.add(Violation, "INT-04", p, "the specification defines no scenarios; add at least one scenario or table")
 	}
 	for i := range s.Tables {
-		if id := s.Tables[i].ID; id != "" && !idPattern.MatchString(id) {
+		switch id := s.Tables[i].ID; {
+		case id == "":
+			r.add(Invalid, "INT-02", p, "tables[%d]: id is required; give the table an id, as a scenario has, such as USR-T01, which its cases, reports and --only use", i)
+		case !idPattern.MatchString(id):
 			r.add(Invalid, "INT-02", p, "tables[%d]: invalid table id %q; a table id, like a scenario id, is a letter or digit followed by up to 127 letters, digits, '.', '_' or '-'", i, id)
 		}
 	}
@@ -683,8 +686,8 @@ func (r *Report) checkWindow(p, where, name, field, windowText, everyText string
 	if eerr != nil {
 		return
 	}
-	if every < r.limits.minInterval {
-		r.add(Invalid, "TIME-07", p, "%s: %s is %s, shorter than time_limits.min_interval (%s); give a longer every", where, label, every, r.limits.minInterval)
+	if every < minInterval {
+		r.add(Invalid, "TIME-07", p, "%s: %s is %s, shorter than %s, the shortest every; give a longer every", where, label, every, minInterval)
 	}
 	if werr != nil || t.window == "" {
 		return
@@ -697,9 +700,9 @@ func (r *Report) checkWindow(p, where, name, field, windowText, everyText string
 	if window%every != 0 {
 		samples++
 	}
-	if samples > int64(r.limits.maxSamples) {
-		r.add(Invalid, "TIME-07", p, "%s: %s.%s %s sampled every %s schedules %d samples, more than time_limits.max_samples (%d); give a longer every or a shorter window",
-			where, t.name, t.field, window, every, samples, r.limits.maxSamples)
+	if samples > maxSamples {
+		r.add(Invalid, "TIME-07", p, "%s: %s.%s %s sampled every %s schedules %d samples, more than %d, the most one check may take; give a longer every or a shorter window",
+			where, t.name, t.field, window, every, samples, maxSamples)
 	}
 }
 

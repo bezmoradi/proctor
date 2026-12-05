@@ -1,12 +1,12 @@
 # Features
 
-`proctor version --features` lists the features a build has, and `requires.features` in `proctor.yaml` names the ones a specification set needs (see [Requirements](../guides/install.md#requirements)). This page lists every feature with what it means and whether validation finds its use. Keys are described in [Configuration](configuration.md), [Specification format](specifications.md) and [Drivers](drivers.md), and rule IDs in [Rules](rules.md).
+`proctor version --features` lists the features a build has, each with the release that brought it, and `validate` names the lowest release with every feature a specification set uses (see [Requirements](../guides/install.md#requirements)). This page lists every feature with what it means and whether validation finds its use. Keys are described in [Configuration](configuration.md), [Specification format](specifications.md) and [Drivers](drivers.md), and rule IDs in [Rules](rules.md).
 
-The INT-22 column says what happens when `requires.features` is given and leaves the feature out:
+The INT-22 column says whether validation sees a use of the feature, so that it counts toward that lowest release, and toward INT-22's refusal of a `requires.proctor` that names an earlier release than the feature's:
 
-- **Yes**: validation refuses a specification set that uses the feature (exit 3, INT-22), naming where, because the configuration, the manifest or a specification shows the use.
-- **Partly**: refused where the use shows before anything runs, as the column says, and not elsewhere. A use seen through the type a driver's fact schema gives a path is found by `validate` and `run`, which start the drivers, and not by an authoritative run refused before it starts them.
-- **No**: nothing in the specification set shows the use, because the feature is something Proctor does (a check, a message, a report field, a `proctor diff` change), a command or flag, or a binding key. Listing it refuses a build without it; `requires.proctor` keeps out only builds of other series, not an earlier release of its own.
+- **Yes**: validation sees the use, and names where, because the configuration, the manifest or a specification shows it.
+- **Partly**: seen where the use shows before anything runs, as the column says, and not elsewhere. A use seen through the type a driver's fact schema gives a path is found by `validate` and `run`, which start the drivers, and not by an authoritative run refused before it starts them.
+- **No**: nothing in the specification set shows the use, because the feature is something Proctor does (a check, a message, a report field, a `proctor diff` change), a command or flag, or a binding key. To keep out a release without it, give `requires.proctor` a release that has it, such as `"0.9.2"`.
 
 | Feature | What it means | INT-22 |
 |---|---|---|
@@ -23,7 +23,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `approvals.not_compared` | A scenario that didn't pass on its own isn't compared with its approved transcript or log | No |
 | `approve` | The `proctor approve` command | No: a command |
 | `approved_logs` | Approved logs: `approved_log: true` and `app_logs.approved` | Yes: `approved_log: true`, `app_logs.approved` |
-| `approved_logs.json_paths` | An approved log, and `proctor logs normalize`, shows a field, a key inside one or the message at a path `redaction.json_paths` lists as `[redacted]`, as the report's app-log lines do | No |
+| `approved_logs.json_paths` | An approved log shows a field, a key inside one or the message at a path `redaction.json_paths` lists as `[redacted]`, as the report's app-log lines do | No |
 | `approved_logs.message_redacted` | An approved log shows a key with a sensitive name inside an object message as `[redacted]`, as it does inside a field | No |
 | `auth01.validate_types` | Validation refuses an identity type other than `none` or `bearer` (AUTH-01) | No |
 | `auth03.distinct_ids` | Identities' `id` and `user_id` values must differ (AUTH-03) | No |
@@ -56,7 +56,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `cli.args_line_breaks` | A cli step's argument or `env` value can hold a tab, a line feed or a carriage return, which the request excerpt shows escaped; NUL and other control characters are still refused (CLI-03) | Yes: a cli step's argument that holds one |
 | `cli.binding_programs` | A cli command whose `program` is a name the binding's `programs` lists runs that entry's file, not one found on `PATH` ([CLI checks](drivers/programs.md#cli-checks)) | No: a binding key |
 | `cli.binding_values` | The cli binding's `values`, the plain value of a variable a command lists in `env`, which the report shows (CLI-02) | No: a binding key |
-| `cli.command_timeout_deadline` | A cli step without its own `timeout` waits for its command's policy `timeout` instead of `--call-timeout` | Yes: a step without `timeout` that runs a command with `timeout` |
+| `cli.command_timeout_deadline` | A cli step without its own `timeout` waits for its command's policy `timeout` instead of the default call timeout | Yes: a step without `timeout` that runs a command with `timeout` |
 | `cli.container` | The cli binding's `container`, `{ name, socket }`: every command runs in a running container through Docker's API, its program checked there, signals and the deadline delivered to its process group inside the container, and a keeper that stops what is left when the driver ends; with `proof sandbox` proven from what Docker reports, it stands in for `wrapper` in authoritative mode (MODE-06) ([Commands in a container](drivers/programs.md#commands-in-a-container)) | No: a binding key |
 | `cli.dir_outside_repository` | A cli command's `dir` outside the repository: `${instance.dir}`, a folder below it, or an absolute path | Yes: a command's `dir` that starts with `/` or `${instance.dir}` |
 | `cli.env_binding` | A cli command's `env`, each variable's value from the binding's `<NAME>_env` (CLI-02) | Yes: a command's `env` |
@@ -104,7 +104,6 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `diff.driver_timeout_longer` | `proctor diff` lists `driver_timeout_longer` for a longer cli command or lambda function, cassandra, mongodb, mysql or postgres connection, or sqlite database `timeout` | No |
 | `diff.environment` | `proctor diff` lists `environment_changed` and `environment_script_changed` | No |
 | `diff.expect_logs_narrowed` | `proctor diff` doesn't list an `expect_logs` mapping that holds every key of an earlier one, with equal values, as `log_error_allowed` | No |
-| `diff.fail_on_weakening` | `proctor diff --fail-on-weakening` exits 1 when it finds a weakening | No: a flag |
 | `diff.folders` | `proctor diff --base-dir DIR --head-dir DIR` | No: a flag |
 | `diff.github_event` | `proctor diff --github-event`: the base from the GitHub Actions job's event ([The GitHub event](../guides/ci-github.md#the-github-event)) | No: a flag |
 | `diff.identities` | `proctor diff` lists `identity_type_changed` and `step_identity_changed`, and not an identity renamed with every step that used it | No |
@@ -149,6 +148,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `drivers.image_close_grace` | A driver in its image has 10 s after `shutdown` to exit, and its container is removed after `docker run` ends, so Docker's teardown doesn't count against it | No |
 | `drivers.image_pin` | The `proctor drivers pin` command, which resolves each image's tag to its digest, checks that the driver starts in it, and writes the digest ([Pinning](../guides/repository-drivers.md#pinning)) | No: a command |
 | `drivers.in_images` | `--drivers-in-images` on `run`, `validate`, `mutate` and `approve` runs each repository driver's command in its image, as an authoritative run does | No: a flag |
+| `drivers.kind_once` | The `Drivers:` list names an official driver's kind once, as `<name>  official <version>`, or `<name>  official <kind> <version>` when the name differs from the kind ([Terminal output](reports.md#terminal-output)) | No |
 | `drivers.missing_binding` | A driver the binding gives no `drivers.<name>` and that answers `ready` with `not_configured` is refused before anything runs (exit 3), and `not_configured` ends the readiness wait at once ([Command reference](cli.md)) | No |
 | `drivers.open_on_as` | A call's `open` is true for every step that names `as` on an operation that opens a handle, not only a `handle_optional` one | No |
 | `drivers.process_group` | A driver's child processes are stopped with it, and a driver in a container has its container removed | No |
@@ -169,7 +169,6 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `env08.environment_required` | A local `run` refuses a configuration without `environment`, and `--binding` and `--env-file`, which are only for `--authoritative` (ENV-08) | No |
 | `environment` | `environment`: `proctor run` starts and stops the environment with your scripts (ENV-01) | Yes: `environment` |
 | `environment.checkout` | `PROCTOR_CHECKOUT`, the checkout under test, for `prepare`, `up` and `down`, which in a `--base-environment` run don't run in it | Partly: an `environment` script, or a `.sh` file under `proctor/` one names, whose text names `PROCTOR_CHECKOUT` ([Requirements](../guides/install.md#requirements)) |
-| `environment.name` | `environment.name`, the start of every instance's name | Yes: `environment.name` |
 | `environment.prepare` | `environment.prepare`, a script run once before the instances start | Yes: `environment.prepare` |
 | `environment.shared_dir` | `PROCTOR_SHARED_DIR`, the checkout's folder that stays from run to run, for `prepare`, `up` and `down` | Partly: an `environment` script, or a `.sh` file under `proctor/` one names, whose text names `PROCTOR_SHARED_DIR` ([Requirements](../guides/install.md#requirements)) |
 | `exe01.driver_repeats_dropped` | A driver's problem that repeats one of EXE-01's `args_schema` problems word for word isn't reported twice | No |
@@ -248,13 +247,12 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `int09.merge_base` | Authoritative mode checks the merge base and the test merge's parents (INT-09) | No |
 | `int11.not_found_cause` | INT-11's message for GitHub's HTTP 404 says whether the base has no CODEOWNERS file or GitHub can't see the repository or commit | No |
 | `int14.validate` | `validate` reports INT-14 for the working tree's Git attributes, and `validate --commit` for the commit's | No |
-| `int15.set_checks_skipped` | While a listed specification doesn't parse or can't be read, its finding comes first and the checks that need the whole set are skipped (INT-15) | No |
+| `int15.every_problem` | Each problem in a YAML file Proctor reads is a finding of its own with its line, so one `validate` lists every unknown key, value of the wrong kind, anchor, alias, explicit tag, merge key and duplicate key in a file, a YAML syntax error names the line where reading stopped, and a specification, manifest or `proctor.yaml` whose only problems are unknown keys still gets its other checks (INT-15, and MUT-01 and TBL-07 for the mutants and dimensions files) | No |
+| `int15.set_checks_skipped` | While the manifest or a listed specification doesn't parse or can't be read, or a specification holds an unknown key, its finding comes first and the checks that need the whole set are skipped (INT-15) | No |
 | `int16.protected_paths_hashed` | The authoritative report hashes each file only `protected_paths` protects (INT-16) | No |
 | `int21.act_shows` | A repository driver that answers `shows` for a step that acts is refused (INT-21) | No |
 | `int21.git_files` | INT-21 refuses a `.gitattributes` or `.gitignore` file in a repository driver's folder, which vendoring tools copy from third-party modules ([What Proctor refuses](../guides/repository-drivers.md#what-proctor-refuses)) | No |
-| `int22.full_list` | When INT-22 refuses a used feature `requires.features` leaves out, the text output ends with the whole `requires` block the specifications need, ready to paste, and `--json` gives the list as `report.requires_features` ([Requirements](../guides/install.md#requirements)) | No |
-| `int22.full_list_authoritative` | An authoritative run, or a rehearsal, that INT-22 refuses for a used feature `requires.features` leaves out prints the same `requires` block, and its report gives the list as `requires_features` ([Requirements](../guides/install.md#requirements)) | No |
-| `int22.scripts_and_sims` | INT-22 and the suggested `requires` block find the features the environment scripts and the `.sh` files they name use ([Requirements](../guides/install.md#requirements)) | No |
+| `int22.scripts_and_sims` | INT-22 and the lowest release `validate` names count the features the environment scripts and the `.sh` files they name use ([Requirements](../guides/install.md#requirements)) | No |
 | `int22.visible_uses` | INT-22 finds the use of every feature on this page marked Yes or Partly | No |
 | `int23.cli_needs_approval` | An authoritative run starts no cli command while the tested commit makes a protected change or changes a file a command names, unless `--approved-head` names the tested head (INT-23); the report's `trust.cli_commands`, `cli_files_changed` and `approved_head` | No: a check and a flag |
 | `int25.owner_required` | An authoritative run, or its rehearsal, refuses a change that modifies, adds or removes a protected file no rule in the base's CODEOWNERS gives an owner, and lists each in `trust.unowned_protected_changes` (INT-25) | No |
@@ -296,23 +294,21 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `mode06.cli_wrapper_required` | An authoritative run, or its rehearsal, refuses a cli driver without a binding `wrapper` (MODE-06) | No: a binding check |
 | `mode09.tool_path` | An authoritative run, or its rehearsal, runs `git`, `docker`, `ps` and a repository driver's command given by name only from `PATH` folders outside the checkout and the binding's program folders, gives the drivers and environment scripts that `PATH`, and refuses a tool found only there (MODE-09) | No |
 | `mongodb` | The mongodb driver: `mongodb.find` and `mongodb.count` read the documents the application stored in MongoDB, as a user the driver proves can only read the declared collections (MONGO-05) ([MongoDB checks](drivers/databases.md#mongodb-checks)) | Yes: `official: mongodb` |
-| `mutants.build_check_exit2` | `proctor mutants generate --build-check` exits 2 when the unchanged copy doesn't build | No |
-| `mutants.generate` | The `proctor mutants generate` command | No: a command |
 | `mutants.grouped_findings` | A MUT-01 finding several mutants share is one line with their count and ids | No: a message |
 | `mutants.html` | The `proctor mutants html REPORT --out DIR` command, which draws a report of `proctor mutate` as HTML pages ([The HTML report](../guides/mutation-testing.md#the-html-report)) | No: a command |
 | `mutants.id_form` | A mutant's id takes the form a scenario's id does, lower-case letters, `.` and `_` included (MUT-01) | Yes: a mutant id other than capital letters and digits, a hyphen and a number |
+| `mutants.protected_paths` | A mutant may edit a file `protected_paths` lists outside `proctor/`; MUT-01 still refuses an edit under `proctor/`, `.github/`, CODEOWNERS and Git's attribute, submodule and LFS files ([Mutation testing](../guides/mutation-testing.md)) | Yes: a mutant that edits such a file |
 | `mutants.validate_edits` | `validate` applies every mutant's edits (MUT-01) | No |
 | `mutate` | Mutation testing, `mutation` in `proctor.yaml` and `proctor mutate` | Yes: `mutation` |
-| `mutate.call_timeout_default` | `proctor mutate`'s `--call-timeout` defaults to `10s`, or `time_limits.max_call` if that is shorter | No: a flag |
 | `mutate.env_file` | `proctor mutate` gives `up` and `down` a `PROCTOR_ENV_FILE` read before the environment | No: what scripts do |
-| `mutate.environment` | `proctor mutate` runs `environment`'s `prepare` once and its `up` and `down` from each copy, and reads `environment.binding` | Yes: `mutation` |
+| `mutate.environment` | `proctor mutate` runs `environment`'s `prepare` once and its `up` and `down` from each copy, and reads the binding each `up` writes | Yes: `mutation` |
 | `mutate.failures` | `proctor mutate`'s report and terminal give the first failing step and check of each scenario that failed (`failures`) | No: a report field |
 | `mutate.first_error` | `proctor mutate` names, for a copy whose verdict is `error`, its first ERROR step, or the first scenario that didn't run, with its message, in the terminal and as `first_error` in the report | No: a report field |
 | `mutate.instance_dir` | `proctor mutate` gives each copy a fresh instance folder | No |
 | `mutate.instance_slot` | `proctor mutate` takes one instance number, as `run` does, and passes `PROCTOR_INSTANCE` to its scripts | No |
 | `mutate.killed_by_only` | `proctor mutate --killed-by-only` runs each mutant with `killed_by` against only those scenarios | No: a flag |
 | `mutate.killed_by_only_baseline` | With `proctor mutate --killed-by-only`, the baseline runs only the scenarios the selected mutants' `killed_by` name when each of them has `killed_by`, and the `Baseline:` line and `selected.baseline_scenarios` say so | No: a flag |
-| `mutate.logs` | `proctor mutate` writes each script's output to a log file and one progress line per copy (`--scenario-progress` for every scenario) | No |
+| `mutate.logs` | `proctor mutate` writes each script's output to a log file and one progress line per copy | No |
 | `mutate.selection` | `proctor mutate --mutants` picks mutants and `--only` the scenarios, tables, table cases or specifications they run against, as `run --only` takes them; both take commas and repeats | No: a flag |
 | `mysql` | The mysql driver: `mysql.query` runs one parameterized, read-only query on MySQL or MariaDB, after the check that its user can only read the declared objects (DB-04, MYSQL-01, [MySQL checks](drivers/databases.md#mysql-checks)) | Yes: `official: mysql` |
 | `od16.unowned_summary` | Without `protected_owners`, authoritative mode prints one `UNOWNED` line with the number of protected files (OD-16) | No |
@@ -344,7 +340,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `redaction.wildcard` | `[*]`, for every element of a list, in `redaction.json_paths` and in an operation's `redact` and `scan` lists ([Operations](driver-protocol.md#operations)) | Partly: a `redaction.json_paths` entry with `[*]`; not an operation's `redact` or `scan` list, which the driver gives |
 | `redis` | The redis driver | Yes: `official: redis` |
 | `redis.pubsub` | The redis driver's Pub/Sub reads, `redis.subscribe` and `redis.messages`, and its policy's `channels` | Yes: `redis.subscribe`, `redis.messages`, policy `channels` |
-| `references.escape` | `$${` writes a literal `${` wherever Proctor replaces references | Yes: `$${` in a step's `with` or expectations, a driver policy or a `binding` template |
+| `references.escape` | `$${` writes a literal `${` wherever Proctor replaces references | Yes: `$${` in a step's `with` or expectations, or a driver policy |
 | `references.fill_messages` | `${fill(N)}` in the message a step sends on kafka, rabbitmq, sqs, grpc and lambda: a `kafka.produce`'s key, value and header values, a `rabbitmq.publish`'s body and header values, an `sqs.send`'s body and attribute values, a `grpc.call`'s `message`, `messages` and `metadata` values, a `lambda.invoke`'s `event`, and a `lambda.url`'s `headers`, `body` and `body_text` ([References](specifications.md#references-and-tables)) | Yes: `${fill(N)}` in a step's `with` on one of those drivers |
 | `references.hmac` | `${hmac.sha256(...)}` and `${hmac.sha512(...)}` sign a step's arguments with a declared secret ([Signatures](specifications.md#signatures)) | Yes: `${hmac...}` in a step's `with` |
 | `references.secret_matchers` | `${secret.<name>}` in `excludes` and `differs` | Yes: `${secret...}` in a step's `excludes` or `differs` |
@@ -389,7 +385,8 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `report.verdict_driver_proof` | `proctor report verdict --proof DRIVER/NAME` and `--allow-unproven DRIVER/NAME` look only at the proofs of the driver `proctor.yaml` names `DRIVER` ([The verdict](../guides/ci-github.md#the-verdict)) | No |
 | `report.verdict_unowned_changes` | `proctor report verdict` rejects an authoritative report whose `trust.unowned_protected_changes` is missing or lists a file (INT-25, [The verdict](../guides/ci-github.md#the-verdict)) | No |
 | `requires` | `requires` in `proctor.yaml` (INT-22) | No: a Proctor without it refuses the key |
-| `requires.series` | `requires.proctor` names a release series, `"X.Y"`; a build of another series refuses the specifications, naming the command that installs that series and the release notes in between, a development build reads its release's series and the next, and the block `validate` suggests and `proctor init` writes names the build's series (INT-22, [Requirements](../guides/install.md#requirements)) | No: a Proctor without it refuses a series as malformed |
+| `requires.minimum` | `requires.proctor` may name a release, `"X.Y.Z"`: its series from that release on, so an earlier release of the series refuses the specifications; validation refuses a `requires.proctor` that names an earlier release than a used feature's, and `validate` and `proctor init` suggest the lowest release with every feature used; on a development build, for a feature in no release yet, the release it is labelled for when the build runs that release's specifications, or else the next series (INT-22, [Requirements](../guides/install.md#requirements)) | Yes: `requires.proctor` with a patch version |
+| `requires.series` | `requires.proctor` names a release series, `"X.Y"`; a build of another series refuses the specifications, naming the command that installs that series and the release notes in between, and a development build counts as the next release of its release's series and of the next (INT-22, [Requirements](../guides/install.md#requirements)) | No: a Proctor without it refuses a series as malformed |
 | `run.base_environment` | `proctor run --authoritative --base-environment`: Proctor starts the environment with the base commit's scripts, copied outside the checkout, given Docker's `DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_CONFIG`, `DOCKER_CERT_PATH`, `DOCKER_TLS_VERIFY` and `XDG_RUNTIME_DIR` when set, and `--environment-var` ([The environment from the base commit](../guides/ci-github.md#the-environment-from-the-base-commit)) | No: a flag |
 | `run.base_environment_approved_head` | Under `--base-environment`, an `--approved-head` naming the head the run tests takes the environment from the tested commit instead of the base, and the report's `trust.environment` is `approved_head`; an `--approved-head` naming another commit is refused without a cli driver too (INT-23, [When the base's environment is broken](../guides/ci-github.md#when-the-bases-environment-is-broken)) | No |
 | `run.base_environment_modes` | Under `--base-environment`, the copy's `base-<random>` folder is `0700` and the folders inside it `0755`, whatever the umask, so a container can read a bind-mounted folder of the copy as another user, or as root with every capability dropped ([The environment from the base commit](../guides/ci-github.md#the-environment-from-the-base-commit)) | No |
@@ -400,7 +397,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `run.github_event` | `proctor run --authoritative --github-event`: the pull request head or base from the GitHub Actions job's event, with its name checked against the OIDC token's `event_name` ([The GitHub event](../guides/ci-github.md#the-github-event)) | No: a flag |
 | `run.id_placed_instance` | On more than one instance, a placed scenario's `${run.id}` holds the instance's number, so it differs on each | No: the form of a value Proctor makes |
 | `run.id_placed_letters` | A placed scenario's `${run.id}` adds `i` and the instance's number, so the run id keeps to lower-case letters, digits and `-` on any number of instances | No: the form of a value Proctor makes |
-| `run.instances` | Parallel instances: `environment.instances`, `parallel_safe` and `proctor run --instances` | Yes: `instances`, `parallel_safe` |
+| `run.instances` | Parallel instances: `environment.instances` and `proctor run --instances` | Yes: `instances` |
 | `run.instances_driver_list` | On several instances, the terminal lists drivers the same on every instance once, marked `(all instances)`, before each instance's own drivers ([Parallel instances](../guides/parallel-instances.md#run)) | No |
 | `run.json_refusals` | A `run` refused before it reads the configuration reports on stdout with `--json` | No |
 | `run.only` | `proctor run --only` | No: a flag |
@@ -415,7 +412,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `run.reuse_instance` | `proctor run --reuse-instance N` runs against an instance that `proctor env up` left up | No: a flag |
 | `run.script_log_tail` | A failed `prepare`, `up` or `down` shows its log's last lines, scrubbed, in the terminal and as `log_tail` in the report; a failed `prepare` is reported once, not per instance | No |
 | `run.stop_leftovers` | After `down`, Proctor stops what is still in the scripts' process group (`left_running`) | No |
-| `run.timings` | `proctor run --timings`, and instances balanced by scenario durations | No: a flag |
+| `run.timings` | `proctor run --timings none`, and instances balanced by scenario durations | No: a flag |
 | `run.timings_kept` | Runs with `environment` keep scenario durations on the machine for the next run | No |
 | `run.timings_per_checkout` | `timings.json` and `prepare.log` are kept per checkout of the repository, while instance numbers stay per project | No |
 | `sandbox` | `proctor-sandbox`, shipped with `proctor`, runs a program in a Docker container without network, with a read-only root and only the folders and variables it is given, and removes the container even when it is killed; as the cli binding's `wrapper`, the cli driver checks its options (CLI-02) and reports `proof sandbox: proven` ([proctor-sandbox](drivers/programs.md#proctor-sandbox)) | No: a program |
@@ -424,7 +421,8 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `save.secret_on_failure` | A `secret: true` save is hidden also when its step fails, times out, runs out its window or is interrupted | Yes: `secret: true` |
 | `sim.modes` | One program, `proctor-sim MODE`, is the sim of every mode (`http`, `ws`, `grpc`, `oidc`, `mail`, `ses` and `otel`), with `--file` for its settings file, and answers `GET /__proctor/routes` as `sim: proctor-sim` with its `mode` and `GET /__proctor/received` ([The sim program](drivers/fakes.md#the-sim-program)) | Partly: a fake of a sim mode, or an `environment` script, or a `.sh` file under `proctor/` one names, whose text names `proctor-sim` ([Requirements](../guides/install.md#requirements)) |
 | `sim01.authoritative_file_required` | An authoritative run, or a rehearsal, refuses a fake of mode `http`, `ws`, `grpc`, `oidc` or `mail` without policy `file`, before any driver starts (exit 4, SIM-01; [The file a sim serves](drivers/fakes.md#the-file-a-sim-serves)) | No |
-| `sims.download` | `proctor sims download --platform linux/ARCH DIR` writes the running release's simulators and `proctor-spy` for that platform, downloaded and checked against the SHA-256 the release build gave `proctor` ([Simulators in containers](drivers/fakes.md#simulators-in-containers)) | No: a command |
+| `sims.cache` | `proctor sims download --platform linux/ARCH` without a folder prints the folder of that platform's `proctor-sim` and `proctor-spy`, checked against the SHA-256 `proctor` holds: beside `proctor`, or one in the user's cache folder it downloads into once and checks on every call; `scripts/build.sh` cross-builds them beside `proctor` ([Simulators in containers](drivers/fakes.md#simulators-in-containers)) | No: a command |
+| `sims.download` | `proctor sims download --platform linux/ARCH DIR` writes the running build's simulators and `proctor-spy` for that platform into `DIR`, from beside `proctor` or downloaded, checked against the SHA-256 the build gave `proctor` ([Simulators in containers](drivers/fakes.md#simulators-in-containers)) | No: a command |
 | `spy` | `proctor-spy`, shipped with `proctor`, records the arguments, environment variable names and secrets that reach a program the application starts, then runs it ([Programs the application starts](drivers/fakes.md#programs-the-application-starts)) | Partly: an `environment` script, or a `.sh` file under `proctor/` one names, whose text names `proctor-spy` ([Requirements](../guides/install.md#requirements)) |
 | `spy.jsonl` | `proctor-spy` appends one JSON line per run, `kind: exec`, to the file `PROCTOR_SPY_FILE` names, under a lock, and a fake of mode `spy` reads it ([Programs the application starts](drivers/fakes.md#programs-the-application-starts)) | Partly: a fake of mode `spy`, or a script as for `sim.modes` whose text names `PROCTOR_SPY_FILE` |
 | `spy.secret_places_list` | `proctor-spy`'s record gives `secret_places` as a list of `{ name, place }` ([Programs the application starts](drivers/fakes.md#programs-the-application-starts)) | No: a program |
@@ -444,7 +442,6 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `tables.run_id_first_case` | A table's rows share one `${run.id}`, made from its first row's id | No: the form of a value Proctor makes |
 | `tables.steps` | A table's `steps`: each row runs several steps as its own scenario | Yes: `steps` on a table |
 | `tables.teardown` | A table's `teardown`, run once after its last row | Yes: `teardown` on a table |
-| `tables.unnamed_grid` | A table without an `id` is told apart by its position and named `tables[<n>]` | Yes: a table without `id` |
 | `tbl09.cleanup_undoes_setup` | Validation refuses a table's cleanup that undoes its setup after every row (TBL-09) | No |
 | `time05.notice` | A passing `consistently` or `never` step has a `notice` (TIME-05) | No |
 | `time08.due_schedule` | Samples are due on a fixed schedule, and due samples a slow sample overran are counted (TIME-08) | No |
@@ -457,6 +454,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `validate.integrity` | `validate`, a local `run` and `mutate` run on the working tree, as it is on disk, the static checks on protected inputs: symbolic links, submodules, nested repositories and Git LFS where protected inputs live (INT-13), more than one CODEOWNERS file (INT-11) and diff-hiding Git attributes (INT-14); `validate --commit` runs them on the commit and gives its ID as `report.commit` | No |
 | `validate.no_git` | `proctor validate` outside a Git repository | No |
 | `validate.reuse_instance` | `proctor validate --reuse-instance N`, which starts the drivers with the binding, `PROCTOR_ENV_FILE` and `${instance.*}` values of instance N that `proctor env up` left up, without contacting the application | No: a flag |
+| `version.feature_releases` | `proctor version --features` prints each feature with the release that brought it, and `--json` gives `features` as an object from name to release | No |
 | `version.protocol` | `proctor version --json` gives `protocol`, the driver protocol version this build speaks ([Protocol versions](driver-protocol.md#versions)) | No |
 | `waive.reason_length` | Validation refuses a waiver whose reason is shorter than 10 characters, under the waived rule ([Validation](specifications.md#validation)) | No |
 | `waive.rows` | A table waiver that names its rows | Yes: `rows` |

@@ -1,7 +1,5 @@
 project: selfcheck-cleanups
 manifest: manifest.yaml
-requires:
-  features: [cleanup, cleanup.expect_one_of, cleanup.retry, cli, environment]
 drivers:
   cli:
     official: cli

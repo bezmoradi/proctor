@@ -1,7 +1,5 @@
 project: runstate-secrets
 manifest: manifest.yaml
-requires:
-  features: [cli, cli.env_binding, otel, environment, environment.name, instance.values, relations, save.capture, save.secret, save.secret_on_failure, matchers.matches, sim.modes]
 identities:
   alice: { type: bearer }
 secrets: [api]
@@ -73,6 +71,5 @@ relations:
     shows:
       - { driver: otel, target: spans }
 environment:
-  name: runstate-secrets
   up: env/up.sh
   down: env/down.sh

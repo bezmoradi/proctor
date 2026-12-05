@@ -62,7 +62,7 @@ func Execute(args []string, stdout, stderr io.Writer) int {
 		return runner.Watch(args[1:])
 	}
 	runner.CoreVersion = Version
-	integrity.Running = integrity.Build{Version: Version, Features: features, Repo: UpdateRepo}
+	integrity.Running = integrity.Build{Version: Version, Features: featureReleases(), Repo: UpdateRepo}
 	u := &updateCheck{}
 	root := newRootCmd(stdout, stderr, u)
 	root.SetArgs(args)
@@ -88,7 +88,6 @@ func newRootCmd(stdout, stderr io.Writer, u *updateCheck) *cobra.Command {
 and refuses to report a pass when the agreement itself was quietly changed.
 
 Exit codes: 0 passed, 1 failed, 2 error, 3 invalid, 4 integrity violation.`,
-		Version:       Version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE:          parentHelp(stderr),
@@ -100,7 +99,6 @@ Exit codes: 0 passed, 1 failed, 2 error, 3 invalid, 4 integrity violation.`,
 	}
 	root.SetOut(stdout)
 	root.SetErr(stderr)
-	root.SetVersionTemplate("{{.Version}}\n")
 	root.CompletionOptions.HiddenDefaultCmd = true
 	root.AddCommand(
 		newInitCmd(stdout, stderr),
@@ -108,7 +106,6 @@ Exit codes: 0 passed, 1 failed, 2 error, 3 invalid, 4 integrity violation.`,
 		newDiffCmd(stdout, stderr),
 		newRunCmd(stdout, stderr),
 		newApproveCmd(os.Stdin, stdout, stderr),
-		newLogsCmd(stdout, stderr),
 		newMutateCmd(stdout, stderr),
 		newMutantsCmd(stdout, stderr),
 		newDriversCmd(stdout, stderr),

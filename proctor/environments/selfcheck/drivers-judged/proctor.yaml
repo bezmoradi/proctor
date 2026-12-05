@@ -50,7 +50,6 @@ relations:
     shows:
       - { driver: vendor, target: routes/upload }
 environment:
-  name: drivers-judged
   up: env/up.sh
   down: env/down.sh
 identities:

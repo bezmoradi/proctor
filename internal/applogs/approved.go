@@ -61,11 +61,6 @@ type Picked struct {
 type Collected struct {
 	Lines    []Picked
 	Unparsed int
-	Skipped  int
-}
-
-type Filter struct {
-	Field, Value string
 }
 
 func (e Entry) value(name string) (any, bool) {
@@ -82,21 +77,7 @@ func (e Entry) value(name string) (any, bool) {
 
 type bare string
 
-func (e Entry) text(name string) (string, bool) {
-	v, ok := e.value(name)
-	if !ok {
-		return "", false
-	}
-	switch x := v.(type) {
-	case string:
-		return x, true
-	case bare:
-		return string(x), true
-	}
-	return text(v), true
-}
-
-func (r Rules) Collect(lines []string, fields []string, hit Hit, filters []Filter) Collected {
+func (r Rules) Collect(lines []string, fields []string, hit Hit) Collected {
 	var c Collected
 	var tr Tracker
 	for _, line := range lines {
@@ -106,10 +87,6 @@ func (r Rules) Collect(lines []string, fields []string, hit Hit, filters []Filte
 			c.Unparsed++
 			continue
 		case LineBlank, LineTrace:
-			continue
-		}
-		if !matches(rd, filters) {
-			c.Skipped++
 			continue
 		}
 		e := rd.Entry
@@ -137,22 +114,6 @@ func (r Rules) Collect(lines []string, fields []string, hit Hit, filters []Filte
 		c.Lines = append(c.Lines, p)
 	}
 	return c
-}
-
-func matches(rd Reading, filters []Filter) bool {
-	if len(filters) == 0 {
-		return true
-	}
-	if rd.Runtime {
-		return false
-	}
-	for _, f := range filters {
-		got, ok := rd.Entry.text(f.Field)
-		if !ok || got != f.Value {
-			return false
-		}
-	}
-	return true
 }
 
 func render(v any, path string, hit Hit) (string, bool) {

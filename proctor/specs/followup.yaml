@@ -160,13 +160,14 @@ scenarios:
             $.stderr_text: "proctor run: --base is only for --authoritative\n"
 
   - id: FUP-004
-    name: mutate without --call-timeout takes time_limits.max_call when that is under 10s, as run does, and refuses a longer --call-timeout before anything starts (TIME-13)
+    name: mutate takes time_limits.max_call as its call timeout when that is under 10s, as run does, and refuses --call-timeout, which is gone
     steps:
       - id: default
         do: cli.run
         with:
           command: followup-mutate
           args: [-c, proctor/environments/selfcheck/followup-mutate/proctor.yaml, --json]
+        timeout: 60s
         expect:
           equal:
             $.exit_code: 0
@@ -181,9 +182,7 @@ scenarios:
           command: followup-mutate
           args: [-c, proctor/environments/selfcheck/followup-mutate/proctor.yaml, --call-timeout, 6s]
         expect:
-          equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "INVALID   --call-timeout 6s is longer than time_limits.max_call (5s); raise max_call in proctor.yaml, where review sees it, or give the slow steps their own timeout (TIME-13)\n" }
-          excludes: { $.stdout_text: "Baseline:" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown flag: --call-timeout\nRun 'proctor --help' for usage.\n" }
 
   - id: FUP-005
     name: a cli command whose stdout (a JSON string) and stderr are each 1 MiB of characters JSON writes in six bytes still answers, with stdout whole and stderr cut so the answer fits the protocol's message
@@ -199,7 +198,7 @@ scenarios:
           matches: { $.stdout_text: "(?s).*\nScenarios: 1   passed 1   failed 0   errors 0   not run 0   assertions 7\nRESULT: PASSED \\(exit 0, local, non-authoritative\\)\n$" }
 
   - id: FUP-006
-    name: requires messages (INT-22) name the configuration file they read, whatever it is called
+    name: requires messages (INT-22) and the note on a missing requires name the configuration file they read, whatever it is called
     steps:
       - id: newer
         do: cli.run
@@ -209,12 +208,13 @@ scenarios:
         expect:
           equal: { $.exit_code: 3 }
           matches:
-            $.stdout_text: "(?s).*\nINVALID   INT-22  proctor/environments/selfcheck/followup-requires/newer\\.yaml: this Proctor \\([^\n]*\\) has no feature \"no-such-feature\", which proctor/environments/selfcheck/followup-requires/newer\\.yaml requires; install a release whose proctor version --features lists it\n.*"
+            $.stdout_text: "(?s).*\nINVALID   INT-22  proctor/environments/selfcheck/followup-requires/newer\\.yaml: proctor/environments/selfcheck/followup-requires/newer\\.yaml is written for Proctor 999\\.0 \\(requires\\.proctor\\), and this Proctor is [^\n]*\n.*"
       - id: used
         do: cli.run
         with:
           command: followup-validate
           args: [-c, proctor/environments/selfcheck/followup-requires-used/settings.yaml]
         expect:
-          equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "INVALID   INT-22  proctor/environments/selfcheck/followup-requires-used/settings.yaml: environment uses environment, but requires.features doesn't list it; " }
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "\nNote: proctor/environments/selfcheck/followup-requires-used/settings.yaml has no requires, so " }
+          matches: { $.stdout_text: "(?s).*\nThe lowest release with every feature these specifications use is 0\\.7\\.0, which brought environment \\(proctor/environments/selfcheck/followup-requires-used/settings\\.yaml environment\\)\\.\n.*" }

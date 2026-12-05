@@ -1,7 +1,5 @@
 project: runstate-minted
 manifest: manifest.yaml
-requires:
-  features: [cleanup, environment, environment.name, http.sim_target, identities.minted, save.secret, save.secret_on_failure, sim.modes, waive.state_check]
 drivers:
   api:
     official: http
@@ -11,6 +9,5 @@ identities:
   signed_in: { type: bearer, minted: true }
   key_holder: { type: bearer, minted: true }
 environment:
-  name: runstate-minted
   up: env/up.sh
   down: env/down.sh

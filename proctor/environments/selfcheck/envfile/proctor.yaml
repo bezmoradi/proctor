@@ -1,7 +1,5 @@
 project: selfcheck-envfile
 manifest: manifest.yaml
-requires:
-  features: [cli, cli.env_binding, environment, matchers.matches]
 drivers:
   cli:
     official: cli
