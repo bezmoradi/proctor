@@ -683,8 +683,8 @@ func (r *Report) checkWindow(p, where, name, field, windowText, everyText string
 	if eerr != nil {
 		return
 	}
-	if every < r.limits.minInterval {
-		r.add(Invalid, "TIME-07", p, "%s: %s is %s, shorter than time_limits.min_interval (%s); give a longer every", where, label, every, r.limits.minInterval)
+	if every < minInterval {
+		r.add(Invalid, "TIME-07", p, "%s: %s is %s, shorter than %s, the shortest every; give a longer every", where, label, every, minInterval)
 	}
 	if werr != nil || t.window == "" {
 		return
@@ -697,9 +697,9 @@ func (r *Report) checkWindow(p, where, name, field, windowText, everyText string
 	if window%every != 0 {
 		samples++
 	}
-	if samples > int64(r.limits.maxSamples) {
-		r.add(Invalid, "TIME-07", p, "%s: %s.%s %s sampled every %s schedules %d samples, more than time_limits.max_samples (%d); give a longer every or a shorter window",
-			where, t.name, t.field, window, every, samples, r.limits.maxSamples)
+	if samples > maxSamples {
+		r.add(Invalid, "TIME-07", p, "%s: %s.%s %s sampled every %s schedules %d samples, more than %d, the most one check may take; give a longer every or a shorter window",
+			where, t.name, t.field, window, every, samples, maxSamples)
 	}
 }
 

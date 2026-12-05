@@ -254,7 +254,7 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_json.protected_changes: 7
-            $.stdout_json.weakenings: 45
+            $.stdout_json.weakenings: 43
             $.stdout_json.diff.weakenings[0].kind: read_declared
             $.stdout_json.diff.weakenings[0].driver: api
             $.stdout_json.diff.weakenings[1].kind: state_check_declared
@@ -279,10 +279,10 @@ scenarios:
             $.stdout_json.diff.weakenings[10].driver: web
             $.stdout_json.diff.weakenings[11].kind: max_body_bytes_higher
             $.stdout_json.diff.weakenings[11].driver: web
-            $.stdout_json.diff.weakenings[24].kind: state_check_declared
-            $.stdout_json.diff.weakenings[24].driver: web
-            $.stdout_json.diff.weakenings[25].kind: identity_check_changed
-            $.stdout_json.diff.weakenings[25].driver: web
+            $.stdout_json.diff.weakenings[22].kind: state_check_declared
+            $.stdout_json.diff.weakenings[22].driver: web
+            $.stdout_json.diff.weakenings[23].kind: identity_check_changed
+            $.stdout_json.diff.weakenings[23].driver: web
             $.stdout_json.diff.driver_changes[0]: { driver: tool, kind: operations_changed, detail: operation tool.list was added as observe }
             $.stdout_json.diff.driver_changes[1]: { driver: tool, kind: operations_changed, detail: operation tool.peek was observe and is now act }
             $.stdout_json.diff.driver_changes[2].kind: destructive_declared
@@ -297,9 +297,9 @@ scenarios:
             $.stdout_json.diff.weakenings[7].detail: image python:3.13-slim@sha256:e1deb7432511a553936c60487a082207c1932333b67957d249dc615b190bc82e became python:3.13-slim@sha256:7bb16d70b25beacfd8a668df1d77a828797777fda7674c3e2964108902de8f2d
             $.stdout_json.diff.weakenings[8].detail: operation tool.write was act and is now observe
             $.stdout_json.diff.weakenings[9].detail: destructive lost POST /api/reset
-            $.stdout_json.diff.weakenings[24].detail: "relations gained { act: { driver: web, target: \"/api/items\" }, shows: [{ driver: shell, target: \"items\" }] }"
+            $.stdout_json.diff.weakenings[22].detail: "relations gained { act: { driver: web, target: \"/api/items\" }, shows: [{ driver: shell, target: \"items\" }] }"
             $.stdout_json.diff.driver_changes[2].detail: destructive gained DELETE /api/items
-          length: { $.stdout_json.diff.weakenings: 45, $.stdout_json.diff.driver_changes: 4 }
+          length: { $.stdout_json.diff.weakenings: 43, $.stdout_json.diff.driver_changes: 4 }
       - id: configuration
         do: cli.run
         with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/config/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/config/head] }
@@ -308,98 +308,94 @@ scenarios:
             $.exit_code: 0
             $.stdout_json.diff.weakenings[12].kind: variant_accepted
             $.stdout_json.diff.weakenings[13].kind: max_window_longer
-            $.stdout_json.diff.weakenings[14].kind: max_samples_higher
-            $.stdout_json.diff.weakenings[15].kind: min_interval_shorter
-            $.stdout_json.diff.weakenings[16].kind: max_call_longer
-            $.stdout_json.diff.weakenings[17].kind: redaction_removed
-            $.stdout_json.diff.weakenings[18].kind: redaction_removed
-            $.stdout_json.diff.weakenings[19].kind: app_log_level_removed
-            $.stdout_json.diff.weakenings[20].kind: app_log_field_changed
-            $.stdout_json.diff.weakenings[21].kind: app_log_flush_shorter
-            $.stdout_json.diff.weakenings[22].kind: app_log_unparsed_allowed
-            $.stdout_json.diff.weakenings[23].kind: app_log_level_removed
+            $.stdout_json.diff.weakenings[14].kind: max_call_longer
+            $.stdout_json.diff.weakenings[15].kind: redaction_removed
+            $.stdout_json.diff.weakenings[16].kind: redaction_removed
+            $.stdout_json.diff.weakenings[17].kind: app_log_level_removed
+            $.stdout_json.diff.weakenings[18].kind: app_log_field_changed
+            $.stdout_json.diff.weakenings[19].kind: app_log_flush_shorter
+            $.stdout_json.diff.weakenings[20].kind: app_log_unparsed_allowed
+            $.stdout_json.diff.weakenings[21].kind: app_log_level_removed
           contains:
             $.stdout_json.diff.weakenings[12].detail: credential variant expired is now accepted
             $.stdout_json.diff.weakenings[13].detail: max_window 1m0s became 5m0s
-            $.stdout_json.diff.weakenings[14].detail: max_samples 100 became 200
-            $.stdout_json.diff.weakenings[15].detail: min_interval 1s became 500ms
-            $.stdout_json.diff.weakenings[16].detail: max_call 10s became 30s
-            $.stdout_json.diff.weakenings[17].detail: redaction.json_paths entry $.body.token was removed
-            $.stdout_json.diff.weakenings[18].detail: redaction.headers entry X-Secret was removed
-            $.stdout_json.diff.weakenings[19].detail: app_logs.levels no longer includes WARN
-            $.stdout_json.diff.weakenings[20].detail: app_logs.level_field level became severity
-            $.stdout_json.diff.weakenings[21].detail: 100ms instead of 1s with app_logs.file, and 100ms instead of 1s with app_logs.otel
-            $.stdout_json.diff.weakenings[22].detail: app_logs.unparsed became allow
-            $.stdout_json.diff.weakenings[23].detail: app_logs.level_numbers maps 60 to INFO instead of FATAL
-            $.stdout_json.diff.weakenings[25].detail: "user_id: $.id } became { driver: web, path: \"/me\", user_id: $.user.id }"
+            $.stdout_json.diff.weakenings[14].detail: max_call 10s became 30s
+            $.stdout_json.diff.weakenings[15].detail: redaction.json_paths entry $.body.token was removed
+            $.stdout_json.diff.weakenings[16].detail: redaction.headers entry X-Secret was removed
+            $.stdout_json.diff.weakenings[17].detail: app_logs.levels no longer includes WARN
+            $.stdout_json.diff.weakenings[18].detail: app_logs.level_field level became severity
+            $.stdout_json.diff.weakenings[19].detail: 100ms instead of 1s with app_logs.file, and 100ms instead of 1s with app_logs.otel
+            $.stdout_json.diff.weakenings[20].detail: app_logs.unparsed became allow
+            $.stdout_json.diff.weakenings[21].detail: app_logs.level_numbers maps 60 to INFO instead of FATAL
+            $.stdout_json.diff.weakenings[23].detail: "user_id: $.id } became { driver: web, path: \"/me\", user_id: $.user.id }"
       - id: mutation-and-coverage
         do: cli.run
         with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/config/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/config/head] }
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_json.diff.weakenings[26].kind: mutation_changed
-            $.stdout_json.diff.weakenings[27].kind: mutant_removed
-            $.stdout_json.diff.weakenings[27].mutant: M-01
-            $.stdout_json.diff.weakenings[28].kind: mutant_changed
-            $.stdout_json.diff.weakenings[28].mutant: M-02
-            $.stdout_json.diff.weakenings[29].kind: mutant_changed
-            $.stdout_json.diff.weakenings[29].mutant: M-03
-            $.stdout_json.diff.weakenings[30].kind: coverage_dropped
-            $.stdout_json.diff.weakenings[30].coverage: "table TA"
-            $.stdout_json.diff.weakenings[31].kind: dimension_value_removed
-            $.stdout_json.diff.weakenings[31].coverage: "dimension routes"
-            $.stdout_json.diff.weakenings[32].kind: coverage_exception_added
-            $.stdout_json.diff.weakenings[32].coverage: "set pairs"
-            $.stdout_json.diff.weakenings[33].kind: coverage_dropped
-            $.stdout_json.diff.weakenings[33].coverage: "set single"
+            $.stdout_json.diff.weakenings[24].kind: mutation_changed
+            $.stdout_json.diff.weakenings[25].kind: mutant_removed
+            $.stdout_json.diff.weakenings[25].mutant: M-01
+            $.stdout_json.diff.weakenings[26].kind: mutant_changed
+            $.stdout_json.diff.weakenings[26].mutant: M-02
+            $.stdout_json.diff.weakenings[27].kind: mutant_changed
+            $.stdout_json.diff.weakenings[27].mutant: M-03
+            $.stdout_json.diff.weakenings[28].kind: coverage_dropped
+            $.stdout_json.diff.weakenings[28].coverage: "table TA"
+            $.stdout_json.diff.weakenings[29].kind: dimension_value_removed
+            $.stdout_json.diff.weakenings[29].coverage: "dimension routes"
+            $.stdout_json.diff.weakenings[30].kind: coverage_exception_added
+            $.stdout_json.diff.weakenings[30].coverage: "set pairs"
+            $.stdout_json.diff.weakenings[31].kind: coverage_dropped
+            $.stdout_json.diff.weakenings[31].coverage: "set single"
           contains:
-            $.stdout_json.diff.weakenings[26].detail: mutation.mutants mutants.yaml became mutations.yaml
-            $.stdout_json.diff.weakenings[28].detail: "edits[0]: line 8 became 9"
-            $.stdout_json.diff.weakenings[29].detail: killed_by [X-001, X-002] became [X-001]
-            $.stdout_json.diff.weakenings[30].detail: no longer declares covers
-            $.stdout_json.diff.weakenings[31].detail: '"/c" no longer in the dimension'
-            $.stdout_json.diff.weakenings[32].detail: (method="DELETE", route="/a") is excepted
-            $.stdout_json.diff.weakenings[33].detail: the set was removed
+            $.stdout_json.diff.weakenings[24].detail: mutation.mutants mutants.yaml became mutations.yaml
+            $.stdout_json.diff.weakenings[26].detail: "edits[0]: line 8 became 9"
+            $.stdout_json.diff.weakenings[27].detail: killed_by [X-001, X-002] became [X-001]
+            $.stdout_json.diff.weakenings[28].detail: no longer declares covers
+            $.stdout_json.diff.weakenings[29].detail: '"/c" no longer in the dimension'
+            $.stdout_json.diff.weakenings[30].detail: (method="DELETE", route="/a") is excepted
+            $.stdout_json.diff.weakenings[31].detail: the set was removed
       - id: scrub-invariants-and-manifest
         do: cli.run
         with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/config/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/config/head] }
         expect:
           equal:
             $.exit_code: 0
+            $.stdout_json.diff.weakenings[32].kind: scrub_widened
+            $.stdout_json.diff.weakenings[33].kind: scrub_widened
             $.stdout_json.diff.weakenings[34].kind: scrub_widened
             $.stdout_json.diff.weakenings[35].kind: scrub_widened
             $.stdout_json.diff.weakenings[36].kind: scrub_widened
-            $.stdout_json.diff.weakenings[37].kind: scrub_widened
-            $.stdout_json.diff.weakenings[38].kind: scrub_widened
-            $.stdout_json.diff.weakenings[39].kind: log_order_relaxed
-            $.stdout_json.diff.weakenings[40].kind: invariant_removed
-            $.stdout_json.diff.weakenings[40].scenario: invariants
-            $.stdout_json.diff.weakenings[40].step: gone
-            $.stdout_json.diff.weakenings[41].kind: invariant_changed
-            $.stdout_json.diff.weakenings[41].scenario: invariants
-            $.stdout_json.diff.weakenings[41].step: slower
-            $.stdout_json.diff.weakenings[42].kind: parallel_safe_enabled
-            $.stdout_json.diff.weakenings[42].scenario: environment
-            $.stdout_json.diff.weakenings[43].kind: group_left
-            $.stdout_json.diff.weakenings[43].scenario: manifest
-            $.stdout_json.diff.weakenings[43].step: b
-            $.stdout_json.diff.weakenings[44].kind: place_changed
-            $.stdout_json.diff.weakenings[44].scenario: manifest
-            $.stdout_json.diff.weakenings[44].step: last
+            $.stdout_json.diff.weakenings[37].kind: log_order_relaxed
+            $.stdout_json.diff.weakenings[38].kind: invariant_removed
+            $.stdout_json.diff.weakenings[38].scenario: invariants
+            $.stdout_json.diff.weakenings[38].step: gone
+            $.stdout_json.diff.weakenings[39].kind: invariant_changed
+            $.stdout_json.diff.weakenings[39].scenario: invariants
+            $.stdout_json.diff.weakenings[39].step: slower
+            $.stdout_json.diff.weakenings[40].kind: parallel_safe_enabled
+            $.stdout_json.diff.weakenings[40].scenario: environment
+            $.stdout_json.diff.weakenings[41].kind: group_left
+            $.stdout_json.diff.weakenings[41].scenario: manifest
+            $.stdout_json.diff.weakenings[41].step: b
+            $.stdout_json.diff.weakenings[42].kind: place_changed
+            $.stdout_json.diff.weakenings[42].scenario: manifest
+            $.stdout_json.diff.weakenings[42].step: last
             $.stdout_json.diff.expectation_changes[0].scenario: invariants
             $.stdout_json.diff.expectation_changes[0].step: added
             $.stdout_json.diff.expectation_changes[1]: { scenario: manifest, step: c, what: group, from: (none), to: h }
           contains:
-            $.stdout_json.diff.weakenings[34].detail: transcripts.scrub rule date changed from path $.headers.date to path $.headers
-            $.stdout_json.diff.weakenings[35].detail: transcripts.scrub adds rule id
-            $.stdout_json.diff.weakenings[36].detail: app_logs.approved.fields no longer lists user
-            $.stdout_json.diff.weakenings[37].detail: app_logs.approved.scrub rule id changed
-            $.stdout_json.diff.weakenings[38].detail: app_logs.approved.scrub adds rule ts
-            $.stdout_json.diff.weakenings[39].detail: app_logs.approved.order written became sorted
-            $.stdout_json.diff.weakenings[41].detail: eventually within 5s every 500ms (default) -> equal $.exit_code 0 to do shell.run
-            $.stdout_json.diff.weakenings[43].detail: specification b left group g (now (none))
-            $.stdout_json.diff.weakenings[44].detail: specification last changed place from every_instance_last to (none)
+            $.stdout_json.diff.weakenings[32].detail: transcripts.scrub rule date changed from path $.headers.date to path $.headers
+            $.stdout_json.diff.weakenings[33].detail: transcripts.scrub adds rule id
+            $.stdout_json.diff.weakenings[34].detail: app_logs.approved.fields no longer lists user
+            $.stdout_json.diff.weakenings[35].detail: app_logs.approved.scrub rule id changed
+            $.stdout_json.diff.weakenings[36].detail: app_logs.approved.scrub adds rule ts
+            $.stdout_json.diff.weakenings[37].detail: app_logs.approved.order written became sorted
+            $.stdout_json.diff.weakenings[39].detail: eventually within 5s every 500ms (default) -> equal $.exit_code 0 to do shell.run
+            $.stdout_json.diff.weakenings[41].detail: specification b left group g (now (none))
+            $.stdout_json.diff.weakenings[42].detail: specification last changed place from every_instance_last to (none)
           length: { $.stdout_json.diff.expectation_changes: 2 }
 
   - id: DIF-004

@@ -297,10 +297,8 @@ type IdentityType struct {
 }
 
 type TimeLimits struct {
-	MinInterval string `yaml:"min_interval"`
-	MaxSamples  int    `yaml:"max_samples"`
-	MaxWindow   string `yaml:"max_window"`
-	MaxCall     string `yaml:"max_call"`
+	MaxWindow string `yaml:"max_window"`
+	MaxCall   string `yaml:"max_call"`
 }
 
 const DefaultMaxCall = 60 * time.Second

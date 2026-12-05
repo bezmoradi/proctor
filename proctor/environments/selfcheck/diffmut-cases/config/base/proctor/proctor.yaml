@@ -25,7 +25,7 @@ drivers:
 identities:
   anonymous: { type: none }
   alice: { type: bearer, variants: [expired] }
-time_limits: { max_window: 1m, max_samples: 100, min_interval: 1s, max_call: 10s }
+time_limits: { max_window: 1m, max_call: 10s }
 redaction:
   json_paths: [$.body.token, "$['a'].b", $.c.d]
   headers: [X-Secret, Authorization]

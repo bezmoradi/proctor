@@ -1,5 +1,6 @@
 project: selfcheck-runstate-restarts
 manifest: manifest.yaml
+time_limits: { max_call: 1s }
 drivers:
   cli:
     official: cli

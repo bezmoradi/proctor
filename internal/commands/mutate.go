@@ -30,7 +30,7 @@ type mutateOptions struct {
 	keepGoing, authoritative, noProgress bool
 	killedByOnly                         bool
 	upTimeout, downTimeout               time.Duration
-	callTimeout, readyTimeout            time.Duration
+	readyTimeout                         time.Duration
 	startTimeout                         time.Duration
 	inImages                             bool
 	set                                  func(name string) bool
@@ -59,7 +59,6 @@ func newMutateCmd(stdout, stderr io.Writer) *cobra.Command {
 	f.BoolVar(&o.keepGoing, "keep-going", false, "go on to the next mutant after an up script fails (never after a down script fails or an up script times out)")
 	f.DurationVar(&o.upTimeout, "up-timeout", 45*time.Minute, "time limit for each run of the up script")
 	f.DurationVar(&o.downTimeout, "down-timeout", 10*time.Minute, "time limit for each run of the down script")
-	f.DurationVar(&o.callTimeout, "call-timeout", 10*time.Second, "time limit for each driver call of a step without its own timeout; at most time_limits.max_call, and when not given, 10s or max_call if that is shorter")
 	f.DurationVar(&o.readyTimeout, "ready-timeout", 30*time.Second, "how long to wait for every driver to report its target ready")
 	addDriverFlags(cmd, &o.inImages, &o.startTimeout)
 	f.BoolVar(&o.killedByOnly, "killed-by-only", false, "run each mutant that has killed_by against only those scenarios, so a scenario that kills a mutant it doesn't name goes unseen (no killed_elsewhere)")
@@ -95,11 +94,8 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 			return exitInvalid
 		}
 	}
-	if o.upTimeout <= 0 || o.downTimeout <= 0 || o.callTimeout <= 0 || o.readyTimeout <= 0 {
-		return refuse("--up-timeout, --down-timeout, --call-timeout and --ready-timeout must be positive")
-	}
-	if !o.set("call-timeout") {
-		o.callTimeout = 0
+	if o.upTimeout <= 0 || o.downTimeout <= 0 || o.readyTimeout <= 0 {
+		return refuse("--up-timeout, --down-timeout and --ready-timeout must be positive")
 	}
 	chosen, err := idList("--mutants", o.mutants)
 	if err != nil {
@@ -132,7 +128,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	}
 	dc := &driverCheck{}
 	if rep.Config != nil {
-		_, dc.drivers, dc.setup = describeSteps(ctx, rep, nil, runner.Options{RepoDir: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, CallTimeout: o.callTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true)})
+		_, dc.drivers, dc.setup = describeSteps(ctx, rep, nil, runner.Options{RepoDir: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true)})
 	}
 	code = rep.ExitCode()
 	if dc.setup != nil && dc.setup.ExitCode > code {
@@ -184,7 +180,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	if err := homeFolder(home, inst.Dir, kept); err != nil {
 		return refuse("instance folder: " + err.Error())
 	}
-	opt := runner.Options{CallTimeout: o.callTimeout, ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true), LookupEnv: os.LookupEnv, RepoDir: repo.Dir(),
+	opt := runner.Options{ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true), LookupEnv: os.LookupEnv, RepoDir: repo.Dir(),
 		ProtectedRoot: rep.ProtectedRoot, Instance: &inst}
 	abs := func(p string) string { return filepath.Join(repo.Dir(), filepath.FromSlash(p)) }
 	plan := mutate.Plan{

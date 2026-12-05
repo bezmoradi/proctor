@@ -56,7 +56,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `cli.args_line_breaks` | A cli step's argument or `env` value can hold a tab, a line feed or a carriage return, which the request excerpt shows escaped; NUL and other control characters are still refused (CLI-03) | Yes: a cli step's argument that holds one |
 | `cli.binding_programs` | A cli command whose `program` is a name the binding's `programs` lists runs that entry's file, not one found on `PATH` ([CLI checks](drivers/programs.md#cli-checks)) | No: a binding key |
 | `cli.binding_values` | The cli binding's `values`, the plain value of a variable a command lists in `env`, which the report shows (CLI-02) | No: a binding key |
-| `cli.command_timeout_deadline` | A cli step without its own `timeout` waits for its command's policy `timeout` instead of `--call-timeout` | Yes: a step without `timeout` that runs a command with `timeout` |
+| `cli.command_timeout_deadline` | A cli step without its own `timeout` waits for its command's policy `timeout` instead of the default call timeout | Yes: a step without `timeout` that runs a command with `timeout` |
 | `cli.container` | The cli binding's `container`, `{ name, socket }`: every command runs in a running container through Docker's API, its program checked there, signals and the deadline delivered to its process group inside the container, and a keeper that stops what is left when the driver ends; with `proof sandbox` proven from what Docker reports, it stands in for `wrapper` in authoritative mode (MODE-06) ([Commands in a container](drivers/programs.md#commands-in-a-container)) | No: a binding key |
 | `cli.dir_outside_repository` | A cli command's `dir` outside the repository: `${instance.dir}`, a folder below it, or an absolute path | Yes: a command's `dir` that starts with `/` or `${instance.dir}` |
 | `cli.env_binding` | A cli command's `env`, each variable's value from the binding's `<NAME>_env` (CLI-02) | Yes: a command's `env` |
@@ -300,7 +300,6 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `mutants.id_form` | A mutant's id takes the form a scenario's id does, lower-case letters, `.` and `_` included (MUT-01) | Yes: a mutant id other than capital letters and digits, a hyphen and a number |
 | `mutants.validate_edits` | `validate` applies every mutant's edits (MUT-01) | No |
 | `mutate` | Mutation testing, `mutation` in `proctor.yaml` and `proctor mutate` | Yes: `mutation` |
-| `mutate.call_timeout_default` | `proctor mutate`'s `--call-timeout` defaults to `10s`, or `time_limits.max_call` if that is shorter | No: a flag |
 | `mutate.env_file` | `proctor mutate` gives `up` and `down` a `PROCTOR_ENV_FILE` read before the environment | No: what scripts do |
 | `mutate.environment` | `proctor mutate` runs `environment`'s `prepare` once and its `up` and `down` from each copy, and reads `environment.binding` | Yes: `mutation` |
 | `mutate.failures` | `proctor mutate`'s report and terminal give the first failing step and check of each scenario that failed (`failures`) | No: a report field |

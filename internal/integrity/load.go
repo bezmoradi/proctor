@@ -38,13 +38,16 @@ var identityTypes = map[string]bool{"none": true, "bearer": true}
 var reservedNames = map[string]bool{"run": true, "secret": true, "row": true, "fill": true, "instance": true, "time": true, "hmac": true, "repeat": true, "fixture": true, "uuid": true}
 
 type limits struct {
-	minInterval time.Duration
-	maxSamples  int
-	maxWindow   time.Duration
-	maxCall     time.Duration
+	maxWindow time.Duration
+	maxCall   time.Duration
 }
 
-var defaultLimits = limits{minInterval: 100 * time.Millisecond, maxSamples: 1000, maxWindow: 10 * time.Minute, maxCall: model.DefaultMaxCall}
+var defaultLimits = limits{maxWindow: 10 * time.Minute, maxCall: model.DefaultMaxCall}
+
+const (
+	minInterval = 100 * time.Millisecond
+	maxSamples  = 1000
+)
 
 func LoadConfig(src Source, configPath string) *Report {
 	r := &Report{ConfigPath: configPath, Hashes: map[string]string{}, listed: map[string]bool{}, limits: defaultLimits, SpecIDs: map[string]string{}}
@@ -652,19 +655,6 @@ func (r *Report) validateTimeLimits(c *model.Config) {
 		return
 	}
 	p := r.ConfigPath
-	if tl.MinInterval != "" {
-		if d, err := parseDuration(tl.MinInterval); err != nil {
-			r.add(Invalid, "TIME-07", p, "time_limits.min_interval: %v", err)
-		} else {
-			r.limits.minInterval = d
-		}
-	}
-	switch {
-	case tl.MaxSamples < 0:
-		r.add(Invalid, "TIME-07", p, "time_limits.max_samples can't be negative, got %d; give a positive number, or leave it out for the default", tl.MaxSamples)
-	case tl.MaxSamples > 0:
-		r.limits.maxSamples = tl.MaxSamples
-	}
 	if tl.MaxWindow != "" {
 		if d, err := parseDuration(tl.MaxWindow); err != nil {
 			r.add(Invalid, "TIME-07", p, "time_limits.max_window: %v", err)
@@ -672,8 +662,8 @@ func (r *Report) validateTimeLimits(c *model.Config) {
 			r.limits.maxWindow = d
 		}
 	}
-	if r.limits.minInterval > r.limits.maxWindow {
-		r.add(Invalid, "TIME-07", p, "time_limits.min_interval (%s) is longer than time_limits.max_window (%s); lower min_interval or raise max_window", r.limits.minInterval, r.limits.maxWindow)
+	if minInterval > r.limits.maxWindow {
+		r.add(Invalid, "TIME-07", p, "time_limits.max_window (%s) is shorter than %s, the shortest every; raise max_window", r.limits.maxWindow, minInterval)
 	}
 	if tl.MaxCall != "" {
 		if d, err := parseDuration(tl.MaxCall); err != nil {

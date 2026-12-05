@@ -1012,11 +1012,7 @@ func textList(raw any) ([]string, bool) {
 	return out, true
 }
 
-const (
-	defaultMinInterval = 100 * time.Millisecond
-	defaultMaxSamples  = 1000
-	defaultMaxWindow   = 10 * time.Minute
-)
+const defaultMaxWindow = 10 * time.Minute
 
 func compareConfig(b, h *model.Config) []Weakening {
 	var out []Weakening
@@ -1041,14 +1037,8 @@ func compareConfig(b, h *model.Config) []Weakening {
 		if hl.maxWindow > bl.maxWindow {
 			weaken("max_window_longer", "time_limits.max_window %s became %s; time checks may now wait or watch longer", bl.maxWindow, hl.maxWindow)
 		}
-		if hl.maxSamples > bl.maxSamples {
-			weaken("max_samples_higher", "time_limits.max_samples %d became %d; time checks may now sample more", bl.maxSamples, hl.maxSamples)
-		}
-		if hl.minInterval < bl.minInterval {
-			weaken("min_interval_shorter", "time_limits.min_interval %s became %s; time checks may now sample the target more often", bl.minInterval, hl.minInterval)
-		}
 		if hl.maxCall > bl.maxCall {
-			weaken("max_call_longer", "time_limits.max_call %s became %s; --call-timeout and a step's timeout may now let a call wait longer before it errors", bl.maxCall, hl.maxCall)
+			weaken("max_call_longer", "time_limits.max_call %s became %s; the default call timeout and a step's timeout may now let a call wait longer before it errors", bl.maxCall, hl.maxCall)
 		}
 	}
 	var bp, hp []string
@@ -1318,19 +1308,17 @@ func countText(c *int) string {
 }
 
 type limits struct {
-	minInterval time.Duration
-	maxSamples  int
-	maxWindow   time.Duration
-	maxCall     time.Duration
-	raw, err    string
+	maxWindow time.Duration
+	maxCall   time.Duration
+	raw, err  string
 }
 
 func limitsOf(tl *model.TimeLimits) limits {
-	l := limits{minInterval: defaultMinInterval, maxSamples: defaultMaxSamples, maxWindow: defaultMaxWindow, maxCall: model.DefaultMaxCall, raw: "(defaults)"}
+	l := limits{maxWindow: defaultMaxWindow, maxCall: model.DefaultMaxCall, raw: "(defaults)"}
 	if tl == nil {
 		return l
 	}
-	l.raw = fmt.Sprintf("{min_interval: %s, max_samples: %d, max_window: %s, max_call: %s}", orNone(tl.MinInterval), tl.MaxSamples, orNone(tl.MaxWindow), orNone(tl.MaxCall))
+	l.raw = fmt.Sprintf("{max_window: %s, max_call: %s}", orNone(tl.MaxWindow), orNone(tl.MaxCall))
 	parse := func(s string, into *time.Duration) {
 		if s == "" {
 			return
@@ -1342,15 +1330,8 @@ func limitsOf(tl *model.TimeLimits) limits {
 		}
 		*into = d
 	}
-	parse(tl.MinInterval, &l.minInterval)
 	parse(tl.MaxWindow, &l.maxWindow)
 	parse(tl.MaxCall, &l.maxCall)
-	switch {
-	case tl.MaxSamples < 0:
-		l.err = fmt.Sprint(tl.MaxSamples)
-	case tl.MaxSamples > 0:
-		l.maxSamples = tl.MaxSamples
-	}
 	return l
 }
 
@@ -2029,9 +2010,9 @@ func (d *stepDiff) compareTimeout(b, h string) {
 	hd, herr := time.ParseDuration(h)
 	switch {
 	case b == "":
-		d.weaken("step_timeout_longer", 0, "timeout %s added; the step may now wait up to %s for each call, where before it had its driver's timeout for the call, such as a cli command's timeout, or else the run's --call-timeout", h, h)
+		d.weaken("step_timeout_longer", 0, "timeout %s added; the step may now wait up to %s for each call, where before it had its driver's timeout for the call, such as a cli command's timeout, or else the default call timeout", h, h)
 	case h == "":
-		d.weaken("step_timeout_longer", 0, "timeout %s removed; the step now has its driver's timeout for the call, such as a cli command's timeout, or else the run's --call-timeout, either up to time_limits.max_call", b)
+		d.weaken("step_timeout_longer", 0, "timeout %s removed; the step now has its driver's timeout for the call, such as a cli command's timeout, or else the default call timeout, either up to time_limits.max_call", b)
 	case berr != nil || herr != nil:
 		d.weaken("step_timeout_longer", 0, "timeout %s became %s, but one side doesn't parse; read the file diff", b, h)
 	case hd > bd:

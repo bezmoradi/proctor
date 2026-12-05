@@ -471,12 +471,7 @@ func (o Options) withDefaults(cfg *model.Config) (Options, error) {
 	if err != nil {
 		limit = model.DefaultMaxCall
 	}
-	if o.CallTimeout <= 0 {
-		o.CallTimeout = min(defaultCallTimeout, limit)
-	}
-	if o.CallTimeout > limit {
-		return o, &SetupError{ExitCode: ExitInvalid, Msgs: []string{fmt.Sprintf("--call-timeout %s is longer than time_limits.max_call (%s%s); raise max_call in proctor.yaml, where review sees it, or give the slow steps their own timeout (TIME-13)", o.CallTimeout, limit, defaultNote(tl))}}
-	}
+	o.CallTimeout = min(defaultCallTimeout, limit)
 	if o.ReadyTimeout <= 0 {
 		o.ReadyTimeout = defaultReadyTimeout
 	}
@@ -546,13 +541,6 @@ type Runner struct {
 	ownDir     string
 	fix        *fixtureState
 	fixCreds   map[string]model.CredentialSource
-}
-
-func defaultNote(tl *model.TimeLimits) string {
-	if tl == nil || tl.MaxCall == "" {
-		return ", the default when proctor.yaml doesn't set it"
-	}
-	return ""
 }
 
 func credKey(identity, variant string) string { return identity + "\x00" + variant }

@@ -161,7 +161,7 @@ scenarios:
           command: commands-run
           args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --ready-timeout, 0s]
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --call-timeout, --ready-timeout and --start-timeout must be positive\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --ready-timeout and --start-timeout must be positive\n" }
       - id: down-timeout
         do: cli.run
         with:

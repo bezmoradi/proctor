@@ -44,7 +44,7 @@ type runOptions struct {
 	rerunFailed, timings, envFile         string
 	screenshots                           string
 	instances                             int
-	callTimeout, readyTimeout             time.Duration
+	readyTimeout                          time.Duration
 	upTimeout, downTimeout                time.Duration
 	set                                   func(name string) bool
 	tree                                  treeState
@@ -81,7 +81,6 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 	addCommon(cmd, &o.common)
 	f := cmd.Flags()
 	f.StringVarP(&o.binding, "binding", "b", "", "with --authoritative: the binding of the environment the trusted workflow started, written outside the checkout; a local run reads the binding its environment's up script writes")
-	f.DurationVar(&o.callTimeout, "call-timeout", 10*time.Second, "time limit for each driver call of a step without its own timeout; at most time_limits.max_call, and when not given, 10s or max_call if that is shorter")
 	f.DurationVar(&o.readyTimeout, "ready-timeout", 30*time.Second, "how long to wait for every driver to report its target ready")
 	addDriverFlags(cmd, &o.inImages, &o.startTimeout)
 	f.BoolVar(&o.authoritative, "authoritative", false, "check a commit for the trusted CI job")
@@ -128,14 +127,11 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 			return refuse("proctor run: ", "--report "+err.Error())
 		}
 	}
-	if o.callTimeout <= 0 || o.readyTimeout <= 0 || o.startTimeout <= 0 {
-		return refuse("proctor run: ", "--call-timeout, --ready-timeout and --start-timeout must be positive")
+	if o.readyTimeout <= 0 || o.startTimeout <= 0 {
+		return refuse("proctor run: ", "--ready-timeout and --start-timeout must be positive")
 	}
 	if o.authoritative && o.inImages {
 		return refuse("proctor run: ", "--drivers-in-images is for local runs: an authoritative run always starts each repository driver in the image the base commit pins")
-	}
-	if !o.set("call-timeout") {
-		o.callTimeout = 0
 	}
 	if o.brief && c.json {
 		return refuse("proctor run: ", "--brief and --json are two output forms; give one")
@@ -200,7 +196,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 			return refuse("proctor run: ", err.Error())
 		}
 		return runAuthoritative(ctx, authOptions{c: c, binding: bindingPath, commit: o.commit, base: o.base, prHead: o.prHead, report: o.report,
-			received: o.received, callTimeout: o.callTimeout, readyTimeout: o.readyTimeout, progress: progress,
+			received: o.received, readyTimeout: o.readyTimeout, progress: progress,
 			startTimeout: o.startTimeout, envFile: o.envFile, rehearse: o.rehearse,
 			approved: o.approved, approvedGiven: o.set("approved-head"), brief: o.brief, event: o.githubEvent, baseEnvironment: o.baseEnvironment, envVars: given, upTimeout: o.upTimeout, downTimeout: o.downTimeout}, stdout, stderr)
 	}
@@ -248,7 +244,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	if msg := instancesRefusal(rep, o); msg != "" {
 		return refuse("proctor run: ", msg)
 	}
-	opt := runner.Options{CallTimeout: o.callTimeout, ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true), LookupEnv: os.LookupEnv, RepoDir: repo.Dir(),
+	opt := runner.Options{ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true), LookupEnv: os.LookupEnv, RepoDir: repo.Dir(),
 		Checkout: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, Screenshots: o.screenshots}
 	return runInstances(ctx, o, rep, repo.Dir(), opt, o.noProgress, stderr, emit)
 }

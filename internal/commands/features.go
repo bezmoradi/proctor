@@ -293,7 +293,6 @@ var features = []string{
 	"mutants.id_form",
 	"mutants.validate_edits",
 	"mutate",
-	"mutate.call_timeout_default",
 	"mutate.env_file",
 	"mutate.environment",
 	"mutate.failures",

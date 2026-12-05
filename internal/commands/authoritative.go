@@ -34,7 +34,7 @@ type authOptions struct {
 	driverFolders                 map[string]string
 	baseDrivers                   *baseDrivers
 	withheld                      map[string]string
-	callTimeout, readyTimeout     time.Duration
+	readyTimeout                  time.Duration
 	startTimeout                  time.Duration
 	progress                      func(runner.Progress)
 	envFile                       string
@@ -617,7 +617,7 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 	}
 	homes := runner.NewDriverHomes(false)
 	defer homes.Close()
-	opt := runner.Options{CallTimeout: o.callTimeout, ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, LookupEnv: o.lookup, Authoritative: true, Homes: homes, Progress: o.progress, RepoDir: o.repoDir, DriverFolders: o.driverFolders, DriverCommit: commit, Withheld: o.withheld,
+	opt := runner.Options{ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, LookupEnv: o.lookup, Authoritative: true, Homes: homes, Progress: o.progress, RepoDir: o.repoDir, DriverFolders: o.driverFolders, DriverCommit: commit, Withheld: o.withheld,
 		Checkout: o.repoDir, ProtectedRoot: rep.ProtectedRoot, Instance: o.instance, Scrub: o.scrub}
 	refused := func(se *runner.SetupError) int {
 		if se.ExitCode == exitIntegrity {
