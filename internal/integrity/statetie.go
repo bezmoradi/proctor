@@ -111,14 +111,142 @@ func changed(before, after *model.Expect) bool {
 			}
 		}
 	}
-	for _, p := range after.Absent {
-		if presentIn(before, p) {
+	return emptied(before, after) || emptied(after, before)
+}
+
+func emptied(gone, there *model.Expect) bool {
+	for _, p := range gone.Absent {
+		for _, q := range claimedPaths(there) {
+			if pathWithin(canonicalPath(q), canonicalPath(p)) {
+				return true
+			}
+		}
+	}
+	for _, p := range emptyLists(gone) {
+		if holdsElement(there, p) {
 			return true
 		}
 	}
-	for _, p := range before.Absent {
-		if presentIn(after, p) {
+	for _, p := range sortedKeys(gone.None) {
+		for _, n := range gone.None[p].All() {
+			for _, c := range requiredElements(there, canonicalPath(p)) {
+				if claimWithin(n, c) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func claimedPaths(ex *model.Expect) []string {
+	var out []string
+	for _, p := range expectPaths(ex) {
+		if !contains(ex.Absent, p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func emptyLists(ex *model.Expect) []string {
+	var out []string
+	for _, p := range sortedKeys(ex.Length) {
+		if emptyLength(ex.Length[p]) {
+			out = append(out, canonicalPath(p))
+		}
+	}
+	for _, p := range sortedKeys(ex.Equal) {
+		if list, isList := ex.Equal[p].([]any); isList && len(list) == 0 {
+			out = append(out, canonicalPath(p))
+		}
+	}
+	for _, p := range sortedKeys(ex.Unordered) {
+		if len(ex.Unordered[p]) == 0 {
+			out = append(out, canonicalPath(p))
+		}
+	}
+	return out
+}
+
+func emptyLength(v any) bool {
+	if bounds, isBounds := v.(map[string]any); isBounds {
+		most, hasMost := bounds[model.LengthAtMost].(int)
+		return hasMost && most == 0
+	}
+	n, isInt := v.(int)
+	return isInt && n == 0
+}
+
+func nonEmptyLength(v any) bool {
+	if bounds, isBounds := v.(map[string]any); isBounds {
+		least, hasLeast := bounds[model.LengthAtLeast].(int)
+		return hasLeast && least > 0
+	}
+	return positive(v)
+}
+
+func positive(v any) bool {
+	n, isInt := v.(int)
+	return isInt && n > 0
+}
+
+func requiredElements(ex *model.Expect, list string) []map[string]any {
+	var out []map[string]any
+	for _, p := range sortedKeys(ex.Any) {
+		if canonicalPath(p) == list {
+			out = append(out, ex.Any[p].All()...)
+		}
+	}
+	for _, p := range sortedKeys(ex.Counts) {
+		if canonicalPath(p) != list {
+			continue
+		}
+		for _, c := range ex.Counts[p].All() {
+			if c.Where != nil && positive(c.Is) {
+				out = append(out, c.Where)
+			}
+		}
+	}
+	return out
+}
+
+func holdsElement(ex *model.Expect, list string) bool {
+	for _, p := range sortedKeys(ex.Length) {
+		if canonicalPath(p) == list && nonEmptyLength(ex.Length[p]) {
 			return true
+		}
+	}
+	for _, p := range sortedKeys(ex.Equal) {
+		if items, isList := ex.Equal[p].([]any); isList && len(items) > 0 && canonicalPath(p) == list {
+			return true
+		}
+	}
+	for _, p := range sortedKeys(ex.Unordered) {
+		if len(ex.Unordered[p]) > 0 && canonicalPath(p) == list {
+			return true
+		}
+	}
+	if len(requiredElements(ex, list)) > 0 {
+		return true
+	}
+	for _, q := range claimedPaths(ex) {
+		if throughElement(canonicalPath(q), list) {
+			return true
+		}
+	}
+	return false
+}
+
+func throughElement(p, list string) bool {
+	q, err := expr.ParseQuery(p)
+	if err != nil {
+		return false
+	}
+	segs := q.Segments()
+	for i, seg := range segs {
+		if expr.PathOf(segs[:i]).String() == list {
+			return seg.IsIndex || seg.Filter != nil
 		}
 	}
 	return false
@@ -134,20 +262,6 @@ func sameKeys(a, b map[string]any) bool {
 		}
 	}
 	return true
-}
-
-func presentIn(ex *model.Expect, p string) bool {
-	for _, q := range ex.Present {
-		if canonicalPath(q) == canonicalPath(p) {
-			return true
-		}
-	}
-	for q := range ex.Equal {
-		if canonicalPath(q) == canonicalPath(p) {
-			return true
-		}
-	}
-	return false
 }
 
 func untiedRead(act, later described) string {

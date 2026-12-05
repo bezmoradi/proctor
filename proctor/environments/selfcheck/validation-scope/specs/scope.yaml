@@ -146,3 +146,113 @@ scenarios:
         expect:
           equal: { $.status: 200 }
           none: { $.body.projects: { name: demo-2 } }
+  - id: S-NONE-ANY
+    name: the same read finding no widget before the act and one after checks it
+    steps:
+      - id: before
+        do: http.request
+        identity: alice
+        with: { method: GET, path: /api/items }
+        expect: { equal: { $.status: 200 }, none: { $.body.items: { name: widget } } }
+      - id: seed
+        do: http.request
+        identity: alice
+        with: { method: POST, path: /api/items/defaults }
+        expect: { equal: { $.status: 204 }, absent: [$.body, $.body_text] }
+      - id: after
+        do: http.request
+        identity: alice
+        with: { method: GET, path: /api/items }
+        expect: { equal: { $.status: 200 }, any: { $.body.items: { name: widget, kind: tool } } }
+  - id: S-ANY-NONE
+    name: the same read finding a widget before the act and none after checks it
+    steps:
+      - id: before
+        do: http.request
+        identity: alice
+        with: { method: GET, path: /api/items }
+        expect: { equal: { $.status: 200 }, any: { $.body.items: { name: widget } } }
+      - id: purge
+        do: http.request
+        identity: alice
+        with: { method: POST, path: /api/items/purge }
+        expect: { equal: { $.status: 204 }, absent: [$.body, $.body_text] }
+      - id: after
+        do: http.request
+        identity: alice
+        with: { method: GET, path: /api/items }
+        expect: { equal: { $.status: 200 }, none: { $.body.items: { name: widget } } }
+  - id: S-EMPTY
+    name: the same read finding an empty list before the act and an element after checks it
+    steps:
+      - id: before
+        do: http.request
+        identity: alice
+        with: { method: GET, path: /api/items }
+        waive: { HTTP-09: the fixture's API lists every item }
+        expect: { equal: { $.status: 200 }, length: { $.body.items: 0 } }
+      - id: seed
+        do: http.request
+        identity: alice
+        with: { method: POST, path: /api/items/defaults }
+        expect: { equal: { $.status: 204 }, absent: [$.body, $.body_text] }
+      - id: after
+        do: http.request
+        identity: alice
+        with: { method: GET, path: /api/items }
+        expect: { equal: { $.status: 200, "$.body.items[0].kind": tool } }
+  - id: S-ABSENT
+    name: the same read finding no theme before the act and one after checks it
+    steps:
+      - id: before
+        do: http.request
+        identity: alice
+        with: { method: GET, path: /api/config }
+        expect: { equal: { $.status: 200, $.body.config.lang: en }, absent: [$.body.config.theme] }
+      - id: seed
+        do: http.request
+        identity: alice
+        with: { method: POST, path: /api/config/defaults }
+        expect: { equal: { $.status: 204 }, absent: [$.body, $.body_text] }
+      - id: after
+        do: http.request
+        identity: alice
+        with: { method: GET, path: /api/config }
+        expect: { equal: { $.status: 200 }, matches: { $.body.config.theme: "[a-z]+" } }
+  - id: S-OTHER
+    name: the same read finding no widget before the act and a gadget after doesn't check it
+    steps:
+      - id: before
+        do: http.request
+        identity: alice
+        with: { method: GET, path: /api/items }
+        expect: { equal: { $.status: 200 }, none: { $.body.items: { name: widget } } }
+      - id: seed
+        do: http.request
+        identity: alice
+        with: { method: POST, path: /api/items/defaults }
+        expect: { equal: { $.status: 204 }, absent: [$.body, $.body_text] }
+      - id: after
+        do: http.request
+        identity: alice
+        with: { method: GET, path: /api/items }
+        expect: { equal: { $.status: 200 }, any: { $.body.items: { name: gadget } } }
+  - id: S-TAG
+    name: a written value an empty list before the act rules out is this run's
+    steps:
+      - id: before
+        do: http.request
+        identity: alice
+        with: { method: GET, path: /api/tags }
+        waive: { HTTP-09: the fixture's API lists every tag }
+        expect: { equal: { $.status: 200 }, length: { $.body.tags: 0 } }
+      - id: tag
+        do: http.request
+        identity: alice
+        with: { method: POST, path: /api/tags, body: { name: blue } }
+        expect: { equal: { $.status: 201 }, present: [$.headers.location] }
+      - id: after
+        do: http.request
+        identity: alice
+        with: { method: GET, path: /api/tags }
+        expect: { equal: { $.status: 200 }, any: { $.body.tags: { name: blue } } }

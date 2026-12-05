@@ -68,6 +68,27 @@ steps:
 
 The saved value ties the read to this run, and the equality shows the act changed nothing the read sees. When the act sends a name, such as `-n demo`, a claim that no record has it, `none: { $.stdout_json.entries: { name: demo } }`, ties the read too.
 
+An act that sends nothing the read could look for, such as one that adds an application's default items, is tied the other way round: make the same read before the act, expecting that nothing is there, and after it, expecting that it is. A `none` claim before and an `any` claim after, `length` 0 before and an element after, or `absent` before and a value after, on the same path, tie the read, and so do the reverse for an act that removes something ([Reads tied to the act](../reference/specifications.md#reads-tied-to-the-act)):
+
+```yaml
+steps:
+  - id: before
+    do: http.request
+    identity: alice
+    with: { method: GET, path: /api/items }
+    expect: { equal: { $.status: 200 }, none: { $.body.items: { name: widget } } }
+  - id: seed
+    do: http.request
+    identity: alice
+    with: { method: POST, path: /api/items/defaults }
+    expect: { equal: { $.status: 204 }, absent: [$.body, $.body_text] }
+  - id: after
+    do: http.request
+    identity: alice
+    with: { method: GET, path: /api/items }
+    expect: { equal: { $.status: 200 }, any: { $.body.items: { name: widget, kind: tool } } }
+```
+
 ## Step timeouts
 
 A step waits `--call-timeout` for each call: 10 s by default, or `time_limits.max_call` when that is shorter, in `run` and `mutate` alike. A step whose driver's policy sets a limit for the call, such as a [cli command's `timeout`](../reference/drivers/programs.md#cli-checks), waits that limit instead. A slow one can set its own `timeout`, and `time_limits.max_call` in `proctor.yaml` bounds it:

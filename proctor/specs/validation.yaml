@@ -899,7 +899,7 @@ scenarios:
             $.stdout_json.report.findings: 11
 
   - id: VAL-028
-    name: FIX-05 accepts a value in an element the run id picks out, a read on a connection opened with it, a pattern that checks only a value's form and a none claim, and refuses a value in another object and a pattern that spells it; a read below a relation's target or matching its {} checks an act, and one on a connection opened after the act doesn't (EXE-07)
+    name: FIX-05 accepts a value in an element the run id picks out, a read on a connection opened with it, a pattern that checks only a value's form, a none claim and a value an empty list before the act rules out, and refuses a value in another object and a pattern that spells it; a read below a relation's target or matching its {} checks an act, and so does the same read before the act that finds nothing where the later one finds something, or the reverse, while one on a connection opened after the act or one that finds something else doesn't (EXE-07)
     steps:
       - id: validate
         do: cli.run
@@ -911,14 +911,17 @@ scenarios:
             $.stdout_json.report.findings[0].rule: "FIX-05"
             $.stdout_json.report.findings[1].rule: "FIX-05"
             $.stdout_json.report.findings[2].rule: "EXE-07"
+            $.stdout_json.report.findings[3].rule: "EXE-07"
           contains:
             $.stdout_json.report.findings[0].message: "scenario S-SIBLING step create sends \"widget\" and step latest expects it"
             $.stdout_json.report.findings[1].message: "scenario S-PATTERN step wrong-code sends \"order-7\" and step attempts expects it"
             $.stdout_json.report.findings[2].message: "scenario S-LATE step post acts, but no later step of the scenario checks the state it changed"
+            $.stdout_json.report.findings[3].message: "scenario S-OTHER step seed acts, but no later step of the scenario checks the state it changed"
           matches:
             $.stdout_json.report.findings[2].message: ".*; not counted: step heard reads what has arrived on handle room, which step connect opened after step post, so it can't see what arrived before; open the handle before the act$"
+            $.stdout_json.report.findings[3].message: ".*; not counted: step after reads what step seed changed, but neither its inputs nor its expectations use a value tied to step seed.*"
           length:
-            $.stdout_json.report.findings: 3
+            $.stdout_json.report.findings: 4
   - id: VAL-029
     name: validation accepts time references, a signature and secrets where they may stand, and refuses a malformed time, a malformed or misplaced signature and a secret in an expectation or an argument that takes none
     steps:

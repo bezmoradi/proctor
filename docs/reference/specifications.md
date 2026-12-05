@@ -30,6 +30,8 @@ The expectation is scoped to the run, and FIX-05 doesn't apply to it, when `${ru
 
 A field of another object (`$.body.newest.name` beside `$.body.mine.id`), another list element (`$.items[1].name` beside `$.items[0].id`), another claim, and a `contains` of `${run.id}` in a text, which can hold earlier runs' data beside it, don't scope it. Nor does reading on a handle the scenario opened, by itself: a WebSocket or stream can send what the application kept from earlier runs as it opens, and a page shows what the application holds.
 
+FIX-05 doesn't apply either when, before the act, a step of the scenario without `never` makes the same read, the same `do`, `on` and `with`, and expects each place the later step expects the value to hold something else: another literal in an `equal`, `absent` of that path or one above it, a `none` claim whose keys and values the later claim holds, or an empty list (`length` 0, `length: { at_most: 0 }`, `equal` to `[]`) where the value is in a claim on that list or in one of its elements. Data an earlier run left would then fail the earlier read.
+
 ## Matchers
 
 | Matcher | Passes when the value at the path |
@@ -254,7 +256,12 @@ A later read of what an act changed, on the same target, a related one or throug
 - it expects a text the act sends as data (an http `body` or `body_text`, a cli command's `args` or `stdin`, or for a driver that names no data the act's whole `with`) the way FIX-05 matches one, or in a `none` claim: an `equal` value, an `unordered` member, a value in an `any`, `none` or `count` claim, a `contains` text in it or a `matches` pattern pinned to it; or as one whole line of an expected text, such as `"boom\n"` for a command that printed `boom`; or that text is one of the read's own inputs, or a `/` segment of its path;
 - it expects a number, boolean or `null` the act sends under a key at a path or claim key with the same last name, such as `dark_mode: true` sent and `$.body.settings.dark_mode: true` expected;
 - it reads on a handle the act opened, such as `cli.output` after the `cli.start` that opened it;
-- before the act, an earlier step of the scenario without `never` made the same read, the same `do`, `on` and `with`, and expected something the later read doesn't: another value in an `equal` or `length` on the same path, an `any` claim with the same keys and another value, or `absent` where the other expects the path `present` or `equal`.
+- before the act, an earlier step of the scenario without `never` made the same read, the same `do`, `on` and `with`, and expected something the later read doesn't: another value in an `equal` or `length` on the same path, or an `any` claim with the same keys and another value; or one of the two says a thing isn't there and the other that it is, in either order, so the read finds something the act made or no longer finds what it removed (feature `exe07.absence_ties`):
+  - `absent` of a path, and any other matcher on that path or below it, such as `present`, `equal` or `matches`, since each fails when the path is missing;
+  - an empty list, `length` 0, `length: { at_most: 0 }`, `equal` to `[]` or an empty `unordered`, and a list that holds an element: `length` 1 or more, `length: { at_least: 1 }` or more, `equal` to or `unordered` of a list that isn't empty, an `any` claim, a `count` whose `is` is 1 or more, or any matcher but `absent` on a path through an element, such as `$.body.items[0].name` or `$.body.items[?@.id=='a'].state`;
+  - a `none` claim, and an `any` claim or a `count` `where` on the same list that holds each of its keys with the same value, so an element the one requires is one the other forbids: `none: { $.body.items: { name: widget } }` before the act and `any: { $.body.items: { name: widget, kind: tool } }` after it.
+
+  The two claims must be on the same path, written in any spelling of it; a claim on another path, or an `any` with another value, such as `none` of `widget` before and `any` of `gadget` after, doesn't tie the read.
 
 A read with only literal inputs and claims that any earlier run's data meets, such as `GET /api/items` expecting `$.status: 200` and `absent: [$.body.error]`, or `length: { at_least: 1 }`, isn't tied, and EXE-07 names it under `not counted`. This holds for an act the application is expected to refuse too: [Checking that a refused act changed nothing](../guides/specifications.md#checking-that-a-refused-act-changed-nothing) shows how to tie its read. Feature `exe07.tied_reads`.
 

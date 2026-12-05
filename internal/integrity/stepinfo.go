@@ -801,7 +801,7 @@ func (r *Report) checkRunScoped(p, where string, ds []described, c *model.Config
 					if later.opener != nil {
 						inputs += fmt.Sprintf(" (with those of step %s, which opened its handle)", later.opener.ID)
 					}
-					msgs = append(msgs, fmt.Sprintf("%s sends %q and %s expects it, but neither the value nor %s hold ${run.id}, a ${uuid.<label>} or a saved value, so data from an earlier run could match (use ${run.id} or a ${uuid.<label>} in the value, in %s, such as the name of what it reads, or in what %s expects beside the value: another key of the same claim, a filter on its path, or an equal on a field of an object it is in; or, before %s, add a step that does the same %s with the same inputs as %s and expects each path where %s expects it to hold something else: equal with another literal, absent, or none; or waive FIX-05 on %s, which sends the value, with the reason it can't vary, which weakens the check)", name, v, stepWord(later.at), inputs, inputs, stepWord(later.at), stepWord(d.at), later.at.step.Do, stepWord(later.at), stepWord(later.at), stepWord(d.at)))
+					msgs = append(msgs, fmt.Sprintf("%s sends %q and %s expects it, but neither the value nor %s hold ${run.id}, a ${uuid.<label>} or a saved value, so data from an earlier run could match (use ${run.id} or a ${uuid.<label>} in the value, in %s, such as the name of what it reads, or in what %s expects beside the value: another key of the same claim, a filter on its path, or an equal on a field of an object it is in; or, before %s, add a step that does the same %s with the same inputs as %s and expects each path where %s expects it to hold something else: equal with another literal, absent, none, or an empty list; or waive FIX-05 on %s, which sends the value, with the reason it can't vary, which weakens the check)", name, v, stepWord(later.at), inputs, inputs, stepWord(later.at), stepWord(d.at), later.at.step.Do, stepWord(later.at), stepWord(later.at), stepWord(d.at)))
 					break
 				}
 			}
@@ -1258,6 +1258,11 @@ func sameRequest(a, b *model.Step) bool {
 func (s site) ruledOutBy(ex *model.Expect, v string) bool {
 	for _, a := range ex.Absent {
 		if pathWithin(s.path, canonicalPath(a)) {
+			return true
+		}
+	}
+	for _, l := range emptyLists(ex) {
+		if s.path == l || throughElement(s.path, l) {
 			return true
 		}
 	}
