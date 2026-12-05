@@ -412,7 +412,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `run.reuse_instance` | `proctor run --reuse-instance N` runs against an instance that `proctor env up` left up | No: a flag |
 | `run.script_log_tail` | A failed `prepare`, `up` or `down` shows its log's last lines, scrubbed, in the terminal and as `log_tail` in the report; a failed `prepare` is reported once, not per instance | No |
 | `run.stop_leftovers` | After `down`, Proctor stops what is still in the scripts' process group (`left_running`) | No |
-| `run.timings` | `proctor run --timings`, and instances balanced by scenario durations | No: a flag |
+| `run.timings` | `proctor run --timings none`, and instances balanced by scenario durations | No: a flag |
 | `run.timings_kept` | Runs with `environment` keep scenario durations on the machine for the next run | No |
 | `run.timings_per_checkout` | `timings.json` and `prepare.log` are kept per checkout of the repository, while instance numbers stay per project | No |
 | `sandbox` | `proctor-sandbox`, shipped with `proctor`, runs a program in a Docker container without network, with a read-only root and only the folders and variables it is given, and removes the container even when it is killed; as the cli binding's `wrapper`, the cli driver checks its options (CLI-02) and reports `proof sandbox: proven` ([proctor-sandbox](drivers/programs.md#proctor-sandbox)) | No: a program |

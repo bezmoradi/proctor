@@ -442,24 +442,8 @@ scenarios:
           equal: { $.exit_code: 3 }
           contains: { $.stdout_text: "EXE-16  proctor/environments/selfcheck/invalid-instances/specs/two.yaml: scenario W-002 cleanup[0] (stop): expect_one_of lists 1 expectation" }
 
-  - id: SELF-023
-    name: a run on three instances shares files out by an earlier report's durations, and a scenario that moved to another file keeps its duration
-    steps:
-      - id: run
-        do: cli.run
-        with: { command: run-instances-timed }
-        timeout: 60s
-        expect:
-          equal:
-            $.exit_code: 0
-            $.stdout_json.result: passed
-            $.stdout_json.instances.runs[0].specifications: [first, c, last]
-            $.stdout_json.instances.runs[1].specifications: [first, a, last]
-            $.stdout_json.instances.runs[2].specifications: [first, b1, b2, last]
-          contains: { $.stderr_text: "weights: scenario durations from --timings proctor/environments/selfcheck/instances/timings.json" }
-
   - id: SELF-024
-    name: without --timings, a run on three instances shares files out by the durations earlier runs of this checkout kept, or by steps where none were kept, as in the authoritative sandbox whose /tmp each run starts empty, and a report without scenario durations is refused
+    name: without --timings, a run on three instances shares files out by the durations earlier runs of this checkout kept, or by steps where none were kept, as in the authoritative sandbox whose /tmp each run starts empty
     steps:
       - id: kept
         do: cli.run
@@ -468,12 +452,6 @@ scenarios:
         expect:
           equal: { $.exit_code: 0, $.stdout_json.result: passed }
           matches: { $.stderr_text: "(?s).*  weights: (scenario durations from the earlier runs of this checkout \\(/[^\n]*/proctor-instances/selfcheck/checkouts/[0-9a-f]{16}/timings\\.json\\)|each scenario's steps, a table's rows sharing one row's, as no earlier run of this checkout recorded durations).*" }
-      - id: untimed
-        do: cli.run
-        with: { command: run-instances-untimed }
-        expect:
-          equal: { $.exit_code: 3, $.stdout_json.result: invalid }
-          contains: { $.stdout_text: "untimed.json records no scenario durations (duration_ms)" }
 
   - id: SELF-025
     name: a placed scenario that fails on one instance of two fails the run, counted once, while the other files pass

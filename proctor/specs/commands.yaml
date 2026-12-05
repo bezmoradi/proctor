@@ -204,7 +204,7 @@ scenarios:
           contains: { $.stdout_text: "INVALID   --rerun-failed: every scenario in proctor/environments/selfcheck/commands-paths/passed.json passed, so there is nothing to run again\n\nNothing was sent to the application.\nRESULT: INVALID (exit 3, local, non-authoritative)\n" }
 
   - id: CMD-006
-    name: run on instances refuses more than environment.instances.max, fewer than 1, more than 1 without parallel_safe and a --timings report that isn't there, and runs one instance without --instances
+    name: run on instances refuses more than environment.instances.max, fewer than 1, more than 1 without parallel_safe and a --timings value other than none, and runs one instance without --instances
     steps:
       - id: max
         do: cli.run
@@ -236,7 +236,7 @@ scenarios:
           args: [-c, proctor/environments/selfcheck/commands-paths/proctor.yaml, --timings, /tmp/proctor-commands-nowhere.json]
         expect:
           equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "INVALID   --timings: open /tmp/proctor-commands-nowhere.json: " }
+          contains: { $.stdout_text: "INVALID   --timings \"/tmp/proctor-commands-nowhere.json\": give none, to weigh each scenario by its steps; " }
       - id: one
         do: cli.run
         with:

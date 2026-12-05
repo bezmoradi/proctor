@@ -97,16 +97,6 @@ drivers:
           args: [run, -c, proctor/environments/selfcheck/instances/proctor.yaml, --instances, "3", --no-progress, --json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
-        run-instances-timed:
-          program: proctor
-          args: [run, -c, proctor/environments/selfcheck/instances/proctor.yaml, --instances, "3", --timings, proctor/environments/selfcheck/instances/timings.json, --no-progress, --json]
-          kind: observe
-          env: [PROCTOR_NO_UPDATE_CHECK]
-        run-instances-untimed:
-          program: proctor
-          args: [run, -c, proctor/environments/selfcheck/instances/proctor.yaml, --instances, "3", --timings, proctor/environments/selfcheck/instances/untimed.json, --no-progress, --json]
-          kind: observe
-          env: [PROCTOR_NO_UPDATE_CHECK]
         run-instances-split:
           program: proctor
           args: [run, -c, proctor/environments/selfcheck/instances-split/proctor.yaml, --instances, "2", --timings, none, --no-progress, --json]
