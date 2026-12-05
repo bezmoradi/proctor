@@ -384,6 +384,7 @@ var features = []string{
 	"requires",
 	"requires.series",
 	"run.base_environment",
+	"run.base_environment_modes",
 	"run.brief",
 	"run.browser_screenshots",
 	"run.env_file_authoritative",
