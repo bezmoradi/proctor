@@ -9,29 +9,23 @@ use (
 	./drivers/desktop
 	./drivers/docker
 	./drivers/dynamodb
+	./drivers/fake
 	./drivers/fs
 	./drivers/grpc
-	./drivers/grpcstub
 	./drivers/http
 	./drivers/kafka
 	./drivers/lambda
-	./drivers/mailstub
 	./drivers/mcp
 	./drivers/mongodb
 	./drivers/mysql
-	./drivers/notebook
-	./drivers/oidcstub
 	./drivers/otel
 	./drivers/postgres
 	./drivers/rabbitmq
 	./drivers/redis
-	./drivers/ses
 	./drivers/sqlite
 	./drivers/sqs
-	./drivers/stub
 	./drivers/totp
 	./drivers/ws
-	./drivers/wsstub
 	./protocol
 	./simulators
 )

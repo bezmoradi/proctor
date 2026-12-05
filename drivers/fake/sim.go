@@ -1,0 +1,305 @@
+package fake
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/fakerec"
+)
+
+const (
+	RoutesPath   = "/__proctor/routes"
+	ReceivedPath = fakerec.ReceivedPath
+	FaultsPath   = "/__proctor/faults"
+	ScriptsPath  = "/__proctor/scripts"
+	LoginsPath   = "/__proctor/logins"
+	SeedsPath    = "/__proctor/seeds"
+	MaxResponse  = 15 << 20
+)
+
+type simRoutes struct {
+	Sim     *string            `json:"sim"`
+	Mode    string             `json:"mode"`
+	Version string             `json:"version"`
+	SHA256  string             `json:"sha256"`
+	Files   *map[string]string `json:"files"`
+	Routes  []struct {
+		ID     string `json:"id"`
+		Method string `json:"method"`
+		Path   string `json:"path"`
+	} `json:"routes"`
+	Methods    []string          `json:"methods"`
+	Issuer     string            `json:"issuer"`
+	Clients    []string          `json:"clients"`
+	Users      []json.RawMessage `json:"users"`
+	Listeners  map[string]string `json:"listeners"`
+	Identities []string          `json:"identities"`
+}
+
+func (s simRoutes) routeIDs() []string {
+	ids := make([]string, len(s.Routes))
+	for i, r := range s.Routes {
+		ids[i] = r.ID
+	}
+	return ids
+}
+
+func (s simRoutes) userNames() []string {
+	var out []string
+	for _, raw := range s.Users {
+		var name string
+		if json.Unmarshal(raw, &name) == nil {
+			out = append(out, name)
+			continue
+		}
+		var u struct {
+			Name string `json:"name"`
+		}
+		if json.Unmarshal(raw, &u) == nil {
+			out = append(out, u.Name)
+		}
+	}
+	return out
+}
+
+func (d *Driver) simName() string {
+	return SimName + " " + d.mode
+}
+
+func (d *Driver) routes(ctx context.Context) (simRoutes, error) {
+	status, body, err := d.do(ctx, http.MethodGet, RoutesPath, nil)
+	if err != nil {
+		return simRoutes{}, err
+	}
+	if status == http.StatusBadRequest && bytes.Contains(body, []byte("HTTP request to an HTTPS server")) {
+		return simRoutes{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s answered 400: the endpoint serves HTTPS, and the binding's endpoint is http://; write it as https:// and give the sim's CA (its --ca-out file) as ca_bundle", RoutesPath)
+	}
+	if status != http.StatusOK {
+		e := protocol.Errorf(protocol.CauseUnreadableResponse, "GET %s answered %d; the endpoint must be %s", RoutesPath, status, d.simName())
+		e.Data.Lasting = status == http.StatusNotFound
+		return simRoutes{}, e
+	}
+	var rs simRoutes
+	if err := json.Unmarshal(body, &rs); err != nil || rs.Sim == nil {
+		return simRoutes{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s didn't answer with %s's description; the endpoint must be %s", RoutesPath, SimName, d.simName())
+	}
+	switch {
+	case *rs.Sim != SimName:
+		return simRoutes{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s answered as %q, and this fake reads %s; point the endpoint at %s", RoutesPath, *rs.Sim, d.simName(), d.simName())
+	case rs.Mode == "otel":
+		return simRoutes{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s answered as %s otel, the telemetry sim, and driver mode is %s; read it with a driver declared as official: otel, or point the endpoint at a %s", RoutesPath, SimName, d.mode, d.simName())
+	case rs.Mode != d.mode:
+		return simRoutes{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s answered as %s %s, and driver mode is %s; point the endpoint at a %s, or set the driver's policy mode to %s", RoutesPath, SimName, orNone(rs.Mode), d.mode, d.simName(), orNone(rs.Mode))
+	case d.mode == ModeGRPC && rs.Methods == nil:
+		return simRoutes{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s answered as %s without its methods; start the %s of this release", RoutesPath, d.simName(), SimName)
+	}
+	return rs, nil
+}
+
+func (d *Driver) do(ctx context.Context, method, path string, payload []byte) (int, []byte, error) {
+	what := method + " " + strings.SplitN(path, "?", 2)[0]
+	var rd io.Reader
+	if payload != nil {
+		rd = bytes.NewReader(payload)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, d.base.Scheme+"://"+d.base.Host+strings.TrimSuffix(d.base.EscapedPath(), "/")+path, rd)
+	if err != nil {
+		return 0, nil, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: %v", what, err)
+	}
+	req.Header.Set("Accept", "application/json")
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := d.client.Do(req)
+	if err != nil {
+		return 0, nil, d.requestError(ctx, what, err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxResponse+1))
+	if err != nil {
+		return 0, nil, d.requestError(ctx, what, err)
+	}
+	if len(body) > MaxResponse {
+		return 0, nil, protocol.Errorf(protocol.CauseResponseTooLarge, "%s returned more than %d bytes", what, MaxResponse)
+	}
+	return resp.StatusCode, body, nil
+}
+
+func (d *Driver) requestError(ctx context.Context, what string, err error) *protocol.Error {
+	var ne net.Error
+	if errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil || (errors.As(err, &ne) && ne.Timeout()) {
+		return protocol.Errorf(protocol.CauseTimeout, "%s timed out", what)
+	}
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		err = ue.Err
+	}
+	var rh tls.RecordHeaderError
+	var cv *tls.CertificateVerificationError
+	var ua x509.UnknownAuthorityError
+	var he x509.HostnameError
+	var ci x509.CertificateInvalidError
+	switch {
+	case strings.Contains(err.Error(), "server gave HTTP response to HTTPS client"):
+		return protocol.Lastingf(protocol.CauseUnreachable, "%s failed: the endpoint answered plain HTTP, and the binding's endpoint is https://, so it isn't %s serving TLS; write it as http://, or start the sim with --tls-name or --cert", what, d.simName())
+	case errors.As(err, &rh):
+		return protocol.Lastingf(protocol.CauseUnreachable, "%s failed: the endpoint doesn't speak TLS (%v), so it isn't %s serving HTTPS; check the endpoint's port and scheme", what, err, d.simName())
+	case errors.As(err, &cv), errors.As(err, &ua), errors.As(err, &he), errors.As(err, &ci):
+		return protocol.Lastingf(protocol.CauseUnreachable, "%s failed: %v; give the CA that signs the sim's certificate (its --ca-out file) as ca_bundle, and name the endpoint by a host name the certificate holds", what, err)
+	case strings.Contains(err.Error(), "malformed HTTP"):
+		return protocol.Lastingf(protocol.CauseUnreachable, "%s failed: the endpoint doesn't answer HTTP (%v), so it isn't %s; if it serves HTTPS, write the endpoint as https://", what, err, d.simName())
+	}
+	return protocol.Errorf(protocol.CauseUnreachable, "%s failed: %v", what, err)
+}
+
+type simError struct {
+	Error   string         `json:"error"`
+	Code    string         `json:"code"`
+	Fault   map[string]any `json:"fault"`
+	Script  map[string]any `json:"script"`
+	Login   map[string]any `json:"login"`
+	Seed    map[string]any `json:"seed"`
+	Control map[string]any `json:"control"`
+}
+
+func (e simError) active() map[string]any {
+	for _, m := range []map[string]any{e.Fault, e.Script, e.Login, e.Seed, e.Control} {
+		if m != nil {
+			return m
+		}
+	}
+	return nil
+}
+
+func readSimError(body []byte) simError {
+	var e simError
+	_ = json.Unmarshal(body, &e)
+	return e
+}
+
+type control struct {
+	op      string
+	path    string
+	noun    string
+	target  func(out map[string]any) string
+	unknown []string
+	advice  string
+	summary func(c controlResult) string
+}
+
+type controlResult struct {
+	id        string
+	target    string
+	expiresAt string
+	lastSeq   uint64
+	payload   []byte
+}
+
+func (d *Driver) post(ctx context.Context, c control, req any, want string) (protocol.CallResult, error) {
+	start := time.Now()
+	payload, err := json.Marshal(req)
+	if err != nil {
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: %v", c.op, err)
+	}
+	status, body, err := d.do(ctx, http.MethodPost, c.path, payload)
+	if err != nil {
+		return protocol.CallResult{}, err
+	}
+	se := readSimError(body)
+	switch {
+	case status == http.StatusConflict && se.active() != nil:
+		a := se.active()
+		on := firstText(a, "target", "route", "method", "client", "user")
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: a %s on %s would overlap the active %s %v on %s, which expires at %v; one an earlier scenario or run left behind blocks a new one until it expires or is deleted with DELETE %s/%v", RuleOverlap, c.noun, want, c.noun, a["id"], on, a["expires_at"], c.path, a["id"])
+	case status == http.StatusNotFound && slices.Contains(c.unknown, se.Code):
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: %s; %s", RuleUnknown, se.Error, c.advice)
+	case status == http.StatusNotFound:
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "POST %s answered 404; the endpoint must be %s", c.path, d.simName())
+	case status == http.StatusBadRequest:
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: the sim refused the %s: %s", RuleArgs, c.noun, se.Error)
+	case status != http.StatusCreated:
+		return protocol.CallResult{}, protocol.Errorf(protocol.CauseUnreadableResponse, "POST %s answered %d: %s", c.path, status, se.Error)
+	}
+	var out map[string]any
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	if err := dec.Decode(&out); err != nil {
+		return protocol.CallResult{}, protocol.Errorf(protocol.CauseUnreadableResponse, "POST %s: the answer is not a %s from %s", c.path, c.noun, d.simName())
+	}
+	id, _ := out["id"].(string)
+	last, lerr := fakerec.AfterValue(out["last_seq"])
+	if id == "" || out["last_seq"] == nil || lerr != nil {
+		return protocol.CallResult{}, protocol.Errorf(protocol.CauseUnreadableResponse, "POST %s: the answer is not a %s from %s", c.path, c.noun, d.simName())
+	}
+	res := controlResult{id: id, target: c.target(out), lastSeq: last, payload: payload}
+	res.expiresAt, _ = out["expires_at"].(string)
+	d.open[id] = opened{path: c.path, what: res.target}
+	excerpt := string(payload)
+	if len(excerpt) > 4000 {
+		excerpt = excerpt[:4000] + "..."
+	}
+	return protocol.CallResult{
+		Fact:   map[string]any{"id": res.id, "target": res.target, "active": true, "expires_at": res.expiresAt, "last_seq": res.lastSeq},
+		Handle: id,
+		Evidence: protocol.Evidence{
+			Summary:        c.summary(res),
+			RequestExcerpt: "POST " + c.path + "\n" + excerpt,
+			DurationMS:     time.Since(start).Milliseconds(),
+		},
+	}, nil
+}
+
+func firstText(m map[string]any, keys ...string) string {
+	for _, k := range keys {
+		if s, ok := m[k].(string); ok && s != "" {
+			return s
+		}
+	}
+	return "(unknown)"
+}
+
+func textOf(m map[string]any, key string) string {
+	s, _ := m[key].(string)
+	return s
+}
+
+func (d *Driver) deleteControl(ctx context.Context, path, id string) error {
+	status, body, err := d.do(ctx, http.MethodDelete, path+"/"+url.PathEscape(id), nil)
+	if err != nil {
+		return err
+	}
+	switch status {
+	case http.StatusNoContent:
+		return nil
+	case http.StatusNotFound:
+		if strings.HasPrefix(readSimError(body).Code, "unknown_") {
+			return nil
+		}
+	}
+	return protocol.Errorf(protocol.CauseUnreadableResponse, "DELETE %s/%s answered %d: %s", path, id, status, readSimError(body).Error)
+}
+
+func short(d time.Duration) string {
+	switch {
+	case d >= time.Hour && d%time.Hour == 0:
+		return fmt.Sprintf("%dh", d/time.Hour)
+	case d >= time.Minute && d%time.Minute == 0:
+		return fmt.Sprintf("%dm", d/time.Minute)
+	case d >= time.Second && d%time.Second == 0:
+		return fmt.Sprintf("%ds", d/time.Second)
+	}
+	return d.String()
+}
