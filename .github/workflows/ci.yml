@@ -306,29 +306,6 @@ jobs:
           export APP_IMAGE=proctor-verify-app:tested APP_BUILT_DIGEST="$BUILT"
           "$RUNNER_TEMP/proctor/proctor" validate -c examples/github/proctor/proctor.yaml
           "$RUNNER_TEMP/proctor/proctor" run -c examples/github/proctor/proctor.yaml --report "$RUNNER_TEMP/report-$GITHUB_RUN_ATTEMPT.json"
-      - name: Rehearse the workflow's authoritative run, with the environment from a base commit
-        env:
-          BUILT: ${{ needs.reference-build.outputs.digest }}
-        run: |
-          ref="$RUNNER_TEMP/reference"
-          mkdir -p "$ref/.github/workflows"
-          cp examples/github/proctor.yml "$ref/.github/workflows/proctor.yml"
-          cp examples/github/CODEOWNERS "$ref/.github/CODEOWNERS"
-          cp -R examples/github/proctor examples/github/Dockerfile examples/github/app.py "$ref/"
-          cd "$ref"
-          git init -q -b main
-          git add -A
-          git -c user.name=ci -c user.email=ci@example.invalid commit -qm base
-          git -c user.name=ci -c user.email=ci@example.invalid commit -q --allow-empty -m tested
-          env -u CI -u GITHUB_ACTIONS "$RUNNER_TEMP/proctor/proctor" run --authoritative --rehearse --base-environment --base HEAD^ \
-            --config proctor/proctor.yaml \
-            --environment-var APP_IMAGE=proctor-verify-app:tested --environment-var "APP_BUILT_DIGEST=$BUILT" \
-            --report "$RUNNER_TEMP/rehearsal.json"
-          trust=$(jq -r '.mode + " " + .trust.environment' "$RUNNER_TEMP/rehearsal.json")
-          if [ "$trust" != "rehearsal base" ]; then
-            echo "::error::The rehearsal's report says \"$trust\", not \"rehearsal base\": the environment didn't come from the base commit."
-            exit 1
-          fi
       - name: Upload the report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -99,15 +99,14 @@ Not shown by it: an approval by a second account turning `BLOCKED` into mergeabl
 The `reference-build`, `reference-verify` and `reference-verdict` jobs of [Proctor's CI](../../.github/workflows/ci.yml) run this folder on every pull request, and its `workflows` job lints both workflow files:
 
 - `reference-build` runs the workflow's build step in this folder and uploads the image.
-- `reference-verify`, with only `contents: read`, downloads the image, checks its ID as the workflow does, and runs `proctor validate` and `proctor run` on `proctor/` in local mode, with `APP_IMAGE` and `APP_BUILT_DIGEST` set as the workflow passes them. It then copies the files into a new repository as the table says, commits them as the base and an empty commit as the tested one, and rehearses the workflow's run with `proctor run --authoritative --rehearse --base-environment`: Proctor runs the base commit's `up.sh` and `down.sh` from a copy outside the checkout and checks the binding's image digests (REP-11), and the job checks that the report says the environment came from the base.
+- `reference-verify`, with only `contents: read`, downloads the image, checks its ID as the workflow does, and runs `proctor validate` and `proctor run` on `proctor/` in local mode, with `APP_IMAGE` and `APP_BUILT_DIGEST` set as the workflow passes them.
 - `reference-verdict` runs with `if: always()`, downloads this attempt's report and runs `proctor report verdict` with `--github` and `--needs`, as the workflow's verdict job does, in local mode.
 - `workflows` runs actionlint and zizmor on `proctor.yml` and `proctor-cli.yml`, with a commit in place of `<commit>`.
 
-So the build step, the image's ID checks, the pinned images, the environment scripts, the tokens from the identity provider, the binding, the environment taken from a base commit, the artifacts passed between jobs and the verdict's `--needs` check all run for real. These don't, since only a pull request in a repository configured as above can run them:
+So the build step, the image's ID checks, the pinned images, the environment scripts, the tokens from the identity provider, the binding, the artifacts passed between jobs and the verdict's `--needs` check all run for real. These don't, since only a pull request in a repository configured as above can run them:
 
 - the `setup-proctor` action with a release pin: the jobs build Proctor from the pull request instead, so the example always runs with the code beside it;
-- the job's OIDC identity (MODE-03), whether the workflow changed (MODE-04), `--github-event` and GitHub's CODEOWNERS check (INT-11), which a rehearsal skips; and so the verdict checks a local report here, not an authoritative one;
+- the authoritative run: the job's OIDC identity (MODE-03), whether the workflow changed (MODE-04), `--github-event`, GitHub's CODEOWNERS check (INT-11) and the environment taken from the base commit (`--base-environment`, which a [rehearsal](../../docs/guides/ci-github.md#rehearsing-a-run) on your machine checks); so the verdict checks a local report here, not an authoritative one;
 - CODEOWNERS, branch protection, reviews, labels, merge queues and forks;
 - `proctor-cli.yml`, beyond the lint; Proctor's own [self-check](../../docs/development.md#self-check) runs a cli suite in authoritative mode, with a verifier built from the base commit.
 
-`--rehearse` refuses to run when `CI` or `GITHUB_ACTIONS` is set, so that a CI job can't pass a rehearsal off as the authoritative run. `reference-verify` unsets both for the rehearsal alone, and nothing reads its report but the check that the environment came from the base.
