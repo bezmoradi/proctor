@@ -14,7 +14,7 @@ CI's Markdown and link checks cover every tracked `.md` file, so a moved heading
 
 ## Compatibility
 
-**Proctor is never backward compatible, and that is on purpose; don't add compatibility code, even when it looks kind to users.** A release supports only itself: older releases get no fixes or support. Users aren't stranded, though: every release stays published, a project pins the release it was written for, and Proctor refuses a project written for another release with a clear message instead of misreading it, so a team keeps running its old release without issues until it chooses to move.
+**Proctor is never backward compatible, and that is on purpose; don't add compatibility code, even when it looks kind to users.** A release supports only itself: older releases get no fixes or support. Users aren't stranded, though: every release stays published, a project names the release series it was written for (`requires.proctor`, such as `"0.8"`), and Proctor refuses a project written for another series with a clear message instead of misreading it, so a team keeps running its old release without issues until it chooses to move.
 
 When renaming, removing or reshaping a command, flag, configuration key, specification field, rule ID, result reason, report field, exit code or driver protocol message makes Proctor better, change it outright: no aliases, deprecation warnings, fallbacks that still accept the old form, or migration code, and `docs/` describes only the new behavior. Move everything in this repository that uses the old form, such as `proctor/`, `examples/`, the drivers and the simulators, in the same change.
 
