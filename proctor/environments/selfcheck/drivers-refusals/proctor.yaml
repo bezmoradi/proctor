@@ -11,7 +11,8 @@ drivers:
       commands:
         count:
           program: sh
-          args: [-c, "echo 1"]
+          args: [-c, "echo 1", count]
+          extra_args: 1
           kind: observe
           targets: [things]
         wipe:

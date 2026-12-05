@@ -4,6 +4,10 @@ scenarios:
   - id: I-001
     name: passes but leaves state behind
     steps:
+      - id: was-clean
+        do: cli.run
+        with: { command: state }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "clean\n" } }
       - id: leave
         do: cli.run
         with: { command: leave }
@@ -16,6 +20,10 @@ scenarios:
   - id: I-002
     name: runs in the environment I-001 left, and clears it
     steps:
+      - id: was-left
+        do: cli.run
+        with: { command: state }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "left\n" } }
       - id: clear
         do: cli.run
         with: { command: clear }
@@ -36,6 +44,10 @@ scenarios:
   - id: I-004
     name: leaves state behind again, and is blamed for it
     steps:
+      - id: was-clean
+        do: cli.run
+        with: { command: state }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "clean\n" } }
       - id: leave
         do: cli.run
         with: { command: leave }
@@ -48,6 +60,10 @@ scenarios:
   - id: I-005
     name: runs in the environment I-004 left, and clears it
     steps:
+      - id: was-left
+        do: cli.run
+        with: { command: state }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "left\n" } }
       - id: clear
         do: cli.run
         with: { command: clear }

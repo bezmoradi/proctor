@@ -24,11 +24,12 @@ scenarios:
         expect: { equal: { $.status: 201, $.body.id: k-1 } }
         save:
           key: { from: $.body.key, secret: true, credential_for: key_holder }
+          key_id: $.body.id
       - id: keys
         do: api.request
         identity: signed_in
         with: { method: GET, path: /api/keys }
-        expect: { equal: { $.status: 200, "$.body.keys[0].id": k-1 } }
+        expect: { equal: { $.status: 200, "$.body.keys[0].id": "${key_id}" } }
       - id: data
         do: api.request
         identity: key_holder

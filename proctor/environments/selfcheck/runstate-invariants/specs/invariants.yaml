@@ -4,6 +4,10 @@ scenarios:
   - id: I-001
     name: starts where up left state behind, and clears it
     steps:
+      - id: was-left
+        do: cli.run
+        with: { command: state }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "left\n" } }
       - id: clear
         do: cli.run
         with: { command: clear }
@@ -16,6 +20,10 @@ scenarios:
   - id: I-002
     name: passes but leaves state behind
     steps:
+      - id: was-clean
+        do: cli.run
+        with: { command: state }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "clean\n" } }
       - id: leave
         do: cli.run
         with: { command: leave }
@@ -36,6 +44,10 @@ scenarios:
   - id: I-004
     name: clears the state I-002 left
     steps:
+      - id: was-left
+        do: cli.run
+        with: { command: state }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "left\n" } }
       - id: clear
         do: cli.run
         with: { command: clear }
@@ -48,6 +60,10 @@ scenarios:
   - id: I-005
     name: removes the probe an invariant runs, so the invariant can't be checked
     steps:
+      - id: was-present
+        do: cli.run
+        with: { command: probe-state }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "present\n" } }
       - id: break
         do: cli.run
         with: { command: break-probe }
@@ -60,6 +76,10 @@ scenarios:
   - id: I-006
     name: puts the probe back
     steps:
+      - id: was-gone
+        do: cli.run
+        with: { command: probe-state }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "gone\n" } }
       - id: mend
         do: cli.run
         with: { command: mend-probe }
@@ -72,6 +92,14 @@ scenarios:
   - id: I-007
     name: leaves state behind and removes the probe, so one invariant fails and the other can't be checked
     steps:
+      - id: was-clean
+        do: cli.run
+        with: { command: state }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "clean\n" } }
+      - id: was-present
+        do: cli.run
+        with: { command: probe-state }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "present\n" } }
       - id: leave
         do: cli.run
         with: { command: leave }
@@ -92,6 +120,14 @@ scenarios:
   - id: I-008
     name: puts the probe back and clears the state I-007 left
     steps:
+      - id: was-gone
+        do: cli.run
+        with: { command: probe-state }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "gone\n" } }
+      - id: was-left
+        do: cli.run
+        with: { command: state }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "left\n" } }
       - id: mend
         do: cli.run
         with: { command: mend-probe }
@@ -112,6 +148,10 @@ scenarios:
   - id: I-009
     name: passes but leaves state behind
     steps:
+      - id: was-clean
+        do: cli.run
+        with: { command: state }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "clean\n" } }
       - id: leave
         do: cli.run
         with: { command: leave }
@@ -124,6 +164,10 @@ scenarios:
   - id: I-010
     name: removes the probe while the state I-009 left is still there
     steps:
+      - id: was-present
+        do: cli.run
+        with: { command: probe-state }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "present\n" } }
       - id: break
         do: cli.run
         with: { command: break-probe }
@@ -136,6 +180,14 @@ scenarios:
   - id: I-011
     name: puts the probe back and clears the state I-009 left
     steps:
+      - id: was-gone
+        do: cli.run
+        with: { command: probe-state }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "gone\n" } }
+      - id: was-left
+        do: cli.run
+        with: { command: state }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "left\n" } }
       - id: mend
         do: cli.run
         with: { command: mend-probe }

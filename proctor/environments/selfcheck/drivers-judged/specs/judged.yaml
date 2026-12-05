@@ -34,7 +34,7 @@ scenarios:
     steps:
       - id: refused
         do: otlp.request
-        with: { method: POST, path: /v1/traces, headers: { Content-Type: text/plain }, body_text: spans }
+        with: { method: POST, path: /v1/traces, headers: { Content-Type: text/plain }, body_text: 6b8efff798038103d269b633813fc60c }
         expect: { equal: { $.status: 415 } }
       - id: none
         do: otel.spans

@@ -13,7 +13,8 @@ drivers:
           targets: [stamp]
         stamped:
           program: sh
-          args: [-c, "echo stamped"]
+          args: [-c, "echo stamped", stamped]
+          extra_args: 1
           kind: observe
           targets: [stamp]
         ok:
@@ -40,7 +41,8 @@ drivers:
           destructive: true
         look:
           program: sh
-          args: [-c, "echo empty"]
+          args: [-c, "echo empty", look]
+          extra_args: 1
           kind: observe
           targets: [store]
   other:

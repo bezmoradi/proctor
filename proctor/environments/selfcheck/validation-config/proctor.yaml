@@ -18,7 +18,8 @@ drivers:
           targets: [stamp]
         stamped:
           program: sh
-          args: [-c, "echo stamped"]
+          args: [-c, 'echo "$1"', stamped]
+          extra_args: 1
           kind: observe
           targets: [stamp]
   other:

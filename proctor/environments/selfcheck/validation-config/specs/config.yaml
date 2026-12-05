@@ -26,5 +26,5 @@ scenarios:
         expect: { equal: { $.exit_code: 0 } }
       - id: stamped
         do: cli.run
-        with: { command: stamped }
-        expect: { equal: { $.exit_code: 0, $.stdout_text: "stamped\n" } }
+        with: { command: stamped, args: ["stamped-${run.id}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "stamped-${run.id}\n" } }

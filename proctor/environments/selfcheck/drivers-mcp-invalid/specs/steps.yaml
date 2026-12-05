@@ -69,6 +69,7 @@ scenarios:
         on: s
         with: { name: delete_note, arguments: { id: n1 } }
         expect: { equal: { $.is_error: false } }
+        save: { deleted: $.structured.id }
       - id: listed
         do: mcp.call_tool
         on: s
@@ -76,3 +77,4 @@ scenarios:
         expect:
           equal: { $.is_error: false }
           any: { $.structured.notes: { title: groceries } }
+          none: { $.structured.notes: { id: "${deleted}" } }

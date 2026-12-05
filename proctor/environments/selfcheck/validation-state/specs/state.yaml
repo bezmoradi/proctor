@@ -53,7 +53,7 @@ scenarios:
         expect: { equal: { $.exit_code: 0 } }
       - id: stamped
         do: cli.run
-        with: { command: stamped }
+        with: { command: stamped, args: ["${run.id}"] }
         expect: { equal: { $.exit_code: 0, $.stdout_text: "stamped\n" } }
 
   - id: S-006
@@ -95,7 +95,7 @@ scenarios:
       - id: read
         do: cli.run
         with: { command: read }
-        expect: { equal: { $.exit_code: 0, $.stdout_text: "note\n" } }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "${run.id}\n" } }
 
   - id: S-009
     name: wipes a fixed target it never read
@@ -106,7 +106,7 @@ scenarios:
         expect: { equal: { $.exit_code: 0 } }
       - id: look
         do: cli.run
-        with: { command: look }
+        with: { command: look, args: ["${run.id}"] }
         expect: { equal: { $.exit_code: 0, $.stdout_text: "empty\n" } }
 
   - id: S-010
@@ -122,7 +122,7 @@ scenarios:
         expect: { equal: { $.exit_code: 0 } }
       - id: look
         do: cli.run
-        with: { command: look }
+        with: { command: look, args: ["${run.id}"] }
         expect: { equal: { $.exit_code: 0, $.stdout_text: "empty\n" } }
 
   - id: S-011
@@ -153,7 +153,7 @@ scenarios:
         expect: { equal: { $.exit_code: 0 } }
       - id: look
         do: cli.run
-        with: { command: look }
+        with: { command: look, args: ["${run.id}"] }
         expect: { equal: { $.exit_code: 0, $.stdout_text: "empty\n" } }
 
   - id: S-013

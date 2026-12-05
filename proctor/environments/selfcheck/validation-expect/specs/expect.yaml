@@ -9,7 +9,7 @@ scenarios:
         with: { command: touch }
       - id: ok
         do: cli.run
-        with: { command: ok }
+        with: { command: ok, args: ["${run.id}"] }
         expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
 
   - id: E-002
@@ -81,7 +81,7 @@ scenarios:
         expect: { equal: { $.exit_code: 0, $.stdout_text: "touched\n" } }
       - id: window
         do: cli.run
-        with: { command: ok }
+        with: { command: ok, args: ["${run.id}"] }
         eventually: {}
         expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
       - id: half

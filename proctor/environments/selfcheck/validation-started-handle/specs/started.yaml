@@ -6,7 +6,7 @@ scenarios:
     steps:
       - id: write
         do: cli.run
-        with: { command: write }
+        with: { command: write, args: ["ready-${run.id}"] }
         expect: { equal: { $.exit_code: 0 } }
       - id: start
         do: cli.start
@@ -17,7 +17,7 @@ scenarios:
         do: cli.output
         on: shown
         eventually: { within: 2s, every: 100ms }
-        expect: { contains: { $.stdout_text: ready } }
+        expect: { contains: { $.stdout_text: "ready-${run.id}" } }
   - id: S-RELATED
     name: through a relation, a program started after an act on another driver checks it
     steps:
@@ -28,13 +28,13 @@ scenarios:
       - id: start
         do: cli.start
         as: client
-        with: { command: client }
+        with: { command: client, args: ["connected-${run.id}"] }
         expect: { equal: { $.started: true } }
       - id: connected
         do: cli.output
         on: client
         eventually: { within: 2s, every: 100ms }
-        expect: { contains: { $.stdout_text: connected } }
+        expect: { contains: { $.stdout_text: "connected-${run.id}" } }
   - id: S-EARLY
     name: a connection opened before the act hears what it sent
     steps:

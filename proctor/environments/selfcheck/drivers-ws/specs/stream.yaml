@@ -109,6 +109,10 @@ scenarios:
   - id: W-005
     name: a client sends a message whose reply waits 30s, and the scenario ends before the reply
     steps:
+      - id: none-yet
+        do: stream.sessions
+        with: { route: slow }
+        expect: { equal: { $.count: 0 } }
       - id: connect
         do: app.connect
         as: sock

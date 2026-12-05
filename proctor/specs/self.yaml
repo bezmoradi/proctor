@@ -208,19 +208,19 @@ scenarios:
             $.stdout_json.scenarios[0].result: PASS
             $.stdout_json.scenarios[1].result: FAIL
             $.stdout_json.scenarios[2].result: PASS
-            $.stdout_json.scenarios[2].steps[4].id: clear-fallback
-            $.stdout_json.scenarios[2].steps[4].result: NOT_RUN
-            $.stdout_json.scenarios[2].steps[4].reason: cleanup_not_needed
+            $.stdout_json.scenarios[2].steps[5].id: clear-fallback
+            $.stdout_json.scenarios[2].steps[5].result: NOT_RUN
+            $.stdout_json.scenarios[2].steps[5].reason: cleanup_not_needed
             $.stdout_json.scenarios[2].cleanup: NOT_NEEDED
             $.stdout_json.scenarios[3].result: FAIL
             $.stdout_json.scenarios[3].cleanup: PASS
             $.stdout_json.scenarios[3].first_failure: broken
-            $.stdout_json.scenarios[3].steps[3].reason: earlier_step_failed
-            $.stdout_json.scenarios[3].steps[4].id: cleared
-            $.stdout_json.scenarios[3].steps[4].result: FAIL
-            $.stdout_json.scenarios[3].steps[4].after_skipped_act: true
-            $.stdout_json.scenarios[3].steps[5].id: clear-fallback
-            $.stdout_json.scenarios[3].steps[5].result: PASS
+            $.stdout_json.scenarios[3].steps[4].reason: earlier_step_failed
+            $.stdout_json.scenarios[3].steps[5].id: cleared
+            $.stdout_json.scenarios[3].steps[5].result: FAIL
+            $.stdout_json.scenarios[3].steps[5].after_skipped_act: true
+            $.stdout_json.scenarios[3].steps[6].id: clear-fallback
+            $.stdout_json.scenarios[3].steps[6].result: PASS
             $.stdout_json.scenarios[4].result: ERROR
             $.stdout_json.scenarios[4].reason: left_state_behind
             $.stdout_json.scenarios[4].left_state_behind[0].id: clean

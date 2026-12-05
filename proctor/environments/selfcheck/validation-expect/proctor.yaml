@@ -8,7 +8,8 @@ drivers:
       commands:
         ok:
           program: sh
-          args: [-c, "echo ok"]
+          args: [-c, "echo ok", ok]
+          extra_args: 1
           kind: observe
           targets: [checks]
         json:

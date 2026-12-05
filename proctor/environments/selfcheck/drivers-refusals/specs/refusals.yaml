@@ -30,7 +30,7 @@ scenarios:
         expect: { equal: { $.status: 204 }, absent: [$.body, $.body_text] }
       - id: gone
         do: http.request
-        with: { method: GET, path: /api/things/fixed }
+        with: { method: GET, path: /api/things/fixed, query: { run: "${run.id}" } }
         expect: { equal: { $.status: 404, $.body.error: not_found } }
 
   - id: H-004
@@ -42,7 +42,7 @@ scenarios:
         expect: { equal: { $.status: 200 }, present: [$.body.removed] }
       - id: gone
         do: http.request
-        with: { method: GET, path: /api/remove }
+        with: { method: GET, path: /api/remove, query: { id: fixed } }
         expect: { equal: { $.status: 404, $.body.error: not_found } }
 
   - id: H-005
@@ -84,7 +84,7 @@ scenarios:
         expect: { equal: { $.exit_code: 0 } }
       - id: count
         do: cli.run
-        with: { command: count }
+        with: { command: count, args: [fixed] }
         expect: { equal: { $.exit_code: 0, $.stdout_text: "0\n" } }
 
   - id: C-003

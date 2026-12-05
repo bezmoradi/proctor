@@ -24,6 +24,10 @@ scenarios:
         as: c
         with: { route: stream, on_message: [{ match: { text: ping }, reply: [{ json: { id: "{{message.id}}" } }] }] }
         expect: { equal: { $.active: true } }
+      - id: before-close
+        do: stream.sessions
+        with: { route: stream }
+        expect: { equal: { $.count: 1 } }
       - id: reserved-close
         do: stream.script
         as: d
