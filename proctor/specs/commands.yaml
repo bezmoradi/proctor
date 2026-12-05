@@ -438,7 +438,7 @@ scenarios:
             $.stdout_text: "(?s)\\{\n  \"version\": \"[^\"]+\",\n  \"protocol\": 2,\n  \"features\": \\[\n.*\n    \"run\\.instances\",\n.*\n    \"validate\\.no_git\",\n.*\\]\n\\}\n"
 
   - id: CMD-012
-    name: proctor alone, an unknown command, proctor mutants and report alone and the removed logs normalize and report failed exit 3, and proctor -v prints the version
+    name: proctor alone, an unknown command, proctor mutants and report alone and the removed logs normalize, report failed and -v exit 3
     steps:
       - id: alone
         do: cli.run
@@ -477,8 +477,7 @@ scenarios:
         do: cli.run
         with: { command: commands-proctor, args: [-v] }
         expect:
-          equal: { $.exit_code: 0, $.stderr_text: "" }
-          matches: { $.stdout_text: "[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown shorthand flag: 'v' in -v\nRun 'proctor --help' for usage.\n" }
 
   - id: CMD-013
     name: a rehearsal of an authoritative run skips only the OIDC identity and GitHub's CODEOWNERS check, says so, and still refuses a binding's malformed programs (REP-11), an --env-file inside the checkout (MODE-01) and a cli driver without a wrapper or a container (MODE-06); version --features lists rehearsals, program subjects, the authoritative --env-file, the UNOWNED count, the INT-11 404 cause, INT-23 and MODE-06

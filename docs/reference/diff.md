@@ -29,7 +29,7 @@ PROCTOR: 1 weakening(s), 0 changed action(s) or expectation(s), 0 added step(s),
 
 - One `PROCTOR WEAKENING:` line for each weakening, in the full output's order: its place, kind, `assertions_lost` when there are any, and detail, cut at 160 characters. One `PROCTOR NOTE:` line for each piece of [information](#information), which is never a weakening. Then one `PROCTOR:` line counting the weakenings, the changed actions and expectations (an edited approved file among them), the added steps and the changed protected files; a code owner must approve every protected change, weakening or not.
 - Only the `PROCTOR NOTE:` lines when no protected file changed but there is information, such as a changed file outside the protected paths that the environment reads or that names Proctor, and nothing at all when there is neither, so a hook stays silent on a clean tree.
-- The exit code is `proctor diff`'s: 0 whether or not there are weakenings, so a hook that prints it never fails. A script that must tell them apart gives `--fail-on-weakening`, which exits 1 when there is at least one (feature `diff.fail_on_weakening`), or reads `weakenings` from `--json`. `--brief` and `--json` don't go together (exit 3).
+- The exit code is `proctor diff`'s: 0 whether or not there are weakenings, so a hook that prints it never fails. A script that must tell them apart reads `weakenings` from `--json`. `--brief` and `--json` don't go together (exit 3).
 
 ## proctor diff kinds
 
@@ -117,7 +117,7 @@ A step reads when it does in either commit. A step whose kind the configuration 
 
 ## Information
 
-Information is listed under `Information (not weakenings)`, after the added steps, and before `Protected changes against base: none` when no protected file changed (`information` with `--json`, each with `kind`, `detail` and `scenario` or `file`, and `PROCTOR NOTE:` lines with `--brief`). An authoritative run prints a `NOTE` line for each, and its job summary lists them under `Information: not weakenings`. It is never a weakening, never counted by `--fail-on-weakening`, and needs nothing beyond the approval a changed protected file needs anyway.
+Information is listed under `Information (not weakenings)`, after the added steps, and before `Protected changes against base: none` when no protected file changed (`information` with `--json`, each with `kind`, `detail` and `scenario` or `file`, and `PROCTOR NOTE:` lines with `--brief`). An authoritative run prints a `NOTE` line for each, and its job summary lists them under `Information: not weakenings`. It is never a weakening, never counted in `weakenings`, and needs nothing beyond the approval a changed protected file needs anyway.
 
 - `scenario_kills_no_mutant`: when the head's configuration has `mutation.mutants` and its file decodes as a list of mutants, each scenario or table case the change adds that no mutant names in `killed_by` (feature `diff.scenario_kills_no_mutant`). Nothing shows that it catches any declared defect: a scenario written beside the code can assert what the code does rather than what was agreed, and a mutant it kills is evidence that it doesn't. Add a mutant that plants the defect the scenario is meant to catch, with `killed_by` naming it; an added mutant isn't a weakening, while adding the scenario to an existing mutant's `killed_by` is `mutant_changed`. A mutant without `killed_by` names no scenario, so it doesn't count. See [Mutation testing](../guides/mutation-testing.md).
 

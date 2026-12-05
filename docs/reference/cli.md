@@ -32,7 +32,7 @@
 
 - `validate`, `diff`, `run`, `approve`, `mutate`, `drivers pin`, `env up`, `env down`, `env status` and `ci approval` take `-r, --repo DIR` (default `.`) and `-c, --config FILE` (default `proctor/proctor.yaml`); all of them but `approve` and `ci approval`, which always prints JSON, take `--json`, and so do `report show` and `version`. `-r`, `-c` and `run`'s `-b, --binding FILE` are the only short flags, and each means the same flag wherever it is taken. A `run --json` refused before it starts, local or authoritative, prints the refusal's report on stdout, as `--report` gets it, and its message on stderr; an `env` command's `--json` prints [the env report](reports.md#the-env-report), its refusals included.
 - A command that reads a report takes it as its last argument, with no default: `report show ID… REPORT`, `report verdict REPORT` and `mutants html REPORT`. `run --rerun-failed REPORT` and `run --timings REPORT` read one as an option of a run.
-- `proctor -v` prints the version. `proctor` alone, and `proctor mutants`, `drivers`, `env`, `sims`, `report` and `ci` alone, print their help on stderr and exit 3, as an unknown command does.
+- `proctor version` prints the version. `proctor` alone, and `proctor mutants`, `drivers`, `env`, `sims`, `report` and `ci` alone, print their help on stderr and exit 3, as an unknown command does.
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -42,7 +42,6 @@
 | `diff --pr-head REV` | | `--head` is then GitHub's test merge, whose first parent is the base; a `--head` that isn't a merge of two parents, or whose second parent isn't REV, is refused (exit 4, INT-09) |
 | `diff --working-tree` | | compare the merge base of `--base` and `HEAD` with the working tree instead of a `--head` commit |
 | `diff --brief` | | one `PROCTOR WEAKENING:` line per weakening and a count line, or nothing when no protected file changed; not with `--json` (exit 3). See [Brief output](diff.md#brief-output) |
-| `diff --fail-on-weakening` | | exit 1, `result: failed` with `--json`, when there is a weakening |
 | `diff --github-event` | | compare the commit `--head` names (default `HEAD`), which must be `GITHUB_SHA`, with the base the job's event gives; not with `--base`, `--pr-head`, `--base-dir`, `--head-dir` or `--working-tree` (exit 3, MODE-07). See [The GitHub event](../guides/ci-github.md#the-github-event) |
 | `run`, `mutate`: `--call-timeout` | `10s`, or `time_limits.max_call` if that is shorter | the limit for each driver call of a step without its own `timeout` or a limit from its driver's policy, such as a cli command's or a postgres connection's `timeout`; at most `time_limits.max_call`, or nothing starts (exit 3, TIME-13) |
 | `run`, `mutate`: `--ready-timeout` | `30s` | how long to wait for every driver to report its target ready |
@@ -73,7 +72,6 @@
 | `mutate --mutants ID[,ID…]` | every mutant | run only these mutants, by id, comma-separated or with the flag repeated; the baseline always runs. An id that isn't a mutant is refused (exit 3), and the message says to use `--only` when it names a scenario, table or specification |
 | `mutate --only ID[,ID…]` | every scenario | run the baseline and every mutant against only these scenarios, tables, table cases or specification ids, as `run --only` takes them, comma-separated or with the flag repeated, in file order; every selected mutant's `killed_by` must be among them (exit 3) |
 | `mutate --killed-by-only` | every scenario for every mutant | run each mutant that has `killed_by` against only those scenarios, and the baseline against the scenarios all the selected mutants' `killed_by` name, or against every selected scenario when a selected mutant has no `killed_by`, as every such mutant runs; see [Run each mutant against its killed_by](../guides/mutation-testing.md#run-each-mutant-against-its-killed_by) |
-| `mutate --scenario-progress` | | also write `run`'s progress line on stderr as each scenario of each copy finishes; refused with `--no-progress` (exit 3) |
 | `mutants html REPORT` | | a report of at most 512 MiB |
 | `report verdict --mode MODE` | `authoritative` | the mode the report must have: `authoritative` or `local`; a rehearsal never passes |
 | `report verdict --commit SHA` | | the full commit ID the report must have tested: `provenance.tested_commit`, or in a local report `provenance.commit` with `provenance.worktree_dirty: false` |

@@ -104,7 +104,6 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `diff.driver_timeout_longer` | `proctor diff` lists `driver_timeout_longer` for a longer cli command or lambda function, cassandra, mongodb, mysql or postgres connection, or sqlite database `timeout` | No |
 | `diff.environment` | `proctor diff` lists `environment_changed` and `environment_script_changed` | No |
 | `diff.expect_logs_narrowed` | `proctor diff` doesn't list an `expect_logs` mapping that holds every key of an earlier one, with equal values, as `log_error_allowed` | No |
-| `diff.fail_on_weakening` | `proctor diff --fail-on-weakening` exits 1 when it finds a weakening | No: a flag |
 | `diff.folders` | `proctor diff --base-dir DIR --head-dir DIR` | No: a flag |
 | `diff.github_event` | `proctor diff --github-event`: the base from the GitHub Actions job's event ([The GitHub event](../guides/ci-github.md#the-github-event)) | No: a flag |
 | `diff.identities` | `proctor diff` lists `identity_type_changed` and `step_identity_changed`, and not an identity renamed with every step that used it | No |
@@ -310,7 +309,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `mutate.instance_slot` | `proctor mutate` takes one instance number, as `run` does, and passes `PROCTOR_INSTANCE` to its scripts | No |
 | `mutate.killed_by_only` | `proctor mutate --killed-by-only` runs each mutant with `killed_by` against only those scenarios | No: a flag |
 | `mutate.killed_by_only_baseline` | With `proctor mutate --killed-by-only`, the baseline runs only the scenarios the selected mutants' `killed_by` name when each of them has `killed_by`, and the `Baseline:` line and `selected.baseline_scenarios` say so | No: a flag |
-| `mutate.logs` | `proctor mutate` writes each script's output to a log file and one progress line per copy (`--scenario-progress` for every scenario) | No |
+| `mutate.logs` | `proctor mutate` writes each script's output to a log file and one progress line per copy | No |
 | `mutate.selection` | `proctor mutate --mutants` picks mutants and `--only` the scenarios, tables, table cases or specifications they run against, as `run --only` takes them; both take commas and repeats | No: a flag |
 | `mysql` | The mysql driver: `mysql.query` runs one parameterized, read-only query on MySQL or MariaDB, after the check that its user can only read the declared objects (DB-04, MYSQL-01, [MySQL checks](drivers/databases.md#mysql-checks)) | Yes: `official: mysql` |
 | `od16.unowned_summary` | Without `protected_owners`, authoritative mode prints one `UNOWNED` line with the number of protected files (OD-16) | No |

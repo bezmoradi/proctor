@@ -28,7 +28,7 @@ type mutateOptions struct {
 	report                               string
 	mutants, only                        []string
 	keepGoing, authoritative, noProgress bool
-	killedByOnly, scenarioProgress       bool
+	killedByOnly                         bool
 	upTimeout, downTimeout               time.Duration
 	callTimeout, readyTimeout            time.Duration
 	startTimeout                         time.Duration
@@ -64,7 +64,6 @@ func newMutateCmd(stdout, stderr io.Writer) *cobra.Command {
 	addDriverFlags(cmd, &o.inImages, &o.startTimeout)
 	f.BoolVar(&o.killedByOnly, "killed-by-only", false, "run each mutant that has killed_by against only those scenarios, so a scenario that kills a mutant it doesn't name goes unseen (no killed_elsewhere)")
 	f.BoolVar(&o.noProgress, "no-progress", false, "don't write a line to stderr as each copy finishes")
-	f.BoolVar(&o.scenarioProgress, "scenario-progress", false, "also write a line to stderr as each scenario of each copy finishes")
 	f.BoolVar(&o.authoritative, "authoritative", false, "refused: proctor mutate runs in local mode only")
 	_ = f.MarkHidden("authoritative")
 	return cmd
@@ -98,9 +97,6 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	}
 	if o.upTimeout <= 0 || o.downTimeout <= 0 || o.callTimeout <= 0 || o.readyTimeout <= 0 {
 		return refuse("--up-timeout, --down-timeout, --call-timeout and --ready-timeout must be positive")
-	}
-	if o.noProgress && o.scenarioProgress {
-		return refuse("--no-progress and --scenario-progress don't go together")
 	}
 	if !o.set("call-timeout") {
 		o.callTimeout = 0
@@ -156,8 +152,6 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 			baseline = onlyScenarios(specs, baselineIDs)
 		}
 	}
-	progress, endProgress := newProgress(stderr, !o.scenarioProgress)
-	defer endProgress()
 	envPrepare, envUp, envDown := rep.EnvironmentScripts()
 	base, err := instancesFolder(rep.Config.InstancePrefix(), repo.Dir())
 	if err != nil {
@@ -190,7 +184,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	if err := homeFolder(home, inst.Dir, kept); err != nil {
 		return refuse("instance folder: " + err.Error())
 	}
-	opt := runner.Options{CallTimeout: o.callTimeout, ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true), LookupEnv: os.LookupEnv, Progress: progress, RepoDir: repo.Dir(),
+	opt := runner.Options{CallTimeout: o.callTimeout, ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true), LookupEnv: os.LookupEnv, RepoDir: repo.Dir(),
 		ProtectedRoot: rep.ProtectedRoot, Instance: &inst}
 	abs := func(p string) string { return filepath.Join(repo.Dir(), filepath.FromSlash(p)) }
 	plan := mutate.Plan{

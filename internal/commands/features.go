@@ -97,7 +97,6 @@ var features = []string{
 	"diff.driver_timeout_longer",
 	"diff.environment",
 	"diff.expect_logs_narrowed",
-	"diff.fail_on_weakening",
 	"diff.folders",
 	"diff.github_event",
 	"diff.identities",

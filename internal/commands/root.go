@@ -88,7 +88,6 @@ func newRootCmd(stdout, stderr io.Writer, u *updateCheck) *cobra.Command {
 and refuses to report a pass when the agreement itself was quietly changed.
 
 Exit codes: 0 passed, 1 failed, 2 error, 3 invalid, 4 integrity violation.`,
-		Version:       Version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE:          parentHelp(stderr),
@@ -100,7 +99,6 @@ Exit codes: 0 passed, 1 failed, 2 error, 3 invalid, 4 integrity violation.`,
 	}
 	root.SetOut(stdout)
 	root.SetErr(stderr)
-	root.SetVersionTemplate("{{.Version}}\n")
 	root.CompletionOptions.HiddenDefaultCmd = true
 	root.AddCommand(
 		newInitCmd(stdout, stderr),
