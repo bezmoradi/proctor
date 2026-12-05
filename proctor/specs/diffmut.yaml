@@ -158,19 +158,19 @@ scenarios:
             $.stdout_json.diff.weakenings[27].kind: variant_removed
             $.stdout_json.diff.weakenings[27].scenario: D-012
             $.stdout_json.diff.weakenings[27].step: variant
-            $.stdout_json.diff.weakenings[28].kind: state_check_waived
+            $.stdout_json.diff.weakenings[28].kind: rule_waived
             $.stdout_json.diff.weakenings[28].scenario: D-013
             $.stdout_json.diff.weakenings[28].step: w1
-            $.stdout_json.diff.weakenings[29].kind: state_check_waiver_changed
+            $.stdout_json.diff.weakenings[29].kind: rule_waiver_changed
             $.stdout_json.diff.weakenings[29].scenario: D-013
             $.stdout_json.diff.weakenings[29].step: w2
             $.stdout_json.diff.weakenings[30].kind: rule_waived
             $.stdout_json.diff.weakenings[30].scenario: D-013
             $.stdout_json.diff.weakenings[30].step: w3
-            $.stdout_json.diff.weakenings[39].kind: state_check_waived
+            $.stdout_json.diff.weakenings[39].kind: rule_waived
             $.stdout_json.diff.weakenings[39].scenario: D-022
             $.stdout_json.diff.weakenings[39].step: check
-            $.stdout_json.diff.weakenings[40].kind: state_check_waived
+            $.stdout_json.diff.weakenings[40].kind: rule_waived
             $.stdout_json.diff.weakenings[40].scenario: t2_two
             $.stdout_json.diff.weakenings[40].step: case
             $.stdout_json.diff.weakenings[41].kind: rule_waived

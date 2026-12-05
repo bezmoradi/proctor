@@ -1711,7 +1711,7 @@ func addedStepWaivers(id string, st model.Step, added string) []Weakening {
 	var out []Weakening
 	for _, rule := range sortedKeys(st.Waive) {
 		if w := st.Waive[rule]; w.Covers(id) {
-			out = append(out, Weakening{Scenario: id, Step: st.ID, Kind: waivedKind(rule),
+			out = append(out, Weakening{Scenario: id, Step: st.ID, Kind: "rule_waived",
 				Detail: fmt.Sprintf("%s with %s waived%s: %s", added, rule, rowNote(w, id), w.Reason)})
 		}
 	}
@@ -1909,9 +1909,9 @@ func (d *stepDiff) compare(b, h model.Step, verify bool) {
 		was, had := b.Waive[rule]
 		switch {
 		case !had || !was.Covers(d.scenario):
-			d.weaken(waivedKind(rule), 0, "%s waived%s: %s", rule, rowNote(now, d.scenario), now.Reason)
-		case rule == stateCheckRule && was.Reason != now.Reason:
-			d.weaken("state_check_waiver_changed", 0, "the EXE-07 waiver's reason changed from %q to %q", was.Reason, now.Reason)
+			d.weaken("rule_waived", 0, "%s waived%s: %s", rule, rowNote(now, d.scenario), now.Reason)
+		case was.Reason != now.Reason:
+			d.weaken("rule_waiver_changed", 0, "the %s waiver's reason changed from %q to %q", rule, was.Reason, now.Reason)
 		default:
 			d.change("waive "+rule, waiverText(was), waiverText(now))
 		}
@@ -1933,21 +1933,12 @@ func addedRowWaivers(id string, h *model.Scenario) []Weakening {
 	for _, st := range h.Steps {
 		for _, rule := range sortedKeys(st.Waive) {
 			if w := st.Waive[rule]; w.Covers(id) {
-				out = append(out, Weakening{Scenario: id, Step: st.ID, Kind: waivedKind(rule),
+				out = append(out, Weakening{Scenario: id, Step: st.ID, Kind: "rule_waived",
 					Detail: fmt.Sprintf("row %s of table %s is added under %s %s waiver: %s", id, h.Case.Label(), under, rule, w.Reason)})
 			}
 		}
 	}
 	return out
-}
-
-const stateCheckRule = "EXE-07"
-
-func waivedKind(rule string) string {
-	if rule == stateCheckRule {
-		return "state_check_waived"
-	}
-	return "rule_waived"
 }
 
 func rowNote(w model.Waiver, row string) string {

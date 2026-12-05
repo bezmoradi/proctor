@@ -35,8 +35,6 @@ var headerName = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 
 var identityTypes = map[string]bool{"none": true, "bearer": true}
 
-var parkedDrivers = map[string]bool{"temporal": true, "logs": true}
-
 var reservedNames = map[string]bool{"run": true, "secret": true, "row": true, "fill": true, "instance": true, "time": true, "hmac": true, "repeat": true, "fixture": true, "uuid": true}
 
 type limits struct {
@@ -216,12 +214,6 @@ func (r *Report) validateConfig(c *model.Config) {
 		}
 		if d.Official != "" && !d.Repository() && d.Operations != nil {
 			r.add(Invalid, "INT-12", p, "driver %q: operations is only for a repository driver; an official driver lists its own, so remove it", name)
-		}
-		switch {
-		case name == "logs" || d.Official == "logs":
-			r.add(Invalid, "INT-12", p, "driver %q isn't available: the logs driver (Phase 5) is parked; to fail scenarios on errors in the application's log, use app_logs in proctor.yaml (EXE-10) instead", name)
-		case parkedDrivers[name] || parkedDrivers[d.Official]:
-			r.add(Invalid, "INT-12", p, "driver %q isn't available: Temporal and log evidence (Phase 5) is parked; remove the driver", name)
 		}
 		if _, err := c.PolicyOf(name); err != nil {
 			r.add(Invalid, "INT-18", p, "%v", err)

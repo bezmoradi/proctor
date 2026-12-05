@@ -125,6 +125,7 @@ var features = []string{
 	"diff.split",
 	"diff.start_allowed",
 	"diff.unprotected_environment_files",
+	"diff.waiver_reason_changed",
 	"diff.weakenings_first",
 	"diff.workflows",
 	"diff.working_tree",

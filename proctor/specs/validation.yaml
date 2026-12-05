@@ -290,7 +290,7 @@ scenarios:
             $.stdout_json.report.findings: 12
 
   - id: VAL-009
-    name: validation refuses drivers with both or neither of official and command or image, a command outside the driver's folder, an image not pinned by digest, operations on an official driver, the parked logs driver, a policy_from naming itself or nothing, and an empty invariants list
+    name: validation refuses drivers with both or neither of official and command or image, a command outside the driver's folder, an image not pinned by digest, operations on an official driver, a policy_from naming itself or nothing, and an empty invariants list
     steps:
       - id: validate
         do: cli.run
@@ -305,25 +305,23 @@ scenarios:
             $.stdout_json.report.findings[3].rule: "INT-18"
             $.stdout_json.report.findings[4].rule: "INT-12"
             $.stdout_json.report.findings[5].rule: "INT-12"
-            $.stdout_json.report.findings[6].rule: "INT-12"
-            $.stdout_json.report.findings[7].rule: "INT-18"
-            $.stdout_json.report.findings[8].rule: "INT-12"
+            $.stdout_json.report.findings[6].rule: "INT-18"
+            $.stdout_json.report.findings[7].rule: "INT-12"
             $.stdout_json.report.findings[0].kind: 3
             $.stdout_json.report.findings[1].kind: 3
             $.stdout_json.report.findings[3].kind: 3
-            $.stdout_json.report.findings[8].kind: 3
+            $.stdout_json.report.findings[7].kind: 3
           contains:
             $.stdout_json.report.findings[0].message: "invariants lists nothing"
             $.stdout_json.report.findings[1].message: "driver \"badcommand\": command[0] \"../escape/driver.sh\" must be a program on PATH, such as python3, or a clean path inside the driver's folder proctor/environments/selfcheck/validation-drivers/drivers/badcommand/"
             $.stdout_json.report.findings[2].message: "driver \"both\" has both official and command or image"
             $.stdout_json.report.findings[3].message: "driver \"itself\": policy_from names the driver itself"
             $.stdout_json.report.findings[4].message: "driver \"listed\": operations is only for a repository driver"
-            $.stdout_json.report.findings[5].message: "driver \"logs\" isn't available: the logs driver (Phase 5) is parked"
-            $.stdout_json.report.findings[6].message: "driver \"neither\" must name its official driver (official: <name>), or give command and image"
-            $.stdout_json.report.findings[7].message: "driver \"orphan\": policy_from names \"nosuch\", which isn't a driver in proctor.yaml"
-            $.stdout_json.report.findings[8].message: "driver \"unpinned\": image \"python:3.13-slim\" isn't pinned by digest; run proctor drivers pin unpinned"
+            $.stdout_json.report.findings[5].message: "driver \"neither\" must name its official driver (official: <name>), or give command and image"
+            $.stdout_json.report.findings[6].message: "driver \"orphan\": policy_from names \"nosuch\", which isn't a driver in proctor.yaml"
+            $.stdout_json.report.findings[7].message: "driver \"unpinned\": image \"python:3.13-slim\" isn't pinned by digest; run proctor drivers pin unpinned"
           length:
-            $.stdout_json.report.findings: 9
+            $.stdout_json.report.findings: 8
 
   - id: VAL-010
     name: a manifest path that is missing, leaves its folder, is absolute or isn't clean, a specification with no scenarios and a manifest with no specifications are integrity violations
