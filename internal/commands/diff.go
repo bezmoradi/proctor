@@ -47,7 +47,7 @@ func newDiffCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd.Flags().BoolVar(&o.workingTree, "working-tree", false, "compare the merge base of --base and HEAD with the working tree: uncommitted changes and untracked files that Git doesn't ignore")
 	cmd.Flags().BoolVar(&o.brief, "brief", false, "print one PROCTOR WEAKENING line per weakening and a count line, or nothing when no protected file changed; for hooks")
 	cmd.Flags().BoolVar(&o.failOnWeakening, "fail-on-weakening", false, "exit 1 when the comparison finds a weakening")
-	cmd.Flags().BoolVar(&o.githubEvent, "github-event", false, "compare the checked-out commit, or --head, with the base this GitHub Actions job's event gives, as proctor ci base and run --github-event read them; instead of --base and --pr-head")
+	cmd.Flags().BoolVar(&o.githubEvent, "github-event", false, "compare the checked-out commit, or --head, with the base this GitHub Actions job's event gives, as run --github-event reads them; instead of --base and --pr-head")
 	return cmd
 }
 

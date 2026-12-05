@@ -112,8 +112,6 @@ type authTrust struct {
 	CodeownersErrors           []string `json:"codeowners_errors"`
 	UnownedProtectedPaths      []string `json:"unowned_protected_paths"`
 	UnownedProtectedChanges    []string `json:"unowned_protected_changes"`
-	ProtectedDiffersFromPRHead *bool    `json:"protected_differs_from_pr_head"`
-	ApprovalRequired           bool     `json:"approval_required"`
 	RepositoryDriversFromBase  []string `json:"repository_drivers_from_base"`
 	RepositoryDriversNotInBase []string `json:"repository_drivers_not_in_base"`
 	CLICommands                string   `json:"cli_commands"`
@@ -296,7 +294,6 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 			violate("INT-08", "%v; check that this clone has both commits, and fetch them if not", err)
 		} else {
 			ar.ProtectedChanges = ch
-			ar.Trust.ApprovalRequired = ch.Count() > 0
 		}
 	}
 	if rep != nil && rep.Config != nil {
@@ -305,14 +302,6 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 			head = tested
 		}
 		gateCLI(repo, base, tested, head, approved, rep, ar, violate)
-	}
-	if prHead != "" && tested != "" {
-		if d, err := protdiff.Compute(repo, prHead, tested, o.c.config); err != nil {
-			violate("INT-08", "comparing the tested commit with the pull request head: %v; check that this clone has both commits, and fetch them if not", err)
-		} else {
-			v := d.Count() > 0
-			ar.Trust.ProtectedDiffersFromPRHead = &v
-		}
 	}
 
 	client := github.Client(10 * time.Second)

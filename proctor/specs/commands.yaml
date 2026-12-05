@@ -18,7 +18,6 @@ scenarios:
             $.stdout_json.mode: authoritative
             $.stdout_json.trust.workflow_identity: unverified
             $.stdout_json.trust.workflow_changed: unknown
-            $.stdout_json.trust.approval_required: false
             $.stdout_json.trust.codeowners_errors: []
             $.stdout_json.provenance.repository: ""
             $.stdout_json.provenance.environment: commands-auth
@@ -44,6 +43,7 @@ scenarios:
             $.stdout_json.provenance.tested_commit: "[0-9a-f]{40}"
             $.stdout_json.provenance.base: "[0-9a-f]{40}"
           length: { $.stdout_json.scenarios: 0, $.stdout_json.drivers: 0, $.stdout_json.summary.integrity_violations: 7 }
+          absent: [$.stdout_json.trust.approval_required]
       - id: text
         do: cli.run
         with:
@@ -123,11 +123,11 @@ scenarios:
             $.stdout_json.result: integrity_violation
             $.stdout_json.provenance.base: ""
             $.stdout_json.protected_changes: null
-            $.stdout_json.trust.protected_differs_from_pr_head: false
           matches:
             $.stdout_json.provenance.pr_head: "[0-9a-f]{40}"
             $.stdout_json.violations[0]: "INT-09: (commit [0-9a-f]{40} has [0-9]+ parents; a test merge has exactly 2, so check out GitHub's test merge of the pull request, with fetch-depth: 2|second parent of [0-9a-f]{40} is [0-9a-f]{40}, not the pull request head [0-9a-f]{40}; give --pr-head the head of the pull request whose test merge is checked out)"
           length: { $.stdout_json.scenarios: 0, $.stdout_json.drivers: 0 }
+          absent: [$.stdout_json.trust.protected_differs_from_pr_head]
 
   - id: CMD-004
     name: a local run refuses the flags that are only for authoritative mode or only for runs that start the environment, non-positive timeouts, and --instances with --authoritative

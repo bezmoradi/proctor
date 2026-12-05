@@ -43,7 +43,6 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `browser.wait_for_met` | A `browser.click`'s `wait_for` that isn't met answers `wait_for_met: false`, which the step must expect to be `true` (BROWSER-04), so the step FAILs instead of being ERROR `timeout`; a path the page is already on is met only after the page navigates back to it | Yes: a claim or save on a browser step's `$.wait_for_met` |
 | `cassandra` | The cassandra driver: `cassandra.query` runs one CQL `SELECT` on a declared table at the connection's consistency, and the run starts only once the role is proven to read nothing else (DB-04) ([Cassandra checks](drivers/databases.md#cassandra-checks)) | Yes: `official: cassandra` |
 | `ci.approval` | The `proctor ci approval` command: whether a GitHub Actions job's pull request head is approved, by a code owner's review or an allowed actor's label after its last push, as JSON for `run --approved-head` ([Approval from GitHub](../guides/ci-github.md#approval-from-github)) | No: a command |
-| `ci.base` | The `proctor ci base` command: the base commit of a GitHub Actions job's pull request, merge group or push, read from its event and checked against the checkout ([The GitHub event](../guides/ci-github.md#the-github-event)) | No: a command |
 | `cleanup` | Cleanup steps (EXE-14) | Yes: `cleanup` |
 | `cleanup.eventually` | `eventually` on a cleanup step | Yes: `eventually` in `cleanup` |
 | `cleanup.expect_one_of` | `expect_one_of` on a cleanup step | Yes: `expect_one_of` |

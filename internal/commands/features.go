@@ -36,7 +36,6 @@ var features = []string{
 	"browser.wait_for_met",
 	"cassandra",
 	"ci.approval",
-	"ci.base",
 	"cleanup",
 	"cleanup.eventually",
 	"cleanup.expect_one_of",

@@ -142,7 +142,7 @@ Proctor, not a command from the tested commit, makes the `docker` call, so nothi
 
 ## Deciding approval in the verdict
 
-The reference workflow leaves approval to GitHub: code-owner review of the protected files is required, so `verdict` reads only whether the report passed. The cli example asks [`proctor ci approval`](#approval-from-github) only for `--approved-head`, since INT-23 keeps the tested commit's cli commands from starting until a code owner approves. A verdict that decides for itself whether a pull request needs approval, such as one that lets a label stand in for a review, must not take that from the report's `trust.approval_required`: the report is written on the verify job's host, which code a [wrapper](#a-cli-suite) failed to contain could reach, so the report can say `false`. Compute it in a job that runs nothing from the pull request, from the commits alone, with a pinned Proctor or one built from the base commit:
+The reference workflow leaves approval to GitHub: code-owner review of the protected files is required, so `verdict` reads only whether the report passed. The cli example asks [`proctor ci approval`](#approval-from-github) only for `--approved-head`, since INT-23 keeps the tested commit's cli commands from starting until a code owner approves. A verdict that decides for itself whether a pull request needs approval, such as one that lets a label stand in for a review, must not take that from the report's `summary.protected_changes`: the report is written on the verify job's host, which code a [wrapper](#a-cli-suite) failed to contain could reach, so the report can say 0. Compute it in a job that runs nothing from the pull request, from the commits alone, with a pinned Proctor or one built from the base commit:
 
 ```sh
 proctor diff --github-event --json | jq -e '.protected_changes == 0'
@@ -158,7 +158,7 @@ The verdict still takes the report's `result` as the run's: with every cli comma
 proctor ci approval --label review-override --owner octocat > "$RUNNER_TEMP/approval.json"
 ```
 
-`proctor ci approval` (feature `ci.approval`) decides in one step whether the pull request head is approved, for `run --approved-head` and for a verdict that decides approval itself. It reads the job's event as `proctor ci base` does ([The GitHub event](#the-github-event)), counts the protected changes between the base and the checked-out commit from Git objects, as `proctor diff` does, and asks GitHub's API with `GITHUB_TOKEN`, whose job needs `contents: read` and `pull-requests: read`, and `actions: read` with `--label`. Nothing from the pull request runs: check out with `persist-credentials: false` and `fetch-depth: 2` (`0` for a merge group), and run a pinned Proctor or one built from the base commit. It prints one JSON object:
+`proctor ci approval` (feature `ci.approval`) decides in one step whether the pull request head is approved, for `run --approved-head` and for a verdict that decides approval itself. It reads the job's event as `run --github-event` does ([The GitHub event](#the-github-event)), counts the protected changes between the base and the checked-out commit from Git objects, as `proctor diff` does, and asks GitHub's API with `GITHUB_TOKEN`, whose job needs `contents: read` and `pull-requests: read`, and `actions: read` with `--label`. Nothing from the pull request runs: check out with `persist-credentials: false` and `fetch-depth: 2` (`0` for a merge group), and run a pinned Proctor or one built from the base commit. It prints one JSON object:
 
 | Field | Meaning |
 |---|---|
@@ -180,7 +180,6 @@ A tested commit with no protected change needs no approval: `approved_head` is `
 
 A workflow needs the base to compare with, and in authoritative mode the pull request head, from the event that started it. Proctor reads them itself from `GITHUB_EVENT_NAME`, `GITHUB_EVENT_PATH` and `GITHUB_SHA`, so the workflow needs no script of its own:
 
-- `proctor ci base` prints the base, for steps before the run that need it, such as taking files from the base;
 - `proctor ci approval` decides whether the pull request head is approved ([Approval from GitHub](#approval-from-github));
 - `proctor run --authoritative --github-event` and `proctor diff --github-event` take the commits from the event instead of `--pr-head` or `--base`, which they refuse beside it (exit 3, MODE-07).
 

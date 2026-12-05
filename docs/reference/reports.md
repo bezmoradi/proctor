@@ -418,8 +418,6 @@ An instance:
 | `codeowners_errors` | list of text | | the errors GitHub reports for CODEOWNERS at the base |
 | `unowned_protected_paths` | list of text | | each protected file whose CODEOWNERS rule names none of `protected_owners` |
 | `unowned_protected_changes` | list of text | with a base | each protected file the change modifies, adds or removes, a moved file's old path included, that no rule in the base commit's CODEOWNERS gives an owner; any makes the run an integrity violation (INT-25), and `report verdict` rejects a report where it is missing or not empty |
-| `protected_differs_from_pr_head` | boolean | with a pull request head | whether the protected files of the tested commit differ from the head's |
-| `approval_required` | boolean | | `true` when the change touches a protected file |
 | `repository_drivers_from_base`, `repository_drivers_not_in_base` | list of text | | see [In authoritative mode](../guides/repository-drivers.md#in-authoritative-mode) |
 | `cli_commands` | text | | whether the cli commands could start ([A cli suite](../guides/ci-github.md#a-cli-suite)), below |
 | `cli_files_changed` | list of text | | each changed repository file a command's `program` or fixed `args` name, as `<driver>.<command>: <path>` |

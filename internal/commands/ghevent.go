@@ -225,57 +225,13 @@ func (ev *ghEvent) commits(repo *gitrepo.Repo, head string) (base, prHead string
 func newCICmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ci",
-		Short: "Read what a GitHub Actions job is about from its event",
+		Short: "Decide from a GitHub Actions job's event and GitHub's API whether its pull request head is approved",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmd.SetOut(stderr)
 			_ = cmd.Help()
 			return exitCode(exitInvalid)
 		},
 	}
-	var repoDir string
-	base := &cobra.Command{
-		Use:   "base",
-		Short: "Print the base commit of this GitHub Actions job's pull request, merge group or push, checked against the checkout",
-		Long: `Reads GITHUB_EVENT_NAME, GITHUB_EVENT_PATH and GITHUB_SHA and prints the base commit to compare
-the checked-out commit with: for pull_request and pull_request_review, the first parent of GitHub's
-test merge, after checking that its second parent is the pull request head; for merge_group,
-merge_group.base_sha; for push, before. A merge group's or push's base must be an ancestor of the
-checked-out commit, and a push that created the branch has none. Any other event exits 3.
-
-Run it before any code from the pull request runs on the job's host, which could rewrite the
-event file. See docs/guides/ci-github.md.`,
-		Example: `  echo "base=$(proctor ci base)" >> "$GITHUB_OUTPUT"`,
-		Args:    cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return exitWith(ciBase(repoDir, stdout, stderr))
-		},
-	}
-	base.Flags().StringVarP(&repoDir, "repo", "r", ".", "repository directory")
-	cmd.AddCommand(base, newCIApprovalCmd(stdout, stderr))
+	cmd.AddCommand(newCIApprovalCmd(stdout, stderr))
 	return cmd
-}
-
-func ciBase(repoDir string, stdout, stderr io.Writer) int {
-	ev, err := readGitHubEvent()
-	if err != nil {
-		fmt.Fprintf(stderr, "proctor ci base: %s\n", safe(err.Error()))
-		return eventExit(err)
-	}
-	repo, err := gitrepo.Open(repoDir)
-	if err != nil {
-		fmt.Fprintf(stderr, "proctor: %s\n", safe(err.Error()))
-		return exitInvalid
-	}
-	head, err := repo.ResolveCommit("HEAD")
-	if err != nil {
-		fmt.Fprintf(stderr, "proctor ci base: INT-09: the checkout: %s; run it in a Git checkout of the commit the event is about\n", safe(err.Error()))
-		return exitIntegrity
-	}
-	base, _, err := ev.commits(repo, head)
-	if err != nil {
-		fmt.Fprintf(stderr, "proctor ci base: %s\n", safe(err.Error()))
-		return eventExit(err)
-	}
-	fmt.Fprintln(stdout, base)
-	return exitOK
 }

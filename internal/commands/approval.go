@@ -45,7 +45,7 @@ func newCIApprovalCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "approval",
 		Short: "Print whether a code owner approved this GitHub Actions job's pull request head, as JSON for run --approved-head",
-		Long: `Reads the job's event as proctor ci base does, counts the protected changes between the base and
+		Long: `Reads the job's event as run --github-event does, counts the protected changes between the base and
 the checked-out commit from Git objects, as proctor diff does, and asks GitHub's API, with
 GITHUB_TOKEN, whether the pull request head is approved:
 

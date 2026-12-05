@@ -88,7 +88,7 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 	f.StringVar(&o.commit, "commit", "HEAD", "with --authoritative: the tested commit")
 	f.StringVar(&o.base, "base", "", "with --authoritative: the base commit, when the pull request head is tested directly")
 	f.StringVar(&o.prHead, "pr-head", "", "with --authoritative: the pull request head, when the tested commit is GitHub's test merge")
-	f.BoolVar(&o.githubEvent, "github-event", false, "with --authoritative: take the base or pull request head from this GitHub Actions job's event (GITHUB_EVENT_NAME and GITHUB_EVENT_PATH), as proctor ci base reads them; instead of --base and --pr-head")
+	f.BoolVar(&o.githubEvent, "github-event", false, "with --authoritative: take the base or pull request head from this GitHub Actions job's event (GITHUB_EVENT_NAME and GITHUB_EVENT_PATH); instead of --base and --pr-head")
 	f.StringVar(&o.report, "report", "", "where to write the JSON report: required with --authoritative; in local mode it gets the document --json prints, with mode 0600")
 	f.BoolVar(&o.noProgress, "no-progress", false, "don't write a line to stderr as each scenario finishes")
 	f.BoolVar(&o.brief, "brief", false, "print one line for each scenario that didn't pass, with its first failing or erroring step and that step's first failed assertion, expected and actual, then the RESULT line, and no progress lines; for agents and scripts; not with --json")
