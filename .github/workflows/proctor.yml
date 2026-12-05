@@ -272,7 +272,7 @@ jobs:
           {
             printf 'environment: github-actions\n'
             printf 'drivers:\n  cli:\n    PROCTOR_NO_UPDATE_CHECK_env: PROCTOR_NO_UPDATE_CHECK\n'
-            printf '    wrapper: ["%s", --image, "%s", --ro, "%s", --ro, "%s", --rw, "%s", --env, PROCTOR_NO_UPDATE_CHECK, --]\n' \
+            printf '    wrapper: ["%s", --image, "%s", --ro, "%s", --ro, "%s", --rw, "%s", --env, PROCTOR_NO_UPDATE_CHECK, --env, SELFCHECK_BINDING, --env, SELFCHECK_ENV_FILE, --]\n' \
               "$RUNNER_TEMP/verifier/proctor-sandbox" "$RUNNING" "$CHECKOUT" "$SUBJECT_BIN" "$WORK"
             printf 'image: { built_digest: "%s", running_digest: "%s" }\n' "$BUILT" "$RUNNING"
           } > "$binding"
