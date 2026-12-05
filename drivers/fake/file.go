@@ -194,11 +194,12 @@ func (d *Driver) settleFolder() error {
 }
 
 func (d *Driver) rootedProof() protocol.Proof {
-	what := "the file " + d.book.real
-	if d.folder != nil {
+	what := "its file"
+	switch {
+	case d.folder != nil:
 		what = "files under the folder " + d.folder.real
-	} else if d.book == nil {
-		what = "its file"
+	case d.book != nil:
+		what = "the file " + d.book.real
 	}
 	return protocol.Proof{
 		Name:   "rooted_reads",

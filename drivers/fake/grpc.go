@@ -134,7 +134,7 @@ func (d *Driver) grpcFail(ctx context.Context, p protocol.CallParams) (protocol.
 	parts = append(parts, "for "+short(ttl))
 	return d.post(ctx, control{
 		op: OpFail, path: FaultsPath, noun: "fault",
-		target:  func(out map[string]any) string { return textOf(out, "method") },
+		target:  func(out map[string]any) string { return methodsTarget + "/" + textOf(out, "method") },
 		unknown: []string{"unknown_method"}, advice: "name a method the sim's protos define, or add it there",
 		summary: func(c controlResult) string {
 			return fmt.Sprintf("fail (%s: %s) -> fault %s until %s, after call %d", c.target, strings.Join(parts, ", "), c.id, c.expiresAt, c.lastSeq)

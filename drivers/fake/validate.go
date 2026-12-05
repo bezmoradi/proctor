@@ -371,7 +371,7 @@ func (d *Driver) checkRelative(pr problems, at, outer, rel string) {
 	if rel == "$" {
 		return
 	}
-	segs, err := jsonpath.ParseQuery(rel)
+	segs, err := jsonpath.ParseRelativeQuery(rel)
 	if err != nil || len(segs) == 0 || segs[0].IsIndex || segs[0].Filter != nil || segs[0].Wildcard {
 		return
 	}

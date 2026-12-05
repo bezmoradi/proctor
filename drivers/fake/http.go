@@ -426,7 +426,7 @@ func (d *Driver) httpFail(ctx context.Context, p protocol.CallParams) (protocol.
 	parts = append(parts, "for "+short(ttl))
 	return d.post(ctx, control{
 		op: OpFail, path: FaultsPath, noun: "fault",
-		target:  func(out map[string]any) string { return textOf(out, "route") },
+		target:  func(out map[string]any) string { return routesTarget + "/" + textOf(out, "route") },
 		unknown: []string{"unknown_route"}, advice: "name a route the sim's route file has, or add it there",
 		summary: func(c controlResult) string {
 			return fmt.Sprintf("fail (route %s: %s) -> fault %s until %s, after request %d", c.target, strings.Join(parts, ", "), c.id, c.expiresAt, c.lastSeq)
@@ -492,7 +492,7 @@ func (d *Driver) respond(ctx context.Context, p protocol.CallParams) (protocol.C
 	req := map[string]any{"route": a.Route, "answers": answers, "then": then, "ttl_ms": ttl.Milliseconds()}
 	return d.post(ctx, control{
 		op: OpRespond, path: FaultsPath, noun: "answers",
-		target:  func(out map[string]any) string { return textOf(out, "route") },
+		target:  func(out map[string]any) string { return routesTarget + "/" + textOf(out, "route") },
 		unknown: []string{"unknown_route"}, advice: "name a route the sim's route file has, or add it there",
 		summary: func(c controlResult) string {
 			after := "then the route's own answer"

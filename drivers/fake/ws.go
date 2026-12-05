@@ -286,7 +286,7 @@ func (d *Driver) script(ctx context.Context, p protocol.CallParams) (protocol.Ca
 	}
 	return d.post(ctx, control{
 		op: OpScript, path: ScriptsPath, noun: "script",
-		target:  func(out map[string]any) string { return textOf(out, "route") },
+		target:  func(out map[string]any) string { return routesTarget + "/" + textOf(out, "route") },
 		unknown: []string{"unknown_route"}, advice: "name a route the sim's route file has, or add it there",
 		summary: func(c controlResult) string {
 			return fmt.Sprintf("script (route %s, for %s) -> script %s %s new sessions until %s, after session %d", c.target, short(ttl), c.id, how, c.expiresAt, c.lastSeq)

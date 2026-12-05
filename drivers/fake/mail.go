@@ -319,7 +319,9 @@ func (d *Driver) seed(ctx context.Context, p protocol.CallParams) (protocol.Call
 	req := map[string]any{"user": user, "folder": folder, "messages": args["messages"], "ttl_ms": ttl.Milliseconds()}
 	return d.post(ctx, control{
 		op: OpSeed, path: SeedsPath, noun: "seed",
-		target:  func(out map[string]any) string { return textOf(out, "user") + "/" + textOf(out, "folder") },
+		target: func(out map[string]any) string {
+			return "imap/users/" + textOf(out, "user") + "/" + textOf(out, "folder")
+		},
 		unknown: []string{"unknown_user", "unknown_folder"}, advice: "name a user and folder the sim's configuration has, or add them there",
 		summary: func(c controlResult) string {
 			return fmt.Sprintf("seed (%s, for %s) -> seed %s put %d messages there until %s, after entry %d", c.target, short(ttl), c.id, len(list), c.expiresAt, c.lastSeq)
