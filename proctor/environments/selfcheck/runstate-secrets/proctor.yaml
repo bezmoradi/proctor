@@ -3,7 +3,7 @@ project: runstate-secrets
 manifest: manifest.yaml
 requires:
   proctor: ">=0.0.0"
-  features: [cli, cli.env_binding, otel, environment, environment.name, instance.values, relations, save.capture, save.secret, save.secret_on_failure, matchers.matches]
+  features: [cli, cli.env_binding, otel, environment, environment.name, instance.values, relations, save.capture, save.secret, save.secret_on_failure, matchers.matches, sim.modes]
 identities:
   alice: { type: bearer }
 secrets: [api]

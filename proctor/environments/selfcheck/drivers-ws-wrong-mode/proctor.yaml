@@ -1,0 +1,11 @@
+version: 2
+project: drivers-ws-wrong-mode
+manifest: manifest.yaml
+drivers:
+  payments:
+    official: fake
+    policy: { mode: http }
+environment:
+  name: drivers-ws-wrong-mode
+  up: env/up.sh
+  down: env/down.sh

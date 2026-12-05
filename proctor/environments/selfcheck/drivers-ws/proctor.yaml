@@ -6,19 +6,21 @@ drivers:
     official: ws
     policy: { sim_target: true }
   stream:
-    official: wsstub
+    official: fake
+    policy: { mode: ws }
   secure:
     official: ws
     policy: { sim_target: true }
   securestream:
-    official: wsstub
+    official: fake
+    policy: { mode: ws }
   sim:
     official: cli
     policy:
       commands:
         bad-routes:
-          program: proctor-sim-ws
-          args: [--routes, proctor/environments/selfcheck/drivers-ws/environments/bad.yaml, --addr, "127.0.0.1:0"]
+          program: proctor-sim
+          args: [ws, --file, proctor/environments/selfcheck/drivers-ws/environments/bad.yaml, --addr, "127.0.0.1:0"]
           kind: observe
 relations:
   - act: { driver: app, target: /v1/stream }

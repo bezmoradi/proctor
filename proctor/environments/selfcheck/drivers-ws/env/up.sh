@@ -3,17 +3,17 @@ set -eu
 if exe=$(readlink "/proc/$PPID/exe" 2>/dev/null); then
 	bin=$(dirname "$exe")
 else
-	bin=$(dirname "$(command -v proctor-sim-ws)")
+	bin=$(dirname "$(command -v proctor-sim)")
 fi
-if [ ! -x "$bin/proctor-sim-ws" ]; then
-	echo "up: proctor-sim-ws isn't in $bin" >&2
+if [ ! -x "$bin/proctor-sim" ]; then
+	echo "up: proctor-sim isn't in $bin" >&2
 	exit 1
 fi
 dir=$PROCTOR_INSTANCE_DIR
 routes=proctor/environments/selfcheck/drivers-ws/environments/stream.yaml
-"$bin/proctor-sim-ws" --routes "$routes" --addr 127.0.0.1:0 >"$dir/ws.log" 2>&1 &
+"$bin/proctor-sim" ws --file "$routes" --addr 127.0.0.1:0 >"$dir/ws.log" 2>&1 &
 echo $! >"$dir/ws.pid"
-"$bin/proctor-sim-ws" --routes "$routes" --addr 127.0.0.1:0 --tls-name 127.0.0.1 --ca-out "$dir/ca.pem" >"$dir/wss.log" 2>&1 &
+"$bin/proctor-sim" ws --file "$routes" --addr 127.0.0.1:0 --tls-name 127.0.0.1 --ca-out "$dir/ca.pem" >"$dir/wss.log" 2>&1 &
 echo $! >"$dir/wss.pid"
 listening() {
 	tries=0

@@ -12,7 +12,8 @@ drivers:
   otel:
     official: otel
   vendor:
-    official: stub
+    official: fake
+    policy: { mode: http }
   cli:
     official: cli
     policy:

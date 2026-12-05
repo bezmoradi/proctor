@@ -15,6 +15,6 @@ scenarios:
         eventually: { within: 5s, every: 100ms }
         expect: { equal: { "$.messages[0].json.type": begin } }
       - id: alone
-        do: stream.sessions
+        do: stream.received
         with: {}
-        expect: { equal: { $.count: 1, $.last_seq: 1, "$.sessions[0].open": true } }
+        expect: { equal: { $.count: 1, $.last_seq: 1, "$.entries[0].open": true } }

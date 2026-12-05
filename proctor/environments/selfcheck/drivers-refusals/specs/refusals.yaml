@@ -195,15 +195,15 @@ scenarios:
         eventually: { within: 2s }
         expect: { equal: { $.selectors.err.count: 0 } }
       - id: sent
-        do: mail.sent
-        with: { to: "a-${run.id}@example.com" }
+        do: mail.received
+        with: { where: { $.to: { contains: "a-${run.id}@example.com" } } }
         eventually: { within: 2s }
-        expect: { length: { $.emails: 0 } }
+        expect: { length: { $.entries: 0 } }
       - id: received
         do: pay.received
-        with: { route: charge }
+        with: { where: { $.route: charge } }
         eventually: { within: 2s }
-        expect: { none: { $.requests: { status: 500 } } }
+        expect: { none: { $.entries: { status: 500 } } }
       - id: spans
         do: otel.spans
         with: { trace_id: 0af7651916cd43dd8448eb211c80319c }
@@ -239,12 +239,12 @@ scenarios:
         with: { queue: jobs }
         expect: { equal: { $.visible: 0 } }
       - id: mail
-        do: mail.sent
-        with: { to: "a-${run.id}@example.com" }
+        do: mail.received
+        with: { where: { $.to: { contains: "a-${run.id}@example.com" } } }
         expect: { equal: { $.count: 0 } }
       - id: pay
         do: pay.received
-        with: { route: charge }
+        with: { where: { $.route: charge } }
         expect: { equal: { $.count: 0 } }
       - id: spans
         do: otel.spans
@@ -312,14 +312,14 @@ scenarios:
   - id: A-002
     name: each driver refuses arguments it can't run
     steps:
-      - id: stub-both
+      - id: fake-both
         do: pay.fail
         as: down
         with: { route: charge, status: 503, reset: true }
         expect: { equal: { $.active: true } }
-      - id: stub-read
+      - id: fake-read
         do: pay.received
-        with: { route: charge }
+        with: { where: { $.route: charge } }
         expect: { equal: { $.count: 0 } }
       - id: docker-no-name
         do: docker.container

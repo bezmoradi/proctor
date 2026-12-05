@@ -56,9 +56,9 @@ scenarios:
         expect: { equal: { $.status: 200, $.body.ok: true, "$.headers.set-cookie[0]": "vendor-session=sim-token; Path=/; HttpOnly" } }
       - id: logged-in
         do: vendor.received
-        with: { route: login, after: "${mark}" }
+        with: { where: { $.route: login }, after: "${mark}" }
         expect:
-          equal: { $.count: 1, "$.requests[0].headers['x-api-key'][0]": "[redacted]" }
+          equal: { $.count: 1, "$.entries[0].headers['x-api-key'][0]": "[redacted]" }
       - id: upload
         do: app.request
         identity: anonymous
@@ -66,10 +66,10 @@ scenarios:
         expect: { equal: { $.status: 200, $.body.stored: true } }
       - id: uploaded
         do: vendor.received
-        with: { route: upload, after: "${mark}" }
+        with: { where: { $.route: upload }, after: "${mark}" }
         expect:
-          any: { $.requests: { body_bytes: 70000, body_truncated: true } }
-          none: { $.requests: { status: 500 } }
+          any: { $.entries: { body_bytes: 70000, body_truncated: true } }
+          none: { $.entries: { status: 500 } }
 
   - id: J-004
     name: a cli command's credential is scrubbed from the report, its output past 1 MiB overflows, a timeout stops it, and a file named after = is checked
@@ -124,14 +124,14 @@ scenarios:
         expect: { equal: { $.status: 404, "$.headers.x-proctor-sim[0]": unmatched } }
       - id: seen
         do: vendor.received
-        with: { path: /items/a%2Fb, after: "${mark}" }
-        expect: { equal: { $.count: 1, "$.requests[0].path": /items/a%2Fb } }
+        with: { where: { $.path: /items/a%2Fb }, after: "${mark}" }
+        expect: { equal: { $.count: 1, "$.entries[0].path": /items/a%2Fb } }
 
   - id: J-006
-    name: a route the sim doesn't have is ERROR STUB-02 at the first sample, not sampled again until within
+    name: a route the sim doesn't have is ERROR FAKE-02 at the first sample, not sampled again until within
     steps:
       - id: nosuch
         do: vendor.received
-        with: { route: nosuch }
+        with: { where: { $.route: nosuch } }
         eventually: { within: 5s, every: 100ms }
-        expect: { any: { $.requests: { status: 200 } } }
+        expect: { any: { $.entries: { status: 200 } } }

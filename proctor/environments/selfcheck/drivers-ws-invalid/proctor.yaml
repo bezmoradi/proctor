@@ -3,4 +3,5 @@ project: drivers-ws-invalid
 manifest: manifest.yaml
 drivers:
   stream:
-    official: wsstub
+    official: fake
+    policy: { mode: ws }

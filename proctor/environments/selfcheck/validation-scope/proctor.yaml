@@ -5,7 +5,7 @@ drivers:
   http: { official: http }
   vault: { official: http }
   ws: { official: ws }
-  api: { official: stub }
+  api: { official: fake, policy: { mode: http } }
 identities:
   anonymous: { type: none }
   alice: { type: bearer }

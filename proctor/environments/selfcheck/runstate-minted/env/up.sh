@@ -3,14 +3,14 @@ set -eu
 if exe=$(readlink "/proc/$PPID/exe" 2>/dev/null); then
 	bin=$(dirname "$exe")
 else
-	bin=$(dirname "$(command -v proctor-sim-http)")
+	bin=$(dirname "$(command -v proctor-sim)")
 fi
-if [ ! -x "$bin/proctor-sim-http" ]; then
-	echo "up: proctor-sim-http isn't in $bin" >&2
+if [ ! -x "$bin/proctor-sim" ]; then
+	echo "up: proctor-sim isn't in $bin" >&2
 	exit 1
 fi
 dir=$PROCTOR_INSTANCE_DIR
-"$bin/proctor-sim-http" --routes proctor/environments/selfcheck/runstate-minted/environments/routes.yaml --addr 127.0.0.1:0 >"$dir/http.log" 2>&1 &
+"$bin/proctor-sim" http --file proctor/environments/selfcheck/runstate-minted/environments/routes.yaml --addr 127.0.0.1:0 >"$dir/http.log" 2>&1 &
 echo $! >"$dir/http.pid"
 tries=0
 port=

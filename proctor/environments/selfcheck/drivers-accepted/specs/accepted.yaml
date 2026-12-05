@@ -163,9 +163,9 @@ scenarios:
         expect: { equal: { $.active: true } }
       - id: received
         do: pay.received
-        with: { route: charge }
+        with: { where: { $.route: charge } }
         eventually: { within: 2s }
-        expect: { any: { $.requests: { fault: true } } }
+        expect: { any: { $.entries: { fault: true } } }
 
   - id: O-001
     name: scoped reads of telemetry, Redis, Docker and mail, and claims that wait
@@ -204,10 +204,10 @@ scenarios:
         with: { name: drivers-accepted-app-1 }
         expect: { equal: { "$.container.docker_socket": false } }
       - id: mail
-        do: mail.sent
-        with: { to: "a-${run.id}@example.com" }
+        do: mail.received
+        with: { where: { $.to: { contains: "a-${run.id}@example.com" } } }
         eventually: { within: 2s }
-        expect: { length: { $.emails: 1 } }
+        expect: { length: { $.entries: 1 } }
       - id: connect
         do: ws.connect
         identity: anonymous

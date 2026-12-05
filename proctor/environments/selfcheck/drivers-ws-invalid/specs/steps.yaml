@@ -4,7 +4,7 @@ scenarios:
     name: refused scripts and reads
     setup:
       - id: in-setup
-        do: stream.sessions
+        do: stream.received
         with: {}
         expect: { present: [$.last_seq] }
     steps:
@@ -24,8 +24,8 @@ scenarios:
         with: { route: stream, on_message: [{ match: { text: ping }, reply: [{ json: { id: "{{message.id}}" } }] }] }
         expect: { equal: { $.active: true } }
       - id: before-close
-        do: stream.sessions
-        with: { route: stream }
+        do: stream.received
+        with: { where: { $.route: stream } }
         expect: { equal: { $.count: 1 } }
       - id: reserved-close
         do: stream.script
@@ -33,6 +33,6 @@ scenarios:
         with: { route: "${run.id}", close: { code: 1006 } }
         expect: { equal: { $.active: true } }
       - id: read
-        do: stream.sessions
-        with: { route: stream }
+        do: stream.received
+        with: { where: { $.route: stream } }
         expect: { equal: { $.count: 0 } }
