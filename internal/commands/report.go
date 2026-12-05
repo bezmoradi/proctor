@@ -21,9 +21,9 @@ type reportOptions struct {
 func newReportCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "report",
-		Short: "Read a saved JSON report: one scenario's steps, the list of what didn't pass, or whether a pipeline may accept it",
+		Short: "Read a saved JSON report: one scenario's steps, or whether a pipeline may accept it",
 	}
-	cmd.AddCommand(newReportShowCmd(stdout, stderr), newReportFailedCmd(stdout, stderr), newReportVerdictCmd(stdout, stderr))
+	cmd.AddCommand(newReportShowCmd(stdout, stderr), newReportVerdictCmd(stdout, stderr))
 	return cmd
 }
 
@@ -43,21 +43,6 @@ func newReportShowCmd(stdout, stderr io.Writer) *cobra.Command {
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return exitWith(reportShow(o, args, stdout, stderr))
-		},
-	}
-	addReportFlags(cmd, &o)
-	return cmd
-}
-
-func newReportFailedCmd(stdout, stderr io.Writer) *cobra.Command {
-	var o reportOptions
-	cmd := &cobra.Command{
-		Use:     "failed",
-		Short:   "List every scenario and table case in a saved report that didn't pass, with its result and reason",
-		Example: `  proctor report failed --report /tmp/report.json`,
-		Args:    cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return exitWith(reportFailed(o, stdout, stderr))
 		},
 	}
 	addReportFlags(cmd, &o)
@@ -148,48 +133,4 @@ func writeScenarioDetail(w io.Writer, sc runner.ScenarioResult) {
 	writeApprovedResult(w, sc.ApprovedLog, "approved log")
 	writeHandles(w, sc)
 	writeAppLogs(w, sc.AppLogs)
-}
-
-func reportFailed(o reportOptions, stdout, stderr io.Writer) int {
-	out, err := readReport(o.report)
-	if err != nil {
-		fmt.Fprintf(stderr, "proctor report failed: %s\n", safe(err.Error()))
-		return exitInvalid
-	}
-	var failed []runner.ScenarioResult
-	for _, sc := range out.Scenarios {
-		if sc.Result != runner.Pass {
-			failed = append(failed, sc)
-		}
-	}
-	if o.json {
-		type entry struct {
-			ID     string        `json:"id"`
-			Table  string        `json:"table,omitempty"`
-			Spec   string        `json:"specification"`
-			Result runner.Result `json:"result"`
-			Reason string        `json:"reason,omitempty"`
-		}
-		list := []entry{}
-		for _, sc := range failed {
-			list = append(list, entry{ID: sc.ID, Table: sc.Table, Spec: sc.Spec, Result: sc.Result, Reason: sc.Reason})
-		}
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		_ = enc.Encode(map[string]any{"report": o.report, "result": out.Result, "scenarios": len(out.Scenarios), "not_passed": list})
-		return exitOK
-	}
-	for _, sc := range failed {
-		id := safe(sc.ID)
-		if sc.Table != "" {
-			id = "table " + safe(sc.Table) + " case " + id
-		}
-		line := fmt.Sprintf("%-8s %s  %s", sc.Result, id, safe(sc.Spec))
-		if sc.Reason != "" {
-			line += "  (" + safe(sc.Reason) + causeText(sc.Cause) + ")"
-		}
-		fmt.Fprintln(stdout, line)
-	}
-	fmt.Fprintf(stdout, "\n%d of %d didn't pass; the run's result was %s. Read one with proctor report show <id> --report %s\n", len(failed), len(out.Scenarios), safe(out.Result), safe(o.report))
-	return exitOK
 }

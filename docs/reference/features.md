@@ -376,7 +376,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `report.proof_names` | The official drivers name each proof with an identifier, such as `read_only` or `scoped_permissions`, the same for every connection, with the connection and the rule in its `detail`, so `report verdict --proof` can require it ([Messages](driver-protocol.md#messages)) | No |
 | `report.repository_image` | A repository driver's `image` is in the report's `drivers[]` whenever `proctor.yaml` gives it, also when the driver ran on this machine ([Reports](reports.md)) | No |
 | `report.scenario_duration` | A scenario's `duration_ms` in the report | No |
-| `report.show` | The `proctor report show` and `proctor report failed` commands | No: a command |
+| `report.show` | The `proctor report show` command | No: a command |
 | `report.show_pacing` | A step's line, in a run's terminal output and in `proctor report show`, gives the time its `wait` paused and how many repetitions were sent | No |
 | `report.shutdown_problems` | A driver that didn't answer `shutdown`, didn't exit within 2 s of it or exited with an error is named in a `WARNING` line in the terminal and in `drivers[].shutdown_problems`, without changing the result ([Writing a driver](../guides/repository-drivers.md#writing-a-driver)) | No |
 | `report.status_response` | When an `equal` on `$.status` fails, the report shows the response's `error` and `message` | No |

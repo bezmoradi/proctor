@@ -14,7 +14,7 @@ A run's `Target:` line names the binding's `environment`: `unnamed (the binding 
 
 ## Results and reasons
 
-Each scenario, table case and step is PASS, FAIL, ERROR or NOT_RUN. FAIL means the application didn't do what the specification says; ERROR means the check itself couldn't be completed, such as a timeout or a driver problem; NOT_RUN means nothing was sent. Anything but PASS carries a `reason`, and an ERROR often a `cause` too, such as `timeout`, `invalid_request` or `unsupported_result` ([Causes](#causes)). `proctor report failed --report FILE` lists them from a saved report.
+Each scenario, table case and step is PASS, FAIL, ERROR or NOT_RUN. FAIL means the application didn't do what the specification says; ERROR means the check itself couldn't be completed, such as a timeout or a driver problem; NOT_RUN means nothing was sent. Anything but PASS carries a `reason`, and an ERROR often a `cause` too, such as `timeout`, `invalid_request` or `unsupported_result` ([Causes](#causes)). `proctor run --brief` lists them in one line each ([Brief run output](cli.md#brief-run-output)).
 
 | Reason | Means |
 |---|---|

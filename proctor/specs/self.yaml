@@ -275,16 +275,6 @@ scenarios:
             $.stdout_json.scenarios[0].id: R-002
           length: { $.stdout_json.scenarios: 1 }
 
-  - id: SELF-015
-    name: report failed lists what didn't pass in a saved report
-    steps:
-      - id: failed
-        do: cli.run
-        with: { command: report-failed }
-        expect:
-          equal: { $.exit_code: 0 }
-          matches: { $.stdout_text: "FAIL     R-002  proctor/environments/selfcheck/run/specs/run\\.yaml\n\n1 of 2 didn't pass; the run's result was failed\\. .*\n" }
-
   - id: SELF-016
     name: report show prints one scenario's steps with expected and actual values
     steps:

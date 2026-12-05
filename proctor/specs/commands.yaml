@@ -445,15 +445,6 @@ scenarios:
             $.stdout_json.report.findings[0].rule: INT-05
             $.stdout_json.report.findings[0].path: proctor/environments/selfcheck/unlisted/specs/extra.yaml
           matches: { $.stdout_json.report.commit: "[0-9a-f]{40}" }
-      - id: failed
-        do: cli.run
-        with: { command: commands-report, args: [failed, --json, --report, proctor/environments/selfcheck/run/report.json] }
-        expect:
-          equal:
-            $.exit_code: 0
-            $.stdout_json.result: failed
-            $.stdout_json.scenarios: 2
-            $.stdout_json.not_passed: [{ id: R-002, specification: proctor/environments/selfcheck/run/specs/run.yaml, result: FAIL }]
       - id: show
         do: cli.run
         with: { command: commands-report, args: [show, R-002, --json, --report, proctor/environments/selfcheck/run/report.json] }
@@ -471,12 +462,12 @@ scenarios:
         with: { command: commands-report, args: [show, NOPE, --report, proctor/environments/selfcheck/run/report.json] }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor report show: proctor/environments/selfcheck/run/report.json has no scenario, table or table case \"NOPE\"\n" }
-      - id: failed-missing
+      - id: show-missing
         do: cli.run
-        with: { command: commands-report, args: [failed, --report, /tmp/proctor-commands-nowhere.json] }
+        with: { command: commands-report, args: [show, R-002, --report, /tmp/proctor-commands-nowhere.json] }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "proctor report failed: open /tmp/proctor-commands-nowhere.json: " }
+          contains: { $.stderr_text: "proctor report show: open /tmp/proctor-commands-nowhere.json: " }
       - id: version
         do: cli.run
         with: { command: commands-proctor, args: [version, --json] }
