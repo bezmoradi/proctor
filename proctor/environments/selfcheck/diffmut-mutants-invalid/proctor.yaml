@@ -12,3 +12,4 @@ drivers:
           targets: [labels]
 mutation:
   mutants: mutants.yaml
+protected_paths: [proctor/environments/selfcheck/diffmut-app/labels.txt]

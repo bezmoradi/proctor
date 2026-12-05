@@ -223,6 +223,11 @@ func (r *Report) checkUsedFeatures(c *model.Config) {
 		if _, ok := used["mutants.id_form"]; !ok && model.ID.MatchString(mu.ID) && !capitalMutantID.MatchString(mu.ID) {
 			used["mutants.id_form"] = fmt.Sprintf("%s mutant %s", r.MutantsPath, mu.ID)
 		}
+		for _, e := range mu.Edits {
+			if _, ok := used["mutants.protected_paths"]; !ok && checkRelPath(e.File) == nil && Protected(e.File, r.ProtectedRoot, c.ProtectedPaths) && !Protected(e.File, r.ProtectedRoot, nil) {
+				used["mutants.protected_paths"] = fmt.Sprintf("%s mutant %s's edit of %s", r.MutantsPath, mu.ID, e.File)
+			}
+		}
 	}
 	r.judgeUsed(c, used)
 }

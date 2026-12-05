@@ -292,6 +292,7 @@ var features = []string{
 	"mutants.grouped_findings",
 	"mutants.html",
 	"mutants.id_form",
+	"mutants.protected_paths",
 	"mutants.validate_edits",
 	"mutate",
 	"mutate.env_file",

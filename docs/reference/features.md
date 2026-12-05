@@ -299,6 +299,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `mutants.grouped_findings` | A MUT-01 finding several mutants share is one line with their count and ids | No: a message |
 | `mutants.html` | The `proctor mutants html REPORT --out DIR` command, which draws a report of `proctor mutate` as HTML pages ([The HTML report](../guides/mutation-testing.md#the-html-report)) | No: a command |
 | `mutants.id_form` | A mutant's id takes the form a scenario's id does, lower-case letters, `.` and `_` included (MUT-01) | Yes: a mutant id other than capital letters and digits, a hyphen and a number |
+| `mutants.protected_paths` | A mutant may edit a file `protected_paths` lists outside `proctor/`; MUT-01 still refuses an edit under `proctor/`, `.github/`, CODEOWNERS and Git's attribute, submodule and LFS files ([Mutation testing](../guides/mutation-testing.md)) | Yes: a mutant that edits such a file |
 | `mutants.validate_edits` | `validate` applies every mutant's edits (MUT-01) | No |
 | `mutate` | Mutation testing, `mutation` in `proctor.yaml` and `proctor mutate` | Yes: `mutation` |
 | `mutate.env_file` | `proctor mutate` gives `up` and `down` a `PROCTOR_ENV_FILE` read before the environment | No: what scripts do |

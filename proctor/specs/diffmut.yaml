@@ -648,7 +648,7 @@ scenarios:
           contains: { $.stderr_text: "proctor mutate: mutant M-03 has killed_by X-001, which --only leaves out; select it too, or leave the mutant out with --mutants" }
 
   - id: DIF-012
-    name: validation refuses mutants whose edits don't apply once, that edit a protected file, or name an unknown scenario, an id in the wrong form, a duplicate id or nothing to change, and a mutation without environment (MUT-01)
+    name: validation refuses mutants whose edits don't apply once, including to a file protected_paths lists outside the proctor folder, that edit a file in the proctor folder, or name an unknown scenario, an id in the wrong form, a duplicate id or nothing to change, and a mutation without environment (MUT-01)
     steps:
       - id: twice
         do: cli.run
@@ -679,7 +679,7 @@ scenarios:
         with: { command: diffmut-validate-mutants }
         expect:
           equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/mutants.yaml: mutant M-05: edits[0]: proctor/environments/selfcheck/diffmut-mutants-invalid/proctor.yaml is a protected input" }
+          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/mutants.yaml: mutant M-05: edits[0]: proctor/environments/selfcheck/diffmut-mutants-invalid/proctor.yaml is under proctor/environments/selfcheck/diffmut-mutants-invalid/, which holds the specifications" }
       - id: killed-by
         do: cli.run
         with: { command: diffmut-validate-mutants }
