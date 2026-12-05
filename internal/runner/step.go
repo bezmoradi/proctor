@@ -487,7 +487,7 @@ func (r *Runner) scanFact(h *host, window uint64, paths []string, fact any) []le
 	var out []leak
 	var walk func(at string, v any)
 	hit := func(at, text string) {
-		if what, found := r.scrub.leaked(text); found && len(out) < leaksShown {
+		if what, found := r.scrub.leaked(text); found && len(out) < leaksShown && !h.scans.earlier(window, fact, at, text) {
 			out = append(out, leak{path: at, what: what})
 		}
 	}
@@ -514,11 +514,7 @@ func (r *Runner) scanFact(h *host, window uint64, paths []string, fact any) []le
 		if err != nil {
 			continue
 		}
-		parsed.Each(fact, func(at string, v any) {
-			if !h.scans.earlier(window, fact, at, v) {
-				walk(at, v)
-			}
-		})
+		parsed.Each(fact, walk)
 	}
 	return sameMessage(out)
 }
