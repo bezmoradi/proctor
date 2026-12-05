@@ -239,6 +239,7 @@ var features = []string{
 	"int09.merge_base",
 	"int11.not_found_cause",
 	"int14.validate",
+	"int15.every_problem",
 	"int15.set_checks_skipped",
 	"int16.protected_paths_hashed",
 	"int21.act_shows",

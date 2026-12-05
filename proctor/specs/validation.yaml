@@ -372,7 +372,7 @@ scenarios:
             $.stdout_json.report.findings: 1
 
   - id: VAL-011
-    name: strict YAML refuses an unknown key, an anchor, a merge key, a second document, a repeated key and a version key, which no file has
+    name: strict YAML refuses an unknown key, a value of the wrong kind, an anchor and its alias, a merge key, a second document, a repeated key and a version key, which no file has, and lists every one in a file in one run
     steps:
       - id: validate
         do: cli.run
@@ -387,16 +387,26 @@ scenarios:
             $.stdout_json.report.findings[3].rule: "INT-15"
             $.stdout_json.report.findings[4].rule: "INT-15"
             $.stdout_json.report.findings[5].rule: "INT-15"
-            $.stdout_json.report.findings[5].path: "proctor/environments/selfcheck/validation-yaml/specs/old.yaml"
+            $.stdout_json.report.findings[6].rule: "INT-15"
+            $.stdout_json.report.findings[7].rule: "INT-15"
+            $.stdout_json.report.findings[8].rule: "INT-15"
+            $.stdout_json.report.findings[9].rule: "INT-15"
+            $.stdout_json.report.findings[0].path: "proctor/environments/selfcheck/validation-yaml/specs/unknown.yaml"
+            $.stdout_json.report.findings[3].path: "proctor/environments/selfcheck/validation-yaml/specs/unknown.yaml"
+            $.stdout_json.report.findings[9].path: "proctor/environments/selfcheck/validation-yaml/specs/old.yaml"
           contains:
-            $.stdout_json.report.findings[0].message: "line 10: unknown key \"absnet\" in expect"
-            $.stdout_json.report.findings[1].message: "line 8: anchor &same is not allowed"
-            $.stdout_json.report.findings[2].message: "line 9: merge key << is not allowed"
-            $.stdout_json.report.findings[3].message: "line 9: more than one YAML document"
-            $.stdout_json.report.findings[4].message: "line 10: duplicate key \"equal\" (first at line 9)"
-            $.stdout_json.report.findings[5].message: "line 1: unknown key \"version\" in the top level (allowed: scenarios, tables)"
+            $.stdout_json.report.findings[0].message: "line 3: expected text, got a list"
+            $.stdout_json.report.findings[1].message: "line 4: unknown key \"colour\" in scenarios"
+            $.stdout_json.report.findings[2].message: "line 8: unknown key \"retries\" in setup or steps or cleanup"
+            $.stdout_json.report.findings[3].message: "line 12: unknown key \"absnet\" in expect"
+            $.stdout_json.report.findings[4].message: "line 8: anchor &same is not allowed"
+            $.stdout_json.report.findings[5].message: "line 12: alias is not allowed"
+            $.stdout_json.report.findings[6].message: "line 9: merge key << is not allowed"
+            $.stdout_json.report.findings[7].message: "line 9: more than one YAML document"
+            $.stdout_json.report.findings[8].message: "line 10: duplicate key \"equal\" (first at line 9)"
+            $.stdout_json.report.findings[9].message: "line 1: unknown key \"version\" in the top level (allowed: scenarios, tables)"
           length:
-            $.stdout_json.report.findings: 6
+            $.stdout_json.report.findings: 10
 
   - id: VAL-012
     name: requires refuses another release series, a requires.proctor that isn't a series, a feature listed twice and an empty requires, and stops loading there
@@ -791,7 +801,7 @@ scenarios:
             $.stdout_json.report.findings[0].path: "proctor/environments/selfcheck/validation-incomplete/specs/broken.yaml"
             $.stdout_json.report.findings[1].rule: "INT-02"
           contains:
-            $.stdout_json.report.findings[0].message: "mapping values are not allowed in this context; correct the YAML on that line, such as its indentation, a missing colon or an unclosed quote or bracket; until every listed specification is read whole, the checks that need the whole set are skipped"
+            $.stdout_json.report.findings[0].message: "line 9: mapping values are not allowed in this context; correct the YAML on that line, such as its indentation, a missing colon or an unclosed quote or bracket; reading the YAML stopped at that line, so nothing else in this file is checked until it is fixed; until every listed specification is read whole, the checks that need the whole set are skipped"
           length:
             $.stdout_json.report.findings: 2
 

@@ -246,6 +246,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `int09.merge_base` | Authoritative mode checks the merge base and the test merge's parents (INT-09) | No |
 | `int11.not_found_cause` | INT-11's message for GitHub's HTTP 404 says whether the base has no CODEOWNERS file or GitHub can't see the repository or commit | No |
 | `int14.validate` | `validate` reports INT-14 for the working tree's Git attributes, and `validate --commit` for the commit's | No |
+| `int15.every_problem` | Each problem in a YAML file Proctor reads is a finding of its own with its line, so one `validate` lists every unknown key, value of the wrong kind, anchor, alias, explicit tag, merge key and duplicate key in a file, and a YAML syntax error names the line where reading stopped (INT-15, and MUT-01 and TBL-07 for the mutants and dimensions files) | No |
 | `int15.set_checks_skipped` | While a listed specification doesn't parse or can't be read, its finding comes first and the checks that need the whole set are skipped (INT-15) | No |
 | `int16.protected_paths_hashed` | The authoritative report hashes each file only `protected_paths` protects (INT-16) | No |
 | `int21.act_shows` | A repository driver that answers `shows` for a step that acts is refused (INT-21) | No |

@@ -140,7 +140,7 @@ func Load(src Source, configPath string) *Report {
 		r.Hashes[full] = sha(data)
 		var spec model.Spec
 		if err := strictyaml.Decode(data, &spec); err != nil {
-			r.add(Invalid, "INT-15", full, "%v%s%s", err, yamlFix(err), r.setIncomplete(full))
+			r.addYAML("INT-15", full, err, r.setIncomplete(full))
 			continue
 		}
 		for _, pr := range spec.ExpandTables(strictyaml.Decode) {
@@ -182,7 +182,7 @@ func (r *Report) decode(src Source, p string, v any) bool {
 	}
 	r.Hashes[p] = sha(data)
 	if err := strictyaml.Decode(data, v); err != nil {
-		r.add(Invalid, "INT-15", p, "%v%s", err, yamlFix(err))
+		r.addYAML("INT-15", p, err, "")
 		return false
 	}
 	return true
@@ -488,12 +488,18 @@ func gitFileProblem(p string) string {
 	return ""
 }
 
-func yamlFix(err error) string {
-	msg := err.Error()
-	if strings.HasPrefix(msg, "yaml: ") && !strings.Contains(msg, "quote it") {
-		return "; correct the YAML on that line, such as its indentation, a missing colon or an unclosed quote or bracket"
+func (r *Report) addYAML(rule, p string, err error, note string) {
+	var list strictyaml.Errors
+	if !errors.As(err, &list) {
+		list = strictyaml.Errors{{Msg: err.Error()}}
 	}
-	return ""
+	for i, e := range list {
+		end := ""
+		if i == len(list)-1 {
+			end = note
+		}
+		r.add(Invalid, rule, p, "%v%s", e, end)
+	}
 }
 
 func (r *Report) DriverPathFindings() bool {

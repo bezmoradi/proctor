@@ -57,7 +57,7 @@ func (r *Report) loadMutation(src Source, c *model.Config) {
 	r.Hashes[full] = sha(data)
 	var mutants []model.Mutant
 	if err := strictyaml.Decode(data, &mutants); err != nil {
-		r.add(Invalid, "MUT-01", full, "%v", err)
+		r.addYAML("MUT-01", full, err, "")
 		return
 	}
 	if doc, err := strictyaml.Parse(data); err == nil && len(doc.Content) > 0 && doc.Content[0].Kind != yaml.SequenceNode {

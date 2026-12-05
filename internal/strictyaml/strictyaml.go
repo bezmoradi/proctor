@@ -7,6 +7,7 @@ import (
 	"io"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -25,21 +26,47 @@ func (e *Error) Error() string {
 	return e.Msg
 }
 
+type Errors []*Error
+
+func (l Errors) Error() string {
+	parts := make([]string, len(l))
+	for i, e := range l {
+		parts[i] = e.Error()
+	}
+	return strings.Join(parts, "; ")
+}
+
 func Decode(data []byte, v any) error {
-	if _, err := Parse(data); err != nil {
-		return err
+	doc, errs := parse(data)
+	if doc == nil {
+		return errs
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(v); err != nil {
-		return &Error{Msg: explain(err, reflect.TypeOf(v))}
+		lines, seen := map[int]bool{}, map[Error]bool{}
+		for _, e := range errs {
+			lines[e.Line] = true
+		}
+		for _, e := range explain(err, reflect.TypeOf(v)) {
+			if !seen[*e] && !(lines[e.Line] && duplicate.MatchString(e.Msg)) {
+				seen[*e] = true
+				errs = append(errs, e)
+			}
+		}
 	}
-	return nil
+	if len(errs) == 0 {
+		return nil
+	}
+	slices.SortStableFunc(errs, func(a, b *Error) int { return a.Line - b.Line })
+	return errs
 }
 
 var (
 	unknownField = regexp.MustCompile(`field (\S+) not found in type ([\w.\[\]*]+)`)
 	badValue     = regexp.MustCompile("cannot unmarshal !!(\\w+)(?: `([^`]*)`)? into ([\\w.\\[\\]*]+)")
+	lineMsg      = regexp.MustCompile(`(?s)^line (\d+): (.*)$`)
+	duplicate    = regexp.MustCompile(`already defined at line \d+$|^field \S+ already set in type `)
 )
 
 type schema struct {
@@ -48,12 +75,27 @@ type schema struct {
 	kinds map[string]string
 }
 
-func explain(err error, root reflect.Type) string {
+func explain(err error, root reflect.Type) Errors {
+	var te *yaml.TypeError
+	if !errors.As(err, &te) {
+		return Errors{{Msg: err.Error()}}
+	}
 	sc := schema{where: map[string][]string{}, keys: map[string][]string{}, kinds: map[string]string{}}
 	sc.walk(root, "the top level", map[reflect.Type]bool{})
-	msg := err.Error()
-	msg = strings.TrimPrefix(msg, "yaml: unmarshal errors:\n  ")
-	msg = strings.ReplaceAll(msg, "\n  ", "; ")
+	out := make(Errors, 0, len(te.Errors))
+	for _, msg := range te.Errors {
+		e := &Error{Msg: msg}
+		if m := lineMsg.FindStringSubmatch(msg); m != nil {
+			e.Line, _ = strconv.Atoi(m[1])
+			e.Msg = m[2]
+		}
+		e.Msg = sc.explain(e.Msg)
+		out = append(out, e)
+	}
+	return out
+}
+
+func (sc schema) explain(msg string) string {
 	msg = unknownField.ReplaceAllStringFunc(msg, func(m string) string {
 		g := unknownField.FindStringSubmatch(m)
 		out := fmt.Sprintf("unknown key %q", g[1])
@@ -65,7 +107,7 @@ func explain(err error, root reflect.Type) string {
 		}
 		return out
 	})
-	msg = badValue.ReplaceAllStringFunc(msg, func(m string) string {
+	return badValue.ReplaceAllStringFunc(msg, func(m string) string {
 		g := badValue.FindStringSubmatch(m)
 		want := sc.kinds[g[3]]
 		if want == "" {
@@ -80,7 +122,6 @@ func explain(err error, root reflect.Type) string {
 		}
 		return "expected " + want + ", got " + got
 	})
-	return msg
 }
 
 func (sc schema) walk(t reflect.Type, where string, seen map[reflect.Type]bool) {
@@ -148,40 +189,92 @@ func contains(list []string, s string) bool {
 }
 
 func Parse(data []byte) (*yaml.Node, error) {
+	doc, errs := parse(data)
+	if len(errs) > 0 {
+		return nil, errs
+	}
+	return doc, nil
+}
+
+func parse(data []byte) (*yaml.Node, Errors) {
+	doc, extra, err := read(data)
+	switch {
+	case errors.Is(err, io.EOF):
+		return nil, Errors{{Msg: "empty document"}}
+	case err != nil:
+		return nil, Errors{syntax(data, err)}
+	case extra > 0:
+		return nil, Errors{{Line: extra, Msg: "more than one YAML document"}}
+	}
+	var errs Errors
+	check(doc, &errs)
+	return doc, errs
+}
+
+func read(data []byte) (*yaml.Node, int, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	var doc yaml.Node
 	if err := dec.Decode(&doc); err != nil {
-		if errors.Is(err, io.EOF) {
-			return nil, &Error{Msg: "empty document"}
-		}
-		return nil, &Error{Msg: err.Error() + flowPathHint(data, err.Error())}
+		return nil, 0, err
 	}
 	var extra yaml.Node
 	switch err := dec.Decode(&extra); {
 	case err == nil:
-		return nil, &Error{Line: extra.Line, Msg: "more than one YAML document"}
+		return &doc, extra.Line, nil
 	case !errors.Is(err, io.EOF):
-		return nil, &Error{Msg: err.Error()}
+		return nil, 0, err
 	}
-	if err := check(&doc); err != nil {
-		return nil, err
+	return &doc, 0, nil
+}
+
+func syntax(data []byte, err error) *Error {
+	from, msg := problem(err)
+	e := &Error{Msg: msg}
+	lines := strings.SplitAfter(string(data), "\n")
+	lo, hi := min(max(from-1, 0), len(lines)-1), len(lines)
+	for hi-lo > 1 {
+		mid := (lo + hi) / 2
+		if _, _, err := read([]byte(strings.Join(lines[:mid], ""))); err != nil && sameProblem(err, msg) {
+			hi = mid
+		} else {
+			lo = mid
+		}
 	}
-	return &doc, nil
+	e.Line = hi
+	if hint := flowPathHint(data, from); hint != "" {
+		e.Msg += hint
+	} else {
+		e.Msg += "; correct the YAML on that line, such as its indentation, a missing colon or an unclosed quote or bracket"
+	}
+	e.Msg += "; reading the YAML stopped at that line, so nothing else in this file is checked until it is fixed"
+	return e
+}
+
+func problem(err error) (int, string) {
+	msg := strings.TrimPrefix(err.Error(), "yaml: ")
+	if m := lineMsg.FindStringSubmatch(msg); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		return n, m[2]
+	}
+	return 0, msg
+}
+
+func sameProblem(err error, msg string) bool {
+	_, got := problem(err)
+	return got == msg
 }
 
 var (
-	syntaxLine = regexp.MustCompile(`^yaml: line (\d+): `)
-	flowPath   = regexp.MustCompile(`(?:[{,]|: )[ \t]*(\$\.[^\s:'"{}\[\],]*\[[^\s:'"{},]*)`)
+	flowPath = regexp.MustCompile(`(?:[{,]|: )[ \t]*(\$\.[^\s:'"{}\[\],]*\[[^\s:'"{},]*)`)
 )
 
 const flowWindow = 20
 
-func flowPathHint(data []byte, msg string) string {
+func flowPathHint(data []byte, line int) string {
 	lines := strings.Split(string(data), "\n")
 	from, to, window := 0, len(lines), false
-	if m := syntaxLine.FindStringSubmatch(msg); m != nil {
-		n, _ := strconv.Atoi(m[1])
-		from, to, window = max(n-1, 0), min(n+flowWindow, len(lines)), true
+	if line > 0 {
+		from, to, window = max(line-1, 0), min(line+flowWindow, len(lines)), true
 	}
 	brace := false
 	for i := from; i < to; i++ {
@@ -196,36 +289,39 @@ func flowPathHint(data []byte, msg string) string {
 	return ""
 }
 
-func check(n *yaml.Node) error {
-	if n.Anchor != "" {
-		return &Error{Line: n.Line, Msg: fmt.Sprintf("anchor &%s is not allowed: one anchor edit could change many scenarios while the diff shows one line; write the repeated part out in full", n.Anchor)}
+func check(n *yaml.Node, errs *Errors) {
+	add := func(line int, format string, args ...any) {
+		*errs = append(*errs, &Error{Line: line, Msg: fmt.Sprintf(format, args...)})
 	}
-	if n.Kind == yaml.AliasNode {
-		return &Error{Line: n.Line, Msg: "alias is not allowed: one anchor edit could change many scenarios while the diff shows one line; write the repeated part out in full"}
+	switch {
+	case n.Anchor != "":
+		add(n.Line, "anchor &%s is not allowed: one anchor edit could change many scenarios while the diff shows one line; write the repeated part out in full", n.Anchor)
+	case n.Kind == yaml.AliasNode:
+		add(n.Line, "alias is not allowed: one anchor edit could change many scenarios while the diff shows one line; write the repeated part out in full")
+		return
 	}
 	if n.Style&yaml.TaggedStyle != 0 {
-		return &Error{Line: n.Line, Msg: fmt.Sprintf("explicit tag %s is not allowed", n.Tag)}
+		add(n.Line, "explicit tag %s is not allowed", n.Tag)
 	}
 	if n.Kind == yaml.MappingNode {
 		seen := make(map[string]int, len(n.Content)/2)
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			k := n.Content[i]
-			if k.Kind != yaml.ScalarNode {
-				return &Error{Line: k.Line, Msg: "mapping keys must be scalars"}
-			}
-			if k.Tag == "!!merge" {
-				return &Error{Line: k.Line, Msg: "merge key << is not allowed"}
+			switch {
+			case k.Kind != yaml.ScalarNode:
+				add(k.Line, "mapping keys must be scalars")
+				continue
+			case k.Tag == "!!merge":
+				add(k.Line, "merge key << is not allowed")
 			}
 			if first, dup := seen[k.Value]; dup {
-				return &Error{Line: k.Line, Msg: fmt.Sprintf("duplicate key %q (first at line %d)", k.Value, first)}
+				add(k.Line, "duplicate key %q (first at line %d)", k.Value, first)
+			} else {
+				seen[k.Value] = k.Line
 			}
-			seen[k.Value] = k.Line
 		}
 	}
 	for _, c := range n.Content {
-		if err := check(c); err != nil {
-			return err
-		}
+		check(c, errs)
 	}
-	return nil
 }
