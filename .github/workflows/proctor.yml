@@ -64,8 +64,8 @@ jobs:
       actions: read
       pull-requests: read
     outputs:
-      changes: ${{ steps.changes.outputs.changes }}
-      approved: ${{ steps.approved.outputs.approved }}
+      changes: ${{ steps.approved.outputs.changes }}
+      approved_head: ${{ steps.approved.outputs.approved_head }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -106,56 +106,18 @@ jobs:
           go-version-file: ${{ runner.temp }}/base-src/go.mod
           check-latest: true
           cache: false
-      - name: Count the protected changes with a proctor built from the base commit
-        id: changes
-        env:
-          EVENT: ${{ github.event_name }}
-          TESTED: ${{ github.sha }}
-          BASE: ${{ steps.base.outputs.base }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: |
-          (cd "$RUNNER_TEMP/base-src" && env -i PATH="$PATH" HOME="$HOME" GOWORK=off CGO_ENABLED=0 go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/differ/proctor" ./cmd/proctor)
-          set --
-          case "$EVENT" in
-            pull_request) set -- --pr-head "$PR_HEAD" ;;
-            merge_group) set -- --base "$BASE" ;;
-          esac
-          PROCTOR_NO_UPDATE_CHECK=1 "$RUNNER_TEMP/differ/proctor" diff --config proctor/proctor.yaml --head "$TESTED" "$@" --json > "$RUNNER_TEMP/diff.json"
-          changes=$(jq -e '.protected_changes | numbers' "$RUNNER_TEMP/diff.json")
-          echo "the base's proctor diff counts $changes protected change(s) from $BASE to $TESTED"
-          echo "changes=$changes" >> "$GITHUB_OUTPUT"
-      - name: The owner allowed the protected changes
+      - name: Ask GitHub, with a proctor built from the base commit, whether the owner allowed the protected changes
         id: approved
         env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-          NUMBER: ${{ github.event.pull_request.number }}
-          SHA: ${{ github.event.pull_request.head.sha }}
-          HEAD_REF: ${{ github.event.pull_request.head.ref }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          GITHUB_TOKEN: ${{ github.token }}
           OWNER: bezmoradi
         run: |
           set -euo pipefail
-          if [ "$EVENT" = merge_group ]; then
-            echo "A merge group carries no labels: each pull request in it passed verdict, with the owner's review-override label for its protected changes, before it was queued."
-            echo "approved=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          labeled=$(gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels" --jq 'any(.[]; .name == "review-override")')
-          gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/events" > "$RUNNER_TEMP/events.json"
-          added=$(jq -rs --arg owner "$OWNER" '[add | .[] | select(.event == "labeled" and .label.name == "review-override" and .actor.login == $owner) | .created_at] | max // empty' "$RUNNER_TEMP/events.json")
-          forced=$(jq -rs '[add | .[] | select(.event == "head_ref_force_pushed") | .created_at] | max // empty' "$RUNNER_TEMP/events.json")
-          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$SHA" > "$RUNNER_TEMP/runs.json"
-          pushed=$(jq -rs --arg ref "$HEAD_REF" --arg repo "$HEAD_REPO" --arg name "$GITHUB_WORKFLOW" '[.[].workflow_runs[] | select(.event == "pull_request" and .name == $name and .head_branch == $ref and .head_repository.full_name == $repo) | .created_at] | min // empty' "$RUNNER_TEMP/runs.json")
-          if [[ "$forced" > "$pushed" ]]; then
-            pushed=$forced
-          fi
-          approved=false
-          if [ "$labeled" = true ] && [ -n "$pushed" ] && [[ "$added" > "$pushed" ]]; then
-            approved=true
-          fi
-          echo "the owner ($OWNER) added the review-override label after this commit was pushed: $approved"
-          echo "approved=$approved" >> "$GITHUB_OUTPUT"
+          (cd "$RUNNER_TEMP/base-src" && env -i PATH="$PATH" HOME="$HOME" GOWORK=off CGO_ENABLED=0 go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/differ/proctor" ./cmd/proctor)
+          PROCTOR_NO_UPDATE_CHECK=1 "$RUNNER_TEMP/differ/proctor" ci approval --config proctor/proctor.yaml --label review-override --owner "$OWNER" > "$RUNNER_TEMP/approval.json"
+          cat "$RUNNER_TEMP/approval.json"
+          echo "changes=$(jq -e '.protected_changes | numbers' "$RUNNER_TEMP/approval.json")" >> "$GITHUB_OUTPUT"
+          echo "approved_head=$(jq -r '.approved_head // empty' "$RUNNER_TEMP/approval.json")" >> "$GITHUB_OUTPUT"
 
   verify:
     name: verify
@@ -261,8 +223,7 @@ jobs:
           BUILT: ${{ needs.build.outputs.digest }}
           BASE: ${{ steps.base.outputs.base }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          TESTED: ${{ github.sha }}
-          APPROVED: ${{ needs.approval.outputs.approved }}
+          APPROVED: ${{ needs.approval.outputs.approved_head }}
         run: |
           verifier="$RUNNER_TEMP/verifier/proctor"
           echo "executing proctor with sha256 $(sha256sum "$verifier" | cut -d' ' -f1)"
@@ -282,8 +243,8 @@ jobs:
             pull_request) set -- --pr-head "$PR_HEAD" ;;
             merge_group) set -- --base "$BASE" ;;
           esac
-          if [ "$APPROVED" = true ]; then
-            set -- "$@" --approved-head "${PR_HEAD:-$TESTED}"
+          if [ -n "$APPROVED" ]; then
+            set -- "$@" --approved-head "$APPROVED"
           fi
           PATH="$PATH:$SUBJECT_BIN" TMPDIR="$WORK" PROCTOR_NO_UPDATE_CHECK=1 "$verifier" run --authoritative --config proctor/proctor.yaml \
             --binding "$binding" \
@@ -350,7 +311,7 @@ jobs:
         env:
           RUN_ATTEMPT: ${{ github.run_attempt }}
           CHANGES: ${{ needs.approval.outputs.changes }}
-          APPROVED: ${{ needs.approval.outputs.approved }}
+          APPROVED: ${{ needs.approval.outputs.approved_head }}
           OWNER: bezmoradi
         run: |
           set -euo pipefail
@@ -367,7 +328,7 @@ jobs:
             echo "The tested commit changes no protected file."
             exit 0
           fi
-          if [ "$APPROVED" = true ]; then
+          if [ -n "$APPROVED" ]; then
             echo "The owner ($OWNER) allowed this commit's $CHANGES protected change(s): the review-override label was added after its latest push, or it is in a merge group."
             exit 0
           fi
