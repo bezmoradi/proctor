@@ -177,8 +177,8 @@ scenarios:
             $.stdout_json.diff.weakenings[41].scenario: t2_two
             $.stdout_json.diff.weakenings[41].step: case
           contains:
-            $.stdout_json.diff.weakenings[39].detail: the scenario is added with no_state_check
-            $.stdout_json.diff.weakenings[40].detail: row t2_two of table T2 is added under the table's no_state_check
+            $.stdout_json.diff.weakenings[39].detail: the scenario is added with EXE-07 waived
+            $.stdout_json.diff.weakenings[40].detail: row t2_two of table T2 is added under the table's EXE-07 waiver
             $.stdout_json.diff.weakenings[41].detail: row t2_two of table T2 is added under the table's EXE-09 waiver
       - id: logs
         do: cli.run

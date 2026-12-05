@@ -16,7 +16,7 @@ scenarios:
       - id: ping
         do: cli.run
         with: { command: ping }
-        no_state_check: the ping changes nothing a command can read
+        waive: { EXE-07: the ping changes nothing a command can read }
         expect: { equal: { $.exit_code: 0, $.stdout_text: "pong\n" } }
     cleanup:
       - id: unstamp

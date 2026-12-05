@@ -667,6 +667,9 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 		if st.Waive[name].Listed {
 			u.note("waive.rows", where)
 		}
+		if name == stateCheckRule {
+			u.note("waive.state_check", where)
+		}
 	}
 	name, op, _ := model.SplitDo(st.Do)
 	official := u.c.Drivers[name].Official

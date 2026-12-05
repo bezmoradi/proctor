@@ -7,4 +7,4 @@ scenarios:
         do: lambda.invoke
         with: { function: api }
         expect: { absent: [$.error] }
-        no_state_check: refused before it runs
+        waive: { EXE-07: refused before it runs }

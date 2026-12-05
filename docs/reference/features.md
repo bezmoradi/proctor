@@ -482,7 +482,9 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `validate.integrity` | `validate`, a local `run` and `mutate` run on the working tree, as it is on disk, the static checks on protected inputs: symbolic links, submodules, nested repositories and Git LFS where protected inputs live (INT-13), more than one CODEOWNERS file (INT-11) and diff-hiding Git attributes (INT-14); `validate --commit` runs them on the commit and gives its ID as `report.commit` | No |
 | `validate.no_git` | `proctor validate` outside a Git repository | No |
 | `version.protocol` | `proctor version --json` gives `protocol`, the driver protocol version this build speaks ([Protocol versions](driver-protocol.md#versions)) | No |
+| `waive.reason_length` | Validation refuses a waiver whose reason is shorter than 10 characters, under the waived rule ([Validation](specifications.md#validation)) | No |
 | `waive.rows` | A table waiver that names its rows | Yes: `rows` |
+| `waive.state_check` | `waive: { EXE-07: <reason> }` waives a step's state check ([Validation](specifications.md#validation)) | Yes: `waive: { EXE-07: … }` |
 | `ws.ca_bundle` | `ca_bundle` in the ws binding: a `wss` or `https` `base_url` trusts only the CA certificates of that PEM file ([ws](drivers/apis.md#ws)) | No: the binding |
 | `ws.sim_target` | The ws policy's `sim_target: true`, which lets `base_url` be a Proctor sim (SIM-02) | Yes: `sim_target` |
 | `wsstub` | The wsstub driver: `wsstub.sessions` reads the sessions `proctor-sim-ws` recorded, and `wsstub.script` changes how it answers a route until the scenario ends ([WebSocket fakes](drivers/fakes.md#websocket-fakes)) | Yes: `official: wsstub` |

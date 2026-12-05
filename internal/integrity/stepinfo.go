@@ -23,6 +23,7 @@ type described struct {
 	info     model.StepInfo
 	known    bool
 	fired    map[string]bool
+	notFired map[string]string
 	runScope bool
 	order    int
 	opener   *model.Step
@@ -329,7 +330,7 @@ func (r *Report) describeSteps(p string, sc *model.Scenario, ats []stepAt, info 
 	}
 	opened := map[string]handle{}
 	for k, at := range ats {
-		d := described{at: at, fired: map[string]bool{}, order: k, openedAt: -1}
+		d := described{at: at, fired: map[string]bool{}, notFired: map[string]string{}, order: k, openedAt: -1}
 		r.quietly(at.quiet, func() {
 			st := at.step
 			where := fmt.Sprintf("%s (%s)", at.label, st.ID)
@@ -552,16 +553,12 @@ func (r *Report) checkStateChecks(p, where string, ds []described, c *model.Conf
 		}
 		st := d.at.step
 		if !d.acts() {
-			if st.NoStateCheck != "" {
-				r.add(Invalid, "EXE-07", p, "%s: no_state_check is only for steps that act; remove it", stepIn(where, st.ID, d.at.row))
-			}
+			d.notFired[stateCheckRule] = "the step doesn't act, so it needs no state check"
 			continue
 		}
 		if d.info.NoStateChange {
-			if st.NoStateCheck != "" {
-				driver, _, _ := model.SplitDo(st.Do)
-				r.add(Invalid, "EXE-07", p, "%s: no_state_check waives a state check, but driver %s says %s changes no state, so the step needs none; remove the waiver", stepIn(where, st.ID, d.at.row), driver, st.Do)
-			}
+			driver, _, _ := model.SplitDo(st.Do)
+			d.notFired[stateCheckRule] = fmt.Sprintf("driver %s says %s changes no state, so the step needs no state check", driver, st.Do)
 			continue
 		}
 		checker := ""
@@ -590,24 +587,28 @@ func (r *Report) checkStateChecks(p, where string, ds []described, c *model.Conf
 				rejected = append(rejected, why)
 			}
 		}
-		if strings.TrimSpace(st.NoStateCheck) != "" {
-			if checker != "" {
-				r.add(Invalid, "EXE-07", p, "%s: no_state_check waives a state check, but later step %s already checks the state it changed; remove the waiver", stepIn(where, st.ID, d.at.row), checker)
-			}
+		switch {
+		case checker != "":
+			d.notFired[stateCheckRule] = fmt.Sprintf("later step %s already checks the state it changed", checker)
+			continue
+		case undescribed:
+			d.fired[stateCheckRule] = true
 			continue
 		}
-		if checker == "" && !undescribed {
-			reads := ""
-			if len(d.info.Targets) > 0 {
-				reads = fmt.Sprintf(", on the same driver or one sharing its policy (policy_from), that reads %s%s, or on another driver, that reads a target a relation in proctor.yaml says this act shows (relations)", strings.Join(d.info.Targets, ", "), pathKin(d, "the read"))
-			}
-			notCounted := ""
-			if len(rejected) > 0 {
-				notCounted = "; not counted: " + strings.Join(rejected, "; ")
-			}
-			r.add(Invalid, "EXE-07", p, "%s acts, but no later step of the scenario checks the state it changed (add a later step that observes it%s, with at least one expectation, an accepted credential, an outcome its driver counts as reading state, which for http is a 2xx, 3xx, 404, 409, 410, 412 or 423 status, and inputs or expectations that use ${run.id}, a ${uuid.<label>}, a saved value, a value this act sends or an identity value in its target, or an earlier step that makes the same read before this act and expects something else; or set no_state_check to the reason none is possible, which weakens the check)%s",
-				stepIn(where, st.ID, d.at.row), reads, notCounted)
+		d.fired[stateCheckRule] = true
+		if waived(d.at, stateCheckRule) {
+			continue
 		}
+		reads := ""
+		if len(d.info.Targets) > 0 {
+			reads = fmt.Sprintf(", on the same driver or one sharing its policy (policy_from), that reads %s%s, or on another driver, that reads a target a relation in proctor.yaml says this act shows (relations)", strings.Join(d.info.Targets, ", "), pathKin(d, "the read"))
+		}
+		notCounted := ""
+		if len(rejected) > 0 {
+			notCounted = "; not counted: " + strings.Join(rejected, "; ")
+		}
+		r.add(Invalid, stateCheckRule, p, "%s acts, but no later step of the scenario checks the state it changed (add a later step that observes it%s, with at least one expectation, an accepted credential, an outcome its driver counts as reading state, which for http is a 2xx, 3xx, 404, 409, 410, 412 or 423 status, and inputs or expectations that use ${run.id}, a ${uuid.<label>}, a saved value, a value this act sends or an identity value in its target, or an earlier step that makes the same read before this act and expects something else; or, only when no driver can read that state, waive EXE-07 with the reason, which weakens the check)%s",
+			stepIn(where, st.ID, d.at.row), reads, notCounted)
 	}
 }
 
@@ -844,6 +845,9 @@ func (r *Report) checkRunScoped(p, where string, ds []described, c *model.Config
 			accepted[i] = !unguarded
 		}
 		for _, rule := range sortedKeys(st.Waive) {
+			if rule == stateCheckRule && (d.at.setup || d.at.cleanup) {
+				continue
+			}
 			w := writtenWaiver{phase: d.at.ref.Phase, index: d.at.ref.Index, rule: rule}
 			if table && !d.at.setup && !d.at.teardown && !st.Waive[rule].Listed && !fired[rule] && waivable[rule] && strings.TrimSpace(st.Waive[rule].Reason) != "" {
 				if _, seen := notFiring[w]; !seen {
@@ -920,12 +924,19 @@ func (r *Report) checkWaiverUse(p, where, name string, d described, rule string,
 	}
 	switch {
 	case !w.Listed && !fired:
-		r.add(Invalid, rule, p, "%s: waives %s, but the rule doesn't apply to this step; remove the waiver", name, rule)
+		r.add(Invalid, rule, p, "%s: waives %s, but the rule doesn't apply to this step%s; remove the waiver", name, rule, notApplying(d, rule))
 	case w.Listed && w.Covers(row) && !fired:
-		r.add(Invalid, rule, p, "%s: the %s waiver names row %s, but the rule doesn't apply to the step in that row; remove it from rows", name, rule, row)
+		r.add(Invalid, rule, p, "%s: the %s waiver names row %s, but the rule doesn't apply to the step in that row%s; remove it from rows", name, rule, row, notApplying(d, rule))
 	case w.Listed && !w.Covers(row) && fired:
 		r.add(Invalid, rule, p, "%s: %s applies to the step in this row, but the waiver's rows don't name it, so it isn't waived here; add the row to rows if the reason holds for it, or change the row", name, rule)
 	}
+}
+
+func notApplying(d described, rule string) string {
+	if why := d.notFired[rule]; why != "" {
+		return ": " + why
+	}
+	return ""
 }
 
 func dataLeaves(with any, data []string) []string {

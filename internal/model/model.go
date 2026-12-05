@@ -469,7 +469,6 @@ type Step struct {
 	Never        *Window             `yaml:"never"`
 	Timeout      string              `yaml:"timeout,omitempty"`
 	Save         map[string]SaveFrom `yaml:"save"`
-	NoStateCheck string              `yaml:"no_state_check"`
 	Waive        map[string]Waiver   `yaml:"waive"`
 	UnlessPassed yaml.Node           `yaml:"unless_passed,omitempty"`
 	Retry        *Retry              `yaml:"retry,omitempty"`

@@ -30,7 +30,7 @@ scenarios:
       - id: stamp
         do: cli.run
         with: { command: stamp }
-        no_state_check: " "
+        waive: { EXE-07: " " }
         expect: { equal: { $.exit_code: 0 } }
 
   - id: S-004
@@ -39,7 +39,7 @@ scenarios:
       - id: ok
         do: cli.run
         with: { command: ok }
-        no_state_check: nothing changes
+        waive: { EXE-07: nothing changes }
         expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
 
   - id: S-005
@@ -48,7 +48,7 @@ scenarios:
       - id: stamp
         do: cli.run
         with: { command: stamp }
-        no_state_check: nothing can read it
+        waive: { EXE-07: nothing can read it }
         expect: { equal: { $.exit_code: 0 } }
       - id: stamped
         do: cli.run
@@ -186,3 +186,12 @@ scenarios:
         do: cli.run
         with: { command: read }
         expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: fixed-note } }
+
+  - id: S-015
+    name: waives the state check with a reason too short to say why
+    steps:
+      - id: stamp
+        do: cli.run
+        with: { command: stamp }
+        waive: { EXE-07: "n/a" }
+        expect: { equal: { $.exit_code: 0 } }

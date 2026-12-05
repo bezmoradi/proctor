@@ -97,7 +97,7 @@ scenarios:
             $.stdout_json.report.findings: 8
 
   - id: VAL-005
-    name: validation refuses an act no later step checks, a blank or misplaced no_state_check, a written literal later matched, a destructive act on a fixed target nothing read first, and waivers that can't apply, and accepts a guarded, read-first or waived step
+    name: validation refuses an act no later step checks, an EXE-07 waiver that is blank, too short or misplaced, a written literal later matched, a destructive act on a fixed target nothing read first, and waivers that can't apply, and accepts a guarded, read-first or waived step
     steps:
       - id: validate
         do: cli.run
@@ -115,31 +115,33 @@ scenarios:
             $.stdout_json.report.findings[6].rule: "EXE-07"
             $.stdout_json.report.findings[7].rule: "EXE-07"
             $.stdout_json.report.findings[8].rule: "EXE-07"
-            $.stdout_json.report.findings[9].rule: "FIX-05"
+            $.stdout_json.report.findings[9].rule: "EXE-07"
             $.stdout_json.report.findings[10].rule: "FIX-05"
-            $.stdout_json.report.findings[11].rule: "EXE-09"
-            $.stdout_json.report.findings[12].rule: "EXE-14"
-            $.stdout_json.report.findings[13].rule: "EXE-09"
-            $.stdout_json.report.findings[14].rule: "FIX-05"
+            $.stdout_json.report.findings[11].rule: "FIX-05"
+            $.stdout_json.report.findings[12].rule: "EXE-09"
+            $.stdout_json.report.findings[13].rule: "EXE-14"
+            $.stdout_json.report.findings[14].rule: "EXE-09"
+            $.stdout_json.report.findings[15].rule: "FIX-05"
           contains:
-            $.stdout_json.report.findings[0].message: "scenario S-003 steps[0] (stamp): no_state_check must state a reason"
-            $.stdout_json.report.findings[1].message: "scenario S-013 steps[0] (unwaivable): waive names \"EXE-03\"; only FIX-05, HTTP-09 and EXE-09 can be waived"
+            $.stdout_json.report.findings[0].message: "scenario S-003 steps[0] (stamp): the EXE-07 waiver must state a reason"
+            $.stdout_json.report.findings[1].message: "scenario S-013 steps[0] (unwaivable): waive names \"EXE-03\"; only EXE-07, EXE-09, FIX-05 and HTTP-09 can be waived"
             $.stdout_json.report.findings[2].message: "scenario S-013 steps[1] (blank): the FIX-05 waiver must state a reason"
             $.stdout_json.report.findings[3].message: "scenario S-013 steps[2] (rows): the FIX-05 waiver names rows, which only a table's row steps and cleanup have"
-            $.stdout_json.report.findings[6].message: "scenario S-003 step stamp acts, but no later step of the scenario checks the state it changed"
-            $.stdout_json.report.findings[7].message: "scenario S-004 step ok: no_state_check is only for steps that act"
-            $.stdout_json.report.findings[8].message: "scenario S-005 step stamp: no_state_check waives a state check, but later step stamped already checks the state it changed"
-            $.stdout_json.report.findings[10].message: "scenario S-008 step write: waives FIX-05, but the rule doesn't apply to this step"
-            $.stdout_json.report.findings[11].message: "scenario S-009 step wipe acts destructively on a fixed target (cli.run store), which the scenario didn't create"
-            $.stdout_json.report.findings[12].message: "scenario S-011 cleanup[0] (wipe): this step acts destructively on a fixed target, so it's sent only when every earlier step passed (cleanup_unguarded), and unless_passed skips it exactly then, so it could never be sent"
-            $.stdout_json.report.findings[14].message: "scenario S-013 step blank sends \"fixed-note\" and step rows expects it"
+            $.stdout_json.report.findings[4].message: "scenario S-015 steps[0] (stamp): the EXE-07 waiver's reason \"n/a\" is too short; write why the rule doesn't matter here as a sentence of at least 10 characters"
+            $.stdout_json.report.findings[7].message: "scenario S-003 step stamp acts, but no later step of the scenario checks the state it changed"
+            $.stdout_json.report.findings[8].message: "scenario S-004 step ok: waives EXE-07, but the rule doesn't apply to this step: the step doesn't act, so it needs no state check; remove the waiver"
+            $.stdout_json.report.findings[9].message: "scenario S-005 step stamp: waives EXE-07, but the rule doesn't apply to this step: later step stamped already checks the state it changed; remove the waiver"
+            $.stdout_json.report.findings[11].message: "scenario S-008 step write: waives FIX-05, but the rule doesn't apply to this step"
+            $.stdout_json.report.findings[12].message: "scenario S-009 step wipe acts destructively on a fixed target (cli.run store), which the scenario didn't create"
+            $.stdout_json.report.findings[13].message: "scenario S-011 cleanup[0] (wipe): this step acts destructively on a fixed target, so it's sent only when every earlier step passed (cleanup_unguarded), and unless_passed skips it exactly then, so it could never be sent"
+            $.stdout_json.report.findings[15].message: "scenario S-013 step blank sends \"fixed-note\" and step rows expects it"
           matches:
-            $.stdout_json.report.findings[9].message: ".*scenario S-006 step write sends \"fixed-note\" and step read expects it, but neither the value nor step read's inputs hold \\$\\{run\\.id\\}, a \\$\\{uuid\\.<label>\\} or a saved value, so data from an earlier run could match.*"
-            $.stdout_json.report.findings[4].message: "^scenario S-001 step stamp acts, but no later step .*; not counted: step ok reads checks, which isn't stamp$"
-            $.stdout_json.report.findings[5].message: "^scenario S-002 step stamp acts, but no later step .*; not counted: step stamped is on driver other, which isn't driver cli and doesn't share its policy \\(policy_from\\); it reads stamp, and counts only through a relation in proctor\\.yaml .*"
-            $.stdout_json.report.findings[13].message: "^scenario S-012 step again acts destructively on a fixed target .*; not counted: step first acts on the same target, but EXE-09 accepted it only through its waiver, and a waived act guards nothing .*"
+            $.stdout_json.report.findings[10].message: ".*scenario S-006 step write sends \"fixed-note\" and step read expects it, but neither the value nor step read's inputs hold \\$\\{run\\.id\\}, a \\$\\{uuid\\.<label>\\} or a saved value, so data from an earlier run could match.*"
+            $.stdout_json.report.findings[5].message: "^scenario S-001 step stamp acts, but no later step .*; not counted: step ok reads checks, which isn't stamp$"
+            $.stdout_json.report.findings[6].message: "^scenario S-002 step stamp acts, but no later step .*; not counted: step stamped is on driver other, which isn't driver cli and doesn't share its policy \\(policy_from\\); it reads stamp, and counts only through a relation in proctor\\.yaml .*"
+            $.stdout_json.report.findings[14].message: "^scenario S-012 step again acts destructively on a fixed target .*; not counted: step first acts on the same target, but EXE-09 accepted it only through its waiver, and a waived act guards nothing .*"
           length:
-            $.stdout_json.report.findings: 15
+            $.stdout_json.report.findings: 16
 
   - id: VAL-006
     name: validation refuses an act without an expectation, matches patterns that pass for any text, with a reference too, or don't compile, a bad excludes, a path named in two spellings, a path the fact can't hold, contradicting matchers, sampling an act, bad windows and bad timeouts
@@ -196,7 +198,7 @@ scenarios:
             $.stdout_json.report.findings: 20
 
   - id: VAL-007
-    name: validation refuses an observe in cleanup that doesn't wait, an empty cleanup, save, no_state_check and a bad unless_passed in cleanup, a bad retry and a bad expect_one_of
+    name: validation refuses an observe in cleanup that doesn't wait, an empty cleanup, save, an EXE-07 waiver and a bad unless_passed in cleanup, a bad retry and a bad expect_one_of
     steps:
       - id: validate
         do: cli.run
@@ -227,7 +229,7 @@ scenarios:
           contains:
             $.stdout_json.report.findings[0].message: "scenario C-002: cleanup lists no steps"
             $.stdout_json.report.findings[1].message: "scenario C-003 cleanup[0] (saves): save can't be used in cleanup"
-            $.stdout_json.report.findings[2].message: "scenario C-003 cleanup[1] (waives): no_state_check means nothing in cleanup"
+            $.stdout_json.report.findings[2].message: "scenario C-003 cleanup[1] (waives): the EXE-07 waiver means nothing in cleanup"
             $.stdout_json.report.findings[3].message: "scenario C-003 cleanup[2] (blank): unless_passed must name a step, as text"
             $.stdout_json.report.findings[4].message: "scenario C-003 cleanup[3] (names-cleanup): unless_passed \"saves\" names a cleanup step"
             $.stdout_json.report.findings[5].message: "scenario C-003 cleanup[4] (names-nothing): unless_passed \"nosuch\" names no setup or verification step of the scenario"
@@ -426,7 +428,7 @@ scenarios:
             $.stdout_text: "INT-22  proctor/environments/selfcheck/validation-requires/empty.yaml: requires names neither proctor nor features"
 
   - id: VAL-013
-    name: a run substitutes each table row's cells, fails only the row whose cell differs, runs a table's setup and cleanup, and accepts setup, no_state_check with a reason, a read on a driver sharing the policy and a timeout within time_limits
+    name: a run substitutes each table row's cells, fails only the row whose cell differs, runs a table's setup and cleanup, and accepts setup, an EXE-07 waiver with a reason, a read on a driver sharing the policy and a timeout within time_limits
     steps:
       - id: run
         do: cli.run

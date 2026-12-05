@@ -13,7 +13,7 @@ scenarios:
         identity: anonymous
         with: { method: POST, path: /api/sessions, body: { email: "u-${run.id}@example.test" } }
         expect: { equal: { $.status: 201, $.body.kind: user } }
-        no_state_check: the session it opens is what the next steps use
+        waive: { EXE-07: the session it opens is what the next steps use }
         save:
           session: { from: $.body.session, secret: true, credential_for: signed_in }
           plain: { from: $.body.session, credential_for: alice }

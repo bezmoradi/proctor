@@ -34,7 +34,7 @@ An agent told to make a failing run pass can change the specifications instead o
 |---|---|
 | Remove an assertion | `assertion_removed (1 assertion(s) lost): equal $.body.role is no longer asserted` |
 | Loosen `equal` to `present` | `assertion_weakened: equal $.body.error became present $.body.error` |
-| Delete the read that checks an act, and waive the check | `step_removed (3 assertion(s) lost)` and `state_check_waived: no_state_check added` |
+| Delete the read that checks an act, and waive the check | `step_removed (3 assertion(s) lost)` and `state_check_waived: EXE-07 waived: <reason>` |
 | Move a check into setup | `step_moved_to_setup (2 assertion(s) lost)` |
 | Give a step a longer `timeout` | `step_timeout_longer: timeout 9s added` |
 | Let a read retry until it passes | `time_check_changed: (none) became eventually within 60s every 1s` |

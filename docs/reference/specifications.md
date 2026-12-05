@@ -2,11 +2,11 @@
 
 ## Validation
 
-There is no warning level. Every validation finding fails the command. A step can waive a rule only with a written reason (`no_state_check: <reason>`, or `waive: { FIX-05: <reason> }`), and `proctor diff` lists each added waiver as a weakening.
+There is no warning level. Every validation finding fails the command. A step can waive EXE-07, EXE-09, FIX-05 or HTTP-09, and only with a written reason, `waive: { <rule>: <reason> }`, such as `waive: { EXE-07: the session it opens lives only in the page }`. The reason must say why the rule doesn't matter there: validation refuses one shorter than 10 characters, not counting spaces around it, under the waived rule's ID. `proctor diff` lists each added waiver as a weakening.
 
 Validation requires:
 
-- a later state check after every request that changes state, a read of what it changed that is [tied to the act](#reads-tied-to-the-act) (EXE-07). An official driver can say that an act changes no state, as `browser.open`, `browser.fill`, `browser.navigate` and `browser.authenticator` do, since they change nothing on the server; such a step needs no state check and refuses `no_state_check` (EXE-07), and a repository driver that says so is refused (exit 3, INT-21);
+- a later state check after every request that changes state, a read of what it changed that is [tied to the act](#reads-tied-to-the-act) (EXE-07). An official driver can say that an act changes no state, as `browser.open`, `browser.fill`, `browser.navigate` and `browser.authenticator` do, since they change nothing on the server; such a step needs no state check and refuses an EXE-07 waiver (EXE-07), and a repository driver that says so is refused (exit 3, INT-21);
 - `${run.id}`, a [`${uuid.<label>}`](#uuids) or a saved value in every value a scenario writes and later matches, or in the inputs of the step that matches it, such as the name of the file it reads, so what an earlier run left can't match (FIX-05, see [Values an earlier run left](#values-an-earlier-run-left)). The waiver goes on the step that writes the value;
 - every setup operation to also appear as a verification step, with the same outcome, unless it is a non-destructive act whose state a later verification step of its scenario checks, since that step then reads what it did (FIX-08). The operation is the `do` with every text, number or boolean in `with`, such as an http `method` and `path` or a cli `command`;
 - a destructive request (PUT, PATCH, DELETE, or a POST declared destructive) on a target that refers to neither `${run.id}`, a `${uuid.<label>}` nor a value saved earlier in the scenario to follow an earlier read of the same target, or an earlier destructive request on it that EXE-09 accepted without a waiver, or to waive EXE-09 with a reason. A waived request guards nothing, so each later request on the same target needs its own waiver, which `proctor diff` lists as `rule_waived`. A path built from an identity value, such as `/things/${alice.id}`, is a fixed target, and a read counts only when it reads that target as written, a path above or below it, or a path its policy `shows`, expecting an outcome that reads state; a read on another driver counts only through a relation that names the target as written ([Guards across drivers](#guards-across-drivers)) (EXE-09);
@@ -145,7 +145,7 @@ steps:
     identity: anonymous
     with: { method: POST, path: /api/sessions, body: { email: "u-${run.id}@example.test" } }
     expect: { equal: { $.status: 201, $.body.token_type: Bearer } }
-    no_state_check: the session it opens is what the next steps use
+    waive: { EXE-07: the session it opens is what the next steps use }
     save:
       access: { from: $.body.access_token, secret: true, credential_for: new_user }
   - id: create-key

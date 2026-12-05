@@ -20,7 +20,7 @@ Check what the installed build supports with `proctor version --features` before
 Never weaken a specification to make a run pass. When a scenario fails, the application or the environment is wrong until shown otherwise: fix it there. These are weakenings, and `proctor diff` lists each one ([kinds](../../../docs/reference/diff.md#proctor-diff-kinds)):
 
 - removing or loosening an assertion, such as `equal` becoming `present`, or removing a step, a scenario or a table row;
-- adding a waiver: `no_state_check`, or `waive` for FIX-05, HTTP-09 or EXE-09;
+- adding a waiver: `waive` for EXE-07, EXE-09, FIX-05 or HTTP-09, always with a reason that says why the rule doesn't matter there;
 - moving a verification step into setup or cleanup;
 - raising a `timeout` or a `wait`, giving `eventually` longer or `consistently` and `never` less time, or lowering a `repeat`;
 - pointing a step at another driver, or widening a driver's policy, a sim's route match or a binding's target;

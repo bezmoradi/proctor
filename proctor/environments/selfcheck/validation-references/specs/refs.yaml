@@ -9,7 +9,7 @@ scenarios:
         expect: { equal: { $.exit_code: 0, $.stdout_text: "${time.now-90s:epoch} ${time.today-89d}\n" } }
       - id: signed
         do: http.request
-        no_state_check: the endpoint only checks the signature
+        waive: { EXE-07: the endpoint only checks the signature }
         with:
           method: POST
           path: /webhook
@@ -29,7 +29,7 @@ scenarios:
         expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: "${secret.key}" } }
       - id: signed
         do: http.request
-        no_state_check: the endpoint only checks the signature
+        waive: { EXE-07: the endpoint only checks the signature }
         with:
           method: POST
           path: /webhook
@@ -38,6 +38,6 @@ scenarios:
         expect: { equal: { $.status: 200, $.body.sig: "${hmac.sha256(secret.key, run.id)}" } }
       - id: put
         do: db.put
-        no_state_check: validation only
+        waive: { EXE-07: validation only }
         with: { table: things, item: { id: "${run.id}", key: "${secret.key}" } }
         expect: { equal: { $.written: true } }

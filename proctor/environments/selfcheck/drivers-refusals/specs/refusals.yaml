@@ -49,7 +49,7 @@ scenarios:
     steps:
       - id: search
         do: http.request
-        no_state_check: it only reads
+        waive: { EXE-07: it only reads }
         with: { method: POST, path: /api/search, body: { q: "${run.id}" } }
         expect: { equal: { $.status: 200 }, present: [$.body.items] }
 
@@ -128,13 +128,13 @@ scenarios:
       - id: open
         do: web.open
         as: page
-        no_state_check: opening a page
+        waive: { EXE-07: opening a page }
         with: { path: /signup }
         expect: { equal: { $.status: 200, $.title: Sign up } }
       - id: name
         do: web.fill
         on: page
-        no_state_check: typing a name
+        waive: { EXE-07: typing a name }
         with: { selector: "#name", value: "Ada ${run.id}" }
         expect: { equal: { $.filled: true } }
 

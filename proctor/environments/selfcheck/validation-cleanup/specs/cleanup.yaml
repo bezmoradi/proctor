@@ -38,7 +38,7 @@ scenarios:
       - id: waives
         do: cli.run
         with: { command: stop }
-        no_state_check: cleanup
+        waive: { EXE-07: cleanup needs none }
         expect: { equal: { $.exit_code: 0 } }
       - id: blank
         unless_passed: ""

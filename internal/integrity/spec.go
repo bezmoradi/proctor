@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"proctor/internal/expr"
@@ -21,7 +22,12 @@ const (
 	phaseTeardown = "teardown"
 )
 
-var waivable = map[string]bool{"FIX-05": true, "HTTP-09": true, "EXE-09": true}
+var waivable = map[string]bool{stateCheckRule: true, "FIX-05": true, "HTTP-09": true, "EXE-09": true}
+
+const (
+	stateCheckRule  = "EXE-07"
+	minWaiverReason = 10
+)
 
 const defaultEvery = 500 * time.Millisecond
 
@@ -302,11 +308,8 @@ func (r *Report) validateStep(p string, at stepAt, sc *model.Scenario, c *model.
 			r.add(Invalid, oneOfRule, p, "%s: expect_one_of is only for cleanup steps; a verification step states the one outcome it checks", where)
 		}
 	}
-	if st.NoStateCheck != "" && strings.TrimSpace(st.NoStateCheck) == "" && !tableChecked && !at.cleanup {
-		r.add(Invalid, "EXE-07", p, "%s: no_state_check must state a reason: add a later step that reads the state this step changed and remove no_state_check, or, only when no driver can read that state, give the reason, which weakens the check", where)
-	}
-	if st.NoStateCheck != "" && at.setup {
-		r.add(Invalid, "EXE-07", p, "%s: no_state_check is only for verification steps; remove it", where)
+	if _, ok := st.Waive[stateCheckRule]; ok && at.setup && !at.cleanup {
+		r.add(Invalid, stateCheckRule, p, "%s: the EXE-07 waiver is only for verification steps, since setup steps need no state check; remove it", where)
 	}
 	switch driver, _, ok := model.SplitDo(st.Do); {
 	case strings.TrimSpace(st.Do) == "":
@@ -398,9 +401,11 @@ func (r *Report) validateStep(p string, at stepAt, sc *model.Scenario, c *model.
 		w := st.Waive[rule]
 		switch {
 		case !waivable[rule]:
-			r.add(Invalid, "EXE-07", p, "%s: waive names %q; only FIX-05, HTTP-09 and EXE-09 can be waived (EXE-07 uses no_state_check); remove the entry and meet the rule", where, rule)
+			r.add(Invalid, stateCheckRule, p, "%s: waive names %q; only EXE-07, EXE-09, FIX-05 and HTTP-09 can be waived; remove the entry and meet the rule", where, rule)
 		case strings.TrimSpace(w.Reason) == "":
 			r.add(Invalid, rule, p, "%s: the %s waiver must state a reason: meet the rule and remove the waiver, or, only when the rule truly doesn't matter here, give the reason, which weakens the check", where, rule)
+		case utf8.RuneCountInString(strings.TrimSpace(w.Reason)) < minWaiverReason:
+			r.add(Invalid, rule, p, "%s: the %s waiver's reason %q is too short; write why the rule doesn't matter here as a sentence of at least %d characters, or meet the rule and remove the waiver", where, rule, strings.TrimSpace(w.Reason), minWaiverReason)
 		}
 		if !w.Listed {
 			continue
@@ -551,8 +556,8 @@ func (r *Report) checkCleanupStep(p, where string, st *model.Step) {
 	if len(st.Save) > 0 {
 		r.add(Invalid, "EXE-14", p, "%s: save can't be used in cleanup; no step runs after cleanup to use the value, so remove save", where)
 	}
-	if st.NoStateCheck != "" {
-		r.add(Invalid, "EXE-14", p, "%s: no_state_check means nothing in cleanup, since cleanup steps need no state check (EXE-07); remove it", where)
+	if _, ok := st.Waive[stateCheckRule]; ok {
+		r.add(Invalid, "EXE-14", p, "%s: the EXE-07 waiver means nothing in cleanup, since cleanup steps need no state check (EXE-07); remove it", where)
 	}
 	if st.As != "" {
 		r.add(Invalid, "EXE-14", p, "%s: as can't be used in cleanup; a handle opened there could never be used, since nothing runs after cleanup, so remove as", where)

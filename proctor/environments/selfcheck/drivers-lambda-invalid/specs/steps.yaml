@@ -11,7 +11,7 @@ scenarios:
         do: lambda.invoke
         with: { function: ghost }
         expect: { absent: [$.error] }
-        no_state_check: refused before it runs
+        waive: { EXE-07: refused before it runs }
       - id: bad-request
         do: lambda.url
         identity: alice
@@ -26,4 +26,4 @@ scenarios:
         timeout: 9s
         with: { function: api, event: {} }
         expect: { absent: [$.error] }
-        no_state_check: refused before it runs
+        waive: { EXE-07: refused before it runs }
