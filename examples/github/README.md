@@ -109,4 +109,3 @@ So the build step, the image's ID checks, the pinned images, the environment scr
 - the authoritative run: the job's OIDC identity (MODE-03), whether the workflow changed (MODE-04), `--github-event`, GitHub's CODEOWNERS check (INT-11) and the environment taken from the base commit (`--base-environment`, which a [rehearsal](../../docs/guides/ci-github.md#rehearsing-a-run) on your machine checks); so the verdict checks a local report here, not an authoritative one;
 - CODEOWNERS, branch protection, reviews, labels, merge queues and forks;
 - `proctor-cli.yml`, beyond the lint; Proctor's own [self-check](../../docs/development.md#self-check) runs a cli suite in authoritative mode, with a verifier built from the base commit.
-
