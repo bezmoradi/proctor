@@ -101,11 +101,13 @@ func Load(src Source, configPath string) *Report {
 	}
 	manifestPath := root + "/" + cfg.Manifest
 	var man model.Manifest
-	if read, _ := r.decode(src, manifestPath, &man, true); !read {
+	read, whole := r.decode(src, manifestPath, &man, true)
+	if !read {
 		return r
 	}
 	r.Manifest = &man
-	if len(man.Specifications) == 0 {
+	r.manifestPartial = !whole
+	if len(man.Specifications) == 0 && whole {
 		r.add(Violation, "INT-04", manifestPath, "the manifest lists no specifications; list at least one under specifications, each with an id and a path")
 	}
 	r.validatePlacement(&man, manifestPath)
@@ -115,6 +117,9 @@ func Load(src Source, configPath string) *Report {
 	mark := len(r.Findings)
 	for i, e := range man.Specifications {
 		where := fmt.Sprintf("specifications[%d]", i)
+		if !whole && (e.ID == "" || e.Path == "") {
+			continue
+		}
 		if !idPattern.MatchString(e.ID) {
 			r.add(Invalid, "INT-02", manifestPath, "%s: invalid id %q; an id is a letter or digit, then up to 127 letters, digits, '.', '_' or '-'", where, e.ID)
 		} else if seenSpecID[e.ID] {
@@ -194,12 +199,8 @@ func (r *Report) decode(src Source, p string, v any, set bool) (read, whole bool
 	}
 	r.Hashes[p] = sha(data)
 	if err := strictyaml.Decode(data, v); err != nil {
-		if strictyaml.UnknownKeysOnly(err) {
-			r.addYAML("INT-15", p, err, "")
-			return true, false
-		}
 		r.addYAML("INT-15", p, err, note())
-		return false, false
+		return strictyaml.UnknownKeysOnly(err), false
 	}
 	return true, true
 }

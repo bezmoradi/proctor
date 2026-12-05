@@ -176,7 +176,7 @@ func (r *Report) checkMutants(p string, mutants []model.Mutant) {
 			switch {
 			case named[id]:
 				g.add(who, "killed_by names %s twice; name it once", id)
-			case !scenarios[id]:
+			case !scenarios[id] && !r.Incomplete():
 				g.add(who, "killed_by names %q, which isn't a scenario or table case of the listed specifications; correct the id, or remove it", id)
 			}
 			named[id] = true

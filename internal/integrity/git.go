@@ -215,7 +215,7 @@ func forbiddenAttr(a string) bool {
 }
 
 func (r *Report) CheckUnlisted(paths []string, err error) {
-	if r.ProtectedRoot == "" || r.Manifest == nil {
+	if r.ProtectedRoot == "" || r.Manifest == nil || r.manifestPartial {
 		return
 	}
 	if err != nil {

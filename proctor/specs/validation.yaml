@@ -411,6 +411,36 @@ scenarios:
           length:
             $.stdout_json.report.findings: 11
 
+  - id: VAL-033
+    name: a misspelled key that hides everything in the manifest or a specification is only an INT-15 finding, not a missing specification (INT-04) or an unlisted one (INT-05)
+    steps:
+      - id: manifest
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-typo-manifest/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0].rule: "INT-15"
+            $.stdout_json.report.findings[0].path: "proctor/environments/selfcheck/validation-typo-manifest/manifest.yaml"
+          contains:
+            $.stdout_json.report.findings[0].message: "line 1: unknown key \"specificatons\" in the top level (allowed: specifications)"
+          length:
+            $.stdout_json.report.findings: 1
+      - id: specification
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-typo-spec/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0].rule: "INT-15"
+            $.stdout_json.report.findings[0].path: "proctor/environments/selfcheck/validation-typo-spec/specs/say.yaml"
+          contains:
+            $.stdout_json.report.findings[0].message: "line 1: unknown key \"scenarois\" in the top level (allowed: scenarios, tables)"
+          length:
+            $.stdout_json.report.findings: 1
+
   - id: VAL-012
     name: requires refuses another release series and a requires.proctor that is neither a series nor a release, and stops loading there, and refuses a requires without proctor, which reads on, here to the missing manifest
     steps:

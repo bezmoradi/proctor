@@ -1,0 +1,11 @@
+project: selfcheck-validation-typo-manifest
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        say:
+          program: sh
+          args: [-c, "echo said"]
+          kind: observe
