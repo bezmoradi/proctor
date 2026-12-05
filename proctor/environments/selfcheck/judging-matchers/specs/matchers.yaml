@@ -105,3 +105,7 @@ scenarios:
         do: cli.run
         with: { command: fixed }
         expect: { equal: { $.exit_code: 0 }, excludes: { $.stdout_json.l: x } }
+      - id: absent-parent
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, absent: [$.stdout_json.gone.secret, $.stdout_json.s.secret] }

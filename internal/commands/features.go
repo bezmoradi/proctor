@@ -256,6 +256,7 @@ var features = []string{
 	"manifest.place",
 	"manifest.split",
 	"matchers.absent_parent",
+	"matchers.absent_parent_facts",
 	"matchers.at_least",
 	"matchers.at_most",
 	"matchers.contains_each_some",

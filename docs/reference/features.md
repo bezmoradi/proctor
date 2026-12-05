@@ -263,6 +263,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `manifest.place` | `place` on a manifest entry (ENV-04) | Yes: `place` |
 | `manifest.split` | `split: scenarios` on a manifest entry, which shares the file's scenarios and tables out among instances one by one (ENV-04) | Yes: `split` |
 | `matchers.absent_parent` | `absent` on a path below `$.body` fails as one that can't be judged when the field above the path is missing or isn't an object (or a list, for an index) ([Matchers](specifications.md#matchers)) | No |
+| `matchers.absent_parent_facts` | `absent` on a path of two or more parts fails as one that can't be judged when the field above the path is missing or isn't an object (or a list, for an index), in every driver's fact ([Matchers](specifications.md#matchers)) | No |
 | `matchers.at_least` | The `at_least` matcher, a lower bound on a JSON number | Yes: `at_least` |
 | `matchers.at_most` | The `at_most` matcher, an upper bound on a JSON number | Yes: `at_most` |
 | `matchers.contains_each_some` | `contains` takes `{ each: ... }` or `{ some: ... }` to judge every element, or one of them, that a filter on its path picks ([Matchers](specifications.md#matchers)) | Yes: `each` or `some` in `contains` |

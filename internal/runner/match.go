@@ -517,18 +517,18 @@ func filterMiss(c check, sel expr.Selection) (string, bool) {
 
 func absentParent(c check, fact any) (string, bool) {
 	segs := c.path.Segments()
-	if len(segs) < 2 || segs[0].IsIndex || segs[0].Name != "body" {
+	if len(segs) < 2 {
 		return "", false
 	}
 	parent := c.path.Prefix(len(segs) - 1)
 	sel := parent.Lookup(fact)
 	if !sel.Found {
-		return fmt.Sprintf("absent can't be judged: %s is %s, so nothing shows that %s is missing from it; absent below $.body passes only when the field above the path is there and %s", parent.String(), notPresent, c.target, parentKind(segs)), true
+		return fmt.Sprintf("absent can't be judged: %s is %s, so nothing shows that %s is missing from it; absent passes only when the field above the path is there and is %s", parent.String(), notPresent, c.target, parentKind(segs)), true
 	}
 	_, isObj := sel.Value.(map[string]any)
 	_, isList := sel.Value.([]any)
 	if last := segs[len(segs)-1]; last.IsIndex && !isList || !last.IsIndex && !isObj {
-		return fmt.Sprintf("absent can't be judged: %s is %s, so nothing shows that %s is missing from it; absent below $.body passes only when the field above the path is there and %s", parent.String(), expr.KindOf(sel.Value), c.target, parentKind(segs)), true
+		return fmt.Sprintf("absent can't be judged: %s is %s, so nothing shows that %s is missing from it; absent passes only when the field above the path is there and is %s", parent.String(), expr.KindOf(sel.Value), c.target, parentKind(segs)), true
 	}
 	return "", false
 }

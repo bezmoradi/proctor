@@ -93,7 +93,7 @@ scenarios:
           length: { "$.stdout_json.scenarios[1].steps[0].assertions": 16 }
 
   - id: JDG-003
-    name: a none claim, or a count whose is reference holds 0, whose key is in no element and excludes on an empty list fail instead of passing
+    name: a none claim, or a count whose is reference holds 0, whose key is in no element, excludes on an empty list and absent below a field that isn't there as an object fail instead of passing
     steps:
       - id: run
         do: cli.run
@@ -114,7 +114,10 @@ scenarios:
             $.stdout_json.scenarios[2].steps[3].result: FAIL
             $.stdout_json.scenarios[2].steps[3].assertions[1].kind: excludes
             $.stdout_json.scenarios[2].steps[3].assertions[1].message: "$.stdout_json.l is an empty list, so excludes can't be judged: no element could hold the text. Assert that the list has elements too, or that it is empty with length"
-          length: { "$.stdout_json.scenarios[2].steps": 4 }
+            $.stdout_json.scenarios[2].steps[4].result: FAIL
+            $.stdout_json.scenarios[2].steps[4].assertions[1].message: "absent can't be judged: $.stdout_json.gone is not present in the fact, so nothing shows that $.stdout_json.gone.secret is missing from it; absent passes only when the field above the path is there and is an object"
+            $.stdout_json.scenarios[2].steps[4].assertions[2].message: "absent can't be judged: $.stdout_json.s is text, so nothing shows that $.stdout_json.s.secret is missing from it; absent passes only when the field above the path is there and is an object"
+          length: { "$.stdout_json.scenarios[2].steps": 5 }
 
   - id: JDG-004
     name: a claim on text the driver cut fails, though the start it kept doesn't hold the excluded text
