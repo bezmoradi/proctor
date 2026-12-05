@@ -413,7 +413,7 @@ An instance:
 | Field | Type | When | Meaning |
 |---|---|---|---|
 | `workflow_identity` | object or text | | the claims of the job's [OIDC token](../guides/ci-github.md#the-oidc-token): `repository`, `workflow_ref`, `workflow_sha`, `job_workflow_ref`, `job_workflow_sha`, `sha`, `event_name`, `run_id` and `run_attempt`; `unverified` before it was verified |
-| `environment` | text | | `base` when [`--base-environment`](../guides/ci-github.md#the-environment-from-the-base-commit) started it with the base commit's scripts, `binding` when the workflow started it and gave `--binding` |
+| `environment` | text | | `base` when [`--base-environment`](../guides/ci-github.md#the-environment-from-the-base-commit) started it with the base commit's scripts, `approved_head` when it started it with the tested commit's, since `--approved-head` named the head the run tests ([When the base's environment is broken](../guides/ci-github.md#when-the-bases-environment-is-broken)), `binding` when the workflow started it and gave `--binding` |
 | `workflow_changed` | boolean or text | | `true`, `false`, `unknown`, or `not_applicable` when the job's workflow lives in another repository: whether the change touches the workflow that ran it |
 | `codeowners_errors` | list of text | | the errors GitHub reports for CODEOWNERS at the base |
 | `unowned_protected_paths` | list of text | | each protected file whose CODEOWNERS rule names none of `protected_owners` |

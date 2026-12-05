@@ -93,13 +93,13 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 	f.StringVar(&o.report, "report", "", "where to write the JSON report: required with --authoritative; in local mode it gets the document --json prints, with mode 0600")
 	f.BoolVar(&o.noProgress, "no-progress", false, "don't write a line to stderr as each scenario finishes")
 	f.BoolVar(&o.brief, "brief", false, "print one line for each scenario that didn't pass, with its first failing or erroring step and that step's first failed assertion, expected and actual, then the RESULT line, and no progress lines; for agents and scripts; not with --json")
-	f.StringVar(&o.approved, "approved-head", "", "with --authoritative: the pull request head (with --pr-head) or the tested commit (with --base) that a code owner approved, which the trusted job checked; only then does a run start cli commands while the tested commit makes protected changes or changes a file a command names (INT-23)")
+	f.StringVar(&o.approved, "approved-head", "", "with --authoritative: the pull request head (with --pr-head) or the tested commit (with --base) that a code owner approved, which the trusted job checked; only then does a run start cli commands while the tested commit makes protected changes or changes a file a command names (INT-23), and --base-environment take the environment from the tested commit")
 	f.StringSliceVar(&o.only, "only", nil, "local mode only: run just these scenarios, tables, table cases or specification ids (comma-separated or repeated); the run is reported as partial")
 	f.StringVar(&o.rerunFailed, "rerun-failed", "", "local mode only: run just the scenarios and table cases that didn't pass in this saved JSON report; the run is reported as partial")
 	f.IntVar(&o.instances, "instances", 1, "local mode only: start this many instances of the environment with proctor.yaml's environment scripts, run the selected specifications split among them at once, and report them as one run; more than 1 needs environment.parallel_safe")
 	f.IntVar(&o.reuse, "reuse-instance", 0, "local mode, with environment: run against instance N, which proctor env up left up, without running prepare, up or down")
-	f.BoolVar(&o.baseEnvironment, "base-environment", false, "with --authoritative, instead of --binding: start one instance of the environment with the base commit's environment scripts, copied from its Git objects to a folder outside the checkout, run the scenarios against the binding its up script writes, and run its down script")
-	f.StringArrayVar(&o.envVars, "environment-var", nil, "with --base-environment: NAME=VALUE, or NAME to pass on Proctor's own value, given to the base commit's environment scripts, which get no other variable of Proctor's environment but PATH, HOME, TMPDIR, USER, LOGNAME, LANG and LC_ALL; repeat it for each variable")
+	f.BoolVar(&o.baseEnvironment, "base-environment", false, "with --authoritative, instead of --binding: start one instance of the environment with the base commit's environment scripts, or the tested commit's when --approved-head names the head this run tests, copied from its Git objects to a folder outside the checkout, run the scenarios against the binding its up script writes, and run its down script")
+	f.StringArrayVar(&o.envVars, "environment-var", nil, "with --base-environment: NAME=VALUE, or NAME to pass on Proctor's own value, given to the environment scripts --base-environment starts, which get no other variable of Proctor's environment but PATH, HOME, TMPDIR, USER, LOGNAME, LANG and LC_ALL; repeat it for each variable")
 	f.StringVar(&o.timings, "timings", "", "with environment: a saved JSON report whose scenario durations balance the instances' shares, or none to weigh each scenario by its steps; without it, the durations of the earlier runs of this checkout do")
 	f.DurationVar(&o.upTimeout, "up-timeout", 45*time.Minute, "with environment: time limit for each run of the prepare and up scripts")
 	f.DurationVar(&o.downTimeout, "down-timeout", 10*time.Minute, "with environment: time limit for each run of the down script")
@@ -157,7 +157,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		}
 	}
 	if o.authoritative && o.set("instances") {
-		return refuse("proctor run: ", "--instances is for local runs: an authoritative run checks one environment, which the trusted workflow starts, and never runs the tested commit's environment scripts ("+instancesRule+")")
+		return refuse("proctor run: ", "--instances is for local runs: an authoritative run checks one environment, which the trusted workflow or --base-environment starts ("+instancesRule+")")
 	}
 	if o.set("reuse-instance") {
 		if o.authoritative {
@@ -185,7 +185,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	if o.authoritative {
 		switch {
 		case o.baseEnvironment && bindingPath != "":
-			return refuse("proctor run: ", "--base-environment and --binding don't go together: give --binding for an environment the workflow starts, or --base-environment for Proctor to start the base commit's ("+baseEnvRule+")")
+			return refuse("proctor run: ", "--base-environment and --binding don't go together: give --binding for an environment the workflow starts, or --base-environment for Proctor to start the base commit's, or with --approved-head the tested commit's ("+baseEnvRule+")")
 		case !o.baseEnvironment:
 			for _, name := range []string{"environment-var", "up-timeout", "down-timeout"} {
 				if o.set(name) {
@@ -193,7 +193,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 				}
 			}
 		case o.set("env-file"):
-			return refuse("proctor run: ", "--env-file goes with --binding: with --base-environment, the base commit's up script writes the file Proctor names in PROCTOR_ENV_FILE ("+baseEnvRule+")")
+			return refuse("proctor run: ", "--env-file goes with --binding: with --base-environment, the environment's up script writes the file Proctor names in PROCTOR_ENV_FILE ("+baseEnvRule+")")
 		}
 		given, err := environmentVars(o.envVars)
 		if err != nil {

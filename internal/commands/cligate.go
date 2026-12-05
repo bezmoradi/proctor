@@ -46,7 +46,6 @@ func gateCLI(repo *gitrepo.Repo, base, tested, head, approved string, rep *integ
 		return
 	}
 	if approved != "" && approved != head {
-		violate("INT-23", "--approved-head %s isn't the head this run tests, %s; give the head whose changes the trusted job found approved by a code owner", approved, head)
 		return
 	}
 	var why []string

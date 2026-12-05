@@ -252,6 +252,18 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 			ar.Trust.ApprovedHead = &approved
 		}
 	}
+	head := prHead
+	if head == "" {
+		head = tested
+	}
+	if approved != "" && head != "" && approved != head {
+		violate("INT-23", "--approved-head %s isn't the head this run tests, %s; give the head whose changes the trusted job found approved by a code owner", approved, head)
+	}
+	envCommit, origin := base, originBase
+	if o.baseEnvironment && approved != "" && approved == head {
+		envCommit, origin = tested, originApproved
+		ar.Trust.Environment = envFromApproved
+	}
 
 	var rep *integrity.Report
 	if tested != "" {
@@ -278,12 +290,12 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	}
 
 	var b *model.Binding
-	var be *baseEnv
+	var be *copiedEnv
 	switch {
 	case o.binding != "":
 		b = authBinding(ar, repo.Dir(), rep, o.binding, violate, invalid)
 	case base != "" && o.baseEnvironment:
-		be = loadBaseEnv(repo, base, o.c.config, violate, invalid)
+		be = loadEnv(repo, envCommit, origin, o.c.config, violate, invalid)
 	}
 	if ar.Provenance.Environment == "" {
 		ar.Provenance.Environment = "unnamed"
@@ -297,10 +309,6 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		}
 	}
 	if rep != nil && rep.Config != nil {
-		head := prHead
-		if head == "" {
-			head = tested
-		}
 		gateCLI(repo, base, tested, head, approved, rep, ar, violate)
 	}
 
@@ -920,8 +928,8 @@ func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out 
 		fmt.Fprintf(w, "Workflow:        unverified\n")
 	}
 	fmt.Fprintf(w, "Workflow changed: %v\n", ar.Trust.WorkflowChanged)
-	if ar.Trust.Environment == envFromBase {
-		fmt.Fprintf(w, "Environment:     %s\n", baseEnvNote)
+	if note := envNote(ar.Trust.Environment); note != "" {
+		fmt.Fprintf(w, "Environment:     %s\n", note)
 	}
 	if ar.Instances != nil {
 		writeInstanceLines(w, ar.Instances)
@@ -1010,8 +1018,8 @@ func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config str
 	}
 	fmt.Fprintln(w, ".")
 	fmt.Fprintln(w)
-	if ar.Trust.Environment == envFromBase {
-		fmt.Fprintf(w, "Environment: %s.\n\n", md(baseEnvNote))
+	if note := envNote(ar.Trust.Environment); note != "" {
+		fmt.Fprintf(w, "Environment: %s.\n\n", md(note))
 	}
 	if ar.Instances != nil {
 		for _, r := range ar.Instances.Runs {

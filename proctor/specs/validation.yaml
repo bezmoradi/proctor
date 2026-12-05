@@ -623,7 +623,7 @@ scenarios:
             $.exit_code: 3
             $.stdout_text: ""
           contains:
-            $.stderr_text: "--instances is for local runs: an authoritative run checks one environment, which the trusted workflow starts, and never runs the tested commit's environment scripts (ENV-02)"
+            $.stderr_text: "--instances is for local runs: an authoritative run checks one environment, which the trusted workflow or --base-environment starts (ENV-02)"
       - id: unsafe
         do: cli.run
         with: { command: validation-features-unsafe }

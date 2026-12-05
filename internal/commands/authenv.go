@@ -18,11 +18,36 @@ import (
 )
 
 const (
-	baseEnvRule    = "ENV-07"
-	envFromBase    = "base"
-	envFromBinding = "binding"
-	baseEnvNote    = "started by the base commit's environment scripts, copied from its Git objects to a folder outside the checkout; the tested commit's own scripts didn't run"
+	baseEnvRule     = "ENV-07"
+	envFromBase     = "base"
+	envFromBinding  = "binding"
+	envFromApproved = "approved_head"
+	baseEnvNote     = "started by the base commit's environment scripts, copied from its Git objects to a folder outside the checkout; the tested commit's own scripts didn't run"
+	approvedEnvNote = "started by the tested commit's environment scripts, copied from its Git objects to a folder outside the checkout, since --approved-head names the head this run tests, which a code owner approved"
 )
+
+type envOrigin struct {
+	from, what, noEnv, fix string
+}
+
+var (
+	originBase = envOrigin{from: envFromBase, what: "the base commit",
+		noEnv: "merge the environment first, give --approved-head with the head of a pull request that adds it once a code owner approved it, or give --binding with an environment the workflow starts instead",
+		fix:   "fix it on the base branch, give --approved-head with the head of the pull request that fixes it once a code owner approved it, or give --binding with an environment the workflow starts instead"}
+	originApproved = envOrigin{from: envFromApproved, what: "the tested commit",
+		noEnv: "add it in the pull request, or give --binding with an environment the workflow starts instead",
+		fix:   "fix it in the pull request"}
+)
+
+func envNote(from string) string {
+	switch from {
+	case envFromBase:
+		return baseEnvNote
+	case envFromApproved:
+		return approvedEnvNote
+	}
+	return ""
+}
 
 func environmentVars(list []string) ([]string, error) {
 	seen := map[string]bool{}
@@ -70,57 +95,59 @@ func sensitiveGiven(vars []string) []string {
 	return out
 }
 
-type baseEnv struct {
-	commit string
+type copiedEnv struct {
+	origin envOrigin
 	cfg    *model.Config
 	root   string
 	files  []gitrepo.Entry
 }
 
-func loadBaseEnv(repo *gitrepo.Repo, base, config string, violate func(rule, format string, args ...any), invalid func(format string, args ...any)) *baseEnv {
-	cs, err := integrity.NewCommitSource(repo, base)
-	if err != nil {
-		violate("INT-08", "reading the environment of the base commit: %v; check that this clone has the base commit, and fetch it if not", err)
+func loadEnv(repo *gitrepo.Repo, commit string, origin envOrigin, config string, violate func(rule, format string, args ...any), invalid func(format string, args ...any)) *copiedEnv {
+	unreadable := func(err error) *copiedEnv {
+		violate("INT-08", "reading the environment of %s: %v; check that this clone has %s %s, and fetch it if not", origin.what, err, origin.what, commit)
 		return nil
+	}
+	cs, err := integrity.NewCommitSource(repo, commit)
+	if err != nil {
+		return unreadable(err)
 	}
 	lr := integrity.LoadConfig(cs, config)
 	if lr.Config == nil {
-		invalid("%s: --base-environment starts the environment of the base commit %s, whose %s can't be read; give --binding with an environment the workflow starts instead", baseEnvRule, base, config)
+		invalid("%s: --base-environment starts the environment of %s %s, whose %s can't be read; %s", baseEnvRule, origin.what, commit, config, origin.fix)
 		return nil
 	}
 	if lr.Config.Environment == nil {
-		invalid("%s: --base-environment starts the environment of the base commit %s, but its %s has no environment: { up, down }; merge the environment first, or give --binding with an environment the workflow starts instead", baseEnvRule, base, config)
+		invalid("%s: --base-environment starts the environment of %s %s, but its %s has no environment: { up, down }; %s", baseEnvRule, origin.what, commit, config, origin.noEnv)
 		return nil
 	}
 	bad := false
 	for _, f := range lr.Findings {
-		if f.Rule == "ENV-01" {
-			invalid("%s: the base commit's environment: %s; fix it on the base branch first, or give --binding with an environment the workflow starts instead", baseEnvRule, strings.TrimPrefix(f.Path+": ", ": ")+f.Message)
+		if f.Rule == "ENV-01" && origin.from == envFromBase {
+			invalid("%s: the environment of %s: %s; %s", baseEnvRule, origin.what, strings.TrimPrefix(f.Path+": ", ": ")+f.Message, origin.fix)
 			bad = true
 		}
 	}
-	tree, err := repo.Tree(base)
+	tree, err := repo.Tree(commit)
 	if err != nil {
-		violate("INT-08", "reading the environment of the base commit: %v; check that this clone has the base commit, and fetch it if not", err)
-		return nil
+		return unreadable(err)
 	}
-	be := &baseEnv{commit: base, cfg: lr.Config, root: lr.ProtectedRoot}
+	ce := &copiedEnv{origin: origin, cfg: lr.Config, root: lr.ProtectedRoot}
 	for _, p := range sortedNames(tree) {
-		if !baseEnvPath(p, be.root, lr.Config.ProtectedPaths) {
+		if !baseEnvPath(p, ce.root, lr.Config.ProtectedPaths) {
 			continue
 		}
 		e := tree[p]
 		if !e.Regular() {
-			violate("INT-13", "%s at the base commit is a symbolic link, a submodule or another entry that isn't a regular file (Git mode %s); --base-environment takes the environment only from the base commit's regular files, so commit the file itself on the base branch", p, e.Mode)
+			violate("INT-13", "%s at %s is a symbolic link, a submodule or another entry that isn't a regular file (Git mode %s); --base-environment takes the environment only from regular files, so commit the file itself", p, origin.what, e.Mode)
 			bad = true
 			continue
 		}
-		be.files = append(be.files, e)
+		ce.files = append(ce.files, e)
 	}
 	if bad {
 		return nil
 	}
-	return be
+	return ce
 }
 
 func baseEnvPath(p, root string, extra []string) bool {
@@ -185,7 +212,7 @@ func exportFolders(dir, rel string) error {
 	return nil
 }
 
-func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.Report, be *baseEnv, repo *gitrepo.Repo,
+func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.Report, be *copiedEnv, repo *gitrepo.Repo,
 	violate func(rule, format string, args ...any), invalid func(format string, args ...any)) (code int, out *runner.Outcome) {
 	stopped := func(c int, msg string) (int, *runner.Outcome) {
 		ar.Errors = append(ar.Errors, msg)
@@ -200,14 +227,14 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	}
 	dir, err := os.MkdirTemp(place.here, "base-")
 	if err != nil {
-		return stopped(exitError, "taking the environment from the base commit: "+err.Error())
+		return stopped(exitError, "taking the environment from "+be.origin.what+": "+err.Error())
 	}
 	defer os.RemoveAll(dir)
 	sizes, err := exportEntries(repo, be.files, dir)
 	if err != nil {
-		return stopped(exitError, "taking the environment from the base commit: "+err.Error())
+		return stopped(exitError, "taking the environment from "+be.origin.what+": "+err.Error())
 	}
-	if bd := o.baseDrivers; bd != nil && len(bd.names) > 0 {
+	if bd := o.baseDrivers; bd != nil && len(bd.names) > 0 && be.origin.from == envFromBase {
 		folders, ok := bd.folders(dir, sizes, ar)
 		if !ok {
 			return exitIntegrity, nil
