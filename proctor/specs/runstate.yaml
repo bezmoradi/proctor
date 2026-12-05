@@ -1,4 +1,3 @@
-version: 2
 scenarios:
   - id: RST-001
     name: a run hides a loaded credential, a binding _env value, a declared secret and a save.secret value everywhere in its JSON report, a failed assertion names what it hides, a value captured as secret by a failing step is hidden but not saved, a text at a path named password is hidden in the excerpt too and its assertion says why, as is a text under a key named after a credential header such as Authorization, and telemetry holding one fails its step

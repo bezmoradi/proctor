@@ -18,7 +18,6 @@ import (
 var HandleName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 type Config struct {
-	Version         *int                    `yaml:"version"`
 	Requires        *Requirements           `yaml:"requires"`
 	Project         string                  `yaml:"project"`
 	Manifest        string                  `yaml:"manifest"`
@@ -50,10 +49,6 @@ const InvariantsPhase = "invariants"
 func InvariantRef(i int) StepRef {
 	return StepRef{Phase: InvariantsPhase, Index: i}
 }
-
-func Unversioned(v *int) bool { return v == nil || *v == 2 }
-
-const VersionRefusal = "unknown key \"version\"; delete the line, since proctor.yaml, the manifest and specifications have no version"
 
 type Requirements struct {
 	Proctor  string   `yaml:"proctor"`
@@ -342,7 +337,6 @@ type ReportPolicy struct {
 }
 
 type Manifest struct {
-	Version        *int            `yaml:"version"`
 	Specifications []ManifestEntry `yaml:"specifications"`
 }
 
@@ -355,7 +349,6 @@ type ManifestEntry struct {
 }
 
 type Spec struct {
-	Version   *int       `yaml:"version"`
 	Scenarios []Scenario `yaml:"scenarios"`
 	Tables    []Table    `yaml:"tables"`
 }
