@@ -1,5 +1,4 @@
 version: 2
-suite: first
 scenarios:
   - id: X-001
     name: first

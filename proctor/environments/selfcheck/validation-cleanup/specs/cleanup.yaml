@@ -1,5 +1,4 @@
 version: 2
-suite: cleanup
 scenarios:
   - id: C-001
     name: checks the scenario in cleanup with an observe that doesn't wait

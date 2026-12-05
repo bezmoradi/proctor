@@ -1,5 +1,4 @@
 version: 2
-suite: first
 scenarios:
   - id: F-001
     name: takes at least 300 ms on every instance that started

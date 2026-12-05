@@ -1,5 +1,4 @@
 version: 2
-suite: refusals
 scenarios:
   - id: H-001
     name: a POST acts, so it needs a later read

@@ -1,5 +1,4 @@
 version: 2
-suite: steps
 scenarios:
   - id: M-101
     name: a bad connect, an undeclared tool or method, a tool call without its outcome, a method mcp.request can't send, a secret outside the arguments and a header path the fact can't hold are refused

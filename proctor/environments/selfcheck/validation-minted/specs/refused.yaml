@@ -1,5 +1,4 @@
 version: 2
-suite: refused
 scenarios:
   - id: VM-001
     name: a minted identity is used before its credential is saved, saved without secret, saved twice, and asked for a binding value

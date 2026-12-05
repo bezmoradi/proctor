@@ -1,5 +1,4 @@
 version: 2
-suite: tables
 scenarios:
   - id: B-001
     name: names a row outside a table

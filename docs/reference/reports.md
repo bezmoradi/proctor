@@ -24,7 +24,6 @@ Each scenario, table case and step is PASS, FAIL, ERROR or NOT_RUN. FAIL means t
 | `cleanup_not_needed` | A cleanup step with `unless_passed` didn't run because the step it names passed; it doesn't count against the scenario |
 | `cleanup_unguarded` | A guarded destructive cleanup act on a fixed target didn't run, because one of the steps that guard it failed or errored, or none of them ran; its message names them ([Cleanup](../guides/specifications.md#cleanup)) |
 | `configuration_error` | The configuration or a specification is invalid (exit 3), so nothing ran |
-| `disposable_environment_required` | The scenario has `requires: disposable_environment` and the binding doesn't say `disposable: true` (exit 2) |
 | `driver_not_in_base` | Authoritative mode: the scenario uses a repository driver the base commit doesn't have (exit 2) |
 | `driver_stopped` | A driver the scenario uses was stopped earlier in the run, after it didn't answer in time or crashed, and couldn't be [started again](../guides/specifications.md#step-timeouts), so nothing was sent; the steps' `message` names where it stopped |
 | `earlier_step_failed`, `earlier_step_errored` | An earlier step failed or errored, so this step wasn't sent |

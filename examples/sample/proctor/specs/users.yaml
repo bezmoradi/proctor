@@ -1,5 +1,4 @@
 version: 2
-suite: users
 scenarios:
   - id: USR-001
     name: A created user can be read back, is stored, published and traced

@@ -1,5 +1,4 @@
 version: 2
-suite: status
 scenarios:
   - id: STATUS-001
     name: The stand-in status service answers for its own instance

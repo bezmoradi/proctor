@@ -1,5 +1,4 @@
 version: 2
-suite: broken
 scenarios:
   - id: G-001
     name: uses a driver whose program isn't there

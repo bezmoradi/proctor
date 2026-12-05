@@ -34,7 +34,6 @@ port=$(listening ws "$dir/ws.log")
 tlsport=$(listening wss "$dir/wss.log")
 cat >"$dir/binding.yaml" <<BINDING
 environment: $PROCTOR_INSTANCE_NAME
-disposable: true
 drivers:
   app: { base_url: "ws://127.0.0.1:$port" }
   stream: { endpoint: "http://127.0.0.1:$port" }

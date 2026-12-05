@@ -1,5 +1,4 @@
 version: 2
-suite: requires-missing
 scenarios:
   - id: Q-001
     name: passes

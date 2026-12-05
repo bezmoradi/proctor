@@ -46,7 +46,6 @@ const (
 	ReasonLeftStateBehind     = "left_state_behind"
 	ReasonHandleNotOpen       = "handle_not_open"
 	ReasonHandleCloseFailed   = "handle_close_failed"
-	ReasonNotDisposable       = "disposable_environment_required"
 	ReasonInternal            = "internal"
 	ReasonConfigurationError  = "configuration_error"
 	ReasonNotStarted          = "not_started"
@@ -1052,8 +1051,6 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 					res = notRunScenario(p, sc, ReasonAborted)
 				case r.withheld(sc) != "":
 					res = notRunScenario(p, sc, r.withheld(sc))
-				case sc.Requires == model.RequiresDisposableEnvironment && !r.b.Disposable:
-					res = notRunScenario(p, sc, ReasonNotDisposable)
 				case r.stoppedDriver(sc) != nil:
 					res = notRunScenario(p, sc, ReasonDriverStopped)
 					for k := range res.Steps {

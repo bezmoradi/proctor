@@ -1,5 +1,4 @@
 version: 2
-suite: timing
 scenarios:
   - id: T-001
     name: eventually passes at the first sample that holds

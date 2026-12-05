@@ -1,5 +1,4 @@
 version: 2
-suite: a
 scenarios:
   - id: D-002
     name: loses a verification step

@@ -1,5 +1,4 @@
 version: 2
-suite: alone
 scenarios:
   - id: W-101
     name: the other instance's sim holds only this scenario's session

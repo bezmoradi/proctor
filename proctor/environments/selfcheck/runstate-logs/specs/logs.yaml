@@ -1,5 +1,4 @@
 version: 2
-suite: logs
 scenarios:
   - id: L-001
     name: an ERROR line it doesn't expect fails it

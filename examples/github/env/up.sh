@@ -48,7 +48,6 @@ done
 
 cat >"$PROCTOR_INSTANCE_DIR/binding.yaml.part" <<YAML
 environment: $PROCTOR_INSTANCE_NAME
-disposable: true
 drivers:
   http: { base_url: "http://127.0.0.1:$APP_PORT", user_agent: proctor-ci/0 }
 image: { built_digest: "$built", running_digest: "$running" }

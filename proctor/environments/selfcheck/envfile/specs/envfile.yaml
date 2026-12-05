@@ -1,5 +1,4 @@
 version: 2
-suite: envfile
 scenarios:
   - id: E-001
     name: the driver gets the variable from the env file

@@ -375,7 +375,6 @@ var features = []string{
 	"report.verdict_driver_proof",
 	"report.verdict_unowned_changes",
 	"requires",
-	"requires.disposable_environment",
 	"run.base_environment",
 	"run.brief",
 	"run.browser_screenshots",

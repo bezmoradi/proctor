@@ -5,7 +5,6 @@ type Binding struct {
 	Identities  map[string]BindingIdentity `yaml:"identities"`
 	Secrets     map[string]BindingSecret   `yaml:"secrets"`
 	Environment string                     `yaml:"environment"`
-	Disposable  bool                       `yaml:"disposable"`
 	Image       *BindingImage              `yaml:"image"`
 	Images      map[string]*BindingImage   `yaml:"images"`
 	Programs    map[string]*BindingProgram `yaml:"programs"`

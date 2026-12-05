@@ -1,5 +1,4 @@
 version: 2
-suite: codes
 scenarios:
   - id: T-001
     name: a code computed in setup needs no expectation, and a second code for the same secret waits for a later time step

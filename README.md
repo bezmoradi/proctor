@@ -93,7 +93,6 @@ specifications:
 ```yaml
 # proctor/specs/health.yaml
 version: 2
-suite: health
 scenarios:
   - id: HLT-001
     name: The application answers its health check
@@ -143,7 +142,6 @@ Next, say what the application does. This specification creates a user and reads
 ```yaml
 # proctor/specs/users.yaml
 version: 2
-suite: users
 scenarios:
   - id: USR-001
     name: A created user can be read back

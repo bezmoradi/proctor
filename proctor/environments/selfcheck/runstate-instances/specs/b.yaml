@@ -1,5 +1,4 @@
 version: 2
-suite: b
 scenarios:
   - id: B-001
     name: passes

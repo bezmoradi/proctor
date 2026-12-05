@@ -1,5 +1,4 @@
 version: 2
-suite: unknown
 scenarios:
   - id: Y-001
     name: misspells a matcher

@@ -1,5 +1,4 @@
 version: 2
-suite: validation
 scenarios:
   - id: VAL-001
     name: run refuses a suite whose only finding is an act nothing checks, and runs none of it, before it starts an instance
@@ -389,11 +388,11 @@ scenarios:
           contains:
             $.stdout_json.report.findings[0].message: "version must be 2, got 1"
             $.stdout_json.report.findings[1].message: "version must be 2, got 1"
-            $.stdout_json.report.findings[2].message: "line 12: unknown key \"absnet\" in expect"
-            $.stdout_json.report.findings[3].message: "line 10: anchor &same is not allowed"
-            $.stdout_json.report.findings[4].message: "line 11: merge key << is not allowed"
-            $.stdout_json.report.findings[5].message: "line 11: more than one YAML document"
-            $.stdout_json.report.findings[6].message: "line 12: duplicate key \"equal\" (first at line 11)"
+            $.stdout_json.report.findings[2].message: "line 11: unknown key \"absnet\" in expect"
+            $.stdout_json.report.findings[3].message: "line 9: anchor &same is not allowed"
+            $.stdout_json.report.findings[4].message: "line 10: merge key << is not allowed"
+            $.stdout_json.report.findings[5].message: "line 10: more than one YAML document"
+            $.stdout_json.report.findings[6].message: "line 11: duplicate key \"equal\" (first at line 10)"
             $.stdout_json.report.findings[7].message: "version must be 2, got 1"
           length:
             $.stdout_json.report.findings: 8

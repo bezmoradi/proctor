@@ -1,5 +1,4 @@
 version: 2
-suite: b
 scenarios:
   - id: A-003
     name: is added in a new file

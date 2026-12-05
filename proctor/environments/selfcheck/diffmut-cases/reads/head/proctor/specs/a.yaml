@@ -1,5 +1,4 @@
 version: 2
-suite: a
 scenarios:
   - id: R-001
     name: reads change what they read, acts change what they do

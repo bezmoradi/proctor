@@ -1,5 +1,4 @@
 version: 2
-suite: a
 scenarios:
   - id: Y-001
     name: stays

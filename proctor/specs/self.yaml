@@ -1,5 +1,4 @@
 version: 2
-suite: self
 scenarios:
   - id: SELF-001
     name: proctor version prints its version

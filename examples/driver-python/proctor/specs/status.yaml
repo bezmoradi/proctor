@@ -1,5 +1,4 @@
 version: 2
-suite: status
 scenarios:
   - id: STATUS-001
     name: The application says it is ready

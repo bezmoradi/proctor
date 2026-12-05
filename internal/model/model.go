@@ -334,8 +334,7 @@ func (r *Redaction) HeaderNames() map[string]bool {
 }
 
 type ReportPolicy struct {
-	Formats      []string `yaml:"formats"`
-	ExcerptBytes int      `yaml:"excerpt_bytes"`
+	ExcerptBytes int `yaml:"excerpt_bytes"`
 }
 
 type Manifest struct {
@@ -353,7 +352,6 @@ type ManifestEntry struct {
 
 type Spec struct {
 	Version   int        `yaml:"version"`
-	Suite     string     `yaml:"suite"`
 	Scenarios []Scenario `yaml:"scenarios"`
 	Tables    []Table    `yaml:"tables"`
 }
@@ -365,7 +363,6 @@ type Scenario struct {
 	Steps       []Step           `yaml:"steps"`
 	Cleanup     []Step           `yaml:"cleanup"`
 	ExpectLogs  []LogExpectation `yaml:"expect_logs"`
-	Requires    Requirement      `yaml:"requires,omitempty"`
 	Transcript  yaml.Node        `yaml:"transcript,omitempty"`
 	ApprovedLog yaml.Node        `yaml:"approved_log,omitempty"`
 

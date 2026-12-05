@@ -1,5 +1,4 @@
 version: 2
-suite: three
 scenarios:
   - id: D-002
     name: reuses an id of another file

@@ -1,5 +1,4 @@
 version: 2
-suite: refs
 scenarios:
   - id: P-001
     name: each command runs

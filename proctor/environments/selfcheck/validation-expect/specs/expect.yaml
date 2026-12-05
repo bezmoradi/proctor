@@ -1,5 +1,4 @@
 version: 2
-suite: expect
 scenarios:
   - id: E-001
     name: acts without an expectation

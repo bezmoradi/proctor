@@ -68,7 +68,7 @@ Code owners and branch protection in a private repository need a paid GitHub pla
 
 The reference workflow ([`examples/github/proctor.yml`](../../examples/github/proctor.yml)) builds the image in one job and verifies it in another, with a pinned Proctor release whose signed provenance and checksums it checks. The verify job takes the base from the [GitHub event](#the-github-event). A third job, `verdict`, is the required check: [`proctor report verdict`](#the-verdict) fails it if any prerequisite failed or was skipped, or the report isn't a passing authoritative one for this commit and attempt.
 
-Copy `examples/github/` as its README says, and pin `PROCTOR_VERSION` and `PROCTOR_SHA256` to a release, which the workflow installs with the `setup-proctor` action (see [In CI](install.md#in-ci)). The workflow handles `merge_group` too. It has Proctor start the disposable environment with `--base-environment`, from the base commit's scripts, never the pull request's, so merge an environment change before the change that needs it. Its binding marks the environment `disposable: true`.
+Copy `examples/github/` as its README says, and pin `PROCTOR_VERSION` and `PROCTOR_SHA256` to a release, which the workflow installs with the `setup-proctor` action (see [In CI](install.md#in-ci)). The workflow handles `merge_group` too. It has Proctor start the disposable environment with `--base-environment`, from the base commit's scripts, never the pull request's, so merge an environment change before the change that needs it.
 
 ## The environment from the base commit
 

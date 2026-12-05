@@ -1,5 +1,4 @@
 version: 2
-suite: a
 scenarios:
   - id: D-001
     name: removed with its three assertions

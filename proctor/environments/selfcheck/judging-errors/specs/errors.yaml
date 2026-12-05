@@ -1,5 +1,4 @@
 version: 2
-suite: errors
 scenarios:
   - id: E-001
     name: a setup step that doesn't pass stops the steps, and the cleanup still runs

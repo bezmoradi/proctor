@@ -1,5 +1,4 @@
 version: 2
-suite: run
 scenarios:
   - id: R-001
     name: passes

@@ -1,5 +1,4 @@
 version: 2
-suite: features
 scenarios:
   - id: F-001
     name: sets up a stamp, reads it on a driver sharing the policy, waits within a raised call limit, and frees it

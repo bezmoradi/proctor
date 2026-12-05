@@ -1,5 +1,4 @@
 version: 2
-suite: last
 scenarios:
   - id: X-004
     name: last

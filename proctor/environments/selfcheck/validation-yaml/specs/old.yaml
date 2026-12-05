@@ -1,5 +1,4 @@
 version: 1
-suite: old
 scenarios:
   - id: Y-006
     name: is written in another format version

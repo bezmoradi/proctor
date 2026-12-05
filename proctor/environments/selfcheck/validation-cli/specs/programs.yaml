@@ -1,5 +1,4 @@
 version: 2
-suite: programs
 scenarios:
   - id: C-001
     name: each program runs

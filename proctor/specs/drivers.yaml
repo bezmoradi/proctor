@@ -1,5 +1,4 @@
 version: 2
-suite: drivers
 scenarios:
   - id: DRV-001
     name: validate sees the http driver describe a POST and a DELETE as acts, a fixed DELETE and a declared destructive POST as destructive, a 401 read as no state check and a declared POST read as a read, and refuses an expect path and a save path naming a header with capital letters (HTTP-08), each with the whole path to write instead, and an unused policy entry

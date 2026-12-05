@@ -1,5 +1,4 @@
 version: 2
-suite: a
 tables:
   - id: TA
     name: covers every route and method

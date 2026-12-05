@@ -343,9 +343,6 @@ func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Mani
 			if sc.ApprovedLog.Kind == yaml.ScalarNode && sc.ApprovedLog.Value == "true" {
 				u.note("approved_logs", where)
 			}
-			if sc.Requires == model.RequiresDisposableEnvironment {
-				u.note("requires.disposable_environment", where)
-			}
 			for _, e := range sc.ExpectLogs {
 				if e.Message.Fields != nil {
 					u.note("app_logs.message_object", where+" expect_logs")

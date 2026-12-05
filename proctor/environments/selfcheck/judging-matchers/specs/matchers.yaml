@@ -1,5 +1,4 @@
 version: 2
-suite: matchers
 scenarios:
   - id: M-001
     name: each matcher fails on a value it doesn't accept

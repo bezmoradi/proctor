@@ -72,7 +72,6 @@ printf 'ENV_EXAMPLE_AWS_KEY=%s\nENV_EXAMPLE_AWS_SECRET=%s\n' "$AWS_ACCESS_KEY_ID
 
 cat >"$PROCTOR_INSTANCE_DIR/binding.yaml.part" <<YAML
 environment: $(q "$PROCTOR_INSTANCE_NAME")
-disposable: true
 drivers:
   notes:
     endpoint: $(q "$AWS_ENDPOINT_URL")

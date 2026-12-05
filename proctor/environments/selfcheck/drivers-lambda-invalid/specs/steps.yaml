@@ -1,5 +1,4 @@
 version: 2
-suite: steps
 scenarios:
   - id: L-101
     name: a Function URL call on a function without one, an unknown function, a bad path, header or body, a missing status and a timeout above the function's are refused

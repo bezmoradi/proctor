@@ -1,5 +1,4 @@
 version: 2
-suite: invariants
 scenarios:
   - id: I-001
     name: starts where up left state behind, and clears it
@@ -200,15 +199,6 @@ scenarios:
         do: cli.run
         with: { command: probe-state }
         expect: { equal: { $.exit_code: 0, $.stdout_text: "present\n" } }
-      - id: cleared
-        do: cli.run
-        with: { command: state }
-        expect: { equal: { $.exit_code: 0, $.stdout_text: "clean\n" } }
-
-  - id: I-012
-    name: needs a disposable environment, which the binding doesn't declare, so it doesn't run
-    requires: disposable_environment
-    steps:
       - id: cleared
         do: cli.run
         with: { command: state }

@@ -1,5 +1,4 @@
 version: 2
-suite: policies
 scenarios:
   - id: P-001
     name: reads through every driver whose policy is refused

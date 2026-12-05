@@ -1,5 +1,4 @@
 version: 2
-suite: settings
 scenarios:
   - id: N-001
     name: reads

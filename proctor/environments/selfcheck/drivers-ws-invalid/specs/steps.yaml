@@ -1,5 +1,4 @@
 version: 2
-suite: steps
 scenarios:
   - id: W-201
     name: refused scripts and reads

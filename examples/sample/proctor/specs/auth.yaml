@@ -1,5 +1,4 @@
 version: 2
-suite: auth
 scenarios:
   - id: AUTH-001
     name: A caller without a token is refused and changes nothing

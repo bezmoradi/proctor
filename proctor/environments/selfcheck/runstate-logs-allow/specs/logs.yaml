@@ -1,5 +1,4 @@
 version: 2
-suite: logs
 scenarios:
   - id: L-001
     name: a window whose lines are all text passes under unparsed allow

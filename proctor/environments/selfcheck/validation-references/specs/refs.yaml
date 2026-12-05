@@ -1,5 +1,4 @@
 version: 2
-suite: refs
 scenarios:
   - id: R-001
     name: times, a signature and secrets where they may stand

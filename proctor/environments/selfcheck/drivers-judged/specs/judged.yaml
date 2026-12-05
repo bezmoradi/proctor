@@ -1,5 +1,4 @@
 version: 2
-suite: judged
 scenarios:
   - id: J-001
     name: a credential the application leaks into a span fails the read, and the report shows it only as redacted

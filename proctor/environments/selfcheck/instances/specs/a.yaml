@@ -1,5 +1,4 @@
 version: 2
-suite: a
 scenarios:
   - id: A-001
     name: reads the state its own instance's up script wrote

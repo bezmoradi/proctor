@@ -1,5 +1,4 @@
 version: 2
-suite: accepted
 scenarios:
   - id: H-001
     name: a read expecting 404 checks the state a POST changed

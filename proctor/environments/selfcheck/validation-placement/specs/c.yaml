@@ -1,5 +1,4 @@
 version: 2
-suite: c
 scenarios:
   - id: P-00C
     name: reads

@@ -1,5 +1,4 @@
 version: 2
-suite: refused steps
 scenarios:
   - id: VS-001
     name: an argument holds an escape character

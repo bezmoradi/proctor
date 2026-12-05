@@ -1,5 +1,4 @@
 version: 2
-suite: invariants
 scenarios:
   - id: I-001
     name: passes but leaves state behind

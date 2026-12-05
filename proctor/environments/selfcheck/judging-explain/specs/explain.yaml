@@ -1,5 +1,4 @@
 version: 2
-suite: explain
 scenarios:
   - id: E-001
     name: equal on a list and an object names the differing paths

@@ -229,7 +229,6 @@ specifications:
     path: specs/health.yaml
 `, false},
 		{initSpec, `version: 2
-suite: health
 scenarios:
   - id: HLT-001
     name: The application answers its health check

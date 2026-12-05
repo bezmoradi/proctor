@@ -26,7 +26,6 @@ while :; do
 done
 cat >"$dir/binding.yaml" <<BINDING
 environment: $PROCTOR_INSTANCE_NAME
-disposable: true
 drivers:
   payments: { endpoint: "http://127.0.0.1:$port" }
 BINDING

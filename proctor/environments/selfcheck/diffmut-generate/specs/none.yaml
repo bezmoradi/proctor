@@ -1,5 +1,4 @@
 version: 2
-suite: none
 scenarios:
   - id: G-001
     name: is only here so the configuration loads

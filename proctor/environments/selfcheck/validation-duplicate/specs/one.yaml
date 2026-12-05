@@ -1,5 +1,4 @@
 version: 2
-suite: one
 scenarios:
   - id: D-001
     name: reads a note

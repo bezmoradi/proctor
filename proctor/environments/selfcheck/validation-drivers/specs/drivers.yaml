@@ -1,5 +1,4 @@
 version: 2
-suite: drivers
 scenarios:
   - id: P-001
     name: reads

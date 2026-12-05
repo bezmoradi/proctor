@@ -1,5 +1,4 @@
 version: 2
-suite: labels
 scenarios:
   - id: V-001
     name: the labels hold alpha

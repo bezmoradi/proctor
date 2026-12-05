@@ -1,5 +1,4 @@
 version: 2
-suite: not-ready
 scenarios:
   - id: N-001
     name: is never sent, since nothing listens on the target

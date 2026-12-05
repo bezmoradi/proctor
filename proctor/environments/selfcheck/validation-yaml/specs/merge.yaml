@@ -1,5 +1,4 @@
 version: 2
-suite: merge
 scenarios:
   - id: Y-003
     name: merges a step into another

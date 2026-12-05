@@ -1,5 +1,4 @@
 version: 2
-suite: c
 scenarios:
   - id: X-003
     name: c

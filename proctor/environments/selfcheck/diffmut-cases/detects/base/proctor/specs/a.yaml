@@ -1,5 +1,4 @@
 version: 2
-suite: a
 scenarios:
   - id: P-001
     name: stays as it was

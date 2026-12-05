@@ -1,5 +1,4 @@
 version: 2
-suite: used
 scenarios:
   - id: Q-001
     name: passes

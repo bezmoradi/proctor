@@ -1,5 +1,4 @@
 version: 2
-suite: state
 scenarios:
   - id: S-001
     name: stamps, then reads only another target

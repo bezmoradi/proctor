@@ -1,5 +1,4 @@
 version: 2
-suite: scope
 scenarios:
   - id: S-CLAIM
     name: a value in a claim another key of which holds the run id is this run's

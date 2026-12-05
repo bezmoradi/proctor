@@ -1,5 +1,4 @@
 version: 2
-suite: refs
 scenarios:
   - id: VLR-001
     name: an expect_logs message may use the run id, saved values and a literal, but not a secret, a secret save, an unsaved value or a fill

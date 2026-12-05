@@ -1,5 +1,4 @@
 version: 2
-suite: requires-unlisted
 scenarios:
   - id: Q-002
     name: passes

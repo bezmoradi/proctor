@@ -1,5 +1,4 @@
 version: 2
-suite: diffmut
 scenarios:
   - id: DIF-001
     name: proctor diff lists each removed, moved and loosened step and assertion in a specification as a weakening, and an assertion moved to a step sending the same request as a move

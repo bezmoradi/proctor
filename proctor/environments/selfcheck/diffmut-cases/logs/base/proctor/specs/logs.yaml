@@ -1,5 +1,4 @@
 version: 2
-suite: logs
 scenarios:
   - id: D-001
     name: expect_logs changes

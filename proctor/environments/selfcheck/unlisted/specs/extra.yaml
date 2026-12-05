@@ -1,5 +1,4 @@
 version: 2
-suite: extra
 scenarios:
   - id: U-002
     name: passes

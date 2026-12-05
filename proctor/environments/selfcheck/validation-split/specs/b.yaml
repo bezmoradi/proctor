@@ -1,5 +1,4 @@
 version: 2
-suite: b
 scenarios:
   - id: VS-b
     name: one more file

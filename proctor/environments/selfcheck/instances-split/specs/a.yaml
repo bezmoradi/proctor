@@ -1,5 +1,4 @@
 version: 2
-suite: a
 scenarios:
   - id: A-001
     name: passes on any instance
