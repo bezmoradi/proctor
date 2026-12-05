@@ -11,7 +11,7 @@ Each topic has one page. Guides say how to do a task; reference pages list every
 
 ## Write and keep specifications
 
-- [Writing specifications](guides/specifications.md): scenarios, sampling over time, step timeouts, tables (rows of several steps, setup and teardown, coverage), cleanup and its busy answers, environment invariants, fixtures and the application-log check.
+- [Writing specifications](guides/specifications.md): scenarios, sampling over time, a refused act's state check, step timeouts, tables (rows of several steps, setup and teardown, coverage), cleanup and its busy answers, environment invariants, fixtures and the application-log check.
 - [Reading a failed run](guides/failures.md): the exit code, the first failing step, what came back, deciding whether the application, the environment or the agreed specification is wrong, running it again once, and what goes in an issue.
 - [Approved transcripts and logs](guides/approvals.md): approve a scenario's whole story or its log once, and compare later runs with it.
 - [Environments](guides/environments.md): writing `prepare`, `up` and `down` in plain shell: ports and Compose projects of each instance's own, credentials and the binding written safely, waiting until a service answers, read-only database users, a local AWS emulator that can't reach real AWS, one-shot jobs, workers and watching a subprocess.

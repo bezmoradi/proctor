@@ -567,7 +567,8 @@ func (r *Report) checkStateChecks(p, where string, ds []described, c *model.Conf
 		checker := ""
 		var rejected []string
 		undescribed := false
-		for _, later := range ds[i+1:] {
+		for j := i + 1; j < len(ds); j++ {
+			later := ds[j]
 			if later.at.setup || later.at.cleanup {
 				continue
 			}
@@ -578,6 +579,9 @@ func (r *Report) checkStateChecks(p, where string, ds []described, c *model.Conf
 			counts, why, uses := stateCheckFor(d, later, c)
 			for _, u := range uses {
 				relUsed[u] = true
+			}
+			if counts && !tiedToAct(ds, i, j) {
+				counts, why = false, untiedRead(d, later)
 			}
 			switch {
 			case counts && checker == "":
@@ -601,7 +605,7 @@ func (r *Report) checkStateChecks(p, where string, ds []described, c *model.Conf
 			if len(rejected) > 0 {
 				notCounted = "; not counted: " + strings.Join(rejected, "; ")
 			}
-			r.add(Invalid, "EXE-07", p, "%s acts, but no later step of the scenario checks the state it changed (add a later step that observes it%s, with at least one expectation, an accepted credential and an outcome its driver counts as reading state, which for http is a 2xx, 3xx, 404, 409, 410, 412 or 423 status; or set no_state_check to the reason none is possible, which weakens the check)%s",
+			r.add(Invalid, "EXE-07", p, "%s acts, but no later step of the scenario checks the state it changed (add a later step that observes it%s, with at least one expectation, an accepted credential, an outcome its driver counts as reading state, which for http is a 2xx, 3xx, 404, 409, 410, 412 or 423 status, and inputs or expectations that use ${run.id}, a ${uuid.<label>}, a saved value, a value this act sends or an identity value in its target, or an earlier step that makes the same read before this act and expects something else; or set no_state_check to the reason none is possible, which weakens the check)%s",
 				stepIn(where, st.ID, d.at.row), reads, notCounted)
 		}
 	}

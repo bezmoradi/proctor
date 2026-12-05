@@ -34,6 +34,29 @@ A step that observes can be sampled until its expectations hold (`eventually`), 
 
 A scenario or table with `requires: disposable_environment` runs only when the binding says `disposable: true`; otherwise it is NOT_RUN `disposable_environment_required` (exit 2).
 
+## Checking that a refused act changed nothing
+
+An act the application must refuse, such as a request answered 400 or a command that exits 1, still needs a state check (EXE-07), and its read must be [tied to the act](../reference/specifications.md#reads-tied-to-the-act). A refused act sends nothing the state should hold, so read the state before the act, save it, and expect the same after it:
+
+```yaml
+steps:
+  - id: before
+    do: cli.run
+    with: { command: work }
+    expect: { equal: { $.exit_code: 0, $.stdout_json.entries: [] } }
+    save: { listing: $.stdout_text }
+  - id: new
+    do: cli.run
+    with: { command: new, args: [] }
+    expect: { equal: { $.exit_code: 1 }, contains: { $.stdout_text: "-n flag is required" } }
+  - id: nothing-written
+    do: cli.run
+    with: { command: work }
+    expect: { equal: { $.exit_code: 0, $.stdout_json.entries: [], $.stdout_text: "${listing}" } }
+```
+
+The saved value ties the read to this run, and the equality shows the act changed nothing the read sees. When the act sends a name, such as `-n demo`, a claim that no record has it, `none: { $.stdout_json.entries: { name: demo } }`, ties the read too.
+
 ## Step timeouts
 
 A step waits `--call-timeout` for each call: 10 s by default, or `time_limits.max_call` when that is shorter, in `run` and `mutate` alike. A step whose driver's policy sets a limit for the call, such as a [cli command's `timeout`](../reference/drivers/programs.md#cli-checks), waits that limit instead. A slow one can set its own `timeout`, and `time_limits.max_call` in `proctor.yaml` bounds it:

@@ -68,7 +68,7 @@ policy:
 - Several entries may share a method and path when each has a `body`; an entry without `body` there is refused, since it would match every body. A step whose body matches two entries, or whose body has a field name holding `${...}` while an entry on its path matches by body, is refused (HTTP-11), since which operation it sends then isn't known before it is sent.
 - An entry with `body` is used (HTTP-12) by a step that matches it. `proctor diff` lists a policy with such an entry, when it changes, as `driver_policy_changed` with its changed paths, rather than `read_declared`.
 
-A write's state check must read what the write changed (EXE-07): a later read on the same driver of the same path, or of a path above or below it by whole segments (`GET /things/${id}` after `POST /things`), expecting a status that describes the resource (2xx, 3xx, 404, 409, 410, 412 or 423, not 400, 401, 403, 405, 422 or 5xx). A read that shows a write on another path says so with `shows`, on a `reads` entry or, for a GET, in the policy's own `shows` list, writing `{}` where a step's path has `${...}`:
+A write's state check must read what the write changed (EXE-07): a later read on the same driver of the same path, or of a path above or below it by whole segments (`GET /things/${id}` after `POST /things`), expecting a status that describes the resource (2xx, 3xx, 404, 409, 410, 412 or 423, not 400, 401, 403, 405, 422 or 5xx), and [tied to the write](../specifications.md#reads-tied-to-the-act). A read that shows a write on another path says so with `shows`, on a `reads` entry or, for a GET, in the policy's own `shows` list, writing `{}` where a step's path has `${...}`:
 
 ```yaml
 policy:
