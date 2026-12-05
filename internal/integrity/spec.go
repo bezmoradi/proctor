@@ -946,6 +946,66 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 			}
 		}
 	}
+	r.checkEmptyLists(p, where, ex, in)
+}
+
+func (r *Report) checkEmptyLists(p, where string, ex *model.Expect, in map[string][]string) {
+	type emptyList struct{ matcher, path string }
+	var lists []emptyList
+	for _, k := range sortedKeys(ex.Length) {
+		if emptyLength(ex.Length[k]) {
+			lists = append(lists, emptyList{"length", k})
+		}
+	}
+	for _, k := range sortedKeys(ex.Equal) {
+		if items, isList := ex.Equal[k].([]any); isList && len(items) == 0 {
+			lists = append(lists, emptyList{"equal", k})
+		}
+	}
+	for _, l := range lists {
+		list := canonicalPath(l.path)
+		for _, k := range sortedKeys(in) {
+			path := canonicalPath(k)
+			for _, m := range in[k] {
+				needs := false
+				switch {
+				case path == list:
+					needs = m == "any" || m == "count" && positiveCount(ex.Counts[k])
+				case m == "absent":
+					parent, ok := parentPath(path)
+					if ok && throughElement(parent, list) {
+						r.add(Invalid, "EXE-03", p, "%s: %s of %s says the list is empty, and absent of %s fails when %s, the field above it, is missing, as it is in an empty list, so the step can never pass; drop absent of %s, since an empty list holds no element to have it", where, l.matcher, l.path, k, parent, k)
+					}
+				default:
+					needs = throughElement(path, list)
+				}
+				if needs {
+					r.add(Invalid, "EXE-03", p, "%s: %s of %s needs an element of %s, which %s of %s says is empty, so the step can never pass; drop %s of %s if the list must be empty, or the %s if it mustn't", where, m, k, l.path, l.matcher, l.path, m, k, l.matcher)
+				}
+			}
+		}
+	}
+}
+
+func positiveCount(claims model.Claims[model.CountMatch]) bool {
+	for _, c := range claims.All() {
+		if positive(c.Is) {
+			return true
+		}
+	}
+	return false
+}
+
+func parentPath(p string) (string, bool) {
+	q, err := expr.ParseQuery(p)
+	if err != nil {
+		return "", false
+	}
+	segs := q.Segments()
+	if len(segs) < 2 {
+		return "", false
+	}
+	return expr.PathOf(segs[:len(segs)-1]).String(), true
 }
 
 func (r *Report) checkWhole(p, where, what string, v any) {

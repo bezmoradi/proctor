@@ -76,6 +76,18 @@ scenarios:
         do: cli.run
         with: { command: json }
         expect: { equal: { $.exit_code: 0 }, count: { $.stdout_json.items: { where: {}, is: 1 } } }
+      - id: empty-absent
+        do: cli.run
+        with: { command: json }
+        expect: { equal: { $.exit_code: 0 }, length: { $.stdout_json.items: 0 }, absent: ["$.stdout_json.items[0].id"] }
+      - id: empty-any
+        do: cli.run
+        with: { command: json }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.items: [] }, any: { $.stdout_json.items: { id: 1 } } }
+      - id: empty-ok
+        do: cli.run
+        with: { command: json }
+        expect: { equal: { $.exit_code: 0 }, length: { $.stdout_json.items: { at_most: 0 } }, absent: ["$.stdout_json.items[0]"] }
 
   - id: E-006
     name: samples an act, and samples with bad windows and timeouts

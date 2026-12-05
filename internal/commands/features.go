@@ -168,6 +168,7 @@ var features = []string{
 	"exe01.driver_repeats_dropped",
 	"exe03.answer_claims",
 	"exe03.count_twins",
+	"exe03.empty_list_claims",
 	"exe03.no_body",
 	"exe07.absence_ties",
 	"exe07.handle_ties",
