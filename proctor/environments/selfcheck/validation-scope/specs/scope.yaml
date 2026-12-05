@@ -256,3 +256,22 @@ scenarios:
         identity: alice
         with: { method: GET, path: /api/tags }
         expect: { equal: { $.status: 200 }, any: { $.body.tags: { name: blue } } }
+  - id: S-PING
+    name: a read of what arrived on a socket the scenario opened before the act checks it, with no value of the run
+    steps:
+      - id: connect
+        do: ws.connect
+        identity: anonymous
+        as: lobby
+        with: { path: /rooms/lobby }
+        expect: { equal: { $.connected: true } }
+      - id: ping
+        do: ws.send
+        on: lobby
+        with: { json: { type: ping } }
+        expect: { equal: { $.sent: true } }
+      - id: pong
+        do: ws.messages
+        on: lobby
+        eventually: { within: 2s, every: 100ms }
+        expect: { any: { $.messages: { json.type: pong } } }

@@ -16,7 +16,7 @@ type keyedValue struct {
 
 func tiedToAct(ds []described, act, read int) bool {
 	a, later := ds[act], ds[read]
-	if later.opener == a.at.step {
+	if later.opener == a.at.step || arrivedSince(a, later) {
 		return true
 	}
 	for _, d := range ds[:act] {
@@ -64,6 +64,10 @@ func tiedToAct(ds []described, act, read int) bool {
 		}
 	}
 	return false
+}
+
+func arrivedSince(act, later described) bool {
+	return later.opener != nil && later.info.Accumulates && later.openedAt <= act.order && later.at.ref.Scenario == act.at.ref.Scenario
 }
 
 func identityValue(n string) bool {
@@ -265,7 +269,7 @@ func sameKeys(a, b map[string]any) bool {
 }
 
 func untiedRead(act, later described) string {
-	return fmt.Sprintf("step %s reads what step %s changed, but neither its inputs nor its expectations use a value tied to step %s: ${run.id}, a ${uuid.<label>}, a saved value, a value step %s sends or an identity value in its target, and no earlier step makes the same read expecting something else before step %s, so what an earlier run left could pass it", later.at.step.ID, act.at.step.ID, act.at.step.ID, act.at.step.ID, act.at.step.ID)
+	return fmt.Sprintf("step %s reads what step %s changed, but neither its inputs nor its expectations use a value tied to step %s: ${run.id}, a ${uuid.<label>}, a saved value, a value step %s sends or an identity value in its target; it doesn't read what has arrived on a handle opened at or before step %s; and no earlier step makes the same read expecting something else before step %s, so what an earlier run left could pass it", later.at.step.ID, act.at.step.ID, act.at.step.ID, act.at.step.ID, act.at.step.ID, act.at.step.ID)
 }
 
 func namesIn(v any) []string {

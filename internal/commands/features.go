@@ -170,6 +170,7 @@ var features = []string{
 	"exe03.count_twins",
 	"exe03.no_body",
 	"exe07.absence_ties",
+	"exe07.handle_ties",
 	"exe07.no_state_change",
 	"exe07.open_before_act",
 	"exe07.started_handle",

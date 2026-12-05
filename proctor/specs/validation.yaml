@@ -899,7 +899,7 @@ scenarios:
             $.stdout_json.report.findings: 11
 
   - id: VAL-028
-    name: FIX-05 accepts a value in an element the run id picks out, a read on a connection opened with it, a pattern that checks only a value's form, a none claim and a value an empty list before the act rules out, and refuses a value in another object and a pattern that spells it; a read below a relation's target or matching its {} checks an act, and so does the same read before the act that finds nothing where the later one finds something, or the reverse, while one on a connection opened after the act or one that finds something else doesn't (EXE-07)
+    name: FIX-05 accepts a value in an element the run id picks out, a read on a connection opened with it, a pattern that checks only a value's form, a none claim and a value an empty list before the act rules out, and refuses a value in another object and a pattern that spells it; a read below a relation's target or matching its {} checks an act, and so do the same read before the act that finds nothing where the later one finds something, or the reverse, and a read of what arrived on a socket the scenario opened before the act, while one on a connection opened after the act or one that finds something else doesn't (EXE-07)
     steps:
       - id: validate
         do: cli.run
