@@ -257,11 +257,23 @@ func (r *Report) Need() (ReleaseNeed, bool) {
 func (n ReleaseNeed) Suggest(target Series) Release {
 	switch {
 	case len(n.Unreleased) > 0:
-		return RunningSeries().From.Next().first()
+		return n.unreleasedTarget()
 	case n.Lowest.Before(target.first()):
 		return target.first()
 	}
 	return n.Lowest
+}
+
+func (n ReleaseNeed) unreleasedTarget() Release {
+	b := RunningSeries()
+	if ceiling, ok := b.Ceiling(b.From); ok && n.Lowest.Series() == b.From && !ceiling.Before(n.Lowest) {
+		return n.Lowest
+	}
+	return b.From.Next().first()
+}
+
+func (n ReleaseNeed) WithinSeries() bool {
+	return len(n.Unreleased) > 0 && n.unreleasedTarget() == n.Lowest
 }
 
 func (r *Report) MissingRequires() (string, bool) {

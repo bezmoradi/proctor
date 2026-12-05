@@ -156,7 +156,7 @@ func requiresReasons(r *integrity.Report, value string) []string {
 	var lines []string
 	switch {
 	case ok && len(n.Unreleased) > 0:
-		return []string{unreleasedHint(n)}
+		return append([]string{unreleasedHint(n)}, nextSeriesHint(n, value)...)
 	case ok:
 		lines = append(lines, fmt.Sprintf("The lowest release with every feature these specifications use is %s, which brought %s (%s).", n.Lowest, n.Feature, safe(n.Where)))
 	}
@@ -167,12 +167,25 @@ func requiresReasons(r *integrity.Report, value string) []string {
 	default:
 		lines = append(lines, fmt.Sprintf("requires.proctor names %s, the series of this build: a release of another series refuses the specifications.", value))
 	}
-	return lines
+	return append(lines, nextSeriesHint(n, value)...)
+}
+
+func nextSeriesHint(n integrity.ReleaseNeed, value string) []string {
+	b := integrity.RunningSeries()
+	next := b.From.Next().String()
+	if !b.Development || value == "" || value == next {
+		return nil
+	}
+	return []string{fmt.Sprintf("If these specifications rely on a change made since %s, use %q: a development build can't tell every such change from the features they use.", b.At, next)}
 }
 
 func unreleasedHint(n integrity.ReleaseNeed) string {
 	b := integrity.RunningSeries()
-	return fmt.Sprintf("These specifications use %s, which isn't in a release yet: this proctor (%s) is a development build after %s, so requires.proctor names the next series, %s.", strings.Join(n.Unreleased, ", "), safe(integrity.Running.Version), b.At, b.From.Next())
+	head := fmt.Sprintf("These specifications use %s, which isn't in a release yet: this proctor (%s) is a development build after %s, so requires.proctor names ", strings.Join(n.Unreleased, ", "), safe(integrity.Running.Version), b.At)
+	if n.WithinSeries() {
+		return head + fmt.Sprintf("%s, the release it is labelled for.", n.Lowest)
+	}
+	return head + fmt.Sprintf("the next series, %s.", b.From.Next())
 }
 
 func setupLabel(code int) string {
