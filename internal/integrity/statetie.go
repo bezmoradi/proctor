@@ -48,7 +48,7 @@ func tiedToAct(ds []described, act, read int) bool {
 		if s == "" || refs.Has(s) {
 			continue
 		}
-		if asserts(later.at.step, s) || inInputs(inputs, s) || asLine(expectTexts(later.at.step.Expect), s) {
+		if asserts(later.at.step, s, true) || inInputs(inputs, s) || asLine(expectTexts(later.at.step.Expect), s) {
 			return true
 		}
 	}

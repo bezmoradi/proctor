@@ -131,3 +131,18 @@ scenarios:
         with: { where: { $.route: tools }, after: "${mark}" }
         eventually: { within: 2s, every: 100ms }
         expect: { equal: { $.count: 2 } }
+  - id: S-NONE
+    name: a value a none claim rules out can't be matched by an earlier run's data, which can only fail it
+    steps:
+      - id: create
+        do: http.request
+        identity: anonymous
+        with: { method: POST, path: /api/projects, body: { name: demo-2 } }
+        expect: { equal: { $.status: 401 }, present: [$.body.error] }
+      - id: list
+        do: http.request
+        identity: alice
+        with: { method: GET, path: /api/projects }
+        expect:
+          equal: { $.status: 200 }
+          none: { $.body.projects: { name: demo-2 } }

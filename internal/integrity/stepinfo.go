@@ -790,7 +790,7 @@ func (r *Report) checkRunScoped(p, where string, ds []described, c *model.Config
 					continue
 				}
 				for _, later := range ds[i+1:] {
-					if later.computes() || !asserts(later.at.step, v) || readsRunScoped(later) {
+					if later.computes() || !asserts(later.at.step, v, false) || readsRunScoped(later) {
 						continue
 					}
 					fired["FIX-05"] = true
@@ -1103,8 +1103,8 @@ func literalIn(re *syntax.Regexp, v string) bool {
 	return false
 }
 
-func asserts(st *model.Step, v string) bool {
-	sites, ok := sitesOf(st.Expect, v)
+func asserts(st *model.Step, v string, negative bool) bool {
+	sites, ok := sitesOf(st.Expect, v, negative)
 	return len(sites) > 0 || !ok
 }
 
@@ -1124,7 +1124,7 @@ const (
 	sitePattern = "pattern"
 )
 
-func sitesOf(ex *model.Expect, v string) ([]site, bool) {
+func sitesOf(ex *model.Expect, v string, negative bool) ([]site, bool) {
 	if ex == nil {
 		return nil, true
 	}
@@ -1145,7 +1145,11 @@ func sitesOf(ex *model.Expect, v string) ([]site, bool) {
 			}
 		}
 	}
-	for _, m := range []map[string]model.Claims[map[string]any]{ex.Any, ex.None} {
+	claimed := []map[string]model.Claims[map[string]any]{ex.Any}
+	if negative {
+		claimed = append(claimed, ex.None)
+	}
+	for _, m := range claimed {
 		for _, p := range sortedKeys(m) {
 			if sc.covers(p) {
 				continue
@@ -1225,7 +1229,7 @@ func observedBefore(ds []described, act int, later described, v string) bool {
 	if refs.Has(v) || later.at.ref.Scenario != ds[act].at.ref.Scenario {
 		return false
 	}
-	sites, ok := sitesOf(later.at.step.Expect, v)
+	sites, ok := sitesOf(later.at.step.Expect, v, false)
 	if !ok || len(sites) == 0 {
 		return false
 	}

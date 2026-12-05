@@ -187,6 +187,7 @@ var features = []string{
 	"fix04.cause_interrupted",
 	"fix05.form_patterns",
 	"fix05.handle_inputs",
+	"fix05.positive_claims",
 	"fix05.run_scoped_reads",
 	"fix05.scoped_elements",
 	"fixtures",
