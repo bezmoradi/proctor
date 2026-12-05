@@ -36,13 +36,12 @@ Each topic has one page. Guides say how to do a task; reference pages list every
   - [Browser](reference/drivers/browser.md): pages in headless Chrome, selectors, passkeys, storage, a fake clock and screenshots.
   - [Databases](reference/drivers/databases.md): `postgres`, `mysql`, `sqlite`, `mongodb`, `cassandra` and `redis`.
   - [Message brokers](reference/drivers/brokers.md): `kafka` and `rabbitmq`.
-  - [AWS services](reference/drivers/aws.md): `dynamodb`, `sqs`, `ses` and `lambda`, against local emulators.
+  - [AWS services](reference/drivers/aws.md): `dynamodb`, `sqs` and `lambda`, against local emulators.
   - [Programs, containers and files](reference/drivers/programs.md): `cli` with processes and `proctor-sandbox`, `compose`, `docker` and `fs`.
   - [Desktop](reference/drivers/desktop.md): a native application in an X11 session in a container.
   - [One-time codes](reference/drivers/totp.md): `totp`.
-  - [Fakes](reference/drivers/fakes.md): the HTTP, WebSocket, OpenID Connect, mail and gRPC simulators, faking fixed HTTPS hosts and AI models, running a sim in a container, and reaching one from a client that refuses private addresses or ignores the proxy.
-  - [Telemetry](reference/drivers/telemetry.md): `proctor-sim-otel` and the `otel` driver.
-  - [Home-made fakes](reference/drivers/notebook.md): a fake you write yourself, checked through its notebook.
+  - [Fakes](reference/drivers/fakes.md): the `fake` driver and the HTTP, WebSocket, OpenID Connect, mail, gRPC and SES simulators of `proctor-sim`, fakes you write yourself and the programs `proctor-spy` watches, faking fixed HTTPS hosts and AI models, running a sim in a container, and reaching one from a client that refuses private addresses or ignores the proxy.
+  - [Telemetry](reference/drivers/telemetry.md): `proctor-sim otel` and the `otel` driver.
 - [Features](reference/features.md): every feature `proctor version --features` lists, what it means, and whether validation finds its use for `requires.features` (INT-22).
 - [Rules](reference/rules.md): every rule ID a message can name, such as EXE-14 or INT-22, what it refuses and its exit code.
 - [Reports and exit codes](reference/reports.md): exit codes, every result reason, and what each JSON report holds.

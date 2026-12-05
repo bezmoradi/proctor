@@ -1,11 +1,11 @@
 # Example: an environment in plain shell
 
-An environment whose `up` and `down` scripts are a few lines of POSIX `sh` and nothing else ([Environments](../../docs/guides/environments.md)): a local AWS emulator, Moto, as a Compose project of the instance with a DynamoDB table made in `up`, and a stand-in status service, `proctor-sim-http`, started as a process of the instance. Two scenarios check them, so `proctor run` shows the scripts starting, waiting for and stopping both, on one instance or two.
+An environment whose `up` and `down` scripts are a few lines of POSIX `sh` and nothing else ([Environments](../../docs/guides/environments.md)): a local AWS emulator, Moto, as a Compose project of the instance with a DynamoDB table made in `up`, and a stand-in status service, `proctor-sim http`, started as a process of the instance. Two scenarios check them, so `proctor run` shows the scripts starting, waiting for and stopping both, on one instance or two.
 
 | Path | Contents |
 |---|---|
 | `proctor/proctor.yaml` | The `dynamodb` and `http` drivers, the `http` one with `sim_target: true`, since the status service it checks is itself a sim ([Fakes standing in for the application](../../docs/reference/drivers/fakes.md#fakes-standing-in-for-the-application)), and `environment` with `up`, `down`, two instances at most and `parallel_safe` |
-| `proctor/env/up.sh` | Checks that `curl`, `docker` and `proctor-sim-http` are on `PATH`, takes two ports of the instance, starts the emulator and waits for its health check, points every AWS variable at it and checks it answers for the emulator's account, makes the `notes` table, starts and waits for the status service, writes the emulator's dummy keys to `PROCTOR_ENV_FILE` and the binding to the instance's folder |
+| `proctor/env/up.sh` | Checks that `curl`, `docker` and `proctor-sim` are on `PATH`, takes two ports of the instance, starts the emulator and waits for its health check, points every AWS variable at it and checks it answers for the emulator's account, makes the `notes` table, starts and waits for the status service, writes the emulator's dummy keys to `PROCTOR_ENV_FILE` and the binding to the instance's folder |
 | `proctor/env/down.sh` | Stops the status service and takes the instance's Compose project down |
 | `proctor/environments/aws.compose.yaml` | The emulator, `motoserver/moto` pinned by digest, published on `127.0.0.1` only |
 | `proctor/environments/status.yaml` | The status service's one route |

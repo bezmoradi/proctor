@@ -1,35 +1,36 @@
 # Fakes
 
-A suite never reaches a real third-party service, a real identity provider or a real cloud account. Each upstream service the application calls is faked by a Proctor simulator (`proctor-sim-*`, in every release) read by its own driver, or by a local emulator. Links to `docs/` resolve in a checkout of Proctor; elsewhere, read them as [Reading the docs](../SKILL.md#reading-the-docs) says.
+A suite never reaches a real third-party service, a real identity provider or a real cloud account. Each upstream service the application calls is faked by `proctor-sim MODE` (in every release), a fake you write yourself, or a local emulator, and one `fake` driver per fake, with the fake's `mode` in its policy, reads what the application sent it with `received` ([The fake driver](../../../../docs/reference/drivers/fakes.md#the-fake-driver)). Links to `docs/` resolve in a checkout of Proctor; elsewhere, read them as [Reading the docs](../SKILL.md#reading-the-docs) says.
 
-| The application calls | Simulator | Driver | Read it with | Change its answers with |
-|---|---|---|---|---|
-| An HTTP API, a webhook receiver, a fixed `https://` host | `proctor-sim-http` ([HTTP fakes](../../../../docs/reference/drivers/fakes.md#http-fakes)) | `stub` | `stub.received` | `stub.fail`, `stub.respond` |
-| An AI model's API (Anthropic Messages, OpenAI Chat Completions) | `proctor-sim-http` ([Faking an AI model](../../../../docs/reference/drivers/fakes.md#faking-an-ai-model)) | `stub` | `stub.received` | `stub.respond` |
-| A WebSocket service, as a client | `proctor-sim-ws` ([WebSocket fakes](../../../../docs/reference/drivers/fakes.md#websocket-fakes)) | `wsstub` | `wsstub.sessions` | `wsstub.script` |
-| An OpenID Connect provider | `proctor-sim-oidc` ([OpenID Connect fakes](../../../../docs/reference/drivers/fakes.md#openid-connect-fakes)) | `oidcstub` | `oidcstub.received` | `oidcstub.login` |
-| A mail provider over SMTP or IMAP | `proctor-sim-mail` ([Mail fakes](../../../../docs/reference/drivers/fakes.md#mail-fakes)) | `mailstub` | `mailstub.sent`, `mailstub.imap_log` | `mailstub.fail`, `mailstub.seed` |
-| A gRPC service | `proctor-sim-grpc` ([gRPC fakes](../../../../docs/reference/drivers/fakes.md#grpc-fakes)) | `grpcstub` | `grpcstub.received` | `grpcstub.fail` |
-| Amazon SES over HTTP | `proctor-sim-ses` ([ses](../../../../docs/reference/drivers/aws.md#ses)) | `ses` | `ses.sent` | |
-| An OpenTelemetry collector | `proctor-sim-otel` ([Telemetry](../../../../docs/reference/drivers/telemetry.md)) | `otel` | `otel.spans`, `otel.logs` | |
-| A service no simulator covers, such as an SMS gateway or a device protocol | a fake you write in any language that writes a notebook, one JSON line per message ([Home-made fakes](../../../../docs/reference/drivers/notebook.md)) | `notebook` | `notebook.received` | the fake itself |
-| DynamoDB, SQS and other AWS services | a local emulator `up` starts ([A local AWS emulator](../../../../docs/guides/environments.md#a-local-aws-emulator)) | `dynamodb`, `sqs` | | |
+| The application calls | Fake | `mode` | Change its answers with |
+|---|---|---|---|
+| An HTTP API, a webhook receiver, a fixed `https://` host | `proctor-sim http` ([HTTP fakes](../../../../docs/reference/drivers/fakes.md#http-fakes)) | `http` | `fail`, `respond` |
+| An AI model's API (Anthropic Messages, OpenAI Chat Completions) | `proctor-sim http` ([Faking an AI model](../../../../docs/reference/drivers/fakes.md#faking-an-ai-model)) | `http` | `respond` |
+| A WebSocket service, as a client | `proctor-sim ws` ([WebSocket fakes](../../../../docs/reference/drivers/fakes.md#websocket-fakes)) | `ws` | `script` |
+| An OpenID Connect provider | `proctor-sim oidc` ([OpenID Connect fakes](../../../../docs/reference/drivers/fakes.md#openid-connect-fakes)) | `oidc` | `login` |
+| A mail provider over SMTP or IMAP | `proctor-sim mail` ([Mail fakes](../../../../docs/reference/drivers/fakes.md#mail-fakes)) | `mail` | `fail`, `seed` |
+| A gRPC service | `proctor-sim grpc` ([gRPC fakes](../../../../docs/reference/drivers/fakes.md#grpc-fakes)) | `grpc` | `fail` |
+| Amazon SES over HTTP | `proctor-sim ses` ([SES fakes](../../../../docs/reference/drivers/fakes.md#ses-fakes)) | `ses` | |
+| A service no simulator covers, such as an SMS gateway or a device protocol | a fake you write in any language that appends one JSON line per message to a file ([Fakes you write](../../../../docs/reference/drivers/fakes.md#fakes-you-write)) | `custom` | the fake itself |
+| A program it starts, such as a bundled CLI or an agent | `proctor-spy` in front of it ([Watching a subprocess](environment.md#watching-a-subprocess)) | `spy` | |
+| An OpenTelemetry collector | `proctor-sim otel` ([Telemetry](../../../../docs/reference/drivers/telemetry.md)), read by the `otel` driver | | |
+| DynamoDB, SQS and other AWS services | a local emulator `up` starts ([A local AWS emulator](../../../../docs/guides/environments.md#a-local-aws-emulator)), read by `dynamodb` and `sqs` | | |
 
-The reads of every simulator but `proctor-sim-ses`, and `notebook.received`, also look for each credential and secret Proctor knows in what the application sent, and fail the step when one reached the fake (`secret_sent_to_fake`).
+Every `received` takes `after` (a saved mark), `where` (entry paths mapped to an exact value, `{ matches: <RE2> }` or `{ contains: <value> }`) and `text_contains`, and answers `count`, `entries`, `unmatched`, `last_seq` and `overflow`. It also looks for each credential and secret Proctor knows in what the application sent, and fails the step when one reached the fake (`secret_sent_to_fake`). Validation refuses an operation, argument or entry field the fake's mode doesn't have (FAKE-01), so a claim on a mistyped field can't pass.
 
 ## Protected route files and protos
 
-A sim's route file or configuration, every answer `file` it names and every `.proto` file a gRPC route file lists, live under `proctor/environments/`, such as `proctor/environments/sims/payments.yaml`, so they're protected and `proctor diff` shows their changes; elsewhere under `proctor/` a YAML file is taken for an unlisted specification (INT-05). Name the file in the driver's policy, `routes` for `stub`, `wsstub` and `grpcstub`, `config` for `oidcstub` and `mailstub`:
+A sim's route file or configuration, every answer `file` it names and every `.proto` file a gRPC route file lists, live under `proctor/environments/`, such as `proctor/environments/sims/payments.yaml`, so they're protected and `proctor diff` shows their changes; elsewhere under `proctor/` a YAML file is taken for an unlisted specification (INT-05). Name the file in the fake's policy as `file`:
 
 ```yaml
 # proctor/proctor.yaml
 drivers:
-  payments: { official: stub, policy: { routes: environments/sims/payments.yaml } }
-  ledger: { official: grpcstub, policy: { routes: environments/sims/ledger.yaml } }
-  mail: { official: mailstub, policy: { config: environments/sims/mail.yaml } }
+  payments: { official: fake, policy: { mode: http, file: environments/sims/payments.yaml } }
+  ledger: { official: fake, policy: { mode: grpc, file: environments/sims/ledger.yaml } }
+  mail: { official: fake, policy: { mode: mail, file: environments/sims/mail.yaml } }
 ```
 
-Before the first scenario the driver checks that its sim serves exactly that file, and the files beside it, or the run stops (`proof sim_file`, SIM-01). An authoritative run refuses a stub driver whose policy names no file, so name it from the start ([The file a sim serves](../../../../docs/reference/drivers/fakes.md#the-file-a-sim-serves)). The environment's `up` starts each sim with the same file it names.
+Before the first scenario the driver checks that its sim serves exactly that file, and the files beside it, or the run stops (`proof sim_file`, SIM-01). An authoritative run refuses a sim fake whose policy names no file, so name it from the start ([The file a sim serves](../../../../docs/reference/drivers/fakes.md#the-file-a-sim-serves)). The environment's `up` starts each sim with the same file it names.
 
 ## Matching requests
 
@@ -43,11 +44,11 @@ The first matching route wins; a request no route matches gets a 404 and is coun
 
 ## Faking an AI model
 
-A route answers as the model's API with `respond.anthropic` or `respond.openai`: text, tool calls, a stop reason and usage, streamed as server-sent events when the request asks for a stream ([Faking an AI model](../../../../docs/reference/drivers/fakes.md#faking-an-ai-model)). Point the application's SDK at the sim with its base URL setting, such as `ANTHROPIC_BASE_URL`, and give it a dummy key. Claim what the application sent the model, such as the tool results it returned, on `stub.received`.
+A route answers as the model's API with `respond.anthropic` or `respond.openai`: text, tool calls, a stop reason and usage, streamed as server-sent events when the request asks for a stream ([Faking an AI model](../../../../docs/reference/drivers/fakes.md#faking-an-ai-model)). Point the application's SDK at the sim with its base URL setting, such as `ANTHROPIC_BASE_URL`, and give it a dummy key. Claim what the application sent the model, such as the tool results it returned, with `received`.
 
 ## Faults and answers as input
 
-`stub.respond` gives one scenario a list of answers for one route, served in order, then the route's own answer again, such as an overloaded error, then a tool call, then the final text ([Answer sequences](../../../../docs/reference/drivers/fakes.md#answer-sequences)). `stub.fail` makes a route fail, answer late or answer differently until the scenario ends. `wsstub.script`, `oidcstub.login`, `mailstub.fail`, `mailstub.seed` and `grpcstub.fail` do the same for their sims.
+`respond` gives one scenario a list of answers for one route, served in order, then the route's own answer again, or with `then: keep` the last one until the scenario ends, such as an overloaded error, then a tool call, then the final text ([Answer sequences](../../../../docs/reference/drivers/fakes.md#answer-sequences)). `fail` makes a route fail (a 4xx or 5xx status, a reset) or answer late until the scenario ends; a different successful answer is a `respond`. `script` (ws), `login` (oidc), `fail` and `seed` (mail) and `fail` (grpc) do the same for their modes.
 
 Each of these is an act: it changes what the sim does, so it needs a later read on the same driver as its state check (EXE-07), or validation refuses the scenario. Mark the log before the act and read after the mark:
 
@@ -65,10 +66,10 @@ Each of these is an act: it changes what the sim does, so it needs a later read 
   expect: { equal: { $.status: 502, $.body.error: payment_unavailable } }
 - id: charge-attempted
   do: payments.received
-  with: { route: charge, after: "${mark}" }
+  with: { after: "${mark}", where: { $.route: charge } }
   expect:
     equal: { $.count: 1, $.unmatched: 0 }
-    any: { $.requests: { fault: true, status: 503 } }
+    any: { $.entries: { fault: true, status: 503 } }
 ```
 
 The read on the sim is the state check of the fault. It counts as the state check of the application's act only through a relation, such as `{ act: { driver: api, target: /v1/orders }, shows: [{ driver: payments, target: routes/charge }] }`, declared when the application's code shows that the act calls that route; otherwise read the act's effect back from the application too.

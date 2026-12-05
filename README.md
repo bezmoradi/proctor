@@ -14,7 +14,7 @@ Proctor checks that an application still does what people agreed it should do, a
   - **AWS:** DynamoDB, SQS, SES, and Lambda handlers running locally under the Runtime Interface Emulator.
   - **Programs and files:** command-line programs, one-shot jobs of Docker Compose services run in the image the binding pins, files (read-only, never following a link), Docker (read-only), and native desktop applications in an X11 session.
   - **Telemetry and sign-in:** OpenTelemetry and time-based one-time codes (TOTP).
-  - **Fakes:** HTTP, WebSocket, gRPC, OpenID Connect and mail (SMTP and IMAP) fakes, local simulators for SES, OpenTelemetry and the services your application calls, and a reader for the notebook a fake you write yourself, in any language, keeps.
+  - **Fakes:** one `fake` driver reads what the application sent to `proctor-sim`, the local simulator for HTTP, WebSocket, gRPC, OpenID Connect, mail (SMTP and IMAP) and SES services, to a fake you write yourself in any language, or to a program it starts, through `proctor-spy`; `proctor-sim otel` receives its OpenTelemetry.
 - Your own drivers, in any language, can live in your repository.
 - Exact JSON assertions, text matchers, time-based checks with per-step timeouts, and tables whose rows run one step or several and can cover every combination, every pair or every value of declared dimensions.
 - The application-log check, approved transcripts, approved logs, mutation testing, and local runs split across several copies of the environment at once.

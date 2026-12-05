@@ -275,7 +275,7 @@ images:
 
 ### Job outputs
 
-A job's service may not bind a host folder (COMPOSE-03), so what a job writes stays in its container. `outputs` lists the files and folders in the container to bring out: after the job exits, the driver copies them into a new folder under the binding's `outputs_dir`, where the [fs driver](#file-checks) reads them, such as a report file the job writes or the records of a [`proctor-spy`](../../guides/environments.md#watching-a-subprocess) in front of a program it runs (feature `compose.outputs`):
+A job's service may not bind a host folder (COMPOSE-03), so what a job writes stays in its container. `outputs` lists the files and folders in the container to bring out: after the job exits, the driver copies them into a new folder under the binding's `outputs_dir`, where the [fs driver](#file-checks) reads them, such as a report file the job writes, or a fake of mode `spy` reads the records of a [`proctor-spy`](../../guides/environments.md#watching-a-subprocess) in front of a program it runs (feature `compose.outputs`):
 
 ```yaml
 # proctor/proctor.yaml

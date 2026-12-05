@@ -52,7 +52,7 @@ Containers run Linux even on a Mac, so a sim or `proctor-spy` in a container nee
 
 ## Watching a subprocess
 
-To check how the application starts another program, such as a command-line tool or an agent it runs, put `proctor-spy` in front of that program in a local run: it records the arguments, the names of the environment variables and whether a secret reached the program, then runs it unchanged. The fs driver reads its records, one JSON file per run of the program, so a scenario can expect `$.json.secret_hits` to be `[]` ([Watching a subprocess](../../../../docs/guides/environments.md#watching-a-subprocess)). The spy changes what runs, so keep it out of the environment an authoritative run checks.
+To check how the application starts another program, such as a command-line tool or an agent it runs, put `proctor-spy` in front of that program in a local run: it records the arguments, the names of the environment variables and whether a secret reached the program, then runs it unchanged. It appends one JSON line per run to the file `PROCTOR_SPY_FILE` names, and a fake of mode `spy` reads them, so a scenario can expect `"$.entries[0].secret_hits"` to be `[]` ([Watching a subprocess](../../../../docs/guides/environments.md#watching-a-subprocess)). The spy changes what runs, so keep it out of the environment an authoritative run checks.
 
 ## Faking the clock
 

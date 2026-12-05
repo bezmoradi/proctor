@@ -17,7 +17,7 @@ Each driver is declared under `drivers` in `proctor.yaml` with `official: <name>
 | A one-shot job that is a Compose service, such as an import or a nightly run | `compose` ([Compose jobs](../../../../docs/reference/drivers/programs.md#compose-jobs)) | Runs in the image the binding pins; needs no cli `wrapper` in authoritative mode |
 | An AWS Lambda handler | `lambda` ([lambda](../../../../docs/reference/drivers/aws.md#lambda)) | Under the Lambda Runtime Interface Emulator, never AWS |
 | A Linux desktop program | `desktop` ([Desktop checks](../../../../docs/reference/drivers/desktop.md)) | Runs in the driver's own container image |
-| OpenTelemetry traces or logs | `otel` ([Telemetry](../../../../docs/reference/drivers/telemetry.md)) | Reads what the application exported to `proctor-sim-otel` |
+| OpenTelemetry traces or logs | `otel` ([Telemetry](../../../../docs/reference/drivers/telemetry.md)) | Reads what the application exported to `proctor-sim otel` |
 
 When a step on the application can't read back what it changed, read it where it landed, with one of the drivers below, and declare a `relations` entry from the act's target to the read's ([State checks across drivers](../../../../docs/reference/specifications.md#state-checks-across-drivers)). Declare one only when the application's code shows that the act changes what the read reads. Reads of cassandra, mysql, postgres and sqlite report `<connection>/<table>` targets, so a relation's `shows` can name one table, such as `{ driver: db, target: app/users }`; naming the connection covers all its tables.
 
@@ -67,7 +67,7 @@ What a worker needs ([Workers](../../../../docs/guides/environments.md#workers))
 
 ## Upstream services the application calls
 
-Fake them with Proctor's simulators, each read by its own driver: HTTP (`stub`), WebSocket (`wsstub`), OpenID Connect (`oidcstub`), mail (`mailstub`), gRPC (`grpcstub`), SES (`ses`) and OpenTelemetry (`otel`), or with a fake of your own whose notebook the `notebook` driver reads. See [Fakes](fakes.md).
+Fake them with `proctor-sim`, read by the `fake` driver in the fake's mode: HTTP, WebSocket, OpenID Connect, mail, gRPC and SES, or with a fake of your own (mode `custom`); `proctor-sim otel` is read by the `otel` driver. See [Fakes](fakes.md).
 
 ## A driver the official ones don't cover
 

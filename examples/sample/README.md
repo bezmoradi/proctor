@@ -4,7 +4,7 @@ A users API, with its tests and comments removed, and a `proctor/` folder that c
 
 | Path | Contents |
 |---|---|
-| `compose.yaml` | The app, PostgreSQL, a single-node Kafka and `proctor-sim-otel`, on `127.0.0.1` ports 18480, 15480, 19480 and 14318 |
+| `compose.yaml` | The app, PostgreSQL, a single-node Kafka and `proctor-sim otel`, on `127.0.0.1` ports 18480, 15480, 19480 and 14318 |
 | `db/proctor-reader.sql` | The read-only role the `postgres` driver checks with |
 | `proctor/proctor.yaml` | The official drivers (`http`, `postgres`, `otel` and `kafka`), identities, relations, the app-log check, transcript scrubbing and mutation |
 | `proctor/specs/` | Create, read, update, delete and list, the 400, 404, 422 and 401 answers, each write checked in the database and on Kafka, and one request's spans |
