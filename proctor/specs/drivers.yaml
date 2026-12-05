@@ -106,7 +106,7 @@ scenarios:
           contains:
             $.stdout_text: "RESULT: PASSED"
           matches:
-            $.stdout_text: "(?s).*Drivers:\n  cli +proctor-driver-cli [^\\n]* official [^\\n]*\\n  db +proctor-driver-postgres [^\\n]* official [^\\n]*\\n  ddb +proctor-driver-dynamodb [^\\n]* official [^\\n]*\\n  docker +proctor-driver-docker [^\\n]* official [^\\n]*\\n  http +proctor-driver-http [^\\n]* official [^\\n]*\\n  mail +proctor-driver-fake [^\\n]* official [^\\n]*\\n  otel +proctor-driver-otel [^\\n]* official [^\\n]*\\n  pay +proctor-driver-fake [^\\n]* official [^\\n]*\\n  redis +proctor-driver-redis [^\\n]* official [^\\n]*\\n  sqs +proctor-driver-sqs [^\\n]* official [^\\n]*\\n  web +proctor-driver-browser [^\\n]* official [^\\n]*\\n  ws +proctor-driver-ws [^\\n]* official [^\\n]*\\nSpecifications: .*"
+            $.stdout_text: "(?s).*Drivers:\n  cli +official [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  db +official postgres [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  ddb +official dynamodb [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  docker +official [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  http +official [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  mail +official fake [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  otel +official [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  pay +official fake [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  redis +official [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  sqs +official [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  web +official browser [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  ws +official [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\nSpecifications: .*"
 
   - id: DRV-008
     name: validate shows the http, docker, sqs and browser drivers refusing a bad policy

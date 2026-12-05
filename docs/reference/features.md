@@ -148,6 +148,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `drivers.image_close_grace` | A driver in its image has 10 s after `shutdown` to exit, and its container is removed after `docker run` ends, so Docker's teardown doesn't count against it | No |
 | `drivers.image_pin` | The `proctor drivers pin` command, which resolves each image's tag to its digest, checks that the driver starts in it, and writes the digest ([Pinning](../guides/repository-drivers.md#pinning)) | No: a command |
 | `drivers.in_images` | `--drivers-in-images` on `run`, `validate`, `mutate` and `approve` runs each repository driver's command in its image, as an authoritative run does | No: a flag |
+| `drivers.kind_once` | The `Drivers:` list names an official driver's kind once, as `<name>  official <version>`, or `<name>  official <kind> <version>` when the name differs from the kind ([Terminal output](reports.md#terminal-output)) | No |
 | `drivers.missing_binding` | A driver the binding gives no `drivers.<name>` and that answers `ready` with `not_configured` is refused before anything runs (exit 3), and `not_configured` ends the readiness wait at once ([Command reference](cli.md)) | No |
 | `drivers.open_on_as` | A call's `open` is true for every step that names `as` on an operation that opens a handle, not only a `handle_optional` one | No |
 | `drivers.process_group` | A driver's child processes are stopped with it, and a driver in a container has its container removed | No |

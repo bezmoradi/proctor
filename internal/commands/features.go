@@ -141,6 +141,7 @@ var features = []string{
 	"drivers.image_close_grace",
 	"drivers.image_pin",
 	"drivers.in_images",
+	"drivers.kind_once",
 	"drivers.missing_binding",
 	"drivers.open_on_as",
 	"drivers.process_group",

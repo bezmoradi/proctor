@@ -244,7 +244,14 @@ func driverLine(d runner.DriverInfo) string {
 		if len(sum) > 16 {
 			sum = sum[:16]
 		}
-		return fmt.Sprintf("  %-14s %s %s  %s  sha256 %s", safe(d.Name), safe(programOf(d)), safe(orDash(d.Version)), safe(d.Origin), safe(orDash(sum)))
+		kind, origin := "", ""
+		if d.Name != d.Official {
+			kind = " " + safe(d.Official)
+		}
+		if d.Origin != runner.OriginOfficial {
+			origin = "  " + safe(orDash(d.Origin))
+		}
+		return fmt.Sprintf("  %-14s official%s %s%s  sha256 %s", safe(d.Name), kind, safe(orDash(d.Version)), origin, safe(orDash(sum)))
 	}
 	line := fmt.Sprintf("  %-14s %s  %s", safe(d.Name), safe(programOf(d)), safe(orDash(d.Version)))
 	if d.SourceCommit != "" {
