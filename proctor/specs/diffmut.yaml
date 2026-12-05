@@ -905,3 +905,22 @@ scenarios:
             $.stdout_json.diff.information[1].detail: "line 5 adds \"e2e-runner\", the user_agent proctor/environments/local.yaml gives driver api: "
             $.stdout_json.diff.information[2].detail: "line 1 adds \"PROCTOR_MODE\": "
           length: { $.stdout_json.diff.information: 3 }
+
+  - id: DIF-021
+    name: proctor diff lists a contains text replaced one for one as assertion_weakened and says why a replaced text counts as weaker, and a dropped text as no longer looked for
+    steps:
+      - id: diff
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/contains/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/contains/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 6
+            $.stdout_json.diff.weakenings[0]: { scenario: C-001, step: replaced, kind: assertion_weakened, detail: "contains $.stdout_text now looks for another text, which counts as weaker since Proctor can't tell whether a new text matches more output: \"tool v1.3.0\\n\" became \"tool v1.4.0\\n\"", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[1]: { scenario: C-001, step: replaced-in-list, kind: assertion_weakened, detail: "contains $.stdout_text now looks for another text instead of \"v1.3.0\", which counts as weaker since Proctor can't tell whether a new text matches more output: [\"tool\",\"v1.3.0\"] became [\"tool\",\"v1.4.0\"]", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[2]: { scenario: C-001, step: two-replaced, kind: assertion_weakened, detail: "contains $.stdout_text now looks for other texts instead of \"v1.3.0\", \"v2\", which counts as weaker since Proctor can't tell whether a new text matches more output: [\"tool\",\"v1.3.0\",\"v2\"] became [\"tool\",\"v1.4.0\",\"v3\"]", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[3]: { scenario: C-001, step: dropped, kind: assertion_weakened, detail: "contains $.stdout_text no longer looks for \"v1.3.0\": [\"tool\",\"v1.3.0\"] became [\"tool\"]", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[4]: { scenario: C-001, step: replaced-by-longer-kept, kind: assertion_weakened, detail: "contains $.stdout_text no longer looks for \"v1.3.0\": [\"tool\",\"v1.3.0\"] became [\"tool\",\"tool v\"]", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[5]: { scenario: C-001, step: shortened, kind: assertion_weakened, detail: "contains $.stdout_text now looks for less of the text: \"v1.3.0\" became \"v1.\"", assertions_lost: 0 }
+          length: { $.stdout_json.diff.weakenings: 6 }

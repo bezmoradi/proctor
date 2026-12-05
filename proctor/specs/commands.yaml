@@ -527,3 +527,36 @@ scenarios:
           equal: { $.exit_code: 0, $.stdout_truncated: false }
           matches:
             $.stdout_text: "(?ms).*^int11\\.not_found_cause .*^int23\\.cli_needs_approval .*^mode06\\.cli_wrapper_required .*^od16\\.unowned_summary .*^rep11\\.programs .*^run\\.env_file_authoritative .*^run\\.rehearse .*"
+
+  - id: CMD-014
+    name: proctor report verdict --needs whose unsuccessful jobs were all cancelled says the run was cancelled in one line and rejects it without reading the report (exit 1), and a cancelled job beside a failed one keeps the list of unmet conditions (exit 3 for the missing report)
+    steps:
+      - id: cancelled
+        do: cli.run
+        with: { command: commands-report, args: [verdict, /tmp/proctor-commands-nowhere.json, --needs, '{"approval":{"result":"cancelled"},"build":{"result":"cancelled"},"lint":{"result":"success"},"verify":{"result":"cancelled"}}'] }
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stderr_text: ""
+            $.stdout_text: "REJECTED: this run was cancelled before it finished (the jobs approval, build and verify were cancelled), so it shows nothing; a newer run of the workflow, if one started, gives this commit's verdict (REP-13)\n"
+      - id: one-cancelled
+        do: cli.run
+        with: { command: commands-report, args: [verdict, /tmp/proctor-commands-nowhere.json, --needs, '{"verify":{"result":"cancelled"}}'] }
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_text: "REJECTED: this run was cancelled before it finished (the job verify was cancelled), so it shows nothing; a newer run of the workflow, if one started, gives this commit's verdict (REP-13)\n"
+      - id: mixed
+        do: cli.run
+        with: { command: commands-report, args: [verdict, /tmp/proctor-commands-nowhere.json, --needs, '{"build":{"result":"failure"},"verify":{"result":"cancelled"}}'] }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains:
+            $.stdout_text: ["REJECTED: the report can't be read as one Proctor report (/tmp/proctor-commands-nowhere.json, REP-13): 3 unmet conditions\n", "  the job build didn't succeed: its result is failure; fix that job first\n", "  the job verify didn't succeed: its result is cancelled; fix that job first\n", "  there is no report at /tmp/proctor-commands-nowhere.json: "]
+          excludes: { $.stdout_text: was cancelled before it finished }
+      - id: feature
+        do: cli.run
+        with: { command: features }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_truncated: false }
+          matches: { $.stdout_text: "(?ms).*^report\\.verdict_cancelled 0\\.9\\.1$.*" }

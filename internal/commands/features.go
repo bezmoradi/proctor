@@ -379,6 +379,7 @@ var features = []feature{
 	{"report.summary_fields", "0.1.0"},
 	{"report.verdict", "0.8.0"},
 	{"report.verdict_all_proofs", "0.8.0"},
+	{"report.verdict_cancelled", "0.9.1"},
 	{"report.verdict_driver_proof", "0.8.0"},
 	{"report.verdict_unowned_changes", "0.8.0"},
 	{"requires", "0.5.0"},

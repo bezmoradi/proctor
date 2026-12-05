@@ -229,7 +229,7 @@ func writeBrief(w io.Writer, res *protdiff.Result, config string, o diffOptions)
 		if len(detail) > briefDetailLimit {
 			detail = append(detail[:briefDetailLimit], []rune("…")...)
 		}
-		line += ": " + string(detail) + ". Restore it, or say why in the pull request: a code owner must approve it."
+		line += ": " + string(detail) + ". If the change wasn't meant, restore it; if it was, say why in the pull request: a code owner must approve it."
 		fmt.Fprintln(w, safe(line))
 	}
 	writeNotes(w, res.Information)
