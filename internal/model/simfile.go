@@ -1,25 +1,50 @@
 package model
 
 const (
-	OfficialStub     = "stub"
-	OfficialWSStub   = "wsstub"
-	OfficialOIDCStub = "oidcstub"
-	OfficialMailStub = "mailstub"
-	OfficialGRPCStub = "grpcstub"
-	SimFileConn      = "sim_file"
-	SimTargetKey     = "sim_target"
+	OfficialFake = "fake"
+	FakeModeKey  = "mode"
+	SimFileKey   = "file"
+	FakeHTTP     = "http"
+	FakeWS       = "ws"
+	FakeGRPC     = "grpc"
+	FakeOIDC     = "oidc"
+	FakeMail     = "mail"
+	FakeSES      = "ses"
+	FakeCustom   = "custom"
+	FakeSpy      = "spy"
+	SimFileConn  = "sim_file"
+	SimTargetKey = "sim_target"
 )
+
+var simFileModes = map[string]bool{FakeHTTP: true, FakeWS: true, FakeGRPC: true, FakeOIDC: true, FakeMail: true}
 
 var appFacing = map[string]bool{"http": true, "mcp": true, "browser": true, "ws": true, OfficialGRPC: true, "lambda": true}
 
-func SimFileKey(official string) string {
-	switch official {
-	case OfficialGRPCStub, OfficialStub, OfficialWSStub:
-		return "routes"
-	case OfficialOIDCStub, OfficialMailStub:
-		return "config"
+func SimFileMode(mode string) bool { return simFileModes[mode] }
+
+func FileFake(mode string) bool { return mode == FakeCustom || mode == FakeSpy }
+
+func FakeMode(c *Config, driver string) string {
+	d, ok := c.Drivers[driver]
+	if !ok || d.Repository() || d.Official != OfficialFake {
+		return ""
 	}
-	return ""
+	pol, err := c.PolicyOf(driver)
+	if err != nil {
+		return ""
+	}
+	m, _ := pol.(map[string]any)
+	s, _ := m[FakeModeKey].(string)
+	return s
+}
+
+func FakeModeOf(official string, policy any) string {
+	if official != OfficialFake {
+		return ""
+	}
+	m, _ := policy.(map[string]any)
+	s, _ := m[FakeModeKey].(string)
+	return s
 }
 
 func AppFacing(official string) bool { return appFacing[official] }
@@ -47,19 +72,15 @@ func SimFileName(c *Config, driver string) (string, bool) {
 	if !ok || d.Repository() {
 		return "", false
 	}
-	key := SimFileKey(d.Official)
-	if key == "" {
-		return "", false
-	}
 	pol, err := c.PolicyOf(driver)
-	if err != nil {
+	if err != nil || !SimFileMode(FakeModeOf(d.Official, pol)) {
 		return "", false
 	}
 	m, isMap := pol.(map[string]any)
 	if !isMap {
 		return "", false
 	}
-	v, has := m[key]
+	v, has := m[SimFileKey]
 	if !has {
 		return "", false
 	}

@@ -14,8 +14,6 @@ import (
 	"proctor/internal/model"
 )
 
-const grpcstubReceived = "received"
-
 var (
 	grpcTopKeys     = []string{"version", "protos", "redact", "routes"}
 	grpcRouteKeys   = []string{"id", "match", "respond"}
@@ -191,46 +189,7 @@ func (r *grpcRoute) matchText() string {
 }
 
 func grpcReadMethods(bs, hs map[string]scenarioVersion, bc, hc *model.Config) namedRoutes {
-	stubs := map[string]bool{}
-	for _, c := range []*model.Config{bc, hc} {
-		if c == nil {
-			continue
-		}
-		for name, d := range c.Drivers {
-			if d.Official == model.OfficialGRPCStub && !d.Repository() {
-				stubs[name] = true
-			}
-		}
-	}
-	seen := map[string]map[string]bool{}
-	for _, side := range []map[string]scenarioVersion{hs, bs} {
-		for _, id := range sortedKeys(side) {
-			sc := side[id].typed
-			if sc == nil {
-				continue
-			}
-			for _, st := range append(append(append(append([]model.Step(nil), sc.Setup...), sc.Steps...), sc.Cleanup...), sc.Teardown...) {
-				driver, op, ok := strings.Cut(st.Do, ".")
-				with, isMap := st.With.(map[string]any)
-				if !ok || op != grpcstubReceived || !stubs[driver] || !isMap {
-					continue
-				}
-				method, isText := with["method"].(string)
-				if !isText {
-					continue
-				}
-				if seen[method] == nil {
-					seen[method] = map[string]bool{}
-				}
-				seen[method][id+" "+st.ID] = true
-			}
-		}
-	}
-	out := namedRoutes{label: model.OfficialGRPCStub + "." + grpcstubReceived, places: map[string][]string{}}
-	for method, places := range seen {
-		out.places[method] = sortedKeys(places)
-	}
-	return out
+	return fakeReadRoutes(model.FakeGRPC, "$.method", bs, hs, bc, hc)
 }
 
 func compareGRPCLoads(b, h simLoad, bp, hp string, bt, ht map[string]gitrepo.Entry, named namedRoutes) ([]Weakening, []ExpectationChange) {

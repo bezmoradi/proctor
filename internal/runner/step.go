@@ -443,27 +443,27 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 	return sr
 }
 
-var fakeDrivers = map[string]bool{"grpcstub": true, "mailstub": true, "notebook": true, "oidcstub": true, "ses": true, "stub": true, "wsstub": true}
-
 func leakFailure(sr StepResult, leaks []leak, n int, t timing, h *host) StepResult {
 	first := leaks[0]
 	sr.Result, sr.Reason = Fail, ReasonSecretInTelemetry
 	sr.Message = fmt.Sprintf("%s is in the telemetry at %s (shown as %s): whoever can read the telemetry can read it", first.what, first.path, redacted)
-	if fakeDrivers[h.official] {
-		file := "route file"
-		if h.official == "oidcstub" {
-			file = "sim's configuration"
-		}
+	if h.official == model.OfficialFake {
 		sr.Reason = ReasonSecretSentToFake
-		sr.Message = fmt.Sprintf("%s is in what the application sent to %s, the fake of a service it calls, at %s (shown as %s): the real service would get it; if the application is meant to send it there, list that place under the %s's redact", first.what, h.name, first.path, redacted, file)
-		if h.official == "mailstub" {
+		switch h.mode {
+		case model.FakeMail:
 			sr.Message = fmt.Sprintf("%s is in mail the application sent through %s, the fake of a mail server it uses, at %s (shown as %s): every recipient of that mail would get it; if it is a header the application is meant to send, list the header under redact.headers in the sim's configuration", first.what, h.name, first.path, redacted)
-		}
-		if h.official == "ses" {
+		case model.FakeSES:
 			sr.Message = fmt.Sprintf("%s is in mail the application sent through %s, the fake of Amazon SES, at %s (shown as %s): every recipient of that mail would get it", first.what, h.name, first.path, redacted)
-		}
-		if h.official == "notebook" {
-			sr.Message = fmt.Sprintf("%s is in what the application sent to %s, a fake of a service it calls, at %s (shown as %s): the real service would get it; if the application is meant to send it there, list that place under the notebook driver's policy redact in proctor.yaml", first.what, h.name, first.path, redacted)
+		case model.FakeCustom:
+			sr.Message = fmt.Sprintf("%s is in what the application sent to %s, a fake of a service it calls, at %s (shown as %s): the real service would get it; if the application is meant to send it there, list that place under the driver's policy redact in proctor.yaml", first.what, h.name, first.path, redacted)
+		case model.FakeSpy:
+			sr.Message = fmt.Sprintf("%s is in how the application started the program %s watches, at %s (shown as %s): the program, and whoever can list the machine's processes, gets it; if the application is meant to pass it there, list that place under the driver's policy redact in proctor.yaml", first.what, h.name, first.path, redacted)
+		default:
+			file := "route file"
+			if h.mode == model.FakeOIDC {
+				file = "sim's configuration"
+			}
+			sr.Message = fmt.Sprintf("%s is in what the application sent to %s, the fake of a service it calls, at %s (shown as %s): the real service would get it; if the application is meant to send it there, list that place under the %s's redact", first.what, h.name, first.path, redacted, file)
 		}
 	}
 	if h.official == "browser" {

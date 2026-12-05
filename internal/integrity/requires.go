@@ -220,11 +220,6 @@ var (
 		"mcp": {
 			"headers": "mcp.headers",
 		},
-		"ses": {
-			"last_seq":        "ses.after",
-			"overflow":        "ses.after",
-			"overflow_reason": "ses.after",
-		},
 	}
 	opFeatures = map[string]string{
 		"cli.output":      "cli.processes",
@@ -244,9 +239,7 @@ var (
 		"rabbitmq.queue":  "rabbitmq.queue",
 		"redis.messages":  "redis.pubsub",
 		"redis.subscribe": "redis.pubsub",
-		"stub.fail":       "stub.fail",
-		"stub.received":   "stub.received",
-		"stub.respond":    "stub.respond",
+		"fake.received":   "fake.received",
 	}
 	browserOpFeatures = map[string]string{
 		"authenticator": "browser.authenticator",
@@ -259,22 +252,15 @@ var (
 		"http":     {"reads": "http.reads", "shows": "http.shows", "destructive": "http.destructive", "sim_target": "http.sim_target"},
 		"browser":  {"origins": "browser.origins", "sim_target": "browser.sim_target"},
 		"grpc":     {"health": "grpc.health", "sim_target": "grpc.sim_target"},
-		"grpcstub": {"routes": "grpcstub.routes_file"},
 		"kafka":    {"read_groups": "kafka.group_offsets", "ready_groups": "kafka.ready_groups"},
 		"lambda":   {"sim_target": "lambda.sim_target"},
 		"mcp":      {"sim_target": "mcp.sim_target"},
-		"mailstub": {"config": "mailstub.config_file"},
-		"oidcstub": {"config": "oidcstub.config_file"},
 		"rabbitmq": {"observe_queues": "rabbitmq.queue"},
 		"redis":    {"channels": "redis.pubsub"},
 		"sqs":      {"peek_hold": "sqs.peek_hold"},
-		"stub":     {"routes": "stub.routes_file"},
 		"ws":       {"sim_target": "ws.sim_target"},
-		"wsstub":   {"routes": "wsstub.routes_file"},
 	}
 )
-
-var officialSims = map[string]string{"grpcstub": "sim_grpc", "mailstub": "sim_mail", "oidcstub": "sim_oidc", "wsstub": "sim_ws"}
 
 var fillMessageDrivers = map[string]bool{"grpc": true, "kafka": true, "lambda": true, "rabbitmq": true, "sqs": true}
 
@@ -462,11 +448,17 @@ func (u *featureUses) config(cfg string) {
 		d := c.Drivers[name]
 		where := fmt.Sprintf("%s driver %s", cfg, name)
 		switch d.Official {
-		case "browser", "cassandra", "cli", "compose", "desktop", "docker", "fs", "grpc", "grpcstub", "kafka", "lambda", "mailstub", "mcp", "mongodb", "mysql", "notebook", "oidcstub", "otel", "rabbitmq", "redis", "sqlite", "stub", "totp", "wsstub":
+		case "browser", "cassandra", "cli", "compose", "desktop", "docker", "fs", "fake", "grpc", "kafka", "lambda", "mcp", "mongodb", "mysql", "otel", "rabbitmq", "redis", "sqlite", "totp":
 			u.note(d.Official, where)
 		}
-		if sim := officialSims[d.Official]; sim != "" {
-			u.note(sim, where)
+		switch mode := model.FakeMode(c, name); {
+		case model.FileFake(mode):
+			u.note("fake.file", where+" mode "+mode)
+			if mode == model.FakeSpy {
+				u.note("spy.jsonl", where+" mode spy")
+			}
+		case mode != "":
+			u.note("sim.modes", where+" mode "+mode)
 		}
 		if d.Command != nil {
 			u.note("drivers.command", where+" command")
@@ -712,14 +704,11 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 	if with, isMap := st.With.(map[string]any); isMap && official == "cli" && op == "start" && with["close_stdin"] != nil {
 		u.note("cli.start_close_stdin", where)
 	}
-	if with, isMap := st.With.(map[string]any); isMap && official == "ses" && op == "sent" && with["after"] != nil {
-		u.note("ses.after", where)
-	}
 	if with, isMap := st.With.(map[string]any); isMap && official == "kafka" && op == "subscribe" && with["from"] != nil {
 		u.note("kafka.subscribe_from", where)
 	}
-	if with, isMap := st.With.(map[string]any); isMap && official == "stub" && op == "received" && with["method"] == "CONNECT" {
-		u.note("stub.received_connect", where)
+	if with, isMap := st.With.(map[string]any); isMap && official == model.OfficialFake && op == "respond" && with["then"] == "keep" {
+		u.note("fake.respond_keep", where)
 	}
 	if official == "cli" && op == "run" && st.Timeout == "" && u.commandTimeout(name, st.With) {
 		u.note("cli.command_timeout_deadline", where)

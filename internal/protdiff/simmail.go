@@ -141,7 +141,7 @@ func compareMail(b, h *mailFile) ([]Weakening, []ExpectationChange) {
 	}
 	if len(hidden) > 0 {
 		ws = append(ws, Weakening{File: file, Kind: "sim_redact_widened", Changes: hidden,
-			Detail: "the sim now hides more of the mail the application sends, so a claim on mailstub.sent such as none, excludes or differs may pass only because it sees [redacted], and a secret there is no longer found"})
+			Detail: "the sim now hides more of the mail the application sends, so a claim on a mail fake's received such as none, excludes or differs may pass only because it sees [redacted], and a secret there is no longer found"})
 	}
 	return ws, es
 }

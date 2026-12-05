@@ -37,6 +37,7 @@ var (
 type host struct {
 	name      string
 	official  string
+	mode      string
 	repo      bool
 	command   []string
 	image     string
@@ -265,7 +266,7 @@ func planSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 			continue
 		}
 		file := "proctor-driver-" + dc.Official
-		h := &host{name: name, official: dc.Official, path: filepath.Join(opt.DriverDir, file)}
+		h := &host{name: name, official: dc.Official, mode: model.FakeMode(cfg, name), path: filepath.Join(opt.DriverDir, file)}
 		sha, err := fileSHA(h.path)
 		if err != nil {
 			probs.add(ExitError, "driver %s: cannot read %s: %v", name, h.path, err)
@@ -326,7 +327,6 @@ const (
 	officialCompose  = "compose"
 	officialDesktop  = "desktop"
 	officialFS       = "fs"
-	officialNotebook = "notebook"
 	officialSQLite   = "sqlite"
 	repositoryKey    = "repository"
 	programsKey      = "programs"
@@ -337,7 +337,8 @@ const (
 func addRepository(cfg *model.Config, b *model.Binding, opt Options, conns map[string]any, probs *problems) {
 	for _, name := range sortedKeys(cfg.Drivers) {
 		dc := cfg.Drivers[name]
-		if dc.Repository() || (dc.Official != officialCLI && dc.Official != officialDesktop && dc.Official != officialFS && dc.Official != officialNotebook && dc.Official != officialSQLite) || opt.Withheld[name] != "" {
+		fileFake := model.FileFake(model.FakeMode(cfg, name))
+		if dc.Repository() || (dc.Official != officialCLI && dc.Official != officialDesktop && dc.Official != officialFS && !fileFake && dc.Official != officialSQLite) || opt.Withheld[name] != "" {
 			continue
 		}
 		set := false
@@ -359,8 +360,8 @@ func addRepository(cfg *model.Config, b *model.Binding, opt Options, conns map[s
 		case (opt.Checkout == "" || err != nil) && dc.Official == officialFS:
 			probs.add(ExitError, "driver %s: this command has no repository for the driver to keep its roots outside of", name)
 			continue
-		case (opt.Checkout == "" || err != nil) && dc.Official == officialNotebook:
-			probs.add(ExitError, "driver %s: this command has no repository for the driver to keep its notebook outside of", name)
+		case (opt.Checkout == "" || err != nil) && fileFake:
+			probs.add(ExitError, "driver %s: this command has no repository for the driver to keep the file its fake writes outside of", name)
 			continue
 		case (opt.Checkout == "" || err != nil) && dc.Official == officialSQLite:
 			probs.add(ExitError, "driver %s: this command has no repository for the driver to keep its databases outside of", name)
@@ -376,7 +377,7 @@ func addRepository(cfg *model.Config, b *model.Binding, opt Options, conns map[s
 		if conn == nil {
 			conn = map[string]any{}
 		}
-		if dc.Official == officialFS || dc.Official == officialNotebook || dc.Official == officialSQLite {
+		if dc.Official == officialFS || fileFake || dc.Official == officialSQLite {
 			conn[repositoryKey] = map[string]any{"root": root}
 			conns[name] = conn
 			continue
@@ -441,7 +442,7 @@ func checkBindingAppLogs(cfg *model.Config, b *model.Binding, probs *problems) {
 		probs.add(ExitInvalid, "binding: app_logs is set, but proctor.yaml has no app_logs, so the application's log would not be checked; remove app_logs from the binding or add it to proctor.yaml (EXE-10)")
 	case cfg.AppLogs == nil:
 	case b.AppLogs == nil || (b.AppLogs.File == "" && b.AppLogs.OTel == ""):
-		probs.add(ExitInvalid, "binding: app_logs.file or app_logs.otel is required, because proctor.yaml has app_logs: give the path of the application's log file, or the endpoint of the proctor-sim-otel receiver the application exports its logs to (EXE-10)")
+		probs.add(ExitInvalid, "binding: app_logs.file or app_logs.otel is required, because proctor.yaml has app_logs: give the path of the application's log file, or the endpoint of the proctor-sim otel receiver the application exports its logs to (EXE-10)")
 	case b.AppLogs.File != "" && b.AppLogs.OTel != "":
 		probs.add(ExitInvalid, "binding: app_logs has both file and otel; give exactly one (EXE-10)")
 	case b.AppLogs.OTel != "":

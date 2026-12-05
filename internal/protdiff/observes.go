@@ -21,18 +21,14 @@ var officialActs = map[string][]string{
 	"compose":  {"run", "start", "signal"},
 	"desktop":  {"keys", "type", "audio", "set_clipboard"},
 	"dynamodb": {"put", "update", "delete"},
-	"grpcstub": {"fail"},
+	"fake":     {"fail", "respond", "script", "login", "seed"},
 	"http":     {"open"},
 	"kafka":    {"produce"},
 	"lambda":   {"invoke"},
-	"mailstub": {"seed", "fail"},
 	"mcp":      {"connect"},
-	"oidcstub": {"login"},
 	"rabbitmq": {"publish"},
 	"sqs":      {"send"},
-	"stub":     {"fail", "respond"},
 	"ws":       {"connect", "send"},
-	"wsstub":   {"script"},
 }
 
 var officialComputes = map[string][]string{

@@ -287,7 +287,7 @@ func compareOIDC(b, h *oidcFile) ([]Weakening, []ExpectationChange) {
 		}
 	}
 	if len(hidden) > 0 {
-		weaken("sim_redact_widened", "the sim now hides more of what the application sends, so a claim on oidcstub.received such as none, excludes or differs may pass only because it sees [redacted]", hidden)
+		weaken("sim_redact_widened", "the sim now hides more of what the application sends, so a claim on an oidc fake's received such as none, excludes or differs may pass only because it sees [redacted]", hidden)
 	}
 	return ws, es
 }
