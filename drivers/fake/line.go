@@ -22,7 +22,7 @@ const (
 
 var customKeys = []string{"at", "body", "body_base64", "from", "headers", "kind", "meta", "to"}
 
-var spyKeys = []string{"argv", "at", "dir", "env_names", "kind", "pid", "program", "secret_hits", "secret_places", "secrets_checked"}
+var spyKeys = []string{"argv", "at", "dir", "env_names", "kind", "pid", "program", "secret_count", "secret_hits", "secret_places"}
 
 var hiddenHeaders = []string{"authorization", "cookie", "private-token", "proxy-authorization", "set-cookie", "x-api-key", "x-auth-token", "x-subject-token"}
 
@@ -292,7 +292,7 @@ func parseSpy(obj map[string]any) (map[string]any, error) {
 			return nil, problemf("has %s as a JSON %s; it must be text", k, kind(obj[k]))
 		}
 	}
-	for _, k := range []string{"pid", "secrets_checked"} {
+	for _, k := range []string{"pid", "secret_count"} {
 		n, isNumber := obj[k].(json.Number)
 		if _, err := fakerec.AfterValue(n); !isNumber || err != nil {
 			return nil, problemf("has %s as %s; it must be a whole number", k, show(obj[k]))

@@ -107,7 +107,7 @@ var modes = map[string]modeSpec{
 		"to": str, "from": str, "headers": map[string]any{"type": "object", "additionalProperties": stringList}, "body": true, "body_base64": str, "meta": map[string]any{"type": "object"},
 	}},
 	ModeSpy: {ops: []string{OpReceived}, kinds: []string{"exec"}, noun: "run", target: execsTarget, fields: map[string]any{
-		"pid": intSchema, "program": str, "dir": str, "argv": stringList, "env_names": stringList, "secrets_checked": count, "secret_hits": stringList,
+		"pid": intSchema, "program": str, "dir": str, "argv": stringList, "env_names": stringList, "secret_count": count, "secret_hits": stringList,
 		"secret_places": map[string]any{"type": "array", "items": obj(map[string]any{"name": str, "place": str}, "name", "place")},
 	}},
 }

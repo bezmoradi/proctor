@@ -950,7 +950,7 @@ services:
       - ${PROCTOR_INSTANCE_DIR:?}/spy-secrets.env:/run/proctor-spy/secrets.env:ro
 ```
 
-Declare `vendor: { official: fake, policy: { mode: spy } }` in `proctor.yaml`, and give it the file on the host in the binding, `vendor: { file: <instance folder>/spy/records.jsonl }`. A scenario marks where it starts and reads the runs since, as for any [fake](#reading-what-a-fake-received), such as `where: { "$.argv[1]": sync }` with `"$.entries[0].secret_hits"` expected to be `[]` and `"$.entries[0].secrets_checked"` the number of secrets. `secret_hits` and `secret_places` hold names and places, never a value, so a failure shows them, such as `got ["DB_PASSWORD"]`, instead of `[redacted]`: their field names end in `hits` and `places`, which [aren't sensitive names](../../security-model.md#what-proctor-enforces), and each place's `name` and `place` are fields of their own, so a secret named like `VENDOR_API_KEY` doesn't hide the place it reached.
+Declare `vendor: { official: fake, policy: { mode: spy } }` in `proctor.yaml`, and give it the file on the host in the binding, `vendor: { file: <instance folder>/spy/records.jsonl }`. A scenario marks where it starts and reads the runs since, as for any [fake](#reading-what-a-fake-received), such as `where: { "$.argv[1]": sync }` with `"$.entries[0].secret_hits"` expected to be `[]` and `"$.entries[0].secret_count"` the number of secrets. `secret_hits` and `secret_places` hold names and places, never a value, so a failure shows them, such as `got ["DB_PASSWORD"]`, instead of `[redacted]`: their field names end in `hits` and `places`, which [aren't sensitive names](../../security-model.md#what-proctor-enforces), and each place's `name` and `place` are fields of their own, so a secret named like `VENDOR_API_KEY` doesn't hide the place it reached.
 
 The spy changes what runs in the container, so in front of a program the application's long-running services run, use it only in local runs, never in the environment an [authoritative run](../../guides/ci-github.md) checks. A bind mount leaves the image's digest alone: authoritative mode's check that the binding's `built_digest` equals its `running_digest` (REP-11) still passes, while the container runs a program the image doesn't hold. A spy built into an image of its own changes the running digest instead, and REP-11 refuses the run (exit 4).
 
@@ -1007,7 +1007,7 @@ A fake of mode `spy` reads the file `PROCTOR_SPY_FILE` names, a line for each ru
 - id: ran
   do: vendor.received
   with: { after: "${mark}", where: { "$.argv[1]": sync } }
-  expect: { equal: { $.count: 1, "$.entries[0].secret_hits": [], "$.entries[0].secrets_checked": 2 } }
+  expect: { equal: { $.count: 1, "$.entries[0].secret_hits": [], "$.entries[0].secret_count": 2 } }
 ```
 
 An entry (`kind: exec`) has these fields, and a line with any other key, or without one of them, is unreadable (FAKE-04):
@@ -1020,7 +1020,7 @@ An entry (`kind: exec`) has these fields, and a line with any other key, or with
 | `dir` | the working folder |
 | `argv` | the arguments, the program's name first, with each value of the secrets file written as `[redacted]` |
 | `env_names` | the names of its environment variables, sorted, without the spy's own `PROCTOR_SPY_*`; never a value |
-| `secrets_checked` | how many secrets the secrets file named |
+| `secret_count` | how many secrets the secrets file named |
 | `secret_hits` | the names of those secrets found in the arguments or in any environment variable's value, sorted |
 | `secret_places` | each place a secret was found, as `{ name, place }`, such as `{ name: TOKEN, place: "argv 2" }` or `{ name: TOKEN, place: "env VENDOR_TOKEN" }` |
 

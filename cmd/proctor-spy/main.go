@@ -29,16 +29,16 @@ const (
 )
 
 type record struct {
-	Kind           string   `json:"kind"`
-	At             string   `json:"at"`
-	PID            int      `json:"pid"`
-	Program        string   `json:"program"`
-	Dir            string   `json:"dir"`
-	Argv           []string `json:"argv"`
-	EnvNames       []string `json:"env_names"`
-	SecretsChecked int      `json:"secrets_checked"`
-	SecretHits     []string `json:"secret_hits"`
-	SecretPlaces   []place  `json:"secret_places"`
+	Kind         string   `json:"kind"`
+	At           string   `json:"at"`
+	PID          int      `json:"pid"`
+	Program      string   `json:"program"`
+	Dir          string   `json:"dir"`
+	Argv         []string `json:"argv"`
+	EnvNames     []string `json:"env_names"`
+	SecretCount  int      `json:"secret_count"`
+	SecretHits   []string `json:"secret_hits"`
+	SecretPlaces []place  `json:"secret_places"`
 }
 
 type place struct {
@@ -165,16 +165,16 @@ func validName(name string) bool {
 func build(path string, argv, env []string, secrets []secret) record {
 	dir, _ := os.Getwd()
 	rec := record{
-		Kind:           "exec",
-		At:             time.Now().UTC().Format(time.RFC3339Nano),
-		PID:            os.Getpid(),
-		Program:        path,
-		Dir:            dir,
-		Argv:           make([]string, len(argv)),
-		EnvNames:       []string{},
-		SecretsChecked: len(secrets),
-		SecretHits:     []string{},
-		SecretPlaces:   []place{},
+		Kind:         "exec",
+		At:           time.Now().UTC().Format(time.RFC3339Nano),
+		PID:          os.Getpid(),
+		Program:      path,
+		Dir:          dir,
+		Argv:         make([]string, len(argv)),
+		EnvNames:     []string{},
+		SecretCount:  len(secrets),
+		SecretHits:   []string{},
+		SecretPlaces: []place{},
 	}
 	byLength := append([]secret(nil), secrets...)
 	sort.SliceStable(byLength, func(i, j int) bool { return len(byLength[i].value) > len(byLength[j].value) })
