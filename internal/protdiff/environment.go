@@ -22,15 +22,14 @@ func compareEnvironment(b, h *model.Config) []Weakening {
 		if e == nil {
 			return ""
 		}
-		return map[string]string{"up": e.Up, "down": e.Down, "prepare": e.Prepare, "binding": e.Binding}[key]
+		return map[string]string{"up": e.Up, "down": e.Down, "prepare": e.Prepare}[key]
 	}
 	why := map[string]string{
 		"up":      "another script now starts the environment the scenarios run against",
 		"down":    "another script now stops the environment",
 		"prepare": "another script now prepares the environment before it starts",
-		"binding": "the run now reads the binding, which says where the application is, from another file",
 	}
-	for _, key := range []string{"up", "down", "prepare", "binding"} {
+	for _, key := range []string{"up", "down", "prepare"} {
 		was, now := field(b.Environment, key), field(h.Environment, key)
 		if was != now {
 			out = append(out, Weakening{Kind: "environment_changed",

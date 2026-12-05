@@ -22,5 +22,4 @@ time_limits: { max_window: 50ms, max_call: soon }
 app_logs: { levels: [ERROR, error, ""] }
 environment:
   up: ../outside/up.sh
-  binding: /tmp/validation-settings-binding.yaml
   instances: { max: 33 }

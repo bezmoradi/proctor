@@ -60,7 +60,7 @@ func localScripts(rep *integrity.Report, repoDir string) envScripts {
 		return filepath.Join(repoDir, filepath.FromSlash(p))
 	}
 	return envScripts{prepare: abs(prepare), up: abs(up), down: abs(down), workDir: repoDir, checkout: repoDir,
-		binding: rep.Config.Environment.BindingTemplate(), prefix: rep.Config.InstancePrefix(), env: lifecycle.ScriptEnv}
+		binding: model.InstanceBinding, prefix: rep.Config.InstancePrefix(), env: lifecycle.ScriptEnv}
 }
 
 func (p envPlace) prepare(ctx context.Context, s envScripts, count int, timeout time.Duration, hidden []string) (*scriptRun, string) {

@@ -248,7 +248,7 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 		return filepath.Join(dir, filepath.FromSlash(be.root+"/"+p))
 	}
 	e := be.cfg.Environment
-	s := envScripts{prepare: abs(e.Prepare), up: abs(e.Up), down: abs(e.Down), workDir: dir, checkout: o.repoDir, binding: e.BindingTemplate(), prefix: be.cfg.InstancePrefix(),
+	s := envScripts{prepare: abs(e.Prepare), up: abs(e.Up), down: abs(e.Down), workDir: dir, checkout: o.repoDir, binding: model.InstanceBinding, prefix: be.cfg.InstancePrefix(),
 		env: func(set ...string) []string { return lifecycle.MinimalScriptEnv(o.envVars, set...) }}
 	slots, err := lifecycle.AcquireSlots(place.base, 1, maxSlots, keptAt(place.base))
 	if err != nil {

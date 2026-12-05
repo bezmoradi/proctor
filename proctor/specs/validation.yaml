@@ -576,7 +576,6 @@ scenarios:
             $.stdout_json.report.findings[15].rule: "ENV-01"
             $.stdout_json.report.findings[16].rule: "ENV-01"
             $.stdout_json.report.findings[17].rule: "ENV-01"
-            $.stdout_json.report.findings[18].rule: "ENV-01"
           contains:
             $.stdout_json.report.findings[0].message: "identity \"admin\" has type \"basic\", which isn't supported"
             $.stdout_json.report.findings[1].message: "identity \"anonymous\" has type none, so it has no credential to vary"
@@ -594,12 +593,11 @@ scenarios:
             $.stdout_json.report.findings[14].message: "identity_check.user_id: JSONPath \"id\" must start with $"
             $.stdout_json.report.findings[15].message: "environment.up: path \"../outside/up.sh\" leaves its directory"
             $.stdout_json.report.findings[16].message: "environment.down is required"
-            $.stdout_json.report.findings[18].message: "environment.instances.max must be from 1 to 32, got 33"
+            $.stdout_json.report.findings[17].message: "environment.instances.max must be from 1 to 32, got 33"
           matches:
             $.stdout_json.report.findings[13].message: ".*identity_check\\.path \"/me/\\$\\{run\\.id\\}\" can't use \\$\\{\\.\\.\\.\\}.*"
-            $.stdout_json.report.findings[17].message: ".*environment\\.binding \"/tmp/validation-settings-binding\\.yaml\" holds no \\$\\{instance\\.dir\\}, \\$\\{instance\\.index\\} or \\$\\{instance\\.name\\}, so every instance would write the same file.*"
           length:
-            $.stdout_json.report.findings: 19
+            $.stdout_json.report.findings: 18
 
   - id: VAL-017
     name: run refuses --instances above instances.max, with --authoritative, and above 1 without parallel_safe

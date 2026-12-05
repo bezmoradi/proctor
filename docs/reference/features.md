@@ -301,7 +301,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `mutants.validate_edits` | `validate` applies every mutant's edits (MUT-01) | No |
 | `mutate` | Mutation testing, `mutation` in `proctor.yaml` and `proctor mutate` | Yes: `mutation` |
 | `mutate.env_file` | `proctor mutate` gives `up` and `down` a `PROCTOR_ENV_FILE` read before the environment | No: what scripts do |
-| `mutate.environment` | `proctor mutate` runs `environment`'s `prepare` once and its `up` and `down` from each copy, and reads `environment.binding` | Yes: `mutation` |
+| `mutate.environment` | `proctor mutate` runs `environment`'s `prepare` once and its `up` and `down` from each copy, and reads the binding each `up` writes | Yes: `mutation` |
 | `mutate.failures` | `proctor mutate`'s report and terminal give the first failing step and check of each scenario that failed (`failures`) | No: a report field |
 | `mutate.first_error` | `proctor mutate` names, for a copy whose verdict is `error`, its first ERROR step, or the first scenario that didn't run, with its message, in the terminal and as `first_error` in the report | No: a report field |
 | `mutate.instance_dir` | `proctor mutate` gives each copy a fresh instance folder | No |
@@ -340,7 +340,7 @@ The INT-22 column says what happens when `requires.features` is given and leaves
 | `redaction.wildcard` | `[*]`, for every element of a list, in `redaction.json_paths` and in an operation's `redact` and `scan` lists ([Operations](driver-protocol.md#operations)) | Partly: a `redaction.json_paths` entry with `[*]`; not an operation's `redact` or `scan` list, which the driver gives |
 | `redis` | The redis driver | Yes: `official: redis` |
 | `redis.pubsub` | The redis driver's Pub/Sub reads, `redis.subscribe` and `redis.messages`, and its policy's `channels` | Yes: `redis.subscribe`, `redis.messages`, policy `channels` |
-| `references.escape` | `$${` writes a literal `${` wherever Proctor replaces references | Yes: `$${` in a step's `with` or expectations, a driver policy or a `binding` template |
+| `references.escape` | `$${` writes a literal `${` wherever Proctor replaces references | Yes: `$${` in a step's `with` or expectations, or a driver policy |
 | `references.fill_messages` | `${fill(N)}` in the message a step sends on kafka, rabbitmq, sqs, grpc and lambda: a `kafka.produce`'s key, value and header values, a `rabbitmq.publish`'s body and header values, an `sqs.send`'s body and attribute values, a `grpc.call`'s `message`, `messages` and `metadata` values, a `lambda.invoke`'s `event`, and a `lambda.url`'s `headers`, `body` and `body_text` ([References](specifications.md#references-and-tables)) | Yes: `${fill(N)}` in a step's `with` on one of those drivers |
 | `references.hmac` | `${hmac.sha256(...)}` and `${hmac.sha512(...)}` sign a step's arguments with a declared secret ([Signatures](specifications.md#signatures)) | Yes: `${hmac...}` in a step's `with` |
 | `references.secret_matchers` | `${secret.<name>}` in `excludes` and `differs` | Yes: `${secret...}` in a step's `excludes` or `differs` |

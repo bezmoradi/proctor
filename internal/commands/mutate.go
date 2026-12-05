@@ -192,7 +192,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 		Up: envUp, Down: envDown, LogDir: home, Marker: filepath.Join(home, upMarker),
 		UpTimeout: o.upTimeout, DownTimeout: o.downTimeout, KeepGoing: o.keepGoing, Describe: assertionText,
 		Scenarios: func(ctx context.Context, copyDir string, written map[string]string, mu *model.Mutant) (*runner.Outcome, error) {
-			b, err := readBinding(inst.Text(rep.Config.Environment.BindingTemplate()))
+			b, err := readBinding(inst.Text(model.InstanceBinding))
 			if err != nil {
 				return nil, err
 			}

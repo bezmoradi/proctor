@@ -18,11 +18,10 @@ environment:
   prepare: env/prepare.sh
   up: env/up.sh
   down: env/down.sh
-  binding: "${instance.dir}/binding.yaml"
 ```
 
 - `up` and `down` are required, `prepare` is optional; each is a path under `proctor/`, protected and hashed like the rest of it (ENV-01). Proctor runs each as a program, not through a shell, so it must start with a `#!` line, such as `#!/bin/sh` or `#!/usr/bin/env bash`, and be executable: `chmod +x proctor/env/*.sh` and commit the bit (Git mode 100755), or `git update-index --chmod=+x FILE` where the file system can't keep it. `validate`, `run` and `mutate` refuse one that isn't (ENV-01), reading the mode from the working tree, or from the commit with `validate --commit` and `run --authoritative`. Keep a YAML file the scripts read, such as a Compose file, under `proctor/environments/`: any other YAML file under `proctor/` must be a specification the manifest lists (INT-05).
-- `binding` is where `up` writes the instance's [binding](../reference/configuration.md), an absolute path that holds `${instance.dir}`, `${instance.index}` or `${instance.name}`; it defaults to `${instance.dir}/binding.yaml`.
+- `up` writes the instance's [binding](../reference/configuration.md) to `$PROCTOR_INSTANCE_DIR/binding.yaml`, where Proctor reads it.
 - `name` is the start of every instance's name (`<name>-<number>`), such as a prefix your scripts already give Compose projects and containers: 1 to 40 lower-case letters, digits and single dashes, starting and ending with a letter or digit (ENV-01). Without it, Proctor makes it from `project`.
 - `instances` and `parallel_safe` let one run start several copies ([Parallel instances](parallel-instances.md#allow-more-than-one-instance)).
 
@@ -60,9 +59,9 @@ Specifications and `proctor.yaml` use the instance's number, name and folder thr
 
 | Reference | Value | Where it works |
 |---|---|---|
-| `${instance.index}` | the instance's number, as in `PROCTOR_INSTANCE` | steps' `with`, expectations, invariants, driver policies and `environment.binding` |
+| `${instance.index}` | the instance's number, as in `PROCTOR_INSTANCE` | steps' `with`, expectations, invariants and driver policies |
 | `${instance.name}` | the instance's name, as in `PROCTOR_INSTANCE_NAME` | the same places |
-| `${instance.dir}` | the instance's own folder, as in `PROCTOR_INSTANCE_DIR` | steps' `with`, expectations, invariants, a cli command's `program` and `dir` (at their start), `args` and `fixed_env`, and `environment.binding` (feature `instance.dir`); any other driver policy that holds it is refused (exit 3, ENV-01) |
+| `${instance.dir}` | the instance's own folder, as in `PROCTOR_INSTANCE_DIR` | steps' `with`, expectations, invariants, a cli command's `program` and `dir` (at their start), and `args` and `fixed_env` (feature `instance.dir`); any other driver policy that holds it is refused (exit 3, ENV-01) |
 
 A cli command runs a program in the instance's folder, runs in it, or gets a path in it, through `${instance.dir}` in its policy, `program: ${instance.dir}/bin/app`, `dir: ${instance.dir}/work` or `fixed_env: { HOME: "${instance.dir}/home" }`, and a step names a file there as `${instance.dir}/work/out.txt` (see [CLI checks](../reference/drivers/programs.md#cli-checks)); the report shows the path as it is. Every scenario the instance runs shares the folder, so a scenario that writes there names what it writes with `${run.id}`, as `${instance.dir}/${run.id}`, so no other scenario can leave what it reads. An fs root gets the folder through the binding `up` writes, `drivers: { files: { roots: { work: <the folder> } } }` ([File checks](../reference/drivers/programs.md#file-checks)). A path that `up` gives a cli command goes into the binding as plain text, `drivers: { cli: { values: { WORK_DIR: <the folder> } } }`, or into the command's `fixed_env` as `${instance.dir}`, both of which work under [`--base-environment`](ci-github.md#the-environment-from-the-base-commit) too. Only a secret goes into `PROCTOR_ENV_FILE`, as `NAME=value`, with the binding naming it as `NAME_env: NAME`: Proctor treats every value it reads that way as a secret and hides it as `[redacted]` wherever it appears in the run's output, so a folder given that way also hides every other path that starts with it, such as a `wrapper` in that folder, which `proof wrapper` then shows as `[redacted]/bin/wrapper`.
 

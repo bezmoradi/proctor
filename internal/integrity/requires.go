@@ -486,7 +486,7 @@ func (u *featureUses) config(cfg string) {
 	if c.Fixtures.Refreshes() {
 		u.note("fixtures.refresh", cfg+" fixtures.refresh")
 	}
-	if holdsEscape([]any{c.Drivers, c.Environment.BindingTemplate()}) {
+	if holdsEscape(c.Drivers) {
 		u.note("references.escape", cfg)
 	}
 	if a := c.AppLogs; a != nil {
