@@ -817,6 +817,7 @@ steps:
   save: { mark: $.last_seq }
 - id: signup
   do: app.request
+  identity: anonymous
   with: { method: POST, path: /signup, body: { email: "user-${run.id}@example.com" } }
   expect: { equal: { $.status: 201 }, present: [$.body.id] }
 - id: welcome
