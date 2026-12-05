@@ -118,7 +118,15 @@ func initRun(o initOptions, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "  %d. %s\n", i+1, s)
 	}
 	fmt.Fprintln(stdout, "\nFor CI, see "+ciGuide()+".")
+	fmt.Fprintln(stdout, "For coding agents, paste the instructions in "+agentsGuide()+" into AGENTS.md or CLAUDE.md.")
 	return exitOK
+}
+
+func agentsGuide() string {
+	if UpdateRepo == "" {
+		return "docs/guides/agents.md in Proctor's repository"
+	}
+	return "https://github.com/" + UpdateRepo + "/blob/main/docs/guides/agents.md#instructions-for-agentsmd-and-claudemd"
 }
 
 func ciGuide() string {

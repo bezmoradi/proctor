@@ -4,6 +4,44 @@ A coding agent asked to make a run pass can make it pass by changing the agreeme
 
 Everything here is advice: none of it blocks a turn, a commit or a push, and none of it replaces the CI gate.
 
+In short:
+
+1. Paste [the instructions below](#instructions-for-agentsmd-and-claudemd) into the repository's `AGENTS.md`, `CLAUDE.md` or the file your agent reads; `proctor init` ends by pointing here.
+2. Give the agent the warning: the [Claude Code plugin](#the-claude-code-plugin), a [Git pre-push hook](#a-git-pre-push-hook), or [your agent's own hook](#other-agents).
+3. Read the `PROCTOR WEAKENING:` lines before you push, and say in the pull request why each one that stays is meant ([When a weakening is meant](#when-a-weakening-is-meant)).
+
+## Instructions for AGENTS.md and CLAUDE.md
+
+Paste this block into the file your coding agent reads at the start of a task, such as `AGENTS.md` or `CLAUDE.md`, and change `origin/main` to the branch pull requests merge into. It holds what any agent needs to work in a repository Proctor checks; the [skill](#the-skill) teaches Claude Code more.
+
+````markdown
+## End-to-end checks: Proctor
+
+`proctor/` holds the agreed behavior of this application: YAML specifications that Proctor runs against the running application. Everything under `proctor/`, `.github/` and the `protected_paths` of `proctor/proctor.yaml` is protected: a code owner approves each change, and the authoritative run in CI is the gate.
+
+Rules:
+
+- Never weaken a specification to make a run pass. A failing scenario means the application or the environment is wrong until shown otherwise: fix it there.
+- These are weakenings: removing or loosening an assertion, a step, a scenario or a table row; adding a waiver; moving a step into setup or cleanup; raising a timeout or a wait, or letting a read retry for longer; pointing a step at another driver, or widening a driver's policy.
+- Change a specification only when the agreed behavior changed, and say in the pull request which weakening the change makes and why.
+- A waiver, `waive: { <rule>: <reason> }`, needs a true reason why the rule doesn't apply to that step. Never add one to silence a finding.
+- Never write or edit files under `proctor/approved/`: `proctor approve` writes them after a person reads them.
+- Never make the application behave differently under test, such as by checking the `User-Agent`, a `PROCTOR_` variable or a host name.
+- Never point the suite at a real third-party service, identity provider or cloud account: use Proctor's simulators or a local emulator.
+- Never put a secret in a specification or a binding: the binding names the environment variables that hold credentials.
+
+Commands, from the repository root:
+
+- `proctor validate` after every edit under `proctor/`. It starts nothing.
+- `proctor run --brief` runs the scenarios and prints one line per scenario that didn't pass. Its exit code: 0 passed, 1 a scenario failed, 2 the check couldn't finish, 3 invalid input, 4 an integrity violation. Read each failure from its first failing step.
+- Before you finish a task that touched `proctor/`: `proctor diff --base origin/main --working-tree --brief`. Restore each `PROCTOR WEAKENING:` line you didn't mean, and explain each one you did in the pull request.
+- `proctor version --features` lists what the installed build supports.
+
+Proctor's documentation for the installed build is at `https://github.com/bezmoradi/proctor/tree/v<version>/docs`, with the version `proctor version` prints. Read `docs/guides/failures.md` before changing anything after a failed run, and `docs/guides/specifications.md` before writing a specification.
+````
+
+Every rule in it is one Proctor's checks or its review rely on: [`proctor diff` kinds](../reference/diff.md#proctor-diff-kinds) lists every weakening, [Validation](../reference/specifications.md#validation) the waivable rules, [Approved transcripts and logs](approvals.md) who writes `proctor/approved/`, and [Reading a failed run](failures.md) what to do with a failure.
+
 ## The warning
 
 ```sh

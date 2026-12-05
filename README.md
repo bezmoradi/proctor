@@ -63,7 +63,7 @@ With Proctor installed, from your application's repository root:
 proctor init
 ```
 
-It writes a starting `proctor/` folder with five files and prints the next steps. It reads no Git and contacts nothing. It refuses (exit 3) when any of the five files exists, when `proctor/` or a folder in it is a symbolic link or not a folder, and when run below a Git repository's root; it writes nothing when it fails (exit 2). In a folder named `my-api`:
+It writes a starting `proctor/` folder with five files and prints the next steps, with links to the CI setup and to [instructions for coding agents](docs/guides/agents.md#instructions-for-agentsmd-and-claudemd). It reads no Git and contacts nothing. It refuses (exit 3) when any of the five files exists, when `proctor/` or a folder in it is a symbolic link or not a folder, and when run below a Git repository's root; it writes nothing when it fails (exit 2). In a folder named `my-api`:
 
 ```yaml
 # proctor/proctor.yaml
@@ -183,7 +183,7 @@ For CI, see [Authoritative mode](docs/guides/ci-github.md) and [`examples/github
 - [Parallel instances](docs/guides/parallel-instances.md): one run split across several copies of the environment.
 - [Mutation testing](docs/guides/mutation-testing.md): how to check that the specifications catch the defects you declare.
 - [Repository drivers](docs/guides/repository-drivers.md): your own driver, in any language, kept in the repository and run from the base commit in authoritative mode.
-- [Coding agents](docs/guides/agents.md): warn an agent of a weakening before it pushes, and teach agents Proctor with the plugin's skill.
+- [Coding agents](docs/guides/agents.md): instructions to paste into `AGENTS.md` or `CLAUDE.md`, warn an agent of a weakening before it pushes, and teach agents Proctor with the plugin's skill.
 - [Authoritative mode](docs/guides/ci-github.md): the trusted CI job, and how GitHub must be configured for it.
 - [`examples/github/`](examples/github/README.md): the reference workflows, CODEOWNERS file and branch protection settings.
 - [Commands](docs/reference/cli.md): every command, flag and default.
