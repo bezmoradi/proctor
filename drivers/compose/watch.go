@@ -2,6 +2,7 @@ package compose
 
 import (
 	"bufio"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -26,6 +27,9 @@ type watcher struct {
 }
 
 func startWatcher(docker string) (*watcher, error) {
+	if len(os.Args) > 1 && os.Args[1] == WatchArg {
+		return nil, fmt.Errorf("this program was started as the compose driver's container watcher (%s), so it starts no watcher of its own: a program that uses the compose driver must call Watch first in main when its first argument is %s, as proctor-driver-compose does", WatchArg, WatchArg)
+	}
 	self, err := os.Executable()
 	if err != nil {
 		return nil, err

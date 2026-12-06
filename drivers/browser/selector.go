@@ -410,7 +410,7 @@ func resolveRoles(ctx context.Context, sels []selector, specs []map[string]any) 
 			objs = append(objs, obj.Object.ObjectID)
 			return len(objs) - 1, nil
 		}
-		var sample []int
+		sample := []int{}
 		for _, id := range found[:min(len(found), shownMatches)] {
 			k, err := resolve(id)
 			if err != nil {
@@ -449,20 +449,18 @@ func scriptOnce[T any](ctx context.Context, fn string, args []any, sels []select
 		}
 		return chromedp.Run(ctx, chromedp.Evaluate[T](expr))
 	}
-	call := make([]*runtime.CallArgument, 0, len(args)+len(objs))
-	for _, a := range args {
-		b, err := json.Marshal(a)
-		if err != nil {
-			return zero, err
-		}
-		call = append(call, &runtime.CallArgument{Value: b})
+	packed, err := json.Marshal(args)
+	if err != nil {
+		return zero, err
 	}
+	call := make([]*runtime.CallArgument, 0, 1+len(objs))
+	call = append(call, &runtime.CallArgument{Value: packed})
 	for _, o := range objs {
 		call = append(call, &runtime.CallArgument{ObjectID: o})
 	}
 	yes := true
 	r, err := chromedp.Call(ctx, runtime.CallFunctionOn, runtime.CallFunctionOnParams{
-		FunctionDeclaration: fmt.Sprintf("function (...all) { return (%s).apply(null, all.slice(0, %d).concat([all.slice(%d)])); }", fn, len(args), len(args)),
+		FunctionDeclaration: fmt.Sprintf("function (args, ...picked) { return (%s).apply(null, args.concat([picked])); }", fn),
 		ObjectID:            objs[0],
 		Arguments:           call,
 		ReturnByValue:       &yes,

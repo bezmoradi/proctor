@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"regexp"
 	"regexp/syntax"
+	"slices"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol/refs"
@@ -607,7 +608,7 @@ func (r *Report) checkStateChecks(p, where string, ds []described, c *model.Conf
 		if len(rejected) > 0 {
 			notCounted = "; not counted: " + strings.Join(rejected, "; ")
 		}
-		r.add(Invalid, stateCheckRule, p, "%s acts, but no later step of the scenario checks the state it changed (add a later step that observes it%s, with at least one expectation, an accepted credential, an outcome its driver counts as reading state, which for http is a 2xx, 3xx, 404, 409, 410, 412 or 423 status, and inputs or expectations that use ${run.id}, a ${uuid.<label>}, a saved value, a value this act sends or an identity value in its target, a read of what has arrived on a handle opened at or before this act, or an earlier step that makes the same read before this act and expects something else; or, only when no driver can read that state, waive EXE-07 with the reason, which weakens the check)%s",
+		r.add(Invalid, stateCheckRule, p, "%s acts, but no later step of the scenario checks the state it changed (add a later step that observes it%s, with at least one expectation, an accepted credential, an outcome its driver counts as reading state, which for http is a 2xx, 3xx, 404, 409, 410, 412 or 423 status, and inputs or expectations that use ${run.id}, a ${uuid.<label>}, a saved value, the whole of a value this act sends or an identity value in its target, a read of what has arrived on a handle opened at or before this act, or an earlier step that makes the same read before this act and expects something else; or, only when no driver can read that state, waive EXE-07 with the reason, which weakens the check)%s",
 			stepIn(where, st.ID, d.at.row), reads, notCounted)
 	}
 }
@@ -801,7 +802,11 @@ func (r *Report) checkRunScoped(p, where string, ds []described, c *model.Config
 					if later.opener != nil {
 						inputs += fmt.Sprintf(" (with those of step %s, which opened its handle)", later.opener.ID)
 					}
-					msgs = append(msgs, fmt.Sprintf("%s sends %q and %s expects it, but neither the value nor %s hold ${run.id}, a ${uuid.<label>} or a saved value, so data from an earlier run could match (use ${run.id} or a ${uuid.<label>} in the value, in %s, such as the name of what it reads, or in what %s expects beside the value: another key of the same claim, a filter on its path, or an equal on a field of an object it is in; or, before %s, add a step that does the same %s with the same inputs as %s and expects each path where %s expects it to hold something else: equal with another literal, absent, none, or an empty list; or waive FIX-05 on %s, which sends the value, with the reason it can't vary, which weakens the check)", name, v, stepWord(later.at), inputs, inputs, stepWord(later.at), stepWord(d.at), later.at.step.Do, stepWord(later.at), stepWord(later.at), stepWord(d.at)))
+					expects := "expects it"
+					if sites, _ := sitesOf(later.at.step.Expect, v, false); len(sites) > 0 && !slices.ContainsFunc(sites, func(s site) bool { return s.holds(v) }) {
+						expects = "expects only part of it (" + sites[0].fragment() + ")"
+					}
+					msgs = append(msgs, fmt.Sprintf("%s sends %q and %s %s, but neither the value nor %s hold ${run.id}, a ${uuid.<label>} or a saved value, so data from an earlier run could match (use ${run.id} or a ${uuid.<label>} in the value, in %s, such as the name of what it reads, or in what %s expects beside the value: another key of the same claim, a filter on its path, or an equal on a field of an object it is in; or, before %s, add a step that does the same %s with the same inputs as %s and expects each path where %s expects it to hold something else: equal with another literal, absent, none, or an empty list; or waive FIX-05 on %s, which sends the value, with the reason it can't vary, which weakens the check)", name, v, stepWord(later.at), expects, inputs, inputs, stepWord(later.at), stepWord(d.at), later.at.step.Do, stepWord(later.at), stepWord(later.at), stepWord(d.at)))
 					break
 				}
 			}
@@ -1082,20 +1087,27 @@ func pinningPattern(x any, v string) (*regexp.Regexp, bool) {
 }
 
 func literalIn(re *syntax.Regexp, v string) bool {
+	return someLiteral(re, func(lit string) bool { return strings.Contains(v, lit) }, func(lit string) bool { return strings.Contains(strings.ToLower(v), strings.ToLower(lit)) })
+}
+
+func literalHolds(re *syntax.Regexp, v string) bool {
+	return someLiteral(re, func(lit string) bool { return strings.Contains(lit, v) }, func(lit string) bool { return strings.Contains(strings.ToLower(lit), strings.ToLower(v)) })
+}
+
+func someLiteral(re *syntax.Regexp, exact, folded func(string) bool) bool {
 	switch re.Op {
 	case syntax.OpLiteral:
-		lit := string(re.Rune)
 		if re.Flags&syntax.FoldCase != 0 {
-			return strings.Contains(strings.ToLower(v), strings.ToLower(lit))
+			return folded(string(re.Rune))
 		}
-		return strings.Contains(v, lit)
+		return exact(string(re.Rune))
 	case syntax.OpCapture, syntax.OpPlus:
-		return literalIn(re.Sub[0], v)
+		return someLiteral(re.Sub[0], exact, folded)
 	case syntax.OpRepeat:
-		return re.Min > 0 && literalIn(re.Sub[0], v)
+		return re.Min > 0 && someLiteral(re.Sub[0], exact, folded)
 	case syntax.OpConcat, syntax.OpAlternate:
 		for _, sub := range re.Sub {
-			if literalIn(sub, v) {
+			if someLiteral(sub, exact, folded) {
 				return true
 			}
 		}
@@ -1106,6 +1118,37 @@ func literalIn(re *syntax.Regexp, v string) bool {
 func asserts(st *model.Step, v string, negative bool) bool {
 	sites, ok := sitesOf(st.Expect, v, negative)
 	return len(sites) > 0 || !ok
+}
+
+func assertsWhole(st *model.Step, v string) bool {
+	sites, ok := sitesOf(st.Expect, v, true)
+	if !ok {
+		return true
+	}
+	for _, s := range sites {
+		if s.holds(v) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s site) holds(v string) bool {
+	switch s.kind {
+	case siteText:
+		return s.text == v
+	case sitePattern:
+		parsed, err := syntax.Parse(s.pattern.String(), syntax.Perl)
+		return err == nil && literalHolds(parsed, v)
+	}
+	return true
+}
+
+func (s site) fragment() string {
+	if s.kind == siteText {
+		return fmt.Sprintf("contains %q on %s", s.text, s.path)
+	}
+	return fmt.Sprintf("matches %q on %s", s.text, s.path)
 }
 
 type site struct {
@@ -1187,7 +1230,8 @@ func sitesOf(ex *model.Expect, v string, negative bool) ([]site, bool) {
 			continue
 		}
 		if re, ok := pinningPattern(ex.Matches[p], v); ok {
-			out = append(out, site{kind: sitePattern, path: canonicalPath(p), pattern: re})
+			src, _ := ex.Matches[p].(string)
+			out = append(out, site{kind: sitePattern, path: canonicalPath(p), pattern: re, text: src})
 		}
 	}
 	return out, ok

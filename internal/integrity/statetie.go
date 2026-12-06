@@ -48,7 +48,7 @@ func tiedToAct(ds []described, act, read int) bool {
 		if s == "" || refs.Has(s) {
 			continue
 		}
-		if asserts(later.at.step, s, true) || inInputs(inputs, s) || asLine(expectTexts(later.at.step.Expect), s) {
+		if assertsWhole(later.at.step, s) || asserts(later.at.step, s, true) && observedBefore(ds, act, later, s) || inInputs(inputs, s) || asLine(expectTexts(later.at.step.Expect), s) {
 			return true
 		}
 	}
@@ -269,7 +269,7 @@ func sameKeys(a, b map[string]any) bool {
 }
 
 func untiedRead(act, later described) string {
-	return fmt.Sprintf("step %s reads what step %s changed, but neither its inputs nor its expectations use a value tied to step %s: ${run.id}, a ${uuid.<label>}, a saved value, a value step %s sends or an identity value in its target; it doesn't read what has arrived on a handle opened at or before step %s; and no earlier step makes the same read expecting something else before step %s, so what an earlier run left could pass it", later.at.step.ID, act.at.step.ID, act.at.step.ID, act.at.step.ID, act.at.step.ID, act.at.step.ID)
+	return fmt.Sprintf("step %s reads what step %s changed, but neither its inputs nor its expectations use a value tied to step %s: ${run.id}, a ${uuid.<label>}, a saved value, the whole of a value step %s sends or an identity value in its target; it doesn't read what has arrived on a handle opened at or before step %s; and no earlier step makes the same read expecting something else before step %s, so what an earlier run left could pass it", later.at.step.ID, act.at.step.ID, act.at.step.ID, act.at.step.ID, act.at.step.ID, act.at.step.ID)
 }
 
 func namesIn(v any) []string {

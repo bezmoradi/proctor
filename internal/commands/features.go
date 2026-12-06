@@ -181,6 +181,7 @@ var features = []feature{
 	{"exe07.open_before_act", "0.8.0"},
 	{"exe07.started_handle", "0.8.0"},
 	{"exe07.tied_reads", "0.8.0"},
+	{"exe07.whole_value_ties", "0.11.0"},
 	{"exe09.related_guard", "0.1.0"},
 	{"exe09.relation_guard", "0.8.0"},
 	{"exe09.waivers_guard_nothing", "0.1.0"},
