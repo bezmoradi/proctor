@@ -101,7 +101,7 @@ What runs from the tested commit is what the scripts start from it: the image or
 
 ### When the base's environment is broken
 
-Since the environment comes from the base, a pull request that fixes a broken one on the base branch runs with the broken one and can't pass: an `up` that fails only on the CI runner, or one that writes a binding a new Proctor series refuses after a series move. When `verdict` is required, no pull request can then merge. To land the fix, run [`proctor ci approval`](#approval-from-github) in a job of its own, as the [cli suite](#a-cli-suite)'s `approval` job does, and give its `approved_head` to the run:
+Since the environment comes from the base, a pull request that fixes a broken one on the base branch runs with the broken one and can't pass: an `up` that fails only on the CI runner, one that writes a binding a new Proctor series refuses after a series move, or, on the pull request that moves the suite to a new series, the base's `proctor.yaml` itself, which names the old series (ENV-07 names the INT-22 finding that refuses it). When `verdict` is required, no pull request can then merge. To land the fix, run [`proctor ci approval`](#approval-from-github) in a job of its own, as the [cli suite](#a-cli-suite)'s `approval` job does, and give its `approved_head` to the run:
 
 ```sh
 proctor run --authoritative --base-environment --github-event --approved-head "$APPROVED" \

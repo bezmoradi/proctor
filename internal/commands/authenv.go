@@ -113,7 +113,15 @@ func loadEnv(repo *gitrepo.Repo, commit string, origin envOrigin, config string,
 	}
 	lr := integrity.LoadConfig(cs, config)
 	if lr.Config == nil {
-		invalid("%s: --base-environment starts the environment of %s %s, whose %s can't be read; %s", baseEnvRule, origin.what, commit, config, origin.fix)
+		why := make([]string, 0, len(lr.Findings))
+		for _, f := range lr.Findings {
+			why = append(why, f.Rule+": "+f.Message)
+		}
+		reason := ""
+		if len(why) > 0 {
+			reason = " (" + strings.Join(why, "; ") + ")"
+		}
+		invalid("%s: --base-environment starts the environment of %s %s, whose %s can't be read%s; %s", baseEnvRule, origin.what, commit, config, reason, origin.fix)
 		return nil
 	}
 	if lr.Config.Environment == nil {
