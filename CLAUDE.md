@@ -63,8 +63,8 @@ A built `proctor` asks `api.github.com` for the latest published release on `val
 
 ## Safety
 
-- Commit only when the owner asks. A coding agent may push and publish a release.
-- Never add or remove the `review-override` label, approve a pull request or merge one: those are the owner's decisions, and a coding agent acts through the owner's GitHub account, so GitHub can't tell the two apart.
+- A coding agent may commit, push, open a pull request, fix what its checks find, add the `breaking` or `not-breaking` label and `review-override`, merge it once its checks pass, and publish a release, without asking.
+- A coding agent acts through the owner's GitHub account, so GitHub can't tell its actions from the owner's: add `review-override` only after reading every protected change since the pull request's last push, and say in the pull request why each one is meant.
 - Never print tokens, passwords or connection strings.
 - Never touch real AWS. The dynamodb, sqs and ses drivers run against local emulators.
 - The redis driver runs only against a local `redis-server` or Sentinel you started, never a shared Redis.
