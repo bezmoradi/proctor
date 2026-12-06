@@ -13,7 +13,13 @@ scenarios:
         with: { command: approve-forced }
         expect:
           equal: { $.exit_code: 0, $.stdout_json.approved_head: null }
-          contains: { $.stdout_json.reason: "owner added the label review-override at 2026-01-03T00:00:00Z, before head d47dd35103fb58cfab6afef6eb7ee51cc21d3f45 was pushed at 2026-01-05T00:00:00Z" }
+          contains: { $.stdout_json.reason: "owner added the label review-override at 2026-01-03T00:00:00Z, before this workflow's first run for head d47dd35103fb58cfab6afef6eb7ee51cc21d3f45 after its latest push, at 2026-01-05T00:00:00Z, so it may predate the push" }
+      - id: label-same-second-as-run
+        do: cli.run
+        with: { command: approve-samesec }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json.approved_head: null }
+          contains: { $.stdout_json.reason: "owner added the label review-override at 2026-01-02T00:00:00Z, in the same second as this workflow's first run for head d47dd35103fb58cfab6afef6eb7ee51cc21d3f45 after its latest push, at 2026-01-02T00:00:00Z, so it may predate the push" }
       - id: label-after-push
         do: cli.run
         with: { command: approve-fresh }

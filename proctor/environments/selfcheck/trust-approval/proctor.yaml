@@ -50,6 +50,21 @@ drivers:
             PROCTOR_NO_UPDATE_CHECK: "1"
           kind: observe
           targets: [approval]
+        approve-samesec:
+          program: proctor
+          args: [ci, approval, --label, review-override]
+          dir: ${instance.dir}/label
+          env: [GITHUB_API_URL]
+          fixed_env:
+            GITHUB_EVENT_NAME: pull_request
+            GITHUB_EVENT_PATH: ${instance.dir}/events/samesec.json
+            GITHUB_SHA: da4c3c194c4493d592b883c6ca7ac36e903b7ca2
+            GITHUB_REPOSITORY: o/samesec
+            GITHUB_TOKEN: selfcheck-not-a-token
+            GITHUB_WORKFLOW: Proctor
+            PROCTOR_NO_UPDATE_CHECK: "1"
+          kind: observe
+          targets: [approval]
         approve-teamnone:
           program: proctor
           args: [ci, approval]

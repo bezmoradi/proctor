@@ -379,7 +379,11 @@ func labelApproval(ctx context.Context, api *github.API, ev *ghEvent, prHead str
 		return fmt.Sprintf("GitHub lists no run of this workflow for head %s since %s, when the pull request was opened or last force-pushed, so when the head was last pushed isn't known", prHead, since.UTC().Format(time.RFC3339)), nil
 	}
 	if !added.CreatedAt.After(pushed) {
-		return fmt.Sprintf("%s added the label %s at %s, before head %s was pushed at %s; add it again after the latest push", added.Actor.Login, o.label, added.CreatedAt.UTC().Format(time.RFC3339), prHead, pushed.UTC().Format(time.RFC3339)), nil
+		when := "before"
+		if added.CreatedAt.Equal(pushed) {
+			when = "in the same second as"
+		}
+		return fmt.Sprintf("%s added the label %s at %s, %s this workflow's first run for head %s after its latest push, at %s, so it may predate the push; add it again", added.Actor.Login, o.label, added.CreatedAt.UTC().Format(time.RFC3339), when, prHead, pushed.UTC().Format(time.RFC3339)), nil
 	}
 	head := prHead
 	res.ApprovedHead, res.How, res.By, res.At = &head, approvedByLabel, []string{added.Actor.Login}, added.CreatedAt.UTC().Format(time.RFC3339)
