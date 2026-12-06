@@ -1,10 +1,16 @@
 #!/bin/sh
 [ "${PROCTOR_HOOK:-}" = off ] && exit 0
-command -v proctor >/dev/null 2>&1 || exit 0
 top=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
 cd "$top" || exit 0
 config=${PROCTOR_CONFIG:-proctor/proctor.yaml}
-[ -f "$config" ] || exit 0
+if [ ! -f "$config" ]; then
+	[ -n "${PROCTOR_CONFIG:-}" ] && echo "proctor: the weakening check didn't run: PROCTOR_CONFIG names $config, which isn't a file in $top" >&2
+	exit 0
+fi
+if ! command -v proctor >/dev/null 2>&1; then
+	echo "proctor: the weakening check didn't run: the repository has $config, but there is no proctor on PATH" >&2
+	exit 0
+fi
 base=${PROCTOR_BASE:-$(git config --get proctor.base 2>/dev/null)}
 [ -n "$base" ] || base=$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null) || base=main
 

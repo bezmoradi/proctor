@@ -23,7 +23,7 @@ When a step on the application can't read back what it changed, read it where it
 
 ## Reading what the application stored
 
-Database drivers read only. Each connects as a verification role or user that can read the declared objects and nothing else, and proves it before the first scenario, or the run stops (DB-04, MONGO-05, REDIS-05; [Security model](../../../../docs/security-model.md)). Never give a driver the application's own credentials.
+Database drivers read only. Each connects as a verification role or user that can read the declared objects and nothing else, and proves it before the first scenario. The postgres, mysql, mongodb and cassandra drivers stop the run when the proof fails (DB-04, MONGO-05); the redis driver reports a user it can't prove `unproven` and goes ahead (REDIS-05), so give it one that proves ([Redis checks](../../../../docs/reference/drivers/databases.md#redis-checks); [Security model](../../../../docs/security-model.md)). Never give a driver the application's own credentials.
 
 | Store | Driver | The reader it needs |
 |---|---|---|
@@ -33,7 +33,7 @@ Database drivers read only. Each connects as a verification role or user that ca
 | MongoDB | `mongodb` ([MongoDB checks](../../../../docs/reference/drivers/databases.md#mongodb-checks)) | A user that can only read the declared collections; `up` makes one ([MongoDB](../../../../docs/guides/environments.md#mongodb)) |
 | Apache Cassandra | `cassandra` ([Cassandra checks](../../../../docs/reference/drivers/databases.md#cassandra-checks)) | A role that is no superuser and can only read the declared tables, on a cluster that authenticates clients; `up` makes one ([Cassandra](../../../../docs/guides/environments.md#cassandra)) |
 | DynamoDB | `dynamodb` ([DynamoDB and SQS checks](../../../../docs/reference/drivers/aws.md#dynamodb-and-sqs-checks)) | A local emulator only, which `up` starts and checks before using it ([A local AWS emulator](../../../../docs/guides/environments.md#a-local-aws-emulator)) |
-| Redis | `redis` ([Redis checks](../../../../docs/reference/drivers/databases.md#redis-checks)) | A user that can't write |
+| Redis | `redis` ([Redis checks](../../../../docs/reference/drivers/databases.md#redis-checks)) | A user that may only read the policy's keys, and run `ACL WHOAMI` and `ACL GETUSER` so its proof reads `proven`; any other user is `unproven`, and the run goes ahead |
 | Files the application writes | `fs` ([File checks](../../../../docs/reference/drivers/programs.md#file-checks)) | Reads below the roots its policy names |
 | Containers, networks, volumes | `docker` ([Docker checks](../../../../docs/reference/drivers/programs.md#docker-checks)) | Sees only objects with the labels its policy lists |
 

@@ -1,6 +1,6 @@
 {
   "name": "proctor",
-  "description": "Proctor for coding agents: a skill that teaches adopting Proctor and writing specifications that pass its integrity checks, and a hook that warns of a weakened specification before it is pushed",
+  "description": "Proctor for coding agents: a skill that teaches adopting Proctor and writing specifications that pass its integrity checks, and a hook that, after each turn, tells Claude about any weakening of the protected specifications in the working tree",
   "author": {
     "name": "Bez Moradi",
     "url": "https://github.com/bezmoradi"

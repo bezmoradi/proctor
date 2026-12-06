@@ -92,7 +92,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `diff.added_steps` | `proctor diff` lists every added scenario, table row and step under `Added steps` | No |
 | `diff.approval_refreshed_with_code` | `proctor diff` lists `approval_refreshed_with_code` for an approved transcript or log changed or removed beside a change outside the protected tree | No |
 | `diff.bindings` | `proctor diff` compares bindings: `binding_target_changed` and `binding_identity_changed` | No |
-| `diff.brief` | `proctor diff --brief`: one `PROCTOR WEAKENING:` line per weakening and a count line, or nothing when no protected file changed ([Brief output](diff.md#brief-output)) | No: a flag |
+| `diff.brief` | `proctor diff --brief`: one `PROCTOR WEAKENING:` line per weakening, one `PROCTOR NOTE:` line per piece of information and a count line, only the notes when no protected file changed, or nothing when there is neither ([Brief output](diff.md#brief-output)) | No: a flag |
 | `diff.cleanup_outcomes` | `proctor diff` lists `cleanup_outcome_added` | No |
 | `diff.condition_weakened` | `proctor diff` lists `condition_weakened` for a `dynamodb.update` or `dynamodb.delete` step whose `condition` was removed or loosened | No |
 | `diff.consistency_weakened` | `proctor diff` lists `consistency_weakened` for a cassandra connection whose `consistency` became weaker, and `consistency_raised` with the driver changes for one that became stronger | No |
