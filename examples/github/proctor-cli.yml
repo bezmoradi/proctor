@@ -100,8 +100,8 @@ jobs:
           test "$(sha256sum "$subject" | cut -d' ' -f1)" = "$BUILT"
           chmod 0555 "$subject"
           docker pull --quiet "$TOOL_IMAGE"
-          rm -rf "$RUNNER_TEMP/work"
-          mkdir -p "$RUNNER_TEMP/work"
+          rm -rf "$RUNNER_TEMP/work" "$RUNNER_TEMP/proctor-tmp"
+          mkdir -p "$RUNNER_TEMP/work" "$RUNNER_TEMP/proctor-tmp"
       - name: Set up Proctor
         id: proctor
         uses: bezmoradi/proctor/actions/setup-proctor@<commit>
@@ -140,7 +140,7 @@ jobs:
           if [ -n "$APPROVED" ]; then
             set -- --approved-head "$APPROVED"
           fi
-          TMPDIR="$temp/work" "$PROCTOR_BIN/proctor" run --authoritative --github-event --config proctor/proctor.yaml \
+          TMPDIR="$temp/proctor-tmp" "$PROCTOR_BIN/proctor" run --authoritative --github-event --config proctor/proctor.yaml \
             --binding "$binding" --received "$RUNNER_TEMP/received" \
             --report "$RUNNER_TEMP/report-$GITHUB_RUN_ATTEMPT.json" "$@"
       - name: Upload the report

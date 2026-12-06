@@ -26,6 +26,7 @@ jobs:
           SHA: ${{ github.event.pull_request.head.sha }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          OPENED: ${{ github.event.pull_request.created_at }}
           OWNER: bezmoradi
           GUARDED: '^(\.github/|actions/|scripts/|\.golangci\.yml$|\.go-arch-lint\.yml$|\.gitleaks\.toml$|\.typos\.toml$|\.markdownlint-cli2\.jsonc$)'
         run: |
@@ -46,12 +47,9 @@ jobs:
           labeled=$(gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels" --jq 'any(.[]; .name == "review-override")')
           gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/events" > "$RUNNER_TEMP/events.json"
           added=$(jq -rs --arg owner "$OWNER" '[add | .[] | select(.event == "labeled" and .label.name == "review-override" and .actor.login == $owner) | .created_at] | max // empty' "$RUNNER_TEMP/events.json")
-          forced=$(jq -rs '[add | .[] | select(.event == "head_ref_force_pushed") | .created_at] | max // empty' "$RUNNER_TEMP/events.json")
+          since=$(jq -rs --arg opened "$OPENED" '[$opened, (add | .[] | select(.event == "head_ref_force_pushed") | .created_at)] | max' "$RUNNER_TEMP/events.json")
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$SHA" > "$RUNNER_TEMP/runs.json"
-          pushed=$(jq -rs --arg ref "$HEAD_REF" --arg repo "$HEAD_REPO" '[.[].workflow_runs[] | select(.event == "pull_request_target" and .name == "Workflow guard" and .head_branch == $ref and .head_repository.full_name == $repo) | .created_at] | min // empty' "$RUNNER_TEMP/runs.json")
-          if [[ "$forced" > "$pushed" ]]; then
-            pushed=$forced
-          fi
+          pushed=$(jq -rs --arg ref "$HEAD_REF" --arg repo "$HEAD_REPO" --arg since "$since" '[.[].workflow_runs[] | select(.event == "pull_request_target" and .name == "Workflow guard" and .head_branch == $ref and .head_repository.full_name == $repo and .created_at >= $since) | .created_at] | min // empty' "$RUNNER_TEMP/runs.json")
           if [ "$labeled" = true ] && [ -n "$pushed" ] && [[ "$added" > "$pushed" ]]; then
             echo "The owner ($OWNER) added the review-override label after this commit was pushed, so these changes are allowed:"
             echo "$changed"

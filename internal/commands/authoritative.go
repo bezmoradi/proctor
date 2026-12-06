@@ -293,7 +293,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	var be *copiedEnv
 	switch {
 	case o.binding != "":
-		b = authBinding(ar, repo.Dir(), rep, o.binding, violate, invalid)
+		b = authBinding(ar, repo.Dir(), rep, o.binding, privatePlaces(o), violate, invalid)
 	case base != "" && o.baseEnvironment:
 		be = loadEnv(repo, envCommit, origin, o.c.config, violate, invalid)
 	}
@@ -692,7 +692,7 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 	return out.ExitCode, out
 }
 
-func authBinding(ar *authReport, repoDir string, rep *integrity.Report, path string, violate func(rule, format string, args ...any), invalid func(format string, args ...any)) *model.Binding {
+func authBinding(ar *authReport, repoDir string, rep *integrity.Report, path string, private []privatePlace, violate func(rule, format string, args ...any), invalid func(format string, args ...any)) *model.Binding {
 	b := &model.Binding{}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -725,6 +725,7 @@ func authBinding(ar *authReport, repoDir string, rep *integrity.Report, path str
 	if rep != nil {
 		checkCLIWrappers(repoDir, rep.Config, b, invalid)
 		requireCLIWrapper(rep.Config, b, invalid)
+		checkWrapperMounts(rep.Config, b, private, invalid)
 		checkComposeFiles(repoDir, rep.Config, b, invalid)
 	}
 	return b

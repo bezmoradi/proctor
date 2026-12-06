@@ -270,15 +270,18 @@ type ownerRule struct {
 func ownerRules(codeowners []byte) []ownerRule {
 	var rules []ownerRule
 	for _, line := range strings.Split(string(codeowners), "\n") {
-		line = strings.TrimSpace(line)
-		if i := strings.Index(line, " #"); i >= 0 {
-			line = line[:i]
-		}
 		f := strings.Fields(line)
 		if len(f) == 0 || strings.HasPrefix(f[0], "#") {
 			continue
 		}
-		rules = append(rules, ownerRule{patternRegexp(f[0]), f[1:]})
+		owners := f[1:]
+		for i, o := range owners {
+			if strings.HasPrefix(o, "#") {
+				owners = owners[:i]
+				break
+			}
+		}
+		rules = append(rules, ownerRule{patternRegexp(f[0]), owners})
 	}
 	return rules
 }
@@ -351,8 +354,11 @@ func patternRegexp(p string) *regexp.Regexp {
 		prefix = "^"
 	}
 	suffix := "(?:/.*)?$"
-	if dirOnly {
+	switch {
+	case dirOnly:
 		suffix = "/.*$"
+	case strings.HasSuffix(p, "/*"):
+		suffix = "$"
 	}
 	if p == "*" || p == "" {
 		return regexp.MustCompile("^.*$")

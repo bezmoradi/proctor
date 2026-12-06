@@ -120,6 +120,18 @@ func (r *Report) checkTree(t treeView) {
 		extra = r.Config.ProtectedPaths
 	}
 
+	for _, e := range extra {
+		if strings.HasSuffix(e, "/") {
+			continue
+		}
+		for p := range t.entries {
+			if strings.HasPrefix(p, e+"/") {
+				r.addFolderEntry(e)
+				break
+			}
+		}
+	}
+
 	reported := map[string]bool{}
 	for _, d := range protectedDirs(r.ProtectedRoot, extra) {
 		if e, ok := t.entries[d]; ok && !reported[d] {
@@ -184,6 +196,10 @@ func (r *Report) checkTree(t treeView) {
 			}
 		}
 	}
+}
+
+func (r *Report) addFolderEntry(e string) {
+	r.add(Invalid, "INT-13", e, "protected_paths: %s is a folder, but an entry without a trailing / protects only a file of that name, so nothing in it is protected; write it as %s/", e, e)
 }
 
 func protectedDirs(root string, extra []string) []string {

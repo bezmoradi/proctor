@@ -168,7 +168,7 @@ func (s Spec) checkEnv() []string {
 		case !envName.MatchString(n):
 			msgs = append(msgs, fmt.Sprintf("--env %q isn't a variable name; give the name only, and the value comes from the environment", n))
 		case slices.Contains(reservedEnv, n):
-			msgs = append(msgs, fmt.Sprintf("--env %s is set by %s itself: HOME is %s and TMPDIR the caller's when it is inside a --rw folder, else %s", n, Program, ContainerHome, ContainerHome))
+			msgs = append(msgs, fmt.Sprintf("--env %s is set by %s itself: HOME is %s and TMPDIR the first --rw folder, or %s without one", n, Program, ContainerHome, ContainerHome))
 		case hostPrefix(n) != "":
 			msgs = append(msgs, fmt.Sprintf("--env %s can't be passed: a %s variable would change how docker or the host's loader runs, on the host", n, hostPrefix(n)))
 		case seen[n]:
@@ -259,19 +259,10 @@ func (s Spec) WorkDir(cwd string) (string, error) {
 	return "", fmt.Errorf("the current folder %s isn't inside a folder given with --ro or --rw, so the program couldn't start there", real)
 }
 
-func (s Spec) TempDir(tmpdir string) string {
-	if tmpdir == "" || !filepath.IsAbs(tmpdir) {
-		return ContainerHome
-	}
-	real, err := filepath.EvalSymlinks(tmpdir)
-	if err != nil {
-		return ContainerHome
-	}
+func (s Spec) TempDir() string {
 	for _, w := range s.RW {
-		if Within(real, w) {
-			if fi, err := os.Stat(w); err == nil && fi.IsDir() {
-				return real
-			}
+		if fi, err := os.Stat(w); err == nil && fi.IsDir() {
+			return w
 		}
 	}
 	return ContainerHome

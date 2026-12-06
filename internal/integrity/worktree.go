@@ -73,6 +73,9 @@ func (r *Report) CheckFolder(dir string) {
 		if strings.HasSuffix(e, "/") {
 			tops = append(tops, strings.TrimSuffix(e, "/"))
 		} else {
+			if fi, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(e))); err == nil && fi.IsDir() {
+				r.addFolderEntry(e)
+			}
 			r.addDiskEntry(entries, dir, e, false)
 		}
 	}

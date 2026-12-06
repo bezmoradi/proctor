@@ -299,13 +299,7 @@ func checkVerdict(o verdictOptions, doc map[string]any, v *verdictCheck) {
 		}
 	}
 	checkProofs(o.proofs, o.allowUnproven, doc, v)
-	summary := obj(doc, "summary")
-	if n, ok := summary["scenarios"].(float64); ok && scenarios != nil && int(n) != len(scenarios) {
-		v.fail("the summary counts %v scenarios, but the report lists %d; give the verdict the JSON report the run wrote with --report", n, len(scenarios))
-	}
-	if list, ok := summary["integrity_violations"].([]any); ok && len(list) > 0 {
-		v.fail("the summary lists %s; fix each, as the run's output says, and run again", countOf(len(list), "integrity violation"))
-	}
+	checkSummary(doc, scenarios, v)
 	prov := obj(doc, "provenance")
 	if prov == nil {
 		v.fail("the report has no provenance; give the verdict the JSON report the run wrote with --report")
@@ -334,6 +328,42 @@ func checkVerdict(o verdictOptions, doc map[string]any, v *verdictCheck) {
 	}
 }
 
+func checkSummary(doc map[string]any, scenarios []any, v *verdictCheck) {
+	summary, ok := doc["summary"].(map[string]any)
+	if !ok {
+		v.fail("the report has no summary object, so nothing counts its scenarios; give the verdict the JSON report the run wrote with --report")
+		return
+	}
+	n, ok := summary["scenarios"].(float64)
+	switch {
+	case !ok && summary["scenarios"] == nil:
+		v.fail("the report's summary has no scenarios count (summary.scenarios), so nothing counts its scenarios; give the verdict the JSON report the run wrote with --report")
+	case !ok:
+		v.fail("the report's summary.scenarios is %s, not a number, so nothing counts its scenarios; give the verdict the JSON report the run wrote with --report", jsonKind(summary["scenarios"]))
+	case scenarios != nil && n != float64(distinctScenarios(scenarios)):
+		v.fail("the summary counts %v scenarios, but the report lists %s; give the verdict the JSON report the run wrote with --report", n, countOf(distinctScenarios(scenarios), "different scenario"))
+	}
+	list, ok := summary["integrity_violations"].([]any)
+	switch {
+	case !ok && summary["integrity_violations"] != nil:
+		v.fail("the report's summary.integrity_violations isn't a list; give the verdict the JSON report the run wrote with --report")
+	case len(list) > 0:
+		v.fail("the summary lists %s; fix each, as the run's output says, and run again", countOf(len(list), "integrity violation"))
+	}
+}
+
+func distinctScenarios(scenarios []any) int {
+	seen := map[[3]string]bool{}
+	for _, s := range scenarios {
+		sc, _ := s.(map[string]any)
+		spec, _ := str(sc, "specification")
+		table, _ := str(sc, "table")
+		id, _ := str(sc, "id")
+		seen[[3]string{spec, table, id}] = true
+	}
+	return len(seen)
+}
+
 var proofName = regexp.MustCompile(`^([a-z][a-z0-9_]{0,63}/)?[a-z][a-z0-9_]{0,63}$`)
 
 func proofsAre(n int) string {
@@ -356,13 +386,23 @@ func proofMatches(ref, driver, name string) bool {
 }
 
 func checkProofs(required, allowed []string, doc map[string]any, v *verdictCheck) {
-	drivers, _ := doc["drivers"].([]any)
+	drivers, ok := doc["drivers"].([]any)
+	if !ok && doc["drivers"] != nil {
+		v.fail("the report's drivers isn't a list, so nothing shows which proofs held; give the verdict the JSON report the run wrote with --report")
+	}
 	var bad, unproven []string
 	seen := map[string]int{}
-	for _, d := range drivers {
-		dm, _ := d.(map[string]any)
+	for i, d := range drivers {
+		dm, ok := d.(map[string]any)
+		if !ok {
+			v.fail("the report's drivers[%d] isn't an object; give the verdict the JSON report the run wrote with --report", i)
+			continue
+		}
 		dn, _ := str(dm, "name")
-		proofs, _ := dm["proofs"].([]any)
+		proofs, ok := dm["proofs"].([]any)
+		if !ok && dm["proofs"] != nil {
+			v.fail("the report's proofs of the driver %q isn't a list, so nothing shows they held; give the verdict the JSON report the run wrote with --report", dn)
+		}
 		for _, p := range proofs {
 			pm, _ := p.(map[string]any)
 			name, _ := str(pm, "name")
@@ -404,6 +444,15 @@ func checkAuthoritativeVerdict(o verdictOptions, doc, prov map[string]any, v *ve
 	tested, _ := str(prov, "tested_commit")
 	runID, _ := str(prov, "ci_run_id")
 	attempt, _ := str(prov, "ci_run_attempt")
+	if !fullSHA.MatchString(tested) {
+		v.fail("the report's tested commit (provenance.tested_commit) is %q, not a full commit ID, so it can't be tied to a commit; give the verdict the JSON report the run wrote with --report", tested)
+	}
+	if base, _ := str(prov, "base"); !fullSHA.MatchString(base) {
+		v.fail("the report's base (provenance.base) is %q, not a full commit ID, so nothing shows which commit its protected changes were found against; give the verdict the JSON report the run wrote with --report", base)
+	}
+	if !runIDPattern.MatchString(runID) || !attemptPattern.MatchString(attempt) {
+		v.fail("the report's run %q attempt %q (provenance.ci_run_id and ci_run_attempt) aren't positive whole numbers, so it can't be tied to a workflow run; give the verdict the JSON report the run wrote with --report", runID, attempt)
+	}
 	ident := obj(obj(doc, "trust"), "workflow_identity")
 	if ident == nil {
 		v.fail("the report has no verified workflow identity (trust.workflow_identity), so the job's OIDC token didn't vouch for it; give the run's job permissions: id-token: write (MODE-03)")
@@ -461,7 +510,7 @@ func acceptedLine(o verdictOptions, doc map[string]any) string {
 	prov := obj(doc, "provenance")
 	version, _ := str(prov, "proctor_version")
 	scenarios, _ := doc["scenarios"].([]any)
-	line := fmt.Sprintf("ACCEPTED: a passing %s report, %s, Proctor %s", o.mode, countOf(len(scenarios), "scenario"), version)
+	line := fmt.Sprintf("ACCEPTED: a passing %s report, %s, Proctor %s", o.mode, countOf(distinctScenarios(scenarios), "scenario"), version)
 	if o.mode == authoritativeMode {
 		tested, _ := str(prov, "tested_commit")
 		base, _ := str(prov, "base")
@@ -485,6 +534,8 @@ func jsonKind(v any) string {
 		return "null"
 	case []any:
 		return "an array"
+	case map[string]any:
+		return "an object"
 	case string:
 		return "a string"
 	case float64:
