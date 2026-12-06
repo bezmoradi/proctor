@@ -11,7 +11,9 @@ Proctor runs YAML specifications of what an application must do against the runn
 
 Proctor's `docs/` folder is the source of truth; this skill only points into it. Read the page a step names before writing anything it covers, and look up each rule ID, such as EXE-07, in [Rules](../../../docs/reference/rules.md).
 
-Every link to `docs/` here is relative to Proctor's repository, so it opens in a checkout of Proctor. An installed plugin is a copy of the `claude-plugin/` folder alone, where these links don't resolve: read the docs of the `proctor` you run instead, at its release tag, `https://github.com/bezmoradi/proctor/blob/v<version>/docs/<path>`, with the `<version>` that `proctor version` prints and the link's path from `docs/` on. The marketplace's clone, `~/.claude/plugins/marketplaces/proctor/docs/`, holds the docs of the plugin's commit, which can be newer than the installed `proctor`.
+Every link to `docs/` here is relative to Proctor's repository, so it opens in a checkout of Proctor. An installed plugin is a copy of the `claude-plugin/` folder alone, where these links don't resolve: read the docs of the `proctor` you run instead, at its release tag, `https://github.com/bezmoradi/proctor/blob/v<version>/docs/<path>`, with the `<version>` that `proctor version` prints and the link's path from `docs/` on. The marketplace's clone, `~/.claude/plugins/marketplaces/proctor/docs/`, holds the docs of the plugin's commit.
+
+This skill, too, is the text of the plugin's commit of Proctor's `main`, which can be newer or older than the installed `proctor`. Where this skill and the docs at the tag of the release `proctor version` prints disagree, or a key, flag or command this skill names is refused, the docs and that `proctor` win. Tell the user, who can update the plugin with `claude plugin marketplace update proctor` and `claude plugin update proctor@proctor`, then restart Claude Code ([The Claude Code plugin](../../../docs/guides/agents.md#the-claude-code-plugin)).
 
 Check what the installed build supports with `proctor version --features` before you rely on a feature the docs name.
 

@@ -55,7 +55,10 @@ type Result struct {
 	DurationMS  int64           `json:"duration_ms"`
 
 	infraStop string
+	hide      []string
 }
+
+func (r Result) Hidden() []string { return r.hide }
 
 type Failure struct {
 	Scenario  string           `json:"scenario"`
@@ -174,11 +177,11 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 		out.Counts[r.Verdict]++
 	}
 	switch {
-	case out.Baseline.Verdict != Passed, out.Stopped != "":
+	case out.Baseline.Verdict != Passed:
 		out.ExitCode = 2
 	case out.Counts[Survived]+out.Counts[KilledElsewhere] > 0:
 		out.ExitCode = 1
-	case out.Counts[Errored]+out.Counts[NotRun] > 0:
+	case out.Stopped != "", out.Counts[Errored]+out.Counts[NotRun] > 0:
 		out.ExitCode = 2
 	default:
 		out.ExitCode = 0
@@ -306,9 +309,7 @@ func (p Plan) one(ctx context.Context, src string, m *model.Mutant, out *Outcome
 		}
 	} else {
 		res.Verdict, res.Message = Errored, "the up script "+res.Up.Problem()
-		if m == nil || !p.KeepGoing || res.Up.TimedOut || ctx.Err() != nil {
-			res.infraStop = "the up script " + res.Up.Problem() + " for " + label
-		}
+		res.infraStop = upStop(res.Up, label, m != nil, p.KeepGoing, ctx.Err() != nil)
 	}
 	res.Down = ptr(p.script(context.WithoutCancel(ctx), group, down, workDir, nil, env, p.DownTimeout, filepath.Join(p.LogDir, label+".down.log")))
 	left, gerr := group.Stop()
@@ -330,7 +331,29 @@ func (p Plan) one(ctx context.Context, src string, m *model.Mutant, out *Outcome
 	} else if p.Marker != "" {
 		_ = os.Remove(p.Marker)
 	}
+	if !res.Up.OK() || !res.Down.OK() {
+		if vars, err := lifecycle.ReadEnvFile(envFile); err == nil {
+			for _, v := range vars {
+				res.hide = append(res.hide, v)
+			}
+		}
+	}
 	return res
+}
+
+func upStop(up *Script, label string, mutant, keepGoing, interrupted bool) string {
+	stop := "the up script " + up.Problem() + " for " + label
+	switch {
+	case !mutant || interrupted:
+		return stop
+	case up.TimedOut && keepGoing:
+		return stop + "; --keep-going goes on only after an up that exits non-zero, never after one that times out"
+	case up.TimedOut:
+		return stop
+	case keepGoing:
+		return ""
+	}
+	return stop + "; the mutants after it didn't run: make the mutant build and start, or run again with --keep-going to go on after an up that fails"
 }
 
 func judge(res *Result, run *runner.Outcome, err error, mutant bool, describe func(runner.Assertion) string) {
