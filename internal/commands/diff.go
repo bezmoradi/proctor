@@ -2,6 +2,7 @@ package commands
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -105,7 +106,11 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 		}
 	}
 	res, err := protdiff.Compute(src, base, head, c.config)
-	if err != nil {
+	var refused *protdiff.RequiresError
+	switch {
+	case errors.As(err, &refused):
+		return diffRequires(stdout, stderr, c.json, refused)
+	case err != nil:
 		return diffError(stdout, stderr, c.json, err)
 	}
 	if c.json {
@@ -269,6 +274,19 @@ func diffError(stdout, stderr io.Writer, asJSON bool, err error) int {
 		fmt.Fprintf(stderr, "proctor diff: integrity violation (INT-08): %s%s\n", safe(err.Error()), int08Fix)
 	}
 	return exitIntegrity
+}
+
+func diffRequires(stdout, stderr io.Writer, asJSON bool, e *protdiff.RequiresError) int {
+	if asJSON {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(map[string]any{"result": resultName(exitInvalid), "exit_code": exitInvalid, "error": e.Error()})
+		return exitInvalid
+	}
+	for _, f := range e.Findings {
+		fmt.Fprintf(stderr, "proctor diff: invalid (%s): %s\n", f.Rule, safe(f.Message))
+	}
+	return exitInvalid
 }
 
 func diffBaseError(stdout, stderr io.Writer, asJSON bool, err error) int {

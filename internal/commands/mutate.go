@@ -309,7 +309,8 @@ func writeMutate(w io.Writer, asJSON bool, doc mutateDoc) int {
 	if doc.Logs != "" {
 		fmt.Fprintf(w, "Logs:            %s\n", safe(doc.Logs))
 	}
-	fmt.Fprintf(w, "Baseline:        %s\n", safe(resultLine(doc.Baseline)+baselineScope(doc.Selected)))
+	fmt.Fprintf(w, "Baseline:        %s\n", safe(resultLine(doc.Baseline)+baselineScope(doc.Selected)+scriptLogs(doc.Baseline)))
+	writeMutateTails(w, doc.Baseline, "                 ")
 	for _, f := range doc.Baseline.Failures {
 		fmt.Fprintf(w, "                 %s\n", safe(failureLine(f)))
 	}
@@ -324,6 +325,9 @@ func writeMutate(w io.Writer, asJSON bool, doc mutateDoc) int {
 		}
 		if r.FirstError != nil && r.Verdict == mutate.Errored {
 			fmt.Fprintf(w, "  %-12s %-16s %s\n", "", "", safe("first error: "+errorLine(*r.FirstError)))
+		}
+		if r.Verdict != mutate.NotRun {
+			writeMutateTails(w, r, strings.Repeat(" ", 32))
 		}
 	}
 	if doc.Stopped != "" {
@@ -363,6 +367,21 @@ func mutantLine(r mutate.Result) string {
 		s += "  " + r.Message + scriptLogs(r)
 	}
 	return s
+}
+
+func writeMutateTails(w io.Writer, r mutate.Result, indent string) {
+	hide := append(sensitiveEnv(), r.Hidden()...)
+	scrub := runner.NewSharedScrub()
+	for _, sc := range []*lifecycle.Script{r.Up, r.Down} {
+		if sc == nil || sc.OK() || sc.Log == "" {
+			continue
+		}
+		lines := logTail(sc.Log)
+		for i, line := range lines {
+			lines[i] = cutLine(scrub.CleanAlso(line, hide))
+		}
+		writeTail(w, indent, sc.Log, lines)
+	}
 }
 
 func scriptLogs(r mutate.Result) string {

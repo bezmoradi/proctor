@@ -1,0 +1,3 @@
+requires:
+  proctor: "0.1"
+project: diffmut-requires

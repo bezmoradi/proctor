@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -117,6 +118,10 @@ func ciApproval(ctx context.Context, o approvalOptions, stdout, stderr io.Writer
 		return fail(eventExit(err), "%s", err.Error())
 	}
 	ch, err := protdiff.Compute(repo, base, head, o.config)
+	var refused *protdiff.RequiresError
+	if errors.As(err, &refused) {
+		return fail(exitInvalid, "%s", refused.Error())
+	}
 	if err != nil {
 		return fail(exitIntegrity, "INT-08: %v; check that this clone has both commits, and fetch them if not", err)
 	}

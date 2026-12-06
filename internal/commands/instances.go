@@ -891,16 +891,22 @@ func writeInstanceLines(w io.Writer, doc *instancesDoc) {
 }
 
 func writeLogTail(w io.Writer, s *scriptRun) {
-	if s == nil || s.LogTail == nil {
+	if s != nil {
+		writeTail(w, "                 ", s.Log, s.LogTail)
+	}
+}
+
+func writeTail(w io.Writer, indent, log string, lines []string) {
+	switch {
+	case lines == nil:
+		return
+	case len(lines) == 0:
+		fmt.Fprintf(w, "%s%s is empty\n", indent, safe(filepath.Base(log)))
 		return
 	}
-	if len(s.LogTail) == 0 {
-		fmt.Fprintf(w, "                 %s is empty\n", safe(filepath.Base(s.Log)))
-		return
-	}
-	fmt.Fprintf(w, "                 the last %d line(s) of %s:\n", len(s.LogTail), safe(filepath.Base(s.Log)))
-	for _, line := range s.LogTail {
-		fmt.Fprintf(w, "                   %s\n", safe(line))
+	fmt.Fprintf(w, "%sthe last %d line(s) of %s:\n", indent, len(lines), safe(filepath.Base(log)))
+	for _, line := range lines {
+		fmt.Fprintf(w, "%s  %s\n", indent, safe(line))
 	}
 }
 

@@ -172,6 +172,18 @@ func MergeBase(repo *gitrepo.Repo, base, head string) (string, error) {
 	return bases[0], nil
 }
 
+type RequiresError struct {
+	Findings []integrity.Finding
+}
+
+func (e *RequiresError) Error() string {
+	msgs := make([]string, len(e.Findings))
+	for i, f := range e.Findings {
+		msgs[i] = f.Rule + ": " + f.Message
+	}
+	return strings.Join(msgs, "; ")
+}
+
 func Compute(repo Source, base, head, configPath string) (*Result, error) {
 	b, err := repo.ResolveCommit(base)
 	if err != nil {
@@ -192,6 +204,16 @@ func Compute(repo Source, base, head, configPath string) (*Result, error) {
 	root := path.Dir(configPath)
 	if root == "." || root == "" {
 		return nil, fmt.Errorf("configuration %q must sit inside a protected root directory", configPath)
+	}
+
+	if e, ok := ht[configPath]; ok && e.Regular() {
+		data, err := repo.Blob(e.OID)
+		if err != nil {
+			return nil, err
+		}
+		if fs := integrity.RequiresFindings(configPath, data); len(fs) > 0 {
+			return nil, &RequiresError{Findings: fs}
+		}
 	}
 
 	extra := append(protectedPaths(repo, bt, configPath), protectedPaths(repo, ht, configPath)...)

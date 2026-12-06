@@ -129,14 +129,21 @@ func agentsGuide() string {
 	if UpdateRepo == "" {
 		return "docs/guides/agents.md in Proctor's repository"
 	}
-	return "https://github.com/" + UpdateRepo + "/blob/main/docs/guides/agents.md#instructions-for-agentsmd-and-claudemd"
+	return "https://github.com/" + UpdateRepo + "/blob/" + docsRef() + "/docs/guides/agents.md#instructions-for-agentsmd-and-claudemd"
 }
 
 func ciGuide() string {
 	if UpdateRepo == "" {
 		return "examples/github/README.md in Proctor's repository"
 	}
-	return "https://github.com/" + UpdateRepo + "/blob/main/examples/github/README.md"
+	return "https://github.com/" + UpdateRepo + "/blob/" + docsRef() + "/examples/github/README.md"
+}
+
+func docsRef() string {
+	if b := integrity.RunningSeries(); b.Known && !b.Development {
+		return "v" + Version
+	}
+	return "main"
 }
 
 func checkInitBaseURL(s string) error {
