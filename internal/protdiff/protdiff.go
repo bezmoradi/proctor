@@ -185,6 +185,14 @@ func (e *RequiresError) Error() string {
 }
 
 func Compute(repo Source, base, head, configPath string) (*Result, error) {
+	return compute(repo, base, head, configPath, true)
+}
+
+func ComputeCheckedHead(repo Source, base, head, configPath string) (*Result, error) {
+	return compute(repo, base, head, configPath, false)
+}
+
+func compute(repo Source, base, head, configPath string, checkRequires bool) (*Result, error) {
 	b, err := repo.ResolveCommit(base)
 	if err != nil {
 		return nil, err
@@ -206,12 +214,12 @@ func Compute(repo Source, base, head, configPath string) (*Result, error) {
 		return nil, fmt.Errorf("configuration %q must sit inside a protected root directory", configPath)
 	}
 
-	if e, ok := ht[configPath]; ok && e.Regular() {
+	if e, ok := ht[configPath]; ok && e.Regular() && checkRequires {
 		data, err := repo.Blob(e.OID)
 		if err != nil {
 			return nil, err
 		}
-		if fs := integrity.RequiresFindings(configPath, data); len(fs) > 0 {
+		if fs := headRequires(configPath, data); len(fs) > 0 {
 			return nil, &RequiresError{Findings: fs}
 		}
 	}
@@ -265,13 +273,22 @@ func Compute(repo Source, base, head, configPath string) (*Result, error) {
 	sort.Slice(res.Files, func(i, j int) bool { return res.Files[i].Path < res.Files[j].Path })
 
 	res.Weakenings, res.Expectations, res.Moves, res.Drivers = []Weakening{}, []ExpectationChange{}, []AssertionMove{}, []DriverChange{}
-	bc, bFound, err := readConfig(repo, bt, configPath)
+	bc, bFound, bLoose, err := readConfig(repo, bt, configPath)
 	if err != nil {
 		return nil, err
 	}
-	hc, hFound, err := readConfig(repo, ht, configPath)
+	hc, hFound, hLoose, err := readConfig(repo, ht, configPath)
 	if err != nil {
 		return nil, err
+	}
+	for _, side := range []struct {
+		name  string
+		loose bool
+	}{{"base's", bLoose}, {"head's", hLoose}} {
+		if side.loose {
+			res.Weakenings = append(res.Weakenings, Weakening{Kind: "not_analysed",
+				Detail: "the " + side.name + " " + configPath + " doesn't decode with this build, as one of another release series or with a mistyped key doesn't, so it was compared without the keys this build doesn't know; read the file diff for those"})
+		}
 	}
 	switch {
 	case bc != nil && hc != nil:
@@ -321,7 +338,7 @@ func Compute(repo Source, base, head, configPath string) (*Result, error) {
 		res.Drivers = append(res.Drivers, ic...)
 	case bFound && hFound && (bt[configPath].OID != ht[configPath].OID || bt[configPath].Mode != ht[configPath].Mode):
 		res.Weakenings = append(res.Weakenings, Weakening{Kind: "not_analysed",
-			Detail: configPath + " changed but one side doesn't decode as a configuration, so its drivers weren't compared; read the file diff"})
+			Detail: configPath + " changed but one side doesn't decode as a configuration, so its drivers, mutants, coverage, scrub rules, approved logs, invariants, fixtures, conditions and specification placement weren't compared; read the file diff"})
 	}
 
 	bs, bOrder, bUnparsed, err := scenarios(repo, bt, root, configPath, mutantsPath(bc, configPath))
@@ -577,23 +594,27 @@ func protectedPaths(repo Source, tree map[string]gitrepo.Entry, configPath strin
 	return paths
 }
 
-func readConfig(repo Source, tree map[string]gitrepo.Entry, configPath string) (*model.Config, bool, error) {
+func readConfig(repo Source, tree map[string]gitrepo.Entry, configPath string) (cfg *model.Config, found, loose bool, err error) {
 	e, ok := tree[configPath]
 	if !ok {
-		return nil, false, nil
+		return nil, false, false, nil
 	}
 	if !e.Regular() {
-		return nil, true, nil
+		return nil, true, false, nil
 	}
 	data, err := repo.Blob(e.OID)
 	if err != nil {
-		return nil, true, err
+		return nil, true, false, err
 	}
-	var cfg model.Config
-	if strictyaml.Decode(data, &cfg) != nil {
-		return nil, true, nil
+	var strict model.Config
+	if strictyaml.Decode(data, &strict) == nil {
+		return &strict, true, false, nil
 	}
-	return &cfg, true, nil
+	var lenient model.Config
+	if yaml.Unmarshal(data, &lenient) != nil {
+		return nil, true, false, nil
+	}
+	return &lenient, true, true, nil
 }
 
 func compareDrivers(b, h *model.Config, bt, ht map[string]gitrepo.Entry, root string) ([]Weakening, []DriverChange) {
@@ -1364,6 +1385,24 @@ func containsString(list []string, s string) bool {
 		}
 	}
 	return false
+}
+
+func headRequires(configPath string, data []byte) []integrity.Finding {
+	doc, err := strictyaml.Parse(data)
+	if err != nil {
+		return []integrity.Finding{integrity.RequiresUnreadable(configPath, "it doesn't parse: "+err.Error())}
+	}
+	if req := mappingValue(doc, "requires"); req != nil && req.Tag != "!!null" {
+		if req.Kind != yaml.MappingNode {
+			return []integrity.Finding{integrity.RequiresUnreadable(configPath, "requires must be a mapping that holds proctor")}
+		}
+		for i := 0; i+1 < len(req.Content); i += 2 {
+			if req.Content[i].Value == "proctor" && req.Content[i+1].Kind != yaml.ScalarNode {
+				return []integrity.Finding{integrity.RequiresUnreadable(configPath, "requires.proctor must be text, a release series or version in quotes")}
+			}
+		}
+	}
+	return integrity.RequiresFindings(configPath, data)
 }
 
 func mappingValue(doc *yaml.Node, key string) *yaml.Node {

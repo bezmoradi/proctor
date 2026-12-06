@@ -145,18 +145,6 @@ func sensitiveEnv() []string {
 	return out
 }
 
-func envFileValues(path string) []string {
-	vars, err := lifecycle.ReadEnvFile(path)
-	if err != nil {
-		return nil
-	}
-	out := make([]string, 0, len(vars))
-	for _, v := range vars {
-		out = append(out, v)
-	}
-	return out
-}
-
 func instancesRefusal(rep *integrity.Report, o runOptions) string {
 	env := rep.Config.Environment
 	n := o.instances

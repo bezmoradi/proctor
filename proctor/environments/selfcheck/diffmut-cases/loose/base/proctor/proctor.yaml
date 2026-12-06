@@ -1,0 +1,6 @@
+project: diffmut-loose
+requires:
+  proctor: "0.1"
+  features: [mutate.environment]
+mutation:
+  mutants: mutants.yaml

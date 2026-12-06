@@ -312,6 +312,7 @@ var features = []feature{
 	{"mutate.instance_slot", "0.7.0"},
 	{"mutate.killed_by_only", "0.8.0"},
 	{"mutate.killed_by_only_baseline", "0.8.0"},
+	{"mutate.log_tail", "0.12.1"},
 	{"mutate.logs", "0.8.0"},
 	{"mutate.selection", "0.8.0"},
 	{"mysql", "0.8.0"},

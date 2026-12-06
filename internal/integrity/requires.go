@@ -188,6 +188,10 @@ func RequiresFindings(configPath string, data []byte) []Finding {
 	return r.Findings
 }
 
+func RequiresUnreadable(configPath, why string) Finding {
+	return Finding{Kind: Invalid, Rule: requiresRule, Path: configPath, Message: fmt.Sprintf("%s can't be checked for the Proctor release it is written for: %s; correct it, then run proctor validate", configPath, why)}
+}
+
 func (r *Report) checkRunningBuild(configPath string, data []byte) bool {
 	var head struct {
 		Requires *model.Requirements `yaml:"requires"`
