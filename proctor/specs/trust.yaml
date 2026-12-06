@@ -1,5 +1,5 @@
 scenarios:
-  - id: TRU-001
+  - id: TRP-001
     name: proctor report verdict accepts a placed file run on two instances, counted once, and a complete authoritative report, and rejects a report with no summary, a scenarios count that is missing, text or not the number of different scenarios, integrity_violations missing or not a list, drivers or proofs that aren't lists, a proof that isn't an object, a scenario entry without an id, repeated for the same instance, naming an instance the report doesn't list or naming one where the others don't, and an authoritative report without drivers, with a run ID that isn't text or a base that isn't a full commit ID, naming each
     steps:
       - id: placed
@@ -111,7 +111,7 @@ scenarios:
           equal: { $.exit_code: 1 }
           contains: { $.stdout_text: "the report's base (provenance.base) is \"89abcde\", not a full commit ID" }
 
-  - id: TRU-002
+  - id: TRP-002
     name: validate refuses a protected_paths entry without a trailing / that names a folder, which would protect nothing in it (INT-13)
     steps:
       - id: folder
@@ -121,7 +121,7 @@ scenarios:
           equal: { $.exit_code: 4 }
           contains: { $.stdout_text: "INVALID   INT-13  proctor/environments/selfcheck/trust-int13/data: protected_paths: proctor/environments/selfcheck/trust-int13/data is a folder, but an entry without a trailing / protects only a file of that name, so nothing in it is protected; write it as proctor/environments/selfcheck/trust-int13/data/\n" }
 
-  - id: TRU-003
+  - id: TRP-003
     name: an authoritative rehearsal refuses a cli wrapper that mounts a folder holding Proctor's TMPDIR, --report, --received, cache folder, HOME, or with --rw a folder on PATH (MODE-06), and runs nothing
     steps:
       - id: root-mount
@@ -140,7 +140,7 @@ scenarios:
               - "INVALID   MODE-06: the binding's drivers.cli.wrapper --rw / holds "
               - "No scenario was run."
 
-  - id: TRU-004
+  - id: TRP-004
     name: INT-25 reads a CODEOWNERS rule /proctor/* as owning only the files directly in proctor/, /* as owning only those at the root, and a rule whose owners are a comment as owning nothing
     steps:
       - id: codeowners
@@ -150,7 +150,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 0, $.stdout_json.result: passed, $.stdout_json.summary.passed: 1 }
 
-  - id: TRU-005
+  - id: TRP-005
     name: ci approval counts a label added after the head's first run since the pull request opened or was last force-pushed, and a team's review decision only under branch rules that make it a code owner's approval
     steps:
       - id: approval
