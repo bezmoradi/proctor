@@ -191,10 +191,8 @@ jobs:
           temp=$(cd "$RUNNER_TEMP" && pwd -P)
           subject="$temp/subject"
           work="$temp/work"
-          private="$temp/proctor-tmp"
-          rm -rf "$subject" "$work" "$private"
+          rm -rf "$subject" "$work"
           mkdir -p "$subject" "$work"
-          mkdir -m 0700 "$private"
           cid=$(docker create --platform linux/amd64 --network none "$BUILT")
           docker cp "$cid:/opt/proctor/." "$subject/bin"
           running=$(docker inspect --format '{{.Image}}' "$cid")
@@ -216,7 +214,6 @@ jobs:
             echo "RUNNING=$running"
             echo "SUBJECT_BIN=$subject/bin"
             echo "WORK=$work"
-            echo "PRIVATE_TMP=$private"
             echo "CHECKOUT=$ws"
           } >> "$GITHUB_ENV"
       - name: Run Proctor
@@ -249,7 +246,7 @@ jobs:
           if [ -n "$APPROVED" ]; then
             set -- "$@" --approved-head "$APPROVED"
           fi
-          PATH="$PATH:$SUBJECT_BIN" TMPDIR="$PRIVATE_TMP" PROCTOR_NO_UPDATE_CHECK=1 "$verifier" run --authoritative --config proctor/proctor.yaml \
+          PATH="$PATH:$SUBJECT_BIN" TMPDIR="$WORK" PROCTOR_NO_UPDATE_CHECK=1 "$verifier" run --authoritative --config proctor/proctor.yaml \
             --binding "$binding" \
             --report "$RUNNER_TEMP/report-$GITHUB_RUN_ATTEMPT.json" "$@"
       - name: Upload the report

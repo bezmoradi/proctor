@@ -1,0 +1,28 @@
+scenarios:
+  - id: OWN-001
+    name: a CODEOWNERS rule /proctor/* owns only the files directly in proctor/, /* only those at the root, and a rule whose owners are a comment owns nothing, so INT-25 lists the protected files they leave without an owner
+    steps:
+      - id: dir
+        do: cli.run
+        with: { command: rehearse-dir }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 4
+            $.stdout_json.trust.unowned_protected_changes: [proctor/specs/a.yaml]
+      - id: root
+        do: cli.run
+        with: { command: rehearse-root }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 4
+            $.stdout_json.trust.unowned_protected_changes: [proctor/proctor.yaml, proctor/specs/a.yaml]
+      - id: comment
+        do: cli.run
+        with: { command: rehearse-comment }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 4
+            $.stdout_json.trust.unowned_protected_changes: [proctor/proctor.yaml, proctor/specs/a.yaml]

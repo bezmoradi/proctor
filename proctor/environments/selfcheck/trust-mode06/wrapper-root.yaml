@@ -1,0 +1,4 @@
+environment: trust-mode06
+drivers:
+  cli:
+    wrapper: [/bin/sh, --rw, /, --]

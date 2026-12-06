@@ -357,10 +357,10 @@ func patternRegexp(p string) *regexp.Regexp {
 	switch {
 	case dirOnly:
 		suffix = "/.*$"
-	case strings.HasSuffix(p, "/*"):
+	case p == "*" || strings.HasSuffix(p, "/*"):
 		suffix = "$"
 	}
-	if p == "*" || p == "" {
+	if (p == "*" && !anchored) || p == "" {
 		return regexp.MustCompile("^.*$")
 	}
 	return regexp.MustCompile(prefix + b.String() + suffix)

@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"proctor/internal/gitrepo"
@@ -265,15 +266,40 @@ const cliFileNote = "a cli command names it, and the tested commit changes it"
 type privatePlace struct {
 	what, path string
 	folder     bool
+	rwOnly     bool
+	risk, fix  string
 }
 
+const (
+	keptRisk = "read or change what Proctor keeps there, such as the environment's down script it runs on the job's host, the drivers' copies or the report"
+	keptFix  = "in authoritative mode give Proctor a TMPDIR, --report and --received outside every folder the wrapper mounts"
+)
+
 func privatePlaces(o authOptions) []privatePlace {
-	out := []privatePlace{{"Proctor's temporary folder, TMPDIR,", os.TempDir(), true}, {"--report", o.report, false}}
+	out := []privatePlace{
+		{"Proctor's temporary folder, TMPDIR,", os.TempDir(), true, false, keptRisk, keptFix},
+		{"--report", o.report, false, false, keptRisk, keptFix},
+	}
 	if o.received != "" {
-		out = append(out, privatePlace{"--received", o.received, true})
+		out = append(out, privatePlace{"--received", o.received, true, false, keptRisk, keptFix})
+	}
+	if base, err := os.UserCacheDir(); err == nil && filepath.IsAbs(base) {
+		out = append(out, privatePlace{"Proctor's cache folder", filepath.Join(base, "proctor"), true, false,
+			"change the drivers' kept homes and the simulators Proctor keeps there", "mount no folder that holds Proctor's cache folder or is inside it"})
+	}
+	if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(home) {
+		out = append(out, privatePlace{"HOME", home, false, false,
+			"read or change the job's own settings and credentials, such as its Git and Docker configuration", "mount folders inside HOME, never HOME or a folder that holds it"})
+	}
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if filepath.IsAbs(dir) && !slices.ContainsFunc(out, func(p privatePlace) bool { return p.what == pathPlace && p.path == dir }) {
+			out = append(out, privatePlace{pathPlace, dir, false, true, "", ""})
+		}
 	}
 	return out
 }
+
+const pathPlace = "PATH"
 
 func resolvedPath(p string) string {
 	abs, err := filepath.Abs(p)
@@ -290,7 +316,21 @@ func resolvedPath(p string) string {
 }
 
 func pathWithin(p, dir string) bool {
-	return p == dir || strings.HasPrefix(p, strings.TrimSuffix(dir, string(filepath.Separator))+string(filepath.Separator))
+	if p == dir || strings.HasPrefix(p, strings.TrimSuffix(dir, string(filepath.Separator))+string(filepath.Separator)) {
+		return true
+	}
+	d, err := os.Stat(dir)
+	if err != nil {
+		return false
+	}
+	for a := p; ; a = filepath.Dir(a) {
+		if fi, err := os.Stat(a); err == nil && os.SameFile(fi, d) {
+			return true
+		}
+		if filepath.Dir(a) == a {
+			return false
+		}
+	}
 }
 
 func checkWrapperMounts(cfg *model.Config, b *model.Binding, private []privatePlace, invalid func(format string, args ...any)) {
@@ -313,14 +353,22 @@ func checkWrapperMounts(cfg *model.Config, b *model.Binding, private []privatePl
 				continue
 			}
 			m := resolvedPath(mount)
+			var onPath []string
 			for _, p := range private {
-				if p.path == "" {
+				if p.path == "" || (p.rwOnly && flag != "--rw") {
 					continue
 				}
 				r := resolvedPath(p.path)
-				if pathWithin(r, m) || (p.folder && pathWithin(m, r)) {
-					invalid("MODE-06: %s %s and the binding's drivers.%s.wrapper %s %s overlap, so a command in the wrapper could read or change what Proctor keeps there, such as the environment's down script it runs on the job's host, the drivers' copies or the report; in authoritative mode give Proctor a TMPDIR, --report and --received outside every folder the wrapper mounts", p.what, p.path, name, flag, mount)
+				switch {
+				case !pathWithin(r, m) && !(p.folder && pathWithin(m, r)):
+				case p.what == pathPlace:
+					onPath = append(onPath, p.path)
+				default:
+					invalid("MODE-06: %s %s and the binding's drivers.%s.wrapper %s %s overlap, so a command in the wrapper could %s; %s", p.what, p.path, name, flag, mount, p.risk, p.fix)
 				}
+			}
+			if len(onPath) > 0 {
+				invalid("MODE-06: the binding's drivers.%s.wrapper %s %s holds %s on PATH (%s), so a command in the wrapper could put a program there that the job's host then runs; mount no folder on PATH, or one that holds it, with --rw", name, flag, mount, countOf(len(onPath), "folder"), strings.Join(firstN(onPath, 5), ", "))
 			}
 		}
 	}

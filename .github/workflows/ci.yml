@@ -301,6 +301,23 @@ jobs:
           test "$(docker image inspect --format '{{.Id}}' app:tested)" = "$BUILT"
           docker tag "$BUILT" proctor-verify-app:tested
           test "$(docker image inspect --format '{{.Id}}' proctor-verify-app:tested)" = "$BUILT"
+      - name: proctor-sandbox gives the program the first --rw folder as TMPDIR, whatever the caller's, so one run's commands share it
+        env:
+          BUILT: ${{ needs.reference-build.outputs.digest }}
+        run: |
+          temp=$(cd "$RUNNER_TEMP" && pwd -P)
+          first="$temp/sandbox-first"
+          second="$temp/sandbox-second"
+          rm -rf "$first" "$second"
+          mkdir -p "$first" "$second"
+          cd "$first"
+          got=$(TMPDIR="$second" "$RUNNER_TEMP/proctor/proctor-sandbox" --image "$BUILT" --rw "$first" --rw "$second" -- printenv TMPDIR)
+          if [ "$got" != "$first" ]; then
+            echo "::error::proctor-sandbox gave the program TMPDIR $got, not the first --rw folder $first"
+            exit 1
+          fi
+          TMPDIR="$second" "$RUNNER_TEMP/proctor/proctor-sandbox" --image "$BUILT" --rw "$first" --rw "$second" -- sh -c "echo kept >\"\$TMPDIR/marker\""
+          test "$(cat "$first/marker")" = kept
       - name: proctor validate and run in local mode, with the image the build job built
         env:
           BUILT: ${{ needs.reference-build.outputs.digest }}

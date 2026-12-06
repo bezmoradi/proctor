@@ -101,7 +101,8 @@ jobs:
           chmod 0555 "$subject"
           docker pull --quiet "$TOOL_IMAGE"
           rm -rf "$RUNNER_TEMP/work" "$RUNNER_TEMP/proctor-tmp"
-          mkdir -p "$RUNNER_TEMP/work" "$RUNNER_TEMP/proctor-tmp"
+          mkdir -p "$RUNNER_TEMP/work"
+          mkdir -m 0700 "$RUNNER_TEMP/proctor-tmp"
       - name: Set up Proctor
         id: proctor
         uses: bezmoradi/proctor/actions/setup-proctor@<commit>

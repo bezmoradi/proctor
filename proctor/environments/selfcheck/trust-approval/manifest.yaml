@@ -1,0 +1,3 @@
+specifications:
+  - id: approval
+    path: specs/approval.yaml

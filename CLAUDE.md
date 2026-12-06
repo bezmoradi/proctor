@@ -26,7 +26,7 @@ Proctor exists to catch what coding agents get wrong, so it must meet a higher s
 
 When renaming, removing or reshaping a command, flag, configuration key, specification field, rule ID, result reason, report field, exit code or driver protocol message makes Proctor better, change it outright: no aliases, deprecation warnings, fallbacks that still accept the old form, or migration code, and `docs/` describes only the new behavior. Move everything in this repository that uses the old form, such as `proctor/`, `examples/`, the drivers and the simulators, in the same change.
 
-One exception: on a pull request, the verifier built from the base commit reads the root `proctor/` folder (see [Self-check](docs/development.md#self-check)), so a change to what that folder may contain fails `verdict` if `proctor/` uses the new form in the same pull request. Keep `proctor/` in the form the base commit reads, and move it in a follow-up pull request.
+One exception: on a pull request, the verifier built from the base commit reads the root `proctor/` folder (see [Self-check](docs/development.md#self-check)), so a change to what that folder may contain fails `verdict` if `proctor/` uses the new form in the same pull request. Keep `proctor/` in the form the base commit reads, and move it in a follow-up pull request. The same holds for `.github/workflows/proctor.yml`: its verify job runs the base commit's `proctor` and `proctor-sandbox`, so a change to how it calls them (a flag, a variable such as `TMPDIR`, the binding) must work with the base's programs; make it in a follow-up pull request once they are on `main`.
 
 A change to a protocol message in `protocol/` (a field or method added, removed or renamed, or a value read differently) bumps `protocol.Version` in the same change, so a driver built on another module is refused when it starts (INT-24) instead of failing its calls, and updates [Driver protocol](docs/reference/driver-protocol.md) and the Python example driver in `examples/driver-python/`, which the sample job runs; `hello`'s `protocol` field and the refusal message `versionRefusal` in `protocol/protocol.go` never change ([Versions](docs/reference/driver-protocol.md#versions)).
 
@@ -64,6 +64,7 @@ A built `proctor` asks `api.github.com` for the latest published release on `val
 ## Safety
 
 - Commit only when the owner asks. A coding agent may push and publish a release.
+- Never add or remove the `review-override` label, approve a pull request or merge one: those are the owner's decisions, and a coding agent acts through the owner's GitHub account, so GitHub can't tell the two apart.
 - Never print tokens, passwords or connection strings.
 - Never touch real AWS. The dynamodb, sqs and ses drivers run against local emulators.
 - The redis driver runs only against a local `redis-server` or Sentinel you started, never a shared Redis.

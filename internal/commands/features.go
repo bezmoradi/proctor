@@ -293,6 +293,7 @@ var features = []feature{
 	{"mcp05.full_path", "0.8.0"},
 	{"mode03.identity_required", "0.5.0"},
 	{"mode06.cli_wrapper_required", "0.8.0"},
+	{"mode06.host_paths", "0.10.0"},
 	{"mode06.private_tmpdir", "0.10.0"},
 	{"mode09.tool_path", "0.8.0"},
 	{"mongodb", "0.8.0"},
