@@ -1,0 +1,35 @@
+scenarios:
+  - id: APR-001
+    name: ci approval --label counts a label only when it was added after the head's first run since the pull request opened or was last force-pushed, so a run of the same head from before it opened, or a run before a force push, doesn't make an earlier label count
+    steps:
+      - id: run-before-opened
+        do: cli.run
+        with: { command: approve-oldrun }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json.approved_head: null }
+          contains: { $.stdout_json.reason: "GitHub lists no run of this workflow for head d47dd35103fb58cfab6afef6eb7ee51cc21d3f45 since 2026-01-03T00:00:00Z" }
+      - id: label-before-force-push
+        do: cli.run
+        with: { command: approve-forced }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json.approved_head: null }
+          contains: { $.stdout_json.reason: "owner added the label review-override at 2026-01-03T00:00:00Z, before head d47dd35103fb58cfab6afef6eb7ee51cc21d3f45 was pushed at 2026-01-05T00:00:00Z" }
+      - id: label-after-push
+        do: cli.run
+        with: { command: approve-fresh }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json.approved_head: d47dd35103fb58cfab6afef6eb7ee51cc21d3f45, $.stdout_json.by: [owner] }
+  - id: APR-002
+    name: ci approval counts GitHub's review decision for a file a team owns only when the base branch's rules require code-owner review, at least one approval and dismissal of stale approvals
+    steps:
+      - id: rules-not-enforced
+        do: cli.run
+        with: { command: approve-teamnone }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json.approved_head: null }
+          contains: { $.stdout_json.reason: "a file a team owns counts only when GitHub's rules for the base branch \"main\" require code-owner review" }
+      - id: rules-enforced
+        do: cli.run
+        with: { command: approve-teamrules }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json.approved_head: f4c9982c801a39262b7a5e577c7cfe914445ac62 }

@@ -51,12 +51,13 @@ GITHUB_TOKEN, whether the pull request head is approved:
 
   - by review: every changed protected file has an approval of the head itself, the reviewer's
     latest review, by a user its rule in the base commit's CODEOWNERS names; a file a team owns
-    counts when GitHub's review decision for the head is APPROVED, since a job's token can't list
-    a team's members;
+    counts when the base branch's rules require code-owner review, at least one approval and
+    dismissal of stale approvals, and GitHub's review decision for the head is APPROVED, since a
+    job's token can't list a team's members;
   - by label, with --label NAME: the label is on the pull request, and the last time it was added
     was by an allowed actor (--owner LOGIN, or else a user CODEOWNERS names for every changed
-    protected file), after the head was pushed: after this workflow's first run for the head and
-    after the last force push.
+    protected file), after the head was pushed: after this workflow's first run for the head
+    since the pull request was opened and since its last force push.
 
 A merge group is approved, since only pull requests that met the branch's rules join one, and a
 tested commit with no protected change needs no approval. It prints one JSON object:
@@ -225,7 +226,7 @@ func decideApproval(ctx context.Context, api *github.API, ev *ghEvent, prHead st
 			approvers[login] = r
 		}
 	}
-	decision := ""
+	decision, teamNote := "", ""
 	var missing []string
 	var by []string
 	var at time.Time
@@ -244,13 +245,26 @@ func decideApproval(ctx context.Context, api *github.API, ev *ghEvent, prHead st
 		}
 		if !ok && teams[p] && len(approvers) > 0 {
 			if decision == "" {
-				d, h, err := api.ReviewDecision(ctx, ev.number)
-				if err != nil {
-					return err
+				enforced := false
+				if ev.baseRef != "" {
+					rules, err := api.BranchRules(ctx, ev.baseRef)
+					if err != nil {
+						return err
+					}
+					enforced = github.CodeOwnerReviewEnforced(rules)
 				}
-				decision = d
-				if h != prHead {
-					decision = "for another head"
+				if !enforced {
+					decision = "not enforced"
+					teamNote = fmt.Sprintf("a file a team owns counts only when GitHub's rules for the base branch %q require code-owner review, at least one approval and dismissal of stale approvals, since only then does GitHub's review decision show that a code owner approved this head, and its rules don't", ev.baseRef)
+				} else {
+					d, h, err := api.ReviewDecision(ctx, ev.number)
+					if err != nil {
+						return err
+					}
+					decision = d
+					if h != prHead {
+						decision = "for another head"
+					}
 				}
 			}
 			ok = decision == "APPROVED"
@@ -275,6 +289,9 @@ func decideApproval(ctx context.Context, api *github.API, ev *ghEvent, prHead st
 		return nil
 	}
 	reason := fmt.Sprintf("no code owner approved head %s for %s", prHead, strings.Join(firstN(missing, 10), ", "))
+	if teamNote != "" {
+		reason += "; " + teamNote
+	}
 	if stale > 0 {
 		reason += fmt.Sprintf("; %s approved an earlier head only, which doesn't count after a push", countOf(stale, "reviewer"))
 	}
@@ -334,11 +351,19 @@ func labelApproval(ctx context.Context, api *github.API, ev *ghEvent, prHead str
 	if err != nil {
 		return "", err
 	}
+	if ev.opened.IsZero() {
+		return "the event file doesn't say when the pull request was opened (pull_request.created_at), so a run of head " + prHead + " from before it can't be told apart; leave GITHUB_EVENT_PATH as GitHub sets it", nil
+	}
+	since := ev.opened
+	if forced.After(since) {
+		since = forced
+	}
 	workflow := os.Getenv("GITHUB_WORKFLOW")
 	var pushed time.Time
 	for _, r := range runs {
 		if r.HeadSHA != prHead || (r.Event != "pull_request" && r.Event != "pull_request_review") || (workflow != "" && r.Name != workflow) ||
-			(ev.headRef != "" && r.HeadBranch != ev.headRef) || (ev.headRepo != "" && !strings.EqualFold(r.HeadRepository.FullName, ev.headRepo)) {
+			(ev.headRef != "" && r.HeadBranch != ev.headRef) || (ev.headRepo != "" && !strings.EqualFold(r.HeadRepository.FullName, ev.headRepo)) ||
+			r.CreatedAt.Before(since) {
 			continue
 		}
 		if pushed.IsZero() || r.CreatedAt.Before(pushed) {
@@ -346,10 +371,7 @@ func labelApproval(ctx context.Context, api *github.API, ev *ghEvent, prHead str
 		}
 	}
 	if pushed.IsZero() {
-		return fmt.Sprintf("GitHub lists no run of this workflow for head %s, so when it was pushed isn't known", prHead), nil
-	}
-	if forced.After(pushed) {
-		pushed = forced
+		return fmt.Sprintf("GitHub lists no run of this workflow for head %s since %s, when the pull request was opened or last force-pushed, so when the head was last pushed isn't known", prHead, since.UTC().Format(time.RFC3339)), nil
 	}
 	if !added.CreatedAt.After(pushed) {
 		return fmt.Sprintf("%s added the label %s at %s, before head %s was pushed at %s; add it again after the latest push", added.Actor.Login, o.label, added.CreatedAt.UTC().Format(time.RFC3339), prHead, pushed.UTC().Format(time.RFC3339)), nil

@@ -9,6 +9,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -33,6 +34,8 @@ type ghEvent struct {
 	number   int
 	headRef  string
 	headRepo string
+	baseRef  string
+	opened   time.Time
 }
 
 type eventError struct {
@@ -121,14 +124,18 @@ func readGitHubEvent() (*ghEvent, error) {
 		Before      *string `json:"before"`
 		After       *string `json:"after"`
 		PullRequest *struct {
-			Number int `json:"number"`
-			Head   *struct {
+			Number    int       `json:"number"`
+			CreatedAt time.Time `json:"created_at"`
+			Head      *struct {
 				SHA  *string `json:"sha"`
 				Ref  string  `json:"ref"`
 				Repo *struct {
 					FullName string `json:"full_name"`
 				} `json:"repo"`
 			} `json:"head"`
+			Base *struct {
+				Ref string `json:"ref"`
+			} `json:"base"`
 		} `json:"pull_request"`
 		MergeGroup *struct {
 			BaseSHA *string `json:"base_sha"`
@@ -155,9 +162,12 @@ func readGitHubEvent() (*ghEvent, error) {
 		if ev.prHead, err = field(doc.PullRequest.Head.SHA, "pull_request.head.sha"); err != nil {
 			return nil, err
 		}
-		ev.number, ev.headRef = doc.PullRequest.Number, doc.PullRequest.Head.Ref
+		ev.number, ev.headRef, ev.opened = doc.PullRequest.Number, doc.PullRequest.Head.Ref, doc.PullRequest.CreatedAt
 		if doc.PullRequest.Head.Repo != nil {
 			ev.headRepo = doc.PullRequest.Head.Repo.FullName
+		}
+		if doc.PullRequest.Base != nil {
+			ev.baseRef = doc.PullRequest.Base.Ref
 		}
 	case ev.isGroup:
 		if doc.MergeGroup == nil {

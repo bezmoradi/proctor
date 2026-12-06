@@ -1,0 +1,3 @@
+project: trust-int13
+manifest: manifest.yaml
+protected_paths: [proctor/environments/selfcheck/trust-int13/data]

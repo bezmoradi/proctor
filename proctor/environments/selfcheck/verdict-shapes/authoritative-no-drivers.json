@@ -1,0 +1,34 @@
+{
+ "mode": "authoritative",
+ "result": "passed",
+ "exit_code": 0,
+ "violations": [],
+ "errors": [],
+ "scenarios": [
+  {
+   "id": "A-001",
+   "name": "A-001",
+   "specification": "proctor/specs/a.yaml",
+   "result": "PASS"
+  }
+ ],
+ "summary": {
+  "scenarios": 1,
+  "integrity_violations": []
+ },
+ "trust": {
+  "workflow_identity": {
+   "sha": "0123456789abcdef0123456789abcdef01234567",
+   "run_id": "42",
+   "run_attempt": "1"
+  },
+  "unowned_protected_changes": []
+ },
+ "provenance": {
+  "proctor_version": "0.10.0",
+  "tested_commit": "0123456789abcdef0123456789abcdef01234567",
+  "base": "89abcdef0123456789abcdef0123456789abcdef",
+  "ci_run_id": "42",
+  "ci_run_attempt": "1"
+ }
+}

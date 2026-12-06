@@ -16,13 +16,17 @@ CI's Markdown and link checks cover every tracked `.md` file, so a moved heading
 
 Every command, flag, configuration key and specification field is something each user must learn and every release must keep. Before adding one, show that no existing one can do the job, and name the user who needs it; without both, don't add it. Prefer removing or merging surface to adding it: two ways to do one thing is one too many.
 
+## Quality bar
+
+Proctor exists to catch what coding agents get wrong, so it must meet a higher standard than the code it checks. Fix every defect you find, whatever its size: a wrong word in a message, a misleading error, a check that accepts a wrong type, a docs line that disagrees with the code, a lint warning, a run that passes only sometimes. Severity decides the order you fix things in, never whether you fix them. Don't wave a problem away as trivial, cosmetic, unlikely, pre-existing or out of scope, and don't leave a TODO or a vague follow-up in its place. If something can't be fixed in the current change, tell the owner plainly what it is, where it is and how you'd fix it, so it gets its own change; never leave it unmentioned. Every check fails closed: a missing field, a wrong type, an empty string or an unexpected value is refused, never read as a pass. Before you call work done, show it with hand runs of the built binary, including the run that failed before the fix.
+
 ## Compatibility
 
 **Proctor is never backward compatible, and that is on purpose; don't add compatibility code, even when it looks kind to users.** A release supports only itself: older releases get no fixes or support. Users aren't stranded, though: every release stays published, a project names the release series it was written for (`requires.proctor`, such as `"0.8"`), and Proctor refuses a project written for another series with a clear message instead of misreading it, so a team keeps running its old release without issues until it chooses to move.
 
 When renaming, removing or reshaping a command, flag, configuration key, specification field, rule ID, result reason, report field, exit code or driver protocol message makes Proctor better, change it outright: no aliases, deprecation warnings, fallbacks that still accept the old form, or migration code, and `docs/` describes only the new behavior. Move everything in this repository that uses the old form, such as `proctor/`, `examples/`, the drivers and the simulators, in the same change.
 
-One exception: on a pull request, the verifier built from the base commit reads the root `proctor/` folder (see [Self-check](docs/development.md#self-check)), so a change to what that folder may contain fails `verdict` if `proctor/` uses the new form in the same pull request. Keep `proctor/` in the form the base commit reads, and move it in a follow-up pull request.
+One exception: on a pull request, the verifier built from the base commit reads the root `proctor/` folder (see [Self-check](docs/development.md#self-check)), so a change to what that folder may contain fails `verdict` if `proctor/` uses the new form in the same pull request. Keep `proctor/` in the form the base commit reads, and move it in a follow-up pull request. The same holds for `.github/workflows/proctor.yml`: its verify job runs the base commit's `proctor` and `proctor-sandbox`, so a change to how it calls them (a flag, a variable such as `TMPDIR`, the binding) must work with the base's programs; make it in a follow-up pull request once they are on `main`.
 
 A change to a protocol message in `protocol/` (a field or method added, removed or renamed, or a value read differently) bumps `protocol.Version` in the same change, so a driver built on another module is refused when it starts (INT-24) instead of failing its calls, and updates [Driver protocol](docs/reference/driver-protocol.md) and the Python example driver in `examples/driver-python/`, which the sample job runs; `hello`'s `protocol` field and the refusal message `versionRefusal` in `protocol/protocol.go` never change ([Versions](docs/reference/driver-protocol.md#versions)).
 
@@ -55,11 +59,12 @@ PATH="<out-dir>:$PATH" PROCTOR_NO_UPDATE_CHECK=1 sh -c 'proctor validate && proc
 
 Build into a folder under `/tmp`, not `bin/` or `~/go/bin`. `scripts/build.sh` builds the drivers' checksums into `proctor`, which refuses drivers that don't match (INT-17), so every program it builds is copied or installed together.
 
-A built `proctor` asks `api.github.com` for the latest published release on `validate`, `diff` and a local `run` (`internal/commands/update.go`); `PROCTOR_NO_UPDATE_CHECK=1`, `CI` or `GITHUB_ACTIONS` turns that off. Only the owner releases, as [Releasing](docs/development.md#releasing) describes.
+A built `proctor` asks `api.github.com` for the latest published release on `validate`, `diff` and a local `run` (`internal/commands/update.go`); `PROCTOR_NO_UPDATE_CHECK=1`, `CI` or `GITHUB_ACTIONS` turns that off. A release follows [Releasing](docs/development.md#releasing).
 
 ## Safety
 
-- Commit only when the owner asks. Never push, add a remote or publish a release.
+- Commit only when the owner asks. A coding agent may push and publish a release.
+- Never add or remove the `review-override` label, approve a pull request or merge one: those are the owner's decisions, and a coding agent acts through the owner's GitHub account, so GitHub can't tell the two apart.
 - Never print tokens, passwords or connection strings.
 - Never touch real AWS. The dynamodb, sqs and ses drivers run against local emulators.
 - The redis driver runs only against a local `redis-server` or Sentinel you started, never a shared Redis.

@@ -15,3 +15,5 @@ specifications:
     path: specs/drivers.yaml
   - id: followup
     path: specs/followup.yaml
+  - id: trust
+    path: specs/trust.yaml

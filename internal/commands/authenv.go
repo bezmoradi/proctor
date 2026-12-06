@@ -308,7 +308,7 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	}
 	violations, errs := len(ar.Violations), len(ar.Errors)
 	bindingOutside(o.repoDir, l.in.Text(s.binding), invalid)
-	b := authBinding(ar, o.repoDir, rep, l.in.Text(s.binding), violate, invalid)
+	b := authBinding(ar, o.repoDir, rep, l.in.Text(s.binding), privatePlaces(o), violate, invalid)
 	switch {
 	case len(ar.Violations) > violations:
 		return exitIntegrity, nil

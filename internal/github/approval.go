@@ -119,6 +119,33 @@ func (a *API) Labels(ctx context.Context, number int) ([]Label, error) {
 	return pages(ctx, a, "/issues/"+strconv.Itoa(number)+"/labels", nil, plain[Label])
 }
 
+type BranchRule struct {
+	Type       string `json:"type"`
+	Parameters struct {
+		RequiredApprovingReviewCount int  `json:"required_approving_review_count"`
+		DismissStaleReviewsOnPush    bool `json:"dismiss_stale_reviews_on_push"`
+		RequireCodeOwnerReview       bool `json:"require_code_owner_review"`
+	} `json:"parameters"`
+}
+
+func (a *API) BranchRules(ctx context.Context, branch string) ([]BranchRule, error) {
+	segs := strings.Split(branch, "/")
+	for i, s := range segs {
+		segs[i] = url.PathEscape(s)
+	}
+	return pages(ctx, a, "/rules/branches/"+strings.Join(segs, "/"), nil, plain[BranchRule])
+}
+
+func CodeOwnerReviewEnforced(rules []BranchRule) bool {
+	for _, r := range rules {
+		p := r.Parameters
+		if r.Type == "pull_request" && p.RequireCodeOwnerReview && p.RequiredApprovingReviewCount >= 1 && p.DismissStaleReviewsOnPush {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *API) Runs(ctx context.Context, headSHA string) ([]WorkflowRun, error) {
 	return pages(ctx, a, "/actions/runs", url.Values{"head_sha": {headSHA}}, func(raw json.RawMessage) ([]WorkflowRun, error) {
 		var doc struct {

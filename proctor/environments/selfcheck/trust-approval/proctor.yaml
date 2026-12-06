@@ -1,0 +1,85 @@
+project: trust-approval
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        approve-oldrun:
+          program: proctor
+          args: [ci, approval, --label, review-override]
+          dir: ${instance.dir}/label
+          env: [GITHUB_API_URL]
+          fixed_env:
+            GITHUB_EVENT_NAME: pull_request
+            GITHUB_EVENT_PATH: ${instance.dir}/events/oldrun.json
+            GITHUB_SHA: da4c3c194c4493d592b883c6ca7ac36e903b7ca2
+            GITHUB_REPOSITORY: o/oldrun
+            GITHUB_TOKEN: selfcheck-not-a-token
+            GITHUB_WORKFLOW: Proctor
+            PROCTOR_NO_UPDATE_CHECK: "1"
+          kind: observe
+          targets: [approval]
+        approve-forced:
+          program: proctor
+          args: [ci, approval, --label, review-override]
+          dir: ${instance.dir}/label
+          env: [GITHUB_API_URL]
+          fixed_env:
+            GITHUB_EVENT_NAME: pull_request
+            GITHUB_EVENT_PATH: ${instance.dir}/events/forced.json
+            GITHUB_SHA: da4c3c194c4493d592b883c6ca7ac36e903b7ca2
+            GITHUB_REPOSITORY: o/forced
+            GITHUB_TOKEN: selfcheck-not-a-token
+            GITHUB_WORKFLOW: Proctor
+            PROCTOR_NO_UPDATE_CHECK: "1"
+          kind: observe
+          targets: [approval]
+        approve-fresh:
+          program: proctor
+          args: [ci, approval, --label, review-override]
+          dir: ${instance.dir}/label
+          env: [GITHUB_API_URL]
+          fixed_env:
+            GITHUB_EVENT_NAME: pull_request
+            GITHUB_EVENT_PATH: ${instance.dir}/events/fresh.json
+            GITHUB_SHA: da4c3c194c4493d592b883c6ca7ac36e903b7ca2
+            GITHUB_REPOSITORY: o/fresh
+            GITHUB_TOKEN: selfcheck-not-a-token
+            GITHUB_WORKFLOW: Proctor
+            PROCTOR_NO_UPDATE_CHECK: "1"
+          kind: observe
+          targets: [approval]
+        approve-teamnone:
+          program: proctor
+          args: [ci, approval]
+          dir: ${instance.dir}/team
+          env: [GITHUB_API_URL]
+          fixed_env:
+            GITHUB_EVENT_NAME: pull_request
+            GITHUB_EVENT_PATH: ${instance.dir}/events/teamnone.json
+            GITHUB_SHA: 3b76abcba15f7db468140ff1df735340ecac0898
+            GITHUB_REPOSITORY: o/teamnone
+            GITHUB_TOKEN: selfcheck-not-a-token
+            GITHUB_WORKFLOW: Proctor
+            PROCTOR_NO_UPDATE_CHECK: "1"
+          kind: observe
+          targets: [approval]
+        approve-teamrules:
+          program: proctor
+          args: [ci, approval]
+          dir: ${instance.dir}/team
+          env: [GITHUB_API_URL]
+          fixed_env:
+            GITHUB_EVENT_NAME: pull_request
+            GITHUB_EVENT_PATH: ${instance.dir}/events/teamrules.json
+            GITHUB_SHA: 3b76abcba15f7db468140ff1df735340ecac0898
+            GITHUB_REPOSITORY: o/teamrules
+            GITHUB_TOKEN: selfcheck-not-a-token
+            GITHUB_WORKFLOW: Proctor
+            PROCTOR_NO_UPDATE_CHECK: "1"
+          kind: observe
+          targets: [approval]
+environment:
+  up: env/up.sh
+  down: env/down.sh

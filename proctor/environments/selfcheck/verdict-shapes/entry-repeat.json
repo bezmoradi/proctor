@@ -1,0 +1,74 @@
+{
+ "mode": "local",
+ "result": "passed",
+ "exit_code": 0,
+ "violations": [],
+ "errors": [],
+ "scenarios": [
+  {
+   "instance": 1,
+   "id": "F-001",
+   "name": "F-001",
+   "specification": "proctor/specs/first.yaml",
+   "result": "PASS"
+  },
+  {
+   "instance": 2,
+   "id": "F-001",
+   "name": "F-001",
+   "specification": "proctor/specs/first.yaml",
+   "result": "PASS"
+  },
+  {
+   "instance": 1,
+   "id": "A-001",
+   "name": "A-001",
+   "specification": "proctor/specs/a.yaml",
+   "result": "PASS"
+  },
+  {
+   "instance": 2,
+   "id": "T-001",
+   "name": "T-001",
+   "specification": "proctor/specs/t.yaml",
+   "result": "PASS",
+   "table": "T"
+  },
+  {
+   "instance": 1,
+   "id": "A-001",
+   "name": "A-001",
+   "specification": "proctor/specs/a.yaml",
+   "result": "PASS"
+  }
+ ],
+ "instances": {
+  "runs": [
+   {
+    "index": 1
+   },
+   {
+    "index": 2
+   }
+  ]
+ },
+ "summary": {
+  "scenarios": 3,
+  "integrity_violations": null
+ },
+ "drivers": [
+  {
+   "instance": 1,
+   "name": "cli",
+   "proofs": [
+    {
+     "name": "sandbox",
+     "status": "unproven"
+    }
+   ]
+  }
+ ],
+ "provenance": {
+  "proctor_version": "0.10.0"
+ }
+}
