@@ -105,7 +105,7 @@ func (p envPlace) life(s envScripts, slot, count int, run *instanceRun) *instanc
 func (l *instanceLife) recoverDown(ctx context.Context, timeout time.Duration, hidden []string) error {
 	kept := filepath.Join(l.p.base, strconv.Itoa(l.in.Index)+"."+recoverLog)
 	l.run.Recovered = runScript(context.WithoutCancel(ctx), nil, l.s.down, l.s.workDir, kept, timeout, l.vars)
-	hide := append(envFileValues(l.envFile), hidden...)
+	hide := append(lifecycle.EnvFileSecrets(l.envFile), hidden...)
 	if err := homeFolder(l.home, l.in.Dir, kept); err != nil {
 		return err
 	}
@@ -129,7 +129,7 @@ func (l *instanceLife) startUp(ctx context.Context, timeout time.Duration, hidde
 	}
 	l.group = group
 	l.run.Up = runScript(ctx, group, l.s.up, l.s.workDir, filepath.Join(l.home, "up.log"), timeout, l.vars)
-	if why := l.run.Up.failure("up", append(envFileValues(l.envFile), hidden...)); why != "" {
+	if why := l.run.Up.failure("up", append(lifecycle.EnvFileSecrets(l.envFile), hidden...)); why != "" {
 		return exitError, why + "; see " + l.run.Up.Log
 	}
 	return exitOK, ""
@@ -143,7 +143,7 @@ func (l *instanceLife) stopDown(ctx context.Context, timeout time.Duration, hidd
 	if err != nil {
 		l.run.LeftRunning = append(l.run.LeftRunning, err.Error())
 	}
-	if why := l.run.Down.failure("down", append(envFileValues(l.envFile), hidden...)); why != "" {
+	if why := l.run.Down.failure("down", append(lifecycle.EnvFileSecrets(l.envFile), hidden...)); why != "" {
 		return why + "; it may have left containers, processes or files behind; see " + l.run.Down.Log
 	}
 	_ = os.Remove(filepath.Join(l.home, upMarker))

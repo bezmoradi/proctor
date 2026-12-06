@@ -447,7 +447,7 @@ scenarios:
             $.stdout_json.diff.weakenings[1].assertions_lost: 2
             $.stdout_json.diff.unparsed: [proctor/specs/a.yaml]
           contains:
-            $.stdout_json.diff.weakenings[0].detail: proctor/proctor.yaml changed but one side doesn't decode as a configuration
+            $.stdout_json.diff.weakenings[0].detail: "the head's proctor/proctor.yaml doesn't decode with this build"
           length: { $.stdout_json.diff.weakenings: 2 }
       - id: undecoded
         do: cli.run
@@ -960,3 +960,27 @@ scenarios:
             $.exit_code: 0
             $.stdout_json.result: passed
             $.stdout_json.protected_changes: 1
+      - id: head-unparsed
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/requires/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/requires/broken] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.error: "INT-22: proctor/proctor.yaml can't be checked for the Proctor release it is written for: it doesn't parse: line 2: duplicate key \"project\" (first at line 1); correct it, then run proctor validate"
+
+  - id: DIF-023
+    name: proctor diff compares a base proctor.yaml this build doesn't decode without its unknown keys, so a removed or changed mutant is still a weakening
+    steps:
+      - id: loose-base
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/loose/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/loose/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 3
+            $.stdout_json.diff.weakenings[0].kind: not_analysed
+            $.stdout_json.diff.weakenings[1]: { scenario: "", mutant: M-01, kind: mutant_removed, detail: "the mutant (one is lost) was removed; proctor mutate no longer checks that the specifications catch it", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[2]: { scenario: "", mutant: M-02, kind: mutant_changed, detail: "edits[0]: replace changed; the defect it plants changed", assertions_lost: 0 }
+          matches: { "$.stdout_json.diff.weakenings[0].detail": "the base's proctor/proctor\\.yaml doesn't decode with this build.*" }

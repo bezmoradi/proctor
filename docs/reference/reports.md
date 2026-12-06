@@ -525,7 +525,7 @@ The baseline and each mutant:
 | `failures` | list of objects | when a scenario failed | below |
 | `first_error` | object | below | below |
 | `run_result`, `summary` | text, object | once its scenarios ran | the run's `result` and [summary](#summary) |
-| `up`, `down` | object | when they ran | `path`, `exit_code`, `timed_out`, `interrupted`, `error`, `duration_ms` and `log`, the file that holds the script's output |
+| `up`, `down` | object | when they ran | `path`, `exit_code`, `timed_out`, `interrupted`, `error`, `duration_ms` and `log`, the file that holds the script's output, and, when it failed, `log_tail`, the log's last 20 lines with secrets hidden as in a `run` (feature `mutate.log_tail`) |
 | `left_running` | list of text | when there are any | as an instance's |
 | `duration_ms` | number | | how long the copy took |
 

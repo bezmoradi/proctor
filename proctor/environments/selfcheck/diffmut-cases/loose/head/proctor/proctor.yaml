@@ -1,0 +1,3 @@
+project: diffmut-loose
+mutation:
+  mutants: mutants.yaml
