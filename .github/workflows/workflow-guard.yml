@@ -55,6 +55,6 @@ jobs:
             echo "$changed"
             exit 0
           fi
-          echo "::error title=Workflow change::This pull request changes files that define its own checks. The owner reads them and adds the review-override label after the latest push. Changed:"
+          echo "::error title=Workflow change::This pull request changes files that define its own checks. The owner, or a coding agent working through the owner's account (docs/development.md), reads them and adds the review-override label after the latest push. Changed:"
           echo "$changed"
           exit 1
