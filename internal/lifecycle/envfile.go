@@ -3,6 +3,7 @@ package lifecycle
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -109,4 +110,34 @@ func ReadEnvFile(path string) (map[string]string, error) {
 		vars[name] = value
 	}
 	return vars, nil
+}
+
+func EnvFileSecrets(path string) []string {
+	fi, err := os.Lstat(path)
+	if err != nil || !fi.Mode().IsRegular() {
+		return nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxEnvFile))
+	if err != nil && len(data) == 0 {
+		return nil
+	}
+	var out []string
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimRight(line, "\r")
+		value := line
+		if _, v, ok := strings.Cut(line, "="); ok {
+			value = v
+		}
+		for _, v := range []string{value, strings.TrimSpace(value), strings.Trim(strings.TrimSpace(value), `"'`)} {
+			if v != "" {
+				out = append(out, v)
+			}
+		}
+	}
+	return out
 }

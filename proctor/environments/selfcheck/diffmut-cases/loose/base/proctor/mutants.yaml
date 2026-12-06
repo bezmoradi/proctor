@@ -1,0 +1,8 @@
+- id: M-01
+  title: one is lost
+  edits:
+    - { file: app/a.txt, find: one, replace: uno }
+- id: M-02
+  title: two is lost
+  edits:
+    - { file: app/a.txt, find: two, replace: dos }

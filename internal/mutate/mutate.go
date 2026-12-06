@@ -27,7 +27,10 @@ const (
 
 const BaselineID = model.BaselineID
 
-type Script = lifecycle.Script
+type Script struct {
+	lifecycle.Script
+	LogTail []string `json:"log_tail,omitempty"`
+}
 
 type FileHash struct {
 	File   string `json:"file"`
@@ -199,7 +202,7 @@ func (p Plan) prepare(ctx context.Context) *Script {
 	logPath := filepath.Join(p.LogDir, "prepare.log")
 	release, err := lifecycle.Lock(ctx, p.PrepareLock)
 	if err != nil {
-		return &Script{Path: p.Prepare, ExitCode: -1, Error: "couldn't take its lock: " + err.Error(), Log: logPath}
+		return &Script{Script: lifecycle.Script{Path: p.Prepare, ExitCode: -1, Error: "couldn't take its lock: " + err.Error(), Log: logPath}}
 	}
 	defer release()
 	s := p.script(ctx, nil, p.Prepare, p.RepoDir, nil, lifecycle.ScriptEnv("PROCTOR_INSTANCES=1", lifecycle.SharedDirVar+"="+p.SharedDir, lifecycle.CheckoutVar+"="+p.RepoDir), p.UpTimeout, logPath)
@@ -209,12 +212,12 @@ func (p Plan) prepare(ctx context.Context) *Script {
 func (p Plan) script(ctx context.Context, g *lifecycle.Group, path, workDir string, args, env []string, timeout time.Duration, logPath string) Script {
 	f, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return Script{Path: path, ExitCode: -1, Error: "cannot open its log: " + err.Error(), Log: logPath}
+		return Script{Script: lifecycle.Script{Path: path, ExitCode: -1, Error: "cannot open its log: " + err.Error(), Log: logPath}}
 	}
 	defer f.Close()
 	s := g.Run(ctx, path, workDir, args, env, timeout, f)
 	s.Log = logPath
-	return s
+	return Script{Script: s}
 }
 
 func describe(r Result) string {
@@ -332,11 +335,7 @@ func (p Plan) one(ctx context.Context, src string, m *model.Mutant, out *Outcome
 		_ = os.Remove(p.Marker)
 	}
 	if !res.Up.OK() || !res.Down.OK() {
-		if vars, err := lifecycle.ReadEnvFile(envFile); err == nil {
-			for _, v := range vars {
-				res.hide = append(res.hide, v)
-			}
-		}
+		res.hide = lifecycle.EnvFileSecrets(envFile)
 	}
 	return res
 }
@@ -347,9 +346,9 @@ func upStop(up *Script, label string, mutant, keepGoing, interrupted bool) strin
 	case !mutant || interrupted:
 		return stop
 	case up.TimedOut && keepGoing:
-		return stop + "; --keep-going goes on only after an up that exits non-zero, never after one that times out"
+		return stop + "; --keep-going goes on only after an up that exits non-zero, never after one that times out: give up more time with --up-timeout, or leave the mutant out with --mutants"
 	case up.TimedOut:
-		return stop
+		return stop + "; the mutants after it didn't run: give up more time with --up-timeout, or leave the mutant out with --mutants"
 	case keepGoing:
 		return ""
 	}

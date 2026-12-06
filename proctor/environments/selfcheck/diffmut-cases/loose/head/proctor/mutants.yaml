@@ -1,0 +1,4 @@
+- id: M-02
+  title: two is lost
+  edits:
+    - { file: app/a.txt, find: two, replace: tres }

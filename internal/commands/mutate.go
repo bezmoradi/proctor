@@ -181,7 +181,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 		return refuse("instance folder: " + err.Error())
 	}
 	opt := runner.Options{ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true), LookupEnv: os.LookupEnv, RepoDir: repo.Dir(),
-		ProtectedRoot: rep.ProtectedRoot, Instance: &inst}
+		ProtectedRoot: rep.ProtectedRoot, Instance: &inst, Scrub: runner.NewSharedScrub()}
 	abs := func(p string) string { return filepath.Join(repo.Dir(), filepath.FromSlash(p)) }
 	plan := mutate.Plan{
 		Env: []string{"PROCTOR_INSTANCE=" + strconv.Itoa(inst.Index), "PROCTOR_INSTANCES=1", "PROCTOR_INSTANCE_NAME=" + inst.Name, "PROCTOR_INSTANCE_DIR=" + inst.Dir,
@@ -241,6 +241,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 		fmt.Fprintln(stderr, "proctor mutate: "+safe(err.Error()))
 		return reportRefusal(o.report, false, false, exitError, err.Error(), stdout, stderr)
 	}
+	fillMutateTails(out, opt.Scrub)
 	aborted := ctx.Err() != nil
 	if aborted && out.ExitCode == exitOK {
 		out.ExitCode = exitError
@@ -304,13 +305,14 @@ func writeMutate(w io.Writer, asJSON bool, doc mutateDoc) int {
 		fmt.Fprintln(w, "Selection:       --killed-by-only: each mutant with killed_by ran only those scenarios")
 	}
 	if doc.Prepare != nil {
-		fmt.Fprintf(w, "Prepare:         %s\n", scriptLine(doc.Prepare))
+		fmt.Fprintf(w, "Prepare:         %s\n", scriptLine(&doc.Prepare.Script))
+		writeMutateTails(w, doc.Prepare, nil, "                 ")
 	}
 	if doc.Logs != "" {
 		fmt.Fprintf(w, "Logs:            %s\n", safe(doc.Logs))
 	}
 	fmt.Fprintf(w, "Baseline:        %s\n", safe(resultLine(doc.Baseline)+baselineScope(doc.Selected)+scriptLogs(doc.Baseline)))
-	writeMutateTails(w, doc.Baseline, "                 ")
+	writeMutateTails(w, doc.Baseline.Up, doc.Baseline.Down, "                 ")
 	for _, f := range doc.Baseline.Failures {
 		fmt.Fprintf(w, "                 %s\n", safe(failureLine(f)))
 	}
@@ -327,7 +329,7 @@ func writeMutate(w io.Writer, asJSON bool, doc mutateDoc) int {
 			fmt.Fprintf(w, "  %-12s %-16s %s\n", "", "", safe("first error: "+errorLine(*r.FirstError)))
 		}
 		if r.Verdict != mutate.NotRun {
-			writeMutateTails(w, r, strings.Repeat(" ", 32))
+			writeMutateTails(w, r.Up, r.Down, strings.Repeat(" ", 32))
 		}
 	}
 	if doc.Stopped != "" {
@@ -369,24 +371,41 @@ func mutantLine(r mutate.Result) string {
 	return s
 }
 
-func writeMutateTails(w io.Writer, r mutate.Result, indent string) {
-	hide := append(sensitiveEnv(), r.Hidden()...)
-	scrub := runner.NewSharedScrub()
-	for _, sc := range []*lifecycle.Script{r.Up, r.Down} {
+func fillMutateTails(out *mutate.Outcome, scrub *runner.SharedScrub) {
+	hidden := sensitiveEnv()
+	fill := func(sc *mutate.Script, hide []string) {
 		if sc == nil || sc.OK() || sc.Log == "" {
-			continue
+			return
 		}
 		lines := logTail(sc.Log)
 		for i, line := range lines {
 			lines[i] = cutLine(scrub.CleanAlso(line, hide))
 		}
-		writeTail(w, indent, sc.Log, lines)
+		sc.LogTail = lines
+	}
+	fill(out.Prepare, hidden)
+	results := []*mutate.Result{&out.Baseline}
+	for i := range out.Mutants {
+		results = append(results, &out.Mutants[i])
+	}
+	for _, r := range results {
+		hide := append(append([]string{}, hidden...), r.Hidden()...)
+		fill(r.Up, hide)
+		fill(r.Down, hide)
+	}
+}
+
+func writeMutateTails(w io.Writer, up, down *mutate.Script, indent string) {
+	for _, sc := range []*mutate.Script{up, down} {
+		if sc != nil && !sc.OK() && sc.Log != "" {
+			writeTail(w, indent, sc.Log, sc.LogTail)
+		}
 	}
 }
 
 func scriptLogs(r mutate.Result) string {
 	var logs []string
-	for _, sc := range []*lifecycle.Script{r.Up, r.Down} {
+	for _, sc := range []*mutate.Script{r.Up, r.Down} {
 		if sc != nil && !sc.OK() && sc.Log != "" {
 			logs = append(logs, sc.Log)
 		}
