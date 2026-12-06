@@ -29,7 +29,7 @@ type profile struct {
 
 func newProfile() (*profile, error) {
 	if len(os.Args) > 1 && os.Args[1] == KeeperArg {
-		return nil, fmt.Errorf("this program was started as the browser driver's profile keeper (%s), so it starts no browser and no keeper of its own: a program that uses the browser driver must call KeepProfile first in main when its first argument is %s, as proctor-driver-browser does", KeeperArg, KeeperArg)
+		return nil, &lastingError{fmt.Sprintf("this program was started as the browser driver's profile keeper (%s), so it starts no browser and no keeper of its own: a program that uses the browser driver must call KeepProfile first in main when its first argument is %s, as proctor-driver-browser does", KeeperArg, KeeperArg)}
 	}
 	dir, err := os.MkdirTemp("", profilePrefix)
 	if err != nil {
