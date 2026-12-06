@@ -576,7 +576,22 @@ scenarios:
             $.stdout_json.mutants[1].message: the up script exited 1
             $.stdout_json.mutants[2].id: M-06
             $.stdout_json.mutants[2].verdict: not_run
-            $.stdout_json.stopped: the up script exited 1 for M-05
+            $.stdout_json.stopped: "the up script exited 1 for M-05; the mutants after it didn't run: make the mutant build and start, or run again with --keep-going to go on after an up that fails"
+      - id: survivor-then-stop
+        do: cli.run
+        with: { command: diffmut-mutate, args: [--mutants, "M-02,M-05,M-06"] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: failed
+            $.stdout_json.counts: { survived: 1, error: 1, not_run: 1 }
+            $.stdout_json.mutants[0].id: M-02
+            $.stdout_json.mutants[0].verdict: survived
+            $.stdout_json.mutants[1].id: M-05
+            $.stdout_json.mutants[1].verdict: error
+            $.stdout_json.mutants[2].id: M-06
+            $.stdout_json.mutants[2].verdict: not_run
       - id: keep-going
         do: cli.run
         with: { command: diffmut-mutate, args: [--keep-going, --mutants, "M-05,M-06,M-07"] }
@@ -924,3 +939,24 @@ scenarios:
             $.stdout_json.diff.weakenings[4]: { scenario: C-001, step: replaced-by-longer-kept, kind: assertion_weakened, detail: "contains $.stdout_text no longer looks for \"v1.3.0\": [\"tool\",\"v1.3.0\"] became [\"tool\",\"tool v\"]", assertions_lost: 0 }
             $.stdout_json.diff.weakenings[5]: { scenario: C-001, step: shortened, kind: assertion_weakened, detail: "contains $.stdout_text now looks for less of the text: \"v1.3.0\" became \"v1.\"", assertions_lost: 0 }
           length: { $.stdout_json.diff.weakenings: 6 }
+
+  - id: DIF-022
+    name: proctor diff refuses a head whose proctor.yaml is written for another release series, and doesn't check the base's
+    steps:
+      - id: head-other-series
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/requires/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/requires/head] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.exit_code: 3
+          matches: { $.stdout_json.error: "INT-22: proctor/proctor\\.yaml is written for Proctor 0\\.1 \\(requires\\.proctor\\), and this Proctor is .*" }
+      - id: base-other-series
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/requires/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/requires/unpinned] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.protected_changes: 1

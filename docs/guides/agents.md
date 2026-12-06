@@ -57,7 +57,7 @@ PROCTOR: 1 weakening(s), 0 changed action(s) or expectation(s), 0 added step(s),
 
 With a mutants file, it adds a `PROCTOR NOTE:` line for each added scenario that no mutant names in `killed_by`, which is information, not a weakening: the agent should add a mutant the new scenario kills, so the scenario is shown to catch something rather than to repeat what the code does ([Information](../reference/diff.md#information)). It also adds a `PROCTOR NOTE:` line for each changed file outside the protected paths that the environment reads, such as an env file the up script sources, even when no protected file changed: if the file sets up the test rather than the application, it belongs in `protected_paths`. And it adds one for each such file whose added lines name Proctor or a binding's `user_agent` (`detects_proctor`), so a reviewer reads whether the application now tells a test apart. It prints nothing when there is neither a protected change nor such a note, and exits 0 either way. [Comparing with the working tree](../reference/diff.md#comparing-with-the-working-tree) and [Brief output](../reference/diff.md#brief-output) give the details, and [`proctor diff` kinds](../reference/diff.md#proctor-diff-kinds) what each kind means.
 
-The hooks below run this command with the `proctor` first on `PATH`, which needs `diff.working_tree` and `diff.brief` (`proctor version --features`). They do nothing when there is no `proctor` on `PATH`, when the folder isn't in a Git repository, or when it has no `proctor/proctor.yaml`, and print one line instead of the warning when `proctor diff` fails, such as for a base that isn't there. Each takes its base from:
+The hooks below run this command with the `proctor` first on `PATH`, which needs `diff.working_tree` and `diff.brief` (`proctor version --features`). They do nothing when there is no `proctor` on `PATH`, when the folder isn't in a Git repository, or when it has no `proctor/proctor.yaml`, and print one line instead of the warning when `proctor diff` fails, such as for a base that isn't there or a `proctor.yaml` written for another release series (INT-22). Each takes its base from:
 
 1. `PROCTOR_BASE`, such as `origin/develop`;
 2. else `git config proctor.base`;
@@ -73,6 +73,13 @@ Proctor's repository is a Claude Code plugin marketplace with one plugin, `proct
 ```sh
 claude plugin marketplace add bezmoradi/proctor
 claude plugin install proctor@proctor
+```
+
+The plugin follows Proctor's `main` branch, not a release: it stays at the commit it was installed from until you update it, so its skill can be newer or older than the `proctor` you run. The skill tells Claude to trust the docs of the release `proctor version` prints, and what that `proctor` accepts, over its own text when they differ. To move it to `main`'s latest commit, then restart Claude Code:
+
+```sh
+claude plugin marketplace update proctor
+claude plugin update proctor@proctor
 ```
 
 It holds the [skill](#the-skill) and a `Stop` hook. After each of Claude's turns, the hook runs the warning in the repository Claude Code was started in, in the background (`async`, see Claude Code's [hooks reference](https://code.claude.com/docs/en/hooks)): Claude Code doesn't wait for it, and it can't keep the turn going or block anything. Claude Code hands what it prints to Claude at the start of its next turn, so Claude reads the warning before it goes on; Claude Code doesn't show it to you. A session that has gone idle gets it with your next message.

@@ -182,6 +182,12 @@ func DeclaredSeries(config []byte) (Series, bool) {
 	return v.Series(), ok
 }
 
+func RequiresFindings(configPath string, data []byte) []Finding {
+	r := &Report{}
+	r.checkRunningBuild(configPath, data)
+	return r.Findings
+}
+
 func (r *Report) checkRunningBuild(configPath string, data []byte) bool {
 	var head struct {
 		Requires *model.Requirements `yaml:"requires"`
