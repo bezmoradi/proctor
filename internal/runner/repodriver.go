@@ -352,6 +352,10 @@ var watcher struct {
 
 func watchContainer(docker, name string) error {
 	watcher.once.Do(func() {
+		if len(os.Args) > 1 && os.Args[1] == WatchArg {
+			watcher.err = fmt.Errorf("this program was started as Proctor's container watcher (%s), so it starts no watcher of its own", WatchArg)
+			return
+		}
 		self, err := os.Executable()
 		if err != nil {
 			watcher.err = err

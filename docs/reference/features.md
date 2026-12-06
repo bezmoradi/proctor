@@ -6,7 +6,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 
 - **Yes**: validation sees the use, and names where, because the configuration, the manifest or a specification shows it.
 - **Partly**: seen where the use shows before anything runs, as the column says, and not elsewhere. A use seen through the type a driver's fact schema gives a path is found by `validate` and `run`, which start the drivers, and not by an authoritative run refused before it starts them.
-- **No**: nothing in the specification set shows the use, because the feature is something Proctor does (a check, a message, a report field, a `proctor diff` change), a command or flag, or a binding key. To keep out a release without it, give `requires.proctor` a release that has it, such as `"0.10.2"`.
+- **No**: nothing in the specification set shows the use, because the feature is something Proctor does (a check, a message, a report field, a `proctor diff` change), a command or flag, or a binding key. To keep out a release without it, give `requires.proctor` a release that has it, such as `"0.11.2"`.
 
 | Feature | What it means | INT-22 |
 |---|---|---|
@@ -184,6 +184,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `exe07.open_before_act` | A read of what has arrived on a handle, such as `ws.messages`, counts as an act's state check only when the step that opened the handle comes before the act, or is the act ([State checks across drivers](specifications.md#state-checks-across-drivers)) | No |
 | `exe07.started_handle` | A read of what has arrived on a handle whose opening operation starts what sends to it (`starts_source`), such as `cli.output` after `cli.start`, counts as the state check of an act before the opening step too ([State checks across drivers](specifications.md#state-checks-across-drivers)) | No: a driver's `hello` field and a check |
 | `exe07.tied_reads` | A read counts as an act's state check only when it is tied to the act: by `${run.id}`, a `${uuid.<label>}`, a saved value, a value the act sends or an identity value in its target, a handle the act opened, or an earlier identical read that expected something else ([Reads tied to the act](specifications.md#reads-tied-to-the-act)) | No |
+| `exe07.whole_value_ties` | A `contains` text or a `matches` pattern ties a read to an act through a text the act sends only when it holds the whole text; one that holds only part of it ties the read only when an earlier identical read before the act expected something else there, so a FIX-05 waiver no longer lets a read that checks part of the value count as the act's state check ([Reads tied to the act](specifications.md#reads-tied-to-the-act)) | No |
 | `exe09.related_guard` | Only an earlier read of the same or a related target guards a destructive request (EXE-09) | No |
 | `exe09.relation_guard` | A read on another driver guards a destructive act when a relation names the act's target as written and the read's target ([Guards across drivers](specifications.md#guards-across-drivers)) | Yes: a destructive step that only such a read guards, found by `validate` and `run`, which start the drivers |
 | `exe09.waivers_guard_nothing` | A waived destructive request guards no later one (EXE-09) | No |
