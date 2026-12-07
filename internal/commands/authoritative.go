@@ -43,7 +43,6 @@ type authOptions struct {
 	rehearse                    bool
 	approved                    string
 	approvedGiven, event, brief bool
-	lookup                      func(string) (string, bool)
 	envVars                     []string
 	instances                   int
 	upTimeout, downTimeout      time.Duration
@@ -181,7 +180,6 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	}
 
 	ar.Trust.Environment = envFromBase
-	o.lookup = os.LookupEnv
 
 	tested, err := repo.ResolveCommit(o.commit)
 	if err != nil {
@@ -367,7 +365,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	}
 	stopped := len(ar.Violations)+len(ar.Errors) > 0
 	if stopped && ctx.Err() == nil && rep != nil && rep.Config != nil {
-		v, e := runner.Precheck(rep.Config, nil, runner.Options{Authoritative: true, LookupEnv: o.lookup, RepoDir: repo.Dir(), Checkout: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, Withheld: o.withheld})
+		v, e := runner.Precheck(rep.Config, nil, runner.Options{Authoritative: true, LookupEnv: os.LookupEnv, RepoDir: repo.Dir(), Checkout: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, Withheld: o.withheld})
 		ar.Violations = append(ar.Violations, v...)
 		ar.Errors = append(ar.Errors, e...)
 	}
@@ -570,7 +568,8 @@ func newAuthReport(mode string) *authReport {
 	return ar
 }
 
-func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.Report, runs []authInstance, queue *runner.Queue) (int, *runner.Outcome) {
+func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.Report, runs []authInstance, iq instanceQueue) (int, *runner.Outcome) {
+	queue := iq.queue
 	if bd := o.baseDrivers; bd != nil && len(bd.names) > 0 && o.driverFolders == nil {
 		dir, err := os.MkdirTemp("", "proctor-base-drivers-")
 		if err != nil {
@@ -638,10 +637,7 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 	opt.RunID = runner.NewRunID()
 	opt.Queue = queue
 	if len(runs) > 1 {
-		opt.Placed = map[string]bool{}
-		for _, f := range append(append([]runner.SpecFile{}, queue.First...), queue.Last...) {
-			opt.Placed[f.Path] = true
-		}
+		opt.Placed = iq.placed
 	}
 	rns := make([]*runner.Runner, len(runs))
 	defer func() {
@@ -664,6 +660,9 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 		iopt := opt
 		iopt.Instance = &r.life.in
 		iopt.LookupEnv = r.lookup
+		if k > 0 {
+			iopt.Described = nil
+		}
 		if len(runs) > 1 {
 			iopt.Progress, stops[k] = newInstanceProgress(o.progressOut, o.progressOff, fmt.Sprintf("[instance %d] ", r.life.in.Index), progressMu)
 		}
@@ -685,23 +684,19 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 	}
 	parts := make([]runner.Part, len(runs))
 	var wg sync.WaitGroup
+	var caught firstPanic
 	for k, rn := range rns {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
+			defer caught.catch()
 			parts[k] = runner.Part{Instance: runs[k].life.in, Outcome: rn.Run(ctx)}
 			runs[k].life.run.Specifications = ranIDs(rep, rn.Ran())
-		}()
+			stoppedPart(&parts[k], rn)
+		})
 	}
 	wg.Wait()
-	out := parts[0].Outcome
-	if len(parts) > 1 {
-		order := map[string]int{}
-		for i, f := range specFiles(rep) {
-			order[f.Path] = i
-		}
-		out = runner.Merge(opt.RunID, parts, specFiles(rep), opt.Placed, order)
-	}
+	caught.raise()
+	runner.AddLeftOver(queue, parts)
+	out := runner.Combine(opt.RunID, parts, specFiles(rep), opt.Placed, manifestOrder(rep))
 	if rd != nil {
 		if err := rd.finish(out, rep, ar.Mode, rep.Commit); err != nil {
 			ar.Errors = append(ar.Errors, "writing the received transcripts' manifest: "+err.Error())

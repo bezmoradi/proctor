@@ -249,6 +249,26 @@ scenarios:
             $.stdout_json.scenarios[0].time_now: "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z"
           length: { $.stdout_json.scenarios: 6, $.stdout_json.instances.runs: 3 }
 
+  - id: RST-016
+    name: an instance whose environment doesn't become ready takes nothing from the queue, so the other runs every queued file, and the run still fails (exit 2)
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: runstate-instances-stopped }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: error
+            $.stdout_json.summary.scenarios: 4
+            $.stdout_json.summary.passed: 4
+            $.stdout_json.summary.not_run: 0
+            $.stdout_json.instances.runs[0].specifications: [a, b, c, d]
+            $.stdout_json.instances.runs[1].specifications: []
+          matches:
+            $.stdout_json.readiness: "instance 2 \\(runstate-instances-stopped-2\\): not ready: driver http: not ready after 1s: .*"
+          length: { $.stdout_json.scenarios: 4, $.stdout_json.instances.runs: 2 }
+
   - id: RST-009
     name: a destructive cleanup on a fixed target is sent after another step failed when its guard passed, and withheld when its guard failed or didn't run, naming the guard (cleanup_unguarded)
     steps:

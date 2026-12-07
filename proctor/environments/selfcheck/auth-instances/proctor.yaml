@@ -11,6 +11,6 @@ drivers:
       commands:
         ok:
           program: sh
-          args: [-c, "echo ok"]
+          args: [-c, "sleep 1 && echo ok"]
           kind: observe
           targets: [checks]

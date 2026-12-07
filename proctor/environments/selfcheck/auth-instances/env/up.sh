@@ -8,7 +8,7 @@ fi
 printf '#!/bin/sh\nexec "$@"\n' >"$dir/wrapper"
 chmod +x "$dir/wrapper"
 cat >"$dir/binding.yaml" <<YAML
-environment: auth-instances
+environment: $PROCTOR_INSTANCE_NAME
 drivers:
   cli:
     wrapper: ["$dir/wrapper"]

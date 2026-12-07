@@ -1,0 +1,17 @@
+project: runstate-instances-stopped
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        slow:
+          program: sh
+          args: [-c, "sleep 0.3; echo ok"]
+          kind: observe
+          targets: [checks]
+  http: { official: http }
+environment:
+  up: env/up.sh
+  down: env/down.sh
+  instances: { max: 2 }

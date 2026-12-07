@@ -295,7 +295,7 @@ scenarios:
             $.stdout_text: "(?ms).*^cleanup\\.expect_one_of .*^cleanup\\.retry .*^diff\\.cleanup_outcomes .*^diff\\.placement .*^environment .*^environment\\.prepare .*^instance\\.values .*^invariants\\.outside_application .*^invariants\\.sample_once .*^manifest\\.groups .*^manifest\\.place .*^mutate\\.instance_slot .*^report\\.scenario_duration .*^run\\.base_environment_instances .*^run\\.instances .*^run\\.instances_queue .*"
 
   - id: SELF-019
-    name: a run on three instances starts each with its own state, even when its up script empties its own folder, has each take files from one queue, keeping a group together, places files first and last on every instance, stops what an up script left running and reports one run
+    name: a run on three instances starts each with its own state, even when its up script empties its own folder, has each take files from one queue, keeping a group together, places files first and last on every instance, stops what an up script left running and reports one run; on one instance it runs the files in manifest order
     steps:
       - id: run
         do: cli.run
@@ -322,6 +322,16 @@ scenarios:
           matches: { "$.stdout_json.instances.runs[0].name": "selfcheck-[0-9]+", "$.stdout_json.scenarios[1].duration_ms": "^[0-9]+(\\.[0-9]+)?$", "$.stdout_json.instances.runs[1].left_running[0]": "sleep \\(pid [0-9]+\\)", "$.stdout_text": "(?s).*\"b1\",\\s*\"b2\".*" }
           length: { $.stdout_json.scenarios: 12, $.stdout_json.instances.runs: 3, "$.stdout_json.instances.runs[1].left_running": 1 }
           absent: ["$.stdout_json.instances.runs[0].left_running", "$.stdout_json.instances.runs[2].left_running"]
+      - id: one
+        do: cli.run
+        with: { command: run-instances-one }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.instances.runs[0].specifications: [first, a, b1, b2, c, last]
+          length: { $.stdout_json.instances.runs: 1 }
 
   - id: SELF-020
     name: a local run of a configuration without environment is refused, --instances or not, since only the environment scripts say where the application runs

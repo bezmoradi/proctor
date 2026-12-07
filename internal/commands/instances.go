@@ -174,8 +174,6 @@ type planPiece struct {
 	file    int
 	indexes []int
 	split   bool
-	tables  []string
-	id      string
 }
 
 func unitKey(sc model.Scenario) string {
@@ -200,13 +198,7 @@ func splitPieces(rep *integrity.Report, files []runner.SpecFile) ([]runner.SpecF
 	for i, f := range files {
 		e := entries[f.Path]
 		if f.Spec == nil || e.Split != model.SplitScenarios || e.Place != "" || e.Group != "" {
-			pp := planPiece{file: i}
-			if f.Spec != nil {
-				for k := range f.Spec.Scenarios {
-					pp.indexes = append(pp.indexes, k)
-				}
-			}
-			out, pieces = append(out, f), append(pieces, pp)
+			out, pieces = append(out, f), append(pieces, planPiece{file: i})
 			continue
 		}
 		at := map[string]int{}
@@ -217,13 +209,9 @@ func splitPieces(rep *integrity.Report, files []runner.SpecFile) ([]runner.SpecF
 			if !ok {
 				j = len(mine)
 				at[key] = j
-				mine = append(mine, planPiece{file: i, split: true, id: sc.ID})
+				mine = append(mine, planPiece{file: i, split: true})
 			}
-			pp := &mine[j]
-			pp.indexes = append(pp.indexes, k)
-			if sc.Case != nil && !slices.Contains(pp.tables, sc.Case.Label()) {
-				pp.tables = append(pp.tables, sc.Case.Label())
-			}
+			mine[j].indexes = append(mine[j].indexes, k)
 		}
 		for _, pp := range mine {
 			out, pieces = append(out, pieceFile(f, pp.indexes)), append(pieces, pp)
@@ -248,18 +236,8 @@ func planFiles(rep *integrity.Report, files []runner.SpecFile) []lifecycle.PlanF
 		e := entries[f.Path]
 		pf := lifecycle.PlanFile{Path: f.Path, Group: e.Group, Place: e.Place}
 		if f.Spec != nil {
-			rows := map[string]int{}
 			for _, sc := range f.Spec.Scenarios {
-				if sc.Case != nil {
-					rows[sc.Case.Key]++
-				}
-			}
-			for _, sc := range f.Spec.Scenarios {
-				steps := float64(len(sc.Setup) + len(sc.Steps) + len(sc.Cleanup) + len(sc.Teardown))
-				if sc.Case != nil {
-					steps /= float64(rows[sc.Case.Key])
-				}
-				pf.Steps += steps
+				pf.Steps += len(sc.Setup) + len(sc.Steps) + len(sc.Cleanup) + len(sc.Teardown)
 			}
 			pf.Scenarios = len(f.Spec.Scenarios)
 		}
@@ -375,9 +353,6 @@ func heldCounts(files []runner.SpecFile, pieces []planPiece, weighed []lifecycle
 }
 
 func instancesLine(used, asked int, plan lifecycle.Plan, held shareCounts) string {
-	if used >= asked {
-		return fmt.Sprintf("%d instance(s)", used)
-	}
 	why := ""
 	switch {
 	case len(plan.Units) == 0 && len(plan.First)+len(plan.Last) > 0:
@@ -440,6 +415,61 @@ func (s *sharedReceived) writer(in model.Instance) runner.ReceivedWriter {
 	}
 }
 
+type instanceQueue struct {
+	used   int
+	queue  *runner.Queue
+	placed map[string]bool
+	fewer  string
+}
+
+func newInstanceQueue(rep *integrity.Report, files []runner.SpecFile, asked int) instanceQueue {
+	units, pieces := splitPieces(rep, files)
+	weighed := planFiles(rep, units)
+	plan := lifecycle.MakePlan(weighed)
+	used := min(asked, max(len(plan.Units), 1))
+	if used == 1 {
+		slices.SortStableFunc(plan.Units, func(a, b []int) int { return a[0] - b[0] })
+	}
+	iq := instanceQueue{used: used, queue: planQueue(units, plan, used), placed: map[string]bool{}}
+	for _, f := range append(append([]runner.SpecFile{}, iq.queue.First...), iq.queue.Last...) {
+		iq.placed[f.Path] = true
+	}
+	if used < asked {
+		iq.fewer = instancesLine(used, asked, plan, heldCounts(files, pieces, weighed))
+	}
+	return iq
+}
+
+func manifestOrder(rep *integrity.Report) map[string]int {
+	order := map[string]int{}
+	for i, f := range specFiles(rep) {
+		order[f.Path] = i
+	}
+	return order
+}
+
+type firstPanic struct {
+	mu  sync.Mutex
+	v   any
+	set bool
+}
+
+func (f *firstPanic) catch() {
+	if v := recover(); v != nil {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if !f.set {
+			f.v, f.set = v, true
+		}
+	}
+}
+
+func (f *firstPanic) raise() {
+	if f.set {
+		panic(f.v)
+	}
+}
+
 func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repoDir string, opt runner.Options, progressOff bool, stderr io.Writer,
 	emit func(func(io.Writer, bool) int) int) int {
 	setup := func(code int, msg string) int {
@@ -463,11 +493,8 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 		return setup(pathErrorCode(err), what+err.Error())
 	}
 	base := place.base
-	units, pieces := splitPieces(rep, files)
-	weighed := planFiles(rep, units)
-	plan := lifecycle.MakePlan(weighed)
-	used := min(o.instances, max(len(plan.Units), 1))
-	queue := planQueue(units, plan, used)
+	iq := newInstanceQueue(rep, files, o.instances)
+	used, queue := iq.used, iq.queue
 	var slots *lifecycle.Slots
 	if o.reuse > 0 {
 		var busy bool
@@ -504,8 +531,8 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 			return setup(pathErrorCode(err), "instance folder: "+err.Error())
 		}
 	}
-	if !o.brief && used < o.instances {
-		fmt.Fprintf(stderr, "proctor run: %s\n", instancesLine(used, o.instances, plan, heldCounts(files, pieces, weighed)))
+	if !o.brief && iq.fewer != "" {
+		fmt.Fprintf(stderr, "proctor run: %s\n", iq.fewer)
 	}
 	opt.RunID = runner.NewRunID()
 	opt.Subset = sel != nil || len(insts) > 1
@@ -525,18 +552,13 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	if o.reuse == 0 {
 		doc.Prepare, doc.PrepareProblem = place.prepare(ctx, scripts, len(insts), o.upTimeout, hidden)
 	}
-	placed := map[string]bool{}
-	for _, idx := range [][]int{plan.First, plan.Last} {
-		for _, i := range idx {
-			placed[units[i].Path] = true
-		}
-	}
+	placed := iq.placed
 	progressMu := &sync.Mutex{}
 	var wg sync.WaitGroup
+	var caught firstPanic
 	for k := range insts {
-		wg.Add(1)
-		go func(k int) {
-			defer wg.Done()
+		wg.Go(func() {
+			defer caught.catch()
 			l := lives[k]
 			in := l.in
 			run := l.run
@@ -617,17 +639,13 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 			}
 			parts[k].Outcome = rn.Run(ctx)
 			run.Specifications = ranIDs(rep, rn.Ran())
-		}(k)
+			stoppedPart(&parts[k], rn)
+		})
 	}
 	wg.Wait()
-	if rest := leftOver(queue, parts); len(rest) > 0 {
-		doc.Runs[0].Specifications = ranIDs(rep, append(placedFiles, rest...))
-	}
-	order := map[string]int{}
-	for i, f := range specFiles(rep) {
-		order[f.Path] = i
-	}
-	out := runner.Merge(opt.RunID, parts, files, placed, order)
+	caught.raise()
+	runner.AddLeftOver(queue, parts)
+	out := runner.Merge(opt.RunID, parts, files, placed, manifestOrder(rep))
 	out.ScrubWith(opt.Scrub)
 	doc.finish(opt.Scrub)
 	if sel != nil {
@@ -675,13 +693,10 @@ func ranIDs(rep *integrity.Report, ran []runner.SpecFile) []string {
 	return ids
 }
 
-func leftOver(queue *runner.Queue, parts []runner.Part) []runner.SpecFile {
-	rest := queue.Rest()
-	if len(rest) == 0 || len(parts) == 0 {
-		return nil
+func stoppedPart(p *runner.Part, rn *runner.Runner) {
+	if p.Stopped, p.StopMessage = rn.Stopped(); p.Stopped != "" {
+		p.Code = runner.WorseExit(p.Code, exitError)
 	}
-	runner.AddNotRun(parts[0].Outcome, rest, runner.ReasonInstanceNotStarted, runner.NotStartedMessage(parts[0].Instance))
-	return rest
 }
 
 func (doc *instancesDoc) finish(sh *runner.SharedScrub) {

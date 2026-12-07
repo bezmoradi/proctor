@@ -270,10 +270,11 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	s := envScripts{prepare: abs(e.Prepare), up: abs(e.Up), down: abs(e.Down), workDir: dir, checkout: o.repoDir, binding: model.InstanceBinding, prefix: be.cfg.InstancePrefix(),
 		env: func(set ...string) []string { return lifecycle.MinimalScriptEnv(o.envVars, set...) }}
 	files := specFiles(rep)
-	units, _ := splitPieces(rep, files)
-	plan := lifecycle.MakePlan(planFiles(rep, units))
-	used := min(o.instances, max(len(plan.Units), 1))
-	queue := planQueue(units, plan, used)
+	iq := newInstanceQueue(rep, files, o.instances)
+	used := iq.used
+	if !o.brief && iq.fewer != "" {
+		fmt.Fprintf(o.progressOut, "proctor run: %s\n", iq.fewer)
+	}
 	slots, err := lifecycle.AcquireSlots(place.base, used, maxSlots, keptAt(place.base))
 	if err != nil {
 		return stopped(exitError, "instance slots: "+err.Error())
@@ -324,28 +325,29 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	}
 	codes, whys := make([]int, used), make([]string, used)
 	var wg sync.WaitGroup
+	var upCaught firstPanic
 	for k, l := range lives {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
+			defer upCaught.catch()
 			codes[k], whys[k] = l.startUp(ctx, o.upTimeout, hidden)
-		}()
+		})
 	}
 	wg.Wait()
 	defer func() {
 		problems := make([]string, used)
 		var down sync.WaitGroup
+		var downCaught firstPanic
 		for k, l := range lives {
 			if l.run.Up == nil {
 				continue
 			}
-			down.Add(1)
-			go func() {
-				defer down.Done()
+			down.Go(func() {
+				defer downCaught.catch()
 				problems[k] = l.stopDown(ctx, o.downTimeout, hidden)
-			}()
+			})
 		}
 		down.Wait()
+		defer downCaught.raise()
 		for k, why := range problems {
 			if why == "" {
 				continue
@@ -357,6 +359,7 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 			}
 		}
 	}()
+	upCaught.raise()
 	for k, why := range whys {
 		if why != "" {
 			return notStarted(codes[k], k, why)
@@ -365,6 +368,7 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	runs := make([]authInstance, used)
 	violations, errs := len(ar.Violations), len(ar.Errors)
 	var first []byte
+	firstEnv := ""
 	for k, l := range lives {
 		written, err := lifecycle.ReadEnvFile(l.envFile)
 		if err != nil {
@@ -380,12 +384,15 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 		b, sum := authBinding(ar, o.repoDir, rep, l.in.Text(s.binding), privatePlaces(o), iviolate, iinvalid)
 		l.run.BindingSHA256 = sum
 		l.run.Target, l.run.bound = b.Environment, true
-		subject, _ := json.Marshal([]any{ar.Provenance.Environment, ar.Provenance.Image, ar.Provenance.Images, ar.Provenance.Programs})
+		if k == 0 {
+			firstEnv = ar.Provenance.Environment
+		}
+		subject, _ := json.Marshal([]any{ar.Provenance.Image, ar.Provenance.Images, ar.Provenance.Programs})
 		switch {
 		case k == 0:
 			first = subject
 		case !bytes.Equal(subject, first):
-			invalid("instance %d's binding names another environment, image or programs than instance %d's; every instance of an authoritative run must name the same environment and run the same build, so its result is one build's (%s)", l.in.Index, lives[0].in.Index, instancesRule)
+			invalid("instance %d's binding names another image, images or programs than instance %d's; every instance of an authoritative run must run the same build, so its result is one build's (%s)", l.in.Index, lives[0].in.Index, instancesRule)
 		}
 		runs[k] = authInstance{life: l, b: b, lookup: func(name string) (string, bool) {
 			if v, ok := written[name]; ok {
@@ -400,6 +407,7 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	case len(ar.Errors) > errs:
 		return exitInvalid, nil
 	}
+	ar.Provenance.Environment = firstEnv
 	o.scrub = scrub
-	return authRun(ctx, o, ar, rep, runs, queue)
+	return authRun(ctx, o, ar, rep, runs, iq)
 }

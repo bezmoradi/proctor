@@ -536,6 +536,7 @@ type Runner struct {
 	runID    string
 	queue    *Queue
 	ran      []SpecFile
+	stopped  string
 
 	failingInv map[string]bool
 	invOutside bool
@@ -999,7 +1000,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 	}
 	groups := map[string]*tableGroup{}
 	var shown []Progress
-	next := r.order()
+	next := r.order(func() bool { return stopAll != "" })
 	for {
 		f, ok := next()
 		if !ok {
@@ -1135,6 +1136,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 		}
 	}
 	out.Aborted = ctx.Err() != nil
+	r.stopped = stopAll
 	r.fixtureOutcome(out)
 	r.noteRestarts(out)
 	r.sess.close()
@@ -1178,7 +1180,7 @@ func (o *Outcome) add(p string, sc model.Scenario, res ScenarioResult) {
 
 func resultKey(spec, table, id string) string { return spec + "\x00" + table + "\x00" + id }
 
-func (r *Runner) order() func() (SpecFile, bool) {
+func (r *Runner) order(stopped func() bool) func() (SpecFile, bool) {
 	pending := append([]SpecFile{}, r.queue.First...)
 	last := false
 	return func() (SpecFile, bool) {
@@ -1186,7 +1188,11 @@ func (r *Runner) order() func() (SpecFile, bool) {
 			if last {
 				return SpecFile{}, false
 			}
-			u, ok := r.queue.take()
+			var u []SpecFile
+			ok := false
+			if !stopped() {
+				u, ok = r.queue.take()
+			}
 			if !ok {
 				pending, last = append(pending, r.queue.Last...), true
 				continue
@@ -1200,6 +1206,13 @@ func (r *Runner) order() func() (SpecFile, bool) {
 }
 
 func (r *Runner) Ran() []SpecFile { return r.ran }
+
+func (r *Runner) Stopped() (reason, message string) {
+	if r.stopped != "" && r.fix != nil && r.fix.notice != "" {
+		return r.stopped, r.fix.notice
+	}
+	return r.stopped, ""
+}
 
 func (o *Outcome) checkStarted(specs []SpecFile) {
 	have := map[string]int{}

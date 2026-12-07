@@ -35,7 +35,7 @@ Each scenario, table case and step is PASS, FAIL, ERROR or NOT_RUN. FAIL means t
 | `handle_close_failed` | A handle the scenario opened, such as a connection or a process a step started, failed to close at the end of the scenario, or couldn't be closed because its driver had stopped (`gone`), so what it holds may still be open or running: a passing scenario became ERROR, its steps keep their results, its `message` names each such handle with its driver and the step that opened it, and the scenario's `handles` says why; a failing scenario stays FAIL. In a table, the row counts as one that didn't pass for the later rows' cleanup and the teardown ([Handles](driver-protocol.md#handles)) |
 | `handle_not_open` | The handle the step names with `on` isn't open, because the step that opens it failed or didn't run |
 | `identity_check_failed` | The [identity check](configuration.md) failed, so no scenario ran (exit 3, or 2 when a request errored) |
-| `instance_not_started` | The scenario's [instance](../guides/parallel-instances.md), or, for a queued file that no instance took, every instance, didn't start, because its `up` script failed, its binding couldn't be used, its drivers couldn't start or `prepare` failed; its message names the instance, and why is given once, in the instance's `problem` |
+| `instance_not_started` | The scenario's [instance](../guides/parallel-instances.md) didn't start, because its `up` script failed, its binding couldn't be used, its drivers couldn't start or `prepare` failed; its message names the instance, and why is given once, in the instance's `problem`. A queued file that no instance took, because none started, is reported under instance 1 with a message saying no instance started |
 | `internal` | A panic inside Proctor; a scenario it hits is ERROR and the run goes on |
 | `invariant_error` | An environment invariant couldn't be checked, so whether the environment is clean is unknown: before the first scenario no scenario runs (exit 2); after a scenario a PASS becomes ERROR |
 | `left_state_behind` | An [environment invariant](../guides/specifications.md#environment-invariants) didn't hold after the scenario, which had started clean; a PASS becomes ERROR |
@@ -438,7 +438,7 @@ An instance:
 | `programs` | object | when the binding gives them | each program's `path`, `built_sha256` and `running_sha256`, the SHA-256 Proctor read from the file |
 | `sha256` | object | | the SHA-256 of each protected input, with a `protected_paths:<path>` key for each file only `protected_paths` protects (INT-16) |
 | `proctor_version` | text | | the version of the `proctor` that ran |
-| `environment` | text | | the binding's `environment`, which every instance's binding gives, or `unnamed` |
+| `environment` | text | | the binding's `environment`, instance 1's on more than one instance (each instance's is its `instances.runs[].target`), or `unnamed` |
 | `ci_run_id`, `ci_run_attempt` | text | in GitHub Actions | the workflow run and its attempt |
 | `run_id` | text | once the run started | the run's ID |
 | `started_at`, `ended_at` | text | | when it started and ended |

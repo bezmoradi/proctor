@@ -11,7 +11,7 @@ type PlanFile struct {
 	Group     string
 	Place     string
 	Scenarios int
-	Steps     float64
+	Steps     int
 }
 
 type Plan struct {
@@ -21,7 +21,7 @@ type Plan struct {
 
 func MakePlan(files []PlanFile) Plan {
 	var p Plan
-	var steps []float64
+	var steps []int
 	for i, f := range files {
 		if f.Scenarios == 0 {
 			continue

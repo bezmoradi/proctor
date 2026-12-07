@@ -92,6 +92,11 @@ drivers:
           args: [run, -c, proctor/environments/selfcheck/instances/proctor.yaml, --instances, "3", --no-progress, --json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
+        run-instances-one:
+          program: proctor
+          args: [run, -c, proctor/environments/selfcheck/instances/proctor.yaml, --instances, "1", --no-progress, --json]
+          kind: observe
+          env: [PROCTOR_NO_UPDATE_CHECK]
         run-instances-split:
           program: proctor
           args: [run, -c, proctor/environments/selfcheck/instances-split/proctor.yaml, --instances, "2", --no-progress, --json]
@@ -208,6 +213,11 @@ drivers:
         runstate-instances-down:
           program: proctor
           args: [run, -c, proctor/environments/selfcheck/runstate-instances/proctor.yaml, --instances, "2", --no-progress, --json]
+          kind: observe
+          env: [PROCTOR_NO_UPDATE_CHECK]
+        runstate-instances-stopped:
+          program: proctor
+          args: [run, -c, proctor/environments/selfcheck/runstate-instances-stopped/proctor.yaml, --instances, "2", --ready-timeout, 1s, --no-progress, --json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         runstate-instances-up:

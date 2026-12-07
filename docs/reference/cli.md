@@ -98,4 +98,4 @@ RESULT: FAILED: 2 failed, 1 error, 0 not run, 3 passed of 6 scenarios (exit 1, l
 - Before those, one line for each validation finding, integrity violation, error and instance that didn't start, labelled `INVALID`, `INTEGRITY` or `ERROR` as the full output labels it, so a run that stopped before it sent anything says why.
 - Last, the `RESULT` line, with the counts before the usual `(exit <n>, <mode>)`, or `no scenario was run`. A run that passed prints only that line.
 
-It writes no progress lines and no plan on stderr, as with `--no-progress`. `--report` still writes the whole JSON report, so `proctor report show ID FILE` can show a scenario's steps. The exit code is the run's. It works in every mode, and isn't taken with `--json` (exit 3).
+It writes no progress lines on stderr, as with `--no-progress`, and no line saying the run starts fewer instances than `--instances` asks for. `--report` still writes the whole JSON report, so `proctor report show ID FILE` can show a scenario's steps. The exit code is the run's. It works in every mode, and isn't taken with `--json` (exit 3).

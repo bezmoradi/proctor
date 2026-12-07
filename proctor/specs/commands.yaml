@@ -566,7 +566,7 @@ scenarios:
           matches: { $.stdout_text: "(?ms).*^report\\.verdict_cancelled 0\\.9\\.1$.*" }
 
   - id: CMD-015
-    name: an authoritative rehearsal starts two instances with the base commit's scripts, checks each one's binding, has both take files from one queue and reports one run, and refuses instances whose bindings name different builds (ENV-02)
+    name: an authoritative rehearsal starts two instances with the base commit's scripts, each naming its own environment, checks each one's binding, has both take files from one queue and reports one run, and refuses instances whose bindings name different builds (ENV-02)
     steps:
       - id: two
         do: cli.run
@@ -579,7 +579,9 @@ scenarios:
             $.stdout_json.mode: rehearsal
             $.stdout_json.summary.scenarios: 2
             $.stdout_json.summary.passed: 2
-            $.stdout_json.provenance.environment: auth-instances
+            $.stdout_json.provenance.environment: auth-instances-1
+            $.stdout_json.instances.runs[0].target: auth-instances-1
+            $.stdout_json.instances.runs[1].target: auth-instances-2
             $.stdout_json.provenance.image.built_digest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
             $.stdout_json.instances.runs[0].up.exit_code: 0
             $.stdout_json.instances.runs[1].up.exit_code: 0
@@ -600,7 +602,7 @@ scenarios:
           equal:
             $.exit_code: 3
             $.stdout_json.result: invalid
-            $.stdout_json.errors: ["instance 2's binding names another environment, image or programs than instance 1's; every instance of an authoritative run must name the same environment and run the same build, so its result is one build's (ENV-02)"]
+            $.stdout_json.errors: ["instance 2's binding names another image, images or programs than instance 1's; every instance of an authoritative run must run the same build, so its result is one build's (ENV-02)"]
             $.stdout_json.summary.not_run: 2
             "$.stdout_json.scenarios[0].reason": configuration_error
           length: { $.stdout_json.instances.runs: 2 }
