@@ -15,7 +15,7 @@ flowchart LR
   cmd -->|"terminal, JSON report, job summary"| out["outputs"]
 ```
 
-In local mode, `commands` runs the environment's scripts (`lifecycle`), one runner for each instance at once, and merges their results into one report. `proctor env` runs the same scripts for an instance that stays up between runs, and `--base-environment` runs the base commit's, copied from its Git objects. In authoritative mode, `commands` also verifies the job's identity and asks GitHub for CODEOWNERS errors (`github`), reads the inputs from the tested commit (`gitrepo`), and lists the protected changes against the base (`protdiff`), before any driver starts.
+In local mode, `commands` runs the environment's scripts (`lifecycle`), one runner for each instance at once, and merges their results into one report. `proctor env` runs the same scripts for an instance that stays up between runs, and an authoritative run runs the base commit's, copied from its Git objects. In authoritative mode, `commands` also verifies the job's identity and asks GitHub for CODEOWNERS errors (`github`), reads the inputs from the tested commit (`gitrepo`), and lists the protected changes against the base (`protdiff`), before any driver starts.
 
 ## Packages
 
@@ -32,7 +32,7 @@ In local mode, `commands` runs the environment's scripts (`lifecycle`), one runn
 | `internal/transcript`, `internal/applogs` | Approved transcripts, and reading, checking and approving application logs |
 | `internal/protdiff` | The semantic diff of protected changes and weakenings |
 | `internal/gitrepo`, `internal/github` | Reading Git objects; GitHub's OIDC token and CODEOWNERS API |
-| `internal/lifecycle` | [Environment scripts](guides/environments.md) and their `PROCTOR_ENV_FILE`, instance slots, and the plan that shares files among instances |
+| `internal/lifecycle` | [Environment scripts](guides/environments.md) and their `PROCTOR_ENV_FILE`, instance slots, and the queue order of the files instances take |
 | `internal/mutate`, `internal/mutreport` | Mutation runs and the HTML report |
 
 ## Repository layout

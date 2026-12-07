@@ -641,7 +641,7 @@ scenarios:
             $.stdout_json.report.findings: 18
 
   - id: VAL-017
-    name: run refuses --instances above instances.max, with --authoritative, and above 1 without instances.max
+    name: run refuses --instances above instances.max, an authoritative run above the base commit's instances.max, and above 1 without instances.max
     steps:
       - id: over-max
         do: cli.run
@@ -658,9 +658,8 @@ scenarios:
         expect:
           equal:
             $.exit_code: 3
-            $.stdout_text: ""
           contains:
-            $.stderr_text: "--instances is for local runs: an authoritative run checks one environment, which the trusted workflow or --base-environment starts (ENV-02)"
+            $.stdout_text: "INVALID   --instances 3 is more than environment.instances.max (2) in the base commit's proctor.yaml, whose environment scripts start the instances; give at most 2, or, once each instance's up script gives it its own state, such as its own database and host ports, raise instances.max there (ENV-02)\n\nNo scenario was run.\nRESULT: INVALID (exit 3, rehearsal, non-authoritative)\n"
       - id: no-max
         do: cli.run
         with: { command: validation-features-unsafe }

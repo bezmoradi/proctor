@@ -7,21 +7,21 @@ drivers:
       commands:
         rehearse-dir:
           program: proctor
-          args: [run, --authoritative, --rehearse, -c, proctor/proctor.yaml, --base, HEAD~1, --binding, "${instance.dir}/auth-binding.yaml", --report, "${instance.dir}/dir.json", --json]
+          args: [run, --authoritative, --rehearse, -c, proctor/proctor.yaml, --base, HEAD~1, --report, "${instance.dir}/dir.json", --json]
           dir: ${instance.dir}/dir
           fixed_env: { PROCTOR_NO_UPDATE_CHECK: "1" }
           kind: observe
           targets: [checks]
         rehearse-root:
           program: proctor
-          args: [run, --authoritative, --rehearse, -c, proctor/proctor.yaml, --base, HEAD~1, --binding, "${instance.dir}/auth-binding.yaml", --report, "${instance.dir}/root.json", --json]
+          args: [run, --authoritative, --rehearse, -c, proctor/proctor.yaml, --base, HEAD~1, --report, "${instance.dir}/root.json", --json]
           dir: ${instance.dir}/root
           fixed_env: { PROCTOR_NO_UPDATE_CHECK: "1" }
           kind: observe
           targets: [checks]
         rehearse-comment:
           program: proctor
-          args: [run, --authoritative, --rehearse, -c, proctor/proctor.yaml, --base, HEAD~1, --binding, "${instance.dir}/auth-binding.yaml", --report, "${instance.dir}/comment.json", --json]
+          args: [run, --authoritative, --rehearse, -c, proctor/proctor.yaml, --base, HEAD~1, --report, "${instance.dir}/comment.json", --json]
           dir: ${instance.dir}/comment
           fixed_env: { PROCTOR_NO_UPDATE_CHECK: "1" }
           kind: observe

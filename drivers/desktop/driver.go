@@ -424,7 +424,7 @@ func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 	return protocol.ProveResult{Proofs: []protocol.Proof{{
 		Name:   "wrapper",
 		Status: protocol.ProofProven,
-		Detail: fmt.Sprintf("the driver reaches the desktop only through the binding's wrapper %s, followed by python3 -u -c and a short loader; the wrapper's program %s has sha256 %s, which the driver checks again each time it starts a session. The binding, which the job writes, chose it; what the wrapper reaches, such as a container, is the job's to prove", w.describe(), w.path, w.sha256),
+		Detail: fmt.Sprintf("the driver reaches the desktop only through the binding's wrapper %s, followed by python3 -u -c and a short loader; the wrapper's program %s has sha256 %s, which the driver checks again each time it starts a session. The binding, which the environment's up script writes, chose it; what the wrapper reaches, such as a container, is the job's to prove", w.describe(), w.path, w.sha256),
 	}, {
 		Name:   "helper",
 		Status: protocol.ProofProven,

@@ -30,16 +30,18 @@ scenarios:
           contains: { $.stdout_text: "RESULT: PASSED" }
 
   - id: SELF-004
-    name: a local proctor run refuses --binding and points at the environment scripts, whose up writes the binding
+    name: proctor run has no --binding, in a local run or an authoritative one, since every run reads the binding its environment's up script writes
     steps:
       - id: run
         do: cli.run
         with: { command: run-local-binding }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains:
-            $.stderr_text: "proctor run: --binding is only for --authoritative: a local run starts the application with proctor.yaml's environment scripts and reads the binding their up script writes, so give proctor.yaml environment: { up, down } and run proctor run"
-          matches: { $.stderr_text: "(?s).*\\(ENV-08\\)\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown flag: --binding\nRun 'proctor --help' for usage.\n" }
+      - id: authoritative
+        do: cli.run
+        with: { command: commands-auth, args: [--binding, proctor/environments/selfcheck/run/environments/local.yaml, --base, HEAD] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown flag: --binding\nRun 'proctor --help' for usage.\n" }
 
   - id: SELF-005
     name: proctor init below the repository's root refuses and writes nothing
@@ -282,7 +284,7 @@ scenarios:
           contains: { $.stderr_text: "--report is required with --authoritative (MODE-05)" }
 
   - id: SELF-018
-    name: proctor version --features lists parallel instances and the cleanup additions
+    name: proctor version --features lists parallel instances, in authoritative runs too, the shared queue and the cleanup additions
     steps:
       - id: features
         do: cli.run
@@ -290,10 +292,10 @@ scenarios:
         expect:
           equal: { $.exit_code: 0, $.stdout_truncated: false }
           matches:
-            $.stdout_text: "(?ms).*^cleanup\\.expect_one_of .*^cleanup\\.retry .*^diff\\.cleanup_outcomes .*^diff\\.placement .*^environment .*^environment\\.prepare .*^instance\\.values .*^invariants\\.outside_application .*^invariants\\.sample_once .*^manifest\\.groups .*^manifest\\.place .*^mutate\\.instance_slot .*^report\\.scenario_duration .*^run\\.instances .*^run\\.timings .*^run\\.timings_kept .*"
+            $.stdout_text: "(?ms).*^cleanup\\.expect_one_of .*^cleanup\\.retry .*^diff\\.cleanup_outcomes .*^diff\\.placement .*^environment .*^environment\\.prepare .*^instance\\.values .*^invariants\\.outside_application .*^invariants\\.sample_once .*^manifest\\.groups .*^manifest\\.place .*^mutate\\.instance_slot .*^report\\.scenario_duration .*^run\\.base_environment_instances .*^run\\.instances .*^run\\.instances_queue .*"
 
   - id: SELF-019
-    name: a run on three instances starts each with its own state, even when its up script empties its own folder, keeps a group together, weighs files by their steps, names the file that sets the floor beside the busiest instance, places files on every instance, stops what an up script left running and reports one run
+    name: a run on three instances starts each with its own state, even when its up script empties its own folder, has each take files from one queue, keeping a group together, places files first and last on every instance, stops what an up script left running and reports one run; on one instance it runs the files in manifest order
     steps:
       - id: run
         do: cli.run
@@ -305,26 +307,31 @@ scenarios:
             $.stdout_json.result: passed
             $.stdout_json.summary.scenarios: 8
             $.stdout_json.summary.passed: 8
-            $.stdout_json.instances.runs[0].specifications: [first, a, last]
-            $.stdout_json.instances.runs[1].specifications: [first, c, last]
-            $.stdout_json.instances.runs[2].specifications: [first, b1, b2, last]
+            "$.stdout_json.instances.runs[0].specifications[0]": first
+            "$.stdout_json.instances.runs[1].specifications[0]": first
+            "$.stdout_json.instances.runs[2].specifications[0]": first
+            "$.stdout_json.instances.runs[0].specifications[-1]": last
+            "$.stdout_json.instances.runs[1].specifications[-1]": last
+            "$.stdout_json.instances.runs[2].specifications[-1]": last
             $.stdout_json.instances.runs[0].up.exit_code: 0
             $.stdout_json.instances.runs[1].up.exit_code: 0
             $.stdout_json.instances.runs[2].up.exit_code: 0
             $.stdout_json.instances.runs[0].down.exit_code: 0
             $.stdout_json.instances.runs[1].down.exit_code: 0
             $.stdout_json.instances.runs[2].down.exit_code: 0
-          matches: { "$.stdout_json.instances.runs[0].name": "selfcheck-[0-9]+", "$.stdout_json.scenarios[1].duration_ms": "^[0-9]+(\\.[0-9]+)?$", "$.stdout_json.instances.runs[1].left_running[0]": "sleep \\(pid [0-9]+\\)", "$.stderr_text": "(?s).*\n  first on every instance, adding weight 1\\.0 to each: first\n  last on every instance, adding weight 1\\.0 to each: last\n.*" }
-          contains: { $.stderr_text: "weights: each scenario's steps, a table's rows sharing one row's, as --timings none asks" }
+          matches: { "$.stdout_json.instances.runs[0].name": "selfcheck-[0-9]+", "$.stdout_json.scenarios[1].duration_ms": "^[0-9]+(\\.[0-9]+)?$", "$.stdout_json.instances.runs[1].left_running[0]": "sleep \\(pid [0-9]+\\)", "$.stdout_text": "(?s).*\"b1\",\\s*\"b2\".*" }
           length: { $.stdout_json.scenarios: 12, $.stdout_json.instances.runs: 3, "$.stdout_json.instances.runs[1].left_running": 1 }
           absent: ["$.stdout_json.instances.runs[0].left_running", "$.stdout_json.instances.runs[2].left_running"]
-      - id: floor
+      - id: one
         do: cli.run
-        with: { command: run-instances }
+        with: { command: run-instances-one }
         timeout: 60s
         expect:
-          equal: { $.exit_code: 0 }
-          contains: { $.stderr_text: "floor: 3.0, the weight of the heaviest file, a, which one instance runs whole; this run's busiest instance, 1, is at the floor; by the weights alone (step counts, not durations), 3 instance(s) bring the busiest down to the floor, and more can't finish sooner" }
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.instances.runs[0].specifications: [first, a, b1, b2, c, last]
+          length: { $.stdout_json.instances.runs: 1 }
 
   - id: SELF-020
     name: a local run of a configuration without environment is refused, --instances or not, since only the environment scripts say where the application runs
@@ -411,17 +418,6 @@ scenarios:
           equal: { $.exit_code: 3 }
           contains: { $.stdout_text: "EXE-16  proctor/environments/selfcheck/invalid-instances/specs/two.yaml: scenario W-002 cleanup[0] (stop): expect_one_of lists 1 expectation" }
 
-  - id: SELF-024
-    name: without --timings, a run on three instances shares files out by the durations earlier runs of this checkout kept, or by steps where none were kept, as in the authoritative sandbox whose /tmp each run starts empty
-    steps:
-      - id: kept
-        do: cli.run
-        with: { command: run-instances-kept }
-        timeout: 60s
-        expect:
-          equal: { $.exit_code: 0, $.stdout_json.result: passed }
-          matches: { $.stderr_text: "(?s).*  weights: (scenario durations from the earlier runs of this checkout \\(/[^\n]*/proctor-instances/selfcheck/checkouts/[0-9a-f]{16}/timings\\.json\\)|each scenario's steps, a table's rows sharing one row's, as no earlier run of this checkout recorded durations).*" }
-
   - id: SELF-025
     name: a placed scenario that fails on one instance of two fails the run, counted once, while the other files pass
     steps:
@@ -439,11 +435,11 @@ scenarios:
           length: { $.stdout_json.scenarios: 4, $.stdout_json.instances.runs: 2 }
 
   - id: SELF-029
-    name: a file whose manifest entry has split runs its scenarios on three instances, each table whole, with results in the file's order; its cli commands run in the instance's folder with fixed and per-step variables and multi-line arguments, and prepare's shared folder reaches up
+    name: a file whose manifest entry has split puts each of its scenarios in the queue, each table whole, for three instances to take, with results in the file's order; its cli commands run in the instance's folder with fixed and per-step variables and multi-line arguments, and prepare's shared folder reaches up
     steps:
       - id: run
         do: cli.run
-        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/instances-split-scenarios/proctor.yaml, --instances, "3", --timings, none, --json] }
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/instances-split-scenarios/proctor.yaml, --instances, "3", --json] }
         timeout: 60s
         expect:
           equal:
@@ -451,16 +447,11 @@ scenarios:
             $.stdout_json.result: passed
             $.stdout_json.summary.scenarios: 7
             $.stdout_json.summary.passed: 7
-            $.stdout_json.instances.runs[0].specifications: [many]
-            $.stdout_json.instances.runs[1].specifications: [many]
-            $.stdout_json.instances.runs[2].specifications: [many]
             $.stdout_json.scenarios[0].id: SPL-001
             $.stdout_json.scenarios[1].id: SPL-002
             $.stdout_json.scenarios[4].id: SPL-005
             $.stdout_json.scenarios[5].id: ci-set
             $.stdout_json.scenarios[6].id: ci-empty
-          matches:
-            $.stderr_text: "(?s)proctor run: 3 instance\\(s\\)\n.*: many \\(2 of 7 scenarios\\)\n.*: many \\(3 of 7 scenarios\\)\n.*  floor: 2\\.0, the weight of the heaviest scenario, SPL-001 in many, which one instance runs whole;.*"
           length: { $.stdout_json.scenarios: 7, $.stdout_json.instances.runs: 3 }
 
   - id: SELF-027

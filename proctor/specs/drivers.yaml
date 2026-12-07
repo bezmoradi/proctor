@@ -130,7 +130,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 3 }
           contains:
-            $.stdout_text: "instance 1 (drivers-cli-located-1) didn't start; the reason is given once, on the instance's line above"
+            $.stdout_text: "no instance started, so no instance took this file; why each didn't is given once, on its instance's line above"
           matches:
             $.stdout_text: "(?s).*\nERROR +instance 1: driver cli: configure was refused: invalid_request: policy: commands\\.bare: argument 1 \\(scripts/build\\.sh\\) is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\); policy: commands\\.folder: argument 1 \\(scripts\\) is in the repository's unprotected tree[^;]*;[^;]*name a folder outside the repository[^;]*\\(CLI-04\\); policy: commands\\.long: argument 1 \\(--file=scripts/build\\.sh\\) \\(scripts/build\\.sh\\) is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\); policy: commands\\.program: program scripts/build\\.sh is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\); policy: commands\\.runner: program [^ ]*/drivers-cli-located/bin/make reads Makefile, makefile or GNUmakefile from its working folder, the repository root, which is in the repository's unprotected tree[^;]*;[^;]*/checks/Makefile[^;]*\\(CLI-04\\); policy: commands\\.short: argument 1 \\(-f=scripts/build\\.sh\\) \\(scripts/build\\.sh\\) is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\)\n.*"
 
@@ -396,7 +396,7 @@ scenarios:
           equal: { $.exit_code: 0 }
 
   - id: DRV-014
-    name: proctor-sim ws on two instances sends a route's frames, answers a matching message and closes with its code, records what the client sent and a client's close during a delayed reply, takes a scenario's script and refusal, keeps each instance's sessions apart and refuses a bad route file; a known secret the client sends it fails the read in that scenario only; the ws driver connects over wss with ca_bundle; an http fake names the ws sim its endpoint answers as; validate refuses wrong ws fake steps
+    name: proctor-sim ws on two instances sends a route's frames, answers a matching message and closes with its code, records what the client sent and a client's close during a delayed reply, takes a scenario's script and refusal, keeps each instance's sessions apart, each instance taking one of the two files from the queue, and refuses a bad route file; a known secret the client sends it fails the read in that scenario only; the ws driver connects over wss with ca_bundle; an http fake names the ws sim its endpoint answers as; validate refuses wrong ws fake steps
     steps:
       - id: run
         do: cli.run
@@ -427,10 +427,9 @@ scenarios:
             "$.stdout_json.scenarios[8].id": W-009
             "$.stdout_json.scenarios[8].result": PASS
             "$.stdout_json.scenarios[9].id": W-101
-            "$.stdout_json.scenarios[9].instance": 2
-            "$.stdout_json.instances.runs[0].specifications": [stream]
-            "$.stdout_json.instances.runs[1].specifications": [alone]
           length: { $.stdout_json.instances.runs: 2, "$.stdout_json.scenarios[6].steps[5].assertions": 1 }
+          matches:
+            $.stdout_text: '(?s).*"specifications": \[\s*"stream"\s*\].*"specifications": \[\s*"alone"\s*\].*|(?s).*"specifications": \[\s*"alone"\s*\].*"specifications": \[\s*"stream"\s*\].*'
           contains:
             "$.stdout_json.scenarios[6].steps[5].message": "the secret saved as \"grant\" is in what the application sent to stream, the fake of a service it calls, at $.entries[1].messages[0].json.grant (shown as [redacted])"
       - id: http-fake-on-ws-sim

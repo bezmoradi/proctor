@@ -14,11 +14,12 @@ const (
 )
 
 type Part struct {
-	Instance model.Instance
-	Specs    []SpecFile
-	Outcome  *Outcome
-	Code     int
-	Problem  string
+	Instance    model.Instance
+	Outcome     *Outcome
+	Code        int
+	Problem     string
+	Stopped     string
+	StopMessage string
 }
 
 var exitRank = map[int]int{0: 0, ExitError: 1, 1: 2, ExitInvalid: 3, ExitIntegrity: 4}
@@ -33,9 +34,50 @@ func WorseExit(a, b int) int {
 func InstanceNotStarted(specs []SpecFile, in model.Instance) *Outcome {
 	out := NotStarted(specs, ReasonInstanceNotStarted, nil)
 	for i := range out.Scenarios {
-		out.Scenarios[i].Message = fmt.Sprintf("instance %d (%s) didn't start; the reason is given once, on the instance's line above (instances.runs[].problem in JSON)", in.Index, in.Name)
+		out.Scenarios[i].Message = NotStartedMessage(in)
 	}
 	return out
+}
+
+func NotStartedMessage(in model.Instance) string {
+	return fmt.Sprintf("instance %d (%s) didn't start; the reason is given once, on the instance's line above (instances.runs[].problem in JSON)", in.Index, in.Name)
+}
+
+func AddLeftOver(queue *Queue, parts []Part) {
+	rest := queue.Rest()
+	if len(rest) == 0 {
+		return
+	}
+	for _, p := range parts {
+		if p.Stopped == "" || p.Outcome == nil {
+			continue
+		}
+		msg := p.StopMessage
+		if msg == "" {
+			msg = fmt.Sprintf("instance %d (%s) stopped (%s) before it took this file from the queue, and no other instance took it", p.Instance.Index, p.Instance.Name, p.Stopped)
+		}
+		AddNotRun(p.Outcome, rest, p.Stopped, msg)
+		return
+	}
+	for _, p := range parts {
+		if p.Outcome != nil && p.Code != 0 {
+			AddNotRun(p.Outcome, rest, ReasonInstanceNotStarted, "no instance started, so no instance took this file; why each didn't is given once, on its instance's line above (instances.runs[].problem in JSON)")
+			return
+		}
+	}
+}
+
+func AddNotRun(o *Outcome, specs []SpecFile, reason, message string) {
+	for _, f := range specs {
+		if f.Spec == nil {
+			continue
+		}
+		for _, sc := range f.Spec.Scenarios {
+			res := notRunScenario(f.Path, sc, reason)
+			res.Message = message
+			o.add(f.Path, sc, res)
+		}
+	}
 }
 
 func Merge(runID string, parts []Part, want []SpecFile, placed map[string]bool, order map[string]int) *Outcome {
@@ -99,6 +141,45 @@ func Merge(runID string, parts []Part, want []SpecFile, placed map[string]bool, 
 		out.Readiness = "ready"
 	}
 	out.Target = strings.Join(targets, ", ")
+	out.sortResults(want, placed, order)
+	out.checkCoverage(want, placed, parts)
+	out.summarizeOnce()
+	s := &out.Summary
+	switch {
+	case len(out.Violations) > 0:
+		out.ExitCode = ExitIntegrity
+	case out.Identity != nil && out.Identity.Result == Fail:
+		out.ExitCode = ExitInvalid
+	case s.Failed > 0 || out.LogSecrets.failed():
+		out.ExitCode = 1
+	case s.Errors > 0 || s.NotRun > 0 || s.Scenarios == 0 || out.Aborted:
+		out.ExitCode = ExitError
+	}
+	out.ExitCode = WorseExit(out.ExitCode, setupCode)
+	out.Result = resultNames[out.ExitCode]
+	out.Summary.IntegrityViolations = append([]string{}, out.Violations...)
+	return out
+}
+
+var resultNames = map[int]string{0: "passed", 1: "failed", ExitError: "error", ExitInvalid: "invalid", ExitIntegrity: "integrity_violation"}
+
+func Combine(runID string, parts []Part, want []SpecFile, placed map[string]bool, order map[string]int) *Outcome {
+	if len(parts) != 1 || parts[0].Outcome == nil {
+		return Merge(runID, parts, want, placed, order)
+	}
+	p := parts[0]
+	out := p.Outcome
+	out.sortResults(want, nil, order)
+	out.checkCoverage(want, nil, parts)
+	out.Summary = Summary{}
+	out.finish()
+	out.ExitCode = WorseExit(out.ExitCode, p.Code)
+	out.Result = resultNames[out.ExitCode]
+	out.Summary.IntegrityViolations = append([]string{}, out.Violations...)
+	return out
+}
+
+func (o *Outcome) sortResults(want []SpecFile, placed map[string]bool, order map[string]int) {
 	pos := map[string]int{}
 	for _, f := range want {
 		if f.Spec == nil {
@@ -121,8 +202,8 @@ func Merge(runID string, parts []Part, want []SpecFile, placed map[string]bool, 
 		}
 		return pos[keyA] < pos[keyB]
 	}
-	sort.SliceStable(out.Scenarios, func(i, j int) bool {
-		a, b := out.Scenarios[i], out.Scenarios[j]
+	sort.SliceStable(o.Scenarios, func(i, j int) bool {
+		a, b := o.Scenarios[i], o.Scenarios[j]
 		return before(a.Spec, b.Spec, resultKey(a.Spec, a.tableKey, a.ID), resultKey(b.Spec, b.tableKey, b.ID), a.Instance, b.Instance)
 	})
 	firstRow := func(t TableResult) string {
@@ -131,27 +212,10 @@ func Merge(runID string, parts []Part, want []SpecFile, placed map[string]bool, 
 		}
 		return resultKey(t.Spec, t.key, t.Rows[0].Case)
 	}
-	sort.SliceStable(out.Tables, func(i, j int) bool {
-		a, b := out.Tables[i], out.Tables[j]
+	sort.SliceStable(o.Tables, func(i, j int) bool {
+		a, b := o.Tables[i], o.Tables[j]
 		return before(a.Spec, b.Spec, firstRow(a), firstRow(b), a.Instance, b.Instance)
 	})
-	out.checkCoverage(want, placed, parts)
-	out.summarizeOnce()
-	s := &out.Summary
-	switch {
-	case len(out.Violations) > 0:
-		out.ExitCode = ExitIntegrity
-	case out.Identity != nil && out.Identity.Result == Fail:
-		out.ExitCode = ExitInvalid
-	case s.Failed > 0 || out.LogSecrets.failed():
-		out.ExitCode = 1
-	case s.Errors > 0 || s.NotRun > 0 || s.Scenarios == 0 || out.Aborted:
-		out.ExitCode = ExitError
-	}
-	out.ExitCode = WorseExit(out.ExitCode, setupCode)
-	out.Result = map[int]string{0: "passed", 1: "failed", ExitError: "error", ExitInvalid: "invalid", ExitIntegrity: "integrity_violation"}[out.ExitCode]
-	out.Summary.IntegrityViolations = append([]string{}, out.Violations...)
-	return out
 }
 
 func (o *Outcome) checkCoverage(want []SpecFile, placed map[string]bool, parts []Part) {
@@ -198,7 +262,7 @@ func (o *Outcome) checkCoverage(want []SpecFile, placed map[string]bool, parts [
 	}
 	sort.Strings(twice)
 	if len(missing) > 0 {
-		o.Violations = append(o.Violations, fmt.Sprintf("%s: the instances' shares left out %d selected scenario(s), so the run checked less than one run would: %s; this is a bug in Proctor, so report it with the run's report", CoverageRule, len(missing), strings.Join(missing, ", ")))
+		o.Violations = append(o.Violations, fmt.Sprintf("%s: the instances left out %d selected scenario(s), so the run checked less than one run would: %s; this is a bug in Proctor, so report it with the run's report", CoverageRule, len(missing), strings.Join(missing, ", ")))
 	}
 	if len(twice) > 0 {
 		o.Violations = append(o.Violations, fmt.Sprintf("%s: the instances ran %d scenario(s) more often than the selection asks: %s; this is a bug in Proctor, so report it with the run's report", CoverageRule, len(twice), strings.Join(twice, ", ")))

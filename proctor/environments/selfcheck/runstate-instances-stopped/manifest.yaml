@@ -1,0 +1,5 @@
+specifications:
+  - { id: a, path: specs/a.yaml }
+  - { id: b, path: specs/b.yaml }
+  - { id: c, path: specs/c.yaml }
+  - { id: d, path: specs/d.yaml }

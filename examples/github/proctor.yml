@@ -72,7 +72,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           BUILT: ${{ needs.build.outputs.digest }}
         run: |
-          "$PROCTOR_BIN/proctor" run --authoritative --github-event --base-environment --config proctor/proctor.yaml \
+          "$PROCTOR_BIN/proctor" run --authoritative --github-event --config proctor/proctor.yaml \
             --environment-var APP_IMAGE=proctor-verify-app:tested --environment-var "APP_BUILT_DIGEST=$BUILT" \
             --report "$RUNNER_TEMP/report-$GITHUB_RUN_ATTEMPT.json"
       - name: Upload the report

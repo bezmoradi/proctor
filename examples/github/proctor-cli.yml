@@ -116,33 +116,21 @@ jobs:
           BUILT: ${{ needs.build.outputs.sha256 }}
           APPROVED: ${{ needs.approval.outputs.approved_head }}
         run: |
-          ws=$(pwd -P)
           temp=$(cd "$RUNNER_TEMP" && pwd -P)
           if ! printf '%s' "$TOOL" | grep -qE '^[a-z0-9][a-z0-9_.-]{0,62}$'; then
             echo "::error::TOOL must be lower-case letters, digits, '.', '_' and '-'."
             exit 1
           fi
-          for value in "$ws" "$temp" "$PROCTOR_BIN" "$TOOL_IMAGE"; do
-            if ! printf '%s' "$value" | grep -qE '^[A-Za-z0-9/._:@-]+$'; then
-              echo "::error::$value can't be written into the binding."
-              exit 1
-            fi
-          done
-          umask 077
-          binding="$RUNNER_TEMP/binding.yaml"
-          {
-            printf 'environment: github-actions\n'
-            printf 'programs:\n  %s: { path: "%s", built_sha256: "%s" }\n' "$TOOL" "$temp/subject/$TOOL" "$BUILT"
-            printf 'drivers:\n  cli:\n    wrapper: ["%s", --image, "%s", --ro, "%s", --ro, "%s", --rw, "%s", --]\n' \
-              "$PROCTOR_BIN/proctor-sandbox" "$TOOL_IMAGE" "$ws" "$temp/subject" "$temp/work"
-          } > "$binding"
 
           set --
           if [ -n "$APPROVED" ]; then
             set -- --approved-head "$APPROVED"
           fi
           TMPDIR="$temp/proctor-tmp" "$PROCTOR_BIN/proctor" run --authoritative --github-event --config proctor/proctor.yaml \
-            --binding "$binding" --received "$RUNNER_TEMP/received" \
+            --environment-var "CLI_SANDBOX=$PROCTOR_BIN/proctor-sandbox" --environment-var "CLI_IMAGE=$TOOL_IMAGE" \
+            --environment-var "CLI_TOOL=$TOOL" --environment-var "CLI_PROGRAM=$temp/subject/$TOOL" \
+            --environment-var "CLI_BUILT=$BUILT" --environment-var "CLI_WORK=$temp/work" \
+            --received "$RUNNER_TEMP/received" \
             --report "$RUNNER_TEMP/report-$GITHUB_RUN_ATTEMPT.json" "$@"
       - name: Upload the report
         if: always()
@@ -151,9 +139,6 @@ jobs:
           name: proctor-report-${{ github.run_attempt }}
           path: ${{ runner.temp }}/report-${{ github.run_attempt }}.json
           if-no-files-found: error
-      - name: Delete the binding
-        if: always()
-        run: rm -f "$RUNNER_TEMP/binding.yaml"
 
   verdict:
     needs: [build, approval, verify]

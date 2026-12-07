@@ -1,12 +1,12 @@
 scenarios:
   - id: CMD-001
-    name: an authoritative run with no OIDC token and no GITHUB_TOKEN, a binding inside the checkout whose images don't match reports each problem (MODE-03, INT-11, REP-11, MODE-01, MODE-06 for a cli driver without a wrapper or a container), checks the cli commands' changes against the base (INT-23), exits 4 and runs nothing
+    name: an authoritative run with no OIDC token and no GITHUB_TOKEN reports both (MODE-03, INT-11), checks the cli commands' changes against the base (INT-23), exits 4 and starts nothing; its rehearsal starts the base commit's environment and refuses a binding its up script wrote whose images don't match (REP-11) and that gives a cli driver neither a wrapper nor a container (MODE-06)
     steps:
       - id: json
         do: cli.run
         with:
           command: commands-auth
-          args: [--json, --binding, proctor/environments/selfcheck/commands-auth/mismatched.yaml, --base, HEAD]
+          args: [--json, --base, HEAD]
         timeout: 60s
         expect:
           equal:
@@ -17,19 +17,13 @@ scenarios:
             $.stdout_json.trust.workflow_identity: unverified
             $.stdout_json.trust.workflow_changed: unknown
             $.stdout_json.trust.codeowners_errors: []
+            $.stdout_json.trust.environment: base
             $.stdout_json.provenance.repository: ""
-            $.stdout_json.provenance.environment: commands-auth
+            $.stdout_json.provenance.environment: unnamed
             $.stdout_json.violations:
-              - "REP-11: the running application was started from sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, not from the built image sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; start it from the built image"
-              - "REP-11: images: \"Bad_Name\" isn't a service name (lower-case letters, digits, '.', '_' and '-', at most 63)"
-              - "REP-11: images.db digests must be sha256: followed by 64 lowercase hex digits"
-              - "REP-11: the binding must give images.queue.built_digest and images.queue.running_digest"
-              - "REP-11: images.web: the running container was started from sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc, not from the built image sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; start it from the built image"
               - "MODE-03: the job offers no OIDC token, so the workflow that ran can't be verified; grant the job permissions: id-token: write (a pull request from a fork gets no token, so it can't give an authoritative result)"
               - "INT-11: can't ask GitHub to check CODEOWNERS: GITHUB_REPOSITORY and GITHUB_TOKEN must be set (the job needs contents: read)"
-            $.stdout_json.errors:
-              - "MODE-01: the binding proctor/environments/selfcheck/commands-auth/mismatched.yaml is inside the repository checkout; in authoritative mode it must come from outside it"
-              - "MODE-06: the binding gives the cli driver cli neither a wrapper nor a container, so its commands would run on the job's host, where a command can read the job's tokens and rewrite the report; in authoritative mode give drivers.cli.container, the environment's running container to run each command in, or drivers.cli.wrapper, a program outside the checkout that runs each command isolated from the host, such as proctor-sandbox"
+            $.stdout_json.errors: []
             $.stdout_json.trust.cli_commands: unchanged
             $.stdout_json.trust.cli_files_changed: []
             $.stdout_json.trust.approved_head: null
@@ -40,43 +34,69 @@ scenarios:
           matches:
             $.stdout_json.provenance.tested_commit: "[0-9a-f]{40}"
             $.stdout_json.provenance.base: "[0-9a-f]{40}"
-          length: { $.stdout_json.scenarios: 0, $.stdout_json.drivers: 0, $.stdout_json.summary.integrity_violations: 7 }
-          absent: [$.stdout_json.trust.approval_required]
+          length: { $.stdout_json.scenarios: 0, $.stdout_json.drivers: 0, $.stdout_json.summary.integrity_violations: 2 }
+          absent: [$.stdout_json.trust.approval_required, $.stdout_json.instances]
       - id: text
         do: cli.run
         with:
           command: commands-auth
-          args: [--binding, proctor/environments/selfcheck/commands-auth/mismatched.yaml, --base, HEAD]
+          args: [--base, HEAD]
         expect:
           equal: { $.exit_code: 4 }
           matches:
-            $.stdout_text: "(?s)PROCTOR RUN  \\(authoritative\\)\n.*\nWorkflow:        unverified\n.*\nINTEGRITY MODE-03: the job offers no OIDC token, [^\n]*\nINTEGRITY INT-11: can't ask GitHub to check CODEOWNERS[^\n]*\nINVALID   MODE-01: the binding [^\n]* is inside the repository checkout[^\n]*\nINVALID   MODE-06: the binding gives the cli driver cli neither a wrapper nor a container[^\n]*\n\nNo scenario was run\\.\nRESULT: INTEGRITY_VIOLATION \\(exit 4, authoritative\\)\n"
+            $.stdout_text: "(?s)PROCTOR RUN  \\(authoritative\\)\n.*\nWorkflow:        unverified\n.*\nINTEGRITY MODE-03: the job offers no OIDC token, [^\n]*\nINTEGRITY INT-11: can't ask GitHub to check CODEOWNERS[^\n]*\n\nNo scenario was run\\.\nRESULT: INTEGRITY_VIOLATION \\(exit 4, authoritative\\)\n"
+      - id: rehearsed
+        do: cli.run
+        with:
+          command: commands-auth
+          args: [--json, --rehearse, --base, HEAD, --environment-var, SELFCHECK_AUTH_BINDING=commands-auth/mismatched.yaml]
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 4
+            $.stdout_json.result: integrity_violation
+            $.stdout_json.mode: rehearsal
+            $.stdout_json.provenance.environment: commands-auth
+            $.stdout_json.violations:
+              - "REP-11: the running application was started from sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, not from the built image sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; start it from the built image"
+              - "REP-11: images: \"Bad_Name\" isn't a service name (lower-case letters, digits, '.', '_' and '-', at most 63)"
+              - "REP-11: images.db digests must be sha256: followed by 64 lowercase hex digits"
+              - "REP-11: the binding must give images.queue.built_digest and images.queue.running_digest"
+              - "REP-11: images.web: the running container was started from sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc, not from the built image sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; start it from the built image"
+            $.stdout_json.errors:
+              - "MODE-06: the binding gives the cli driver cli neither a wrapper nor a container, so its commands would run on the job's host, where a command can read the job's tokens and rewrite the report; in authoritative mode give drivers.cli.container, the environment's running container to run each command in, or drivers.cli.wrapper, a program outside the checkout that runs each command isolated from the host, such as proctor-sandbox"
+            $.stdout_json.instances.runs[0].specifications: []
+            $.stdout_json.instances.runs[0].up.exit_code: 0
+            $.stdout_json.instances.runs[0].down.exit_code: 0
+            $.stdout_json.summary.scenarios: 0
+          matches:
+            $.stdout_json.instances.runs[0].binding_sha256: "[0-9a-f]{64}"
+          length: { $.stdout_json.scenarios: 0, $.stdout_json.drivers: 0, $.stdout_json.instances.runs: 1 }
+          absent: [$.stdout_json.provenance.sha256.binding]
 
   - id: CMD-002
-    name: an authoritative run without --base or --pr-head, with a binding that gives no image digests, is refused (INT-09, REP-11, MODE-01, MODE-06, INT-23), computes no protected changes, exits 4 and runs nothing
+    name: an authoritative run without --base or --pr-head is refused (INT-09, INT-23), computes no protected changes, exits 4 and starts nothing
     steps:
       - id: unbased
         do: cli.run
         with:
           command: commands-auth
-          args: [--json, --binding, proctor/environments/selfcheck/commands-auth/unpinned.yaml]
+          args: [--json, --environment-var, SELFCHECK_AUTH_BINDING=commands-auth/unpinned.yaml]
         expect:
           equal:
             $.exit_code: 4
             $.stdout_json.result: integrity_violation
             $.stdout_json.violations:
-              - "REP-11: the binding names nothing the run tests: give image.built_digest and image.running_digest, images.<service>.built_digest and running_digest for each image the environment runs, or programs.<name>.path and built_sha256 for each program built from the tested commit that the cli commands run"
               - "INT-23: without both the base and the tested commit, what the cli commands (driver cli) run can't be compared with the base, so no cli command starts; give --pr-head or --base, as the reference workflow does"
               - "MODE-03: the job offers no OIDC token, so the workflow that ran can't be verified; grant the job permissions: id-token: write (a pull request from a fork gets no token, so it can't give an authoritative result)"
             $.stdout_json.errors:
-              - "MODE-01: the binding proctor/environments/selfcheck/commands-auth/unpinned.yaml is inside the repository checkout; in authoritative mode it must come from outside it"
               - "INT-09: --pr-head or --base is required in authoritative mode, so protected changes are found against the right base"
-              - "MODE-06: the binding gives the cli driver cli neither a wrapper nor a container, so its commands would run on the job's host, where a command can read the job's tokens and rewrite the report; in authoritative mode give drivers.cli.container, the environment's running container to run each command in, or drivers.cli.wrapper, a program outside the checkout that runs each command isolated from the host, such as proctor-sandbox"
             $.stdout_json.provenance.base: ""
             $.stdout_json.trust.cli_commands: refused
             $.stdout_json.protected_changes: null
             $.stdout_json.summary.scenarios: 0
           length: { $.stdout_json.scenarios: 0, $.stdout_json.drivers: 0 }
+          absent: [$.stdout_json.instances]
 
   - id: CMD-003
     name: an authoritative run refuses a tested commit, a base or a pull request head it can't use, and --base with --pr-head (INT-09), exits 4 and runs nothing
@@ -85,22 +105,22 @@ scenarios:
         do: cli.run
         with:
           command: commands-auth
-          args: [--json, --binding, proctor/environments/selfcheck/commands-auth/unpinned.yaml, --commit, "0000000000000000000000000000000000000000", --base, HEAD, --pr-head, HEAD]
+          args: [--json, --commit, "0000000000000000000000000000000000000000", --base, HEAD, --pr-head, HEAD]
         expect:
           equal:
             $.exit_code: 4
             $.stdout_json.result: integrity_violation
-            $.stdout_json.errors[1]: "give --pr-head (the tested commit is GitHub's test merge) or --base (the head is tested directly), not both"
+            $.stdout_json.errors: ["give --pr-head (the tested commit is GitHub's test merge) or --base (the head is tested directly), not both"]
             $.stdout_json.provenance.tested_commit: ""
             $.stdout_json.protected_changes: null
           matches:
             $.stdout_json.violations[0]: "INT-09: tested commit: commit \"0{40}\" is not available in this repository .*"
-          length: { $.stdout_json.scenarios: 0, $.stdout_json.drivers: 0, $.stdout_json.errors: 2 }
+          length: { $.stdout_json.scenarios: 0, $.stdout_json.drivers: 0 }
       - id: base
         do: cli.run
         with:
           command: commands-auth
-          args: [--json, --binding, proctor/environments/selfcheck/commands-auth/unpinned.yaml, --base, "0000000000000000000000000000000000000000"]
+          args: [--json, --base, "0000000000000000000000000000000000000000"]
         expect:
           equal:
             $.exit_code: 4
@@ -114,7 +134,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-auth
-          args: [--json, --binding, proctor/environments/selfcheck/commands-auth/unpinned.yaml, --pr-head, HEAD]
+          args: [--json, --pr-head, HEAD]
         expect:
           equal:
             $.exit_code: 4
@@ -128,7 +148,7 @@ scenarios:
           absent: [$.stdout_json.trust.protected_differs_from_pr_head]
 
   - id: CMD-004
-    name: a local run refuses the flags that are only for authoritative mode, --binding and --env-file among them, non-positive timeouts, and --instances with --authoritative
+    name: a local run refuses the flags that are only for authoritative mode, has no --env-file, refuses non-positive timeouts, and an authoritative run refuses fewer than 1 instance
     steps:
       - id: base
         do: cli.run
@@ -137,24 +157,13 @@ scenarios:
           args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --base, HEAD]
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --base is only for --authoritative\n" }
-      - id: binding
-        do: cli.run
-        with:
-          command: commands-run
-          args: [-c, proctor/environments/selfcheck/instances/proctor.yaml, --instances, "2", --binding, proctor/environments/selfcheck/run/environments/local.yaml]
-        timeout: 60s
-        expect:
-          equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "proctor run: --binding is only for --authoritative: a local run starts the application with proctor.yaml's environment scripts and reads the binding their up script writes" }
-          matches: { $.stderr_text: "(?s).*\\(ENV-08\\)\n" }
       - id: env-file
         do: cli.run
         with:
           command: commands-run
           args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --env-file, proctor/environments/selfcheck/envfile/environments/vars.env]
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "proctor run: --env-file is only for --authoritative: " }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown flag: --env-file\nRun 'proctor --help' for usage.\n" }
       - id: ready-timeout
         do: cli.run
         with:
@@ -173,10 +182,9 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [--authoritative, --instances, "2", --report, /tmp/proctor-commands-refused.json]
+          args: [--authoritative, --instances, "0", --report, /tmp/proctor-commands-refused.json]
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "proctor run: --instances is for local runs: an authoritative run checks one environment" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --instances must be at least 1 (ENV-02)\n" }
 
   - id: CMD-005
     name: run --only refuses a name that isn't there, and --rerun-failed a report where everything passed, before anything is sent
@@ -204,7 +212,7 @@ scenarios:
           contains: { $.stdout_text: "INVALID   --rerun-failed: every scenario in proctor/environments/selfcheck/commands-paths/passed.json passed, so there is nothing to run again\n\nNothing was sent to the application.\nRESULT: INVALID (exit 3, local, non-authoritative)\n" }
 
   - id: CMD-006
-    name: run on instances refuses more than environment.instances.max, fewer than 1, more than 1 without instances.max and a --timings value other than none, and runs one instance without --instances
+    name: run on instances refuses more than environment.instances.max, fewer than 1 and more than 1 without instances.max, has no --timings, and runs one instance without --instances, printing no plan
     steps:
       - id: max
         do: cli.run
@@ -233,10 +241,9 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [-c, proctor/environments/selfcheck/commands-paths/proctor.yaml, --timings, /tmp/proctor-commands-nowhere.json]
+          args: [-c, proctor/environments/selfcheck/commands-paths/proctor.yaml, --timings, none]
         expect:
-          equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "INVALID   --timings \"/tmp/proctor-commands-nowhere.json\": give none, to weigh each scenario by its steps; " }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown flag: --timings\nRun 'proctor --help' for usage.\n" }
       - id: one
         do: cli.run
         with:
@@ -250,8 +257,7 @@ scenarios:
             $.stdout_json.instances.runs[0].specifications: [paths]
             $.stdout_json.instances.runs[0].up.exit_code: 0
             $.stdout_json.instances.runs[0].down.exit_code: 0
-          matches:
-            $.stderr_text: "proctor run: 1 instance\\(s\\)\n  instance [0-9]+ \\(commands-paths-[0-9]+\\): 1 scenario\\(s\\), weight [0-9.]+: paths\n"
+            $.stderr_text: ""
           length: { $.stdout_json.instances.runs: 1, $.stdout_json.scenarios: 1 }
 
   - id: CMD-007
@@ -480,13 +486,13 @@ scenarios:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown shorthand flag: 'v' in -v\nRun 'proctor --help' for usage.\n" }
 
   - id: CMD-013
-    name: a rehearsal of an authoritative run skips only the OIDC identity and GitHub's CODEOWNERS check, says so, and still refuses a binding's malformed programs (REP-11), an --env-file inside the checkout (MODE-01) and a cli driver without a wrapper or a container (MODE-06); version --features lists rehearsals, program subjects, the authoritative --env-file, the UNOWNED count, the INT-11 404 cause, INT-23 and MODE-06
+    name: a rehearsal of an authoritative run skips only the OIDC identity and GitHub's CODEOWNERS check, says so, and still refuses a binding its environment's up script wrote with malformed programs (REP-11) and a cli driver without a wrapper or a container (MODE-06); version --features lists rehearsals, program subjects, the UNOWNED count, the INT-11 404 cause, INT-23 and MODE-06
     steps:
       - id: json
         do: cli.run
         with:
           command: commands-auth
-          args: [--json, --rehearse, --binding, proctor/environments/selfcheck/commands-auth/programs.yaml, --base, HEAD, --env-file, proctor/environments/selfcheck/commands-auth/programs.yaml]
+          args: [--json, --rehearse, --base, HEAD, --environment-var, SELFCHECK_AUTH_BINDING=commands-auth/programs.yaml]
         timeout: 60s
         expect:
           equal:
@@ -504,8 +510,6 @@ scenarios:
               - "REP-11: programs.missing: can't read the program /proctor-selfcheck-no-such-program: lstat /proctor-selfcheck-no-such-program: no such file or directory; give the path of the program the build job built"
               - "REP-11: programs.relative.path bin/tool must be an absolute path"
             $.stdout_json.errors:
-              - "MODE-01: the binding proctor/environments/selfcheck/commands-auth/programs.yaml is inside the repository checkout; in authoritative mode it must come from outside it"
-              - "MODE-01: the --env-file proctor/environments/selfcheck/commands-auth/programs.yaml is inside the repository checkout; in authoritative mode it must come from outside it, as the binding does, so the tested commit can't choose the values of the binding's variables"
               - "MODE-06: the binding gives the cli driver cli neither a wrapper nor a container, so its commands would run on the job's host, where a command can read the job's tokens and rewrite the report; in authoritative mode give drivers.cli.container, the environment's running container to run each command in, or drivers.cli.wrapper, a program outside the checkout that runs each command isolated from the host, such as proctor-sandbox"
             $.stdout_json.trust.cli_commands: unchanged
           matches:
@@ -515,7 +519,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-auth
-          args: [--rehearse, --binding, proctor/environments/selfcheck/commands-auth/programs.yaml, --base, HEAD]
+          args: [--rehearse, --base, HEAD, --environment-var, SELFCHECK_AUTH_BINDING=commands-auth/programs.yaml]
         expect:
           equal: { $.exit_code: 4 }
           matches:
@@ -526,7 +530,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 0, $.stdout_truncated: false }
           matches:
-            $.stdout_text: "(?ms).*^int11\\.not_found_cause .*^int23\\.cli_needs_approval .*^mode06\\.cli_wrapper_required .*^od16\\.unowned_summary .*^rep11\\.programs .*^run\\.env_file_authoritative .*^run\\.rehearse .*"
+            $.stdout_text: "(?ms).*^int11\\.not_found_cause .*^int23\\.cli_needs_approval .*^mode06\\.cli_wrapper_required .*^od16\\.unowned_summary .*^rep11\\.programs .*^run\\.rehearse .*"
 
   - id: CMD-014
     name: proctor report verdict --needs whose unsuccessful jobs were all cancelled says the run was cancelled in one line and rejects it without reading the report (exit 1), and a cancelled job beside a failed one keeps the list of unmet conditions (exit 3 for the missing report)
@@ -560,3 +564,45 @@ scenarios:
         expect:
           equal: { $.exit_code: 0, $.stdout_truncated: false }
           matches: { $.stdout_text: "(?ms).*^report\\.verdict_cancelled 0\\.9\\.1$.*" }
+
+  - id: CMD-015
+    name: an authoritative rehearsal starts two instances with the base commit's scripts, each naming its own environment, checks each one's binding, has both take files from one queue and reports one run, and refuses instances whose bindings name different builds (ENV-02)
+    steps:
+      - id: two
+        do: cli.run
+        with: { command: commands-auth-instances }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.mode: rehearsal
+            $.stdout_json.summary.scenarios: 2
+            $.stdout_json.summary.passed: 2
+            $.stdout_json.provenance.environment: auth-instances-1
+            $.stdout_json.instances.runs[0].target: auth-instances-1
+            $.stdout_json.instances.runs[1].target: auth-instances-2
+            $.stdout_json.provenance.image.built_digest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            $.stdout_json.instances.runs[0].up.exit_code: 0
+            $.stdout_json.instances.runs[1].up.exit_code: 0
+            $.stdout_json.instances.runs[0].down.exit_code: 0
+            $.stdout_json.instances.runs[1].down.exit_code: 0
+            $.stdout_json.scenarios[0].id: A-001
+            $.stdout_json.scenarios[1].id: B-001
+          matches:
+            $.stdout_json.instances.runs[0].binding_sha256: "[0-9a-f]{64}"
+            $.stdout_json.instances.runs[1].binding_sha256: "[0-9a-f]{64}"
+            $.stdout_text: '(?s).*"specifications": \[\s*"a"\s*\].*"specifications": \[\s*"b"\s*\].*|(?s).*"specifications": \[\s*"b"\s*\].*"specifications": \[\s*"a"\s*\].*'
+          length: { $.stdout_json.instances.runs: 2, $.stdout_json.scenarios: 2, $.stdout_json.drivers: 2 }
+      - id: other-build
+        do: cli.run
+        with: { command: commands-auth-instances, args: [--environment-var, SELFCHECK_OTHER_BUILD=2] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.errors: ["instance 2's binding names another image, images or programs than instance 1's; every instance of an authoritative run must run the same build, so its result is one build's (ENV-02)"]
+            $.stdout_json.summary.not_run: 2
+            "$.stdout_json.scenarios[0].reason": configuration_error
+          length: { $.stdout_json.instances.runs: 2 }

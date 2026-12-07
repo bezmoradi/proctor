@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"proctor/internal/github"
@@ -28,25 +29,24 @@ import (
 )
 
 type authOptions struct {
-	c                             common
-	binding, commit, base, prHead string
-	report, received, repoDir     string
-	driverFolders                 map[string]string
-	baseDrivers                   *baseDrivers
-	withheld                      map[string]string
-	readyTimeout                  time.Duration
-	startTimeout                  time.Duration
-	progress                      func(runner.Progress)
-	envFile                       string
-	rehearse                      bool
-	approved                      string
-	approvedGiven, event, brief   bool
-	lookup                        func(string) (string, bool)
-	baseEnvironment               bool
-	envVars                       []string
-	upTimeout, downTimeout        time.Duration
-	instance                      *model.Instance
-	scrub                         *runner.SharedScrub
+	c                           common
+	commit, base, prHead        string
+	report, received, repoDir   string
+	driverFolders               map[string]string
+	baseDrivers                 *baseDrivers
+	withheld                    map[string]string
+	readyTimeout                time.Duration
+	startTimeout                time.Duration
+	progress                    func(runner.Progress)
+	progressOut                 io.Writer
+	progressOff                 bool
+	rehearse                    bool
+	approved                    string
+	approvedGiven, event, brief bool
+	envVars                     []string
+	instances                   int
+	upTimeout, downTimeout      time.Duration
+	scrub                       *runner.SharedScrub
 }
 
 const (
@@ -148,11 +148,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		fmt.Fprintln(stderr, "proctor run: "+msg)
 		return refusalReport("", mode, o.c.json, exitInvalid, msg, stdout, stderr)
 	}
-	if o.binding == "" && !o.baseEnvironment {
-		fmt.Fprintln(stderr, "proctor run: --binding is required")
-		return refusalReport(o.report, mode, o.c.json, exitInvalid, "--binding is required", stdout, stderr)
-	}
-	fenceTools(o.c.repo, o.binding)
+	fenceTools(o.c.repo)
 	if _, err := toolpath.Look("git"); err != nil {
 		var fe *toolpath.FencedError
 		if errors.As(err, &fe) {
@@ -183,24 +179,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		event = ev
 	}
 
-	ar.Trust.Environment = envFromBinding
-	if o.baseEnvironment {
-		ar.Trust.Environment = envFromBase
-	} else {
-		bindingOutside(repo.Dir(), o.binding, invalid)
-	}
-	o.lookup = os.LookupEnv
-	if o.envFile != "" {
-		if inside, err := within(repo.Dir(), o.envFile); err != nil {
-			invalid("--env-file: %v", err)
-		} else if inside {
-			invalid("MODE-01: the --env-file %s is inside the repository checkout; in authoritative mode it must come from outside it, as the binding does, so the tested commit can't choose the values of the binding's variables", o.envFile)
-		} else if lookup, err := envFileLookup(o.envFile); err != nil {
-			invalid("%v", err)
-		} else {
-			o.lookup = lookup
-		}
-	}
+	ar.Trust.Environment = envFromBase
 
 	tested, err := repo.ResolveCommit(o.commit)
 	if err != nil {
@@ -260,7 +239,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		violate("INT-23", "--approved-head %s isn't the head this run tests, %s; give the head whose changes the trusted job found approved by a code owner", approved, head)
 	}
 	envCommit, origin := base, originBase
-	if o.baseEnvironment && approved != "" && approved == head {
+	if approved != "" && approved == head {
 		envCommit, origin = tested, originApproved
 		ar.Trust.Environment = envFromApproved
 	}
@@ -289,12 +268,8 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		o.withheld, o.baseDrivers = driversFromBase(repo, base, tested, rep, ar, o.c.config, violate)
 	}
 
-	var b *model.Binding
 	var be *copiedEnv
-	switch {
-	case o.binding != "":
-		b = authBinding(ar, repo.Dir(), rep, o.binding, privatePlaces(o), violate, invalid)
-	case base != "" && o.baseEnvironment:
+	if base != "" {
 		be = loadEnv(repo, envCommit, origin, o.c.config, violate, invalid)
 	}
 	if ar.Provenance.Environment == "" {
@@ -390,7 +365,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	}
 	stopped := len(ar.Violations)+len(ar.Errors) > 0
 	if stopped && ctx.Err() == nil && rep != nil && rep.Config != nil {
-		v, e := runner.Precheck(rep.Config, b, runner.Options{Authoritative: true, LookupEnv: o.lookup, RepoDir: repo.Dir(), Checkout: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, Withheld: o.withheld})
+		v, e := runner.Precheck(rep.Config, nil, runner.Options{Authoritative: true, LookupEnv: os.LookupEnv, RepoDir: repo.Dir(), Checkout: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, Withheld: o.withheld})
 		ar.Violations = append(ar.Violations, v...)
 		ar.Errors = append(ar.Errors, e...)
 	}
@@ -407,7 +382,8 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	case be != nil:
 		code, out = authEnvRun(ctx, o, ar, rep, be, repo, violate, invalid)
 	default:
-		code, out = authRun(ctx, o, ar, rep, b)
+		ar.Errors = append(ar.Errors, "the run has no environment to start: the base commit's environment scripts weren't read; this is a bug in Proctor, so report it with the run's report")
+		code = exitError
 	}
 	if rep != nil && rep.Config != nil && rep.Config.Requires != nil {
 		ar.RequiresProctor = rep.RequiresProctor
@@ -592,7 +568,8 @@ func newAuthReport(mode string) *authReport {
 	return ar
 }
 
-func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.Report, b *model.Binding) (int, *runner.Outcome) {
+func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.Report, runs []authInstance, iq instanceQueue) (int, *runner.Outcome) {
+	queue := iq.queue
 	if bd := o.baseDrivers; bd != nil && len(bd.names) > 0 && o.driverFolders == nil {
 		dir, err := os.MkdirTemp("", "proctor-base-drivers-")
 		if err != nil {
@@ -617,8 +594,8 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 	}
 	homes := runner.NewDriverHomes(false)
 	defer homes.Close()
-	opt := runner.Options{ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, LookupEnv: o.lookup, Authoritative: true, Homes: homes, Progress: o.progress, RepoDir: o.repoDir, DriverFolders: o.driverFolders, DriverCommit: commit, Withheld: o.withheld,
-		Checkout: o.repoDir, ProtectedRoot: rep.ProtectedRoot, Instance: o.instance, Scrub: o.scrub}
+	opt := runner.Options{ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, LookupEnv: runs[0].lookup, Authoritative: true, Homes: homes, Progress: o.progress, RepoDir: o.repoDir, DriverFolders: o.driverFolders, DriverCommit: commit, Withheld: o.withheld,
+		Checkout: o.repoDir, ProtectedRoot: rep.ProtectedRoot, Instance: &runs[0].life.in, Scrub: o.scrub}
 	refused := func(se *runner.SetupError) int {
 		if se.ExitCode == exitIntegrity {
 			ar.Violations = append(ar.Violations, se.Msgs...)
@@ -631,7 +608,7 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 		return se.ExitCode
 	}
 	mark := len(rep.Findings)
-	info, drivers, se := describeSteps(ctx, rep, b, opt)
+	info, drivers, se := describeSteps(ctx, rep, runs[0].b, opt)
 	if se != nil {
 		return refused(se), nil
 	}
@@ -658,19 +635,68 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 	}
 	opt.Described = info
 	opt.RunID = runner.NewRunID()
-	rn, err := runner.New(rep.Config, specFiles(rep), b, opt)
-	if err != nil {
-		return refused(asSetupError(err)), nil
+	opt.Queue = queue
+	if len(runs) > 1 {
+		opt.Placed = iq.placed
 	}
-	defer rn.Close()
+	rns := make([]*runner.Runner, len(runs))
+	defer func() {
+		for _, rn := range rns {
+			if rn != nil {
+				rn.Close()
+			}
+		}
+	}()
+	progressMu := &sync.Mutex{}
+	stops := make([]func(), len(runs))
+	defer func() {
+		for _, stop := range stops {
+			if stop != nil {
+				stop()
+			}
+		}
+	}()
+	for k, r := range runs {
+		iopt := opt
+		iopt.Instance = &r.life.in
+		iopt.LookupEnv = r.lookup
+		if k > 0 {
+			iopt.Described = nil
+		}
+		if len(runs) > 1 {
+			iopt.Progress, stops[k] = newInstanceProgress(o.progressOut, o.progressOff, fmt.Sprintf("[instance %d] ", r.life.in.Index), progressMu)
+		}
+		rn, err := runner.New(rep.Config, queue.Files(), r.b, iopt)
+		if err != nil {
+			return refused(asSetupError(err)), nil
+		}
+		rns[k] = rn
+	}
 	rd, err := prepareReceived(o.received, o.repoDir, rep, opt.RunID)
 	if err != nil {
 		return refused(&runner.SetupError{ExitCode: pathErrorCode(err), Msgs: []string{"received transcripts: " + err.Error()}}), nil
 	}
 	if rd != nil {
-		rn.SetReceived(rd.write)
+		shared := &sharedReceived{dir: rd, sums: map[string][32]byte{}}
+		for k, rn := range rns {
+			rn.SetReceived(shared.writer(runs[k].life.in))
+		}
 	}
-	out := rn.Run(ctx)
+	parts := make([]runner.Part, len(runs))
+	var wg sync.WaitGroup
+	var caught firstPanic
+	for k, rn := range rns {
+		wg.Go(func() {
+			defer caught.catch()
+			parts[k] = runner.Part{Instance: runs[k].life.in, Outcome: rn.Run(ctx)}
+			runs[k].life.run.Specifications = ranIDs(rep, rn.Ran())
+			stoppedPart(&parts[k], rn)
+		})
+	}
+	wg.Wait()
+	caught.raise()
+	runner.AddLeftOver(queue, parts)
+	out := runner.Combine(opt.RunID, parts, specFiles(rep), opt.Placed, manifestOrder(rep))
 	if rd != nil {
 		if err := rd.finish(out, rep, ar.Mode, rep.Commit); err != nil {
 			ar.Errors = append(ar.Errors, "writing the received transcripts' manifest: "+err.Error())
@@ -692,22 +718,18 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 	return out.ExitCode, out
 }
 
-func authBinding(ar *authReport, repoDir string, rep *integrity.Report, path string, private []privatePlace, violate func(rule, format string, args ...any), invalid func(format string, args ...any)) *model.Binding {
+func authBinding(ar *authReport, repoDir string, rep *integrity.Report, path string, private []privatePlace, violate func(rule, format string, args ...any), invalid func(format string, args ...any)) (*model.Binding, string) {
 	b := &model.Binding{}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		invalid("binding: %v", err)
-		return b
+		return b, ""
 	}
 	if err := strictyaml.Decode(data, b); err != nil {
 		invalid("binding %s: %v", path, err)
-		return b
+		return b, ""
 	}
 	sum := sha256.Sum256(data)
-	if ar.Provenance.SHA256 == nil {
-		ar.Provenance.SHA256 = map[string]string{}
-	}
-	ar.Provenance.SHA256["binding"] = hex.EncodeToString(sum[:])
 	ar.Provenance.Environment = b.Environment
 	if b.Environment == "" {
 		ar.Provenance.Environment = "unnamed"
@@ -728,12 +750,12 @@ func authBinding(ar *authReport, repoDir string, rep *integrity.Report, path str
 		checkWrapperMounts(rep.Config, b, private, invalid)
 		checkComposeFiles(repoDir, rep.Config, b, invalid)
 	}
-	return b
+	return b, hex.EncodeToString(sum[:])
 }
 
 const checkoutFence = "inside the repository checkout"
 
-func fenceTools(repoArg, binding string) {
+func fenceTools(repoArg string) {
 	var fences []toolpath.Fence
 	if dir, err := filepath.Abs(repoArg); err == nil {
 		fences = append(fences, toolpath.Fence{Dir: dir, Why: checkoutFence, Tree: true})
@@ -748,12 +770,6 @@ func fenceTools(repoArg, binding string) {
 			if filepath.Dir(d) == d {
 				break
 			}
-		}
-	}
-	if binding != "" {
-		b := &model.Binding{}
-		if data, err := os.ReadFile(binding); err == nil && strictyaml.Decode(data, b) == nil {
-			fences = append(fences, programFences(b)...)
 		}
 	}
 	toolpath.Restrict(fences...)

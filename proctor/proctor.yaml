@@ -89,17 +89,17 @@ drivers:
           env: [PROCTOR_NO_UPDATE_CHECK]
         run-instances:
           program: proctor
-          args: [run, -c, proctor/environments/selfcheck/instances/proctor.yaml, --instances, "3", --timings, none, --no-progress, --json]
+          args: [run, -c, proctor/environments/selfcheck/instances/proctor.yaml, --instances, "3", --no-progress, --json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
-        run-instances-kept:
+        run-instances-one:
           program: proctor
-          args: [run, -c, proctor/environments/selfcheck/instances/proctor.yaml, --instances, "3", --no-progress, --json]
+          args: [run, -c, proctor/environments/selfcheck/instances/proctor.yaml, --instances, "1", --no-progress, --json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         run-instances-split:
           program: proctor
-          args: [run, -c, proctor/environments/selfcheck/instances-split/proctor.yaml, --instances, "2", --timings, none, --no-progress, --json]
+          args: [run, -c, proctor/environments/selfcheck/instances-split/proctor.yaml, --instances, "2", --no-progress, --json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         run-no-environment:
@@ -212,12 +212,17 @@ drivers:
           env: [PROCTOR_NO_UPDATE_CHECK]
         runstate-instances-down:
           program: proctor
-          args: [run, -c, proctor/environments/selfcheck/runstate-instances/proctor.yaml, --instances, "2", --timings, none, --no-progress, --json]
+          args: [run, -c, proctor/environments/selfcheck/runstate-instances/proctor.yaml, --instances, "2", --no-progress, --json]
+          kind: observe
+          env: [PROCTOR_NO_UPDATE_CHECK]
+        runstate-instances-stopped:
+          program: proctor
+          args: [run, -c, proctor/environments/selfcheck/runstate-instances-stopped/proctor.yaml, --instances, "2", --ready-timeout, 1s, --no-progress, --json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         runstate-instances-up:
           program: proctor
-          args: [run, -c, proctor/environments/selfcheck/runstate-instances/proctor.yaml, --instances, "3", --timings, none, --no-progress, --json]
+          args: [run, -c, proctor/environments/selfcheck/runstate-instances/proctor.yaml, --instances, "3", --no-progress, --json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         diffmut-diff:
@@ -259,6 +264,12 @@ drivers:
           args: [run, --authoritative, -c, proctor/environments/selfcheck/run/proctor.yaml, --report, /tmp/proctor-commands-auth.json]
           kind: observe
           extra_args: 12
+          env: [PROCTOR_NO_UPDATE_CHECK]
+        commands-auth-instances:
+          program: proctor
+          args: [run, --authoritative, --rehearse, -c, proctor/environments/selfcheck/auth-instances/proctor.yaml, --base, HEAD, --instances, "2", --report, /tmp/proctor-auth-instances.json, --json]
+          kind: observe
+          extra_args: 2
           env: [PROCTOR_NO_UPDATE_CHECK]
         commands-run:
           program: proctor
@@ -325,7 +336,7 @@ drivers:
           env: [PROCTOR_NO_UPDATE_CHECK]
         validation-run-authoritative-instances:
           program: proctor
-          args: [run, -c, proctor/environments/selfcheck/validation-run/proctor.yaml, --authoritative, --instances, "2"]
+          args: [run, -c, proctor/environments/selfcheck/validation-run/proctor.yaml, --authoritative, --rehearse, --base, HEAD, --instances, "3", --report, /tmp/proctor-validation-auth.json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
         validation-duplicate:

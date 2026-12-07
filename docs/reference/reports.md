@@ -35,7 +35,7 @@ Each scenario, table case and step is PASS, FAIL, ERROR or NOT_RUN. FAIL means t
 | `handle_close_failed` | A handle the scenario opened, such as a connection or a process a step started, failed to close at the end of the scenario, or couldn't be closed because its driver had stopped (`gone`), so what it holds may still be open or running: a passing scenario became ERROR, its steps keep their results, its `message` names each such handle with its driver and the step that opened it, and the scenario's `handles` says why; a failing scenario stays FAIL. In a table, the row counts as one that didn't pass for the later rows' cleanup and the teardown ([Handles](driver-protocol.md#handles)) |
 | `handle_not_open` | The handle the step names with `on` isn't open, because the step that opens it failed or didn't run |
 | `identity_check_failed` | The [identity check](configuration.md) failed, so no scenario ran (exit 3, or 2 when a request errored) |
-| `instance_not_started` | The scenario's [instance](../guides/parallel-instances.md) didn't start, because its `up` script failed, its binding couldn't be used, its drivers couldn't start or `prepare` failed; its message names the instance, and why is given once, in the instance's `problem` |
+| `instance_not_started` | The scenario's [instance](../guides/parallel-instances.md) didn't start, because its `up` script failed, its binding couldn't be used, its drivers couldn't start or `prepare` failed; its message names the instance, and why is given once, in the instance's `problem`. A queued file that no instance took, because none started, is reported under instance 1 with a message saying no instance started |
 | `internal` | A panic inside Proctor; a scenario it hits is ERROR and the run goes on |
 | `invariant_error` | An environment invariant couldn't be checked, so whether the environment is clean is unknown: before the first scenario no scenario runs (exit 2); after a scenario a PASS becomes ERROR |
 | `left_state_behind` | An [environment invariant](../guides/specifications.md#environment-invariants) didn't hold after the scenario, which had started clean; a PASS becomes ERROR |
@@ -372,7 +372,7 @@ An identity's `cause` is a [driver's cause](#causes) when its request failed, or
 
 #### Instances
 
-A run on [instances](../guides/parallel-instances.md) adds `instance` (its number) to each scenario, table and driver, and `instances`; so does an authoritative run with `--base-environment`, for its one instance.
+A run on [instances](../guides/parallel-instances.md) adds `instance` (its number) to each scenario, table and driver, and `instances`; so does an authoritative run on more than one instance; one on one instance adds only `instances`.
 
 | Field | Type | When | Meaning |
 |---|---|---|---|
@@ -387,8 +387,9 @@ An instance:
 | `index`, `name` | number, text | | its number and name |
 | `dir` | text | | its `PROCTOR_INSTANCE_DIR` |
 | `logs` | text | | the folder of its `up.log` and `down.log` |
-| `specifications` | list of text | | the ids it ran, placed files included, and a file with `split: scenarios` under each instance that ran some of it |
+| `specifications` | list of text | | the ids it ran, in the order it took them from the queue, placed files included, and a file with `split: scenarios` under each instance that ran some of it |
 | `target` | text | | its binding's `environment` |
+| `binding_sha256` | text | in an authoritative run, once Proctor read its binding | the SHA-256 of the binding its `up` wrote |
 | `up`, `down` | object | when they ran | `path`, `exit_code`, `timed_out`, `interrupted`, `error`, `duration_ms`, `log`, the path of its log, and, when it failed, `log_tail`, the log's last lines, [scrubbed](../guides/environments.md#logs-numbers-and-what-is-left-running) |
 | `recovered_down` | object | when the run before on that number never finished its own `down` | the same fields, for the `down` run first |
 | `left_running` | list of text | when there are any | each process `up` or `down` left in their process group, as `name (pid N)`, which Proctor stopped after `down` |
@@ -407,14 +408,14 @@ An instance:
 | `provenance` | object | | below |
 | `protected_changes` | object | once compared | the [diff](#the-diff-report) of the protected files between the base and the tested commit |
 | `requires_proctor` | text | when INT-22 refuses a used feature that came in a later release than `requires.proctor` names | the value to give `requires.proctor`, as in the validate report's `report.requires_proctor`, since this report has no `report` object |
-| `instances` | object | with `--base-environment` | [Instances](#instances), for its one instance |
+| `instances` | object | once Proctor took the environment's scripts | [Instances](#instances), one entry for each instance it started |
 
 `trust`:
 
 | Field | Type | When | Meaning |
 |---|---|---|---|
 | `workflow_identity` | object or text | | the claims of the job's [OIDC token](../guides/ci-github.md#the-oidc-token): `repository`, `workflow_ref`, `workflow_sha`, `job_workflow_ref`, `job_workflow_sha`, `sha`, `event_name`, `run_id` and `run_attempt`; `unverified` before it was verified |
-| `environment` | text | | `base` when [`--base-environment`](../guides/ci-github.md#the-environment-from-the-base-commit) started it with the base commit's scripts, `approved_head` when it started it with the tested commit's, since `--approved-head` named the head the run tests ([When the base's environment is broken](../guides/ci-github.md#when-the-bases-environment-is-broken)), `binding` when the workflow started it and gave `--binding` |
+| `environment` | text | | `base` when the run [started it](../guides/ci-github.md#the-environment-from-the-base-commit) with the base commit's scripts, `approved_head` when it started it with the tested commit's, since `--approved-head` named the head the run tests ([When the base's environment is broken](../guides/ci-github.md#when-the-bases-environment-is-broken)) |
 | `workflow_changed` | boolean or text | | `true`, `false`, `unknown`, or `not_applicable` when the job's workflow lives in another repository: whether the change touches the workflow that ran it |
 | `codeowners_errors` | list of text | | the errors GitHub reports for CODEOWNERS at the base |
 | `unowned_protected_paths` | list of text | | each protected file whose CODEOWNERS rule names none of `protected_owners` |
@@ -437,7 +438,7 @@ An instance:
 | `programs` | object | when the binding gives them | each program's `path`, `built_sha256` and `running_sha256`, the SHA-256 Proctor read from the file |
 | `sha256` | object | | the SHA-256 of each protected input, with a `protected_paths:<path>` key for each file only `protected_paths` protects (INT-16) |
 | `proctor_version` | text | | the version of the `proctor` that ran |
-| `environment` | text | | the binding's `environment`, or `unnamed` |
+| `environment` | text | | the binding's `environment`, instance 1's on more than one instance (each instance's is its `instances.runs[].target`), or `unnamed` |
 | `ci_run_id`, `ci_run_attempt` | text | in GitHub Actions | the workflow run and its attempt |
 | `run_id` | text | once the run started | the run's ID |
 | `started_at`, `ended_at` | text | | when it started and ended |

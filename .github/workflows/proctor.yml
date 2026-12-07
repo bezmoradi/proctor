@@ -187,7 +187,6 @@ jobs:
         env:
           BUILT: ${{ needs.build.outputs.digest }}
         run: |
-          ws=$(pwd -P)
           temp=$(cd "$RUNNER_TEMP" && pwd -P)
           subject="$temp/subject"
           work="$temp/work"
@@ -206,10 +205,10 @@ jobs:
           fi
           test -f "$subject/bin/proctor"
           echo "the image's proctor has sha256 $(sha256sum "$subject/bin/proctor" | cut -d' ' -f1)"
-          for value in "$ws" "$subject" "$work" "$private" "$running"; do
+          for value in "$subject" "$work" "$private" "$running"; do
             case $value in
               *[!A-Za-z0-9/._:-]*)
-                echo "::error::$value can't be passed on to the environment's up script."
+                echo "::error::$value holds a character outside A-Za-z0-9/._:-, so it can't be passed on to the environment's up script, as a variable or as its TMPDIR."
                 exit 1
                 ;;
             esac
@@ -219,7 +218,6 @@ jobs:
             echo "SUBJECT_BIN=$subject/bin"
             echo "WORK=$work"
             echo "PRIVATE_TMP=$private"
-            echo "CHECKOUT=$ws"
           } >> "$GITHUB_ENV"
       - name: Run Proctor
         env:
