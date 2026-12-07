@@ -21,7 +21,9 @@ fi
 for name in PROCTOR_SELF_SANDBOX PROCTOR_SELF_IMAGE PROCTOR_SELF_BUILT PROCTOR_SELF_PROGRAMS PROCTOR_SELF_WORK PROCTOR_CHECKOUT; do
 	eval "value=\${$name:-}"
 	[ -n "$value" ] || fail "$name isn't set; the verify job passes PROCTOR_SELF_SANDBOX, PROCTOR_SELF_IMAGE, PROCTOR_SELF_BUILT, PROCTOR_SELF_PROGRAMS and PROCTOR_SELF_WORK, and Proctor sets PROCTOR_CHECKOUT"
-	printf '%s' "$value" | grep -qE '^[A-Za-z0-9/._:-]+$' || fail "$name holds a character the binding can't hold: $value"
+	case $value in
+	*[!A-Za-z0-9/._:-]*) fail "$name holds a character the binding can't hold: $value" ;;
+	esac
 done
 umask 077
 {
