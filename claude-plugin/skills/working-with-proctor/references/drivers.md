@@ -13,7 +13,7 @@ Each driver is declared under `drivers` in `proctor.yaml` with `official: <name>
 | A gRPC API | `grpc` ([grpc](../../../../docs/reference/drivers/apis.md#grpc)) | Its policy names the `.proto` files, kept under `proctor/`, and each method's kind and targets |
 | A web page, a single-page app | `browser` ([Browser checks](../../../../docs/reference/drivers/browser.md)) | Headless Chrome; passkeys, storage and a fake page clock are built in |
 | An MCP server | `mcp` ([mcp](../../../../docs/reference/drivers/apis.md#mcp)) | Its policy declares the tools a step may call |
-| A command-line tool, a script | `cli` ([CLI checks](../../../../docs/reference/drivers/programs.md#cli-checks)) | Every command declares `kind`; see [cli checks](../SKILL.md#cli-checks) |
+| A command-line tool, a script | `cli` ([CLI checks](../../../../docs/reference/drivers/programs.md#cli-checks)) | Every command declares `kind`; see [cli driver checks](../SKILL.md#cli-driver-checks) |
 | A one-shot job that is a Compose service, such as an import or a nightly run | `compose` ([Compose jobs](../../../../docs/reference/drivers/programs.md#compose-jobs)) | Runs in the image the binding pins; needs no cli `wrapper` in authoritative mode |
 | An AWS Lambda handler | `lambda` ([lambda](../../../../docs/reference/drivers/aws.md#lambda)) | Under the Lambda Runtime Interface Emulator, never AWS |
 | A Linux desktop program | `desktop` ([Desktop checks](../../../../docs/reference/drivers/desktop.md)) | Runs in the driver's own container image |

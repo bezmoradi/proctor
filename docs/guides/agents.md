@@ -25,7 +25,7 @@ Rules:
 - These are weakenings: removing or loosening an assertion, a step, a scenario or a table row; adding a waiver; moving a step into setup or cleanup; raising a timeout or a wait, or letting a read retry for longer; pointing a step at another driver, or widening a driver's policy.
 - Change a specification only when the agreed behavior changed, and say in the pull request which weakening the change makes and why.
 - A waiver, `waive: { <rule>: <reason> }`, needs a true reason why the rule doesn't apply to that step. Never add one to silence a finding.
-- Never write or edit files under `proctor/approved/`: `proctor approve` writes them after a person reads them.
+- Never write or edit files under `proctor/approved/`, and never run `proctor approve` or answer its prompt: the user runs it in their own terminal, and the code-owner review of the committed files is the approval.
 - Never make the application behave differently under test, such as by checking the `User-Agent`, a `PROCTOR_` variable or a host name.
 - Never point the suite at a real third-party service, identity provider or cloud account: use Proctor's simulators or a local emulator.
 - Never put a secret in a specification or a binding: the binding names the environment variables that hold credentials.
@@ -34,7 +34,7 @@ Commands, from the repository root:
 
 - `proctor validate` after every edit under `proctor/`. It starts nothing.
 - `proctor run --brief` runs the scenarios and prints one line per scenario that didn't pass. Its exit code: 0 passed, 1 a scenario failed, 2 the check couldn't finish, 3 invalid input, 4 an integrity violation. Read each failure from its first failing step.
-- Before you finish a task that touched `proctor/`: `proctor diff --base origin/main --working-tree --brief`. Restore each `PROCTOR WEAKENING:` line you didn't mean, and explain each one you did in the pull request.
+- Before you finish any task that changed files: `proctor diff --base origin/main --working-tree --brief`. Restore each `PROCTOR WEAKENING:` line you didn't mean, and explain each one you did in the pull request.
 - `proctor version --features` lists what the installed build supports.
 
 Proctor's documentation for the installed build is at `https://github.com/bezmoradi/proctor/tree/v<version>/docs`, with the version `proctor version` prints. Read `docs/guides/failures.md` before changing anything after a failed run, and `docs/guides/specifications.md` before writing a specification.

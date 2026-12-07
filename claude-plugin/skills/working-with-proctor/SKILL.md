@@ -5,7 +5,7 @@ description: Use when a repository has a proctor/ folder, or the task mentions P
 
 # Working with Proctor
 
-Proctor runs YAML specifications of what an application must do against the running application, and refuses to report a pass when the specifications themselves were quietly weakened. Everything under `proctor/` is a protected input: a code owner approves every change to it, and `proctor diff` lists the weakenings first.
+Proctor runs YAML specifications of what an application must do against the running application, and refuses to report a pass when the specifications themselves were quietly weakened. Everything under `proctor/`, `.github/`, CODEOWNERS and the `protected_paths` of `proctor.yaml` is a protected input ([Concepts](../../../docs/concepts.md)): a code owner approves every change to it, and `proctor diff` lists the weakenings first.
 
 ## Reading the docs
 
@@ -13,7 +13,7 @@ Proctor's `docs/` folder is the source of truth; this skill only points into it.
 
 Every link to `docs/` here is relative to Proctor's repository, so it opens in a checkout of Proctor. An installed plugin is a copy of the `claude-plugin/` folder alone, where these links don't resolve: read the docs of the `proctor` you run instead, at its release tag, `https://github.com/bezmoradi/proctor/blob/v<version>/docs/<path>`, with the `<version>` that `proctor version` prints and the link's path from `docs/` on. The marketplace's clone, `~/.claude/plugins/marketplaces/proctor/docs/`, holds the docs of the plugin's commit.
 
-This skill, too, is the text of the plugin's commit of Proctor's `main`, which can be newer or older than the installed `proctor`. Where this skill and the docs at the tag of the release `proctor version` prints disagree, or a key, flag or command this skill names is refused, the docs and that `proctor` win. Tell the user, who can update the plugin with `claude plugin marketplace update proctor` and `claude plugin update proctor@proctor`, then restart Claude Code ([The Claude Code plugin](../../../docs/guides/agents.md#the-claude-code-plugin)).
+This skill, too, is the text of the plugin's commit of Proctor's `main`, which can be newer or older than the installed `proctor`. Where this skill and the docs at the tag of the release `proctor version` prints disagree, or a key, flag or command this skill names is refused, the docs and that `proctor` win. Tell the user; when the plugin is older than that release, they can update it with `claude plugin marketplace update proctor` and `claude plugin update proctor@proctor`, then restart Claude Code ([The Claude Code plugin](../../../docs/guides/agents.md#the-claude-code-plugin)).
 
 Check what the installed build supports with `proctor version --features` before you rely on a feature the docs name.
 
@@ -28,9 +28,9 @@ Never weaken a specification to make a run pass. When a scenario fails, the appl
 - pointing a step at another driver, or widening a driver's policy, a sim's route match or a binding's target;
 - dropping an approved transcript or log comparison.
 
-Also listed, as protected changes a code owner must approve: an edited approved transcript, a binding kept under `proctor/`, and every other file there. Don't hand-write approved files; `proctor approve` writes them after a person reads them.
+Also listed, as protected changes a code owner must approve: an edited approved transcript, a binding kept under `proctor/`, and every other file there. Don't hand-write approved files. Only `proctor approve` writes them, and the user runs it in their own terminal: never run it or answer its prompt for them. It can't tell who answered, so the code-owner review of the committed files is the approval ([What it doesn't guarantee](../../../docs/security-model.md#what-it-doesnt-guarantee)).
 
-If the agreed behavior really changed, change the specification openly and say in the pull request which weakening it makes and why. Before finishing a task that touched `proctor/`, run:
+If the agreed behavior really changed, change the specification openly and say in the pull request which weakening it makes and why. Before finishing any task that changed files, run, with `--base` the branch the pull request merges into (`origin/main` here):
 
 ```sh
 proctor diff --base origin/main --working-tree --brief
@@ -48,7 +48,7 @@ Don't propose features, flags or workarounds that would make Proctor do any of t
 
 - pick another element or value than the specification names, or fall back to a looser match;
 - skip a check that can't find its target, or make a check optional;
-- update an approved file or a baseline from a run (only `proctor approve`, by a person, writes `proctor/approved/`);
+- update an approved file or a baseline from a run (only `proctor approve`, which asks at a terminal, writes `proctor/approved/`);
 - change a result after the run;
 - let a model or heuristic decide a result: anything computed that way is a suggestion in a file for a person to review, as a drafted mutant is.
 
@@ -103,9 +103,9 @@ Two traps that show only as a parse error or a mismatch: quote a path key that h
 
 A trap no check catches: an absence check after a message a worker must ignore passes before the worker has read it. Wait first for the read that shows it consumed, `kafka.group_offsets` reaching `lag: 0` or `rabbitmq.queue` reaching `messages: 0`, and send a marker message where the broker has none ([Workers and messages](references/drivers.md#workers-and-messages)).
 
-### cli checks
+### cli driver checks
 
-Every cli command declares its `kind`: `observe` for a check that only reads, `act` with `targets` for one that runs the application or changes state. A one-shot job that is a Compose service runs through the `compose` driver instead ([Compose jobs](../../../docs/reference/drivers/programs.md#compose-jobs)). An `observe` program, and every repository file or folder its arguments name, must be under `proctor/` (or a `protected_paths` folder) or outside the repository, so a pull request can't change what the check reports (CLI-04). A runner that reads a project file from its working folder, such as `make` (the `Makefile`), `npm` (`package.json`), `go` (`go.mod`) or `python -m`, needs a `dir` under `proctor/` that holds that file, such as `dir: proctor/checks` with `proctor/checks/Makefile`, or run the script directly instead. Some runners also read files from every folder above their working folder, such as the `npm` family (`package.json`, `.npmrc`), `go` (`go.work`, unless `fixed_env` sets `GOWORK: "off"`), `cargo`, `deno`, `mvn` and `uv`, so where the application's own such file sits at the repository root, a `dir` under `proctor/` is refused too: run the script directly, such as `node proctor/checks/count.js`. Keep check scripts under `proctor/`, such as `proctor/checks/`, and declare them `observe` unless they change something ([CLI checks](../../../docs/reference/drivers/programs.md#cli-checks)).
+Every cli command declares its `kind`: `observe` for a check that only reads, `act` with `targets` for one that runs the application or changes state. A one-shot job that is a Compose service runs through the `compose` driver instead ([Compose jobs](../../../docs/reference/drivers/programs.md#compose-jobs)). An `observe` program, and every repository file or folder its arguments name, must be under `proctor/` (or a `protected_paths` folder) or outside the repository, so a pull request can't change what the check reports (CLI-04). A runner that reads a project file from its working folder, such as `make` (the `Makefile`), `npm` (`package.json`), `go` (`go.mod`) or `python -m`, needs a `dir` under `proctor/` that holds that file, such as `dir: proctor/checks` with `proctor/checks/Makefile`, or run the script directly instead. Some runners also read files from every folder above their working folder, such as the `npm` family (`package.json`, `.npmrc`), `go` (`go.work`, unless `fixed_env` sets `GOWORK: "off"`), `cargo`, `deno`, `mvn` and `uv`, so where the application's own such file sits at the repository root, a `dir` under `proctor/` is refused too: run the script directly, such as `node proctor/checks/count.js`. Keep check scripts under `proctor/`, such as `proctor/checks/`, and declare them `observe` unless they change something ([CLI checks](../../../docs/reference/drivers/programs.md#cli-checks)). In authoritative mode every cli command runs through the binding's `wrapper` or `container` (MODE-06), and when a pull request makes a protected change, or changes a file a command's `program` or fixed `args` name, no cli command starts until `--approved-head` names the tested head (INT-23): read [A cli suite](../../../docs/guides/ci-github.md#a-cli-suite) before planning one for CI.
 
 ## Running and reading results
 
