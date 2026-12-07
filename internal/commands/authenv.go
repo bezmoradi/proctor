@@ -1,7 +1,9 @@
 package commands
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -9,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
@@ -20,7 +23,6 @@ import (
 const (
 	baseEnvRule     = "ENV-07"
 	envFromBase     = "base"
-	envFromBinding  = "binding"
 	envFromApproved = "approved_head"
 	baseEnvNote     = "started by the base commit's environment scripts, copied from its Git objects to a folder outside the checkout; the tested commit's own scripts didn't run"
 	approvedEnvNote = "started by the tested commit's environment scripts, copied from its Git objects to a folder outside the checkout, since --approved-head names the head this run tests, which a code owner approved"
@@ -32,10 +34,10 @@ type envOrigin struct {
 
 var (
 	originBase = envOrigin{from: envFromBase, what: "the base commit",
-		noEnv: "merge the environment first, give --approved-head with the head of a pull request that adds it once a code owner approved it, or give --binding with an environment the workflow starts instead",
-		fix:   "fix it on the base branch, give --approved-head with the head of the pull request that fixes it once a code owner approved it, or give --binding with an environment the workflow starts instead"}
+		noEnv: "merge the environment first, or give --approved-head with the head of a pull request that adds it once a code owner approved it",
+		fix:   "fix it on the base branch, or give --approved-head with the head of the pull request that fixes it once a code owner approved it"}
 	originApproved = envOrigin{from: envFromApproved, what: "the tested commit",
-		noEnv: "add it in the pull request, or give --binding with an environment the workflow starts instead",
+		noEnv: "add it in the pull request",
 		fix:   "fix it in the pull request"}
 )
 
@@ -121,11 +123,11 @@ func loadEnv(repo *gitrepo.Repo, commit string, origin envOrigin, config string,
 		if len(why) > 0 {
 			reason = " (" + strings.Join(why, "; ") + ")"
 		}
-		invalid("%s: --base-environment starts the environment of %s %s, whose %s can't be read%s; %s", baseEnvRule, origin.what, commit, config, reason, origin.fix)
+		invalid("%s: an authoritative run starts the environment of %s %s, whose %s can't be read%s; %s", baseEnvRule, origin.what, commit, config, reason, origin.fix)
 		return nil
 	}
 	if lr.Config.Environment == nil {
-		invalid("%s: --base-environment starts the environment of %s %s, but its %s has no environment: { up, down }; %s", baseEnvRule, origin.what, commit, config, origin.noEnv)
+		invalid("%s: an authoritative run starts the environment of %s %s, but its %s has no environment: { up, down }; %s", baseEnvRule, origin.what, commit, config, origin.noEnv)
 		return nil
 	}
 	bad := false
@@ -146,7 +148,7 @@ func loadEnv(repo *gitrepo.Repo, commit string, origin envOrigin, config string,
 		}
 		e := tree[p]
 		if !e.Regular() {
-			violate("INT-13", "%s at %s is a symbolic link, a submodule or another entry that isn't a regular file (Git mode %s); --base-environment takes the environment only from regular files, so commit the file itself", p, origin.what, e.Mode)
+			violate("INT-13", "%s at %s is a symbolic link, a submodule or another entry that isn't a regular file (Git mode %s); an authoritative run takes the environment only from regular files, so commit the file itself", p, origin.what, e.Mode)
 			bad = true
 			continue
 		}
@@ -220,6 +222,12 @@ func exportFolders(dir, rel string) error {
 	return nil
 }
 
+type authInstance struct {
+	life   *instanceLife
+	b      *model.Binding
+	lookup func(string) (string, bool)
+}
+
 func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.Report, be *copiedEnv, repo *gitrepo.Repo,
 	violate func(rule, format string, args ...any), invalid func(format string, args ...any)) (code int, out *runner.Outcome) {
 	stopped := func(c int, msg string) (int, *runner.Outcome) {
@@ -228,6 +236,10 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	}
 	if err := lifecycle.Supported(); err != nil {
 		return stopped(exitInvalid, err.Error())
+	}
+	e := be.cfg.Environment
+	if o.instances > e.MaxInstances() {
+		return stopped(exitInvalid, fmt.Sprintf("--instances %d is more than environment.instances.max (%d) in %s's proctor.yaml, whose environment scripts start the instances; give at most %d, or, once each instance's up script gives it its own state, such as its own database and host ports, raise instances.max there (%s)", o.instances, e.MaxInstances(), be.origin.what, e.MaxInstances(), instancesRule))
 	}
 	place, what, err := openEnvPlace(be.cfg.InstancePrefix(), o.repoDir)
 	if err != nil {
@@ -255,81 +267,139 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 		}
 		return filepath.Join(dir, filepath.FromSlash(be.root+"/"+p))
 	}
-	e := be.cfg.Environment
 	s := envScripts{prepare: abs(e.Prepare), up: abs(e.Up), down: abs(e.Down), workDir: dir, checkout: o.repoDir, binding: model.InstanceBinding, prefix: be.cfg.InstancePrefix(),
 		env: func(set ...string) []string { return lifecycle.MinimalScriptEnv(o.envVars, set...) }}
-	slots, err := lifecycle.AcquireSlots(place.base, 1, maxSlots, keptAt(place.base))
+	files := specFiles(rep)
+	units, _ := splitPieces(rep, files)
+	plan := lifecycle.MakePlan(planFiles(rep, units))
+	used := min(o.instances, max(len(plan.Units), 1))
+	queue := planQueue(units, plan, used)
+	slots, err := lifecycle.AcquireSlots(place.base, used, maxSlots, keptAt(place.base))
 	if err != nil {
 		return stopped(exitError, "instance slots: "+err.Error())
 	}
 	defer slots.Release()
-	doc := &instancesDoc{Runs: make([]instanceRun, 1)}
+	doc := &instancesDoc{Runs: make([]instanceRun, used)}
 	ar.Instances = doc
-	l := place.life(s, slots.Indexes[0], 1, &doc.Runs[0])
-	for _, f := range specFiles(rep) {
-		l.run.Specifications = append(l.run.Specifications, rep.SpecIDs[f.Path])
+	lives := make([]*instanceLife, used)
+	for k, slot := range slots.Indexes {
+		lives[k] = place.life(s, slot, used, &doc.Runs[k])
+		lives[k].run.Specifications = []string{}
 	}
 	hidden := append(sensitiveEnv(), sensitiveGiven(o.envVars)...)
 	scrub := runner.NewSharedScrub()
 	defer doc.finish(scrub)
-	notStarted := func(c int, why string) (int, *runner.Outcome) {
-		if l.run.Problem == "" {
-			l.run.Problem = why
+	notStarted := func(c int, k int, why string) (int, *runner.Outcome) {
+		if lives[k].run.Problem == "" {
+			lives[k].run.Problem = why
 		}
-		ns := runner.InstanceNotStarted(specFiles(rep), l.in)
+		for _, l := range lives {
+			if l.run.Problem == "" {
+				l.run.Problem = fmt.Sprintf("not started, because instance %d didn't start", lives[k].in.Index)
+			}
+		}
+		lives[k].run.Specifications = ranIDs(rep, files)
+		ns := runner.InstanceNotStarted(files, lives[k].in)
 		ns.ExitCode, ns.Result, ns.RunID = c, resultName(c), runner.NewRunID()
 		ar.Scenarios, ar.Tables, ar.Summary = ns.Scenarios, ns.Tables, &ns.Summary
 		ar.Provenance.RunID = ns.RunID
 		ns.Target = notStartedTarget
 		return c, ns
 	}
-	if leftUp(l.home) {
-		if err := l.recoverDown(ctx, o.downTimeout, hidden); err != nil {
+	for _, l := range lives {
+		if leftUp(l.home) {
+			if err := l.recoverDown(ctx, o.downTimeout, hidden); err != nil {
+				return stopped(pathErrorCode(err), "instance folder: "+err.Error())
+			}
+		} else if err := homeFolder(l.home, l.in.Dir, ""); err != nil {
 			return stopped(pathErrorCode(err), "instance folder: "+err.Error())
 		}
-	} else if err := homeFolder(l.home, l.in.Dir, ""); err != nil {
-		return stopped(pathErrorCode(err), "instance folder: "+err.Error())
 	}
-	doc.Prepare, doc.PrepareProblem = place.prepare(ctx, s, 1, o.upTimeout, hidden)
+	doc.Prepare, doc.PrepareProblem = place.prepare(ctx, s, used, o.upTimeout, hidden)
 	if doc.PrepareProblem != "" {
-		l.run.Problem = "not started, because the prepare script failed"
-		return notStarted(exitError, doc.PrepareProblem)
+		for _, l := range lives {
+			l.run.Problem = "not started, because the prepare script failed"
+		}
+		return notStarted(exitError, 0, doc.PrepareProblem)
 	}
-	c, why := l.startUp(ctx, o.upTimeout, hidden)
-	if l.run.Up != nil {
-		defer func() {
-			if why := l.stopDown(ctx, o.downTimeout, hidden); why != "" {
-				l.run.Problem = strings.TrimPrefix(l.run.Problem+"; "+why, "; ")
-				code = runner.WorseExit(code, exitError)
-				if out != nil {
-					out.ExitCode, out.Result = code, resultName(code)
-				}
-			}
+	codes, whys := make([]int, used), make([]string, used)
+	var wg sync.WaitGroup
+	for k, l := range lives {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			codes[k], whys[k] = l.startUp(ctx, o.upTimeout, hidden)
 		}()
 	}
-	if why != "" {
-		return notStarted(c, why)
+	wg.Wait()
+	defer func() {
+		problems := make([]string, used)
+		var down sync.WaitGroup
+		for k, l := range lives {
+			if l.run.Up == nil {
+				continue
+			}
+			down.Add(1)
+			go func() {
+				defer down.Done()
+				problems[k] = l.stopDown(ctx, o.downTimeout, hidden)
+			}()
+		}
+		down.Wait()
+		for k, why := range problems {
+			if why == "" {
+				continue
+			}
+			lives[k].run.Problem = strings.TrimPrefix(lives[k].run.Problem+"; "+why, "; ")
+			code = runner.WorseExit(code, exitError)
+			if out != nil {
+				out.ExitCode, out.Result = code, resultName(code)
+			}
+		}
+	}()
+	for k, why := range whys {
+		if why != "" {
+			return notStarted(codes[k], k, why)
+		}
 	}
-	written, err := lifecycle.ReadEnvFile(l.envFile)
-	if err != nil {
-		return notStarted(exitError, "PROCTOR_ENV_FILE, as the up script left it: "+err.Error())
-	}
+	runs := make([]authInstance, used)
 	violations, errs := len(ar.Violations), len(ar.Errors)
-	bindingOutside(o.repoDir, l.in.Text(s.binding), invalid)
-	b := authBinding(ar, o.repoDir, rep, l.in.Text(s.binding), privatePlaces(o), violate, invalid)
+	var first []byte
+	for k, l := range lives {
+		written, err := lifecycle.ReadEnvFile(l.envFile)
+		if err != nil {
+			return notStarted(exitError, k, "PROCTOR_ENV_FILE, as the up script left it: "+err.Error())
+		}
+		tag := ""
+		if used > 1 {
+			tag = fmt.Sprintf("instance %d: ", l.in.Index)
+		}
+		iviolate := func(rule, format string, args ...any) { violate(rule, tag+format, args...) }
+		iinvalid := func(format string, args ...any) { invalid(tag+format, args...) }
+		bindingOutside(o.repoDir, l.in.Text(s.binding), iinvalid)
+		b, sum := authBinding(ar, o.repoDir, rep, l.in.Text(s.binding), privatePlaces(o), iviolate, iinvalid)
+		l.run.BindingSHA256 = sum
+		l.run.Target, l.run.bound = b.Environment, true
+		subject, _ := json.Marshal([]any{ar.Provenance.Environment, ar.Provenance.Image, ar.Provenance.Images, ar.Provenance.Programs})
+		switch {
+		case k == 0:
+			first = subject
+		case !bytes.Equal(subject, first):
+			invalid("instance %d's binding names another environment, image or programs than instance %d's; every instance of an authoritative run must name the same environment and run the same build, so its result is one build's (%s)", l.in.Index, lives[0].in.Index, instancesRule)
+		}
+		runs[k] = authInstance{life: l, b: b, lookup: func(name string) (string, bool) {
+			if v, ok := written[name]; ok {
+				return v, true
+			}
+			return os.LookupEnv(name)
+		}}
+	}
 	switch {
 	case len(ar.Violations) > violations:
 		return exitIntegrity, nil
 	case len(ar.Errors) > errs:
 		return exitInvalid, nil
 	}
-	l.run.Target, l.run.bound = b.Environment, true
-	o.lookup = func(name string) (string, bool) {
-		if v, ok := written[name]; ok {
-			return v, true
-		}
-		return os.LookupEnv(name)
-	}
-	o.instance, o.scrub = &l.in, scrub
-	return authRun(ctx, o, ar, rep, b)
+	o.scrub = scrub
+	return authRun(ctx, o, ar, rep, runs, queue)
 }

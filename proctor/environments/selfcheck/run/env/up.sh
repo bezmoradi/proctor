@@ -1,3 +1,7 @@
 #!/bin/sh
 set -eu
-cp "proctor/environments/selfcheck/run/environments/local.yaml" "$PROCTOR_INSTANCE_DIR/binding.yaml"
+binding=proctor/environments/selfcheck/run/environments/local.yaml
+if [ -n "${SELFCHECK_AUTH_BINDING:-}" ]; then
+	binding=$PROCTOR_CHECKOUT/proctor/environments/selfcheck/$SELFCHECK_AUTH_BINDING
+fi
+cp "$binding" "$PROCTOR_INSTANCE_DIR/binding.yaml"

@@ -15,7 +15,6 @@ const (
 
 type Part struct {
 	Instance model.Instance
-	Specs    []SpecFile
 	Outcome  *Outcome
 	Code     int
 	Problem  string
@@ -33,9 +32,26 @@ func WorseExit(a, b int) int {
 func InstanceNotStarted(specs []SpecFile, in model.Instance) *Outcome {
 	out := NotStarted(specs, ReasonInstanceNotStarted, nil)
 	for i := range out.Scenarios {
-		out.Scenarios[i].Message = fmt.Sprintf("instance %d (%s) didn't start; the reason is given once, on the instance's line above (instances.runs[].problem in JSON)", in.Index, in.Name)
+		out.Scenarios[i].Message = NotStartedMessage(in)
 	}
 	return out
+}
+
+func NotStartedMessage(in model.Instance) string {
+	return fmt.Sprintf("instance %d (%s) didn't start; the reason is given once, on the instance's line above (instances.runs[].problem in JSON)", in.Index, in.Name)
+}
+
+func AddNotRun(o *Outcome, specs []SpecFile, reason, message string) {
+	for _, f := range specs {
+		if f.Spec == nil {
+			continue
+		}
+		for _, sc := range f.Spec.Scenarios {
+			res := notRunScenario(f.Path, sc, reason)
+			res.Message = message
+			o.add(f.Path, sc, res)
+		}
+	}
 }
 
 func Merge(runID string, parts []Part, want []SpecFile, placed map[string]bool, order map[string]int) *Outcome {

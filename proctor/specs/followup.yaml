@@ -107,20 +107,6 @@ scenarios:
   - id: FUP-003
     name: with --json, a run refused before it starts, authoritative or local, prints the refusal's report on stdout as well
     steps:
-      - id: no-binding
-        do: cli.run
-        with:
-          command: followup-run
-          args: [--authoritative, --json, --report, /tmp/proctor-followup-auth.json]
-        expect:
-          equal:
-            $.exit_code: 3
-            $.stdout_json.result: invalid
-            $.stdout_json.exit_code: 3
-            $.stdout_json.mode: authoritative
-            $.stdout_json.errors: ["--binding is required"]
-            $.stdout_json.summary.scenarios: 0
-            $.stderr_text: "proctor run: --binding is required\n"
       - id: no-report
         do: cli.run
         with:

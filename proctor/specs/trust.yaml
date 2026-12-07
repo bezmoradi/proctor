@@ -122,11 +122,11 @@ scenarios:
           contains: { $.stdout_text: "INVALID   INT-13  proctor/environments/selfcheck/trust-int13/data: protected_paths: proctor/environments/selfcheck/trust-int13/data is a folder, but an entry without a trailing / protects only a file of that name, so nothing in it is protected; write it as proctor/environments/selfcheck/trust-int13/data/\n" }
 
   - id: TRP-003
-    name: an authoritative rehearsal refuses a cli wrapper that mounts a folder holding Proctor's TMPDIR, --report, --received, cache folder, HOME, or with --rw a folder on PATH (MODE-06), and runs nothing
+    name: an authoritative rehearsal refuses a cli wrapper, in the binding its environment's up script wrote, that mounts a folder holding Proctor's TMPDIR, --report, --received, cache folder, HOME, or with --rw a folder on PATH (MODE-06), and runs nothing
     steps:
       - id: root-mount
         do: cli.run
-        with: { command: commands-auth, args: [--rehearse, --binding, proctor/environments/selfcheck/trust-mode06/wrapper-root.yaml, --base, HEAD, --received, /tmp/proctor-trust-received] }
+        with: { command: commands-auth, args: [--rehearse, --base, HEAD, --received, /tmp/proctor-trust-received, --environment-var, SELFCHECK_AUTH_BINDING=trust-mode06/wrapper-root.yaml] }
         timeout: 60s
         expect:
           equal: { $.exit_code: 4 }

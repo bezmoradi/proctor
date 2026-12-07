@@ -74,7 +74,7 @@ proctor run --reuse-instance 1       # run again, as often as needed
 proctor env down
 ```
 
-In CI, `proctor run --authoritative --base-environment` runs the base commit's scripts, and the pull request's only once `--approved-head` names the head a code owner approved, which is how a fix to a broken environment gets in ([The environment from the base commit](../../../docs/guides/ci-github.md#the-environment-from-the-base-commit)).
+In CI, `proctor run --authoritative` runs the base commit's scripts, and the pull request's only once `--approved-head` names the head a code owner approved, which is how a fix to a broken environment gets in ([The environment from the base commit](../../../docs/guides/ci-github.md#the-environment-from-the-base-commit)).
 
 A plain `proctor run` meanwhile takes the next free instance number, so it doesn't touch the one kept up; finish with one, which starts and stops everything itself. When another project on the machine uses the ports `up` takes, move their base in `up` and `down` alike.
 
@@ -110,7 +110,7 @@ Every cli command declares its `kind`: `observe` for a check that only reads, `a
 ## Running and reading results
 
 - `proctor validate` checks everything without contacting the application, including the static checks on protected inputs (symbolic links, submodules, Git LFS, CODEOWNERS, Git attributes), which `--commit REV` runs on a commit; run it after every edit. With `--reuse-instance N` for an instance `proctor env up` left up, it also checks that instance's binding and what depends on the machine, but it logs in nowhere: only `run` shows that a database user proves read-only or that a password is right.
-- `proctor run` starts the environment with its scripts, runs against it and stops it; `proctor run --reuse-instance N` runs against an instance `proctor env up` keeps up. `--binding` is only for `--authoritative` (ENV-08). `--only ID` and `--rerun-failed REPORT` run a selection, `--report FILE` keeps the JSON report ([Commands](../../../docs/reference/cli.md)).
+- `proctor run` starts the environment with its scripts, runs against it and stops it; `proctor run --reuse-instance N` runs against an instance `proctor env up` keeps up. Every run reads the binding its environment's `up` writes; there is no `--binding`. `--only ID` and `--rerun-failed REPORT` run a selection, `--report FILE` keeps the JSON report ([Commands](../../../docs/reference/cli.md)).
 - The `RESULT:` line ends with the exit code: 0 passed, 1 a scenario failed, 2 an infrastructure error, 3 invalid input, 4 an integrity violation. FAIL means the application didn't do what the specification says; ERROR means the check couldn't be completed; NOT_RUN means nothing was sent, with a reason ([Reports and exit codes](../../../docs/reference/reports.md)).
 - `proctor run --brief` prints only what you need to act on: one line per scenario that didn't pass, with its first failing or erroring step and assertion, expected and actual, then the `RESULT` line ([Brief run output](../../../docs/reference/cli.md#brief-run-output)). Prefer it to the full output; add `--report FILE` to keep the whole report.
 - `proctor report show ID FILE` shows one scenario's steps from a saved report with expected and actual values. When an environment script fails, the terminal shows its log's path and last lines.

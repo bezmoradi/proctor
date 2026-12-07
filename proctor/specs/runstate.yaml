@@ -10,6 +10,7 @@ scenarios:
           equal:
             $.exit_code: 1
             $.stdout_json.result: failed
+            $.stderr_text: ""
             $.stdout_json.scenarios[0].steps[0].assertions[1].actual: "[redacted]\n"
             $.stdout_json.scenarios[0].steps[0].assertions[1].secrets: ["the credential of identity \"alice\""]
             $.stdout_json.scenarios[1].steps[0].assertions[1].actual: "[redacted]\n"
@@ -46,7 +47,6 @@ scenarios:
             $.stdout_json.scenarios[7].steps[0].assertions[1].redacted: ["$.stdout_json.headers.Authorization[0] is hidden because its name holds the credential header \"authorization\""]
           matches:
             $.stdout_text: "[^~]+"
-            $.stderr_text: "[^~]+"
             $.stdout_json.scenarios[4].steps[1].message: "the value of binding drivers\\.cli\\.PW_env is in the telemetry at \\$\\.spans\\[0\\]\\.attributes\\['db\\.password'\\] \\(shown as \\[redacted\\]\\): whoever can read the telemetry can read it; the step failed at sample 1 without sampling again, since a value already sent can't be taken back"
 
   - id: RST-002
@@ -57,10 +57,9 @@ scenarios:
         with: { command: runstate-secrets-plain }
         timeout: 60s
         expect:
-          equal: { $.exit_code: 1 }
+          equal: { $.exit_code: 1, $.stderr_text: "" }
           matches:
             $.stdout_text: "[^~]*equal \\$\\.stdout_json\\.headers\\.Authorization: value differs: expected \\[\"\\[redacted\\]\"\\], got \\[\"\\[redacted\\]\"\\]; \\$\\.stdout_json\\.headers\\.Authorization\\[0\\] is hidden because its name holds the credential header \"authorization\"\n[^~]*"
-            $.stderr_text: "[^~]+"
           contains: { $.stdout_text: "equal $.stdout_text: value differs: expected \"nope\\n\", got \"[redacted]\\n\"; it holds the credential of identity \"alice\", shown as [redacted]\n" }
 
   - id: RST-003
@@ -214,7 +213,7 @@ scenarios:
           length: { $.stdout_json.scenarios: 5, $.stdout_json.instances.runs: 2 }
 
   - id: RST-008
-    name: an instance whose up script fails has its share, placed files included, NOT_RUN instance_not_started with 0 ms, while the others run and time their scenarios, and its down still runs, and a placed scenario's run id holds an i and its instance's number
+    name: an instance whose up script fails has its placed files NOT_RUN instance_not_started with 0 ms and takes nothing from the queue, while the others take every queued file and time their scenarios, and its down still runs, and a placed scenario's run id holds an i and its instance's number
     steps:
       - id: run
         do: cli.run
@@ -224,10 +223,10 @@ scenarios:
             $.exit_code: 2
             $.stdout_json.result: error
             $.stdout_json.summary.scenarios: 4
-            $.stdout_json.summary.passed: 2
-            $.stdout_json.summary.not_run: 2
+            $.stdout_json.summary.passed: 3
+            $.stdout_json.summary.not_run: 1
             $.stdout_json.summary.integrity_violations: []
-            $.stdout_json.instances.runs[2].specifications: [first, c]
+            $.stdout_json.instances.runs[2].specifications: [first]
             $.stdout_json.instances.runs[2].up.exit_code: 1
             $.stdout_json.instances.runs[2].down.exit_code: 0
             $.stdout_json.scenarios[0].id: F-001
@@ -239,8 +238,7 @@ scenarios:
             $.stdout_json.scenarios[2].reason: instance_not_started
             $.stdout_json.scenarios[2].duration_ms: 0
             $.stdout_json.scenarios[5].id: C-001
-            $.stdout_json.scenarios[5].reason: instance_not_started
-            $.stdout_json.scenarios[5].duration_ms: 0
+            $.stdout_json.scenarios[5].result: PASS
             $.stdout_json.scenarios[2].message: "instance 3 (runstate-instances-3) didn't start; the reason is given once, on the instance's line above (instances.runs[].problem in JSON)"
           matches:
             $.stdout_json.scenarios[0].duration_ms: "([3-9][0-9]{2}|[1-9][0-9]{3,})(\\.[0-9]+)?"

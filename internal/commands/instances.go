@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -41,6 +40,7 @@ type instanceRun struct {
 	Logs           string     `json:"logs"`
 	Specifications []string   `json:"specifications"`
 	Target         string     `json:"target,omitempty"`
+	BindingSHA256  string     `json:"binding_sha256,omitempty"`
 	Recovered      *scriptRun `json:"recovered_down,omitempty"`
 	Up             *scriptRun `json:"up,omitempty"`
 	Down           *scriptRun `json:"down,omitempty"`
@@ -241,73 +241,27 @@ func pieceFile(f runner.SpecFile, indexes []int) runner.SpecFile {
 	return runner.SpecFile{Path: f.Path, Spec: &cp}
 }
 
-func shareFiles(files []runner.SpecFile, pieces []planPiece, idx []int) []runner.SpecFile {
-	var out []runner.SpecFile
-	for k := 0; k < len(idx); {
-		f := pieces[idx[k]].file
-		var indexes []int
-		whole := !pieces[idx[k]].split
-		for ; k < len(idx) && pieces[idx[k]].file == f; k++ {
-			indexes = append(indexes, pieces[idx[k]].indexes...)
-		}
-		if whole {
-			out = append(out, files[f])
-			continue
-		}
-		sort.Ints(indexes)
-		out = append(out, pieceFile(files[f], indexes))
-	}
-	return out
-}
-
-func planFiles(rep *integrity.Report, files []runner.SpecFile, t timings) []lifecycle.PlanFile {
+func planFiles(rep *integrity.Report, files []runner.SpecFile) []lifecycle.PlanFile {
 	entries := manifestEntries(rep)
-	type guess struct {
-		known   bool
-		seconds float64
-		steps   float64
-	}
-	guesses := make([][]guess, len(files))
-	var knownSeconds, knownSteps float64
-	for i, f := range files {
-		if f.Spec == nil {
-			continue
-		}
-		rows := map[string]int{}
-		for _, sc := range f.Spec.Scenarios {
-			if sc.Case != nil {
-				rows[sc.Case.Key]++
-			}
-		}
-		for _, sc := range f.Spec.Scenarios {
-			g := guess{steps: float64(len(sc.Setup) + len(sc.Steps) + len(sc.Cleanup) + len(sc.Teardown))}
-			table := ""
-			if sc.Case != nil {
-				table = sc.Case.Label()
-				g.steps /= float64(rows[sc.Case.Key])
-			}
-			g.seconds, g.known = t.of(f.Path, table, sc.ID)
-			if g.known {
-				knownSeconds += g.seconds
-				knownSteps += g.steps
-			}
-			guesses[i] = append(guesses[i], g)
-		}
-	}
-	perStep := 1.0
-	if knownSteps > 0 {
-		perStep = knownSeconds / knownSteps
-	}
 	out := make([]lifecycle.PlanFile, len(files))
 	for i, f := range files {
 		e := entries[f.Path]
-		pf := lifecycle.PlanFile{Path: f.Path, Group: e.Group, Place: e.Place, Scenarios: len(guesses[i])}
-		for _, g := range guesses[i] {
-			if g.known {
-				pf.Weight += g.seconds
-			} else {
-				pf.Weight += g.steps * perStep
+		pf := lifecycle.PlanFile{Path: f.Path, Group: e.Group, Place: e.Place}
+		if f.Spec != nil {
+			rows := map[string]int{}
+			for _, sc := range f.Spec.Scenarios {
+				if sc.Case != nil {
+					rows[sc.Case.Key]++
+				}
 			}
+			for _, sc := range f.Spec.Scenarios {
+				steps := float64(len(sc.Setup) + len(sc.Steps) + len(sc.Cleanup) + len(sc.Teardown))
+				if sc.Case != nil {
+					steps /= float64(rows[sc.Case.Key])
+				}
+				pf.Steps += steps
+			}
+			pf.Scenarios = len(f.Spec.Scenarios)
 		}
 		out[i] = pf
 	}
@@ -392,41 +346,12 @@ func homeFolder(home, dir, kept string) error {
 	return privateFolder(dir)
 }
 
-func writePlan(w io.Writer, rep *integrity.Report, files []runner.SpecFile, pieces []planPiece, weighed []lifecycle.PlanFile, plan lifecycle.Plan, insts []model.Instance, asked int, past timings, floor lifecycle.Floor) {
-	name := func(f int) string {
-		if id := rep.SpecIDs[files[f].Path]; id != "" {
-			return id
-		}
-		return files[f].Path
-	}
-	scenarios := func(f int) int {
-		if files[f].Spec == nil {
-			return 0
-		}
-		return len(files[f].Spec.Scenarios)
-	}
-	names := func(idx []int) string {
-		var parts []string
-		for k := 0; k < len(idx); {
-			f, n := pieces[idx[k]].file, 0
-			for ; k < len(idx) && pieces[idx[k]].file == f; k++ {
-				n += len(pieces[idx[k]].indexes)
-			}
-			part := name(f)
-			if total := scenarios(f); n < total {
-				part += fmt.Sprintf(" (%d of %d scenarios)", n, total)
-			}
-			parts = append(parts, part)
-		}
-		return strings.Join(parts, ", ")
-	}
-	weight := func(idx []int) float64 {
-		sum := 0.0
-		for _, i := range idx {
-			sum += weighed[i].Weight
-		}
-		return sum
-	}
+type shareCounts struct {
+	files, groups, split int
+	couldSplit           bool
+}
+
+func heldCounts(files []runner.SpecFile, pieces []planPiece, weighed []lifecycle.PlanFile) shareCounts {
 	var held shareCounts
 	lastGroup := ""
 	for i, f := range weighed {
@@ -446,69 +371,7 @@ func writePlan(w io.Writer, rep *integrity.Report, files []runner.SpecFile, piec
 		}
 		lastGroup = f.Group
 	}
-	fmt.Fprintf(w, "proctor run: %s\n", instancesLine(len(insts), asked, plan, held))
-	busiest := 0
-	for k, in := range insts {
-		n := 0
-		for _, i := range plan.Shares[k] {
-			n += len(pieces[i].indexes)
-		}
-		if plan.Weights[k] > plan.Weights[busiest] {
-			busiest = k
-		}
-		fmt.Fprintf(w, "  instance %d (%s): %d scenario(s), weight %.1f: %s\n", in.Index, safe(in.Name), n, plan.Weights[k], safe(names(plan.Shares[k])))
-	}
-	if len(plan.First) > 0 {
-		fmt.Fprintf(w, "  first on every instance, adding weight %.1f to each: %s\n", weight(plan.First), safe(names(plan.First)))
-	}
-	if len(plan.Last) > 0 {
-		fmt.Fprintf(w, "  last on every instance, adding weight %.1f to each: %s\n", weight(plan.Last), safe(names(plan.Last)))
-	}
-	if env := rep.Config.Environment; len(floor.Files) > 0 && env.MaxInstances() > 1 {
-		guess := "durations"
-		if past.from == "" {
-			guess = "step counts, not durations"
-		}
-		top := pieces[floor.Files[0]]
-		heaviest, hint := "file, "+names(floor.Files)+",", ""
-		switch g := weighed[floor.Files[0]].Group; {
-		case top.split && len(top.tables) == 0:
-			heaviest = fmt.Sprintf("scenario, %s in %s,", top.id, name(top.file))
-		case top.split && len(top.tables) == 1:
-			heaviest = fmt.Sprintf("table, %s in %s,", top.tables[0], name(top.file))
-		case top.split:
-			heaviest = fmt.Sprintf("tables that share one setup, %s in %s,", andList(top.tables), name(top.file))
-		case len(floor.Files) > 1 || g != "":
-			heaviest = fmt.Sprintf("group, %s (%s),", g, names(floor.Files))
-		case splitUnits(files[top.file].Spec) > 1:
-			hint = fmt.Sprintf("; if no scenario of %s relies on another of its scenarios having run before it, split: %s on its manifest entry lets them run on different instances", name(top.file), model.SplitScenarios)
-		}
-		most := plan.Weights[busiest]
-		here := fmt.Sprintf("this run's busiest instance, %d, weighs %.1f", insts[busiest].Index, most)
-		if most <= floor.Weight*1.001 {
-			here = fmt.Sprintf("this run's busiest instance, %d, is at the floor", insts[busiest].Index)
-		}
-		fmt.Fprintf(w, "  floor: %.1f, the weight of the heaviest %s which one instance runs whole; %s; ", floor.Weight, safe(heaviest), here)
-		if floor.Enough > 0 {
-			fmt.Fprintf(w, "by the weights alone (%s), %d instance(s) bring the busiest down to the floor, and more can't finish sooner%s\n", guess, floor.Enough, safe(hint))
-		} else {
-			fmt.Fprintf(w, "by the weights alone (%s), the busiest of environment.instances.max (%d) instances would still weigh %.1f%s\n", guess, env.MaxInstances(), floor.AtMax, safe(hint))
-		}
-	}
-	switch {
-	case len(insts) < 2:
-	case past.from != "":
-		fmt.Fprintf(w, "  weights: scenario durations from %s\n", safe(past.from))
-	case past.note != "":
-		fmt.Fprintf(w, "  weights: %s\n", safe(past.note))
-	default:
-		fmt.Fprintf(w, "  weights: %s, as no earlier run of this checkout recorded durations; this run records them for the next\n", stepWeights)
-	}
-}
-
-type shareCounts struct {
-	files, groups, split int
-	couldSplit           bool
+	return held
 }
 
 func instancesLine(used, asked int, plan lifecycle.Plan, held shareCounts) string {
@@ -517,9 +380,9 @@ func instancesLine(used, asked int, plan lifecycle.Plan, held shareCounts) strin
 	}
 	why := ""
 	switch {
-	case plan.Units == 0 && len(plan.First)+len(plan.Last) > 0:
+	case len(plan.Units) == 0 && len(plan.First)+len(plan.Last) > 0:
 		why = "every selected file is placed on every instance, so there is nothing to share out"
-	case plan.Units == 0:
+	case len(plan.Units) == 0:
 		why = "the selection holds no scenario"
 	default:
 		var parts, rules []string
@@ -579,7 +442,6 @@ func (s *sharedReceived) writer(in model.Instance) runner.ReceivedWriter {
 
 func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repoDir string, opt runner.Options, progressOff bool, stderr io.Writer,
 	emit func(func(io.Writer, bool) int) int) int {
-	env := rep.Config.Environment
 	setup := func(code int, msg string) int {
 		se := &runner.SetupError{ExitCode: code, Msgs: []string{msg}}
 		return emit(func(w io.Writer, asJSON bool) int { return setupFailed(w, asJSON, rep, se, ctx.Err() != nil) })
@@ -600,15 +462,12 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	if err != nil {
 		return setup(pathErrorCode(err), what+err.Error())
 	}
-	base, here := place.base, place.here
-	past, err := loadTimings(o.timings, here)
-	if err != nil {
-		return setup(exitInvalid, err.Error())
-	}
+	base := place.base
 	units, pieces := splitPieces(rep, files)
-	weighed := planFiles(rep, units, past)
-	plan := lifecycle.MakePlan(weighed, o.instances)
-	floor := lifecycle.PlanFloor(weighed, env.MaxInstances())
+	weighed := planFiles(rep, units)
+	plan := lifecycle.MakePlan(weighed)
+	used := min(o.instances, max(len(plan.Units), 1))
+	queue := planQueue(units, plan, used)
 	var slots *lifecycle.Slots
 	if o.reuse > 0 {
 		var busy bool
@@ -623,17 +482,17 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 			slots.Release()
 			return setup(exitInvalid, fmt.Sprintf("instance %d isn't kept up: start it with proctor env up --instance %d; proctor env status lists the instances that are up (%s)", o.reuse, o.reuse, keptRule))
 		}
-	} else if slots, err = lifecycle.AcquireSlots(base, len(plan.Shares), maxSlots, keptAt(base)); err != nil {
+	} else if slots, err = lifecycle.AcquireSlots(base, used, maxSlots, keptAt(base)); err != nil {
 		return setup(exitError, "instance slots: "+err.Error())
 	}
 	defer slots.Release()
 	scripts := localScripts(rep, repoDir)
-	doc := &instancesDoc{Runs: make([]instanceRun, len(plan.Shares))}
-	lives := make([]*instanceLife, len(plan.Shares))
-	insts := make([]model.Instance, len(plan.Shares))
-	stale := make([]bool, len(plan.Shares))
+	doc := &instancesDoc{Runs: make([]instanceRun, used)}
+	lives := make([]*instanceLife, used)
+	insts := make([]model.Instance, used)
+	stale := make([]bool, used)
 	for k, slot := range slots.Indexes {
-		lives[k] = place.life(scripts, slot, len(plan.Shares), &doc.Runs[k])
+		lives[k] = place.life(scripts, slot, used, &doc.Runs[k])
 		insts[k] = lives[k].in
 		if o.reuse > 0 {
 			continue
@@ -645,8 +504,8 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 			return setup(pathErrorCode(err), "instance folder: "+err.Error())
 		}
 	}
-	if !o.brief {
-		writePlan(stderr, rep, files, pieces, weighed, plan, insts, o.instances, past, floor)
+	if !o.brief && used < o.instances {
+		fmt.Fprintf(stderr, "proctor run: %s\n", instancesLine(used, o.instances, plan, heldCounts(files, pieces, weighed)))
 	}
 	opt.RunID = runner.NewRunID()
 	opt.Subset = sel != nil || len(insts) > 1
@@ -661,15 +520,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 		shared = &sharedReceived{dir: rd, sums: map[string][32]byte{}}
 	}
 	parts := make([]runner.Part, len(insts))
-	shares := make([][]runner.SpecFile, len(insts))
-	for k := range insts {
-		for _, idx := range [][]int{plan.First, plan.Shares[k], plan.Last} {
-			for _, f := range shareFiles(files, pieces, idx) {
-				shares[k] = append(shares[k], f)
-				doc.Runs[k].Specifications = append(doc.Runs[k].Specifications, rep.SpecIDs[f.Path])
-			}
-		}
-	}
+	placedFiles := append(append([]runner.SpecFile{}, queue.First...), queue.Last...)
 	hidden := sensitiveEnv()
 	if o.reuse == 0 {
 		doc.Prepare, doc.PrepareProblem = place.prepare(ctx, scripts, len(insts), o.upTimeout, hidden)
@@ -689,11 +540,12 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 			l := lives[k]
 			in := l.in
 			run := l.run
-			parts[k] = runner.Part{Instance: in, Specs: shares[k]}
+			parts[k] = runner.Part{Instance: in}
 			fail := func(code int, why string) {
 				run.Problem = why
 				parts[k].Code, parts[k].Problem = code, why
-				parts[k].Outcome = runner.InstanceNotStarted(shares[k], in)
+				parts[k].Outcome = runner.InstanceNotStarted(placedFiles, in)
+				run.Specifications = ranIDs(rep, placedFiles)
 			}
 			if doc.PrepareProblem != "" {
 				fail(exitError, doc.PrepareProblem)
@@ -746,13 +598,14 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 			if len(insts) > 1 {
 				iopt.Placed = placed
 			}
+			iopt.Queue = queue
 			iopt.LookupEnv = func(name string) (string, bool) {
 				if v, ok := written[name]; ok {
 					return v, true
 				}
 				return os.LookupEnv(name)
 			}
-			rn, err := runner.New(rep.Config, shares[k], b, iopt)
+			rn, err := runner.New(rep.Config, queue.Files(), b, iopt)
 			if err != nil {
 				se := asSetupError(err)
 				fail(max(se.ExitCode, exitError), strings.Join(se.Msgs, "; "))
@@ -763,21 +616,18 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 				rn.SetReceived(shared.writer(in))
 			}
 			parts[k].Outcome = rn.Run(ctx)
+			run.Specifications = ranIDs(rep, rn.Ran())
 		}(k)
 	}
 	wg.Wait()
+	if rest := leftOver(queue, parts); len(rest) > 0 {
+		doc.Runs[0].Specifications = ranIDs(rep, append(placedFiles, rest...))
+	}
 	order := map[string]int{}
 	for i, f := range specFiles(rep) {
 		order[f.Path] = i
 	}
 	out := runner.Merge(opt.RunID, parts, files, placed, order)
-	present := map[string]bool{}
-	for _, f := range specFiles(rep) {
-		present[f.Path] = true
-	}
-	if err := saveTimings(context.WithoutCancel(ctx), here, ranTimings(out.Scenarios), present); err != nil {
-		fmt.Fprintf(stderr, "proctor: saving the scenario durations for the next run's plan: %s\n", safe(err.Error()))
-	}
 	out.ScrubWith(opt.Scrub)
 	doc.finish(opt.Scrub)
 	if sel != nil {
@@ -796,6 +646,42 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	return emit(func(w io.Writer, asJSON bool) int {
 		return writeInstancesRun(w, asJSON, rep, out, doc, o.tree)
 	})
+}
+
+func planQueue(units []runner.SpecFile, plan lifecycle.Plan, instances int) *runner.Queue {
+	pick := func(idx []int) []runner.SpecFile {
+		out := make([]runner.SpecFile, len(idx))
+		for i, k := range idx {
+			out[i] = units[k]
+		}
+		return out
+	}
+	queued := make([][]runner.SpecFile, len(plan.Units))
+	for i, u := range plan.Units {
+		queued[i] = pick(u)
+	}
+	return runner.NewQueue(pick(plan.First), queued, pick(plan.Last), instances)
+}
+
+func ranIDs(rep *integrity.Report, ran []runner.SpecFile) []string {
+	ids := []string{}
+	seen := map[string]bool{}
+	for _, f := range ran {
+		if !seen[f.Path] {
+			seen[f.Path] = true
+			ids = append(ids, rep.SpecIDs[f.Path])
+		}
+	}
+	return ids
+}
+
+func leftOver(queue *runner.Queue, parts []runner.Part) []runner.SpecFile {
+	rest := queue.Rest()
+	if len(rest) == 0 || len(parts) == 0 {
+		return nil
+	}
+	runner.AddNotRun(parts[0].Outcome, rest, runner.ReasonInstanceNotStarted, runner.NotStartedMessage(parts[0].Instance))
+	return rest
 }
 
 func (doc *instancesDoc) finish(sh *runner.SharedScrub) {

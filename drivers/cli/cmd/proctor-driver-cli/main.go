@@ -384,7 +384,7 @@ func (d *driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 		proofs = append(proofs, protocol.Proof{
 			Name:   "wrapper",
 			Status: protocol.ProofProven,
-			Detail: fmt.Sprintf("every command runs as the binding's wrapper %s, followed by its program's path and arguments; the wrapper's program %s has sha256 %s, which the driver checks again before every run. The binding, which the job writes, chose it; what it isolates is the job's to prove, and sandbox says what the driver itself can't", w.describe(), w.path, w.sha256),
+			Detail: fmt.Sprintf("every command runs as the binding's wrapper %s, followed by its program's path and arguments; the wrapper's program %s has sha256 %s, which the driver checks again before every run. The binding, which the environment's up script writes, chose it; what it isolates is the job's to prove, and sandbox says what the driver itself can't", w.describe(), w.path, w.sha256),
 		})
 	}
 	isolated := protocol.Proof{Name: "sandbox", Status: protocol.ProofUnproven, Detail: "a command runs as Proctor's user, with that user's files and network; the driver runs only declared programs, without a shell, in the repository or the folder its dir names, with only PATH, HOME, TMPDIR and the variables the command's env, fixed_env and step_env give, and stops its process group at the deadline, with SIGTERM its grace before it and SIGKILL at it, but it can't limit what the program does"}

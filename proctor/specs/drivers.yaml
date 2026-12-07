@@ -396,7 +396,7 @@ scenarios:
           equal: { $.exit_code: 0 }
 
   - id: DRV-014
-    name: proctor-sim ws on two instances sends a route's frames, answers a matching message and closes with its code, records what the client sent and a client's close during a delayed reply, takes a scenario's script and refusal, keeps each instance's sessions apart and refuses a bad route file; a known secret the client sends it fails the read in that scenario only; the ws driver connects over wss with ca_bundle; an http fake names the ws sim its endpoint answers as; validate refuses wrong ws fake steps
+    name: proctor-sim ws on two instances sends a route's frames, answers a matching message and closes with its code, records what the client sent and a client's close during a delayed reply, takes a scenario's script and refusal, keeps each instance's sessions apart, each instance taking one of the two files from the queue, and refuses a bad route file; a known secret the client sends it fails the read in that scenario only; the ws driver connects over wss with ca_bundle; an http fake names the ws sim its endpoint answers as; validate refuses wrong ws fake steps
     steps:
       - id: run
         do: cli.run
@@ -427,10 +427,9 @@ scenarios:
             "$.stdout_json.scenarios[8].id": W-009
             "$.stdout_json.scenarios[8].result": PASS
             "$.stdout_json.scenarios[9].id": W-101
-            "$.stdout_json.scenarios[9].instance": 2
-            "$.stdout_json.instances.runs[0].specifications": [stream]
-            "$.stdout_json.instances.runs[1].specifications": [alone]
           length: { $.stdout_json.instances.runs: 2, "$.stdout_json.scenarios[6].steps[5].assertions": 1 }
+          matches:
+            $.stdout_text: '(?s).*"specifications": \[\s*"stream"\s*\].*"specifications": \[\s*"alone"\s*\].*|(?s).*"specifications": \[\s*"alone"\s*\].*"specifications": \[\s*"stream"\s*\].*'
           contains:
             "$.stdout_json.scenarios[6].steps[5].message": "the secret saved as \"grant\" is in what the application sent to stream, the fake of a service it calls, at $.entries[1].messages[0].json.grant (shown as [redacted])"
       - id: http-fake-on-ws-sim

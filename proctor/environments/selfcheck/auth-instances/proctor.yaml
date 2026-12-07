@@ -1,0 +1,16 @@
+project: auth-instances
+manifest: manifest.yaml
+environment:
+  up: env/up.sh
+  down: env/down.sh
+  instances: { max: 2 }
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        ok:
+          program: sh
+          args: [-c, "echo ok"]
+          kind: observe
+          targets: [checks]

@@ -445,6 +445,7 @@ type Options struct {
 	Received      ReceivedWriter
 	Instance      *model.Instance
 	Placed        map[string]bool
+	Queue         *Queue
 	Scrub         *SharedScrub
 	Screenshots   string
 }
@@ -533,6 +534,8 @@ type Runner struct {
 	at       string
 	atStep   string
 	runID    string
+	queue    *Queue
+	ran      []SpecFile
 
 	failingInv map[string]bool
 	invOutside bool
@@ -573,7 +576,15 @@ func New(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Options) (*R
 
 func newRunner(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Options) (*Runner, error) {
 	var err error
-	r := &Runner{cfg: cfg, specs: specs, b: b, opt: opt, creds: map[string]protocol.Credential{}, secrets: map[string]string{},
+	q := opt.Queue
+	if q == nil {
+		units := make([][]SpecFile, len(specs))
+		for i, f := range specs {
+			units[i] = []SpecFile{f}
+		}
+		q = NewQueue(nil, units, nil, 1)
+	}
+	r := &Runner{cfg: cfg, specs: specs, queue: q, b: b, opt: opt, creds: map[string]protocol.Credential{}, secrets: map[string]string{},
 		values: map[string]string{}, redactJS: jsonPathSet(cfg.Redaction), scrub: &scrubber{}, fixCreds: cfg.FixtureCredentials()}
 	if opt.Scrub != nil {
 		r.scrub = opt.Scrub.s
@@ -973,12 +984,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 			}
 		}
 	}
-	total := 0
-	for _, f := range r.specs {
-		if f.Spec != nil {
-			total += len(f.Spec.Scenarios)
-		}
-	}
+	total := r.queue.Total()
 	stopAll = r.runFixtures(ctx, out.RunID, total, stopAll)
 	dirty := ""
 	if stopAll == "" && ctx.Err() == nil {
@@ -993,8 +999,13 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 	}
 	groups := map[string]*tableGroup{}
 	var shown []Progress
-	n := 0
-	for _, f := range r.specs {
+	next := r.order()
+	for {
+		f, ok := next()
+		if !ok {
+			break
+		}
+		r.ran = append(r.ran, f)
 		if f.Spec == nil {
 			continue
 		}
@@ -1007,7 +1018,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 			}
 		}
 		for i, sc := range f.Spec.Scenarios {
-			n++
+			n := r.queue.start()
 			tableLabel := ""
 			if sc.Case != nil {
 				tableLabel = sc.Case.Label()
@@ -1128,7 +1139,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 	r.noteRestarts(out)
 	r.sess.close()
 	out.Drivers = r.sess.infos()
-	out.checkStarted(r.specs)
+	out.checkStarted(r.ran)
 	own := ownResults(out)
 	r.applyTranscripts(out)
 	r.applyApprovedLogs(out, own)
@@ -1166,6 +1177,29 @@ func (o *Outcome) add(p string, sc model.Scenario, res ScenarioResult) {
 }
 
 func resultKey(spec, table, id string) string { return spec + "\x00" + table + "\x00" + id }
+
+func (r *Runner) order() func() (SpecFile, bool) {
+	pending := append([]SpecFile{}, r.queue.First...)
+	last := false
+	return func() (SpecFile, bool) {
+		for len(pending) == 0 {
+			if last {
+				return SpecFile{}, false
+			}
+			u, ok := r.queue.take()
+			if !ok {
+				pending, last = append(pending, r.queue.Last...), true
+				continue
+			}
+			pending = append(pending, u...)
+		}
+		f := pending[0]
+		pending = pending[1:]
+		return f, true
+	}
+}
+
+func (r *Runner) Ran() []SpecFile { return r.ran }
 
 func (o *Outcome) checkStarted(specs []SpecFile) {
 	have := map[string]int{}
