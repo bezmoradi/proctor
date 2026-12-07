@@ -1,6 +1,26 @@
 scenarios:
   - id: R-001
-    name: a process that ignores SIGTERM holds its close past the call timeout, so the driver is stopped while closing the handle
+    name: a driver that doesn't answer a close is stopped while Proctor closes the handle
+    steps:
+      - id: open
+        do: holder.open
+        as: held
+        with: { hold_close: true }
+        expect: { equal: { $.opened: true } }
+        waive: { EXE-07: the handle holds nothing to read back; this scenario only checks its close }
+
+  - id: R-002
+    name: the driver is started again before this scenario
+    steps:
+      - id: open
+        do: holder.open
+        as: kept
+        with: { hold_close: false }
+        expect: { equal: { $.opened: true } }
+        waive: { EXE-07: the handle holds nothing to read back; this scenario only checks that the driver answers again }
+
+  - id: R-003
+    name: a process that ignores SIGTERM holds its close for its grace, past the 1 s max_call, and the close still succeeds, since Proctor waits 11 s for a close whatever max_call says
     steps:
       - id: start
         do: cli.start
@@ -12,11 +32,3 @@ scenarios:
         on: holder
         eventually: { within: 10s, every: 100ms }
         expect: { contains: { $.stdout_text: "holding ${run.id}" } }
-
-  - id: R-002
-    name: the driver is started again before this scenario
-    steps:
-      - id: look
-        do: cli.run
-        with: { command: look }
-        expect: { equal: { $.exit_code: 0, $.stdout_text: "looked\n" } }

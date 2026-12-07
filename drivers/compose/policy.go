@@ -130,7 +130,7 @@ func (j *job) checkStart() []string {
 	if !j.Start || j.grace <= maxStartGrace {
 		return nil
 	}
-	return []string{fmt.Sprintf("grace %s is longer than %s, the most a job a step starts may have, since the driver waits for it when the scenario ends and Proctor waits for the driver no longer than its call timeout", j.grace, maxStartGrace)}
+	return []string{fmt.Sprintf("grace %s is longer than %s, the most a job a step starts may have, since the driver waits for it when the scenario ends and Proctor waits at most 11 s for that close", j.grace, maxStartGrace)}
 }
 
 func (j *job) check() []string {

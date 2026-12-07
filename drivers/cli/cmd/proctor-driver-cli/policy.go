@@ -135,7 +135,7 @@ func (c *command) checkStart() []string {
 		msgs = append(msgs, "start is only for an act command: a process a step starts runs on after the step, so it changes what later steps see, and a later step checks it (EXE-07)")
 	}
 	if c.grace > maxStartGrace {
-		msgs = append(msgs, fmt.Sprintf("grace %s is longer than %s, the most a command a step starts may have, since the driver waits for it when the scenario ends and Proctor waits for the driver no longer than its call timeout; shorten grace", c.grace, maxStartGrace))
+		msgs = append(msgs, fmt.Sprintf("grace %s is longer than %s, the most a command a step starts may have, since the driver waits for it when the scenario ends and Proctor waits at most 11 s for that close; shorten grace", c.grace, maxStartGrace))
 	}
 	if !canStop {
 		msgs = append(msgs, "start needs process groups, which only Unix systems have, so the driver could not stop what a started command leaves running; run a command with start: true on Linux or macOS")

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/bezmoradi/proctor/protocol"
 )
 
 const (
@@ -20,6 +22,7 @@ const (
 	startWait          = 30 * time.Second
 	statePoll          = 50 * time.Millisecond
 	signalTimeout      = 10 * time.Second
+	slowDocker         = time.Second
 )
 
 type containerOps struct {
@@ -34,8 +37,8 @@ func (o *containerOps) signal(name string) error {
 	return o.t.kill(ctx, o.group, name)
 }
 
-func (o *containerOps) kill() {
-	_ = o.signal("KILL")
+func (o *containerOps) kill() error {
+	return o.signal("KILL")
 }
 
 func (o *containerOps) closeOutput() {
@@ -190,7 +193,7 @@ func (p *process) waitExec(t *containerTarget, execID string, ended <-chan struc
 	}
 }
 
-func (d *driver) runInContainer(ctx context.Context, r run, c *command) (outcome, error) {
+func (d *driver) runInContainer(ctx context.Context, r run, c *command, began time.Time) (outcome, error) {
 	r.closeStdin = true
 	p, err := d.startContainer(ctx, r, c)
 	if err != nil {
@@ -203,7 +206,8 @@ func (d *driver) runInContainer(ctx context.Context, r run, c *command) (outcome
 		p.timedOut, p.killed = true, true
 		p.mu.Unlock()
 	}
-	_ = p.stop(0)
+	stopping := time.Now()
+	problems := p.halt(0)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	end, code := p.end, p.exitCode
@@ -212,9 +216,14 @@ func (d *driver) runInContainer(ctx context.Context, r run, c *command) (outcome
 	}
 	stdout, stdoutTotal, _ := p.stdout.snapshot()
 	stderr, stderrTotal, _ := p.stderr.snapshot()
+	if len(problems) > 0 {
+		return outcome{}, protocol.Errorf(protocol.CauseDriverFailed, "command %s exited %d after %d ms%s, but the driver couldn't stop what it left in its process group: %s (%s)", c.Name, code, end.Sub(p.start).Milliseconds(), p.where, strings.Join(problems, "; "), processRule)
+	}
 	return outcome{
 		exitCode:    code,
 		duration:    end.Sub(p.start),
+		before:      p.start.Sub(began),
+		after:       time.Since(stopping),
 		timedOut:    p.timedOut,
 		termed:      p.termed,
 		killed:      p.killed,

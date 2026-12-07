@@ -96,6 +96,7 @@ const (
 	defaultEvery        = 500 * time.Millisecond
 	defaultExcerpt      = 4096
 	callMargin          = time.Second
+	handleCloseWait     = defaultCallTimeout + callMargin
 	readyPause          = 250 * time.Millisecond
 	logLinesShown       = 50
 	stderrKeep          = 64 << 10

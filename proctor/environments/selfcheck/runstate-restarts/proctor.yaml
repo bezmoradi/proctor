@@ -2,6 +2,10 @@ project: selfcheck-runstate-restarts
 manifest: manifest.yaml
 time_limits: { max_call: 1s }
 drivers:
+  holder:
+    command: [python3, driver.py]
+    operations: { open: act }
+    policy: {}
   cli:
     official: cli
     policy:
@@ -14,11 +18,6 @@ drivers:
           extra_args: 1
           grace: 3s
           start: true
-        look:
-          program: sh
-          args: [-c, "echo looked"]
-          kind: observe
-          targets: [desk]
 environment:
   up: env/up.sh
   down: env/down.sh

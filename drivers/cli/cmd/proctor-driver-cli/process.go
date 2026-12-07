@@ -23,6 +23,7 @@ const (
 	maxProcesses  = 16
 	maxStartGrace = 5 * time.Second
 	reapWait      = 2 * time.Second
+	closeBudget   = 9 * time.Second
 )
 
 var signalNames = []string{"TERM", "INT", "HUP", "QUIT", "KILL", "USR1", "USR2"}
@@ -43,6 +44,10 @@ type process struct {
 	sigMu sync.Mutex
 	gone  bool
 
+	phaseMu   sync.Mutex
+	phaseText string
+	phaseAt   time.Time
+
 	mu       sync.Mutex
 	end      time.Time
 	exitCode int
@@ -60,7 +65,7 @@ type process struct {
 
 type processOps interface {
 	signal(name string) error
-	kill()
+	kill() error
 	closeOutput()
 	release()
 }
@@ -78,9 +83,10 @@ func (h *hostOps) signal(name string) error {
 	return signalGroup(h.group, name)
 }
 
-func (h *hostOps) kill() {
+func (h *hostOps) kill() error {
 	_ = signalGroup(h.group, "KILL")
 	_ = h.cmd.Process.Kill()
+	return nil
 }
 
 func (h *hostOps) closeOutput() {
@@ -284,15 +290,28 @@ func (p *process) deadline(limit, grace time.Duration) {
 	p.mu.Lock()
 	p.killed = true
 	p.mu.Unlock()
-	p.kill()
+	_ = p.kill()
 }
 
-func (p *process) kill() {
+func (p *process) kill() error {
 	p.sigMu.Lock()
 	defer p.sigMu.Unlock()
-	if !p.gone {
-		p.ops.kill()
+	if p.gone {
+		return nil
 	}
+	return p.ops.kill()
+}
+
+func (p *process) setPhase(text string) {
+	p.phaseMu.Lock()
+	p.phaseText, p.phaseAt = text, time.Now()
+	p.phaseMu.Unlock()
+}
+
+func (p *process) phase() (string, time.Duration) {
+	p.phaseMu.Lock()
+	defer p.phaseMu.Unlock()
+	return p.phaseText, time.Since(p.phaseAt)
 }
 
 func (p *process) send(name string) error {
@@ -314,24 +333,43 @@ func (p *process) exited() bool {
 }
 
 func (p *process) stop(grace time.Duration) error {
+	if problems := p.halt(grace); len(problems) > 0 {
+		return protocol.Errorf(protocol.CauseDriverFailed, "command %s: %s (%s)", p.c.Name, strings.Join(problems, "; "), processRule)
+	}
+	return nil
+}
+
+func (p *process) halt(grace time.Duration) []string {
 	select {
 	case <-p.stopped:
 	default:
 		close(p.stopped)
 	}
+	var problems []string
 	if !p.exited() && grace > 0 {
-		_ = p.send("TERM")
-		t := time.NewTimer(grace)
-		select {
-		case <-p.waited:
-		case <-t.C:
+		p.setPhase("sending SIGTERM to its process group" + p.where)
+		began := time.Now()
+		if err := p.send("TERM"); err != nil {
+			problems = append(problems, fmt.Sprintf("its SIGTERM failed after %d ms: %v", time.Since(began).Milliseconds(), err))
+		} else {
+			p.setPhase(fmt.Sprintf("waiting up to its grace of %s for it to exit after SIGTERM", grace))
+			t := time.NewTimer(grace)
+			select {
+			case <-p.waited:
+			case <-t.C:
+			}
+			t.Stop()
 		}
-		t.Stop()
 	}
-	p.kill()
+	p.setPhase("sending SIGKILL to its process group" + p.where)
+	began := time.Now()
+	killErr := p.kill()
+	if killErr != nil {
+		problems = append(problems, fmt.Sprintf("its SIGKILL failed after %d ms, so what it started may still run until the driver ends and its keeper kills the group: %v", time.Since(began).Milliseconds(), killErr))
+	}
+	p.setPhase("waiting for it to end after SIGKILL")
 	t := time.NewTimer(reapWait)
 	defer t.Stop()
-	var problems []string
 	select {
 	case <-p.waited:
 	case <-t.C:
@@ -341,7 +379,14 @@ func (p *process) stop(grace time.Duration) error {
 	p.inClosed = true
 	_ = p.in.Close()
 	p.inMu.Unlock()
-	p.release()
+	if killErr == nil {
+		p.release()
+	} else {
+		p.sigMu.Lock()
+		p.gone = true
+		p.sigMu.Unlock()
+	}
+	p.setPhase("waiting for its stdout and stderr to close")
 	drained := time.NewTimer(drainGrace)
 	defer drained.Stop()
 	held := false
@@ -358,10 +403,7 @@ func (p *process) stop(grace time.Duration) error {
 	if held {
 		problems = append(problems, fmt.Sprintf("after its process group was killed, something%s still held its stdout or stderr open: a process that left the group, as setsid does, may still run, and the driver can't stop it; keep the started program and what it starts in its process group", p.where))
 	}
-	if len(problems) > 0 {
-		return protocol.Errorf(protocol.CauseDriverFailed, "command %s: %s (%s)", p.c.Name, strings.Join(problems, "; "), processRule)
-	}
-	return nil
+	return problems
 }
 
 func (p *process) release() {

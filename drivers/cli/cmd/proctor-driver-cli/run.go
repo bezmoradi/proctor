@@ -29,6 +29,8 @@ type run struct {
 type outcome struct {
 	exitCode    int
 	duration    time.Duration
+	before      time.Duration
+	after       time.Duration
 	timedOut    bool
 	termed      bool
 	killed      bool

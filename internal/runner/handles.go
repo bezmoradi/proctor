@@ -142,7 +142,7 @@ func (r *Runner) closeHandles(ctx context.Context, hs *handleSet) []HandleRecord
 			out = append(out, rec)
 			continue
 		}
-		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), r.opt.CallTimeout+callMargin)
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), handleCloseWait)
 		err := r.sess.withStderr(ref.h.client, ref.h.client.Call(cctx, protocol.MethodClose, protocol.CloseParams{Handle: ref.id}, nil))
 		cancel()
 		if err != nil {
