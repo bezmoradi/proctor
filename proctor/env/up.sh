@@ -1,8 +1,33 @@
 #!/bin/sh
 set -eu
-cat >"$PROCTOR_INSTANCE_DIR/binding.yaml" <<'YAML'
+binding=$PROCTOR_INSTANCE_DIR/binding.yaml
+fail() {
+	echo "up: $*" >&2
+	exit 1
+}
+if [ -z "${PROCTOR_SELF_SANDBOX:-}" ]; then
+	for name in PROCTOR_SELF_IMAGE PROCTOR_SELF_BUILT PROCTOR_SELF_PROGRAMS PROCTOR_SELF_WORK; do
+		eval "value=\${$name:-}"
+		[ -z "$value" ] || fail "$name is set without PROCTOR_SELF_SANDBOX; the verify job passes all five, and a local run none"
+	done
+	cat >"$binding" <<'YAML'
 environment: local
 drivers:
   cli:
     PROCTOR_NO_UPDATE_CHECK_env: PROCTOR_NO_UPDATE_CHECK
 YAML
+	exit 0
+fi
+for name in PROCTOR_SELF_SANDBOX PROCTOR_SELF_IMAGE PROCTOR_SELF_BUILT PROCTOR_SELF_PROGRAMS PROCTOR_SELF_WORK PROCTOR_CHECKOUT; do
+	eval "value=\${$name:-}"
+	[ -n "$value" ] || fail "$name isn't set; the verify job passes PROCTOR_SELF_SANDBOX, PROCTOR_SELF_IMAGE, PROCTOR_SELF_BUILT, PROCTOR_SELF_PROGRAMS and PROCTOR_SELF_WORK, and Proctor sets PROCTOR_CHECKOUT"
+	printf '%s' "$value" | grep -qE '^[A-Za-z0-9/._:-]+$' || fail "$name holds a character the binding can't hold: $value"
+done
+umask 077
+{
+	printf 'environment: github-actions\n'
+	printf 'drivers:\n  cli:\n    PROCTOR_NO_UPDATE_CHECK_env: PROCTOR_NO_UPDATE_CHECK\n'
+	printf '    wrapper: ["%s", --image, "%s", --ro, "%s", --ro, "%s", --rw, "%s", --env, PROCTOR_NO_UPDATE_CHECK, --env, SELFCHECK_BINDING, --env, SELFCHECK_ENV_FILE, --]\n' \
+		"$PROCTOR_SELF_SANDBOX" "$PROCTOR_SELF_IMAGE" "$PROCTOR_CHECKOUT" "$PROCTOR_SELF_PROGRAMS" "$PROCTOR_SELF_WORK"
+	printf 'image: { built_digest: "%s", running_digest: "%s" }\n' "$PROCTOR_SELF_BUILT" "$PROCTOR_SELF_IMAGE"
+} >"$binding"

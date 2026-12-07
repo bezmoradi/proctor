@@ -32,7 +32,7 @@ proctor validate
 proctor run
 ```
 
-The root `proctor.yaml` has an `environment` whose `up`, `proctor/env/up.sh`, starts nothing and writes the binding, which names the target `local` and passes `PROCTOR_NO_UPDATE_CHECK` to the checked commands, so it must be set; `down` does nothing. SELF-003 validates the sample's configuration, whose drivers are all official, so the sample's stack needn't run. `proctor.yaml` protects `examples/sample/proctor/` because SELF-003 names a file there, and an observe command's files must be protected (CLI-04).
+The root `proctor.yaml` has an `environment` whose `up`, `proctor/env/up.sh`, starts nothing and writes the binding, which names the target `local` and passes `PROCTOR_NO_UPDATE_CHECK` to the checked commands, so it must be set; `down` does nothing. Given `PROCTOR_SELF_SANDBOX`, `PROCTOR_SELF_IMAGE`, `PROCTOR_SELF_BUILT`, `PROCTOR_SELF_PROGRAMS` and `PROCTOR_SELF_WORK` with `--environment-var`, as `run --authoritative --base-environment` passes them, it writes the target `github-actions` instead, with the same `wrapper` and `image` the verify job's binding below names; it refuses some of the five without the rest, and a value the binding can't hold. SELF-003 validates the sample's configuration, whose drivers are all official, so the sample's stack needn't run. `proctor.yaml` protects `examples/sample/proctor/` because SELF-003 names a file there, and an observe command's files must be protected (CLI-04).
 
 On a pull request and in a merge queue, `.github/workflows/proctor.yml` also runs it in [authoritative mode](guides/ci-github.md), modeled on the reference workflow, [`examples/github/proctor.yml`](../examples/github/proctor.yml):
 
