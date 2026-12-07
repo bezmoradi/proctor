@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/bezmoradi/proctor/protocol"
 )
 
 const (
@@ -20,6 +22,8 @@ const (
 	startWait          = 30 * time.Second
 	statePoll          = 50 * time.Millisecond
 	signalTimeout      = 10 * time.Second
+	slowDocker         = time.Second
+	answerMargin       = 500 * time.Millisecond
 )
 
 type containerOps struct {
@@ -28,14 +32,20 @@ type containerOps struct {
 	a     *attached
 }
 
+var errContainerEnded = errors.New("the container has stopped, so nothing in it still runs")
+
 func (o *containerOps) signal(name string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), signalTimeout)
 	defer cancel()
-	return o.t.kill(ctx, o.group, name)
+	err := o.t.kill(ctx, o.group, name)
+	if err != nil && ctx.Err() == nil && o.t.ended(ctx) {
+		return fmt.Errorf("%w: %v", errContainerEnded, err)
+	}
+	return err
 }
 
-func (o *containerOps) kill() {
-	_ = o.signal("KILL")
+func (o *containerOps) kill() error {
+	return o.signal("KILL")
 }
 
 func (o *containerOps) closeOutput() {
@@ -190,7 +200,16 @@ func (p *process) waitExec(t *containerTarget, execID string, ended <-chan struc
 	}
 }
 
-func (d *driver) runInContainer(ctx context.Context, r run, c *command) (outcome, error) {
+func (p *process) endText() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.exited() {
+		return fmt.Sprintf("exited %d after %d ms%s", p.exitCode, p.end.Sub(p.start).Milliseconds(), p.where)
+	}
+	return fmt.Sprintf("was still running%s %d ms after it started", p.where, time.Since(p.start).Milliseconds())
+}
+
+func (d *driver) runInContainer(ctx context.Context, r run, c *command, began time.Time) (outcome, error) {
 	r.closeStdin = true
 	p, err := d.startContainer(ctx, r, c)
 	if err != nil {
@@ -203,7 +222,28 @@ func (d *driver) runInContainer(ctx context.Context, r run, c *command) (outcome
 		p.timedOut, p.killed = true, true
 		p.mu.Unlock()
 	}
-	_ = p.stop(0)
+	stopping := time.Now()
+	answerBy := stopping.Add(signalTimeout)
+	if dl, ok := ctx.Deadline(); ok {
+		answerBy = dl.Add(answerMargin)
+	}
+	halted := make(chan []string, 1)
+	go func() {
+		failed, _ := p.halt(0)
+		halted <- failed
+	}()
+	t := time.NewTimer(time.Until(answerBy))
+	defer t.Stop()
+	var failed []string
+	select {
+	case failed = <-halted:
+	case <-t.C:
+		what, since := p.phase()
+		return outcome{}, protocol.Errorf(protocol.CauseDriverFailed, "command %s %s, but stopping what it left in its process group didn't finish by the step's deadline: it was %s, for %d ms; the driver goes on stopping it, and its keeper kills the group when the driver ends (%s)", c.Name, p.endText(), what, since.Milliseconds(), processRule)
+	}
+	if len(failed) > 0 {
+		return outcome{}, protocol.Errorf(protocol.CauseDriverFailed, "command %s %s, but the driver couldn't stop what it left in its process group: %s (%s)", c.Name, p.endText(), strings.Join(failed, "; "), processRule)
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	end, code := p.end, p.exitCode
@@ -215,6 +255,8 @@ func (d *driver) runInContainer(ctx context.Context, r run, c *command) (outcome
 	return outcome{
 		exitCode:    code,
 		duration:    end.Sub(p.start),
+		before:      p.start.Sub(began),
+		after:       time.Since(stopping),
 		timedOut:    p.timedOut,
 		termed:      p.termed,
 		killed:      p.killed,

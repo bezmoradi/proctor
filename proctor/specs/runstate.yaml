@@ -452,7 +452,7 @@ scenarios:
             $.stdout_text: "           case C-002  (handle_close_failed): the scenario's steps passed, but closing the handle server (driver cli, opened by start) failed; what it opened, such as a process or a connection, may still be running and reach later scenarios, and the handle's close message says why\n           close server (driver cli, opened by start): failed: driver_failed: command serve: after its process group was killed, something still held its stdout or stderr open"
 
   - id: RST-015
-    name: a driver stopped while Proctor closes a handle, here a cli close that waits out the grace of a process ignoring SIGTERM past the call timeout, is named at the close, not at the scenario's last step, in restarts[].after, the terminal and the handle's close message, and is started again before the next scenario
+    name: a driver stopped while Proctor closes a handle, here a repository driver that never answers a close within the 11 s Proctor waits for one, is named at the close, not at the scenario's last step, in restarts[].after, the terminal and the handle's close message, and is started again before the next scenario; a cli close that waits out a 3 s grace still succeeds under a max_call of 1s
     steps:
       - id: run
         do: cli.run
@@ -467,18 +467,23 @@ scenarios:
             $.stdout_json.scenarios[0].id: R-001
             $.stdout_json.scenarios[0].result: ERROR
             $.stdout_json.scenarios[0].reason: handle_close_failed
-            $.stdout_json.scenarios[0].steps[1].id: up
-            $.stdout_json.scenarios[0].steps[1].result: PASS
-            $.stdout_json.scenarios[0].handles[0].name: holder
+            $.stdout_json.scenarios[0].steps[0].id: open
+            $.stdout_json.scenarios[0].steps[0].result: PASS
+            $.stdout_json.scenarios[0].handles[0].name: held
             $.stdout_json.scenarios[0].handles[0].close: failed
-            $.stdout_json.scenarios[0].handles[0].message: "timeout: the driver didn't answer close before the deadline and was stopped; Proctor started driver cli again before R-002"
+            $.stdout_json.scenarios[0].handles[0].message: "timeout: the driver didn't answer close before the deadline and was stopped; Proctor started driver holder again before R-002"
             $.stdout_json.scenarios[1].id: R-002
             $.stdout_json.scenarios[1].result: PASS
+            $.stdout_json.scenarios[2].id: R-003
+            $.stdout_json.scenarios[2].result: PASS
+            $.stdout_json.scenarios[2].handles[0].name: holder
+            $.stdout_json.scenarios[2].handles[0].close: closed
             $.stdout_json.drivers[0].name: cli
-            $.stdout_json.drivers[0].restarts[0].after: R-001/close holder
-            $.stdout_json.drivers[0].restarts[0].before: R-002
-            $.stdout_json.drivers[0].restarts[0].result: restarted
-          length: { "$.stdout_json.drivers[0].restarts": 1 }
+            $.stdout_json.drivers[1].name: holder
+            $.stdout_json.drivers[1].restarts[0].after: R-001/close held
+            $.stdout_json.drivers[1].restarts[0].before: R-002
+            $.stdout_json.drivers[1].restarts[0].result: restarted
+          length: { "$.stdout_json.drivers[1].restarts": 1 }
       - id: terminal
         do: cli.run
         with:
@@ -488,9 +493,9 @@ scenarios:
         expect:
           equal: { $.exit_code: 2 }
           contains:
-            $.stdout_text: "           close holder (driver cli, opened by start): failed: timeout: the driver didn't answer close before the deadline and was stopped; Proctor started driver cli again before R-002\nPASS     R-002 "
+            $.stdout_text: "           close held (driver holder, opened by open): failed: timeout: the driver didn't answer close before the deadline and was stopped; Proctor started driver holder again before R-002\nPASS     R-002 "
           matches:
-            $.stdout_text: "(?s).*\n\nDriver cli stopped at R-001/close holder and was started again before R-002\\.\n.*"
+            $.stdout_text: "(?s).*\n\nDriver holder stopped at R-001/close held and was started again before R-002\\.\n.*"
       - id: features
         do: cli.run
         with: { command: features }

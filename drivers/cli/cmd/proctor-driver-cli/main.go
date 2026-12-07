@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
 	"proctor/drivers/cli/sandbox"
@@ -449,7 +450,17 @@ func (d *driver) Close(ctx context.Context, p protocol.CloseParams) error {
 	if proc == nil {
 		return protocol.Errorf(protocol.CauseInvalidRequest, "no process the driver started has handle %q; give on the handle that a cli.start earlier in this scenario opened with as (%s)", p.Handle, processRule)
 	}
-	return proc.stop(proc.c.grace)
+	done := make(chan error, 1)
+	go func() { done <- proc.stop(proc.c.grace) }()
+	t := time.NewTimer(closeBudget)
+	defer t.Stop()
+	select {
+	case err := <-done:
+		return err
+	case <-t.C:
+	}
+	what, since := proc.phase()
+	return protocol.Errorf(protocol.CauseTimeout, "command %s: closing it didn't finish within %s, the most the driver takes so it answers before Proctor stops it: it was %s, for %d ms; the driver goes on stopping it, and its keeper kills the group when the driver ends (%s)", proc.c.Name, closeBudget, what, since.Milliseconds(), processRule)
 }
 
 func main() {

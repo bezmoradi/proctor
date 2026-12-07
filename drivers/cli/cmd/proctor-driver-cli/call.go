@@ -131,6 +131,7 @@ func (d *driver) prepare(ctx context.Context, p protocol.CallParams) (prepared, 
 }
 
 func (d *driver) callRun(ctx context.Context, p protocol.CallParams) (protocol.CallResult, error) {
+	began := time.Now()
 	pr, err := d.prepare(ctx, p)
 	if err != nil {
 		return protocol.CallResult{}, err
@@ -149,9 +150,12 @@ func (d *driver) callRun(ctx context.Context, p protocol.CallParams) (protocol.C
 	pr.r.limit = limit
 	var out outcome
 	if d.target != nil {
-		out, err = d.runInContainer(ctx, pr.r, c)
+		out, err = d.runInContainer(ctx, pr.r, c, began)
 	} else {
 		out, err = execute(ctx, pr.r)
+	}
+	if _, ok := errors.AsType[*protocol.Error](err); ok {
+		return protocol.CallResult{}, err
 	}
 	if err != nil {
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "command %s: cannot start %s: %v", c.Name, pr.started, err)
@@ -441,6 +445,9 @@ func summary(c *command, o outcome, deadline time.Duration) string {
 	}
 	if o.stdoutTotal > streamLimit || o.stderrTotal > streamLimit {
 		s += "; output past 1 MiB was cut"
+	}
+	if o.before >= slowDocker || o.after >= slowDocker {
+		s += fmt.Sprintf("; Docker's API took %d ms before it started, checking the program in the container and creating the exec, and %d ms after it exited, killing its process group", o.before.Milliseconds(), o.after.Milliseconds())
 	}
 	return s
 }

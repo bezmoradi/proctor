@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
 )
@@ -23,6 +24,7 @@ const (
 	serviceRule    = "COMPOSE-03"
 	argsRule       = "COMPOSE-04"
 	processRule    = "COMPOSE-05"
+	closeBudget    = 10 * time.Second
 
 	streamLimit = 1 << 20
 	stdinLimit  = 1 << 20
@@ -359,7 +361,16 @@ func (d *Driver) Close(ctx context.Context, p protocol.CloseParams) error {
 	if proc == nil {
 		return protocol.Errorf(protocol.CauseInvalidRequest, "no job the driver started has handle %q; name the as of an earlier start step with on (%s)", p.Handle, processRule)
 	}
-	return proc.close(proc.j.grace)
+	done := make(chan error, 1)
+	go func() { done <- proc.close(proc.j.grace) }()
+	t := time.NewTimer(closeBudget)
+	defer t.Stop()
+	select {
+	case err := <-done:
+		return err
+	case <-t.C:
+	}
+	return protocol.Errorf(protocol.CauseTimeout, "job %s: closing it didn't finish within %s, the most the driver takes so it answers before Proctor stops it, since Docker was slow to stop or remove its container %s; the driver goes on removing it, and its watcher removes it when the driver ends (%s)", proc.j.Name, closeBudget, proc.name, processRule)
 }
 
 func (d *Driver) Shutdown() {

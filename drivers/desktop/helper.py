@@ -261,6 +261,52 @@ def write_wav(req, data, tmp):
     return path, ms
 
 
+KEY_ALIASES = {"alt": "Alt_L", "ctrl": "Control_L", "control": "Control_L", "meta": "Meta_L", "super": "Super_L", "shift": "Shift_L"}
+
+
+def x11():
+    lib = state.get("x11")
+    if lib is not None:
+        return lib
+    import ctypes
+    try:
+        lib = ctypes.CDLL("libX11.so.6")
+    except OSError as e:
+        raise Failure("unreachable", "libX11.so.6, which xdotool uses, can't be loaded in the session: %s" % e)
+    lib.XStringToKeysym.argtypes = [ctypes.c_char_p]
+    lib.XStringToKeysym.restype = ctypes.c_ulong
+    state["x11"] = lib
+    return lib
+
+
+def key_token(d, modifiers, name):
+    sym = x11().XStringToKeysym(KEY_ALIASES.get(name.lower(), name).encode("ascii"))
+    if sym == 0:
+        raise Failure("invalid_request", "%r isn't an X keysym name, such as Return, F5, a or Control_R, nor ctrl, control, shift, alt, meta or super; xdotool would skip it and press the rest (DESKTOP-01)" % name)
+    places = list(d.keysym_to_keycodes(sym))
+    if not any(code in modifiers for code, _ in places):
+        return name
+    own = [code for code, level in places if level == 0 and code in modifiers]
+    if not own:
+        raise Failure("invalid_request", "%s is a modifier the session's keymap has only on a shifted level of another key, so no key holds it alone; xdotool would press that key with Shift (DESKTOP-01)" % name)
+    code = own[0]
+    if code < 10:
+        raise Failure("driver_failed", "the X server maps %s to keycode %d, which xdotool can't be given as a number, and by name xdotool would also press the modifier's first key" % (name, code))
+    return str(code)
+
+
+def resolve_chain(chain):
+    d = display()
+    modifiers = {code for row in d.get_modifier_mapping() for code in row if code}
+    out = []
+    for item in chain:
+        kind, value = item[0], item[1]
+        if kind in ("press", "down", "up"):
+            value = "+".join(key_token(d, modifiers, part) for part in value.split("+"))
+        out.append([kind, value])
+    return out
+
+
 def chain_argv(chain):
     argv = []
     for item in chain:
@@ -291,8 +337,9 @@ def op_keys(req):
     if req.get("window"):
         win = one_window(req, req["window"], req["alias"])
         argv += ["windowfocus", "--sync", str(win["id"])]
-    argv += chain_argv(req["chain"])
-    downs = [i[1] for i in req["chain"] if i[0] == "down"]
+    chain = resolve_chain(req["chain"])
+    argv += chain_argv(chain)
+    downs = [i[1] for i in chain if i[0] == "down"]
     audio = req.get("audio")
     tmp = None
     player = {"proc": None, "started": None}
