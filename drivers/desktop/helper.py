@@ -283,9 +283,13 @@ def key_token(d, modifiers, name):
     sym = x11().XStringToKeysym(KEY_ALIASES.get(name.lower(), name).encode("ascii"))
     if sym == 0:
         raise Failure("invalid_request", "%r isn't an X keysym name, such as Return, F5, a or Control_R, nor ctrl, control, shift, alt, meta or super; xdotool would skip it and press the rest (DESKTOP-01)" % name)
-    code = d.keysym_to_keycode(sym)
-    if code not in modifiers:
+    places = list(d.keysym_to_keycodes(sym))
+    if not any(code in modifiers for code, _ in places):
         return name
+    own = [code for code, level in places if level == 0 and code in modifiers]
+    if not own:
+        raise Failure("invalid_request", "%s is a modifier the session's keymap has only on a shifted level of another key, so no key holds it alone; xdotool would press that key with Shift (DESKTOP-01)" % name)
+    code = own[0]
     if code < 10:
         raise Failure("driver_failed", "the X server maps %s to keycode %d, which xdotool can't be given as a number, and by name xdotool would also press the modifier's first key" % (name, code))
     return str(code)

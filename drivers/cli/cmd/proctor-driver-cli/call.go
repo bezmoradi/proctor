@@ -154,8 +154,7 @@ func (d *driver) callRun(ctx context.Context, p protocol.CallParams) (protocol.C
 	} else {
 		out, err = execute(ctx, pr.r)
 	}
-	var pe *protocol.Error
-	if errors.As(err, &pe) {
+	if _, ok := errors.AsType[*protocol.Error](err); ok {
 		return protocol.CallResult{}, err
 	}
 	if err != nil {

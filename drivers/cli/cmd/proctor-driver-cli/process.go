@@ -23,7 +23,7 @@ const (
 	maxProcesses  = 16
 	maxStartGrace = 5 * time.Second
 	reapWait      = 2 * time.Second
-	closeBudget   = 9 * time.Second
+	closeBudget   = 10 * time.Second
 )
 
 var signalNames = []string{"TERM", "INT", "HUP", "QUIT", "KILL", "USR1", "USR2"}
@@ -84,9 +84,11 @@ func (h *hostOps) signal(name string) error {
 }
 
 func (h *hostOps) kill() error {
-	_ = signalGroup(h.group, "KILL")
-	_ = h.cmd.Process.Kill()
-	return nil
+	err := signalGroup(h.group, "KILL")
+	if perr := h.cmd.Process.Kill(); err == nil && perr != nil && !errors.Is(perr, os.ErrProcessDone) {
+		err = perr
+	}
+	return err
 }
 
 func (h *hostOps) closeOutput() {
@@ -333,24 +335,26 @@ func (p *process) exited() bool {
 }
 
 func (p *process) stop(grace time.Duration) error {
-	if problems := p.halt(grace); len(problems) > 0 {
+	failed, others := p.halt(grace)
+	if problems := append(failed, others...); len(problems) > 0 {
 		return protocol.Errorf(protocol.CauseDriverFailed, "command %s: %s (%s)", p.c.Name, strings.Join(problems, "; "), processRule)
 	}
 	return nil
 }
 
-func (p *process) halt(grace time.Duration) []string {
+func (p *process) halt(grace time.Duration) (failed, others []string) {
 	select {
 	case <-p.stopped:
 	default:
 		close(p.stopped)
 	}
-	var problems []string
 	if !p.exited() && grace > 0 {
 		p.setPhase("sending SIGTERM to its process group" + p.where)
 		began := time.Now()
 		if err := p.send("TERM"); err != nil {
-			problems = append(problems, fmt.Sprintf("its SIGTERM failed after %d ms: %v", time.Since(began).Milliseconds(), err))
+			if !errors.Is(err, errContainerEnded) {
+				failed = append(failed, fmt.Sprintf("its SIGTERM failed after %d ms: %v", time.Since(began).Milliseconds(), err))
+			}
 		} else {
 			p.setPhase(fmt.Sprintf("waiting up to its grace of %s for it to exit after SIGTERM", grace))
 			t := time.NewTimer(grace)
@@ -364,8 +368,11 @@ func (p *process) halt(grace time.Duration) []string {
 	p.setPhase("sending SIGKILL to its process group" + p.where)
 	began := time.Now()
 	killErr := p.kill()
+	if errors.Is(killErr, errContainerEnded) {
+		killErr = nil
+	}
 	if killErr != nil {
-		problems = append(problems, fmt.Sprintf("its SIGKILL failed after %d ms, so what it started may still run until the driver ends and its keeper kills the group: %v", time.Since(began).Milliseconds(), killErr))
+		failed = append(failed, fmt.Sprintf("its SIGKILL failed after %d ms, so what it started may still run until the driver ends and its keeper kills the group: %v", time.Since(began).Milliseconds(), killErr))
 	}
 	p.setPhase("waiting for it to end after SIGKILL")
 	t := time.NewTimer(reapWait)
@@ -373,7 +380,7 @@ func (p *process) halt(grace time.Duration) []string {
 	select {
 	case <-p.waited:
 	case <-t.C:
-		problems = append(problems, fmt.Sprintf("the program (pid %d%s) didn't end within %s of SIGKILL", p.pid, p.where, reapWait))
+		others = append(others, fmt.Sprintf("the program (pid %d%s) didn't end within %s of SIGKILL", p.pid, p.where, reapWait))
 	}
 	p.inMu.Lock()
 	p.inClosed = true
@@ -401,9 +408,9 @@ func (p *process) halt(grace time.Duration) []string {
 	}
 	p.ops.closeOutput()
 	if held {
-		problems = append(problems, fmt.Sprintf("after its process group was killed, something%s still held its stdout or stderr open: a process that left the group, as setsid does, may still run, and the driver can't stop it; keep the started program and what it starts in its process group", p.where))
+		others = append(others, fmt.Sprintf("after its process group was killed, something%s still held its stdout or stderr open: a process that left the group, as setsid does, may still run, and the driver can't stop it; keep the started program and what it starts in its process group", p.where))
 	}
-	return problems
+	return failed, others
 }
 
 func (p *process) release() {

@@ -157,6 +157,11 @@ func (t *containerTarget) settle(ctx context.Context) (string, bool) {
 	return "", false
 }
 
+func (t *containerTarget) ended(ctx context.Context) bool {
+	info, err := t.api.inspect(ctx, t.id())
+	return errors.Is(err, errNoContainer) || (err == nil && !info.State.Running)
+}
+
 func (t *containerTarget) current(ctx context.Context) error {
 	id := t.id()
 	if id == "" {
