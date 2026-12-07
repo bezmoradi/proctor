@@ -25,7 +25,7 @@ Rules:
 - These are weakenings: removing or loosening an assertion, a step, a scenario or a table row; adding a waiver; moving a step into setup or cleanup; raising a timeout or a wait, or letting a read retry for longer; pointing a step at another driver, or widening a driver's policy.
 - Change a specification only when the agreed behavior changed, and say in the pull request which weakening the change makes and why.
 - A waiver, `waive: { <rule>: <reason> }`, needs a true reason why the rule doesn't apply to that step. Never add one to silence a finding.
-- Never write or edit files under `proctor/approved/`: `proctor approve` writes them after a person reads them.
+- Never write or edit files under `proctor/approved/`, and never run `proctor approve` or answer its prompt: the user runs it in their own terminal, and the code-owner review of the committed files is the approval.
 - Never make the application behave differently under test, such as by checking the `User-Agent`, a `PROCTOR_` variable or a host name.
 - Never point the suite at a real third-party service, identity provider or cloud account: use Proctor's simulators or a local emulator.
 - Never put a secret in a specification or a binding: the binding names the environment variables that hold credentials.
@@ -34,7 +34,7 @@ Commands, from the repository root:
 
 - `proctor validate` after every edit under `proctor/`. It starts nothing.
 - `proctor run --brief` runs the scenarios and prints one line per scenario that didn't pass. Its exit code: 0 passed, 1 a scenario failed, 2 the check couldn't finish, 3 invalid input, 4 an integrity violation. Read each failure from its first failing step.
-- Before you finish a task that touched `proctor/`: `proctor diff --base origin/main --working-tree --brief`. Restore each `PROCTOR WEAKENING:` line you didn't mean, and explain each one you did in the pull request.
+- Before you finish any task that changed files: `proctor diff --base origin/main --working-tree --brief`. Restore each `PROCTOR WEAKENING:` line you didn't mean, and explain each one you did in the pull request.
 - `proctor version --features` lists what the installed build supports.
 
 Proctor's documentation for the installed build is at `https://github.com/bezmoradi/proctor/tree/v<version>/docs`, with the version `proctor version` prints. Read `docs/guides/failures.md` before changing anything after a failed run, and `docs/guides/specifications.md` before writing a specification.
@@ -57,7 +57,7 @@ PROCTOR: 1 weakening(s), 0 changed action(s) or expectation(s), 0 added step(s),
 
 With a mutants file, it adds a `PROCTOR NOTE:` line for each added scenario that no mutant names in `killed_by`, which is information, not a weakening: the agent should add a mutant the new scenario kills, so the scenario is shown to catch something rather than to repeat what the code does ([Information](../reference/diff.md#information)). It also adds a `PROCTOR NOTE:` line for each changed file outside the protected paths that the environment reads, such as an env file the up script sources, even when no protected file changed: if the file sets up the test rather than the application, it belongs in `protected_paths`. And it adds one for each such file whose added lines name Proctor or a binding's `user_agent` (`detects_proctor`), so a reviewer reads whether the application now tells a test apart. It prints nothing when there is neither a protected change nor such a note, and exits 0 either way. [Comparing with the working tree](../reference/diff.md#comparing-with-the-working-tree) and [Brief output](../reference/diff.md#brief-output) give the details, and [`proctor diff` kinds](../reference/diff.md#proctor-diff-kinds) what each kind means.
 
-The hooks below run this command with the `proctor` first on `PATH`, which needs `diff.working_tree` and `diff.brief` (`proctor version --features`). They do nothing when there is no `proctor` on `PATH`, when the folder isn't in a Git repository, or when it has no `proctor/proctor.yaml`, and print one line instead of the warning when `proctor diff` fails, such as for a base that isn't there or a `proctor.yaml` written for another release series (INT-22). Each takes its base from:
+The hooks below run this command with the `proctor` first on `PATH`, which needs `diff.working_tree` and `diff.brief` (`proctor version --features`). They do nothing when the folder isn't in a Git repository, or when it has no `proctor/proctor.yaml` and `PROCTOR_CONFIG` isn't set. They print one line saying the check didn't run, instead of the warning, when there is no `proctor` on `PATH`, when `PROCTOR_CONFIG` names a file that isn't there, and when `proctor diff` fails, such as for a base that isn't there or a `proctor.yaml` written for another release series (INT-22), so a check that couldn't run never looks like a clean tree. Each takes its base from:
 
 1. `PROCTOR_BASE`, such as `origin/develop`;
 2. else `git config proctor.base`;

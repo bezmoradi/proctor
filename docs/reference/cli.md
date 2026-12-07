@@ -41,7 +41,7 @@
 | `init --ready-path PATH` | `/readyz` | the binding's `ready_path` and the starting scenario's `path` |
 | `diff --pr-head REV` | | `--head` is then GitHub's test merge, whose first parent is the base; a `--head` that isn't a merge of two parents, or whose second parent isn't REV, is refused (exit 4, INT-09) |
 | `diff --working-tree` | | compare the merge base of `--base` and `HEAD` with the working tree instead of a `--head` commit |
-| `diff --brief` | | one `PROCTOR WEAKENING:` line per weakening and a count line, or nothing when no protected file changed; not with `--json` (exit 3). See [Brief output](diff.md#brief-output) |
+| `diff --brief` | | one `PROCTOR WEAKENING:` line per weakening, one `PROCTOR NOTE:` line per piece of information and a count line, only the notes when no protected file changed, or nothing when there is neither; not with `--json` (exit 3). See [Brief output](diff.md#brief-output) |
 | `diff --github-event` | | compare the commit `--head` names (default `HEAD`), which must be `GITHUB_SHA`, with the base the job's event gives; not with `--base`, `--pr-head`, `--base-dir`, `--head-dir` or `--working-tree` (exit 3, MODE-07). See [The GitHub event](../guides/ci-github.md#the-github-event) |
 | `run`, `mutate`: `--ready-timeout` | `30s` | how long to wait for every driver to report its target ready |
 | `run`, `validate`, `mutate`, `approve`: `--drivers-in-images` | | local mode: run each repository driver's `command` in its `image`, with its folder mounted read-only, as an authoritative run does ([What runs where](../guides/repository-drivers.md#what-runs-where)); a driver without `image` exits 3; refused with `--authoritative` (exit 3) |
