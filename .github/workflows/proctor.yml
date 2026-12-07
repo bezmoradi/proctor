@@ -206,11 +206,13 @@ jobs:
           fi
           test -f "$subject/bin/proctor"
           echo "the image's proctor has sha256 $(sha256sum "$subject/bin/proctor" | cut -d' ' -f1)"
-          for value in "$ws" "$subject" "$work" "$running"; do
-            if ! printf '%s' "$value" | grep -qE '^[A-Za-z0-9/._:-]+$'; then
-              echo "::error::$value can't be written into the binding."
-              exit 1
-            fi
+          for value in "$ws" "$subject" "$work" "$private" "$running"; do
+            case $value in
+              *[!A-Za-z0-9/._:-]*)
+                echo "::error::$value can't be passed on to the environment's up script."
+                exit 1
+                ;;
+            esac
           done
           {
             echo "RUNNING=$running"
@@ -231,16 +233,6 @@ jobs:
           verifier="$RUNNER_TEMP/verifier/proctor"
           echo "executing proctor with sha256 $(sha256sum "$verifier" | cut -d' ' -f1)"
 
-          umask 077
-          binding="$RUNNER_TEMP/binding.yaml"
-          {
-            printf 'environment: github-actions\n'
-            printf 'drivers:\n  cli:\n    PROCTOR_NO_UPDATE_CHECK_env: PROCTOR_NO_UPDATE_CHECK\n'
-            printf '    wrapper: ["%s", --image, "%s", --ro, "%s", --ro, "%s", --rw, "%s", --env, PROCTOR_NO_UPDATE_CHECK, --env, SELFCHECK_BINDING, --env, SELFCHECK_ENV_FILE, --]\n' \
-              "$RUNNER_TEMP/verifier/proctor-sandbox" "$RUNNING" "$CHECKOUT" "$SUBJECT_BIN" "$WORK"
-            printf 'image: { built_digest: "%s", running_digest: "%s" }\n' "$BUILT" "$RUNNING"
-          } > "$binding"
-
           set --
           case "$EVENT" in
             pull_request) set -- --pr-head "$PR_HEAD" ;;
@@ -250,7 +242,12 @@ jobs:
             set -- "$@" --approved-head "$APPROVED"
           fi
           PATH="$PATH:$SUBJECT_BIN" TMPDIR="$PRIVATE_TMP" PROCTOR_NO_UPDATE_CHECK=1 "$verifier" run --authoritative --config proctor/proctor.yaml \
-            --binding "$binding" \
+            --base-environment \
+            --environment-var "PROCTOR_SELF_SANDBOX=$RUNNER_TEMP/verifier/proctor-sandbox" \
+            --environment-var "PROCTOR_SELF_IMAGE=$RUNNING" \
+            --environment-var "PROCTOR_SELF_BUILT=$BUILT" \
+            --environment-var "PROCTOR_SELF_PROGRAMS=$SUBJECT_BIN" \
+            --environment-var "PROCTOR_SELF_WORK=$WORK" \
             --report "$RUNNER_TEMP/report-$GITHUB_RUN_ATTEMPT.json" "$@"
       - name: Upload the report
         if: always()
@@ -259,9 +256,6 @@ jobs:
           name: proctor-report-${{ github.run_attempt }}
           path: ${{ runner.temp }}/report-${{ github.run_attempt }}.json
           if-no-files-found: error
-      - name: Delete the binding
-        if: always()
-        run: rm -f "$RUNNER_TEMP/binding.yaml"
 
   verdict:
     name: verdict
