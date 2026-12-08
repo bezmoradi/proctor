@@ -24,6 +24,7 @@ Rules:
 - Never weaken a specification to make a run pass. A failing scenario means the application or the environment is wrong until shown otherwise: fix it there.
 - These are weakenings: removing or loosening an assertion, a step, a scenario or a table row; adding a waiver; moving a step into setup or cleanup; raising a timeout or a wait, or letting a read retry for longer; pointing a step at another driver, or widening a driver's policy.
 - Change a specification only when the agreed behavior changed, and say in the pull request which weakening the change makes and why.
+- For a feature or bug fix users can see, write the scenario first: watch it FAIL at the new behavior, commit it alone, and wait for the user to approve it before changing the application; once it passes, `proctor diff --base <that commit> --working-tree --brief` must print no `PROCTOR WEAKENING:` and no `PROCTOR:` line. Proctor's `docs/guides/agents.md`, "Write the scenario first", gives the steps.
 - A waiver, `waive: { <rule>: <reason> }`, needs a true reason why the rule doesn't apply to that step. Never add one to silence a finding.
 - Never write or edit files under `proctor/approved/`, and never run `proctor approve` or answer its prompt: the user runs it in their own terminal, and the code-owner review of the committed files is the approval.
 - Never make the application behave differently under test, such as by checking the `User-Agent`, a `PROCTOR_` variable or a host name.
@@ -111,9 +112,26 @@ proctor run --brief
 
 prints one line for each scenario that didn't pass, with its first failing or erroring step and that step's first failed assertion, expected and actual, hidden as the report hides them, then the `RESULT` line, and no progress lines ([Brief run output](../reference/cli.md#brief-run-output)). The exit code is the run's. [Reading a failed run](failures.md) says what to do with each line: the application is wrong until shown otherwise.
 
+## Write the scenario first
+
+For a feature or a bug fix that a user, a client or another service can see, the agent writes the scenario before the code, and a person approves it before anything is built:
+
+1. **Write the scenario and watch it fail.** Add a scenario, or extend the one that covers the behavior, run `proctor validate`, then `proctor run --only <id> --brief`. A red is exit 1 with `FAIL` at the step that exercises the new behavior, expecting what was asked for. ERROR (exit 2), invalid input (exit 3) and an integrity violation (exit 4) aren't: fix the environment or the specification first. Neither is a pass: the application already does it, or the scenario doesn't check what was meant. Put the new behavior in a verification step, not in setup, where a step that doesn't pass makes the scenario ERROR `setup_failed`.
+2. **Commit the scenario alone, and have a person approve it.** Show the person who asked for the change the scenario and its `FAIL` line: this is where they decide what done means. If they change it, run it again and commit again. The approved commit is the red commit.
+3. **Change the application until the scenario passes**, then run the whole suite.
+4. **Check that the scenario didn't move:**
+
+   ```sh
+   proctor diff --base <red commit> --working-tree --brief
+   ```
+
+   When no protected file changed since the red commit, it prints no `PROCTOR WEAKENING:` and no `PROCTOR:` line; a `PROCTOR NOTE:` line is about the application's own changes, as in the warning. Against the branch the pull request merges into, the warning can't show this: a scenario the branch adds is all added steps there, so loosening it is no weakening. After a rebase, use the rebased red commit. Then run [the warning](#the-warning) as usual, and name the red commit and its `FAIL` line in the pull request.
+
+Skip this for a change nothing outside the application can see, such as a refactor: the existing scenarios check it. There is no expected-failure mode: the pull request is green when it merges, and CI runs as it always does.
+
 ## The skill
 
-`claude-plugin/skills/working-with-proctor/SKILL.md` teaches a coding agent to adopt Proctor in a repository, write specifications that pass its integrity checks, run `validate`, `run`, `diff` and `mutate`, read failures, and never weaken a specification to make a run pass. Its reference files, in `references/` beside it, pick the driver for each technology and the fake for each upstream service and set up the environment. They hold no reference of their own: they point to these pages, with links relative to the repository, and tell an agent working from an installed copy, which holds only `claude-plugin/`, to read the pages at the release tag of the `proctor` it runs. Claude Code loads it when a task matches it, or with `/proctor:working-with-proctor`; another agent can read the file as instructions.
+`claude-plugin/skills/working-with-proctor/SKILL.md` teaches a coding agent to adopt Proctor in a repository, write specifications that pass its integrity checks, [write the scenario before the code](#write-the-scenario-first), run `validate`, `run`, `diff` and `mutate`, read failures, and never weaken a specification to make a run pass. Its reference files, in `references/` beside it, pick the driver for each technology and the fake for each upstream service and set up the environment. They hold no reference of their own: they point to these pages, with links relative to the repository, and tell an agent working from an installed copy, which holds only `claude-plugin/`, to read the pages at the release tag of the `proctor` it runs. Claude Code loads it when a task matches it, or with `/proctor:working-with-proctor`; another agent can read the file as instructions.
 
 ## When a weakening is meant
 

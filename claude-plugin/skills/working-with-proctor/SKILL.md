@@ -42,6 +42,17 @@ A `PROCTOR NOTE:` line `scenario_kills_no_mutant` names a scenario you added tha
 
 A `PROCTOR NOTE:` line `detects_proctor` names a file outside `proctor/` whose added lines hold `proctor` or the `user_agent` a binding sets. Never make the application behave differently under test, such as by comparing the `User-Agent`, a `PROCTOR_` variable or a host name with Proctor's: it passes every scenario while real users get the bug. If the line is wiring, such as a Makefile target or documentation, say so in the pull request.
 
+## Write the scenario before the code
+
+For a feature or a bug fix that a user, a client or another service can see, in a repository Proctor already checks, write the scenario first ([Write the scenario first](../../../docs/guides/agents.md#write-the-scenario-first)):
+
+1. Add the scenario, or extend the one that covers the behavior, run `proctor validate`, then `proctor run --only <id> --brief`. Go on only with exit 1 and `FAIL` at the step that exercises the new behavior. On ERROR, invalid input or an integrity violation, fix the environment or the specification first; on a pass, tell the user the application already does it, or fix the scenario. Keep the new behavior out of setup, where a step that doesn't pass is ERROR `setup_failed`.
+2. Commit the files under `proctor/` alone, then stop: show the user the scenario and its `FAIL` line and wait for their approval before changing the application, unless they told you to go on without stopping. If they change it, run it and commit again.
+3. Change the application until the scenario and the whole suite pass. Don't touch the scenario; if it turns out to be wrong, stop and ask.
+4. Run `proctor diff --base <red commit> --working-tree --brief`: it must print no `PROCTOR WEAKENING:` and no `PROCTOR:` line, since loosening a scenario the branch adds shows no weakening against `origin/main`. Name the red commit and its `FAIL` line in the pull request.
+
+Skip it for a change nothing outside the application can see, such as a refactor.
+
 ## What Proctor never does
 
 Don't propose features, flags or workarounds that would make Proctor do any of these; they are refused by design ([What Proctor never does](../../../docs/security-model.md#what-proctor-never-does)):
