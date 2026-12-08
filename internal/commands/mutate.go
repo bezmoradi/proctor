@@ -181,7 +181,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 		return refuse("instance folder: " + err.Error())
 	}
 	opt := runner.Options{ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true), LookupEnv: os.LookupEnv, RepoDir: repo.Dir(),
-		ProtectedRoot: rep.ProtectedRoot, Instance: &inst, Placed: placedSpecs(rep), Scrub: runner.NewSharedScrub()}
+		ProtectedRoot: rep.ProtectedRoot, Instance: &inst, Scrub: runner.NewSharedScrub()}
 	abs := func(p string) string { return filepath.Join(repo.Dir(), filepath.FromSlash(p)) }
 	plan := mutate.Plan{
 		Env: []string{"PROCTOR_INSTANCE=" + strconv.Itoa(inst.Index), "PROCTOR_INSTANCES=1", "PROCTOR_INSTANCE_NAME=" + inst.Name, "PROCTOR_INSTANCE_DIR=" + inst.Dir,
@@ -214,12 +214,17 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 				run = baseline
 				mutantOpt.Subset = true
 			}
+			iq := newInstanceQueue(rep, run, 1)
+			mutantOpt.Queue, mutantOpt.Placed = iq.queue, iq.placed
 			rn, err := runner.New(rep.Config, run, b, mutantOpt)
 			if err != nil {
 				return nil, err
 			}
 			defer rn.Close()
-			return rn.Run(ctx), nil
+			part := runner.Part{Instance: inst, Outcome: rn.Run(ctx)}
+			stoppedPart(&part, rn)
+			runner.AddLeftOver(iq.queue, []runner.Part{part})
+			return runner.Combine(part.Outcome.RunID, []runner.Part{part}, run, iq.placed, manifestOrder(rep)), nil
 		},
 	}
 	if envPrepare != "" {

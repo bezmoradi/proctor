@@ -802,13 +802,3 @@ func scriptLine(s *lifecycle.Script) string {
 	}
 	return safe(s.Problem())
 }
-
-func placedSpecs(rep *integrity.Report) map[string]bool {
-	placed := map[string]bool{}
-	for path, e := range manifestEntries(rep) {
-		if e.Place != "" {
-			placed[path] = true
-		}
-	}
-	return placed
-}
