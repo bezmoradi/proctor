@@ -107,9 +107,12 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 	}
 	res, err := protdiff.Compute(src, base, head, c.config)
 	var refused *protdiff.RequiresError
+	var missing *protdiff.MissingConfigError
 	switch {
 	case errors.As(err, &refused):
 		return diffRequires(stdout, stderr, c.json, refused)
+	case errors.As(err, &missing):
+		return diffMissingConfig(stdout, stderr, c.json, missing)
 	case err != nil:
 		return diffError(stdout, stderr, c.json, err)
 	}
@@ -272,6 +275,17 @@ func diffError(stdout, stderr io.Writer, asJSON bool, err error) int {
 		_ = enc.Encode(map[string]any{"result": "integrity_violation", "exit_code": exitIntegrity, "error": err.Error() + int08Fix})
 	} else {
 		fmt.Fprintf(stderr, "proctor diff: integrity violation (INT-08): %s%s\n", safe(err.Error()), int08Fix)
+	}
+	return exitIntegrity
+}
+
+func diffMissingConfig(stdout, stderr io.Writer, asJSON bool, e *protdiff.MissingConfigError) int {
+	if asJSON {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(map[string]any{"result": "integrity_violation", "exit_code": exitIntegrity, "error": "INT-01: " + e.Error()})
+	} else {
+		fmt.Fprintf(stderr, "proctor diff: integrity violation (INT-01): %s\n", safe(e.Error()))
 	}
 	return exitIntegrity
 }
