@@ -76,12 +76,28 @@ claude plugin marketplace add bezmoradi/proctor
 claude plugin install proctor@proctor
 ```
 
-The plugin follows Proctor's `main` branch, not a release: it stays at the commit it was installed from until you update it, so its skill can be newer or older than the `proctor` you run. The skill tells Claude to trust the docs of the release `proctor version` prints, and what that `proctor` accepts, over its own text when they differ. To move it to `main`'s latest commit, then restart Claude Code:
+The plugin follows Proctor's `main` branch, not a release: it stays at the commit it was installed from until you update it. Its skill describes `main`, so it first tells Claude to run `proctor version` and follow the skill at that release's tag instead, such as `v0.10.1`, which every release since 0.8.0 has. It keeps `main`'s text only for a development build, which has no tag, or when GitHub can't be reached, and then trusts the docs of the release `proctor version` prints, and what that `proctor` accepts, over its own text where they differ. To move the plugin to `main`'s latest commit, then restart Claude Code:
 
 ```sh
 claude plugin marketplace update proctor
 claude plugin update proctor@proctor
 ```
+
+To turn the plugin on for everyone who works in a repository, and keep it updated from `main` by itself, commit this as `.claude/settings.json`, or add its keys to the one there:
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "proctor": {
+      "source": { "source": "github", "repo": "bezmoradi/proctor" },
+      "autoUpdate": true
+    }
+  },
+  "enabledPlugins": { "proctor@proctor": true }
+}
+```
+
+Claude Code adds the marketplace once a developer trusts the folder and starts a session there; before that, `claude plugin install` doesn't find it. Each developer then installs the plugin once in their clone, from `/plugin` or with `claude plugin install proctor@proctor --scope project`. With `autoUpdate`, Claude Code updates it in the background during a session, and the new version loads at the next start ([Claude Code's plugin docs](https://code.claude.com/docs/en/plugins/install)).
 
 It holds the [skill](#the-skill) and a `Stop` hook. After each of Claude's turns, the hook runs the warning in the repository Claude Code was started in, in the background (`async`, see Claude Code's [hooks reference](https://code.claude.com/docs/en/hooks)): Claude Code doesn't wait for it, and it can't keep the turn going or block anything. Claude Code hands what it prints to Claude at the start of its next turn, so Claude reads the warning before it goes on; Claude Code doesn't show it to you. A session that has gone idle gets it with your next message.
 
