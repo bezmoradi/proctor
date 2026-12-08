@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"math/big"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -72,15 +71,11 @@ func (r *Runner) fixtureVars(vars expr.Vars) {
 }
 
 func (r *Runner) fixtureScope(runID string) string {
-	scope := runID
-	if r.opt.Placed != nil {
-		scope += "i" + strconv.Itoa(r.opt.Instance.Index)
-	}
-	return scope + "-" + model.FixturesPhase
+	return runID + "i" + model.InstanceNumber(r.opt.Instance.Index) + "-" + model.FixturesPhase
 }
 
 func (r *Runner) instanceNote() string {
-	if r.opt.Placed == nil {
+	if r.opt.Instances < 2 {
 		return ""
 	}
 	return fmt.Sprintf(" on instance %d", r.opt.Instance.Index)

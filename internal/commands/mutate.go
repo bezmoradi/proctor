@@ -161,17 +161,17 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	if err := privateFolder(shared); err != nil {
 		return refuse("the shared folder: " + err.Error())
 	}
-	slots, err := lifecycle.AcquireSlots(base, 1, maxSlots, keptAt(base))
+	slots, err := lifecycle.AcquireSlots(base, 1, model.MaxSlots, keptAt(base))
 	if err != nil {
 		return refuse("instance slots: " + err.Error())
 	}
 	defer slots.Release()
 	inst := model.NewInstance(rep.Config.InstancePrefix(), slots.Indexes[0])
-	home := filepath.Join(base, strconv.Itoa(inst.Index))
+	home := slotHome(base, inst.Index)
 	inst.Dir = filepath.Join(home, "state")
 	kept := ""
 	if leftUp(home) {
-		kept = filepath.Join(base, strconv.Itoa(inst.Index)+"."+recoverLog)
+		kept = filepath.Join(base, model.InstanceNumber(inst.Index)+"."+recoverLog)
 		vars := lifecycle.ScriptEnv("PROCTOR_INSTANCE="+strconv.Itoa(inst.Index), "PROCTOR_INSTANCES=1", "PROCTOR_INSTANCE_NAME="+inst.Name,
 			"PROCTOR_INSTANCE_DIR="+inst.Dir, lifecycle.EnvFileVar+"="+filepath.Join(home, "env"), lifecycle.SharedDirVar+"="+shared, lifecycle.CheckoutVar+"="+repo.Dir())
 		r := runLogged(context.WithoutCancel(ctx), nil, filepath.Join(repo.Dir(), filepath.FromSlash(envDown)), repo.Dir(), kept, o.downTimeout, vars)
@@ -181,7 +181,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 		return refuse("instance folder: " + err.Error())
 	}
 	opt := runner.Options{ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true), LookupEnv: os.LookupEnv, RepoDir: repo.Dir(),
-		ProtectedRoot: rep.ProtectedRoot, Instance: &inst, Scrub: runner.NewSharedScrub()}
+		ProtectedRoot: rep.ProtectedRoot, Instance: &inst, Placed: placedSpecs(rep), Scrub: runner.NewSharedScrub()}
 	abs := func(p string) string { return filepath.Join(repo.Dir(), filepath.FromSlash(p)) }
 	plan := mutate.Plan{
 		Env: []string{"PROCTOR_INSTANCE=" + strconv.Itoa(inst.Index), "PROCTOR_INSTANCES=1", "PROCTOR_INSTANCE_NAME=" + inst.Name, "PROCTOR_INSTANCE_DIR=" + inst.Dir,

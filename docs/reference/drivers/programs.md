@@ -210,7 +210,7 @@ The binding, which the environment's `up` writes for each instance, names the in
 ```yaml
 drivers:
   jobs:
-    project: shop-proctor-1
+    project: shop-proctor-01
     files: [/tmp/proctor-instances/shop-proctor/base-x1y2/proctor/environments/compose.yaml]
     values: { APP_IMAGE: shop:tested, APP_PORT: "20000" }
 images:
@@ -295,11 +295,11 @@ drivers:
 # the binding, written by up after mkdir "$PROCTOR_INSTANCE_DIR/job-outputs"
 drivers:
   jobs:
-    project: shop-proctor-1
+    project: shop-proctor-01
     files: [/tmp/proctor-instances/shop-proctor/base-x1y2/proctor/environments/compose.yaml]
-    outputs_dir: /tmp/proctor-instances/shop-proctor/1/state/job-outputs
+    outputs_dir: /tmp/proctor-instances/shop-proctor/01/state/job-outputs
   files:
-    roots: { jobs: /tmp/proctor-instances/shop-proctor/1/state/job-outputs }
+    roots: { jobs: /tmp/proctor-instances/shop-proctor/01/state/job-outputs }
 ```
 
 ```yaml

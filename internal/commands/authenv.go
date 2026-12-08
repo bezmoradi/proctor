@@ -275,7 +275,7 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	if !o.brief && iq.fewer != "" {
 		fmt.Fprintf(o.progressOut, "proctor run: %s\n", iq.fewer)
 	}
-	slots, err := lifecycle.AcquireSlots(place.base, used, maxSlots, keptAt(place.base))
+	slots, err := lifecycle.AcquireSlots(place.base, used, model.MaxSlots, keptAt(place.base))
 	if err != nil {
 		return stopped(exitError, "instance slots: "+err.Error())
 	}

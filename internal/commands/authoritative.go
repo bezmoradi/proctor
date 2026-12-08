@@ -639,9 +639,7 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 	opt.Described = info
 	opt.RunID = runner.NewRunID()
 	opt.Queue = queue
-	if len(runs) > 1 {
-		opt.Placed = iq.placed
-	}
+	opt.Placed, opt.Instances = iq.placed, len(runs)
 	rns := make([]*runner.Runner, len(runs))
 	defer func() {
 		for _, rn := range rns {

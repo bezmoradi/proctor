@@ -6,7 +6,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 
 - **Yes**: validation sees the use, and names where, because the configuration, the manifest or a specification shows it.
 - **Partly**: seen where the use shows before anything runs, as the column says, and not elsewhere. A use seen through the type a driver's fact schema gives a path is found by `validate` and `run`, which start the drivers, and not by an authoritative run refused before it starts them.
-- **No**: nothing in the specification set shows the use, because the feature is something Proctor does (a check, a message, a report field, a `proctor diff` change), a command or flag, or a binding key. To keep out a release without it, give `requires.proctor` a release that has it, such as `"0.14.2"`.
+- **No**: nothing in the specification set shows the use, because the feature is something Proctor does (a check, a message, a report field, a `proctor diff` change), a command or flag, or a binding key. To keep out a release without it, give `requires.proctor` a release that has it, such as `"0.15.2"`.
 
 | Feature | What it means | INT-22 |
 |---|---|---|
@@ -241,6 +241,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `init` | The `proctor init` command | No: a command |
 | `init.environment` | `proctor init` writes `proctor/env/up.sh` and `down.sh` and `environment` in `proctor.yaml` | No: a command |
 | `instance.dir` | `${instance.dir}` in steps, expectations, invariants and a cli command's `program`, `dir`, `args` and `fixed_env`, and the folder Proctor makes for it in a run that starts no instance | Yes: the reference in any of those |
+| `instance.fixed_width` | An instance's name and folder hold its number in two digits, `shop-01` and `<name>/01/`, so `${instance.name}` and `${instance.dir}` keep their length from instance 1 to 64 ([Instance names and folders](../guides/environments.md#instance-names-and-folders)) | No: the form of a value Proctor makes |
 | `instance.values` | `${instance.index}` and `${instance.name}` | Yes: either reference |
 | `int02.table_ids` | Validation refuses a table id that isn't a letter or digit followed by up to 127 letters, digits, `.`, `_` or `-` (INT-02) | No |
 | `int03.configuration_error` | A run stopped by an invalid configuration reports every scenario NOT_RUN `configuration_error` | No |
@@ -405,7 +406,8 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `run.browser_screenshots` | `proctor run --browser-screenshots <folder>` saves a PNG of the page when a browser step fails or errors and names it in the step's `evidence.screenshot`; local runs only (MODE-08, [Browser screenshots](drivers/browser.md#browser-screenshots)) | No: a flag |
 | `run.findings_one_pass` | An authoritative run, or a rehearsal, that an integrity finding stops still reports the findings that need no driver started, such as SIM-01 beside INT-14, the binding's and the official drivers' checksums (INT-17) | No |
 | `run.github_event` | `proctor run --authoritative --github-event`: the pull request head or base from the GitHub Actions job's event, with its name checked against the OIDC token's `event_name` ([The GitHub event](../guides/ci-github.md#the-github-event)) | No: a flag |
-| `run.id_placed_instance` | On more than one instance, a placed scenario's `${run.id}` holds the instance's number, so it differs on each | No: the form of a value Proctor makes |
+| `run.id_fixed_width` | A placed scenario's and a fixture's `${run.id}` hold the instance's number in two digits on any number of instances, one included, so their length doesn't change with the instance count ([The run id](specifications.md#the-run-id)) | No: the form of a value Proctor makes |
+| `run.id_placed_instance` | A placed scenario's `${run.id}` holds the instance's number, so it differs on each instance | No: the form of a value Proctor makes |
 | `run.id_placed_letters` | A placed scenario's `${run.id}` adds `i` and the instance's number, so the run id keeps to lower-case letters, digits and `-` on any number of instances | No: the form of a value Proctor makes |
 | `run.instances` | Parallel instances: `environment.instances` and `proctor run --instances` | Yes: `instances` |
 | `run.instances_driver_list` | On several instances, the terminal lists drivers the same on every instance once, marked `(all instances)`, before each instance's own drivers ([Parallel instances](../guides/parallel-instances.md#run)) | No |

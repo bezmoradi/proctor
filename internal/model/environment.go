@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,8 +26,15 @@ var DockerClientEnv = []string{"DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG",
 const (
 	InstanceBinding = "${instance.dir}/binding.yaml"
 	MaxInstances    = 32
+	MaxSlots        = 64
 	maxInstanceBase = 40
 )
+
+var instanceWidth = len(strconv.Itoa(MaxSlots))
+
+func InstanceNumber(index int) string {
+	return fmt.Sprintf("%0*d", instanceWidth, index)
+}
 
 func (c *Config) InstancePrefix() string {
 	if c == nil {
@@ -84,7 +92,7 @@ func InstanceBase(project string) string {
 }
 
 func NewInstance(project string, index int) Instance {
-	return Instance{Index: index, Name: InstanceBase(project) + "-" + strconv.Itoa(index)}
+	return Instance{Index: index, Name: InstanceBase(project) + "-" + InstanceNumber(index)}
 }
 
 func (in Instance) Values() map[string]string {
