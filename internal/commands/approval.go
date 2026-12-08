@@ -122,6 +122,10 @@ func ciApproval(ctx context.Context, o approvalOptions, stdout, stderr io.Writer
 	if errors.As(err, &refused) {
 		return fail(exitInvalid, "%s", refused.Error())
 	}
+	var missing *protdiff.MissingConfigError
+	if errors.As(err, &missing) {
+		return fail(exitIntegrity, "INT-01: %s", missing.Error())
+	}
 	if err != nil {
 		return fail(exitIntegrity, "INT-08: %v; check that this clone has both commits, and fetch them if not", err)
 	}

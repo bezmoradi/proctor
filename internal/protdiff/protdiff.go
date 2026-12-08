@@ -176,6 +176,18 @@ type RequiresError struct {
 	Findings []integrity.Finding
 }
 
+type MissingConfigError struct {
+	Path, Base, Head string
+}
+
+func (e *MissingConfigError) Error() string {
+	head := e.Head
+	if head == WorkingTree {
+		head = "the working tree"
+	}
+	return fmt.Sprintf("%s is in neither %s nor %s, so nothing tells which files are protected; give --config the configuration's path from the repository's root, letter case included, and compare versions that hold it", e.Path, e.Base, head)
+}
+
 func (e *RequiresError) Error() string {
 	msgs := make([]string, len(e.Findings))
 	for i, f := range e.Findings {
@@ -212,6 +224,12 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 	root := path.Dir(configPath)
 	if root == "." || root == "" {
 		return nil, fmt.Errorf("configuration %q must sit inside a protected root directory", configPath)
+	}
+
+	_, inBase := bt[configPath]
+	_, inHead := ht[configPath]
+	if !inBase && !inHead {
+		return nil, &MissingConfigError{Path: configPath, Base: b, Head: h}
 	}
 
 	if e, ok := ht[configPath]; ok && e.Regular() && checkRequires {

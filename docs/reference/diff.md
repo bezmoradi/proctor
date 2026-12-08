@@ -2,6 +2,8 @@
 
 `proctor diff` compares the protected files of two versions and lists every change, weakenings first. It reads two commits (`--base` and `--head`, or a test merge and `--pr-head`; see [commands](cli.md)), two folders, or a base and the working tree.
 
+The configuration `-c` names, `proctor/proctor.yaml` unless it says otherwise, must be in the base, the head or both: one in neither, such as a mistyped path or one in another letter case, is refused before anything is compared (exit 4, INT-01), since only it says which files are protected, and with it missing every comparison would find nothing to report. One side may lack it, as when a pull request adopts Proctor or removes it.
+
 The head's or working tree's `proctor.yaml` must be one this build runs: one that doesn't parse, a `requires` that isn't a mapping or has no `proctor`, a `requires.proctor` that isn't a series or a release's version, or one of another series or a later release of this one, is refused before anything is compared (exit 3, INT-22; [Requirements](../guides/install.md#requirements)). The base's isn't checked, since a pull request that moves the suite to a new series has a base on the old one. A `proctor.yaml` on either side that this build doesn't decode, such as the base's in that pull request, is compared without the keys this build doesn't know, and a `not_analysed` weakening says so; read the file diff for those keys.
 
 ## Comparing two folders

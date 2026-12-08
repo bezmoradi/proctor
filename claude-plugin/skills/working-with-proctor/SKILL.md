@@ -7,13 +7,15 @@ description: Use when a repository has a proctor/ folder, or the task mentions P
 
 Proctor runs YAML specifications of what an application must do against the running application, and refuses to report a pass when the specifications themselves were quietly weakened. Everything under `proctor/`, `.github/`, CODEOWNERS and the `protected_paths` of `proctor.yaml` is a protected input ([Concepts](../../../docs/concepts.md)): a code owner approves every change to it, and `proctor diff` lists the weakenings first.
 
+## The skill of your release
+
+This skill is the text of the plugin's commit of Proctor's `main`, which can describe flags, keys and rules the `proctor` you run doesn't have. So before anything else, run `proctor version`, read the skill of that release, `https://raw.githubusercontent.com/bezmoradi/proctor/v<version>/claude-plugin/skills/working-with-proctor/SKILL.md` with the `<version>` it prints, such as `0.10.1`, and follow it instead of this text for the rest of the task, reading the files it names in `references/` from the same tag. Skip this section when you are reading it from that tag. Use this text only when there is no such tag, as for a development build (`0.14.0-dirty-4fa1c1c4b4b1`), or GitHub can't be reached: then, where it and the docs at the release's tag disagree, or a key, flag or command it names is refused, the docs and that `proctor` win; tell the user ([The Claude Code plugin](../../../docs/guides/agents.md#the-claude-code-plugin)).
+
 ## Reading the docs
 
 Proctor's `docs/` folder is the source of truth; this skill only points into it. Read the page a step names before writing anything it covers, and look up each rule ID, such as EXE-07, in [Rules](../../../docs/reference/rules.md).
 
 Every link to `docs/` here is relative to Proctor's repository, so it opens in a checkout of Proctor. An installed plugin is a copy of the `claude-plugin/` folder alone, where these links don't resolve: read the docs of the `proctor` you run instead, at its release tag, `https://github.com/bezmoradi/proctor/blob/v<version>/docs/<path>`, with the `<version>` that `proctor version` prints and the link's path from `docs/` on. The marketplace's clone, `~/.claude/plugins/marketplaces/proctor/docs/`, holds the docs of the plugin's commit.
-
-This skill, too, is the text of the plugin's commit of Proctor's `main`, which can be newer or older than the installed `proctor`. Where this skill and the docs at the tag of the release `proctor version` prints disagree, or a key, flag or command this skill names is refused, the docs and that `proctor` win. Tell the user; when the plugin is older than that release, they can update it with `claude plugin marketplace update proctor` and `claude plugin update proctor@proctor`, then restart Claude Code ([The Claude Code plugin](../../../docs/guides/agents.md#the-claude-code-plugin)).
 
 Check what the installed build supports with `proctor version --features` before you rely on a feature the docs name.
 
@@ -41,6 +43,17 @@ It prints one `PROCTOR WEAKENING:` line per weakening and one `PROCTOR NOTE:` li
 A `PROCTOR NOTE:` line `scenario_kills_no_mutant` names a scenario you added that no mutant names in `killed_by`, when the project has a mutants file. It isn't a weakening, but nothing shows the scenario catches a defect rather than repeating what the code does: add a new mutant that plants the defect it is meant to catch, with `killed_by: [<its id>]`, and check with `proctor mutate --mutants <mutant id>` that it is killed. Don't add the scenario to an existing mutant's `killed_by`, which is a weakening (`mutant_changed`) ([Information](../../../docs/reference/diff.md#information)).
 
 A `PROCTOR NOTE:` line `detects_proctor` names a file outside `proctor/` whose added lines hold `proctor` or the `user_agent` a binding sets. Never make the application behave differently under test, such as by comparing the `User-Agent`, a `PROCTOR_` variable or a host name with Proctor's: it passes every scenario while real users get the bug. If the line is wiring, such as a Makefile target or documentation, say so in the pull request.
+
+## Write the scenario before the code
+
+For a feature or a bug fix that a user, a client or another service can see, in a repository Proctor already checks, write the scenario first ([Write the scenario first](../../../docs/guides/agents.md#write-the-scenario-first)):
+
+1. Add the scenario, or extend the one that covers the behavior, run `proctor validate`, then `proctor run --only <id> --brief`. Go on only with exit 1 and `FAIL` at the step that exercises the new behavior. On ERROR, invalid input or an integrity violation, fix the environment or the specification first; on a pass, tell the user the application already does it, or fix the scenario. Keep the new behavior out of setup, where a step that doesn't pass is ERROR `setup_failed`.
+2. Commit the files under `proctor/` alone, then stop: show the user the scenario and its `FAIL` line and wait for their approval before changing the application, unless they told you to go on without stopping. If they change it, run it and commit again.
+3. Change the application until the scenario and the whole suite pass. Don't touch the scenario; if it turns out to be wrong, stop and ask.
+4. Run `proctor diff --base <red commit> --working-tree --brief`: it must print no `PROCTOR WEAKENING:` and no `PROCTOR:` line, since loosening a scenario the branch adds shows no weakening against `origin/main`. Name the red commit and its `FAIL` line in the pull request.
+
+Skip it for a change nothing outside the application can see, such as a refactor.
 
 ## What Proctor never does
 

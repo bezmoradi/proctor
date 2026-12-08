@@ -277,7 +277,10 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	}
 
 	if base != "" && tested != "" {
-		if ch, err := protdiff.ComputeCheckedHead(repo, base, tested, o.c.config); err != nil {
+		var missing *protdiff.MissingConfigError
+		if ch, err := protdiff.ComputeCheckedHead(repo, base, tested, o.c.config); errors.As(err, &missing) {
+			violate("INT-01", "%s", missing.Error())
+		} else if err != nil {
 			violate("INT-08", "%v; check that this clone has both commits, and fetch them if not", err)
 		} else {
 			ar.ProtectedChanges = ch
