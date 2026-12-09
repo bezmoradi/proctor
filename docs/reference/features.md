@@ -105,6 +105,8 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `diff.driver_source_changed` | `proctor diff` lists `driver_source_changed` for a changed file in a repository driver's folder, `drivers/<name>/` beside `proctor.yaml` | No |
 | `diff.driver_timeout_longer` | `proctor diff` lists `driver_timeout_longer` for a longer cli command or lambda function, cassandra, mongodb, mysql or postgres connection, or sqlite database `timeout` | No |
 | `diff.environment` | `proctor diff` lists `environment_changed` and `environment_script_changed` | No |
+| `diff.environment_once` | `proctor diff` lists a change to an environment file that another weakening already lists, such as `workflow_changed`, `codeowners_changed` or `sim_response_changed`, only there ([Bindings, the environment and the gates](diff.md#bindings-the-environment-and-the-gates)) | No |
+| `diff.environment_variables` | `proctor diff` follows a path an environment file names after a variable, such as `"$here/../environments/compose.yaml"` or `"$(dirname "$0")/../app.env"` | No |
 | `diff.expect_logs_narrowed` | `proctor diff` doesn't list an `expect_logs` mapping that holds every key of an earlier one, with equal values, as `log_error_allowed` | No |
 | `diff.folders` | `proctor diff --base-dir DIR --head-dir DIR` | No: a flag |
 | `diff.github_event` | `proctor diff --github-event`: the base from the GitHub Actions job's event ([The GitHub event](../guides/ci-github.md#the-github-event)) | No: a flag |
@@ -243,6 +245,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `instance.dir` | `${instance.dir}` in steps, expectations, invariants and a cli command's `program`, `dir`, `args` and `fixed_env`, and the folder Proctor makes for it in a run that starts no instance | Yes: the reference in any of those |
 | `instance.fixed_width` | An instance's name and folder hold its number in two digits, `shop-01` and `<name>/01/`, so `${instance.name}` and `${instance.dir}` keep their length from instance 1 to 64 ([Instance names and folders](../guides/environments.md#instance-names-and-folders)) | No: the form of a value Proctor makes |
 | `instance.values` | `${instance.index}` and `${instance.name}` | Yes: either reference |
+| `int02.fixtures_id` | Validation refuses a scenario or case id `fixtures` in any letter case, the name the fixtures run under (INT-02) | No |
 | `int02.table_ids` | Validation refuses a table id that isn't a letter or digit followed by up to 127 letters, digits, `.`, `_` or `-` (INT-02) | No |
 | `int03.configuration_error` | A run stopped by an invalid configuration reports every scenario NOT_RUN `configuration_error` | No |
 | `int03.not_started` | A scenario left without a result is NOT_RUN `not_started`, an integrity violation (INT-03) | No |

@@ -124,6 +124,8 @@ func (r *Report) validateSpec(sf SpecFile, c *model.Config, seen map[string]stri
 		}
 		if !idPattern.MatchString(sc.ID) {
 			r.add(Invalid, "INT-02", p, "%s: invalid id %q; an id is a letter or digit, then up to 127 letters, digits, '.', '_' or '-'", where, sc.ID)
+		} else if strings.EqualFold(sc.ID, model.FixturesPhase) {
+			r.add(Invalid, "INT-02", p, "%s: id %q is the name the fixtures run under, in any letter case, so its ${run.id} and its lines in the report could be the fixtures'; give it another id", where, sc.ID)
 		} else if other, dup := seen[sc.ID]; dup {
 			kind := "scenario"
 			if sc.Case != nil {
