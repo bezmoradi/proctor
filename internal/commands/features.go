@@ -434,6 +434,7 @@ var features = []feature{
 	{"save.capture", "0.6.0"},
 	{"save.secret", "0.6.0"},
 	{"save.secret_on_failure", "0.8.0"},
+	{"sim.ai_stream_faults", "0.15.0"},
 	{"sim.modes", "0.8.0"},
 	{"sim01.authoritative_file_required", "0.8.0"},
 	{"sims.cache", "0.9.0"},
