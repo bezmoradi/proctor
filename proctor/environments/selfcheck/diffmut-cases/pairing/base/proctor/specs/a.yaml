@@ -1,0 +1,51 @@
+scenarios:
+  - id: P-001
+    name: an order can be read
+    steps:
+      - id: read
+        do: api.request
+        identity: anonymous
+        timeout: 2s
+        with: { method: GET, path: /orders/1 }
+        expect: { equal: { $.status: 200, $.body.id: 1 } }
+  - id: P-002
+    name: a declined card sends no receipt
+    steps:
+      - id: pay
+        do: api.request
+        identity: anonymous
+        with: { method: POST, path: /orders/1/pay, body: { card: declined } }
+        expect: { equal: { $.status: 402, $.body.error: declined } }
+      - id: after
+        do: api.request
+        identity: anonymous
+        with: { method: GET, path: /orders/1 }
+        expect: { equal: { $.status: 200, $.body.state: declined } }
+      - id: no_receipt
+        do: api.request
+        identity: anonymous
+        never: { for: 5s }
+        with: { method: GET, path: /messages }
+        expect: { any: { $.body: { subject: Receipt } } }
+  - id: P-003
+    name: another tenant cannot delete an order
+    steps:
+      - id: create
+        do: api.request
+        identity: anonymous
+        with: { method: POST, path: /orders, body: { name: o } }
+        expect: { equal: { $.status: 201, $.body.name: o } }
+        save: { order_id: $.body.id }
+      - id: delete
+        do: api.request
+        identity: other
+        with: { method: DELETE, path: "/orders/${order_id}" }
+        expect: { equal: { $.status: 403 } }
+  - id: P-004
+    name: an order lists its lines
+    steps:
+      - id: lines
+        do: api.request
+        identity: anonymous
+        with: { method: GET, path: /orders/1/lines }
+        expect: { equal: { $.status: 200, $.body.count: 2 } }

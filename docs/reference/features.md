@@ -89,8 +89,10 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `db04.owns_any_object` | The postgres driver refuses a verification role that owns any object (DB-04) | No |
 | `db09.read_queries` | Validation refuses a mysql or postgres query that isn't one read, such as one that starts with another keyword, writes, locks rows or holds a second statement (DB-09) | No |
 | `desktop` | The desktop driver: keys, typing, sound into a virtual microphone, the clipboard, windows and their text through AT-SPI, in an X11 session reached through the binding's `wrapper` ([Desktop checks](drivers/desktop.md)) | Yes: `official: desktop` |
+| `diff.added_assertions` | An assertion added to a step both commits have is listed with the other changes as `(not asserted) -> <value>` | No |
 | `diff.added_steps` | `proctor diff` lists every added scenario, table row and step under `Added steps` | No |
 | `diff.approval_refreshed_with_code` | `proctor diff` lists `approval_refreshed_with_code` for an approved transcript or log changed or removed beside a change outside the protected tree | No |
+| `diff.authoritative_changes` | An authoritative run prints each changed scenario, action and expectation and each moved assertion as `SCENARIO`, `CHANGED` and `MOVED` lines, and its job summary lists them, up to 200 | No |
 | `diff.bindings` | `proctor diff` compares bindings: `binding_target_changed` and `binding_identity_changed` | No |
 | `diff.brief` | `proctor diff --brief`: one `PROCTOR WEAKENING:` line per weakening, one `PROCTOR NOTE:` line per piece of information and a count line, only the notes when no protected file changed, or nothing when there is neither ([Brief output](diff.md#brief-output)) | No: a flag |
 | `diff.cleanup_outcomes` | `proctor diff` lists `cleanup_outcome_added` | No |
@@ -104,6 +106,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `diff.driver_scope_widened` | `proctor diff` lists `driver_scope_widened` for a table, collection, key or channel pattern, topic, consumer group, exchange, queue or alias added to what an official database or message driver may reach, and `driver_scope_narrowed` with the driver changes for one removed | No |
 | `diff.driver_source_changed` | `proctor diff` lists `driver_source_changed` for a changed file in a repository driver's folder, `drivers/<name>/` beside `proctor.yaml` | No |
 | `diff.driver_timeout_longer` | `proctor diff` lists `driver_timeout_longer` for a longer cli command or lambda function, cassandra, mongodb, mysql or postgres connection, or sqlite database `timeout` | No |
+| `diff.duplicate_ids` | A scenario, case or step id that appears more than once on one side is `not_analysed`, naming both places | No |
 | `diff.environment` | `proctor diff` lists `environment_changed` and `environment_script_changed` | No |
 | `diff.environment_once` | `proctor diff` lists a change to an environment file that another weakening already lists, such as `workflow_changed`, `codeowners_changed` or `sim_response_changed`, only there ([Bindings, the environment and the gates](diff.md#bindings-the-environment-and-the-gates)) | No |
 | `diff.environment_variables` | `proctor diff` follows a path an environment file names after a variable, such as `"$here/../environments/compose.yaml"` or `"$(dirname "$0")/../app.env"` | No |
@@ -111,6 +114,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `diff.folders` | `proctor diff --base-dir DIR --head-dir DIR` | No: a flag |
 | `diff.github_event` | `proctor diff --github-event`: the base from the GitHub Actions job's event ([The GitHub event](../guides/ci-github.md#the-github-event)) | No: a flag |
 | `diff.identities` | `proctor diff` lists `identity_type_changed` and `step_identity_changed`, and not an identity renamed with every step that used it | No |
+| `diff.moved_pacing` | An assertion that moved to another step is compared with that step's `timeout`, `wait` and `repeat`, so a longer one or `check: last` there is the weakening it is on the same step | No |
 | `diff.network_allowed` | `proctor diff` lists `network_allowed` for a cli command that lost `network: none` | No |
 | `diff.none_removed` | `proctor diff` pairs assertions by matcher and path, so a removed `none` beside an `any` or `count` already on its path is `assertion_removed`, not `assertion_weakened` | No |
 | `diff.observation_changed` | `proctor diff` lists `observation_changed` for a changed `with`, or a changed or removed saved value, on a step that reads ([What a step reads](diff.md#what-a-step-reads)) | No |
@@ -121,6 +125,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `diff.redaction_added` | `proctor diff` lists `redaction_added` | No |
 | `diff.saved_value_expected` | `proctor diff` lists an expected value that became a reference to a saved value as `assertion_weakened` | No |
 | `diff.scenario_kills_no_mutant` | With a mutants file, `proctor diff` lists each added scenario or table case no mutant names in `killed_by` as information, never as a weakening ([Information](diff.md#information)) | No |
+| `diff.scenario_name` | A scenario or table whose `name` changed is listed with the other changes as `name` | No |
 | `diff.scenario_order` | `proctor diff` lists reordered scenarios | No |
 | `diff.sim_ai_routes` | `proctor diff` compares a `proctor-sim http` route's `match.anthropic` and `match.openai` (a tool, prompt or system condition dropped or loosened is `sim_route_match_widened`) and its `respond.anthropic` and `respond.openai` answers (`sim_response_changed`) | No |
 | `diff.sim_body_paths` | `proctor diff` compares a `proctor-sim http` route's `match.body_paths`: a path dropped or a condition loosened is `sim_route_match_widened` | No |
@@ -134,6 +139,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `diff.sim_ws_routes` | `proctor diff` compares `proctor-sim ws` route files route by route, as it compares `proctor-sim http` ones | No |
 | `diff.split` | `proctor diff` lists a manifest entry gaining `split` as a weakening (`split_enabled`) | No |
 | `diff.start_allowed` | `proctor diff` lists `start_allowed` for a cli command or a compose job that gained `start: true` | No |
+| `diff.step_order` | A step or fixture step that now runs before or after another of its phase it ran the other way round is `step_reordered`; a table row whose place changed is `reordered`, and a setup step that became a verification step a `phase` change | No |
 | `diff.unprotected_environment_files` | `proctor diff` lists, as information and never as a weakening, each changed file outside the protected paths that a protected environment file names by its own path (`unprotected_environment_file`, [Information](diff.md#information)), also when no protected file changed | No |
 | `diff.waiver_reason_changed` | `proctor diff` lists every added waiver as `rule_waived` and a changed waiver reason as `rule_waiver_changed`, a weakening, for every rule ([proctor diff kinds](diff.md#proctor-diff-kinds)) | No |
 | `diff.weakenings_first` | `proctor diff` prints the weakenings first | No |
