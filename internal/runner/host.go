@@ -975,6 +975,7 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 			at, msg, _ := strings.Cut(m, ": ")
 			problem("EXE-01", "with"+strings.TrimPrefix(at, "$"), "%s", msg)
 			repeated["\x00"+m] = true
+			repeated["$.with\x00"+m] = true
 			repeated["$.with"+strings.TrimPrefix(at, "$")+"\x00"+msg] = true
 		}
 	}

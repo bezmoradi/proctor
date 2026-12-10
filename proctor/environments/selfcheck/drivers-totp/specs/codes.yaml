@@ -26,4 +26,4 @@ scenarios:
     name: a second code whose time step starts after the step's deadline is an ERROR at once
     steps:
       - { id: first, do: totp.code, with: { seed: GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ, period: 3600 } }
-      - { id: second, do: totp.code, with: { seed: GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ, period: 3600 } }
+      - { id: second, do: totp.code, timeout: 2s, with: { seed: GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ, period: 3600 } }

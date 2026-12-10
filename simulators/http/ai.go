@@ -319,10 +319,18 @@ func toolInput(v any, has bool, at string) (any, error) {
 	if !has {
 		return map[string]any{}, nil
 	}
-	if _, ok := v.(map[string]any); !ok {
-		return nil, fmt.Errorf("%s must be a mapping, the JSON object the tool is called with", at)
+	switch v.(type) {
+	case map[string]any, string:
+		return v, nil
 	}
-	return v, nil
+	return nil, fmt.Errorf("%s must be a mapping, the JSON object the tool is called with, or text, sent as it is, such as JSON cut short", at)
+}
+
+func inputJSON(v any) ([]byte, error) {
+	if s, ok := v.(string); ok {
+		return []byte(s), nil
+	}
+	return compactJSON(v)
 }
 
 func tokenCount(m map[string]any, key, at string) (int64, error) {
@@ -844,7 +852,11 @@ func (a *aiAnswer) render(hdr hdrSetter, in answerInput) ([]byte, error) {
 	for i, b := range a.blocks {
 		blocks[i] = b
 		if b.isTool {
-			blocks[i].input = in.fill(b.input)
+			if text, ok := b.input.(string); ok {
+				blocks[i].input = in.expand(text)
+			} else {
+				blocks[i].input = in.fill(b.input)
+			}
 		} else {
 			blocks[i].text = in.expand(b.text)
 		}
@@ -877,6 +889,11 @@ func (a *aiAnswer) renderAnthropic(hdr hdrSetter, in answerInput, model string, 
 	}
 	stop := a.stop
 	if !in.streamed() {
+		for _, b := range blocks {
+			if _, text := b.input.(string); b.isTool && text {
+				return nil, fmt.Errorf("tool_use %s gives its input as text, which Anthropic's API sends only in a stream, and the request's JSON body has no stream: true", b.name)
+			}
+		}
 		hdr.Set("Content-Type", "application/json")
 		b, err := compactJSON(anthropicMessage{ID: id, Type: "message", Role: "assistant", Model: model, Content: content, StopReason: &stop, StopSequence: a.stopSeq, Usage: anthropicUsageOut{InputTokens: a.in, OutputTokens: a.out}})
 		if err != nil {
@@ -920,7 +937,7 @@ func (a *aiAnswer) renderAnthropic(hdr hdrSetter, in answerInput, model string, 
 			s.send("ping", bare{"ping"})
 		}
 		if b.isTool {
-			raw, err := compactJSON(b.input)
+			raw, err := inputJSON(b.input)
 			if err != nil {
 				return nil, err
 			}
@@ -1016,7 +1033,7 @@ func (a *aiAnswer) renderOpenAI(hdr hdrSetter, in answerInput, model string, blo
 			text = &t
 			continue
 		}
-		raw, err := compactJSON(b.input)
+		raw, err := inputJSON(b.input)
 		if err != nil {
 			return nil, err
 		}

@@ -48,7 +48,7 @@ var httpFailSchema = obj(map[string]any{
 }, "route")
 
 var (
-	toolUseSchema  = obj(map[string]any{"name": map[string]any{"type": "string", "minLength": 1}, "input": map[string]any{"type": "object"}}, "name")
+	toolUseSchema  = obj(map[string]any{"name": map[string]any{"type": "string", "minLength": 1}, "input": map[string]any{"type": []any{"object", "string"}}}, "name")
 	aiStreamSchema = obj(map[string]any{
 		"pause":      str,
 		"stop_after": map[string]any{"type": "integer", "minimum": 0, "maximum": MaxStreamEvents},
@@ -74,7 +74,7 @@ var (
 		"tool_calls": map[string]any{
 			"type":     "array",
 			"minItems": 1,
-			"items":    obj(map[string]any{"name": map[string]any{"type": "string", "minLength": 1}, "arguments": map[string]any{"type": "object"}}, "name"),
+			"items":    obj(map[string]any{"name": map[string]any{"type": "string", "minLength": 1}, "arguments": map[string]any{"type": []any{"object", "string"}}}, "name"),
 		},
 		"finish_reason": map[string]any{"type": "string", "enum": []any{"stop", "length", "tool_calls", "content_filter"}},
 		"model":         map[string]any{"type": "string", "minLength": 1},

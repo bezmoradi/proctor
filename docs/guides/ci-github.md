@@ -154,6 +154,8 @@ To check what the program wrote, read the scratch folder with the [fs driver](..
 
 A suite whose commands belong inside the application's own container, such as a desktop application's, gives the binding [`container`](../reference/drivers/programs.md#commands-in-a-container) instead of a wrapper: the base's `up` starts the container and writes its name and Docker's socket into the binding, and every command runs in it, never on the job's host. The run goes ahead only when the driver's `proof sandbox` is `proven`, from what Docker reports about the container (MODE-06), so the verdict's check that every proof is proven holds as it does with `proctor-sandbox`; `approval` and INT-23 work as above. Read what the application wrote with the fs driver's [`container`](../reference/drivers/programs.md#files-in-a-container), which needs no mount.
 
+`proctor-sandbox` gives a command no network, loopback included, so a program that calls a service, such as an HTTP API a sim stands in for, runs as a one-shot job instead ([A program that calls an API](#a-program-that-calls-an-api)).
+
 A suite with a cli driver beside an application image needs the same wrapper and `approval` job in [`examples/github/proctor.yml`](../../examples/github/proctor.yml), which has neither, since its suite has no cli driver.
 
 The container's start counts in each step's `$.duration_ms`; see [CLI checks](../reference/drivers/programs.md#cli-checks). Proctor's own self-check ([`.github/workflows/proctor.yml`](../../.github/workflows/proctor.yml)) uses a verifier built from the base commit instead of a release, since the program it tests is Proctor, and the owner's `review-override` label as the approval.
@@ -167,6 +169,36 @@ An application made of one-shot jobs, each scenario running a job once, as a nig
 - **verdict** is the reference workflow's, which rejects a report whose jobs ran unpinned, since `proof pinned_image` is then unproven; add `--proof job_container` to reject one that no compose driver wrote too ([The verdict](#the-verdict)).
 
 Proctor, not a command from the tested commit, makes the `docker` call, so nothing the pull request changes runs on the job's host: the tested commit chooses only the image's content, which the binding pins by ID, and the arguments its specifications pass, which reach only the container. The service the job runs, with its environment, networks and mounts, comes from the base commit's Compose files, and the driver refuses one that could reach the host, such as one that is privileged, mounts Docker's socket or a host folder, or shares the host's network (COMPOSE-03). So a pull request that changes the specifications or `proctor.yaml` runs its jobs before a code owner approves it, as an application image runs, without `--approved-head` (INT-23 covers only cli commands). A job's network reaches what the base's Compose files let it reach, as the application's services do. [Started jobs](../reference/drivers/programs.md#started-jobs) run the same way, and a job's [`outputs`](../reference/drivers/programs.md#job-outputs) are copied into the binding's `outputs_dir`, which the base's `up` names under the instance's folder, by the driver, not by a command of the tested commit.
+
+### A program that calls an API
+
+A command-line program that calls an HTTP API runs as a one-shot job, since `proctor-sandbox` gives it no network: the base's Compose files put a [sim](../reference/drivers/fakes.md#simulators-in-containers) and the program's service on one network, and the job reaches the sim by its service name. A program that sends plain HTTP only to loopback calls the sim over HTTPS: the sim serves TLS for its service name and `127.0.0.1` (`--tls-name`) and writes its CA (`--ca-out`), and the job trusts that file alone ([HTTP fakes](../reference/drivers/fakes.md#http-fakes)):
+
+```yaml
+# proctor/environments/compose.yaml in the base commit
+services:
+  api-sim:
+    image: gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+    user: "${SIM_USER:?}"
+    command: [/opt/proctor/proctor-sim, http, --file, /routes/api.yaml, --addr, "0.0.0.0:8443", --tls-name, "api-sim,127.0.0.1", --ca-out, /ca/ca.pem]
+    volumes:
+      - ${SIMS_DIR:?}/proctor-sim:/opt/proctor/proctor-sim:ro
+      - ./sims:/routes:ro
+      - ${PROCTOR_INSTANCE_DIR:?}/ca:/ca
+    ports: ["127.0.0.1::8443"]
+  mytool:
+    image: ${TOOL_IMAGE:?}
+    profiles: [jobs]
+    environment:
+      API_URL: https://api-sim:8443
+      SSL_CERT_FILE: /ca/ca.pem
+    volumes:
+      - ${PROCTOR_INSTANCE_DIR:?}/ca/ca.pem:/ca/ca.pem:ro
+```
+
+- The base's `up` makes `$PROCTOR_INSTANCE_DIR/ca`, exports `SIMS_DIR` and `SIM_USER` as [Simulators in containers](../reference/drivers/fakes.md#simulators-in-containers) shows, starts `api-sim` with `docker compose up -d --wait api-sim`, and waits for `ca/ca.pem` before it writes the binding, since a job mounts the file as it starts. The job mounts the file, not its folder: the compose driver allows a read-only bind of a regular file and refuses one of a folder (COMPOSE-03).
+- The binding gives the compose driver the project, the files and `values` for `SIMS_DIR`, `SIM_USER`, `PROCTOR_INSTANCE_DIR` and `TOOL_IMAGE`, with `images.mytool.built_digest` as for any job, and the fake `endpoint: "https://127.0.0.1:<the port docker compose port api-sim 8443 prints>"` with `ca_bundle` naming the same CA file, which is why `--tls-name` lists `127.0.0.1`.
+- `SSL_CERT_FILE` serves Go and OpenSSL-based programs; Node.js takes `NODE_EXTRA_CA_CERTS`, and Python's `requests` `REQUESTS_CA_BUNDLE`. A program that trusts only the system's store can't be pointed at the sim this way.
 
 ## Deciding approval in the verdict
 

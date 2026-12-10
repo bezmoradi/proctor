@@ -880,8 +880,10 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 	if with, isMap := st.With.(map[string]any); isMap && official == model.OfficialFake && op == "respond" && with["then"] == "keep" {
 		u.note("fake.respond_keep", where)
 	}
-	if with, isMap := st.With.(map[string]any); isMap && official == model.OfficialFake && op == "respond" && answersStream(with["answers"]) {
-		u.note("sim.ai_stream_faults", where)
+	if with, isMap := st.With.(map[string]any); isMap && official == model.OfficialFake && op == "respond" {
+		for _, f := range answerFeatures(with["answers"]) {
+			u.note(f, where)
+		}
 	}
 	if official == "cli" && op == "run" && st.Timeout == "" && u.commandTimeout(name, st.With) {
 		u.note("cli.command_timeout_deadline", where)
@@ -1160,12 +1162,46 @@ func holdsEscape(v any) bool {
 	return err == nil && refs.HasEscape(string(data))
 }
 
-func answersStream(v any) bool {
+func answerFeatures(v any) []string {
+	var out []string
 	list, _ := v.([]any)
 	for _, a := range list {
 		m, _ := a.(map[string]any)
 		for _, kind := range []string{"anthropic", "openai"} {
-			if ai, isMap := m[kind].(map[string]any); isMap && ai["stream"] != nil {
+			ai, isMap := m[kind].(map[string]any)
+			if !isMap {
+				continue
+			}
+			if ai["stream"] != nil {
+				out = append(out, "sim.ai_stream_faults")
+			}
+			if toolTextInput(ai) {
+				out = append(out, "sim.ai_tool_input_text")
+			}
+		}
+	}
+	return out
+}
+
+func toolTextInput(ai map[string]any) bool {
+	var tools []map[string]any
+	if tu, isMap := ai["tool_use"].(map[string]any); isMap {
+		tools = append(tools, tu)
+	}
+	for _, key := range []string{"content", "tool_calls"} {
+		list, _ := ai[key].([]any)
+		for _, e := range list {
+			b, _ := e.(map[string]any)
+			if tu, isMap := b["tool_use"].(map[string]any); isMap {
+				tools = append(tools, tu)
+			} else if b != nil {
+				tools = append(tools, b)
+			}
+		}
+	}
+	for _, t := range tools {
+		for _, key := range []string{"input", "arguments"} {
+			if _, isText := t[key].(string); isText {
 				return true
 			}
 		}
