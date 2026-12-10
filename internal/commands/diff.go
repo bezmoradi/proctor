@@ -165,14 +165,7 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 	if len(res.Scenarios) > 0 {
 		fmt.Fprintln(stdout, "\nScenarios:")
 		for _, s := range res.Scenarios {
-			line := fmt.Sprintf("  %-9s %s  %s", safe(s.Change), safe(s.ID), safe(s.File))
-			if s.FromFile != "" {
-				line += " (from " + safe(s.FromFile) + ")"
-				if s.Modified {
-					line += ", modified"
-				}
-			}
-			fmt.Fprintln(stdout, line)
+			fmt.Fprintln(stdout, "  "+safe(scenarioLine(s)))
 		}
 	}
 	if len(res.Added) > 0 {
@@ -194,17 +187,13 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 	if len(res.Expectations) > 0 {
 		fmt.Fprintln(stdout, "\nChanged actions and expectations:")
 		for _, e := range res.Expectations {
-			fmt.Fprintf(stdout, "  %s %s %s: %s -> %s\n", safe(e.Scenario), safe(e.Step), safe(e.What), safe(e.From), safe(e.To))
+			fmt.Fprintln(stdout, "  "+safe(expectationLine(e)))
 		}
 	}
 	if len(res.Moves) > 0 {
 		fmt.Fprintln(stdout, "\nMoved assertions (not lost):")
 		for _, m := range res.Moves {
-			line := fmt.Sprintf("  assertion_moved %s %s -> %s: %s", safe(m.Scenario), safe(m.FromStep), safe(m.ToStep), safe(m.Assertion))
-			if m.Value != "" {
-				line += " " + safe(m.Value)
-			}
-			fmt.Fprintln(stdout, line)
+			fmt.Fprintln(stdout, "  "+safe(moveLine(m)))
 		}
 	}
 	for _, u := range res.Unparsed {
@@ -401,4 +390,27 @@ func diffEvent(o *diffOptions, stderr io.Writer) int {
 		return eventExit(err)
 	}
 	return exitOK
+}
+
+func scenarioLine(s protdiff.ScenarioChange) string {
+	line := fmt.Sprintf("%-9s %s  %s", s.Change, s.ID, s.File)
+	if s.FromFile != "" {
+		line += " (from " + s.FromFile + ")"
+		if s.Modified {
+			line += ", modified"
+		}
+	}
+	return line
+}
+
+func expectationLine(e protdiff.ExpectationChange) string {
+	return fmt.Sprintf("%s %s: %s -> %s", strings.TrimSpace(e.Scenario+" "+e.Step), e.What, e.From, e.To)
+}
+
+func moveLine(m protdiff.AssertionMove) string {
+	line := fmt.Sprintf("assertion_moved %s %s -> %s: %s", m.Scenario, m.FromStep, m.ToStep, m.Assertion)
+	if m.Value != "" {
+		line += " " + m.Value
+	}
+	return line
 }

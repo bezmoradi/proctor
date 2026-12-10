@@ -6,7 +6,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 
 - **Yes**: validation sees the use, and names where, because the configuration, the manifest or a specification shows it.
 - **Partly**: seen where the use shows before anything runs, as the column says, and not elsewhere. A use seen through the type a driver's fact schema gives a path is found by `validate` and `run`, which start the drivers, and not by an authoritative run refused before it starts them.
-- **No**: nothing in the specification set shows the use, because the feature is something Proctor does (a check, a message, a report field, a `proctor diff` change), a command or flag, or a binding key. To keep out a release without it, give `requires.proctor` a release that has it, such as `"0.14.2"`.
+- **No**: nothing in the specification set shows the use, because the feature is something Proctor does (a check, a message, a report field, a `proctor diff` change), a command or flag, or a binding key. To keep out a release without it, give `requires.proctor` a release that has it, such as `"0.15.2"`.
 
 | Feature | What it means | INT-22 |
 |---|---|---|
@@ -89,8 +89,10 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `db04.owns_any_object` | The postgres driver refuses a verification role that owns any object (DB-04) | No |
 | `db09.read_queries` | Validation refuses a mysql or postgres query that isn't one read, such as one that starts with another keyword, writes, locks rows or holds a second statement (DB-09) | No |
 | `desktop` | The desktop driver: keys, typing, sound into a virtual microphone, the clipboard, windows and their text through AT-SPI, in an X11 session reached through the binding's `wrapper` ([Desktop checks](drivers/desktop.md)) | Yes: `official: desktop` |
+| `diff.added_assertions` | An assertion added to a step both commits have is listed with the other changes as `(not asserted) -> <value>` | No |
 | `diff.added_steps` | `proctor diff` lists every added scenario, table row and step under `Added steps` | No |
 | `diff.approval_refreshed_with_code` | `proctor diff` lists `approval_refreshed_with_code` for an approved transcript or log changed or removed beside a change outside the protected tree | No |
+| `diff.authoritative_changes` | An authoritative run prints each changed scenario, action and expectation and each moved assertion as `SCENARIO`, `CHANGED` and `MOVED` lines, and its job summary lists them, up to 200 | No |
 | `diff.bindings` | `proctor diff` compares bindings: `binding_target_changed` and `binding_identity_changed` | No |
 | `diff.brief` | `proctor diff --brief`: one `PROCTOR WEAKENING:` line per weakening, one `PROCTOR NOTE:` line per piece of information and a count line, only the notes when no protected file changed, or nothing when there is neither ([Brief output](diff.md#brief-output)) | No: a flag |
 | `diff.cleanup_outcomes` | `proctor diff` lists `cleanup_outcome_added` | No |
@@ -104,11 +106,15 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `diff.driver_scope_widened` | `proctor diff` lists `driver_scope_widened` for a table, collection, key or channel pattern, topic, consumer group, exchange, queue or alias added to what an official database or message driver may reach, and `driver_scope_narrowed` with the driver changes for one removed | No |
 | `diff.driver_source_changed` | `proctor diff` lists `driver_source_changed` for a changed file in a repository driver's folder, `drivers/<name>/` beside `proctor.yaml` | No |
 | `diff.driver_timeout_longer` | `proctor diff` lists `driver_timeout_longer` for a longer cli command or lambda function, cassandra, mongodb, mysql or postgres connection, or sqlite database `timeout` | No |
+| `diff.duplicate_ids` | A scenario, case or step id that appears more than once on one side is `not_analysed`, naming both places | No |
 | `diff.environment` | `proctor diff` lists `environment_changed` and `environment_script_changed` | No |
+| `diff.environment_once` | `proctor diff` lists a change to an environment file that another weakening already lists, such as `workflow_changed`, `codeowners_changed` or `sim_response_changed`, only there ([Bindings, the environment and the gates](diff.md#bindings-the-environment-and-the-gates)) | No |
+| `diff.environment_variables` | `proctor diff` follows a path an environment file names after a variable, such as `"$here/../environments/compose.yaml"` or `"$(dirname "$0")/../app.env"` | No |
 | `diff.expect_logs_narrowed` | `proctor diff` doesn't list an `expect_logs` mapping that holds every key of an earlier one, with equal values, as `log_error_allowed` | No |
 | `diff.folders` | `proctor diff --base-dir DIR --head-dir DIR` | No: a flag |
 | `diff.github_event` | `proctor diff --github-event`: the base from the GitHub Actions job's event ([The GitHub event](../guides/ci-github.md#the-github-event)) | No: a flag |
 | `diff.identities` | `proctor diff` lists `identity_type_changed` and `step_identity_changed`, and not an identity renamed with every step that used it | No |
+| `diff.moved_pacing` | An assertion that moved to another step is compared with that step's `timeout`, `wait` and `repeat`, so a longer one or `check: last` there is the weakening it is on the same step | No |
 | `diff.network_allowed` | `proctor diff` lists `network_allowed` for a cli command that lost `network: none` | No |
 | `diff.none_removed` | `proctor diff` pairs assertions by matcher and path, so a removed `none` beside an `any` or `count` already on its path is `assertion_removed`, not `assertion_weakened` | No |
 | `diff.observation_changed` | `proctor diff` lists `observation_changed` for a changed `with`, or a changed or removed saved value, on a step that reads ([What a step reads](diff.md#what-a-step-reads)) | No |
@@ -119,6 +125,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `diff.redaction_added` | `proctor diff` lists `redaction_added` | No |
 | `diff.saved_value_expected` | `proctor diff` lists an expected value that became a reference to a saved value as `assertion_weakened` | No |
 | `diff.scenario_kills_no_mutant` | With a mutants file, `proctor diff` lists each added scenario or table case no mutant names in `killed_by` as information, never as a weakening ([Information](diff.md#information)) | No |
+| `diff.scenario_name` | A scenario or table whose `name` changed is listed with the other changes as `name` | No |
 | `diff.scenario_order` | `proctor diff` lists reordered scenarios | No |
 | `diff.sim_ai_routes` | `proctor diff` compares a `proctor-sim http` route's `match.anthropic` and `match.openai` (a tool, prompt or system condition dropped or loosened is `sim_route_match_widened`) and its `respond.anthropic` and `respond.openai` answers (`sim_response_changed`) | No |
 | `diff.sim_body_paths` | `proctor diff` compares a `proctor-sim http` route's `match.body_paths`: a path dropped or a condition loosened is `sim_route_match_widened` | No |
@@ -132,6 +139,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `diff.sim_ws_routes` | `proctor diff` compares `proctor-sim ws` route files route by route, as it compares `proctor-sim http` ones | No |
 | `diff.split` | `proctor diff` lists a manifest entry gaining `split` as a weakening (`split_enabled`) | No |
 | `diff.start_allowed` | `proctor diff` lists `start_allowed` for a cli command or a compose job that gained `start: true` | No |
+| `diff.step_order` | A step or fixture step that now runs before or after another of its phase it ran the other way round is `step_reordered`; a table row whose place changed is `reordered`, and a setup step that became a verification step a `phase` change | No |
 | `diff.unprotected_environment_files` | `proctor diff` lists, as information and never as a weakening, each changed file outside the protected paths that a protected environment file names by its own path (`unprotected_environment_file`, [Information](diff.md#information)), also when no protected file changed | No |
 | `diff.waiver_reason_changed` | `proctor diff` lists every added waiver as `rule_waived` and a changed waiver reason as `rule_waiver_changed`, a weakening, for every rule ([proctor diff kinds](diff.md#proctor-diff-kinds)) | No |
 | `diff.weakenings_first` | `proctor diff` prints the weakenings first | No |
@@ -241,7 +249,9 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `init` | The `proctor init` command | No: a command |
 | `init.environment` | `proctor init` writes `proctor/env/up.sh` and `down.sh` and `environment` in `proctor.yaml` | No: a command |
 | `instance.dir` | `${instance.dir}` in steps, expectations, invariants and a cli command's `program`, `dir`, `args` and `fixed_env`, and the folder Proctor makes for it in a run that starts no instance | Yes: the reference in any of those |
+| `instance.fixed_width` | An instance's name and folder hold its number in two digits, `shop-01` and `<name>/01/`, so `${instance.name}` and `${instance.dir}` keep their length from instance 1 to 64 ([Instance names and folders](../guides/environments.md#instance-names-and-folders)) | No: the form of a value Proctor makes |
 | `instance.values` | `${instance.index}` and `${instance.name}` | Yes: either reference |
+| `int02.fixtures_id` | Validation refuses a scenario or case id `fixtures` in any letter case, the name the fixtures run under (INT-02) | No |
 | `int02.table_ids` | Validation refuses a table id that isn't a letter or digit followed by up to 127 letters, digits, `.`, `_` or `-` (INT-02) | No |
 | `int03.configuration_error` | A run stopped by an invalid configuration reports every scenario NOT_RUN `configuration_error` | No |
 | `int03.not_started` | A scenario left without a result is NOT_RUN `not_started`, an integrity violation (INT-03) | No |
@@ -405,7 +415,8 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `run.browser_screenshots` | `proctor run --browser-screenshots <folder>` saves a PNG of the page when a browser step fails or errors and names it in the step's `evidence.screenshot`; local runs only (MODE-08, [Browser screenshots](drivers/browser.md#browser-screenshots)) | No: a flag |
 | `run.findings_one_pass` | An authoritative run, or a rehearsal, that an integrity finding stops still reports the findings that need no driver started, such as SIM-01 beside INT-14, the binding's and the official drivers' checksums (INT-17) | No |
 | `run.github_event` | `proctor run --authoritative --github-event`: the pull request head or base from the GitHub Actions job's event, with its name checked against the OIDC token's `event_name` ([The GitHub event](../guides/ci-github.md#the-github-event)) | No: a flag |
-| `run.id_placed_instance` | On more than one instance, a placed scenario's `${run.id}` holds the instance's number, so it differs on each | No: the form of a value Proctor makes |
+| `run.id_fixed_width` | A placed scenario's and a fixture's `${run.id}` hold the instance's number in two digits on any number of instances, one included, so their length doesn't change with the instance count ([The run id](specifications.md#the-run-id)) | No: the form of a value Proctor makes |
+| `run.id_placed_instance` | A placed scenario's `${run.id}` holds the instance's number, so it differs on each instance | No: the form of a value Proctor makes |
 | `run.id_placed_letters` | A placed scenario's `${run.id}` adds `i` and the instance's number, so the run id keeps to lower-case letters, digits and `-` on any number of instances | No: the form of a value Proctor makes |
 | `run.instances` | Parallel instances: `environment.instances` and `proctor run --instances` | Yes: `instances` |
 | `run.instances_driver_list` | On several instances, the terminal lists drivers the same on every instance once, marked `(all instances)`, before each instance's own drivers ([Parallel instances](../guides/parallel-instances.md#run)) | No |
@@ -426,6 +437,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `save.capture` | `save` with `from` and `capture` | Yes: `capture` |
 | `save.secret` | `save` with `secret: true` | Yes: `secret: true` |
 | `save.secret_on_failure` | A `secret: true` save is hidden also when its step fails, times out, runs out its window or is interrupted | Yes: `secret: true` |
+| `sim.ai_stream_faults` | An `anthropic` or `openai` answer of `proctor-sim http` takes `stream`, which pauses between events, stops the stream after a number of events, sends an error event or drops the connection ([Faking an AI model](drivers/fakes.md#faking-an-ai-model)) | Partly: `stream` in an `anthropic` or `openai` answer of a `respond` step; not in a route file |
 | `sim.modes` | One program, `proctor-sim MODE`, is the sim of every mode (`http`, `ws`, `grpc`, `oidc`, `mail`, `ses` and `otel`), with `--file` for its settings file, and answers `GET /__proctor/routes` as `sim: proctor-sim` with its `mode` and `GET /__proctor/received` ([The sim program](drivers/fakes.md#the-sim-program)) | Partly: a fake of a sim mode, or an `environment` script, or a `.sh` file under `proctor/` one names, whose text names `proctor-sim` ([Requirements](../guides/install.md#requirements)) |
 | `sim01.authoritative_file_required` | An authoritative run, or a rehearsal, refuses a fake of mode `http`, `ws`, `grpc`, `oidc` or `mail` without policy `file`, before any driver starts (exit 4, SIM-01; [The file a sim serves](drivers/fakes.md#the-file-a-sim-serves)) | No |
 | `sims.cache` | `proctor sims download --platform linux/ARCH` without a folder prints the folder of that platform's `proctor-sim` and `proctor-spy`, checked against the SHA-256 `proctor` holds: beside `proctor`, or one in the user's cache folder it downloads into once and checks on every call; `scripts/build.sh` cross-builds them beside `proctor` ([Simulators in containers](drivers/fakes.md#simulators-in-containers)) | No: a command |

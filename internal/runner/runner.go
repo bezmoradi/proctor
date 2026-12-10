@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -446,6 +445,7 @@ type Options struct {
 	Received      ReceivedWriter
 	Instance      *model.Instance
 	Placed        map[string]bool
+	Instances     int
 	Queue         *Queue
 	Scrub         *SharedScrub
 	Screenshots   string
@@ -1264,8 +1264,8 @@ func (r *Runner) progress(p Progress) {
 }
 
 func (r *Runner) runScope(p, runID string) string {
-	if r.opt.Placed[p] && r.opt.Instance != nil {
-		return runID + "i" + strconv.Itoa(r.opt.Instance.Index)
+	if r.opt.Placed[p] {
+		return runID + "i" + model.InstanceNumber(r.opt.Instance.Index)
 	}
 	return runID
 }

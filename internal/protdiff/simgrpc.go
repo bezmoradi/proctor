@@ -323,7 +323,7 @@ func protoChanges(b, h *grpcFile, bt, ht map[string]gitrepo.Entry) []string {
 		}
 		bp, hp := path.Join(path.Dir(b.path), n), path.Join(path.Dir(h.path), n)
 		if bt[bp].OID != ht[hp].OID || bt[bp].Mode != ht[hp].Mode {
-			out = append(out, "file "+hp+": holds other bytes")
+			out = append(out, otherBytes(hp))
 		}
 	}
 	return out

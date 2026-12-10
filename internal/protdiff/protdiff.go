@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -359,13 +360,22 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 			Detail: configPath + " changed but one side doesn't decode as a configuration, so its drivers, mutants, coverage, scrub rules, approved logs, invariants, fixtures, conditions and specification placement weren't compared; read the file diff"})
 	}
 
-	bs, bOrder, bUnparsed, err := scenarios(repo, bt, root, configPath, mutantsPath(bc, configPath))
+	bs, bOrder, bUnparsed, bDups, err := scenarios(repo, bt, root, configPath, mutantsPath(bc, configPath))
 	if err != nil {
 		return nil, err
 	}
-	hs, hOrder, hUnparsed, err := scenarios(repo, ht, root, configPath, mutantsPath(hc, configPath))
+	hs, hOrder, hUnparsed, hDups, err := scenarios(repo, ht, root, configPath, mutantsPath(hc, configPath))
 	if err != nil {
 		return nil, err
+	}
+	for _, d := range []struct {
+		side string
+		dups []duplicate
+	}{{"base", bDups}, {"head", hDups}} {
+		for _, x := range d.dups {
+			res.Weakenings = append(res.Weakenings, Weakening{Scenario: x.id, Kind: "not_analysed",
+				Detail: fmt.Sprintf("the %s holds scenario or case id %s more than once, in %s and %s, so only one of them was compared and a weakening in another may not be listed; validation refuses it (INT-02); read the file diff", d.side, x.id, x.first, x.again)})
+		}
 	}
 	res.Unparsed = dedupe(append(bUnparsed, hUnparsed...))
 	res.Scenarios = append(compareScenarios(bs, hs), compareOrder(bOrder, hOrder)...)
@@ -412,6 +422,13 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 			res.Added = append(res.Added, addedSteps(c.ID, h, nil, addedTables)...)
 		case (c.Change == "modified" || c.Modified) && b != nil && h != nil:
 			w, e, m := compareSteps(c.ID, b, h, bc, hc)
+			if b.Name != h.Name {
+				owner := c.ID
+				if h.Case != nil {
+					owner = "table " + h.Case.Label()
+				}
+				e = append(e, ExpectationChange{Scenario: owner, What: "name", From: strconv.Quote(b.Name), To: strconv.Quote(h.Name)})
+			}
 			w = append(w, compareCredentialSources(c.ID, b, h, bc, hc)...)
 			w = append(w, compareConditions(c.ID, b, h, bc, hc)...)
 			for _, x := range w {
@@ -467,10 +484,15 @@ type scenarioVersion struct {
 	typed *model.Scenario
 }
 
-func scenarios(repo Source, tree map[string]gitrepo.Entry, root, configPath, mutants string) (map[string]scenarioVersion, map[string][]string, []string, error) {
+type duplicate struct {
+	id, first, again string
+}
+
+func scenarios(repo Source, tree map[string]gitrepo.Entry, root, configPath, mutants string) (map[string]scenarioVersion, map[string][]string, []string, []duplicate, error) {
 	out := map[string]scenarioVersion{}
 	order := map[string][]string{}
 	var unparsed []string
+	var dups []duplicate
 	for _, p := range sortedKeys(tree) {
 		e := tree[p]
 		if !scenarioFile(p, e, root, configPath, mutants) {
@@ -478,7 +500,7 @@ func scenarios(repo Source, tree map[string]gitrepo.Entry, root, configPath, mut
 		}
 		data, err := repo.Blob(e.OID)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, nil, err
 		}
 		doc, err := strictyaml.Parse(data)
 		if err != nil {
@@ -497,7 +519,10 @@ func scenarios(repo Source, tree map[string]gitrepo.Entry, root, configPath, mut
 			}
 			canon, err := yaml.Marshal(stripPositions(sc))
 			if err != nil {
-				return nil, nil, nil, err
+				return nil, nil, nil, nil, err
+			}
+			if prev, dup := out[idNode.Value]; dup {
+				dups = append(dups, duplicate{id: idNode.Value, first: prev.file, again: p})
 			}
 			out[idNode.Value] = scenarioVersion{file: p, canon: canon}
 			order[p] = append(order[p], idNode.Value)
@@ -510,8 +535,11 @@ func scenarios(repo Source, tree map[string]gitrepo.Entry, root, configPath, mut
 			}
 			for i := range spec.Scenarios {
 				if c := spec.Scenarios[i].Case; c != nil {
-					if _, dup := out[spec.Scenarios[i].ID]; !dup {
+					if prev, dup := out[spec.Scenarios[i].ID]; dup {
+						dups = append(dups, duplicate{id: spec.Scenarios[i].ID, first: prev.file, again: p + " (table " + c.Label() + ")"})
+					} else {
 						out[spec.Scenarios[i].ID] = scenarioVersion{file: p, canon: c.Canon, typed: &spec.Scenarios[i]}
+						order[p] = append(order[p], spec.Scenarios[i].ID)
 					}
 					continue
 				}
@@ -522,7 +550,7 @@ func scenarios(repo Source, tree map[string]gitrepo.Entry, root, configPath, mut
 			}
 		}
 	}
-	return out, order, unparsed, nil
+	return out, order, unparsed, dups, nil
 }
 
 func compareOrder(base, head map[string][]string) []ScenarioChange {
@@ -533,12 +561,12 @@ func compareOrder(base, head map[string][]string) []ScenarioChange {
 			continue
 		}
 		bSeq, hSeq := commonOrder(b, head[file]), commonOrder(head[file], b)
-		pos := map[string]int{}
-		for i, id := range bSeq {
-			pos[id] = i
+		kept := map[string]bool{}
+		for _, id := range longestCommon(bSeq, hSeq) {
+			kept[id] = true
 		}
-		for i, id := range hSeq {
-			if pos[id] != i {
+		for _, id := range hSeq {
+			if !kept[id] {
 				out = append(out, ScenarioChange{Change: "reordered", ID: id, File: file})
 			}
 		}
@@ -1662,6 +1690,7 @@ type stepDiff struct {
 	bc, hc         *model.Config
 	ws             []Weakening
 	es             []ExpectationChange
+	movedIn        []bool
 }
 
 func (d *stepDiff) weaken(kind string, lost int, format string, args ...any) {
@@ -1681,10 +1710,31 @@ func compareSteps(id string, b, h *model.Scenario, bc, hc *model.Config) ([]Weak
 	bm, border := indexSteps(b)
 	hm, horder := indexSteps(h)
 	used := consumed(bm, hm)
+	paired := map[string][]bool{}
+	for sid, u := range used {
+		paired[sid] = slices.Clone(u)
+	}
+	type removal struct {
+		moves []AssertionMove
+		left  []string
+	}
+	removals := map[string]removal{}
+	for _, sid := range border {
+		if _, kept := hm[sid]; !kept && !bm[sid].setup && !bm[sid].cleanup {
+			moves, left := findMoved(id, sid, bm, border, hm, horder, used)
+			removals[sid] = removal{moves, left}
+		}
+	}
 	for _, sid := range border {
 		bs := bm[sid]
 		hs, ok := hm[sid]
 		d := &stepDiff{scenario: id, step: sid, bc: bc, hc: hc}
+		if ok {
+			d.movedIn = make([]bool, len(used[sid]))
+			for i := range used[sid] {
+				d.movedIn[i] = used[sid][i] && !paired[sid][i]
+			}
+		}
 		if (bs.teardown || ok && hs.teardown) && h.Case != nil {
 			d.scenario = "table " + h.Case.Label()
 		}
@@ -1700,13 +1750,20 @@ func compareSteps(id string, b, h *model.Scenario, bc, hc *model.Config) ([]Weak
 		case !ok && bs.cleanup:
 			d.weaken("cleanup_step_removed", lost, "a cleanup step was removed; what it undid now stays after the scenario, where later scenarios may meet it, and its expectations no longer turn a pass into ERROR")
 		case !ok:
-			moves, left := findMoved(id, sid, bm, border, hm, horder, used)
+			moves, left := removals[sid].moves, removals[sid].left
 			if len(moves) == 0 {
 				d.weaken("step_removed", lost, "a verification step was removed")
 				break
 			}
 			ms = append(ms, moves...)
 			d.change("step", "verification step", fmt.Sprintf("removed; %d of %d assertion(s) moved to %s", len(moves), lost, movedTo(moves)))
+			for _, hid := range movedTargets(moves) {
+				t := &stepDiff{scenario: d.scenario, step: sid + " -> " + hid, bc: bc, hc: hc}
+				t.compareTimeout(bs.step.Timeout, hm[hid].step.Timeout)
+				t.compareWait(bs.step.Wait, hm[hid].step.Wait)
+				t.compareRepeat(bs.step.Repeat, hm[hid].step.Repeat)
+				d.ws, d.es = append(d.ws, t.ws...), append(d.es, t.es...)
+			}
 			if len(left) > 0 {
 				d.weaken("assertion_removed", len(left), "the step was removed and no step that makes the same request asserts %s", strings.Join(left, " or "))
 			}
@@ -1722,7 +1779,7 @@ func compareSteps(id string, b, h *model.Scenario, bc, hc *model.Config) ([]Weak
 			d.change("phase", "cleanup", phaseName(hs))
 			d.compare(bs.step, hs.step, true)
 		default:
-			if bs.teardown != hs.teardown {
+			if bs.setup != hs.setup || bs.teardown != hs.teardown {
 				d.change("phase", phaseName(bs), phaseName(hs))
 			}
 			d.compare(bs.step, hs.step, !bs.setup)
@@ -1740,7 +1797,119 @@ func compareSteps(id string, b, h *model.Scenario, bc, hc *model.Config) ([]Weak
 			ws = append(ws, addedStepWaivers(id, hm[sid].step, "the step is added")...)
 		}
 	}
+	ws = append(ws, stepsReordered(id, h, bm, border, hm, horder)...)
+	for _, side := range []struct {
+		name string
+		sc   *model.Scenario
+	}{{"base", b}, {"head", h}} {
+		for _, sid := range duplicateSteps(side.sc) {
+			ws = append(ws, Weakening{Scenario: id, Step: sid, Kind: "not_analysed",
+				Detail: fmt.Sprintf("the %s holds step id %s more than once in this scenario, so only one of them was compared and a weakening in another may not be listed; validation refuses it (INT-02); read the file diff", side.name, sid)})
+		}
+	}
 	return ws, es, ms
+}
+
+func duplicateSteps(sc *model.Scenario) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, list := range [][]model.Step{sc.Setup, sc.Steps, sc.Cleanup, sc.Teardown} {
+		for _, st := range list {
+			if seen[st.ID] && !containsString(out, st.ID) {
+				out = append(out, st.ID)
+			}
+			seen[st.ID] = true
+		}
+	}
+	return out
+}
+
+func stepsReordered(id string, h *model.Scenario, bm map[string]located, border []string, hm map[string]located, horder []string) []Weakening {
+	var out []Weakening
+	for _, phase := range []string{"setup", "verification", "cleanup", "teardown"} {
+		inPhase := func(order []string, m, other map[string]located) []string {
+			var ids []string
+			for _, sid := range order {
+				o, ok := other[sid]
+				if ok && phaseName(m[sid]) == phase && phaseName(o) == phase {
+					ids = append(ids, sid)
+				}
+			}
+			return ids
+		}
+		b, hh := inPhase(border, bm, hm), inPhase(horder, hm, bm)
+		bPos, hPos := map[string]int{}, map[string]int{}
+		for i, sid := range b {
+			bPos[sid] = i
+		}
+		for i, sid := range hh {
+			hPos[sid] = i
+		}
+		kept := map[string]bool{}
+		for _, sid := range longestCommon(b, hh) {
+			kept[sid] = true
+		}
+		for _, sid := range hh {
+			if kept[sid] {
+				continue
+			}
+			var before, after []string
+			for _, o := range hh {
+				if o == sid || bPos[sid] < bPos[o] == (hPos[sid] < hPos[o]) {
+					continue
+				}
+				if hPos[sid] < hPos[o] {
+					before = append(before, o)
+				} else {
+					after = append(after, o)
+				}
+			}
+			var moved []string
+			if len(before) > 0 {
+				moved = append(moved, "before "+strings.Join(before, ", "))
+			}
+			if len(after) > 0 {
+				moved = append(moved, "after "+strings.Join(after, ", "))
+			}
+			scenario := id
+			if phase == "teardown" && h.Case != nil {
+				scenario = "table " + h.Case.Label()
+			}
+			out = append(out, Weakening{Scenario: scenario, Step: sid, Kind: "step_reordered",
+				Detail: fmt.Sprintf("the step now runs %s, where it ran the other way round; what it checks or changes may now meet another state, such as a never check whose window closes before the act it watches", strings.Join(moved, " and "))})
+		}
+	}
+	return out
+}
+
+func longestCommon(a, b []string) []string {
+	n, m := len(a), len(b)
+	l := make([][]int, n+1)
+	for i := range l {
+		l[i] = make([]int, m+1)
+	}
+	for i := n - 1; i >= 0; i-- {
+		for j := m - 1; j >= 0; j-- {
+			if a[i] == b[j] {
+				l[i][j] = l[i+1][j+1] + 1
+			} else {
+				l[i][j] = max(l[i+1][j], l[i][j+1])
+			}
+		}
+	}
+	var out []string
+	for i, j := 0, 0; i < n && j < m; {
+		switch {
+		case a[i] == b[j]:
+			out = append(out, a[i])
+			i, j = i+1, j+1
+		case l[i+1][j] >= l[i][j+1]:
+			i++
+		default:
+			j++
+		}
+	}
+	return out
 }
 
 func (d *stepDiff) compareUnlessPassed(b, h string) {
@@ -1918,14 +2087,18 @@ func equalStrings(a, b []string) bool {
 	return true
 }
 
-func movedTo(moves []AssertionMove) string {
+func movedTargets(moves []AssertionMove) []string {
 	var out []string
 	for _, m := range moves {
 		if !containsString(out, m.ToStep) {
 			out = append(out, m.ToStep)
 		}
 	}
-	return strings.Join(out, " and ")
+	return out
+}
+
+func movedTo(moves []AssertionMove) string {
+	return strings.Join(movedTargets(moves), " and ")
 }
 
 func (d *stepDiff) compare(b, h model.Step, verify bool) {
@@ -2111,7 +2284,25 @@ func orDefault(every string) string {
 func (d *stepDiff) compareAssertions(b, h *model.Expect, verify bool) {
 	head := map[string][]assertion{}
 	onPath := map[string][]string{}
-	for _, a := range assertionsOf(h) {
+	headList := assertionsOf(h)
+	taken := make([]bool, len(headList))
+	copy(taken, d.movedIn)
+	take := func(match func(assertion) bool) {
+		for i, x := range headList {
+			if !taken[i] && match(x) {
+				taken[i] = true
+				return
+			}
+		}
+	}
+	defer func() {
+		for i, x := range headList {
+			if !taken[i] {
+				d.change(x.name(len(head[x.label()]) > 1 || x.multi), "(not asserted)", x.shown())
+			}
+		}
+	}()
+	for _, a := range headList {
 		if _, seen := head[a.label()]; !seen {
 			onPath[a.path] = append(onPath[a.path], a.label())
 		}
@@ -2133,6 +2324,7 @@ func (d *stepDiff) compareAssertions(b, h *model.Expect, verify bool) {
 			name := a.name(multi)
 			if pr.matched {
 				c := pr.head
+				take(func(x assertion) bool { return sameAssertion(x, c) && x.claim == c.claim })
 				d.compareValues(a, c, name, func(format string, args ...any) {
 					if verify {
 						d.weaken("assertion_weakened", 0, format, args...)
@@ -2143,6 +2335,7 @@ func (d *stepDiff) compareAssertions(b, h *model.Expect, verify bool) {
 				continue
 			}
 			if cover := coveringEqual(a, h); cover != "" {
+				take(func(x assertion) bool { return x.matcher == "equal" && x.path == cover })
 				d.change(name, a.shown(), "(covered by equal "+cover+")")
 				continue
 			}
@@ -2156,6 +2349,11 @@ func (d *stepDiff) compareAssertions(b, h *model.Expect, verify bool) {
 			case !verify:
 				d.change(name, a.shown(), "(not asserted)")
 			case len(others) > 0 && len(hs) == 0:
+				for _, l := range others {
+					for range head[l] {
+						take(func(x assertion) bool { return x.label() == l })
+					}
+				}
 				d.weaken("assertion_weakened", 0, "%s became %s", name, strings.Join(others, " and "))
 			default:
 				d.weaken("assertion_removed", 1, "%s is no longer asserted%s", name, unfixedBy(a, h))

@@ -209,7 +209,7 @@ scenarios:
           absent:
             - $.stdout_json.instances.runs[0].problem
           matches:
-            $.stdout_json.instances.runs[1].problem: "the down script exited 1; it may have left containers, processes or files behind; see .*/proctor-instances/runstate-instances/2/down\\.log"
+            $.stdout_json.instances.runs[1].problem: "the down script exited 1; it may have left containers, processes or files behind; see .*/proctor-instances/runstate-instances/02/down\\.log"
           length: { $.stdout_json.scenarios: 5, $.stdout_json.instances.runs: 2 }
 
   - id: RST-008
@@ -239,13 +239,13 @@ scenarios:
             $.stdout_json.scenarios[2].duration_ms: 0
             $.stdout_json.scenarios[5].id: C-001
             $.stdout_json.scenarios[5].result: PASS
-            $.stdout_json.scenarios[2].message: "instance 3 (runstate-instances-3) didn't start; the reason is given once, on the instance's line above (instances.runs[].problem in JSON)"
+            $.stdout_json.scenarios[2].message: "instance 3 (runstate-instances-03) didn't start; the reason is given once, on the instance's line above (instances.runs[].problem in JSON)"
           matches:
             $.stdout_json.scenarios[0].duration_ms: "([3-9][0-9]{2}|[1-9][0-9]{3,})(\\.[0-9]+)?"
             $.stdout_json.scenarios[1].duration_ms: "([3-9][0-9]{2}|[1-9][0-9]{3,})(\\.[0-9]+)?"
-            $.stdout_json.instances.runs[2].problem: "the up script exited 1; see .*/proctor-instances/runstate-instances/3/up\\.log"
-            $.stdout_json.scenarios[0].steps[1].assertions[1].actual: "[0-9a-f]{12}i1-F-001 [0-9]{10}\n"
-            $.stdout_json.scenarios[1].steps[1].assertions[1].actual: "[0-9a-f]{12}i2-F-001 [0-9]{10}\n"
+            $.stdout_json.instances.runs[2].problem: "the up script exited 1; see .*/proctor-instances/runstate-instances/03/up\\.log"
+            $.stdout_json.scenarios[0].steps[1].assertions[1].actual: "[0-9a-f]{12}i01-F-001 [0-9]{10}\n"
+            $.stdout_json.scenarios[1].steps[1].assertions[1].actual: "[0-9a-f]{12}i02-F-001 [0-9]{10}\n"
             $.stdout_json.scenarios[0].time_now: "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z"
           length: { $.stdout_json.scenarios: 6, $.stdout_json.instances.runs: 3 }
 
@@ -266,7 +266,7 @@ scenarios:
             $.stdout_json.instances.runs[0].specifications: [a, b, c, d]
             $.stdout_json.instances.runs[1].specifications: []
           matches:
-            $.stdout_json.readiness: "instance 2 \\(runstate-instances-stopped-2\\): not ready: driver http: not ready after 1s: .*"
+            $.stdout_json.readiness: "instance 2 \\(runstate-instances-stopped-02\\): not ready: driver http: not ready after 1s: .*"
           length: { $.stdout_json.scenarios: 4, $.stdout_json.instances.runs: 2 }
 
   - id: RST-009

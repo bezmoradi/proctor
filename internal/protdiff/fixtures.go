@@ -33,6 +33,10 @@ func compareFixtures(b, h *model.Config) ([]Weakening, []ExpectationChange) {
 		es = append(es, ExpectationChange{Scenario: model.FixturesPhase, Step: st.ID, What: "fixture", From: "(none)", To: invariantText(st)})
 		ws = append(ws, addedStepWaivers(model.FixturesPhase, st, "the fixture step is added")...)
 	}
+	bsc, hsc := &model.Scenario{Steps: bs}, &model.Scenario{Steps: hs}
+	bm, border := indexSteps(bsc)
+	hm, horder := indexSteps(hsc)
+	ws = append(ws, stepsReordered(model.FixturesPhase, hsc, bm, border, hm, horder)...)
 	if bt, ht := refreshText(b.Fixtures), refreshText(h.Fixtures); bt != ht {
 		es = append(es, ExpectationChange{Scenario: model.FixturesPhase, What: "fixtures.refresh", From: bt, To: ht})
 	}

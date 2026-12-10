@@ -14,20 +14,21 @@ import (
 )
 
 const (
-	MinDelay      = time.Millisecond
-	MaxDelay      = 10 * time.Minute
-	MinFor        = time.Second
-	MaxFor        = time.Hour
-	DefaultFor    = 10 * time.Minute
-	MaxTimes      = 10000
-	MaxAnswers    = 100
-	AllRoutes     = "*"
-	ThenRoute     = "route"
-	ThenKeep      = "keep"
-	openBraces    = "{{"
-	closeBraces   = "}}"
-	escapedBraces = `{{"{{"}}`
-	templateForms = "{{path.<name>}}, {{query.<name>}}, {{body.<path>}} and {{seq}}"
+	MinDelay        = time.Millisecond
+	MaxDelay        = 10 * time.Minute
+	MinFor          = time.Second
+	MaxFor          = time.Hour
+	DefaultFor      = 10 * time.Minute
+	MaxTimes        = 10000
+	MaxAnswers      = 100
+	MaxStreamEvents = 1000000
+	AllRoutes       = "*"
+	ThenRoute       = "route"
+	ThenKeep        = "keep"
+	openBraces      = "{{"
+	closeBraces     = "}}"
+	escapedBraces   = `{{"{{"}}`
+	templateForms   = "{{path.<name>}}, {{query.<name>}}, {{body.<path>}} and {{seq}}"
 )
 
 var headerNameRE = regexp.MustCompile("^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$")
@@ -47,7 +48,13 @@ var httpFailSchema = obj(map[string]any{
 }, "route")
 
 var (
-	toolUseSchema   = obj(map[string]any{"name": map[string]any{"type": "string", "minLength": 1}, "input": map[string]any{"type": "object"}}, "name")
+	toolUseSchema  = obj(map[string]any{"name": map[string]any{"type": "string", "minLength": 1}, "input": map[string]any{"type": "object"}}, "name")
+	aiStreamSchema = obj(map[string]any{
+		"pause":      str,
+		"stop_after": map[string]any{"type": "integer", "minimum": 0, "maximum": MaxStreamEvents},
+		"error":      obj(map[string]any{"type": map[string]any{"type": "string", "minLength": 1}, "message": map[string]any{"type": "string", "minLength": 1}}, "type", "message"),
+		"drop":       map[string]any{"type": "boolean", "enum": []any{true}},
+	})
 	anthropicSchema = obj(map[string]any{
 		"text":     str,
 		"tool_use": toolUseSchema,
@@ -60,6 +67,7 @@ var (
 		"stop_sequence": map[string]any{"type": "string", "minLength": 1},
 		"model":         map[string]any{"type": "string", "minLength": 1},
 		"usage":         obj(map[string]any{"input_tokens": count, "output_tokens": count}),
+		"stream":        aiStreamSchema,
 	})
 	openaiSchema = obj(map[string]any{
 		"text": str,
@@ -71,6 +79,7 @@ var (
 		"finish_reason": map[string]any{"type": "string", "enum": []any{"stop", "length", "tool_calls", "content_filter"}},
 		"model":         map[string]any{"type": "string", "minLength": 1},
 		"usage":         obj(map[string]any{"prompt_tokens": count, "completion_tokens": count}),
+		"stream":        aiStreamSchema,
 	})
 	answerSchema = obj(map[string]any{
 		"status":    map[string]any{"type": "integer", "minimum": 200, "maximum": 599},
@@ -311,6 +320,38 @@ func validateAnswer(pr problems, at string, a map[string]any) {
 		if !text && !calls {
 			pr.add(RuleArgs, at+".openai", "openai needs text, tool_calls or both")
 		}
+	}
+	for _, kind := range []string{"anthropic", "openai"} {
+		if v, ok := a[kind].(map[string]any); ok {
+			if st, ok := v["stream"].(map[string]any); ok {
+				validateStream(pr, at+"."+kind+".stream", st)
+			}
+		}
+	}
+}
+
+func validateStream(pr problems, at string, st map[string]any) {
+	if len(st) == 0 {
+		pr.add(RuleArgs, at, "stream needs one or more of pause, stop_after, error and drop")
+	}
+	if s, ok := st["pause"].(string); ok {
+		if refs.Has(s) {
+			pr.add(RuleArgs, at+".pause", "pause can't be a reference; write it out")
+		} else if d, err := time.ParseDuration(s); err != nil || d < MinDelay || d > MaxDelay {
+			pr.add(RuleArgs, at+".pause", "pause %q must be a duration from 1ms to 10m, such as 200ms", s)
+		}
+	}
+	if s, ok := st["stop_after"].(string); ok && refs.Has(s) {
+		pr.add(RuleArgs, at+".stop_after", "stop_after can't be a reference; write it out")
+	}
+	_, hasError := st["error"]
+	_, hasDrop := st["drop"]
+	_, hasStop := st["stop_after"]
+	switch {
+	case hasError && hasDrop:
+		pr.add(RuleArgs, at, "stream takes error or drop, not both")
+	case (hasError || hasDrop) && !hasStop:
+		pr.add(RuleArgs, at, "error and drop need stop_after, the number of events sent before them")
 	}
 }
 

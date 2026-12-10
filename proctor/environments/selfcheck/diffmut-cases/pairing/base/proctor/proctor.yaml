@@ -1,0 +1,20 @@
+project: diffmut-pairing
+manifest: manifest.yaml
+drivers:
+  api: { official: http }
+identities:
+  anonymous: { type: none }
+  other: { type: none }
+fixtures:
+  steps:
+    - id: tenant
+      do: api.request
+      identity: anonymous
+      with: { method: POST, path: /tenants, body: { name: t } }
+      expect: { equal: { $.status: 201 } }
+      save: { tenant: $.body.id }
+    - id: seed
+      do: api.request
+      identity: anonymous
+      with: { method: POST, path: "/tenants/${fixture.tenant}/seed" }
+      expect: { equal: { $.status: 204 } }

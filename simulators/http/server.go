@@ -151,9 +151,13 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request, tunnel string)
 			return
 		}
 		s.journal.answered(e, fault.Answer.status, true)
-		s.logf("%s %d (%s)", line, fault.Answer.status, fault.describe())
+		note := fault.describe()
+		if sn := fault.Answer.streamNote(); sn != "" {
+			note += ", " + sn
+		}
+		s.logf("%s %d (%s)", line, fault.Answer.status, note)
 		w.WriteHeader(fault.Answer.status)
-		_, _ = w.Write(payload)
+		writeBody(w, r, fault.Answer, payload)
 		return
 	case r.Method == http.MethodConnect:
 		status, note := http.StatusMethodNotAllowed, "not-a-proxy"
@@ -189,9 +193,46 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request, tunnel string)
 		return
 	}
 	s.journal.answered(e, route.status, fault != nil)
-	s.logf("%s %d%s", line, route.status, faultSuffix(fault))
+	suffix := faultSuffix(fault)
+	if sn := route.streamNote(); sn != "" {
+		suffix += " (" + sn + ")"
+	}
+	s.logf("%s %d%s", line, route.status, suffix)
 	w.WriteHeader(route.status)
-	_, _ = w.Write(payload)
+	writeBody(w, r, route, payload)
+}
+
+func (r *Route) streamNote() string {
+	if r.ai == nil || r.ai.stream == nil {
+		return ""
+	}
+	return r.ai.stream.describe()
+}
+
+func writeBody(w http.ResponseWriter, r *http.Request, rt *Route, payload []byte) {
+	if rt.ai == nil || rt.ai.stream == nil {
+		_, _ = w.Write(payload)
+		return
+	}
+	st := rt.ai.stream
+	rc := http.NewResponseController(w)
+	for i, ev := range streamEvents(payload) {
+		if i > 0 && st.pause > 0 {
+			t := time.NewTimer(st.pause)
+			select {
+			case <-t.C:
+			case <-r.Context().Done():
+				t.Stop()
+				panic(http.ErrAbortHandler)
+			}
+		}
+		_, _ = w.Write(ev)
+		_ = rc.Flush()
+	}
+	if st.drop {
+		_ = rc.Flush()
+		panic(http.ErrAbortHandler)
+	}
 }
 
 func faultNote(f *Fault) string {

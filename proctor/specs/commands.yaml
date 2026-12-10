@@ -276,7 +276,7 @@ scenarios:
             $.stdout_json.summary.not_run: 1
             $.stdout_json.scenarios[0].result: NOT_RUN
             $.stdout_json.scenarios[0].reason: environment_not_ready
-          matches: { $.stdout_json.readiness: "instance 1 \\(commands-not-ready-1\\): not ready: driver http: not ready after 1s: .*" }
+          matches: { $.stdout_json.readiness: "instance 1 \\(commands-not-ready-01\\): not ready: driver http: not ready after 1s: .*" }
       - id: missing-driver
         do: cli.run
         with:
@@ -579,9 +579,9 @@ scenarios:
             $.stdout_json.mode: rehearsal
             $.stdout_json.summary.scenarios: 2
             $.stdout_json.summary.passed: 2
-            $.stdout_json.provenance.environment: auth-instances-1
-            $.stdout_json.instances.runs[0].target: auth-instances-1
-            $.stdout_json.instances.runs[1].target: auth-instances-2
+            $.stdout_json.provenance.environment: auth-instances-01
+            $.stdout_json.instances.runs[0].target: auth-instances-01
+            $.stdout_json.instances.runs[1].target: auth-instances-02
             $.stdout_json.provenance.image.built_digest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
             $.stdout_json.instances.runs[0].up.exit_code: 0
             $.stdout_json.instances.runs[1].up.exit_code: 0

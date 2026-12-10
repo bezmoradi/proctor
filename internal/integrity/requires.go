@@ -880,6 +880,9 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 	if with, isMap := st.With.(map[string]any); isMap && official == model.OfficialFake && op == "respond" && with["then"] == "keep" {
 		u.note("fake.respond_keep", where)
 	}
+	if with, isMap := st.With.(map[string]any); isMap && official == model.OfficialFake && op == "respond" && answersStream(with["answers"]) {
+		u.note("sim.ai_stream_faults", where)
+	}
 	if official == "cli" && op == "run" && st.Timeout == "" && u.commandTimeout(name, st.With) {
 		u.note("cli.command_timeout_deadline", where)
 	}
@@ -1155,4 +1158,17 @@ func holdsUUID(name string) bool { return len(expr.UUIDs([]string{name})) > 0 }
 func holdsEscape(v any) bool {
 	data, err := json.Marshal(v)
 	return err == nil && refs.HasEscape(string(data))
+}
+
+func answersStream(v any) bool {
+	list, _ := v.([]any)
+	for _, a := range list {
+		m, _ := a.(map[string]any)
+		for _, kind := range []string{"anthropic", "openai"} {
+			if ai, isMap := m[kind].(map[string]any); isMap && ai["stream"] != nil {
+				return true
+			}
+		}
+	}
+	return false
 }

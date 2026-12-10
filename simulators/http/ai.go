@@ -26,14 +26,18 @@ var (
 	openaiFinishes   = []string{"stop", "length", "tool_calls", "content_filter"}
 	aiMatchKeys      = []string{"tools_exactly", "tools_include", "prompt_matches", "first_prompt_matches", "system_matches", "turn"}
 	aiTurns          = []string{"first", "followup"}
-	anthropicKeys    = []string{"text", "tool_use", "content", "stop_reason", "stop_sequence", "model", "usage"}
+	anthropicKeys    = []string{"text", "tool_use", "content", "stop_reason", "stop_sequence", "model", "usage", "stream"}
 	anthropicBlock   = []string{"text", "tool_use"}
 	toolUseKeys      = []string{"name", "input"}
 	anthropicUsage   = []string{"input_tokens", "output_tokens"}
-	openaiKeys       = []string{"text", "tool_calls", "finish_reason", "model", "usage"}
+	openaiKeys       = []string{"text", "tool_calls", "finish_reason", "model", "usage", "stream"}
 	toolCallKeys     = []string{"name", "arguments"}
 	openaiUsage      = []string{"prompt_tokens", "completion_tokens"}
 	maxTokensCounted = int64(1) << 40
+	aiStreamKeys     = []string{"pause", "stop_after", "error", "drop"}
+	aiErrorKeys      = []string{"type", "message"}
+	maxStreamEvents  = int64(1000000)
+	eventEnd         = []byte("\n\n")
 )
 
 type aiMatch struct {
@@ -65,6 +69,16 @@ type aiAnswer struct {
 	model   string
 	in      int64
 	out     int64
+	stream  *aiStream
+}
+
+type aiStream struct {
+	pause     time.Duration
+	stopAfter int
+	hasError  bool
+	errType   string
+	errText   string
+	drop      bool
 }
 
 func checkKeysIn(m map[string]any, allowed []string, at string) error {
@@ -340,10 +354,153 @@ func buildAIAnswer(kind string, v any, at string) (*aiAnswer, error) {
 	if !ok {
 		return nil, fmt.Errorf("%s must be a mapping", at)
 	}
+	build := buildOpenAI
 	if kind == KindAnthropic {
-		return buildAnthropic(m, at)
+		build = buildAnthropic
 	}
-	return buildOpenAI(m, at)
+	a, err := build(m, at)
+	if err != nil {
+		return nil, err
+	}
+	if x, ok := m["stream"]; ok {
+		if a.stream, err = buildAIStream(x, at+".stream"); err != nil {
+			return nil, err
+		}
+	}
+	return a, nil
+}
+
+func buildAIStream(v any, at string) (*aiStream, error) {
+	m, ok := v.(map[string]any)
+	if !ok || len(m) == 0 {
+		return nil, fmt.Errorf("%s must be a mapping with one or more of %s", at, strings.Join(aiStreamKeys, ", "))
+	}
+	if err := checkKeysIn(m, aiStreamKeys, at); err != nil {
+		return nil, err
+	}
+	s := &aiStream{stopAfter: -1}
+	if x, ok := m["pause"]; ok {
+		t, isText := x.(string)
+		d, err := time.ParseDuration(t)
+		if !isText || err != nil || d < MinDelay || d > MaxDelay {
+			return nil, fmt.Errorf("%s.pause must be a duration from 1ms to 10m, such as 200ms", at)
+		}
+		s.pause = d
+	}
+	if x, ok := m["stop_after"]; ok {
+		n, isNum := x.(json.Number)
+		i, err := n.Int64()
+		if !isNum || err != nil || i < 0 || i > maxStreamEvents {
+			return nil, fmt.Errorf("%s.stop_after must be a whole number from 0 to %d, the events sent before the stream stops", at, maxStreamEvents)
+		}
+		s.stopAfter = int(i)
+	}
+	if x, ok := m["error"]; ok {
+		e, isMap := x.(map[string]any)
+		if !isMap {
+			return nil, fmt.Errorf("%s.error must be a mapping with type and message", at)
+		}
+		if err := checkKeysIn(e, aiErrorKeys, at+".error"); err != nil {
+			return nil, err
+		}
+		typ, isText := e["type"].(string)
+		if !isText || typ == "" {
+			return nil, fmt.Errorf("%s.error.type is required: the error's type, such as overloaded_error", at)
+		}
+		msg, isText := e["message"].(string)
+		if !isText || msg == "" {
+			return nil, fmt.Errorf("%s.error.message is required: the error's message, as text", at)
+		}
+		s.hasError, s.errType, s.errText = true, typ, msg
+	}
+	if x, ok := m["drop"]; ok {
+		if x != true {
+			return nil, fmt.Errorf("%s.drop takes true: the connection closes without ending the body", at)
+		}
+		s.drop = true
+	}
+	switch {
+	case s.hasError && s.drop:
+		return nil, fmt.Errorf("%s takes error or drop, not both", at)
+	case (s.hasError || s.drop) && s.stopAfter < 0:
+		return nil, fmt.Errorf("%s: error and drop need stop_after, the number of events sent before them", at)
+	}
+	return s, nil
+}
+
+func (s *aiStream) describe() string {
+	if s.stopAfter < 0 {
+		return "stream paused " + s.pause.String() + " between events"
+	}
+	d := fmt.Sprintf("stream stopped after %d events", s.stopAfter)
+	if s.stopAfter == 1 {
+		d = "stream stopped after 1 event"
+	}
+	switch {
+	case s.hasError:
+		d += ", then error " + s.errType
+	case s.drop:
+		d += ", then the connection dropped"
+	}
+	if s.pause > 0 {
+		d += ", paused " + s.pause.String() + " between events"
+	}
+	return d
+}
+
+func (s *aiStream) cut(kind string, payload []byte, in answerInput) ([]byte, error) {
+	if !in.streamed() {
+		return nil, fmt.Errorf("its stream changes a streamed answer, and the request's JSON body has no stream: true")
+	}
+	if s.stopAfter < 0 {
+		return payload, nil
+	}
+	events := streamEvents(payload)
+	if s.stopAfter >= len(events) {
+		return nil, fmt.Errorf("stream.stop_after is %d, and this stream has %d events; give a number below %d", s.stopAfter, len(events), len(events))
+	}
+	out := sse{}
+	out.buf.Write(bytes.Join(events[:s.stopAfter], nil))
+	if s.hasError {
+		msg := in.expand(s.errText)
+		if kind == KindAnthropic {
+			out.send("error", anthropicError{Type: "error", Error: anthropicErrorBody{Type: s.errType, Message: msg}})
+		} else {
+			out.send("", openaiError{Error: openaiErrorBody{Message: msg, Type: s.errType}})
+		}
+	}
+	return out.buf.Bytes(), out.err
+}
+
+func streamEvents(payload []byte) [][]byte {
+	var out [][]byte
+	for _, e := range bytes.SplitAfter(payload, eventEnd) {
+		if len(e) > 0 {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+type anthropicErrorBody struct {
+	Type    string `json:"type"`
+	Message string `json:"message"`
+}
+
+type anthropicError struct {
+	Type  string             `json:"type"`
+	Error anthropicErrorBody `json:"error"`
+}
+
+type openaiErrorBody struct {
+	Message string  `json:"message"`
+	Type    string  `json:"type"`
+	Param   *string `json:"param"`
+	Code    *string `json:"code"`
+}
+
+type openaiError struct {
+	Error openaiErrorBody `json:"error"`
 }
 
 func buildAnthropic(m map[string]any, at string) (*aiAnswer, error) {
@@ -548,6 +705,9 @@ func (a *aiAnswer) templated() []any {
 	if a.model != "" {
 		out = append(out, a.model)
 	}
+	if a.stream != nil && a.stream.hasError {
+		out = append(out, a.stream.errText)
+	}
 	return out
 }
 
@@ -689,10 +849,15 @@ func (a *aiAnswer) render(hdr hdrSetter, in answerInput) ([]byte, error) {
 			blocks[i].text = in.expand(b.text)
 		}
 	}
+	render := a.renderOpenAI
 	if a.kind == KindAnthropic {
-		return a.renderAnthropic(hdr, in, model, blocks)
+		render = a.renderAnthropic
 	}
-	return a.renderOpenAI(hdr, in, model, blocks)
+	payload, err := render(hdr, in, model, blocks)
+	if err != nil || a.stream == nil {
+		return payload, err
+	}
+	return a.stream.cut(a.kind, payload, in)
 }
 
 type hdrSetter interface {

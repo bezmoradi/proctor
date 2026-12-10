@@ -639,9 +639,7 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 	opt.Described = info
 	opt.RunID = runner.NewRunID()
 	opt.Queue = queue
-	if len(runs) > 1 {
-		opt.Placed = iq.placed
-	}
+	opt.Placed, opt.Instances = iq.placed, len(runs)
 	rns := make([]*runner.Runner, len(runs))
 	defer func() {
 		for _, rn := range rns {
@@ -931,6 +929,24 @@ func ownerlessChanges(repo *gitrepo.Repo, base, root string, ch *protdiff.Result
 
 const summaryAddedLimit = 200
 
+func changeLines(res *protdiff.Result) [][2]string {
+	var out [][2]string
+	for _, s := range res.Scenarios {
+		out = append(out, [2]string{"SCENARIO", scenarioLine(s)})
+	}
+	for _, e := range res.Expectations {
+		out = append(out, [2]string{"CHANGED", expectationLine(e)})
+	}
+	for _, m := range res.Moves {
+		out = append(out, [2]string{"MOVED", moveLine(m)})
+	}
+	if len(out) > summaryAddedLimit {
+		rest := len(out) - summaryAddedLimit
+		out = append(out[:summaryAddedLimit], [2]string{"MORE", fmt.Sprintf("%d more; see protected_changes.scenarios, expectation_changes and assertion_moves in the report", rest)})
+	}
+	return out
+}
+
 func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out *runner.Outcome) {
 	fmt.Fprintf(w, "PROCTOR RUN  (%s)\n\n", modeLabel(ar.Mode))
 	p := ar.Provenance
@@ -977,6 +993,9 @@ func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out 
 		}
 		for _, f := range ar.ProtectedChanges.Files {
 			fmt.Fprintf(w, "APPROVAL REQUIRED  %s %s\n", safe(f.Change), safe(f.Path))
+		}
+		for _, l := range changeLines(ar.ProtectedChanges) {
+			fmt.Fprintf(w, "%-18s %s\n", l[0], safe(l[1]))
 		}
 		for _, in := range ar.ProtectedChanges.Information {
 			fmt.Fprintf(w, "NOTE               %s %s: %s\n", safe(in.Kind), safe(in.Place()), safe(in.Detail))
@@ -1095,6 +1114,14 @@ func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config str
 			fmt.Fprintf(w, "- %s %s: %s\n", md(d.Kind), code(d.Driver), md(d.Detail))
 		}
 		fmt.Fprintln(w)
+		if lines := changeLines(ar.ProtectedChanges); len(lines) > 0 {
+			fmt.Fprintln(w, "### Changed scenarios, actions and expectations: read each one")
+			fmt.Fprintln(w)
+			for _, l := range lines {
+				fmt.Fprintf(w, "- %s %s\n", strings.ToLower(l[0]), md(l[1]))
+			}
+			fmt.Fprintln(w)
+		}
 		if added := ar.ProtectedChanges.Added; len(added) > 0 {
 			fmt.Fprintln(w, "### Added steps: read what each one asserts")
 			fmt.Fprintln(w)

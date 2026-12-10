@@ -24,7 +24,6 @@ import (
 
 const (
 	instancesBase = "proctor-instances"
-	maxSlots      = 64
 	upMarker      = "up.started"
 	recoverLog    = "recover.log"
 	instancesRule = "ENV-02"
@@ -509,7 +508,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 			slots.Release()
 			return setup(exitInvalid, fmt.Sprintf("instance %d isn't kept up: start it with proctor env up --instance %d; proctor env status lists the instances that are up (%s)", o.reuse, o.reuse, keptRule))
 		}
-	} else if slots, err = lifecycle.AcquireSlots(base, used, maxSlots, keptAt(base)); err != nil {
+	} else if slots, err = lifecycle.AcquireSlots(base, used, model.MaxSlots, keptAt(base)); err != nil {
 		return setup(exitError, "instance slots: "+err.Error())
 	}
 	defer slots.Release()
@@ -617,9 +616,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 			iopt := opt
 			iopt.Instance = &in
 			iopt.Progress = p
-			if len(insts) > 1 {
-				iopt.Placed = placed
-			}
+			iopt.Placed, iopt.Instances = placed, len(insts)
 			iopt.Queue = queue
 			iopt.LookupEnv = func(name string) (string, bool) {
 				if v, ok := written[name]; ok {

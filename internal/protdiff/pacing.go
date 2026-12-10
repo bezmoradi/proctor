@@ -72,6 +72,9 @@ func (d *stepDiff) compareRepeat(b, h *model.Repeat) {
 
 func pacingText(st model.Step) string {
 	var parts []string
+	if st.Timeout != "" {
+		parts = append(parts, "timeout "+st.Timeout)
+	}
 	if st.Wait != "" {
 		parts = append(parts, "wait "+st.Wait)
 	}

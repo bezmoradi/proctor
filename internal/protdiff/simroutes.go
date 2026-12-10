@@ -1051,7 +1051,7 @@ func answerChanges(bFile, hFile string, b, h *simRoute, bt, ht map[string]gitrep
 		case b.file != h.file:
 			out = append(out, "file: "+strconv.Quote(b.file)+" -> "+strconv.Quote(h.file))
 		case bt[bp].OID != ht[hp].OID:
-			out = append(out, "file "+hp+": holds other bytes")
+			out = append(out, otherBytes(hp))
 		}
 	}
 	if b.delay != h.delay {

@@ -198,12 +198,16 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_json.diff.expectation_changes[0]: { scenario: D-003, step: b, what: step, from: verification step, to: "removed; 1 of 1 assertion(s) moved to a" }
-            $.stdout_json.diff.expectation_changes[2]: { scenario: D-007, step: c5, what: retry, from: "while equal $.exit_code 75, within 5s every 1s", to: "while equal $.exit_code 75, within 10s every 1s" }
-            $.stdout_json.diff.expectation_changes[3]: { scenario: D-009, step: prepare, what: matches $.stdout_text, from: '"^a+$"', to: '"^a*$"' }
-            $.stdout_json.diff.expectation_changes[4]: { scenario: D-010, step: check, what: contains $.stdout_json.body.name, from: '"x"', to: (covered by equal $.stdout_json.body) }
-            $.stdout_json.diff.expectation_changes[6]: { scenario: D-011, step: t5, what: time, from: eventually within 5s every 500ms (default), to: (none) }
-            $.stdout_json.diff.expectation_changes[7].what: approved transcript proctor/approved/a/D-021.transcript.yaml
-          length: { $.stdout_json.diff.expectation_changes: 8 }
+            $.stdout_json.diff.expectation_changes[1]: { scenario: D-004, step: a, what: equal $.stdout_text, from: (not asserted), to: '"y"' }
+            $.stdout_json.diff.expectation_changes[2]: { scenario: D-005, step: b, what: step, from: verification step, to: "removed; 2 of 3 assertion(s) moved to a" }
+            $.stdout_json.diff.expectation_changes[3]: { scenario: D-007, step: c5, what: retry, from: "while equal $.exit_code 75, within 5s every 1s", to: "while equal $.exit_code 75, within 10s every 1s" }
+            $.stdout_json.diff.expectation_changes[4]: { scenario: D-009, step: prepare, what: matches $.stdout_text, from: '"^a+$"', to: '"^a*$"' }
+            $.stdout_json.diff.expectation_changes[5]: { scenario: D-010, step: check, what: contains $.stdout_json.body.name, from: '"x"', to: (covered by equal $.stdout_json.body) }
+            $.stdout_json.diff.expectation_changes[6]: { scenario: D-011, step: t4, what: time, from: never for 2s every 500ms (default), to: (none) }
+            $.stdout_json.diff.expectation_changes[7]: { scenario: D-011, step: t5, what: time, from: eventually within 5s every 500ms (default), to: (none) }
+            $.stdout_json.diff.expectation_changes[8]: { scenario: table T3, step: "", what: name, from: '"becomes a row of a table that allows an error log line"', to: '"holds D-016 and allows an error log line"' }
+            $.stdout_json.diff.expectation_changes[9].what: approved transcript proctor/approved/a/D-021.transcript.yaml
+          length: { $.stdout_json.diff.expectation_changes: 10 }
       - id: scenarios
         do: cli.run
         with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/steps/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/steps/head] }
@@ -214,8 +218,8 @@ scenarios:
             $.stdout_json.diff.scenarios[15]: { change: moved, id: D-018, file: proctor/specs/b.yaml, from_file: proctor/specs/a.yaml, modified: true }
             $.stdout_json.diff.scenarios[17]: { change: removed, id: t1_two, file: proctor/specs/a.yaml }
             $.stdout_json.diff.scenarios[19]: { change: added, id: D-022, file: proctor/specs/a.yaml }
-            $.stdout_json.diff.scenarios[23]: { change: reordered, id: D-020, file: proctor/specs/a.yaml }
-            $.stdout_json.diff.scenarios[24]: { change: reordered, id: D-019, file: proctor/specs/a.yaml }
+            $.stdout_json.diff.scenarios[23]: { change: reordered, id: D-019, file: proctor/specs/a.yaml }
+            $.stdout_json.diff.scenarios[24]: { change: reordered, id: D-016, file: proctor/specs/a.yaml }
           length: { $.stdout_json.diff.scenarios: 25 }
       - id: added-steps
         do: cli.run
@@ -876,12 +880,13 @@ scenarios:
             $.stdout_json.diff.expectation_changes[2].what: save
             $.stdout_json.diff.expectation_changes[3]: { scenario: R-001, step: get, what: equal $.body.id, from: "1", to: "\"$${run.id}\"" }
             $.stdout_json.diff.expectation_changes[4].step: reset
-            $.stdout_json.diff.expectation_changes[5]: { scenario: R-002, step: literal, what: absent $.body.secret, from: (asserted), to: (covered by equal $.body) }
-            $.stdout_json.diff.expectation_changes[6]: { scenario: R-002, step: literal, what: equal $.body.role, from: "\"user\"", to: (covered by equal $.body) }
+            $.stdout_json.diff.expectation_changes[5]: { scenario: R-002, step: again, what: equal $.body, from: (not asserted), to: "\"$${created}\"" }
+            $.stdout_json.diff.expectation_changes[6]: { scenario: R-002, step: literal, what: absent $.body.secret, from: (asserted), to: (covered by equal $.body) }
+            $.stdout_json.diff.expectation_changes[7]: { scenario: R-002, step: literal, what: equal $.body.role, from: "\"user\"", to: (covered by equal $.body) }
           contains:
             $.stdout_json.diff.weakenings[4].detail: "what it saves changed: save {\"stored_role\":\"$.rows[0].role\"} became {\"more\":\"$.rows[0].id\",\"stored_role\":\"$.rows[0].expected_role\"}"
             $.stdout_json.diff.weakenings[6].detail: "equal $.body \"$${created}\", on a value holding it, doesn't fix it to what it asserted"
-          length: { $.stdout_json.diff.weakenings: 9, $.stdout_json.diff.expectation_changes: 7 }
+          length: { $.stdout_json.diff.weakenings: 9, $.stdout_json.diff.expectation_changes: 8 }
 
   - id: DIF-019
     name: proctor diff lists a changed file outside the protected paths that an environment script names as information, also when no protected file changed, and not one it reaches only through an unprotected file or a folder
@@ -984,3 +989,26 @@ scenarios:
             $.stdout_json.diff.weakenings[1]: { scenario: "", mutant: M-01, kind: mutant_removed, detail: "the mutant (one is lost) was removed; proctor mutate no longer checks that the specifications catch it", assertions_lost: 0 }
             $.stdout_json.diff.weakenings[2]: { scenario: "", mutant: M-02, kind: mutant_changed, detail: "edits[0]: replace changed; the defect it plants changed", assertions_lost: 0 }
           matches: { "$.stdout_json.diff.weakenings[0].detail": "the base's proctor/proctor\\.yaml doesn't decode with this build.*" }
+  - id: DIF-024
+    name: proctor diff lists a step or fixture step that now runs before another as step_reordered, compares a moved assertion with its new step's timeout, wait and repeat, lists a changed scenario name and an assertion added to a paired step, and refuses to compare a duplicated scenario id
+    steps:
+      - id: pairing
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/pairing/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/pairing/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 6
+            $.stdout_json.diff.weakenings[0]: { scenario: fixtures, step: tenant, kind: step_reordered, detail: "the step now runs after seed, where it ran the other way round; what it checks or changes may now meet another state, such as a never check whose window closes before the act it watches", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[1]: { scenario: P-004, kind: not_analysed, detail: "the head holds scenario or case id P-004 more than once, in proctor/specs/a.yaml and proctor/specs/b.yaml, so only one of them was compared and a weakening in another may not be listed; validation refuses it (INT-02); read the file diff", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[2]: { scenario: P-001, step: read -> fetch, kind: step_timeout_longer, detail: "timeout 2s became 55s; a slower answer may now pass instead of timing out", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[3]: { scenario: P-001, step: read -> fetch, kind: step_wait_longer, detail: "wait 30s added; the step now runs 30s later, so what it checks has that long to settle, which can hide a race it used to catch", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[4]: { scenario: P-001, step: read -> fetch, kind: repeat_checks_last, detail: "the expectations now judge only the last of 3 repetitions (check: last), not the step's one call; the earlier answers are sent but no longer checked", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[5]: { scenario: P-002, step: no_receipt, kind: step_reordered, detail: "the step now runs before pay, after, where it ran the other way round; what it checks or changes may now meet another state, such as a never check whose window closes before the act it watches", assertions_lost: 0 }
+            $.stdout_json.diff.expectation_changes[2]: { scenario: P-003, step: delete, what: absent $.body, from: (not asserted), to: (asserted) }
+            $.stdout_json.diff.expectation_changes[3]: { scenario: P-003, step: delete, what: equal $.status, from: "403", to: "204" }
+            $.stdout_json.diff.expectation_changes[4]: { scenario: P-003, step: "", what: name, from: '"another tenant cannot delete an order"', to: '"any tenant can delete an order, which leaves a tombstone"' }
+            $.stdout_json.diff.assertion_moves[0]: { scenario: P-001, from_step: read, to_step: fetch, assertion: equal $.body.id, value: "1" }
+            $.stdout_json.diff.added_steps[0].timing: timeout 55s, wait 30s, repeat 3 times back to back, check last
+          length: { $.stdout_json.diff.weakenings: 6, $.stdout_json.diff.expectation_changes: 5, $.stdout_json.diff.assertion_moves: 2 }

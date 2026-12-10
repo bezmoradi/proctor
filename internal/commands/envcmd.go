@@ -8,8 +8,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -251,7 +249,7 @@ func envUp(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "proctor env up: instance %d is already up; run against it with proctor run --reuse-instance %d, or stop it with proctor env down --instance %d (%s)\n", o.instance, o.instance, o.instance, keptRule)
 			return exitInvalid
 		}
-	} else if slots, err = lifecycle.AcquireSlots(base, 1, maxSlots, keptAt(base)); err != nil {
+	} else if slots, err = lifecycle.AcquireSlots(base, 1, model.MaxSlots, keptAt(base)); err != nil {
 		fmt.Fprintf(stderr, "proctor env up: instance slots: %s\n", safe(err.Error()))
 		return exitError
 	}
@@ -338,15 +336,15 @@ func envDown(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 	rep.Instances = &instancesDoc{Runs: []instanceRun{}}
 	var targets []int
 	if o.set("instance") {
-		home := filepath.Join(base, strconv.Itoa(o.instance))
+		home := slotHome(base, o.instance)
 		if !keptAt(base)(o.instance) && !leftUp(home) {
 			fmt.Fprintf(stderr, "proctor env down: instance %d isn't up; proctor env status lists the instances that are (%s)\n", o.instance, keptRule)
 			return exitInvalid
 		}
 		targets = []int{o.instance}
 	} else {
-		for i := 1; i <= maxSlots; i++ {
-			if k, err := readKept(filepath.Join(base, strconv.Itoa(i))); err == nil && k.Checkout == site.repoDir {
+		for i := 1; i <= model.MaxSlots; i++ {
+			if k, err := readKept(slotHome(base, i)); err == nil && k.Checkout == site.repoDir {
 				targets = append(targets, i)
 			}
 		}
@@ -370,7 +368,7 @@ func envDown(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 			worst = runner.WorseExit(worst, exitError)
 			continue
 		}
-		home := filepath.Join(base, strconv.Itoa(i))
+		home := slotHome(base, i)
 		doc := &instancesDoc{Runs: make([]instanceRun, 1)}
 		l := site.place.life(site.scripts, i, 1, &doc.Runs[0])
 		group, err := lifecycle.HoldGroup()
@@ -402,8 +400,8 @@ func envStatus(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 	rep.Status = &[]envStatusEntry{}
 	base := site.place.base
 	n := 0
-	for i := 1; i <= maxSlots; i++ {
-		home := filepath.Join(base, strconv.Itoa(i))
+	for i := 1; i <= model.MaxSlots; i++ {
+		home := slotHome(base, i)
 		if _, err := os.Lstat(home); errors.Is(err, fs.ErrNotExist) {
 			continue
 		}

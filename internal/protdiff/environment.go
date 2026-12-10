@@ -130,24 +130,23 @@ func environmentFilesChanged(repo Source, configPath string, extra []string, b, 
 			if len(data) > maxNamingFile {
 				continue
 			}
-			for _, tok := range pathToken.FindAllString(string(data), -1) {
-				tok = strings.TrimPrefix(strings.TrimRight(tok, "./"), "./")
-				if tok == "" || strings.HasPrefix(tok, "/") {
-					continue
-				}
-				for _, cand := range []string{path.Join(path.Dir(p), tok), path.Clean(tok)} {
-					switch {
-					case cand == p:
-					case files[cand]:
-						visit(cand, "a file "+p+" names")
-						if !containsString(namedBy[cand], p) {
-							namedBy[cand] = append(namedBy[cand], p)
-							linked[cand] = append(linked[cand], p)
-						}
-					case len(dirs[cand]) > 0 && !tooWide(cand):
-						for _, f := range dirs[cand] {
-							visit(f, "a file in "+cand+"/, which "+p+" names")
-							linked[f] = append(linked[f], p)
+			text := string(data)
+			for _, m := range pathToken.FindAllStringIndex(text, -1) {
+				for _, tok := range namedPaths(text, m[0], m[1]) {
+					for _, cand := range []string{path.Join(path.Dir(p), tok), path.Clean(tok)} {
+						switch {
+						case cand == p:
+						case files[cand]:
+							visit(cand, "a file "+p+" names")
+							if !containsString(namedBy[cand], p) {
+								namedBy[cand] = append(namedBy[cand], p)
+								linked[cand] = append(linked[cand], p)
+							}
+						case len(dirs[cand]) > 0 && !tooWide(cand):
+							for _, f := range dirs[cand] {
+								visit(f, "a file in "+cand+"/, which "+p+" names")
+								linked[f] = append(linked[f], p)
+							}
 						}
 					}
 				}
@@ -196,6 +195,25 @@ func environmentFilesChanged(repo Source, configPath string, extra []string, b, 
 }
 
 const UnprotectedEnvironmentFile = "unprotected_environment_file"
+
+func namedPaths(text string, start, end int) []string {
+	tok := text[start:end]
+	var out []string
+	add := func(s string) {
+		if s = strings.TrimPrefix(strings.TrimRight(s, "./"), "./"); s != "" && !strings.HasPrefix(s, "/") {
+			out = append(out, s)
+		}
+	}
+	add(tok)
+	if strings.HasPrefix(tok, "/") {
+		add(tok[1:])
+	}
+	afterVariable := start > 0 && text[start-1] == '$'
+	if i := strings.Index(tok, "/"); afterVariable && i > 0 {
+		add(tok[i+1:])
+	}
+	return out
+}
 
 func namesText(namers []string) string {
 	if len(namers) == 1 {

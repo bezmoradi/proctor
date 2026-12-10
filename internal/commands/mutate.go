@@ -161,17 +161,17 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	if err := privateFolder(shared); err != nil {
 		return refuse("the shared folder: " + err.Error())
 	}
-	slots, err := lifecycle.AcquireSlots(base, 1, maxSlots, keptAt(base))
+	slots, err := lifecycle.AcquireSlots(base, 1, model.MaxSlots, keptAt(base))
 	if err != nil {
 		return refuse("instance slots: " + err.Error())
 	}
 	defer slots.Release()
 	inst := model.NewInstance(rep.Config.InstancePrefix(), slots.Indexes[0])
-	home := filepath.Join(base, strconv.Itoa(inst.Index))
+	home := slotHome(base, inst.Index)
 	inst.Dir = filepath.Join(home, "state")
 	kept := ""
 	if leftUp(home) {
-		kept = filepath.Join(base, strconv.Itoa(inst.Index)+"."+recoverLog)
+		kept = filepath.Join(base, model.InstanceNumber(inst.Index)+"."+recoverLog)
 		vars := lifecycle.ScriptEnv("PROCTOR_INSTANCE="+strconv.Itoa(inst.Index), "PROCTOR_INSTANCES=1", "PROCTOR_INSTANCE_NAME="+inst.Name,
 			"PROCTOR_INSTANCE_DIR="+inst.Dir, lifecycle.EnvFileVar+"="+filepath.Join(home, "env"), lifecycle.SharedDirVar+"="+shared, lifecycle.CheckoutVar+"="+repo.Dir())
 		r := runLogged(context.WithoutCancel(ctx), nil, filepath.Join(repo.Dir(), filepath.FromSlash(envDown)), repo.Dir(), kept, o.downTimeout, vars)
@@ -214,12 +214,17 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 				run = baseline
 				mutantOpt.Subset = true
 			}
+			iq := newInstanceQueue(rep, run, 1)
+			mutantOpt.Queue, mutantOpt.Placed = iq.queue, iq.placed
 			rn, err := runner.New(rep.Config, run, b, mutantOpt)
 			if err != nil {
 				return nil, err
 			}
 			defer rn.Close()
-			return rn.Run(ctx), nil
+			part := runner.Part{Instance: inst, Outcome: rn.Run(ctx)}
+			stoppedPart(&part, rn)
+			runner.AddLeftOver(iq.queue, []runner.Part{part})
+			return runner.Combine(part.Outcome.RunID, []runner.Part{part}, run, iq.placed, manifestOrder(rep)), nil
 		},
 	}
 	if envPrepare != "" {

@@ -84,8 +84,40 @@ func compareTampering(repo Source, configPath string, protected []string, baseFo
 	if err != nil {
 		return err
 	}
-	res.Weakenings = append(res.Weakenings, gw...)
+	res.Weakenings = withoutCoveredEnvironment(append(res.Weakenings, gw...))
 	return nil
+}
+
+const otherBytesPrefix, otherBytesSuffix = "file ", ": holds other bytes"
+
+func otherBytes(p string) string {
+	return otherBytesPrefix + p + otherBytesSuffix
+}
+
+func otherBytesFile(change string) (string, bool) {
+	p, ok := strings.CutPrefix(change, otherBytesPrefix)
+	if !ok {
+		return "", false
+	}
+	return strings.CutSuffix(p, otherBytesSuffix)
+}
+
+func withoutCoveredEnvironment(ws []Weakening) []Weakening {
+	covered := map[string]bool{}
+	for _, w := range ws {
+		if w.Kind == "environment_script_changed" {
+			continue
+		}
+		covered[w.File] = true
+		for _, c := range w.Changes {
+			if p, ok := otherBytesFile(c); ok {
+				covered[p] = true
+			}
+		}
+	}
+	return slices.DeleteFunc(ws, func(w Weakening) bool {
+		return w.Kind == "environment_script_changed" && covered[w.File]
+	})
 }
 
 func changedEntry(bt, ht map[string]gitrepo.Entry, p string) bool {

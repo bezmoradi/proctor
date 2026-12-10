@@ -91,7 +91,7 @@ type instanceLife struct {
 }
 
 func (p envPlace) life(s envScripts, slot, count int, run *instanceRun) *instanceLife {
-	home := filepath.Join(p.base, strconv.Itoa(slot))
+	home := slotHome(p.base, slot)
 	in := model.NewInstance(s.prefix, slot)
 	in.Dir = filepath.Join(home, "state")
 	envFile := filepath.Join(home, "env")
@@ -103,7 +103,7 @@ func (p envPlace) life(s envScripts, slot, count int, run *instanceRun) *instanc
 }
 
 func (l *instanceLife) recoverDown(ctx context.Context, timeout time.Duration, hidden []string) error {
-	kept := filepath.Join(l.p.base, strconv.Itoa(l.in.Index)+"."+recoverLog)
+	kept := filepath.Join(l.p.base, model.InstanceNumber(l.in.Index)+"."+recoverLog)
 	l.run.Recovered = runScript(context.WithoutCancel(ctx), nil, l.s.down, l.s.workDir, kept, timeout, l.vars)
 	hide := append(lifecycle.EnvFileSecrets(l.envFile), hidden...)
 	if err := homeFolder(l.home, l.in.Dir, kept); err != nil {
@@ -195,7 +195,7 @@ func readKept(home string) (*keptRecord, error) {
 
 func keptAt(base string) func(int) bool {
 	return func(i int) bool {
-		_, err := os.Lstat(filepath.Join(base, strconv.Itoa(i), keptFile))
+		_, err := os.Lstat(filepath.Join(slotHome(base, i), keptFile))
 		return !errors.Is(err, fs.ErrNotExist)
 	}
 }
@@ -205,8 +205,8 @@ func dropKept(home string) {
 }
 
 func instanceFlagRefusal(flag string, n int) string {
-	if n < 1 || n > maxSlots {
-		return fmt.Sprintf("--%s must be from 1 to %d, the instance numbers a project's runs share (%s)", flag, maxSlots, keptRule)
+	if n < 1 || n > model.MaxSlots {
+		return fmt.Sprintf("--%s must be from 1 to %d, the instance numbers a project's runs share (%s)", flag, model.MaxSlots, keptRule)
 	}
 	return ""
 }
@@ -223,4 +223,8 @@ func shellWord(s string) string {
 		return s
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+func slotHome(base string, slot int) string {
+	return filepath.Join(base, model.InstanceNumber(slot))
 }
