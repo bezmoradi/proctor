@@ -12,8 +12,8 @@ scenarios:
         expect: { equal: { $.keys: 2 } }
       - id: type
         do: desktop.type
-        with: { window: notes, text: "note ${run.id}" }
-        expect: { equal: { $.window: notes, $.chars: 25 } }
+        with: { window: notes, text: "note ${uuid.note}" }
+        expect: { equal: { $.window: notes, $.chars: 41 } }
       - id: speak
         do: desktop.audio
         with: { file: sounds/beep.wav }
@@ -24,7 +24,7 @@ scenarios:
         eventually: { within: 5s, every: 200ms }
         expect:
           equal: { $.found: true, $.title: Notes }
-          any: { $.nodes: { text: "note ${run.id}" } }
+          any: { $.nodes: { text: "note ${uuid.note}" } }
       - id: copy
         do: desktop.keys
         with: { window: notes, keys: [{ press: ctrl+a }, { press: ctrl+c }] }
@@ -33,12 +33,12 @@ scenarios:
         do: desktop.clipboard
         with: { selection: clipboard }
         eventually: { within: 5s, every: 200ms }
-        expect: { equal: { $.text: "note ${run.id}", $.owned: true } }
+        expect: { equal: { $.text: "note ${uuid.note}", $.owned: true } }
       - id: replace
         do: desktop.set_clipboard
-        with: { selection: clipboard, text: "set ${run.id}" }
-        expect: { equal: { $.chars: 24 } }
+        with: { selection: clipboard, text: "set ${uuid.note}" }
+        expect: { equal: { $.chars: 40 } }
       - id: replaced
         do: desktop.clipboard
         with: { selection: clipboard }
-        expect: { equal: { $.text: "set ${run.id}", $.empty: false } }
+        expect: { equal: { $.text: "set ${uuid.note}", $.empty: false } }

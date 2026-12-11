@@ -104,6 +104,13 @@ drivers:
           fixed_env: { PROCTOR_NO_UPDATE_CHECK: "1" }
           kind: observe
           timeout: 1m
+        image-missing:
+          program: proctor
+          args: [run, --json, --no-progress]
+          dir: ${instance.dir}/imagemissing
+          fixed_env: { PROCTOR_NO_UPDATE_CHECK: "1" }
+          kind: observe
+          timeout: 1m
 identities:
   anonymous: { type: none }
 relations:

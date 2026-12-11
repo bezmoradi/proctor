@@ -45,18 +45,8 @@ sims() {
   done
 }
 
-image_repo() {
-  image=127.0.0.1:45000/proctor-drivers/status:local
-  docker compose -f examples/drivers/compose.yaml build driver-image
-  tries=0
-  until docker push -q "$image" >/dev/null; do
-    tries=$((tries + 1))
-    [ "$tries" -le 20 ] || { echo "up.sh: can't push $image to the local registry" >&2; exit 1; }
-    sleep 0.5
-  done
-  ref=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" | grep '^127\.0\.0\.1:45000/proctor-drivers/status@sha256:' | head -n 1)
-  [ -n "$ref" ] || { echo "up.sh: the pushed image has no digest from the local registry" >&2; exit 1; }
-  repo=$PROCTOR_INSTANCE_DIR/imagerepo
+pinned_repo() {
+  repo=$PROCTOR_INSTANCE_DIR/$1
   rm -rf "$repo"
   mkdir -p "$repo/proctor/env" "$repo/proctor/specs"
   cat >"$repo/proctor/proctor.yaml" <<CONFIG
@@ -66,7 +56,7 @@ requires:
 manifest: manifest.yaml
 drivers:
   status:
-    image: $ref
+    image: $2
     operations: { get: observe }
     policy:
       paths: [/api/overview]
@@ -109,10 +99,35 @@ UP
   )
 }
 
+image_repo() {
+  repository=127.0.0.1:45000/proctor-drivers/status
+  image=$repository:local
+  docker compose -f examples/drivers/compose.yaml build driver-image
+  tries=0
+  until docker push -q "$image" >/dev/null; do
+    tries=$((tries + 1))
+    [ "$tries" -le 20 ] || { echo "up.sh: can't push $image to the local registry" >&2; exit 1; }
+    sleep 0.5
+  done
+  ref=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" | grep "^$repository@sha256:" | head -n 1)
+  [ -n "$ref" ] || { echo "up.sh: the pushed image has no digest from the local registry" >&2; exit 1; }
+  docker image rm "$image" >/dev/null
+  if docker image inspect "$ref" >/dev/null 2>&1; then
+    echo "up.sh: $ref is still among Docker's images, so the nested runs wouldn't pull it from the registry" >&2
+    exit 1
+  fi
+  pinned_repo imagerepo "$ref"
+  pinned_repo imagemissing "$repository@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+}
+
 user=reader redis_user=reader mq_user=proctor:drivers-proctor
 case $PROCTOR_INSTANCE_NAME in
 drivers-refused-*) user=writer redis_user=writer mq_user=admin:drivers-admin drivers="mysql mariadb mongo cassandra redis mq" ;;
-drivers-failures-*) redis_user=channel-reader mq_user=publisher:drivers-publisher drivers="mysql mariadb mongo cassandra sqlite redis mq" ;;
+drivers-failures-*)
+  redis_user=channel-reader mq_user=publisher:drivers-publisher drivers="mysql mariadb mongo cassandra sqlite redis mq idp desktop sms"
+  sims
+  printf '{"to":"POST /v1/messages","colour":"red"}\n' >>"$PROCTOR_INSTANCE_DIR/sms.jsonl"
+  ;;
 *) drivers="writer mysql mariadb mongo cassandra sqlite redis sentinel mq notes notes_sim idp auth sms_api sms desktop nested" && sims && image_repo ;;
 esac
 {

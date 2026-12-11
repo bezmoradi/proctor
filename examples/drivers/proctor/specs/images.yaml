@@ -27,3 +27,16 @@ scenarios:
             $.stdout_json.drivers[0].image: '127\.0\.0\.1:45000/proctor-drivers/status@sha256:[0-9a-f]{64}'
             $.stdout_json.drivers[0].source_commit: '[0-9a-f]{40}'
             $.stdout_json.provenance.base: '[0-9a-f]{40}'
+  - id: IMG-002
+    name: a repository driver pinned to a digest the registry doesn't hold stops the run before any step, naming the image it can't pull
+    steps:
+      - id: missing
+        do: nested.run
+        with: { command: image-missing }
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: error
+            $.stdout_json.summary.scenarios: 0
+          matches:
+            $.stdout_json.errors[0]: '^driver status: cannot pull 127\.0\.0\.1:45000/proctor-drivers/status@sha256:0{64}: .*manifest unknown'

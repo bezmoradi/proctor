@@ -37,6 +37,17 @@ drivers:
     policy:
       publish_exchanges: [events]
       bind_exchanges: [events]
+  idp:
+    official: fake
+    policy: { mode: oidc }
+  desktop:
+    official: desktop
+    policy:
+      windows:
+        gone: { title: Gone, class: gone }
+  sms:
+    official: fake
+    policy: { mode: custom }
 environment:
   up: env/up.sh
   down: env/down.sh

@@ -271,13 +271,20 @@ jobs:
         run: |
           export PATH="$RUNNER_TEMP/proctor:$PATH"
           proctor run -c examples/drivers/proctor/proctor.yaml --report "$RUNNER_TEMP/drivers-report.json"
+          got=$(jq -c '[.drivers[] | [.name, ((.proofs // []) | map([.name, .status]))]] | sort' "$RUNNER_TEMP/drivers-report.json")
+          want='[["auth",[["not_a_sim","unproven"]]],["cassandra",[["read_only","proven"]]],["desktop",[["wrapper","proven"],["helper","proven"]]],["idp",[["sim_file","proven"]]],["mariadb",[["read_only","proven"]]],["mongo",[["read_only","proven"]]],["mq",[["scoped_permissions","proven"],["monitoring_user","proven"]]],["mysql",[["read_only","proven"]]],["nested",[["observe_files","proven"],["sandbox","unproven"]]],["notes",[["not_a_sim","unproven"]]],["notes_sim",[["sim_file","proven"]]],["redis",[["read_only","proven"]]],["sentinel",[["read_only","proven"]]],["sms",[["rooted_reads","proven"]]],["sms_api",[["not_a_sim","proven"]]],["sqlite",[["read_only","proven"]]],["writer",[["observe_files","proven"],["sandbox","unproven"]]]]'
+          if [ "$got" != "$want" ]; then
+            echo "::error::The drivers' proofs were $got, not $want."
+            exit 1
+          fi
       - name: Each driver reports the failure it must
         run: |
           export PATH="$RUNNER_TEMP/proctor:$PATH"
           code=0
           proctor run -c examples/drivers/failures/proctor.yaml --report "$RUNNER_TEMP/failures-report.json" || code=$?
-          got=$(jq -c '[.scenarios[] | [.id, .result, .cause]]' "$RUNNER_TEMP/failures-report.json")
-          want='[["FAIL-MYS","ERROR","timeout"],["FAIL-MAR","ERROR","timeout"],["FAIL-MON","ERROR","query_error"],["FAIL-CAS","ERROR","invalid_request"],["FAIL-SQL","ERROR","query_error"],["FAIL-RED","ERROR","query_error"],["FAIL-RMQ","ERROR","query_error"]]'
+          says='{"FAIL-MYS":"timeout of 1s","FAIL-MAR":"max_statement_time exceeded.*timeout of 1s","FAIL-MON":"Regular expression is invalid","FAIL-CAS":"give text; nothing was read","FAIL-SQL":"sqlite_master.*SQLITE-03","FAIL-RED":"NOPERM.*Grant it \\+subscribe","FAIL-RMQ":"PRECONDITION_FAILED.*2000000.*1048576","FAIL-OID":"FAKE-02: user .carol. is not in the sim","FAIL-DSK":"no window on the display matches window gone","FAIL-CUS":"line 1 has the key .colour..*FAKE-04"}'
+          got=$(jq -c --argjson says "$says" '[.scenarios[] | .id as $id | first(.steps[] | select(.result == "ERROR")) as $s | [$id, .result, .cause, $s.id, ($s.message | test($says[$id]))]]' "$RUNNER_TEMP/failures-report.json")
+          want='[["FAIL-MYS","ERROR","timeout","sleep",true],["FAIL-MAR","ERROR","timeout","sleep",true],["FAIL-MON","ERROR","query_error","bad-regex",true],["FAIL-CAS","ERROR","invalid_request","wrong-type",true],["FAIL-SQL","ERROR","query_error","schema",true],["FAIL-RED","ERROR","query_error","listen",true],["FAIL-RMQ","ERROR","query_error","publish",true],["FAIL-OID","ERROR","invalid_request","login",true],["FAIL-DSK","ERROR","query_error","read",true],["FAIL-CUS","ERROR","unreadable_response","recorded",true]]'
           if [ "$code" != 2 ] || [ "$got" != "$want" ]; then
             echo "::error::The failures suite exited $code, not 2, or its scenarios ended $got, not $want."
             exit 1

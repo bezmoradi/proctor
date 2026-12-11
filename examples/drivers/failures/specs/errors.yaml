@@ -30,3 +30,16 @@ scenarios:
       - { id: listen, do: mq.subscribe, as: big, with: { exchange: events, routing_key: "big.${run.id}" }, expect: { equal: { $.subscribed: true } } }
       - { id: publish, do: mq.publish, with: { exchange: events, routing_key: "big.${run.id}", body: "${fill(2000000)}" }, expect: { equal: { $.confirmed: true } } }
       - { id: received, do: mq.messages, on: big, with: { text_contains: "big" }, expect: { equal: { $.count: 1 } } }
+  - id: FAIL-OID
+    name: an oidc fake login for a user the sim's settings file doesn't have is ERROR invalid_request, naming the sim's configuration
+    steps:
+      - { id: login, do: idp.login, as: carol_login, with: { client: web, user: carol, claims: { sub: "carol-${run.id}" } }, expect: { equal: { $.active: true } } }
+      - { id: received, do: idp.received, with: { where: { $.client: web, $.user: carol } }, expect: { equal: { $.count: 1 } } }
+  - id: FAIL-DSK
+    name: a desktop step on a window the policy lists but the display doesn't show is ERROR query_error, naming the window
+    steps:
+      - { id: read, do: desktop.text, with: { window: gone }, expect: { equal: { $.found: true } } }
+  - id: FAIL-CUS
+    name: a line a fake written by hand recorded with a key a mode custom entry doesn't have is ERROR unreadable_response, naming the line and the key
+    steps:
+      - { id: recorded, do: sms.received, with: { where: { $.body.text: "hello ${run.id}" } }, expect: { equal: { $.count: 1 } } }
