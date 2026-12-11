@@ -48,6 +48,16 @@ drivers:
   sms:
     official: fake
     policy: { mode: custom }
+  slow:
+    official: grpc
+    policy:
+      sim_target: true
+      proto_root: environments/sims
+      protos: [slow/v1/slow.proto]
+      methods:
+        slow.v1.Slow/Wait: { kind: observe, targets: [slow] }
+identities:
+  anonymous: { type: none }
 environment:
   up: env/up.sh
   down: env/down.sh

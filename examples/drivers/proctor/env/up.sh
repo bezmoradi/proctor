@@ -36,12 +36,16 @@ sims() {
   SMS_FILE=$sms python3 -I "$root/fakes/sms.py" 48197 </dev/null >>"$PROCTOR_INSTANCE_DIR/sms.log" 2>&1 &
   echo $! >"$PROCTOR_INSTANCE_DIR/sms.pid"
   for port in 48196 48197 48198; do
-    tries=0
-    until curl -s -o /dev/null "http://127.0.0.1:$port/__proctor/routes"; do
-      tries=$((tries + 1))
-      [ "$tries" -le 100 ] || { echo "up.sh: nothing listens on 127.0.0.1:$port" >&2; exit 1; }
-      sleep 0.1
-    done
+    listening "$port"
+  done
+}
+
+listening() {
+  tries=0
+  until curl -s -o /dev/null "http://127.0.0.1:$1/__proctor/routes"; do
+    tries=$((tries + 1))
+    [ "$tries" -le 100 ] || { echo "up.sh: nothing listens on 127.0.0.1:$1" >&2; exit 1; }
+    sleep 0.1
   done
 }
 
@@ -124,9 +128,12 @@ user=reader redis_user=reader mq_user=proctor:drivers-proctor
 case $PROCTOR_INSTANCE_NAME in
 drivers-refused-*) user=writer redis_user=writer mq_user=admin:drivers-admin drivers="mysql mariadb mongo cassandra redis mq" ;;
 drivers-failures-*)
-  redis_user=channel-reader mq_user=publisher:drivers-publisher drivers="mysql mariadb mongo cassandra sqlite redis mq idp desktop sms"
+  redis_user=channel-reader mq_user=publisher:drivers-publisher drivers="mysql mariadb mongo cassandra sqlite redis mq idp desktop sms slow"
   sims
   printf '{"to":"POST /v1/messages","colour":"red"}\n' >>"$PROCTOR_INSTANCE_DIR/sms.jsonl"
+  "$sim" grpc --file examples/drivers/failures/environments/sims/slow.yaml --addr 127.0.0.1:48199 </dev/null >>"$PROCTOR_INSTANCE_DIR/slow.log" 2>&1 &
+  echo $! >"$PROCTOR_INSTANCE_DIR/slow.pid"
+  listening 48199
   ;;
 *) drivers="writer mysql mariadb mongo cassandra sqlite redis sentinel mq notes notes_sim idp auth sms_api sms desktop nested" && sims && image_repo ;;
 esac
@@ -153,6 +160,7 @@ binding() {
   sentinel) printf '  sentinel:\n    sentinel: { addresses: ["127.0.0.1:46380"], master: drivers }\n    username: sentinel-reader\n    password_env: DRIVERS_SENTINEL_PASSWORD\n' ;;
   mq) printf '  mq:\n    url_env: DRIVERS_RABBITMQ_URL\n    management_url_env: DRIVERS_RABBITMQ_MANAGEMENT_URL\n' ;;
   notes) printf '  notes: { target: "127.0.0.1:48198", plaintext: true, user_agent: proctor-drivers }\n' ;;
+  slow) printf '  slow: { target: "127.0.0.1:48199", plaintext: true, user_agent: proctor-drivers }\n' ;;
   notes_sim) printf '  notes_sim: { endpoint: "http://127.0.0.1:48198" }\n' ;;
   idp) printf '  idp: { endpoint: "http://127.0.0.1:48196" }\n' ;;
   auth) printf '  auth: { base_url: "http://127.0.0.1:48196", user_agent: proctor-drivers }\n' ;;

@@ -43,3 +43,7 @@ scenarios:
     name: a line a fake written by hand recorded with a key a mode custom entry doesn't have is ERROR unreadable_response, naming the line and the key
     steps:
       - { id: recorded, do: sms.received, with: { where: { $.body.text: "hello ${run.id}" } }, expect: { equal: { $.count: 1 } } }
+  - id: FAIL-GRP
+    name: a gRPC call the server doesn't answer before the step's deadline is ERROR timeout
+    steps:
+      - { id: wait, do: slow.call, identity: anonymous, timeout: 1s, with: { service: slow.v1.Slow, method: Wait, message: { id: "w-${run.id}" } }, expect: { equal: { $.code: OK, $.response.id: late } } }

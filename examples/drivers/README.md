@@ -5,7 +5,7 @@ These three suites run official drivers that no example application uses against
 | Suite | What it checks | Passes when |
 |---|---|---|
 | [`proctor/`](proctor/) | Each driver's main reads and acts, and each driver's proofs | The run passes, and every proof is `proven` but those a sim target or the cli driver's sandbox can't prove |
-| [`failures/`](failures/) | A failure each driver must report as ERROR, such as a MySQL query past its timeout, an SQLite read its authorizer refuses, an oidc fake login for a user the sim lacks, a desktop step on a window that isn't open, or a line a fake written by hand recorded wrongly | Every scenario is ERROR at the step, with the cause and the message CI expects (exit 2) |
+| [`failures/`](failures/) | A failure each driver must report as ERROR, such as a MySQL query past its timeout, an SQLite read its authorizer refuses, an oidc fake login for a user the sim lacks, a desktop step on a window that isn't open, a line a fake written by hand recorded wrongly, or a gRPC call the server answers too late | Every scenario is ERROR at the step, with the cause and the message CI expects (exit 2) |
 | [`refused/`](refused/) | Each database and broker driver given a user that can write | Each read-only proof fails, Redis's is `unproven`, and nothing runs (exit 4) |
 
 What `proctor/` covers:
@@ -20,7 +20,7 @@ The gRPC sim answers neither client-streaming nor bidirectional calls, so those 
 
 ## Running them
 
-They need Docker with Compose, Go, `python3`, `curl` and `git`, and listen on `127.0.0.1` ports 43306, 43307, 45000, 45672, 45673, 46379, 46380, 47017, 48196 to 48198 and 49042. From the repository's root:
+They need Docker with Compose, Go, `python3`, `curl` and `git`, and listen on `127.0.0.1` ports 43306, 43307, 45000, 45672, 45673, 46379, 46380, 47017, 48196 to 48199 and 49042. From the repository's root:
 
 ```sh
 scripts/build.sh /tmp/proctor-bin

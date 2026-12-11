@@ -1,0 +1,8 @@
+version: 1
+protos: [slow/v1/slow.proto]
+routes:
+  - id: wait
+    match: { service: slow.v1.Slow, method: Wait }
+    respond:
+      delay: 3s
+      message: { id: late }
