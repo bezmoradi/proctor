@@ -1,0 +1,6 @@
+project: diffmut-spelled
+invariants:
+  - id: clean
+    do: cli.run
+    with: { command: count }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "0\n", "$['stdout_text']": "1\n" } }
