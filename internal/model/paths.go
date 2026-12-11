@@ -57,6 +57,9 @@ func (c *Config) CanonicalPaths() []Problem {
 	for i := range c.Invariants {
 		probs = append(probs, canonicalStep(&c.Invariants[i], fmt.Sprintf("invariants[%d] (%s)", i, c.Invariants[i].ID))...)
 	}
+	for i := range c.Fixtures.List() {
+		probs = append(probs, canonicalStep(&c.Fixtures.Steps[i], fmt.Sprintf("fixtures.steps[%d] (%s)", i, c.Fixtures.Steps[i].ID))...)
+	}
 	return probs
 }
 

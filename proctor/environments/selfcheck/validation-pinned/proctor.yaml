@@ -37,3 +37,9 @@ invariants:
     with: { command: facts }
     retry: { while: { equal: { $.exit_code: 75 } }, within: 1s, every: 250ms }
     expect: { equal: { $.exit_code: 0, $.stdout_json.n: 3 } }
+fixtures:
+  steps:
+    - id: spelled-twice
+      do: cli.run
+      with: { command: stop }
+      expect: { equal: { $.exit_code: 0, $.stdout_text: "stopped\n", "$['stdout_text']": "x" } }

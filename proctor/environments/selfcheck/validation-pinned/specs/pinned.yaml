@@ -14,6 +14,7 @@ scenarios:
   - id: P-004
     name: a retried cleanup whose expect accepts only busy answers can never pass, and an expect_one_of expectation that does can never hold
     steps:
+      - { id: stop, do: cli.run, with: { command: stop }, waive: { EXE-07: the fixture only validates }, expect: { equal: { $.exit_code: 0, $.stdout_text: "stopped\n" } } }
       - { id: read, do: cli.run, with: { command: facts }, expect: { equal: { $.exit_code: 0, $.stdout_json.s: abc } } }
     cleanup:
       - id: all-busy

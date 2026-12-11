@@ -1030,7 +1030,7 @@ scenarios:
             $.stdout_json.report.findings: 1
 
   - id: VAL-034
-    name: validation refuses a claim the value equal fixes fails or already meets, a bound on a fixed text included and excludes judged on each text of a fixed list, names what a contradiction means under never, refuses retry and expect_one_of on an invariant, leaves a pattern on a fixed number alone, refuses a retried cleanup whose accepted answers all match retry.while, and reads one spelling of a path in expect_one_of, retry.while and invariants
+    name: validation refuses a claim the value equal fixes fails or already meets, a bound on a fixed text included and excludes judged on each text of a fixed list, names what a contradiction means under never, refuses retry and expect_one_of on an invariant, leaves a pattern on a fixed number alone, refuses a retried cleanup whose accepted answers all match retry.while, and reads one spelling of a path in expect_one_of, retry.while, invariants and fixture steps
     steps:
       - id: validate
         do: cli.run
@@ -1040,7 +1040,7 @@ scenarios:
             $.exit_code: 3
             $.stdout_json.result: invalid
           length:
-            $.stdout_json.report.findings: 12
+            $.stdout_json.report.findings: 13
           any:
             $.stdout_json.report.findings:
               - { rule: EXE-03, message: "invariants[0] (spelled-twice): equal of $.stdout_json.n is 3, below its at_least 4, so the step can never pass; correct the value or the bound" }
@@ -1055,3 +1055,4 @@ scenarios:
               - { rule: EXE-03, message: "scenario P-007 steps[0] (read): equal fixes $.stdout_json.n to 3, which fails differs of $.stdout_json.n (3), so the expectations can never all hold, and never then has nothing to catch; correct the value or the claim" }
               - { rule: INV-01, message: "invariants[1] (one-of): expect_one_of can't be used in an invariant, a read that only observes the environment between scenarios; remove it" }
               - { rule: INV-01, message: "invariants[2] (retried): retry can't be used in an invariant, a read that only observes the environment between scenarios; remove it" }
+              - { rule: EXE-13, message: "fixtures.steps[0] (spelled-twice): equal names the path $.stdout_text twice, as $.stdout_text and as $['stdout_text']; write it once" }
