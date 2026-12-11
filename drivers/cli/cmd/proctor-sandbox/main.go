@@ -64,8 +64,9 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	tty := isTerminal(0)
 	env := dockerEnv()
-	for _, n := range spec.Env {
+	for _, n := range spec.Passed(tty) {
 		if v, ok := os.LookupEnv(n); ok {
 			env = append(env, n+"="+v)
 		}
@@ -74,7 +75,7 @@ func run(args []string) error {
 	if err != nil {
 		return fmt.Errorf("couldn't start the process that removes the container if this one is killed: %v", err)
 	}
-	argv := append([]string{"docker"}, spec.DockerArgs(name, os.Getuid(), os.Getgid(), workdir, spec.TempDir(), isTerminal(0), command)...)
+	argv := append([]string{"docker"}, spec.DockerArgs(name, os.Getuid(), os.Getgid(), workdir, spec.TempDir(), tty, command)...)
 	err = syscall.Exec(docker, argv, env)
 	_ = syscall.Close(keep)
 	return fmt.Errorf("couldn't run %s: %v", docker, err)

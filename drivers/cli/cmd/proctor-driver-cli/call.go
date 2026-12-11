@@ -135,7 +135,7 @@ func (d *driver) prepare(ctx context.Context, p protocol.CallParams) (prepared, 
 		argv = append(append(append([]string{w.path}, w.args...), prog), argv[1:]...)
 		path, started = w.path, "the wrapper "+w.path
 	}
-	r := run{path: path, argv: argv, dir: dir, env: d.environ(c, a.Env, true), stdin: stdin, grace: c.grace, offline: c.Network == networkNone, closeStdin: a.CloseStdin, tty: tty}
+	r := run{path: path, argv: argv, dir: dir, env: d.environ(c, a.Env, true), stdin: stdin, grace: c.grace, offline: c.Network == networkNone, closeStdin: a.CloseStdin, tty: tty, wrapped: d.wrapper != nil}
 	return prepared{c: c, a: a, r: r, started: started}, nil
 }
 
@@ -359,7 +359,9 @@ func (d *driver) environ(c *command, step map[string]string, host bool) []string
 	for _, k := range sortedKeys(step) {
 		env = append(env, k+"="+step[k])
 	}
-	if _, fixed := c.FixedEnv["TERM"]; c.Terminal && !fixed && step["TERM"] == "" {
+	_, fixed := c.FixedEnv["TERM"]
+	_, stepSet := step["TERM"]
+	if c.Terminal && !fixed && !stepSet && !slices.Contains(c.Env, "TERM") {
 		env = append(env, "TERM="+terminalTERM)
 	}
 	return env

@@ -18,6 +18,7 @@ const (
 	DefaultRows     = 24
 	ScrollbackLimit = 1000
 	titleLimit      = 1024
+	marksLimit      = 16
 	tabWidth        = 8
 )
 
@@ -173,7 +174,7 @@ func (s *Screen) print(r rune) {
 		if col >= 0 && g[row][col].cont && col > 0 {
 			col--
 		}
-		if col >= 0 && g[row][col].text != "" {
+		if col >= 0 && g[row][col].text != "" && utf8.RuneCountInString(g[row][col].text) <= marksLimit {
 			g[row][col].text += string(r)
 			s.last = g[row][col].text
 		}

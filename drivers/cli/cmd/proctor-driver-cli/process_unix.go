@@ -11,9 +11,14 @@ import (
 	"os/signal"
 	"strconv"
 	"syscall"
+	"time"
 )
 
-const keeperArg = "-process-keeper"
+const (
+	keeperArg  = "-process-keeper"
+	zombieWait = 2 * time.Second
+	zombiePoll = 20 * time.Millisecond
+)
 
 var signals = map[string]syscall.Signal{
 	"TERM": syscall.SIGTERM,
@@ -86,11 +91,20 @@ func signalGroup(group int, name string) error {
 	if !ok {
 		return fmt.Errorf("unknown signal %s", name)
 	}
-	err := syscall.Kill(-group, sig)
-	if errors.Is(err, syscall.ESRCH) {
-		return nil
+	reaped := time.Now().Add(zombieWait)
+	for {
+		err := syscall.Kill(-group, sig)
+		switch {
+		case err == nil, errors.Is(err, syscall.ESRCH):
+			return nil
+		case errors.Is(err, syscall.EPERM) && time.Now().Before(reaped):
+			time.Sleep(zombiePoll)
+		case errors.Is(err, syscall.EPERM):
+			return fmt.Errorf("%w: for %s, the group held no process the driver may signal, only ones of another user or ones that exited and no parent reaped", err, zombieWait)
+		default:
+			return err
+		}
 	}
-	return err
 }
 
 func exitSignal(ps *os.ProcessState) string {

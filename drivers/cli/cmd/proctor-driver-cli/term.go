@@ -29,13 +29,14 @@ type ttySpec struct {
 }
 
 type term struct {
-	mu     sync.Mutex
-	screen *terminal.Screen
-	start  time.Time
-	last   time.Time
-	out    *io.PipeWriter
-	master *os.File
-	resize func(cols, rows int) error
+	mu       sync.Mutex
+	screen   *terminal.Screen
+	start    time.Time
+	last     time.Time
+	out      *io.PipeWriter
+	master   *os.File
+	settings *os.File
+	resize   func(cols, rows int) error
 
 	inMu    sync.Mutex
 	in      io.Writer
@@ -113,16 +114,20 @@ func (t *term) keys(names []string, paste, text *string) []byte {
 		out = append(out, *text...)
 	}
 	k, _ := t.screen.Keys(names)
+	t.last = time.Now()
 	return append(out, k...)
 }
 
 func (t *term) setSize(cols, rows int) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	oldCols, oldRows := t.screen.Size()
+	t.screen.Resize(cols, rows)
 	if err := t.resize(cols, rows); err != nil {
+		t.screen.Resize(oldCols, oldRows)
 		return err
 	}
-	t.mu.Lock()
-	t.screen.Resize(cols, rows)
-	t.mu.Unlock()
+	t.last = time.Now()
 	return nil
 }
 
@@ -179,12 +184,12 @@ func (p *process) screenFact() (map[string]any, string) {
 			state = "was ended by SIG" + sig
 		}
 	}
-	if t.master != nil {
-		if echo, canonical, err := lineSettings(t.master); err == nil {
+	if t.settings != nil {
+		if echo, canonical, err := lineSettings(t.settings); err == nil {
 			fact["tty"] = map[string]any{"echo": echo, "canonical": canonical}
 		}
 	}
-	return fact, fmt.Sprintf("command %s (pid %d%s) %s; its %d × %d screen last changed %d ms ago, cursor at row %d, column %d", p.c.Name, p.pid, p.where, state, snap.Cols, snap.Rows, settled, snap.CursorRow, snap.CursorCol)
+	return fact, fmt.Sprintf("command %s (pid %d%s) %s; its %d × %d screen last changed, or was typed into or resized, %d ms ago, cursor at row %d, column %d", p.c.Name, p.pid, p.where, state, snap.Cols, snap.Rows, settled, snap.CursorRow, snap.CursorCol)
 }
 
 func screenExcerpt(fact map[string]any) string {

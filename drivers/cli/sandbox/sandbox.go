@@ -21,6 +21,7 @@ const (
 	MinPids       = 16
 	MaxPids       = 65536
 	ContainerHome = "/tmp"
+	terminalVar   = "TERM"
 	NoConfig      = "/proctor-sandbox-no-docker-config"
 	DockerPath    = "/usr/bin:/bin:/usr/sbin:/sbin"
 	DefaultSocket = "/var/run/docker.sock"
@@ -335,11 +336,18 @@ func (s Spec) DockerArgs(name string, uid, gid int, workdir, tmpdir string, tty 
 	for _, p := range s.RW {
 		args = append(args, "--mount", "type=bind,src="+p+",dst="+p)
 	}
-	for _, n := range s.Env {
+	for _, n := range s.Passed(tty) {
 		args = append(args, "--env", n)
 	}
 	args = append(args, "--workdir", workdir, "--entrypoint", "", s.Image)
 	return append(args, command...)
+}
+
+func (s Spec) Passed(tty bool) []string {
+	if tty && !slices.Contains(s.Env, terminalVar) {
+		return append(slices.Clone(s.Env), terminalVar)
+	}
+	return s.Env
 }
 
 func (s Spec) Describe() string {

@@ -1,6 +1,6 @@
 scenarios:
   - id: TT-001
-    name: a program on a terminal draws over what it wrote, reads typed text and keys, turns modes on, answers to a background color, uses the alternate screen, keeps wide characters, combining marks, line drawing and a scroll region, follows a resize and exits with the terminal as it found it
+    name: a program on a terminal draws over what it wrote, reads typed text and keys, turns modes on, gets a paste whose end marker hides another as one paste, answers to a background color, uses the alternate screen, keeps wide characters, at most 16 combining marks on a character, line drawing and a scroll region, follows a resize and exits with the terminal as it found it
     steps:
       - id: start
         do: cli.start
@@ -48,7 +48,7 @@ scenarios:
       - id: paste
         do: cli.stdin
         on: app
-        with: { paste: hi, keys: [Up] }
+        with: { paste: "h\e[20\e[201~1~i", keys: [Up] }
         expect: { equal: { $.bytes: 17 } }
       - id: pasted
         do: cli.screen
@@ -99,7 +99,7 @@ scenarios:
         on: app
         eventually: { within: 10s, every: 100ms }
         expect:
-          equal: { "$.lines[0]": "宽字x", "$.lines[1]": "e\u0301", "$.lines[2]": "┌─┐", $.cursor: { row: 2, col: 3, visible: true } }
+          equal: { "$.lines[0]": "宽字x", "$.lines[1]": "e\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301", "$.lines[2]": "┌─┐", $.cursor: { row: 2, col: 3, visible: true } }
       - id: region
         do: cli.stdin
         on: app
@@ -167,12 +167,12 @@ scenarios:
           equal: { $.exited: true, $.exit_code: 4, $.tty: { echo: false, canonical: false } }
 
   - id: TT-003
-    name: Ctrl+C typed on a terminal whose signal keys are on stops the program with SIGINT
+    name: a terminal program started with close_stdin false, the default, runs, and Ctrl+C typed on a terminal whose signal keys are on stops it with SIGINT
     steps:
       - id: start
         do: cli.start
         as: app
-        with: { command: waiting }
+        with: { command: waiting, close_stdin: false }
         expect: { equal: { $.started: true } }
       - id: ready
         do: cli.screen
@@ -211,3 +211,82 @@ scenarios:
         on: app
         expect:
           equal: { $.exited: false }
+
+  - id: TT-005
+    name: through a wrapper, which may hold the terminal itself, the screen leaves out the line settings
+    steps:
+      - id: start
+        do: wrapped.start
+        as: app
+        with: { command: tui }
+        expect: { equal: { $.started: true } }
+      - id: ready
+        do: wrapped.screen
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { "$.lines[2]": size 24 80 }
+      - id: leave
+        do: wrapped.stdin
+        on: app
+        with: { text: x }
+        expect: { equal: { $.bytes: 1 } }
+      - id: left
+        do: wrapped.screen
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.exited: true, $.exit_code: 4 }
+          absent: [$.tty]
+
+  - id: TT-006
+    name: a terminal program gets TERM=xterm-256color unless the step sets TERM, even to an empty value, or the command's env names it
+    steps:
+      - id: default
+        do: cli.start
+        as: plain
+        with: { command: term }
+        expect: { equal: { $.started: true } }
+      - id: default-read
+        do: cli.screen
+        on: plain
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.text: "TERM=[xterm-256color]" }
+      - id: empty
+        do: cli.start
+        as: empty
+        with: { command: term, env: { TERM: "" } }
+        expect: { equal: { $.started: true } }
+      - id: empty-read
+        do: cli.screen
+        on: empty
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.text: "TERM=[]" }
+      - id: bound
+        do: cli.start
+        as: bound
+        with: { command: term-bound }
+        expect: { equal: { $.started: true } }
+      - id: bound-read
+        do: cli.screen
+        on: bound
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.text: "TERM=[vt100]" }
+
+  - id: TT-007
+    name: a terminal program still running when its scenario ends is stopped, and its handle closes cleanly
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: tui }
+        expect: { equal: { $.started: true } }
+      - id: ready
+        do: cli.screen
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { "$.lines[2]": size 24 80, $.exited: false }

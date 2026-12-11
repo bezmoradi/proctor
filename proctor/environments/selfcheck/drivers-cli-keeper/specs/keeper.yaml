@@ -1,0 +1,41 @@
+scenarios:
+  - id: KP-001
+    name: when the cli driver ends without closing its handles, its keeper stops a terminal program's session, which ignores the SIGHUP the closed terminal sends, and a piped program's group
+    steps:
+      - id: terminal
+        do: cli.start
+        as: terminal
+        with: { command: held-terminal }
+        expect: { equal: { $.started: true } }
+      - id: terminal-ready
+        do: cli.screen
+        on: terminal
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.text: ready }
+      - id: piped
+        do: cli.start
+        as: piped
+        with: { command: held-piped }
+        expect: { equal: { $.started: true } }
+      - id: piped-ready
+        do: cli.output
+        on: piped
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.stdout_text: "ready\n" }
+      - id: running
+        do: killer.run
+        with: { command: left }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: "terminal running\npiped running\n" }
+      - id: kill
+        do: killer.run
+        with: { command: kill-driver }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: stopped
+        do: killer.run
+        with: { command: left }
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: "terminal stopped\npiped stopped\n" }

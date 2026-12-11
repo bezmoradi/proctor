@@ -192,7 +192,7 @@ func (v *validation) checkTerminal(args map[string]any, c *command, op string) {
 	case op != opStart:
 		v.add(processRule, "$.do", "command %s runs on a terminal, so a step starts it with cli.start, types into it with cli.stdin and reads its screen with cli.screen; cli.run can't run it", c.Name)
 		return
-	case args["stdin"] != nil || args["close_stdin"] != nil:
+	case args["stdin"] != nil || args["close_stdin"] == true:
 		v.add(processRule, "$.with", "command %s runs on a terminal, which has no stdin to fill or close when it starts; type into it with cli.stdin once it runs", c.Name)
 	}
 }

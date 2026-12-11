@@ -238,6 +238,9 @@ func startProcess(r run, c *command) (*process, error) {
 		pr, pw := io.Pipe()
 		t := newTerm(*r.tty, master, pw)
 		t.master = master
+		if !r.wrapped {
+			t.settings = master
+		}
 		t.resize = func(cols, rows int) error { return resizeTerminal(master, cols, rows) }
 		p.tty, ops.tty, p.in = t, t, ttyInput{t}
 		go p.stdout.drain(pr)

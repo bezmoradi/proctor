@@ -24,6 +24,32 @@ drivers:
           kind: act
           targets: [screen]
           start: true
+        term:
+          program: sh
+          args: [-c, "printf 'TERM=[%s]\\n' \"$(printenv TERM || echo unset)\"; exec sleep 30"]
+          kind: act
+          targets: [screen]
+          start: true
+          terminal: true
+          step_env: [TERM]
+        term-bound:
+          program: sh
+          args: [-c, "printf 'TERM=[%s]\\n' \"$(printenv TERM || echo unset)\"; exec sleep 30"]
+          kind: act
+          targets: [screen]
+          start: true
+          terminal: true
+          env: [TERM]
+  wrapped:
+    official: cli
+    policy:
+      commands:
+        tui:
+          program: proctor/environments/selfcheck/drivers-cli-terminal/bin/tui.sh
+          kind: act
+          targets: [screen]
+          start: true
+          terminal: true
 environment:
   up: env/up.sh
   down: env/down.sh

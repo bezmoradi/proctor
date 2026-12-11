@@ -5,7 +5,11 @@ import (
 	"strings"
 )
 
-const MaxKeys = 256
+const (
+	MaxKeys    = 256
+	pasteStart = "\x1b[200~"
+	pasteEnd   = "\x1b[201~"
+)
 
 var plainKeys = map[string]string{
 	"Enter":     "\r",
@@ -78,5 +82,8 @@ func (s *Screen) Paste(text string) []byte {
 	if !s.modes.BracketedPaste {
 		return []byte(text)
 	}
-	return []byte("\x1b[200~" + strings.ReplaceAll(text, "\x1b[201~", "") + "\x1b[201~")
+	for strings.Contains(text, pasteEnd) {
+		text = strings.ReplaceAll(text, pasteEnd, "")
+	}
+	return []byte(pasteStart + text + pasteEnd)
 }

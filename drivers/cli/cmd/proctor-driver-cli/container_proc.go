@@ -172,6 +172,9 @@ func (d *driver) startContainer(ctx context.Context, r run, c *command) (*proces
 	case <-cctx.Done():
 	}
 	if pid == 0 {
+		if p.tty != nil {
+			p.tty.close()
+		}
 		_ = a.conn.Close()
 		<-ended
 		<-p.stderr.done
