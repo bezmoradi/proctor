@@ -6,7 +6,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 
 - **Yes**: validation sees the use, and names where, because the configuration, the manifest or a specification shows it.
 - **Partly**: seen where the use shows before anything runs, as the column says, and not elsewhere. A use seen through the type a driver's fact schema gives a path is found by `validate` and `run`, which start the drivers, and not by an authoritative run refused before it starts them.
-- **No**: nothing in the specification set shows the use, because the feature is something Proctor does (a check, a message, a report field, a `proctor diff` change), a command or flag, or a binding key. To keep out a release without it, give `requires.proctor` a release that has it, such as `"0.15.2"`.
+- **No**: nothing in the specification set shows the use, because the feature is something Proctor does (a check, a message, a report field, a `proctor diff` change), a command or flag, or a binding key. To keep out a release without it, give `requires.proctor` a release that has it, such as `"0.16.2"`.
 
 | Feature | What it means | INT-22 |
 |---|---|---|
@@ -435,7 +435,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `run.script_log_tail` | A failed `prepare`, `up` or `down` shows its log's last lines, scrubbed, in the terminal and as `log_tail` in the report; a failed `prepare` is reported once, not per instance | No |
 | `run.stop_leftovers` | After `down`, Proctor stops what is still in the scripts' process group (`left_running`) | No |
 | `sandbox` | `proctor-sandbox`, shipped with `proctor`, runs a program in a Docker container without network, with a read-only root and only the folders and variables it is given, and removes the container even when it is killed; as the cli binding's `wrapper`, the cli driver checks its options (CLI-02) and reports `proof sandbox: proven` ([proctor-sandbox](drivers/programs.md#proctor-sandbox)) | No: a program |
-| `sandbox.socket_folders` | `proctor-sandbox` refuses a `--ro` or `--rw` folder that holds the Docker socket it uses, or is named as Docker's socket or a folder that holds it, as the cli `container` proof reads them ([proctor-sandbox](drivers/programs.md#proctor-sandbox)) | No |
+| `sandbox.socket_folders` | `proctor-sandbox` refuses a `--ro` or `--rw` folder that holds a Docker socket where this user's clients find one, rootless Docker's and Docker Desktop's included, or is named as Docker's socket or a folder that holds one, by the rule the cli `container` proof uses, which also counts `/run/user` and the folders in it ([proctor-sandbox](drivers/programs.md#proctor-sandbox)) | No |
 | `sandbox.tmpdir_first_rw` | `proctor-sandbox` gives the program the first `--rw` folder as `TMPDIR`, or `/tmp` without one, so Proctor's own `TMPDIR` can stay outside every mounted folder | No |
 | `save.capture` | `save` with `from` and `capture` | Yes: `capture` |
 | `save.secret` | `save` with `secret: true` | Yes: `secret: true` |

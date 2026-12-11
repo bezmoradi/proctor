@@ -26,7 +26,7 @@ const (
 	DefaultSocket = "/var/run/docker.sock"
 )
 
-var socketFolders = []string{"/", "/run", "/var/run", "/var", "/var/lib/docker", "/run/host-services"}
+var socketFolders = []string{"/", "/run", "/var/run", "/var", "/var/lib/docker", "/run/host-services", "/run/user"}
 
 var DockerPrograms = []string{
 	"/usr/bin/docker",
@@ -202,19 +202,33 @@ func DockerSocketPath(p string) bool {
 	switch {
 	case base == "docker.sock", base == "docker.proxy.sock", strings.HasSuffix(base, ".sock") && strings.Contains(base, "docker"):
 		return true
-	case slices.Contains(socketFolders, p), strings.HasPrefix(p, "/var/lib/docker/"):
+	case slices.Contains(socketFolders, p), strings.HasPrefix(p, "/var/lib/docker/"), strings.HasPrefix(p, "/run/user/"):
 		return true
 	}
 	return false
 }
 
 func socketPlaces() []string {
-	var out []string
-	if dir, err := filepath.EvalSymlinks(filepath.Dir(DefaultSocket)); err == nil {
-		out = append(out, filepath.Join(dir, filepath.Base(DefaultSocket)))
+	paths := []string{DefaultSocket, fmt.Sprintf("/run/user/%d/docker.sock", os.Getuid())}
+	if d := os.Getenv("XDG_RUNTIME_DIR"); filepath.IsAbs(d) {
+		paths = append(paths, filepath.Join(d, "docker.sock"))
 	}
-	if real, err := filepath.EvalSymlinks(DefaultSocket); err == nil && !slices.Contains(out, real) {
-		out = append(out, real)
+	if h, err := os.UserHomeDir(); err == nil && filepath.IsAbs(h) {
+		paths = append(paths, filepath.Join(h, ".docker", "run", "docker.sock"), filepath.Join(h, ".docker", "desktop", "docker.sock"))
+	}
+	var out []string
+	add := func(p string) {
+		if !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	for _, p := range paths {
+		if dir, err := filepath.EvalSymlinks(filepath.Dir(p)); err == nil {
+			add(filepath.Join(dir, filepath.Base(p)))
+		}
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			add(real)
+		}
 	}
 	return out
 }
@@ -227,6 +241,10 @@ func (s Spec) Check() error {
 	var msgs []string
 	sockets := socketPlaces()
 	check := func(flag, p string) {
+		if DockerSocketPath(p) {
+			msgs = append(msgs, fmt.Sprintf("%s %s is named as Docker's socket or a folder that holds one, so a command could reach Docker, which controls this machine; mount a folder that holds no socket", flag, p))
+			return
+		}
 		real, err := filepath.EvalSymlinks(p)
 		if err != nil {
 			msgs = append(msgs, fmt.Sprintf("%s %s can't be read: %v", flag, p, unwrap(err)))
@@ -242,12 +260,10 @@ func (s Spec) Check() error {
 			msgs = append(msgs, fmt.Sprintf("%s %s can't be read: %v", flag, p, unwrap(err)))
 		case !fi.IsDir() && !fi.Mode().IsRegular():
 			msgs = append(msgs, fmt.Sprintf("%s %s is neither a folder nor a regular file, such as a socket or a device, which the container mustn't reach", flag, p))
-		case DockerSocketPath(p):
-			msgs = append(msgs, fmt.Sprintf("%s %s is named as Docker's socket or a folder that holds it, so a command could reach Docker, which controls this machine; mount a folder that holds no socket", flag, p))
 		default:
 			for _, sock := range sockets {
 				if Within(sock, p) {
-					msgs = append(msgs, fmt.Sprintf("%s %s holds %s, Docker's socket or the link docker reaches it by, so a command could reach Docker, which controls this machine; mount a folder that holds no socket", flag, p, sock))
+					msgs = append(msgs, fmt.Sprintf("%s %s holds %s, a Docker socket or the link docker reaches one by, so a command could reach Docker, which controls this machine; mount a folder that holds no socket", flag, p, sock))
 					break
 				}
 			}
