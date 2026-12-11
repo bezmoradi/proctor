@@ -170,7 +170,7 @@ The container is named `proctor-sandbox-<16 hex digits>` and removed when the pr
 Before Docker runs, it refuses (exit 125):
 
 - an option it doesn't know, a value missing, an image without a digest, `--memory` or `--pids` out of range, and no `--`;
-- a path that isn't clean and absolute, `/`, one holding a comma, a quote, a backslash or a control character, one with a symbolic link anywhere on it, one that is neither a folder nor a regular file, such as Docker's socket, one given twice, and any path inside a `--rw` folder, where a command could swap it for a link to elsewhere before the next container mounts it;
+- a path that isn't clean and absolute, `/`, one holding a comma, a quote, a backslash or a control character, one with a symbolic link anywhere on it, one that is neither a folder nor a regular file, such as Docker's socket (a folder that holds a socket, such as `/run` or `/var/run`, isn't refused, and a command in the container can then reach the socket as far as its permissions allow, so don't mount one), one given twice, and any path inside a `--rw` folder, where a command could swap it for a link to elsewhere before the next container mounts it;
 - `--env HOME` or `TMPDIR`, which it sets itself, and a `DOCKER_`, `LD_` or `DYLD_` variable, which would change how `docker` runs on the host;
 - a current folder outside the mounted folders.
 
