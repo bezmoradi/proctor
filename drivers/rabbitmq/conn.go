@@ -242,8 +242,7 @@ func code(err error) int {
 	if err == nil {
 		return 0
 	}
-	var ae *amqp.Error
-	if errors.As(err, &ae) {
+	if ae, ok := errors.AsType[*amqp.Error](err); ok {
 		return ae.Code
 	}
 	return -1

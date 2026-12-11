@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"strings"
 	"sync"
@@ -73,9 +74,7 @@ func (s *Server) Stop(wait time.Duration) {
 	s.stopped = true
 	close(s.stop)
 	conns := make(map[*websocket.Conn]*Session, len(s.conns))
-	for c, sess := range s.conns {
-		conns[c] = sess
-	}
+	maps.Copy(conns, s.conns)
 	s.mu.Unlock()
 	for c, sess := range conns {
 		s.journal.update(func() {
@@ -120,7 +119,7 @@ func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func headerHas(h http.Header, name, token string) bool {
 	for _, v := range h.Values(name) {
-		for _, part := range strings.Split(v, ",") {
+		for part := range strings.SplitSeq(v, ",") {
 			if strings.EqualFold(strings.TrimSpace(part), token) {
 				return true
 			}
@@ -137,9 +136,7 @@ func (s *Server) handshake(w http.ResponseWriter, r *http.Request) {
 	}
 	query := r.URL.Query()
 	matchOn := map[string][]string{"host": {r.Host}}
-	for k, v := range header {
-		matchOn[k] = v
-	}
+	maps.Copy(matchOn, header)
 	route := s.routes.match(requestSegments(escaped), query, matchOn)
 	sess := &Session{Kind: "session", Path: escaped, TLS: r.TLS != nil, Query: map[string][]string{}, Headers: map[string][]string{}, Messages: []Message{}, Matched: []int{}}
 	for k, v := range query {

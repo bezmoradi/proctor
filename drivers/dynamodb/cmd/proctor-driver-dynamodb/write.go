@@ -169,8 +169,7 @@ func (d *driver) update(ctx context.Context, a updateArgsT) (protocol.CallResult
 		ReturnValuesOnConditionCheckFailure: types.ReturnValuesOnConditionCheckFailureAllOld,
 	})
 	if err != nil {
-		var cf *types.ConditionalCheckFailedException
-		if errors.As(err, &cf) {
+		if cf, ok := errors.AsType[*types.ConditionalCheckFailedException](err); ok {
 			return protocol.CallResult{}, d.unmet(opUpdate, t, a.Key, a.Condition, cf.Item, "changed")
 		}
 		return protocol.CallResult{}, d.classify(ctx, err, "update on "+a.Table)
@@ -218,8 +217,7 @@ func (d *driver) delete(ctx context.Context, a deleteArgsT) (protocol.CallResult
 	}
 	out, err := d.client.DeleteItem(ctx, in)
 	if err != nil {
-		var cf *types.ConditionalCheckFailedException
-		if errors.As(err, &cf) {
+		if cf, ok := errors.AsType[*types.ConditionalCheckFailedException](err); ok {
 			return protocol.CallResult{}, d.unmet(opDelete, t, a.Key, a.Condition, cf.Item, "deleted")
 		}
 		return protocol.CallResult{}, d.classify(ctx, err, "delete on "+a.Table)

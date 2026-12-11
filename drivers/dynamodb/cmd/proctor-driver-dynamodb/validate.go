@@ -138,8 +138,7 @@ func (v *validation) names(rule, path, what string, m map[string]any) bool {
 
 func (v *validation) values(path string, m map[string]any) {
 	if _, err := toValidate.attrMap(m, path); err != nil {
-		var ae *attrError
-		if errors.As(err, &ae) {
+		if ae, ok := errors.AsType[*attrError](err); ok {
 			v.add("DDB-05", ae.at, "%s", ae.msg)
 		} else {
 			v.add("DDB-05", path, "%v", err)

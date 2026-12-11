@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -96,9 +97,7 @@ func answerFact(extra map[string]any) map[string]any {
 		"body_truncated": map[string]any{"type": "boolean"},
 		"notifications":  notificationsSchema,
 	}
-	for k, v := range extra {
-		props[k] = v
-	}
+	maps.Copy(props, extra)
 	return closed(props, "status", "headers", "error")
 }
 

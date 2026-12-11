@@ -195,8 +195,7 @@ func (c *conn) query(ctx context.Context, q string, args []any) ([]string, [][]a
 }
 
 func (c *conn) fail(ctx context.Context, err error, what string) error {
-	var me *gomysql.MySQLError
-	if !errors.As(err, &me) {
+	if _, ok := errors.AsType[*gomysql.MySQLError](err); !ok {
 		c.broken = true
 	}
 	return c.classify(ctx, err, what)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -257,8 +258,8 @@ func contentText(v any) string {
 }
 
 func lastUserText(msgs []any) string {
-	for i := len(msgs) - 1; i >= 0; i-- {
-		msg, ok := msgs[i].(map[string]any)
+	for _, msg := range slices.Backward(msgs) {
+		msg, ok := msg.(map[string]any)
 		if ok && msg["role"] == "user" {
 			return contentText(msg["content"])
 		}

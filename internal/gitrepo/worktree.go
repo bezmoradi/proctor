@@ -24,7 +24,7 @@ func (r *Repo) WorkingTree() (map[string]Entry, map[string]WorkingFile, error) {
 	}
 	entries := map[string]Entry{}
 	changed := map[string]bool{}
-	for _, rec := range bytes.Split(staged, []byte{0}) {
+	for rec := range bytes.SplitSeq(staged, []byte{0}) {
 		if len(rec) == 0 {
 			continue
 		}
@@ -47,7 +47,7 @@ func (r *Repo) WorkingTree() (map[string]Entry, map[string]WorkingFile, error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		for _, p := range bytes.Split(out, []byte{0}) {
+		for p := range bytes.SplitSeq(out, []byte{0}) {
 			if len(p) > 0 && !bytes.HasSuffix(p, []byte{'/'}) {
 				changed[string(p)] = true
 			}

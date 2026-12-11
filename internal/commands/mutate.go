@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -239,8 +240,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	out, err := mutate.Run(ctx, plan)
 	ended := time.Now().UTC()
 	if err != nil {
-		var te *mutate.TreeError
-		if errors.As(err, &te) {
+		if _, ok := errors.AsType[*mutate.TreeError](err); ok {
 			return refuse(err.Error())
 		}
 		fmt.Fprintln(stderr, "proctor mutate: "+safe(err.Error()))
@@ -426,10 +426,8 @@ func killer(r mutate.Result) (mutate.Failure, bool) {
 		return mutate.Failure{}, false
 	}
 	for _, f := range r.Failures {
-		for _, id := range r.KilledBy {
-			if f.Scenario == id {
-				return f, true
-			}
+		if slices.Contains(r.KilledBy, f.Scenario) {
+			return f, true
 		}
 	}
 	return r.Failures[0], true
@@ -521,14 +519,15 @@ func errorLine(f mutate.Failure) string {
 }
 
 func assertionText(a runner.Assertion) string {
-	text := describe(a)
+	var text strings.Builder
+	text.WriteString(describe(a))
 	if len(a.Secrets) > 0 {
-		text += "; it holds " + strings.Join(a.Secrets, " and ") + ", shown as [redacted]"
+		text.WriteString("; it holds " + strings.Join(a.Secrets, " and ") + ", shown as [redacted]")
 	}
 	for _, why := range a.Redacted {
-		text += "; " + why
+		text.WriteString("; " + why)
 	}
-	return text
+	return text.String()
 }
 
 func onlyScenarios(specs []runner.SpecFile, ids []string) []runner.SpecFile {

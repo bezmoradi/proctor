@@ -12,6 +12,7 @@ import (
 	"io"
 	"net"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -228,9 +229,8 @@ func (d *Driver) peek(ctx context.Context, raw any) (protocol.CallResult, error)
 	rerr := d.release(ctx, q, h)
 	switch {
 	case rerr != nil && perr != nil:
-		var e *protocol.Error
 		before := perr.Error()
-		if errors.As(perr, &e) {
+		if e, ok := errors.AsType[*protocol.Error](perr); ok {
 			before = e.Message
 		}
 		return protocol.CallResult{}, protocol.Errorf(rerr.Data.Cause, "%s; the peek had already failed: %s", rerr.Message, before)
@@ -434,7 +434,7 @@ func (d *Driver) onQueue(ctx context.Context, q *queue, guard bool) (int64, erro
 	}
 	ask := names
 	if guard {
-		ask = append(ask[:len(ask):len(ask)], types.QueueAttributeNameRedrivePolicy)
+		ask = append(slices.Clip(ask), types.QueueAttributeNameRedrivePolicy)
 	}
 	out, err := d.client.GetQueueAttributes(ctx, &awssqs.GetQueueAttributesInput{QueueUrl: aws.String(q.url), AttributeNames: ask})
 	if err != nil {

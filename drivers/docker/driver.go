@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"strconv"
 	"strings"
@@ -49,9 +50,7 @@ func object(props map[string]any) map[string]any {
 
 func nullable(o map[string]any) map[string]any {
 	out := map[string]any{}
-	for k, v := range o {
-		out[k] = v
-	}
+	maps.Copy(out, o)
 	out["type"] = []string{"object", "null"}
 	return out
 }
@@ -294,16 +293,14 @@ func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 }
 
 func statProblem(err error) string {
-	var pe *fs.PathError
-	if errors.As(err, &pe) {
+	if pe, ok := errors.AsType[*fs.PathError](err); ok {
 		return oneLine(pe.Err.Error())
 	}
 	return "it can't be examined"
 }
 
 func readyFailure(err error) protocol.ReadyResult {
-	var e *protocol.Error
-	if errors.As(err, &e) {
+	if e, ok := errors.AsType[*protocol.Error](err); ok {
 		return protocol.ReadyResult{Detail: e.Message, Lasting: e.Data.Lasting}
 	}
 	return protocol.ReadyResult{Detail: err.Error()}

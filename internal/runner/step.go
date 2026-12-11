@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -522,10 +523,8 @@ func (r *Runner) scanFact(h *host, window uint64, paths []string, fact any) []le
 func vacuityOf(checks []check, s sampleResult, op string) string {
 	var why []string
 	add := func(w string) {
-		for _, seen := range why {
-			if seen == w {
-				return
-			}
+		if slices.Contains(why, w) {
+			return
 		}
 		why = append(why, w)
 	}

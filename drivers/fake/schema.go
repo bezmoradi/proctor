@@ -2,6 +2,7 @@ package fake
 
 import (
 	"encoding/json"
+	"slices"
 	"sort"
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
@@ -124,24 +125,14 @@ const (
 )
 
 func (m modeSpec) has(op string) bool {
-	for _, o := range m.ops {
-		if o == op {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(m.ops, op)
 }
 
 func (m modeSpec) field(name string) bool {
 	if _, ok := m.fields[name]; ok {
 		return true
 	}
-	for _, c := range fakerec.CommonFields {
-		if c == name {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(fakerec.CommonFields, name)
 }
 
 func (m modeSpec) fieldNames() []string {

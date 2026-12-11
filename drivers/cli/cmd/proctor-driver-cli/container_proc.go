@@ -85,8 +85,8 @@ func (s *pidSplit) Write(b []byte) (int, error) {
 		return s.out.Write(b)
 	}
 	n := len(b)
-	i := bytes.IndexByte(b, '\n')
-	if i < 0 {
+	before, after, ok := bytes.Cut(b, []byte{'\n'})
+	if !ok {
 		if len(s.head)+len(b) > 32 {
 			s.done = true
 			close(s.pid)
@@ -95,13 +95,13 @@ func (s *pidSplit) Write(b []byte) (int, error) {
 		s.head = append(s.head, b...)
 		return n, nil
 	}
-	s.head = append(s.head, b[:i]...)
+	s.head = append(s.head, before...)
 	s.done = true
 	if pid, err := strconv.Atoi(string(s.head)); err == nil && pid > 0 {
 		s.pid <- pid
 	}
 	close(s.pid)
-	if _, err := s.out.Write(b[i+1:]); err != nil {
+	if _, err := s.out.Write(after); err != nil {
 		return 0, err
 	}
 	return n, nil

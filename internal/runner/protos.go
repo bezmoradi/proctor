@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"maps"
 	"proctor/internal/integrity"
 	"proctor/internal/model"
 )
@@ -20,9 +21,7 @@ func withProtoFiles(cfg *model.Config, name string, policy any, probs *problems)
 	}
 	m, _ := policy.(map[string]any)
 	out := make(map[string]any, len(m)+1)
-	for k, v := range m {
-		out[k] = v
-	}
+	maps.Copy(out, m)
 	given := make(map[string]any, len(files))
 	for k, v := range files {
 		given[k] = v

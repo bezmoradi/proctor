@@ -227,8 +227,7 @@ func (r *repository) checkFile(wd, p, what, hint string) error {
 }
 
 func pathProblem(err error) string {
-	var pe *fs.PathError
-	if errors.As(err, &pe) {
+	if pe, ok := errors.AsType[*fs.PathError](err); ok {
 		return pe.Err.Error()
 	}
 	return err.Error()

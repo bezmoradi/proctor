@@ -980,10 +980,8 @@ func hasRunRef(v any) bool {
 			}
 		}
 	case []any:
-		for _, x := range t {
-			if hasRunRef(x) {
-				return true
-			}
+		if slices.ContainsFunc(t, hasRunRef) {
+			return true
 		}
 	}
 	return false
@@ -1055,22 +1053,12 @@ func (sc runScope) covers(p string) bool {
 
 func refersToRunScoped(v string) bool {
 	names, _ := refs.Names(v)
-	for _, n := range names {
-		if expr.RunScoped(n) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(names, expr.RunScoped)
 }
 
 func refersToSaved(v string) bool {
 	names, _ := refs.Names(v)
-	for _, n := range names {
-		if expr.VarName(n) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(names, expr.VarName)
 }
 
 func pinningPattern(x any, v string) (*regexp.Regexp, bool) {
@@ -1425,10 +1413,8 @@ func hasRef(v any) bool {
 			}
 		}
 	case []any:
-		for _, x := range t {
-			if hasRef(x) {
-				return true
-			}
+		if slices.ContainsFunc(t, hasRef) {
+			return true
 		}
 	}
 	return false

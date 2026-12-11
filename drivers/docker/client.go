@@ -223,12 +223,10 @@ func (c *client) get(ctx context.Context, p string, query url.Values, out any) e
 }
 
 func decodeProblem(err error) string {
-	var te *json.UnmarshalTypeError
-	if errors.As(err, &te) {
+	if te, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
 		return fmt.Sprintf("field %s holds a JSON %s", te.Field, te.Value)
 	}
-	var se *json.SyntaxError
-	if errors.As(err, &se) {
+	if se, ok := errors.AsType[*json.SyntaxError](err); ok {
 		return fmt.Sprintf("invalid JSON at byte %d", se.Offset)
 	}
 	return "it can't be decoded"

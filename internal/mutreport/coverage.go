@@ -162,7 +162,7 @@ func modules(root string, files []string) ([]module, error) {
 }
 
 func modulePath(data []byte) string {
-	for _, l := range strings.Split(string(data), "\n") {
+	for l := range strings.SplitSeq(string(data), "\n") {
 		l = strings.TrimSpace(l)
 		if i := strings.Index(l, "//"); i >= 0 {
 			l = strings.TrimSpace(l[:i])
@@ -218,7 +218,7 @@ func skippedDir(dir string) bool {
 	if dir == "." || dir == "" {
 		return false
 	}
-	for _, s := range strings.Split(dir, "/") {
+	for s := range strings.SplitSeq(dir, "/") {
 		if s == "vendor" || s == "testdata" || strings.HasPrefix(s, ".") || strings.HasPrefix(s, "_") {
 			return true
 		}

@@ -86,21 +86,22 @@ func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 }
 
 func (d *Driver) grant() string {
-	out := "resetkeys"
+	var out strings.Builder
+	out.WriteString("resetkeys")
 	for _, p := range d.patterns {
-		out += " ~" + p.text
+		out.WriteString(" ~" + p.text)
 	}
 	if len(d.channels) > 0 {
-		out += " resetchannels"
+		out.WriteString(" resetchannels")
 		for _, p := range d.channels {
-			out += " &" + p.text
+			out.WriteString(" &" + p.text)
 		}
 	}
-	out += " -@all " + grant
+	out.WriteString(" -@all " + grant)
 	if len(d.channels) > 0 {
-		out += " +subscribe +psubscribe"
+		out.WriteString(" +subscribe +psubscribe")
 	}
-	return out
+	return out.String()
 }
 
 func asMap(v any) map[string]any {
@@ -143,7 +144,7 @@ func (d *Driver) ruleProblems(prefix string, info map[string]any) []string {
 	var patterns []string
 	switch k := info["keys"].(type) {
 	case string:
-		for _, t := range strings.Fields(k) {
+		for t := range strings.FieldsSeq(k) {
 			switch {
 			case t == "allkeys":
 				patterns = append(patterns, "*")
@@ -247,7 +248,7 @@ func (d *Driver) channelProblems(prefix string, info map[string]any) []string {
 	var patterns []string
 	switch c := info["channels"].(type) {
 	case string:
-		for _, t := range strings.Fields(c) {
+		for t := range strings.FieldsSeq(c) {
 			switch {
 			case t == "allchannels":
 				patterns = append(patterns, "*")

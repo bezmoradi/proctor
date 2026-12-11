@@ -5,8 +5,10 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -1425,9 +1427,7 @@ type tableGroup struct {
 
 func (r *Runner) teardown(ctx context.Context, p string, sc model.Scenario, res *ScenarioResult, g *tableGroup, hs *handleSet) {
 	vars := expr.Vars{}
-	for k, v := range g.vars {
-		vars[k] = v
-	}
+	maps.Copy(vars, g.vars)
 	r.fixtureVars(vars)
 	r.cleanupSteps(ctx, p, sc, res, PhaseTeardown, sc.Teardown, vars, hs, g.ok && !g.failed, g.setup)
 }
@@ -1461,9 +1461,7 @@ func (r *Runner) tableCase(ctx context.Context, p string, sc model.Scenario, run
 	cleanVars := vars
 	if cleanVars == nil {
 		cleanVars = expr.Vars{}
-		for k, v := range g.vars {
-			cleanVars[k] = v
-		}
+		maps.Copy(cleanVars, g.vars)
 		addUUIDs(cleanVars, rowUUIDs(sc))
 		r.fixtureVars(cleanVars)
 	}
@@ -1516,9 +1514,7 @@ func (r *Runner) tableCaseSteps(ctx context.Context, p string, sc model.Scenario
 	}
 	addUUIDs(g.vars, tableUUIDs(sc))
 	vars := expr.Vars{}
-	for k, v := range g.vars {
-		vars[k] = v
-	}
+	maps.Copy(vars, g.vars)
 	addUUIDs(vars, rowUUIDs(sc))
 	r.fixtureVars(vars)
 	stop, failed, skippedAct := "", false, false
@@ -2000,10 +1996,5 @@ func sortedKeys[V any](m map[string]V) []string {
 }
 
 func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(list, s)
 }

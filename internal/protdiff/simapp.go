@@ -144,7 +144,7 @@ func pathRequest(kind, method, p string, ws bool) *appRequest {
 		return nil
 	}
 	var segs []simSeg
-	for _, raw := range strings.Split(p[1:], "/") {
+	for raw := range strings.SplitSeq(p[1:], "/") {
 		if strings.Contains(raw, "${") {
 			segs = append(segs, simSeg{param: true})
 			continue

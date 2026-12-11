@@ -2,6 +2,7 @@ package integrity
 
 import (
 	"proctor/internal/expr"
+	"slices"
 
 	"github.com/bezmoradi/proctor/protocol/refs"
 )
@@ -30,11 +31,8 @@ func (r *Report) checkSignatures(p, where string, with any) {
 			case !isText:
 				r.add(Invalid, "EXE-02", p, "%s: with: ${%s}: with.%s is %s, not text; a signature covers exact text, so send the body as text, such as body_text, and sign that", where, name, part.With, expr.KindOf(raw))
 			default:
-				for _, inner := range refs.NamesIn(text) {
-					if expr.IsHMAC(inner) {
-						r.add(Invalid, "EXE-02", p, "%s: with: ${%s}: with.%s holds a signature itself, so neither could be computed first; sign an argument that holds no signature", where, name, part.With)
-						break
-					}
+				if slices.ContainsFunc(refs.NamesIn(text), expr.IsHMAC) {
+					r.add(Invalid, "EXE-02", p, "%s: with: ${%s}: with.%s holds a signature itself, so neither could be computed first; sign an argument that holds no signature", where, name, part.With)
 				}
 			}
 		}

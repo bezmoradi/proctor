@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -144,10 +145,8 @@ func (c *conn) tableProblem(s selectStmt) string {
 	if s.keyspace != "" && s.keyspace != c.keyspace {
 		return fmt.Sprintf("the query reads %s.%s, in keyspace %s, but connection %s reads keyspace %s; declare another connection for keyspace %s in the cassandra driver's policy in proctor.yaml", s.keyspace, s.table, s.keyspace, c.name, c.keyspace, s.keyspace)
 	}
-	for _, t := range c.tables {
-		if t == s.table {
-			return ""
-		}
+	if slices.Contains(c.tables, s.table) {
+		return ""
 	}
 	return fmt.Sprintf("the query reads %s.%s, which connection %s doesn't declare (it declares %s); add the table to the connection's tables in proctor.yaml", c.keyspace, s.table, c.name, strings.Join(c.tables, ", "))
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -324,9 +325,7 @@ func boundFile(p string) error {
 
 func (s *service) runFile(project, name string) ([]byte, error) {
 	svc := map[string]any{}
-	for k, v := range s.config {
-		svc[k] = v
-	}
+	maps.Copy(svc, s.config)
 	if s.pin != "" {
 		svc["image"] = s.pin
 		svc["pull_policy"] = "never"
@@ -341,9 +340,7 @@ func (s *service) runFile(project, name string) ([]byte, error) {
 	}
 	labels := map[string]any{}
 	if l, ok := svc["labels"].(map[string]any); ok {
-		for k, v := range l {
-			labels[k] = v
-		}
+		maps.Copy(labels, l)
 	}
 	labels[jobLabel] = name
 	svc["labels"] = labels

@@ -11,6 +11,7 @@ import (
 	"math"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -207,10 +208,8 @@ func (rs *Routes) buildRedact(v any) *SpecError {
 	}
 	for i, p := range ps {
 		parts := strings.Split(p, ".")
-		for _, s := range parts {
-			if s == "" {
-				return errAt(at.Key("json_paths").Index(i), "%q must be names joined by dots, such as auth.token", p)
-			}
+		if slices.Contains(parts, "") {
+			return errAt(at.Key("json_paths").Index(i), "%q must be names joined by dots, such as auth.token", p)
 		}
 		rs.redactPaths = append(rs.redactPaths, parts)
 	}

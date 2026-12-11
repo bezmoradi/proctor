@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -552,12 +553,7 @@ func hasKey(m map[string]any, k string) bool {
 }
 
 func contains(l []string, s string) bool {
-	for _, v := range l {
-		if v == s {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(l, s)
 }
 
 func sortedKeys[V any](m map[string]V) []string {
@@ -594,7 +590,7 @@ func expand(v any, msg any) any {
 			return x
 		}
 		cur := msg
-		for _, seg := range strings.Split(strings.TrimPrefix(g[1], "."), ".") {
+		for seg := range strings.SplitSeq(strings.TrimPrefix(g[1], "."), ".") {
 			if seg == "" {
 				break
 			}

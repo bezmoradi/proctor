@@ -91,19 +91,19 @@ func (r *root) settleContainer(ctx context.Context, t *containerTarget, repo *lo
 	if r.real != "" {
 		return nil
 	}
-	at := ""
-	for _, name := range strings.Split(strings.TrimPrefix(r.given, "/"), "/") {
-		at += "/" + name
-		st, err := t.api.stat(ctx, t.id(), at)
+	var at strings.Builder
+	for name := range strings.SplitSeq(strings.TrimPrefix(r.given, "/"), "/") {
+		at.WriteString("/" + name)
+		st, err := t.api.stat(ctx, t.id(), at.String())
 		switch {
 		case errors.Is(err, errMissing):
-			return fmt.Errorf("%s isn't in %s; give the binding's roots.%s the path of a folder there before the run starts (%s)", at, t.describe(), r.name, bindingRule)
+			return fmt.Errorf("%s isn't in %s; give the binding's roots.%s the path of a folder there before the run starts (%s)", at.String(), t.describe(), r.name, bindingRule)
 		case err != nil:
-			return fmt.Errorf("%s in %s can't be read: %v (%s)", at, t.describe(), err, bindingRule)
+			return fmt.Errorf("%s in %s can't be read: %v (%s)", at.String(), t.describe(), err, bindingRule)
 		case st.Mode&fs.ModeSymlink != 0:
-			return fmt.Errorf("%s in %s is a symbolic link; give the binding's roots.%s the path of the folder itself, reached without a link, since the fs driver never follows one (%s)", at, t.describe(), r.name, bindingRule)
+			return fmt.Errorf("%s in %s is a symbolic link; give the binding's roots.%s the path of the folder itself, reached without a link, since the fs driver never follows one (%s)", at.String(), t.describe(), r.name, bindingRule)
 		case !st.Mode.IsDir():
-			return fmt.Errorf("%s in %s isn't a folder; give the binding's roots.%s the path of the folder whose files the steps read (%s)", at, t.describe(), r.name, bindingRule)
+			return fmt.Errorf("%s in %s isn't a folder; give the binding's roots.%s the path of the folder whose files the steps read (%s)", at.String(), t.describe(), r.name, bindingRule)
 		}
 	}
 	if err := t.repositoryMounts(r, repo); err != nil {
@@ -196,17 +196,17 @@ func joinPath(base, rel string) string {
 func (d *driver) locateContainer(ctx context.Context, r *root, rel string) (centry, error) {
 	t := d.target
 	id := t.id()
-	at := ""
-	for _, name := range strings.Split(strings.TrimPrefix(r.real, "/"), "/") {
-		at += "/" + name
-		st, err := t.api.stat(ctx, id, at)
+	var at strings.Builder
+	for name := range strings.SplitSeq(strings.TrimPrefix(r.real, "/"), "/") {
+		at.WriteString("/" + name)
+		st, err := t.api.stat(ctx, id, at.String())
 		switch {
 		case err == nil && st.Mode.IsDir() && st.Mode&fs.ModeSymlink == 0:
 			continue
 		case err != nil && !errors.Is(err, errMissing):
-			return centry{}, failf(protocol.CauseQueryError, "root %s: %s in %s can't be read: %v", r.name, at, t.describe(), err)
+			return centry{}, failf(protocol.CauseQueryError, "root %s: %s in %s can't be read: %v", r.name, at.String(), t.describe(), err)
 		}
-		return centry{}, failf(protocol.CauseQueryError, "root %s: %s in %s is no longer a folder reached without a link, so the driver reads nothing in it; keep the root's folder where it was, not moved, replaced or linked, while Proctor runs (%s)", r.name, at, t.describe(), readRule)
+		return centry{}, failf(protocol.CauseQueryError, "root %s: %s in %s is no longer a folder reached without a link, so the driver reads nothing in it; keep the root's folder where it was, not moved, replaced or linked, while Proctor runs (%s)", r.name, at.String(), t.describe(), readRule)
 	}
 	if rel == "" {
 		st, err := t.api.stat(ctx, id, r.real)

@@ -288,8 +288,7 @@ func (e *helperError) Error() string {
 }
 
 func asProtocol(err error, what string) error {
-	var he *helperError
-	if errors.As(err, &he) {
+	if he, ok := errors.AsType[*helperError](err); ok {
 		cause := he.cause
 		switch cause {
 		case protocol.CauseTimeout, protocol.CauseQueryError, protocol.CauseInvalidRequest, protocol.CauseUnreachable:
@@ -298,8 +297,7 @@ func asProtocol(err error, what string) error {
 		}
 		return protocol.Errorf(cause, "%s: %s", what, he.message)
 	}
-	var pe *protocol.Error
-	if errors.As(err, &pe) {
+	if pe, ok := errors.AsType[*protocol.Error](err); ok {
 		return pe
 	}
 	return protocol.Errorf(protocol.CauseDriverFailed, "%s: %v", what, err)

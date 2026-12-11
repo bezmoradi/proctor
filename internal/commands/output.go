@@ -763,14 +763,15 @@ func writeStepLine(w io.Writer, st runner.StepResult) {
 		if a.Claim != nil {
 			label += fmt.Sprintf(" claim[%d]", *a.Claim)
 		}
-		text := describe(a)
+		var text strings.Builder
+		text.WriteString(describe(a))
 		if len(a.Secrets) > 0 {
-			text += "; it holds " + strings.Join(a.Secrets, " and ") + ", shown as [redacted]"
+			text.WriteString("; it holds " + strings.Join(a.Secrets, " and ") + ", shown as [redacted]")
 		}
 		for _, why := range a.Redacted {
-			text += "; " + why
+			text.WriteString("; " + why)
 		}
-		fmt.Fprintf(w, "                    %s %s\n", safe(label)+":", safe(text))
+		fmt.Fprintf(w, "                    %s %s\n", safe(label)+":", safe(text.String()))
 		for _, d := range a.Differences {
 			fmt.Fprintf(w, "                      %s\n", safe(d))
 		}

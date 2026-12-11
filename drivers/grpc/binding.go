@@ -139,7 +139,7 @@ func hostNameProblem(host string) string {
 	if host == "" || len(host) > 253 {
 		return "isn't a host name"
 	}
-	for _, label := range strings.Split(host, ".") {
+	for label := range strings.SplitSeq(host, ".") {
 		if label == "" || len(label) > 63 || strings.HasPrefix(label, "-") || strings.HasSuffix(label, "-") {
 			return "isn't a host name"
 		}

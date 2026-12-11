@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -202,7 +203,7 @@ func (p Plan) prepare(ctx context.Context) *Script {
 	logPath := filepath.Join(p.LogDir, "prepare.log")
 	release, err := lifecycle.Lock(ctx, p.PrepareLock)
 	if err != nil {
-		return &Script{Script: lifecycle.Script{Path: p.Prepare, ExitCode: -1, Error: "couldn't take its lock: " + err.Error(), Log: logPath}}
+		return &Script{Path: p.Prepare, ExitCode: -1, Error: "couldn't take its lock: " + err.Error(), Log: logPath}
 	}
 	defer release()
 	s := p.script(ctx, nil, p.Prepare, p.RepoDir, nil, lifecycle.ScriptEnv("PROCTOR_INSTANCES=1", lifecycle.SharedDirVar+"="+p.SharedDir, lifecycle.CheckoutVar+"="+p.RepoDir), p.UpTimeout, logPath)
@@ -212,7 +213,7 @@ func (p Plan) prepare(ctx context.Context) *Script {
 func (p Plan) script(ctx context.Context, g *lifecycle.Group, path, workDir string, args, env []string, timeout time.Duration, logPath string) Script {
 	f, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return Script{Script: lifecycle.Script{Path: path, ExitCode: -1, Error: "cannot open its log: " + err.Error(), Log: logPath}}
+		return Script{Path: path, ExitCode: -1, Error: "cannot open its log: " + err.Error(), Log: logPath}
 	}
 	defer f.Close()
 	s := g.Run(ctx, path, workDir, args, env, timeout, f)
@@ -301,7 +302,7 @@ func (p Plan) one(ctx context.Context, src string, m *model.Mutant, out *Outcome
 			return res
 		}
 	}
-	res.Up = ptr(p.script(ctx, group, up, workDir, nil, env, p.UpTimeout, filepath.Join(p.LogDir, label+".up.log")))
+	res.Up = new(p.script(ctx, group, up, workDir, nil, env, p.UpTimeout, filepath.Join(p.LogDir, label+".up.log")))
 	if res.Up.OK() {
 		vars, err := lifecycle.ReadEnvFile(envFile)
 		if err != nil {
@@ -314,7 +315,7 @@ func (p Plan) one(ctx context.Context, src string, m *model.Mutant, out *Outcome
 		res.Verdict, res.Message = Errored, "the up script "+res.Up.Problem()
 		res.infraStop = upStop(res.Up, label, m != nil, p.KeepGoing, ctx.Err() != nil)
 	}
-	res.Down = ptr(p.script(context.WithoutCancel(ctx), group, down, workDir, nil, env, p.DownTimeout, filepath.Join(p.LogDir, label+".down.log")))
+	res.Down = new(p.script(context.WithoutCancel(ctx), group, down, workDir, nil, env, p.DownTimeout, filepath.Join(p.LogDir, label+".down.log")))
 	left, gerr := group.Stop()
 	res.LeftRunning = left
 	if gerr != nil {
@@ -455,10 +456,8 @@ func firstError(run *runner.Outcome) *Failure {
 
 func anyIn(want, got []string) bool {
 	for _, w := range want {
-		for _, g := range got {
-			if w == g {
-				return true
-			}
+		if slices.Contains(got, w) {
+			return true
 		}
 	}
 	return false
@@ -510,5 +509,3 @@ func emptyFolder(dir string) error {
 	}
 	return os.Mkdir(dir, 0o700)
 }
-
-func ptr[T any](v T) *T { return &v }

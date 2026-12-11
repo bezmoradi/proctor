@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -639,9 +640,9 @@ func stderrLine(raw string) string {
 			return strings.TrimSpace(l)
 		}
 	}
-	for i := len(lines) - 1; i >= 0; i-- {
-		l := strings.TrimSpace(lines[i])
-		if l == "" || l != strings.TrimLeft(lines[i], " \t") || strings.HasPrefix(l, "goroutine ") || strings.HasPrefix(l, "proctor: ") {
+	for _, line := range slices.Backward(lines) {
+		l := strings.TrimSpace(line)
+		if l == "" || l != strings.TrimLeft(line, " \t") || strings.HasPrefix(l, "goroutine ") || strings.HasPrefix(l, "proctor: ") {
 			continue
 		}
 		return l
@@ -657,8 +658,7 @@ func (sess *session) withStderr(c *protocol.Client, err error) error {
 	if hint == "" {
 		return err
 	}
-	var pe *protocol.Error
-	if errors.As(err, &pe) {
+	if pe, ok := errors.AsType[*protocol.Error](err); ok {
 		cp := *pe
 		cp.Message += hint
 		return &cp
@@ -889,8 +889,7 @@ func Describe(ctx context.Context, cfg *model.Config, specs []SpecFile, b *model
 }
 
 func asSetup(err error) *SetupError {
-	var se *SetupError
-	if errors.As(err, &se) {
+	if se, ok := errors.AsType[*SetupError](err); ok {
 		return se
 	}
 	return &SetupError{ExitCode: ExitError, Msgs: []string{err.Error()}}
@@ -1085,9 +1084,7 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 	info.Uses = append([]string(nil), res.Uses...)
 	if len(res.ShowsEntries) > 0 {
 		info.ShowsEntries = map[string]string{}
-		for k, v := range res.ShowsEntries {
-			info.ShowsEntries[k] = v
-		}
+		maps.Copy(info.ShowsEntries, res.ShowsEntries)
 	}
 	if res.StateCheck != nil {
 		info.StateCheck = *res.StateCheck
@@ -1231,8 +1228,7 @@ func refsIn(v any) []string {
 }
 
 func asProtocolError(err error) *protocol.Error {
-	var pe *protocol.Error
-	if errors.As(err, &pe) {
+	if pe, ok := errors.AsType[*protocol.Error](err); ok {
 		return pe
 	}
 	return protocol.Errorf(protocol.CauseDriverFailed, "%v", err)
@@ -1278,7 +1274,7 @@ func (sess *session) readFiles(op protocol.Operation, with any) (map[string]prot
 			out = map[string]protocol.File{}
 		}
 		sum := sha256.Sum256(data)
-		out[at] = protocol.File{FileInfo: protocol.FileInfo{Path: full, Size: int64(len(data)), SHA256: hex.EncodeToString(sum[:])}, Data: data}
+		out[at] = protocol.File{Path: full, Size: int64(len(data)), SHA256: hex.EncodeToString(sum[:]), Data: data}
 	}
 	return out, probs
 }

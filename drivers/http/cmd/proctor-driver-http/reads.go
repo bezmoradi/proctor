@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/big"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -405,10 +406,8 @@ func keyHasRef(v any) bool {
 			}
 		}
 	case []any:
-		for _, e := range x {
-			if keyHasRef(e) {
-				return true
-			}
+		if slices.ContainsFunc(x, keyHasRef) {
+			return true
 		}
 	}
 	return false

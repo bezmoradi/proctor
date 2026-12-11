@@ -72,10 +72,7 @@ func lineStart(r io.ReaderAt, size int64) (int64, error) {
 	end := size
 	buf := make([]byte, backChunk)
 	for end > 0 {
-		start := end - backChunk
-		if start < 0 {
-			start = 0
-		}
+		start := max(end-backChunk, 0)
 		n, err := r.ReadAt(buf[:end-start], start)
 		if err != nil && !errors.Is(err, io.EOF) {
 			return 0, err
@@ -188,8 +185,8 @@ func (r Rules) Read(line string) Reading {
 		return Reading{Entry: e, Parsed: true, Failing: r.failing(e.Level)}
 	}
 	for _, p := range runtimePrefixes {
-		if strings.HasPrefix(line, p.prefix) {
-			e := Entry{Level: p.level, Message: strings.TrimSpace(strings.TrimPrefix(line, p.prefix)), Line: line}
+		if after, ok0 := strings.CutPrefix(line, p.prefix); ok0 {
+			e := Entry{Level: p.level, Message: strings.TrimSpace(after), Line: line}
 			return Reading{Entry: e, Parsed: true, Failing: r.failing(p.level), Runtime: true}
 		}
 	}

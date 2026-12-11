@@ -47,12 +47,7 @@ func NewMatch(p Path, op string, value any) (Match, error) {
 }
 
 func (m Match) Holds(doc any) bool {
-	for _, v := range m.Path.Select(doc) {
-		if m.test(v) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(m.Path.Select(doc), m.test)
 }
 
 func (m Match) test(v any) bool {
@@ -63,10 +58,8 @@ func (m Match) test(v any) bool {
 	case OpContains:
 		switch x := v.(type) {
 		case []any:
-			for _, e := range x {
-				if m.equal(e) {
-					return true
-				}
+			if slices.ContainsFunc(x, m.equal) {
+				return true
 			}
 		case string:
 			want, ok := m.Value.(string)

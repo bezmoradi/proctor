@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -308,9 +309,7 @@ func (s *Server) addLogs(logs []*Log, now string) (int, string) {
 
 func (s *Server) statsLocked() Stats {
 	services := make(map[string]string, len(s.services))
-	for k, v := range s.services {
-		services[k] = v
-	}
+	maps.Copy(services, s.services)
 	return Stats{
 		Receiver:        Name + " " + Mode,
 		Version:         s.version,

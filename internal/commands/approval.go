@@ -120,12 +120,10 @@ func ciApproval(ctx context.Context, o approvalOptions, stdout, stderr io.Writer
 		return fail(eventExit(err), "%s", err.Error())
 	}
 	ch, err := protdiff.Compute(repo, base, head, o.config)
-	var refused *protdiff.RequiresError
-	if errors.As(err, &refused) {
+	if refused, ok := errors.AsType[*protdiff.RequiresError](err); ok {
 		return fail(exitInvalid, "%s", refused.Error())
 	}
-	var missing *protdiff.MissingConfigError
-	if errors.As(err, &missing) {
+	if missing, ok := errors.AsType[*protdiff.MissingConfigError](err); ok {
 		return fail(exitIntegrity, "INT-01: %s", missing.Error())
 	}
 	if err != nil {

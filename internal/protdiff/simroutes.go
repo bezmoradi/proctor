@@ -488,7 +488,7 @@ func parseSimRoute(n *yaml.Node, index int) (*simRoute, error) {
 	if r.path, ok = scalarText(nodeChild(m, "path")); !ok || !strings.HasPrefix(r.path, "/") {
 		return nil, fmt.Errorf("route %s has no path", id)
 	}
-	for _, raw := range strings.Split(r.path[1:], "/") {
+	for raw := range strings.SplitSeq(r.path[1:], "/") {
 		if simParam.MatchString(raw) {
 			r.segs = append(r.segs, simSeg{param: true})
 			continue

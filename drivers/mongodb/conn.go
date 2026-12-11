@@ -295,8 +295,8 @@ func (c *conn) ping(ctx context.Context) error {
 
 func optionNames(uri string) func(string) string {
 	names := map[string]string{}
-	if i := strings.IndexByte(uri, '?'); i >= 0 {
-		for _, pair := range strings.FieldsFunc(uri[i+1:], func(r rune) bool { return r == '&' || r == ';' }) {
+	if _, after, ok := strings.Cut(uri, "?"); ok {
+		for _, pair := range strings.FieldsFunc(after, func(r rune) bool { return r == '&' || r == ';' }) {
 			key, _, _ := strings.Cut(pair, "=")
 			if k, err := url.QueryUnescape(key); err == nil && k != "" {
 				names[strings.ToLower(k)] = k

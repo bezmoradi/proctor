@@ -580,11 +580,8 @@ func inBody(p string) bool {
 
 func (v *validation) checkHead(ex expectation, save map[string]string) {
 	at := ""
-	for _, p := range ex.paths() {
-		if inBody(p) {
-			at = "$.expect"
-			break
-		}
+	if slices.ContainsFunc(ex.paths(), inBody) {
+		at = "$.expect"
 	}
 	if at == "" {
 		for _, name := range sortedKeys(save) {

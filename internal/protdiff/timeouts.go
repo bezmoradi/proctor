@@ -2,6 +2,7 @@ package protdiff
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 )
@@ -108,9 +109,7 @@ func splitTimeouts(kind timeoutEntries, policy any) (map[string]string, any, boo
 	}
 	times := map[string]string{}
 	rest := map[string]any{}
-	for k, v := range pol {
-		rest[k] = v
-	}
+	maps.Copy(rest, pol)
 	stripped := map[string]any{}
 	for name, raw := range entries {
 		entry, isObject := raw.(map[string]any)

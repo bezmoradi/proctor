@@ -568,7 +568,7 @@ func identityCheckPath(p string) error {
 			return fmt.Errorf("%q contains a space or control character", p)
 		}
 	}
-	for _, seg := range strings.Split(p[1:], "/") {
+	for seg := range strings.SplitSeq(p[1:], "/") {
 		if seg == "." || seg == ".." {
 			return fmt.Errorf("%q contains a . or .. segment", p)
 		}

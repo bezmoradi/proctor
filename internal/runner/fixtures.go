@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/big"
 	"sort"
 	"strings"
@@ -65,9 +66,7 @@ func (r *Runner) fixtureVars(vars expr.Vars) {
 	if r.fix == nil {
 		return
 	}
-	for k, v := range r.fix.vars {
-		vars[k] = v
-	}
+	maps.Copy(vars, r.fix.vars)
 }
 
 func (r *Runner) fixtureScope(runID string) string {
@@ -339,8 +338,6 @@ func jwtExpiry(v any) (time.Time, bool) {
 
 func (r *Runner) fixtureBase(fs *fixtureState) expr.Vars {
 	vars := r.baseVars(fs.scope)
-	for k, v := range fs.uuids {
-		vars[k] = v
-	}
+	maps.Copy(vars, fs.uuids)
 	return vars
 }

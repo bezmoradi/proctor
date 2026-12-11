@@ -70,8 +70,7 @@ func invalidPath(format string, args ...any) error {
 }
 
 func pathErrorCode(err error) int {
-	var pe *pathError
-	if errors.As(err, &pe) {
+	if pe, ok := errors.AsType[*pathError](err); ok {
 		return pe.code
 	}
 	return exitError

@@ -171,7 +171,7 @@ func (rs *Routes) preflightRefusal(hdr http.Header, r *http.Request, segs []stri
 		return fmt.Sprintf("no route answers %s %s", method, r.URL.EscapedPath())
 	}
 	var asked []string
-	for _, h := range strings.Split(r.Header.Get("Access-Control-Request-Headers"), ",") {
+	for h := range strings.SplitSeq(r.Header.Get("Access-Control-Request-Headers"), ",") {
 		h = strings.ToLower(strings.TrimSpace(h))
 		if h == "" {
 			continue

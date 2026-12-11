@@ -89,8 +89,7 @@ func invalid(op string, err error) error {
 }
 
 func failed(ctx context.Context, what string, err error) error {
-	var le *chromedp.LoadError
-	if errors.As(err, &le) {
+	if le, ok := errors.AsType[*chromedp.LoadError](err); ok {
 		return protocol.Errorf(protocol.CauseUnreachable, "%s: the page didn't load: %s", what, le.ErrorText)
 	}
 	cause := errCause(ctx, err)

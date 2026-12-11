@@ -495,7 +495,7 @@ func (r *Runner) sensitiveWhy(p redactPath) string {
 				return fmt.Sprintf("its name holds %q", w)
 			}
 		}
-		for _, h := range strings.Split(strings.Trim(lower, "']"), ".") {
+		for h := range strings.SplitSeq(strings.Trim(lower, "']"), ".") {
 			if credentialHeaders[h] {
 				return fmt.Sprintf("its name holds the credential header %q", h)
 			}

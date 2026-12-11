@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1188,8 +1189,8 @@ func whereSuffix(k string) string {
 	if p, err := expr.ParseRelativeQuery(k); err == nil {
 		return strings.TrimPrefix(p.String(), "$")
 	}
-	if strings.HasPrefix(k, "$") {
-		return strings.TrimPrefix(k, "$")
+	if after, ok := strings.CutPrefix(k, "$"); ok {
+		return after
 	}
 	return "." + k
 }
@@ -1249,7 +1250,7 @@ func dottedHeader(name string, headers map[string]bool) bool {
 	if !strings.Contains(name, ".") {
 		return false
 	}
-	for _, part := range strings.Split(strings.ToLower(name), ".") {
+	for part := range strings.SplitSeq(strings.ToLower(name), ".") {
 		if credentialHeaders[part] || headers[part] {
 			return true
 		}
@@ -1262,15 +1263,16 @@ func newRedactPath(path string) redactPath {
 	if err != nil {
 		return redactPath{canonical: path, dotted: path}
 	}
-	dotted := "$"
+	var dotted strings.Builder
+	dotted.WriteString("$")
 	for _, seg := range p.Segments() {
 		if seg.IsIndex {
-			dotted += fmt.Sprintf("[%d]", seg.Index)
+			fmt.Fprintf(&dotted, "[%d]", seg.Index)
 		} else {
-			dotted += "." + seg.Name
+			dotted.WriteString("." + seg.Name)
 		}
 	}
-	return redactPath{canonical: path, dotted: dotted}
+	return redactPath{canonical: path, dotted: dotted.String()}
 }
 
 func (r *Runner) redactValue(path string, v any, red []string) any {
@@ -1507,12 +1509,7 @@ func wrapped(p string) bool {
 	if n < 2 || describingKey(names[n-1]) {
 		return false
 	}
-	for _, name := range names[:n-1] {
-		if credentialKey(name) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(names[:n-1], credentialKey)
 }
 
 func credentialKey(name string) bool {
@@ -1545,12 +1542,7 @@ func sensitivePath(p string) bool {
 	if describingKey(leaf) {
 		return false
 	}
-	for _, name := range names[:len(names)-1] {
-		if SensitiveName(name) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(names[:len(names)-1], SensitiveName)
 }
 
 func ownSensitive(p string) bool {

@@ -107,8 +107,7 @@ func mutantsHTMLRun(o mutantsHTMLOptions, args []string, stdout, stderr io.Write
 	}
 	pages, more, err := mutreport.Render(mutreport.Input{Run: run, Mutants: doc.Mutants, Sources: sources, Coverage: cov})
 	if err != nil {
-		var se *mutreport.StaleError
-		if errors.As(err, &se) {
+		if _, ok := errors.AsType[*mutreport.StaleError](err); ok {
 			return refuse(exitError, err.Error())
 		}
 		return refuse(exitError, "drawing the pages: "+err.Error())

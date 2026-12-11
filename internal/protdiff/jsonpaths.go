@@ -3,6 +3,7 @@ package protdiff
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 )
 
@@ -102,9 +103,9 @@ func listDelta(was, now []any) ([]string, []string) {
 	for i := range lcs {
 		lcs[i] = make([]int, len(n)+1)
 	}
-	for i := len(w) - 1; i >= 0; i-- {
+	for i, v := range slices.Backward(w) {
 		for j := len(n) - 1; j >= 0; j-- {
-			if w[i] == n[j] {
+			if v == n[j] {
 				lcs[i][j] = lcs[i+1][j+1] + 1
 			} else {
 				lcs[i][j] = max(lcs[i+1][j], lcs[i][j+1])

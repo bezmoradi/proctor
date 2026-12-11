@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -144,10 +145,8 @@ func (t *tab) popupSeen(id target.ID) bool {
 
 func (t *tab) note(reason string) {
 	t.overflow = true
-	for _, r := range t.reasons {
-		if r == reason {
-			return
-		}
+	if slices.Contains(t.reasons, reason) {
+		return
 	}
 	t.reasons = append(t.reasons, reason)
 }

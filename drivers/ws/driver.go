@@ -327,11 +327,9 @@ func (d *Driver) Shutdown() {
 	d.mu.Unlock()
 	var wg sync.WaitGroup
 	for _, s := range all {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			s.shut()
-		}()
+		})
 	}
 	wg.Wait()
 }

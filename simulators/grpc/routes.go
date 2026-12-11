@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -404,10 +405,8 @@ func (rs *Routes) buildRedact(r redactSpec, n *yaml.Node) error {
 	}
 	for i, p := range r.Fields {
 		parts := strings.Split(p, ".")
-		for _, part := range parts {
-			if part == "" {
-				return errAt(orNode(item(child(n, "fields"), i), n), "redact.fields: %q must be field names joined by dots, such as card.number", p)
-			}
+		if slices.Contains(parts, "") {
+			return errAt(orNode(item(child(n, "fields"), i), n), "redact.fields: %q must be field names joined by dots, such as card.number", p)
 		}
 		rs.redactFields = append(rs.redactFields, parts)
 	}

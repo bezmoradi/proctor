@@ -259,8 +259,7 @@ func pinRun(o pinOptions, names []string, res *pinResult, stderr io.Writer) erro
 		info, err := runner.CheckDriver(ctx, &cfg, d.Name, runner.Options{RepoDir: repoDir, ProtectedRoot: rep.ProtectedRoot, InImages: true, Homes: runner.NewDriverHomes(true), StartTimeout: o.startTimeout})
 		if err != nil {
 			code := exitError
-			var se *runner.SetupError
-			if errors.As(err, &se) {
+			if se, ok := errors.AsType[*runner.SetupError](err); ok {
 				code = se.ExitCode
 				err = errors.New(strings.Join(se.Msgs, "; "))
 			}

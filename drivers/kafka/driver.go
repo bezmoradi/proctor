@@ -3,6 +3,7 @@ package kafka
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -419,12 +420,7 @@ func (d *Driver) PolicyEntries() []protocol.PolicyEntry {
 }
 
 func has(list []string, t string) bool {
-	for _, s := range list {
-		if s == t {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(list, t)
 }
 
 func listText(list []string) string {

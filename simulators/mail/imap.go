@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"net"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -115,8 +115,7 @@ func (s *Server) serveIMAP(id uint64, c net.Conn, implicit bool) {
 	}
 	for !x.closed {
 		segs, err := x.readCommand()
-		var ce *commandError
-		if errors.As(err, &ce) {
+		if ce, ok := errors.AsType[*commandError](err); ok {
 			tag := ce.tag
 			if tag == "" {
 				tag = "*"
@@ -337,8 +336,8 @@ func (x *imapSession) sync(expunge bool) {
 		present[m.ID] = true
 	}
 	if expunge {
-		for i := len(x.view) - 1; i >= 0; i-- {
-			if !present[x.view[i].ID] {
+		for i, v := range slices.Backward(x.view) {
+			if !present[v.ID] {
 				x.untagged("%d EXPUNGE", i+1)
 				x.view = append(x.view[:i:i], x.view[i+1:]...)
 			}
@@ -701,7 +700,7 @@ func parseSet(s string) ([]seqRange, error) {
 	if s == "" {
 		return nil, errors.New("an empty set")
 	}
-	for _, part := range strings.Split(s, ",") {
+	for part := range strings.SplitSeq(s, ",") {
 		lo, hi, isRange := strings.Cut(part, ":")
 		a, err := setNumber(lo)
 		if err != nil {
@@ -778,7 +777,7 @@ func (x *imapSession) selected(uid bool, setText string) ([]int, error) {
 }
 
 func uidSet(uids []uint32) string {
-	sort.Slice(uids, func(i, j int) bool { return uids[i] < uids[j] })
+	slices.Sort(uids)
 	var parts []string
 	for i := 0; i < len(uids); {
 		j := i

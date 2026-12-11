@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -61,9 +62,7 @@ func filterProps(extra map[string]any) map[string]any {
 		"attributes":         map[string]any{"type": "object", "additionalProperties": scalar},
 		"attribute_contains": map[string]any{"type": "object", "additionalProperties": text},
 	}
-	for k, v := range extra {
-		props[k] = v
-	}
+	maps.Copy(props, extra)
 	return props
 }
 
@@ -407,8 +406,7 @@ func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 	defer cancel()
 	st, err := d.stats(ctx)
 	if err != nil {
-		var e *protocol.Error
-		if errors.As(err, &e) {
+		if e, ok := errors.AsType[*protocol.Error](err); ok {
 			return protocol.ReadyResult{Detail: e.Message, Lasting: e.Data.Lasting}, nil
 		}
 		return protocol.ReadyResult{Detail: err.Error()}, nil

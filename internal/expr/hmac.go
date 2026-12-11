@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"hash"
+	"maps"
 	"regexp"
 	"strings"
 
@@ -159,9 +160,7 @@ func (v Vars) Signed(with any) (Vars, []string, error) {
 		return v, nil, nil
 	}
 	out := make(Vars, len(v)+len(names))
-	for k, x := range v {
-		out[k] = x
-	}
+	maps.Copy(out, v)
 	var sigs []string
 	for _, n := range names {
 		h, err := ParseHMAC(n)

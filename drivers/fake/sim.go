@@ -143,8 +143,7 @@ func (d *Driver) requestError(ctx context.Context, what string, err error) *prot
 	if errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil || (errors.As(err, &ne) && ne.Timeout()) {
 		return protocol.Errorf(protocol.CauseTimeout, "%s timed out", what)
 	}
-	var ue *url.Error
-	if errors.As(err, &ue) {
+	if ue, ok := errors.AsType[*url.Error](err); ok {
 		err = ue.Err
 	}
 	var rh tls.RecordHeaderError

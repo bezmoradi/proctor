@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -430,9 +431,7 @@ func (d *driver) read(ctx context.Context, r *root, rel string, a callArgs) (pro
 			return protocol.CallResult{Fact: fact, Evidence: ev}, nil
 		}
 		fact["exists"] = true
-		for k, v := range ce.describe() {
-			fact[k] = v
-		}
+		maps.Copy(fact, ce.describe())
 		if ce.kind() != typeFile {
 			ev.Summary = fmt.Sprintf("%s is a %s, so the driver read no content%s", shown(r, rel), ce.word(), linkNote(fact))
 			return protocol.CallResult{Fact: fact, Evidence: ev}, nil
@@ -451,9 +450,7 @@ func (d *driver) read(ctx context.Context, r *root, rel string, a callArgs) (pro
 			return protocol.CallResult{Fact: fact, Evidence: ev}, nil
 		}
 		fact["exists"] = true
-		for k, v := range describe(loc.dir, loc.name, loc.info) {
-			fact[k] = v
-		}
+		maps.Copy(fact, describe(loc.dir, loc.name, loc.info))
 		if kindOf(loc.info) != typeFile {
 			ev.Summary = fmt.Sprintf("%s is a %s, so the driver read no content%s", shown(r, rel), kindWord(loc.info), linkNote(fact))
 			return protocol.CallResult{Fact: fact, Evidence: ev}, nil
@@ -568,7 +565,7 @@ func splitLines(b []byte, cut bool) []any {
 	if s == "" {
 		return out
 	}
-	for _, l := range strings.Split(strings.TrimSuffix(s, "\n"), "\n") {
+	for l := range strings.SplitSeq(strings.TrimSuffix(s, "\n"), "\n") {
 		out = append(out, l)
 	}
 	return out

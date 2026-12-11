@@ -99,7 +99,7 @@ func (d *Driver) configureFile(raw any) error {
 		}
 		return nil
 	}
-	d.folder = &folder{location: location{given: *c.Folder}, books: map[string]*book{}}
+	d.folder = &folder{given: *c.Folder, books: map[string]*book{}}
 	if err := d.outside(*c.Folder, "folder"); err != nil {
 		return protocol.Lastingf(protocol.CauseInvalidRequest, "connection: %v (%s)", err, RuleBinding)
 	}

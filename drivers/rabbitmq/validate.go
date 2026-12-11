@@ -205,7 +205,7 @@ func (d *Driver) validateQueue(v *validation, m map[string]any) {
 }
 
 func wildcard(key string) bool {
-	for _, w := range strings.Split(key, ".") {
+	for w := range strings.SplitSeq(key, ".") {
 		if w == "*" || w == "#" {
 			return true
 		}

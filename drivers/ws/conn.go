@@ -119,8 +119,7 @@ func (s *socket) finish(err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed = true
-	var ce websocket.CloseError
-	if errors.As(err, &ce) {
+	if ce, ok := errors.AsType[websocket.CloseError](err); ok {
 		s.closeCode = int(ce.Code)
 		s.closeReason = ce.Reason
 		return

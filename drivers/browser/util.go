@@ -129,7 +129,7 @@ func checkPath(p string, resolved bool) error {
 			return fmt.Errorf("path %q contains a percent-encoded / or \\; write each segment between plain / characters", p)
 		}
 	}
-	for _, seg := range strings.Split(p[1:], "/") {
+	for seg := range strings.SplitSeq(p[1:], "/") {
 		dec, err := url.PathUnescape(seg)
 		if err != nil {
 			return fmt.Errorf("path %q: %v; write a literal %% as %%25", p, err)

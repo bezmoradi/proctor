@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"maps"
 	"strings"
 
 	"proctor/internal/applogs"
@@ -57,9 +58,7 @@ func (r *Runner) keepLogVars(res *ScenarioResult, sc model.Scenario, vars expr.V
 		return
 	}
 	snapshot := expr.Vars{}
-	for k, v := range vars {
-		snapshot[k] = v
-	}
+	maps.Copy(snapshot, vars)
 	run, _ := vars[expr.RunID].(string)
 	res.logVars = &scenarioRecord{vars: snapshot, run: run, times: timeValues(vars, timeRefs(allSteps(sc)))}
 }

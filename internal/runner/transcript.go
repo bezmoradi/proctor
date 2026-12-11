@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 
@@ -156,9 +157,7 @@ func (r *Runner) recordTranscript(res *ScenarioResult, sc model.Scenario, setup 
 		}
 	}
 	snapshot := expr.Vars{}
-	for k, v := range vars {
-		snapshot[k] = v
-	}
+	maps.Copy(snapshot, vars)
 	run, _ := vars[expr.RunID].(string)
 	res.rec = &scenarioRecord{setup: setup, steps: own, model: allSteps(sc), vars: snapshot, run: run, times: timeValues(vars, timeRefs(allSteps(sc)))}
 }

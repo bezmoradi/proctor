@@ -65,12 +65,7 @@ func checkSeed(rel string) bool {
 	if strings.HasPrefix(rel, "/") || path.Clean(rel) != rel {
 		return false
 	}
-	for _, seg := range strings.Split(rel, "/") {
-		if seg == ".." {
-			return false
-		}
-	}
-	return true
+	return !slices.Contains(strings.Split(rel, "/"), "..")
 }
 
 func environmentFilesChanged(repo Source, configPath string, extra []string, b, h tamperSide, bb, hb map[string]bindingDoc, routeFiles map[string]bool) ([]Weakening, []Information, error) {
