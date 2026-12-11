@@ -1,0 +1,130 @@
+name: proctor-drivers
+services:
+  mysql:
+    image: mysql:8.4@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
+    container_name: proctor-drivers-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: drivers-root
+    volumes:
+      - ./init/mysql.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports: ["127.0.0.1:43306:3306"]
+    healthcheck:
+      test: ["CMD", "mysql", "-uroot", "-pdrivers-root", "-e", "SELECT 1 FROM shop.users LIMIT 0"]
+      interval: 2s
+      timeout: 5s
+      retries: 90
+  mariadb:
+    image: mariadb:11.8@sha256:f9c8e1499321d4fef75cd16828bfa6e64a108710ab50c27a27e27812f22afc24
+    container_name: proctor-drivers-mariadb
+    environment:
+      MARIADB_ROOT_PASSWORD: drivers-root
+    volumes:
+      - ./init/mysql.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports: ["127.0.0.1:43307:3306"]
+    healthcheck:
+      test: ["CMD", "mariadb", "-uroot", "-pdrivers-root", "-e", "SELECT 1 FROM shop.users LIMIT 0"]
+      interval: 2s
+      timeout: 5s
+      retries: 90
+  mongo:
+    image: mongo:8.2@sha256:e0ce8c35124d4a9f9785532d1f268f39e9728ffa1cb38f46fa482436424c4bd3
+    container_name: proctor-drivers-mongo
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: drivers-root
+      MONGO_INITDB_DATABASE: shop
+    volumes:
+      - ./init/mongo.js:/docker-entrypoint-initdb.d/init.js:ro
+    ports: ["127.0.0.1:47017:27017"]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "-u", "reader", "-p", "drivers-reader", "--authenticationDatabase", "shop", "shop", "--eval", "db.runCommand({ping: 1}).ok"]
+      interval: 2s
+      timeout: 10s
+      retries: 90
+  cassandra:
+    image: cassandra:5.0@sha256:2f273c245a9252da83fae68a926036c4ed7988c69a847c7b6e73e8f802eada31
+    container_name: proctor-drivers-cassandra
+    entrypoint: ["/bin/sh", "-c", "sed -i -e s/AllowAllAuthenticator/PasswordAuthenticator/ -e s/AllowAllAuthorizer/CassandraAuthorizer/ /etc/cassandra/cassandra.yaml && exec docker-entrypoint.sh cassandra -f"]
+    environment:
+      MAX_HEAP_SIZE: 768M
+      HEAP_NEWSIZE: 128M
+      CASSANDRA_DC: dc1
+      CASSANDRA_ENDPOINT_SNITCH: GossipingPropertyFileSnitch
+    volumes:
+      - ./init/cassandra.cql:/init/cassandra.cql:ro
+    ports: ["127.0.0.1:49042:9042"]
+    healthcheck:
+      test: ["CMD", "cqlsh", "-u", "cassandra", "-p", "cassandra", "-e", "DESCRIBE KEYSPACES"]
+      interval: 5s
+      timeout: 20s
+      retries: 60
+      start_period: 30s
+  redis:
+    image: redis:8.2@sha256:6958cfe3442d4b115602fcba225504639ce0044f8839dd7f0923220ce9acfc15
+    container_name: proctor-drivers-redis
+    command: ["redis-server", "--port", "46379", "--aclfile", "/etc/redis/users.acl"]
+    volumes:
+      - ./init/redis.acl:/etc/redis/users.acl:ro
+    ports: ["127.0.0.1:46379:46379", "127.0.0.1:46380:46380"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "-p", "46379", "--user", "writer", "--pass", "drivers-writer", "--no-auth-warning", "PING"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+  sentinel:
+    image: redis:8.2@sha256:6958cfe3442d4b115602fcba225504639ce0044f8839dd7f0923220ce9acfc15
+    container_name: proctor-drivers-sentinel
+    network_mode: service:redis
+    depends_on:
+      redis: { condition: service_healthy }
+    entrypoint: ["/bin/sh", "-c", "cp /init/sentinel.conf /tmp/sentinel.conf && exec redis-sentinel /tmp/sentinel.conf"]
+    volumes:
+      - ./init/sentinel.conf:/init/sentinel.conf:ro
+    healthcheck:
+      test: ["CMD", "redis-cli", "-p", "46380", "SENTINEL", "get-master-addr-by-name", "drivers"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+  desktop-base:
+    build: ../../drivers/desktop/image
+    image: proctor-drivers-desktop-base
+    profiles: [base]
+  desktop:
+    build:
+      context: ./desktop
+      additional_contexts:
+        proctor-desktop: service:desktop-base
+    image: proctor-drivers-desktop
+    container_name: proctor-drivers-desktop
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/proctor-desktop/ready"]
+      interval: 1s
+      timeout: 5s
+      retries: 60
+  registry:
+    image: registry:3@sha256:66d78699d82f4e3d727920a71d4eea2fca96629a9179a92e3e5374c93283fdf5
+    container_name: proctor-drivers-registry
+    ports: ["127.0.0.1:45000:5000"]
+  driver-image:
+    profiles: [base]
+    image: 127.0.0.1:45000/proctor-drivers/status:local
+    build:
+      context: ../driver-python/proctor/drivers/status
+      dockerfile_inline: |
+        FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+        COPY driver.py /driver/driver.py
+        ENTRYPOINT ["python3", "/driver/driver.py"]
+  rabbitmq:
+    image: rabbitmq:4.2-management@sha256:576aeaa75079aaa056cbec02de01327105d9c4dac6ab5281fc837993d0dacc20
+    container_name: proctor-drivers-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: drivers-admin
+    volumes:
+      - ./init/rabbitmq.conf:/etc/rabbitmq/conf.d/90-drivers.conf:ro
+    ports: ["127.0.0.1:45672:5672", "127.0.0.1:45673:15672"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 3s
+      timeout: 10s
+      retries: 60

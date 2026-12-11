@@ -1,0 +1,36 @@
+project: drivers-refused
+requires:
+  proctor: "0.16"
+manifest: manifest.yaml
+drivers:
+  mysql:
+    official: mysql
+    policy:
+      connections:
+        shop: { objects: [users] }
+  mariadb:
+    official: mysql
+    policy:
+      connections:
+        shop: { objects: [users] }
+  mongo:
+    official: mongodb
+    policy:
+      connections:
+        shop: { database: shop, collections: [orders] }
+  cassandra:
+    official: cassandra
+    policy:
+      connections:
+        shop: { keyspace: shop, tables: [users] }
+  redis:
+    official: redis
+    policy:
+      keys: ["drv:*"]
+  mq:
+    official: rabbitmq
+    policy:
+      bind_exchanges: [events]
+environment:
+  up: env/up.sh
+  down: env/down.sh

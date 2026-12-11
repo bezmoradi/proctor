@@ -1,0 +1,22 @@
+version: 1
+protos: [notes/v1/notes.proto]
+routes:
+  - id: create
+    match: { service: notes.v1.Notes, method: CreateNote }
+    respond:
+      message: { id: created, body: stored, state: STATE_DRAFT }
+  - id: get_missing
+    match: { service: notes.v1.Notes, method: GetNote, message: { id: missing } }
+    respond:
+      status:
+        code: NOT_FOUND
+        message: no such note
+        details: [{ "@type": google.rpc.ErrorInfo, reason: NOTE_NOT_FOUND, domain: notes.example.test }]
+  - id: get
+    match: { service: notes.v1.Notes, method: GetNote }
+    respond:
+      message: { id: n1, body: hello, stars: 5, state: STATE_PUBLISHED }
+  - id: watch
+    match: { service: notes.v1.Notes, method: WatchNotes }
+    respond:
+      messages: [{ id: n1, state: STATE_DRAFT }, { id: n1, state: STATE_PUBLISHED }]

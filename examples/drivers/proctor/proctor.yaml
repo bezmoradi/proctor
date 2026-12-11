@@ -1,0 +1,132 @@
+project: drivers
+requires:
+  proctor: "0.16"
+manifest: manifest.yaml
+drivers:
+  writer:
+    official: cli
+    policy:
+      commands:
+        mysql: { program: examples/drivers/proctor/environments/write.sh, args: [mysql], kind: act, targets: [mysql], extra_args: 1, timeout: 30s }
+        mariadb: { program: examples/drivers/proctor/environments/write.sh, args: [mariadb], kind: act, targets: [mariadb], extra_args: 1, timeout: 30s }
+        mongo: { program: examples/drivers/proctor/environments/write.sh, args: [mongo], kind: act, targets: [mongo], extra_args: 1, timeout: 30s }
+        cassandra: { program: examples/drivers/proctor/environments/write.sh, args: [cassandra], kind: act, targets: [cassandra], extra_args: 1, timeout: 30s }
+        sqlite: { program: examples/drivers/proctor/environments/write.sh, args: [sqlite], kind: act, targets: [sqlite], extra_args: 1, env: [SQLITE_DB] }
+        redis: { program: examples/drivers/proctor/environments/write.sh, args: [redis], kind: act, targets: [redis], extra_args: 1, timeout: 30s }
+        publish: { program: examples/drivers/proctor/environments/write.sh, args: [publish], kind: act, targets: [channel], extra_args: 1, timeout: 30s }
+  mysql:
+    official: mysql
+    policy:
+      connections:
+        shop: { objects: [users] }
+  mariadb:
+    official: mysql
+    policy:
+      connections:
+        shop: { objects: [users] }
+  mongo:
+    official: mongodb
+    policy:
+      connections:
+        shop: { database: shop, collections: [orders] }
+  cassandra:
+    official: cassandra
+    policy:
+      connections:
+        shop: { keyspace: shop, tables: [users] }
+  sqlite:
+    official: sqlite
+    policy:
+      databases:
+        app: { objects: [notes] }
+  redis:
+    official: redis
+    policy:
+      keys: ["drv:*"]
+      channels: ["drv.*"]
+  sentinel:
+    official: redis
+    policy:
+      keys: ["drv:*"]
+  mq:
+    official: rabbitmq
+    policy:
+      publish_exchanges: [events]
+      publish_queues: [orders.work]
+      bind_exchanges: [events]
+      observe_queues: [orders.work]
+  notes:
+    official: grpc
+    policy:
+      sim_target: true
+      proto_root: environments/sims
+      protos: [notes/v1/notes.proto]
+      methods:
+        notes.v1.Notes/CreateNote: { kind: act, targets: [notes] }
+        notes.v1.Notes/GetNote: { kind: observe, targets: [notes] }
+        notes.v1.Notes/WatchNotes: { kind: observe, targets: [notes] }
+  notes_sim:
+    official: fake
+    policy: { mode: grpc, file: environments/sims/notes.yaml }
+  idp:
+    official: fake
+    policy: { mode: oidc, file: environments/sims/identity.yaml }
+  auth:
+    official: http
+    policy:
+      sim_target: true
+      reads:
+        - { method: POST, path: /userinfo }
+  sms_api: { official: http }
+  sms:
+    official: fake
+    policy: { mode: custom, redact: [$.body.code] }
+  desktop:
+    official: desktop
+    policy:
+      windows:
+        notes: { title: Notes, class: notes }
+  nested:
+    official: cli
+    policy:
+      commands:
+        image-local:
+          program: proctor
+          args: [run, --json, --no-progress]
+          dir: ${instance.dir}/imagerepo
+          fixed_env: { PROCTOR_NO_UPDATE_CHECK: "1" }
+          kind: observe
+          timeout: 1m
+        image-authoritative:
+          program: proctor
+          args: [run, --authoritative, --rehearse, --base, HEAD~1, --report, ../rehearsal.json, --received, ../received, --json, --no-progress]
+          dir: ${instance.dir}/imagerepo
+          fixed_env: { PROCTOR_NO_UPDATE_CHECK: "1" }
+          kind: observe
+          timeout: 1m
+identities:
+  anonymous: { type: none }
+relations:
+  - act: { driver: writer, target: mysql }
+    shows: [{ driver: mysql, target: shop }]
+  - act: { driver: writer, target: mariadb }
+    shows: [{ driver: mariadb, target: shop }]
+  - act: { driver: writer, target: mongo }
+    shows: [{ driver: mongo, target: collection/shop/orders }]
+  - act: { driver: writer, target: cassandra }
+    shows: [{ driver: cassandra, target: shop }]
+  - act: { driver: writer, target: sqlite }
+    shows: [{ driver: sqlite, target: app }]
+  - act: { driver: writer, target: redis }
+    shows: [{ driver: redis, target: key }, { driver: sentinel, target: key }]
+  - act: { driver: notes, target: notes }
+    shows: [{ driver: notes_sim, target: methods }]
+  - act: { driver: sms_api, target: /v1/messages }
+    shows: [{ driver: sms, target: messages }]
+  - act: { driver: auth, target: /token }
+    shows: [{ driver: idp, target: clients/web }]
+  - act: { driver: writer, target: channel }
+    shows: [{ driver: redis, target: channel }]
+environment:
+  up: env/up.sh
+  down: env/down.sh

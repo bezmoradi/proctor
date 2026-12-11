@@ -1,0 +1,32 @@
+scenarios:
+  - id: FAIL-MYS
+    name: a MySQL query that outlives the connection's timeout is ERROR timeout, though the server answers it
+    steps:
+      - { id: sleep, do: mysql.query, with: { connection: shop, query: "SELECT SLEEP(3) AS slept" }, expect: { equal: { $.row_count: 1 } } }
+  - id: FAIL-MAR
+    name: a MariaDB query that outlives the connection's timeout is ERROR timeout, though the server answers it
+    steps:
+      - { id: sleep, do: mariadb.query, with: { connection: shop, query: "SELECT SLEEP(3) AS slept" }, expect: { equal: { $.row_count: 1 } } }
+  - id: FAIL-MON
+    name: a MongoDB filter the server can't run is ERROR query_error
+    steps:
+      - { id: bad-regex, do: mongo.find, with: { connection: shop, collection: orders, filter: { number: { $regex: "(" } } }, expect: { equal: { $.count: 0 } } }
+  - id: FAIL-CAS
+    name: a Cassandra argument of the wrong type is ERROR invalid_request, with nothing read
+    steps:
+      - { id: wrong-type, do: cassandra.query, with: { connection: shop, query: "SELECT id FROM users WHERE id = ?", args: [5] }, expect: { equal: { $.row_count: 0 } } }
+  - id: FAIL-SQL
+    name: an SQLite read of a table the policy doesn't declare is ERROR query_error, refused by SQLite's authorizer
+    steps:
+      - { id: schema, do: sqlite.query, with: { database: app, query: "SELECT name FROM sqlite_schema" }, expect: { equal: { $.row_count: 1 } } }
+  - id: FAIL-RED
+    name: a Redis subscription the user's ACL doesn't allow is ERROR query_error, naming what to grant
+    steps:
+      - { id: listen, do: redis.subscribe, as: other, with: { channels: [other.news] }, expect: { equal: { $.subscribed: true } } }
+      - { id: own, do: redis.subscribe, as: own, with: { channels: [drv.events] }, expect: { equal: { $.subscribed: true } } }
+  - id: FAIL-RMQ
+    name: a RabbitMQ message over the broker's max_message_size is ERROR query_error, naming PRECONDITION_FAILED
+    steps:
+      - { id: listen, do: mq.subscribe, as: big, with: { exchange: events, routing_key: "big.${run.id}" }, expect: { equal: { $.subscribed: true } } }
+      - { id: publish, do: mq.publish, with: { exchange: events, routing_key: "big.${run.id}", body: "${fill(2000000)}" }, expect: { equal: { $.confirmed: true } } }
+      - { id: received, do: mq.messages, on: big, with: { text_contains: "big" }, expect: { equal: { $.count: 1 } } }

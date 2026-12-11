@@ -52,6 +52,7 @@ In local mode, `commands` runs the environment's scripts (`lifecycle`), one runn
 | `.github/workflows/proctor.yml` | The [self-check](development.md#self-check) in authoritative mode |
 | `.github/rulesets/` | The branch and tag rulesets the owner applies on GitHub |
 | `.go-arch-lint.yml`, `scripts/check-arch.sh` | Which packages may import which; `internal/model`, `internal/expr`, `internal/transcript` and `internal/strictyaml` stay free of file, process and network access |
+| `examples/drivers/` | Suites that run the official drivers no example application uses against real servers, sims, a desktop session and a local registry, with the failures and refused proofs each must report |
 | `examples/environment/` | An [environment](guides/environments.md) whose scripts are plain shell: a local AWS emulator and a stand-in service, on one or two instances |
 | `examples/github/` | The reference GitHub workflows, CODEOWNERS file and disposable environment, laid out as a repository's root, with a small notes API and its `proctor/` folder that CI runs the workflow's steps against |
 | `examples/sample/` | A sample users API and its `proctor/` folder, checked with official drivers only, run end to end in CI |

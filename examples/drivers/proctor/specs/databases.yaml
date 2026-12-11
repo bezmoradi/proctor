@@ -1,0 +1,114 @@
+scenarios:
+  - id: MYS-001
+    name: the mysql driver reads a row the writer stored in MySQL, with its types as the driver writes them
+    steps:
+      - id: none-yet
+        do: mysql.query
+        with: { connection: shop, query: "SELECT id FROM users WHERE id = ?", args: ["m-${run.id}"] }
+        expect: { equal: { $.row_count: 0 } }
+      - id: write
+        do: writer.run
+        with: { command: mysql, args: ["m-${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: stored
+        do: mysql.query
+        with: { connection: shop, query: "SELECT id, email, active, balance, created FROM users WHERE id = ?", args: ["m-${run.id}"] }
+        expect:
+          equal:
+            $.row_count: 1
+            $.rows[0].email: "m-${run.id}@example.test"
+            $.rows[0].active: 1
+            $.rows[0].balance: 12.50
+            $.rows[0].created: "2026-01-02 03:04:05.678"
+  - id: MAR-001
+    name: the mysql driver reads a row the writer stored in MariaDB, with its types as the driver writes them
+    steps:
+      - id: none-yet
+        do: mariadb.query
+        with: { connection: shop, query: "SELECT id FROM users WHERE id = ?", args: ["d-${run.id}"] }
+        expect: { equal: { $.row_count: 0 } }
+      - id: write
+        do: writer.run
+        with: { command: mariadb, args: ["d-${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: stored
+        do: mariadb.query
+        with: { connection: shop, query: "SELECT id, email, active, balance, created FROM users WHERE id = ?", args: ["d-${run.id}"] }
+        expect:
+          equal:
+            $.row_count: 1
+            $.rows[0].email: "d-${run.id}@example.test"
+            $.rows[0].active: 1
+            $.rows[0].balance: 12.50
+            $.rows[0].created: "2026-01-02 03:04:05.678"
+  - id: MON-001
+    name: the mongodb driver finds and counts a document the writer stored, in relaxed Extended JSON
+    steps:
+      - id: none-yet
+        do: mongo.count
+        with: { connection: shop, collection: orders, filter: { number: "o-${run.id}" } }
+        expect: { equal: { $.count: 0 } }
+      - id: write
+        do: writer.run
+        with: { command: mongo, args: ["o-${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: found
+        do: mongo.find
+        with:
+          connection: shop
+          collection: orders
+          filter: { number: "o-${run.id}", status: paid }
+          projection: { _id: 0, number: 1, total: 1, items: 1, created: 1 }
+        expect:
+          equal:
+            $.count: 1
+            $.documents[0].number: "o-${run.id}"
+            $.documents[0].total['$numberDecimal']: "19.90"
+            $.documents[0].items: [{ sku: A1, quantity: 2 }]
+            $.documents[0].created['$date']: "2026-12-01T09:00:00.123Z"
+      - id: counted
+        do: mongo.count
+        with: { connection: shop, collection: orders, filter: { number: "o-${run.id}", "items.quantity": { $gte: 2 } } }
+        expect: { equal: { $.count: 1 } }
+  - id: CAS-001
+    name: the cassandra driver reads a row the writer stored, with its types as the driver writes them
+    steps:
+      - id: none-yet
+        do: cassandra.query
+        with: { connection: shop, query: "SELECT id FROM users WHERE id = ?", args: ["c-${run.id}"] }
+        expect: { equal: { $.row_count: 0 } }
+      - id: write
+        do: writer.run
+        with: { command: cassandra, args: ["c-${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: stored
+        do: cassandra.query
+        with: { connection: shop, query: "SELECT email, tags, balance, seen FROM users WHERE id = ?", args: ["c-${run.id}"] }
+        expect:
+          equal:
+            $.row_count: 1
+            $.rows[0].email: "c-${run.id}@example.test"
+            $.rows[0].tags: [admin, beta]
+            $.rows[0].balance: 19.990
+            $.rows[0].seen: "2026-01-02T03:04:05.678Z"
+  - id: SQL-001
+    name: the sqlite driver reads a row the writer stored in the instance's database file, by the types SQLite stored
+    steps:
+      - id: none-yet
+        do: sqlite.query
+        with: { database: app, query: "SELECT id FROM notes WHERE id = ?", args: ["s-${run.id}"] }
+        expect: { equal: { $.row_count: 0 } }
+      - id: write
+        do: writer.run
+        with: { command: sqlite, args: ["s-${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: stored
+        do: sqlite.query
+        with: { database: app, query: "SELECT body, stars, score, raw FROM notes WHERE id = $1", args: ["s-${run.id}"] }
+        expect:
+          equal:
+            $.row_count: 1
+            $.rows[0].body: "note s-${run.id}"
+            $.rows[0].stars: 3
+            $.rows[0].score: 4.5
+            $.rows[0].raw: AAE=

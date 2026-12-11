@@ -1,0 +1,3 @@
+specifications:
+  - id: refused
+    path: specs/reads.yaml

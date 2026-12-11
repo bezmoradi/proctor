@@ -1,0 +1,35 @@
+syntax = "proto3";
+
+package notes.v1;
+
+service Notes {
+  rpc CreateNote(CreateNoteRequest) returns (Note);
+  rpc GetNote(GetNoteRequest) returns (Note);
+  rpc WatchNotes(WatchNotesRequest) returns (stream Note);
+}
+
+enum State {
+  STATE_UNSPECIFIED = 0;
+  STATE_DRAFT = 1;
+  STATE_PUBLISHED = 2;
+}
+
+message CreateNoteRequest {
+  string id = 1;
+  string body = 2;
+}
+
+message GetNoteRequest {
+  string id = 1;
+}
+
+message WatchNotesRequest {
+  string owner = 1;
+}
+
+message Note {
+  string id = 1;
+  string body = 2;
+  int64 stars = 3;
+  State state = 4;
+}

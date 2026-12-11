@@ -1,0 +1,5 @@
+user default off
+user writer on >drivers-writer ~* &* +@all
+user sentinel-reader on >drivers-reader resetkeys ~drv:* resetchannels -@all +@read +acl|whoami +acl|getuser
+user channel-reader on >drivers-channel-reader resetkeys resetchannels &drv.* -@all +acl|whoami +acl|getuser +subscribe +psubscribe
+user reader on >drivers-reader resetkeys ~drv:* resetchannels &drv.* -@all +@read +acl|whoami +acl|getuser +subscribe +psubscribe

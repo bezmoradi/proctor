@@ -1,0 +1,29 @@
+scenarios:
+  - id: IMG-001
+    name: a repository driver given only as an image pinned by digest, pulled from a registry, runs in a local run and, from the base commit, in an authoritative rehearsal
+    steps:
+      - id: local
+        do: nested.run
+        with: { command: image-local }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.drivers[0].name: status
+            $.stdout_json.drivers[0].origin: image
+          matches:
+            $.stdout_json.drivers[0].image: '127\.0\.0\.1:45000/proctor-drivers/status@sha256:[0-9a-f]{64}'
+      - id: authoritative
+        do: nested.run
+        with: { command: image-authoritative }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.mode: rehearsal
+            $.stdout_json.drivers[0].name: status
+            $.stdout_json.drivers[0].origin: image
+          matches:
+            $.stdout_json.drivers[0].image: '127\.0\.0\.1:45000/proctor-drivers/status@sha256:[0-9a-f]{64}'
+            $.stdout_json.drivers[0].source_commit: '[0-9a-f]{40}'
+            $.stdout_json.provenance.base: '[0-9a-f]{40}'

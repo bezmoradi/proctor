@@ -1,0 +1,42 @@
+project: drivers-failures
+requires:
+  proctor: "0.16"
+manifest: manifest.yaml
+drivers:
+  mysql:
+    official: mysql
+    policy:
+      connections:
+        shop: { objects: [users], timeout: 1s }
+  mariadb:
+    official: mysql
+    policy:
+      connections:
+        shop: { objects: [users], timeout: 1s }
+  mongo:
+    official: mongodb
+    policy:
+      connections:
+        shop: { database: shop, collections: [orders] }
+  cassandra:
+    official: cassandra
+    policy:
+      connections:
+        shop: { keyspace: shop, tables: [users] }
+  sqlite:
+    official: sqlite
+    policy:
+      databases:
+        app: { objects: [notes] }
+  redis:
+    official: redis
+    policy:
+      channels: ["drv.*", "other.*"]
+  mq:
+    official: rabbitmq
+    policy:
+      publish_exchanges: [events]
+      bind_exchanges: [events]
+environment:
+  up: env/up.sh
+  down: env/down.sh

@@ -1,0 +1,44 @@
+scenarios:
+  - id: DSK-001
+    name: the desktop driver types into a GTK window and reads its text through AT-SPI, copies it with keys and reads the clipboard, sets the clipboard after a read that guards it, and plays a sound into the virtual microphone
+    steps:
+      - id: window
+        do: desktop.window
+        with: { window: notes }
+        expect: { equal: { $.found: true, $.count: 1, $.title: Notes, $.class: Notes, $.instance: notes } }
+      - id: clear
+        do: desktop.keys
+        with: { window: notes, keys: [{ press: ctrl+a }, { press: BackSpace }] }
+        expect: { equal: { $.keys: 2 } }
+      - id: type
+        do: desktop.type
+        with: { window: notes, text: "note ${run.id}" }
+        expect: { equal: { $.window: notes, $.chars: 25 } }
+      - id: speak
+        do: desktop.audio
+        with: { file: sounds/beep.wav }
+        expect: { equal: { $.file: sounds/beep.wav, $.sound_ms: 200 } }
+      - id: shown
+        do: desktop.text
+        with: { window: notes }
+        eventually: { within: 5s, every: 200ms }
+        expect:
+          equal: { $.found: true, $.title: Notes }
+          any: { $.nodes: { text: "note ${run.id}" } }
+      - id: copy
+        do: desktop.keys
+        with: { window: notes, keys: [{ press: ctrl+a }, { press: ctrl+c }] }
+        expect: { equal: { $.keys: 2 } }
+      - id: copied
+        do: desktop.clipboard
+        with: { selection: clipboard }
+        eventually: { within: 5s, every: 200ms }
+        expect: { equal: { $.text: "note ${run.id}", $.owned: true } }
+      - id: replace
+        do: desktop.set_clipboard
+        with: { selection: clipboard, text: "set ${run.id}" }
+        expect: { equal: { $.chars: 24 } }
+      - id: replaced
+        do: desktop.clipboard
+        with: { selection: clipboard }
+        expect: { equal: { $.text: "set ${run.id}", $.empty: false } }
