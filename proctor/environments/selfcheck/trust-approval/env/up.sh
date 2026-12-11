@@ -35,7 +35,7 @@ for c in label team; do
 	git -C "$dir/$c" merge -q --no-ff -m merge "origin/feature-$c"
 done
 cli=$dir/clisrc
-mkdir -p "$cli/proctor" "$cli/.github" "$cli/input/owned" "$cli/input/free"
+mkdir -p "$cli/proctor" "$cli/.github" "$cli/input/owned" "$cli/input/free" "$cli/input/mail"
 git -C "$cli" init -q -b main
 cat >"$cli/proctor/proctor.yaml" <<'CONFIG'
 project: trust-approval-cli
@@ -47,19 +47,20 @@ drivers:
       commands:
         owned: { program: cat, args: [input/owned/data.json], kind: observe }
         free: { program: cat, args: [input/free/data.json], kind: observe }
+        mail: { program: cat, args: [input/mail/data.json], kind: observe }
 CONFIG
 printf 'specifications: []\n' >"$cli/proctor/manifest.yaml"
-printf '1\n' >"$cli/input/owned/data.json"
-printf '1\n' >"$cli/input/free/data.json"
+printf '1\n' >"$cli/proctor/notes.txt"
+for f in owned free mail; do printf '1\n' >"$cli/input/$f/data.json"; done
 printf '1\n' >"$cli/README.md"
-printf '/proctor/ @owner\n/.github/ @owner\n/input/owned/ @owner\n' >"$cli/.github/CODEOWNERS"
+printf '/proctor/ @owner\n/.github/ @owner\n/input/owned/ @alice\n/input/mail/ dev@example.com\n' >"$cli/.github/CODEOWNERS"
 git -C "$cli" add -A
 git -C "$cli" commit -qm base
-for c in owned free readme; do
+for c in owned free mail mixed readme; do
 	git -C "$cli" checkout -q -b "feature-$c" main
 	case $c in
-	owned) printf '2\n' >"$cli/input/owned/data.json" ;;
-	free) printf '2\n' >"$cli/input/free/data.json" ;;
+	owned | free | mail) printf '2\n' >"$cli/input/$c/data.json" ;;
+	mixed) printf '2\n' >"$cli/input/free/data.json" && printf '2\n' >"$cli/proctor/notes.txt" ;;
 	readme) printf '2\n' >"$cli/README.md" ;;
 	esac
 	git -C "$cli" commit -qam "$c"
@@ -77,10 +78,13 @@ event fresh label 2026-01-01T01:00:00Z d47dd35103fb58cfab6afef6eb7ee51cc21d3f45
 event samesec label 2026-01-01T01:00:00Z d47dd35103fb58cfab6afef6eb7ee51cc21d3f45
 event teamnone team 2026-01-01T01:00:00Z f4c9982c801a39262b7a5e577c7cfe914445ac62
 event teamrules team 2026-01-01T01:00:00Z f4c9982c801a39262b7a5e577c7cfe914445ac62
-event cliowned owned 2026-01-01T01:00:00Z 42422335eb259852f024ea0a8f229468ac9caf2d
-event clifree free 2026-01-01T01:00:00Z a068b9ba9c0446bbcf2cfaafbbc8fa913813eadb
-event clifreelabel free 2026-01-01T01:00:00Z a068b9ba9c0446bbcf2cfaafbbc8fa913813eadb
-event clireadme readme 2026-01-01T01:00:00Z 352e0739efc1461dec506946a8328aae59cc969c
+event cliowned owned 2026-01-01T01:00:00Z 6d62f0c375bfaa7bad9d75aa8e219cc72c70327c
+event clifree free 2026-01-01T01:00:00Z 0477c2a47bc301cc2daa2d0c65eecc2cfef1683b
+event clifreeowner free 2026-01-01T01:00:00Z 0477c2a47bc301cc2daa2d0c65eecc2cfef1683b
+event clifreelabel free 2026-01-01T01:00:00Z 0477c2a47bc301cc2daa2d0c65eecc2cfef1683b
+event climail mail 2026-01-01T01:00:00Z dd765d7ee3e7d8616de792768f9d43cd07db7629
+event climixed mixed 2026-01-01T01:00:00Z 41945b489666aa182e14b8b4771f8b6bd82fe73b
+event clireadme readme 2026-01-01T01:00:00Z 9a9a0d529743abfc8b6634e9a58709dc643e6ba2
 "$bin/proctor-sim" http --file proctor/environments/selfcheck/trust-approval/environments/routes.yaml --addr 127.0.0.1:0 >"$dir/http.log" 2>&1 &
 echo $! >"$dir/http.pid"
 tries=0

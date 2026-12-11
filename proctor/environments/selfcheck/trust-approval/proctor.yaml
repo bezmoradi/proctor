@@ -103,7 +103,7 @@ drivers:
           fixed_env:
             GITHUB_EVENT_NAME: pull_request
             GITHUB_EVENT_PATH: ${instance.dir}/events/cliowned.json
-            GITHUB_SHA: fae8f36c560800e011a2eaefdc27359969405a68
+            GITHUB_SHA: 86bf5a3fd27c95075541bdde6be4a7ba9d05c6f5
             GITHUB_REPOSITORY: o/cliowned
             GITHUB_TOKEN: selfcheck-not-a-token
             GITHUB_WORKFLOW: Proctor
@@ -118,8 +118,23 @@ drivers:
           fixed_env:
             GITHUB_EVENT_NAME: pull_request
             GITHUB_EVENT_PATH: ${instance.dir}/events/clifree.json
-            GITHUB_SHA: 041fb9b45b557741b208bf56ceba25fb62d5ddca
+            GITHUB_SHA: cd7512ff3e88018a6497edba03486baa6db3b2c2
             GITHUB_REPOSITORY: o/clifree
+            GITHUB_TOKEN: selfcheck-not-a-token
+            GITHUB_WORKFLOW: Proctor
+            PROCTOR_NO_UPDATE_CHECK: "1"
+          kind: observe
+          targets: [approval]
+        approve-clifreeowner:
+          program: proctor
+          args: [ci, approval]
+          dir: ${instance.dir}/cli-free
+          env: [GITHUB_API_URL]
+          fixed_env:
+            GITHUB_EVENT_NAME: pull_request
+            GITHUB_EVENT_PATH: ${instance.dir}/events/clifreeowner.json
+            GITHUB_SHA: cd7512ff3e88018a6497edba03486baa6db3b2c2
+            GITHUB_REPOSITORY: o/clifreeowner
             GITHUB_TOKEN: selfcheck-not-a-token
             GITHUB_WORKFLOW: Proctor
             PROCTOR_NO_UPDATE_CHECK: "1"
@@ -127,14 +142,44 @@ drivers:
           targets: [approval]
         approve-clifreelabel:
           program: proctor
-          args: [ci, approval, --label, review-override, --owner, owner]
+          args: [ci, approval, --label, review-override]
           dir: ${instance.dir}/cli-free
           env: [GITHUB_API_URL]
           fixed_env:
             GITHUB_EVENT_NAME: pull_request
             GITHUB_EVENT_PATH: ${instance.dir}/events/clifreelabel.json
-            GITHUB_SHA: 041fb9b45b557741b208bf56ceba25fb62d5ddca
+            GITHUB_SHA: cd7512ff3e88018a6497edba03486baa6db3b2c2
             GITHUB_REPOSITORY: o/clifreelabel
+            GITHUB_TOKEN: selfcheck-not-a-token
+            GITHUB_WORKFLOW: Proctor
+            PROCTOR_NO_UPDATE_CHECK: "1"
+          kind: observe
+          targets: [approval]
+        approve-climail:
+          program: proctor
+          args: [ci, approval]
+          dir: ${instance.dir}/cli-mail
+          env: [GITHUB_API_URL]
+          fixed_env:
+            GITHUB_EVENT_NAME: pull_request
+            GITHUB_EVENT_PATH: ${instance.dir}/events/climail.json
+            GITHUB_SHA: a0d46f22298968b07c2705750a0216c3a2f2cc54
+            GITHUB_REPOSITORY: o/climail
+            GITHUB_TOKEN: selfcheck-not-a-token
+            GITHUB_WORKFLOW: Proctor
+            PROCTOR_NO_UPDATE_CHECK: "1"
+          kind: observe
+          targets: [approval]
+        approve-climixed:
+          program: proctor
+          args: [ci, approval]
+          dir: ${instance.dir}/cli-mixed
+          env: [GITHUB_API_URL]
+          fixed_env:
+            GITHUB_EVENT_NAME: pull_request
+            GITHUB_EVENT_PATH: ${instance.dir}/events/climixed.json
+            GITHUB_SHA: 9a5ea3adb558fa600a84f39d10042fcf0d5e2065
+            GITHUB_REPOSITORY: o/climixed
             GITHUB_TOKEN: selfcheck-not-a-token
             GITHUB_WORKFLOW: Proctor
             PROCTOR_NO_UPDATE_CHECK: "1"
@@ -148,7 +193,7 @@ drivers:
           fixed_env:
             GITHUB_EVENT_NAME: pull_request
             GITHUB_EVENT_PATH: ${instance.dir}/events/clireadme.json
-            GITHUB_SHA: 0195cf289975436ccf17aafa1888be68008807b5
+            GITHUB_SHA: 46279eddcc1991d087a35139707a5552d29a9185
             GITHUB_REPOSITORY: o/clireadme
             GITHUB_TOKEN: selfcheck-not-a-token
             GITHUB_WORKFLOW: Proctor

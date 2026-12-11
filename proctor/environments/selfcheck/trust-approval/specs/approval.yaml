@@ -40,27 +40,41 @@ scenarios:
         expect:
           equal: { $.exit_code: 0, $.stdout_json.approved_head: f4c9982c801a39262b7a5e577c7cfe914445ac62 }
   - id: APR-003
-    name: ci approval asks GitHub when the tested commit changes only a file a cli command names, as INT-23 counts it, protected or not, and approves it by the review of a user CODEOWNERS names for it, or by --label with --owner when no rule names one; a change to no such file needs no approval
+    name: ci approval asks GitHub when the tested commit makes no protected change but changes a file a cli command names, as INT-23 counts it, protected or not, counting a named file no CODEOWNERS rule covers as owned by proctor.yaml's owners, and still approves a protected change by its own owners' review, as 0.16.0 did; a change to neither needs no approval
     steps:
-      - id: owned-file-reviewed
+      - id: owned-file-reviewed-by-its-owner
         do: cli.run
         with: { command: approve-cliowned }
         expect:
-          equal: { $.exit_code: 0, $.stdout_json.approved_head: 42422335eb259852f024ea0a8f229468ac9caf2d, $.stdout_json.how: review, $.stdout_json.by: [owner], $.stdout_json.protected_changes: 0 }
-      - id: unowned-file-reviewed
+          equal: { $.exit_code: 0, $.stdout_json.approved_head: 6d62f0c375bfaa7bad9d75aa8e219cc72c70327c, $.stdout_json.how: review, $.stdout_json.by: [alice], $.stdout_json.protected_changes: 0 }
+      - id: uncovered-file-reviewed-by-another
         do: cli.run
         with: { command: approve-clifree }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json.approved_head: null, $.stdout_json.protected_changes: 0, $.stdout_json.reason: "no code owner approved head 0477c2a47bc301cc2daa2d0c65eecc2cfef1683b for input/free/data.json" }
+      - id: uncovered-file-reviewed-by-config-owner
+        do: cli.run
+        with: { command: approve-clifreeowner }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json.approved_head: 0477c2a47bc301cc2daa2d0c65eecc2cfef1683b, $.stdout_json.how: review, $.stdout_json.by: [owner] }
+      - id: uncovered-file-labelled-by-config-owner
+        do: cli.run
+        with: { command: approve-clifreelabel }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json.approved_head: 0477c2a47bc301cc2daa2d0c65eecc2cfef1683b, $.stdout_json.how: label, $.stdout_json.by: [owner] }
+      - id: email-owned-file
+        do: cli.run
+        with: { command: approve-climail }
         expect:
           equal:
             $.exit_code: 0
             $.stdout_json.approved_head: null
-            $.stdout_json.protected_changes: 0
-            $.stdout_json.reason: "no code owner approved head a068b9ba9c0446bbcf2cfaafbbc8fa913813eadb for input/free/data.json; no rule in the base commit's CODEOWNERS names a user or team for input/free/data.json, so no review approves it, and only --label with --owner can"
-      - id: unowned-file-labelled
+            $.stdout_json.reason: "no code owner approved head dd765d7ee3e7d8616de792768f9d43cd07db7629 for input/mail/data.json; no rule in the base commit's CODEOWNERS names a GitHub user or team for input/mail/data.json (an email address isn't counted), so no review approves it, and only --label with --owner can"
+      - id: protected-change-with-named-file
         do: cli.run
-        with: { command: approve-clifreelabel }
+        with: { command: approve-climixed }
         expect:
-          equal: { $.exit_code: 0, $.stdout_json.approved_head: a068b9ba9c0446bbcf2cfaafbbc8fa913813eadb, $.stdout_json.how: label, $.stdout_json.by: [owner] }
+          equal: { $.exit_code: 0, $.stdout_json.approved_head: 41945b489666aa182e14b8b4771f8b6bd82fe73b, $.stdout_json.how: review, $.stdout_json.by: [owner], $.stdout_json.protected_changes: 1 }
       - id: no-named-file
         do: cli.run
         with: { command: approve-clireadme }

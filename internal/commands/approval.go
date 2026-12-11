@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -51,25 +53,30 @@ the checked-out commit from Git objects, as proctor diff does, and the files a c
 or fixed args name that it changes, protected or not, as run's INT-23 check does, and asks GitHub's
 API, with GITHUB_TOKEN, whether the pull request head is approved:
 
-  - by review: every such changed file has an approval of the head itself, the reviewer's latest
-    review, by a user its rule in the base commit's CODEOWNERS names; a file a team owns
+  - by review: every changed protected file, or, when there is none, every changed file a cli
+    command names, has an approval of the head itself, the reviewer's latest review, by a user its
+    rule in the base commit's CODEOWNERS names, a named file no rule gives an owner counting as
+    owned by proctor.yaml's owners, since proctor.yaml declares the command; a file a team owns
     counts when the base branch's rules require code-owner review, at least one approval and
     dismissal of stale approvals, and GitHub's review decision for the head is APPROVED, since a
     job's token can't list a team's members;
   - by label, with --label NAME: the label is on the pull request, and the last time it was added
-    was by an allowed actor (--owner LOGIN, or else a user CODEOWNERS names for every such changed
-    file), after the head was pushed: after this workflow's first run for the head
-    since the pull request was opened and since its last force push.
+    was by an allowed actor (--owner LOGIN, or else a user CODEOWNERS names for every file review
+    would count), after the head was pushed: after this workflow's first run for the head since
+    the pull request was opened and since its last force push.
 
 A merge group is approved, since only pull requests that met the branch's rules join one, and a
-tested commit that changes no such file needs no approval. It prints one JSON object:
-approved_head, the commit for run --approved-head, or null with reason; how (review, label or
-merge_group), by, at and protected_changes. The token needs contents: read and pull-requests:
-read, and actions: read with --label. GITHUB_API_URL and GITHUB_GRAPHQL_URL name the API.
+tested commit that changes neither a protected file nor one a cli command names needs no
+approval. It prints one JSON object: approved_head, the commit for run --approved-head, or null
+with reason; how (review, label or merge_group), by, at and protected_changes. The token needs
+contents: read and pull-requests: read, and actions: read with --label. GITHUB_API_URL and
+GITHUB_GRAPHQL_URL name the API.
 
-Exit codes: 0 decided, approved or not; 2 GitHub's API failed; 3 a bad flag, event or variable;
-4 the checkout doesn't match the event, or the tested commit's proctor.yaml or cli policy can't
-be read. See docs/guides/ci-github.md.`,
+Exit codes: 0 decided, approved or not; 2 GitHub's API failed; 3 a bad flag (MODE-01), event or
+variable (MODE-07), or a tested proctor.yaml of another release series (INT-22); 4 the checkout
+doesn't match the event (INT-09), the clone lacks a commit (INT-08), or the tested commit's
+proctor.yaml can't be read, under the rule validate gives, or its cli policy can't (INT-23).
+See docs/guides/ci-github.md.`,
 		Example: `  approved=$(proctor ci approval --label review-override --owner octocat | jq -r '.approved_head // empty')`,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -78,9 +85,9 @@ be read. See docs/guides/ci-github.md.`,
 	}
 	f := cmd.Flags()
 	f.StringVarP(&o.repo, "repo", "r", ".", "repository directory")
-	f.StringVarP(&o.config, "config", "c", "proctor/proctor.yaml", "path of proctor.yaml inside the repository, whose protected files count")
+	f.StringVarP(&o.config, "config", "c", "proctor/proctor.yaml", "path of proctor.yaml inside the repository, whose protected files, and files its cli commands name, count")
 	f.StringVar(&o.label, "label", "", "a label that approves the head when an allowed actor added it after the head's last push, such as review-override")
-	f.StringArrayVar(&o.owners, "owner", nil, "a GitHub login allowed to approve with --label; repeat for more; without it, a user CODEOWNERS names for every changed file that needs approval")
+	f.StringArrayVar(&o.owners, "owner", nil, "a GitHub login allowed to approve with --label; repeat for more; without it, a user CODEOWNERS names for every file review would count")
 	return cmd
 }
 
@@ -99,6 +106,9 @@ func ciApproval(ctx context.Context, o approvalOptions, stdout, stderr io.Writer
 	}
 	if len(o.owners) > 0 && o.label == "" {
 		return fail(exitInvalid, "--owner names who may add --label, so give --label too")
+	}
+	if dir := path.Dir(o.config); dir == "." || path.Clean(o.config) != o.config || !filepath.IsLocal(o.config) || strings.Contains(o.config, "\\") {
+		return fail(exitInvalid, "MODE-01: -c %q isn't the clean path of proctor.yaml inside a folder of its own; give the path from the repository's root, such as proctor/proctor.yaml", o.config)
 	}
 	ev, err := readGitHubEvent()
 	if err != nil {
@@ -165,7 +175,8 @@ func ciApproval(ctx context.Context, o approvalOptions, stdout, stderr io.Writer
 		if ev.number <= 0 {
 			return fail(exitInvalid, "MODE-07: the %s event file has no pull_request.number; leave GITHUB_EVENT_PATH as GitHub sets it", ev.name)
 		}
-		if err := decideApproval(ctx, api, ev, prHead, codeowners, approvalPaths(ch, named), o, res); err != nil {
+		paths, declaredIn := approvalPaths(ch, named, o.config)
+		if err := decideApproval(ctx, api, ev, prHead, codeowners, paths, declaredIn, o, res); err != nil {
 			return fail(exitError, "asking GitHub: %v; check that the job's token has contents: read, pull-requests: read and, with --label, actions: read, and run again (INT-23)", err)
 		}
 	}
@@ -190,8 +201,10 @@ func baseCodeowners(repo *gitrepo.Repo, base string) ([]byte, error) {
 	return nil, nil
 }
 
-func approvalPaths(ch *protdiff.Result, named []string) []string {
-	paths := slices.Clone(named)
+func approvalPaths(ch *protdiff.Result, named []string, config string) (paths []string, declaredIn string) {
+	if ch.Count() == 0 {
+		return named, config
+	}
 	for _, f := range ch.Files {
 		paths = append(paths, f.Path)
 		if f.From != "" {
@@ -199,7 +212,7 @@ func approvalPaths(ch *protdiff.Result, named []string) []string {
 		}
 	}
 	sort.Strings(paths)
-	return slices.Compact(paths)
+	return slices.Compact(paths), ""
 }
 
 func cliNamedChanges(repo *gitrepo.Repo, base, head, configPath string) ([]string, error) {
@@ -209,11 +222,11 @@ func cliNamedChanges(repo *gitrepo.Repo, base, head, configPath string) ([]strin
 	}
 	rep := integrity.LoadConfig(src, configPath)
 	if rep.Config == nil {
-		rule, why := "INT-15", "it doesn't decode"
+		rule, why := "INT-15", "it doesn't decode; fix it so validate accepts it"
 		if len(rep.Findings) > 0 {
 			rule, why = rep.Findings[0].Rule, rep.Findings[0].Message
 		}
-		return nil, fmt.Errorf("%s: the tested commit's %s can't be read, so the files its cli commands name can't be compared with the base: %s; fix it so validate accepts it", rule, configPath, why)
+		return nil, fmt.Errorf("%s: the tested commit's %s can't be read, so the files its cli commands name can't be compared with the base: %s", rule, configPath, why)
 	}
 	drivers := cliDrivers(rep.Config)
 	if len(drivers) == 0 {
@@ -234,10 +247,14 @@ func cliNamedChanges(repo *gitrepo.Repo, base, head, configPath string) ([]strin
 	return paths, nil
 }
 
-func ownerSets(codeowners []byte, paths []string) (users map[string][]string, teams map[string]bool) {
+func ownerSets(codeowners []byte, paths []string, declaredIn string) (users map[string][]string, teams map[string]bool) {
 	users, teams = map[string][]string{}, map[string]bool{}
 	for _, p := range paths {
-		for _, o := range github.Owners(codeowners, p) {
+		owners := github.Owners(codeowners, p)
+		if len(owners) == 0 && declaredIn != "" {
+			owners = github.Owners(codeowners, declaredIn)
+		}
+		for _, o := range owners {
 			login := strings.ToLower(strings.TrimPrefix(o, "@"))
 			switch {
 			case !strings.HasPrefix(o, "@"):
@@ -251,8 +268,8 @@ func ownerSets(codeowners []byte, paths []string) (users map[string][]string, te
 	return users, teams
 }
 
-func decideApproval(ctx context.Context, api *github.API, ev *ghEvent, prHead string, codeowners []byte, paths []string, o approvalOptions, res *approvalResult) error {
-	users, teams := ownerSets(codeowners, paths)
+func decideApproval(ctx context.Context, api *github.API, ev *ghEvent, prHead string, codeowners []byte, paths []string, declaredIn string, o approvalOptions, res *approvalResult) error {
+	users, teams := ownerSets(codeowners, paths, declaredIn)
 	reviews, err := api.Reviews(ctx, ev.number)
 	if err != nil {
 		return err
@@ -348,7 +365,7 @@ func decideApproval(ctx context.Context, api *github.API, ev *ghEvent, prHead st
 		}
 	}
 	if len(unowned) > 0 {
-		reason += fmt.Sprintf("; no rule in the base commit's CODEOWNERS names a user or team for %s, so no review approves it, and only --label with --owner can", strings.Join(firstN(unowned, 10), ", "))
+		reason += fmt.Sprintf("; no rule in the base commit's CODEOWNERS names a GitHub user or team for %s (an email address isn't counted), so no review approves it, and only --label with --owner can", strings.Join(firstN(unowned, 10), ", "))
 	}
 	if teamNote != "" {
 		reason += "; " + teamNote
@@ -402,7 +419,7 @@ func labelApproval(ctx context.Context, api *github.API, ev *ghEvent, prHead str
 	}
 	actor := strings.ToLower(added.Actor.Login)
 	if !labelActorAllowed(actor, users, paths, o.owners) {
-		allowed := "a user CODEOWNERS names for every changed file that needs approval"
+		allowed := "a user CODEOWNERS names for every file review would count"
 		if len(o.owners) > 0 {
 			allowed = strings.Join(o.owners, ", ")
 		}
