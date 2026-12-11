@@ -1,0 +1,37 @@
+scenarios:
+  - id: P-001
+    name: a claim the value equal fixes fails can never pass
+    steps:
+      - { id: read, do: cli.run, with: { command: facts }, expect: { equal: { $.exit_code: 0, $.stdout_json.n: 3 }, differs: { $.stdout_json.n: 3 } } }
+  - id: P-002
+    name: a claim the value equal fixes meets checks nothing more
+    steps:
+      - { id: read, do: cli.run, with: { command: facts }, expect: { equal: { $.exit_code: 0, $.stdout_json.s: abc }, contains: { $.stdout_json.s: b } } }
+  - id: P-003
+    name: a pattern on a number equal fixes is left alone, since equal doesn't fix how the number is written
+    steps:
+      - { id: read, do: cli.run, with: { command: facts }, expect: { equal: { $.exit_code: 0, $.stdout_json.n: 3 }, matches: { $.stdout_json.n: "3\\.0" } } }
+  - id: P-004
+    name: a retried cleanup whose expect accepts only busy answers can never pass, and an expect_one_of expectation that does can never hold
+    steps:
+      - { id: read, do: cli.run, with: { command: facts }, expect: { equal: { $.exit_code: 0, $.stdout_json.s: abc } } }
+    cleanup:
+      - id: all-busy
+        do: cli.run
+        with: { command: stop }
+        retry: { while: { equal: { $.exit_code: 75 } }, within: 1s, every: 250ms }
+        expect: { equal: { $.exit_code: 75, $.stdout_text: "stopped\n" } }
+      - id: one-busy
+        do: cli.run
+        with: { command: stop }
+        retry: { while: { equal: { $.exit_code: 75 } }, within: 1s, every: 250ms }
+        expect_one_of:
+          - { equal: { $.exit_code: 75 } }
+          - { equal: { $.exit_code: 0, $.stdout_text: "stopped\n" } }
+      - id: spelled-twice
+        do: cli.run
+        with: { command: stop }
+        retry: { while: { equal: { $.exit_code: 75 }, at_least: { "$['exit_code']": 76 } }, within: 1s, every: 250ms }
+        expect_one_of:
+          - { equal: { $.exit_code: 0, "$['exit_code']": 0 } }
+          - { equal: { $.exit_code: 1 } }

@@ -302,11 +302,19 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 	}
 	for _, side := range []struct {
 		name  string
+		cfg   *model.Config
 		loose bool
-	}{{"base's", bLoose}, {"head's", hLoose}} {
+	}{{"base's", bc, bLoose}, {"head's", hc, hLoose}} {
 		if side.loose {
 			res.Weakenings = append(res.Weakenings, Weakening{Kind: "not_analysed",
 				Detail: "the " + side.name + " " + configPath + " doesn't decode with this build, as one of another release series or with a mistyped key doesn't, so it was compared without the keys this build doesn't know; read the file diff for those"})
+		}
+		if side.cfg == nil {
+			continue
+		}
+		for _, pr := range side.cfg.CanonicalPaths() {
+			res.Weakenings = append(res.Weakenings, Weakening{Kind: "not_analysed",
+				Detail: "the " + side.name + " " + configPath + ": " + pr.Message + " (" + pr.Rule + "), so only the first spelling was compared; read the file diff for the other"})
 		}
 	}
 	switch {

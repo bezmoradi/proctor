@@ -6,6 +6,7 @@ import (
 	"math/big"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -338,8 +339,10 @@ func (r *Report) validateStep(p string, at stepAt, sc *model.Scenario, c *model.
 		r.checkRepeat(p, where, at, st)
 	}
 	var values, negative []any
-	for _, ex := range st.Expects() {
-		r.checkExpect(p, where, ex)
+	r.checkRetryOutcomes(p, where, st)
+	for _, o := range outcomes(st) {
+		ex := o.ex
+		r.checkExpect(p, where+o.at, o.never, ex)
 		other, neg := splitExpectValues(ex)
 		values = append(values, other...)
 		negative = append(negative, neg...)
@@ -708,7 +711,7 @@ func (r *Report) checkWindow(p, where, name, field, windowText, everyText string
 	}
 }
 
-func (r *Report) checkExpect(p, where string, ex *model.Expect) {
+func (r *Report) checkExpect(p, where, never string, ex *model.Expect) {
 	if ex == nil {
 		return
 	}
@@ -761,7 +764,7 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 	for _, k := range sortedKeys(ex.AtLeast) {
 		least, isLeast := boundNumber(ex.AtLeast[k])
 		if most, isMost := boundNumber(ex.AtMost[k]); isLeast && isMost && least.Cmp(most) > 0 {
-			r.add(Invalid, "EXE-03", p, "%s: at_least of %s is %s, above its at_most %s, so the step can never pass; correct one of the bounds", where, k, expr.ToText(ex.AtLeast[k]), expr.ToText(ex.AtMost[k]))
+			r.add(Invalid, "EXE-03", p, "%s: at_least of %s is %s, above its at_most %s, so %s; correct one of the bounds", where, k, expr.ToText(ex.AtLeast[k]), expr.ToText(ex.AtMost[k]), never)
 		}
 	}
 	for _, k := range sortedKeys(ex.Equal) {
@@ -770,10 +773,10 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 			continue
 		}
 		if least, ok := boundNumber(ex.AtLeast[k]); ok && want.Cmp(least) < 0 {
-			r.add(Invalid, "EXE-03", p, "%s: equal of %s is %s, below its at_least %s, so the step can never pass; correct the value or the bound", where, k, expr.ToText(ex.Equal[k]), expr.ToText(ex.AtLeast[k]))
+			r.add(Invalid, "EXE-03", p, "%s: equal of %s is %s, below its at_least %s, so %s; correct the value or the bound", where, k, expr.ToText(ex.Equal[k]), expr.ToText(ex.AtLeast[k]), never)
 		}
 		if most, ok := boundNumber(ex.AtMost[k]); ok && want.Cmp(most) > 0 {
-			r.add(Invalid, "EXE-03", p, "%s: equal of %s is %s, above its at_most %s, so the step can never pass; correct the value or the bound", where, k, expr.ToText(ex.Equal[k]), expr.ToText(ex.AtMost[k]))
+			r.add(Invalid, "EXE-03", p, "%s: equal of %s is %s, above its at_most %s, so %s; correct the value or the bound", where, k, expr.ToText(ex.Equal[k]), expr.ToText(ex.AtMost[k]), never)
 		}
 	}
 	for _, k := range sortedKeys(ex.Matches) {
@@ -801,7 +804,7 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 		for _, t := range texts {
 			switch {
 			case t == "":
-				r.add(Invalid, "EXE-12", p, "%s: excludes of %s has an empty text, which every text contains, so the step could never pass; give the text that must not appear", where, k)
+				r.add(Invalid, "EXE-12", p, "%s: excludes of %s has an empty text, which every text contains, so %s; give the text that must not appear", where, k, never)
 			case seen[t]:
 				r.add(Invalid, "EXE-12", p, "%s: excludes of %s lists %q twice; list it once", where, k, t)
 			}
@@ -853,7 +856,7 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 	}
 	for _, k := range sortedKeys(ex.Length) {
 		note("length", k)
-		r.checkLength(p, where, k, ex.Length[k])
+		r.checkLength(p, where, never, k, ex.Length[k])
 	}
 	for _, k := range sortedKeys(ex.Unordered) {
 		note("unordered", k)
@@ -899,7 +902,7 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 		for i, n := range ex.None[k].All() {
 			for j, a := range anyClaims.All() {
 				if claimWithin(n, a) {
-					r.add(Invalid, "EXE-03", p, "%s: none of %s%s forbids every element that any of %s%s requires, so the step can never pass; correct one of the claims", where, k, claimLabel(ex.None[k].Multi, i), k, claimLabel(anyClaims.Multi, j))
+					r.add(Invalid, "EXE-03", p, "%s: none of %s%s forbids every element that any of %s%s requires, so %s; correct one of the claims", where, k, claimLabel(ex.None[k].Multi, i), k, claimLabel(anyClaims.Multi, j), never)
 				}
 			}
 		}
@@ -944,14 +947,15 @@ func (r *Report) checkExpect(p, where string, ex *model.Expect) {
 		}
 		for _, other := range in[k] {
 			if other != "absent" {
-				r.add(Invalid, "EXE-03", p, "%s: %s is both absent and in %s, so the step can never pass; keep one of them", where, k, other)
+				r.add(Invalid, "EXE-03", p, "%s: %s is both absent and in %s, so %s; keep one of them", where, k, other, never)
 			}
 		}
 	}
-	r.checkEmptyLists(p, where, ex, in)
+	r.checkEmptyLists(p, where, never, ex, in)
+	r.checkPinned(p, where, never, ex)
 }
 
-func (r *Report) checkEmptyLists(p, where string, ex *model.Expect, in map[string][]string) {
+func (r *Report) checkEmptyLists(p, where, never string, ex *model.Expect, in map[string][]string) {
 	type emptyList struct{ matcher, path string }
 	var lists []emptyList
 	for _, k := range sortedKeys(ex.Length) {
@@ -976,13 +980,13 @@ func (r *Report) checkEmptyLists(p, where string, ex *model.Expect, in map[strin
 				case m == "absent":
 					parent, ok := parentPath(path)
 					if ok && throughElement(parent, list) {
-						r.add(Invalid, "EXE-03", p, "%s: %s of %s says the list is empty, and absent of %s fails when %s, the field above it, is missing, as it is in an empty list, so the step can never pass; drop absent of %s, since an empty list holds no element to have it", where, l.matcher, l.path, k, parent, k)
+						r.add(Invalid, "EXE-03", p, "%s: %s of %s says the list is empty, and absent of %s fails when %s, the field above it, is missing, as it is in an empty list, so %s; drop absent of %s, since an empty list holds no element to have it", where, l.matcher, l.path, k, parent, never, k)
 					}
 				default:
 					needs = throughElement(path, list)
 				}
 				if needs {
-					r.add(Invalid, "EXE-03", p, "%s: %s of %s needs an element of %s, which %s of %s says is empty, so the step can never pass; drop %s of %s if the list must be empty, or the %s if it mustn't", where, m, k, l.path, l.matcher, l.path, m, k, l.matcher)
+					r.add(Invalid, "EXE-03", p, "%s: %s of %s needs an element of %s, which %s of %s says is empty, so %s; drop %s of %s if the list must be empty, or the %s if it mustn't", where, m, k, l.path, l.matcher, l.path, never, m, k, l.matcher)
 				}
 			}
 		}
@@ -1025,7 +1029,7 @@ func (r *Report) checkWhole(p, where, what string, v any) {
 	}
 }
 
-func (r *Report) checkLength(p, where, k string, v any) {
+func (r *Report) checkLength(p, where, never, k string, v any) {
 	bounds, isBounds := v.(map[string]any)
 	if !isBounds {
 		r.checkWhole(p, where, "length of "+k, v)
@@ -1045,7 +1049,7 @@ func (r *Report) checkLength(p, where, k string, v any) {
 	most, hasMost := bounds[model.LengthAtMost].(int)
 	switch {
 	case hasLeast && hasMost && least > most:
-		r.add(Invalid, "EXE-03", p, "%s: length of %s has %s %d above its %s %d, so the step can never pass; correct one of the bounds", where, k, model.LengthAtLeast, least, model.LengthAtMost, most)
+		r.add(Invalid, "EXE-03", p, "%s: length of %s has %s %d above its %s %d, so %s; correct one of the bounds", where, k, model.LengthAtLeast, least, model.LengthAtMost, most, never)
 	case hasLeast && least == 0 && len(bounds) == 1:
 		r.add(Invalid, "EXE-03", p, "%s: length of %s has %s 0, which every list meets, so it checks only that the value is a list; give a bound above 0, or add %s", where, k, model.LengthAtLeast, model.LengthAtMost)
 	}
@@ -1460,4 +1464,274 @@ func indexOf(list []string, s string) int {
 		}
 	}
 	return -1
+}
+
+const stepNeverPasses = "the step can never pass"
+
+type outcome struct {
+	ex        *model.Expect
+	at, never string
+}
+
+func outcomes(st *model.Step) []outcome {
+	out := []outcome{{st.Expect, "", stepNeverPasses}}
+	for i := range st.ExpectOneOf {
+		out = append(out, outcome{&st.ExpectOneOf[i], fmt.Sprintf(" expect_one_of[%d]", i), "this expectation can never hold"})
+	}
+	if st.Retry != nil {
+		out = append(out, outcome{st.Retry.While, " retry.while", "it can never hold and the step never retries"})
+	}
+	return out
+}
+
+type claimOn struct {
+	kind, key string
+	want      any
+	pattern   *regexp.Regexp
+	lo, hi    int
+}
+
+func (c claimOn) decide(v any) expr.Verdict {
+	if c.kind == "length" {
+		return expr.DecideLength(c.lo, c.hi, v)
+	}
+	if c.kind == "present" {
+		return expr.Holds
+	}
+	return expr.Decide(c.kind, c.want, v, c.pattern)
+}
+
+func (c claimOn) label() string {
+	if c.kind == "length" {
+		return fmt.Sprintf("length of %s (%s)", c.key, lengthText(c.lo, c.hi))
+	}
+	if c.kind == "present" {
+		return "present of " + c.key
+	}
+	return fmt.Sprintf("%s of %s (%s)", c.kind, c.key, shown(c.want))
+}
+
+func lengthText(lo, hi int) string {
+	switch {
+	case lo == hi:
+		return strconv.Itoa(lo)
+	case hi < 0:
+		return model.LengthAtLeast + " " + strconv.Itoa(lo)
+	case lo == 0:
+		return model.LengthAtMost + " " + strconv.Itoa(hi)
+	}
+	return fmt.Sprintf("%s %d, %s %d", model.LengthAtLeast, lo, model.LengthAtMost, hi)
+}
+
+func claimsOf(ex *model.Expect) (out []claimOn, whole bool) {
+	whole = len(ex.Any) == 0 && len(ex.None) == 0 && len(ex.Counts) == 0 && len(ex.Absent) == 0
+	add := func(kind, key string, want any) {
+		if hasRef(want) {
+			whole = false
+			return
+		}
+		out = append(out, claimOn{kind: kind, key: key, want: want})
+	}
+	for _, k := range sortedKeys(ex.Equal) {
+		add("equal", k, ex.Equal[k])
+	}
+	for _, k := range sortedKeys(ex.Differs) {
+		add("differs", k, ex.Differs[k])
+	}
+	for _, b := range []struct {
+		kind   string
+		bounds map[string]any
+	}{{"at_least", ex.AtLeast}, {"at_most", ex.AtMost}} {
+		for _, k := range sortedKeys(b.bounds) {
+			add(b.kind, k, b.bounds[k])
+		}
+	}
+	for _, k := range sortedKeys(ex.Contains) {
+		texts, _, quant, ok := model.ContainsTexts(ex.Contains[k])
+		if !ok || quant != "" {
+			whole = false
+			continue
+		}
+		for _, t := range texts {
+			add("contains", k, t)
+		}
+	}
+	for _, k := range sortedKeys(ex.Excludes) {
+		texts, _, ok := model.TextList(ex.Excludes[k])
+		if !ok {
+			whole = false
+			continue
+		}
+		for _, t := range texts {
+			add("excludes", k, t)
+		}
+	}
+	for _, k := range sortedKeys(ex.Matches) {
+		text, isText := ex.Matches[k].(string)
+		if !isText || hasRef(text) {
+			whole = false
+			continue
+		}
+		re, err := model.CompilePattern(text, text)
+		if err != nil {
+			whole = false
+			continue
+		}
+		out = append(out, claimOn{kind: "matches", key: k, want: text, pattern: re})
+	}
+	for _, k := range sortedKeys(ex.Keys) {
+		out = append(out, claimOn{kind: "keys", key: k, want: ex.Keys[k]})
+	}
+	for _, k := range sortedKeys(ex.Unordered) {
+		add("unordered", k, ex.Unordered[k])
+	}
+	for _, k := range sortedKeys(ex.Length) {
+		lo, hi, ok := lengthBounds(ex.Length[k])
+		if !ok {
+			whole = false
+			continue
+		}
+		out = append(out, claimOn{kind: "length", key: k, lo: lo, hi: hi})
+	}
+	for _, k := range ex.Present {
+		out = append(out, claimOn{kind: "present", key: k})
+	}
+	return out, whole
+}
+
+func lengthBounds(v any) (lo, hi int, ok bool) {
+	if n, isInt := v.(int); isInt {
+		return n, n, n >= 0
+	}
+	bounds, isMap := v.(map[string]any)
+	if !isMap || len(bounds) == 0 {
+		return 0, 0, false
+	}
+	lo, hi = 0, -1
+	for k, b := range bounds {
+		n, isInt := b.(int)
+		if !isInt || n < 0 {
+			return 0, 0, false
+		}
+		switch k {
+		case model.LengthAtLeast:
+			lo = n
+		case model.LengthAtMost:
+			hi = n
+		default:
+			return 0, 0, false
+		}
+	}
+	return lo, hi, true
+}
+
+func pinnedValues(ex *model.Expect) map[string]any {
+	out := map[string]any{}
+	for _, k := range sortedKeys(ex.Equal) {
+		v := ex.Equal[k]
+		if hasRef(v) {
+			continue
+		}
+		if q, err := expr.ParseQuery(k); err != nil || q.Wildcard() {
+			continue
+		}
+		out[k] = v
+	}
+	return out
+}
+
+func (r *Report) checkPinned(p, where, never string, ex *model.Expect) {
+	pinned := pinnedValues(ex)
+	claims, _ := claimsOf(ex)
+	for _, c := range claims {
+		v, ok := pinned[c.key]
+		if !ok || c.kind == "equal" || c.kind == "present" {
+			continue
+		}
+		switch c.decide(v) {
+		case expr.Fails:
+			if c.kind == "at_least" || c.kind == "at_most" {
+				continue
+			}
+			r.add(Invalid, "EXE-03", p, "%s: equal fixes %s to %s, which fails %s, so %s; correct the value or the claim", where, c.key, shown(v), c.label(), never)
+		case expr.Holds:
+			r.add(Invalid, "EXE-03", p, "%s: %s repeats what equal of %s already requires, since equal fixes it to %s; drop it", where, c.label(), c.key, shown(v))
+		}
+	}
+}
+
+func entails(o, w *model.Expect) bool {
+	need, whole := claimsOf(w)
+	if !whole || len(need) == 0 {
+		return false
+	}
+	pinned := pinnedValues(o)
+	have, _ := claimsOf(o)
+	for _, c := range need {
+		if !entailed(c, pinned, have) {
+			return false
+		}
+	}
+	return true
+}
+
+func entailed(c claimOn, pinned map[string]any, have []claimOn) bool {
+	if v, ok := pinned[c.key]; ok {
+		return c.decide(v) == expr.Holds
+	}
+	if c.kind != "at_least" && c.kind != "at_most" {
+		return false
+	}
+	bound, ok := expr.Number(c.want)
+	if !ok {
+		return false
+	}
+	for _, h := range have {
+		if h.key != c.key || h.kind != c.kind {
+			continue
+		}
+		n, ok := expr.Number(h.want)
+		if ok && (c.kind == "at_least" && n.Cmp(bound) >= 0 || c.kind == "at_most" && n.Cmp(bound) <= 0) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *Report) checkRetryOutcomes(p, where string, st *model.Step) {
+	if st.Retry == nil || st.Retry.While == nil {
+		return
+	}
+	if len(st.ExpectOneOf) == 0 {
+		if st.Expect != nil && entails(st.Expect, st.Retry.While) {
+			r.add(Invalid, "EXE-15", p, "%s: every answer expect accepts also matches retry.while, so %s: Proctor resends the act while its answer matches retry.while, and an answer that still matches it when within ends fails the step; %s", where, stepNeverPasses, retryAdvice)
+		}
+		return
+	}
+	var busy []int
+	for i := range st.ExpectOneOf {
+		if entails(&st.ExpectOneOf[i], st.Retry.While) {
+			busy = append(busy, i)
+		}
+	}
+	if len(busy) == len(st.ExpectOneOf) {
+		r.add(Invalid, "EXE-15", p, "%s: every answer each expectation in expect_one_of accepts also matches retry.while, so %s: Proctor resends the act while its answer matches retry.while, and an answer that still matches it when within ends fails the step; %s", where, stepNeverPasses, retryAdvice)
+		return
+	}
+	for _, i := range busy {
+		r.add(Invalid, "EXE-15", p, "%s expect_one_of[%d]: every answer it accepts also matches retry.while, so it can never hold: an answer that still matches retry.while when within ends fails the step; drop it, or expect an answer the act gives once it gets through", where, i)
+	}
+}
+
+const retryAdvice = "expect the answer the act gives once it gets through"
+
+const shownRunes = 60
+
+func shown(v any) string {
+	text := expr.ToText(v)
+	runes := []rune(text)
+	if len(runes) <= shownRunes {
+		return text
+	}
+	return fmt.Sprintf("%s… (%d characters)", string(runes[:shownRunes]), len(runes))
 }

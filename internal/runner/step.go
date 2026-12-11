@@ -337,7 +337,7 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 			sr.Result = Fail
 			sr.Message = fmt.Sprintf("the expectations all held at sample %d, after %s; never requires that they don't for %s", n, elapsed, t.window)
 		}
-	} else if !last.pass {
+	} else if !last.pass || t.mode == modeRetry && stillBusy {
 		sr.Result = Fail
 		switch t.mode {
 		case modeEventually:

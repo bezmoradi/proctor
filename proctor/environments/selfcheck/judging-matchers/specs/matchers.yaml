@@ -82,7 +82,7 @@ scenarios:
           count: { $.stdout_json.items: { where: { a: 1 }, is: 1 } }
           matches: { $.stdout_json.s: "h[a-z]+o" }
           excludes: { $.stdout_json.s: zz, $.stdout_json.tags: [z, w] }
-          differs: { $.stdout_json.n: 4 }
+          differs: { $.stdout_json.z: 1 }
 
   - id: M-003
     name: a claim that can't fail fails instead of passing

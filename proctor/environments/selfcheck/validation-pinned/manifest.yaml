@@ -1,0 +1,2 @@
+specifications:
+  - { id: pinned, path: specs/pinned.yaml }

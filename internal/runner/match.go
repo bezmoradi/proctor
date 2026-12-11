@@ -339,26 +339,6 @@ func lengthText(lo, hi int) string {
 	return fmt.Sprintf("%d to %d", lo, hi)
 }
 
-func sameMultiset(want, got []any) bool {
-	if len(want) != len(got) {
-		return false
-	}
-	used := make([]bool, len(got))
-	for _, w := range want {
-		found := false
-		for i, g := range got {
-			if !used[i] && expr.Equal(w, g) {
-				used[i], found = true, true
-				break
-			}
-		}
-		if !found {
-			return false
-		}
-	}
-	return true
-}
-
 type missingKey struct {
 	key, part string
 	whole     bool
@@ -815,7 +795,7 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 			fail("not a list")
 		default:
 			a.Present, a.Actual = true, len(list)
-			if n := len(list); n < c.lo || c.hi >= 0 && n > c.hi {
+			if n := len(list); !expr.LengthWithin(n, c.lo, c.hi) {
 				fail(fmt.Sprintf("expected length %s, got %d", lengthText(c.lo, c.hi), n))
 			}
 		}
@@ -831,7 +811,7 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 			fail("not a list")
 		default:
 			a.Present, a.Actual = true, list
-			if !sameMultiset(want, list) {
+			if !expr.SameMultiset(want, list) {
 				fail("values differ (order ignored)")
 				a.explain = r.explainUnordered(c.target, want, list, red)
 			}

@@ -367,7 +367,7 @@ When the named step passed, the cleanup step is NOT_RUN `cleanup_not_needed` and
 
 ### Busy answers and other outcomes
 
-A cleanup act sent while the application still finishes an earlier request, such as one that overran its call deadline, may be refused as busy. `retry` sends it again while its answer matches `while`, every `every` (default 500ms) for at most `within`, and then judges the last answer by `expect`:
+A cleanup act sent while the application still finishes an earlier request, such as one that overran its call deadline, may be refused as busy. `retry` sends it again while its answer matches `while`, every `every` (default 500ms) for at most `within`, and `expect` judges the first answer that doesn't match `while`. An answer that still matches `while` when `within` ends means the act never got through, so the step fails, whatever `expect` says of that answer (feature `cleanup.retry_busy_fails`). `expect` names the answer after the busy one, and validation refuses a step whose every accepted answer matches `while` (EXE-15):
 
 ```yaml
   cleanup:

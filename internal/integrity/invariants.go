@@ -56,7 +56,7 @@ func (r *Report) validateInvariants(c *model.Config) {
 				r.add(Invalid, invariantRule, p, "%s: %s can't be used in an invariant, a read that only observes the environment between scenarios; remove it", where, bad.name)
 			}
 		}
-		r.checkExpect(p, where, st.Expect)
+		r.checkExpect(p, where, stepNeverPasses, st.Expect)
 		r.checkTime(p, where, st, false)
 		r.checkTimeout(p, where, st, c)
 		other, negative := splitExpectValues(st.Expect)

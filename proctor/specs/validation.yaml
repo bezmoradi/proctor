@@ -1028,3 +1028,25 @@ scenarios:
             $.stdout_json.report.findings[0].message: ".*; not counted: step heard reads what has arrived on handle room, which step connect opened after step post, so it can't see what arrived before; open the handle before the act$"
           length:
             $.stdout_json.report.findings: 1
+
+  - id: VAL-034
+    name: validation refuses a claim the value equal fixes fails or already meets, leaves a pattern on a fixed number alone, refuses a retried cleanup whose accepted answers all match retry.while, and reads one spelling of a path in expect_one_of, retry.while and invariants
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-pinned/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+          length:
+            $.stdout_json.report.findings: 7
+          any:
+            $.stdout_json.report.findings:
+              - { rule: EXE-03, message: "invariants[0] (spelled-twice): equal of $.stdout_json.n is 3, below its at_least 4, so the step can never pass; correct the value or the bound" }
+              - { rule: EXE-13, message: "scenario P-004 cleanup[2] (spelled-twice): expect_one_of[0] equal names the path $.exit_code twice, as $.exit_code and as $['exit_code']; write it once" }
+              - { rule: EXE-03, message: "scenario P-001 steps[0] (read): equal fixes $.stdout_json.n to 3, which fails differs of $.stdout_json.n (3), so the step can never pass; correct the value or the claim" }
+              - { rule: EXE-03, message: "scenario P-002 steps[0] (read): contains of $.stdout_json.s (b) repeats what equal of $.stdout_json.s already requires, since equal fixes it to abc; drop it" }
+              - { rule: EXE-15, message: "scenario P-004 cleanup[0] (all-busy): every answer expect accepts also matches retry.while, so the step can never pass: Proctor resends the act while its answer matches retry.while, and an answer that still matches it when within ends fails the step; expect the answer the act gives once it gets through" }
+              - { rule: EXE-15, message: "scenario P-004 cleanup[1] (one-busy) expect_one_of[0]: every answer it accepts also matches retry.while, so it can never hold: an answer that still matches retry.while when within ends fails the step; drop it, or expect an answer the act gives once it gets through" }
+              - { rule: EXE-03, message: "scenario P-004 cleanup[2] (spelled-twice) retry.while: equal of $.exit_code is 75, below its at_least 76, so it can never hold and the step never retries; correct the value or the bound" }

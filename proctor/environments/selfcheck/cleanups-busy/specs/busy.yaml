@@ -1,0 +1,14 @@
+scenarios:
+  - id: K-101
+    name: a cleanup act that still answers busy when within ends fails, though expect accepts that answer
+    steps:
+      - id: ok
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+    cleanup:
+      - id: free
+        do: cli.run
+        with: { command: stuck }
+        retry: { while: { equal: { $.stdout_text: "busy\n" } }, within: 1s, every: 250ms }
+        expect: { equal: { $.exit_code: 75 } }

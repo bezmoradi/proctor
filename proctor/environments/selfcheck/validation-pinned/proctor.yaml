@@ -1,0 +1,22 @@
+project: validation-pinned
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        facts:
+          program: sh
+          args: [-c, "echo '{\"n\":3,\"s\":\"abc\"}'"]
+          kind: observe
+          targets: [checks]
+        stop:
+          program: sh
+          args: [-c, "echo stopped"]
+          kind: act
+          targets: [checks]
+invariants:
+  - id: spelled-twice
+    do: cli.run
+    with: { command: facts }
+    expect: { equal: { $.exit_code: 0, $.stdout_json.n: 3 }, at_least: { "$['stdout_json']['n']": 4 } }

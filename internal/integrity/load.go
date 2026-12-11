@@ -71,6 +71,9 @@ func LoadConfig(src Source, configPath string) *Report {
 		return r
 	}
 	r.Config = &cfg
+	for _, pr := range cfg.CanonicalPaths() {
+		r.add(Invalid, pr.Rule, configPath, "%s", pr.Message)
+	}
 	cfg.SetFiles(protectedFiles{src: src, root: root})
 	if data, ok, err := src.ReadFile(configPath); err == nil && ok {
 		r.checkNullAppLogs(data)

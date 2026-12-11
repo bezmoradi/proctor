@@ -164,4 +164,4 @@ scenarios:
         with: { command: features }
         expect:
           equal: { $.exit_code: 0, $.stdout_truncated: false }
-          matches: { $.stdout_text: "(?ms).*^ci\\.approval_cli_files 0\\.16\\.1$.*^ci\\.approval_label_since_opened 0\\.10\\.0$.*^ci\\.approval_team_rules 0\\.10\\.0$.*^int13\\.folder_entry_slash 0\\.10\\.0$.*^int25\\.star_rule_depth 0\\.10\\.0$.*^mode06\\.host_paths 0\\.10\\.0$.*^mode06\\.private_tmpdir 0\\.10\\.0$.*^report\\.verdict_report_shape 0\\.10\\.0$.*^sandbox\\.tmpdir_first_rw 0\\.10\\.0$.*" }
+          matches: { $.stdout_text: "(?ms).*^ci\\.approval_cli_files 0\\.17\\.0$.*^ci\\.approval_label_since_opened 0\\.10\\.0$.*^ci\\.approval_team_rules 0\\.10\\.0$.*^int13\\.folder_entry_slash 0\\.10\\.0$.*^int25\\.star_rule_depth 0\\.10\\.0$.*^mode06\\.host_paths 0\\.10\\.0$.*^mode06\\.private_tmpdir 0\\.10\\.0$.*^report\\.verdict_report_shape 0\\.10\\.0$.*^sandbox\\.tmpdir_first_rw 0\\.10\\.0$.*" }

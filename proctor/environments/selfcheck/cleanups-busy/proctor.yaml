@@ -1,0 +1,20 @@
+project: selfcheck-cleanups-busy
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        ok:
+          program: sh
+          args: [-c, "echo ok"]
+          kind: observe
+          targets: [checks]
+        stuck:
+          program: sh
+          args: [-c, "echo busy; exit 75"]
+          kind: act
+          targets: [jobs]
+environment:
+  up: env/up.sh
+  down: env/down.sh

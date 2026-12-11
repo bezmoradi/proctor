@@ -6,7 +6,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 
 - **Yes**: validation sees the use, and names where, because the configuration, the manifest or a specification shows it.
 - **Partly**: seen where the use shows before anything runs, as the column says, and not elsewhere. A use seen through the type a driver's fact schema gives a path is found by `validate` and `run`, which start the drivers, and not by an authoritative run refused before it starts them.
-- **No**: nothing in the specification set shows the use, because the feature is something Proctor does (a check, a message, a report field, a `proctor diff` change), a command or flag, or a binding key. To keep out a release without it, give `requires.proctor` a release that has it, such as `"0.16.2"`.
+- **No**: nothing in the specification set shows the use, because the feature is something Proctor does (a check, a message, a report field, a `proctor diff` change), a command or flag, or a binding key. To keep out a release without it, give `requires.proctor` a release that has it, such as `"0.17.2"`.
 
 | Feature | What it means | INT-22 |
 |---|---|---|
@@ -53,6 +53,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `cleanup.guard_handle_closes` | A table row whose handle didn't close counts as a row that didn't pass, so a guard in it doesn't prove a fixed target for a later row's cleanup or the teardown ([Handles](driver-protocol.md#handles)) | No |
 | `cleanup.guard_results` | A destructive cleanup act on a fixed target that EXE-09 accepts through a guard is sent after a failure when one of its guards passed and none failed, and its `cleanup_unguarded` message names them | No |
 | `cleanup.retry` | `retry` on a cleanup act | Yes: `retry` |
+| `cleanup.retry_busy_fails` | A retried cleanup act whose last answer still matches `retry.while` when `within` ends fails, whatever `expect` or `expect_one_of` says of that answer ([Busy answers](../guides/specifications.md#busy-answers-and-other-outcomes)) | No |
 | `cleanup.unless_passed` | `unless_passed` on a cleanup step | Yes: `unless_passed` |
 | `cli` | The cli driver | Yes: `official: cli` |
 | `cli.answer_fits` | A cli answer always fits the driver protocol's 16 MiB message: `stderr_text` is cut sooner when it must be | No |
@@ -189,6 +190,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `exe03.answer_claims` | A 2xx http step must claim what the response holds, on its body or a header; `absent`, `excludes`, `differs`, `present` of the whole body, a `matches` every short text meets and claims on `$.status` don't count (EXE-03) | No |
 | `exe03.count_twins` | Validation refuses a `count` with `is: 0`, naming `none`, and one with an empty `where`, naming `length` (EXE-03) | No |
 | `exe03.empty_list_claims` | Validation refuses a claim that needs an element of a list the same step says is empty (`length` 0 or `equal` to `[]`): an `any`, a `count` above 0, a matcher through an element, or an `absent` whose parent is an element (EXE-03, [Matchers](specifications.md#matchers)) | No |
+| `exe03.equal_pinned` | Validation refuses a claim on a path whose value `equal` fixes, when that value fails the claim, so the step can never pass, or meets it, so the claim checks nothing `equal` doesn't: `differs`, `contains`, `matches`, `excludes`, `keys`, `length`, `unordered`, `at_least` and `at_most` (EXE-03) | No |
 | `exe03.no_body` | `absent: ["$.body", "$.body_text"]` checks that a response has no body; either path alone is refused (EXE-03) | No |
 | `exe07.absence_ties` | An earlier identical read before the act ties a later one when one says a thing isn't there (`absent`, an empty list or a `none` claim) and the other that it is (any matcher on the path, a list holding an element, or an `any` or `count` that requires what the `none` forbids) ([Reads tied to the act](specifications.md#reads-tied-to-the-act)) | No |
 | `exe07.handle_ties` | A read of what has arrived on a handle (`accumulates`) that a step of the scenario opened at or before an act is tied to the act ([Reads tied to the act](specifications.md#reads-tied-to-the-act)) | No |
@@ -201,6 +203,8 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `exe09.relation_guard` | A read on another driver guards a destructive act when a relation names the act's target as written and the read's target ([Guards across drivers](specifications.md#guards-across-drivers)) | Yes: a destructive step that only such a read guards, found by `validate` and `run`, which start the drivers |
 | `exe09.waivers_guard_nothing` | A waived destructive request guards no later one (EXE-09) | No |
 | `exe11.fact_paths` | Expectation and save paths are checked against each operation's fact schema (EXE-11) | No |
+| `exe13.every_expectation` | One path written in two spellings is refused, and paths are compared in one spelling, in each `expect_one_of` expectation, in `retry.while` and in invariants too, as in `expect` (EXE-13) | No |
+| `exe15.busy_outcomes` | Validation refuses a retried cleanup step whose every accepted answer also matches `retry.while`, so the step can never pass, and an `expect_one_of` expectation that accepts only such answers (EXE-15) | No |
 | `fake` | The fake driver: one driver per fake, with policy `mode` (`http`, `ws`, `grpc`, `oidc`, `mail`, `ses`, `custom` or `spy`), `received` reading what the fake recorded and the mode's faults and answers ([Fakes](drivers/fakes.md#the-fake-driver)) | Yes: `official: fake` |
 | `fake.address_case` | In modes `mail` and `ses`, `where` compares address fields without regard to case ([Reading what a fake received](drivers/fakes.md#reading-what-a-fake-received)) | No |
 | `fake.file` | Modes `custom` and `spy` read an append-only JSONL file, bound as `file`, or as `folder` with each read's `with.file` ([Reading a JSONL file](drivers/fakes.md#reading-a-jsonl-file)) | Yes: a fake of mode `custom` or `spy` |
