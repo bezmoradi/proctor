@@ -39,3 +39,34 @@ scenarios:
         with: { command: approve-teamrules }
         expect:
           equal: { $.exit_code: 0, $.stdout_json.approved_head: f4c9982c801a39262b7a5e577c7cfe914445ac62 }
+  - id: APR-003
+    name: ci approval asks GitHub when the tested commit changes only a file a cli command names, as INT-23 counts it, protected or not, and approves it by the review of a user CODEOWNERS names for it, or by --label with --owner when no rule names one; a change to no such file needs no approval
+    steps:
+      - id: owned-file-reviewed
+        do: cli.run
+        with: { command: approve-cliowned }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json.approved_head: 42422335eb259852f024ea0a8f229468ac9caf2d, $.stdout_json.how: review, $.stdout_json.by: [owner], $.stdout_json.protected_changes: 0 }
+      - id: unowned-file-reviewed
+        do: cli.run
+        with: { command: approve-clifree }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.approved_head: null
+            $.stdout_json.protected_changes: 0
+            $.stdout_json.reason: "no code owner approved head a068b9ba9c0446bbcf2cfaafbbc8fa913813eadb for input/free/data.json; no rule in the base commit's CODEOWNERS names a user or team for input/free/data.json, so no review approves it, and only --label with --owner can"
+      - id: unowned-file-labelled
+        do: cli.run
+        with: { command: approve-clifreelabel }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json.approved_head: a068b9ba9c0446bbcf2cfaafbbc8fa913813eadb, $.stdout_json.how: label, $.stdout_json.by: [owner] }
+      - id: no-named-file
+        do: cli.run
+        with: { command: approve-clireadme }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.approved_head: null
+            $.stdout_json.protected_changes: 0
+            $.stdout_json.reason: "the tested commit makes no protected change and changes no file a cli command's program or arguments name, so nothing needs approval"

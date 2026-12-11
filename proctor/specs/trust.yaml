@@ -151,17 +151,17 @@ scenarios:
           equal: { $.exit_code: 0, $.stdout_json.result: passed, $.stdout_json.summary.passed: 1 }
 
   - id: TRP-005
-    name: ci approval counts a label added after the head's first run since the pull request opened or was last force-pushed, and a team's review decision only under branch rules that make it a code owner's approval
+    name: ci approval counts a label added after the head's first run since the pull request opened or was last force-pushed, a team's review decision only under branch rules that make it a code owner's approval, and a changed file a cli command names as needing approval, as INT-23 does
     steps:
       - id: approval
         do: cli.run
         with: { command: commands-run, args: [-c, proctor/environments/selfcheck/trust-approval/proctor.yaml, --json] }
         timeout: 60s
         expect:
-          equal: { $.exit_code: 0, $.stdout_json.result: passed, $.stdout_json.summary.passed: 2 }
+          equal: { $.exit_code: 0, $.stdout_json.result: passed, $.stdout_json.summary.passed: 3 }
       - id: features
         do: cli.run
         with: { command: features }
         expect:
           equal: { $.exit_code: 0, $.stdout_truncated: false }
-          matches: { $.stdout_text: "(?ms).*^ci\\.approval_label_since_opened 0\\.10\\.0$.*^ci\\.approval_team_rules 0\\.10\\.0$.*^int13\\.folder_entry_slash 0\\.10\\.0$.*^int25\\.star_rule_depth 0\\.10\\.0$.*^mode06\\.host_paths 0\\.10\\.0$.*^mode06\\.private_tmpdir 0\\.10\\.0$.*^report\\.verdict_report_shape 0\\.10\\.0$.*^sandbox\\.tmpdir_first_rw 0\\.10\\.0$.*" }
+          matches: { $.stdout_text: "(?ms).*^ci\\.approval_cli_files 0\\.16\\.1$.*^ci\\.approval_label_since_opened 0\\.10\\.0$.*^ci\\.approval_team_rules 0\\.10\\.0$.*^int13\\.folder_entry_slash 0\\.10\\.0$.*^int25\\.star_rule_depth 0\\.10\\.0$.*^mode06\\.host_paths 0\\.10\\.0$.*^mode06\\.private_tmpdir 0\\.10\\.0$.*^report\\.verdict_report_shape 0\\.10\\.0$.*^sandbox\\.tmpdir_first_rw 0\\.10\\.0$.*" }

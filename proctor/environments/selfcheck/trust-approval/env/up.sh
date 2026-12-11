@@ -34,6 +34,40 @@ for c in label team; do
 	git -C "$dir/$c" checkout -q main
 	git -C "$dir/$c" merge -q --no-ff -m merge "origin/feature-$c"
 done
+cli=$dir/clisrc
+mkdir -p "$cli/proctor" "$cli/.github" "$cli/input/owned" "$cli/input/free"
+git -C "$cli" init -q -b main
+cat >"$cli/proctor/proctor.yaml" <<'CONFIG'
+project: trust-approval-cli
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        owned: { program: cat, args: [input/owned/data.json], kind: observe }
+        free: { program: cat, args: [input/free/data.json], kind: observe }
+CONFIG
+printf 'specifications: []\n' >"$cli/proctor/manifest.yaml"
+printf '1\n' >"$cli/input/owned/data.json"
+printf '1\n' >"$cli/input/free/data.json"
+printf '1\n' >"$cli/README.md"
+printf '/proctor/ @owner\n/.github/ @owner\n/input/owned/ @owner\n' >"$cli/.github/CODEOWNERS"
+git -C "$cli" add -A
+git -C "$cli" commit -qm base
+for c in owned free readme; do
+	git -C "$cli" checkout -q -b "feature-$c" main
+	case $c in
+	owned) printf '2\n' >"$cli/input/owned/data.json" ;;
+	free) printf '2\n' >"$cli/input/free/data.json" ;;
+	readme) printf '2\n' >"$cli/README.md" ;;
+	esac
+	git -C "$cli" commit -qam "$c"
+	git -C "$cli" checkout -q main
+	git clone -q "$cli" "$dir/cli-$c"
+	git -C "$dir/cli-$c" checkout -q main
+	git -C "$dir/cli-$c" merge -q --no-ff -m merge "origin/feature-$c"
+done
 event() {
 	printf '{"pull_request":{"number":1,"created_at":"%s","head":{"sha":"%s","ref":"feature-%s","repo":{"full_name":"o/%s"}},"base":{"ref":"main"}}}\n' "$3" "$4" "$2" "$1" >"$dir/events/$1.json"
 }
@@ -43,6 +77,10 @@ event fresh label 2026-01-01T01:00:00Z d47dd35103fb58cfab6afef6eb7ee51cc21d3f45
 event samesec label 2026-01-01T01:00:00Z d47dd35103fb58cfab6afef6eb7ee51cc21d3f45
 event teamnone team 2026-01-01T01:00:00Z f4c9982c801a39262b7a5e577c7cfe914445ac62
 event teamrules team 2026-01-01T01:00:00Z f4c9982c801a39262b7a5e577c7cfe914445ac62
+event cliowned owned 2026-01-01T01:00:00Z 42422335eb259852f024ea0a8f229468ac9caf2d
+event clifree free 2026-01-01T01:00:00Z a068b9ba9c0446bbcf2cfaafbbc8fa913813eadb
+event clifreelabel free 2026-01-01T01:00:00Z a068b9ba9c0446bbcf2cfaafbbc8fa913813eadb
+event clireadme readme 2026-01-01T01:00:00Z 352e0739efc1461dec506946a8328aae59cc969c
 "$bin/proctor-sim" http --file proctor/environments/selfcheck/trust-approval/environments/routes.yaml --addr 127.0.0.1:0 >"$dir/http.log" 2>&1 &
 echo $! >"$dir/http.pid"
 tries=0

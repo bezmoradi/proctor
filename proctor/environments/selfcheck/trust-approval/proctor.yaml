@@ -95,6 +95,66 @@ drivers:
             PROCTOR_NO_UPDATE_CHECK: "1"
           kind: observe
           targets: [approval]
+        approve-cliowned:
+          program: proctor
+          args: [ci, approval]
+          dir: ${instance.dir}/cli-owned
+          env: [GITHUB_API_URL]
+          fixed_env:
+            GITHUB_EVENT_NAME: pull_request
+            GITHUB_EVENT_PATH: ${instance.dir}/events/cliowned.json
+            GITHUB_SHA: fae8f36c560800e011a2eaefdc27359969405a68
+            GITHUB_REPOSITORY: o/cliowned
+            GITHUB_TOKEN: selfcheck-not-a-token
+            GITHUB_WORKFLOW: Proctor
+            PROCTOR_NO_UPDATE_CHECK: "1"
+          kind: observe
+          targets: [approval]
+        approve-clifree:
+          program: proctor
+          args: [ci, approval]
+          dir: ${instance.dir}/cli-free
+          env: [GITHUB_API_URL]
+          fixed_env:
+            GITHUB_EVENT_NAME: pull_request
+            GITHUB_EVENT_PATH: ${instance.dir}/events/clifree.json
+            GITHUB_SHA: 041fb9b45b557741b208bf56ceba25fb62d5ddca
+            GITHUB_REPOSITORY: o/clifree
+            GITHUB_TOKEN: selfcheck-not-a-token
+            GITHUB_WORKFLOW: Proctor
+            PROCTOR_NO_UPDATE_CHECK: "1"
+          kind: observe
+          targets: [approval]
+        approve-clifreelabel:
+          program: proctor
+          args: [ci, approval, --label, review-override, --owner, owner]
+          dir: ${instance.dir}/cli-free
+          env: [GITHUB_API_URL]
+          fixed_env:
+            GITHUB_EVENT_NAME: pull_request
+            GITHUB_EVENT_PATH: ${instance.dir}/events/clifreelabel.json
+            GITHUB_SHA: 041fb9b45b557741b208bf56ceba25fb62d5ddca
+            GITHUB_REPOSITORY: o/clifreelabel
+            GITHUB_TOKEN: selfcheck-not-a-token
+            GITHUB_WORKFLOW: Proctor
+            PROCTOR_NO_UPDATE_CHECK: "1"
+          kind: observe
+          targets: [approval]
+        approve-clireadme:
+          program: proctor
+          args: [ci, approval]
+          dir: ${instance.dir}/cli-readme
+          env: [GITHUB_API_URL]
+          fixed_env:
+            GITHUB_EVENT_NAME: pull_request
+            GITHUB_EVENT_PATH: ${instance.dir}/events/clireadme.json
+            GITHUB_SHA: 0195cf289975436ccf17aafa1888be68008807b5
+            GITHUB_REPOSITORY: o/clireadme
+            GITHUB_TOKEN: selfcheck-not-a-token
+            GITHUB_WORKFLOW: Proctor
+            PROCTOR_NO_UPDATE_CHECK: "1"
+          kind: observe
+          targets: [approval]
 environment:
   up: env/up.sh
   down: env/down.sh

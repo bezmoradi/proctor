@@ -41,6 +41,7 @@ var features = []feature{
 	{"browser.wait_for_met", "0.8.0"},
 	{"cassandra", "0.8.0"},
 	{"ci.approval", "0.8.0"},
+	{"ci.approval_cli_files", "0.16.1"},
 	{"ci.approval_label_since_opened", "0.10.0"},
 	{"ci.approval_team_rules", "0.10.0"},
 	{"cleanup", "0.1.0"},
