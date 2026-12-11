@@ -84,3 +84,30 @@ scenarios:
             $.stdout_json.approved_head: null
             $.stdout_json.protected_changes: 0
             $.stdout_json.reason: "the tested commit makes no protected change and changes no file a cli command's program or arguments name, so nothing needs approval"
+  - id: APR-004
+    name: ci approval refuses a -c at the repository's root (MODE-01, exit 3), and a tested commit whose proctor.yaml or cli policy can't be read, since the files its cli commands name can't be counted (exit 4)
+    steps:
+      - id: config-at-root
+        do: cli.run
+        with: { command: approve-rootconfig }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_text: ""
+            $.stderr_text: "proctor ci approval: MODE-01: -c \"proctor.yaml\" isn't the clean path of proctor.yaml inside a folder of its own; give the path from the repository's root, such as proctor/proctor.yaml\n"
+      - id: config-unreadable
+        do: cli.run
+        with: { command: approve-clibadkey }
+        expect:
+          equal:
+            $.exit_code: 4
+            $.stdout_text: ""
+            $.stderr_text: "proctor ci approval: INT-15: the tested commit's proctor/proctor.yaml can't be read, so the files its cli commands name can't be compared with the base: line 11: unknown key \"colour\" in the top level (allowed: requires, project, manifest, protected_owners, protected_paths, drivers, identities, time_limits, redaction, secrets, app_logs, mutation, environment, dimensions, transcripts, relations, identity_check, invariants, fixtures)\n"
+      - id: policy-unreadable
+        do: cli.run
+        with: { command: approve-clibadprogram }
+        expect:
+          equal:
+            $.exit_code: 4
+            $.stdout_text: ""
+            $.stderr_text: "proctor ci approval: INT-23: the policy of the cli driver cli can't be read: commands.free.program isn't text, so the files its commands name can't be compared with the base; fix the cli driver's policy in proctor.yaml so validate accepts it\n"

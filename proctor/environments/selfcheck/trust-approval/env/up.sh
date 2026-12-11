@@ -56,12 +56,14 @@ printf '1\n' >"$cli/README.md"
 printf '/proctor/ @owner\n/.github/ @owner\n/input/owned/ @alice\n/input/mail/ dev@example.com\n' >"$cli/.github/CODEOWNERS"
 git -C "$cli" add -A
 git -C "$cli" commit -qm base
-for c in owned free mail mixed readme; do
+for c in owned free mail mixed readme badkey badprogram; do
 	git -C "$cli" checkout -q -b "feature-$c" main
 	case $c in
 	owned | free | mail) printf '2\n' >"$cli/input/$c/data.json" ;;
 	mixed) printf '2\n' >"$cli/input/free/data.json" && printf '2\n' >"$cli/proctor/notes.txt" ;;
 	readme) printf '2\n' >"$cli/README.md" ;;
+	badkey) printf 'colour: red\n' >>"$cli/proctor/proctor.yaml" ;;
+	badprogram) sed 's/free: { program: cat,/free: { program: 5,/' "$cli/proctor/proctor.yaml" >"$cli/proctor/proctor.yaml.new" && mv "$cli/proctor/proctor.yaml.new" "$cli/proctor/proctor.yaml" ;;
 	esac
 	git -C "$cli" commit -qam "$c"
 	git -C "$cli" checkout -q main
@@ -85,6 +87,8 @@ event clifreelabel free 2026-01-01T01:00:00Z 0477c2a47bc301cc2daa2d0c65eecc2cfef
 event climail mail 2026-01-01T01:00:00Z dd765d7ee3e7d8616de792768f9d43cd07db7629
 event climixed mixed 2026-01-01T01:00:00Z 41945b489666aa182e14b8b4771f8b6bd82fe73b
 event clireadme readme 2026-01-01T01:00:00Z 9a9a0d529743abfc8b6634e9a58709dc643e6ba2
+event clibadkey badkey 2026-01-01T01:00:00Z 83f447c4e079938112ed6f194429490a4d36a6b0
+event clibadprogram badprogram 2026-01-01T01:00:00Z 1b38c94e3cf992582c6ff5509e8a1064547954e2
 "$bin/proctor-sim" http --file proctor/environments/selfcheck/trust-approval/environments/routes.yaml --addr 127.0.0.1:0 >"$dir/http.log" 2>&1 &
 echo $! >"$dir/http.pid"
 tries=0

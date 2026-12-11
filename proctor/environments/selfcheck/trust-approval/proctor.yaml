@@ -200,6 +200,44 @@ drivers:
             PROCTOR_NO_UPDATE_CHECK: "1"
           kind: observe
           targets: [approval]
+        approve-clibadkey:
+          program: proctor
+          args: [ci, approval]
+          dir: ${instance.dir}/cli-badkey
+          env: [GITHUB_API_URL]
+          fixed_env:
+            GITHUB_EVENT_NAME: pull_request
+            GITHUB_EVENT_PATH: ${instance.dir}/events/clibadkey.json
+            GITHUB_SHA: 7dce9cef8402779d96aa9d8c1e2aee6825a24045
+            GITHUB_REPOSITORY: o/clibadkey
+            GITHUB_TOKEN: selfcheck-not-a-token
+            GITHUB_WORKFLOW: Proctor
+            PROCTOR_NO_UPDATE_CHECK: "1"
+          kind: observe
+          targets: [approval]
+        approve-clibadprogram:
+          program: proctor
+          args: [ci, approval]
+          dir: ${instance.dir}/cli-badprogram
+          env: [GITHUB_API_URL]
+          fixed_env:
+            GITHUB_EVENT_NAME: pull_request
+            GITHUB_EVENT_PATH: ${instance.dir}/events/clibadprogram.json
+            GITHUB_SHA: e37039abae0e278fa19cb7e40c18a11697ee38f9
+            GITHUB_REPOSITORY: o/clibadprogram
+            GITHUB_TOKEN: selfcheck-not-a-token
+            GITHUB_WORKFLOW: Proctor
+            PROCTOR_NO_UPDATE_CHECK: "1"
+          kind: observe
+          targets: [approval]
+        approve-rootconfig:
+          program: proctor
+          args: [ci, approval, -c, proctor.yaml]
+          dir: ${instance.dir}/cli-free
+          fixed_env:
+            PROCTOR_NO_UPDATE_CHECK: "1"
+          kind: observe
+          targets: [approval]
 environment:
   up: env/up.sh
   down: env/down.sh

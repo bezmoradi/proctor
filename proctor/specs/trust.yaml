@@ -151,14 +151,14 @@ scenarios:
           equal: { $.exit_code: 0, $.stdout_json.result: passed, $.stdout_json.summary.passed: 1 }
 
   - id: TRP-005
-    name: ci approval counts a label added after the head's first run since the pull request opened or was last force-pushed, a team's review decision only under branch rules that make it a code owner's approval, and a changed file a cli command names as needing approval, as INT-23 does
+    name: ci approval counts a label added after the head's first run since the pull request opened or was last force-pushed, a team's review decision only under branch rules that make it a code owner's approval, and a changed file a cli command names as needing approval, as INT-23 does, and refuses a -c path outside a folder of its own, a configuration it can't read and a cli policy it can't read
     steps:
       - id: approval
         do: cli.run
         with: { command: commands-run, args: [-c, proctor/environments/selfcheck/trust-approval/proctor.yaml, --json] }
         timeout: 60s
         expect:
-          equal: { $.exit_code: 0, $.stdout_json.result: passed, $.stdout_json.summary.passed: 3 }
+          equal: { $.exit_code: 0, $.stdout_json.result: passed, $.stdout_json.summary.passed: 4 }
       - id: features
         do: cli.run
         with: { command: features }
