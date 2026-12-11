@@ -25,6 +25,7 @@ func startAllowed(name, wasOfficial, nowOfficial string, was, now any) ([]Weaken
 	if !ok {
 		return nil, nil, nil, false
 	}
+	keepUnpaired(was, now, wasRest, nowRest, kind.listKey, "start")
 	var out []Weakening
 	for _, entry := range sortedKeys(wasS) {
 		h, kept := nowS[entry]

@@ -52,7 +52,7 @@ func StartIn(ctx context.Context, dir, path string, args []string, env []string)
 	cmd.Dir = dir
 	cmd.Env = append([]string{}, env...)
 	cmd.WaitDelay = closeGrace
-	ownGroup(cmd)
+	ownSession(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

@@ -101,7 +101,7 @@ Claude Code adds the marketplace once a developer trusts the folder and starts a
 
 It holds the [skill](#the-skill) and a `Stop` hook. After each of Claude's turns, the hook runs the warning in the repository Claude Code was started in, in the background (`async`, see Claude Code's [hooks reference](https://code.claude.com/docs/en/hooks)): Claude Code doesn't wait for it, and it can't keep the turn going or block anything. Claude Code hands what it prints to Claude at the start of its next turn, so Claude reads the warning before it goes on; Claude Code doesn't show it to you. A session that has gone idle gets it with your next message.
 
-The hook prints the same warning once per session: it keeps a checksum of what it last printed for the session, in the plugin's data folder (`CLAUDE_PLUGIN_DATA`, else `$TMPDIR/proctor-stop-hook/`), and prints again only when the weakenings or the count change, or after a clean tree.
+The hook prints each line of the warning once per session: it keeps the lines it showed the session, in the plugin's data folder (`CLAUDE_PLUGIN_DATA`, else `$TMPDIR/proctor-stop-hook/`), and prints again only when a `PROCTOR WEAKENING` or `PROCTOR NOTE` line appears that it hasn't shown, such as a new weakening. It then prints the new lines, the count line, and how many lines it showed earlier still hold, pointing to `proctor diff` for the whole list. A note that differs only in its numbers, such as the line it names after an edit above it, counts as shown. A line that goes away and comes back, and every line after a clean tree, is shown again.
 
 ## A Git pre-push hook
 

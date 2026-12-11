@@ -18,6 +18,7 @@ func networkAllowed(name, wasOfficial, nowOfficial string, was, now any) ([]Weak
 	if !ok {
 		return nil, nil, nil, false
 	}
+	keepUnpaired(was, now, wasRest, nowRest, "commands", "network")
 	var out []Weakening
 	for _, command := range sortedKeys(wasN) {
 		h, kept := nowN[command]
@@ -67,4 +68,34 @@ func splitEntryKey(policy any, listKey, key string) (map[string]any, any, bool) 
 	}
 	rest[listKey] = stripped
 	return values, rest, true
+}
+
+func keepUnpaired(was, now, wasRest, nowRest any, listKey, key string) {
+	wasE, nowE := entriesUnder(was, listKey), entriesUnder(now, listKey)
+	restore := func(from, other, into map[string]any) {
+		for name, raw := range from {
+			if _, paired := other[name]; paired {
+				continue
+			}
+			entry, isObject := raw.(map[string]any)
+			kept, keptObject := into[name].(map[string]any)
+			if !isObject || !keptObject {
+				continue
+			}
+			if v, has := entry[key]; has {
+				kept[key] = v
+			}
+		}
+	}
+	restore(wasE, nowE, entriesUnder(wasRest, listKey))
+	restore(nowE, wasE, entriesUnder(nowRest, listKey))
+}
+
+func entriesUnder(policy any, listKey string) map[string]any {
+	pol, isObject := policy.(map[string]any)
+	if !isObject {
+		return nil
+	}
+	entries, _ := pol[listKey].(map[string]any)
+	return entries
 }

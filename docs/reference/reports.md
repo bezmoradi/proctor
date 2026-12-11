@@ -286,7 +286,7 @@ A repeated step's `message` names the repetition that didn't pass, and its `asse
 | `message` | text | when it didn't pass | why |
 | `response` | text | a failed `equal` on an http step's `$.status` | the response's top-level `error` and `message`, or the start of the body ([http](drivers/apis.md#http)) |
 | `cut_at` | number | when the value was cut | the bytes the driver kept |
-| `overflow` | boolean | when the driver left records out | `true` |
+| `overflow` | boolean | when the driver left records out of the list the claim reads, or cut one short | `true` |
 | `secrets` | list of text | on one that didn't pass, when its `expected` or `actual` holds what Proctor shows as `[redacted]` | what it holds, such as `the secret saved as "code"` or `the credential of identity "alice"`, never the value, which the terminal adds as `it holds …, shown as [redacted]`; a `matches` pattern and a `contains` or `excludes` text are never hidden for their path's name, only the known credential and secret texts in them (feature `report.assertion_secrets`) |
 | `redacted` | list of text | when it shows a value as `[redacted]` because of its path | why each such value is hidden, such as `$.body.password is hidden because its name holds "password"`, `… because redaction.json_paths lists $.body.pin` or `… because the operation's redact list names it`, at most 5 and a count of the rest, which the terminal adds after the assertion (feature `report.assertion_redacted`) |
 | `differences` | list of text | below | where the value differs |
