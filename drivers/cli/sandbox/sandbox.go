@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -22,7 +23,10 @@ const (
 	ContainerHome = "/tmp"
 	NoConfig      = "/proctor-sandbox-no-docker-config"
 	DockerPath    = "/usr/bin:/bin:/usr/sbin:/sbin"
+	DefaultSocket = "/var/run/docker.sock"
 )
+
+var socketFolders = []string{"/", "/run", "/var/run", "/var", "/var/lib/docker", "/run/host-services", "/run/user"}
 
 var DockerPrograms = []string{
 	"/usr/bin/docker",
@@ -136,7 +140,7 @@ func (s Spec) checkPaths() []string {
 		case !filepath.IsAbs(p) || filepath.Clean(p) != p:
 			msgs = append(msgs, fmt.Sprintf("%s %q must be a clean absolute path", flag, p))
 		case p == "/":
-			msgs = append(msgs, fmt.Sprintf("%s / would give the container the whole host", flag))
+			msgs = append(msgs, fmt.Sprintf("%s / would give the container the whole host, Docker's socket included", flag))
 		case all[p] != "":
 			msgs = append(msgs, fmt.Sprintf("%s %s is also given with %s", flag, p, all[p]))
 		default:
@@ -192,13 +196,52 @@ func LoaderName(name string) bool {
 	return strings.HasPrefix(name, "LD_") || strings.HasPrefix(name, "DYLD_")
 }
 
+func DockerSocketPath(p string) bool {
+	p = path.Clean(p)
+	base := path.Base(p)
+	switch {
+	case base == "docker.sock", base == "docker.proxy.sock", strings.HasSuffix(base, ".sock") && strings.Contains(base, "docker"):
+		return true
+	case slices.Contains(socketFolders, p), strings.HasPrefix(p, "/var/lib/docker/"), strings.HasPrefix(p, "/run/user/"):
+		return true
+	}
+	return false
+}
+
+func socketPlaces() []string {
+	paths := []string{DefaultSocket, fmt.Sprintf("/run/user/%d/docker.sock", os.Getuid())}
+	if h, err := os.UserHomeDir(); err == nil && filepath.IsAbs(h) {
+		paths = append(paths, filepath.Join(h, ".docker", "run", "docker.sock"), filepath.Join(h, ".docker", "desktop", "docker.sock"))
+	}
+	var out []string
+	add := func(p string) {
+		if !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	for _, p := range paths {
+		if dir, err := filepath.EvalSymlinks(filepath.Dir(p)); err == nil {
+			add(filepath.Join(dir, filepath.Base(p)))
+		}
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			add(real)
+		}
+	}
+	return out
+}
+
 func Within(p, dir string) bool {
 	return p == dir || strings.HasPrefix(p, dir+"/")
 }
 
 func (s Spec) Check() error {
 	var msgs []string
+	sockets := socketPlaces()
 	check := func(flag, p string) {
+		if DockerSocketPath(p) {
+			msgs = append(msgs, fmt.Sprintf("%s %s is named as Docker's socket, or a folder that holds one or is in such a folder, so a command could reach Docker, which controls this machine; mount a folder that holds no socket", flag, p))
+			return
+		}
 		real, err := filepath.EvalSymlinks(p)
 		if err != nil {
 			msgs = append(msgs, fmt.Sprintf("%s %s can't be read: %v", flag, p, unwrap(err)))
@@ -214,6 +257,13 @@ func (s Spec) Check() error {
 			msgs = append(msgs, fmt.Sprintf("%s %s can't be read: %v", flag, p, unwrap(err)))
 		case !fi.IsDir() && !fi.Mode().IsRegular():
 			msgs = append(msgs, fmt.Sprintf("%s %s is neither a folder nor a regular file, such as a socket or a device, which the container mustn't reach", flag, p))
+		default:
+			for _, sock := range sockets {
+				if Within(sock, p) {
+					msgs = append(msgs, fmt.Sprintf("%s %s holds %s, where a Docker client of this user finds a socket, or would once a daemon serves one, so a command could reach Docker, which controls this machine; mount a folder that holds no socket", flag, p, sock))
+					break
+				}
+			}
 		}
 	}
 	for _, p := range s.RO {

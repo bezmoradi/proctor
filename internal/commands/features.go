@@ -432,6 +432,7 @@ var features = []feature{
 	{"run.script_log_tail", "0.8.0"},
 	{"run.stop_leftovers", "0.7.0"},
 	{"sandbox", "0.8.0"},
+	{"sandbox.socket_folders", "0.16.0"},
 	{"sandbox.tmpdir_first_rw", "0.10.0"},
 	{"save.capture", "0.6.0"},
 	{"save.secret", "0.6.0"},

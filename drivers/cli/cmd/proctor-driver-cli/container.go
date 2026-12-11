@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"proctor/drivers/cli/sandbox"
 )
 
 const (
@@ -541,17 +542,7 @@ func orDefault(s string) string {
 }
 
 func dockerSocketMount(m mount) bool {
-	for _, p := range []string{m.Source, m.Destination} {
-		p = path.Clean(p)
-		base := path.Base(p)
-		switch {
-		case base == "docker.sock", base == "docker.proxy.sock", strings.HasSuffix(base, ".sock") && strings.Contains(base, "docker"):
-			return true
-		case p == "/", p == "/run", p == "/var/run", p == "/var", p == "/var/lib/docker", strings.HasPrefix(p, "/var/lib/docker/"), p == "/run/host-services":
-			return true
-		}
-	}
-	return false
+	return sandbox.DockerSocketPath(m.Source) || sandbox.DockerSocketPath(m.Destination)
 }
 
 func (d *driver) containerProofs(observe int) []protocol.Proof {
