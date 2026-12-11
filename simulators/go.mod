@@ -1,6 +1,6 @@
 module proctor/simulators
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/bezmoradi/proctor/protocol v0.0.0

@@ -61,6 +61,14 @@ specifications:
 
 A placed file's scenarios run once per instance: each run is in the report, and the summary counts the scenario once, as FAIL if any run failed, else ERROR, else NOT_RUN, else PASS. On more than one instance, each run of a placed scenario has its own `${run.id}`, which holds the instance's number ([The run id](../reference/specifications.md#the-run-id)), so two instances writing a value built from it never write the same one.
 
+## Several checkouts at once
+
+Runs from several checkouts of one project, such as Git worktrees where agents build side by side, need nothing of their own: each run takes the lowest instance numbers no other run of the project holds, so scripts that derive ports and names from `PROCTOR_INSTANCE` never collide, and runs go on at the same time. Don't wrap `proctor run` in a lock or a wait for a port of your own; that makes every run wait for the one before.
+
+- The numbers live under `$TMPDIR/proctor-instances/<project>/` ([Instance names and folders](environments.md#instance-names-and-folders)), so only runs with the same `TMPDIR` share them. Start every run with the same `TMPDIR`, or keep ports apart some other way, such as a range of ports per checkout in `up`.
+- `prepare` runs under one lock for the project, so two checkouts prepare one at a time; keep `prepare` short, since the others wait for it.
+- Each checkout has its own `PROCTOR_SHARED_DIR` and `prepare.log`, so one checkout's build never reaches another's instances ([What the scripts get](environments.md#what-the-scripts-get)).
+
 ## Run
 
 ```sh

@@ -18,21 +18,49 @@ else
 	code=$?
 	if [ "$code" -ne 0 ]; then
 		out="Proctor's weakening check of the working tree against $base didn't run (proctor diff exit $code): $(printf '%s\n' "$out" | head -n 1)"
-	elif [ -n "$out" ]; then
-		out=$(printf 'Proctor compared the working tree with %s:\n%s' "$base" "$out")
+	else
+		heading="Proctor compared the working tree with $base:"
 	fi
 fi
 
 session=$(printf '%s\n' "$input" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([A-Za-z0-9_-]*\)".*/\1/p' | head -n 1)
 state=${CLAUDE_PLUGIN_DATA:-${TMPDIR:-/tmp}}/proctor-stop-hook
 last=$state/${session:-none}
-if [ -z "$out" ]; then
+if [ -z "${heading:-}" ]; then
+	[ "$(cat "$last.err" 2>/dev/null)" != "$out" ] || exit 0
+	mkdir -p "$state" 2>/dev/null && printf '%s\n' "$out" >"$last.err" 2>/dev/null
+elif [ -z "$out" ]; then
+	rm -f "$last.err"
+	[ -s "$last" ] || exit 0
 	rm -f "$last"
-	exit 0
+	out="$heading no protected change, weakening or note remains."
+else
+	rm -f "$last.err"
+keys='function key(l) {
+	if (l ~ /^PROCTOR: /) { sub(/ \(merge base [0-9a-f]+\)/, "", l); return l }
+	if (l ~ /^PROCTOR NOTE: / && match(l, /: (detects_proctor|unprotected_environment_file): /)) return substr(l, 1, RSTART + RLENGTH - 1)
+	return l
+}
+BEGIN { while ((getline l < seen) > 0) shown[l] = 1 }'
+read -r changed held gone <<EOF
+$(printf '%s\n' "$out" | awk -v seen="$last" "$keys"'
+{ k = key($0); now[k] = 1; if (k ~ /^PROCTOR: /) counted = 1; if (!(k in shown)) changed = 1; else if ($0 !~ /^PROCTOR: /) held++ }
+END {
+	for (k in shown) if (k ~ /^PROCTOR: /) { if (!counted) gone++ } else if (!(k in now)) gone++
+	print changed + 0, held + 0, gone + 0
+}')
+EOF
+new=$(printf '%s\n' "$out" | awk -v seen="$last" "$keys"' !/^PROCTOR: / && !(key($0) in shown) { print }')
+mkdir -p "$state" 2>/dev/null && printf '%s\n' "$out" | awk -v seen=/dev/null "$keys"' { print key($0) }' >"$last.$$" 2>/dev/null && mv -f "$last.$$" "$last" 2>/dev/null
+[ "$changed" -eq 1 ] || [ "$gone" -gt 0 ] || exit 0
+out=$(
+	[ -z "${heading:-}" ] || printf '%s\n' "$heading"
+	[ -z "$new" ] || printf '%s\n' "$new"
+	printf '%s\n' "$out" | grep '^PROCTOR: '
+	[ "$held" -eq 0 ] || printf '%s more line(s) of this check, shown earlier in this session, still hold; proctor diff --base %s --working-tree lists every change.\n' "$held" "$base"
+	[ "$gone" -eq 0 ] || printf '%s line(s) shown earlier in this session no longer appear.\n' "$gone"
+)
 fi
-sum=$(printf '%s\n' "$out" | cksum)
-[ -f "$last" ] && [ "$(cat "$last" 2>/dev/null)" = "$sum" ] && exit 0
-mkdir -p "$state" 2>/dev/null && printf '%s\n' "$sum" >"$last" 2>/dev/null
 
 text=$(printf '%s\n' "$out" | tr '\t' ' ' | tr -d '\000-\010\013-\037' | sed 's/\\/\\\\/g; s/"/\\"/g' | awk 'NR > 1 { printf "\\n" } { printf "%s", $0 }')
 printf '{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"%s"}}\n' "$text"

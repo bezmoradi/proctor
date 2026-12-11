@@ -646,7 +646,7 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 		if isStream(fact) {
 			fail(fmt.Sprintf("the driver left frames out of %s (%s: true%s), so %s on %s can't be judged: a frame left out could change it. On a stream that overflowed only any, present and checks on a frame that is there are judged; assert on a shorter stream", list, overflowMarkName, why, c.kind, c.target))
 		} else {
-			fail(fmt.Sprintf("the driver left records out of %s (%s: true%s), so %s on %s can't be judged: a record left out could change it. When records were left out only any, present and checks on a record that is there are judged; narrow the read so fewer records match", list, overflowMarkName, why, c.kind, c.target))
+			fail(fmt.Sprintf("the driver marked %s incomplete (%s: true%s), so %s on %s can't be judged: a record it left out or cut short could change it. On an incomplete list only any, present and checks on a record that is there are judged; narrow the read so that no such record matches", list, overflowMarkName, why, c.kind, c.target))
 		}
 		return r.redactAssertion(a, c, elem, red)
 	}
@@ -716,7 +716,7 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 			fail(fmt.Sprintf("%s holds no text, key or number, so excludes can't be judged: nothing in it could hold the text. Assert what it holds instead", c.target))
 		case held == 0:
 			a.Actual = got
-			fail("not text")
+			fail(notText("excludes", got))
 		case isText || isNumber || isList && textsOnly(list):
 			a.Actual = got
 		}
@@ -736,7 +736,7 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 			}
 		case !isText:
 			a.Present, a.Actual = true, got
-			fail("not text")
+			fail(notText("matches", got))
 		default:
 			a.Present, a.Actual = true, text
 			if !c.pattern.MatchString(text) {
@@ -844,7 +844,7 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 			fail(notPresent)
 		case !isText:
 			a.Present, a.Actual = true, got
-			fail("not text")
+			fail(notText("contains", got))
 		default:
 			a.Present, a.Actual = true, text
 			if !strings.Contains(text, want) {
@@ -1609,4 +1609,18 @@ func (r *Runner) judgeEach(c check, fact any, red []string, a Assertion) Asserti
 		a.Result, a.Message = Fail, fmt.Sprintf("none of the %d elements the filter picks contains the expected text", len(picks))
 	}
 	return r.redactAssertion(a, c, elem, red)
+}
+
+func notText(kind string, got any) string {
+	reads := "only text"
+	if kind == "matches" {
+		reads = "only text or a number"
+	}
+	switch got.(type) {
+	case map[string]any:
+		return fmt.Sprintf("not text but an object; %s reads %s, so claim a text field below it", kind, reads)
+	case []any:
+		return fmt.Sprintf("not text but a list; %s reads %s, so claim an element or a text field below it", kind, reads)
+	}
+	return "not text"
 }

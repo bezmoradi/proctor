@@ -181,10 +181,10 @@ scenarios:
           contains:
             "$.stdout_json.scenarios[0].steps[0].evidence.request_excerpt": "{\"key\":\"token\",\"value\":{\"stringValue\":\"[redacted]\"}}"
             "$.stdout_json.scenarios[0].steps[1].message": "secret \"leak\" is in the telemetry at $.spans[0].attributes.token (shown as [redacted])"
-            "$.stdout_json.scenarios[1].steps[1].assertions[0].message": "the driver left records out of $.spans (overflow: true; the receiver refused 1 requests"
+            "$.stdout_json.scenarios[1].steps[1].assertions[0].message": "the driver marked $.spans incomplete (overflow: true; the receiver refused 1 requests"
             "$.stdout_json.scenarios[2].steps[1].evidence.response_excerpt": "Set-Cookie: [hidden]"
             "$.stdout_json.scenarios[5].steps[0].message": "FAKE-02"
-            "$.stdout_json.scenarios[2].steps[4].assertions[1].message": "the driver left records out of $.entries (overflow: true; record 2 in scope was cut short (truncated)"
+            "$.stdout_json.scenarios[2].steps[4].assertions[1].message": "the driver marked $.entries incomplete (overflow: true; record 2 in scope was cut short (truncated)"
             "$.stdout_json.scenarios[3].steps[2].assertions[1].message": "$.stdout_text was cut at 1048576 bytes (stdout_truncated: true)"
             "$.stdout_json.scenarios[3].steps[5].message": "command cat: argument 1 (--file=scripts/build.sh) (scripts/build.sh) is in the repository's unprotected tree"
           matches: { "$.stdout_json.scenarios[5].steps[0].duration_ms": "^([0-9]{1,3}|[1-3][0-9]{3})(\\.[0-9]+)?$" }

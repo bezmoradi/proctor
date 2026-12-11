@@ -54,6 +54,7 @@ func timeoutsLonger(name, wasOfficial, nowOfficial string, was, now any) ([]Weak
 	if !ok {
 		return nil, nil, nil, false
 	}
+	keepUnpaired(was, now, wasRest, nowRest, kind.listKey, "timeout")
 	var out []Weakening
 	weaken := func(format string, args ...any) {
 		out = append(out, Weakening{Driver: name, Kind: "driver_timeout_longer", Detail: fmt.Sprintf(format, args...)})
