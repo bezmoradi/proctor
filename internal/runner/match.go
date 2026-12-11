@@ -1612,11 +1612,15 @@ func (r *Runner) judgeEach(c check, fact any, red []string, a Assertion) Asserti
 }
 
 func notText(kind string, got any) string {
+	reads := "only text"
+	if kind == "matches" {
+		reads = "only text or a number"
+	}
 	switch got.(type) {
 	case map[string]any:
-		return fmt.Sprintf("not text but an object; %s reads only text, so claim a text field below it", kind)
+		return fmt.Sprintf("not text but an object; %s reads %s, so claim a text field below it", kind, reads)
 	case []any:
-		return fmt.Sprintf("not text but a list; %s reads only text, so claim an element or a text field below it", kind)
+		return fmt.Sprintf("not text but a list; %s reads %s, so claim an element or a text field below it", kind, reads)
 	}
 	return "not text"
 }

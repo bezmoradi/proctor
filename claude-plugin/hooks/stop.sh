@@ -30,22 +30,26 @@ if [ -z "$out" ]; then
 	rm -f "$last"
 	exit 0
 fi
-keys='function key(l) { if (l ~ /^PROCTOR NOTE: /) gsub(/[0-9]+/, "#", l); return l }'
-new=$(printf '%s\n' "$out" | awk -v seen="$last" "$keys"'
-BEGIN { while ((getline l < seen) > 0) shown[l] = 1 }
-/^PROCTOR: / { next }
-!(key($0) in shown) { print }')
-held=$(printf '%s\n' "$out" | awk -v seen="$last" "$keys"'
-BEGIN { while ((getline l < seen) > 0) shown[l] = 1 }
-!/^PROCTOR: / && (key($0) in shown) { n++ }
-END { print n + 0 }')
-mkdir -p "$state" 2>/dev/null && printf '%s\n' "$out" | awk "$keys"' !/^PROCTOR: / { print key($0) }' >"$last.$$" 2>/dev/null && mv -f "$last.$$" "$last" 2>/dev/null
-[ -n "$new" ] || exit 0
+keys='function key(l) {
+	if (l ~ /^PROCTOR: /) { sub(/ \(merge base [0-9a-f]+\)/, "", l); return l }
+	if (l ~ /^PROCTOR NOTE: / && match(l, /: (detects_proctor|unprotected_environment_file): /)) return substr(l, 1, RSTART + RLENGTH - 1)
+	return l
+}
+BEGIN { while ((getline l < seen) > 0) shown[l] = 1 }'
+read -r changed held gone <<EOF
+$(printf '%s\n' "$out" | awk -v seen="$last" "$keys"'
+{ k = key($0); now[k] = 1; if (!(k in shown)) changed = 1; else if ($0 !~ /^PROCTOR: /) held++ }
+END { for (k in shown) if (!(k in now) && k !~ /^PROCTOR: /) gone++; print changed + 0, held + 0, gone + 0 }')
+EOF
+new=$(printf '%s\n' "$out" | awk -v seen="$last" "$keys"' !/^PROCTOR: / && !(key($0) in shown) { print }')
+mkdir -p "$state" 2>/dev/null && printf '%s\n' "$out" | awk -v seen=/dev/null "$keys"' { print key($0) }' >"$last.$$" 2>/dev/null && mv -f "$last.$$" "$last" 2>/dev/null
+[ "$changed" -eq 1 ] || [ "$gone" -gt 0 ] || exit 0
 out=$(
 	[ -z "${heading:-}" ] || printf '%s\n' "$heading"
-	printf '%s\n' "$new"
+	[ -z "$new" ] || printf '%s\n' "$new"
 	printf '%s\n' "$out" | grep '^PROCTOR: '
 	[ "$held" -eq 0 ] || printf '%s more line(s) of this check, shown earlier in this session, still hold; proctor diff --base %s --working-tree lists every change.\n' "$held" "$base"
+	[ "$gone" -eq 0 ] || printf '%s line(s) shown earlier in this session no longer appear.\n' "$gone"
 )
 
 text=$(printf '%s\n' "$out" | tr '\t' ' ' | tr -d '\000-\010\013-\037' | sed 's/\\/\\\\/g; s/"/\\"/g' | awk 'NR > 1 { printf "\\n" } { printf "%s", $0 }')

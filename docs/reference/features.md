@@ -90,7 +90,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `db09.read_queries` | Validation refuses a mysql or postgres query that isn't one read, such as one that starts with another keyword, writes, locks rows or holds a second statement (DB-09) | No |
 | `desktop` | The desktop driver: keys, typing, sound into a virtual microphone, the clipboard, windows and their text through AT-SPI, in an X11 session reached through the binding's `wrapper` ([Desktop checks](drivers/desktop.md)) | Yes: `official: desktop` |
 | `diff.added_assertions` | An assertion added to a step both commits have is listed with the other changes as `(not asserted) -> <value>` | No |
-| `diff.added_entry_keys` | An added or removed cli command, compose job, lambda function or database connection or database shows every key, `timeout`, `start` and `network` included, under `driver_policy_changed` | No |
+| `diff.added_entry_keys` | An added or removed cli command, compose job or lambda function shows every key, `timeout`, `start` and `network` included, under `driver_policy_changed` | No |
 | `diff.added_steps` | `proctor diff` lists every added scenario, table row and step under `Added steps` | No |
 | `diff.approval_refreshed_with_code` | `proctor diff` lists `approval_refreshed_with_code` for an approved transcript or log changed or removed beside a change outside the protected tree | No |
 | `diff.authoritative_changes` | An authoritative run prints each changed scenario, action and expectation and each moved assertion as `SCENARIO`, `CHANGED` and `MOVED` lines, and its job summary lists them, up to 200 | No |
