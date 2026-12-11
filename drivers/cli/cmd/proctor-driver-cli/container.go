@@ -566,7 +566,7 @@ func (d *driver) containerProofs(observe int) []protocol.Proof {
 	isolated := protocol.Proof{Name: "sandbox", Status: protocol.ProofUnproven, Detail: "every command runs in " + where + " through Docker's API at " + t.socket + ", never on this machine, with only the container's own variables and the ones its command's env, fixed_env and step_env give; " + facts}
 	if ok {
 		isolated.Status = protocol.ProofProven
-		isolated.Detail += "; Docker reported it unprivileged, in its own PID, IPC, network and UTS namespaces, with no added capability or device, no unconfined security option and no mount of Docker's socket, as the driver read it when it became ready. Every command runs in that container, by its ID. It proves what Docker reports, not Docker's own isolation: the container shares the host's kernel, and what its image and mounts hold, and what its network reaches, are the environment's"
+		isolated.Detail += "; Docker reported it unprivileged, in its own PID, IPC, network and UTS namespaces, with no added capability or device, no unconfined security option and no mount the driver recognizes, by its path, as Docker's socket or a folder that holds it, as the driver read it when it became ready. Every command runs in that container, by its ID. It proves what Docker reports, not Docker's own isolation: the container shares the host's kernel, and what its image and mounts hold, and what its network reaches, are the environment's"
 	}
 	proofs = append(proofs, isolated)
 	if started := startCommands(d.commands); len(started) > 0 {
