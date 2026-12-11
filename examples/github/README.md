@@ -50,7 +50,7 @@ Because the environment comes from the base, `environment` in `proctor/proctor.y
 
 ### An application that controls the runner's Docker
 
-The workflow's trust rests on the pull request's code never running as root on the verify job's host, and an application that mounts the host's Docker socket, for example to start a container per session, breaks that. An application the http or another driver reaches can still be checked authoritatively with its environment in a virtual machine or on another machine; commands the cli driver runs that need Docker can't, and go in a second, local suite ([Scenarios the trusted job can't run](../../docs/guides/ci-github.md#scenarios-the-trusted-job-cant-run)).
+An application that controls Docker, for example to start a container per session, breaks the trust this workflow rests on; [Scenarios the trusted job can't run](../../docs/guides/ci-github.md#scenarios-the-trusted-job-cant-run) says what can still be checked, and how.
 
 ## Branch protection
 
