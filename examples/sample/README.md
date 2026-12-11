@@ -16,7 +16,7 @@ The login (`admin`, `sample-demo-password`), the JWT signing value and the trust
 
 ## Walkthrough
 
-You need Git, Go 1.27.4 or later, Docker with Compose v2 and curl. Nothing else may use the stack's ports while it runs. Run every command from the root of Proctor's checkout.
+You need Git, Go 1.27.5 or later, Docker with Compose v2 and curl. Nothing else may use the stack's ports while it runs. Run every command from the root of Proctor's checkout.
 
 1. Build Proctor and its drivers:
 
