@@ -1030,7 +1030,7 @@ scenarios:
             $.stdout_json.report.findings: 1
 
   - id: VAL-034
-    name: validation refuses a claim the value equal fixes fails or already meets, a bound on a fixed text included and excludes judged on each text of a fixed list, leaves a pattern on a fixed number alone, refuses a retried cleanup whose accepted answers all match retry.while, and reads one spelling of a path in expect_one_of, retry.while and invariants
+    name: validation refuses a claim the value equal fixes fails or already meets, a bound on a fixed text included and excludes judged on each text of a fixed list, names what a contradiction means under never, leaves a pattern on a fixed number alone, refuses a retried cleanup whose accepted answers all match retry.while, and reads one spelling of a path in expect_one_of, retry.while and invariants
     steps:
       - id: validate
         do: cli.run
@@ -1040,7 +1040,7 @@ scenarios:
             $.exit_code: 3
             $.stdout_json.result: invalid
           length:
-            $.stdout_json.report.findings: 9
+            $.stdout_json.report.findings: 10
           any:
             $.stdout_json.report.findings:
               - { rule: EXE-03, message: "invariants[0] (spelled-twice): equal of $.stdout_json.n is 3, below its at_least 4, so the step can never pass; correct the value or the bound" }
@@ -1052,3 +1052,4 @@ scenarios:
               - { rule: EXE-03, message: "scenario P-004 cleanup[2] (spelled-twice) retry.while: equal of $.exit_code is 75, below its at_least 76, so it can never hold and the step never retries; correct the value or the bound" }
               - { rule: EXE-03, message: "scenario P-005 steps[0] (read): equal fixes $.stdout_json.s to abc, which fails at_least of $.stdout_json.s (1), so the step can never pass; correct the value or the claim" }
               - { rule: EXE-03, message: "scenario P-006 steps[0] (read): equal fixes $.stdout_json.tags to [\"x\",\"y\"], which fails excludes of $.stdout_json.tags (y), so the step can never pass; correct the value or the claim" }
+              - { rule: EXE-03, message: "scenario P-007 steps[0] (read): equal fixes $.stdout_json.n to 3, which fails differs of $.stdout_json.n (3), so the expectations can never all hold, and never then has nothing to catch; correct the value or the claim" }

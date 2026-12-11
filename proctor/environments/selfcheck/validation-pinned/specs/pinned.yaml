@@ -43,3 +43,7 @@ scenarios:
     name: excludes on a list of texts equal fixes is judged on every element
     steps:
       - { id: read, do: cli.run, with: { command: tags }, expect: { equal: { $.exit_code: 0, $.stdout_json.tags: [x, y] }, excludes: { $.stdout_json.tags: y } } }
+  - id: P-007
+    name: under never, a contradiction leaves never nothing to catch
+    steps:
+      - { id: read, do: cli.run, with: { command: facts }, never: { for: 1s }, expect: { equal: { $.exit_code: 0, $.stdout_json.n: 3 }, differs: { $.stdout_json.n: 3 } } }

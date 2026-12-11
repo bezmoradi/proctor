@@ -1467,7 +1467,10 @@ func indexOf(list []string, s string) int {
 	return -1
 }
 
-const stepNeverPasses = "the step can never pass"
+const (
+	stepNeverPasses = "the step can never pass"
+	nothingToCatch  = "the expectations can never all hold, and never then has nothing to catch"
+)
 
 type outcome struct {
 	ex        *model.Expect
@@ -1475,7 +1478,11 @@ type outcome struct {
 }
 
 func outcomes(st *model.Step) []outcome {
-	out := []outcome{{st.Expect, "", stepNeverPasses}}
+	never := stepNeverPasses
+	if st.Never != nil {
+		never = nothingToCatch
+	}
+	out := []outcome{{st.Expect, "", never}}
 	for i := range st.ExpectOneOf {
 		out = append(out, outcome{&st.ExpectOneOf[i], fmt.Sprintf(" expect_one_of[%d]", i), "this expectation can never hold"})
 	}
