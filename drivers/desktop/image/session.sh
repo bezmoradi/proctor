@@ -3,7 +3,8 @@ set -eu
 state=/tmp/proctor-desktop
 mkdir -p "$state" "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"
-rm -f "$state/ready"
+rm -f "$state/ready" "/tmp/.X${DISPLAY#:}-lock" "/tmp/.X11-unix/X${DISPLAY#:}" "${DBUS_SESSION_BUS_ADDRESS#unix:path=}"
+rm -rf "$XDG_RUNTIME_DIR/pulse"
 
 wait_for() {
 	what=$1

@@ -87,6 +87,7 @@ var features = []feature{
 	{"db04.owns_any_object", "0.1.0"},
 	{"db09.read_queries", "0.8.0"},
 	{"desktop", "0.8.0"},
+	{"desktop.image_restart", "0.16.1"},
 	{"diff.added_assertions", "0.15.0"},
 	{"diff.added_entry_keys", "0.15.1"},
 	{"diff.added_steps", "0.5.0"},
