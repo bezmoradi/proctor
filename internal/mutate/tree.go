@@ -36,7 +36,7 @@ func ListFiles(dir string) ([]string, error) {
 	}
 	seen := map[string]bool{}
 	var out []string
-	for _, rec := range bytes.Split(stdout.Bytes(), []byte{0}) {
+	for rec := range bytes.SplitSeq(stdout.Bytes(), []byte{0}) {
 		p := string(rec)
 		if p == "" || seen[p] {
 			continue

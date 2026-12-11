@@ -11,6 +11,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/jsonpath"
 	"github.com/bezmoradi/proctor/protocol/refs"
+	"proctor/drivers/cli/terminal"
 )
 
 const exitCodePath = "$.exit_code"
@@ -32,16 +33,19 @@ func (v *validation) add(rule, path, format string, args ...any) {
 
 func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (protocol.ValidateResult, error) {
 	v := &validation{r: protocol.ValidateResult{Kind: protocol.KindObserve, Problems: []protocol.Problem{}, Refs: []string{}}}
-	if slices.Contains([]string{opRun, opStart, opOutput, opSignal, opStdin}, p.Op) {
+	if slices.Contains(operations, p.Op) {
 		refs.RefuseFill(v.add, "$.with", p.Args, "a cli step")
 	}
 	switch p.Op {
 	case opRun, opStart:
-	case opOutput:
+	case opOutput, opScreen:
 		yes := true
 		v.r.StateCheck = &yes
 		return v.r, nil
 	case opSignal:
+		v.r.Kind = protocol.KindAct
+		return v.r, nil
+	case opResize:
 		v.r.Kind = protocol.KindAct
 		return v.r, nil
 	case opStdin:
@@ -49,7 +53,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		v.checkStdinWrite(p.Args)
 		return v.r, nil
 	default:
-		v.add("EXE-01", "$.do", "the cli driver has no operation %q; it has %s", p.Op, strings.Join([]string{opRun, opStart, opOutput, opSignal, opStdin}, ", "))
+		v.add("EXE-01", "$.do", "the cli driver has no operation %q; it has %s", p.Op, strings.Join(operations, ", "))
 		return v.r, nil
 	}
 	args, isObject := p.Args.(map[string]any)
@@ -72,6 +76,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	}
 	v.r.Kind = c.Kind
 	v.r.Uses = []string{entryKey(name)}
+	v.checkTerminal(args, c, p.Op)
 	if p.Op == opStart {
 		if !c.Start {
 			v.add(processRule, "$.with.command", "command %s isn't declared with start: true, so a step can only run it with cli.run; add start: true to the command in the cli driver's policy to let a step start it and work with it while it runs", name)
@@ -118,29 +123,77 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 func (v *validation) checkStdinWrite(raw any) {
 	args, isObject := raw.(map[string]any)
 	if !isObject {
-		v.add(processRule, "$.with", "with must be an object with text, close: true, or both")
+		v.add(processRule, "$.with", "with must be an object with text, keys, paste or close: true")
 		return
 	}
-	text, hasText := args["text"]
 	closeAfter, _ := args["close"].(bool)
-	if !hasText && !closeAfter {
-		v.add(processRule, "$.with", "a cli.stdin step needs text to write, close: true, or both")
-		return
-	}
-	if !hasText {
-		return
-	}
-	s, isText := text.(string)
+	_, hasText := args["text"]
+	_, hasKeys := args["keys"]
+	_, hasPaste := args["paste"]
 	switch {
-	case !isText:
-		v.add(processRule, "$.with.text", "text must be text, not %s", show(text))
-	case len(s) > stdinLimit:
-		v.add(processRule, "$.with.text", "text holds %d bytes; at most %d are allowed", len(s), stdinLimit)
-	case strings.ContainsRune(s, 0):
-		v.add(processRule, "$.with.text", "text can't hold a NUL character")
-	default:
-		v.refs("$.with.text", s)
-		v.r.Refs = refs.NamesIn(args)
+	case !hasText && !hasKeys && !hasPaste && !closeAfter:
+		v.add(processRule, "$.with", "a cli.stdin step needs text to write, keys to press, paste or close: true")
+		return
+	case closeAfter && (hasKeys || hasPaste):
+		v.add(processRule, "$.with.close", "close is for a program that reads pipes, and keys and paste for one on a terminal, which has no stdin to close; give one or the other")
+	}
+	for _, name := range []string{"text", "paste"} {
+		raw, has := args[name]
+		if !has {
+			continue
+		}
+		s, isText := raw.(string)
+		at := "$.with." + name
+		switch {
+		case !isText:
+			v.add(processRule, at, "%s must be text, not %s", name, show(raw))
+		case len(s) > stdinLimit:
+			v.add(processRule, at, "%s holds %d bytes; at most %d are allowed", name, len(s), stdinLimit)
+		case strings.ContainsRune(s, 0):
+			v.add(processRule, at, "%s can't hold a NUL character", name)
+		default:
+			v.refs(at, s)
+		}
+	}
+	if hasKeys {
+		list, isList := args["keys"].([]any)
+		switch {
+		case !isList || len(list) == 0:
+			v.add(processRule, "$.with.keys", "keys must be a list of key names, such as [Enter] or [Ctrl+C]; the keys are %s", terminal.KeyNames())
+		case len(list) > terminal.MaxKeys:
+			v.add(processRule, "$.with.keys", "keys lists %d keys; at most %d are allowed", len(list), terminal.MaxKeys)
+		default:
+			for i, k := range list {
+				name, isText := k.(string)
+				if !isText {
+					v.add(processRule, fmt.Sprintf("$.with.keys[%d]", i), "a key must be a key name, not %s", show(k))
+					continue
+				}
+				if err := terminal.KeyCheck(name); err != nil {
+					v.add(processRule, fmt.Sprintf("$.with.keys[%d]", i), "%v", err)
+				}
+			}
+		}
+	}
+	v.r.Refs = refs.NamesIn(args)
+}
+
+func (v *validation) checkTerminal(args map[string]any, c *command, op string) {
+	_, cols := args["cols"]
+	_, rows := args["rows"]
+	_, background := args["background"]
+	if !c.Terminal {
+		if cols || rows || background {
+			v.add(processRule, "$.with", "cols, rows and background are for a command with terminal: true; command %s runs with pipes", c.Name)
+		}
+		return
+	}
+	switch {
+	case op != opStart:
+		v.add(processRule, "$.do", "command %s runs on a terminal, so a step starts it with cli.start, types into it with cli.stdin and reads its screen with cli.screen; cli.run can't run it", c.Name)
+		return
+	case args["stdin"] != nil || args["close_stdin"] == true:
+		v.add(processRule, "$.with", "command %s runs on a terminal, which has no stdin to fill or close when it starts; type into it with cli.stdin once it runs", c.Name)
 	}
 }
 

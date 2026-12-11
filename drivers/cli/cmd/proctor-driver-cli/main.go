@@ -10,6 +10,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"proctor/drivers/cli/sandbox"
+	"proctor/drivers/cli/terminal"
 )
 
 var Version = "0.0.0-dev"
@@ -53,6 +54,9 @@ var startArgsSchema = map[string]any{
 		"stdin":       text,
 		"env":         map[string]any{"type": "object", "additionalProperties": text},
 		"close_stdin": flag,
+		"cols":        map[string]any{"type": "integer", "minimum": terminal.MinCols, "maximum": terminal.MaxCols},
+		"rows":        map[string]any{"type": "integer", "minimum": terminal.MinRows, "maximum": terminal.MaxRows},
+		"background":  map[string]any{"type": "string", "pattern": backgroundColor.String()},
 	},
 	"required":             []string{"command"},
 	"additionalProperties": false,
@@ -126,8 +130,78 @@ var signalFactSchema = map[string]any{
 }
 
 var stdinArgsSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"text":  text,
+		"close": flag,
+		"keys":  map[string]any{"type": "array", "items": text, "maxItems": terminal.MaxKeys},
+		"paste": text,
+	},
+	"additionalProperties": false,
+}
+
+var resizeArgsSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"cols": map[string]any{"type": "integer", "minimum": terminal.MinCols, "maximum": terminal.MaxCols},
+		"rows": map[string]any{"type": "integer", "minimum": terminal.MinRows, "maximum": terminal.MaxRows},
+	},
+	"required":             []string{"cols", "rows"},
+	"additionalProperties": false,
+}
+
+var resizeFactSchema = map[string]any{
 	"type":                 "object",
-	"properties":           map[string]any{"text": text, "close": flag},
+	"properties":           map[string]any{"command": text, "cols": map[string]any{"type": "integer"}, "rows": map[string]any{"type": "integer"}},
+	"required":             []string{"command", "cols", "rows"},
+	"additionalProperties": false,
+}
+
+var count = map[string]any{"type": "integer", "minimum": 0}
+
+var screenFactSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"command":    text,
+		"cols":       count,
+		"rows":       count,
+		"lines":      textList,
+		"text":       text,
+		"alt_screen": flag,
+		"title":      text,
+		"bells":      count,
+		"scrollback": textList,
+		"cursor": map[string]any{
+			"type":                 "object",
+			"properties":           map[string]any{"row": count, "col": count, "visible": flag},
+			"required":             []string{"row", "col", "visible"},
+			"additionalProperties": false,
+		},
+		"modes": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"application_cursor_keys": flag,
+				"bracketed_paste":         flag,
+				"focus_reporting":         flag,
+				"mouse_tracking":          flag,
+				"synchronized_output":     flag,
+			},
+			"required":             []string{"application_cursor_keys", "bracketed_paste", "focus_reporting", "mouse_tracking", "synchronized_output"},
+			"additionalProperties": false,
+		},
+		"scrollback_dropped": count,
+		"settled_ms":         count,
+		"exited":             flag,
+		"exit_code":          map[string]any{"type": "integer", "minimum": -1, "maximum": 255},
+		"signal":             text,
+		"tty": map[string]any{
+			"type":                 "object",
+			"properties":           map[string]any{"echo": flag, "canonical": flag},
+			"required":             []string{"echo", "canonical"},
+			"additionalProperties": false,
+		},
+	},
+	"required":             []string{"command", "cols", "rows", "lines", "text", "cursor", "alt_screen", "title", "bells", "scrollback", "scrollback_dropped", "settled_ms", "modes", "exited"},
 	"additionalProperties": false,
 }
 
@@ -156,6 +230,7 @@ var commandSchema = map[string]any{
 		"grace":       text,
 		"network":     map[string]any{"type": "string", "enum": []string{networkNone}},
 		"start":       flag,
+		"terminal":    flag,
 	},
 	"required":             []string{"program", "kind"},
 	"additionalProperties": false,
@@ -248,7 +323,21 @@ func (d *driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 			FactSchema: stdinFactSchema,
 			UsesHandle: true,
 			Credential: protocol.CredentialNone,
-			Data:       []string{"$.text"},
+			Data:       []string{"$.text", "$.paste"},
+		}, {
+			Name:        opScreen,
+			Kind:        protocol.KindObserve,
+			FactSchema:  screenFactSchema,
+			UsesHandle:  true,
+			Accumulates: true,
+			Credential:  protocol.CredentialNone,
+		}, {
+			Name:       opResize,
+			Kind:       protocol.KindAct,
+			ArgsSchema: resizeArgsSchema,
+			FactSchema: resizeFactSchema,
+			UsesHandle: true,
+			Credential: protocol.CredentialNone,
 		}},
 		PolicySchema:     policySchema,
 		ConnectionSchema: connectionSchema,
@@ -405,11 +494,11 @@ func (d *driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 	}
 	proofs = append(proofs, isolated)
 	if started := startCommands(d.commands); len(started) > 0 {
-		proofs = append(proofs, protocol.Proof{
-			Name:   "processes",
-			Status: protocol.ProofProven,
-			Detail: fmt.Sprintf("each process a step starts with cli.start (commands %s) runs in a process group of its own with a keeper process, which kills the whole group as soon as the driver ends, however it ends; when its handle closes at the end of the scenario, the driver sends the group SIGTERM, waits up to the command's grace for the program, then kills the group with SIGKILL and waits for the program to end, so nothing in the group outlives the scenario. It doesn't prove that nothing left the group: a process that makes a group or session of its own, as setsid and daemons that detach do, isn't stopped, though the driver reports one that still holds the output open (%s)", strings.Join(started, ", "), processRule),
-		})
+		detail := fmt.Sprintf("each process a step starts with cli.start (commands %s) runs in a process group of its own with a keeper process, which kills the whole group as soon as the driver ends, however it ends; when its handle closes at the end of the scenario, the driver sends the group SIGTERM, waits up to the command's grace for the program, then kills the group with SIGKILL and waits for the program to end, so nothing in the group outlives the scenario. It doesn't prove that nothing left the group: a process that makes a group or session of its own, as setsid and daemons that detach do, isn't stopped, though the driver reports one that still holds the output open (%s)", strings.Join(started, ", "), processRule)
+		if tty := terminalCommands(d.commands); len(tty) > 0 {
+			detail += fmt.Sprintf("; a command with terminal: true (%s) leads a session of its own on the terminal the driver opened, and its process group, the session's first, is the group the keeper and the close stop; a process the program moves to another group of the session, as a shell's job control does, isn't stopped, though closing the terminal sends the session SIGHUP", strings.Join(tty, ", "))
+		}
+		proofs = append(proofs, protocol.Proof{Name: "processes", Status: protocol.ProofProven, Detail: detail})
 	}
 	if len(offline) > 0 {
 		around := ""

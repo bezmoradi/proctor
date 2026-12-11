@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -286,7 +286,7 @@ func (d *Driver) subscribe(ctx context.Context, p protocol.CallParams, start tim
 			}
 			ids = append(ids, id)
 		}
-		sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+		slices.Sort(ids)
 		offsets[t] = map[int32]kgo.Offset{}
 		for _, id := range ids {
 			off := parts[id].Offset

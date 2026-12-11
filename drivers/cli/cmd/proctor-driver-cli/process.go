@@ -38,6 +38,7 @@ type process struct {
 	start   time.Time
 	stdout  *capture
 	stderr  *capture
+	tty     *term
 	waited  chan struct{}
 	stopped chan struct{}
 
@@ -71,12 +72,14 @@ type processOps interface {
 }
 
 type hostOps struct {
-	cmd    *exec.Cmd
-	keeper *exec.Cmd
-	watch  *os.File
-	group  int
-	outR   *os.File
-	errR   *os.File
+	cmd     *exec.Cmd
+	keeper  *exec.Cmd
+	watch   *os.File
+	group   int
+	session int
+	outR    *os.File
+	errR    *os.File
+	tty     *term
 }
 
 func (h *hostOps) signal(name string) error {
@@ -92,11 +95,18 @@ func (h *hostOps) kill() error {
 }
 
 func (h *hostOps) closeOutput() {
+	if h.tty != nil {
+		h.tty.close()
+		return
+	}
 	_ = h.outR.Close()
 	_ = h.errR.Close()
 }
 
 func (h *hostOps) release() {
+	if h.session > 0 {
+		_, _ = fmt.Fprintf(h.watch, "-%d\n", h.session)
+	}
 	_ = h.watch.Close()
 	_ = h.keeper.Process.Kill()
 	done := make(chan struct{})
@@ -189,20 +199,27 @@ func startProcess(r run, c *command) (*process, error) {
 		}
 		return rd, wr, err
 	}
-	outR, outW, err := pipe()
-	if err != nil {
-		return fail(err)
+	cmd := &exec.Cmd{Path: r.path, Args: r.argv, Dir: r.dir, Env: r.env}
+	var outR, outW, errR, errW, inR, inW, master, slave *os.File
+	if r.tty != nil {
+		if master, slave, err = openTerminal(r.tty.cols, r.tty.rows); err != nil {
+			return fail(fmt.Errorf("the driver can't open a terminal for it: %v", err))
+		}
+		opened = append(opened, master, slave)
+		onTerminal(cmd, slave)
+	} else {
+		if outR, outW, err = pipe(); err != nil {
+			return fail(err)
+		}
+		if errR, errW, err = pipe(); err != nil {
+			return fail(err)
+		}
+		if inR, inW, err = pipe(); err != nil {
+			return fail(err)
+		}
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = inR, outW, errW
+		joinGroup(cmd, group)
 	}
-	errR, errW, err := pipe()
-	if err != nil {
-		return fail(err)
-	}
-	inR, inW, err := pipe()
-	if err != nil {
-		return fail(err)
-	}
-	cmd := &exec.Cmd{Path: r.path, Args: r.argv, Dir: r.dir, Env: r.env, Stdin: inR, Stdout: outW, Stderr: errW}
-	joinGroup(cmd, group)
 	if r.offline {
 		if err := cutNetwork(cmd); err != nil {
 			return fail(err)
@@ -212,13 +229,35 @@ func startProcess(r run, c *command) (*process, error) {
 	if err := cmd.Start(); err != nil {
 		return fail(err)
 	}
-	_ = outW.Close()
-	_ = errW.Close()
-	_ = inR.Close()
-	ops.cmd, ops.outR, ops.errR = cmd, outR, errR
-	p.pid, p.in = cmd.Process.Pid, inW
-	go p.stdout.drain(outR)
-	go p.stderr.drain(errR)
+	ops.cmd = cmd
+	p.pid = cmd.Process.Pid
+	if r.tty != nil {
+		_ = slave.Close()
+		p.group, ops.group, ops.session = p.pid, p.pid, p.pid
+		_, _ = fmt.Fprintf(watch, "+%d\n", p.pid)
+		pr, pw := io.Pipe()
+		t := newTerm(*r.tty, master, pw)
+		t.master = master
+		if !r.wrapped {
+			t.settings = master
+		}
+		t.resize = func(cols, rows int) error { return resizeTerminal(master, cols, rows) }
+		p.tty, ops.tty, p.in = t, t, ttyInput{t}
+		go p.stdout.drain(pr)
+		go p.stderr.drain(strings.NewReader(""))
+		go func() {
+			_, _ = io.Copy(t, master)
+			_ = pw.Close()
+		}()
+	} else {
+		_ = outW.Close()
+		_ = errW.Close()
+		_ = inR.Close()
+		ops.outR, ops.errR = outR, errR
+		p.in = inW
+		go p.stdout.drain(outR)
+		go p.stderr.drain(errR)
+	}
 	go func() {
 		_ = cmd.Wait()
 		p.exit(cmd.ProcessState.ExitCode(), exitSignal(cmd.ProcessState))
@@ -501,6 +540,16 @@ func startCommands(commands map[string]*command) []string {
 	var out []string
 	for _, name := range sortedKeys(commands) {
 		if commands[name].Start {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+func terminalCommands(commands map[string]*command) []string {
+	var out []string
+	for _, name := range sortedKeys(commands) {
+		if commands[name].Terminal {
 			out = append(out, name)
 		}
 	}

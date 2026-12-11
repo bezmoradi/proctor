@@ -284,7 +284,7 @@ func (s *Server) preflight(x *exchange, ep *endpoint) {
 		refuse(fmt.Sprintf("%s takes %s, not %s", ep.ID, strings.Join(ep.Methods, " or "), method))
 		return
 	}
-	for _, name := range strings.Split(x.r.Header.Get("Access-Control-Request-Headers"), ",") {
+	for name := range strings.SplitSeq(x.r.Header.Get("Access-Control-Request-Headers"), ",") {
 		name = strings.ToLower(strings.TrimSpace(name))
 		if name != "" && !contains(preflightHeaders, name) {
 			refuse(fmt.Sprintf("request header %s is not one of %s", name, strings.Join(preflightHeaders, ", ")))

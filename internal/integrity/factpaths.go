@@ -2,6 +2,7 @@ package integrity
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -192,12 +193,7 @@ func (f *factPaths) check(root schema.Shape, matcher, target string) (schema.Sha
 }
 
 func allowsAny(sh schema.Shape, types []string) bool {
-	for _, t := range types {
-		if sh.Allows(t) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(types, sh.Allows)
 }
 
 func needsText(types []string) string {

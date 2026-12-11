@@ -396,8 +396,7 @@ func (s *session) close() {
 }
 
 func (s *session) classify(err error, what string) error {
-	var e *protocol.Error
-	if errors.As(err, &e) {
+	if e, ok := errors.AsType[*protocol.Error](err); ok {
 		return e
 	}
 	switch {
@@ -705,8 +704,7 @@ func column(st *sqlite3.Stmt, i int) (any, error) {
 }
 
 func asError(err error) *protocol.Error {
-	var e *protocol.Error
-	if errors.As(err, &e) {
+	if e, ok := errors.AsType[*protocol.Error](err); ok {
 		return e
 	}
 	return protocol.Errorf(protocol.CauseDriverFailed, "%v", err)

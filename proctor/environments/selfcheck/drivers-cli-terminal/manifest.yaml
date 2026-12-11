@@ -1,0 +1,2 @@
+specifications:
+  - { id: terminal, path: specs/terminal.yaml }

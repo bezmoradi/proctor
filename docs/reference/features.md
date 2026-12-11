@@ -6,7 +6,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 
 - **Yes**: validation sees the use, and names where, because the configuration, the manifest or a specification shows it.
 - **Partly**: seen where the use shows before anything runs, as the column says, and not elsewhere. A use seen through the type a driver's fact schema gives a path is found by `validate` and `run`, which start the drivers, and not by an authoritative run refused before it starts them.
-- **No**: nothing in the specification set shows the use, because the feature is something Proctor does (a check, a message, a report field, a `proctor diff` change), a command or flag, or a binding key. To keep out a release without it, give `requires.proctor` a release that has it, such as `"0.16.2"`.
+- **No**: nothing in the specification set shows the use, because the feature is something Proctor does (a check, a message, a report field, a `proctor diff` change), a command or flag, or a binding key. To keep out a release without it, give `requires.proctor` a release that has it, such as `"0.17.2"`.
 
 | Feature | What it means | INT-22 |
 |---|---|---|
@@ -44,6 +44,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `browser.wait_for_met` | A `browser.click`'s `wait_for` that isn't met answers `wait_for_met: false`, which the step must expect to be `true` (BROWSER-04), so the step FAILs instead of being ERROR `timeout`; a path the page is already on is met only after the page navigates back to it | Yes: a claim or save on a browser step's `$.wait_for_met` |
 | `cassandra` | The cassandra driver: `cassandra.query` runs one CQL `SELECT` on a declared table at the connection's consistency, and the run starts only once the role is proven to read nothing else (DB-04) ([Cassandra checks](drivers/databases.md#cassandra-checks)) | Yes: `official: cassandra` |
 | `ci.approval` | The `proctor ci approval` command: whether a GitHub Actions job's pull request head is approved, by a code owner's review or an allowed actor's label after its last push, as JSON for `run --approved-head` ([Approval from GitHub](../guides/ci-github.md#approval-from-github)) | No: a command |
+| `ci.approval_cli_files` | `proctor ci approval` also counts each file a cli command's `program` or fixed `args` name that the tested commit changes, protected or not, as INT-23 does, and, when the commit makes no protected change, asks GitHub whether a code owner approved them, one no CODEOWNERS rule covers counting as owned by `proctor.yaml`'s owners, so such a change can be approved ([Approval from GitHub](../guides/ci-github.md#approval-from-github)) | No |
 | `ci.approval_label_since_opened` | `proctor ci approval --label` counts only the workflow's runs for the head since the pull request was opened and since its last force push, so a run from an earlier push of the same commit doesn't make a label added before the latest push count ([Approval from GitHub](../guides/ci-github.md#approval-from-github)) | No |
 | `ci.approval_team_rules` | `proctor ci approval` counts a file a team owns as approved by GitHub's review decision only when the base branch's rules require code-owner review, at least one approval and dismissal of stale approvals ([Approval from GitHub](../guides/ci-github.md#approval-from-github)) | No |
 | `cleanup` | Cleanup steps (EXE-14) | Yes: `cleanup` |
@@ -52,6 +53,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `cleanup.guard_handle_closes` | A table row whose handle didn't close counts as a row that didn't pass, so a guard in it doesn't prove a fixed target for a later row's cleanup or the teardown ([Handles](driver-protocol.md#handles)) | No |
 | `cleanup.guard_results` | A destructive cleanup act on a fixed target that EXE-09 accepts through a guard is sent after a failure when one of its guards passed and none failed, and its `cleanup_unguarded` message names them | No |
 | `cleanup.retry` | `retry` on a cleanup act | Yes: `retry` |
+| `cleanup.retry_busy_fails` | A retried cleanup act whose last answer still matches `retry.while` when `within` ends fails, whatever `expect` or `expect_one_of` says of that answer ([Busy answers](../guides/specifications.md#busy-answers-and-other-outcomes)) | No |
 | `cleanup.unless_passed` | `unless_passed` on a cleanup step | Yes: `unless_passed` |
 | `cli` | The cli driver | Yes: `official: cli` |
 | `cli.answer_fits` | A cli answer always fits the driver protocol's 16 MiB message: `stderr_text` is cut sooner when it must be | No |
@@ -79,6 +81,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `cli.repository` | Proctor gives the cli driver the repository, the mutant's copy under `mutate` | No |
 | `cli.start_close_stdin` | `cli.start` takes `close_stdin: true`, which closes the program's stdin once `stdin` is written ([Processes](drivers/programs.md#processes)) | Yes: `close_stdin` in a `cli.start` step |
 | `cli.step_env` | A cli command's `step_env`, the variables a step may set with `with.env`, and a cli step's `env` (CLI-01, CLI-03) | Yes: a command's `step_env`, a cli step's `env` |
+| `cli.terminal` | A cli command's `terminal: true`: `cli.start` runs it on a pseudo-terminal of `cols` × `rows`, answering a background-color question with `background`; `cli.stdin` types `text`, `paste` and `keys` into it; `cli.screen` reads the screen a terminal emulator keeps, and `cli.resize` changes its size ([Terminal programs](drivers/programs.md#terminal-programs)) | Yes: a command's `terminal`, and `cli.screen` and `cli.resize` steps |
 | `cli.unused_entries` | Every declared command must be used by a step (CLI-01) | No |
 | `cli.validate_programs` | `validate` refuses a cli program under the protected root that isn't in the repository, one under a protected folder that isn't an executable regular file (CLI-01), and an `observe` program in the unprotected tree (CLI-04) | No |
 | `cli.wrapper` | The cli binding's `wrapper`, the program every command runs through, refused inside the checkout in authoritative mode (MODE-01), and the proof `wrapper` | No: a binding key |
@@ -89,6 +92,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `db04.owns_any_object` | The postgres driver refuses a verification role that owns any object (DB-04) | No |
 | `db09.read_queries` | Validation refuses a mysql or postgres query that isn't one read, such as one that starts with another keyword, writes, locks rows or holds a second statement (DB-09) | No |
 | `desktop` | The desktop driver: keys, typing, sound into a virtual microphone, the clipboard, windows and their text through AT-SPI, in an X11 session reached through the binding's `wrapper` ([Desktop checks](drivers/desktop.md)) | Yes: `official: desktop` |
+| `desktop.image_restart` | The [desktop image](drivers/desktop.md#the-desktop-image)'s entry point removes the X server's lock and socket, the session bus's socket and PulseAudio's runtime folder an earlier session left, so a container stopped and started again gets a new session | No |
 | `diff.added_assertions` | An assertion added to a step both commits have is listed with the other changes as `(not asserted) -> <value>` | No |
 | `diff.added_entry_keys` | An added or removed cli command, compose job or lambda function shows every key, `timeout`, `start` and `network` included, under `driver_policy_changed` | No |
 | `diff.added_steps` | `proctor diff` lists every added scenario, table row and step under `Added steps` | No |
@@ -187,6 +191,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `exe03.answer_claims` | A 2xx http step must claim what the response holds, on its body or a header; `absent`, `excludes`, `differs`, `present` of the whole body, a `matches` every short text meets and claims on `$.status` don't count (EXE-03) | No |
 | `exe03.count_twins` | Validation refuses a `count` with `is: 0`, naming `none`, and one with an empty `where`, naming `length` (EXE-03) | No |
 | `exe03.empty_list_claims` | Validation refuses a claim that needs an element of a list the same step says is empty (`length` 0 or `equal` to `[]`): an `any`, a `count` above 0, a matcher through an element, or an `absent` whose parent is an element (EXE-03, [Matchers](specifications.md#matchers)) | No |
+| `exe03.equal_pinned` | Validation refuses a claim on a path whose value `equal` fixes, when that value fails the claim, so the step can never pass, or meets it, so the claim checks nothing `equal` doesn't: `differs`, `contains`, `matches`, `excludes`, `keys`, `length`, `unordered`, `at_least` and `at_most` (EXE-03) | No |
 | `exe03.no_body` | `absent: ["$.body", "$.body_text"]` checks that a response has no body; either path alone is refused (EXE-03) | No |
 | `exe07.absence_ties` | An earlier identical read before the act ties a later one when one says a thing isn't there (`absent`, an empty list or a `none` claim) and the other that it is (any matcher on the path, a list holding an element, or an `any` or `count` that requires what the `none` forbids) ([Reads tied to the act](specifications.md#reads-tied-to-the-act)) | No |
 | `exe07.handle_ties` | A read of what has arrived on a handle (`accumulates`) that a step of the scenario opened at or before an act is tied to the act ([Reads tied to the act](specifications.md#reads-tied-to-the-act)) | No |
@@ -199,6 +204,8 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `exe09.relation_guard` | A read on another driver guards a destructive act when a relation names the act's target as written and the read's target ([Guards across drivers](specifications.md#guards-across-drivers)) | Yes: a destructive step that only such a read guards, found by `validate` and `run`, which start the drivers |
 | `exe09.waivers_guard_nothing` | A waived destructive request guards no later one (EXE-09) | No |
 | `exe11.fact_paths` | Expectation and save paths are checked against each operation's fact schema (EXE-11) | No |
+| `exe13.every_expectation` | One path written in two spellings is refused, and paths are compared in one spelling, in each `expect_one_of` expectation, in `retry.while`, in invariants and in fixture steps too, as in `expect` (EXE-13) | No |
+| `exe15.busy_outcomes` | Validation refuses a retried cleanup step whose every accepted answer also matches `retry.while`, so the step can never pass, and an `expect_one_of` expectation that accepts only such answers (EXE-15) | No |
 | `fake` | The fake driver: one driver per fake, with policy `mode` (`http`, `ws`, `grpc`, `oidc`, `mail`, `ses`, `custom` or `spy`), `received` reading what the fake recorded and the mode's faults and answers ([Fakes](drivers/fakes.md#the-fake-driver)) | Yes: `official: fake` |
 | `fake.address_case` | In modes `mail` and `ses`, `where` compares address fields without regard to case ([Reading what a fake received](drivers/fakes.md#reading-what-a-fake-received)) | No |
 | `fake.file` | Modes `custom` and `spy` read an append-only JSONL file, bound as `file`, or as `folder` with each read's `with.file` ([Reading a JSONL file](drivers/fakes.md#reading-a-jsonl-file)) | Yes: a fake of mode `custom` or `spy` |
@@ -274,6 +281,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `int25.owner_required` | An authoritative run, or its rehearsal, refuses a change that modifies, adds or removes a protected file no rule in the base's CODEOWNERS gives an owner, and lists each in `trust.unowned_protected_changes` (INT-25) | No |
 | `int25.star_rule_depth` | INT-25, OD-16 and `proctor ci approval` read a CODEOWNERS rule whose last part is `*`, such as `/proctor/*`, as GitHub does, covering only the files directly in that folder, and `/*` only the files at the repository's root, and a word starting with `#` as the start of a comment (INT-25) | No |
 | `invariants` | Environment invariants, `invariants` in `proctor.yaml` (INV-01) | Yes: `invariants` |
+| `invariants.no_cleanup_keys` | An invariant with `retry` or `expect_one_of`, which are only for cleanup steps, is refused, so an alternative can't pass an invariant whose `expect` fails (INV-01) | No |
 | `invariants.outside_application` | Invariants whose drivers read only a system outside the application add no app-log waits | No |
 | `invariants.sample_once` | An invariant that failed is sampled once after each later scenario, without its wait, until it holds again | No |
 | `kafka` | The kafka driver: `kafka.produce` writes a message to a topic, and `kafka.subscribe` and `kafka.messages` receive what is written to topics after the subscription opens, without a consumer group ([Kafka checks](drivers/brokers.md#kafka-checks)) | Yes: `official: kafka` |
@@ -469,6 +477,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `time05.notice` | A passing `consistently` or `never` step has a `notice` (TIME-05) | No |
 | `time08.due_schedule` | Samples are due on a fixed schedule, and due samples a slow sample overran are counted (TIME-08) | No |
 | `time14.accumulates` | `eventually` with only absence claims on a read of what has arrived so far is refused (TIME-14) | No |
+| `time14.time_bounds` | A lower bound on a time, a fact whose name ends in `_ms` such as `duration_ms` or `settled_ms`, doesn't count as waiting for something to arrive (TIME-14) | No |
 | `totp` | The totp driver: `totp.code` computes time-based one-time codes from a secret seed or an `otpauth://totp/` URI ([totp](drivers/totp.md)) | Yes: `official: totp` |
 | `totp.used_until_per_secret` | The totp binding's `used_until` maps a name to a Unix time and holds back only the codes of the shared secret that `<name>_env` gives, not those of a secret a step saved during the run, such as an enrolment's `otpauth://` URI ([totp](drivers/totp.md)) | No: a binding key |
 | `transcripts` | Approved transcripts, `transcript: true` and `transcripts` in `proctor.yaml` | Yes: `transcript: true`, `transcripts` |

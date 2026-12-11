@@ -91,8 +91,8 @@ func (d *Driver) summary(sc fakerec.Scope, a fakerec.Answer) string {
 	noun := d.spec.noun
 	if a.Count != 1 {
 		noun += "s"
-		if strings.HasSuffix(d.spec.noun, "y") {
-			noun = strings.TrimSuffix(d.spec.noun, "y") + "ies"
+		if before, ok := strings.CutSuffix(d.spec.noun, "y"); ok {
+			noun = before + "ies"
 		}
 	}
 	s := fmt.Sprintf("received (%s) -> %d %s, last_seq %d", sc.Describe(), a.Count, noun, a.LastSeq)

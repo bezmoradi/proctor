@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -78,9 +79,7 @@ func pages[T any](ctx context.Context, a *API, path string, query url.Values, li
 	var out []T
 	for page := 1; page <= maxPages; page++ {
 		q := url.Values{}
-		for k, v := range query {
-			q[k] = v
-		}
+		maps.Copy(q, query)
 		q.Set("per_page", strconv.Itoa(pageSize))
 		q.Set("page", strconv.Itoa(page))
 		var raw json.RawMessage

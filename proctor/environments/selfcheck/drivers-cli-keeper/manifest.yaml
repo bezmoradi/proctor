@@ -1,0 +1,2 @@
+specifications:
+  - { id: keeper, path: specs/keeper.yaml }

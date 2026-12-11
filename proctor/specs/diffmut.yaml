@@ -1012,3 +1012,15 @@ scenarios:
             $.stdout_json.diff.assertion_moves[0]: { scenario: P-001, from_step: read, to_step: fetch, assertion: equal $.body.id, value: "1" }
             $.stdout_json.diff.added_steps[0].timing: timeout 55s, wait 30s, repeat 3 times back to back, check last
           length: { $.stdout_json.diff.weakenings: 6, $.stdout_json.diff.expectation_changes: 5, $.stdout_json.diff.assertion_moves: 2 }
+  - id: DIF-025
+    name: proctor diff reads an invariant that names one path in two spellings in one spelling, and lists the second as not analysed, so its change is read in the file diff
+    steps:
+      - id: spelled
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/spelled/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/spelled/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 1
+            $.stdout_json.diff.weakenings[0]: { scenario: "", kind: not_analysed, detail: "the head's proctor/proctor.yaml: invariants[0] (clean): equal names the path $.stdout_text twice, as $.stdout_text and as $['stdout_text'] (EXE-13), so only the first spelling was compared, and a change to the second isn't reported; read the file diff for it", assertions_lost: 0 }

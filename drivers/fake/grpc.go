@@ -3,6 +3,7 @@ package fake
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -86,12 +87,7 @@ func validateGRPCFail(p protocol.ValidateParams) protocol.ValidateResult {
 }
 
 func contains(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(list, s)
 }
 
 func (d *Driver) grpcFail(ctx context.Context, p protocol.CallParams) (protocol.CallResult, error) {

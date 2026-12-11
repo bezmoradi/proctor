@@ -453,3 +453,94 @@ scenarios:
           equal: { $.exit_code: 3 }
           matches:
             $.stdout_text: "(?s)^.*\nINVALID   FIX-03  [^\n]*\\(in-setup\\): \\$\\.do: reading what the application sent a fake is a verification step[^\n]*\nINVALID   FAKE-01 [^\n]*\\(two-kinds\\): \\$\\.with\\.on_open\\[0\\]: a frame needs exactly one of json, text and binary\nINVALID   FAKE-01 [^\n]*\\(refuse-and-open\\): \\$\\.with: a refused handshake opens no connection, so refuse can't come with on_open\nINVALID   FAKE-01 [^\n]*\\(copy-outside-json-rule\\): [^\n]*copies from the message a rule matched, so only a reply of a rule with match\\.json can hold it\nINVALID   FAKE-01 [^\n]*\\(reserved-close\\): \\$\\.with\\.route: route takes a route id from the route file, not a reference[^\n]*\nINVALID   FAKE-01 [^\n]*\\(reserved-close\\): \\$\\.with\\.close\\.code: a close code must be 1000 to 1014 \\(but not 1004, 1005 or 1006\\) or 3000 to 4999, not 1006\n.*RESULT: INVALID \\(exit 3, local, non-authoritative\\)\n$"
+
+  - id: DRV-015
+    name: the cli driver runs a program on a terminal, keeps the screen it draws, types text, keys and pastes into it as the program's modes say, a paste's hidden end marker included, answers its background question, follows the alternate screen and a resize, shows whether it gave the terminal back but not through a wrapper, gives it TERM unless the step or the binding sets it, stops one still running when its scenario ends, and Ctrl+C stops it with SIGINT; the proof names its session, validate names the feature, a program without a terminal has no screen, and validate refuses what a terminal program can't take and an absence-only wait on a screen or output, also beside a bound on a time
+    steps:
+      - id: run
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/drivers-cli-terminal/proctor.yaml, --json]
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: error
+            "$.stdout_json.scenarios[0].id": TT-001
+            "$.stdout_json.scenarios[0].result": PASS
+            "$.stdout_json.scenarios[1].id": TT-002
+            "$.stdout_json.scenarios[1].result": PASS
+            "$.stdout_json.scenarios[2].id": TT-003
+            "$.stdout_json.scenarios[2].result": PASS
+            "$.stdout_json.scenarios[3].id": TT-004
+            "$.stdout_json.scenarios[3].result": ERROR
+            "$.stdout_json.scenarios[3].steps[2].cause": invalid_request
+            "$.stdout_json.scenarios[3].steps[2].message": "screen: command piped doesn't run on a terminal, so it has no screen; give it terminal: true in the cli driver's policy, or read what it wrote with cli.output (CLI-07)"
+            "$.stdout_json.scenarios[4].id": TT-005
+            "$.stdout_json.scenarios[4].result": PASS
+            "$.stdout_json.scenarios[5].id": TT-006
+            "$.stdout_json.scenarios[5].result": PASS
+            "$.stdout_json.scenarios[6].id": TT-007
+            "$.stdout_json.scenarios[6].result": PASS
+          length: { $.stdout_json.scenarios: 7 }
+          contains:
+            "$.stdout_json.drivers[0].proofs[2].detail": "; a command with terminal: true (term, term-bound, tui, waiting) leads a session of its own on the terminal the driver opened, and its process group, the session's first, is the group the keeper and the close stop; a process the program moves to another group of the session, as a shell's job control does, isn't stopped, though closing the terminal sends the session SIGHUP"
+      - id: feature
+        do: cli.run
+        with:
+          command: commands-validate
+          args: [-c, proctor/environments/selfcheck/drivers-cli-terminal/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "(?s).*(These specifications use cli\\.terminal, which isn't in a release yet: [^\n]* names 0\\.17\\.0, the release it is labelled for\\.|The lowest release with every feature these specifications use is 0\\.17\\.0, which brought cli\\.terminal \\().*" }
+      - id: refusals
+        do: cli.run
+        with:
+          command: commands-validate
+          args: [--json, -c, proctor/environments/selfcheck/drivers-cli-terminal-invalid/proctor.yaml]
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+          length:
+            $.stdout_json.report.findings: 13
+          any:
+            $.stdout_json.report.findings:
+              - { rule: CLI-07, message: "scenario TI-001 steps[0] (run): $.do: command tui runs on a terminal, so a step starts it with cli.start, types into it with cli.stdin and reads its screen with cli.screen; cli.run can't run it" }
+              - { rule: EXE-01, message: "scenario TI-001 steps[1] (start): with.cols: must be at least 2" }
+              - { rule: EXE-01, message: "scenario TI-001 steps[1] (start): with.rows: must be at most 200" }
+              - { rule: EXE-01, message: "scenario TI-001 steps[1] (start): with.background: must match the pattern ^#[0-9a-fA-F]{6}$" }
+              - { rule: CLI-07, message: "scenario TI-001 steps[1] (start): $.with: command tui runs on a terminal, which has no stdin to fill or close when it starts; type into it with cli.stdin once it runs" }
+              - { rule: CLI-07, message: "scenario TI-001 steps[2] (keys): $.with.close: close is for a program that reads pipes, and keys and paste for one on a terminal, which has no stdin to close; give one or the other" }
+              - { rule: CLI-07, message: "scenario TI-001 steps[2] (keys): $.with.keys[0]: unknown key \"Return\"; the keys are Enter, Tab, Shift+Tab, Backspace, Esc, Space, Up, Down, Left, Right, Home, End, Insert, Delete, PageUp, PageDown, F1 to F12, Ctrl+A to Ctrl+Z, and Alt+ followed by one printable ASCII character" }
+              - { rule: CLI-07, message: "scenario TI-001 steps[2] (keys): $.with.keys[1]: unknown key \"Ctrl+1\"; the keys are Enter, Tab, Shift+Tab, Backspace, Esc, Space, Up, Down, Left, Right, Home, End, Insert, Delete, PageUp, PageDown, F1 to F12, Ctrl+A to Ctrl+Z, and Alt+ followed by one printable ASCII character" }
+              - { rule: EXE-01, message: "scenario TI-001 steps[3] (resize): with.cols: must be at most 500" }
+              - { rule: TIME-14, message: "scenario TI-001 steps[5] (gone): eventually: cli.screen reports what has arrived so far, so expectations that only say what must not be there (none, absent, excludes, at_most, a count or length of 0, equal to false, 0 or an empty value, or differs from anything else) all hold at the first sample, before anything arrives, and eventually passes there; a lower bound on a time, a fact whose name ends in _ms such as duration_ms, passes once time goes by, whether or not anything arrived; watch for it over a window with consistently or never instead, or add an expectation that holds only once something has arrived (any, a count or length above 0, at_least above 0 on a fact that isn't a time, present, contains, matches, differs from false, 0 or an empty value, or equal to another value, such as $.exited: true)" }
+              - { rule: CLI-07, message: "scenario TI-001 steps[6] (piped): $.with: cols, rows and background are for a command with terminal: true; command piped runs with pipes" }
+              - { rule: TIME-14, message: "scenario TI-001 steps[8] (elapsed): eventually: cli.output reports what has arrived so far, so expectations that only say what must not be there (none, absent, excludes, at_most, a count or length of 0, equal to false, 0 or an empty value, or differs from anything else) all hold at the first sample, before anything arrives, and eventually passes there; a lower bound on a time, a fact whose name ends in _ms such as duration_ms, passes once time goes by, whether or not anything arrived; watch for it over a window with consistently or never instead, or add an expectation that holds only once something has arrived (any, a count or length above 0, at_least above 0 on a fact that isn't a time, present, contains, matches, differs from false, 0 or an empty value, or equal to another value, such as $.exited: true)" }
+              - { rule: TIME-14, message: "scenario TI-001 steps[9] (settled): eventually: cli.screen reports what has arrived so far, so expectations that only say what must not be there (none, absent, excludes, at_most, a count or length of 0, equal to false, 0 or an empty value, or differs from anything else) all hold at the first sample, before anything arrives, and eventually passes there; a lower bound on a time, a fact whose name ends in _ms such as duration_ms, passes once time goes by, whether or not anything arrived; watch for it over a window with consistently or never instead, or add an expectation that holds only once something has arrived (any, a count or length above 0, at_least above 0 on a fact that isn't a time, present, contains, matches, differs from false, 0 or an empty value, or equal to another value, such as $.exited: true)" }
+
+  - id: DRV-016
+    name: when the cli driver ends without closing its handles, its keeper stops a terminal program's session, though the program ignores the SIGHUP the closed terminal sends, and a piped program's process group
+    steps:
+      - id: run
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/drivers-cli-keeper/proctor.yaml, --json]
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: error
+            "$.stdout_json.scenarios[0].id": KP-001
+            "$.stdout_json.scenarios[0].result": ERROR
+            "$.stdout_json.scenarios[0].steps[4].id": running
+            "$.stdout_json.scenarios[0].steps[4].result": PASS
+            "$.stdout_json.scenarios[0].steps[5].id": kill
+            "$.stdout_json.scenarios[0].steps[5].result": PASS
+            "$.stdout_json.scenarios[0].steps[6].id": stopped
+            "$.stdout_json.scenarios[0].steps[6].result": PASS
+            "$.stdout_json.scenarios[0].handles[1].message": "driver cli stopped when Proctor closed the handle piped, so close wasn't sent and Proctor can't confirm the handle was closed"
+          length: { $.stdout_json.scenarios: 1, "$.stdout_json.scenarios[0].steps": 7 }

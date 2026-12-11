@@ -28,10 +28,8 @@ func Protected(p, root string, extra []string) bool {
 	if strings.HasPrefix(p, root+"/") || strings.HasPrefix(p, ".github/") {
 		return true
 	}
-	for _, m := range append(append([]string(nil), repoMetaPaths...), CodeownersPaths...) {
-		if p == m {
-			return true
-		}
+	if slices.Contains(repoMetaPaths, p) || slices.Contains(CodeownersPaths, p) {
+		return true
 	}
 	for _, e := range extra {
 		if p == e || (strings.HasSuffix(e, "/") && strings.HasPrefix(p, e)) {
@@ -63,10 +61,8 @@ func checkRelPath(p string) error {
 	case strings.ContainsAny(p, "\\\x00"):
 		return fmt.Errorf("path %q contains a backslash or NUL", p)
 	}
-	for _, seg := range strings.Split(p, "/") {
-		if seg == ".." {
-			return fmt.Errorf("path %q leaves its directory", p)
-		}
+	if slices.Contains(strings.Split(p, "/"), "..") {
+		return fmt.Errorf("path %q leaves its directory", p)
 	}
 	if path.Clean(p) != p || p == "." {
 		return fmt.Errorf("path %q is not in clean form (expected %q)", p, path.Clean(p))
@@ -212,8 +208,8 @@ func protectedDirs(root string, extra []string) []string {
 	addWithAncestors(root)
 	addWithAncestors(".github")
 	for _, e := range extra {
-		if strings.HasSuffix(e, "/") {
-			addWithAncestors(strings.TrimSuffix(e, "/"))
+		if folder, ok := strings.CutSuffix(e, "/"); ok {
+			addWithAncestors(folder)
 		} else {
 			addWithAncestors(path.Dir(e))
 		}

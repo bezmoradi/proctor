@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -120,12 +121,7 @@ func (s Scope) Describe() string {
 }
 
 func isCommon(k string) bool {
-	for _, c := range CommonFields {
-		if k == c {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(CommonFields, k)
 }
 
 func holds(v any, s string) bool {

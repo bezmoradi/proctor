@@ -1,0 +1,10 @@
+scenarios:
+  - id: REF-001
+    name: each driver reads through a user that can write; the run must stop before it, with each driver's proof failed or unproven
+    steps:
+      - { id: mysql, do: mysql.query, with: { connection: shop, query: "SELECT id FROM users WHERE id = ?", args: ["${run.id}"] }, expect: { equal: { $.row_count: 0 } } }
+      - { id: mariadb, do: mariadb.query, with: { connection: shop, query: "SELECT id FROM users WHERE id = ?", args: ["${run.id}"] }, expect: { equal: { $.row_count: 0 } } }
+      - { id: mongo, do: mongo.count, with: { connection: shop, collection: orders, filter: { number: "${run.id}" } }, expect: { equal: { $.count: 0 } } }
+      - { id: cassandra, do: cassandra.query, with: { connection: shop, query: "SELECT id FROM users WHERE id = ?", args: ["${run.id}"] }, expect: { equal: { $.row_count: 0 } } }
+      - { id: redis, do: redis.key, with: { key: "drv:none:${run.id}" }, expect: { equal: { $.exists: false } } }
+      - { id: listen, do: mq.subscribe, as: events, with: { exchange: events, routing_key: "none.${run.id}" }, expect: { equal: { $.subscribed: true } } }

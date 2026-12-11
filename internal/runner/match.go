@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -338,26 +339,6 @@ func lengthText(lo, hi int) string {
 	return fmt.Sprintf("%d to %d", lo, hi)
 }
 
-func sameMultiset(want, got []any) bool {
-	if len(want) != len(got) {
-		return false
-	}
-	used := make([]bool, len(got))
-	for _, w := range want {
-		found := false
-		for i, g := range got {
-			if !used[i] && expr.Equal(w, g) {
-				used[i], found = true, true
-				break
-			}
-		}
-		if !found {
-			return false
-		}
-	}
-	return true
-}
-
 type missingKey struct {
 	key, part string
 	whole     bool
@@ -549,72 +530,16 @@ func textsOnly(list []any) bool {
 	return true
 }
 
-type excludedHit struct {
-	path, text string
-	value      any
-	key        bool
-	at         int
-}
-
-func excludeIn(target, want string, v any) (excludedHit, int, bool) {
-	held := 0
-	var hit excludedHit
-	found := false
-	var walk func(p string, v any)
-	walk = func(p string, v any) {
-		if found {
-			return
-		}
-		var text string
-		switch x := v.(type) {
-		case string:
-			text = x
-		case json.Number:
-			text = x.String()
-		case map[string]any:
-			for _, k := range sortedKeys(x) {
-				child := expr.Child(p, k)
-				held++
-				if at := strings.Index(k, want); at >= 0 {
-					hit, found = excludedHit{path: child, text: k, value: k, key: true, at: at}, true
-					return
-				}
-				walk(child, x[k])
-				if found {
-					return
-				}
-			}
-			return
-		case []any:
-			for i, e := range x {
-				walk(fmt.Sprintf("%s[%d]", p, i), e)
-				if found {
-					return
-				}
-			}
-			return
-		default:
-			return
-		}
-		held++
-		if at := strings.Index(text, want); at >= 0 {
-			hit, found = excludedHit{path: p, text: text, value: v, at: at}, true
-		}
+func excludedMessage(target string, hit expr.ExcludedHit) string {
+	where := hit.Path
+	if strings.HasPrefix(hit.Path, target+"[") && !strings.ContainsAny(hit.Path[len(target)+1:], ".[") {
+		where = "element " + hit.Path[len(target):]
 	}
-	walk(target, v)
-	return hit, held, found
-}
-
-func excludedMessage(target string, hit excludedHit) string {
-	where := hit.path
-	if strings.HasPrefix(hit.path, target+"[") && !strings.ContainsAny(hit.path[len(target)+1:], ".[") {
-		where = "element " + hit.path[len(target):]
+	if hit.Key {
+		parent := strings.TrimSuffix(hit.Path, expr.Child("", hit.Text))
+		return fmt.Sprintf("a key of %s contains the excluded text at byte %d of %d", parent, hit.At, len(hit.Text))
 	}
-	if hit.key {
-		parent := strings.TrimSuffix(hit.path, expr.Child("", hit.text))
-		return fmt.Sprintf("a key of %s contains the excluded text at byte %d of %d", parent, hit.at, len(hit.text))
-	}
-	return fmt.Sprintf("%s contains the excluded text at byte %d of %d", where, hit.at, len(hit.text))
+	return fmt.Sprintf("%s contains the excluded text at byte %d of %d", where, hit.At, len(hit.Text))
 }
 
 func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
@@ -661,6 +586,7 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 		fail(why)
 		return r.redactAssertion(a, c, elem, red)
 	}
+	holds := func() bool { return expr.Decide(c.kind, c.want, got, c.pattern) == expr.Holds }
 	switch c.kind {
 	case "equal":
 		a.Expected = c.want
@@ -669,7 +595,7 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 			break
 		}
 		a.Present, a.Actual = true, got
-		if !expr.Equal(c.want, got) {
+		if !holds() {
 			fail("value differs")
 			a.explain = r.explainEqual(c.target, c.want, got, red)
 			if c.target == statusPath {
@@ -683,7 +609,7 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 			break
 		}
 		a.Present, a.Actual = true, got
-		if expr.Equal(c.want, got) {
+		if !holds() {
 			fail("the value is the one it must differ from")
 		}
 	case "excludes":
@@ -694,19 +620,19 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 			break
 		}
 		a.Present = true
-		hit, held, found := excludeIn(c.target, want, got)
+		hit, held, found := expr.Excluded(c.target, want, got)
 		_, isText := got.(string)
 		_, isNumber := got.(json.Number)
 		list, isList := got.([]any)
 		_, isObj := got.(map[string]any)
 		switch {
 		case found:
-			a.Actual = hit.value
+			a.Actual = hit.Value
 			if isText {
-				fail(fmt.Sprintf("contains the excluded text at byte %d of %d", hit.at, len(hit.text)))
+				fail(fmt.Sprintf("contains the excluded text at byte %d of %d", hit.At, len(hit.Text)))
 			} else {
 				fail(excludedMessage(c.target, hit))
-				c.target = hit.path
+				c.target = hit.Path
 			}
 		case isList && len(list) == 0:
 			a.Actual, a.vacuous = list, true
@@ -730,7 +656,7 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 			fail(notPresent)
 		case isNumber:
 			a.Present, a.Actual = true, num
-			if !c.pattern.MatchString(num.String()) {
+			if !holds() {
 				fail("doesn't match the pattern, which must match the whole number as the fact's JSON writes it")
 				a.explain = r.explainPattern(c.target, c.pattern, want, num.String(), red)
 			}
@@ -739,7 +665,7 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 			fail(notText("matches", got))
 		default:
 			a.Present, a.Actual = true, text
-			if !c.pattern.MatchString(text) {
+			if !holds() {
 				fail("doesn't match the pattern, which must match the whole text")
 				a.explain = r.explainPattern(c.target, c.pattern, want, text, red)
 			}
@@ -751,15 +677,16 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 			break
 		}
 		a.Present, a.Actual = true, got
-		want, _ := expr.Number(c.want)
-		have, isNumber := expr.Number(got)
-		switch {
-		case !isNumber:
-			fail("not a number")
-		case c.kind == "at_least" && have.Cmp(want) < 0:
-			fail("below the bound")
-		case c.kind == "at_most" && have.Cmp(want) > 0:
-			fail("above the bound")
+		if !holds() {
+			_, isNumber := expr.Number(got)
+			switch {
+			case !isNumber:
+				fail("not a number")
+			case c.kind == "at_least":
+				fail("below the bound")
+			default:
+				fail("above the bound")
+			}
 		}
 	case "present":
 		if !ok {
@@ -788,18 +715,18 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 		default:
 			have := sortedKeys(obj)
 			a.Present, a.Actual = true, have
-			var extra, missing []string
-			for _, k := range have {
-				if !contains(want, k) {
-					extra = append(extra, k)
+			if !holds() {
+				var extra, missing []string
+				for _, k := range have {
+					if !contains(want, k) {
+						extra = append(extra, k)
+					}
 				}
-			}
-			for _, k := range want {
-				if _, ok := obj[k]; !ok {
-					missing = append(missing, k)
+				for _, k := range want {
+					if _, ok := obj[k]; !ok {
+						missing = append(missing, k)
+					}
 				}
-			}
-			if len(extra)+len(missing) > 0 {
 				fail(fmt.Sprintf("unexpected keys %v, missing keys %v", extra, missing))
 			}
 		}
@@ -814,8 +741,8 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 			fail("not a list")
 		default:
 			a.Present, a.Actual = true, len(list)
-			if n := len(list); n < c.lo || c.hi >= 0 && n > c.hi {
-				fail(fmt.Sprintf("expected length %s, got %d", lengthText(c.lo, c.hi), n))
+			if expr.DecideLength(c.lo, c.hi, list) != expr.Holds {
+				fail(fmt.Sprintf("expected length %s, got %d", lengthText(c.lo, c.hi), len(list)))
 			}
 		}
 	case "unordered":
@@ -830,7 +757,7 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 			fail("not a list")
 		default:
 			a.Present, a.Actual = true, list
-			if !sameMultiset(want, list) {
+			if !holds() {
 				fail("values differ (order ignored)")
 				a.explain = r.explainUnordered(c.target, want, list, red)
 			}
@@ -847,7 +774,7 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 			fail(notText("contains", got))
 		default:
 			a.Present, a.Actual = true, text
-			if !strings.Contains(text, want) {
+			if !holds() {
 				fail("doesn't contain the expected text")
 			}
 		}
@@ -1188,8 +1115,8 @@ func whereSuffix(k string) string {
 	if p, err := expr.ParseRelativeQuery(k); err == nil {
 		return strings.TrimPrefix(p.String(), "$")
 	}
-	if strings.HasPrefix(k, "$") {
-		return strings.TrimPrefix(k, "$")
+	if after, ok := strings.CutPrefix(k, "$"); ok {
+		return after
 	}
 	return "." + k
 }
@@ -1249,7 +1176,7 @@ func dottedHeader(name string, headers map[string]bool) bool {
 	if !strings.Contains(name, ".") {
 		return false
 	}
-	for _, part := range strings.Split(strings.ToLower(name), ".") {
+	for part := range strings.SplitSeq(strings.ToLower(name), ".") {
 		if credentialHeaders[part] || headers[part] {
 			return true
 		}
@@ -1262,15 +1189,16 @@ func newRedactPath(path string) redactPath {
 	if err != nil {
 		return redactPath{canonical: path, dotted: path}
 	}
-	dotted := "$"
+	var dotted strings.Builder
+	dotted.WriteString("$")
 	for _, seg := range p.Segments() {
 		if seg.IsIndex {
-			dotted += fmt.Sprintf("[%d]", seg.Index)
+			fmt.Fprintf(&dotted, "[%d]", seg.Index)
 		} else {
-			dotted += "." + seg.Name
+			dotted.WriteString("." + seg.Name)
 		}
 	}
-	return redactPath{canonical: path, dotted: dotted}
+	return redactPath{canonical: path, dotted: dotted.String()}
 }
 
 func (r *Runner) redactValue(path string, v any, red []string) any {
@@ -1507,12 +1435,7 @@ func wrapped(p string) bool {
 	if n < 2 || describingKey(names[n-1]) {
 		return false
 	}
-	for _, name := range names[:n-1] {
-		if credentialKey(name) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(names[:n-1], credentialKey)
 }
 
 func credentialKey(name string) bool {
@@ -1545,12 +1468,7 @@ func sensitivePath(p string) bool {
 	if describingKey(leaf) {
 		return false
 	}
-	for _, name := range names[:len(names)-1] {
-		if SensitiveName(name) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(names[:len(names)-1], SensitiveName)
 }
 
 func ownSensitive(p string) bool {

@@ -243,6 +243,84 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  drivers:
+    name: Drivers end to end
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      PROCTOR_NO_UPDATE_CHECK: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - name: Build proctor, its drivers and proctor-sim, with the release tags so it knows its series for requires.proctor
+        run: scripts/build.sh "$RUNNER_TEMP/proctor"
+      - name: proctor validate
+        run: |
+          export PATH="$RUNNER_TEMP/proctor:$PATH"
+          for suite in proctor failures refused; do
+            proctor validate -c "examples/drivers/$suite/proctor.yaml"
+          done
+      - name: Every driver against its real server, emulator, sim or session
+        run: |
+          export PATH="$RUNNER_TEMP/proctor:$PATH"
+          proctor run -c examples/drivers/proctor/proctor.yaml --report "$RUNNER_TEMP/drivers-report.json"
+          got=$(jq -c '[.drivers[] | [.name, ((.proofs // []) | map([.name, .status]))]] | sort' "$RUNNER_TEMP/drivers-report.json")
+          want='[["auth",[["not_a_sim","unproven"]]],["cassandra",[["read_only","proven"]]],["desktop",[["wrapper","proven"],["helper","proven"]]],["idp",[["sim_file","proven"]]],["mariadb",[["read_only","proven"]]],["mongo",[["read_only","proven"]]],["mq",[["scoped_permissions","proven"],["monitoring_user","proven"]]],["mysql",[["read_only","proven"]]],["nested",[["observe_files","proven"],["sandbox","unproven"]]],["notes",[["not_a_sim","unproven"]]],["notes_sim",[["sim_file","proven"]]],["redis",[["read_only","proven"]]],["sentinel",[["read_only","proven"]]],["sms",[["rooted_reads","proven"]]],["sms_api",[["not_a_sim","proven"]]],["sqlite",[["read_only","proven"]]],["writer",[["observe_files","proven"],["sandbox","unproven"]]]]'
+          if [ "$got" != "$want" ]; then
+            echo "::error::The drivers' proofs were $got, not $want."
+            exit 1
+          fi
+      - name: Each driver reports the failure it must
+        run: |
+          export PATH="$RUNNER_TEMP/proctor:$PATH"
+          code=0
+          proctor run -c examples/drivers/failures/proctor.yaml --report "$RUNNER_TEMP/failures-report.json" || code=$?
+          says='{"FAIL-MYS":"timeout of 1s","FAIL-MAR":"max_statement_time exceeded.*timeout of 1s","FAIL-MON":"Regular expression is invalid","FAIL-CAS":"give text; nothing was read","FAIL-SQL":"sqlite_master.*SQLITE-03","FAIL-RED":"NOPERM.*Grant it \\+subscribe","FAIL-RMQ":"PRECONDITION_FAILED.*2000000.*1048576","FAIL-OID":"FAKE-02: user .carol. is not in the sim","FAIL-DSK":"no window on the display matches window gone","FAIL-CUS":"line 1 has the key .colour..*FAKE-04","FAIL-GRP":"Slow/Wait: no answer before the step.s deadline"}'
+          got=$(jq -c --argjson says "$says" '[.scenarios[] | .id as $id | first(.steps[] | select(.result == "ERROR")) as $s | [$id, .result, .cause, $s.id, ($s.message | test($says[$id]))]]' "$RUNNER_TEMP/failures-report.json")
+          want='[["FAIL-MYS","ERROR","timeout","sleep",true],["FAIL-MAR","ERROR","timeout","sleep",true],["FAIL-MON","ERROR","query_error","bad-regex",true],["FAIL-CAS","ERROR","invalid_request","wrong-type",true],["FAIL-SQL","ERROR","query_error","schema",true],["FAIL-RED","ERROR","query_error","listen",true],["FAIL-RMQ","ERROR","query_error","publish",true],["FAIL-OID","ERROR","invalid_request","login",true],["FAIL-DSK","ERROR","query_error","read",true],["FAIL-CUS","ERROR","unreadable_response","recorded",true],["FAIL-GRP","ERROR","timeout","wait",true]]'
+          if [ "$code" != 2 ] || [ "$got" != "$want" ]; then
+            echo "::error::The failures suite exited $code, not 2, or its scenarios ended $got, not $want."
+            exit 1
+          fi
+      - name: Each read-only proof refuses a user that can write
+        run: |
+          export PATH="$RUNNER_TEMP/proctor:$PATH"
+          code=0
+          proctor run -c examples/drivers/refused/proctor.yaml --report "$RUNNER_TEMP/refused-report.json" || code=$?
+          got=$(jq -c '[.drivers[] | [.name, [.proofs[] | [.name, .status]]]] | sort' "$RUNNER_TEMP/refused-report.json")
+          want='[["cassandra",[["read_only","failed"]]],["mariadb",[["read_only","failed"]]],["mongo",[["read_only","failed"]]],["mq",[["scoped_permissions","failed"],["monitoring_user","proven"]]],["mysql",[["read_only","failed"]]],["redis",[["read_only","unproven"]]]]'
+          if [ "$code" != 4 ] || [ "$got" != "$want" ]; then
+            echo "::error::The refused suite exited $code, not 4, or its proofs were $got, not $want."
+            exit 1
+          fi
+      - name: Upload the reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: drivers-reports
+          path: ${{ runner.temp }}/*-report.json
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Show the instances' logs
+        if: failure()
+        run: |
+          find "${TMPDIR:-/tmp}/proctor-instances" -name '*.log' -type f 2>/dev/null | sort | while read -r f; do
+            echo "== $f"
+            tail -n 50 "$f"
+          done
+          docker compose -f examples/drivers/compose.yaml logs --tail 50
+      - name: Tear down
+        if: always()
+        run: docker compose -f examples/drivers/compose.yaml down -v --rmi local
+
   reference-build:
     name: Reference workflow, build
     runs-on: ubuntu-24.04

@@ -508,12 +508,8 @@ func holdRepositoryDrivers(rep *integrity.Report, opt *runner.Options) []string 
 	}
 	rep.Config = runner.WithoutDrivers(rep.Config, hold)
 	withheld := map[string]string{}
-	for name, reason := range opt.Withheld {
-		withheld[name] = reason
-	}
-	for name, reason := range hold {
-		withheld[name] = reason
-	}
+	maps.Copy(withheld, opt.Withheld)
+	maps.Copy(withheld, hold)
 	opt.Withheld = withheld
 	return slices.Sorted(maps.Keys(hold))
 }
@@ -534,18 +530,14 @@ func withHeld(se *runner.SetupError, held []string, rep *integrity.Report) *runn
 }
 
 func asSetupError(err error) *runner.SetupError {
-	var se *runner.SetupError
-	if errors.As(err, &se) {
+	if se, ok := errors.AsType[*runner.SetupError](err); ok {
 		return se
 	}
 	return &runner.SetupError{ExitCode: exitError, Msgs: []string{err.Error()}}
 }
 
 func setupFailed(stdout io.Writer, asJSON bool, rep *integrity.Report, se *runner.SetupError, aborted bool) int {
-	code := se.ExitCode
-	if code < exitError {
-		code = exitError
-	}
+	code := max(se.ExitCode, exitError)
 	if asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")

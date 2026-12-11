@@ -1,0 +1,45 @@
+project: validation-pinned
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        facts:
+          program: sh
+          args: [-c, "echo '{\"n\":3,\"s\":\"abc\"}'"]
+          kind: observe
+          targets: [checks]
+        tags:
+          program: sh
+          args: [-c, "echo '{\"tags\":[\"x\",\"y\"]}'"]
+          kind: observe
+          targets: [checks]
+        stop:
+          program: sh
+          args: [-c, "echo stopped"]
+          kind: act
+          targets: [checks]
+invariants:
+  - id: spelled-twice
+    do: cli.run
+    with: { command: facts }
+    expect: { equal: { $.exit_code: 0, $.stdout_json.n: 3 }, at_least: { "$['stdout_json']['n']": 4 } }
+  - id: one-of
+    do: cli.run
+    with: { command: facts }
+    expect: { equal: { $.exit_code: 0, $.stdout_json.s: wrong } }
+    expect_one_of:
+      - { equal: { $.exit_code: 0, $.stdout_json.s: abc } }
+      - { equal: { $.exit_code: 1, $.stdout_text: "" } }
+  - id: retried
+    do: cli.run
+    with: { command: facts }
+    retry: { while: { equal: { $.exit_code: 75 } }, within: 1s, every: 250ms }
+    expect: { equal: { $.exit_code: 0, $.stdout_json.n: 3 } }
+fixtures:
+  steps:
+    - id: spelled-twice
+      do: cli.run
+      with: { command: stop }
+      expect: { equal: { $.exit_code: 0, $.stdout_text: "stopped\n", "$['stdout_text']": "x" } }

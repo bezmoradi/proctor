@@ -352,8 +352,8 @@ func (p *sseParser) line(b []byte, tooLong bool) {
 	}
 	p.pending = true
 	field, value := b, []byte(nil)
-	if i := bytes.IndexByte(b, ':'); i >= 0 {
-		field, value = b[:i], b[i+1:]
+	if before, after, ok := bytes.Cut(b, []byte{':'}); ok {
+		field, value = before, after
 		value = bytes.TrimPrefix(value, []byte(" "))
 	}
 	p.size += len(b)

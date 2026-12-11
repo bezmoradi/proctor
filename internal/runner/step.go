@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -336,7 +337,7 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 			sr.Result = Fail
 			sr.Message = fmt.Sprintf("the expectations all held at sample %d, after %s; never requires that they don't for %s", n, elapsed, t.window)
 		}
-	} else if !last.pass {
+	} else if !last.pass || t.mode == modeRetry && stillBusy {
 		sr.Result = Fail
 		switch t.mode {
 		case modeEventually:
@@ -522,10 +523,8 @@ func (r *Runner) scanFact(h *host, window uint64, paths []string, fact any) []le
 func vacuityOf(checks []check, s sampleResult, op string) string {
 	var why []string
 	add := func(w string) {
-		for _, seen := range why {
-			if seen == w {
-				return
-			}
+		if slices.Contains(why, w) {
+			return
 		}
 		why = append(why, w)
 	}

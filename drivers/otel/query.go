@@ -431,8 +431,7 @@ func requestError(ctx context.Context, method, path string, err error) *protocol
 	if errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil || (errors.As(err, &ne) && ne.Timeout()) {
 		return protocol.Errorf(protocol.CauseTimeout, "%s %s timed out", method, path)
 	}
-	var ue *url.Error
-	if errors.As(err, &ue) {
+	if ue, ok := errors.AsType[*url.Error](err); ok {
 		err = ue.Err
 	}
 	return protocol.Errorf(protocol.CauseUnreachable, "%s %s failed: %v", method, path, err)

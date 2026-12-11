@@ -114,7 +114,7 @@ func (r *Runner) differ(p redactPath, want, got any, red []string, out *diffs) {
 			add("expected a list, got %s", r.redactAt(p, got, red))
 			return
 		}
-		if len(w) == len(g) && (len(w)*len(g) > maxMultisetWork || !sameMultiset(w, g)) {
+		if len(w) == len(g) && (len(w)*len(g) > maxMultisetWork || !expr.SameMultiset(w, g)) {
 			for i := range w {
 				r.differ(p.index(i), w[i], g[i], red, out)
 			}

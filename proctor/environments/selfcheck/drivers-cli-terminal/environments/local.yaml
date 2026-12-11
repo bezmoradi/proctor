@@ -1,0 +1,4 @@
+environment: selfcheck
+drivers:
+  cli: { values: { TERM: vt100 } }
+  wrapped: { wrapper: [/usr/bin/env] }

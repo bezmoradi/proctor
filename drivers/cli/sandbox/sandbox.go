@@ -21,6 +21,7 @@ const (
 	MinPids       = 16
 	MaxPids       = 65536
 	ContainerHome = "/tmp"
+	terminalVar   = "TERM"
 	NoConfig      = "/proctor-sandbox-no-docker-config"
 	DockerPath    = "/usr/bin:/bin:/usr/sbin:/sbin"
 	DefaultSocket = "/var/run/docker.sock"
@@ -279,8 +280,7 @@ func (s Spec) Check() error {
 }
 
 func unwrap(err error) error {
-	var pe *os.PathError
-	if errors.As(err, &pe) {
+	if pe, ok := errors.AsType[*os.PathError](err); ok {
 		return pe.Err
 	}
 	return err
@@ -318,7 +318,7 @@ func (s Spec) TempDir() string {
 	return ContainerHome
 }
 
-func (s Spec) DockerArgs(name string, uid, gid int, workdir, tmpdir string, command []string) []string {
+func (s Spec) DockerArgs(name string, uid, gid int, workdir, tmpdir string, tty bool, command []string) []string {
 	args := []string{
 		"run", "--rm", "-i", "--pull", "never", "--name", name,
 		"--network", "none", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
@@ -327,17 +327,27 @@ func (s Spec) DockerArgs(name string, uid, gid int, workdir, tmpdir string, comm
 		"--tmpfs", ContainerHome + ":rw,exec,nosuid,nodev,size=" + s.Memory,
 		"--env", "HOME=" + ContainerHome, "--env", "TMPDIR=" + tmpdir,
 	}
+	if tty {
+		args = append(args, "-t")
+	}
 	for _, p := range s.RO {
 		args = append(args, "--mount", "type=bind,src="+p+",dst="+p+",readonly")
 	}
 	for _, p := range s.RW {
 		args = append(args, "--mount", "type=bind,src="+p+",dst="+p)
 	}
-	for _, n := range s.Env {
+	for _, n := range s.Passed(tty) {
 		args = append(args, "--env", n)
 	}
 	args = append(args, "--workdir", workdir, "--entrypoint", "", s.Image)
 	return append(args, command...)
+}
+
+func (s Spec) Passed(tty bool) []string {
+	if tty && !slices.Contains(s.Env, terminalVar) {
+		return append(slices.Clone(s.Env), terminalVar)
+	}
+	return s.Env
 }
 
 func (s Spec) Describe() string {

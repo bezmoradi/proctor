@@ -169,7 +169,7 @@ func writeTextPart(h *bytes.Buffer, kind, body string) {
 	}
 	ascii := true
 	long := false
-	for _, line := range strings.Split(body, "\n") {
+	for line := range strings.SplitSeq(body, "\n") {
 		if len(line) > 900 {
 			long = true
 		}

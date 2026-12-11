@@ -127,7 +127,7 @@ func EnvFileSecrets(path string) []string {
 		return nil
 	}
 	var out []string
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		line = strings.TrimRight(line, "\r")
 		value := line
 		if _, v, ok := strings.Cut(line, "="); ok {

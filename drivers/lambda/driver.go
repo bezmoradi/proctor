@@ -413,7 +413,7 @@ func localName(host string) bool {
 }
 
 func validLabels(host string) bool {
-	for _, l := range strings.Split(host, ".") {
+	for l := range strings.SplitSeq(host, ".") {
 		if !hostLabelRE.MatchString(l) {
 			return false
 		}

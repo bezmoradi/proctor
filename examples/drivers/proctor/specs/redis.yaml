@@ -1,0 +1,68 @@
+scenarios:
+  - id: RED-001
+    name: the redis driver reads a hash with its expiry, a string as JSON and a list, and lists the run's keys
+    steps:
+      - id: none-yet
+        do: redis.key
+        with: { key: "drv:session:r-${run.id}" }
+        expect: { equal: { $.exists: false, $.type: none, $.ttl_ms: -2 } }
+      - id: write
+        do: writer.run
+        with: { command: redis, args: ["r-${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: session
+        do: redis.key
+        with: { key: "drv:session:r-${run.id}" }
+        expect:
+          equal: { $.exists: true, $.type: hash, $.value: { user: "u-r-${run.id}", role: admin }, $.size: 2 }
+          at_least: { $.ttl_ms: 1 }
+          at_most: { $.ttl_ms: 600000 }
+      - id: counter
+        do: redis.key
+        with: { key: "drv:count:r-${run.id}" }
+        expect: { equal: { $.type: string, $.value: "5", $.value_json: 5, $.ttl_ms: -1 } }
+      - id: list
+        do: redis.key
+        with: { key: "drv:list:r-${run.id}" }
+        expect: { equal: { $.type: list, $.value: [a, b, c] } }
+      - id: listed
+        do: redis.keys
+        with: { match: "drv:*:r-${run.id}" }
+        expect:
+          equal: { $.count: 3, $.overflow: false }
+          unordered: { $.keys: ["drv:session:r-${run.id}", "drv:count:r-${run.id}", "drv:list:r-${run.id}"] }
+  - id: RED-002
+    name: the redis driver receives what is published on a channel it subscribed to
+    steps:
+      - id: listen
+        do: redis.subscribe
+        as: events
+        with: { channels: [drv.events] }
+        expect: { equal: { $.subscribed: true } }
+      - id: publish
+        do: writer.run
+        with: { command: publish, args: ["p-${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: received
+        do: redis.messages
+        on: events
+        with: { text_contains: "p-${run.id}" }
+        eventually: { within: 5s, every: 200ms }
+        expect:
+          equal: { $.count: 1 }
+          any: { $.messages: { channel: drv.events, json.event: changed, json.id: "p-${run.id}" } }
+  - id: RED-003
+    name: the redis driver finds the master through Sentinel and reads a key there
+    steps:
+      - id: none-yet
+        do: sentinel.key
+        with: { key: "drv:count:t-${run.id}" }
+        expect: { equal: { $.exists: false } }
+      - id: write
+        do: writer.run
+        with: { command: redis, args: ["t-${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: counter
+        do: sentinel.key
+        with: { key: "drv:count:t-${run.id}" }
+        expect: { equal: { $.exists: true, $.value_json: 5 } }

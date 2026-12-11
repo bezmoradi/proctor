@@ -184,19 +184,13 @@ func splitMultipart(body []byte, boundary string) [][]byte {
 			}
 			if len(bytes.TrimRight(rest, " \t")) == 0 {
 				if start >= 0 {
-					partEnd := pos - 2
-					if partEnd < start {
-						partEnd = start
-					}
+					partEnd := max(pos-2, start)
 					parts = append(parts, body[start:partEnd])
 				}
 				if closing {
 					return parts
 				}
-				start = lineEnd + 2
-				if start > len(body) {
-					start = len(body)
-				}
+				start = min(lineEnd+2, len(body))
 			}
 		}
 		if end < 0 {

@@ -212,8 +212,7 @@ func (b *binding) scrub(s string) string {
 }
 
 func (b *binding) classify(ctx context.Context, err error, what string) *protocol.Error {
-	var ke *kerr.Error
-	if errors.As(err, &ke) {
+	if ke, ok := errors.AsType[*kerr.Error](err); ok {
 		msg := b.scrub(err.Error())
 		switch ke {
 		case kerr.SaslAuthenticationFailed, kerr.IllegalSaslState, kerr.UnsupportedSaslMechanism:
@@ -255,7 +254,7 @@ func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 	req.IncludeTopicAuthorizedOperations = true
 	for _, t := range topics {
 		rt := kmsg.NewMetadataRequestTopic()
-		rt.Topic = kmsg.StringPtr(t)
+		rt.Topic = new(t)
 		req.Topics = append(req.Topics, rt)
 	}
 	resp, err := req.RequestWith(ctx, d.client)

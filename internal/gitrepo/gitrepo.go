@@ -102,7 +102,7 @@ func (r *Repo) Parents(commit string) ([]string, error) {
 		return nil, err
 	}
 	var parents []string
-	for _, line := range strings.Split(string(out), "\n") {
+	for line := range strings.SplitSeq(string(out), "\n") {
 		if line == "" {
 			break
 		}
@@ -151,7 +151,7 @@ func (r *Repo) Tree(commit string) (map[string]Entry, error) {
 		return nil, err
 	}
 	entries := make(map[string]Entry)
-	for _, rec := range bytes.Split(out, []byte{0}) {
+	for rec := range bytes.SplitSeq(out, []byte{0}) {
 		if len(rec) == 0 {
 			continue
 		}
@@ -175,7 +175,7 @@ func (r *Repo) Index() ([]Entry, error) {
 		return nil, err
 	}
 	var entries []Entry
-	for _, rec := range bytes.Split(out, []byte{0}) {
+	for rec := range bytes.SplitSeq(out, []byte{0}) {
 		if len(rec) == 0 {
 			continue
 		}
@@ -291,7 +291,7 @@ func (r *Repo) WorkingPaths() ([]string, error) {
 	}
 	seen := map[string]bool{}
 	var paths []string
-	for _, rec := range bytes.Split(out, []byte{0}) {
+	for rec := range bytes.SplitSeq(out, []byte{0}) {
 		p := string(rec)
 		if p == "" || seen[p] {
 			continue

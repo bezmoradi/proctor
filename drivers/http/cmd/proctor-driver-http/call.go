@@ -382,7 +382,7 @@ func fact(resp *http.Response, body []byte) map[string]any {
 	for _, name := range sortedKeys(headers) {
 		parts := []string{}
 		for _, line := range headers[name] {
-			for _, part := range strings.Split(line, ",") {
+			for part := range strings.SplitSeq(line, ",") {
 				if part = strings.TrimSpace(part); part != "" {
 					parts = append(parts, part)
 				}

@@ -2,6 +2,7 @@ package integrity
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol/refs"
@@ -328,10 +329,8 @@ func expectTexts(ex *model.Expect) []any {
 
 func asLine(texts []any, v string) bool {
 	for _, t := range stringLeaves(texts) {
-		for _, line := range strings.Split(t, "\n") {
-			if line == v {
-				return true
-			}
+		if slices.Contains(strings.Split(t, "\n"), v) {
+			return true
 		}
 	}
 	return false

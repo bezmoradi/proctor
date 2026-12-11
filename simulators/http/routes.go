@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -289,10 +290,8 @@ func (rs *Routes) buildRedact(r redactSpec, n *yaml.Node) error {
 	}
 	for i, p := range r.JSONPaths {
 		parts := strings.Split(p, ".")
-		for _, part := range parts {
-			if part == "" {
-				return errAt(orNode(item(child(n, "json_paths"), i), n), "redact.json_paths: %q must be names joined by dots, such as login.credentials.password", p)
-			}
+		if slices.Contains(parts, "") {
+			return errAt(orNode(item(child(n, "json_paths"), i), n), "redact.json_paths: %q must be names joined by dots, such as login.credentials.password", p)
 		}
 		rs.redactPaths = append(rs.redactPaths, parts)
 	}
@@ -406,7 +405,7 @@ func checkHostName(s string) string {
 	case len(s) > 253:
 		return "is longer than 253 characters"
 	}
-	for _, label := range strings.Split(s, ".") {
+	for label := range strings.SplitSeq(s, ".") {
 		if label == "" || len(label) > 63 || strings.Trim(label, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" || label[0] == '-' || label[len(label)-1] == '-' {
 			return "is not a host name"
 		}
@@ -948,12 +947,7 @@ func orNode(n, fallback *yaml.Node) *yaml.Node {
 }
 
 func contains(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(list, s)
 }
 
 func sortedKeys[V any](m map[string]V) []string {
@@ -1092,9 +1086,8 @@ func (sc shape) walk(t reflect.Type, where string, seen map[reflect.Type]bool) {
 		if t.PkgPath() != "" && strings.HasPrefix(t.PkgPath(), "go.yaml.in/") {
 			return
 		}
-		for i := 0; i < t.NumField(); i++ {
-			f := t.Field(i)
-			tag := strings.Split(f.Tag.Get("yaml"), ",")[0]
+		for f := range t.Fields() {
+			tag, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
 			if tag == "-" || !f.IsExported() {
 				continue
 			}

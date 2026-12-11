@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"strings"
 
 	"proctor/internal/gitrepo"
@@ -103,9 +104,7 @@ func shownWith(with any) string {
 		return canonical(with)
 	}
 	cp := make(map[string]any, len(m))
-	for k, v := range m {
-		cp[k] = v
-	}
+	maps.Copy(cp, m)
 	compact := strings.Join(strings.Fields(raw), "")
 	shown := fmt.Sprintf("[%d base64 characters]", len(compact))
 	if b, err := base64.StdEncoding.Strict().DecodeString(compact); err == nil {

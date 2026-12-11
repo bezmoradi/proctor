@@ -67,13 +67,15 @@ func gateCLI(repo *gitrepo.Repo, base, tested, head, approved string, rep *integ
 		violate("INT-08", "comparing the files the cli commands name with the base: %v; check that this clone has both commits, and fetch them if not", err)
 		return
 	}
-	ar.Trust.CLIFilesChanged = files
+	for _, f := range files {
+		ar.Trust.CLIFilesChanged = append(ar.Trust.CLIFilesChanged, f.String())
+	}
 	if len(files) > 0 {
 		subject := "the tested commit"
 		if len(why) > 0 {
 			subject = "it"
 		}
-		why = append(why, fmt.Sprintf("%s changes %d file(s) a cli command's program or arguments name (%s)", subject, len(files), strings.Join(files, ", ")))
+		why = append(why, fmt.Sprintf("%s changes %d file(s) a cli command's program or arguments name (%s)", subject, len(files), strings.Join(ar.Trust.CLIFilesChanged, ", ")))
 	}
 	switch {
 	case len(why) == 0:
@@ -85,7 +87,15 @@ func gateCLI(repo *gitrepo.Repo, base, tested, head, approved string, rep *integ
 	}
 }
 
-func cliFilesChanged(repo *gitrepo.Repo, base, tested string, cfg *model.Config, drivers []string) ([]string, error) {
+type cliFile struct {
+	command, path string
+}
+
+func (f cliFile) String() string {
+	return f.command + ": " + f.path
+}
+
+func cliFilesChanged(repo *gitrepo.Repo, base, tested string, cfg *model.Config, drivers []string) ([]cliFile, error) {
 	bt, err := repo.Tree(base)
 	if err != nil {
 		return nil, err
@@ -94,8 +104,8 @@ func cliFilesChanged(repo *gitrepo.Repo, base, tested string, cfg *model.Config,
 	if err != nil {
 		return nil, err
 	}
-	out := []string{}
-	seen := map[string]bool{}
+	out := []cliFile{}
+	seen := map[cliFile]bool{}
 	for _, name := range drivers {
 		commands, err := cliCommands(cfg, name)
 		if err != nil {
@@ -107,7 +117,7 @@ func cliFilesChanged(repo *gitrepo.Repo, base, tested string, cfg *model.Config,
 				was, inBase := bt[f]
 				now, inHead := ht[f]
 				if (inBase || inHead) && (inBase != inHead || was.OID != now.OID || was.Mode != now.Mode) {
-					key := name + "." + cmd + ": " + f
+					key := cliFile{command: name + "." + cmd, path: f}
 					if !seen[key] {
 						seen[key] = true
 						out = append(out, key)

@@ -1,0 +1,10 @@
+version: 1
+clients:
+  - id: web
+    redirect_uris: ["http://127.0.0.1/cb"]
+    scopes: [openid, email]
+users:
+  - id: alice
+    claims: { email: alice@example.test }
+  - id: bob
+    claims: { email: bob@example.test }

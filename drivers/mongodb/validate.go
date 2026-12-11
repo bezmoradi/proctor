@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -107,12 +108,7 @@ func (d *Driver) target(v *validation, m map[string]any) {
 }
 
 func (c *conn) declares(coll string) bool {
-	for _, d := range c.collections {
-		if d == coll {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(c.collections, coll)
 }
 
 func (v *validation) document(path string, val any, depth int, valueRefs bool) {

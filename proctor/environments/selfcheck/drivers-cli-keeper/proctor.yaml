@@ -1,0 +1,37 @@
+project: selfcheck-keeper
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        held-terminal:
+          program: sh
+          args: [-c, "trap '' HUP; printf '%s\\n' $$ >\"$1/terminal.pid\"; printf '%s\\n' $PPID >\"$1/driver.pid\"; printf 'ready\\n'; exec sleep 600", held, "${instance.dir}"]
+          kind: act
+          targets: [held]
+          start: true
+          terminal: true
+        held-piped:
+          program: sh
+          args: [-c, "printf '%s\\n' $$ >\"$1/piped.pid\"; printf 'ready\\n'; exec sleep 600", held, "${instance.dir}"]
+          kind: act
+          targets: [held]
+          start: true
+  killer:
+    official: cli
+    policy:
+      commands:
+        kill-driver:
+          program: sh
+          args: [-c, "kill -KILL \"$(cat \"$1/driver.pid\")\"", killer, "${instance.dir}"]
+          kind: act
+          targets: [held]
+        left:
+          program: sh
+          args: [-c, "for n in terminal piped; do if kill -0 \"$(cat \"$1/$n.pid\")\" 2>/dev/null; then echo \"$n running\"; else echo \"$n stopped\"; fi; done", left, "${instance.dir}"]
+          kind: observe
+          targets: [held]
+environment:
+  up: env/up.sh
+  down: env/down.sh

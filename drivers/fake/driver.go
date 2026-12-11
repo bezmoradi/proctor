@@ -204,8 +204,7 @@ func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 	defer cancel()
 	rs, err := d.routes(ctx)
 	if err != nil {
-		var e *protocol.Error
-		if errors.As(err, &e) {
+		if e, ok := errors.AsType[*protocol.Error](err); ok {
 			return protocol.ReadyResult{Detail: e.Message, Lasting: e.Data.Lasting}, nil
 		}
 		return protocol.ReadyResult{Detail: err.Error()}, nil

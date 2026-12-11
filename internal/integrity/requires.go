@@ -400,6 +400,8 @@ var (
 	}
 	opFeatures = map[string]string{
 		"cli.output":      "cli.processes",
+		"cli.resize":      "cli.terminal",
+		"cli.screen":      "cli.terminal",
 		"cli.signal":      "cli.processes",
 		"cli.start":       "cli.processes",
 		"cli.stdin":       "cli.processes",
@@ -757,6 +759,9 @@ func (u *featureUses) policy(official string, policy any, where string) {
 		}
 		if cmd["start"] != nil {
 			u.note("cli.processes", where+" policy commands."+name+".start")
+		}
+		if cmd["terminal"] != nil {
+			u.note("cli.terminal", where+" policy commands."+name+".terminal")
 		}
 		if dir, _ := cmd["dir"].(string); strings.HasPrefix(dir, "/") || strings.HasPrefix(dir, "${"+model.InstanceDirRef+"}") {
 			u.note("cli.dir_outside_repository", where+" policy commands."+name+".dir")

@@ -41,8 +41,7 @@ func (rt *Route) answerRoutes(specs []AnswerSpec) ([]*Route, error) {
 		r, err := rt.answerRoute(a)
 		if err != nil {
 			msg := err.Error()
-			var le *LoadError
-			if errors.As(err, &le) {
+			if le, ok := errors.AsType[*LoadError](err); ok {
 				msg = le.Msg
 			}
 			msg = strings.TrimPrefix(msg, "route "+rt.ID+": ")

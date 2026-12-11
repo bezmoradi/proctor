@@ -60,8 +60,7 @@ func readBody(w http.ResponseWriter, r *http.Request, gzipped bool) ([]byte, *fa
 	if gzipped {
 		zr, err := gzip.NewReader(src)
 		if err != nil {
-			var mbe *http.MaxBytesError
-			if errors.As(err, &mbe) {
+			if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 				return nil, tooLarge
 			}
 			return nil, badData("the body is not valid gzip: %v", err)
@@ -71,8 +70,7 @@ func readBody(w http.ResponseWriter, r *http.Request, gzipped bool) ([]byte, *fa
 	}
 	b, err := io.ReadAll(io.LimitReader(src, MaxRequest+1))
 	if err != nil {
-		var mbe *http.MaxBytesError
-		if errors.As(err, &mbe) {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			return nil, tooLarge
 		}
 		if gzipped {

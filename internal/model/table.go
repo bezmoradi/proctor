@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol/refs"
@@ -412,8 +413,8 @@ func (s *Spec) ExpandTables(decode func([]byte, any) error) []Problem {
 		}
 	}
 	last := map[string]bool{}
-	for i := len(s.Scenarios) - 1; i >= 0; i-- {
-		if c := s.Scenarios[i].Case; c != nil && !last[c.GroupKey] {
+	for _, v := range slices.Backward(s.Scenarios) {
+		if c := v.Case; c != nil && !last[c.GroupKey] {
 			last[c.GroupKey] = true
 			c.Last = true
 		}

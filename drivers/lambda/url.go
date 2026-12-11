@@ -61,7 +61,7 @@ func checkPath(p string) error {
 			return fmt.Errorf("path %q holds a control character", p)
 		}
 	}
-	for _, seg := range strings.Split(p[1:], "/") {
+	for seg := range strings.SplitSeq(p[1:], "/") {
 		if seg == "." || seg == ".." {
 			return fmt.Errorf("path %q has a . or .. segment, which a Function URL never passes on", p)
 		}
@@ -91,7 +91,7 @@ func (d *Driver) urlEvent(a urlArgs, cred *protocol.Credential) (map[string]any,
 	}
 	var cookies []any
 	if c, ok := headers[cookieHeader].(string); ok {
-		for _, part := range strings.Split(c, ";") {
+		for part := range strings.SplitSeq(c, ";") {
 			if part = strings.TrimSpace(part); part != "" {
 				cookies = append(cookies, part)
 			}

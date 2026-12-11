@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strconv"
 	"time"
 
@@ -103,9 +104,7 @@ func (r *Runner) repeat(ctx context.Context, ref model.StepRef, st model.Step, b
 			one.Expect = nil
 		}
 		rv := make(expr.Vars, len(vars)+1)
-		for k, v := range vars {
-			rv[k] = v
-		}
+		maps.Copy(rv, vars)
 		rv[expr.RepeatIndex] = json.Number(strconv.Itoa(i))
 		in := base
 		if base.rec != nil {

@@ -37,7 +37,7 @@ Each topic has one page. Guides say how to do a task; reference pages list every
   - [Databases](reference/drivers/databases.md): `postgres`, `mysql`, `sqlite`, `mongodb`, `cassandra` and `redis`.
   - [Message brokers](reference/drivers/brokers.md): `kafka` and `rabbitmq`.
   - [AWS services](reference/drivers/aws.md): `dynamodb`, `sqs` and `lambda`, against local emulators.
-  - [Programs, containers and files](reference/drivers/programs.md): `cli` with processes and `proctor-sandbox`, `compose`, `docker` and `fs`.
+  - [Programs, containers and files](reference/drivers/programs.md): `cli` with processes, programs on a terminal and `proctor-sandbox`, `compose`, `docker` and `fs`.
   - [Desktop](reference/drivers/desktop.md): a native application in an X11 session in a container.
   - [One-time codes](reference/drivers/totp.md): `totp`.
   - [Fakes](reference/drivers/fakes.md): the `fake` driver and the HTTP, WebSocket, OpenID Connect, mail, gRPC and SES simulators of `proctor-sim`, fakes you write yourself and the programs `proctor-spy` watches, faking fixed HTTPS hosts and AI models, running a sim in a container, and reaching one from a client that refuses private addresses or ignores the proxy.

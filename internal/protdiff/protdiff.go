@@ -302,11 +302,19 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 	}
 	for _, side := range []struct {
 		name  string
+		cfg   *model.Config
 		loose bool
-	}{{"base's", bLoose}, {"head's", hLoose}} {
+	}{{"base's", bc, bLoose}, {"head's", hc, hLoose}} {
 		if side.loose {
 			res.Weakenings = append(res.Weakenings, Weakening{Kind: "not_analysed",
 				Detail: "the " + side.name + " " + configPath + " doesn't decode with this build, as one of another release series or with a mistyped key doesn't, so it was compared without the keys this build doesn't know; read the file diff for those"})
+		}
+		if side.cfg == nil {
+			continue
+		}
+		for _, pr := range side.cfg.CanonicalPaths() {
+			res.Weakenings = append(res.Weakenings, Weakening{Kind: "not_analysed",
+				Detail: "the " + side.name + " " + configPath + ": " + pr.Message + " (" + pr.Rule + "), so only the first spelling was compared, and a change to the second isn't reported; read the file diff for it"})
 		}
 	}
 	switch {
@@ -1425,12 +1433,7 @@ func limitsOf(tl *model.TimeLimits) limits {
 }
 
 func containsString(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(list, s)
 }
 
 func headRequires(configPath string, data []byte) []integrity.Finding {

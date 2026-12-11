@@ -353,7 +353,7 @@ func (x *smtpSession) mail(arg string) error {
 	if !ok {
 		return x.reply(501, "5.5.4 Syntax: MAIL FROM:<address>")
 	}
-	for _, p := range strings.Fields(params) {
+	for p := range strings.FieldsSeq(params) {
 		k, v, _ := strings.Cut(p, "=")
 		if strings.EqualFold(k, "SIZE") {
 			if n, err := strconv.Atoi(v); err == nil && n > MaxMessage {

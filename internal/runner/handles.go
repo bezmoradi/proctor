@@ -134,8 +134,8 @@ func handlesText(list []string) string {
 func (r *Runner) closeHandles(ctx context.Context, hs *handleSet) []HandleRecord {
 	var out []HandleRecord
 	brokeAt := map[*host]string{}
-	for i := len(hs.order) - 1; i >= 0; i-- {
-		ref := hs.order[i]
+	for _, ref := range slices.Backward(hs.order) {
+
 		rec := HandleRecord{Name: ref.name, Driver: ref.h.name, OpenedBy: ref.step, Handle: ref.id}
 		if ref.h.dead || ref.h.closed {
 			rec.Close, rec.Message = HandleGone, goneMessage(ref.h, brokeAt[ref.h])

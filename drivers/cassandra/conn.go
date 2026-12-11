@@ -371,8 +371,7 @@ func callTimeout(ctx context.Context, limit time.Duration) (time.Duration, error
 }
 
 func requestError(err error) (gocql.RequestError, bool) {
-	var re gocql.RequestError
-	if errors.As(err, &re) {
+	if re, ok := errors.AsType[gocql.RequestError](err); ok {
 		return re, true
 	}
 	return nil, false

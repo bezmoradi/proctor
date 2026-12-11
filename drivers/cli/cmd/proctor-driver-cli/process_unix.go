@@ -3,17 +3,22 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"os/signal"
 	"strconv"
 	"syscall"
+	"time"
 )
 
-const keeperArg = "-process-keeper"
+const (
+	keeperArg  = "-process-keeper"
+	zombieWait = 2 * time.Second
+	zombiePoll = 20 * time.Millisecond
+)
 
 var signals = map[string]syscall.Signal{
 	"TERM": syscall.SIGTERM,
@@ -55,7 +60,24 @@ func startKeeper() (*exec.Cmd, *os.File, int, error) {
 
 func keeperChild() int {
 	signal.Ignore(syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP, syscall.SIGQUIT, syscall.SIGUSR1, syscall.SIGUSR2, syscall.SIGPIPE)
-	_, _ = io.Copy(io.Discard, os.Stdin)
+	sessions := map[int]bool{}
+	sc := bufio.NewScanner(os.Stdin)
+	for sc.Scan() {
+		line := sc.Text()
+		if len(line) < 2 {
+			continue
+		}
+		n, err := strconv.Atoi(line[1:])
+		if err != nil || n < 2 {
+			continue
+		}
+		sessions[n] = line[0] == '+'
+	}
+	for group, live := range sessions {
+		if live {
+			_ = syscall.Kill(-group, syscall.SIGKILL)
+		}
+	}
 	_ = syscall.Kill(0, syscall.SIGKILL)
 	return 0
 }
@@ -69,11 +91,20 @@ func signalGroup(group int, name string) error {
 	if !ok {
 		return fmt.Errorf("unknown signal %s", name)
 	}
-	err := syscall.Kill(-group, sig)
-	if errors.Is(err, syscall.ESRCH) {
-		return nil
+	reaped := time.Now().Add(zombieWait)
+	for {
+		err := syscall.Kill(-group, sig)
+		switch {
+		case err == nil, errors.Is(err, syscall.ESRCH):
+			return nil
+		case errors.Is(err, syscall.EPERM) && time.Now().Before(reaped):
+			time.Sleep(zombiePoll)
+		case errors.Is(err, syscall.EPERM):
+			return fmt.Errorf("%w: for %s, the group held no process the driver may signal, only ones of another user or ones that exited and no parent reaped", err, zombieWait)
+		default:
+			return err
+		}
 	}
-	return err
 }
 
 func exitSignal(ps *os.ProcessState) string {

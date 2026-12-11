@@ -1,0 +1,20 @@
+project: selfcheck-terminal-invalid
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        tui:
+          program: sh
+          args: [-c, "sleep 30"]
+          kind: act
+          targets: [screen]
+          start: true
+          terminal: true
+        piped:
+          program: sh
+          args: [-c, "sleep 30"]
+          kind: act
+          targets: [screen]
+          start: true

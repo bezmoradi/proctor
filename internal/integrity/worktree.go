@@ -70,8 +70,8 @@ func (r *Report) CheckFolder(dir string) {
 	}
 	tops := []string{r.ProtectedRoot, ".github"}
 	for _, e := range extra {
-		if strings.HasSuffix(e, "/") {
-			tops = append(tops, strings.TrimSuffix(e, "/"))
+		if before, ok := strings.CutSuffix(e, "/"); ok {
+			tops = append(tops, before)
 		} else {
 			if fi, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(e))); err == nil && fi.IsDir() {
 				r.addFolderEntry(e)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"sort"
 	"strconv"
@@ -214,9 +215,7 @@ func eachPayload(tree map[string]any, f func(key string, v any) (any, error)) (m
 		return tree, nil
 	}
 	out := make(map[string]any, len(tree))
-	for k, v := range tree {
-		out[k] = v
-	}
+	maps.Copy(out, tree)
 	newSteps := make([]any, len(steps))
 	for i, st := range steps {
 		sm, ok := st.(map[string]any)
@@ -250,9 +249,7 @@ func eachPayload(tree map[string]any, f func(key string, v any) (any, error)) (m
 
 func eachPayloadKey(m map[string]any, f func(key string, v any) (any, error)) (map[string]any, error) {
 	copied := make(map[string]any, len(m))
-	for k, v := range m {
-		copied[k] = v
-	}
+	maps.Copy(copied, m)
 	for _, k := range payloadKeys {
 		v, has := copied[k]
 		if !has {
@@ -360,9 +357,7 @@ func atPath(v any, segs []expr.Segment, f func(any) (any, error)) (any, error) {
 		return v, nil
 	}
 	out := make(map[string]any, len(obj))
-	for k, x := range obj {
-		out[k] = x
-	}
+	maps.Copy(out, obj)
 	ne, err := atPath(e, segs[1:], f)
 	if err != nil {
 		return nil, err

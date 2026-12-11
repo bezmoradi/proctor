@@ -1,0 +1,63 @@
+project: drivers-failures
+requires:
+  proctor: "0.17"
+manifest: manifest.yaml
+drivers:
+  mysql:
+    official: mysql
+    policy:
+      connections:
+        shop: { objects: [users], timeout: 1s }
+  mariadb:
+    official: mysql
+    policy:
+      connections:
+        shop: { objects: [users], timeout: 1s }
+  mongo:
+    official: mongodb
+    policy:
+      connections:
+        shop: { database: shop, collections: [orders] }
+  cassandra:
+    official: cassandra
+    policy:
+      connections:
+        shop: { keyspace: shop, tables: [users] }
+  sqlite:
+    official: sqlite
+    policy:
+      databases:
+        app: { objects: [notes] }
+  redis:
+    official: redis
+    policy:
+      channels: ["drv.*", "other.*"]
+  mq:
+    official: rabbitmq
+    policy:
+      publish_exchanges: [events]
+      bind_exchanges: [events]
+  idp:
+    official: fake
+    policy: { mode: oidc }
+  desktop:
+    official: desktop
+    policy:
+      windows:
+        gone: { title: Gone, class: gone }
+  sms:
+    official: fake
+    policy: { mode: custom }
+  slow:
+    official: grpc
+    policy:
+      sim_target: true
+      proto_root: environments/sims
+      protos: [slow/v1/slow.proto]
+      methods:
+        slow.v1.Slow/Wait: { kind: observe, targets: [slow] }
+identities:
+  anonymous: { type: none }
+environment:
+  up: env/up.sh
+  down: env/down.sh

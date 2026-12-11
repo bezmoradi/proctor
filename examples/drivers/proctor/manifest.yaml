@@ -1,0 +1,13 @@
+specifications:
+  - id: databases
+    path: specs/databases.yaml
+  - id: redis
+    path: specs/redis.yaml
+  - id: apis
+    path: specs/apis.yaml
+  - id: desktop
+    path: specs/desktop.yaml
+  - id: images
+    path: specs/images.yaml
+  - id: rabbitmq
+    path: specs/rabbitmq.yaml

@@ -104,8 +104,7 @@ func jsonValue(dec *json.Decoder, b []byte, depth int) (any, error) {
 }
 
 func jsonProblem(err error, dec *json.Decoder, b []byte) error {
-	var se *json.SyntaxError
-	if errors.As(err, &se) {
+	if se, ok := errors.AsType[*json.SyntaxError](err); ok {
 		return &lineError{line: lineAt(b, se.Offset), msg: se.Error()}
 	}
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {

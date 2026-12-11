@@ -208,7 +208,7 @@ func exportFolders(dir, rel string) error {
 		return nil
 	}
 	cur := dir
-	for _, part := range strings.Split(rel, "/") {
+	for part := range strings.SplitSeq(rel, "/") {
 		cur = filepath.Join(cur, part)
 		switch err := os.Mkdir(cur, 0o755); {
 		case err == nil:

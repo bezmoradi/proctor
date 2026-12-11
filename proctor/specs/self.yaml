@@ -365,6 +365,24 @@ scenarios:
             $.stdout_json.scenarios[1].steps[1].assertions[1].expected: "gone\n"
           length: { "$.stdout_json.scenarios[1].steps[1].assertions": 2 }
 
+  - id: SELF-030
+    name: a cleanup act that still gives the answer retry.while waits out when within ends fails, even when expect accepts that answer
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/cleanups-busy/proctor.yaml, --json] }
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: error
+            $.stdout_json.scenarios[0].id: K-101
+            $.stdout_json.scenarios[0].steps[1].id: free
+            $.stdout_json.scenarios[0].steps[1].result: FAIL
+            $.stdout_json.scenarios[0].steps[1].cause: unexpected_response
+            $.stdout_json.scenarios[0].steps[1].assertions[0].result: PASS
+          matches:
+            $.stdout_json.scenarios[0].steps[1].message: "the act still gave the answer retry\\.while waits out after [0-9]+ tries in [0-9.]+m?s"
+
   - id: SELF-022
     name: validation refuses missing environment scripts, a fixed docker scope with instances.max above 1, a docker filter that can never match its scope while accepting one that follows the instance, a split group, retry outside cleanup and a lone expect_one_of
     steps:

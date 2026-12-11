@@ -150,8 +150,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	}
 	fenceTools(o.c.repo)
 	if _, err := toolpath.Look("git"); err != nil {
-		var fe *toolpath.FencedError
-		if errors.As(err, &fe) {
+		if _, ok := errors.AsType[*toolpath.FencedError](err); ok {
 			fmt.Fprintf(stderr, "proctor run: %s\n", safe(err.Error()))
 			return refusalReport(o.report, mode, o.c.json, exitInvalid, err.Error(), stdout, stderr)
 		}
@@ -256,9 +255,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 			}
 		}
 		ar.Provenance.SHA256 = map[string]string{}
-		for k, v := range rep.Hashes {
-			ar.Provenance.SHA256[k] = v
-		}
+		maps.Copy(ar.Provenance.SHA256, rep.Hashes)
 		for k, v := range rep.ProtectedPathHashes {
 			ar.Provenance.SHA256[protectedPathKey+k] = v
 		}
@@ -618,9 +615,7 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 	if ar.Provenance.SHA256 == nil {
 		ar.Provenance.SHA256 = map[string]string{}
 	}
-	for k, v := range rep.Hashes {
-		ar.Provenance.SHA256[k] = v
-	}
+	maps.Copy(ar.Provenance.SHA256, rep.Hashes)
 	ar.Drivers = drivers
 	for _, f := range rep.Findings[mark:] {
 		msg := f.Rule + ": " + strings.TrimPrefix(f.Path+": ", ": ") + f.Message
@@ -816,11 +811,11 @@ func within(dir, path string) (bool, error) {
 
 func workflowChanged(repo *gitrepo.Repo, id *github.Identity, base string) (any, error) {
 	split := func(ref string) (string, string, error) {
-		at := strings.LastIndex(ref, "@")
-		if at < 0 {
+		before, _, ok := strings.CutLast(ref, "@")
+		if !ok {
 			return "", "", fmt.Errorf("workflow ref %q has no @", ref)
 		}
-		parts := strings.SplitN(ref[:at], "/", 3)
+		parts := strings.SplitN(before, "/", 3)
 		if len(parts) != 3 {
 			return "", "", fmt.Errorf("workflow ref %q isn't owner/repo/path@ref", ref)
 		}

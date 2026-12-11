@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -269,7 +270,7 @@ type ownerRule struct {
 
 func ownerRules(codeowners []byte) []ownerRule {
 	var rules []ownerRule
-	for _, line := range strings.Split(string(codeowners), "\n") {
+	for line := range strings.SplitSeq(string(codeowners), "\n") {
 		f := strings.Fields(line)
 		if len(f) == 0 || strings.HasPrefix(f[0], "#") {
 			continue
@@ -287,9 +288,9 @@ func ownerRules(codeowners []byte) []ownerRule {
 }
 
 func ownersOf(rules []ownerRule, p string) []string {
-	for i := len(rules) - 1; i >= 0; i-- {
-		if rules[i].re.MatchString(p) {
-			return rules[i].owners
+	for _, rule := range slices.Backward(rules) {
+		if rule.re.MatchString(p) {
+			return rule.owners
 		}
 	}
 	return nil

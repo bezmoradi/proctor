@@ -80,7 +80,7 @@ func (b *book) open() (*os.File, error) {
 	}
 	at := top
 	if rest := strings.TrimPrefix(b.dir[len(vol):], string(filepath.Separator)); rest != "" {
-		for _, name := range strings.Split(rest, string(filepath.Separator)) {
+		for name := range strings.SplitSeq(rest, string(filepath.Separator)) {
 			at = filepath.Join(at, name)
 			sub, err := descend(dir, name)
 			_ = dir.Close()

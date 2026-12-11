@@ -1,0 +1,15 @@
+syntax = "proto3";
+
+package slow.v1;
+
+service Slow {
+  rpc Wait(WaitRequest) returns (WaitReply);
+}
+
+message WaitRequest {
+  string id = 1;
+}
+
+message WaitReply {
+  string id = 1;
+}

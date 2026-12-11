@@ -2,6 +2,7 @@ package protdiff
 
 import (
 	"fmt"
+	"maps"
 )
 
 const networkNone = "none"
@@ -46,9 +47,7 @@ func splitEntryKey(policy any, listKey, key string) (map[string]any, any, bool) 
 	}
 	values := map[string]any{}
 	rest := map[string]any{}
-	for k, v := range pol {
-		rest[k] = v
-	}
+	maps.Copy(rest, pol)
 	stripped := map[string]any{}
 	for name, raw := range entries {
 		entry, isObject := raw.(map[string]any)

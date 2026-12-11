@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -182,7 +183,7 @@ func checkInitReadyPath(p string) error {
 	case strings.Contains(strings.ToLower(p), "%2f"), strings.Contains(strings.ToLower(p), "%5c"):
 		return bad("can't hold a percent-encoded / or \\")
 	}
-	for _, seg := range strings.Split(p[1:], "/") {
+	for seg := range strings.SplitSeq(p[1:], "/") {
 		dec, err := url.PathUnescape(seg)
 		if err != nil {
 			return bad("has a broken percent-encoding")
@@ -393,8 +394,8 @@ func writeInitInto(files []initFile) (err error) {
 		if err == nil {
 			return
 		}
-		for i := len(made) - 1; i >= 0; i-- {
-			os.Remove(made[i])
+		for _, m := range slices.Backward(made) {
+			os.Remove(m)
 		}
 	}()
 	for _, f := range files {

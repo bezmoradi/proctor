@@ -1,0 +1,130 @@
+scenarios:
+  - id: GRP-001
+    name: the grpc driver makes unary and server-streaming calls against the .proto files, and reads an error status with its details; the grpc fake reads the calls the sim got
+    steps:
+      - id: create
+        do: notes.call
+        identity: anonymous
+        with: { service: notes.v1.Notes, method: CreateNote, message: { id: "n-${run.id}", body: "note ${run.id}" } }
+        expect: { equal: { $.code: OK, $.response.state: STATE_DRAFT, $.response.body: stored } }
+      - id: read
+        do: notes.call
+        identity: anonymous
+        with: { service: notes.v1.Notes, method: GetNote, message: { id: "n-${run.id}" } }
+        expect: { equal: { $.code: OK, $.response.stars: "5", $.response.state: STATE_PUBLISHED } }
+      - id: missing
+        do: notes.call
+        identity: anonymous
+        with: { service: notes.v1.Notes, method: GetNote, message: { id: missing } }
+        expect:
+          equal:
+            $.code: NOT_FOUND
+            $.message: no such note
+            $.details[0].reason: NOTE_NOT_FOUND
+      - id: watch
+        do: notes.call
+        identity: anonymous
+        with: { service: notes.v1.Notes, method: WatchNotes, message: { owner: "o-${run.id}" } }
+        expect:
+          equal: { $.code: OK, $.count: 2, "$.responses[0].state": STATE_DRAFT, "$.responses[1].state": STATE_PUBLISHED }
+      - id: received
+        do: notes_sim.received
+        with: { where: { $.method: notes.v1.Notes/CreateNote, $.message.id: "n-${run.id}" } }
+        expect:
+          equal: { $.count: 1, "$.entries[0].route": create, "$.entries[0].code": OK, "$.entries[0].message.body": "note ${run.id}" }
+  - id: GRP-002
+    name: a grpc fake fault makes the sim fail one call, which the grpc driver reads as a status, not an error
+    steps:
+      - id: outage
+        do: notes_sim.fail
+        as: outage
+        with: { method: notes.v1.Notes/GetNote, code: UNAVAILABLE, message: "maintenance ${run.id}", times: 1 }
+        expect: { equal: { $.active: true } }
+        save: { mark: $.last_seq }
+      - id: failed
+        do: notes.call
+        identity: anonymous
+        with: { service: notes.v1.Notes, method: GetNote, message: { id: "f-${run.id}" } }
+        expect: { equal: { $.code: UNAVAILABLE, $.message: "maintenance ${run.id}" } }
+      - id: recovered
+        do: notes.call
+        identity: anonymous
+        with: { service: notes.v1.Notes, method: GetNote, message: { id: "f-${run.id}" } }
+        expect: { equal: { $.code: OK, $.response.id: n1 } }
+      - id: saw-fault
+        do: notes_sim.received
+        with: { after: "${mark}", where: { $.method: notes.v1.Notes/GetNote, $.message.id: "f-${run.id}" } }
+        expect:
+          equal: { $.count: 2, "$.entries[0].fault": true, "$.entries[0].code": UNAVAILABLE, "$.entries[1].fault": false, "$.entries[1].code": OK }
+  - id: OID-001
+    name: the oidc fake logs a scenario's user in, and the sim answers an authorization code flow with PKCE for that user
+    steps:
+      - id: as-bob
+        do: idp.login
+        as: bob_login
+        with: { client: web, user: bob, claims: { sub: "bob-${run.id}" } }
+        expect: { equal: { $.active: true } }
+        save: { mark: $.last_seq }
+      - id: authorize
+        do: auth.request
+        identity: anonymous
+        with:
+          method: GET
+          path: /authorize
+          query:
+            response_type: code
+            client_id: web
+            redirect_uri: http://127.0.0.1/cb
+            scope: openid email
+            state: "s-${run.id}"
+            code_challenge: 8NuNZTopN29Fz7c4mBOoS7oPKdkMn8MYm2zwvYucWqA
+            code_challenge_method: S256
+        expect:
+          equal: { $.status: 302 }
+          matches: { "$.headers.location[0]": "http://127.0.0.1/cb\\?.*state=s-${run.id}.*" }
+        save:
+          code: { from: "$.headers.location[0]", capture: "[?&]code=([^&]+)", secret: true }
+      - id: token
+        do: auth.request
+        identity: anonymous
+        with:
+          method: POST
+          path: /token
+          headers: { Content-Type: application/x-www-form-urlencoded }
+          body_text: "grant_type=authorization_code&client_id=web&redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb&code_verifier=drivers-pkce-verifier-0123456789-abcdefghijklmnop&code=${code}"
+        expect:
+          equal: { $.status: 200, $.body.token_type: Bearer }
+          present: [$.body.id_token]
+        save:
+          access: { from: $.body.access_token, capture: "^(.+)$", secret: true }
+      - id: userinfo
+        do: auth.request
+        identity: anonymous
+        with:
+          method: POST
+          path: /userinfo
+          headers: { Content-Type: application/x-www-form-urlencoded }
+          body_text: "access_token=${access}"
+        expect:
+          equal: { $.status: 200, $.body.sub: "bob-${run.id}", $.body.email: bob@example.test }
+      - id: received
+        do: idp.received
+        with: { after: "${mark}", where: { $.endpoint: token, $.client: web } }
+        expect: { equal: { $.count: 1 } }
+  - id: CUS-001
+    name: the fake of mode custom reads what a fake written by hand recorded, one JSON line per message, with redact applied
+    steps:
+      - id: send
+        do: sms_api.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { to: "+15550100", text: "hello ${run.id}", code: "c-${run.id}" } }
+        expect: { equal: { $.status: 202, $.body.queued: true } }
+      - id: recorded
+        do: sms.received
+        with: { where: { $.to: POST /v1/messages, $.body.text: "hello ${run.id}" } }
+        expect:
+          equal:
+            $.count: 1
+            $.entries[0].body.to: "+15550100"
+            $.entries[0].body.code: "[redacted]"
+            $.entries[0].headers.content-type: [application/json]

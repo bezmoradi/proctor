@@ -10,6 +10,7 @@ linters:
   enable:
     - errorlint
     - misspell
+    - modernize
     - unconvert
     - usestdlibvars
   settings:

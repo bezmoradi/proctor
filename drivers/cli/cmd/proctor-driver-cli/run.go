@@ -15,6 +15,8 @@ const (
 )
 
 type run struct {
+	tty        *ttySpec
+	wrapped    bool
 	path       string
 	argv       []string
 	dir        string

@@ -3,6 +3,7 @@ package simoidc
 import (
 	"crypto/subtle"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
 	"net/url"
@@ -458,9 +459,7 @@ func (s *Server) issue(x *exchange, g *Grant, scope []string, withNonce bool) {
 	if g.User != nil {
 		at["auth_time"] = g.AuthTime.Unix()
 	}
-	for k, v := range g.ATClaims {
-		at[k] = v
-	}
+	maps.Copy(at, g.ATClaims)
 	access, err := s.signer.Sign("at+jwt", at)
 	if err != nil {
 		x.oauthError(http.StatusInternalServerError, "server_error", "signing failed: "+err.Error())
@@ -489,9 +488,7 @@ func (s *Server) issue(x *exchange, g *Grant, scope []string, withNonce bool) {
 
 func (s *Server) idToken(g *Grant, access string, withNonce bool, now time.Time) (string, error) {
 	claims := map[string]any{}
-	for k, v := range g.User.Claims {
-		claims[k] = v
-	}
+	maps.Copy(claims, g.User.Claims)
 	claims["iss"] = s.Issuer
 	claims["sub"] = g.Sub
 	claims["aud"] = g.Client.ID
@@ -504,9 +501,7 @@ func (s *Server) idToken(g *Grant, access string, withNonce bool, now time.Time)
 	if withNonce && g.Nonce != "" {
 		claims["nonce"] = g.Nonce
 	}
-	for k, v := range g.Claims {
-		claims[k] = v
-	}
+	maps.Copy(claims, g.Claims)
 	return s.signer.Sign("JWT", claims)
 }
 
@@ -569,9 +564,7 @@ func (s *Server) userinfo(x *exchange) {
 		x.bearerError(http.StatusForbidden, "insufficient_scope", "the access token's scope has no openid")
 	default:
 		resp := map[string]any{}
-		for k, v := range t.G.User.Claims {
-			resp[k] = v
-		}
+		maps.Copy(resp, t.G.User.Claims)
 		for k, v := range t.G.Claims {
 			if !contains(RegisteredClaims, k) {
 				resp[k] = v

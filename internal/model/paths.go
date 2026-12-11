@@ -52,6 +52,17 @@ func (s *Spec) CanonicalPaths() []Problem {
 	return probs
 }
 
+func (c *Config) CanonicalPaths() []Problem {
+	var probs []Problem
+	for i := range c.Invariants {
+		probs = append(probs, canonicalStep(&c.Invariants[i], fmt.Sprintf("invariants[%d] (%s)", i, c.Invariants[i].ID))...)
+	}
+	for i := range c.Fixtures.List() {
+		probs = append(probs, canonicalStep(&c.Fixtures.Steps[i], fmt.Sprintf("fixtures.steps[%d] (%s)", i, c.Fixtures.Steps[i].ID))...)
+	}
+	return probs
+}
+
 func canonicalStep(st *Step, where string) []Problem {
 	var probs []Problem
 	add := func(format string, args ...any) {
@@ -63,20 +74,30 @@ func canonicalStep(st *Step, where string) []Problem {
 			st.Save[name] = p
 		}
 	}
-	ex := st.Expect
-	if ex == nil {
-		return nil
+	canonicalExpect(st.Expect, "", add)
+	for i := range st.ExpectOneOf {
+		canonicalExpect(&st.ExpectOneOf[i], fmt.Sprintf("expect_one_of[%d] ", i), add)
 	}
-	ex.Equal = canonicalKeys(ex.Equal, "equal", expr.CanonicalQuery, add)
-	ex.Keys = canonicalKeys(ex.Keys, "keys", expr.CanonicalQuery, add)
-	ex.Length = canonicalKeys(ex.Length, "length", expr.CanonicalQuery, add)
-	ex.Unordered = canonicalKeys(ex.Unordered, "unordered", expr.CanonicalQuery, add)
-	ex.Contains = canonicalKeys(ex.Contains, "contains", expr.CanonicalQuery, add)
-	ex.Matches = canonicalKeys(ex.Matches, "matches", expr.CanonicalQuery, add)
-	ex.Excludes = canonicalKeys(ex.Excludes, "excludes", expr.CanonicalQuery, add)
-	ex.Differs = canonicalKeys(ex.Differs, "differs", expr.CanonicalQuery, add)
-	ex.AtLeast = canonicalKeys(ex.AtLeast, "at_least", expr.CanonicalQuery, add)
-	ex.AtMost = canonicalKeys(ex.AtMost, "at_most", expr.CanonicalQuery, add)
+	if st.Retry != nil {
+		canonicalExpect(st.Retry.While, "retry.while ", add)
+	}
+	return probs
+}
+
+func canonicalExpect(ex *Expect, in string, add func(string, ...any)) {
+	if ex == nil {
+		return
+	}
+	ex.Equal = canonicalKeys(ex.Equal, in+"equal", expr.CanonicalQuery, add)
+	ex.Keys = canonicalKeys(ex.Keys, in+"keys", expr.CanonicalQuery, add)
+	ex.Length = canonicalKeys(ex.Length, in+"length", expr.CanonicalQuery, add)
+	ex.Unordered = canonicalKeys(ex.Unordered, in+"unordered", expr.CanonicalQuery, add)
+	ex.Contains = canonicalKeys(ex.Contains, in+"contains", expr.CanonicalQuery, add)
+	ex.Matches = canonicalKeys(ex.Matches, in+"matches", expr.CanonicalQuery, add)
+	ex.Excludes = canonicalKeys(ex.Excludes, in+"excludes", expr.CanonicalQuery, add)
+	ex.Differs = canonicalKeys(ex.Differs, in+"differs", expr.CanonicalQuery, add)
+	ex.AtLeast = canonicalKeys(ex.AtLeast, in+"at_least", expr.CanonicalQuery, add)
+	ex.AtMost = canonicalKeys(ex.AtMost, in+"at_most", expr.CanonicalQuery, add)
 	for _, list := range []*[]string{&ex.Present, &ex.Absent} {
 		for i, p := range *list {
 			if c, ok := expr.CanonicalQuery(p); ok {
@@ -88,22 +109,21 @@ func canonicalStep(st *Step, where string) []Problem {
 		name   string
 		claims *map[string]Claims[map[string]any]
 	}{{"any", &ex.Any}, {"none", &ex.None}} {
-		*m.claims = canonicalKeys(*m.claims, m.name, expr.CanonicalQuery, add)
+		*m.claims = canonicalKeys(*m.claims, in+m.name, expr.CanonicalQuery, add)
 		for _, k := range sortedNames(*m.claims) {
 			list := (*m.claims)[k].List
 			for i := range list {
-				list[i] = canonicalKeys(list[i], fmt.Sprintf("%s of %s%s", m.name, k, claimText((*m.claims)[k].Multi, i)), expr.CanonicalRelativeQuery, add)
+				list[i] = canonicalKeys(list[i], fmt.Sprintf("%s%s of %s%s", in, m.name, k, claimText((*m.claims)[k].Multi, i)), expr.CanonicalRelativeQuery, add)
 			}
 		}
 	}
-	ex.Counts = canonicalKeys(ex.Counts, "count", expr.CanonicalQuery, add)
+	ex.Counts = canonicalKeys(ex.Counts, in+"count", expr.CanonicalQuery, add)
 	for _, k := range sortedNames(ex.Counts) {
 		list := ex.Counts[k].List
 		for i := range list {
-			list[i].Where = canonicalKeys(list[i].Where, fmt.Sprintf("count of %s%s where", k, claimText(ex.Counts[k].Multi, i)), expr.CanonicalRelativeQuery, add)
+			list[i].Where = canonicalKeys(list[i].Where, fmt.Sprintf("%scount of %s%s where", in, k, claimText(ex.Counts[k].Multi, i)), expr.CanonicalRelativeQuery, add)
 		}
 	}
-	return probs
 }
 
 func canonicalKeys[V any](m map[string]V, what string, canon func(string) (string, bool), add func(string, ...any)) map[string]V {
@@ -118,7 +138,7 @@ func canonicalKeys[V any](m map[string]V, what string, canon func(string) (strin
 			c = k
 		}
 		if first, dup := from[c]; dup {
-			add("%s names the path %s twice, as %s and as %s; write it once", what, c, first, k)
+			add("%s names the path %s twice, as %s and as %s", what, c, first, k)
 			continue
 		}
 		from[c] = k

@@ -1,0 +1,3 @@
+specifications:
+  - id: failures
+    path: specs/errors.yaml

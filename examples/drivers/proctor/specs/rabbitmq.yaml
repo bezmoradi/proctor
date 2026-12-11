@@ -1,0 +1,42 @@
+scenarios:
+  - id: RMQ-001
+    name: the rabbitmq driver receives on its own bound queue what it publishes to a topic exchange, with its properties
+    steps:
+      - id: listen
+        do: mq.subscribe
+        as: orders
+        with: { exchange: events, routing_key: "order.*" }
+        expect: { equal: { $.subscribed: true } }
+      - id: publish
+        do: mq.publish
+        with:
+          exchange: events
+          routing_key: order.created
+          body: { order_id: "o-${run.id}" }
+          properties: { content_type: application/json, message_id: "m-${run.id}", headers: { attempt: 1 } }
+        expect: { equal: { $.confirmed: true } }
+      - id: received
+        do: mq.messages
+        on: orders
+        with: { text_contains: "o-${run.id}" }
+        eventually: { within: 5s, every: 200ms }
+        expect:
+          equal: { $.count: 1 }
+          any:
+            $.messages: { exchange: events, routing_key: order.created, redelivered: false, json.order_id: "o-${run.id}", properties.content_type: application/json, properties.message_id: "m-${run.id}" }
+  - id: RMQ-002
+    name: the rabbitmq driver reads a queue's depth through the management API before and after it publishes to the queue through the default exchange
+    steps:
+      - id: empty
+        do: mq.queue
+        with: { queue: orders.work }
+        eventually: { within: 40s, every: 1s }
+        expect: { equal: { $.queue: orders.work, $.type: classic, $.messages: 0, $.consumers: 0 } }
+      - id: publish
+        do: mq.publish
+        with: { exchange: "", routing_key: orders.work, body: { order_id: "w-${run.id}" } }
+        expect: { equal: { $.confirmed: true } }
+      - id: queued
+        do: mq.queue
+        with: { queue: orders.work }
+        expect: { equal: { $.messages: 1, $.messages_ready: 1, $.state: running } }

@@ -270,7 +270,7 @@ func checkPath(p string) error {
 	case hasControl(p):
 		return fmt.Errorf("path %q holds a control character; remove it", p)
 	}
-	for _, seg := range strings.Split(p[1:], "/") {
+	for seg := range strings.SplitSeq(p[1:], "/") {
 		if seg == "." || seg == ".." {
 			return fmt.Errorf("path %q has a . or .. segment; write the path it stands for without them", p)
 		}

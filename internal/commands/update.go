@@ -89,10 +89,7 @@ func (u *updateCheck) report(w io.Writer) {
 	if u.problem != "" {
 		fmt.Fprintf(w, "\nproctor: the update check doesn't keep its answer, so it asks GitHub on each command: %s. Remove it, or set PROCTOR_NO_UPDATE_CHECK=1.\n", safe(u.problem))
 	}
-	wait := updateWait - time.Since(u.started)
-	if wait < 0 {
-		wait = 0
-	}
+	wait := max(updateWait-time.Since(u.started), 0)
 	select {
 	case latest := <-u.result:
 		if latest == "" {
@@ -302,7 +299,7 @@ func parseVersion(s string) (version, bool) {
 		return version{}, false
 	}
 	var v version
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		n, err := strconv.Atoi(m[i+1])
 		if err != nil {
 			return version{}, false
@@ -319,7 +316,7 @@ func isNewer(a, b string) bool {
 	if !okA || !okB || va.pre != "" {
 		return false
 	}
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		if va.core[i] != vb.core[i] {
 			return va.core[i] > vb.core[i]
 		}

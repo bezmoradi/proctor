@@ -24,7 +24,7 @@ const CertLifetime = 30 * 24 * time.Hour
 func SplitNames(list string) ([]string, []net.IP, error) {
 	var dns []string
 	var ips []net.IP
-	for _, n := range strings.Split(list, ",") {
+	for n := range strings.SplitSeq(list, ",") {
 		n = strings.TrimSpace(n)
 		if n == "" {
 			continue
@@ -33,7 +33,7 @@ func SplitNames(list string) ([]string, []net.IP, error) {
 			ips = append(ips, ip)
 			continue
 		}
-		for _, label := range strings.Split(strings.TrimPrefix(n, "*."), ".") {
+		for label := range strings.SplitSeq(strings.TrimPrefix(n, "*."), ".") {
 			if label == "" || len(label) > 63 || strings.Trim(label, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-") != "" {
 				return nil, nil, fmt.Errorf("--tls-name: %q is neither a host name nor an IP address", n)
 			}

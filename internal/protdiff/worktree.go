@@ -1,6 +1,7 @@
 package protdiff
 
 import (
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -37,9 +38,7 @@ func (w *Worktree) Tree(commit string) (map[string]gitrepo.Entry, error) {
 		if entries, files, err = w.repo.WorkingTree(); err != nil {
 			return nil, err
 		}
-		for oid, f := range files {
-			w.files[oid] = f
-		}
+		maps.Copy(w.files, files)
 	} else if entries, err = w.repo.Tree(commit); err != nil {
 		return nil, err
 	}
@@ -57,9 +56,7 @@ func (w *Worktree) Tree(commit string) (map[string]gitrepo.Entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	for oid, data := range blobs {
-		w.blobs[oid] = data
-	}
+	maps.Copy(w.blobs, blobs)
 	return entries, nil
 }
 

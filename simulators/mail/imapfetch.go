@@ -76,7 +76,7 @@ func parseSection(text string) (*section, error) {
 			return nil, fmt.Errorf("%s needs a list of header names in parentheses", s.spec)
 		}
 		s.fields = []string{}
-		for _, f := range strings.Fields(strings.Trim(ft, "()")) {
+		for f := range strings.FieldsSeq(strings.Trim(ft, "()")) {
 			s.fields = append(s.fields, strings.ToUpper(strings.Trim(f, `"`)))
 		}
 		if len(s.fields) == 0 {

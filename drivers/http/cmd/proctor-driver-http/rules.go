@@ -53,7 +53,7 @@ func checkRequestPath(p string) error {
 	if strings.Contains(lower, "%2f") || strings.Contains(lower, "%5c") {
 		return fmt.Errorf("path %q contains a percent-encoded / or \\; write each segment between plain / characters", p)
 	}
-	for _, seg := range strings.Split(p[1:], "/") {
+	for seg := range strings.SplitSeq(p[1:], "/") {
 		dec, err := url.PathUnescape(seg)
 		if err != nil {
 			return fmt.Errorf("path %q: %v; write a literal %% as %%25", p, err)
@@ -79,7 +79,7 @@ func checkResolvedPath(p string) error {
 			return fmt.Errorf("path %q contains a space or control character after inserting saved values; insert a value without them (HTTP-05)", p)
 		}
 	}
-	for _, seg := range strings.Split(p[1:], "/") {
+	for seg := range strings.SplitSeq(p[1:], "/") {
 		dec, err := url.PathUnescape(seg)
 		if err != nil {
 			return fmt.Errorf("path %q: %v; insert a value whose %% escapes are valid (HTTP-05)", p, err)

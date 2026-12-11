@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -134,7 +134,7 @@ func (d *Driver) groupOffsets(ctx context.Context, p protocol.CallParams, start 
 		for id := range listed {
 			ids = append(ids, id)
 		}
-		sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+		slices.Sort(ids)
 		for _, id := range ids {
 			end := listed[id].Offset
 			entry := map[string]any{"topic": t, "partition": id, "end": end}

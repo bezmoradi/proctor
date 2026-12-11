@@ -6,6 +6,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -61,10 +62,8 @@ func formatOf(contentType string) string {
 	if mt == "text/event-stream" {
 		return formatSSE
 	}
-	for _, t := range ndjsonTypes {
-		if mt == t {
-			return formatNDJSON
-		}
+	if slices.Contains(ndjsonTypes, mt) {
+		return formatNDJSON
 	}
 	return ""
 }

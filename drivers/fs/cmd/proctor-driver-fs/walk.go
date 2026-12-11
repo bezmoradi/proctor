@@ -44,7 +44,7 @@ func openRoot(r *root) (*os.Root, error) {
 		return dir, nil
 	}
 	at := top
-	for _, name := range strings.Split(rest, string(filepath.Separator)) {
+	for name := range strings.SplitSeq(rest, string(filepath.Separator)) {
 		at = filepath.Join(at, name)
 		sub, _, err := descend(dir, name)
 		_ = dir.Close()

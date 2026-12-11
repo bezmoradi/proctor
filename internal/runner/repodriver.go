@@ -218,8 +218,7 @@ func hostProgram(folder, program string) (string, error) {
 }
 
 func lookupExit(err error) int {
-	var fe *toolpath.FencedError
-	if errors.As(err, &fe) {
+	if _, ok := errors.AsType[*toolpath.FencedError](err); ok {
 		return ExitInvalid
 	}
 	return ExitError

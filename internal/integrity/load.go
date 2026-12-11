@@ -71,6 +71,9 @@ func LoadConfig(src Source, configPath string) *Report {
 		return r
 	}
 	r.Config = &cfg
+	for _, pr := range cfg.CanonicalPaths() {
+		r.add(Invalid, pr.Rule, configPath, "%s; write it once", pr.Message)
+	}
 	cfg.SetFiles(protectedFiles{src: src, root: root})
 	if data, ok, err := src.ReadFile(configPath); err == nil && ok {
 		r.checkNullAppLogs(data)
@@ -162,7 +165,7 @@ func Load(src Source, configPath string) *Report {
 			r.add(Invalid, pr.Rule, full, "%s%s", pr.Message, note)
 		}
 		for _, pr := range spec.CanonicalPaths() {
-			r.add(Invalid, pr.Rule, full, "%s", pr.Message)
+			r.add(Invalid, pr.Rule, full, "%s; write it once", pr.Message)
 		}
 		sf := SpecFile{Path: full, Spec: &spec}
 		r.Specs = append(r.Specs, sf)
@@ -568,7 +571,7 @@ func identityCheckPath(p string) error {
 			return fmt.Errorf("%q contains a space or control character", p)
 		}
 	}
-	for _, seg := range strings.Split(p[1:], "/") {
+	for seg := range strings.SplitSeq(p[1:], "/") {
 		if seg == "." || seg == ".." {
 			return fmt.Errorf("%q contains a . or .. segment", p)
 		}
