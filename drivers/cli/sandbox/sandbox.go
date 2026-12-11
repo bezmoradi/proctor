@@ -140,7 +140,7 @@ func (s Spec) checkPaths() []string {
 		case !filepath.IsAbs(p) || filepath.Clean(p) != p:
 			msgs = append(msgs, fmt.Sprintf("%s %q must be a clean absolute path", flag, p))
 		case p == "/":
-			msgs = append(msgs, fmt.Sprintf("%s / would give the container the whole host", flag))
+			msgs = append(msgs, fmt.Sprintf("%s / would give the container the whole host, Docker's socket included", flag))
 		case all[p] != "":
 			msgs = append(msgs, fmt.Sprintf("%s %s is also given with %s", flag, p, all[p]))
 		default:
@@ -210,9 +210,6 @@ func DockerSocketPath(p string) bool {
 
 func socketPlaces() []string {
 	paths := []string{DefaultSocket, fmt.Sprintf("/run/user/%d/docker.sock", os.Getuid())}
-	if d := os.Getenv("XDG_RUNTIME_DIR"); filepath.IsAbs(d) {
-		paths = append(paths, filepath.Join(d, "docker.sock"))
-	}
 	if h, err := os.UserHomeDir(); err == nil && filepath.IsAbs(h) {
 		paths = append(paths, filepath.Join(h, ".docker", "run", "docker.sock"), filepath.Join(h, ".docker", "desktop", "docker.sock"))
 	}
@@ -242,7 +239,7 @@ func (s Spec) Check() error {
 	sockets := socketPlaces()
 	check := func(flag, p string) {
 		if DockerSocketPath(p) {
-			msgs = append(msgs, fmt.Sprintf("%s %s is named as Docker's socket or a folder that holds one, so a command could reach Docker, which controls this machine; mount a folder that holds no socket", flag, p))
+			msgs = append(msgs, fmt.Sprintf("%s %s is named as Docker's socket, or a folder that holds one or is in such a folder, so a command could reach Docker, which controls this machine; mount a folder that holds no socket", flag, p))
 			return
 		}
 		real, err := filepath.EvalSymlinks(p)
@@ -263,7 +260,7 @@ func (s Spec) Check() error {
 		default:
 			for _, sock := range sockets {
 				if Within(sock, p) {
-					msgs = append(msgs, fmt.Sprintf("%s %s holds %s, a Docker socket or the link docker reaches one by, so a command could reach Docker, which controls this machine; mount a folder that holds no socket", flag, p, sock))
+					msgs = append(msgs, fmt.Sprintf("%s %s holds %s, where a Docker client of this user finds a socket, or would once a daemon serves one, so a command could reach Docker, which controls this machine; mount a folder that holds no socket", flag, p, sock))
 					break
 				}
 			}
