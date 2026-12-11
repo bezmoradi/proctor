@@ -4,6 +4,7 @@ umask 077
 for tool in docker python3 curl; do
   command -v "$tool" >/dev/null || { echo "up.sh needs $tool on PATH" >&2; exit 1; }
 done
+docker build -q -t proctor-drivers-desktop-base drivers/desktop/image >/dev/null
 docker compose -f examples/drivers/compose.yaml up -d --build --wait
 docker exec proctor-drivers-cassandra cqlsh -u cassandra -p cassandra -f /init/cassandra.cql
 

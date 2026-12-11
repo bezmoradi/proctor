@@ -319,7 +319,7 @@ jobs:
           docker compose -f examples/drivers/compose.yaml logs --tail 50
       - name: Tear down
         if: always()
-        run: docker compose -f examples/drivers/compose.yaml --profile base down -v --rmi local
+        run: docker compose -f examples/drivers/compose.yaml down -v --rmi local
 
   reference-build:
     name: Reference workflow, build

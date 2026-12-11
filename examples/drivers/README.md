@@ -33,7 +33,7 @@ proctor run -c examples/drivers/refused/proctor.yaml
 The first `up` builds the desktop images and waits for Cassandra, which takes a few minutes. Each `down` stops the stack and leaves its containers and volumes for the next `up`; remove them with:
 
 ```sh
-docker compose -f examples/drivers/compose.yaml --profile base down -v
+docker compose -f examples/drivers/compose.yaml down -v
 ```
 
 The credentials in [`init/`](init/) and the scripts are for these throwaway containers only.

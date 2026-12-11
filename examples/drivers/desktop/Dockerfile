@@ -1,4 +1,4 @@
-FROM proctor-desktop
+FROM proctor-drivers-desktop-base
 USER root
 RUN apt-get update \
  && apt-get install -y --no-install-recommends gir1.2-gtk-3.0 \

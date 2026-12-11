@@ -85,15 +85,8 @@ services:
       interval: 2s
       timeout: 5s
       retries: 30
-  desktop-base:
-    build: ../../drivers/desktop/image
-    image: proctor-drivers-desktop-base
-    profiles: [base]
   desktop:
-    build:
-      context: ./desktop
-      additional_contexts:
-        proctor-desktop: service:desktop-base
+    build: ./desktop
     image: proctor-drivers-desktop
     container_name: proctor-drivers-desktop
     healthcheck:
