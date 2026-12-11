@@ -435,6 +435,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `run.script_log_tail` | A failed `prepare`, `up` or `down` shows its log's last lines, scrubbed, in the terminal and as `log_tail` in the report; a failed `prepare` is reported once, not per instance | No |
 | `run.stop_leftovers` | After `down`, Proctor stops what is still in the scripts' process group (`left_running`) | No |
 | `sandbox` | `proctor-sandbox`, shipped with `proctor`, runs a program in a Docker container without network, with a read-only root and only the folders and variables it is given, and removes the container even when it is killed; as the cli binding's `wrapper`, the cli driver checks its options (CLI-02) and reports `proof sandbox: proven` ([proctor-sandbox](drivers/programs.md#proctor-sandbox)) | No: a program |
+| `sandbox.socket_folders` | `proctor-sandbox` refuses a `--ro` or `--rw` folder that holds the Docker socket it uses, or is named as Docker's socket or a folder that holds it, as the cli `container` proof reads them ([proctor-sandbox](drivers/programs.md#proctor-sandbox)) | No |
 | `sandbox.tmpdir_first_rw` | `proctor-sandbox` gives the program the first `--rw` folder as `TMPDIR`, or `/tmp` without one, so Proctor's own `TMPDIR` can stay outside every mounted folder | No |
 | `save.capture` | `save` with `from` and `capture` | Yes: `capture` |
 | `save.secret` | `save` with `secret: true` | Yes: `secret: true` |

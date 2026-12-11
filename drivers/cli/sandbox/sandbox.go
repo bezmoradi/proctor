@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -22,7 +23,10 @@ const (
 	ContainerHome = "/tmp"
 	NoConfig      = "/proctor-sandbox-no-docker-config"
 	DockerPath    = "/usr/bin:/bin:/usr/sbin:/sbin"
+	DefaultSocket = "/var/run/docker.sock"
 )
+
+var socketFolders = []string{"/", "/run", "/var/run", "/var", "/var/lib/docker", "/run/host-services"}
 
 var DockerPrograms = []string{
 	"/usr/bin/docker",
@@ -192,12 +196,36 @@ func LoaderName(name string) bool {
 	return strings.HasPrefix(name, "LD_") || strings.HasPrefix(name, "DYLD_")
 }
 
+func DockerSocketPath(p string) bool {
+	p = path.Clean(p)
+	base := path.Base(p)
+	switch {
+	case base == "docker.sock", base == "docker.proxy.sock", strings.HasSuffix(base, ".sock") && strings.Contains(base, "docker"):
+		return true
+	case slices.Contains(socketFolders, p), strings.HasPrefix(p, "/var/lib/docker/"):
+		return true
+	}
+	return false
+}
+
+func socketPlaces() []string {
+	var out []string
+	if dir, err := filepath.EvalSymlinks(filepath.Dir(DefaultSocket)); err == nil {
+		out = append(out, filepath.Join(dir, filepath.Base(DefaultSocket)))
+	}
+	if real, err := filepath.EvalSymlinks(DefaultSocket); err == nil && !slices.Contains(out, real) {
+		out = append(out, real)
+	}
+	return out
+}
+
 func Within(p, dir string) bool {
 	return p == dir || strings.HasPrefix(p, dir+"/")
 }
 
 func (s Spec) Check() error {
 	var msgs []string
+	sockets := socketPlaces()
 	check := func(flag, p string) {
 		real, err := filepath.EvalSymlinks(p)
 		if err != nil {
@@ -214,6 +242,15 @@ func (s Spec) Check() error {
 			msgs = append(msgs, fmt.Sprintf("%s %s can't be read: %v", flag, p, unwrap(err)))
 		case !fi.IsDir() && !fi.Mode().IsRegular():
 			msgs = append(msgs, fmt.Sprintf("%s %s is neither a folder nor a regular file, such as a socket or a device, which the container mustn't reach", flag, p))
+		case DockerSocketPath(p):
+			msgs = append(msgs, fmt.Sprintf("%s %s is named as Docker's socket or a folder that holds it, so a command could reach Docker, which controls this machine; mount a folder that holds no socket", flag, p))
+		default:
+			for _, sock := range sockets {
+				if Within(sock, p) {
+					msgs = append(msgs, fmt.Sprintf("%s %s holds %s, Docker's socket or the link docker reaches it by, so a command could reach Docker, which controls this machine; mount a folder that holds no socket", flag, p, sock))
+					break
+				}
+			}
 		}
 	}
 	for _, p := range s.RO {
