@@ -3,9 +3,9 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -55,7 +55,24 @@ func startKeeper() (*exec.Cmd, *os.File, int, error) {
 
 func keeperChild() int {
 	signal.Ignore(syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP, syscall.SIGQUIT, syscall.SIGUSR1, syscall.SIGUSR2, syscall.SIGPIPE)
-	_, _ = io.Copy(io.Discard, os.Stdin)
+	sessions := map[int]bool{}
+	sc := bufio.NewScanner(os.Stdin)
+	for sc.Scan() {
+		line := sc.Text()
+		if len(line) < 2 {
+			continue
+		}
+		n, err := strconv.Atoi(line[1:])
+		if err != nil || n < 2 {
+			continue
+		}
+		sessions[n] = line[0] == '+'
+	}
+	for group, live := range sessions {
+		if live {
+			_ = syscall.Kill(-group, syscall.SIGKILL)
+		}
+	}
 	_ = syscall.Kill(0, syscall.SIGKILL)
 	return 0
 }

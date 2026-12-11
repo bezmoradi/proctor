@@ -30,6 +30,7 @@ type containerOps struct {
 	t     *containerTarget
 	group int
 	a     *attached
+	tty   *term
 }
 
 var errContainerEnded = errors.New("the container has stopped, so nothing in it still runs")
@@ -50,6 +51,9 @@ func (o *containerOps) kill() error {
 
 func (o *containerOps) closeOutput() {
 	_ = o.a.conn.Close()
+	if o.tty != nil {
+		o.tty.close()
+	}
 }
 
 func (o *containerOps) release() {
@@ -95,7 +99,7 @@ func (s *pidSplit) Write(b []byte) (int, error) {
 		s.head = append(s.head, b...)
 		return n, nil
 	}
-	s.head = append(s.head, before...)
+	s.head = bytes.TrimSuffix(append(s.head, before...), []byte{'\r'})
 	s.done = true
 	if pid, err := strconv.Atoi(string(s.head)); err == nil && pid > 0 {
 		s.pid <- pid
@@ -115,7 +119,7 @@ func (d *driver) startContainer(ctx context.Context, r run, c *command) (*proces
 	cctx, cancel := context.WithTimeout(ctx, startWait)
 	defer cancel()
 	cmd := append([]string{containerShell, "-c", launchScript, "proctor-launch", r.path}, r.argv[1:]...)
-	execID, err := t.api.create(cctx, t.id(), cmd, r.env, r.dir)
+	execID, err := t.api.create(cctx, t.id(), cmd, r.env, r.dir, r.tty)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +127,7 @@ func (d *driver) startContainer(ctx context.Context, r run, c *command) (*proces
 	p := newProcess(c, ops)
 	p.where = " in " + t.describe()
 	p.start = time.Now()
-	a, err := t.api.attach(cctx, execID)
+	a, err := t.api.attach(cctx, execID, r.tty != nil)
 	if err != nil {
 		return nil, err
 	}
@@ -131,10 +135,24 @@ func (d *driver) startContainer(ctx context.Context, r run, c *command) (*proces
 	p.in = &stdinConn{a: a}
 	outR, outW := io.Pipe()
 	errR, errW := io.Pipe()
-	split := &pidSplit{out: outW, pid: make(chan int, 1)}
+	var sink io.Writer = outW
+	if r.tty != nil {
+		tt := newTerm(*r.tty, &stdinConn{a: a}, outW)
+		tt.resize = func(cols, rows int) error {
+			ctx, cancel := context.WithTimeout(context.Background(), apiTimeout)
+			defer cancel()
+			return t.api.resize(ctx, execID, cols, rows)
+		}
+		p.tty, ops.tty, p.in, sink = tt, tt, ttyInput{tt}, tt
+	}
+	split := &pidSplit{out: sink, pid: make(chan int, 1)}
 	ended := make(chan struct{})
 	go func() {
-		_ = a.demux(split, errW)
+		if r.tty != nil {
+			_, _ = io.Copy(split, a.rd)
+		} else {
+			_ = a.demux(split, errW)
+		}
 		if !split.done {
 			split.done = true
 			close(split.pid)
@@ -157,8 +175,12 @@ func (d *driver) startContainer(ctx context.Context, r run, c *command) (*proces
 		_ = a.conn.Close()
 		<-ended
 		<-p.stderr.done
-		stderr, _, _ := p.stderr.snapshot()
-		msg := strings.Join(strings.Fields(strings.ToValidUTF8(string(stderr), "?")), " ")
+		said, _, _ := p.stderr.snapshot()
+		if r.tty != nil {
+			<-p.stdout.done
+			said, _, _ = p.stdout.snapshot()
+		}
+		msg := strings.Join(strings.Fields(strings.ToValidUTF8(string(said), "?")), " ")
 		if len(msg) > 300 {
 			msg = msg[:300] + "..."
 		}

@@ -55,6 +55,7 @@ type command struct {
 	Grace       *string           `json:"grace"`
 	Network     string            `json:"network"`
 	Start       bool              `json:"start"`
+	Terminal    bool              `json:"terminal"`
 	limit       time.Duration
 	grace       time.Duration
 }
@@ -127,10 +128,16 @@ func parsePolicy(raw any) (map[string]*command, error) {
 }
 
 func (c *command) checkStart() []string {
+	if c.Terminal && !c.Start {
+		return []string{"terminal is only for a command a step starts: add start: true, since a step types into the program and reads its screen while it runs"}
+	}
 	if !c.Start {
 		return nil
 	}
 	var msgs []string
+	if c.Terminal && !canTerminal {
+		msgs = append(msgs, "terminal needs a pseudo-terminal, which the driver opens only on Linux and macOS; run a command with terminal: true there")
+	}
 	if c.Kind == protocol.KindObserve {
 		msgs = append(msgs, "start is only for an act command: a process a step starts runs on after the step, so it changes what later steps see, and a later step checks it (EXE-07)")
 	}

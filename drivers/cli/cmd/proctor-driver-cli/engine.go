@@ -63,7 +63,8 @@ func (e *engine) call(ctx context.Context, method, p string, body, out any) erro
 		}
 		rd = bytes.NewReader(b)
 	}
-	u := &url.URL{Scheme: "http", Host: apiHost, Path: apiPrefix + p}
+	path, query, _ := strings.Cut(p, "?")
+	u := &url.URL{Scheme: "http", Host: apiHost, Path: apiPrefix + path, RawQuery: query}
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), rd)
 	if err != nil {
 		return err
@@ -174,12 +175,13 @@ type execConfig struct {
 	AttachStdout bool     `json:"AttachStdout"`
 	AttachStderr bool     `json:"AttachStderr"`
 	Tty          bool     `json:"Tty"`
+	ConsoleSize  *[2]int  `json:"ConsoleSize,omitempty"`
 	Env          []string `json:"Env"`
 	Cmd          []string `json:"Cmd"`
 	WorkingDir   string   `json:"WorkingDir,omitempty"`
 }
 
-func (e *engine) create(ctx context.Context, container string, cmd, env []string, dir string) (string, error) {
+func (e *engine) create(ctx context.Context, container string, cmd, env []string, dir string, tty *ttySpec) (string, error) {
 	if env == nil {
 		env = []string{}
 	}
@@ -187,6 +189,9 @@ func (e *engine) create(ctx context.Context, container string, cmd, env []string
 		ID string `json:"Id"`
 	}
 	cfg := execConfig{AttachStdin: true, AttachStdout: true, AttachStderr: true, Env: env, Cmd: cmd, WorkingDir: dir}
+	if tty != nil {
+		cfg.Tty, cfg.ConsoleSize = true, &[2]int{tty.rows, tty.cols}
+	}
 	if err := e.call(ctx, http.MethodPost, "/containers/"+url.PathEscape(container)+"/exec", cfg, &out); err != nil {
 		return "", err
 	}
@@ -212,13 +217,17 @@ type attached struct {
 	rd   *bufio.Reader
 }
 
-func (e *engine) attach(ctx context.Context, id string) (*attached, error) {
+func (e *engine) resize(ctx context.Context, id string, cols, rows int) error {
+	return e.call(ctx, http.MethodPost, fmt.Sprintf("/exec/%s/resize?h=%d&w=%d", url.PathEscape(id), rows, cols), nil, nil)
+}
+
+func (e *engine) attach(ctx context.Context, id string, tty bool) (*attached, error) {
 	dialer := &net.Dialer{Timeout: apiDial}
 	conn, err := dialer.DialContext(ctx, "unix", e.socket)
 	if err != nil {
 		return nil, e.transportError(err)
 	}
-	body := `{"Detach":false,"Tty":false}`
+	body := fmt.Sprintf(`{"Detach":false,"Tty":%t}`, tty)
 	req := fmt.Sprintf("POST %s/exec/%s/start HTTP/1.1\r\nHost: %s\r\nContent-Type: application/json\r\nConnection: Upgrade\r\nUpgrade: tcp\r\nContent-Length: %d\r\n\r\n%s", apiPrefix, url.PathEscape(id), apiHost, len(body), body)
 	_ = conn.SetDeadline(time.Now().Add(apiTimeout))
 	if _, err := io.WriteString(conn, req); err != nil {
@@ -282,11 +291,11 @@ func (l *limited) Write(b []byte) (int, error) {
 }
 
 func (e *engine) script(ctx context.Context, container string, cmd []string, stdin string) ([]byte, []byte, int, error) {
-	id, err := e.create(ctx, container, cmd, nil, "")
+	id, err := e.create(ctx, container, cmd, nil, "", nil)
 	if err != nil {
 		return nil, nil, 0, err
 	}
-	a, err := e.attach(ctx, id)
+	a, err := e.attach(ctx, id, false)
 	if err != nil {
 		return nil, nil, 0, err
 	}

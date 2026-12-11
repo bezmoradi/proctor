@@ -317,7 +317,7 @@ func (s Spec) TempDir() string {
 	return ContainerHome
 }
 
-func (s Spec) DockerArgs(name string, uid, gid int, workdir, tmpdir string, command []string) []string {
+func (s Spec) DockerArgs(name string, uid, gid int, workdir, tmpdir string, tty bool, command []string) []string {
 	args := []string{
 		"run", "--rm", "-i", "--pull", "never", "--name", name,
 		"--network", "none", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
@@ -325,6 +325,9 @@ func (s Spec) DockerArgs(name string, uid, gid int, workdir, tmpdir string, comm
 		"--pids-limit", strconv.Itoa(s.Pids), "--memory", s.Memory, "--memory-swap", s.Memory,
 		"--tmpfs", ContainerHome + ":rw,exec,nosuid,nodev,size=" + s.Memory,
 		"--env", "HOME=" + ContainerHome, "--env", "TMPDIR=" + tmpdir,
+	}
+	if tty {
+		args = append(args, "-t")
 	}
 	for _, p := range s.RO {
 		args = append(args, "--mount", "type=bind,src="+p+",dst="+p+",readonly")

@@ -1,0 +1,42 @@
+scenarios:
+  - id: TI-001
+    name: steps a terminal program can't take
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: tui }
+        waive: { EXE-07: refused before it runs }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: tui, cols: 1, rows: 300, background: white, stdin: "y\n" }
+        expect: { equal: { $.started: true } }
+      - id: keys
+        do: cli.stdin
+        on: app
+        with: { keys: [Return, Ctrl+1], close: true }
+        expect: { equal: { $.bytes: 1 } }
+      - id: resize
+        do: cli.resize
+        on: app
+        with: { cols: 600, rows: 20 }
+        expect: { equal: { $.cols: 600 } }
+      - id: screen
+        do: cli.screen
+        on: app
+        expect: { equal: { $.exited: false } }
+      - id: gone
+        do: cli.screen
+        on: app
+        eventually: { within: 5s, every: 100ms }
+        expect: { excludes: { $.text: Loading } }
+      - id: piped
+        do: cli.start
+        as: piped
+        with: { command: piped, cols: 80 }
+        expect: { equal: { $.started: true } }
+      - id: piped-read
+        do: cli.output
+        on: piped
+        expect: { equal: { $.exited: false } }

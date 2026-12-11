@@ -30,7 +30,12 @@ type callArgs struct {
 	Stdin      *string           `json:"stdin"`
 	Env        map[string]string `json:"env"`
 	CloseStdin bool              `json:"close_stdin"`
+	Cols       *int              `json:"cols"`
+	Rows       *int              `json:"rows"`
+	Background *string           `json:"background"`
 }
+
+var operations = []string{opRun, opStart, opOutput, opSignal, opStdin, opScreen, opResize}
 
 type prepared struct {
 	c       *command
@@ -51,10 +56,10 @@ func (d *driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 		return d.callRun(ctx, p)
 	case opStart:
 		return d.callStart(ctx, p)
-	case opOutput, opSignal, opStdin:
+	case opOutput, opSignal, opStdin, opScreen, opResize:
 		return d.callProcess(ctx, p)
 	}
-	return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "unknown operation %q; the cli driver has %s", p.Op, strings.Join([]string{opRun, opStart, opOutput, opSignal, opStdin}, ", "))
+	return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "unknown operation %q; the cli driver has %s", p.Op, strings.Join(operations, ", "))
 }
 
 func (d *driver) prepare(ctx context.Context, p protocol.CallParams) (prepared, error) {
@@ -75,6 +80,10 @@ func (d *driver) prepare(ctx context.Context, p protocol.CallParams) (prepared, 
 		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "stdin holds %d bytes; at most %d are allowed (%s)", len(*a.Stdin), stdinLimit, argsRule)
 	case a.CloseStdin && p.Op != opStart:
 		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "close_stdin is for cli.start; cli.run always closes stdin once it is written (%s)", argsRule)
+	}
+	tty, err := terminalSpec(c, a, p.Op)
+	if err != nil {
+		return prepared{}, err
 	}
 	for _, s := range a.Args {
 		if strings.ContainsRune(s, 0) {
@@ -99,7 +108,7 @@ func (d *driver) prepare(ctx context.Context, p protocol.CallParams) (prepared, 
 		if err != nil {
 			return prepared{}, err
 		}
-		r := run{path: prog, argv: argv, dir: c.Dir, env: d.environ(c, a.Env, false), stdin: stdin, grace: c.grace, closeStdin: a.CloseStdin}
+		r := run{path: prog, argv: argv, dir: c.Dir, env: d.environ(c, a.Env, false), stdin: stdin, grace: c.grace, closeStdin: a.CloseStdin, tty: tty}
 		return prepared{c: c, a: a, r: r, started: prog + " in " + d.target.describe()}, nil
 	}
 	prog, err := d.repo.resolve(c)
@@ -126,7 +135,7 @@ func (d *driver) prepare(ctx context.Context, p protocol.CallParams) (prepared, 
 		argv = append(append(append([]string{w.path}, w.args...), prog), argv[1:]...)
 		path, started = w.path, "the wrapper "+w.path
 	}
-	r := run{path: path, argv: argv, dir: dir, env: d.environ(c, a.Env, true), stdin: stdin, grace: c.grace, offline: c.Network == networkNone, closeStdin: a.CloseStdin}
+	r := run{path: path, argv: argv, dir: dir, env: d.environ(c, a.Env, true), stdin: stdin, grace: c.grace, offline: c.Network == networkNone, closeStdin: a.CloseStdin, tty: tty}
 	return prepared{c: c, a: a, r: r, started: started}, nil
 }
 
@@ -214,8 +223,15 @@ type signalArgs struct {
 }
 
 type stdinArgs struct {
-	Text  *string `json:"text"`
-	Close bool    `json:"close"`
+	Text  *string  `json:"text"`
+	Close bool     `json:"close"`
+	Keys  []string `json:"keys"`
+	Paste *string  `json:"paste"`
+}
+
+type resizeArgs struct {
+	Cols int `json:"cols"`
+	Rows int `json:"rows"`
 }
 
 func (d *driver) callProcess(ctx context.Context, p protocol.CallParams) (protocol.CallResult, error) {
@@ -243,6 +259,34 @@ func (d *driver) callProcess(ctx context.Context, p protocol.CallParams) (protoc
 		res, _ := done(fact, summary)
 		res.Evidence.ResponseExcerpt = responseExcerpt(outcome{stdout: stdout, stderr: stderr})
 		return res, nil
+	case opScreen:
+		if p.Args != nil {
+			if m, isObject := p.Args.(map[string]any); !isObject || len(m) > 0 {
+				return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s takes no with (%s)", p.Op, processRule)
+			}
+		}
+		if proc.tty == nil {
+			return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: command %s doesn't run on a terminal, so it has no screen; give it terminal: true in the cli driver's policy, or read what it wrote with cli.output (%s)", p.Op, proc.c.Name, processRule)
+		}
+		fact, summary := proc.screenFact()
+		res, _ := done(fact, summary)
+		res.Evidence.ResponseExcerpt = screenExcerpt(fact)
+		return res, nil
+	case opResize:
+		var a resizeArgs
+		if err := protocol.Decode(p.Args, &a); err != nil {
+			return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: with: %v (%s)", p.Op, err, processRule)
+		}
+		if err := checkSize(a.Cols, a.Rows); err != nil {
+			return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: %v (%s)", p.Op, err, processRule)
+		}
+		if proc.tty == nil {
+			return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: command %s doesn't run on a terminal, so it has no window to resize; give it terminal: true in the cli driver's policy (%s)", p.Op, proc.c.Name, processRule)
+		}
+		if err := proc.tty.setSize(a.Cols, a.Rows); err != nil {
+			return protocol.CallResult{}, protocol.Errorf(protocol.CauseQueryError, "command %s: resizing its terminal to %d × %d failed: %v", proc.c.Name, a.Cols, a.Rows, err)
+		}
+		return done(map[string]any{"command": proc.c.Name, "cols": a.Cols, "rows": a.Rows}, fmt.Sprintf("resized the terminal of command %s (pid %d%s) to %d columns × %d rows, which sends it SIGWINCH", proc.c.Name, proc.pid, proc.where, a.Cols, a.Rows))
 	case opSignal:
 		var a signalArgs
 		if err := protocol.Decode(p.Args, &a); err != nil || !slices.Contains(signalNames, a.Signal) {
@@ -261,6 +305,12 @@ func (d *driver) callProcess(ctx context.Context, p protocol.CallParams) (protoc
 	var a stdinArgs
 	if err := protocol.Decode(p.Args, &a); err != nil {
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: with: %v (%s)", p.Op, err, processRule)
+	}
+	if proc.tty != nil {
+		return d.typeKeys(ctx, proc, a, began)
+	}
+	if a.Keys != nil || a.Paste != nil {
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: command %s doesn't run on a terminal, so keys and paste mean nothing to it; write its stdin with text, or give it terminal: true in the cli driver's policy (%s)", p.Op, proc.c.Name, processRule)
 	}
 	text := ""
 	if a.Text != nil {
@@ -308,6 +358,9 @@ func (d *driver) environ(c *command, step map[string]string, host bool) []string
 	}
 	for _, k := range sortedKeys(step) {
 		env = append(env, k+"="+step[k])
+	}
+	if _, fixed := c.FixedEnv["TERM"]; c.Terminal && !fixed && step["TERM"] == "" {
+		env = append(env, "TERM="+terminalTERM)
 	}
 	return env
 }

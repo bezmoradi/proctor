@@ -74,7 +74,7 @@ func run(args []string) error {
 	if err != nil {
 		return fmt.Errorf("couldn't start the process that removes the container if this one is killed: %v", err)
 	}
-	argv := append([]string{"docker"}, spec.DockerArgs(name, os.Getuid(), os.Getgid(), workdir, spec.TempDir(), command)...)
+	argv := append([]string{"docker"}, spec.DockerArgs(name, os.Getuid(), os.Getgid(), workdir, spec.TempDir(), isTerminal(0), command)...)
 	err = syscall.Exec(docker, argv, env)
 	_ = syscall.Close(keep)
 	return fmt.Errorf("couldn't run %s: %v", docker, err)

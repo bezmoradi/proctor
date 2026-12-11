@@ -81,6 +81,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `cli.repository` | Proctor gives the cli driver the repository, the mutant's copy under `mutate` | No |
 | `cli.start_close_stdin` | `cli.start` takes `close_stdin: true`, which closes the program's stdin once `stdin` is written ([Processes](drivers/programs.md#processes)) | Yes: `close_stdin` in a `cli.start` step |
 | `cli.step_env` | A cli command's `step_env`, the variables a step may set with `with.env`, and a cli step's `env` (CLI-01, CLI-03) | Yes: a command's `step_env`, a cli step's `env` |
+| `cli.terminal` | A cli command's `terminal: true`: `cli.start` runs it on a pseudo-terminal of `cols` × `rows`, answering a background-color question with `background`; `cli.stdin` types `text`, `paste` and `keys` into it; `cli.screen` reads the screen a terminal emulator keeps, and `cli.resize` changes its size ([Terminal programs](drivers/programs.md#terminal-programs)) | Yes: a command's `terminal`, and `cli.screen` and `cli.resize` steps |
 | `cli.unused_entries` | Every declared command must be used by a step (CLI-01) | No |
 | `cli.validate_programs` | `validate` refuses a cli program under the protected root that isn't in the repository, one under a protected folder that isn't an executable regular file (CLI-01), and an `observe` program in the unprotected tree (CLI-04) | No |
 | `cli.wrapper` | The cli binding's `wrapper`, the program every command runs through, refused inside the checkout in authoritative mode (MODE-01), and the proof `wrapper` | No: a binding key |

@@ -1,0 +1,213 @@
+scenarios:
+  - id: TT-001
+    name: a program on a terminal draws over what it wrote, reads typed text and keys, turns modes on, answers to a background color, uses the alternate screen, keeps wide characters, combining marks, line drawing and a scroll region, follows a resize and exits with the terminal as it found it
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: tui, cols: 40, rows: 30, background: "#FFFFFF" }
+        expect: { equal: { $.started: true } }
+      - id: drawn
+        do: cli.screen
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal:
+            "$.lines[0]": LINE one
+            "$.lines[1]": line two
+            "$.lines[2]": size 30 40
+            $.title: demo title
+            $.cols: 40
+            $.rows: 30
+            $.cursor: { row: 3, col: 0, visible: true }
+            $.alt_screen: false
+            $.modes: { application_cursor_keys: false, bracketed_paste: false, focus_reporting: false, mouse_tracking: false, synchronized_output: false }
+            $.exited: false
+      - id: type
+        do: cli.stdin
+        on: app
+        with: { text: a, keys: [Up, Enter, Ctrl+C] }
+        expect: { equal: { $.bytes: 6, $.closed: false } }
+      - id: typed
+        do: cli.screen
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          contains: { $.text: "size 30 40\nkey 61\nkey 1b\nkey 5b\nkey 41\nkey 0d\nkey 03" }
+      - id: modes
+        do: cli.stdin
+        on: app
+        with: { text: cm }
+        expect: { equal: { $.bytes: 2 } }
+      - id: modes-on
+        do: cli.screen
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { "$.lines[0]": modes on, $.modes.application_cursor_keys: true, $.modes.bracketed_paste: true }
+      - id: paste
+        do: cli.stdin
+        on: app
+        with: { paste: hi, keys: [Up] }
+        expect: { equal: { $.bytes: 17 } }
+      - id: pasted
+        do: cli.screen
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          contains: { $.text: "modes on\nkey 1b\nkey 5b\nkey 32\nkey 30\nkey 30\nkey 7e\nkey 68\nkey 69\nkey 1b\nkey 5b\nkey 32\nkey 30\nkey 31\nkey 7e\nkey 1b\nkey 4f\nkey 41" }
+      - id: ask
+        do: cli.stdin
+        on: app
+        with: { text: ck }
+        expect: { equal: { $.bytes: 2 } }
+      - id: answered
+        do: cli.screen
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { "$.lines[0]": "bg ]11;rgb:ffff/ffff/ffff" }
+      - id: alternate
+        do: cli.stdin
+        on: app
+        with: { text: v }
+        expect: { equal: { $.bytes: 1 } }
+      - id: on-alternate
+        do: cli.screen
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.alt_screen: true, $.text: alt view, $.cursor: { row: 0, col: 8, visible: true } }
+      - id: main
+        do: cli.stdin
+        on: app
+        with: { text: w }
+        expect: { equal: { $.bytes: 1 } }
+      - id: on-main
+        do: cli.screen
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.alt_screen: false, $.text: "bg ]11;rgb:ffff/ffff/ffff", $.cursor: { row: 1, col: 0, visible: true } }
+      - id: wide
+        do: cli.stdin
+        on: app
+        with: { text: u }
+        expect: { equal: { $.bytes: 1 } }
+      - id: wide-drawn
+        do: cli.screen
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { "$.lines[0]": "宽字x", "$.lines[1]": "e\u0301", "$.lines[2]": "┌─┐", $.cursor: { row: 2, col: 3, visible: true } }
+      - id: region
+        do: cli.stdin
+        on: app
+        with: { text: r }
+        expect: { equal: { $.bytes: 1 } }
+      - id: region-drawn
+        do: cli.screen
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.text: "  1\n3\n\n4", $.cursor: { row: 0, col: 0, visible: true } }
+      - id: shrink
+        do: cli.resize
+        on: app
+        with: { cols: 50, rows: 20 }
+        expect: { equal: { $.cols: 50, $.rows: 20 } }
+      - id: nudge
+        do: cli.stdin
+        on: app
+        with: { keys: [Space] }
+        expect: { equal: { $.bytes: 1 } }
+      - id: resized
+        do: cli.screen
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.cols: 50, $.rows: 20 }
+          contains: { $.text: "resized 20 50" }
+      - id: quit
+        do: cli.stdin
+        on: app
+        with: { text: q }
+        expect: { equal: { $.bytes: 1 } }
+      - id: quitted
+        do: cli.screen
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.exited: true, $.exit_code: 3, $.tty: { echo: true, canonical: true } }
+
+  - id: TT-002
+    name: a program that exits without giving the terminal back shows it in the line settings after it exits
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: tui }
+        expect: { equal: { $.started: true } }
+      - id: ready
+        do: cli.screen
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { "$.lines[2]": size 24 80 }
+      - id: leave
+        do: cli.stdin
+        on: app
+        with: { text: x }
+        expect: { equal: { $.bytes: 1 } }
+      - id: left
+        do: cli.screen
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.exited: true, $.exit_code: 4, $.tty: { echo: false, canonical: false } }
+
+  - id: TT-003
+    name: Ctrl+C typed on a terminal whose signal keys are on stops the program with SIGINT
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: waiting }
+        expect: { equal: { $.started: true } }
+      - id: ready
+        do: cli.screen
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.text: waiting }
+      - id: interrupt
+        do: cli.stdin
+        on: app
+        with: { keys: [Ctrl+C] }
+        expect: { equal: { $.bytes: 1 } }
+      - id: interrupted
+        do: cli.screen
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.exited: true, $.exit_code: -1, $.signal: INT }
+
+  - id: TT-004
+    name: a program started without a terminal has no screen to read
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: piped }
+        expect: { equal: { $.started: true } }
+      - id: printed
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.stdout_text: "piped\n" }
+      - id: screen
+        do: cli.screen
+        on: app
+        expect:
+          equal: { $.exited: false }
