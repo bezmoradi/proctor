@@ -280,6 +280,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `int25.owner_required` | An authoritative run, or its rehearsal, refuses a change that modifies, adds or removes a protected file no rule in the base's CODEOWNERS gives an owner, and lists each in `trust.unowned_protected_changes` (INT-25) | No |
 | `int25.star_rule_depth` | INT-25, OD-16 and `proctor ci approval` read a CODEOWNERS rule whose last part is `*`, such as `/proctor/*`, as GitHub does, covering only the files directly in that folder, and `/*` only the files at the repository's root, and a word starting with `#` as the start of a comment (INT-25) | No |
 | `invariants` | Environment invariants, `invariants` in `proctor.yaml` (INV-01) | Yes: `invariants` |
+| `invariants.no_cleanup_keys` | An invariant with `retry` or `expect_one_of`, which are only for cleanup steps, is refused, so an alternative can't pass an invariant whose `expect` fails (INV-01) | No |
 | `invariants.outside_application` | Invariants whose drivers read only a system outside the application add no app-log waits | No |
 | `invariants.sample_once` | An invariant that failed is sampled once after each later scenario, without its wait, until it holds again | No |
 | `kafka` | The kafka driver: `kafka.produce` writes a message to a topic, and `kafka.subscribe` and `kafka.messages` receive what is written to topics after the subscription opens, without a consumer group ([Kafka checks](drivers/brokers.md#kafka-checks)) | Yes: `official: kafka` |

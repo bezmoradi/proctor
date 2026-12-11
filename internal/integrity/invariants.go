@@ -51,6 +51,7 @@ func (r *Report) validateInvariants(c *model.Config) {
 			{len(st.Save) > 0, "save"}, {st.As != "", "as"}, {st.On != "", "on"}, {st.Variant != "", "variant"},
 			{st.Consistently != nil, "consistently"}, {st.Never != nil, "never"},
 			{len(st.Waive) > 0, "waive"}, {st.HasUnlessPassed(), "unless_passed"}, {st.Wait != "", "wait"}, {st.Repeat != nil, "repeat"},
+			{st.Retry != nil, "retry"}, {st.ExpectOneOf != nil, "expect_one_of"},
 		} {
 			if bad.set {
 				r.add(Invalid, invariantRule, p, "%s: %s can't be used in an invariant, a read that only observes the environment between scenarios; remove it", where, bad.name)

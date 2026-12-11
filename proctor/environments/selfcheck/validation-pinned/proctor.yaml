@@ -25,3 +25,15 @@ invariants:
     do: cli.run
     with: { command: facts }
     expect: { equal: { $.exit_code: 0, $.stdout_json.n: 3 }, at_least: { "$['stdout_json']['n']": 4 } }
+  - id: one-of
+    do: cli.run
+    with: { command: facts }
+    expect: { equal: { $.exit_code: 0, $.stdout_json.s: wrong } }
+    expect_one_of:
+      - { equal: { $.exit_code: 0, $.stdout_json.s: abc } }
+      - { equal: { $.exit_code: 1, $.stdout_text: "" } }
+  - id: retried
+    do: cli.run
+    with: { command: facts }
+    retry: { while: { equal: { $.exit_code: 75 } }, within: 1s, every: 250ms }
+    expect: { equal: { $.exit_code: 0, $.stdout_json.n: 3 } }
