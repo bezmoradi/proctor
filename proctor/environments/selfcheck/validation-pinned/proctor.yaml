@@ -10,6 +10,11 @@ drivers:
           args: [-c, "echo '{\"n\":3,\"s\":\"abc\"}'"]
           kind: observe
           targets: [checks]
+        tags:
+          program: sh
+          args: [-c, "echo '{\"tags\":[\"x\",\"y\"]}'"]
+          kind: observe
+          targets: [checks]
         stop:
           program: sh
           args: [-c, "echo stopped"]

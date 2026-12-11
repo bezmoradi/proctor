@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/big"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1498,7 +1499,26 @@ func (c claimOn) decide(v any) expr.Verdict {
 	if c.kind == "present" {
 		return expr.Holds
 	}
+	if (c.kind == "matches" || c.kind == "excludes") && holdsNumber(v) {
+		return expr.Undecided
+	}
 	return expr.Decide(c.kind, c.want, v, c.pattern)
+}
+
+func holdsNumber(v any) bool {
+	switch x := v.(type) {
+	case []any:
+		return slices.ContainsFunc(x, holdsNumber)
+	case map[string]any:
+		for _, e := range x {
+			if holdsNumber(e) {
+				return true
+			}
+		}
+		return false
+	}
+	_, isNumber := expr.Number(v)
+	return isNumber
 }
 
 func (c claimOn) label() string {
@@ -1650,7 +1670,7 @@ func (r *Report) checkPinned(p, where, never string, ex *model.Expect) {
 		}
 		switch c.decide(v) {
 		case expr.Fails:
-			if c.kind == "at_least" || c.kind == "at_most" {
+			if _, isNumber := expr.Number(v); isNumber && (c.kind == "at_least" || c.kind == "at_most") {
 				continue
 			}
 			r.add(Invalid, "EXE-03", p, "%s: equal fixes %s to %s, which fails %s, so %s; correct the value or the claim", where, c.key, shown(v), c.label(), never)

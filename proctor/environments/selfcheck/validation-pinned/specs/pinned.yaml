@@ -35,3 +35,11 @@ scenarios:
         expect_one_of:
           - { equal: { $.exit_code: 0, "$['exit_code']": 0 } }
           - { equal: { $.exit_code: 1 } }
+  - id: P-005
+    name: a bound on a text equal fixes can never pass
+    steps:
+      - { id: read, do: cli.run, with: { command: facts }, expect: { equal: { $.exit_code: 0, $.stdout_json.s: abc }, at_least: { $.stdout_json.s: 1 } } }
+  - id: P-006
+    name: excludes on a list of texts equal fixes is judged on every element
+    steps:
+      - { id: read, do: cli.run, with: { command: tags }, expect: { equal: { $.exit_code: 0, $.stdout_json.tags: [x, y] }, excludes: { $.stdout_json.tags: y } } }

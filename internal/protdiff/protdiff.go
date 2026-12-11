@@ -314,7 +314,7 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 		}
 		for _, pr := range side.cfg.CanonicalPaths() {
 			res.Weakenings = append(res.Weakenings, Weakening{Kind: "not_analysed",
-				Detail: "the " + side.name + " " + configPath + ": " + pr.Message + " (" + pr.Rule + "), so only the first spelling was compared; read the file diff for the other"})
+				Detail: "the " + side.name + " " + configPath + ": " + pr.Message + " (" + pr.Rule + "), so only the first spelling was compared, and a change to the second isn't reported; read the file diff for it"})
 		}
 	}
 	switch {

@@ -135,7 +135,7 @@ func canonicalKeys[V any](m map[string]V, what string, canon func(string) (strin
 			c = k
 		}
 		if first, dup := from[c]; dup {
-			add("%s names the path %s twice, as %s and as %s; write it once", what, c, first, k)
+			add("%s names the path %s twice, as %s and as %s", what, c, first, k)
 			continue
 		}
 		from[c] = k

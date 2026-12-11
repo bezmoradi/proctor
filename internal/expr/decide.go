@@ -1,7 +1,11 @@
 package expr
 
 import (
+	"encoding/json"
+	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -51,18 +55,26 @@ func Decide(kind string, want, v any, pattern *regexp.Regexp) Verdict {
 		if pattern == nil {
 			return Undecided
 		}
-		if _, isNumber := Number(v); isNumber {
-			return Undecided
+		switch x := v.(type) {
+		case string:
+			return verdictOf(pattern.MatchString(x))
+		case json.Number:
+			return verdictOf(pattern.MatchString(x.String()))
 		}
-		text, isText := v.(string)
-		return verdictOf(isText && pattern.MatchString(text))
+		return Fails
 	case "excludes":
 		w, ok := want.(string)
-		text, isText := v.(string)
-		if !ok || !isText {
+		if !ok {
 			return Undecided
 		}
-		return verdictOf(!strings.Contains(text, w))
+		_, held, found := Excluded("$", w, v)
+		switch {
+		case found:
+			return Fails
+		case held == 0:
+			return Undecided
+		}
+		return Holds
 	case "keys":
 		w, ok := want.([]string)
 		if !ok {
@@ -91,11 +103,67 @@ func Decide(kind string, want, v any, pattern *regexp.Regexp) Verdict {
 
 func DecideLength(lo, hi int, v any) Verdict {
 	list, isList := v.([]any)
-	return verdictOf(isList && LengthWithin(len(list), lo, hi))
+	if !isList {
+		return Fails
+	}
+	n := len(list)
+	return verdictOf(n >= lo && (hi < 0 || n <= hi))
 }
 
-func LengthWithin(n, lo, hi int) bool {
-	return n >= lo && (hi < 0 || n <= hi)
+type ExcludedHit struct {
+	Path, Text string
+	Value      any
+	Key        bool
+	At         int
+}
+
+func Excluded(target, want string, v any) (ExcludedHit, int, bool) {
+	held := 0
+	var hit ExcludedHit
+	found := false
+	var walk func(p string, v any)
+	walk = func(p string, v any) {
+		if found {
+			return
+		}
+		var text string
+		switch x := v.(type) {
+		case string:
+			text = x
+		case json.Number:
+			text = x.String()
+		case map[string]any:
+			for _, k := range slices.Sorted(maps.Keys(x)) {
+				child := Child(p, k)
+				held++
+				if at := strings.Index(k, want); at >= 0 {
+					hit, found = ExcludedHit{Path: child, Text: k, Value: k, Key: true, At: at}, true
+					return
+				}
+				walk(child, x[k])
+				if found {
+					return
+				}
+			}
+			return
+		case []any:
+			for i, e := range x {
+				walk(fmt.Sprintf("%s[%d]", p, i), e)
+				if found {
+					return
+				}
+			}
+			return
+		default:
+			return
+		}
+		held++
+		if at := strings.Index(text, want); at >= 0 {
+			hit, found = ExcludedHit{Path: p, Text: text, Value: v, At: at}, true
+		}
+	}
+	walk(target, v)
+	return hit, held, found
 }
 
 func SameMultiset(want, got []any) bool {
