@@ -474,6 +474,7 @@ var features = []feature{
 	{"time05.notice", "0.1.0"},
 	{"time08.due_schedule", "0.1.0"},
 	{"time14.accumulates", "0.1.0"},
+	{"time14.time_bounds", "0.17.0"},
 	{"totp", "0.8.0"},
 	{"totp.used_until_per_secret", "0.8.0"},
 	{"transcripts", "0.1.0"},

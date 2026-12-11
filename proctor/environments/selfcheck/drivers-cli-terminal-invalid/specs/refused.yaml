@@ -40,3 +40,13 @@ scenarios:
         do: cli.output
         on: piped
         expect: { equal: { $.exited: false } }
+      - id: elapsed
+        do: cli.output
+        on: piped
+        eventually: { within: 5s, every: 100ms }
+        expect: { excludes: { $.stdout_text: ERROR }, at_least: { $.duration_ms: 500 } }
+      - id: settled
+        do: cli.screen
+        on: app
+        eventually: { within: 5s, every: 100ms }
+        expect: { excludes: { $.text: ERROR }, at_least: { $.settled_ms: 200 } }

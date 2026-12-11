@@ -477,6 +477,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `time05.notice` | A passing `consistently` or `never` step has a `notice` (TIME-05) | No |
 | `time08.due_schedule` | Samples are due on a fixed schedule, and due samples a slow sample overran are counted (TIME-08) | No |
 | `time14.accumulates` | `eventually` with only absence claims on a read of what has arrived so far is refused (TIME-14) | No |
+| `time14.time_bounds` | A lower bound on a time, a fact whose name ends in `_ms` such as `duration_ms` or `settled_ms`, doesn't count as waiting for something to arrive (TIME-14) | No |
 | `totp` | The totp driver: `totp.code` computes time-based one-time codes from a secret seed or an `otpauth://totp/` URI ([totp](drivers/totp.md)) | Yes: `official: totp` |
 | `totp.used_until_per_secret` | The totp binding's `used_until` maps a name to a Unix time and holds back only the codes of the shared secret that `<name>_env` gives, not those of a secret a step saved during the run, such as an enrolment's `otpauth://` URI ([totp](drivers/totp.md)) | No: a binding key |
 | `transcripts` | Approved transcripts, `transcript: true` and `transcripts` in `proctor.yaml` | Yes: `transcript: true`, `transcripts` |
