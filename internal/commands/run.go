@@ -182,7 +182,10 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 			startTimeout: o.startTimeout, rehearse: o.rehearse, instances: o.instances,
 			approved: o.approved, approvedGiven: o.set("approved-head"), brief: o.brief, event: o.githubEvent, envVars: given, upTimeout: o.upTimeout, downTimeout: o.downTimeout}, stdout, stderr)
 	}
-	for _, name := range []string{"commit", "base", "pr-head", "rehearse", "approved-head", "github-event", "environment-var"} {
+	if o.set("environment-var") {
+		return refuse("proctor run: ", "--environment-var is only for --authoritative: a local run passes Proctor's environment on to its environment scripts, so set the variable there, as in NAME=VALUE proctor run, or try the authoritative run's flags as given with proctor run --authoritative --rehearse")
+	}
+	for _, name := range []string{"commit", "base", "pr-head", "rehearse", "approved-head", "github-event"} {
 		if o.set(name) {
 			return refuse("proctor run: ", "--"+name+" is only for --authoritative")
 		}

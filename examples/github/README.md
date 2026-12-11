@@ -50,9 +50,7 @@ Because the environment comes from the base, `environment` in `proctor/proctor.y
 
 ### An application that controls the runner's Docker
 
-The workflow's trust rests on the pull request's code never running as root on the verify job's host. An application that mounts the host's Docker socket, for example to start a container per session, breaks that: whoever controls the Docker daemon is root on the runner. The pull request's application code, built into the image, can then read the job's tokens, the OIDC request token included, from the runner's processes, replace the verified `proctor` under `$RUNNER_TEMP`, or rewrite the report, so a hostile pull request can make `verdict` pass. Taking the environment from the base doesn't help, because the base's environment itself hands the socket to code from the pull request.
-
-Proctor can't make that host trustworthy, and its report can't tell. Keep the socket away from the job's host: start the environment inside a virtual machine on the runner, or on another machine the job reaches over the network, and run Proctor, its report and `verdict` outside it, with no token of the job inside. The docker driver then reads that machine's daemon. Until then, treat the result as non-authoritative.
+The workflow's trust rests on the pull request's code never running as root on the verify job's host, and an application that mounts the host's Docker socket, for example to start a container per session, breaks that. An application the http or another driver reaches can still be checked authoritatively with its environment in a virtual machine or on another machine; commands the cli driver runs that need Docker can't, and go in a second, local suite ([Scenarios the trusted job can't run](../../docs/guides/ci-github.md#scenarios-the-trusted-job-cant-run)).
 
 ## Branch protection
 
