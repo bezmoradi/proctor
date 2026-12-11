@@ -493,7 +493,7 @@ scenarios:
           args: [-c, proctor/environments/selfcheck/drivers-cli-terminal/proctor.yaml]
         expect:
           equal: { $.exit_code: 0 }
-          contains: { $.stdout_text: "These specifications use cli.terminal, which isn't in a release yet" }
+          matches: { $.stdout_text: "(?s).*(These specifications use cli\\.terminal, which isn't in a release yet: [^\n]* names 0\\.17\\.0, the release it is labelled for\\.|The lowest release with every feature these specifications use is 0\\.17\\.0, which brought cli\\.terminal \\().*" }
       - id: refusals
         do: cli.run
         with:
