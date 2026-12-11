@@ -90,7 +90,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `db04.owns_any_object` | The postgres driver refuses a verification role that owns any object (DB-04) | No |
 | `db09.read_queries` | Validation refuses a mysql or postgres query that isn't one read, such as one that starts with another keyword, writes, locks rows or holds a second statement (DB-09) | No |
 | `desktop` | The desktop driver: keys, typing, sound into a virtual microphone, the clipboard, windows and their text through AT-SPI, in an X11 session reached through the binding's `wrapper` ([Desktop checks](drivers/desktop.md)) | Yes: `official: desktop` |
-| `desktop.image_restart` | The [desktop image](drivers/desktop.md#the-desktop-image)'s entry point removes the X server's lock and socket and the session bus's socket an earlier session left, so a container stopped and started again gets a new session | No |
+| `desktop.image_restart` | The [desktop image](drivers/desktop.md#the-desktop-image)'s entry point removes the X server's lock and socket, the session bus's socket and PulseAudio's runtime folder an earlier session left, so a container stopped and started again gets a new session | No |
 | `diff.added_assertions` | An assertion added to a step both commits have is listed with the other changes as `(not asserted) -> <value>` | No |
 | `diff.added_entry_keys` | An added or removed cli command, compose job or lambda function shows every key, `timeout`, `start` and `network` included, under `driver_policy_changed` | No |
 | `diff.added_steps` | `proctor diff` lists every added scenario, table row and step under `Added steps` | No |
