@@ -133,7 +133,7 @@ scenarios:
         on: app
         with: { text: q }
         expect: { equal: { $.bytes: 1 } }
-      - id: quitted
+      - id: exited
         do: cli.screen
         on: app
         eventually: { within: 10s, every: 100ms }
