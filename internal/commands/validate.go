@@ -140,7 +140,7 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 		dc.requiresNote = true
 		r.RequiresProctor = v
 	}
-	return write(stdout, c.json, "VALIDATE", r, dc, code, resultName(code))
+	return write(stdout, stderr, c.json, "VALIDATE", r, dc, code, resultName(code))
 }
 
 func validateBinding(r *integrity.Report, p string, lookup func(string) (string, bool)) (*model.Binding, *runner.SetupError) {

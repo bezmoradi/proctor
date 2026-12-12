@@ -213,7 +213,9 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	rep.CheckDriverFolders(repo.Dir())
 	if code := rep.ExitCode(); code != exitOK {
 		dc := &driverCheck{stopped: stoppedOutcome(rep, code, false, nil)}
-		return emit(func(w io.Writer, asJSON bool) int { return write(w, asJSON, "RUN", rep, dc, code, resultName(code)) })
+		return emit(func(w io.Writer, asJSON bool) int {
+			return write(w, stderr, asJSON, "RUN", rep, dc, code, resultName(code))
+		})
 	}
 	if rep.Config.Environment == nil {
 		if o.set("reuse-instance") {
@@ -279,9 +281,7 @@ func screenshotsFolder(flag, repoDir string) (string, error) {
 	return target, nil
 }
 
-func writeLocalRunDoc(w io.Writer, rep *integrity.Report, out *runner.Outcome, tree treeState, extra map[string]any) int {
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
+func writeLocalRunDoc(w, stderr io.Writer, rep *integrity.Report, out *runner.Outcome, tree treeState, extra map[string]any) int {
 	prov := map[string]any{
 		"proctor_version": Version,
 		"config":          rep.ConfigPath,
@@ -324,8 +324,7 @@ func writeLocalRunDoc(w io.Writer, rep *integrity.Report, out *runner.Outcome, t
 		doc["aborted"] = true
 	}
 	maps.Copy(doc, extra)
-	_ = enc.Encode(doc)
-	return out.ExitCode
+	return writeJSON(w, stderr, "proctor run", doc, out.ExitCode)
 }
 
 func emitLocal(report string, asJSON bool, stdout, stderr io.Writer, render func(w io.Writer, asJSON bool) int) int {
@@ -335,6 +334,9 @@ func emitLocal(report string, asJSON bool, stdout, stderr io.Writer, render func
 	}
 	var buf bytes.Buffer
 	render(&buf, true)
+	if buf.Len() == 0 {
+		return max(code, exitError)
+	}
 	if err := writePrivate(report, buf.Bytes()); err != nil {
 		fmt.Fprintf(stderr, "proctor: writing the report: %s\n", safe(err.Error()))
 		if code == exitOK {
@@ -536,11 +538,9 @@ func asSetupError(err error) *runner.SetupError {
 	return &runner.SetupError{ExitCode: exitError, Msgs: []string{err.Error()}}
 }
 
-func setupFailed(stdout io.Writer, asJSON bool, rep *integrity.Report, se *runner.SetupError, aborted bool) int {
+func setupFailed(stdout, stderr io.Writer, asJSON bool, rep *integrity.Report, se *runner.SetupError, aborted bool) int {
 	code := max(se.ExitCode, exitError)
 	if asJSON {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
 		doc := map[string]any{"result": resultName(code), "exit_code": code, "mode": "local", "errors": se.Msgs}
 		if aborted {
 			doc["aborted"] = true
@@ -550,8 +550,7 @@ func setupFailed(stdout io.Writer, asJSON bool, rep *integrity.Report, se *runne
 			violations = se.Msgs
 		}
 		addStopped(doc, stoppedOutcome(rep, code, aborted, violations))
-		_ = enc.Encode(doc)
-		return code
+		return writeJSON(stdout, stderr, "proctor run", doc, code)
 	}
 	fmt.Fprintf(stdout, "PROCTOR RUN  (local, non-authoritative)\n\nConfiguration:   %s\n\n", safe(rep.ConfigPath))
 	for _, m := range se.Msgs {

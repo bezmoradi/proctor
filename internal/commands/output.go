@@ -57,7 +57,17 @@ func addStopped(doc map[string]any, out *runner.Outcome) {
 
 const outsideGitNote = "not a Git repository: the folder was read as it is"
 
-func write(w io.Writer, asJSON bool, title string, r *integrity.Report, dc *driverCheck, code int, result string) int {
+func writeJSON(w, stderr io.Writer, command string, v any, code int) int {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(v); err != nil {
+		fmt.Fprintf(stderr, "%s: writing the JSON output: %s\n", command, safe(err.Error()))
+		return max(code, exitError)
+	}
+	return code
+}
+
+func write(w, stderr io.Writer, asJSON bool, title string, r *integrity.Report, dc *driverCheck, code int, result string) int {
 	if dc == nil {
 		dc = &driverCheck{}
 	}
@@ -66,8 +76,6 @@ func write(w io.Writer, asJSON bool, title string, r *integrity.Report, dc *driv
 		errs = dc.setup.Msgs
 	}
 	if asJSON {
-		enc := json.NewEncoder(w)
-		enc.SetIndent("", "  ")
 		doc := map[string]any{"result": result, "exit_code": code, "mode": "local", "report": r}
 		if dc.drivers != nil {
 			doc["drivers"] = dc.drivers
@@ -82,8 +90,7 @@ func write(w io.Writer, asJSON bool, title string, r *integrity.Report, dc *driv
 		if dc.stopped != nil {
 			addStopped(doc, dc.stopped)
 		}
-		_ = enc.Encode(doc)
-		return code
+		return writeJSON(w, stderr, "proctor "+strings.ToLower(title), doc, code)
 	}
 	fmt.Fprintf(w, "PROCTOR %s  (local, non-authoritative)\n\n", title)
 	if r.Commit != "" {

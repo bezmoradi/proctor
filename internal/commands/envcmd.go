@@ -2,7 +2,6 @@ package commands
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -107,10 +106,7 @@ func envEmit(command string, asJSON bool, stdout, stderr io.Writer, run func(out
 			}
 		}
 	}
-	enc := json.NewEncoder(stdout)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(rep)
-	return code
+	return writeJSON(stdout, stderr, "proctor "+command, rep, code)
 }
 
 func newEnvUpCmd(stdout, stderr io.Writer) *cobra.Command {
