@@ -1,6 +1,6 @@
 project: drivers-failures
 requires:
-  proctor: "0.17"
+  proctor: "0.18"
 manifest: manifest.yaml
 drivers:
   mysql:

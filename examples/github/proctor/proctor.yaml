@@ -2,7 +2,7 @@ project: github-example
 manifest: manifest.yaml
 protected_owners: ["@your-org/verification-owners"]
 requires:
-  proctor: "0.17"
+  proctor: "0.18"
 environment:
   up: env/up.sh
   down: env/down.sh
