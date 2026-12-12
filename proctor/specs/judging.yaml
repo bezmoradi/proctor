@@ -427,7 +427,7 @@ scenarios:
             $.stdout_json.scenarios[1].steps[3].assertions[2].message: "nothing to save: the filter [?@.id=='b'] picks 2 of the 3 elements"
 
   - id: JDG-011
-    name: validation refuses [*], a filter with two comparisons, absent of the element a filter picks, an unsaved value in a filter, and present beside excludes
+    name: validation refuses [*], a filter joined by || or comparing one path twice, in a claim and in a fake's where, a path written twice in two orders, absent of the element a filter picks, an unsaved value in a filter, and present beside excludes
     steps:
       - id: validate
         do: cli.run
@@ -449,5 +449,8 @@ scenarios:
             $.stdout_json.report.findings[5].message: "scenario V-001 steps[4] (present-and-excludes): present of $.stdout_json.s repeats what excludes already requires, since excludes fails when the path is missing; drop $.stdout_json.s from present"
             $.stdout_json.report.findings[6].rule: EXE-03
             $.stdout_json.report.findings[6].message: "scenario V-001 steps[5] (same-path-twice): equal: JSONPath \"$.stdout_json.c[?@.a=='x' && @.a=='y'].state\": it compares @.a twice; compare each path once; a filter is [?@.name=='value']: @ for the element, the path of one of its values, == and a quoted text, a number, true, false or null, with more such comparisons joined by &&"
-          absent: ["$.stdout_json.report.findings[7]"]
-          contains: { "$.stdout_json.report.findings[4].message": "{nope} isn't saved by an earlier step of this scenario" }
+            $.stdout_json.report.findings[7].rule: FAKE-01
+          absent: ["$.stdout_json.report.findings[8]"]
+          contains:
+            "$.stdout_json.report.findings[4].message": "{nope} isn't saved by an earlier step of this scenario"
+            "$.stdout_json.report.findings[7].message": "scenario V-002 steps[0] (twice): $.with.where['$.body.roles[?@.name=='viewer' && @.name=='admin'].on']: JSONPath \"$.body.roles[?@.name=='viewer' && @.name=='admin'].on\": it compares @.name twice; compare each path once"

@@ -346,7 +346,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `otel.secret_scan` | Telemetry holding a credential or secret Proctor knows fails the step (`secret_in_telemetry`) | No |
 | `otel.secret_scan_once` | A span or log record is searched for known credentials and secrets only in the first scenario or table case that reads it, so a later read that still returns it doesn't fail ([Telemetry](drivers/telemetry.md)) | No |
 | `paths.bracket_names` | Quoted names in paths, `['…']` or `["…"]` (EXE-13) | Yes: a path in an expectation, claim or save that needs a quoted name |
-| `paths.filter_conditions` | A filter's comparisons joined by `&&`, in a claim's or a `save`'s path and in a fake's `where` ([Paths](specifications.md#paths)) | Yes: a filter with `&&` |
+| `paths.filter_conditions` | A filter's comparisons joined by `&&`, in a claim's or a `save`'s path, in a fake's `where` and in an HTTP sim route's `body_paths` ([Paths](specifications.md#paths)) | Yes: a filter with `&&` |
 | `paths.filters` | A filter in a path, `[?@.id=='x']`, which picks the one element of a list whose value equals the given one, in an expectation, claim or `save` | Yes: a filter in a path |
 | `paths.negative_indexes` | A negative index in a path, `[-1]` for the last element, in an expectation, claim or `save` | Yes: a negative index in a path |
 | `policy_from` | `policy_from`, one driver taking another's policy (INT-18) | Yes: `policy_from` |

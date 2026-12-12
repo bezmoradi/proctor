@@ -38,6 +38,7 @@ const (
 	modePath mode = iota
 	modeQuery
 	modePattern
+	modeSelector
 )
 
 func Parse(s string) ([]Segment, error) {
@@ -50,6 +51,10 @@ func ParseQuery(s string) ([]Segment, error) {
 
 func ParsePattern(s string) ([]Segment, error) {
 	return parse(s, modePattern)
+}
+
+func ParseSelector(s string) ([]Segment, error) {
+	return parse(s, modeSelector)
 }
 
 func parse(s string, m mode) ([]Segment, error) {
@@ -72,12 +77,14 @@ func supported(m mode) string {
 		return "$, .name, [index], [-index], ['name'] and the filter [?@.name=='value']"
 	case modePattern:
 		return "$, .name, [index], ['name'] and [*] for every element of a list"
+	case modeSelector:
+		return "$, .name, [index], [-index], ['name'], [*] for every element of a list and the filter [?@.name=='value']"
 	}
 	return "$, .name, [index] and ['name']"
 }
 
 func steps(s, rest string, m mode) ([]Segment, string, error) {
-	query := m == modeQuery
+	query := m == modeQuery || m == modeSelector
 	var segs []Segment
 	for rest != "" {
 		switch rest[0] {
@@ -111,7 +118,7 @@ func steps(s, rest string, m mode) ([]Segment, string, error) {
 				rest = rest[2+n:]
 				continue
 			}
-			if m == modePattern && strings.HasPrefix(rest, "[*]") {
+			if (m == modePattern || m == modeSelector) && strings.HasPrefix(rest, "[*]") {
 				segs = append(segs, Segment{Wildcard: true})
 				rest = rest[3:]
 				continue
@@ -149,6 +156,8 @@ func notIndex(digits string, m mode) string {
 		return fmt.Sprintf("[%s] is neither an index (a non-negative whole number without a sign or leading zero), a quoted name (['name'] or [\"name\"]) nor [*] for every element of a list", digits)
 	case m == modePath:
 		return fmt.Sprintf("[%s] is neither an index (a non-negative whole number without a sign or leading zero) nor a quoted name (['name'] or [\"name\"])", digits)
+	case m == modeSelector:
+		return fmt.Sprintf("[%s] is neither an index (a whole number without a sign or leading zero, or a negative one counting from the end, as [-1] for the last element), a quoted name (['name'] or [\"name\"]), [*] for every element of a list nor a filter ([?@.name=='value'])", digits)
 	case digits == "*":
 		return "[*] isn't supported: to claim something of some, every or no element, use any, none or count on the list; to pick one element, use a filter, such as [?@.id=='x'], or an index, such as [0], or [-1] for the last"
 	}

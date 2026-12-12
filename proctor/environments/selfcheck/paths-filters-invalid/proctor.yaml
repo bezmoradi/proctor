@@ -10,3 +10,6 @@ drivers:
           args: [-c, "printf '%s' '{}'"]
           kind: observe
           targets: [checks]
+  vendor:
+    official: fake
+    policy: { mode: http }
