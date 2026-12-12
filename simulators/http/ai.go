@@ -33,7 +33,9 @@ var (
 	thinkingKeys     = []string{"text", "signature"}
 	compactionKeys   = []string{"content", "encrypted_content", "signature"}
 	toolUseKeys      = []string{"name", "input"}
-	anthropicUsage   = []string{"input_tokens", "output_tokens"}
+	anthropicUsage   = []string{"input_tokens", "output_tokens", usageIterations}
+	iterationKeys    = []string{"type", "input_tokens", "output_tokens"}
+	iterationTypes   = []string{"compaction", "message"}
 	openaiKeys       = []string{"text", "tool_calls", "finish_reason", "model", "usage", "stream"}
 	toolCallKeys     = []string{"name", "arguments"}
 	openaiUsage      = []string{"prompt_tokens", "completion_tokens"}
@@ -63,6 +65,7 @@ const (
 	blockRedacted   = "redacted_thinking"
 	blockCompaction = "compaction"
 	stopCompaction  = "compaction"
+	usageIterations = "iterations"
 	compactOnDemand = "on_demand"
 	compactAtLimit  = "threshold"
 	compactEdit     = "compact_20260112"
@@ -88,6 +91,7 @@ type aiAnswer struct {
 	model   string
 	in      int64
 	out     int64
+	iters   []anthropicIteration
 	stream  *aiStream
 }
 
@@ -802,7 +806,7 @@ func (a *aiAnswer) modelAndUsage(m map[string]any, at string, usageKeys []string
 	}
 	u, isMap := x.(map[string]any)
 	if !isMap {
-		return fmt.Errorf("%s.usage must be a mapping with %s", at, strings.Join(usageKeys, " and "))
+		return fmt.Errorf("%s.usage must be a mapping with %s", at, strings.Join(usageKeys, ", "))
 	}
 	if err := checkKeysIn(u, usageKeys, at+".usage"); err != nil {
 		return err
@@ -811,8 +815,45 @@ func (a *aiAnswer) modelAndUsage(m map[string]any, at string, usageKeys []string
 	if a.in, err = tokenCount(u, usageKeys[0], at+".usage"); err != nil {
 		return err
 	}
-	a.out, err = tokenCount(u, usageKeys[1], at+".usage")
+	if a.out, err = tokenCount(u, usageKeys[1], at+".usage"); err != nil {
+		return err
+	}
+	if x, has := u[usageIterations]; has {
+		a.iters, err = iterations(x, at+".usage."+usageIterations)
+	}
 	return err
+}
+
+func iterations(x any, at string) ([]anthropicIteration, error) {
+	list, isList := x.([]any)
+	if !isList || len(list) == 0 {
+		return nil, fmt.Errorf("%s must list one or more iterations, each { type, input_tokens, output_tokens }", at)
+	}
+	out := make([]anthropicIteration, len(list))
+	for i, e := range list {
+		where := fmt.Sprintf("%s[%d]", at, i)
+		m, isMap := e.(map[string]any)
+		if !isMap {
+			return nil, fmt.Errorf("%s must be a mapping with type, input_tokens and output_tokens", where)
+		}
+		if err := checkKeysIn(m, iterationKeys, where); err != nil {
+			return nil, err
+		}
+		kind, _ := m["type"].(string)
+		if !contains(iterationTypes, kind) {
+			return nil, fmt.Errorf("%s.type must be one of %s", where, strings.Join(iterationTypes, ", "))
+		}
+		in, err := tokenCount(m, "input_tokens", where)
+		if err != nil {
+			return nil, err
+		}
+		o, err := tokenCount(m, "output_tokens", where)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = anthropicIteration{Type: kind, InputTokens: in, OutputTokens: o}
+	}
+	return out, nil
 }
 
 func (a *aiAnswer) templated() []any {
@@ -933,8 +974,15 @@ type anthropicCompaction struct {
 }
 
 type anthropicUsageOut struct {
-	InputTokens  int64 `json:"input_tokens"`
-	OutputTokens int64 `json:"output_tokens"`
+	InputTokens  int64                `json:"input_tokens"`
+	OutputTokens int64                `json:"output_tokens"`
+	Iterations   []anthropicIteration `json:"iterations,omitempty"`
+}
+
+type anthropicIteration struct {
+	Type         string `json:"type"`
+	InputTokens  int64  `json:"input_tokens"`
+	OutputTokens int64  `json:"output_tokens"`
 }
 
 type anthropicMessage struct {
@@ -954,7 +1002,8 @@ type anthropicStopDelta struct {
 }
 
 type anthropicDeltaUsage struct {
-	OutputTokens int64 `json:"output_tokens"`
+	OutputTokens int64                `json:"output_tokens"`
+	Iterations   []anthropicIteration `json:"iterations,omitempty"`
 }
 
 type anthropicMessageDelta struct {
@@ -1082,7 +1131,7 @@ func (a *aiAnswer) renderAnthropic(hdr hdrSetter, in answerInput, model string, 
 			}
 		}
 		hdr.Set("Content-Type", "application/json")
-		b, err := compactJSON(anthropicMessage{ID: id, Type: "message", Role: "assistant", Model: model, Content: content, StopReason: &stop, StopSequence: a.stopSeq, Usage: anthropicUsageOut{InputTokens: a.in, OutputTokens: a.out}})
+		b, err := compactJSON(anthropicMessage{ID: id, Type: "message", Role: "assistant", Model: model, Content: content, StopReason: &stop, StopSequence: a.stopSeq, Usage: anthropicUsageOut{InputTokens: a.in, OutputTokens: a.out, Iterations: a.iters}})
 		if err != nil {
 			return nil, err
 		}
@@ -1175,7 +1224,7 @@ func (a *aiAnswer) renderAnthropic(hdr hdrSetter, in answerInput, model string, 
 		}
 		s.send("content_block_stop", blockEvent{Type: "content_block_stop", Index: i})
 	}
-	s.send("message_delta", anthropicMessageDelta{Type: "message_delta", Delta: anthropicStopDelta{StopReason: stop, StopSequence: a.stopSeq}, Usage: anthropicDeltaUsage{OutputTokens: a.out}})
+	s.send("message_delta", anthropicMessageDelta{Type: "message_delta", Delta: anthropicStopDelta{StopReason: stop, StopSequence: a.stopSeq}, Usage: anthropicDeltaUsage{OutputTokens: a.out, Iterations: a.iters}})
 	s.send("message_stop", bare{"message_stop"})
 	return s.buf.Bytes(), s.err
 }

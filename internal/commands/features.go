@@ -460,6 +460,7 @@ var features = []feature{
 	{"sim.ai_stream_faults", "0.15.0"},
 	{"sim.ai_thinking", "0.18.0"},
 	{"sim.ai_tool_input_text", "0.15.0"},
+	{"sim.ai_usage_iterations", "0.20.0"},
 	{"sim.modes", "0.8.0"},
 	{"sim01.authoritative_file_required", "0.8.0"},
 	{"sims.cache", "0.9.0"},

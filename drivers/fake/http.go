@@ -74,8 +74,12 @@ var (
 		"stop_reason":   map[string]any{"type": "string", "enum": []any{"end_turn", "max_tokens", "stop_sequence", "tool_use", "pause_turn", "refusal", "model_context_window_exceeded", "compaction"}},
 		"stop_sequence": map[string]any{"type": "string", "minLength": 1},
 		"model":         map[string]any{"type": "string", "minLength": 1},
-		"usage":         obj(map[string]any{"input_tokens": count, "output_tokens": count}),
-		"stream":        aiStreamSchema,
+		"usage": obj(map[string]any{"input_tokens": count, "output_tokens": count, "iterations": map[string]any{
+			"type":     "array",
+			"minItems": 1,
+			"items":    obj(map[string]any{"type": map[string]any{"type": "string", "enum": []any{"compaction", "message"}}, "input_tokens": count, "output_tokens": count}, "type"),
+		}}),
+		"stream": aiStreamSchema,
 	})
 	openaiSchema = obj(map[string]any{
 		"text": str,

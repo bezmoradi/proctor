@@ -180,7 +180,7 @@ scenarios:
           equal: { "$.entries[?@.body.model=='m-${run.id}'].body.flag": small }
 
   - id: J-008
-    name: the AI fake answers thinking, redacted thinking and compaction as the API sends them, in JSON and streamed, compaction on demand and at a threshold, and refuses compaction the request didn't ask for
+    name: the AI fake answers thinking, redacted thinking and compaction, with the usage iterations a compaction reports, as the API sends them, in JSON and streamed, compaction on demand and at a threshold, and refuses compaction the request didn't ask for
     steps:
       - id: think
         do: app.request
@@ -215,6 +215,7 @@ scenarios:
             $.body.stop_reason: compaction
             "$.body.content[0].type": compaction
             "$.body.content[0].content": "Summary: the user asked to add two numbers."
+            $.body.usage: { input_tokens: 0, output_tokens: 0, iterations: [{ type: compaction, input_tokens: 144, output_tokens: 276 }] }
           matches: { "$.body.content[0].encrypted_content": "enc_sim_[0-9]+_0", "$.body.content[0].signature": "sig_sim_[0-9]+_0" }
           length: { $.body.content: 1 }
       - id: threshold-streamed
@@ -226,7 +227,7 @@ scenarios:
           contains:
             $.body_text:
               - '"delta":{"type":"compaction_delta","content":"Summary: the user asked to add two numbers.","encrypted_content":"enc_sim_'
-              - '"delta":{"stop_reason":"compaction","stop_sequence":null}'
+              - '"delta":{"stop_reason":"compaction","stop_sequence":null},"usage":{"output_tokens":0,"iterations":[{"type":"compaction","input_tokens":144,"output_tokens":276}]}'
       - id: not-asked
         do: app.request
         identity: anonymous
@@ -266,7 +267,7 @@ scenarios:
           absent: ["$.entries[0].body.items[0].secret"]
 
   - id: J-010
-    name: a scenario's respond answers send thinking, redacted thinking and compaction blocks, and the compaction stop reason, as a route file does
+    name: a scenario's respond answers send thinking, redacted thinking and compaction blocks, the compaction stop reason and usage iterations, as a route file does
     steps:
       - id: mark
         do: vendor.received
@@ -279,7 +280,7 @@ scenarios:
           route: think
           answers:
             - { anthropic: { content: [{ thinking: { text: "Weighing ${run.id}.", signature: "sig-${run.id}" } }, { redacted_thinking: "opaque-${run.id}" }, { text: "Answer ${run.id}." }] } }
-            - { anthropic: { content: [{ compaction: { content: "Summary ${run.id}." } }], stop_reason: compaction } }
+            - { anthropic: { content: [{ compaction: { content: "Summary ${run.id}." } }], stop_reason: compaction, usage: { input_tokens: 5, output_tokens: 7, iterations: [{ type: compaction, input_tokens: 160000, output_tokens: 900 }, { type: message, input_tokens: 5, output_tokens: 7 }] } } }
         expect: { equal: { $.active: true } }
       - id: think
         do: app.request
@@ -302,6 +303,7 @@ scenarios:
             $.body.stop_reason: compaction
             "$.body.content[0].type": compaction
             "$.body.content[0].content": "Summary ${run.id}."
+            $.body.usage: { input_tokens: 5, output_tokens: 7, iterations: [{ type: compaction, input_tokens: 160000, output_tokens: 900 }, { type: message, input_tokens: 5, output_tokens: 7 }] }
           length: { $.body.content: 1 }
       - id: served
         do: vendor.received
