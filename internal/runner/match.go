@@ -979,11 +979,11 @@ func holdsCutPart(v any, sh schema.Shape) bool {
 	switch v := v.(type) {
 	case map[string]any:
 		for k, e := range v {
-			if field, declared := sh.Declared(k); declared && field.Free() {
-				continue
-			}
 			if e == true && (k == cutRecordMarkName || strings.HasSuffix(k, cutMarkSuffix)) {
 				return true
+			}
+			if field, declared := sh.Declared(k); declared && field.Any() {
+				continue
 			}
 			if next, _ := sh.Field(k); holdsCutPart(e, next) {
 				return true
@@ -991,6 +991,9 @@ func holdsCutPart(v any, sh schema.Shape) bool {
 		}
 	case []any:
 		item := sh.Item()
+		if item.Any() {
+			return false
+		}
 		return slices.ContainsFunc(v, func(e any) bool { return holdsCutPart(e, item) })
 	}
 	return false
@@ -1009,14 +1012,16 @@ func factShape(factSchema any) schema.Shape {
 
 func shapeAt(sh schema.Shape, segs []expr.Segment) (schema.Shape, bool) {
 	for _, seg := range segs {
-		if seg.IsIndex || seg.Wildcard || seg.Filter != nil {
-			sh = sh.Item()
-			continue
+		next, declared := sh.Item(), true
+		if !seg.IsIndex && !seg.Wildcard && seg.Filter == nil {
+			if next, declared = sh.Declared(seg.Name); !declared {
+				next, _ = sh.Field(seg.Name)
+			}
 		}
-		if field, declared := sh.Declared(seg.Name); declared && field.Free() {
-			return field, true
+		if declared && next.Any() {
+			return next, true
 		}
-		sh, _ = sh.Field(seg.Name)
+		sh = next
 	}
 	return sh, false
 }

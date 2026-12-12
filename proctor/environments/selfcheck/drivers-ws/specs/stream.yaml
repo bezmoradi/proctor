@@ -256,3 +256,33 @@ scenarios:
         do: stream.received
         with: { where: { $.route: stream }, after: "${mark}" }
         expect: { excludes: { "$.entries[0].messages[0].text": "tail-${run.id}" } }
+
+  - id: W-011
+    name: a claim on a list that holds a message the sim cut, below the session it cut, fails rather than judge the start it kept
+    steps:
+      - id: mark
+        do: stream.received
+        with: {}
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: connect
+        do: app.connect
+        identity: anonymous
+        as: sock
+        with: { path: /v1/stream }
+        expect: { equal: { $.connected: true } }
+      - id: big
+        do: app.send
+        on: sock
+        with: { text: "${fill(70000)} tail-${run.id}" }
+        expect: { equal: { $.sent: true } }
+      - id: marked
+        do: stream.received
+        with: { where: { $.route: stream }, after: "${mark}" }
+        eventually: { within: 5s, every: 100ms }
+        expect: { equal: { $.count: 1, "$.entries[0].truncated": true, "$.entries[0].messages[0].text_truncated": true } }
+      - id: whole-list
+        do: stream.received
+        with: { where: { $.route: stream }, after: "${mark}" }
+        expect: { excludes: { "$.entries[0].messages": "tail-${run.id}" } }
+

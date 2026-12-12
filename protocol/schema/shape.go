@@ -78,15 +78,8 @@ func (s Shape) Declared(name string) (Shape, bool) {
 	return Shape{n: p}, ok
 }
 
-func (s Shape) Free() bool {
-	n := s.n
-	switch {
-	case n == nil:
-		return true
-	case n.always != nil:
-		return *n.always
-	}
-	return n.props == nil && n.additional == nil && n.items == nil && n.enum == nil
+func (s Shape) Any() bool {
+	return s.n != nil && s.Open()
 }
 
 func (s Shape) Fields() []string {
