@@ -43,6 +43,7 @@
           { "context": "Spelling", "integration_id": 15368 },
           { "context": "Workflows", "integration_id": 15368 },
           { "context": "Shell", "integration_id": 15368 },
+          { "context": "Python", "integration_id": 15368 },
           { "context": "Markdown", "integration_id": 15368 },
           { "context": "Links", "integration_id": 15368 },
           { "context": "Secrets", "integration_id": 15368 },

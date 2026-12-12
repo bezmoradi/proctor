@@ -628,6 +628,20 @@ jobs:
           persist-credentials: false
       - run: git ls-files -z '*.sh' | xargs -0 docker run --rm --network none -v "$PWD:/mnt:ro" -w /mnt "$SHELLCHECK_IMAGE" -S warning
 
+  python:
+    name: Python
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      RUFF_IMAGE: ghcr.io/astral-sh/ruff:0.14.10@sha256:4fa40e7ecb76ed74dc4e6715dc38cd14609a990f0dbbe9ba0b6d1385006a5c81
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: git ls-files -z '*.py' | xargs -0 docker run --rm --network none -v "$PWD:/mnt:ro" -w /mnt "$RUFF_IMAGE" check --isolated --no-cache --select F
+
   markdown:
     name: Markdown
     runs-on: ubuntu-24.04
