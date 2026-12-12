@@ -1,4 +1,6 @@
 project: proctor
+requires:
+  proctor: "0.18"
 manifest: manifest.yaml
 protected_paths: [examples/sample/proctor/]
 protected_owners: ["@bezmoradi"]
