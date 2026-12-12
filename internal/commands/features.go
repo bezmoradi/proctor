@@ -314,6 +314,7 @@ var features = []feature{
 	{"matchers.matches_numbers", "0.4.0"},
 	{"matchers.matches_references", "0.8.0"},
 	{"matchers.overflow", "0.1.0"},
+	{"matchers.overflow_from_end", "0.19.0"},
 	{"matchers.truncated_text", "0.3.0"},
 	{"matchers.value_claims", "0.8.0"},
 	{"mcp", "0.8.0"},

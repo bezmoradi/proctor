@@ -936,6 +936,8 @@ func overflowed(c check, fact any, op string) (string, string, bool) {
 	switch {
 	case len(segs) == 1 && !overflowJudged[c.kind]:
 		return at, why, true
+	case len(segs) > 1 && isList && segs[1].IsIndex && segs[1].Index < 0:
+		return at, why, true
 	case len(segs) > 1 && isList && (c.kind == "absent" || segs[1].Filter != nil):
 		if l := c.path.Prefix(2).Lookup(fact); !l.Found && (l.Miss == nil || len(l.Miss.Matches) == 0) {
 			return at, why, true

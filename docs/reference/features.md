@@ -317,6 +317,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `matchers.matches_numbers` | `matches` on a JSON number, matched as the fact's JSON writes it | Partly: on a path the driver's fact schema types as a number, such as a cli step's `$.exit_code` and `$.duration_ms` or an http step's `$.status`; not on a free-form part, such as an http `body` or a cli `stdout_json` |
 | `matchers.matches_references` | `${...}` in a `matches` pattern, inserted as literal text | Yes: a reference in a `matches` pattern |
 | `matchers.overflow` | On a list a driver left elements out of (`overflow: true`), every claim but `any`, `present` and those on an element that is there fails | No |
+| `matchers.overflow_from_end` | On a list whose driver left elements out (`overflow: true`), a claim by a negative index fails as one that can't be judged, since the last element there isn't the last one ([Paths](specifications.md#paths)) | No |
 | `matchers.truncated_text` | A claim on any text a driver marks as cut fails (HTTP-13) | No |
 | `matchers.value_claims` | A value, not a mapping, as an `any` or `none` claim, which claims the element itself: `any: { $.permissions: groups }` | Yes: a value as a claim |
 | `mcp` | The mcp driver: `mcp.connect`, `mcp.list_tools`, `mcp.list_resources`, `mcp.list_prompts`, `mcp.read_resource`, `mcp.call_tool` and `mcp.request` speak the Model Context Protocol to a server over Streamable HTTP ([mcp](drivers/apis.md#mcp)) | Yes: `official: mcp` |

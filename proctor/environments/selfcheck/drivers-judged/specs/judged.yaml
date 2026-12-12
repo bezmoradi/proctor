@@ -29,7 +29,7 @@ scenarios:
         expect: { length: { $.traces: 1 } }
 
   - id: J-002
-    name: a request the receiver refused overflows every later read, so none fails
+    name: a request the receiver refused overflows every later read, so none, and a claim on the last span counted from the end, fail
     steps:
       - id: refused
         do: otlp.request
@@ -39,7 +39,9 @@ scenarios:
       - id: none
         do: otel.spans
         with: { trace_id: 6b8efff798038103d269b633813fc60c }
-        expect: { none: { $.spans: { name: checkout } } }
+        expect:
+          none: { $.spans: { name: checkout } }
+          equal: { "$.spans[-1].name": checkout }
 
   - id: J-003
     name: the http driver redacts set-cookie, the sim redacts a vendor key, and a body cut at 64 KiB leaves none on the request log unjudged
