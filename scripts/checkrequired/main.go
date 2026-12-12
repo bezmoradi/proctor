@@ -184,8 +184,16 @@ func checkFilters(file, event string, filters any, r *report) {
 			r.add("%s: %s has %s, which can leave a pull request into %s without the workflow's checks, and a required check that never reports blocks it; remove it", file, event, key, defaultBranch)
 		}
 	}
-	if b, has := f["branches"]; has && !slices.Contains(texts(b), defaultBranch) {
-		r.add("%s: %s's branches don't name %s, so a pull request into %s doesn't start the workflow", file, event, defaultBranch, defaultBranch)
+	if b, has := f["branches"]; has {
+		names := texts(b)
+		if !slices.Contains(names, defaultBranch) {
+			r.add("%s: %s's branches don't name %s, so a pull request into %s doesn't start the workflow", file, event, defaultBranch, defaultBranch)
+		}
+		for _, n := range names {
+			if strings.HasPrefix(n, "!") {
+				r.add("%s: %s's branches hold the pattern %q, which can leave %s out after it is named; name the branches without !", file, event, n, defaultBranch)
+			}
+		}
 	}
 	if t, has := f["types"]; has {
 		given := texts(t)
