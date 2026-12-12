@@ -184,7 +184,9 @@ func ciApproval(ctx context.Context, o approvalOptions, stdout, stderr io.Writer
 	if err != nil {
 		return fail(exitError, "%v", err)
 	}
-	fmt.Fprintln(stdout, string(data))
+	if _, err := fmt.Fprintln(stdout, string(data)); err != nil {
+		return fail(exitError, "writing the decision: %v", err)
+	}
 	return exitOK
 }
 
