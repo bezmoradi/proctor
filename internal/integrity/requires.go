@@ -1025,7 +1025,12 @@ func pathFeatures(p expr.Path) []string {
 			switch {
 			case seg.Filter != nil:
 				out = append(out, "paths.filters")
-				walk(seg.Filter.Path)
+				if len(seg.Filter.Conds) > 1 {
+					out = append(out, "paths.filter_conditions")
+				}
+				for _, c := range seg.Filter.Conds {
+					walk(c.Path)
+				}
 			case seg.IsIndex && seg.Index < 0:
 				out = append(out, "paths.negative_indexes")
 			case !seg.IsIndex && !expr.Plain(seg.Name):

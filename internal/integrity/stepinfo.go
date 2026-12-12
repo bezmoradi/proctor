@@ -1005,8 +1005,14 @@ func scopeOf(ex *model.Expect) runScope {
 		}
 		segs := q.Segments()
 		for i, seg := range segs {
-			if seg.Filter != nil && seg.Filter.Text && runRef(seg.Filter.Value.(string)) {
-				out = append(out, expr.PathOf(segs[:i+1]).String())
+			if seg.Filter == nil {
+				continue
+			}
+			for _, c := range seg.Filter.Conds {
+				if c.Text && runRef(c.Value.(string)) {
+					out = append(out, expr.PathOf(segs[:i+1]).String())
+					break
+				}
 			}
 		}
 	}

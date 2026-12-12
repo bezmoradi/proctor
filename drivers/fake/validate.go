@@ -386,10 +386,15 @@ func (d *Driver) checkFactPath(pr problems, at, path string) {
 		return
 	}
 	el := segs[1]
-	if el.Filter != nil && len(el.Filter.Path) > 0 {
-		f := el.Filter.Path[0]
-		if !f.IsIndex && f.Filter == nil && !d.spec.field(f.Name) {
-			pr.add(RuleArgs, at, "%s filters on %q, which a mode %s entry doesn't have; its fields are %s", path, f.Name, d.mode, strings.Join(d.spec.fieldNames(), ", "))
+	if el.Filter != nil {
+		for _, c := range el.Filter.Conds {
+			if len(c.Path) == 0 {
+				continue
+			}
+			f := c.Path[0]
+			if !f.IsIndex && f.Filter == nil && !d.spec.field(f.Name) {
+				pr.add(RuleArgs, at, "%s filters on %q, which a mode %s entry doesn't have; its fields are %s", path, f.Name, d.mode, strings.Join(d.spec.fieldNames(), ", "))
+			}
 		}
 	}
 	if len(segs) < 3 || (!el.IsIndex && el.Filter == nil) {

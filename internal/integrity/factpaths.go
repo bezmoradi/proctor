@@ -271,15 +271,17 @@ func jsonType(v any) (string, bool) {
 }
 
 func filterShape(item schema.Shape, f *expr.Filter, at string) string {
-	operand := expr.PathOf(f.Path)
-	sh, why := walkShape(item, operand, at)
-	if why != "" {
-		return why
-	}
-	t, known := jsonType(f.Value)
-	key := strings.TrimPrefix(operand.String(), "$")
-	if known && !sh.Open() && !sh.Never() && !sh.Allows(t) {
-		return fmt.Sprintf("its filter compares @%s with %s, which is %s, but %s%s is %s, so the filter never picks an element", key, f.Literal, typeWords[t], at, key, sh.TypeText())
+	for _, c := range f.Conds {
+		operand := expr.PathOf(c.Path)
+		sh, why := walkShape(item, operand, at)
+		if why != "" {
+			return why
+		}
+		t, known := jsonType(c.Value)
+		key := strings.TrimPrefix(operand.String(), "$")
+		if known && !sh.Open() && !sh.Never() && !sh.Allows(t) {
+			return fmt.Sprintf("its filter compares @%s with %s, which is %s, but %s%s is %s, so the filter never picks an element", key, c.Literal, typeWords[t], at, key, sh.TypeText())
+		}
 	}
 	return ""
 }

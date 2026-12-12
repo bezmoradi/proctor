@@ -343,6 +343,7 @@ var features = []feature{
 	{"otel.secret_scan", "0.1.0"},
 	{"otel.secret_scan_once", "0.8.0"},
 	{"paths.bracket_names", "0.1.0"},
+	{"paths.filter_conditions", "0.17.1"},
 	{"paths.filters", "0.8.0"},
 	{"paths.negative_indexes", "0.8.0"},
 	{"policy_from", "0.1.0"},

@@ -1,6 +1,6 @@
 scenarios:
   - id: P-001
-    name: a filter or a negative index picks one element, and save takes a value from it
+    name: a filter or a negative index picks one element, a filter's comparisons joined by && pick the one element that holds them all, and save takes a value from it
     steps:
       - id: pick
         do: cli.run
@@ -17,6 +17,10 @@ scenarios:
         do: cli.run
         with: { command: fixed }
         expect: { equal: { $.exit_code: 0, "$.stdout_json.c[?@.state=='${state}'].id": a } }
+      - id: two
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0, "$.stdout_json.c[?@.state=='gone' && @.id=='b'].state": gone, "$.stdout_json.c[?@.id=='a' && @.state=='${state}'].n": 3 } }
 
   - id: P-002
     name: a filter that picks none or several elements fails, whatever the matcher

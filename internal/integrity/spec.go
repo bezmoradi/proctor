@@ -834,10 +834,14 @@ func (r *Report) checkExpect(p, where, never string, ex *model.Expect) {
 				}
 			}
 			if q, err := expr.ParseQuery(k); err == nil && list.name == "absent" {
-				if of, key, value, last := q.ElementFilter(); last {
-					claim := fmt.Sprintf("{ %q: %s }", key, value)
-					if key == model.ElementKey {
-						claim = value
+				if of, conds, last := q.ElementFilter(); last {
+					parts := make([]string, len(conds))
+					for i, c := range conds {
+						parts[i] = fmt.Sprintf("%q: %s", c.Operand, c.Literal)
+					}
+					claim := "{ " + strings.Join(parts, ", ") + " }"
+					if len(conds) == 1 && conds[0].Operand == model.ElementKey {
+						claim = conds[0].Literal
 					}
 					r.add(Invalid, "EXE-03", p, "%s: absent of %s names the element its filter picks, and would pass whenever no element matches; to say that no element has it, write none: { %q: %s }", where, k, of, claim)
 				}

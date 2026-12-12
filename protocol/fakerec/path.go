@@ -13,7 +13,7 @@ import (
 const (
 	maxQuotedBytes = 256
 	PathSyntax     = "$, .name, ['name'], [index], [-index], [*] for every element of a list and the filter [?@.name=='value']"
-	pathFilterText = "a filter is [?@.name=='value']: @ for the element, the path of one of its values, == and a quoted text, a number, true, false or null"
+	pathFilterText = "a filter is [?@.name=='value']: @ for the element, the path of one of its values, == and a quoted text, a number, true, false or null, with more such comparisons joined by &&"
 )
 
 var pathNumberRE = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?`)
@@ -27,6 +27,10 @@ type pathStep struct {
 }
 
 type pathFilter struct {
+	conds []pathCond
+}
+
+type pathCond struct {
 	path    []pathStep
 	value   any
 	literal string
@@ -143,52 +147,73 @@ func pathFilterAt(s, rest string) (*pathFilter, int, error) {
 	bad := func(format string, args ...any) (*pathFilter, int, error) {
 		return nil, 0, fmt.Errorf("%q: %s; %s", s, fmt.Sprintf(format, args...), pathFilterText)
 	}
-	rest = strings.TrimLeft(rest, " ")
-	if !strings.HasPrefix(rest, "@") {
-		return bad("the filter must start with @")
-	}
-	operand, after, err := pathSteps(s, rest[1:], false)
-	if err != nil {
-		return nil, 0, err
-	}
-	rest = strings.TrimLeft(after, " ")
-	if !strings.HasPrefix(rest, "==") {
-		return bad("the filter has no == after its path")
-	}
-	rest = strings.TrimLeft(rest[2:], " ")
-	f := &pathFilter{path: operand}
-	switch {
-	case rest == "" || rest[0] == ']':
-		return bad("the filter has no value after ==")
-	case rest[0] == '\'' || rest[0] == '"':
-		text, n, err := quotedText(rest, true)
+	f := &pathFilter{}
+	for {
+		rest = strings.TrimLeft(rest, " ")
+		if !strings.HasPrefix(rest, "@") {
+			if len(f.conds) > 0 {
+				return bad("each comparison after && must start with @")
+			}
+			return bad("the filter must start with @")
+		}
+		operand, after, err := pathSteps(s, rest[1:], false)
 		if err != nil {
-			return nil, 0, fmt.Errorf("%q: the filter's value: %v", s, err)
+			return nil, 0, err
 		}
-		f.value, f.literal = text, rest[:n]
-		rest = rest[n:]
-	case strings.HasPrefix(rest, "true"):
-		f.value, f.literal, rest = true, "true", rest[4:]
-	case strings.HasPrefix(rest, "false"):
-		f.value, f.literal, rest = false, "false", rest[5:]
-	case strings.HasPrefix(rest, "null"):
-		f.value, f.literal, rest = nil, "null", rest[4:]
-	default:
-		num := pathNumberRE.FindString(rest)
-		if num == "" {
-			return bad("the value at %q isn't a quoted text, a number, true, false or null", rest)
+		rest = strings.TrimLeft(after, " ")
+		if !strings.HasPrefix(rest, "==") {
+			return bad("the filter has no == after its path")
 		}
-		f.value, f.literal = json.Number(num), num
-		rest = rest[len(num):]
-	}
-	rest = strings.TrimLeft(rest, " ")
-	switch {
-	case strings.HasPrefix(rest, "&&"), strings.HasPrefix(rest, "||"):
-		return bad("a filter takes one comparison, not %s", rest[:2])
-	case !strings.HasPrefix(rest, "]"):
-		return bad("expected ] after the value %s", f.literal)
+		rest = strings.TrimLeft(rest[2:], " ")
+		c := pathCond{path: operand}
+		switch {
+		case rest == "" || rest[0] == ']':
+			return bad("the filter has no value after ==")
+		case rest[0] == '\'' || rest[0] == '"':
+			text, n, err := quotedText(rest, true)
+			if err != nil {
+				return nil, 0, fmt.Errorf("%q: the filter's value: %v", s, err)
+			}
+			c.value, c.literal = text, rest[:n]
+			rest = rest[n:]
+		case strings.HasPrefix(rest, "true"):
+			c.value, c.literal, rest = true, "true", rest[4:]
+		case strings.HasPrefix(rest, "false"):
+			c.value, c.literal, rest = false, "false", rest[5:]
+		case strings.HasPrefix(rest, "null"):
+			c.value, c.literal, rest = nil, "null", rest[4:]
+		default:
+			num := pathNumberRE.FindString(rest)
+			if num == "" {
+				return bad("the value at %q isn't a quoted text, a number, true, false or null", rest)
+			}
+			c.value, c.literal = json.Number(num), num
+			rest = rest[len(num):]
+		}
+		f.conds = append(f.conds, c)
+		rest = strings.TrimLeft(rest, " ")
+		switch {
+		case strings.HasPrefix(rest, "&&"):
+			rest = rest[2:]
+			continue
+		case strings.HasPrefix(rest, "||"):
+			return bad("a filter joins comparisons only with &&, not ||")
+		case !strings.HasPrefix(rest, "]"):
+			return bad("expected ] or && after the value %s", c.literal)
+		}
+		break
 	}
 	return f, start - len(rest) + 1, nil
+}
+
+func (f *pathFilter) picks(el any) bool {
+	for _, c := range f.conds {
+		got := selectPath(el, c.path)
+		if len(got) != 1 || !JSONEqual(c.value, got[0]) {
+			return false
+		}
+	}
+	return true
 }
 
 func plainNameLen(s string) int {
@@ -266,8 +291,7 @@ func selectPath(doc any, steps []pathStep) []any {
 					continue
 				}
 				for _, el := range arr {
-					got := selectPath(el, st.filter.path)
-					if len(got) == 1 && JSONEqual(st.filter.value, got[0]) {
+					if st.filter.picks(el) {
 						next = append(next, el)
 					}
 				}

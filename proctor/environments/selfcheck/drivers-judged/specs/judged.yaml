@@ -51,11 +51,11 @@ scenarios:
       - id: login
         do: app.request
         identity: anonymous
-        with: { method: POST, path: /login, headers: { X-Api-Key: fixture }, body: { user: proctor } }
+        with: { method: POST, path: /login, headers: { X-Api-Key: fixture }, body: { user: proctor, roles: [{ name: admin, on: false }, { name: viewer, on: true }] } }
         expect: { equal: { $.status: 200, $.body.ok: true, "$.headers.set-cookie[0]": "vendor-session=sim-token; Path=/; HttpOnly" } }
       - id: logged-in
         do: vendor.received
-        with: { where: { $.route: login }, after: "${mark}" }
+        with: { where: { $.route: login, "$.body.roles[?@.name=='viewer' && @.on==true].name": viewer }, after: "${mark}" }
         expect:
           equal: { $.count: 1, "$.entries[0].headers['x-api-key'][0]": "[redacted]" }
       - id: upload
