@@ -310,7 +310,7 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 	elapsed := time.Since(start).Round(time.Millisecond)
 	vacuity := ""
 	if t.mode == modeNever && last.vacuous {
-		vacuity = vacuityOf(checks, last, op.Name)
+		vacuity = vacuityOf(checks, last, op)
 	}
 	r.keepFact(&sr, last.fact, op.Redact, t)
 	sr.Result = Pass
@@ -383,7 +383,7 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 			at = sel.At.String()
 			a.At = at
 		}
-		kept, mark, isCut := truncatedText(check{kind: "equal", target: at, path: path}, last.fact, got)
+		kept, mark, isCut := truncatedText(check{kind: "equal", target: at, path: path}, last.fact, got, op.FactSchema)
 		switch {
 		case !ok && sel.Miss != nil:
 			a.Result, a.Message = Fail, "nothing to save: "+sel.Miss.Error()
@@ -520,7 +520,7 @@ func (r *Runner) scanFact(h *host, window uint64, paths []string, fact any) []le
 	return sameMessage(out)
 }
 
-func vacuityOf(checks []check, s sampleResult, op string) string {
+func vacuityOf(checks []check, s sampleResult, op protocol.Operation) string {
 	var why []string
 	add := func(w string) {
 		if slices.Contains(why, w) {
@@ -536,9 +536,9 @@ func vacuityOf(checks []check, s sampleResult, op string) string {
 		got, _ := c.path.Select(s.fact)
 		if text, bad := invalidBody(c, s.fact); bad {
 			add(fmt.Sprintf("the response body isn't valid JSON (%s: %s)", invalidMarkName, text))
-		} else if _, mark, cut := truncatedText(c, s.fact, got); cut {
+		} else if _, mark, cut := truncatedText(c, s.fact, got, op.FactSchema); cut {
 			add(fmt.Sprintf("the text of %s was cut (%s: true)", c.target, mark))
-		} else if list, _, over := overflowed(c, s.fact, op); over {
+		} else if list, _, over := overflowed(c, s.fact, op.Name); over {
 			unit := "records"
 			if isStream(s.fact) {
 				unit = "frames"
@@ -631,7 +631,7 @@ func (r *Runner) sample(ctx context.Context, h *host, op protocol.Operation, arg
 	r.scrubHeaders(res.Fact)
 	s := sampleResult{handle: res.Handle, fact: res.Fact, ev: res.Evidence, pass: true, leaks: r.scanFact(h, window, op.Scan, res.Fact), local: local}
 	for _, c := range checks {
-		a := r.judge(c, res.Fact, op.Redact, op.Name)
+		a := r.judge(c, res.Fact, op)
 		if a.Result != Pass {
 			s.pass = false
 		}
@@ -798,7 +798,7 @@ func unsavedSecrets(held []heldSecret) []Assertion {
 
 func (r *Runner) holds(checks []check, fact any, op protocol.Operation) bool {
 	for _, c := range checks {
-		if r.judge(c, fact, op.Redact, op.Name).Result != Pass {
+		if r.judge(c, fact, op).Result != Pass {
 			return false
 		}
 	}
@@ -812,7 +812,7 @@ func (r *Runner) chooseAlternative(s *sampleResult, alts [][]check, op protocol.
 		pass := true
 		var asserts []Assertion
 		for _, c := range checks {
-			a := r.judge(c, s.fact, op.Redact, op.Name)
+			a := r.judge(c, s.fact, op)
 			if a.Result != Pass {
 				pass = false
 			}

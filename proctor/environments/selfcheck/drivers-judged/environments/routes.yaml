@@ -10,7 +10,7 @@ routes:
     respond: { json: { stored: true } }
   - id: items
     match: { method: GET, path: "/catalog/{run}" }
-    respond: { json: { items: [{ id: 1, truncated: true }, { id: 2, truncated: false }] } }
+    respond: { json: { items: [{ id: 1, truncated: true }, { id: 2, truncated: false }], note_text: kept, note_truncated: true } }
   - id: think
     match: { method: POST, path: /v1/messages, anthropic: { prompt_matches: '(?s)think-.*' } }
     respond:

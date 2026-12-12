@@ -299,6 +299,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `manifest.split` | `split: scenarios` on a manifest entry, which shares the file's scenarios and tables out among instances one by one (ENV-04) | Yes: `split` |
 | `matchers.absent_parent` | `absent` on a path below `$.body` fails as one that can't be judged when the field above the path is missing or isn't an object (or a list, for an index) ([Matchers](specifications.md#matchers)) | No |
 | `matchers.absent_parent_facts` | `absent` on a path of two or more parts fails as one that can't be judged when the field above the path is missing or isn't an object (or a list, for an index), in every driver's fact ([Matchers](specifications.md#matchers)) | No |
+| `matchers.app_data_marks` | Inside a field a driver's `fact_schema` declares as any value, such as an http `body` or a ws message's `json`, the application's own `<x>_text` beside `<x>_truncated: true`, or `truncated: true`, is judged as data, not as a cut ([Cut text](specifications.md#cut-text)) | No |
 | `matchers.at_least` | The `at_least` matcher, a lower bound on a JSON number | Yes: `at_least` |
 | `matchers.at_most` | The `at_most` matcher, an upper bound on a JSON number | Yes: `at_most` |
 | `matchers.contains_each_some` | `contains` takes `{ each: ... }` or `{ some: ... }` to judge every element, or one of them, that a filter on its path picks ([Matchers](specifications.md#matchers)) | Yes: `each` or `some` in `contains` |

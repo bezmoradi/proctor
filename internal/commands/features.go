@@ -296,6 +296,7 @@ var features = []feature{
 	{"manifest.split", "0.8.0"},
 	{"matchers.absent_parent", "0.8.0"},
 	{"matchers.absent_parent_facts", "0.8.0"},
+	{"matchers.app_data_marks", "0.18.1"},
 	{"matchers.at_least", "0.8.0"},
 	{"matchers.at_most", "0.8.0"},
 	{"matchers.contains_each_some", "0.8.0"},

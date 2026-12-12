@@ -232,7 +232,7 @@ scenarios:
         expect: { equal: { $.status: 500 } }
 
   - id: J-009
-    name: an object of the application's own that holds truncated true is judged as any other, in a response and in a request a fake recorded whole
+    name: an object of the application's own that holds truncated true, or note_text beside note_truncated true, is judged as any other, in a response and in a request a fake recorded whole
     steps:
       - id: items
         do: app.request
@@ -243,6 +243,7 @@ scenarios:
             $.status: 200
             $.body.items: [{ id: 1, truncated: true }, { id: 2, truncated: false }]
             "$.body.items[0]": { id: 1, truncated: true }
+            $.body.note_text: kept
           none: { $.body.items: { id: 3 } }
           absent: ["$.body.items[0].secret"]
       - id: mark

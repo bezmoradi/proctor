@@ -217,7 +217,7 @@ scenarios:
         expect: { equal: { $.count: 2, "$.entries[1].text_frames": 1 } }
 
   - id: W-010
-    name: a message the sim cut at 64 KiB is marked text_truncated, and a claim on its text fails rather than judge the start it kept
+    name: a message the sim cut at 64 KiB is marked text_truncated, and a claim on its text fails rather than judge the start it kept, while a message's JSON of the application's own, holding note_text beside note_truncated true, is judged as any other, though the session holding it was cut
     steps:
       - id: mark
         do: stream.received
@@ -235,11 +235,23 @@ scenarios:
         on: sock
         with: { text: "${fill(70000)} tail-${run.id}" }
         expect: { equal: { $.sent: true } }
+      - id: app-json
+        do: app.send
+        on: sock
+        with: { text: '{"note_text":"kept","note_truncated":true}' }
+        expect: { equal: { $.sent: true } }
       - id: marked
         do: stream.received
         with: { where: { $.route: stream }, after: "${mark}" }
         eventually: { within: 5s, every: 100ms }
         expect: { equal: { $.count: 1, "$.entries[0].truncated": true, "$.entries[0].messages[0].text_truncated": true } }
+      - id: app-data
+        do: stream.received
+        with: { where: { $.route: stream }, after: "${mark}" }
+        expect:
+          equal:
+            "$.entries[0].messages[1].json": { note_text: kept, note_truncated: true }
+            "$.entries[0].messages[1].json.note_text": kept
       - id: text-claim
         do: stream.received
         with: { where: { $.route: stream }, after: "${mark}" }

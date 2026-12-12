@@ -70,6 +70,25 @@ func (s Shape) Field(name string) (Shape, bool) {
 	return Shape{n: s.n.additional}, true
 }
 
+func (s Shape) Declared(name string) (Shape, bool) {
+	if s.n == nil || s.n.always != nil {
+		return Shape{}, false
+	}
+	p, ok := s.n.props[name]
+	return Shape{n: p}, ok
+}
+
+func (s Shape) Free() bool {
+	n := s.n
+	switch {
+	case n == nil:
+		return true
+	case n.always != nil:
+		return *n.always
+	}
+	return n.props == nil && n.additional == nil && n.items == nil && n.enum == nil
+}
+
 func (s Shape) Fields() []string {
 	if s.n == nil {
 		return nil

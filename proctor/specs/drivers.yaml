@@ -444,15 +444,16 @@ scenarios:
             "$.stdout_json.scenarios[8].id": W-009
             "$.stdout_json.scenarios[8].result": PASS
             "$.stdout_json.scenarios[9].id": W-010
-            "$.stdout_json.scenarios[9].steps[3].result": PASS
-            "$.stdout_json.scenarios[9].steps[4].result": FAIL
+            "$.stdout_json.scenarios[9].steps[4].result": PASS
+            "$.stdout_json.scenarios[9].steps[5].result": PASS
+            "$.stdout_json.scenarios[9].steps[6].result": FAIL
             "$.stdout_json.scenarios[10].id": W-101
           length: { $.stdout_json.instances.runs: 2, "$.stdout_json.scenarios[6].steps[5].assertions": 1 }
           matches:
             $.stdout_text: '(?s).*"specifications": \[\s*"stream"\s*\].*"specifications": \[\s*"alone"\s*\].*|(?s).*"specifications": \[\s*"alone"\s*\].*"specifications": \[\s*"stream"\s*\].*'
           contains:
             "$.stdout_json.scenarios[6].steps[5].message": "the secret saved as \"grant\" is in what the application sent to stream, the fake of a service it calls, at $.entries[1].messages[0].json.grant (shown as [redacted])"
-            "$.stdout_json.scenarios[9].steps[4].assertions[0].message": "$.entries[0].messages[0].text was cut at 65536 bytes (text_truncated: true)"
+            "$.stdout_json.scenarios[9].steps[6].assertions[0].message": "$.entries[0].messages[0].text was cut at 65536 bytes (text_truncated: true)"
       - id: http-fake-on-ws-sim
         do: cli.run
         with:
