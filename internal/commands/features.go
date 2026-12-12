@@ -421,6 +421,7 @@ var features = []feature{
 	{"run.base_environment_instances", "0.13.0"},
 	{"run.base_environment_modes", "0.8.1"},
 	{"run.brief", "0.8.0"},
+	{"run.brief_differences", "0.17.1"},
 	{"run.browser_screenshots", "0.8.0"},
 	{"run.findings_one_pass", "0.8.0"},
 	{"run.github_event", "0.8.0"},

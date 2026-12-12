@@ -11,7 +11,10 @@ import (
 	"proctor/internal/runner"
 )
 
-const runBriefDetailLimit = 400
+const (
+	runBriefDetailLimit = 400
+	runBriefHeadKept    = 160
+)
 
 type briefDoc struct {
 	Result     string   `json:"result"`
@@ -246,5 +249,16 @@ func assertionLine(a runner.Assertion) string {
 	for _, why := range a.Redacted {
 		text.WriteString("; " + why)
 	}
-	return label + ": " + text.String()
+	head := []rune(label + ": " + text.String())
+	if len(a.Differences) == 0 {
+		return string(head)
+	}
+	tail := []rune("; " + a.Differences[0])
+	if len(tail) > runBriefDetailLimit-runBriefHeadKept {
+		tail = append(tail[:runBriefDetailLimit-runBriefHeadKept-1], '…')
+	}
+	if room := runBriefDetailLimit - len(tail); len(head) > room {
+		head = append(head[:room-1], '…')
+	}
+	return string(head) + string(tail)
 }
