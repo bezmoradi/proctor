@@ -168,7 +168,7 @@ func (j *Journal) reset() {
 func (j *Journal) Received(sc fakerec.Scope) (fakerec.Answer, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	b := fakerec.NewBuilder(sc)
+	b := fakerec.NewBuilder(sc, "text", "html", "attachments")
 	b.Dropped(j.dropped+1, fmt.Sprintf("the sim's log, which keeps the newest %d records and %d MiB", MaxKept, MaxKeptBytes>>20))
 	for _, e := range j.entries {
 		if e.seq <= sc.After {

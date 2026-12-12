@@ -134,3 +134,24 @@ scenarios:
         with: { where: { $.route: nosuch } }
         eventually: { within: 5s, every: 100ms }
         expect: { any: { $.entries: { status: 200 } } }
+
+  - id: J-007
+    name: a request whose body was cut counts as out of a read only when a field that wasn't cut leaves it out, and a where on its body can't decide it
+    steps:
+      - id: mark
+        do: vendor.received
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: upload
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /upload, body: { model: "m-${run.id}", pad: "${fill(70000)}" } }
+        expect: { equal: { $.status: 200, $.body.stored: true } }
+      - id: other-route
+        do: vendor.received
+        with: { where: { $.route: login }, after: "${mark}" }
+        expect: { equal: { $.count: 0 } }
+      - id: by-body
+        do: vendor.received
+        with: { where: { $.route: upload, $.body.model: "m-${run.id}" }, after: "${mark}" }
+        expect: { equal: { $.count: 0 } }
