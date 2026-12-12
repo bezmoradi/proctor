@@ -181,7 +181,7 @@ func (r *Runner) prepareChecks(ex *model.Expect, vars expr.Vars) ([]check, error
 				return nil, fmt.Errorf("%s %s: %v", b.kind, key, err)
 			}
 			if _, isNumber := expr.Number(want); !isNumber {
-				return nil, fmt.Errorf("%s %s: %s holds %s, which is not a number", b.kind, key, expr.ToText(b.bounds[key]), compactJSON(want))
+				return nil, fmt.Errorf("%s %s: %s holds %s, which is not a number", b.kind, key, expr.ToText(b.bounds[key]), CompactJSON(want))
 			}
 			c := newCheck(b.kind, key)
 			c.want = want
@@ -1229,7 +1229,7 @@ func (r *Runner) responseCause(fact any, red []string) string {
 		var parts []string
 		for _, k := range []string{"error", "message"} {
 			if v, has := body[k]; has {
-				parts = append(parts, k+" "+compactJSON(r.redactValue("$.body."+k, v, red)))
+				parts = append(parts, k+" "+CompactJSON(r.redactValue("$.body."+k, v, red)))
 			}
 		}
 		if len(parts) > 0 {
@@ -1241,7 +1241,7 @@ func (r *Runner) responseCause(fact any, red []string) string {
 	case obj[cutTextName] != nil:
 		text, _ = r.redactValue("$."+cutTextName, obj[cutTextName], red).(string)
 	case obj["body"] != nil:
-		text = compactJSON(r.redactValue("$.body", obj["body"], red))
+		text = CompactJSON(r.redactValue("$.body", obj["body"], red))
 	}
 	if text == "" {
 		return ""
@@ -1252,7 +1252,7 @@ func (r *Runner) responseCause(fact any, red []string) string {
 	return "body " + text
 }
 
-func compactJSON(v any) string {
+func CompactJSON(v any) string {
 	var b strings.Builder
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)

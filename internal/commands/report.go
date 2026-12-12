@@ -98,10 +98,7 @@ func reportShow(o reportOptions, args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if o.json {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		_ = enc.Encode(map[string]any{"report": path, "scenarios": picked})
-		return exitOK
+		return writeJSON(stdout, stderr, "proctor report show", map[string]any{"report": path, "scenarios": picked}, exitOK)
 	}
 	for i, sc := range picked {
 		if i > 0 {

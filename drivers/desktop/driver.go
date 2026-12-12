@@ -446,12 +446,15 @@ func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 		return protocol.ReadyResult{Ready: false, Detail: err.Error()}, nil
 	}
 	var ping struct {
-		Display string          `json:"display"`
-		Tools   map[string]bool `json:"tools"`
-		ATSPI   bool            `json:"atspi"`
+		Display      string          `json:"display"`
+		Tools        map[string]bool `json:"tools"`
+		ATSPIMissing *string         `json:"atspi_missing"`
 	}
 	if err := decodeAnswer(res, &ping); err != nil {
 		return protocol.ReadyResult{Ready: false, Detail: fmt.Sprintf("the helper's answer to ping doesn't read: %v (%s)", err, SessionRule)}, nil
+	}
+	if ping.ATSPIMissing == nil {
+		return protocol.ReadyResult{Ready: false, Detail: fmt.Sprintf("the helper's answer to ping doesn't say whether AT-SPI is available (%s)", SessionRule)}, nil
 	}
 	if !ping.Tools["xdotool"] {
 		return protocol.ReadyResult{Ready: false, Detail: fmt.Sprintf("the X display %s answers, but xdotool isn't installed where the wrapper leads; the driver's image recipe installs it (%s)", ping.Display, SessionRule)}, nil
@@ -462,8 +465,8 @@ func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 			missing = append(missing, t)
 		}
 	}
-	if !ping.ATSPI {
-		missing = append(missing, "AT-SPI (python3-gi with gir1.2-atspi-2.0)")
+	if *ping.ATSPIMissing != "" {
+		missing = append(missing, fmt.Sprintf("AT-SPI (python3-gi with gir1.2-atspi-2.0: %s)", *ping.ATSPIMissing))
 	}
 	detail := fmt.Sprintf("the helper answers through the wrapper %s, and the X display %s and xdotool work", d.wrapper.path, ping.Display)
 	if len(missing) > 0 {

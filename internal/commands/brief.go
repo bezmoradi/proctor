@@ -43,7 +43,9 @@ type briefDoc struct {
 func emitBrief(report string, stdout, stderr io.Writer, render func(w io.Writer, asJSON bool) int) int {
 	var buf bytes.Buffer
 	code := render(&buf, true)
-	if report != "" {
+	if buf.Len() == 0 {
+		code = max(code, exitError)
+	} else if report != "" {
 		if err := writePrivate(report, buf.Bytes()); err != nil {
 			fmt.Fprintf(stderr, "proctor: writing the report: %s\n", safe(err.Error()))
 			if code == exitOK {

@@ -57,7 +57,17 @@ func addStopped(doc map[string]any, out *runner.Outcome) {
 
 const outsideGitNote = "not a Git repository: the folder was read as it is"
 
-func write(w io.Writer, asJSON bool, title string, r *integrity.Report, dc *driverCheck, code int, result string) int {
+func writeJSON(w, stderr io.Writer, command string, v any, code int) int {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(v); err != nil {
+		fmt.Fprintf(stderr, "%s: writing the JSON output: %s\n", command, safe(err.Error()))
+		return max(code, exitError)
+	}
+	return code
+}
+
+func write(w, stderr io.Writer, asJSON bool, title string, r *integrity.Report, dc *driverCheck, code int, result string) int {
 	if dc == nil {
 		dc = &driverCheck{}
 	}
@@ -66,8 +76,6 @@ func write(w io.Writer, asJSON bool, title string, r *integrity.Report, dc *driv
 		errs = dc.setup.Msgs
 	}
 	if asJSON {
-		enc := json.NewEncoder(w)
-		enc.SetIndent("", "  ")
 		doc := map[string]any{"result": result, "exit_code": code, "mode": "local", "report": r}
 		if dc.drivers != nil {
 			doc["drivers"] = dc.drivers
@@ -82,8 +90,7 @@ func write(w io.Writer, asJSON bool, title string, r *integrity.Report, dc *driv
 		if dc.stopped != nil {
 			addStopped(doc, dc.stopped)
 		}
-		_ = enc.Encode(doc)
-		return code
+		return writeJSON(w, stderr, "proctor "+strings.ToLower(title), doc, code)
 	}
 	fmt.Fprintf(w, "PROCTOR %s  (local, non-authoritative)\n\n", title)
 	if r.Commit != "" {
@@ -1064,6 +1071,7 @@ const excludedContext = 80
 
 func describe(a runner.Assertion) string {
 	msg := a.Message
+	want, got := shownCut(a.Expected, a.ExpectedCut), shownCut(a.Actual, a.ActualCut)
 	switch {
 	case a.CutAt > 0 && a.Expected == nil:
 		return msg
@@ -1071,41 +1079,42 @@ func describe(a runner.Assertion) string {
 		if a.Expected == nil {
 			return msg
 		}
-		return fmt.Sprintf("%s: expected %s", msg, shown(a.Expected))
-	case a.Present && a.Kind == "excludes" && a.Result == runner.Fail && isText(a.Actual):
-		want, _ := a.Expected.(string)
-		text := a.Actual.(string)
-		if at := strings.Index(text, want); want != "" && at >= 0 {
-			return fmt.Sprintf("%s: %s, in %s", msg, shown(a.Expected), show(around(text, at, len(want))))
+		return fmt.Sprintf("%s: expected %s", msg, want)
+	case a.Present && a.Kind == "excludes" && a.Result == runner.Fail && a.ExpectedCut == 0 && isTextOf(a.Actual, a.ActualCut):
+		excluded, _ := a.Expected.(string)
+		text, _ := textOf(a.Actual, a.ActualCut)
+		at := strings.Index(text, excluded)
+		if excluded != "" && at >= 0 && (a.ActualCut == 0 || at+len(excluded)+excludedContext < len(text)) {
+			return fmt.Sprintf("%s: %s, in %s", msg, want, show(around(text, at, len(excluded))))
 		}
-		return fmt.Sprintf("%s: %s", msg, shown(a.Expected))
+		return fmt.Sprintf("%s: %s", msg, want)
 	case a.Present && a.Kind == "differs" && a.Result == runner.Fail:
-		return fmt.Sprintf("%s: got %s", msg, shown(a.Actual))
+		return fmt.Sprintf("%s: got %s", msg, got)
 	case (a.Kind == "at_least" || a.Kind == "at_most") && a.Expected != nil:
-		bound := strings.ReplaceAll(a.Kind, "_", " ") + " " + shown(a.Expected)
+		bound := strings.ReplaceAll(a.Kind, "_", " ") + " " + want
 		switch {
 		case !a.Present:
 			return fmt.Sprintf("expected %s, but %s", bound, msg)
 		case strings.HasPrefix(msg, "not "):
-			return fmt.Sprintf("%s; got %s", msg, shown(a.Actual))
+			return fmt.Sprintf("%s; got %s", msg, got)
 		}
-		return fmt.Sprintf("%s: expected %s, got %s", msg, bound, shown(a.Actual))
+		return fmt.Sprintf("%s: expected %s, got %s", msg, bound, got)
 	case !a.Present && (a.Kind == "differs" || a.Kind == "excludes"):
 		return msg
 	case !a.Present && a.Expected != nil:
-		return fmt.Sprintf("expected %s, but %s", shown(a.Expected), msg)
+		return fmt.Sprintf("expected %s, but %s", want, msg)
 	case !a.Present:
 		return msg
 	case (a.Kind == "keys" || a.Kind == "length") && !strings.HasPrefix(msg, "not "):
 		return msg
 	case a.Expected == nil || strings.HasPrefix(msg, "not "):
-		return fmt.Sprintf("%s; got %s", msg, shown(a.Actual))
+		return fmt.Sprintf("%s; got %s", msg, got)
 	}
-	return fmt.Sprintf("%s: expected %s, got %s", msg, shown(a.Expected), shown(a.Actual))
+	return fmt.Sprintf("%s: expected %s, got %s", msg, want, got)
 }
 
-func isText(v any) bool {
-	_, ok := v.(string)
+func isTextOf(v any, cut int) bool {
+	_, ok := textOf(v, cut)
 	return ok
 }
 
@@ -1136,10 +1145,22 @@ func shown(v any) string {
 	return runner.ShortValue(v, shownBytes)
 }
 
-func show(v any) string {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return fmt.Sprint(v)
+func shownCut(v any, cut int) string {
+	kept, isText := v.(string)
+	if cut == 0 || !isText {
+		return shown(v)
 	}
-	return string(b)
+	return runner.ShortCut(kept, cut, shownBytes)
+}
+
+func textOf(v any, cut int) (string, bool) {
+	t, isText := v.(string)
+	if cut == 0 || !isText {
+		return t, isText
+	}
+	return runner.CutText(t)
+}
+
+func show(v any) string {
+	return runner.CompactJSON(v)
 }

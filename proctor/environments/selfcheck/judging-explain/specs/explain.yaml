@@ -46,3 +46,65 @@ scenarios:
         with: { command: ignore }
         expect:
           equal: { $.exit_code: -1, $.timed_out: true, $.killed: true }
+  - id: E-005
+    name: matches with a leading (?s).* says where the rest of the pattern gets furthest in the text
+    steps:
+      - id: wrapped
+        do: cli.run
+        with: { command: wrapped }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: '(?s).*cannot create the folder made-RUNID/a: file name too long.*' }
+  - id: E-006
+    name: matches says the pattern stops after the last character it took, when only the end of the text is left over
+    steps:
+      - id: status
+        do: cli.run
+        with: { command: status }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "header\nstatus line" }
+  - id: E-007
+    name: matches with a leading (?s).* says the rest of the pattern stops after the last character it took
+    steps:
+      - id: status
+        do: cli.run
+        with: { command: status }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: '(?s).*status line' }
+  - id: E-008
+    name: matches with a leading .* on a text with no line break says the rest starts nowhere, without asking for (?s)
+    steps:
+      - id: oneline
+        do: cli.run
+        with: { command: oneline }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: '.*zzz.*' }
+  - id: E-009
+    name: a failed claim on a text longer than 64 KiB shows the same in the terminal, under --brief and in report show, and the report keeps its start unescaped
+    steps:
+      - id: tags
+        do: cli.run
+        with: { command: tags }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: x }
+  - id: E-010
+    name: a failed excludes on a text longer than 64 KiB shows where the excluded text is, also under --brief
+    steps:
+      - id: tags
+        do: cli.run
+        with: { command: tags }
+        expect:
+          equal: { $.exit_code: 0 }
+          excludes: { $.stdout_text: needle }
+  - id: E-011
+    name: a failed claim prints <, > and & in a value as they are, not as JSON escapes
+    steps:
+      - id: html
+        do: cli.run
+        with: { command: html }
+        expect:
+          equal: { $.exit_code: 0 }
+          excludes: { $.stdout_text: bold }

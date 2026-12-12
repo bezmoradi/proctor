@@ -2,7 +2,6 @@ package commands
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -136,7 +135,9 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 		code = dc.setup.ExitCode
 	}
 	if code != exitOK {
-		return emit(func(w io.Writer, asJSON bool) int { return write(w, asJSON, "MUTATE", rep, dc, code, resultName(code)) })
+		return emit(func(w io.Writer, asJSON bool) int {
+			return write(w, stderr, asJSON, "MUTATE", rep, dc, code, resultName(code))
+		})
 	}
 	mutants, specs, err := selectMutation(rep, chosen, picked)
 	if err != nil {
@@ -259,7 +260,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 		Selected: mutateSelection{Mutants: mutantIDs(mutants), Scenarios: picked, KilledByOnly: o.killedByOnly, BaselineScenarios: baselineIDs, unnamed: unnamed},
 		Outcome:  out,
 	}
-	return emit(func(w io.Writer, asJSON bool) int { return writeMutate(w, asJSON, doc) })
+	return emit(func(w io.Writer, asJSON bool) int { return writeMutate(w, stderr, asJSON, doc) })
 }
 
 type mutateDoc struct {
@@ -294,12 +295,9 @@ type mutateSelection struct {
 	unnamed string
 }
 
-func writeMutate(w io.Writer, asJSON bool, doc mutateDoc) int {
+func writeMutate(w, stderr io.Writer, asJSON bool, doc mutateDoc) int {
 	if asJSON {
-		enc := json.NewEncoder(w)
-		enc.SetIndent("", "  ")
-		_ = enc.Encode(doc)
-		return doc.ExitCode
+		return writeJSON(w, stderr, "proctor mutate", doc, doc.ExitCode)
 	}
 	fmt.Fprintf(w, "PROCTOR MUTATE  (local, non-authoritative)\n\nConfiguration:   %s\nMutants:         %s (%d selected)\n",
 		safe(doc.Provenance.Config), safe(doc.Provenance.Mutants), len(doc.Selected.Mutants))

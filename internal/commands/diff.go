@@ -1,7 +1,6 @@
 package commands
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -117,10 +116,7 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 		return diffError(stdout, stderr, c.json, err)
 	}
 	if c.json {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		_ = enc.Encode(map[string]any{"result": resultName(exitOK), "exit_code": exitOK, "protected_changes": res.Count(), "weakenings": len(res.Weakenings), "diff": res})
-		return exitOK
+		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": resultName(exitOK), "exit_code": exitOK, "protected_changes": res.Count(), "weakenings": len(res.Weakenings), "diff": res}, exitOK)
 	}
 	if o.brief {
 		writeBrief(stdout, res, c.config, o)
@@ -259,32 +255,23 @@ const int08Fix = "; check that this clone has both commits (fetch-depth: 0 in CI
 
 func diffError(stdout, stderr io.Writer, asJSON bool, err error) int {
 	if asJSON {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		_ = enc.Encode(map[string]any{"result": "integrity_violation", "exit_code": exitIntegrity, "error": err.Error() + int08Fix})
-	} else {
-		fmt.Fprintf(stderr, "proctor diff: integrity violation (INT-08): %s%s\n", safe(err.Error()), int08Fix)
+		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": "integrity_violation", "exit_code": exitIntegrity, "error": err.Error() + int08Fix}, exitIntegrity)
 	}
+	fmt.Fprintf(stderr, "proctor diff: integrity violation (INT-08): %s%s\n", safe(err.Error()), int08Fix)
 	return exitIntegrity
 }
 
 func diffMissingConfig(stdout, stderr io.Writer, asJSON bool, e *protdiff.MissingConfigError) int {
 	if asJSON {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		_ = enc.Encode(map[string]any{"result": "integrity_violation", "exit_code": exitIntegrity, "error": "INT-01: " + e.Error()})
-	} else {
-		fmt.Fprintf(stderr, "proctor diff: integrity violation (INT-01): %s\n", safe(e.Error()))
+		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": "integrity_violation", "exit_code": exitIntegrity, "error": "INT-01: " + e.Error()}, exitIntegrity)
 	}
+	fmt.Fprintf(stderr, "proctor diff: integrity violation (INT-01): %s\n", safe(e.Error()))
 	return exitIntegrity
 }
 
 func diffRequires(stdout, stderr io.Writer, asJSON bool, e *protdiff.RequiresError) int {
 	if asJSON {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		_ = enc.Encode(map[string]any{"result": resultName(exitInvalid), "exit_code": exitInvalid, "error": e.Error()})
-		return exitInvalid
+		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": resultName(exitInvalid), "exit_code": exitInvalid, "error": e.Error()}, exitInvalid)
 	}
 	for _, f := range e.Findings {
 		fmt.Fprintf(stderr, "proctor diff: invalid (%s): %s\n", f.Rule, safe(f.Message))
@@ -294,12 +281,9 @@ func diffRequires(stdout, stderr io.Writer, asJSON bool, e *protdiff.RequiresErr
 
 func diffBaseError(stdout, stderr io.Writer, asJSON bool, err error) int {
 	if asJSON {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		_ = enc.Encode(map[string]any{"result": "integrity_violation", "exit_code": exitIntegrity, "error": "INT-09: " + err.Error()})
-	} else {
-		fmt.Fprintf(stderr, "proctor diff: integrity violation (INT-09): %s\n", safe(err.Error()))
+		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": "integrity_violation", "exit_code": exitIntegrity, "error": "INT-09: " + err.Error()}, exitIntegrity)
 	}
+	fmt.Fprintf(stderr, "proctor diff: integrity violation (INT-09): %s\n", safe(err.Error()))
 	return exitIntegrity
 }
 

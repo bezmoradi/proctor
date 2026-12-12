@@ -147,10 +147,7 @@ func driversPin(o pinOptions, names []string, stdout, stderr io.Writer) int {
 		res.Drivers = []pinDriver{}
 	}
 	if o.json {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		_ = enc.Encode(res)
-		return code
+		return writeJSON(stdout, stderr, "proctor drivers pin", res, code)
 	}
 	if code == exitOK {
 		pinText(stdout, res)

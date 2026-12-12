@@ -1,7 +1,6 @@
 package commands
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 
@@ -10,7 +9,7 @@ import (
 	"proctor/internal/runner"
 )
 
-func newVersionCmd(stdout io.Writer) *cobra.Command {
+func newVersionCmd(stdout, stderr io.Writer) *cobra.Command {
 	var listFeatures, asJSON bool
 	cmd := &cobra.Command{
 		Use:   "version",
@@ -19,16 +18,14 @@ func newVersionCmd(stdout io.Writer) *cobra.Command {
   proctor version --features
   proctor version --json`,
 		Args: cobra.NoArgs,
-		Run: func(cmd *cobra.Command, args []string) {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			switch {
 			case asJSON:
-				enc := json.NewEncoder(stdout)
-				enc.SetIndent("", "  ")
-				_ = enc.Encode(struct {
+				return exitWith(writeJSON(stdout, stderr, "proctor version", struct {
 					Version  string            `json:"version"`
 					Protocol int               `json:"protocol"`
 					Features map[string]string `json:"features"`
-				}{Version, runner.ProtocolVersion, featureReleases()})
+				}{Version, runner.ProtocolVersion, featureReleases()}, exitOK))
 			case listFeatures:
 				for _, f := range sortedFeatures() {
 					fmt.Fprintln(stdout, f.name, f.release)
@@ -36,6 +33,7 @@ func newVersionCmd(stdout io.Writer) *cobra.Command {
 			default:
 				fmt.Fprintln(stdout, Version)
 			}
+			return nil
 		},
 	}
 	cmd.Flags().BoolVar(&listFeatures, "features", false, "print the features this build has, sorted, one per line: the name, a space and the release that brought it")

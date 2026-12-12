@@ -212,9 +212,9 @@ func ShortValue(v any, limit int) string {
 		for n > 0 && !utf8.RuneStart(t[n]) {
 			n--
 		}
-		return fmt.Sprintf("%s… (%d bytes)", compactJSON(t[:n]), len(t))
+		return fmt.Sprintf("%s… (%d bytes)", CompactJSON(t[:n]), len(t))
 	}
-	t := compactJSON(v)
+	t := CompactJSON(v)
 	if len(t) <= limit {
 		return t
 	}
@@ -233,12 +233,107 @@ func (r *Runner) explainPattern(target string, re *regexp.Regexp, source, text s
 		if s.clean(source) != source {
 			return []string{"the pattern holds a hidden value, so where it stops matching isn't shown: it would tell how much of the hidden value the text holds"}
 		}
+		if rc, ok := patternReach(re, text); ok {
+			return []string{reachDifference(s, text, rc)}
+		}
 		at, ok := patternStop(re, text)
 		if !ok {
 			return nil
 		}
 		return []string{patternDifference(s, text, at)}
 	}
+}
+
+type reach struct {
+	from, to int
+	lineOnly bool
+}
+
+func reachDifference(s *scrubber, text string, rc reach) string {
+	const rest = "the rest of the pattern, after its leading .*,"
+	switch {
+	case rc.to == rc.from && rc.lineOnly && strings.Contains(text, "\n"):
+		return rest + " starts nowhere in the text's first line, and the .* can't cross a line break without (?s)"
+	case rc.to == rc.from:
+		return rest + " starts nowhere in the text"
+	}
+	from, fromInside := s.outside(text, rc.from)
+	if fromInside {
+		return rest + " gets furthest from inside a hidden value, so where isn't shown: it would tell how the hidden value ends"
+	}
+	if rc.to >= len(text) {
+		return fmt.Sprintf("%s matches from %s to the text's end, %d bytes, and expects more after %s", rest, position(text, from), len(text), s.window(text, len(text), -stopContext))
+	}
+	to, toInside := s.outside(text, rc.to)
+	end := "to"
+	if toInside {
+		end = "to a hidden value that starts at"
+	}
+	return fmt.Sprintf("%s gets furthest from %s %s %s%s, at %s", rest, position(text, from), end, position(text, to), s.after(text, to), s.window(text, to, stopContext))
+}
+
+func patternReach(re *regexp.Regexp, text string) (reach, bool) {
+	parsed, err := syntax.Parse(re.String(), syntax.Perl)
+	if err != nil {
+		return reach{}, false
+	}
+	parsed = parsed.Simplify()
+	if parsed.Op != syntax.OpConcat || len(parsed.Sub) < 3 || parsed.Sub[0].Op != syntax.OpBeginText {
+		return reach{}, false
+	}
+	lead := parsed.Sub[1]
+	if lead.Op != syntax.OpStar || lead.Sub[0].Op != syntax.OpAnyChar && lead.Sub[0].Op != syntax.OpAnyCharNotNL {
+		return reach{}, false
+	}
+	prog, err := syntax.Compile(&syntax.Regexp{Op: syntax.OpConcat, Sub: parsed.Sub[2:]})
+	if err != nil {
+		return reach{}, false
+	}
+	m := &patternVM{prog: prog, seen: make([]int, len(prog.Inst))}
+	starts, nextStarts := make([]int, len(prog.Inst)), make([]int, len(prog.Inst))
+	carry := func(list []uint32, pc uint32, flag syntax.EmptyOp, start int, into []int) []uint32 {
+		n := len(list)
+		list = m.add(list, pc, flag)
+		for _, q := range list[n:] {
+			into[q] = start
+		}
+		return list
+	}
+	best := reach{lineOnly: lead.Sub[0].Op == syntax.OpAnyCharNotNL}
+	first := rune(-1)
+	if len(text) > 0 {
+		first, _ = utf8.DecodeRuneInString(text)
+	}
+	list := carry(nil, uint32(prog.Start), syntax.EmptyOpContext(-1, first), 0, starts)
+	open, work := true, 0
+	for i := 0; i < len(text); {
+		r, w := utf8.DecodeRuneInString(text[i:])
+		after := rune(-1)
+		if i+w < len(text) {
+			after, _ = utf8.DecodeRuneInString(text[i+w:])
+		}
+		flag := syntax.EmptyOpContext(r, after)
+		m.stamp++
+		var next []uint32
+		for _, pc := range list {
+			if work++; work > maxPatternWork {
+				return reach{}, false
+			}
+			if inst := &prog.Inst[pc]; takes(inst, r) {
+				if i+w-starts[pc] > best.to-best.from {
+					best.from, best.to = starts[pc], i+w
+				}
+				next = carry(next, inst.Out, flag, starts[pc], nextStarts)
+			}
+		}
+		i += w
+		open = open && (!best.lineOnly || r != '\n')
+		if open {
+			next = carry(next, uint32(prog.Start), flag, i, nextStarts)
+		}
+		list, starts, nextStarts = next, nextStarts, starts
+	}
+	return best, true
 }
 
 func patternDifference(s *scrubber, text string, at int) string {
@@ -358,7 +453,7 @@ func (s *scrubber) window(text string, at, n int) string {
 			to = sp[1]
 		}
 	}
-	out := compactJSON(s.clean(text[from:to]))
+	out := CompactJSON(s.clean(text[from:to]))
 	if n < 0 && from > 0 {
 		out = "…" + out
 	}
@@ -393,16 +488,21 @@ func patternStop(re *regexp.Regexp, text string) (int, bool) {
 		flag := syntax.EmptyOpContext(r, after)
 		m.stamp++
 		var next []uint32
+		took := false
 		for _, pc := range list {
 			if work++; work > maxPatternWork {
 				return 0, false
 			}
 			inst := &prog.Inst[pc]
 			if takes(inst, r) {
+				took = true
 				next = m.add(next, inst.Out, flag)
 			}
 		}
-		if len(next) == 0 {
+		switch {
+		case len(next) == 0 && took:
+			return i + w, true
+		case len(next) == 0:
 			return i, true
 		}
 		list = next

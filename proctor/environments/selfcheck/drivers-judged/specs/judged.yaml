@@ -180,7 +180,7 @@ scenarios:
           equal: { "$.entries[?@.body.model=='m-${run.id}'].body.flag": small }
 
   - id: J-008
-    name: the AI fake answers thinking, redacted thinking and compaction as the API sends them, in JSON and streamed, compaction on demand and at a threshold, and refuses compaction the request didn't ask for
+    name: the AI fake answers thinking, redacted thinking and compaction, with the usage iterations a compaction reports, as the API sends them, in JSON and streamed, compaction on demand and at a threshold, and refuses compaction the request didn't ask for
     steps:
       - id: think
         do: app.request
@@ -215,6 +215,7 @@ scenarios:
             $.body.stop_reason: compaction
             "$.body.content[0].type": compaction
             "$.body.content[0].content": "Summary: the user asked to add two numbers."
+            $.body.usage: { input_tokens: 0, output_tokens: 0, iterations: [{ type: compaction, input_tokens: 144, output_tokens: 276 }] }
           matches: { "$.body.content[0].encrypted_content": "enc_sim_[0-9]+_0", "$.body.content[0].signature": "sig_sim_[0-9]+_0" }
           length: { $.body.content: 1 }
       - id: threshold-streamed
@@ -226,7 +227,7 @@ scenarios:
           contains:
             $.body_text:
               - '"delta":{"type":"compaction_delta","content":"Summary: the user asked to add two numbers.","encrypted_content":"enc_sim_'
-              - '"delta":{"stop_reason":"compaction","stop_sequence":null}'
+              - '"delta":{"stop_reason":"compaction","stop_sequence":null},"usage":{"output_tokens":0,"iterations":[{"type":"compaction","input_tokens":144,"output_tokens":276}]}'
       - id: not-asked
         do: app.request
         identity: anonymous
@@ -264,3 +265,56 @@ scenarios:
           equal: { $.count: 1, "$.entries[0].truncated": false, "$.entries[0].body.items": [{ id: 1, truncated: true }] }
           none: { "$.entries[0].body.items": { id: 3 } }
           absent: ["$.entries[0].body.items[0].secret"]
+
+  - id: J-010
+    name: a scenario's respond answers send thinking, redacted thinking and compaction blocks, the compaction stop reason and usage iterations, as a route file does
+    steps:
+      - id: mark
+        do: vendor.received
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: answers
+        do: vendor.respond
+        as: answers
+        with:
+          route: think
+          answers:
+            - { anthropic: { content: [{ thinking: { text: "Weighing ${run.id}.", signature: "sig-${run.id}" } }, { redacted_thinking: "opaque-${run.id}" }, { text: "Answer ${run.id}." }] } }
+            - { anthropic: { content: [{ compaction: { content: "Summary ${run.id}." } }], stop_reason: compaction, usage: { input_tokens: 5, output_tokens: 7, iterations: [{ type: compaction, input_tokens: 160000, output_tokens: 900 }, { type: message, input_tokens: 5, output_tokens: 7 }] } } }
+        expect: { equal: { $.active: true } }
+      - id: think
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, messages: [{ role: user, content: "think-${run.id}" }] } }
+        expect:
+          equal:
+            $.status: 200
+            $.body.stop_reason: end_turn
+            "$.body.content[0]": { type: thinking, thinking: "Weighing ${run.id}.", signature: "sig-${run.id}" }
+            "$.body.content[1]": { type: redacted_thinking, data: "opaque-${run.id}" }
+            "$.body.content[2]": { type: text, text: "Answer ${run.id}." }
+      - id: compact
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, compaction: { type: summarize }, messages: [{ role: user, content: "think-${run.id}" }] } }
+        expect:
+          equal:
+            $.status: 200
+            $.body.stop_reason: compaction
+            "$.body.content[0].type": compaction
+            "$.body.content[0].content": "Summary ${run.id}."
+            $.body.usage: { input_tokens: 5, output_tokens: 7, iterations: [{ type: compaction, input_tokens: 160000, output_tokens: 900 }, { type: message, input_tokens: 5, output_tokens: 7 }] }
+          length: { $.body.content: 1 }
+      - id: served
+        do: vendor.received
+        with: { where: { $.route: think }, after: "${mark}" }
+        expect: { equal: { $.count: 2, "$.entries[0].fault": true, "$.entries[1].fault": true } }
+
+  - id: J-011
+    name: a failed claim on a value longer than 64 KiB keeps only the start of it in the JSON report, with its full length, so a report stays readable whatever a step read
+    steps:
+      - id: wide
+        do: cli.run
+        with: { command: wide }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json: ["item-000000"] }

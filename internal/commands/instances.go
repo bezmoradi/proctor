@@ -473,15 +473,17 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	emit func(func(io.Writer, bool) int) int) int {
 	setup := func(code int, msg string) int {
 		se := &runner.SetupError{ExitCode: code, Msgs: []string{msg}}
-		return emit(func(w io.Writer, asJSON bool) int { return setupFailed(w, asJSON, rep, se, ctx.Err() != nil) })
+		return emit(func(w io.Writer, asJSON bool) int { return setupFailed(w, stderr, asJSON, rep, se, ctx.Err() != nil) })
 	}
 	_, drivers, se := describeSteps(ctx, rep, nil, opt)
 	if se != nil {
-		return emit(func(w io.Writer, asJSON bool) int { return setupFailed(w, asJSON, rep, se, ctx.Err() != nil) })
+		return emit(func(w io.Writer, asJSON bool) int { return setupFailed(w, stderr, asJSON, rep, se, ctx.Err() != nil) })
 	}
 	if code := rep.ExitCode(); code != exitOK {
 		dc := &driverCheck{drivers: drivers, stopped: stoppedOutcome(rep, code, false, nil)}
-		return emit(func(w io.Writer, asJSON bool) int { return write(w, asJSON, "RUN", rep, dc, code, resultName(code)) })
+		return emit(func(w io.Writer, asJSON bool) int {
+			return write(w, stderr, asJSON, "RUN", rep, dc, code, resultName(code))
+		})
 	}
 	files, sel, err := selectScenarios(rep, o.only, o.rerunFailed)
 	if err != nil {
@@ -659,7 +661,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 		}
 	}
 	return emit(func(w io.Writer, asJSON bool) int {
-		return writeInstancesRun(w, asJSON, rep, out, doc, o.tree)
+		return writeInstancesRun(w, stderr, asJSON, rep, out, doc, o.tree)
 	})
 }
 
@@ -717,9 +719,9 @@ func runLogged(ctx context.Context, g *lifecycle.Group, path, workDir, logPath s
 	return g.Run(ctx, path, workDir, nil, env, timeout, f)
 }
 
-func writeInstancesRun(w io.Writer, asJSON bool, rep *integrity.Report, out *runner.Outcome, doc *instancesDoc, tree treeState) int {
+func writeInstancesRun(w, stderr io.Writer, asJSON bool, rep *integrity.Report, out *runner.Outcome, doc *instancesDoc, tree treeState) int {
 	if asJSON {
-		return writeLocalRunDoc(w, rep, out, tree, map[string]any{"instances": doc})
+		return writeLocalRunDoc(w, stderr, rep, out, tree, map[string]any{"instances": doc})
 	}
 	shown := *out
 	if shown.Target == "" && !slices.ContainsFunc(doc.Runs, func(r instanceRun) bool { return r.bound }) {

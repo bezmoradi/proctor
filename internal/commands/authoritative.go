@@ -432,7 +432,10 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		}
 	}
 	if o.c.json {
-		stdout.Write(append(data, '\n'))
+		if _, err := stdout.Write(append(data, '\n')); err != nil {
+			fmt.Fprintf(stderr, "proctor run: writing the JSON output: %s\n", safe(err.Error()))
+			return max(code, exitError)
+		}
 		return code
 	}
 	if o.brief {

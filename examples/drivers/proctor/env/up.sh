@@ -57,7 +57,7 @@ pinned_repo() {
   cat >"$repo/proctor/proctor.yaml" <<CONFIG
 project: imagedriver
 requires:
-  proctor: "0.19"
+  proctor: "0.20"
 manifest: manifest.yaml
 drivers:
   status:

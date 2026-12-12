@@ -25,3 +25,4 @@ routes:
       anthropic:
         content:
           - compaction: { content: "Summary: the user asked to add two numbers." }
+        usage: { iterations: [{ type: compaction, input_tokens: 144, output_tokens: 276 }] }
