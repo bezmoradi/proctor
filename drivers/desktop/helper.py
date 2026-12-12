@@ -1,4 +1,5 @@
 import base64
+import importlib
 import json
 import os
 import shutil
@@ -237,14 +238,14 @@ def op_ping(req):
     tools = {}
     for t in ("xdotool", "xclip", "paplay"):
         tools[t] = shutil.which(t) is not None
-    atspi = True
+    atspi_missing = ""
     try:
         import gi
         gi.require_version("Atspi", "2.0")
-        from gi.repository import Atspi
-    except Exception:
-        atspi = False
-    return {"display": os.environ.get("DISPLAY", ""), "tools": tools, "atspi": atspi, "python": "%d.%d" % sys.version_info[:2]}
+        importlib.import_module("gi.repository.Atspi")
+    except (ImportError, ValueError) as e:
+        atspi_missing = str(e) or type(e).__name__
+    return {"display": os.environ.get("DISPLAY", ""), "tools": tools, "atspi_missing": atspi_missing, "python": "%d.%d" % sys.version_info[:2]}
 
 
 def write_wav(req, data, tmp):
