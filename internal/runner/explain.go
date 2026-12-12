@@ -252,7 +252,7 @@ type reach struct {
 func reachDifference(s *scrubber, text string, rc reach) string {
 	const rest = "the rest of the pattern, after its leading .*,"
 	switch {
-	case rc.to == rc.from && rc.lineOnly:
+	case rc.to == rc.from && rc.lineOnly && strings.Contains(text, "\n"):
 		return rest + " starts nowhere in the text's first line, and the .* can't cross a line break without (?s)"
 	case rc.to == rc.from:
 		return rest + " starts nowhere in the text"
@@ -320,6 +320,9 @@ func patternReach(re *regexp.Regexp, text string) (reach, bool) {
 				return reach{}, false
 			}
 			if inst := &prog.Inst[pc]; takes(inst, r) {
+				if i+w-starts[pc] > best.to-best.from {
+					best.from, best.to = starts[pc], i+w
+				}
 				next = carry(next, inst.Out, flag, starts[pc], nextStarts)
 			}
 		}
@@ -327,11 +330,6 @@ func patternReach(re *regexp.Regexp, text string) (reach, bool) {
 		open = open && (!best.lineOnly || r != '\n')
 		if open {
 			next = carry(next, uint32(prog.Start), flag, i, nextStarts)
-		}
-		for _, pc := range next {
-			if i-nextStarts[pc] > best.to-best.from {
-				best.from, best.to = nextStarts[pc], i
-			}
 		}
 		list, starts, nextStarts = next, nextStarts, starts
 	}

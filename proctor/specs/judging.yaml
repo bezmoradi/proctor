@@ -362,7 +362,11 @@ scenarios:
             $.stdout_json.scenarios[5].id: E-006
             $.stdout_json.scenarios[5].result: FAIL
             $.stdout_json.scenarios[5].steps[0].assertions[1].differences: ['the pattern stops matching at line 2, column 12 (byte 18 of 19), after "header\nstatus line", at "\n"']
-          length: { $.stdout_json.scenarios: 6 }
+            $.stdout_json.scenarios[6].id: E-007
+            $.stdout_json.scenarios[6].steps[0].assertions[1].differences: ['the rest of the pattern, after its leading .*, gets furthest from line 2, column 1 (byte 7 of 19) to line 2, column 12 (byte 18 of 19), after "header\nstatus line", at "\n"']
+            $.stdout_json.scenarios[7].id: E-008
+            $.stdout_json.scenarios[7].steps[0].assertions[1].differences: ['the rest of the pattern, after its leading .*, starts nowhere in the text']
+          length: { $.stdout_json.scenarios: 8 }
           contains:
             $.stdout_json.scenarios[3].steps[0].action.summary: got SIGTERM with its process group 1s before the command's timeout of 2s, its grace, and ended within it, exit code 3
             $.stdout_json.scenarios[3].steps[2].action.summary: got SIGTERM with its process group 500ms before the command's timeout of 2s, its grace, and was killed with it at that limit, still running

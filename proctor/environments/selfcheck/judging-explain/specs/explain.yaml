@@ -64,3 +64,21 @@ scenarios:
         expect:
           equal: { $.exit_code: 0 }
           matches: { $.stdout_text: "header\nstatus line" }
+  - id: E-007
+    name: matches with a leading (?s).* says the rest of the pattern stops after the last character it took
+    steps:
+      - id: status
+        do: cli.run
+        with: { command: status }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: '(?s).*status line' }
+  - id: E-008
+    name: matches with a leading .* on a text with no line break says the rest starts nowhere, without asking for (?s)
+    steps:
+      - id: oneline
+        do: cli.run
+        with: { command: oneline }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: '.*zzz.*' }

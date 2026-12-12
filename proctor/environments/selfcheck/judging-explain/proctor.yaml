@@ -25,6 +25,11 @@ drivers:
           args: [-c, 'printf "header\nstatus line\n"']
           kind: observe
           targets: [checks]
+        oneline:
+          program: sh
+          args: [-c, 'printf "fooy"']
+          kind: observe
+          targets: [checks]
         trap:
           program: sh
           args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; f="$d/proctor-judging-explain-$1"; trap "echo cleaned >\"$f\"; exit 3" TERM; while :; do sleep 0.05; done', trap]
