@@ -575,6 +575,11 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 		}
 		return r.redactAssertion(a, c, elem, red)
 	}
+	if where, cut := cutRecord(c, fact, got, ok); cut {
+		a.Expected, a.Present, a.vacuous = c.want, ok, true
+		fail(fmt.Sprintf("%s cut short (%s: true), so %s on %s can't be judged: a part that was cut could change it. Where a record was cut, only any, present, length, a count and checks on what wasn't cut are judged; narrow the read so that no cut record matches", where, cutRecordMarkName, c.kind, c.target))
+		return r.redactAssertion(a, c, elem, red)
+	}
 	if c.quant != "" {
 		return r.judgeEach(c, fact, red, a)
 	}
@@ -933,6 +938,51 @@ func overflowed(c check, fact any, op string) (string, string, bool) {
 		}
 	}
 	return "", "", false
+}
+
+const cutRecordMarkName = "truncated"
+
+var (
+	cutRecordUnjudged      = map[string]bool{"none": true, "count": true, "unordered": true, "equal": true, "differs": true, "excludes": true}
+	cutRecordUnjudgedBelow = map[string]bool{"absent": true, "none": true, "count": true, "unordered": true}
+)
+
+func isCutRecord(v any) bool {
+	obj, isObj := v.(map[string]any)
+	return isObj && obj[cutRecordMarkName] == true
+}
+
+func cutRecord(c check, fact, got any, found bool) (string, bool) {
+	if found && cutRecordUnjudged[c.kind] {
+		if isCutRecord(got) {
+			return c.target + " is a record the driver", true
+		}
+		if list, isList := got.([]any); isList {
+			var at []string
+			for i, el := range list {
+				if isCutRecord(el) {
+					at = append(at, fmt.Sprintf("[%d]", i))
+				}
+			}
+			switch len(at) {
+			case 0:
+			case 1:
+				return fmt.Sprintf("element %s of %s is a record the driver", at[0], c.target), true
+			default:
+				return fmt.Sprintf("elements %s of %s are records the driver", strings.Join(at, ", "), c.target), true
+			}
+		}
+	}
+	if !cutRecordUnjudgedBelow[c.kind] {
+		return "", false
+	}
+	for n := len(c.path.Segments()) - 1; n >= 1; n-- {
+		prefix := c.path.Prefix(n)
+		if l := prefix.Lookup(fact); l.Found && isCutRecord(l.Value) {
+			return prefix.String() + ", which holds it, is a record the driver", true
+		}
+	}
+	return "", false
 }
 
 func invalidBody(c check, fact any) (string, bool) {

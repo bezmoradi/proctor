@@ -208,6 +208,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `exe15.busy_outcomes` | Validation refuses a retried cleanup step whose every accepted answer also matches `retry.while`, so the step can never pass, and an `expect_one_of` expectation that accepts only such answers (EXE-15) | No |
 | `fake` | The fake driver: one driver per fake, with policy `mode` (`http`, `ws`, `grpc`, `oidc`, `mail`, `ses`, `custom` or `spy`), `received` reading what the fake recorded and the mode's faults and answers ([Fakes](drivers/fakes.md#the-fake-driver)) | Yes: `official: fake` |
 | `fake.address_case` | In modes `mail` and `ses`, `where` compares address fields without regard to case ([Reading what a fake received](drivers/fakes.md#reading-what-a-fake-received)) | No |
+| `fake.cut_records_counted` | A `received` read counts and lists an entry that was cut, so `$.count` and `length` are judged; only an entry whose place in the read rests on what was cut sets `overflow` ([Reading what a fake received](drivers/fakes.md#reading-what-a-fake-received)) | No |
 | `fake.file` | Modes `custom` and `spy` read an append-only JSONL file, bound as `file`, or as `folder` with each read's `with.file` ([Reading a JSONL file](drivers/fakes.md#reading-a-jsonl-file)) | Yes: a fake of mode `custom` or `spy` |
 | `fake.received` | `received` takes `after`, `where` and `text_contains`, and answers `count`, `entries`, `unmatched`, `last_seq`, `partial_bytes`, `overflow` and `overflow_reason` in every mode ([Reading what a fake received](drivers/fakes.md#reading-what-a-fake-received)) | Yes: a `received` step on a fake |
 | `fake.respond_keep` | `respond` takes `then: keep`, which repeats the last answer until the scenario ends ([Answer sequences](drivers/fakes.md#answer-sequences)) | Yes: `then: keep` on a `respond` step |
@@ -300,6 +301,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `matchers.at_most` | The `at_most` matcher, an upper bound on a JSON number | Yes: `at_most` |
 | `matchers.contains_each_some` | `contains` takes `{ each: ... }` or `{ some: ... }` to judge every element, or one of them, that a filter on its path picks ([Matchers](specifications.md#matchers)) | Yes: `each` or `some` in `contains` |
 | `matchers.contains_lists` | `contains` with a list of texts, each of which the text must contain | Yes: a list in `contains` |
+| `matchers.cut_records` | A claim a part that was cut could change, on a record marked `truncated: true` or a list holding one, fails as one that can't be judged ([Cut text](specifications.md#cut-text)) | No |
 | `matchers.differs` | The `differs` matcher | Yes: `differs` |
 | `matchers.excludes` | The `excludes` matcher | Yes: `excludes` |
 | `matchers.excludes_lists` | `excludes` on a list of texts, such as `$.attribute_keys`: no element may contain any of the texts | Partly: on a path the driver's fact schema types as a list; not on a free-form part, such as an http `body` |

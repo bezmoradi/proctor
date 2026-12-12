@@ -136,7 +136,7 @@ scenarios:
         expect: { any: { $.entries: { status: 200 } } }
 
   - id: J-007
-    name: a request whose body was cut counts as out of a read only when a field that wasn't cut leaves it out, and a where on its body can't decide it
+    name: a request whose body was cut is counted, counts as out of a read only when a field that wasn't cut leaves it out, and neither a where on its body nor an absent below it is judged
     steps:
       - id: mark
         do: vendor.received
@@ -151,7 +151,18 @@ scenarios:
         do: vendor.received
         with: { where: { $.route: login }, after: "${mark}" }
         expect: { equal: { $.count: 0 } }
+      - id: counted
+        do: vendor.received
+        with: { where: { $.route: upload }, after: "${mark}" }
+        expect:
+          equal: { $.count: 1, $.overflow: false }
+          length: { $.entries: 1 }
+          any: { $.entries: { truncated: true, body_truncated: true } }
       - id: by-body
         do: vendor.received
         with: { where: { $.route: upload, $.body.model: "m-${run.id}" }, after: "${mark}" }
         expect: { equal: { $.count: 0 } }
+      - id: no-body
+        do: vendor.received
+        with: { where: { $.route: upload }, after: "${mark}" }
+        expect: { absent: ["$.entries[0].body"] }

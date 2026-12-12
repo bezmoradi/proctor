@@ -115,7 +115,6 @@ type Builder struct {
 	a         Answer
 	size      int
 	full      bool
-	cut       seqList
 	unsure    seqList
 	reasons   []string
 }
@@ -167,8 +166,8 @@ func (b *Builder) Add(seq uint64, rec map[string]any) error {
 		return nil
 	}
 	b.a.Count++
-	if rec[FieldTrunc] == true {
-		b.cut.add(seq)
+	if b.scope.Undecided(rec, b.cutFields) {
+		b.unsure.add(seq)
 	}
 	if b.full {
 		return nil
@@ -202,9 +201,6 @@ func (b *Builder) Finish(lastSeq uint64, partial int64) Answer {
 	reasons := append([]string(nil), b.reasons...)
 	if b.full {
 		reasons = append(reasons, fmt.Sprintf("%d records are in scope, and a read answers at most %d (%d MiB) at once", a.Count, MaxEntries, MaxEntryBytes>>20))
-	}
-	if len(b.cut.seqs) > 0 {
-		reasons = append(reasons, fmt.Sprintf("record %s in scope was cut short (truncated), so a claim on it may miss what was cut", b.cut))
 	}
 	if len(b.unsure.seqs) > 0 {
 		reasons = append(reasons, fmt.Sprintf("record %s was cut short (truncated) where the read's where or text_contains looks, so whether it is in scope can't be told", b.unsure))
