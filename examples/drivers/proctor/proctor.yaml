@@ -86,6 +86,7 @@ drivers:
     policy:
       windows:
         notes: { title: Notes, class: notes }
+        crowd: { title: Crowd, class: notes }
   nested:
     official: cli
     policy:

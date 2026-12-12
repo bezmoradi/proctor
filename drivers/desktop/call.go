@@ -361,6 +361,14 @@ type node struct {
 	Showing       bool   `json:"showing"`
 }
 
+func (n node) fact() map[string]any {
+	e := map[string]any{"role": n.Role, "name": n.Name, "focused": n.Focused, "editable": n.Editable, "checked": n.Checked, "showing": n.Showing}
+	if n.HasText {
+		e["text"], e["text_truncated"] = n.Text, n.TextTruncated
+	}
+	return e
+}
+
 func (d *Driver) callText(ctx context.Context, args map[string]any) (map[string]any, string, error) {
 	alias, _ := args["window"].(string)
 	m, err := d.matcher(alias)
@@ -377,6 +385,7 @@ func (d *Driver) callText(ctx context.Context, args map[string]any) (map[string]
 		PID       *int64 `json:"pid"`
 		Nodes     []node `json:"nodes"`
 		Truncated bool   `json:"truncated"`
+		Focus     *node  `json:"focus"`
 	}
 	if err := decodeAnswer(res, &out); err != nil {
 		return nil, "", protocol.Errorf(protocol.CauseUnreadableResponse, "desktop.text: the helper's answer doesn't read: %v (%s)", err, SessionRule)
@@ -386,9 +395,8 @@ func (d *Driver) callText(ctx context.Context, args map[string]any) (map[string]
 	var focused any
 	textCut := out.Truncated
 	for _, n := range out.Nodes {
-		e := map[string]any{"role": n.Role, "name": n.Name, "focused": n.Focused, "editable": n.Editable, "checked": n.Checked, "showing": n.Showing}
+		e := n.fact()
 		if n.HasText {
-			e["text"], e["text_truncated"] = n.Text, n.TextTruncated
 			if n.Showing && n.Text != "" {
 				texts = append(texts, n.Text)
 				textCut = textCut || n.TextTruncated
@@ -398,6 +406,9 @@ func (d *Driver) callText(ctx context.Context, args map[string]any) (map[string]
 			focused = e
 		}
 		nodes = append(nodes, e)
+	}
+	if focused == nil && out.Focus != nil {
+		focused = out.Focus.fact()
 	}
 	fact := map[string]any{"window": alias, "found": out.Found, "title": out.Title, "nodes": nodes, "text": strings.Join(texts, "\n"), "text_truncated": textCut, "focused": focused, "overflow": out.Truncated}
 	if out.Truncated {
