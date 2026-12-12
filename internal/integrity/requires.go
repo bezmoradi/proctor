@@ -397,6 +397,10 @@ var (
 		"mcp": {
 			"headers": "mcp.headers",
 		},
+		"sqs": {
+			"overflow":        "sqs.peek_overflow",
+			"overflow_reason": "sqs.peek_overflow",
+		},
 	}
 	textCutMarks = map[string]bool{"text_truncated": true, "html_truncated": true}
 	opFeatures   = map[string]string{

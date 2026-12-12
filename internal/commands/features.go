@@ -464,6 +464,7 @@ var features = []feature{
 	{"sqlite", "0.8.0"},
 	{"sqlite.ctes", "0.8.0"},
 	{"sqs.peek_hold", "0.1.0"},
+	{"sqs.peek_overflow", "0.18.0"},
 	{"sqs.peek_redrive_refused", "0.1.0"},
 	{"step.repeat", "0.8.0"},
 	{"step.timeout", "0.1.0"},

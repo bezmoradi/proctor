@@ -97,8 +97,9 @@ var peekArgs = map[string]any{
 var peekFact = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
-		"count":     map[string]any{"type": "integer", "minimum": 0, "maximum": maxPeek},
-		"truncated": map[string]any{"type": "boolean"},
+		"count":           map[string]any{"type": "integer", "minimum": 0, "maximum": maxPeek},
+		"overflow":        map[string]any{"type": "boolean"},
+		"overflow_reason": map[string]any{"type": "string"},
 		"messages": map[string]any{
 			"type": "array",
 			"items": map[string]any{
@@ -114,7 +115,7 @@ var peekFact = map[string]any{
 			},
 		},
 	},
-	"required":             []string{"count", "messages", "truncated"},
+	"required":             []string{"count", "messages", "overflow"},
 	"additionalProperties": false,
 }
 

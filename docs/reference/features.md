@@ -467,6 +467,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `sqlite` | The sqlite driver: `sqlite.query` reads an SQLite database file read-only, through SQLite's authorizer ([SQLite checks](drivers/databases.md#sqlite-checks)) | Yes: `official: sqlite` |
 | `sqlite.ctes` | A sqlite query may read its own common table expressions, `WITH RECURSIVE` included (SQLITE-03) | No |
 | `sqs.peek_hold` | The sqs policy's `peek_hold` (SQS-03) | Yes: `peek_hold` |
+| `sqs.peek_overflow` | `sqs.peek` reports a read that left messages out as `overflow` with `overflow_reason`, so claims on `$.messages` and `$.count` but `any` and `present` fail ([AWS](drivers/aws.md)) | Partly: a claim or save on an sqs step's `$.overflow` or `$.overflow_reason` |
 | `sqs.peek_redrive_refused` | `sqs.peek` refuses a queue that has a redrive policy (SQS-04) | No |
 | `step.repeat` | `repeat` on a step or a table of one step, which sends it several times, and `${repeat.index}` (EXE-17, TIME-15, [Pacing and repeating a step](../guides/specifications.md#pacing-and-repeating-a-step)) | Yes: `repeat` |
 | `step.timeout` | `timeout` on a step or an invariant | Yes: `timeout` |
