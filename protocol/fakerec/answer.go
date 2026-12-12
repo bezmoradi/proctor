@@ -110,17 +110,42 @@ func DecodeAnswer(b []byte) (Answer, error) {
 }
 
 type Builder struct {
-	scope   Scope
-	a       Answer
-	size    int
-	full    bool
-	cut     []uint64
-	cutMore int
-	reasons []string
+	scope     Scope
+	cutFields []string
+	a         Answer
+	size      int
+	full      bool
+	unsure    seqList
+	reasons   []string
 }
 
-func NewBuilder(s Scope) *Builder {
-	return &Builder{scope: s, a: Answer{Entries: []map[string]any{}}}
+type seqList struct {
+	seqs []uint64
+	more int
+}
+
+func (l *seqList) add(seq uint64) {
+	if len(l.seqs) < maxListedSeqs {
+		l.seqs = append(l.seqs, seq)
+	} else {
+		l.more++
+	}
+}
+
+func (l seqList) String() string {
+	seqs := make([]string, len(l.seqs))
+	for i, s := range l.seqs {
+		seqs[i] = fmt.Sprint(s)
+	}
+	text := strings.Join(seqs, ", ")
+	if l.more > 0 {
+		text += fmt.Sprintf(" and %d more", l.more)
+	}
+	return text
+}
+
+func NewBuilder(s Scope, cutFields ...string) *Builder {
+	return &Builder{scope: s, cutFields: cutFields, a: Answer{Entries: []map[string]any{}}}
 }
 
 func (b *Builder) Add(seq uint64, rec map[string]any) error {
@@ -135,15 +160,14 @@ func (b *Builder) Add(seq uint64, rec map[string]any) error {
 		rec[FieldTrunc] = false
 	}
 	if !b.scope.Keeps(rec) {
+		if b.scope.Undecided(rec, b.cutFields) {
+			b.unsure.add(seq)
+		}
 		return nil
 	}
 	b.a.Count++
-	if rec[FieldTrunc] == true {
-		if len(b.cut) < maxListedSeqs {
-			b.cut = append(b.cut, seq)
-		} else {
-			b.cutMore++
-		}
+	if b.scope.Undecided(rec, b.cutFields) {
+		b.unsure.add(seq)
 	}
 	if b.full {
 		return nil
@@ -178,16 +202,12 @@ func (b *Builder) Finish(lastSeq uint64, partial int64) Answer {
 	if b.full {
 		reasons = append(reasons, fmt.Sprintf("%d records are in scope, and a read answers at most %d (%d MiB) at once", a.Count, MaxEntries, MaxEntryBytes>>20))
 	}
-	if len(b.cut) > 0 {
-		seqs := make([]string, len(b.cut))
-		for i, s := range b.cut {
-			seqs[i] = fmt.Sprint(s)
+	if len(b.unsure.seqs) > 0 {
+		what := "record %s was cut short (truncated) where the read's where or text_contains looks, so whether it is in scope can't be told"
+		if len(b.unsure.seqs) > 1 {
+			what = "records %s were cut short (truncated) where the read's where or text_contains looks, so whether they are in scope can't be told"
 		}
-		list := strings.Join(seqs, ", ")
-		if b.cutMore > 0 {
-			list += fmt.Sprintf(" and %d more", b.cutMore)
-		}
-		reasons = append(reasons, fmt.Sprintf("record %s in scope was cut short (truncated), so a claim on it may miss what was cut", list))
+		reasons = append(reasons, fmt.Sprintf(what, b.unsure))
 	}
 	if len(reasons) > 0 {
 		a.Overflow = true

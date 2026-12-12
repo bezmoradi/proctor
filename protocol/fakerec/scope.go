@@ -88,18 +88,40 @@ func (s Scope) Keeps(rec map[string]any) bool {
 	if !s.Where.Holds(rec) {
 		return false
 	}
-	if s.Text != nil {
-		for k, v := range rec {
-			if isCommon(k) {
-				continue
-			}
-			if strings.Contains(k, *s.Text) || holds(v, *s.Text) {
-				return true
-			}
+	return s.Text == nil || textHolds(rec, *s.Text)
+}
+
+func textHolds(rec map[string]any, text string) bool {
+	for k, v := range rec {
+		if isCommon(k) {
+			continue
 		}
+		if strings.Contains(k, text) || holds(v, text) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s Scope) Undecided(rec map[string]any, cutFields []string) bool {
+	if rec[FieldTrunc] != true {
 		return false
 	}
-	return true
+	readsCut := func(m Match) bool {
+		head, ok := m.Path.Head()
+		return !ok || len(cutFields) == 0 || slices.Contains(cutFields, head)
+	}
+	for _, m := range s.Where {
+		if !readsCut(m) && !m.Holds(rec) {
+			return false
+		}
+	}
+	for _, m := range s.Where {
+		if readsCut(m) && (m.Op != OpContains || !m.Holds(rec)) {
+			return true
+		}
+	}
+	return s.Text != nil && !textHolds(rec, *s.Text)
 }
 
 func (s Scope) Describe() string {

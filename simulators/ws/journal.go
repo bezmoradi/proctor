@@ -23,11 +23,13 @@ const (
 )
 
 type Message struct {
-	Type      string `json:"type"`
-	Bytes     int    `json:"bytes"`
-	Text      string `json:"text,omitempty"`
-	JSON      any    `json:"json,omitempty"`
-	Truncated bool   `json:"truncated,omitempty"`
+	Type          string `json:"type"`
+	Bytes         int    `json:"bytes"`
+	Text          string `json:"text,omitempty"`
+	JSON          any    `json:"json,omitempty"`
+	TextTruncated bool   `json:"text_truncated,omitempty"`
+
+	jsonDropped bool
 }
 
 type Session struct {
@@ -153,7 +155,7 @@ func (j *Journal) reset() {
 func (j *Journal) query(sc fakerec.Scope) (fakerec.Answer, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	b := fakerec.NewBuilder(sc)
+	b := fakerec.NewBuilder(sc, "messages")
 	b.Dropped(j.dropped+1, fmt.Sprintf("the sim's log, which keeps the newest %d sessions and %d MiB", MaxKept, MaxKeptBytes>>20))
 	for _, s := range j.sessions {
 		if s.Seq <= sc.After {
@@ -161,7 +163,7 @@ func (j *Journal) query(sc fakerec.Scope) (fakerec.Answer, error) {
 		}
 		s.Truncated = s.MessagesTruncated
 		for _, m := range s.Messages {
-			s.Truncated = s.Truncated || m.Truncated
+			s.Truncated = s.Truncated || m.TextTruncated || m.jsonDropped
 		}
 		rec, err := fakerec.ToRecord(s)
 		if err != nil {
@@ -200,13 +202,13 @@ func (rs *Routes) textMessage(data []byte) (Message, any, bool) {
 			if len(data) <= MaxTextKept {
 				m.JSON = kept
 			} else {
-				m.Truncated = true
+				m.jsonDropped = true
 			}
 			return m, parsed, true
 		}
 	}
-	m.Text, m.Truncated = cutText(data, MaxTextKept)
-	if isJSON && !m.Truncated {
+	m.Text, m.TextTruncated = cutText(data, MaxTextKept)
+	if isJSON && !m.TextTruncated {
 		m.JSON = parsed
 	}
 	return m, parsed, isJSON

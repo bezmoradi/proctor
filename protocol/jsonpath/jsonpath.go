@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -21,6 +22,10 @@ type Segment struct {
 }
 
 type Filter struct {
+	Conds []Cond
+}
+
+type Cond struct {
 	Path    []Segment
 	Literal string
 	Value   any
@@ -33,6 +38,7 @@ const (
 	modePath mode = iota
 	modeQuery
 	modePattern
+	modeSelector
 )
 
 func Parse(s string) ([]Segment, error) {
@@ -45,6 +51,10 @@ func ParseQuery(s string) ([]Segment, error) {
 
 func ParsePattern(s string) ([]Segment, error) {
 	return parse(s, modePattern)
+}
+
+func ParseSelector(s string) ([]Segment, error) {
+	return parse(s, modeSelector)
 }
 
 func parse(s string, m mode) ([]Segment, error) {
@@ -67,12 +77,14 @@ func supported(m mode) string {
 		return "$, .name, [index], [-index], ['name'] and the filter [?@.name=='value']"
 	case modePattern:
 		return "$, .name, [index], ['name'] and [*] for every element of a list"
+	case modeSelector:
+		return "$, .name, [index], [-index], ['name'], [*] for every element of a list and the filter [?@.name=='value']"
 	}
 	return "$, .name, [index] and ['name']"
 }
 
 func steps(s, rest string, m mode) ([]Segment, string, error) {
-	query := m == modeQuery
+	query := m == modeQuery || m == modeSelector
 	var segs []Segment
 	for rest != "" {
 		switch rest[0] {
@@ -106,7 +118,7 @@ func steps(s, rest string, m mode) ([]Segment, string, error) {
 				rest = rest[2+n:]
 				continue
 			}
-			if m == modePattern && strings.HasPrefix(rest, "[*]") {
+			if (m == modePattern || m == modeSelector) && strings.HasPrefix(rest, "[*]") {
 				segs = append(segs, Segment{Wildcard: true})
 				rest = rest[3:]
 				continue
@@ -144,6 +156,8 @@ func notIndex(digits string, m mode) string {
 		return fmt.Sprintf("[%s] is neither an index (a non-negative whole number without a sign or leading zero), a quoted name (['name'] or [\"name\"]) nor [*] for every element of a list", digits)
 	case m == modePath:
 		return fmt.Sprintf("[%s] is neither an index (a non-negative whole number without a sign or leading zero) nor a quoted name (['name'] or [\"name\"])", digits)
+	case m == modeSelector:
+		return fmt.Sprintf("[%s] is neither an index (a whole number without a sign or leading zero, or a negative one counting from the end, as [-1] for the last element), a quoted name (['name'] or [\"name\"]), [*] for every element of a list nor a filter ([?@.name=='value'])", digits)
 	case digits == "*":
 		return "[*] isn't supported: to claim something of some, every or no element, use any, none or count on the list; to pick one element, use a filter, such as [?@.id=='x'], or an index, such as [0], or [-1] for the last"
 	}
@@ -155,63 +169,81 @@ var numberRE = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+
 func filter(s, rest string) (*Filter, int, error) {
 	start := len(rest)
 	bad := func(format string, args ...any) (*Filter, int, error) {
-		return nil, 0, fmt.Errorf("JSONPath %q: %s; a filter is [?@.name=='value']: @ for the element, the path of one of its values, == and a quoted text, a number, true, false or null", s, fmt.Sprintf(format, args...))
+		return nil, 0, fmt.Errorf("JSONPath %q: %s; a filter is [?@.name=='value']: @ for the element, the path of one of its values, == and a quoted text, a number, true, false or null, with more such comparisons joined by &&", s, fmt.Sprintf(format, args...))
 	}
-	rest = strings.TrimLeft(rest, " ")
-	if !strings.HasPrefix(rest, "@") {
-		return bad("the filter must start with @")
-	}
-	if at, eq := strings.Index(rest, "[?"), strings.Index(rest, "=="); at >= 0 && (eq < 0 || at < eq) {
-		return bad("the path after @ can't hold another filter")
-	}
-	operand, after, err := steps(s, rest[1:], modePath)
-	if err != nil {
-		return nil, 0, err
-	}
-	rest = strings.TrimLeft(after, " ")
-	if !strings.HasPrefix(rest, "==") {
-		if strings.HasPrefix(rest, "]") || rest == "" {
-			return bad("the filter has no == and value")
+	f := &Filter{}
+	seen := map[string]bool{}
+	for {
+		rest = strings.TrimLeft(rest, " ")
+		if !strings.HasPrefix(rest, "@") {
+			if len(f.Conds) > 0 {
+				return bad("each comparison after && must start with @")
+			}
+			return bad("the filter must start with @")
 		}
-		return bad("unsupported syntax at %q, where == must follow the path", rest)
-	}
-	rest = strings.TrimLeft(rest[2:], " ")
-	f := &Filter{Path: operand}
-	switch {
-	case rest == "" || rest[0] == ']':
-		return bad("the filter has no value after ==")
-	case rest[0] == '\'' || rest[0] == '"':
-		text, n, err := quoted(rest, true)
+		if at, eq := strings.Index(rest, "[?"), strings.Index(rest, "=="); at >= 0 && (eq < 0 || at < eq) {
+			return bad("the path after @ can't hold another filter")
+		}
+		operand, after, err := steps(s, rest[1:], modePath)
 		if err != nil {
-			return nil, 0, fmt.Errorf("JSONPath %q: the filter's value: %v", s, err)
+			return nil, 0, err
 		}
-		f.Value, f.Text, f.Literal = text, true, quote(text)
-		rest = rest[n:]
-	case strings.HasPrefix(rest, "true"), strings.HasPrefix(rest, "false"), strings.HasPrefix(rest, "null"):
-		word := "null"
+		rest = strings.TrimLeft(after, " ")
+		if !strings.HasPrefix(rest, "==") {
+			if strings.HasPrefix(rest, "]") || rest == "" || strings.HasPrefix(rest, "&&") {
+				return bad("the comparison on @%s has no == and value", String(operand)[1:])
+			}
+			return bad("unsupported syntax at %q, where == must follow the path", rest)
+		}
+		rest = strings.TrimLeft(rest[2:], " ")
+		c := Cond{Path: operand}
 		switch {
-		case strings.HasPrefix(rest, "true"):
-			word, f.Value = "true", true
-		case strings.HasPrefix(rest, "false"):
-			word, f.Value = "false", false
+		case rest == "" || rest[0] == ']':
+			return bad("the comparison on @%s has no value after ==", String(operand)[1:])
+		case rest[0] == '\'' || rest[0] == '"':
+			text, n, err := quoted(rest, true)
+			if err != nil {
+				return nil, 0, fmt.Errorf("JSONPath %q: the filter's value: %v", s, err)
+			}
+			c.Value, c.Text, c.Literal = text, true, quote(text)
+			rest = rest[n:]
+		case strings.HasPrefix(rest, "true"), strings.HasPrefix(rest, "false"), strings.HasPrefix(rest, "null"):
+			word := "null"
+			switch {
+			case strings.HasPrefix(rest, "true"):
+				word, c.Value = "true", true
+			case strings.HasPrefix(rest, "false"):
+				word, c.Value = "false", false
+			}
+			c.Literal = word
+			rest = rest[len(word):]
+		default:
+			num := numberRE.FindString(rest)
+			if num == "" {
+				return bad("the value at %q isn't a quoted text, a number, true, false or null", rest)
+			}
+			c.Value, c.Literal = json.Number(num), num
+			rest = rest[len(num):]
 		}
-		f.Literal = word
-		rest = rest[len(word):]
-	default:
-		num := numberRE.FindString(rest)
-		if num == "" {
-			return bad("the value at %q isn't a quoted text, a number, true, false or null", rest)
+		key := String(operand)
+		if seen[key] {
+			return bad("it compares @%s twice; compare each path once", key[1:])
 		}
-		f.Value, f.Literal = json.Number(num), num
-		rest = rest[len(num):]
+		seen[key] = true
+		f.Conds = append(f.Conds, c)
+		rest = strings.TrimLeft(rest, " ")
+		switch {
+		case strings.HasPrefix(rest, "&&"):
+			rest = rest[2:]
+			continue
+		case strings.HasPrefix(rest, "||"):
+			return bad("a filter joins comparisons only with &&, not ||")
+		case !strings.HasPrefix(rest, "]"):
+			return bad("expected ] or && after the value %s", c.Literal)
+		}
+		break
 	}
-	rest = strings.TrimLeft(rest, " ")
-	switch {
-	case strings.HasPrefix(rest, "&&"), strings.HasPrefix(rest, "||"):
-		return bad("a filter takes one comparison, not %s", rest[:2])
-	case !strings.HasPrefix(rest, "]"):
-		return bad("expected ] after the value %s", f.Literal)
-	}
+	sort.Slice(f.Conds, func(i, j int) bool { return String(f.Conds[i].Path) < String(f.Conds[j].Path) })
 	return f, start - len(rest) + 1, nil
 }
 
@@ -285,7 +317,11 @@ func Query(segs []Segment) bool {
 func (s Segment) text() string {
 	switch {
 	case s.Filter != nil:
-		return "[?@" + String(s.Filter.Path)[1:] + "==" + s.Filter.Literal + "]"
+		parts := make([]string, len(s.Filter.Conds))
+		for i, c := range s.Filter.Conds {
+			parts[i] = "@" + String(c.Path)[1:] + "==" + c.Literal
+		}
+		return "[?" + strings.Join(parts, " && ") + "]"
 	case s.IsIndex:
 		return "[" + strconv.Itoa(s.Index) + "]"
 	case s.Wildcard:

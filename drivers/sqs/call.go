@@ -346,11 +346,13 @@ func (d *Driver) peekQueue(ctx context.Context, q *queue, limit int, h *holder) 
 		kept = fmt.Sprintf("each held at most %d s by peek_hold, then set visible again", h.longest)
 	}
 	summary := fmt.Sprintf("peek at %s -> %d %s in %d receives (%s)", q.label(), len(messages), noun, receives, kept)
+	fact := map[string]any{"count": len(messages), "messages": messages, "overflow": why != ""}
 	if why != "" {
-		summary += ", truncated: " + why
+		summary += ", incomplete: " + why
+		fact["overflow_reason"] = why
 	}
 	return protocol.CallResult{
-		Fact:     map[string]any{"count": len(messages), "messages": messages, "truncated": why != ""},
+		Fact:     fact,
 		Evidence: protocol.Evidence{Summary: summary},
 	}, nil
 }

@@ -6,10 +6,10 @@ scenarios:
         do: cli.run
         with: { command: fixed }
         expect: { equal: { $.exit_code: 0, "$.stdout_json.c[*].state": up } }
-      - id: two-comparisons
+      - id: or-comparisons
         do: cli.run
         with: { command: fixed }
-        expect: { equal: { $.exit_code: 0, "$.stdout_json.c[?@.a=='x' && @.b=='y'].state": up } }
+        expect: { equal: { $.exit_code: 0, "$.stdout_json.c[?@.a=='x' || @.b=='y'].state": up } }
       - id: absent-element
         do: cli.run
         with: { command: fixed }
@@ -22,3 +22,19 @@ scenarios:
         do: cli.run
         with: { command: fixed }
         expect: { equal: { $.exit_code: 0 }, excludes: { $.stdout_json.s: x }, present: [$.stdout_json.s] }
+      - id: same-path-twice
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0, "$.stdout_json.c[?@.a=='x' && @.a=='y'].state": up } }
+      - id: reordered
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0, "$.stdout_json.c[?@.id=='a' && @.state=='up'].n": 3, "$.stdout_json.c[?@.state=='up' && @.id=='a'].n": 3 } }
+
+  - id: V-002
+    name: a fake read whose where filter compares one path twice
+    steps:
+      - id: twice
+        do: vendor.received
+        with: { where: { $.route: login, "$.body.roles[?@.name=='viewer' && @.name=='admin'].on": true } }
+        expect: { equal: { $.count: 0 } }

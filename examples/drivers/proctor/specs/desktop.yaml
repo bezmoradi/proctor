@@ -42,3 +42,14 @@ scenarios:
         do: desktop.clipboard
         with: { selection: clipboard }
         expect: { equal: { $.text: "set ${uuid.note}", $.empty: false } }
+
+  - id: DSK-002
+    name: desktop.text marks a node's text it cut at 65,536 characters, and the joined text, with text_truncated, so a claim on either fails rather than judge the start it kept
+    steps:
+      - id: cut
+        do: desktop.text
+        with: { window: notes }
+        eventually: { within: 5s, every: 200ms }
+        expect:
+          equal: { $.found: true, $.text_truncated: true, $.overflow: false }
+          any: { $.nodes: { editable: false, text_truncated: true } }

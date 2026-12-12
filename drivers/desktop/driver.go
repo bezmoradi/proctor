@@ -158,24 +158,27 @@ var WindowFact = object(map[string]any{
 }, "window", "found", "count")
 
 var nodeSchema = object(map[string]any{
-	"role":     text,
-	"name":     text,
-	"text":     text,
-	"focused":  boolean,
-	"editable": boolean,
-	"checked":  boolean,
-	"showing":  boolean,
+	"role":           text,
+	"name":           text,
+	"text":           text,
+	"text_truncated": boolean,
+	"focused":        boolean,
+	"editable":       boolean,
+	"checked":        boolean,
+	"showing":        boolean,
 }, "role", "name", "focused", "editable", "checked", "showing")
 
 var TextFact = object(map[string]any{
-	"window":    text,
-	"found":     boolean,
-	"title":     text,
-	"nodes":     map[string]any{"type": "array", "items": nodeSchema},
-	"text":      text,
-	"focused":   map[string]any{"type": []any{"object", "null"}},
-	"truncated": boolean,
-}, "window", "found", "nodes", "text", "truncated")
+	"window":          text,
+	"found":           boolean,
+	"title":           text,
+	"nodes":           map[string]any{"type": "array", "items": nodeSchema},
+	"text":            text,
+	"text_truncated":  boolean,
+	"focused":         map[string]any{"type": []any{"object", "null"}},
+	"overflow":        boolean,
+	"overflow_reason": text,
+}, "window", "found", "nodes", "text", "text_truncated", "overflow")
 
 var PolicySchema = object(map[string]any{
 	"windows": map[string]any{

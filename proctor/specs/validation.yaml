@@ -17,7 +17,7 @@ scenarios:
             $.stdout_json.summary.not_run: 1
             $.stdout_json.summary.steps.not_run: 2
           matches:
-            $.stdout_json.report.findings[0].message: "^scenario RUN-001 step mark acts, but no later step of the scenario checks the state it changed .*; not counted: step other reads other, which isn't marks$"
+            $.stdout_json.report.findings[0].message: "^scenario RUN-001 step mark acts, but no later step of the scenario checks the state it changed: add a later step that observes it.*; not counted: step other reads other, which isn't marks\\. The read counts with .*"
           length:
             $.stdout_json.report.findings: 1
 
@@ -37,7 +37,7 @@ scenarios:
             $.stdout_json.summary.not_run: 1
             $.stdout_json.summary.steps.not_run: 2
           matches:
-            $.stdout_json.report.findings[0].message: "^scenario RUN-001 step mark acts, but no later step of the scenario checks the state it changed .*; not counted: step other reads other, which isn't marks$"
+            $.stdout_json.report.findings[0].message: "^scenario RUN-001 step mark acts, but no later step of the scenario checks the state it changed: add a later step that observes it.*; not counted: step other reads other, which isn't marks\\. The read counts with .*"
           length:
             $.stdout_json.report.findings: 1
           absent: [$.stdout_json.instances]
@@ -136,7 +136,7 @@ scenarios:
             $.stdout_json.report.findings[15].message: "scenario S-013 step blank sends \"fixed-note\" and step rows expects it"
           matches:
             $.stdout_json.report.findings[10].message: ".*scenario S-006 step write sends \"fixed-note\" and step read expects it, but neither the value nor step read's inputs hold \\$\\{run\\.id\\}, a \\$\\{uuid\\.<label>\\} or a saved value, so data from an earlier run could match.*"
-            $.stdout_json.report.findings[5].message: "^scenario S-001 step stamp acts, but no later step .*; not counted: step ok reads checks, which isn't stamp$"
+            $.stdout_json.report.findings[5].message: "^scenario S-001 step stamp acts, but no later step .*; not counted: step ok reads checks, which isn't stamp\\. The read counts with .*"
             $.stdout_json.report.findings[6].message: "^scenario S-002 step stamp acts, but no later step .*; not counted: step stamped is on driver other, which isn't driver cli and doesn't share its policy \\(policy_from\\); it reads stamp, and counts only through a relation in proctor\\.yaml .*"
             $.stdout_json.report.findings[14].message: "^scenario S-012 step again acts destructively on a fixed target .*; not counted: step first acts on the same target, but EXE-09 accepted it only through its waiver, and a waived act guards nothing .*"
           length:
@@ -954,7 +954,7 @@ scenarios:
             $.stdout_json.report.findings[4].message: "scenario S-OTHER step seed acts, but no later step of the scenario checks the state it changed"
           matches:
             $.stdout_json.report.findings[1].message: ".*; step attempts reads what step wrong-code changed, but neither its inputs nor its expectations use a value tied to step wrong-code: .*the whole of a value step wrong-code sends.*"
-            $.stdout_json.report.findings[3].message: ".*; not counted: step heard reads what has arrived on handle room, which step connect opened after step post, so it can't see what arrived before; open the handle before the act$"
+            $.stdout_json.report.findings[3].message: ".*; not counted: step heard reads what has arrived on handle room, which step connect opened after step post, so it can't see what arrived before; open the handle before the act\\. The read counts with .*"
             $.stdout_json.report.findings[4].message: ".*; not counted: step after reads what step seed changed, but neither its inputs nor its expectations use a value tied to step seed.*"
           length:
             $.stdout_json.report.findings: 5
@@ -1025,7 +1025,7 @@ scenarios:
           contains:
             $.stdout_json.report.findings[0].message: "scenario S-LATE step post acts, but no later step of the scenario checks the state it changed"
           matches:
-            $.stdout_json.report.findings[0].message: ".*; not counted: step heard reads what has arrived on handle room, which step connect opened after step post, so it can't see what arrived before; open the handle before the act$"
+            $.stdout_json.report.findings[0].message: ".*; not counted: step heard reads what has arrived on handle room, which step connect opened after step post, so it can't see what arrived before; open the handle before the act\\. The read counts with .*"
           length:
             $.stdout_json.report.findings: 1
 

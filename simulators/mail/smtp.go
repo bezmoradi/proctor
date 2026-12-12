@@ -454,7 +454,7 @@ func (x *smtpSession) data() error {
 		At: x.s.stamp(), Session: x.id, AuthUser: x.userName(), TLS: x.tls,
 		EnvelopeFrom: x.from, EnvelopeTo: append([]string{}, x.rcpts...),
 		From: sum.From, To: sum.To, Cc: sum.Cc, ReplyTo: sum.ReplyTo, Subject: sum.Subject, MessageID: sum.MessageID, Date: sum.Date,
-		Text: sum.Text, HTML: sum.HTML, Attachments: sum.Attachments, Headers: sum.Headers, Size: len(raw), BodyTruncated: sum.Cut,
+		Text: sum.Text, HTML: sum.HTML, Attachments: sum.Attachments, Headers: sum.Headers, Size: len(raw), TextTruncated: sum.TextCut, HTMLTruncated: sum.HTMLCut,
 		Delivered: []string{},
 	}
 	now := x.s.now()

@@ -99,7 +99,7 @@ func (j *Journal) query(sc fakerec.Scope) (fakerec.Answer, error) {
 	}
 	last, first := j.seq, j.dropped+1
 	j.mu.Unlock()
-	b := fakerec.NewBuilder(sc)
+	b := fakerec.NewBuilder(sc, "message", "message_text")
 	b.Dropped(first, fmt.Sprintf("the sim's log, which keeps the newest %d calls and %d MiB", MaxKept, MaxKeptBytes>>20))
 	for i := range snapshot {
 		rec, err := fakerec.ToRecord(&snapshot[i])

@@ -330,3 +330,7 @@ func Number(v any) (*big.Rat, bool) {
 	r, ok := new(big.Rat).SetString(s)
 	return r, ok
 }
+
+func FromSegments(segs []Segment) Path {
+	return Path{steps: append([]jsonpath.Segment(nil), segs...)}
+}

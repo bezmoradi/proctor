@@ -15,6 +15,8 @@ import (
 const (
 	chainMargin = 500 * time.Millisecond
 	soundLimit  = 8 << 20
+
+	treeCutReason = "the walk stopped at 2,000 nodes, 4 MiB of text or 64 levels deep, before the end of the tree"
 )
 
 func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.CallResult, error) {
@@ -348,14 +350,15 @@ func (d *Driver) callWindow(ctx context.Context, args map[string]any) (map[strin
 }
 
 type node struct {
-	Role     string `json:"role"`
-	Name     string `json:"name"`
-	Text     string `json:"text"`
-	HasText  bool   `json:"has_text"`
-	Focused  bool   `json:"focused"`
-	Editable bool   `json:"editable"`
-	Checked  bool   `json:"checked"`
-	Showing  bool   `json:"showing"`
+	Role          string `json:"role"`
+	Name          string `json:"name"`
+	Text          string `json:"text"`
+	HasText       bool   `json:"has_text"`
+	TextTruncated bool   `json:"text_truncated"`
+	Focused       bool   `json:"focused"`
+	Editable      bool   `json:"editable"`
+	Checked       bool   `json:"checked"`
+	Showing       bool   `json:"showing"`
 }
 
 func (d *Driver) callText(ctx context.Context, args map[string]any) (map[string]any, string, error) {
@@ -381,12 +384,14 @@ func (d *Driver) callText(ctx context.Context, args map[string]any) (map[string]
 	nodes := []any{}
 	var texts []string
 	var focused any
+	textCut := out.Truncated
 	for _, n := range out.Nodes {
 		e := map[string]any{"role": n.Role, "name": n.Name, "focused": n.Focused, "editable": n.Editable, "checked": n.Checked, "showing": n.Showing}
 		if n.HasText {
-			e["text"] = n.Text
+			e["text"], e["text_truncated"] = n.Text, n.TextTruncated
 			if n.Showing && n.Text != "" {
 				texts = append(texts, n.Text)
+				textCut = textCut || n.TextTruncated
 			}
 		}
 		if n.Focused && focused == nil {
@@ -394,7 +399,10 @@ func (d *Driver) callText(ctx context.Context, args map[string]any) (map[string]
 		}
 		nodes = append(nodes, e)
 	}
-	fact := map[string]any{"window": alias, "found": out.Found, "title": out.Title, "nodes": nodes, "text": strings.Join(texts, "\n"), "focused": focused, "truncated": out.Truncated}
+	fact := map[string]any{"window": alias, "found": out.Found, "title": out.Title, "nodes": nodes, "text": strings.Join(texts, "\n"), "text_truncated": textCut, "focused": focused, "overflow": out.Truncated}
+	if out.Truncated {
+		fact["overflow_reason"] = treeCutReason
+	}
 	if !out.Found {
 		who := ""
 		if out.PID != nil {
@@ -404,7 +412,7 @@ func (d *Driver) callText(ctx context.Context, args map[string]any) (map[string]
 	}
 	summary := fmt.Sprintf("window %s (%q) has %d accessible nodes, %d of them showing text", alias, out.Title, len(nodes), len(texts))
 	if out.Truncated {
-		summary += "; the tree was cut at its first nodes"
+		summary += "; " + treeCutReason
 	}
 	return fact, summary, nil
 }

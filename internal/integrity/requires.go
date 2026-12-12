@@ -397,8 +397,17 @@ var (
 		"mcp": {
 			"headers": "mcp.headers",
 		},
+		"desktop": {
+			"overflow":        "desktop.text_cuts",
+			"overflow_reason": "desktop.text_cuts",
+		},
+		"sqs": {
+			"overflow":        "sqs.peek_overflow",
+			"overflow_reason": "sqs.peek_overflow",
+		},
 	}
-	opFeatures = map[string]string{
+	textCutMarks = map[string]bool{"text_truncated": true, "html_truncated": true}
+	opFeatures   = map[string]string{
 		"cli.output":      "cli.processes",
 		"cli.resize":      "cli.terminal",
 		"cli.screen":      "cli.terminal",
@@ -843,6 +852,16 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 	if f := opFeatures[official+"."+op]; f != "" {
 		u.note(f, where)
 	}
+	if with, isMap := st.With.(map[string]any); isMap && official == "fake" && op == "received" {
+		w, _ := with["where"].(map[string]any)
+		for _, k := range sortedKeys(w) {
+			if p, err := expr.ParseSelector(k); err == nil {
+				for _, f := range pathFeatures(p) {
+					u.note(f, where)
+				}
+			}
+		}
+	}
 	if fillMessageDrivers[official] && holdsRef(st.With, expr.IsFill) {
 		u.note("references.fill_messages", where)
 	}
@@ -981,6 +1000,9 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 				u.note(f, where)
 			}
 		}
+		if official == "fake" && slices.ContainsFunc(p.Segments(), func(seg expr.Segment) bool { return textCutMarks[seg.Name] }) {
+			u.note("fake.text_cut_marks", where)
+		}
 	}
 }
 
@@ -1025,9 +1047,15 @@ func pathFeatures(p expr.Path) []string {
 			switch {
 			case seg.Filter != nil:
 				out = append(out, "paths.filters")
-				walk(seg.Filter.Path)
+				if len(seg.Filter.Conds) > 1 {
+					out = append(out, "paths.filter_conditions")
+				}
+				for _, c := range seg.Filter.Conds {
+					walk(c.Path)
+				}
 			case seg.IsIndex && seg.Index < 0:
 				out = append(out, "paths.negative_indexes")
+			case seg.Wildcard:
 			case !seg.IsIndex && !expr.Plain(seg.Name):
 				out = append(out, "paths.bracket_names")
 			}

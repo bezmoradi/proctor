@@ -104,7 +104,7 @@ func (j *Journal) query(sc fakerec.Scope) (fakerec.Answer, error) {
 	}
 	last, first := j.seq, j.dropped+1
 	j.mu.Unlock()
-	b := fakerec.NewBuilder(sc)
+	b := fakerec.NewBuilder(sc, "body_text")
 	b.Dropped(first, fmt.Sprintf("the sim's log, which keeps the newest %d requests and %d MiB", MaxKept, MaxKeptBytes>>20))
 	unmatched := 0
 	for i := range snapshot {

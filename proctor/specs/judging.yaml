@@ -330,7 +330,7 @@ scenarios:
             - $.stdout_json.scenarios[3].dirty_since
 
   - id: JDG-009
-    name: a failed equal on a list or object names the differing paths, matches says where its pattern stops, length takes bounds, and a cli command gets SIGTERM its grace before its deadline and SIGKILL at it
+    name: a failed equal on a list or object names the differing paths, matches says where its pattern stops, also under --brief, length takes bounds, and a cli command gets SIGTERM its grace before its deadline and SIGKILL at it
     steps:
       - id: run
         do: cli.run
@@ -359,6 +359,15 @@ scenarios:
           contains:
             $.stdout_json.scenarios[3].steps[0].action.summary: got SIGTERM with its process group 1s before the command's timeout of 2s, its grace, and ended within it, exit code 3
             $.stdout_json.scenarios[3].steps[2].action.summary: got SIGTERM with its process group 500ms before the command's timeout of 2s, its grace, and was killed with it at that limit, still running
+      - id: brief
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/judging-explain/proctor.yaml, --brief]
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 1 }
+          contains: { $.stdout_text: "PROCTOR FAIL: E-002 step text: matches $.stdout_text: doesn't match the pattern, which must match the whole text: expected \"ports:\\n  - [0-9]+:[0-9]+\\n\", got \"ports:\\n  - 127.0.0.1:8000:8000\\n\"; the pattern stops matching at line 2, column 8 (byte 14 of 31)" }
 
   - id: JDG-010
     name: a filter or a negative index picks one element for every matcher and save, a filter that picks none or several fails, a value claims the element itself, excludes searches a whole value, and a failed any names its closest element
@@ -381,6 +390,10 @@ scenarios:
             $.stdout_json.scenarios[0].steps[0].assertions[2].at: $.stdout_json.c[0].state
             $.stdout_json.scenarios[0].steps[0].assertions[3].target: $.stdout_json.c[?@.id=='a'].gone
             $.stdout_json.scenarios[0].steps[0].assertions[3].result: PASS
+            $.stdout_json.scenarios[0].steps[2].result: PASS
+            $.stdout_json.scenarios[0].steps[2].assertions[1].at: $.stdout_json.c[0].n
+            $.stdout_json.scenarios[0].steps[2].assertions[2].target: "$.stdout_json.c[?@.id=='b' && @.state=='gone'].state"
+            $.stdout_json.scenarios[0].steps[2].assertions[2].at: $.stdout_json.c[2].state
             $.stdout_json.scenarios[0].steps[0].assertions[4].message: element [1] is this value
             $.stdout_json.scenarios[0].steps[0].assertions[4].expected: groups
             $.stdout_json.scenarios[0].steps[0].assertions[5].kind: none
@@ -407,12 +420,14 @@ scenarios:
             $.stdout_json.scenarios[2].steps[2].assertions[1].message: $.stdout_json.body.user.token contains the excluded text at byte 4 of 10
             $.stdout_json.scenarios[2].steps[2].assertions[1].actual: "[redacted]"
             $.stdout_json.scenarios[2].steps[2].assertions[2].message: $.stdout_json.body.user.n contains the excluded text at byte 1 of 5
+          matches:
+            $.stdout_json.scenarios[0].steps[2].assertions[1].target: "\\$\\.stdout_json\\.c\\[\\?@\\.id=='a' && @\\.state=='\\$\\{state\\}'\\]\\.n"
           contains:
             $.stdout_json.scenarios[1].steps[1].assertions[1].message: "the filter [?@.id=='b'] picks 2 of the 3 elements of $.stdout_json.c, [1], [2]; it must pick exactly one, so filter on a value only one element has"
             $.stdout_json.scenarios[1].steps[3].assertions[2].message: "nothing to save: the filter [?@.id=='b'] picks 2 of the 3 elements"
 
   - id: JDG-011
-    name: validation refuses [*], a filter with two comparisons, absent of the element a filter picks, an unsaved value in a filter, and present beside excludes
+    name: validation refuses [*], a filter joined by || or comparing one path twice, in a claim and in a fake's where, a path written twice in two orders, absent of the element a filter picks, an unsaved value in a filter, and present beside excludes
     steps:
       - id: validate
         do: cli.run
@@ -421,14 +436,21 @@ scenarios:
           equal:
             $.exit_code: 3
             $.stdout_json.result: invalid
-            $.stdout_json.report.findings[0].rule: EXE-03
-            $.stdout_json.report.findings[0].message: "scenario V-001 steps[0] (star): equal: JSONPath \"$.stdout_json.c[*].state\": [*] isn't supported: to claim something of some, every or no element, use any, none or count on the list; to pick one element, use a filter, such as [?@.id=='x'], or an index, such as [0], or [-1] for the last"
+            $.stdout_json.report.findings[0].rule: EXE-13
+            $.stdout_json.report.findings[0].message: "scenario V-001 steps[6] (reordered): equal names the path $.stdout_json.c[?@.id=='a' && @.state=='up'].n twice, as $.stdout_json.c[?@.id=='a' && @.state=='up'].n and as $.stdout_json.c[?@.state=='up' && @.id=='a'].n; write it once"
             $.stdout_json.report.findings[1].rule: EXE-03
-            $.stdout_json.report.findings[1].message: "scenario V-001 steps[1] (two-comparisons): equal: JSONPath \"$.stdout_json.c[?@.a=='x' && @.b=='y'].state\": a filter takes one comparison, not &&; a filter is [?@.name=='value']: @ for the element, the path of one of its values, == and a quoted text, a number, true, false or null"
+            $.stdout_json.report.findings[1].message: "scenario V-001 steps[0] (star): equal: JSONPath \"$.stdout_json.c[*].state\": [*] isn't supported: to claim something of some, every or no element, use any, none or count on the list; to pick one element, use a filter, such as [?@.id=='x'], or an index, such as [0], or [-1] for the last"
             $.stdout_json.report.findings[2].rule: EXE-03
-            $.stdout_json.report.findings[2].message: "scenario V-001 steps[2] (absent-element): absent of $.stdout_json.c[?@.id=='x'] names the element its filter picks, and would pass whenever no element matches; to say that no element has it, write none: { \"$.stdout_json.c\": { \"id\": 'x' } }"
-            $.stdout_json.report.findings[3].rule: EXE-02
-            $.stdout_json.report.findings[4].rule: EXE-03
-            $.stdout_json.report.findings[4].message: "scenario V-001 steps[4] (present-and-excludes): present of $.stdout_json.s repeats what excludes already requires, since excludes fails when the path is missing; drop $.stdout_json.s from present"
-          absent: ["$.stdout_json.report.findings[5]"]
-          contains: { "$.stdout_json.report.findings[3].message": "{nope} isn't saved by an earlier step of this scenario" }
+            $.stdout_json.report.findings[2].message: "scenario V-001 steps[1] (or-comparisons): equal: JSONPath \"$.stdout_json.c[?@.a=='x' || @.b=='y'].state\": a filter joins comparisons only with &&, not ||; a filter is [?@.name=='value']: @ for the element, the path of one of its values, == and a quoted text, a number, true, false or null, with more such comparisons joined by &&"
+            $.stdout_json.report.findings[3].rule: EXE-03
+            $.stdout_json.report.findings[3].message: "scenario V-001 steps[2] (absent-element): absent of $.stdout_json.c[?@.id=='x'] names the element its filter picks, and would pass whenever no element matches; to say that no element has it, write none: { \"$.stdout_json.c\": { \"id\": 'x' } }"
+            $.stdout_json.report.findings[4].rule: EXE-02
+            $.stdout_json.report.findings[5].rule: EXE-03
+            $.stdout_json.report.findings[5].message: "scenario V-001 steps[4] (present-and-excludes): present of $.stdout_json.s repeats what excludes already requires, since excludes fails when the path is missing; drop $.stdout_json.s from present"
+            $.stdout_json.report.findings[6].rule: EXE-03
+            $.stdout_json.report.findings[6].message: "scenario V-001 steps[5] (same-path-twice): equal: JSONPath \"$.stdout_json.c[?@.a=='x' && @.a=='y'].state\": it compares @.a twice; compare each path once; a filter is [?@.name=='value']: @ for the element, the path of one of its values, == and a quoted text, a number, true, false or null, with more such comparisons joined by &&"
+            $.stdout_json.report.findings[7].rule: FAKE-01
+          absent: ["$.stdout_json.report.findings[8]"]
+          contains:
+            "$.stdout_json.report.findings[4].message": "{nope} isn't saved by an earlier step of this scenario"
+            "$.stdout_json.report.findings[7].message": "scenario V-002 steps[0] (twice): $.with.where['$.body.roles[?@.name=='viewer' && @.name=='admin'].on']: JSONPath \"$.body.roles[?@.name=='viewer' && @.name=='admin'].on\": it compares @.name twice; compare each path once"

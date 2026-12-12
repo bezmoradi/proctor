@@ -12,6 +12,11 @@ func ParseQuery(s string) (Path, error) {
 	return Path{steps: steps}, err
 }
 
+func ParseSelector(s string) (Path, error) {
+	steps, err := jsonpath.ParseSelector(s)
+	return Path{steps: steps}, err
+}
+
 func ParseRelativeQuery(s string) (Path, error) {
 	steps, err := jsonpath.ParseRelativeQuery(s)
 	return Path{steps: steps}, err
@@ -48,8 +53,13 @@ func (p Path) Filters() []int {
 func (p Path) FilterTexts() []string {
 	var out []string
 	for _, st := range p.steps {
-		if st.Filter != nil && st.Filter.Text {
-			out = append(out, st.Filter.Value.(string))
+		if st.Filter == nil {
+			continue
+		}
+		for _, c := range st.Filter.Conds {
+			if c.Text {
+				out = append(out, c.Value.(string))
+			}
 		}
 	}
 	return out
@@ -61,15 +71,20 @@ func (p Path) Bind(v Vars) (Path, error) {
 	}
 	out := Path{steps: append([]jsonpath.Segment(nil), p.steps...)}
 	for i, st := range out.steps {
-		if st.Filter == nil || !st.Filter.Text {
+		if st.Filter == nil {
 			continue
 		}
-		val, err := v.Value(st.Filter.Value.(string))
-		if err != nil {
-			return p, fmt.Errorf("the filter %s: %v", jsonpath.String(p.steps[i : i+1])[1:], err)
+		f := jsonpath.Filter{Conds: append([]jsonpath.Cond(nil), st.Filter.Conds...)}
+		for j, c := range f.Conds {
+			if !c.Text {
+				continue
+			}
+			val, err := v.Value(c.Value.(string))
+			if err != nil {
+				return p, fmt.Errorf("the filter %s: %v", jsonpath.String(p.steps[i : i+1])[1:], err)
+			}
+			f.Conds[j].Value, f.Conds[j].Text = val, false
 		}
-		f := *st.Filter
-		f.Value, f.Text = val, false
 		out.steps[i].Filter = &f
 	}
 	return out, nil
@@ -132,9 +147,8 @@ func (p Path) lookup(doc any, track bool) Selection {
 				return Selection{At: at, Reached: i, Miss: &Miss{List: at.String(), Filter: jsonpath.String(p.steps[i : i+1])[1:], NotList: KindOf(cur)}}
 			}
 			var hits []int
-			operand := Path{steps: st.Filter.Path}
 			for n, el := range arr {
-				if got := operand.lookup(el, false); got.Found && Equal(st.Filter.Value, got.Value) {
+				if picks(st.Filter, el) {
 					hits = append(hits, n)
 				}
 			}
@@ -191,13 +205,30 @@ func KindOf(v any) string {
 	return "another kind of value"
 }
 
-func (p Path) ElementFilter() (list, operand, literal string, ok bool) {
+type ElementCond struct {
+	Operand string
+	Literal string
+}
+
+func (p Path) ElementFilter() (string, []ElementCond, bool) {
 	n := len(p.steps)
 	if n == 0 || p.steps[n-1].Filter == nil {
-		return "", "", "", false
+		return "", nil, false
 	}
-	f := p.steps[n-1].Filter
-	return jsonpath.String(p.steps[:n-1]), jsonpath.Relative(f.Path), f.Literal, true
+	var conds []ElementCond
+	for _, c := range p.steps[n-1].Filter.Conds {
+		conds = append(conds, ElementCond{Operand: jsonpath.Relative(c.Path), Literal: c.Literal})
+	}
+	return jsonpath.String(p.steps[:n-1]), conds, true
+}
+
+func picks(f *jsonpath.Filter, el any) bool {
+	for _, c := range f.Conds {
+		if got := (Path{steps: c.Path}).lookup(el, false); !got.Found || !Equal(c.Value, got.Value) {
+			return false
+		}
+	}
+	return true
 }
 
 func PathOf(segs []Segment) Path {
@@ -240,10 +271,9 @@ func (p Path) LookupEach(doc any) ([]Selection, *Miss) {
 				}
 				return
 			}
-			operand := Path{steps: st.Filter.Path}
 			var hits []int
 			for n, el := range arr {
-				if got := operand.lookup(el, false); got.Found && Equal(st.Filter.Value, got.Value) {
+				if picks(st.Filter, el) {
 					hits = append(hits, n)
 				}
 			}

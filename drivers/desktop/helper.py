@@ -496,11 +496,11 @@ def pump(GLib):
 def node_text(Atspi, node):
     try:
         if "Text" not in node.get_interfaces():
-            return None
+            return None, False
         count = Atspi.Text.get_character_count(node)
-        return Atspi.Text.get_text(node, 0, min(count, MAX_NODE_TEXT))
+        return Atspi.Text.get_text(node, 0, min(count, MAX_NODE_TEXT)), count > MAX_NODE_TEXT
     except Exception:
-        return None
+        return None, False
 
 
 def find_frame(Atspi, title, pid):
@@ -552,12 +552,13 @@ def op_text(req):
             role = node.get_role_name() or ""
             name = node.get_name() or ""
             states = node.get_state_set()
-            text = node_text(Atspi, node)
+            text, cut = node_text(Atspi, node)
             entry = {
                 "role": role,
                 "name": name,
                 "text": text if text is not None else "",
                 "has_text": text is not None,
+                "text_truncated": cut,
                 "focused": states.contains(Atspi.StateType.FOCUSED),
                 "editable": states.contains(Atspi.StateType.EDITABLE),
                 "checked": states.contains(Atspi.StateType.CHECKED),
@@ -570,6 +571,8 @@ def op_text(req):
                 for k in reversed(kids):
                     if k is not None:
                         stack.append((k, depth + 1))
+            elif node.get_child_count() > 0:
+                truncated = True
         except Exception:
             continue
     return {"found": True, "title": win["title"], "pid": win["pid"], "nodes": nodes, "truncated": truncated}
