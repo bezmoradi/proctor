@@ -166,3 +166,57 @@ scenarios:
         do: vendor.received
         with: { where: { $.route: upload }, after: "${mark}" }
         expect: { absent: ["$.entries[0].body"] }
+
+  - id: J-008
+    name: the AI fake answers thinking, redacted thinking and compaction as the API sends them, in JSON and streamed, compaction on demand and at a threshold, and refuses compaction the request didn't ask for
+    steps:
+      - id: think
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, messages: [{ role: user, content: "think-${run.id}" }] } }
+        expect:
+          equal:
+            $.status: 200
+            $.body.stop_reason: end_turn
+            "$.body.content[0]": { type: thinking, thinking: Two plus two is four., signature: sig-fixture }
+            "$.body.content[1]": { type: redacted_thinking, data: opaque-fixture }
+            "$.body.content[2]": { type: text, text: It is 4. }
+      - id: think-streamed
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, stream: true, messages: [{ role: user, content: "think-${run.id}" }] } }
+        expect:
+          equal: { $.status: 200 }
+          contains:
+            $.body_text:
+              - '"content_block":{"type":"thinking","thinking":"","signature":""}'
+              - '"delta":{"type":"thinking_delta","thinking":" plus"}'
+              - '"delta":{"type":"signature_delta","signature":"sig-fixture"}'
+              - '"content_block":{"type":"redacted_thinking","data":"opaque-fixture"}'
+      - id: on-demand
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, compaction: { type: summarize }, messages: [{ role: user, content: "compact-${run.id}" }] } }
+        expect:
+          equal:
+            $.status: 200
+            $.body.stop_reason: compaction
+            "$.body.content[0].type": compaction
+            "$.body.content[0].content": "Summary: the user asked to add two numbers."
+          matches: { "$.body.content[0].encrypted_content": "enc_sim_[0-9]+_0", "$.body.content[0].signature": "sig_sim_[0-9]+_0" }
+          length: { $.body.content: 1 }
+      - id: threshold-streamed
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, stream: true, context_management: { edits: [{ type: compact_20260112 }] }, messages: [{ role: user, content: "compact-${run.id}" }] } }
+        expect:
+          equal: { $.status: 200 }
+          contains:
+            $.body_text:
+              - '"delta":{"type":"compaction_delta","content":"Summary: the user asked to add two numbers.","encrypted_content":"enc_sim_'
+              - '"delta":{"stop_reason":"compaction","stop_sequence":null}'
+      - id: not-asked
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, messages: [{ role: user, content: "compact-${run.id}" }] } }
+        expect: { equal: { $.status: 500 } }

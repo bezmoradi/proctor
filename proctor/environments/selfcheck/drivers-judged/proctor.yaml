@@ -4,7 +4,10 @@ secrets: [leak]
 drivers:
   app:
     official: http
-    policy: { sim_target: true }
+    policy:
+      sim_target: true
+      reads:
+        - { method: POST, path: /v1/messages }
   otlp:
     official: http
     policy: { sim_target: true }

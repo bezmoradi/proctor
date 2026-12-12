@@ -8,3 +8,17 @@ routes:
   - id: upload
     match: { method: POST, path: /upload }
     respond: { json: { stored: true } }
+  - id: think
+    match: { method: POST, path: /v1/messages, anthropic: { prompt_matches: '(?s)think-.*' } }
+    respond:
+      anthropic:
+        content:
+          - thinking: { text: "Two plus two is four.", signature: sig-fixture }
+          - redacted_thinking: opaque-fixture
+          - text: "It is 4."
+  - id: compact
+    match: { method: POST, path: /v1/messages, anthropic: { prompt_matches: '(?s)compact-.*' } }
+    respond:
+      anthropic:
+        content:
+          - compaction: { content: "Summary: the user asked to add two numbers." }

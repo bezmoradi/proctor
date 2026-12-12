@@ -3,6 +3,7 @@ package simhttp
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -23,12 +24,14 @@ const (
 )
 
 var (
-	anthropicStops   = []string{"end_turn", "max_tokens", "stop_sequence", "tool_use", "pause_turn", "refusal", "model_context_window_exceeded"}
+	anthropicStops   = []string{"end_turn", "max_tokens", "stop_sequence", "tool_use", "pause_turn", "refusal", "model_context_window_exceeded", stopCompaction}
 	openaiFinishes   = []string{"stop", "length", "tool_calls", "content_filter"}
 	aiMatchKeys      = []string{"tools_exactly", "tools_include", "prompt_matches", "first_prompt_matches", "system_matches", "turn"}
 	aiTurns          = []string{"first", "followup"}
 	anthropicKeys    = []string{"text", "tool_use", "content", "stop_reason", "stop_sequence", "model", "usage", "stream"}
-	anthropicBlock   = []string{"text", "tool_use"}
+	anthropicBlock   = []string{"text", "tool_use", blockThinking, blockRedacted, blockCompaction}
+	thinkingKeys     = []string{"text", "signature"}
+	compactionKeys   = []string{"content", "encrypted_content", "signature"}
 	toolUseKeys      = []string{"name", "input"}
 	anthropicUsage   = []string{"input_tokens", "output_tokens"}
 	openaiKeys       = []string{"text", "tool_calls", "finish_reason", "model", "usage", "stream"}
@@ -55,11 +58,26 @@ type aiMatch struct {
 	turn         string
 }
 
+const (
+	blockThinking   = "thinking"
+	blockRedacted   = "redacted_thinking"
+	blockCompaction = "compaction"
+	stopCompaction  = "compaction"
+	compactOnDemand = "on_demand"
+	compactAtLimit  = "threshold"
+	compactEdit     = "compact_20260112"
+)
+
 type aiBlock struct {
-	text   string
-	isTool bool
-	name   string
-	input  any
+	text      string
+	isTool    bool
+	name      string
+	input     any
+	kind      string
+	signature string
+	data      string
+	content   *string
+	encrypted string
 }
 
 type aiAnswer struct {
@@ -530,12 +548,12 @@ func buildAnthropic(m map[string]any, at string) (*aiAnswer, error) {
 	if hasContent {
 		list, ok := m["content"].([]any)
 		if !ok || len(list) == 0 {
-			return nil, fmt.Errorf("%s.content must list one or more blocks, each { text: ... } or { tool_use: { name, input } }", at)
+			return nil, fmt.Errorf("%s.content must list one or more blocks, each { text: ... }, { tool_use: { name, input } }, { thinking: { text, signature } }, { redacted_thinking: ... } or { compaction: { content, encrypted_content, signature } }", at)
 		}
 		for i, e := range list {
 			b, ok := e.(map[string]any)
 			if !ok || len(b) != 1 {
-				return nil, fmt.Errorf("%s.content[%d] must be { text: ... } or { tool_use: { name, input } }", at, i)
+				return nil, fmt.Errorf("%s.content[%d] must be one block: { text: ... }, { tool_use: { name, input } }, { thinking: { text, signature } }, { redacted_thinking: ... } or { compaction: { content, encrypted_content, signature } }", at, i)
 			}
 			if err := checkKeysIn(b, anthropicBlock, fmt.Sprintf("%s.content[%d]", at, i)); err != nil {
 				return nil, err
@@ -550,12 +568,26 @@ func buildAnthropic(m map[string]any, at string) (*aiAnswer, error) {
 			blocks = append(blocks, map[string]any{"tool_use": m["tool_use"]})
 		}
 	}
-	tools := 0
+	tools, others := 0, 0
 	for i, b := range blocks {
 		where := at
 		if hasContent {
 			where = fmt.Sprintf("%s.content[%d]", at, i)
 		}
+		if special, ok, err := specialBlock(b, where); ok || err != nil {
+			if err != nil {
+				return nil, err
+			}
+			if special.kind == blockCompaction && i != 0 {
+				return nil, fmt.Errorf("%s: a compaction block comes first in the answer, as the API sends it", where)
+			}
+			if special.kind != blockCompaction {
+				others++
+			}
+			a.blocks = append(a.blocks, special)
+			continue
+		}
+		others++
 		if t, ok := b["text"]; ok {
 			s, err := textValue(t, where+".text")
 			if err != nil {
@@ -583,9 +615,13 @@ func buildAnthropic(m map[string]any, at string) (*aiAnswer, error) {
 		a.blocks = append(a.blocks, aiBlock{isTool: true, name: name, input: input})
 		tools++
 	}
+	compacts := len(a.blocks) > 0 && a.blocks[0].kind == blockCompaction
 	a.stop = "end_turn"
-	if tools > 0 {
+	switch {
+	case tools > 0:
 		a.stop = "tool_use"
+	case compacts && others == 0:
+		a.stop = stopCompaction
 	}
 	if x, ok := m["stop_reason"]; ok {
 		s, isText := x.(string)
@@ -594,6 +630,9 @@ func buildAnthropic(m map[string]any, at string) (*aiAnswer, error) {
 		}
 		if s == "tool_use" && tools == 0 {
 			return nil, fmt.Errorf("%s.stop_reason is tool_use, and the answer has no tool_use block", at)
+		}
+		if s == stopCompaction && !compacts {
+			return nil, fmt.Errorf("%s.stop_reason is compaction, and the answer has no compaction block", at)
 		}
 		a.stop = s
 	}
@@ -610,6 +649,80 @@ func buildAnthropic(m map[string]any, at string) (*aiAnswer, error) {
 		return nil, err
 	}
 	return a, nil
+}
+
+func specialBlock(b map[string]any, where string) (aiBlock, bool, error) {
+	if v, ok := b[blockThinking]; ok {
+		at := where + "." + blockThinking
+		m, isMap := v.(map[string]any)
+		if !isMap {
+			return aiBlock{}, true, fmt.Errorf("%s must be a mapping with text and, if you choose it, signature", at)
+		}
+		if err := checkKeysIn(m, thinkingKeys, at); err != nil {
+			return aiBlock{}, true, err
+		}
+		text, isText := m["text"].(string)
+		if !isText {
+			return aiBlock{}, true, fmt.Errorf("%s.text must be text; give \"\" for thinking whose display is omitted", at)
+		}
+		blk := aiBlock{kind: blockThinking, text: text}
+		if s, has := m["signature"]; has {
+			sig, err := opaqueText(s, at+".signature")
+			if err != nil {
+				return aiBlock{}, true, err
+			}
+			blk.signature = sig
+		}
+		return blk, true, nil
+	}
+	if v, ok := b[blockRedacted]; ok {
+		data, err := opaqueText(v, where+"."+blockRedacted)
+		if err != nil {
+			return aiBlock{}, true, err
+		}
+		return aiBlock{kind: blockRedacted, data: data}, true, nil
+	}
+	if v, ok := b[blockCompaction]; ok {
+		at := where + "." + blockCompaction
+		m, isMap := v.(map[string]any)
+		if !isMap {
+			return aiBlock{}, true, fmt.Errorf("%s must be a mapping with content and, if you choose them, encrypted_content and signature", at)
+		}
+		if err := checkKeysIn(m, compactionKeys, at); err != nil {
+			return aiBlock{}, true, err
+		}
+		c, has := m["content"]
+		if !has {
+			return aiBlock{}, true, fmt.Errorf("%s needs content: the summary, or null for a compaction that wrote none", at)
+		}
+		blk := aiBlock{kind: blockCompaction}
+		if c != nil {
+			s, isText := c.(string)
+			if !isText {
+				return aiBlock{}, true, fmt.Errorf("%s.content must be text, or null for a compaction that wrote no summary", at)
+			}
+			blk.content = &s
+		}
+		for key, dst := range map[string]*string{"encrypted_content": &blk.encrypted, "signature": &blk.signature} {
+			if s, has := m[key]; has {
+				val, err := opaqueText(s, at+"."+key)
+				if err != nil {
+					return aiBlock{}, true, err
+				}
+				*dst = val
+			}
+		}
+		return blk, true, nil
+	}
+	return aiBlock{}, false, nil
+}
+
+func opaqueText(v any, at string) (string, error) {
+	s, ok := v.(string)
+	if !ok || s == "" {
+		return "", fmt.Errorf("%s must be text that isn't empty, sent as it is", at)
+	}
+	return s, nil
 }
 
 func buildOpenAI(m map[string]any, at string) (*aiAnswer, error) {
@@ -705,9 +818,15 @@ func (a *aiAnswer) modelAndUsage(m map[string]any, at string, usageKeys []string
 func (a *aiAnswer) templated() []any {
 	var out []any
 	for _, b := range a.blocks {
-		if b.isTool {
+		switch {
+		case b.isTool:
 			out = append(out, b.input)
-		} else {
+		case b.kind == blockRedacted:
+		case b.kind == blockCompaction:
+			if b.content != nil {
+				out = append(out, *b.content)
+			}
+		default:
 			out = append(out, b.text)
 		}
 	}
@@ -732,6 +851,24 @@ func (in answerInput) requestModel() string {
 		}
 	}
 	return DefaultAIModel
+}
+
+func (in answerInput) compaction() string {
+	m, ok := in.body.(map[string]any)
+	if !ok || !in.hasJSON {
+		return ""
+	}
+	if _, has := m["compaction"]; has {
+		return compactOnDemand
+	}
+	cm, _ := m["context_management"].(map[string]any)
+	edits, _ := cm["edits"].([]any)
+	for _, e := range edits {
+		if edit, isMap := e.(map[string]any); isMap && edit["type"] == compactEdit {
+			return compactAtLimit
+		}
+	}
+	return ""
 }
 
 func (in answerInput) includeUsage() bool {
@@ -775,6 +912,24 @@ type anthropicToolUse struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	Input any    `json:"input"`
+}
+
+type anthropicThinking struct {
+	Type      string `json:"type"`
+	Thinking  string `json:"thinking"`
+	Signature string `json:"signature"`
+}
+
+type anthropicRedacted struct {
+	Type string `json:"type"`
+	Data string `json:"data"`
+}
+
+type anthropicCompaction struct {
+	Type             string  `json:"type"`
+	Content          *string `json:"content"`
+	EncryptedContent string  `json:"encrypted_content"`
+	Signature        *string `json:"signature"`
 }
 
 type anthropicUsageOut struct {
@@ -852,13 +1007,19 @@ func (a *aiAnswer) render(hdr hdrSetter, in answerInput) ([]byte, error) {
 	blocks := make([]aiBlock, len(a.blocks))
 	for i, b := range a.blocks {
 		blocks[i] = b
-		if b.isTool {
+		switch {
+		case b.isTool:
 			if text, ok := b.input.(string); ok {
 				blocks[i].input = in.expand(text)
 			} else {
 				blocks[i].input = in.fill(b.input)
 			}
-		} else {
+		case b.kind == blockCompaction:
+			if b.content != nil {
+				c := in.expand(*b.content)
+				blocks[i].content = &c
+			}
+		case b.kind != blockRedacted:
 			blocks[i].text = in.expand(b.text)
 		}
 	}
@@ -880,11 +1041,36 @@ type hdrSetter interface {
 
 func (a *aiAnswer) renderAnthropic(hdr hdrSetter, in answerInput, model string, blocks []aiBlock) ([]byte, error) {
 	id := fmt.Sprintf("msg_sim_%d", in.seq)
+	mode := in.compaction()
 	content := make([]any, len(blocks))
 	for i, b := range blocks {
-		if b.isTool {
+		switch {
+		case b.isTool:
 			content[i] = anthropicToolUse{Type: "tool_use", ID: fmt.Sprintf("toolu_sim_%d_%d", in.seq, i), Name: b.name, Input: b.input}
-		} else {
+		case b.kind == blockThinking:
+			sig := b.signature
+			if sig == "" {
+				sig = fmt.Sprintf("sig_sim_%d_%d", in.seq, i)
+			}
+			content[i] = anthropicThinking{Type: blockThinking, Thinking: b.text, Signature: sig}
+		case b.kind == blockRedacted:
+			content[i] = anthropicRedacted{Type: blockRedacted, Data: b.data}
+		case b.kind == blockCompaction:
+			switch {
+			case mode == "":
+				return nil, errors.New("the answer has a compaction block, and the request asks for no compaction: it has neither a top-level compaction parameter nor a compact_20260112 edit in context_management")
+			case mode == compactOnDemand && len(blocks) > 1:
+				return nil, errors.New("the request asks for compaction on demand (a top-level compaction parameter), whose answer is the compaction block alone, and the answer has other blocks after it")
+			}
+			enc, sig := b.encrypted, b.signature
+			if enc == "" {
+				enc = fmt.Sprintf("enc_sim_%d_%d", in.seq, i)
+			}
+			if sig == "" {
+				sig = fmt.Sprintf("sig_sim_%d_%d", in.seq, i)
+			}
+			content[i] = anthropicCompaction{Type: blockCompaction, Content: b.content, EncryptedContent: enc, Signature: &sig}
+		default:
 			content[i] = anthropicText{Type: "text", Text: b.text}
 		}
 	}
@@ -923,21 +1109,57 @@ func (a *aiAnswer) renderAnthropic(hdr hdrSetter, in answerInput, model string, 
 		Type        string `json:"type"`
 		PartialJSON string `json:"partial_json"`
 	}
+	type thinkingDelta struct {
+		Type     string `json:"type"`
+		Thinking string `json:"thinking"`
+	}
+	type signatureDelta struct {
+		Type      string `json:"type"`
+		Signature string `json:"signature"`
+	}
+	type compactionDelta struct {
+		Type             string  `json:"type"`
+		Content          *string `json:"content"`
+		EncryptedContent string  `json:"encrypted_content"`
+	}
 	type bare struct {
 		Type string `json:"type"`
 	}
 	for i, b := range blocks {
-		if b.isTool {
+		switch {
+		case b.isTool:
 			tu := content[i].(anthropicToolUse)
 			tu.Input = map[string]any{}
 			s.send("content_block_start", blockEvent{Type: "content_block_start", Index: i, ContentBlock: tu})
-		} else {
+		case b.kind == blockThinking:
+			s.send("content_block_start", blockEvent{Type: "content_block_start", Index: i, ContentBlock: anthropicThinking{Type: blockThinking}})
+		case b.kind == blockCompaction && mode == compactAtLimit:
+			whole := content[i].(anthropicCompaction)
+			empty := ""
+			s.send("content_block_start", blockEvent{Type: "content_block_start", Index: i, ContentBlock: anthropicCompaction{Type: blockCompaction, Content: &empty, Signature: whole.Signature}})
+		case b.kind == blockRedacted, b.kind == blockCompaction:
+			s.send("content_block_start", blockEvent{Type: "content_block_start", Index: i, ContentBlock: content[i]})
+		default:
 			s.send("content_block_start", blockEvent{Type: "content_block_start", Index: i, ContentBlock: anthropicText{Type: "text", Text: ""}})
 		}
 		if i == 0 {
 			s.send("ping", bare{"ping"})
 		}
-		if b.isTool {
+		switch {
+		case b.kind == blockThinking:
+			parts := textChunks(b.text)
+			if len(parts) == 0 {
+				parts = []string{""}
+			}
+			for _, part := range parts {
+				s.send("content_block_delta", blockEvent{Type: "content_block_delta", Index: i, Delta: thinkingDelta{"thinking_delta", part}})
+			}
+			s.send("content_block_delta", blockEvent{Type: "content_block_delta", Index: i, Delta: signatureDelta{"signature_delta", content[i].(anthropicThinking).Signature}})
+		case b.kind == blockCompaction && mode == compactAtLimit:
+			whole := content[i].(anthropicCompaction)
+			s.send("content_block_delta", blockEvent{Type: "content_block_delta", Index: i, Delta: compactionDelta{"compaction_delta", whole.Content, whole.EncryptedContent}})
+		case b.kind == blockRedacted, b.kind == blockCompaction:
+		case b.isTool:
 			raw, err := inputJSON(b.input)
 			if err != nil {
 				return nil, err
@@ -946,7 +1168,7 @@ func (a *aiAnswer) renderAnthropic(hdr hdrSetter, in answerInput, model string, 
 			for _, part := range byteChunks(string(raw), jsonChunkBytes) {
 				s.send("content_block_delta", blockEvent{Type: "content_block_delta", Index: i, Delta: jsonDelta{"input_json_delta", part}})
 			}
-		} else {
+		default:
 			for _, part := range textChunks(b.text) {
 				s.send("content_block_delta", blockEvent{Type: "content_block_delta", Index: i, Delta: textDelta{"text_delta", part}})
 			}
