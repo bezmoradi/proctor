@@ -307,11 +307,11 @@ func (p *Part) attachment() bool {
 }
 
 type Attachment struct {
-	Filename    string  `json:"filename"`
-	ContentType string  `json:"content_type"`
-	Bytes       int     `json:"bytes"`
-	Text        *string `json:"text,omitempty"`
-	Truncated   bool    `json:"truncated,omitempty"`
+	Filename      string  `json:"filename"`
+	ContentType   string  `json:"content_type"`
+	Bytes         int     `json:"bytes"`
+	Text          *string `json:"text,omitempty"`
+	TextTruncated bool    `json:"text_truncated,omitempty"`
 }
 
 type Summary struct {
@@ -326,7 +326,8 @@ type Summary struct {
 	HTML        *string
 	Attachments []Attachment
 	Headers     map[string][]string
-	Cut         bool
+	TextCut     bool
+	HTMLCut     bool
 }
 
 func cutString(s string, limit int) (string, bool) {
@@ -375,13 +376,12 @@ func Summarize(raw []byte, hide func(string) bool, limit int) Summary {
 		mt := q.Type + "/" + q.Subtype
 		if !q.attachment() && q.Type == "text" && (q.Subtype == "plain" || q.Subtype == "html") {
 			t, cut := cutString(q.Text(), limit)
-			s.Cut = s.Cut || cut
 			if q.Subtype == "plain" && s.Text == nil {
-				s.Text = &t
+				s.Text, s.TextCut = &t, cut
 				return
 			}
 			if q.Subtype == "html" && s.HTML == nil {
-				s.HTML = &t
+				s.HTML, s.HTMLCut = &t, cut
 				return
 			}
 		}
@@ -389,8 +389,7 @@ func Summarize(raw []byte, hide func(string) bool, limit int) Summary {
 		a := Attachment{Filename: q.Filename(), ContentType: mt, Bytes: len(decoded)}
 		if q.Type == "text" {
 			t, cut := cutString(q.Text(), limit)
-			a.Text, a.Truncated = &t, cut
-			s.Cut = s.Cut || cut
+			a.Text, a.TextTruncated = &t, cut
 		}
 		s.Attachments = append(s.Attachments, a)
 	}

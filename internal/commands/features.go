@@ -210,6 +210,7 @@ var features = []feature{
 	{"fake.received", "0.8.0"},
 	{"fake.respond_keep", "0.8.0"},
 	{"fake.secret_scan", "0.8.0"},
+	{"fake.text_cut_marks", "0.18.0"},
 	{"files.no_version", "0.8.0"},
 	{"fix04.cause_interrupted", "0.1.0"},
 	{"fix05.empty_before", "0.8.0"},

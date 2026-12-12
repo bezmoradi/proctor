@@ -42,7 +42,8 @@ type Email struct {
 	Attachments   []Attachment        `json:"attachments"`
 	Headers       map[string][]string `json:"headers"`
 	Size          int                 `json:"size"`
-	BodyTruncated bool                `json:"body_truncated"`
+	TextTruncated bool                `json:"text_truncated"`
+	HTMLTruncated bool                `json:"html_truncated"`
 	Delivered     []string            `json:"delivered"`
 }
 
@@ -105,9 +106,9 @@ func (j *Journal) add(e *entry) uint64 {
 	switch {
 	case e.email != nil:
 		e.email.Seq, e.email.Kind = j.seq, kindEmail
-		e.email.Truncated = e.email.BodyTruncated
+		e.email.Truncated = e.email.TextTruncated || e.email.HTMLTruncated
 		for _, a := range e.email.Attachments {
-			e.email.Truncated = e.email.Truncated || a.Truncated
+			e.email.Truncated = e.email.Truncated || a.TextTruncated
 		}
 	case e.refusal != nil:
 		e.refusal.Seq, e.refusal.Kind = j.seq, kindRefused

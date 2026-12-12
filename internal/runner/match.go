@@ -884,6 +884,7 @@ const (
 	cutTextName     = "body_text"
 	cutMarkName     = "body_truncated"
 	plainTextName   = "text"
+	htmlTextName    = "html"
 	cutTextSuffix   = "_text"
 	cutMarkSuffix   = "_truncated"
 	bodyName        = "body"
@@ -1122,8 +1123,8 @@ func truncatedText(c check, fact, got any) (int, string, bool) {
 
 func cutMarkOf(name string) (string, bool) {
 	switch {
-	case name == plainTextName:
-		return plainTextName + cutMarkSuffix, true
+	case name == plainTextName || name == htmlTextName:
+		return name + cutMarkSuffix, true
 	case strings.HasSuffix(name, cutTextSuffix) && len(name) > len(cutTextSuffix):
 		return strings.TrimSuffix(name, cutTextSuffix) + cutMarkSuffix, true
 	}

@@ -59,19 +59,19 @@ type modeSpec struct {
 }
 
 var wsMessageSchema = obj(map[string]any{
-	"type":      map[string]any{"type": "string", "enum": []string{"text", "binary"}},
-	"bytes":     count,
-	"text":      str,
-	"json":      true,
-	"truncated": boolSchema,
+	"type":           map[string]any{"type": "string", "enum": []string{"text", "binary"}},
+	"bytes":          count,
+	"text":           str,
+	"json":           true,
+	"text_truncated": boolSchema,
 }, "type", "bytes")
 
 var attachmentSchema = obj(map[string]any{
-	"filename":     str,
-	"content_type": str,
-	"bytes":        count,
-	"text":         str,
-	"truncated":    boolSchema,
+	"filename":       str,
+	"content_type":   str,
+	"bytes":          count,
+	"text":           str,
+	"text_truncated": boolSchema,
 }, "filename", "content_type", "bytes")
 
 var modes = map[string]modeSpec{
@@ -97,8 +97,8 @@ var modes = map[string]modeSpec{
 	ModeMail: {sim: true, settings: true, ops: []string{OpReceived, OpFail, OpSeed}, kinds: []string{"email", "refusal", "imap"}, noun: "entry", target: smtpTarget, fields: map[string]any{
 		"session": count, "auth_user": str, "tls": boolSchema, "envelope_from": str, "envelope_to": stringList, "from": stringList, "to": stringList,
 		"cc": stringList, "reply_to": stringList, "subject": str, "message_id": str, "date": str, "text": true, "html": nullableText,
-		"attachments": map[string]any{"type": "array", "items": attachmentSchema}, "headers": stringLists, "size": count, "body_truncated": boolSchema,
-		"delivered": stringList, "stage": map[string]any{"type": "string", "enum": []string{"connect", "auth", "mail", "rcpt", "data"}}, "code": intSchema,
+		"attachments": map[string]any{"type": "array", "items": attachmentSchema}, "headers": stringLists, "size": count, "text_truncated": boolSchema,
+		"html_truncated": boolSchema, "delivered": stringList, "stage": map[string]any{"type": "string", "enum": []string{"connect", "auth", "mail", "rcpt", "data"}}, "code": intSchema,
 		"fault": boolSchema, "user": str, "tag": str, "command": str, "args": str, "mailbox": str, "status": true,
 	}},
 	ModeSES: {sim: true, ops: []string{OpReceived}, kinds: []string{"email"}, noun: "email", target: sentTarget, fields: map[string]any{

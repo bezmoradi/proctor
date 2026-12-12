@@ -398,7 +398,8 @@ var (
 			"headers": "mcp.headers",
 		},
 	}
-	opFeatures = map[string]string{
+	textCutMarks = map[string]bool{"text_truncated": true, "html_truncated": true}
+	opFeatures   = map[string]string{
 		"cli.output":      "cli.processes",
 		"cli.resize":      "cli.terminal",
 		"cli.screen":      "cli.terminal",
@@ -990,6 +991,9 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 			if f := factFieldFeatures[official][segs[0].Name]; f != "" {
 				u.note(f, where)
 			}
+		}
+		if official == "fake" && slices.ContainsFunc(p.Segments(), func(seg expr.Segment) bool { return textCutMarks[seg.Name] }) {
+			u.note("fake.text_cut_marks", where)
 		}
 	}
 }
