@@ -206,7 +206,7 @@ func ShortCut(kept string, cut, limit int) string {
 		n--
 	}
 	if isText {
-		return fmt.Sprintf("%s… (%d bytes)", compactJSON(t[:n]), cut)
+		return fmt.Sprintf("%s… (%d bytes)", CompactJSON(t[:n]), cut)
 	}
 	return fmt.Sprintf("%s… (%d bytes of JSON)", t[:n], cut)
 }

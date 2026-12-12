@@ -372,7 +372,8 @@ scenarios:
             $.stdout_json.scenarios[9].steps[0].assertions[1].actual_cut: 100006
           matches:
             $.stdout_json.scenarios[8].steps[0].assertions[1].actual: '"<{1000}needlex+'
-          length: { $.stdout_json.scenarios: 10 }
+            $.stdout_json.scenarios[10].id: E-011
+          length: { $.stdout_json.scenarios: 11 }
           contains:
             $.stdout_json.scenarios[3].steps[0].action.summary: got SIGTERM with its process group 1s before the command's timeout of 2s, its grace, and ended within it, exit code 3
             $.stdout_json.scenarios[3].steps[2].action.summary: got SIGTERM with its process group 500ms before the command's timeout of 2s, its grace, and was killed with it at that limit, still running
@@ -388,7 +389,8 @@ scenarios:
             $.stdout_text:
               - "PROCTOR FAIL: E-002 step text: matches $.stdout_text: doesn't match the pattern, which must match the whole text: expected \"ports:\\n  - [0-9]+:[0-9]+\\n\", got \"ports:\\n  - 127.0.0.1:8000:8000\\n\"; the pattern stops matching at line 2, column 8 (byte 14 of 31)"
               - 'PROCTOR FAIL: E-009 step tags: equal $.stdout_text: value differs: expected "x", got "<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<"… (100006 bytes)'
-              - 'PROCTOR FAIL: E-010 step tags: excludes $.stdout_text: contains the excluded text at byte 1000 of 100006: "needle", in "...'
+              - 'PROCTOR FAIL: E-010 step tags: excludes $.stdout_text: contains the excluded text at byte 1000 of 100006: "needle", in "...<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<needlexxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx..."'
+              - 'PROCTOR FAIL: E-011 step html: excludes $.stdout_text: contains the excluded text at byte 3 of 18: "bold", in "<b>bold</b> & more"'
               - "; the rest of the pattern, after its leading .*, gets furthest from line 33, column 8 (byte 480 of 1001) to line 33, column 38 (byte 510 of 1001), after …\"30\\nerror: cannot create the folder made-\""
 
   - id: JDG-010

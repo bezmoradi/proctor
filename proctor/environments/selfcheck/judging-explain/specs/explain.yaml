@@ -99,3 +99,12 @@ scenarios:
         expect:
           equal: { $.exit_code: 0 }
           excludes: { $.stdout_text: needle }
+  - id: E-011
+    name: a failed claim prints <, > and & in a value as they are, not as JSON escapes
+    steps:
+      - id: html
+        do: cli.run
+        with: { command: html }
+        expect:
+          equal: { $.exit_code: 0 }
+          excludes: { $.stdout_text: bold }

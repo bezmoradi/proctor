@@ -212,9 +212,9 @@ func ShortValue(v any, limit int) string {
 		for n > 0 && !utf8.RuneStart(t[n]) {
 			n--
 		}
-		return fmt.Sprintf("%s… (%d bytes)", compactJSON(t[:n]), len(t))
+		return fmt.Sprintf("%s… (%d bytes)", CompactJSON(t[:n]), len(t))
 	}
-	t := compactJSON(v)
+	t := CompactJSON(v)
 	if len(t) <= limit {
 		return t
 	}
@@ -453,7 +453,7 @@ func (s *scrubber) window(text string, at, n int) string {
 			to = sp[1]
 		}
 	}
-	out := compactJSON(s.clean(text[from:to]))
+	out := CompactJSON(s.clean(text[from:to]))
 	if n < 0 && from > 0 {
 		out = "…" + out
 	}

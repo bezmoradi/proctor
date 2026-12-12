@@ -35,6 +35,11 @@ drivers:
           args: [-c, "head -c 1000 /dev/zero | tr '\\000' '<'; printf needle; head -c 99000 /dev/zero | tr '\\000' x"]
           kind: observe
           targets: [checks]
+        html:
+          program: sh
+          args: [-c, 'printf "<b>bold</b> & more"']
+          kind: observe
+          targets: [checks]
         trap:
           program: sh
           args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; f="$d/proctor-judging-explain-$1"; trap "echo cleaned >\"$f\"; exit 3" TERM; while :; do sleep 0.05; done', trap]

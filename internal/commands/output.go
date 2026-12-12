@@ -1162,9 +1162,5 @@ func textOf(v any, cut int) (string, bool) {
 }
 
 func show(v any) string {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return fmt.Sprint(v)
-	}
-	return string(b)
+	return runner.CompactJSON(v)
 }
