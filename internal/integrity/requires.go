@@ -397,6 +397,10 @@ var (
 		"mcp": {
 			"headers": "mcp.headers",
 		},
+		"desktop": {
+			"overflow":        "desktop.text_cuts",
+			"overflow_reason": "desktop.text_cuts",
+		},
 		"sqs": {
 			"overflow":        "sqs.peek_overflow",
 			"overflow_reason": "sqs.peek_overflow",
