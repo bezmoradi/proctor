@@ -78,6 +78,13 @@ func (s Shape) Declared(name string) (Shape, bool) {
 	return Shape{n: p}, ok
 }
 
+func (s Shape) DeclaredItem() (Shape, bool) {
+	if s.n == nil || s.n.always != nil || s.n.items == nil {
+		return Shape{}, false
+	}
+	return Shape{n: s.n.items}, true
+}
+
 func (s Shape) Any() bool {
 	return s.n != nil && s.Open()
 }

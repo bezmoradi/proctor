@@ -453,6 +453,8 @@ scenarios:
             "$.stdout_json.scenarios[11].id": W-012
             "$.stdout_json.scenarios[11].steps[19].result": PASS
             "$.stdout_json.scenarios[11].steps[20].result": FAIL
+            "$.stdout_json.scenarios[11].steps[20].assertions[1].target": "$.entries[0].messages[-1]"
+            "$.stdout_json.scenarios[11].steps[20].assertions[1].result": FAIL
             "$.stdout_json.scenarios[12].id": W-101
           length: { $.stdout_json.instances.runs: 2, "$.stdout_json.scenarios[6].steps[5].assertions": 1 }
           matches:

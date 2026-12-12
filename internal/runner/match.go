@@ -987,8 +987,8 @@ func holdsCutPart(v any, sh schema.Shape) bool {
 			}
 		}
 	case []any:
-		item := sh.Item()
-		if item.Any() {
+		item, declared := sh.DeclaredItem()
+		if declared && item.Any() {
 			return false
 		}
 		return slices.ContainsFunc(v, func(e any) bool { return holdsCutPart(e, item) })
@@ -1009,7 +1009,7 @@ func factShape(factSchema any) schema.Shape {
 
 func shapeAt(sh schema.Shape, segs []expr.Segment) (schema.Shape, bool) {
 	for _, seg := range segs {
-		next, declared := sh.Item(), true
+		next, declared := sh.DeclaredItem()
 		if !seg.IsIndex && !seg.Wildcard && seg.Filter == nil {
 			if next, declared = sh.Declared(seg.Name); !declared {
 				next, _ = sh.Field(seg.Name)
@@ -1071,7 +1071,7 @@ func cutRecordAt(c check, fact, got any, factSchema any) (string, bool) {
 		if !cutRecordWholeBelow[c.kind] {
 			break
 		}
-		if list, mark, cut := cutList(c, fact); cut {
+		if list, mark, cut := cutList(c, fact, factSchema); cut {
 			return fmt.Sprintf("%s is a list the driver cut short (%s: true), in %s, a record the driver cut short", list, mark, c.path.Prefix(2)), true
 		}
 		if holdsCutRecordPart(got, factSchema, segs) {
@@ -1081,14 +1081,18 @@ func cutRecordAt(c check, fact, got any, factSchema any) (string, bool) {
 	return "", false
 }
 
-func cutList(c check, fact any) (expr.Path, string, bool) {
+func cutList(c check, fact, factSchema any) (expr.Path, string, bool) {
 	segs := c.path.Segments()
+	sh := factShape(factSchema)
 	for k := 2; k < len(segs); k++ {
 		seg := segs[k]
 		if seg.IsIndex || seg.Wildcard || seg.Filter != nil {
 			continue
 		}
-		if k+1 < len(segs) && segs[k+1].IsIndex {
+		if _, app := shapeAt(sh, segs[:k+1]); app {
+			break
+		}
+		if k+1 < len(segs) && segs[k+1].IsIndex && segs[k+1].Index >= 0 {
 			continue
 		}
 		parent, _ := c.path.Prefix(k).Lookup(fact).Value.(map[string]any)
@@ -1121,6 +1125,7 @@ func cutFilter(c check, fact any, factSchema any) (string, bool) {
 		if app {
 			return "", false
 		}
+		elShape, _ := listShape.DeclaredItem()
 		list := c.path.Prefix(k).Lookup(fact)
 		elems, _ := list.Value.([]any)
 		for i, el := range elems {
@@ -1128,7 +1133,7 @@ func cutFilter(c check, fact any, factSchema any) (string, bool) {
 				continue
 			}
 			for _, cond := range segs[k].Filter.Conds {
-				if !condKnown(cond.Path, el, listShape.Item()) {
+				if !condKnown(cond.Path, el, elShape) {
 					return fmt.Sprintf("element [%d] of %s is a record the driver cut short (%s: true), and @%s, which the filter %s compares, was cut from it, so which elements the filter picks, and so %s on %s, can't be judged; filter on a field the driver doesn't cut, or narrow the read so that no cut record matches", i, c.path.Prefix(k), cutRecordMarkName, expr.FromSegments(cond.Path).String()[1:], expr.FromSegments(segs[k : k+1]).String()[1:], c.kind, c.path), true
 				}
 			}
