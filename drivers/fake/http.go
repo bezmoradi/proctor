@@ -48,7 +48,15 @@ var httpFailSchema = obj(map[string]any{
 }, "route")
 
 var (
-	toolUseSchema  = obj(map[string]any{"name": map[string]any{"type": "string", "minLength": 1}, "input": map[string]any{"type": []any{"object", "string"}}}, "name")
+	toolUseSchema = obj(map[string]any{"name": map[string]any{"type": "string", "minLength": 1}, "input": map[string]any{"type": []any{"object", "string"}}}, "name")
+	opaqueText    = map[string]any{"type": "string", "minLength": 1}
+	blockSchema   = obj(map[string]any{
+		"text":              str,
+		"tool_use":          toolUseSchema,
+		"thinking":          obj(map[string]any{"text": str, "signature": opaqueText}, "text"),
+		"redacted_thinking": opaqueText,
+		"compaction":        obj(map[string]any{"content": map[string]any{"type": []any{"string", "null"}}, "encrypted_content": opaqueText, "signature": opaqueText}, "content"),
+	})
 	aiStreamSchema = obj(map[string]any{
 		"pause":      str,
 		"stop_after": map[string]any{"type": "integer", "minimum": 0, "maximum": MaxStreamEvents},
@@ -61,9 +69,9 @@ var (
 		"content": map[string]any{
 			"type":     "array",
 			"minItems": 1,
-			"items":    obj(map[string]any{"text": str, "tool_use": toolUseSchema}),
+			"items":    blockSchema,
 		},
-		"stop_reason":   map[string]any{"type": "string", "enum": []any{"end_turn", "max_tokens", "stop_sequence", "tool_use", "pause_turn", "refusal", "model_context_window_exceeded"}},
+		"stop_reason":   map[string]any{"type": "string", "enum": []any{"end_turn", "max_tokens", "stop_sequence", "tool_use", "pause_turn", "refusal", "model_context_window_exceeded", "compaction"}},
 		"stop_sequence": map[string]any{"type": "string", "minLength": 1},
 		"model":         map[string]any{"type": "string", "minLength": 1},
 		"usage":         obj(map[string]any{"input_tokens": count, "output_tokens": count}),

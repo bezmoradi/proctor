@@ -264,3 +264,46 @@ scenarios:
           equal: { $.count: 1, "$.entries[0].truncated": false, "$.entries[0].body.items": [{ id: 1, truncated: true }] }
           none: { "$.entries[0].body.items": { id: 3 } }
           absent: ["$.entries[0].body.items[0].secret"]
+
+  - id: J-010
+    name: a scenario's respond answers send thinking, redacted thinking and compaction blocks, and the compaction stop reason, as a route file does
+    steps:
+      - id: mark
+        do: vendor.received
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: answers
+        do: vendor.respond
+        as: answers
+        with:
+          route: think
+          answers:
+            - { anthropic: { content: [{ thinking: { text: "Weighing ${run.id}.", signature: "sig-${run.id}" } }, { redacted_thinking: "opaque-${run.id}" }, { text: "Answer ${run.id}." }] } }
+            - { anthropic: { content: [{ compaction: { content: "Summary ${run.id}." } }], stop_reason: compaction } }
+        expect: { equal: { $.active: true } }
+      - id: think
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, messages: [{ role: user, content: "think-${run.id}" }] } }
+        expect:
+          equal:
+            $.status: 200
+            $.body.stop_reason: end_turn
+            "$.body.content[0]": { type: thinking, thinking: "Weighing ${run.id}.", signature: "sig-${run.id}" }
+            "$.body.content[1]": { type: redacted_thinking, data: "opaque-${run.id}" }
+            "$.body.content[2]": { type: text, text: "Answer ${run.id}." }
+      - id: compact
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, compaction: { type: summarize }, messages: [{ role: user, content: "think-${run.id}" }] } }
+        expect:
+          equal:
+            $.status: 200
+            $.body.stop_reason: compaction
+            "$.body.content[0].type": compaction
+            "$.body.content[0].content": "Summary ${run.id}."
+          length: { $.body.content: 1 }
+      - id: served
+        do: vendor.received
+        with: { where: { $.route: think }, after: "${mark}" }
+        expect: { equal: { $.count: 2, "$.entries[0].fault": true, "$.entries[1].fault": true } }
