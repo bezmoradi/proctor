@@ -562,9 +562,16 @@ def op_text(req):
         except Exception:
             continue
     focus = None
-    if truncated and not any(n["focused"] for n in nodes):
+    if truncated and not any(n["focused"] for n in nodes) and active(Atspi, frames[0]):
         focus = find_focus(Atspi, [n for n, _ in stack] + beyond, req)
     return {"found": True, "title": win["title"], "pid": win["pid"], "nodes": nodes, "truncated": truncated, "focus": focus}
+
+
+def active(Atspi, frame):
+    try:
+        return frame.get_state_set().contains(Atspi.StateType.ACTIVE)
+    except Exception as e:
+        raise Failure("query_error", f"couldn't read whether the window is active, so which node has the keyboard can't be told: {e}")
 
 
 def describe(Atspi, node, states):
@@ -597,8 +604,8 @@ def find_focus(Atspi, pending, req):
             if states.contains(Atspi.StateType.FOCUSED):
                 return describe(Atspi, node, states)
             pending.extend(reversed(children(node)))
-        except Exception:
-            continue
+        except Exception as e:
+            raise Failure("query_error", f"couldn't read a node of the window's accessible tree past where the walk stopped, so which node has the keyboard can't be told: {e}")
     return None
 
 
