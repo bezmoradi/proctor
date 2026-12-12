@@ -551,7 +551,7 @@ def op_text(req):
             raise Failure("timeout", "reading the window's accessible tree didn't finish before the step's deadline")
         node, depth = stack.pop()
         try:
-            entry = describe(Atspi, node, node.get_state_set())
+            entry = node_entry(Atspi, node, node.get_state_set())
             total += len(entry["name"]) + len(entry["text"])
             nodes.append(entry)
             kids, missing = children(node)
@@ -579,7 +579,7 @@ def active(Atspi, frame):
         raise Failure("query_error", f"couldn't read whether the window is active, so which node has the keyboard can't be told: {e}")
 
 
-def describe(Atspi, node, states):
+def node_entry(Atspi, node, states):
     text, cut = node_text(Atspi, node)
     return {
         "role": node.get_role_name() or "",
@@ -612,7 +612,7 @@ def find_focus(Atspi, pending, req):
         try:
             states = node.get_state_set()
             if states.contains(Atspi.StateType.FOCUSED):
-                return describe(Atspi, node, states)
+                return node_entry(Atspi, node, states)
             kids, missing = children(node)
             if missing:
                 raise Failure("query_error", f"{counted(missing, 'child', 'children')} of a node past where the walk stopped couldn't be read, so which node has the keyboard can't be told")
