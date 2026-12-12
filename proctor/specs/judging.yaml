@@ -359,7 +359,10 @@ scenarios:
             $.stdout_json.scenarios[4].id: E-005
             $.stdout_json.scenarios[4].result: FAIL
             $.stdout_json.scenarios[4].steps[0].assertions[1].differences: ['the rest of the pattern, after its leading .*, gets furthest from line 33, column 8 (byte 480 of 1001) to line 33, column 38 (byte 510 of 1001), after …"30\nerror: cannot create the folder made-", at "\nRUNID/a: file name too long\nfiller line"…']
-          length: { $.stdout_json.scenarios: 5 }
+            $.stdout_json.scenarios[5].id: E-006
+            $.stdout_json.scenarios[5].result: FAIL
+            $.stdout_json.scenarios[5].steps[0].assertions[1].differences: ['the pattern stops matching at line 2, column 12 (byte 18 of 19), after "header\nstatus line", at "\n"']
+          length: { $.stdout_json.scenarios: 6 }
           contains:
             $.stdout_json.scenarios[3].steps[0].action.summary: got SIGTERM with its process group 1s before the command's timeout of 2s, its grace, and ended within it, exit code 3
             $.stdout_json.scenarios[3].steps[2].action.summary: got SIGTERM with its process group 500ms before the command's timeout of 2s, its grace, and was killed with it at that limit, still running

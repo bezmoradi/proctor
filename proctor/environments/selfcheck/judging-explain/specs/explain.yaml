@@ -55,3 +55,12 @@ scenarios:
         expect:
           equal: { $.exit_code: 0 }
           matches: { $.stdout_text: '(?s).*cannot create the folder made-RUNID/a: file name too long.*' }
+  - id: E-006
+    name: matches says the pattern stops after the last character it took, when only the end of the text is left over
+    steps:
+      - id: status
+        do: cli.run
+        with: { command: status }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "header\nstatus line" }

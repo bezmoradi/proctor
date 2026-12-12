@@ -490,16 +490,21 @@ func patternStop(re *regexp.Regexp, text string) (int, bool) {
 		flag := syntax.EmptyOpContext(r, after)
 		m.stamp++
 		var next []uint32
+		took := false
 		for _, pc := range list {
 			if work++; work > maxPatternWork {
 				return 0, false
 			}
 			inst := &prog.Inst[pc]
 			if takes(inst, r) {
+				took = true
 				next = m.add(next, inst.Out, flag)
 			}
 		}
-		if len(next) == 0 {
+		switch {
+		case len(next) == 0 && took:
+			return i + w, true
+		case len(next) == 0:
 			return i, true
 		}
 		list = next
