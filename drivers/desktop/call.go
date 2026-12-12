@@ -16,7 +16,8 @@ const (
 	chainMargin = 500 * time.Millisecond
 	soundLimit  = 8 << 20
 
-	treeCutReason = "the walk stopped at 2,000 nodes, 4 MiB of text or 64 levels deep, before the end of the tree"
+	treeCutReason    = "the walk stopped at 2,000 nodes, 4 MiB of text or 64 levels deep, before the end of the tree"
+	treeUnreadReason = "%d nodes of the tree couldn't be read, so they and what they hold are left out"
 )
 
 func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.CallResult, error) {
@@ -385,6 +386,7 @@ func (d *Driver) callText(ctx context.Context, args map[string]any) (map[string]
 		PID       *int64 `json:"pid"`
 		Nodes     []node `json:"nodes"`
 		Truncated bool   `json:"truncated"`
+		Unread    int    `json:"unread"`
 		Focus     *node  `json:"focus"`
 	}
 	if err := decodeAnswer(res, &out); err != nil {
@@ -393,7 +395,8 @@ func (d *Driver) callText(ctx context.Context, args map[string]any) (map[string]
 	nodes := []any{}
 	var texts []string
 	var focused any
-	textCut := out.Truncated
+	overflow, reason := treeCut(out.Truncated, out.Unread)
+	textCut := overflow
 	for _, n := range out.Nodes {
 		e := n.fact()
 		if n.HasText {
@@ -410,9 +413,9 @@ func (d *Driver) callText(ctx context.Context, args map[string]any) (map[string]
 	if focused == nil && out.Focus != nil {
 		focused = out.Focus.fact()
 	}
-	fact := map[string]any{"window": alias, "found": out.Found, "title": out.Title, "nodes": nodes, "text": strings.Join(texts, "\n"), "text_truncated": textCut, "focused": focused, "overflow": out.Truncated}
-	if out.Truncated {
-		fact["overflow_reason"] = treeCutReason
+	fact := map[string]any{"window": alias, "found": out.Found, "title": out.Title, "nodes": nodes, "text": strings.Join(texts, "\n"), "text_truncated": textCut, "focused": focused, "overflow": overflow}
+	if overflow {
+		fact["overflow_reason"] = reason
 	}
 	if !out.Found {
 		who := ""
@@ -422,8 +425,19 @@ func (d *Driver) callText(ctx context.Context, args map[string]any) (map[string]
 		return fact, fmt.Sprintf("window %s (%q) is on the display, but no accessible frame with that name%s is on the AT-SPI bus: check that the application's accessibility is on (GTK 3 needs the session bus; Qt needs QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1)", alias, out.Title, who), nil
 	}
 	summary := fmt.Sprintf("window %s (%q) has %d accessible nodes, %d of them showing text", alias, out.Title, len(nodes), len(texts))
-	if out.Truncated {
-		summary += "; " + treeCutReason
+	if overflow {
+		summary += "; " + reason
 	}
 	return fact, summary, nil
+}
+
+func treeCut(stopped bool, unread int) (bool, string) {
+	var why []string
+	if stopped {
+		why = append(why, treeCutReason)
+	}
+	if unread > 0 {
+		why = append(why, fmt.Sprintf(treeUnreadReason, unread))
+	}
+	return len(why) > 0, strings.Join(why, "; ")
 }

@@ -536,9 +536,10 @@ def op_text(req):
     remaining(req)
     frames = find_frame(Atspi, win["title"], win["pid"])
     if not frames:
-        return {"found": False, "title": win["title"], "pid": win["pid"], "nodes": [], "truncated": False}
+        return {"found": False, "title": win["title"], "pid": win["pid"], "nodes": [], "truncated": False, "unread": 0}
     nodes = []
     truncated = False
+    unread = 0
     total = 0
     stack = [(frames[0], 0)]
     beyond = []
@@ -560,11 +561,13 @@ def op_text(req):
                 truncated = True
                 beyond.extend(children(node))
         except Exception:
-            continue
+            unread += 1
     focus = None
-    if truncated and not any(n["focused"] for n in nodes) and active(Atspi, frames[0]):
+    if (truncated or unread) and not any(n["focused"] for n in nodes) and active(Atspi, frames[0]):
         focus = find_focus(Atspi, [n for n, _ in stack] + beyond, req)
-    return {"found": True, "title": win["title"], "pid": win["pid"], "nodes": nodes, "truncated": truncated, "focus": focus}
+        if focus is None and unread:
+            raise Failure("query_error", f"{unread} nodes of the window's accessible tree couldn't be read and no node it could read has the keyboard, so which node has it can't be told")
+    return {"found": True, "title": win["title"], "pid": win["pid"], "nodes": nodes, "truncated": truncated, "unread": unread, "focus": focus}
 
 
 def active(Atspi, frame):
