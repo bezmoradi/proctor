@@ -1,0 +1,8 @@
+scenarios:
+  - id: W-001
+    name: a fake read whose where filter joins two comparisons
+    steps:
+      - id: read
+        do: vendor.received
+        with: { where: { $.route: login, "$.body.roles[?@.name=='viewer' && @.on==true].name": viewer } }
+        expect: { equal: { $.count: 0 } }

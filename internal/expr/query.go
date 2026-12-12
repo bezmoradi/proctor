@@ -12,6 +12,11 @@ func ParseQuery(s string) (Path, error) {
 	return Path{steps: steps}, err
 }
 
+func ParseSelector(s string) (Path, error) {
+	steps, err := jsonpath.ParseSelector(s)
+	return Path{steps: steps}, err
+}
+
 func ParseRelativeQuery(s string) (Path, error) {
 	steps, err := jsonpath.ParseRelativeQuery(s)
 	return Path{steps: steps}, err

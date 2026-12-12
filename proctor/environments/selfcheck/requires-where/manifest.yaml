@@ -1,0 +1,2 @@
+specifications:
+  - { id: requires-where, path: specs/requires-where.yaml }

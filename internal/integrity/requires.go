@@ -843,6 +843,16 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 	if f := opFeatures[official+"."+op]; f != "" {
 		u.note(f, where)
 	}
+	if with, isMap := st.With.(map[string]any); isMap && official == "fake" && op == "received" {
+		w, _ := with["where"].(map[string]any)
+		for _, k := range sortedKeys(w) {
+			if p, err := expr.ParseSelector(k); err == nil {
+				for _, f := range pathFeatures(p) {
+					u.note(f, where)
+				}
+			}
+		}
+	}
 	if fillMessageDrivers[official] && holdsRef(st.With, expr.IsFill) {
 		u.note("references.fill_messages", where)
 	}
@@ -1033,6 +1043,7 @@ func pathFeatures(p expr.Path) []string {
 				}
 			case seg.IsIndex && seg.Index < 0:
 				out = append(out, "paths.negative_indexes")
+			case seg.Wildcard:
 			case !seg.IsIndex && !expr.Plain(seg.Name):
 				out = append(out, "paths.bracket_names")
 			}

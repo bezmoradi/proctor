@@ -117,7 +117,7 @@ scenarios:
           matches: { $.stdout_text: "(?s).*\nINVALID   INT-22  proctor/environments/selfcheck/requires-missing/proctor\\.yaml: requires names no proctor; [^\n]*, or remove requires\nINVALID   INT-15  proctor/environments/selfcheck/requires-missing/proctor\\.yaml: line 4: unknown key \"features\" in requires \\(allowed: proctor\\)\n\nRESULT: INVALID .*" }
 
   - id: SELF-010
-    name: "without requires, validate names the lowest release with every feature the specifications use, here a number fact's matches only the cli driver's fact schema shows, in its note and as report.lowest_release, also with --commit"
+    name: "without requires, validate names the lowest release with every feature the specifications use, here a number fact's matches only the cli driver's fact schema shows, in its note and as report.lowest_release, also with --commit, and counts a path's features in a fake's where"
     steps:
       - id: validate
         do: cli.run
@@ -133,6 +133,13 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_json.report.lowest_release: 0.4.0
+      - id: where-json
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/requires-where/proctor.yaml, --json] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.report.lowest_release: 0.18.0
       - id: validate-commit-json
         do: cli.run
         with: { command: commands-validate-commit, args: [-c, proctor/environments/selfcheck/requires-unlisted/proctor.yaml, --json] }

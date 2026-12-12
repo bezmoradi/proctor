@@ -1,0 +1,6 @@
+project: selfcheck-requires-where
+manifest: manifest.yaml
+drivers:
+  vendor:
+    official: fake
+    policy: { mode: http }
