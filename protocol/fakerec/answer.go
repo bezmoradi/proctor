@@ -203,7 +203,11 @@ func (b *Builder) Finish(lastSeq uint64, partial int64) Answer {
 		reasons = append(reasons, fmt.Sprintf("%d records are in scope, and a read answers at most %d (%d MiB) at once", a.Count, MaxEntries, MaxEntryBytes>>20))
 	}
 	if len(b.unsure.seqs) > 0 {
-		reasons = append(reasons, fmt.Sprintf("record %s was cut short (truncated) where the read's where or text_contains looks, so whether it is in scope can't be told", b.unsure))
+		what := "record %s was cut short (truncated) where the read's where or text_contains looks, so whether it is in scope can't be told"
+		if len(b.unsure.seqs) > 1 {
+			what = "records %s were cut short (truncated) where the read's where or text_contains looks, so whether they are in scope can't be told"
+		}
+		reasons = append(reasons, fmt.Sprintf(what, b.unsure))
 	}
 	if len(reasons) > 0 {
 		a.Overflow = true

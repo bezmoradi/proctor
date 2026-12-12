@@ -42,7 +42,7 @@ scenarios:
         expect: { none: { $.spans: { name: checkout } } }
 
   - id: J-003
-    name: the http driver redacts set-cookie, the sim redacts a vendor key, and a body cut at 64 KiB overflows the request log
+    name: the http driver redacts set-cookie, the sim redacts a vendor key, and a body cut at 64 KiB leaves none on the request log unjudged
     steps:
       - id: mark
         do: vendor.received
@@ -136,7 +136,7 @@ scenarios:
         expect: { any: { $.entries: { status: 200 } } }
 
   - id: J-007
-    name: a request whose body was cut is counted, counts as out of a read only when a field that wasn't cut leaves it out, and neither a where on its body nor an absent below it is judged
+    name: a request whose body was cut is counted, counts as out of a read only when a field that wasn't cut leaves it out, and neither a where on its body, an absent below it nor a claim's filter on its body is judged
     steps:
       - id: mark
         do: vendor.received
@@ -147,6 +147,11 @@ scenarios:
         identity: anonymous
         with: { method: POST, path: /upload, body: { model: "m-${run.id}", pad: "${fill(70000)}" } }
         expect: { equal: { $.status: 200, $.body.stored: true } }
+      - id: small
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /upload, body: { model: "m-${run.id}", flag: small } }
+        expect: { equal: { $.status: 200, $.body.stored: true } }
       - id: other-route
         do: vendor.received
         with: { where: { $.route: login }, after: "${mark}" }
@@ -155,8 +160,8 @@ scenarios:
         do: vendor.received
         with: { where: { $.route: upload }, after: "${mark}" }
         expect:
-          equal: { $.count: 1, $.overflow: false }
-          length: { $.entries: 1 }
+          equal: { $.count: 2, $.overflow: false }
+          length: { $.entries: 2 }
           any: { $.entries: { truncated: true, body_truncated: true } }
       - id: by-body
         do: vendor.received
@@ -166,6 +171,11 @@ scenarios:
         do: vendor.received
         with: { where: { $.route: upload }, after: "${mark}" }
         expect: { absent: ["$.entries[0].body"] }
+      - id: by-filter
+        do: vendor.received
+        with: { where: { $.route: upload }, after: "${mark}" }
+        expect:
+          equal: { "$.entries[?@.body.model=='m-${run.id}'].body.flag": small }
 
   - id: J-008
     name: the AI fake answers thinking, redacted thinking and compaction as the API sends them, in JSON and streamed, compaction on demand and at a threshold, and refuses compaction the request didn't ask for
@@ -220,3 +230,34 @@ scenarios:
         identity: anonymous
         with: { method: POST, path: /v1/messages, body: { model: m-fixture, messages: [{ role: user, content: "compact-${run.id}" }] } }
         expect: { equal: { $.status: 500 } }
+
+  - id: J-009
+    name: an object of the application's own that holds truncated true is judged as any other, in a response and in a request a fake recorded whole
+    steps:
+      - id: items
+        do: app.request
+        identity: anonymous
+        with: { method: GET, path: "/catalog/${run.id}" }
+        expect:
+          equal:
+            $.status: 200
+            $.body.items: [{ id: 1, truncated: true }, { id: 2, truncated: false }]
+            "$.body.items[0]": { id: 1, truncated: true }
+          none: { $.body.items: { id: 3 } }
+          absent: ["$.body.items[0].secret"]
+      - id: mark
+        do: vendor.received
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: upload
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /upload, body: { model: "m-${run.id}", items: [{ id: 1, truncated: true }] } }
+        expect: { equal: { $.status: 200, $.body.stored: true } }
+      - id: uploaded
+        do: vendor.received
+        with: { where: { $.route: upload, $.body.model: "m-${run.id}" }, after: "${mark}" }
+        expect:
+          equal: { $.count: 1, "$.entries[0].truncated": false, "$.entries[0].body.items": [{ id: 1, truncated: true }] }
+          none: { "$.entries[0].body.items": { id: 3 } }
+          absent: ["$.entries[0].body.items[0].secret"]

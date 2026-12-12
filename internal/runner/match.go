@@ -575,9 +575,12 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 		}
 		return r.redactAssertion(a, c, elem, red)
 	}
-	if where, cut := cutRecord(c, fact, got, ok); cut {
+	if why, cut := cutRecord(c, fact, got, op); cut {
 		a.Expected, a.Present, a.vacuous = c.want, ok, true
-		fail(fmt.Sprintf("%s cut short (%s: true), so %s on %s can't be judged: a part that was cut could change it. Where a record was cut, only any, present, length, a count and checks on what wasn't cut are judged; narrow the read so that no cut record matches", where, cutRecordMarkName, c.kind, c.target))
+		if ok {
+			a.Actual = got
+		}
+		fail(why)
 		return r.redactAssertion(a, c, elem, red)
 	}
 	if c.quant != "" {
@@ -940,11 +943,17 @@ func overflowed(c check, fact any, op string) (string, string, bool) {
 	return "", "", false
 }
 
-const cutRecordMarkName = "truncated"
+const (
+	cutRecordMarkName = "truncated"
+	fakeReadOp        = "received"
+	entriesName       = "entries"
+	lastSeqName       = "last_seq"
+)
 
 var (
 	cutRecordUnjudged      = map[string]bool{"none": true, "count": true, "unordered": true, "equal": true, "differs": true, "excludes": true}
 	cutRecordUnjudgedBelow = map[string]bool{"absent": true, "none": true, "count": true, "unordered": true}
+	cutRecordWholeBelow    = map[string]bool{"equal": true, "differs": true, "excludes": true}
 )
 
 func isCutRecord(v any) bool {
@@ -952,37 +961,125 @@ func isCutRecord(v any) bool {
 	return isObj && obj[cutRecordMarkName] == true
 }
 
-func cutRecord(c check, fact, got any, found bool) (string, bool) {
-	if found && cutRecordUnjudged[c.kind] {
-		if isCutRecord(got) {
-			return c.target + " is a record the driver", true
-		}
-		if list, isList := got.([]any); isList {
-			var at []string
-			for i, el := range list {
-				if isCutRecord(el) {
-					at = append(at, fmt.Sprintf("[%d]", i))
-				}
-			}
-			switch len(at) {
-			case 0:
-			case 1:
-				return fmt.Sprintf("element %s of %s is a record the driver", at[0], c.target), true
-			default:
-				return fmt.Sprintf("elements %s of %s are records the driver", strings.Join(at, ", "), c.target), true
-			}
-		}
+func fakeRead(fact any, op string) bool {
+	obj, isObj := fact.(map[string]any)
+	if !isObj || op != fakeReadOp {
+		return false
 	}
-	if !cutRecordUnjudgedBelow[c.kind] {
+	_, isList := obj[entriesName].([]any)
+	_, hasSeq := obj[lastSeqName]
+	return isList && hasSeq
+}
+
+func holdsCutPart(v any) bool {
+	switch v := v.(type) {
+	case map[string]any:
+		for k, e := range v {
+			if e == true && (k == cutRecordMarkName || strings.HasSuffix(k, cutMarkSuffix)) {
+				return true
+			}
+			if holdsCutPart(e) {
+				return true
+			}
+		}
+	case []any:
+		return slices.ContainsFunc(v, holdsCutPart)
+	}
+	return false
+}
+
+func cutRecord(c check, fact, got any, op string) (string, bool) {
+	segs := c.path.Segments()
+	if !fakeRead(fact, op) || len(segs) == 0 || segs[0].IsIndex || segs[0].Name != entriesName {
 		return "", false
 	}
-	for n := len(c.path.Segments()) - 1; n >= 1; n-- {
-		prefix := c.path.Prefix(n)
-		if l := prefix.Lookup(fact); l.Found && isCutRecord(l.Value) {
-			return prefix.String() + ", which holds it, is a record the driver", true
+	if why, cut := cutFilter(c, fact); cut {
+		return why, true
+	}
+	where, cut := cutRecordAt(c, fact, got)
+	if !cut {
+		return "", false
+	}
+	return fmt.Sprintf("%s (%s: true), so %s on %s can't be judged: a part that was cut could change it. Where a record was cut, only any, present, length, $.count and checks on what wasn't cut are judged; narrow the read so that no cut record matches", where, cutRecordMarkName, c.kind, c.target), true
+}
+
+func cutRecordAt(c check, fact, got any) (string, bool) {
+	segs := c.path.Segments()
+	switch {
+	case len(segs) == 1 && cutRecordUnjudged[c.kind]:
+		list, _ := got.([]any)
+		var at []string
+		for i, el := range list {
+			if isCutRecord(el) {
+				at = append(at, fmt.Sprintf("[%d]", i))
+			}
+		}
+		switch len(at) {
+		case 0:
+		case 1:
+			return fmt.Sprintf("element %s of %s is a record the driver cut short", at[0], c.target), true
+		default:
+			return fmt.Sprintf("elements %s of %s are records the driver cut short", strings.Join(at, ", "), c.target), true
+		}
+	case len(segs) == 2 && cutRecordUnjudged[c.kind]:
+		if isCutRecord(got) {
+			return c.target + " is a record the driver cut short", true
+		}
+	case len(segs) > 2:
+		entry := c.path.Prefix(2).Lookup(fact)
+		if !entry.Found || !isCutRecord(entry.Value) {
+			break
+		}
+		if cutRecordUnjudgedBelow[c.kind] || cutRecordWholeBelow[c.kind] && holdsCutPart(got) {
+			return fmt.Sprintf("%s, which holds it, is a record the driver cut short", c.path.Prefix(2)), true
 		}
 	}
 	return "", false
+}
+
+func cutFilter(c check, fact any) (string, bool) {
+	segs := c.path.Segments()
+	for k := 1; k < len(segs); k++ {
+		if segs[k].Filter == nil {
+			continue
+		}
+		if k > 1 {
+			if entry := c.path.Prefix(2).Lookup(fact); !entry.Found || !isCutRecord(entry.Value) {
+				return "", false
+			}
+		}
+		list := c.path.Prefix(k).Lookup(fact)
+		elems, _ := list.Value.([]any)
+		for i, el := range elems {
+			if !isCutRecord(el) {
+				continue
+			}
+			for _, cond := range segs[k].Filter.Conds {
+				if !condKnown(cond.Path, el) {
+					return fmt.Sprintf("element [%d] of %s is a record the driver cut short (%s: true), and @%s, which the filter %s compares, was cut from it, so which elements the filter picks, and so %s on %s, can't be judged; filter on a field the driver doesn't cut, or narrow the read so that no cut record matches", i, c.path.Prefix(k), cutRecordMarkName, expr.FromSegments(cond.Path).String()[1:], expr.FromSegments(segs[k : k+1]).String()[1:], c.kind, c.path), true
+				}
+			}
+		}
+	}
+	return "", false
+}
+
+func condKnown(segs []expr.Segment, el any) bool {
+	p := expr.FromSegments(segs)
+	l := p.Lookup(el)
+	if !l.Found {
+		return false
+	}
+	if _, isText := l.Value.(string); !isText || len(segs) == 0 || segs[len(segs)-1].IsIndex {
+		return true
+	}
+	mark, ok := cutMarkOf(segs[len(segs)-1].Name)
+	if !ok {
+		return true
+	}
+	parent, _ := p.Prefix(len(segs) - 1).Select(el)
+	obj, _ := parent.(map[string]any)
+	return obj[mark] != true
 }
 
 func invalidBody(c check, fact any) (string, bool) {
