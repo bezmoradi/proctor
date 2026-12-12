@@ -554,19 +554,21 @@ def op_text(req):
             entry = describe(Atspi, node, node.get_state_set())
             total += len(entry["name"]) + len(entry["text"])
             nodes.append(entry)
+            kids, missing = children(node)
+            unread += missing
             if depth < MAX_DEPTH:
-                for k in reversed(children(node)):
+                for k in reversed(kids):
                     stack.append((k, depth + 1))
-            elif node.get_child_count() > 0:
+            elif kids or missing:
                 truncated = True
-                beyond.extend(children(node))
+                beyond.extend(kids)
         except Exception:
             unread += 1
     focus = None
     if (truncated or unread) and not any(n["focused"] for n in nodes) and active(Atspi, frames[0]):
         focus = find_focus(Atspi, [n for n, _ in stack] + beyond, req)
         if focus is None and unread:
-            raise Failure("query_error", f"{unread} nodes of the window's accessible tree couldn't be read and no node it could read has the keyboard, so which node has it can't be told")
+            raise Failure("query_error", f"{counted(unread, 'node', 'nodes')} of the window's accessible tree couldn't be read and no node it could read has the keyboard, so which node has it can't be told")
     return {"found": True, "title": win["title"], "pid": win["pid"], "nodes": nodes, "truncated": truncated, "unread": unread, "focus": focus}
 
 
@@ -594,7 +596,12 @@ def describe(Atspi, node, states):
 
 def children(node):
     kids = [node.get_child_at_index(k) for k in range(node.get_child_count())]
-    return [k for k in kids if k is not None]
+    found = [k for k in kids if k is not None]
+    return found, len(kids) - len(found)
+
+
+def counted(n, one, many):
+    return f"{n} {one}" if n == 1 else f"{n} {many}"
 
 
 def find_focus(Atspi, pending, req):
@@ -606,7 +613,10 @@ def find_focus(Atspi, pending, req):
             states = node.get_state_set()
             if states.contains(Atspi.StateType.FOCUSED):
                 return describe(Atspi, node, states)
-            pending.extend(reversed(children(node)))
+            kids, missing = children(node)
+            if missing:
+                raise Failure("query_error", f"{counted(missing, 'child', 'children')} of a node past where the walk stopped couldn't be read, so which node has the keyboard can't be told")
+            pending.extend(reversed(kids))
         except Exception as e:
             raise Failure("query_error", f"couldn't read a node of the window's accessible tree past where the walk stopped, so which node has the keyboard can't be told: {e}")
     return None

@@ -16,8 +16,9 @@ const (
 	chainMargin = 500 * time.Millisecond
 	soundLimit  = 8 << 20
 
-	treeCutReason    = "the walk stopped at 2,000 nodes, 4 MiB of text or 64 levels deep, before the end of the tree"
-	treeUnreadReason = "%d nodes of the tree couldn't be read, so they and what they hold are left out"
+	treeCutReason  = "the walk stopped at 2,000 nodes, 4 MiB of text or 64 levels deep, before the end of the tree"
+	treeUnreadOne  = "1 node of the tree couldn't be read, so it and what it holds are left out"
+	treeUnreadMany = "%d nodes of the tree couldn't be read, so they and what they hold are left out"
 )
 
 func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.CallResult, error) {
@@ -436,8 +437,11 @@ func treeCut(stopped bool, unread int) (bool, string) {
 	if stopped {
 		why = append(why, treeCutReason)
 	}
-	if unread > 0 {
-		why = append(why, fmt.Sprintf(treeUnreadReason, unread))
+	switch {
+	case unread == 1:
+		why = append(why, treeUnreadOne)
+	case unread > 1:
+		why = append(why, fmt.Sprintf(treeUnreadMany, unread))
 	}
 	return len(why) > 0, strings.Join(why, "; ")
 }
