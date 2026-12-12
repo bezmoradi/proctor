@@ -5,6 +5,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk
 
 LOG_CHARS = 70000
+CROWD_ROWS = 2100
 
 GLib.set_prgname("notes")
 Gdk.set_program_class("Notes")
@@ -27,6 +28,20 @@ scroll.add(log)
 box.pack_start(scroll, True, True, 0)
 window.add(box)
 window.connect("destroy", Gtk.main_quit)
+crowd = Gtk.Window(title="Crowd")
+crowd.set_default_size(480, 120)
+rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+for i in range(CROWD_ROWS):
+    rows.pack_start(Gtk.Label(label=f"row {i}"), False, False, 0)
+last = Gtk.Entry()
+last.set_text("last row")
+rows.pack_start(last, False, False, 0)
+pane = Gtk.ScrolledWindow()
+pane.set_min_content_height(60)
+pane.add(rows)
+crowd.add(pane)
+crowd.show_all()
+last.grab_focus()
 window.show_all()
 entry.grab_focus()
 Gtk.main()

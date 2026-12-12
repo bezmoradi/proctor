@@ -154,6 +154,7 @@ scenarios:
             "$.stdout_json.scenarios[1].id": "J-002"
             "$.stdout_json.scenarios[1].steps[0].result": "PASS"
             "$.stdout_json.scenarios[1].steps[1].result": "FAIL"
+            "$.stdout_json.scenarios[1].steps[1].assertions[0].target": "$.spans[-1].name"
             "$.stdout_json.scenarios[2].id": "J-003"
             "$.stdout_json.scenarios[2].steps[1].result": "PASS"
             "$.stdout_json.scenarios[2].steps[1].assertions[1].target": "$.headers.set-cookie[0]"
@@ -194,6 +195,7 @@ scenarios:
             "$.stdout_json.scenarios[0].steps[0].evidence.request_excerpt": "{\"key\":\"token\",\"value\":{\"stringValue\":\"[redacted]\"}}"
             "$.stdout_json.scenarios[0].steps[1].message": "secret \"leak\" is in the telemetry at $.spans[0].attributes.token (shown as [redacted])"
             "$.stdout_json.scenarios[1].steps[1].assertions[0].message": "the driver marked $.spans incomplete (overflow: true; the receiver refused 1 requests"
+            "$.stdout_json.scenarios[1].steps[1].assertions[1].message": "the driver marked $.spans incomplete (overflow: true; the receiver refused 1 requests"
             "$.stdout_json.scenarios[2].steps[1].evidence.response_excerpt": "Set-Cookie: [hidden]"
             "$.stdout_json.scenarios[5].steps[0].message": "FAKE-02"
             "$.stdout_json.scenarios[2].steps[4].assertions[1].message": "element [0] of $.entries is a record the driver cut short (truncated: true), so none on $.entries can't be judged"
@@ -413,7 +415,7 @@ scenarios:
           equal: { $.exit_code: 0 }
 
   - id: DRV-014
-    name: proctor-sim ws on two instances sends a route's frames, answers a matching message and closes with its code, records what the client sent and a client's close during a delayed reply, takes a scenario's script and refusal, marks a message it cut so a claim on its text fails, keeps each instance's sessions apart, each instance taking one of the two files from the queue, and refuses a bad route file; a known secret the client sends it fails the read in that scenario only; the ws driver connects over wss with ca_bundle; an http fake names the ws sim its endpoint answers as; validate refuses wrong ws fake steps
+    name: proctor-sim ws on two instances sends a route's frames, answers a matching message and closes with its code, records what the client sent and a client's close during a delayed reply, takes a scenario's script and refusal, marks a message it cut so a claim on its text, or on a list holding it, fails, and a claim on a message list it stopped keeping fails, keeps each instance's sessions apart, each instance taking one of the two files from the queue, and refuses a bad route file; a known secret the client sends it fails the read in that scenario only; the ws driver connects over wss with ca_bundle; an http fake names the ws sim its endpoint answers as; validate refuses wrong ws fake steps
     steps:
       - id: run
         do: cli.run
@@ -425,9 +427,9 @@ scenarios:
           equal:
             $.exit_code: 1
             $.stdout_json.result: failed
-            $.stdout_json.summary.scenarios: 11
+            $.stdout_json.summary.scenarios: 13
             $.stdout_json.summary.passed: 9
-            $.stdout_json.summary.failed: 2
+            $.stdout_json.summary.failed: 4
             "$.stdout_json.scenarios[0].id": W-001
             "$.stdout_json.scenarios[3].id": W-004
             "$.stdout_json.scenarios[4].id": W-005
@@ -444,15 +446,26 @@ scenarios:
             "$.stdout_json.scenarios[8].id": W-009
             "$.stdout_json.scenarios[8].result": PASS
             "$.stdout_json.scenarios[9].id": W-010
-            "$.stdout_json.scenarios[9].steps[3].result": PASS
-            "$.stdout_json.scenarios[9].steps[4].result": FAIL
-            "$.stdout_json.scenarios[10].id": W-101
+            "$.stdout_json.scenarios[9].steps[4].result": PASS
+            "$.stdout_json.scenarios[9].steps[5].result": PASS
+            "$.stdout_json.scenarios[9].steps[6].result": FAIL
+            "$.stdout_json.scenarios[10].id": W-011
+            "$.stdout_json.scenarios[10].steps[3].result": PASS
+            "$.stdout_json.scenarios[10].steps[4].result": FAIL
+            "$.stdout_json.scenarios[11].id": W-012
+            "$.stdout_json.scenarios[11].steps[19].result": PASS
+            "$.stdout_json.scenarios[11].steps[20].result": FAIL
+            "$.stdout_json.scenarios[11].steps[20].assertions[1].target": "$.entries[0].messages[-1]"
+            "$.stdout_json.scenarios[11].steps[20].assertions[1].result": FAIL
+            "$.stdout_json.scenarios[12].id": W-101
           length: { $.stdout_json.instances.runs: 2, "$.stdout_json.scenarios[6].steps[5].assertions": 1 }
           matches:
             $.stdout_text: '(?s).*"specifications": \[\s*"stream"\s*\].*"specifications": \[\s*"alone"\s*\].*|(?s).*"specifications": \[\s*"alone"\s*\].*"specifications": \[\s*"stream"\s*\].*'
           contains:
             "$.stdout_json.scenarios[6].steps[5].message": "the secret saved as \"grant\" is in what the application sent to stream, the fake of a service it calls, at $.entries[1].messages[0].json.grant (shown as [redacted])"
-            "$.stdout_json.scenarios[9].steps[4].assertions[0].message": "$.entries[0].messages[0].text was cut at 65536 bytes (text_truncated: true)"
+            "$.stdout_json.scenarios[9].steps[6].assertions[0].message": "$.entries[0].messages[0].text was cut at 65536 bytes (text_truncated: true)"
+            "$.stdout_json.scenarios[10].steps[4].assertions[0].message": "$.entries[0], which holds it, is a record the driver cut short (truncated: true), so excludes on $.entries[0].messages can't be judged"
+            "$.stdout_json.scenarios[11].steps[20].assertions[0].message": "$.entries[0].messages is a list the driver cut short (messages_truncated: true), in $.entries[0], a record the driver cut short (truncated: true), so excludes on $.entries[0].messages can't be judged"
       - id: http-fake-on-ws-sim
         do: cli.run
         with:

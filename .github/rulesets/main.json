@@ -51,6 +51,14 @@
           { "context": "Workflow guard", "integration_id": 15368 },
           { "context": "claude-review", "integration_id": 15368 },
           { "context": "Sample end to end", "integration_id": 15368 },
+          { "context": "Environment example end to end", "integration_id": 15368 },
+          { "context": "Drivers end to end", "integration_id": 15368 },
+          { "context": "Reference workflow, build", "integration_id": 15368 },
+          { "context": "Reference workflow, verify", "integration_id": 15368 },
+          { "context": "Reference workflow, verdict", "integration_id": 15368 },
+          { "context": "build", "integration_id": 15368 },
+          { "context": "approval", "integration_id": 15368 },
+          { "context": "verify", "integration_id": 15368 },
           { "context": "verdict", "integration_id": 15368 }
         ]
       }

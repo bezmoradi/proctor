@@ -217,7 +217,49 @@ scenarios:
         expect: { equal: { $.count: 2, "$.entries[1].text_frames": 1 } }
 
   - id: W-010
-    name: a message the sim cut at 64 KiB is marked text_truncated, and a claim on its text fails rather than judge the start it kept
+    name: a message the sim cut at 64 KiB is marked text_truncated, and a claim on its text fails rather than judge the start it kept, while a message's JSON of the application's own, holding note_text beside note_truncated true and a list beside its own items_truncated true, is judged as any other, though the session holding it was cut
+    steps:
+      - id: mark
+        do: stream.received
+        with: {}
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: connect
+        do: app.connect
+        identity: anonymous
+        as: sock
+        with: { path: /v1/stream }
+        expect: { equal: { $.connected: true } }
+      - id: big
+        do: app.send
+        on: sock
+        with: { text: "${fill(70000)} tail-${run.id}" }
+        expect: { equal: { $.sent: true } }
+      - id: app-json
+        do: app.send
+        on: sock
+        with: { text: '{"note_text":"kept","note_truncated":true,"items":[1,2],"items_truncated":true}' }
+        expect: { equal: { $.sent: true } }
+      - id: marked
+        do: stream.received
+        with: { where: { $.route: stream }, after: "${mark}" }
+        eventually: { within: 5s, every: 100ms }
+        expect: { equal: { $.count: 1, "$.entries[0].truncated": true, "$.entries[0].messages[0].text_truncated": true } }
+      - id: app-data
+        do: stream.received
+        with: { where: { $.route: stream }, after: "${mark}" }
+        expect:
+          equal:
+            "$.entries[0].messages[1].json": { note_text: kept, note_truncated: true, items: [1, 2], items_truncated: true }
+            "$.entries[0].messages[1].json.note_text": kept
+            "$.entries[0].messages[1].json.items": [1, 2]
+      - id: text-claim
+        do: stream.received
+        with: { where: { $.route: stream }, after: "${mark}" }
+        expect: { excludes: { "$.entries[0].messages[0].text": "tail-${run.id}" } }
+
+  - id: W-011
+    name: a claim on a list that holds a message the sim cut, below the session it cut, fails rather than judge the start it kept
     steps:
       - id: mark
         do: stream.received
@@ -240,7 +282,116 @@ scenarios:
         with: { where: { $.route: stream }, after: "${mark}" }
         eventually: { within: 5s, every: 100ms }
         expect: { equal: { $.count: 1, "$.entries[0].truncated": true, "$.entries[0].messages[0].text_truncated": true } }
-      - id: text-claim
+      - id: whole-list
         do: stream.received
         with: { where: { $.route: stream }, after: "${mark}" }
-        expect: { excludes: { "$.entries[0].messages[0].text": "tail-${run.id}" } }
+        expect: { excludes: { "$.entries[0].messages": "tail-${run.id}" } }
+
+  - id: W-012
+    name: a claim on a session's message list the sim stopped keeping, at 1 MiB of text, or on its last element counted from the end, fails rather than judge the messages it kept
+    steps:
+      - id: mark
+        do: stream.received
+        with: {}
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: connect
+        do: app.connect
+        identity: anonymous
+        as: sock
+        with: { path: /v1/stream }
+        expect: { equal: { $.connected: true } }
+      - id: fill-1
+        do: app.send
+        on: sock
+        with: { text: "${fill(65000)}" }
+        expect: { equal: { $.sent: true } }
+      - id: fill-2
+        do: app.send
+        on: sock
+        with: { text: "${fill(65000)}" }
+        expect: { equal: { $.sent: true } }
+      - id: fill-3
+        do: app.send
+        on: sock
+        with: { text: "${fill(65000)}" }
+        expect: { equal: { $.sent: true } }
+      - id: fill-4
+        do: app.send
+        on: sock
+        with: { text: "${fill(65000)}" }
+        expect: { equal: { $.sent: true } }
+      - id: fill-5
+        do: app.send
+        on: sock
+        with: { text: "${fill(65000)}" }
+        expect: { equal: { $.sent: true } }
+      - id: fill-6
+        do: app.send
+        on: sock
+        with: { text: "${fill(65000)}" }
+        expect: { equal: { $.sent: true } }
+      - id: fill-7
+        do: app.send
+        on: sock
+        with: { text: "${fill(65000)}" }
+        expect: { equal: { $.sent: true } }
+      - id: fill-8
+        do: app.send
+        on: sock
+        with: { text: "${fill(65000)}" }
+        expect: { equal: { $.sent: true } }
+      - id: fill-9
+        do: app.send
+        on: sock
+        with: { text: "${fill(65000)}" }
+        expect: { equal: { $.sent: true } }
+      - id: fill-10
+        do: app.send
+        on: sock
+        with: { text: "${fill(65000)}" }
+        expect: { equal: { $.sent: true } }
+      - id: fill-11
+        do: app.send
+        on: sock
+        with: { text: "${fill(65000)}" }
+        expect: { equal: { $.sent: true } }
+      - id: fill-12
+        do: app.send
+        on: sock
+        with: { text: "${fill(65000)}" }
+        expect: { equal: { $.sent: true } }
+      - id: fill-13
+        do: app.send
+        on: sock
+        with: { text: "${fill(65000)}" }
+        expect: { equal: { $.sent: true } }
+      - id: fill-14
+        do: app.send
+        on: sock
+        with: { text: "${fill(65000)}" }
+        expect: { equal: { $.sent: true } }
+      - id: fill-15
+        do: app.send
+        on: sock
+        with: { text: "${fill(65000)}" }
+        expect: { equal: { $.sent: true } }
+      - id: fill-16
+        do: app.send
+        on: sock
+        with: { text: "${fill(65000)}" }
+        expect: { equal: { $.sent: true } }
+      - id: dropped
+        do: app.send
+        on: sock
+        with: { text: "${fill(9000)} dropped-${run.id}" }
+        expect: { equal: { $.sent: true } }
+      - id: marked
+        do: stream.received
+        with: { where: { $.route: stream }, after: "${mark}" }
+        eventually: { within: 5s, every: 100ms }
+        expect: { equal: { $.count: 1, "$.entries[0].truncated": true, "$.entries[0].messages_truncated": true } }
+      - id: whole-list
+        do: stream.received
+        with: { where: { $.route: stream }, after: "${mark}" }
+        expect: { excludes: { "$.entries[0].messages": "dropped-${run.id}", "$.entries[0].messages[-1]": "dropped-${run.id}" } }

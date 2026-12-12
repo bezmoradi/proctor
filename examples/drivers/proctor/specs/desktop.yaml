@@ -53,3 +53,18 @@ scenarios:
         expect:
           equal: { $.found: true, $.text_truncated: true, $.overflow: false }
           any: { $.nodes: { editable: false, text_truncated: true } }
+
+  - id: DSK-003
+    name: desktop.text reports a walk that stopped at 2,000 nodes as overflow, and still finds the node that has the keyboard past where it stopped
+    steps:
+      - id: focus
+        do: desktop.keys
+        with: { window: crowd, keys: [{ press: End }] }
+        expect: { equal: { $.keys: 1 } }
+      - id: read
+        do: desktop.text
+        with: { window: crowd }
+        timeout: 60s
+        eventually: { within: 30s, every: 500ms }
+        expect:
+          equal: { $.found: true, $.overflow: true, $.focused.text: last row, $.focused.editable: true, $.focused.focused: true }

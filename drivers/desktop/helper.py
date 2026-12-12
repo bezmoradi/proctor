@@ -536,11 +536,13 @@ def op_text(req):
     remaining(req)
     frames = find_frame(Atspi, win["title"], win["pid"])
     if not frames:
-        return {"found": False, "title": win["title"], "pid": win["pid"], "nodes": [], "truncated": False}
+        return {"found": False, "title": win["title"], "pid": win["pid"], "nodes": [], "truncated": False, "unread": 0}
     nodes = []
     truncated = False
+    unread = 0
     total = 0
     stack = [(frames[0], 0)]
+    beyond = []
     while stack:
         if len(nodes) >= MAX_NODES or total > MAX_TREE_TEXT:
             truncated = True
@@ -549,33 +551,75 @@ def op_text(req):
             raise Failure("timeout", "reading the window's accessible tree didn't finish before the step's deadline")
         node, depth = stack.pop()
         try:
-            role = node.get_role_name() or ""
-            name = node.get_name() or ""
-            states = node.get_state_set()
-            text, cut = node_text(Atspi, node)
-            entry = {
-                "role": role,
-                "name": name,
-                "text": text if text is not None else "",
-                "has_text": text is not None,
-                "text_truncated": cut,
-                "focused": states.contains(Atspi.StateType.FOCUSED),
-                "editable": states.contains(Atspi.StateType.EDITABLE),
-                "checked": states.contains(Atspi.StateType.CHECKED),
-                "showing": states.contains(Atspi.StateType.SHOWING),
-            }
-            total += len(name) + len(entry["text"])
+            entry = node_entry(Atspi, node, node.get_state_set())
+            total += len(entry["name"]) + len(entry["text"])
             nodes.append(entry)
+            kids, missing = children(node)
+            unread += missing
             if depth < MAX_DEPTH:
-                kids = [node.get_child_at_index(k) for k in range(node.get_child_count())]
                 for k in reversed(kids):
-                    if k is not None:
-                        stack.append((k, depth + 1))
-            elif node.get_child_count() > 0:
+                    stack.append((k, depth + 1))
+            elif kids or missing:
                 truncated = True
+                beyond.extend(kids)
         except Exception:
-            continue
-    return {"found": True, "title": win["title"], "pid": win["pid"], "nodes": nodes, "truncated": truncated}
+            unread += 1
+    focus = None
+    if (truncated or unread) and not any(n["focused"] for n in nodes) and active(Atspi, frames[0]):
+        focus = find_focus(Atspi, [n for n, _ in stack] + beyond, req)
+        if focus is None and unread:
+            raise Failure("query_error", f"{counted(unread, 'node', 'nodes')} of the window's accessible tree couldn't be read and no node it could read has the keyboard, so which node has it can't be told")
+    return {"found": True, "title": win["title"], "pid": win["pid"], "nodes": nodes, "truncated": truncated, "unread": unread, "focus": focus}
+
+
+def active(Atspi, frame):
+    try:
+        return frame.get_state_set().contains(Atspi.StateType.ACTIVE)
+    except Exception as e:
+        raise Failure("query_error", f"couldn't read whether the window is active, so which node has the keyboard can't be told: {e}")
+
+
+def node_entry(Atspi, node, states):
+    text, cut = node_text(Atspi, node)
+    return {
+        "role": node.get_role_name() or "",
+        "name": node.get_name() or "",
+        "text": text if text is not None else "",
+        "has_text": text is not None,
+        "text_truncated": cut,
+        "focused": states.contains(Atspi.StateType.FOCUSED),
+        "editable": states.contains(Atspi.StateType.EDITABLE),
+        "checked": states.contains(Atspi.StateType.CHECKED),
+        "showing": states.contains(Atspi.StateType.SHOWING),
+    }
+
+
+def children(node):
+    kids = [node.get_child_at_index(k) for k in range(node.get_child_count())]
+    found = [k for k in kids if k is not None]
+    return found, len(kids) - len(found)
+
+
+def counted(n, one, many):
+    return f"{n} {one}" if n == 1 else f"{n} {many}"
+
+
+def find_focus(Atspi, pending, req):
+    while pending:
+        if time.monotonic() > req["deadline"]:
+            raise Failure("timeout", "the walk stopped before the end of the window's accessible tree, and looking past it for the node that has the keyboard didn't finish before the step's deadline")
+        node = pending.pop()
+        try:
+            states = node.get_state_set()
+            if states.contains(Atspi.StateType.FOCUSED):
+                return node_entry(Atspi, node, states)
+            kids, missing = children(node)
+            if missing:
+                raise Failure("query_error", f"{counted(missing, 'child', 'children')} of a node past where the walk stopped couldn't be read, so which node has the keyboard can't be told")
+            pending.extend(reversed(kids))
+        except Exception as e:
+            raise Failure("query_error", f"couldn't read a node of the window's accessible tree past where the walk stopped, so which node has the keyboard can't be told: {e}")
+    return None
 
 
 OPS = {

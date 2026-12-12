@@ -11,6 +11,8 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/schema"
 	"proctor/internal/expr"
 	"proctor/internal/model"
 )
@@ -542,7 +544,8 @@ func excludedMessage(target string, hit expr.ExcludedHit) string {
 	return fmt.Sprintf("%s contains the excluded text at byte %d of %d", where, hit.At, len(hit.Text))
 }
 
-func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
+func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
+	red := op.Redact
 	a := Assertion{Kind: c.kind, Target: c.target, Claim: c.claim, Result: Pass}
 	elem := c.target + "[0]"
 	fail := func(msg string) { a.Result, a.Message = Fail, msg }
@@ -561,12 +564,12 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 		c.target = sel.At.String()
 		a.At, elem = c.target, c.target+"[0]"
 	}
-	if kept, mark, cut := truncatedText(c, fact, got); cut {
+	if kept, mark, cut := truncatedText(c, fact, got, op.FactSchema); cut {
 		a.Expected, a.Present, a.CutAt, a.vacuous = c.want, true, kept, true
 		fail(fmt.Sprintf("%s was cut at %d bytes (%s: true): %s", c.target, kept, mark, cutAdvice(mark, c.kind)))
 		return r.redactAssertion(a, c, elem, red)
 	}
-	if list, why, over := overflowed(c, fact, op); over {
+	if list, why, over := overflowed(c, fact, op.Name); over {
 		a.Expected, a.Present, a.Overflow, a.vacuous = c.want, ok, true, true
 		if isStream(fact) {
 			fail(fmt.Sprintf("the driver left frames out of %s (%s: true%s), so %s on %s can't be judged: a frame left out could change it. On a stream that overflowed only any, present and checks on a frame that is there are judged; assert on a shorter stream", list, overflowMarkName, why, c.kind, c.target))
@@ -577,9 +580,6 @@ func (r *Runner) judge(c check, fact any, red []string, op string) Assertion {
 	}
 	if why, cut := cutRecord(c, fact, got, op); cut {
 		a.Expected, a.Present, a.vacuous = c.want, ok, true
-		if ok {
-			a.Actual = got
-		}
 		fail(why)
 		return r.redactAssertion(a, c, elem, red)
 	}
@@ -936,6 +936,8 @@ func overflowed(c check, fact any, op string) (string, string, bool) {
 	switch {
 	case len(segs) == 1 && !overflowJudged[c.kind]:
 		return at, why, true
+	case len(segs) > 1 && isList && segs[1].IsIndex && segs[1].Index < 0:
+		return at, why, true
 	case len(segs) > 1 && isList && (c.kind == "absent" || segs[1].Filter != nil):
 		if l := c.path.Prefix(2).Lookup(fact); !l.Found && (l.Miss == nil || len(l.Miss.Matches) == 0) {
 			return at, why, true
@@ -972,39 +974,73 @@ func fakeRead(fact any, op string) bool {
 	return isList && hasSeq
 }
 
-func holdsCutPart(v any) bool {
+func holdsCutPart(v any, sh schema.Shape) bool {
 	switch v := v.(type) {
 	case map[string]any:
 		for k, e := range v {
 			if e == true && (k == cutRecordMarkName || strings.HasSuffix(k, cutMarkSuffix)) {
 				return true
 			}
-			if holdsCutPart(e) {
+			if field, declared := sh.Declared(k); declared && field.Any() {
+				continue
+			}
+			if next, _ := sh.Field(k); holdsCutPart(e, next) {
 				return true
 			}
 		}
 	case []any:
-		return slices.ContainsFunc(v, holdsCutPart)
+		item, declared := sh.DeclaredItem()
+		if declared && item.Any() {
+			return false
+		}
+		return slices.ContainsFunc(v, func(e any) bool { return holdsCutPart(e, item) })
 	}
 	return false
 }
 
-func cutRecord(c check, fact, got any, op string) (string, bool) {
+func factShape(factSchema any) schema.Shape {
+	if factSchema == nil {
+		return schema.Shape{}
+	}
+	sh, errs := schema.ShapeOf(factSchema)
+	if len(errs) > 0 {
+		return schema.Shape{}
+	}
+	return sh
+}
+
+func shapeAt(sh schema.Shape, segs []expr.Segment) (schema.Shape, bool) {
+	for _, seg := range segs {
+		next, declared := sh.DeclaredItem()
+		if !seg.IsIndex && !seg.Wildcard && seg.Filter == nil {
+			if next, declared = sh.Declared(seg.Name); !declared {
+				next, _ = sh.Field(seg.Name)
+			}
+		}
+		if declared && next.Any() {
+			return next, true
+		}
+		sh = next
+	}
+	return sh, false
+}
+
+func cutRecord(c check, fact, got any, op protocol.Operation) (string, bool) {
 	segs := c.path.Segments()
-	if !fakeRead(fact, op) || len(segs) == 0 || segs[0].IsIndex || segs[0].Name != entriesName {
+	if !fakeRead(fact, op.Name) || len(segs) == 0 || segs[0].IsIndex || segs[0].Name != entriesName {
 		return "", false
 	}
-	if why, cut := cutFilter(c, fact); cut {
+	if why, cut := cutFilter(c, fact, op.FactSchema); cut {
 		return why, true
 	}
-	where, cut := cutRecordAt(c, fact, got)
+	where, cut := cutRecordAt(c, fact, got, op.FactSchema)
 	if !cut {
 		return "", false
 	}
 	return fmt.Sprintf("%s (%s: true), so %s on %s can't be judged: a part that was cut could change it. Where a record was cut, only any, present, length, $.count and checks on what wasn't cut are judged; narrow the read so that no cut record matches", where, cutRecordMarkName, c.kind, c.target), true
 }
 
-func cutRecordAt(c check, fact, got any) (string, bool) {
+func cutRecordAt(c check, fact, got any, factSchema any) (string, bool) {
 	segs := c.path.Segments()
 	switch {
 	case len(segs) == 1 && cutRecordUnjudged[c.kind]:
@@ -1031,14 +1067,52 @@ func cutRecordAt(c check, fact, got any) (string, bool) {
 		if !entry.Found || !isCutRecord(entry.Value) {
 			break
 		}
-		if cutRecordUnjudgedBelow[c.kind] || cutRecordWholeBelow[c.kind] && holdsCutPart(got) {
+		if cutRecordUnjudgedBelow[c.kind] {
+			return fmt.Sprintf("%s, which holds it, is a record the driver cut short", c.path.Prefix(2)), true
+		}
+		if !cutRecordWholeBelow[c.kind] {
+			break
+		}
+		if list, mark, cut := cutList(c, fact, factSchema); cut {
+			return fmt.Sprintf("%s is a list the driver cut short (%s: true), in %s, a record the driver cut short", list, mark, c.path.Prefix(2)), true
+		}
+		if holdsCutRecordPart(got, factSchema, segs) {
 			return fmt.Sprintf("%s, which holds it, is a record the driver cut short", c.path.Prefix(2)), true
 		}
 	}
 	return "", false
 }
 
-func cutFilter(c check, fact any) (string, bool) {
+func cutList(c check, fact, factSchema any) (expr.Path, string, bool) {
+	segs := c.path.Segments()
+	sh := factShape(factSchema)
+	for k := 2; k < len(segs); k++ {
+		seg := segs[k]
+		if seg.IsIndex || seg.Wildcard || seg.Filter != nil {
+			continue
+		}
+		if _, app := shapeAt(sh, segs[:k+1]); app {
+			break
+		}
+		if k+1 < len(segs) && segs[k+1].IsIndex && segs[k+1].Index >= 0 {
+			continue
+		}
+		parent, _ := c.path.Prefix(k).Lookup(fact).Value.(map[string]any)
+		_, isList := parent[seg.Name].([]any)
+		mark := seg.Name + cutMarkSuffix
+		if isList && parent[mark] == true {
+			return c.path.Prefix(k + 1), mark, true
+		}
+	}
+	return expr.Path{}, "", false
+}
+
+func holdsCutRecordPart(got, factSchema any, segs []expr.Segment) bool {
+	sh, app := shapeAt(factShape(factSchema), segs)
+	return !app && holdsCutPart(got, sh)
+}
+
+func cutFilter(c check, fact any, factSchema any) (string, bool) {
 	segs := c.path.Segments()
 	for k := 1; k < len(segs); k++ {
 		if segs[k].Filter == nil {
@@ -1049,6 +1123,11 @@ func cutFilter(c check, fact any) (string, bool) {
 				return "", false
 			}
 		}
+		listShape, app := shapeAt(factShape(factSchema), segs[:k])
+		if app {
+			return "", false
+		}
+		elShape, _ := listShape.DeclaredItem()
 		list := c.path.Prefix(k).Lookup(fact)
 		elems, _ := list.Value.([]any)
 		for i, el := range elems {
@@ -1056,7 +1135,7 @@ func cutFilter(c check, fact any) (string, bool) {
 				continue
 			}
 			for _, cond := range segs[k].Filter.Conds {
-				if !condKnown(cond.Path, el) {
+				if !condKnown(cond.Path, el, elShape) {
 					return fmt.Sprintf("element [%d] of %s is a record the driver cut short (%s: true), and @%s, which the filter %s compares, was cut from it, so which elements the filter picks, and so %s on %s, can't be judged; filter on a field the driver doesn't cut, or narrow the read so that no cut record matches", i, c.path.Prefix(k), cutRecordMarkName, expr.FromSegments(cond.Path).String()[1:], expr.FromSegments(segs[k : k+1]).String()[1:], c.kind, c.path), true
 				}
 			}
@@ -1065,7 +1144,7 @@ func cutFilter(c check, fact any) (string, bool) {
 	return "", false
 }
 
-func condKnown(segs []expr.Segment, el any) bool {
+func condKnown(segs []expr.Segment, el any, elShape schema.Shape) bool {
 	p := expr.FromSegments(segs)
 	l := p.Lookup(el)
 	if !l.Found {
@@ -1076,6 +1155,9 @@ func condKnown(segs []expr.Segment, el any) bool {
 	}
 	mark, ok := cutMarkOf(segs[len(segs)-1].Name)
 	if !ok {
+		return true
+	}
+	if _, app := shapeAt(elShape, segs[:len(segs)-1]); app {
 		return true
 	}
 	parent, _ := p.Prefix(len(segs) - 1).Select(el)
@@ -1099,7 +1181,7 @@ func invalidBody(c check, fact any) (string, bool) {
 
 var textMatchers = map[string]bool{"equal": true, "contains": true, "matches": true, "excludes": true, "differs": true}
 
-func truncatedText(c check, fact, got any) (int, string, bool) {
+func truncatedText(c check, fact, got, factSchema any) (int, string, bool) {
 	text, isText := got.(string)
 	segs := c.path.Segments()
 	if !textMatchers[c.kind] || !isText || len(segs) == 0 {
@@ -1116,6 +1198,9 @@ func truncatedText(c check, fact, got any) (int, string, bool) {
 	parent, _ := c.path.Prefix(len(segs) - 1).Select(fact)
 	obj, _ := parent.(map[string]any)
 	if obj[mark] != true {
+		return 0, "", false
+	}
+	if _, app := shapeAt(factShape(factSchema), segs[:len(segs)-1]); app {
 		return 0, "", false
 	}
 	return len(text), mark, true

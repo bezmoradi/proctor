@@ -6,7 +6,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 
 - **Yes**: validation sees the use, and names where, because the configuration, the manifest or a specification shows it.
 - **Partly**: seen where the use shows before anything runs, as the column says, and not elsewhere. A use seen through the type a driver's fact schema gives a path is found by `validate` and `run`, which start the drivers, and not by an authoritative run refused before it starts them.
-- **No**: nothing in the specification set shows the use, because the feature is something Proctor does (a check, a message, a report field, a `proctor diff` change), a command or flag, or a binding key. To keep out a release without it, give `requires.proctor` a release that has it, such as `"0.18.2"`.
+- **No**: nothing in the specification set shows the use, because the feature is something Proctor does (a check, a message, a report field, a `proctor diff` change), a command or flag, or a binding key. To keep out a release without it, give `requires.proctor` a release that has it, such as `"0.19.2"`.
 
 | Feature | What it means | INT-22 |
 |---|---|---|
@@ -92,8 +92,10 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `db04.owns_any_object` | The postgres driver refuses a verification role that owns any object (DB-04) | No |
 | `db09.read_queries` | Validation refuses a mysql or postgres query that isn't one read, such as one that starts with another keyword, writes, locks rows or holds a second statement (DB-09) | No |
 | `desktop` | The desktop driver: keys, typing, sound into a virtual microphone, the clipboard, windows and their text through AT-SPI, in an X11 session reached through the binding's `wrapper` ([Desktop checks](drivers/desktop.md)) | Yes: `official: desktop` |
+| `desktop.focus_past_cut` | When `desktop.text`'s tree is incomplete and no node it read has the keyboard, it looks on past where the walk stopped in an active window, and fails rather than answer `null` when it can't tell ([Desktop checks](drivers/desktop.md)) | No |
 | `desktop.image_restart` | The [desktop image](drivers/desktop.md#the-desktop-image)'s entry point removes the X server's lock and socket, the session bus's socket and PulseAudio's runtime folder an earlier session left, so a container stopped and started again gets a new session | No |
 | `desktop.text_cuts` | `desktop.text` marks a node's text cut at 65,536 characters, and the joined `text` when one was cut or the walk stopped early, with `text_truncated`, and reports a walk that stopped before the end of the tree as `overflow` with `overflow_reason` ([Desktop checks](drivers/desktop.md)) | Partly: a claim or save on a desktop step's `$.overflow` or `$.overflow_reason` |
+| `desktop.unread_nodes` | A node `desktop.text` couldn't read, or a child it couldn't get, makes the tree incomplete: `overflow`, with an `overflow_reason` that counts them, rather than being left out silently ([Desktop checks](drivers/desktop.md)) | No |
 | `diff.added_assertions` | An assertion added to a step both commits have is listed with the other changes as `(not asserted) -> <value>` | No |
 | `diff.added_entry_keys` | An added or removed cli command, compose job or lambda function shows every key, `timeout`, `start` and `network` included, under `driver_policy_changed` | No |
 | `diff.added_steps` | `proctor diff` lists every added scenario, table row and step under `Added steps` | No |
@@ -299,10 +301,12 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `manifest.split` | `split: scenarios` on a manifest entry, which shares the file's scenarios and tables out among instances one by one (ENV-04) | Yes: `split` |
 | `matchers.absent_parent` | `absent` on a path below `$.body` fails as one that can't be judged when the field above the path is missing or isn't an object (or a list, for an index) ([Matchers](specifications.md#matchers)) | No |
 | `matchers.absent_parent_facts` | `absent` on a path of two or more parts fails as one that can't be judged when the field above the path is missing or isn't an object (or a list, for an index), in every driver's fact ([Matchers](specifications.md#matchers)) | No |
+| `matchers.app_data_marks` | Inside a value a driver's `fact_schema` declares as any value, by name or as a list's `items`, such as an http `body` or a ws message's `json`, the application's own `<x>_text` beside `<x>_truncated: true`, or `truncated: true`, is judged as data, not as a cut ([Cut text](specifications.md#cut-text)) | No |
 | `matchers.at_least` | The `at_least` matcher, a lower bound on a JSON number | Yes: `at_least` |
 | `matchers.at_most` | The `at_most` matcher, an upper bound on a JSON number | Yes: `at_most` |
 | `matchers.contains_each_some` | `contains` takes `{ each: ... }` or `{ some: ... }` to judge every element, or one of them, that a filter on its path picks ([Matchers](specifications.md#matchers)) | Yes: `each` or `some` in `contains` |
 | `matchers.contains_lists` | `contains` with a list of texts, each of which the text must contain | Yes: a list in `contains` |
+| `matchers.cut_lists` | Below a fake read's cut entry, `equal`, `differs` and `excludes` on a list the driver marks cut with `<list>_truncated: true`, or on its elements through `[*]`, a filter or an index counted from the end, fail as claims that can't be judged ([Cut text](specifications.md#cut-text)) | No |
 | `matchers.cut_records` | A claim a part that was cut could change, on a record marked `truncated: true` or a list holding one, fails as one that can't be judged ([Cut text](specifications.md#cut-text)) | No |
 | `matchers.differs` | The `differs` matcher | Yes: `differs` |
 | `matchers.excludes` | The `excludes` matcher | Yes: `excludes` |
@@ -313,6 +317,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `matchers.matches_numbers` | `matches` on a JSON number, matched as the fact's JSON writes it | Partly: on a path the driver's fact schema types as a number, such as a cli step's `$.exit_code` and `$.duration_ms` or an http step's `$.status`; not on a free-form part, such as an http `body` or a cli `stdout_json` |
 | `matchers.matches_references` | `${...}` in a `matches` pattern, inserted as literal text | Yes: a reference in a `matches` pattern |
 | `matchers.overflow` | On a list a driver left elements out of (`overflow: true`), every claim but `any`, `present` and those on an element that is there fails | No |
+| `matchers.overflow_from_end` | On a list whose driver left elements out (`overflow: true`), a claim by a negative index fails as one that can't be judged, since the last element there isn't the last one ([Paths](specifications.md#paths)) | No |
 | `matchers.truncated_text` | A claim on any text a driver marks as cut fails (HTTP-13) | No |
 | `matchers.value_claims` | A value, not a mapping, as an `any` or `none` claim, which claims the element itself: `any: { $.permissions: groups }` | Yes: a value as a claim |
 | `mcp` | The mcp driver: `mcp.connect`, `mcp.list_tools`, `mcp.list_resources`, `mcp.list_prompts`, `mcp.read_resource`, `mcp.call_tool` and `mcp.request` speak the Model Context Protocol to a server over Streamable HTTP ([mcp](drivers/apis.md#mcp)) | Yes: `official: mcp` |

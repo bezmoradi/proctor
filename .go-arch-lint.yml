@@ -37,6 +37,7 @@ components:
   commands: { in: internal/commands }
   cmd: { in: cmd/proctor }
   spy: { in: cmd/proctor-spy }
+  checkrequired: { in: scripts/checkrequired }
 
 deps:
   expr:
@@ -72,3 +73,5 @@ deps:
     canUse: [cobra, yaml]
   cmd:
     mayDependOn: [commands]
+  checkrequired:
+    canUse: [yaml]
