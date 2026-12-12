@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol"
 	"proctor/internal/applogs"
@@ -113,7 +115,9 @@ type Assertion struct {
 	At          string   `json:"at,omitempty"`
 	Claim       *int     `json:"claim,omitempty"`
 	Expected    any      `json:"expected,omitempty"`
+	ExpectedCut int      `json:"expected_cut,omitempty"`
 	Actual      any      `json:"actual,omitempty"`
+	ActualCut   int      `json:"actual_cut,omitempty"`
 	Present     bool     `json:"present"`
 	Result      Result   `json:"result"`
 	Message     string   `json:"message,omitempty"`
@@ -125,6 +129,39 @@ type Assertion struct {
 	Differences []string `json:"differences,omitempty"`
 	vacuous     bool
 	explain     explainer
+}
+
+const reportValueBytes = 64 << 10
+
+func (a Assertion) MarshalJSON() ([]byte, error) {
+	type plain Assertion
+	p := plain(a)
+	var err error
+	if p.Expected, p.ExpectedCut, err = reportValue(a.Expected, a.ExpectedCut); err != nil {
+		return nil, fmt.Errorf("expected: %w", err)
+	}
+	if p.Actual, p.ActualCut, err = reportValue(a.Actual, a.ActualCut); err != nil {
+		return nil, fmt.Errorf("actual: %w", err)
+	}
+	return json.Marshal(p)
+}
+
+func reportValue(v any, cut int) (any, int, error) {
+	if v == nil || cut > 0 {
+		return v, cut, nil
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(b) <= reportValueBytes {
+		return v, 0, nil
+	}
+	n := reportValueBytes
+	for n > 0 && !utf8.RuneStart(b[n]) {
+		n--
+	}
+	return string(b[:n]), len(b), nil
 }
 
 type Action struct {

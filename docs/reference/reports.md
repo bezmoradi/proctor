@@ -280,7 +280,8 @@ A repeated step's `message` names the repetition that didn't pass, and its `asse
 | `target` | text | | the path it checks |
 | `at` | text | when `target` holds a [filter or negative index](specifications.md#paths) | the path it resolved to, such as `$.body.items[3].state` (feature `report.assertion_at`) |
 | `claim` | number | one of several claims on one path | its index, shown as `claim[<n>]` ([Matchers](specifications.md#matchers)) |
-| `expected`, `actual` | any | when there are any | what the specification expects, and what came back |
+| `expected`, `actual` | any | when there are any | what the specification expects, and what came back; a value whose JSON is longer than 64 KiB holds the start of that JSON, as text |
+| `expected_cut`, `actual_cut` | number | when `expected` or `actual` was too long for the report | the length in bytes of the value's whole JSON, of which `expected` or `actual` holds the first 64 KiB (feature `report.values_cut`); the terminal shows the start, then `… (N bytes of JSON)` |
 | `present` | boolean | | whether the path was in the fact |
 | `result` | text | | `PASS` or `FAIL` |
 | `message` | text | when it didn't pass | why |

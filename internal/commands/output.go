@@ -1064,6 +1064,7 @@ const excludedContext = 80
 
 func describe(a runner.Assertion) string {
 	msg := a.Message
+	want, got := shownCut(a.Expected, a.ExpectedCut), shownCut(a.Actual, a.ActualCut)
 	switch {
 	case a.CutAt > 0 && a.Expected == nil:
 		return msg
@@ -1071,37 +1072,37 @@ func describe(a runner.Assertion) string {
 		if a.Expected == nil {
 			return msg
 		}
-		return fmt.Sprintf("%s: expected %s", msg, shown(a.Expected))
-	case a.Present && a.Kind == "excludes" && a.Result == runner.Fail && isText(a.Actual):
-		want, _ := a.Expected.(string)
+		return fmt.Sprintf("%s: expected %s", msg, want)
+	case a.Present && a.Kind == "excludes" && a.Result == runner.Fail && a.ExpectedCut == 0 && a.ActualCut == 0 && isText(a.Actual):
+		excluded, _ := a.Expected.(string)
 		text := a.Actual.(string)
-		if at := strings.Index(text, want); want != "" && at >= 0 {
-			return fmt.Sprintf("%s: %s, in %s", msg, shown(a.Expected), show(around(text, at, len(want))))
+		if at := strings.Index(text, excluded); excluded != "" && at >= 0 {
+			return fmt.Sprintf("%s: %s, in %s", msg, want, show(around(text, at, len(excluded))))
 		}
-		return fmt.Sprintf("%s: %s", msg, shown(a.Expected))
+		return fmt.Sprintf("%s: %s", msg, want)
 	case a.Present && a.Kind == "differs" && a.Result == runner.Fail:
-		return fmt.Sprintf("%s: got %s", msg, shown(a.Actual))
+		return fmt.Sprintf("%s: got %s", msg, got)
 	case (a.Kind == "at_least" || a.Kind == "at_most") && a.Expected != nil:
-		bound := strings.ReplaceAll(a.Kind, "_", " ") + " " + shown(a.Expected)
+		bound := strings.ReplaceAll(a.Kind, "_", " ") + " " + want
 		switch {
 		case !a.Present:
 			return fmt.Sprintf("expected %s, but %s", bound, msg)
 		case strings.HasPrefix(msg, "not "):
-			return fmt.Sprintf("%s; got %s", msg, shown(a.Actual))
+			return fmt.Sprintf("%s; got %s", msg, got)
 		}
-		return fmt.Sprintf("%s: expected %s, got %s", msg, bound, shown(a.Actual))
+		return fmt.Sprintf("%s: expected %s, got %s", msg, bound, got)
 	case !a.Present && (a.Kind == "differs" || a.Kind == "excludes"):
 		return msg
 	case !a.Present && a.Expected != nil:
-		return fmt.Sprintf("expected %s, but %s", shown(a.Expected), msg)
+		return fmt.Sprintf("expected %s, but %s", want, msg)
 	case !a.Present:
 		return msg
 	case (a.Kind == "keys" || a.Kind == "length") && !strings.HasPrefix(msg, "not "):
 		return msg
 	case a.Expected == nil || strings.HasPrefix(msg, "not "):
-		return fmt.Sprintf("%s; got %s", msg, shown(a.Actual))
+		return fmt.Sprintf("%s; got %s", msg, got)
 	}
-	return fmt.Sprintf("%s: expected %s, got %s", msg, shown(a.Expected), shown(a.Actual))
+	return fmt.Sprintf("%s: expected %s, got %s", msg, want, got)
 }
 
 func isText(v any) bool {
@@ -1134,6 +1135,18 @@ func shown(v any) string {
 		return t
 	}
 	return runner.ShortValue(v, shownBytes)
+}
+
+func shownCut(v any, cut int) string {
+	t, isText := v.(string)
+	if cut == 0 || !isText {
+		return shown(v)
+	}
+	n := min(shownBytes, len(t))
+	for n > 0 && n < len(t) && !utf8.RuneStart(t[n]) {
+		n--
+	}
+	return fmt.Sprintf("%s… (%d bytes of JSON)", t[:n], cut)
 }
 
 func show(v any) string {

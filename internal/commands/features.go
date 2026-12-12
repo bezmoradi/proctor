@@ -415,6 +415,7 @@ var features = []feature{
 	{"report.shutdown_problems", "0.8.0"},
 	{"report.status_response", "0.1.0"},
 	{"report.summary_fields", "0.1.0"},
+	{"report.values_cut", "0.20.0"},
 	{"report.verdict", "0.8.0"},
 	{"report.verdict_all_proofs", "0.8.0"},
 	{"report.verdict_cancelled", "0.9.1"},

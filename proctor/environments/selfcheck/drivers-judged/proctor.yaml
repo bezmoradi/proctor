@@ -29,6 +29,10 @@ drivers:
           program: sh
           args: [-c, "head -c 1100000 /dev/zero | tr '\\000' x; echo end"]
           kind: observe
+        wide:
+          program: sh
+          args: [-c, 'awk "BEGIN { printf \"[\"; for (i = 0; i < 60000; i++) printf \"%s\\\"item-%06d\\\"\", (i ? \",\" : \"\"), i; print \"]\" }"']
+          kind: observe
         hang:
           program: sh
           args: [-c, "sleep 5"]

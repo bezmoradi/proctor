@@ -309,3 +309,12 @@ scenarios:
         do: vendor.received
         with: { where: { $.route: think }, after: "${mark}" }
         expect: { equal: { $.count: 2, "$.entries[0].fault": true, "$.entries[1].fault": true } }
+
+  - id: J-011
+    name: a failed claim on a value longer than 64 KiB keeps only the start of it in the JSON report, with its full length, so a report stays readable whatever a step read
+    steps:
+      - id: wide
+        do: cli.run
+        with: { command: wide }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json: ["item-000000"] }
