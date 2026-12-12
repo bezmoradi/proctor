@@ -406,6 +406,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `report.handle_close_failed` | A handle whose close failed turns a passing scenario into ERROR, reason `handle_close_failed` ([Handles](driver-protocol.md#handles)) | No |
 | `report.handle_close_gone` | A handle that couldn't be closed because its driver had stopped (`gone`) turns a passing scenario into ERROR `handle_close_failed`, as a `failed` close does, and the message names each such handle ([Handles](driver-protocol.md#handles)) | No |
 | `report.instance_problem_once` | A scenario NOT_RUN `instance_not_started` refers to its instance's `problem`, given once, instead of repeating it | No |
+| `report.leading_wildcard_differences` | A failed `matches` whose pattern starts with `.*` or `(?s).*` says in `differences` where the rest of the pattern gets furthest anywhere the `.*` reaches, not that the whole text matches the start of the pattern ([Reports](reports.md#assertions)) | No |
 | `report.local_commit` | A local report's `provenance.commit` and `provenance.worktree_dirty`: the commit checked out when the run started, and whether the working tree had changes then | No |
 | `report.local_label` | Every local `RESULT:` line ends `(exit <n>, local, non-authoritative)` | No |
 | `report.not_run_once` | A run whose every scenario is NOT_RUN for one reason prints one line for them, not one per scenario and step, and names the reason on its `RESULT` line | No |

@@ -15,6 +15,11 @@ drivers:
           args: [-c, "printf 'ports:\\n  - 127.0.0.1:8000:8000\\n'"]
           kind: observe
           targets: [checks]
+        wrapped:
+          program: sh
+          args: [-c, 'printf "header line one\nheader line two\n"; i=1; while [ $i -le 30 ]; do echo "filler line $i"; i=$((i+1)); done; printf "error: cannot create the folder made-\nRUNID/a: file name too long\n"; while [ $i -le 60 ]; do echo "filler line $i"; i=$((i+1)); done; echo "status line"']
+          kind: observe
+          targets: [checks]
         trap:
           program: sh
           args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; f="$d/proctor-judging-explain-$1"; trap "echo cleaned >\"$f\"; exit 3" TERM; while :; do sleep 0.05; done', trap]

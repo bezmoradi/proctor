@@ -403,6 +403,7 @@ var features = []feature{
 	{"report.handle_close_failed", "0.8.0"},
 	{"report.handle_close_gone", "0.8.0"},
 	{"report.instance_problem_once", "0.8.0"},
+	{"report.leading_wildcard_differences", "0.20.0"},
 	{"report.local_commit", "0.8.0"},
 	{"report.local_label", "0.1.0"},
 	{"report.not_run_once", "0.8.0"},

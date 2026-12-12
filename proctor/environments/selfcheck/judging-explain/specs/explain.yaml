@@ -46,3 +46,12 @@ scenarios:
         with: { command: ignore }
         expect:
           equal: { $.exit_code: -1, $.timed_out: true, $.killed: true }
+  - id: E-005
+    name: matches with a leading (?s).* says where the rest of the pattern gets furthest in the text
+    steps:
+      - id: wrapped
+        do: cli.run
+        with: { command: wrapped }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: '(?s).*cannot create the folder made-RUNID/a: file name too long.*' }

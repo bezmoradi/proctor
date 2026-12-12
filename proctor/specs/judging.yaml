@@ -330,7 +330,7 @@ scenarios:
             - $.stdout_json.scenarios[3].dirty_since
 
   - id: JDG-009
-    name: a failed equal on a list or object names the differing paths, matches says where its pattern stops, also under --brief, length takes bounds, and a cli command gets SIGTERM its grace before its deadline and SIGKILL at it
+    name: a failed equal on a list or object names the differing paths, matches says where its pattern stops, or where the rest of a pattern with a leading .* gets furthest, also under --brief, length takes bounds, and a cli command gets SIGTERM its grace before its deadline and SIGKILL at it
     steps:
       - id: run
         do: cli.run
@@ -356,6 +356,10 @@ scenarios:
             $.stdout_json.scenarios[2].steps[0].assertions[1].message: expected length 1 to 3, got 0
             $.stdout_json.scenarios[3].id: E-004
             $.stdout_json.scenarios[3].result: PASS
+            $.stdout_json.scenarios[4].id: E-005
+            $.stdout_json.scenarios[4].result: FAIL
+            $.stdout_json.scenarios[4].steps[0].assertions[1].differences: ['the rest of the pattern, after its leading .*, gets furthest from line 33, column 8 (byte 480 of 1001) to line 33, column 38 (byte 510 of 1001), after …"30\nerror: cannot create the folder made-", at "\nRUNID/a: file name too long\nfiller line"…']
+          length: { $.stdout_json.scenarios: 5 }
           contains:
             $.stdout_json.scenarios[3].steps[0].action.summary: got SIGTERM with its process group 1s before the command's timeout of 2s, its grace, and ended within it, exit code 3
             $.stdout_json.scenarios[3].steps[2].action.summary: got SIGTERM with its process group 500ms before the command's timeout of 2s, its grace, and was killed with it at that limit, still running
@@ -367,7 +371,10 @@ scenarios:
         timeout: 60s
         expect:
           equal: { $.exit_code: 1 }
-          contains: { $.stdout_text: "PROCTOR FAIL: E-002 step text: matches $.stdout_text: doesn't match the pattern, which must match the whole text: expected \"ports:\\n  - [0-9]+:[0-9]+\\n\", got \"ports:\\n  - 127.0.0.1:8000:8000\\n\"; the pattern stops matching at line 2, column 8 (byte 14 of 31)" }
+          contains:
+            $.stdout_text:
+              - "PROCTOR FAIL: E-002 step text: matches $.stdout_text: doesn't match the pattern, which must match the whole text: expected \"ports:\\n  - [0-9]+:[0-9]+\\n\", got \"ports:\\n  - 127.0.0.1:8000:8000\\n\"; the pattern stops matching at line 2, column 8 (byte 14 of 31)"
+              - "; the rest of the pattern, after its leading .*, gets furthest from line 33, column 8 (byte 480 of 1001) to line 33, column 38 (byte 510 of 1001), after …\"30\\nerror: cannot create the folder made-\""
 
   - id: JDG-010
     name: a filter or a negative index picks one element for every matcher and save, a filter that picks none or several fails, a value claims the element itself, excludes searches a whole value, and a failed any names its closest element
