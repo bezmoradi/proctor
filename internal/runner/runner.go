@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -150,10 +151,13 @@ func reportValue(v any, cut int) (any, int, error) {
 	if v == nil || cut > 0 {
 		return v, cut, nil
 	}
-	b, err := json.Marshal(v)
-	if err != nil {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
 		return nil, 0, err
 	}
+	b := bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
 	if len(b) <= reportValueBytes {
 		return v, 0, nil
 	}
@@ -161,7 +165,50 @@ func reportValue(v any, cut int) (any, int, error) {
 	for n > 0 && !utf8.RuneStart(b[n]) {
 		n--
 	}
+	if t, isText := v.(string); isText {
+		return string(b[:n]), len(t), nil
+	}
 	return string(b[:n]), len(b), nil
+}
+
+func CutText(kept string) (string, bool) {
+	if !strings.HasPrefix(kept, `"`) {
+		return "", false
+	}
+	i := 1
+	for i < len(kept) {
+		n := 1
+		if kept[i] == '\\' {
+			n = 2
+			if i+1 < len(kept) && kept[i+1] == 'u' {
+				n = 6
+			}
+		}
+		if i+n > len(kept) {
+			break
+		}
+		i += n
+	}
+	var t string
+	if err := json.Unmarshal([]byte(kept[:i]+`"`), &t); err != nil {
+		return "", false
+	}
+	return t, true
+}
+
+func ShortCut(kept string, cut, limit int) string {
+	t, isText := CutText(kept)
+	if !isText {
+		t = kept
+	}
+	n := min(limit, len(t))
+	for n > 0 && n < len(t) && !utf8.RuneStart(t[n]) {
+		n--
+	}
+	if isText {
+		return fmt.Sprintf("%s… (%d bytes)", compactJSON(t[:n]), cut)
+	}
+	return fmt.Sprintf("%s… (%d bytes of JSON)", t[:n], cut)
 }
 
 type Action struct {

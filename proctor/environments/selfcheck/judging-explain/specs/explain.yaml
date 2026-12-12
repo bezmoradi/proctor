@@ -82,3 +82,20 @@ scenarios:
         expect:
           equal: { $.exit_code: 0 }
           matches: { $.stdout_text: '.*zzz.*' }
+  - id: E-009
+    name: a failed claim on a text longer than 64 KiB shows the same in the terminal, under --brief and in report show, and the report keeps its start unescaped
+    steps:
+      - id: tags
+        do: cli.run
+        with: { command: tags }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: x }
+  - id: E-010
+    name: a failed excludes on a text longer than 64 KiB shows where the excluded text is, also under --brief
+    steps:
+      - id: tags
+        do: cli.run
+        with: { command: tags }
+        expect:
+          equal: { $.exit_code: 0 }
+          excludes: { $.stdout_text: needle }

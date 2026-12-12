@@ -1080,10 +1080,11 @@ func describe(a runner.Assertion) string {
 			return msg
 		}
 		return fmt.Sprintf("%s: expected %s", msg, want)
-	case a.Present && a.Kind == "excludes" && a.Result == runner.Fail && a.ExpectedCut == 0 && a.ActualCut == 0 && isText(a.Actual):
+	case a.Present && a.Kind == "excludes" && a.Result == runner.Fail && a.ExpectedCut == 0 && isTextOf(a.Actual, a.ActualCut):
 		excluded, _ := a.Expected.(string)
-		text := a.Actual.(string)
-		if at := strings.Index(text, excluded); excluded != "" && at >= 0 {
+		text, _ := textOf(a.Actual, a.ActualCut)
+		at := strings.Index(text, excluded)
+		if excluded != "" && at >= 0 && (a.ActualCut == 0 || at+len(excluded)+excludedContext < len(text)) {
 			return fmt.Sprintf("%s: %s, in %s", msg, want, show(around(text, at, len(excluded))))
 		}
 		return fmt.Sprintf("%s: %s", msg, want)
@@ -1112,8 +1113,8 @@ func describe(a runner.Assertion) string {
 	return fmt.Sprintf("%s: expected %s, got %s", msg, want, got)
 }
 
-func isText(v any) bool {
-	_, ok := v.(string)
+func isTextOf(v any, cut int) bool {
+	_, ok := textOf(v, cut)
 	return ok
 }
 
@@ -1145,15 +1146,19 @@ func shown(v any) string {
 }
 
 func shownCut(v any, cut int) string {
-	t, isText := v.(string)
+	kept, isText := v.(string)
 	if cut == 0 || !isText {
 		return shown(v)
 	}
-	n := min(shownBytes, len(t))
-	for n > 0 && n < len(t) && !utf8.RuneStart(t[n]) {
-		n--
+	return runner.ShortCut(kept, cut, shownBytes)
+}
+
+func textOf(v any, cut int) (string, bool) {
+	t, isText := v.(string)
+	if cut == 0 || !isText {
+		return t, isText
 	}
-	return fmt.Sprintf("%s… (%d bytes of JSON)", t[:n], cut)
+	return runner.CutText(t)
 }
 
 func show(v any) string {
