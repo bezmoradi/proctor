@@ -580,9 +580,6 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 	}
 	if why, cut := cutRecord(c, fact, got, op); cut {
 		a.Expected, a.Present, a.vacuous = c.want, ok, true
-		if ok {
-			a.Actual = got
-		}
 		fail(why)
 		return r.redactAssertion(a, c, elem, red)
 	}
@@ -1068,11 +1065,40 @@ func cutRecordAt(c check, fact, got any, factSchema any) (string, bool) {
 		if !entry.Found || !isCutRecord(entry.Value) {
 			break
 		}
-		if cutRecordUnjudgedBelow[c.kind] || cutRecordWholeBelow[c.kind] && holdsCutRecordPart(got, factSchema, segs) {
+		if cutRecordUnjudgedBelow[c.kind] {
+			return fmt.Sprintf("%s, which holds it, is a record the driver cut short", c.path.Prefix(2)), true
+		}
+		if !cutRecordWholeBelow[c.kind] {
+			break
+		}
+		if list, mark, cut := cutList(c, fact); cut {
+			return fmt.Sprintf("%s is a list the driver cut short (%s: true), in %s, a record the driver cut short", list, mark, c.path.Prefix(2)), true
+		}
+		if holdsCutRecordPart(got, factSchema, segs) {
 			return fmt.Sprintf("%s, which holds it, is a record the driver cut short", c.path.Prefix(2)), true
 		}
 	}
 	return "", false
+}
+
+func cutList(c check, fact any) (expr.Path, string, bool) {
+	segs := c.path.Segments()
+	for k := 2; k < len(segs); k++ {
+		seg := segs[k]
+		if seg.IsIndex || seg.Wildcard || seg.Filter != nil {
+			continue
+		}
+		if k+1 < len(segs) && segs[k+1].IsIndex {
+			continue
+		}
+		parent, _ := c.path.Prefix(k).Lookup(fact).Value.(map[string]any)
+		_, isList := parent[seg.Name].([]any)
+		mark := seg.Name + cutMarkSuffix
+		if isList && parent[mark] == true {
+			return c.path.Prefix(k + 1), mark, true
+		}
+	}
+	return expr.Path{}, "", false
 }
 
 func holdsCutRecordPart(got, factSchema any, segs []expr.Segment) bool {
