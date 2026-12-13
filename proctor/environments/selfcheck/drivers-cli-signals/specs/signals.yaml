@@ -233,3 +233,147 @@ scenarios:
           at_least: { $.max_rss_kib: 65536 }
           at_most: { $.max_rss_kib: 200000 }
           present: [$.cpu_user_ms, $.cpu_system_ms]
+  - id: WO-001
+    name: cli.signal with when output waits until the program prints its checkpoint, then signals it at once, so it never prints what comes after
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: checkpoint }
+        expect: { equal: { $.started: true } }
+      - id: term
+        do: cli.signal
+        on: app
+        timeout: 10s
+        with: { signal: TERM, when: { output: "(?m)^checkpoint$" } }
+        expect:
+          equal: { $.signal: TERM, $.running: true }
+          at_most: { $.delay_ms: 1000 }
+      - id: ended
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.exited: true, $.exit_code: 0, $.stdout_text: "start\ncheckpoint\ngot TERM\n" }
+  - id: WO-002
+    name: when the output matched before the step began, cli.signal signals at once and delay_ms counts from when the matching output arrived
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: checkpoint-early }
+        expect: { equal: { $.started: true } }
+      - id: later
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.stdout_text: "checkpoint\nnext\n" }
+      - id: term
+        do: cli.signal
+        on: app
+        with: { signal: TERM, when: { output: checkpoint } }
+        expect:
+          equal: { $.running: true }
+          at_least: { $.delay_ms: 1500 }
+          at_most: { $.delay_ms: 10000 }
+      - id: ended
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.exited: true, $.exit_code: 0, $.stdout_text: "checkpoint\nnext\ngot TERM\n" }
+  - id: WO-003
+    name: on a terminal, cli.signal with when output waits until the screen shows the checkpoint
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: checkpoint-screen }
+        expect: { equal: { $.started: true } }
+      - id: term
+        do: cli.signal
+        on: app
+        timeout: 10s
+        with: { signal: TERM, when: { output: "(?m)^checkpoint$" } }
+        expect:
+          equal: { $.running: true }
+          at_most: { $.delay_ms: 1000 }
+      - id: ended
+        do: cli.screen
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.exited: true, $.exit_code: 0, $.text: "checkpoint\ngot TERM" }
+  - id: WO-004
+    name: a when output that doesn't match by the step's deadline is ERROR timeout and sends nothing, so the program still runs at cleanup
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: sleeping }
+        expect: { equal: { $.started: true } }
+      - id: term
+        do: cli.signal
+        on: app
+        timeout: 1s
+        with: { signal: TERM, when: { output: never-printed } }
+        expect: { equal: { $.running: true } }
+      - id: after
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.exited: false, $.stdout_text: "ready\n" }
+    cleanup:
+      - id: still-running
+        do: cli.signal
+        on: app
+        with: { signal: USR1, to: program }
+        expect: { equal: { $.running: true } }
+  - id: WO-005
+    name: a program that exits before its output matches makes cli.signal with when output ERROR query_error
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: quitting }
+        expect: { equal: { $.started: true } }
+      - id: term
+        do: cli.signal
+        on: app
+        timeout: 10s
+        with: { signal: TERM, when: { output: checkpoint } }
+        expect: { equal: { $.running: true } }
+      - id: after
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.exited: true, $.exit_code: 7, $.stdout_text: "bye\n" }
+  - id: WO-006
+    name: a program whose stdout passes the 1 MiB the driver keeps without matching makes cli.signal with when output ERROR query_error, and sends nothing
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: flooding }
+        expect: { equal: { $.started: true } }
+      - id: term
+        do: cli.signal
+        on: app
+        timeout: 10s
+        with: { signal: TERM, when: { output: checkpoint } }
+        expect: { equal: { $.running: true } }
+      - id: after
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.exited: false, $.stdout_truncated: true }
+    cleanup:
+      - id: still-running
+        do: cli.signal
+        on: app
+        with: { signal: USR1, to: program }
+        expect: { equal: { $.running: true } }

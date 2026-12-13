@@ -611,11 +611,24 @@ func (s *Screen) Snapshot() Snapshot {
 }
 
 func (snap Snapshot) Text() string {
-	end := len(snap.Lines)
-	for end > 0 && snap.Lines[end-1] == "" {
+	return joinLines(snap.Lines)
+}
+
+func (s *Screen) Text() string {
+	g := s.grid()
+	lines := make([]string, len(g))
+	for i, row := range g {
+		lines[i] = lineText(row)
+	}
+	return joinLines(lines)
+}
+
+func joinLines(lines []string) string {
+	end := len(lines)
+	for end > 0 && lines[end-1] == "" {
 		end--
 	}
-	return strings.Join(snap.Lines[:end], "\n")
+	return strings.Join(lines[:end], "\n")
 }
 
 func cleanTitle(b []byte) string {

@@ -9,3 +9,37 @@ scenarios:
           equal: { $.exit_code: 0 }
           at_least: { $.max_rss_kib: 1, $.cpu_user_ms: 1 }
           present: [$.cpu_system_ms]
+  - id: SF-002
+    name: cli.signal refuses a when output that is too long, holds a reference, isn't a pattern or matches an empty text
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: serve }
+        expect: { equal: { $.started: true } }
+      - id: long
+        do: cli.signal
+        on: app
+        with: { signal: TERM, when: { output: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa } }
+        expect: { equal: { $.running: true } }
+      - id: reference
+        do: cli.signal
+        on: app
+        with: { signal: TERM, when: { output: "ready ${run.id}" } }
+        expect: { equal: { $.running: true } }
+      - id: unreadable
+        do: cli.signal
+        on: app
+        with: { signal: TERM, when: { output: "ready(" } }
+        expect: { equal: { $.running: true } }
+      - id: empty-match
+        do: cli.signal
+        on: app
+        with: { signal: TERM, when: { output: "x*" } }
+        expect: { equal: { $.running: true } }
+      - id: read
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.stdout_text: "ready\n" }

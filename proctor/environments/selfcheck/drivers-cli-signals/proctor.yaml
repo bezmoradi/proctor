@@ -37,6 +37,37 @@ drivers:
           start: true
           timeout: 4s
           grace: 2s
+        checkpoint:
+          program: sh
+          args: [-c, "trap 'echo got TERM; exit 0' TERM; echo start; sleep 1; echo checkpoint; sleep 2; echo too-late"]
+          kind: act
+          targets: [signalled]
+          start: true
+        checkpoint-early:
+          program: sh
+          args: [-c, "trap 'echo got TERM; exit 0' TERM; echo checkpoint; sleep 2; echo next; while :; do sleep 0.1; done"]
+          kind: act
+          targets: [signalled]
+          start: true
+        checkpoint-screen:
+          program: sh
+          args: [-c, "trap 'echo got TERM; exit 0' TERM; sleep 1; echo checkpoint; sleep 2; echo too-late"]
+          kind: act
+          targets: [signalled]
+          start: true
+          terminal: true
+        quitting:
+          program: sh
+          args: [-c, "sleep 1; echo bye; exit 7"]
+          kind: act
+          targets: [signalled]
+          start: true
+        flooding:
+          program: sh
+          args: [-c, "dd if=/dev/zero bs=1024 count=1100 2>/dev/null; exec sleep 600"]
+          kind: act
+          targets: [signalled]
+          start: true
         memory-started:
           program: sh
           args: [-c, "dd if=/dev/zero of=/dev/null bs=64M count=1 2>/dev/null; echo done"]

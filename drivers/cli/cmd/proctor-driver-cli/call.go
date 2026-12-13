@@ -225,11 +225,6 @@ func (d *driver) callStart(ctx context.Context, p protocol.CallParams) (protocol
 	}, nil
 }
 
-type signalArgs struct {
-	Signal string `json:"signal"`
-	To     string `json:"to"`
-}
-
 type stdinArgs struct {
 	Text  *string  `json:"text"`
 	Close bool     `json:"close"`
@@ -303,7 +298,7 @@ func (d *driver) callProcess(ctx context.Context, p protocol.CallParams) (protoc
 		}
 		return done(map[string]any{"command": proc.c.Name, "cols": a.Cols, "rows": a.Rows}, fmt.Sprintf("resized the terminal of command %s (pid %d%s) to %d columns × %d rows, which sends it SIGWINCH", proc.c.Name, proc.pid, proc.where, a.Cols, a.Rows))
 	case opSignal:
-		return d.signal(proc, p, began)
+		return d.signal(ctx, proc, p, began)
 	}
 	var a stdinArgs
 	if err := protocol.Decode(p.Args, &a); err != nil {

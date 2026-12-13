@@ -33,6 +33,8 @@ type term struct {
 	screen   *terminal.Screen
 	start    time.Time
 	last     time.Time
+	wrote    time.Time
+	grew     chan struct{}
 	out      *io.PipeWriter
 	master   *os.File
 	settings *os.File
@@ -46,7 +48,7 @@ type term struct {
 }
 
 func newTerm(spec ttySpec, in io.Writer, out *io.PipeWriter) *term {
-	t := &term{screen: terminal.New(spec.cols, spec.rows, spec.background), start: time.Now(), out: out, in: in, answers: make(chan []byte, answerQueue), done: make(chan struct{})}
+	t := &term{screen: terminal.New(spec.cols, spec.rows, spec.background), start: time.Now(), grew: make(chan struct{}), out: out, in: in, answers: make(chan []byte, answerQueue), done: make(chan struct{})}
 	go t.answer()
 	return t
 }
@@ -73,6 +75,9 @@ func (t *term) Write(b []byte) (int, error) {
 	t.screen.Write(b)
 	replies := t.screen.Replies()
 	t.last = time.Now()
+	t.wrote = t.last
+	close(t.grew)
+	t.grew = make(chan struct{})
 	t.mu.Unlock()
 	if len(replies) > 0 {
 		select {
@@ -81,6 +86,12 @@ func (t *term) Write(b []byte) (int, error) {
 		}
 	}
 	return t.out.Write(b)
+}
+
+func (t *term) text() (string, time.Time, <-chan struct{}) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.screen.Text(), t.wrote, t.grew
 }
 
 func (t *term) close() {

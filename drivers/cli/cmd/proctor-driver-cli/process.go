@@ -290,7 +290,7 @@ func startProcess(r run, c *command) (*process, error) {
 }
 
 func newProcess(c *command, ops processOps) *process {
-	return &process{c: c, ops: ops, waited: make(chan struct{}), stopped: make(chan struct{}), stdout: newCapture(), stderr: newCapture()}
+	return &process{c: c, ops: ops, waited: make(chan struct{}), stopped: make(chan struct{}), stdout: newTimedCapture(), stderr: newCapture()}
 }
 
 func (p *process) exit(code int, sig string, used *usage) {

@@ -132,6 +132,12 @@ var signalArgsSchema = map[string]any{
 	"properties": map[string]any{
 		"signal": map[string]any{"type": "string", "enum": signalNames},
 		"to":     map[string]any{"type": "string", "enum": signalTargets},
+		"when": map[string]any{
+			"type":                 "object",
+			"properties":           map[string]any{"output": text},
+			"required":             []string{"output"},
+			"additionalProperties": false,
+		},
 	},
 	"required":             []string{"signal"},
 	"additionalProperties": false,
@@ -139,7 +145,7 @@ var signalArgsSchema = map[string]any{
 
 var signalFactSchema = map[string]any{
 	"type":                 "object",
-	"properties":           map[string]any{"command": text, "signal": text, "running": flag},
+	"properties":           map[string]any{"command": text, "signal": text, "running": flag, "delay_ms": count},
 	"required":             []string{"command", "signal", "running"},
 	"additionalProperties": false,
 }

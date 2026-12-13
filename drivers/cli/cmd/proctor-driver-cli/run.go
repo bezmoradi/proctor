@@ -5,13 +5,17 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"regexp"
+	"sort"
 	"sync"
 	"time"
 )
 
 const (
-	drainGrace = 200 * time.Millisecond
-	groupPoll  = 20 * time.Millisecond
+	drainGrace  = 200 * time.Millisecond
+	groupPoll   = 20 * time.Millisecond
+	arrivalSlot = time.Millisecond
+	maxArrivals = 1 << 14
 )
 
 type run struct {
@@ -61,14 +65,26 @@ func (u *usage) add(fact map[string]any) {
 }
 
 type capture struct {
-	mu    sync.Mutex
-	buf   []byte
-	total int64
-	done  chan struct{}
+	mu       sync.Mutex
+	buf      []byte
+	total    int64
+	done     chan struct{}
+	grew     chan struct{}
+	base     time.Time
+	arrivals []arrival
+}
+
+type arrival struct {
+	end int
+	at  time.Duration
 }
 
 func newCapture() *capture {
 	return &capture{done: make(chan struct{})}
+}
+
+func newTimedCapture() *capture {
+	return &capture{done: make(chan struct{}), grew: make(chan struct{}), base: time.Now()}
 }
 
 func (c *capture) drain(r io.Reader) {
@@ -81,13 +97,63 @@ func (c *capture) drain(r io.Reader) {
 			c.total += int64(n)
 			if room := streamLimit - len(c.buf); room > 0 {
 				c.buf = append(c.buf, b[:min(n, room)]...)
+				c.arrived()
 			}
+			c.notify()
 			c.mu.Unlock()
 		}
 		if err != nil {
 			return
 		}
 	}
+}
+
+func (c *capture) arrived() {
+	if c.grew == nil {
+		return
+	}
+	at := time.Since(c.base)
+	switch last := len(c.arrivals) - 1; {
+	case last >= 0 && at-c.arrivals[last].at < arrivalSlot:
+		c.arrivals[last].end = len(c.buf)
+	default:
+		if len(c.arrivals) == maxArrivals {
+			for i := range maxArrivals / 2 {
+				c.arrivals[i] = arrival{end: c.arrivals[2*i+1].end, at: c.arrivals[2*i].at}
+			}
+			c.arrivals = c.arrivals[:maxArrivals/2]
+		}
+		c.arrivals = append(c.arrivals, arrival{end: len(c.buf), at: at})
+	}
+}
+
+func (c *capture) notify() {
+	if c.grew == nil {
+		return
+	}
+	close(c.grew)
+	c.grew = make(chan struct{})
+}
+
+func (c *capture) view() ([]byte, int64, <-chan struct{}) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.buf[:len(c.buf):len(c.buf)], c.total, c.grew
+}
+
+func (c *capture) arrivalOf(re *regexp.Regexp, buf []byte) time.Time {
+	c.mu.Lock()
+	marks := append([]arrival(nil), c.arrivals...)
+	c.mu.Unlock()
+	if k := sort.Search(len(marks), func(i int) bool { return marks[i].end >= len(buf) }); k < len(marks) {
+		marks = marks[:k+1]
+		marks[k].end = len(buf)
+	}
+	i := sort.Search(len(marks), func(i int) bool { return re.Match(buf[:marks[i].end]) })
+	if i == len(marks) {
+		i = len(marks) - 1
+	}
+	return c.base.Add(marks[i].at)
 }
 
 func (c *capture) snapshot() ([]byte, int64, bool) {

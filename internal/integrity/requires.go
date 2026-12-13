@@ -397,6 +397,7 @@ var (
 			"cpu_user_ms":       "cli.resource_usage",
 			"cpu_system_ms":     "cli.resource_usage",
 			"max_rss_kib":       "cli.resource_usage",
+			"delay_ms":          "cli.signal_when_output",
 		},
 		"fs": {
 			"jsonl":      "fs.jsonl",
@@ -936,6 +937,9 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 		}
 		if with["to"] != nil {
 			u.note("cli.signal_to", where)
+		}
+		if with["when"] != nil {
+			u.note("cli.signal_when_output", where)
 		}
 	}
 	if with, isMap := st.With.(map[string]any); isMap && official == "kafka" && op == "subscribe" && with["from"] != nil {

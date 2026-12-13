@@ -82,6 +82,7 @@ var features = []feature{
 	{"cli.screen_spans", "0.21.0"},
 	{"cli.signal_stop", "0.21.0"},
 	{"cli.signal_to", "0.21.0"},
+	{"cli.signal_when_output", "0.21.0"},
 	{"cli.start_close_stdin", "0.8.0"},
 	{"cli.stdout_jsonl", "0.21.0"},
 	{"cli.step_env", "0.8.0"},

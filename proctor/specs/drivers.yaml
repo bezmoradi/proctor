@@ -811,7 +811,7 @@ scenarios:
               - { rule: EXE-07, message: "scenario RI-002 step call acts, but no later step of the scenario checks the state it changed: add a later step that observes it, on the same driver or one sharing its policy (policy_from), that reads session, or on another driver, that reads a target a relation in proctor.yaml says this act shows (relations); not counted: step read reads what step call changed, but neither its inputs nor its expectations use a value tied to step call: $${run.id}, a $${uuid.<label>}, a saved value, the whole of a value step call sends or an identity value in its target; it doesn't read what has arrived on a handle opened at or before step call; and no earlier step makes the same read expecting something else before step call, so what an earlier run left could pass it. The read counts with at least one expectation, an accepted credential and an outcome its driver counts as reading state (for http a 2xx, 3xx, 404, 409, 410, 412 or 423 status), when it is tied to this act: its inputs or expectations use $${run.id}, a $${uuid.<label>}, a saved value, the whole of a value this act sends or an identity value in its target, it reads what has arrived on a handle opened at or before this act, or an earlier step makes the same read before this act and expects something else. Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check" }
 
   - id: DRV-021
-    name: cli.signal sends a signal to a started program's process group, whose trap runs, or with to program to the program alone, SIGKILL to the group ends the program but not its keeper, which stays outside the group, STOP and TSTP stop the group and CONT resumes it, and a stopped program acts on its timeout's SIGTERM, which SIGCONT follows; cli.run and cli.output give what a program that fills 64 MiB used, in KiB
+    name: cli.signal sends a signal to a started program's process group, whose trap runs, or with to program to the program alone, SIGKILL to the group ends the program but not its keeper, which stays outside the group, STOP and TSTP stop the group and CONT resumes it, and a stopped program acts on its timeout's SIGTERM, which SIGCONT follows; cli.run and cli.output give what a program that fills 64 MiB used, in KiB; with when output, cli.signal waits for the program's stdout or screen to match, then signals at once, saying how long after the match, and sends nothing when the deadline passes, the program exits or its stdout passes what the driver keeps first
     steps:
       - id: run
         do: cli.run
@@ -821,8 +821,8 @@ scenarios:
         timeout: 60s
         expect:
           equal:
-            $.exit_code: 0
-            $.stdout_json.result: passed
+            $.exit_code: 2
+            $.stdout_json.result: error
             "$.stdout_json.scenarios[0].id": SIG-001
             "$.stdout_json.scenarios[0].result": PASS
             "$.stdout_json.scenarios[1].id": SIG-002
@@ -837,7 +837,28 @@ scenarios:
             "$.stdout_json.scenarios[5].result": PASS
             "$.stdout_json.scenarios[6].id": RU-001
             "$.stdout_json.scenarios[6].result": PASS
-          length: { $.stdout_json.scenarios: 7 }
+            "$.stdout_json.scenarios[7].id": WO-001
+            "$.stdout_json.scenarios[7].result": PASS
+            "$.stdout_json.scenarios[8].id": WO-002
+            "$.stdout_json.scenarios[8].result": PASS
+            "$.stdout_json.scenarios[9].id": WO-003
+            "$.stdout_json.scenarios[9].result": PASS
+            "$.stdout_json.scenarios[10].id": WO-004
+            "$.stdout_json.scenarios[10].result": ERROR
+            "$.stdout_json.scenarios[10].steps[1].cause": timeout
+            "$.stdout_json.scenarios[10].cleanup": PASS
+            "$.stdout_json.scenarios[11].id": WO-005
+            "$.stdout_json.scenarios[11].result": ERROR
+            "$.stdout_json.scenarios[11].steps[1].cause": query_error
+            "$.stdout_json.scenarios[12].id": WO-006
+            "$.stdout_json.scenarios[12].result": ERROR
+            "$.stdout_json.scenarios[12].steps[1].cause": query_error
+            "$.stdout_json.scenarios[12].cleanup": PASS
+          length: { $.stdout_json.scenarios: 13 }
+          matches:
+            "$.stdout_json.scenarios[10].steps[1].message": "command sleeping: its stdout didn't match \"never-printed\" in the 1\\d\\d\\d ms until the step's deadline, so no signal was sent; give the step a longer timeout, or read what the program wrote with cli\\.output"
+            "$.stdout_json.scenarios[11].steps[1].message": "command quitting exited 7 after \\d+ ms, before its stdout matched \"checkpoint\", so no signal was sent \\(CLI-07\\)"
+            "$.stdout_json.scenarios[12].steps[1].message": "command flooding wrote \\d+ bytes to stdout, past the 1048576 the driver keeps, without matching \"checkpoint\", so it can't match any more; no signal was sent \\(CLI-07\\)"
       - id: feature
         do: cli.run
         with:
@@ -845,7 +866,7 @@ scenarios:
           args: [-c, proctor/environments/selfcheck/drivers-cli-signals/proctor.yaml]
         expect:
           equal: { $.exit_code: 0 }
-          matches: { $.stdout_text: "(?s).*(These specifications use cli\\.resource_usage, cli\\.signal_stop, cli\\.signal_to, which aren't in a release yet: [^\n]* names 0\\.21\\.0, the release it is labelled for\\.|The lowest release with every feature these specifications use is 0\\.21\\.0, which brought cli\\.resource_usage, cli\\.signal_stop, cli\\.signal_to \\().*" }
+          matches: { $.stdout_text: "(?s).*(These specifications use cli\\.resource_usage, cli\\.signal_stop, cli\\.signal_to, cli\\.signal_when_output, which aren't in a release yet: [^\n]* names 0\\.21\\.0, the release it is labelled for\\.|The lowest release with every feature these specifications use is 0\\.21\\.0, which brought cli\\.resource_usage, cli\\.signal_stop, cli\\.signal_to, cli\\.signal_when_output \\().*" }
 
   - id: DRV-022
     name: with the binding known, cli.signal refuses STOP and CONT through a wrapper and the process group through proctor-sandbox, and takes TSTP through a wrapper and to program through the sandbox, and a claim or save on what a program used is refused through a wrapper, where the fact has none
@@ -873,7 +894,7 @@ scenarios:
             "$.stdout_json.instances.runs[0].problem": [(suspend), (program), (read)]
 
   - id: DRV-023
-    name: validate refuses an observe cli step whose only claims are on what the program used, which shows nothing about what it read
+    name: validate refuses an observe cli step whose only claims are on what the program used, which shows nothing about what it read, and a cli.signal when output that is too long, holds a reference, isn't a pattern or matches an empty text
     steps:
       - id: validate
         do: cli.run
@@ -885,7 +906,11 @@ scenarios:
             $.exit_code: 3
             $.stdout_json.result: invalid
           length:
-            $.stdout_json.report.findings: 1
+            $.stdout_json.report.findings: 5
           any:
             $.stdout_json.report.findings:
+              - { rule: CLI-07, message: "scenario SF-002 steps[1] (long): $.with.when.output: when.output holds 1025 bytes; at most 1024 are allowed" }
+              - { rule: CLI-07, message: "scenario SF-002 steps[2] (reference): $.with.when.output: when.output can't hold $${...}: the pattern is written as it is, so what the program writes is matched against fixed text" }
+              - { rule: CLI-07, message: "scenario SF-002 steps[3] (unreadable): $.with.when.output: when.output isn't a pattern the driver can read (RE2 syntax): error parsing regexp: missing closing ): `ready(`" }
+              - { rule: CLI-07, message: "scenario SF-002 steps[4] (empty-match): $.with.when.output: when.output \"x*\" matches an empty text, so it would match before the program wrote anything; give a pattern that needs what the program writes, such as listening on" }
               - { rule: EXE-03, message: "scenario SF-001 steps[0] (alone): $.expect: an observe command must make a claim that a run printing nothing and exiting at once would fail, such as contains on $.stdout_text, any claim on a field of $.stdout_json or $.stdout_jsonl, or $.timed_out: true; claims on $.exit_code, $.cpu_user_ms, $.cpu_system_ms and $.max_rss_kib, and claims such a run meets, such as $.timed_out: false, an equal of an empty text, absent, excludes or none, show nothing about what the command read, so they don't count" }
