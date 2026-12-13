@@ -284,7 +284,7 @@ scenarios:
         expect:
           equal: { $.exited: true, $.exit_code: 0, $.stdout_text: "checkpoint\nnext\ngot TERM\n" }
   - id: WO-003
-    name: on a terminal, cli.signal with when output waits until the screen shows the checkpoint
+    name: on a terminal, cli.signal with when output waits until the screen shows the checkpoint, and signals the program
     steps:
       - id: start
         do: cli.start
@@ -295,7 +295,7 @@ scenarios:
         do: cli.signal
         on: app
         timeout: 10s
-        with: { signal: TERM, when: { output: "(?m)^checkpoint$" } }
+        with: { signal: TERM, to: program, when: { output: "(?m)^checkpoint$" } }
         expect:
           equal: { $.running: true }
           at_most: { $.delay_ms: 1000 }

@@ -51,7 +51,7 @@ drivers:
           start: true
         checkpoint-screen:
           program: sh
-          args: [-c, "trap 'echo got TERM; exit 0' TERM; sleep 1; echo checkpoint; sleep 2; echo too-late"]
+          args: [-c, "trap 'echo got TERM; exit 0' TERM; sleep 1; echo checkpoint; sleep 2 & wait; echo too-late"]
           kind: act
           targets: [signalled]
           start: true
