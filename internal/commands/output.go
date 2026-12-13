@@ -770,15 +770,7 @@ func writeStepLine(w io.Writer, st runner.StepResult) {
 		if a.Claim != nil {
 			label += fmt.Sprintf(" claim[%d]", *a.Claim)
 		}
-		var text strings.Builder
-		text.WriteString(describe(a))
-		if len(a.Secrets) > 0 {
-			text.WriteString("; it holds " + strings.Join(a.Secrets, " and ") + ", shown as [redacted]")
-		}
-		for _, why := range a.Redacted {
-			text.WriteString("; " + why)
-		}
-		fmt.Fprintf(w, "                    %s %s\n", safe(label)+":", safe(text.String()))
+		fmt.Fprintf(w, "                    %s %s\n", safe(label)+":", safe(assertionText(a)))
 		for _, d := range a.Differences {
 			fmt.Fprintf(w, "                      %s\n", safe(d))
 		}
@@ -1068,6 +1060,18 @@ func plural(n int) string {
 }
 
 const excludedContext = 80
+
+func assertionText(a runner.Assertion) string {
+	var text strings.Builder
+	text.WriteString(describe(a))
+	if len(a.Secrets) > 0 {
+		text.WriteString("; it holds " + strings.Join(a.Secrets, " and ") + ", shown as [redacted]")
+	}
+	for _, why := range a.Redacted {
+		text.WriteString("; " + why)
+	}
+	return text.String()
+}
 
 func describe(a runner.Assertion) string {
 	msg := a.Message
