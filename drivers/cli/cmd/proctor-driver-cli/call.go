@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/jsonl"
 )
 
 const (
@@ -398,6 +399,19 @@ func addStreams(fact map[string]any, out []byte, outTotal int64, outDone bool, e
 	if hasJSON {
 		room -= jsonSize(stdoutJSON)
 	}
+	var lines jsonl.Lines
+	hasLines, linesLeftOut := false, false
+	if !stdoutCut {
+		parsed, err := jsonl.Parse(out, jsonLine)
+		switch size := jsonSize(parsed.Records) + jsonSize(parsed.Tail); {
+		case err != nil:
+		case size > room-jsonSize(stderr):
+			linesLeftOut = true
+		default:
+			lines, hasLines = parsed, true
+			room -= size
+		}
+	}
 	stderrFitted := jsonSize(stderr) > room
 	if stderrFitted {
 		stderr, stderrCut = fitJSON(stderr, room), true
@@ -406,10 +420,13 @@ func addStreams(fact map[string]any, out []byte, outTotal int64, outDone bool, e
 	fact["stdout_truncated"] = stdoutCut
 	fact["stderr_text"] = stderr
 	fact["stderr_truncated"] = stderrCut
-	fact["overflow"] = stdoutCut || stderrCut
+	fact["overflow"] = stdoutCut || stderrCut || linesLeftOut
 	var why []string
 	if stdoutCut {
 		why = append(why, fmt.Sprintf("stdout wrote %d bytes, past the %d kept", outTotal, streamLimit))
+	}
+	if linesLeftOut {
+		why = append(why, fmt.Sprintf("stdout is JSON Lines, but its records with stdout_text and stderr_text would make the answer larger than the %d bytes the driver sends, so the fact has no stdout_jsonl", answerBudget))
 	}
 	switch {
 	case stderrFitted:
@@ -423,7 +440,23 @@ func addStreams(fact map[string]any, out []byte, outTotal int64, outDone bool, e
 	if hasJSON {
 		fact["stdout_json"] = stdoutJSON
 	}
+	if hasLines {
+		fact["stdout_jsonl"] = lines.Records
+		if lines.HasTail {
+			fact["stdout_jsonl_tail"] = lines.Tail
+		}
+	}
 }
+
+func jsonLine(b []byte) (any, error) {
+	v, ok := oneJSON(b)
+	if !ok {
+		return nil, errNotOneValue
+	}
+	return v, nil
+}
+
+var errNotOneValue = errors.New("the line isn't one JSON value")
 
 func jsonSize(v any) int {
 	b, err := json.Marshal(v)

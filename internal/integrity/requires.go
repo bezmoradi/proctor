@@ -387,10 +387,16 @@ var (
 			"duration_ms":    "http.timing",
 		},
 		"cli": {
-			"overflow":        "cli.overflow",
-			"overflow_reason": "cli.overflow",
-			"killed":          "cli.grace",
-			"spans":           "cli.screen_spans",
+			"overflow":          "cli.overflow",
+			"overflow_reason":   "cli.overflow",
+			"killed":            "cli.grace",
+			"spans":             "cli.screen_spans",
+			"stdout_jsonl":      "cli.stdout_jsonl",
+			"stdout_jsonl_tail": "cli.stdout_jsonl",
+		},
+		"fs": {
+			"jsonl":      "fs.jsonl",
+			"jsonl_tail": "fs.jsonl",
 		},
 		"browser": {
 			"wait_for_met": "browser.wait_for_met",
@@ -895,6 +901,9 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 	}
 	if with, isMap := st.With.(map[string]any); isMap && official == "fs" && op == "tree" && with["after"] != nil {
 		u.note("fs.tree_after", where)
+	}
+	if with, isMap := st.With.(map[string]any); isMap && official == "fs" && op == "read" && with["format"] == "jsonl" {
+		u.note("fs.jsonl", where)
 	}
 	if with, isMap := st.With.(map[string]any); isMap && official == "cli" && op == "start" && with["close_stdin"] != nil {
 		u.note("cli.start_close_stdin", where)
