@@ -224,6 +224,10 @@ func writeBody(w http.ResponseWriter, r *http.Request, rt *Route, payload []byte
 			panic(http.ErrAbortHandler)
 		}
 	}
+	var sizes *splitSizes
+	if st.split > 0 {
+		sizes = newSplitSizes(st.split)
+	}
 	for i, ev := range streamEvents(payload) {
 		if i > 0 && st.pause > 0 {
 			t := time.NewTimer(st.pause)
@@ -234,7 +238,15 @@ func writeBody(w http.ResponseWriter, r *http.Request, rt *Route, payload []byte
 				panic(http.ErrAbortHandler)
 			}
 		}
-		send(ev)
+		if sizes == nil {
+			send(ev)
+			continue
+		}
+		for len(ev) > 0 {
+			n := min(sizes.next(), len(ev))
+			send(ev[:n])
+			ev = ev[n:]
+		}
 	}
 	if st.drop {
 		send(nil)

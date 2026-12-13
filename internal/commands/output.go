@@ -770,7 +770,7 @@ func writeStepLine(w io.Writer, st runner.StepResult) {
 		if a.Claim != nil {
 			label += fmt.Sprintf(" claim[%d]", *a.Claim)
 		}
-		fmt.Fprintf(w, "                    %s %s\n", safe(label)+":", safe(assertionText(a)))
+		fmt.Fprintf(w, "                    %s %s\n", safe(label)+":", safe(assertionText(a)+reportNote(a)))
 		for _, d := range a.Differences {
 			fmt.Fprintf(w, "                      %s\n", safe(d))
 		}
@@ -1060,6 +1060,34 @@ func plural(n int) string {
 }
 
 const excludedContext = 80
+
+func reportNote(a runner.Assertion) string {
+	text := describe(a)
+	shortened, whole := false, true
+	for _, v := range []struct {
+		value any
+		cut   int
+	}{{a.Expected, a.ExpectedCut}, {a.Actual, a.ActualCut}} {
+		if v.value == nil || (v.cut == 0 && len(show(v.value)) <= shownBytes) || !strings.Contains(text, shownCut(v.value, v.cut)) {
+			continue
+		}
+		shortened = true
+		n, err := runner.ReportCut(v.value, v.cut)
+		if err != nil {
+			return "; the JSON report can't hold it: " + err.Error()
+		}
+		if n > 0 {
+			whole = false
+		}
+	}
+	switch {
+	case !shortened:
+		return ""
+	case whole:
+		return "; the JSON report (--json or --report FILE) holds the whole value"
+	}
+	return "; the JSON report (--json or --report FILE) keeps its first 64 KiB"
+}
 
 func assertionText(a runner.Assertion) string {
 	var text strings.Builder

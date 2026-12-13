@@ -40,9 +40,10 @@ var (
 	toolCallKeys     = []string{"name", "arguments"}
 	openaiUsage      = []string{"prompt_tokens", "completion_tokens"}
 	maxTokensCounted = int64(1) << 40
-	aiStreamKeys     = []string{"pause", "stop_after", "error", "drop"}
+	aiStreamKeys     = []string{"pause", "stop_after", "split", "error", "drop"}
 	aiErrorKeys      = []string{"type", "message"}
 	maxStreamEvents  = int64(1000000)
+	maxStreamSplit   = int64(64)
 	eventEnd         = []byte("\n\n")
 )
 
@@ -97,6 +98,7 @@ type aiAnswer struct {
 
 type aiStream struct {
 	pause     time.Duration
+	split     int
 	stopAfter int
 	hasError  bool
 	errType   string
@@ -426,6 +428,14 @@ func buildAIStream(v any, at string) (*aiStream, error) {
 		}
 		s.stopAfter = int(i)
 	}
+	if x, ok := m["split"]; ok {
+		n, isNum := x.(json.Number)
+		i, err := n.Int64()
+		if !isNum || err != nil || i < 1 || i > maxStreamSplit {
+			return nil, fmt.Errorf("%s.split must be a whole number from 1 to %d, the most bytes of an event sent in one write", at, maxStreamSplit)
+		}
+		s.split = int(i)
+	}
 	if x, ok := m["error"]; ok {
 		e, isMap := x.(map[string]any)
 		if !isMap {
@@ -460,23 +470,47 @@ func buildAIStream(v any, at string) (*aiStream, error) {
 }
 
 func (s *aiStream) describe() string {
-	if s.stopAfter < 0 {
-		return "stream paused " + s.pause.String() + " between events"
-	}
-	d := fmt.Sprintf("stream stopped after %d events", s.stopAfter)
-	if s.stopAfter == 1 {
-		d = "stream stopped after 1 event"
+	var parts []string
+	switch {
+	case s.stopAfter == 1:
+		parts = append(parts, "stopped after 1 event")
+	case s.stopAfter >= 0:
+		parts = append(parts, fmt.Sprintf("stopped after %d events", s.stopAfter))
 	}
 	switch {
 	case s.hasError:
-		d += ", then error " + s.errType
+		parts = append(parts, "then error "+s.errType)
 	case s.drop:
-		d += ", then the connection dropped"
+		parts = append(parts, "then the connection dropped")
 	}
 	if s.pause > 0 {
-		d += ", paused " + s.pause.String() + " between events"
+		parts = append(parts, "paused "+s.pause.String()+" between events")
 	}
-	return d
+	if s.split > 0 {
+		parts = append(parts, fmt.Sprintf("each event split into writes of 1 to %d bytes", s.split))
+	}
+	return "stream " + strings.Join(parts, ", ")
+}
+
+type splitSizes struct {
+	most  int
+	state uint32
+}
+
+const (
+	splitMultiplier = 1103515245
+	splitIncrement  = 12345
+	splitSeed       = 1
+	splitShift      = 16
+)
+
+func newSplitSizes(most int) *splitSizes {
+	return &splitSizes{most: most, state: splitSeed}
+}
+
+func (z *splitSizes) next() int {
+	z.state = z.state*splitMultiplier + splitIncrement
+	return 1 + int(z.state>>splitShift)%z.most
 }
 
 func (s *aiStream) cut(kind string, payload []byte, in answerInput) ([]byte, error) {

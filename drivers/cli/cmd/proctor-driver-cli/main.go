@@ -159,6 +159,18 @@ var resizeFactSchema = map[string]any{
 
 var count = map[string]any{"type": "integer", "minimum": 0}
 
+var screenColor = map[string]any{"type": []string{"integer", "string"}, "minimum": 0, "maximum": 255, "pattern": "^(default|#[0-9a-f]{6})$"}
+
+var screenSpan = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"row": count, "col": count, "text": text, "fg": screenColor, "bg": screenColor,
+		"bold": flag, "italic": flag, "underline": flag, "reverse": flag,
+	},
+	"required":             []string{"row", "col", "text", "fg", "bg", "bold", "italic", "underline", "reverse"},
+	"additionalProperties": false,
+}
+
 var screenFactSchema = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
@@ -167,6 +179,7 @@ var screenFactSchema = map[string]any{
 		"rows":       count,
 		"lines":      textList,
 		"text":       text,
+		"spans":      map[string]any{"type": "array", "items": screenSpan},
 		"alt_screen": flag,
 		"title":      text,
 		"bells":      count,
@@ -201,7 +214,7 @@ var screenFactSchema = map[string]any{
 			"additionalProperties": false,
 		},
 	},
-	"required":             []string{"command", "cols", "rows", "lines", "text", "cursor", "alt_screen", "title", "bells", "scrollback", "scrollback_dropped", "settled_ms", "modes", "exited"},
+	"required":             []string{"command", "cols", "rows", "lines", "text", "spans", "cursor", "alt_screen", "title", "bells", "scrollback", "scrollback_dropped", "settled_ms", "modes", "exited"},
 	"additionalProperties": false,
 }
 

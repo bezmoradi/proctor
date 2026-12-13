@@ -46,6 +46,15 @@ drivers:
           program: sh
           args: [-c, "printf a/b"]
           kind: observe
+        medium:
+          program: sh
+          args: [-c, "head -c 1000 /dev/zero | tr '\\000' y"]
+          kind: observe
+        chunks:
+          program: proctor/environments/selfcheck/drivers-judged/bin/chunks.sh
+          kind: observe
+          env: [SIM_URL]
+          extra_args: 1
 relations:
   - act: { driver: otlp, target: /v1/traces }
     shows:

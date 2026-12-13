@@ -32,7 +32,7 @@
 
 - `validate`, `diff`, `run`, `approve`, `mutate`, `drivers pin`, `env up`, `env down`, `env status` and `ci approval` take `-r, --repo DIR` (default `.`) and `-c, --config FILE` (default `proctor/proctor.yaml`); all of them but `approve` and `ci approval`, which always prints JSON, take `--json`, and so do `report show` and `version`. `-r` and `-c` are the only short flags, and each means the same flag wherever it is taken. A `run --json` refused before it starts, local or authoritative, prints the refusal's report on stdout, as `--report` gets it, and its message on stderr; an `env` command's `--json` prints [the env report](reports.md#the-env-report), its refusals included.
 - A command that reads a report takes it as its last argument, with no default: `report show ID… REPORT`, `report verdict REPORT` and `mutants html REPORT`. `run --rerun-failed REPORT` reads one as an option of a run.
-- `proctor version` prints the version. `proctor` alone, and `proctor mutants`, `drivers`, `env`, `sims`, `report` and `ci` alone, print their help on stderr and exit 3, as an unknown command does.
+- `proctor version` prints the version; `proctor --version` is refused as an unknown flag (exit 3), with a message that names `proctor version`. `proctor` alone, and `proctor mutants`, `drivers`, `env`, `sims`, `report` and `ci` alone, print their help on stderr and exit 3, as an unknown command does.
 
 | Flag | Default | Meaning |
 |---|---|---|

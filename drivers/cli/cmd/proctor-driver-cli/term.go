@@ -149,12 +149,18 @@ func (p *process) screenFact() (map[string]any, string) {
 	for i, l := range snap.Scrollback {
 		back[i] = l
 	}
+	spans := make([]any, len(snap.Spans))
+	for i, sp := range snap.Spans {
+		spans[i] = map[string]any{"row": sp.Row, "col": sp.Col, "text": sp.Text, "fg": sp.Fg, "bg": sp.Bg,
+			"bold": sp.Bold, "italic": sp.Italic, "underline": sp.Underline, "reverse": sp.Reverse}
+	}
 	fact := map[string]any{
 		"command":            p.c.Name,
 		"cols":               snap.Cols,
 		"rows":               snap.Rows,
 		"lines":              lines,
 		"text":               snap.Text(),
+		"spans":              spans,
 		"cursor":             map[string]any{"row": snap.CursorRow, "col": snap.CursorCol, "visible": snap.CursorVisible},
 		"alt_screen":         snap.AltScreen,
 		"title":              snap.Title,

@@ -1,13 +1,24 @@
 {
-  "description": "After each turn, in the background, runs proctor diff on the working tree against the base branch and tells Claude on its next turn about any weakening of the protected specifications. Set PROCTOR_HOOK=off to turn it off.",
+  "description": "After each turn, in the background, runs proctor diff on the working tree against the base branch and tells Claude on its next turn about any weakening of the protected specifications; when Claude Code compacts the conversation, forgets what it told this session, so the next warning is whole again. Set PROCTOR_HOOK=off to turn it off.",
   "hooks": {
     "Stop": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/stop.sh\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/weakenings.sh\"",
             "async": true
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/weakenings.sh\""
           }
         ]
       }

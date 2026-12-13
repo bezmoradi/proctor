@@ -290,3 +290,41 @@ scenarios:
         eventually: { within: 10s, every: 100ms }
         expect:
           equal: { "$.lines[2]": size 24 80, $.exited: false }
+  - id: TT-008
+    name: the screen keeps each cell's colors and text styles, as runs of one style, in SGR's semicolon and colon forms, and erasing fills with the current background
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: tui, cols: 20, rows: 8 }
+        expect: { equal: { $.started: true } }
+      - id: ready
+        do: cli.screen
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { "$.lines[2]": size 8 20 }
+      - id: style
+        do: cli.stdin
+        on: app
+        with: { text: s }
+        expect: { equal: { $.bytes: 1 } }
+      - id: styled
+        do: cli.screen
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal:
+            $.lines: ["› /compact now", xy, zw, "", q宽, "", "", ""]
+            $.spans:
+              - { row: 0, col: 0, text: "›", fg: default, bg: default, bold: true, italic: false, underline: false, reverse: false }
+              - { row: 0, col: 1, text: " ", fg: default, bg: default, bold: false, italic: false, underline: false, reverse: false }
+              - { row: 0, col: 2, text: /compact, fg: "#a1b2c3", bg: default, bold: false, italic: false, underline: false, reverse: false }
+              - { row: 0, col: 10, text: " now", fg: default, bg: default, bold: false, italic: false, underline: false, reverse: false }
+              - { row: 1, col: 0, text: x, fg: "#010203", bg: default, bold: false, italic: false, underline: false, reverse: false }
+              - { row: 1, col: 1, text: y, fg: 200, bg: default, bold: false, italic: false, underline: false, reverse: false }
+              - { row: 2, col: 0, text: z, fg: 1, bg: 2, bold: false, italic: true, underline: true, reverse: true }
+              - { row: 2, col: 1, text: w, fg: 9, bg: 12, bold: false, italic: false, underline: false, reverse: false }
+              - { row: 3, col: 0, text: "                    ", fg: default, bg: 17, bold: false, italic: false, underline: false, reverse: false }
+              - { row: 4, col: 0, text: q, fg: default, bg: default, bold: false, italic: false, underline: false, reverse: false }
+              - { row: 4, col: 1, text: 宽, fg: 5, bg: default, bold: false, italic: false, underline: false, reverse: false }

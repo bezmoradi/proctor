@@ -318,3 +318,46 @@ scenarios:
         with: { command: wide }
         expect:
           equal: { $.exit_code: 0, $.stdout_json: ["item-000000"] }
+
+  - id: J-012
+    name: a respond answer's stream split writes each event in pieces of at most that many bytes, which the client joins into the whole stream, and the route's own answer after it isn't split
+    steps:
+      - id: mark
+        do: vendor.received
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: split
+        do: vendor.respond
+        as: answers
+        with:
+          route: split
+          answers:
+            - { anthropic: { text: "Split ${run.id} answer.", stream: { split: 7 } } }
+        expect: { equal: { $.active: true } }
+      - id: pieces
+        do: cli.run
+        with: { command: chunks, args: ["split-${run.id}"] }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "^writes [1-9][0-9]{2,} largest [1-7]\n(?s).*" }
+          contains: { $.stdout_text: ['"type":"text_delta","text":" answer."', 'event: message_stop'] }
+      - id: whole
+        do: cli.run
+        with: { command: chunks, args: ["split-${run.id}"] }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "^writes [1-9][0-9]* largest ([89]|[1-9][0-9]+)\n(?s).*" }
+          contains: { $.stdout_text: ['"text":" write"', 'event: message_stop'] }
+      - id: served
+        do: vendor.received
+        with: { where: { $.route: split }, after: "${mark}" }
+        expect: { equal: { $.count: 2, "$.entries[0].fault": true, "$.entries[1].fault": false } }
+
+  - id: J-013
+    name: a failed claim on a value longer than the terminal shows says that the JSON report holds the whole value
+    steps:
+      - id: medium
+        do: cli.run
+        with: { command: medium }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: short }

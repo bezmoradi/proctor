@@ -390,6 +390,7 @@ var (
 			"overflow":        "cli.overflow",
 			"overflow_reason": "cli.overflow",
 			"killed":          "cli.grace",
+			"spans":           "cli.screen_spans",
 		},
 		"browser": {
 			"wait_for_met": "browser.wait_for_met",
@@ -1207,6 +1208,9 @@ func answerFeatures(v any) []string {
 			}
 			if ai["stream"] != nil {
 				out = append(out, "sim.ai_stream_faults")
+			}
+			if st, isMap := ai["stream"].(map[string]any); isMap && st["split"] != nil {
+				out = append(out, "sim.ai_stream_split")
 			}
 			if toolTextInput(ai) {
 				out = append(out, "sim.ai_tool_input_text")

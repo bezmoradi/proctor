@@ -147,6 +147,11 @@ func (a Assertion) MarshalJSON() ([]byte, error) {
 	return json.Marshal(p)
 }
 
+func ReportCut(v any, cut int) (int, error) {
+	_, n, err := reportValue(v, cut)
+	return n, err
+}
+
 func reportValue(v any, cut int) (any, int, error) {
 	if v == nil || cut > 0 {
 		return v, cut, nil

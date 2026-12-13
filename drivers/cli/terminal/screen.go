@@ -26,6 +26,7 @@ type cell struct {
 	text string
 	wide bool
 	cont bool
+	st   style
 }
 
 type grid [][]cell
@@ -45,6 +46,7 @@ type cursor struct {
 
 type saved struct {
 	cur      cursor
+	pen      style
 	graphics [2]bool
 	shifted  bool
 	origin   bool
@@ -79,6 +81,7 @@ type Screen struct {
 	graphics [2]bool
 	shifted  bool
 	last     string
+	pen      style
 
 	title      string
 	bells      int
@@ -107,7 +110,7 @@ func (s *Screen) reset() {
 	s.modes = Modes{}
 	s.mouse = map[int]bool{}
 	s.autowrap, s.visible, s.insert, s.origin = true, true, false, false
-	s.graphics, s.shifted, s.last = [2]bool{}, false, ""
+	s.graphics, s.shifted, s.last, s.pen = [2]bool{}, false, "", style{}
 	s.title = ""
 }
 
@@ -120,6 +123,19 @@ func defaultTabs(cols int) []bool {
 }
 
 func (s *Screen) Size() (int, int) { return s.cols, s.rows }
+
+func (s *Screen) blank() cell {
+	return cell{st: style{bg: s.pen.bg}}
+}
+
+func (s *Screen) blankRow() []cell {
+	row := make([]cell, s.cols)
+	b := s.blank()
+	for i := range row {
+		row[i] = b
+	}
+	return row
+}
 
 func (s *Screen) grid() grid {
 	if s.onAlt {
@@ -187,7 +203,7 @@ func (s *Screen) print(r rune) {
 	s.cur.wrap = false
 	if w == 2 && s.cur.col == s.cols-1 {
 		if s.autowrap {
-			g[s.cur.row][s.cur.col] = cell{}
+			g[s.cur.row][s.cur.col] = s.blank()
 			s.fixWide(s.cur.row)
 			s.cur.col = 0
 			s.index()
@@ -199,9 +215,9 @@ func (s *Screen) print(r rune) {
 	if s.insert {
 		copy(row[s.cur.col+w:], row[s.cur.col:])
 	}
-	row[s.cur.col] = cell{text: string(r), wide: w == 2}
+	row[s.cur.col] = cell{text: string(r), wide: w == 2, st: s.pen}
 	if w == 2 {
-		row[s.cur.col+1] = cell{cont: true}
+		row[s.cur.col+1] = cell{cont: true, st: s.pen}
 	}
 	if s.insert {
 		s.fixWide(s.cur.row)
@@ -268,7 +284,7 @@ func (s *Screen) scrollUp(n int) {
 	}
 	copy(g[s.top:], g[s.top+n:s.bottom+1])
 	for i := s.bottom - n + 1; i <= s.bottom; i++ {
-		g[i] = make([]cell, s.cols)
+		g[i] = s.blankRow()
 	}
 }
 
@@ -277,7 +293,7 @@ func (s *Screen) scrollDown(n int) {
 	n = min(n, s.bottom-s.top+1)
 	copy(g[s.top+n:s.bottom+1], g[s.top:s.bottom+1-n])
 	for i := s.top; i < s.top+n; i++ {
-		g[i] = make([]cell, s.cols)
+		g[i] = s.blankRow()
 	}
 }
 
@@ -364,8 +380,9 @@ func clamp(v, lo, hi int) int {
 
 func (s *Screen) eraseCells(row, from, to int) {
 	r := s.grid()[row]
+	b := s.blank()
 	for i := max(from, 0); i < min(to, s.cols); i++ {
-		r[i] = cell{}
+		r[i] = b
 	}
 	s.fixWide(row)
 }
@@ -407,7 +424,7 @@ func (s *Screen) insertCells(n int) {
 	n = min(n, s.cols-s.cur.col)
 	copy(r[s.cur.col+n:], r[s.cur.col:])
 	for i := s.cur.col; i < s.cur.col+n; i++ {
-		r[i] = cell{}
+		r[i] = s.blank()
 	}
 	s.fixWide(s.cur.row)
 	s.cur.wrap = false
@@ -418,7 +435,7 @@ func (s *Screen) deleteCells(n int) {
 	n = min(n, s.cols-s.cur.col)
 	copy(r[s.cur.col:], r[s.cur.col+n:])
 	for i := s.cols - n; i < s.cols; i++ {
-		r[i] = cell{}
+		r[i] = s.blank()
 	}
 	s.fixWide(s.cur.row)
 	s.cur.wrap = false
@@ -445,7 +462,7 @@ func (s *Screen) deleteLines(n int) {
 	n = min(n, s.bottom-s.top+1)
 	copy(g[s.top:], g[s.top+n:s.bottom+1])
 	for i := s.bottom - n + 1; i <= s.bottom; i++ {
-		g[i] = make([]cell, s.cols)
+		g[i] = s.blankRow()
 	}
 	s.top = top
 	s.cur.col, s.cur.wrap = 0, false
@@ -466,7 +483,7 @@ func (s *Screen) setRegion(top, bottom int) {
 }
 
 func (s *Screen) save() {
-	sv := saved{cur: s.cur, graphics: s.graphics, shifted: s.shifted, origin: s.origin}
+	sv := saved{cur: s.cur, pen: s.pen, graphics: s.graphics, shifted: s.shifted, origin: s.origin}
 	if s.onAlt {
 		s.savedAlt = sv
 	} else {
@@ -479,7 +496,7 @@ func (s *Screen) restore() {
 	if s.onAlt {
 		sv = s.savedAlt
 	}
-	s.cur, s.graphics, s.shifted, s.origin = sv.cur, sv.graphics, sv.shifted, sv.origin
+	s.cur, s.pen, s.graphics, s.shifted, s.origin = sv.cur, sv.pen, sv.graphics, sv.shifted, sv.origin
 	s.cur.row, s.cur.col = clamp(s.cur.row, 0, s.rows-1), clamp(s.cur.col, 0, s.cols-1)
 }
 
@@ -493,7 +510,10 @@ func (s *Screen) useAlt(on, clear, keepCursor bool) {
 		}
 		s.onAlt = true
 		if clear {
-			s.alt = newGrid(s.cols, s.rows)
+			s.alt = make(grid, s.rows)
+			for i := range s.alt {
+				s.alt[i] = s.blankRow()
+			}
 		}
 		return
 	}
@@ -565,13 +585,16 @@ type Snapshot struct {
 	Bells             int
 	Scrollback        []string
 	ScrollbackDropped int
+	Spans             []Span
 }
 
 func (s *Screen) Snapshot() Snapshot {
 	g := s.grid()
 	lines := make([]string, len(g))
+	var spans []Span
 	for i, row := range g {
 		lines[i] = lineText(row)
+		spans = append(spans, rowSpans(i, row)...)
 	}
 	m := s.modes
 	m.MouseTracking = len(s.mouse) > 0
@@ -580,6 +603,7 @@ func (s *Screen) Snapshot() Snapshot {
 		CursorRow: s.cur.row, CursorCol: s.cur.col, CursorVisible: s.visible,
 		AltScreen: s.onAlt, Title: s.title, Modes: m, Bells: s.bells,
 		Scrollback: append([]string(nil), s.scrollback...), ScrollbackDropped: s.dropped,
+		Spans: spans,
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 
 	"github.com/spf13/cobra"
 
@@ -65,6 +66,12 @@ func Execute(args []string, stdout, stderr io.Writer) int {
 	integrity.Running = integrity.Build{Version: Version, Features: featureReleases(), Repo: UpdateRepo}
 	u := &updateCheck{}
 	root := newRootCmd(stdout, stderr, u)
+	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+		if slices.Contains(args, "--version") {
+			return fmt.Errorf("%w; to print the version, run proctor version", err)
+		}
+		return err
+	})
 	root.SetArgs(args)
 	err := root.Execute()
 	u.report(stderr)

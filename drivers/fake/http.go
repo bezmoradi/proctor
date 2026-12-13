@@ -22,6 +22,7 @@ const (
 	MaxTimes        = 10000
 	MaxAnswers      = 100
 	MaxStreamEvents = 1000000
+	MaxStreamSplit  = 64
 	AllRoutes       = "*"
 	ThenRoute       = "route"
 	ThenKeep        = "keep"
@@ -60,6 +61,7 @@ var (
 	aiStreamSchema = obj(map[string]any{
 		"pause":      str,
 		"stop_after": map[string]any{"type": "integer", "minimum": 0, "maximum": MaxStreamEvents},
+		"split":      map[string]any{"type": "integer", "minimum": 1, "maximum": MaxStreamSplit},
 		"error":      obj(map[string]any{"type": map[string]any{"type": "string", "minLength": 1}, "message": map[string]any{"type": "string", "minLength": 1}}, "type", "message"),
 		"drop":       map[string]any{"type": "boolean", "enum": []any{true}},
 	})
@@ -344,7 +346,7 @@ func validateAnswer(pr problems, at string, a map[string]any) {
 
 func validateStream(pr problems, at string, st map[string]any) {
 	if len(st) == 0 {
-		pr.add(RuleArgs, at, "stream needs one or more of pause, stop_after, error and drop")
+		pr.add(RuleArgs, at, "stream needs one or more of pause, stop_after, split, error and drop")
 	}
 	if s, ok := st["pause"].(string); ok {
 		if refs.Has(s) {
@@ -353,8 +355,10 @@ func validateStream(pr problems, at string, st map[string]any) {
 			pr.add(RuleArgs, at+".pause", "pause %q must be a duration from 1ms to 10m, such as 200ms", s)
 		}
 	}
-	if s, ok := st["stop_after"].(string); ok && refs.Has(s) {
-		pr.add(RuleArgs, at+".stop_after", "stop_after can't be a reference; write it out")
+	for _, k := range []string{"stop_after", "split"} {
+		if s, ok := st[k].(string); ok && refs.Has(s) {
+			pr.add(RuleArgs, at+"."+k, "%s can't be a reference; write it out", k)
+		}
 	}
 	_, hasError := st["error"]
 	_, hasDrop := st["drop"]
