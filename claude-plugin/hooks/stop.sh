@@ -7,6 +7,7 @@ cd "$top" || exit 0
 config=${PROCTOR_CONFIG:-proctor/proctor.yaml}
 base=${PROCTOR_BASE:-$(git config --get proctor.base 2>/dev/null)}
 [ -n "$base" ] || base=$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null) || base=main
+all="proctor diff -c $config --base $base --working-tree"
 
 if [ ! -f "$config" ]; then
 	[ -n "${PROCTOR_CONFIG:-}" ] || exit 0
@@ -57,7 +58,7 @@ out=$(
 	[ -z "${heading:-}" ] || printf '%s\n' "$heading"
 	[ -z "$new" ] || printf '%s\n' "$new"
 	printf '%s\n' "$out" | grep '^PROCTOR: '
-	[ "$held" -eq 0 ] || printf '%s more line(s) of this check, shown earlier in this session, still hold; proctor diff --base %s --working-tree lists every change.\n' "$held" "$base"
+	[ "$held" -eq 0 ] || printf '%s more line(s) of this check, shown earlier in this session, still hold; %s lists every change.\n' "$held" "$all"
 	[ "$gone" -eq 0 ] || printf '%s line(s) shown earlier in this session no longer appear.\n' "$gone"
 )
 fi
