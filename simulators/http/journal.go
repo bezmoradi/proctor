@@ -195,6 +195,9 @@ func (rs *Routes) keepBody(e *Entry, contentType string, body capture) {
 	}
 	if body.json {
 		v := body.value
+		if len(rs.redactPaths) > 0 {
+			v = copyJSON(v)
+		}
 		for _, p := range rs.redactPaths {
 			v = redactPath(v, p)
 		}
@@ -239,6 +242,24 @@ func (rs *Routes) redactFormText(b []byte) []byte {
 		return b
 	}
 	return bytes.Join(pairs, []byte("&"))
+}
+
+func copyJSON(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			out[k] = copyJSON(e)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = copyJSON(e)
+		}
+		return out
+	}
+	return v
 }
 
 func redactPath(v any, path []string) any {
