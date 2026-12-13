@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -138,7 +139,7 @@ func (c *capture) notify() {
 func (c *capture) view() ([]byte, int64, <-chan struct{}) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.buf[:len(c.buf):len(c.buf)], c.total, c.grew
+	return slices.Clip(c.buf), c.total, c.grew
 }
 
 func (c *capture) arrivalOf(re *regexp.Regexp, buf []byte) time.Time {

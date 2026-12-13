@@ -420,7 +420,7 @@ func (p *process) halt(grace time.Duration) (failed, others []string) {
 		began := time.Now()
 		if err := p.terminate(); err != nil {
 			if !errors.Is(err, errContainerEnded) {
-				failed = append(failed, fmt.Sprintf("its SIGTERM failed after %d ms: %v", time.Since(began).Milliseconds(), err))
+				failed = append(failed, fmt.Sprintf("its SIGTERM or the SIGCONT after it failed after %d ms: %v", time.Since(began).Milliseconds(), err))
 			}
 		} else {
 			p.setPhase(fmt.Sprintf("waiting up to its grace of %s for it to exit after SIGTERM", grace))
