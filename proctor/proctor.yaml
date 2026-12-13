@@ -499,7 +499,7 @@ drivers:
           env: [PROCTOR_NO_UPDATE_CHECK]
         git-status:
           program: git
-          args: [status, --porcelain, --untracked-files=all, --]
+          args: [status, --porcelain=v2, --branch, --untracked-files=all, --]
           kind: observe
           extra_args: 1
           file_args: []

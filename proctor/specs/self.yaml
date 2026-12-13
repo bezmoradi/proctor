@@ -51,6 +51,7 @@ scenarios:
         with: { command: git-status, args: [examples] }
         expect:
           equal: { $.exit_code: 0, $.stdout_truncated: false }
+          contains: { $.stdout_text: "# branch.oid " }
         save: { before: $.stdout_text }
       - id: init
         do: cli.run
@@ -72,6 +73,7 @@ scenarios:
         with: { command: git-status, args: [proctor] }
         expect:
           equal: { $.exit_code: 0, $.stdout_truncated: false }
+          contains: { $.stdout_text: "# branch.oid " }
         save: { before: $.stdout_text }
       - id: init
         do: cli.run
@@ -423,6 +425,7 @@ scenarios:
         with: { command: validate-invalid-instances }
         expect:
           equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "RESULT: INVALID" }
           excludes: { $.stdout_text: "invariants[1]" }
       - id: group
         do: cli.run

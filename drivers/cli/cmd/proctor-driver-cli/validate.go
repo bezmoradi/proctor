@@ -343,18 +343,9 @@ func (v *validation) checkExpect(p protocol.ValidateParams, c *command) {
 	equal, _ := ex["equal"].(map[string]any)
 	var code any
 	has := false
-	others := 0
 	for k, val := range equal {
 		if canonical(k) == exitCodePath {
 			code, has = val, true
-		}
-	}
-	for matcher, raw := range ex {
-		for _, path := range claimPaths(raw) {
-			if matcher == "equal" && canonical(path) == exitCodePath {
-				continue
-			}
-			others++
 		}
 	}
 	n, isNumber := code.(json.Number)
@@ -369,9 +360,103 @@ func (v *validation) checkExpect(p protocol.ValidateParams, c *command) {
 	}
 	yes := true
 	v.r.StateCheck = &yes
-	if c.Kind == protocol.KindObserve && !p.Setup && others == 0 {
-		v.add("EXE-03", "$.expect", "an observe command must assert something besides its exit code, such as $.stdout_json or $.stdout_text, since a command can exit as expected without reading anything")
+	if c.Kind == protocol.KindObserve && !p.Setup && !claimsOutput(ex) {
+		v.add("EXE-03", "$.expect", "an observe command must make a claim that a run printing nothing and exiting at once would fail, such as contains on $.stdout_text, any claim on a field of $.stdout_json or $.stdout_jsonl, or $.timed_out: true; claims on $.exit_code, and claims such a run meets, such as $.timed_out: false, an equal of an empty text, absent, excludes or none, show nothing about what the command read, so they don't count")
 	}
+}
+
+var silentRun = map[string]any{
+	"$.stdout_text":      "",
+	"$.stderr_text":      "",
+	"$.stdout_jsonl":     []any{},
+	"$.stdout_truncated": false,
+	"$.stderr_truncated": false,
+	"$.overflow":         false,
+	"$.timed_out":        false,
+	"$.killed":           false,
+	"$.duration_ms":      json.Number("0"),
+}
+
+func claimsOutput(ex map[string]any) bool {
+	for matcher, raw := range ex {
+		values, _ := raw.(map[string]any)
+		for _, path := range claimPaths(raw) {
+			p := canonical(path)
+			if p == exitCodePath || p == "$.command" {
+				continue
+			}
+			ref, has := silentRun[p]
+			if failsOnSilentRun(matcher, ref, has, values[path]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func failsOnSilentRun(matcher string, ref any, has bool, want any) bool {
+	if !has {
+		return matcher != "absent"
+	}
+	if s, isText := want.(string); isText && refs.Has(s) {
+		return matcher != "excludes" && matcher != "differs"
+	}
+	switch matcher {
+	case "excludes", "none", "at_most":
+		return false
+	case "differs":
+		return sameJSON(ref, want)
+	case "equal":
+		return !sameJSON(ref, want)
+	case "matches":
+		s, isText := want.(string)
+		if !isText {
+			return true
+		}
+		re, err := regexp.Compile(`^(?:` + s + `)$`)
+		return err != nil || !re.MatchString(fmt.Sprint(ref))
+	case "length":
+		return !lengthHolds(want, refLength(ref))
+	case "at_least":
+		n, isNumber := want.(json.Number)
+		f, err := n.Float64()
+		return !isNumber || err != nil || f > 0
+	case "unordered":
+		list, _ := want.([]any)
+		return len(list) > 0
+	}
+	return true
+}
+
+func sameJSON(a, b any) bool {
+	x, errX := json.Marshal(a)
+	y, errY := json.Marshal(b)
+	return errX == nil && errY == nil && string(x) == string(y)
+}
+
+func refLength(ref any) int {
+	switch x := ref.(type) {
+	case string:
+		return len(x)
+	case []any:
+		return len(x)
+	}
+	return -1
+}
+
+func lengthHolds(want any, n int) bool {
+	whole := func(v any) (int64, bool) {
+		num, isNumber := v.(json.Number)
+		i, err := num.Int64()
+		return i, isNumber && err == nil
+	}
+	if bounds, isBounds := want.(map[string]any); isBounds {
+		low, hasLow := whole(bounds["at_least"])
+		high, hasHigh := whole(bounds["at_most"])
+		return (!hasLow || int64(n) >= low) && (!hasHigh || int64(n) <= high)
+	}
+	exact, isWhole := whole(want)
+	return isWhole && int64(n) == exact
 }
 
 func claimPaths(raw any) []string {
