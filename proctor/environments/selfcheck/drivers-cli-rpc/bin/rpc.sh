@@ -3,8 +3,7 @@ printf 'rpc.sh ready\n' >&2
 printf 'booting\n'
 printf '{"jsonrpc":"2.0","method":"started","params":{}}\n'
 fill() {
-	head -c "$1" /dev/zero | tr '\0' x
-	printf '\n'
+	awk -v n="$1" 'BEGIN { s = "x"; while (length(s) < n) s = s s; print substr(s, 1, n) }'
 }
 while IFS= read -r line; do
 	id=${line#*\"id\":}
