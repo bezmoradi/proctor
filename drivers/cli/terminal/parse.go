@@ -231,6 +231,9 @@ func (s *Screen) param(i, def int) int {
 func (s *Screen) dispatch(final byte) {
 	p := &s.p
 	inter := string(p.inter)
+	if p.private != 0 && s.keyboardModes(p.private, inter, final) {
+		return
+	}
 	switch p.private {
 	case '?':
 		switch {

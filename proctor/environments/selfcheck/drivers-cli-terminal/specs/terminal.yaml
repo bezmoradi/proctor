@@ -332,3 +332,170 @@ scenarios:
               - { row: 6, col: 0, text: "x ", fg: default, bg: default, bold: true, italic: false, underline: false, reverse: false }
               - { row: 6, col: 2, text: " ", fg: default, bg: default, bold: true, italic: false, underline: false, reverse: true }
               - { row: 6, col: 3, text: " ", fg: default, bg: default, bold: true, italic: false, underline: true, reverse: false }
+  - id: TT-009
+    name: keys follow the keyboard mode the program turned on, the kitty keyboard protocol's flags or xterm's modifyOtherKeys, and go back to plain ones when it turns them off, and the terminal answers a query of the kitty flags
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: tui, cols: 200, rows: 30 }
+        expect: { equal: { $.started: true } }
+      - id: ready
+        do: cli.screen
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { "$.lines[2]": size 30 200 }
+      - id: plain
+        do: cli.stdin
+        on: app
+        with: { text: D, keys: [Shift+Enter, Alt+Enter, Ctrl+Space, Ctrl+Up, Alt+a, Ctrl+A, Esc] }
+        expect: { equal: { $.closed: false } }
+      - id: plain-end
+        do: cli.stdin
+        on: app
+        with: { text: "\x04" }
+        expect: { equal: { $.bytes: 1 } }
+      - id: plain-bytes
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          contains: { $.stdout_text: "got 0d1b0d001b5b313b35411b61011b\r\n" }
+      - id: kitty
+        do: cli.stdin
+        on: app
+        with: { text: E }
+        expect: { equal: { $.bytes: 1 } }
+      - id: kitty-on
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          matches: { $.stdout_text: "(?s).*got [0-9a-f]*\r\n.*dumping\r\n" }
+      - id: kitty-keys
+        do: cli.stdin
+        on: app
+        with: { keys: [Shift+Enter, Alt+Enter, Ctrl+Space, Ctrl+Up, Alt+a, Alt+A, Ctrl+A, Esc] }
+        expect: { equal: { $.closed: false } }
+      - id: kitty-keys-end
+        do: cli.stdin
+        on: app
+        with: { text: "\x04" }
+        expect: { equal: { $.bytes: 1 } }
+      - id: kitty-bytes
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          contains: { $.stdout_text: "got 1b5b3f31751b5b31333b32751b5b31333b33751b5b33323b35751b5b313b35411b5b39373b33751b5b39373b34751b5b39373b35751b5b323775\r\n" }
+      - id: other-keys
+        do: cli.stdin
+        on: app
+        with: { text: F }
+        expect: { equal: { $.bytes: 1 } }
+      - id: other-keys-on
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          matches: { $.stdout_text: "(?s).*got 1b5b3f.*\r\n.*dumping\r\n" }
+      - id: other-keys-keys
+        do: cli.stdin
+        on: app
+        with: { keys: [Shift+Enter, Alt+Enter, Ctrl+Space, Ctrl+Up, Alt+a, Alt+A, Ctrl+A, Esc] }
+        expect: { equal: { $.closed: false } }
+      - id: other-keys-keys-end
+        do: cli.stdin
+        on: app
+        with: { text: "\x04" }
+        expect: { equal: { $.bytes: 1 } }
+      - id: other-keys-bytes
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          contains: { $.stdout_text: "got 1b5b32373b323b31337e1b5b32373b333b31337e1b5b32373b353b33327e1b5b313b35411b5b32373b333b39377e1b5b32373b343b36357e1b5b32373b353b39377e1b\r\n" }
+      - id: plain-again
+        do: cli.stdin
+        on: app
+        with: { text: D }
+        expect: { equal: { $.bytes: 1 } }
+      - id: plain-again-on
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          matches: { $.stdout_text: "(?s).*got 1b5b3237.*\r\n.*dumping\r\n" }
+      - id: plain-again-keys
+        do: cli.stdin
+        on: app
+        with: { keys: [Shift+Enter] }
+        expect: { equal: { $.closed: false } }
+      - id: plain-again-keys-end
+        do: cli.stdin
+        on: app
+        with: { text: "\x04" }
+        expect: { equal: { $.bytes: 1 } }
+      - id: plain-again-bytes
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          matches: { $.stdout_text: "(?s).*\r\ngot 0d\r\n$" }
+  - id: TT-010
+    name: with the kitty keyboard protocol on, Alt with a key whose place depends on the keyboard layout is refused
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: tui }
+        expect: { equal: { $.started: true } }
+      - id: kitty
+        do: cli.stdin
+        on: app
+        with: { text: E }
+        expect: { equal: { $.bytes: 1 } }
+      - id: kitty-on
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          contains: { $.stdout_text: "dumping\r\n" }
+      - id: symbol
+        do: cli.stdin
+        on: app
+        with: { keys: ["Alt+!"] }
+        expect: { equal: { $.closed: false } }
+      - id: nothing-typed
+        do: cli.output
+        on: app
+        expect: { excludes: { $.stdout_text: got } }
+  - id: TT-011
+    name: text and keys are refused once the program asks the kitty keyboard protocol to send typed text as escape codes
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: tui }
+        expect: { equal: { $.started: true } }
+      - id: all-keys
+        do: cli.stdin
+        on: app
+        with: { text: G }
+        expect: { equal: { $.bytes: 1 } }
+      - id: all-keys-on
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          contains: { $.stdout_text: "dumping\r\n" }
+      - id: text
+        do: cli.stdin
+        on: app
+        with: { text: x }
+        expect: { equal: { $.bytes: 1 } }
+      - id: nothing-typed
+        do: cli.output
+        on: app
+        expect: { excludes: { $.stdout_text: got } }

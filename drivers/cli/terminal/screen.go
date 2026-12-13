@@ -72,6 +72,7 @@ type Screen struct {
 	tabs       []bool
 
 	modes    Modes
+	kb       keyboard
 	mouse    map[int]bool
 	autowrap bool
 	visible  bool
@@ -108,6 +109,7 @@ func (s *Screen) reset() {
 	s.top, s.bottom = 0, s.rows-1
 	s.tabs = defaultTabs(s.cols)
 	s.modes = Modes{}
+	s.kb = keyboard{}
 	s.mouse = map[int]bool{}
 	s.autowrap, s.visible, s.insert, s.origin = true, true, false, false
 	s.graphics, s.shifted, s.last, s.pen = [2]bool{}, false, "", style{}
@@ -509,6 +511,7 @@ func (s *Screen) useAlt(on, clear, keepCursor bool) {
 			s.save()
 		}
 		s.onAlt = true
+		s.kb.kitty[1] = nil
 		if clear {
 			s.alt = make(grid, s.rows)
 			for i := range s.alt {

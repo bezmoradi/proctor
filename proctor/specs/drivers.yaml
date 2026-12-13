@@ -553,7 +553,15 @@ scenarios:
             "$.stdout_json.scenarios[6].result": PASS
             "$.stdout_json.scenarios[7].id": TT-008
             "$.stdout_json.scenarios[7].result": PASS
-          length: { $.stdout_json.scenarios: 8 }
+            "$.stdout_json.scenarios[8].id": TT-009
+            "$.stdout_json.scenarios[8].result": PASS
+            "$.stdout_json.scenarios[9].id": TT-010
+            "$.stdout_json.scenarios[9].result": ERROR
+            "$.stdout_json.scenarios[9].steps[3].message": "stdin: command tui runs on a terminal: Alt+!: with the kitty keyboard protocol on, a terminal sends a key by its place on the keyboard, which depends on the layout, so the driver sends Alt only with a letter or a digit then (CLI-07)"
+            "$.stdout_json.scenarios[10].id": TT-011
+            "$.stdout_json.scenarios[10].result": ERROR
+            "$.stdout_json.scenarios[10].steps[3].message": "stdin: command tui runs on a terminal: the program turned on the kitty keyboard protocol's flags 9, which send typed text as escape codes too, and the driver types text and keys only as a terminal does without flags 8 and 16 (CLI-07)"
+          length: { $.stdout_json.scenarios: 11 }
           contains:
             "$.stdout_json.drivers[0].proofs[2].detail": "; a command with terminal: true (term, term-bound, tui, waiting) leads a session of its own on the terminal the driver opened, and its process group, the session's first, is the group the keeper and the close stop; a process the program moves to another group of the session, as a shell's job control does, isn't stopped, though closing the terminal sends the session SIGHUP"
       - id: feature
@@ -563,7 +571,7 @@ scenarios:
           args: [-c, proctor/environments/selfcheck/drivers-cli-terminal/proctor.yaml]
         expect:
           equal: { $.exit_code: 0 }
-          matches: { $.stdout_text: "(?s).*(These specifications use cli\\.screen_spans, which isn't in a release yet: [^\n]* names 0\\.21\\.0, the release it is labelled for\\.|The lowest release with every feature these specifications use is 0\\.21\\.0, which brought cli\\.screen_spans \\().*" }
+          matches: { $.stdout_text: "(?s).*(These specifications use cli\\.screen_spans, cli\\.terminal_keyboard_modes, which aren't in a release yet: [^\n]* names 0\\.21\\.0, the release it is labelled for\\.|The lowest release with every feature these specifications use is 0\\.21\\.0, which brought cli\\.screen_spans \\().*" }
       - id: refusals
         do: cli.run
         with:
@@ -583,8 +591,8 @@ scenarios:
               - { rule: EXE-01, message: "scenario TI-001 steps[1] (start): with.background: must match the pattern ^#[0-9a-fA-F]{6}$" }
               - { rule: CLI-07, message: "scenario TI-001 steps[1] (start): $.with: command tui runs on a terminal, which has no stdin to fill or close when it starts; type into it with cli.stdin once it runs" }
               - { rule: CLI-07, message: "scenario TI-001 steps[2] (keys): $.with.close: close is for a program that reads pipes, and keys and paste for one on a terminal, which has no stdin to close; give one or the other" }
-              - { rule: CLI-07, message: "scenario TI-001 steps[2] (keys): $.with.keys[0]: unknown key \"Return\"; the keys are Enter, Tab, Shift+Tab, Backspace, Esc, Space, Up, Down, Left, Right, Home, End, Insert, Delete, PageUp, PageDown, F1 to F12, Ctrl+A to Ctrl+Z, and Alt+ followed by one printable ASCII character" }
-              - { rule: CLI-07, message: "scenario TI-001 steps[2] (keys): $.with.keys[1]: unknown key \"Ctrl+1\"; the keys are Enter, Tab, Shift+Tab, Backspace, Esc, Space, Up, Down, Left, Right, Home, End, Insert, Delete, PageUp, PageDown, F1 to F12, Ctrl+A to Ctrl+Z, and Alt+ followed by one printable ASCII character" }
+              - { rule: CLI-07, message: "scenario TI-001 steps[2] (keys): $.with.keys[0]: unknown key \"Return\"; the keys are Enter, Tab, Shift+Tab, Backspace, Esc, Space, Up, Down, Left, Right, Home, End, Insert, Delete, PageUp, PageDown, F1 to F12, Ctrl+A to Ctrl+Z, Ctrl+Space (NUL), Alt+ followed by one printable ASCII character, and Enter, Up, Down, Left, Right, Home and End after one or more of Ctrl+, Alt+ and Shift+, in that order, such as Shift+Enter or Ctrl+Shift+Left" }
+              - { rule: CLI-07, message: "scenario TI-001 steps[2] (keys): $.with.keys[1]: unknown key \"Ctrl+1\"; the keys are Enter, Tab, Shift+Tab, Backspace, Esc, Space, Up, Down, Left, Right, Home, End, Insert, Delete, PageUp, PageDown, F1 to F12, Ctrl+A to Ctrl+Z, Ctrl+Space (NUL), Alt+ followed by one printable ASCII character, and Enter, Up, Down, Left, Right, Home and End after one or more of Ctrl+, Alt+ and Shift+, in that order, such as Shift+Enter or Ctrl+Shift+Left" }
               - { rule: EXE-01, message: "scenario TI-001 steps[3] (resize): with.cols: must be at most 500" }
               - { rule: TIME-14, message: "scenario TI-001 steps[5] (gone): eventually: cli.screen reports what has arrived so far, so expectations that only say what must not be there (none, absent, excludes, at_most, a count or length of 0, equal to false, 0 or an empty value, or differs from anything else) all hold at the first sample, before anything arrives, and eventually passes there; a lower bound on a time, a fact whose name ends in _ms such as duration_ms, passes once time goes by, whether or not anything arrived; watch for it over a window with consistently or never instead, or add an expectation that holds only once something has arrived (any, a count or length above 0, at_least above 0 on a fact that isn't a time, present, contains, matches, differs from false, 0 or an empty value, or equal to another value, such as $.exited: true)" }
               - { rule: CLI-07, message: "scenario TI-001 steps[6] (piped): $.with: cols, rows and background are for a command with terminal: true; command piped runs with pipes" }

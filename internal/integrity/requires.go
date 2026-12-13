@@ -902,6 +902,9 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 	if with, isMap := st.With.(map[string]any); isMap && official == "fs" && op == "tree" && with["after"] != nil {
 		u.note("fs.tree_after", where)
 	}
+	if with, isMap := st.With.(map[string]any); isMap && official == "cli" && op == "stdin" && modifiedKeys(with["keys"]) {
+		u.note("cli.terminal_keyboard_modes", where)
+	}
 	if with, isMap := st.With.(map[string]any); isMap && official == "fs" && op == "read" && with["format"] == "jsonl" {
 		u.note("fs.jsonl", where)
 	}
@@ -1250,6 +1253,21 @@ func toolTextInput(ai map[string]any) bool {
 			if _, isText := t[key].(string); isText {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+func modifiedKeys(raw any) bool {
+	list, _ := raw.([]any)
+	for _, k := range list {
+		name, _ := k.(string)
+		rest := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(name, "Ctrl+"), "Alt+"), "Shift+")
+		switch {
+		case name == "Ctrl+Space":
+			return true
+		case name != rest && name != "Shift+Tab" && slices.Contains([]string{"Enter", "Up", "Down", "Left", "Right", "Home", "End"}, rest):
+			return true
 		}
 	}
 	return false

@@ -81,6 +81,7 @@ var features = []feature{
 	{"cli.stdout_jsonl", "0.21.0"},
 	{"cli.step_env", "0.8.0"},
 	{"cli.terminal", "0.17.0"},
+	{"cli.terminal_keyboard_modes", "0.21.0"},
 	{"cli.unused_entries", "0.3.0"},
 	{"cli.validate_programs", "0.8.0"},
 	{"cli.wrapper", "0.8.0"},

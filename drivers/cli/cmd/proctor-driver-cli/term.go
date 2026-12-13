@@ -103,7 +103,7 @@ func (w ttyInput) Close() error {
 	return nil
 }
 
-func (t *term) keys(names []string, paste, text *string) []byte {
+func (t *term) keys(names []string, paste, text *string) ([]byte, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	var out []byte
@@ -111,11 +111,17 @@ func (t *term) keys(names []string, paste, text *string) []byte {
 		out = append(out, t.screen.Paste(*paste)...)
 	}
 	if text != nil {
+		if err := t.screen.TextAllowed(); err != nil {
+			return nil, err
+		}
 		out = append(out, *text...)
 	}
-	k, _ := t.screen.Keys(names)
+	k, err := t.screen.Keys(names)
+	if err != nil {
+		return nil, err
+	}
 	t.last = time.Now()
-	return append(out, k...)
+	return append(out, k...), nil
 }
 
 func (t *term) setSize(cols, rows int) error {
@@ -277,7 +283,10 @@ func (d *driver) typeKeys(ctx context.Context, proc *process, a stdinArgs, began
 			return bad("%s holds a NUL character", f.name)
 		}
 	}
-	b := proc.tty.keys(a.Keys, a.Paste, a.Text)
+	b, err := proc.tty.keys(a.Keys, a.Paste, a.Text)
+	if err != nil {
+		return bad("%v", err)
+	}
 	n, err := proc.write(ctx, string(b), false)
 	if err != nil {
 		return protocol.CallResult{}, err

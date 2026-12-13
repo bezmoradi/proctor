@@ -4,6 +4,18 @@ printf '\033]2;demo title\007'
 trap 'printf "resized %s\n" "$(stty size)"' WINCH
 stty -echo -icanon -isig -icrnl min 1 time 0
 printf 'size %s\n' "$(stty size)"
+dump() {
+	printf "$1"
+	printf 'dumping\n'
+	got=
+	while :; do
+		d=$(dd bs=1 count=1 2>/dev/null | od -An -tx1 | tr -d ' \n')
+		[ -z "$d" ] || [ "$d" = 04 ] && break
+		got="$got$d"
+	done
+	printf "$2"
+	printf 'got %s\n' "$got"
+}
 while :; do
 	b=$(dd bs=1 count=1 2>/dev/null | od -An -tx1 | tr -d ' \n')
 	case $b in
@@ -20,6 +32,10 @@ while :; do
 		printf '\033]11;?\033\\'
 		printf 'bg %s\n' "$(dd bs=1 count=25 2>/dev/null | tr -d '\033\\\\')"
 		;;
+	44) dump '' '' ;;
+	45) dump '\033[>1u\033[?u' '\033[<u' ;;
+	46) dump '\033[>4;2m' '\033[>4m' ;;
+	47) dump '\033[>9u' '\033[<u' ;;
 	'') ;;
 	*) printf 'key %s\n' "$b" ;;
 	esac
