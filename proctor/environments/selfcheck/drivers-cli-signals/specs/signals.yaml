@@ -39,7 +39,7 @@ scenarios:
         eventually: { within: 10s, every: 100ms }
         expect:
           equal: { $.stdout_text: "ready\n" }
-          absent: [$.signal]
+          absent: [$.signal, $.cpu_user_ms, $.cpu_system_ms, $.max_rss_kib]
       - id: keeper
         do: checker.run
         with: { command: keepers }
@@ -207,3 +207,29 @@ scenarios:
         eventually: { within: 10s, every: 100ms }
         expect:
           equal: { $.exit_code: 0, $.stdout_text: "T\n" }
+  - id: RU-001
+    name: cli.run and, once the program exits, cli.output give the CPU time the program and the descendants it waited for used, and the largest resident memory of one of them in KiB, which a program that fills 64 MiB shows
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: memory }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stderr_text: "1+0 records in" }
+          at_least: { $.max_rss_kib: 65536 }
+          at_most: { $.max_rss_kib: 200000 }
+          present: [$.cpu_user_ms, $.cpu_system_ms]
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: memory-started }
+        expect: { equal: { $.started: true } }
+      - id: ended
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.exited: true, $.exit_code: 0, $.stdout_text: "done\n" }
+          at_least: { $.max_rss_kib: 65536 }
+          at_most: { $.max_rss_kib: 200000 }
+          present: [$.cpu_user_ms, $.cpu_system_ms]

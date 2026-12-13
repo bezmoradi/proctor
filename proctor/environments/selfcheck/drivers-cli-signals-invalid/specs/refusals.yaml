@@ -57,3 +57,26 @@ scenarios:
         eventually: { within: 10s, every: 100ms }
         expect:
           equal: { $.stdout_text: "ready\n" }
+  - id: SR-003
+    name: through a wrapper, the fact has no resource use, so a claim or save on it is refused
+    steps:
+      - id: run
+        do: wrapped.run
+        with: { command: memory }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stderr_text: "1+0 records in" }
+          at_most: { $.max_rss_kib: 100000 }
+        save: { cpu: $.cpu_user_ms }
+      - id: start
+        do: wrapped.start
+        as: app
+        with: { command: serve }
+        expect: { equal: { $.started: true } }
+      - id: ended
+        do: wrapped.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.stdout_text: "ready\n" }
+          present: ["$['cpu_system_ms']"]

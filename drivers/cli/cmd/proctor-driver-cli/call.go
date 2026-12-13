@@ -389,6 +389,7 @@ func (o outcome) fact(name string) map[string]any {
 		"killed":      o.killed,
 	}
 	addStreams(fact, o.stdout, o.stdoutTotal, true, o.stderr, o.stderrTotal, true, true)
+	o.usage.add(fact)
 	return fact
 }
 

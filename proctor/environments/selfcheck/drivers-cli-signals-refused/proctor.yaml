@@ -1,0 +1,11 @@
+project: selfcheck-signals-refused
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        memory:
+          program: dd
+          args: [if=/dev/zero, of=/dev/null, count=1]
+          kind: observe

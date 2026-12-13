@@ -1,0 +1,11 @@
+scenarios:
+  - id: SF-001
+    name: a claim on what an observe command used shows nothing about what it read
+    steps:
+      - id: alone
+        do: cli.run
+        with: { command: memory }
+        expect:
+          equal: { $.exit_code: 0 }
+          at_least: { $.max_rss_kib: 1, $.cpu_user_ms: 1 }
+          present: [$.cpu_system_ms]

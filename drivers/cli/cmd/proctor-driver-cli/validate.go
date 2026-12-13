@@ -41,6 +41,9 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	case opOutput, opScreen:
 		yes := true
 		v.r.StateCheck = &yes
+		if p.Op == opOutput {
+			v.checkUsage(d, p)
+		}
 		return v.r, nil
 	case opSignal:
 		v.r.Kind = protocol.KindAct
@@ -128,7 +131,52 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		return v.r, nil
 	}
 	v.checkExpect(p, c)
+	v.checkUsage(d, p)
 	return v.r, nil
+}
+
+var usagePaths = []string{"$.cpu_user_ms", "$.cpu_system_ms", "$.max_rss_kib"}
+
+func usagePath(path string) (string, bool) {
+	p := canonical(path)
+	for _, u := range usagePaths {
+		if p == u || strings.HasPrefix(p, u+".") || strings.HasPrefix(p, u+"[") {
+			return u, true
+		}
+	}
+	return "", false
+}
+
+func (d *driver) unmeasured() string {
+	switch {
+	case !canMeasure:
+		return "the driver measures what a program used only on Linux and macOS"
+	case d.target != nil:
+		return "the program runs in the binding's container, where the driver doesn't wait on it but asks Docker's API, which reports nothing it used, so a number the driver measured would describe its own calls to Docker, not the program"
+	case d.wrapper != nil:
+		return fmt.Sprintf("the program runs through the binding's wrapper %s, and the driver waits on the wrapper, so the number would describe the wrapper, such as proctor-sandbox's docker client, not the program", d.wrapper.path)
+	}
+	return ""
+}
+
+func (v *validation) checkUsage(d *driver, p protocol.ValidateParams) {
+	why := d.unmeasured()
+	if why == "" {
+		return
+	}
+	ex, _ := p.Expect.(map[string]any)
+	for _, matcher := range sortedKeys(ex) {
+		for _, path := range claimPaths(ex[matcher]) {
+			if u, isUsage := usagePath(path); isUsage {
+				v.add(expectRule, "$.expect."+matcher, "%s: the fact has no %s here: %s; have the program measure what it uses and print it", path, strings.TrimPrefix(u, "$."), why)
+			}
+		}
+	}
+	for _, name := range sortedKeys(p.Save) {
+		if u, isUsage := usagePath(p.Save[name]); isUsage {
+			v.add(expectRule, "$.save."+name, "%s: the fact has no %s here: %s; have the program measure what it uses and print it", p.Save[name], strings.TrimPrefix(u, "$."), why)
+		}
+	}
 }
 
 func (v *validation) checkStdinWrite(raw any) {
@@ -372,7 +420,7 @@ func (v *validation) checkExpect(p protocol.ValidateParams, c *command) {
 	yes := true
 	v.r.StateCheck = &yes
 	if c.Kind == protocol.KindObserve && !p.Setup && !claimsOutput(ex) {
-		v.add("EXE-03", "$.expect", "an observe command must make a claim that a run printing nothing and exiting at once would fail, such as contains on $.stdout_text, any claim on a field of $.stdout_json or $.stdout_jsonl, or $.timed_out: true; claims on $.exit_code, and claims such a run meets, such as $.timed_out: false, an equal of an empty text, absent, excludes or none, show nothing about what the command read, so they don't count")
+		v.add("EXE-03", "$.expect", "an observe command must make a claim that a run printing nothing and exiting at once would fail, such as contains on $.stdout_text, any claim on a field of $.stdout_json or $.stdout_jsonl, or $.timed_out: true; claims on $.exit_code, $.cpu_user_ms, $.cpu_system_ms and $.max_rss_kib, and claims such a run meets, such as $.timed_out: false, an equal of an empty text, absent, excludes or none, show nothing about what the command read, so they don't count")
 	}
 }
 
@@ -395,7 +443,7 @@ func claimsOutput(ex map[string]any) bool {
 		values, _ := raw.(map[string]any)
 		for _, path := range claimPaths(raw) {
 			p := canonical(path)
-			if p == exitCodePath || p == "$.command" {
+			if _, isUsage := usagePath(path); isUsage || p == exitCodePath || p == "$.command" {
 				continue
 			}
 			ref, has := silentRun[p]

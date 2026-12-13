@@ -42,6 +42,22 @@ type outcome struct {
 	stderr      []byte
 	stdoutTotal int64
 	stderrTotal int64
+	usage       *usage
+}
+
+type usage struct {
+	user      time.Duration
+	system    time.Duration
+	maxRSSKiB int64
+}
+
+func (u *usage) add(fact map[string]any) {
+	if u == nil {
+		return
+	}
+	fact["cpu_user_ms"] = u.user.Milliseconds()
+	fact["cpu_system_ms"] = u.system.Milliseconds()
+	fact["max_rss_kib"] = u.maxRSSKiB
 }
 
 type capture struct {
@@ -182,6 +198,10 @@ func execute(ctx context.Context, r run) (outcome, error) {
 	_ = errR.Close()
 	<-stdout.done
 	<-stderr.done
+	var used *usage
+	if !r.wrapped {
+		used = resourceUsage(cmd.ProcessState)
+	}
 	return outcome{
 		exitCode:    cmd.ProcessState.ExitCode(),
 		duration:    duration,
@@ -193,6 +213,7 @@ func execute(ctx context.Context, r run) (outcome, error) {
 		stderr:      stderr.buf,
 		stdoutTotal: stdout.total,
 		stderrTotal: stderr.total,
+		usage:       used,
 	}, nil
 }
 

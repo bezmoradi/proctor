@@ -37,6 +37,16 @@ drivers:
           start: true
           timeout: 4s
           grace: 2s
+        memory-started:
+          program: sh
+          args: [-c, "dd if=/dev/zero of=/dev/null bs=64M count=1 2>/dev/null; echo done"]
+          kind: act
+          targets: [signalled]
+          start: true
+        memory:
+          program: dd
+          args: [if=/dev/zero, of=/dev/null, bs=64M, count=1]
+          kind: observe
   checker:
     official: cli
     policy:

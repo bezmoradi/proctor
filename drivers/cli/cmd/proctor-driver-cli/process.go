@@ -62,6 +62,7 @@ type process struct {
 	end      time.Time
 	exitCode int
 	signal   string
+	usage    *usage
 	timedOut bool
 	termed   bool
 	killed   bool
@@ -275,7 +276,11 @@ func startProcess(r run, c *command) (*process, error) {
 	}
 	go func() {
 		_ = cmd.Wait()
-		p.exit(cmd.ProcessState.ExitCode(), exitSignal(cmd.ProcessState))
+		var used *usage
+		if !r.wrapped {
+			used = resourceUsage(cmd.ProcessState)
+		}
+		p.exit(cmd.ProcessState.ExitCode(), exitSignal(cmd.ProcessState), used)
 	}()
 	p.feed(r)
 	if r.limit > 0 {
@@ -288,11 +293,12 @@ func newProcess(c *command, ops processOps) *process {
 	return &process{c: c, ops: ops, waited: make(chan struct{}), stopped: make(chan struct{}), stdout: newCapture(), stderr: newCapture()}
 }
 
-func (p *process) exit(code int, sig string) {
+func (p *process) exit(code int, sig string, used *usage) {
 	p.mu.Lock()
 	p.end = time.Now()
 	p.exitCode = code
 	p.signal = sig
+	p.usage = used
 	p.mu.Unlock()
 	close(p.waited)
 }
@@ -484,7 +490,7 @@ func (p *process) release() {
 func (p *process) fact() (map[string]any, string) {
 	exited := p.exited()
 	p.mu.Lock()
-	end, code, sig, timedOut, killed := p.end, p.exitCode, p.signal, p.timedOut, p.killed
+	end, code, sig, used, timedOut, killed := p.end, p.exitCode, p.signal, p.usage, p.timedOut, p.killed
 	p.mu.Unlock()
 	if !exited {
 		end = time.Now()
@@ -503,6 +509,7 @@ func (p *process) fact() (map[string]any, string) {
 	state := fmt.Sprintf("is running after %d ms", duration.Milliseconds())
 	if exited {
 		fact["exit_code"] = code
+		used.add(fact)
 		state = fmt.Sprintf("exited %d after %d ms", code, duration.Milliseconds())
 		if sig != "" {
 			fact["signal"] = sig

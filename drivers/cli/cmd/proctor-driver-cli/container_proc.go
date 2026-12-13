@@ -212,10 +212,10 @@ func (p *process) waitExec(t *containerTarget, execID string, ended <-chan struc
 		cancel()
 		switch {
 		case err == nil && !st.Running && st.ExitCode != nil:
-			p.exit(*st.ExitCode, "")
+			p.exit(*st.ExitCode, "", nil)
 			return
 		case errors.Is(err, errNoContainer):
-			p.exit(-1, "")
+			p.exit(-1, "", nil)
 			return
 		}
 		select {

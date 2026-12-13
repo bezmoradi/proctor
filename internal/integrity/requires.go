@@ -394,6 +394,9 @@ var (
 			"spans":             "cli.screen_spans",
 			"stdout_jsonl":      "cli.stdout_jsonl",
 			"stdout_jsonl_tail": "cli.stdout_jsonl",
+			"cpu_user_ms":       "cli.resource_usage",
+			"cpu_system_ms":     "cli.resource_usage",
+			"max_rss_kib":       "cli.resource_usage",
 		},
 		"fs": {
 			"jsonl":      "fs.jsonl",
