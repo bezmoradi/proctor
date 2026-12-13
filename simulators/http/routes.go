@@ -84,9 +84,11 @@ type redactSpec struct {
 }
 
 type routeSpec struct {
-	ID      string      `yaml:"id"`
-	Match   matchSpec   `yaml:"match"`
-	Respond respondSpec `yaml:"respond"`
+	ID       string      `yaml:"id"`
+	Match    matchSpec   `yaml:"match"`
+	Validate string      `yaml:"validate"`
+	Record   yaml.Node   `yaml:"record"`
+	Respond  respondSpec `yaml:"respond"`
 }
 
 type matchSpec struct {
@@ -140,6 +142,8 @@ type Route struct {
 	bodyPaths []fakerec.Match
 	aiMatch   *aiMatch
 	ai        *aiAnswer
+	validate  string
+	record    *recordSpec
 	status    int
 	header    [][2]string
 	json      any
@@ -261,6 +265,9 @@ func (rs *Routes) build(spec *fileSpec, doc *yaml.Node, dir string) error {
 		n := item(routesNode, i)
 		r, key, err := buildRoute(&spec.Routes[i], n, dir)
 		if err != nil {
+			return err
+		}
+		if err := rs.checkRecord(r, orNode(child(n, "record"), n)); err != nil {
 			return err
 		}
 		if line, dup := seen[r.ID]; dup {
@@ -468,7 +475,43 @@ func buildRoute(s *routeSpec, n *yaml.Node, dir string) (*Route, string, error) 
 	if err := r.buildRespond(&s.Respond, child(n, "respond"), n, dir); err != nil {
 		return nil, "", err
 	}
+	if err := r.buildValidate(s.Validate, child(n, "validate")); err != nil {
+		return nil, "", err
+	}
+	if err := r.buildRecord(&s.Record); err != nil {
+		return nil, "", err
+	}
 	return r, key, nil
+}
+
+func (r *Route) buildValidate(kind string, n *yaml.Node) error {
+	if n == nil {
+		return nil
+	}
+	if kind != KindAnthropic && kind != KindOpenAI {
+		return errAt(n, "route %s: validate is %s or %s, the API whose requests the route checks, got %q", r.ID, KindAnthropic, KindOpenAI, kind)
+	}
+	for _, part := range [][2]string{{"match", r.matchKind()}, {"respond", r.answerKind()}} {
+		if part[1] != "" && part[1] != kind {
+			return errAt(n, "route %s: validate is %s, and the route's %s is %s; give validate: %s, or remove it", r.ID, kind, part[0], part[1], part[1])
+		}
+	}
+	r.validate = kind
+	return nil
+}
+
+func (r *Route) matchKind() string {
+	if r.aiMatch == nil {
+		return ""
+	}
+	return r.aiMatch.kind
+}
+
+func (r *Route) answerKind() string {
+	if r.ai == nil {
+		return ""
+	}
+	return r.ai.kind
 }
 
 func (r *Route) buildPath(p string, n *yaml.Node) error {

@@ -27,7 +27,7 @@ const (
 
 var (
 	simTopKeys     = []string{"version", "redact", "headers", "cors", "intercept", "routes"}
-	simRouteKeys   = []string{"id", "match", "respond"}
+	simRouteKeys   = []string{"id", "match", "validate", "record", "respond"}
 	simMatchKeys   = []string{"method", "path", "host", "query", "headers", "body", "body_paths", "form", "anthropic", "openai"}
 	simRespondKeys = []string{"status", "headers", "json", "text", "file", "anthropic", "openai", "delay"}
 	simValueNames  = [simValueKinds]string{"query", "headers", "form"}
@@ -65,6 +65,7 @@ type simRoute struct {
 	hasBody   bool
 	bodyPaths map[string]simBodyPath
 	ai        *simAI
+	validate  string
 	status    int
 	headers   map[string]any
 	answer    string
@@ -543,7 +544,15 @@ func parseSimRoute(n *yaml.Node, index int) (*simRoute, error) {
 	if err := r.parseRespond(nodeChild(n, "respond")); err != nil {
 		return nil, err
 	}
-	r.key = canonical([]any{r.method, r.segKey(), r.host, r.valueKey(), r.hasBody, r.body, r.bodyPathsKey(), r.ai.key()})
+	if vn := nodeChild(n, "validate"); vn != nil {
+		if r.validate, ok = scalarText(vn); !ok || r.validate == "" {
+			return nil, fmt.Errorf("route %s: validate isn't text", id)
+		}
+	}
+	if rn := nodeChild(n, "record"); rn != nil && rn.Kind != yaml.MappingNode {
+		return nil, fmt.Errorf("route %s: record isn't a mapping", id)
+	}
+	r.key = canonical([]any{r.method, r.segKey(), r.host, r.valueKey(), r.hasBody, r.body, r.bodyPathsKey(), r.ai.key(), r.validate})
 	return r, nil
 }
 
@@ -637,6 +646,9 @@ func (r *simRoute) matchText() string {
 		conds = append(conds, "body "+canonical(r.body))
 	}
 	conds = append(conds, r.bodyMatchTexts()...)
+	if r.validate != "" {
+		conds = append(conds, "validate "+r.validate)
+	}
 	text := r.what()
 	if len(conds) > 0 {
 		text += " with " + strings.Join(conds, ", ")
@@ -915,6 +927,9 @@ func matchWidened(b, h *simRoute) []string {
 		out = append(out, "body: - "+canonical(b.body))
 	case !bodyNarrower(b.body, h.body):
 		out = append(out, "body: "+canonical(b.body)+" -> "+canonical(h.body))
+	}
+	if b.validate != "" && h.validate != b.validate {
+		out = append(out, "validate: "+b.validate+" -> "+orNoneText(h.validate))
 	}
 	return append(out, bodyMatchesWidened(b, h)...)
 }

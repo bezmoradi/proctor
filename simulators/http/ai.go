@@ -29,18 +29,21 @@ var (
 	aiMatchKeys      = []string{"tools_exactly", "tools_include", "prompt_matches", "first_prompt_matches", "system_matches", "turn"}
 	aiTurns          = []string{"first", "followup"}
 	anthropicKeys    = []string{"text", "tool_use", "content", "stop_reason", "stop_sequence", "model", "usage", "stream"}
-	anthropicBlock   = []string{"text", "tool_use", blockThinking, blockRedacted, blockCompaction}
+	anthropicBlock   = []string{"text", "tool_use", blockThinking, blockRedacted, blockCompaction, blockRaw}
+	modeledBlocks    = []string{"text", "tool_use", blockThinking, blockRedacted, blockCompaction}
 	thinkingKeys     = []string{"text", "signature"}
 	compactionKeys   = []string{"content", "encrypted_content", "signature"}
-	toolUseKeys      = []string{"name", "input"}
-	anthropicUsage   = []string{"input_tokens", "output_tokens", usageIterations}
+	toolUseKeys      = []string{"id", "name", "input"}
+	anthropicUsage   = []string{"input_tokens", "output_tokens", usageIterations, usageCacheCreate, usageCacheRead}
 	iterationKeys    = []string{"type", "input_tokens", "output_tokens"}
 	iterationTypes   = []string{"compaction", "message"}
 	openaiKeys       = []string{"text", "tool_calls", "finish_reason", "model", "usage", "stream"}
-	toolCallKeys     = []string{"name", "arguments"}
-	openaiUsage      = []string{"prompt_tokens", "completion_tokens"}
+	toolCallKeys     = []string{"id", "name", "arguments"}
+	openaiUsage      = []string{"prompt_tokens", "completion_tokens", usagePromptDetails}
+	promptDetailKeys = []string{usageCached}
+	toolIDRE         = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 	maxTokensCounted = int64(1) << 40
-	aiStreamKeys     = []string{"pause", "stop_after", "split", "error", "drop"}
+	aiStreamKeys     = []string{"pause", "stop_after", "split", "stall", "error", "drop"}
 	aiErrorKeys      = []string{"type", "message"}
 	maxStreamEvents  = int64(1000000)
 	maxStreamSplit   = int64(64)
@@ -62,19 +65,26 @@ type aiMatch struct {
 }
 
 const (
-	blockThinking   = "thinking"
-	blockRedacted   = "redacted_thinking"
-	blockCompaction = "compaction"
-	stopCompaction  = "compaction"
-	usageIterations = "iterations"
-	compactOnDemand = "on_demand"
-	compactAtLimit  = "threshold"
-	compactEdit     = "compact_20260112"
+	blockThinking      = "thinking"
+	blockRedacted      = "redacted_thinking"
+	blockCompaction    = "compaction"
+	blockRaw           = "block"
+	stopCompaction     = "compaction"
+	usageIterations    = "iterations"
+	usageCacheRead     = "cache_read_input_tokens"
+	usageCacheCreate   = "cache_creation_input_tokens"
+	usagePromptDetails = "prompt_tokens_details"
+	usageCached        = "cached_tokens"
+	usageOmit          = "omit"
+	compactOnDemand    = "on_demand"
+	compactAtLimit     = "threshold"
+	compactEdit        = "compact_20260112"
 )
 
 type aiBlock struct {
 	text      string
 	isTool    bool
+	id        string
 	name      string
 	input     any
 	kind      string
@@ -82,24 +92,30 @@ type aiBlock struct {
 	data      string
 	content   *string
 	encrypted string
+	raw       map[string]any
 }
 
 type aiAnswer struct {
-	kind    string
-	blocks  []aiBlock
-	stop    string
-	stopSeq *string
-	model   string
-	in      int64
-	out     int64
-	iters   []anthropicIteration
-	stream  *aiStream
+	kind        string
+	blocks      []aiBlock
+	stop        string
+	stopSeq     *string
+	model       string
+	in          int64
+	out         int64
+	cacheCreate *int64
+	cacheRead   *int64
+	cached      *int64
+	noUsage     bool
+	iters       []anthropicIteration
+	stream      *aiStream
 }
 
 type aiStream struct {
 	pause     time.Duration
 	split     int
 	stopAfter int
+	stall     time.Duration
 	hasError  bool
 	errType   string
 	errText   string
@@ -340,6 +356,30 @@ func toolName(v any, at string) (string, error) {
 	return s, nil
 }
 
+func toolID(v any, has bool, at string, seen map[string]bool) (string, error) {
+	if !has {
+		return "", nil
+	}
+	s, ok := v.(string)
+	if !ok || s == "" {
+		return "", fmt.Errorf("%s.id must be text: the id the call is sent with, of letters, digits, _ and -", at)
+	}
+	parts, err := splitTemplate(s)
+	if err != nil {
+		return "", fmt.Errorf("%s.id: %v", at, err)
+	}
+	for _, p := range parts {
+		if p.text != "" && !toolIDRE.MatchString(p.text) {
+			return "", fmt.Errorf("%s.id %q may hold only letters, digits, _ and -, and templates", at, s)
+		}
+	}
+	if seen[s] {
+		return "", fmt.Errorf("%s.id %q is another call's id in this answer; give each call its own", at, s)
+	}
+	seen[s] = true
+	return s, nil
+}
+
 func toolInput(v any, has bool, at string) (any, error) {
 	if !has {
 		return map[string]any{}, nil
@@ -428,6 +468,14 @@ func buildAIStream(v any, at string) (*aiStream, error) {
 		}
 		s.stopAfter = int(i)
 	}
+	if x, ok := m["stall"]; ok {
+		t, isText := x.(string)
+		d, err := time.ParseDuration(t)
+		if !isText || err != nil || d < MinDelay || d > MaxDelay {
+			return nil, fmt.Errorf("%s.stall must be a duration from 1ms to 10m, such as 30s", at)
+		}
+		s.stall = d
+	}
 	if x, ok := m["split"]; ok {
 		n, isNum := x.(json.Number)
 		i, err := n.Int64()
@@ -465,6 +513,8 @@ func buildAIStream(v any, at string) (*aiStream, error) {
 		return nil, fmt.Errorf("%s takes error or drop, not both", at)
 	case (s.hasError || s.drop) && s.stopAfter < 0:
 		return nil, fmt.Errorf("%s: error and drop need stop_after, the number of events sent before them", at)
+	case s.stall > 0 && s.stopAfter < 0:
+		return nil, fmt.Errorf("%s: stall needs stop_after, the number of events sent before the stream stalls", at)
 	}
 	return s, nil
 }
@@ -476,6 +526,9 @@ func (s *aiStream) describe() string {
 		parts = append(parts, "stopped after 1 event")
 	case s.stopAfter >= 0:
 		parts = append(parts, fmt.Sprintf("stopped after %d events", s.stopAfter))
+	}
+	if s.stall > 0 {
+		parts = append(parts, "then stalled "+s.stall.String())
 	}
 	switch {
 	case s.hasError:
@@ -586,12 +639,12 @@ func buildAnthropic(m map[string]any, at string) (*aiAnswer, error) {
 	if hasContent {
 		list, ok := m["content"].([]any)
 		if !ok || len(list) == 0 {
-			return nil, fmt.Errorf("%s.content must list one or more blocks, each { text: ... }, { tool_use: { name, input } }, { thinking: { text, signature } }, { redacted_thinking: ... } or { compaction: { content, encrypted_content, signature } }", at)
+			return nil, fmt.Errorf("%s.content must list one or more blocks, each { text: ... }, { tool_use: { id, name, input } }, { thinking: { text, signature } }, { redacted_thinking: ... }, { compaction: { content, encrypted_content, signature } } or { block: { type, ... } }", at)
 		}
 		for i, e := range list {
 			b, ok := e.(map[string]any)
 			if !ok || len(b) != 1 {
-				return nil, fmt.Errorf("%s.content[%d] must be one block: { text: ... }, { tool_use: { name, input } }, { thinking: { text, signature } }, { redacted_thinking: ... } or { compaction: { content, encrypted_content, signature } }", at, i)
+				return nil, fmt.Errorf("%s.content[%d] must be one block: { text: ... }, { tool_use: { id, name, input } }, { thinking: { text, signature } }, { redacted_thinking: ... }, { compaction: { content, encrypted_content, signature } } or { block: { type, ... } }", at, i)
 			}
 			if err := checkKeysIn(b, anthropicBlock, fmt.Sprintf("%s.content[%d]", at, i)); err != nil {
 				return nil, err
@@ -607,6 +660,7 @@ func buildAnthropic(m map[string]any, at string) (*aiAnswer, error) {
 		}
 	}
 	tools, others := 0, 0
+	ids := map[string]bool{}
 	for i, b := range blocks {
 		where := at
 		if hasContent {
@@ -636,21 +690,26 @@ func buildAnthropic(m map[string]any, at string) (*aiAnswer, error) {
 		}
 		tu, ok := b["tool_use"].(map[string]any)
 		if !ok {
-			return nil, fmt.Errorf("%s.tool_use must be a mapping with name and input", where)
+			return nil, fmt.Errorf("%s.tool_use must be a mapping with name and input, and id if you choose it", where)
 		}
 		if err := checkKeysIn(tu, toolUseKeys, where+".tool_use"); err != nil {
+			return nil, err
+		}
+		x, has := tu["id"]
+		id, err := toolID(x, has, where+".tool_use", ids)
+		if err != nil {
 			return nil, err
 		}
 		name, err := toolName(tu["name"], where+".tool_use")
 		if err != nil {
 			return nil, err
 		}
-		x, has := tu["input"]
+		x, has = tu["input"]
 		input, err := toolInput(x, has, where+".tool_use.input")
 		if err != nil {
 			return nil, err
 		}
-		a.blocks = append(a.blocks, aiBlock{isTool: true, name: name, input: input})
+		a.blocks = append(a.blocks, aiBlock{isTool: true, id: id, name: name, input: input})
 		tools++
 	}
 	compacts := len(a.blocks) > 0 && a.blocks[0].kind == blockCompaction
@@ -689,7 +748,26 @@ func buildAnthropic(m map[string]any, at string) (*aiAnswer, error) {
 	return a, nil
 }
 
+func rawBlock(v any, at string) (aiBlock, error) {
+	m, isMap := v.(map[string]any)
+	if !isMap {
+		return aiBlock{}, fmt.Errorf("%s must be a mapping: the block as the API sends it, with its type", at)
+	}
+	kind, isText := m["type"].(string)
+	switch {
+	case !isText || kind == "":
+		return aiBlock{}, fmt.Errorf("%s.type is required: the block's type, as text", at)
+	case contains(modeledBlocks, kind):
+		return aiBlock{}, fmt.Errorf("%s.type is %s, which the sim builds itself; write it as { %s: ... }", at, kind, kind)
+	}
+	return aiBlock{kind: blockRaw, raw: m}, nil
+}
+
 func specialBlock(b map[string]any, where string) (aiBlock, bool, error) {
+	if v, ok := b[blockRaw]; ok {
+		blk, err := rawBlock(v, where+"."+blockRaw)
+		return blk, true, err
+	}
 	if v, ok := b[blockThinking]; ok {
 		at := where + "." + blockThinking
 		m, isMap := v.(map[string]any)
@@ -783,27 +861,33 @@ func buildOpenAI(m map[string]any, at string) (*aiAnswer, error) {
 	if hasCalls {
 		list, ok := m["tool_calls"].([]any)
 		if !ok || len(list) == 0 {
-			return nil, fmt.Errorf("%s.tool_calls must list one or more calls, each { name, arguments }", at)
+			return nil, fmt.Errorf("%s.tool_calls must list one or more calls, each { id, name, arguments }", at)
 		}
+		ids := map[string]bool{}
 		for i, e := range list {
 			where := fmt.Sprintf("%s.tool_calls[%d]", at, i)
 			c, ok := e.(map[string]any)
 			if !ok {
-				return nil, fmt.Errorf("%s must be a mapping with name and arguments", where)
+				return nil, fmt.Errorf("%s must be a mapping with name and arguments, and id if you choose it", where)
 			}
 			if err := checkKeysIn(c, toolCallKeys, where); err != nil {
+				return nil, err
+			}
+			x, has := c["id"]
+			id, err := toolID(x, has, where, ids)
+			if err != nil {
 				return nil, err
 			}
 			name, err := toolName(c["name"], where)
 			if err != nil {
 				return nil, err
 			}
-			x, has := c["arguments"]
+			x, has = c["arguments"]
 			args, err := toolInput(x, has, where+".arguments")
 			if err != nil {
 				return nil, err
 			}
-			a.blocks = append(a.blocks, aiBlock{isTool: true, name: name, input: args})
+			a.blocks = append(a.blocks, aiBlock{isTool: true, id: id, name: name, input: args})
 		}
 	}
 	a.stop = "stop"
@@ -838,9 +922,13 @@ func (a *aiAnswer) modelAndUsage(m map[string]any, at string, usageKeys []string
 	if !ok {
 		return nil
 	}
+	if x == usageOmit {
+		a.noUsage = true
+		return nil
+	}
 	u, isMap := x.(map[string]any)
 	if !isMap {
-		return fmt.Errorf("%s.usage must be a mapping with %s", at, strings.Join(usageKeys, ", "))
+		return fmt.Errorf("%s.usage must be %s, for an answer without usage, or a mapping with %s", at, usageOmit, strings.Join(usageKeys, ", "))
 	}
 	if err := checkKeysIn(u, usageKeys, at+".usage"); err != nil {
 		return err
@@ -851,6 +939,29 @@ func (a *aiAnswer) modelAndUsage(m map[string]any, at string, usageKeys []string
 	}
 	if a.out, err = tokenCount(u, usageKeys[1], at+".usage"); err != nil {
 		return err
+	}
+	for key, dst := range map[string]**int64{usageCacheCreate: &a.cacheCreate, usageCacheRead: &a.cacheRead} {
+		if _, has := u[key]; has {
+			n, err := tokenCount(u, key, at+".usage")
+			if err != nil {
+				return err
+			}
+			*dst = &n
+		}
+	}
+	if x, has := u[usagePromptDetails]; has {
+		d, isMap := x.(map[string]any)
+		if !isMap || len(d) == 0 {
+			return fmt.Errorf("%s.usage.%s must be a mapping with %s", at, usagePromptDetails, usageCached)
+		}
+		if err := checkKeysIn(d, promptDetailKeys, at+".usage."+usagePromptDetails); err != nil {
+			return err
+		}
+		n, err := tokenCount(d, usageCached, at+".usage."+usagePromptDetails)
+		if err != nil {
+			return err
+		}
+		a.cached = &n
 	}
 	if x, has := u[usageIterations]; has {
 		a.iters, err = iterations(x, at+".usage."+usageIterations)
@@ -896,6 +1007,11 @@ func (a *aiAnswer) templated() []any {
 		switch {
 		case b.isTool:
 			out = append(out, b.input)
+			if b.id != "" {
+				out = append(out, b.id)
+			}
+		case b.kind == blockRaw:
+			out = append(out, b.raw)
 		case b.kind == blockRedacted:
 		case b.kind == blockCompaction:
 			if b.content != nil {
@@ -1008,9 +1124,34 @@ type anthropicCompaction struct {
 }
 
 type anthropicUsageOut struct {
-	InputTokens  int64                `json:"input_tokens"`
-	OutputTokens int64                `json:"output_tokens"`
-	Iterations   []anthropicIteration `json:"iterations,omitempty"`
+	InputTokens              int64                `json:"input_tokens"`
+	CacheCreationInputTokens *int64               `json:"cache_creation_input_tokens,omitempty"`
+	CacheReadInputTokens     *int64               `json:"cache_read_input_tokens,omitempty"`
+	OutputTokens             int64                `json:"output_tokens"`
+	Iterations               []anthropicIteration `json:"iterations,omitempty"`
+}
+
+func (a *aiAnswer) anthropicUsage(whole bool) *anthropicUsageOut {
+	if a.noUsage {
+		return nil
+	}
+	u := &anthropicUsageOut{InputTokens: a.in, CacheCreationInputTokens: a.cacheCreate, CacheReadInputTokens: a.cacheRead}
+	if whole {
+		u.OutputTokens, u.Iterations = a.out, a.iters
+	}
+	return u
+}
+
+func (a *aiAnswer) deltaUsage() *anthropicDeltaUsage {
+	if a.noUsage {
+		return nil
+	}
+	u := &anthropicDeltaUsage{CacheCreationInputTokens: a.cacheCreate, CacheReadInputTokens: a.cacheRead, OutputTokens: a.out, Iterations: a.iters}
+	if a.cacheCreate != nil || a.cacheRead != nil {
+		in := a.in
+		u.InputTokens = &in
+	}
+	return u
 }
 
 type anthropicIteration struct {
@@ -1020,14 +1161,14 @@ type anthropicIteration struct {
 }
 
 type anthropicMessage struct {
-	ID           string            `json:"id"`
-	Type         string            `json:"type"`
-	Role         string            `json:"role"`
-	Model        string            `json:"model"`
-	Content      []any             `json:"content"`
-	StopReason   *string           `json:"stop_reason"`
-	StopSequence *string           `json:"stop_sequence"`
-	Usage        anthropicUsageOut `json:"usage"`
+	ID           string             `json:"id"`
+	Type         string             `json:"type"`
+	Role         string             `json:"role"`
+	Model        string             `json:"model"`
+	Content      []any              `json:"content"`
+	StopReason   *string            `json:"stop_reason"`
+	StopSequence *string            `json:"stop_sequence"`
+	Usage        *anthropicUsageOut `json:"usage,omitempty"`
 }
 
 type anthropicStopDelta struct {
@@ -1036,14 +1177,17 @@ type anthropicStopDelta struct {
 }
 
 type anthropicDeltaUsage struct {
-	OutputTokens int64                `json:"output_tokens"`
-	Iterations   []anthropicIteration `json:"iterations,omitempty"`
+	InputTokens              *int64               `json:"input_tokens,omitempty"`
+	CacheCreationInputTokens *int64               `json:"cache_creation_input_tokens,omitempty"`
+	CacheReadInputTokens     *int64               `json:"cache_read_input_tokens,omitempty"`
+	OutputTokens             int64                `json:"output_tokens"`
+	Iterations               []anthropicIteration `json:"iterations,omitempty"`
 }
 
 type anthropicMessageDelta struct {
-	Type  string              `json:"type"`
-	Delta anthropicStopDelta  `json:"delta"`
-	Usage anthropicDeltaUsage `json:"usage"`
+	Type  string               `json:"type"`
+	Delta anthropicStopDelta   `json:"delta"`
+	Usage *anthropicDeltaUsage `json:"usage,omitempty"`
 }
 
 func textChunks(s string) []string {
@@ -1080,7 +1224,7 @@ func byteChunks(s string, size int) []string {
 	return out
 }
 
-func (a *aiAnswer) render(hdr hdrSetter, in answerInput) ([]byte, error) {
+func (a *aiAnswer) render(hdr hdrSetter, in answerInput) ([]byte, *servedAnswer, error) {
 	model := a.model
 	if model == "" {
 		model = in.requestModel()
@@ -1088,6 +1232,8 @@ func (a *aiAnswer) render(hdr hdrSetter, in answerInput) ([]byte, error) {
 		model = in.expand(model)
 	}
 	blocks := make([]aiBlock, len(a.blocks))
+	ids := map[string]bool{}
+	calls := 0
 	for i, b := range a.blocks {
 		blocks[i] = b
 		switch {
@@ -1097,10 +1243,37 @@ func (a *aiAnswer) render(hdr hdrSetter, in answerInput) ([]byte, error) {
 			} else {
 				blocks[i].input = in.fill(b.input)
 			}
+			id := in.expand(b.id)
+			switch {
+			case b.id == "" && a.kind == KindAnthropic:
+				id = fmt.Sprintf("toolu_sim_%d_%d", in.seq, i)
+			case b.id == "":
+				id = fmt.Sprintf("call_sim_%d_%d", in.seq, calls)
+			}
+			calls++
+			switch {
+			case !toolIDRE.MatchString(id):
+				return nil, nil, fmt.Errorf("tool call %s's id %q, from %q, may hold only letters, digits, _ and -", b.name, id, b.id)
+			case ids[id]:
+				return nil, nil, fmt.Errorf("tool call %s's id %q, from %q, is another call's id in this answer", b.name, id, b.id)
+			}
+			ids[id] = true
+			blocks[i].id = id
+		case b.kind == blockRaw:
+			raw, isMap := in.fill(b.raw).(map[string]any)
+			if !isMap {
+				return nil, nil, fmt.Errorf("block %v didn't stay a mapping once its templates were filled", b.raw["type"])
+			}
+			blocks[i].raw = raw
 		case b.kind == blockCompaction:
 			if b.content != nil {
 				c := in.expand(*b.content)
 				blocks[i].content = &c
+			}
+		case b.kind == blockThinking:
+			blocks[i].text = in.expand(b.text)
+			if b.signature == "" {
+				blocks[i].signature = fmt.Sprintf("sig_sim_%d_%d", in.seq, i)
 			}
 		case b.kind != blockRedacted:
 			blocks[i].text = in.expand(b.text)
@@ -1111,10 +1284,36 @@ func (a *aiAnswer) render(hdr hdrSetter, in answerInput) ([]byte, error) {
 		render = a.renderAnthropic
 	}
 	payload, err := render(hdr, in, model, blocks)
-	if err != nil || a.stream == nil {
-		return payload, err
+	if err != nil {
+		return nil, nil, err
 	}
-	return a.stream.cut(a.kind, payload, in)
+	var served *servedAnswer
+	if a.kind == KindAnthropic {
+		served = servedOf(blocks)
+	}
+	if a.stream == nil {
+		return payload, served, nil
+	}
+	payload, err = a.stream.cut(a.kind, payload, in)
+	if err != nil {
+		return nil, nil, err
+	}
+	return payload, served, nil
+}
+
+func servedOf(blocks []aiBlock) *servedAnswer {
+	var sa servedAnswer
+	for _, b := range blocks {
+		switch {
+		case b.isTool:
+			sa.toolIDs = append(sa.toolIDs, b.id)
+		case b.kind == blockThinking:
+			sa.thinking = append(sa.thinking, servedThinking{text: b.text, signature: b.signature})
+		case b.kind == blockRedacted:
+			sa.thinking = append(sa.thinking, servedThinking{redacted: true, data: b.data})
+		}
+	}
+	return &sa
 }
 
 type hdrSetter interface {
@@ -1129,13 +1328,11 @@ func (a *aiAnswer) renderAnthropic(hdr hdrSetter, in answerInput, model string, 
 	for i, b := range blocks {
 		switch {
 		case b.isTool:
-			content[i] = anthropicToolUse{Type: "tool_use", ID: fmt.Sprintf("toolu_sim_%d_%d", in.seq, i), Name: b.name, Input: b.input}
+			content[i] = anthropicToolUse{Type: "tool_use", ID: b.id, Name: b.name, Input: b.input}
 		case b.kind == blockThinking:
-			sig := b.signature
-			if sig == "" {
-				sig = fmt.Sprintf("sig_sim_%d_%d", in.seq, i)
-			}
-			content[i] = anthropicThinking{Type: blockThinking, Thinking: b.text, Signature: sig}
+			content[i] = anthropicThinking{Type: blockThinking, Thinking: b.text, Signature: b.signature}
+		case b.kind == blockRaw:
+			content[i] = b.raw
 		case b.kind == blockRedacted:
 			content[i] = anthropicRedacted{Type: blockRedacted, Data: b.data}
 		case b.kind == blockCompaction:
@@ -1165,7 +1362,7 @@ func (a *aiAnswer) renderAnthropic(hdr hdrSetter, in answerInput, model string, 
 			}
 		}
 		hdr.Set("Content-Type", "application/json")
-		b, err := compactJSON(anthropicMessage{ID: id, Type: "message", Role: "assistant", Model: model, Content: content, StopReason: &stop, StopSequence: a.stopSeq, Usage: anthropicUsageOut{InputTokens: a.in, OutputTokens: a.out, Iterations: a.iters}})
+		b, err := compactJSON(anthropicMessage{ID: id, Type: "message", Role: "assistant", Model: model, Content: content, StopReason: &stop, StopSequence: a.stopSeq, Usage: a.anthropicUsage(true)})
 		if err != nil {
 			return nil, err
 		}
@@ -1177,7 +1374,7 @@ func (a *aiAnswer) renderAnthropic(hdr hdrSetter, in answerInput, model string, 
 	s.send("message_start", struct {
 		Type    string           `json:"type"`
 		Message anthropicMessage `json:"message"`
-	}{"message_start", anthropicMessage{ID: id, Type: "message", Role: "assistant", Model: model, Content: []any{}, Usage: anthropicUsageOut{InputTokens: a.in}}})
+	}{"message_start", anthropicMessage{ID: id, Type: "message", Role: "assistant", Model: model, Content: []any{}, Usage: a.anthropicUsage(false)}})
 	type blockEvent struct {
 		Type         string `json:"type"`
 		Index        int    `json:"index"`
@@ -1220,7 +1417,7 @@ func (a *aiAnswer) renderAnthropic(hdr hdrSetter, in answerInput, model string, 
 			whole := content[i].(anthropicCompaction)
 			empty := ""
 			s.send("content_block_start", blockEvent{Type: "content_block_start", Index: i, ContentBlock: anthropicCompaction{Type: blockCompaction, Content: &empty, Signature: whole.Signature}})
-		case b.kind == blockRedacted, b.kind == blockCompaction:
+		case b.kind == blockRedacted, b.kind == blockCompaction, b.kind == blockRaw:
 			s.send("content_block_start", blockEvent{Type: "content_block_start", Index: i, ContentBlock: content[i]})
 		default:
 			s.send("content_block_start", blockEvent{Type: "content_block_start", Index: i, ContentBlock: anthropicText{Type: "text", Text: ""}})
@@ -1241,7 +1438,7 @@ func (a *aiAnswer) renderAnthropic(hdr hdrSetter, in answerInput, model string, 
 		case b.kind == blockCompaction && mode == compactAtLimit:
 			whole := content[i].(anthropicCompaction)
 			s.send("content_block_delta", blockEvent{Type: "content_block_delta", Index: i, Delta: compactionDelta{"compaction_delta", whole.Content, whole.EncryptedContent}})
-		case b.kind == blockRedacted, b.kind == blockCompaction:
+		case b.kind == blockRedacted, b.kind == blockCompaction, b.kind == blockRaw:
 		case b.isTool:
 			raw, err := inputJSON(b.input)
 			if err != nil {
@@ -1258,7 +1455,7 @@ func (a *aiAnswer) renderAnthropic(hdr hdrSetter, in answerInput, model string, 
 		}
 		s.send("content_block_stop", blockEvent{Type: "content_block_stop", Index: i})
 	}
-	s.send("message_delta", anthropicMessageDelta{Type: "message_delta", Delta: anthropicStopDelta{StopReason: stop, StopSequence: a.stopSeq}, Usage: anthropicDeltaUsage{OutputTokens: a.out, Iterations: a.iters}})
+	s.send("message_delta", anthropicMessageDelta{Type: "message_delta", Delta: anthropicStopDelta{StopReason: stop, StopSequence: a.stopSeq}, Usage: a.deltaUsage()})
 	s.send("message_stop", bare{"message_stop"})
 	return s.buf.Bytes(), s.err
 }
@@ -1290,18 +1487,23 @@ type openaiChoice struct {
 }
 
 type openaiUsageOut struct {
-	PromptTokens     int64 `json:"prompt_tokens"`
-	CompletionTokens int64 `json:"completion_tokens"`
-	TotalTokens      int64 `json:"total_tokens"`
+	PromptTokens        int64                `json:"prompt_tokens"`
+	CompletionTokens    int64                `json:"completion_tokens"`
+	TotalTokens         int64                `json:"total_tokens"`
+	PromptTokensDetails *openaiPromptDetails `json:"prompt_tokens_details,omitempty"`
+}
+
+type openaiPromptDetails struct {
+	CachedTokens int64 `json:"cached_tokens"`
 }
 
 type openaiCompletion struct {
-	ID      string         `json:"id"`
-	Object  string         `json:"object"`
-	Created int64          `json:"created"`
-	Model   string         `json:"model"`
-	Choices []openaiChoice `json:"choices"`
-	Usage   openaiUsageOut `json:"usage"`
+	ID      string          `json:"id"`
+	Object  string          `json:"object"`
+	Created int64           `json:"created"`
+	Model   string          `json:"model"`
+	Choices []openaiChoice  `json:"choices"`
+	Usage   *openaiUsageOut `json:"usage,omitempty"`
 }
 
 type openaiChunkChoice struct {
@@ -1343,9 +1545,15 @@ func (a *aiAnswer) renderOpenAI(hdr hdrSetter, in answerInput, model string, blo
 		if err != nil {
 			return nil, err
 		}
-		calls = append(calls, openaiToolCall{ID: fmt.Sprintf("call_sim_%d_%d", in.seq, len(calls)), Type: "function", Function: openaiFunction{Name: b.name, Arguments: string(raw)}})
+		calls = append(calls, openaiToolCall{ID: b.id, Type: "function", Function: openaiFunction{Name: b.name, Arguments: string(raw)}})
 	}
-	usage := openaiUsageOut{PromptTokens: a.in, CompletionTokens: a.out, TotalTokens: a.in + a.out}
+	var usage *openaiUsageOut
+	if !a.noUsage {
+		usage = &openaiUsageOut{PromptTokens: a.in, CompletionTokens: a.out, TotalTokens: a.in + a.out}
+		if a.cached != nil {
+			usage.PromptTokensDetails = &openaiPromptDetails{CachedTokens: *a.cached}
+		}
+	}
 	if !in.streamed() {
 		hdr.Set("Content-Type", "application/json")
 		b, err := compactJSON(openaiCompletion{ID: id, Object: "chat.completion", Created: created, Model: model, Choices: []openaiChoice{{Index: 0, Message: openaiMessage{Role: "assistant", Content: text, ToolCalls: calls, Annotations: []any{}}, FinishReason: a.stop}}, Usage: usage})
@@ -1356,7 +1564,7 @@ func (a *aiAnswer) renderOpenAI(hdr hdrSetter, in answerInput, model string, blo
 	}
 	hdr.Set("Content-Type", eventStreamType)
 	hdr.Set("Cache-Control", "no-cache")
-	withUsage := in.includeUsage()
+	withUsage := in.includeUsage() && usage != nil
 	var s sse
 	chunk := func(delta any, finish *string) {
 		choices := []openaiChunkChoice{{Index: 0, Delta: delta, FinishReason: finish}}
@@ -1407,7 +1615,7 @@ func (a *aiAnswer) renderOpenAI(hdr hdrSetter, in answerInput, model string, blo
 	stop := a.stop
 	chunk(struct{}{}, &stop)
 	if withUsage {
-		s.send("", openaiChunkWithUsage{ID: id, Object: "chat.completion.chunk", Created: created, Model: model, Choices: []openaiChunkChoice{}, Usage: &usage})
+		s.send("", openaiChunkWithUsage{ID: id, Object: "chat.completion.chunk", Created: created, Model: model, Choices: []openaiChunkChoice{}, Usage: usage})
 	}
 	if s.err != nil {
 		return nil, s.err

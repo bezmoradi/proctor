@@ -1,0 +1,367 @@
+package simhttp
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync"
+)
+
+const (
+	MaxRemembered     = 10000
+	blockToolUse      = "tool_use"
+	blockToolResult   = "tool_result"
+	roleUser          = "user"
+	roleAssistant     = "assistant"
+	roleSystem        = "system"
+	roleTool          = "tool"
+	thinkingRefusal   = "`thinking` or `redacted_thinking` blocks in the latest assistant message cannot be modified. These blocks must remain as they were in the original response."
+	missingToolResult = "tool_use ids were found without tool_result blocks immediately after"
+)
+
+var (
+	anthropicRoles = []string{roleUser, roleAssistant, roleSystem}
+	openaiRoles    = []string{"developer", roleSystem, roleUser, roleAssistant, roleTool, "function"}
+)
+
+type servedThinking struct {
+	redacted  bool
+	text      string
+	signature string
+	data      string
+}
+
+type servedAnswer struct {
+	toolIDs  []string
+	thinking []servedThinking
+}
+
+type remembered struct {
+	answer *servedAnswer
+	stamp  uint64
+}
+
+type rememberedID struct {
+	id    string
+	stamp uint64
+}
+
+type Memory struct {
+	mu    sync.Mutex
+	byID  map[string]remembered
+	order []rememberedID
+	stamp uint64
+}
+
+func (m *Memory) remember(a *servedAnswer) {
+	if a == nil || len(a.toolIDs) == 0 {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.byID == nil {
+		m.byID = map[string]remembered{}
+	}
+	m.stamp++
+	for _, id := range a.toolIDs {
+		m.byID[id] = remembered{answer: a, stamp: m.stamp}
+		m.order = append(m.order, rememberedID{id: id, stamp: m.stamp})
+	}
+	drop := 0
+	for len(m.byID) > MaxRemembered {
+		old := m.order[drop]
+		drop++
+		if m.byID[old.id].stamp == old.stamp {
+			delete(m.byID, old.id)
+		}
+	}
+	m.order = m.order[drop:]
+	if len(m.order) > 2*MaxRemembered {
+		kept := make([]rememberedID, 0, len(m.byID))
+		for _, r := range m.order {
+			if m.byID[r.id].stamp == r.stamp {
+				kept = append(kept, r)
+			}
+		}
+		m.order = kept
+	}
+}
+
+func (m *Memory) lookup(id string) *servedAnswer {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.byID[id].answer
+}
+
+type refusal struct {
+	place string
+	text  string
+}
+
+func (r *refusal) Error() string {
+	if r.place == "" {
+		return r.text
+	}
+	return r.place + ": " + r.text
+}
+
+func refuse(place, format string, args ...any) *refusal {
+	return &refusal{place: place, text: fmt.Sprintf(format, args...)}
+}
+
+type block struct {
+	place string
+	value map[string]any
+}
+
+type turn struct {
+	role   string
+	first  int
+	blocks []block
+}
+
+func validateRequest(kind string, in *incoming, mem *Memory) *refusal {
+	req, ok := in.body.(map[string]any)
+	if !in.hasJSON || !ok {
+		return refuse("", "the request body must be a JSON object")
+	}
+	if s, isText := req["model"].(string); !isText || s == "" {
+		return refuse("model", "must be the model's name, as text")
+	}
+	if kind == KindOpenAI {
+		return validateOpenAI(req)
+	}
+	if n, isNum := req["max_tokens"].(json.Number); !isNum || !wholeAtLeastZero(n) {
+		return refuse("max_tokens", "must be a whole number of at least 0")
+	}
+	msgs, isList := req["messages"].([]any)
+	if !isList {
+		return refuse("messages", "must be a list of messages")
+	}
+	turns, r := anthropicTurns(msgs)
+	if r != nil {
+		return r
+	}
+	if r := checkToolResults(turns); r != nil {
+		return r
+	}
+	return checkThinking(turns, mem)
+}
+
+func wholeAtLeastZero(n json.Number) bool {
+	i, err := n.Int64()
+	return err == nil && i >= 0
+}
+
+func anthropicTurns(msgs []any) ([]turn, *refusal) {
+	var turns []turn
+	for i, e := range msgs {
+		at := fmt.Sprintf("messages.%d", i)
+		msg, isMap := e.(map[string]any)
+		if !isMap {
+			return nil, refuse(at, "must be an object with role and content")
+		}
+		role, _ := msg["role"].(string)
+		if !contains(anthropicRoles, role) {
+			return nil, refuse(at+".role", "must be one of %s", strings.Join(anthropicRoles, ", "))
+		}
+		var blocks []block
+		switch c := msg["content"].(type) {
+		case string:
+			blocks = append(blocks, block{place: at + ".content", value: map[string]any{"type": "text", "text": c}})
+		case []any:
+			for j, x := range c {
+				place := fmt.Sprintf("%s.content.%d", at, j)
+				b, isMap := x.(map[string]any)
+				if !isMap {
+					return nil, refuse(place, "must be an object with a type")
+				}
+				if t, isText := b["type"].(string); !isText || t == "" {
+					return nil, refuse(place+".type", "must be the block's type, as text")
+				}
+				blocks = append(blocks, block{place: place, value: b})
+			}
+		default:
+			return nil, refuse(at+".content", "must be text or a list of content blocks")
+		}
+		if n := len(turns); n > 0 && turns[n-1].role == role {
+			turns[n-1].blocks = append(turns[n-1].blocks, blocks...)
+			continue
+		}
+		turns = append(turns, turn{role: role, first: i, blocks: blocks})
+	}
+	return turns, nil
+}
+
+func blockType(b block) string {
+	t, _ := b.value["type"].(string)
+	return t
+}
+
+func checkToolResults(turns []turn) *refusal {
+	used := map[string]bool{}
+	for ti, t := range turns {
+		if t.role == roleUser {
+			other := ""
+			for _, b := range t.blocks {
+				if blockType(b) != blockToolResult {
+					if other == "" {
+						other = blockType(b)
+					}
+					continue
+				}
+				if other != "" {
+					return refuse(b.place, "tool_result blocks must come first in a user turn, before any other block, and this one comes after a %s block", other)
+				}
+				id, isText := b.value["tool_use_id"].(string)
+				if !isText || !used[id] {
+					return refuse(b.place+".tool_use_id", "tool_use_id %v names no tool_use block of an earlier assistant turn", b.value["tool_use_id"])
+				}
+			}
+		}
+		if t.role != roleAssistant {
+			continue
+		}
+		var ids []string
+		for _, b := range t.blocks {
+			if blockType(b) != blockToolUse {
+				continue
+			}
+			if id, isText := b.value["id"].(string); isText {
+				ids = append(ids, id)
+				used[id] = true
+			}
+		}
+		if len(ids) == 0 || ti+1 == len(turns) {
+			continue
+		}
+		next := turns[ti+1]
+		at := fmt.Sprintf("messages.%d", next.first)
+		if next.role != roleUser {
+			return refuse(at, "%s: %s; the next message must be a user message that starts with them", missingToolResult, strings.Join(ids, ", "))
+		}
+		answered := map[string]bool{}
+		for _, b := range next.blocks {
+			if blockType(b) != blockToolResult {
+				break
+			}
+			if id, isText := b.value["tool_use_id"].(string); isText {
+				answered[id] = true
+			}
+		}
+		var missing []string
+		for _, id := range ids {
+			if !answered[id] {
+				missing = append(missing, id)
+			}
+		}
+		if len(missing) > 0 {
+			return refuse(at+".content", "%s: %s", missingToolResult, strings.Join(missing, ", "))
+		}
+	}
+	return nil
+}
+
+func checkThinking(turns []turn, mem *Memory) *refusal {
+	last := -1
+	for i, t := range turns {
+		if t.role == roleAssistant {
+			last = i
+		}
+	}
+	if last < 0 {
+		return nil
+	}
+	t := turns[last]
+	var want []servedThinking
+	seen := map[*servedAnswer]bool{}
+	for _, b := range t.blocks {
+		if blockType(b) != blockToolUse {
+			continue
+		}
+		id, _ := b.value["id"].(string)
+		a := mem.lookup(id)
+		if a == nil || seen[a] {
+			continue
+		}
+		seen[a] = true
+		want = append(want, a.thinking...)
+	}
+	if len(seen) == 0 {
+		return nil
+	}
+	n := 0
+	for _, b := range t.blocks {
+		kind := blockType(b)
+		if kind != blockThinking && kind != blockRedacted {
+			continue
+		}
+		if n == len(want) {
+			return refuse(b.place, "%s (the sim sent %d such blocks with these tool_use blocks, and this is one more)", thinkingRefusal, len(want))
+		}
+		if why := thinkingDiffers(want[n], kind, b.value); why != "" {
+			return refuse(b.place, "%s (%s)", thinkingRefusal, why)
+		}
+		n++
+	}
+	if n < len(want) {
+		return refuse(fmt.Sprintf("messages.%d.content", t.first), "%s (the sim sent %d such blocks with these tool_use blocks, and the turn holds %d)", thinkingRefusal, len(want), n)
+	}
+	return nil
+}
+
+func thinkingDiffers(w servedThinking, kind string, b map[string]any) string {
+	switch {
+	case w.redacted && kind != blockRedacted:
+		return "the sim sent a redacted_thinking block here"
+	case !w.redacted && kind != blockThinking:
+		return "the sim sent a thinking block here"
+	case w.redacted:
+		if b["data"] != w.data {
+			return "its data differs from what the sim sent"
+		}
+	default:
+		if b["signature"] != w.signature {
+			return "its signature differs from what the sim sent"
+		}
+		if w.text != "" && b["thinking"] != w.text {
+			return "its thinking differs from what the sim sent"
+		}
+	}
+	return ""
+}
+
+func validateOpenAI(req map[string]any) *refusal {
+	msgs, isList := req["messages"].([]any)
+	if !isList || len(msgs) == 0 {
+		return refuse("messages", "must be a list of one or more messages")
+	}
+	for i, e := range msgs {
+		at := fmt.Sprintf("messages.%d", i)
+		msg, isMap := e.(map[string]any)
+		if !isMap {
+			return refuse(at, "must be an object with a role")
+		}
+		role, _ := msg["role"].(string)
+		if !contains(openaiRoles, role) {
+			return refuse(at+".role", "must be one of %s", strings.Join(openaiRoles, ", "))
+		}
+		if id, isText := msg["tool_call_id"].(string); role == roleTool && (!isText || id == "") {
+			return refuse(at+".tool_call_id", "a tool message needs tool_call_id, the id of the tool call it answers")
+		}
+	}
+	return nil
+}
+
+type anthropicRefusal struct {
+	Type      string             `json:"type"`
+	Error     anthropicErrorBody `json:"error"`
+	RequestID string             `json:"request_id"`
+}
+
+func refusalBody(kind string, r *refusal, seq uint64) any {
+	if kind == KindAnthropic {
+		return anthropicRefusal{Type: "error", Error: anthropicErrorBody{Type: "invalid_request_error", Message: r.Error()}, RequestID: fmt.Sprintf("req_sim_%d", seq)}
+	}
+	return openaiError{Error: openaiErrorBody{Message: r.Error(), Type: "invalid_request_error"}}
+}

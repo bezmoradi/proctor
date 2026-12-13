@@ -1230,9 +1230,55 @@ func answerFeatures(v any) []string {
 			if st, isMap := ai["stream"].(map[string]any); isMap && st["split"] != nil {
 				out = append(out, "sim.ai_stream_split")
 			}
+			if st, isMap := ai["stream"].(map[string]any); isMap && st["stall"] != nil {
+				out = append(out, "sim.ai_stream_stall")
+			}
 			if toolTextInput(ai) {
 				out = append(out, "sim.ai_tool_input_text")
 			}
+			out = append(out, usageFeatures(ai["usage"])...)
+			out = append(out, blockFeatures(ai)...)
+		}
+	}
+	return out
+}
+
+func usageFeatures(v any) []string {
+	if v == "omit" {
+		return []string{"sim.ai_usage_omit"}
+	}
+	u, _ := v.(map[string]any)
+	for _, key := range []string{"cache_creation_input_tokens", "cache_read_input_tokens", "prompt_tokens_details"} {
+		if u[key] != nil {
+			return []string{"sim.ai_usage_cache"}
+		}
+	}
+	return nil
+}
+
+func blockFeatures(ai map[string]any) []string {
+	var out []string
+	calls := []map[string]any{}
+	if tu, isMap := ai["tool_use"].(map[string]any); isMap {
+		calls = append(calls, tu)
+	}
+	for _, key := range []string{"content", "tool_calls"} {
+		list, _ := ai[key].([]any)
+		for _, e := range list {
+			b, _ := e.(map[string]any)
+			if b["block"] != nil {
+				out = append(out, "sim.ai_raw_block")
+			}
+			if tu, isMap := b["tool_use"].(map[string]any); isMap {
+				calls = append(calls, tu)
+			} else if key == "tool_calls" && b != nil {
+				calls = append(calls, b)
+			}
+		}
+	}
+	for _, c := range calls {
+		if c["id"] != nil {
+			return append(out, "sim.ai_tool_use_id")
 		}
 	}
 	return out

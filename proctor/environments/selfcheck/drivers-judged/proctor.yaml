@@ -8,6 +8,7 @@ drivers:
       sim_target: true
       reads:
         - { method: POST, path: /v1/messages }
+        - { method: POST, path: /v1/chat/completions }
   otlp:
     official: http
     policy: { sim_target: true }
@@ -52,6 +53,16 @@ drivers:
           kind: observe
         chunks:
           program: proctor/environments/selfcheck/drivers-judged/bin/chunks.sh
+          kind: observe
+          env: [SIM_URL]
+          extra_args: 1
+        stall:
+          program: proctor/environments/selfcheck/drivers-judged/bin/stall.sh
+          kind: observe
+          env: [SIM_URL]
+          extra_args: 2
+        record:
+          program: proctor/environments/selfcheck/drivers-judged/bin/record.sh
           kind: observe
           env: [SIM_URL]
           extra_args: 1

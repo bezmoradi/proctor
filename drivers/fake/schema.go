@@ -77,7 +77,7 @@ var attachmentSchema = obj(map[string]any{
 var modes = map[string]modeSpec{
 	ModeHTTP: {sim: true, settings: true, tls: true, ops: []string{OpReceived, OpFail, OpRespond}, kinds: []string{"request"}, noun: "request", target: routesTarget, fields: map[string]any{
 		"route": str, "method": str, "host": str, "path": str, "tls": boolSchema, "query": stringLists, "headers": stringLists,
-		"body": true, "body_text": str, "body_truncated": boolSchema, "body_invalid": str, "body_bytes": count, "status": count, "fault": boolSchema,
+		"body": true, "body_text": str, "body_truncated": boolSchema, "body_invalid": str, "body_bytes": count, "body_sha256": map[string]any{"type": "object"}, "status": count, "fault": boolSchema, "refused": str,
 	}},
 	ModeWS: {sim: true, settings: true, tls: true, ops: []string{OpReceived, OpScript}, kinds: []string{"session"}, noun: "session", target: routesTarget, fields: map[string]any{
 		"route": str, "path": str, "tls": boolSchema, "query": stringLists, "headers": stringLists, "status": count, "upgraded": boolSchema,

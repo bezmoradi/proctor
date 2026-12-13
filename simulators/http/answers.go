@@ -128,6 +128,9 @@ func (rt *Route) answerRoute(a AnswerSpec) (*Route, error) {
 		if err != nil {
 			return nil, err
 		}
+		if rt.validate != "" && rt.validate != kind {
+			return nil, fmt.Errorf("the route validates %s requests, and this answer is %s", rt.validate, kind)
+		}
 		for _, t := range answer.templated() {
 			if err := r.checkValueTemplates(t, nil); err != nil {
 				return nil, err

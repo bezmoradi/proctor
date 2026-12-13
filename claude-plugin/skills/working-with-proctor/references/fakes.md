@@ -44,7 +44,7 @@ The first matching route wins; a request no route matches gets a 404 and is coun
 
 ## Faking an AI model
 
-A route answers as the model's API with `respond.anthropic` or `respond.openai`: text, tool calls, a stop reason and usage, streamed as server-sent events when the request asks for a stream ([Faking an AI model](../../../../docs/reference/drivers/fakes.md#faking-an-ai-model)). Point the application's SDK at the sim with its base URL setting, such as `ANTHROPIC_BASE_URL`, and give it a dummy key. Claim what the application sent the model, such as the tool results it returned, with `received`.
+A route answers as the model's API with `respond.anthropic` or `respond.openai`: text, tool calls, a stop reason and usage, streamed as server-sent events when the request asks for a stream ([Faking an AI model](../../../../docs/reference/drivers/fakes.md#faking-an-ai-model)). Point the application's SDK at the sim with its base URL setting, such as `ANTHROPIC_BASE_URL`, and give it a dummy key. Claim what the application sent the model, such as the tool results it returned, with `received`. Give the route `validate: anthropic` or `validate: openai` so a request the API would refuse, such as a tool call without its result or a thinking block changed on its way back, gets the API's 400 instead of an answer ([Checking requests as the API does](../../../../docs/reference/drivers/fakes.md#checking-requests-as-the-api-does)).
 
 ## Faults and answers as input
 

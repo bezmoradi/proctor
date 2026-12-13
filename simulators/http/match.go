@@ -36,13 +36,22 @@ func requestSegments(escaped string) []string {
 	return out
 }
 
-func (rs *Routes) match(in *incoming) (*Route, map[string]string) {
+func (rs *Routes) match(in *incoming, validate func(*Route) *refusal) (*Route, map[string]string, *refusal) {
 	for _, r := range rs.List {
-		if params, ok := r.matches(in); ok {
-			return r, params
+		params, ok := r.matchesHead(in)
+		if !ok {
+			continue
+		}
+		if r.validate != "" {
+			if why := validate(r); why != nil {
+				return r, params, why
+			}
+		}
+		if r.matchesBody(in) {
+			return r, params, nil
 		}
 	}
-	return nil, nil
+	return nil, nil, nil
 }
 
 func HostName(host string) string {
@@ -52,7 +61,7 @@ func HostName(host string) string {
 	return strings.ToLower(strings.Trim(host, "[]"))
 }
 
-func (r *Route) matches(in *incoming) (map[string]string, bool) {
+func (r *Route) matchesHead(in *incoming) (map[string]string, bool) {
 	if in.method != r.Method || len(in.segs) != len(r.segs) {
 		return nil, false
 	}
@@ -85,29 +94,33 @@ func (r *Route) matches(in *incoming) (map[string]string, bool) {
 			return nil, false
 		}
 	}
+	return params, true
+}
+
+func (r *Route) matchesBody(in *incoming) bool {
 	if r.hasBody && (!in.hasJSON || !subset(r.body, in.body)) {
-		return nil, false
+		return false
 	}
 	if (len(r.bodyPaths) > 0 || r.aiMatch != nil) && !in.hasJSON {
-		return nil, false
+		return false
 	}
 	for _, bp := range r.bodyPaths {
 		if !bp.Holds(in.body) {
-			return nil, false
+			return false
 		}
 	}
 	if r.aiMatch != nil && !r.aiMatch.holds(in.body) {
-		return nil, false
+		return false
 	}
 	if len(r.form) > 0 && !in.hasForm {
-		return nil, false
+		return false
 	}
 	for _, f := range r.form {
 		if !f.any(in.form[f.name]) {
-			return nil, false
+			return false
 		}
 	}
-	return params, true
+	return true
 }
 
 func (v valueMatch) any(values []string) bool {

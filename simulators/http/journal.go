@@ -2,6 +2,7 @@ package simhttp
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +24,7 @@ const (
 	MaxBodyKept  = 64 << 10
 	MaxBodyRead  = 16 << 20
 	Redacted     = "[redacted]"
+	entrySlack   = 1 << 10
 )
 
 type Entry struct {
@@ -42,8 +44,10 @@ type Entry struct {
 	BodyTruncated bool                `json:"body_truncated"`
 	BodyInvalid   string              `json:"body_invalid,omitempty"`
 	BodyBytes     int64               `json:"body_bytes"`
+	BodySHA256    map[string]any      `json:"body_sha256,omitempty"`
 	Status        int                 `json:"status"`
 	Fault         bool                `json:"fault"`
+	Refused       string              `json:"refused,omitempty"`
 
 	size int64
 }
@@ -104,7 +108,7 @@ func (j *Journal) query(sc fakerec.Scope) (fakerec.Answer, error) {
 	}
 	last, first := j.seq, j.dropped+1
 	j.mu.Unlock()
-	b := fakerec.NewBuilder(sc, "body", "body_text")
+	b := fakerec.NewBuilder(sc, "body", "body_text", "body_sha256")
 	b.Dropped(first, fmt.Sprintf("the sim's log, which keeps the newest %d requests and %d MiB", MaxKept, MaxKeptBytes>>20))
 	for i := range snapshot {
 		rec, err := fakerec.ToRecord(&snapshot[i])
@@ -121,6 +125,7 @@ func (j *Journal) query(sc fakerec.Scope) (fakerec.Answer, error) {
 type capture struct {
 	raw   []byte
 	total int64
+	sum   [sha256.Size]byte
 	value any
 	json  bool
 }
@@ -128,9 +133,12 @@ type capture struct {
 func readBody(r io.Reader) capture {
 	var c capture
 	buf := &bytes.Buffer{}
-	n, _ := io.Copy(buf, io.LimitReader(r, MaxBodyRead))
-	rest, _ := io.Copy(io.Discard, r)
+	h := sha256.New()
+	tee := io.TeeReader(r, h)
+	n, _ := io.Copy(buf, io.LimitReader(tee, MaxBodyRead))
+	rest, _ := io.Copy(io.Discard, tee)
 	c.raw, c.total = buf.Bytes(), n+rest
+	h.Sum(c.sum[:0])
 	if len(c.raw) > 0 && c.total <= MaxBodyRead {
 		if v, reason, _ := parseJSON(c.raw); reason == "" {
 			c.value, c.json = v, true
@@ -139,7 +147,7 @@ func readBody(r io.Reader) capture {
 	return c
 }
 
-func (rs *Routes) entry(r *http.Request, route string, body capture) *Entry {
+func (rs *Routes) entry(r *http.Request, route string, rt *Route, body capture) *Entry {
 	e := &Entry{
 		Kind:      "request",
 		At:        time.Now().UTC().Format(time.RFC3339Nano),
@@ -175,34 +183,92 @@ func (rs *Routes) entry(r *http.Request, route string, body capture) *Entry {
 			e.size += int64(len(lower) + len(v))
 		}
 	}
-	rs.keepBody(e, r.Header.Get("Content-Type"), body)
-	e.Truncated = e.BodyTruncated
+	kept := rs.redactBody(body)
+	limit := MaxBodyKept
+	if rt != nil && rt.record != nil {
+		limit = rt.record.kept
+		var cut bool
+		if e.BodySHA256, cut = rt.record.hashes(body, kept.changed); cut {
+			e.Truncated = true
+		}
+		if len(e.BodySHA256) == 0 {
+			e.BodySHA256 = nil
+		}
+	}
+	if probe, err := json.Marshal(e); err == nil {
+		limit = max(0, min(limit, fakerec.MaxEntryBytes-len(probe)-entrySlack))
+	}
+	rs.keepBody(e, r.Header.Get("Content-Type"), body, kept, limit)
+	e.Truncated = e.Truncated || e.BodyTruncated
 	e.size += int64(len(e.Body))
+	for _, v := range e.BodySHA256 {
+		if list, isList := v.([]string); isList {
+			e.size += int64(len(list) * sha256.Size * 2)
+		} else {
+			e.size += sha256.Size * 2
+		}
+	}
 	if e.BodyText != nil {
 		e.size += int64(len(*e.BodyText))
 	}
 	return e
 }
 
-func (rs *Routes) keepBody(e *Entry, contentType string, body capture) {
+type keptBody struct {
+	value   any
+	text    []byte
+	changed bool
+}
+
+func (rs *Routes) redactBody(body capture) keptBody {
+	var k keptBody
+	k.text = rs.redactFormText(body.raw)
+	if !body.json {
+		k.changed = !bytes.Equal(k.text, body.raw)
+		return k
+	}
+	k.value = body.value
+	if len(rs.redactPaths) > 0 {
+		k.value = copyJSON(body.value)
+	}
+	for _, p := range rs.redactPaths {
+		if redactPath(k.value, p) {
+			k.changed = true
+		}
+	}
+	return k
+}
+
+func copyJSON(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			out[k] = copyJSON(e)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = copyJSON(e)
+		}
+		return out
+	}
+	return v
+}
+
+func (rs *Routes) keepBody(e *Entry, contentType string, body capture, k keptBody, limit int) {
 	if len(body.raw) == 0 {
 		return
 	}
 	text := func(b []byte, cut bool) {
-		s := cutText(b, MaxBodyKept)
+		s := cutEncoded(b, limit)
 		e.BodyText = &s
-		e.BodyTruncated = cut || len(b) > MaxBodyKept
+		e.BodyTruncated = cut || len(s) < len(b)
 	}
 	if body.json {
-		v := body.value
-		if len(rs.redactPaths) > 0 {
-			v = copyJSON(v)
-		}
-		for _, p := range rs.redactPaths {
-			v = redactPath(v, p)
-		}
-		b, err := json.Marshal(v)
-		if err == nil && len(b) <= MaxBodyKept {
+		b, err := json.Marshal(k.value)
+		if err == nil && len(b) <= limit {
 			e.Body = b
 			return
 		}
@@ -211,7 +277,7 @@ func (rs *Routes) keepBody(e *Entry, contentType string, body capture) {
 			return
 		}
 	}
-	raw := rs.redactFormText(body.raw)
+	raw := k.text
 	if body.total > MaxBodyRead {
 		text(raw, true)
 		return
@@ -244,42 +310,27 @@ func (rs *Routes) redactFormText(b []byte) []byte {
 	return bytes.Join(pairs, []byte("&"))
 }
 
-func copyJSON(v any) any {
-	switch x := v.(type) {
-	case map[string]any:
-		out := make(map[string]any, len(x))
-		for k, e := range x {
-			out[k] = copyJSON(e)
-		}
-		return out
-	case []any:
-		out := make([]any, len(x))
-		for i, e := range x {
-			out[i] = copyJSON(e)
-		}
-		return out
-	}
-	return v
-}
-
-func redactPath(v any, path []string) any {
+func redactPath(v any, path []string) bool {
+	changed := false
 	switch x := v.(type) {
 	case map[string]any:
 		val, ok := x[path[0]]
-		if !ok {
-			return v
-		}
-		if len(path) == 1 {
+		switch {
+		case !ok:
+		case len(path) == 1:
 			x[path[0]] = Redacted
-		} else {
-			x[path[0]] = redactPath(val, path[1:])
+			changed = true
+		default:
+			changed = redactPath(val, path[1:])
 		}
 	case []any:
-		for i := range x {
-			x[i] = redactPath(x[i], path)
+		for _, e := range x {
+			if redactPath(e, path) {
+				changed = true
+			}
 		}
 	}
-	return v
+	return changed
 }
 
 func claimsJSON(contentType string) bool {
@@ -290,15 +341,26 @@ func claimsJSON(contentType string) bool {
 	return mt == "application/json" || strings.HasSuffix(mt, "+json")
 }
 
-func cutText(b []byte, limit int) string {
-	if len(b) <= limit {
-		return string(b)
+func cutEncoded(b []byte, limit int) string {
+	n := 0
+	for i := 0; i < len(b); {
+		r, size := utf8.DecodeRune(b[i:])
+		cost := size
+		switch {
+		case r == utf8.RuneError && size == 1:
+			cost = len(`\ufffd`)
+		case r == '"' || r == '\\' || r == '\n' || r == '\r' || r == '\t':
+			cost = len(`\n`)
+		case r < ' ' || r == '<' || r == '>' || r == '&' || r == '\u2028' || r == '\u2029':
+			cost = len(`\u003c`)
+		}
+		if n+cost > limit {
+			return string(b[:i])
+		}
+		n += cost
+		i += size
 	}
-	end := limit
-	for end > 0 && end > limit-utf8.UTFMax && !utf8.RuneStart(b[end]) {
-		end--
-	}
-	return string(b[:end])
+	return string(b)
 }
 
 func parseJSON(b []byte) (value any, reason string, syntaxOK bool) {

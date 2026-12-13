@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,7 @@ const (
 	MaxStreamEvents = 1000000
 	MaxStreamSplit  = 64
 	AllRoutes       = "*"
+	usageOmit       = "omit"
 	ThenRoute       = "route"
 	ThenKeep        = "keep"
 	openBraces      = "{{"
@@ -32,7 +34,11 @@ const (
 	templateForms   = "{{path.<name>}}, {{query.<name>}}, {{body.<path>}} and {{seq}}"
 )
 
-var headerNameRE = regexp.MustCompile("^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$")
+var (
+	headerNameRE  = regexp.MustCompile("^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$")
+	toolIDRE      = regexp.MustCompile(`^[A-Za-z0-9_-]*$`)
+	modeledBlocks = []string{"text", "tool_use", "thinking", "redacted_thinking", "compaction"}
+)
 
 var forbiddenHeaders = map[string]bool{"content-length": true, "transfer-encoding": true, "connection": true}
 
@@ -49,19 +55,23 @@ var httpFailSchema = obj(map[string]any{
 }, "route")
 
 var (
-	toolUseSchema = obj(map[string]any{"name": map[string]any{"type": "string", "minLength": 1}, "input": map[string]any{"type": []any{"object", "string"}}}, "name")
+	toolIDSchema  = map[string]any{"type": "string", "minLength": 1}
+	toolUseSchema = obj(map[string]any{"id": toolIDSchema, "name": map[string]any{"type": "string", "minLength": 1}, "input": map[string]any{"type": []any{"object", "string"}}}, "name")
 	opaqueText    = map[string]any{"type": "string", "minLength": 1}
+	rawSchema     = map[string]any{"type": "object", "properties": map[string]any{"type": map[string]any{"type": "string", "minLength": 1}}, "required": []string{"type"}}
 	blockSchema   = obj(map[string]any{
 		"text":              str,
 		"tool_use":          toolUseSchema,
 		"thinking":          obj(map[string]any{"text": str, "signature": opaqueText}, "text"),
 		"redacted_thinking": opaqueText,
 		"compaction":        obj(map[string]any{"content": map[string]any{"type": []any{"string", "null"}}, "encrypted_content": opaqueText, "signature": opaqueText}, "content"),
+		"block":             rawSchema,
 	})
 	aiStreamSchema = obj(map[string]any{
 		"pause":      str,
 		"stop_after": map[string]any{"type": "integer", "minimum": 0, "maximum": MaxStreamEvents},
 		"split":      map[string]any{"type": "integer", "minimum": 1, "maximum": MaxStreamSplit},
+		"stall":      str,
 		"error":      obj(map[string]any{"type": map[string]any{"type": "string", "minLength": 1}, "message": map[string]any{"type": "string", "minLength": 1}}, "type", "message"),
 		"drop":       map[string]any{"type": "boolean", "enum": []any{true}},
 	})
@@ -76,7 +86,7 @@ var (
 		"stop_reason":   map[string]any{"type": "string", "enum": []any{"end_turn", "max_tokens", "stop_sequence", "tool_use", "pause_turn", "refusal", "model_context_window_exceeded", "compaction"}},
 		"stop_sequence": map[string]any{"type": "string", "minLength": 1},
 		"model":         map[string]any{"type": "string", "minLength": 1},
-		"usage": obj(map[string]any{"input_tokens": count, "output_tokens": count, "iterations": map[string]any{
+		"usage": usageSchema(map[string]any{"input_tokens": count, "output_tokens": count, "cache_creation_input_tokens": count, "cache_read_input_tokens": count, "iterations": map[string]any{
 			"type":     "array",
 			"minItems": 1,
 			"items":    obj(map[string]any{"type": map[string]any{"type": "string", "enum": []any{"compaction", "message"}}, "input_tokens": count, "output_tokens": count}, "type"),
@@ -88,11 +98,11 @@ var (
 		"tool_calls": map[string]any{
 			"type":     "array",
 			"minItems": 1,
-			"items":    obj(map[string]any{"name": map[string]any{"type": "string", "minLength": 1}, "arguments": map[string]any{"type": []any{"object", "string"}}}, "name"),
+			"items":    obj(map[string]any{"id": toolIDSchema, "name": map[string]any{"type": "string", "minLength": 1}, "arguments": map[string]any{"type": []any{"object", "string"}}}, "name"),
 		},
 		"finish_reason": map[string]any{"type": "string", "enum": []any{"stop", "length", "tool_calls", "content_filter"}},
 		"model":         map[string]any{"type": "string", "minLength": 1},
-		"usage":         obj(map[string]any{"prompt_tokens": count, "completion_tokens": count}),
+		"usage":         usageSchema(map[string]any{"prompt_tokens": count, "completion_tokens": count, "prompt_tokens_details": obj(map[string]any{"cached_tokens": count}, "cached_tokens")}),
 		"stream":        aiStreamSchema,
 	})
 	answerSchema = obj(map[string]any{
@@ -105,6 +115,12 @@ var (
 		"delay":     str,
 	})
 )
+
+func usageSchema(props map[string]any) map[string]any {
+	s := obj(props)
+	s["type"] = []any{"object", "string"}
+	return s
+}
 
 var RespondArgsSchema = obj(map[string]any{
 	"route":   str,
@@ -336,23 +352,103 @@ func validateAnswer(pr problems, at string, a map[string]any) {
 		}
 	}
 	for _, kind := range []string{"anthropic", "openai"} {
-		if v, ok := a[kind].(map[string]any); ok {
-			if st, ok := v["stream"].(map[string]any); ok {
-				validateStream(pr, at+"."+kind+".stream", st)
+		v, ok := a[kind].(map[string]any)
+		if !ok {
+			continue
+		}
+		if st, ok := v["stream"].(map[string]any); ok {
+			validateStream(pr, at+"."+kind+".stream", st)
+		}
+		if u, isText := v["usage"].(string); isText && u != usageOmit {
+			pr.add(RuleArgs, at+"."+kind+".usage", "usage is %s, for an answer without usage, or a mapping of token counts", usageOmit)
+		}
+		checkToolIDs(pr, at+"."+kind, v)
+		checkRawBlocks(pr, at+"."+kind, v)
+	}
+}
+
+func checkToolIDs(pr problems, at string, ai map[string]any) {
+	seen := map[string]bool{}
+	check := func(where string, call map[string]any) {
+		id, isText := call["id"].(string)
+		if !isText {
+			return
+		}
+		if seen[id] {
+			pr.add(RuleArgs, where+".id", "id %q is another call's id in this answer; give each call its own", id)
+		}
+		seen[id] = true
+		if refs.Has(id) {
+			return
+		}
+		for _, part := range literalParts(id) {
+			if !toolIDRE.MatchString(part) {
+				pr.add(RuleArgs, where+".id", "id %q may hold only letters, digits, _ and -, and templates", id)
+				return
 			}
 		}
+	}
+	if tu, ok := ai["tool_use"].(map[string]any); ok {
+		check(at+".tool_use", tu)
+	}
+	list, _ := ai["content"].([]any)
+	for i, e := range list {
+		b, _ := e.(map[string]any)
+		if tu, ok := b["tool_use"].(map[string]any); ok {
+			check(fmt.Sprintf("%s.content[%d].tool_use", at, i), tu)
+		}
+	}
+	calls, _ := ai["tool_calls"].([]any)
+	for i, e := range calls {
+		if c, ok := e.(map[string]any); ok {
+			check(fmt.Sprintf("%s.tool_calls[%d]", at, i), c)
+		}
+	}
+}
+
+func checkRawBlocks(pr problems, at string, ai map[string]any) {
+	list, _ := ai["content"].([]any)
+	for i, e := range list {
+		b, _ := e.(map[string]any)
+		raw, ok := b["block"].(map[string]any)
+		if !ok {
+			continue
+		}
+		if t, isText := raw["type"].(string); isText && slices.Contains(modeledBlocks, t) {
+			pr.add(RuleArgs, fmt.Sprintf("%s.content[%d].block.type", at, i), "type %s is a block the sim builds itself; write it as { %s: ... }", t, t)
+		}
+	}
+}
+
+func literalParts(s string) []string {
+	var out []string
+	for {
+		j := strings.Index(s, openBraces)
+		if j < 0 {
+			return append(out, s)
+		}
+		out = append(out, s[:j])
+		end := strings.Index(s[j:], closeBraces)
+		if end < 0 {
+			return out
+		}
+		s = s[j+end+len(closeBraces):]
 	}
 }
 
 func validateStream(pr problems, at string, st map[string]any) {
 	if len(st) == 0 {
-		pr.add(RuleArgs, at, "stream needs one or more of pause, stop_after, split, error and drop")
+		pr.add(RuleArgs, at, "stream needs one or more of pause, stop_after, split, stall, error and drop")
 	}
-	if s, ok := st["pause"].(string); ok {
+	for _, k := range []string{"pause", "stall"} {
+		s, ok := st[k].(string)
+		if !ok {
+			continue
+		}
 		if refs.Has(s) {
-			pr.add(RuleArgs, at+".pause", "pause can't be a reference; write it out")
+			pr.add(RuleArgs, at+"."+k, "%s can't be a reference; write it out", k)
 		} else if d, err := time.ParseDuration(s); err != nil || d < MinDelay || d > MaxDelay {
-			pr.add(RuleArgs, at+".pause", "pause %q must be a duration from 1ms to 10m, such as 200ms", s)
+			pr.add(RuleArgs, at+"."+k, "%s %q must be a duration from 1ms to 10m, such as 200ms", k, s)
 		}
 	}
 	for _, k := range []string{"stop_after", "split"} {
@@ -368,6 +464,9 @@ func validateStream(pr problems, at string, st map[string]any) {
 		pr.add(RuleArgs, at, "stream takes error or drop, not both")
 	case (hasError || hasDrop) && !hasStop:
 		pr.add(RuleArgs, at, "error and drop need stop_after, the number of events sent before them")
+	}
+	if _, hasStall := st["stall"]; hasStall && !hasStop {
+		pr.add(RuleArgs, at, "stall needs stop_after, the number of events sent before the stream stalls")
 	}
 }
 
