@@ -1107,3 +1107,26 @@ scenarios:
             $.stdout_json.diff.expectation_changes[0]: { scenario: OS-003, step: "", what: os, from: "[linux]", to: (any system) }
             $.stdout_json.diff.expectation_changes[1]: { scenario: OS-004, step: "", what: os, from: "[darwin]", to: "[darwin, linux]" }
           length: { $.stdout_json.diff.weakenings: 3, $.stdout_json.diff.expectation_changes: 2 }
+
+  - id: DIF-030
+    name: proctor diff compares proctor-sim mcp configurations server by server, listing a changed tool, a rule that matches more or took a removed rule's place, a rule moved before another, a removed server and a widened redact as weakenings, and an added server with the other changes
+    steps:
+      - id: mcp
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/mcp/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/mcp/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 7
+            $.stdout_json.diff.weakenings[0]: { scenario: "", file: proctor/environments/sims/tools.yaml, route: notes, kind: sim_response_changed, detail: "server notes answers initialize, the lists or the start of a session differently, so what the application does with them is checked against other answers", changes: ["tool_sets.first.add_note.description: \"adds a note\" -> \"adds any note\""], assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[1].kind: sim_route_match_widened
+            $.stdout_json.diff.weakenings[1].changes: ["match.params.arguments: removed"]
+            $.stdout_json.diff.weakenings[2].kind: sim_route_match_widened
+            $.stdout_json.diff.weakenings[2].changes: ["match.params.name: removed"]
+            $.stdout_json.diff.weakenings[3].kind: sim_response_changed
+            $.stdout_json.diff.weakenings[4]: { scenario: "", file: proctor/environments/sims/tools.yaml, route: notes, kind: sim_route_match_widened, detail: "server notes's rule for tools/call moved before the rule for tools/call {\"name\":\"add_note\"} and may answer what that rule answered", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[5]: { scenario: "", file: proctor/environments/sims/tools.yaml, route: local, kind: sim_route_removed, detail: "server local was removed, so a client of it no longer reaches the sim's answers", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[6].kind: sim_redact_widened
+            $.stdout_json.diff.weakenings[6].changes: ["redact.json_paths: + \"params.arguments.body\""]
+            $.stdout_json.diff.expectation_changes: [{ scenario: proctor/environments/sims/tools.yaml, step: server extra, what: sim_route_added, from: (none), to: server extra }]

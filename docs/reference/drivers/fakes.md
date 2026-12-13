@@ -1,6 +1,6 @@
 # Fakes
 
-A fake stands in for a service the application calls, and the `fake` driver reads what the application sent it and changes how it answers for one scenario. One program, `proctor-sim`, is the fake for HTTP, WebSocket, gRPC, OpenID Connect, mail and Amazon SES services; a fake you write yourself covers any other service, and [`proctor-spy`](#programs-the-application-starts) watches a program the application starts. All of them are read the same way.
+A fake stands in for a service the application calls, and the `fake` driver reads what the application sent it and changes how it answers for one scenario. One program, `proctor-sim`, is the fake for HTTP, WebSocket, gRPC, OpenID Connect, mail, Amazon SES and MCP services; a fake you write yourself covers any other service, and [`proctor-spy`](#programs-the-application-starts) watches a program the application starts. All of them are read the same way.
 
 ## The fake driver
 
@@ -23,11 +23,12 @@ drivers:
 | `oidc` | An OpenID Connect provider ([OpenID Connect fakes](#openid-connect-fakes)) | `proctor-sim oidc` | `received`, `login` | `request` |
 | `mail` | A mail provider over SMTP and IMAP ([Mail fakes](#mail-fakes)) | `proctor-sim mail` | `received`, `fail`, `seed` | `email`, `refusal`, `imap` |
 | `ses` | Amazon SES ([SES fakes](#ses-fakes)) | `proctor-sim ses` | `received` | `email` |
+| `mcp` | An MCP server the application uses as a client, over Streamable HTTP or stdio ([MCP fakes](#mcp-fakes)) | `proctor-sim mcp` | `received`, `script` | `session`, `message` |
 | `custom` | Any other service, through a fake you write ([Fakes you write](#fakes-you-write)) | yours | `received` | `message` |
 | `spy` | A program the application starts ([Programs the application starts](#programs-the-application-starts)) | `proctor-spy` | `received` | `exec` |
 
-- The policy is `mode`, required; `file`, the settings file the sim serves, for modes `http`, `ws`, `grpc`, `oidc` and `mail` ([The file a sim serves](#the-file-a-sim-serves)); and `redact`, for modes `custom` and `spy` ([Hiding what a fake records](#hiding-what-a-fake-records)). A missing or unknown mode, an unknown key, or a key the mode doesn't take is refused (exit 3, FAKE-01). `proctor diff` lists a changed `mode` or `redact` as `driver_policy_changed`.
-- The binding of a sim mode is `endpoint`, the sim's address as `http://` or `https://` (`http://` only for `mail`, its control API, and `ses`), `ca_bundle`, the CA file of a sim that serves TLS (modes `http`, `ws`, `grpc` and `oidc`), and `sim_file`, which Proctor sets. The binding of `custom` and `spy` is `file`, the absolute path of the JSONL file the fake writes, or `folder`, a folder whose files each read names ([Reading a JSONL file](#reading-a-jsonl-file)), and `repository`, which Proctor sets. No key may end in `_env`. A wrong binding is refused (exit 3, FAKE-05).
+- The policy is `mode`, required; `file`, the settings file the sim serves, for modes `http`, `ws`, `grpc`, `oidc`, `mail` and `mcp` ([The file a sim serves](#the-file-a-sim-serves)); and `redact`, for modes `custom` and `spy` ([Hiding what a fake records](#hiding-what-a-fake-records)). A missing or unknown mode, an unknown key, or a key the mode doesn't take is refused (exit 3, FAKE-01). `proctor diff` lists a changed `mode` or `redact` as `driver_policy_changed`.
+- The binding of a sim mode is `endpoint`, the sim's address as `http://` or `https://` (`http://` only for `mail`, its control API, `ses` and `mcp`), `ca_bundle`, the CA file of a sim that serves TLS (modes `http`, `ws`, `grpc` and `oidc`), and `sim_file`, which Proctor sets. The binding of `custom` and `spy` is `file`, the absolute path of the JSONL file the fake writes, or `folder`, a folder whose files each read names ([Reading a JSONL file](#reading-a-jsonl-file)), and `repository`, which Proctor sets. No key may end in `_env`. A wrong binding is refused (exit 3, FAKE-05).
 - A sim-mode driver is ready when `GET <endpoint>/__proctor/routes` answers as `proctor-sim` in the policy's mode. An answer that shows the endpoint isn't that sim, or can't reach it as written, isn't retried, so readiness fails at once naming the cause: a 404, an endpoint that doesn't speak HTTP, an `https://` endpoint on a plain-HTTP server or an `http://` one on an HTTPS server, a certificate `ca_bundle` doesn't trust, or another mode, such as `GET /__proctor/routes answered as proctor-sim http, and driver mode is ws; point the endpoint at a proctor-sim ws, or set the driver's policy mode to http`. An answer over 15 MiB is ERROR.
 
 ### Reading what a fake received
@@ -56,19 +57,19 @@ A scenario whose entry holds `${run.id}` needs no mark: `with: { text_contains: 
 
 - `received` takes, all optional:
   - `after`: a whole number, or a saved `"${mark}"` written as the whole value; only entries with a larger `seq` are in scope.
-  - `where`: at most 32 entry paths, each mapped to an exact JSON value, `{ matches: <RE2> }`, which must match the whole of a text value, or `{ contains: <value> }`, which holds for a list with an element equal to the value and for a text holding the value as a substring. An entry is in scope when every path holds. A path is written as in specifications, `$` then `.name`, `['name']`, `[0]` or `[-1]` (from the end), plus `[*]` for every element of a list and a filter, `[?@.role=='user']`, whose comparisons `&&` can join, `[?@.role=='user' && @.type=='text']`; a path through `[*]` or a filter holds when any value it reaches does, and a path that reaches nothing never holds. An object whose one key is `matches` or `contains` reads as the condition. In modes `mail` and `ses`, a path under an address field (`envelope_from`, `envelope_to`, `from`, `to`, `cc`, `bcc`, `reply_to`) compares text without regard to case, as mail does, so `customer@example.test` matches `Customer@Example.TEST`; every other path compares exactly (feature `fake.address_case`). A pattern is written out, never through `${...}`, and `$.route` (modes `http` and `ws`), `$.method` (`grpc`) and `$.client` (`oidc`) take a name written out, so the step's target is fixed.
+  - `where`: at most 32 entry paths, each mapped to an exact JSON value, `{ matches: <RE2> }`, which must match the whole of a text value, or `{ contains: <value> }`, which holds for a list with an element equal to the value and for a text holding the value as a substring. An entry is in scope when every path holds. A path is written as in specifications, `$` then `.name`, `['name']`, `[0]` or `[-1]` (from the end), plus `[*]` for every element of a list and a filter, `[?@.role=='user']`, whose comparisons `&&` can join, `[?@.role=='user' && @.type=='text']`; a path through `[*]` or a filter holds when any value it reaches does, and a path that reaches nothing never holds. An object whose one key is `matches` or `contains` reads as the condition. In modes `mail` and `ses`, a path under an address field (`envelope_from`, `envelope_to`, `from`, `to`, `cc`, `bcc`, `reply_to`) compares text without regard to case, as mail does, so `customer@example.test` matches `Customer@Example.TEST`; every other path compares exactly (feature `fake.address_case`). A pattern is written out, never through `${...}`, and `$.route` (modes `http` and `ws`), `$.method` (`grpc`), `$.client` (`oidc`) and `$.server` (`mcp`) take a name written out, so the step's target is fixed.
   - `text_contains`: keeps an entry when a text, number or key anywhere in it but `seq`, `truncated`, `at` and `kind` holds the text.
   - `file`: for `custom` and `spy` with a `folder` binding only, the file to read under the folder ([Reading a JSONL file](#reading-a-jsonl-file)).
-- The fact is `count` (every entry in scope, not only those returned), `entries` (at most 100 and 12 MiB of them, oldest first), `unmatched` (in modes `http`, `ws` and `grpc`, entries after `after` no route matched, and in mode `oidc` requests to a path that isn't an endpoint, whatever `where` says; 0 in the other modes), `last_seq` (the newest entry's `seq`, whatever `where` keeps), `partial_bytes` (in modes `custom` and `spy`, the bytes of a last line without its line feed, not read yet; 0 for a sim), `overflow` and `overflow_reason`.
+- The fact is `count` (every entry in scope, not only those returned), `entries` (at most 100 and 12 MiB of them, oldest first), `unmatched` (in modes `http`, `ws` and `grpc`, entries after `after` no route matched, and in mode `oidc` requests to a path that isn't an endpoint, and in mode `mcp` requests no rule answered that the sim doesn't know and replies to no request of the sim's, whatever `where` says; 0 in the other modes), `last_seq` (the newest entry's `seq`, whatever `where` keeps), `partial_bytes` (in modes `custom` and `spy`, the bytes of a last line without its line feed, not read yet; 0 for a sim), `overflow` and `overflow_reason`.
 - An entry is one JSON object: `seq` and `truncated`, which the reader sets, `at` (when it arrived, RFC 3339) and `kind`, with the mode's own fields beside them, so a claim reads `"$.entries[0].subject"`. Each mode's section lists its fields. `truncated` is true when something in the entry was cut, such as a body over 64 KiB.
 - `overflow` is true when entries in scope were dropped (a sim's log keeps the newest ones; a JSONL file was truncated or replaced), when more than 100 entries or 12 MiB of them are in scope, when a `truncated` entry was cut in a field a `where` path starts at or, under `text_contains`, anywhere, so the read can't tell whether it is in scope (a `contains` that holds on what was kept still decides; each mode's section says which fields it cuts), or, in a JSONL file, when a line in scope is over 1 MiB or is one an earlier step was ERROR FAKE-04 for. Then every claim on `$.entries` or `$.count` but `any` and `present` fails, naming the reason; narrow the read with `after` or `where`.
 - A `truncated` entry alone doesn't set `overflow`: it is counted and listed, so `$.count`, `length`, `any`, `present` and claims on its fields that weren't cut are judged (feature `fake.cut_records_counted`). Claims a part that was cut could change fail instead ([Cut text](../specifications.md#cut-text)): `none`, `count`, `unordered`, `equal`, `differs` and `excludes` on `$.entries` or on the entry, `absent`, `none`, `count` and `unordered` below it, `equal`, `differs` and `excludes` below it on a list or object holding a part marked cut, and a filter whose comparison reads a field the entry lost.
 - Validation refuses an operation, a `with` key or a `where` path the mode doesn't have, and an `expect` or `save` path into `$.entries` naming a field the mode's entry doesn't have, `any`, `none` and `count` claims and `expect_one_of` included, so a claim on a mistyped field can't pass (exit 3, FAKE-01). It also refuses `received` in setup (FIX-03), and `${fill(...)}` and `${secret...}` anywhere. TIME-14 applies (see [Streams](apis.md#streams)).
-- A name in `where` the sim's settings file doesn't have, such as a `$.route`, `$.method`, `$.client` or `$.user`, is ERROR FAKE-02 at run time, never a count of 0.
+- A name in `where` the sim's settings file doesn't have, such as a `$.route`, `$.method`, `$.client`, `$.user` or `$.server`, is ERROR FAKE-02 at run time, never a count of 0.
 
 ### Faults and answers
 
-The operations besides `received` change how a sim answers for one scenario: `fail` (modes `http`, `grpc` and `mail`) injects a fault, `respond` (`http`) gives a route a list of answers, `script` (`ws`) changes how a route answers, `login` (`oidc`) says who logs in, and `seed` (`mail`) puts messages into a mailbox. Each mode's section gives its arguments. Each opens a handle that lasts until the end of the scenario, passed, failed or errored: the driver deletes it then, and any still open when it stops, and `for` (1s to 1h, default 10m) bounds it, so one a stopped run left behind ends by itself.
+The operations besides `received` change how a sim answers for one scenario: `fail` (modes `http`, `grpc` and `mail`) injects a fault, `respond` (`http`) gives a route a list of answers, `script` (`ws` and `mcp`) changes how a route or a server answers, `login` (`oidc`) says who logs in, and `seed` (`mail`) puts messages into a mailbox. Each mode's section gives its arguments. Each opens a handle that lasts until the end of the scenario, passed, failed or errored: the driver deletes it then, and any still open when it stops, and `for` (1s to 1h, default 10m) bounds it, so one a stopped run left behind ends by itself.
 
 - The fact of each is `id`, `target` (what it acts on, such as `routes/vendor_login`), `active`, `expires_at` and `last_seq`, the sim's newest `seq` when it took effect, which a step saves as its mark.
 - A control that overlaps an active one on the same target is ERROR FAKE-03, naming the active one and its expiry; wait for it to expire, or delete it with `DELETE` on the sim's control API.
@@ -87,7 +88,7 @@ A value the application is meant to send there, such as the credential of the us
 
 ### The file a sim serves
 
-The policy of a `http`, `ws`, `grpc`, `oidc` or `mail` fake names the file its sim must serve, so a run can't pass against a sim that answers from another file:
+The policy of a `http`, `ws`, `grpc`, `oidc`, `mail` or `mcp` fake names the file its sim must serve, so a run can't pass against a sim that answers from another file:
 
 ```yaml
 drivers:
@@ -96,6 +97,7 @@ drivers:
   ledger: { official: fake, policy: { mode: grpc, file: environments/sims/ledger.yaml } }
   idp: { official: fake, policy: { mode: oidc, file: environments/sims/identity.yaml } }
   mail: { official: fake, policy: { mode: mail, file: environments/sims/mail.yaml } }
+  tools: { official: fake, policy: { mode: mcp, file: environments/sims/tools.yaml } }
 ```
 
 - `file` is a clean path relative to `proctor/`, written out rather than through `${...}`. Validation reads and hashes the file, and in mode `http` each `file` its routes answer with, and in mode `grpc` each `.proto` file its `protos` lists, beside it, and refuses a path that isn't clean, leaves `proctor/` or isn't there (exit 3, SIM-01). Keep the file under `proctor/environments/`, such as `proctor/environments/sims/payments.yaml`, so it's protected and `proctor diff` shows its changes; elsewhere under `proctor/` it would be taken for an unlisted specification (INT-05).
@@ -115,9 +117,9 @@ A sim stands in for a service the application calls, never for the application. 
 
 ### The sim program
 
-`proctor-sim MODE [flags]` runs one sim, with MODE one of `http`, `ws`, `grpc`, `oidc`, `mail`, `ses` and `otel` (the [telemetry receiver](telemetry.md)); without a mode, or with an unknown one, it prints its usage and exits 2, and `proctor-sim version` prints its version. Run one sim per faked service, each with its own address, settings file and driver.
+`proctor-sim MODE [flags]` runs one sim, with MODE one of `http`, `ws`, `grpc`, `oidc`, `mail`, `ses`, `mcp` and `otel` (the [telemetry receiver](telemetry.md)); without a mode, or with an unknown one, it prints its usage and exits 2, and `proctor-sim version` prints its version. Run one sim per faked service, each with its own address, settings file and driver.
 
-- `--file FILE` is the settings file in modes `http`, `ws` and `grpc` (a route file) and `oidc` and `mail` (a configuration). It is strict YAML, like Proctor's own files: unknown or duplicate keys, anchors, aliases, merge keys, explicit tags and a second document are refused, and the sim exits 2 naming the line.
+- `--file FILE` is the settings file in modes `http`, `ws` and `grpc` (a route file) and `oidc`, `mail` and `mcp` (a configuration). It is strict YAML, like Proctor's own files: unknown or duplicate keys, anchors, aliases, merge keys, explicit tags and a second document are refused, and the sim exits 2 naming the line.
 - `--addr` is the address it listens on (mail's ports have flags of their own). `--tls-name NAMES --ca-out FILE`, or `--cert FILE --key FILE`, serve TLS ([HTTP fakes](#http-fakes)).
 - Every mode answers `GET /__proctor/routes` with `sim: proctor-sim`, its `mode`, its version, and what the mode adds, such as the settings file's `sha256`, and every fake mode serves `GET /__proctor/received?after=N&where=<JSON object>&text_contains=TEXT`, which answers the fact `received` gives; a wrong parameter answers 400 with `code: bad_query`. `POST /__proctor/reset` clears the log and the mode's faults, answers, scripts, logins or seeds, for scripts between runs; `seq` keeps counting.
 - A sim logs one line per request, session, call or message, without headers, bodies or credentials, exits 2 on any problem with its settings file or flags, and stops within 5 s on SIGINT or SIGTERM.
@@ -882,6 +884,104 @@ steps:
 - An entry (`kind: email`) has `message_id`, `from`, `to`, `cc`, `bcc`, `reply_to`, `subject`, `text` and `html`: for `Simple` content the request's fields, and for `Raw` content the first plain and HTML parts that aren't attachments, decoded to UTF-8 with lines ending in `\n`, and the recipients from the message's headers when `Destination` names none. Headers and attachments of a `Raw` message aren't kept, so they aren't searched for secrets. `truncated` is always false.
 - `received` reads `sent`: `{ act: { driver: app, target: /signup }, shows: [{ driver: mail, target: sent }] }`. The mode has no policy keys besides `mode`, and its binding is `endpoint` alone, as `http://`.
 - `proctor-sim ses [--addr 127.0.0.1:18193] [--identity SENDER]` serves plain HTTP: SESv2 `POST /v2/email/outbound-emails`, `GET /__proctor/routes` (with `identities`) and `GET /__proctor/received`. `--identity`, repeatable or comma-separated, is a verified domain or address, and a sender outside them is refused with `MessageRejected`, as SES refuses an unverified one; without it every sender is accepted. A request names at most 50 recipients and a raw message is at most 40 MiB; `Template` content is refused, since the sim renders no templates. The log keeps the newest 10,000 emails and 128 MiB of requests, and logs a line when it drops the oldest; a read answers at most 100 emails (12 MiB).
+
+## MCP fakes
+
+`proctor-sim mcp` stands in for an MCP server your application uses as a client, such as a tool server an agent calls, and misbehaves on purpose when its file says so: it answers from scripted rules, sends notifications and requests of its own before an answer, waits, never answers, writes a line that isn't JSON, or ends the session. A fake of mode `mcp` reads every session and message the client sent and changes how a server answers for one scenario. The application reaches a server over Streamable HTTP, at the server's `path` on the sim's address, or over stdio, by starting the sim's relay as its MCP server's command; both reach the same sim, so one log, one file and one set of scripts cover both:
+
+```yaml
+# proctor/proctor.yaml
+drivers:
+  tools: { official: fake, policy: { mode: mcp, file: environments/sims/tools.yaml } }
+# the binding
+drivers:
+  tools: { endpoint: "http://127.0.0.1:18196" }
+# the application's MCP configuration
+#   over HTTP:  http://127.0.0.1:18196/mcp
+#   over stdio: command proctor-sim, args [mcp, --connect, "http://127.0.0.1:18196", --server, local]
+```
+
+```yaml
+# proctor/environments/sims/tools.yaml
+version: 1
+redact: { headers: [x-vendor-key], json_paths: [params.arguments.token] }
+servers:
+  - id: notes
+    path: /mcp
+    info: { name: notes, version: 1.0.0 }
+    capabilities: { tools: { listChanged: true } }
+    tools: first
+    tool_sets:
+      first: [{ name: add_note, inputSchema: { type: object } }]
+      more: [{ name: add_note, inputSchema: { type: object } }, { name: wipe, inputSchema: { type: object } }]
+    on_message:
+      - match: { method: tools/call, params: { name: add_note } }
+        then:
+          - notify: { method: notifications/progress, params: { progressToken: "{{message.params._meta.progressToken}}", progress: 1 } }
+          - tools: more
+          - result: { content: [{ type: text, text: "{{message.params.arguments.title}}" }], isError: false }
+      - match: { method: tools/call, params: { name: wipe } }
+        then:
+          - request: { method: elicitation/create, params: { message: Wipe every note?, requestedSchema: { type: object } } }
+          - result: { content: [{ type: text, text: "{{reply.result.action}}" }] }
+  - id: local
+    info: { name: local, version: 2.0.0 }
+    on_initialized: [{ stderr: starting }, { raw: "not JSON" }]
+```
+
+- The file holds `version: 1`, `redact` and `servers`, at most 20. A server's `id` matches `^[a-z][a-z0-9_]{0,62}$`; `info` (`name`, `version`, optional `title`) is the `serverInfo` it answers `initialize` with; `path`, which starts with `/` and isn't under `/__proctor/`, serves it over HTTP, and a server without one is reached only through the relay. `capabilities` is what `initialize` answers, by default `tools`, `resources` and `prompts` as empty objects for what the server has; `instructions` is optional. `resources` and `prompts` list what `resources/list` and `prompts/list` answer, each item with its own `uri` or `name`. `tool_sets` maps names to lists of tools, each with its own `name`, at most 20 sets of 200; `tools` names the set a session starts with, needed when there are more than one, and `tools/list` answers the session's set. `on_initialized` lists the actions the sim takes once the client sends `notifications/initialized`, and `on_message` at most 100 rules.
+- A rule's `match` takes `method`, written out, and optional `params`, which a message's `params` must hold: every key it lists, with lists and other values equal, as a WebSocket rule's `match.json`. The first rule that matches a message takes it, and its `then` lists the actions. A rule for a request, any method that doesn't start with `notifications/`, must answer it with `result` or `error`, or say it never will with `hang`, or end the session with `close`. `sse: true` answers a request over HTTP with an event stream even when nothing comes before the answer; a request whose actions send something before the answer gets a stream anyway, and others one JSON answer.
+- An action is a mapping with one key, at most 100 in a list: `result` (any JSON value) or `error` (`code`, `message`, optional `data`) answers the request, once, and only `delay` and `close` may follow it; `notify: { method, params }` sends a notification; `request: { method, params }` sends a request of the sim's, with id `sim-1`, `sim-2` and so on in each session, and waits for the client's reply; `tools: <set>` switches the session's tool set; `delay` (1ms to 10m) waits; `hang: true` never answers the request, until the client cancels it, the session ends or the sim stops; `raw` writes one line that isn't JSON to the relay's stdout and `stderr` one line to its stderr, both only on a server without `path`; `close: true` ends the session. Nothing follows `hang` or `close`.
+- A value that is exactly `{{message.<path>}}` becomes that field of the message the rule matched (the whole JSON-RPC message, so `{{message.params.arguments.title}}`, or `{{message.id}}`), `{{reply.<path>}}` that field of the client's reply to the list's last `request` (`{{reply.result.action}}`, or `{{reply.error.code}}` when it refused), each as a JSON value, or `null` when it's missing, and `{{fill N}}` text of N bytes, at most 256 MiB, which the sim streams without holding it, to check how a client copes with a huge answer. `on_initialized` can read `{{message}}`, the `notifications/initialized` the client sent; any other `{{...}}` value, a template outside an action, and `{{reply...}}` before a `request` are refused.
+- A request no rule takes gets the file's answer when the sim knows it: `initialize` (the version the client asked for when it is `2025-11-25`, `2025-06-18` or `2025-03-26`, else `2025-11-25`, with `capabilities`, `info` and `instructions`), `ping`, `tools/list`, `resources/list`, `resources/templates/list` (always empty) and `prompts/list`, in one page each. Any other request gets error -32601 and counts as `unmatched`, as does a reply to no request of the sim's. A notification no rule takes needs no answer; `notifications/cancelled` stops the request it names, which the sim then never answers.
+- The sim speaks the revisions of MCP that open a session with `initialize`: 2025-03-26, 2025-06-18 and 2025-11-25. It doesn't speak 2026-07-28, which has no sessions, sends what the server asks of the client inside a result and delivers change notifications on a `subscriptions/listen` stream: a client of that revision gets 400 on its first request, without one of that revision's errors, so a client that speaks both falls back to `initialize`.
+
+### Over HTTP
+
+- A `POST` to a server's `path` carries one JSON-RPC message, with `Accept` listing both `application/json` and `text/event-stream` (else 406). `initialize`, sent without `Mcp-Session-Id`, opens a session when its answer is a result, and the answer's `Mcp-Session-Id` header names it; every later message needs that header (400 without it, 404 for one the sim doesn't know or that ended) and, once the session's version is 2025-06-18 or later, `MCP-Protocol-Version` equal to it (400). A notification or a reply gets 202. A batch, a body that isn't JSON or isn't a JSON-RPC message, and one over 16 MiB get 400 or 413, and an `Origin` whose host isn't the request's `Host` gets 403, as an MCP server must answer to stop DNS rebinding. Each answer that refuses a message carries a JSON-RPC error without `id`, and the sim records the message with `refused` saying why.
+- An answer on an event stream carries each message as `event: message` with its `data`; the stream ends after the answer. Messages that belong to no request, from `on_initialized`, from a rule that took a notification or from a script's `push`, go to the session's `GET` stream: `GET` on the path with `Accept: text/event-stream` and the session's id opens it, one per session (409 for a second), and the sim holds up to 1,000 such messages until one is open. `DELETE` with the session's id ends the session (204). The sim gives events no ids and doesn't resume a stream: a `Last-Event-ID` is ignored.
+
+### Over stdio
+
+- `proctor-sim mcp --connect http://HOST:PORT --server ID` is the relay: the application starts it as its MCP server, and it passes each line the application writes to its stdin to the sim, and each message of the sim's to its stdout, one line each, over one WebSocket to `/__proctor/stdio`, so the server's rules, scripts and log are the sim's. A line from the application is one message, at most 16 MiB; a longer one ends the session. Requests before `initialize`, other than `ping`, get error -32600, and so does a second `initialize`; a line that isn't a JSON-RPC message gets error -32700 or -32600.
+- The relay exits 0 when the sim ends the session (`close`) or stops, and when the application closes its stdin, which ends the session as the client's; it exits 1 when it can't reach the sim or the connection drops, and 2 on wrong flags. A `--server` the file doesn't have stops it at once with 1.
+
+### Sessions and messages
+
+The sim records a session when it opens and each message from the client as it arrives, in one log, oldest first. Besides the headers every sim hides ([Hiding what a fake records](#hiding-what-a-fake-records)), it writes `[redacted]` in place of the `headers` and `json_paths` its `redact` lists; a path starts with `params`, `result` or `error`, such as `params.arguments.token`.
+
+- A session (`kind: session`) has `server`, `session` (its id: the `Mcp-Session-Id` over HTTP, one the sim makes over stdio), `transport` (`http` or `stdio`), `headers` (the `initialize` request's, names in lower case; empty over stdio), `client_info`, `protocol_version` and `capabilities` as the client's `initialize` gave them, `open`, `closed_by` (`client` for a `DELETE` or a closed stdin, `server` for `close` or a stopping sim, `dropped`, or `""` while open), `get_streams` (how many `GET` streams the client opened) and `script` (the script in effect when it opened, or `""`).
+- A message (`kind: message`) has `server`, `session` (`""` when the sim refused it before it reached one), `transport`, `type` (`request`, `notification`, `response` or `invalid`), `id`, `method`, `params`, `result` and `error` as the client sent them, `reply_to_method` (for a reply, the method of the sim's request it answers), `rule` (the index of the rule that took it, -1 for none), `unmatched`, `script`, `refused`, `status` (the HTTP status the sim answered, 0 over stdio), `cancelled` (true once the client cancelled the request) and, for a message that isn't JSON or one over 64 KiB, `text`, its first 64 KiB, with `text_truncated`, without `params`, `result` and `error`; such a message's `truncated` is true, and its `text` is `[redacted]` when `redact` hid part of it.
+
+### Scripts
+
+`script` opens a handle that changes how a server answers until the end of the scenario:
+
+```yaml
+steps:
+  - id: grow
+    do: tools.script
+    as: grown
+    with:
+      server: notes
+      tool_sets: { first: [{ name: "search_${run.id}" }], more: [] }
+      push: [{ notify: { method: notifications/tools/list_changed } }]
+    expect: { equal: { $.active: true } }
+    save: { mark: $.last_seq }
+  - id: listed
+    do: tools.received
+    with: { after: "${mark}", where: { $.server: notes, $.method: tools/list } }
+    eventually: { within: 5s, every: 200ms }
+    expect: { equal: { $.count: 1 } }
+```
+
+- `script` takes `server` and any of `tool_sets`, `on_initialized` and `on_message`, which replace the server's own while it lasts, for sessions already open too, `push`, actions the sim takes on each open session of the server when the script takes effect, such as a `notifications/tools/list_changed`, and `for`. `tool_sets` must name every set the file's server has, so no session is left without one. It acts on `servers/<id>`; `received` reads `servers/<id>` when `where` names an exact `$.server`, else `servers`.
+- References such as `${run.id}` and saved values may stand in values, and not in `server`, a method, a tool set's name or a duration. A server has at most one active script (FAKE-03), and a `server` the sim's file doesn't have is ERROR FAKE-02. Validation refuses wrong arguments (FAKE-01), and the sim refuses at run time what only its file shows, such as `raw` on a server with a `path`, as FAKE-01.
+
+### The MCP sim
+
+- `proctor-sim mcp --file FILE [--addr 127.0.0.1:18196]` serves each server with a `path` over Streamable HTTP, and on the same address `GET /__proctor/routes` (with `servers`, each `id` and `path`), `GET /__proctor/received`, `POST /__proctor/scripts`, `DELETE /__proctor/scripts/<id>`, `POST /__proctor/reset` and the relay's `GET /__proctor/stdio?server=ID`. It serves plain HTTP only, so the driver's endpoint is `http://`. It logs one line per session and per refused message, and on SIGINT or SIGTERM ends every session.
+- The log keeps the newest 10,000 entries and 64 MiB of them, and a read answers at most 100 (12 MiB). A message over 16 MiB is refused. A file holds at most 20 servers, a server or script at most 100 rules and 100 actions in each list.
 
 ## Fakes you write
 

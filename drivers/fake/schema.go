@@ -15,6 +15,7 @@ const (
 	ModeOIDC   = "oidc"
 	ModeMail   = "mail"
 	ModeSES    = "ses"
+	ModeMCP    = "mcp"
 	ModeCustom = "custom"
 	ModeSpy    = "spy"
 
@@ -26,7 +27,7 @@ const (
 	OpSeed     = "seed"
 )
 
-var Modes = []string{ModeHTTP, ModeWS, ModeGRPC, ModeOIDC, ModeMail, ModeSES, ModeCustom, ModeSpy}
+var Modes = []string{ModeHTTP, ModeWS, ModeGRPC, ModeOIDC, ModeMail, ModeSES, ModeMCP, ModeCustom, ModeSpy}
 
 var (
 	str          = map[string]any{"type": "string"}
@@ -103,6 +104,14 @@ var modes = map[string]modeSpec{
 	}},
 	ModeSES: {sim: true, ops: []string{OpReceived}, kinds: []string{"email"}, noun: "email", target: sentTarget, fields: map[string]any{
 		"message_id": str, "from": str, "to": stringList, "cc": stringList, "bcc": stringList, "reply_to": stringList, "subject": str, "text": str, "html": str,
+	}},
+	ModeMCP: {sim: true, settings: true, ops: []string{OpReceived, OpScript}, kinds: []string{"message", "session"}, noun: "entry", target: serversTarget, fields: map[string]any{
+		"server": str, "session": str, "transport": map[string]any{"type": "string", "enum": []string{"http", "stdio"}},
+		"type": map[string]any{"type": "string", "enum": []string{"request", "notification", "response", "invalid"}}, "id": map[string]any{"type": []string{"string", "integer"}},
+		"method": str, "params": true, "result": true, "error": true, "reply_to_method": str, "rule": intSchema, "unmatched": boolSchema, "script": str,
+		"refused": str, "text": str, "text_truncated": boolSchema, "status": count, "cancelled": boolSchema,
+		"headers": stringLists, "client_info": true, "protocol_version": str, "capabilities": true, "open": boolSchema,
+		"closed_by": map[string]any{"type": "string", "enum": []string{"", "client", "server", "dropped"}}, "get_streams": count,
 	}},
 	ModeCustom: {ops: []string{OpReceived}, kinds: []string{"message"}, noun: "message", target: messagesTarget, fields: map[string]any{
 		"to": str, "from": str, "headers": map[string]any{"type": "object", "additionalProperties": stringList}, "body": true, "body_base64": str, "meta": map[string]any{"type": "object"},

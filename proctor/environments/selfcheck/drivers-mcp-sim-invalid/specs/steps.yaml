@@ -1,0 +1,38 @@
+scenarios:
+  - id: MS-201
+    name: refused scripts and reads of an mcp fake
+    steps:
+      - id: two-actions
+        do: notes.script
+        as: a
+        with: { server: notes, push: [{ notify: { method: notifications/tools/list_changed }, delay: 1s }] }
+        expect: { equal: { $.active: true } }
+      - id: answer-in-push
+        do: notes.script
+        as: b
+        with: { server: notes, push: [{ result: { content: [] } }] }
+        expect: { equal: { $.active: true } }
+      - id: reply-before-request
+        do: notes.script
+        as: c
+        with: { server: notes, on_message: [{ match: { method: tools/call }, then: [{ result: { text: "{{reply.result}}" } }] }] }
+        expect: { equal: { $.active: true } }
+      - id: unanswered
+        do: notes.script
+        as: d
+        with: { server: notes, on_message: [{ match: { method: tools/list }, then: [{ notify: { method: notifications/message } }] }] }
+        expect: { equal: { $.active: true } }
+      - id: after-hang
+        do: notes.script
+        as: e
+        with: { server: "${run.id}", on_message: [{ match: { method: ping }, then: [{ hang: true }, { stderr: "two\nlines" }] }] }
+        expect: { equal: { $.active: true } }
+      - id: nothing
+        do: notes.script
+        as: f
+        with: { server: notes, for: 2h }
+        expect: { equal: { $.active: true } }
+      - id: read
+        do: notes.received
+        with: { where: { $.server: Notes, $.kind: request } }
+        expect: { equal: { $.count: 0 } }

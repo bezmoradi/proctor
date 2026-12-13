@@ -461,7 +461,7 @@ func leakFailure(sr StepResult, leaks []leak, n int, t timing, h *host) StepResu
 			sr.Message = fmt.Sprintf("%s is in how the application started the program %s watches, at %s (shown as %s): the program, and whoever can list the machine's processes, gets it; if the application is meant to pass it there, list that place under the driver's policy redact in proctor.yaml", first.what, h.name, first.path, redacted)
 		default:
 			file := "route file"
-			if h.mode == model.FakeOIDC {
+			if h.mode == model.FakeOIDC || h.mode == model.FakeMCP {
 				file = "sim's configuration"
 			}
 			sr.Message = fmt.Sprintf("%s is in what the application sent to %s, the fake of a service it calls, at %s (shown as %s): the real service would get it; if the application is meant to send it there, list that place under the %s's redact", first.what, h.name, first.path, redacted, file)

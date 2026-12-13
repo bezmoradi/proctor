@@ -1,0 +1,15 @@
+version: 1
+redact: { json_paths: [params.arguments.token] }
+servers:
+  - id: notes
+    path: /mcp
+    info: { name: notes, version: "1.0.0" }
+    tool_sets:
+      first: [{ name: add_note, description: adds a note }]
+    on_message:
+      - match: { method: tools/call, params: { name: add_note, arguments: { kind: plain } } }
+        then: [{ result: { content: [] } }]
+      - match: { method: tools/call, params: { name: wipe } }
+        then: [{ error: { code: -32000, message: refused } }]
+  - id: local
+    info: { name: local, version: "1" }

@@ -1,0 +1,38 @@
+version: 1
+redact: { headers: [x-vendor-key], json_paths: [params.arguments.secret] }
+servers:
+  - id: notes
+    path: /mcp
+    info: { name: notes-sim, version: "1.0.0" }
+    capabilities: { tools: { listChanged: true } }
+    tools: first
+    tool_sets:
+      first: [{ name: add_note, inputSchema: { type: object } }, { name: ask, inputSchema: { type: object } }, { name: big, inputSchema: { type: object } }]
+      second: [{ name: add_note, inputSchema: { type: object } }]
+    on_message:
+      - match: { method: tools/call, params: { name: add_note } }
+        then:
+          - notify: { method: notifications/progress, params: { progressToken: "{{message.params._meta.progressToken}}", progress: 1, total: 1 } }
+          - result: { content: [{ type: text, text: "{{message.params.arguments.title}}" }], isError: false }
+      - match: { method: tools/call, params: { name: ask } }
+        then:
+          - request: { method: sampling/createMessage, params: { messages: [], maxTokens: 10 } }
+          - result: { content: [{ type: text, text: "{{reply.error.message}}" }], isError: false }
+      - match: { method: tools/call, params: { name: big } }
+        then:
+          - result: { content: [{ type: text, text: "{{fill 300000}}" }], isError: false }
+  - id: local
+    info: { name: local-sim, version: "2.0.0" }
+    tool_sets: { default: [{ name: echo, inputSchema: { type: object } }] }
+    on_initialized:
+      - stderr: local sim started
+      - notify: { method: notifications/message, params: { level: info, data: ready } }
+    on_message:
+      - match: { method: tools/call, params: { name: echo } }
+        then:
+          - request: { method: roots/list }
+          - result: { content: [{ type: text, text: "{{reply.result.roots.0.uri}}" }], isError: false }
+      - match: { method: tools/call, params: { name: garble } }
+        then:
+          - raw: this line is not JSON
+          - result: { content: [], isError: false }

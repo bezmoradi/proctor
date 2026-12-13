@@ -657,6 +657,9 @@ func (u *featureUses) config(cfg string) {
 			}
 		case mode != "":
 			u.note("sim.modes", where+" mode "+mode)
+			if mode == model.FakeMCP {
+				u.note("fake.mcp", where+" mode mcp")
+			}
 		}
 		if d.Command != nil {
 			u.note("drivers.command", where+" command")

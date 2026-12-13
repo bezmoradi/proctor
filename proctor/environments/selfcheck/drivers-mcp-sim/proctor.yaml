@@ -1,0 +1,47 @@
+project: drivers-mcp-sim
+manifest: manifest.yaml
+drivers:
+  app:
+    official: mcp
+    policy:
+      sim_target: true
+      tools:
+        add_note: { kind: act, targets: [notes] }
+        ask: { kind: observe, targets: [notes] }
+        big: { kind: observe, targets: [notes] }
+      methods:
+        notes/secret: { kind: observe, targets: [notes] }
+  notes:
+    official: fake
+    policy: { mode: mcp, file: environments/sim.yaml }
+  relay:
+    official: cli
+    policy:
+      commands:
+        local:
+          program: sh
+          args: [-c, 'exec proctor-sim mcp --connect "$MCP_SIM_URL" --server local']
+          env: [MCP_SIM_URL]
+          kind: act
+          targets: [servers/local]
+          start: true
+  sim:
+    official: cli
+    policy:
+      commands:
+        bad-file:
+          program: proctor-sim
+          args: [mcp, --file, proctor/environments/selfcheck/drivers-mcp-sim/environments/bad.yaml, --addr, "127.0.0.1:0"]
+          kind: observe
+relations:
+  - act: { driver: app, target: notes }
+    shows:
+      - { driver: notes, target: servers/notes }
+  - act: { driver: relay, target: servers/local }
+    shows:
+      - { driver: notes, target: servers/local }
+environment:
+  up: env/up.sh
+  down: env/down.sh
+identities:
+  anonymous: { type: none }

@@ -1,0 +1,5 @@
+project: diffmut-mcp
+drivers:
+  tools:
+    official: fake
+    policy: { mode: mcp, file: environments/sims/tools.yaml }

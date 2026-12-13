@@ -1,0 +1,3 @@
+specifications:
+  - { id: http, path: specs/http.yaml }
+  - { id: stdio, path: specs/stdio.yaml }

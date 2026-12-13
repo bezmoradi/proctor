@@ -1,0 +1,107 @@
+scenarios:
+  - id: MS-101
+    name: over stdio the relay passes each line to the sim and back, the sim answers initialize, writes to stderr and notifies when the client is initialized, sends a request and answers from the client's reply, pushes a script's notification to the open session, writes a line that isn't JSON, and records the session as the client closing it when stdin closes
+    steps:
+      - id: mark
+        do: notes.received
+        with: {}
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: start
+        do: relay.start
+        as: local
+        with: { command: local }
+        expect: { equal: { $.started: true } }
+      - id: initialize
+        do: relay.stdin
+        on: local
+        with: { text: "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"roots\":{}},\"clientInfo\":{\"name\":\"client-${run.id}\",\"version\":\"1\"}}}\n" }
+        expect: { equal: { $.closed: false } }
+      - id: initialized
+        do: relay.output
+        on: local
+        eventually: { within: 10s, every: 100ms }
+        expect: { equal: { "$.stdout_jsonl[0].id": 1, "$.stdout_jsonl[0].result.serverInfo.name": local-sim, "$.stdout_jsonl[0].result.protocolVersion": "2025-06-18" } }
+      - id: ready
+        do: relay.stdin
+        on: local
+        with: { text: "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n" }
+        expect: { equal: { $.closed: false } }
+      - id: notified
+        do: relay.output
+        on: local
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { "$.stdout_jsonl[1]": { jsonrpc: "2.0", method: notifications/message, params: { level: info, data: ready } } }
+          contains: { $.stderr_text: "local sim started\n" }
+      - id: call
+        do: relay.stdin
+        on: local
+        with: { text: "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"echo\",\"arguments\":{}}}\n" }
+        expect: { equal: { $.closed: false } }
+      - id: asked
+        do: relay.output
+        on: local
+        eventually: { within: 10s, every: 100ms }
+        expect: { equal: { "$.stdout_jsonl[2]": { jsonrpc: "2.0", id: sim-1, method: roots/list } } }
+      - id: reply
+        do: relay.stdin
+        on: local
+        with: { text: "{\"jsonrpc\":\"2.0\",\"id\":\"sim-1\",\"result\":{\"roots\":[{\"uri\":\"file:///root-${run.id}\"}]}}\n" }
+        expect: { equal: { $.closed: false } }
+      - id: answered
+        do: relay.output
+        on: local
+        eventually: { within: 10s, every: 100ms }
+        expect: { equal: { "$.stdout_jsonl[3].id": 2, "$.stdout_jsonl[3].result.content[0].text": "file:///root-${run.id}" } }
+      - id: push
+        do: notes.script
+        as: pushed
+        with: { server: local, push: [{ notify: { method: notifications/tools/list_changed, params: { _meta: { run: "${run.id}" } } } }] }
+        expect: { equal: { $.active: true, $.target: servers/local } }
+      - id: pushed
+        do: relay.output
+        on: local
+        eventually: { within: 10s, every: 100ms }
+        expect: { any: { $.stdout_jsonl: { method: notifications/tools/list_changed, params: { _meta: { run: "${run.id}" } } } } }
+      - id: garble
+        do: relay.stdin
+        on: local
+        with: { text: "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"garble\"}}\n" }
+        expect: { equal: { $.closed: false } }
+      - id: garbled
+        do: relay.output
+        on: local
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          contains: { $.stdout_text: "\nthis line is not JSON\n{\"id\":3," }
+      - id: close
+        do: relay.stdin
+        on: local
+        with: { close: true }
+        expect: { equal: { $.closed: true } }
+      - id: exited
+        do: relay.output
+        on: local
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.exited: true, $.exit_code: 0 }
+          contains: { $.stdout_text: "\nthis line is not JSON\n" }
+      - id: recorded
+        do: notes.received
+        with: { where: { $.server: local }, after: "${mark}" }
+        eventually: { within: 5s, every: 100ms }
+        expect:
+          equal:
+            $.count: 6
+            $.unmatched: 0
+            "$.entries[0].kind": session
+            "$.entries[0].transport": stdio
+            "$.entries[0].client_info.name": "client-${run.id}"
+            "$.entries[0].open": false
+            "$.entries[0].closed_by": client
+            "$.entries[4].type": response
+            "$.entries[4].reply_to_method": roots/list
+            "$.entries[4].result.roots[0].uri": "file:///root-${run.id}"
+            "$.entries[5].method": tools/call
+            "$.entries[5].params.name": garble

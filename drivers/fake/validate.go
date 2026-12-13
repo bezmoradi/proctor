@@ -149,6 +149,9 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	case OpRespond:
 		return validateRespond(p), nil
 	case OpScript:
+		if d.mode == ModeMCP {
+			return validateMCPScript(p), nil
+		}
 		return validateScript(p), nil
 	case OpLogin:
 		return validateLogin(p), nil
@@ -269,6 +272,17 @@ func (d *Driver) whereTargets(pr problems, w map[string]any) []string {
 				pr.add(RuleArgs, "$.with.where['$.route']", "route %q is not a route id (^[a-z][a-z0-9_]{0,62}$)", v)
 			default:
 				return []string{routesTarget + "/" + v}
+			}
+		}
+	case ModeMCP:
+		if v, ok := exact("$.server"); ok {
+			switch {
+			case refs.Has(v):
+				pr.add(RuleArgs, "$.with.where['$.server']", "$.server takes a server id from the sim's file, not a reference, so the step's target is fixed")
+			case !idRE.MatchString(v):
+				pr.add(RuleArgs, "$.with.where['$.server']", "server %q is not a server id (^[a-z][a-z0-9_]{0,62}$)", v)
+			default:
+				return []string{serversTarget + "/" + v}
 			}
 		}
 	case ModeGRPC:

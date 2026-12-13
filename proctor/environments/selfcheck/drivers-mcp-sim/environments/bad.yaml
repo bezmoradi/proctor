@@ -1,0 +1,9 @@
+version: 1
+servers:
+  - id: notes
+    path: /mcp
+    info: { name: notes, version: "1" }
+    on_message:
+      - match: { method: tools/call }
+        then:
+          - notify: { method: notifications/progress }

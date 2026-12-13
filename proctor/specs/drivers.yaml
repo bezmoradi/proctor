@@ -914,3 +914,57 @@ scenarios:
               - { rule: CLI-07, message: "scenario SF-002 steps[3] (unreadable): $.with.when.output: when.output isn't a pattern the driver can read (RE2 syntax): error parsing regexp: missing closing ): `ready(`" }
               - { rule: CLI-07, message: "scenario SF-002 steps[4] (empty-match): $.with.when.output: when.output \"x*\" matches an empty text, so it would match before the program wrote anything; give a pattern that needs what the program writes, such as listening on" }
               - { rule: EXE-03, message: "scenario SF-001 steps[0] (alone): $.expect: an observe command must make a claim that a run printing nothing and exiting at once would fail, such as contains on $.stdout_text, any claim on a field of $.stdout_json or $.stdout_jsonl, or $.timed_out: true; claims on $.exit_code, $.cpu_user_ms, $.cpu_system_ms and $.max_rss_kib, and claims such a run meets, such as $.timed_out: false, an equal of an empty text, absent, excludes or none, show nothing about what the command read, so they don't count" }
+
+  - id: DRV-024
+    name: proctor-sim mcp serves a scripted MCP server over Streamable HTTP to the mcp driver, sending a progress notification and a request on the call's event stream and answering from the client's reply, -32601 for a method it doesn't know, a fill, and a script's tool set, and over stdio through its relay, a cli program, with a stderr line, a request answered from the reply, a pushed notification and a line that isn't JSON; the fake records each session and message, with what its file redacts hidden; the sim refuses a bad file, its file is proven, validate names the feature, and validate refuses wrong mcp fake steps
+    steps:
+      - id: run
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/drivers-mcp-sim/proctor.yaml, --json]
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.summary.scenarios: 6
+            $.stdout_json.summary.passed: 6
+            "$.stdout_json.scenarios[0].id": MS-001
+            "$.stdout_json.scenarios[4].id": MS-005
+            "$.stdout_json.scenarios[5].id": MS-101
+            "$.stdout_json.drivers[1].name": notes
+            "$.stdout_json.drivers[1].proofs[0].name": sim_file
+            "$.stdout_json.drivers[1].proofs[0].status": proven
+      - id: feature
+        do: cli.run
+        with:
+          command: commands-validate
+          args: [-c, proctor/environments/selfcheck/drivers-mcp-sim/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "(?s).*(These specifications use [^\n]*fake\\.mcp, which [^\n]* in a release yet: [^\n]* names 0\\.21\\.0, the release it is labelled for\\.|The lowest release with every feature these specifications use is 0\\.21\\.0, which brought [^\n]*fake\\.mcp).*" }
+      - id: refusals
+        do: cli.run
+        with:
+          command: commands-validate
+          args: [--json, -c, proctor/environments/selfcheck/drivers-mcp-sim-invalid/proctor.yaml]
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+          length:
+            $.stdout_json.report.findings: 17
+          any:
+            $.stdout_json.report.findings:
+              - { rule: FAKE-01, message: "scenario MS-201 steps[0] (two-actions): $.with.push[0]: an action is a mapping with exactly one of result, error, notify, request, tools, delay, hang, raw, stderr, close" }
+              - { rule: FAKE-01, message: "scenario MS-201 steps[1] (answer-in-push): $.with.push[0]: result answers a request, and these actions answer none" }
+              - { rule: FAKE-01, message: "scenario MS-201 steps[2] (reply-before-request): $.with.on_message[0].then[0].result.text: \"{{reply.result}}\" copies from the client's reply to an earlier request action of the same list, and none comes before it" }
+              - { rule: FAKE-01, message: "scenario MS-201 steps[3] (unanswered): $.with.on_message[0].then: a rule for request tools/list must answer it: give result or error, or hang to never answer, or close to end the session" }
+              - { rule: FAKE-01, message: "scenario MS-201 steps[4] (after-hang): $.with.server: server takes a server id from the sim's file, not a reference, so the step's target is fixed" }
+              - { rule: FAKE-01, message: "scenario MS-201 steps[4] (after-hang): $.with.on_message[0].then[1]: nothing can follow hang, which ends the list" }
+              - { rule: FAKE-01, message: "scenario MS-201 steps[4] (after-hang): $.with.on_message[0].then[1].stderr: stderr is one line; the relay ends it with a line break" }
+              - { rule: FAKE-01, message: "scenario MS-201 steps[5] (nothing): $.with.for: for \"2h\" must be a duration from 1s to 1h, such as 5m" }
+              - { rule: FAKE-01, message: "scenario MS-201 steps[5] (nothing): $.with: the script changes nothing; give tool_sets, on_initialized, on_message or push" }
+              - { rule: FAKE-01, message: "scenario MS-201 steps[6] (read): $.with.where['$.server']: server \"Notes\" is not a server id (^[a-z][a-z0-9_]{0,62}$)" }
+              - { rule: FAKE-01, message: "scenario MS-201 steps[6] (read): $.with.where['$.kind']: kind \"request\" is never a mode mcp entry's kind, which is message or session" }

@@ -8,7 +8,7 @@ import (
 
 var Version = "0.0.0-dev"
 
-var modes = []string{"http", "ws", "grpc", "oidc", "mail", "ses", "otel"}
+var modes = []string{"http", "ws", "grpc", "oidc", "mail", "ses", "otel", "mcp"}
 
 func main() {
 	if len(os.Args) < 2 {
@@ -30,6 +30,8 @@ func main() {
 		runSES(args)
 	case "otel":
 		runOtel(args)
+	case "mcp":
+		runMCP(args)
 	case "version", "--version":
 		fmt.Println(Version)
 	default:

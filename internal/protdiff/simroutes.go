@@ -95,11 +95,12 @@ type simLoad struct {
 	oidc    *oidcFile
 	mail    *mailFile
 	grpc    *grpcFile
+	mcp     *mcpFile
 	entry   gitrepo.Entry
 }
 
 func (l simLoad) parsed() bool {
-	return l.file != nil || l.oidc != nil || l.mail != nil || l.grpc != nil
+	return l.file != nil || l.oidc != nil || l.mail != nil || l.grpc != nil || l.mcp != nil
 }
 
 func compareSimRoutes(repo Source, root string, bt, ht map[string]gitrepo.Entry, protected []string, bs, hs map[string]scenarioVersion, bc, hc *model.Config) ([]Weakening, []ExpectationChange, map[string]bool, error) {
@@ -157,6 +158,23 @@ func compareSimRoutes(repo Source, root string, bt, ht map[string]gitrepo.Entry,
 				hm = &mailFile{path: p}
 			}
 			w, e := compareMail(bm, hm)
+			if !h.present {
+				e = nil
+			}
+			if !b.present {
+				w = nil
+			}
+			ws = append(ws, w...)
+			es = append(es, e...)
+		case b.mcp != nil || h.mcp != nil:
+			bm, hm := b.mcp, h.mcp
+			if bm == nil {
+				bm = &mcpFile{path: bp}
+			}
+			if hm == nil {
+				hm = &mcpFile{path: p}
+			}
+			w, e := compareMCP(bm, hm)
 			if !h.present {
 				e = nil
 			}
@@ -245,6 +263,8 @@ func loadSimFile(repo Source, tree map[string]gitrepo.Entry, p, kind string) (si
 			kind = simKindOIDC
 		case grpcShaped(doc):
 			kind = simKindGRPC
+		case mcpShaped(doc):
+			kind = simKindMCP
 		}
 	}
 	if kind == "" {
@@ -274,6 +294,10 @@ func loadSimFile(repo Source, tree map[string]gitrepo.Entry, p, kind string) (si
 	case kind == simKindGRPC && grpcShaped(doc):
 		if f, err := parseGRPCFile(p, doc); err == nil {
 			l.grpc = f
+		}
+	case kind == simKindMCP && mcpShaped(doc):
+		if f, err := parseMCPFile(p, doc); err == nil {
+			l.mcp = f
 		}
 	}
 	return l, nil
