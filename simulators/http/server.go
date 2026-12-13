@@ -216,6 +216,14 @@ func writeBody(w http.ResponseWriter, r *http.Request, rt *Route, payload []byte
 	}
 	st := rt.ai.stream
 	rc := http.NewResponseController(w)
+	send := func(b []byte) {
+		if _, err := w.Write(b); err != nil {
+			panic(http.ErrAbortHandler)
+		}
+		if err := rc.Flush(); err != nil {
+			panic(http.ErrAbortHandler)
+		}
+	}
 	for i, ev := range streamEvents(payload) {
 		if i > 0 && st.pause > 0 {
 			t := time.NewTimer(st.pause)
@@ -226,11 +234,10 @@ func writeBody(w http.ResponseWriter, r *http.Request, rt *Route, payload []byte
 				panic(http.ErrAbortHandler)
 			}
 		}
-		_, _ = w.Write(ev)
-		_ = rc.Flush()
+		send(ev)
 	}
 	if st.drop {
-		_ = rc.Flush()
+		send(nil)
 		panic(http.ErrAbortHandler)
 	}
 }
