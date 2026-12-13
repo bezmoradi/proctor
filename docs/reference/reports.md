@@ -74,13 +74,13 @@ A step's, a scenario's or the app-log check's `cause` says what kept a check fro
 | `app_logs_unmapped_level` | The app-log check: a line's numeric level isn't in `level_numbers` |
 | `app_logs_unreadable` | The app-log check: the log file or the receiver couldn't be read, or the receiver refused or lost records during the scenario |
 
-## Passes that needed help
+## Passes that relied on sampling
 
 A PASS is a PASS, but some needed more than one look. The report's `summary.passes_with_help` lists each setup or verification step of a passing scenario or table case that passed only this way, with `id` (a table case as `<table>/<case>`), `step`, `reason` and `samples`, and the terminal prints one line under `RESULT` that counts them and groups them by reason (feature `report.passes_with_help`). The line names the first five scenarios and counts the rest, as `and 7 more`, and then says that `summary.passes_with_help` in `run --json` or `--report FILE` lists every one:
 
 ```text
 RESULT: FAILED (exit 1, local, non-authoritative)
-2 passes needed help, each still a PASS: EV-001 (eventually passed after its first sample); CON-001 (consistently or never passed on samples, TIME-05)
+2 passes relied on sampling, each still a PASS: EV-001 (an eventually step passed on a later sample, not its first); CON-001 (a consistently or never step checked only its samples, TIME-05)
 ```
 
 | Reason | Means |
@@ -88,7 +88,7 @@ RESULT: FAILED (exit 1, local, non-authoritative)
 | `eventually` | An `eventually` step passed on a later sample than its first: what it waits for wasn't so when the step began |
 | `sampled` | A `consistently` or `never` step passed on samples, and a change between them, or after its window, can't be seen (TIME-05) |
 
-It is information only: the result stays PASS, because each such wait is written in the specification, where `proctor diff` lists a change to it (`time_check_changed`, `wait_longer`, `window_shorter`, `sampling_sparser`). A scenario placed on every instance is listed once. Cleanup and teardown steps, whose `eventually` and `retry` wait for the environment rather than check the application, and invariants aren't listed. A driver Proctor [started again](../guides/specifications.md#step-timeouts) isn't a reason: it starts again only before a scenario, so no passing scenario ran across a restart, and `drivers[].restarts` names each one. The field is left out when no pass needed help; the authoritative job summary has the same line, which points at the report's field.
+It is information only: the result stays PASS, because each such wait is written in the specification, where `proctor diff` lists a change to it (`time_check_changed`, `wait_longer`, `window_shorter`, `sampling_sparser`). A scenario placed on every instance is listed once. Cleanup and teardown steps, whose `eventually` and `retry` wait for the environment rather than check the application, and invariants aren't listed. A driver Proctor [started again](../guides/specifications.md#step-timeouts) isn't a reason: it starts again only before a scenario, so no passing scenario ran across a restart, and `drivers[].restarts` names each one. The field is left out when no pass relied on sampling; the authoritative job summary has the same line, which points at the report's field.
 
 ## Reports
 
@@ -157,7 +157,7 @@ The commit fields let [`proctor report verdict --commit`](../guides/ci-github.md
 | `steps` | object | | the same counts for their steps |
 | `failed_ids`, `errored_ids` | list of text | | the scenarios and table cases that failed or errored |
 | `integrity_violations` | list of text | | the report's `violations` |
-| `passes_with_help` | list of objects | when a pass needed help | [Passes that needed help](#passes-that-needed-help) |
+| `passes_with_help` | list of objects | when a pass relied on sampling | [Passes that relied on sampling](#passes-that-relied-on-sampling) |
 | `protected_changes` | number | authoritative mode | how many protected files the change touches |
 
 A placed file's scenarios appear once per instance and count once in `summary`.
