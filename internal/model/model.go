@@ -354,6 +354,7 @@ type Scenario struct {
 	ExpectLogs  []LogExpectation `yaml:"expect_logs"`
 	Transcript  yaml.Node        `yaml:"transcript,omitempty"`
 	ApprovedLog yaml.Node        `yaml:"approved_log,omitempty"`
+	OS          yaml.Node        `yaml:"os,omitempty"`
 
 	Teardown    []Step     `yaml:"-"`
 	Case        *TableCase `yaml:"-"`

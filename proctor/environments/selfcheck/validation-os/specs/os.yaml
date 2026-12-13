@@ -1,0 +1,47 @@
+scenarios:
+  - id: VO-001
+    name: an empty os
+    os: []
+    steps:
+      - { id: say, do: cli.run, with: { command: say }, expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } } }
+  - id: VO-002
+    name: a system Proctor isn't released for
+    os: [windows]
+    steps:
+      - { id: say, do: cli.run, with: { command: say }, expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } } }
+  - id: VO-003
+    name: a system named twice
+    os: [linux, darwin, linux]
+    steps:
+      - { id: say, do: cli.run, with: { command: say }, expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } } }
+  - id: VO-004
+    name: os as text
+    os: linux
+    steps:
+      - { id: say, do: cli.run, with: { command: say }, expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } } }
+  - id: VO-005
+    name: os given no value
+    os:
+    steps:
+      - { id: say, do: cli.run, with: { command: say }, expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } } }
+  - id: VO-006
+    name: a system name that isn't text
+    os: [linux, 7]
+    steps:
+      - { id: say, do: cli.run, with: { command: say }, expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } } }
+  - id: VO-007
+    name: a system in another letter case
+    os: [Linux]
+    steps:
+      - { id: say, do: cli.run, with: { command: say }, expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } } }
+tables:
+  - id: VO-T01
+    name: a table's os is checked once
+    os: [freebsd]
+    do: cli.run
+    with: { command: say }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.out}" } }
+    columns: [case, out]
+    rows:
+      - [vo_t01_a, "ok\n"]
+      - [vo_t01_b, "ok\n"]

@@ -515,6 +515,9 @@ func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Mani
 			if len(sc.Cleanup) > 0 {
 				u.note("cleanup", where)
 			}
+			if sc.OSListed() {
+				u.note("spec.os", where)
+			}
 			if sc.Transcript.Kind == yaml.ScalarNode && sc.Transcript.Value == "true" {
 				u.note("transcripts", where)
 			}

@@ -1058,3 +1058,26 @@ scenarios:
               - { rule: INV-01, message: "invariants[1] (one-of): expect_one_of can't be used in an invariant, a read that only observes the environment between scenarios; remove it" }
               - { rule: INV-01, message: "invariants[2] (retried): retry can't be used in an invariant, a read that only observes the environment between scenarios; remove it" }
               - { rule: EXE-13, message: "fixtures.steps[0] (spelled-twice): equal names the path $.stdout_text twice, as $.stdout_text and as $['stdout_text']; write it once" }
+
+  - id: VAL-035
+    name: a scenario's or table's os that is empty, null, text, not a list of text, or names a system Proctor isn't released for or one twice is refused, a table's once
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-os/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: EXE-18, path: proctor/environments/selfcheck/validation-os/specs/os.yaml, message: "scenario VO-001: os lists no system; name at least one, or leave os out so the scenario runs everywhere" }
+            $.stdout_json.report.findings[1].message: "scenario VO-002: os[0] \"windows\" isn't a system Proctor is released for; use one of darwin, linux"
+            $.stdout_json.report.findings[2].message: "scenario VO-003: os[2] names linux again; list each system once"
+            $.stdout_json.report.findings[3].message: "scenario VO-004: os is a list of the systems the scenario runs on, such as [linux]"
+            $.stdout_json.report.findings[4].message: "scenario VO-005: os is a list of the systems the scenario runs on, such as [linux]"
+            $.stdout_json.report.findings[5].message: "scenario VO-006: os[1] is a system's name as text, one of darwin, linux"
+            $.stdout_json.report.findings[6].message: "scenario VO-007: os[0] \"Linux\" isn't a system Proctor is released for; use one of darwin, linux"
+            $.stdout_json.report.findings[7].message: "table VO-T01: os[0] \"freebsd\" isn't a system Proctor is released for; use one of darwin, linux"
+          count:
+            $.stdout_json.report.findings: { where: { rule: EXE-18 }, is: 8 }
+          length:
+            $.stdout_json.report.findings: 8

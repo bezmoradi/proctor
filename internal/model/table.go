@@ -35,6 +35,7 @@ type Table struct {
 	Covers       yaml.Node         `yaml:"covers,omitempty"`
 	Transcript   yaml.Node         `yaml:"transcript,omitempty"`
 	ApprovedLog  yaml.Node         `yaml:"approved_log,omitempty"`
+	OS           yaml.Node         `yaml:"os,omitempty"`
 }
 
 type TableCase struct {
@@ -405,6 +406,7 @@ func (s *Spec) ExpandTables(decode func([]byte, any) error) []Problem {
 				ExpectLogs:  t.ExpectLogs,
 				Transcript:  t.Transcript,
 				ApprovedLog: t.ApprovedLog,
+				OS:          t.OS,
 				Case: &TableCase{Table: t.ID, Key: key, Group: g.label, GroupKey: g.key, RunScope: scopes[g.key],
 					Columns: t.Columns, Cells: display, First: !firstSeen[g.key], FirstRow: !expanded, Multi: multi, RowCleanup: rowCleanup, Canon: canon},
 			})

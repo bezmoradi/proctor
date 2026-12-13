@@ -58,10 +58,14 @@ func (s bodyFileSide) content(p string) (sum, shown string, err error) {
 	return sum, fmt.Sprintf("%s sha256 %s (%d bytes)", p, sum, len(data)), nil
 }
 
-func bodyFileChanges(base, head bodyFileSide, bs, hs map[string]scenarioVersion) ([]ExpectationChange, error) {
+func bodyFileChanges(base, head bodyFileSide, bs, hs map[string]scenarioVersion, renames map[string]renameMatch) ([]ExpectationChange, error) {
 	var out []ExpectationChange
 	for _, id := range sortedKeys(hs) {
-		h, b := hs[id].typed, bs[id].typed
+		from := id
+		if m, ok := renames[id]; ok {
+			from = m.base
+		}
+		h, b := hs[id].typed, bs[from].typed
 		if h == nil || b == nil {
 			continue
 		}

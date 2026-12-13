@@ -110,3 +110,14 @@ scenarios:
           equal: { $.exit_code: 0 }
           matches: { $.stdout_text: "(?s).+" }
           excludes: { $.stdout_text: bold }
+  - id: E-012
+    name: a failed equal whose expected value sits at another index of the same list says where, and suggests any
+    steps:
+      - id: tools
+        do: cli.run
+        with: { command: tools }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.tools[0].name: search
+            $.stdout_json.tools[5].name: write

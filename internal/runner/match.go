@@ -600,12 +600,15 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 		a.Expected = c.want
 		if !ok {
 			fail(notPresent)
+			if !r.hiddenTarget(c.target, red) {
+				a.explain = r.elsewhere(c.target, c.want, red, fact)
+			}
 			break
 		}
 		a.Present, a.Actual = true, got
 		if !holds() {
 			fail("value differs")
-			a.explain = r.explainEqual(c.target, c.want, got, red)
+			a.explain = r.explainEqual(c.target, c.want, got, red, fact)
 			if c.target == statusPath {
 				a.Response = r.responseCause(fact, red)
 			}

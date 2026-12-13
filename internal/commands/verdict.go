@@ -13,6 +13,8 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"proctor/internal/runner"
 )
 
 type verdictOptions struct {
@@ -291,6 +293,9 @@ func checkVerdict(o verdictOptions, doc map[string]any, v *verdictCheck) {
 			id, _ := str(sc, "id")
 			if t, _ := str(sc, "table"); t != "" {
 				id = t + "/" + id
+			}
+			if reason, _ := str(sc, "reason"); reason == runner.ReasonOSNotListed {
+				r += " (" + reason + ": its os doesn't list the system the run was on, so nothing shows it passes)"
 			}
 			notPass = append(notPass, fmt.Sprintf("%s %s", id, r))
 		}

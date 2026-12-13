@@ -89,6 +89,25 @@ steps:
     expect: { equal: { $.status: 200 }, any: { $.body.items: { name: widget, kind: tool } } }
 ```
 
+## Scenarios for one system
+
+A scenario that can only pass on some systems, such as one that reads what `systemctl` says about the application's service, lists them in `os`, from the systems Proctor is released for, `linux` and `darwin` (feature `spec.os`):
+
+```yaml
+- id: SVC-001
+  name: the service unit runs the daemon
+  os: [linux]
+  steps:
+    - id: status
+      do: cli.run
+      with: { command: unit-status }
+      expect:
+        equal: { $.exit_code: 0 }
+        contains: { $.stdout_text: "active (running)" }
+```
+
+A table takes `os` too, for all its rows. On a system `os` doesn't list, the scenario is NOT_RUN `os_not_listed`, with the message `runs only on linux (os); this run is on darwin`, and a driver that only such scenarios use isn't started, unless an invariant, a fixture, the identity check or a relation names it, another driver takes its policy, or it is a fake, which the application may call. A local run whose only scenarios that didn't pass are NOT_RUN `os_not_listed` exits 0 as `partial`, and its `RESULT` line says how many didn't run and why; it isn't a full pass, so an authoritative run exits 2 and `proctor report verdict` refuses the report: run the suite in CI on a system every scenario lists. `proctor mutate` runs every scenario, so a baseline with such a scenario is ERROR. An empty `os`, a system outside that list or one named twice is refused (exit 3, EXE-18), and `proctor diff` lists an `os` added, or a system it lost, as `os_narrowed` ([`proctor diff` kinds](../reference/diff.md#proctor-diff-kinds)).
+
 ## Step timeouts
 
 A step waits 10 s for each call, or `time_limits.max_call` when that is shorter, in `run` and `mutate` alike. A step whose driver's policy sets a limit for the call, such as a [cli command's `timeout`](../reference/drivers/programs.md#cli-checks), waits that limit instead. A slow one can set its own `timeout`, and `time_limits.max_call` in `proctor.yaml` bounds it:

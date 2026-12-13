@@ -28,6 +28,7 @@ var waivable = map[string]bool{stateCheckRule: true, "FIX-05": true, "HTTP-09": 
 
 const (
 	stateCheckRule  = "EXE-07"
+	osRule          = "EXE-18"
 	minWaiverReason = 10
 )
 
@@ -154,6 +155,15 @@ func (r *Report) validateSpec(sf SpecFile, c *model.Config, seen map[string]stri
 		}
 		if len(sc.Steps) == 0 {
 			r.add(Invalid, "EXE-01", p, "%s: at least one verification step is required", where)
+		}
+		if sc.OSListed() && !laterRow {
+			osWhere := where
+			if sc.Case != nil {
+				osWhere = "table " + sc.Case.Label()
+			}
+			if _, err := model.OSValues(&sc.OS); err != nil {
+				r.add(Invalid, osRule, p, "%s: %v", osWhere, err)
+			}
 		}
 		if sc.Cleanup != nil && len(sc.Cleanup) == 0 && !laterRow {
 			cleanupWhere := where

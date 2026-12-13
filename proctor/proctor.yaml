@@ -225,12 +225,23 @@ drivers:
           args: [run, -c, proctor/environments/selfcheck/runstate-instances/proctor.yaml, --instances, "3", --no-progress, --json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
+        runstate-os-verdict:
+          program: sh
+          args: [-c, 'd=$(mktemp -d) || exit 9; proctor run --no-progress -c proctor/environments/selfcheck/runstate-os/proctor.yaml --report "$d/report.json" > /dev/null; echo "run exit $?"; proctor report verdict "$d/report.json" --mode=local --allow-unproven=sandbox; s=$?; rm -rf "$d"; exit $s']
+          kind: observe
+          env: [PROCTOR_NO_UPDATE_CHECK]
         diffmut-diff:
           program: proctor
           args: [diff, --json]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
           extra_args: 8
+        diffmut-diff-text:
+          program: proctor
+          args: [diff]
+          kind: observe
+          env: [PROCTOR_NO_UPDATE_CHECK]
+          extra_args: 4
         diffmut-mutate:
           program: proctor
           args: [mutate, -c, proctor/environments/selfcheck/diffmut-mutate/proctor.yaml, --no-progress, --json]

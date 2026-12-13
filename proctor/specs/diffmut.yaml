@@ -1042,3 +1042,68 @@ scenarios:
               - 'commands.pack: + {"args":["-c","exit 0"],"kind":"observe","program":"sh"} (from defaults: dir: "proctor", env: ["TOKEN"], fixed_env.HOME: "/tmp/home-b", fixed_env.LANG: "C", timeout: "30s")'
               - 'defaults.env: + "TOKEN" (reaches commands build, lint, pack, test)'
               - 'defaults.fixed_env.HOME: "/tmp/home-a" -> "/tmp/home-b" (reaches commands build, pack, test; lint sets its own)'
+
+  - id: DIF-027
+    name: proctor diff pairs a scenario removed and one added in the same file that share most steps and assertions as renamed, still lists each assertion the rename lost, doesn't list a rename in place as reordered, and leaves unpaired a tie between two added scenarios and a pair that keeps only half the assertions
+    steps:
+      - id: renames
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/renames/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/renames/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 3
+            $.stdout_json.diff.weakenings[0]: { scenario: MAJ-001, kind: scenario_removed, detail: the scenario and all its assertions were removed, assertions_lost: 6 }
+            $.stdout_json.diff.weakenings[1]: { scenario: TIE-001, kind: scenario_removed, detail: the scenario and all its assertions were removed, assertions_lost: 2 }
+            $.stdout_json.diff.weakenings[2]: { scenario: USR-009, step: read, kind: assertion_removed, detail: equal $.body.role is no longer asserted, assertions_lost: 1 }
+            $.stdout_json.diff.scenarios[2]: { change: added, id: MAJ-101, file: proctor/specs/a.yaml }
+            $.stdout_json.diff.scenarios[3]: { change: added, id: TIE-101, file: proctor/specs/a.yaml }
+            $.stdout_json.diff.scenarios[4]: { change: added, id: TIE-102, file: proctor/specs/a.yaml }
+            $.stdout_json.diff.scenarios[5]: { change: renamed, id: USR-009, file: proctor/specs/a.yaml, from_id: USR-001, assertions_kept: 6, assertions_not_kept: 1 }
+            $.stdout_json.diff.expectation_changes[0]: { scenario: USR-009, step: "", what: name, from: '"a user can be created and read"', to: '"a user can be created and read back"' }
+          length: { $.stdout_json.diff.weakenings: 3, $.stdout_json.diff.scenarios: 6, $.stdout_json.diff.expectation_changes: 1 }
+      - id: renames-text
+        do: cli.run
+        with: { command: diffmut-diff-text, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/renames/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/renames/head] }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains:
+            $.stdout_text: "  renamed   USR-009  proctor/specs/a.yaml (from USR-001: 6 assertion(s) kept as they were, 1 changed, moved or lost)\n"
+
+  - id: DIF-028
+    name: proctor diff shows an assertion whose path moved by one literal list index, with the same matcher and value, as a change naming both paths, not a weakening, and still lists one whose value changed, an absent and a move two claims could take as removed, and a bound loosened at the path the move left as weakened
+    steps:
+      - id: indexes
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/indexes/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/indexes/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 4
+            $.stdout_json.diff.weakenings[0]: { scenario: IDX-001, step: tools, kind: assertion_removed, detail: "absent $.body.tools[5] is no longer asserted", assertions_lost: 1 }
+            $.stdout_json.diff.weakenings[1]: { scenario: IDX-001, step: tools, kind: assertion_weakened, detail: "at_least $.body.scores[0].n 5 became 1; a smaller value now passes", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[2]: { scenario: IDX-001, step: tools, kind: assertion_removed, detail: "equal $.body.items[1].id is no longer asserted", assertions_lost: 1 }
+            $.stdout_json.diff.weakenings[3]: { scenario: IDX-001, step: tools, kind: assertion_removed, detail: "equal $.body.pairs[0].x is no longer asserted", assertions_lost: 1 }
+            $.stdout_json.diff.expectation_changes[1]: { scenario: IDX-001, step: tools, what: "at_least $.body.scores[1].n", from: (not asserted), to: "5" }
+            $.stdout_json.diff.expectation_changes[5]: { scenario: IDX-001, step: tools, what: "equal $.body.tools[3].name", from: '"search"', to: '"search" at $.body.tools[4].name' }
+          length: { $.stdout_json.diff.weakenings: 4, $.stdout_json.diff.expectation_changes: 6 }
+
+  - id: DIF-029
+    name: proctor diff lists a scenario or table that gains os, or whose os loses a system, as os_narrowed, and an os removed or given another system as a change
+    steps:
+      - id: os
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/os/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/os/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 3
+            $.stdout_json.diff.weakenings[0]: { scenario: OS-001, kind: os_narrowed, detail: "os [linux] added; the scenario now runs only there, and a run on any other system leaves it NOT_RUN (os_not_listed)", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[1]: { scenario: OS-002, kind: os_narrowed, detail: "os [linux, darwin] became [linux]; the scenario no longer runs on darwin, where a run leaves it NOT_RUN (os_not_listed)", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[2]: { scenario: table OS-T01, kind: os_narrowed, detail: "os [darwin] added; the table's rows now run only there, and a run on any other system leaves them NOT_RUN (os_not_listed)", assertions_lost: 0 }
+            $.stdout_json.diff.expectation_changes[0]: { scenario: OS-003, step: "", what: os, from: "[linux]", to: (any system) }
+            $.stdout_json.diff.expectation_changes[1]: { scenario: OS-004, step: "", what: os, from: "[darwin]", to: "[darwin, linux]" }
+          length: { $.stdout_json.diff.weakenings: 3, $.stdout_json.diff.expectation_changes: 2 }

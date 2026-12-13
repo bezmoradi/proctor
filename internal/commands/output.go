@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -499,11 +500,19 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 	case allStopped:
 		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; every scenario NOT_RUN %s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, safe(stoppedBy))
 	case sel != nil:
-		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; %d of %d scenarios selected)\n", strings.ToUpper(out.Result), out.ExitCode, mode, sel.Selected, sel.Total)
+		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; %d of %d scenarios selected%s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, sel.Selected, sel.Total, osNote(out))
 	default:
-		fmt.Fprintf(w, "RESULT: %s (exit %d, %s)\n", strings.ToUpper(out.Result), out.ExitCode, mode)
+		fmt.Fprintf(w, "RESULT: %s (exit %d, %s%s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, osNote(out))
 	}
 	writePassesWithHelp(w, out.Summary.PassesWithHelp)
+}
+
+func osNote(out *runner.Outcome) string {
+	n := runner.OSNotListed(out)
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("; %s not run on %s (%s)", countOf(n, "scenario"), runtime.GOOS, runner.ReasonOSNotListed)
 }
 
 func oneNotRunReason(out *runner.Outcome) (string, []string, bool) {

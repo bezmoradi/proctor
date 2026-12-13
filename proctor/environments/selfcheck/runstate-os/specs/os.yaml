@@ -1,0 +1,24 @@
+scenarios:
+  - id: OS-001
+    name: a scenario without os runs on every system
+    steps:
+      - id: say
+        do: cli.run
+        with: { command: say }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "everywhere\n" } }
+  - id: OS-002
+    name: a scenario listed for linux runs only there
+    os: [linux]
+    steps:
+      - id: say
+        do: linux.run
+        with: { command: say }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "linux\n" } }
+  - id: OS-003
+    name: a scenario listed for darwin runs only there
+    os: [darwin]
+    steps:
+      - id: say
+        do: darwin.run
+        with: { command: say }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "darwin\n" } }

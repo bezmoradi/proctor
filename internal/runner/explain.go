@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"regexp/syntax"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -32,10 +33,14 @@ func (r *Runner) hiddenTarget(target string, red []string) bool {
 	return r.listedPath(target, red) || r.sensitiveTarget(target)
 }
 
-func (r *Runner) explainEqual(target string, want, got any, red []string) explainer {
+func (r *Runner) explainEqual(target string, want, got any, red []string, fact any) explainer {
 	if r.hiddenTarget(target, red) {
 		return nil
 	}
+	return withElsewhere(r.explainValues(target, want, got, red), r.elsewhere(target, want, red, fact))
+}
+
+func (r *Runner) explainValues(target string, want, got any, red []string) explainer {
 	wt, wantText := want.(string)
 	gt, gotText := got.(string)
 	if wantText && gotText {
@@ -54,6 +59,64 @@ func (r *Runner) explainEqual(target string, want, got any, red []string) explai
 		r.differ(newRedactPath(target), want, got, red, &out)
 		return out.render(s)
 	}
+}
+
+func withElsewhere(e explainer, line explainer) explainer {
+	switch {
+	case line == nil:
+		return e
+	case e == nil:
+		return line
+	}
+	return func(s *scrubber) []string { return append(line(s), e(s)...) }
+}
+
+const maxElsewhere = 3
+
+var literalIndex = regexp.MustCompile(`\[[0-9]+\]`)
+
+func (r *Runner) elsewhere(target string, want any, red []string, fact any) explainer {
+	for _, at := range slices.Backward(literalIndex.FindAllStringIndex(target, -1)) {
+		prefix, here, suffix := target[:at[0]], target[at[0]:at[1]], target[at[1]:]
+		lp, err := expr.ParseQuery(prefix)
+		if err != nil {
+			continue
+		}
+		list, isList := lp.Lookup(fact).Value.([]any)
+		if !isList {
+			continue
+		}
+		var hits []string
+		for i := range min(len(list), maxCollected) {
+			cand := fmt.Sprintf("%s[%d]%s", prefix, i, suffix)
+			if fmt.Sprintf("[%d]", i) == here || r.hiddenTarget(cand, red) {
+				continue
+			}
+			cp, err := expr.ParseQuery(cand)
+			if err != nil {
+				continue
+			}
+			if sel := cp.Lookup(fact); sel.Found && expr.Equal(want, sel.Value) {
+				hits = append(hits, cand)
+			}
+		}
+		if len(hits) == 0 {
+			continue
+		}
+		where := strings.Join(hits[:min(len(hits), maxElsewhere)], ", ")
+		if len(hits) > maxElsewhere {
+			where += fmt.Sprintf(" and %d more", len(hits)-maxElsewhere)
+		}
+		key, keyed := strings.CutPrefix(suffix, ".")
+		return func(s *scrubber) []string {
+			claim := "claim the element with any on " + prefix + " instead of a fixed index"
+			if keyed && key != "" {
+				claim = "claim the element instead with any: { " + prefix + ": { " + key + ": " + ShortValue(s.walk(want), diffValueBytes) + " } }"
+			}
+			return []string{s.clean(target + ": the expected value is at " + where + ", another element of the list " + prefix + "; if the step doesn't check the list's order, " + claim)}
+		}
+	}
+	return nil
 }
 
 func (r *Runner) explainUnordered(target string, want, got []any, red []string) explainer {

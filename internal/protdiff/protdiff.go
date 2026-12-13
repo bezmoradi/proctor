@@ -35,6 +35,9 @@ type ScenarioChange struct {
 	ID       string `json:"id"`
 	File     string `json:"file"`
 	FromFile string `json:"from_file,omitempty"`
+	FromID   string `json:"from_id,omitempty"`
+	Kept     *int   `json:"assertions_kept,omitempty"`
+	NotKept  *int   `json:"assertions_not_kept,omitempty"`
 	Modified bool   `json:"modified,omitempty"`
 }
 
@@ -386,7 +389,8 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 		}
 	}
 	res.Unparsed = dedupe(append(bUnparsed, hUnparsed...))
-	res.Scenarios = append(compareScenarios(bs, hs), compareOrder(bOrder, hOrder)...)
+	renames := pairRenames(bs, hs)
+	res.Scenarios = append(compareScenarios(bs, hs, renames), compareOrder(renamedOrder(bOrder, renames), hOrder)...)
 	logTables := map[string]bool{}
 	transcriptTables := map[string]bool{}
 	logOptTables := map[string]bool{}
@@ -394,12 +398,12 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 	seenWeakening := map[string]bool{}
 	seenChange := map[ExpectationChange]bool{}
 	for _, c := range res.Scenarios {
-		b, h := bs[c.ID].typed, hs[c.ID].typed
-		if c.Change == "modified" || c.Modified {
+		b, h := bs[c.baseID()].typed, hs[c.ID].typed
+		if c.compared() {
 			res.Weakenings = append(res.Weakenings, transcriptDropped(c, b, h, hs[c.ID].file, transcriptTables)...)
 			res.Weakenings = append(res.Weakenings, approvedLogDropped(c, b, h, hs[c.ID].file, logOptTables)...)
 		}
-		if (c.Change == "modified" || c.Modified) && b != nil && h != nil {
+		if c.compared() && b != nil && h != nil {
 			switch {
 			case b.Case != nil && h.Case != nil:
 				key := hs[c.ID].file + "\x00" + h.Case.Key
@@ -428,7 +432,7 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 				res.Weakenings = append(res.Weakenings, addedStepWaivers(c.ID, st, "the scenario is added")...)
 			}
 			res.Added = append(res.Added, addedSteps(c.ID, h, nil, addedTables)...)
-		case (c.Change == "modified" || c.Modified) && b != nil && h != nil:
+		case c.compared() && b != nil && h != nil:
 			w, e, m := compareSteps(c.ID, b, h, bc, hc)
 			if b.Name != h.Name {
 				owner := c.ID
@@ -439,6 +443,8 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 			}
 			w = append(w, compareCredentialSources(c.ID, b, h, bc, hc)...)
 			w = append(w, compareConditions(c.ID, b, h, bc, hc)...)
+			ow, oe := compareOS(c.ID, b, h)
+			w, e = append(w, ow...), append(e, oe...)
 			for _, x := range w {
 				if key := canonical(x); !seenWeakening[key] {
 					seenWeakening[key] = true
@@ -453,7 +459,7 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 			}
 			res.Moves = append(res.Moves, m...)
 			res.Added = append(res.Added, addedSteps(c.ID, h, b, addedTables)...)
-		case c.Change == "modified" || c.Modified:
+		case c.compared():
 			res.Weakenings = append(res.Weakenings, Weakening{Scenario: c.ID, Kind: "not_analysed",
 				Detail: "the scenario changed but one side doesn't decode as a specification; read the file diff"})
 		}
@@ -470,7 +476,7 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 	res.Weakenings = append(res.Weakenings, simWs...)
 	res.routeFiles = routeFiles
 	res.Expectations = append(res.Expectations, simEs...)
-	files, err := bodyFileChanges(bodyFileSide{repo: repo, tree: bt, cfg: bc, root: root}, bodyFileSide{repo: repo, tree: ht, cfg: hc, root: root}, bs, hs)
+	files, err := bodyFileChanges(bodyFileSide{repo: repo, tree: bt, cfg: bc, root: root}, bodyFileSide{repo: repo, tree: ht, cfg: hc, root: root}, bs, hs, renames)
 	if err != nil {
 		return nil, err
 	}
@@ -602,12 +608,28 @@ func scenarioFile(p string, e gitrepo.Entry, root, configPath, mutants string) b
 		p != configPath && p != mutants && !strings.HasPrefix(p, root+"/environments/") && !strings.HasPrefix(p, approvedRoot(configPath)) && e.Regular()
 }
 
-func compareScenarios(base, head map[string]scenarioVersion) []ScenarioChange {
+func (c ScenarioChange) baseID() string {
+	if c.FromID != "" {
+		return c.FromID
+	}
+	return c.ID
+}
+
+func (c ScenarioChange) compared() bool {
+	return c.Change == "modified" || c.Change == "renamed" || c.Modified
+}
+
+func compareScenarios(base, head map[string]scenarioVersion, renames map[string]renameMatch) []ScenarioChange {
 	var out []ScenarioChange
+	renamed := map[string]bool{}
+	for _, m := range renames {
+		renamed[m.base] = true
+	}
 	for _, id := range sortedKeys(base) {
 		b := base[id]
 		h, ok := head[id]
 		switch {
+		case renamed[id]:
 		case !ok:
 			out = append(out, ScenarioChange{Change: "removed", ID: id, File: b.file})
 		case b.file != h.file:
@@ -617,9 +639,14 @@ func compareScenarios(base, head map[string]scenarioVersion) []ScenarioChange {
 		}
 	}
 	for _, id := range sortedKeys(head) {
-		if _, ok := base[id]; !ok {
-			out = append(out, ScenarioChange{Change: "added", ID: id, File: head[id].file})
+		if _, ok := base[id]; ok {
+			continue
 		}
+		if m, ok := renames[id]; ok {
+			out = append(out, ScenarioChange{Change: "renamed", ID: id, File: head[id].file, FromID: m.base, Kept: new(m.kept), NotKept: new(m.claims - m.kept)})
+			continue
+		}
+		out = append(out, ScenarioChange{Change: "added", ID: id, File: head[id].file})
 	}
 	return out
 }
@@ -1619,6 +1646,73 @@ type claimPair struct {
 	matched    bool
 }
 
+var listIndex = regexp.MustCompile(`\[-?[0-9]+\]`)
+
+func oneIndexApart(a, b string) bool {
+	ai, bi := listIndex.FindAllStringIndex(a, -1), listIndex.FindAllStringIndex(b, -1)
+	if len(ai) != len(bi) || len(ai) == 0 {
+		return false
+	}
+	differ := 0
+	pa, pb := 0, 0
+	for k := range ai {
+		if a[pa:ai[k][0]] != b[pb:bi[k][0]] {
+			return false
+		}
+		if a[ai[k][0]:ai[k][1]] != b[bi[k][0]:bi[k][1]] {
+			differ++
+		}
+		pa, pb = ai[k][1], bi[k][1]
+	}
+	return differ == 1 && a[pa:] == b[pb:]
+}
+
+func indexMoves(base, head []assertion, taken []bool) map[int]int {
+	exactB, exactH := make([]bool, len(base)), make([]bool, len(head))
+	for i, a := range base {
+		for j, h := range head {
+			if !exactH[j] && a.label() == h.label() && canonical(a.value) == canonical(h.value) {
+				exactB[i], exactH[j] = true, true
+				break
+			}
+		}
+	}
+	byBase, byHead := map[int][]int{}, map[int][]int{}
+	for i, a := range base {
+		if exactB[i] || !a.valued || loosenedInPlace(a, head, exactH, taken) {
+			continue
+		}
+		for j, h := range head {
+			if exactH[j] || taken[j] || !h.valued || a.matcher != h.matcher || canonical(a.value) != canonical(h.value) || !oneIndexApart(a.path, h.path) {
+				continue
+			}
+			byBase[i] = append(byBase[i], j)
+			byHead[j] = append(byHead[j], i)
+		}
+	}
+	out := map[int]int{}
+	for i, js := range byBase {
+		if len(js) == 1 && len(byHead[js[0]]) == 1 {
+			out[i] = js[0]
+		}
+	}
+	return out
+}
+
+func loosenedInPlace(a assertion, head []assertion, exact, taken []bool) bool {
+	for j, h := range head {
+		if exact[j] || taken[j] || h.label() != a.label() {
+			continue
+		}
+		weaker := false
+		(&stepDiff{}).compareValues(a, h, "", func(string, ...any) { weaker = true })
+		if weaker {
+			return true
+		}
+	}
+	return false
+}
+
 func pairClaims(base, head []assertion) []claimPair {
 	pairs := make([]claimPair, len(base))
 	used := make([]bool, len(head))
@@ -2315,18 +2409,40 @@ func (d *stepDiff) compareAssertions(b, h *model.Expect, verify bool) {
 		}
 		head[a.label()] = append(head[a.label()], a)
 	}
+	baseList := assertionsOf(b)
+	moved := indexMoves(baseList, headList, taken)
+	movedHead := map[int]bool{}
+	for _, j := range moved {
+		movedHead[j] = true
+	}
 	base := map[string][]assertion{}
+	rest := map[string][]assertion{}
 	var order []string
-	for _, a := range assertionsOf(b) {
+	for i, a := range baseList {
 		if _, seen := base[a.label()]; !seen {
 			order = append(order, a.label())
 		}
 		base[a.label()] = append(base[a.label()], a)
+		if j, ok := moved[i]; ok {
+			taken[j] = true
+			h := headList[j]
+			d.change(a.name(a.multi), a.shown(), h.shown()+" at "+h.path)
+			continue
+		}
+		rest[a.label()] = append(rest[a.label()], a)
 	}
 	for _, label := range order {
-		hs := head[label]
-		multi := len(base[label]) > 1 || len(hs) > 1 || base[label][0].multi || (len(hs) > 0 && hs[0].multi)
-		for _, pr := range pairClaims(base[label], hs) {
+		if len(rest[label]) == 0 {
+			continue
+		}
+		var hs []assertion
+		for j, x := range headList {
+			if x.label() == label && !movedHead[j] {
+				hs = append(hs, x)
+			}
+		}
+		multi := len(base[label]) > 1 || len(head[label]) > 1 || base[label][0].multi || (len(hs) > 0 && hs[0].multi)
+		for _, pr := range pairClaims(rest[label], hs) {
 			a := pr.base
 			name := a.name(multi)
 			if pr.matched {
