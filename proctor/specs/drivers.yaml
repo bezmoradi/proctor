@@ -809,3 +809,20 @@ scenarios:
               - { rule: CLI-07, message: "scenario RI-001 steps[8] (read): $.with.where['$.kind']: where path $.kind names \"kind\", which a message entry doesn't have; its fields are seq, at, type, id, method, params, result, error, answered_by, text, problem" }
               - { rule: CLI-07, message: "scenario RI-001 steps[8] (read): $.with.where: $.method: invalid RE2 pattern: error parsing regexp: missing closing ): `^(?:()$`" }
               - { rule: EXE-07, message: "scenario RI-002 step call acts, but no later step of the scenario checks the state it changed: add a later step that observes it, on the same driver or one sharing its policy (policy_from), that reads session, or on another driver, that reads a target a relation in proctor.yaml says this act shows (relations); not counted: step read reads what step call changed, but neither its inputs nor its expectations use a value tied to step call: $${run.id}, a $${uuid.<label>}, a saved value, the whole of a value step call sends or an identity value in its target; it doesn't read what has arrived on a handle opened at or before step call; and no earlier step makes the same read expecting something else before step call, so what an earlier run left could pass it. The read counts with at least one expectation, an accepted credential and an outcome its driver counts as reading state (for http a 2xx, 3xx, 404, 409, 410, 412 or 423 status), when it is tied to this act: its inputs or expectations use $${run.id}, a $${uuid.<label>}, a saved value, the whole of a value this act sends or an identity value in its target, it reads what has arrived on a handle opened at or before this act, or an earlier step makes the same read before this act and expects something else. Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check" }
+
+  - id: DRV-021
+    name: cli.signal sends a signal to a started program's process group, whose trap runs
+    steps:
+      - id: run
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/drivers-cli-signals/proctor.yaml, --json]
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            "$.stdout_json.scenarios[0].id": SIG-001
+            "$.stdout_json.scenarios[0].result": PASS
+          length: { $.stdout_json.scenarios: 1 }

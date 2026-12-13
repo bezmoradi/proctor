@@ -1,0 +1,27 @@
+scenarios:
+  - id: SIG-001
+    name: cli.signal sends SIGTERM to a started program's process group, and the program's trap runs and sets its exit code
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: trapping }
+        expect: { equal: { $.started: true } }
+      - id: ready
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.stdout_text: "ready\n" }
+      - id: term
+        do: cli.signal
+        on: app
+        with: { signal: TERM }
+        expect: { equal: { $.command: trapping, $.signal: TERM, $.running: true } }
+      - id: ended
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.exited: true, $.exit_code: 3, $.stdout_text: "ready\ngot TERM\n" }
+          absent: [$.signal]

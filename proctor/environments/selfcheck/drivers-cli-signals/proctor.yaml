@@ -1,0 +1,16 @@
+project: selfcheck-signals
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        trapping:
+          program: sh
+          args: [-c, "trap 'echo got TERM; exit 3' TERM; echo ready; while :; do sleep 1; done"]
+          kind: act
+          targets: [signalled]
+          start: true
+environment:
+  up: env/up.sh
+  down: env/down.sh
