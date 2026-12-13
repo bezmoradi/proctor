@@ -1,0 +1,39 @@
+scenarios:
+  - id: L-001
+    name: fs.read format jsonl lists each newline-ended record and keeps a last line without a newline as jsonl_tail
+    steps:
+      - id: write
+        do: cli.run
+        with: { command: journal, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: read
+        do: files.read
+        with: { root: work, path: "journal-${run.id}.jsonl", format: jsonl }
+        expect:
+          equal: { "$.jsonl[0].run": "${run.id}", "$.jsonl[1].n": 2, $.jsonl_tail: "{\"n\":3" }
+          length: { $.jsonl: 2 }
+          absent: [$.parse_error]
+
+  - id: L-002
+    name: a blank line is a parse_error naming the line, and the fact has no records
+    steps:
+      - id: write
+        do: cli.run
+        with: { command: broken, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: read
+        do: files.read
+        with: { root: work, path: "broken-${run.id}.jsonl", format: jsonl }
+        expect:
+          contains: { $.parse_error: "line 2: the line is empty" }
+          absent: [$.jsonl, $.jsonl_tail]
+
+  - id: L-003
+    name: cli results give stdout_jsonl and stdout_jsonl_tail
+    steps:
+      - id: lines
+        do: cli.run
+        with: { command: lines, args: ["${run.id}"] }
+        expect:
+          equal: { $.exit_code: 0, "$.stdout_jsonl[1].a": "${run.id}", $.stdout_jsonl_tail: part }
+          length: { $.stdout_jsonl: 2 }

@@ -104,7 +104,7 @@ scenarios:
       - id: option-file
         do: cli.run
         with: { command: cat, args: ["--file=${file}"] }
-        expect: { equal: { $.exit_code: 0, $.stdout_text: "" } }
+        expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: "#!" } }
 
   - id: J-005
     name: a saved value with a slash is sent as one path segment

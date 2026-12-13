@@ -365,6 +365,8 @@ func (v *validation) checkExpect(p protocol.ValidateParams, c *command) {
 	}
 }
 
+const stdoutJSONLPath = "$.stdout_jsonl"
+
 var silentRun = map[string]any{
 	"$.stdout_text":      "",
 	"$.stderr_text":      "",
@@ -386,6 +388,12 @@ func claimsOutput(ex map[string]any) bool {
 				continue
 			}
 			ref, has := silentRun[p]
+			if matcher == "absent" {
+				if absentFailsOnSilentRun(p, has) {
+					return true
+				}
+				continue
+			}
 			if failsOnSilentRun(matcher, ref, has, values[path]) {
 				return true
 			}
@@ -394,15 +402,26 @@ func claimsOutput(ex map[string]any) bool {
 	return false
 }
 
+func absentFailsOnSilentRun(p string, has bool) bool {
+	segs, err := jsonpath.ParseQuery(p)
+	switch {
+	case err != nil:
+		return true
+	case len(segs) == 1:
+		return has
+	}
+	return len(segs) > 2 || segs[0].IsIndex || "$."+segs[0].Name != stdoutJSONLPath || !segs[1].IsIndex
+}
+
 func failsOnSilentRun(matcher string, ref any, has bool, want any) bool {
 	if !has {
-		return matcher != "absent"
+		return true
 	}
 	if s, isText := want.(string); isText && refs.Has(s) {
 		return matcher != "excludes" && matcher != "differs"
 	}
 	switch matcher {
-	case "excludes", "none", "at_most":
+	case "present", "excludes", "none", "at_most":
 		return false
 	case "differs":
 		return sameJSON(ref, want)

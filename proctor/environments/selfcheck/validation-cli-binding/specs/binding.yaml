@@ -9,8 +9,8 @@ scenarios:
       - id: read
         do: cli.run
         with: { command: read, args: [go.mod] }
-        expect: { equal: { $.exit_code: 0 }, present: [$.stdout_text] }
+        expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: module } }
       - id: named
         do: cli.run
         with: { command: named, args: [go.mod] }
-        expect: { equal: { $.exit_code: 0 }, present: [$.stdout_text] }
+        expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: module } }

@@ -1,0 +1,2 @@
+specifications:
+  - { id: jsonl, path: specs/jsonl.yaml }

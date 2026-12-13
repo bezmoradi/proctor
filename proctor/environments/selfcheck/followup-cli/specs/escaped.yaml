@@ -14,4 +14,4 @@ scenarios:
           matches:
             $.stdout_json: "^<+$"
             $.stdout_text: "^\"<+\"$"
-            $.overflow_reason: "^stderr wrote 1048576 bytes, of which only the first [0-9]+ are kept, since JSON escaping would make the answer larger than the driver protocol's 16777216-byte message$"
+            $.overflow_reason: "^stdout is JSON Lines, but its records with stdout_text and stderr_text would make the answer larger than the 14680064 bytes the driver sends, so the fact has no stdout_jsonl; stderr wrote 1048576 bytes, of which only the first [0-9]+ are kept, since JSON escaping would make the answer larger than the driver protocol's 16777216-byte message$"

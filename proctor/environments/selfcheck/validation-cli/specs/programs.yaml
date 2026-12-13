@@ -5,7 +5,7 @@ scenarios:
       - id: plain
         do: cli.run
         with: { command: plain }
-        expect: { equal: { $.exit_code: 0 }, present: [$.stdout_text] }
+        expect: { equal: { $.exit_code: 0 }, matches: { $.stdout_text: "(?s).+" } }
       - id: missing
         do: cli.run
         with: { command: missing }
@@ -13,11 +13,11 @@ scenarios:
       - id: build
         do: cli.run
         with: { command: build }
-        expect: { equal: { $.exit_code: 0 }, present: [$.stdout_text] }
+        expect: { equal: { $.exit_code: 0 }, matches: { $.stdout_text: "(?s).+" } }
       - id: read-missing
         do: cli.run
         with: { command: read, args: ["missing-${run.id}"] }
-        expect: { equal: { $.exit_code: 0 }, present: [$.stdout_text] }
+        expect: { equal: { $.exit_code: 0 }, matches: { $.stdout_text: "(?s).+" } }
 
   - id: C-002
     name: a fixed value written under a name holding the run id and read back by that name needs no waiver
@@ -48,7 +48,7 @@ tables:
     name: a table whose id has a space and a slash
     do: cli.run
     with: { command: read, args: ["${row.name}-${run.id}"] }
-    expect: { equal: { $.exit_code: 0 }, present: [$.stdout_text] }
+    expect: { equal: { $.exit_code: 0 }, matches: { $.stdout_text: "(?s).+" } }
     columns: [case, name]
     rows:
       - [t01, one]

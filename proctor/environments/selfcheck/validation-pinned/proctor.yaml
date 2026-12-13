@@ -31,7 +31,7 @@ invariants:
     expect: { equal: { $.exit_code: 0, $.stdout_json.s: wrong } }
     expect_one_of:
       - { equal: { $.exit_code: 0, $.stdout_json.s: abc } }
-      - { equal: { $.exit_code: 1, $.stdout_text: "" } }
+      - { equal: { $.exit_code: 1 }, contains: { $.stderr_text: facts } }
   - id: retried
     do: cli.run
     with: { command: facts }

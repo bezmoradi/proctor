@@ -5,4 +5,4 @@ scenarios:
       - id: cut
         do: cli.run
         with: { command: long }
-        expect: { equal: { $.exit_code: 0 }, excludes: { $.stdout_text: y } }
+        expect: { equal: { $.exit_code: 0, $.stdout_truncated: true }, excludes: { $.stdout_text: y } }

@@ -449,6 +449,11 @@ drivers:
           args: [validate, -c, proctor.yaml]
           kind: observe
           env: [PROCTOR_NO_UPDATE_CHECK]
+        drivers-jsonl:
+          program: proctor
+          args: [run, -c, proctor/environments/selfcheck/drivers-jsonl/proctor.yaml, --no-progress, --json]
+          kind: observe
+          env: [PROCTOR_NO_UPDATE_CHECK]
         drivers-validate-refusals:
           program: proctor
           args: [validate, -c, proctor/environments/selfcheck/drivers-refusals/proctor.yaml]

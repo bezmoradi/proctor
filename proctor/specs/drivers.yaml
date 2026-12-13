@@ -19,7 +19,7 @@ scenarios:
           matches: { $.stdout_text: "(?ms).*^http08\\.full_path .*" }
 
   - id: DRV-002
-    name: validate sees the cli driver refuse a step without an exit code, an observe that asserts only it, an observe in setup, a secret in an argument and an unused command, and describe a destructive act on a fixed target
+    name: validate sees the cli driver refuse a step without an exit code, an observe that asserts only it or only what a silent run meets but not one claiming it timed out, an observe in setup, a secret in an argument and an unused command, and describe a destructive act on a fixed target
     steps:
       - id: validate
         do: cli.run
@@ -28,7 +28,16 @@ scenarios:
         expect:
           equal: { $.exit_code: 3 }
           matches:
-            $.stdout_text: "(?s).*CLI-05 +[^\\n]*scenario C-001 steps\\[0\\] \\(no-exit-code\\): \\$\\.expect\\.equal: expect\\.equal\\[\"\\$\\.exit_code\"\\] is required.*EXE-03 +[^\\n]*scenario C-001 steps\\[1\\] \\(exit-code-only\\): \\$\\.expect: an observe command must assert something besides its exit code.*EXE-09 +[^\\n]*scenario C-002 step wipe acts destructively on a fixed target \\(cli\\.run things/fixed\\).*FIX-03 +[^\\n]*scenario C-003 setup\\[0\\] \\(counted\\): \\$\\.do: command count observes, so it's a verification step.*CLI-03 +[^\\n]*scenario C-003 steps\\[0\\] \\(wipe\\): \\$\\.with\\.args\\[0\\]: \\$\\{secret\\.key\\} can't be passed to a command.*CLI-01 +[^\\n]*proctor/environments/selfcheck/drivers-refusals/proctor\\.yaml: drivers\\.cli\\.policy: commands\\.unused: no step of the listed specifications uses this entry.*"
+            $.stdout_text: "(?s).*CLI-05 +[^\\n]*scenario C-001 steps\\[0\\] \\(no-exit-code\\): \\$\\.expect\\.equal: expect\\.equal\\[\"\\$\\.exit_code\"\\] is required.*EXE-03 +[^\\n]*scenario C-001 steps\\[1\\] \\(exit-code-only\\): \\$\\.expect: an observe command must make a claim that a run printing nothing and exiting at once would fail.*EXE-03 +[^\\n]*scenario C-001 steps\\[2\\] \\(silent-run-claims\\): \\$\\.expect: an observe command must make a claim.*EXE-09 +[^\\n]*scenario C-002 step wipe acts destructively on a fixed target \\(cli\\.run things/fixed\\).*FIX-03 +[^\\n]*scenario C-003 setup\\[0\\] \\(counted\\): \\$\\.do: command count observes, so it's a verification step.*CLI-03 +[^\\n]*scenario C-003 steps\\[0\\] \\(wipe\\): \\$\\.with\\.args\\[0\\]: \\$\\{secret\\.key\\} can't be passed to a command.*CLI-01 +[^\\n]*proctor/environments/selfcheck/drivers-refusals/proctor\\.yaml: drivers\\.cli\\.policy: commands\\.unused: no step of the listed specifications uses this entry.*"
+
+      - id: timed-out-counts
+        do: cli.run
+        with: { command: drivers-validate-refusals }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "scenario C-001 steps[1] (exit-code-only)" }
+          excludes: { $.stdout_text: "steps[3] (timed-out)" }
 
   - id: DRV-003
     name: validate sees the browser driver describe a click as an act its page read doesn't check, and open and fill as changing nothing on the server
@@ -554,7 +563,7 @@ scenarios:
           args: [-c, proctor/environments/selfcheck/drivers-cli-terminal/proctor.yaml]
         expect:
           equal: { $.exit_code: 0 }
-          matches: { $.stdout_text: "(?s).*(These specifications use cli\\.screen_spans, which isn't in a release yet: [^\n]* names 0\\.20\\.1, the release it is labelled for\\.|The lowest release with every feature these specifications use is 0\\.20\\.1, which brought cli\\.screen_spans \\().*" }
+          matches: { $.stdout_text: "(?s).*(These specifications use cli\\.screen_spans, which isn't in a release yet: [^\n]* names 0\\.21\\.0, the release it is labelled for\\.|The lowest release with every feature these specifications use is 0\\.21\\.0, which brought cli\\.screen_spans \\().*" }
       - id: refusals
         do: cli.run
         with:
@@ -605,3 +614,19 @@ scenarios:
             "$.stdout_json.scenarios[0].steps[6].result": PASS
             "$.stdout_json.scenarios[0].handles[1].message": "driver cli stopped when Proctor closed the handle piped, so close wasn't sent and Proctor can't confirm the handle was closed"
           length: { $.stdout_json.scenarios: 1, "$.stdout_json.scenarios[0].steps": 7 }
+
+  - id: DRV-017
+    name: fs.read format jsonl gives each newline-ended record and a cut-short last line apart, a blank line is a parse_error naming it, and cli results give stdout_jsonl and stdout_jsonl_tail
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: drivers-jsonl }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.summary.passed: 3
+            $.stdout_json.scenarios[0].id: L-001
+            $.stdout_json.scenarios[1].id: L-002
+            $.stdout_json.scenarios[2].id: L-003

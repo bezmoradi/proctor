@@ -98,6 +98,7 @@ scenarios:
         with: { command: tags }
         expect:
           equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "(?s).+" }
           excludes: { $.stdout_text: needle }
   - id: E-011
     name: a failed claim prints <, > and & in a value as they are, not as JSON escapes
@@ -107,4 +108,5 @@ scenarios:
         with: { command: html }
         expect:
           equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "(?s).+" }
           excludes: { $.stdout_text: bold }
