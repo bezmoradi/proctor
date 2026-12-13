@@ -240,7 +240,7 @@ check_reasons() {
 }
 
 check_reasons Reason '## Results and reasons' Reason 'internal/*.go' 'cmd/*.go'
-check_reasons Help '## Passes that needed help' Reason 'internal/runner/*.go'
+check_reasons Help '## Passes that relied on sampling' Reason 'internal/runner/*.go'
 check_reasons Cause '## Causes' Cause 'protocol/*.go' 'internal/*.go' 'cmd/*.go' ':(exclude)protocol/cmd' ':(exclude)internal/runner/identitycheck.go'
 check_reasons Cause '#### Identity check' Cause 'internal/runner/identitycheck.go'
 
