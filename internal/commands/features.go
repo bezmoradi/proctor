@@ -459,6 +459,7 @@ var features = []feature{
 	{"sandbox", "0.8.0"},
 	{"sandbox.socket_folders", "0.16.0"},
 	{"sandbox.tmpdir_first_rw", "0.10.0"},
+	{"sandbox.tmpfs", "0.21.0"},
 	{"save.capture", "0.6.0"},
 	{"save.secret", "0.6.0"},
 	{"save.secret_on_failure", "0.8.0"},

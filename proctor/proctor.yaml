@@ -278,6 +278,10 @@ drivers:
           extra_args: 12
           step_env: [SELFCHECK_BINDING]
           env: [PROCTOR_NO_UPDATE_CHECK]
+        sandbox-options:
+          program: proctor-sandbox
+          kind: observe
+          extra_args: 20
         commands-validate:
           program: proctor
           args: [validate]

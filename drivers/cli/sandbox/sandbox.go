@@ -20,6 +20,7 @@ const (
 	DefaultPids   = 512
 	MinPids       = 16
 	MaxPids       = 65536
+	MaxTmpfs      = 8
 	ContainerHome = "/tmp"
 	terminalVar   = "TERM"
 	NoConfig      = "/proctor-sandbox-no-docker-config"
@@ -40,6 +41,7 @@ var (
 	imageRef    = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._/:-]{0,254}@)?sha256:[0-9a-f]{64}$`)
 	envName     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
 	memorySize  = regexp.MustCompile(`^[1-9][0-9]{0,5}[mg]$`)
+	tmpfsSize   = regexp.MustCompile(`^[1-9][0-9]{0,8}[kmg]$`)
 	reservedEnv = []string{"HOME", "TMPDIR"}
 	hostEnv     = []string{"DOCKER_", "LD_", "DYLD_"}
 )
@@ -48,9 +50,15 @@ type Spec struct {
 	Image  string
 	RO     []string
 	RW     []string
+	Tmpfs  []Tmpfs
 	Env    []string
 	Memory string
 	Pids   int
+}
+
+type Tmpfs struct {
+	Path string
+	Size string
 }
 
 func Parse(args []string) (Spec, []string, error) {
@@ -69,10 +77,10 @@ func Parse(args []string) (Spec, []string, error) {
 			break
 		}
 		switch a {
-		case "--image", "--ro", "--rw", "--env", "--memory", "--pids":
+		case "--image", "--ro", "--rw", "--tmpfs", "--env", "--memory", "--pids":
 		default:
 			if strings.HasPrefix(a, "-") {
-				bad("unknown option %q: %s takes only --image, --ro, --rw, --env, --memory and --pids, so no Docker option, such as --privileged, --network or --volume, can be given", a, Program)
+				bad("unknown option %q: %s takes only --image, --ro, --rw, --tmpfs, --env, --memory and --pids, so no Docker option, such as --privileged, --network or --volume, can be given", a, Program)
 			} else {
 				bad("%q comes before --; end the options with -- and give the program after it", a)
 			}
@@ -102,6 +110,13 @@ func Parse(args []string) (Spec, []string, error) {
 			s.RO = append(s.RO, v)
 		case "--rw":
 			s.RW = append(s.RW, v)
+		case "--tmpfs":
+			p, size, found := strings.Cut(v, ":")
+			if !found || !tmpfsSize.MatchString(size) {
+				bad("--tmpfs %q must be PATH:SIZE, the size a whole number of kilobytes, megabytes or gigabytes, such as /data:1m or /data:64k", v)
+				continue
+			}
+			s.Tmpfs = append(s.Tmpfs, Tmpfs{Path: p, Size: size})
 		case "--env":
 			s.Env = append(s.Env, v)
 		case "--memory":
@@ -124,6 +139,7 @@ func Parse(args []string) (Spec, []string, error) {
 		bad("--image is required: the image, pinned by digest, the program runs in")
 	}
 	msgs = append(msgs, s.checkPaths()...)
+	msgs = append(msgs, s.checkTmpfs()...)
 	msgs = append(msgs, s.checkEnv()...)
 	if len(msgs) > 0 {
 		return Spec{}, nil, errors.New(strings.Join(msgs, "; "))
@@ -163,6 +179,59 @@ func (s Spec) checkPaths() []string {
 	}
 	slices.Sort(msgs)
 	return msgs
+}
+
+func (s Spec) checkTmpfs() []string {
+	var msgs []string
+	if len(s.Tmpfs) > MaxTmpfs {
+		msgs = append(msgs, fmt.Sprintf("--tmpfs is given %d times; at most %d are allowed", len(s.Tmpfs), MaxTmpfs))
+	}
+	memory := sizeBytes(s.Memory)
+	seen := map[string]bool{}
+	for _, t := range s.Tmpfs {
+		p := t.Path
+		switch {
+		case strings.ContainsFunc(p, unicode.IsControl) || strings.ContainsAny(p, ",\"\\:"):
+			msgs = append(msgs, fmt.Sprintf("--tmpfs %q can't hold a comma, a colon, a quote, a backslash or a control character", p))
+		case !filepath.IsAbs(p) || filepath.Clean(p) != p:
+			msgs = append(msgs, fmt.Sprintf("--tmpfs %q must be a clean absolute path", p))
+		case p == "/":
+			msgs = append(msgs, "--tmpfs / would replace the container's whole root; give a folder of its own")
+		case p == ContainerHome:
+			msgs = append(msgs, fmt.Sprintf("--tmpfs %s would replace the container's private %s, which is already in memory; give a folder of its own", p, ContainerHome))
+		case seen[p]:
+			msgs = append(msgs, fmt.Sprintf("--tmpfs %s is given twice", p))
+		case memory > 0 && sizeBytes(t.Size) > memory:
+			msgs = append(msgs, fmt.Sprintf("--tmpfs %s:%s is larger than --memory %s, which its files count against", p, t.Size, s.Memory))
+		}
+		seen[p] = true
+		for _, m := range append(slices.Clone(s.RO), s.RW...) {
+			if Within(p, m) || Within(m, p) {
+				msgs = append(msgs, fmt.Sprintf("--tmpfs %s overlaps the mounted %s; give a folder that neither holds nor is inside one given with --ro or --rw", p, m))
+			}
+		}
+	}
+	slices.Sort(msgs)
+	return msgs
+}
+
+func sizeBytes(size string) int64 {
+	if size == "" {
+		return 0
+	}
+	n, err := strconv.ParseInt(size[:len(size)-1], 10, 64)
+	if err != nil {
+		return 0
+	}
+	switch size[len(size)-1] {
+	case 'k':
+		return n << 10
+	case 'm':
+		return n << 20
+	case 'g':
+		return n << 30
+	}
+	return 0
 }
 
 func (s Spec) checkEnv() []string {
@@ -336,6 +405,9 @@ func (s Spec) DockerArgs(name string, uid, gid int, workdir, tmpdir string, tty 
 	for _, p := range s.RW {
 		args = append(args, "--mount", "type=bind,src="+p+",dst="+p)
 	}
+	for _, t := range s.Tmpfs {
+		args = append(args, "--tmpfs", t.Path+":rw,exec,nosuid,nodev,size="+t.Size)
+	}
 	for _, n := range s.Passed(tty) {
 		args = append(args, "--env", n)
 	}
@@ -357,5 +429,9 @@ func (s Spec) Describe() string {
 		}
 		return strings.Join(l, ", ")
 	}
-	return fmt.Sprintf("a Docker container of image %s, removed when the command ends or the sandbox is killed: no network, a read-only root, every capability dropped, no-new-privileges, Proctor's user and group, at most %d processes and %s of memory, a private %s; read-only %s; writable %s; variables passed by name %s, beside HOME and TMPDIR", s.Image, s.Pids, s.Memory, ContainerHome, list(s.RO), list(s.RW), list(s.Env))
+	var tmpfs []string
+	for _, t := range s.Tmpfs {
+		tmpfs = append(tmpfs, t.Path+" ("+t.Size+")")
+	}
+	return fmt.Sprintf("a Docker container of image %s, removed when the command ends or the sandbox is killed: no network, a read-only root, every capability dropped, no-new-privileges, Proctor's user and group, at most %d processes and %s of memory, a private %s; read-only %s; writable %s; empty folders in memory %s; variables passed by name %s, beside HOME and TMPDIR", s.Image, s.Pids, s.Memory, ContainerHome, list(s.RO), list(s.RW), list(tmpfs), list(s.Env))
 }

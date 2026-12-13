@@ -297,6 +297,26 @@ What a job writes stays in its container; the driver copies the files and folder
 
 An SQLite database is a file, so `up` has nothing to start for it: give each instance its own file under `$PROCTOR_INSTANCE_DIR` (the sqlite driver refuses a file inside the repository), let the application create it, and write its path into the binding. [SQLite checks](../reference/drivers/databases.md#sqlite-checks) says how the application and the driver share the file.
 
+## A full or read-only disk
+
+To check what the application does when a disk fills up (`ENOSPC`) or can't be written (`EROFS`), give it a small folder in memory or a read-only one:
+
+- In [`proctor-sandbox`](../reference/drivers/programs.md#proctor-sandbox), `--tmpfs /data:64k` gives each command an empty 64 KiB folder at `/data`, and `--ro` a read-only one. Each command runs in a container of its own, so the program fills the folder itself in the same command, or in a process `cli.start` started.
+- In a container the environment starts for the cli driver's [`container`](../reference/drivers/programs.md#commands-in-a-container) binding, mount a size-limited tmpfs, such as `--mount type=tmpfs,dst=/data,tmpfs-size=65536` (Compose: `tmpfs` with `size`).
+
+Act commands run in that container too, so a scenario can fill the disk while the application runs, check what it does, and free it again:
+
+```yaml
+# proctor/proctor.yaml, in the cli driver's policy
+commands:
+  fill-data: { program: /bin/sh, args: [-c, "cat /dev/zero > /data/.fill 2>/dev/null; exit 0"], kind: act, targets: [data] }
+  free-data: { program: /bin/rm, args: [-f, /data/.fill], kind: act, targets: [data] }
+```
+
+List `free-data` under the scenario's `cleanup` too, so a failed scenario leaves the disk empty for the next one.
+
+A read-only mount (`--ro`, or `:ro` on a container's bind mount) is read-only from the start: remounting a folder read-only while the program runs needs privileges a proven container doesn't have. An I/O error (`EIO`) or a failed `fsync` is out of reach: making a filesystem fail on purpose needs a FUSE filesystem or the kernel's device mapper, which need privileges or a kernel extension Proctor's containers don't get. Check those paths at the application's own storage layer.
+
 ## A local AWS emulator
 
 The dynamodb and sqs drivers, and an application under test, run against a local emulator, never real AWS. [Moto](https://github.com/getmoto/moto)'s server is maintained, Apache-2.0 licensed, needs no account or token to start, and serves DynamoDB, SQS, SES, KMS, S3, STS and most other services on one port, for amd64 and arm64; LocalStack requires an account's auth token to start since its 2026.03.0 release. Pin the image by digest, publish it on `127.0.0.1` only, and give it the account `000000000000`, which no real AWS account has:

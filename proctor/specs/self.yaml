@@ -548,3 +548,22 @@ scenarios:
         expect:
           equal: { $.exit_code: 2 }
           contains: { $.stdout_text: "ERROR            instance 1: PROCTOR_ENV_FILE, as the up script left it: line 2: SELFCHECK_GREETING is set twice" }
+
+  - id: SELF-031
+    name: proctor-sandbox refuses a --tmpfs without a size, a relative path, /tmp, one larger than --memory and one given twice, before it looks for Docker
+    steps:
+      - id: tmpfs-refused
+        do: cli.run
+        with:
+          command: sandbox-options
+          args: [--image, "sha256:0000000000000000000000000000000000000000000000000000000000000000", --tmpfs, /proctor-sized, --tmpfs, "data:1m", --tmpfs, "/tmp:1m", --tmpfs, "/proctor-big:9g", --tmpfs, "/proctor-twice:1m", --tmpfs, "/proctor-twice:1m", --, "true"]
+        expect:
+          equal: { $.exit_code: 125, $.stdout_text: "" }
+          contains:
+            $.stderr_text:
+              - "--tmpfs \"/proctor-sized\" must be PATH:SIZE"
+              - "--tmpfs \"data\" must be a clean absolute path"
+              - "--tmpfs /tmp would replace the container's private /tmp"
+              - "--tmpfs /proctor-big:9g is larger than --memory 2g"
+              - "--tmpfs /proctor-twice is given twice"
+              - "[--tmpfs PATH:SIZE]..."
