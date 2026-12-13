@@ -10,6 +10,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/bezmoradi/proctor/protocol/clipolicy"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"proctor/internal/expr"
 	"proctor/internal/model"
@@ -749,41 +750,48 @@ func (u *featureUses) policy(official string, policy any, where string) {
 	if official != "cli" {
 		return
 	}
-	commands, _ := p["commands"].(map[string]any)
+	if p[clipolicy.DefaultsKey] != nil {
+		u.note("cli.policy_defaults", where+" policy "+clipolicy.DefaultsKey)
+	}
+	commands, _ := clipolicy.Expand(p)
 	for _, name := range sortedKeys(commands) {
-		cmd, ok := commands[name].(map[string]any)
-		if !ok {
-			continue
+		c := commands[name]
+		cmd := c.Fields
+		at := func(key string) string {
+			if place := c.From[key]; place != "" {
+				return where + " policy " + place
+			}
+			return where + " policy " + clipolicy.CommandPlace(name, key)
 		}
 		if cmd["env"] != nil {
-			u.note("cli.env_binding", where+" policy commands."+name+".env")
+			u.note("cli.env_binding", at("env"))
 		}
 		if cmd["file_args"] != nil {
-			u.note("cli.file_args", where+" policy commands."+name+".file_args")
+			u.note("cli.file_args", at("file_args"))
 		}
 		if cmd["grace"] != nil {
-			u.note("cli.grace", where+" policy commands."+name+".grace")
+			u.note("cli.grace", at("grace"))
 		}
 		if cmd["network"] != nil {
-			u.note("cli.network_none", where+" policy commands."+name+".network")
+			u.note("cli.network_none", at("network"))
 		}
 		if cmd["fixed_env"] != nil {
-			u.note("cli.fixed_env", where+" policy commands."+name+".fixed_env")
+			u.note("cli.fixed_env", at("fixed_env"))
 		}
 		if cmd["step_env"] != nil {
-			u.note("cli.step_env", where+" policy commands."+name+".step_env")
+			u.note("cli.step_env", at("step_env"))
 		}
 		if cmd["start"] != nil {
-			u.note("cli.processes", where+" policy commands."+name+".start")
+			u.note("cli.processes", at("start"))
 		}
 		if cmd["terminal"] != nil {
-			u.note("cli.terminal", where+" policy commands."+name+".terminal")
+			u.note("cli.terminal", at("terminal"))
 		}
 		if dir, _ := cmd["dir"].(string); strings.HasPrefix(dir, "/") || strings.HasPrefix(dir, "${"+model.InstanceDirRef+"}") {
-			u.note("cli.dir_outside_repository", where+" policy commands."+name+".dir")
+			u.note("cli.dir_outside_repository", at("dir"))
 		}
 		if prog, _ := cmd["program"].(string); strings.HasPrefix(prog, "${"+model.InstanceDirRef+"}") {
-			u.note("cli.program_instance_dir", where+" policy commands."+name+".program")
+			u.note("cli.program_instance_dir", at("program"))
 		}
 	}
 }
@@ -1026,10 +1034,8 @@ func (u *featureUses) commandTimeout(driver string, with any) bool {
 	if name == "" || err != nil {
 		return false
 	}
-	p, _ := policy.(map[string]any)
-	commands, _ := p["commands"].(map[string]any)
-	cmd, _ := commands[name].(map[string]any)
-	return cmd["timeout"] != nil
+	commands, _ := clipolicy.Expand(policy)
+	return commands[name].Fields["timeout"] != nil
 }
 
 func expectPaths(ex *model.Expect) []string {

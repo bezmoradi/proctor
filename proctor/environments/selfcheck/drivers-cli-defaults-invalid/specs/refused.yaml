@@ -1,0 +1,32 @@
+scenarios:
+  - id: DEFI-001
+    name: steps on commands whose policy the cli driver refuses
+    steps:
+      - id: binding
+        do: cli.run
+        with: { command: binding }
+        expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: ok } }
+      - id: stepped
+        do: cli.run
+        with: { command: stepped }
+        expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: ok } }
+      - id: fixed
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: ok } }
+      - id: repeat
+        do: cli.run
+        with: { command: repeat }
+        expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: ok } }
+      - id: half
+        do: cli.run
+        with: { command: half }
+        expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: ok } }
+      - id: check
+        do: empty.run
+        with: { command: check }
+        expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: ok } }
+      - id: keys
+        do: keys.run
+        with: { command: check }
+        expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: ok } }

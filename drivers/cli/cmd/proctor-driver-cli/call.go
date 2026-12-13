@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/clipolicy"
 	"github.com/bezmoradi/proctor/protocol/jsonl"
 )
 
@@ -524,10 +525,12 @@ func summary(c *command, o outcome, deadline time.Duration) string {
 	if o.timedOut {
 		limit, advice := fmt.Sprintf("the step's deadline of %s", deadline), "set a longer timeout on the step, or give the command a timeout in the cli driver's policy in proctor.yaml, which steps without a timeout of their own then wait for"
 		switch {
+		case c.limit > 0 && c.limit <= deadline && c.inherits(clipolicy.Timeout):
+			limit, advice = fmt.Sprintf("the command's timeout of %s (%s)", c.limit, c.place(clipolicy.Timeout)), "raise defaults.timeout in the cli driver's policy in proctor.yaml, or give the command a timeout of its own"
 		case c.limit > 0 && c.limit <= deadline:
 			limit, advice = fmt.Sprintf("the command's timeout of %s", c.limit), "raise its timeout in the cli driver's policy in proctor.yaml"
 		case c.limit > 0:
-			advice = fmt.Sprintf("set a longer timeout on the step, up to the command's timeout of %s, or remove it to wait that long", c.limit)
+			advice = fmt.Sprintf("set a longer timeout on the step, up to the command's timeout of %s (%s), or remove it to wait that long", c.limit, c.place(clipolicy.Timeout))
 		}
 		s = fmt.Sprintf("%s command %s %s, after %d ms; to give it longer, %s", c.Kind, c.Name, stopText(o, limit), o.duration.Milliseconds(), advice)
 	}

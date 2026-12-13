@@ -1,0 +1,13 @@
+project: diffmut-clidefaults
+drivers:
+  shell:
+    official: cli
+    policy:
+      defaults:
+        fixed_env: { HOME: /tmp/home-a, LANG: C }
+        timeout: 5s
+        dir: proctor
+      commands:
+        build: { program: sh, args: [-c, "exit 0"], kind: observe }
+        lint: { program: sh, args: [-c, "exit 0"], kind: observe, fixed_env: { HOME: /tmp/lint }, timeout: 10s }
+        test: { program: sh, args: [-c, "exit 0"], kind: observe, dir: proctor/checks, timeout: 5s }

@@ -84,7 +84,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		}
 		v.r.Uses = append(v.r.Uses, startKey(name))
 	} else if c.limit > 0 {
-		v.r.TimeoutMS, v.r.TimeoutFrom = c.limit.Milliseconds(), fmt.Sprintf("command %s's timeout", name)
+		v.r.TimeoutMS, v.r.TimeoutFrom = c.limit.Milliseconds(), c.timeoutFrom()
 	}
 	extra := v.checkExtra(args, c)
 	if c.Kind == protocol.KindObserve && d.repo != nil && d.target == nil && len(v.r.Problems) == 0 {

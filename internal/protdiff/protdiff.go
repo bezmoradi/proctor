@@ -762,6 +762,10 @@ func compareDrivers(b, h *model.Config, bt, ht map[string]gitrepo.Entry, root st
 			out = append(out, changed...)
 			continue
 		}
+		if bd.Official == officialCLI && hd.Official == officialCLI {
+			out = append(out, cliPolicyChanged(name, nb, nh, hp))
+			continue
+		}
 		out = append(out, policyChanged(name, "", nb, nh))
 	}
 	for _, name := range sortedKeys(h.Drivers) {

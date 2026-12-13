@@ -72,6 +72,7 @@ var features = []feature{
 	{"cli.observe_location", "0.3.0"},
 	{"cli.observe_runners", "0.8.0"},
 	{"cli.overflow", "0.3.0"},
+	{"cli.policy_defaults", "0.21.0"},
 	{"cli.process_group", "0.3.0"},
 	{"cli.processes", "0.8.0"},
 	{"cli.program_instance_dir", "0.8.0"},

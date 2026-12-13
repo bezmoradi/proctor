@@ -1024,3 +1024,21 @@ scenarios:
             $.stdout_json.result: passed
             $.stdout_json.weakenings: 1
             $.stdout_json.diff.weakenings[0]: { scenario: "", kind: not_analysed, detail: "the head's proctor/proctor.yaml: invariants[0] (clean): equal names the path $.stdout_text twice, as $.stdout_text and as $['stdout_text'] (EXE-13), so only the first spelling was compared, and a change to the second isn't reported; read the file diff for it", assertions_lost: 0 }
+  - id: DIF-026
+    name: proctor diff lists a change under a cli policy's defaults once, naming the commands it reaches and those that set their own value, a longer defaults.timeout once, naming the commands that inherit it, a command's own timeout replaced by a longer default, and an added command with the keys it takes from defaults
+    steps:
+      - id: clidefaults
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/clidefaults/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/clidefaults/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 3
+            $.stdout_json.diff.weakenings[0]: { scenario: "", driver: shell, kind: driver_timeout_longer, detail: "defaults.timeout 5s became 30s; commands build, pack, test inherit it (lint sets its own), so a slower call may now pass instead of timing out, and a step's own timeout may be that long", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[1]: { scenario: "", driver: shell, kind: driver_timeout_longer, detail: "command test's timeout 5s became 30s (from defaults.timeout); a slower call may now pass instead of timing out, and a step's own timeout may be that long", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[2].kind: driver_policy_changed
+            $.stdout_json.diff.weakenings[2].changes:
+              - 'commands.pack: + {"args":["-c","exit 0"],"kind":"observe","program":"sh"} (from defaults: dir: "proctor", env: ["TOKEN"], fixed_env.HOME: "/tmp/home-b", fixed_env.LANG: "C", timeout: "30s")'
+              - 'defaults.env: + "TOKEN" (reaches commands build, lint, pack, test)'
+              - 'defaults.fixed_env.HOME: "/tmp/home-a" -> "/tmp/home-b" (reaches commands build, pack, test; lint sets its own)'

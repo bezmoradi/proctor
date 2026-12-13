@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"path"
@@ -13,6 +14,7 @@ import (
 	"unicode"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/clipolicy"
 )
 
 const (
@@ -38,26 +40,31 @@ var (
 
 const instanceDirRef = "${instance.dir}"
 
+type settings struct {
+	Dir      string            `json:"dir"`
+	Env      []string          `json:"env"`
+	FixedEnv map[string]string `json:"fixed_env"`
+	Timeout  string            `json:"timeout"`
+	Grace    *string           `json:"grace"`
+}
+
 type command struct {
-	Name        string            `json:"-"`
-	Program     string            `json:"program"`
-	Args        []string          `json:"args"`
-	Kind        string            `json:"kind"`
-	Targets     []string          `json:"targets"`
-	Destructive bool              `json:"destructive"`
-	ExtraArgs   int               `json:"extra_args"`
-	Dir         string            `json:"dir"`
-	Env         []string          `json:"env"`
-	FixedEnv    map[string]string `json:"fixed_env"`
-	StepEnv     []string          `json:"step_env"`
-	Timeout     string            `json:"timeout"`
-	FileArgs    *[]int            `json:"file_args"`
-	Grace       *string           `json:"grace"`
-	Network     string            `json:"network"`
-	Start       bool              `json:"start"`
-	Terminal    bool              `json:"terminal"`
-	limit       time.Duration
-	grace       time.Duration
+	Name        string   `json:"-"`
+	Program     string   `json:"program"`
+	Args        []string `json:"args"`
+	Kind        string   `json:"kind"`
+	Targets     []string `json:"targets"`
+	Destructive bool     `json:"destructive"`
+	ExtraArgs   int      `json:"extra_args"`
+	settings
+	StepEnv  []string `json:"step_env"`
+	FileArgs *[]int   `json:"file_args"`
+	Network  string   `json:"network"`
+	Start    bool     `json:"start"`
+	Terminal bool     `json:"terminal"`
+	from     map[string]string
+	limit    time.Duration
+	grace    time.Duration
 }
 
 func (c *command) reported() []string {
@@ -67,48 +74,83 @@ func (c *command) reported() []string {
 	return []string{"command/" + c.Name}
 }
 
+func (c *command) place(key string) string {
+	if p := c.from[key]; p != "" {
+		return p
+	}
+	return clipolicy.CommandPlace(c.Name, key)
+}
+
+func (c *command) timeoutFrom() string {
+	if c.inherits(clipolicy.Timeout) {
+		return fmt.Sprintf("command %s's timeout, from the cli policy's defaults.timeout", c.Name)
+	}
+	return fmt.Sprintf("command %s's timeout", c.Name)
+}
+
+func (c *command) owner(key string) string {
+	if c.inherits(key) {
+		return clipolicy.DefaultsKey
+	}
+	return clipolicy.CommandsKey + "." + c.Name
+}
+
+func (c *command) inherits(key string) bool {
+	return strings.HasPrefix(c.from[key], clipolicy.DefaultsKey+".")
+}
+
 func parsePolicy(raw any) (map[string]*command, error) {
 	var msgs []string
 	bad := func(format string, args ...any) {
 		msgs = append(msgs, "policy: "+fmt.Sprintf(format, args...))
 	}
-	pol, isObject := raw.(map[string]any)
+	expanded, err := clipolicy.Expand(raw)
+	var probs clipolicy.Problems
 	switch {
-	case raw == nil:
-		bad("is required: the cli driver runs only commands its policy declares, as commands: { <name>: { program, args, kind } }")
-		return nil, ruleError(msgs, policyRule)
-	case !isObject:
-		bad("must be an object with commands, not %s", show(raw))
-		return nil, ruleError(msgs, policyRule)
-	}
-	for _, k := range sortedKeys(pol) {
-		if k != "commands" {
-			bad("unknown key %q; the cli driver's policy has only commands", k)
+	case errors.As(err, &probs):
+		for _, m := range probs {
+			bad("%s", m)
 		}
+	case err != nil:
+		bad("%v", err)
 	}
-	list, isMap := pol["commands"].(map[string]any)
-	switch {
-	case !isMap:
-		bad("commands must be an object of named commands, not %s", show(pol["commands"]))
-	case len(list) == 0:
-		bad("commands is empty; declare at least one command")
-	case len(list) > maxCommands:
+	pol, _ := raw.(map[string]any)
+	list, _ := pol[clipolicy.CommandsKey].(map[string]any)
+	if len(list) > maxCommands {
 		bad("commands declares %d commands; at most %d are allowed", len(list), maxCommands)
+	}
+	if d, isObject := pol[clipolicy.DefaultsKey].(map[string]any); isObject {
+		var s settings
+		if protocol.Decode(d, &s) == nil {
+			for _, m := range s.checkDefaults() {
+				bad("defaults: %s", m)
+			}
+		}
 	}
 	var started []string
 	out := map[string]*command{}
-	for _, name := range sortedKeys(list) {
+	for _, name := range sortedKeys(expanded) {
 		at := "commands." + name
 		if !commandName.MatchString(name) {
 			bad("%s: the name must match %s", at, commandName.String())
 			continue
 		}
-		c := &command{Name: name}
-		if err := protocol.Decode(list[name], c); err != nil {
+		own := &command{Name: name}
+		if err := protocol.Decode(list[name], own); err != nil {
 			bad("%s: %v", at, err)
 			continue
 		}
-		for _, m := range c.check() {
+		for _, m := range own.check() {
+			bad("%s: %s", at, m)
+		}
+		c := &command{Name: name, from: expanded[name].From}
+		if err := protocol.Decode(expanded[name].Fields, c); err != nil {
+			if len(msgs) == 0 {
+				bad("%s: %v", at, err)
+			}
+			continue
+		}
+		for _, m := range c.checkMerged() {
 			bad("%s: %s", at, m)
 		}
 		for _, m := range c.checkStart() {
@@ -142,7 +184,7 @@ func (c *command) checkStart() []string {
 		msgs = append(msgs, "start is only for an act command: a process a step starts runs on after the step, so it changes what later steps see, and a later step checks it (EXE-07)")
 	}
 	if c.grace > maxStartGrace {
-		msgs = append(msgs, fmt.Sprintf("grace %s is longer than %s, the most a command a step starts may have, since the driver waits for it when the scenario ends and Proctor waits at most 11 s for that close; shorten grace", c.grace, maxStartGrace))
+		msgs = append(msgs, fmt.Sprintf("grace %s (%s) is longer than %s, the most a command a step starts may have, since the driver waits for it when the scenario ends and Proctor waits at most 11 s for that close; shorten grace", c.grace, c.place(clipolicy.Grace), maxStartGrace))
 	}
 	if !canStop {
 		msgs = append(msgs, "start needs process groups, which only Unix systems have, so the driver could not stop what a started command leaves running; run a command with start: true on Linux or macOS")
@@ -199,51 +241,7 @@ func (c *command) check() []string {
 		}
 		seen[t] = true
 	}
-	if c.Dir != "" {
-		if err := checkDir(c.Dir); err != nil {
-			bad("dir: %v", err)
-		}
-	}
-	if n := len(c.Env) + len(c.FixedEnv) + len(c.StepEnv); n > maxEnv {
-		bad("env, fixed_env and step_env give %d variables together; at most %d are allowed", n, maxEnv)
-	}
-	envSeen := map[string]string{}
-	for i, e := range c.Env {
-		switch {
-		case !envName.MatchString(e):
-			bad("env[%d] %q isn't a variable name", i, e)
-		case slices.Contains(passedEnv, e):
-			bad("env[%d] %s is always passed, from Proctor's own environment; leave it out, or give it a fixed value in fixed_env", i, e)
-		case envSeen[e] != "":
-			bad("env[%d] repeats %s", i, e)
-		}
-		envSeen[e] = "env"
-	}
-	for _, e := range sortedKeys(c.FixedEnv) {
-		v := c.FixedEnv[e]
-		switch {
-		case !envName.MatchString(e):
-			bad("fixed_env %q isn't a variable name", e)
-		case envSeen[e] != "":
-			bad("fixed_env.%s is also in %s; give each variable once: env for a value from the binding, fixed_env for a value fixed here, step_env for one a step sets", e, envSeen[e])
-		case badText(v):
-			bad("fixed_env.%s can't hold a NUL or a control character other than tab, line feed and carriage return", e)
-		}
-		envSeen[e] = "fixed_env"
-	}
-	for i, e := range c.StepEnv {
-		switch {
-		case !envName.MatchString(e):
-			bad("step_env[%d] %q isn't a variable name", i, e)
-		case slices.Contains(passedEnv, e) || loaderName(e):
-			bad("step_env[%d] %s can't be set by a step: it changes which programs and libraries run or which files they read, so a specification could make the command run code or read files it chose; give it a fixed value in fixed_env instead", i, e)
-		case envSeen[e] == "step_env":
-			bad("step_env[%d] repeats %s", i, e)
-		case envSeen[e] != "":
-			bad("step_env[%d] %s is also in %s; give each variable once: env for a value from the binding, fixed_env for a value fixed here, step_env for one a step sets", i, e, envSeen[e])
-		}
-		envSeen[e] = "step_env"
-	}
+	msgs = append(msgs, c.settings.check(c.StepEnv)...)
 	if c.FileArgs != nil {
 		total := len(c.Args) + c.ExtraArgs
 		posSeen := map[int]bool{}
@@ -260,32 +258,141 @@ func (c *command) check() []string {
 	if c.Network != "" && c.Network != networkNone {
 		bad("network must be none, which runs the command without network, or be left out, which gives it the machine's network; not %s", show(c.Network))
 	}
-	if c.Timeout != "" {
-		d, err := time.ParseDuration(c.Timeout)
+	return msgs
+}
+
+func (s *settings) check(stepEnv []string) []string {
+	var msgs []string
+	bad := func(format string, args ...any) {
+		msgs = append(msgs, fmt.Sprintf(format, args...))
+	}
+	if s.Dir != "" {
+		if err := checkDir(s.Dir); err != nil {
+			bad("dir: %v", err)
+		}
+	}
+	envSeen := map[string]string{}
+	for i, e := range s.Env {
 		switch {
-		case err != nil:
-			bad("timeout %q isn't a duration such as 30s", c.Timeout)
-		case d <= 0 || d > maxTimeout:
-			bad("timeout must be above 0 and at most %s", maxTimeout)
-		default:
+		case !envName.MatchString(e):
+			bad("env[%d] %q isn't a variable name", i, e)
+		case slices.Contains(passedEnv, e):
+			bad("env[%d] %s is always passed, from Proctor's own environment; leave it out, or give it a fixed value in fixed_env", i, e)
+		case envSeen[e] != "":
+			bad("env[%d] repeats %s", i, e)
+		}
+		envSeen[e] = "env"
+	}
+	for _, e := range sortedKeys(s.FixedEnv) {
+		v := s.FixedEnv[e]
+		switch {
+		case !envName.MatchString(e):
+			bad("fixed_env %q isn't a variable name", e)
+		case envSeen[e] != "":
+			bad("fixed_env.%s is also in %s; give each variable once: env for a value from the binding, fixed_env for a value fixed here, step_env for one a step sets", e, envSeen[e])
+		case badText(v):
+			bad("fixed_env.%s can't hold a NUL or a control character other than tab, line feed and carriage return", e)
+		}
+		envSeen[e] = "fixed_env"
+	}
+	for i, e := range stepEnv {
+		switch {
+		case !envName.MatchString(e):
+			bad("step_env[%d] %q isn't a variable name", i, e)
+		case slices.Contains(passedEnv, e) || loaderName(e):
+			bad("step_env[%d] %s can't be set by a step: it changes which programs and libraries run or which files they read, so a specification could make the command run code or read files it chose; give it a fixed value in fixed_env instead", i, e)
+		case envSeen[e] == "step_env":
+			bad("step_env[%d] repeats %s", i, e)
+		case envSeen[e] != "":
+			bad("step_env[%d] %s is also in %s; give each variable once: env for a value from the binding, fixed_env for a value fixed here, step_env for one a step sets", i, e, envSeen[e])
+		}
+		envSeen[e] = "step_env"
+	}
+	if s.Timeout != "" {
+		if _, err := parseTimeout(s.Timeout); err != nil {
+			bad("%v", err)
+		}
+	}
+	if s.Grace != nil {
+		if _, err := parseGrace(*s.Grace); err != nil {
+			bad("%v", err)
+		}
+	}
+	return msgs
+}
+
+func (s *settings) checkDefaults() []string {
+	msgs := s.check(nil)
+	if n := len(s.Env) + len(s.FixedEnv); n > maxEnv {
+		msgs = append(msgs, fmt.Sprintf("env and fixed_env give %d variables together; at most %d are allowed", n, maxEnv))
+	}
+	limit, lerr := parseTimeout(s.Timeout)
+	if s.Grace != nil && s.Timeout != "" && lerr == nil {
+		if g, err := parseGrace(*s.Grace); err == nil && g > limit/2 {
+			msgs = append(msgs, fmt.Sprintf("grace %s is more than half of timeout %s; a command must have at least half its timeout before SIGTERM, so shorten grace or raise timeout", g, limit))
+		}
+	}
+	return msgs
+}
+
+func (c *command) checkMerged() []string {
+	var msgs []string
+	inherited := 0
+	for _, e := range c.Env {
+		if c.inherits(clipolicy.Env + "." + e) {
+			inherited++
+		}
+	}
+	for e := range c.FixedEnv {
+		if c.inherits(clipolicy.FixedEnv + "." + e) {
+			inherited++
+		}
+	}
+	switch n := len(c.Env) + len(c.FixedEnv) + len(c.StepEnv); {
+	case n <= maxEnv || inherited > maxEnv:
+	case inherited > 0:
+		msgs = append(msgs, fmt.Sprintf("env, fixed_env and step_env give %d variables together, %d of them from defaults; at most %d are allowed", n, inherited, maxEnv))
+	default:
+		msgs = append(msgs, fmt.Sprintf("env, fixed_env and step_env give %d variables together; at most %d are allowed", n, maxEnv))
+	}
+	if c.Timeout != "" {
+		if d, err := parseTimeout(c.Timeout); err == nil {
 			c.limit = d
 		}
 	}
 	c.grace = defaultGrace
 	if c.Grace != nil {
-		d, err := time.ParseDuration(*c.Grace)
-		switch {
-		case err != nil:
-			bad("grace %q isn't a duration such as 5s", *c.Grace)
-		case d < 0 || d > maxGrace:
-			bad("grace must be 0s to %s", maxGrace)
-		case c.limit > 0 && d > c.limit/2:
-			bad("grace %s is more than half of timeout %s; the command must have at least half its timeout before SIGTERM, so shorten grace or raise timeout", d, c.limit)
-		default:
+		if d, err := parseGrace(*c.Grace); err == nil {
 			c.grace = d
+			bothDefaults := c.inherits(clipolicy.Grace) && c.inherits(clipolicy.Timeout)
+			if c.limit > 0 && d > c.limit/2 && !bothDefaults {
+				msgs = append(msgs, fmt.Sprintf("grace %s (%s) is more than half of timeout %s (%s); the command must have at least half its timeout before SIGTERM, so shorten grace or raise timeout", d, c.place(clipolicy.Grace), c.limit, c.place(clipolicy.Timeout)))
+			}
 		}
 	}
 	return msgs
+}
+
+func parseTimeout(s string) (time.Duration, error) {
+	d, err := time.ParseDuration(s)
+	switch {
+	case err != nil:
+		return 0, fmt.Errorf("timeout %q isn't a duration such as 30s", s)
+	case d <= 0 || d > maxTimeout:
+		return 0, fmt.Errorf("timeout must be above 0 and at most %s", maxTimeout)
+	}
+	return d, nil
+}
+
+func parseGrace(s string) (time.Duration, error) {
+	d, err := time.ParseDuration(s)
+	switch {
+	case err != nil:
+		return 0, fmt.Errorf("grace %q isn't a duration such as 5s", s)
+	case d < 0 || d > maxGrace:
+		return 0, fmt.Errorf("grace must be 0s to %s", maxGrace)
+	}
+	return d, nil
 }
 
 func checkProgram(p string) error {

@@ -1,0 +1,2 @@
+specifications:
+  - { id: defaults, path: specs/defaults.yaml }

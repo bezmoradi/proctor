@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/clipolicy"
 	"proctor/drivers/cli/sandbox"
 )
 
@@ -119,6 +120,7 @@ func parseContainer(raw map[string]any, bad func(string, ...any)) *containerTarg
 
 func (d *driver) checkContainerCommands(programs map[string]string) []string {
 	var msgs []string
+	dirsSeen := map[string]bool{}
 	for _, name := range sortedKeys(d.commands) {
 		c := d.commands[name]
 		at := "policy: commands." + name
@@ -129,8 +131,9 @@ func (d *driver) checkContainerCommands(programs map[string]string) []string {
 		default:
 			msgs = append(msgs, fmt.Sprintf("%s: program %s is a path from the repository root, but the binding runs the commands in %s, so program names a file in the container: give its absolute path there, or a name the container's PATH finds (%s)", at, p, d.target.describe(), connectionRule))
 		}
-		if c.Dir != "" && !strings.HasPrefix(c.Dir, "/") && !strings.HasPrefix(c.Dir, instanceDirRef) {
-			msgs = append(msgs, fmt.Sprintf("%s: dir %s is a folder in the repository, but the binding runs the commands in %s, so dir names a folder in the container: give its absolute path there, or leave dir out for the container's working folder (%s)", at, c.Dir, d.target.describe(), connectionRule))
+		if owner := c.owner(clipolicy.Dir); c.Dir != "" && !strings.HasPrefix(c.Dir, "/") && !strings.HasPrefix(c.Dir, instanceDirRef) && !dirsSeen[owner] {
+			dirsSeen[owner] = true
+			msgs = append(msgs, fmt.Sprintf("policy: %s: dir %s is a folder in the repository, but the binding runs the commands in %s, so dir names a folder in the container: give its absolute path there, or leave dir out for the container's working folder (%s)", owner, c.Dir, d.target.describe(), connectionRule))
 		}
 		if c.Network == networkNone {
 			msgs = append(msgs, fmt.Sprintf("%s: network: none is enforced only for a command the driver runs on this machine; the binding runs the commands in %s, which has its own network: start that container without network, or run the command on this machine (%s)", at, d.target.describe(), networkRule))

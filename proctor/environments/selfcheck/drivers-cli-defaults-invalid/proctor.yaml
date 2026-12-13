@@ -1,0 +1,55 @@
+project: selfcheck-cli-defaults-invalid
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      defaults:
+        fixed_env: { HOME: /tmp/home, LEVEL: info }
+        env: [TOKEN, 1BAD]
+        timeout: 8s
+        grace: 3s
+      commands:
+        binding:
+          program: sh
+          args: [-c, "echo ok"]
+          kind: observe
+          env: [LEVEL]
+        stepped:
+          program: sh
+          args: [-c, "echo ok"]
+          kind: observe
+          step_env: [TOKEN]
+        fixed:
+          program: sh
+          args: [-c, "echo ok"]
+          kind: observe
+          fixed_env: { TOKEN: fixed }
+        repeat:
+          program: sh
+          args: [-c, "echo ok"]
+          kind: observe
+          env: [TOKEN]
+        half:
+          program: sh
+          args: [-c, "echo ok"]
+          kind: observe
+          timeout: 5s
+  empty:
+    official: cli
+    policy:
+      defaults: {}
+      commands:
+        check:
+          program: sh
+          args: [-c, "echo ok"]
+          kind: observe
+  keys:
+    official: cli
+    policy:
+      defaults: { step_env: [TOKEN], program: sh }
+      commands:
+        check:
+          program: sh
+          args: [-c, "echo ok"]
+          kind: observe

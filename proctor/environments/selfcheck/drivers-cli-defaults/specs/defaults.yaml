@@ -1,0 +1,35 @@
+scenarios:
+  - id: DEF-001
+    name: a command without its own fixed_env, env, dir, timeout and grace takes them from defaults
+    steps:
+      - id: inherit
+        do: cli.run
+        with: { command: inherit }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "home=/.+/home app=/.+/app mode=shared token=shared-token dir=specs\n" }
+      - id: slow
+        do: cli.run
+        with: { command: slow }
+        expect:
+          equal: { $.exit_code: 0, $.timed_out: true, $.killed: false }
+          contains: { $.stdout_text: stopped }
+          at_least: { $.duration_ms: 1500 }
+          at_most: { $.duration_ms: 2900 }
+  - id: DEF-002
+    name: a command's own fixed_env value, dir, timeout and grace replace the defaults' values, and the defaults' other fixed_env values still reach it
+    steps:
+      - id: override
+        do: cli.run
+        with: { command: override }
+        expect:
+          equal: { $.exit_code: 0, $.timed_out: false }
+          matches: { $.stdout_text: "home=/.+/home mode=own dir=drivers-cli-defaults\n" }
+  - id: DEF-003
+    name: a command's env and fixed_env join the defaults' own
+    steps:
+      - id: union
+        do: cli.run
+        with: { command: union }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: "token=shared-token own=own-value extra=extra mode=shared\n" }

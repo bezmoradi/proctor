@@ -23,3 +23,15 @@ drivers:
           program: sh
           args: [-c, "echo ${instance.index} ${instance.name} ${instance.dir} $${HOME}"]
           kind: observe
+  defaulted:
+    official: cli
+    policy:
+      defaults:
+        dir: work/${instance.dir}
+        fixed_env: { HOME: "${instance.dir}/home" }
+        timeout: ${instance.dir}
+      commands:
+        check:
+          program: sh
+          args: [-c, "echo ok"]
+          kind: observe

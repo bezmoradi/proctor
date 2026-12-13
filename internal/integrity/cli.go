@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/clipolicy"
 	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
@@ -27,10 +28,9 @@ func (r *Report) cliPrograms() []cliProgram {
 		if d.Official != officialCLI || d.Repository() || d.PolicyFrom != "" {
 			continue
 		}
-		pol, _ := d.Policy.(map[string]any)
-		commands, _ := pol["commands"].(map[string]any)
+		commands, _ := clipolicy.Expand(d.Policy)
 		for _, cmd := range sortedKeys(commands) {
-			c, _ := commands[cmd].(map[string]any)
+			c := commands[cmd].Fields
 			prog, _ := c["program"].(string)
 			kind, _ := c["kind"].(string)
 			if !repositoryProgram(prog) {

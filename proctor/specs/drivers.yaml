@@ -638,3 +638,48 @@ scenarios:
             $.stdout_json.scenarios[0].id: L-001
             $.stdout_json.scenarios[1].id: L-002
             $.stdout_json.scenarios[2].id: L-003
+
+  - id: DRV-018
+    name: a cli policy's defaults give every command their fixed_env, env, dir, timeout and grace, a command's own values replace them and its env and fixed_env join them, validate names the feature, and the driver refuses a variable in two families across defaults and a command, a default env listed again, an empty defaults or one with another key, a bad default once, at defaults, and a grace and timeout from two places, naming both
+    steps:
+      - id: run
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/drivers-cli-defaults/proctor.yaml, --json]
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            "$.stdout_json.scenarios[0].id": DEF-001
+            "$.stdout_json.scenarios[0].result": PASS
+            "$.stdout_json.scenarios[1].id": DEF-002
+            "$.stdout_json.scenarios[1].result": PASS
+            "$.stdout_json.scenarios[2].id": DEF-003
+            "$.stdout_json.scenarios[2].result": PASS
+          matches:
+            "$.stdout_json.scenarios[0].steps[1].action.summary": "observe command slow got SIGTERM with its process group 1s before the command's timeout of 3s \\(defaults\\.timeout\\), its grace, and ended within it, exit code 0, after [0-9]+ ms; to give it longer, raise defaults\\.timeout in the cli driver's policy in proctor\\.yaml, or give the command a timeout of its own"
+          length: { $.stdout_json.scenarios: 3 }
+      - id: feature
+        do: cli.run
+        with:
+          command: commands-validate
+          args: [-c, proctor/environments/selfcheck/drivers-cli-defaults/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "(?s).*(These specifications use cli\\.policy_defaults, which isn't in a release yet: [^\n]* names 0\\.21\\.0, the release it is labelled for\\.|The lowest release with every feature these specifications use is 0\\.21\\.0, which brought cli\\.policy_defaults \\().*" }
+      - id: refusals
+        do: cli.run
+        with:
+          command: commands-validate
+          args: [--json, -c, proctor/environments/selfcheck/drivers-cli-defaults-invalid/proctor.yaml]
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.errors[0]: "driver cli: configure was refused: invalid_request: policy: commands.binding.env[0] LEVEL is also in defaults.fixed_env; give each variable once: env for a value from the binding, fixed_env for a value fixed here, step_env for one a step sets; policy: commands.fixed.fixed_env.TOKEN is also in defaults.env; give each variable once: env for a value from the binding, fixed_env for a value fixed here, step_env for one a step sets; policy: commands.repeat.env[0] TOKEN is also in defaults.env, which gives it to every command; leave it out here; policy: commands.stepped.step_env[0] TOKEN is also in defaults.env; give each variable once: env for a value from the binding, fixed_env for a value fixed here, step_env for one a step sets; policy: defaults: env[1] \"1BAD\" isn't a variable name; policy: commands.half: grace 3s (defaults.grace) is more than half of timeout 5s (commands.half.timeout); the command must have at least half its timeout before SIGTERM, so shorten grace or raise timeout (CLI-01)"
+            $.stdout_json.errors[1]: "driver empty: configure was refused: invalid_request: policy: defaults is empty; give it at least one of fixed_env, env, dir, timeout and grace, or leave it out (CLI-01)"
+            $.stdout_json.errors[2]: "proctor.yaml: drivers.keys.policy.defaults: unknown key \"program\" (allowed: dir, env, fixed_env, grace, timeout)"
+            $.stdout_json.errors[3]: "proctor.yaml: drivers.keys.policy.defaults: unknown key \"step_env\" (allowed: dir, env, fixed_env, grace, timeout)"
+          length: { $.stdout_json.errors: 4 }

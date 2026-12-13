@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/clipolicy"
 	"proctor/drivers/cli/sandbox"
 	"proctor/drivers/cli/terminal"
 )
@@ -253,10 +254,23 @@ var commandSchema = map[string]any{
 	"additionalProperties": false,
 }
 
+var defaultsSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"dir":       text,
+		"env":       textList,
+		"fixed_env": map[string]any{"type": "object", "additionalProperties": text},
+		"timeout":   text,
+		"grace":     text,
+	},
+	"additionalProperties": false,
+}
+
 var policySchema = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
 		"commands": map[string]any{"type": "object", "additionalProperties": commandSchema},
+		"defaults": defaultsSchema,
 	},
 	"required":             []string{"commands"},
 	"additionalProperties": false,
@@ -396,18 +410,20 @@ func (d *driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 			msgs = append(msgs, loaderVariables(commands)...)
 		}
 	}
+	dirsSeen := map[string]bool{}
 	for _, name := range sortedKeys(commands) {
 		c := commands[name]
 		if _, err := repo.resolve(c); err != nil && !errors.Is(err, errInstanceDir) {
 			msgs = append(msgs, fmt.Sprintf("policy: commands.%s: %v", name, err))
 			continue
 		}
-		if _, outside, err := repo.dirPath(c.Dir); err != nil {
-			msgs = append(msgs, fmt.Sprintf("policy: commands.%s: dir: %v (%s)", name, err, policyRule))
-		} else if !outside {
-			if _, err := repo.workDir(c.Dir); err != nil {
-				msgs = append(msgs, fmt.Sprintf("policy: commands.%s: dir: %v (%s)", name, err, policyRule))
+		owner := c.owner(clipolicy.Dir)
+		if err := repo.checkCommandDir(c.Dir); err != nil {
+			if !dirsSeen[owner] {
+				msgs = append(msgs, fmt.Sprintf("policy: %s: dir: %v (%s)", owner, err, policyRule))
 			}
+			dirsSeen[owner] = true
+			continue
 		}
 		if c.Kind == protocol.KindObserve {
 			if err := repo.checkArgFiles(c, c.Args, c.ExtraArgs == 0); err != nil {
@@ -429,10 +445,14 @@ func (d *driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 
 func loaderVariables(commands map[string]*command) []string {
 	var msgs []string
+	seen := map[string]bool{}
 	for _, name := range sortedKeys(commands) {
-		for _, k := range sortedKeys(commands[name].FixedEnv) {
-			if sandbox.LoaderName(k) {
-				msgs = append(msgs, fmt.Sprintf("policy: commands.%s: fixed_env.%s would load a library into %s, the binding's wrapper, which runs on the host; the container gets only the variables the wrapper's --env names, never a loader variable; remove it from fixed_env and set it in the container's image instead (%s)", name, k, sandbox.Program, connectionRule))
+		c := commands[name]
+		for _, k := range sortedKeys(c.FixedEnv) {
+			at := c.place(clipolicy.FixedEnv + "." + k)
+			if sandbox.LoaderName(k) && !seen[at] {
+				seen[at] = true
+				msgs = append(msgs, fmt.Sprintf("policy: %s would load a library into %s, the binding's wrapper, which runs on the host; the container gets only the variables the wrapper's --env names, never a loader variable; remove it from fixed_env and set it in the container's image instead (%s)", at, sandbox.Program, connectionRule))
 			}
 		}
 	}
