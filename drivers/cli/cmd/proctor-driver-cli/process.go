@@ -73,14 +73,13 @@ type processOps interface {
 }
 
 type hostOps struct {
-	cmd     *exec.Cmd
-	keeper  *exec.Cmd
-	watch   *os.File
-	group   int
-	session int
-	outR    *os.File
-	errR    *os.File
-	tty     *term
+	cmd    *exec.Cmd
+	keeper *exec.Cmd
+	watch  *os.File
+	group  int
+	outR   *os.File
+	errR   *os.File
+	tty    *term
 }
 
 func (h *hostOps) signal(name string) error {
@@ -105,8 +104,8 @@ func (h *hostOps) closeOutput() {
 }
 
 func (h *hostOps) release() {
-	if h.session > 0 {
-		_, _ = fmt.Fprintf(h.watch, "-%d\n", h.session)
+	if h.group > 0 {
+		_, _ = fmt.Fprintf(h.watch, "-%d\n", h.group)
 	}
 	_ = h.watch.Close()
 	_ = h.keeper.Process.Kill()
@@ -178,13 +177,12 @@ func (ps *processes) stopAll() {
 }
 
 func startProcess(r run, c *command) (*process, error) {
-	keeper, watch, group, err := startKeeper()
+	keeper, watch, err := startKeeper()
 	if err != nil {
 		return nil, fmt.Errorf("the driver can't start the keeper that stops the process group if the driver ends: %v", err)
 	}
-	ops := &hostOps{keeper: keeper, watch: watch, group: group}
+	ops := &hostOps{keeper: keeper, watch: watch}
 	p := newProcess(c, ops)
-	p.group = group
 	p.useRPC(r)
 	var opened []*os.File
 	fail := func(err error) (*process, error) {
@@ -220,7 +218,7 @@ func startProcess(r run, c *command) (*process, error) {
 			return fail(err)
 		}
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = inR, outW, errW
-		joinGroup(cmd, group)
+		ownGroup(cmd)
 	}
 	if r.offline {
 		if err := cutNetwork(cmd); err != nil {
@@ -233,10 +231,14 @@ func startProcess(r run, c *command) (*process, error) {
 	}
 	ops.cmd = cmd
 	p.pid = cmd.Process.Pid
+	p.group, ops.group = p.pid, p.pid
+	if _, err := fmt.Fprintf(watch, "+%d\n", p.pid); err != nil {
+		_ = ops.kill()
+		_ = cmd.Wait()
+		return fail(fmt.Errorf("the driver couldn't tell its keeper which process group to stop if the driver ends, so it killed the program: %v", err))
+	}
 	if r.tty != nil {
 		_ = slave.Close()
-		p.group, ops.group, ops.session = p.pid, p.pid, p.pid
-		_, _ = fmt.Fprintf(watch, "+%d\n", p.pid)
 		pr, pw := io.Pipe()
 		t := newTerm(*r.tty, master, pw)
 		t.master = master

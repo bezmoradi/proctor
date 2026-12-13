@@ -11,6 +11,21 @@ drivers:
           kind: act
           targets: [signalled]
           start: true
+        sleeping:
+          program: sh
+          args: [-c, "printf '%s\\n' $PPID >\"$1/driver.pid\"; echo ready; exec sleep 600", sleeping, "${instance.dir}"]
+          kind: act
+          targets: [signalled]
+          start: true
+  checker:
+    official: cli
+    policy:
+      commands:
+        keepers:
+          program: sh
+          args: [-c, 'ps -A -o ppid= -o args= | awk -v d="$(cat "$1/driver.pid")" ''$1 == d && $NF == "-process-keeper" { n++ } END { print "keepers " n + 0 }''', keepers, "${instance.dir}"]
+          kind: observe
+          targets: [signalled]
 environment:
   up: env/up.sh
   down: env/down.sh

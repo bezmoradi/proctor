@@ -25,3 +25,49 @@ scenarios:
         expect:
           equal: { $.exited: true, $.exit_code: 3, $.stdout_text: "ready\ngot TERM\n" }
           absent: [$.signal]
+  - id: SIG-002
+    name: cli.signal sends SIGKILL to the process group, which ends the program with no exit code of its own but not the keeper, which is outside the group, and a signal after the program exited says it wasn't running
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: sleeping }
+        expect: { equal: { $.started: true } }
+      - id: ready
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.stdout_text: "ready\n" }
+          absent: [$.signal]
+      - id: keeper
+        do: checker.run
+        with: { command: keepers }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: "keepers 1\n" }
+      - id: kill
+        do: cli.signal
+        on: app
+        with: { signal: KILL }
+        expect: { equal: { $.signal: KILL, $.running: true } }
+      - id: ended
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.exited: true, $.exit_code: -1, $.signal: KILL, $.killed: false }
+      - id: keeper-left
+        do: checker.run
+        with: { command: keepers }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: "keepers 1\n" }
+      - id: again
+        do: cli.signal
+        on: app
+        with: { signal: USR1 }
+        expect: { equal: { $.signal: USR1, $.running: false } }
+      - id: still-ended
+        do: cli.output
+        on: app
+        expect:
+          equal: { $.exited: true, $.exit_code: -1, $.signal: KILL }
