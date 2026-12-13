@@ -487,7 +487,7 @@ func (s *aiStream) describe() string {
 		parts = append(parts, "paused "+s.pause.String()+" between events")
 	}
 	if s.split > 0 {
-		parts = append(parts, fmt.Sprintf("each event split into writes of 1 to %d bytes", s.split))
+		parts = append(parts, fmt.Sprintf("split into writes of 1 to %d bytes per event", s.split))
 	}
 	return "stream " + strings.Join(parts, ", ")
 }

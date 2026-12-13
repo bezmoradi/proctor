@@ -2,7 +2,7 @@
 input=$(cat)
 [ "${PROCTOR_HOOK:-}" = off ] && exit 0
 session=$(printf '%s\n' "$input" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([A-Za-z0-9_-]*\)".*/\1/p' | head -n 1)
-state=${CLAUDE_PLUGIN_DATA:-${TMPDIR:-/tmp}}/proctor-stop-hook
+state=${CLAUDE_PLUGIN_DATA:-${TMPDIR:-/tmp}}/proctor-weakenings
 last=$state/${session:-none}
 if printf '%s\n' "$input" | grep -q '"hook_event_name"[[:space:]]*:[[:space:]]*"SessionStart"'; then
 	rm -f "$last" "$last.err"
@@ -65,8 +65,11 @@ out=$(
 		printf '%s\n' "$new" | grep -v '^PROCTOR WEAKENING: '
 		printf '%s\n' "$new" | awk -v all="$all" '
 /^PROCTOR WEAKENING: / {
-	if (match($0, /: [a-z][a-z0-9_]*(: | \()/)) {
-		k = substr($0, RSTART + 2, RLENGTH - 4)
+	rest = substr($0, length("PROCTOR WEAKENING: ") + 1)
+	at = index(rest, ": ")
+	kind = at ? substr(rest, at + 2) : ""
+	if (match(kind, /^[a-z][a-z0-9]*_[a-z0-9_]*(: | \()/)) {
+		k = substr(kind, 1, RLENGTH - 2)
 		if (!(k in n)) order[++m] = k
 		n[k]++
 	} else other[++o] = $0

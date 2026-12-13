@@ -444,7 +444,7 @@ scenarios:
             $.stdout_text: "(?s)\\{\n  \"version\": \"[^\"]+\",\n  \"protocol\": 2,\n  \"features\": \\{\n.*\n    \"run\\.instances\": \"0\\.7\\.0\",\n.*\n    \"validate\\.no_git\": \"[0-9]+\\.[0-9]+\\.[0-9]+\",\n.*\\}\n\\}\n"
 
   - id: CMD-012
-    name: proctor alone, an unknown command, proctor mutants and report alone and the removed logs normalize, report failed and -v exit 3, and --version names proctor version
+    name: proctor alone, an unknown command, proctor mutants and report alone and the removed logs normalize, report failed and -v exit 3, and --version, alone, names proctor version
     steps:
       - id: alone
         do: cli.run
@@ -489,6 +489,11 @@ scenarios:
         with: { command: commands-proctor, args: [--version] }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown flag: --version; to print the version, run proctor version\nRun 'proctor --help' for usage.\n" }
+      - id: other-flag
+        do: cli.run
+        with: { command: commands-proctor, args: [--bogus, --version] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown flag: --bogus\nRun 'proctor --help' for usage.\n" }
 
   - id: CMD-013
     name: a rehearsal of an authoritative run skips only the OIDC identity and GitHub's CODEOWNERS check, says so, and still refuses a binding its environment's up script wrote with malformed programs (REP-11) and a cli driver without a wrapper or a container (MODE-06); version --features lists rehearsals, program subjects, the UNOWNED count, the INT-11 404 cause, INT-23 and MODE-06

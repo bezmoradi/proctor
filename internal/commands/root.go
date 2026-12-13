@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
 
 	"github.com/spf13/cobra"
 
@@ -67,7 +66,7 @@ func Execute(args []string, stdout, stderr io.Writer) int {
 	u := &updateCheck{}
 	root := newRootCmd(stdout, stderr, u)
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
-		if slices.Contains(args, "--version") {
+		if err.Error() == "unknown flag: --version" {
 			return fmt.Errorf("%w; to print the version, run proctor version", err)
 		}
 		return err

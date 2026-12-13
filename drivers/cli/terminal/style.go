@@ -181,7 +181,7 @@ func rowSpans(r int, row []cell) []Span {
 	end := len(row)
 	for end > 0 {
 		c := row[end-1]
-		if c.cont || c.text != "" || c.st.showsOnBlank() {
+		if c.cont || (c.text != "" && c.text != " ") || c.st.showsOnBlank() {
 			break
 		}
 		end--
