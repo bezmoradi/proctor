@@ -18,6 +18,7 @@ func stopGroup(cmd *exec.Cmd) {
 		return
 	}
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGCONT)
 }
 
 func groupRunning(cmd *exec.Cmd) bool {

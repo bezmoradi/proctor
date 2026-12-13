@@ -122,8 +122,11 @@ var outputFactSchema = map[string]any{
 }
 
 var signalArgsSchema = map[string]any{
-	"type":                 "object",
-	"properties":           map[string]any{"signal": map[string]any{"type": "string", "enum": signalNames}},
+	"type": "object",
+	"properties": map[string]any{
+		"signal": map[string]any{"type": "string", "enum": signalNames},
+		"to":     map[string]any{"type": "string", "enum": signalTargets},
+	},
 	"required":             []string{"signal"},
 	"additionalProperties": false,
 }
@@ -549,7 +552,7 @@ func (d *driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 	}
 	proofs = append(proofs, isolated)
 	if started := startCommands(d.commands); len(started) > 0 {
-		detail := fmt.Sprintf("each process a step starts with cli.start (commands %s) runs in a process group of its own, and a keeper process outside the group, which no signal a step sends the group reaches, kills the whole group as soon as the driver ends, however it ends; when its handle closes at the end of the scenario, the driver sends the group SIGTERM, waits up to the command's grace for the program, then kills the group with SIGKILL and waits for the program to end, so nothing in the group outlives the scenario. It doesn't prove that nothing left the group: a process that makes a group or session of its own, as setsid and daemons that detach do, isn't stopped, though the driver reports one that still holds the output open (%s)", strings.Join(started, ", "), processRule)
+		detail := fmt.Sprintf("each process a step starts with cli.start (commands %s) runs in a process group of its own, and a keeper process outside the group, which no signal a step sends the group reaches, kills the whole group as soon as the driver ends, however it ends; when its handle closes at the end of the scenario, the driver sends the group SIGTERM, then SIGCONT, waits up to the command's grace for the program, then kills the group with SIGKILL and waits for the program to end, so nothing in the group outlives the scenario. It doesn't prove that nothing left the group: a process that makes a group or session of its own, as setsid and daemons that detach do, isn't stopped, though the driver reports one that still holds the output open (%s)", strings.Join(started, ", "), processRule)
 		if tty := terminalCommands(d.commands); len(tty) > 0 {
 			detail += fmt.Sprintf("; a command with terminal: true (%s) leads a session of its own on the terminal the driver opened, and its process group, the session's first, is the group the keeper and the close stop; a process the program moves to another group of the session, as a shell's job control does, isn't stopped, though closing the terminal sends the session SIGHUP", strings.Join(tty, ", "))
 		}

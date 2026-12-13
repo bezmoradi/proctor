@@ -227,6 +227,7 @@ func (d *driver) callStart(ctx context.Context, p protocol.CallParams) (protocol
 
 type signalArgs struct {
 	Signal string `json:"signal"`
+	To     string `json:"to"`
 }
 
 type stdinArgs struct {
@@ -302,19 +303,7 @@ func (d *driver) callProcess(ctx context.Context, p protocol.CallParams) (protoc
 		}
 		return done(map[string]any{"command": proc.c.Name, "cols": a.Cols, "rows": a.Rows}, fmt.Sprintf("resized the terminal of command %s (pid %d%s) to %d columns × %d rows, which sends it SIGWINCH", proc.c.Name, proc.pid, proc.where, a.Cols, a.Rows))
 	case opSignal:
-		var a signalArgs
-		if err := protocol.Decode(p.Args, &a); err != nil || !slices.Contains(signalNames, a.Signal) {
-			return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: with.signal must be one of %s (%s)", p.Op, strings.Join(signalNames, ", "), processRule)
-		}
-		running := !proc.exited()
-		if err := proc.send(a.Signal); err != nil {
-			return protocol.CallResult{}, protocol.Errorf(protocol.CauseQueryError, "command %s: sending SIG%s to process group %d failed: %v", proc.c.Name, a.Signal, proc.group, err)
-		}
-		state := "which was still running"
-		if !running {
-			state = "whose program had already exited, so only what it left in the group got it"
-		}
-		return done(map[string]any{"command": proc.c.Name, "signal": a.Signal, "running": running}, fmt.Sprintf("sent SIG%s to the process group of command %s (pid %d), %s", a.Signal, proc.c.Name, proc.pid, state))
+		return d.signal(proc, p, began)
 	}
 	var a stdinArgs
 	if err := protocol.Decode(p.Args, &a); err != nil {

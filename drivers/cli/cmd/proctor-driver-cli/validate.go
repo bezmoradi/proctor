@@ -44,6 +44,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		return v.r, nil
 	case opSignal:
 		v.r.Kind = protocol.KindAct
+		v.checkSignal(d, p.Args)
 		return v.r, nil
 	case opResize:
 		v.r.Kind = protocol.KindAct

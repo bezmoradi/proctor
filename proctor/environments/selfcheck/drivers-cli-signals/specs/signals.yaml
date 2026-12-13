@@ -71,3 +71,139 @@ scenarios:
         on: app
         expect:
           equal: { $.exited: true, $.exit_code: -1, $.signal: KILL }
+  - id: SIG-003
+    name: cli.signal STOP stops the process group, which ps shows in state T and which writes nothing more, and CONT resumes it
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: waiting }
+        expect: { equal: { $.started: true } }
+        save: { pid: $.pid }
+      - id: ready
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.stdout_text: "ready\n" }
+      - id: stop
+        do: cli.signal
+        on: app
+        with: { signal: STOP }
+        expect: { equal: { $.signal: STOP, $.running: true } }
+      - id: stopped
+        do: checker.run
+        with: { command: state, args: ["${pid}"] }
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: "T\n" }
+      - id: go
+        do: checker.run
+        with: { command: go }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: held
+        do: cli.output
+        on: app
+        consistently: { for: 1s, every: 200ms }
+        expect:
+          equal: { $.exited: false, $.stdout_text: "ready\n" }
+      - id: continue
+        do: cli.signal
+        on: app
+        with: { signal: CONT }
+        expect: { equal: { $.signal: CONT, $.running: true } }
+      - id: resumed
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.exited: true, $.exit_code: 0, $.stdout_text: "ready\nresumed\n" }
+  - id: SIG-004
+    name: cli.signal with to program signals the program alone, so a child it started in its process group lives on until the handle closes
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: parent }
+        expect: { equal: { $.started: true } }
+      - id: ready
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.stdout_text: "ready\n" }
+          absent: [$.signal]
+      - id: term
+        do: cli.signal
+        on: app
+        with: { signal: TERM, to: program }
+        expect: { equal: { $.signal: TERM, $.running: true } }
+      - id: ended
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.exited: true, $.exit_code: -1, $.signal: TERM }
+      - id: child
+        do: checker.run
+        with: { command: child }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: "child alive\n" }
+  - id: SIG-005
+    name: a program stopped with STOP still acts on the SIGTERM its timeout sends, since SIGCONT follows it, and ends within its grace instead of being killed
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: stopped-at-deadline }
+        expect: { equal: { $.started: true } }
+        save: { pid: $.pid }
+      - id: ready
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.stdout_text: "ready\n" }
+      - id: stop
+        do: cli.signal
+        on: app
+        with: { signal: STOP }
+        expect: { equal: { $.running: true } }
+      - id: stopped
+        do: checker.run
+        with: { command: state, args: ["${pid}"] }
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: "T\n" }
+      - id: ended
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.exited: true, $.exit_code: 0, $.timed_out: true, $.killed: false, $.stdout_text: "ready\ngot TERM\n" }
+  - id: SIG-006
+    name: cli.signal TSTP stops a piped program's process group, which isn't orphaned, and the handle's close still ends it
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: sleeping }
+        expect: { equal: { $.started: true } }
+        save: { pid: $.pid }
+      - id: ready
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.stdout_text: "ready\n" }
+      - id: stop
+        do: cli.signal
+        on: app
+        with: { signal: TSTP }
+        expect: { equal: { $.signal: TSTP, $.running: true } }
+      - id: stopped
+        do: checker.run
+        with: { command: state, args: ["${pid}"] }
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: "T\n" }

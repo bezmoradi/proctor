@@ -811,7 +811,7 @@ scenarios:
               - { rule: EXE-07, message: "scenario RI-002 step call acts, but no later step of the scenario checks the state it changed: add a later step that observes it, on the same driver or one sharing its policy (policy_from), that reads session, or on another driver, that reads a target a relation in proctor.yaml says this act shows (relations); not counted: step read reads what step call changed, but neither its inputs nor its expectations use a value tied to step call: $${run.id}, a $${uuid.<label>}, a saved value, the whole of a value step call sends or an identity value in its target; it doesn't read what has arrived on a handle opened at or before step call; and no earlier step makes the same read expecting something else before step call, so what an earlier run left could pass it. The read counts with at least one expectation, an accepted credential and an outcome its driver counts as reading state (for http a 2xx, 3xx, 404, 409, 410, 412 or 423 status), when it is tied to this act: its inputs or expectations use $${run.id}, a $${uuid.<label>}, a saved value, the whole of a value this act sends or an identity value in its target, it reads what has arrived on a handle opened at or before this act, or an earlier step makes the same read before this act and expects something else. Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check" }
 
   - id: DRV-021
-    name: cli.signal sends a signal to a started program's process group, whose trap runs, and SIGKILL to the group ends the program but not its keeper, which stays outside the group
+    name: cli.signal sends a signal to a started program's process group, whose trap runs, or with to program to the program alone, SIGKILL to the group ends the program but not its keeper, which stays outside the group, STOP and TSTP stop the group and CONT resumes it, and a stopped program acts on its timeout's SIGTERM, which SIGCONT follows
     steps:
       - id: run
         do: cli.run
@@ -827,4 +827,42 @@ scenarios:
             "$.stdout_json.scenarios[0].result": PASS
             "$.stdout_json.scenarios[1].id": SIG-002
             "$.stdout_json.scenarios[1].result": PASS
-          length: { $.stdout_json.scenarios: 2 }
+            "$.stdout_json.scenarios[2].id": SIG-003
+            "$.stdout_json.scenarios[2].result": PASS
+            "$.stdout_json.scenarios[3].id": SIG-004
+            "$.stdout_json.scenarios[3].result": PASS
+            "$.stdout_json.scenarios[4].id": SIG-005
+            "$.stdout_json.scenarios[4].result": PASS
+            "$.stdout_json.scenarios[5].id": SIG-006
+            "$.stdout_json.scenarios[5].result": PASS
+          length: { $.stdout_json.scenarios: 6 }
+      - id: feature
+        do: cli.run
+        with:
+          command: commands-validate
+          args: [-c, proctor/environments/selfcheck/drivers-cli-signals/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "(?s).*(These specifications use cli\\.signal_stop, cli\\.signal_to, which aren't in a release yet: [^\n]* names 0\\.21\\.0, the release it is labelled for\\.|The lowest release with every feature these specifications use is 0\\.21\\.0, which brought cli\\.signal_stop, cli\\.signal_to \\().*" }
+
+  - id: DRV-022
+    name: with the binding known, cli.signal refuses STOP and CONT through a wrapper and the process group through proctor-sandbox, and takes TSTP through a wrapper and to program through the sandbox
+    steps:
+      - id: run
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/drivers-cli-signals-invalid/proctor.yaml, --json]
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+          contains:
+            "$.stdout_json.instances.runs[0].problem":
+              - "CLI-07: proctor/environments/selfcheck/drivers-cli-signals-invalid/specs/refusals.yaml: scenario SR-001 steps[1] (stop): $.with.signal: SIGSTOP can't go through the binding's wrapper /usr/bin/env: SIGSTOP would stop the wrapper, not the program, since no process can catch SIGSTOP to pass it on, and SIGCONT would continue only the wrapper; check stopping a command run without a wrapper or in the binding's container; "
+              - "CLI-07: proctor/environments/selfcheck/drivers-cli-signals-invalid/specs/refusals.yaml: scenario SR-001 steps[2] (continue): $.with.signal: SIGCONT can't go through the binding's wrapper /usr/bin/env: "
+              - "CLI-07: proctor/environments/selfcheck/drivers-cli-signals-invalid/specs/refusals.yaml: scenario SR-002 steps[1] (default): $.with.to: the binding's wrapper is proctor-sandbox, whose container's init passes a signal on to the program alone, never to what the program started in the container, so a signal can't reach the process group; give to: program; "
+              - "CLI-07: proctor/environments/selfcheck/drivers-cli-signals-invalid/specs/refusals.yaml: scenario SR-002 steps[2] (group): $.with.to: the binding's wrapper is proctor-sandbox"
+          excludes:
+            "$.stdout_json.instances.runs[0].problem": [(suspend), (program), (read)]

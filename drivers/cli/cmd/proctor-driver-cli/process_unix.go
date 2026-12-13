@@ -36,6 +36,9 @@ var signals = map[string]syscall.Signal{
 	"PIPE": syscall.SIGPIPE,
 	"SEGV": syscall.SIGSEGV,
 	"TRAP": syscall.SIGTRAP,
+	"TSTP": syscall.SIGTSTP,
+	"STOP": syscall.SIGSTOP,
+	"CONT": syscall.SIGCONT,
 }
 
 func startKeeper() (*exec.Cmd, *os.File, error) {
@@ -100,6 +103,17 @@ func signalGroup(group int, name string) error {
 			return err
 		}
 	}
+}
+
+func signalProcess(p *os.Process, name string) error {
+	sig, ok := signals[name]
+	if !ok {
+		return fmt.Errorf("unknown signal %s", name)
+	}
+	if err := p.Signal(sig); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		return err
+	}
+	return nil
 }
 
 func exitSignal(ps *os.ProcessState) string {

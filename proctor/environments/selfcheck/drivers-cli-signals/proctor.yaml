@@ -17,15 +17,54 @@ drivers:
           kind: act
           targets: [signalled]
           start: true
+        waiting:
+          program: sh
+          args: [-c, "echo ready; while [ ! -e \"$1/go\" ]; do sleep 0.1; done; echo resumed", waiting, "${instance.dir}"]
+          kind: act
+          targets: [signalled]
+          start: true
+        parent:
+          program: sh
+          args: [-c, "sleep 600 & echo $! >\"$1/child.pid\"; echo ready; wait", parent, "${instance.dir}"]
+          kind: act
+          targets: [signalled]
+          start: true
+        stopped-at-deadline:
+          program: sh
+          args: [-c, "trap 'echo got TERM; exit 0' TERM; echo ready; while :; do sleep 0.1; done"]
+          kind: act
+          targets: [signalled]
+          start: true
+          timeout: 4s
+          grace: 2s
   checker:
     official: cli
     policy:
       commands:
+        state:
+          program: sh
+          args: [-c, 'ps -o stat= -p "$1" | cut -c1', state]
+          kind: observe
+          targets: [signalled]
+          extra_args: 1
+        go:
+          program: sh
+          args: [-c, ': >"$1/go"', go, "${instance.dir}"]
+          kind: act
+          targets: [signalled]
+        child:
+          program: sh
+          args: [-c, 'if kill -0 "$(cat "$1/child.pid")" 2>/dev/null; then echo child alive; else echo child gone; fi', child, "${instance.dir}"]
+          kind: observe
+          targets: [signalled]
         keepers:
           program: sh
           args: [-c, 'ps -A -o ppid= -o args= | awk -v d="$(cat "$1/driver.pid")" ''$1 == d && $NF == "-process-keeper" { n++ } END { print "keepers " n + 0 }''', keepers, "${instance.dir}"]
           kind: observe
           targets: [signalled]
+relations:
+  - { act: { driver: cli, target: signalled }, shows: [{ driver: checker, target: signalled }] }
+  - { act: { driver: checker, target: signalled }, shows: [{ driver: cli, target: signalled }] }
 environment:
   up: env/up.sh
   down: env/down.sh

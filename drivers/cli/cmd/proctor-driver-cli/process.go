@@ -26,7 +26,15 @@ const (
 	closeBudget   = 10 * time.Second
 )
 
-var signalNames = []string{"TERM", "INT", "HUP", "QUIT", "KILL", "USR1", "USR2"}
+const (
+	toGroup   = "group"
+	toProgram = "program"
+)
+
+var (
+	signalNames   = []string{"TERM", "INT", "HUP", "QUIT", "KILL", "USR1", "USR2", "TSTP", "STOP", "CONT"}
+	signalTargets = []string{toGroup, toProgram}
+)
 
 type process struct {
 	id      string
@@ -66,7 +74,7 @@ type process struct {
 }
 
 type processOps interface {
-	signal(name string) error
+	signal(name string, whole bool) error
 	kill() error
 	closeOutput()
 	release()
@@ -82,8 +90,11 @@ type hostOps struct {
 	tty    *term
 }
 
-func (h *hostOps) signal(name string) error {
-	return signalGroup(h.group, name)
+func (h *hostOps) signal(name string, whole bool) error {
+	if whole {
+		return signalGroup(h.group, name)
+	}
+	return signalProcess(h.cmd.Process, name)
 }
 
 func (h *hostOps) kill() error {
@@ -321,7 +332,7 @@ func (p *process) deadline(limit, grace time.Duration) {
 		p.mu.Lock()
 		p.termed = true
 		p.mu.Unlock()
-		_ = p.send("TERM")
+		_ = p.terminate()
 		hard := time.NewTimer(termGrace)
 		defer hard.Stop()
 		select {
@@ -359,13 +370,20 @@ func (p *process) phase() (string, time.Duration) {
 	return p.phaseText, time.Since(p.phaseAt)
 }
 
-func (p *process) send(name string) error {
+func (p *process) send(name string, whole bool) error {
 	p.sigMu.Lock()
 	defer p.sigMu.Unlock()
 	if p.gone {
 		return nil
 	}
-	return p.ops.signal(name)
+	return p.ops.signal(name, whole)
+}
+
+func (p *process) terminate() error {
+	if err := p.send("TERM", true); err != nil {
+		return err
+	}
+	return p.send("CONT", true)
 }
 
 func (p *process) exited() bool {
@@ -392,9 +410,9 @@ func (p *process) halt(grace time.Duration) (failed, others []string) {
 		close(p.stopped)
 	}
 	if !p.exited() && grace > 0 {
-		p.setPhase("sending SIGTERM to its process group" + p.where)
+		p.setPhase("sending SIGTERM, then SIGCONT, to its process group" + p.where)
 		began := time.Now()
-		if err := p.send("TERM"); err != nil {
+		if err := p.terminate(); err != nil {
 			if !errors.Is(err, errContainerEnded) {
 				failed = append(failed, fmt.Sprintf("its SIGTERM failed after %d ms: %v", time.Since(began).Milliseconds(), err))
 			}

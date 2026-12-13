@@ -59,7 +59,10 @@ esac
 
 const launchScript = `printf '%s\n' "$$"; exec "$@"`
 
-const killScript = `kill -"$1" -"$2" 2>/dev/null || kill -"$1" "$2" 2>/dev/null; exit 0`
+const (
+	killScript        = `kill -"$1" -"$2" 2>/dev/null || kill -"$1" "$2" 2>/dev/null; exit 0`
+	programKillScript = `kill -"$1" "$2" 2>/dev/null; exit 0`
+)
 
 type containerTarget struct {
 	name   string
@@ -567,7 +570,7 @@ func (d *driver) containerProofs(observe int) []protocol.Proof {
 		proofs = append(proofs, protocol.Proof{
 			Name:   "processes",
 			Status: protocol.ProofProven,
-			Detail: fmt.Sprintf("each process a step starts with cli.start (commands %s) runs in %s in a process group of its own, which docker exec gives it; the driver signals the group in the container with its %s, and when the handle closes at the end of the scenario sends it SIGTERM, waits up to the command's grace for the program, then kills the group with SIGKILL; a keeper process on this machine, in a session of its own, kills every group the driver started that is still running as soon as the driver ends, however it ends. It doesn't prove that nothing left the group: a process that makes a group or session of its own isn't stopped (%s)", strings.Join(started, ", "), where, containerShell, processRule),
+			Detail: fmt.Sprintf("each process a step starts with cli.start (commands %s) runs in %s in a process group of its own, which docker exec gives it; the driver signals the group in the container with its %s, and when the handle closes at the end of the scenario sends it SIGTERM, then SIGCONT, waits up to the command's grace for the program, then kills the group with SIGKILL; a keeper process on this machine, in a session of its own, kills every group the driver started that is still running as soon as the driver ends, however it ends. It doesn't prove that nothing left the group: a process that makes a group or session of its own isn't stopped (%s)", strings.Join(started, ", "), where, containerShell, processRule),
 		})
 	}
 	return proofs
@@ -605,8 +608,12 @@ func argFiles(c *command, args []string, from string) []argFile {
 	return out
 }
 
-func (t *containerTarget) kill(ctx context.Context, group int, name string) error {
-	_, errOut, code, err := t.api.script(ctx, t.id(), []string{containerShell, "-c", killScript, "proctor-kill", name, strconv.Itoa(group)}, "")
+func (t *containerTarget) kill(ctx context.Context, pid int, name string, whole bool) error {
+	script := programKillScript
+	if whole {
+		script = killScript
+	}
+	_, errOut, code, err := t.api.script(ctx, t.id(), []string{containerShell, "-c", script, "proctor-kill", name, strconv.Itoa(pid)}, "")
 	if err != nil {
 		return err
 	}

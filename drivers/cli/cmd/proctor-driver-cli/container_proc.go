@@ -35,10 +35,10 @@ type containerOps struct {
 
 var errContainerEnded = errors.New("the container has stopped, so nothing in it still runs")
 
-func (o *containerOps) signal(name string) error {
+func (o *containerOps) signal(name string, whole bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), signalTimeout)
 	defer cancel()
-	err := o.t.kill(ctx, o.group, name)
+	err := o.t.kill(ctx, o.group, name, whole)
 	if err != nil && ctx.Err() == nil && o.t.ended(ctx) {
 		return fmt.Errorf("%w: %v", errContainerEnded, err)
 	}
@@ -46,7 +46,7 @@ func (o *containerOps) signal(name string) error {
 }
 
 func (o *containerOps) kill() error {
-	return o.signal("KILL")
+	return o.signal("KILL", true)
 }
 
 func (o *containerOps) closeOutput() {
@@ -365,7 +365,7 @@ func containerKeeperChild(socket, id string) int {
 	}
 	for group := range live {
 		ctx, cancel := context.WithTimeout(context.Background(), signalTimeout)
-		_ = t.kill(ctx, group, "KILL")
+		_ = t.kill(ctx, group, "KILL", true)
 		cancel()
 	}
 	return 0

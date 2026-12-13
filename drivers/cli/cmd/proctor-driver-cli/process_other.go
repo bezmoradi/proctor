@@ -20,6 +20,8 @@ func keeperChild() int { return 1 }
 
 func signalGroup(group int, name string) error { return errNoGroups }
 
+func signalProcess(p *os.Process, name string) error { return errNoGroups }
+
 func exitSignal(ps *os.ProcessState) string { return "" }
 
 func ignoreStops() {}
