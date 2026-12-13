@@ -125,6 +125,7 @@ func (d *driver) startContainer(ctx context.Context, r run, c *command) (*proces
 	}
 	ops := &containerOps{t: t}
 	p := newProcess(c, ops)
+	p.useRPC(r)
 	p.where = " in " + t.describe()
 	p.start = time.Now()
 	a, err := t.api.attach(cctx, execID, r.tty != nil)
@@ -161,7 +162,7 @@ func (d *driver) startContainer(ctx context.Context, r run, c *command) (*proces
 		_ = errW.Close()
 		close(ended)
 	}()
-	go p.stdout.drain(outR)
+	go p.stdout.drain(p.stdoutSource(outR))
 	go p.stderr.drain(errR)
 	var pid int
 	select {

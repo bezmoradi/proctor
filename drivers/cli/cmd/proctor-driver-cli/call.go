@@ -35,9 +35,10 @@ type callArgs struct {
 	Cols       *int              `json:"cols"`
 	Rows       *int              `json:"rows"`
 	Background *string           `json:"background"`
+	Answers    any               `json:"answers"`
 }
 
-var operations = []string{opRun, opStart, opOutput, opSignal, opStdin, opScreen, opResize}
+var operations = []string{opRun, opStart, opOutput, opSignal, opStdin, opScreen, opResize, opRPC, opMessages}
 
 type prepared struct {
 	c       *command
@@ -58,7 +59,7 @@ func (d *driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 		return d.callRun(ctx, p)
 	case opStart:
 		return d.callStart(ctx, p)
-	case opOutput, opSignal, opStdin, opScreen, opResize:
+	case opOutput, opSignal, opStdin, opScreen, opResize, opRPC, opMessages:
 		return d.callProcess(ctx, p)
 	}
 	return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "unknown operation %q; the cli driver has %s", p.Op, strings.Join(operations, ", "))
@@ -87,6 +88,10 @@ func (d *driver) prepare(ctx context.Context, p protocol.CallParams) (prepared, 
 	if err != nil {
 		return prepared{}, err
 	}
+	answers, err := rpcSpec(c, a, p.Op)
+	if err != nil {
+		return prepared{}, err
+	}
 	for _, s := range a.Args {
 		if strings.ContainsRune(s, 0) {
 			return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "an argument holds a NUL character (%s)", argsRule)
@@ -110,7 +115,7 @@ func (d *driver) prepare(ctx context.Context, p protocol.CallParams) (prepared, 
 		if err != nil {
 			return prepared{}, err
 		}
-		r := run{path: prog, argv: argv, dir: c.Dir, env: d.environ(c, a.Env, false), stdin: stdin, grace: c.grace, closeStdin: a.CloseStdin, tty: tty}
+		r := run{path: prog, argv: argv, dir: c.Dir, env: d.environ(c, a.Env, false), stdin: stdin, grace: c.grace, closeStdin: a.CloseStdin, tty: tty, answers: answers}
 		return prepared{c: c, a: a, r: r, started: prog + " in " + d.target.describe()}, nil
 	}
 	prog, err := d.repo.resolve(c)
@@ -137,7 +142,7 @@ func (d *driver) prepare(ctx context.Context, p protocol.CallParams) (prepared, 
 		argv = append(append(append([]string{w.path}, w.args...), prog), argv[1:]...)
 		path, started = w.path, "the wrapper "+w.path
 	}
-	r := run{path: path, argv: argv, dir: dir, env: d.environ(c, a.Env, true), stdin: stdin, grace: c.grace, offline: c.Network == networkNone, closeStdin: a.CloseStdin, tty: tty, wrapped: d.wrapper != nil}
+	r := run{path: path, argv: argv, dir: dir, env: d.environ(c, a.Env, true), stdin: stdin, grace: c.grace, offline: c.Network == networkNone, closeStdin: a.CloseStdin, tty: tty, wrapped: d.wrapper != nil, answers: answers}
 	return prepared{c: c, a: a, r: r, started: started}, nil
 }
 
@@ -249,11 +254,18 @@ func (d *driver) callProcess(ctx context.Context, p protocol.CallParams) (protoc
 		return protocol.CallResult{Fact: fact, Evidence: protocol.Evidence{Summary: summary, DurationMS: time.Since(began).Milliseconds()}}, nil
 	}
 	switch p.Op {
+	case opRPC:
+		return d.callRPC(ctx, proc, p.Args, began)
+	case opMessages:
+		return proc.callMessages(p.Args, began)
 	case opOutput:
 		if p.Args != nil {
 			if m, isObject := p.Args.(map[string]any); !isObject || len(m) > 0 {
 				return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s takes no with (%s)", p.Op, processRule)
 			}
+		}
+		if proc.rpc != nil {
+			return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: command %s speaks JSON-RPC on its stdout; read what it sent with cli.messages, which also gives its exit code and stderr (%s)", p.Op, proc.c.Name, processRule)
 		}
 		fact, summary := proc.fact()
 		stdout, _, _ := proc.stdout.snapshot()
@@ -313,6 +325,9 @@ func (d *driver) callProcess(ctx context.Context, p protocol.CallParams) (protoc
 	}
 	if a.Keys != nil || a.Paste != nil {
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: command %s doesn't run on a terminal, so keys and paste mean nothing to it; write its stdin with text, or give it terminal: true in the cli driver's policy (%s)", p.Op, proc.c.Name, processRule)
+	}
+	if proc.rpc != nil && a.Text != nil {
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: command %s speaks JSON-RPC on its stdin, so a step sends it messages with cli.rpc; cli.stdin can only close its stdin, with close: true (%s)", p.Op, proc.c.Name, processRule)
 	}
 	text := ""
 	if a.Text != nil {

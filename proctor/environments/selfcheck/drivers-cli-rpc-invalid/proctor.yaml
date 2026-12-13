@@ -1,0 +1,20 @@
+project: selfcheck-rpc-invalid
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        server:
+          program: sh
+          args: [-c, "sleep 30"]
+          kind: act
+          targets: [session]
+          start: true
+          rpc: lines
+        plain:
+          program: sh
+          args: [-c, "sleep 30"]
+          kind: act
+          targets: [session]
+          start: true

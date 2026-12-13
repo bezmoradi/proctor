@@ -39,6 +39,7 @@ type process struct {
 	stdout  *capture
 	stderr  *capture
 	tty     *term
+	rpc     *rpcSession
 	waited  chan struct{}
 	stopped chan struct{}
 
@@ -184,6 +185,7 @@ func startProcess(r run, c *command) (*process, error) {
 	ops := &hostOps{keeper: keeper, watch: watch, group: group}
 	p := newProcess(c, ops)
 	p.group = group
+	p.useRPC(r)
 	var opened []*os.File
 	fail := func(err error) (*process, error) {
 		for _, f := range opened {
@@ -255,7 +257,7 @@ func startProcess(r run, c *command) (*process, error) {
 		_ = inR.Close()
 		ops.outR, ops.errR = outR, errR
 		p.in = inW
-		go p.stdout.drain(outR)
+		go p.stdout.drain(p.stdoutSource(outR))
 		go p.stderr.drain(errR)
 	}
 	go func() {

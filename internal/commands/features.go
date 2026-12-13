@@ -77,6 +77,7 @@ var features = []feature{
 	{"cli.processes", "0.8.0"},
 	{"cli.program_instance_dir", "0.8.0"},
 	{"cli.repository", "0.3.0"},
+	{"cli.rpc", "0.21.0"},
 	{"cli.screen_spans", "0.21.0"},
 	{"cli.start_close_stdin", "0.8.0"},
 	{"cli.stdout_jsonl", "0.21.0"},

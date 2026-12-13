@@ -62,6 +62,7 @@ type command struct {
 	Network  string   `json:"network"`
 	Start    bool     `json:"start"`
 	Terminal bool     `json:"terminal"`
+	RPC      string   `json:"rpc"`
 	from     map[string]string
 	limit    time.Duration
 	grace    time.Duration
@@ -170,13 +171,22 @@ func parsePolicy(raw any) (map[string]*command, error) {
 }
 
 func (c *command) checkStart() []string {
-	if c.Terminal && !c.Start {
-		return []string{"terminal is only for a command a step starts: add start: true, since a step types into the program and reads its screen while it runs"}
+	var msgs []string
+	if c.RPC != "" && c.RPC != rpcLines {
+		msgs = append(msgs, fmt.Sprintf("rpc must be lines, JSON-RPC 2.0 messages one per line, not %s", show(c.RPC)))
 	}
 	if !c.Start {
-		return nil
+		if c.Terminal {
+			msgs = append(msgs, "terminal is only for a command a step starts: add start: true, since a step types into the program and reads its screen while it runs")
+		}
+		if c.RPC != "" {
+			msgs = append(msgs, "rpc is only for a command a step starts: add start: true, since a step sends the program messages with cli.rpc and reads what it sends with cli.messages while it runs")
+		}
+		return msgs
 	}
-	var msgs []string
+	if c.RPC != "" && c.Terminal {
+		msgs = append(msgs, "rpc and terminal can't go together: a program that speaks JSON-RPC reads its messages from a pipe on stdin and writes them to one on stdout, not a terminal; give the command one of them")
+	}
 	if c.Terminal && !canTerminal {
 		msgs = append(msgs, "terminal needs a pseudo-terminal, which the driver opens only on Linux and macOS; run a command with terminal: true there")
 	}

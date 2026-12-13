@@ -691,3 +691,121 @@ scenarios:
             $.stdout_json.errors[2]: "proctor.yaml: drivers.keys.policy.defaults: unknown key \"program\" (allowed: dir, env, fixed_env, grace, timeout)"
             $.stdout_json.errors[3]: "proctor.yaml: drivers.keys.policy.defaults: unknown key \"step_env\" (allowed: dir, env, fixed_env, grace, timeout)"
           length: { $.stdout_json.errors: 4 }
+
+  - id: DRV-019
+    name: the cli driver drives a JSON-RPC program over stdio on this machine and through a wrapper, answering its requests from the start's answers and from a reply, reading invalid lines, a repeated id and the limits past which it stops reading, and refusing a request nothing answers, a reply to a request it isn't waiting on or one already answered, and cli.output, cli.stdin text, cli.rpc and cli.messages where they don't fit; validate names the feature
+    steps:
+      - id: run
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/drivers-cli-rpc/proctor.yaml, --json]
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: error
+            "$.stdout_json.scenarios[0].id": RP-001
+            "$.stdout_json.scenarios[0].result": PASS
+            "$.stdout_json.scenarios[1].id": RP-002
+            "$.stdout_json.scenarios[1].result": PASS
+            "$.stdout_json.scenarios[2].id": RP-003
+            "$.stdout_json.scenarios[2].result": ERROR
+            "$.stdout_json.scenarios[2].handles[0].close": closed
+            "$.stdout_json.scenarios[2].steps[1].cause": timeout
+            "$.stdout_json.scenarios[2].steps[1].message": "command server didn't answer request 1 (hang) before the step's deadline; a reply that comes later shows in cli.messages"
+            "$.stdout_json.scenarios[3].id": RP-004
+            "$.stdout_json.scenarios[3].result": PASS
+            "$.stdout_json.scenarios[4].id": RP-005
+            "$.stdout_json.scenarios[4].result": ERROR
+            "$.stdout_json.scenarios[4].handles[0].close": closed
+            "$.stdout_json.scenarios[4].steps[2].cause": invalid_request
+            "$.stdout_json.scenarios[4].steps[2].message": "rpc: command server: the program has sent no request with id 42, and none of its requests waits for a reply (CLI-07)"
+            "$.stdout_json.scenarios[5].id": RP-006
+            "$.stdout_json.scenarios[5].result": ERROR
+            "$.stdout_json.scenarios[5].handles[0].close": closed
+            "$.stdout_json.scenarios[5].steps[4].cause": invalid_request
+            "$.stdout_json.scenarios[5].steps[4].message": "rpc: command server: its request \"q1\" (confirm, message 3) was already answered, by cli.rpc; a request gets one reply (CLI-07)"
+            "$.stdout_json.scenarios[6].id": RP-007
+            "$.stdout_json.scenarios[6].result": ERROR
+            "$.stdout_json.scenarios[6].handles[0].close": closed
+            "$.stdout_json.scenarios[6].steps[2].message": "output: command server speaks JSON-RPC on its stdout; read what it sent with cli.messages, which also gives its exit code and stderr (CLI-07)"
+            "$.stdout_json.scenarios[7].id": RP-008
+            "$.stdout_json.scenarios[7].result": ERROR
+            "$.stdout_json.scenarios[7].handles[0].close": closed
+            "$.stdout_json.scenarios[7].steps[2].message": "rpc: command plain doesn't speak JSON-RPC; give it rpc: lines in the cli driver's policy, or write its stdin with cli.stdin (CLI-07)"
+            "$.stdout_json.scenarios[8].id": RP-009
+            "$.stdout_json.scenarios[8].result": ERROR
+            "$.stdout_json.scenarios[8].handles[0].close": closed
+            "$.stdout_json.scenarios[8].steps[2].message": "messages: command plain doesn't speak JSON-RPC, so it has no messages; give it rpc: lines in the cli driver's policy, or read what it wrote with cli.output (CLI-07)"
+            "$.stdout_json.scenarios[9].id": RP-010
+            "$.stdout_json.scenarios[9].result": ERROR
+            "$.stdout_json.scenarios[9].handles[0].close": closed
+            "$.stdout_json.scenarios[9].steps[2].result": PASS
+            "$.stdout_json.scenarios[9].steps[3].message": "stdin: command server speaks JSON-RPC on its stdin, so a step sends it messages with cli.rpc; cli.stdin can only close its stdin, with close: true (CLI-07)"
+            "$.stdout_json.scenarios[10].id": RP-011
+            "$.stdout_json.scenarios[10].result": PASS
+            "$.stdout_json.scenarios[11].id": RP-012
+            "$.stdout_json.scenarios[11].result": PASS
+            "$.stdout_json.scenarios[12].id": RP-013
+            "$.stdout_json.scenarios[12].result": PASS
+          length: { $.stdout_json.scenarios: 13 }
+      - id: feature
+        do: cli.run
+        with:
+          command: commands-validate
+          args: [-c, proctor/environments/selfcheck/drivers-cli-rpc/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "(?s).*(These specifications use cli\\.rpc, which isn't in a release yet: [^\n]* names 0\\.21\\.0, the release it is labelled for\\.|The lowest release with every feature these specifications use is 0\\.21\\.0, which brought cli\\.rpc \\().*" }
+
+  - id: DRV-020
+    name: validate refuses rpc on a command that isn't started or runs on a terminal, and what a JSON-RPC program's steps can't take, and EXE-07 doesn't count a read on a handle opened after the cli.rpc it should check, or none
+    steps:
+      - id: policy
+        do: cli.run
+        with:
+          command: commands-validate
+          args: [-c, proctor/environments/selfcheck/drivers-cli-rpc-policy/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 3 }
+          contains:
+            $.stdout_text: "INVALID   driver cli: configure was refused: invalid_request: policy: commands.lone: rpc is only for a command a step starts: add start: true, since a step sends the program messages with cli.rpc and reads what it sends with cli.messages while it runs; policy: commands.screen: rpc and terminal can't go together: a program that speaks JSON-RPC reads its messages from a pipe on stdin and writes them to one on stdout, not a terminal; give the command one of them (CLI-07)\n"
+      - id: refusals
+        do: cli.run
+        with:
+          command: commands-validate
+          args: [--json, -c, proctor/environments/selfcheck/drivers-cli-rpc-invalid/proctor.yaml]
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+          length:
+            $.stdout_json.report.findings: 26
+          count:
+            $.stdout_json.report.findings: { where: { rule: EXE-07 }, is: 3 }
+          any:
+            $.stdout_json.report.findings:
+              - { rule: CLI-07, message: "scenario RI-001 steps[0] (run): $.do: command server speaks JSON-RPC on its stdin and stdout, so a step starts it with cli.start, sends it messages with cli.rpc and reads what it sends with cli.messages; cli.run can't run it" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[1] (start): $.with: command server speaks JSON-RPC on its stdin, so cli.start can't write to it or close it; send it messages with cli.rpc once it runs" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[1] (start): $.with.answers[0]: a rule answers with exactly one of result and error" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[1] (start): $.with.answers[1].match.method: method must be written out; it can't hold $${...}" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[1] (start): $.with.answers[1].match.params['$.name']: matches must be written out; a pattern can't hold $${...}" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[1] (start): $.with.answers[2].match.method: method must be the method name the program's request has, such as roots/list" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[1] (start): $.with.answers[2].delay: delay must be 1ms to 1m, not 2m" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[1] (start): $.with.answers[3].match.params: params must map paths in the request's params, such as $.name, to an exact JSON value, { matches: <RE2> } or { contains: <value> }" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[1] (start): $.with.answers[3].delay: delay must be a duration such as 200ms, not \"soon\"" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[2] (plain): $.with.answers: answers is for a command with rpc: lines; command plain doesn't speak JSON-RPC" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[3] (nothing): $.with.method: method is required: the method to call, such as tools/list, or reply_to to answer the program's request" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[4] (mixed): $.with.method: method is for a request or a notification; a reply to the program's request takes reply_to and result or error" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[4] (mixed): $.with.notify: notify is for a request or a notification; a reply to the program's request takes reply_to and result or error" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[4] (mixed): $.with: a reply takes exactly one of result and error" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[5] (stray): $.with.result: result is for a reply to the program's request, which names it with reply_to" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[5] (stray): $.with.method: method must be written out; it can't hold $${...}" }
+              - { rule: CLI-03, message: "scenario RI-001 steps[6] (secret): $.with.params.token: $${secret.token} can't be passed to a command; give it a secret through env and the binding's <NAME>_env" }
+              - { rule: EXE-01, message: "scenario RI-001 steps[7] (typed): with.notify: expected boolean, got string" }
+              - { rule: EXE-01, message: "scenario RI-001 steps[7] (typed): with.params: expected object or array, got string" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[8] (read): $.with.after: after takes a whole number or a saved mark written as the whole value, such as \"$${mark}\" saved from $.last_seq" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[8] (read): $.with.where['$.kind']: where path $.kind names \"kind\", which a message entry doesn't have; its fields are seq, at, type, id, method, params, result, error, answered_by, text, problem" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[8] (read): $.with.where: $.method: invalid RE2 pattern: error parsing regexp: missing closing ): `^(?:()$`" }
+              - { rule: EXE-07, message: "scenario RI-002 step call acts, but no later step of the scenario checks the state it changed: add a later step that observes it, on the same driver or one sharing its policy (policy_from), that reads session, or on another driver, that reads a target a relation in proctor.yaml says this act shows (relations); not counted: step read reads what step call changed, but neither its inputs nor its expectations use a value tied to step call: $${run.id}, a $${uuid.<label>}, a saved value, the whole of a value step call sends or an identity value in its target; it doesn't read what has arrived on a handle opened at or before step call; and no earlier step makes the same read expecting something else before step call, so what an earlier run left could pass it. The read counts with at least one expectation, an accepted credential and an outcome its driver counts as reading state (for http a 2xx, 3xx, 404, 409, 410, 412 or 423 status), when it is tied to this act: its inputs or expectations use $${run.id}, a $${uuid.<label>}, a saved value, the whole of a value this act sends or an identity value in its target, it reads what has arrived on a handle opened at or before this act, or an earlier step makes the same read before this act and expects something else. Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check" }

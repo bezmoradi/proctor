@@ -48,6 +48,15 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	case opResize:
 		v.r.Kind = protocol.KindAct
 		return v.r, nil
+	case opRPC:
+		v.r.Kind = protocol.KindAct
+		v.checkRPCCall(p.Args)
+		return v.r, nil
+	case opMessages:
+		yes := true
+		v.r.StateCheck = &yes
+		v.checkMessagesRead(p.Args)
+		return v.r, nil
 	case opStdin:
 		v.r.Kind = protocol.KindAct
 		v.checkStdinWrite(p.Args)
@@ -77,6 +86,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	v.r.Kind = c.Kind
 	v.r.Uses = []string{entryKey(name)}
 	v.checkTerminal(args, c, p.Op)
+	v.checkRPCStart(args, c, p.Op)
 	if p.Op == opStart {
 		if !c.Start {
 			v.add(processRule, "$.with.command", "command %s isn't declared with start: true, so a step can only run it with cli.run; add start: true to the command in the cli driver's policy to let a step start it and work with it while it runs", name)

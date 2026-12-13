@@ -1,0 +1,32 @@
+project: selfcheck-rpc
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        server:
+          program: proctor/environments/selfcheck/drivers-cli-rpc/bin/rpc.sh
+          kind: act
+          targets: [session]
+          start: true
+          rpc: lines
+        plain:
+          program: sh
+          args: [-c, "printf 'plain\\n'; exec sleep 30"]
+          kind: act
+          targets: [session]
+          start: true
+  wrapped:
+    official: cli
+    policy:
+      commands:
+        server:
+          program: proctor/environments/selfcheck/drivers-cli-rpc/bin/rpc.sh
+          kind: act
+          targets: [session]
+          start: true
+          rpc: lines
+environment:
+  up: env/up.sh
+  down: env/down.sh

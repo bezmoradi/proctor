@@ -26,6 +26,7 @@ type run struct {
 	grace      time.Duration
 	offline    bool
 	closeStdin bool
+	answers    []answerRule
 }
 
 type outcome struct {

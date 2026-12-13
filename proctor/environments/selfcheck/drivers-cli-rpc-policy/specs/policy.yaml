@@ -1,0 +1,13 @@
+scenarios:
+  - id: RQ-001
+    name: a step on a command the policy refuses
+    steps:
+      - id: start
+        do: cli.start
+        as: screen
+        with: { command: screen }
+        expect: { equal: { $.started: true } }
+      - id: read
+        do: cli.messages
+        on: screen
+        expect: { equal: { $.exited: false } }

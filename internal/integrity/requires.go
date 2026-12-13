@@ -417,7 +417,9 @@ var (
 	textCutMarks = map[string]bool{"text_truncated": true, "html_truncated": true}
 	opFeatures   = map[string]string{
 		"cli.output":      "cli.processes",
+		"cli.messages":    "cli.rpc",
 		"cli.resize":      "cli.terminal",
+		"cli.rpc":         "cli.rpc",
 		"cli.screen":      "cli.terminal",
 		"cli.signal":      "cli.processes",
 		"cli.start":       "cli.processes",
@@ -789,6 +791,9 @@ func (u *featureUses) policy(official string, policy any, where string) {
 		}
 		if cmd["terminal"] != nil {
 			u.note("cli.terminal", at("terminal"))
+		}
+		if cmd["rpc"] != nil {
+			u.note("cli.rpc", where+" policy commands."+name+".rpc")
 		}
 		if dir, _ := cmd["dir"].(string); strings.HasPrefix(dir, "/") || strings.HasPrefix(dir, "${"+model.InstanceDirRef+"}") {
 			u.note("cli.dir_outside_repository", at("dir"))

@@ -1,0 +1,2 @@
+specifications:
+  - { id: refused, path: specs/refused.yaml }
