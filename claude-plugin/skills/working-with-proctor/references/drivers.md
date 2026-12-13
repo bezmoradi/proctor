@@ -68,7 +68,7 @@ What a worker needs ([Workers](../../../../docs/guides/environments.md#workers))
 
 ## Upstream services the application calls
 
-Fake them with `proctor-sim`, read by the `fake` driver in the fake's mode: HTTP, WebSocket, OpenID Connect, mail, gRPC and SES, or with a fake of your own (mode `custom`); `proctor-sim otel` is read by the `otel` driver. See [Fakes](fakes.md).
+Fake them with `proctor-sim`, read by the `fake` driver in the fake's mode: HTTP, WebSocket, OpenID Connect, mail, gRPC, SES and MCP, or with a fake of your own (mode `custom`); `proctor-sim otel` is read by the `otel` driver. See [Fakes](fakes.md).
 
 ## A driver the official ones don't cover
 

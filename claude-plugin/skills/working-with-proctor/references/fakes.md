@@ -11,6 +11,7 @@ A suite never reaches a real third-party service, a real identity provider or a 
 | A mail provider over SMTP or IMAP | `proctor-sim mail` ([Mail fakes](../../../../docs/reference/drivers/fakes.md#mail-fakes)) | `mail` | `fail`, `seed` |
 | A gRPC service | `proctor-sim grpc` ([gRPC fakes](../../../../docs/reference/drivers/fakes.md#grpc-fakes)) | `grpc` | `fail` |
 | Amazon SES over HTTP | `proctor-sim ses` ([SES fakes](../../../../docs/reference/drivers/fakes.md#ses-fakes)) | `ses` | |
+| An MCP server, as a client, over Streamable HTTP or stdio | `proctor-sim mcp`, and for stdio its relay as the server's command ([MCP fakes](../../../../docs/reference/drivers/fakes.md#mcp-fakes)) | `mcp` | `script` |
 | A service no simulator covers, such as an SMS gateway or a device protocol | a fake you write in any language that appends one JSON line per message to a file ([Fakes you write](../../../../docs/reference/drivers/fakes.md#fakes-you-write)) | `custom` | the fake itself |
 | A program it starts, such as a bundled CLI or an agent | `proctor-spy` in front of it ([Watching a subprocess](environment.md#watching-a-subprocess)) | `spy` | |
 | An OpenTelemetry collector | `proctor-sim otel` ([Telemetry](../../../../docs/reference/drivers/telemetry.md)), read by the `otel` driver | | |
@@ -48,7 +49,7 @@ A route answers as the model's API with `respond.anthropic` or `respond.openai`:
 
 ## Faults and answers as input
 
-`respond` gives one scenario a list of answers for one route, served in order, then the route's own answer again, or with `then: keep` the last one until the scenario ends, such as an overloaded error, then a tool call, then the final text ([Answer sequences](../../../../docs/reference/drivers/fakes.md#answer-sequences)). `fail` makes a route fail (a 4xx or 5xx status, a reset) or answer late until the scenario ends; a different successful answer is a `respond`. `script` (ws), `login` (oidc), `fail` and `seed` (mail) and `fail` (grpc) do the same for their modes.
+`respond` gives one scenario a list of answers for one route, served in order, then the route's own answer again, or with `then: keep` the last one until the scenario ends, such as an overloaded error, then a tool call, then the final text ([Answer sequences](../../../../docs/reference/drivers/fakes.md#answer-sequences)). `fail` makes a route fail (a 4xx or 5xx status, a reset) or answer late until the scenario ends; a different successful answer is a `respond`. `script` (ws and mcp), `login` (oidc), `fail` and `seed` (mail) and `fail` (grpc) do the same for their modes.
 
 Each of these is an act: it changes what the sim does, so it needs a later read on the same driver as its state check (EXE-07), or validation refuses the scenario. Mark the log before the act and read after the mark:
 
