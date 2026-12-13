@@ -198,7 +198,7 @@ func (s *Sim) sessionOf(w http.ResponseWriter, r *http.Request, srv *Server, rec
 	switch {
 	case sid == "":
 		s.refuse(w, srv, "", rec, http.StatusBadRequest, -32600, "the request has no Mcp-Session-Id; send the one the answer to initialize gave, or initialize first")
-	case l == nil || l.srv != srv:
+	case l == nil || l.srv != srv || l.transport != TransportHTTP:
 		s.refuse(w, srv, "", rec, http.StatusNotFound, -32600, "no session of this server has that Mcp-Session-Id; initialize a new session")
 	case l.isEnded():
 		s.refuse(w, srv, sid, rec, http.StatusNotFound, -32600, "the session has ended; initialize a new session")
