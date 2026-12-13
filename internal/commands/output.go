@@ -188,7 +188,11 @@ func nextSeriesHint(n integrity.ReleaseNeed, value string) []string {
 
 func unreleasedHint(n integrity.ReleaseNeed) string {
 	b := integrity.RunningSeries()
-	head := fmt.Sprintf("These specifications use %s, which isn't in a release yet: this proctor (%s) is a development build after %s, so requires.proctor names ", strings.Join(n.Unreleased, ", "), safe(integrity.Running.Version), b.At)
+	verb := "isn't"
+	if len(n.Unreleased) > 1 {
+		verb = "aren't"
+	}
+	head := fmt.Sprintf("These specifications use %s, which %s in a release yet: this proctor (%s) is a development build after %s, so requires.proctor names ", strings.Join(n.Unreleased, ", "), verb, safe(integrity.Running.Version), b.At)
 	if n.WithinSeries() {
 		return head + fmt.Sprintf("%s, the release it is labelled for.", n.Lowest)
 	}
