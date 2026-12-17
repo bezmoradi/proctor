@@ -1,6 +1,6 @@
 project: drivers-refused
 requires:
-  proctor: "0.21"
+  proctor: "0.22"
 manifest: manifest.yaml
 drivers:
   mysql:
