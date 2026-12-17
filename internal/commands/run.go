@@ -194,7 +194,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	if err != nil {
 		return refuse("proctor: ", err.Error())
 	}
-	defer repo.Close()
+	defer closeRepo(repo, stderr)
 	o.tree = readTreeState(repo)
 	if o.set("browser-screenshots") {
 		dir, err := screenshotsFolder(o.screenshots, repo.Dir())

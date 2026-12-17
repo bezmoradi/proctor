@@ -3,8 +3,10 @@ package gitrepo
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -66,6 +68,10 @@ func (b *blobReader) read(oid string) ([]byte, error) {
 		return nil, b.failed
 	}
 	data, err := b.next(oid)
+	var gone *objectError
+	if errors.As(err, &gone) && b.stderr.String() == "" {
+		return nil, fmt.Errorf("git cat-file: %w", err)
+	}
 	if err != nil {
 		if msg := b.stderr.String(); msg != "" {
 			err = fmt.Errorf("%w: %s", err, msg)
@@ -80,6 +86,10 @@ func (b *blobReader) read(oid string) ([]byte, error) {
 	return data, nil
 }
 
+type objectError struct{ msg string }
+
+func (e *objectError) Error() string { return e.msg }
+
 func (b *blobReader) next(oid string) ([]byte, error) {
 	if _, err := io.WriteString(b.stdin, oid+"\n"); err != nil {
 		return nil, err
@@ -91,15 +101,22 @@ func (b *blobReader) next(oid string) ([]byte, error) {
 	f := strings.Fields(header)
 	switch {
 	case len(f) == 2 && f[0] == oid && f[1] == "missing":
-		return nil, fmt.Errorf("%s: no such object", oid)
+		return nil, &objectError{oid + ": no such object"}
 	case len(f) != 3 || f[0] != oid:
 		return nil, fmt.Errorf("unexpected header %q for %s", strings.TrimSpace(header), oid)
-	case f[1] != "blob":
-		return nil, fmt.Errorf("%s is a %s, not a blob", oid, f[1])
 	}
 	size, err := strconv.ParseInt(f[2], 10, 64)
 	if err != nil || size < 0 {
 		return nil, fmt.Errorf("unexpected size in header %q for %s", strings.TrimSpace(header), oid)
+	}
+	if f[1] != "blob" {
+		if _, err := b.out.Discard(int(size)); err != nil {
+			return nil, fmt.Errorf("reading %s: %w", oid, err)
+		}
+		if end, err := b.out.ReadByte(); err != nil || end != '\n' {
+			return nil, fmt.Errorf("%s isn't followed by a newline", oid)
+		}
+		return nil, &objectError{fmt.Sprintf("%s is a %s, not a blob", oid, f[1])}
 	}
 	data := make([]byte, size+1)
 	if _, err := io.ReadFull(b.out, data); err != nil {
@@ -111,7 +128,24 @@ func (b *blobReader) next(oid string) ([]byte, error) {
 	return data[:size], nil
 }
 
-func (b *blobReader) close() {
-	_ = b.stdin.Close()
-	_ = b.cmd.Wait()
+func (b *blobReader) close() error {
+	if b.failed != nil {
+		if err := b.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			return fmt.Errorf("stopping git cat-file after %w: %w", b.failed, err)
+		}
+		if err := b.cmd.Wait(); err != nil && b.cmd.ProcessState == nil {
+			return fmt.Errorf("waiting for git cat-file: %w", err)
+		}
+		return nil
+	}
+	if err := b.stdin.Close(); err != nil {
+		return fmt.Errorf("closing git cat-file's input: %w", err)
+	}
+	if err := b.cmd.Wait(); err != nil {
+		if msg := b.stderr.String(); msg != "" {
+			return fmt.Errorf("git cat-file: %w: %s", err, msg)
+		}
+		return fmt.Errorf("git cat-file: %w", err)
+	}
+	return nil
 }

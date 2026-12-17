@@ -212,16 +212,18 @@ func (r *Repo) Blob(oid string) ([]byte, error) {
 	return r.blobs.read(oid)
 }
 
-func (r *Repo) Close() {
+func (r *Repo) Close() error {
 	if r == nil {
-		return
+		return nil
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.blobs != nil {
-		r.blobs.close()
-		r.blobs = nil
+	if r.blobs == nil {
+		return nil
 	}
+	err := r.blobs.close()
+	r.blobs = nil
+	return err
 }
 
 func (r *Repo) Attributes(commit string, paths []string) (map[string]map[string]string, error) {

@@ -83,7 +83,7 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "proctor: %s\n", safe(err.Error()))
 			return exitInvalid
 		}
-		defer repo.Close()
+		defer closeRepo(repo, stderr)
 		switch {
 		case o.workingTree:
 			if base, err = protdiff.MergeBase(repo, base, "HEAD"); err != nil {
@@ -357,7 +357,7 @@ func diffEvent(o *diffOptions, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "proctor: %s\n", safe(err.Error()))
 		return exitInvalid
 	}
-	defer repo.Close()
+	defer closeRepo(repo, stderr)
 	if o.head == "" {
 		o.head = "HEAD"
 	}
