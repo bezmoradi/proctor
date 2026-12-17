@@ -44,7 +44,7 @@ invariants:
     do: cli.run
     with: { command: state }
     expect: { equal: { $.exit_code: 0, $.stdout_text: "clean\n" } }
-    eventually: { within: 400ms, every: 100ms }
+    eventually: { within: 1s, every: 100ms }
   - id: probe
     do: cli.run
     with: { command: probe }

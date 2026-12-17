@@ -142,7 +142,7 @@ func Load(src Source, configPath string) *Report {
 		r.SpecIDs[full] = e.ID
 		data, ok, err := src.ReadFile(full)
 		if err != nil {
-			r.add(Violation, "INT-07", full, "cannot read: %v; check its permissions, so the user who runs Proctor can read it%s", err, r.setIncomplete(full))
+			r.add(Violation, "INT-07", full, "cannot read: %v%s", err, r.setIncomplete(full))
 			continue
 		}
 		if !ok {
@@ -194,7 +194,7 @@ func (r *Report) decode(src Source, p string, v any, set bool) (read, whole bool
 	data, ok, err := src.ReadFile(p)
 	switch {
 	case err != nil:
-		r.add(Violation, "INT-07", p, "cannot read: %v; check its permissions, so the user who runs Proctor can read it%s", err, note())
+		r.add(Violation, "INT-07", p, "cannot read: %v%s", err, note())
 		return false, false
 	case !ok:
 		r.add(Violation, "INT-01", p, "not found; check the path that names it, or add the file%s", note())

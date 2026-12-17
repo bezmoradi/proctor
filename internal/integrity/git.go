@@ -317,7 +317,10 @@ func (s *CommitSource) ReadFile(p string) ([]byte, bool, error) {
 		return nil, false, fmt.Errorf("%s is a %s, not a regular file", p, kindOf(e))
 	}
 	data, err := s.repo.Blob(e.OID)
-	return data, err == nil, err
+	if err != nil {
+		return nil, false, fmt.Errorf("%w; check that the clone is whole, and fetch the commit again if not", err)
+	}
+	return data, true, nil
 }
 
 type WorkTreeSource struct {
@@ -347,8 +350,11 @@ func (s WorkTreeSource) ReadFile(p string) ([]byte, bool, error) {
 		return nil, false, err
 	}
 	data, err := os.ReadFile(filepath.Join(s.Root, filepath.FromSlash(p)))
-	if errors.Is(err, fs.ErrNotExist) {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
 		return nil, false, nil
+	case err != nil:
+		return nil, false, fmt.Errorf("%w; check its permissions, so the user who runs Proctor can read it", err)
 	}
-	return data, err == nil, err
+	return data, true, nil
 }

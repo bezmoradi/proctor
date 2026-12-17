@@ -63,7 +63,7 @@ func (r *Report) loadCoverage(src Source, c *model.Config) {
 	data, ok, err := src.ReadFile(full)
 	switch {
 	case err != nil:
-		r.coverage(full, "cannot read the dimensions file: %v; make it a readable file", err)
+		r.coverage(full, "cannot read the dimensions file: %v", err)
 		return
 	case !ok:
 		r.coverage(full, "the dimensions file named in %s isn't there; create it, or correct the path", r.ConfigPath)
