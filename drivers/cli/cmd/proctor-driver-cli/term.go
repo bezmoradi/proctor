@@ -177,12 +177,12 @@ func (p *process) screenFact() (map[string]any, string) {
 		"rows":               snap.Rows,
 		"lines":              lines,
 		"text":               snap.Text(),
-		"spans":              spans,
+		"spans":              []any{},
 		"cursor":             map[string]any{"row": snap.CursorRow, "col": snap.CursorCol, "visible": snap.CursorVisible},
 		"alt_screen":         snap.AltScreen,
 		"title":              snap.Title,
 		"bells":              snap.Bells,
-		"scrollback":         back,
+		"scrollback":         []any{},
 		"scrollback_dropped": snap.ScrollbackDropped,
 		"settled_ms":         settled,
 		"modes": map[string]any{
@@ -195,6 +195,15 @@ func (p *process) screenFact() (map[string]any, string) {
 	}
 	exited := p.exited()
 	fact["exited"] = exited
+	fact["overflow"] = false
+	room := answerBudget - jsonSize(fact) - overflowReasonRoom
+	var why []string
+	fact["spans"], room, why = fitList(spans, room, "spans", why)
+	fact["scrollback"], _, why = fitList(back, room, "scrollback", why)
+	if len(why) > 0 {
+		fact["overflow"] = true
+		fact["overflow_reason"] = strings.Join(why, "; ")
+	}
 	state := "is running"
 	if exited {
 		p.mu.Lock()
@@ -212,7 +221,33 @@ func (p *process) screenFact() (map[string]any, string) {
 			fact["tty"] = map[string]any{"echo": echo, "canonical": canonical}
 		}
 	}
-	return fact, fmt.Sprintf("command %s (pid %d%s) %s; its %d × %d screen last changed, or was typed into or resized, %d ms ago, cursor at row %d, column %d", p.c.Name, p.pid, p.where, state, snap.Cols, snap.Rows, settled, snap.CursorRow, snap.CursorCol)
+	summary := fmt.Sprintf("command %s (pid %d%s) %s; its %d × %d screen last changed, or was typed into or resized, %d ms ago, cursor at row %d, column %d", p.c.Name, p.pid, p.where, state, snap.Cols, snap.Rows, settled, snap.CursorRow, snap.CursorCol)
+	if len(why) > 0 {
+		summary += " (overflow: " + strings.Join(why, "; ") + ")"
+	}
+	return fact, summary
+}
+
+const overflowReasonRoom = 1 << 10
+
+func fitList(list []any, room int, name string, why []string) ([]any, int, []string) {
+	if size := jsonSize(list); size <= room {
+		return list, room - size, why
+	}
+	used := len("[]")
+	for i, item := range list {
+		size := jsonSize(item) + 1
+		if used+size > room {
+			kept := fmt.Sprintf("only the first %d fit", i)
+			if i == 0 {
+				kept = "none fit"
+			}
+			why = append(why, fmt.Sprintf("%s has %d entries, of which %s in the %d bytes the driver sends beside the rest of the screen; the others are left out", name, len(list), kept, answerBudget))
+			return list[:i], room - used, why
+		}
+		used += size
+	}
+	return list, room - used, why
 }
 
 func screenExcerpt(fact map[string]any) string {

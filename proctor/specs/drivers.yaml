@@ -541,8 +541,8 @@ scenarios:
         timeout: 60s
         expect:
           equal:
-            $.exit_code: 2
-            $.stdout_json.result: error
+            $.exit_code: 1
+            $.stdout_json.result: failed
             "$.stdout_json.scenarios[0].id": TT-001
             "$.stdout_json.scenarios[0].result": PASS
             "$.stdout_json.scenarios[1].id": TT-002
@@ -569,8 +569,13 @@ scenarios:
             "$.stdout_json.scenarios[10].id": TT-011
             "$.stdout_json.scenarios[10].result": ERROR
             "$.stdout_json.scenarios[10].steps[3].message": "stdin: command tui runs on a terminal: the program turned on the kitty keyboard protocol's flags 9, which send typed text as escape codes too, and the driver types text and keys only as a terminal does without flags 8 and 16 (CLI-07)"
-          length: { $.stdout_json.scenarios: 11 }
+            "$.stdout_json.scenarios[11].id": TT-012
+            "$.stdout_json.scenarios[11].result": FAIL
+            "$.stdout_json.scenarios[11].steps[2].result": PASS
+            "$.stdout_json.scenarios[11].steps[3].result": FAIL
+          length: { $.stdout_json.scenarios: 12 }
           contains:
+            "$.stdout_json.scenarios[11].steps[3].assertions[0].message": "the driver marked $.spans incomplete (overflow: true; spans has 100000 entries, of which only the first "
             "$.stdout_json.drivers[0].proofs[2].detail": "; a command with terminal: true (term, term-bound, tui, waiting) leads a session of its own on the terminal the driver opened, and its process group, the session's first, is the group the keeper and the close stop; a process the program moves to another group of the session, as a shell's job control does, isn't stopped, though closing the terminal sends the session SIGHUP"
       - id: feature
         do: cli.run
@@ -579,7 +584,7 @@ scenarios:
           args: [-c, proctor/environments/selfcheck/drivers-cli-terminal/proctor.yaml]
         expect:
           equal: { $.exit_code: 0 }
-          matches: { $.stdout_text: "(?s).*(These specifications use cli\\.screen_spans, cli\\.terminal_keyboard_modes, which aren't in a release yet: [^\n]* names 0\\.21\\.0, the release it is labelled for\\.|The lowest release with every feature these specifications use is 0\\.21\\.0, which brought cli\\.screen_spans \\().*" }
+          matches: { $.stdout_text: "(?s).*(These specifications use cli\\.screen_overflow, which isn't in a release yet: [^\n]* names 0\\.22\\.0, the release it is labelled for\\.|The lowest release with every feature these specifications use is 0\\.22\\.0, which brought cli\\.screen_overflow \\().*" }
       - id: refusals
         do: cli.run
         with:

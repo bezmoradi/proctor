@@ -226,6 +226,8 @@ var screenFactSchema = map[string]any{
 		"scrollback_dropped": count,
 		"settled_ms":         count,
 		"exited":             flag,
+		"overflow":           flag,
+		"overflow_reason":    text,
 		"exit_code":          map[string]any{"type": "integer", "minimum": -1, "maximum": 255},
 		"signal":             text,
 		"tty": map[string]any{
@@ -235,7 +237,7 @@ var screenFactSchema = map[string]any{
 			"additionalProperties": false,
 		},
 	},
-	"required":             []string{"command", "cols", "rows", "lines", "text", "spans", "cursor", "alt_screen", "title", "bells", "scrollback", "scrollback_dropped", "settled_ms", "modes", "exited"},
+	"required":             []string{"command", "cols", "rows", "lines", "text", "spans", "cursor", "alt_screen", "title", "bells", "scrollback", "scrollback_dropped", "settled_ms", "modes", "exited", "overflow"},
 	"additionalProperties": false,
 }
 

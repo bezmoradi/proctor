@@ -32,6 +32,17 @@ while :; do
 		printf '\033]11;?\033\\'
 		printf 'bg %s\n' "$(dd bs=1 count=25 2>/dev/null | tr -d '\033\\\\')"
 		;;
+	4a) awk 'BEGIN {
+		m = "e"; for (i = 0; i < 16; i++) m = m "\314\201"
+		l = ""; for (c = 0; c < 500; c++) l = l m
+		for (r = 0; r < 1100; r++) printf "%s\r\n", l
+		printf "\033[2J\033[H"
+		for (r = 1; r <= 200; r++) {
+			printf "\033[%d;1H", r
+			for (c = 0; c < 500; c++) printf "\033[38;2;%d;%d;%dm%s", r, int(c / 2), c % 2, m
+		}
+		printf "\033[0m"
+	}' ;;
 	44) dump '' '' ;;
 	45) dump '\033[>1u\033[?u' '\033[<u' ;;
 	46) dump '\033[>4;2m' '\033[>4m' ;;
