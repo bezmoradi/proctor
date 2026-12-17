@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -460,7 +461,7 @@ func (x *smtpSession) data() error {
 	now := x.s.now()
 	for _, rc := range x.rcpts {
 		for _, u := range x.s.config.Users {
-			if contains(u.Addresses, strings.ToLower(rc)) {
+			if slices.Contains(u.Addresses, strings.ToLower(rc)) {
 				if err := x.s.store.Deliver(u.Name, "", raw, now); err != nil {
 					return x.refuse("data", 452, "4.3.1 "+err.Error(), nil, sum.Subject)
 				}

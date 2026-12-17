@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"proctor/simulators/simyaml"
 	"slices"
 	"strings"
 
@@ -38,7 +39,7 @@ func (r *Route) buildRecord(n *yaml.Node) error {
 		return nil
 	}
 	if n.Kind != yaml.MappingNode || len(n.Content) == 0 {
-		return errAt(n, "route %s: record must be a mapping with body_kept, sha256 or both", r.ID)
+		return simyaml.NodeErrAt(n, "route %s: record must be a mapping with body_kept, sha256 or both", r.ID)
 	}
 	rec := &recordSpec{kept: MaxBodyKept}
 	for i := 0; i+1 < len(n.Content); i += 2 {
@@ -47,7 +48,7 @@ func (r *Route) buildRecord(n *yaml.Node) error {
 		case "body_kept":
 			var kept int
 			if v.Kind != yaml.ScalarNode || v.ShortTag() != "!!int" || v.Decode(&kept) != nil || kept < MinBodyKept || kept > MaxBodyKeep {
-				return errAt(v, "route %s: record.body_kept must be a whole number of bytes from %d (64 KiB) to %d (8 MiB)", r.ID, MinBodyKept, MaxBodyKeep)
+				return simyaml.NodeErrAt(v, "route %s: record.body_kept must be a whole number of bytes from %d (64 KiB) to %d (8 MiB)", r.ID, MinBodyKept, MaxBodyKeep)
 			}
 			rec.kept = kept
 		case "sha256":
@@ -57,7 +58,7 @@ func (r *Route) buildRecord(n *yaml.Node) error {
 			}
 			rec.paths = paths
 		default:
-			return errAt(k, "route %s: record: unknown key %q (allowed: %s)", r.ID, k.Value, strings.Join(recordKeys, ", "))
+			return simyaml.NodeErrAt(k, "route %s: record: unknown key %q (allowed: %s)", r.ID, k.Value, strings.Join(recordKeys, ", "))
 		}
 	}
 	r.record = rec
@@ -66,20 +67,20 @@ func (r *Route) buildRecord(n *yaml.Node) error {
 
 func (r *Route) hashPaths(n *yaml.Node) ([]hashPath, error) {
 	if n.Kind != yaml.SequenceNode || len(n.Content) == 0 || len(n.Content) > MaxHashPaths {
-		return nil, errAt(n, "route %s: record.sha256 must list 1 to %d JSON paths, such as $ for the whole body or $.messages[*]", r.ID, MaxHashPaths)
+		return nil, simyaml.NodeErrAt(n, "route %s: record.sha256 must list 1 to %d JSON paths, such as $ for the whole body or $.messages[*]", r.ID, MaxHashPaths)
 	}
 	var out []hashPath
 	seen := map[string]bool{}
 	for _, v := range n.Content {
 		if v.Kind != yaml.ScalarNode || v.ShortTag() != "!!str" {
-			return nil, errAt(v, "route %s: record.sha256: each entry is a JSON path, as text", r.ID)
+			return nil, simyaml.NodeErrAt(v, "route %s: record.sha256: each entry is a JSON path, as text", r.ID)
 		}
 		segs, err := jsonpath.ParsePattern(v.Value)
 		if err != nil {
-			return nil, errAt(v, "route %s: record.sha256: %v", r.ID, err)
+			return nil, simyaml.NodeErrAt(v, "route %s: record.sha256: %v", r.ID, err)
 		}
 		if seen[v.Value] {
-			return nil, errAt(v, "route %s: record.sha256 lists %s twice", r.ID, v.Value)
+			return nil, simyaml.NodeErrAt(v, "route %s: record.sha256 lists %s twice", r.ID, v.Value)
 		}
 		seen[v.Value] = true
 		p := hashPath{src: v.Value, segs: segs}
@@ -106,7 +107,7 @@ func (rs *Routes) checkRecord(r *Route, n *yaml.Node) error {
 		}
 		for _, red := range rs.redactPaths {
 			if hasPrefix(p.names, red) || hasPrefix(red, p.names) {
-				return errAt(n, "route %s: record.sha256 path %s holds, or lies inside, redact.json_paths %s, whose value the sim hides; a hash of it would give it away", r.ID, p.src, strings.Join(red, "."))
+				return simyaml.NodeErrAt(n, "route %s: record.sha256 path %s holds, or lies inside, redact.json_paths %s, whose value the sim hides; a hash of it would give it away", r.ID, p.src, strings.Join(red, "."))
 			}
 		}
 	}

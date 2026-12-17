@@ -1,6 +1,7 @@
 package simhttp
 
 import (
+	"proctor/simulators/simyaml"
 	"sort"
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
@@ -14,16 +15,16 @@ func (r *Route) buildBodyPaths(n *yaml.Node) error {
 		return nil
 	}
 	if n.Kind != yaml.MappingNode || len(n.Content) == 0 {
-		return errAt(n, "route %s: match.body_paths must map JSON paths, such as $.model or $.tools[*].name, to %s", r.ID, fakerec.OpsText)
+		return simyaml.NodeErrAt(n, "route %s: match.body_paths must map JSON paths, such as $.model or $.tools[*].name, to %s", r.ID, fakerec.OpsText)
 	}
 	if len(n.Content)/2 > MaxBodyPaths {
-		return errAt(n, "route %s: match.body_paths lists %d paths; at most %d", r.ID, len(n.Content)/2, MaxBodyPaths)
+		return simyaml.NodeErrAt(n, "route %s: match.body_paths lists %d paths; at most %d", r.ID, len(n.Content)/2, MaxBodyPaths)
 	}
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		k, v := n.Content[i], n.Content[i+1]
 		p, err := fakerec.ParsePath(k.Value)
 		if err != nil {
-			return errAt(k, "route %s: match.body_paths: %v", r.ID, err)
+			return simyaml.NodeErrAt(k, "route %s: match.body_paths: %v", r.ID, err)
 		}
 		op, arg, at := "", v, "match.body_paths."+k.Value
 		if v.Kind == yaml.MappingNode && len(v.Content) == 2 && (v.Content[0].Value == fakerec.OpMatches || v.Content[0].Value == fakerec.OpContains) {
@@ -33,7 +34,7 @@ func (r *Route) buildBodyPaths(n *yaml.Node) error {
 		var val any
 		if op == fakerec.OpMatches {
 			if arg.Kind != yaml.ScalarNode || arg.ShortTag() != "!!str" {
-				return errAt(arg, "route %s: match.body_paths.%s: matches takes an RE2 pattern as text", r.ID, k.Value)
+				return simyaml.NodeErrAt(arg, "route %s: match.body_paths.%s: matches takes an RE2 pattern as text", r.ID, k.Value)
 			}
 			val = arg.Value
 		} else {
@@ -46,7 +47,7 @@ func (r *Route) buildBodyPaths(n *yaml.Node) error {
 		}
 		m, err := fakerec.NewMatch(p, op, val)
 		if err != nil {
-			return errAt(arg, "route %s: match.body_paths.%v", r.ID, err)
+			return simyaml.NodeErrAt(arg, "route %s: match.body_paths.%v", r.ID, err)
 		}
 		r.bodyPaths = append(r.bodyPaths, m)
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"proctor/simulators/simyaml"
 	"strings"
 	"time"
 )
@@ -41,7 +42,7 @@ func (rt *Route) answerRoutes(specs []AnswerSpec) ([]*Route, error) {
 		r, err := rt.answerRoute(a)
 		if err != nil {
 			msg := err.Error()
-			if le, ok := errors.AsType[*LoadError](err); ok {
+			if le, ok := errors.AsType[*simyaml.LoadError](err); ok {
 				msg = le.Msg
 			}
 			msg = strings.TrimPrefix(msg, "route "+rt.ID+": ")
@@ -82,7 +83,7 @@ func (rt *Route) answerRoute(a AnswerSpec) (*Route, error) {
 		}
 		r.delay = d
 	}
-	for _, name := range sortedKeys(a.Headers) {
+	for _, name := range simyaml.SortedKeys(a.Headers) {
 		v := a.Headers[name]
 		lower := strings.ToLower(name)
 		switch {

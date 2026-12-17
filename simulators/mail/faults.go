@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -116,7 +117,7 @@ func ParseFault(b []byte, now time.Time) (*Fault, error) {
 		switch {
 		case r.Command != "" || r.Answer != "":
 			return nil, fmt.Errorf("an smtp fault takes stage and code, not command or answer")
-		case !contains(SMTPStages, r.Stage):
+		case !slices.Contains(SMTPStages, r.Stage):
 			return nil, fmt.Errorf("stage %q is not one of %s", r.Stage, strings.Join(SMTPStages, ", "))
 		case r.Code < 400 || r.Code > 599:
 			return nil, fmt.Errorf("code %d must be from 400 to 599, a refusal", r.Code)
@@ -130,9 +131,9 @@ func ParseFault(b []byte, now time.Time) (*Fault, error) {
 		switch {
 		case r.Stage != "" || r.Code != 0:
 			return nil, fmt.Errorf("an imap fault takes command and answer, not stage or code")
-		case !contains(IMAPCommands, cmd):
+		case !slices.Contains(IMAPCommands, cmd):
 			return nil, fmt.Errorf("command %q is not one of %s", r.Command, strings.Join(IMAPCommands, ", "))
-		case !contains(IMAPAnswers, r.Answer):
+		case !slices.Contains(IMAPAnswers, r.Answer):
 			return nil, fmt.Errorf("answer %q is not one of NO, BAD and BYE", r.Answer)
 		case cmd == "CONNECT" && r.Answer != "BYE":
 			return nil, fmt.Errorf("a CONNECT fault refuses the connection in its greeting, so its answer is BYE")

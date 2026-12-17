@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -163,7 +164,7 @@ func refuse(status int, code, format string, args ...any) *ControlRefusal {
 }
 
 func checkOAuthError(e *OAuthError, what string, allowed []string, token bool) *ControlRefusal {
-	if !contains(allowed, e.Code) {
+	if !slices.Contains(allowed, e.Code) {
 		return refuse(400, "bad_request", "%s.code %q is not one of %v", what, e.Code, allowed)
 	}
 	if len(e.Description) > MaxDescription || !descriptionRE.MatchString(e.Description) {

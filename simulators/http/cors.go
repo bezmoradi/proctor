@@ -3,6 +3,7 @@ package simhttp
 import (
 	"fmt"
 	"net/http"
+	"proctor/simulators/simyaml"
 	"regexp"
 	"sort"
 	"strings"
@@ -56,12 +57,12 @@ func headerList(list []string, n *yaml.Node, key string) ([]string, error) {
 	var out []string
 	for i, h := range list {
 		lower := strings.ToLower(h)
-		at := orNode(item(child(n, key), i), n)
+		at := simyaml.OrNode(simyaml.Item(simyaml.Child(n, key), i), n)
 		switch {
 		case !headerNameRE.MatchString(h):
-			return nil, errAt(at, "cors.%s: %q is not a header name", key, h)
+			return nil, simyaml.NodeErrAt(at, "cors.%s: %q is not a header name", key, h)
 		case seen[lower]:
-			return nil, errAt(at, "cors.%s names %s twice (header names ignore case)", key, h)
+			return nil, simyaml.NodeErrAt(at, "cors.%s names %s twice (header names ignore case)", key, h)
 		}
 		seen[lower] = true
 		out = append(out, lower)
@@ -71,26 +72,26 @@ func headerList(list []string, n *yaml.Node, key string) ([]string, error) {
 
 func buildCORS(s *corsSpec, n *yaml.Node) (*cors, error) {
 	if len(s.Origins) == 0 {
-		return nil, errAt(n, "cors.origins must list at least one origin, such as http://127.0.0.1:5173 or http://localhost:* for any port")
+		return nil, simyaml.NodeErrAt(n, "cors.origins must list at least one origin, such as http://127.0.0.1:5173 or http://localhost:* for any port")
 	}
 	c := &cors{headers: map[string]bool{}}
 	if s.Credentials.Kind != 0 {
 		if s.Credentials.Kind != yaml.ScalarNode || s.Credentials.ShortTag() != "!!bool" {
-			return nil, errAt(&s.Credentials, "cors.credentials must be true or false")
+			return nil, simyaml.NodeErrAt(&s.Credentials, "cors.credentials must be true or false")
 		}
 		if err := s.Credentials.Decode(&c.credentials); err != nil {
-			return nil, errAt(&s.Credentials, "cors.credentials must be true or false")
+			return nil, simyaml.NodeErrAt(&s.Credentials, "cors.credentials must be true or false")
 		}
 	}
 	seen := map[string]bool{}
 	for i, o := range s.Origins {
-		at := orNode(item(child(n, "origins"), i), n)
+		at := simyaml.OrNode(simyaml.Item(simyaml.Child(n, "origins"), i), n)
 		p, ok := parseOrigin(o)
 		if !ok {
-			return nil, errAt(at, "cors.origins: %q must be an origin in lower case, scheme://host with an optional :port or :* for any port, and no path, such as http://127.0.0.1:5173", o)
+			return nil, simyaml.NodeErrAt(at, "cors.origins: %q must be an origin in lower case, scheme://host with an optional :port or :* for any port, and no path, such as http://127.0.0.1:5173", o)
 		}
 		if seen[p.scheme+"://"+p.host+":"+p.port] {
-			return nil, errAt(at, "cors.origins lists %s twice", o)
+			return nil, simyaml.NodeErrAt(at, "cors.origins lists %s twice", o)
 		}
 		seen[p.scheme+"://"+p.host+":"+p.port] = true
 		c.origins = append(c.origins, p)

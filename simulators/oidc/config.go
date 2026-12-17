@@ -8,8 +8,10 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"proctor/simulators/simyaml"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -46,26 +48,6 @@ var builtinRedactedHeaders = []string{"authorization", "proxy-authorization", "c
 var builtinRedactedForm = []string{"assertion", "client_assertion", "client_secret", "code", "code_verifier", "id_token_hint", "password", "refresh_token", "token"}
 
 var builtinRedactedQuery = []string{"access_token", "client_secret", "id_token_hint"}
-
-type LoadError struct {
-	Line int
-	Msg  string
-}
-
-func (e *LoadError) Error() string {
-	if e.Line > 0 {
-		return fmt.Sprintf("line %d: %s", e.Line, e.Msg)
-	}
-	return e.Msg
-}
-
-func errAt(n *yaml.Node, format string, args ...any) *LoadError {
-	line := 0
-	if n != nil {
-		line = n.Line
-	}
-	return &LoadError{Line: line, Msg: fmt.Sprintf(format, args...)}
-}
 
 type fileSpec struct {
 	Version   int          `yaml:"version"`
@@ -193,7 +175,7 @@ func Load(path string, getenv func(string) string) (*Config, error) {
 		return nil, err
 	}
 	sum := sha256.Sum256(data)
-	doc, err := parseStrict(data)
+	doc, err := simyaml.ParseStrict(data)
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +183,7 @@ func Load(path string, getenv func(string) string) (*Config, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(&spec); err != nil {
-		return nil, &LoadError{Msg: explain(err, reflect.TypeOf(&spec))}
+		return nil, &simyaml.LoadError{Msg: simyaml.Explain(err, reflect.TypeOf(&spec))}
 	}
 	c := &Config{Path: path, SHA256: hex.EncodeToString(sum[:]), clientByID: map[string]*Client{}, userByID: map[string]*User{}}
 	if err := c.build(&spec, doc.Content[0], getenv); err != nil {
@@ -212,58 +194,58 @@ func Load(path string, getenv func(string) string) (*Config, error) {
 
 func (c *Config) build(spec *fileSpec, top *yaml.Node, getenv func(string) string) error {
 	if top.Kind != yaml.MappingNode {
-		return errAt(top, "the configuration must be a mapping with version, clients and users")
+		return simyaml.NodeErrAt(top, "the configuration must be a mapping with version, clients and users")
 	}
 	if spec.Version != 1 {
-		return errAt(orNode(child(top, "version"), top), "version must be 1")
+		return simyaml.NodeErrAt(simyaml.OrNode(simyaml.Child(top, "version"), top), "version must be 1")
 	}
-	if err := c.buildRedact(spec.Redact, child(top, "redact")); err != nil {
+	if err := c.buildRedact(spec.Redact, simyaml.Child(top, "redact")); err != nil {
 		return err
 	}
-	clientsNode := child(top, "clients")
+	clientsNode := simyaml.Child(top, "clients")
 	if len(spec.Clients) == 0 {
-		return errAt(orNode(clientsNode, top), "clients must list at least one client")
+		return simyaml.NodeErrAt(simyaml.OrNode(clientsNode, top), "clients must list at least one client")
 	}
 	if len(spec.Clients) > MaxClients {
-		return errAt(clientsNode, "clients lists %d clients; at most %d", len(spec.Clients), MaxClients)
+		return simyaml.NodeErrAt(clientsNode, "clients lists %d clients; at most %d", len(spec.Clients), MaxClients)
 	}
 	for i := range spec.Clients {
-		n := item(clientsNode, i)
+		n := simyaml.Item(clientsNode, i)
 		cl, err := buildClient(&spec.Clients[i], n, getenv)
 		if err != nil {
 			return err
 		}
 		if _, dup := c.clientByID[cl.ID]; dup {
-			return errAt(orNode(child(n, "id"), n), "duplicate client id %q", cl.ID)
+			return simyaml.NodeErrAt(simyaml.OrNode(simyaml.Child(n, "id"), n), "duplicate client id %q", cl.ID)
 		}
 		c.clientByID[cl.ID] = cl
 		c.Clients = append(c.Clients, cl)
 	}
-	usersNode := child(top, "users")
+	usersNode := simyaml.Child(top, "users")
 	if len(spec.Users) == 0 {
-		return errAt(orNode(usersNode, top), "users must list at least one user; the first one logs in when no scenario says otherwise")
+		return simyaml.NodeErrAt(simyaml.OrNode(usersNode, top), "users must list at least one user; the first one logs in when no scenario says otherwise")
 	}
 	if len(spec.Users) > MaxUsers {
-		return errAt(usersNode, "users lists %d users; at most %d", len(spec.Users), MaxUsers)
+		return simyaml.NodeErrAt(usersNode, "users lists %d users; at most %d", len(spec.Users), MaxUsers)
 	}
 	subs := map[string]string{}
 	for i := range spec.Users {
-		n := item(usersNode, i)
+		n := simyaml.Item(usersNode, i)
 		u, err := buildUser(&spec.Users[i], n)
 		if err != nil {
 			return err
 		}
 		if _, dup := c.userByID[u.ID]; dup {
-			return errAt(orNode(child(n, "id"), n), "duplicate user id %q", u.ID)
+			return simyaml.NodeErrAt(simyaml.OrNode(simyaml.Child(n, "id"), n), "duplicate user id %q", u.ID)
 		}
 		if other, dup := subs[u.Sub]; dup {
-			return errAt(orNode(child(n, "sub"), n), "user %s has the same sub as user %s; a sub names one user", u.ID, other)
+			return simyaml.NodeErrAt(simyaml.OrNode(simyaml.Child(n, "sub"), n), "user %s has the same sub as user %s; a sub names one user", u.ID, other)
 		}
 		subs[u.Sub] = u.ID
 		c.userByID[u.ID] = u
 		c.Users = append(c.Users, u)
 	}
-	return c.buildLifetimes(spec.Lifetimes, child(top, "lifetimes"))
+	return c.buildLifetimes(spec.Lifetimes, simyaml.Child(top, "lifetimes"))
 }
 
 func (c *Config) buildRedact(r redactSpec, n *yaml.Node) error {
@@ -279,19 +261,19 @@ func (c *Config) buildRedact(r redactSpec, n *yaml.Node) error {
 	}
 	for i, h := range r.Headers {
 		if !headerNameRE.MatchString(h) {
-			return errAt(item(child(n, "headers"), i), "redact.headers: %q is not a header name", h)
+			return simyaml.NodeErrAt(simyaml.Item(simyaml.Child(n, "headers"), i), "redact.headers: %q is not a header name", h)
 		}
 		c.redactHeaders[strings.ToLower(h)] = true
 	}
 	for i, q := range r.Query {
 		if q == "" {
-			return errAt(item(child(n, "query"), i), "redact.query: a name can't be empty")
+			return simyaml.NodeErrAt(simyaml.Item(simyaml.Child(n, "query"), i), "redact.query: a name can't be empty")
 		}
 		c.redactQuery[q] = true
 	}
 	for i, f := range r.Form {
 		if f == "" {
-			return errAt(item(child(n, "form"), i), "redact.form: a name can't be empty")
+			return simyaml.NodeErrAt(simyaml.Item(simyaml.Child(n, "form"), i), "redact.form: a name can't be empty")
 		}
 		c.redactForm[f] = true
 	}
@@ -299,18 +281,18 @@ func (c *Config) buildRedact(r redactSpec, n *yaml.Node) error {
 }
 
 func buildClient(s *clientSpec, n *yaml.Node, getenv func(string) string) (*Client, error) {
-	at := func(key string) *yaml.Node { return orNode(child(n, key), n) }
+	at := func(key string) *yaml.Node { return simyaml.OrNode(simyaml.Child(n, key), n) }
 	if !ClientIDRE.MatchString(s.ID) {
-		return nil, errAt(at("id"), "client id %q must match ^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$", s.ID)
+		return nil, simyaml.NodeErrAt(at("id"), "client id %q must match ^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$", s.ID)
 	}
 	cl := &Client{ID: s.ID, Grants: map[string]bool{}, PKCERequired: true}
 	if s.SecretEnv != "" {
 		if !envNameRE.MatchString(s.SecretEnv) {
-			return nil, errAt(at("secret_env"), "client %s: secret_env %q is not an environment variable name", s.ID, s.SecretEnv)
+			return nil, simyaml.NodeErrAt(at("secret_env"), "client %s: secret_env %q is not an environment variable name", s.ID, s.SecretEnv)
 		}
 		v := getenv(s.SecretEnv)
 		if v == "" {
-			return nil, errAt(at("secret_env"), "client %s: the environment variable %s, its secret_env, is not set or is empty; set it to the client secret the application uses", s.ID, s.SecretEnv)
+			return nil, simyaml.NodeErrAt(at("secret_env"), "client %s: the environment variable %s, its secret_env, is not set or is empty; set it to the client secret the application uses", s.ID, s.SecretEnv)
 		}
 		cl.secret, cl.Confidential = []byte(v), true
 	}
@@ -319,67 +301,67 @@ func buildClient(s *clientSpec, n *yaml.Node, getenv func(string) string) (*Clie
 		grants = []string{GrantCode, GrantRefresh}
 	}
 	if len(grants) == 0 {
-		return nil, errAt(at("grants"), "client %s: grants can't be empty; leave it out for authorization_code and refresh_token", s.ID)
+		return nil, simyaml.NodeErrAt(at("grants"), "client %s: grants can't be empty; leave it out for authorization_code and refresh_token", s.ID)
 	}
 	for i, g := range grants {
 		switch g {
 		case GrantCode, GrantRefresh, GrantClientCredentials:
 		default:
-			return nil, errAt(item(child(n, "grants"), i), "client %s: grant %q is not one of authorization_code, refresh_token and client_credentials", s.ID, g)
+			return nil, simyaml.NodeErrAt(simyaml.Item(simyaml.Child(n, "grants"), i), "client %s: grant %q is not one of authorization_code, refresh_token and client_credentials", s.ID, g)
 		}
 		if cl.Grants[g] {
-			return nil, errAt(item(child(n, "grants"), i), "client %s: grant %s is listed twice", s.ID, g)
+			return nil, simyaml.NodeErrAt(simyaml.Item(simyaml.Child(n, "grants"), i), "client %s: grant %s is listed twice", s.ID, g)
 		}
 		cl.Grants[g] = true
 	}
 	switch {
 	case cl.Grants[GrantRefresh] && !cl.Grants[GrantCode]:
-		return nil, errAt(at("grants"), "client %s: refresh_token needs authorization_code, the grant that issues refresh tokens", s.ID)
+		return nil, simyaml.NodeErrAt(at("grants"), "client %s: refresh_token needs authorization_code, the grant that issues refresh tokens", s.ID)
 	case cl.Grants[GrantClientCredentials] && !cl.Confidential:
-		return nil, errAt(at("grants"), "client %s: client_credentials needs secret_env, since a public client can't authenticate", s.ID)
+		return nil, simyaml.NodeErrAt(at("grants"), "client %s: client_credentials needs secret_env, since a public client can't authenticate", s.ID)
 	}
 	switch s.PKCE {
 	case "", "required":
 	case "optional":
 		if !cl.Confidential {
-			return nil, errAt(at("pkce"), "client %s: a public client (one without secret_env) must use PKCE, so pkce can't be optional", s.ID)
+			return nil, simyaml.NodeErrAt(at("pkce"), "client %s: a public client (one without secret_env) must use PKCE, so pkce can't be optional", s.ID)
 		}
 		cl.PKCERequired = false
 	default:
-		return nil, errAt(at("pkce"), "client %s: pkce must be required or optional, not %q", s.ID, s.PKCE)
+		return nil, simyaml.NodeErrAt(at("pkce"), "client %s: pkce must be required or optional, not %q", s.ID, s.PKCE)
 	}
 	if cl.Grants[GrantCode] && len(s.RedirectURIs) == 0 {
-		return nil, errAt(at("redirect_uris"), "client %s: redirect_uris must list at least one URI for authorization_code", s.ID)
+		return nil, simyaml.NodeErrAt(at("redirect_uris"), "client %s: redirect_uris must list at least one URI for authorization_code", s.ID)
 	}
 	if !cl.Grants[GrantCode] && (len(s.RedirectURIs) > 0 || len(s.PostLogoutRedirectURIs) > 0) {
-		return nil, errAt(at("redirect_uris"), "client %s: redirect URIs need the authorization_code grant", s.ID)
+		return nil, simyaml.NodeErrAt(at("redirect_uris"), "client %s: redirect URIs need the authorization_code grant", s.ID)
 	}
 	var err error
-	if cl.RedirectURIs, err = uriList(s.RedirectURIs, child(n, "redirect_uris"), s.ID, "redirect_uris"); err != nil {
+	if cl.RedirectURIs, err = uriList(s.RedirectURIs, simyaml.Child(n, "redirect_uris"), s.ID, "redirect_uris"); err != nil {
 		return nil, err
 	}
-	if cl.PostLogoutRedirectURIs, err = uriList(s.PostLogoutRedirectURIs, child(n, "post_logout_redirect_uris"), s.ID, "post_logout_redirect_uris"); err != nil {
+	if cl.PostLogoutRedirectURIs, err = uriList(s.PostLogoutRedirectURIs, simyaml.Child(n, "post_logout_redirect_uris"), s.ID, "post_logout_redirect_uris"); err != nil {
 		return nil, err
 	}
 	for i, sc := range s.Scopes {
 		if !scopeTokenRE.MatchString(sc) {
-			return nil, errAt(item(child(n, "scopes"), i), "client %s: scope %q is not a scope token", s.ID, sc)
+			return nil, simyaml.NodeErrAt(simyaml.Item(simyaml.Child(n, "scopes"), i), "client %s: scope %q is not a scope token", s.ID, sc)
 		}
-		if contains(cl.Scopes, sc) {
-			return nil, errAt(item(child(n, "scopes"), i), "client %s: scope %s is listed twice", s.ID, sc)
+		if slices.Contains(cl.Scopes, sc) {
+			return nil, simyaml.NodeErrAt(simyaml.Item(simyaml.Child(n, "scopes"), i), "client %s: scope %s is listed twice", s.ID, sc)
 		}
 		cl.Scopes = append(cl.Scopes, sc)
 	}
 	if s.Scopes != nil && len(s.Scopes) == 0 {
-		return nil, errAt(at("scopes"), "client %s: scopes can't be empty; leave it out to allow any scope", s.ID)
+		return nil, simyaml.NodeErrAt(at("scopes"), "client %s: scopes can't be empty; leave it out to allow any scope", s.ID)
 	}
 	for i, a := range s.Audience {
 		if a == "" || strings.ContainsAny(a, " \t\r\n") {
-			return nil, errAt(item(child(n, "audience"), i), "client %s: an audience is a non-empty value without spaces", s.ID)
+			return nil, simyaml.NodeErrAt(simyaml.Item(simyaml.Child(n, "audience"), i), "client %s: an audience is a non-empty value without spaces", s.ID)
 		}
 	}
 	if s.Audience != nil && len(s.Audience) == 0 {
-		return nil, errAt(at("audience"), "client %s: audience can't be empty; leave it out for the client id", s.ID)
+		return nil, simyaml.NodeErrAt(at("audience"), "client %s: audience can't be empty; leave it out for the client id", s.ID)
 	}
 	cl.Audience = s.Audience
 	if cl.Audience == nil {
@@ -390,15 +372,15 @@ func buildClient(s *clientSpec, n *yaml.Node, getenv func(string) string) (*Clie
 
 func uriList(list []string, n *yaml.Node, id, key string) ([]string, error) {
 	if len(list) > MaxURIs {
-		return nil, errAt(n, "client %s: %s lists %d URIs; at most %d", id, key, len(list), MaxURIs)
+		return nil, simyaml.NodeErrAt(n, "client %s: %s lists %d URIs; at most %d", id, key, len(list), MaxURIs)
 	}
 	var out []string
 	for i, s := range list {
 		if why := checkRedirectURI(s); why != "" {
-			return nil, errAt(item(n, i), "client %s: %s: %q %s", id, key, s, why)
+			return nil, simyaml.NodeErrAt(simyaml.Item(n, i), "client %s: %s: %q %s", id, key, s, why)
 		}
-		if contains(out, s) {
-			return nil, errAt(item(n, i), "client %s: %s lists %q twice", id, key, s)
+		if slices.Contains(out, s) {
+			return nil, simyaml.NodeErrAt(simyaml.Item(n, i), "client %s: %s lists %q twice", id, key, s)
 		}
 		out = append(out, s)
 	}
@@ -445,16 +427,16 @@ func RedirectMatches(registered, given string) bool {
 }
 
 func buildUser(s *userSpec, n *yaml.Node) (*User, error) {
-	at := func(key string) *yaml.Node { return orNode(child(n, key), n) }
+	at := func(key string) *yaml.Node { return simyaml.OrNode(simyaml.Child(n, key), n) }
 	if !UserIDRE.MatchString(s.ID) {
-		return nil, errAt(at("id"), "user id %q must match ^[a-z][a-z0-9_]{0,62}$", s.ID)
+		return nil, simyaml.NodeErrAt(at("id"), "user id %q must match ^[a-z][a-z0-9_]{0,62}$", s.ID)
 	}
 	u := &User{ID: s.ID, Sub: s.Sub, Claims: map[string]any{}}
 	if u.Sub == "" {
 		u.Sub = s.ID
 	}
 	if !subRE.MatchString(u.Sub) {
-		return nil, errAt(at("sub"), "user %s: sub must be 1 to 255 printable ASCII characters without spaces", s.ID)
+		return nil, simyaml.NodeErrAt(at("sub"), "user %s: sub must be 1 to 255 printable ASCII characters without spaces", s.ID)
 	}
 	keys := make([]string, 0, len(s.Claims))
 	for k := range s.Claims {
@@ -464,15 +446,15 @@ func buildUser(s *userSpec, n *yaml.Node) (*User, error) {
 	for _, k := range keys {
 		switch {
 		case k == "sub":
-			return nil, errAt(at("claims"), "user %s: claims can't set sub; give it as the user's sub", s.ID)
-		case contains(RegisteredClaims, k):
-			return nil, errAt(at("claims"), "user %s: claims can't set %s, which the sim sets for each token; a scenario's login step on the fake driver can replace it to check that the application refuses a token", s.ID, k)
+			return nil, simyaml.NodeErrAt(at("claims"), "user %s: claims can't set sub; give it as the user's sub", s.ID)
+		case slices.Contains(RegisteredClaims, k):
+			return nil, simyaml.NodeErrAt(at("claims"), "user %s: claims can't set %s, which the sim sets for each token; a scenario's login step on the fake driver can replace it to check that the application refuses a token", s.ID, k)
 		case k == "":
-			return nil, errAt(at("claims"), "user %s: a claim name can't be empty", s.ID)
+			return nil, simyaml.NodeErrAt(at("claims"), "user %s: a claim name can't be empty", s.ID)
 		}
 		v, err := jsonValue(s.Claims[k])
 		if err != nil {
-			return nil, errAt(at("claims"), "user %s: claim %s: %v", s.ID, k, err)
+			return nil, simyaml.NodeErrAt(at("claims"), "user %s: claim %s: %v", s.ID, k, err)
 		}
 		u.Claims[k] = v
 	}
@@ -517,7 +499,7 @@ func (c *Config) buildLifetimes(s lifetimeSpec, n *yaml.Node) error {
 		}
 		d, err := time.ParseDuration(v)
 		if err != nil || d < r.Min || d > r.Max {
-			return errAt(orNode(child(n, r.Name), n), "lifetimes.%s %q must be a duration from %s to %s", r.Name, v, short(r.Min), short(r.Max))
+			return simyaml.NodeErrAt(simyaml.OrNode(simyaml.Child(n, r.Name), n), "lifetimes.%s %q must be a duration from %s to %s", r.Name, v, short(r.Min), short(r.Max))
 		}
 		*c.Lifetimes.field(r.Name) = d
 	}

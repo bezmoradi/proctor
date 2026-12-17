@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"proctor/simulators/simyaml"
 	"regexp"
 	"slices"
 	"sort"
@@ -123,8 +124,8 @@ type aiStream struct {
 }
 
 func checkKeysIn(m map[string]any, allowed []string, at string) error {
-	for _, k := range sortedKeys(m) {
-		if !contains(allowed, k) {
+	for _, k := range simyaml.SortedKeys(m) {
+		if !slices.Contains(allowed, k) {
 			return fmt.Errorf("%s: unknown key %q (allowed: %s)", at, k, strings.Join(allowed, ", "))
 		}
 	}
@@ -205,7 +206,7 @@ func buildAIMatch(kind string, v any) (*aiMatch, error) {
 	}
 	if x, ok := m["turn"]; ok {
 		t, isText := x.(string)
-		if !isText || !contains(aiTurns, t) {
+		if !isText || !slices.Contains(aiTurns, t) {
 			return nil, fmt.Errorf("%s.turn is first (no assistant message yet) or followup (one or more), got %v", at, x)
 		}
 		am.turn = t
@@ -722,7 +723,7 @@ func buildAnthropic(m map[string]any, at string) (*aiAnswer, error) {
 	}
 	if x, ok := m["stop_reason"]; ok {
 		s, isText := x.(string)
-		if !isText || !contains(anthropicStops, s) {
+		if !isText || !slices.Contains(anthropicStops, s) {
 			return nil, fmt.Errorf("%s.stop_reason must be one of %s", at, strings.Join(anthropicStops, ", "))
 		}
 		if s == "tool_use" && tools == 0 {
@@ -757,7 +758,7 @@ func rawBlock(v any, at string) (aiBlock, error) {
 	switch {
 	case !isText || kind == "":
 		return aiBlock{}, fmt.Errorf("%s.type is required: the block's type, as text", at)
-	case contains(modeledBlocks, kind):
+	case slices.Contains(modeledBlocks, kind):
 		return aiBlock{}, fmt.Errorf("%s.type is %s, which the sim builds itself; write it as { %s: ... }", at, kind, kind)
 	}
 	return aiBlock{kind: blockRaw, raw: m}, nil
@@ -896,7 +897,7 @@ func buildOpenAI(m map[string]any, at string) (*aiAnswer, error) {
 	}
 	if x, ok := m["finish_reason"]; ok {
 		s, isText := x.(string)
-		if !isText || !contains(openaiFinishes, s) {
+		if !isText || !slices.Contains(openaiFinishes, s) {
 			return nil, fmt.Errorf("%s.finish_reason must be one of %s", at, strings.Join(openaiFinishes, ", "))
 		}
 		if s == "tool_calls" && !hasCalls {
@@ -985,7 +986,7 @@ func iterations(x any, at string) ([]anthropicIteration, error) {
 			return nil, err
 		}
 		kind, _ := m["type"].(string)
-		if !contains(iterationTypes, kind) {
+		if !slices.Contains(iterationTypes, kind) {
 			return nil, fmt.Errorf("%s.type must be one of %s", where, strings.Join(iterationTypes, ", "))
 		}
 		in, err := tokenCount(m, "input_tokens", where)
