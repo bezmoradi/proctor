@@ -109,6 +109,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	if err != nil {
 		return refuse(err.Error())
 	}
+	defer repo.Close()
 	emit := func(render func(w io.Writer, asJSON bool) int) int {
 		return emitLocal(o.report, o.json, stdout, stderr, render)
 	}

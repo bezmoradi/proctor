@@ -11,12 +11,15 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 
 	"proctor/internal/toolpath"
 )
 
 type Repo struct {
-	dir string
+	dir   string
+	mu    sync.Mutex
+	blobs *blobReader
 }
 
 type Entry struct {
@@ -197,7 +200,28 @@ func (r *Repo) Blob(oid string) ([]byte, error) {
 	if !oidPattern.MatchString(oid) {
 		return nil, fmt.Errorf("invalid blob id %q", oid)
 	}
-	return r.git(nil, "cat-file", "blob", oid)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.blobs == nil {
+		b, err := startBlobReader(r.dir)
+		if err != nil {
+			return nil, err
+		}
+		r.blobs = b
+	}
+	return r.blobs.read(oid)
+}
+
+func (r *Repo) Close() {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.blobs != nil {
+		r.blobs.close()
+		r.blobs = nil
+	}
 }
 
 func (r *Repo) Attributes(commit string, paths []string) (map[string]map[string]string, error) {

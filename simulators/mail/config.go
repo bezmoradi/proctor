@@ -6,8 +6,10 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
+	"proctor/simulators/simyaml"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,26 +32,6 @@ var (
 )
 
 var SpecialUses = []string{`\All`, `\Archive`, `\Drafts`, `\Flagged`, `\Junk`, `\Sent`, `\Trash`}
-
-type LoadError struct {
-	Line int
-	Msg  string
-}
-
-func (e *LoadError) Error() string {
-	if e.Line > 0 {
-		return fmt.Sprintf("line %d: %s", e.Line, e.Msg)
-	}
-	return e.Msg
-}
-
-func errAt(n *yaml.Node, format string, args ...any) *LoadError {
-	line := 0
-	if n != nil {
-		line = n.Line
-	}
-	return &LoadError{Line: line, Msg: fmt.Sprintf(format, args...)}
-}
 
 type fileSpec struct {
 	Version int        `yaml:"version"`
@@ -164,7 +146,7 @@ func Load(path string, getenv func(string) string) (*Config, error) {
 		return nil, err
 	}
 	sum := sha256.Sum256(data)
-	doc, err := parseStrict(data)
+	doc, err := simyaml.ParseStrict(data)
 	if err != nil {
 		return nil, err
 	}
@@ -172,7 +154,7 @@ func Load(path string, getenv func(string) string) (*Config, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(&spec); err != nil {
-		return nil, &LoadError{Msg: explain(err, reflect.TypeOf(&spec))}
+		return nil, &simyaml.LoadError{Msg: simyaml.Explain(err, reflect.TypeOf(&spec))}
 	}
 	c := &Config{Path: path, SHA256: hex.EncodeToString(sum[:]), byName: map[string]*User{}, redactHeaders: map[string]bool{}}
 	if err := c.build(&spec, doc.Content[0], getenv); err != nil {
@@ -183,38 +165,38 @@ func Load(path string, getenv func(string) string) (*Config, error) {
 
 func (c *Config) build(spec *fileSpec, top *yaml.Node, getenv func(string) string) error {
 	if top.Kind != yaml.MappingNode {
-		return errAt(top, "the configuration must be a mapping with version and users")
+		return simyaml.NodeErrAt(top, "the configuration must be a mapping with version and users")
 	}
 	if spec.Version != 1 {
-		return errAt(orNode(child(top, "version"), top), "version must be 1")
+		return simyaml.NodeErrAt(simyaml.OrNode(simyaml.Child(top, "version"), top), "version must be 1")
 	}
 	for i, h := range spec.Redact.Headers {
 		if !headerNameRE.MatchString(h) {
-			return errAt(item(child(child(top, "redact"), "headers"), i), "redact.headers: %q is not a header name", h)
+			return simyaml.NodeErrAt(simyaml.Item(simyaml.Child(simyaml.Child(top, "redact"), "headers"), i), "redact.headers: %q is not a header name", h)
 		}
 		c.redactHeaders[strings.ToLower(h)] = true
 	}
-	usersNode := child(top, "users")
+	usersNode := simyaml.Child(top, "users")
 	if len(spec.Users) == 0 {
-		return errAt(orNode(usersNode, top), "users must list at least one user, the accounts the application logs in as")
+		return simyaml.NodeErrAt(simyaml.OrNode(usersNode, top), "users must list at least one user, the accounts the application logs in as")
 	}
 	if len(spec.Users) > MaxUsers {
-		return errAt(usersNode, "users lists %d users; at most %d", len(spec.Users), MaxUsers)
+		return simyaml.NodeErrAt(usersNode, "users lists %d users; at most %d", len(spec.Users), MaxUsers)
 	}
 	owner := map[string]string{}
 	for i := range spec.Users {
-		n := item(usersNode, i)
+		n := simyaml.Item(usersNode, i)
 		u, err := buildUser(&spec.Users[i], n, getenv)
 		if err != nil {
 			return err
 		}
 		key := strings.ToLower(u.Name)
 		if _, dup := c.byName[key]; dup {
-			return errAt(orNode(child(n, "name"), n), "duplicate user %q (names are compared ignoring case)", u.Name)
+			return simyaml.NodeErrAt(simyaml.OrNode(simyaml.Child(n, "name"), n), "duplicate user %q (names are compared ignoring case)", u.Name)
 		}
 		for j, a := range u.Addresses {
 			if other, taken := owner[a]; taken {
-				return errAt(item(child(n, "addresses"), j), "address %s is already user %s's; an address delivers to one user", a, other)
+				return simyaml.NodeErrAt(simyaml.Item(simyaml.Child(n, "addresses"), j), "address %s is already user %s's; an address delivers to one user", a, other)
 			}
 			owner[a] = u.Name
 		}
@@ -225,53 +207,53 @@ func (c *Config) build(spec *fileSpec, top *yaml.Node, getenv func(string) strin
 }
 
 func buildUser(s *userSpec, n *yaml.Node, getenv func(string) string) (*User, error) {
-	at := func(key string) *yaml.Node { return orNode(child(n, key), n) }
+	at := func(key string) *yaml.Node { return simyaml.OrNode(simyaml.Child(n, key), n) }
 	switch {
 	case s.Name == "":
-		return nil, errAt(n, "a user needs name, the login name the application gives")
+		return nil, simyaml.NodeErrAt(n, "a user needs name, the login name the application gives")
 	case !UserNameRE.MatchString(s.Name):
-		return nil, errAt(at("name"), "user name %q must match ^[A-Za-z0-9][A-Za-z0-9._%%+@-]{0,127}$", s.Name)
+		return nil, simyaml.NodeErrAt(at("name"), "user name %q must match ^[A-Za-z0-9][A-Za-z0-9._%%+@-]{0,127}$", s.Name)
 	case s.PasswordEnv == "":
-		return nil, errAt(at("name"), "user %s needs password_env, the environment variable the sim reads its password from; a password is never written in the file", s.Name)
+		return nil, simyaml.NodeErrAt(at("name"), "user %s needs password_env, the environment variable the sim reads its password from; a password is never written in the file", s.Name)
 	case !envNameRE.MatchString(s.PasswordEnv):
-		return nil, errAt(at("password_env"), "password_env %q is not an environment variable name", s.PasswordEnv)
+		return nil, simyaml.NodeErrAt(at("password_env"), "password_env %q is not an environment variable name", s.PasswordEnv)
 	}
 	pw := getenv(s.PasswordEnv)
 	if pw == "" {
-		return nil, errAt(at("password_env"), "user %s: environment variable %s is not set or empty; set it to the password the application logs in with", s.Name, s.PasswordEnv)
+		return nil, simyaml.NodeErrAt(at("password_env"), "user %s: environment variable %s is not set or empty; set it to the password the application logs in with", s.Name, s.PasswordEnv)
 	}
 	u := &User{Name: s.Name, password: []byte(pw), SaveSent: s.SaveSent}
 	if len(s.Addresses) > MaxAddresses {
-		return nil, errAt(at("addresses"), "addresses lists %d addresses; at most %d", len(s.Addresses), MaxAddresses)
+		return nil, simyaml.NodeErrAt(at("addresses"), "addresses lists %d addresses; at most %d", len(s.Addresses), MaxAddresses)
 	}
 	for i, a := range s.Addresses {
 		if !addressRE.MatchString(a) {
-			return nil, errAt(item(child(n, "addresses"), i), "%q is not a mail address such as owner@example.test", a)
+			return nil, simyaml.NodeErrAt(simyaml.Item(simyaml.Child(n, "addresses"), i), "%q is not a mail address such as owner@example.test", a)
 		}
 		u.Addresses = append(u.Addresses, strings.ToLower(a))
 	}
-	folders, err := buildFolders(s.Folders, child(n, "folders"))
+	folders, err := buildFolders(s.Folders, simyaml.Child(n, "folders"))
 	if err != nil {
 		return nil, err
 	}
 	u.Folders = folders
 	if s.SaveSent && u.SentFolder() == "" {
-		return nil, errAt(at("save_sent"), "user %s has save_sent, and none of its folders has special_use \\Sent", s.Name)
+		return nil, simyaml.NodeErrAt(at("save_sent"), "user %s has save_sent, and none of its folders has special_use \\Sent", s.Name)
 	}
 	if len(s.Messages) > MaxSeedMessages {
-		return nil, errAt(at("messages"), "messages lists %d messages; at most %d", len(s.Messages), MaxSeedMessages)
+		return nil, simyaml.NodeErrAt(at("messages"), "messages lists %d messages; at most %d", len(s.Messages), MaxSeedMessages)
 	}
 	for i := range s.Messages {
 		m := s.Messages[i]
-		mn := item(child(n, "messages"), i)
+		mn := simyaml.Item(simyaml.Child(n, "messages"), i)
 		if m.Folder == "" {
 			m.Folder = "INBOX"
 		}
 		if _, ok := u.Folder(m.Folder); !ok {
-			return nil, errAt(orNode(child(mn, "folder"), mn), "user %s has no folder %q; its folders are %s", s.Name, m.Folder, strings.Join(u.FolderNames(), ", "))
+			return nil, simyaml.NodeErrAt(simyaml.OrNode(simyaml.Child(mn, "folder"), mn), "user %s has no folder %q; its folders are %s", s.Name, m.Folder, strings.Join(u.FolderNames(), ", "))
 		}
 		if _, err := BuildMessage(m, time.Now()); err != nil {
-			return nil, errAt(mn, "messages[%d]: %v", i, err)
+			return nil, simyaml.NodeErrAt(mn, "messages[%d]: %v", i, err)
 		}
 		u.seeds = append(u.seeds, m)
 	}
@@ -283,32 +265,32 @@ func buildFolders(specs []folderSpec, n *yaml.Node) ([]Folder, error) {
 		return []Folder{{Name: "INBOX"}, {Name: "Sent", SpecialUse: `\Sent`}}, nil
 	}
 	if len(specs) > MaxFolders {
-		return nil, errAt(n, "folders lists %d folders; at most %d", len(specs), MaxFolders)
+		return nil, simyaml.NodeErrAt(n, "folders lists %d folders; at most %d", len(specs), MaxFolders)
 	}
 	out := []Folder{{Name: "INBOX"}}
 	uses := map[string]string{}
 	for i, f := range specs {
-		fn := item(n, i)
+		fn := simyaml.Item(n, i)
 		if strings.EqualFold(f.Name, "INBOX") {
 			if f.SpecialUse != "" {
-				return nil, errAt(fn, "INBOX takes no special_use")
+				return nil, simyaml.NodeErrAt(fn, "INBOX takes no special_use")
 			}
 			continue
 		}
 		if why := CheckFolderName(f.Name); why != "" {
-			return nil, errAt(orNode(child(fn, "name"), fn), "folder %q %s", f.Name, why)
+			return nil, simyaml.NodeErrAt(simyaml.OrNode(simyaml.Child(fn, "name"), fn), "folder %q %s", f.Name, why)
 		}
 		for _, o := range out {
 			if o.Name == f.Name {
-				return nil, errAt(fn, "duplicate folder %q", f.Name)
+				return nil, simyaml.NodeErrAt(fn, "duplicate folder %q", f.Name)
 			}
 		}
 		if f.SpecialUse != "" {
-			if !contains(SpecialUses, f.SpecialUse) {
-				return nil, errAt(orNode(child(fn, "special_use"), fn), "special_use %q is not one of %s", f.SpecialUse, strings.Join(SpecialUses, " "))
+			if !slices.Contains(SpecialUses, f.SpecialUse) {
+				return nil, simyaml.NodeErrAt(simyaml.OrNode(simyaml.Child(fn, "special_use"), fn), "special_use %q is not one of %s", f.SpecialUse, strings.Join(SpecialUses, " "))
 			}
 			if other, dup := uses[f.SpecialUse]; dup {
-				return nil, errAt(fn, "folder %s and folder %s both have special_use %s", other, f.Name, f.SpecialUse)
+				return nil, simyaml.NodeErrAt(fn, "folder %s and folder %s both have special_use %s", other, f.Name, f.SpecialUse)
 			}
 			uses[f.SpecialUse] = f.Name
 		}

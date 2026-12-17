@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"proctor/simulators/simyaml"
 	"strconv"
 	"strings"
 
@@ -93,14 +94,14 @@ func (r *Route) checkTemplateName(name string) error {
 func (r *Route) checkTemplates(s string, n *yaml.Node) error {
 	parts, err := splitTemplate(s)
 	if err != nil {
-		return errAt(n, "route %s: %v", r.ID, err)
+		return simyaml.NodeErrAt(n, "route %s: %v", r.ID, err)
 	}
 	for _, p := range parts {
 		if p.text != "" {
 			continue
 		}
 		if err := r.checkTemplateName(p.name); err != nil {
-			return errAt(n, "route %s: %v", r.ID, err)
+			return simyaml.NodeErrAt(n, "route %s: %v", r.ID, err)
 		}
 	}
 	return nil

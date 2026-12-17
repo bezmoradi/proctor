@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"mime"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -289,7 +290,7 @@ func sectionData(root *Part, s *section) []byte {
 	}
 	var out bytes.Buffer
 	for _, f := range p.Fields {
-		in := contains(s.fields, strings.ToUpper(f.Name))
+		in := slices.Contains(s.fields, strings.ToUpper(f.Name))
 		if in == (s.spec == "HEADER.FIELDS") {
 			out.Write(f.Raw)
 		}

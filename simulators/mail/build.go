@@ -9,6 +9,7 @@ import (
 	"mime"
 	"mime/quotedprintable"
 	"net/mail"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -29,7 +30,7 @@ type Built struct {
 
 func CheckFlag(f string) string {
 	if strings.HasPrefix(f, `\`) {
-		if !contains(SystemFlags, f) {
+		if !slices.Contains(SystemFlags, f) {
 			return fmt.Sprintf("flag %q is not one of %s; a keyword has no backslash", f, strings.Join(SystemFlags, " "))
 		}
 		return ""

@@ -136,48 +136,48 @@ func ParseStrict(data []byte) (*yaml.Node, error) {
 	var doc yaml.Node
 	if err := dec.Decode(&doc); err != nil {
 		if errors.Is(err, io.EOF) {
-			return nil, errors.New("empty document")
+			return nil, &LoadError{Msg: "empty document"}
 		}
-		return nil, err
+		return nil, &LoadError{Msg: err.Error()}
 	}
 	var extra yaml.Node
 	switch err := dec.Decode(&extra); {
 	case err == nil:
-		return nil, fmt.Errorf("line %d: more than one YAML document", extra.Line)
+		return nil, &LoadError{Line: extra.Line, Msg: "more than one YAML document"}
 	case !errors.Is(err, io.EOF):
-		return nil, err
+		return nil, &LoadError{Msg: err.Error()}
 	}
 	if err := checkStrict(&doc); err != nil {
 		return nil, err
 	}
 	if len(doc.Content) == 0 {
-		return nil, errors.New("empty document")
+		return nil, &LoadError{Msg: "empty document"}
 	}
 	return &doc, nil
 }
 
 func checkStrict(n *yaml.Node) error {
 	if n.Anchor != "" {
-		return fmt.Errorf("line %d: anchor &%s is not allowed; write the repeated part out in full", n.Line, n.Anchor)
+		return &LoadError{Line: n.Line, Msg: fmt.Sprintf("anchor &%s is not allowed; write the repeated part out in full", n.Anchor)}
 	}
 	if n.Kind == yaml.AliasNode {
-		return fmt.Errorf("line %d: alias is not allowed; write the repeated part out in full", n.Line)
+		return &LoadError{Line: n.Line, Msg: "alias is not allowed; write the repeated part out in full"}
 	}
 	if n.Style&yaml.TaggedStyle != 0 {
-		return fmt.Errorf("line %d: explicit tag %s is not allowed", n.Line, n.Tag)
+		return &LoadError{Line: n.Line, Msg: fmt.Sprintf("explicit tag %s is not allowed", n.Tag)}
 	}
 	if n.Kind == yaml.MappingNode {
 		seen := make(map[string]int, len(n.Content)/2)
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			k := n.Content[i]
 			if k.Kind != yaml.ScalarNode {
-				return fmt.Errorf("line %d: mapping keys must be scalars", k.Line)
+				return &LoadError{Line: k.Line, Msg: "mapping keys must be scalars"}
 			}
 			if k.Tag == "!!merge" {
-				return fmt.Errorf("line %d: merge key << is not allowed", k.Line)
+				return &LoadError{Line: k.Line, Msg: "merge key << is not allowed"}
 			}
 			if first, dup := seen[k.Value]; dup {
-				return fmt.Errorf("line %d: duplicate key %q (first at line %d)", k.Line, k.Value, first)
+				return &LoadError{Line: k.Line, Msg: fmt.Sprintf("duplicate key %q (first at line %d)", k.Value, first)}
 			}
 			seen[k.Value] = k.Line
 		}

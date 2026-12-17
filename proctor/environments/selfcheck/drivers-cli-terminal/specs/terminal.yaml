@@ -499,3 +499,31 @@ scenarios:
         do: cli.output
         on: app
         expect: { excludes: { $.stdout_text: got } }
+  - id: TT-012
+    name: a screen whose spans and scrollback would pass what the driver sends keeps the first that fit and says so, and a claim on what was left out fails
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: tui, cols: 500, rows: 200 }
+        expect: { equal: { $.started: true } }
+      - id: flood
+        do: cli.stdin
+        on: app
+        with: { text: J }
+        expect: { equal: { $.bytes: 1 } }
+      - id: flooded
+        do: cli.screen
+        on: app
+        eventually: { within: 60s, every: 1s }
+        timeout: 20s
+        expect:
+          equal: { $.overflow: true, $.cols: 500, $.rows: 200 }
+          matches: { "$.lines[199]": "e.*" }
+          contains: { $.overflow_reason: "spans has 100000 entries, of which only the first " }
+      - id: last-span
+        do: cli.screen
+        on: app
+        timeout: 20s
+        expect:
+          equal: { "$.spans[-1].col": 499 }

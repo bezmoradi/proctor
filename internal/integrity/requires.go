@@ -418,6 +418,12 @@ var (
 			"overflow_reason": "sqs.peek_overflow",
 		},
 	}
+	opFactFieldFeatures = map[string]map[string]string{
+		"cli.screen": {
+			"overflow":        "cli.screen_overflow",
+			"overflow_reason": "cli.screen_overflow",
+		},
+	}
 	textCutMarks = map[string]bool{"text_truncated": true, "html_truncated": true}
 	opFeatures   = map[string]string{
 		"cli.output":      "cli.processes",
@@ -1044,6 +1050,9 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 		}
 		if segs := p.Segments(); len(segs) > 0 && !segs[0].IsIndex {
 			if f := factFieldFeatures[official][segs[0].Name]; f != "" {
+				u.note(f, where)
+			}
+			if f := opFactFieldFeatures[official+"."+op][segs[0].Name]; f != "" {
 				u.note(f, where)
 			}
 		}

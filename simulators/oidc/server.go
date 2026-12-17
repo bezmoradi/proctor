@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -195,7 +196,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		x.json(http.StatusNotFound, map[string]any{"error": "not_found", "error_description": fmt.Sprintf("%s has no endpoint %s; its discovery document is %s/.well-known/openid-configuration", SimName, r.URL.EscapedPath(), s.Issuer)})
 	case r.Method == http.MethodOptions && ep.CORS && r.Header.Get("Origin") != "" && r.Header.Get("Access-Control-Request-Method") != "":
 		s.preflight(x, ep)
-	case !contains(ep.Methods, r.Method):
+	case !slices.Contains(ep.Methods, r.Method):
 		w.Header().Set("Allow", strings.Join(ep.Methods, ", "))
 		x.oauthError(http.StatusMethodNotAllowed, "invalid_request", fmt.Sprintf("%s takes %s", ep.ID, strings.Join(ep.Methods, " or ")))
 	case x.body.tooLarge:
@@ -280,13 +281,13 @@ func (s *Server) preflight(x *exchange, ep *endpoint) {
 		refuse(fmt.Sprintf("origin %s is not the origin of any client's redirect URI", origin))
 		return
 	}
-	if !contains(ep.Methods, method) {
+	if !slices.Contains(ep.Methods, method) {
 		refuse(fmt.Sprintf("%s takes %s, not %s", ep.ID, strings.Join(ep.Methods, " or "), method))
 		return
 	}
 	for name := range strings.SplitSeq(x.r.Header.Get("Access-Control-Request-Headers"), ",") {
 		name = strings.ToLower(strings.TrimSpace(name))
-		if name != "" && !contains(preflightHeaders, name) {
+		if name != "" && !slices.Contains(preflightHeaders, name) {
 			refuse(fmt.Sprintf("request header %s is not one of %s", name, strings.Join(preflightHeaders, ", ")))
 			return
 		}
@@ -400,7 +401,7 @@ func (s *Server) received(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if v, ok := sc.Where.Exact("$.endpoint"); ok {
-		if id, isText := v.(string); isText && id != "" && !contains(EndpointIDs(), id) {
+		if id, isText := v.(string); isText && id != "" && !slices.Contains(EndpointIDs(), id) {
 			writeJSON(w, http.StatusBadRequest, controlError{Error: fmt.Sprintf("endpoint %q is not one of the sim's endpoints: %s", id, strings.Join(EndpointIDs(), ", ")), Code: "unknown_route"})
 			return
 		}

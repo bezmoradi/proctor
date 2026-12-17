@@ -193,6 +193,7 @@ func pinRun(o pinOptions, names []string, res *pinResult, stderr io.Writer) erro
 		}
 		repoDir = plain.Dir
 	} else {
+		defer r.Close()
 		repoDir = r.Dir()
 	}
 	config := path.Clean(filepath.ToSlash(o.config))

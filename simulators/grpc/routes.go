@@ -12,6 +12,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"proctor/simulators/simyaml"
 	"reflect"
 	"regexp"
 	"slices"
@@ -87,28 +88,8 @@ func CodeName(c codes.Code) string {
 }
 
 func codeList() string {
-	names := sortedKeys(CodeNames)
+	names := simyaml.SortedKeys(CodeNames)
 	return strings.Join(names, ", ")
-}
-
-type LoadError struct {
-	Line int
-	Msg  string
-}
-
-func (e *LoadError) Error() string {
-	if e.Line > 0 {
-		return fmt.Sprintf("line %d: %s", e.Line, e.Msg)
-	}
-	return e.Msg
-}
-
-func errAt(n *yaml.Node, format string, args ...any) *LoadError {
-	line := 0
-	if n != nil {
-		line = n.Line
-	}
-	return &LoadError{Line: line, Msg: fmt.Sprintf(format, args...)}
 }
 
 type fileSpec struct {
@@ -197,7 +178,7 @@ func (rs *Routes) Has(id string) bool {
 }
 
 func (rs *Routes) MethodNames() []string {
-	return sortedKeys(rs.Methods)
+	return simyaml.SortedKeys(rs.Methods)
 }
 
 func Load(path string) (*Routes, error) {
@@ -219,7 +200,7 @@ func Load(path string) (*Routes, error) {
 		return nil, err
 	}
 	sum := sha256.Sum256(data)
-	doc, err := parseStrict(data)
+	doc, err := simyaml.ParseStrict(data)
 	if err != nil {
 		return nil, err
 	}
@@ -227,7 +208,7 @@ func Load(path string) (*Routes, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(&spec); err != nil {
-		return nil, &LoadError{Msg: explain(err, reflect.TypeOf(&spec))}
+		return nil, &simyaml.LoadError{Msg: simyaml.Explain(err, reflect.TypeOf(&spec))}
 	}
 	rs := &Routes{Path: path, SHA256: hex.EncodeToString(sum[:]), Files: map[string]string{}, byID: map[string]*Route{}, Methods: map[string]protoreflect.MethodDescriptor{}}
 	if err := rs.build(&spec, doc, filepath.Dir(path)); err != nil {
@@ -239,38 +220,38 @@ func Load(path string) (*Routes, error) {
 func (rs *Routes) build(spec *fileSpec, doc *yaml.Node, dir string) error {
 	top := doc.Content[0]
 	if top.Kind != yaml.MappingNode {
-		return errAt(top, "the route file must be a mapping with version, protos and routes")
+		return simyaml.NodeErrAt(top, "the route file must be a mapping with version, protos and routes")
 	}
 	if spec.Version != 1 {
-		return errAt(child(top, "version"), "version must be 1")
+		return simyaml.NodeErrAt(simyaml.Child(top, "version"), "version must be 1")
 	}
-	if err := rs.compile(spec.Protos, orNode(child(top, "protos"), top), dir); err != nil {
+	if err := rs.compile(spec.Protos, simyaml.OrNode(simyaml.Child(top, "protos"), top), dir); err != nil {
 		return err
 	}
-	if err := rs.buildRedact(spec.Redact, child(top, "redact")); err != nil {
+	if err := rs.buildRedact(spec.Redact, simyaml.Child(top, "redact")); err != nil {
 		return err
 	}
-	routesNode := child(top, "routes")
+	routesNode := simyaml.Child(top, "routes")
 	if len(spec.Routes) == 0 {
-		return errAt(orNode(routesNode, top), "routes must list at least one route")
+		return simyaml.NodeErrAt(simyaml.OrNode(routesNode, top), "routes must list at least one route")
 	}
 	if len(spec.Routes) > MaxRoutes {
-		return errAt(routesNode, "routes lists %d routes; at most %d", len(spec.Routes), MaxRoutes)
+		return simyaml.NodeErrAt(routesNode, "routes lists %d routes; at most %d", len(spec.Routes), MaxRoutes)
 	}
 	seen := map[string]int{}
 	firstID := map[string]string{}
 	for i := range spec.Routes {
-		n := item(routesNode, i)
+		n := simyaml.Item(routesNode, i)
 		r, key, err := rs.buildRoute(&spec.Routes[i], n)
 		if err != nil {
 			return err
 		}
 		if line, dup := seen[r.ID]; dup {
-			return errAt(orNode(child(n, "id"), n), "duplicate route id %q (first at line %d)", r.ID, line)
+			return simyaml.NodeErrAt(simyaml.OrNode(simyaml.Child(n, "id"), n), "duplicate route id %q (first at line %d)", r.ID, line)
 		}
 		seen[r.ID] = n.Line
 		if other, dup := firstID[key]; dup {
-			return errAt(orNode(child(n, "match"), n), "route %s has the same match as route %s, which comes first and always wins; change one of them or remove one", r.ID, other)
+			return simyaml.NodeErrAt(simyaml.OrNode(simyaml.Child(n, "match"), n), "route %s has the same match as route %s, which comes first and always wins; change one of them or remove one", r.ID, other)
 		}
 		firstID[key] = r.ID
 		rs.List = append(rs.List, r)
@@ -281,26 +262,26 @@ func (rs *Routes) build(spec *fileSpec, doc *yaml.Node, dir string) error {
 
 func (rs *Routes) compile(names []string, n *yaml.Node, dir string) error {
 	if len(names) == 0 {
-		return errAt(n, "protos must list the .proto files that define the services the routes answer, relative to the route file's folder, imports included")
+		return simyaml.NodeErrAt(n, "protos must list the .proto files that define the services the routes answer, relative to the route file's folder, imports included")
 	}
 	if len(names) > MaxProtos {
-		return errAt(n, "protos lists %d files; at most %d", len(names), MaxProtos)
+		return simyaml.NodeErrAt(n, "protos lists %d files; at most %d", len(names), MaxProtos)
 	}
 	sources := map[string][]byte{}
 	for i, name := range names {
-		at := orNode(item(n, i), n)
+		at := simyaml.OrNode(simyaml.Item(n, i), n)
 		if !strings.HasSuffix(name, ".proto") {
-			return errAt(at, "protos: %q must name a .proto file", name)
+			return simyaml.NodeErrAt(at, "protos: %q must name a .proto file", name)
 		}
 		if _, dup := sources[name]; dup {
-			return errAt(at, "protos lists %s twice", name)
+			return simyaml.NodeErrAt(at, "protos lists %s twice", name)
 		}
 		if isStandardImport(name) {
-			return errAt(at, "protos: %s is a standard import the sim already has; leave it out", name)
+			return simyaml.NodeErrAt(at, "protos: %s is a standard import the sim already has; leave it out", name)
 		}
 		b, err := readRelFile(dir, name, MaxProtoFile)
 		if err != nil {
-			return errAt(at, "protos: %s: %v", name, err)
+			return simyaml.NodeErrAt(at, "protos: %s: %v", name, err)
 		}
 		sources[name] = b
 		s := sha256.Sum256(b)
@@ -329,10 +310,10 @@ func (rs *Routes) compile(names []string, n *yaml.Node, dir string) error {
 		if len(problems) > 5 {
 			problems = append(problems[:5], fmt.Sprintf("and %d more", len(problems)-5))
 		}
-		return errAt(n, "protos don't compile: %s", strings.Join(problems, "; "))
+		return simyaml.NodeErrAt(n, "protos don't compile: %s", strings.Join(problems, "; "))
 	}
 	if err != nil {
-		return errAt(n, "protos don't compile: %v", err)
+		return simyaml.NodeErrAt(n, "protos don't compile: %v", err)
 	}
 	rs.types = &typeResolver{files: files}
 	services := map[string]bool{}
@@ -348,9 +329,9 @@ func (rs *Routes) compile(names []string, n *yaml.Node, dir string) error {
 			}
 		}
 	}
-	rs.Services = sortedKeys(services)
+	rs.Services = simyaml.SortedKeys(services)
 	if len(rs.Services) == 0 {
-		return errAt(n, "protos define no service, so no route can answer; list the .proto file that defines the service the application calls")
+		return simyaml.NodeErrAt(n, "protos define no service, so no route can answer; list the .proto file that defines the service the application calls")
 	}
 	return nil
 }
@@ -399,14 +380,14 @@ func (rs *Routes) buildRedact(r redactSpec, n *yaml.Node) error {
 	for i, h := range r.Metadata {
 		lower := strings.ToLower(h)
 		if !metaNameRE.MatchString(lower) {
-			return errAt(orNode(item(child(n, "metadata"), i), n), "redact.metadata: %q is not a metadata key", h)
+			return simyaml.NodeErrAt(simyaml.OrNode(simyaml.Item(simyaml.Child(n, "metadata"), i), n), "redact.metadata: %q is not a metadata key", h)
 		}
 		rs.redactMeta[lower] = true
 	}
 	for i, p := range r.Fields {
 		parts := strings.Split(p, ".")
 		if slices.Contains(parts, "") {
-			return errAt(orNode(item(child(n, "fields"), i), n), "redact.fields: %q must be field names joined by dots, such as card.number", p)
+			return simyaml.NodeErrAt(simyaml.OrNode(simyaml.Item(simyaml.Child(n, "fields"), i), n), "redact.fields: %q must be field names joined by dots, such as card.number", p)
 		}
 		rs.redactFields = append(rs.redactFields, parts)
 	}
@@ -416,35 +397,35 @@ func (rs *Routes) buildRedact(r redactSpec, n *yaml.Node) error {
 func (rs *Routes) buildRoute(s *routeSpec, n *yaml.Node) (*Route, string, error) {
 	r := &Route{ID: s.ID}
 	if !idRE.MatchString(s.ID) {
-		return nil, "", errAt(orNode(child(n, "id"), n), "route id %q must match ^[a-z][a-z0-9_]{0,62}$", s.ID)
+		return nil, "", simyaml.NodeErrAt(simyaml.OrNode(simyaml.Child(n, "id"), n), "route id %q must match ^[a-z][a-z0-9_]{0,62}$", s.ID)
 	}
-	m := child(n, "match")
+	m := simyaml.Child(n, "match")
 	if m == nil {
-		return nil, "", errAt(n, "route %s has no match", s.ID)
+		return nil, "", simyaml.NodeErrAt(n, "route %s has no match", s.ID)
 	}
-	svcNode, methodNode := orNode(child(m, "service"), m), orNode(child(m, "method"), m)
+	svcNode, methodNode := simyaml.OrNode(simyaml.Child(m, "service"), m), simyaml.OrNode(simyaml.Child(m, "method"), m)
 	switch {
 	case s.Match.Service == "":
-		return nil, "", errAt(svcNode, "route %s: service is required, the service's full name such as payments.v1.Payments; the protos define %s", s.ID, strings.Join(rs.Services, ", "))
+		return nil, "", simyaml.NodeErrAt(svcNode, "route %s: service is required, the service's full name such as payments.v1.Payments; the protos define %s", s.ID, strings.Join(rs.Services, ", "))
 	case s.Match.Service == HealthService || s.Match.Service == SimService:
-		return nil, "", errAt(svcNode, "route %s: the sim answers %s itself", s.ID, s.Match.Service)
-	case !contains(rs.Services, s.Match.Service):
-		return nil, "", errAt(svcNode, "route %s: service %s isn't defined in protos, which define %s", s.ID, s.Match.Service, strings.Join(rs.Services, ", "))
+		return nil, "", simyaml.NodeErrAt(svcNode, "route %s: the sim answers %s itself", s.ID, s.Match.Service)
+	case !slices.Contains(rs.Services, s.Match.Service):
+		return nil, "", simyaml.NodeErrAt(svcNode, "route %s: service %s isn't defined in protos, which define %s", s.ID, s.Match.Service, strings.Join(rs.Services, ", "))
 	case s.Match.Method == "":
-		return nil, "", errAt(methodNode, "route %s: method is required, the method's name such as Charge", s.ID)
+		return nil, "", simyaml.NodeErrAt(methodNode, "route %s: method is required, the method's name such as Charge", s.ID)
 	}
 	r.Service, r.Method = s.Match.Service, s.Match.Method
 	r.Full = r.Service + "/" + r.Method
 	md, ok := rs.Methods[r.Full]
 	if !ok {
-		return nil, "", errAt(methodNode, "route %s: service %s has no method %s; it has %s", s.ID, r.Service, r.Method, strings.Join(rs.methodsOf(r.Service), ", "))
+		return nil, "", simyaml.NodeErrAt(methodNode, "route %s: service %s has no method %s; it has %s", s.ID, r.Service, r.Method, strings.Join(rs.methodsOf(r.Service), ", "))
 	}
 	if md.IsStreamingClient() {
 		kind := "client-streaming"
 		if md.IsStreamingServer() {
 			kind = "bidirectional streaming"
 		}
-		return nil, "", errAt(methodNode, "route %s: %s is a %s method; the sim answers unary and server-streaming methods only", s.ID, r.Full, kind)
+		return nil, "", simyaml.NodeErrAt(methodNode, "route %s: %s is a %s method; the sim answers unary and server-streaming methods only", s.ID, r.Full, kind)
 	}
 	r.desc, r.stream = md, md.IsStreamingServer()
 	var err error
@@ -461,15 +442,15 @@ func (rs *Routes) buildRoute(s *routeSpec, n *yaml.Node) (*Route, string, error)
 		}
 		c, err := rs.canonicalSubset(md.Input(), v)
 		if err != nil {
-			return nil, "", errAt(&s.Match.Message, "route %s: match.message for %s: %v", s.ID, md.Input().FullName(), err)
+			return nil, "", simyaml.NodeErrAt(&s.Match.Message, "route %s: match.message for %s: %v", s.ID, md.Input().FullName(), err)
 		}
 		r.message, r.hasMessage = c, true
 	}
 	key, err := r.matchKey()
 	if err != nil {
-		return nil, "", errAt(m, "route %s: %v", s.ID, err)
+		return nil, "", simyaml.NodeErrAt(m, "route %s: %v", s.ID, err)
 	}
-	if err := rs.buildRespond(r, &s.Respond, child(n, "respond"), n); err != nil {
+	if err := rs.buildRespond(r, &s.Respond, simyaml.Child(n, "respond"), n); err != nil {
 		return nil, "", err
 	}
 	return r, key, nil
@@ -477,7 +458,7 @@ func (rs *Routes) buildRoute(s *routeSpec, n *yaml.Node) (*Route, string, error)
 
 func (rs *Routes) methodsOf(service string) []string {
 	var out []string
-	for _, full := range sortedKeys(rs.Methods) {
+	for _, full := range simyaml.SortedKeys(rs.Methods) {
 		if svc, method, _ := strings.Cut(full, "/"); svc == service {
 			out = append(out, method)
 		}
@@ -490,7 +471,7 @@ func metadataMatches(n *yaml.Node, id string) ([]valueMatch, error) {
 		return nil, nil
 	}
 	if n.Kind != yaml.MappingNode {
-		return nil, errAt(n, "route %s: match.metadata must be a mapping of keys to values", id)
+		return nil, simyaml.NodeErrAt(n, "route %s: match.metadata must be a mapping of keys to values", id)
 	}
 	var out []valueMatch
 	seen := map[string]bool{}
@@ -499,32 +480,32 @@ func metadataMatches(n *yaml.Node, id string) ([]valueMatch, error) {
 		name := strings.ToLower(k.Value)
 		switch {
 		case !metaNameRE.MatchString(name):
-			return nil, errAt(k, "route %s: match.metadata: %q is not a metadata key", id, k.Value)
+			return nil, simyaml.NodeErrAt(k, "route %s: match.metadata: %q is not a metadata key", id, k.Value)
 		case strings.HasPrefix(name, "grpc-"):
-			return nil, errAt(k, "route %s: match.metadata: %s is a key gRPC itself sets", id, k.Value)
+			return nil, simyaml.NodeErrAt(k, "route %s: match.metadata: %s is a key gRPC itself sets", id, k.Value)
 		case seen[name]:
-			return nil, errAt(k, "route %s: match.metadata names %s twice (keys ignore case)", id, name)
+			return nil, simyaml.NodeErrAt(k, "route %s: match.metadata names %s twice (keys ignore case)", id, name)
 		}
 		seen[name] = true
 		vm := valueMatch{name: name}
 		switch v.Kind {
 		case yaml.ScalarNode:
 			if v.ShortTag() == "!!null" {
-				return nil, errAt(v, "route %s: match.metadata.%s: give the exact text or { matches: <RE2> }", id, k.Value)
+				return nil, simyaml.NodeErrAt(v, "route %s: match.metadata.%s: give the exact text or { matches: <RE2> }", id, k.Value)
 			}
 			vm.exact = v.Value
 		case yaml.MappingNode:
 			if len(v.Content) != 2 || v.Content[0].Value != "matches" || v.Content[1].Kind != yaml.ScalarNode {
-				return nil, errAt(v, "route %s: match.metadata.%s: a mapping takes only matches: <RE2 pattern>", id, k.Value)
+				return nil, simyaml.NodeErrAt(v, "route %s: match.metadata.%s: a mapping takes only matches: <RE2 pattern>", id, k.Value)
 			}
 			src := v.Content[1].Value
 			re, err := regexp.Compile(`^(?:` + src + `)$`)
 			if err != nil {
-				return nil, errAt(v.Content[1], "route %s: match.metadata.%s: invalid RE2 pattern: %v", id, k.Value, err)
+				return nil, simyaml.NodeErrAt(v.Content[1], "route %s: match.metadata.%s: invalid RE2 pattern: %v", id, k.Value, err)
 			}
 			vm.re, vm.src = re, src
 		default:
-			return nil, errAt(v, "route %s: match.metadata.%s: give the exact text or { matches: <RE2> }", id, k.Value)
+			return nil, simyaml.NodeErrAt(v, "route %s: match.metadata.%s: give the exact text or { matches: <RE2> }", id, k.Value)
 		}
 		out = append(out, vm)
 	}
@@ -546,43 +527,43 @@ func (r *Route) matchKey() (string, error) {
 }
 
 func (rs *Routes) buildRespond(r *Route, s *respondSpec, n, routeNode *yaml.Node) error {
-	at := orNode(n, routeNode)
+	at := simyaml.OrNode(n, routeNode)
 	hasMessage, hasMessages, hasStatus := s.Message.Kind != 0, s.Messages.Kind != 0, s.Status != nil
 	switch {
 	case r.stream && hasMessage:
-		return errAt(orNode(child(n, "message"), at), "route %s: %s is a server-streaming method, so it answers with messages, a list, optionally followed by a status", r.ID, r.Full)
+		return simyaml.NodeErrAt(simyaml.OrNode(simyaml.Child(n, "message"), at), "route %s: %s is a server-streaming method, so it answers with messages, a list, optionally followed by a status", r.ID, r.Full)
 	case !r.stream && hasMessages:
-		return errAt(orNode(child(n, "messages"), at), "route %s: %s is a unary method, so it answers with one message or a status; messages is for a server-streaming method", r.ID, r.Full)
+		return simyaml.NodeErrAt(simyaml.OrNode(simyaml.Child(n, "messages"), at), "route %s: %s is a unary method, so it answers with one message or a status; messages is for a server-streaming method", r.ID, r.Full)
 	case !r.stream && hasMessage == hasStatus:
-		return errAt(at, "route %s: respond takes exactly one of message and status", r.ID)
+		return simyaml.NodeErrAt(at, "route %s: respond takes exactly one of message and status", r.ID)
 	case r.stream && !hasMessages && !hasStatus:
-		return errAt(at, "route %s: respond takes messages, a status, or messages followed by a status", r.ID)
+		return simyaml.NodeErrAt(at, "route %s: respond takes messages, a status, or messages followed by a status", r.ID)
 	}
 	out := r.desc.Output()
 	if hasMessage {
 		msg, err := rs.answerMessage(out, &s.Message)
 		if err != nil {
-			return errAt(&s.Message, "route %s: respond.message for %s: %v", r.ID, out.FullName(), err)
+			return simyaml.NodeErrAt(&s.Message, "route %s: respond.message for %s: %v", r.ID, out.FullName(), err)
 		}
 		r.reply = msg
 	}
 	if hasMessages {
 		if s.Messages.Kind != yaml.SequenceNode {
-			return errAt(&s.Messages, "route %s: respond.messages must be a list of messages", r.ID)
+			return simyaml.NodeErrAt(&s.Messages, "route %s: respond.messages must be a list of messages", r.ID)
 		}
 		if len(s.Messages.Content) > MaxReplies {
-			return errAt(&s.Messages, "route %s: respond.messages lists %d messages; at most %d", r.ID, len(s.Messages.Content), MaxReplies)
+			return simyaml.NodeErrAt(&s.Messages, "route %s: respond.messages lists %d messages; at most %d", r.ID, len(s.Messages.Content), MaxReplies)
 		}
 		for i, mn := range s.Messages.Content {
 			msg, err := rs.answerMessage(out, mn)
 			if err != nil {
-				return errAt(mn, "route %s: respond.messages[%d] for %s: %v", r.ID, i, out.FullName(), err)
+				return simyaml.NodeErrAt(mn, "route %s: respond.messages[%d] for %s: %v", r.ID, i, out.FullName(), err)
 			}
 			r.replies = append(r.replies, msg)
 		}
 	}
 	if hasStatus {
-		a, err := rs.buildStatus(s.Status, orNode(child(n, "status"), at), r.ID)
+		a, err := rs.buildStatus(s.Status, simyaml.OrNode(simyaml.Child(n, "status"), at), r.ID)
 		if err != nil {
 			return err
 		}
@@ -591,7 +572,7 @@ func (rs *Routes) buildRespond(r *Route, s *respondSpec, n, routeNode *yaml.Node
 	if s.Delay != "" {
 		d, err := time.ParseDuration(s.Delay)
 		if err != nil || d < MinDelay || d > MaxDelay {
-			return errAt(orNode(child(n, "delay"), at), "route %s: delay %q must be a duration from 1ms to 10m, such as 200ms", r.ID, s.Delay)
+			return simyaml.NodeErrAt(simyaml.OrNode(simyaml.Child(n, "delay"), at), "route %s: delay %q must be a duration from 1ms to 10m, such as 200ms", r.ID, s.Delay)
 		}
 		r.delay = d
 	}
@@ -599,28 +580,28 @@ func (rs *Routes) buildRespond(r *Route, s *respondSpec, n, routeNode *yaml.Node
 }
 
 func (rs *Routes) buildStatus(s *statusSpec, n *yaml.Node, id string) (*Answer, error) {
-	codeNode := orNode(child(n, "code"), n)
+	codeNode := simyaml.OrNode(simyaml.Child(n, "code"), n)
 	if s.Code == "OK" {
-		return nil, errAt(codeNode, "route %s: status.code OK is a success; answer with message (or messages) instead", id)
+		return nil, simyaml.NodeErrAt(codeNode, "route %s: status.code OK is a success; answer with message (or messages) instead", id)
 	}
 	code, ok := CodeNames[s.Code]
 	if !ok {
-		return nil, errAt(codeNode, "route %s: status.code %q must be one of %s", id, s.Code, codeList())
+		return nil, simyaml.NodeErrAt(codeNode, "route %s: status.code %q must be one of %s", id, s.Code, codeList())
 	}
 	a := &Answer{Code: code, Message: s.Message}
 	if s.Details.Kind == 0 {
 		return a, nil
 	}
 	if s.Details.Kind != yaml.SequenceNode {
-		return nil, errAt(&s.Details, "route %s: status.details must be a list of messages, each with \"@type\", such as { \"@type\": google.rpc.ErrorInfo, reason: CARD_DECLINED }", id)
+		return nil, simyaml.NodeErrAt(&s.Details, "route %s: status.details must be a list of messages, each with \"@type\", such as { \"@type\": google.rpc.ErrorInfo, reason: CARD_DECLINED }", id)
 	}
 	if len(s.Details.Content) > MaxDetails {
-		return nil, errAt(&s.Details, "route %s: status.details lists %d details; at most %d", id, len(s.Details.Content), MaxDetails)
+		return nil, simyaml.NodeErrAt(&s.Details, "route %s: status.details lists %d details; at most %d", id, len(s.Details.Content), MaxDetails)
 	}
 	for i, dn := range s.Details.Content {
 		det, err := rs.detail(dn)
 		if err != nil {
-			return nil, errAt(dn, "route %s: status.details[%d]: %v", id, i, err)
+			return nil, simyaml.NodeErrAt(dn, "route %s: status.details[%d]: %v", id, i, err)
 		}
 		a.Details = append(a.Details, det)
 	}
@@ -735,7 +716,7 @@ func literalMessage(n *yaml.Node, id, at string) error {
 			if id == "" {
 				return errors.New("{ matches: ... } isn't supported in a message")
 			}
-			return errAt(n, "route %s: %s: { matches: ... } isn't supported in message, which is matched as exact values, so it would only match a message whose one field is matches; leave the field out of match and check it with a matcher on the fake driver's received", id, at)
+			return simyaml.NodeErrAt(n, "route %s: %s: { matches: ... } isn't supported in message, which is matched as exact values, so it would only match a message whose one field is matches; leave the field out of match and check it with a matcher on the fake driver's received", id, at)
 		}
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			if err := literalMessage(n.Content[i+1], id, at+"."+n.Content[i].Value); err != nil {
@@ -761,7 +742,7 @@ func nodeJSON(n *yaml.Node) (any, error) {
 		case "!!bool":
 			var b bool
 			if err := n.Decode(&b); err != nil {
-				return nil, errAt(n, "%v", err)
+				return nil, simyaml.NodeErrAt(n, "%v", err)
 			}
 			return b, nil
 		case "!!int":
@@ -775,16 +756,16 @@ func nodeJSON(n *yaml.Node) (any, error) {
 			}
 			var f float64
 			if err := n.Decode(&f); err != nil {
-				return nil, errAt(n, "%v", err)
+				return nil, simyaml.NodeErrAt(n, "%v", err)
 			}
 			return json.Number(strconv.FormatFloat(f, 'g', -1, 64)), nil
 		case "!!float":
 			var f float64
 			if err := n.Decode(&f); err != nil {
-				return nil, errAt(n, "%v", err)
+				return nil, simyaml.NodeErrAt(n, "%v", err)
 			}
 			if math.IsNaN(f) || math.IsInf(f, 0) {
-				return nil, errAt(n, "%s is not a JSON number; write \"NaN\", \"Infinity\" or \"-Infinity\" as text", n.Value)
+				return nil, simyaml.NodeErrAt(n, "%s is not a JSON number; write \"NaN\", \"Infinity\" or \"-Infinity\" as text", n.Value)
 			}
 			return json.Number(strconv.FormatFloat(f, 'g', -1, 64)), nil
 		default:
@@ -811,14 +792,5 @@ func nodeJSON(n *yaml.Node) (any, error) {
 		}
 		return out, nil
 	}
-	return nil, errAt(n, "not a JSON value")
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
+	return nil, simyaml.NodeErrAt(n, "not a JSON value")
 }

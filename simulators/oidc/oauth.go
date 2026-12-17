@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -211,7 +212,7 @@ func (s *Server) authorize(x *exchange) {
 		fail("unsupported_response_type", "response_type must be code: the sim supports the authorization code flow only")
 	case p.Get("response_mode") != "" && p.Get("response_mode") != "query":
 		fail("invalid_request", "response_mode must be query")
-	case contains(prompts, "none") && len(prompts) > 1:
+	case slices.Contains(prompts, "none") && len(prompts) > 1:
 		fail("invalid_request", "prompt none can't come with other values")
 	case cl.Scopes != nil && !allIn(scopes, cl.Scopes):
 		fail("invalid_scope", fmt.Sprintf("client %s may ask only for %s", cl.ID, strings.Join(cl.Scopes, " ")))
@@ -261,7 +262,7 @@ func (s *Server) grantCode(x *exchange, cl *Client, p url.Values, redirectURI, s
 
 func allIn(list, allowed []string) bool {
 	for _, v := range list {
-		if !contains(allowed, v) {
+		if !slices.Contains(allowed, v) {
 			return false
 		}
 	}
@@ -470,7 +471,7 @@ func (s *Server) issue(x *exchange, g *Grant, scope []string, withNonce bool) {
 	if len(scope) > 0 {
 		resp["scope"] = strings.Join(scope, " ")
 	}
-	if g.User != nil && contains(scope, "openid") {
+	if g.User != nil && slices.Contains(scope, "openid") {
 		idt, err := s.idToken(g, access, withNonce, now)
 		if err != nil {
 			x.oauthError(http.StatusInternalServerError, "server_error", "signing failed: "+err.Error())
@@ -560,13 +561,13 @@ func (s *Server) userinfo(x *exchange) {
 		x.bearerError(http.StatusUnauthorized, "invalid_token", "the access token was revoked")
 	case t.G.User == nil:
 		x.bearerError(http.StatusForbidden, "insufficient_scope", "a client_credentials access token has no user")
-	case !contains(t.Scope, "openid"):
+	case !slices.Contains(t.Scope, "openid"):
 		x.bearerError(http.StatusForbidden, "insufficient_scope", "the access token's scope has no openid")
 	default:
 		resp := map[string]any{}
 		maps.Copy(resp, t.G.User.Claims)
 		for k, v := range t.G.Claims {
-			if !contains(RegisteredClaims, k) {
+			if !slices.Contains(RegisteredClaims, k) {
 				resp[k] = v
 			}
 		}

@@ -3,6 +3,7 @@ package simhttp
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -162,7 +163,7 @@ func anthropicTurns(msgs []any) ([]turn, *refusal) {
 			return nil, refuse(at, "must be an object with role and content")
 		}
 		role, _ := msg["role"].(string)
-		if !contains(anthropicRoles, role) {
+		if !slices.Contains(anthropicRoles, role) {
 			return nil, refuse(at+".role", "must be one of %s", strings.Join(anthropicRoles, ", "))
 		}
 		var blocks []block
@@ -343,7 +344,7 @@ func validateOpenAI(req map[string]any) *refusal {
 			return refuse(at, "must be an object with a role")
 		}
 		role, _ := msg["role"].(string)
-		if !contains(openaiRoles, role) {
+		if !slices.Contains(openaiRoles, role) {
 			return refuse(at+".role", "must be one of %s", strings.Join(openaiRoles, ", "))
 		}
 		if id, isText := msg["tool_call_id"].(string); role == roleTool && (!isText || id == "") {
