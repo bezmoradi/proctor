@@ -426,7 +426,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `report.local_commit` | A local report's `provenance.commit` and `provenance.worktree_dirty`: the commit checked out when the run started, and whether the working tree had changes then | No |
 | `report.local_label` | Every local `RESULT:` line ends `(exit <n>, local, non-authoritative)` | No |
 | `report.not_run_once` | A run whose every scenario is NOT_RUN for one reason prints one line for them, not one per scenario and step, and names the reason on its `RESULT` line | No |
-| `report.passes_with_help` | `summary.passes_with_help` and the line under `RESULT` list the passes that relied on sampling: an `eventually` past its first sample, or a `consistently` or `never` passed on samples (TIME-05) ([Passes that relied on sampling](reports.md#passes-that-needed-help)) | No |
+| `report.passes_with_help` | `summary.passes_with_help` and the line under `RESULT` list the passes that relied on sampling: an `eventually` past its first sample, or a `consistently` or `never` passed on samples (TIME-05) ([Passes that relied on sampling](reports.md#passes-that-relied-on-sampling)) | No |
 | `report.proof_names` | The official drivers name each proof with an identifier, such as `read_only` or `scoped_permissions`, the same for every connection, with the connection and the rule in its `detail`, so `report verdict --proof` can require it ([Messages](driver-protocol.md#messages)) | No |
 | `report.repository_image` | A repository driver's `image` is in the report's `drivers[]` whenever `proctor.yaml` gives it, also when the driver ran on this machine ([Reports](reports.md)) | No |
 | `report.scenario_duration` | A scenario's `duration_ms` in the report | No |
