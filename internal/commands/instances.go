@@ -475,6 +475,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 		se := &runner.SetupError{ExitCode: code, Msgs: []string{msg}}
 		return emit(func(w io.Writer, asJSON bool) int { return setupFailed(w, stderr, asJSON, rep, se, ctx.Err() != nil) })
 	}
+	opt.Withheld = withOSHeld(opt.Withheld, rep)
 	_, drivers, se := describeSteps(ctx, rep, nil, opt)
 	if se != nil {
 		return emit(func(w io.Writer, asJSON bool) int { return setupFailed(w, stderr, asJSON, rep, se, ctx.Err() != nil) })
@@ -647,6 +648,9 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	out := runner.Merge(opt.RunID, parts, files, placed, manifestOrder(rep))
 	out.ScrubWith(opt.Scrub)
 	doc.finish(opt.Scrub)
+	if out.OnlyOSNotListed(parts) {
+		out.ExitCode, out.Result = exitOK, partialResult
+	}
 	if sel != nil {
 		out.Selection = sel
 		if out.ExitCode == exitOK {

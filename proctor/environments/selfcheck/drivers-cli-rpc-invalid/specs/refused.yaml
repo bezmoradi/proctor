@@ -1,0 +1,84 @@
+scenarios:
+  - id: RI-001
+    name: validate refuses what a JSON-RPC program can't take
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: server }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: start
+        do: cli.start
+        as: server
+        with:
+          command: server
+          stdin: "{}"
+          answers:
+            - { match: { method: roots/list }, result: {}, error: { code: 1, message: both } }
+            - { match: { method: "${run.id}", params: { $.name: { matches: "${run.id}" } } }, result: {} }
+            - { match: { method: "" }, error: { code: 1, message: m }, delay: 2m }
+            - { match: { method: ping, params: {} }, result: {}, delay: soon }
+        expect: { equal: { $.started: true } }
+      - id: plain
+        do: cli.start
+        as: plain
+        with: { command: plain, answers: [{ match: { method: ping }, result: {} }] }
+        expect: { equal: { $.started: true } }
+      - id: nothing
+        do: cli.rpc
+        on: server
+        with: { params: {} }
+        expect: { equal: { $.exited: false } }
+      - id: mixed
+        do: cli.rpc
+        on: server
+        with: { reply_to: 1, method: ping, notify: true }
+        expect: { equal: { $.exited: false } }
+      - id: stray
+        do: cli.rpc
+        on: server
+        with: { method: "${run.id}", result: {} }
+        expect: { equal: { $.exited: false } }
+      - id: secret
+        do: cli.rpc
+        on: server
+        with: { method: login, params: { token: "${secret.token}" } }
+        expect: { equal: { $.exited: false } }
+      - id: typed
+        do: cli.rpc
+        on: server
+        with: { method: ping, params: text, notify: "yes" }
+        expect: { equal: { $.exited: false } }
+      - id: read
+        do: cli.messages
+        on: server
+        with: { after: "${run.id}", where: { $.kind: request, $.method: { matches: "(" } } }
+        expect: { equal: { $.exited: false } }
+
+  - id: RI-002
+    name: a cli.rpc that nothing later reads, and a read on a handle opened after the act, don't check the act
+    steps:
+      - id: start
+        do: cli.start
+        as: server
+        with: { command: server }
+        expect: { equal: { $.started: true } }
+      - id: call
+        do: cli.rpc
+        on: server
+        with: { method: ping, params: { at: "${run.id}" } }
+        expect: { equal: { $.exited: false } }
+      - id: other
+        do: cli.start
+        as: other
+        with: { command: server }
+        expect: { equal: { $.started: true } }
+      - id: read
+        do: cli.messages
+        on: other
+        eventually: { within: 5s, every: 100ms }
+        expect: { equal: { $.count: 1 } }
+      - id: unread
+        do: cli.rpc
+        on: other
+        with: { method: ping, notify: true }
+        expect: { equal: { $.method: ping } }

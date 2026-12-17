@@ -132,10 +132,10 @@ scenarios:
             $.stdout_json.result: failed
             $.stdout_json.scenarios[0].result: FAIL
             $.stdout_json.scenarios[0].steps[0].result: FAIL
-            $.stdout_json.scenarios[0].steps[0].assertions[1].kind: excludes
-            $.stdout_json.scenarios[0].steps[0].assertions[1].result: FAIL
-            $.stdout_json.scenarios[0].steps[0].assertions[1].cut_at: 1048576
-            $.stdout_json.scenarios[0].steps[0].assertions[1].message: "$.stdout_text was cut at 1048576 bytes (stdout_truncated: true): the driver keeps only the start of a longer text, so excludes can't judge the text after the cut (HTTP-13); assert on a shorter text"
+            $.stdout_json.scenarios[0].steps[0].assertions[2].kind: excludes
+            $.stdout_json.scenarios[0].steps[0].assertions[2].result: FAIL
+            $.stdout_json.scenarios[0].steps[0].assertions[2].cut_at: 1048576
+            $.stdout_json.scenarios[0].steps[0].assertions[2].message: "$.stdout_text was cut at 1048576 bytes (stdout_truncated: true): the driver keeps only the start of a longer text, so excludes can't judge the text after the cut (HTTP-13); assert on a shorter text"
 
   - id: JDG-005
     name: eventually passes at the first sample that holds and gives up when its window ends, consistently and never pass and fail, never fails on a claim it can't judge, and a step's timeout cuts a slow command short
@@ -330,7 +330,7 @@ scenarios:
             - $.stdout_json.scenarios[3].dirty_since
 
   - id: JDG-009
-    name: a failed equal on a list or object names the differing paths, matches says where its pattern stops, or where the rest of a pattern with a leading .* gets furthest, also under --brief, length takes bounds, and a cli command gets SIGTERM its grace before its deadline and SIGKILL at it
+    name: a failed equal on a list or object names the differing paths, one whose expected value sits at another index of the list says where and suggests any, matches says where its pattern stops, or where the rest of a pattern with a leading .* gets furthest, also under --brief, length takes bounds, and a cli command gets SIGTERM its grace before its deadline and SIGKILL at it
     steps:
       - id: run
         do: cli.run
@@ -369,11 +369,16 @@ scenarios:
             $.stdout_json.scenarios[8].id: E-009
             $.stdout_json.scenarios[8].steps[0].assertions[1].actual_cut: 100006
             $.stdout_json.scenarios[9].id: E-010
-            $.stdout_json.scenarios[9].steps[0].assertions[1].actual_cut: 100006
+            $.stdout_json.scenarios[9].steps[0].assertions[2].kind: excludes
+            $.stdout_json.scenarios[9].steps[0].assertions[2].actual_cut: 100006
+            $.stdout_json.scenarios[11].id: E-012
+            $.stdout_json.scenarios[11].steps[0].assertions[1].differences: ['$.stdout_json.tools[0].name: the expected value is at $.stdout_json.tools[2].name, another element of the list $.stdout_json.tools; if the step doesn''t check the list''s order, claim the element instead with any: { $.stdout_json.tools: { name: "search" } }']
+            $.stdout_json.scenarios[11].steps[0].assertions[2].message: not present in the fact
+            $.stdout_json.scenarios[11].steps[0].assertions[2].differences: ['$.stdout_json.tools[5].name: the expected value is at $.stdout_json.tools[1].name, another element of the list $.stdout_json.tools; if the step doesn''t check the list''s order, claim the element instead with any: { $.stdout_json.tools: { name: "write" } }']
           matches:
             $.stdout_json.scenarios[8].steps[0].assertions[1].actual: '"<{1000}needlex+'
             $.stdout_json.scenarios[10].id: E-011
-          length: { $.stdout_json.scenarios: 11 }
+          length: { $.stdout_json.scenarios: 12 }
           contains:
             $.stdout_json.scenarios[3].steps[0].action.summary: got SIGTERM with its process group 1s before the command's timeout of 2s, its grace, and ended within it, exit code 3
             $.stdout_json.scenarios[3].steps[2].action.summary: got SIGTERM with its process group 500ms before the command's timeout of 2s, its grace, and was killed with it at that limit, still running

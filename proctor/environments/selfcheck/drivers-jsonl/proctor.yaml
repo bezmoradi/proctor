@@ -1,0 +1,37 @@
+project: drivers-jsonl
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        journal:
+          program: sh
+          args: [-c, "printf '{\"n\":1,\"run\":\"%s\"}\\n{\"n\":2}\\n{\"n\":3' \"$0\" > \"journal-$0.jsonl\""]
+          dir: ${instance.dir}/work
+          kind: act
+          targets: [journal]
+          extra_args: 1
+        broken:
+          program: sh
+          args: [-c, "printf '{}\\n\\n{}\\n' > \"broken-$0.jsonl\""]
+          dir: ${instance.dir}/work
+          kind: act
+          targets: [journal]
+          extra_args: 1
+        lines:
+          program: sh
+          args: [-c, "printf '{\"a\":1}\\n{\"a\":\"%s\"}\\npart' \"$0\""]
+          kind: observe
+          extra_args: 1
+  files:
+    official: fs
+    policy:
+      roots: [work]
+relations:
+  - act: { driver: cli, target: journal }
+    shows:
+      - { driver: files, target: root/work }
+environment:
+  up: env/up.sh
+  down: env/down.sh

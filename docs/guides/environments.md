@@ -60,9 +60,9 @@ Specifications and `proctor.yaml` use the instance's number, name and folder thr
 |---|---|---|
 | `${instance.index}` | the instance's number, as in `PROCTOR_INSTANCE` | steps' `with`, expectations, invariants and driver policies |
 | `${instance.name}` | the instance's name, as in `PROCTOR_INSTANCE_NAME` | the same places |
-| `${instance.dir}` | the instance's own folder, as in `PROCTOR_INSTANCE_DIR` | steps' `with`, expectations, invariants, a cli command's `program` and `dir` (at their start), and `args` and `fixed_env` (feature `instance.dir`); any other driver policy that holds it is refused (exit 3, ENV-01) |
+| `${instance.dir}` | the instance's own folder, as in `PROCTOR_INSTANCE_DIR` | steps' `with`, expectations, invariants, a cli command's `program` and `dir` (at their start), and `args` and `fixed_env`, and the cli policy's `defaults.dir` (at its start) and `defaults.fixed_env` (feature `instance.dir`); any other driver policy that holds it is refused (exit 3, ENV-01) |
 
-A cli command runs a program in the instance's folder, runs in it, or gets a path in it, through `${instance.dir}` in its policy, `program: ${instance.dir}/bin/app`, `dir: ${instance.dir}/work` or `fixed_env: { HOME: "${instance.dir}/home" }`, and a step names a file there as `${instance.dir}/work/out.txt` (see [CLI checks](../reference/drivers/programs.md#cli-checks)); the report shows the path as it is. Every scenario the instance runs shares the folder, so a scenario that writes there names what it writes with `${run.id}`, as `${instance.dir}/${run.id}`, so no other scenario can leave what it reads. An fs root gets the folder through the binding `up` writes, `drivers: { files: { roots: { work: <the folder> } } }` ([File checks](../reference/drivers/programs.md#file-checks)). A path that `up` gives a cli command goes into the binding as plain text, `drivers: { cli: { values: { WORK_DIR: <the folder> } } }`, or into the command's `fixed_env` as `${instance.dir}`, both of which work in an [authoritative run](ci-github.md#the-environment-from-the-base-commit) too. Only a secret goes into `PROCTOR_ENV_FILE`, as `NAME=value`, with the binding naming it as `NAME_env: NAME`: Proctor treats every value it reads that way as a secret and hides it as `[redacted]` wherever it appears in the run's output, so a folder given that way also hides every other path that starts with it, such as a `wrapper` in that folder, which `proof wrapper` then shows as `[redacted]/bin/wrapper`.
+A cli command runs a program in the instance's folder, runs in it, or gets a path in it, through `${instance.dir}` in its policy, `program: ${instance.dir}/bin/app`, `dir: ${instance.dir}/work` or `fixed_env: { HOME: "${instance.dir}/home" }`, and a step names a file there as `${instance.dir}/work/out.txt` (see [CLI checks](../reference/drivers/programs.md#cli-checks)); the report shows the path as it is. Every scenario the instance runs shares the folder, so a scenario that writes there names what it writes with `${run.id}`, as `${instance.dir}/${run.id}`, so no other scenario can leave what it reads. An fs root gets the folder through the binding `up` writes, `drivers: { files: { roots: { work: <the folder> } } }` ([File checks](../reference/drivers/programs.md#file-checks)). A path that `up` gives a cli command goes into the binding as plain text, `drivers: { cli: { values: { WORK_DIR: <the folder> } } }`, or into the command's `fixed_env` as `${instance.dir}`, or the policy's `defaults.fixed_env` for every command at once, all of which work in an [authoritative run](ci-github.md#the-environment-from-the-base-commit) too. Only a secret goes into `PROCTOR_ENV_FILE`, as `NAME=value`, with the binding naming it as `NAME_env: NAME`: Proctor treats every value it reads that way as a secret and hides it as `[redacted]` wherever it appears in the run's output, so a folder given that way also hides every other path that starts with it, such as a `wrapper` in that folder, which `proof wrapper` then shows as `[redacted]/bin/wrapper`.
 
 `proctor mutate` fills `${instance.index}`, `${instance.name}` and `${instance.dir}` in for the instance number it takes.
 
@@ -296,6 +296,26 @@ What a job writes stays in its container; the driver copies the files and folder
 ## SQLite files
 
 An SQLite database is a file, so `up` has nothing to start for it: give each instance its own file under `$PROCTOR_INSTANCE_DIR` (the sqlite driver refuses a file inside the repository), let the application create it, and write its path into the binding. [SQLite checks](../reference/drivers/databases.md#sqlite-checks) says how the application and the driver share the file.
+
+## A full or read-only disk
+
+To check what the application does when a disk fills up (`ENOSPC`) or can't be written (`EROFS`), give it a small folder in memory or a read-only one:
+
+- In [`proctor-sandbox`](../reference/drivers/programs.md#proctor-sandbox), `--tmpfs /data:64k` gives each command an empty 64 KiB folder at `/data`, and `--ro` a read-only one. Each command runs in a container of its own, so the program fills the folder itself in the same command, or in a process `cli.start` started.
+- In a container the environment starts for the cli driver's [`container`](../reference/drivers/programs.md#commands-in-a-container) binding, mount a size-limited tmpfs, such as `--mount type=tmpfs,dst=/data,tmpfs-size=65536` (Compose: `tmpfs` with `size`).
+
+Act commands run in that container too, so a scenario can fill the disk while the application runs, check what it does, and free it again:
+
+```yaml
+# proctor/proctor.yaml, in the cli driver's policy
+commands:
+  fill-data: { program: /bin/sh, args: [-c, "cat /dev/zero > /data/.fill 2>/dev/null; exit 0"], kind: act, targets: [data] }
+  free-data: { program: /bin/rm, args: [-f, /data/.fill], kind: act, targets: [data] }
+```
+
+List `free-data` under the scenario's `cleanup` too, so a failed scenario leaves the disk empty for the next one.
+
+A read-only mount (`--ro`, or `:ro` on a container's bind mount) is read-only from the start: remounting a folder read-only while the program runs needs privileges a proven container doesn't have. An I/O error (`EIO`) or a failed `fsync` is out of reach: making a filesystem fail on purpose needs a FUSE filesystem or the kernel's device mapper, which need privileges or a kernel extension Proctor's containers don't get. Check those paths at the application's own storage layer.
 
 ## A local AWS emulator
 

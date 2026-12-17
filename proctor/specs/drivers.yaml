@@ -19,7 +19,7 @@ scenarios:
           matches: { $.stdout_text: "(?ms).*^http08\\.full_path .*" }
 
   - id: DRV-002
-    name: validate sees the cli driver refuse a step without an exit code, an observe that asserts only it, an observe in setup, a secret in an argument and an unused command, and describe a destructive act on a fixed target
+    name: validate sees the cli driver refuse a step without an exit code, an observe that asserts only it or only what a silent run meets but not one claiming it timed out, an observe in setup, a secret in an argument and an unused command, and describe a destructive act on a fixed target
     steps:
       - id: validate
         do: cli.run
@@ -28,7 +28,16 @@ scenarios:
         expect:
           equal: { $.exit_code: 3 }
           matches:
-            $.stdout_text: "(?s).*CLI-05 +[^\\n]*scenario C-001 steps\\[0\\] \\(no-exit-code\\): \\$\\.expect\\.equal: expect\\.equal\\[\"\\$\\.exit_code\"\\] is required.*EXE-03 +[^\\n]*scenario C-001 steps\\[1\\] \\(exit-code-only\\): \\$\\.expect: an observe command must assert something besides its exit code.*EXE-09 +[^\\n]*scenario C-002 step wipe acts destructively on a fixed target \\(cli\\.run things/fixed\\).*FIX-03 +[^\\n]*scenario C-003 setup\\[0\\] \\(counted\\): \\$\\.do: command count observes, so it's a verification step.*CLI-03 +[^\\n]*scenario C-003 steps\\[0\\] \\(wipe\\): \\$\\.with\\.args\\[0\\]: \\$\\{secret\\.key\\} can't be passed to a command.*CLI-01 +[^\\n]*proctor/environments/selfcheck/drivers-refusals/proctor\\.yaml: drivers\\.cli\\.policy: commands\\.unused: no step of the listed specifications uses this entry.*"
+            $.stdout_text: "(?s).*CLI-05 +[^\\n]*scenario C-001 steps\\[0\\] \\(no-exit-code\\): \\$\\.expect\\.equal: expect\\.equal\\[\"\\$\\.exit_code\"\\] is required.*EXE-03 +[^\\n]*scenario C-001 steps\\[1\\] \\(exit-code-only\\): \\$\\.expect: an observe command must make a claim that a run printing nothing and exiting at once would fail.*EXE-03 +[^\\n]*scenario C-001 steps\\[2\\] \\(silent-run-claims\\): \\$\\.expect: an observe command must make a claim.*EXE-09 +[^\\n]*scenario C-002 step wipe acts destructively on a fixed target \\(cli\\.run things/fixed\\).*FIX-03 +[^\\n]*scenario C-003 setup\\[0\\] \\(counted\\): \\$\\.do: command count observes, so it's a verification step.*CLI-03 +[^\\n]*scenario C-003 steps\\[0\\] \\(wipe\\): \\$\\.with\\.args\\[0\\]: \\$\\{secret\\.key\\} can't be passed to a command.*CLI-01 +[^\\n]*proctor/environments/selfcheck/drivers-refusals/proctor\\.yaml: drivers\\.cli\\.policy: commands\\.unused: no step of the listed specifications uses this entry.*"
+
+      - id: timed-out-counts
+        do: cli.run
+        with: { command: drivers-validate-refusals }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "scenario C-001 steps[1] (exit-code-only)" }
+          excludes: { $.stdout_text: "steps[3] (timed-out)" }
 
   - id: DRV-003
     name: validate sees the browser driver describe a click as an act its page read doesn't check, and open and fill as changing nothing on the server
@@ -135,7 +144,7 @@ scenarios:
             $.stdout_text: "(?s).*\nERROR +instance 1: driver cli: configure was refused: invalid_request: policy: commands\\.bare: argument 1 \\(scripts/build\\.sh\\) is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\); policy: commands\\.folder: argument 1 \\(scripts\\) is in the repository's unprotected tree[^;]*;[^;]*name a folder outside the repository[^;]*\\(CLI-04\\); policy: commands\\.long: argument 1 \\(--file=scripts/build\\.sh\\) \\(scripts/build\\.sh\\) is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\); policy: commands\\.program: program scripts/build\\.sh is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\); policy: commands\\.runner: program [^ ]*/drivers-cli-located/bin/make reads Makefile, makefile or GNUmakefile from its working folder, the repository root, which is in the repository's unprotected tree[^;]*;[^;]*/checks/Makefile[^;]*\\(CLI-04\\); policy: commands\\.short: argument 1 \\(-f=scripts/build\\.sh\\) \\(scripts/build\\.sh\\) is in the repository's unprotected tree[^;]*;[^;]*\\(CLI-04\\)\n.*"
 
   - id: DRV-010
-    name: a run on the loopback simulators fails a read that finds a secret in telemetry, judges overflow on the otel, http fake and cli facts, judges an application's own truncated field as data, sends the thinking and compaction blocks a scenario's respond gives, keeps only the start of a long value in the report, keeps credentials and cookies out of the report, reports a cli timeout as -1, checks a file named after = before running, sends a saved value with a slash as one path segment, and ends eventually at the first driver error
+    name: a run on the loopback simulators fails a read that finds a secret in telemetry, judges overflow on the otel, http fake and cli facts, judges an application's own truncated field as data, sends the thinking and compaction blocks a scenario's respond gives and splits a stream it asks to, sends cache counts, tool call ids and raw blocks and leaves usage out when told, stalls a stream until the client gives up, refuses a request the AI API would refuse before a queued answer is used, keeps a long body whole and hashes the bytes a request sent, keeps only the start of a long value in the report and says where a value the terminal cuts is whole, keeps credentials and cookies out of the report, reports a cli timeout as -1, checks a file named after = before running, sends a saved value with a slash as one path segment, and ends eventually at the first driver error
     steps:
       - id: run
         do: cli.run
@@ -198,6 +207,18 @@ scenarios:
             "$.stdout_json.scenarios[10].steps[0].assertions[1].target": "$.stdout_json"
             "$.stdout_json.scenarios[10].steps[0].assertions[1].expected": ["item-000000"]
             "$.stdout_json.scenarios[10].steps[0].assertions[1].actual_cut": 840001
+            "$.stdout_json.scenarios[11].id": "J-012"
+            "$.stdout_json.scenarios[11].result": "PASS"
+            "$.stdout_json.scenarios[12].id": "J-013"
+            "$.stdout_json.scenarios[12].result": "FAIL"
+            "$.stdout_json.scenarios[13].id": "J-014"
+            "$.stdout_json.scenarios[13].result": "PASS"
+            "$.stdout_json.scenarios[14].id": "J-015"
+            "$.stdout_json.scenarios[14].result": "PASS"
+            "$.stdout_json.scenarios[15].id": "J-016"
+            "$.stdout_json.scenarios[15].result": "PASS"
+            "$.stdout_json.scenarios[16].id": "J-017"
+            "$.stdout_json.scenarios[16].result": "PASS"
           contains:
             "$.stdout_json.scenarios[0].steps[0].evidence.request_excerpt": "{\"key\":\"token\",\"value\":{\"stringValue\":\"[redacted]\"}}"
             "$.stdout_json.scenarios[0].steps[1].message": "secret \"leak\" is in the telemetry at $.spans[0].attributes.token (shown as [redacted])"
@@ -216,7 +237,19 @@ scenarios:
           matches:
             "$.stdout_json.scenarios[5].steps[0].duration_ms": "^([0-9]{1,3}|[1-3][0-9]{3})(\\.[0-9]+)?$"
             "$.stdout_json.scenarios[10].steps[0].assertions[1].actual": '^\["item-000000","item-000001","item-000002",.*'
-          length: { $.stdout_json.scenarios: 11 }
+          length: { $.stdout_json.scenarios: 17 }
+      - id: cut-values
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/drivers-judged/proctor.yaml, --only, "J-011,J-013"]
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 1 }
+          contains:
+            $.stdout_text:
+              - "… (840001 bytes of JSON); the JSON report (--json or --report FILE) keeps its first 64 KiB\n"
+              - "… (1000 bytes); the JSON report (--json or --report FILE) holds the whole value\n"
 
   - id: DRV-011
     name: the totp driver computes in setup and steps without an expectation, waits for a later time step for a second code of the same secret, holds back only the secret the binding's used_until names and not a URI a step saved, fails at once when that step starts after the deadline, and refuses a bad seed or URI, a secret in another argument, a wait, a compute step in cleanup and a used_until without its secret
@@ -498,7 +531,7 @@ scenarios:
             $.stdout_text: "(?s)^.*\nINVALID   FIX-03  [^\n]*\\(in-setup\\): \\$\\.do: reading what the application sent a fake is a verification step[^\n]*\nINVALID   FAKE-01 [^\n]*\\(two-kinds\\): \\$\\.with\\.on_open\\[0\\]: a frame needs exactly one of json, text and binary\nINVALID   FAKE-01 [^\n]*\\(refuse-and-open\\): \\$\\.with: a refused handshake opens no connection, so refuse can't come with on_open\nINVALID   FAKE-01 [^\n]*\\(copy-outside-json-rule\\): [^\n]*copies from the message a rule matched, so only a reply of a rule with match\\.json can hold it\nINVALID   FAKE-01 [^\n]*\\(reserved-close\\): \\$\\.with\\.route: route takes a route id from the route file, not a reference[^\n]*\nINVALID   FAKE-01 [^\n]*\\(reserved-close\\): \\$\\.with\\.close\\.code: a close code must be 1000 to 1014 \\(but not 1004, 1005 or 1006\\) or 3000 to 4999, not 1006\n.*RESULT: INVALID \\(exit 3, local, non-authoritative\\)\n$"
 
   - id: DRV-015
-    name: the cli driver runs a program on a terminal, keeps the screen it draws, types text, keys and pastes into it as the program's modes say, a paste's hidden end marker included, answers its background question, follows the alternate screen and a resize, shows whether it gave the terminal back but not through a wrapper, gives it TERM unless the step or the binding sets it, stops one still running when its scenario ends, and Ctrl+C stops it with SIGINT; the proof names its session, validate names the feature, a program without a terminal has no screen, and validate refuses what a terminal program can't take and an absence-only wait on a screen or output, also beside a bound on a time
+    name: the cli driver runs a program on a terminal, keeps the screen it draws with its colors and text styles, types text, keys and pastes into it as the program's modes say, a paste's hidden end marker included, answers its background question, follows the alternate screen and a resize, shows whether it gave the terminal back but not through a wrapper, gives it TERM unless the step or the binding sets it, stops one still running when its scenario ends, and Ctrl+C stops it with SIGINT; the proof names its session, validate names the feature, a program without a terminal has no screen, and validate refuses what a terminal program can't take and an absence-only wait on a screen or output, also beside a bound on a time
     steps:
       - id: run
         do: cli.run
@@ -526,7 +559,17 @@ scenarios:
             "$.stdout_json.scenarios[5].result": PASS
             "$.stdout_json.scenarios[6].id": TT-007
             "$.stdout_json.scenarios[6].result": PASS
-          length: { $.stdout_json.scenarios: 7 }
+            "$.stdout_json.scenarios[7].id": TT-008
+            "$.stdout_json.scenarios[7].result": PASS
+            "$.stdout_json.scenarios[8].id": TT-009
+            "$.stdout_json.scenarios[8].result": PASS
+            "$.stdout_json.scenarios[9].id": TT-010
+            "$.stdout_json.scenarios[9].result": ERROR
+            "$.stdout_json.scenarios[9].steps[3].message": "stdin: command tui runs on a terminal: Alt+!: with the kitty keyboard protocol on, a terminal sends a key by its place on the keyboard, which depends on the layout, so the driver sends Alt only with a letter or a digit then (CLI-07)"
+            "$.stdout_json.scenarios[10].id": TT-011
+            "$.stdout_json.scenarios[10].result": ERROR
+            "$.stdout_json.scenarios[10].steps[3].message": "stdin: command tui runs on a terminal: the program turned on the kitty keyboard protocol's flags 9, which send typed text as escape codes too, and the driver types text and keys only as a terminal does without flags 8 and 16 (CLI-07)"
+          length: { $.stdout_json.scenarios: 11 }
           contains:
             "$.stdout_json.drivers[0].proofs[2].detail": "; a command with terminal: true (term, term-bound, tui, waiting) leads a session of its own on the terminal the driver opened, and its process group, the session's first, is the group the keeper and the close stop; a process the program moves to another group of the session, as a shell's job control does, isn't stopped, though closing the terminal sends the session SIGHUP"
       - id: feature
@@ -536,7 +579,7 @@ scenarios:
           args: [-c, proctor/environments/selfcheck/drivers-cli-terminal/proctor.yaml]
         expect:
           equal: { $.exit_code: 0 }
-          matches: { $.stdout_text: "(?s).*(These specifications use cli\\.terminal, which isn't in a release yet: [^\n]* names 0\\.17\\.0, the release it is labelled for\\.|The lowest release with every feature these specifications use is 0\\.17\\.0, which brought cli\\.terminal \\().*" }
+          matches: { $.stdout_text: "(?s).*(These specifications use cli\\.screen_spans, cli\\.terminal_keyboard_modes, which aren't in a release yet: [^\n]* names 0\\.21\\.0, the release it is labelled for\\.|The lowest release with every feature these specifications use is 0\\.21\\.0, which brought cli\\.screen_spans \\().*" }
       - id: refusals
         do: cli.run
         with:
@@ -556,8 +599,8 @@ scenarios:
               - { rule: EXE-01, message: "scenario TI-001 steps[1] (start): with.background: must match the pattern ^#[0-9a-fA-F]{6}$" }
               - { rule: CLI-07, message: "scenario TI-001 steps[1] (start): $.with: command tui runs on a terminal, which has no stdin to fill or close when it starts; type into it with cli.stdin once it runs" }
               - { rule: CLI-07, message: "scenario TI-001 steps[2] (keys): $.with.close: close is for a program that reads pipes, and keys and paste for one on a terminal, which has no stdin to close; give one or the other" }
-              - { rule: CLI-07, message: "scenario TI-001 steps[2] (keys): $.with.keys[0]: unknown key \"Return\"; the keys are Enter, Tab, Shift+Tab, Backspace, Esc, Space, Up, Down, Left, Right, Home, End, Insert, Delete, PageUp, PageDown, F1 to F12, Ctrl+A to Ctrl+Z, and Alt+ followed by one printable ASCII character" }
-              - { rule: CLI-07, message: "scenario TI-001 steps[2] (keys): $.with.keys[1]: unknown key \"Ctrl+1\"; the keys are Enter, Tab, Shift+Tab, Backspace, Esc, Space, Up, Down, Left, Right, Home, End, Insert, Delete, PageUp, PageDown, F1 to F12, Ctrl+A to Ctrl+Z, and Alt+ followed by one printable ASCII character" }
+              - { rule: CLI-07, message: "scenario TI-001 steps[2] (keys): $.with.keys[0]: unknown key \"Return\"; the keys are Enter, Tab, Shift+Tab, Backspace, Esc, Space, Up, Down, Left, Right, Home, End, Insert, Delete, PageUp, PageDown, F1 to F12, Ctrl+A to Ctrl+Z, Ctrl+Space (NUL), Alt+ followed by one printable ASCII character, and Enter, Up, Down, Left, Right, Home and End after one or more of Ctrl+, Alt+ and Shift+, in that order, such as Shift+Enter or Ctrl+Shift+Left" }
+              - { rule: CLI-07, message: "scenario TI-001 steps[2] (keys): $.with.keys[1]: unknown key \"Ctrl+1\"; the keys are Enter, Tab, Shift+Tab, Backspace, Esc, Space, Up, Down, Left, Right, Home, End, Insert, Delete, PageUp, PageDown, F1 to F12, Ctrl+A to Ctrl+Z, Ctrl+Space (NUL), Alt+ followed by one printable ASCII character, and Enter, Up, Down, Left, Right, Home and End after one or more of Ctrl+, Alt+ and Shift+, in that order, such as Shift+Enter or Ctrl+Shift+Left" }
               - { rule: EXE-01, message: "scenario TI-001 steps[3] (resize): with.cols: must be at most 500" }
               - { rule: TIME-14, message: "scenario TI-001 steps[5] (gone): eventually: cli.screen reports what has arrived so far, so expectations that only say what must not be there (none, absent, excludes, at_most, a count or length of 0, equal to false, 0 or an empty value, or differs from anything else) all hold at the first sample, before anything arrives, and eventually passes there; a lower bound on a time, a fact whose name ends in _ms such as duration_ms, passes once time goes by, whether or not anything arrived; watch for it over a window with consistently or never instead, or add an expectation that holds only once something has arrived (any, a count or length above 0, at_least above 0 on a fact that isn't a time, present, contains, matches, differs from false, 0 or an empty value, or equal to another value, such as $.exited: true)" }
               - { rule: CLI-07, message: "scenario TI-001 steps[6] (piped): $.with: cols, rows and background are for a command with terminal: true; command piped runs with pipes" }
@@ -587,3 +630,341 @@ scenarios:
             "$.stdout_json.scenarios[0].steps[6].result": PASS
             "$.stdout_json.scenarios[0].handles[1].message": "driver cli stopped when Proctor closed the handle piped, so close wasn't sent and Proctor can't confirm the handle was closed"
           length: { $.stdout_json.scenarios: 1, "$.stdout_json.scenarios[0].steps": 7 }
+
+  - id: DRV-017
+    name: fs.read format jsonl gives each newline-ended record and a cut-short last line apart, a blank line is a parse_error naming it, and cli results give stdout_jsonl and stdout_jsonl_tail
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: drivers-jsonl }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.summary.passed: 3
+            $.stdout_json.scenarios[0].id: L-001
+            $.stdout_json.scenarios[1].id: L-002
+            $.stdout_json.scenarios[2].id: L-003
+
+  - id: DRV-018
+    name: a cli policy's defaults give every command their fixed_env, env, dir, timeout and grace, a command's own values replace them and its env and fixed_env join them, validate names the feature, and the driver refuses a variable in two families across defaults and a command, a default env listed again, an empty defaults or one with another key, a bad default once, at defaults, and a grace and timeout from two places, naming both
+    steps:
+      - id: run
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/drivers-cli-defaults/proctor.yaml, --json]
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            "$.stdout_json.scenarios[0].id": DEF-001
+            "$.stdout_json.scenarios[0].result": PASS
+            "$.stdout_json.scenarios[1].id": DEF-002
+            "$.stdout_json.scenarios[1].result": PASS
+            "$.stdout_json.scenarios[2].id": DEF-003
+            "$.stdout_json.scenarios[2].result": PASS
+          matches:
+            "$.stdout_json.scenarios[0].steps[1].action.summary": "observe command slow got SIGTERM with its process group 1s before the command's timeout of 3s \\(defaults\\.timeout\\), its grace, and ended within it, exit code 0, after [0-9]+ ms; to give it longer, raise defaults\\.timeout in the cli driver's policy in proctor\\.yaml, or give the command a timeout of its own"
+          length: { $.stdout_json.scenarios: 3 }
+      - id: feature
+        do: cli.run
+        with:
+          command: commands-validate
+          args: [-c, proctor/environments/selfcheck/drivers-cli-defaults/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "(?s).*(These specifications use cli\\.policy_defaults, which isn't in a release yet: [^\n]* names 0\\.21\\.0, the release it is labelled for\\.|The lowest release with every feature these specifications use is 0\\.21\\.0, which brought cli\\.policy_defaults \\().*" }
+      - id: refusals
+        do: cli.run
+        with:
+          command: commands-validate
+          args: [--json, -c, proctor/environments/selfcheck/drivers-cli-defaults-invalid/proctor.yaml]
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.errors[0]: "driver cli: configure was refused: invalid_request: policy: commands.binding.env[0] LEVEL is also in defaults.fixed_env; give each variable once: env for a value from the binding, fixed_env for a value fixed here, step_env for one a step sets; policy: commands.fixed.fixed_env.TOKEN is also in defaults.env; give each variable once: env for a value from the binding, fixed_env for a value fixed here, step_env for one a step sets; policy: commands.repeat.env[0] TOKEN is also in defaults.env, which gives it to every command; leave it out here; policy: commands.stepped.step_env[0] TOKEN is also in defaults.env; give each variable once: env for a value from the binding, fixed_env for a value fixed here, step_env for one a step sets; policy: defaults: env[1] \"1BAD\" isn't a variable name; policy: commands.half: grace 3s (defaults.grace) is more than half of timeout 5s (commands.half.timeout); the command must have at least half its timeout before SIGTERM, so shorten grace or raise timeout (CLI-01)"
+            $.stdout_json.errors[1]: "driver empty: configure was refused: invalid_request: policy: defaults is empty; give it at least one of fixed_env, env, dir, timeout and grace, or leave it out (CLI-01)"
+            $.stdout_json.errors[2]: "proctor.yaml: drivers.keys.policy.defaults: unknown key \"program\" (allowed: dir, env, fixed_env, grace, timeout)"
+            $.stdout_json.errors[3]: "proctor.yaml: drivers.keys.policy.defaults: unknown key \"step_env\" (allowed: dir, env, fixed_env, grace, timeout)"
+          length: { $.stdout_json.errors: 4 }
+
+  - id: DRV-019
+    name: the cli driver drives a JSON-RPC program over stdio on this machine and through a wrapper, answering its requests from the start's answers and from a reply, reading invalid lines, a repeated id and the limits past which it stops reading, and refusing a request nothing answers, a reply to a request it isn't waiting on or one already answered, and cli.output, cli.stdin text, cli.rpc and cli.messages where they don't fit; validate names the feature
+    steps:
+      - id: run
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/drivers-cli-rpc/proctor.yaml, --json]
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: error
+            "$.stdout_json.scenarios[0].id": RP-001
+            "$.stdout_json.scenarios[0].result": PASS
+            "$.stdout_json.scenarios[1].id": RP-002
+            "$.stdout_json.scenarios[1].result": PASS
+            "$.stdout_json.scenarios[2].id": RP-003
+            "$.stdout_json.scenarios[2].result": ERROR
+            "$.stdout_json.scenarios[2].handles[0].close": closed
+            "$.stdout_json.scenarios[2].steps[1].cause": timeout
+            "$.stdout_json.scenarios[2].steps[1].message": "command server didn't answer request 1 (hang) before the step's deadline; a reply that comes later shows in cli.messages"
+            "$.stdout_json.scenarios[3].id": RP-004
+            "$.stdout_json.scenarios[3].result": PASS
+            "$.stdout_json.scenarios[4].id": RP-005
+            "$.stdout_json.scenarios[4].result": ERROR
+            "$.stdout_json.scenarios[4].handles[0].close": closed
+            "$.stdout_json.scenarios[4].steps[2].cause": invalid_request
+            "$.stdout_json.scenarios[4].steps[2].message": "rpc: command server: the program has sent no request with id 42, and none of its requests waits for a reply (CLI-07)"
+            "$.stdout_json.scenarios[5].id": RP-006
+            "$.stdout_json.scenarios[5].result": ERROR
+            "$.stdout_json.scenarios[5].handles[0].close": closed
+            "$.stdout_json.scenarios[5].steps[4].cause": invalid_request
+            "$.stdout_json.scenarios[5].steps[4].message": "rpc: command server: its request \"q1\" (confirm, message 3) was already answered, by cli.rpc; a request gets one reply (CLI-07)"
+            "$.stdout_json.scenarios[6].id": RP-007
+            "$.stdout_json.scenarios[6].result": ERROR
+            "$.stdout_json.scenarios[6].handles[0].close": closed
+            "$.stdout_json.scenarios[6].steps[2].message": "output: command server speaks JSON-RPC on its stdout; read what it sent with cli.messages, which also gives its exit code and stderr (CLI-07)"
+            "$.stdout_json.scenarios[7].id": RP-008
+            "$.stdout_json.scenarios[7].result": ERROR
+            "$.stdout_json.scenarios[7].handles[0].close": closed
+            "$.stdout_json.scenarios[7].steps[2].message": "rpc: command plain doesn't speak JSON-RPC; give it rpc: lines in the cli driver's policy, or write its stdin with cli.stdin (CLI-07)"
+            "$.stdout_json.scenarios[8].id": RP-009
+            "$.stdout_json.scenarios[8].result": ERROR
+            "$.stdout_json.scenarios[8].handles[0].close": closed
+            "$.stdout_json.scenarios[8].steps[2].message": "messages: command plain doesn't speak JSON-RPC, so it has no messages; give it rpc: lines in the cli driver's policy, or read what it wrote with cli.output (CLI-07)"
+            "$.stdout_json.scenarios[9].id": RP-010
+            "$.stdout_json.scenarios[9].result": ERROR
+            "$.stdout_json.scenarios[9].handles[0].close": closed
+            "$.stdout_json.scenarios[9].steps[2].result": PASS
+            "$.stdout_json.scenarios[9].steps[3].message": "stdin: command server speaks JSON-RPC on its stdin, so a step sends it messages with cli.rpc; cli.stdin can only close its stdin, with close: true (CLI-07)"
+            "$.stdout_json.scenarios[10].id": RP-011
+            "$.stdout_json.scenarios[10].result": PASS
+            "$.stdout_json.scenarios[11].id": RP-012
+            "$.stdout_json.scenarios[11].result": PASS
+            "$.stdout_json.scenarios[12].id": RP-013
+            "$.stdout_json.scenarios[12].result": PASS
+          length: { $.stdout_json.scenarios: 13 }
+      - id: feature
+        do: cli.run
+        with:
+          command: commands-validate
+          args: [-c, proctor/environments/selfcheck/drivers-cli-rpc/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "(?s).*(These specifications use cli\\.rpc, which isn't in a release yet: [^\n]* names 0\\.21\\.0, the release it is labelled for\\.|The lowest release with every feature these specifications use is 0\\.21\\.0, which brought cli\\.rpc \\().*" }
+
+  - id: DRV-020
+    name: validate refuses rpc on a command that isn't started or runs on a terminal, and what a JSON-RPC program's steps can't take, and EXE-07 doesn't count a read on a handle opened after the cli.rpc it should check, or none
+    steps:
+      - id: policy
+        do: cli.run
+        with:
+          command: commands-validate
+          args: [-c, proctor/environments/selfcheck/drivers-cli-rpc-policy/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 3 }
+          contains:
+            $.stdout_text: "INVALID   driver cli: configure was refused: invalid_request: policy: commands.lone: rpc is only for a command a step starts: add start: true, since a step sends the program messages with cli.rpc and reads what it sends with cli.messages while it runs; policy: commands.screen: rpc and terminal can't go together: a program that speaks JSON-RPC reads its messages from a pipe on stdin and writes them to one on stdout, not a terminal; give the command one of them (CLI-07)\n"
+      - id: refusals
+        do: cli.run
+        with:
+          command: commands-validate
+          args: [--json, -c, proctor/environments/selfcheck/drivers-cli-rpc-invalid/proctor.yaml]
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+          length:
+            $.stdout_json.report.findings: 26
+          count:
+            $.stdout_json.report.findings: { where: { rule: EXE-07 }, is: 3 }
+          any:
+            $.stdout_json.report.findings:
+              - { rule: CLI-07, message: "scenario RI-001 steps[0] (run): $.do: command server speaks JSON-RPC on its stdin and stdout, so a step starts it with cli.start, sends it messages with cli.rpc and reads what it sends with cli.messages; cli.run can't run it" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[1] (start): $.with: command server speaks JSON-RPC on its stdin, so cli.start can't write to it or close it; send it messages with cli.rpc once it runs" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[1] (start): $.with.answers[0]: a rule answers with exactly one of result and error" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[1] (start): $.with.answers[1].match.method: method must be written out; it can't hold $${...}" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[1] (start): $.with.answers[1].match.params['$.name']: matches must be written out; a pattern can't hold $${...}" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[1] (start): $.with.answers[2].match.method: method must be the method name the program's request has, such as roots/list" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[1] (start): $.with.answers[2].delay: delay must be 1ms to 1m, not 2m" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[1] (start): $.with.answers[3].match.params: params must map paths in the request's params, such as $.name, to an exact JSON value, { matches: <RE2> } or { contains: <value> }" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[1] (start): $.with.answers[3].delay: delay must be a duration such as 200ms, not \"soon\"" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[2] (plain): $.with.answers: answers is for a command with rpc: lines; command plain doesn't speak JSON-RPC" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[3] (nothing): $.with.method: method is required: the method to call, such as tools/list, or reply_to to answer the program's request" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[4] (mixed): $.with.method: method is for a request or a notification; a reply to the program's request takes reply_to and result or error" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[4] (mixed): $.with.notify: notify is for a request or a notification; a reply to the program's request takes reply_to and result or error" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[4] (mixed): $.with: a reply takes exactly one of result and error" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[5] (stray): $.with.result: result is for a reply to the program's request, which names it with reply_to" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[5] (stray): $.with.method: method must be written out; it can't hold $${...}" }
+              - { rule: CLI-03, message: "scenario RI-001 steps[6] (secret): $.with.params.token: $${secret.token} can't be passed to a command; give it a secret through env and the binding's <NAME>_env" }
+              - { rule: EXE-01, message: "scenario RI-001 steps[7] (typed): with.notify: expected boolean, got string" }
+              - { rule: EXE-01, message: "scenario RI-001 steps[7] (typed): with.params: expected object or array, got string" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[8] (read): $.with.after: after takes a whole number or a saved mark written as the whole value, such as \"$${mark}\" saved from $.last_seq" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[8] (read): $.with.where['$.kind']: where path $.kind names \"kind\", which a message entry doesn't have; its fields are seq, at, type, id, method, params, result, error, answered_by, text, problem" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[8] (read): $.with.where: $.method: invalid RE2 pattern: error parsing regexp: missing closing ): `^(?:()$`" }
+              - { rule: EXE-07, message: "scenario RI-002 step call acts, but no later step of the scenario checks the state it changed: add a later step that observes it, on the same driver or one sharing its policy (policy_from), that reads session, or on another driver, that reads a target a relation in proctor.yaml says this act shows (relations); not counted: step read reads what step call changed, but neither its inputs nor its expectations use a value tied to step call: $${run.id}, a $${uuid.<label>}, a saved value, the whole of a value step call sends or an identity value in its target; it doesn't read what has arrived on a handle opened at or before step call; and no earlier step makes the same read expecting something else before step call, so what an earlier run left could pass it. The read counts with at least one expectation, an accepted credential and an outcome its driver counts as reading state (for http a 2xx, 3xx, 404, 409, 410, 412 or 423 status), when it is tied to this act: its inputs or expectations use $${run.id}, a $${uuid.<label>}, a saved value, the whole of a value this act sends or an identity value in its target, it reads what has arrived on a handle opened at or before this act, or an earlier step makes the same read before this act and expects something else. Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check" }
+
+  - id: DRV-021
+    name: cli.signal sends a signal to a started program's process group, whose trap runs, or with to program to the program alone, SIGKILL to the group ends the program but not its keeper, which stays outside the group, STOP and TSTP stop the group and CONT resumes it, and a stopped program acts on its timeout's SIGTERM, which SIGCONT follows; cli.run and cli.output give what a program that fills 64 MiB used, in KiB; with when output, cli.signal waits for the program's stdout or screen to match, then signals at once, saying how long after the match, and sends nothing when the deadline passes, the program exits or its stdout passes what the driver keeps first
+    steps:
+      - id: run
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/drivers-cli-signals/proctor.yaml, --json]
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: error
+            "$.stdout_json.scenarios[0].id": SIG-001
+            "$.stdout_json.scenarios[0].result": PASS
+            "$.stdout_json.scenarios[1].id": SIG-002
+            "$.stdout_json.scenarios[1].result": PASS
+            "$.stdout_json.scenarios[2].id": SIG-003
+            "$.stdout_json.scenarios[2].result": PASS
+            "$.stdout_json.scenarios[3].id": SIG-004
+            "$.stdout_json.scenarios[3].result": PASS
+            "$.stdout_json.scenarios[4].id": SIG-005
+            "$.stdout_json.scenarios[4].result": PASS
+            "$.stdout_json.scenarios[5].id": SIG-006
+            "$.stdout_json.scenarios[5].result": PASS
+            "$.stdout_json.scenarios[6].id": RU-001
+            "$.stdout_json.scenarios[6].result": PASS
+            "$.stdout_json.scenarios[7].id": WO-001
+            "$.stdout_json.scenarios[7].result": PASS
+            "$.stdout_json.scenarios[8].id": WO-002
+            "$.stdout_json.scenarios[8].result": PASS
+            "$.stdout_json.scenarios[9].id": WO-003
+            "$.stdout_json.scenarios[9].result": PASS
+            "$.stdout_json.scenarios[10].id": WO-004
+            "$.stdout_json.scenarios[10].result": ERROR
+            "$.stdout_json.scenarios[10].steps[1].cause": timeout
+            "$.stdout_json.scenarios[10].cleanup": PASS
+            "$.stdout_json.scenarios[11].id": WO-005
+            "$.stdout_json.scenarios[11].result": ERROR
+            "$.stdout_json.scenarios[11].steps[1].cause": query_error
+            "$.stdout_json.scenarios[12].id": WO-006
+            "$.stdout_json.scenarios[12].result": ERROR
+            "$.stdout_json.scenarios[12].steps[1].cause": query_error
+            "$.stdout_json.scenarios[12].cleanup": PASS
+          length: { $.stdout_json.scenarios: 13 }
+          matches:
+            "$.stdout_json.scenarios[10].steps[1].message": "command sleeping: its stdout didn't match \"never-printed\" in the 1\\d\\d\\d ms until the step's deadline, so no signal was sent; give the step a longer timeout, or read what the program wrote with cli\\.output"
+            "$.stdout_json.scenarios[11].steps[1].message": "command quitting exited 7 after \\d+ ms, before its stdout matched \"checkpoint\", so no signal was sent \\(CLI-07\\)"
+            "$.stdout_json.scenarios[12].steps[1].message": "command flooding wrote \\d+ bytes to stdout, past the 1048576 the driver keeps, without matching \"checkpoint\", so it can't match any more; no signal was sent \\(CLI-07\\)"
+      - id: feature
+        do: cli.run
+        with:
+          command: commands-validate
+          args: [-c, proctor/environments/selfcheck/drivers-cli-signals/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "(?s).*(These specifications use cli\\.resource_usage, cli\\.signal_stop, cli\\.signal_to, cli\\.signal_when_output, which aren't in a release yet: [^\n]* names 0\\.21\\.0, the release it is labelled for\\.|The lowest release with every feature these specifications use is 0\\.21\\.0, which brought cli\\.resource_usage \\().*" }
+
+  - id: DRV-022
+    name: with the binding known, cli.signal refuses STOP and CONT through a wrapper and the process group through proctor-sandbox, and takes TSTP through a wrapper and to program through the sandbox, and a claim or save on what a program used is refused through a wrapper, where the fact has none
+    steps:
+      - id: run
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/drivers-cli-signals-invalid/proctor.yaml, --json]
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+          contains:
+            "$.stdout_json.instances.runs[0].problem":
+              - "CLI-07: proctor/environments/selfcheck/drivers-cli-signals-invalid/specs/refusals.yaml: scenario SR-001 steps[1] (stop): $.with.signal: SIGSTOP can't go through the binding's wrapper /usr/bin/env: SIGSTOP would stop the wrapper, not the program, since no process can catch SIGSTOP to pass it on, and SIGCONT would continue only the wrapper; check stopping a command run without a wrapper or in the binding's container; "
+              - "CLI-07: proctor/environments/selfcheck/drivers-cli-signals-invalid/specs/refusals.yaml: scenario SR-001 steps[2] (continue): $.with.signal: SIGCONT can't go through the binding's wrapper /usr/bin/env: "
+              - "CLI-07: proctor/environments/selfcheck/drivers-cli-signals-invalid/specs/refusals.yaml: scenario SR-002 steps[1] (default): $.with.to: the binding's wrapper is proctor-sandbox, whose container's init passes a signal on to the program alone, never to what the program started in the container, so a signal can't reach the process group; give to: program; "
+              - "CLI-07: proctor/environments/selfcheck/drivers-cli-signals-invalid/specs/refusals.yaml: scenario SR-002 steps[2] (group): $.with.to: the binding's wrapper is proctor-sandbox"
+              - "CLI-05: proctor/environments/selfcheck/drivers-cli-signals-invalid/specs/refusals.yaml: scenario SR-003 steps[0] (run): $.expect.at_most: $.max_rss_kib: the fact has no max_rss_kib here: the program runs through the binding's wrapper /usr/bin/env, and the driver waits on the wrapper, so the number would describe the wrapper, such as proctor-sandbox's docker client, not the program; have the program measure what it uses and print it"
+              - "CLI-05: proctor/environments/selfcheck/drivers-cli-signals-invalid/specs/refusals.yaml: scenario SR-003 steps[0] (run): $.save.cpu: $.cpu_user_ms: the fact has no cpu_user_ms here: "
+              - "CLI-05: proctor/environments/selfcheck/drivers-cli-signals-invalid/specs/refusals.yaml: scenario SR-003 steps[2] (ended): $.expect.present: $.cpu_system_ms: the fact has no cpu_system_ms here: "
+          excludes:
+            "$.stdout_json.instances.runs[0].problem": [(suspend), (program), (read)]
+
+  - id: DRV-023
+    name: validate refuses an observe cli step whose only claims are on what the program used, which shows nothing about what it read, and a cli.signal when output that is too long, holds a reference, isn't a pattern or matches an empty text
+    steps:
+      - id: validate
+        do: cli.run
+        with:
+          command: commands-validate
+          args: [--json, -c, proctor/environments/selfcheck/drivers-cli-signals-refused/proctor.yaml]
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+          length:
+            $.stdout_json.report.findings: 5
+          any:
+            $.stdout_json.report.findings:
+              - { rule: CLI-07, message: "scenario SF-002 steps[1] (long): $.with.when.output: when.output holds 1025 bytes; at most 1024 are allowed" }
+              - { rule: CLI-07, message: "scenario SF-002 steps[2] (reference): $.with.when.output: when.output can't hold $${...}: the pattern is written as it is, so what the program writes is matched against fixed text" }
+              - { rule: CLI-07, message: "scenario SF-002 steps[3] (unreadable): $.with.when.output: when.output isn't a pattern the driver can read (RE2 syntax): error parsing regexp: missing closing ): `ready(`" }
+              - { rule: CLI-07, message: "scenario SF-002 steps[4] (empty-match): $.with.when.output: when.output \"x*\" matches an empty text, so it would match before the program wrote anything; give a pattern that needs what the program writes, such as listening on" }
+              - { rule: EXE-03, message: "scenario SF-001 steps[0] (alone): $.expect: an observe command must make a claim that a run printing nothing and exiting at once would fail, such as contains on $.stdout_text, any claim on a field of $.stdout_json or $.stdout_jsonl, or $.timed_out: true; claims on $.exit_code, $.cpu_user_ms, $.cpu_system_ms and $.max_rss_kib, and claims such a run meets, such as $.timed_out: false, an equal of an empty text, absent, excludes or none, show nothing about what the command read, so they don't count" }
+
+  - id: DRV-024
+    name: proctor-sim mcp serves a scripted MCP server over Streamable HTTP to the mcp driver, sending a progress notification and a request on the call's event stream and answering from the client's reply, -32601 for a method it doesn't know, a fill, and a script's tool set, and over stdio through its relay, a cli program, with a stderr line, a request answered from the reply, a pushed notification and a line that isn't JSON; the fake records each session and message, with what its file redacts hidden; the sim refuses a bad file, its file is proven, validate names the feature, and validate refuses wrong mcp fake steps
+    steps:
+      - id: run
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/drivers-mcp-sim/proctor.yaml, --json]
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.summary.scenarios: 6
+            $.stdout_json.summary.passed: 6
+            "$.stdout_json.scenarios[0].id": MS-001
+            "$.stdout_json.scenarios[4].id": MS-005
+            "$.stdout_json.scenarios[5].id": MS-101
+            "$.stdout_json.drivers[1].name": notes
+            "$.stdout_json.drivers[1].proofs[0].name": sim_file
+            "$.stdout_json.drivers[1].proofs[0].status": proven
+      - id: feature
+        do: cli.run
+        with:
+          command: commands-validate
+          args: [-c, proctor/environments/selfcheck/drivers-mcp-sim/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "(?s).*(These specifications use [^\n]*fake\\.mcp, which [^\n]* in a release yet: [^\n]* names 0\\.21\\.0, the release it is labelled for\\.|The lowest release with every feature these specifications use is 0\\.21\\.0, which brought cli\\.stdout_jsonl \\([^\n]*stdio\\.yaml scenario MS-101 step initialized\\)\\.).*" }
+      - id: refusals
+        do: cli.run
+        with:
+          command: commands-validate
+          args: [--json, -c, proctor/environments/selfcheck/drivers-mcp-sim-invalid/proctor.yaml]
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+          length:
+            $.stdout_json.report.findings: 17
+          any:
+            $.stdout_json.report.findings:
+              - { rule: FAKE-01, message: "scenario MS-201 steps[0] (two-actions): $.with.push[0]: an action is a mapping with exactly one of result, error, notify, request, tools, delay, hang, raw, stderr, close" }
+              - { rule: FAKE-01, message: "scenario MS-201 steps[1] (answer-in-push): $.with.push[0]: result answers a request, and these actions answer none" }
+              - { rule: FAKE-01, message: "scenario MS-201 steps[2] (reply-before-request): $.with.on_message[0].then[0].result.text: \"{{reply.result}}\" copies from the client's reply to an earlier request action of the same list, and none comes before it" }
+              - { rule: FAKE-01, message: "scenario MS-201 steps[3] (unanswered): $.with.on_message[0].then: a rule for request tools/list must answer it: give result or error, or hang to never answer, or close to end the session" }
+              - { rule: FAKE-01, message: "scenario MS-201 steps[4] (after-hang): $.with.server: server takes a server id from the sim's file, not a reference, so the step's target is fixed" }
+              - { rule: FAKE-01, message: "scenario MS-201 steps[4] (after-hang): $.with.on_message[0].then[1]: nothing can follow hang, which ends the list" }
+              - { rule: FAKE-01, message: "scenario MS-201 steps[4] (after-hang): $.with.on_message[0].then[1].stderr: stderr is one line; the relay ends it with a line break" }
+              - { rule: FAKE-01, message: "scenario MS-201 steps[5] (nothing): $.with.for: for \"2h\" must be a duration from 1s to 1h, such as 5m" }
+              - { rule: FAKE-01, message: "scenario MS-201 steps[5] (nothing): $.with: the script changes nothing; give tool_sets, on_initialized, on_message or push" }
+              - { rule: FAKE-01, message: "scenario MS-201 steps[6] (read): $.with.where['$.server']: server \"Notes\" is not a server id (^[a-z][a-z0-9_]{0,62}$)" }
+              - { rule: FAKE-01, message: "scenario MS-201 steps[6] (read): $.with.where['$.kind']: kind \"request\" is never a mode mcp entry's kind, which is message or session" }

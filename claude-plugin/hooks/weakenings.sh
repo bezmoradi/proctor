@@ -1,12 +1,21 @@
 #!/bin/sh
 input=$(cat)
 [ "${PROCTOR_HOOK:-}" = off ] && exit 0
+session=$(printf '%s\n' "$input" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([A-Za-z0-9_-]*\)".*/\1/p' | head -n 1)
+state=${CLAUDE_PLUGIN_DATA:-${TMPDIR:-/tmp}}/proctor-weakenings
+last=$state/${session:-none}
+if printf '%s\n' "$input" | grep -q '"hook_event_name"[[:space:]]*:[[:space:]]*"SessionStart"'; then
+	rm -f "$last" "$last.err"
+	exit 0
+fi
+group_over=20
 cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
 top=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
 cd "$top" || exit 0
 config=${PROCTOR_CONFIG:-proctor/proctor.yaml}
 base=${PROCTOR_BASE:-$(git config --get proctor.base 2>/dev/null)}
 [ -n "$base" ] || base=$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null) || base=main
+all="proctor diff -c $config --base $base --working-tree"
 
 if [ ! -f "$config" ]; then
 	[ -n "${PROCTOR_CONFIG:-}" ] || exit 0
@@ -23,9 +32,6 @@ else
 	fi
 fi
 
-session=$(printf '%s\n' "$input" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([A-Za-z0-9_-]*\)".*/\1/p' | head -n 1)
-state=${CLAUDE_PLUGIN_DATA:-${TMPDIR:-/tmp}}/proctor-stop-hook
-last=$state/${session:-none}
 if [ -z "${heading:-}" ]; then
 	[ "$(cat "$last.err" 2>/dev/null)" != "$out" ] || exit 0
 	mkdir -p "$state" 2>/dev/null && printf '%s\n' "$out" >"$last.err" 2>/dev/null
@@ -55,9 +61,33 @@ mkdir -p "$state" 2>/dev/null && printf '%s\n' "$out" | awk -v seen=/dev/null "$
 [ "$changed" -eq 1 ] || [ "$gone" -gt 0 ] || exit 0
 out=$(
 	[ -z "${heading:-}" ] || printf '%s\n' "$heading"
-	[ -z "$new" ] || printf '%s\n' "$new"
+	if [ "$(printf '%s\n' "$new" | grep -c '^PROCTOR WEAKENING: ')" -gt "$group_over" ]; then
+		printf '%s\n' "$new" | grep -v '^PROCTOR WEAKENING: '
+		printf '%s\n' "$new" | awk -v all="$all" '
+/^PROCTOR WEAKENING: / {
+	rest = substr($0, length("PROCTOR WEAKENING: ") + 1)
+	at = index(rest, ": ")
+	kind = at ? substr(rest, at + 2) : ""
+	if (match(kind, /^[a-z][a-z0-9]*_[a-z0-9_]*(: | \()/)) {
+		k = substr(kind, 1, RLENGTH - 2)
+		if (!(k in n)) order[++m] = k
+		n[k]++
+	} else other[++o] = $0
+}
+END {
+	for (i = 2; i <= m; i++) {
+		k = order[i]
+		for (j = i - 1; j > 0 && (n[order[j]] < n[k] || (n[order[j]] == n[k] && order[j] > k)); j--) order[j + 1] = order[j]
+		order[j + 1] = k
+	}
+	for (i = 1; i <= m; i++) printf "PROCTOR WEAKENING KIND: %s: %d new line(s), counted instead of listed; %s lists each.\n", order[i], n[order[i]], all
+	for (i = 1; i <= o; i++) print other[i]
+}'
+	elif [ -n "$new" ]; then
+		printf '%s\n' "$new"
+	fi
 	printf '%s\n' "$out" | grep '^PROCTOR: '
-	[ "$held" -eq 0 ] || printf '%s more line(s) of this check, shown earlier in this session, still hold; proctor diff --base %s --working-tree lists every change.\n' "$held" "$base"
+	[ "$held" -eq 0 ] || printf '%s more line(s) of this check, shown earlier in this session, still hold; %s lists every change.\n' "$held" "$all"
 	[ "$gone" -eq 0 ] || printf '%s line(s) shown earlier in this session no longer appear.\n' "$gone"
 )
 fi

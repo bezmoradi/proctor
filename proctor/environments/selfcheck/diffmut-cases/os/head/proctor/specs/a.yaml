@@ -1,0 +1,32 @@
+scenarios:
+  - id: OS-001
+    name: a page loads
+    os: [linux]
+    steps:
+      - { id: read, do: api.request, identity: anonymous, with: { method: GET, path: /a }, expect: { equal: { $.status: 200, $.body.a: 1 } } }
+  - id: OS-002
+    name: b page loads
+    os: [linux]
+    steps:
+      - { id: read, do: api.request, identity: anonymous, with: { method: GET, path: /b }, expect: { equal: { $.status: 200, $.body.b: 1 } } }
+  - id: OS-003
+    name: c page loads
+    steps:
+      - { id: read, do: api.request, identity: anonymous, with: { method: GET, path: /c }, expect: { equal: { $.status: 200, $.body.c: 1 } } }
+  - id: OS-004
+    name: d page loads
+    os: [darwin, linux]
+    steps:
+      - { id: read, do: api.request, identity: anonymous, with: { method: GET, path: /d }, expect: { equal: { $.status: 200, $.body.d: 1 } } }
+tables:
+  - id: OS-T01
+    name: each page answers
+    os: [darwin]
+    do: api.request
+    identity: anonymous
+    with: { method: GET, path: "/${row.page}" }
+    expect: { equal: { $.status: 200, $.body.page: "${row.page}" } }
+    columns: [case, page]
+    rows:
+      - [os_t01_a, a]
+      - [os_t01_b, b]

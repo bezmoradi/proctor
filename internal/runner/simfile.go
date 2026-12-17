@@ -56,7 +56,7 @@ func checkAuthoritativeSims(cfg *model.Config, opt Options, probs *problems) {
 		if simFileUnnamed(cfg, name) {
 			mode := model.FakeMode(cfg, name)
 			what := "route file"
-			if mode == model.FakeOIDC || mode == model.FakeMail {
+			if mode == model.FakeOIDC || mode == model.FakeMail || mode == model.FakeMCP {
 				what = "configuration"
 			}
 			probs.add(ExitIntegrity, "proctor.yaml: drivers.%s.policy.%s is missing: an authoritative run proves that each sim serves a reviewed file, so give the fake driver of mode %s policy.%s, the %s its sim serves, as a path relative to %s/%s; without it the sim could answer from a file no one reviewed (%s)", name, model.SimFileKey, mode, model.SimFileKey, what, opt.ProtectedRoot, simFileExample(opt, name), integrity.SimFileRule)

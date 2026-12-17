@@ -1,0 +1,440 @@
+scenarios:
+  - id: RP-001
+    name: a JSON-RPC program answers requests with a result and with an error, sends notifications before a reply, has its own request answered by a start's answers, with a result after a delay and with an error, and by a cli.rpc reply, and exits on a notification
+    steps:
+      - id: start
+        do: cli.start
+        as: server
+        with:
+          command: server
+          answers:
+            - { match: { method: roots/list, params: { $.for: roots } }, result: { roots: [{ uri: "file:///${run.id}" }] }, delay: 50ms }
+            - { match: { method: confirm, params: { $.text: { matches: "never .*" } } }, error: { code: -1, message: never } }
+        expect: { equal: { $.started: true } }
+      - id: ready
+        do: cli.messages
+        on: server
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal:
+            $.count: 2
+            $.last_seq: 2
+            $.overflow: false
+            $.exited: false
+            "$.entries[0].type": invalid
+            "$.entries[0].text": booting
+            "$.entries[1].seq": 2
+            "$.entries[1].type": notification
+            "$.entries[1].method": started
+            "$.entries[1].params": {}
+          contains: { $.stderr_text: rpc.sh ready }
+          present: ["$.entries[1].at"]
+      - id: echo
+        do: cli.rpc
+        on: server
+        with: { method: echo, params: { text: "hi ${run.id}" } }
+        expect:
+          equal: { $.id: 1, $.method: echo, $.result: { echo: { text: "hi ${run.id}" } }, $.messages: [], $.exited: false, $.overflow: false }
+      - id: fail
+        do: cli.rpc
+        on: server
+        with: { method: fail, params: [] }
+        expect:
+          equal: { $.id: 2, $.error: { code: -32000, message: failed on purpose } }
+          absent: [$.result]
+      - id: chatty
+        do: cli.rpc
+        on: server
+        with: { method: chatty }
+        expect:
+          equal:
+            $.id: 3
+            $.result: { done: true }
+            "$.messages[0].method": progress
+            "$.messages[0].params": { step: 1 }
+            "$.messages[1].params": { step: 2 }
+          length: { $.messages: 2 }
+      - id: roots
+        do: cli.rpc
+        on: server
+        with: { method: roots, params: {} }
+        expect:
+          equal: { $.result: { result: { roots: [{ uri: "file:///${run.id}" }] } } }
+          any:
+            $.messages: { type: request, id: 7, method: roots/list, params: { for: roots }, answered_by: "answers[0]" }
+      - id: refused
+        do: cli.rpc
+        on: server
+        with: { method: ask, params: { text: "never ${run.id}" }, notify: true }
+        expect: { equal: { $.method: ask, $.exited: false } }
+      - id: refused-seen
+        do: cli.messages
+        on: server
+        with: { where: { $.method: answered } }
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.count: 1, "$.entries[0].params": { error: { code: -1, message: never } } }
+        save: { mark: $.last_seq }
+      - id: ask
+        do: cli.rpc
+        on: server
+        with: { method: ask, params: { text: "sure ${run.id}?" }, notify: true }
+        expect: { equal: { $.method: ask } }
+      - id: asked
+        do: cli.messages
+        on: server
+        with: { after: "${mark}", where: { $.method: confirm } }
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.count: 1, "$.entries[0].type": request, "$.entries[0].id": q1, "$.entries[0].params": { text: "sure ${run.id}?" } }
+          absent: ["$.entries[0].answered_by"]
+        save: { question: "$.entries[0].id" }
+      - id: answer
+        do: cli.rpc
+        on: server
+        with: { reply_to: "${question}", result: { ok: "yes ${run.id}" } }
+        expect: { equal: { $.reply_to: q1, $.method: confirm, $.exited: false } }
+      - id: answered
+        do: cli.messages
+        on: server
+        with: { after: "${mark}" }
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.count: 2 }
+          any:
+            $.entries:
+              - { type: request, id: q1, method: confirm, answered_by: cli.rpc }
+              - { type: notification, method: answered, params: { result: { ok: "yes ${run.id}" } } }
+      - id: quit
+        do: cli.rpc
+        on: server
+        with: { method: quit, notify: true }
+        expect: { equal: { $.method: quit } }
+      - id: ended
+        do: cli.messages
+        on: server
+        with: { where: { $.type: notification } }
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.exited: true, $.exit_code: 0, $.count: 5, $.last_seq: 13 }
+          contains: { $.stderr_text: rpc.sh quits }
+
+  - id: RP-002
+    name: lines that aren't JSON-RPC 2.0 messages, a null id beside a result included, are invalid entries that say why, a request whose id repeats a waiting one's is invalid, and past 1,000 messages the driver stops reading with an overflow
+    steps:
+      - id: start
+        do: cli.start
+        as: server
+        with: { command: server }
+        expect: { equal: { $.started: true } }
+      - id: bad
+        do: cli.rpc
+        on: server
+        with: { method: bad, notify: true }
+        expect: { equal: { $.method: bad } }
+      - id: invalid
+        do: cli.messages
+        on: server
+        with: { where: { $.type: invalid } }
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal:
+            $.count: 9
+            $.last_seq: 11
+            "$.entries[0].problem": "the line isn't one JSON value: invalid character 'b' looking for beginning of value"
+            "$.entries[1].problem": "a JSON list, a batch, which the driver doesn't read; send each message on a line of its own"
+            "$.entries[2].problem": "its jsonrpc isn't \"2.0\""
+            "$.entries[3].problem": a response has exactly one of result and error
+            "$.entries[4].seq": 6
+            "$.entries[4].text": ""
+            "$.entries[4].problem": "an empty line, where a message was expected"
+            "$.entries[5].problem": "it has a member \"extra\", which JSON-RPC 2.0 doesn't define"
+            "$.entries[6].problem": "its id is the id of message 8, a request that hasn't been answered yet; a request's id must differ from those of the requests still waiting"
+            "$.entries[7].problem": "its error.code must be a whole number, such as -32602, not \"x\""
+            "$.entries[8].problem": "a response with a null id answers a request the program couldn't read, so it has an error, not a result"
+          present: ["$.entries[6].at"]
+      - id: flood
+        do: cli.rpc
+        on: server
+        with: { method: flood, notify: true }
+        expect: { equal: { $.method: flood } }
+      - id: flooded
+        do: cli.messages
+        on: server
+        with: { after: 990, where: { $.method: tick } }
+        eventually: { within: 20s, every: 200ms }
+        expect:
+          equal: { $.overflow: true, $.last_seq: 1000, $.exited: false }
+          contains: { $.overflow_reason: "the program sent more than 1000 messages, the most the driver keeps for one process, so it stopped reading them after message 1000" }
+
+  - id: RP-003
+    name: a request the program never answers makes the step ERROR timeout at its deadline
+    steps:
+      - id: start
+        do: cli.start
+        as: server
+        with: { command: server }
+        expect: { equal: { $.started: true } }
+      - id: hang
+        do: cli.rpc
+        on: server
+        timeout: 1s
+        with: { method: hang }
+        expect: { equal: { $.exited: false } }
+      - id: after
+        do: cli.messages
+        on: server
+        expect: { equal: { $.exited: false } }
+
+  - id: RP-004
+    name: a program that exits instead of answering gives a fact without result or error, and its exit code
+    steps:
+      - id: start
+        do: cli.start
+        as: server
+        with: { command: server }
+        expect: { equal: { $.started: true } }
+      - id: die
+        do: cli.rpc
+        on: server
+        with: { method: die }
+        expect:
+          equal: { $.id: 1, $.exited: true }
+          absent: [$.result, $.error]
+      - id: gone
+        do: cli.messages
+        on: server
+        eventually: { within: 10s, every: 100ms }
+        expect: { equal: { $.exited: true, $.exit_code: 3 } }
+
+  - id: RP-005
+    name: a reply to an id the program never sent is ERROR invalid_request
+    steps:
+      - id: start
+        do: cli.start
+        as: server
+        with: { command: server }
+        expect: { equal: { $.started: true } }
+      - id: ready
+        do: cli.messages
+        on: server
+        eventually: { within: 10s, every: 100ms }
+        expect: { equal: { $.last_seq: 2 } }
+      - id: reply
+        do: cli.rpc
+        on: server
+        with: { reply_to: 42, result: {} }
+        expect: { equal: { $.reply_to: 42 } }
+      - id: after
+        do: cli.messages
+        on: server
+        expect: { equal: { $.exited: false } }
+
+  - id: RP-006
+    name: a second reply to the same request is ERROR invalid_request
+    steps:
+      - id: start
+        do: cli.start
+        as: server
+        with: { command: server }
+        expect: { equal: { $.started: true } }
+      - id: ask
+        do: cli.rpc
+        on: server
+        with: { method: ask, params: { text: "twice ${run.id}" }, notify: true }
+        expect: { equal: { $.method: ask } }
+      - id: asked
+        do: cli.messages
+        on: server
+        with: { where: { $.method: confirm } }
+        eventually: { within: 10s, every: 100ms }
+        expect: { equal: { $.count: 1 } }
+      - id: answer
+        do: cli.rpc
+        on: server
+        with: { reply_to: q1, result: { ok: "${run.id}" } }
+        expect: { equal: { $.reply_to: q1 } }
+      - id: again
+        do: cli.rpc
+        on: server
+        with: { reply_to: q1, error: { code: 1, message: again } }
+        expect: { equal: { $.reply_to: q1 } }
+      - id: after
+        do: cli.messages
+        on: server
+        expect: { equal: { $.exited: false } }
+
+  - id: RP-007
+    name: cli.output on a JSON-RPC program is ERROR invalid_request
+    steps:
+      - id: start
+        do: cli.start
+        as: server
+        with: { command: server }
+        expect: { equal: { $.started: true } }
+      - id: ready
+        do: cli.messages
+        on: server
+        eventually: { within: 10s, every: 100ms }
+        expect: { equal: { $.last_seq: 2 } }
+      - id: output
+        do: cli.output
+        on: server
+        expect: { contains: { $.stdout_text: booting } }
+
+  - id: RP-008
+    name: cli.rpc on a program without rpc is ERROR invalid_request
+    steps:
+      - id: start
+        do: cli.start
+        as: plain
+        with: { command: plain }
+        expect: { equal: { $.started: true } }
+      - id: printed
+        do: cli.output
+        on: plain
+        eventually: { within: 10s, every: 100ms }
+        expect: { equal: { $.stdout_text: "plain\n" } }
+      - id: call
+        do: cli.rpc
+        on: plain
+        with: { method: echo }
+        expect: { equal: { $.exited: false } }
+      - id: after
+        do: cli.output
+        on: plain
+        expect: { equal: { $.exited: false } }
+
+  - id: RP-009
+    name: cli.messages on a program without rpc is ERROR invalid_request
+    steps:
+      - id: start
+        do: cli.start
+        as: plain
+        with: { command: plain }
+        expect: { equal: { $.started: true } }
+      - id: printed
+        do: cli.output
+        on: plain
+        eventually: { within: 10s, every: 100ms }
+        expect: { equal: { $.stdout_text: "plain\n" } }
+      - id: read
+        do: cli.messages
+        on: plain
+        expect: { equal: { $.exited: false } }
+
+  - id: RP-010
+    name: cli.stdin with text to a JSON-RPC program is ERROR invalid_request, and close ends its input
+    steps:
+      - id: start
+        do: cli.start
+        as: server
+        with: { command: server }
+        expect: { equal: { $.started: true } }
+      - id: close
+        do: cli.stdin
+        on: server
+        with: { close: true }
+        expect: { equal: { $.closed: true } }
+      - id: closed
+        do: cli.messages
+        on: server
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.exited: true, $.exit_code: 0 }
+          contains: { $.stderr_text: rpc.sh stdin closed }
+      - id: text
+        do: cli.stdin
+        on: server
+        with: { text: "{}" }
+        expect: { equal: { $.closed: false } }
+      - id: after
+        do: cli.messages
+        on: server
+        expect: { equal: { $.exited: true } }
+
+  - id: RP-011
+    name: a message longer than 16 MiB stops the reading with an overflow that names it
+    steps:
+      - id: start
+        do: cli.start
+        as: server
+        with: { command: server }
+        expect: { equal: { $.started: true } }
+      - id: long
+        do: cli.rpc
+        on: server
+        with: { method: long, notify: true }
+        expect: { equal: { $.method: long } }
+      - id: cut
+        do: cli.messages
+        on: server
+        eventually: { within: 20s, every: 200ms }
+        expect:
+          equal: { $.overflow: true, $.last_seq: 2, $.overflow_reason: "message 3 is longer than 16777216 bytes (16 MiB), the most the driver reads in one message, so it stopped reading the program's messages there" }
+      - id: request
+        do: cli.rpc
+        on: server
+        with: { method: echo, params: { text: "late ${run.id}" } }
+        expect:
+          equal: { $.overflow: true, $.exited: false }
+          absent: [$.result]
+      - id: after
+        do: cli.messages
+        on: server
+        expect: { equal: { $.overflow: true } }
+
+  - id: RP-012
+    name: messages past 64 MiB for one process stop the reading with an overflow that names them
+    steps:
+      - id: start
+        do: cli.start
+        as: server
+        with: { command: server }
+        expect: { equal: { $.started: true } }
+      - id: bulk
+        do: cli.rpc
+        on: server
+        with: { method: bulk, notify: true }
+        expect: { equal: { $.method: bulk } }
+      - id: cut
+        do: cli.messages
+        on: server
+        with: { where: { $.type: notification } }
+        eventually: { within: 30s, every: 200ms }
+        expect:
+          equal: { $.overflow: true, $.last_seq: 6, $.overflow_reason: "message 7 would take the program's messages past 67108864 bytes (64 MiB), the most the driver keeps for one process, so it stopped reading them there" }
+
+  - id: RP-013
+    name: through a wrapper, a JSON-RPC program answers a request and exits on a notification
+    steps:
+      - id: start
+        do: wrapped.start
+        as: server
+        with:
+          command: server
+          answers: [{ match: { method: roots/list }, result: { roots: [] } }]
+        expect: { equal: { $.started: true } }
+      - id: echo
+        do: wrapped.rpc
+        on: server
+        with: { method: echo, params: { text: "wrapped ${run.id}" } }
+        expect:
+          equal: { $.id: 1, $.result: { echo: { text: "wrapped ${run.id}" } } }
+      - id: roots
+        do: wrapped.rpc
+        on: server
+        with: { method: roots, params: {} }
+        expect:
+          equal: { $.result: { result: { roots: [] } } }
+      - id: quit
+        do: wrapped.rpc
+        on: server
+        with: { method: quit, notify: true }
+        expect: { equal: { $.method: quit } }
+      - id: ended
+        do: wrapped.messages
+        on: server
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.exited: true, $.exit_code: 0, "$.entries[3].answered_by": "answers[0]" }

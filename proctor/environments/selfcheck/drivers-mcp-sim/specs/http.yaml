@@ -1,0 +1,147 @@
+scenarios:
+  - id: MS-001
+    name: over Streamable HTTP the sim opens a session, sends a progress notification on the call's event stream before the answer its rule copies from the call, and records the session, with a header and an argument its file redacts, and each message the client sent
+    steps:
+      - id: mark
+        do: notes.received
+        with: {}
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: connect
+        do: app.connect
+        identity: anonymous
+        as: session
+        with: { path: /mcp, headers: { x-vendor-key: "key-${run.id}" } }
+        expect: { equal: { $.connected: true, $.session: true, $.server_info.name: notes-sim, $.protocol_version: "2025-11-25", $.capabilities.tools.listChanged: true } }
+      - id: listed
+        do: app.list_tools
+        on: session
+        expect: { equal: { $.names: [add_note, ask, big] } }
+      - id: add
+        do: app.call_tool
+        on: session
+        with: { name: add_note, arguments: { title: "note-${run.id}", secret: "hidden-${run.id}" }, meta: { progressToken: "p-${run.id}" } }
+        expect:
+          equal:
+            $.is_error: false
+            $.text: "note-${run.id}"
+            "$.notifications[0].method": notifications/progress
+            "$.notifications[0].params.progressToken": "p-${run.id}"
+      - id: recorded
+        do: notes.received
+        with: { where: { $.server: notes }, after: "${mark}" }
+        expect:
+          equal:
+            $.count: 5
+            $.unmatched: 0
+            "$.entries[0].kind": session
+            "$.entries[0].transport": http
+            "$.entries[0].open": true
+            "$.entries[0].protocol_version": "2025-11-25"
+            "$.entries[0].headers.x-vendor-key": ["[redacted]"]
+            "$.entries[1].method": initialize
+            "$.entries[2].method": notifications/initialized
+            "$.entries[2].type": notification
+            "$.entries[2].status": 202
+            "$.entries[3].method": tools/list
+            "$.entries[3].rule": -1
+            "$.entries[4].method": tools/call
+            "$.entries[4].rule": 0
+            "$.entries[4].params.arguments": { title: "note-${run.id}", secret: "[redacted]" }
+
+  - id: MS-002
+    name: a rule's request goes to the client on the call's event stream and waits for its reply, and the answer copies from that reply; the sim records the reply with the method it answered
+    steps:
+      - id: mark
+        do: notes.received
+        with: {}
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: connect
+        do: app.connect
+        identity: anonymous
+        as: session
+        with: { path: /mcp }
+        expect: { equal: { $.connected: true } }
+      - id: ask
+        do: app.call_tool
+        on: session
+        with: { name: ask }
+        expect:
+          equal: { $.is_error: false }
+          contains: { $.text: "doesn't answer sampling/createMessage" }
+      - id: replied
+        do: notes.received
+        with: { where: { $.server: notes, $.type: response }, after: "${mark}" }
+        expect:
+          equal:
+            $.count: 1
+            "$.entries[0].reply_to_method": sampling/createMessage
+            "$.entries[0].id": sim-1
+            "$.entries[0].error.code": -32601
+            "$.entries[0].unmatched": false
+
+  - id: MS-003
+    name: a request no rule answers and the sim doesn't know gets -32601 and counts as unmatched, and a fill streams the text it names
+    steps:
+      - id: mark
+        do: notes.received
+        with: {}
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: connect
+        do: app.connect
+        identity: anonymous
+        as: session
+        with: { path: /mcp }
+        expect: { equal: { $.connected: true } }
+      - id: unknown
+        do: app.request
+        on: session
+        with: { method: notes/secret, params: { id: "${run.id}" } }
+        expect: { equal: { $.error.code: -32601 } }
+      - id: big
+        do: app.call_tool
+        on: session
+        with: { name: big }
+        expect:
+          equal: { $.is_error: false }
+          matches: { $.text: "^(0123456789)+$" }
+      - id: unmatched
+        do: notes.received
+        with: { where: { $.server: notes, $.method: notes/secret }, after: "${mark}" }
+        expect: { equal: { $.count: 1, $.unmatched: 1, "$.entries[0].unmatched": true, "$.entries[0].params.id": "${run.id}" } }
+
+  - id: MS-004
+    name: a script replaces a server's tool sets until the scenario ends, so a new session lists the script's tools, and the sim records the script on what it answered
+    steps:
+      - id: script
+        do: notes.script
+        as: scripted
+        with: { server: notes, tool_sets: { first: [{ name: "scripted_${run.id}" }], second: [] } }
+        expect: { equal: { $.active: true, $.target: servers/notes } }
+        save: { mark: $.last_seq, script: $.id }
+      - id: connect
+        do: app.connect
+        identity: anonymous
+        as: session
+        with: { path: /mcp }
+        expect: { equal: { $.connected: true } }
+      - id: listed
+        do: app.list_tools
+        on: session
+        expect: { equal: { $.names: ["scripted_${run.id}"] } }
+      - id: recorded
+        do: notes.received
+        with: { where: { $.server: notes, $.method: tools/list }, after: "${mark}" }
+        expect: { equal: { $.count: 1, "$.entries[0].script": "${script}" } }
+
+  - id: MS-005
+    name: the sim refuses a file whose rule for a request doesn't answer it, naming the line, and exits 2
+    steps:
+      - id: refused
+        do: sim.run
+        with: { command: bad-file }
+        expect:
+          equal: { $.exit_code: 2 }
+          contains: { $.stderr_text: "line 8: servers[0].on_message[0].then: a rule for request tools/call must answer it" }

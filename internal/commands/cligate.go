@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/clipolicy"
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
 	"proctor/internal/model"
@@ -145,35 +146,21 @@ func cliCommands(cfg *model.Config, name string) (map[string]map[string]any, err
 	if err != nil {
 		return nil, bad("%v", err)
 	}
-	if policy == nil {
-		return nil, nil
-	}
-	p, ok := policy.(map[string]any)
-	if !ok {
-		return nil, bad("it isn't a mapping")
-	}
-	raw, has := p["commands"]
-	if !has || raw == nil {
-		return nil, nil
-	}
-	list, ok := raw.(map[string]any)
-	if !ok {
-		return nil, bad("commands isn't a mapping of names to commands")
+	expanded, err := clipolicy.Expand(policy)
+	if err != nil {
+		return nil, bad("%v", err)
 	}
 	out := map[string]map[string]any{}
-	for cmd, v := range list {
-		c, ok := v.(map[string]any)
-		if !ok {
-			return nil, bad("commands.%s isn't a mapping", cmd)
-		}
+	for cmd, e := range expanded {
+		c := e.Fields
 		if prog, has := c["program"]; has && prog != nil {
 			if _, ok := prog.(string); !ok {
 				return nil, bad("commands.%s.program isn't text", cmd)
 			}
 		}
-		if dir, has := c["dir"]; has && dir != nil {
+		if dir, has := c[clipolicy.Dir]; has && dir != nil {
 			if _, ok := dir.(string); !ok {
-				return nil, bad("commands.%s.dir isn't text", cmd)
+				return nil, bad("%s isn't text", e.From[clipolicy.Dir])
 			}
 		}
 		if args, has := c["args"]; has && args != nil {

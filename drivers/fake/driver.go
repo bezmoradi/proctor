@@ -78,7 +78,7 @@ func (d *Driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 		},
 			control(OpFail, failArgsSchema),
 			control(OpRespond, RespondArgsSchema),
-			control(OpScript, ScriptArgsSchema),
+			control(OpScript, unionSchema(ScriptArgsSchema, MCPScriptArgsSchema)),
 			control(OpLogin, LoginArgsSchema),
 			control(OpSeed, SeedArgsSchema),
 		},
@@ -228,6 +228,8 @@ func (d *Driver) readyDetail(rs simRoutes) string {
 		}
 		sort.Strings(kinds)
 		return fmt.Sprintf("%s (%s) with %d users, configuration sha256 %s", head, strings.Join(kinds, ", "), len(rs.userNames()), rs.SHA256)
+	case ModeMCP:
+		return fmt.Sprintf("%s with %d servers, file sha256 %s", head, len(rs.Servers), rs.SHA256)
 	case ModeSES:
 		ids := "any sender"
 		if len(rs.Identities) > 0 {
@@ -270,6 +272,9 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 	case OpRespond:
 		return d.respond(ctx, p)
 	case OpScript:
+		if d.mode == ModeMCP {
+			return d.mcpScript(ctx, p)
+		}
 		return d.script(ctx, p)
 	case OpLogin:
 		return d.login(ctx, p)
@@ -298,7 +303,7 @@ func (d *Driver) Close(ctx context.Context, p protocol.CloseParams) error {
 
 func (d *Driver) controlPath() string {
 	switch d.mode {
-	case ModeWS:
+	case ModeWS, ModeMCP:
 		return ScriptsPath
 	case ModeOIDC:
 		return LoginsPath

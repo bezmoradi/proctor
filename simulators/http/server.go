@@ -32,12 +32,13 @@ type Server struct {
 	routes  *Routes
 	journal *Journal
 	faults  *Faults
+	memory  *Memory
 	logger  *log.Logger
 	version string
 }
 
 func New(routes *Routes, version string, logger *log.Logger) *Server {
-	return &Server{routes: routes, journal: &Journal{}, faults: &Faults{}, logger: logger, version: version}
+	return &Server{routes: routes, journal: &Journal{}, faults: &Faults{}, memory: &Memory{}, logger: logger, version: version}
 }
 
 func (s *Server) logf(format string, args ...any) {
@@ -70,13 +71,19 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request, tunnel string)
 		s.answerPreflight(w, r, in, body)
 		return
 	}
-	route, params := s.routes.match(in)
+	route, params, refused := s.routes.match(in, func(rt *Route) *refusal { return validateRequest(rt.validate, in, s.memory) })
 	routeID, name := "", "(unmatched)"
 	if route != nil {
 		routeID, name = route.ID, route.ID
 	}
-	fault := s.faults.take(routeID)
-	e := s.routes.entry(r, routeID, body)
+	var fault *Fault
+	if refused == nil {
+		fault = s.faults.take(routeID)
+	}
+	e := s.routes.entry(r, routeID, route, body)
+	if refused != nil {
+		e.Refused = refused.Error()
+	}
 	seq := s.journal.add(e)
 	target := escaped
 	switch {
@@ -88,6 +95,14 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request, tunnel string)
 	line := fmt.Sprintf("%s %s -> %s", r.Method, target, name)
 	if isUpgrade(r) {
 		line += " (upgrade to " + r.Header.Get("Upgrade") + " not served: the sim never switches protocols)"
+	}
+	if refused != nil {
+		s.journal.answered(e, http.StatusBadRequest, false)
+		s.logf("%s 400 (refused: %s)", line, refused.Error())
+		s.routes.base(w.Header(), r)
+		w.Header().Set("X-Proctor-Sim", "refused")
+		writeJSON(w, http.StatusBadRequest, refusalBody(route.validate, refused, seq))
+		return
 	}
 
 	delay := time.Duration(0)
@@ -143,13 +158,14 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request, tunnel string)
 		return
 	case fault != nil && fault.Answer != nil:
 		s.routes.base(w.Header(), r)
-		payload, err := fault.Answer.render(w.Header(), answerInput{params: params, query: in.query, body: in.body, hasJSON: in.hasJSON, seq: seq})
+		payload, served, err := fault.Answer.render(w.Header(), answerInput{params: params, query: in.query, body: in.body, hasJSON: in.hasJSON, seq: seq})
 		if err != nil {
 			s.journal.answered(e, http.StatusInternalServerError, true)
 			s.logf("%s 500 (%s could not be rendered: %v)", line, fault.describe(), err)
 			http.Error(w, SimName+": the answer could not be rendered", http.StatusInternalServerError)
 			return
 		}
+		s.memory.remember(served)
 		s.journal.answered(e, fault.Answer.status, true)
 		note := fault.describe()
 		if sn := fault.Answer.streamNote(); sn != "" {
@@ -185,13 +201,14 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request, tunnel string)
 		return
 	}
 	s.routes.base(w.Header(), r)
-	payload, err := route.render(w.Header(), answerInput{params: params, query: in.query, body: in.body, hasJSON: in.hasJSON, seq: seq})
+	payload, served, err := route.render(w.Header(), answerInput{params: params, query: in.query, body: in.body, hasJSON: in.hasJSON, seq: seq})
 	if err != nil {
 		s.journal.answered(e, http.StatusInternalServerError, fault != nil)
 		s.logf("%s 500 (the answer could not be rendered: %v)", line, err)
 		http.Error(w, SimName+": the route's answer could not be rendered", http.StatusInternalServerError)
 		return
 	}
+	s.memory.remember(served)
 	s.journal.answered(e, route.status, fault != nil)
 	suffix := faultSuffix(fault)
 	if sn := route.streamNote(); sn != "" {
@@ -216,7 +233,35 @@ func writeBody(w http.ResponseWriter, r *http.Request, rt *Route, payload []byte
 	}
 	st := rt.ai.stream
 	rc := http.NewResponseController(w)
-	for i, ev := range streamEvents(payload) {
+	send := func(b []byte) {
+		if _, err := w.Write(b); err != nil {
+			panic(http.ErrAbortHandler)
+		}
+		if err := rc.Flush(); err != nil {
+			panic(http.ErrAbortHandler)
+		}
+	}
+	stall := func() {
+		if err := rc.Flush(); err != nil {
+			panic(http.ErrAbortHandler)
+		}
+		t := time.NewTimer(st.stall)
+		select {
+		case <-t.C:
+		case <-r.Context().Done():
+			t.Stop()
+			panic(http.ErrAbortHandler)
+		}
+	}
+	var sizes *splitSizes
+	if st.split > 0 {
+		sizes = newSplitSizes(st.split)
+	}
+	events := streamEvents(payload)
+	for i, ev := range events {
+		if i == st.stopAfter && st.stall > 0 {
+			stall()
+		}
 		if i > 0 && st.pause > 0 {
 			t := time.NewTimer(st.pause)
 			select {
@@ -226,11 +271,21 @@ func writeBody(w http.ResponseWriter, r *http.Request, rt *Route, payload []byte
 				panic(http.ErrAbortHandler)
 			}
 		}
-		_, _ = w.Write(ev)
-		_ = rc.Flush()
+		if sizes == nil {
+			send(ev)
+			continue
+		}
+		for len(ev) > 0 {
+			n := min(sizes.next(), len(ev))
+			send(ev[:n])
+			ev = ev[n:]
+		}
+	}
+	if len(events) == st.stopAfter && st.stall > 0 {
+		stall()
 	}
 	if st.drop {
-		_ = rc.Flush()
+		send(nil)
 		panic(http.ErrAbortHandler)
 	}
 }
@@ -273,7 +328,7 @@ func resetConn(w http.ResponseWriter) {
 }
 
 func (s *Server) answerPreflight(w http.ResponseWriter, r *http.Request, in *incoming, body capture) {
-	e := s.routes.entry(r, CORSRoute, body)
+	e := s.routes.entry(r, CORSRoute, nil, body)
 	s.journal.add(e)
 	hdr := w.Header()
 	s.routes.base(hdr, r)
@@ -292,7 +347,7 @@ func (s *Server) answerPreflight(w http.ResponseWriter, r *http.Request, in *inc
 	w.WriteHeader(status)
 }
 
-func (r *Route) render(hdr http.Header, in answerInput) ([]byte, error) {
+func (r *Route) render(hdr http.Header, in answerInput) ([]byte, *servedAnswer, error) {
 	for _, h := range r.header {
 		hdr.Set(h[0], headerText(in.expand(h[1])))
 	}
@@ -305,20 +360,20 @@ func (r *Route) render(hdr http.Header, in answerInput) ([]byte, error) {
 		enc := json.NewEncoder(&buf)
 		enc.SetEscapeHTML(false)
 		if err := enc.Encode(in.fill(r.json)); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		return buf.Bytes(), nil
+		return buf.Bytes(), nil, nil
 	case r.ai != nil:
 		return r.ai.render(hdr, in)
 	case r.hasText:
 		if hdr.Get("Content-Type") == "" {
 			hdr.Set("Content-Type", "text/plain; charset=utf-8")
 		}
-		return []byte(in.expand(r.text)), nil
+		return []byte(in.expand(r.text)), nil, nil
 	case r.hasFile:
-		return r.file, nil
+		return r.file, nil, nil
 	}
-	return nil, nil
+	return nil, nil, nil
 }
 
 type controlError struct {

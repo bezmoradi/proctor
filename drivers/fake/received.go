@@ -118,6 +118,8 @@ func (d *Driver) checkNamed(ctx context.Context, sc fakerec.Scope) error {
 	switch d.mode {
 	case ModeHTTP, ModeWS:
 		checks = []check{{"$.route", "route", simRoutes.routeIDs}}
+	case ModeMCP:
+		checks = []check{{"$.server", "server", simRoutes.serverIDs}}
 	case ModeGRPC:
 		checks = []check{{"$.method", "method", func(rs simRoutes) []string { return rs.Methods }}}
 	case ModeOIDC:

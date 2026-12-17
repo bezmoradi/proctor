@@ -495,6 +495,15 @@ func describeSteps(ctx context.Context, rep *integrity.Report, b *model.Binding,
 	return d.Steps, drivers, nil
 }
 
+func withOSHeld(held map[string]string, rep *integrity.Report) map[string]string {
+	skipped := runner.OSHeld(rep.Config, specFiles(rep))
+	rep.Config = runner.WithoutDrivers(rep.Config, skipped)
+	out := map[string]string{}
+	maps.Copy(out, skipped)
+	maps.Copy(out, held)
+	return out
+}
+
 func holdRepositoryDrivers(rep *integrity.Report, opt *runner.Options) []string {
 	if rep.Config == nil || !rep.DriverPathFindings() {
 		return nil

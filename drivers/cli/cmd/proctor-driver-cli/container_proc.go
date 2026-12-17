@@ -35,10 +35,10 @@ type containerOps struct {
 
 var errContainerEnded = errors.New("the container has stopped, so nothing in it still runs")
 
-func (o *containerOps) signal(name string) error {
+func (o *containerOps) signal(name string, whole bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), signalTimeout)
 	defer cancel()
-	err := o.t.kill(ctx, o.group, name)
+	err := o.t.kill(ctx, o.group, name, whole)
 	if err != nil && ctx.Err() == nil && o.t.ended(ctx) {
 		return fmt.Errorf("%w: %v", errContainerEnded, err)
 	}
@@ -46,7 +46,7 @@ func (o *containerOps) signal(name string) error {
 }
 
 func (o *containerOps) kill() error {
-	return o.signal("KILL")
+	return o.signal("KILL", true)
 }
 
 func (o *containerOps) closeOutput() {
@@ -125,6 +125,7 @@ func (d *driver) startContainer(ctx context.Context, r run, c *command) (*proces
 	}
 	ops := &containerOps{t: t}
 	p := newProcess(c, ops)
+	p.useRPC(r)
 	p.where = " in " + t.describe()
 	p.start = time.Now()
 	a, err := t.api.attach(cctx, execID, r.tty != nil)
@@ -161,7 +162,7 @@ func (d *driver) startContainer(ctx context.Context, r run, c *command) (*proces
 		_ = errW.Close()
 		close(ended)
 	}()
-	go p.stdout.drain(outR)
+	go p.stdout.drain(p.stdoutSource(outR))
 	go p.stderr.drain(errR)
 	var pid int
 	select {
@@ -211,10 +212,10 @@ func (p *process) waitExec(t *containerTarget, execID string, ended <-chan struc
 		cancel()
 		switch {
 		case err == nil && !st.Running && st.ExitCode != nil:
-			p.exit(*st.ExitCode, "")
+			p.exit(*st.ExitCode, "", nil)
 			return
 		case errors.Is(err, errNoContainer):
-			p.exit(-1, "")
+			p.exit(-1, "", nil)
 			return
 		}
 		select {
@@ -364,7 +365,7 @@ func containerKeeperChild(socket, id string) int {
 	}
 	for group := range live {
 		ctx, cancel := context.WithTimeout(context.Background(), signalTimeout)
-		_ = t.kill(ctx, group, "KILL")
+		_ = t.kill(ctx, group, "KILL", true)
 		cancel()
 	}
 	return 0

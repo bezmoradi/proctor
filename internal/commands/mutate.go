@@ -516,18 +516,6 @@ func errorLine(f mutate.Failure) string {
 	return s
 }
 
-func assertionText(a runner.Assertion) string {
-	var text strings.Builder
-	text.WriteString(describe(a))
-	if len(a.Secrets) > 0 {
-		text.WriteString("; it holds " + strings.Join(a.Secrets, " and ") + ", shown as [redacted]")
-	}
-	for _, why := range a.Redacted {
-		text.WriteString("; " + why)
-	}
-	return text.String()
-}
-
 func onlyScenarios(specs []runner.SpecFile, ids []string) []runner.SpecFile {
 	want := map[string]bool{}
 	for _, id := range ids {

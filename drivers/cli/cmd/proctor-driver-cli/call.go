@@ -15,6 +15,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/clipolicy"
+	"github.com/bezmoradi/proctor/protocol/jsonl"
 )
 
 const (
@@ -33,9 +35,10 @@ type callArgs struct {
 	Cols       *int              `json:"cols"`
 	Rows       *int              `json:"rows"`
 	Background *string           `json:"background"`
+	Answers    any               `json:"answers"`
 }
 
-var operations = []string{opRun, opStart, opOutput, opSignal, opStdin, opScreen, opResize}
+var operations = []string{opRun, opStart, opOutput, opSignal, opStdin, opScreen, opResize, opRPC, opMessages}
 
 type prepared struct {
 	c       *command
@@ -56,7 +59,7 @@ func (d *driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 		return d.callRun(ctx, p)
 	case opStart:
 		return d.callStart(ctx, p)
-	case opOutput, opSignal, opStdin, opScreen, opResize:
+	case opOutput, opSignal, opStdin, opScreen, opResize, opRPC, opMessages:
 		return d.callProcess(ctx, p)
 	}
 	return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "unknown operation %q; the cli driver has %s", p.Op, strings.Join(operations, ", "))
@@ -85,6 +88,10 @@ func (d *driver) prepare(ctx context.Context, p protocol.CallParams) (prepared, 
 	if err != nil {
 		return prepared{}, err
 	}
+	answers, err := rpcSpec(c, a, p.Op)
+	if err != nil {
+		return prepared{}, err
+	}
 	for _, s := range a.Args {
 		if strings.ContainsRune(s, 0) {
 			return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "an argument holds a NUL character (%s)", argsRule)
@@ -108,7 +115,7 @@ func (d *driver) prepare(ctx context.Context, p protocol.CallParams) (prepared, 
 		if err != nil {
 			return prepared{}, err
 		}
-		r := run{path: prog, argv: argv, dir: c.Dir, env: d.environ(c, a.Env, false), stdin: stdin, grace: c.grace, closeStdin: a.CloseStdin, tty: tty}
+		r := run{path: prog, argv: argv, dir: c.Dir, env: d.environ(c, a.Env, false), stdin: stdin, grace: c.grace, closeStdin: a.CloseStdin, tty: tty, answers: answers}
 		return prepared{c: c, a: a, r: r, started: prog + " in " + d.target.describe()}, nil
 	}
 	prog, err := d.repo.resolve(c)
@@ -135,7 +142,7 @@ func (d *driver) prepare(ctx context.Context, p protocol.CallParams) (prepared, 
 		argv = append(append(append([]string{w.path}, w.args...), prog), argv[1:]...)
 		path, started = w.path, "the wrapper "+w.path
 	}
-	r := run{path: path, argv: argv, dir: dir, env: d.environ(c, a.Env, true), stdin: stdin, grace: c.grace, offline: c.Network == networkNone, closeStdin: a.CloseStdin, tty: tty, wrapped: d.wrapper != nil}
+	r := run{path: path, argv: argv, dir: dir, env: d.environ(c, a.Env, true), stdin: stdin, grace: c.grace, offline: c.Network == networkNone, closeStdin: a.CloseStdin, tty: tty, wrapped: d.wrapper != nil, answers: answers}
 	return prepared{c: c, a: a, r: r, started: started}, nil
 }
 
@@ -218,10 +225,6 @@ func (d *driver) callStart(ctx context.Context, p protocol.CallParams) (protocol
 	}, nil
 }
 
-type signalArgs struct {
-	Signal string `json:"signal"`
-}
-
 type stdinArgs struct {
 	Text  *string  `json:"text"`
 	Close bool     `json:"close"`
@@ -247,11 +250,18 @@ func (d *driver) callProcess(ctx context.Context, p protocol.CallParams) (protoc
 		return protocol.CallResult{Fact: fact, Evidence: protocol.Evidence{Summary: summary, DurationMS: time.Since(began).Milliseconds()}}, nil
 	}
 	switch p.Op {
+	case opRPC:
+		return d.callRPC(ctx, proc, p.Args, began)
+	case opMessages:
+		return proc.callMessages(p.Args, began)
 	case opOutput:
 		if p.Args != nil {
 			if m, isObject := p.Args.(map[string]any); !isObject || len(m) > 0 {
 				return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s takes no with (%s)", p.Op, processRule)
 			}
+		}
+		if proc.rpc != nil {
+			return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: command %s speaks JSON-RPC on its stdout; read what it sent with cli.messages, which also gives its exit code and stderr (%s)", p.Op, proc.c.Name, processRule)
 		}
 		fact, summary := proc.fact()
 		stdout, _, _ := proc.stdout.snapshot()
@@ -288,19 +298,7 @@ func (d *driver) callProcess(ctx context.Context, p protocol.CallParams) (protoc
 		}
 		return done(map[string]any{"command": proc.c.Name, "cols": a.Cols, "rows": a.Rows}, fmt.Sprintf("resized the terminal of command %s (pid %d%s) to %d columns × %d rows, which sends it SIGWINCH", proc.c.Name, proc.pid, proc.where, a.Cols, a.Rows))
 	case opSignal:
-		var a signalArgs
-		if err := protocol.Decode(p.Args, &a); err != nil || !slices.Contains(signalNames, a.Signal) {
-			return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: with.signal must be one of %s (%s)", p.Op, strings.Join(signalNames, ", "), processRule)
-		}
-		running := !proc.exited()
-		if err := proc.send(a.Signal); err != nil {
-			return protocol.CallResult{}, protocol.Errorf(protocol.CauseQueryError, "command %s: sending SIG%s to process group %d failed: %v", proc.c.Name, a.Signal, proc.group, err)
-		}
-		state := "which was still running"
-		if !running {
-			state = "whose program had already exited, so only what it left in the group got it"
-		}
-		return done(map[string]any{"command": proc.c.Name, "signal": a.Signal, "running": running}, fmt.Sprintf("sent SIG%s to the process group of command %s (pid %d), %s", a.Signal, proc.c.Name, proc.pid, state))
+		return d.signal(ctx, proc, p, began)
 	}
 	var a stdinArgs
 	if err := protocol.Decode(p.Args, &a); err != nil {
@@ -311,6 +309,9 @@ func (d *driver) callProcess(ctx context.Context, p protocol.CallParams) (protoc
 	}
 	if a.Keys != nil || a.Paste != nil {
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: command %s doesn't run on a terminal, so keys and paste mean nothing to it; write its stdin with text, or give it terminal: true in the cli driver's policy (%s)", p.Op, proc.c.Name, processRule)
+	}
+	if proc.rpc != nil && a.Text != nil {
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: command %s speaks JSON-RPC on its stdin, so a step sends it messages with cli.rpc; cli.stdin can only close its stdin, with close: true (%s)", p.Op, proc.c.Name, processRule)
 	}
 	text := ""
 	if a.Text != nil {
@@ -383,6 +384,7 @@ func (o outcome) fact(name string) map[string]any {
 		"killed":      o.killed,
 	}
 	addStreams(fact, o.stdout, o.stdoutTotal, true, o.stderr, o.stderrTotal, true, true)
+	o.usage.add(fact)
 	return fact
 }
 
@@ -398,6 +400,19 @@ func addStreams(fact map[string]any, out []byte, outTotal int64, outDone bool, e
 	if hasJSON {
 		room -= jsonSize(stdoutJSON)
 	}
+	var lines jsonl.Lines
+	hasLines, linesLeftOut := false, false
+	if !stdoutCut {
+		parsed, err := jsonl.Parse(out, jsonLine)
+		switch size := jsonSize(parsed.Records) + jsonSize(parsed.Tail); {
+		case err != nil:
+		case size > room-jsonSize(stderr):
+			linesLeftOut = true
+		default:
+			lines, hasLines = parsed, true
+			room -= size
+		}
+	}
 	stderrFitted := jsonSize(stderr) > room
 	if stderrFitted {
 		stderr, stderrCut = fitJSON(stderr, room), true
@@ -406,10 +421,13 @@ func addStreams(fact map[string]any, out []byte, outTotal int64, outDone bool, e
 	fact["stdout_truncated"] = stdoutCut
 	fact["stderr_text"] = stderr
 	fact["stderr_truncated"] = stderrCut
-	fact["overflow"] = stdoutCut || stderrCut
+	fact["overflow"] = stdoutCut || stderrCut || linesLeftOut
 	var why []string
 	if stdoutCut {
 		why = append(why, fmt.Sprintf("stdout wrote %d bytes, past the %d kept", outTotal, streamLimit))
+	}
+	if linesLeftOut {
+		why = append(why, fmt.Sprintf("stdout is JSON Lines, but its records with stdout_text and stderr_text would make the answer larger than the %d bytes the driver sends, so the fact has no stdout_jsonl", answerBudget))
 	}
 	switch {
 	case stderrFitted:
@@ -423,7 +441,23 @@ func addStreams(fact map[string]any, out []byte, outTotal int64, outDone bool, e
 	if hasJSON {
 		fact["stdout_json"] = stdoutJSON
 	}
+	if hasLines {
+		fact["stdout_jsonl"] = lines.Records
+		if lines.HasTail {
+			fact["stdout_jsonl_tail"] = lines.Tail
+		}
+	}
 }
+
+func jsonLine(b []byte) (any, error) {
+	v, ok := oneJSON(b)
+	if !ok {
+		return nil, errNotOneValue
+	}
+	return v, nil
+}
+
+var errNotOneValue = errors.New("the line isn't one JSON value")
 
 func jsonSize(v any) int {
 	b, err := json.Marshal(v)
@@ -491,10 +525,12 @@ func summary(c *command, o outcome, deadline time.Duration) string {
 	if o.timedOut {
 		limit, advice := fmt.Sprintf("the step's deadline of %s", deadline), "set a longer timeout on the step, or give the command a timeout in the cli driver's policy in proctor.yaml, which steps without a timeout of their own then wait for"
 		switch {
+		case c.limit > 0 && c.limit <= deadline && c.inherits(clipolicy.Timeout):
+			limit, advice = fmt.Sprintf("the command's timeout of %s (%s)", c.limit, c.place(clipolicy.Timeout)), "raise defaults.timeout in the cli driver's policy in proctor.yaml, or give the command a timeout of its own"
 		case c.limit > 0 && c.limit <= deadline:
 			limit, advice = fmt.Sprintf("the command's timeout of %s", c.limit), "raise its timeout in the cli driver's policy in proctor.yaml"
 		case c.limit > 0:
-			advice = fmt.Sprintf("set a longer timeout on the step, up to the command's timeout of %s, or remove it to wait that long", c.limit)
+			advice = fmt.Sprintf("set a longer timeout on the step, up to the command's timeout of %s (%s), or remove it to wait that long", c.limit, c.place(clipolicy.Timeout))
 		}
 		s = fmt.Sprintf("%s command %s %s, after %d ms; to give it longer, %s", c.Kind, c.Name, stopText(o, limit), o.duration.Milliseconds(), advice)
 	}

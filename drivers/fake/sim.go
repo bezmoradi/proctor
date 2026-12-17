@@ -41,6 +41,10 @@ type simRoutes struct {
 		Method string `json:"method"`
 		Path   string `json:"path"`
 	} `json:"routes"`
+	Servers []struct {
+		ID   string `json:"id"`
+		Path string `json:"path"`
+	} `json:"servers"`
 	Methods    []string          `json:"methods"`
 	Issuer     string            `json:"issuer"`
 	Clients    []string          `json:"clients"`
@@ -52,6 +56,14 @@ type simRoutes struct {
 func (s simRoutes) routeIDs() []string {
 	ids := make([]string, len(s.Routes))
 	for i, r := range s.Routes {
+		ids[i] = r.ID
+	}
+	return ids
+}
+
+func (s simRoutes) serverIDs() []string {
+	ids := make([]string, len(s.Servers))
+	for i, r := range s.Servers {
 		ids[i] = r.ID
 	}
 	return ids
@@ -103,6 +115,8 @@ func (d *Driver) routes(ctx context.Context) (simRoutes, error) {
 		return simRoutes{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s answered as %s otel, the telemetry sim, and driver mode is %s; read it with a driver declared as official: otel, or point the endpoint at a %s", RoutesPath, SimName, d.mode, d.simName())
 	case rs.Mode != d.mode:
 		return simRoutes{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s answered as %s %s, and driver mode is %s; point the endpoint at a %s, or set the driver's policy mode to %s", RoutesPath, SimName, orNone(rs.Mode), d.mode, d.simName(), orNone(rs.Mode))
+	case d.mode == ModeMCP && rs.Servers == nil:
+		return simRoutes{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s answered as %s without its servers; start the %s of this release", RoutesPath, d.simName(), SimName)
 	case d.mode == ModeGRPC && rs.Methods == nil:
 		return simRoutes{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s answered as %s without its methods; start the %s of this release", RoutesPath, d.simName(), SimName)
 	}
@@ -221,7 +235,7 @@ func (d *Driver) post(ctx context.Context, c control, req any, want string) (pro
 	switch {
 	case status == http.StatusConflict && se.active() != nil:
 		a := se.active()
-		on := firstText(a, "target", "route", "method", "client", "user")
+		on := firstText(a, "target", "route", "server", "method", "client", "user")
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: a %s on %s would overlap the active %s %v on %s, which expires at %v; one an earlier scenario or run left behind blocks a new one until it expires or is deleted with DELETE %s/%v", RuleOverlap, c.noun, want, c.noun, a["id"], on, a["expires_at"], c.path, a["id"])
 	case status == http.StatusNotFound && slices.Contains(c.unknown, se.Code):
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: %s; %s", RuleUnknown, se.Error, c.advice)

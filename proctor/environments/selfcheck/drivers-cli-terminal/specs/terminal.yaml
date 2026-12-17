@@ -290,3 +290,212 @@ scenarios:
         eventually: { within: 10s, every: 100ms }
         expect:
           equal: { "$.lines[2]": size 24 80, $.exited: false }
+  - id: TT-008
+    name: the screen keeps each cell's colors and text styles, as runs of one style, in SGR's semicolon and colon forms, erasing fills with the current background, and a row's trailing spaces are left out unless their reverse or underline shows
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: tui, cols: 20, rows: 8 }
+        expect: { equal: { $.started: true } }
+      - id: ready
+        do: cli.screen
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { "$.lines[2]": size 8 20 }
+      - id: style
+        do: cli.stdin
+        on: app
+        with: { text: s }
+        expect: { equal: { $.bytes: 1 } }
+      - id: styled
+        do: cli.screen
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal:
+            $.lines: ["› /compact now", xy, zw, "", q宽, Ready, x, ""]
+            $.spans:
+              - { row: 0, col: 0, text: "›", fg: default, bg: default, bold: true, italic: false, underline: false, reverse: false }
+              - { row: 0, col: 1, text: " ", fg: default, bg: default, bold: false, italic: false, underline: false, reverse: false }
+              - { row: 0, col: 2, text: /compact, fg: "#a1b2c3", bg: default, bold: false, italic: false, underline: false, reverse: false }
+              - { row: 0, col: 10, text: " now", fg: default, bg: default, bold: false, italic: false, underline: false, reverse: false }
+              - { row: 1, col: 0, text: x, fg: "#010203", bg: default, bold: false, italic: false, underline: false, reverse: false }
+              - { row: 1, col: 1, text: y, fg: 200, bg: default, bold: false, italic: false, underline: false, reverse: false }
+              - { row: 2, col: 0, text: z, fg: 1, bg: 2, bold: false, italic: true, underline: true, reverse: true }
+              - { row: 2, col: 1, text: w, fg: 9, bg: 12, bold: false, italic: false, underline: false, reverse: false }
+              - { row: 3, col: 0, text: "                    ", fg: default, bg: 17, bold: false, italic: false, underline: false, reverse: false }
+              - { row: 4, col: 0, text: q, fg: default, bg: default, bold: false, italic: false, underline: false, reverse: false }
+              - { row: 4, col: 1, text: 宽, fg: 5, bg: default, bold: false, italic: false, underline: false, reverse: false }
+              - { row: 5, col: 0, text: Ready, fg: default, bg: default, bold: false, italic: false, underline: false, reverse: false }
+              - { row: 6, col: 0, text: "x ", fg: default, bg: default, bold: true, italic: false, underline: false, reverse: false }
+              - { row: 6, col: 2, text: " ", fg: default, bg: default, bold: true, italic: false, underline: false, reverse: true }
+              - { row: 6, col: 3, text: " ", fg: default, bg: default, bold: true, italic: false, underline: true, reverse: false }
+  - id: TT-009
+    name: keys follow the keyboard mode the program turned on, the kitty keyboard protocol's flags or xterm's modifyOtherKeys, and go back to plain ones when it turns them off, and the terminal answers a query of the kitty flags
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: tui, cols: 200, rows: 30 }
+        expect: { equal: { $.started: true } }
+      - id: ready
+        do: cli.screen
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { "$.lines[2]": size 30 200 }
+      - id: plain
+        do: cli.stdin
+        on: app
+        with: { text: D, keys: [Shift+Enter, Alt+Enter, Ctrl+Space, Ctrl+Up, Alt+a, Ctrl+A, Esc] }
+        expect: { equal: { $.closed: false } }
+      - id: plain-end
+        do: cli.stdin
+        on: app
+        with: { text: "\x04" }
+        expect: { equal: { $.bytes: 1 } }
+      - id: plain-bytes
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          contains: { $.stdout_text: "got 0d1b0d001b5b313b35411b61011b\r\n" }
+      - id: kitty
+        do: cli.stdin
+        on: app
+        with: { text: E }
+        expect: { equal: { $.bytes: 1 } }
+      - id: kitty-on
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          matches: { $.stdout_text: "(?s).*got [0-9a-f]*\r\n.*dumping\r\n" }
+      - id: kitty-keys
+        do: cli.stdin
+        on: app
+        with: { keys: [Shift+Enter, Alt+Enter, Ctrl+Space, Ctrl+Up, Alt+a, Alt+A, Ctrl+A, Esc] }
+        expect: { equal: { $.closed: false } }
+      - id: kitty-keys-end
+        do: cli.stdin
+        on: app
+        with: { text: "\x04" }
+        expect: { equal: { $.bytes: 1 } }
+      - id: kitty-bytes
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          contains: { $.stdout_text: "got 1b5b3f31751b5b31333b32751b5b31333b33751b5b33323b35751b5b313b35411b5b39373b33751b5b39373b34751b5b39373b35751b5b323775\r\n" }
+      - id: other-keys
+        do: cli.stdin
+        on: app
+        with: { text: F }
+        expect: { equal: { $.bytes: 1 } }
+      - id: other-keys-on
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          matches: { $.stdout_text: "(?s).*got 1b5b3f.*\r\n.*dumping\r\n" }
+      - id: other-keys-keys
+        do: cli.stdin
+        on: app
+        with: { keys: [Shift+Enter, Alt+Enter, Ctrl+Space, Ctrl+Up, Alt+a, Alt+A, Ctrl+A, Esc] }
+        expect: { equal: { $.closed: false } }
+      - id: other-keys-keys-end
+        do: cli.stdin
+        on: app
+        with: { text: "\x04" }
+        expect: { equal: { $.bytes: 1 } }
+      - id: other-keys-bytes
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          contains: { $.stdout_text: "got 1b5b32373b323b31337e1b5b32373b333b31337e1b5b32373b353b33327e1b5b313b35411b5b32373b333b39377e1b5b32373b343b36357e1b5b32373b353b39377e1b\r\n" }
+      - id: plain-again
+        do: cli.stdin
+        on: app
+        with: { text: D }
+        expect: { equal: { $.bytes: 1 } }
+      - id: plain-again-on
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          matches: { $.stdout_text: "(?s).*got 1b5b3237.*\r\n.*dumping\r\n" }
+      - id: plain-again-keys
+        do: cli.stdin
+        on: app
+        with: { keys: [Shift+Enter] }
+        expect: { equal: { $.closed: false } }
+      - id: plain-again-keys-end
+        do: cli.stdin
+        on: app
+        with: { text: "\x04" }
+        expect: { equal: { $.bytes: 1 } }
+      - id: plain-again-bytes
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          matches: { $.stdout_text: "(?s).*\r\ngot 0d\r\n$" }
+  - id: TT-010
+    name: with the kitty keyboard protocol on, Alt with a key whose place depends on the keyboard layout is refused
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: tui }
+        expect: { equal: { $.started: true } }
+      - id: kitty
+        do: cli.stdin
+        on: app
+        with: { text: E }
+        expect: { equal: { $.bytes: 1 } }
+      - id: kitty-on
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          contains: { $.stdout_text: "dumping\r\n" }
+      - id: symbol
+        do: cli.stdin
+        on: app
+        with: { keys: ["Alt+!"] }
+        expect: { equal: { $.closed: false } }
+      - id: nothing-typed
+        do: cli.output
+        on: app
+        expect: { excludes: { $.stdout_text: got } }
+  - id: TT-011
+    name: text and keys are refused once the program asks the kitty keyboard protocol to send typed text as escape codes
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: tui }
+        expect: { equal: { $.started: true } }
+      - id: all-keys
+        do: cli.stdin
+        on: app
+        with: { text: G }
+        expect: { equal: { $.bytes: 1 } }
+      - id: all-keys-on
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          contains: { $.stdout_text: "dumping\r\n" }
+      - id: text
+        do: cli.stdin
+        on: app
+        with: { text: x }
+        expect: { equal: { $.bytes: 1 } }
+      - id: nothing-typed
+        do: cli.output
+        on: app
+        expect: { excludes: { $.stdout_text: got } }

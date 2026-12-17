@@ -1,0 +1,56 @@
+scenarios:
+  - id: USR-000
+    name: a user list can be read
+    steps:
+      - id: list
+        do: api.request
+        identity: anonymous
+        with: { method: GET, path: /users }
+        expect: { equal: { $.status: 200, $.body.count: 0 } }
+  - id: USR-009
+    name: a user can be created and read back
+    steps:
+      - id: create
+        do: api.request
+        identity: anonymous
+        with: { method: POST, path: /users, body: { name: ann } }
+        expect: { equal: { $.status: 201, $.body.name: ann, $.body.role: member } }
+      - id: read
+        do: api.request
+        identity: anonymous
+        with: { method: GET, path: /users/ann }
+        expect: { equal: { $.status: 200, $.body.name: ann, $.body.active: true } }
+  - id: TIE-101
+    name: an order can be placed
+    steps:
+      - id: place
+        do: api.request
+        identity: anonymous
+        with: { method: POST, path: /orders, body: { item: pen } }
+        expect: { equal: { $.status: 201, $.body.item: pen } }
+  - id: TIE-102
+    name: an order can be placed again
+    steps:
+      - id: place
+        do: api.request
+        identity: anonymous
+        with: { method: POST, path: /orders, body: { item: pen } }
+        expect: { equal: { $.status: 201, $.body.item: pen } }
+  - id: MAJ-101
+    name: a product can be created, read and listed
+    steps:
+      - id: create
+        do: api.request
+        identity: anonymous
+        with: { method: POST, path: /products, body: { name: cup } }
+        expect: { equal: { $.status: 201, $.body.name: mug } }
+      - id: read
+        do: api.request
+        identity: anonymous
+        with: { method: GET, path: /products/cup }
+        expect: { equal: { $.status: 200, $.body.name: mug } }
+      - id: list
+        do: api.request
+        identity: anonymous
+        with: { method: GET, path: /products }
+        expect: { equal: { $.status: 200, $.body.count: 2 } }

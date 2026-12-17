@@ -60,7 +60,7 @@ func parsePolicy(raw any) (policy, error) {
 	}
 	for _, k := range slices.Sorted(maps.Keys(pol)) {
 		if k != "mode" && k != "file" && k != "redact" {
-			bad("unknown key %q; the fake driver's policy has mode, file (modes http, ws, grpc, oidc and mail) and redact (modes custom and spy)", k)
+			bad("unknown key %q; the fake driver's policy has mode, file (modes http, ws, grpc, oidc, mail and mcp) and redact (modes custom and spy)", k)
 		}
 	}
 	if p.mode == "" {

@@ -1,0 +1,38 @@
+project: selfcheck-cli-defaults
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      defaults:
+        fixed_env: { HOME: "${instance.dir}/home", APP_HOME: "${instance.dir}/app", MODE: shared }
+        env: [SHARED_TOKEN]
+        dir: proctor/environments/selfcheck/drivers-cli-defaults/specs
+        timeout: 3s
+        grace: 1s
+      commands:
+        inherit:
+          program: sh
+          args: [-c, 'printf "home=%s app=%s mode=%s token=%s dir=%s\n" "$HOME" "$APP_HOME" "$MODE" "$SHARED_TOKEN" "$(basename "$PWD")"']
+          kind: observe
+        override:
+          program: sh
+          args: [-c, 'printf "home=%s mode=%s dir=%s\n" "$HOME" "$MODE" "$(basename "$PWD")"']
+          kind: observe
+          fixed_env: { MODE: own }
+          dir: proctor/environments/selfcheck/drivers-cli-defaults
+          timeout: 20s
+          grace: 0s
+        union:
+          program: sh
+          args: [-c, 'printf "token=%s own=%s extra=%s mode=%s\n" "$SHARED_TOKEN" "$OWN_VALUE" "$EXTRA" "$MODE"']
+          kind: observe
+          env: [OWN_VALUE]
+          fixed_env: { EXTRA: extra }
+        slow:
+          program: sh
+          args: [-c, 'trap "echo stopped; exit 0" TERM; sleep 10 & wait']
+          kind: observe
+environment:
+  up: env/up.sh
+  down: env/down.sh

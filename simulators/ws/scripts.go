@@ -8,6 +8,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"proctor/simulators/simyaml"
 )
 
 const (
@@ -112,28 +114,28 @@ func newID() string {
 	return "s" + hex.EncodeToString(b)
 }
 
-func ParseScript(body []byte) (string, time.Duration, Behaviour, *SpecError) {
+func ParseScript(body []byte) (string, time.Duration, Behaviour, *simyaml.SpecError) {
 	var b Behaviour
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.UseNumber()
 	var v any
 	if err := dec.Decode(&v); err != nil {
-		return "", 0, b, errAt(nil, "the script is not JSON: %v", err)
+		return "", 0, b, simyaml.ErrAt(nil, "the script is not JSON: %v", err)
 	}
 	if _, err := dec.Token(); err == nil {
-		return "", 0, b, errAt(nil, "trailing data after the script")
+		return "", 0, b, simyaml.ErrAt(nil, "trailing data after the script")
 	}
-	m, err := object(v, nil, "the script", append([]string{"route", "ttl_ms"}, BehaviourKeys...)...)
+	m, err := simyaml.Object(v, nil, "the script", append([]string{"route", "ttl_ms"}, BehaviourKeys...)...)
 	if err != nil {
 		return "", 0, b, err
 	}
 	route, ok := m["route"].(string)
 	if !ok || !idRE.MatchString(route) {
-		return "", 0, b, errAt(Path{"route"}, "route must be a route id from the route file")
+		return "", 0, b, simyaml.ErrAt(simyaml.Path{"route"}, "route must be a route id from the route file")
 	}
 	ttl := DefaultTTL
 	if tv, ok := m["ttl_ms"]; ok {
-		n, err := whole(tv, Path{"ttl_ms"}, "ttl_ms", MinTTL.Milliseconds(), MaxTTL.Milliseconds())
+		n, err := simyaml.Whole(tv, simyaml.Path{"ttl_ms"}, "ttl_ms", MinTTL.Milliseconds(), MaxTTL.Milliseconds())
 		if err != nil {
 			return "", 0, b, err
 		}

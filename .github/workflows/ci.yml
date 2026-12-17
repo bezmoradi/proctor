@@ -396,6 +396,25 @@ jobs:
           fi
           TMPDIR="$second" "$RUNNER_TEMP/proctor/proctor-sandbox" --image "$BUILT" --rw "$first" --rw "$second" -- sh -c "echo kept >\"\$TMPDIR/marker\""
           test "$(cat "$first/marker")" = kept
+      - name: proctor-sandbox gives a --tmpfs folder of the size it names, so a program that fills it gets ENOSPC
+        env:
+          BUILT: ${{ needs.reference-build.outputs.digest }}
+        run: |
+          temp=$(cd "$RUNNER_TEMP" && pwd -P)
+          work="$temp/sandbox-tmpfs"
+          rm -rf "$work"
+          mkdir -p "$work"
+          cd "$work"
+          if "$RUNNER_TEMP/proctor/proctor-sandbox" --image "$BUILT" --rw "$work" --tmpfs /data:64k -- sh -c 'cat /dev/zero > /data/fill' 2> "$work/err"; then
+            echo "::error::filling a 64k --tmpfs folder succeeded"
+            exit 1
+          fi
+          if ! grep -q "No space left on device" "$work/err"; then
+            echo "::error::filling a 64k --tmpfs folder didn't fail with ENOSPC: $(cat "$work/err")"
+            exit 1
+          fi
+          used=$("$RUNNER_TEMP/proctor/proctor-sandbox" --image "$BUILT" --rw "$work" --tmpfs /data:64k -- sh -c 'cat /dev/zero > /data/fill 2>/dev/null; wc -c < /data/fill')
+          test "$used" -le 65536
       - name: proctor validate and run in local mode, with the image the build job built
         env:
           BUILT: ${{ needs.reference-build.outputs.digest }}

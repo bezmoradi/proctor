@@ -44,8 +44,11 @@ var timeoutDrivers = map[string]timeoutEntries{
 
 func timeoutsLonger(name, wasOfficial, nowOfficial string, was, now any) ([]Weakening, any, any, bool) {
 	kind, known := timeoutDrivers[wasOfficial]
-	if !known || wasOfficial != nowOfficial {
+	switch {
+	case !known || wasOfficial != nowOfficial:
 		return nil, nil, nil, false
+	case wasOfficial == officialCLI:
+		return cliTimeoutsLonger(name, was, now)
 	}
 	wasT, wasRest, ok := splitTimeouts(kind, was)
 	if !ok {

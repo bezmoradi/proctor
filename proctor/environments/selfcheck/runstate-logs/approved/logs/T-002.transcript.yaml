@@ -5,9 +5,12 @@ steps:
   - do: "cli.run"
     fact:
       command: "echo"
+      cpu_system_ms: "<cpu_system>"
+      cpu_user_ms: "<cpu_user>"
       duration_ms: "<duration>"
       exit_code: 0
       killed: false
+      max_rss_kib: "<max_rss>"
       overflow: false
       stderr_text: ""
       stderr_truncated: false

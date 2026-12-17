@@ -30,6 +30,9 @@ app_logs:
 transcripts:
   scrub:
     - { name: duration, path: $.duration_ms, numbered: false }
+    - { name: cpu_user, path: $.cpu_user_ms, numbered: false }
+    - { name: cpu_system, path: $.cpu_system_ms, numbered: false }
+    - { name: max_rss, path: $.max_rss_kib, numbered: false }
 environment:
   up: env/up.sh
   down: env/down.sh

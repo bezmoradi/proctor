@@ -1,0 +1,2 @@
+specifications:
+  - { id: policy, path: specs/policy.yaml }

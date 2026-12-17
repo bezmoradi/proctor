@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -59,6 +60,7 @@ const (
 	ReasonSecretInStorage     = "secret_in_storage"
 	ReasonDriverNotInBase     = "driver_not_in_base"
 	ReasonDriverStopped       = "driver_stopped"
+	ReasonOSNotListed         = "os_not_listed"
 )
 
 const (
@@ -145,6 +147,11 @@ func (a Assertion) MarshalJSON() ([]byte, error) {
 		return nil, fmt.Errorf("actual: %w", err)
 	}
 	return json.Marshal(p)
+}
+
+func ReportCut(v any, cut int) (int, error) {
+	_, n, err := reportValue(v, cut)
+	return n, err
 }
 
 func reportValue(v any, cut int) (any, int, error) {
@@ -1131,6 +1138,9 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 					res = notRunScenario(p, sc, stopAll)
 				case ctx.Err() != nil:
 					res = notRunScenario(p, sc, ReasonAborted)
+				case !sc.RunsOn(runtime.GOOS):
+					res = notRunScenario(p, sc, ReasonOSNotListed)
+					res.Message = osMessage(sc)
 				case r.withheld(sc) != "":
 					res = notRunScenario(p, sc, r.withheld(sc))
 				case r.stoppedDriver(sc) != nil:

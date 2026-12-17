@@ -1,0 +1,17 @@
+project: selfcheck-signals-refused
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        memory:
+          program: dd
+          args: [if=/dev/zero, of=/dev/null, count=1]
+          kind: observe
+        serve:
+          program: sh
+          args: [-c, "echo ready; exec sleep 600"]
+          kind: act
+          targets: [served]
+          start: true

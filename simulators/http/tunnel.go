@@ -23,7 +23,7 @@ func isUpgrade(r *http.Request) bool {
 
 func (s *Server) tunnel(w http.ResponseWriter, r *http.Request, h InterceptHost, cfg *tls.Config) {
 	body := readBody(r.Body)
-	e := s.routes.entry(r, TunnelRoute, body)
+	e := s.routes.entry(r, TunnelRoute, nil, body)
 	s.journal.add(e)
 	line := fmt.Sprintf("CONNECT %s -> %s", r.Host, TunnelRoute)
 	hj, ok := w.(http.Hijacker)
@@ -82,7 +82,7 @@ func (s *Server) tunnel(w http.ResponseWriter, r *http.Request, h InterceptHost,
 func (s *Server) serveTunneled(w http.ResponseWriter, r *http.Request, h InterceptHost) {
 	if got := HostName(r.Host); got != h.Name {
 		body := readBody(r.Body)
-		e := s.routes.entry(r, "", body)
+		e := s.routes.entry(r, "", nil, body)
 		s.journal.add(e)
 		s.journal.answered(e, http.StatusMisdirectedRequest, false)
 		s.logf("%s https://%s%s -> (misdirected) 421: the tunnel was opened for %s", r.Method, r.Host, r.URL.EscapedPath(), h)

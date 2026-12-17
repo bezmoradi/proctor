@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/jsonl"
 )
 
 const excerptBytes = 1 << 10
@@ -517,6 +518,15 @@ func (d *driver) read(ctx context.Context, r *root, rel string, a callArgs) (pro
 			bad("it isn't one strict JSON value: " + err.Error())
 		} else {
 			fact["json"] = v
+		}
+	case formatJSONL:
+		if v, err := jsonl.Parse(head, jsonLine); err != nil {
+			bad("it isn't JSON Lines: " + err.Error())
+		} else {
+			fact["jsonl"] = v.Records
+			if v.HasTail {
+				fact["jsonl_tail"] = v.Tail
+			}
 		}
 	case formatYAML:
 		if v, err := parseYAML(head); err != nil {

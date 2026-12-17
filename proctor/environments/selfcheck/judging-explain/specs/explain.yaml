@@ -98,6 +98,7 @@ scenarios:
         with: { command: tags }
         expect:
           equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "(?s).+" }
           excludes: { $.stdout_text: needle }
   - id: E-011
     name: a failed claim prints <, > and & in a value as they are, not as JSON escapes
@@ -107,4 +108,16 @@ scenarios:
         with: { command: html }
         expect:
           equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "(?s).+" }
           excludes: { $.stdout_text: bold }
+  - id: E-012
+    name: a failed equal whose expected value sits at another index of the same list says where, and suggests any
+    steps:
+      - id: tools
+        do: cli.run
+        with: { command: tools }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.tools[0].name: search
+            $.stdout_json.tools[5].name: write

@@ -51,6 +51,14 @@ func parseJSON(b []byte) (any, error) {
 	return v, nil
 }
 
+func jsonLine(b []byte) (any, error) {
+	v, err := parseJSON(b)
+	if le, isLine := errors.AsType[*lineError](err); isLine {
+		return nil, errors.New(le.msg)
+	}
+	return v, err
+}
+
 func jsonValue(dec *json.Decoder, b []byte, depth int) (any, error) {
 	if depth > maxNesting {
 		return nil, &lineError{line: lineAt(b, dec.InputOffset()), msg: fmt.Sprintf("nested deeper than %d levels", maxNesting)}

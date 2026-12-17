@@ -10,8 +10,8 @@ import (
 )
 
 var helpReasons = []struct{ reason, text string }{
-	{runner.HelpEventually, "eventually passed after its first sample"},
-	{runner.HelpSampled, "consistently or never passed on samples, TIME-05"},
+	{runner.HelpEventually, "an eventually step passed on a later sample, not its first"},
+	{runner.HelpSampled, "a consistently or never step checked only its samples, TIME-05"},
 }
 
 const helpIDLimit = 5
@@ -51,7 +51,7 @@ func passesWithHelpText(list []runner.PassWithHelp) (string, bool) {
 	if len(scenarios) == 1 {
 		noun = "pass"
 	}
-	return fmt.Sprintf("%d %s needed help, each still a PASS: %s", len(scenarios), noun, strings.Join(groups, "; ")), cut
+	return fmt.Sprintf("%d %s relied on sampling, each still a PASS: %s", len(scenarios), noun, strings.Join(groups, "; ")), cut
 }
 
 func writePassesWithHelp(w io.Writer, list []runner.PassWithHelp) {

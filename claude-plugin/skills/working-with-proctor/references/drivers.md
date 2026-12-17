@@ -12,7 +12,8 @@ Each driver is declared under `drivers` in `proctor.yaml` with `official: <name>
 | A WebSocket API | `ws` ([ws](../../../../docs/reference/drivers/apis.md#ws)) | `ws.connect`, `ws.send`, `ws.messages` |
 | A gRPC API | `grpc` ([grpc](../../../../docs/reference/drivers/apis.md#grpc)) | Its policy names the `.proto` files, kept under `proctor/`, and each method's kind and targets |
 | A web page, a single-page app | `browser` ([Browser checks](../../../../docs/reference/drivers/browser.md)) | Headless Chrome; passkeys, storage and a fake page clock are built in |
-| An MCP server | `mcp` ([mcp](../../../../docs/reference/drivers/apis.md#mcp)) | Its policy declares the tools a step may call |
+| An MCP server over HTTP | `mcp` ([mcp](../../../../docs/reference/drivers/apis.md#mcp)) | Its policy declares the tools a step may call |
+| An MCP server over stdio, or another program that speaks JSON-RPC on its stdin and stdout | `cli` with `rpc: lines` ([JSON-RPC programs](../../../../docs/reference/drivers/programs.md#json-rpc-programs)) | `cli.rpc` sends requests and replies, `cli.messages` reads what it sent |
 | A command-line tool, a script | `cli` ([CLI checks](../../../../docs/reference/drivers/programs.md#cli-checks)) | Every command declares `kind`; see [cli driver checks](../SKILL.md#cli-driver-checks) |
 | A one-shot job that is a Compose service, such as an import or a nightly run | `compose` ([Compose jobs](../../../../docs/reference/drivers/programs.md#compose-jobs)) | Runs in the image the binding pins; needs no cli `wrapper` in authoritative mode |
 | An AWS Lambda handler | `lambda` ([lambda](../../../../docs/reference/drivers/aws.md#lambda)) | Under the Lambda Runtime Interface Emulator, never AWS |
@@ -67,7 +68,7 @@ What a worker needs ([Workers](../../../../docs/guides/environments.md#workers))
 
 ## Upstream services the application calls
 
-Fake them with `proctor-sim`, read by the `fake` driver in the fake's mode: HTTP, WebSocket, OpenID Connect, mail, gRPC and SES, or with a fake of your own (mode `custom`); `proctor-sim otel` is read by the `otel` driver. See [Fakes](fakes.md).
+Fake them with `proctor-sim`, read by the `fake` driver in the fake's mode: HTTP, WebSocket, OpenID Connect, mail, gRPC, SES and MCP, or with a fake of your own (mode `custom`); `proctor-sim otel` is read by the `otel` driver. See [Fakes](fakes.md).
 
 ## A driver the official ones don't cover
 

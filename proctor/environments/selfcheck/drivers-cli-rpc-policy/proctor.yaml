@@ -1,0 +1,19 @@
+project: selfcheck-rpc-policy
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        lone:
+          program: sh
+          kind: act
+          targets: [session]
+          rpc: lines
+        screen:
+          program: sh
+          kind: act
+          targets: [session]
+          start: true
+          terminal: true
+          rpc: lines

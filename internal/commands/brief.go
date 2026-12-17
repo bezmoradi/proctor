@@ -243,15 +243,7 @@ func assertionLine(a runner.Assertion) string {
 	if a.Claim != nil {
 		label += fmt.Sprintf(" claim[%d]", *a.Claim)
 	}
-	var text strings.Builder
-	text.WriteString(describe(a))
-	if len(a.Secrets) > 0 {
-		text.WriteString("; it holds " + strings.Join(a.Secrets, " and ") + ", shown as [redacted]")
-	}
-	for _, why := range a.Redacted {
-		text.WriteString("; " + why)
-	}
-	head := []rune(label + ": " + text.String())
+	head := []rune(label + ": " + assertionText(a))
 	if len(a.Differences) == 0 {
 		return string(head)
 	}

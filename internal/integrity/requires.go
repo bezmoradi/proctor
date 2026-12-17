@@ -10,6 +10,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/bezmoradi/proctor/protocol/clipolicy"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"proctor/internal/expr"
 	"proctor/internal/model"
@@ -387,9 +388,20 @@ var (
 			"duration_ms":    "http.timing",
 		},
 		"cli": {
-			"overflow":        "cli.overflow",
-			"overflow_reason": "cli.overflow",
-			"killed":          "cli.grace",
+			"overflow":          "cli.overflow",
+			"overflow_reason":   "cli.overflow",
+			"killed":            "cli.grace",
+			"spans":             "cli.screen_spans",
+			"stdout_jsonl":      "cli.stdout_jsonl",
+			"stdout_jsonl_tail": "cli.stdout_jsonl",
+			"cpu_user_ms":       "cli.resource_usage",
+			"cpu_system_ms":     "cli.resource_usage",
+			"max_rss_kib":       "cli.resource_usage",
+			"delay_ms":          "cli.signal_when_output",
+		},
+		"fs": {
+			"jsonl":      "fs.jsonl",
+			"jsonl_tail": "fs.jsonl",
 		},
 		"browser": {
 			"wait_for_met": "browser.wait_for_met",
@@ -409,7 +421,9 @@ var (
 	textCutMarks = map[string]bool{"text_truncated": true, "html_truncated": true}
 	opFeatures   = map[string]string{
 		"cli.output":      "cli.processes",
+		"cli.messages":    "cli.rpc",
 		"cli.resize":      "cli.terminal",
+		"cli.rpc":         "cli.rpc",
 		"cli.screen":      "cli.terminal",
 		"cli.signal":      "cli.processes",
 		"cli.start":       "cli.processes",
@@ -506,6 +520,9 @@ func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Mani
 			where := fmt.Sprintf("%s %s", sf.Path, scenarioWhere(sc))
 			if len(sc.Cleanup) > 0 {
 				u.note("cleanup", where)
+			}
+			if sc.OSListed() {
+				u.note("spec.os", where)
 			}
 			if sc.Transcript.Kind == yaml.ScalarNode && sc.Transcript.Value == "true" {
 				u.note("transcripts", where)
@@ -640,6 +657,9 @@ func (u *featureUses) config(cfg string) {
 			}
 		case mode != "":
 			u.note("sim.modes", where+" mode "+mode)
+			if mode == model.FakeMCP {
+				u.note("fake.mcp", where+" mode mcp")
+			}
 		}
 		if d.Command != nil {
 			u.note("drivers.command", where+" command")
@@ -742,41 +762,51 @@ func (u *featureUses) policy(official string, policy any, where string) {
 	if official != "cli" {
 		return
 	}
-	commands, _ := p["commands"].(map[string]any)
+	if p[clipolicy.DefaultsKey] != nil {
+		u.note("cli.policy_defaults", where+" policy "+clipolicy.DefaultsKey)
+	}
+	commands, _ := clipolicy.Expand(p)
 	for _, name := range sortedKeys(commands) {
-		cmd, ok := commands[name].(map[string]any)
-		if !ok {
-			continue
+		c := commands[name]
+		cmd := c.Fields
+		at := func(key string) string {
+			if place := c.From[key]; place != "" {
+				return where + " policy " + place
+			}
+			return where + " policy " + clipolicy.CommandPlace(name, key)
 		}
 		if cmd["env"] != nil {
-			u.note("cli.env_binding", where+" policy commands."+name+".env")
+			u.note("cli.env_binding", at("env"))
 		}
 		if cmd["file_args"] != nil {
-			u.note("cli.file_args", where+" policy commands."+name+".file_args")
+			u.note("cli.file_args", at("file_args"))
 		}
 		if cmd["grace"] != nil {
-			u.note("cli.grace", where+" policy commands."+name+".grace")
+			u.note("cli.grace", at("grace"))
 		}
 		if cmd["network"] != nil {
-			u.note("cli.network_none", where+" policy commands."+name+".network")
+			u.note("cli.network_none", at("network"))
 		}
 		if cmd["fixed_env"] != nil {
-			u.note("cli.fixed_env", where+" policy commands."+name+".fixed_env")
+			u.note("cli.fixed_env", at("fixed_env"))
 		}
 		if cmd["step_env"] != nil {
-			u.note("cli.step_env", where+" policy commands."+name+".step_env")
+			u.note("cli.step_env", at("step_env"))
 		}
 		if cmd["start"] != nil {
-			u.note("cli.processes", where+" policy commands."+name+".start")
+			u.note("cli.processes", at("start"))
 		}
 		if cmd["terminal"] != nil {
-			u.note("cli.terminal", where+" policy commands."+name+".terminal")
+			u.note("cli.terminal", at("terminal"))
+		}
+		if cmd["rpc"] != nil {
+			u.note("cli.rpc", where+" policy commands."+name+".rpc")
 		}
 		if dir, _ := cmd["dir"].(string); strings.HasPrefix(dir, "/") || strings.HasPrefix(dir, "${"+model.InstanceDirRef+"}") {
-			u.note("cli.dir_outside_repository", where+" policy commands."+name+".dir")
+			u.note("cli.dir_outside_repository", at("dir"))
 		}
 		if prog, _ := cmd["program"].(string); strings.HasPrefix(prog, "${"+model.InstanceDirRef+"}") {
-			u.note("cli.program_instance_dir", where+" policy commands."+name+".program")
+			u.note("cli.program_instance_dir", at("program"))
 		}
 	}
 }
@@ -895,8 +925,25 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 	if with, isMap := st.With.(map[string]any); isMap && official == "fs" && op == "tree" && with["after"] != nil {
 		u.note("fs.tree_after", where)
 	}
+	if with, isMap := st.With.(map[string]any); isMap && official == "cli" && op == "stdin" && modifiedKeys(with["keys"]) {
+		u.note("cli.terminal_keyboard_modes", where)
+	}
+	if with, isMap := st.With.(map[string]any); isMap && official == "fs" && op == "read" && with["format"] == "jsonl" {
+		u.note("fs.jsonl", where)
+	}
 	if with, isMap := st.With.(map[string]any); isMap && official == "cli" && op == "start" && with["close_stdin"] != nil {
 		u.note("cli.start_close_stdin", where)
+	}
+	if with, isMap := st.With.(map[string]any); isMap && official == "cli" && op == "signal" {
+		if slices.Contains([]any{"TSTP", "STOP", "CONT"}, with["signal"]) {
+			u.note("cli.signal_stop", where)
+		}
+		if with["to"] != nil {
+			u.note("cli.signal_to", where)
+		}
+		if with["when"] != nil {
+			u.note("cli.signal_when_output", where)
+		}
 	}
 	if with, isMap := st.With.(map[string]any); isMap && official == "kafka" && op == "subscribe" && with["from"] != nil {
 		u.note("kafka.subscribe_from", where)
@@ -1013,10 +1060,8 @@ func (u *featureUses) commandTimeout(driver string, with any) bool {
 	if name == "" || err != nil {
 		return false
 	}
-	p, _ := policy.(map[string]any)
-	commands, _ := p["commands"].(map[string]any)
-	cmd, _ := commands[name].(map[string]any)
-	return cmd["timeout"] != nil
+	commands, _ := clipolicy.Expand(policy)
+	return commands[name].Fields["timeout"] != nil
 }
 
 func expectPaths(ex *model.Expect) []string {
@@ -1208,9 +1253,58 @@ func answerFeatures(v any) []string {
 			if ai["stream"] != nil {
 				out = append(out, "sim.ai_stream_faults")
 			}
+			if st, isMap := ai["stream"].(map[string]any); isMap && st["split"] != nil {
+				out = append(out, "sim.ai_stream_split")
+			}
+			if st, isMap := ai["stream"].(map[string]any); isMap && st["stall"] != nil {
+				out = append(out, "sim.ai_stream_stall")
+			}
 			if toolTextInput(ai) {
 				out = append(out, "sim.ai_tool_input_text")
 			}
+			out = append(out, usageFeatures(ai["usage"])...)
+			out = append(out, blockFeatures(ai)...)
+		}
+	}
+	return out
+}
+
+func usageFeatures(v any) []string {
+	if v == "omit" {
+		return []string{"sim.ai_usage_omit"}
+	}
+	u, _ := v.(map[string]any)
+	for _, key := range []string{"cache_creation_input_tokens", "cache_read_input_tokens", "prompt_tokens_details"} {
+		if u[key] != nil {
+			return []string{"sim.ai_usage_cache"}
+		}
+	}
+	return nil
+}
+
+func blockFeatures(ai map[string]any) []string {
+	var out []string
+	calls := []map[string]any{}
+	if tu, isMap := ai["tool_use"].(map[string]any); isMap {
+		calls = append(calls, tu)
+	}
+	for _, key := range []string{"content", "tool_calls"} {
+		list, _ := ai[key].([]any)
+		for _, e := range list {
+			b, _ := e.(map[string]any)
+			if b["block"] != nil {
+				out = append(out, "sim.ai_raw_block")
+			}
+			if tu, isMap := b["tool_use"].(map[string]any); isMap {
+				calls = append(calls, tu)
+			} else if key == "tool_calls" && b != nil {
+				calls = append(calls, b)
+			}
+		}
+	}
+	for _, c := range calls {
+		if c["id"] != nil {
+			return append(out, "sim.ai_tool_use_id")
 		}
 	}
 	return out
@@ -1237,6 +1331,21 @@ func toolTextInput(ai map[string]any) bool {
 			if _, isText := t[key].(string); isText {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+func modifiedKeys(raw any) bool {
+	list, _ := raw.([]any)
+	for _, k := range list {
+		name, _ := k.(string)
+		rest := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(name, "Ctrl+"), "Alt+"), "Shift+")
+		switch {
+		case name == "Ctrl+Space":
+			return true
+		case name != rest && name != "Shift+Tab" && slices.Contains([]string{"Enter", "Up", "Down", "Left", "Right", "Home", "End"}, rest):
+			return true
 		}
 	}
 	return false

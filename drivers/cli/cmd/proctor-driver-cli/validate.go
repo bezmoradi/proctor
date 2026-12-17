@@ -41,12 +41,25 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	case opOutput, opScreen:
 		yes := true
 		v.r.StateCheck = &yes
+		if p.Op == opOutput {
+			v.checkUsage(d, p)
+		}
 		return v.r, nil
 	case opSignal:
 		v.r.Kind = protocol.KindAct
+		v.checkSignal(d, p.Args)
 		return v.r, nil
 	case opResize:
 		v.r.Kind = protocol.KindAct
+		return v.r, nil
+	case opRPC:
+		v.r.Kind = protocol.KindAct
+		v.checkRPCCall(p.Args)
+		return v.r, nil
+	case opMessages:
+		yes := true
+		v.r.StateCheck = &yes
+		v.checkMessagesRead(p.Args)
 		return v.r, nil
 	case opStdin:
 		v.r.Kind = protocol.KindAct
@@ -77,6 +90,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	v.r.Kind = c.Kind
 	v.r.Uses = []string{entryKey(name)}
 	v.checkTerminal(args, c, p.Op)
+	v.checkRPCStart(args, c, p.Op)
 	if p.Op == opStart {
 		if !c.Start {
 			v.add(processRule, "$.with.command", "command %s isn't declared with start: true, so a step can only run it with cli.run; add start: true to the command in the cli driver's policy to let a step start it and work with it while it runs", name)
@@ -84,7 +98,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		}
 		v.r.Uses = append(v.r.Uses, startKey(name))
 	} else if c.limit > 0 {
-		v.r.TimeoutMS, v.r.TimeoutFrom = c.limit.Milliseconds(), fmt.Sprintf("command %s's timeout", name)
+		v.r.TimeoutMS, v.r.TimeoutFrom = c.limit.Milliseconds(), c.timeoutFrom()
 	}
 	extra := v.checkExtra(args, c)
 	if c.Kind == protocol.KindObserve && d.repo != nil && d.target == nil && len(v.r.Problems) == 0 {
@@ -117,7 +131,52 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		return v.r, nil
 	}
 	v.checkExpect(p, c)
+	v.checkUsage(d, p)
 	return v.r, nil
+}
+
+var usagePaths = []string{"$.cpu_user_ms", "$.cpu_system_ms", "$.max_rss_kib"}
+
+func usagePath(path string) (string, bool) {
+	p := canonical(path)
+	for _, u := range usagePaths {
+		if p == u || strings.HasPrefix(p, u+".") || strings.HasPrefix(p, u+"[") {
+			return u, true
+		}
+	}
+	return "", false
+}
+
+func (d *driver) unmeasured() string {
+	switch {
+	case !canMeasure:
+		return "the driver measures what a program used only on Linux and macOS"
+	case d.target != nil:
+		return "the program runs in the binding's container, where the driver doesn't wait on it but asks Docker's API, which reports nothing it used, so a number the driver measured would describe its own calls to Docker, not the program"
+	case d.wrapper != nil:
+		return fmt.Sprintf("the program runs through the binding's wrapper %s, and the driver waits on the wrapper, so the number would describe the wrapper, such as proctor-sandbox's docker client, not the program", d.wrapper.path)
+	}
+	return ""
+}
+
+func (v *validation) checkUsage(d *driver, p protocol.ValidateParams) {
+	why := d.unmeasured()
+	if why == "" {
+		return
+	}
+	ex, _ := p.Expect.(map[string]any)
+	for _, matcher := range sortedKeys(ex) {
+		for _, path := range claimPaths(ex[matcher]) {
+			if u, isUsage := usagePath(path); isUsage {
+				v.add(expectRule, "$.expect."+matcher, "%s: the fact has no %s here: %s; have the program measure what it uses and print it", path, strings.TrimPrefix(u, "$."), why)
+			}
+		}
+	}
+	for _, name := range sortedKeys(p.Save) {
+		if u, isUsage := usagePath(p.Save[name]); isUsage {
+			v.add(expectRule, "$.save."+name, "%s: the fact has no %s here: %s; have the program measure what it uses and print it", p.Save[name], strings.TrimPrefix(u, "$."), why)
+		}
+	}
 }
 
 func (v *validation) checkStdinWrite(raw any) {
@@ -343,18 +402,9 @@ func (v *validation) checkExpect(p protocol.ValidateParams, c *command) {
 	equal, _ := ex["equal"].(map[string]any)
 	var code any
 	has := false
-	others := 0
 	for k, val := range equal {
 		if canonical(k) == exitCodePath {
 			code, has = val, true
-		}
-	}
-	for matcher, raw := range ex {
-		for _, path := range claimPaths(raw) {
-			if matcher == "equal" && canonical(path) == exitCodePath {
-				continue
-			}
-			others++
 		}
 	}
 	n, isNumber := code.(json.Number)
@@ -369,9 +419,122 @@ func (v *validation) checkExpect(p protocol.ValidateParams, c *command) {
 	}
 	yes := true
 	v.r.StateCheck = &yes
-	if c.Kind == protocol.KindObserve && !p.Setup && others == 0 {
-		v.add("EXE-03", "$.expect", "an observe command must assert something besides its exit code, such as $.stdout_json or $.stdout_text, since a command can exit as expected without reading anything")
+	if c.Kind == protocol.KindObserve && !p.Setup && !claimsOutput(ex) {
+		v.add("EXE-03", "$.expect", "an observe command must make a claim that a run printing nothing and exiting at once would fail, such as contains on $.stdout_text, any claim on a field of $.stdout_json or $.stdout_jsonl, or $.timed_out: true; claims on $.exit_code, $.cpu_user_ms, $.cpu_system_ms and $.max_rss_kib, and claims such a run meets, such as $.timed_out: false, an equal of an empty text, absent, excludes or none, show nothing about what the command read, so they don't count")
 	}
+}
+
+const stdoutJSONLPath = "$.stdout_jsonl"
+
+var silentRun = map[string]any{
+	"$.stdout_text":      "",
+	"$.stderr_text":      "",
+	"$.stdout_jsonl":     []any{},
+	"$.stdout_truncated": false,
+	"$.stderr_truncated": false,
+	"$.overflow":         false,
+	"$.timed_out":        false,
+	"$.killed":           false,
+	"$.duration_ms":      json.Number("0"),
+}
+
+func claimsOutput(ex map[string]any) bool {
+	for matcher, raw := range ex {
+		values, _ := raw.(map[string]any)
+		for _, path := range claimPaths(raw) {
+			p := canonical(path)
+			if _, isUsage := usagePath(path); isUsage || p == exitCodePath || p == "$.command" {
+				continue
+			}
+			ref, has := silentRun[p]
+			if matcher == "absent" {
+				if absentFailsOnSilentRun(p, has) {
+					return true
+				}
+				continue
+			}
+			if failsOnSilentRun(matcher, ref, has, values[path]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func absentFailsOnSilentRun(p string, has bool) bool {
+	segs, err := jsonpath.ParseQuery(p)
+	switch {
+	case err != nil:
+		return true
+	case len(segs) == 1:
+		return has
+	}
+	return len(segs) > 2 || segs[0].IsIndex || "$."+segs[0].Name != stdoutJSONLPath || !segs[1].IsIndex
+}
+
+func failsOnSilentRun(matcher string, ref any, has bool, want any) bool {
+	if !has {
+		return true
+	}
+	if s, isText := want.(string); isText && refs.Has(s) {
+		return matcher != "excludes" && matcher != "differs"
+	}
+	switch matcher {
+	case "present", "excludes", "none", "at_most":
+		return false
+	case "differs":
+		return sameJSON(ref, want)
+	case "equal":
+		return !sameJSON(ref, want)
+	case "matches":
+		s, isText := want.(string)
+		if !isText {
+			return true
+		}
+		re, err := regexp.Compile(`^(?:` + s + `)$`)
+		return err != nil || !re.MatchString(fmt.Sprint(ref))
+	case "length":
+		return !lengthHolds(want, refLength(ref))
+	case "at_least":
+		n, isNumber := want.(json.Number)
+		f, err := n.Float64()
+		return !isNumber || err != nil || f > 0
+	case "unordered":
+		list, _ := want.([]any)
+		return len(list) > 0
+	}
+	return true
+}
+
+func sameJSON(a, b any) bool {
+	x, errX := json.Marshal(a)
+	y, errY := json.Marshal(b)
+	return errX == nil && errY == nil && string(x) == string(y)
+}
+
+func refLength(ref any) int {
+	switch x := ref.(type) {
+	case string:
+		return len(x)
+	case []any:
+		return len(x)
+	}
+	return -1
+}
+
+func lengthHolds(want any, n int) bool {
+	whole := func(v any) (int64, bool) {
+		num, isNumber := v.(json.Number)
+		i, err := num.Int64()
+		return i, isNumber && err == nil
+	}
+	if bounds, isBounds := want.(map[string]any); isBounds {
+		low, hasLow := whole(bounds["at_least"])
+		high, hasHigh := whole(bounds["at_most"])
+		return (!hasLow || int64(n) >= low) && (!hasHigh || int64(n) <= high)
+	}
+	exact, isWhole := whole(want)
+	return isWhole && int64(n) == exact
 }
 
 func claimPaths(raw any) []string {

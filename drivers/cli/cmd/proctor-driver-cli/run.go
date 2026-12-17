@@ -5,13 +5,18 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"regexp"
+	"slices"
+	"sort"
 	"sync"
 	"time"
 )
 
 const (
-	drainGrace = 200 * time.Millisecond
-	groupPoll  = 20 * time.Millisecond
+	drainGrace  = 200 * time.Millisecond
+	groupPoll   = 20 * time.Millisecond
+	arrivalSlot = time.Millisecond
+	maxArrivals = 1 << 14
 )
 
 type run struct {
@@ -26,6 +31,7 @@ type run struct {
 	grace      time.Duration
 	offline    bool
 	closeStdin bool
+	answers    []answerRule
 }
 
 type outcome struct {
@@ -41,17 +47,45 @@ type outcome struct {
 	stderr      []byte
 	stdoutTotal int64
 	stderrTotal int64
+	usage       *usage
+}
+
+type usage struct {
+	user      time.Duration
+	system    time.Duration
+	maxRSSKiB int64
+}
+
+func (u *usage) add(fact map[string]any) {
+	if u == nil {
+		return
+	}
+	fact["cpu_user_ms"] = u.user.Milliseconds()
+	fact["cpu_system_ms"] = u.system.Milliseconds()
+	fact["max_rss_kib"] = u.maxRSSKiB
 }
 
 type capture struct {
-	mu    sync.Mutex
-	buf   []byte
-	total int64
-	done  chan struct{}
+	mu       sync.Mutex
+	buf      []byte
+	total    int64
+	done     chan struct{}
+	grew     chan struct{}
+	base     time.Time
+	arrivals []arrival
+}
+
+type arrival struct {
+	end int
+	at  time.Duration
 }
 
 func newCapture() *capture {
 	return &capture{done: make(chan struct{})}
+}
+
+func newTimedCapture() *capture {
+	return &capture{done: make(chan struct{}), grew: make(chan struct{}), base: time.Now()}
 }
 
 func (c *capture) drain(r io.Reader) {
@@ -64,13 +98,63 @@ func (c *capture) drain(r io.Reader) {
 			c.total += int64(n)
 			if room := streamLimit - len(c.buf); room > 0 {
 				c.buf = append(c.buf, b[:min(n, room)]...)
+				c.arrived()
 			}
+			c.notify()
 			c.mu.Unlock()
 		}
 		if err != nil {
 			return
 		}
 	}
+}
+
+func (c *capture) arrived() {
+	if c.grew == nil {
+		return
+	}
+	at := time.Since(c.base)
+	switch last := len(c.arrivals) - 1; {
+	case last >= 0 && at-c.arrivals[last].at < arrivalSlot:
+		c.arrivals[last].end = len(c.buf)
+	default:
+		if len(c.arrivals) == maxArrivals {
+			for i := range maxArrivals / 2 {
+				c.arrivals[i] = arrival{end: c.arrivals[2*i+1].end, at: c.arrivals[2*i].at}
+			}
+			c.arrivals = c.arrivals[:maxArrivals/2]
+		}
+		c.arrivals = append(c.arrivals, arrival{end: len(c.buf), at: at})
+	}
+}
+
+func (c *capture) notify() {
+	if c.grew == nil {
+		return
+	}
+	close(c.grew)
+	c.grew = make(chan struct{})
+}
+
+func (c *capture) view() ([]byte, int64, <-chan struct{}) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clip(c.buf), c.total, c.grew
+}
+
+func (c *capture) arrivalOf(re *regexp.Regexp, buf []byte) time.Time {
+	c.mu.Lock()
+	marks := append([]arrival(nil), c.arrivals...)
+	c.mu.Unlock()
+	if k := sort.Search(len(marks), func(i int) bool { return marks[i].end >= len(buf) }); k < len(marks) {
+		marks = marks[:k+1]
+		marks[k].end = len(buf)
+	}
+	i := sort.Search(len(marks), func(i int) bool { return re.Match(buf[:marks[i].end]) })
+	if i == len(marks) {
+		i = len(marks) - 1
+	}
+	return c.base.Add(marks[i].at)
 }
 
 func (c *capture) snapshot() ([]byte, int64, bool) {
@@ -181,6 +265,10 @@ func execute(ctx context.Context, r run) (outcome, error) {
 	_ = errR.Close()
 	<-stdout.done
 	<-stderr.done
+	var used *usage
+	if !r.wrapped {
+		used = resourceUsage(cmd.ProcessState)
+	}
 	return outcome{
 		exitCode:    cmd.ProcessState.ExitCode(),
 		duration:    duration,
@@ -192,6 +280,7 @@ func execute(ctx context.Context, r run) (outcome, error) {
 		stderr:      stderr.buf,
 		stdoutTotal: stdout.total,
 		stderrTotal: stderr.total,
+		usage:       used,
 	}, nil
 }
 

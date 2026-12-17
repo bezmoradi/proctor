@@ -36,16 +36,19 @@ var signals = map[string]syscall.Signal{
 	"PIPE": syscall.SIGPIPE,
 	"SEGV": syscall.SIGSEGV,
 	"TRAP": syscall.SIGTRAP,
+	"TSTP": syscall.SIGTSTP,
+	"STOP": syscall.SIGSTOP,
+	"CONT": syscall.SIGCONT,
 }
 
-func startKeeper() (*exec.Cmd, *os.File, int, error) {
+func startKeeper() (*exec.Cmd, *os.File, error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return nil, nil, 0, fmt.Errorf("the driver can't find its own program: %v", err)
+		return nil, nil, fmt.Errorf("the driver can't find its own program: %v", err)
 	}
 	rd, wr, err := os.Pipe()
 	if err != nil {
-		return nil, nil, 0, err
+		return nil, nil, err
 	}
 	cmd := &exec.Cmd{Path: exe, Args: []string{exe, keeperArg}, Dir: "/", Env: []string{}, Stdin: rd}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -53,14 +56,14 @@ func startKeeper() (*exec.Cmd, *os.File, int, error) {
 	_ = rd.Close()
 	if err != nil {
 		_ = wr.Close()
-		return nil, nil, 0, err
+		return nil, nil, err
 	}
-	return cmd, wr, cmd.Process.Pid, nil
+	return cmd, wr, nil
 }
 
 func keeperChild() int {
-	signal.Ignore(syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP, syscall.SIGQUIT, syscall.SIGUSR1, syscall.SIGUSR2, syscall.SIGPIPE)
-	sessions := map[int]bool{}
+	ignoreStops()
+	groups := map[int]bool{}
 	sc := bufio.NewScanner(os.Stdin)
 	for sc.Scan() {
 		line := sc.Text()
@@ -71,19 +74,14 @@ func keeperChild() int {
 		if err != nil || n < 2 {
 			continue
 		}
-		sessions[n] = line[0] == '+'
+		groups[n] = line[0] == '+'
 	}
-	for group, live := range sessions {
+	for group, live := range groups {
 		if live {
 			_ = syscall.Kill(-group, syscall.SIGKILL)
 		}
 	}
-	_ = syscall.Kill(0, syscall.SIGKILL)
 	return 0
-}
-
-func joinGroup(cmd *exec.Cmd, group int) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pgid: group}
 }
 
 func signalGroup(group int, name string) error {
@@ -105,6 +103,17 @@ func signalGroup(group int, name string) error {
 			return err
 		}
 	}
+}
+
+func signalProcess(p *os.Process, name string) error {
+	sig, ok := signals[name]
+	if !ok {
+		return fmt.Errorf("unknown signal %s", name)
+	}
+	if err := p.Signal(sig); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		return err
+	}
+	return nil
 }
 
 func exitSignal(ps *os.ProcessState) string {

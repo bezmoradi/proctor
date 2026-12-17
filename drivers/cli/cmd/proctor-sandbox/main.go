@@ -40,7 +40,7 @@ func fail(err error) {
 func run(args []string) error {
 	spec, command, err := sandbox.Parse(args)
 	if err != nil {
-		return fmt.Errorf("%v\nusage: %s --image IMAGE@sha256:DIGEST [--ro PATH]... [--rw PATH]... [--env NAME]... [--memory SIZE] [--pids N] -- PROGRAM [ARGS]...", err, sandbox.Program)
+		return fmt.Errorf("%v\nusage: %s --image IMAGE@sha256:DIGEST [--ro PATH]... [--rw PATH]... [--tmpfs PATH:SIZE]... [--env NAME]... [--memory SIZE] [--pids N] -- PROGRAM [ARGS]...", err, sandbox.Program)
 	}
 	if len(command) == 0 {
 		return errors.New("give the program to run after --")

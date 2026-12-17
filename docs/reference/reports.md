@@ -2,7 +2,7 @@
 
 ## Exit codes
 
-Exit codes: 0 passed, 1 a scenario failed, 2 an infrastructure error, 3 invalid input, 4 integrity violation. When several apply, 4 wins over 3, 3 over 1, and 1 over 2. Every local `RESULT:` line, from `validate`, `run` and `mutate`, ends `(exit <n>, local, non-authoritative)`, a run that stops before it sends anything included; a partial run's ends `(exit <n>, local, non-authoritative; <k> of <m> scenarios selected)` instead, and a [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s `(exit <n>, rehearsal, non-authoritative)`.
+Exit codes: 0 passed, 1 a scenario failed, 2 an infrastructure error, 3 invalid input, 4 integrity violation. When several apply, 4 wins over 3, 3 over 1, and 1 over 2. Every local `RESULT:` line, from `validate`, `run` and `mutate`, ends `(exit <n>, local, non-authoritative)`, a run that stops before it sends anything included; a partial run's ends `(exit <n>, local, non-authoritative; <k> of <m> scenarios selected)` instead; a run with scenarios NOT_RUN `os_not_listed` adds `; <n> scenario(s) not run on <system> (os_not_listed)` before the closing parenthesis; and a [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s `(exit <n>, rehearsal, non-authoritative)`.
 
 On SIGINT or SIGTERM, `run` starts no new scenario, marks the rest NOT_RUN `aborted`, writes its report with `aborted: true` and exits 2 (1 if a scenario already failed); `mutate` likewise starts no new mutant. A panic inside a scenario makes it ERROR `internal` and the run goes on; a panic anywhere else exits 2 with `reason: internal`, and the report is still written.
 
@@ -43,6 +43,7 @@ Each scenario, table case and step is PASS, FAIL, ERROR or NOT_RUN. FAIL means t
 | `log_too_large`, `log_not_written`, `log_unusable` | ERROR: the log is over `max_bytes`, the received file couldn't be written, or the approved file couldn't be compared |
 | `missing_saved_value` | The step uses a value an earlier step didn't save, because that step failed or didn't run |
 | `not_started` | The scenario never started; also an integrity violation (exit 4, INT-03) |
+| `os_not_listed` | The scenario's or table's [`os`](../guides/specifications.md#scenarios-for-one-system) doesn't list the system the run is on, so nothing was sent, and a driver only such scenarios use wasn't started; its message says `runs only on linux (os); this run is on darwin`. A local run whose only other results are passes exits 0 as `partial`; an authoritative run exits 2, and `proctor report verdict` refuses the report |
 | `secret_in_telemetry` | FAIL: telemetry holds a credential or secret Proctor knows (see [Telemetry](drivers/telemetry.md)) |
 | `secret_in_app_log` | FAIL: a line of the application's log in the scenario's window holds a credential or secret Proctor knows (see [Application logs](../guides/specifications.md#application-logs)) |
 | `secret_in_storage` | FAIL: a `browser.storage` read finds a credential or secret Proctor knows in the page's local or session storage (see [Storage and cookies](drivers/browser.md#storage-and-cookies)) |
@@ -74,13 +75,13 @@ A step's, a scenario's or the app-log check's `cause` says what kept a check fro
 | `app_logs_unmapped_level` | The app-log check: a line's numeric level isn't in `level_numbers` |
 | `app_logs_unreadable` | The app-log check: the log file or the receiver couldn't be read, or the receiver refused or lost records during the scenario |
 
-## Passes that needed help
+## Passes that relied on sampling
 
 A PASS is a PASS, but some needed more than one look. The report's `summary.passes_with_help` lists each setup or verification step of a passing scenario or table case that passed only this way, with `id` (a table case as `<table>/<case>`), `step`, `reason` and `samples`, and the terminal prints one line under `RESULT` that counts them and groups them by reason (feature `report.passes_with_help`). The line names the first five scenarios and counts the rest, as `and 7 more`, and then says that `summary.passes_with_help` in `run --json` or `--report FILE` lists every one:
 
 ```text
 RESULT: FAILED (exit 1, local, non-authoritative)
-2 passes needed help, each still a PASS: EV-001 (eventually passed after its first sample); CON-001 (consistently or never passed on samples, TIME-05)
+2 passes relied on sampling, each still a PASS: EV-001 (an eventually step passed on a later sample, not its first); CON-001 (a consistently or never step checked only its samples, TIME-05)
 ```
 
 | Reason | Means |
@@ -88,7 +89,7 @@ RESULT: FAILED (exit 1, local, non-authoritative)
 | `eventually` | An `eventually` step passed on a later sample than its first: what it waits for wasn't so when the step began |
 | `sampled` | A `consistently` or `never` step passed on samples, and a change between them, or after its window, can't be seen (TIME-05) |
 
-It is information only: the result stays PASS, because each such wait is written in the specification, where `proctor diff` lists a change to it (`time_check_changed`, `wait_longer`, `window_shorter`, `sampling_sparser`). A scenario placed on every instance is listed once. Cleanup and teardown steps, whose `eventually` and `retry` wait for the environment rather than check the application, and invariants aren't listed. A driver Proctor [started again](../guides/specifications.md#step-timeouts) isn't a reason: it starts again only before a scenario, so no passing scenario ran across a restart, and `drivers[].restarts` names each one. The field is left out when no pass needed help; the authoritative job summary has the same line, which points at the report's field.
+It is information only: the result stays PASS, because each such wait is written in the specification, where `proctor diff` lists a change to it (`time_check_changed`, `wait_longer`, `window_shorter`, `sampling_sparser`). A scenario placed on every instance is listed once. Cleanup and teardown steps, whose `eventually` and `retry` wait for the environment rather than check the application, and invariants aren't listed. A driver Proctor [started again](../guides/specifications.md#step-timeouts) isn't a reason: it starts again only before a scenario, so no passing scenario ran across a restart, and `drivers[].restarts` names each one. The field is left out when no pass relied on sampling; the authoritative job summary has the same line, which points at the report's field.
 
 ## Reports
 
@@ -112,7 +113,7 @@ Every local report, one that stops early included, has `trust` and `summary`.
 
 | Field | Type | When | Meaning |
 |---|---|---|---|
-| `result` | text | | `passed`, `failed`, `error`, `invalid` or `integrity_violation`, as the [exit code](#exit-codes) says, or `partial` for a run with `--only` or `--rerun-failed` whose selected scenarios all passed ([Commands](cli.md#commands)) |
+| `result` | text | | `passed`, `failed`, `error`, `invalid` or `integrity_violation`, as the [exit code](#exit-codes) says, or `partial` for a run with `--only` or `--rerun-failed` whose selected scenarios all passed ([Commands](cli.md#commands)), or for a local run whose only scenarios that didn't pass are NOT_RUN `os_not_listed` (exit 0) |
 | `exit_code` | number | | the exit code |
 | `mode` | text | | `local`; `authoritative` or `rehearsal` in [the authoritative report](#the-authoritative-report) |
 | `aborted` | boolean | after an interrupt | `true` |
@@ -157,7 +158,7 @@ The commit fields let [`proctor report verdict --commit`](../guides/ci-github.md
 | `steps` | object | | the same counts for their steps |
 | `failed_ids`, `errored_ids` | list of text | | the scenarios and table cases that failed or errored |
 | `integrity_violations` | list of text | | the report's `violations` |
-| `passes_with_help` | list of objects | when a pass needed help | [Passes that needed help](#passes-that-needed-help) |
+| `passes_with_help` | list of objects | when a pass relied on sampling | [Passes that relied on sampling](#passes-that-relied-on-sampling) |
 | `protected_changes` | number | authoritative mode | how many protected files the change touches |
 
 A placed file's scenarios appear once per instance and count once in `summary`.
@@ -281,7 +282,7 @@ A repeated step's `message` names the repetition that didn't pass, and its `asse
 | `at` | text | when `target` holds a [filter or negative index](specifications.md#paths) | the path it resolved to, such as `$.body.items[3].state` (feature `report.assertion_at`) |
 | `claim` | number | one of several claims on one path | its index, shown as `claim[<n>]` ([Matchers](specifications.md#matchers)) |
 | `expected`, `actual` | any | when there are any | what the specification expects, and what came back; a value whose JSON is longer than 64 KiB holds the start of that JSON, as text |
-| `expected_cut`, `actual_cut` | number | when `expected` or `actual` was too long for the report | the value's full length, of which `expected` or `actual` holds the first 64 KiB of JSON: for a text, whose kept JSON starts with `"`, its length in bytes; for a list or an object, starting with `[` or `{`, the length in bytes of its JSON (feature `report.values_cut`). The terminal, `run --brief` and `report show` show it as any long value: its start, then `… (N bytes)` for a text or `… (N bytes of JSON)` |
+| `expected_cut`, `actual_cut` | number | when `expected` or `actual` was too long for the report | the value's full length, of which `expected` or `actual` holds the first 64 KiB of JSON: for a text, whose kept JSON starts with `"`, its length in bytes; for a list or an object, starting with `[` or `{`, the length in bytes of its JSON (feature `report.values_cut`). The terminal, `run --brief` and `report show` show it as any long value: its start, then `… (N bytes)` for a text or `… (N bytes of JSON)`. When the terminal and `report show` cut a value they show, longer than 200 bytes, they say where the rest is: `the JSON report (--json or --report FILE) holds the whole value`, or `… keeps its first 64 KiB` when the report cut it too (feature `report.cut_value_pointer`) |
 | `present` | boolean | | whether the path was in the fact |
 | `result` | text | | `PASS` or `FAIL` |
 | `message` | text | when it didn't pass | why |
@@ -292,7 +293,7 @@ A repeated step's `message` names the repetition that didn't pass, and its `asse
 | `redacted` | list of text | when it shows a value as `[redacted]` because of its path | why each such value is hidden, such as `$.body.password is hidden because its name holds "password"`, `… because redaction.json_paths lists $.body.pin` or `… because the operation's redact list names it`, at most 5 and a count of the rest, which the terminal adds after the assertion (feature `report.assertion_redacted`) |
 | `differences` | list of text | below | where the value differs |
 
-`differences` is given on a failed `equal` on a list, an object or a text that is long (80 bytes or more) or holds a line break, a failed `unordered`, a failed `matches` and a failed `any`, for its closest element (feature `report.claim_differences`). It says where the value differs, at most 10 lines and a count of the rest, such as `$.ports[0]: expected "8000:8000", got "127.0.0.1:8000:8000"`, `$.files: missing "k" (expected element [10])` or `the pattern stops matching at line 5, column 12 (byte 56 of 93), after …, at …`, with each value cut at 100 bytes and hidden as `expected` and `actual` are. A place inside a hidden value, on either side, is moved to the value's start, so no part of it shows; a pattern that holds a hidden value, such as a saved secret, doesn't say where it stops, which would tell how much of the value the text holds; and an assertion whose path is hidden by its name or a redaction list has none. A pattern that starts with `.*` or `(?s).*` matches the start of any text, so its `differences` say instead where the rest of the pattern gets furthest, starting anywhere the `.*` reaches: `the rest of the pattern, after its leading .*, gets furthest from line 33, column 8 (byte 480 of 1001) to line 33, column 38 (byte 510 of 1001), after …, at …`, `matches from … to the text's end, … and expects more after …` or `starts nowhere in the text`; without `(?s)`, `.*` reaches only the first line. A stretch that starts in a hidden value isn't placed, since its place would tell how the value ends (feature `report.leading_wildcard_differences`). The terminal prints them under the assertion, and cuts an `expected` or `actual` longer than 200 bytes there, saying its full length, which the report keeps whole up to 64 KiB of JSON (`expected_cut`, `actual_cut`) (feature `report.assertion_differences`).
+`differences` is given on a failed `equal` on a list, an object or a text that is long (80 bytes or more) or holds a line break, a failed `unordered`, a failed `matches` and a failed `any`, for its closest element (feature `report.claim_differences`). A failed `equal` whose path holds a literal list index, such as `$.body.tools[3].name`, also gets a first line when the expected value sits at another index of that list, whether the path's value differs or isn't there: `$.body.tools[3].name: the expected value is at $.body.tools[4].name, another element of the list $.body.tools; if the step doesn't check the list's order, claim the element instead with any: { $.body.tools: { name: "search" } }`, naming up to three such places, and with the path after the index as the claim's key when it starts with a name (feature `report.equal_elsewhere`). It says where the value differs, at most 10 lines and a count of the rest, such as `$.ports[0]: expected "8000:8000", got "127.0.0.1:8000:8000"`, `$.files: missing "k" (expected element [10])` or `the pattern stops matching at line 5, column 12 (byte 56 of 93), after …, at …`, with each value cut at 100 bytes and hidden as `expected` and `actual` are. A place inside a hidden value, on either side, is moved to the value's start, so no part of it shows; a pattern that holds a hidden value, such as a saved secret, doesn't say where it stops, which would tell how much of the value the text holds; and an assertion whose path is hidden by its name or a redaction list has none. A pattern that starts with `.*` or `(?s).*` matches the start of any text, so its `differences` say instead where the rest of the pattern gets furthest, starting anywhere the `.*` reaches: `the rest of the pattern, after its leading .*, gets furthest from line 33, column 8 (byte 480 of 1001) to line 33, column 38 (byte 510 of 1001), after …, at …`, `matches from … to the text's end, … and expects more after …` or `starts nowhere in the text`; without `(?s)`, `.*` reaches only the first line. A stretch that starts in a hidden value isn't placed, since its place would tell how the value ends (feature `report.leading_wildcard_differences`). The terminal prints them under the assertion, and cuts an `expected` or `actual` longer than 200 bytes there, saying its full length, which the report keeps whole up to 64 KiB of JSON (`expected_cut`, `actual_cut`) (feature `report.assertion_differences`).
 
 A step whose telemetry holds a known credential or secret FAILs with reason `secret_in_telemetry`, and one whose read of a fake service holds one in what the application sent with `secret_sent_to_fake`, each with one `secret_scan` assertion per place (at most 20), whose `target` is the path and `actual` `[redacted]`.
 
@@ -487,7 +488,7 @@ A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fie
 |---|---|---|---|
 | `base`, `head` | text | | the two sides compared |
 | `files` | list of objects | | each protected file that changed, with `change` (`added`, `removed`, `modified` or `moved`), `path`, `from` (a moved file's old path), and `old_mode` and `new_mode` when its mode changed |
-| `scenarios` | list of objects | | each scenario that changed, with `change` (`added`, `removed`, `modified`, `moved` or `reordered`), `id`, `file`, and for a moved one `from_file` and `modified` |
+| `scenarios` | list of objects | | each scenario that changed, with `change` (`added`, `removed`, `modified`, `moved`, `renamed` or `reordered`), `id`, `file`, for a moved one `from_file` and `modified`, and for a [renamed](diff.md#renamed-scenarios) one `from_id`, its id in the base, `assertions_kept`, how many of the base scenario's verification assertions a shared step holds as they were, and `assertions_not_kept`, the rest, which its weakenings and changes account for |
 | `weakenings` | list of objects | | each weakening, with `kind`, `detail` and `assertions_lost`, the place it applies to (`scenario` and `step`, `driver`, `mutant`, `coverage`, or `file` and `route`), and `changes`, the lines printed under it, when it has any |
 | `driver_changes` | list of objects | | each driver change that isn't a weakening, with `driver`, `kind` and `detail` |
 | `expectation_changes` | list of objects | | each changed action or expectation, with `scenario`, `step`, `what`, `from` and `to` |

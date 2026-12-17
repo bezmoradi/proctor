@@ -263,6 +263,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 
 	if rep != nil && rep.Config != nil {
 		o.withheld, o.baseDrivers = driversFromBase(repo, base, tested, rep, ar, o.c.config, violate)
+		o.withheld = withOSHeld(o.withheld, rep)
 	}
 
 	var be *copiedEnv

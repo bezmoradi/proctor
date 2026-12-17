@@ -1,0 +1,15 @@
+version: 1
+redact: { json_paths: [params.arguments.token, params.arguments.body] }
+servers:
+  - id: notes
+    path: /mcp
+    info: { name: notes, version: "1.0.0" }
+    tool_sets:
+      first: [{ name: add_note, description: adds any note }]
+    on_message:
+      - match: { method: tools/call }
+        then: [{ result: { content: [{ type: text, text: ok }] } }]
+      - match: { method: tools/call, params: { name: add_note } }
+        then: [{ result: { content: [] } }]
+  - id: extra
+    info: { name: extra, version: "1" }

@@ -1,0 +1,30 @@
+project: selfcheck-signals-invalid
+manifest: manifest.yaml
+drivers:
+  wrapped:
+    official: cli
+    policy:
+      commands:
+        serve:
+          program: sh
+          args: [-c, "echo ready; exec sleep 600"]
+          kind: act
+          targets: [served]
+          start: true
+        memory:
+          program: dd
+          args: [if=/dev/zero, of=/dev/null, count=1]
+          kind: observe
+  sandboxed:
+    official: cli
+    policy:
+      commands:
+        serve:
+          program: sh
+          args: [-c, "echo ready; exec sleep 600"]
+          kind: act
+          targets: [served]
+          start: true
+environment:
+  up: env/up.sh
+  down: env/down.sh

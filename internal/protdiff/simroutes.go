@@ -27,7 +27,7 @@ const (
 
 var (
 	simTopKeys     = []string{"version", "redact", "headers", "cors", "intercept", "routes"}
-	simRouteKeys   = []string{"id", "match", "respond"}
+	simRouteKeys   = []string{"id", "match", "validate", "record", "respond"}
 	simMatchKeys   = []string{"method", "path", "host", "query", "headers", "body", "body_paths", "form", "anthropic", "openai"}
 	simRespondKeys = []string{"status", "headers", "json", "text", "file", "anthropic", "openai", "delay"}
 	simValueNames  = [simValueKinds]string{"query", "headers", "form"}
@@ -65,6 +65,7 @@ type simRoute struct {
 	hasBody   bool
 	bodyPaths map[string]simBodyPath
 	ai        *simAI
+	validate  string
 	status    int
 	headers   map[string]any
 	answer    string
@@ -94,11 +95,12 @@ type simLoad struct {
 	oidc    *oidcFile
 	mail    *mailFile
 	grpc    *grpcFile
+	mcp     *mcpFile
 	entry   gitrepo.Entry
 }
 
 func (l simLoad) parsed() bool {
-	return l.file != nil || l.oidc != nil || l.mail != nil || l.grpc != nil
+	return l.file != nil || l.oidc != nil || l.mail != nil || l.grpc != nil || l.mcp != nil
 }
 
 func compareSimRoutes(repo Source, root string, bt, ht map[string]gitrepo.Entry, protected []string, bs, hs map[string]scenarioVersion, bc, hc *model.Config) ([]Weakening, []ExpectationChange, map[string]bool, error) {
@@ -156,6 +158,23 @@ func compareSimRoutes(repo Source, root string, bt, ht map[string]gitrepo.Entry,
 				hm = &mailFile{path: p}
 			}
 			w, e := compareMail(bm, hm)
+			if !h.present {
+				e = nil
+			}
+			if !b.present {
+				w = nil
+			}
+			ws = append(ws, w...)
+			es = append(es, e...)
+		case b.mcp != nil || h.mcp != nil:
+			bm, hm := b.mcp, h.mcp
+			if bm == nil {
+				bm = &mcpFile{path: bp}
+			}
+			if hm == nil {
+				hm = &mcpFile{path: p}
+			}
+			w, e := compareMCP(bm, hm)
 			if !h.present {
 				e = nil
 			}
@@ -244,6 +263,8 @@ func loadSimFile(repo Source, tree map[string]gitrepo.Entry, p, kind string) (si
 			kind = simKindOIDC
 		case grpcShaped(doc):
 			kind = simKindGRPC
+		case mcpShaped(doc):
+			kind = simKindMCP
 		}
 	}
 	if kind == "" {
@@ -273,6 +294,10 @@ func loadSimFile(repo Source, tree map[string]gitrepo.Entry, p, kind string) (si
 	case kind == simKindGRPC && grpcShaped(doc):
 		if f, err := parseGRPCFile(p, doc); err == nil {
 			l.grpc = f
+		}
+	case kind == simKindMCP && mcpShaped(doc):
+		if f, err := parseMCPFile(p, doc); err == nil {
+			l.mcp = f
 		}
 	}
 	return l, nil
@@ -543,7 +568,15 @@ func parseSimRoute(n *yaml.Node, index int) (*simRoute, error) {
 	if err := r.parseRespond(nodeChild(n, "respond")); err != nil {
 		return nil, err
 	}
-	r.key = canonical([]any{r.method, r.segKey(), r.host, r.valueKey(), r.hasBody, r.body, r.bodyPathsKey(), r.ai.key()})
+	if vn := nodeChild(n, "validate"); vn != nil {
+		if r.validate, ok = scalarText(vn); !ok || r.validate == "" {
+			return nil, fmt.Errorf("route %s: validate isn't text", id)
+		}
+	}
+	if rn := nodeChild(n, "record"); rn != nil && rn.Kind != yaml.MappingNode {
+		return nil, fmt.Errorf("route %s: record isn't a mapping", id)
+	}
+	r.key = canonical([]any{r.method, r.segKey(), r.host, r.valueKey(), r.hasBody, r.body, r.bodyPathsKey(), r.ai.key(), r.validate})
 	return r, nil
 }
 
@@ -637,6 +670,9 @@ func (r *simRoute) matchText() string {
 		conds = append(conds, "body "+canonical(r.body))
 	}
 	conds = append(conds, r.bodyMatchTexts()...)
+	if r.validate != "" {
+		conds = append(conds, "validate "+r.validate)
+	}
 	text := r.what()
 	if len(conds) > 0 {
 		text += " with " + strings.Join(conds, ", ")
@@ -915,6 +951,9 @@ func matchWidened(b, h *simRoute) []string {
 		out = append(out, "body: - "+canonical(b.body))
 	case !bodyNarrower(b.body, h.body):
 		out = append(out, "body: "+canonical(b.body)+" -> "+canonical(h.body))
+	}
+	if b.validate != "" && h.validate != b.validate {
+		out = append(out, "validate: "+b.validate+" -> "+orNoneText(h.validate))
 	}
 	return append(out, bodyMatchesWidened(b, h)...)
 }

@@ -10,13 +10,14 @@ const (
 	FakeOIDC     = "oidc"
 	FakeMail     = "mail"
 	FakeSES      = "ses"
+	FakeMCP      = "mcp"
 	FakeCustom   = "custom"
 	FakeSpy      = "spy"
 	SimFileConn  = "sim_file"
 	SimTargetKey = "sim_target"
 )
 
-var simFileModes = map[string]bool{FakeHTTP: true, FakeWS: true, FakeGRPC: true, FakeOIDC: true, FakeMail: true}
+var simFileModes = map[string]bool{FakeHTTP: true, FakeWS: true, FakeGRPC: true, FakeOIDC: true, FakeMail: true, FakeMCP: true}
 
 var appFacing = map[string]bool{"http": true, "mcp": true, "browser": true, "ws": true, OfficialGRPC: true, "lambda": true}
 

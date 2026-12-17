@@ -27,6 +27,8 @@ type parser struct {
 	private byte
 	inter   []byte
 	params  []int
+	colons  []bool
+	colon   bool
 	cur     int
 	has     bool
 	buf     []byte
@@ -80,7 +82,7 @@ func (s *Screen) feed(c byte) {
 func (s *Screen) enter(state int) {
 	p := &s.p
 	p.state = state
-	p.private, p.inter, p.params, p.cur, p.has, p.buf, p.inEsc = 0, p.inter[:0], p.params[:0], 0, false, p.buf[:0], false
+	p.private, p.inter, p.params, p.colons, p.colon, p.cur, p.has, p.buf, p.inEsc = 0, p.inter[:0], p.params[:0], p.colons[:0], false, 0, false, p.buf[:0], false
 }
 
 func (s *Screen) utf8Byte(c byte) {
@@ -187,6 +189,7 @@ func (s *Screen) csiByte(c byte) {
 		p.has = true
 	case c == ';' || c == ':':
 		s.endParam()
+		p.colon = c == ':'
 	case c >= '<' && c <= '?':
 		if len(p.params) == 0 && !p.has && p.private == 0 {
 			p.private = c
@@ -210,8 +213,9 @@ func (s *Screen) endParam() {
 			v = p.cur
 		}
 		p.params = append(p.params, v)
+		p.colons = append(p.colons, p.colon)
 	}
-	p.cur, p.has = 0, false
+	p.cur, p.has, p.colon = 0, false, false
 }
 
 func (s *Screen) param(i, def int) int {
@@ -227,6 +231,9 @@ func (s *Screen) param(i, def int) int {
 func (s *Screen) dispatch(final byte) {
 	p := &s.p
 	inter := string(p.inter)
+	if p.private != 0 && s.keyboardModes(p.private, inter, final) {
+		return
+	}
 	switch p.private {
 	case '?':
 		switch {
@@ -328,6 +335,8 @@ func (s *Screen) dispatch(final byte) {
 		case 3:
 			s.tabs = make([]bool, s.cols)
 		}
+	case 'm':
+		s.selectGraphics()
 	case 'h', 'l':
 		for i := range p.params {
 			if s.param(i, 0) == 4 {
@@ -369,6 +378,7 @@ func (s *Screen) softReset() {
 	s.top, s.bottom = 0, s.rows-1
 	s.graphics, s.shifted = [2]bool{}, false
 	s.savedMain, s.savedAlt = saved{}, saved{}
+	s.pen = style{}
 }
 
 func (s *Screen) privateMode(mode int, on bool) {

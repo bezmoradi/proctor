@@ -378,6 +378,9 @@ func diffEvent(o *diffOptions, stderr io.Writer) int {
 
 func scenarioLine(s protdiff.ScenarioChange) string {
 	line := fmt.Sprintf("%-9s %s  %s", s.Change, s.ID, s.File)
+	if s.FromID != "" && s.Kept != nil && s.NotKept != nil {
+		line += fmt.Sprintf(" (from %s: %d assertion(s) kept as they were, %d changed, moved or lost)", s.FromID, *s.Kept, *s.NotKept)
+	}
 	if s.FromFile != "" {
 		line += " (from " + s.FromFile + ")"
 		if s.Modified {

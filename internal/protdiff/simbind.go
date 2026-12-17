@@ -13,9 +13,10 @@ const (
 	simKindOIDC = "oidc"
 	simKindMail = "mail"
 	simKindGRPC = "grpc"
+	simKindMCP  = "mcp"
 )
 
-var simKindName = map[string]string{simKindHTTP: "proctor-sim http route file", simKindWS: "proctor-sim ws route file", simKindOIDC: "proctor-sim oidc configuration", simKindMail: "proctor-sim mail configuration", simKindGRPC: "proctor-sim grpc route file"}
+var simKindName = map[string]string{simKindHTTP: "proctor-sim http route file", simKindWS: "proctor-sim ws route file", simKindOIDC: "proctor-sim oidc configuration", simKindMail: "proctor-sim mail configuration", simKindGRPC: "proctor-sim grpc route file", simKindMCP: mcpServerFiles}
 
 func simBindings(root string, bc, hc *model.Config, bt, ht map[string]gitrepo.Entry) (map[string]string, map[string]string) {
 	kinds := map[string]string{}

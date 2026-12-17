@@ -1,0 +1,82 @@
+scenarios:
+  - id: SR-001
+    name: through a wrapper, cli.signal refuses STOP and CONT, which would stop or continue only the wrapper, but takes TSTP
+    steps:
+      - id: start
+        do: wrapped.start
+        as: app
+        with: { command: serve }
+        expect: { equal: { $.started: true } }
+      - id: stop
+        do: wrapped.signal
+        on: app
+        with: { signal: STOP }
+        expect: { equal: { $.running: true } }
+      - id: continue
+        do: wrapped.signal
+        on: app
+        with: { signal: CONT, to: program }
+        expect: { equal: { $.running: true } }
+      - id: suspend
+        do: wrapped.signal
+        on: app
+        with: { signal: TSTP }
+        expect: { equal: { $.running: true } }
+      - id: read
+        do: wrapped.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.stdout_text: "ready\n" }
+  - id: SR-002
+    name: through proctor-sandbox, cli.signal refuses the process group, given or by default, which the sandbox's init can't reach, and takes to program
+    steps:
+      - id: start
+        do: sandboxed.start
+        as: app
+        with: { command: serve }
+        expect: { equal: { $.started: true } }
+      - id: default
+        do: sandboxed.signal
+        on: app
+        with: { signal: USR1 }
+        expect: { equal: { $.running: true } }
+      - id: group
+        do: sandboxed.signal
+        on: app
+        with: { signal: TERM, to: group }
+        expect: { equal: { $.running: true } }
+      - id: program
+        do: sandboxed.signal
+        on: app
+        with: { signal: TERM, to: program }
+        expect: { equal: { $.running: true } }
+      - id: read
+        do: sandboxed.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.stdout_text: "ready\n" }
+  - id: SR-003
+    name: through a wrapper, the fact has no resource use, so a claim or save on it is refused
+    steps:
+      - id: run
+        do: wrapped.run
+        with: { command: memory }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stderr_text: "1+0 records in" }
+          at_most: { $.max_rss_kib: 100000 }
+        save: { cpu: $.cpu_user_ms }
+      - id: start
+        do: wrapped.start
+        as: app
+        with: { command: serve }
+        expect: { equal: { $.started: true } }
+      - id: ended
+        do: wrapped.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.stdout_text: "ready\n" }
+          present: ["$['cpu_system_ms']"]

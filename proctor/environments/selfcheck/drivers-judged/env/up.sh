@@ -35,7 +35,7 @@ otel=$(port "$dir/otel.log")
 http=$(port "$dir/http.log")
 secret=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
 token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-printf 'DRIVERS_SECRET=drivers-secret-%s\nDRIVERS_TOKEN=drivers-token-%s\n' "$secret" "$token" >"$PROCTOR_ENV_FILE"
+printf 'DRIVERS_SECRET=drivers-secret-%s\nDRIVERS_TOKEN=drivers-token-%s\nDRIVERS_SIM_URL=http://127.0.0.1:%s\n' "$secret" "$token" "$http" >"$PROCTOR_ENV_FILE"
 cat >"$dir/binding.yaml" <<BINDING
 environment: $PROCTOR_INSTANCE_NAME
 secrets:
@@ -45,5 +45,5 @@ drivers:
   otlp: { base_url: "http://127.0.0.1:$otel", user_agent: proctor-selfcheck }
   otel: { endpoint: "http://127.0.0.1:$otel" }
   vendor: { endpoint: "http://127.0.0.1:$http" }
-  cli: { TOKEN_env: DRIVERS_TOKEN }
+  cli: { TOKEN_env: DRIVERS_TOKEN, SIM_URL_env: DRIVERS_SIM_URL }
 BINDING

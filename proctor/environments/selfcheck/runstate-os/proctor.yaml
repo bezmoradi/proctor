@@ -1,0 +1,30 @@
+project: selfcheck-runstate-os
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        say:
+          program: sh
+          args: [-c, "echo everywhere"]
+          kind: observe
+  linux:
+    official: cli
+    policy:
+      commands:
+        say:
+          program: sh
+          args: [-c, "echo linux"]
+          kind: observe
+  darwin:
+    official: cli
+    policy:
+      commands:
+        say:
+          program: sh
+          args: [-c, "echo darwin"]
+          kind: observe
+environment:
+  up: env/up.sh
+  down: env/down.sh

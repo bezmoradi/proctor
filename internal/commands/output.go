@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -188,7 +189,11 @@ func nextSeriesHint(n integrity.ReleaseNeed, value string) []string {
 
 func unreleasedHint(n integrity.ReleaseNeed) string {
 	b := integrity.RunningSeries()
-	head := fmt.Sprintf("These specifications use %s, which isn't in a release yet: this proctor (%s) is a development build after %s, so requires.proctor names ", strings.Join(n.Unreleased, ", "), safe(integrity.Running.Version), b.At)
+	verb := "isn't"
+	if len(n.Unreleased) > 1 {
+		verb = "aren't"
+	}
+	head := fmt.Sprintf("These specifications use %s, which %s in a release yet: this proctor (%s) is a development build after %s, so requires.proctor names ", strings.Join(n.Unreleased, ", "), verb, safe(integrity.Running.Version), b.At)
 	if n.WithinSeries() {
 		return head + fmt.Sprintf("%s, the release it is labelled for.", n.Lowest)
 	}
@@ -495,11 +500,19 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 	case allStopped:
 		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; every scenario NOT_RUN %s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, safe(stoppedBy))
 	case sel != nil:
-		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; %d of %d scenarios selected)\n", strings.ToUpper(out.Result), out.ExitCode, mode, sel.Selected, sel.Total)
+		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; %d of %d scenarios selected%s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, sel.Selected, sel.Total, osNote(out))
 	default:
-		fmt.Fprintf(w, "RESULT: %s (exit %d, %s)\n", strings.ToUpper(out.Result), out.ExitCode, mode)
+		fmt.Fprintf(w, "RESULT: %s (exit %d, %s%s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, osNote(out))
 	}
 	writePassesWithHelp(w, out.Summary.PassesWithHelp)
+}
+
+func osNote(out *runner.Outcome) string {
+	n := runner.OSNotListed(out)
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("; %s not run on %s (%s)", countOf(n, "scenario"), runtime.GOOS, runner.ReasonOSNotListed)
 }
 
 func oneNotRunReason(out *runner.Outcome) (string, []string, bool) {
@@ -770,15 +783,7 @@ func writeStepLine(w io.Writer, st runner.StepResult) {
 		if a.Claim != nil {
 			label += fmt.Sprintf(" claim[%d]", *a.Claim)
 		}
-		var text strings.Builder
-		text.WriteString(describe(a))
-		if len(a.Secrets) > 0 {
-			text.WriteString("; it holds " + strings.Join(a.Secrets, " and ") + ", shown as [redacted]")
-		}
-		for _, why := range a.Redacted {
-			text.WriteString("; " + why)
-		}
-		fmt.Fprintf(w, "                    %s %s\n", safe(label)+":", safe(text.String()))
+		fmt.Fprintf(w, "                    %s %s\n", safe(label)+":", safe(assertionText(a)+reportNote(a)))
 		for _, d := range a.Differences {
 			fmt.Fprintf(w, "                      %s\n", safe(d))
 		}
@@ -1069,48 +1074,104 @@ func plural(n int) string {
 
 const excludedContext = 80
 
+type shortened struct {
+	expected, actual bool
+}
+
+func reportNote(a runner.Assertion) string {
+	_, short := describeShown(a)
+	whole := true
+	for _, v := range []struct {
+		short bool
+		value any
+		cut   int
+	}{{short.expected, a.Expected, a.ExpectedCut}, {short.actual, a.Actual, a.ActualCut}} {
+		if !v.short {
+			continue
+		}
+		n, err := runner.ReportCut(v.value, v.cut)
+		if err != nil {
+			return "; the JSON report can't hold it: " + err.Error()
+		}
+		if n > 0 {
+			whole = false
+		}
+	}
+	switch {
+	case !short.expected && !short.actual:
+		return ""
+	case whole:
+		return "; the JSON report (--json or --report FILE) holds the whole value"
+	}
+	return "; the JSON report (--json or --report FILE) keeps its first 64 KiB"
+}
+
+func assertionText(a runner.Assertion) string {
+	var text strings.Builder
+	text.WriteString(describe(a))
+	if len(a.Secrets) > 0 {
+		text.WriteString("; it holds " + strings.Join(a.Secrets, " and ") + ", shown as [redacted]")
+	}
+	for _, why := range a.Redacted {
+		text.WriteString("; " + why)
+	}
+	return text.String()
+}
+
 func describe(a runner.Assertion) string {
+	text, _ := describeShown(a)
+	return text
+}
+
+func shownShort(v any, cut int) bool {
+	return v != nil && (cut > 0 || len(show(v)) > shownBytes)
+}
+
+func describeShown(a runner.Assertion) (string, shortened) {
 	msg := a.Message
 	want, got := shownCut(a.Expected, a.ExpectedCut), shownCut(a.Actual, a.ActualCut)
+	wantShort, gotShort := shownShort(a.Expected, a.ExpectedCut), shownShort(a.Actual, a.ActualCut)
+	expected, actual, both := shortened{expected: wantShort}, shortened{actual: gotShort}, shortened{expected: wantShort, actual: gotShort}
 	switch {
 	case a.CutAt > 0 && a.Expected == nil:
-		return msg
+		return msg, shortened{}
 	case a.CutAt > 0, a.Overflow:
 		if a.Expected == nil {
-			return msg
+			return msg, shortened{}
 		}
-		return fmt.Sprintf("%s: expected %s", msg, want)
+		return fmt.Sprintf("%s: expected %s", msg, want), expected
 	case a.Present && a.Kind == "excludes" && a.Result == runner.Fail && a.ExpectedCut == 0 && isTextOf(a.Actual, a.ActualCut):
 		excluded, _ := a.Expected.(string)
 		text, _ := textOf(a.Actual, a.ActualCut)
 		at := strings.Index(text, excluded)
 		if excluded != "" && at >= 0 && (a.ActualCut == 0 || at+len(excluded)+excludedContext < len(text)) {
-			return fmt.Sprintf("%s: %s, in %s", msg, want, show(around(text, at, len(excluded))))
+			excerpt, cut := around(text, at, len(excluded))
+			return fmt.Sprintf("%s: %s, in %s", msg, want, show(excerpt)), shortened{expected: wantShort, actual: cut || a.ActualCut > 0}
 		}
-		return fmt.Sprintf("%s: %s", msg, want)
+		return fmt.Sprintf("%s: %s", msg, want), expected
 	case a.Present && a.Kind == "differs" && a.Result == runner.Fail:
-		return fmt.Sprintf("%s: got %s", msg, got)
+		return fmt.Sprintf("%s: got %s", msg, got), actual
 	case (a.Kind == "at_least" || a.Kind == "at_most") && a.Expected != nil:
 		bound := strings.ReplaceAll(a.Kind, "_", " ") + " " + want
 		switch {
 		case !a.Present:
-			return fmt.Sprintf("expected %s, but %s", bound, msg)
+			return fmt.Sprintf("expected %s, but %s", bound, msg), expected
 		case strings.HasPrefix(msg, "not "):
-			return fmt.Sprintf("%s; got %s", msg, got)
+			return fmt.Sprintf("%s; got %s", msg, got), actual
 		}
-		return fmt.Sprintf("%s: expected %s, got %s", msg, bound, got)
+		return fmt.Sprintf("%s: expected %s, got %s", msg, bound, got), both
 	case !a.Present && (a.Kind == "differs" || a.Kind == "excludes"):
-		return msg
+		return msg, shortened{}
 	case !a.Present && a.Expected != nil:
-		return fmt.Sprintf("expected %s, but %s", want, msg)
+		return fmt.Sprintf("expected %s, but %s", want, msg), expected
 	case !a.Present:
-		return msg
+		return msg, shortened{}
 	case (a.Kind == "keys" || a.Kind == "length") && !strings.HasPrefix(msg, "not "):
-		return msg
+		return msg, shortened{}
 	case a.Expected == nil || strings.HasPrefix(msg, "not "):
-		return fmt.Sprintf("%s; got %s", msg, got)
+		return fmt.Sprintf("%s; got %s", msg, got), actual
 	}
-	return fmt.Sprintf("%s: expected %s, got %s", msg, want, got)
+	return fmt.Sprintf("%s: expected %s, got %s", msg, want, got), both
 }
 
 func isTextOf(v any, cut int) bool {
@@ -1118,7 +1179,7 @@ func isTextOf(v any, cut int) bool {
 	return ok
 }
 
-func around(text string, at, n int) string {
+func around(text string, at, n int) (string, bool) {
 	from, to := max(at-excludedContext, 0), min(at+n+excludedContext, len(text))
 	for from > 0 && !utf8.RuneStart(text[from]) {
 		from--
@@ -1133,7 +1194,7 @@ func around(text string, at, n int) string {
 	if to < len(text) {
 		out += "..."
 	}
-	return out
+	return out, from > 0 || to < len(text)
 }
 
 const shownBytes = 200

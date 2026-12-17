@@ -89,6 +89,17 @@ scenarios:
         do: cli.run
         with: { command: count }
         expect: { equal: { $.exit_code: 0 } }
+      - id: silent-run-claims
+        do: cli.run
+        with: { command: count }
+        expect:
+          equal: { $.exit_code: 0, $.timed_out: false, $.killed: false, $.stderr_text: "" }
+          excludes: { $.stdout_text: error }
+          absent: [$.stdout_json]
+      - id: timed-out
+        do: cli.run
+        with: { command: count }
+        expect: { equal: { $.exit_code: -1, $.timed_out: true } }
 
   - id: C-002
     name: a destructive cli act on a fixed target needs a guard

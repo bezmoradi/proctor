@@ -1,0 +1,3 @@
+environment: selfcheck
+drivers:
+  cli: { values: { SHARED_TOKEN: shared-token, OWN_VALUE: own-value } }

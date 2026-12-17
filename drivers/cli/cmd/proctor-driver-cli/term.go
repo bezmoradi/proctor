@@ -33,6 +33,8 @@ type term struct {
 	screen   *terminal.Screen
 	start    time.Time
 	last     time.Time
+	wrote    time.Time
+	grew     chan struct{}
 	out      *io.PipeWriter
 	master   *os.File
 	settings *os.File
@@ -46,7 +48,7 @@ type term struct {
 }
 
 func newTerm(spec ttySpec, in io.Writer, out *io.PipeWriter) *term {
-	t := &term{screen: terminal.New(spec.cols, spec.rows, spec.background), start: time.Now(), out: out, in: in, answers: make(chan []byte, answerQueue), done: make(chan struct{})}
+	t := &term{screen: terminal.New(spec.cols, spec.rows, spec.background), start: time.Now(), grew: make(chan struct{}), out: out, in: in, answers: make(chan []byte, answerQueue), done: make(chan struct{})}
 	go t.answer()
 	return t
 }
@@ -73,6 +75,9 @@ func (t *term) Write(b []byte) (int, error) {
 	t.screen.Write(b)
 	replies := t.screen.Replies()
 	t.last = time.Now()
+	t.wrote = t.last
+	close(t.grew)
+	t.grew = make(chan struct{})
 	t.mu.Unlock()
 	if len(replies) > 0 {
 		select {
@@ -81,6 +86,12 @@ func (t *term) Write(b []byte) (int, error) {
 		}
 	}
 	return t.out.Write(b)
+}
+
+func (t *term) text() (string, time.Time, <-chan struct{}) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.screen.Text(), t.wrote, t.grew
 }
 
 func (t *term) close() {
@@ -103,7 +114,7 @@ func (w ttyInput) Close() error {
 	return nil
 }
 
-func (t *term) keys(names []string, paste, text *string) []byte {
+func (t *term) keys(names []string, paste, text *string) ([]byte, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	var out []byte
@@ -111,11 +122,17 @@ func (t *term) keys(names []string, paste, text *string) []byte {
 		out = append(out, t.screen.Paste(*paste)...)
 	}
 	if text != nil {
+		if err := t.screen.TextAllowed(); err != nil {
+			return nil, err
+		}
 		out = append(out, *text...)
 	}
-	k, _ := t.screen.Keys(names)
+	k, err := t.screen.Keys(names)
+	if err != nil {
+		return nil, err
+	}
 	t.last = time.Now()
-	return append(out, k...)
+	return append(out, k...), nil
 }
 
 func (t *term) setSize(cols, rows int) error {
@@ -149,12 +166,18 @@ func (p *process) screenFact() (map[string]any, string) {
 	for i, l := range snap.Scrollback {
 		back[i] = l
 	}
+	spans := make([]any, len(snap.Spans))
+	for i, sp := range snap.Spans {
+		spans[i] = map[string]any{"row": sp.Row, "col": sp.Col, "text": sp.Text, "fg": sp.Fg, "bg": sp.Bg,
+			"bold": sp.Bold, "italic": sp.Italic, "underline": sp.Underline, "reverse": sp.Reverse}
+	}
 	fact := map[string]any{
 		"command":            p.c.Name,
 		"cols":               snap.Cols,
 		"rows":               snap.Rows,
 		"lines":              lines,
 		"text":               snap.Text(),
+		"spans":              spans,
 		"cursor":             map[string]any{"row": snap.CursorRow, "col": snap.CursorCol, "visible": snap.CursorVisible},
 		"alt_screen":         snap.AltScreen,
 		"title":              snap.Title,
@@ -271,7 +294,10 @@ func (d *driver) typeKeys(ctx context.Context, proc *process, a stdinArgs, began
 			return bad("%s holds a NUL character", f.name)
 		}
 	}
-	b := proc.tty.keys(a.Keys, a.Paste, a.Text)
+	b, err := proc.tty.keys(a.Keys, a.Paste, a.Text)
+	if err != nil {
+		return bad("%v", err)
+	}
 	n, err := proc.write(ctx, string(b), false)
 	if err != nil {
 		return protocol.CallResult{}, err

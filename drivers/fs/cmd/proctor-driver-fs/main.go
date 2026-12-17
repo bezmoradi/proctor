@@ -30,9 +30,10 @@ const (
 	formatJSON   = "json"
 	formatYAML   = "yaml"
 	formatDotenv = "dotenv"
+	formatJSONL  = "jsonl"
 )
 
-var formats = []string{formatText, formatLines, formatJSON, formatYAML, formatDotenv}
+var formats = []string{formatText, formatLines, formatJSON, formatJSONL, formatYAML, formatDotenv}
 
 const (
 	typeFile    = "file"
@@ -126,6 +127,8 @@ var readFactSchema = map[string]any{
 		"text_truncated":  flag,
 		"lines":           textList,
 		"json":            true,
+		"jsonl":           map[string]any{"type": "array"},
+		"jsonl_tail":      text,
 		"yaml":            true,
 		"dotenv":          map[string]any{"type": "object", "additionalProperties": text},
 		"parse_error":     text,

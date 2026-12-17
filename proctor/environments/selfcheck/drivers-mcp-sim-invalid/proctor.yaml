@@ -1,0 +1,6 @@
+project: drivers-mcp-sim-invalid
+manifest: manifest.yaml
+drivers:
+  notes:
+    official: fake
+    policy: { mode: mcp }

@@ -1,4 +1,5 @@
 version: 1
+redact: { json_paths: [metadata.user_secret] }
 routes:
   - id: login
     match: { method: POST, path: /login }
@@ -19,6 +20,9 @@ routes:
           - thinking: { text: "Two plus two is four.", signature: sig-fixture }
           - redacted_thinking: opaque-fixture
           - text: "It is 4."
+  - id: split
+    match: { method: POST, path: /v1/messages, anthropic: { prompt_matches: '(?s)split-.*' } }
+    respond: { anthropic: { text: "The whole answer in one write per event.", stream: { pause: 1ms } } }
   - id: compact
     match: { method: POST, path: /v1/messages, anthropic: { prompt_matches: '(?s)compact-.*' } }
     respond:
@@ -26,3 +30,35 @@ routes:
         content:
           - compaction: { content: "Summary: the user asked to add two numbers." }
         usage: { iterations: [{ type: compaction, input_tokens: 144, output_tokens: 276 }] }
+  - id: usage
+    match: { method: POST, path: /v1/messages, anthropic: { prompt_matches: '(?s)usage-.*' } }
+    respond:
+      anthropic:
+        content:
+          - text: Looking it up.
+          - tool_use: { id: "toolu_fixture_{{seq}}", name: lookup, input: { q: fixture } }
+          - block: { type: server_tool_use, id: srvtoolu_fixture, name: web_search, input: { query: "{{body.model}}" } }
+        usage: { input_tokens: 12, output_tokens: 3, cache_creation_input_tokens: 5, cache_read_input_tokens: 7 }
+  - id: stall
+    match: { method: POST, path: /v1/messages, anthropic: { prompt_matches: '(?s)stall-.*' } }
+    respond: { anthropic: { text: "Never sent whole.", stream: { stop_after: 2, stall: 10m } } }
+  - id: checked
+    match: { method: POST, path: /v1/messages, anthropic: { prompt_matches: '(?s)check-.*' } }
+    validate: anthropic
+    respond:
+      anthropic:
+        content:
+          - thinking: { text: "Look the order up first.", signature: sig-check }
+          - redacted_thinking: opaque-check
+          - tool_use: { id: "toolu_check_{{seq}}", name: get_order, input: { id: 42 } }
+  - id: kept
+    match: { method: POST, path: /v1/messages, anthropic: { prompt_matches: '(?s)kept-.*' } }
+    record: { body_kept: 1048576, sha256: [$, "$.messages[*]", $.model] }
+    respond: { anthropic: { text: Kept. } }
+  - id: chat
+    match: { method: POST, path: /v1/chat/completions }
+    validate: openai
+    respond:
+      openai:
+        tool_calls: [{ id: call_fixture, name: get_weather, arguments: { city: Paris } }]
+        usage: { prompt_tokens: 4, completion_tokens: 2, prompt_tokens_details: { cached_tokens: 3 } }

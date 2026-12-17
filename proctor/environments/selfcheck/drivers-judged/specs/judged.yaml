@@ -104,7 +104,7 @@ scenarios:
       - id: option-file
         do: cli.run
         with: { command: cat, args: ["--file=${file}"] }
-        expect: { equal: { $.exit_code: 0, $.stdout_text: "" } }
+        expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: "#!" } }
 
   - id: J-005
     name: a saved value with a slash is sent as one path segment
@@ -318,3 +318,299 @@ scenarios:
         with: { command: wide }
         expect:
           equal: { $.exit_code: 0, $.stdout_json: ["item-000000"] }
+
+  - id: J-012
+    name: a respond answer's stream split writes each event in pieces of at most that many bytes, which the client joins into the whole stream, and the route's own answer after it isn't split
+    steps:
+      - id: mark
+        do: vendor.received
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: split
+        do: vendor.respond
+        as: answers
+        with:
+          route: split
+          answers:
+            - { anthropic: { text: "Split ${run.id} answer.", stream: { split: 7 } } }
+        expect: { equal: { $.active: true } }
+      - id: pieces
+        do: cli.run
+        with: { command: chunks, args: ["split-${run.id}"] }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "^writes [1-9][0-9]{2,} largest [1-7]\n(?s).*" }
+          contains: { $.stdout_text: ['"type":"text_delta","text":" answer."', 'event: message_stop'] }
+      - id: whole
+        do: cli.run
+        with: { command: chunks, args: ["split-${run.id}"] }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "^writes [1-9][0-9]* largest ([89]|[1-9][0-9]+)\n(?s).*" }
+          contains: { $.stdout_text: ['"text":" write"', 'event: message_stop'] }
+      - id: served
+        do: vendor.received
+        with: { where: { $.route: split }, after: "${mark}" }
+        expect: { equal: { $.count: 2, "$.entries[0].fault": true, "$.entries[1].fault": false } }
+
+  - id: J-013
+    name: a failed claim on a value longer than the terminal shows says that the JSON report holds the whole value
+    steps:
+      - id: medium
+        do: cli.run
+        with: { command: medium }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: short }
+
+  - id: J-014
+    name: the AI fake sends the cache counts and tool call ids it is given and a block of a type it doesn't build, in JSON and streamed, and leaves usage out of an answer told to omit it
+    steps:
+      - id: json
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, max_tokens: 8, messages: [{ role: user, content: "usage-${run.id}" }] } }
+        expect:
+          equal:
+            $.status: 200
+            $.body.stop_reason: tool_use
+            $.body.usage: { input_tokens: 12, cache_creation_input_tokens: 5, cache_read_input_tokens: 7, output_tokens: 3 }
+            "$.body.content[2]": { type: server_tool_use, id: srvtoolu_fixture, name: web_search, input: { query: m-fixture } }
+          matches: { "$.body.content[1].id": "toolu_fixture_[0-9]+" }
+      - id: streamed
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, max_tokens: 8, stream: true, messages: [{ role: user, content: "usage-${run.id}" }] } }
+        expect:
+          equal: { $.status: 200 }
+          contains:
+            $.body_text:
+              - '"usage":{"input_tokens":12,"cache_creation_input_tokens":5,"cache_read_input_tokens":7,"output_tokens":0}'
+              - '"content_block":{"type":"tool_use","id":"toolu_fixture_'
+              - "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"id\":\"srvtoolu_fixture\",\"input\":{\"query\":\"m-fixture\"},\"name\":\"web_search\",\"type\":\"server_tool_use\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":2}"
+              - '"delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"input_tokens":12,"cache_creation_input_tokens":5,"cache_read_input_tokens":7,"output_tokens":3}'
+      - id: chat
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/chat/completions, body: { model: m-fixture, messages: [{ role: user, content: "chat-${run.id}" }] } }
+        expect:
+          equal:
+            $.status: 200
+            $.body.usage: { prompt_tokens: 4, completion_tokens: 2, total_tokens: 6, prompt_tokens_details: { cached_tokens: 3 } }
+            "$.body.choices[0].message.tool_calls[0].id": call_fixture
+      - id: omit
+        do: vendor.respond
+        as: omitted
+        with: { route: usage, answers: [{ anthropic: { tool_use: { id: "toolu_given_${run.id}", name: lookup }, usage: omit } }] }
+        expect: { equal: { $.active: true } }
+      - id: omit-chat
+        do: vendor.respond
+        as: omitted_chat
+        with: { route: chat, answers: [{ openai: { text: "No usage ${run.id}.", usage: omit } }] }
+        expect: { equal: { $.active: true } }
+      - id: no-usage
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, max_tokens: 8, messages: [{ role: user, content: "usage-${run.id}" }] } }
+        expect:
+          equal: { $.status: 200, "$.body.content[0].id": "toolu_given_${run.id}" }
+          absent: [$.body.usage]
+      - id: no-usage-chunk
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/chat/completions, body: { model: m-fixture, stream: true, stream_options: { include_usage: true }, messages: [{ role: user, content: "chat-${run.id}" }] } }
+        expect:
+          equal: { $.status: 200 }
+          contains: { $.body_text: ['"delta":{"content":" usage"}', '"finish_reason":"stop"', "data: [DONE]"] }
+          excludes: { $.body_text: '"usage"' }
+      - id: answered
+        do: vendor.received
+        with: { where: { $.fault: true, "$.body.messages[0].content": "usage-${run.id}" } }
+        expect: { equal: { $.count: 1, "$.entries[0].route": usage } }
+      - id: answered-chat
+        do: vendor.received
+        with: { where: { $.route: chat, $.fault: true, "$.body.messages[0].content": "chat-${run.id}" } }
+        expect: { equal: { $.count: 1, "$.entries[0].status": 200 } }
+
+  - id: J-015
+    name: a stream that stalls stays open and silent after its stop_after events until the client gives up, a client that gives up ends it, and a short stall ends as stop_after says
+    steps:
+      - id: mark
+        do: vendor.received
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: stalled
+        do: cli.run
+        with: { command: stall, args: ["stall-${run.id}", "2"] }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: ["event: message_start", "event: content_block_start", "curl exit 28\n"] }
+          excludes: { $.stdout_text: "event: ping" }
+      - id: still-serving
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, max_tokens: 8, messages: [{ role: user, content: "think-${run.id}" }] } }
+        expect: { equal: { $.status: 200, "$.body.content[2].text": It is 4. } }
+      - id: short
+        do: vendor.respond
+        as: short
+        with:
+          route: stall
+          answers:
+            - { anthropic: { text: "Stalled ${run.id} answer.", stream: { stop_after: 1, stall: 600ms, error: { type: overloaded_error, message: "Overloaded ${run.id}" } } } }
+        expect: { equal: { $.active: true } }
+      - id: stalled-then-error
+        do: cli.run
+        with: { command: stall, args: ["stall-${run.id}", "5"] }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: ["event: message_start", "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded ${run.id}\"}}", "curl exit 0\n"] }
+          matches: { $.stdout_text: "(?s).*curl time ([1-9]|0\\.[6-9])[0-9.]*\n.*" }
+      - id: served
+        do: vendor.received
+        with: { where: { $.route: stall }, after: "${mark}" }
+        expect: { equal: { $.count: 2, "$.entries[0].status": 200, "$.entries[1].fault": true } }
+
+  - id: J-016
+    name: a route that validates refuses, with the API's 400 and before a queued answer is used, a request whose thinking changed on its way back, whose tool_use has no tool_result, or whose fields the API refuses, and logs why, and answers one that keeps to the API's rules
+    steps:
+      - id: mark
+        do: vendor.received
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: first
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, max_tokens: 64, messages: [{ role: user, content: "check-${run.id}" }] } }
+        expect:
+          equal: { $.status: 200, $.body.stop_reason: tool_use, "$.body.content[0].signature": sig-check }
+          matches: { "$.body.content[2].id": "toolu_check_[0-9]+" }
+        save: { tid: "$.body.content[2].id" }
+      - id: kept
+        do: app.request
+        identity: anonymous
+        with:
+          method: POST
+          path: /v1/messages
+          body:
+            model: m-fixture
+            max_tokens: 64
+            messages:
+              - { role: user, content: "check-${run.id}" }
+              - { role: user, content: "check-${run.id} combined" }
+              - role: assistant
+                content:
+                  - { type: thinking, thinking: Look the order up first., signature: sig-check }
+                  - { type: redacted_thinking, data: opaque-check }
+                  - { type: tool_use, id: "${tid}", name: get_order, input: { id: 42 } }
+              - role: user
+                content:
+                  - { type: tool_result, tool_use_id: "${tid}", content: "order 42: shipped" }
+                  - { type: text, text: "check-${run.id} next" }
+        expect: { equal: { $.status: 200, $.body.stop_reason: tool_use } }
+      - id: queued
+        do: vendor.respond
+        as: queued
+        with: { route: checked, answers: [{ status: 529, json: { type: error, error: { type: overloaded_error, message: Overloaded } } }] }
+        expect: { equal: { $.active: true } }
+      - id: changed-thinking
+        do: app.request
+        identity: anonymous
+        with:
+          method: POST
+          path: /v1/messages
+          body:
+            model: m-fixture
+            max_tokens: 64
+            messages:
+              - { role: user, content: "check-${run.id}" }
+              - role: assistant
+                content:
+                  - { type: thinking, thinking: Look the order up first., signature: sig-changed }
+                  - { type: redacted_thinking, data: opaque-check }
+                  - { type: tool_use, id: "${tid}", name: get_order, input: { id: 42 } }
+              - role: user
+                content: [{ type: tool_result, tool_use_id: "${tid}", content: "order 42: shipped" }]
+        expect:
+          equal: { $.status: 400, $.body.type: error, $.body.error.type: invalid_request_error, "$.headers.x-proctor-sim[0]": refused }
+          matches: { $.body.error.message: "messages\\.1\\.content\\.0: `thinking` or `redacted_thinking` blocks in the latest assistant message cannot be modified\\..*", $.body.request_id: "req_sim_[0-9]+" }
+      - id: no-tool-result
+        do: app.request
+        identity: anonymous
+        with:
+          method: POST
+          path: /v1/messages
+          body:
+            model: m-fixture
+            max_tokens: 64
+            messages:
+              - { role: user, content: "check-${run.id}" }
+              - role: assistant
+                content:
+                  - { type: thinking, thinking: Look the order up first., signature: sig-check }
+                  - { type: redacted_thinking, data: opaque-check }
+                  - { type: tool_use, id: "${tid}", name: get_order, input: { id: 42 } }
+              - { role: user, content: "check-${run.id} where is it?" }
+        expect:
+          equal: { $.status: 400, $.body.error.message: "messages.2.content: tool_use ids were found without tool_result blocks immediately after: ${tid}" }
+      - id: bad-fields
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, max_tokens: 1.5, stream: true, messages: [{ role: user, content: "check-${run.id}" }] } }
+        expect:
+          equal: { $.status: 400, "$.headers.content-type[0]": application/json, $.body.error.message: "max_tokens: must be a whole number of at least 0" }
+      - id: queued-answer
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, max_tokens: 64, messages: [{ role: user, content: "check-${run.id}" }] } }
+        expect: { equal: { $.status: 529, $.body.error.type: overloaded_error } }
+      - id: openai-tool
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/chat/completions, body: { model: m-fixture, messages: [{ role: user, content: "chat-${run.id}" }, { role: tool, content: "sunny" }] } }
+        expect:
+          equal:
+            $.status: 400
+            $.body.error: { message: "messages.1.tool_call_id: a tool message needs tool_call_id, the id of the tool call it answers", type: invalid_request_error, param: null, code: null }
+      - id: refused
+        do: vendor.received
+        with: { where: { $.route: checked, $.status: 400 }, after: "${mark}" }
+        expect:
+          equal: { $.count: 3, "$.entries[0].fault": false, "$.entries[2].refused": "max_tokens: must be a whole number of at least 0" }
+          matches: { "$.entries[0].refused": "messages\\.1\\.content\\.0: .*its signature differs from what the sim sent.*" }
+
+  - id: J-017
+    name: a route's record keeps a body past 64 KiB whole and hashes the exact bytes of the whole body and of each value at its paths, and leaves out the whole body's hash when redact changed the body
+    steps:
+      - id: mark
+        do: vendor.received
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: sent
+        do: cli.run
+        with: { command: record, args: ["${run.id}"] }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json.status: 200 }
+          matches: { $.stdout_json.whole: "[0-9a-f]{64}" }
+        save: { whole: $.stdout_json.whole, model: $.stdout_json.model, m0: "$.stdout_json.messages[0]", m1: "$.stdout_json.messages[1]", m2: "$.stdout_json.messages[2]" }
+      - id: hashed
+        do: vendor.received
+        with: { where: { $.route: kept }, after: "${mark}" }
+        expect:
+          equal:
+            $.count: 1
+            "$.entries[0].truncated": false
+            "$.entries[0].body_sha256": { "$": "${whole}", "$.model": "${model}", "$.messages[*]": ["${m0}", "${m1}", "${m2}"] }
+            "$.entries[0].body_sha256['$.model']": 325fd0e8e09ebe9f181e07319ade57d28fca84d8a37b6aff3650cadbcc76bd55
+      - id: big
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, max_tokens: 8, metadata: { user_secret: "s-${run.id}" }, messages: [{ role: user, content: "kept-${run.id} ${fill(200000)}" }] } }
+        expect: { equal: { $.status: 200, "$.body.content[0].text": Kept. } }
+      - id: big-kept
+        do: vendor.received
+        with: { where: { $.route: kept, "$.body.metadata.user_secret": "[redacted]" }, after: "${mark}" }
+        expect:
+          equal: { $.count: 1, "$.entries[0].truncated": false, "$.entries[0].body_truncated": false, "$.entries[0].body.model": m-fixture }
+          at_least: { "$.entries[0].body_bytes": 200000 }
+          absent: ["$.entries[0].body_sha256['$']"]
+          present: ["$.entries[0].body_sha256['$.messages[*]'][0]"]

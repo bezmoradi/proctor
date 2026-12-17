@@ -22,6 +22,8 @@ var formatFields = map[string]string{
 	"text_truncated": formatText,
 	"lines":          formatLines,
 	"json":           formatJSON,
+	"jsonl":          formatJSONL,
+	"jsonl_tail":     formatJSONL,
 	"yaml":           formatYAML,
 	"dotenv":         formatDotenv,
 }

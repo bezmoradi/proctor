@@ -16,7 +16,7 @@ scenarios:
       - id: anything
         do: cli.run
         with: { command: ok }
-        expect: { equal: { $.exit_code: 0 }, matches: { $.stdout_text: ".*" } }
+        expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: ok }, matches: { $.stdout_text: ".*" } }
       - id: reference
         do: cli.run
         with: { command: ok }
@@ -28,7 +28,7 @@ scenarios:
       - id: excludes
         do: cli.run
         with: { command: ok }
-        expect: { equal: { $.exit_code: 0 }, excludes: { $.stdout_text: ["", no, no] } }
+        expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: ok }, excludes: { $.stdout_text: ["", no, no] } }
 
   - id: E-003
     name: names one path twice in two spellings

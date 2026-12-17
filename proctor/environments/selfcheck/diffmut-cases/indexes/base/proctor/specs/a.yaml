@@ -1,0 +1,19 @@
+scenarios:
+  - id: IDX-001
+    name: the tools list names its tools
+    steps:
+      - id: tools
+        do: api.request
+        identity: anonymous
+        with: { method: GET, path: /tools }
+        expect:
+          equal:
+            $.status: 200
+            $.body.tools[0].name: read
+            $.body.tools[3].name: search
+            $.body.items[1].id: 7
+            $.body.pairs[0].x: 1
+          at_least:
+            $.body.scores[0].n: 5
+          absent:
+            - $.body.tools[5]

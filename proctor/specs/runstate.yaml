@@ -502,3 +502,47 @@ scenarios:
         expect:
           equal: { $.exit_code: 0, $.stdout_truncated: false }
           matches: { $.stdout_text: "(?ms).*^drivers\\.restart_at_close .*" }
+
+  - id: RST-017
+    name: a scenario whose os leaves out the system the run is on is NOT_RUN os_not_listed and the driver only it uses isn't started; a local run whose only other results are passes exits 0 as partial and says so, and proctor report verdict refuses its report
+    steps:
+      - id: run
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/runstate-os/proctor.yaml, --json]
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: partial
+            $.stdout_json.exit_code: 0
+            $.stdout_json.summary.passed: 2
+            $.stdout_json.summary.not_run: 1
+            $.stdout_json.scenarios[0].result: PASS
+            $.stdout_json.drivers[0].name: cli
+          count:
+            $.stdout_json.scenarios: { where: { result: NOT_RUN, reason: os_not_listed }, is: 1 }
+          length: { $.stdout_json.drivers: 2 }
+          matches:
+            "$.stdout_json.scenarios[?@.reason=='os_not_listed'].message": "runs only on (linux \\(os\\); this run is on darwin|darwin \\(os\\); this run is on linux)"
+      - id: terminal
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/runstate-os/proctor.yaml]
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          matches:
+            $.stdout_text: "(?s).*\nRESULT: PARTIAL \\(exit 0, local, non-authoritative; 1 scenario not run on (linux|darwin) \\(os_not_listed\\)\\)\n"
+      - id: verdict
+        do: cli.run
+        with: { command: runstate-os-verdict }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 1 }
+          contains:
+            $.stdout_text: "run exit 0\nREJECTED ("
+          matches:
+            $.stdout_text: "(?s).*1 scenario didn't pass: OS-00[23] NOT_RUN \\(os_not_listed: its os doesn't list the system the run was on, so nothing shows it passes\\).*"

@@ -154,6 +154,15 @@ func (r *repository) dirPath(dir string) (string, bool, error) {
 	return filepath.Join(r.root, filepath.FromSlash(dir)), false, nil
 }
 
+func (r *repository) checkCommandDir(dir string) error {
+	_, outside, err := r.dirPath(dir)
+	if err != nil || outside {
+		return err
+	}
+	_, err = r.workDir(dir)
+	return err
+}
+
 func (r *repository) workDir(dir string) (string, error) {
 	p, _, err := r.dirPath(dir)
 	switch {

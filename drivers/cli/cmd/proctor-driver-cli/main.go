@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/clipolicy"
 	"proctor/drivers/cli/sandbox"
 	"proctor/drivers/cli/terminal"
 )
@@ -57,6 +58,7 @@ var startArgsSchema = map[string]any{
 		"cols":        map[string]any{"type": "integer", "minimum": terminal.MinCols, "maximum": terminal.MaxCols},
 		"rows":        map[string]any{"type": "integer", "minimum": terminal.MinRows, "maximum": terminal.MaxRows},
 		"background":  map[string]any{"type": "string", "pattern": backgroundColor.String()},
+		"answers":     answersSchema,
 	},
 	"required":             []string{"command"},
 	"additionalProperties": false,
@@ -65,18 +67,23 @@ var startArgsSchema = map[string]any{
 var factSchema = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
-		"command":          text,
-		"exit_code":        map[string]any{"type": "integer", "minimum": -1, "maximum": 255},
-		"duration_ms":      map[string]any{"type": "integer", "minimum": 0},
-		"timed_out":        flag,
-		"killed":           flag,
-		"stdout_text":      text,
-		"stdout_json":      true,
-		"stdout_truncated": flag,
-		"stderr_text":      text,
-		"stderr_truncated": flag,
-		"overflow":         flag,
-		"overflow_reason":  text,
+		"command":           text,
+		"exit_code":         map[string]any{"type": "integer", "minimum": -1, "maximum": 255},
+		"duration_ms":       map[string]any{"type": "integer", "minimum": 0},
+		"timed_out":         flag,
+		"killed":            flag,
+		"stdout_text":       text,
+		"stdout_json":       true,
+		"stdout_jsonl":      map[string]any{"type": "array"},
+		"stdout_jsonl_tail": text,
+		"stdout_truncated":  flag,
+		"stderr_text":       text,
+		"stderr_truncated":  flag,
+		"overflow":          flag,
+		"overflow_reason":   text,
+		"cpu_user_ms":       count,
+		"cpu_system_ms":     count,
+		"max_rss_kib":       count,
 	},
 	"required":             []string{"command", "exit_code", "duration_ms", "timed_out", "killed", "stdout_text", "stdout_truncated", "stderr_text", "stderr_truncated", "overflow"},
 	"additionalProperties": false,
@@ -96,35 +103,49 @@ var startFactSchema = map[string]any{
 var outputFactSchema = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
-		"command":          text,
-		"exited":           flag,
-		"exit_code":        map[string]any{"type": "integer", "minimum": -1, "maximum": 255},
-		"signal":           text,
-		"duration_ms":      map[string]any{"type": "integer", "minimum": 0},
-		"timed_out":        flag,
-		"killed":           flag,
-		"stdout_text":      text,
-		"stdout_json":      true,
-		"stdout_truncated": flag,
-		"stderr_text":      text,
-		"stderr_truncated": flag,
-		"overflow":         flag,
-		"overflow_reason":  text,
+		"command":           text,
+		"exited":            flag,
+		"exit_code":         map[string]any{"type": "integer", "minimum": -1, "maximum": 255},
+		"signal":            text,
+		"duration_ms":       map[string]any{"type": "integer", "minimum": 0},
+		"timed_out":         flag,
+		"killed":            flag,
+		"stdout_text":       text,
+		"stdout_json":       true,
+		"stdout_jsonl":      map[string]any{"type": "array"},
+		"stdout_jsonl_tail": text,
+		"stdout_truncated":  flag,
+		"stderr_text":       text,
+		"stderr_truncated":  flag,
+		"overflow":          flag,
+		"overflow_reason":   text,
+		"cpu_user_ms":       count,
+		"cpu_system_ms":     count,
+		"max_rss_kib":       count,
 	},
 	"required":             []string{"command", "exited", "duration_ms", "timed_out", "killed", "stdout_text", "stdout_truncated", "stderr_text", "stderr_truncated", "overflow"},
 	"additionalProperties": false,
 }
 
 var signalArgsSchema = map[string]any{
-	"type":                 "object",
-	"properties":           map[string]any{"signal": map[string]any{"type": "string", "enum": signalNames}},
+	"type": "object",
+	"properties": map[string]any{
+		"signal": map[string]any{"type": "string", "enum": signalNames},
+		"to":     map[string]any{"type": "string", "enum": signalTargets},
+		"when": map[string]any{
+			"type":                 "object",
+			"properties":           map[string]any{"output": text},
+			"required":             []string{"output"},
+			"additionalProperties": false,
+		},
+	},
 	"required":             []string{"signal"},
 	"additionalProperties": false,
 }
 
 var signalFactSchema = map[string]any{
 	"type":                 "object",
-	"properties":           map[string]any{"command": text, "signal": text, "running": flag},
+	"properties":           map[string]any{"command": text, "signal": text, "running": flag, "delay_ms": count},
 	"required":             []string{"command", "signal", "running"},
 	"additionalProperties": false,
 }
@@ -159,6 +180,18 @@ var resizeFactSchema = map[string]any{
 
 var count = map[string]any{"type": "integer", "minimum": 0}
 
+var screenColor = map[string]any{"type": []string{"integer", "string"}, "minimum": 0, "maximum": 255, "pattern": "^(default|#[0-9a-f]{6})$"}
+
+var screenSpan = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"row": count, "col": count, "text": text, "fg": screenColor, "bg": screenColor,
+		"bold": flag, "italic": flag, "underline": flag, "reverse": flag,
+	},
+	"required":             []string{"row", "col", "text", "fg", "bg", "bold", "italic", "underline", "reverse"},
+	"additionalProperties": false,
+}
+
 var screenFactSchema = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
@@ -167,6 +200,7 @@ var screenFactSchema = map[string]any{
 		"rows":       count,
 		"lines":      textList,
 		"text":       text,
+		"spans":      map[string]any{"type": "array", "items": screenSpan},
 		"alt_screen": flag,
 		"title":      text,
 		"bells":      count,
@@ -201,7 +235,7 @@ var screenFactSchema = map[string]any{
 			"additionalProperties": false,
 		},
 	},
-	"required":             []string{"command", "cols", "rows", "lines", "text", "cursor", "alt_screen", "title", "bells", "scrollback", "scrollback_dropped", "settled_ms", "modes", "exited"},
+	"required":             []string{"command", "cols", "rows", "lines", "text", "spans", "cursor", "alt_screen", "title", "bells", "scrollback", "scrollback_dropped", "settled_ms", "modes", "exited"},
 	"additionalProperties": false,
 }
 
@@ -231,8 +265,21 @@ var commandSchema = map[string]any{
 		"network":     map[string]any{"type": "string", "enum": []string{networkNone}},
 		"start":       flag,
 		"terminal":    flag,
+		"rpc":         map[string]any{"type": "string", "enum": []string{rpcLines}},
 	},
 	"required":             []string{"program", "kind"},
+	"additionalProperties": false,
+}
+
+var defaultsSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"dir":       text,
+		"env":       textList,
+		"fixed_env": map[string]any{"type": "object", "additionalProperties": text},
+		"timeout":   text,
+		"grace":     text,
+	},
 	"additionalProperties": false,
 }
 
@@ -240,6 +287,7 @@ var policySchema = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
 		"commands": map[string]any{"type": "object", "additionalProperties": commandSchema},
+		"defaults": defaultsSchema,
 	},
 	"required":             []string{"commands"},
 	"additionalProperties": false,
@@ -301,7 +349,7 @@ func (d *driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 			OpensHandle:  true,
 			StartsSource: true,
 			Credential:   protocol.CredentialNone,
-			Data:         []string{"$.args", "$.stdin"},
+			Data:         []string{"$.args", "$.stdin", "$.answers"},
 		}, {
 			Name:        opOutput,
 			Kind:        protocol.KindObserve,
@@ -338,6 +386,22 @@ func (d *driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 			FactSchema: resizeFactSchema,
 			UsesHandle: true,
 			Credential: protocol.CredentialNone,
+		}, {
+			Name:       opRPC,
+			Kind:       protocol.KindAct,
+			ArgsSchema: rpcArgsSchema,
+			FactSchema: rpcFactSchema,
+			UsesHandle: true,
+			Credential: protocol.CredentialNone,
+			Data:       []string{"$.params", "$.result", "$.error"},
+		}, {
+			Name:        opMessages,
+			Kind:        protocol.KindObserve,
+			ArgsSchema:  messagesArgsSchema,
+			FactSchema:  messagesFactSchema,
+			UsesHandle:  true,
+			Accumulates: true,
+			Credential:  protocol.CredentialNone,
 		}},
 		PolicySchema:     policySchema,
 		ConnectionSchema: connectionSchema,
@@ -379,18 +443,20 @@ func (d *driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 			msgs = append(msgs, loaderVariables(commands)...)
 		}
 	}
+	dirsSeen := map[string]bool{}
 	for _, name := range sortedKeys(commands) {
 		c := commands[name]
 		if _, err := repo.resolve(c); err != nil && !errors.Is(err, errInstanceDir) {
 			msgs = append(msgs, fmt.Sprintf("policy: commands.%s: %v", name, err))
 			continue
 		}
-		if _, outside, err := repo.dirPath(c.Dir); err != nil {
-			msgs = append(msgs, fmt.Sprintf("policy: commands.%s: dir: %v (%s)", name, err, policyRule))
-		} else if !outside {
-			if _, err := repo.workDir(c.Dir); err != nil {
-				msgs = append(msgs, fmt.Sprintf("policy: commands.%s: dir: %v (%s)", name, err, policyRule))
+		owner := c.owner(clipolicy.Dir)
+		if err := repo.checkCommandDir(c.Dir); err != nil {
+			if !dirsSeen[owner] {
+				msgs = append(msgs, fmt.Sprintf("policy: %s: dir: %v (%s)", owner, err, policyRule))
 			}
+			dirsSeen[owner] = true
+			continue
 		}
 		if c.Kind == protocol.KindObserve {
 			if err := repo.checkArgFiles(c, c.Args, c.ExtraArgs == 0); err != nil {
@@ -412,10 +478,14 @@ func (d *driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 
 func loaderVariables(commands map[string]*command) []string {
 	var msgs []string
+	seen := map[string]bool{}
 	for _, name := range sortedKeys(commands) {
-		for _, k := range sortedKeys(commands[name].FixedEnv) {
-			if sandbox.LoaderName(k) {
-				msgs = append(msgs, fmt.Sprintf("policy: commands.%s: fixed_env.%s would load a library into %s, the binding's wrapper, which runs on the host; the container gets only the variables the wrapper's --env names, never a loader variable; remove it from fixed_env and set it in the container's image instead (%s)", name, k, sandbox.Program, connectionRule))
+		c := commands[name]
+		for _, k := range sortedKeys(c.FixedEnv) {
+			at := c.place(clipolicy.FixedEnv + "." + k)
+			if sandbox.LoaderName(k) && !seen[at] {
+				seen[at] = true
+				msgs = append(msgs, fmt.Sprintf("policy: %s would load a library into %s, the binding's wrapper, which runs on the host; the container gets only the variables the wrapper's --env names, never a loader variable; remove it from fixed_env and set it in the container's image instead (%s)", at, sandbox.Program, connectionRule))
 			}
 		}
 	}
@@ -494,7 +564,7 @@ func (d *driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 	}
 	proofs = append(proofs, isolated)
 	if started := startCommands(d.commands); len(started) > 0 {
-		detail := fmt.Sprintf("each process a step starts with cli.start (commands %s) runs in a process group of its own with a keeper process, which kills the whole group as soon as the driver ends, however it ends; when its handle closes at the end of the scenario, the driver sends the group SIGTERM, waits up to the command's grace for the program, then kills the group with SIGKILL and waits for the program to end, so nothing in the group outlives the scenario. It doesn't prove that nothing left the group: a process that makes a group or session of its own, as setsid and daemons that detach do, isn't stopped, though the driver reports one that still holds the output open (%s)", strings.Join(started, ", "), processRule)
+		detail := fmt.Sprintf("each process a step starts with cli.start (commands %s) runs in a process group of its own, and a keeper process outside the group, which no signal a step sends the group reaches, kills the whole group as soon as the driver ends, however it ends; when its handle closes at the end of the scenario, the driver sends the group SIGTERM, then SIGCONT, waits up to the command's grace for the program, then kills the group with SIGKILL and waits for the program to end, so nothing in the group outlives the scenario. It doesn't prove that nothing left the group: a process that makes a group or session of its own, as setsid and daemons that detach do, isn't stopped, though the driver reports one that still holds the output open (%s)", strings.Join(started, ", "), processRule)
 		if tty := terminalCommands(d.commands); len(tty) > 0 {
 			detail += fmt.Sprintf("; a command with terminal: true (%s) leads a session of its own on the terminal the driver opened, and its process group, the session's first, is the group the keeper and the close stop; a process the program moves to another group of the session, as a shell's job control does, isn't stopped, though closing the terminal sends the session SIGHUP", strings.Join(tty, ", "))
 		}
