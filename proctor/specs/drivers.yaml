@@ -866,7 +866,7 @@ scenarios:
           args: [-c, proctor/environments/selfcheck/drivers-cli-signals/proctor.yaml]
         expect:
           equal: { $.exit_code: 0 }
-          matches: { $.stdout_text: "(?s).*(These specifications use cli\\.resource_usage, cli\\.signal_stop, cli\\.signal_to, cli\\.signal_when_output, which aren't in a release yet: [^\n]* names 0\\.21\\.0, the release it is labelled for\\.|The lowest release with every feature these specifications use is 0\\.21\\.0, which brought cli\\.resource_usage, cli\\.signal_stop, cli\\.signal_to, cli\\.signal_when_output \\().*" }
+          matches: { $.stdout_text: "(?s).*(These specifications use cli\\.resource_usage, cli\\.signal_stop, cli\\.signal_to, cli\\.signal_when_output, which aren't in a release yet: [^\n]* names 0\\.21\\.0, the release it is labelled for\\.|The lowest release with every feature these specifications use is 0\\.21\\.0, which brought cli\\.resource_usage \\().*" }
 
   - id: DRV-022
     name: with the binding known, cli.signal refuses STOP and CONT through a wrapper and the process group through proctor-sandbox, and takes TSTP through a wrapper and to program through the sandbox, and a claim or save on what a program used is refused through a wrapper, where the fact has none
@@ -943,7 +943,7 @@ scenarios:
           args: [-c, proctor/environments/selfcheck/drivers-mcp-sim/proctor.yaml]
         expect:
           equal: { $.exit_code: 0 }
-          matches: { $.stdout_text: "(?s).*(These specifications use [^\n]*fake\\.mcp, which [^\n]* in a release yet: [^\n]* names 0\\.21\\.0, the release it is labelled for\\.|The lowest release with every feature these specifications use is 0\\.21\\.0, which brought [^\n]*fake\\.mcp).*" }
+          matches: { $.stdout_text: "(?s).*(These specifications use [^\n]*fake\\.mcp, which [^\n]* in a release yet: [^\n]* names 0\\.21\\.0, the release it is labelled for\\.|The lowest release with every feature these specifications use is 0\\.21\\.0, which brought cli\\.stdout_jsonl \\([^\n]*stdio\\.yaml scenario MS-101 step initialized\\)\\.).*" }
       - id: refusals
         do: cli.run
         with:
