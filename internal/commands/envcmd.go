@@ -183,6 +183,7 @@ func openEnvSite(o envOptions, what string, stderr io.Writer) (*envSite, int) {
 	if err != nil {
 		return refuse(exitInvalid, err.Error())
 	}
+	defer repo.Close()
 	rep := integrity.LoadConfig(integrity.WorkTreeSource{Root: repo.Dir()}, o.config)
 	if rep.Config == nil {
 		for _, f := range rep.Findings {

@@ -160,6 +160,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		fmt.Fprintf(stderr, "proctor: %s\n", safe(err.Error()))
 		return refusalReport(o.report, mode, o.c.json, exitInvalid, err.Error(), stdout, stderr)
 	}
+	defer repo.Close()
 	o.repoDir = repo.Dir()
 	ar := newAuthReport(mode)
 	violate := func(rule, format string, args ...any) {
