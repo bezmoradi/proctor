@@ -356,7 +356,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		}
 	}
 	if base != "" && rep != nil && rep.Config != nil {
-		ar.Trust.UnownedProtectedPaths = unowned(repo, base, tested, rep)
+		ar.Trust.UnownedProtectedPaths = unowned(repo, base, tested, rep, violate)
 	}
 	if base != "" && ar.ProtectedChanges != nil {
 		root := "proctor"
@@ -861,16 +861,24 @@ func workflowChanged(repo *gitrepo.Repo, id *github.Identity, base string) (any,
 	return false, nil
 }
 
-func unowned(repo *gitrepo.Repo, base, tested string, rep *integrity.Report) []string {
-	baseTree, err1 := repo.Tree(base)
-	tree, err2 := repo.Tree(tested)
-	if err1 != nil || err2 != nil {
+func unowned(repo *gitrepo.Repo, base, tested string, rep *integrity.Report, violate func(rule, format string, args ...any)) []string {
+	baseTree, err := repo.Tree(base)
+	if err != nil {
+		violate("INT-25", "reading the base commit's CODEOWNERS: %v; check that this clone has the base commit, and fetch it if not", err)
+		return []string{}
+	}
+	tree, err := repo.Tree(tested)
+	if err != nil {
+		violate("INT-08", "reading the tested commit's files: %v; check that this clone has the commit, and fetch it if not", err)
 		return []string{}
 	}
 	var codeowners []byte
 	for _, p := range integrity.CodeownersPaths {
 		if e, ok := baseTree[p]; ok && e.Regular() {
-			codeowners, _ = repo.Blob(e.OID)
+			if codeowners, err = repo.Blob(e.OID); err != nil {
+				violate("INT-25", "reading the base commit's %s: %v", p, err)
+				return []string{}
+			}
 			break
 		}
 	}
