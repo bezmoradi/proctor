@@ -48,7 +48,7 @@ func (r *Report) loadMutation(src Source, c *model.Config) {
 	data, ok, err := src.ReadFile(full)
 	switch {
 	case err != nil:
-		r.add(Invalid, "MUT-01", full, "cannot read the mutants file: %v; make it a readable file", err)
+		r.add(Invalid, "MUT-01", full, "cannot read the mutants file: %v", err)
 		return
 	case !ok:
 		r.add(Invalid, "MUT-01", full, "the mutants file named in %s isn't there; create it, or correct the path", p)

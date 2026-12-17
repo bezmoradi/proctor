@@ -191,7 +191,7 @@ func (r *Report) loadEnvironment(src Source, c *model.Config) {
 		data, ok, err := src.ReadFile(full)
 		switch {
 		case err != nil:
-			r.add(Invalid, envRule, full, "cannot read the environment script: %v; check its permissions, so the user who runs Proctor can read it", err)
+			r.add(Invalid, envRule, full, "cannot read the environment script: %v", err)
 		case !ok:
 			r.add(Invalid, envRule, full, "the environment script named in %s isn't there; add it, or fix its path under environment", r.ConfigPath)
 		default:
