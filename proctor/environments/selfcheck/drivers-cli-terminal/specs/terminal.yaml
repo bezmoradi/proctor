@@ -500,7 +500,7 @@ scenarios:
         on: app
         expect: { excludes: { $.stdout_text: got } }
   - id: TT-012
-    name: a screen whose spans and scrollback would pass what the driver sends keeps the first that fit and says so, and a claim on what was left out fails
+    name: a screen whose spans and scrollback would pass what the driver sends keeps the first that fit and says so, and a claim on what was left out, or through a filter on the cut list, fails
     steps:
       - id: start
         do: cli.start
@@ -527,3 +527,4 @@ scenarios:
         timeout: 20s
         expect:
           equal: { "$.spans[-1].col": 499 }
+          contains: { "$.spans[?@.bold==false].text": { each: "e" } }

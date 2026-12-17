@@ -573,9 +573,12 @@ scenarios:
             "$.stdout_json.scenarios[11].result": FAIL
             "$.stdout_json.scenarios[11].steps[2].result": PASS
             "$.stdout_json.scenarios[11].steps[3].result": FAIL
+            "$.stdout_json.scenarios[11].steps[3].assertions[1].target": "$.spans[?@.bold==false].text"
+            "$.stdout_json.scenarios[11].steps[3].assertions[1].result": FAIL
           length: { $.stdout_json.scenarios: 12 }
           contains:
             "$.stdout_json.scenarios[11].steps[3].assertions[0].message": "the driver marked $.spans incomplete (overflow: true; spans has 100000 entries, of which only the first "
+            "$.stdout_json.scenarios[11].steps[3].assertions[1].message": "the driver marked $.spans incomplete (overflow: true; spans has 100000 entries, of which only the first "
             "$.stdout_json.drivers[0].proofs[2].detail": "; a command with terminal: true (term, term-bound, tui, waiting) leads a session of its own on the terminal the driver opened, and its process group, the session's first, is the group the keeper and the close stop; a process the program moves to another group of the session, as a shell's job control does, isn't stopped, though closing the terminal sends the session SIGHUP"
       - id: feature
         do: cli.run
