@@ -197,7 +197,7 @@ func checkText(n *yaml.Node, t reflect.Type, key string, errs *Errors) {
 		case n.Tag != "!!str":
 			*errs = append(*errs, &Error{Line: n.Line, Msg: notText(n)})
 		case n.Value == "" && key != "":
-			*errs = append(*errs, &Error{Line: n.Line, Msg: fmt.Sprintf("%s is empty text; leave the key out instead of giving it no value", key)})
+			*errs = append(*errs, &Error{Line: n.Line, Msg: fmt.Sprintf("%s is empty text; give it a value, or leave the key out where it is optional", key)})
 		}
 	case reflect.Struct:
 		if n.Kind != yaml.MappingNode {

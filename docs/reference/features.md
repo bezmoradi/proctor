@@ -205,7 +205,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `dynamodb.update` | `dynamodb.update`, a destructive act that writes and removes attributes of one existing item, with an optional `condition` (DDB-04) | Yes: `dynamodb.update` |
 | `env.commands` | `proctor env up`, `env down` and `env status`: an instance of the environment that stays up between runs ([Keep an environment up](../guides/environments.md#keep-an-environment-up)) | No: a command |
 | `env.json` | `proctor env up`, `env down` and `env status` take `--json` ([Reports](reports.md#the-env-report)) | No: a flag |
-| `env01.project` | `project` is required and holds a letter or digit, since instance names start with it; there is no default name (ENV-01) | No |
+| `env01.project` | `project` is required and holds an ASCII letter or digit, since instance names start with it; there is no default name (ENV-01) | No |
 | `env08.environment_required` | A local `run` refuses a configuration without `environment` (ENV-08) | No |
 | `environment` | `environment`: `proctor run` starts and stops the environment with your scripts (ENV-01) | Yes: `environment` |
 | `environment.checkout` | `PROCTOR_CHECKOUT`, the checkout under test, for `prepare`, `up` and `down`, which in an authoritative run don't run in it | Partly: an `environment` script, or a `.sh` file under `proctor/` one names, whose text names `PROCTOR_CHECKOUT` ([Requirements](../guides/install.md#requirements)) |
@@ -300,7 +300,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `int14.validate` | `validate` reports INT-14 for the working tree's Git attributes, and `validate --commit` for the commit's | No |
 | `int15.every_problem` | Each problem in a YAML file Proctor reads is a finding of its own with its line, so one `validate` lists every unknown key, value of the wrong kind, anchor, alias, explicit tag, merge key and duplicate key in a file, a YAML syntax error names the line where reading stopped, and a specification, manifest or `proctor.yaml` whose only problems are unknown keys still gets its other checks (INT-15, and MUT-01 and TBL-07 for the mutants and dimensions files) | No |
 | `int15.set_checks_skipped` | While the manifest or a listed specification doesn't parse or can't be read, or a specification holds an unknown key, its finding comes first and the checks that need the whole set are skipped (INT-15) | No |
-| `int15.text_values` | A key that takes text refuses a number, true or false, null or a date, which must be quoted, and empty text (`""`), which is left out instead (INT-15) | No |
+| `int15.text_values` | A key that takes text refuses a number, true or false, null or a date, which must be quoted, and empty text (`""`), which reads as no value (INT-15) | No |
 | `int16.protected_paths_hashed` | The authoritative report hashes each file only `protected_paths` protects (INT-16) | No |
 | `int21.act_shows` | A repository driver that answers `shows` for a step that acts is refused (INT-21) | No |
 | `int21.git_files` | INT-21 refuses a `.gitattributes` or `.gitignore` file in a repository driver's folder, which vendoring tools copy from third-party modules ([What Proctor refuses](../guides/repository-drivers.md#what-proctor-refuses)) | No |

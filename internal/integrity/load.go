@@ -219,7 +219,7 @@ func (r *Report) validateConfig(c *model.Config) {
 	case c.Project == "":
 		r.add(Invalid, envRule, p, "project is required; instance names start with it, so name the project, such as project: shop")
 	case model.InstanceBase(c.Project) == "":
-		r.add(Invalid, envRule, p, "project %q has no letter or digit; instance names start with it, so name the project, such as project: shop", c.Project)
+		r.add(Invalid, envRule, p, "project %q has no ASCII letter or digit (a to z, 0 to 9); instance names start with it, so name the project, such as project: shop", c.Project)
 	}
 	for _, name := range sortedKeys(c.Drivers) {
 		d := c.Drivers[name]
