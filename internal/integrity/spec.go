@@ -474,7 +474,7 @@ func (r *Report) checkHandles(p string, at stepAt, sc *model.Scenario, hs handle
 	if st.On != "" {
 		d, ok := hs.opened[st.On]
 		switch {
-		case ok && d != driver:
+		case ok && d != "" && driver != "" && d != driver:
 			r.add(Invalid, "HND-07", p, "%s: on %q names a handle of driver %s, but this step's driver is %s; a handle can only be used by the driver that opened it", where, st.On, d, driver)
 		case ok:
 		case hs.later[st.On] != "" && hs.later[st.On] != st.ID:

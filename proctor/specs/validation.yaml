@@ -1157,3 +1157,19 @@ scenarios:
             $.stdout_json.report.findings[3].message: "scenario L-004 steps[0] (stamp): the EXE-07 waiver's reason \"too short\" is too short"
           length:
             $.stdout_json.report.findings: 4
+
+  - id: VAL-039
+    name: validation refuses a handle used by a driver other than the one that opened it, and a step without do only for its missing do, whether it uses a handle or opens one
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-handle-drivers/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: HND-07, path: proctor/environments/selfcheck/validation-handle-drivers/specs/handles.yaml, message: "scenario D-001 steps[1] (other): on \"proc\" names a handle of driver cli, but this step's driver is http; a handle can only be used by the driver that opened it" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: EXE-01, path: proctor/environments/selfcheck/validation-handle-drivers/specs/handles.yaml, message: "scenario D-002 steps[1] (nodo): do is required (<driver>.<operation>)" }
+            $.stdout_json.report.findings[2]: { kind: 3, rule: EXE-01, path: proctor/environments/selfcheck/validation-handle-drivers/specs/handles.yaml, message: "scenario D-003 steps[0] (nodo): do is required (<driver>.<operation>)" }
+          length:
+            $.stdout_json.report.findings: 3
