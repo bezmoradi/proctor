@@ -214,6 +214,12 @@ func (r *Report) validateConfig(c *model.Config) {
 	if c.Manifest == "" {
 		r.add(Invalid, "INT-15", p, "manifest is required; name the manifest file, such as manifest: manifest.yaml")
 	}
+	switch {
+	case c.Project == "":
+		r.add(Invalid, envRule, p, "project is required; instance names start with it, so name the project, such as project: shop")
+	case model.InstanceBase(c.Project) == "":
+		r.add(Invalid, envRule, p, "project %q has no letter or digit; instance names start with it, so name the project, such as project: shop", c.Project)
+	}
 	for _, name := range sortedKeys(c.Drivers) {
 		d := c.Drivers[name]
 		if !driverName.MatchString(name) {

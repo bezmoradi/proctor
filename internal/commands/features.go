@@ -195,6 +195,7 @@ var features = []feature{
 	{"dynamodb.update", "0.8.0"},
 	{"env.commands", "0.8.0"},
 	{"env.json", "0.8.0"},
+	{"env01.project", "0.23.0"},
 	{"env08.environment_required", "0.8.0"},
 	{"environment", "0.7.0"},
 	{"environment.checkout", "0.8.0"},

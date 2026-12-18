@@ -4,7 +4,7 @@
 
 | Key | Meaning |
 |---|---|
-| `project` | the project's name: the start of [instance](../guides/environments.md#start-the-environment-from-proctor) names (`<project>-<number>`, in lower case with every other character run as one `-`, at most 40 characters), so name it as your scripts name Compose projects and containers, and the folder under `$TMPDIR/proctor-received/` that `run` writes received transcripts and logs to |
+| `project` | required: the project's name, with at least one letter or digit (ENV-01): the start of [instance](../guides/environments.md#start-the-environment-from-proctor) names (`<project>-<number>`, in lower case with every other character run as one `-`, at most 40 characters), so name it as your scripts name Compose projects and containers, and the folder under `$TMPDIR/proctor-received/` that `run` writes received transcripts and logs to |
 | `manifest` | the manifest's path relative to `proctor.yaml`'s folder, such as `manifest.yaml`: it lists every specification, each as `{ id, path }`, with `group`, `place` and `split` for [parallel instances](../guides/parallel-instances.md) (INT-01, INT-05) |
 | `requires` | `proctor: "X.Y"`, the release series the specifications are written for, or `"X.Y.Z"`, that series from release X.Y.Z on, checked before anything else; validation also refuses specifications that use a [feature](features.md) a release it lets run them lacks (INT-22, see [Requirements](../guides/install.md#requirements)) |
 | `invariants` | read-only steps that must hold before the first scenario and after each one; see [Environment invariants](../guides/specifications.md#environment-invariants) (INV-01) |

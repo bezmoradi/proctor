@@ -198,6 +198,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `dynamodb.update` | `dynamodb.update`, a destructive act that writes and removes attributes of one existing item, with an optional `condition` (DDB-04) | Yes: `dynamodb.update` |
 | `env.commands` | `proctor env up`, `env down` and `env status`: an instance of the environment that stays up between runs ([Keep an environment up](../guides/environments.md#keep-an-environment-up)) | No: a command |
 | `env.json` | `proctor env up`, `env down` and `env status` take `--json` ([Reports](reports.md#the-env-report)) | No: a flag |
+| `env01.project` | `project` is required and holds a letter or digit, since instance names start with it; there is no default name (ENV-01) | No |
 | `env08.environment_required` | A local `run` refuses a configuration without `environment` (ENV-08) | No |
 | `environment` | `environment`: `proctor run` starts and stops the environment with your scripts (ENV-01) | Yes: `environment` |
 | `environment.checkout` | `PROCTOR_CHECKOUT`, the checkout under test, for `prepare`, `up` and `down`, which in an authoritative run don't run in it | Partly: an `environment` script, or a `.sh` file under `proctor/` one names, whose text names `PROCTOR_CHECKOUT` ([Requirements](../guides/install.md#requirements)) |
