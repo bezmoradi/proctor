@@ -36,7 +36,7 @@ func newDiscoverCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o discoverOptions
 	cmd := &cobra.Command{
 		Use:   "discover",
-		Short: "Generate table cases from the discovery campaign, run them against the application from a copy of the working tree, and report each counterexample shrunk",
+		Short: "Run the discovery campaign's catalogue checks and generated table cases against the application from a copy of the working tree, and report each counterexample, shrunk, and each requirement nothing checked",
 		Example: `  proctor discover
   proctor discover --report /tmp/discover.json
   proctor discover --replay /tmp/discover.json --promote /tmp/found`,
@@ -150,7 +150,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		})
 	}
 	if keys := unrunKeys(rep); len(keys) > 0 {
-		return refuse(rep.DiscoveryPath + " has " + strings.Join(keys, ", ") + ", which this build of proctor discover doesn't run; it runs only cases")
+		return refuse(rep.DiscoveryPath + " has " + strings.Join(keys, ", ") + ", which this build of proctor discover doesn't run; it runs only cases and catalogue")
 	}
 	ci, err := openCopyInstance(ctx, rep, repo.Dir(), "proctor-discover", copyTimes{up: o.upTimeout, down: o.downTimeout, ready: o.readyTimeout, start: o.startTimeout, inImages: o.inImages}, stderr)
 	if err != nil {
@@ -200,7 +200,7 @@ func unrunKeys(rep *integrity.Report) []string {
 		name string
 		set  bool
 	}{{"checkpoints", d.Checkpoints != nil}, {"implications", d.Implications != nil}, {"sequences", d.Sequences != nil},
-		{"faults", d.Faults != nil}, {"differential", d.Differential != nil}, {"catalogue", d.Catalogue != nil}} {
+		{"faults", d.Faults != nil}, {"differential", d.Differential != nil}} {
 		if k.set {
 			keys = append(keys, k.name)
 		}
@@ -291,8 +291,10 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 	for i, s := range out.Seeds {
 		seeds[i] = strconv.FormatInt(s, 10)
 	}
-	fmt.Fprintf(w, "Seeds:           %s (budget: %d cases a seed, wall %s, shrink %d runs)\n", strings.Join(seeds, ", "), out.Budget.Cases, safe(out.Budget.Wall), out.Budget.Shrink)
-	fmt.Fprintf(w, "Generator:       version %d, campaign sha256 %s\n", out.Generator.Version, out.Generator.Campaign)
+	if len(out.Seeds) > 0 {
+		fmt.Fprintf(w, "Seeds:           %s (budget: %d cases a seed, wall %s, shrink %d runs)\n", strings.Join(seeds, ", "), out.Budget.Cases, safe(out.Budget.Wall), out.Budget.Shrink)
+		fmt.Fprintf(w, "Generator:       version %d, campaign sha256 %s\n", out.Generator.Version, out.Generator.Campaign)
+	}
 	if doc.Replay != "" {
 		fmt.Fprintf(w, "Replay:          %s\n", safe(doc.Replay))
 	}
@@ -330,6 +332,7 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 			fmt.Fprintf(w, "    discarded %s: %s\n", safe(d.Case), safe(cutLine(d.Reason)))
 		}
 	}
+	writeCatalogue(w, out.Catalogue)
 	for _, r := range out.Replayed {
 		fmt.Fprintf(w, "\n  replay %s %s (%s row): %s", safe(r.Table), safe(r.Case), r.Row, r.Status)
 		if r.Reason != "" {

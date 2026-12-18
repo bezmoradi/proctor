@@ -154,6 +154,11 @@ drivers:
           program: proctor
           args: [discover, -c, proctor/environments/selfcheck/discover-bug/proctor.yaml, --promote, proctor/environments/selfcheck/discover-bug/promoted, --json]
           kind: observe
+        discover-catalogue:
+          program: proctor
+          args: [discover, --no-progress]
+          kind: observe
+          extra_args: 3
         run-envfile:
           program: proctor
           args: [run, -c, proctor/environments/selfcheck/envfile/proctor.yaml, --no-progress, --json]

@@ -134,7 +134,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 3
-            $.stdout_json.errors: ["proctor/environments/selfcheck/discover-unrun/discovery.yaml has catalogue, which this build of proctor discover doesn't run; it runs only cases"]
+            $.stdout_json.errors: ["proctor/environments/selfcheck/discover-unrun/discovery.yaml has checkpoints, which this build of proctor discover doesn't run; it runs only cases and catalogue"]
       - id: invalid
         do: cli.run
         with: { command: discover-invalid }
@@ -150,3 +150,80 @@ scenarios:
         expect:
           equal: { $.exit_code: 3 }
           matches: { "$.stdout_json.errors[0]": "--promote proctor/environments/selfcheck/discover-bug/promoted is inside the repository \\(.*\\); write the rows outside it, so a code owner reads each one before it goes into a specification" }
+
+  - id: DSC-050
+    name: discover runs each catalogue entry's scenarios, tables, table cases and invariants in the copy, reports each check, and a check that fails is a counterexample for its entry
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-catalogue, args: [-c, proctor/environments/selfcheck/discover-catalogue-found/proctor.yaml, --json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: counterexample
+            $.stdout_json.seeds: []
+            $.stdout_json.families: []
+            $.stdout_json.counterexamples: []
+            $.stdout_json.catalogue[0].id: P-01
+            $.stdout_json.catalogue[0].result: checked
+            $.stdout_json.catalogue[0].checks[0]: { id: CAT-001, kind: scenario, specification: proctor/environments/selfcheck/discover-catalogue-found/specs/words.yaml, status: passed }
+            $.stdout_json.catalogue[0].checks[1]: { id: CAT-T01, kind: table, specification: proctor/environments/selfcheck/discover-catalogue-found/specs/words.yaml, status: passed }
+            $.stdout_json.catalogue[0].checks[2]: { id: CAT-T01/two, kind: table_case, specification: proctor/environments/selfcheck/discover-catalogue-found/specs/words.yaml, status: passed }
+            $.stdout_json.catalogue[0].checks[3]: { id: words-ok, kind: invariant, status: passed }
+            $.stdout_json.catalogue[1].result: counterexample
+            $.stdout_json.catalogue[1].checks[1].status: failed
+            $.stdout_json.catalogue[1].checks[1].assertion: { step: answer, kind: equal, target: $.stdout_text, message: "value differs: expected \"yes\\n\", got \"no\\n\"" }
+            $.stdout_json.catalogue[2].result: counterexample
+            $.stdout_json.catalogue[3].result: counterexample
+            $.stdout_json.catalogue[3].checks[0].status: failed
+            $.stdout_json.catalogue[3].checks[0].assertion: { step: tidy, kind: equal, target: $.stdout_text, message: "value differs: expected \"tidy\\n\", got \"untidy\\n\"" }
+            $.stdout_json.catalogue[3].checks[1].status: discarded
+            $.stdout_json.summary: "ran the checks of 4 catalogue requirement(s): 1 checked, 3 counterexample, 0 drift"
+          length: { $.stdout_json.catalogue: 4, "$.stdout_json.catalogue[0].checks": 4 }
+          absent: [$.stdout_json.inconclusive]
+      - id: terminal
+        do: cli.run
+        with: { command: discover-catalogue, args: [-c, proctor/environments/selfcheck/discover-catalogue-found/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 1 }
+          contains:
+            $.stdout_text:
+              - "    COUNTEREXAMPLE P-02: asked yes, the program says yes\n      CAT-001 (scenario): passed\n      CAT-002 (scenario): failed: step answer: equal $.stdout_text: value differs: expected \"yes\\n\", got \"no\\n\"\n"
+              - "      CAT-T01/two (table_case): passed\n"
+              - "RESULT: COUNTEREXAMPLE (exit 1, local, non-authoritative)"
+          excludes:
+            $.stdout_text: ["Seeds:"]
+
+  - id: DSC-051
+    name: a catalogue entry none of whose checks ran to a pass or a failure, because its scenario errored, is drift and makes the run inconclusive, exit 2
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-catalogue, args: [-c, proctor/environments/selfcheck/discover-catalogue-drift/proctor.yaml, --json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: inconclusive
+            $.stdout_json.catalogue[0].result: checked
+            $.stdout_json.catalogue[1].result: drift
+            $.stdout_json.catalogue[1].checks[0]: { id: DRIFT-002, kind: scenario, specification: proctor/environments/selfcheck/discover-catalogue-drift/specs/words.yaml, status: discarded, reason: "ERROR setup_failed at setup step prepare: equal $.exit_code: value differs: expected 0, got 1" }
+            $.stdout_json.inconclusive: ["catalogue D-02: none of its checks ran to a pass or a failure, so nothing checked the requirement in this run"]
+            $.stdout_json.summary: "ran the checks of 2 catalogue requirement(s): 1 checked, 0 counterexample, 1 drift"
+
+  - id: DSC-052
+    name: a campaign with cases and a catalogue runs both in one copy, and passes only when both find nothing and are conclusive
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-catalogue, args: [-c, proctor/environments/selfcheck/discover-catalogue-clean/proctor.yaml, --json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: no_counterexample
+            $.stdout_json.families[0].executed: 2
+            $.stdout_json.catalogue: [{ id: C-01, requirement: a word is said back as it was given, result: checked, checks: [{ id: CLEAN-001, kind: scenario, specification: proctor/environments/selfcheck/discover-catalogue-clean/specs/words.yaml, status: passed }, { id: CLEAN-T01, kind: table, specification: proctor/environments/selfcheck/discover-catalogue-clean/specs/words.yaml, status: passed }] }]
+            $.stdout_json.summary: "found no counterexample in 2 generated cases that ran, from seeds 1; ran the checks of 1 catalogue requirement(s): 1 checked, 0 counterexample, 0 drift"

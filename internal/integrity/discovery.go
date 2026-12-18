@@ -68,7 +68,6 @@ type discoveryFile struct {
 	tables    map[string]*model.Table
 	invariant map[string]bool
 	mutant    map[string]bool
-	mutantsOK bool
 }
 
 func (r *Report) loadDiscovery(src Source, c *model.Config) {
@@ -218,7 +217,6 @@ func (f *discoveryFile) index() {
 	for _, mu := range f.r.Mutants {
 		f.mutant[mu.ID] = true
 	}
-	f.mutantsOK = f.c.Mutation == nil || f.r.Mutants != nil
 }
 
 func (f *discoveryFile) add(rule, format string, args ...any) {
@@ -830,7 +828,7 @@ func (f *discoveryFile) checkCatalogue() {
 			f.add(dscCatalogue, "%s: requirement is required: the requirement in words, such as a user's name is at most 100 characters", where)
 		}
 		if len(e.CheckedBy) == 0 {
-			f.add(dscCatalogue, "%s: checked_by is required: the scenarios, tables, table cases (<table>/<case>), invariants or mutants that check the requirement; a requirement nothing checks is drift", where)
+			f.add(dscCatalogue, "%s: checked_by is required: the scenarios, tables, table cases (<table>/<case>) or invariants that check the requirement; a requirement nothing checks is drift", where)
 		}
 		seen := map[string]int{}
 		for j, ref := range e.CheckedBy {
@@ -839,8 +837,12 @@ func (f *discoveryFile) checkCatalogue() {
 				continue
 			}
 			seen[ref] = j
-			if f.resolve && !f.checks(ref) && (f.mutantsOK || strings.Contains(ref, "/")) {
-				f.add(dscCatalogue, "%s: checked_by[%d] %s names no scenario, table, table case (<table>/<case>), invariant or mutant; correct it, or remove it", where, j, ref)
+			switch {
+			case !f.resolve || f.checks(ref):
+			case f.mutant[ref]:
+				f.add(dscCatalogue, "%s: checked_by[%d] %s is a mutant, and a mutant isn't a check: it is a defect a check must catch; name the scenarios, tables, table cases (<table>/<case>) or invariants that check the requirement", where, j, ref)
+			default:
+				f.add(dscCatalogue, "%s: checked_by[%d] %s names no scenario, table, table case (<table>/<case>) or invariant; correct it, or remove it", where, j, ref)
 			}
 		}
 	}
@@ -853,7 +855,7 @@ func (f *discoveryFile) checks(ref string) bool {
 	}
 	_, isScenario := f.scenarios[ref]
 	_, isTable := f.tables[ref]
-	return isScenario || isTable || f.invariant[ref] || f.mutant[ref]
+	return isScenario || isTable || f.invariant[ref]
 }
 
 func (r *Report) discoveryFeatures(used map[string]string) {

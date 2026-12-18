@@ -103,12 +103,21 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 		return nil, err
 	}
 	c := p.Campaign
-	if c == nil || c.Budget == nil || c.Budget.Cases == nil || c.Budget.Shrink == nil || len(c.Seeds) == 0 {
+	if c == nil {
+		return nil, errors.New("there is no discovery campaign to run")
+	}
+	generates := len(c.Cases) > 0 || len(c.Sequences) > 0 || c.Differential != nil
+	if generates && (c.Budget == nil || c.Budget.Cases == nil || c.Budget.Shrink == nil || len(c.Seeds) == 0) {
 		return nil, errors.New("the discovery campaign has no seeds or budget; proctor validate refuses such a campaign (DSC-02)")
 	}
-	wall, err := time.ParseDuration(c.Budget.Wall)
-	if err != nil {
-		return nil, fmt.Errorf("budget.wall: %v", err)
+	var wall time.Duration
+	budget := Budget{}
+	if c.Budget != nil && c.Budget.Cases != nil && c.Budget.Shrink != nil {
+		var err error
+		if wall, err = time.ParseDuration(c.Budget.Wall); err != nil {
+			return nil, fmt.Errorf("budget.wall: %v", err)
+		}
+		budget = Budget{Cases: *c.Budget.Cases, Wall: c.Budget.Wall, Shrink: *c.Budget.Shrink}
 	}
 	id, err := campaignHash(c)
 	if err != nil {
@@ -118,8 +127,11 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &Outcome{Generator: Generator{Version: GeneratorVersion, Campaign: id}, Seeds: c.Seeds, Families: []Family{}, Counterexamples: []Counterexample{},
-		Budget: Budget{Cases: *c.Budget.Cases, Wall: c.Budget.Wall, Shrink: *c.Budget.Shrink}, Logs: p.Copy.LogDir}
+	out := &Outcome{Generator: Generator{Version: GeneratorVersion, Campaign: id}, Seeds: append([]int64{}, c.Seeds...), Families: []Family{}, Counterexamples: []Counterexample{},
+		Budget: budget, Logs: p.Copy.LogDir}
+	if len(p.Replay) == 0 {
+		out.Catalogue = newCatalogue(c.Catalogue)
+	}
 	defer func() {
 		if err := workcopy.RemoveTree(src); err != nil {
 			out.Leftovers = append(out.Leftovers, src)
@@ -134,7 +146,13 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 		}
 	}
 	cp := p.Copy.Start(ctx, src, copyLabel, func(string) []string { return nil }, nil, func(ctx context.Context, dir string, env map[string]string) {
-		wctx, cancel := context.WithTimeout(ctx, wall)
+		var wctx context.Context
+		var cancel context.CancelFunc
+		if wall > 0 {
+			wctx, cancel = context.WithTimeout(ctx, wall)
+		} else {
+			wctx, cancel = context.WithCancel(ctx)
+		}
 		defer cancel()
 		e := &engine{p: &p, out: out, dir: dir, env: env, wall: wctx, tables: map[string]*tableRef{}}
 		e.work(ctx)
@@ -190,6 +208,7 @@ func (e *engine) work(ctx context.Context) {
 			}
 		}
 	}
+	e.catalogue(base)
 	if len(e.p.Replay) > 0 {
 		e.replay()
 	} else {
@@ -462,11 +481,7 @@ func (e *engine) judge(sc runner.ScenarioResult) rowResult {
 				if a.Result != runner.Fail {
 					continue
 				}
-				msg := a.Message
-				if e.p.Describe != nil {
-					msg = e.p.Describe(a)
-				}
-				return rowResult{status: rowFailed, sig: Assertion{Step: st.ID, Kind: a.Kind, Target: a.Target, Message: msg}}
+				return rowResult{status: rowFailed, sig: Assertion{Step: st.ID, Kind: a.Kind, Target: a.Target, Message: e.describe(a)}}
 			}
 		}
 		return rowResult{status: rowDiscarded, reason: strings.TrimSpace("it failed without a failing assertion of a step: " + sc.Reason + " " + sc.Message)}
@@ -474,7 +489,32 @@ func (e *engine) judge(sc runner.ScenarioResult) rowResult {
 	if sc.Reason == runner.ReasonAborted && e.wall.Err() != nil {
 		return rowResult{status: rowNotRun, reason: e.notRunReason()}
 	}
-	return rowResult{status: rowDiscarded, reason: strings.TrimSpace(string(sc.Result) + " " + sc.Reason + ": " + sc.Message)}
+	reason, msg := strings.TrimSpace(string(sc.Result)+" "+sc.Reason), sc.Message
+	for _, st := range sc.Steps {
+		if st.Result == runner.Fail || st.Result == runner.Error {
+			reason += " at " + st.Phase + " step " + st.ID
+			if msg == "" {
+				msg = st.Message
+			}
+			for _, a := range st.Assertions {
+				if msg == "" && a.Result == runner.Fail {
+					msg = strings.TrimSpace(a.Kind + " " + a.Target + ": " + e.describe(a))
+				}
+			}
+			break
+		}
+	}
+	if msg != "" {
+		reason += ": " + msg
+	}
+	return rowResult{status: rowDiscarded, reason: reason}
+}
+
+func (e *engine) describe(a runner.Assertion) string {
+	if e.p.Describe != nil {
+		return e.p.Describe(a)
+	}
+	return a.Message
 }
 
 func (e *engine) families() ([]*family, error) {
@@ -506,6 +546,9 @@ func (e *engine) families() ([]*family, error) {
 }
 
 func (e *engine) generate(ctx context.Context) {
+	if len(e.p.Campaign.Cases) == 0 {
+		return
+	}
 	fams, err := e.families()
 	if err != nil {
 		e.stop = err.Error()
@@ -975,4 +1018,5 @@ func (o *Outcome) finish(p Plan) {
 			o.ExitCode = 2
 		}
 	}
+	o.finishCatalogue(len(p.Campaign.Cases) > 0)
 }

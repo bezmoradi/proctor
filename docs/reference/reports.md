@@ -543,7 +543,7 @@ The baseline and each mutant:
 
 | Field | Type | When | Meaning |
 |---|---|---|---|
-| `result`, `exit_code` | text, number | | `no_counterexample` (0), `counterexample` (1), `inconclusive` (2), or `error` (2) when a script failed or the rows couldn't run |
+| `result`, `exit_code` | text, number | | `no_counterexample` (0), `counterexample` (1), `inconclusive` (2), or `error` (2) when a script failed or the rows or the catalogue's checks couldn't run |
 | `mode`, `command` | text | | `local` and `discover` |
 | `aborted` | boolean | after an interrupt | `true` |
 | `trust` | object | | `authoritative: false`, and why |
@@ -553,22 +553,25 @@ The baseline and each mutant:
 | `prepare`, `up`, `down` | object | when they ran | as the mutate report's `up`, with `log_tail` when one failed |
 | `left_running` | list of text | when there are any | as an instance's |
 | `generator` | object | | `version`, the generator's version, and `campaign_sha256`, a SHA-256 of the campaign's `version`, `seeds`, `budget` and `cases` |
-| `seeds`, `budget` | list, object | | the campaign's seeds and budget (`cases`, `wall`, `shrink`) |
+| `seeds`, `budget` | list, object | | the campaign's seeds and budget (`cases`, `wall`, `shrink`); an empty list, and zeros and an empty `wall`, for a campaign without them |
 | `complete` | boolean | | `true` when nothing stopped or cut the run short |
 | `truncated` | text | when `budget.wall` ran out with rows left | why |
 | `families` | list of objects | | one per table in `cases`, below; empty with `--replay` |
 | `executed` | number | | the generated rows that ran to a pass or a failure |
 | `counterexamples` | list of objects | | below; with `--replay`, those whose shrunk row reproduces |
+| `catalogue` | list of objects | when the campaign has `catalogue`, without `--replay` | one per entry, in the file's order, below |
 | `replayed` | list of objects | with `--replay` | each row run again: `table`, `case`, `row` (`original` or `shrunk`), `status` (`reproduces`, `does_not_reproduce` or `discarded`), `reason`, and `assertion`, the one that failed |
 | `promoted` | list of objects | with `--promote` | `table`, `case`, `file` (the YAML written), `copy` (where each file cell's file goes), `rerun` (the row run again without the generator: `reproduces`, `does_not_reproduce` or `discarded`) and `reason` |
 | `inconclusive` | list of text | when the run was inconclusive or stopped | each reason |
 | `stopped` | text | when a script failed or the rows couldn't run | why |
 | `leftovers` | list of text | when a copy couldn't be removed | the folders left behind |
-| `summary` | text | | the summary line, such as `found no counterexample in 58 generated cases that ran, from seeds 1, 2, 3` |
+| `summary` | text | | the summary line, such as `found no counterexample in 58 generated cases that ran, from seeds 1, 2, 3`, followed, for a campaign with `catalogue`, by `; ran the checks of 4 catalogue requirement(s): 2 checked, 1 counterexample, 1 drift` (that part alone without `cases`) |
 
 Each family: `table`, `specification`, `max_discard` when given, the counts `requested`, `generated`, `duplicate`, `discarded`, `executed`, `passed`, `failed` and `not_run`, summed over its seeds, `seeds` with the same counts for each `seed`, `required` (each `class` and whether it was `exercised`), `exercised` (every class of its domains that a row that ran hit) and `discards` (each discarded row's `case` and `reason`).
 
 Each counterexample: `table`, `specification`, `seed`, `case`, `assertion` (`step`, `kind`, `target` and `message`, as the terminal prints it), `original` and `shrunk` (each `row`, the row as one line of YAML, and `files`, each file cell's `column`, `path`, `edits` and `content`), `shrink` (`result`: `minimal`, `budget_spent` or `stopped`, `attempts`, the runs it took, and `reason` when stopped) and `also_failed`, the other generated rows that failed the same assertion.
+
+Each catalogue entry: `id`, `requirement`, `result` (`checked` when a check passed and none failed, `counterexample` when a check failed, `drift` when none ran to a pass or a failure) and `checks`, one per `checked_by` name, in order: `id`, `kind` (`scenario`, `table`, `table_case` or `invariant`, once the run got far enough to look it up), `specification` for a scenario, table or table case, `status` (`passed`, `failed`, `discarded` or `not_run`), `case`, the table's case that failed, `assertion` when it failed (`step`, the step or invariant, `kind`, `target` and `message`, as a counterexample's), and `reason` when it was discarded or not run.
 
 ### The env report
 

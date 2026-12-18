@@ -1,5 +1,2 @@
 version: 1
-catalogue:
-  - id: P-01
-    requirement: the check answers ok
-    checked_by: [U-001]
+checkpoints: [U-001]

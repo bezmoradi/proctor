@@ -46,4 +46,4 @@ differential:
 catalogue:
   - id: P-01
     requirement: a word is said back as it was given
-    checked_by: [DV-T01, DV-001, DV-T01/hello, hello, words-ok, M-01]
+    checked_by: [DV-T01, DV-001, DV-T01/hello, hello, words-ok]

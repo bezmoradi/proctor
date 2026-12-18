@@ -1,0 +1,17 @@
+scenarios:
+  - id: CLEAN-001
+    name: a word is said back
+    steps:
+      - id: say
+        do: cli.run
+        with: { command: say, args: [hello] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "hello\n" } }
+tables:
+  - id: CLEAN-T01
+    name: each word is said back
+    do: cli.run
+    with: { command: say, args: ["${row.word}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.word}\n" } }
+    columns: [case, word]
+    rows:
+      - [one, one]

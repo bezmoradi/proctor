@@ -1,0 +1,35 @@
+package commands
+
+import (
+	"fmt"
+	"io"
+	"strings"
+
+	"proctor/internal/discover"
+)
+
+func writeCatalogue(w io.Writer, entries []discover.CatalogueEntry) {
+	if len(entries) > 0 {
+		fmt.Fprintf(w, "\n  catalogue\n")
+	}
+	for _, en := range entries {
+		fmt.Fprintf(w, "    %s %s: %s\n", strings.ToUpper(en.Result), safe(en.ID), safe(cutLine(en.Requirement)))
+		for _, ch := range en.Checks {
+			line := safe(ch.ID)
+			if ch.Kind != "" {
+				line += " (" + ch.Kind + ")"
+			}
+			line += ": " + strings.ReplaceAll(ch.Status, "_", " ")
+			if ch.Case != "" {
+				line += ", case " + safe(ch.Case)
+			}
+			if a := ch.Assertion; a != nil {
+				line += ": step " + safe(a.Step) + ": " + safe(cutLine(strings.TrimSpace(a.Kind+" "+a.Target)+": "+a.Message))
+			}
+			if ch.Reason != "" {
+				line += ": " + safe(cutLine(ch.Reason))
+			}
+			fmt.Fprintf(w, "      %s\n", line)
+		}
+	}
+}

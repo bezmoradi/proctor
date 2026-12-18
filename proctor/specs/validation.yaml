@@ -1537,13 +1537,13 @@ scenarios:
             $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-06, path: proctor/environments/selfcheck/validation-discovery-catalogue/discovery.yaml, message: "faults lists no fault; give at least one, or remove the key" }
             $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-08, path: proctor/environments/selfcheck/validation-discovery-catalogue/discovery.yaml, message: "catalogue[0]: id is required: a letter or digit followed by up to 127 letters, digits, '.', '_' or '-', unique among catalogue" }
             $.stdout_json.report.findings[3]: { kind: 3, rule: DSC-08, path: proctor/environments/selfcheck/validation-discovery-catalogue/discovery.yaml, message: "catalogue[1] (P-01): requirement is required: the requirement in words, such as a user's name is at most 100 characters" }
-            $.stdout_json.report.findings[4]: { kind: 3, rule: DSC-08, path: proctor/environments/selfcheck/validation-discovery-catalogue/discovery.yaml, message: "catalogue[1] (P-01): checked_by is required: the scenarios, tables, table cases (<table>/<case>), invariants or mutants that check the requirement; a requirement nothing checks is drift" }
+            $.stdout_json.report.findings[4]: { kind: 3, rule: DSC-08, path: proctor/environments/selfcheck/validation-discovery-catalogue/discovery.yaml, message: "catalogue[1] (P-01): checked_by is required: the scenarios, tables, table cases (<table>/<case>) or invariants that check the requirement; a requirement nothing checks is drift" }
             $.stdout_json.report.findings[5]: { kind: 3, rule: DSC-08, path: proctor/environments/selfcheck/validation-discovery-catalogue/discovery.yaml, message: "catalogue[2] (P-01): id P-01 is also catalogue[1]'s; give each entry an id of its own" }
             $.stdout_json.report.findings[6]: { kind: 3, rule: DSC-08, path: proctor/environments/selfcheck/validation-discovery-catalogue/discovery.yaml, message: "catalogue[2] (P-01): checked_by lists DG-001 twice (checked_by[0] and checked_by[5]); list it once" }
-            $.stdout_json.report.findings[7]: { kind: 3, rule: DSC-08, path: proctor/environments/selfcheck/validation-discovery-catalogue/discovery.yaml, message: "catalogue[2] (P-01): checked_by[6] DG-404 names no scenario, table, table case (<table>/<case>), invariant or mutant; correct it, or remove it" }
-            $.stdout_json.report.findings[8]: { kind: 3, rule: DSC-08, path: proctor/environments/selfcheck/validation-discovery-catalogue/discovery.yaml, message: "catalogue[2] (P-01): checked_by[7] DG-T02/hello names no scenario, table, table case (<table>/<case>), invariant or mutant; correct it, or remove it" }
-            $.stdout_json.report.findings[9]: { kind: 3, rule: DSC-08, path: proctor/environments/selfcheck/validation-discovery-catalogue/discovery.yaml, message: "catalogue[2] (P-01): checked_by[8] /hello names no scenario, table, table case (<table>/<case>), invariant or mutant; correct it, or remove it" }
-            $.stdout_json.report.findings[10]: { kind: 3, rule: DSC-08, path: proctor/environments/selfcheck/validation-discovery-catalogue/discovery.yaml, message: "catalogue[2] (P-01): checked_by[9] DG-T01/ names no scenario, table, table case (<table>/<case>), invariant or mutant; correct it, or remove it" }
+            $.stdout_json.report.findings[7]: { kind: 3, rule: DSC-08, path: proctor/environments/selfcheck/validation-discovery-catalogue/discovery.yaml, message: "catalogue[2] (P-01): checked_by[6] DG-404 names no scenario, table, table case (<table>/<case>) or invariant; correct it, or remove it" }
+            $.stdout_json.report.findings[8]: { kind: 3, rule: DSC-08, path: proctor/environments/selfcheck/validation-discovery-catalogue/discovery.yaml, message: "catalogue[2] (P-01): checked_by[7] DG-T02/hello names no scenario, table, table case (<table>/<case>) or invariant; correct it, or remove it" }
+            $.stdout_json.report.findings[9]: { kind: 3, rule: DSC-08, path: proctor/environments/selfcheck/validation-discovery-catalogue/discovery.yaml, message: "catalogue[2] (P-01): checked_by[8] /hello names no scenario, table, table case (<table>/<case>) or invariant; correct it, or remove it" }
+            $.stdout_json.report.findings[10]: { kind: 3, rule: DSC-08, path: proctor/environments/selfcheck/validation-discovery-catalogue/discovery.yaml, message: "catalogue[2] (P-01): checked_by[9] DG-T01/ names no scenario, table, table case (<table>/<case>) or invariant; correct it, or remove it" }
           length:
             $.stdout_json.report.findings: 11
 
@@ -1589,3 +1589,17 @@ scenarios:
             $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-lists/discovery.yaml, message: "cases[0] (table DL-T01): required is an empty list; name the classes that must be generated, or leave the key out" }
           length:
             $.stdout_json.report.findings: 2
+
+  - id: VAL-060
+    name: validation refuses a mutant in a catalogue entry's checked_by, since a mutant is a defect a check must catch, not a check of a requirement (DSC-08)
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-catalogue-mutant/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-08, path: proctor/environments/selfcheck/validation-discovery-catalogue-mutant/discovery.yaml, message: "catalogue[0] (P-01): checked_by[1] M-01 is a mutant, and a mutant isn't a check: it is a defect a check must catch; name the scenarios, tables, table cases (<table>/<case>) or invariants that check the requirement" }
+          length:
+            $.stdout_json.report.findings: 1

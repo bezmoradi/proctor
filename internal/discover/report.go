@@ -31,6 +31,7 @@ type Outcome struct {
 	Families        []Family         `json:"families"`
 	Executed        int              `json:"executed"`
 	Counterexamples []Counterexample `json:"counterexamples"`
+	Catalogue       []CatalogueEntry `json:"catalogue,omitempty"`
 	Replayed        []Replayed       `json:"replayed,omitempty"`
 	Promoted        []Promoted       `json:"promoted,omitempty"`
 	Inconclusive    []string         `json:"inconclusive,omitempty"`
