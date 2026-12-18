@@ -1,0 +1,32 @@
+scenarios:
+  - id: L-001
+    name: "   "
+    steps:
+      - id: check
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+  - id: L-002
+    name: a timeout of zero
+    steps:
+      - id: check
+        do: cli.run
+        timeout: 0s
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+  - id: L-003
+    name: an every just under the shortest
+    steps:
+      - id: check
+        do: cli.run
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+        eventually: { within: 10s, every: 99ms }
+  - id: L-004
+    name: a waiver reason one character short once its spaces are trimmed
+    steps:
+      - id: stamp
+        do: cli.run
+        with: { command: stamp }
+        expect: { equal: { $.exit_code: 0 } }
+        waive: { EXE-07: "  too short  " }

@@ -1136,3 +1136,24 @@ scenarios:
             $.stdout_json.report.findings[0]: { kind: 3, rule: ENV-01, path: proctor/environments/selfcheck/validation-project-symbols/proctor.yaml, message: "project \"--\" has no letter or digit; instance names start with it, so name the project, such as project: shop" }
           length:
             $.stdout_json.report.findings: 1
+
+  - id: VAL-036
+    name: validation refuses a blank scenario name, a zero timeout, an every just under 100ms and a waiver reason one character short once trimmed
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-limits/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: EXE-01, path: proctor/environments/selfcheck/validation-limits/specs/limits.yaml, message: "scenario L-001: name is required" }
+            $.stdout_json.report.findings[1].rule: "TIME-13"
+            $.stdout_json.report.findings[1].message: "scenario L-002 steps[0] (check): timeout: \"0s\" must be longer than zero"
+            $.stdout_json.report.findings[2].rule: "TIME-07"
+            $.stdout_json.report.findings[2].message: "scenario L-003 steps[0] (check): eventually.every is 99ms, shorter than 100ms, the shortest every; give a longer every"
+            $.stdout_json.report.findings[3].rule: "EXE-07"
+          contains:
+            $.stdout_json.report.findings[3].message: "scenario L-004 steps[0] (stamp): the EXE-07 waiver's reason \"too short\" is too short"
+          length:
+            $.stdout_json.report.findings: 4
