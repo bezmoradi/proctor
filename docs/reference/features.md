@@ -166,6 +166,13 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `diff.weakenings_first` | `proctor diff` prints the weakenings first | No |
 | `diff.workflows` | `proctor diff` lists `workflow_changed` and `codeowners_changed` | No |
 | `diff.working_tree` | `proctor diff --base REV --working-tree` compares the merge base of `REV` and `HEAD` with the working tree, uncommitted and untracked files included ([Comparing with the working tree](diff.md#comparing-with-the-working-tree)) | No: a flag |
+| `discover.cases` | A discovery campaign's `cases`: tables whose cases `proctor discover` generates from each column's domain, `text`, `int`, `enum` or `file` (DSC-03) ([Discovery campaigns](discovery.md)) | Yes: `cases` in the discovery file |
+| `discover.catalogue` | A discovery campaign's `catalogue`: requirements in words, each with the scenarios, tables, table cases, invariants or mutants that check it (DSC-08) ([Discovery campaigns](discovery.md)) | Yes: `catalogue` in the discovery file |
+| `discover.checkpoints` | A discovery campaign's `checkpoints`: scenarios after each of whose steps the environment invariants are checked (DSC-04) ([Discovery campaigns](discovery.md)) | Yes: `checkpoints` in the discovery file |
+| `discover.differential` | A discovery campaign's `differential`: generated cases run against the application and a reference, and the facts at `compare` compared (DSC-07) ([Discovery campaigns](discovery.md)) | Yes: `differential` in the discovery file |
+| `discover.faults` | A discovery campaign's `faults`: a fake's `fail` or `respond` added to named scenarios, one fault at a time (DSC-06) ([Discovery campaigns](discovery.md)) | Yes: `faults` in the discovery file |
+| `discover.implications` | A discovery campaign's `implications`: a claim that must hold on a scenario's or table's step whenever a condition on its fact holds (DSC-04) ([Discovery campaigns](discovery.md)) | Yes: `implications` in the discovery file |
+| `discover.sequences` | A discovery campaign's `sequences`: scenarios made of a template scenario's steps in generated orders (DSC-05) ([Discovery campaigns](discovery.md)) | Yes: `sequences` in the discovery file |
 | `docker` | The docker driver | Yes: `official: docker` |
 | `docker.volume_socket` | The docker driver reads a Docker socket reached through a bind or a local bind volume as `docker_socket` | No |
 | `drivers.args_object` | A step without `with` sends a driver `{}`, not `null`, when its operation's `args_schema` refuses `null` and accepts an object ([Repository drivers](driver-protocol.md#what-a-driver-gets)) | No |

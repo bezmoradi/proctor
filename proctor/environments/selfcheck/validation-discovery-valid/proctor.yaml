@@ -1,0 +1,27 @@
+project: validation-discovery-valid
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        say:
+          program: sh
+          args: [-c, 'echo "$1"', say]
+          kind: observe
+          targets: [words]
+          extra_args: 1
+  payments:
+    official: fake
+    policy: { mode: http }
+invariants:
+  - id: words-ok
+    do: cli.run
+    with: { command: say, args: [ok] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+environment:
+  up: env/up.sh
+  down: env/down.sh
+mutation:
+  mutants: mutants.yaml

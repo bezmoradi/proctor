@@ -227,6 +227,7 @@ func analysedElsewhere(configPath string, b, h tamperSide, bb, hb map[string]bin
 		if side.cfg != nil {
 			skip[mutantsPath(side.cfg, configPath)] = true
 			skip[dimensionsPath(side.cfg, configPath)] = true
+			skip[discoveryPath(side.cfg, configPath)] = true
 			if side.cfg.Manifest != "" {
 				skip[root+"/"+side.cfg.Manifest] = true
 			}

@@ -1,0 +1,131 @@
+# Discovery campaigns
+
+A discovery campaign says what `proctor discover` looks for beyond the cases the specifications already hold: generated table cases, invariants checked after every step, implications, sequences of steps, faults and a comparison with a reference. It lives in a file of its own under `proctor/`, which `discovery` in `proctor.yaml` names, so it is protected like the specifications:
+
+```yaml
+# proctor/proctor.yaml
+discovery: discovery.yaml
+```
+
+`proctor discover` reads the file; it never changes a verdict, and what it finds comes back as candidate rows and scenarios for a code owner to add. `proctor validate` checks the file whenever `proctor.yaml` names it, and refuses every problem with exit 3 (DSC-01 to DSC-08, [Rules](rules.md#discovery-campaigns-dsc)). The file is exempt from INT-05, like the dimensions file.
+
+## The file
+
+```yaml
+version: 1
+seeds: [1, 2, 3]
+budget: { cases: 200, wall: 20m, shrink: 100 }
+cases:
+  - table: USR-T01
+    domains:
+      name: { text: { min: 0, max: 120, classes: [ascii, unicode, control, spaces] } }
+      age: { int: { min: -5, max: 200, boundaries: [0, 17, 18, 120, 121] } }
+      kind: { enum: { values: [a, b, c] } }
+      cfg: { file: { from: environments/fixtures/app.yaml, edits: 3 } }
+    required: [name.empty, age.boundaries]
+    max_discard: 0.2
+checkpoints: [USR-002]
+implications:
+  - id: refund-once
+    on: USR-T02
+    if: { $.body.status: refunded }
+    then: { equal: { $.body.refund_count: 1 } }
+sequences:
+  - id: user-lifecycle
+    from: USR-SEQ
+    operations: [create, rename]
+    length: { min: 2, max: 8 }
+faults:
+  - id: upstream-503
+    driver: payments
+    fail: { route: "*", status: 503 }
+    scenarios: [PAY-001]
+    expect: pass
+differential:
+  reference: { environment_var: { APP_IMAGE: ref } }
+  compare: [$.status, $.body]
+  cases: [USR-T01]
+catalogue:
+  - id: P-01
+    requirement: a user's name is at most 100 characters
+    checked_by: [USR-T01, USR-005]
+```
+
+The file is strict YAML, as the specifications are: a key the format doesn't take, a value of the wrong kind, a key with no value, a number or `true` where text goes, and empty text are refused. It must give `version` and at least one of `cases`, `checkpoints`, `implications`, `sequences`, `faults`, `differential` and `catalogue`; a list given must hold at least one entry. Each top-level key is a feature of its own ([Features](features.md)), so `validate` counts it toward the lowest release it names.
+
+A name the file gives is looked up in the specifications the manifest lists: a scenario by its id (a table's case is a scenario, named by its case id), a table by its id. While a listed specification can't be read whole (INT-15), the names aren't looked up, since a missing one may be in the part that wasn't read.
+
+## Keys
+
+| Key | What it holds | Limits |
+|---|---|---|
+| `version` | The format's version | `1`; required |
+| `seeds` | The seeds generation starts from; each seed gives the same cases every time | 1 to 16 distinct whole numbers, each 1 to 9223372036854775807; required with `cases`, `sequences` or `differential`, refused without them |
+| `budget` | `cases`, the most generated cases to run; `wall`, the longest the campaign may take; `shrink`, the most runs spent shrinking each counterexample | All three required: `cases` 1 to 10000, `wall` a duration (`ms`, `s` or `m`) from `1s` to `1440m`, `shrink` 0 to 10000; required with `seeds`, refused without them |
+| `cases` | Tables whose cases are generated, one entry per table | See [Cases](#cases) |
+| `checkpoints` | Scenarios after each of whose steps the environment invariants are checked | Distinct scenario ids, not tables |
+| `implications` | Claims that must hold on a step's fact whenever a condition on it holds | See [Implications](#implications) |
+| `sequences` | Scenarios made of a template scenario's steps in generated orders | See [Sequences](#sequences) |
+| `faults` | A fake's fault added to named scenarios, one fault at a time | See [Faults](#faults) |
+| `differential` | Generated cases run against the application and a reference, and their facts compared | See [Differential](#differential) |
+| `catalogue` | Requirements in words, each with what checks it | See [Catalogue](#catalogue) |
+
+### Cases
+
+| Key | What it holds | Limits |
+|---|---|---|
+| `table` | The id of a table in a listed specification | Required; each table once |
+| `domains` | One domain for each of the table's columns but the first, which holds the case id: exactly one of `text`, `int`, `enum` and `file` | Required; every such column, and no other |
+| `required` | The classes a run must exercise, from those the domains declare | Optional; each declared, none twice |
+| `max_discard` | The most of the generated cases, as a fraction, the checks may refuse | Optional; a number from 0 to 1 |
+
+| Domain | Fields | Limits | Classes it declares |
+|---|---|---|---|
+| `text` | `min` and `max`, the length in characters; `classes`, the kinds of character: `ascii`, `unicode`, `control`, `spaces` | All required; lengths 0 to 1048576, `min` at most `max`; `classes` not empty, none twice | `<column>.empty` (only when `min` is 0), `<column>.min`, `<column>.max`, and `<column>.<class>` for each class listed |
+| `int` | `min` and `max`; optional `boundaries`, values worth trying | `min` and `max` required, whole numbers, `min` at most `max`; `boundaries` distinct and between them | `<column>.min`, `<column>.max`, and `<column>.boundaries` when `boundaries` is given |
+| `enum` | `values`, the values a cell may hold | 1 to 1000 single values, compared as cells are (`7` and `"7"` differ), none twice, none holding `${row...}` | `<column>.each` |
+| `file` | `from`, a YAML file the cell's file starts from; `edits`, the most small edits made to it for one case | `from` a clean path relative to `proctor/` under `environments/`, there and parsing as YAML; `edits` 1 to 10 | `<column>.edited` |
+
+### Implications
+
+| Key | What it holds | Limits |
+|---|---|---|
+| `id` | The entry's id | Required, unique among implications; a scenario id's form |
+| `on` | The scenario or table whose steps it is checked on | Required |
+| `if` | Paths into a step's fact and the values that make the implication apply | Required; a non-empty mapping, each path starting `$.`, each value a single value (`null` included) without `${...}` |
+| `then` | What must hold when `if` holds, written as a step's `expect` | Required; at least one claim, the checks a step's `expect` gets, and no `${...}`, since an implication is checked outside the scenario's saved values |
+
+### Sequences
+
+| Key | What it holds | Limits |
+|---|---|---|
+| `id` | The entry's id | Required, unique among sequences |
+| `from` | The template scenario | Required; a scenario, not a table |
+| `operations` | The template's steps a sequence is made of, by id | 1 to 50 distinct ids of the scenario's `steps` |
+| `length` | `min` and `max`, the fewest and most steps in a sequence | Required; `1 <= min <= max <= 50` |
+
+### Faults
+
+| Key | What it holds | Limits |
+|---|---|---|
+| `id` | The entry's id | Required, unique among faults |
+| `driver` | The fake that makes the fault | Required; a driver `proctor.yaml` declares with `official: fake` |
+| `fail` or `respond` | The arguments of the fake's `fail` or `respond` step ([Fakes](drivers/fakes.md)) | Exactly one, a non-empty mapping; the fake checks its arguments when it gets them |
+| `scenarios` | The scenarios the fault is added to | 1 to 100 distinct scenarios |
+| `expect` | `pass`, when each scenario must still pass with the fault, or `fail`, when it must fail as it declares | Required |
+
+### Differential
+
+| Key | What it holds | Limits |
+|---|---|---|
+| `reference.environment_var` | The environment variables that start the reference instead of the application | Required; names of capital letters, digits and `_`, not starting with a digit |
+| `compare` | Paths into each step's fact compared between the two | 1 to 50 distinct paths starting `$.` |
+| `cases` | Tables whose generated cases run against both | Required; distinct table ids, each with an entry in `cases` |
+
+### Catalogue
+
+| Key | What it holds | Limits |
+|---|---|---|
+| `id` | The entry's id | Required, unique in the catalogue |
+| `requirement` | The requirement in words | Required, not blank |
+| `checked_by` | What checks it: scenarios, tables, table cases (`<table>/<case>`), environment invariants and mutants, by id | Required, not empty, none twice, each one that exists; a requirement nothing checks is drift |

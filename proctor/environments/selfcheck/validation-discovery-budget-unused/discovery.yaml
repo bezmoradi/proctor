@@ -1,0 +1,7 @@
+version: 1
+seeds: [1]
+budget: { cases: 1, wall: 999ms, shrink: 10000 }
+catalogue:
+  - id: P-01
+    requirement: a word is said back
+    checked_by: [BU-001]

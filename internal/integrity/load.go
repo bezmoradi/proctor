@@ -179,6 +179,7 @@ func Load(src Source, configPath string) *Report {
 	r.loadProtoFiles(src, cfg)
 	r.checkScopeFilters(cfg)
 	r.loadCoverage(src, cfg)
+	r.loadDiscovery(src, cfg)
 	r.loadApproved(src, cfg)
 	r.checkUsedFeatures(cfg)
 	return r

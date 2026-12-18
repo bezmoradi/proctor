@@ -1,0 +1,8 @@
+version: 1
+seeds: [1]
+budget:
+  cases: 10
+  wall:
+  shrink: 0
+cases:
+checkpoints: [DN-001]

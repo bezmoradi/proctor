@@ -1,0 +1,10 @@
+faults: []
+catalogue:
+  - requirement: a word is said back
+    checked_by: [DG-001]
+  - id: P-01
+    requirement: "   "
+    checked_by: []
+  - id: P-01
+    requirement: every word is said once
+    checked_by: [DG-001, DG-T01, DG-T01/hello, hello, words-ok, DG-001, DG-404, DG-T02/hello, /hello, DG-T01/]

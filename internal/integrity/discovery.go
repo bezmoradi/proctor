@@ -1,0 +1,874 @@
+package integrity
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+
+	"proctor/internal/expr"
+	"proctor/internal/model"
+	"proctor/internal/strictyaml"
+)
+
+const (
+	dscFile         = "DSC-01"
+	dscBudget       = "DSC-02"
+	dscCases        = "DSC-03"
+	dscChecks       = "DSC-04"
+	dscSequences    = "DSC-05"
+	dscFaults       = "DSC-06"
+	dscDifferential = "DSC-07"
+	dscCatalogue    = "DSC-08"
+)
+
+const (
+	minDiscoveryWall = time.Second
+	maxDiscoveryWall = 24 * time.Hour
+)
+
+var discoveryKeyRule = map[string]string{
+	"version":      dscFile,
+	"seeds":        dscBudget,
+	"budget":       dscBudget,
+	"cases":        dscCases,
+	"checkpoints":  dscChecks,
+	"implications": dscChecks,
+	"sequences":    dscSequences,
+	"faults":       dscFaults,
+	"differential": dscDifferential,
+	"catalogue":    dscCatalogue,
+}
+
+var discoveryChecks = []string{"cases", "checkpoints", "implications", "sequences", "faults", "differential", "catalogue"}
+
+var discoveryGenerators = []string{"cases", "sequences", "differential"}
+
+var discoveryOpaque = map[string]map[string]bool{
+	"implications": {"if": true, "then": true},
+	"faults":       {"fail": true, "respond": true},
+}
+
+var environmentVarName = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
+
+type discoveryFile struct {
+	r         *Report
+	src       Source
+	p         string
+	c         *model.Config
+	d         *model.Discovery
+	keys      map[string]bool
+	resolve   bool
+	scenarios map[string]*model.Scenario
+	tables    map[string]*model.Table
+	invariant map[string]bool
+	mutant    map[string]bool
+	mutantsOK bool
+}
+
+func (r *Report) loadDiscovery(src Source, c *model.Config) {
+	if c.Discovery == "" {
+		return
+	}
+	if err := checkRelPath(c.Discovery); err != nil {
+		r.add(Invalid, dscFile, r.ConfigPath, "discovery: %v; give a path relative to %s/, such as discovery: discovery.yaml", err, r.ProtectedRoot)
+		return
+	}
+	full := r.ProtectedRoot + "/" + c.Discovery
+	if full == r.ConfigPath || full == r.ProtectedRoot+"/"+c.Manifest || r.listed[full] ||
+		(c.Mutation != nil && c.Mutation.Mutants != "" && full == r.ProtectedRoot+"/"+c.Mutation.Mutants) ||
+		(c.Dimensions != "" && full == r.ProtectedRoot+"/"+c.Dimensions) {
+		r.add(Invalid, dscFile, r.ConfigPath, "discovery names %s, which is already the configuration, the manifest, a specification, the mutants file or the dimensions file; give the discovery campaign a file of its own", full)
+		return
+	}
+	r.DiscoveryPath = full
+	data, ok, err := src.ReadFile(full)
+	switch {
+	case err != nil:
+		r.add(Invalid, dscFile, full, "cannot read the discovery file: %v", err)
+		return
+	case !ok:
+		r.add(Invalid, dscFile, full, "the discovery file named in %s isn't there; create it, or correct the path", r.ConfigPath)
+		return
+	}
+	r.Hashes[full] = sha(data)
+	var plain yaml.Node
+	if err := yaml.Unmarshal(data, &plain); err == nil && len(plain.Content) == 0 {
+		r.add(Invalid, dscFile, full, "the discovery file is empty; give version: 1 and what to check, such as cases or catalogue, or remove discovery from %s", r.ConfigPath)
+		return
+	}
+	doc, err := strictyaml.Parse(data)
+	if err != nil {
+		r.addYAML(dscFile, full, err, "")
+		return
+	}
+	top := doc.Content[0]
+	if top.Kind != yaml.MappingNode {
+		r.add(Invalid, dscFile, full, "the discovery file must be a mapping with version and what to check, such as cases or catalogue")
+		return
+	}
+	keys := map[string]bool{}
+	for i := 0; i+1 < len(top.Content); i += 2 {
+		keys[top.Content[i].Value] = true
+	}
+	if r.discoveryNulls(full, top) {
+		return
+	}
+	var d model.Discovery
+	if err := strictyaml.Decode(data, &d); err != nil {
+		var list strictyaml.Errors
+		if !errors.As(err, &list) {
+			list = strictyaml.Errors{{Msg: err.Error()}}
+		}
+		for _, e := range list {
+			r.add(Invalid, discoveryRuleAt(top, e.Line), full, "%v", e)
+		}
+		return
+	}
+	r.Discovery = &d
+	f := &discoveryFile{r: r, src: src, p: full, c: c, d: &d, keys: keys, resolve: !r.Incomplete()}
+	f.index()
+	f.check()
+}
+
+func discoveryRuleAt(top *yaml.Node, line int) string {
+	rule := dscFile
+	if line == 0 {
+		return rule
+	}
+	for i := 0; i+1 < len(top.Content); i += 2 {
+		k := top.Content[i]
+		if k.Line > line {
+			break
+		}
+		if known, ok := discoveryKeyRule[k.Value]; ok {
+			rule = known
+		} else {
+			rule = dscFile
+		}
+	}
+	return rule
+}
+
+func (r *Report) discoveryNulls(p string, top *yaml.Node) bool {
+	found := false
+	var walk func(n *yaml.Node, rule string, opaque map[string]bool)
+	walk = func(n *yaml.Node, rule string, opaque map[string]bool) {
+		switch n.Kind {
+		case yaml.MappingNode:
+			for i := 0; i+1 < len(n.Content); i += 2 {
+				k, v := n.Content[i], n.Content[i+1]
+				switch {
+				case v.Kind == yaml.ScalarNode && v.ShortTag() == "!!null":
+					r.add(Invalid, rule, p, "line %d: %s has no value; give it, or leave the key out", k.Line, k.Value)
+					found = true
+				case !opaque[k.Value]:
+					walk(v, rule, nil)
+				}
+			}
+		case yaml.SequenceNode:
+			for _, c := range n.Content {
+				walk(c, rule, opaque)
+			}
+		}
+	}
+	for i := 0; i+1 < len(top.Content); i += 2 {
+		k, v := top.Content[i], top.Content[i+1]
+		rule, ok := discoveryKeyRule[k.Value]
+		if !ok {
+			rule = dscFile
+		}
+		if v.Kind == yaml.ScalarNode && v.ShortTag() == "!!null" {
+			r.add(Invalid, rule, p, "line %d: %s has no value; give it, or leave the key out", k.Line, k.Value)
+			found = true
+			continue
+		}
+		walk(v, rule, discoveryOpaque[k.Value])
+	}
+	return found
+}
+
+func (f *discoveryFile) index() {
+	f.scenarios = map[string]*model.Scenario{}
+	f.tables = map[string]*model.Table{}
+	for _, sf := range f.r.Specs {
+		for i := range sf.Spec.Scenarios {
+			sc := &sf.Spec.Scenarios[i]
+			f.scenarios[sc.ID] = sc
+		}
+		for i := range sf.Spec.Tables {
+			t := &sf.Spec.Tables[i]
+			if t.ID != "" {
+				f.tables[t.ID] = t
+			}
+		}
+	}
+	f.invariant = map[string]bool{}
+	for _, st := range f.c.Invariants {
+		if st.ID != "" {
+			f.invariant[st.ID] = true
+		}
+	}
+	f.mutant = map[string]bool{}
+	for _, mu := range f.r.Mutants {
+		f.mutant[mu.ID] = true
+	}
+	f.mutantsOK = f.c.Mutation == nil || f.r.Mutants != nil
+}
+
+func (f *discoveryFile) add(rule, format string, args ...any) {
+	f.r.add(Invalid, rule, f.p, format, args...)
+}
+
+func (f *discoveryFile) check() {
+	d := f.d
+	switch {
+	case !f.keys["version"]:
+		f.add(dscFile, "version is required; write version: %d", model.DiscoveryVersion)
+	case d.Version != model.DiscoveryVersion:
+		f.add(dscFile, "version must be %d, got %d; write version: %d", model.DiscoveryVersion, d.Version, model.DiscoveryVersion)
+	}
+	if !slices.ContainsFunc(discoveryChecks, func(k string) bool { return f.keys[k] }) {
+		f.add(dscFile, "the discovery file gives nothing to check; give at least one of cases, checkpoints, implications, sequences, faults, differential and catalogue")
+	}
+	f.checkSeeds()
+	f.checkCases()
+	f.checkCheckpoints()
+	f.checkImplications()
+	f.checkSequences()
+	f.checkFaults()
+	f.checkDifferential()
+	f.checkCatalogue()
+}
+
+func (f *discoveryFile) emptyList(rule, key string, n int, what string) bool {
+	if f.keys[key] && n == 0 {
+		f.add(rule, "%s lists no %s; give at least one, or remove the key", key, what)
+		return true
+	}
+	return false
+}
+
+func entryWhere(list string, i int, id string) string {
+	if id != "" {
+		return fmt.Sprintf("%s[%d] (%s)", list, i, id)
+	}
+	return fmt.Sprintf("%s[%d]", list, i)
+}
+
+func (f *discoveryFile) checkEntryID(rule, where, id string, seen map[string]int, list string, i int) {
+	switch {
+	case id == "":
+		f.add(rule, "%s: id is required: a letter or digit followed by up to 127 letters, digits, '.', '_' or '-', unique among %s", where, list)
+	case !model.ID.MatchString(id):
+		f.add(rule, "%s: invalid id %q; an id, like a scenario id, is a letter or digit followed by up to 127 letters, digits, '.', '_' or '-'", where, id)
+	default:
+		if first, dup := seen[id]; dup {
+			f.add(rule, "%s: id %s is also %s[%d]'s; give each entry an id of its own", where, id, list, first)
+			return
+		}
+		seen[id] = i
+	}
+}
+
+func (f *discoveryFile) checkSeeds() {
+	d := f.d
+	var generators []string
+	for _, k := range discoveryGenerators {
+		if f.keys[k] {
+			generators = append(generators, k)
+		}
+	}
+	switch {
+	case len(generators) > 0 && !f.keys["seeds"]:
+		f.add(dscBudget, "seeds is required with %s: list 1 to %d seeds, such as seeds: [1, 2, 3]", strings.Join(generators, " and "), model.MaxDiscoverySeeds)
+	case len(generators) == 0 && f.keys["seeds"]:
+		f.add(dscBudget, "seeds is only for cases, sequences and differential, which the file doesn't give; remove seeds")
+	}
+	switch {
+	case len(generators) > 0 && f.keys["seeds"] && !f.keys["budget"]:
+		f.add(dscBudget, "budget is required with seeds: give cases, wall and shrink, such as budget: { cases: 200, wall: 20m, shrink: 100 }")
+	case len(generators) == 0 && f.keys["budget"]:
+		f.add(dscBudget, "budget is only for cases, sequences and differential, which the file doesn't give; remove budget")
+	}
+	if f.keys["seeds"] && (len(d.Seeds) == 0 || len(d.Seeds) > model.MaxDiscoverySeeds) {
+		f.add(dscBudget, "seeds lists %d seeds; list 1 to %d", len(d.Seeds), model.MaxDiscoverySeeds)
+	}
+	seen := map[int64]int{}
+	for i, s := range d.Seeds {
+		if s < 1 {
+			f.add(dscBudget, "seeds[%d] is %d; a seed is a whole number from 1 to %d", i, s, int64(math.MaxInt64))
+			continue
+		}
+		if first, dup := seen[s]; dup {
+			f.add(dscBudget, "seeds lists %d twice (seeds[%d] and seeds[%d]); list each seed once", s, first, i)
+			continue
+		}
+		seen[s] = i
+	}
+	b := d.Budget
+	if b == nil {
+		return
+	}
+	switch {
+	case b.Cases == nil:
+		f.add(dscBudget, "budget.cases is required: the most generated cases to run, 1 to %d", model.MaxDiscoveryCases)
+	case *b.Cases < 1 || *b.Cases > model.MaxDiscoveryCases:
+		f.add(dscBudget, "budget.cases is %d; give 1 to %d", *b.Cases, model.MaxDiscoveryCases)
+	}
+	if b.Wall == "" {
+		f.add(dscBudget, "budget.wall is required: the longest the campaign may take, from 1s to 1440m (a day), such as 20m")
+	} else if w, err := parseDuration(b.Wall); err != nil {
+		f.add(dscBudget, "budget.wall: %v", err)
+	} else if w < minDiscoveryWall || w > maxDiscoveryWall {
+		f.add(dscBudget, "budget.wall is %s; give 1s to 1440m (a day)", b.Wall)
+	}
+	switch {
+	case b.Shrink == nil:
+		f.add(dscBudget, "budget.shrink is required: the most runs spent shrinking each counterexample, 0 to %d", model.MaxDiscoveryShrink)
+	case *b.Shrink < 0 || *b.Shrink > model.MaxDiscoveryShrink:
+		f.add(dscBudget, "budget.shrink is %d; give 0 to %d", *b.Shrink, model.MaxDiscoveryShrink)
+	}
+}
+
+func (f *discoveryFile) checkCases() {
+	if f.emptyList(dscCases, "cases", len(f.d.Cases), "table") {
+		return
+	}
+	seen := map[string]int{}
+	for i, fam := range f.d.Cases {
+		where := fmt.Sprintf("cases[%d]", i)
+		if fam.Table != "" {
+			where = fmt.Sprintf("cases[%d] (table %s)", i, fam.Table)
+		}
+		var t *model.Table
+		switch first, dup := seen[fam.Table]; {
+		case fam.Table == "":
+			f.add(dscCases, "%s: table is required: the id of a table in a listed specification", where)
+		case dup:
+			f.add(dscCases, "%s: table %s already has cases[%d]; give each table one entry", where, fam.Table, first)
+		default:
+			seen[fam.Table] = i
+			t = f.table(dscCases, where, "table", fam.Table)
+		}
+		f.checkDomains(where, fam, t)
+		if fam.MaxDiscard != nil && !(*fam.MaxDiscard >= 0 && *fam.MaxDiscard <= 1) {
+			f.add(dscCases, "%s: max_discard is %v; give a number from 0 to 1, the most of the generated cases the checks may refuse", where, *fam.MaxDiscard)
+		}
+	}
+}
+
+func (f *discoveryFile) checkDomains(where string, fam model.CaseFamily, t *model.Table) {
+	if len(fam.Domains) == 0 {
+		f.add(dscCases, "%s: domains is required: give each of the table's columns but its first, the case id, a domain", where)
+	}
+	if t != nil && len(t.Columns) > 0 {
+		for _, col := range t.Columns[1:] {
+			if _, ok := fam.Domains[col]; !ok && len(fam.Domains) > 0 {
+				f.add(dscCases, "%s: column %s has no domain; give it one of text, int, enum and file", where, col)
+			}
+		}
+		for _, col := range sortedKeys(fam.Domains) {
+			switch {
+			case col == t.Columns[0]:
+				f.add(dscCases, "%s: %s is the case-id column, which discover names itself; remove its domain", where, col)
+			case !slices.Contains(t.Columns, col):
+				f.add(dscCases, "%s: domains names %s, which isn't a column of table %s (its columns but the case id: %s); remove it, or correct the name", where, col, t.ID, strings.Join(t.Columns[1:], ", "))
+			}
+		}
+	}
+	classes := map[string]bool{}
+	var order []string
+	for _, col := range sortedKeys(fam.Domains) {
+		dom := fam.Domains[col]
+		dw := where + ": domain " + col
+		kinds := dom.Kinds()
+		if len(kinds) != 1 {
+			if len(kinds) == 0 {
+				f.add(dscCases, "%s gives none of text, int, enum and file; give one", dw)
+			} else {
+				f.add(dscCases, "%s gives %s; give exactly one of text, int, enum and file", dw, strings.Join(kinds, " and "))
+			}
+			continue
+		}
+		switch {
+		case dom.Text != nil:
+			f.checkText(dw, dom.Text)
+		case dom.Int != nil:
+			f.checkInt(dw, dom.Int)
+		case dom.Enum != nil:
+			f.checkEnum(dw, dom.Enum)
+		case dom.File != nil:
+			f.checkFile(dw, dom.File)
+		}
+		if t != nil && (len(t.Columns) == 0 || col == t.Columns[0] || !slices.Contains(t.Columns, col)) {
+			continue
+		}
+		for _, c := range dom.Classes(col) {
+			classes[c] = true
+			order = append(order, c)
+		}
+	}
+	seen := map[string]int{}
+	for i, req := range fam.Required {
+		if first, dup := seen[req]; dup {
+			f.add(dscCases, "%s: required lists %s twice (required[%d] and required[%d]); list it once", where, req, first, i)
+			continue
+		}
+		seen[req] = i
+		if !classes[req] {
+			f.add(dscCases, "%s: required[%d] %q isn't a class the domains declare (they declare %s); name one of them, or give the domain that declares it", where, i, req, nameList(order))
+		}
+	}
+}
+
+func (f *discoveryFile) checkText(dw string, d *model.TextDomain) {
+	bounded := true
+	for _, b := range []struct {
+		name string
+		v    *int
+	}{{"min", d.Min}, {"max", d.Max}} {
+		switch {
+		case b.v == nil:
+			f.add(dscCases, "%s: text.%s is required: a length from 0 to %d characters", dw, b.name, model.MaxTextDomainLength)
+			bounded = false
+		case *b.v < 0 || *b.v > model.MaxTextDomainLength:
+			f.add(dscCases, "%s: text.%s is %d; give a length from 0 to %d characters", dw, b.name, *b.v, model.MaxTextDomainLength)
+			bounded = false
+		}
+	}
+	if bounded && *d.Min > *d.Max {
+		f.add(dscCases, "%s: text.min %d is above text.max %d; correct one of them", dw, *d.Min, *d.Max)
+	}
+	if len(d.Classes) == 0 {
+		f.add(dscCases, "%s: text.classes is required: list one or more of %s", dw, strings.Join(model.TextClasses, ", "))
+	}
+	seen := map[string]int{}
+	for i, c := range d.Classes {
+		if first, dup := seen[c]; dup {
+			f.add(dscCases, "%s: text.classes lists %s twice (classes[%d] and classes[%d]); list it once", dw, c, first, i)
+			continue
+		}
+		seen[c] = i
+		if !slices.Contains(model.TextClasses, c) {
+			f.add(dscCases, "%s: text.classes[%d] %q isn't a class of text; use %s", dw, i, c, strings.Join(model.TextClasses, ", "))
+		}
+	}
+}
+
+func (f *discoveryFile) checkInt(dw string, d *model.IntDomain) {
+	if d.Min == nil {
+		f.add(dscCases, "%s: int.min is required: the smallest value to generate", dw)
+	}
+	if d.Max == nil {
+		f.add(dscCases, "%s: int.max is required: the largest value to generate", dw)
+	}
+	bounded := d.Min != nil && d.Max != nil
+	if bounded && *d.Min > *d.Max {
+		f.add(dscCases, "%s: int.min %d is above int.max %d; correct one of them", dw, *d.Min, *d.Max)
+		bounded = false
+	}
+	seen := map[int64]int{}
+	for i, b := range d.Boundaries {
+		if first, dup := seen[b]; dup {
+			f.add(dscCases, "%s: int.boundaries lists %d twice (boundaries[%d] and boundaries[%d]); list it once", dw, b, first, i)
+			continue
+		}
+		seen[b] = i
+		if bounded && (b < *d.Min || b > *d.Max) {
+			f.add(dscCases, "%s: int.boundaries[%d] %d is outside min %d and max %d, so it would never be generated; correct it, or widen the range", dw, i, b, *d.Min, *d.Max)
+		}
+	}
+}
+
+func (f *discoveryFile) checkEnum(dw string, d *model.EnumDomain) {
+	if len(d.Values) == 0 || len(d.Values) > model.MaxEnumValues {
+		f.add(dscCases, "%s: enum.values lists %d values; list 1 to %d", dw, len(d.Values), model.MaxEnumValues)
+	}
+	seen := map[string]int{}
+	for i := range d.Values {
+		v := &d.Values[i]
+		key, err := model.CellKey(v)
+		switch {
+		case err != nil:
+			f.add(dscCases, "%s: enum.values[%d] (line %d) %v; list single values, as a table's cells hold them", dw, i, v.Line, err)
+			continue
+		case model.HoldsRowRef(v.Value):
+			f.add(dscCases, "%s: enum.values[%d] %s holds ${row...}, which no cell can hold (TBL-05); write the value itself", dw, i, model.ShowCell(key))
+			continue
+		}
+		if first, dup := seen[key]; dup {
+			f.add(dscCases, "%s: enum.values lists %s twice (values[%d] and values[%d]); list it once", dw, model.ShowCell(key), first, i)
+			continue
+		}
+		seen[key] = i
+	}
+}
+
+func (f *discoveryFile) checkFile(dw string, d *model.FileDomain) {
+	switch {
+	case d.Edits == nil:
+		f.add(dscCases, "%s: file.edits is required: the most small edits made to the file for one case, 1 to %d", dw, model.MaxFileEdits)
+	case *d.Edits < 1 || *d.Edits > model.MaxFileEdits:
+		f.add(dscCases, "%s: file.edits is %d; give 1 to %d, the most small edits made to the file for one case", dw, *d.Edits, model.MaxFileEdits)
+	}
+	if d.From == "" {
+		f.add(dscCases, "%s: file.from is required: a YAML file under %s/environments/ that the edits start from", dw, f.r.ProtectedRoot)
+		return
+	}
+	if err := checkRelPath(d.From); err != nil {
+		f.add(dscCases, "%s: file.from: %v; give a path relative to %s/, under environments/", dw, err, f.r.ProtectedRoot)
+		return
+	}
+	if !strings.HasPrefix(d.From, "environments/") {
+		f.add(dscCases, "%s: file.from %s isn't under environments/; give a file under %s/environments/, which no specification reads as its own", dw, d.From, f.r.ProtectedRoot)
+		return
+	}
+	full := f.r.ProtectedRoot + "/" + d.From
+	data, ok, err := f.src.ReadFile(full)
+	switch {
+	case err != nil:
+		f.add(dscCases, "%s: cannot read file.from %s: %v", dw, full, err)
+		return
+	case !ok:
+		f.add(dscCases, "%s: file.from names %s, which isn't there; create it, or correct the path", dw, full)
+		return
+	}
+	var n yaml.Node
+	if err := yaml.Unmarshal(data, &n); err != nil {
+		f.add(dscCases, "%s: file.from %s isn't YAML: %v; the edits start from a YAML file", dw, full, err)
+	} else if len(n.Content) == 0 {
+		f.add(dscCases, "%s: file.from %s is empty; give a YAML file with content for the edits to change", dw, full)
+	}
+}
+
+func (f *discoveryFile) table(rule, where, field, id string) *model.Table {
+	if t, ok := f.tables[id]; ok {
+		return t
+	}
+	if !f.resolve {
+		return nil
+	}
+	if _, ok := f.scenarios[id]; ok {
+		f.add(rule, "%s: %s %s is a scenario, not a table; name a table's id", where, field, id)
+		return nil
+	}
+	f.add(rule, "%s: %s %s isn't a table in a listed specification; name a table's id", where, field, id)
+	return nil
+}
+
+func (f *discoveryFile) scenario(rule, where, field, id string) *model.Scenario {
+	if sc, ok := f.scenarios[id]; ok {
+		return sc
+	}
+	if !f.resolve {
+		return nil
+	}
+	if _, ok := f.tables[id]; ok {
+		f.add(rule, "%s: %s %s is a table, not a scenario; name a scenario, or one of the table's cases by its id", where, field, id)
+		return nil
+	}
+	f.add(rule, "%s: %s %s isn't a scenario in a listed specification; name a scenario's id", where, field, id)
+	return nil
+}
+
+func (f *discoveryFile) checkCheckpoints() {
+	if f.emptyList(dscChecks, "checkpoints", len(f.d.Checkpoints), "scenario") {
+		return
+	}
+	seen := map[string]int{}
+	for i, id := range f.d.Checkpoints {
+		if first, dup := seen[id]; dup {
+			f.add(dscChecks, "checkpoints lists %s twice (checkpoints[%d] and checkpoints[%d]); list it once", id, first, i)
+			continue
+		}
+		seen[id] = i
+		f.scenario(dscChecks, fmt.Sprintf("checkpoints[%d]", i), "scenario", id)
+	}
+}
+
+func (f *discoveryFile) checkImplications() {
+	if f.emptyList(dscChecks, "implications", len(f.d.Implications), "implication") {
+		return
+	}
+	ids := map[string]int{}
+	for i, im := range f.d.Implications {
+		where := entryWhere("implications", i, im.ID)
+		f.checkEntryID(dscChecks, where, im.ID, ids, "implications", i)
+		if im.On == "" {
+			f.add(dscChecks, "%s: on is required: the scenario or table whose steps the implication is checked on", where)
+		} else if _, isTable := f.tables[im.On]; !isTable {
+			if _, isScenario := f.scenarios[im.On]; !isScenario && f.resolve {
+				f.add(dscChecks, "%s: on %s isn't a scenario or a table in a listed specification; name one's id", where, im.On)
+			}
+		}
+		f.checkPathMap(dscChecks, where+": if", &im.If, "such as if: { $.body.status: refunded }")
+		switch {
+		case im.Then == nil:
+			f.add(dscChecks, "%s: then is required: what must hold when if holds, written as a step's expect, such as then: { equal: { $.body.refund_count: 1 } }", where)
+		case im.Then.Count() == 0:
+			f.add(dscChecks, "%s: then states no claim; give what must hold when if holds, written as a step's expect", where)
+		default:
+			mark := len(f.r.Findings)
+			f.r.checkExpect(f.p, where+": then", "then can never hold", im.Then)
+			for j := mark; j < len(f.r.Findings); j++ {
+				f.r.Findings[j].Rule = dscChecks
+			}
+			out, negative := splitExpectValues(im.Then)
+			f.noReferences(dscChecks, where+": then", append(out, negative...))
+		}
+	}
+}
+
+func (f *discoveryFile) checkPathMap(rule, where string, n *yaml.Node, example string) {
+	switch {
+	case n.Kind == 0:
+		f.add(rule, "%s is required: a mapping of paths to values, %s", where, example)
+		return
+	case n.Kind != yaml.MappingNode:
+		f.add(rule, "%s must be a mapping of paths to values, %s", where, example)
+		return
+	case len(n.Content) == 0:
+		f.add(rule, "%s is empty; give at least one path and its value, %s", where, example)
+		return
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		k, v := n.Content[i], n.Content[i+1]
+		f.checkPath(rule, where, k.Value)
+		if v.Kind != yaml.ScalarNode {
+			f.add(rule, "%s: the value for %s must be a single value, such as refunded or 1", where, k.Value)
+			continue
+		}
+		f.noReferences(rule, where, v.Value)
+	}
+}
+
+func (f *discoveryFile) noReferences(rule, where string, v any) {
+	names, err := references(v)
+	switch {
+	case err != nil:
+		f.add(rule, "%s: %v", where, err)
+	case len(names) > 0:
+		f.add(rule, "%s: ${%s} can't be used here: an implication is checked on each step's fact outside the scenario's saved values and references; write the value itself", where, names[0])
+	}
+}
+
+func (f *discoveryFile) checkPath(rule, where, p string) {
+	if !strings.HasPrefix(p, "$.") {
+		f.add(rule, "%s: %q isn't a path into a step's fact; start it with $., such as $.body.status", where, p)
+		return
+	}
+	if _, err := expr.ParseQuery(p); err != nil {
+		f.add(rule, "%s: %s: %v", where, p, err)
+	}
+}
+
+func (f *discoveryFile) checkSequences() {
+	if f.emptyList(dscSequences, "sequences", len(f.d.Sequences), "sequence") {
+		return
+	}
+	ids := map[string]int{}
+	for i, sq := range f.d.Sequences {
+		where := entryWhere("sequences", i, sq.ID)
+		f.checkEntryID(dscSequences, where, sq.ID, ids, "sequences", i)
+		var sc *model.Scenario
+		if sq.From == "" {
+			f.add(dscSequences, "%s: from is required: the scenario whose steps the sequences are made of", where)
+		} else {
+			sc = f.scenario(dscSequences, where, "from", sq.From)
+		}
+		if len(sq.Operations) == 0 || len(sq.Operations) > model.MaxSequenceOps {
+			f.add(dscSequences, "%s: operations lists %d steps; list 1 to %d of the scenario's step ids", where, len(sq.Operations), model.MaxSequenceOps)
+		}
+		var steps []string
+		if sc != nil {
+			for _, st := range sc.Steps {
+				steps = append(steps, st.ID)
+			}
+		}
+		seen := map[string]int{}
+		for j, op := range sq.Operations {
+			if first, dup := seen[op]; dup {
+				f.add(dscSequences, "%s: operations lists %s twice (operations[%d] and operations[%d]); list it once", where, op, first, j)
+				continue
+			}
+			seen[op] = j
+			if sc != nil && !slices.Contains(steps, op) {
+				f.add(dscSequences, "%s: operations[%d] %s isn't a step of scenario %s (its steps: %s); name one of them", where, j, op, sc.ID, nameList(steps))
+			}
+		}
+		switch l := sq.Length; {
+		case l == nil:
+			f.add(dscSequences, "%s: length is required: the fewest and most steps in a sequence, such as { min: 2, max: 8 }", where)
+		case l.Min < 1 || l.Max > model.MaxSequenceLength || l.Min > l.Max:
+			f.add(dscSequences, "%s: length is { min: %d, max: %d }; give 1 <= min <= max <= %d", where, l.Min, l.Max, model.MaxSequenceLength)
+		}
+	}
+}
+
+func (f *discoveryFile) checkFaults() {
+	if f.emptyList(dscFaults, "faults", len(f.d.Faults), "fault") {
+		return
+	}
+	ids := map[string]int{}
+	for i, ft := range f.d.Faults {
+		where := entryWhere("faults", i, ft.ID)
+		f.checkEntryID(dscFaults, where, ft.ID, ids, "faults", i)
+		if ft.Driver == "" {
+			f.add(dscFaults, "%s: driver is required: a driver %s declares with official: fake", where, f.r.ConfigPath)
+		} else if dc, ok := f.c.Drivers[ft.Driver]; !ok {
+			f.add(dscFaults, "%s: driver %s isn't a driver in %s; name one declared with official: fake", where, ft.Driver, f.r.ConfigPath)
+		} else if dc.Official != "fake" {
+			f.add(dscFaults, "%s: driver %s isn't a fake (it is %s); name a driver declared with official: fake, whose sim makes the fault", where, ft.Driver, dc.Label())
+		}
+		switch {
+		case ft.Fail.Kind != 0 && ft.Respond.Kind != 0:
+			f.add(dscFaults, "%s: gives both fail and respond; give one, the fake operation that makes the fault", where)
+		case ft.Fail.Kind == 0 && ft.Respond.Kind == 0:
+			f.add(dscFaults, "%s: needs fail or respond: the arguments of the fake's fail or respond step, such as fail: { route: \"*\", status: 503 }", where)
+		default:
+			op, n := "fail", &ft.Fail
+			if ft.Respond.Kind != 0 {
+				op, n = "respond", &ft.Respond
+			}
+			if n.Kind != yaml.MappingNode || len(n.Content) == 0 {
+				f.add(dscFaults, "%s: %s must be a mapping of the fake's %s arguments, such as { route: \"*\", status: 503 }", where, op, op)
+			}
+		}
+		if len(ft.Scenarios) == 0 || len(ft.Scenarios) > model.MaxFaultScenarios {
+			f.add(dscFaults, "%s: scenarios lists %d scenarios; list 1 to %d", where, len(ft.Scenarios), model.MaxFaultScenarios)
+		}
+		seen := map[string]int{}
+		for j, id := range ft.Scenarios {
+			if first, dup := seen[id]; dup {
+				f.add(dscFaults, "%s: scenarios lists %s twice (scenarios[%d] and scenarios[%d]); list it once", where, id, first, j)
+				continue
+			}
+			seen[id] = j
+			f.scenario(dscFaults, fmt.Sprintf("%s: scenarios[%d]", where, j), "scenario", id)
+		}
+		switch ft.Expect {
+		case model.FaultExpectPass, model.FaultExpectFail:
+		case "":
+			f.add(dscFaults, "%s: expect is required: pass, when the scenario must still pass with the fault, or fail, when it must fail as it declares", where)
+		default:
+			f.add(dscFaults, "%s: expect %q; write pass or fail", where, ft.Expect)
+		}
+	}
+}
+
+func (f *discoveryFile) checkDifferential() {
+	df := f.d.Differential
+	if df == nil {
+		return
+	}
+	if df.Reference == nil || len(df.Reference.EnvironmentVar) == 0 {
+		f.add(dscDifferential, "differential.reference.environment_var is required: the environment variables that start the reference instead of the application, such as { APP_IMAGE: ref }")
+	} else {
+		for _, name := range sortedKeys(df.Reference.EnvironmentVar) {
+			if !environmentVarName.MatchString(name) {
+				f.add(dscDifferential, "differential.reference.environment_var: invalid name %q; a name is capital letters, digits and _, not starting with a digit", name)
+			}
+		}
+	}
+	if len(df.Compare) == 0 || len(df.Compare) > model.MaxDifferentialPaths {
+		f.add(dscDifferential, "differential.compare lists %d paths; list 1 to %d paths into a step's fact, such as $.body", len(df.Compare), model.MaxDifferentialPaths)
+	}
+	seen := map[string]int{}
+	for i, p := range df.Compare {
+		if first, dup := seen[p]; dup {
+			f.add(dscDifferential, "differential.compare lists %s twice (compare[%d] and compare[%d]); list it once", p, first, i)
+			continue
+		}
+		seen[p] = i
+		f.checkPath(dscDifferential, fmt.Sprintf("differential.compare[%d]", i), p)
+	}
+	if len(df.Cases) == 0 {
+		f.add(dscDifferential, "differential.cases is required: the tables of cases whose generated cases run against both, each with an entry in cases")
+	}
+	families := map[string]bool{}
+	for _, fam := range f.d.Cases {
+		families[fam.Table] = true
+	}
+	seen = map[string]int{}
+	for i, id := range df.Cases {
+		if first, dup := seen[id]; dup {
+			f.add(dscDifferential, "differential.cases lists %s twice (cases[%d] and cases[%d]); list it once", id, first, i)
+			continue
+		}
+		seen[id] = i
+		where := fmt.Sprintf("differential.cases[%d]", i)
+		if f.table(dscDifferential, where, "table", id) == nil && f.resolve {
+			continue
+		}
+		if !families[id] {
+			f.add(dscDifferential, "%s: table %s has no entry in cases, so no case of it is generated; give it one, or remove it", where, id)
+		}
+	}
+}
+
+func (f *discoveryFile) checkCatalogue() {
+	if f.emptyList(dscCatalogue, "catalogue", len(f.d.Catalogue), "requirement") {
+		return
+	}
+	ids := map[string]int{}
+	for i, e := range f.d.Catalogue {
+		where := entryWhere("catalogue", i, e.ID)
+		f.checkEntryID(dscCatalogue, where, e.ID, ids, "catalogue", i)
+		if strings.TrimSpace(e.Requirement) == "" {
+			f.add(dscCatalogue, "%s: requirement is required: the requirement in words, such as a user's name is at most 100 characters", where)
+		}
+		if len(e.CheckedBy) == 0 {
+			f.add(dscCatalogue, "%s: checked_by is required: the scenarios, tables, table cases (<table>/<case>), invariants or mutants that check the requirement; a requirement nothing checks is drift", where)
+		}
+		seen := map[string]int{}
+		for j, ref := range e.CheckedBy {
+			if first, dup := seen[ref]; dup {
+				f.add(dscCatalogue, "%s: checked_by lists %s twice (checked_by[%d] and checked_by[%d]); list it once", where, ref, first, j)
+				continue
+			}
+			seen[ref] = j
+			if f.resolve && !f.checks(ref) && (f.mutantsOK || strings.Contains(ref, "/")) {
+				f.add(dscCatalogue, "%s: checked_by[%d] %s names no scenario, table, table case (<table>/<case>), invariant or mutant; correct it, or remove it", where, j, ref)
+			}
+		}
+	}
+}
+
+func (f *discoveryFile) checks(ref string) bool {
+	if table, id, isCase := strings.Cut(ref, "/"); isCase {
+		sc, ok := f.scenarios[id]
+		return ok && sc.Case != nil && sc.Case.Table == table && table != ""
+	}
+	_, isScenario := f.scenarios[ref]
+	_, isTable := f.tables[ref]
+	return isScenario || isTable || f.invariant[ref] || f.mutant[ref]
+}
+
+func (r *Report) discoveryFeatures(used map[string]string) {
+	d := r.Discovery
+	if d == nil {
+		return
+	}
+	for _, u := range []struct {
+		key  string
+		used bool
+	}{
+		{"cases", d.Cases != nil},
+		{"catalogue", d.Catalogue != nil},
+		{"checkpoints", d.Checkpoints != nil},
+		{"differential", d.Differential != nil},
+		{"faults", d.Faults != nil},
+		{"implications", d.Implications != nil},
+		{"sequences", d.Sequences != nil},
+	} {
+		if _, ok := used["discover."+u.key]; !ok && u.used {
+			used["discover."+u.key] = r.DiscoveryPath + " " + u.key
+		}
+	}
+}

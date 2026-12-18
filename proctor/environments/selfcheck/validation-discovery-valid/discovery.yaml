@@ -1,0 +1,49 @@
+version: 1
+seeds: [1, 2, 9223372036854775807]
+budget: { cases: 200, wall: 20m, shrink: 0 }
+cases:
+  - table: DV-T01
+    domains:
+      word: { text: { min: 0, max: 120, classes: [ascii, unicode, control, spaces] } }
+      said: { enum: { values: [hello, "7", 7, true] } }
+    required: [word.empty, word.max, word.spaces, said.each]
+    max_discard: 0.2
+  - table: DV-T03
+    domains:
+      count: { int: { min: -5, max: 200, boundaries: [0, 17, 18, 200] } }
+      cfg: { file: { from: environments/fixtures/app.yaml, edits: 3 } }
+    required: [count.boundaries, cfg.edited]
+checkpoints: [DV-001, hello]
+implications:
+  - id: refund-once
+    on: DV-T01
+    if: { $.exit_code: 0, $.stdout_text: "hello\n" }
+    then: { equal: { $.exit_code: 0 } }
+  - id: said-once
+    on: DV-001
+    if: { $.exit_code: 0, $.signal: null }
+    then: { matches: { $.stdout_text: "^[a-z]+\n$" }, equal: { $.signal: null } }
+sequences:
+  - id: word-lifecycle
+    from: DV-001
+    operations: [create, rename]
+    length: { min: 1, max: 8 }
+faults:
+  - id: upstream-503
+    driver: payments
+    fail: { route: "*", status: 503 }
+    scenarios: [DV-001, hello]
+    expect: pass
+  - id: upstream-answers
+    driver: payments
+    respond: { route: charge, answers: [{ status: 200 }] }
+    scenarios: [DV-001]
+    expect: fail
+differential:
+  reference: { environment_var: { APP_IMAGE: ref, _REF2: "" } }
+  compare: [$.exit_code, $.stdout_text]
+  cases: [DV-T01]
+catalogue:
+  - id: P-01
+    requirement: a word is said back as it was given
+    checked_by: [DV-T01, DV-001, DV-T01/hello, hello, words-ok, M-01]

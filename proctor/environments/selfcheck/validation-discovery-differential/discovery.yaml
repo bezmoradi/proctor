@@ -1,0 +1,12 @@
+version: 1
+seeds: [1]
+budget: { cases: 10, wall: 1m, shrink: 0 }
+cases:
+  - table: DD-T01
+    domains:
+      word: { text: { min: 1, max: 3, classes: [ascii] } }
+      said: { text: { min: 1, max: 3, classes: [ascii] } }
+differential:
+  reference: { environment_var: { app-image: ref, 9LIVES: x, APP_IMAGE: ref } }
+  compare: [$.stdout_text, $.stdout_text, stdout, "$.a["]
+  cases: [DD-T01, DD-T01, DD-001, DD-404, DD-T02]

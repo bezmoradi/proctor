@@ -1,0 +1,29 @@
+scenarios:
+  - id: BF-001
+    name: says two words
+    steps:
+      - id: create
+        do: cli.run
+        with: { command: say, args: [one] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "one\n" } }
+      - id: rename
+        do: cli.run
+        with: { command: say, args: [two] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "two\n" } }
+tables:
+  - id: BF-T01
+    name: says each word
+    do: cli.run
+    with: { command: say, args: ["${row.word}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.said}\n" } }
+    columns: [case, word, said]
+    rows:
+      - [hello, hello, hello]
+  - id: BF-T02
+    name: says the word again
+    do: cli.run
+    with: { command: say, args: ["${row.word}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.word}\n" } }
+    columns: [case, word]
+    rows:
+      - [again, again]

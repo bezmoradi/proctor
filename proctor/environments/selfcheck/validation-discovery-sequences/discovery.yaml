@@ -1,0 +1,17 @@
+version: 1
+seeds: [1]
+budget: { cases: 10, wall: 1m, shrink: 0 }
+sequences:
+  - from: DS-T01
+    operations: []
+    length: { min: 0, max: 51 }
+  - id: lifecycle
+    from: DS-404
+    operations: [create]
+  - id: lifecycle
+    operations: [create]
+    length: { min: 3, max: 2 }
+  - id: words
+    from: DS-001
+    operations: [create, rename, create, delete]
+    length: { min: 1, max: 50 }

@@ -1,0 +1,6 @@
+version: 1
+checkpoints: [DI-404]
+catalogue:
+  - id: P-01
+    requirement: a word is said back
+    checked_by: [DI-T09, DI-001, DI-001]

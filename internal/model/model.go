@@ -32,6 +32,7 @@ type Config struct {
 	Mutation        *Mutation               `yaml:"mutation"`
 	Environment     *Environment            `yaml:"environment"`
 	Dimensions      string                  `yaml:"dimensions"`
+	Discovery       string                  `yaml:"discovery"`
 	Transcripts     *Transcripts            `yaml:"transcripts"`
 	Relations       []Relation              `yaml:"relations"`
 	IdentityCheck   *IdentityCheck          `yaml:"identity_check"`

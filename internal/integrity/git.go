@@ -239,7 +239,7 @@ func (r *Report) CheckUnlisted(paths []string, err error) {
 			continue
 		}
 		r.Unlisted = append(r.Unlisted, p)
-		r.add(Violation, "INT-05", p, "looks like a specification, but the manifest doesn't list it, so it would never run; list it in the manifest, or move a file that isn't a specification under %s/environments/, or declare it as mutation.mutants or dimensions in %s", r.ProtectedRoot, r.ConfigPath)
+		r.add(Violation, "INT-05", p, "looks like a specification, but the manifest doesn't list it, so it would never run; list it in the manifest, or move a file that isn't a specification under %s/environments/, or declare it as mutation.mutants, dimensions or discovery in %s", r.ProtectedRoot, r.ConfigPath)
 	}
 }
 
@@ -264,6 +264,9 @@ func isSpecCandidate(p string, r *Report) bool {
 		return false
 	}
 	if r.DimensionsPath != "" && p == r.DimensionsPath {
+		return false
+	}
+	if r.DiscoveryPath != "" && p == r.DiscoveryPath {
 		return false
 	}
 	if r.IsApproved(p) {

@@ -1,0 +1,8 @@
+version: 1
+catalogue:
+  - id: P-01
+    requirement: &words a word is said back
+    checked_by: [DA-001]
+  - id: P-02
+    requirement: *words
+    checked_by: [DA-T01]

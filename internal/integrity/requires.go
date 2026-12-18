@@ -318,6 +318,7 @@ func (r *Report) checkUsedFeatures(c *model.Config) {
 			}
 		}
 	}
+	r.discoveryFeatures(used)
 	for _, mu := range r.Mutants {
 		if _, ok := used["mutants.id_form"]; !ok && model.ID.MatchString(mu.ID) && !capitalMutantID.MatchString(mu.ID) {
 			used["mutants.id_form"] = fmt.Sprintf("%s mutant %s", r.MutantsPath, mu.ID)
