@@ -1,0 +1,156 @@
+package workcopy
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"time"
+
+	"proctor/internal/lifecycle"
+)
+
+type Script struct {
+	lifecycle.Script
+	LogTail []string `json:"log_tail,omitempty"`
+}
+
+type Env struct {
+	Prefix      string
+	Up, Down    string
+	LogDir      string
+	Marker      string
+	InstanceDir string
+	Env         []string
+	UpTimeout   time.Duration
+	DownTimeout time.Duration
+}
+
+type Copy struct {
+	Up, Down    *Script
+	LeftRunning []string
+	Problem     string
+	Stop        string
+	Interrupted bool
+	Hidden      []string
+	Leftovers   []string
+}
+
+func (e Env) Prepare(ctx context.Context, path, lock, repoDir, sharedDir string) *Script {
+	logPath := filepath.Join(e.LogDir, "prepare.log")
+	release, err := lifecycle.Lock(ctx, lock)
+	if err != nil {
+		return &Script{Path: path, ExitCode: -1, Error: "couldn't take its lock: " + err.Error(), Log: logPath}
+	}
+	defer release()
+	s := e.script(ctx, nil, path, repoDir, lifecycle.ScriptEnv("PROCTOR_INSTANCES=1", lifecycle.SharedDirVar+"="+sharedDir, lifecycle.CheckoutVar+"="+repoDir), e.UpTimeout, logPath)
+	return &s
+}
+
+func (e Env) script(ctx context.Context, g *lifecycle.Group, path, workDir string, env []string, timeout time.Duration, logPath string) Script {
+	f, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return Script{Path: path, ExitCode: -1, Error: "cannot open its log: " + err.Error(), Log: logPath}
+	}
+	defer f.Close()
+	s := g.Run(ctx, path, workDir, nil, env, timeout, f)
+	s.Log = logPath
+	return Script{Script: s}
+}
+
+func (e Env) Start(ctx context.Context, src, label string, vars func(dir string) []string, edit func(dir string) error,
+	body func(ctx context.Context, dir string, env map[string]string)) (c Copy) {
+	dir, err := os.MkdirTemp("", e.Prefix+"-*")
+	if err != nil {
+		c.Problem = "cannot create the copy: " + err.Error()
+		c.Stop = "the copy for " + label + " couldn't be created: " + err.Error()
+		return c
+	}
+	defer func() {
+		if err := RemoveTree(dir); err != nil {
+			c.Leftovers = append(c.Leftovers, dir)
+		}
+	}()
+	if err := clone(src, dir); err != nil {
+		c.Problem = "cannot copy the working tree: " + err.Error()
+		c.Stop = "the copy for " + label + " couldn't be made: " + err.Error()
+		return c
+	}
+	if edit != nil {
+		if err := edit(dir); err != nil {
+			c.Problem = err.Error()
+			return c
+		}
+	}
+	envDir, err := os.MkdirTemp("", e.Prefix+"-env-*")
+	if err != nil {
+		c.Problem = "cannot create the folder for PROCTOR_ENV_FILE: " + err.Error()
+		c.Stop = "the PROCTOR_ENV_FILE folder for " + label + " couldn't be created: " + err.Error()
+		return c
+	}
+	defer func() {
+		if err := os.RemoveAll(envDir); err != nil {
+			c.Leftovers = append(c.Leftovers, envDir)
+		}
+	}()
+	envFile := filepath.Join(envDir, "env")
+	if err := os.WriteFile(envFile, nil, 0o600); err != nil {
+		c.Problem = "cannot create PROCTOR_ENV_FILE: " + err.Error()
+		c.Stop = "PROCTOR_ENV_FILE for " + label + " couldn't be created: " + err.Error()
+		return c
+	}
+	if e.InstanceDir != "" {
+		if err := emptyFolder(e.InstanceDir); err != nil {
+			c.Problem = "cannot empty PROCTOR_INSTANCE_DIR: " + err.Error()
+			c.Stop = "PROCTOR_INSTANCE_DIR for " + label + " couldn't be emptied: " + err.Error()
+			return c
+		}
+	}
+	group, err := lifecycle.HoldGroup()
+	if err != nil {
+		c.Problem, c.Stop = err.Error(), err.Error()
+		return c
+	}
+	set := append(vars(dir), lifecycle.EnvFileVar+"="+envFile, lifecycle.CheckoutVar+"="+dir)
+	env := lifecycle.ScriptEnv(append(set, e.Env...)...)
+	up, down := filepath.Join(dir, filepath.FromSlash(e.Up)), filepath.Join(dir, filepath.FromSlash(e.Down))
+	if e.Marker != "" {
+		if err := os.WriteFile(e.Marker, nil, 0o600); err != nil {
+			_, _ = group.Stop()
+			c.Problem = "cannot mark the instance as started: " + err.Error()
+			c.Stop = c.Problem
+			return c
+		}
+	}
+	c.Up = new(e.script(ctx, group, up, dir, env, e.UpTimeout, filepath.Join(e.LogDir, label+".up.log")))
+	c.Interrupted = ctx.Err() != nil
+	if c.Up.OK() {
+		vars, err := lifecycle.ReadEnvFile(envFile)
+		if err != nil {
+			c.Problem = "PROCTOR_ENV_FILE, as the up script left it: " + err.Error()
+		} else {
+			body(ctx, dir, vars)
+		}
+	} else {
+		c.Problem = "the up script " + c.Up.Problem()
+	}
+	c.Down = new(e.script(context.WithoutCancel(ctx), group, down, dir, env, e.DownTimeout, filepath.Join(e.LogDir, label+".down.log")))
+	left, gerr := group.Stop()
+	c.LeftRunning = left
+	if gerr != nil {
+		c.LeftRunning = append(c.LeftRunning, gerr.Error())
+	}
+	if c.Down.OK() && e.Marker != "" {
+		_ = os.Remove(e.Marker)
+	}
+	if !c.Up.OK() || !c.Down.OK() {
+		c.Hidden = lifecycle.EnvFileSecrets(envFile)
+	}
+	return c
+}
+
+func emptyFolder(dir string) error {
+	if err := os.RemoveAll(dir); err != nil {
+		return err
+	}
+	return os.Mkdir(dir, 0o700)
+}

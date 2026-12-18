@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -17,10 +15,10 @@ import (
 
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
-	"proctor/internal/lifecycle"
 	"proctor/internal/model"
 	"proctor/internal/mutate"
 	"proctor/internal/runner"
+	"proctor/internal/workcopy"
 )
 
 type mutateOptions struct {
@@ -120,7 +118,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	if rep.Config != nil && rep.Config.Mutation == nil {
 		return refuse(o.config + " has no mutation key, so there are no mutants to run; add one that names the mutants file, as the mutation testing guide shows; see MUT-01")
 	}
-	files, err := mutate.ListFiles(repo.Dir())
+	files, err := workcopy.ListFiles(repo.Dir())
 	if err != nil {
 		return refuse(err.Error())
 	}
@@ -151,87 +149,24 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 			baseline = onlyScenarios(specs, baselineIDs)
 		}
 	}
-	envPrepare, envUp, envDown := rep.EnvironmentScripts()
-	base, err := instancesFolder(rep.Config.InstancePrefix(), repo.Dir())
+	ci, err := openCopyInstance(ctx, rep, repo.Dir(), "proctor-mutant", copyTimes{up: o.upTimeout, down: o.downTimeout, ready: o.readyTimeout, start: o.startTimeout, inImages: o.inImages}, stderr)
 	if err != nil {
-		return refuse("instance folders: " + err.Error())
+		return refuse(err.Error())
 	}
-	here, err := checkoutFolder(base, repo.Dir())
-	if err != nil {
-		return refuse("instance folders: " + err.Error())
-	}
-	shared := filepath.Join(here, sharedDir)
-	if err := privateFolder(shared); err != nil {
-		return refuse("the shared folder: " + err.Error())
-	}
-	slots, err := lifecycle.AcquireSlots(base, 1, model.MaxSlots, keptAt(base))
-	if err != nil {
-		return refuse("instance slots: " + err.Error())
-	}
-	defer slots.Release()
-	inst := model.NewInstance(rep.Config.InstancePrefix(), slots.Indexes[0])
-	home := slotHome(base, inst.Index)
-	inst.Dir = filepath.Join(home, "state")
-	kept := ""
-	if leftUp(home) {
-		kept = filepath.Join(base, model.InstanceNumber(inst.Index)+"."+recoverLog)
-		vars := lifecycle.ScriptEnv("PROCTOR_INSTANCE="+strconv.Itoa(inst.Index), "PROCTOR_INSTANCES=1", "PROCTOR_INSTANCE_NAME="+inst.Name,
-			"PROCTOR_INSTANCE_DIR="+inst.Dir, lifecycle.EnvFileVar+"="+filepath.Join(home, "env"), lifecycle.SharedDirVar+"="+shared, lifecycle.CheckoutVar+"="+repo.Dir())
-		r := runLogged(context.WithoutCancel(ctx), nil, filepath.Join(repo.Dir(), filepath.FromSlash(envDown)), repo.Dir(), kept, o.downTimeout, vars)
-		fmt.Fprintf(stderr, "proctor: instance %d's last run never ran its down script, so it ran first: %s; see %s\n", inst.Index, scriptLine(&r), filepath.Join(home, recoverLog))
-	}
-	if err := homeFolder(home, inst.Dir, kept); err != nil {
-		return refuse("instance folder: " + err.Error())
-	}
-	opt := runner.Options{ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true), LookupEnv: os.LookupEnv, RepoDir: repo.Dir(),
-		ProtectedRoot: rep.ProtectedRoot, Instance: &inst, Scrub: runner.NewSharedScrub()}
-	abs := func(p string) string { return filepath.Join(repo.Dir(), filepath.FromSlash(p)) }
+	defer ci.release()
 	plan := mutate.Plan{
-		Env: []string{"PROCTOR_INSTANCE=" + strconv.Itoa(inst.Index), "PROCTOR_INSTANCES=1", "PROCTOR_INSTANCE_NAME=" + inst.Name, "PROCTOR_INSTANCE_DIR=" + inst.Dir,
-			lifecycle.SharedDirVar + "=" + shared},
-		SharedDir:   shared,
-		InstanceDir: inst.Dir,
-		RepoDir:     repo.Dir(), Files: files, Mutants: mutants,
-		Up: envUp, Down: envDown, LogDir: home, Marker: filepath.Join(home, upMarker),
-		UpTimeout: o.upTimeout, DownTimeout: o.downTimeout, KeepGoing: o.keepGoing, Describe: assertionText,
+		RepoDir: repo.Dir(), Files: files, Mutants: mutants, SharedDir: ci.shared, Copy: ci.env,
+		Prepare: ci.prepare, PrepareLock: ci.prepareLock, KeepGoing: o.keepGoing, Describe: assertionText,
 		Scenarios: func(ctx context.Context, copyDir string, written map[string]string, mu *model.Mutant) (*runner.Outcome, error) {
-			b, err := readBinding(inst.Text(model.InstanceBinding))
-			if err != nil {
-				return nil, err
-			}
-			mutantOpt := opt
-			mutantOpt.LookupEnv = func(name string) (string, bool) {
-				if v, ok := written[name]; ok {
-					return v, true
-				}
-				return os.LookupEnv(name)
-			}
-			mutantOpt.Checkout = copyDir
-			mutantOpt.Subset = len(picked) > 0
-			run := specs
+			run, subset := specs, len(picked) > 0
 			switch {
 			case o.killedByOnly && mu != nil && len(mu.KilledBy) > 0:
-				run = onlyScenarios(specs, mu.KilledBy)
-				mutantOpt.Subset = true
+				run, subset = onlyScenarios(specs, mu.KilledBy), true
 			case mu == nil && baselineIDs != nil:
-				run = baseline
-				mutantOpt.Subset = true
+				run, subset = baseline, true
 			}
-			iq := newInstanceQueue(rep, run, 1)
-			mutantOpt.Queue, mutantOpt.Placed = iq.queue, iq.placed
-			rn, err := runner.New(rep.Config, run, b, mutantOpt)
-			if err != nil {
-				return nil, err
-			}
-			defer rn.Close()
-			part := runner.Part{Instance: inst, Outcome: rn.Run(ctx)}
-			stoppedPart(&part, rn)
-			runner.AddLeftOver(iq.queue, []runner.Part{part})
-			return runner.Combine(part.Outcome.RunID, []runner.Part{part}, run, iq.placed, manifestOrder(rep)), nil
+			return ci.run(ctx, rep, run, copyDir, written, subset)
 		},
-	}
-	if envPrepare != "" {
-		plan.Prepare, plan.PrepareLock = abs(envPrepare), filepath.Join(base, "prepare.lock")
 	}
 	if !o.noProgress {
 		mp := &mutateProgress{w: stderr}
@@ -242,13 +177,13 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	out, err := mutate.Run(ctx, plan)
 	ended := time.Now().UTC()
 	if err != nil {
-		if _, ok := errors.AsType[*mutate.TreeError](err); ok {
+		if _, ok := errors.AsType[*workcopy.TreeError](err); ok {
 			return refuse(err.Error())
 		}
 		fmt.Fprintln(stderr, "proctor mutate: "+safe(err.Error()))
 		return reportRefusal(o.report, false, false, exitError, err.Error(), stdout, stderr)
 	}
-	fillMutateTails(out, opt.Scrub)
+	fillMutateTails(out, ci.opt.Scrub)
 	aborted := ctx.Err() != nil
 	if aborted && out.ExitCode == exitOK {
 		out.ExitCode = exitError
@@ -310,13 +245,13 @@ func writeMutate(w, stderr io.Writer, asJSON bool, doc mutateDoc) int {
 	}
 	if doc.Prepare != nil {
 		fmt.Fprintf(w, "Prepare:         %s\n", scriptLine(&doc.Prepare.Script))
-		writeMutateTails(w, doc.Prepare, nil, "                 ")
+		writeScriptTails(w, "                 ", doc.Prepare)
 	}
 	if doc.Logs != "" {
 		fmt.Fprintf(w, "Logs:            %s\n", safe(doc.Logs))
 	}
 	fmt.Fprintf(w, "Baseline:        %s\n", safe(resultLine(doc.Baseline)+baselineScope(doc.Selected)+scriptLogs(doc.Baseline)))
-	writeMutateTails(w, doc.Baseline.Up, doc.Baseline.Down, "                 ")
+	writeScriptTails(w, "                 ", doc.Baseline.Up, doc.Baseline.Down)
 	for _, f := range doc.Baseline.Failures {
 		fmt.Fprintf(w, "                 %s\n", safe(failureLine(f)))
 	}
@@ -333,7 +268,7 @@ func writeMutate(w, stderr io.Writer, asJSON bool, doc mutateDoc) int {
 			fmt.Fprintf(w, "  %-12s %-16s %s\n", "", "", safe("first error: "+errorLine(*r.FirstError)))
 		}
 		if r.Verdict != mutate.NotRun {
-			writeMutateTails(w, r.Up, r.Down, strings.Repeat(" ", 32))
+			writeScriptTails(w, strings.Repeat(" ", 32), r.Up, r.Down)
 		}
 	}
 	if doc.Stopped != "" {
@@ -377,9 +312,20 @@ func mutantLine(r mutate.Result) string {
 
 func fillMutateTails(out *mutate.Outcome, scrub *runner.SharedScrub) {
 	hidden := sensitiveEnv()
-	fill := func(sc *mutate.Script, hide []string) {
+	fillScriptTails(scrub, hidden, out.Prepare)
+	results := []*mutate.Result{&out.Baseline}
+	for i := range out.Mutants {
+		results = append(results, &out.Mutants[i])
+	}
+	for _, r := range results {
+		fillScriptTails(scrub, append(append([]string{}, hidden...), r.Hidden()...), r.Up, r.Down)
+	}
+}
+
+func fillScriptTails(scrub *runner.SharedScrub, hide []string, scripts ...*workcopy.Script) {
+	for _, sc := range scripts {
 		if sc == nil || sc.OK() || sc.Log == "" {
-			return
+			continue
 		}
 		lines := logTail(sc.Log)
 		for i, line := range lines {
@@ -387,20 +333,10 @@ func fillMutateTails(out *mutate.Outcome, scrub *runner.SharedScrub) {
 		}
 		sc.LogTail = lines
 	}
-	fill(out.Prepare, hidden)
-	results := []*mutate.Result{&out.Baseline}
-	for i := range out.Mutants {
-		results = append(results, &out.Mutants[i])
-	}
-	for _, r := range results {
-		hide := append(append([]string{}, hidden...), r.Hidden()...)
-		fill(r.Up, hide)
-		fill(r.Down, hide)
-	}
 }
 
-func writeMutateTails(w io.Writer, up, down *mutate.Script, indent string) {
-	for _, sc := range []*mutate.Script{up, down} {
+func writeScriptTails(w io.Writer, indent string, scripts ...*workcopy.Script) {
+	for _, sc := range scripts {
 		if sc != nil && !sc.OK() && sc.Log != "" {
 			writeTail(w, indent, sc.Log, sc.LogTail)
 		}
@@ -409,7 +345,7 @@ func writeMutateTails(w io.Writer, up, down *mutate.Script, indent string) {
 
 func scriptLogs(r mutate.Result) string {
 	var logs []string
-	for _, sc := range []*mutate.Script{r.Up, r.Down} {
+	for _, sc := range []*workcopy.Script{r.Up, r.Down} {
 		if sc != nil && !sc.OK() && sc.Log != "" {
 			logs = append(logs, sc.Log)
 		}

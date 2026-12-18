@@ -1,0 +1,11 @@
+tables:
+  - id: NAME-T01
+    name: a name of 1 to 20 characters is accepted
+    do: cli.run
+    with: { command: name, args: ["${row.name}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "accepted\n" } }
+    columns: [case, name]
+    rows:
+      - [N-001, a]
+      - [N-002, abc]
+      - [N-003, abcdefghij]

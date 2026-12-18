@@ -1,0 +1,152 @@
+scenarios:
+  - id: DSC-001
+    name: discover generates table cases, finds the boundary the hand rows miss, and shrinks it to the exact value, the same way for the same seed
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-found }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: counterexample
+            $.stdout_json.command: discover
+            $.stdout_json.mode: local
+            $.stdout_json.complete: true
+            $.stdout_json.generator.version: 1
+            $.stdout_json.seeds: [1]
+            $.stdout_json.families[0].table: NAME-T01
+            $.stdout_json.families[0].requested: 12
+            $.stdout_json.families[0].executed: 12
+            $.stdout_json.families[0].discarded: 0
+            $.stdout_json.families[0].required: [{ class: name.max, exercised: true }]
+            $.stdout_json.counterexamples[0].table: NAME-T01
+            $.stdout_json.counterexamples[0].case: gen-1-5
+            $.stdout_json.counterexamples[0].assertion: { step: case, kind: equal, target: $.exit_code, message: "value differs: expected 0, got 1" }
+            $.stdout_json.counterexamples[0].original.row: "[gen-1-5, 'sGoi.NG/XPy[XD0{d;C_']"
+            $.stdout_json.counterexamples[0].shrunk.row: "[gen-1-5, aaaaaaaaaaaaaaaaaaaa]"
+            $.stdout_json.counterexamples[0].shrink.result: minimal
+          length: { $.stdout_json.counterexamples: 1 }
+      - id: terminal
+        do: cli.run
+        with: { command: discover-found-terminal }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 1 }
+          contains:
+            $.stdout_text:
+              - "COUNTEREXAMPLE  NAME-T01 case gen-1-5 (seed 1): step case: equal $.exit_code: value differs: expected 0, got 1"
+              - "  shrunk:   [gen-1-5, aaaaaaaaaaaaaaaaaaaa]  (minimal after "
+              - "Found 1 counterexample(s) in 12 generated cases that ran, from seeds 1"
+              - "RESULT: COUNTEREXAMPLE (exit 1, local, non-authoritative)"
+
+  - id: DSC-002
+    name: a campaign that finds nothing says how many generated cases ran from which seeds, exercises every required class, including edited files, and exits 0
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-nothing }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: no_counterexample
+            $.stdout_json.complete: true
+            $.stdout_json.counterexamples: []
+            $.stdout_json.summary: found no counterexample in 30 generated cases that ran, from seeds 1, 2
+            $.stdout_json.families[0].table: NAME-T02
+            $.stdout_json.families[0].seeds[1].duplicate: 2
+            $.stdout_json.families[0].required: [{ class: name.min, exercised: true }, { class: name.max, exercised: true }, { class: name.spaces, exercised: true }]
+            $.stdout_json.families[1].table: FILE-T01
+            $.stdout_json.families[1].executed: 16
+            $.stdout_json.families[1].required: [{ class: settings.edited, exercised: true }]
+          length: { $.stdout_json.families: 2 }
+
+  - id: DSC-003
+    name: a campaign whose every generated case the checks refuse is inconclusive, exit 2, never a pass, and names the required class nothing exercised
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-inconclusive }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: inconclusive
+            $.stdout_json.counterexamples: []
+            $.stdout_json.families[0].generated: 10
+            $.stdout_json.families[0].discarded: 10
+            $.stdout_json.families[0].executed: 0
+            $.stdout_json.families[0].required: [{ class: name.control, exercised: false }]
+            $.stdout_json.inconclusive:
+              - "table NAME-T03, seed 1: no generated case ran to a pass or a failure"
+              - "table NAME-T03: required class name.control wasn't exercised by any generated case that ran"
+          matches: { "$.stdout_json.families[0].discards[0].reason": "refused by the drivers' checks: CLI-03: .*" }
+
+  - id: DSC-004
+    name: a saved report's counterexample replays row for row, and its promoted row fails again when run without the generator
+    steps:
+      - id: replay
+        do: cli.run
+        with: { command: discover-replay-promote }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: counterexample
+            $.stdout_json.replayed[0]: { table: NAME-T01, case: gen-1-5, row: original, status: reproduces, assertion: { step: case, kind: equal, target: $.exit_code, message: "value differs: expected 0, got 1" } }
+            $.stdout_json.replayed[1].row: shrunk
+            $.stdout_json.replayed[1].status: reproduces
+            $.stdout_json.promoted[0].case: gen-1-5
+            $.stdout_json.promoted[0].rerun: reproduces
+          contains:
+            $.stderr_text:
+              - "first run exit 1"
+              - "table: NAME-T01\nrows:\n  - [gen-1-5, aaaaaaaaaaaaaaaaaaaa]\n"
+
+  - id: DSC-005
+    name: discover refuses CI, --authoritative, a configuration without a campaign, a campaign part it doesn't run, an invalid campaign and a promote folder inside the repository
+    steps:
+      - id: ci
+        do: cli.run
+        with: { command: discover-ci }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.errors: ["CI is set: proctor discover runs in local mode only, never in CI, since its scripts build and start the application from a copy of the working tree"]
+      - id: authoritative
+        do: cli.run
+        with: { command: discover-authoritative }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.errors: ["--authoritative isn't available: discover runs in local mode only, and what it finds never changes a verdict"]
+      - id: no-campaign
+        do: cli.run
+        with: { command: discover-no-campaign }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.errors: ["proctor/environments/selfcheck/run/proctor.yaml has no discovery key, so there is no campaign to run; add one that names the discovery file, as the discovery guide shows"]
+      - id: unrun
+        do: cli.run
+        with: { command: discover-unrun }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.errors: ["proctor/environments/selfcheck/discover-unrun/discovery.yaml has catalogue, which this build of proctor discover doesn't run; it runs only cases"]
+      - id: invalid
+        do: cli.run
+        with: { command: discover-invalid }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.report.findings[0].rule: DSC-02
+            $.stdout_json.report.findings[1].rule: DSC-03
+      - id: promote-inside
+        do: cli.run
+        with: { command: discover-promote-inside }
+        expect:
+          equal: { $.exit_code: 3 }
+          matches: { "$.stdout_json.errors[0]": "--promote proctor/environments/selfcheck/discover-bug/promoted is inside the repository \\(.*\\); write the rows outside it, so a code owner reads each one before it goes into a specification" }

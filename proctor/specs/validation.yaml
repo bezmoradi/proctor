@@ -1312,7 +1312,7 @@ scenarios:
             $.exit_code: 3
             $.stdout_json.result: "invalid"
             $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-fields/discovery.yaml, message: "seeds is required with sequences: list 1 to 16 seeds, such as seeds: [1, 2, 3]" }
-            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-fields/discovery.yaml, message: "budget.cases is required: the most generated cases to run, 1 to 10000" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-fields/discovery.yaml, message: "budget.cases is required: the most generated cases to run for each seed, 1 to 10000" }
             $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-fields/discovery.yaml, message: "budget.wall: \"2h\" is not a duration with a unit (ms, s or m), such as 500ms or 10s" }
             $.stdout_json.report.findings[3]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-fields/discovery.yaml, message: "budget.shrink is required: the most runs spent shrinking each counterexample, 0 to 10000" }
           length:

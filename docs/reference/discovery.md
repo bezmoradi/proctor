@@ -63,7 +63,7 @@ A name the file gives is looked up in the specifications the manifest lists: a s
 |---|---|---|
 | `version` | The format's version | `1`; required |
 | `seeds` | The seeds generation starts from; each seed gives the same cases every time | 1 to 16 distinct whole numbers, each 1 to 9223372036854775807; required with `cases`, `sequences` or `differential`, refused without them |
-| `budget` | `cases`, the most generated cases to run; `wall`, the longest the campaign may take; `shrink`, the most runs spent shrinking each counterexample | All three required: `cases` 1 to 10000, `wall` a duration (`ms`, `s` or `m`) from `1s` to `1440m`, `shrink` 0 to 10000; required with `seeds`; refused without `cases`, `sequences` or `differential` |
+| `budget` | `cases`, the most generated cases to run for each seed; `wall`, the longest the campaign may take; `shrink`, the most runs spent shrinking each counterexample | All three required: `cases` 1 to 10000, `wall` a duration (`ms`, `s` or `m`) from `1s` to `1440m`, `shrink` 0 to 10000; required with `seeds`; refused without `cases`, `sequences` or `differential` |
 | `cases` | Tables whose cases are generated, one entry per table | See [Cases](#cases) |
 | `checkpoints` | Scenarios after each of whose steps the environment invariants are checked | Distinct scenario ids, not tables |
 | `implications` | Claims that must hold on a step's fact whenever a condition on it holds | See [Implications](#implications) |
@@ -79,7 +79,7 @@ A name the file gives is looked up in the specifications the manifest lists: a s
 | `table` | The id of a table in a listed specification | Required; each table once |
 | `domains` | One domain for each of the table's columns but the first, which holds the case id: exactly one of `text`, `int`, `enum` and `file` | Required; every such column, and no other |
 | `required` | The classes a run must exercise, from those the domains declare | Optional; each declared, none twice |
-| `max_discard` | The most of the generated cases, as a fraction, the checks may refuse | Optional; a number from 0 to 1 |
+| `max_discard` | The most of the distinct generated cases, as a fraction, that may be [discarded](../guides/discovery.md#how-a-run-goes) before the run is inconclusive | Optional; a number from 0 to 1. Without it there is no limit, but a seed whose every generated case was discarded is inconclusive whatever `max_discard` says |
 
 | Domain | Fields | Limits | Classes it declares |
 |---|---|---|---|
@@ -131,3 +131,7 @@ A name the file gives is looked up in the specifications the manifest lists: a s
 | `id` | The entry's id | Required, unique in the catalogue; a scenario id's form |
 | `requirement` | The requirement in words | Required, not blank |
 | `checked_by` | What checks it: scenarios, tables, table cases (`<table>/<case>`), environment invariants and mutants, by id | Required, not empty, none twice, each one that exists; a requirement nothing checks is drift |
+
+## How proctor discover runs it
+
+`proctor discover` runs the campaign's `cases`, in local mode only: for each seed it generates `budget.cases` rows, split evenly between the tables, runs them against the application from a copy of the working tree, and shrinks each counterexample in at most `budget.shrink` runs, all within `budget.wall` from the end of the environment's `up`. [Discovering cases](../guides/discovery.md) covers choosing domains, the values each one gives, what counts as a counterexample or a discard, shrinking, reading the result, and replaying and promoting what it finds.

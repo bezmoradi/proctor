@@ -2,6 +2,8 @@ package mutate
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +14,7 @@ import (
 	"proctor/internal/lifecycle"
 	"proctor/internal/model"
 	"proctor/internal/runner"
+	"proctor/internal/workcopy"
 )
 
 type Verdict string
@@ -28,11 +31,6 @@ const (
 
 const BaselineID = model.BaselineID
 
-type Script struct {
-	lifecycle.Script
-	LogTail []string `json:"log_tail,omitempty"`
-}
-
 type FileHash struct {
 	File   string `json:"file"`
 	Before string `json:"sha256_before"`
@@ -40,23 +38,23 @@ type FileHash struct {
 }
 
 type Result struct {
-	ID          string          `json:"id"`
-	Title       string          `json:"title,omitempty"`
-	Verdict     Verdict         `json:"verdict"`
-	Message     string          `json:"message,omitempty"`
-	KilledBy    []string        `json:"killed_by,omitempty"`
-	Edits       []model.Edit    `json:"edits,omitempty"`
-	Failed      []string        `json:"failed_scenarios"`
-	Failures    []Failure       `json:"failures,omitempty"`
-	Errors      []string        `json:"error_scenarios,omitempty"`
-	FirstError  *Failure        `json:"first_error,omitempty"`
-	Files       []FileHash      `json:"files,omitempty"`
-	Up          *Script         `json:"up,omitempty"`
-	Down        *Script         `json:"down,omitempty"`
-	LeftRunning []string        `json:"left_running,omitempty"`
-	RunResult   string          `json:"run_result,omitempty"`
-	Summary     *runner.Summary `json:"summary,omitempty"`
-	DurationMS  int64           `json:"duration_ms"`
+	ID          string           `json:"id"`
+	Title       string           `json:"title,omitempty"`
+	Verdict     Verdict          `json:"verdict"`
+	Message     string           `json:"message,omitempty"`
+	KilledBy    []string         `json:"killed_by,omitempty"`
+	Edits       []model.Edit     `json:"edits,omitempty"`
+	Failed      []string         `json:"failed_scenarios"`
+	Failures    []Failure        `json:"failures,omitempty"`
+	Errors      []string         `json:"error_scenarios,omitempty"`
+	FirstError  *Failure         `json:"first_error,omitempty"`
+	Files       []FileHash       `json:"files,omitempty"`
+	Up          *workcopy.Script `json:"up,omitempty"`
+	Down        *workcopy.Script `json:"down,omitempty"`
+	LeftRunning []string         `json:"left_running,omitempty"`
+	RunResult   string           `json:"run_result,omitempty"`
+	Summary     *runner.Summary  `json:"summary,omitempty"`
+	DurationMS  int64            `json:"duration_ms"`
 
 	infraStop string
 	hide      []string
@@ -93,31 +91,25 @@ type Event struct {
 }
 
 type Outcome struct {
-	Prepare   *Script         `json:"prepare,omitempty"`
-	Logs      string          `json:"logs,omitempty"`
-	Baseline  Result          `json:"baseline"`
-	Mutants   []Result        `json:"mutants"`
-	Counts    map[Verdict]int `json:"counts"`
-	Stopped   string          `json:"stopped,omitempty"`
-	Leftovers []string        `json:"leftovers,omitempty"`
-	ExitCode  int             `json:"exit_code"`
+	Prepare   *workcopy.Script `json:"prepare,omitempty"`
+	Logs      string           `json:"logs,omitempty"`
+	Baseline  Result           `json:"baseline"`
+	Mutants   []Result         `json:"mutants"`
+	Counts    map[Verdict]int  `json:"counts"`
+	Stopped   string           `json:"stopped,omitempty"`
+	Leftovers []string         `json:"leftovers,omitempty"`
+	ExitCode  int              `json:"exit_code"`
 }
 
 type Plan struct {
 	RepoDir     string
 	Files       []string
 	Prepare     string
-	Up, Down    string
 	PrepareLock string
-	LogDir      string
-	Marker      string
-	Mutants     []model.Mutant
-	UpTimeout   time.Duration
-	DownTimeout time.Duration
-	KeepGoing   bool
-	Env         []string
 	SharedDir   string
-	InstanceDir string
+	Copy        workcopy.Env
+	Mutants     []model.Mutant
+	KeepGoing   bool
 	Progress    func(Event)
 	Describe    func(runner.Assertion) string
 	Scenarios   func(ctx context.Context, dir string, env map[string]string, m *model.Mutant) (*runner.Outcome, error)
@@ -127,20 +119,20 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 	if err := lifecycle.Supported(); err != nil {
 		return nil, err
 	}
-	src, err := snapshot(p.RepoDir, p.Files)
+	src, err := workcopy.Snapshot(p.RepoDir, p.Files)
 	if err != nil {
 		return nil, err
 	}
 	out := &Outcome{Mutants: []Result{}, Counts: map[Verdict]int{}}
 	defer func() {
-		if err := removeTree(src); err != nil {
+		if err := workcopy.RemoveTree(src); err != nil {
 			out.Leftovers = append(out.Leftovers, src)
 		}
 	}()
-	out.Logs = p.LogDir
+	out.Logs = p.Copy.LogDir
 	total := len(p.Mutants)
 	if p.Prepare != "" {
-		out.Prepare = p.prepare(ctx)
+		out.Prepare = p.Copy.Prepare(ctx, p.Prepare, p.PrepareLock, p.RepoDir, p.SharedDir)
 	}
 	if out.Prepare != nil && !out.Prepare.OK() {
 		why := "the prepare script " + out.Prepare.Problem()
@@ -199,28 +191,6 @@ func (p Plan) event(ev Event) {
 	}
 }
 
-func (p Plan) prepare(ctx context.Context) *Script {
-	logPath := filepath.Join(p.LogDir, "prepare.log")
-	release, err := lifecycle.Lock(ctx, p.PrepareLock)
-	if err != nil {
-		return &Script{Path: p.Prepare, ExitCode: -1, Error: "couldn't take its lock: " + err.Error(), Log: logPath}
-	}
-	defer release()
-	s := p.script(ctx, nil, p.Prepare, p.RepoDir, nil, lifecycle.ScriptEnv("PROCTOR_INSTANCES=1", lifecycle.SharedDirVar+"="+p.SharedDir, lifecycle.CheckoutVar+"="+p.RepoDir), p.UpTimeout, logPath)
-	return &s
-}
-
-func (p Plan) script(ctx context.Context, g *lifecycle.Group, path, workDir string, args, env []string, timeout time.Duration, logPath string) Script {
-	f, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return Script{Path: path, ExitCode: -1, Error: "cannot open its log: " + err.Error(), Log: logPath}
-	}
-	defer f.Close()
-	s := g.Run(ctx, path, workDir, args, env, timeout, f)
-	s.Log = logPath
-	return Script{Script: s}
-}
-
 func describe(r Result) string {
 	s := string(r.Verdict)
 	if r.Message != "" {
@@ -238,91 +208,29 @@ func (p Plan) one(ctx context.Context, src string, m *model.Mutant, out *Outcome
 		res = Result{ID: m.ID, Title: m.Title, KilledBy: m.KilledBy, Edits: m.Edits, Failed: []string{}}
 	}
 	defer func() { res.DurationMS = time.Since(began).Milliseconds() }()
-	dir, err := os.MkdirTemp("", "proctor-mutant-*")
-	if err != nil {
-		res.Verdict, res.Message = Errored, "cannot create the copy: "+err.Error()
-		res.infraStop = "the copy for " + label + " couldn't be created: " + err.Error()
-		return res
-	}
-	defer func() {
-		if err := removeTree(dir); err != nil {
-			out.Leftovers = append(out.Leftovers, dir)
-		}
-	}()
-	if err := clone(src, dir); err != nil {
-		res.Verdict, res.Message = Errored, "cannot copy the working tree: "+err.Error()
-		res.infraStop = "the copy for " + label + " couldn't be made: " + err.Error()
-		return res
-	}
+	var edit func(dir string) error
 	if m != nil {
-		files, err := applyEdits(dir, m.Edits)
-		res.Files = files
-		if err != nil {
-			res.Verdict, res.Message = Errored, err.Error()
-			return res
+		edit = func(dir string) error {
+			files, err := applyEdits(dir, m.Edits)
+			res.Files = files
+			return err
 		}
 	}
-	envDir, err := os.MkdirTemp("", "proctor-mutant-env-*")
-	if err != nil {
-		res.Verdict, res.Message = Errored, "cannot create the folder for PROCTOR_ENV_FILE: "+err.Error()
-		res.infraStop = "the PROCTOR_ENV_FILE folder for " + label + " couldn't be created: " + err.Error()
-		return res
-	}
-	defer func() {
-		if err := os.RemoveAll(envDir); err != nil {
-			out.Leftovers = append(out.Leftovers, envDir)
-		}
-	}()
-	envFile := filepath.Join(envDir, "env")
-	if err := os.WriteFile(envFile, nil, 0o600); err != nil {
-		res.Verdict, res.Message = Errored, "cannot create PROCTOR_ENV_FILE: "+err.Error()
-		res.infraStop = "PROCTOR_ENV_FILE for " + label + " couldn't be created: " + err.Error()
-		return res
-	}
-	if p.InstanceDir != "" {
-		if err := emptyFolder(p.InstanceDir); err != nil {
-			res.Verdict, res.Message = Errored, "cannot empty PROCTOR_INSTANCE_DIR: "+err.Error()
-			res.infraStop = "PROCTOR_INSTANCE_DIR for " + label + " couldn't be emptied: " + err.Error()
-			return res
+	vars := func(dir string) []string { return []string{"PROCTOR_MUTANT=" + label, "PROCTOR_MUTANT_DIR=" + dir} }
+	c := p.Copy.Start(ctx, src, label, vars, edit, func(ctx context.Context, dir string, env map[string]string) {
+		run, err := p.Scenarios(ctx, dir, env, m)
+		judge(&res, run, err, m != nil, p.Describe)
+	})
+	out.Leftovers = append(out.Leftovers, c.Leftovers...)
+	res.Up, res.Down, res.LeftRunning, res.hide = c.Up, c.Down, c.LeftRunning, c.Hidden
+	if c.Problem != "" {
+		res.Verdict, res.Message, res.infraStop = Errored, c.Problem, c.Stop
+		if c.Up != nil && !c.Up.OK() {
+			res.infraStop = upStop(c.Up, label, m != nil, p.KeepGoing, c.Interrupted)
 		}
 	}
-	group, err := lifecycle.HoldGroup()
-	if err != nil {
-		res.Verdict, res.Message = Errored, err.Error()
-		res.infraStop = err.Error()
-		return res
-	}
-	env := scriptEnv(label, dir, envFile, p.Env)
-	up, down, workDir := filepath.Join(dir, filepath.FromSlash(p.Up)), filepath.Join(dir, filepath.FromSlash(p.Down)), dir
-	if p.Marker != "" {
-		if err := os.WriteFile(p.Marker, nil, 0o600); err != nil {
-			_, _ = group.Stop()
-			res.Verdict, res.Message = Errored, "cannot mark the instance as started: "+err.Error()
-			res.infraStop = res.Message
-			return res
-		}
-	}
-	res.Up = new(p.script(ctx, group, up, workDir, nil, env, p.UpTimeout, filepath.Join(p.LogDir, label+".up.log")))
-	if res.Up.OK() {
-		vars, err := lifecycle.ReadEnvFile(envFile)
-		if err != nil {
-			res.Verdict, res.Message = Errored, "PROCTOR_ENV_FILE, as the up script left it: "+err.Error()
-		} else {
-			run, err := p.Scenarios(ctx, dir, vars, m)
-			judge(&res, run, err, m != nil, p.Describe)
-		}
-	} else {
-		res.Verdict, res.Message = Errored, "the up script "+res.Up.Problem()
-		res.infraStop = upStop(res.Up, label, m != nil, p.KeepGoing, ctx.Err() != nil)
-	}
-	res.Down = new(p.script(context.WithoutCancel(ctx), group, down, workDir, nil, env, p.DownTimeout, filepath.Join(p.LogDir, label+".down.log")))
-	left, gerr := group.Stop()
-	res.LeftRunning = left
-	if gerr != nil {
-		res.LeftRunning = append(res.LeftRunning, gerr.Error())
-	}
-	if !res.Down.OK() {
-		msg := "the down script " + res.Down.Problem()
+	if c.Down != nil && !c.Down.OK() {
+		msg := "the down script " + c.Down.Problem()
 		if res.Message != "" {
 			msg = res.Message + "; " + msg
 		}
@@ -331,17 +239,12 @@ func (p Plan) one(ctx context.Context, src string, m *model.Mutant, out *Outcome
 			res.Message += " (the run had been " + string(res.Verdict) + ")"
 		}
 		res.Verdict = Errored
-		res.infraStop = "the down script " + res.Down.Problem() + " for " + label + "; it may have left containers, processes or images behind, so no further copy was started"
-	} else if p.Marker != "" {
-		_ = os.Remove(p.Marker)
-	}
-	if !res.Up.OK() || !res.Down.OK() {
-		res.hide = lifecycle.EnvFileSecrets(envFile)
+		res.infraStop = "the down script " + c.Down.Problem() + " for " + label + "; it may have left containers, processes or images behind, so no further copy was started"
 	}
 	return res
 }
 
-func upStop(up *Script, label string, mutant, keepGoing, interrupted bool) string {
+func upStop(up *workcopy.Script, label string, mutant, keepGoing, interrupted bool) string {
 	stop := "the up script " + up.Problem() + " for " + label
 	switch {
 	case !mutant || interrupted:
@@ -499,13 +402,7 @@ func applyEdits(dir string, edits []model.Edit) ([]FileHash, error) {
 	return hashes, nil
 }
 
-func scriptEnv(label, dir, envFile string, extra []string) []string {
-	return lifecycle.ScriptEnv(append([]string{"PROCTOR_MUTANT=" + label, "PROCTOR_MUTANT_DIR=" + dir, lifecycle.EnvFileVar + "=" + envFile, lifecycle.CheckoutVar + "=" + dir}, extra...)...)
-}
-
-func emptyFolder(dir string) error {
-	if err := os.RemoveAll(dir); err != nil {
-		return err
-	}
-	return os.Mkdir(dir, 0o700)
+func sum(b []byte) string {
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:])
 }

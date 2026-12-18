@@ -1,9 +1,7 @@
-package mutate
+package workcopy
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -59,7 +57,7 @@ func gitEnv() []string {
 		"GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
 }
 
-func snapshot(repo string, files []string) (string, error) {
+func Snapshot(repo string, files []string) (string, error) {
 	real, err := filepath.EvalSymlinks(repo)
 	if err != nil {
 		return "", err
@@ -81,26 +79,28 @@ func snapshot(repo string, files []string) (string, error) {
 		case err != nil:
 			return "", err
 		case fi.Mode()&fs.ModeSymlink != 0:
-			return "", &TreeError{Msg: fmt.Sprintf("%s is a symbolic link; proctor mutate copies only regular files, so a copy with the link would build differently from the working tree", f)}
+			return "", &TreeError{Msg: fmt.Sprintf("%s is a symbolic link; Proctor copies only regular files, so a copy with the link would build differently from the working tree", f)}
 		case fi.IsDir():
-			return "", &TreeError{Msg: fmt.Sprintf("%s is a directory (a submodule or a nested repository); proctor mutate copies only regular files", f)}
+			return "", &TreeError{Msg: fmt.Sprintf("%s is a directory (a submodule or a nested repository); Proctor copies only regular files", f)}
 		case !fi.Mode().IsRegular():
-			return "", &TreeError{Msg: fmt.Sprintf("%s isn't a regular file (%s); proctor mutate copies only regular files", f, fi.Mode().Type())}
+			return "", &TreeError{Msg: fmt.Sprintf("%s isn't a regular file (%s); Proctor copies only regular files", f, fi.Mode().Type())}
 		}
 		if resolved, err := filepath.EvalSymlinks(full); err != nil {
 			return "", err
 		} else if resolved != full {
-			return "", &TreeError{Msg: fmt.Sprintf("%s is under a symbolic link to a directory; proctor mutate copies only regular files", f)}
+			return "", &TreeError{Msg: fmt.Sprintf("%s is under a symbolic link to a directory; Proctor copies only regular files", f)}
 		}
 		keep = append(keep, entry{rel: f, mode: fi.Mode().Perm()})
 	}
-	dir, err := os.MkdirTemp("", "proctor-mutate-source-*")
+	dir, err := os.MkdirTemp("", "proctor-copy-source-*")
 	if err != nil {
 		return "", err
 	}
 	for _, e := range keep {
 		if err := copyFile(filepath.Join(real, filepath.FromSlash(e.rel)), filepath.Join(dir, filepath.FromSlash(e.rel)), e.mode); err != nil {
-			removeTree(dir)
+			if rerr := RemoveTree(dir); rerr != nil {
+				return "", fmt.Errorf("%w; the partial copy %s couldn't be removed either: %v", err, dir, rerr)
+			}
 			return "", err
 		}
 	}
@@ -154,7 +154,7 @@ func copyFile(src, dst string, mode fs.FileMode) error {
 	return out.Close()
 }
 
-func removeTree(dir string) error {
+func RemoveTree(dir string) error {
 	if err := os.RemoveAll(dir); err == nil {
 		return nil
 	}
@@ -165,9 +165,4 @@ func removeTree(dir string) error {
 		return nil
 	})
 	return os.RemoveAll(dir)
-}
-
-func sum(b []byte) string {
-	h := sha256.Sum256(b)
-	return hex.EncodeToString(h[:])
 }

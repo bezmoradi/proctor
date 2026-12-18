@@ -15,6 +15,7 @@ import (
 	"proctor/internal/gitrepo"
 	"proctor/internal/mutate"
 	"proctor/internal/mutreport"
+	"proctor/internal/workcopy"
 )
 
 type mutantsHTMLOptions struct {
@@ -80,7 +81,7 @@ func mutantsHTMLRun(o mutantsHTMLOptions, args []string, stdout, stderr io.Write
 	if err != nil {
 		return refuse(exitInvalid, "--out "+err.Error())
 	}
-	files, err := mutate.ListFiles(repo.Dir())
+	files, err := workcopy.ListFiles(repo.Dir())
 	if err != nil {
 		return refuse(exitError, err.Error())
 	}
@@ -208,9 +209,20 @@ func readMutateReport(p string) (*mutateDoc, error) {
 }
 
 func htmlOutDir(p, root string, force bool) (string, error) {
-	abs, err := filepath.Abs(p)
+	real, inside, err := outsideFolder(p, root, force, "or --force to replace the pages' files in it")
 	if err != nil {
 		return "", err
+	}
+	if inside {
+		return "", fmt.Errorf("%s is inside the repository the report names (%s); the pages hold its source code, which shouldn't land in a commit, so write them outside it", p, root)
+	}
+	return real, nil
+}
+
+func outsideFolder(p, root string, force bool, forceHint string) (string, bool, error) {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return "", false, err
 	}
 	abs = filepath.Clean(abs)
 	existing := abs
@@ -220,53 +232,35 @@ func htmlOutDir(p, root string, force bool) (string, error) {
 		existing = filepath.Dir(abs)
 		pfi, err := os.Stat(existing)
 		if err != nil || !pfi.IsDir() {
-			return "", fmt.Errorf("%s: its folder %s doesn't exist; create it first", p, existing)
+			return "", false, fmt.Errorf("%s: its folder %s doesn't exist; create it first", p, existing)
 		}
 	case err != nil:
-		return "", err
+		return "", false, err
 	case fi.Mode()&fs.ModeSymlink != 0:
-		return "", fmt.Errorf("%s is a symbolic link; give a real folder, new or empty", p)
+		return "", false, fmt.Errorf("%s is a symbolic link; give a real folder, new or empty", p)
 	case !fi.IsDir():
-		return "", fmt.Errorf("%s isn't a folder", p)
+		return "", false, fmt.Errorf("%s isn't a folder", p)
 	default:
 		entries, err := os.ReadDir(abs)
 		if err != nil {
-			return "", err
+			return "", false, err
 		}
 		if len(entries) > 0 && !force {
-			return "", fmt.Errorf("%s isn't empty (%d entries); give a new or empty folder, or --force to replace the pages' files in it", p, len(entries))
+			hint := ""
+			if forceHint != "" {
+				hint = ", " + forceHint
+			}
+			return "", false, fmt.Errorf("%s isn't empty (%d entries); give a new or empty folder%s", p, len(entries), hint)
 		}
 	}
 	real, err := filepath.EvalSymlinks(existing)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	if existing != abs {
 		real = filepath.Join(real, filepath.Base(abs))
 	}
-	inside := func() bool {
-		if r, err := filepath.Rel(root, real); err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator)) {
-			return true
-		}
-		rfi, err := os.Stat(root)
-		if err != nil {
-			return true
-		}
-		for d := existing; ; {
-			if dfi, err := os.Stat(d); err == nil && os.SameFile(dfi, rfi) {
-				return true
-			}
-			up := filepath.Dir(d)
-			if up == d {
-				return false
-			}
-			d = up
-		}
-	}
-	if inside() {
-		return "", fmt.Errorf("%s is inside the repository the report names (%s); the pages hold its source code, which shouldn't land in a commit, so write them outside it", p, root)
-	}
-	return real, nil
+	return real, insideRepo(existing, real, root), nil
 }
 
 func readMutatedSources(root string, files []string, ms []mutate.Result) (map[string]string, error) {

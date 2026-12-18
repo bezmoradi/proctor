@@ -109,6 +109,51 @@ drivers:
           program: proctor
           args: [mutate, -c, proctor/environments/selfcheck/mutate-environment/proctor.yaml, --killed-by-only, --no-progress, --json]
           kind: observe
+        discover-found:
+          program: proctor
+          args: [discover, -c, proctor/environments/selfcheck/discover-bug/proctor.yaml, --no-progress, --json]
+          kind: observe
+        discover-found-terminal:
+          program: proctor
+          args: [discover, -c, proctor/environments/selfcheck/discover-bug/proctor.yaml, --no-progress]
+          kind: observe
+        discover-nothing:
+          program: proctor
+          args: [discover, -c, proctor/environments/selfcheck/discover-clean/proctor.yaml, --no-progress, --json]
+          kind: observe
+        discover-inconclusive:
+          program: proctor
+          args: [discover, -c, proctor/environments/selfcheck/discover-inconclusive/proctor.yaml, --no-progress, --json]
+          kind: observe
+        discover-replay-promote:
+          program: sh
+          args: [-c, 'd=$(mktemp -d) || exit 9; proctor discover -c proctor/environments/selfcheck/discover-bug/proctor.yaml --no-progress --report "$d/report.json" > /dev/null; echo "first run exit $?" >&2; proctor discover -c proctor/environments/selfcheck/discover-bug/proctor.yaml --no-progress --json --replay "$d/report.json" --promote "$d/promoted"; s=$?; cat "$d"/promoted/*.yaml >&2; rm -rf "$d"; exit $s']
+          kind: observe
+        discover-ci:
+          program: proctor
+          args: [discover, -c, proctor/environments/selfcheck/discover-bug/proctor.yaml, --json]
+          fixed_env: { CI: "true" }
+          kind: observe
+        discover-authoritative:
+          program: proctor
+          args: [discover, --authoritative, -c, proctor/environments/selfcheck/discover-bug/proctor.yaml, --json]
+          kind: observe
+        discover-no-campaign:
+          program: proctor
+          args: [discover, -c, proctor/environments/selfcheck/run/proctor.yaml, --json]
+          kind: observe
+        discover-unrun:
+          program: proctor
+          args: [discover, -c, proctor/environments/selfcheck/discover-unrun/proctor.yaml, --json]
+          kind: observe
+        discover-invalid:
+          program: proctor
+          args: [discover, -c, proctor/environments/selfcheck/discover-invalid/proctor.yaml, --json]
+          kind: observe
+        discover-promote-inside:
+          program: proctor
+          args: [discover, -c, proctor/environments/selfcheck/discover-bug/proctor.yaml, --promote, proctor/environments/selfcheck/discover-bug/promoted, --json]
+          kind: observe
         run-envfile:
           program: proctor
           args: [run, -c, proctor/environments/selfcheck/envfile/proctor.yaml, --no-progress, --json]

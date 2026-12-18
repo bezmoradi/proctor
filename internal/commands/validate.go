@@ -15,8 +15,8 @@ import (
 	"proctor/internal/integrity"
 	"proctor/internal/lifecycle"
 	"proctor/internal/model"
-	"proctor/internal/mutate"
 	"proctor/internal/runner"
+	"proctor/internal/workcopy"
 )
 
 type validateOptions struct {
@@ -173,7 +173,7 @@ func programState(r *integrity.Report, repoDir string, cs *integrity.CommitSourc
 		}
 		return integrity.WorkTreeState(repoDir, listed)
 	}
-	files, err := mutate.ListFiles(repoDir)
+	files, err := workcopy.ListFiles(repoDir)
 	if err != nil {
 		return func(string) (integrity.FileState, error) { return integrity.FileState{}, err }
 	}
@@ -194,7 +194,7 @@ func checkMutation(r *integrity.Report, repoDir string, src integrity.Source, li
 		r.CheckMutantFiles(repoDir, src, cs.FileState, lines)
 		return
 	}
-	files, err := mutate.ListFiles(repoDir)
+	files, err := workcopy.ListFiles(repoDir)
 	if err != nil {
 		r.CheckMutantFiles(repoDir, src, func(string) (integrity.FileState, error) { return integrity.FileState{}, err }, lines)
 		return

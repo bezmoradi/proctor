@@ -2,9 +2,9 @@
 
 ## Exit codes
 
-Exit codes: 0 passed, 1 a scenario failed, 2 an infrastructure error, 3 invalid input, 4 integrity violation. When several apply, 4 wins over 3, 3 over 1, and 1 over 2. Every local `RESULT:` line, from `validate`, `run` and `mutate`, ends `(exit <n>, local, non-authoritative)`, a run that stops before it sends anything included; a partial run's ends `(exit <n>, local, non-authoritative; <k> of <m> scenarios selected)` instead; a run with scenarios NOT_RUN `os_not_listed` adds `; <n> scenario(s) not run on <system> (os_not_listed)` before the closing parenthesis; and a [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s `(exit <n>, rehearsal, non-authoritative)`.
+Exit codes: 0 passed, 1 a scenario failed, 2 an infrastructure error, 3 invalid input, 4 integrity violation. When several apply, 4 wins over 3, 3 over 1, and 1 over 2. Every local `RESULT:` line, from `validate`, `run`, `mutate` and `discover`, ends `(exit <n>, local, non-authoritative)`, a run that stops before it sends anything included; a partial run's ends `(exit <n>, local, non-authoritative; <k> of <m> scenarios selected)` instead; a run with scenarios NOT_RUN `os_not_listed` adds `; <n> scenario(s) not run on <system> (os_not_listed)` before the closing parenthesis; and a [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s `(exit <n>, rehearsal, non-authoritative)`.
 
-On SIGINT or SIGTERM, `run` starts no new scenario, marks the rest NOT_RUN `aborted`, writes its report with `aborted: true` and exits 2 (1 if a scenario already failed); `mutate` likewise starts no new mutant. A panic inside a scenario makes it ERROR `internal` and the run goes on; a panic anywhere else exits 2 with `reason: internal`, and the report is still written.
+On SIGINT or SIGTERM, `run` starts no new scenario, marks the rest NOT_RUN `aborted`, writes its report with `aborted: true` and exits 2 (1 if a scenario already failed); `mutate` likewise starts no new mutant, and `discover` no new batch of rows or shrinking run, and both still run `down`. A panic inside a scenario makes it ERROR `internal` and the run goes on; a panic anywhere else exits 2 with `reason: internal`, and the report is still written.
 
 ## Terminal output
 
@@ -93,12 +93,13 @@ It is information only: the result stays PASS, because each such wait is written
 
 ## Reports
 
-Each command that takes `--json`, and `run` and `mutate` with `--report`, writes one JSON document:
+Each command that takes `--json`, and `run`, `mutate` and `discover` with `--report`, writes one JSON document:
 
 - `run --json` and a local `run --report` write [the run report](#the-run-report); `run --authoritative` writes [the authoritative report](#the-authoritative-report), and so does a [rehearsal](../guides/ci-github.md#rehearsing-a-run).
 - `validate --json` writes [the validate report](#the-validate-report).
 - `diff --json` writes [the diff report](#the-diff-report).
 - `mutate --report` writes [the mutate report](#the-mutate-report).
+- `discover --json` and `discover --report` write [the discover report](#the-discover-report).
 - `env up --json`, `env down --json` and `env status --json` write [the env report](#the-env-report).
 
 In the tables below, a field is always there unless its "When" column says otherwise; a field Proctor has nothing for may also be empty, `null` or left out. A table case is listed among the scenarios with its `table`, and named `<table>/<case>` in a list of IDs.
@@ -535,6 +536,39 @@ The baseline and each mutant:
 `failures` has one entry per scenario that FAILed, in run order: `scenario`, `table` for a table case, `reason` when the scenario or that step has one, and, from the first step that failed, `step`, `case`, `message` and `assertion` (`kind`, `target`, `claim`, and `message`, the line the terminal prints for it: what was expected and what came back, secrets and credentials shown as `[redacted]` as in a `run` report). A scenario that failed after its steps passed, such as on its application log or transcript, has only `reason` and `message`.
 
 `first_error`, on a copy whose verdict is `error` after its scenarios ran, names what kept it from a verdict: the first ERROR scenario, or else the first NOT_RUN one, with `scenario`, `table`, `result`, `reason`, `cause` and `message`, and `phase`, `step` and `case` from its first ERROR step; for `environment_not_ready`, `message` is the run's readiness message. The terminal prints it under the copy's line, and on its progress line, as `first error: <scenario> step <step>: ERROR (<reason>, cause <cause>): <message>` (feature `mutate.first_error`).
+
+### The discover report
+
+`discover --json` and `discover --report` ([Discovering cases](../guides/discovery.md)). A run refused before it starts writes what a refused `run` writes, with the reason in `errors`, and one stopped by `validate`'s findings writes the validate report's `report`.
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `result`, `exit_code` | text, number | | `no_counterexample` (0), `counterexample` (1), `inconclusive` (2), or `error` (2) when a script failed or the rows couldn't run |
+| `mode`, `command` | text | | `local` and `discover` |
+| `aborted` | boolean | after an interrupt | `true` |
+| `trust` | object | | `authoritative: false`, and why |
+| `provenance` | object | | `proctor_version`, `repository`, `config`, `discovery` (the campaign file), `sha256`, `started_at`, `ended_at` and `duration_ms` |
+| `replay`, `promote` | text | with `--replay`, `--promote` | the report replayed, and the folder rows were promoted to |
+| `logs` | text | | the folder of the scripts' logs |
+| `prepare`, `up`, `down` | object | when they ran | as the mutate report's `up`, with `log_tail` when one failed |
+| `left_running` | list of text | when there are any | as an instance's |
+| `generator` | object | | `version`, the generator's version, and `campaign_sha256`, a SHA-256 of the campaign's `version`, `seeds`, `budget` and `cases` |
+| `seeds`, `budget` | list, object | | the campaign's seeds and budget (`cases`, `wall`, `shrink`) |
+| `complete` | boolean | | `true` when nothing stopped or cut the run short |
+| `truncated` | text | when `budget.wall` ran out with rows left | why |
+| `families` | list of objects | | one per table in `cases`, below; empty with `--replay` |
+| `executed` | number | | the generated rows that ran to a pass or a failure |
+| `counterexamples` | list of objects | | below; with `--replay`, those whose shrunk row reproduces |
+| `replayed` | list of objects | with `--replay` | each row run again: `table`, `case`, `row` (`original` or `shrunk`), `status` (`reproduces`, `does_not_reproduce` or `discarded`), `reason`, and `assertion`, the one that failed |
+| `promoted` | list of objects | with `--promote` | `table`, `case`, `file` (the YAML written), `copy` (where each file cell's file goes), `rerun` (the row run again without the generator: `reproduces`, `does_not_reproduce` or `discarded`) and `reason` |
+| `inconclusive` | list of text | when the run was inconclusive or stopped | each reason |
+| `stopped` | text | when a script failed or the rows couldn't run | why |
+| `leftovers` | list of text | when a copy couldn't be removed | the folders left behind |
+| `summary` | text | | the summary line, such as `found no counterexample in 58 generated cases that ran, from seeds 1, 2, 3` |
+
+Each family: `table`, `specification`, `max_discard` when given, the counts `requested`, `generated`, `duplicate`, `discarded`, `executed`, `passed`, `failed` and `not_run`, summed over its seeds, `seeds` with the same counts for each `seed`, `required` (each `class` and whether it was `exercised`), `exercised` (every class of its domains that a row that ran hit) and `discards` (each discarded row's `case` and `reason`).
+
+Each counterexample: `table`, `specification`, `seed`, `case`, `assertion` (`step`, `kind`, `target` and `message`, as the terminal prints it), `original` and `shrunk` (each `row`, the row as one line of YAML, and `files`, each file cell's `column`, `path`, `edits` and `content`), `shrink` (`result`: `minimal`, `budget_spent` or `stopped`, `attempts`, the runs it took, and `reason` when stopped) and `also_failed`, the other generated rows that failed the same assertion.
 
 ### The env report
 

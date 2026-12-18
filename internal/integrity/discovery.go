@@ -317,7 +317,7 @@ func (f *discoveryFile) checkSeeds() {
 	}
 	switch {
 	case b.Cases == nil:
-		f.add(dscBudget, "budget.cases is required: the most generated cases to run, 1 to %d", model.MaxDiscoveryCases)
+		f.add(dscBudget, "budget.cases is required: the most generated cases to run for each seed, 1 to %d", model.MaxDiscoveryCases)
 	case *b.Cases < 1 || *b.Cases > model.MaxDiscoveryCases:
 		f.add(dscBudget, "budget.cases is %d; give 1 to %d", *b.Cases, model.MaxDiscoveryCases)
 	}
