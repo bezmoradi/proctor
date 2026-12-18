@@ -3,3 +3,5 @@ specifications:
     path: specs/users.yaml
   - id: auth
     path: specs/auth.yaml
+  - id: validation
+    path: specs/validation.yaml

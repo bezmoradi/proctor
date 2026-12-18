@@ -22,6 +22,14 @@ relations:
   - act: { driver: http, target: "/api/v1/users/{}" }
     shows:
       - { driver: db, target: app }
+invariants:
+  - id: user-names-valid
+    do: db.query
+    with:
+      connection: app
+      query: "SELECT count(*)::int AS n FROM users WHERE name IS NULL OR name = '' OR char_length(name) > 100 OR name ~ '[[:cntrl:]]'"
+    expect:
+      equal: { "$.rows[0].n": 0 }
 app_logs:
   levels: [ERROR, FATAL, PANIC]
 transcripts:
