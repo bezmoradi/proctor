@@ -51,7 +51,7 @@ catalogue:
     checked_by: [USR-T01, USR-005]
 ```
 
-The file is strict YAML, as the specifications are: a key the format doesn't take, a value of the wrong kind, a key with no value, a number or `true` where text goes, and empty text are refused. It must give `version` and at least one of `cases`, `checkpoints`, `implications`, `sequences`, `faults`, `differential` and `catalogue`; a list given must hold at least one entry. Each top-level key is a feature of its own ([Features](features.md)), so `validate` counts it toward the lowest release it names.
+The file is strict YAML, as the specifications are: a key the format doesn't take, a value of the wrong kind, a key with no value, a number or `true` where text goes, and empty text for a key the format names are refused (an `environment_var` value may be empty). It must give `version` and at least one of `cases`, `checkpoints`, `implications`, `sequences`, `faults`, `differential` and `catalogue`; a list given must hold at least one entry. Each of `cases`, `checkpoints`, `implications`, `sequences`, `faults`, `differential` and `catalogue` is a feature of its own ([Features](features.md)), so `validate` counts it toward the lowest release it names.
 
 A name the file gives is looked up in the specifications the manifest lists: a scenario by its id (a table's case is a scenario, named by its case id), a table by its id. While a listed specification can't be read whole (INT-15), the names aren't looked up, since a missing one may be in the part that wasn't read.
 
@@ -61,7 +61,7 @@ A name the file gives is looked up in the specifications the manifest lists: a s
 |---|---|---|
 | `version` | The format's version | `1`; required |
 | `seeds` | The seeds generation starts from; each seed gives the same cases every time | 1 to 16 distinct whole numbers, each 1 to 9223372036854775807; required with `cases`, `sequences` or `differential`, refused without them |
-| `budget` | `cases`, the most generated cases to run; `wall`, the longest the campaign may take; `shrink`, the most runs spent shrinking each counterexample | All three required: `cases` 1 to 10000, `wall` a duration (`ms`, `s` or `m`) from `1s` to `1440m`, `shrink` 0 to 10000; required with `seeds`, refused without them |
+| `budget` | `cases`, the most generated cases to run; `wall`, the longest the campaign may take; `shrink`, the most runs spent shrinking each counterexample | All three required: `cases` 1 to 10000, `wall` a duration (`ms`, `s` or `m`) from `1s` to `1440m`, `shrink` 0 to 10000; required with `seeds`; refused without `cases`, `sequences` or `differential` |
 | `cases` | Tables whose cases are generated, one entry per table | See [Cases](#cases) |
 | `checkpoints` | Scenarios after each of whose steps the environment invariants are checked | Distinct scenario ids, not tables |
 | `implications` | Claims that must hold on a step's fact whenever a condition on it holds | See [Implications](#implications) |
@@ -99,7 +99,7 @@ A name the file gives is looked up in the specifications the manifest lists: a s
 
 | Key | What it holds | Limits |
 |---|---|---|
-| `id` | The entry's id | Required, unique among sequences |
+| `id` | The entry's id | Required, unique among sequences; a scenario id's form |
 | `from` | The template scenario | Required; a scenario, not a table |
 | `operations` | The template's steps a sequence is made of, by id | 1 to 50 distinct ids of the scenario's `steps` |
 | `length` | `min` and `max`, the fewest and most steps in a sequence | Required; `1 <= min <= max <= 50` |
@@ -108,7 +108,7 @@ A name the file gives is looked up in the specifications the manifest lists: a s
 
 | Key | What it holds | Limits |
 |---|---|---|
-| `id` | The entry's id | Required, unique among faults |
+| `id` | The entry's id | Required, unique among faults; a scenario id's form |
 | `driver` | The fake that makes the fault | Required; a driver `proctor.yaml` declares with `official: fake` |
 | `fail` or `respond` | The arguments of the fake's `fail` or `respond` step ([Fakes](drivers/fakes.md)) | Exactly one, a non-empty mapping; the fake checks its arguments when it gets them |
 | `scenarios` | The scenarios the fault is added to | 1 to 100 distinct scenarios |
@@ -126,6 +126,6 @@ A name the file gives is looked up in the specifications the manifest lists: a s
 
 | Key | What it holds | Limits |
 |---|---|---|
-| `id` | The entry's id | Required, unique in the catalogue |
+| `id` | The entry's id | Required, unique in the catalogue; a scenario id's form |
 | `requirement` | The requirement in words | Required, not blank |
 | `checked_by` | What checks it: scenarios, tables, table cases (`<table>/<case>`), environment invariants and mutants, by id | Required, not empty, none twice, each one that exists; a requirement nothing checks is drift |

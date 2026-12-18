@@ -414,6 +414,9 @@ func (f *discoveryFile) checkDomains(where string, fam model.CaseFamily, t *mode
 			order = append(order, c)
 		}
 	}
+	if fam.Required != nil && len(fam.Required) == 0 {
+		f.add(dscCases, "%s: required is an empty list; name the classes that must be generated, or leave the key out", where)
+	}
 	seen := map[string]int{}
 	for i, req := range fam.Required {
 		if first, dup := seen[req]; dup {
@@ -472,6 +475,9 @@ func (f *discoveryFile) checkInt(dw string, d *model.IntDomain) {
 	if bounded && *d.Min > *d.Max {
 		f.add(dscCases, "%s: int.min %d is above int.max %d; correct one of them", dw, *d.Min, *d.Max)
 		bounded = false
+	}
+	if d.Boundaries != nil && len(d.Boundaries) == 0 {
+		f.add(dscCases, "%s: int.boundaries is an empty list; give the values to generate, or leave the key out", dw)
 	}
 	seen := map[int64]int{}
 	for i, b := range d.Boundaries {

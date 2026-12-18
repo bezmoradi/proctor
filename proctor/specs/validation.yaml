@@ -1575,3 +1575,17 @@ scenarios:
             $.stdout_json.report.findings[1]: { kind: 3, rule: EXE-01, path: proctor/environments/selfcheck/validation-raw-keys/specs/raw.yaml, message: "table R-T01 case one steps[0] (case): with: unknown key \"value\" (allowed: args, command, env, stdin)" }
           length:
             $.stdout_json.report.findings: 2
+
+  - id: VAL-052
+    name: validation refuses an empty required list and an empty boundaries list in a discovery campaign, which would check nothing
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-lists/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-lists/discovery.yaml, message: "cases[0] (table DL-T01): domain word: int.boundaries is an empty list; give the values to generate, or leave the key out" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-lists/discovery.yaml, message: "cases[0] (table DL-T01): required is an empty list; name the classes that must be generated, or leave the key out" }
+          length:
+            $.stdout_json.report.findings: 2
