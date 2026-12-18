@@ -289,6 +289,7 @@ var features = []feature{
 	{"int14.validate", "0.8.0"},
 	{"int15.every_problem", "0.9.0"},
 	{"int15.set_checks_skipped", "0.8.0"},
+	{"int15.text_values", "0.23.0"},
 	{"int16.protected_paths_hashed", "0.1.0"},
 	{"int21.act_shows", "0.8.0"},
 	{"int21.git_files", "0.8.0"},

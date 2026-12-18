@@ -1081,3 +1081,35 @@ scenarios:
             $.stdout_json.report.findings: { where: { rule: EXE-18 }, is: 8 }
           length:
             $.stdout_json.report.findings: 8
+
+  - id: VAL-037
+    name: validation refuses a number or true where a key takes text, and a key given empty text, at each one's line
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-text/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: INT-15, path: proctor/environments/selfcheck/validation-text/specs/text.yaml, message: "line 3: expected text, got 7 (a number); quote it, as \"7\", if you mean the text" }
+            $.stdout_json.report.findings[1].message: "line 5: expected text, got true (true or false); quote it, as \"true\", if you mean the text"
+            $.stdout_json.report.findings[2].rule: "INT-15"
+          contains:
+            $.stdout_json.report.findings[2].message: "line 7: timeout is empty text; leave the key out instead of giving it no value"
+          length:
+            $.stdout_json.report.findings: 3
+
+  - id: VAL-051
+    name: a key of a table's with named like a field of a YAML node, such as value or tag, is judged by the driver, not refused as a value that isn't text
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-raw-keys/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.report.findings[0]: { kind: 3, rule: EXE-01, path: proctor/environments/selfcheck/validation-raw-keys/specs/raw.yaml, message: "table R-T01 case one steps[0] (case): with: unknown key \"tag\" (allowed: args, command, env, stdin)" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: EXE-01, path: proctor/environments/selfcheck/validation-raw-keys/specs/raw.yaml, message: "table R-T01 case one steps[0] (case): with: unknown key \"value\" (allowed: args, command, env, stdin)" }
+          length:
+            $.stdout_json.report.findings: 2

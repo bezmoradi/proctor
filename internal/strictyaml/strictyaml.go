@@ -69,6 +69,7 @@ func Decode(data []byte, v any) error {
 			}
 		}
 	}
+	checkText(doc.Content[0], reflect.TypeOf(v), "", &errs)
 	if len(errs) == 0 {
 		return nil
 	}
@@ -173,6 +174,75 @@ func (sc schema) walk(t reflect.Type, where string, seen map[reflect.Type]bool) 
 			sc.walk(f.Type, tag, seen)
 		}
 	}
+}
+
+var (
+	unmarshaler = reflect.TypeFor[yaml.Unmarshaler]()
+	rawNode     = reflect.TypeFor[yaml.Node]()
+)
+
+func checkText(n *yaml.Node, t reflect.Type, key string, errs *Errors) {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if n.Kind == yaml.AliasNode || t == rawNode || reflect.PointerTo(t).Implements(unmarshaler) {
+		return
+	}
+	switch t.Kind() {
+	case reflect.String:
+		if n.Kind != yaml.ScalarNode {
+			return
+		}
+		switch {
+		case n.Tag != "!!str":
+			*errs = append(*errs, &Error{Line: n.Line, Msg: notText(n)})
+		case n.Value == "" && key != "":
+			*errs = append(*errs, &Error{Line: n.Line, Msg: fmt.Sprintf("%s is empty text; leave the key out instead of giving it no value", key)})
+		}
+	case reflect.Struct:
+		if n.Kind != yaml.MappingNode {
+			return
+		}
+		fields := map[string]reflect.Type{}
+		for f := range t.Fields() {
+			tag, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
+			if tag == "-" || !f.IsExported() {
+				continue
+			}
+			if tag == "" {
+				tag = strings.ToLower(f.Name)
+			}
+			fields[tag] = f.Type
+		}
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			if ft, ok := fields[n.Content[i].Value]; ok {
+				checkText(n.Content[i+1], ft, n.Content[i].Value, errs)
+			}
+		}
+	case reflect.Slice, reflect.Array:
+		if n.Kind == yaml.SequenceNode {
+			for _, c := range n.Content {
+				checkText(c, t.Elem(), "", errs)
+			}
+		}
+	case reflect.Map:
+		if n.Kind == yaml.MappingNode {
+			for i := 1; i < len(n.Content); i += 2 {
+				checkText(n.Content[i], t.Elem(), "", errs)
+			}
+		}
+	}
+}
+
+func notText(n *yaml.Node) string {
+	got := map[string]string{"!!int": "a number", "!!float": "a number", "!!bool": "true or false", "!!null": "null", "!!timestamp": "a date"}[n.Tag]
+	if got == "" {
+		got = n.Tag
+	}
+	if n.Tag == "!!null" {
+		return "expected text, got null; give the value, or leave the key out"
+	}
+	return fmt.Sprintf("expected text, got %s (%s); quote it, as %q, if you mean the text", n.Value, got, n.Value)
 }
 
 func kindName(t reflect.Type) string {

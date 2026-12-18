@@ -20,8 +20,8 @@ func (w Waiver) Covers(caseID string) bool {
 func (w *Waiver) UnmarshalYAML(n *yaml.Node) error {
 	switch n.Kind {
 	case yaml.ScalarNode:
-		var reason string
-		if err := n.Decode(&reason); err != nil {
+		reason, err := scalarText(n, "a waiver's reason")
+		if err != nil {
 			return err
 		}
 		*w = Waiver{Reason: reason}
@@ -37,7 +37,7 @@ func (w *Waiver) UnmarshalYAML(n *yaml.Node) error {
 		k, v := n.Content[i], n.Content[i+1]
 		switch k.Value {
 		case "reason":
-			if v.Kind != yaml.ScalarNode {
+			if v.Kind != yaml.ScalarNode || v.ShortTag() != "!!str" {
 				bad = append(bad, fmt.Sprintf("line %d: reason must be text, not %s", v.Line, nodeKind(v)))
 				continue
 			}

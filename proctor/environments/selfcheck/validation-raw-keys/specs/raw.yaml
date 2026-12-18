@@ -1,0 +1,9 @@
+tables:
+  - id: R-T01
+    name: a key of a table's with named like a field of a YAML node is judged by the driver, not taken for that field
+    do: cli.run
+    with: { command: ok, value: 7, tag: true }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.out}" } }
+    columns: [case, out]
+    rows:
+      - [one, "ok\n"]

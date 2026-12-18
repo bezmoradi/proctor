@@ -660,9 +660,6 @@ func (r *Report) checkNullAppLogs(data []byte) {
 				}
 			}
 		}
-		if v := m.Content[i+1]; m.Content[i].Value == "dimensions" && (v.ShortTag() == "!!null" || (v.Kind == yaml.ScalarNode && v.Value == "")) {
-			r.add(Invalid, model.CoverageRule, r.ConfigPath, "line %d: dimensions has no value; name the dimensions file, such as dimensions: dimensions.yaml, or remove the key", m.Content[i].Line)
-		}
 		if m.Content[i].Value == "transcripts" && m.Content[i+1].ShortTag() == "!!null" {
 			r.add(Invalid, "TRN-03", r.ConfigPath, "line %d: transcripts has no value; give max_bytes or scrub, or remove the key for the defaults", m.Content[i].Line)
 		}
