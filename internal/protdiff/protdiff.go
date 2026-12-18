@@ -340,6 +340,12 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 			return nil, err
 		}
 		res.Weakenings = append(res.Weakenings, cw...)
+		dw, de, err := compareDiscovery(repo, bt, ht, bc, hc, configPath)
+		if err != nil {
+			return nil, err
+		}
+		res.Weakenings = append(res.Weakenings, dw...)
+		res.Expectations = append(res.Expectations, de...)
 		res.Weakenings = append(res.Weakenings, compareScrub(bc, hc)...)
 		res.Weakenings = append(res.Weakenings, compareApprovedLogs(bc, hc)...)
 		iw2, ie := compareInvariants(bc, hc)
@@ -368,7 +374,7 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 		res.Drivers = append(res.Drivers, ic...)
 	case bFound && hFound && (bt[configPath].OID != ht[configPath].OID || bt[configPath].Mode != ht[configPath].Mode):
 		res.Weakenings = append(res.Weakenings, Weakening{Kind: "not_analysed",
-			Detail: configPath + " changed but one side doesn't decode as a configuration, so its drivers, mutants, coverage, scrub rules, approved logs, invariants, fixtures, conditions and specification placement weren't compared; read the file diff"})
+			Detail: configPath + " changed but one side doesn't decode as a configuration, so its drivers, mutants, coverage, discovery campaign, scrub rules, approved logs, invariants, fixtures, conditions and specification placement weren't compared; read the file diff"})
 	}
 
 	bs, bOrder, bUnparsed, bDups, err := scenarios(repo, bt, root, configPath, mutantsPath(bc, configPath))

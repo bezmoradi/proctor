@@ -1,0 +1,6 @@
+project: diffmut-discovery
+discovery: discovery.yaml
+drivers:
+  payments:
+    official: fake
+    policy: { mode: http }

@@ -1,0 +1,5 @@
+project: diffmut-discovery
+drivers:
+  payments:
+    official: fake
+    policy: { mode: http }

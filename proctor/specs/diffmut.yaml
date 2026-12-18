@@ -1130,3 +1130,85 @@ scenarios:
             $.stdout_json.diff.weakenings[6].kind: sim_redact_widened
             $.stdout_json.diff.weakenings[6].changes: ["redact.json_paths: + \"params.arguments.body\""]
             $.stdout_json.diff.expectation_changes: [{ scenario: proctor/environments/sims/tools.yaml, step: server extra, what: sim_route_added, from: (none), to: server extra }]
+
+  - id: DIF-031
+    name: proctor diff compares the discovery campaign entry by entry, listing a removed seed, a lowered budget, a narrowed domain, a removed class, value or boundary, a raised max_discard, a changed claim or fault, and a removed family, checkpoint, implication, fault, compare path or catalogue entry as weakenings naming the entry and the old and new value
+    steps:
+      - id: weakened
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-discovery-base, --head-dir, proctor/environments/selfcheck/diffmut-discovery-weakened] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.protected_changes: 1
+            $.stdout_json.weakenings: 29
+            $.stdout_json.diff.weakenings[0]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_seed_removed, detail: "seeds: [1, 2, 3] became [1, 3]; the cases 2 gave are no longer generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[1]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_budget_lowered, detail: "budget: cases 200 became 100; fewer generated cases run", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[2]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_budget_lowered, detail: "budget: wall 20m became 5m; the campaign may stop sooner", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[3]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_budget_lowered, detail: "budget: shrink 100 became 0; a counterexample is shrunk less", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[4]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "cases DD-T01: domains.age.int.min -5 became 0; smaller values are no longer generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[5]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "cases DD-T01: domains.age.int.max 200 became 150; larger values are no longer generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[6]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "cases DD-T01: domains.age.int.boundaries no longer lists 17; that value is no longer tried", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[7]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "cases DD-T01: domains.cfg.file.from environments/fixtures/app.yaml became environments/fixtures/other.yaml; the cells start from another file, so the files generated before no longer are", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[8]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "cases DD-T01: domains.cfg.file.edits 3 became 1; fewer edits are made to each file", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[9]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "cases DD-T01: domains.kind.enum.values no longer lists \"b\", \"7\"; those values are no longer generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[10]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "cases DD-T01: domains.name.text.min 0 became 1; shorter text is no longer generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[11]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "cases DD-T01: domains.name.text.max 120 became 60; longer text is no longer generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[12]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "cases DD-T01: domains.name.text.classes no longer lists unicode, spaces; text of those kinds is no longer generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[13]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "cases DD-T01: required no longer lists age.boundaries, name.empty; a run no longer has to exercise them", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[14]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "cases DD-T01: max_discard 0.1 became 0.5; the checks may refuse more of the generated cases", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[15]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_removed, detail: "cases DD-T02: the family was removed, so the table's cases are no longer generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[16]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_removed, detail: "checkpoint DD-001: it was removed, so the environment invariants are no longer checked after each of its steps", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[17]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "implication refund-once: then equal $.body.refund_count 1 became equal $.body.refund_count 2; judge whether it still claims what it did", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[18]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_removed, detail: "implication stays-ok: it was removed, so its claim is no longer checked on DD-001", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[19]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence lifecycle: operations no longer lists rename; sequences no longer use that step", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[20]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence lifecycle: length.min 2 became 3; shorter sequences are no longer generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[21]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence lifecycle: length.max 8 became 4; longer sequences are no longer generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[22]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "fault upstream-503: fail {\"route\":\"*\",\"status\":503} became {\"route\":\"*\",\"status\":500}; judge whether it still makes the fault it did", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[23]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "fault upstream-503: scenarios no longer lists DD-002; it no longer runs with the fault", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[24]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_removed, detail: "fault upstream-slow: it was removed, so DD-002 no longer runs with the fault", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[25]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "differential: compare no longer lists $.body; that path is no longer compared", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[26]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "differential: cases no longer lists DD-T02; that table's generated cases no longer run against the reference", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[27]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "catalogue P-01: checked_by no longer lists DD-T01; the requirement no longer names it among its checks", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[28]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_removed, detail: "catalogue P-02: it was removed, so drift in what checks \"a refund happens once\" is no longer reported", assertions_lost: 0 }
+          length: { $.stdout_json.diff.weakenings: 29, $.stdout_json.diff.expectation_changes: 0 }
+
+  - id: DIF-032
+    name: proctor diff lists nothing as a weakening when the discovery campaign only adds checks, or writes a claim or fault another way that reads the same, and lists seeds replaced without the list getting shorter as discovery_seed_replaced among the other changes
+    steps:
+      - id: widened
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-discovery-base, --head-dir, proctor/environments/selfcheck/diffmut-discovery-widened] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.protected_changes: 1
+            $.stdout_json.weakenings: 0
+            $.stdout_json.diff.expectation_changes: [{ scenario: proctor/discovery.yaml, step: seeds, what: discovery_seed_replaced, from: "[1, 2, 3]", to: "[1, 2, 4, 5]" }]
+          length: { $.stdout_json.diff.weakenings: 0 }
+
+  - id: DIF-033
+    name: proctor diff lists the discovery key removed from proctor.yaml as discovery_removed, and a discovery file that no longer decodes as not_analysed
+    steps:
+      - id: removed
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-discovery-base, --head-dir, proctor/environments/selfcheck/diffmut-discovery-removed] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 1
+            $.stdout_json.diff.weakenings[0]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_removed, detail: "discovery: the key was removed from proctor/proctor.yaml (it named proctor/discovery.yaml), so proctor discover no longer runs the campaign", assertions_lost: 0 }
+          length: { $.stdout_json.diff.weakenings: 1 }
+      - id: broken
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-discovery-base, --head-dir, proctor/environments/selfcheck/diffmut-discovery-broken] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 1
+            $.stdout_json.diff.weakenings[0]: { scenario: "", file: proctor/discovery.yaml, kind: not_analysed, detail: "the discovery file changed but one side doesn't decode as a discovery file, so its campaign wasn't compared; read the file diff", assertions_lost: 0 }
+          length: { $.stdout_json.diff.weakenings: 1 }

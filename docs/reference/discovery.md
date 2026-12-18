@@ -9,6 +9,8 @@ discovery: discovery.yaml
 
 `proctor discover` reads the file; it never changes a verdict, and what it finds comes back as candidate rows and scenarios for a code owner to add. `proctor validate` checks the file whenever `proctor.yaml` names it, and refuses every problem with exit 3 (DSC-01 to DSC-08, [Rules](rules.md#discovery-campaigns-dsc)). The file is exempt from INT-05, like the dimensions file.
 
+`proctor diff` compares the campaign on both sides and lists what checks less as weakenings: `discovery_removed`, `discovery_bound_narrowed`, `discovery_budget_lowered` and `discovery_seed_removed`; seeds replaced without the list getting shorter are `discovery_seed_replaced`, a change that still needs approval but isn't a weakening ([proctor diff kinds](diff.md#proctor-diff-kinds)).
+
 ## The file
 
 ```yaml
