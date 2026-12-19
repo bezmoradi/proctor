@@ -1352,3 +1352,155 @@ scenarios:
             $.stdout_json.weakenings: 1
             $.stdout_json.diff.weakenings[0]: { scenario: "", kind: not_analysed, detail: "the head's manifest proctor/manifest.yaml doesn't decode as a manifest, so which specifications it lists is unknown: every YAML file under proctor/ that could be a specification was compared as one, and specification placement wasn't compared; validation refuses it; read the file diff", assertions_lost: 0 }
           length: { $.stdout_json.diff.weakenings: 1 }
+
+  - id: DIF-060
+    name: proctor diff lists each lint, type-check or static-analysis suppression in a file the change adds outside the protected paths as suppression_added, one per suppression, with its line, across languages
+    steps:
+      - id: added
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/suppressions/mixed/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/suppressions/mixed/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 48
+            $.stdout_json.diff.weakenings[0]: { scenario: "", file: app/Main.java, kind: suppression_added, detail: 'line 2 adds @SuppressWarnings: "@SuppressWarnings(\"unchecked\")", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[1]: { scenario: "", file: app/Main.java, kind: suppression_added, detail: 'line 4 adds NOSONAR: "int x = 1; // NOSONAR", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[2]: { scenario: "", file: app/Program.cs, kind: suppression_added, detail: 'line 2 adds #pragma warning disable: "#pragma warning disable CS0168", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[3]: { scenario: "", file: app/Util.kt, kind: suppression_added, detail: 'line 1 adds @Suppress(: "@Suppress(\"UNUSED_PARAMETER\")", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[4]: { scenario: "", file: app/app.rb, kind: suppression_added, detail: 'line 1 adds # rubocop:disable: "def big # rubocop:disable Metrics/AbcSize", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[26]: { scenario: "", file: app/index.php, kind: suppression_added, detail: 'line 2 adds @phpstan-ignore: "/** @phpstan-ignore-next-line */", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[27]: { scenario: "", file: app/index.php, kind: suppression_added, detail: 'line 4 adds @psalm-suppress: "/** @psalm-suppress MixedAssignment */", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[28]: { scenario: "", file: app/lib.rs, kind: suppression_added, detail: 'line 1 adds #[allow(: "#![allow(dead_code)]", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[29]: { scenario: "", file: app/lib.rs, kind: suppression_added, detail: 'line 3 adds #[allow(: "#[allow(clippy::unwrap_used)]", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[30]: { scenario: "", file: app/run.sh, kind: suppression_added, detail: 'line 2 adds # shellcheck disable: "# shellcheck disable=SC2086", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[41]: { scenario: "", file: app/web/index.ts, kind: suppression_added, detail: 'line 1 adds eslint-disable: "/* eslint-disable */", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[42]: { scenario: "", file: app/web/index.ts, kind: suppression_added, detail: 'line 2 adds eslint-disable: "// eslint-disable-next-line no-console", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[43]: { scenario: "", file: app/web/index.ts, kind: suppression_added, detail: 'line 4 adds @ts-ignore: "// @ts-ignore", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[44]: { scenario: "", file: app/web/index.ts, kind: suppression_added, detail: 'line 6 adds @ts-expect-error: "// @ts-expect-error the type is wrong on purpose", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[45]: { scenario: "", file: app/web/index.ts, kind: suppression_added, detail: 'line 8 adds biome-ignore: "// biome-ignore lint/style/useConst: reassigned later", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[46]: { scenario: "", file: app/web/legacy.ts, kind: suppression_added, detail: 'line 1 adds @ts-nocheck: "// @ts-nocheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+          length: { $.stdout_json.diff.weakenings: 48 }
+
+  - id: DIF-061
+    name: proctor diff lists only the suppressions a changed file adds as suppression_added, never one the base already had
+    steps:
+      - id: changed
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/suppressions/mixed/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/suppressions/mixed/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 48
+            $.stdout_json.diff.weakenings[31]: { scenario: "", file: app/server.go.in, kind: suppression_added, detail: 'line 13 adds //nolint: "return md5.Sum(b) //nolint:gosec", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[32]: { scenario: "", file: app/server.go.in, kind: suppression_added, detail: 'line 16 adds //lint:ignore: "//lint:ignore U1000 kept for the next release", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[33]: { scenario: "", file: app/server.go.in, kind: suppression_added, detail: 'line 19 adds //lint:file-ignore: "//lint:file-ignore SA1019 the old API stays until callers move", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[34]: { scenario: "", file: app/tool.py, kind: suppression_added, detail: 'line 2 adds # type: ignore: "import yaml  # type: ignore[import-untyped]", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[35]: { scenario: "", file: app/tool.py, kind: suppression_added, detail: 'line 5 adds # mypy: ignore-errors: "# mypy: ignore-errors", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[36]: { scenario: "", file: app/tool.py, kind: suppression_added, detail: 'line 12 adds # pyright: ignore: "return os.getcwd()  # pyright: ignore[reportReturnType]", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[37]: { scenario: "", file: app/tool.py, kind: suppression_added, detail: 'line 13 adds # pylint: disable: "except Exception:  # pylint: disable=broad-except", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[38]: { scenario: "", file: app/tool.py, kind: suppression_added, detail: 'line 14 adds # noqa: "return None  # NOQA", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[39]: { scenario: "", file: app/tool.py, kind: suppression_added, detail: 'line 18 adds # nosec: "assert value  # nosec B101", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[40]: { scenario: "", file: app/tool.py, kind: suppression_added, detail: 'line 19 adds # nosemgrep: "# nosemgrep: python.lang.security.audit.eval", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+          excludes: { $.stdout_json.diff.weakenings: [f.Close(), E501] }
+
+  - id: DIF-062
+    name: proctor diff lists no suppression_added for a word that holds a marker, a binary file or a documentation file
+    steps:
+      - id: ordinary
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/suppressions/mixed/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/suppressions/mixed/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 48
+          excludes: { $.stdout_json.diff.weakenings: [nolinter, noqanda, typeignore, eslintDisabled, eslint-disabled, disallow, SuppressWarningsHelper, Suppressor, app/blob.bin, app/README.md] }
+
+  - id: DIF-063
+    name: proctor diff lists a suppression added to a protected file only among the changed protected files, never as suppression_added
+    steps:
+      - id: protected
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/suppressions/mixed/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/suppressions/mixed/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 48
+            $.stdout_json.protected_changes: 1
+            $.stdout_json.diff.files: [{ change: added, path: proctor/tools/check.sh, new_mode: "100644" }]
+          excludes: { $.stdout_json.diff.weakenings: proctor/tools/check.sh }
+
+  - id: DIF-064
+    name: proctor diff lists the first 20 suppressions one file adds and one more suppression_added counting the rest, and cuts a long line at 120 characters
+    steps:
+      - id: cap
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/suppressions/mixed/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/suppressions/mixed/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 48
+            $.stdout_json.diff.weakenings[5]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 3 adds //nolint: "var v1 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[6]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 4 adds //nolint: "var v2 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[7]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 5 adds //nolint: "var v3 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[8]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 6 adds //nolint: "var v4 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[9]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 7 adds //nolint: "var v5 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[10]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 8 adds //nolint: "var v6 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[11]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 9 adds //nolint: "var v7 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[12]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 10 adds //nolint: "var v8 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[13]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 11 adds //nolint: "var v9 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[14]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 12 adds //nolint: "var v10 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[15]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 13 adds //nolint: "var v11 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[16]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 14 adds //nolint: "var v12 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[17]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 15 adds //nolint: "var v13 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[18]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 16 adds //nolint: "var v14 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[19]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 17 adds //nolint: "var v15 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[20]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 18 adds //nolint: "var v16 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[21]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 19 adds //nolint: "var v17 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[22]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 20 adds //nolint: "var v18 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[23]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 21 adds //nolint: "var v19 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[24]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 22 adds //nolint: "var v20 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[25]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: '3 more added suppression(s) after line 22 aren''t listed one by one; read the file diff for each', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[47]: { scenario: "", file: app/web/legacy.ts, kind: suppression_added, detail: 'line 3 adds eslint-disable: "export const message = \"a greeting long enough that the formatter would wrap it, kept on one line on purpose for now\"; /…", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+
+  - id: DIF-065
+    name: proctor diff without --json prints each suppression_added with its file, line, marker and line text
+    steps:
+      - id: text
+        do: cli.run
+        with: { command: diffmut-diff-text, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/suppressions/mixed/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/suppressions/mixed/head] }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains:
+            $.stdout_text:
+              - 'suppression_added    app/server.go.in: line 13 adds //nolint: "return md5.Sum(b) //nolint:gosec", which silences a lint, type or static-analysis check instead of fixing what it found'
+              - 'suppression_added    app/generated.go.in: 3 more added suppression(s) after line 22 aren''t listed one by one; read the file diff for each'
+
+  - id: DIF-066
+    name: proctor diff --brief prints a suppression_added weakening and the summary line when no protected file changed
+    steps:
+      - id: brief
+        do: cli.run
+        with: { command: diffmut-diff-text, args: [--base-dir=proctor/environments/selfcheck/diffmut-cases/suppressions/apponly/base, --head-dir=proctor/environments/selfcheck/diffmut-cases/suppressions/apponly/head, --brief] }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains:
+            $.stdout_text:
+              - 'PROCTOR WEAKENING: app/lib.rs: suppression_added: line 1 adds #[allow(: "#![allow(dead_code)]", which silences a lint, type or static-analysis check instead of fixing what it found. If the change wasn''t meant, restore it'
+              - 'PROCTOR WEAKENING: app/lib.rs: suppression_added: line 3 adds #[allow(: "#[allow(clippy::unwrap_used)]"'
+              - 'PROCTOR: 2 weakening(s), 0 changed action(s) or expectation(s), 0 added step(s), 0 protected file(s) changed'
+
+  - id: DIF-067
+    name: proctor diff without --json lists a suppression_added weakening above the line saying no protected file changed, when none did
+    steps:
+      - id: text
+        do: cli.run
+        with: { command: diffmut-diff-text, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/suppressions/apponly/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/suppressions/apponly/head] }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains:
+            $.stdout_text: "Weakenings (review these first):\n  suppression_added    app/lib.rs: line 1 adds #[allow(: \"#![allow(dead_code)]\", which silences a lint, type or static-analysis check instead of fixing what it found\n  suppression_added    app/lib.rs: line 3 adds #[allow(: \"#[allow(clippy::unwrap_used)]\", which silences a lint, type or static-analysis check instead of fixing what it found\n\nProtected changes against base: none\n"

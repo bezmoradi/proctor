@@ -1,0 +1,21 @@
+package app
+
+import (
+	"crypto/md5"
+	"os"
+)
+
+func Close(f *os.File) {
+	f.Close() //nolint:errcheck
+}
+
+func Sum(b []byte) [16]byte {
+	return md5.Sum(b) //nolint:gosec
+}
+
+//lint:ignore U1000 kept for the next release
+func unused() {}
+
+//lint:file-ignore SA1019 the old API stays until callers move
+
+var nolinter = "nolint" // nolinter is the name of a helper, not a directive

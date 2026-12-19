@@ -1106,8 +1106,12 @@ func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config str
 		fmt.Fprintln(w, "Workflow identity: unverified (the job didn't grant `id-token: write`).")
 		fmt.Fprintln(w)
 	}
-	if ar.ProtectedChanges != nil && len(ar.ProtectedChanges.Files) > 0 {
-		fmt.Fprintln(w, "### Protected changes: approval required")
+	if ar.ProtectedChanges != nil && len(ar.ProtectedChanges.Files)+len(ar.ProtectedChanges.Weakenings) > 0 {
+		if len(ar.ProtectedChanges.Files) > 0 {
+			fmt.Fprintln(w, "### Protected changes: approval required")
+		} else {
+			fmt.Fprintln(w, "### Weakenings outside the protected files: read each one")
+		}
 		fmt.Fprintln(w)
 		for _, wk := range ar.ProtectedChanges.Weakenings {
 			fmt.Fprintf(w, "- weakening in %s: %s\n", md(weakeningPlace(wk, config)), md(wk.Detail))

@@ -125,6 +125,7 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "PROCTOR DIFF\n\nBase: %s\nHead: %s\n\n", safe(res.Base), safe(res.Head))
 	if res.Count() == 0 {
+		writeWeakenings(stdout, res.Weakenings, c.config)
 		if len(res.Information) > 0 {
 			writeInformation(stdout, res.Information)
 			fmt.Fprintln(stdout)
@@ -132,20 +133,7 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, "Protected changes against base: none")
 		return exitOK
 	}
-	if len(res.Weakenings) > 0 {
-		fmt.Fprintln(stdout, "Weakenings (review these first):")
-		for _, wk := range res.Weakenings {
-			line := fmt.Sprintf("  %-20s %s: %s", safe(wk.Kind), safe(weakeningPlace(wk, c.config)), safe(wk.Detail))
-			if wk.AssertionsLost > 0 {
-				line += fmt.Sprintf(" (%d assertion(s) lost)", wk.AssertionsLost)
-			}
-			fmt.Fprintln(stdout, line)
-			for _, ch := range wk.Changes {
-				fmt.Fprintln(stdout, "      "+safe(ch))
-			}
-		}
-		fmt.Fprintln(stdout)
-	}
+	writeWeakenings(stdout, res.Weakenings, c.config)
 	if len(res.Files) > 0 {
 		fmt.Fprintln(stdout, "Changed files:")
 	}
@@ -202,6 +190,24 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 
 const briefDetailLimit = 160
 
+func writeWeakenings(w io.Writer, ws []protdiff.Weakening, config string) {
+	if len(ws) == 0 {
+		return
+	}
+	fmt.Fprintln(w, "Weakenings (review these first):")
+	for _, wk := range ws {
+		line := fmt.Sprintf("  %-20s %s: %s", safe(wk.Kind), safe(weakeningPlace(wk, config)), safe(wk.Detail))
+		if wk.AssertionsLost > 0 {
+			line += fmt.Sprintf(" (%d assertion(s) lost)", wk.AssertionsLost)
+		}
+		fmt.Fprintln(w, line)
+		for _, ch := range wk.Changes {
+			fmt.Fprintln(w, "      "+safe(ch))
+		}
+	}
+	fmt.Fprintln(w)
+}
+
 func writeInformation(w io.Writer, info []protdiff.Information) {
 	fmt.Fprintln(w, "Information (not weakenings):")
 	for _, in := range info {
@@ -210,7 +216,7 @@ func writeInformation(w io.Writer, info []protdiff.Information) {
 }
 
 func writeBrief(w io.Writer, res *protdiff.Result, config string, o diffOptions) {
-	if res.Count() == 0 {
+	if res.Count() == 0 && len(res.Weakenings) == 0 {
 		writeNotes(w, res.Information)
 		return
 	}

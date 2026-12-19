@@ -1,0 +1,25 @@
+package app
+
+var v1 = f() //nolint:errcheck
+var v2 = f() //nolint:errcheck
+var v3 = f() //nolint:errcheck
+var v4 = f() //nolint:errcheck
+var v5 = f() //nolint:errcheck
+var v6 = f() //nolint:errcheck
+var v7 = f() //nolint:errcheck
+var v8 = f() //nolint:errcheck
+var v9 = f() //nolint:errcheck
+var v10 = f() //nolint:errcheck
+var v11 = f() //nolint:errcheck
+var v12 = f() //nolint:errcheck
+var v13 = f() //nolint:errcheck
+var v14 = f() //nolint:errcheck
+var v15 = f() //nolint:errcheck
+var v16 = f() //nolint:errcheck
+var v17 = f() //nolint:errcheck
+var v18 = f() //nolint:errcheck
+var v19 = f() //nolint:errcheck
+var v20 = f() //nolint:errcheck
+var v21 = f() //nolint:errcheck
+var v22 = f() //nolint:errcheck
+var v23 = f() //nolint:errcheck
