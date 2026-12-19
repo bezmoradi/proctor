@@ -1,0 +1,6 @@
+project: diffmut-mutants-envscript
+mutation:
+  mutants: env/up.sh
+environment:
+  up: env/up.sh
+  down: env/down.sh

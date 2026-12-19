@@ -89,6 +89,9 @@ func environmentFilesChanged(repo Source, configPath string, extra []string, b, 
 		return nil, nil, nil
 	}
 	skip := analysedElsewhere(configPath, b, h, bb, hb, routeFiles)
+	for _, s := range queue {
+		delete(skip, s)
+	}
 	all := union(b.tree, h.tree)
 	for _, s := range append([]string(nil), queue...) {
 		for _, p := range all {
