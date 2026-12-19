@@ -608,19 +608,7 @@ func substitute(n *yaml.Node, cells map[string]*yaml.Node) (*yaml.Node, error) {
 		if name, whole := refs.Whole(n.Value); whole && strings.HasPrefix(name, rowPrefix) {
 			return clean(cells[strings.TrimPrefix(name, rowPrefix)]), nil
 		}
-		var err error
-		v := refs.Replace(n.Value, func(name string) (string, bool) {
-			col, isRow := strings.CutPrefix(name, rowPrefix)
-			if !isRow {
-				return "", false
-			}
-			c := cells[col]
-			if c.Kind != yaml.ScalarNode {
-				err = fmt.Errorf("${%s} is part of a longer text, so its cell must be a single value, not a list or mapping", name)
-				return "", false
-			}
-			return c.Value, true
-		})
+		v, err := joinCells(n.Value, cells)
 		if err != nil {
 			return nil, err
 		}
@@ -643,6 +631,37 @@ func substitute(n *yaml.Node, cells map[string]*yaml.Node) (*yaml.Node, error) {
 		out.Content = append(out.Content, sc)
 	}
 	return out, nil
+}
+
+func joinCells(s string, cells map[string]*yaml.Node) (string, error) {
+	toks, _ := refs.Scan(s)
+	parts := make([]string, len(toks))
+	fromCell := make([]bool, len(toks))
+	for i, t := range toks {
+		parts[i] = t.Raw
+		col, isRow := strings.CutPrefix(t.Name, rowPrefix)
+		if !t.Ref || !isRow {
+			continue
+		}
+		c := cells[col]
+		if c.Kind != yaml.ScalarNode {
+			return "", fmt.Errorf("${%s} is part of a longer text, so its cell must be a single value, not a list or mapping", t.Name)
+		}
+		parts[i], fromCell[i] = c.Value, true
+	}
+	rest := ""
+	for i := len(parts) - 1; i >= 0; i-- {
+		if fromCell[i] && opensReference(rest) {
+			parts[i] += strings.Repeat("$", len(parts[i])-len(strings.TrimRight(parts[i], "$")))
+		}
+		rest = parts[i] + rest
+	}
+	return rest, nil
+}
+
+func opensReference(s string) bool {
+	s = strings.TrimLeft(s, "$")
+	return strings.HasPrefix(s, "{")
 }
 
 func substituteText(s string, cells map[string]*yaml.Node) (string, error) {

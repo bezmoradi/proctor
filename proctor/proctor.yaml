@@ -21,6 +21,11 @@ drivers:
           program: proctor
           args: [version, --features]
           kind: observe
+        print-argument:
+          program: printf
+          args: ["%s"]
+          kind: observe
+          extra_args: 1
         validate-sample:
           program: proctor
           args: [validate, -c, examples/sample/proctor/proctor.yaml]

@@ -22,3 +22,16 @@ tables:
     columns: [case, file]
     rows:
       - [VED-T02-a, environments/selfcheck/validation-http/specs/http.yaml]
+
+  - id: JOIN-T01
+    name: a row's cells joined in one text reach the step as written, so a cell ending in $ before a cell starting with { or ${ doesn't make a reference across them
+    do: cli.run
+    with: { command: print-argument, args: ["${row.a}${row.b}"] }
+    expect:
+      equal: { $.exit_code: 0, $.stdout_text: "${row.want}" }
+    columns: [case, a, b, want]
+    rows:
+      - [JOIN-T01-a, 'x$', '{run.id}', 'x$${run.id}']
+      - [JOIN-T01-b, 'x$$', '{run.id}', 'x$$$${run.id}']
+      - [JOIN-T01-c, 'x$', '$${run.id}', 'x$$$${run.id}']
+      - [JOIN-T01-d, 'x$', '5', 'x$5']
