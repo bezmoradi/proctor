@@ -1427,7 +1427,7 @@ scenarios:
           excludes: { $.stdout_json.diff.weakenings: [f.Close(), E501] }
 
   - id: DIF-062
-    name: proctor diff lists no suppression_added for a word that holds a marker, a binary file or a documentation file
+    name: proctor diff lists no suppression_added for a word that holds a marker or a documentation file
     steps:
       - id: ordinary
         do: cli.run
@@ -1437,7 +1437,7 @@ scenarios:
             $.exit_code: 0
             $.stdout_json.result: passed
             $.stdout_json.weakenings: 48
-          excludes: { $.stdout_json.diff.weakenings: [nolinter, noqanda, typeignore, eslintDisabled, eslint-disabled, disallow, SuppressWarningsHelper, Suppressor, app/blob.bin, app/README.md] }
+          excludes: { $.stdout_json.diff.weakenings: [nolinter, noqanda, typeignore, eslintDisabled, eslint-disabled, disallow, SuppressWarningsHelper, Suppressor, app/README.md] }
 
   - id: DIF-063
     name: proctor diff lists a suppression added to a protected file only among the changed protected files, never as suppression_added

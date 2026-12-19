@@ -156,3 +156,37 @@ scenarios:
           equal: { $.exit_code: 4, $.stdout_json.trust.suppressions_added: [] }
           length: { $.stdout_json.violations: 1 }
           matches: { "$.stdout_json.violations[0]": "INT-04: .*" }
+
+  - id: APR-007
+    name: a suppression in a file over 1 MiB, or in one holding a NUL byte, is listed by proctor diff as suppression_added and refused INT-26 by an authoritative rehearsal, as in any other file
+    steps:
+      - id: diff-big
+        do: cli.run
+        with: { command: diff-suppressbig }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.diff.weakenings: [{ scenario: "", file: app/big.go, kind: suppression_added, detail: 'line 20002 adds //nolint: "func run(c interface{ Close() error }) { c.Close() } //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }]
+      - id: rehearse-big
+        do: cli.run
+        with: { command: rehearse-suppressbig }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 4, $.stdout_json.trust.suppressions_added: [{ path: app/big.go, line: 20002 }] }
+          matches: { "$.stdout_json.violations[1]": "INT-26: the tested commit adds 1 suppression in application code \\(app/big\\.go:20002\\), .*" }
+      - id: diff-nul
+        do: cli.run
+        with: { command: diff-suppressnul }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.diff.weakenings: [{ scenario: "", file: app/blob.go, kind: suppression_added, detail: 'line 4 adds //nolint: "c.Close() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }]
+      - id: rehearse-nul
+        do: cli.run
+        with: { command: rehearse-suppressnul }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 4, $.stdout_json.trust.suppressions_added: [{ path: app/blob.go, line: 4 }] }
+          matches: { "$.stdout_json.violations[1]": "INT-26: the tested commit adds 1 suppression in application code \\(app/blob\\.go:4\\), .*" }

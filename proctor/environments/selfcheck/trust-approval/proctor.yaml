@@ -274,6 +274,34 @@ drivers:
           fixed_env: { PROCTOR_NO_UPDATE_CHECK: "1" }
           kind: observe
           targets: [approval]
+        rehearse-suppressbig:
+          program: proctor
+          args: [run, --authoritative, --rehearse, --base, origin/main, --report, "${instance.dir}/rehearse-suppressbig.json", --json]
+          dir: ${instance.dir}/cli-suppressbig
+          fixed_env: { PROCTOR_NO_UPDATE_CHECK: "1" }
+          kind: observe
+          targets: [approval]
+        diff-suppressbig:
+          program: proctor
+          args: [diff, --base, origin/main, --head, HEAD, --json]
+          dir: ${instance.dir}/cli-suppressbig
+          fixed_env: { PROCTOR_NO_UPDATE_CHECK: "1" }
+          kind: observe
+          targets: [approval]
+        rehearse-suppressnul:
+          program: proctor
+          args: [run, --authoritative, --rehearse, --base, origin/main, --report, "${instance.dir}/rehearse-suppressnul.json", --json]
+          dir: ${instance.dir}/cli-suppressnul
+          fixed_env: { PROCTOR_NO_UPDATE_CHECK: "1" }
+          kind: observe
+          targets: [approval]
+        diff-suppressnul:
+          program: proctor
+          args: [diff, --base, origin/main, --head, HEAD, --json]
+          dir: ${instance.dir}/cli-suppressnul
+          fixed_env: { PROCTOR_NO_UPDATE_CHECK: "1" }
+          kind: observe
+          targets: [approval]
         rehearse-readme:
           program: proctor
           args: [run, --authoritative, --rehearse, --base, origin/main, --report, "${instance.dir}/rehearse-readme.json", --json]

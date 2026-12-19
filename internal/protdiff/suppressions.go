@@ -3,6 +3,7 @@ package protdiff
 import (
 	"bytes"
 	"fmt"
+	"hash/maphash"
 	"path"
 	"regexp"
 	"strings"
@@ -12,7 +13,6 @@ import (
 
 const (
 	suppressionAdded        = "suppression_added"
-	maxSuppressionScanBytes = 1 << 20
 	maxSuppressionsPerFile  = 20
 	maxSuppressionLineRunes = 120
 )
@@ -93,9 +93,6 @@ func suppressionsAdded(repo Source, configPath string, extra []string, b, h tamp
 		if err != nil {
 			return nil, nil, err
 		}
-		if len(now) > maxSuppressionScanBytes || bytes.IndexByte(now, 0) >= 0 {
-			continue
-		}
 		was, err := blobOf(repo, b.tree, p)
 		if err != nil {
 			return nil, nil, err
@@ -120,23 +117,33 @@ func suppressionsAdded(repo Source, configPath string, extra []string, b, h tamp
 }
 
 func findAddedSuppressions(was, now []byte) []addedSuppression {
-	old := map[string]int{}
-	for _, l := range splitLines(was) {
-		old[l]++
-	}
+	seed := maphash.MakeSeed()
+	old := map[uint64]int{}
+	eachLine(was, func(_ int, l []byte) {
+		old[maphash.Bytes(seed, l)]++
+	})
 	var out []addedSuppression
-	for i, l := range splitLines(now) {
-		if old[l] > 0 {
-			old[l]--
-			continue
+	eachLine(now, func(i int, l []byte) {
+		if h := maphash.Bytes(seed, l); old[h] > 0 {
+			old[h]--
+			return
 		}
 		for _, m := range suppressionMarkers {
-			if m.pattern.MatchString(l) {
-				out = append(out, addedSuppression{line: i + 1, marker: m.label, text: shortLine(l)})
+			if m.pattern.Match(l) {
+				out = append(out, addedSuppression{line: i + 1, marker: m.label, text: shortLine(string(l))})
 			}
 		}
-	}
+	})
 	return out
+}
+
+func eachLine(data []byte, do func(i int, line []byte)) {
+	data = bytes.TrimSuffix(data, []byte("\n"))
+	for i := 0; len(data) > 0; i++ {
+		line, rest, _ := bytes.Cut(data, []byte("\n"))
+		do(i, bytes.TrimSuffix(line, []byte("\r")))
+		data = rest
+	}
 }
 
 func shortLine(l string) string {
