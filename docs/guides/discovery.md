@@ -187,6 +187,36 @@ sequences:
 - `--replay` reads each step back, and discards a sequence whose steps name an argument the entry doesn't give, or a value outside its domain. A promoted sequence's steps hold the generated values in their `with`, and each read the `equal` the model wrote, so the file runs as a scenario of its own.
 
 Choose a read's `fact` as the value itself, such as a JSON field, since the model compares it with the value written, whole: a command that prints `1` and a newline gives `$.stdout_text` `"1\n"`, which isn't `1`.
+### Screens and pages
+
+A generated row or sequence of a terminal program or a web page reaches screens no one wrote a step for, so give each step that reads the screen or the page, beside what the step is about, the claims that hold on any screen:
+
+- on `cli.screen`, `excludes: { $.text: "\uFFFD" }`: a replacement character is text the program cut or decoded wrongly. Put `at_least: { $.settled_ms: 200 }` beside the read's claims, so it judges the screen once the program has stopped drawing, not a frame in between: a reply the next prompt overwrites is on the screen for the moment between the two writes, and a read that catches that moment passes ([Terminal programs](../reference/drivers/programs.md#terminal-programs));
+- on `browser.page`, `length: { $.failed_requests: 0, $.console_errors: 0 }`: both lists grow for the life of the handle, so a request that failed, or an error the page logged, after any earlier step shows ([Browser checks](../reference/drivers/browser.md)).
+
+In a sequence, make that read an operation of its own, so the generator puts it after any act, and give it `eventually` with the time a person would wait, so a state the screen or page must leave, such as a status saying it is saving, fails when it stays:
+
+```yaml
+# proctor/specs/ui.yaml: UI-001 opens the page in its setup; load, save and reset are clicks
+      - id: look
+        do: web.page
+        on: page
+        with: { selectors: { status: "#status" } }
+        eventually: { within: 3s, every: 100ms }
+        expect:
+          equal: { $.selectors.status.count: 1 }
+          excludes: { $.selectors.status.text: Saving }
+          length: { $.failed_requests: 0, $.console_errors: 0 }
+# proctor/discovery.yaml
+sequences:
+  - id: UI-SEQ
+    from: UI-001
+    operations: [load, save, reset, look]
+    length: { min: 1, max: 10 }
+```
+
+A failure such a read finds shrinks to the fewest steps that reach it, such as `reset, save, look` for a save that the server refuses after a reset.
+
 ## Faults
 
 `faults` checks what the application does when a service it calls fails, with the fakes' own `fail` and `respond` operations ([Faults and answers](../reference/drivers/fakes.md#faults-and-answers)). For each fault, and each scenario or table case its `scenarios` names, `proctor discover` runs that scenario once with one step added at the start of its `steps`, after its setup:
