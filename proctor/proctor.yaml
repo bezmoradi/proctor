@@ -120,9 +120,8 @@ drivers:
           kind: observe
           extra_args: 3
         discover-ci:
-          program: proctor
-          args: [discover, -c, proctor/environments/selfcheck/discover-bug/proctor.yaml, --json]
-          fixed_env: { CI: "true" }
+          program: sh
+          args: [-c, 'CI=true exec proctor discover -c proctor/environments/selfcheck/discover-bug/proctor.yaml --json']
           kind: observe
         discover-authoritative:
           program: proctor
