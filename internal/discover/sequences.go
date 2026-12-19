@@ -156,10 +156,10 @@ func needName(n string) string {
 	return "${" + n + "}"
 }
 
-func (en *seqEntry) generate(g *gen) ([]string, string) {
+func (en *seqEntry) generate(g *gen, longest bool) ([]string, string) {
 	l := en.cfg.Length
 	want := l.Max
-	if g.intn(4) == 0 {
+	if !longest || g.intn(4) == 0 {
 		want = int(g.between(int64(l.Min), int64(l.Max)))
 	}
 	have := slices.Clone(en.setup)
@@ -312,11 +312,15 @@ func (e *engine) sequences(ctx context.Context) {
 					}
 					break
 				}
-				ops, bad := en.generate(g)
+				ops, bad := en.generate(g, true)
+				key := strings.Join(ops, "\x00")
+				if en.seen[key] {
+					ops, bad = en.generate(g, false)
+					key = strings.Join(ops, "\x00")
+				}
 				next++
 				id := fmt.Sprintf("seq-%d-%d", seed, next)
 				sc.Generated++
-				key := strings.Join(ops, "\x00")
 				if en.seen[key] {
 					sc.Duplicate++
 					continue

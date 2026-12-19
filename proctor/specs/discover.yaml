@@ -288,13 +288,13 @@ scenarios:
             $.exit_code: 1
             $.stdout_json.result: counterexample
             $.stdout_json.sequences[0].status: ran
-            $.stdout_json.sequences[0].seeds: [{ seed: 1, requested: 6, generated: 6, duplicate: 1, discarded: 0, executed: 5, passed: 3, failed: 2, not_run: 0 }]
-            $.stdout_json.sequence_counterexamples[0].case: seq-1-4
+            $.stdout_json.sequences[0].seeds: [{ seed: 1, requested: 6, generated: 6, duplicate: 0, discarded: 0, executed: 6, passed: 4, failed: 2, not_run: 0 }]
+            $.stdout_json.sequence_counterexamples[0].case: seq-1-3
             $.stdout_json.sequence_counterexamples[0].catch: { kind: step, step: 5, operation: read, assertion: { step: read.2, kind: matches, target: $.stdout_json.name, message: "doesn't match the pattern, which must match the whole text: expected \"^user( renamed)?$\", got \"\"" } }
             $.stdout_json.sequence_counterexamples[0].original: [create, read, rename, rename, read, rename]
             $.stdout_json.sequence_counterexamples[0].shrunk: [create, rename, rename, read]
             $.stdout_json.sequence_counterexamples[0].shrink.result: minimal
-            $.stdout_json.summary: sequences found 1 counterexample(s) in 5 generated sequence(s) that ran, from seeds 1
+            $.stdout_json.summary: sequences found 1 counterexample(s) in 6 generated sequence(s) that ran, from seeds 1
           length: { $.stdout_json.sequence_counterexamples: 1 }
       - id: terminal
         do: cli.run
@@ -304,7 +304,7 @@ scenarios:
           equal: { $.exit_code: 1 }
           contains:
             $.stdout_text:
-              - "SEQUENCE  user-lifecycle case seq-1-4 (seed 1): step 5 (read): matches $.stdout_json.name: doesn't match the pattern"
+              - "SEQUENCE  user-lifecycle case seq-1-3 (seed 1): step 5 (read): matches $.stdout_json.name: doesn't match the pattern"
               - "  original: create, read, rename, rename, read, rename\n  shrunk:   create, rename, rename, read  (minimal after "
 
   - id: DSC-017
@@ -319,8 +319,8 @@ scenarios:
             $.exit_code: 0
             $.stdout_json.result: no_counterexample
             $.stdout_json.sequences[0].status: ran
-            $.stdout_json.sequences[0].executed: 2
-            $.stdout_json.summary: sequences found 0 counterexample(s) in 2 generated sequence(s) that ran, from seeds 1
+            $.stdout_json.sequences[0].executed: 4
+            $.stdout_json.summary: sequences found 0 counterexample(s) in 4 generated sequence(s) that ran, from seeds 1
           absent: [$.stdout_json.sequence_counterexamples, $.stdout_json.inconclusive]
 
   - id: DSC-018
@@ -351,12 +351,12 @@ scenarios:
             $.stdout_json.result: counterexample
             $.stdout_json.replayed[0].key: sequences
             $.stdout_json.replayed[0].sequence: user-lifecycle
-            $.stdout_json.replayed[0].case: seq-1-4
+            $.stdout_json.replayed[0].case: seq-1-3
             $.stdout_json.replayed[0].status: reproduces
             $.stdout_json.replayed[0].runs[0]: { input: shrunk, status: reproduces, catch: { kind: step, step: 4, operation: read, assertion: { step: read, kind: matches, target: $.stdout_json.name, message: "doesn't match the pattern, which must match the whole text: expected \"^user( renamed)?$\", got \"\"" } } }
             $.stdout_json.replayed[0].runs[1].input: original
             $.stdout_json.replayed[0].runs[1].status: reproduces
-            $.stdout_json.promoted[0].case: seq-1-4
+            $.stdout_json.promoted[0].case: seq-1-3
             $.stdout_json.promoted[0].input: shrunk
             $.stdout_json.promoted[0].rerun: reproduces
           matches: { $.stdout_json.summary: "replayed 1 of 1 sequence counterexample\\(s\\) from .*/report\\.json: 1 reproduce" }
