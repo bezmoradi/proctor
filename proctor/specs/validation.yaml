@@ -1628,7 +1628,7 @@ scenarios:
           equal:
             $.exit_code: 3
             $.stdout_json.result: "invalid"
-            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-01, path: proctor/environments/selfcheck/validation-discovery-envscript/proctor.yaml, message: "discovery names proctor/environments/selfcheck/validation-discovery-envscript/env/up.sh, which is the environment.up script; proctor diff compares the files there as part of the environment, so put the discovery campaign in a file outside the environment scripts' folders" }
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-01, path: proctor/environments/selfcheck/validation-discovery-envscript/proctor.yaml, message: "discovery names proctor/environments/selfcheck/validation-discovery-envscript/env/up, which is the environment.up script; proctor diff compares the files there as part of the environment, so put the discovery campaign in a file outside the environment scripts' folders" }
           length:
             $.stdout_json.report.findings: 1
       - id: beside

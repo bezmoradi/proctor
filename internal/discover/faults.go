@@ -120,9 +120,9 @@ func (e *engine) runFaults() {
 	if faults == nil {
 		return
 	}
-	fo := &FaultsOutcome{Runs: []FaultRun{}}
-	e.out.Faults = fo
-	defer func() { fo.Controls = append([]FaultControl{}, e.controls...) }()
+	outcome := &FaultsOutcome{Runs: []FaultRun{}}
+	e.out.Faults = outcome
+	defer func() { outcome.Controls = append([]FaultControl{}, e.controls...) }()
 	for _, f := range faults {
 		for _, id := range f.Scenarios {
 			fr := FaultRun{Fault: f.ID, Driver: f.Driver, Expect: f.Expect, Scenario: id}
@@ -140,7 +140,7 @@ func (e *engine) runFaults() {
 				}
 			}
 			fr.Verdict, fr.Reason = faultVerdict(fr)
-			fo.add(fr)
+			outcome.add(fr)
 			e.note("fault %s on %s: %s, %s", f.ID, id, fr.Status, fr.Verdict)
 		}
 	}
@@ -208,24 +208,24 @@ func faultVerdict(fr FaultRun) (string, string) {
 	return VerdictInconclusive, fr.Reason
 }
 
-func (fo *FaultsOutcome) add(fr FaultRun) {
+func (outcome *FaultsOutcome) add(fr FaultRun) {
 	switch fr.Status {
 	case rowPassed, rowFailed:
-		fo.Ran++
+		outcome.Ran++
 	case rowNotRun:
-		fo.NotRun++
+		outcome.NotRun++
 	default:
-		fo.Discarded++
+		outcome.Discarded++
 	}
 	switch fr.Verdict {
 	case VerdictAsExpected:
-		fo.AsExpected++
+		outcome.AsExpected++
 	case VerdictCounterexample:
-		fo.Counterexamples++
+		outcome.Counterexamples++
 	case VerdictUnexercised:
-		fo.Unexercised++
+		outcome.Unexercised++
 	}
-	fo.Runs = append(fo.Runs, fr)
+	outcome.Runs = append(outcome.Runs, fr)
 }
 
 func (e *engine) runFault(ref scenarioRef, stepText string) (rowResult, *bool) {
@@ -290,18 +290,18 @@ func faultFired(sc runner.ScenarioResult, id string) (bool, string) {
 	return n.Sign() > 0, ""
 }
 
-func (fo *FaultsOutcome) result() keyResult {
-	if fo == nil || fo.Runs == nil {
+func (outcome *FaultsOutcome) result() keyResult {
+	if outcome == nil || outcome.Runs == nil {
 		return keyResult{}
 	}
-	k := keyResult{found: fo.Counterexamples}
-	k.summary = fmt.Sprintf("ran %d of %d scenario(s) with a fault: %d as expected, %d counterexample(s), %d unexercised", fo.Ran, len(fo.Runs), fo.AsExpected, fo.Counterexamples, fo.Unexercised)
-	for _, fr := range fo.Runs {
+	k := keyResult{found: outcome.Counterexamples}
+	k.summary = fmt.Sprintf("ran %d of %d scenario(s) with a fault: %d as expected, %d counterexample(s), %d unexercised", outcome.Ran, len(outcome.Runs), outcome.AsExpected, outcome.Counterexamples, outcome.Unexercised)
+	for _, fr := range outcome.Runs {
 		if fr.Verdict == VerdictInconclusive || fr.Verdict == VerdictUnexercised {
 			k.inconclusive = append(k.inconclusive, fmt.Sprintf("fault %s on scenario %s: %s", fr.Fault, fr.Scenario, fr.Reason))
 		}
 	}
-	if fo.Ran == 0 {
+	if outcome.Ran == 0 {
 		k.inconclusive = append(k.inconclusive, "faults: no scenario with a fault ran to a pass or a failure")
 	}
 	return k

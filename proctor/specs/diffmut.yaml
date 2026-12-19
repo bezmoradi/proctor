@@ -1224,7 +1224,7 @@ scenarios:
             $.exit_code: 0
             $.stdout_json.result: passed
             $.stdout_json.weakenings: 1
-            $.stdout_json.diff.weakenings[0]: { scenario: "", file: proctor/env/up.sh, kind: environment_script_changed, detail: "the environment.up script: 4 lines changed (-0 +4); the environment the scenarios run against may now differ, such as a stand-in answering where the application did; read the file diff", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[0]: { scenario: "", file: proctor/env/up, kind: environment_script_changed, detail: "the environment.up script: 4 lines changed (-0 +4); the environment the scenarios run against may now differ, such as a stand-in answering where the application did; read the file diff", assertions_lost: 0 }
           length: { $.stdout_json.diff.weakenings: 1 }
 
   - id: DIF-035
@@ -1238,7 +1238,7 @@ scenarios:
             $.exit_code: 0
             $.stdout_json.result: passed
             $.stdout_json.weakenings: 1
-            $.stdout_json.diff.weakenings[0]: { scenario: "", file: proctor/env/up.sh, kind: environment_script_changed, detail: "the environment.up script: 5 lines changed (-0 +5); the environment the scenarios run against may now differ, such as a stand-in answering where the application did; read the file diff", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[0]: { scenario: "", file: proctor/env/up, kind: environment_script_changed, detail: "the environment.up script: 5 lines changed (-0 +5); the environment the scenarios run against may now differ, such as a stand-in answering where the application did; read the file diff", assertions_lost: 0 }
           length: { $.stdout_json.diff.weakenings: 1 }
 
   - id: DIF-036

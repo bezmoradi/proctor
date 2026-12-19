@@ -448,12 +448,12 @@ func capital(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
-func writeFaults(w io.Writer, fo *discover.FaultsOutcome) {
-	if fo == nil {
+func writeFaults(w io.Writer, outcome *discover.FaultsOutcome) {
+	if outcome == nil {
 		return
 	}
-	fmt.Fprintf(w, "\n  faults: %d run(s): %d ran, %d as expected, %d counterexample(s), %d unexercised, %d discarded, %d not run\n", len(fo.Runs), fo.Ran, fo.AsExpected, fo.Counterexamples, fo.Unexercised, fo.Discarded, fo.NotRun)
-	for _, c := range fo.Controls {
+	fmt.Fprintf(w, "\n  faults: %d run(s): %d ran, %d as expected, %d counterexample(s), %d unexercised, %d discarded, %d not run\n", len(outcome.Runs), outcome.Ran, outcome.AsExpected, outcome.Counterexamples, outcome.Unexercised, outcome.Discarded, outcome.NotRun)
+	for _, c := range outcome.Controls {
 		fmt.Fprintf(w, "    %s without a fault: %s", safe(c.Scenario), c.Status)
 		if a := c.Assertion; a != nil {
 			fmt.Fprintf(w, ": step %s: %s", safe(a.Step), safe(foundLine(*a)))
@@ -463,7 +463,7 @@ func writeFaults(w io.Writer, fo *discover.FaultsOutcome) {
 		}
 		fmt.Fprintln(w)
 	}
-	for _, fr := range fo.Runs {
+	for _, fr := range outcome.Runs {
 		if fr.Verdict == discover.VerdictCounterexample {
 			continue
 		}
@@ -473,7 +473,7 @@ func writeFaults(w io.Writer, fo *discover.FaultsOutcome) {
 		}
 		fmt.Fprintln(w)
 	}
-	for _, fr := range fo.Runs {
+	for _, fr := range outcome.Runs {
 		if fr.Verdict != discover.VerdictCounterexample {
 			continue
 		}

@@ -374,10 +374,10 @@ func (e *engine) promotable() []capture {
 	for i := range e.out.SequenceCounterexamples {
 		out = append(out, capture{input: InputShrunk, seq: &e.out.SequenceCounterexamples[i]})
 	}
-	if fo := e.out.Faults; fo != nil {
-		for i := range fo.Runs {
-			if fo.Runs[i].Verdict == VerdictCounterexample {
-				out = append(out, capture{input: InputFault, fault: &fo.Runs[i]})
+	if outcome := e.out.Faults; outcome != nil {
+		for i := range outcome.Runs {
+			if outcome.Runs[i].Verdict == VerdictCounterexample {
+				out = append(out, capture{input: InputFault, fault: &outcome.Runs[i]})
 			}
 		}
 	}

@@ -1,6 +1,6 @@
 project: validation-discovery-envscript
 manifest: manifest.yaml
-discovery: env/up.sh
+discovery: env/up
 drivers:
   cli:
     official: cli
@@ -13,5 +13,5 @@ drivers:
           targets: [words]
           extra_args: 1
 environment:
-  up: env/up.sh
+  up: env/up
   down: env/down.sh
