@@ -321,11 +321,7 @@ func firstFailure(sc runner.ScenarioResult, describe func(runner.Assertion) stri
 			if a.Result != runner.Fail {
 				continue
 			}
-			text := a.Message
-			if describe != nil {
-				text = describe(a)
-			}
-			f.Assertion = &FailedAssertion{Kind: a.Kind, Target: a.Target, Claim: a.Claim, Message: text}
+			f.Assertion = &FailedAssertion{Kind: a.Kind, Target: a.Target, Claim: a.Claim, Message: describe(a)}
 			break
 		}
 		break
