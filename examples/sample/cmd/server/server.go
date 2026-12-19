@@ -3,15 +3,16 @@ package server
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
 	"github.com/bezmoradi/proctor/examples/sample/internal/adapters/handlers/auth"
 	"github.com/bezmoradi/proctor/examples/sample/internal/adapters/handlers/health"
 	"github.com/bezmoradi/proctor/examples/sample/internal/adapters/handlers/middleware"
 	"github.com/bezmoradi/proctor/examples/sample/internal/adapters/observability"
 	"github.com/bezmoradi/proctor/examples/sample/internal/core/shared"
-	"net/http"
-	"os"
-	"strings"
-	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
@@ -29,7 +30,9 @@ func Serve(ctx context.Context, app http.Handler, logger shared.Logger, checks .
 	defer func() {
 		flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_ = otelShutdown(flushCtx)
+		if err := otelShutdown(flushCtx); err != nil {
+			logger.Error("otel shutdown failed; telemetry not yet exported may be lost", "error", err)
+		}
 	}()
 
 	authConfig, err := auth.LoadConfig()
@@ -44,7 +47,7 @@ func Serve(ctx context.Context, app http.Handler, logger shared.Logger, checks .
 	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", health.Live)
+	mux.HandleFunc("/healthz", health.Live(logger))
 	mux.HandleFunc("/readyz", health.Ready(logger, checks...))
 
 	mux.Handle("/login", otelhttp.NewHandler(middleware.Chain(
@@ -63,7 +66,7 @@ func Serve(ctx context.Context, app http.Handler, logger shared.Logger, checks .
 		middleware.CORS(allowedOrigins),
 		crossOrigin,
 		middleware.MaxBytes(middleware.MaxBodyBytes),
-		auth.Middleware(authConfig),
+		auth.Middleware(authConfig, logger),
 		middleware.RequireJSON,
 		middleware.Timeout(10*time.Second),
 	), "http.server", otelhttp.WithSpanNameFormatter(spanName)))

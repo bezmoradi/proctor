@@ -18,15 +18,13 @@ func (router router) CreateUserHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		status, label := api.DecodeFailure(err)
-		w.WriteHeader(status)
-		_ = json.NewEncoder(w).Encode(api.Response{Error: label})
+		router.respond(w, status, api.Response{Error: label})
 		return
 	}
 
 	result, err := router.service.Create(r.Context(), body.Name)
 	if domain.IsValidationError(err) {
-		w.WriteHeader(http.StatusUnprocessableEntity)
-		_ = json.NewEncoder(w).Encode(api.Response{Message: err.Error(), Error: api.ValidationFailure})
+		router.respond(w, http.StatusUnprocessableEntity, api.Response{Message: err.Error(), Error: api.ValidationFailure})
 		return
 	}
 	if err != nil {
@@ -34,8 +32,7 @@ func (router router) CreateUserHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.WriteHeader(http.StatusCreated)
-	_ = json.NewEncoder(w).Encode(api.Response{Message: "Created user successfully", Data: result})
+	router.respond(w, http.StatusCreated, api.Response{Message: "Created user successfully", Data: result})
 }
 
 func (router router) DeleteUserHandler(w http.ResponseWriter, r *http.Request) {
@@ -44,8 +41,7 @@ func (router router) DeleteUserHandler(w http.ResponseWriter, r *http.Request) {
 
 	err := router.service.Delete(r.Context(), id)
 	if errors.Is(err, domain.ErrUserNotFound) {
-		w.WriteHeader(http.StatusNotFound)
-		_ = json.NewEncoder(w).Encode(api.Response{Error: api.NotFoundError})
+		router.respond(w, http.StatusNotFound, api.Response{Error: api.NotFoundError})
 		return
 	}
 	if err != nil {
@@ -53,7 +49,7 @@ func (router router) DeleteUserHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_ = json.NewEncoder(w).Encode(api.Response{Message: fmt.Sprintf("deleted user with ID of %v successfully", id)})
+	router.respond(w, http.StatusOK, api.Response{Message: fmt.Sprintf("deleted user with ID of %v successfully", id)})
 }
 
 func (router router) IndexHandler(w http.ResponseWriter, r *http.Request) {
@@ -63,8 +59,7 @@ func (router router) IndexHandler(w http.ResponseWriter, r *http.Request) {
 
 	result, err := router.service.Index(r.Context(), limit, cursor)
 	if errors.Is(err, domain.ErrInvalidCursor) {
-		w.WriteHeader(http.StatusBadRequest)
-		_ = json.NewEncoder(w).Encode(api.Response{Error: api.InvalidCursor})
+		router.respond(w, http.StatusBadRequest, api.Response{Error: api.InvalidCursor})
 		return
 	}
 	if err != nil {
@@ -72,7 +67,7 @@ func (router router) IndexHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_ = json.NewEncoder(w).Encode(api.Response{
+	router.respond(w, http.StatusOK, api.Response{
 		Message:    "Fetched users successfully",
 		Data:       api.NewUsers(result.Items),
 		NextCursor: result.NextCursor,
@@ -84,8 +79,7 @@ func (router router) ShowUserHandler(w http.ResponseWriter, r *http.Request) {
 
 	result, err := router.service.Show(r.Context(), pathID(r))
 	if errors.Is(err, domain.ErrUserNotFound) {
-		w.WriteHeader(http.StatusNotFound)
-		_ = json.NewEncoder(w).Encode(api.Response{Error: api.NotFoundError})
+		router.respond(w, http.StatusNotFound, api.Response{Error: api.NotFoundError})
 		return
 	}
 	if err != nil {
@@ -93,7 +87,7 @@ func (router router) ShowUserHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_ = json.NewEncoder(w).Encode(api.Response{Message: "Fetched user successfully", Data: api.NewUser(result)})
+	router.respond(w, http.StatusOK, api.Response{Message: "Fetched user successfully", Data: api.NewUser(result)})
 }
 
 func (router router) UpdateUserHandler(w http.ResponseWriter, r *http.Request) {
@@ -104,20 +98,17 @@ func (router router) UpdateUserHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		status, label := api.DecodeFailure(err)
-		w.WriteHeader(status)
-		_ = json.NewEncoder(w).Encode(api.Response{Error: label})
+		router.respond(w, status, api.Response{Error: label})
 		return
 	}
 
 	user, err := router.service.Update(r.Context(), pathID(r), body.Name)
 	if domain.IsValidationError(err) {
-		w.WriteHeader(http.StatusUnprocessableEntity)
-		_ = json.NewEncoder(w).Encode(api.Response{Message: err.Error(), Error: api.ValidationFailure})
+		router.respond(w, http.StatusUnprocessableEntity, api.Response{Message: err.Error(), Error: api.ValidationFailure})
 		return
 	}
 	if errors.Is(err, domain.ErrUserNotFound) {
-		w.WriteHeader(http.StatusNotFound)
-		_ = json.NewEncoder(w).Encode(api.Response{Error: api.NotFoundError})
+		router.respond(w, http.StatusNotFound, api.Response{Error: api.NotFoundError})
 		return
 	}
 	if err != nil {
@@ -125,5 +116,5 @@ func (router router) UpdateUserHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_ = json.NewEncoder(w).Encode(api.Response{Message: "User updated successfully", Data: api.NewUser(user)})
+	router.respond(w, http.StatusOK, api.Response{Message: "User updated successfully", Data: api.NewUser(user)})
 }

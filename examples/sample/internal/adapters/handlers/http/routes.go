@@ -4,12 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 
 	"github.com/bezmoradi/proctor/examples/sample/internal/adapters/api"
 	"github.com/bezmoradi/proctor/examples/sample/internal/core/shared"
 	"github.com/bezmoradi/proctor/examples/sample/internal/core/user/domain"
 	"github.com/bezmoradi/proctor/examples/sample/internal/core/user/ports"
-	"net/http"
 )
 
 type router struct {
@@ -32,8 +32,14 @@ func NewRouter(service ports.UserServiceInterface, logger shared.Logger) http.Ha
 
 func (router router) fail(w http.ResponseWriter, operation string, err error) {
 	router.logger.Error(operation+" failed", "error", err)
-	w.WriteHeader(http.StatusInternalServerError)
-	_ = json.NewEncoder(w).Encode(api.Response{Error: failureLabel(err)})
+	router.respond(w, http.StatusInternalServerError, api.Response{Error: failureLabel(err)})
+}
+
+func (router router) respond(w http.ResponseWriter, status int, body api.Response) {
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(body); err != nil {
+		router.logger.Error("writing the response failed", "status", status, "error", err)
+	}
 }
 
 func failureLabel(err error) api.ErrorMessageType {

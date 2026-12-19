@@ -18,8 +18,10 @@ type Check struct {
 	Probe func(context.Context) error
 }
 
-func Live(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
+func Live(logger shared.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, logger, http.StatusOK, map[string]any{"status": "ok"})
+	}
 }
 
 func Ready(logger shared.Logger, checks ...Check) http.HandlerFunc {
@@ -41,15 +43,17 @@ func Ready(logger shared.Logger, checks ...Check) http.HandlerFunc {
 
 		failed = slices.DeleteFunc(failed, func(name string) bool { return name == "" })
 		if len(failed) > 0 {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "unavailable", "failed": failed})
+			writeJSON(w, logger, http.StatusServiceUnavailable, map[string]any{"status": "unavailable", "failed": failed})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"status": "ready"})
+		writeJSON(w, logger, http.StatusOK, map[string]any{"status": "ready"})
 	}
 }
 
-func writeJSON(w http.ResponseWriter, code int, body map[string]any) {
+func writeJSON(w http.ResponseWriter, logger shared.Logger, code int, body map[string]any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(body)
+	if err := json.NewEncoder(w).Encode(body); err != nil {
+		logger.Error("writing the response failed", "status", code, "error", err)
+	}
 }
