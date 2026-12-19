@@ -83,7 +83,8 @@ scenarios:
             $.exit_code: 0
             $.stdout_json.approved_head: null
             $.stdout_json.protected_changes: 0
-            $.stdout_json.reason: "the tested commit makes no protected change and changes no file a cli command's program or arguments name, so nothing needs approval"
+            $.stdout_json.suppression_files: 0
+            $.stdout_json.reason: "the tested commit makes no protected change, changes no file a cli command's program or arguments name, and adds no lint or type-check suppression in application code, so nothing needs approval"
   - id: APR-004
     name: ci approval refuses a -c at the repository's root (MODE-01, exit 3), and a tested commit whose proctor.yaml or cli policy can't be read, since the files its cli commands name can't be counted (exit 4)
     steps:
@@ -111,3 +112,47 @@ scenarios:
             $.exit_code: 4
             $.stdout_text: ""
             $.stderr_text: "proctor ci approval: INT-23: the policy of the cli driver cli can't be read: commands.free.program isn't text, so the files its commands name can't be compared with the base; fix the cli driver's policy in proctor.yaml so validate accepts it\n"
+
+  - id: APR-005
+    name: ci approval counts a file outside the protected paths that gains a lint or type-check suppression as needing approval, as INT-26 does, owned by proctor.yaml's owners when no CODEOWNERS rule covers it
+    steps:
+      - id: suppression-reviewed-by-another
+        do: cli.run
+        with: { command: approve-clisuppress }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json.approved_head: null, $.stdout_json.protected_changes: 0, $.stdout_json.suppression_files: 1, $.stdout_json.reason: "no code owner approved head 7e663b18c4783b2b07ddca5b88997f56a873ddd5 for app/server.go" }
+      - id: suppression-reviewed-by-config-owner
+        do: cli.run
+        with: { command: approve-clisuppressowner }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json.approved_head: 7e663b18c4783b2b07ddca5b88997f56a873ddd5, $.stdout_json.how: review, $.stdout_json.by: [owner], $.stdout_json.suppression_files: 1 }
+
+  - id: APR-006
+    name: an authoritative rehearsal of a commit that adds a suppression in application code is refused INT-26, naming the file and line, unless --approved-head names the head; a commit without one isn't
+    steps:
+      - id: not-approved
+        do: cli.run
+        with: { command: rehearse-suppress }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 4, $.stdout_json.trust.suppressions_added: [{ path: app/server.go, line: 4 }], $.stdout_json.trust.approved_head: null }
+          length: { $.stdout_json.violations: 2 }
+          matches:
+            $.stdout_json.violations[0]: "INT-04: .*"
+            $.stdout_json.violations[1]: "INT-26: the tested commit adds 1 suppression in application code \\(app/server\\.go:4\\), .* have a code owner approve head 6ac90f596f8760db747fa9d40e7572ee3ae56665, then the trusted job runs again with --approved-head 6ac90f596f8760db747fa9d40e7572ee3ae56665"
+      - id: approved
+        do: cli.run
+        with: { command: rehearse-suppress-approved }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 4, $.stdout_json.trust.suppressions_added: [{ path: app/server.go, line: 4 }], $.stdout_json.trust.approved_head: 6ac90f596f8760db747fa9d40e7572ee3ae56665 }
+          length: { $.stdout_json.violations: 1 }
+          matches: { "$.stdout_json.violations[0]": "INT-04: .*" }
+      - id: no-suppression
+        do: cli.run
+        with: { command: rehearse-readme }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 4, $.stdout_json.trust.suppressions_added: [] }
+          length: { $.stdout_json.violations: 1 }
+          matches: { "$.stdout_json.violations[0]": "INT-04: .*" }

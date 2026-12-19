@@ -315,6 +315,7 @@ var features = []feature{
 	{"int23.cli_needs_approval", "0.8.0"},
 	{"int25.owner_required", "0.8.0"},
 	{"int25.star_rule_depth", "0.10.0"},
+	{"int26.suppressions", "0.24.0"},
 	{"invariants", "0.5.0"},
 	{"invariants.no_cleanup_keys", "0.17.0"},
 	{"invariants.outside_application", "0.7.0"},

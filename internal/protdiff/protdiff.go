@@ -92,7 +92,13 @@ type Result struct {
 
 	Unparsed []string `json:"unparsed,omitempty"`
 
-	routeFiles map[string]bool
+	routeFiles   map[string]bool
+	suppressions []Suppression
+}
+
+type Suppression struct {
+	Path string `json:"path"`
+	Line int    `json:"line"`
 }
 
 type AddedStep struct {
@@ -110,6 +116,8 @@ type AddedStep struct {
 }
 
 func (r *Result) Count() int { return len(r.Files) }
+
+func (r *Result) Suppressions() []Suppression { return r.suppressions }
 
 func (w Weakening) Place(configPath string) string {
 	switch {

@@ -76,13 +76,14 @@ type addedSuppression struct {
 	text   string
 }
 
-func suppressionsAdded(repo Source, configPath string, extra []string, b, h tamperSide) ([]Weakening, error) {
+func suppressionsAdded(repo Source, configPath string, extra []string, b, h tamperSide) ([]Weakening, []Suppression, error) {
 	root := path.Dir(configPath)
 	baseOIDs := map[string]bool{}
 	for _, e := range b.tree {
 		baseOIDs[e.OID] = true
 	}
 	var out []Weakening
+	var lines []Suppression
 	for _, p := range sortedKeys(h.tree) {
 		e := h.tree[p]
 		if !e.Regular() || integrity.Protected(p, root, extra) || suppressionDocExtensions[strings.ToLower(path.Ext(p))] || !changedEntry(b.tree, h.tree, p) || baseOIDs[e.OID] {
@@ -90,16 +91,21 @@ func suppressionsAdded(repo Source, configPath string, extra []string, b, h tamp
 		}
 		now, err := repo.Blob(e.OID)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if len(now) > maxSuppressionScanBytes || bytes.IndexByte(now, 0) >= 0 {
 			continue
 		}
 		was, err := blobOf(repo, b.tree, p)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		found := findAddedSuppressions(was, now)
+		for _, s := range found {
+			if n := len(lines); n == 0 || lines[n-1] != (Suppression{Path: p, Line: s.line}) {
+				lines = append(lines, Suppression{Path: p, Line: s.line})
+			}
+		}
 		for i, s := range found {
 			if i == maxSuppressionsPerFile {
 				out = append(out, Weakening{File: p, Kind: suppressionAdded,
@@ -110,7 +116,7 @@ func suppressionsAdded(repo Source, configPath string, extra []string, b, h tamp
 				Detail: fmt.Sprintf("line %d adds %s: %q, which silences a lint, type or static-analysis check instead of fixing what it found", s.line, s.marker, s.text)})
 		}
 	}
-	return out, nil
+	return out, lines, nil
 }
 
 func findAddedSuppressions(was, now []byte) []addedSuppression {

@@ -85,11 +85,12 @@ func compareTampering(repo Source, configPath string, protected []string, baseFo
 		return err
 	}
 	res.Weakenings = withoutCoveredEnvironment(append(res.Weakenings, gw...))
-	sw, err := suppressionsAdded(repo, configPath, extra, b, h)
+	sw, sp, err := suppressionsAdded(repo, configPath, extra, b, h)
 	if err != nil {
 		return err
 	}
 	res.Weakenings = append(res.Weakenings, sw...)
+	res.suppressions = sp
 	return nil
 }
 

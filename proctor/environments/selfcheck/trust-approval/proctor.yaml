@@ -230,6 +230,57 @@ drivers:
             PROCTOR_NO_UPDATE_CHECK: "1"
           kind: observe
           targets: [approval]
+        approve-clisuppress:
+          program: proctor
+          args: [ci, approval]
+          dir: ${instance.dir}/cli-suppress
+          env: [GITHUB_API_URL]
+          fixed_env:
+            GITHUB_EVENT_NAME: pull_request
+            GITHUB_EVENT_PATH: ${instance.dir}/events/clisuppress.json
+            GITHUB_SHA: 6ac90f596f8760db747fa9d40e7572ee3ae56665
+            GITHUB_REPOSITORY: o/clisuppress
+            GITHUB_TOKEN: selfcheck-not-a-token
+            GITHUB_WORKFLOW: Proctor
+            PROCTOR_NO_UPDATE_CHECK: "1"
+          kind: observe
+          targets: [approval]
+        approve-clisuppressowner:
+          program: proctor
+          args: [ci, approval]
+          dir: ${instance.dir}/cli-suppress
+          env: [GITHUB_API_URL]
+          fixed_env:
+            GITHUB_EVENT_NAME: pull_request
+            GITHUB_EVENT_PATH: ${instance.dir}/events/clisuppressowner.json
+            GITHUB_SHA: 6ac90f596f8760db747fa9d40e7572ee3ae56665
+            GITHUB_REPOSITORY: o/clisuppressowner
+            GITHUB_TOKEN: selfcheck-not-a-token
+            GITHUB_WORKFLOW: Proctor
+            PROCTOR_NO_UPDATE_CHECK: "1"
+          kind: observe
+          targets: [approval]
+        rehearse-suppress:
+          program: proctor
+          args: [run, --authoritative, --rehearse, --base, origin/main, --report, "${instance.dir}/rehearse-suppress.json", --json]
+          dir: ${instance.dir}/cli-suppress
+          fixed_env: { PROCTOR_NO_UPDATE_CHECK: "1" }
+          kind: observe
+          targets: [approval]
+        rehearse-suppress-approved:
+          program: proctor
+          args: [run, --authoritative, --rehearse, --base, origin/main, --report, "${instance.dir}/rehearse-suppress-approved.json", --json, --approved-head, 6ac90f596f8760db747fa9d40e7572ee3ae56665]
+          dir: ${instance.dir}/cli-suppress
+          fixed_env: { PROCTOR_NO_UPDATE_CHECK: "1" }
+          kind: observe
+          targets: [approval]
+        rehearse-readme:
+          program: proctor
+          args: [run, --authoritative, --rehearse, --base, origin/main, --report, "${instance.dir}/rehearse-readme.json", --json]
+          dir: ${instance.dir}/cli-readme
+          fixed_env: { PROCTOR_NO_UPDATE_CHECK: "1" }
+          kind: observe
+          targets: [approval]
         approve-rootconfig:
           program: proctor
           args: [ci, approval, -c, proctor.yaml]

@@ -158,10 +158,32 @@ scenarios:
         with: { command: commands-run, args: [-c, proctor/environments/selfcheck/trust-approval/proctor.yaml, --json] }
         timeout: 60s
         expect:
-          equal: { $.exit_code: 0, $.stdout_json.result: passed, $.stdout_json.summary.passed: 4 }
+          equal: { $.exit_code: 0, $.stdout_json.result: passed, $.stdout_json.summary.passed: 6 }
       - id: features
         do: cli.run
         with: { command: features }
         expect:
           equal: { $.exit_code: 0, $.stdout_truncated: false }
           matches: { $.stdout_text: "(?ms).*^ci\\.approval_cli_files 0\\.17\\.0$.*^ci\\.approval_label_since_opened 0\\.10\\.0$.*^ci\\.approval_team_rules 0\\.10\\.0$.*^int13\\.folder_entry_slash 0\\.10\\.0$.*^int25\\.star_rule_depth 0\\.10\\.0$.*^mode06\\.host_paths 0\\.10\\.0$.*^mode06\\.private_tmpdir 0\\.10\\.0$.*^report\\.verdict_report_shape 0\\.10\\.0$.*^sandbox\\.tmpdir_first_rw 0\\.10\\.0$.*" }
+
+  - id: TRP-006
+    name: proctor report verdict accepts an authoritative report that lists a suppression added in application code only when trust.approved_head is the head it tested, and refuses a report without trust.suppressions_added (INT-26)
+    steps:
+      - id: approved
+        do: cli.run
+        with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/authoritative-suppressed-approved.json] }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "ACCEPTED: a passing authoritative report, 1 scenario" }
+      - id: not-approved
+        do: cli.run
+        with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/authoritative-suppressed.json] }
+        expect:
+          equal: { $.exit_code: 1 }
+          contains: { $.stdout_text: "the change adds 1 suppression in application code (trust.suppressions_added; INT-26), and the report doesn't show that a code owner approved head \"0123456789abcdef0123456789abcdef01234567\" (trust.approved_head)" }
+      - id: field-missing
+        do: cli.run
+        with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/authoritative-no-suppressions.json] }
+        expect:
+          equal: { $.exit_code: 1 }
+          contains: { $.stdout_text: "the report doesn't list the suppressions the change adds in application code (trust.suppressions_added)" }

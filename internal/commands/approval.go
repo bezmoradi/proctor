@@ -34,6 +34,7 @@ type approvalResult struct {
 	By               []string `json:"by,omitempty"`
 	At               string   `json:"at,omitempty"`
 	ProtectedChanges int      `json:"protected_changes"`
+	SuppressionFiles int      `json:"suppression_files"`
 	Reason           string   `json:"reason,omitempty"`
 }
 
@@ -50,13 +51,15 @@ func newCIApprovalCmd(stdout, stderr io.Writer) *cobra.Command {
 		Short: "Print whether a code owner approved this GitHub Actions job's pull request head, as JSON for run --approved-head",
 		Long: `Reads the job's event as run --github-event does, counts the protected changes between the base and
 the checked-out commit from Git objects, as proctor diff does, and the files a cli command's program
-or fixed args name that it changes, protected or not, as run's INT-23 check does, and asks GitHub's
-API, with GITHUB_TOKEN, whether the pull request head is approved:
+or fixed args name that it changes, protected or not, as run's INT-23 check does, and the files
+outside the protected paths that gain a lint or type-check suppression, as run's INT-26 check does,
+and asks GitHub's API, with GITHUB_TOKEN, whether the pull request head is approved:
 
   - by review: every changed protected file, or, when there is none, every changed file a cli
-    command names, has an approval of the head itself, the reviewer's latest review, by a user its
-    rule in the base commit's CODEOWNERS names, a named file no rule gives an owner counting as
-    owned by proctor.yaml's owners, since proctor.yaml declares the command; a file a team owns
+    command names, and every file that gains a suppression, has an approval of the head itself,
+    the reviewer's latest review, by a user its rule in the base commit's CODEOWNERS names, a
+    named or suppressing file no rule gives an owner counting as owned by proctor.yaml's owners,
+    since proctor.yaml declares the command and the protected files; a file a team owns
     counts when the base branch's rules require code-owner review, at least one approval and
     dismissal of stale approvals, and GitHub's review decision for the head is APPROVED, since a
     job's token can't list a team's members;
@@ -66,9 +69,10 @@ API, with GITHUB_TOKEN, whether the pull request head is approved:
     the pull request was opened and since its last force push.
 
 A merge group is approved, since only pull requests that met the branch's rules join one, and a
-tested commit that changes neither a protected file nor one a cli command names needs no
-approval. It prints one JSON object: approved_head, the commit for run --approved-head, or null
-with reason; how (review, label or merge_group), by, at and protected_changes. The token needs
+tested commit that changes neither a protected file nor one a cli command names, and adds no
+suppression, needs no approval. It prints one JSON object: approved_head, the commit for run
+--approved-head, or null with reason; how (review, label or merge_group), by, at,
+protected_changes and suppression_files. The token needs
 contents: read and pull-requests: read, and actions: read with --label. GITHUB_API_URL and
 GITHUB_GRAPHQL_URL name the API.
 
@@ -140,7 +144,8 @@ func ciApproval(ctx context.Context, o approvalOptions, stdout, stderr io.Writer
 	if err != nil {
 		return fail(exitIntegrity, "INT-08: %v; check that this clone has both commits, and fetch them if not", err)
 	}
-	res := &approvalResult{ProtectedChanges: ch.Count()}
+	suppressed := suppressionFiles(ch)
+	res := &approvalResult{ProtectedChanges: ch.Count(), SuppressionFiles: len(suppressed)}
 	var named []string
 	if !ev.isGroup {
 		named, err = cliNamedChanges(repo, base, head, o.config)
@@ -156,8 +161,8 @@ func ciApproval(ctx context.Context, o approvalOptions, stdout, stderr io.Writer
 	case ev.isGroup:
 		res.ApprovedHead, res.How = &head, approvedByGroup
 		res.Reason = "a merge group holds only pull requests that met the branch's rules"
-	case ch.Count() == 0 && len(named) == 0:
-		res.Reason = "the tested commit makes no protected change and changes no file a cli command's program or arguments name, so nothing needs approval"
+	case ch.Count() == 0 && len(named) == 0 && len(suppressed) == 0:
+		res.Reason = "the tested commit makes no protected change, changes no file a cli command's program or arguments name, and adds no lint or type-check suppression in application code, so nothing needs approval"
 	default:
 		codeowners, err := baseCodeowners(repo, base)
 		if err != nil {
@@ -176,8 +181,8 @@ func ciApproval(ctx context.Context, o approvalOptions, stdout, stderr io.Writer
 		if ev.number <= 0 {
 			return fail(exitInvalid, "MODE-07: the %s event file has no pull_request.number; leave GITHUB_EVENT_PATH as GitHub sets it", ev.name)
 		}
-		paths, declaredIn := approvalPaths(ch, named, o.config)
-		if err := decideApproval(ctx, api, ev, prHead, codeowners, paths, declaredIn, o, res); err != nil {
+		paths, declared := approvalPaths(ch, named, suppressed)
+		if err := decideApproval(ctx, api, ev, prHead, codeowners, paths, declared, o, res); err != nil {
 			return fail(exitError, "asking GitHub: %v; check that the job's token has contents: read, pull-requests: read and, with --label, actions: read, and run again (INT-23)", err)
 		}
 	}
@@ -204,9 +209,22 @@ func baseCodeowners(repo *gitrepo.Repo, base string) ([]byte, error) {
 	return nil, nil
 }
 
-func approvalPaths(ch *protdiff.Result, named []string, config string) (paths []string, declaredIn string) {
+func suppressionFiles(ch *protdiff.Result) []string {
+	var paths []string
+	for _, s := range ch.Suppressions() {
+		paths = append(paths, s.Path)
+	}
+	sort.Strings(paths)
+	return slices.Compact(paths)
+}
+
+func approvalPaths(ch *protdiff.Result, named, suppressed []string) (paths []string, declared map[string]bool) {
+	declared = map[string]bool{}
 	if ch.Count() == 0 {
-		return named, config
+		paths = append(paths, named...)
+		for _, p := range named {
+			declared[p] = true
+		}
 	}
 	for _, f := range ch.Files {
 		paths = append(paths, f.Path)
@@ -214,8 +232,12 @@ func approvalPaths(ch *protdiff.Result, named []string, config string) (paths []
 			paths = append(paths, f.From)
 		}
 	}
+	paths = append(paths, suppressed...)
+	for _, p := range suppressed {
+		declared[p] = true
+	}
 	sort.Strings(paths)
-	return slices.Compact(paths), ""
+	return slices.Compact(paths), declared
 }
 
 func cliNamedChanges(repo *gitrepo.Repo, base, head, configPath string) ([]string, error) {
@@ -250,12 +272,12 @@ func cliNamedChanges(repo *gitrepo.Repo, base, head, configPath string) ([]strin
 	return paths, nil
 }
 
-func ownerSets(codeowners []byte, paths []string, declaredIn string) (users map[string][]string, teams map[string]bool) {
+func ownerSets(codeowners []byte, paths []string, declared map[string]bool, config string) (users map[string][]string, teams map[string]bool) {
 	users, teams = map[string][]string{}, map[string]bool{}
 	for _, p := range paths {
 		owners := github.Owners(codeowners, p)
-		if len(owners) == 0 && declaredIn != "" {
-			owners = github.Owners(codeowners, declaredIn)
+		if len(owners) == 0 && declared[p] {
+			owners = github.Owners(codeowners, config)
 		}
 		for _, o := range owners {
 			login := strings.ToLower(strings.TrimPrefix(o, "@"))
@@ -271,8 +293,8 @@ func ownerSets(codeowners []byte, paths []string, declaredIn string) (users map[
 	return users, teams
 }
 
-func decideApproval(ctx context.Context, api *github.API, ev *ghEvent, prHead string, codeowners []byte, paths []string, declaredIn string, o approvalOptions, res *approvalResult) error {
-	users, teams := ownerSets(codeowners, paths, declaredIn)
+func decideApproval(ctx context.Context, api *github.API, ev *ghEvent, prHead string, codeowners []byte, paths []string, declared map[string]bool, o approvalOptions, res *approvalResult) error {
+	users, teams := ownerSets(codeowners, paths, declared, o.config)
 	reviews, err := api.Reviews(ctx, ev.number)
 	if err != nil {
 		return err
