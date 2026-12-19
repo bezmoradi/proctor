@@ -1,0 +1,2 @@
+specifications:
+  - { id: status, path: specs/status.yaml }

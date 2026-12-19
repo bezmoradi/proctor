@@ -1,0 +1,9 @@
+scenarios:
+  - id: X-001
+    name: 7
+    steps:
+      - id: true
+        do: cli.run
+        timeout: ""
+        with: { command: ok }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }

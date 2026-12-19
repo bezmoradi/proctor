@@ -1,0 +1,44 @@
+project: discover-sequences-catch
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        create:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-sequences-catch/app/users.sh, "${instance.name}", create]
+          kind: act
+          targets: [users]
+        rename:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-sequences-catch/app/users.sh, "${instance.name}", rename]
+          kind: act
+          targets: [users]
+          extra_args: 1
+        read:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-sequences-catch/app/users.sh, "${instance.name}", read]
+          kind: observe
+          targets: [users]
+          extra_args: 1
+        delete:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-sequences-catch/app/users.sh, "${instance.name}", delete]
+          kind: act
+          targets: [users]
+          extra_args: 1
+        count:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-sequences-catch/app/users.sh, "${instance.name}", count]
+          kind: observe
+          targets: [users]
+invariants:
+  - id: no-users-left
+    do: cli.run
+    with: { command: count }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "0\n" } }
+environment:
+  up: env/up.sh
+  down: env/down.sh

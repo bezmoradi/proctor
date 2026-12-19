@@ -10,6 +10,7 @@ if [ ! -x "$bin/proctor-sim" ]; then
 	exit 1
 fi
 dir=$PROCTOR_INSTANCE_DIR
+: >"$dir/ws.log"
 "$bin/proctor-sim" ws --file proctor/environments/selfcheck/drivers-ws/environments/stream.yaml --addr 127.0.0.1:0 >"$dir/ws.log" 2>&1 &
 echo $! >"$dir/ws.pid"
 tries=0

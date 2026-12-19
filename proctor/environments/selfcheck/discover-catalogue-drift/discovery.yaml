@@ -1,0 +1,8 @@
+version: 1
+catalogue:
+  - id: D-01
+    requirement: a word is said back as it was given
+    checked_by: [DRIFT-001]
+  - id: D-02
+    requirement: a word is said back once the store is ready
+    checked_by: [DRIFT-002]

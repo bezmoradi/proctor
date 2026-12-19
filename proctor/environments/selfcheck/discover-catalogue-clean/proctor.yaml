@@ -1,0 +1,17 @@
+project: discover-catalogue-clean
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        say:
+          program: sh
+          args: [-c, 'printf "%s\\n" "$1"', say]
+          kind: observe
+          targets: [words]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh

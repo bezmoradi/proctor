@@ -1,0 +1,3 @@
+specifications:
+  - id: ledger
+    path: specs/ledger.yaml

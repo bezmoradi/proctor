@@ -1,0 +1,7 @@
+version: 1
+seeds: [1]
+budget: { cases: 2, wall: 5m, shrink: 4 }
+cases:
+  - table: FILE-T05
+    domains:
+      settings: { file: { from: environments/base.yaml, edits: 1 } }

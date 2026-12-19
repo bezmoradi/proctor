@@ -17,6 +17,7 @@ Each topic has one page. Guides say how to do a task; reference pages list every
 - [Environments](guides/environments.md): how `proctor run` starts and stops the environment, the variables and folders its scripts get, one pair of scripts for your machine and CI, keeping an environment up while you work, and writing `prepare`, `up` and `down` in plain shell: ports and Compose projects of each instance's own, credentials and the binding written safely, waiting until a service answers, read-only database users, a local AWS emulator that can't reach real AWS, one-shot jobs, workers and watching a subprocess.
 - [Parallel instances](guides/parallel-instances.md): split a run across several copies of the environment at once, give each its own state, and keep files together or on every copy.
 - [Mutation testing](guides/mutation-testing.md): check that the specifications catch defects you declare, draft mutants with an agent, and read the HTML report.
+- [Discovering cases](guides/discovery.md): run a discovery campaign with `proctor discover`: generate table rows from a domain for each column, check invariants after each step, implications on every fact and sequences of a template's steps, add a fake's fault to scenarios, compare the application with a reference build, run a catalogue's checks to see which requirements nothing checked, read counterexamples and inconclusive runs, and replay and promote what it finds.
 - [Repository drivers](guides/repository-drivers.md): keep your own driver, in any language, in the repository, and run it from the base commit, in a runtime image pinned by digest or on the CI machine.
 - [Coding agents](guides/agents.md): instructions to paste into `AGENTS.md` or `CLAUDE.md`, warn an agent or a developer of a weakening before it is pushed, with the Claude Code plugin, a Git hook or any agent's hook, and teach agents Proctor with the plugin's skill.
 
@@ -43,6 +44,7 @@ Each topic has one page. Guides say how to do a task; reference pages list every
   - [Fakes](reference/drivers/fakes.md): the `fake` driver and the HTTP, WebSocket, OpenID Connect, mail, gRPC and SES simulators of `proctor-sim`, fakes you write yourself and the programs `proctor-spy` watches, faking fixed HTTPS hosts and AI models, running a sim in a container, and reaching one from a client that refuses private addresses or ignores the proxy.
   - [Telemetry](reference/drivers/telemetry.md): `proctor-sim otel` and the `otel` driver.
 - [Features](reference/features.md): every feature `proctor version --features` lists, what it means, and whether validation finds its use, for the lowest release `validate` names and INT-22.
+- [Discovery campaigns](reference/discovery.md): the discovery file `proctor discover` reads, every key, its limits and the classes `required` may name.
 - [Rules](reference/rules.md): every rule ID a message can name, such as EXE-14 or INT-22, what it refuses and its exit code.
 - [Reports and exit codes](reference/reports.md): exit codes, every result reason, and what each JSON report holds.
 - [`proctor diff`](reference/diff.md): every kind of change it lists, and which ones are weakenings.

@@ -1,0 +1,31 @@
+project: discover-checkpoints-catch
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        begin:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-checkpoints-catch/app/ledger.sh, "${instance.name}", begin]
+          kind: act
+          targets: [ledger]
+        commit:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-checkpoints-catch/app/ledger.sh, "${instance.name}", commit]
+          kind: act
+          targets: [ledger]
+        state:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-checkpoints-catch/app/ledger.sh, "${instance.name}", state]
+          kind: observe
+          targets: [ledger]
+invariants:
+  - id: settled
+    do: cli.run
+    with: { command: state }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "settled\n" } }
+environment:
+  up: env/up.sh
+  down: env/down.sh

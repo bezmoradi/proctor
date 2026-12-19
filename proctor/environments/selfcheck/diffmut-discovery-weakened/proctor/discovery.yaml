@@ -1,0 +1,37 @@
+version: 1
+seeds: [1, 3]
+budget: { cases: 100, wall: 5m, shrink: 0 }
+cases:
+  - table: DD-T01
+    domains:
+      age: { int: { min: 0, max: 150, boundaries: [0, 18] } }
+      name: { text: { min: 1, max: 60, classes: [ascii] } }
+      kind: { enum: { values: [a, 7] } }
+      cfg: { file: { from: environments/fixtures/other.yaml, edits: 1 } }
+    required: [name.min]
+    max_discard: 0.5
+checkpoints: [DD-002]
+implications:
+  - id: refund-once
+    on: DD-T01
+    if: { $.body.status: refunded }
+    then: { equal: { $.body.refund_count: 2 } }
+sequences:
+  - id: lifecycle
+    from: DD-001
+    operations: [create, delete]
+    length: { min: 3, max: 4 }
+faults:
+  - id: upstream-503
+    driver: payments
+    fail: { route: "*", status: 500 }
+    scenarios: [DD-001]
+    expect: pass
+differential:
+  reference: { environment_var: { APP_IMAGE: ref } }
+  compare: [$.status]
+  cases: [DD-T01]
+catalogue:
+  - id: P-01
+    requirement: a name is at most 120 characters
+    checked_by: [DD-001]

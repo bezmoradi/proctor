@@ -1,0 +1,9 @@
+tables:
+  - id: NAME-T03
+    name: a name of 1 to 20 characters is accepted
+    do: cli.run
+    with: { command: name, args: ["${row.name}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "accepted\n" } }
+    columns: [case, name]
+    rows:
+      - [N-301, a]

@@ -89,6 +89,7 @@ event climixed mixed 2026-01-01T01:00:00Z 41945b489666aa182e14b8b4771f8b6bd82fe7
 event clireadme readme 2026-01-01T01:00:00Z 9a9a0d529743abfc8b6634e9a58709dc643e6ba2
 event clibadkey badkey 2026-01-01T01:00:00Z 83f447c4e079938112ed6f194429490a4d36a6b0
 event clibadprogram badprogram 2026-01-01T01:00:00Z 1b38c94e3cf992582c6ff5509e8a1064547954e2
+: >"$dir/http.log"
 "$bin/proctor-sim" http --file proctor/environments/selfcheck/trust-approval/environments/routes.yaml --addr 127.0.0.1:0 >"$dir/http.log" 2>&1 &
 echo $! >"$dir/http.pid"
 tries=0

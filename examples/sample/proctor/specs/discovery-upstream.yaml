@@ -1,0 +1,80 @@
+scenarios:
+  - id: AVT-001
+    name: A user's avatar URL comes from the avatar service
+    steps:
+      - id: mark
+        do: avatars.received
+        expect: { equal: { $.unmatched: 0 } }
+        save: { mark: $.last_seq }
+      - id: create
+        do: http.request
+        identity: admin
+        with: { method: POST, path: /api/v1/users, body: { name: "Margaret ${run.id}" } }
+        expect:
+          equal: { $.status: 201, $.body.message: Created user successfully }
+        save: { user_id: $.body.data }
+      - id: read
+        do: http.request
+        identity: admin
+        with: { method: GET, path: "/api/v1/users/${user_id}" }
+        expect:
+          equal:
+            $.status: 200
+            $.body.data.name: "Margaret ${run.id}"
+            $.body.data.avatar_url: "https://avatars.example.test/${user_id}.png"
+      - id: asked
+        do: avatars.received
+        with: { after: "${mark}", where: { $.route: avatar } }
+        expect:
+          equal:
+            $.count: 1
+            $.entries[0].path: "/v1/avatars/${user_id}"
+
+  - id: AVT-002
+    name: A user read leaves out an avatar URL that isn't an absolute http or https URL
+    steps:
+      - id: unsafe-urls
+        do: avatars.respond
+        as: unsafe
+        with:
+          route: avatar
+          answers:
+            - { json: { url: "javascript:alert(1)" } }
+            - { json: { url: "//avatars.example.test/{{path.id}}.png" } }
+        expect: { equal: { $.active: true } }
+        save: { mark: $.last_seq }
+      - id: create
+        do: http.request
+        identity: admin
+        with: { method: POST, path: /api/v1/users, body: { name: "Grace ${run.id}" } }
+        expect:
+          equal: { $.status: 201, $.body.message: Created user successfully }
+        save: { user_id: $.body.data }
+      - id: read-script
+        do: http.request
+        identity: admin
+        with: { method: GET, path: "/api/v1/users/${user_id}" }
+        expect:
+          equal:
+            $.status: 200
+            $.body.data.name: "Grace ${run.id}"
+            "$.headers.content-type": [application/json]
+          absent: [$.body.data.avatar_url]
+      - id: read-no-scheme
+        do: http.request
+        identity: admin
+        with: { method: GET, path: "/api/v1/users/${user_id}" }
+        expect:
+          equal:
+            $.status: 200
+            $.body.data.name: "Grace ${run.id}"
+          absent: [$.body.data.avatar_url]
+      - id: asked
+        do: avatars.received
+        with: { after: "${mark}", where: { $.route: avatar } }
+        expect:
+          equal:
+            $.count: 2
+            $.entries[0].path: "/v1/avatars/${user_id}"
+            $.entries[0].fault: true
+            $.entries[1].fault: true

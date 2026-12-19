@@ -1,0 +1,19 @@
+version: 1
+faults:
+  - driver: payments
+    fail: { route: "*", status: 503 }
+    respond: { route: charge, answers: [{ status: 200 }] }
+    scenarios: []
+  - id: down
+    driver: cli
+    scenarios: [DF-001, DF-001, DF-T01, DF-404, hello]
+    expect: maybe
+  - id: down
+    fail: 503
+    scenarios: [DF-001]
+    expect: pass
+  - id: slow
+    driver: billing
+    respond: {}
+    scenarios: [DF-001]
+    expect: fail

@@ -1,0 +1,326 @@
+# Discovering cases
+
+`proctor discover` looks for what your specifications don't check yet. It reads the [discovery campaign](../reference/discovery.md) and runs each part it gives against the application from a copy of the working tree:
+
+- `cases` generates rows for a table from a domain for each column, and reports each row whose table's `expect` fails as a counterexample, shrunk to the simplest row that still fails the same way ([Choosing domains](#choosing-domains)).
+- `checkpoints` checks the environment invariants after each prefix of a scenario's steps, run with the scenario's cleanup, not only after the whole of it ([Checkpoints](#checkpoints)).
+- `implications` checks a claim on every fact a scenario's or table's steps produce ([Implications](#implications)).
+- `sequences` runs scenarios made of a template's steps in generated orders ([Sequences](#sequences)).
+- `faults` runs scenarios with a fake's fault added first ([Faults](#faults)).
+- `expectations` changes each expectation of a scenario's steps slightly, one at a time, and reports each under which the scenario still passes as an expectation that checks nothing ([Expectations](#expectations)).
+- `differential` runs the generated rows against the application and a reference build, and reports where their facts differ ([Comparing with a reference](#comparing-with-a-reference)).
+- `catalogue` runs the checks each requirement names, and reports a requirement nothing checked in the run ([Catalogue checks](#catalogue-checks)).
+
+It runs in local mode only and never changes a verdict: what it finds is a candidate row, scenario or expectation, or an expectation to strengthen, and a code owner decides whether it goes into the specifications.
+
+In short:
+
+1. Make `up` build and start the copy it runs in, as for [mutation testing](mutation-testing.md#how-mutate-runs-the-environments-scripts).
+2. Pick a table whose `expect` holds for every value you can describe as a domain ([Choosing domains](#choosing-domains)), or the scenarios, claims, faults or requirements the other parts need.
+3. Write the campaign in `proctor/discovery.yaml`, name it as `discovery` in `proctor.yaml`, and run `proctor validate`.
+4. Run `proctor discover`, and read the result ([Reading the result](#reading-the-result)).
+5. Replay a counterexample, promote it, and have a code owner add it ([Replaying and promoting](#replaying-and-promoting)).
+
+```yaml
+# proctor/specs/users.yaml
+tables:
+  - id: USR-T01
+    name: a user with a name of 1 to 100 characters is created
+    do: api.request
+    with: { method: POST, path: /users, body: { name: "${row.name}" } }
+    expect: { equal: { $.status: 201 } }
+    columns: [case, name]
+    rows:
+      - [USR-T01-a, Ada]
+      - [USR-T01-b, Grace Hopper]
+```
+
+```yaml
+# proctor/proctor.yaml
+discovery: discovery.yaml
+```
+
+```yaml
+# proctor/discovery.yaml
+version: 1
+seeds: [1, 2, 3]
+budget: { cases: 60, wall: 10m, shrink: 100 }
+cases:
+  - table: USR-T01
+    domains:
+      name: { text: { min: 1, max: 100, classes: [ascii, unicode, spaces] } }
+    required: [name.max, name.unicode]
+    max_discard: 0.2
+```
+
+[`examples/sample`](../../examples/sample/README.md#discovery) has a campaign with `cases`, `checkpoints`, `implications`, `sequences` and `faults`, and shows how to run `differential` on it.
+
+## Choosing domains
+
+A generated row gets the table's `expect` unchanged, so a row means something only when that `expect` holds for every value its domains can give. Choose domains that stay inside what the table claims: a domain of names the application must accept for a table that expects 201, and a separate table that expects 422, with its own campaign entry, for names it must refuse. A domain wider than the table's claim gives counterexamples that are the campaign's mistake, not the application's.
+
+Each column but the first, which holds the case id, gets one domain. The values each kind gives first, in an order the seed shuffles, before random ones:
+
+| Domain | Values tried first | Then |
+|---|---|---|
+| `int` | `min`, `max`, each of `boundaries` with the values one below and one above it inside the range, and the value nearest 0 in the range | values drawn evenly from `min` to `max` |
+| `text` | the empty text when `min` is 0, texts of length `min`, `min`+1, `max` and `max`-1, each of one class, and a text of each listed class | texts of a random length, short more often than long, from a random mix of the listed classes |
+| `enum` | each value in turn | values drawn evenly |
+| `file` | a copy of `from` with one edit, and one with `edits` edits | a copy with 1 to `edits` edits |
+
+A text class gives its characters: `ascii`, printable ASCII other than the space; `unicode`, characters of two, three and four bytes in UTF-8; `control`, C0 controls, DEL and C1 controls; `spaces`, a leading or trailing space, or only spaces. A row's text holds only characters of the classes the domain lists. A `file` domain's edits delete a key, set a value to a boundary or wrong-kind value (such as `""`, `-1`, `9223372036854775807`, `null`, `[]` or `{}`), or add an unknown key; the edited file is written into the copy, beside `from`, as `discover-<case>-<column>` with the same extension, and the cell holds its path relative to `proctor/`, as `from` is. A step names it as `"proctor/${row.<column>}"`.
+
+`required` names the classes a run must exercise. A class counts once a row that hits it ran to a pass or a failure; a row that was discarded exercises nothing. `<column>.each` of an `enum` counts once every value has run.
+
+## How a run goes
+
+1. Proctor validates the working tree as `validate` does, and stops with its findings (exit 3 or 4) when anything is wrong, the campaign included.
+2. It copies the files `git ls-files -co --exclude-standard` lists into a fresh folder under `$TMPDIR` and runs the environment's `prepare`, then `up` in the copy, with one [instance](environments.md#logs-numbers-and-what-is-left-running) number, as [mutate does](mutation-testing.md#how-mutate-runs-the-environments-scripts), but once for the whole run. `up` and `down` get the same variables, without `PROCTOR_MUTANT` and `PROCTOR_MUTANT_DIR`; their logs are `discover.up.log` and `discover.down.log` in the instance's folder. With `differential`, it also starts the reference in a second copy ([Comparing with a reference](#comparing-with-a-reference)).
+3. It runs the campaign's parts in this order, all in the same copy and instance: the catalogue's checks, the checkpoints, each scenario and table an implication names that neither ran, the sequences, the generated rows of `cases`, the scenarios with a fault, the scenarios with each expectation changed, and the comparison with the reference.
+4. For `cases`, for each seed, it generates `budget.cases` rows, split evenly between the campaign's tables, the first tables taking one more when it doesn't divide. Each row's case id is `gen-<seed>-<n>`, numbered across the tables of the seed. A row equal to one of the table's rows, or to an earlier generated one, is counted as a duplicate and not run.
+5. It adds the rows to the table, in memory, 25 at a time, and runs the same checks `validate` runs on the changed specification, the drivers' own checks included. A row the checks refuse is discarded, with the finding as its reason; the others run through the table, its setup, cleanup and teardown included, as `proctor run --only` would run them.
+6. A row whose table's `expect` FAILs is a counterexample, and so is one that leaves state behind: an environment invariant FAILs after it ([State left behind](#state-left-behind)). A row that gives ERROR, isn't run, fails without a failing assertion of a step, has a cleanup that doesn't pass, or after which an environment invariant errors is discarded, never a counterexample. Rows that fail the same assertion (the same step, kind and path) of one table are one counterexample, shown by the simplest of them and listing the others under it. The simplest row is decided column by column, in the table's order, at the first column where two rows differ: the integer nearer the value shrinking moves towards, the shorter text and then the one with fewer bytes, the earlier `enum` value, or the file with fewer edits; on a tie the row that ran first stays.
+7. It shrinks each counterexample, then runs `down`.
+
+Rows and sequences come from a PCG generator seeded with the seed, the generator's version and the table's or sequence entry's id, with whole-number arithmetic only, so a seed gives the same rows and sequences on every machine while the campaign, the tables and templates it names (their columns, rows and steps), the files its `file` domains start `from` and the Proctor release stay the same. The report's `generator` names the version and a SHA-256 of the campaign's `version`, `seeds`, `budget`, `cases` and `sequences`.
+
+`seeds` and `budget` are needed only when the campaign has `cases`, `sequences` or `differential`, and `validate` refuses them without those (DSC-02). With a `budget`, `budget.wall` limits the time from the end of `up` to the end of the last run, every part of the campaign included; when it runs out, the run in progress stops, what wasn't run is counted as `not_run`, and the result is inconclusive. Without one, nothing limits the run but the drivers' and the scripts' timeouts, and the report has no `budget`. Interrupting discover (SIGINT or SIGTERM) stops it the same way, and it still runs `down`.
+
+A checkpoint's prefixes, a sequence and a scenario with a fault's step added first are scenarios discover makes itself, from memory: `validate` doesn't check them, and of the drivers' checks the run makes, only EXE-07 isn't judged. A prefix or a sequence may end on an act with no later step to read it, and the step a fault adds changes the fake, not state a later step reads; the invariants checked after each prefix, and for a fault the fake's own record of what the fault changed ([Faults](#faults)), check what they leave instead.
+
+## Shrinking
+
+Shrinking tries simpler rows, one column at a time, and keeps one only when it fails the same assertion, the same step, kind and path, as the counterexample. Each try is a run with a fresh row through the table's cleanup, so the instance stays up. A try the checks refuse doesn't count against `budget.shrink`, the most runs a counterexample may take; a try already made isn't made again.
+
+| Domain | Tries, in order |
+|---|---|
+| `int` | the value nearest 0 in the range, then halfway from the value towards it, a quarter of the way, and so on down to a step of 1 |
+| `text` | the first `min` characters, each made simple; every character made simple; the first half; each character made simple in turn; each character removed in turn, never below `min`. A character made simple becomes `a` when the domain lists `ascii`, and otherwise `é` when it is a `unicode` character; a space and a control character stay as they are |
+| `enum` | the first value |
+| `file` | the file without each one of its edits in turn, never fewer than one |
+
+Shrinking ends `minimal` when a whole round of tries keeps none, so no single try above makes the row simpler; `budget_spent` when `budget.shrink` ran out first; or `stopped`, with the reason, when `budget.wall` ran out, the run was interrupted, an environment invariant errored after a try, or a run left state behind ([State left behind](#state-left-behind)). A difference from the reference shrinks the same way ([Comparing with a reference](#comparing-with-a-reference)), and a sequence by its steps ([Sequences](#sequences)).
+
+## State left behind
+
+After each scenario a run makes, Proctor checks the environment invariants, as `proctor run` does ([Environment invariants](specifications.md#environment-invariants)). The first run after which one FAILs left state behind, and every later run would start in it, so nothing after it can be told apart from it. From then on no part of the campaign runs anything: every later run, of any part, is `not_run` with that reason, shrinking stops, and the result is at least inconclusive (exit 2), with the reason in `inconclusive`. A run that starts with an invariant failing already is treated the same way.
+
+What the run that left the state is depends on who made the scenario:
+
+- A scenario discover made itself is a catch of kind invariant: a generated row is a counterexample whose `invariant` names the invariant, a fault's run a counterexample whatever its `expect`, a checkpoint's prefix a catch and a sequence an invariant catch, each with the invariant's failing assertion.
+- A scenario of the suite, run as it is, leaves state behind that `proctor run` reports already: a catalogue check is discarded, a checkpoint whose whole scenario did it is `inconclusive`, a sequence whose template did it is `not_run`, and a fault's control fails, so the fault isn't judged.
+- A comparison with the reference that left state behind, on either side, is discarded.
+
+## Checkpoints
+
+`checkpoints` names scenarios whose [environment invariants](specifications.md#environment-invariants) Proctor checks after each prefix of its steps, not only after the whole scenario, to find state that is wrong partway through: a step that leaves the data inconsistent until a later step of the same scenario mends it, which no run of the whole scenario shows. It needs `invariants` in `proctor.yaml`; without them each checkpoint is `not_run` and the run inconclusive.
+
+For each scenario, Proctor first runs it whole. Then it runs its prefixes, shortest first: the first step, then the first two, and so on, each with the scenario's setup and cleanup, and checks the invariants after each, as `proctor run` does after a scenario. So the invariants after prefix k see what steps 1 to k leave once the cleanup has run. A scenario of n steps takes n runs.
+
+| Status | When |
+|---|---|
+| `held` | the whole scenario and every prefix passed, and the invariants held after each |
+| `caught` | an invariant FAILed after prefix k, though the whole scenario left them holding: a counterexample (exit 1). It names the step k, its id, the invariant and its failing assertion. Since prefixes run shortest first, it is the shortest prefix that fails, among those not discarded |
+| `inconclusive` | the whole scenario failed, errored or left state behind, which `proctor run` reports already; or a prefix was discarded: one of its steps failed though it passed in the whole run, its cleanup didn't pass (such as one that uses a value only a later step saves), an invariant errored, or the drivers' checks refused it; or the run stopped |
+| `not_run` | `proctor.yaml` declares no invariants, or the run stopped before it |
+
+A catch leaves state behind that the invariants find wrong, so the scenario's longer prefixes aren't run, and neither is anything after it ([State left behind](#state-left-behind)).
+
+## Implications
+
+An implication says that whenever a step's fact matches `if`, `then` holds on the same fact: `on` names the scenario or table whose steps it covers, `if` gives paths into the fact and the values that make it apply, and `then` is written as a step's `expect`. Proctor checks it on the facts of the first run of each scenario and case of `on` while discover runs: the scenario's run by the catalogue or a checkpoint, a table's own rows and, when `cases` names the table, its generated rows. A later run of the same scenario or case adds no facts, so a checkpoint's prefixes, shrinking's tries, a scenario run with a fault and a comparison with the reference aren't counted again, and neither is a run in an environment left dirty ([State left behind](#state-left-behind)). To have facts to check, discover runs each scenario and table an implication names once, unless the catalogue or a checkpoint ran it already. It never runs a step again for an implication: it judges the facts the run produced.
+
+`if` applies when each of its paths `equal`s its value. Only verification steps count: a scenario's `steps` and a table's `do` or `steps`, not setup, cleanup or the invariants; a step with `repeat` gives one fact for each repetition, and a step whose result is ERROR gives none. The fact is the one the step's own `expect` judged, the last sample of an `eventually` step. The report shows values as a run's report does, with secrets and redacted values hidden.
+
+A `then` that FAILs is a counterexample (exit 1): the implication, `on`, the scenario or case id, the table, the generated row when it was one, the step and the failing assertion. The failures of the same assertion of one implication are one counterexample, with the other scenarios and cases under it. Each implication reports how many facts of `on` it saw, how many matched `if`, and how many of those held or failed; one whose `if` matched no fact is `unexercised`, and the run is inconclusive (exit 2), since a claim that never applied checked nothing.
+
+## Sequences
+
+A sequence entry builds scenarios from the steps of a template scenario, `from`, in orders the generator picks, and runs each one prefix by prefix, with the invariants checked after each prefix. `operations` lists the template's steps a sequence is made of, by id, and `length` the fewest and most steps; each sequence keeps the template's setup and cleanup.
+
+Before it generates any, Proctor checks the template: it must be a scenario of its own, not a table's case; it must have a `cleanup`, which `validate` requires too (DSC-05); and it must pass on its own with the invariants holding, which is the evidence that its cleanup returns the state its steps change. A template without a cleanup can't reset: each sequence would start where the one before stopped, so neither a catch nor a replay could be trusted. A template that fails any of these makes its entry `not_run`, and the run inconclusive.
+
+For each seed, it generates `budget.cases` sequences, split evenly between the entries, the first ones taking one more when it doesn't divide, apart from the rows `cases` generates. So a new entry or table lowers the share of the others unless `budget.cases` grows with it, which `proctor diff` lists as `discovery_budget_lowered`. Each sequence draws a length from `min` to `max`, then each step evenly from the operations that can come next: an operation that uses a saved value (`${name}`) or a handle (`on`) only after a step that saves or opens it, the template's setup included, and an operation that saves a value or opens a handle at most once, as `validate` requires of a scenario. When no operation can follow, the sequence ends; one shorter than `min`, or whose cleanup uses a value none of its steps saves, is discarded. Each one's case id is `seq-<seed>-<n>`, numbered across the entries of the seed; an operation that appears again gets the id `<step>.<n>`, such as `rename.2`. A sequence equal to an earlier one is a duplicate and isn't run.
+
+Each sequence runs prefix by prefix, as a checkpoint does: its first step, its first two, up to the whole, each with the setup and cleanup and the invariants after it, so a sequence of n steps takes up to n runs; without invariants only the whole sequence runs. A catch is a FAIL of a declared assertion of one of its steps (kind `step`), or an invariant that FAILs after prefix k (kind `invariant`), and it ends the sequence; an ERROR, a cleanup that didn't pass, an invariant that errored or a refusal by the drivers' checks is a discard, and a run that started with the invariants failing isn't run ([State left behind](#state-left-behind)). Catches of one entry that fail the same way, the same kind, operation (or invariant), assertion kind and path, are one counterexample, shown by the sequence with the fewest steps up to its catch (on a tie, the one that ran first), with the other sequences under it. As after a checkpoint's catch, nothing runs after an invariant catch.
+
+Choose operations whose `expect` holds wherever the generator can place them, as a domain must stay inside its table's claim: a read that expects the user to be there doesn't belong with a delete, which can come before it. Keep such a step in the template, outside `operations`; [`examples/sample`](../../examples/sample/README.md#discovery) does that with its delete.
+
+Shrinking first drops the steps after the failing one, then deletes one step at a time, then halves, quarters and so on of what is left, keeping a candidate only when it fails the same way; each try is one run of the whole candidate, counted against `budget.shrink`, and a candidate that breaks the rule above for saved values and handles isn't run. It ends as a row's does: `minimal`, `budget_spent` or `stopped`. An invariant catch isn't shrunk beyond its shortest prefix, since it left state behind that every try would meet: its shrink is `stopped`.
+
+## Faults
+
+`faults` checks what the application does when a service it calls fails, with the fakes' own `fail` and `respond` operations ([Faults and answers](../reference/drivers/fakes.md#faults-and-answers)). For each fault, and each scenario or table case its `scenarios` names, `proctor discover` runs that scenario once with one step added at the start of its `steps`, after its setup:
+
+```yaml
+# proctor/discovery.yaml
+faults:
+  - id: avatars-down
+    driver: avatars
+    fail: { route: avatar, status: 503 }
+    scenarios: [USR-001, USR-002]
+    expect: pass
+  - id: avatars-down-noticed
+    driver: avatars
+    fail: { route: avatar, status: 503 }
+    scenarios: [AVT-001]
+    expect: fail
+```
+
+```yaml
+# the step added first to USR-001 for avatars-down
+{ id: discover-fault, do: avatars.fail, as: discover_fault, with: { route: avatar, status: 503 }, expect: { equal: { $.active: true } }, save: { discover_fault_mark: $.last_seq } }
+# and the step added first to its cleanup
+{ id: discover-fault-fired, do: avatars.received, with: { after: "${discover_fault_mark}", where: { $.fault: true } }, expect: { present: [$.count] }, eventually: { within: 1s } }
+```
+
+The steps' ids, the handle and the saved mark get `-1`, `_1` and so on when the scenario already uses them. Every check of the drivers but EXE-07 still runs ([How a run goes](#how-a-run-goes)), so arguments the fake refuses, such as a `fail` with status 200 (FAKE-01), or an operation the fake's mode doesn't have, discard that run with the fake's reason. Faults run one at a time, each in a scenario of its own, and the fault lasts until that scenario ends.
+
+Before the first fault on a scenario, Proctor runs the scenario once as it is, without any fault: the control. A fault's run is judged only when its control passed, since a scenario that fails on its own says nothing about the fault; otherwise the run isn't made, and is `not_run` and inconclusive, with the control's failure as the reason.
+
+The step added to the cleanup reads what the fake recorded after the fault was set with `fault: true`, the requests, calls or mail it changed ([Fakes](../reference/drivers/fakes.md#faults-and-answers)), whether the scenario passed or failed. A run in which the fault never fired, such as one on a route the scenario never calls, is `unexercised`, and the result inconclusive: the scenario never met the fault, so its result says nothing about it. A run in which the fault fired is judged by `expect`:
+
+| `expect` | The scenario passes | The scenario fails an assertion of a step |
+|---|---|---|
+| `pass`: the application must still do what the scenario claims | as expected | counterexample: the application didn't tolerate the fault |
+| `fail`: the scenario must notice the fault | counterexample: nothing the scenario checks noticed the fault | as expected |
+
+A run that leaves state behind is a counterexample whatever `expect` says ([State left behind](#state-left-behind)). A run that gives ERROR, isn't run, fails without a failing assertion of a step (such as a scenario whose approved transcript the added step changes), has a cleanup that doesn't pass, after which an environment invariant errors, or whose read of the fake didn't pass is discarded, never a counterexample, and makes the result inconclusive; so does a campaign in which no run passed or failed. Faults aren't shrunk.
+
+## Expectations
+
+`expectations` lists scenarios whose expectations Proctor tests against the application as it is, to find an expectation that checks nothing: one the scenario still passes with after it is changed, so a defect that changed that value would pass it too. `proctor mutate` changes the application and asks whether a scenario notices ([Mutation testing](mutation-testing.md)); `expectations` changes the scenario and asks whether the application, unchanged, still passes it.
+
+```yaml
+# proctor/discovery.yaml
+expectations: [USR-001, USR-002]
+```
+
+For each scenario, in the list's order:
+
+1. Proctor runs it once unchanged. When it doesn't pass, no change to it can be judged: each of its expectations is `inconclusive`, with the failure as the reason, and nothing else of it runs.
+2. For each assertion of its `steps`, in the order the specification writes them, it writes the scenario's specification, in the copy only, with that one assertion's expected value changed, keeping its matcher and path, runs `validate` on the copy, and runs the scenario from it against the same instance, with its setup and cleanup, as `proctor run --only` would. It then puts the specification back as it was, before the next change. The specifications in your working tree are never written.
+3. The changed run is judged: the scenario passed, so the expectation `checks_nothing` (exit 1); the changed assertion failed in its step, and no step before it failed, so it is `killed`; anything else, such as another assertion failing first, an ERROR, a cleanup that didn't pass or state left behind ([State left behind](#state-left-behind)), is `inconclusive`, with the reason.
+
+| Matcher | The change |
+|---|---|
+| `equal`, `unordered` | a number moves up by one, a text gets `~` added at its end, `true` and `false` swap, `null` becomes the text `~`; in a list the last element, and in an object the last key's value, changes the same way, and an empty list or object gets an element `"~"` |
+| `contains`, `keys` | the text, or each text of a list as a claim of its own, or the last key of `keys`, gets `~` added at its end |
+| `matches` | the pattern `p` becomes `(?:p).`, which needs one more character than the original matched |
+| `at_least`, `count` | the bound, or `is`, moves up by one |
+| `at_most` | the bound moves down by one |
+| `length` | a whole length moves up by one; in a range, each bound is a change of its own: `at_least` up by one and `at_most` down by one |
+| `any` | each claim of the list changes as `equal`'s value does: the last key's value of a claim that is a mapping, or the claimed value itself |
+| `present`, `absent` | `not_mutated`: neither has a value to change while keeping the matcher |
+| `none`, `excludes`, `differs` | `not_mutated`: each names what must not be there, and the application shows a changed value no more than the written one, so a change that still passes says nothing |
+
+Never steps aren't changed either: their `expect` says what must never hold, so each of their assertions is `not_mutated`. Neither is a value written as a `${...}` reference, such as a bound on a saved number, which the specification holds no value of; nor a change `validate` refuses on the copy, such as an `at_least` raised above the same path's `at_most`, which no run could pass, or the drivers' checks refuse when the run starts, such as an http read whose expected status changes from 404 to 405, which no longer counts as reading the state an earlier act changed (EXE-07). Each of them is listed as `not_mutated`, with the reason, and doesn't change the exit code. Setup and cleanup steps aren't listed: they prepare and undo what a scenario checks, not what it claims.
+
+A change gives evidence only about the value the run met. `checks_nothing` on `at_least: 0` or `matches: ".+"` says the claim is looser than what the application does: tighten it to what the application must do, or remove it. On an exact claim it says more: the assertion's step doesn't decide the scenario, or the claim reads a value the application doesn't set. Read each one before you change a specification, and never change an expectation to make a run pass.
+
+`validate` refuses a scenario that isn't in a listed specification, one listed twice, and an empty list (DSC-09). A table's case isn't taken: its expectations are its table's `expect`, shared by every row, so changing them for one case would say nothing about the others. The results are reported, but not replayed or promoted: each names the scenario, step and assertion, which are already in a specification.
+
+## Comparing with a reference
+
+`differential` runs the same cases against the application and a reference, such as the build of the base commit, and reports where their facts differ:
+
+```yaml
+# proctor/discovery.yaml
+differential:
+  reference: { environment_var: { APP_IMAGE: sample-app:base } }
+  compare: [$.status, $.body.data.name]
+  cases: [USR-T01]
+```
+
+1. Make `up` start another build when one of its environment variables says so, such as an image the sample's `up` starts instead of building one when `APP_IMAGE` is set ([examples/sample](../../examples/sample/README.md#discovery)). The variables are your environment's own: `validate` refuses a `PROCTOR_` name, since Proctor sets those for each instance itself (DSC-07).
+2. `proctor discover` starts a second copy of the working tree with its own instance number, and runs `up` there with the reference's variables added, before the first case runs and before `budget.wall` starts counting; both instances stay up for the whole run. The reference's logs are `discover-reference.up.log` and `discover-reference.down.log` in its instance's folder. When its `up` fails, discover stops with an error (exit 2).
+3. For each table `differential.cases` names, it runs the generated rows of `cases` that ran to a pass or a failure, the same rows from the same seeds, against both instances, 25 at a time. The table's own rows aren't compared.
+4. For each step of a case's `steps` that gave a fact on both sides, in order, it reads each `compare` path from both facts. The first path that holds a value on one side and nothing on the other, or values that differ as `equal` compares them, is the case's difference; a path with `[*]` compares every value it reaches. A failing step is compared like a passing one.
+5. Cases that differ at the same table, step and path are one counterexample, shown by the simplest of them, chosen as for `cases` ([How a run goes](#how-a-run-goes)), and listing the others under it. The case is shrunk as a counterexample of `cases` is ([Shrinking](#shrinking)), keeping a try only when it differs at the same step and path.
+
+A comparison is evidence only as far as the reference is independent of the code it checks. A reference that shares code with the path under test, such as the same library, a build of the same branch or a copy of the same function, gets a shared bug wrong the same way, so `same` proves nothing about that code: the result looks clean and isn't. Pick a reference that shares none of it: an implementation of the rule written apart from the application, small enough for its owner to review by reading, or a release built before the code under test was written. A previous release, such as the base commit's build, is a regression baseline, not a judge of correctness: a difference says the behaviour changed, not which side is right. Proctor doesn't check what `up` started for the reference, so a reference `up` that ignores its variables starts the application twice and every case is `same`; have it log which build it started, and read that log.
+
+Each side runs with a run id of its own, and `${uuid.<label>}` gives each side its own value, so a fact holding one, such as a name made with `${run.id}`, differs on every case: compare paths that don't hold such values.
+
+A case that gives ERROR, isn't run, fails without a failing assertion of a step, or has a cleanup that doesn't pass on either side, or after which an environment invariant errors or FAILs, is discarded, and so is one in which no step gave a fact on both sides; one that left state behind also stops every later run ([State left behind](#state-left-behind)). A table is inconclusive when no case of it was compared, when more of its cases were discarded than its `max_discard` in `cases` allows, or when `budget.wall` ran out before every case was compared. The values the report shows are each fact's JSON text, with every secret Proctor knows hidden.
+
+## Catalogue checks
+
+A campaign's `catalogue` lists requirements in words, each with the scenarios, tables, table cases and environment invariants that check it ([Catalogue](../reference/discovery.md#catalogue)). `proctor validate` refuses an entry whose `checked_by` is empty, names a mutant, which is a defect a check must catch rather than a check, or names something no listed specification or `proctor.yaml` has (DSC-08). `proctor discover` then shows whether each requirement was checked in this run:
+
+```yaml
+catalogue:
+  - id: P-01
+    requirement: a user's name is at most 100 characters
+    checked_by: [USR-T01, USR-005, users-clean]
+```
+
+1. Before anything else, it runs every scenario and table case the catalogue names, and every case of each table it names, once, in one run in the copy, as `proctor run --only` would; a table means its rows in the specification, not generated ones. The environment invariants are checked around those scenarios, as in a run.
+2. Each check is `passed`; `failed`, with the failing assertion and, for a table, its case; `discarded`, with the reason, when it gave ERROR, failed without a failing assertion of a step, or after it an environment invariant errored or didn't hold, which `proctor run` reports already; or `not_run`, such as a scenario that ran after another left state behind ([State left behind](#state-left-behind)). A table passes only when every case passed. An invariant passes when the run checked it and it held each time; it fails when it didn't hold, before the first scenario or after one.
+3. An entry with a failed check is a `counterexample` (exit 1): the requirement and what the application does disagree. An entry none of whose checks ran to a pass or a failure is `drift`, and the run is inconclusive (exit 2): nothing checked the requirement in this run. Otherwise it is `checked`.
+
+The terminal prints each entry under `catalogue`, in capitals by its result, with a line for each check; the report's `catalogue` gives every field ([The discover report](../reference/reports.md#the-discover-report)).
+
+### Writing a catalogue
+
+An agent proposes entries and a code owner approves them, as for any change to `proctor/`:
+
+1. The agent reads the requirements, such as the documentation and the issues, and writes one entry for each requirement a specification already checks, in the requirement's own words, with the checks that hold it.
+2. It runs `proctor validate` and `proctor discover`, and gives the code owner each entry with its result, and each requirement it found that nothing checks yet.
+3. The code owner approves the entries through the pull request. `proctor diff` lists a removed entry as `discovery_removed`, and a `checked_by` that lost a name or a changed `requirement` as `discovery_bound_narrowed`, both weakenings ([proctor diff kinds](../reference/diff.md#proctor-diff-kinds)).
+
+## Reading the result
+
+| Exit | Result | When |
+|---|---|---|
+| 0 | `no_counterexample` | every part of the campaign ran, found nothing, and was conclusive |
+| 1 | `counterexample` | at least one counterexample of `cases` or `sequences`, a checkpoint's catch, an implication's counterexample, a fault's counterexample, an expectation that checks nothing, a difference from the reference, or a catalogue entry with a failed check, whatever else happened |
+| 2 | `inconclusive` | no counterexample, and the run can't say the campaign was searched: `budget.wall` ran out; a run left state behind; a table discarded more of its distinct generated rows than its `max_discard` allows; a table and seed ran no generated row to a pass or a failure, whatever `max_discard` says; a `required` class wasn't exercised; a checkpoint wasn't checked after every step; an implication was `unexercised`; a sequence entry wasn't run, or a seed of it ran no sequence to a pass or a catch; a fault's run was discarded, `unexercised` or not run because its scenario didn't pass without the fault, or none passed or failed; a scenario of `expectations` didn't pass unchanged, has no expectation in its steps, or a run with an expectation changed was inconclusive; a `differential` table is inconclusive; or a catalogue entry is drift |
+| 2 | `error` | `prepare`, `up` or `down` failed, the reference's included, or what the campaign runs couldn't run |
+| 3, 4 | `invalid`, `integrity_violation` | as `validate`, or a refused flag or configuration |
+
+A table without `max_discard` has no limit on its discards, but a seed of it whose every row was discarded is still inconclusive. The summary line says what was searched and nothing more, with a part for each part of the campaign, in the order the list at the top of this page gives, each after a semicolon, such as `found no counterexample in 58 generated cases that ran, from seeds 1, 2, 3; ran 3 of 3 scenario(s) with a fault: 3 as expected, 0 counterexample(s), 0 unexercised`: no result is a claim of coverage or correctness. When the run stops before any part gives a result, such as when `up` fails, the summary line is `no part ran:` and the first reason the run is inconclusive, such as `no part ran: the up script exited 1; see …/discover.up.log`. Each table lists, per seed, the rows requested, generated, duplicate, discarded, run (passed and failed) and not run, each `required` class as exercised or not, and its first discards with their reasons; each other part lists its own results; `--json` and `--report` give every field ([The discover report](../reference/reports.md#the-discover-report)).
+
+## Replaying and promoting
+
+`--replay REPORT` runs again each counterexample of `cases`, `sequences`, `faults` and `differential` that the report of a run of `proctor discover` holds, exactly as the report captured it, without generating anything; the seed only regenerates, the captured counterexample is what replays. It runs no other part of the campaign, and refuses the report of a replay, which holds that replay's results rather than counterexamples (exit 3):
+
+- A row runs twice, the original and the shrunk one, files included, and `reproduces` when it fails the same assertion.
+- A sequence runs its shrunk step list and then its original one, composed from the template as it is now and run prefix by prefix, and `reproduces` when it fails the same way.
+- A fault runs its scenario again with the step the campaign's fault adds, which must be the one the report captured, and `reproduces` when it is a counterexample again, failing the same assertion when its `expect` is `pass`.
+- A difference runs its original and shrunk rows on both sides again, which starts the reference too, and `reproduces` when it differs at the same step and path.
+
+Each run is otherwise `does_not_reproduce`, or `discarded` with the reason. A counterexample reproduces when either of its runs does, so a fix that makes only the shrunk row pass still leaves it reproducing; it is discarded when none reproduces and one was discarded. Replay exits 1 when any counterexample reproduces, 2 when one was discarded or wasn't replayed, and 0 otherwise. The summary says, for each kind, how many were replayed, how many reproduce and how many of those only with the original row or steps, and how many were discarded. A checkpoint's catch, an implication's counterexample, an expectation that checks nothing and a catalogue entry aren't replayed or promoted: the report names the scenario, step and assertion, which are already in a specification.
+
+A report is input from whoever wrote it, so replay checks it against the campaign before it runs anything. It refuses the report (exit 3) when a table, sequence, template, fault or scenario isn't an id, a case isn't an id discover generates (`gen-<seed>-<n>` for a row or a difference, `seq-<seed>-<n>` for a sequence), or a `specification` isn't a clean path inside the repository. It discards a counterexample, with the reason, when its `specification` isn't the one that holds its table or template now; when a file isn't the file discover writes for one of the table's file columns, `environments/discover-<case>-<column>.<ext>` beside the column's `from`, or a file column has none; when a sequence names an entry the campaign doesn't have, another template, or a step outside the entry's `operations`; and when a fault isn't one of the campaign's, doesn't name the scenario, or has another `expect` or step than the campaign's fault gives.
+
+`--promote DIR` writes each counterexample, after a run or a replay, to a file in `DIR`. `DIR` must be outside the repository, and new, which Proctor creates with mode 0700, or an empty folder of yours that only you can write; anything else is refused before the run starts (exit 3). Every file goes straight into `DIR`, and a name that would put one anywhere else is refused. After a run, each counterexample's shrunk row or steps are promoted; after a replay, only the counterexamples that reproduce, with the shrunk row or steps when they reproduce and the original ones when only those do.
+
+| Counterexample | File | What it holds |
+|---|---|---|
+| a row of `cases` | `<case>.yaml` | the `specification`, the `table` and the row, ready to paste under its `rows`; a file cell's file is written beside it as `<case>-<column>.<ext>`, and the report says where it goes under `proctor/` |
+| a sequence | `<case>.yaml` | a scenario to paste under its specification's `scenarios`: the template with its id, name and steps replaced by the promoted list |
+| a fault | `fault-<fault>@<scenario>.yaml` | the `specification`, `scenario`, `fault`, `expect` and the `step` added first |
+| a difference | `differential-<case>.yaml` | the row, in the same form as a row of `cases` |
+
+```yaml
+specification: proctor/specs/users.yaml
+table: USR-T01
+rows:
+  - [gen-2-17, aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]
+```
+
+Proctor then reads each file back and runs it again from the file, without the generator, a difference on both sides, and reports whether it `reproduces`. A promoted sequence is also validated within its specification, and the report lists each finding on it, such as EXE-07 for a sequence that ends on an act.
+
+Each promoted file is a candidate, which a code owner reads before anything goes into a specification:
+
+- A row: give it a case id of the table's own, and paste it under the table's `rows` when the application is meant to pass it, which keeps the failure in the suite until the application is fixed.
+- A sequence: fix each `validate` finding, such as adding the read that checks a last act, then add the scenario.
+- A fault: copy the scenario with the step first, add a later step that reads the fault from the fake, such as `received`, as EXE-07 asks of the act once it is in a specification, and write the expectations that say what the application must do then.
+- A difference: decide which side is right, and add an expectation that says so.
+
+Never change a table's `expect` or a scenario's expectations to make a counterexample pass: a counterexample says the application and the agreed behaviour disagree, and only the people who own the agreement decide which one is wrong.
+
+## Flags
+
+`proctor discover`'s flags, and the progress lines it writes on stderr, are in [Commands and flags](../reference/cli.md#commands-and-flags). It is refused, with exit 3, when `CI` or `GITHUB_ACTIONS` is set, with `--authoritative`, and when `proctor.yaml` gives no `discovery` or no `environment`.

@@ -288,6 +288,25 @@ with `NEEDS: ${{ toJSON(needs) }}` in the step's `env`. It accepts the report (e
 
 When every job in `--needs` that didn't succeed was cancelled, the run was cut short rather than failed: the verdict prints one line instead of the list, `REJECTED: this run was cancelled before it finished (the jobs build and verify were cancelled), so it shows nothing; a newer run of the workflow, if one started, gives this commit's verdict (REP-13)`, as one `::error::` line when `GITHUB_ACTIONS` is `true`, doesn't read the report, and exits 1 (feature `report.verdict_cancelled`). A job that failed or was skipped beside them keeps the full list. A workflow with `concurrency` and `cancel-in-progress` that runs on `pull_request` with `labeled` among its `types` shows this for the first of the two runs a pull request opened with a label starts, since the second cancels it; the second's verdict is the one that counts.
 
+## Signing the report
+
+The verdict job reads the report in the same workflow run, and the merge check is what GitHub trusts, so the report needs no signature for that. Sign it when something outside the run reads it later, such as a release or deploy job that downloads the report and acts on its result: an unsigned file can be edited on the way. Proctor doesn't sign reports itself; GitHub's attestations do it. In the job that writes the report, give the job `id-token: write` and `attestations: write`, and add a step after `proctor run`:
+
+```yaml
+      - uses: actions/attest@<commit> # pin by commit, as every action
+        with:
+          subject-path: ${{ runner.temp }}/report/report-${{ github.run_attempt }}.json
+```
+
+Where the report is read, check it before using it:
+
+```sh
+gh attestation verify report.json -R <owner>/<repo> --deny-self-hosted-runners \
+  --signer-workflow <owner>/<repo>/.github/workflows/proctor.yml
+```
+
+It exits non-zero unless the file is byte for byte one that workflow attested on a GitHub-hosted runner, so a reader that acts only after it passes, and then runs `proctor report verdict` on the same file, never acts on an edited report. The signature proves where the file came from, not that it passed: the verdict still decides that. Signing only helps where the verification runs; a report attested and never verified is no safer than one never signed.
+
 ## Rehearsing a run
 
 `proctor run --authoritative --rehearse` runs an authoritative run on your machine, so a failure only this mode finds, such as CLI-04 on the tested commit, a refused binding or subject (MODE-01, MODE-06, REP-11), a change that needs `--approved-head` (INT-23), a fake of a sim mode without its `file` (SIM-01), a repository driver the base doesn't have, or a protected change, shows before the first pull request does:

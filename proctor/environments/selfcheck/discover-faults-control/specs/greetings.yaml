@@ -1,0 +1,8 @@
+scenarios:
+  - id: FLT-004
+    name: the greeting command prints the upstream service's farewell
+    steps:
+      - id: greet
+        do: cli.run
+        with: { command: greet }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "goodbye\n" } }

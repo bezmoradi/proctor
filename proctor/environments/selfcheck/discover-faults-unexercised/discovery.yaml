@@ -1,0 +1,7 @@
+version: 1
+faults:
+  - id: farewell-down
+    driver: upstream
+    fail: { route: farewell, status: 503 }
+    scenarios: [FLT-002]
+    expect: pass

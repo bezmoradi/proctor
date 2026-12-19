@@ -32,6 +32,8 @@ components:
   runner: { in: internal/runner }
   protdiff: { in: internal/protdiff }
   mutate: { in: internal/mutate }
+  workcopy: { in: internal/workcopy }
+  discover: { in: internal/discover }
   lifecycle: { in: internal/lifecycle }
   mutreport: { in: internal/mutreport }
   toolpath: { in: internal/toolpath }
@@ -65,12 +67,17 @@ deps:
     canUse: [protocol-clipolicy, yaml]
   lifecycle:
     mayDependOn: [model, toolpath]
+  workcopy:
+    mayDependOn: [lifecycle]
   mutate:
-    mayDependOn: [lifecycle, model, runner]
+    mayDependOn: [lifecycle, model, runner, workcopy]
+  discover:
+    mayDependOn: [expr, integrity, lifecycle, model, runner, workcopy]
+    canUse: [yaml]
   mutreport:
     mayDependOn: [model, mutate]
   commands:
-    mayDependOn: [applogs, expr, github, gitrepo, integrity, lifecycle, model, mutate, mutreport, protdiff, runner, strictyaml, toolpath, transcript]
+    mayDependOn: [applogs, discover, expr, github, gitrepo, integrity, lifecycle, model, mutate, mutreport, protdiff, runner, strictyaml, toolpath, transcript, workcopy]
     canUse: [cobra, protocol-clipolicy, yaml]
   cmd:
     mayDependOn: [commands]

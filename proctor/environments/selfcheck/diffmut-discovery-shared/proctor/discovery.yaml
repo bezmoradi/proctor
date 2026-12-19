@@ -1,0 +1,59 @@
+version: 1
+seeds: [1, 2, 3]
+budget: { cases: 200, wall: 20m, shrink: 100 }
+cases:
+  - table: DD-T01
+    domains:
+      age: { int: { min: -5, max: 200, boundaries: [0, 17, 18] } }
+      name: { text: { min: 0, max: 120, classes: [ascii, unicode, spaces] } }
+      kind: { enum: { values: [a, b, "7"] } }
+      cfg: { file: { from: environments/fixtures/app.yaml, edits: 3 } }
+    required: [age.boundaries, name.empty]
+    max_discard: 0.1
+  - table: DD-T02
+    domains:
+      word: { text: { min: 1, max: 10, classes: [ascii] } }
+  - table: DD-T03
+    domains:
+      word: { enum: { values: [a] } }
+checkpoints: [DD-001, DD-002]
+implications:
+  - id: refund-once
+    on: DD-T01
+    if: { $.body.status: refunded }
+    then: { equal: { $.body.refund_count: 1 } }
+  - id: stays-ok
+    on: DD-001
+    if: { $.status: 200 }
+    then: { present: [$.body.id] }
+sequences:
+  - id: lifecycle
+    from: DD-001
+    operations: [create, rename, delete]
+    length: { min: 2, max: 8 }
+  - id: trivial
+    from: DD-002
+    operations: [create]
+    length: { min: 1, max: 1 }
+faults:
+  - id: upstream-503
+    driver: payments
+    fail: { route: "*", status: 503 }
+    scenarios: [DD-001, DD-002]
+    expect: pass
+  - id: upstream-slow
+    driver: payments
+    respond: { route: charge, answers: [{ status: 200 }] }
+    scenarios: [DD-002]
+    expect: fail
+differential:
+  reference: { environment_var: { APP_IMAGE: ref } }
+  compare: [$.status, $.body]
+  cases: [DD-T01, DD-T02]
+catalogue:
+  - id: P-01
+    requirement: a name is at most 120 characters
+    checked_by: [DD-T01, DD-001]
+  - id: P-02
+    requirement: a refund happens once
+    checked_by: [DD-002]

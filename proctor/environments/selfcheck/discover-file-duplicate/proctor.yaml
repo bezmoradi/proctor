@@ -1,0 +1,17 @@
+project: discover-file-duplicate
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        written:
+          program: sh
+          args: [-c, 'test -f "$1" && ls proctor/environments/selfcheck/discover-file-duplicate/environments | grep -c "^discover-gen-"', written]
+          kind: observe
+          targets: [files]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh

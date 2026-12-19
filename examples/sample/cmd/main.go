@@ -11,6 +11,7 @@ import (
 
 	"github.com/bezmoradi/proctor/examples/sample/cmd/server"
 	"github.com/bezmoradi/proctor/examples/sample/configs"
+	"github.com/bezmoradi/proctor/examples/sample/internal/adapters/avatars"
 	"github.com/bezmoradi/proctor/examples/sample/internal/adapters/brokers/kafka"
 	"github.com/bezmoradi/proctor/examples/sample/internal/adapters/events"
 	"github.com/bezmoradi/proctor/examples/sample/internal/adapters/handlers/health"
@@ -48,6 +49,11 @@ func run(logger shared.Logger) error {
 	}
 	defer func() { _ = broker.Close() }()
 
+	avatarSource, err := avatars.New()
+	if err != nil {
+		return err
+	}
+
 	service := services.NewUserService(db).WithPublisher(events.NewPublisher(broker))
 
 	ctx, cancel := context.WithCancelCause(ctx)
@@ -59,7 +65,7 @@ func run(logger shared.Logger) error {
 		}
 	})
 
-	serveErr := server.Serve(ctx, http.NewRouter(service, logger), logger, health.Check{Name: "database", Probe: db.Ping})
+	serveErr := server.Serve(ctx, http.NewRouter(service, avatarSource, logger), logger, health.Check{Name: "database", Probe: db.Ping})
 
 	cancel(nil)
 	wg.Wait()

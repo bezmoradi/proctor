@@ -1,0 +1,15 @@
+project: validation-discovery-collide
+manifest: manifest.yaml
+discovery: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        say:
+          program: sh
+          args: [-c, 'echo "$1"', say]
+          kind: observe
+          targets: [words]
+          extra_args: 1
+

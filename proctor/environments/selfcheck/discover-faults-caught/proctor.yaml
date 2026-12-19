@@ -1,0 +1,20 @@
+project: discover-faults-caught
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  upstream:
+    official: fake
+    policy: { mode: http }
+  cli:
+    official: cli
+    policy:
+      commands:
+        greet:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-faults-caught/app/greet.sh]
+          kind: observe
+          targets: [greetings]
+          env: [SIM_URL]
+environment:
+  up: env/up.sh
+  down: env/down.sh

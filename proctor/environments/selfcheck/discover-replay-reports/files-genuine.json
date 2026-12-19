@@ -1,0 +1,49 @@
+{
+  "command": "discover",
+  "result": "counterexample",
+  "exit_code": 1,
+  "counterexamples": [
+    {
+      "table": "FILE-T05",
+      "specification": "proctor/environments/selfcheck/discover-replay-files/specs/settings.yaml",
+      "seed": 1,
+      "case": "gen-1-1",
+      "assertion": {
+        "step": "case",
+        "kind": "equal",
+        "target": "$.exit_code",
+        "message": "value differs: expected 0, got 1"
+      },
+      "original": {
+        "row": "[gen-1-1, environments/discover-gen-1-1-settings.yaml]",
+        "files": [
+          {
+            "column": "settings",
+            "path": "environments/discover-gen-1-1-settings.yaml",
+            "content": "name: sample\nbad: true\n",
+            "edits": [
+              "add bad: true"
+            ]
+          }
+        ]
+      },
+      "shrunk": {
+        "row": "[gen-1-1, environments/discover-gen-1-1-settings.yaml]",
+        "files": [
+          {
+            "column": "settings",
+            "path": "environments/discover-gen-1-1-settings.yaml",
+            "content": "name: sample\nbad: true\n",
+            "edits": [
+              "add bad: true"
+            ]
+          }
+        ]
+      },
+      "shrink": {
+        "result": "minimal",
+        "attempts": 0
+      }
+    }
+  ]
+}

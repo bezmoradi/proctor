@@ -1,0 +1,2 @@
+specifications:
+  - { id: words, path: specs/words.yaml }

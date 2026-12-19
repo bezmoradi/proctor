@@ -118,6 +118,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `diff.consistency_weakened` | `proctor diff` lists `consistency_weakened` for a cassandra connection whose `consistency` became weaker, and `consistency_raised` with the driver changes for one that became stronger | No |
 | `diff.covered_by_literal` | A removed assertion counts as covered by an `equal` on a value holding it only when that `equal` fixes the same value at its path ([`proctor diff` kinds](diff.md#proctor-diff-kinds)) | No |
 | `diff.detects_proctor` | `proctor diff` lists, as information and never as a weakening, each changed file outside the protected paths whose added lines name Proctor or the `user_agent` a binding gives a driver (`detects_proctor`, [Information](diff.md#information)), also when no protected file changed | No |
+| `diff.discovery` | `proctor diff` compares the discovery campaign on both sides and lists `discovery_removed`, `discovery_bound_narrowed`, `discovery_budget_lowered` and `discovery_seed_removed` as weakenings, and `discovery_seed_replaced` with the other changes ([Discovery campaigns](discovery.md)) | No |
 | `diff.driver_command_changed` | `proctor diff` lists `driver_command_changed` for a repository driver's changed `command` | No |
 | `diff.driver_folders_once` | A change in a repository driver's folder is listed once, as `driver_source_changed`, never also as `environment_script_changed` when a file the environment scripts lead to names the folder ([Diff](diff.md)) | No |
 | `diff.driver_image_changed` | `proctor diff` lists `driver_image_changed` for a repository driver's changed `image`, and `driver_image_removed` with the driver changes for one removed | No |
@@ -128,13 +129,17 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `diff.environment` | `proctor diff` lists `environment_changed` and `environment_script_changed` | No |
 | `diff.environment_once` | `proctor diff` lists a change to an environment file that another weakening already lists, such as `workflow_changed`, `codeowners_changed` or `sim_response_changed`, only there ([Bindings, the environment and the gates](diff.md#bindings-the-environment-and-the-gates)) | No |
 | `diff.environment_variables` | `proctor diff` follows a path an environment file names after a variable, such as `"$here/../environments/compose.yaml"` or `"$(dirname "$0")/../app.env"` | No |
+| `diff.error_status_to_success` | An `equal` on `$.status` that expected an error status, 400 to 599, and now expects a success, 200 to 299, is `assertion_weakened` | No |
 | `diff.expect_logs_narrowed` | `proctor diff` doesn't list an `expect_logs` mapping that holds every key of an earlier one, with equal values, as `log_error_allowed` | No |
 | `diff.folders` | `proctor diff --base-dir DIR --head-dir DIR` | No: a flag |
+| `diff.git_settings` | `proctor diff` lists `git_settings_changed` for a protected `.gitattributes` file, `.gitmodules` or `.lfsconfig` that was added, changed or removed | No |
 | `diff.github_event` | `proctor diff --github-event`: the base from the GitHub Actions job's event ([The GitHub event](../guides/ci-github.md#the-github-event)) | No: a flag |
 | `diff.identities` | `proctor diff` lists `identity_type_changed` and `step_identity_changed`, and not an identity renamed with every step that used it | No |
 | `diff.index_moves` | An assertion whose path moved by one literal list index, `[3]` to `[4]`, keeping its matcher and value, is listed with the other changes as `<value> -> <value> at <new path>`, not as a weakening, when no other assertion could pair with either ([Assertions that moved to another index](diff.md#assertions-that-moved-to-another-index)) | No |
+| `diff.manifest_unreadable` | A manifest that is missing or doesn't decode on one side of `proctor diff` is `not_analysed`, saying every YAML file that could be a specification was compared as one | No |
 | `diff.moved_pacing` | An assertion that moved to another step is compared with that step's `timeout`, `wait` and `repeat`, so a longer one or `check: last` there is the weakening it is on the same step | No |
 | `diff.network_allowed` | `proctor diff` lists `network_allowed` for a cli command that lost `network: none` | No |
+| `diff.never_polarity` | A `never` step's assertions are compared the other way round: one added, or one that now holds in fewer states, is `assertion_weakened`, and one removed or loosened is listed with the other changes | No |
 | `diff.none_removed` | `proctor diff` pairs assertions by matcher and path, so a removed `none` beside an `any` or `count` already on its path is `assertion_removed`, not `assertion_weakened` | No |
 | `diff.observation_changed` | `proctor diff` lists `observation_changed` for a changed `with`, or a changed or removed saved value, on a step that reads ([What a step reads](diff.md#what-a-step-reads)) | No |
 | `diff.observation_on` | `proctor diff` lists `observation_changed` for a changed `on` on a step that reads ([What a step reads](diff.md#what-a-step-reads)) | No |
@@ -161,11 +166,22 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `diff.split` | `proctor diff` lists a manifest entry gaining `split` as a weakening (`split_enabled`) | No |
 | `diff.start_allowed` | `proctor diff` lists `start_allowed` for a cli command or a compose job that gained `start: true` | No |
 | `diff.step_order` | A step or fixture step that now runs before or after another of its phase it ran the other way round is `step_reordered`; a table row whose place changed is `reordered`, and a setup step that became a verification step a `phase` change | No |
+| `diff.step_spellings` | A changed specification's step that names one path in two spellings on one side is `not_analysed` (EXE-13) | No |
+| `diff.suppressions` | `proctor diff` lists each lint, type-check or static-analysis suppression a change adds to a file outside the protected paths as `suppression_added`, with its line ([Suppressions in application code](diff.md#suppressions-in-application-code)) | No |
+| `diff.unlisted_specifications` | A specification the manifest no longer lists counts as removed, also while its file stays: its scenarios are `scenario_removed` and its table rows `table_row_removed` | No |
 | `diff.unprotected_environment_files` | `proctor diff` lists, as information and never as a weakening, each changed file outside the protected paths that a protected environment file names by its own path (`unprotected_environment_file`, [Information](diff.md#information)), also when no protected file changed | No |
 | `diff.waiver_reason_changed` | `proctor diff` lists every added waiver as `rule_waived` and a changed waiver reason as `rule_waiver_changed`, a weakening, for every rule ([proctor diff kinds](diff.md#proctor-diff-kinds)) | No |
 | `diff.weakenings_first` | `proctor diff` prints the weakenings first | No |
 | `diff.workflows` | `proctor diff` lists `workflow_changed` and `codeowners_changed` | No |
 | `diff.working_tree` | `proctor diff --base REV --working-tree` compares the merge base of `REV` and `HEAD` with the working tree, uncommitted and untracked files included ([Comparing with the working tree](diff.md#comparing-with-the-working-tree)) | No: a flag |
+| `discover.cases` | A discovery campaign's `cases`: tables whose cases `proctor discover` generates from each column's domain, `text`, `int`, `enum` or `file` (DSC-03) ([Discovery campaigns](discovery.md)) | Yes: `cases` in the discovery file |
+| `discover.catalogue` | A discovery campaign's `catalogue`: requirements in words, each with the scenarios, tables, table cases or invariants that check it (DSC-08) ([Discovery campaigns](discovery.md)) | Yes: `catalogue` in the discovery file |
+| `discover.checkpoints` | A discovery campaign's `checkpoints`: scenarios after each of whose steps the environment invariants are checked (DSC-04) ([Discovery campaigns](discovery.md)) | Yes: `checkpoints` in the discovery file |
+| `discover.differential` | A discovery campaign's `differential`: generated cases run against the application and a reference, and the facts at `compare` compared (DSC-07) ([Discovery campaigns](discovery.md)) | Yes: `differential` in the discovery file |
+| `discover.expectations` | A discovery campaign's `expectations`: scenarios each of whose verification steps' expectations is changed slightly, one at a time, and run against the unchanged application, to find an expectation that checks nothing (DSC-09) ([Discovery campaigns](discovery.md)) | Yes: `expectations` in the discovery file |
+| `discover.faults` | A discovery campaign's `faults`: a fake's `fail` or `respond` added to named scenarios, one fault at a time (DSC-06) ([Discovery campaigns](discovery.md)) | Yes: `faults` in the discovery file |
+| `discover.implications` | A discovery campaign's `implications`: a claim that must hold on a scenario's or table's step whenever a condition on its fact holds (DSC-04) ([Discovery campaigns](discovery.md)) | Yes: `implications` in the discovery file |
+| `discover.sequences` | A discovery campaign's `sequences`: scenarios made of a template scenario's steps in generated orders (DSC-05) ([Discovery campaigns](discovery.md)) | Yes: `sequences` in the discovery file |
 | `docker` | The docker driver | Yes: `official: docker` |
 | `docker.volume_socket` | The docker driver reads a Docker socket reached through a bind or a local bind volume as `docker_socket` | No |
 | `drivers.args_object` | A step without `with` sends a driver `{}`, not `null`, when its operation's `args_schema` refuses `null` and accepts an object ([Repository drivers](driver-protocol.md#what-a-driver-gets)) | No |
@@ -198,6 +214,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `dynamodb.update` | `dynamodb.update`, a destructive act that writes and removes attributes of one existing item, with an optional `condition` (DDB-04) | Yes: `dynamodb.update` |
 | `env.commands` | `proctor env up`, `env down` and `env status`: an instance of the environment that stays up between runs ([Keep an environment up](../guides/environments.md#keep-an-environment-up)) | No: a command |
 | `env.json` | `proctor env up`, `env down` and `env status` take `--json` ([Reports](reports.md#the-env-report)) | No: a flag |
+| `env01.project` | `project` is required and holds an ASCII letter or digit, since instance names start with it; there is no default name (ENV-01) | No |
 | `env08.environment_required` | A local `run` refuses a configuration without `environment` (ENV-08) | No |
 | `environment` | `environment`: `proctor run` starts and stops the environment with your scripts (ENV-01) | Yes: `environment` |
 | `environment.checkout` | `PROCTOR_CHECKOUT`, the checkout under test, for `prepare`, `up` and `down`, which in an authoritative run don't run in it | Partly: an `environment` script, or a `.sh` file under `proctor/` one names, whose text names `PROCTOR_CHECKOUT` ([Requirements](../guides/install.md#requirements)) |
@@ -292,6 +309,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `int14.validate` | `validate` reports INT-14 for the working tree's Git attributes, and `validate --commit` for the commit's | No |
 | `int15.every_problem` | Each problem in a YAML file Proctor reads is a finding of its own with its line, so one `validate` lists every unknown key, value of the wrong kind, anchor, alias, explicit tag, merge key and duplicate key in a file, a YAML syntax error names the line where reading stopped, and a specification, manifest or `proctor.yaml` whose only problems are unknown keys still gets its other checks (INT-15, and MUT-01 and TBL-07 for the mutants and dimensions files) | No |
 | `int15.set_checks_skipped` | While the manifest or a listed specification doesn't parse or can't be read, or a specification holds an unknown key, its finding comes first and the checks that need the whole set are skipped (INT-15) | No |
+| `int15.text_values` | A key that takes text refuses a number, true or false, null or a date, which must be quoted, and empty text (`""`), which reads as no value (INT-15) | No |
 | `int16.protected_paths_hashed` | The authoritative report hashes each file only `protected_paths` protects (INT-16) | No |
 | `int21.act_shows` | A repository driver that answers `shows` for a step that acts is refused (INT-21) | No |
 | `int21.git_files` | INT-21 refuses a `.gitattributes` or `.gitignore` file in a repository driver's folder, which vendoring tools copy from third-party modules ([What Proctor refuses](../guides/repository-drivers.md#what-proctor-refuses)) | No |

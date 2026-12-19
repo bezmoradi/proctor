@@ -1,0 +1,376 @@
+package discover
+
+import (
+	"slices"
+	"strconv"
+
+	"go.yaml.in/yaml/v3"
+
+	"proctor/internal/model"
+)
+
+const (
+	classAscii   = "ascii"
+	classUnicode = "unicode"
+	classControl = "control"
+	classSpaces  = "spaces"
+)
+
+const (
+	unicodeFrom     rune = 0xA0
+	simplestUnicode rune = 'é'
+)
+
+type value struct {
+	text  []rune
+	num   int64
+	index int
+	file  *fileValue
+}
+
+type column struct {
+	name string
+	dom  model.Domain
+	file *fileSource
+}
+
+const (
+	minInt64 = -1 << 63
+	maxInt64 = 1<<63 - 1
+)
+
+func (c *column) targets(g *gen) []func(*gen) value {
+	var out []func(*gen) value
+	switch d := c.dom; {
+	case d.Int != nil:
+		lo, hi := *d.Int.Min, *d.Int.Max
+		var nums []int64
+		add := func(v int64, ok bool) {
+			if ok && v >= lo && v <= hi && !slices.Contains(nums, v) {
+				nums = append(nums, v)
+			}
+		}
+		add(lo, true)
+		add(hi, true)
+		for _, b := range d.Int.Boundaries {
+			add(b, true)
+			add(b-1, b > minInt64)
+			add(b+1, b < maxInt64)
+		}
+		add(nearestZero(lo, hi), true)
+		for _, v := range nums {
+			out = append(out, func(*gen) value { return value{num: v} })
+		}
+	case d.Text != nil:
+		lo, hi := *d.Text.Min, *d.Text.Max
+		var lengths []int
+		for _, n := range []int{lo, lo + 1, hi, hi - 1} {
+			if n >= lo && n <= hi && !slices.Contains(lengths, n) {
+				lengths = append(lengths, n)
+			}
+		}
+		for _, n := range lengths {
+			out = append(out, func(g *gen) value {
+				return value{text: textOf(g, n, []string{d.Text.Classes[g.intn(len(d.Text.Classes))]})}
+			})
+		}
+		if hi > 0 {
+			for _, cls := range d.Text.Classes {
+				out = append(out, func(g *gen) value { return value{text: textOf(g, g.smallLength(max(lo, 1), hi), []string{cls})} })
+			}
+		}
+	case d.Enum != nil:
+		for i := range d.Enum.Values {
+			out = append(out, func(*gen) value { return value{index: i} })
+		}
+	case d.File != nil:
+		edits := *d.File.Edits
+		out = append(out, func(g *gen) value { return value{file: c.file.edited(g, 1)} })
+		if edits > 1 {
+			out = append(out, func(g *gen) value { return value{file: c.file.edited(g, edits)} })
+		}
+	}
+	if len(out) > 1 {
+		k := g.intn(len(out))
+		out = append(out[k:], out[:k]...)
+	}
+	return out
+}
+
+func nearestZero(lo, hi int64) int64 {
+	switch {
+	case lo > 0:
+		return lo
+	case hi < 0:
+		return hi
+	}
+	return 0
+}
+
+func (c *column) random(g *gen) value {
+	switch d := c.dom; {
+	case d.Int != nil:
+		return value{num: g.between(*d.Int.Min, *d.Int.Max)}
+	case d.Text != nil:
+		var classes []string
+		for len(classes) == 0 {
+			for _, cls := range d.Text.Classes {
+				if g.intn(2) == 0 {
+					classes = append(classes, cls)
+				}
+			}
+		}
+		return value{text: textOf(g, g.smallLength(*d.Text.Min, *d.Text.Max), classes)}
+	case d.Enum != nil:
+		return value{index: g.intn(len(d.Enum.Values))}
+	}
+	return value{file: c.file.edited(g, 1+g.intn(*c.dom.File.Edits))}
+}
+
+func textOf(g *gen, n int, classes []string) []rune {
+	out := make([]rune, n)
+	if n == 0 {
+		return out
+	}
+	var chars []string
+	for _, cls := range classes {
+		if cls != classSpaces {
+			chars = append(chars, cls)
+		}
+	}
+	if len(chars) == 0 {
+		for i := range out {
+			out[i] = ' '
+		}
+		return out
+	}
+	for i := range out {
+		out[i] = charOf(g, chars[g.intn(len(chars))], i)
+	}
+	first, last := 0, n
+	if len(chars) < len(classes) {
+		switch g.intn(3) {
+		case 0:
+			out[0], first = ' ', 1
+		case 1:
+			out[n-1], last = ' ', n-1
+		default:
+			out[0], out[n-1], first, last = ' ', ' ', 1, n-1
+		}
+	}
+	if room := last - first; room > 0 {
+		start := g.intn(room)
+		for k, cls := range chars {
+			if k >= room {
+				break
+			}
+			at := first + (start+k)%room
+			out[at] = charOf(g, cls, at)
+		}
+	}
+	return out
+}
+
+func charOf(g *gen, class string, at int) rune {
+	switch class {
+	case classUnicode:
+		switch at % 3 {
+		case 0:
+			return unicodeFrom + rune(g.intn(int(0x800-unicodeFrom)))
+		case 1:
+			r := rune(0x800 + g.intn((0xD800-0x800)+(0xFFFE-0xE000)))
+			if r >= 0xD800 {
+				r += 0xE000 - 0xD800
+			}
+			return r
+		}
+		return rune(0x10000 + g.intn(0x100000))
+	case classControl:
+		i := g.intn(65)
+		switch {
+		case i < 32:
+			return rune(i)
+		case i == 32:
+			return 0x7F
+		}
+		return rune(0x80 + i - 33)
+	}
+	return rune(0x21 + g.intn(0x7F-0x21))
+}
+
+func isControl(r rune) bool { return r < 0x20 || r == 0x7F || (r >= 0x80 && r <= 0x9F) }
+
+func isAscii(r rune) bool { return r > 0x20 && r < 0x7F }
+
+func (c *column) hits(v value) []string {
+	d := c.dom
+	var out []string
+	hit := func(name string) { out = append(out, c.name+"."+name) }
+	switch {
+	case d.Int != nil:
+		if v.num == *d.Int.Min {
+			hit("min")
+		}
+		if v.num == *d.Int.Max {
+			hit("max")
+		}
+		if slices.Contains(d.Int.Boundaries, v.num) {
+			hit("boundaries")
+		}
+	case d.Text != nil:
+		n := len(v.text)
+		if n == 0 && *d.Text.Min == 0 {
+			hit("empty")
+		}
+		if n == *d.Text.Min {
+			hit("min")
+		}
+		if n == *d.Text.Max {
+			hit("max")
+		}
+		for _, cls := range d.Text.Classes {
+			if textHas(v.text, cls) {
+				hit(cls)
+			}
+		}
+	case d.Enum != nil:
+		hit(enumHit + strconv.Itoa(v.index))
+	case d.File != nil:
+		if len(v.file.edits) > 0 {
+			hit("edited")
+		}
+	}
+	return out
+}
+
+const enumHit = "each#"
+
+func textHas(t []rune, class string) bool {
+	switch class {
+	case classSpaces:
+		return len(t) > 0 && (t[0] == ' ' || t[len(t)-1] == ' ')
+	case classControl:
+		return slices.ContainsFunc(t, isControl)
+	case classUnicode:
+		return slices.ContainsFunc(t, func(r rune) bool { return r >= unicodeFrom })
+	}
+	return slices.ContainsFunc(t, isAscii)
+}
+
+func (c *column) cell(v value, path string) *yaml.Node {
+	switch d := c.dom; {
+	case d.Int != nil:
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.FormatInt(v.num, 10)}
+	case d.Text != nil:
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: string(v.text)}
+	case d.Enum != nil:
+		return copyNode(&d.Enum.Values[v.index])
+	}
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: path}
+}
+
+func copyNode(n *yaml.Node) *yaml.Node {
+	out := &yaml.Node{Kind: n.Kind, Tag: n.Tag, Value: n.Value, Style: n.Style}
+	for _, c := range n.Content {
+		out.Content = append(out.Content, copyNode(c))
+	}
+	return out
+}
+
+func (c *column) candidates(v value) func(k int) (value, bool) {
+	switch d := c.dom; {
+	case d.Int != nil:
+		t := nearestZero(*d.Int.Min, *d.Int.Max)
+		down := v.num > t
+		gap := uint64(t) - uint64(v.num)
+		if down {
+			gap = uint64(v.num) - uint64(t)
+		}
+		return func(k int) (value, bool) {
+			if k >= 64 || gap>>uint(k) == 0 {
+				return value{}, false
+			}
+			step := gap >> uint(k)
+			if down {
+				return value{num: int64(uint64(v.num) - step)}, true
+			}
+			return value{num: int64(uint64(v.num) + step)}, true
+		}
+	case d.Text != nil:
+		return c.textCandidates(v.text)
+	case d.Enum != nil:
+		return func(k int) (value, bool) {
+			if k > 0 || v.index == 0 {
+				return value{}, false
+			}
+			return value{index: 0}, true
+		}
+	}
+	return func(k int) (value, bool) {
+		if len(v.file.edits) < 2 || k >= len(v.file.edits) {
+			return value{}, false
+		}
+		return value{file: c.file.apply(slices.Delete(slices.Clone(v.file.edits), k, k+1))}, true
+	}
+}
+
+func (c *column) size(v value) [2]uint64 {
+	switch d := c.dom; {
+	case d.Int != nil:
+		t := nearestZero(*d.Int.Min, *d.Int.Max)
+		if v.num > t {
+			return [2]uint64{uint64(v.num) - uint64(t)}
+		}
+		return [2]uint64{uint64(t) - uint64(v.num)}
+	case d.Text != nil:
+		return [2]uint64{uint64(len(v.text)), uint64(len(string(v.text)))}
+	case d.Enum != nil:
+		return [2]uint64{uint64(v.index)}
+	case v.file == nil:
+		return [2]uint64{}
+	}
+	return [2]uint64{uint64(len(v.file.edits))}
+}
+
+func (c *column) textCandidates(t []rune) func(k int) (value, bool) {
+	lo, n := *c.dom.Text.Min, len(t)
+	ascii := slices.Contains(c.dom.Text.Classes, classAscii)
+	plain := func(s []rune, i int) {
+		switch r := s[i]; {
+		case r == ' ' || isControl(r):
+		case ascii:
+			s[i] = 'a'
+		case r >= unicodeFrom:
+			s[i] = simplestUnicode
+		}
+	}
+	return func(k int) (value, bool) {
+		switch k {
+		case 0:
+			s := slices.Clone(t[:lo])
+			for i := range s {
+				plain(s, i)
+			}
+			return value{text: s}, true
+		case 1:
+			s := slices.Clone(t)
+			for i := range s {
+				plain(s, i)
+			}
+			return value{text: s}, true
+		case 2:
+			return value{text: slices.Clone(t[:max(lo, n/2)])}, true
+		}
+		k -= 3
+		if k < n {
+			s := slices.Clone(t)
+			plain(s, k)
+			return value{text: s}, true
+		}
+		k -= n
+		if k < n && n > lo {
+			return value{text: slices.Delete(slices.Clone(t), k, k+1)}, true
+		}
+		return value{}, false
+	}
+}

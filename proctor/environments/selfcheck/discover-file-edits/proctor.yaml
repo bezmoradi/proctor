@@ -1,0 +1,17 @@
+project: discover-file-edits
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        same:
+          program: sh
+          args: [-c, 'cmp -s "$1" proctor/environments/selfcheck/discover-file-edits/environments/base.yaml && echo same || echo changed', same]
+          kind: observe
+          targets: [files]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh

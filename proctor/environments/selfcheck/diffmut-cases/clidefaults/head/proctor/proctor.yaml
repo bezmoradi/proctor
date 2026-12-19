@@ -1,4 +1,5 @@
 project: diffmut-clidefaults
+manifest: manifest.yaml
 drivers:
   shell:
     official: cli

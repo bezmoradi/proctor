@@ -1,0 +1,16 @@
+scenarios:
+  - id: TX-003
+    name: a transfer is begun and left pending
+    steps:
+      - id: was-settled
+        do: cli.run
+        with: { command: state }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "settled\n" } }
+      - id: begin
+        do: cli.run
+        with: { command: begin }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "begun\n" } }
+      - id: pending
+        do: cli.run
+        with: { command: state }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "pending\n" } }

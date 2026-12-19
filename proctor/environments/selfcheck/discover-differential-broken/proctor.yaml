@@ -1,0 +1,18 @@
+project: discover-differential-broken
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        shout:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-differential-broken/app/shout.sh]
+          kind: observe
+          targets: [words]
+          extra_args: 1
+          env: [IMPL]
+environment:
+  up: env/up.sh
+  down: env/down.sh

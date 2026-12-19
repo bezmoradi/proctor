@@ -1,0 +1,9 @@
+version: 1
+seeds: [1, two]
+budget: { cases: 10, wall: 1m, shrink: 0 }
+cases:
+  - table: DU-T01
+    domains:
+      word: { text: { min: 0, max: 3, classes: [ascii], extra: 1 } }
+      said: { enum: { values: [hello] } }
+campaign: nightly

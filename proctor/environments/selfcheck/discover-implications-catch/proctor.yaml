@@ -1,0 +1,17 @@
+project: discover-implications-catch
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        order:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-implications-catch/app/order.sh]
+          kind: observe
+          targets: [orders]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh

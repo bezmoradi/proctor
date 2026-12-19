@@ -1,4 +1,5 @@
 project: diffmut-mcp
+manifest: manifest.yaml
 drivers:
   tools:
     official: fake

@@ -990,7 +990,7 @@ scenarios:
             $.stdout_json.diff.weakenings[2]: { scenario: "", mutant: M-02, kind: mutant_changed, detail: "edits[0]: replace changed; the defect it plants changed", assertions_lost: 0 }
           matches: { "$.stdout_json.diff.weakenings[0].detail": "the base's proctor/proctor\\.yaml doesn't decode with this build.*" }
   - id: DIF-024
-    name: proctor diff lists a step or fixture step that now runs before another as step_reordered, compares a moved assertion with its new step's timeout, wait and repeat, lists a changed scenario name and an assertion added to a paired step, and refuses to compare a duplicated scenario id
+    name: proctor diff lists a step or fixture step that now runs before another as step_reordered, compares a moved assertion with its new step's timeout, wait and repeat, lists a status that went from an error to a success as assertion_weakened, lists a changed scenario name and an assertion added to a paired step, and refuses to compare a duplicated scenario id
     steps:
       - id: pairing
         do: cli.run
@@ -999,7 +999,7 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_json.result: passed
-            $.stdout_json.weakenings: 6
+            $.stdout_json.weakenings: 7
             $.stdout_json.diff.weakenings[0]: { scenario: fixtures, step: tenant, kind: step_reordered, detail: "the step now runs after seed, where it ran the other way round; what it checks or changes may now meet another state, such as a never check whose window closes before the act it watches", assertions_lost: 0 }
             $.stdout_json.diff.weakenings[1]: { scenario: P-004, kind: not_analysed, detail: "the head holds scenario or case id P-004 more than once, in proctor/specs/a.yaml and proctor/specs/b.yaml, so only one of them was compared and a weakening in another may not be listed; validation refuses it (INT-02); read the file diff", assertions_lost: 0 }
             $.stdout_json.diff.weakenings[2]: { scenario: P-001, step: read -> fetch, kind: step_timeout_longer, detail: "timeout 2s became 55s; a slower answer may now pass instead of timing out", assertions_lost: 0 }
@@ -1007,11 +1007,11 @@ scenarios:
             $.stdout_json.diff.weakenings[4]: { scenario: P-001, step: read -> fetch, kind: repeat_checks_last, detail: "the expectations now judge only the last of 3 repetitions (check: last), not the step's one call; the earlier answers are sent but no longer checked", assertions_lost: 0 }
             $.stdout_json.diff.weakenings[5]: { scenario: P-002, step: no_receipt, kind: step_reordered, detail: "the step now runs before pay, after, where it ran the other way round; what it checks or changes may now meet another state, such as a never check whose window closes before the act it watches", assertions_lost: 0 }
             $.stdout_json.diff.expectation_changes[2]: { scenario: P-003, step: delete, what: absent $.body, from: (not asserted), to: (asserted) }
-            $.stdout_json.diff.expectation_changes[3]: { scenario: P-003, step: delete, what: equal $.status, from: "403", to: "204" }
-            $.stdout_json.diff.expectation_changes[4]: { scenario: P-003, step: "", what: name, from: '"another tenant cannot delete an order"', to: '"any tenant can delete an order, which leaves a tombstone"' }
+            $.stdout_json.diff.weakenings[6]: { scenario: P-003, step: delete, kind: assertion_weakened, detail: "equal $.status 403 became 204; the step expected an error status and now expects success, so an application that lets the request through passes", assertions_lost: 0 }
+            $.stdout_json.diff.expectation_changes[3]: { scenario: P-003, step: "", what: name, from: '"another tenant cannot delete an order"', to: '"any tenant can delete an order, which leaves a tombstone"' }
             $.stdout_json.diff.assertion_moves[0]: { scenario: P-001, from_step: read, to_step: fetch, assertion: equal $.body.id, value: "1" }
             $.stdout_json.diff.added_steps[0].timing: timeout 55s, wait 30s, repeat 3 times back to back, check last
-          length: { $.stdout_json.diff.weakenings: 6, $.stdout_json.diff.expectation_changes: 5, $.stdout_json.diff.assertion_moves: 2 }
+          length: { $.stdout_json.diff.weakenings: 7, $.stdout_json.diff.expectation_changes: 4, $.stdout_json.diff.assertion_moves: 2 }
   - id: DIF-025
     name: proctor diff reads an invariant that names one path in two spellings in one spelling, and lists the second as not analysed, so its change is read in the file diff
     steps:
@@ -1130,3 +1130,391 @@ scenarios:
             $.stdout_json.diff.weakenings[6].kind: sim_redact_widened
             $.stdout_json.diff.weakenings[6].changes: ["redact.json_paths: + \"params.arguments.body\""]
             $.stdout_json.diff.expectation_changes: [{ scenario: proctor/environments/sims/tools.yaml, step: server extra, what: sim_route_added, from: (none), to: server extra }]
+
+  - id: DIF-031
+    name: proctor diff compares the discovery campaign entry by entry, listing a removed seed, a lowered budget, a narrowed domain, a removed class, value or boundary, a raised max_discard, a changed claim or fault, and a removed family, checkpoint, implication, fault, compare path or catalogue entry as weakenings naming the entry and the old and new value
+    steps:
+      - id: weakened
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-discovery-base, --head-dir, proctor/environments/selfcheck/diffmut-discovery-weakened] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.protected_changes: 1
+            $.stdout_json.weakenings: 29
+            $.stdout_json.diff.weakenings[0]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_seed_removed, detail: "seeds: [1, 2, 3] became [1, 3]; the cases 2 gave are no longer generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[1]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_budget_lowered, detail: "budget: cases 200 became 100; fewer generated cases run", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[2]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_budget_lowered, detail: "budget: wall 20m became 5m; the campaign may stop sooner", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[3]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_budget_lowered, detail: "budget: shrink 100 became 0; a counterexample is shrunk less", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[4]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "cases DD-T01: domains.age.int.min -5 became 0; smaller values are no longer generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[5]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "cases DD-T01: domains.age.int.max 200 became 150; larger values are no longer generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[6]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "cases DD-T01: domains.age.int.boundaries no longer lists 17; that value is no longer tried", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[7]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "cases DD-T01: domains.cfg.file.from environments/fixtures/app.yaml became environments/fixtures/other.yaml; the cells start from another file, so the files generated before no longer are", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[8]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "cases DD-T01: domains.cfg.file.edits 3 became 1; fewer edits are made to each file", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[9]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "cases DD-T01: domains.kind.enum.values no longer lists \"b\", \"7\"; those values are no longer generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[10]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "cases DD-T01: domains.name.text.min 0 became 1; shorter text is no longer generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[11]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "cases DD-T01: domains.name.text.max 120 became 60; longer text is no longer generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[12]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "cases DD-T01: domains.name.text.classes no longer lists unicode, spaces; text of those kinds is no longer generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[13]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "cases DD-T01: required no longer lists age.boundaries, name.empty; a run no longer has to exercise them", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[14]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "cases DD-T01: max_discard 0.1 became 0.5; the checks may refuse more of the generated cases", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[15]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_removed, detail: "cases DD-T02: the family was removed, so the table's cases are no longer generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[16]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_removed, detail: "checkpoint DD-001: it was removed, so the environment invariants are no longer checked after each of its steps", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[17]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "implication refund-once: then equal $.body.refund_count 1 became equal $.body.refund_count 2; judge whether it still claims what it did", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[18]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_removed, detail: "implication stays-ok: it was removed, so its claim is no longer checked on DD-001", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[19]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence lifecycle: operations no longer lists rename; sequences no longer use that step", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[20]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence lifecycle: length.min 2 became 3; shorter sequences are no longer generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[21]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence lifecycle: length.max 8 became 4; longer sequences are no longer generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[22]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "fault upstream-503: fail {\"route\":\"*\",\"status\":503} became {\"route\":\"*\",\"status\":500}; judge whether it still makes the fault it did", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[23]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "fault upstream-503: scenarios no longer lists DD-002; it no longer runs with the fault", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[24]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_removed, detail: "fault upstream-slow: it was removed, so DD-002 no longer runs with the fault", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[25]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "differential: compare no longer lists $.body; that path is no longer compared", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[26]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "differential: cases no longer lists DD-T02; that table's generated cases no longer run against the reference", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[27]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "catalogue P-01: checked_by no longer lists DD-T01; the requirement no longer names it among its checks", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[28]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_removed, detail: "catalogue P-02: it was removed, so drift in what checks \"a refund happens once\" is no longer reported", assertions_lost: 0 }
+          length: { $.stdout_json.diff.weakenings: 29, $.stdout_json.diff.expectation_changes: 0 }
+
+  - id: DIF-032
+    name: proctor diff lists nothing as a weakening when the discovery campaign only adds checks, or writes a claim or fault another way that reads the same, and lists seeds replaced without the list getting shorter as discovery_seed_replaced among the other changes
+    steps:
+      - id: widened
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-discovery-base, --head-dir, proctor/environments/selfcheck/diffmut-discovery-widened] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.protected_changes: 1
+            $.stdout_json.weakenings: 0
+            $.stdout_json.diff.expectation_changes: [{ scenario: proctor/discovery.yaml, step: seeds, what: discovery_seed_replaced, from: "[1, 2, 3]", to: "[1, 2, 4, 5]" }]
+          length: { $.stdout_json.diff.weakenings: 0 }
+
+  - id: DIF-033
+    name: proctor diff lists the discovery key removed from proctor.yaml as discovery_removed, and a discovery file that no longer decodes as not_analysed
+    steps:
+      - id: removed
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-discovery-base, --head-dir, proctor/environments/selfcheck/diffmut-discovery-removed] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 1
+            $.stdout_json.diff.weakenings[0]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_removed, detail: "discovery: the key was removed from proctor/proctor.yaml (it named proctor/discovery.yaml), so proctor discover no longer runs the campaign", assertions_lost: 0 }
+          length: { $.stdout_json.diff.weakenings: 1 }
+      - id: broken
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-discovery-base, --head-dir, proctor/environments/selfcheck/diffmut-discovery-broken] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 1
+            $.stdout_json.diff.weakenings[0]: { scenario: "", file: proctor/discovery.yaml, kind: not_analysed, detail: "the discovery file changed but one side doesn't decode as a discovery file, so its campaign wasn't compared; read the file diff", assertions_lost: 0 }
+          length: { $.stdout_json.diff.weakenings: 1 }
+
+  - id: DIF-034
+    name: proctor diff lists a change to an environment script as environment_script_changed also when discovery names the same file, since a file that reads as a discovery campaign can still run as the script that starts the application
+    steps:
+      - id: discovery
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-discovery-envscript/base, --head-dir, proctor/environments/selfcheck/diffmut-discovery-envscript/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 1
+            $.stdout_json.diff.weakenings[0]: { scenario: "", file: proctor/env/up, kind: environment_script_changed, detail: "the environment.up script: 4 lines changed (-0 +4); the environment the scenarios run against may now differ, such as a stand-in answering where the application did; read the file diff", assertions_lost: 0 }
+          length: { $.stdout_json.diff.weakenings: 1 }
+
+  - id: DIF-035
+    name: proctor diff lists a change to an environment script as environment_script_changed also when mutation.mutants names the same file
+    steps:
+      - id: mutants
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-mutants-envscript/base, --head-dir, proctor/environments/selfcheck/diffmut-mutants-envscript/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 1
+            $.stdout_json.diff.weakenings[0]: { scenario: "", file: proctor/env/up, kind: environment_script_changed, detail: "the environment.up script: 5 lines changed (-0 +5); the environment the scenarios run against may now differ, such as a stand-in answering where the application did; read the file diff", assertions_lost: 0 }
+          length: { $.stdout_json.diff.weakenings: 1 }
+
+  - id: DIF-036
+    name: proctor diff lists a cases family or sequence entry kept from the base whose share of budget.cases per seed falls, because a family or entry was added without raising budget.cases, as discovery_budget_lowered
+    steps:
+      - id: shared
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-discovery-base, --head-dir, proctor/environments/selfcheck/diffmut-discovery-shared] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 3
+            $.stdout_json.diff.weakenings[0]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_budget_lowered, detail: "cases DD-T01: cases per seed fell from 100 to 67, since budget.cases 200 is now split between 3 tables; fewer of the table's cases are generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[1]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_budget_lowered, detail: "cases DD-T02: cases per seed fell from 100 to 67, since budget.cases 200 is now split between 3 tables; fewer of the table's cases are generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[2]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_budget_lowered, detail: "sequence lifecycle: sequences per seed fell from 200 to 100, since budget.cases 200 is now split between 2 sequence entries; fewer of its sequences are generated", assertions_lost: 0 }
+          length: { $.stdout_json.diff.weakenings: 3 }
+
+  - id: DIF-040
+    name: proctor diff compares a never step's assertions the other way round, listing one narrowed, added or covered by an equal as assertion_weakened, and one removed or loosened with the other changes
+    steps:
+      - id: never
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/never/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/never/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 4
+            $.stdout_json.diff.weakenings[0]: { scenario: N-001, step: narrowed, kind: assertion_weakened, detail: "contains $.stdout_text \"Ada\" became \"Ada LEAKED\", which holds in fewer states; a never step fails only when all its expectations hold at once, so it now forbids less", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[1]: { scenario: N-001, step: added, kind: assertion_weakened, detail: "equal $.stderr_text \"leak\" was added; a never step fails only when all its expectations hold at once, so it now forbids less", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[2]: { scenario: N-001, step: bound, kind: assertion_weakened, detail: "at_least $.exit_code 1 became 100, which holds in fewer states; a never step fails only when all its expectations hold at once, so it now forbids less", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[3]: { scenario: N-001, step: covered, kind: assertion_weakened, detail: "contains $.stdout_text \"Ada\" became equal $.stdout_text, which holds in fewer states; a never step fails only when all its expectations hold at once, so it now forbids less", assertions_lost: 0 }
+            $.stdout_json.diff.expectation_changes[0]: { scenario: N-001, step: removed, what: equal $.exit_code, from: "0", to: (not asserted) }
+            $.stdout_json.diff.expectation_changes[1]: { scenario: N-001, step: loosened, what: contains $.stdout_text, from: "\"Ada Lovelace\"", to: "\"Ada\"" }
+          length: { $.stdout_json.diff.weakenings: 4, $.stdout_json.diff.expectation_changes: 2 }
+
+  - id: DIF-041
+    name: proctor diff lists the scenarios of a specification the manifest no longer lists as scenario_removed, also while its file stays
+    steps:
+      - id: unlisted
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/unlisted/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/unlisted/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 1
+            $.stdout_json.diff.scenarios: [{ change: removed, id: U-dropped, file: proctor/specs/dropped.yaml }]
+            $.stdout_json.diff.weakenings[0]: { scenario: U-dropped, kind: scenario_removed, detail: "the scenario and all its assertions were removed: the manifest no longer lists proctor/specs/dropped.yaml, which still holds it, so it no longer runs; validation refuses a specification the manifest doesn't list (INT-05)", assertions_lost: 2 }
+          length: { $.stdout_json.diff.weakenings: 1 }
+
+  - id: DIF-042
+    name: proctor diff lists a changed specification's step that names one path in two spellings as not_analysed, and still compares the scenario
+    steps:
+      - id: spelled
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/stepspelled/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/stepspelled/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 1
+            $.stdout_json.diff.scenarios: [{ change: modified, id: SP-001, file: proctor/specs/spelled.yaml }]
+            $.stdout_json.diff.weakenings[0]: { scenario: "", file: proctor/specs/spelled.yaml, kind: not_analysed, detail: "the head's proctor/specs/spelled.yaml: scenario SP-001 steps[0] (read): equal names the path $.stdout_text twice, as $.stdout_text and as $['stdout_text'] (EXE-13), so only the first spelling was compared, and a change to the second isn't reported; read the file diff for it", assertions_lost: 0 }
+          absent: [$.stdout_json.diff.unparsed]
+          length: { $.stdout_json.diff.weakenings: 1 }
+
+  - id: DIF-043
+    name: proctor diff lists an added .gitattributes as git_settings_changed
+    steps:
+      - id: gitsettings
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/gitsettings/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/gitsettings/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 1
+            $.stdout_json.diff.weakenings[0]: { scenario: "", file: .gitattributes, kind: git_settings_changed, detail: "was added: Git settings decide how Git stores, shows and exports files, so the change may hide a protected file's diff from review or leave it out of an archive (INT-14), or store it outside the repository (INT-13); read the file diff", assertions_lost: 0 }
+          length: { $.stdout_json.diff.weakenings: 1 }
+
+  - id: DIF-044
+    name: proctor diff lists an expected status that went from an error to a success as assertion_weakened, and a setup step's, another error's or a success turned error with the other changes
+    steps:
+      - id: status
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/status/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/status/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 2
+            $.stdout_json.diff.weakenings[0]: { scenario: S-001, step: refused, kind: assertion_weakened, detail: "equal $.status 401 became 200; the step expected an error status and now expects success, so an application that lets the request through passes", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[1]: { scenario: S-001, step: unavailable, kind: assertion_weakened, detail: "equal $.status 503 became 200; the step expected an error status and now expects success, so an application that lets the request through passes", assertions_lost: 0 }
+            $.stdout_json.diff.expectation_changes[0]: { scenario: S-001, step: seed, what: equal $.status, from: "401", to: "200" }
+            $.stdout_json.diff.expectation_changes[1]: { scenario: S-001, step: other-error, what: equal $.status, from: "404", to: "410" }
+            $.stdout_json.diff.expectation_changes[2]: { scenario: S-001, step: success-to-error, what: equal $.status, from: "200", to: "401" }
+          length: { $.stdout_json.diff.weakenings: 2, $.stdout_json.diff.expectation_changes: 3 }
+
+  - id: DIF-045
+    name: proctor diff lists a manifest that doesn't decode on one side as not_analysed, and still compares the specifications
+    steps:
+      - id: badmanifest
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/badmanifest/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/badmanifest/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 1
+            $.stdout_json.diff.weakenings[0]: { scenario: "", kind: not_analysed, detail: "the head's manifest proctor/manifest.yaml doesn't decode as a manifest, so which specifications it lists is unknown: every YAML file under proctor/ that could be a specification was compared as one, and specification placement wasn't compared; validation refuses it; read the file diff", assertions_lost: 0 }
+          length: { $.stdout_json.diff.weakenings: 1 }
+
+  - id: DIF-060
+    name: proctor diff lists each lint, type-check or static-analysis suppression in a file the change adds outside the protected paths as suppression_added, one per suppression, with its line, across languages
+    steps:
+      - id: added
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/suppressions/mixed/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/suppressions/mixed/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 48
+            $.stdout_json.diff.weakenings[0]: { scenario: "", file: app/Main.java, kind: suppression_added, detail: 'line 2 adds @SuppressWarnings: "@SuppressWarnings(\"unchecked\")", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[1]: { scenario: "", file: app/Main.java, kind: suppression_added, detail: 'line 4 adds NOSONAR: "int x = 1; // NOSONAR", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[2]: { scenario: "", file: app/Program.cs, kind: suppression_added, detail: 'line 2 adds #pragma warning disable: "#pragma warning disable CS0168", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[3]: { scenario: "", file: app/Util.kt, kind: suppression_added, detail: 'line 1 adds @Suppress(: "@Suppress(\"UNUSED_PARAMETER\")", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[4]: { scenario: "", file: app/app.rb, kind: suppression_added, detail: 'line 1 adds # rubocop:disable: "def big # rubocop:disable Metrics/AbcSize", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[26]: { scenario: "", file: app/index.php, kind: suppression_added, detail: 'line 2 adds @phpstan-ignore: "/** @phpstan-ignore-next-line */", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[27]: { scenario: "", file: app/index.php, kind: suppression_added, detail: 'line 4 adds @psalm-suppress: "/** @psalm-suppress MixedAssignment */", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[28]: { scenario: "", file: app/lib.rs, kind: suppression_added, detail: 'line 1 adds #[allow(: "#![allow(dead_code)]", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[29]: { scenario: "", file: app/lib.rs, kind: suppression_added, detail: 'line 3 adds #[allow(: "#[allow(clippy::unwrap_used)]", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[30]: { scenario: "", file: app/run.sh, kind: suppression_added, detail: 'line 2 adds # shellcheck disable: "# shellcheck disable=SC2086", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[41]: { scenario: "", file: app/web/index.ts, kind: suppression_added, detail: 'line 1 adds eslint-disable: "/* eslint-disable */", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[42]: { scenario: "", file: app/web/index.ts, kind: suppression_added, detail: 'line 2 adds eslint-disable: "// eslint-disable-next-line no-console", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[43]: { scenario: "", file: app/web/index.ts, kind: suppression_added, detail: 'line 4 adds @ts-ignore: "// @ts-ignore", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[44]: { scenario: "", file: app/web/index.ts, kind: suppression_added, detail: 'line 6 adds @ts-expect-error: "// @ts-expect-error the type is wrong on purpose", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[45]: { scenario: "", file: app/web/index.ts, kind: suppression_added, detail: 'line 8 adds biome-ignore: "// biome-ignore lint/style/useConst: reassigned later", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[46]: { scenario: "", file: app/web/legacy.ts, kind: suppression_added, detail: 'line 1 adds @ts-nocheck: "// @ts-nocheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+          length: { $.stdout_json.diff.weakenings: 48 }
+
+  - id: DIF-061
+    name: proctor diff lists only the suppressions a changed file adds as suppression_added, never one the base already had
+    steps:
+      - id: changed
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/suppressions/mixed/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/suppressions/mixed/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 48
+            $.stdout_json.diff.weakenings[31]: { scenario: "", file: app/server.go.in, kind: suppression_added, detail: 'line 13 adds //nolint: "return md5.Sum(b) //nolint:gosec", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[32]: { scenario: "", file: app/server.go.in, kind: suppression_added, detail: 'line 16 adds //lint:ignore: "//lint:ignore U1000 kept for the next release", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[33]: { scenario: "", file: app/server.go.in, kind: suppression_added, detail: 'line 19 adds //lint:file-ignore: "//lint:file-ignore SA1019 the old API stays until callers move", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[34]: { scenario: "", file: app/tool.py, kind: suppression_added, detail: 'line 2 adds # type: ignore: "import yaml  # type: ignore[import-untyped]", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[35]: { scenario: "", file: app/tool.py, kind: suppression_added, detail: 'line 5 adds # mypy: ignore-errors: "# mypy: ignore-errors", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[36]: { scenario: "", file: app/tool.py, kind: suppression_added, detail: 'line 12 adds # pyright: ignore: "return os.getcwd()  # pyright: ignore[reportReturnType]", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[37]: { scenario: "", file: app/tool.py, kind: suppression_added, detail: 'line 13 adds # pylint: disable: "except Exception:  # pylint: disable=broad-except", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[38]: { scenario: "", file: app/tool.py, kind: suppression_added, detail: 'line 14 adds # noqa: "return None  # NOQA", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[39]: { scenario: "", file: app/tool.py, kind: suppression_added, detail: 'line 18 adds # nosec: "assert value  # nosec B101", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[40]: { scenario: "", file: app/tool.py, kind: suppression_added, detail: 'line 19 adds # nosemgrep: "# nosemgrep: python.lang.security.audit.eval", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+          excludes: { $.stdout_json.diff.weakenings: [f.Close(), E501] }
+
+  - id: DIF-062
+    name: proctor diff lists no suppression_added for a word that holds a marker, a binary file or a documentation file
+    steps:
+      - id: ordinary
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/suppressions/mixed/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/suppressions/mixed/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 48
+          excludes: { $.stdout_json.diff.weakenings: [nolinter, noqanda, typeignore, eslintDisabled, eslint-disabled, disallow, SuppressWarningsHelper, Suppressor, app/blob.bin, app/README.md] }
+
+  - id: DIF-063
+    name: proctor diff lists a suppression added to a protected file only among the changed protected files, never as suppression_added
+    steps:
+      - id: protected
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/suppressions/mixed/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/suppressions/mixed/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 48
+            $.stdout_json.protected_changes: 1
+            $.stdout_json.diff.files: [{ change: added, path: proctor/tools/check.sh, new_mode: "100644" }]
+          excludes: { $.stdout_json.diff.weakenings: proctor/tools/check.sh }
+
+  - id: DIF-064
+    name: proctor diff lists the first 20 suppressions one file adds and one more suppression_added counting the rest, and cuts a long line at 120 characters
+    steps:
+      - id: cap
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/suppressions/mixed/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/suppressions/mixed/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 48
+            $.stdout_json.diff.weakenings[5]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 3 adds //nolint: "var v1 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[6]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 4 adds //nolint: "var v2 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[7]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 5 adds //nolint: "var v3 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[8]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 6 adds //nolint: "var v4 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[9]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 7 adds //nolint: "var v5 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[10]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 8 adds //nolint: "var v6 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[11]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 9 adds //nolint: "var v7 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[12]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 10 adds //nolint: "var v8 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[13]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 11 adds //nolint: "var v9 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[14]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 12 adds //nolint: "var v10 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[15]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 13 adds //nolint: "var v11 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[16]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 14 adds //nolint: "var v12 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[17]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 15 adds //nolint: "var v13 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[18]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 16 adds //nolint: "var v14 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[19]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 17 adds //nolint: "var v15 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[20]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 18 adds //nolint: "var v16 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[21]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 19 adds //nolint: "var v17 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[22]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 20 adds //nolint: "var v18 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[23]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 21 adds //nolint: "var v19 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[24]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: 'line 22 adds //nolint: "var v20 = f() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[25]: { scenario: "", file: app/generated.go.in, kind: suppression_added, detail: '3 more added suppression(s) after line 22 aren''t listed one by one; read the file diff for each', assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[47]: { scenario: "", file: app/web/legacy.ts, kind: suppression_added, detail: 'line 3 adds eslint-disable: "export const message = \"a greeting long enough that the formatter would wrap it, kept on one line on purpose for now\"; /…", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }
+
+  - id: DIF-065
+    name: proctor diff without --json prints each suppression_added with its file, line, marker and line text
+    steps:
+      - id: text
+        do: cli.run
+        with: { command: diffmut-diff-text, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/suppressions/mixed/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/suppressions/mixed/head] }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains:
+            $.stdout_text:
+              - 'suppression_added    app/server.go.in: line 13 adds //nolint: "return md5.Sum(b) //nolint:gosec", which silences a lint, type or static-analysis check instead of fixing what it found'
+              - 'suppression_added    app/generated.go.in: 3 more added suppression(s) after line 22 aren''t listed one by one; read the file diff for each'
+
+  - id: DIF-066
+    name: proctor diff --brief prints a suppression_added weakening and the summary line when no protected file changed
+    steps:
+      - id: brief
+        do: cli.run
+        with: { command: diffmut-diff-text, args: [--base-dir=proctor/environments/selfcheck/diffmut-cases/suppressions/apponly/base, --head-dir=proctor/environments/selfcheck/diffmut-cases/suppressions/apponly/head, --brief] }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains:
+            $.stdout_text:
+              - 'PROCTOR WEAKENING: app/lib.rs: suppression_added: line 1 adds #[allow(: "#![allow(dead_code)]", which silences a lint, type or static-analysis check instead of fixing what it found. If the change wasn''t meant, restore it'
+              - 'PROCTOR WEAKENING: app/lib.rs: suppression_added: line 3 adds #[allow(: "#[allow(clippy::unwrap_used)]"'
+              - 'PROCTOR: 2 weakening(s), 0 changed action(s) or expectation(s), 0 added step(s), 0 protected file(s) changed'
+
+  - id: DIF-067
+    name: proctor diff without --json lists a suppression_added weakening above the line saying no protected file changed, when none did
+    steps:
+      - id: text
+        do: cli.run
+        with: { command: diffmut-diff-text, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/suppressions/apponly/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/suppressions/apponly/head] }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains:
+            $.stdout_text: "Weakenings (review these first):\n  suppression_added    app/lib.rs: line 1 adds #[allow(: \"#![allow(dead_code)]\", which silences a lint, type or static-analysis check instead of fixing what it found\n  suppression_added    app/lib.rs: line 3 adds #[allow(: \"#[allow(clippy::unwrap_used)]\", which silences a lint, type or static-analysis check instead of fixing what it found\n\nProtected changes against base: none\n"
+
+  - id: DIF-068
+    name: proctor diff lists a scenario removed from the discovery campaign's expectations as discovery_removed
+    steps:
+      - id: expectations
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-discovery-expectations/base, --head-dir, proctor/environments/selfcheck/diffmut-discovery-expectations/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 1
+            $.stdout_json.diff.weakenings[0]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_removed, detail: "expectations DD-001: it was removed, so the scenario's expectations are no longer checked for whether they check anything", assertions_lost: 0 }
+          length: { $.stdout_json.diff.weakenings: 1 }

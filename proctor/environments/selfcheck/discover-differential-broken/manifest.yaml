@@ -1,0 +1,2 @@
+specifications:
+  - { id: shout, path: specs/shout.yaml }

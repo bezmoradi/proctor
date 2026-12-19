@@ -102,7 +102,7 @@ scenarios:
           equal:
             $.exit_code: 4
             $.stdout_text: ""
-            $.stderr_text: "proctor ci approval: INT-15: the tested commit's proctor/proctor.yaml can't be read, so the files its cli commands name can't be compared with the base: line 11: unknown key \"colour\" in the top level (allowed: requires, project, manifest, protected_owners, protected_paths, drivers, identities, time_limits, redaction, secrets, app_logs, mutation, environment, dimensions, transcripts, relations, identity_check, invariants, fixtures)\n"
+            $.stderr_text: "proctor ci approval: INT-15: the tested commit's proctor/proctor.yaml can't be read, so the files its cli commands name can't be compared with the base: line 11: unknown key \"colour\" in the top level (allowed: requires, project, manifest, protected_owners, protected_paths, drivers, identities, time_limits, redaction, secrets, app_logs, mutation, environment, dimensions, discovery, transcripts, relations, identity_check, invariants, fixtures)\n"
       - id: policy-unreadable
         do: cli.run
         with: { command: approve-clibadprogram }

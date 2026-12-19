@@ -1,0 +1,2 @@
+specifications:
+  - { id: raw, path: specs/raw.yaml }

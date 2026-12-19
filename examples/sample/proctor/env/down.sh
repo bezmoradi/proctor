@@ -1,3 +1,5 @@
 #!/bin/sh
 set -eu
-docker compose -p proctor-sample -f examples/sample/compose.yaml down -v --remove-orphans
+project=proctor-sample
+[ "$PROCTOR_INSTANCE" = 1 ] || project=proctor-sample-$PROCTOR_INSTANCE
+docker compose -p "$project" -f examples/sample/compose.yaml down -v --remove-orphans

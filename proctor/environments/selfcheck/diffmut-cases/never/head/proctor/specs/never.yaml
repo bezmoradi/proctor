@@ -1,0 +1,43 @@
+scenarios:
+  - id: N-001
+    name: a never step's expectations narrowed, added, removed and loosened
+    steps:
+      - id: narrowed
+        do: cli.run
+        with: { command: audit }
+        never: { for: 2s, every: 500ms }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "Ada LEAKED" }
+      - id: added
+        do: cli.run
+        with: { command: audit }
+        never: { for: 2s, every: 500ms }
+        expect:
+          equal: { $.exit_code: 0, $.stderr_text: leak }
+          contains: { $.stdout_text: Ada }
+      - id: bound
+        do: cli.run
+        with: { command: audit }
+        never: { for: 2s, every: 500ms }
+        expect:
+          at_least: { $.exit_code: 100 }
+      - id: removed
+        do: cli.run
+        with: { command: audit }
+        never: { for: 2s, every: 500ms }
+        expect:
+          contains: { $.stdout_text: Ada }
+      - id: loosened
+        do: cli.run
+        with: { command: audit }
+        never: { for: 2s, every: 500ms }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: Ada }
+      - id: covered
+        do: cli.run
+        with: { command: audit }
+        never: { for: 2s, every: 500ms }
+        expect:
+          equal: { $.stdout_text: "Ada\n" }

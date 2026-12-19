@@ -1,0 +1,7 @@
+version: 1
+seeds: [1.0, 2]
+budget: { cases: 30.5, wall: 1m, shrink: 10 }
+cases:
+  - table: DD-T02
+    domains:
+      word: { text: { min: 1, max: 8, classes: [ascii] } }

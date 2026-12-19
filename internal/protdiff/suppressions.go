@@ -1,0 +1,142 @@
+package protdiff
+
+import (
+	"bytes"
+	"fmt"
+	"path"
+	"regexp"
+	"strings"
+
+	"proctor/internal/integrity"
+)
+
+const (
+	suppressionAdded        = "suppression_added"
+	maxSuppressionScanBytes = 1 << 20
+	maxSuppressionsPerFile  = 20
+	maxSuppressionLineRunes = 120
+)
+
+var suppressionDocExtensions = map[string]bool{".md": true, ".markdown": true, ".rst": true, ".adoc": true, ".txt": true}
+
+type suppressionMarker struct {
+	label   string
+	pattern *regexp.Regexp
+}
+
+type markerSpec struct {
+	lead, opener, name, rest, tail string
+	anyCase                        bool
+}
+
+var suppressionMarkers = buildSuppressionMarkers([]markerSpec{
+	{lead: "//", opener: `//`, name: "nolint", rest: `\b`},
+	{lead: "//", opener: `//`, name: "lint:ignore", rest: `\b`},
+	{lead: "//", opener: `//`, name: "lint:file-ignore", rest: `\b`},
+	{opener: `(?://|/\*|<!--)\s*`, name: "eslint-disable", rest: `(?:-line|-next-line)?\b`},
+	{lead: "@", opener: `@`, name: "ts-ignore", rest: `\b`},
+	{lead: "@", opener: `@`, name: "ts-expect-error", rest: `\b`},
+	{lead: "@", opener: `@`, name: "ts-nocheck", rest: `\b`},
+	{opener: `(?://|/\*)\s*`, name: "biome-ignore", rest: `\b`},
+	{lead: "# ", opener: `#\s*`, name: "type:", rest: `\s*ignore\b`, tail: " ignore"},
+	{lead: "# ", opener: `#\s*(?:(?:flake8|ruff):\s*)?`, name: "noqa", rest: `\b`, anyCase: true},
+	{lead: "# ", opener: `#\s*`, name: "pylint:", rest: `\s*disable\b`, tail: " disable"},
+	{lead: "# ", opener: `#\s*`, name: "pylint:", rest: `\s*skip-file\b`, tail: " skip-file"},
+	{lead: "# ", opener: `#\s*`, name: "pyright:", rest: `\s*ignore\b`, tail: " ignore"},
+	{lead: "# ", opener: `#\s*`, name: "mypy:", rest: `\s*ignore-errors\b`, tail: " ignore-errors"},
+	{lead: "#[", opener: `#!?\[`, name: "allow("},
+	{lead: "@", opener: `@`, name: "SuppressWarnings", rest: `\b`},
+	{lead: "@", opener: `@(?:file:)?`, name: "Suppress("},
+	{lead: "#", opener: `#\s*`, name: "pragma", rest: `\s+warning\s+disable\b`, tail: " warning disable"},
+	{lead: "# ", opener: `#\s*`, name: "rubocop:", rest: `\s*disable\b`, tail: "disable"},
+	{lead: "# ", opener: `#\s*`, name: "rubocop:", rest: `\s*todo\b`, tail: "todo"},
+	{lead: "# ", opener: `#\s*`, name: "nosec", rest: `\b`},
+	{opener: `(?://|#|/\*|--)\s*`, name: "NOSONAR", rest: `\b`},
+	{lead: "# ", opener: `(?://|#|/\*)\s*`, name: "nosemgrep", rest: `\b`},
+	{lead: "# ", opener: `#\s*`, name: "shellcheck", rest: `\s(?:.*\s)?disable=`, tail: " disable"},
+	{lead: "@", opener: `@`, name: "phpstan-ignore", rest: `\b`},
+	{lead: "@", opener: `@`, name: "psalm-suppress", rest: `\b`},
+})
+
+func buildSuppressionMarkers(specs []markerSpec) []suppressionMarker {
+	out := make([]suppressionMarker, len(specs))
+	for i, s := range specs {
+		expr := `(?:^|\W)(?:` + s.opener + ")" + regexp.QuoteMeta(s.name) + s.rest
+		if s.anyCase {
+			expr = "(?i)" + expr
+		}
+		out[i] = suppressionMarker{label: s.lead + s.name + s.tail, pattern: regexp.MustCompile(expr)}
+	}
+	return out
+}
+
+type addedSuppression struct {
+	line   int
+	marker string
+	text   string
+}
+
+func suppressionsAdded(repo Source, configPath string, extra []string, b, h tamperSide) ([]Weakening, error) {
+	root := path.Dir(configPath)
+	baseOIDs := map[string]bool{}
+	for _, e := range b.tree {
+		baseOIDs[e.OID] = true
+	}
+	var out []Weakening
+	for _, p := range sortedKeys(h.tree) {
+		e := h.tree[p]
+		if !e.Regular() || integrity.Protected(p, root, extra) || suppressionDocExtensions[strings.ToLower(path.Ext(p))] || !changedEntry(b.tree, h.tree, p) || baseOIDs[e.OID] {
+			continue
+		}
+		now, err := repo.Blob(e.OID)
+		if err != nil {
+			return nil, err
+		}
+		if len(now) > maxSuppressionScanBytes || bytes.IndexByte(now, 0) >= 0 {
+			continue
+		}
+		was, err := blobOf(repo, b.tree, p)
+		if err != nil {
+			return nil, err
+		}
+		found := findAddedSuppressions(was, now)
+		for i, s := range found {
+			if i == maxSuppressionsPerFile {
+				out = append(out, Weakening{File: p, Kind: suppressionAdded,
+					Detail: fmt.Sprintf("%d more added suppression(s) after line %d aren't listed one by one; read the file diff for each", len(found)-i, found[i-1].line)})
+				break
+			}
+			out = append(out, Weakening{File: p, Kind: suppressionAdded,
+				Detail: fmt.Sprintf("line %d adds %s: %q, which silences a lint, type or static-analysis check instead of fixing what it found", s.line, s.marker, s.text)})
+		}
+	}
+	return out, nil
+}
+
+func findAddedSuppressions(was, now []byte) []addedSuppression {
+	old := map[string]int{}
+	for _, l := range splitLines(was) {
+		old[l]++
+	}
+	var out []addedSuppression
+	for i, l := range splitLines(now) {
+		if old[l] > 0 {
+			old[l]--
+			continue
+		}
+		for _, m := range suppressionMarkers {
+			if m.pattern.MatchString(l) {
+				out = append(out, addedSuppression{line: i + 1, marker: m.label, text: shortLine(l)})
+			}
+		}
+	}
+	return out
+}
+
+func shortLine(l string) string {
+	r := []rune(strings.TrimSpace(l))
+	if len(r) <= maxSuppressionLineRunes {
+		return string(r)
+	}
+	return string(r[:maxSuppressionLineRunes]) + "…"
+}

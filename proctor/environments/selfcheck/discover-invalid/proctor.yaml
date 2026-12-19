@@ -1,0 +1,16 @@
+project: discover-invalid
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        ok:
+          program: sh
+          args: [-c, "echo ok"]
+          kind: observe
+          targets: [checks]
+environment:
+  up: env/up.sh
+  down: env/down.sh

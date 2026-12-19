@@ -2,9 +2,9 @@
 
 ## Exit codes
 
-Exit codes: 0 passed, 1 a scenario failed, 2 an infrastructure error, 3 invalid input, 4 integrity violation. When several apply, 4 wins over 3, 3 over 1, and 1 over 2. Every local `RESULT:` line, from `validate`, `run` and `mutate`, ends `(exit <n>, local, non-authoritative)`, a run that stops before it sends anything included; a partial run's ends `(exit <n>, local, non-authoritative; <k> of <m> scenarios selected)` instead; a run with scenarios NOT_RUN `os_not_listed` adds `; <n> scenario(s) not run on <system> (os_not_listed)` before the closing parenthesis; and a [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s `(exit <n>, rehearsal, non-authoritative)`.
+Exit codes: 0 passed, 1 a scenario failed, 2 an infrastructure error, 3 invalid input, 4 integrity violation. When several apply, 4 wins over 3, 3 over 1, and 1 over 2. Every local `RESULT:` line, from `validate`, `run`, `mutate` and `discover`, ends `(exit <n>, local, non-authoritative)`, a run that stops before it sends anything included; a partial run's ends `(exit <n>, local, non-authoritative; <k> of <m> scenarios selected)` instead; a run with scenarios NOT_RUN `os_not_listed` adds `; <n> scenario(s) not run on <system> (os_not_listed)` before the closing parenthesis; and a [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s `(exit <n>, rehearsal, non-authoritative)`.
 
-On SIGINT or SIGTERM, `run` starts no new scenario, marks the rest NOT_RUN `aborted`, writes its report with `aborted: true` and exits 2 (1 if a scenario already failed); `mutate` likewise starts no new mutant. A panic inside a scenario makes it ERROR `internal` and the run goes on; a panic anywhere else exits 2 with `reason: internal`, and the report is still written.
+On SIGINT or SIGTERM, `run` starts no new scenario, marks the rest NOT_RUN `aborted`, writes its report with `aborted: true` and exits 2 (1 if a scenario already failed); `mutate` likewise starts no new mutant, and `discover` no new batch of rows or shrinking run, and both still run `down`. A panic inside a scenario makes it ERROR `internal` and the run goes on; a panic anywhere else exits 2 with `reason: internal`, and the report is still written.
 
 ## Terminal output
 
@@ -93,12 +93,13 @@ It is information only: the result stays PASS, because each such wait is written
 
 ## Reports
 
-Each command that takes `--json`, and `run` and `mutate` with `--report`, writes one JSON document:
+Each command that takes `--json`, and `run`, `mutate` and `discover` with `--report`, writes one JSON document:
 
 - `run --json` and a local `run --report` write [the run report](#the-run-report); `run --authoritative` writes [the authoritative report](#the-authoritative-report), and so does a [rehearsal](../guides/ci-github.md#rehearsing-a-run).
 - `validate --json` writes [the validate report](#the-validate-report).
 - `diff --json` writes [the diff report](#the-diff-report).
 - `mutate --report` writes [the mutate report](#the-mutate-report).
+- `discover --json` and `discover --report` write [the discover report](#the-discover-report).
 - `env up --json`, `env down --json` and `env status --json` write [the env report](#the-env-report).
 
 In the tables below, a field is always there unless its "When" column says otherwise; a field Proctor has nothing for may also be empty, `null` or left out. A table case is listed among the scenarios with its `table`, and named `<table>/<case>` in a list of IDs.
@@ -470,7 +471,7 @@ A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fie
 | `findings` | list of objects | | each problem found, with `kind` (3 for invalid input, 4 for an integrity violation), `rule`, `path` and `message` |
 | `lowest_release` | text | from `validate`, when the specifications use a feature | the lowest release with every feature they use, `X.Y.Z` ([Requirements](../guides/install.md#requirements)) |
 | `requires_proctor` | text | when INT-22 refuses a used feature that came in a later release than `requires.proctor` names, and from a `validate` that passes when `proctor.yaml` has no `requires` and this build knows its series | the value to give `requires.proctor` ([Requirements](../guides/install.md#requirements)) |
-| `mutants`, `dimensions` | text | when the configuration names them | the mutants file and the dimensions file |
+| `mutants`, `dimensions`, `discovery` | text | when the configuration names them | the mutants file, the dimensions file and the discovery file |
 
 ### The diff report
 
@@ -514,7 +515,7 @@ A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fie
 | `baseline`, `mutants` | object, list of objects | | the unchanged copy and each mutant, below |
 | `counts` | object | | how many mutants had each verdict |
 | `stopped` | text | when the run stopped before every mutant ran | why, such as a baseline that didn't pass |
-| `leftovers` | list of text | when a copy couldn't be removed | the folders left behind |
+| `leftovers` | list of text | when a copy, or the record that its instance is up, couldn't be removed | the folders and files left behind |
 
 The baseline and each mutant:
 
@@ -535,6 +536,67 @@ The baseline and each mutant:
 `failures` has one entry per scenario that FAILed, in run order: `scenario`, `table` for a table case, `reason` when the scenario or that step has one, and, from the first step that failed, `step`, `case`, `message` and `assertion` (`kind`, `target`, `claim`, and `message`, the line the terminal prints for it: what was expected and what came back, secrets and credentials shown as `[redacted]` as in a `run` report). A scenario that failed after its steps passed, such as on its application log or transcript, has only `reason` and `message`.
 
 `first_error`, on a copy whose verdict is `error` after its scenarios ran, names what kept it from a verdict: the first ERROR scenario, or else the first NOT_RUN one, with `scenario`, `table`, `result`, `reason`, `cause` and `message`, and `phase`, `step` and `case` from its first ERROR step; for `environment_not_ready`, `message` is the run's readiness message. The terminal prints it under the copy's line, and on its progress line, as `first error: <scenario> step <step>: ERROR (<reason>, cause <cause>): <message>` (feature `mutate.first_error`).
+
+### The discover report
+
+`discover --json` and `discover --report` ([Discovering cases](../guides/discovery.md)). A run refused before it starts writes what a refused `run` writes, with the reason in `errors`, and one stopped by `validate`'s findings writes the validate report's `report`.
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `result`, `exit_code` | text, number | | `no_counterexample` (0), `counterexample` (1), `inconclusive` (2), or `error` (2) when a script failed, the reference's included, or what the campaign runs couldn't run |
+| `mode`, `command` | text | | `local` and `discover` |
+| `aborted` | boolean | after an interrupt | `true` |
+| `trust` | object | | `authoritative: false`, and why |
+| `provenance` | object | | `proctor_version`, `repository`, `config`, `discovery` (the campaign file), `sha256` (each file the run read, as `validate`'s, with each file domain's `from` file the generator read), `started_at`, `ended_at` and `duration_ms` |
+| `replay`, `promote` | text | with `--replay`, `--promote` | the report replayed, and the folder counterexamples were promoted to |
+| `logs` | text | | the folder of the scripts' logs |
+| `prepare`, `up`, `down` | object | when they ran | as the mutate report's `up`, with `log_tail` when one failed |
+| `left_running` | list of text | when there are any | as an instance's |
+| `generator` | object | | `version`, the generator's version, and `campaign_sha256`, the SHA-256 of the whole campaign file |
+| `seeds` | list | | the campaign's seeds, empty when it gives none |
+| `budget` | object | when the campaign gives one | the campaign's budget (`cases`, `wall`, `shrink`) |
+| `complete` | boolean | | `true` when nothing stopped or cut the run short, and no run left state behind |
+| `truncated` | text | when `budget.wall` ran out with rows left | why |
+| `families` | list of objects | | one per table in `cases`, below; empty with `--replay` |
+| `executed` | number | | the generated rows that ran to a pass or a failure |
+| `counterexamples` | list of objects | | below; empty with `--replay` |
+| `replayed` | list of objects | with `--replay` | one per counterexample of the report, below |
+| `promoted` | list of objects | with `--promote` | one per counterexample promoted, below |
+| `checkpoints` | list of objects | with `checkpoints`, without `--replay` | one per scenario, below |
+| `implications` | list of objects | with `implications`, without `--replay` | one per implication, below |
+| `implication_counterexamples` | list of objects | when an implication's `then` failed | below |
+| `sequences` | list of objects | with `sequences`, without `--replay` | one per entry, below |
+| `sequence_counterexamples` | list of objects | when a sequence caught something | below |
+| `faults` | object | when the campaign has `faults`, without `--replay` | below |
+| `expectations` | object | when the campaign has `expectations`, without `--replay` | below |
+| `differential` | object | when the campaign has `differential`, unless `--replay` holds no difference | below |
+| `catalogue` | list of objects | when the campaign has `catalogue`, without `--replay` | one per entry, in the file's order, below |
+| `inconclusive` | list of text | when the run was inconclusive or stopped | each reason |
+| `stopped` | text | when a script failed or what the campaign runs couldn't run | why |
+| `leftovers` | list of text | when a copy, or the record that its instance is up, couldn't be removed | the folders and files left behind |
+| `summary` | text | | the summary line: a part for each key of the campaign, in the order `cases`, `checkpoints`, `implications`, `sequences`, `faults`, `expectations`, `differential`, `catalogue`, each after a semicolon, such as `found no counterexample in 58 generated cases that ran, from seeds 1, 2, 3; ran 3 of 3 scenario(s) with a fault: 3 as expected, 0 counterexample(s), 0 unexercised`; with `--replay`, a part for each kind of counterexample replayed, in the order `cases`, `sequences`, `faults`, `differential`, such as `replayed 1 of 1 counterexample(s) of cases from report.json: 1 reproduce, 1 of them only with the original row, not the shrunk one`, with `, <n> discarded` when any were; when no part gave a result, such as when `up` failed, `no part ran: <reason>` |
+
+Each family: `table`, `specification`, `max_discard` when given, the counts `requested`, `generated`, `duplicate`, `discarded`, `executed`, `passed`, `failed` and `not_run`, summed over its seeds, `seeds` with the same counts for each `seed`, `required` (each `class` and whether it was `exercised`), `exercised` (every class of its domains that a row that ran hit) and `discards` (each discarded row's `case` and `reason`).
+
+Each counterexample: `table`, `specification`, `seed` and `case` (those of the simplest row that failed, [How a run goes](../guides/discovery.md#how-a-run-goes)), `assertion` (`step`, `kind`, `target` and `message`, as the terminal prints it), `invariant` when the row left state behind ([State left behind](../guides/discovery.md#state-left-behind)), the environment invariant that didn't hold after it, with `assertion` its failing one and `step` its id, `original` and `shrunk` (each `row`, the row as one line of YAML, and `files`, each file cell's `column`, `path`, `edits` and `content`), `shrink` (`result`: `minimal`, `budget_spent` or `stopped`, `attempts`, the runs it took, and `reason` when stopped) and `also_failed`, the other generated rows that failed the same assertion.
+
+Each checkpoint ([Checkpoints](../guides/discovery.md#checkpoints)): `scenario`, `specification`, `steps` (how many the scenario has), `status` (`held`, `caught`, `inconclusive` or `not_run`), `checked` (the prefixes, by their last step's number, after which the invariants were judged, the whole scenario's included), `discards` (each discarded prefix's `step` and `reason`), `catches` (each invariant that failed: `step`, the prefix's last step's number, `step_id`, `invariant` and `assertion`, as a counterexample's) and `reason`, why it wasn't checked after every step.
+
+Each implication ([Implications](../guides/discovery.md#implications)): `id`, `on`, `status` (`exercised`, or `unexercised` when `if` matched no fact), `facts` (the facts of `on`'s steps it saw), `applied` (those `if` matched), `held`, `failed`, and `problems`, when `if` or `then` couldn't be prepared. Each implication counterexample: `implication`, `on`, `scenario` (the scenario's or case's id), `table` (for a table's case), `row` (for a generated row: `row` and `files`, as a counterexample's), `step`, `assertion` and `also_failed`, the other scenarios and cases that failed the same assertion of the implication.
+
+Each sequence entry ([Sequences](../guides/discovery.md#sequences)): `id`, `from`, `specification`, `status` (`ran`, or `not_run` when its template was refused), `reason` (why it didn't run, or why some of its sequences didn't), the counts and `seeds` as a family's, and `discards`. Each sequence counterexample: `sequence`, `from`, `specification`, `seed`, `case`, `catch` (`kind`: `step` or `invariant`; `step`, the number of the step it failed in or after; `operation`, the template step there; `invariant`, for kind `invariant`; and `assertion`, whose `step` is the step's id as the sequence ran it, such as `rename.2`), `original` and `shrunk` (the template step ids, in order), `shrink` and `also_failed`, as a counterexample's.
+
+`faults`: the counts `ran` (runs that passed or failed), `as_expected`, `counterexamples`, `unexercised`, `discarded` and `not_run`; `controls`, each scenario's run without a fault ([Faults](../guides/discovery.md#faults)): `scenario`, `specification`, `status` (`passed`, `failed`, `discarded` or `not_run`), `assertion` when it failed and `reason`; and `runs`, one for each fault and scenario, in the campaign's order: `fault`, `driver`, `expect`, `scenario`, `specification`, `step` (the step added first, as one line of YAML), `status` (`passed`, `failed`, `discarded`, or `not_run`, also when the scenario's control didn't pass), `fired` (whether the fake recorded anything the fault changed, when the run passed or failed and the fake could be read), `verdict` (`as_expected`, `counterexample`, `unexercised` when the fault never fired, or `inconclusive`), `assertion` when it failed an assertion of a step or left state behind (as a counterexample's), `invariant` when it left state behind, and `reason` for a counterexample, an unexercised run or a discard.
+
+`expectations` ([Expectations](../guides/discovery.md#expectations)): the counts `killed`, `checks_nothing`, `not_mutated` and `inconclusive`; `baselines`, each listed scenario's run unchanged: `scenario`, `specification`, `status` (`passed`, `failed`, `discarded` or `not_run`), `assertion` when it failed and `reason`; and `results`, one for each assertion of the scenarios' `steps`, in the scenarios' order and then the order the specification writes them: `scenario`, `specification`, `step` (its id, or `steps[<n>]`, counted from 0, when it has none), `matcher`, `path`, `claim` (for one claim of a list, counted from 0), `bound` (`at_least` or `at_most`, for one bound of a `length` range), `original` and `mutated` (the value as written and as changed, as one line of YAML, with secrets hidden; neither for `present` and `absent`, and no `mutated` when it wasn't changed), `status` (`killed`, `checks_nothing`, `not_mutated` or `inconclusive`), `reason` for every status but `killed`, and `assertion` (as a counterexample's) for the changed assertion that failed, when `killed`, or another one that failed, when `inconclusive`.
+
+`differential`: `reference` (the names of the variables the reference's `up` gets), `compare`, `logs` (the reference instance's log folder), its `up` and `down` and `left_running`, as the run's own, `tables` and `counterexamples`, both empty with `--replay`. Each table: `table`, `specification`, `cases` (the generated rows that ran in `cases`), `compared`, `differing`, `discarded`, `not_run`, `max_discard` when its `cases` entry gives one, and `discards` (`case` and `reason`). Each counterexample: `table`, `specification`, `seed`, `case`, `step` and `path` (where the facts first differ), `application` and `reference` (each `found`, whether the path held a value, and `value`, its JSON text with secrets hidden), `original`, `shrunk` and `shrink` as a counterexample's below, and `also_differed`, the other cases that differed at the same step and path.
+
+Each replayed counterexample ([Replaying and promoting](../guides/discovery.md#replaying-and-promoting)): `key` (`cases`, `sequences`, `faults` or `differential`), what it is (`table` and `case` for `cases` and `differential`, `sequence` and `case` for `sequences`, `fault` and `scenario` for `faults`), `status` (`reproduces` when any of its runs reproduces, `discarded` when none does and one was discarded, otherwise `does_not_reproduce`) and `runs`, in the order they ran: each `input` (`original` or `shrunk` for a row, steps or difference, `fault` for a fault), `status` (`reproduces`, `does_not_reproduce` or `discarded`), `reason`, and what it met: `assertion` for a row or a fault, `catch` for steps (as a sequence counterexample's), and `step` and `path` where a difference's facts differed.
+
+Each promoted counterexample: `key` and what it is, as a replayed one's, `input` (`shrunk`, `original` or `fault`: what was written), `file` (the YAML written), `copy` (for a row with a file cell, where each file goes), `rerun` (the counterexample run again from the file, without the generator: `reproduces`, `does_not_reproduce` or `discarded`), `reason`, and for steps `findings`, what `validate` reports on the scenario.
+
+Each catalogue entry: `id`, `requirement`, `result` (`checked` when a check passed and none failed, `counterexample` when a check failed, `drift` when none ran to a pass or a failure) and `checks`, one per `checked_by` name, in order: `id`, `kind` (`scenario`, `table`, `table_case` or `invariant`, once the run got far enough to look it up), `specification` for a scenario, table or table case, `status` (`passed`, `failed`, `discarded` or `not_run`), `case`, the table's case that failed, `assertion` when it failed (`step`, the step or invariant, `kind`, `target` and `message`, as a counterexample's), and `reason` when it was discarded or not run.
 
 ### The env report
 

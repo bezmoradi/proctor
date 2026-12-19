@@ -1,0 +1,122 @@
+package discover
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"proctor/internal/model"
+)
+
+func prefix(sc *model.Scenario, k int) model.Scenario {
+	p := *sc
+	p.Steps = slices.Clone(sc.Steps[:k])
+	return p
+}
+
+func (e *engine) checkpoints(ctx context.Context) {
+	for _, id := range e.p.Campaign.Checkpoints {
+		ref, ok := e.scenarios[id]
+		cp := Checkpoint{Scenario: id, Checked: []int{}}
+		switch {
+		case !ok:
+			cp.Status, cp.Reason = CheckpointNotRun, "no listed specification has a scenario "+id
+		case len(e.base.Config.Invariants) == 0:
+			cp.Specification, cp.Steps = ref.path, len(ref.sc.Steps)
+			cp.Status, cp.Reason = CheckpointNotRun, "proctor.yaml declares no environment invariants, so there is nothing to check after each step"
+		default:
+			cp.Specification, cp.Steps = ref.path, len(ref.sc.Steps)
+			e.checkpoint(ctx, ref, &cp)
+		}
+		slices.Sort(cp.Checked)
+		e.note("checkpoints %s: %s, %d of %d steps checked", id, cp.Status, len(cp.Checked), cp.Steps)
+		e.out.Checkpoints = append(e.out.Checkpoints, cp)
+	}
+}
+
+func (e *engine) checkpoint(ctx context.Context, ref scenarioRef, cp *Checkpoint) {
+	n := cp.Steps
+	full := e.runScenario(ctx, ref, *ref.sc, false)
+	switch full.status {
+	case runHeld:
+		cp.Checked = append(cp.Checked, n)
+	case runNotRun:
+		cp.Status, cp.Reason = CheckpointNotRun, full.reason
+		return
+	case runCaught:
+		cp.Status, cp.Reason = CheckpointInconclusive, "its full run leaves state behind (environment invariant "+full.catches[0].Invariant+"), which proctor run reports; a checkpoint looks for state that is wrong only partway through"
+		return
+	case runFailed:
+		cp.Status, cp.Reason = CheckpointInconclusive, "its full run failed at step "+full.step+": "+full.sig.Message
+		return
+	default:
+		cp.Status, cp.Reason = CheckpointInconclusive, "its full run didn't pass: "+full.reason
+		return
+	}
+	for k := 1; k < n; k++ {
+		r := e.runScenario(ctx, ref, prefix(ref.sc, k), true)
+		switch r.status {
+		case runHeld:
+			cp.Checked = append(cp.Checked, k)
+			continue
+		case runCaught:
+			cp.Checked = append(cp.Checked, k)
+			for _, c := range r.catches {
+				c.Step, c.StepID = k, ref.sc.Steps[k-1].ID
+				cp.Catches = append(cp.Catches, c)
+			}
+			cp.Status = CheckpointCaught
+			if k+1 < n {
+				cp.Reason = fmt.Sprintf("prefixes %d to %d weren't run: the catch left state behind that every later run meets", k+1, n-1)
+			}
+			return
+		case runFailed:
+			cp.Discards = append(cp.Discards, PrefixDiscard{Step: k, Reason: "step " + r.step + " failed, though it passed in the full run: " + r.sig.Message})
+		case runNotRun:
+			cp.Status, cp.Reason = CheckpointInconclusive, fmt.Sprintf("prefixes %d to %d weren't run: %s", k, n-1, r.reason)
+			return
+		default:
+			cp.Discards = append(cp.Discards, PrefixDiscard{Step: k, Reason: r.reason})
+		}
+		if e.dirty != "" {
+			cp.Status = CheckpointInconclusive
+			if k+1 < n {
+				cp.Reason = fmt.Sprintf("prefixes %d to %d weren't run: %s", k+1, n-1, e.dirty)
+			}
+			return
+		}
+	}
+	cp.Status = CheckpointHeld
+	if len(cp.Discards) > 0 {
+		cp.Status = CheckpointInconclusive
+	}
+}
+
+func (o *Outcome) checkpointsResult(c *model.Discovery) keyResult {
+	if len(c.Checkpoints) == 0 {
+		return keyResult{}
+	}
+	var k keyResult
+	checked := 0
+	for _, cp := range o.Checkpoints {
+		checked += len(cp.Checked)
+		switch {
+		case cp.Status == CheckpointCaught:
+			k.found++
+		case cp.Status == CheckpointNotRun:
+			k.inconclusive = append(k.inconclusive, "checkpoint "+cp.Scenario+": not run: "+cp.Reason)
+		case cp.Status == CheckpointInconclusive && cp.Reason != "":
+			k.inconclusive = append(k.inconclusive, "checkpoint "+cp.Scenario+": "+cp.Reason)
+		case cp.Status == CheckpointInconclusive:
+			steps := make([]string, len(cp.Discards))
+			for i, d := range cp.Discards {
+				steps[i] = strconv.Itoa(d.Step)
+			}
+			k.inconclusive = append(k.inconclusive, fmt.Sprintf("checkpoint %s: the prefixes of %s step(s) were discarded, so the invariants weren't checked after those steps", cp.Scenario, strings.Join(steps, ", ")))
+		}
+	}
+	k.summary = fmt.Sprintf("checkpoints caught %d of %d scenario(s), with the invariants checked after %d step(s)", k.found, len(c.Checkpoints), checked)
+	return k
+}

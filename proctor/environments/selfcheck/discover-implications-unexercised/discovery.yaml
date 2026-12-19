@@ -1,0 +1,6 @@
+version: 1
+implications:
+  - id: refused-says-why
+    on: ORD-T01
+    if: { $.stdout_json.status: refused }
+    then: { present: [$.stdout_json.reason] }

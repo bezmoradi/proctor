@@ -1,0 +1,2 @@
+specifications:
+  - { id: never, path: specs/never.yaml }

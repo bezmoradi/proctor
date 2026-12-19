@@ -1,0 +1,40 @@
+version: 1
+seeds: [1]
+budget: { cases: 10, wall: 1m, shrink: 0 }
+cases:
+  - table: DC-001
+    domains: {}
+  - table: DC-T09
+    domains:
+      x: { text: { min: 0, max: 1, classes: [ascii] } }
+  - domains:
+      x: { enum: { values: [a] } }
+  - table: DC-T03
+    domains:
+      case: { enum: { values: [a] } }
+      name: { text: { min: 5, max: 2, classes: [ascii, ascii, emoji] } }
+      age: { int: { min: 10, max: 1, boundaries: [3, 3] } }
+      kind: { enum: { values: [a, a, [x], "${row.name}"] } }
+      cfg: { file: { from: specs/words.yaml, edits: 11 } }
+      bogus: { text: { min: 0, max: 1, classes: [ascii] }, int: { min: 0, max: 1 } }
+      bogus2: {}
+    required: [name.empty, name.zzz, name.min, name.min]
+    max_discard: 1.5
+  - table: DC-T03
+    domains:
+      name: { text: { min: 0, max: 1, classes: [ascii] } }
+  - table: DC-T04
+    domains:
+      a: { text: { min: -1, max: 1048577, classes: [] } }
+      b: { text: { classes: [ascii] } }
+      c: { int: { min: 0, max: 10, boundaries: [11, -1] } }
+      d: { int: { boundaries: [1] } }
+      e: { enum: { values: [] } }
+      f: { file: { from: environments/broken.yaml, edits: 1 } }
+      g: { file: { from: environments/blank.yaml } }
+      h: { file: { from: environments/none.yaml, edits: 1 } }
+    max_discard: .nan
+  - table: DC-T01
+    domains:
+      word: { file: { from: ../outside.yaml, edits: 1 } }
+      said: { file: { edits: 1 } }

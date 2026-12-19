@@ -1,0 +1,7 @@
+version: 1
+budget: { wall: 2h }
+sequences:
+  - id: words
+    from: BF-001
+    operations: [create, rename]
+    length: { min: 1, max: 2 }

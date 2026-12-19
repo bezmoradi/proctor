@@ -1,0 +1,5 @@
+version: 1
+catalogue:
+  - id: P-01
+    requirement: a word is said back as it was given
+    checked_by: [CM-001, M-01]

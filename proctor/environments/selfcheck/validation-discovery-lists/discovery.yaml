@@ -1,0 +1,9 @@
+version: 1
+seeds: [1]
+budget: { cases: 10, wall: 1m, shrink: 0 }
+cases:
+  - table: DL-T01
+    domains:
+      word: { int: { min: 0, max: 9, boundaries: [] } }
+      said: { enum: { values: [a] } }
+    required: []

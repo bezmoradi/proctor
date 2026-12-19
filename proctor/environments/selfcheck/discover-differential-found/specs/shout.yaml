@@ -1,0 +1,12 @@
+tables:
+  - id: DIF-T01
+    name: a word is shouted back with no lower-case letter left
+    do: cli.run
+    with: { command: shout, args: ["${row.word}"] }
+    expect:
+      equal: { $.exit_code: 0 }
+      matches: { $.stdout_text: "[^a-z\n]+\n" }
+    columns: [case, word]
+    rows:
+      - [D-001, abc]
+      - [D-002, hello]

@@ -87,6 +87,7 @@ func (r *Runner) repeat(ctx context.Context, ref model.StepRef, st model.Step, b
 	var reps []Repetition
 	var res StepResult
 	var local *scrubber
+	var implied []Implied
 	start := time.Now()
 	for i := 1; i <= rp.Times; i++ {
 		if i > 1 && !pause(ctx, time.Until(start.Add(time.Duration(i-1)*every))) {
@@ -121,6 +122,7 @@ func (r *Runner) repeat(ctx context.Context, ref model.StepRef, st model.Step, b
 			local = &scrubber{}
 		}
 		local.absorb(res.local)
+		implied = append(implied, res.Implied...)
 		if res.rec != nil {
 			recs = append(recs, res.rec)
 		}
@@ -134,7 +136,7 @@ func (r *Runner) repeat(ctx context.Context, ref model.StepRef, st model.Step, b
 		}
 	}
 	out := res
-	out.Repetitions, out.DurationMS, out.local = reps, millis(time.Since(start)), local
+	out.Repetitions, out.DurationMS, out.local, out.Implied = reps, millis(time.Since(start)), local, implied
 	out.rec = repeatRecord(base.rec, recs)
 	if out.Result == Pass {
 		return out

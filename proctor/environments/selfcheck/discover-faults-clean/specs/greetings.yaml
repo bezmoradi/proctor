@@ -1,0 +1,34 @@
+scenarios:
+  - id: FLT-001
+    name: the greeting the upstream service gives is shown
+    steps:
+      - id: greet
+        do: cli.run
+        with: { command: greet }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "hello\n" } }
+  - id: FLT-002
+    name: the greeting command prints a line and succeeds, whatever the upstream service does
+    steps:
+      - id: greet
+        do: cli.run
+        with: { command: greet }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "[a-z ]+\n" }
+  - id: FLT-003
+    name: the greeting command asks the upstream service once
+    steps:
+      - id: mark
+        do: upstream.received
+        expect: { equal: { $.unmatched: 0 } }
+        save: { mark: $.last_seq }
+      - id: greet
+        do: cli.run
+        with: { command: greet }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "[a-z ]+\n" }
+      - id: asked
+        do: upstream.received
+        with: { after: "${mark}", where: { $.route: greeting } }
+        expect: { equal: { $.count: 1 } }

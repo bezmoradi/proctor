@@ -1,0 +1,9 @@
+tables:
+  - id: FILE-T05
+    name: a settings file without a bad key is read
+    do: cli.run
+    with: { command: check, args: ["proctor/environments/selfcheck/discover-replay-files/${row.settings}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "read\n" } }
+    columns: [case, settings]
+    rows:
+      - [F-501, environments/base.yaml]

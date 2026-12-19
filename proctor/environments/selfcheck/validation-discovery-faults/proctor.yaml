@@ -1,0 +1,17 @@
+project: validation-discovery-faults
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        say:
+          program: sh
+          args: [-c, 'echo "$1"', say]
+          kind: observe
+          targets: [words]
+          extra_args: 1
+  payments:
+    official: fake
+    policy: { mode: http }

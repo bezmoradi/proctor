@@ -1,0 +1,20 @@
+tables:
+  - id: NAME-T01
+    name: a name of 1 to 10 characters is accepted
+    do: cli.run
+    with: { command: name, args: ["${row.name}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "accepted\n" } }
+    columns: [case, name]
+    rows:
+      - [N-001, é]
+      - [N-002, éèê]
+      - [N-003, 日本語のなまえ]
+  - id: COUNT-T01
+    name: a count of 1 to 100 is accepted
+    do: cli.run
+    with: { command: count, args: ["--count=${row.count}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "accepted\n" } }
+    columns: [case, count]
+    rows:
+      - [C-001, 1]
+      - [C-002, 5]

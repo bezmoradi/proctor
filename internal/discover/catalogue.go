@@ -1,0 +1,255 @@
+package discover
+
+import (
+	"fmt"
+	"strings"
+
+	"proctor/internal/integrity"
+	"proctor/internal/model"
+	"proctor/internal/runner"
+)
+
+const (
+	CatalogueChecked        = "checked"
+	CatalogueCounterexample = "counterexample"
+	CatalogueDrift          = "drift"
+
+	catalogueNotReached = "the run stopped before the catalogue's checks ran"
+	invariantUnchecked  = "no scenario of the catalogue ran, and the environment invariants are checked only around a scenario"
+)
+
+type CatalogueEntry struct {
+	ID          string  `json:"id"`
+	Requirement string  `json:"requirement"`
+	Result      string  `json:"result"`
+	Checks      []Check `json:"checks"`
+}
+
+type Check struct {
+	ID            string     `json:"id"`
+	Kind          string     `json:"kind,omitempty"`
+	Specification string     `json:"specification,omitempty"`
+	Status        string     `json:"status"`
+	Case          string     `json:"case,omitempty"`
+	Assertion     *Assertion `json:"assertion,omitempty"`
+	Reason        string     `json:"reason,omitempty"`
+}
+
+func newCatalogue(entries []model.CatalogueEntry) []CatalogueEntry {
+	if entries == nil {
+		return nil
+	}
+	out := make([]CatalogueEntry, len(entries))
+	for i, en := range entries {
+		out[i] = CatalogueEntry{ID: en.ID, Requirement: en.Requirement, Result: CatalogueDrift, Checks: make([]Check, len(en.CheckedBy))}
+		for j, ref := range en.CheckedBy {
+			out[i].Checks[j] = Check{ID: ref, Status: rowNotRun, Reason: catalogueNotReached}
+		}
+	}
+	return out
+}
+
+func (e *engine) catalogue() {
+	base := e.base
+	entries := e.out.Catalogue
+	if len(entries) == 0 {
+		return
+	}
+	refs := base.CatalogueRefs()
+	want := map[string]bool{}
+	cases := map[string][]string{}
+	for i := range entries {
+		for j := range entries[i].Checks {
+			ch := &entries[i].Checks[j]
+			kind, ids := refs.Classify(ch.ID)
+			ch.Kind = kind
+			cases[ch.ID] = ids
+			for _, id := range ids {
+				want[id] = true
+				ch.Specification = e.scenarios[id].path
+			}
+		}
+	}
+	res, inv := e.runCatalogue(base, want)
+	count := map[string]int{}
+	for i := range entries {
+		en := &entries[i]
+		for j := range en.Checks {
+			e.judgeCheck(&en.Checks[j], cases[en.Checks[j].ID], res, inv)
+		}
+		en.Result = entryResult(en.Checks)
+		count[en.Result]++
+	}
+	e.note("catalogue: %d requirement(s): %d checked, %d counterexample, %d drift", len(entries), count[CatalogueChecked], count[CatalogueCounterexample], count[CatalogueDrift])
+}
+
+type invariantSeen struct {
+	checked bool
+	steps   map[string]runner.StepResult
+}
+
+func (e *engine) runCatalogue(base *integrity.Report, want map[string]bool) (map[string]rowResult, invariantSeen) {
+	res := map[string]rowResult{}
+	inv := invariantSeen{steps: map[string]runner.StepResult{}}
+	if len(want) == 0 {
+		return res, inv
+	}
+	fill := func(r rowResult) {
+		for id := range want {
+			res[id] = r
+		}
+	}
+	if why := e.haltReason(e.wall); why != "" {
+		fill(rowResult{status: rowNotRun, reason: why})
+		return res, inv
+	}
+	specs := runner.OnlyScenarios(runSpecs(base.Specs), want)
+	if len(specs) == 0 {
+		fill(rowResult{status: rowDiscarded, reason: "no listed specification has a scenario of the catalogue's checks"})
+		return res, inv
+	}
+	run, err := e.run(e.wall, base, specs, false, nil)
+	if err != nil {
+		if reason, ok := refusedByDrivers(err); ok {
+			fill(rowResult{status: rowDiscarded, reason: reason})
+			return res, inv
+		}
+		e.stop = "the catalogue's checks couldn't run: " + err.Error()
+		fill(rowResult{status: rowNotRun, reason: e.stop})
+		return res, inv
+	}
+	seen := func(steps []runner.StepResult) {
+		for _, st := range steps {
+			if _, ok := inv.steps[st.ID]; !ok {
+				inv.steps[st.ID] = st
+			}
+		}
+	}
+	seen(run.DirtyStart)
+	for _, sc := range run.Scenarios {
+		if !want[sc.ID] {
+			continue
+		}
+		res[sc.ID] = e.judge(sc).withoutCatch()
+		seen(sc.LeftStateBehind)
+		seen(sc.InvariantErrors)
+		if sc.Result != runner.NotRun {
+			inv.checked = true
+		}
+	}
+	for id := range want {
+		if _, ok := res[id]; !ok {
+			res[id] = rowResult{status: rowDiscarded, reason: "the run reported no result for it"}
+		}
+	}
+	return res, inv
+}
+
+func (e *engine) judgeCheck(ch *Check, ids []string, res map[string]rowResult, inv invariantSeen) {
+	ch.Status, ch.Reason = rowNotRun, ""
+	switch ch.Kind {
+	case integrity.RefScenario, integrity.RefTableCase:
+		ch.set(res[ids[0]])
+	case integrity.RefTable:
+		e.judgeTable(ch, ids, res)
+	case integrity.RefInvariant:
+		judgeInvariant(ch, inv, e.p.Describe)
+	default:
+		ch.Reason = "the copy of the working tree has no scenario, table, table case or invariant with this id"
+	}
+}
+
+func (ch *Check) set(r rowResult) {
+	ch.Status, ch.Reason = r.status, r.reason
+	if r.status == rowFailed {
+		sig := r.sig
+		ch.Assertion = &sig
+	}
+}
+
+func (e *engine) judgeTable(ch *Check, cases []string, res map[string]rowResult) {
+	if len(cases) == 0 {
+		ch.Reason = "the table has no case in the copy of the working tree"
+		return
+	}
+	var other *rowResult
+	otherCase := ""
+	for _, id := range cases {
+		r := res[id]
+		switch r.status {
+		case rowFailed:
+			ch.set(r)
+			ch.Case = id
+			return
+		case rowPassed:
+		default:
+			if other == nil {
+				other, otherCase = &r, id
+			}
+		}
+	}
+	if other == nil {
+		ch.Status = rowPassed
+		return
+	}
+	ch.Status, ch.Reason = other.status, "case "+otherCase+": "+other.reason
+}
+
+func judgeInvariant(ch *Check, inv invariantSeen, describe func(runner.Assertion) string) {
+	st, ok := inv.steps[ch.ID]
+	switch {
+	case ok && st.Result == runner.Fail:
+		ch.Status = rowFailed
+		for _, a := range st.Assertions {
+			if a.Result != runner.Fail {
+				continue
+			}
+			ch.Assertion = &Assertion{Step: st.ID, Kind: a.Kind, Target: a.Target, Message: describe(a)}
+			return
+		}
+		ch.Status, ch.Reason = rowDiscarded, strings.TrimSpace("it failed without a failing assertion: "+st.Reason+" "+st.Message)
+	case ok:
+		ch.Status, ch.Reason = rowDiscarded, strings.TrimSpace(string(st.Result)+" "+st.Reason+": "+st.Message)
+	case inv.checked:
+		ch.Status = rowPassed
+	default:
+		ch.Reason = invariantUnchecked
+	}
+}
+
+func entryResult(checks []Check) string {
+	ran := false
+	for _, ch := range checks {
+		switch ch.Status {
+		case rowFailed:
+			return CatalogueCounterexample
+		case rowPassed:
+			ran = true
+		}
+	}
+	if ran {
+		return CatalogueChecked
+	}
+	return CatalogueDrift
+}
+
+func (o *Outcome) catalogueResult() keyResult {
+	if o.Catalogue == nil {
+		return keyResult{}
+	}
+	var k keyResult
+	var checked, drift int
+	for _, en := range o.Catalogue {
+		switch en.Result {
+		case CatalogueChecked:
+			checked++
+		case CatalogueCounterexample:
+			k.found++
+		default:
+			drift++
+			k.inconclusive = append(k.inconclusive, fmt.Sprintf("catalogue %s: none of its checks ran to a pass or a failure, so nothing checked the requirement in this run", en.ID))
+		}
+	}
+	k.summary = fmt.Sprintf("ran the checks of %d catalogue requirement(s): %d checked, %d counterexample, %d drift", len(o.Catalogue), checked, k.found, drift)
+	return k
+}

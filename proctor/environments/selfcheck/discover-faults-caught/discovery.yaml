@@ -1,0 +1,12 @@
+version: 1
+faults:
+  - id: reset
+    driver: upstream
+    fail: { route: greeting, reset: true }
+    scenarios: [FLT-002]
+    expect: pass
+  - id: error-body
+    driver: upstream
+    fail: { route: greeting, status: 503, text: "hello" }
+    scenarios: [FLT-001]
+    expect: fail

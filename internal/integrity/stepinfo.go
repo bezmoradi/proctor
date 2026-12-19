@@ -554,12 +554,12 @@ func (r *Report) checkStateChecks(p, where string, ds []described, c *model.Conf
 		}
 		st := d.at.step
 		if !d.acts() {
-			d.notFired[stateCheckRule] = "the step doesn't act, so it needs no state check"
+			d.notFired[StateCheckRule] = "the step doesn't act, so it needs no state check"
 			continue
 		}
 		if d.info.NoStateChange {
 			driver, _, _ := model.SplitDo(st.Do)
-			d.notFired[stateCheckRule] = fmt.Sprintf("driver %s says %s changes no state, so the step needs no state check", driver, st.Do)
+			d.notFired[StateCheckRule] = fmt.Sprintf("driver %s says %s changes no state, so the step needs no state check", driver, st.Do)
 			continue
 		}
 		checker := ""
@@ -590,14 +590,14 @@ func (r *Report) checkStateChecks(p, where string, ds []described, c *model.Conf
 		}
 		switch {
 		case checker != "":
-			d.notFired[stateCheckRule] = fmt.Sprintf("later step %s already checks the state it changed", checker)
+			d.notFired[StateCheckRule] = fmt.Sprintf("later step %s already checks the state it changed", checker)
 			continue
 		case undescribed:
-			d.fired[stateCheckRule] = true
+			d.fired[StateCheckRule] = true
 			continue
 		}
-		d.fired[stateCheckRule] = true
-		if waived(d.at, stateCheckRule) {
+		d.fired[StateCheckRule] = true
+		if waived(d.at, StateCheckRule) {
 			continue
 		}
 		reads := ""
@@ -608,7 +608,7 @@ func (r *Report) checkStateChecks(p, where string, ds []described, c *model.Conf
 		if len(rejected) > 0 {
 			notCounted = "; not counted: " + strings.Join(rejected, "; ")
 		}
-		r.add(Invalid, stateCheckRule, p, "%s acts, but no later step of the scenario checks the state it changed: add a later step that observes it%s%s. The read counts with at least one expectation, an accepted credential and an outcome its driver counts as reading state (for http a 2xx, 3xx, 404, 409, 410, 412 or 423 status), when it is tied to this act: its inputs or expectations use ${run.id}, a ${uuid.<label>}, a saved value, the whole of a value this act sends or an identity value in its target, it reads what has arrived on a handle opened at or before this act, or an earlier step makes the same read before this act and expects something else. Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check",
+		r.add(Invalid, StateCheckRule, p, "%s acts, but no later step of the scenario checks the state it changed: add a later step that observes it%s%s. The read counts with at least one expectation, an accepted credential and an outcome its driver counts as reading state (for http a 2xx, 3xx, 404, 409, 410, 412 or 423 status), when it is tied to this act: its inputs or expectations use ${run.id}, a ${uuid.<label>}, a saved value, the whole of a value this act sends or an identity value in its target, it reads what has arrived on a handle opened at or before this act, or an earlier step makes the same read before this act and expects something else. Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check",
 			stepIn(where, st.ID, d.at.row), reads, notCounted)
 	}
 }
@@ -850,7 +850,7 @@ func (r *Report) checkRunScoped(p, where string, ds []described, c *model.Config
 			accepted[i] = !unguarded
 		}
 		for _, rule := range sortedKeys(st.Waive) {
-			if rule == stateCheckRule && (d.at.setup || d.at.cleanup) {
+			if rule == StateCheckRule && (d.at.setup || d.at.cleanup) {
 				continue
 			}
 			w := writtenWaiver{phase: d.at.ref.Phase, index: d.at.ref.Index, rule: rule}

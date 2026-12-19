@@ -1,0 +1,5 @@
+- id: M-01
+  title: the word is lost
+  killed_by: [CM-001]
+  edits:
+    - { file: proctor/environments/selfcheck/validation-discovery-app/said.txt, find: said, replace: lost }

@@ -1,0 +1,5 @@
+version: 1
+catalogue:
+  - id: P-01
+    requirement: every word is said once
+    checked_by: [DB-001]

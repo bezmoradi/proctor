@@ -1,0 +1,3 @@
+specifications:
+  - { id: kept, path: specs/kept.yaml }
+  - { id: dropped, path: specs/dropped.yaml }

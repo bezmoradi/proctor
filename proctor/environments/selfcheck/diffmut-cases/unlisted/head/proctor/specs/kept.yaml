@@ -1,0 +1,10 @@
+scenarios:
+  - id: U-kept
+    name: a scenario in kept.yaml
+    steps:
+      - id: read
+        do: cli.run
+        with: { command: audit }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: Ada }

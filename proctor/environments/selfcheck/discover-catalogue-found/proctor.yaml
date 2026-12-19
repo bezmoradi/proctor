@@ -1,0 +1,36 @@
+project: discover-catalogue-found
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        say:
+          program: sh
+          args: [-c, 'case $1 in yes) echo no ;; slow) sleep 5 && echo slow ;; *) printf "%s\\n" "$1" ;; esac', say]
+          kind: observe
+          targets: [words]
+          extra_args: 1
+        leave:
+          program: sh
+          args: [-c, 'echo left > discover-catalogue-left && echo left']
+          kind: act
+          targets: [words]
+        tidy:
+          program: sh
+          args: [-c, 'if [ -e discover-catalogue-left ]; then echo untidy; else echo tidy; fi']
+          kind: observe
+          targets: [words]
+invariants:
+  - id: words-ok
+    do: cli.run
+    with: { command: say, args: [ok] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+  - id: tidy
+    do: cli.run
+    with: { command: tidy }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "tidy\n" } }
+environment:
+  up: env/up.sh
+  down: env/down.sh

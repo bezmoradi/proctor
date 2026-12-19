@@ -1,0 +1,88 @@
+scenarios:
+  - id: USR-STATE-01
+    name: A user's name changes twice, each change is stored, and the user is removed afterwards
+    steps:
+      - id: create
+        do: http.request
+        identity: admin
+        with: { method: POST, path: /api/v1/users, body: { name: "Hedy ${run.id}" } }
+        expect:
+          equal: { $.status: 201, $.body.message: Created user successfully }
+        save: { user_id: $.body.data }
+      - id: rename
+        do: http.request
+        identity: admin
+        with: { method: PUT, path: "/api/v1/users/${user_id}", body: { name: "Hedy Lamarr ${run.id}" } }
+        expect:
+          equal: { $.status: 200, $.body.message: User updated successfully, $.body.data.name: "Hedy Lamarr ${run.id}" }
+      - id: stored
+        do: db.query
+        with:
+          connection: app
+          query: SELECT name FROM users WHERE id::text = $1
+          args: ["${user_id}"]
+        expect:
+          equal: { $.row_count: 1, "$.rows[0].name": "Hedy Lamarr ${run.id}" }
+      - id: rename-again
+        do: http.request
+        identity: admin
+        with: { method: PUT, path: "/api/v1/users/${user_id}", body: { name: "H. Lamarr ${run.id}" } }
+        expect:
+          equal: { $.status: 200, $.body.message: User updated successfully, $.body.data.name: "H. Lamarr ${run.id}" }
+      - id: read
+        do: http.request
+        identity: admin
+        with: { method: GET, path: "/api/v1/users/${user_id}" }
+        expect:
+          equal: { $.status: 200, $.body.data.id: "${user_id}", $.body.data.name: "H. Lamarr ${run.id}" }
+    cleanup:
+      - id: remove
+        do: http.request
+        identity: admin
+        with: { method: DELETE, path: "/api/v1/users/${user_id}" }
+        expect:
+          equal: { $.status: 200 }
+
+  - id: USR-SEQ-01
+    name: A user is created, renamed, read and deleted; in any order after the create, a rename and a read answer for the user
+    steps:
+      - id: create
+        do: http.request
+        identity: admin
+        with: { method: POST, path: /api/v1/users, body: { name: "Seq ${run.id}" } }
+        expect:
+          equal: { $.status: 201, $.body.message: Created user successfully }
+        save: { user_id: $.body.data }
+      - id: rename
+        do: http.request
+        identity: admin
+        with: { method: PUT, path: "/api/v1/users/${user_id}", body: { name: "Renamed ${run.id}" } }
+        expect:
+          equal: { $.status: 200, $.body.message: User updated successfully, $.body.data.id: "${user_id}", $.body.data.name: "Renamed ${run.id}" }
+      - id: read
+        do: http.request
+        identity: admin
+        with: { method: GET, path: "/api/v1/users/${user_id}" }
+        expect:
+          equal: { $.status: 200, $.body.message: Fetched user successfully, $.body.data.id: "${user_id}" }
+          matches: { $.body.data.name: "^(Seq|Renamed) ${run.id}$" }
+      - id: delete
+        do: http.request
+        identity: admin
+        with: { method: DELETE, path: "/api/v1/users/${user_id}" }
+        expect:
+          equal: { $.status: 200, $.body.message: "deleted user with ID of ${user_id} successfully" }
+      - id: gone
+        do: http.request
+        identity: admin
+        with: { method: GET, path: "/api/v1/users/${user_id}" }
+        expect:
+          equal: { $.status: 404, $.body.error: Not found }
+    cleanup:
+      - id: remove
+        do: http.request
+        identity: admin
+        with: { method: DELETE, path: "/api/v1/users/${user_id}" }
+        expect_one_of:
+          - equal: { $.status: 200 }
+          - equal: { $.status: 404 }

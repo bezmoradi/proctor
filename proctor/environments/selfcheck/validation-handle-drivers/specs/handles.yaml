@@ -1,0 +1,44 @@
+scenarios:
+  - id: D-001
+    name: the http driver uses a handle the cli driver opened
+    steps:
+      - id: start
+        do: cli.start
+        as: proc
+        with: { command: echo }
+        expect: { equal: { $.started: true } }
+      - id: other
+        do: http.request
+        identity: anonymous
+        on: proc
+        with: { method: GET, path: /session }
+        expect: { equal: { $.status: 200, $.body.user: none } }
+      - id: read
+        do: cli.output
+        on: proc
+        eventually: { within: 2s }
+        expect: { contains: { $.stdout_text: "ok" } }
+  - id: D-002
+    name: a step without do uses a handle
+    steps:
+      - id: start
+        do: cli.start
+        as: proc
+        with: { command: echo }
+        expect: { equal: { $.started: true } }
+      - id: nodo
+        on: proc
+        eventually: { within: 2s }
+        expect: { contains: { $.stdout_text: "ok" } }
+  - id: D-003
+    name: a step without do opens a handle a later step uses
+    steps:
+      - id: nodo
+        as: proc
+        with: { command: echo }
+        expect: { equal: { $.started: true } }
+      - id: read
+        do: cli.output
+        on: proc
+        eventually: { within: 2s }
+        expect: { contains: { $.stdout_text: "ok" } }

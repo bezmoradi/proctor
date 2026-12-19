@@ -1,0 +1,20 @@
+scenarios:
+  - id: DRIFT-001
+    name: a word is said back
+    steps:
+      - id: say
+        do: cli.run
+        with: { command: say, args: [hello] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "hello\n" } }
+  - id: DRIFT-002
+    name: a word is said back once the store is ready
+    setup:
+      - id: prepare
+        do: cli.run
+        with: { command: prepare }
+        expect: { equal: { $.exit_code: 0 } }
+    steps:
+      - id: say
+        do: cli.run
+        with: { command: say, args: [ready] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ready\n" } }

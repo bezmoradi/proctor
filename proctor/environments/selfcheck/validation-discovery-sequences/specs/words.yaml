@@ -1,0 +1,34 @@
+scenarios:
+  - id: DS-001
+    name: says two words
+    steps:
+      - id: create
+        do: cli.run
+        with: { command: say, args: [one] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "one\n" } }
+      - id: rename
+        do: cli.run
+        with: { command: say, args: [two] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "two\n" } }
+    cleanup:
+      - id: forget
+        do: cli.run
+        with: { command: forget }
+        expect: { equal: { $.exit_code: 0 } }
+tables:
+  - id: DS-T01
+    name: says each word
+    do: cli.run
+    with: { command: say, args: ["${row.word}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.said}\n" } }
+    columns: [case, word, said]
+    rows:
+      - [hello, hello, hello]
+  - id: DS-T02
+    name: says the word again
+    do: cli.run
+    with: { command: say, args: ["${row.word}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.word}\n" } }
+    columns: [case, word]
+    rows:
+      - [again, again]

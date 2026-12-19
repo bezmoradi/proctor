@@ -25,7 +25,7 @@ In local mode, `commands` runs the environment's scripts (`lifecycle`), one runn
 |---|---|
 | `cmd/proctor`, `internal/commands` | The command line: flags, modes, terminal output, reports, the update check |
 | `internal/model` | The types of `proctor.yaml`, the manifest, specifications, tables and bindings |
-| `internal/strictyaml` | Strict YAML decoding: unknown and duplicate keys, anchors, aliases and tags are refused, each problem in a file with its own line |
+| `internal/strictyaml` | Strict YAML decoding: unknown and duplicate keys, anchors, aliases and tags are refused, as are a value that isn't text and empty text where a key takes text, each problem in a file with its own line |
 | `internal/expr` | Fact paths and `${...}` references |
 | `internal/integrity` | Loading the protected inputs from the working tree or a commit, validation, integrity checks and `requires` |
 | `internal/runner` | Starting the drivers, readiness and proofs, running fixtures, scenarios, tables, cleanup and invariants, matching expectations, scrubbing |
@@ -33,7 +33,9 @@ In local mode, `commands` runs the environment's scripts (`lifecycle`), one runn
 | `internal/protdiff` | The semantic diff of protected changes and weakenings |
 | `internal/gitrepo`, `internal/github` | Reading Git objects; GitHub's OIDC token and CODEOWNERS API |
 | `internal/lifecycle` | [Environment scripts](guides/environments.md) and their `PROCTOR_ENV_FILE`, instance slots, and the queue order of the files instances take |
+| `internal/workcopy` | The copy of the working tree that `mutate` and `discover` run in, and its environment scripts brought up and down |
 | `internal/mutate`, `internal/mutreport` | Mutation runs and the HTML report |
+| `internal/discover` | [Discovery](guides/discovery.md): generating table rows from a campaign's domains, running and judging them, shrinking, replaying and promoting counterexamples |
 
 ## Repository layout
 

@@ -1,0 +1,7 @@
+version: 1
+faults:
+  - id: not-an-error
+    driver: upstream
+    fail: { route: greeting, status: 200 }
+    scenarios: [FLT-002]
+    expect: pass
