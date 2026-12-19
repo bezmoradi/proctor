@@ -133,6 +133,7 @@ var features = []feature{
 	{"diff.index_moves", "0.21.0"},
 	{"diff.moved_pacing", "0.15.0"},
 	{"diff.network_allowed", "0.8.0"},
+	{"diff.never_polarity", "0.23.0"},
 	{"diff.none_removed", "0.8.0"},
 	{"diff.observation_changed", "0.8.0"},
 	{"diff.observation_on", "0.8.0"},

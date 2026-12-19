@@ -2240,7 +2240,7 @@ func (d *stepDiff) compare(b, h model.Step, verify bool) {
 	d.compareTimeout(b.Timeout, h.Timeout)
 	d.compareWait(b.Wait, h.Wait)
 	d.compareRepeat(b.Repeat, h.Repeat)
-	d.compareAssertions(b.Expect, h.Expect, verify)
+	d.compareAssertions(b.Expect, h.Expect, verify, b.Never != nil && h.Never != nil)
 	for _, rule := range sortedKeys(h.Waive) {
 		now := h.Waive[rule]
 		if !now.Covers(d.scenario) {
@@ -2388,7 +2388,8 @@ func orDefault(every string) string {
 	return every
 }
 
-func (d *stepDiff) compareAssertions(b, h *model.Expect, verify bool) {
+func (d *stepDiff) compareAssertions(b, h *model.Expect, verify, never bool) {
+	forbids := verify && never
 	head := map[string][]assertion{}
 	onPath := map[string][]string{}
 	headList := assertionsOf(h)
@@ -2404,9 +2405,15 @@ func (d *stepDiff) compareAssertions(b, h *model.Expect, verify bool) {
 	}
 	defer func() {
 		for i, x := range headList {
-			if !taken[i] {
-				d.change(x.name(len(head[x.label()]) > 1 || x.multi), "(not asserted)", x.shown())
+			if taken[i] {
+				continue
 			}
+			name := x.name(len(head[x.label()]) > 1 || x.multi)
+			if forbids {
+				d.weaken("assertion_weakened", 0, "%s %s was added; %s", name, x.shown(), neverForbidsLess)
+				continue
+			}
+			d.change(name, "(not asserted)", x.shown())
 		}
 	}()
 	for _, a := range headList {
@@ -2454,6 +2461,10 @@ func (d *stepDiff) compareAssertions(b, h *model.Expect, verify bool) {
 			if pr.matched {
 				c := pr.head
 				take(func(x assertion) bool { return sameAssertion(x, c) && x.claim == c.claim })
+				if forbids {
+					d.compareForbidden(a, c, name)
+					continue
+				}
 				d.compareValues(a, c, name, func(format string, args ...any) {
 					if verify {
 						d.weaken("assertion_weakened", 0, format, args...)
@@ -2465,6 +2476,10 @@ func (d *stepDiff) compareAssertions(b, h *model.Expect, verify bool) {
 			}
 			if cover := coveringEqual(a, h); cover != "" {
 				take(func(x assertion) bool { return x.matcher == "equal" && x.path == cover })
+				if forbids {
+					d.weaken("assertion_weakened", 0, "%s %s became equal %s, which holds in fewer states; %s", name, a.shown(), cover, neverForbidsLess)
+					continue
+				}
 				d.change(name, a.shown(), "(covered by equal "+cover+")")
 				continue
 			}
@@ -2476,6 +2491,8 @@ func (d *stepDiff) compareAssertions(b, h *model.Expect, verify bool) {
 			}
 			switch {
 			case !verify:
+				d.change(name, a.shown(), "(not asserted)")
+			case forbids && (len(others) == 0 || len(hs) > 0):
 				d.change(name, a.shown(), "(not asserted)")
 			case len(others) > 0 && len(hs) == 0:
 				for _, l := range others {
@@ -2489,6 +2506,21 @@ func (d *stepDiff) compareAssertions(b, h *model.Expect, verify bool) {
 			}
 		}
 	}
+}
+
+const neverForbidsLess = "a never step fails only when all its expectations hold at once, so it now forbids less"
+
+func (d *stepDiff) compareForbidden(b, h assertion, name string) {
+	if canonical(b.value) == canonical(h.value) {
+		return
+	}
+	narrowed := false
+	(&stepDiff{}).compareValues(h, b, name, func(string, ...any) { narrowed = true })
+	if narrowed {
+		d.weaken("assertion_weakened", 0, "%s %s became %s, which holds in fewer states; %s", name, b.shown(), h.shown(), neverForbidsLess)
+		return
+	}
+	d.compareValues(b, h, name, func(string, ...any) { d.change(name, b.shown(), h.shown()) })
 }
 
 func (d *stepDiff) compareValues(b, h assertion, name string, weaker func(string, ...any)) {
