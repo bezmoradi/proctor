@@ -92,7 +92,7 @@ A checkpoint's prefixes, a sequence and a scenario with a fault's step added fir
 
 ## Shrinking
 
-Shrinking tries simpler rows, one column at a time, and keeps one only when it fails the same assertion, the same step, kind and path, as the counterexample. Each try is a run with a fresh row through the table's cleanup, so the instance stays up. A try the checks refuse doesn't count against `budget.shrink`, the most runs a counterexample may take; a try already made isn't made again.
+Shrinking tries simpler rows, one column at a time, and keeps one only when it fails the same assertion, the same step, kind and path, as the counterexample. After a kept try, the next try is the same one again on the simpler value, such as halfway again for an `int`, before the column's later tries. Each try is a run with a fresh row through the table's cleanup, so the instance stays up. A try the checks refuse doesn't count against `budget.shrink`, the most runs a counterexample may take; a try already made isn't made again.
 
 | Domain | Tries, in order |
 |---|---|
@@ -100,9 +100,9 @@ Shrinking tries simpler rows, one column at a time, and keeps one only when it f
 | `text` | the first `min` characters, each made simple; every character made simple; the first half; each character replaced by each of its simpler characters in turn; each character removed in turn, never below `min`. A character's simpler characters are `a` when the domain lists `ascii`, then `é` when it is a `unicode` character and the domain lists `unicode`, so a character that must stay non-ASCII to fail still becomes `é`; made simple, it becomes the first of them; a space and a control character stay as they are |
 | `enum` | the first value |
 | `file` | the file without each one of its edits in turn, never fewer than one |
-| `list` | the first `min` items; every item made simple; the first half; each item removed in turn, never below `min`; each item's own tries, in turn, as its domain shrinks |
+| `list` | the first `min` items; every item made simple; for `int` items, when at least two aren't the value nearest 0, all of them moved towards it together, first each by the smallest of their distances less 1, then each by half its distance, so `[18, -18]` can become `[1, -1]`; the first half; each item removed in turn, never below `min`; each item's own tries, in turn, as its domain shrinks |
 
-Before shrinking, Proctor runs the counterexample once more, and after shrinking it runs the shrunk row once more, both counted against `budget.shrink`, since a row that fails only sometimes would spend the budget on tries that pass by chance and end on a row that doesn't fail again. When either run doesn't fail the same way, shrinking ends `flaky`, with what the run did: before shrinking the row isn't shrunk, and after it the original row, which failed twice, is kept as the shrunk one. A counterexample that left state behind, and every one when `budget.shrink` is 0, isn't run again.
+Before shrinking, Proctor runs the counterexample once more, and after shrinking it runs the shrunk row twice more, all counted against `budget.shrink`, since a row that fails only sometimes would spend the budget on tries that pass by chance and end on a row that doesn't fail again. When any of these runs doesn't fail the same way, shrinking ends `flaky`, with what the run did: before shrinking the row isn't shrunk, and after it the original row, which failed twice, is kept as the shrunk one. Proctor doesn't run again a counterexample that left state behind, a difference from the reference, or any counterexample when `budget.shrink` is 0.
 
 A try that fails another assertion than the counterexample's is a bug of its own that shrinking would otherwise drop: when no counterexample of the table fails that assertion yet, it becomes one, with a case id of its own (the next `gen-<seed>-<n>` of the seed) and `found_while_shrinking` naming the case whose shrinking found it, and it is shrunk in turn. Sequences do the same with their steps.
 
@@ -153,8 +153,7 @@ Each sequence runs prefix by prefix, as a checkpoint does: its first step, its f
 
 Choose operations whose `expect` holds wherever the generator can place them, as a domain must stay inside its table's claim: a read that expects the user to be there doesn't belong with a delete, which can come before it. Keep such a step in the template, outside `operations`; [`examples/sample`](../../examples/sample/README.md#discovery) does that with its delete.
 
-Shrinking first drops the steps after the failing one, then deletes one step at a time, then halves, quarters and so on of what is left, keeping a candidate only when it fails the same way; each try is one run of the whole candidate, counted against `budget.shrink`, and a candidate that breaks the rule above for saved values and handles isn't run. It ends as a row's does: `minimal`, `budget_spent` or `stopped`. An invariant catch isn't shrunk beyond its shortest prefix, since it left state behind that every try would meet: its shrink is `stopped`.
-
+Shrinking first drops the steps after the failing one, then deletes one step at a time, then halves, quarters and so on of what is left, keeping a candidate only when it fails the same way; each try is one run of the whole candidate, counted against `budget.shrink`, and a candidate that breaks the rule above for saved values and handles isn't run. Like a row, it is run once more before shrinking and its shrunk steps twice more after ([Shrinking](#shrinking)), and it ends as a row's does: `minimal`, `budget_spent`, `flaky` or `stopped`. An invariant catch isn't shrunk beyond its shortest prefix, since it left state behind that every try would meet: its shrink is `stopped`.
 
 ### Arguments and a model
 

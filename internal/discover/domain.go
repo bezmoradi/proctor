@@ -526,6 +526,9 @@ func (c *column) listCandidates(items []value) func(k int) (value, bool) {
 		}
 		return out
 	})
+	if it.dom.Int != nil {
+		tries = append(tries, it.together(items)...)
+	}
 	if half := max(lo, n/2); half < n {
 		tries = append(tries, func() []value { return slices.Clone(items[:half]) })
 	}
@@ -554,4 +557,50 @@ func (c *column) listCandidates(items []value) func(k int) (value, bool) {
 		}
 		return value{items: tries[k]()}, true
 	}
+}
+
+func (c *column) together(items []value) []func() []value {
+	t := nearestZero(*c.dom.Int.Min, *c.dom.Int.Max)
+	dist := func(x int64) uint64 {
+		if x > t {
+			return uint64(x) - uint64(t)
+		}
+		return uint64(t) - uint64(x)
+	}
+	var least uint64
+	moving := 0
+	for _, x := range items {
+		if d := dist(x.num); d > 0 {
+			moving++
+			if least == 0 || d < least {
+				least = d
+			}
+		}
+	}
+	if moving < 2 {
+		return nil
+	}
+	toward := func(x int64, by uint64) int64 {
+		switch {
+		case x > t:
+			return int64(uint64(x) - by)
+		case x < t:
+			return int64(uint64(x) + by)
+		}
+		return x
+	}
+	move := func(by func(uint64) uint64) func() []value {
+		return func() []value {
+			out := slices.Clone(items)
+			for i, x := range out {
+				out[i] = value{num: toward(x.num, by(dist(x.num)))}
+			}
+			return out
+		}
+	}
+	var out []func() []value
+	if least > 1 {
+		out = append(out, move(func(d uint64) uint64 { return min(d, least-1) }))
+	}
+	return append(out, move(func(d uint64) uint64 { return d / 2 }))
 }

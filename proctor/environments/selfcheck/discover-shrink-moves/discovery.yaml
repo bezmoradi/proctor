@@ -1,0 +1,10 @@
+version: 1
+seeds: [1]
+budget: { cases: 30, wall: 5m, shrink: 40 }
+cases:
+  - table: PAIR-T01
+    domains:
+      items: { list: { of: { int: { min: -30, max: 30 } }, min: 0, max: 12 } }
+  - table: LIMIT-T01
+    domains:
+      amount: { int: { min: 0, max: 100000 } }

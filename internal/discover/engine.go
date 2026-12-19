@@ -863,7 +863,7 @@ func (e *engine) shrinkOne(ctx context.Context, list []*found, at int, nexts map
 	}
 	budget := *e.p.Campaign.Budget.Shrink
 	if confirm {
-		budget = max(0, budget-2)
+		budget = max(0, budget-1-confirmRuns)
 	}
 	cur, s := e.shrinkRow(ctx, fd.fam, fd.row, budget, func(cand *row) attempt {
 		r := e.runRows(e.wall, fd.fam.ref, []*row{cand})[cand.id]
@@ -882,7 +882,10 @@ func (e *engine) shrinkOne(ctx context.Context, list []*found, at int, nexts map
 	if confirm {
 		s.Attempts++
 	}
-	if confirm && cur != fd.row && s.Result != ShrinkStopped && e.haltReason(ctx) == "" {
+	for range confirmRuns {
+		if !confirm || cur == fd.row || s.Result == ShrinkStopped || s.Result == ShrinkFlaky || e.haltReason(ctx) != "" {
+			break
+		}
 		s.Attempts++
 		if r, same := again(cur); !same && e.haltReason(ctx) == "" {
 			s.Result, s.Reason = ShrinkFlaky, "run again after shrinking, the shrunk row "+rowOutcome(r)+", so the original row, which failed twice, is kept"
@@ -893,6 +896,8 @@ func (e *engine) shrinkOne(ctx context.Context, list []*found, at int, nexts map
 	e.note("shrank %s %s: %s after %d runs", ce.Table, ce.Case, s.Result, s.Attempts)
 	return list
 }
+
+const confirmRuns = 2
 
 func rowOutcome(r rowResult) string {
 	switch r.status {
@@ -974,7 +979,7 @@ func (e *engine) shrinkRow(ctx context.Context, fam *family, start *row, budget 
 				if t.keep {
 					cur, improved = cand, true
 					next = col.candidates(cur.vals[ci])
-					k = -1
+					k--
 				}
 				if why := e.haltReason(ctx); why != "" {
 					s.Result, s.Reason = ShrinkStopped, why

@@ -1249,7 +1249,7 @@ scenarios:
             $.exit_code: 1
             $.stdout_json.families[0].required: [{ class: items.empty, exercised: true }, { class: items.max, exercised: true }, { class: items.duplicates, exercised: true }]
             $.stdout_json.counterexamples[0].shrunk.row: "[gen-1-2, '[0,0,0,0]']"
-            $.stdout_json.counterexamples[0].shrink: { result: minimal, attempts: 6 }
+            $.stdout_json.counterexamples[0].shrink: { result: minimal, attempts: 7 }
           length: { $.stdout_json.counterexamples: 1 }
 
   - id: DSC-113
@@ -1283,3 +1283,36 @@ scenarios:
             $.stdout_json.counterexamples[1].assertion.kind: equal
             $.stdout_json.counterexamples[1].shrink.result: minimal
           length: { $.stdout_json.counterexamples: 2 }
+
+  - id: DSC-115
+    name: shrinking moves a list's int items towards 0 together, so a pair that fails only together shrinks to [1, -1], and tries the same step again after a kept try, so an int threshold shrinks to the threshold itself within the budget
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-shrink-moves/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.counterexamples[0].table: PAIR-T01
+            $.stdout_json.counterexamples[0].shrunk.row: "[gen-1-13, '[1,-1]']"
+            $.stdout_json.counterexamples[0].shrink: { result: minimal, attempts: 17 }
+            $.stdout_json.counterexamples[1].table: LIMIT-T01
+            $.stdout_json.counterexamples[1].shrunk.row: '[gen-1-24, "1000"]'
+            $.stdout_json.counterexamples[1].shrink: { result: minimal, attempts: 28 }
+          length: { $.stdout_json.counterexamples: 2 }
+
+  - id: DSC-116
+    name: a shrunk row is run twice more after shrinking, and when the second of those runs passes the shrink is flaky and the original row, which failed twice, is kept
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-flaky-after/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.counterexamples[0].original.row: '[gen-1-1, ''SSVK\}(Dk)b5G,-BwI@'']'
+            $.stdout_json.counterexamples[0].shrunk.row: '[gen-1-1, ''SSVK\}(Dk)b5G,-BwI@'']'
+            $.stdout_json.counterexamples[0].shrink: { result: flaky, attempts: 12, reason: "run again after shrinking, the shrunk row passed, so the original row, which failed twice, is kept" }
+          length: { $.stdout_json.counterexamples: 1 }

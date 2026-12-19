@@ -434,10 +434,13 @@ func (e *engine) shrinkSteps(ctx context.Context, fd *seqFound, ce SequenceCount
 	}
 	loop := budget
 	if confirm {
-		loop = max(0, budget-1)
+		loop = max(0, budget-confirmRuns)
 	}
 	e.shrinkLoop(ctx, fd, ce, &cur, &s, tried, loop, other)
-	if confirm && !slices.Equal(cur, ce.Shrunk) && (s.Result == ShrinkMinimal || s.Result == ShrinkBudgetSpent) && e.haltReason(ctx) == "" {
+	for range confirmRuns {
+		if !confirm || slices.Equal(cur, ce.Shrunk) || s.Result != ShrinkMinimal && s.Result != ShrinkBudgetSpent || e.haltReason(ctx) != "" {
+			break
+		}
 		if c := again(cur); (c == nil || !c.same(ce.Catch)) && e.haltReason(ctx) == "" {
 			s.Result, s.Reason = ShrinkFlaky, "run again after shrinking, the shrunk steps "+seqOutcome(c)+", so the steps up to the catch, which failed twice, are kept"
 			cur = slices.Clone(ce.Shrunk)
