@@ -1617,3 +1617,20 @@ scenarios:
             $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-07, path: proctor/environments/selfcheck/validation-discovery-differential-proctor/discovery.yaml, message: "differential.reference.environment_var sets PROCTOR_INSTANCE; Proctor sets the PROCTOR_ variables of each instance itself, so name a variable of your environment's own, such as APP_IMAGE" }
           length:
             $.stdout_json.report.findings: 1
+
+  - id: VAL-064
+    name: validation refuses a decimal or null repeat.times in a specification instead of reading 2.5 as 2 and null as 0 (INT-15)
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-whole-numbers/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: INT-15, path: proctor/environments/selfcheck/validation-whole-numbers/specs/words.yaml, message: "line 8: expected a whole number, got a number 2.5" }
+            $.stdout_json.report.findings[1].rule: INT-15
+          matches:
+            $.stdout_json.report.findings[1].message: "line 13: expected a whole number, got null; give the value, or leave the key out; until every listed specification is read whole, .*"
+          length:
+            $.stdout_json.report.findings: 2

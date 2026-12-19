@@ -1,0 +1,14 @@
+scenarios:
+  - id: WN-001
+    name: says a word again and again
+    steps:
+      - id: decimal
+        do: cli.run
+        with: { command: say, args: [one] }
+        repeat: { times: 2.5, check: last }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "one\n" } }
+      - id: missing
+        do: cli.run
+        with: { command: say, args: [two] }
+        repeat: { times: null, check: last }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "two\n" } }

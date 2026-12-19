@@ -73,6 +73,12 @@ func Decode(data []byte, v any) error {
 	if len(errs) == 0 {
 		return nil
 	}
+	once := map[Error]bool{}
+	errs = slices.DeleteFunc(errs, func(e *Error) bool {
+		dup := once[*e]
+		once[*e] = true
+		return dup
+	})
 	slices.SortStableFunc(errs, func(a, b *Error) int { return a.Line - b.Line })
 	return errs
 }
@@ -198,6 +204,16 @@ func checkText(n *yaml.Node, t reflect.Type, key string, errs *Errors) {
 			*errs = append(*errs, &Error{Line: n.Line, Msg: notText(n)})
 		case n.Value == "" && key != "":
 			*errs = append(*errs, &Error{Line: n.Line, Msg: fmt.Sprintf("%s is empty text; give it a value, or leave the key out where it is optional", key)})
+		}
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64, reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		if n.Kind != yaml.ScalarNode {
+			return
+		}
+		switch n.Tag {
+		case "!!float":
+			*errs = append(*errs, &Error{Line: n.Line, Msg: "expected a whole number, got a number " + n.Value})
+		case "!!null":
+			*errs = append(*errs, &Error{Line: n.Line, Msg: "expected a whole number, got null; give the value, or leave the key out"})
 		}
 	case reflect.Struct:
 		if n.Kind != yaml.MappingNode {
