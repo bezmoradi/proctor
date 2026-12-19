@@ -572,7 +572,11 @@ func (e *engine) shrinkLoop(ctx context.Context, fd *seqFound, ce SequenceCounte
 			}
 		}
 		if !improved {
-			kept, stop := e.shrinkArguments(fd.en, cur, try)
+			kept, stop, err := e.shrinkArguments(fd.en, cur, try)
+			if err != nil {
+				s.Result, s.Reason = ShrinkStopped, "its arguments couldn't be shrunk: "+err.Error()
+				return
+			}
 			if stop {
 				if e.dirty != "" && s.Result == ShrinkMinimal {
 					s.Result, s.Reason = ShrinkStopped, e.dirty
@@ -586,14 +590,14 @@ func (e *engine) shrinkLoop(ctx context.Context, fd *seqFound, ce SequenceCounte
 	}
 }
 
-func (e *engine) shrinkArguments(en *seqEntry, cur []string, try func([]string) (bool, bool)) (kept, stop bool) {
-	if kept, stop = en.shrinkShared(cur, try); kept || stop {
-		return kept, stop
+func (e *engine) shrinkArguments(en *seqEntry, cur []string, try func([]string) (bool, bool)) (kept, stop bool, err error) {
+	if kept, stop, err = en.shrinkShared(cur, try); kept || stop || err != nil {
+		return kept, stop, err
 	}
 	for i, tok := range cur {
 		st, err := en.parse(tok)
 		if err != nil {
-			continue
+			return false, false, fmt.Errorf("step %d: %w", i+1, err)
 		}
 		for _, name := range en.argNames(st.op) {
 			next := en.cols[name].candidates(st.args[name])
@@ -606,16 +610,16 @@ func (e *engine) shrinkArguments(en *seqEntry, cur []string, try func([]string) 
 				ns.args[name] = v
 				t, err := en.token(ns)
 				if err != nil {
-					continue
+					return false, false, err
 				}
 				cand := slices.Clone(cur)
 				cand[i] = t
 				keep, halt := try(cand)
 				if halt {
-					return false, true
+					return false, true, nil
 				}
 				if keep {
-					return true, false
+					return true, false, nil
 				}
 			}
 		}
@@ -623,10 +627,10 @@ func (e *engine) shrinkArguments(en *seqEntry, cur []string, try func([]string) 
 	return en.shrinkTrades(cur, try)
 }
 
-func (en *seqEntry) shrinkTrades(cur []string, try func([]string) (bool, bool)) (kept, stop bool) {
+func (en *seqEntry) shrinkTrades(cur []string, try func([]string) (bool, bool)) (kept, stop bool, err error) {
 	steps, err := en.steps(cur)
 	if err != nil {
-		return false, false
+		return false, false, err
 	}
 	type slot struct {
 		step int
@@ -656,14 +660,14 @@ func (en *seqEntry) shrinkTrades(cur []string, try func([]string) (bool, bool)) 
 			}
 			cand, err := en.replaced(shorter, left, []int{other.step - 1}, other.name, far(other))
 			if err != nil {
-				continue
+				return false, false, err
 			}
 			keep, halt := try(cand)
 			if halt {
-				return false, true
+				return false, true, nil
 			}
 			if keep {
-				return true, false
+				return true, false, nil
 			}
 		}
 	}
@@ -677,31 +681,31 @@ func (en *seqEntry) shrinkTrades(cur []string, try func([]string) (bool, bool)) 
 				}
 				cand, err := en.replaced(cur, steps, []int{simpler.step}, simpler.name, v)
 				if err != nil {
-					continue
+					return false, false, err
 				}
 				moved := slices.Clone(steps)
 				moved[simpler.step] = seqStep{op: steps[simpler.step].op, args: maps.Clone(steps[simpler.step].args)}
 				moved[simpler.step].args[simpler.name] = v
 				if cand, err = en.replaced(cand, moved, []int{other.step}, other.name, far(other)); err != nil {
-					continue
+					return false, false, err
 				}
 				keep, halt := try(cand)
 				if halt {
-					return false, true
+					return false, true, nil
 				}
 				if keep {
-					return true, false
+					return true, false, nil
 				}
 			}
 		}
 	}
-	return false, false
+	return false, false, nil
 }
 
-func (en *seqEntry) shrinkShared(cur []string, try func([]string) (bool, bool)) (kept, stop bool) {
+func (en *seqEntry) shrinkShared(cur []string, try func([]string) (bool, bool)) (kept, stop bool, err error) {
 	steps, err := en.steps(cur)
 	if err != nil {
-		return false, false
+		return false, false, err
 	}
 	type slot struct {
 		step int
@@ -713,11 +717,11 @@ func (en *seqEntry) shrinkShared(cur []string, try func([]string) (bool, bool)) 
 		for _, name := range en.argNames(st.op) {
 			cell, err := en.cols[name].cell(st.args[name], "", false)
 			if err != nil {
-				return false, false
+				return false, false, fmt.Errorf("step %d argument %s: %w", i+1, name, err)
 			}
 			text, err := flow(cell)
 			if err != nil {
-				return false, false
+				return false, false, fmt.Errorf("step %d argument %s: %w", i+1, name, err)
 			}
 			if at[text] == nil {
 				order = append(order, text)
@@ -752,18 +756,18 @@ func (en *seqEntry) shrinkShared(cur []string, try func([]string) (bool, bool)) 
 			}
 			cand, err := en.tokens(moved)
 			if err != nil {
-				continue
+				return false, false, err
 			}
 			keep, halt := try(cand)
 			if halt {
-				return false, true
+				return false, true, nil
 			}
 			if keep {
-				return true, false
+				return true, false, nil
 			}
 		}
 	}
-	return false, false
+	return false, false, nil
 }
 
 func (en *seqEntry) tokens(steps []seqStep) ([]string, error) {

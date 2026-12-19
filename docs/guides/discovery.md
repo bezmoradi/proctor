@@ -106,7 +106,7 @@ Before shrinking, Proctor runs the counterexample once more, and after shrinking
 
 A try that fails another assertion than the counterexample's is a bug of its own that shrinking would otherwise drop: when no counterexample of the table fails that assertion yet, it becomes one, with a case id of its own (the next `gen-<seed>-<n>` of the seed) and `found_while_shrinking` naming the case whose shrinking found it, and it is shrunk in turn. Sequences do the same with their steps.
 
-Shrinking ends `minimal` when a whole round of tries keeps none, so no single try above makes the row simpler; `budget_spent` when `budget.shrink` ran out first; `flaky`, as above; or `stopped`, with the reason, when `budget.wall` ran out, the run was interrupted, an environment invariant errored after a try, or a run left state behind ([State left behind](#state-left-behind)). A difference from the reference shrinks the same way ([Comparing with a reference](#comparing-with-a-reference)), and a sequence by its steps ([Sequences](#sequences)).
+Shrinking ends `minimal` when a whole round of tries keeps none, so no single try above makes the row simpler; `budget_spent` when `budget.shrink` ran out first; `flaky`, as above; or `stopped`, with the reason, when `budget.wall` ran out, the run was interrupted, an environment invariant errored after a try, a try couldn't be built from its values, or a run left state behind ([State left behind](#state-left-behind)). A difference from the reference shrinks the same way ([Comparing with a reference](#comparing-with-a-reference)), and a sequence by its steps ([Sequences](#sequences)).
 
 ## State left behind
 
