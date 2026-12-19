@@ -1,0 +1,7 @@
+version: 1
+seeds: [1]
+budget: { cases: 12, wall: 5m, shrink: 100 }
+cases:
+  - table: LABEL-T01
+    domains:
+      label: { text: { min: 1, max: 12, classes: [ascii, unicode] } }

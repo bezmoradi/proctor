@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strconv"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 
@@ -21,6 +22,8 @@ const (
 	unicodeFrom     rune = 0xA0
 	simplestUnicode rune = 'é'
 )
+
+var simplestOfLength = [utf8.UTFMax + 1]rune{2: simplestUnicode, 3: '€', 4: '😀'}
 
 type value struct {
 	text  []rune
@@ -481,7 +484,11 @@ func (c *column) textCandidates(t []rune) func(k int) (value, bool) {
 		func() []rune { return slices.Clone(t[:max(lo, n/2)]) },
 	}
 	for i, r := range t {
-		for _, o := range simpler(r) {
+		opts := simpler(r)
+		if o, ok := c.sameLength(r); ok {
+			opts = append([]rune{o}, slices.DeleteFunc(opts, func(x rune) bool { return x == o })...)
+		}
+		for _, o := range opts {
 			tries = append(tries, func() []rune {
 				s := slices.Clone(t)
 				s[i] = o
@@ -490,6 +497,15 @@ func (c *column) textCandidates(t []rune) func(k int) (value, bool) {
 		}
 	}
 	if n > lo {
+		for i := 0; i+1 < n; i++ {
+			if o, ok := c.joined(t[i], t[i+1]); ok {
+				tries = append(tries, func() []rune {
+					s := slices.Delete(slices.Clone(t), i+1, i+2)
+					s[i] = o
+					return s
+				})
+			}
+		}
 		for i := range t {
 			tries = append(tries, func() []rune { return slices.Delete(slices.Clone(t), i, i+1) })
 		}
@@ -514,6 +530,25 @@ func (c *column) simplerChars(r rune) []rune {
 		out = append(out, simplestUnicode)
 	}
 	return out
+}
+
+func (c *column) sameLength(r rune) (rune, bool) {
+	if r < unicodeFrom || !slices.Contains(c.dom.Text.Classes, classUnicode) {
+		return 0, false
+	}
+	o := simplestOfLength[utf8.RuneLen(r)]
+	return o, o != r
+}
+
+func (c *column) joined(a, b rune) (rune, bool) {
+	if !slices.Contains(c.dom.Text.Classes, classUnicode) || a == ' ' || b == ' ' || isControl(a) || isControl(b) {
+		return 0, false
+	}
+	n := utf8.RuneLen(a) + utf8.RuneLen(b)
+	if n > utf8.UTFMax {
+		return 0, false
+	}
+	return simplestOfLength[n], true
 }
 
 func (c *column) listCandidates(items []value) func(k int) (value, bool) {

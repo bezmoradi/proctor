@@ -1454,3 +1454,20 @@ scenarios:
             $.stdout_json.result: no_counterexample
             $.stdout_json.sequences[0].executed: 6
           matches: { $.stderr_text: "^runs: 2\n$" }
+
+  - id: DSC-126
+    name: shrinking a text keeps every later byte where it was, by trying first the simplest character of the same UTF-8 length and joining two characters into one of their joint length, so a text that fails where its 12th byte ends shrinks to the 4 characters that fail
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-shrink-bytes/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: counterexample
+            $.stdout_json.counterexamples[0].table: LABEL-T01
+            $.stdout_json.counterexamples[0].case: gen-1-4
+            $.stdout_json.counterexamples[0].shrunk.row: '[gen-1-4, "\U0001F600\U0001F600é€"]'
+            $.stdout_json.counterexamples[0].shrink.result: minimal
+          length: { $.stdout_json.counterexamples: 1 }

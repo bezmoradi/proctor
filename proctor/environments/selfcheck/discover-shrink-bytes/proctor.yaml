@@ -1,0 +1,17 @@
+project: discover-shrink-bytes
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        label:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-shrink-bytes/app/label.sh]
+          kind: observe
+          targets: [labels]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh
