@@ -16,6 +16,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
@@ -111,6 +112,16 @@ func pins() (map[string]string, error) {
 	return out, nil
 }
 
+type hashed struct {
+	fi  os.FileInfo
+	sha string
+}
+
+var (
+	hashedMu sync.Mutex
+	hashedAt = map[string]hashed{}
+)
+
 func fileSHA(path string) (string, error) {
 	fi, err := os.Stat(path)
 	if err != nil {
@@ -119,16 +130,30 @@ func fileSHA(path string) (string, error) {
 	if !fi.Mode().IsRegular() {
 		return "", errors.New("not a regular file")
 	}
+	hashedMu.Lock()
+	h, ok := hashedAt[path]
+	hashedMu.Unlock()
+	if ok && os.SameFile(h.fi, fi) && h.fi.Size() == fi.Size() && h.fi.ModTime().Equal(fi.ModTime()) {
+		return h.sha, nil
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return "", err
 	}
 	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
+	opened, err := f.Stat()
+	if err != nil {
 		return "", err
 	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	sum := sha256.New()
+	if _, err := io.Copy(sum, f); err != nil {
+		return "", err
+	}
+	sha := hex.EncodeToString(sum.Sum(nil))
+	hashedMu.Lock()
+	hashedAt[path] = hashed{fi: opened, sha: sha}
+	hashedMu.Unlock()
+	return sha, nil
 }
 
 func WithoutDrivers(cfg *model.Config, names map[string]string) *model.Config {
