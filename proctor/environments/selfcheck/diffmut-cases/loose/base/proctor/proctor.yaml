@@ -1,4 +1,5 @@
 project: diffmut-loose
+manifest: manifest.yaml
 requires:
   proctor: "0.1"
   features: [mutate.environment]

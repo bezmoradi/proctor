@@ -1,4 +1,5 @@
 project: diffmut-discovery-envscript
+manifest: manifest.yaml
 discovery: env/up.sh
 environment:
   up: env/up.sh

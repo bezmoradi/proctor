@@ -1,4 +1,5 @@
 project: diffmut-mutants-envscript
+manifest: manifest.yaml
 mutation:
   mutants: env/up.sh
 environment:

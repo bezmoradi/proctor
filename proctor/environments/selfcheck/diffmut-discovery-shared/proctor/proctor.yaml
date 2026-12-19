@@ -1,4 +1,5 @@
 project: diffmut-discovery
+manifest: manifest.yaml
 discovery: discovery.yaml
 drivers:
   payments:

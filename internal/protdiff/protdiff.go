@@ -304,13 +304,19 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 	if err != nil {
 		return nil, err
 	}
-	bm, err := readManifest(repo, bt, bc, configPath)
+	bm, bWhy, err := readManifest(repo, bt, bc, configPath)
 	if err != nil {
 		return nil, err
 	}
-	hm, err := readManifest(repo, ht, hc, configPath)
+	hm, hWhy, err := readManifest(repo, ht, hc, configPath)
 	if err != nil {
 		return nil, err
+	}
+	for _, side := range []struct{ name, why string }{{"base's", bWhy}, {"head's", hWhy}} {
+		if side.why != "" {
+			res.Weakenings = append(res.Weakenings, Weakening{Kind: "not_analysed",
+				Detail: "the " + side.name + " " + side.why + ", so which specifications it lists is unknown: every YAML file under " + root + "/ that could be a specification was compared as one, and specification placement wasn't compared; validation refuses it; read the file diff"})
+		}
 	}
 	for _, side := range []struct {
 		name  string

@@ -1,3 +1,4 @@
 project: diffmut-loose
+manifest: manifest.yaml
 mutation:
   mutants: mutants.yaml
