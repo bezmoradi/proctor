@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -34,8 +33,6 @@ type DifferentialOutcome struct {
 	LeftRunning     []string         `json:"left_running,omitempty"`
 	Tables          []DiffTable      `json:"tables"`
 	Counterexamples []Difference     `json:"counterexamples"`
-	Replayed        []DiffReplayed   `json:"replayed,omitempty"`
-	Promoted        []Promoted       `json:"promoted,omitempty"`
 }
 
 type DiffTable struct {
@@ -68,16 +65,6 @@ type Difference struct {
 	Shrunk        Row      `json:"shrunk"`
 	Shrink        Shrink   `json:"shrink"`
 	Also          []string `json:"also_differed,omitempty"`
-}
-
-type DiffReplayed struct {
-	Table  string `json:"table"`
-	Case   string `json:"case"`
-	Row    string `json:"row"`
-	Status string `json:"status"`
-	Reason string `json:"reason,omitempty"`
-	Step   string `json:"step,omitempty"`
-	Path   string `json:"path,omitempty"`
 }
 
 type side struct {
@@ -129,7 +116,7 @@ func (e *engine) keepRan(f *family, batch []*row, res map[string]rowResult) {
 
 func (e *engine) withReference(ctx context.Context, fn func()) {
 	d := e.p.Campaign.Differential
-	if d == nil || e.p.replaying() && len(e.p.ReplayDifferences) == 0 {
+	if d == nil || e.p.replaying() && len(e.p.Replay.Differences) == 0 {
 		fn()
 		return
 	}
@@ -427,24 +414,8 @@ func (do *DifferentialOutcome) result(c *model.Discovery) keyResult {
 	return k
 }
 
-func (do *DifferentialOutcome) replayCounts() (int, int) {
-	if do == nil {
-		return 0, 0
-	}
-	repro, discarded := 0, 0
-	for _, r := range do.Replayed {
-		switch {
-		case r.Row != "original" && r.Status == Reproduces:
-			repro++
-		case r.Status == ReplayDiscarded:
-			discarded++
-		}
-	}
-	return repro, discarded
-}
-
-func (e *engine) replayDiff(d Difference, which string, saved Row) DiffReplayed {
-	out := DiffReplayed{Table: d.Table, Case: d.Case, Row: which}
+func (e *engine) replayDiffRow(d Difference, input string, saved Row) ReplayRun {
+	out := ReplayRun{Input: input}
 	r, err := e.ref(d.Table)
 	if err != nil {
 		out.Status, out.Reason = ReplayDiscarded, err.Error()
@@ -471,54 +442,50 @@ func (e *engine) replayDiff(d Difference, which string, saved Row) DiffReplayed 
 	return out
 }
 
-func (e *engine) replayDifferential(ctx context.Context) {
-	do := e.out.Differential
-	if len(e.p.ReplayDifferences) == 0 || do == nil || e.reference == nil {
-		return
-	}
-	do.Replayed = []DiffReplayed{}
-	for _, d := range e.p.ReplayDifferences {
-		if ctx.Err() != nil {
-			do.Replayed = append(do.Replayed, DiffReplayed{Table: d.Table, Case: d.Case, Row: "shrunk", Status: ReplayDiscarded, Reason: e.notRunReason()})
-			continue
+func (e *engine) replayDifference(ctx context.Context, d Difference) Replayed {
+	rp := Replayed{Key: KeyDifferential, Table: d.Table, Case: d.Case}
+	why := e.tableSpec(d.Table, d.Specification)
+	bound := d
+	var err error
+	if why == "" {
+		if bound.Original, err = e.bindRow(d.Table, d.Case, d.Original); err == nil {
+			bound.Shrunk, err = e.bindRow(d.Table, d.Case, d.Shrunk)
 		}
-		do.Replayed = append(do.Replayed, e.replayDiff(d, "original", d.Original))
-		last := e.replayDiff(d, "shrunk", d.Shrunk)
-		do.Replayed = append(do.Replayed, last)
-		e.note("replayed differential %s %s: %s", d.Table, d.Case, last.Status)
-		if last.Status == Reproduces {
-			do.Counterexamples = append(do.Counterexamples, d)
+		if err != nil {
+			why = err.Error()
 		}
 	}
+	if why == "" && ctx.Err() != nil {
+		why = e.notRunReason()
+	}
+	if why != "" {
+		rp.Runs = discardedRuns(why, InputOriginal, InputShrunk)
+		return rp
+	}
+	rp.Runs = []ReplayRun{e.replayDiffRow(bound, InputOriginal, bound.Original), e.replayDiffRow(bound, InputShrunk, bound.Shrunk)}
+	rp.found.diff = &bound
+	return rp
 }
 
-func (e *engine) promoteDifferential(ctx context.Context) {
-	do := e.out.Differential
-	if e.p.Promote == "" || do == nil || e.reference == nil {
-		return
+func (e *engine) promoteDifference(ctx context.Context, d Difference, input string) Promoted {
+	pr := Promoted{Key: KeyDifferential, Table: d.Table, Case: d.Case, Input: input}
+	if ctx.Err() != nil {
+		pr.Rerun, pr.Reason = ReplayDiscarded, e.notRunReason()
+		return pr
 	}
-	for _, d := range do.Counterexamples {
-		pr := Promoted{Table: d.Table, Case: d.Case, File: filepath.Join(e.p.Promote, promotedDiffPrefix+d.Case+".yaml")}
-		ce := Counterexample{Table: d.Table, Specification: d.Specification, Case: promotedDiffPrefix + d.Case, Shrunk: d.Shrunk}
-		switch {
-		case ctx.Err() != nil:
-			pr.Rerun, pr.Reason = ReplayDiscarded, e.notRunReason()
-		default:
-			if err := e.writePromoted(ce, &pr); err != nil {
-				pr.Rerun, pr.Reason = ReplayDiscarded, err.Error()
-				break
-			}
-			saved, err := readPromoted(d.Table, pr.File)
-			if err != nil {
-				pr.Rerun, pr.Reason = ReplayDiscarded, err.Error()
-				break
-			}
-			rp := e.replayDiff(d, "promoted", saved)
-			pr.Rerun, pr.Reason = rp.Status, rp.Reason
-		}
-		do.Promoted = append(do.Promoted, pr)
-		e.note("promoted differential %s %s to %s; its rerun from the file: %s", d.Table, d.Case, pr.File, pr.Rerun)
+	ce := Counterexample{Table: d.Table, Specification: d.Specification, Case: promotedDiffPrefix + d.Case, Shrunk: d.Shrunk}
+	if err := e.writePromoted(ce, &pr); err != nil {
+		pr.Rerun, pr.Reason = ReplayDiscarded, err.Error()
+		return pr
 	}
+	saved, err := readPromoted(d.Table, pr.File)
+	if err != nil {
+		pr.Rerun, pr.Reason = ReplayDiscarded, err.Error()
+		return pr
+	}
+	rp := e.replayDiffRow(d, inputPromoted, saved)
+	pr.Rerun, pr.Reason = rp.Status, rp.Reason
+	return pr
 }
 
 func selectFact(p string, fact any) (any, bool, error) {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -188,6 +189,9 @@ func invariantErrored(st runner.StepResult) string {
 }
 
 func writeInCopy(dir, root, p string, content []byte) error {
+	if !strings.HasPrefix(p, "environments/") || path.Clean(p) != p || strings.Contains(p, `\`) {
+		return fmt.Errorf("file %q isn't a clean path under environments/ in %s", p, root)
+	}
 	full := filepath.Join(dir, filepath.FromSlash(root+"/"+p))
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return err

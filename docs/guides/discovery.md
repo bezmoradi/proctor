@@ -135,7 +135,7 @@ A `then` that FAILs is a counterexample (exit 1): the implication, `on`, the sce
 
 ## Sequences
 
-A sequence entry builds scenarios from the steps of a template scenario, `from`, in orders the generator picks, and runs each one with the invariants checked after each step. `operations` lists the template's steps a sequence is made of, by id, and `length` the fewest and most steps; each sequence keeps the template's setup and cleanup.
+A sequence entry builds scenarios from the steps of a template scenario, `from`, in orders the generator picks, and runs each one prefix by prefix, with the invariants checked after each prefix. `operations` lists the template's steps a sequence is made of, by id, and `length` the fewest and most steps; each sequence keeps the template's setup and cleanup.
 
 Before it generates any, Proctor checks the template: it must be a scenario of its own, not a table's case; it must have a `cleanup`, which `validate` requires too (DSC-05); and it must pass on its own with the invariants holding, which is the evidence that its cleanup returns the state its steps change. A template without a cleanup can't reset: each sequence would start where the one before stopped, so neither a catch nor a replay could be trusted. A template that fails any of these makes its entry `not_run`, and the run inconclusive.
 
@@ -249,23 +249,25 @@ A table without `max_discard` has no limit on its discards, but a seed of it who
 
 ## Replaying and promoting
 
-`--replay REPORT` runs again each counterexample of `cases`, `sequences`, `faults` and `differential` a report of `proctor discover` holds, exactly as the report captured it, without generating anything; the seed only regenerates, the captured counterexample is what replays. It runs no other part of the campaign:
+`--replay REPORT` runs again each counterexample of `cases`, `sequences`, `faults` and `differential` that the report of a run of `proctor discover` holds, exactly as the report captured it, without generating anything; the seed only regenerates, the captured counterexample is what replays. It runs no other part of the campaign, and refuses the report of a replay, which holds that replay's results rather than counterexamples (exit 3):
 
 - A row runs twice, the original and the shrunk one, files included, and `reproduces` when it fails the same assertion.
 - A sequence runs its shrunk step list and then its original one, composed from the template as it is now and run prefix by prefix, and `reproduces` when it fails the same way.
-- A fault runs its scenario again with the step the report captured, and `reproduces` when it is a counterexample again, failing the same assertion when its `expect` is `pass`.
+- A fault runs its scenario again with the step the campaign's fault adds, which must be the one the report captured, and `reproduces` when it is a counterexample again, failing the same assertion when its `expect` is `pass`.
 - A difference runs its original and shrunk rows on both sides again, which starts the reference too, and `reproduces` when it differs at the same step and path.
 
-Each one is otherwise `does_not_reproduce`, or `discarded` with the reason. Replay exits 1 when a shrunk row, a shrunk sequence, a fault or a shrunk difference reproduces, 2 when one was discarded, and 0 otherwise. A checkpoint's catch, an implication's counterexample and a catalogue entry aren't replayed or promoted: the report names the scenario, step and assertion, which are already in a specification.
+Each run is otherwise `does_not_reproduce`, or `discarded` with the reason. A counterexample reproduces when either of its runs does, so a fix that makes only the shrunk row pass still leaves it reproducing; it is discarded when none reproduces and one was discarded. Replay exits 1 when any counterexample reproduces, 2 when one was discarded or wasn't replayed, and 0 otherwise. The summary says, for each kind, how many were replayed, how many reproduce and how many of those only with the original row or steps, and how many were discarded. A checkpoint's catch, an implication's counterexample and a catalogue entry aren't replayed or promoted: the report names the scenario, step and assertion, which are already in a specification.
 
-`--promote DIR` writes each counterexample, after a run or a replay, to a file in `DIR`. `DIR` must be outside the repository, and new, which Proctor creates with mode 0700, or an empty folder of yours that only you can write; anything else is refused before the run starts (exit 3). A replay promotes only the counterexamples that reproduce.
+A report is input from whoever wrote it, so replay checks it against the campaign before it runs anything. It refuses the report (exit 3) when a table, sequence, template, fault or scenario isn't an id, a case isn't an id discover generates (`gen-<seed>-<n>` for a row or a difference, `seq-<seed>-<n>` for a sequence), or a `specification` isn't a clean path inside the repository. It discards a counterexample, with the reason, when its `specification` isn't the one that holds its table or template now; when a file isn't the file discover writes for one of the table's file columns, `environments/discover-<case>-<column>.<ext>` beside the column's `from`, or a file column has none; when a sequence names an entry the campaign doesn't have, another template, or a step outside the entry's `operations`; and when a fault isn't one of the campaign's, doesn't name the scenario, or has another `expect` or step than the campaign's fault gives.
+
+`--promote DIR` writes each counterexample, after a run or a replay, to a file in `DIR`. `DIR` must be outside the repository, and new, which Proctor creates with mode 0700, or an empty folder of yours that only you can write; anything else is refused before the run starts (exit 3). Every file goes straight into `DIR`, and a name that would put one anywhere else is refused. After a run, each counterexample's shrunk row or steps are promoted; after a replay, only the counterexamples that reproduce, with the shrunk row or steps when they reproduce and the original ones when only those do.
 
 | Counterexample | File | What it holds |
 |---|---|---|
-| a row of `cases` | `<case>.yaml` | the `specification`, the `table` and the shrunk row, ready to paste under its `rows`; a file cell's file is written beside it as `<case>-<column>.<ext>`, and the report says where it goes under `proctor/` |
-| a sequence | `<case>.yaml` | a scenario to paste under its specification's `scenarios`: the template with its id, name and steps replaced by the shrunk list |
-| a fault | `fault-<fault>-<scenario>.yaml` | the `specification`, `scenario`, `fault`, `expect` and the `step` added first |
-| a difference | `differential-<case>.yaml` | the shrunk row, in the same form as a row of `cases` |
+| a row of `cases` | `<case>.yaml` | the `specification`, the `table` and the row, ready to paste under its `rows`; a file cell's file is written beside it as `<case>-<column>.<ext>`, and the report says where it goes under `proctor/` |
+| a sequence | `<case>.yaml` | a scenario to paste under its specification's `scenarios`: the template with its id, name and steps replaced by the promoted list |
+| a fault | `fault-<fault>@<scenario>.yaml` | the `specification`, `scenario`, `fault`, `expect` and the `step` added first |
+| a difference | `differential-<case>.yaml` | the row, in the same form as a row of `cases` |
 
 ```yaml
 specification: proctor/specs/users.yaml
@@ -274,7 +276,7 @@ rows:
   - [gen-2-17, aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]
 ```
 
-Proctor then reads each file back and runs it again without the generator, a difference on both sides, and reports whether it `reproduces`. A promoted sequence is also validated within its specification, and the report lists each finding on it, such as EXE-07 for a sequence that ends on an act.
+Proctor then reads each file back and runs it again from the file, without the generator, a difference on both sides, and reports whether it `reproduces`. A promoted sequence is also validated within its specification, and the report lists each finding on it, such as EXE-07 for a sequence that ends on an act.
 
 Each promoted file is a candidate, which a code owner reads before anything goes into a specification:
 

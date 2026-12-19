@@ -1,0 +1,7 @@
+{
+  "command": "discover",
+  "result": "counterexample",
+  "exit_code": 1,
+  "counterexamples": [],
+  "replay": "/tmp/discover.json"
+}

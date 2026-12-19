@@ -94,10 +94,15 @@ scenarios:
           equal:
             $.exit_code: 1
             $.stdout_json.result: counterexample
-            $.stdout_json.replayed[0]: { table: NAME-T01, case: gen-1-5, row: original, status: reproduces, assertion: { step: case, kind: equal, target: $.exit_code, message: "value differs: expected 0, got 1" } }
-            $.stdout_json.replayed[1].row: shrunk
-            $.stdout_json.replayed[1].status: reproduces
+            $.stdout_json.replayed[0].key: cases
+            $.stdout_json.replayed[0].table: NAME-T01
+            $.stdout_json.replayed[0].case: gen-1-5
+            $.stdout_json.replayed[0].status: reproduces
+            $.stdout_json.replayed[0].runs[0]: { input: original, status: reproduces, assertion: { step: case, kind: equal, target: $.exit_code, message: "value differs: expected 0, got 1" } }
+            $.stdout_json.replayed[0].runs[1].input: shrunk
+            $.stdout_json.replayed[0].runs[1].status: reproduces
             $.stdout_json.promoted[0].case: gen-1-5
+            $.stdout_json.promoted[0].input: shrunk
             $.stdout_json.promoted[0].rerun: reproduces
           contains:
             $.stderr_text:
@@ -344,13 +349,18 @@ scenarios:
           equal:
             $.exit_code: 1
             $.stdout_json.result: counterexample
-            $.stdout_json.sequence_replayed[0]: { sequence: user-lifecycle, case: seq-1-4, steps: shrunk, status: reproduces, catch: { kind: step, step: 4, operation: read, assertion: { step: read, kind: matches, target: $.stdout_json.name, message: "doesn't match the pattern, which must match the whole text: expected \"^user( renamed)?$\", got \"\"" } } }
-            $.stdout_json.sequence_replayed[1].steps: original
-            $.stdout_json.sequence_replayed[1].status: reproduces
-            $.stdout_json.sequence_promoted[0].case: seq-1-4
-            $.stdout_json.sequence_promoted[0].rerun: reproduces
-          matches: { $.stdout_json.summary: "replayed 1 sequence counterexample\\(s\\) from .*/report\\.json: 1 shrunk sequence\\(s\\) reproduce" }
-          absent: ["$.stdout_json.sequence_promoted[0].findings"]
+            $.stdout_json.replayed[0].key: sequences
+            $.stdout_json.replayed[0].sequence: user-lifecycle
+            $.stdout_json.replayed[0].case: seq-1-4
+            $.stdout_json.replayed[0].status: reproduces
+            $.stdout_json.replayed[0].runs[0]: { input: shrunk, status: reproduces, catch: { kind: step, step: 4, operation: read, assertion: { step: read, kind: matches, target: $.stdout_json.name, message: "doesn't match the pattern, which must match the whole text: expected \"^user( renamed)?$\", got \"\"" } } }
+            $.stdout_json.replayed[0].runs[1].input: original
+            $.stdout_json.replayed[0].runs[1].status: reproduces
+            $.stdout_json.promoted[0].case: seq-1-4
+            $.stdout_json.promoted[0].input: shrunk
+            $.stdout_json.promoted[0].rerun: reproduces
+          matches: { $.stdout_json.summary: "replayed 1 of 1 sequence counterexample\\(s\\) from .*/report\\.json: 1 reproduce" }
+          absent: ["$.stdout_json.promoted[0].findings"]
           contains:
             $.stderr_text:
               - "first run exit 1"
@@ -455,10 +465,13 @@ scenarios:
           equal:
             $.exit_code: 1
             $.stdout_json.result: counterexample
-            $.stdout_json.faults.replayed[0]: { fault: reset, scenario: FLT-002, status: reproduces, assertion: { step: greet, kind: equal, target: $.exit_code, message: "value differs: expected 0, got 1" } }
-            $.stdout_json.faults.replayed[1]: { fault: error-body, scenario: FLT-001, status: reproduces }
-            $.stdout_json.faults.promoted[0].rerun: reproduces
-            $.stdout_json.faults.promoted[1].rerun: reproduces
+            $.stdout_json.replayed[0]: { key: faults, fault: reset, scenario: FLT-002, status: reproduces, runs: [{ input: fault, status: reproduces, assertion: { step: greet, kind: equal, target: $.exit_code, message: "value differs: expected 0, got 1" } }] }
+            $.stdout_json.replayed[1]: { key: faults, fault: error-body, scenario: FLT-001, status: reproduces, runs: [{ input: fault, status: reproduces }] }
+            $.stdout_json.promoted[0].rerun: reproduces
+            $.stdout_json.promoted[1].rerun: reproduces
+          matches:
+            $.stdout_json.promoted[0].file: ".*/promoted/fault-reset@FLT-002\\.yaml"
+            $.stdout_json.promoted[1].file: ".*/promoted/fault-error-body@FLT-001\\.yaml"
           contains:
             $.stderr_text:
               - "first run exit 1"
@@ -557,9 +570,9 @@ scenarios:
           equal:
             $.exit_code: 1
             $.stdout_json.result: counterexample
-            $.stdout_json.differential.replayed[0]: { table: DIF-T01, case: gen-1-1, row: original, status: reproduces, step: case, path: $.stdout_text }
-            $.stdout_json.differential.replayed[1]: { table: DIF-T01, case: gen-1-1, row: shrunk, status: reproduces, step: case, path: $.stdout_text }
-            $.stdout_json.differential.promoted[0].rerun: reproduces
+            $.stdout_json.replayed[0]: { key: differential, table: DIF-T01, case: gen-1-1, status: reproduces, runs: [{ input: original, status: reproduces, step: case, path: $.stdout_text }, { input: shrunk, status: reproduces, step: case, path: $.stdout_text }] }
+            $.stdout_json.promoted[0].key: differential
+            $.stdout_json.promoted[0].rerun: reproduces
           contains:
             $.stderr_text:
               - "first run exit 1"
@@ -765,3 +778,188 @@ scenarios:
             $.exit_code: 0
             $.stdout_json.result: no_counterexample
             $.stdout_json.families[0].seeds[0]: { seed: 1, requested: 4, generated: 4, duplicate: 1, discarded: 0, executed: 3, passed: 3, failed: 0, not_run: 0 }
+
+  - id: DSC-080
+    name: a replayed row with a file cell is bound to its column by the file's path, reproduces, and its promoted row and file fail again when read back from the folder
+    steps:
+      - id: replay
+        do: cli.run
+        with: { command: discover-replay-report, args: [json, proctor/environments/selfcheck/discover-replay-files/proctor.yaml, proctor/environments/selfcheck/discover-replay-reports/files-genuine.json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: counterexample
+            $.stdout_json.replayed[0].key: cases
+            $.stdout_json.replayed[0].status: reproduces
+            $.stdout_json.replayed[0].runs[0]: { input: original, status: reproduces, assertion: { step: case, kind: equal, target: $.exit_code, message: "value differs: expected 0, got 1" } }
+            $.stdout_json.replayed[0].runs[1].status: reproduces
+            $.stdout_json.promoted[0].input: shrunk
+            $.stdout_json.promoted[0].rerun: reproduces
+            $.stdout_json.counterexamples: []
+          length: { $.stdout_json.promoted: 1 }
+          contains:
+            $.stderr_text:
+              - "written: ./promoted/gen-1-1-settings.yaml\nwritten: ./promoted/gen-1-1.yaml\nname: sample\nbad: true\n"
+              - "files:\n  environments/discover-gen-1-1-settings.yaml: gen-1-1-settings.yaml\n"
+
+  - id: DSC-081
+    name: a replayed report whose file entry names another column, an environment script or whose specification doesn't hold the table is discarded, exit 2, with nothing written and the planted script never run
+    steps:
+      - id: replay
+        do: cli.run
+        with: { command: discover-replay-report, args: [json, proctor/environments/selfcheck/discover-replay-files/proctor.yaml, proctor/environments/selfcheck/discover-replay-reports/files-forged.json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: inconclusive
+            $.stdout_json.down.exit_code: 0
+            $.stdout_json.replayed[0].status: discarded
+            $.stdout_json.replayed[0].runs[0].reason: "file \"environments/discover-gen-1-2-settings.yaml\" is the file of column settings, not of column \"/../../escape\""
+            $.stdout_json.replayed[1].status: discarded
+            $.stdout_json.replayed[1].runs[1].reason: "file \"environments/down.sh\" isn't the file discover writes for a file column of table FILE-T05"
+            $.stdout_json.replayed[2].status: discarded
+            $.stdout_json.replayed[2].runs[0].reason: "the report's specification proctor/environments/selfcheck/discover-bug/specs/names.yaml doesn't hold table FILE-T05; proctor/environments/selfcheck/discover-replay-files/specs/settings.yaml does"
+            $.stdout_json.summary: "replayed 3 of 3 counterexample(s) of cases from proctor/environments/selfcheck/discover-replay-reports/files-forged.json: 0 reproduce, 3 discarded"
+            $.stderr_text: ""
+          absent: [$.stdout_json.promoted, $.stdout_json.stopped]
+
+  - id: DSC-082
+    name: a report whose specification, case id or fault id names a path outside the repository or the promote folder, or that is itself a replay's report, is refused before anything runs, exit 3, with nothing written
+    steps:
+      - id: specification
+        do: cli.run
+        with: { command: discover-replay-report, args: [json, proctor/environments/selfcheck/discover-bug/proctor.yaml, proctor/environments/selfcheck/discover-replay-reports/spec-outside.json] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.errors: ["--replay proctor/environments/selfcheck/discover-replay-reports/spec-outside.json: counterexamples[0]: specification \"proctor/../../escape.yaml\" isn't a clean path inside the repository"]
+          excludes: { $.stderr_text: "written: " }
+      - id: case
+        do: cli.run
+        with: { command: discover-replay-report, args: [json, proctor/environments/selfcheck/discover-bug/proctor.yaml, proctor/environments/selfcheck/discover-replay-reports/case-outside.json] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.errors: ["--replay proctor/environments/selfcheck/discover-replay-reports/case-outside.json: counterexamples[0]: case \"../../escape\" isn't a case id discover generates"]
+          excludes: { $.stderr_text: "written: " }
+      - id: fault
+        do: cli.run
+        with: { command: discover-replay-report, args: [json, proctor/environments/selfcheck/discover-faults-caught/proctor.yaml, proctor/environments/selfcheck/discover-replay-reports/fault-outside.json] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.errors: ["--replay proctor/environments/selfcheck/discover-replay-reports/fault-outside.json: faults.runs[0]: fault \"x/../../escape\" isn't an id"]
+          excludes: { $.stderr_text: "written: " }
+      - id: replay-report
+        do: cli.run
+        with: { command: discover-replay-report, args: [json, proctor/environments/selfcheck/discover-bug/proctor.yaml, proctor/environments/selfcheck/discover-replay-reports/replay-report.json] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.errors: ["--replay proctor/environments/selfcheck/discover-replay-reports/replay-report.json is the report of a replay of /tmp/discover.json, which holds the replay's results, not counterexamples to replay; replay /tmp/discover.json instead"]
+          excludes: { $.stderr_text: "written: " }
+
+  - id: DSC-083
+    name: a replayed fault the campaign doesn't declare, with an expect other than the campaign's, or with a step other than the one the campaign's fault adds is discarded, exit 2, never run or promoted
+    steps:
+      - id: replay
+        do: cli.run
+        with: { command: discover-replay-report, args: [json, proctor/environments/selfcheck/discover-faults-caught/proctor.yaml, proctor/environments/selfcheck/discover-replay-reports/faults-forged.json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: inconclusive
+            $.stdout_json.replayed[0]: { key: faults, fault: never-declared, scenario: FLT-002, status: discarded, runs: [{ input: fault, status: discarded, reason: the campaign has no fault never-declared }] }
+            $.stdout_json.replayed[1].runs[0].reason: "the report says fault error-body expects pass, but the campaign's fault expects fail"
+            $.stdout_json.replayed[2].runs[0].reason: "fault reset now adds another step to scenario FLT-002 than the one the report captured: {id: discover-fault, do: upstream.fail, as: discover_fault, with: {route: greeting, reset: true}, expect: {equal: {$.active: true}}, save: {discover_fault_mark: $.last_seq}}"
+            $.stdout_json.summary: "replayed 3 of 3 fault counterexample(s) from proctor/environments/selfcheck/discover-replay-reports/faults-forged.json: 0 reproduce, 3 discarded"
+            $.stderr_text: ""
+          absent: [$.stdout_json.promoted, $.stdout_json.faults]
+
+  - id: DSC-084
+    name: a replayed counterexample whose original row still fails but whose shrunk row passes reproduces, exit 1, and the original row is what gets promoted
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-replay-report, args: [json, proctor/environments/selfcheck/discover-bug/proctor.yaml, proctor/environments/selfcheck/discover-replay-reports/bug-partial.json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: counterexample
+            $.stdout_json.replayed[0].status: reproduces
+            $.stdout_json.replayed[0].runs[0]: { input: original, status: reproduces, assertion: { step: case, kind: equal, target: $.exit_code, message: "value differs: expected 0, got 1" } }
+            $.stdout_json.replayed[0].runs[1]: { input: shrunk, status: does_not_reproduce }
+            $.stdout_json.promoted[0].key: cases
+            $.stdout_json.promoted[0].case: gen-1-5
+            $.stdout_json.promoted[0].input: original
+            $.stdout_json.promoted[0].rerun: reproduces
+            $.stdout_json.summary: "replayed 1 of 1 counterexample(s) of cases from proctor/environments/selfcheck/discover-replay-reports/bug-partial.json: 1 reproduce, 1 of them only with the original row, not the shrunk one"
+          contains: { $.stderr_text: "rows:\n  - [gen-1-5, 'sGoi.NG/XPy[XD0{d;C_']\n" }
+      - id: terminal
+        do: cli.run
+        with: { command: discover-replay-report, args: [text, proctor/environments/selfcheck/discover-bug/proctor.yaml, proctor/environments/selfcheck/discover-replay-reports/bug-partial.json] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 1 }
+          contains:
+            $.stdout_text:
+              - "REPLAY  table NAME-T01 case gen-1-5: reproduces\n  original row: reproduces: step case: equal $.exit_code: value differs: expected 0, got 1\n  shrunk row: does_not_reproduce\n"
+              - "PROMOTED  table NAME-T01 case gen-1-5 (original row): "
+              - "RESULT: COUNTEREXAMPLE (exit 1, local, non-authoritative)"
+          excludes: { $.stdout_text: [COUNTEREXAMPLE  NAME-T01, also failed, gen-1-12, minimal after] }
+
+  - id: DSC-085
+    name: a replayed sequence whose original steps still fail but whose shrunk steps pass reproduces, exit 1, and the original steps are what gets promoted
+    steps:
+      - id: replay
+        do: cli.run
+        with: { command: discover-replay-report, args: [json, proctor/environments/selfcheck/discover-sequences-catch/proctor.yaml, proctor/environments/selfcheck/discover-replay-reports/sequence-partial.json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.replayed[0].status: reproduces
+            $.stdout_json.replayed[0].runs[0]: { input: shrunk, status: does_not_reproduce }
+            $.stdout_json.replayed[0].runs[1].input: original
+            $.stdout_json.replayed[0].runs[1].status: reproduces
+            $.stdout_json.promoted[0].input: original
+            $.stdout_json.promoted[0].rerun: reproduces
+            $.stdout_json.summary: "replayed 1 of 1 sequence counterexample(s) from proctor/environments/selfcheck/discover-replay-reports/sequence-partial.json: 1 reproduce, 1 of them only with the original steps, not the shrunk one"
+          contains: { $.stderr_text: "    name: 'user-lifecycle from USR-SEQ: create, read, rename, rename, read'\n" }
+
+  - id: DSC-086
+    name: a replayed difference whose original row still differs but whose shrunk row doesn't reproduces, exit 1, and the original row is what gets promoted
+    steps:
+      - id: replay
+        do: cli.run
+        with: { command: discover-replay-report, args: [json, proctor/environments/selfcheck/discover-differential-found/proctor.yaml, proctor/environments/selfcheck/discover-replay-reports/differential-partial.json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.replayed[0].status: reproduces
+            $.stdout_json.replayed[0].runs[0]: { input: original, status: reproduces, step: case, path: $.stdout_text }
+            $.stdout_json.replayed[0].runs[1]: { input: shrunk, status: does_not_reproduce }
+            $.stdout_json.promoted[0].input: original
+            $.stdout_json.promoted[0].rerun: reproduces
+            $.stdout_json.differential.counterexamples: []
+            $.stdout_json.summary: "replayed 1 of 1 difference(s) from proctor/environments/selfcheck/discover-replay-reports/differential-partial.json: 1 reproduce, 1 of them only with the original row, not the shrunk one"
+          contains: { $.stderr_text: "rows:\n  - [gen-1-1, 'Rk<:RN`(wL\\:8Pxl/NUi']\n" }
+
+  - id: DSC-087
+    name: the campaign's SHA-256 is the whole discovery file's, and the provenance holds each file domain's from file
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-replay-files/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.generator.campaign_sha256: 8d21a96a1f13a15bb648fee1bcac81919cf1f801d04328f72b40ac671e3ed2d4
+            "$.stdout_json.provenance.sha256['proctor/environments/selfcheck/discover-replay-files/discovery.yaml']": 8d21a96a1f13a15bb648fee1bcac81919cf1f801d04328f72b40ac671e3ed2d4
+            "$.stdout_json.provenance.sha256['proctor/environments/selfcheck/discover-replay-files/environments/base.yaml']": f1f1ca0591ebbcb9b8c37e39f3e882b8e344d0661a4528e0386475d4c734f618

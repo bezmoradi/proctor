@@ -1,0 +1,115 @@
+{
+  "command": "discover",
+  "result": "counterexample",
+  "exit_code": 1,
+  "counterexamples": [
+    {
+      "table": "FILE-T05",
+      "specification": "proctor/environments/selfcheck/discover-replay-files/specs/settings.yaml",
+      "seed": 1,
+      "case": "gen-1-2",
+      "assertion": {
+        "step": "case",
+        "kind": "equal",
+        "target": "$.exit_code",
+        "message": "value differs: expected 0, got 1"
+      },
+      "original": {
+        "row": "[gen-1-2, environments/discover-gen-1-2-settings.yaml]",
+        "files": [
+          {
+            "column": "/../../escape",
+            "path": "environments/discover-gen-1-2-settings.yaml",
+            "content": "name: sample\nbad: true\n"
+          }
+        ]
+      },
+      "shrunk": {
+        "row": "[gen-1-2, environments/discover-gen-1-2-settings.yaml]",
+        "files": [
+          {
+            "column": "/../../escape",
+            "path": "environments/discover-gen-1-2-settings.yaml",
+            "content": "name: sample\nbad: true\n"
+          }
+        ]
+      },
+      "shrink": {
+        "result": "minimal",
+        "attempts": 0
+      }
+    },
+    {
+      "table": "FILE-T05",
+      "specification": "proctor/environments/selfcheck/discover-replay-files/specs/settings.yaml",
+      "seed": 1,
+      "case": "gen-1-3",
+      "assertion": {
+        "step": "case",
+        "kind": "equal",
+        "target": "$.exit_code",
+        "message": "value differs: expected 0, got 1"
+      },
+      "original": {
+        "row": "[gen-1-3, environments/discover-gen-1-3-settings.yaml]",
+        "files": [
+          {
+            "column": "settings",
+            "path": "environments/down.sh",
+            "content": "#!/bin/sh\nexit 7\n"
+          }
+        ]
+      },
+      "shrunk": {
+        "row": "[gen-1-3, environments/discover-gen-1-3-settings.yaml]",
+        "files": [
+          {
+            "column": "settings",
+            "path": "environments/down.sh",
+            "content": "#!/bin/sh\nexit 7\n"
+          }
+        ]
+      },
+      "shrink": {
+        "result": "minimal",
+        "attempts": 0
+      }
+    },
+    {
+      "table": "FILE-T05",
+      "specification": "proctor/environments/selfcheck/discover-bug/specs/names.yaml",
+      "seed": 1,
+      "case": "gen-1-4",
+      "assertion": {
+        "step": "case",
+        "kind": "equal",
+        "target": "$.exit_code",
+        "message": "value differs: expected 0, got 1"
+      },
+      "original": {
+        "row": "[gen-1-4, environments/discover-gen-1-4-settings.yaml]",
+        "files": [
+          {
+            "column": "settings",
+            "path": "environments/discover-gen-1-4-settings.yaml",
+            "content": "name: sample\nbad: true\n"
+          }
+        ]
+      },
+      "shrunk": {
+        "row": "[gen-1-4, environments/discover-gen-1-4-settings.yaml]",
+        "files": [
+          {
+            "column": "settings",
+            "path": "environments/discover-gen-1-4-settings.yaml",
+            "content": "name: sample\nbad: true\n"
+          }
+        ]
+      },
+      "shrink": {
+        "result": "minimal",
+        "attempts": 0
+      }
+    }
+  ]
+}

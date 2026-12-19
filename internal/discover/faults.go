@@ -3,7 +3,6 @@ package discover
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -30,16 +29,14 @@ const (
 )
 
 type FaultsOutcome struct {
-	Ran             int             `json:"ran"`
-	AsExpected      int             `json:"as_expected"`
-	Counterexamples int             `json:"counterexamples"`
-	Unexercised     int             `json:"unexercised"`
-	Discarded       int             `json:"discarded"`
-	NotRun          int             `json:"not_run"`
-	Controls        []FaultControl  `json:"controls"`
-	Runs            []FaultRun      `json:"runs"`
-	Replayed        []FaultReplayed `json:"replayed,omitempty"`
-	Promoted        []FaultPromoted `json:"promoted,omitempty"`
+	Ran             int            `json:"ran"`
+	AsExpected      int            `json:"as_expected"`
+	Counterexamples int            `json:"counterexamples"`
+	Unexercised     int            `json:"unexercised"`
+	Discarded       int            `json:"discarded"`
+	NotRun          int            `json:"not_run"`
+	Controls        []FaultControl `json:"controls"`
+	Runs            []FaultRun     `json:"runs"`
 }
 
 type FaultControl struct {
@@ -63,22 +60,6 @@ type FaultRun struct {
 	Assertion     *Assertion `json:"assertion,omitempty"`
 	Invariant     string     `json:"invariant,omitempty"`
 	Reason        string     `json:"reason,omitempty"`
-}
-
-type FaultReplayed struct {
-	Fault     string     `json:"fault"`
-	Scenario  string     `json:"scenario"`
-	Status    string     `json:"status"`
-	Reason    string     `json:"reason,omitempty"`
-	Assertion *Assertion `json:"assertion,omitempty"`
-}
-
-type FaultPromoted struct {
-	Fault    string `json:"fault"`
-	Scenario string `json:"scenario"`
-	File     string `json:"file"`
-	Rerun    string `json:"rerun"`
-	Reason   string `json:"reason,omitempty"`
 }
 
 func faultStep(sc *model.Scenario, f model.Fault) (string, error) {
@@ -135,8 +116,9 @@ func (e *engine) runFaults() {
 	if faults == nil {
 		return
 	}
-	fo := &FaultsOutcome{Controls: []FaultControl{}, Runs: []FaultRun{}}
+	fo := &FaultsOutcome{Runs: []FaultRun{}}
 	e.out.Faults = fo
+	defer func() { fo.Controls = append([]FaultControl{}, e.controls...) }()
 	for _, f := range faults {
 		for _, id := range f.Scenarios {
 			fr := FaultRun{Fault: f.ID, Driver: f.Driver, Expect: f.Expect, Scenario: id}
@@ -174,8 +156,7 @@ func (e *engine) runWithFault(ref scenarioRef, fr *FaultRun) {
 }
 
 func (e *engine) control(ref scenarioRef) FaultControl {
-	fo := e.out.Faults
-	for _, c := range fo.Controls {
+	for _, c := range e.controls {
 		if c.Scenario == ref.sc.ID {
 			return c
 		}
@@ -192,7 +173,7 @@ func (e *engine) control(ref scenarioRef) FaultControl {
 	default:
 		c.Status, c.Reason = r.status, r.reason
 	}
-	fo.Controls = append(fo.Controls, c)
+	e.controls = append(e.controls, c)
 	e.note("fault control %s without a fault: %s", c.Scenario, c.Status)
 	return c
 }
@@ -322,33 +303,50 @@ func (fo *FaultsOutcome) result() keyResult {
 	return k
 }
 
-func (fo *FaultsOutcome) replayCounts() (int, int) {
-	if fo == nil {
-		return 0, 0
+func (e *engine) bindFault(fr FaultRun) (scenarioRef, FaultRun, string) {
+	i := slices.IndexFunc(e.p.Campaign.Faults, func(f model.Fault) bool { return f.ID == fr.Fault })
+	if i < 0 {
+		return scenarioRef{}, FaultRun{}, "the campaign has no fault " + fr.Fault
 	}
-	repro, discarded := 0, 0
-	for _, r := range fo.Replayed {
-		switch r.Status {
-		case Reproduces:
-			repro++
-		case ReplayDiscarded:
-			discarded++
-		}
+	f := e.p.Campaign.Faults[i]
+	ref, ok := e.scenarios[fr.Scenario]
+	switch {
+	case !slices.Contains(f.Scenarios, fr.Scenario):
+		return scenarioRef{}, FaultRun{}, "fault " + f.ID + " doesn't name scenario " + fr.Scenario + " in its scenarios"
+	case fr.Expect != f.Expect:
+		return scenarioRef{}, FaultRun{}, "the report says fault " + f.ID + " expects " + fr.Expect + ", but the campaign's fault expects " + f.Expect
+	case !ok:
+		return scenarioRef{}, FaultRun{}, "no listed specification has a scenario " + fr.Scenario
+	case fr.Specification != ref.path:
+		return scenarioRef{}, FaultRun{}, "the report's specification " + fr.Specification + " doesn't hold scenario " + fr.Scenario + "; " + ref.path + " does"
 	}
-	return repro, discarded
+	step, err := faultStep(ref.sc, f)
+	if err != nil {
+		return scenarioRef{}, FaultRun{}, err.Error()
+	}
+	if step != fr.Step {
+		return scenarioRef{}, FaultRun{}, "fault " + f.ID + " now adds another step to scenario " + fr.Scenario + " than the one the report captured: " + step
+	}
+	return ref, FaultRun{Fault: f.ID, Driver: f.Driver, Expect: f.Expect, Scenario: fr.Scenario, Specification: ref.path, Step: step, Verdict: VerdictCounterexample, Assertion: fr.Assertion}, ""
 }
 
-func (e *engine) replayFault(fr FaultRun) FaultReplayed {
-	out := FaultReplayed{Fault: fr.Fault, Scenario: fr.Scenario}
-	ref, ok := e.scenarios[fr.Scenario]
-	if !ok {
-		out.Status, out.Reason = ReplayDiscarded, "no listed specification has a scenario "+fr.Scenario
-		return out
+func (e *engine) replayFault(fr FaultRun) Replayed {
+	rp := Replayed{Key: KeyFaults, Fault: fr.Fault, Scenario: fr.Scenario}
+	ref, bound, why := e.bindFault(fr)
+	if why != "" {
+		rp.Runs = discardedRuns(why, InputFault)
+		return rp
 	}
+	rp.Runs = []ReplayRun{e.replayFaultRun(ref, bound)}
+	rp.found.fault = &bound
+	return rp
+}
+
+func (e *engine) replayFaultRun(ref scenarioRef, fr FaultRun) ReplayRun {
 	again := FaultRun{Expect: fr.Expect, Step: fr.Step}
 	e.runWithFault(ref, &again)
 	verdict, reason := faultVerdict(again)
-	out.Assertion = again.Assertion
+	out := ReplayRun{Input: InputFault, Assertion: again.Assertion}
 	switch {
 	case verdict == VerdictInconclusive || verdict == VerdictUnexercised:
 		out.Status, out.Reason = ReplayDiscarded, reason
@@ -362,22 +360,6 @@ func (e *engine) replayFault(fr FaultRun) FaultReplayed {
 	return out
 }
 
-func (e *engine) replayFaults() {
-	if len(e.p.ReplayFaults) == 0 {
-		return
-	}
-	fo := &FaultsOutcome{Controls: []FaultControl{}, Runs: []FaultRun{}}
-	e.out.Faults = fo
-	for _, fr := range e.p.ReplayFaults {
-		rp := e.replayFault(fr)
-		fo.Replayed = append(fo.Replayed, rp)
-		e.note("replayed fault %s on %s: %s", fr.Fault, fr.Scenario, rp.Status)
-		if rp.Status == Reproduces {
-			fo.add(fr)
-		}
-	}
-}
-
 type promotedFault struct {
 	Specification string    `yaml:"specification"`
 	Scenario      string    `yaml:"scenario"`
@@ -386,25 +368,20 @@ type promotedFault struct {
 	Step          yaml.Node `yaml:"step"`
 }
 
-func (e *engine) promoteFaults() {
-	fo := e.out.Faults
-	if e.p.Promote == "" || fo == nil {
-		return
+func (e *engine) promoteFault(fr FaultRun) Promoted {
+	pr := Promoted{Key: KeyFaults, Fault: fr.Fault, Scenario: fr.Scenario, Input: InputFault}
+	file, err := e.promotePath(promotedFaultName(fr.Fault, fr.Scenario))
+	if err == nil {
+		pr.File = file
+		err = writePromotedFault(fr, file)
 	}
-	for _, fr := range fo.Runs {
-		if fr.Verdict != VerdictCounterexample {
-			continue
-		}
-		pr := FaultPromoted{Fault: fr.Fault, Scenario: fr.Scenario, File: filepath.Join(e.p.Promote, "fault-"+fr.Fault+"-"+fr.Scenario+".yaml")}
-		if err := writePromotedFault(fr, pr.File); err != nil {
-			pr.Rerun, pr.Reason = ReplayDiscarded, err.Error()
-		} else {
-			res := e.rerunPromotedFault(fr, pr.File)
-			pr.Rerun, pr.Reason = res.Status, res.Reason
-		}
-		fo.Promoted = append(fo.Promoted, pr)
-		e.note("promoted fault %s on %s to %s; its rerun from the file: %s", fr.Fault, fr.Scenario, pr.File, pr.Rerun)
+	if err != nil {
+		pr.Rerun, pr.Reason = ReplayDiscarded, err.Error()
+		return pr
 	}
+	res := e.rerunPromotedFault(fr, file)
+	pr.Rerun, pr.Reason = res.Status, res.Reason
+	return pr
 }
 
 func writePromotedFault(fr FaultRun, file string) error {
@@ -419,19 +396,25 @@ func writePromotedFault(fr FaultRun, file string) error {
 	return writeNew(file, data)
 }
 
-func (e *engine) rerunPromotedFault(fr FaultRun, file string) FaultReplayed {
+func (e *engine) rerunPromotedFault(fr FaultRun, file string) ReplayRun {
+	fail := func(reason string) ReplayRun {
+		return ReplayRun{Input: inputPromoted, Status: ReplayDiscarded, Reason: reason}
+	}
 	data, err := os.ReadFile(file)
 	if err != nil {
-		return FaultReplayed{Status: ReplayDiscarded, Reason: err.Error()}
+		return fail(err.Error())
 	}
 	var pf promotedFault
 	if err := yaml.Unmarshal(data, &pf); err != nil {
-		return FaultReplayed{Status: ReplayDiscarded, Reason: "the promoted file doesn't parse: " + err.Error()}
+		return fail("the promoted file doesn't parse: " + err.Error())
 	}
-	if pf.Scenario != fr.Scenario || pf.Fault != fr.Fault || pf.Step.Kind != yaml.MappingNode {
-		return FaultReplayed{Status: ReplayDiscarded, Reason: "the promoted file doesn't hold the fault's step for scenario " + fr.Scenario}
+	ref, ok := e.scenarios[fr.Scenario]
+	if pf.Scenario != fr.Scenario || pf.Fault != fr.Fault || pf.Expect != fr.Expect || pf.Step.Kind != yaml.MappingNode || !ok {
+		return fail("the promoted file doesn't hold fault " + fr.Fault + "'s step for scenario " + fr.Scenario)
 	}
 	again := fr
 	again.Step = flow(&pf.Step)
-	return e.replayFault(again)
+	run := e.replayFaultRun(ref, again)
+	run.Input = inputPromoted
+	return run
 }

@@ -312,24 +312,27 @@ func mutantLine(r mutate.Result) string {
 
 func fillMutateTails(out *mutate.Outcome, scrub *runner.SharedScrub) {
 	hidden := sensitiveEnv()
-	fillScriptTails(scrub, hidden, out.Prepare)
+	fillScriptTails([]*runner.SharedScrub{scrub}, hidden, out.Prepare)
 	results := []*mutate.Result{&out.Baseline}
 	for i := range out.Mutants {
 		results = append(results, &out.Mutants[i])
 	}
 	for _, r := range results {
-		fillScriptTails(scrub, append(append([]string{}, hidden...), r.Hidden()...), r.Up, r.Down)
+		fillScriptTails([]*runner.SharedScrub{scrub}, append(append([]string{}, hidden...), r.Hidden()...), r.Up, r.Down)
 	}
 }
 
-func fillScriptTails(scrub *runner.SharedScrub, hide []string, scripts ...*workcopy.Script) {
+func fillScriptTails(scrubs []*runner.SharedScrub, hide []string, scripts ...*workcopy.Script) {
 	for _, sc := range scripts {
 		if sc == nil || sc.OK() || sc.Log == "" {
 			continue
 		}
 		lines := logTail(sc.Log)
 		for i, line := range lines {
-			lines[i] = cutLine(scrub.CleanAlso(line, hide))
+			for _, scrub := range scrubs {
+				line = scrub.CleanAlso(line, hide)
+			}
+			lines[i] = cutLine(line)
 		}
 		sc.LogTail = lines
 	}

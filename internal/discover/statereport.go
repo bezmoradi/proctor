@@ -102,21 +102,3 @@ type SequenceCounterexample struct {
 	Shrink        Shrink        `json:"shrink"`
 	Also          []string      `json:"also_failed,omitempty"`
 }
-
-type SequenceReplayed struct {
-	Sequence string         `json:"sequence"`
-	Case     string         `json:"case"`
-	Steps    string         `json:"steps"`
-	Status   string         `json:"status"`
-	Reason   string         `json:"reason,omitempty"`
-	Catch    *SequenceCatch `json:"catch,omitempty"`
-}
-
-type SequencePromoted struct {
-	Sequence string   `json:"sequence"`
-	Case     string   `json:"case"`
-	File     string   `json:"file"`
-	Rerun    string   `json:"rerun"`
-	Reason   string   `json:"reason,omitempty"`
-	Findings []string `json:"findings,omitempty"`
-}

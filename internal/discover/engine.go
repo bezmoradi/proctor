@@ -33,18 +33,16 @@ type Plan struct {
 	SharedDir   string
 	Copy        workcopy.Env
 	Campaign    *model.Discovery
-	Replay      []Counterexample
-	ReplaySeqs  []SequenceCounterexample
+	CampaignSum string
+	Replay      Saved
 	ReplayFrom  string
 	Promote     string
 	Run         RunFunc
 	Describe    func(runner.Assertion) string
 	Progress    func(string)
 
-	ReplayFaults      []FaultRun
-	ReplayDifferences []Difference
-	Reference         *Reference
-	Show              func(v any) string
+	Reference *Reference
+	Show      func(v any) string
 }
 
 const (
@@ -122,12 +120,13 @@ type engine struct {
 	src       string
 	ran       []*ranRows
 	reference *side
+	controls  []FaultControl
 }
 
 type RunFunc func(ctx context.Context, dir string, env map[string]string, rep *integrity.Report, specs []runner.SpecFile, derived bool) (*runner.Outcome, error)
 
 func (p Plan) replaying() bool {
-	return len(p.Replay) > 0 || len(p.ReplaySeqs) > 0 || len(p.ReplayFaults) > 0 || len(p.ReplayDifferences) > 0
+	return p.Replay.any()
 }
 
 func Run(ctx context.Context, p Plan) (*Outcome, error) {
@@ -151,18 +150,17 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 		}
 		budget = &Budget{Cases: *b.Cases, Wall: b.Wall, Shrink: *b.Shrink}
 	}
-	if c.Differential != nil && (!p.replaying() || len(p.ReplayDifferences) > 0) && (p.Reference == nil || p.Show == nil) {
+	if c.Differential != nil && (!p.replaying() || len(p.Replay.Differences) > 0) && (p.Reference == nil || p.Show == nil) {
 		return nil, errors.New("the campaign has differential, but proctor discover started no reference instance for it")
 	}
-	id, err := campaignHash(c)
-	if err != nil {
-		return nil, err
+	if len(p.CampaignSum) != sha256.Size*2 {
+		return nil, errors.New("the campaign file's SHA-256 is missing, so the run couldn't say which campaign generated its cases")
 	}
 	src, err := workcopy.Snapshot(p.RepoDir, p.Files)
 	if err != nil {
 		return nil, err
 	}
-	out := &Outcome{Generator: Generator{Version: GeneratorVersion, Campaign: id}, Seeds: append([]int64{}, c.Seeds...), Families: []Family{}, Counterexamples: []Counterexample{},
+	out := &Outcome{Generator: Generator{Version: GeneratorVersion, Campaign: p.CampaignSum}, Seeds: append([]int64{}, c.Seeds...), Families: []Family{}, Counterexamples: []Counterexample{},
 		Budget: budget, Logs: p.Copy.LogDir}
 	if !p.replaying() {
 		out.Catalogue = newCatalogue(c.Catalogue)
@@ -217,21 +215,6 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 	return out, nil
 }
 
-func campaignHash(c *model.Discovery) (string, error) {
-	data, err := yaml.Marshal(struct {
-		Version   int                    `yaml:"version"`
-		Seeds     []int64                `yaml:"seeds"`
-		Budget    *model.DiscoveryBudget `yaml:"budget"`
-		Cases     []model.CaseFamily     `yaml:"cases"`
-		Sequences []model.Sequence       `yaml:"sequences,omitempty"`
-	}{c.Version, c.Seeds, c.Budget, c.Cases, c.Sequences})
-	if err != nil {
-		return "", fmt.Errorf("the campaign can't be read back: %v", err)
-	}
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:]), nil
-}
-
 func (e *engine) work(ctx context.Context) {
 	base := e.load(nil)
 	if base.Config == nil || base.ExitCode() != 0 {
@@ -253,10 +236,7 @@ func (e *engine) work(ctx context.Context) {
 		}
 	}
 	if e.p.replaying() {
-		e.replay()
-		e.replaySequences(ctx)
-		e.replayFaults()
-		e.replayDifferential(ctx)
+		e.replay(ctx)
 	} else {
 		e.imp = newImplications(e.p.Campaign.Implications)
 		e.catalogue()
@@ -271,10 +251,7 @@ func (e *engine) work(ctx context.Context) {
 			e.imp = nil
 		}
 	}
-	e.promote()
-	e.promoteSequences(ctx)
-	e.promoteFaults()
-	e.promoteDifferential(ctx)
+	e.promote(ctx)
 	e.out.dirty = e.dirty
 	if ctx.Err() != nil && e.stop == "" {
 		e.stop = "the run was interrupted (SIGINT or SIGTERM)"
@@ -576,6 +553,11 @@ func (e *engine) families() ([]*family, error) {
 					return nil, fmt.Errorf("table %s column %s: %v", cf.Table, name, err)
 				}
 				col.file = &fileSource{from: d.From, data: data}
+				sum := sha256.Sum256(data)
+				if e.out.sources == nil {
+					e.out.sources = map[string]string{}
+				}
+				e.out.sources[e.root+"/"+d.From] = hex.EncodeToString(sum[:])
 				if _, err := col.file.parse(); err != nil {
 					return nil, fmt.Errorf("table %s column %s: %s: %v", cf.Table, name, d.From, err)
 				}
@@ -729,8 +711,7 @@ func (e *engine) build(f *family, id string, seed int64, vals []value) *row {
 				rw.node.Content = append(rw.node.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: ""})
 				continue
 			}
-			ext := path.Ext(col.file.from)
-			p = path.Join(path.Dir(col.file.from), filePrefix+id+"-"+col.name+ext)
+			p = filePath(col.file.from, id, col.name)
 			var edits []string
 			for _, ed := range v.file.edits {
 				edits = append(edits, ed.String())
@@ -870,18 +851,17 @@ func (e *engine) rowFrom(r *tableRef, id string, saved Row) (*row, error) {
 	if first := n.Content[0]; first.Kind != yaml.ScalarNode || first.Value != id {
 		return nil, fmt.Errorf("its row's first cell isn't the case id %s", id)
 	}
-	rw := &row{id: id, node: copyNode(n), files: saved.Files}
-	rw.node.Style = yaml.FlowStyle
-	for _, fl := range saved.Files {
-		if !strings.HasPrefix(fl.Path, "environments/") || path.Clean(fl.Path) != fl.Path || strings.Contains(fl.Path, "\\") {
-			return nil, fmt.Errorf("file %q isn't a clean path under environments/ in %s", fl.Path, e.root)
-		}
+	bound, err := e.bindRow(r.table.ID, id, saved)
+	if err != nil {
+		return nil, err
 	}
+	rw := &row{id: id, node: copyNode(n), files: bound.Files}
+	rw.node.Style = yaml.FlowStyle
 	return rw, nil
 }
 
-func (e *engine) replayOne(ce Counterexample, which string, saved Row) Replayed {
-	out := Replayed{Table: ce.Table, Case: ce.Case, Row: which}
+func (e *engine) replayRow(ce Counterexample, input string, saved Row) ReplayRun {
+	out := ReplayRun{Input: input}
 	r, err := e.ref(ce.Table)
 	if err == nil {
 		var rw *row
@@ -904,18 +884,6 @@ func (e *engine) replayOne(ce Counterexample, which string, saved Row) Replayed 
 	return out
 }
 
-func (e *engine) replay() {
-	for _, ce := range e.p.Replay {
-		e.out.Replayed = append(e.out.Replayed, e.replayOne(ce, "original", ce.Original))
-		rp := e.replayOne(ce, "shrunk", ce.Shrunk)
-		e.out.Replayed = append(e.out.Replayed, rp)
-		e.note("replayed %s %s: original %s, shrunk %s", ce.Table, ce.Case, e.out.Replayed[len(e.out.Replayed)-2].Status, rp.Status)
-		if rp.Status == Reproduces {
-			e.out.Counterexamples = append(e.out.Counterexamples, ce)
-		}
-	}
-}
-
 type promotedFile struct {
 	Specification string            `yaml:"specification"`
 	Table         string            `yaml:"table"`
@@ -923,45 +891,48 @@ type promotedFile struct {
 	Files         map[string]string `yaml:"files,omitempty"`
 }
 
-func (e *engine) promote() {
-	if e.p.Promote == "" {
-		return
+func (e *engine) promoteRow(ce Counterexample, input string) Promoted {
+	pr := Promoted{Key: KeyCases, Table: ce.Table, Case: ce.Case, Input: input}
+	if err := e.writePromoted(ce, &pr); err != nil {
+		pr.Rerun, pr.Reason = ReplayDiscarded, err.Error()
+		return pr
 	}
-	for _, ce := range e.out.Counterexamples {
-		pr := Promoted{Table: ce.Table, Case: ce.Case, File: filepath.Join(e.p.Promote, ce.Case+".yaml")}
-		if err := e.writePromoted(ce, &pr); err != nil {
-			pr.Rerun, pr.Reason = ReplayDiscarded, err.Error()
-		} else {
-			res := e.rerunPromoted(ce, pr.File)
-			pr.Rerun, pr.Reason = res.Status, res.Reason
-		}
-		e.out.Promoted = append(e.out.Promoted, pr)
-		e.note("promoted %s %s to %s; its rerun without the generator: %s", ce.Table, ce.Case, pr.File, pr.Rerun)
-	}
+	res := e.rerunPromoted(ce, pr.File)
+	pr.Rerun, pr.Reason = res.Status, res.Reason
+	return pr
 }
 
 func (e *engine) writePromoted(ce Counterexample, pr *Promoted) error {
 	var doc yaml.Node
 	if err := yaml.Unmarshal([]byte(ce.Shrunk.Row), &doc); err != nil || len(doc.Content) != 1 {
-		return fmt.Errorf("the shrunk row doesn't parse: %v", err)
+		return fmt.Errorf("the row doesn't parse: %v", err)
 	}
+	file, err := e.promotePath(ce.Case + ".yaml")
+	if err != nil {
+		return err
+	}
+	pr.File = file
 	pf := promotedFile{Specification: ce.Specification, Table: ce.Table, Rows: []yaml.Node{*doc.Content[0]}}
 	for _, fl := range ce.Shrunk.Files {
 		name := ce.Case + "-" + fl.Column + path.Ext(fl.Path)
-		if err := writeNew(filepath.Join(e.p.Promote, name), []byte(fl.Content)); err != nil {
+		at, err := e.promotePath(name)
+		if err != nil {
+			return err
+		}
+		if err := writeNew(at, []byte(fl.Content)); err != nil {
 			return err
 		}
 		if pf.Files == nil {
 			pf.Files = map[string]string{}
 		}
 		pf.Files[fl.Path] = name
-		pr.Copy = append(pr.Copy, "copy "+filepath.Join(e.p.Promote, name)+" to "+e.root+"/"+fl.Path)
+		pr.Copy = append(pr.Copy, "copy "+at+" to "+e.root+"/"+fl.Path)
 	}
 	data, err := encodeYAML(pf)
 	if err != nil {
 		return err
 	}
-	return writeNew(pr.File, data)
+	return writeNew(file, data)
 }
 
 func encodeYAML(v any) ([]byte, error) {
@@ -989,12 +960,12 @@ func writeNew(p string, data []byte) error {
 	return f.Close()
 }
 
-func (e *engine) rerunPromoted(ce Counterexample, file string) Replayed {
+func (e *engine) rerunPromoted(ce Counterexample, file string) ReplayRun {
 	saved, err := readPromoted(ce.Table, file)
 	if err != nil {
-		return Replayed{Status: ReplayDiscarded, Reason: err.Error()}
+		return ReplayRun{Input: inputPromoted, Status: ReplayDiscarded, Reason: err.Error()}
 	}
-	return e.replayOne(ce, "promoted", saved)
+	return e.replayRow(ce, inputPromoted, saved)
 }
 
 func readPromoted(table, file string) (Row, error) {
@@ -1011,6 +982,9 @@ func readPromoted(table, file string) (Row, error) {
 	}
 	saved := Row{Row: flow(&pf.Rows[0])}
 	for p, name := range pf.Files {
+		if name != filepath.Base(name) {
+			return Row{}, fmt.Errorf("the promoted file names %q, which isn't a file beside it", name)
+		}
 		content, err := os.ReadFile(filepath.Join(filepath.Dir(file), name))
 		if err != nil {
 			return Row{}, err
@@ -1093,51 +1067,4 @@ func (o *Outcome) casesResult(c *model.Discovery, seeds []string) keyResult {
 		k.summary = fmt.Sprintf("found no counterexample in %d generated cases that ran, from seeds %s", o.Executed, strings.Join(seeds, ", "))
 	}
 	return k
-}
-
-func (o *Outcome) finishReplay(p Plan) {
-	var parts []string
-	repro, discarded := 0, 0
-	part := func(n int, what string, r, d int, reproduce string) {
-		if n == 0 {
-			return
-		}
-		parts = append(parts, fmt.Sprintf("replayed %d %s from %s: %d %s", n, what, p.ReplayFrom, r, reproduce))
-		repro, discarded = repro+r, discarded+d
-	}
-	r, d := 0, 0
-	for _, rp := range o.Replayed {
-		switch {
-		case rp.Row == "shrunk" && rp.Status == Reproduces:
-			r++
-		case rp.Status == ReplayDiscarded:
-			d++
-		}
-	}
-	part(len(p.Replay), "counterexample(s)", r, d, "shrunk row(s) reproduce")
-	r, d = 0, 0
-	for _, rp := range o.SequenceReplayed {
-		switch {
-		case rp.Steps == "shrunk" && rp.Status == Reproduces:
-			r++
-		case rp.Status == ReplayDiscarded:
-			d++
-		}
-	}
-	part(len(p.ReplaySeqs), "sequence counterexample(s)", r, d, "shrunk sequence(s) reproduce")
-	r, d = o.Faults.replayCounts()
-	part(len(p.ReplayFaults), "fault counterexample(s)", r, d, "reproduce")
-	r, d = o.Differential.replayCounts()
-	part(len(p.ReplayDifferences), "difference(s)", r, d, "shrunk row(s) reproduce")
-	o.Summary = strings.Join(parts, "; ")
-	if o.dirty != "" {
-		o.Inconclusive = append(o.Inconclusive, leftDirty+o.dirty)
-	}
-	switch {
-	case repro > 0:
-		o.ExitCode = 1
-	case discarded > 0 || o.Stopped != "" || o.dirty != "":
-		o.ExitCode = 2
-	}
-	o.Complete = o.Stopped == "" && discarded == 0 && o.dirty == ""
 }

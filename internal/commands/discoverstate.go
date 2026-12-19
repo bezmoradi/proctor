@@ -43,15 +43,6 @@ func writeDiscoverState(w io.Writer, out *discover.Outcome) {
 		}
 		writeDiscards(w, sq.Discards)
 	}
-	for _, r := range out.SequenceReplayed {
-		fmt.Fprintf(w, "\n  replay sequence %s %s (%s steps): %s", safe(r.Sequence), safe(r.Case), r.Steps, r.Status)
-		if r.Reason != "" {
-			fmt.Fprintf(w, ": %s", safe(cutLine(r.Reason)))
-		}
-	}
-	if len(out.SequenceReplayed) > 0 {
-		fmt.Fprintln(w)
-	}
 }
 
 func writeDiscoverStateFound(w io.Writer, out *discover.Outcome) {
@@ -80,23 +71,13 @@ func writeDiscoverStateFound(w io.Writer, out *discover.Outcome) {
 		} else {
 			fmt.Fprintf(w, ": step %d (%s): %s\n", c.Step, safe(c.Operation), safe(foundLine(c.Assertion)))
 		}
-		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %d runs", safe(cutLine(strings.Join(ce.Original, ", "))), safe(cutLine(strings.Join(ce.Shrunk, ", "))), ce.Shrink.Result, ce.Shrink.Attempts)
+		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %d runs", safe(cutLine(strings.Join(ce.Original, ", "))), safe(cutLine(strings.Join(ce.Shrunk, ", "))), safe(ce.Shrink.Result), ce.Shrink.Attempts)
 		if ce.Shrink.Reason != "" {
 			fmt.Fprintf(w, ": %s", safe(ce.Shrink.Reason))
 		}
 		fmt.Fprintln(w, ")")
 		if len(ce.Also) > 0 {
 			fmt.Fprintf(w, "  the same failure also came in: %s\n", safe(strings.Join(ce.Also, ", ")))
-		}
-	}
-	for _, p := range out.SequencePromoted {
-		fmt.Fprintf(w, "\nPROMOTED  sequence %s case %s: %s; run again without the generator: %s", safe(p.Sequence), safe(p.Case), safe(p.File), p.Rerun)
-		if p.Reason != "" {
-			fmt.Fprintf(w, " (%s)", safe(cutLine(p.Reason)))
-		}
-		fmt.Fprintln(w)
-		for _, f := range p.Findings {
-			fmt.Fprintf(w, "  proctor validate: %s\n", safe(cutLine(f)))
 		}
 	}
 }

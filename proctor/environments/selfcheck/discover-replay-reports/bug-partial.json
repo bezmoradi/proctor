@@ -1,0 +1,32 @@
+{
+  "command": "discover",
+  "result": "counterexample",
+  "exit_code": 1,
+  "counterexamples": [
+    {
+      "table": "NAME-T01",
+      "specification": "proctor/environments/selfcheck/discover-bug/specs/names.yaml",
+      "seed": 1,
+      "case": "gen-1-5",
+      "assertion": {
+        "step": "case",
+        "kind": "equal",
+        "target": "$.exit_code",
+        "message": "value differs: expected 0, got 1"
+      },
+      "original": {
+        "row": "[gen-1-5, 'sGoi.NG/XPy[XD0{d;C_']"
+      },
+      "shrunk": {
+        "row": "[gen-1-5, abc]"
+      },
+      "shrink": {
+        "result": "minimal",
+        "attempts": 4
+      },
+      "also_failed": [
+        "gen-1-12"
+      ]
+    }
+  ]
+}

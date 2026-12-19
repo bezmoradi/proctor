@@ -31,8 +31,6 @@ type Outcome struct {
 	Families        []Family             `json:"families"`
 	Executed        int                  `json:"executed"`
 	Counterexamples []Counterexample     `json:"counterexamples"`
-	Replayed        []Replayed           `json:"replayed,omitempty"`
-	Promoted        []Promoted           `json:"promoted,omitempty"`
 	Catalogue       []CatalogueEntry     `json:"catalogue,omitempty"`
 	Faults          *FaultsOutcome       `json:"faults,omitempty"`
 	Differential    *DifferentialOutcome `json:"differential,omitempty"`
@@ -42,8 +40,8 @@ type Outcome struct {
 	ImplicationCounterexamples []ImplicationCounterexample `json:"implication_counterexamples,omitempty"`
 	Sequences                  []Sequence                  `json:"sequences,omitempty"`
 	SequenceCounterexamples    []SequenceCounterexample    `json:"sequence_counterexamples,omitempty"`
-	SequenceReplayed           []SequenceReplayed          `json:"sequence_replayed,omitempty"`
-	SequencePromoted           []SequencePromoted          `json:"sequence_promoted,omitempty"`
+	Replayed                   []Replayed                  `json:"replayed,omitempty"`
+	Promoted                   []Promoted                  `json:"promoted,omitempty"`
 
 	Inconclusive []string `json:"inconclusive,omitempty"`
 	Stopped      string   `json:"stopped,omitempty"`
@@ -51,11 +49,14 @@ type Outcome struct {
 	Summary      string   `json:"summary"`
 	ExitCode     int      `json:"exit_code"`
 
-	hidden []string
-	dirty  string
+	hidden  []string
+	dirty   string
+	sources map[string]string
 }
 
 func (o *Outcome) Hidden() []string { return o.hidden }
+
+func (o *Outcome) Sources() map[string]string { return o.sources }
 
 type Generator struct {
 	Version  int    `json:"version"`
@@ -145,22 +146,4 @@ type Counterexample struct {
 	Shrunk        Row       `json:"shrunk"`
 	Shrink        Shrink    `json:"shrink"`
 	Also          []string  `json:"also_failed,omitempty"`
-}
-
-type Replayed struct {
-	Table     string     `json:"table"`
-	Case      string     `json:"case"`
-	Row       string     `json:"row"`
-	Status    string     `json:"status"`
-	Reason    string     `json:"reason,omitempty"`
-	Assertion *Assertion `json:"assertion,omitempty"`
-}
-
-type Promoted struct {
-	Table  string   `json:"table"`
-	Case   string   `json:"case"`
-	File   string   `json:"file"`
-	Copy   []string `json:"copy,omitempty"`
-	Rerun  string   `json:"rerun"`
-	Reason string   `json:"reason,omitempty"`
 }

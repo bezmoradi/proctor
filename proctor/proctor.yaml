@@ -114,6 +114,11 @@ drivers:
           args: [-c, 'd=$(mktemp -d) || exit 9; proctor discover -c "$1" --no-progress --report "$d/report.json" > /dev/null; echo "first run exit $?" >&2; proctor discover -c "$1" --no-progress --json --replay "$d/report.json" --promote "$d/promoted"; s=$?; cat "$d"/promoted/*.yaml >&2; rm -rf "$d"; exit $s', sh]
           kind: observe
           extra_args: 1
+        discover-replay-report:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-replay-reports/run.sh]
+          kind: observe
+          extra_args: 3
         discover-ci:
           program: proctor
           args: [discover, -c, proctor/environments/selfcheck/discover-bug/proctor.yaml, --json]

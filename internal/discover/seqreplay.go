@@ -15,21 +15,46 @@ import (
 
 const maxPromotedFindings = 5
 
-func (e *engine) replaySequences(ctx context.Context) {
-	for _, ce := range e.p.ReplaySeqs {
-		en, why := e.seqEntry(model.Sequence{ID: ce.Sequence, From: ce.From})
-		shrunk := e.replaySequence(ctx, en, why, ce, "shrunk", ce.Shrunk)
-		original := e.replaySequence(ctx, en, why, ce, "original", ce.Original)
-		e.out.SequenceReplayed = append(e.out.SequenceReplayed, shrunk, original)
-		e.note("replayed sequence %s %s: shrunk %s, original %s", ce.Sequence, ce.Case, shrunk.Status, original.Status)
-		if shrunk.Status == Reproduces {
-			e.out.SequenceCounterexamples = append(e.out.SequenceCounterexamples, ce)
-		}
+func (e *engine) bindSequence(ce SequenceCounterexample) (*seqEntry, string) {
+	i := slices.IndexFunc(e.p.Campaign.Sequences, func(s model.Sequence) bool { return s.ID == ce.Sequence })
+	if i < 0 {
+		return nil, "the campaign has no sequence entry " + ce.Sequence
 	}
+	cfg := e.p.Campaign.Sequences[i]
+	if cfg.From != ce.From {
+		return nil, "sequence entry " + cfg.ID + " is made from " + cfg.From + ", not " + ce.From
+	}
+	en, why := e.seqEntry(cfg)
+	if why != "" {
+		return nil, why
+	}
+	if en.rep.Specification != ce.Specification {
+		return nil, "the report's specification " + ce.Specification + " doesn't hold scenario " + ce.From + "; " + en.rep.Specification + " does"
+	}
+	return en, ""
 }
 
-func (e *engine) replaySequence(ctx context.Context, en *seqEntry, why string, ce SequenceCounterexample, which string, ops []string) SequenceReplayed {
-	out := SequenceReplayed{Sequence: ce.Sequence, Case: ce.Case, Steps: which}
+func (e *engine) replaySequence(ctx context.Context, ce SequenceCounterexample) Replayed {
+	rp := Replayed{Key: KeySequences, Sequence: ce.Sequence, Case: ce.Case}
+	en, why := e.bindSequence(ce)
+	if why != "" {
+		rp.Runs = discardedRuns(why, InputShrunk, InputOriginal)
+		return rp
+	}
+	rp.Runs = []ReplayRun{e.replaySteps(ctx, en, ce, InputShrunk, ce.Shrunk), e.replaySteps(ctx, en, ce, InputOriginal, ce.Original)}
+	rp.found.seq = &ce
+	return rp
+}
+
+func (e *engine) replaySteps(ctx context.Context, en *seqEntry, ce SequenceCounterexample, input string, ops []string) ReplayRun {
+	out := ReplayRun{Input: input}
+	why := ""
+	for i, op := range ops {
+		if !slices.Contains(en.cfg.Operations, op) {
+			why = fmt.Sprintf("step %d, %s, isn't one of sequence entry %s's operations", i+1, op, en.cfg.ID)
+			break
+		}
+	}
 	if why == "" {
 		why = en.check(ops)
 	}
@@ -51,24 +76,23 @@ func (e *engine) replaySequence(ctx context.Context, en *seqEntry, why string, c
 	return out
 }
 
-func (e *engine) promoteSequences(ctx context.Context) {
-	if e.p.Promote == "" {
-		return
+func (e *engine) promoteSequence(ctx context.Context, ce SequenceCounterexample, input string) Promoted {
+	pr := Promoted{Key: KeySequences, Sequence: ce.Sequence, Case: ce.Case, Input: input}
+	file, err := e.promotePath(ce.Case + ".yaml")
+	var data []byte
+	if err == nil {
+		pr.File = file
+		data, err = e.promotedSequence(ce)
 	}
-	for _, ce := range e.out.SequenceCounterexamples {
-		pr := SequencePromoted{Sequence: ce.Sequence, Case: ce.Case, File: filepath.Join(e.p.Promote, ce.Case+".yaml")}
-		data, err := e.promotedSequence(ce)
-		if err == nil {
-			err = writeNew(pr.File, data)
-		}
-		if err != nil {
-			pr.Rerun, pr.Reason = ReplayDiscarded, err.Error()
-		} else {
-			e.rerunPromotedSequence(ctx, ce, &pr)
-		}
-		e.out.SequencePromoted = append(e.out.SequencePromoted, pr)
-		e.note("promoted sequence %s %s to %s; its rerun without the generator: %s", ce.Sequence, ce.Case, pr.File, pr.Rerun)
+	if err == nil {
+		err = writeNew(file, data)
 	}
+	if err != nil {
+		pr.Rerun, pr.Reason = ReplayDiscarded, err.Error()
+		return pr
+	}
+	e.rerunPromotedSequence(ctx, ce, &pr)
+	return pr
 }
 
 type promotedScenarios struct {
@@ -155,7 +179,7 @@ func (e *engine) promotedSequence(ce SequenceCounterexample) ([]byte, error) {
 	return encodeYAML(promotedScenarios{Specification: ce.Specification, Scenarios: []yaml.Node{*sc}})
 }
 
-func (e *engine) rerunPromotedSequence(ctx context.Context, ce SequenceCounterexample, pr *SequencePromoted) {
+func (e *engine) rerunPromotedSequence(ctx context.Context, ce SequenceCounterexample, pr *Promoted) {
 	fail := func(reason string) { pr.Rerun, pr.Reason = ReplayDiscarded, reason }
 	data, err := os.ReadFile(pr.File)
 	if err != nil {
