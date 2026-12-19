@@ -36,6 +36,7 @@ type column struct {
 	file   *fileSource
 	asText bool
 	each   *column
+	hints  []int64
 }
 
 func (c *column) item() *column {
@@ -64,7 +65,7 @@ const (
 	maxInt64 = 1<<63 - 1
 )
 
-func (c *column) targets(g *gen) []func(*gen) value {
+func (c *column) targets(g *gen, mined int) []func(*gen) value {
 	var out []func(*gen) value
 	switch d := c.dom; {
 	case d.Int != nil:
@@ -83,6 +84,11 @@ func (c *column) targets(g *gen) []func(*gen) value {
 			add(b+1, b < maxInt64)
 		}
 		add(nearestZero(lo, hi), true)
+		declared := len(nums)
+		for _, b := range c.hints {
+			add(b, true)
+		}
+		nums = nums[:min(len(nums), declared+mined)]
 		for _, v := range nums {
 			out = append(out, func(*gen) value { return value{num: v} })
 		}

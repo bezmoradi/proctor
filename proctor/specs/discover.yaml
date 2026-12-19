@@ -230,11 +230,11 @@ scenarios:
             $.stdout_json.counterexamples: []
             $.stdout_json.families[0].executed: 5
             $.stdout_json.implications:
-              - { id: boxes-row, on: ORD-T01, status: exercised, facts: 8, applied: 8, held: 7, failed: 1 }
+              - { id: boxes-row, on: ORD-T01, status: exercised, facts: 8, applied: 8, held: 6, failed: 2 }
               - { id: boxes-scenario, on: ORD-001, status: exercised, facts: 1, applied: 1, held: 0, failed: 1 }
             $.stdout_json.implication_counterexamples:
               - { implication: boxes-scenario, on: ORD-001, scenario: ORD-001, step: order, assertion: { step: order, kind: at_least, target: $.stdout_json.boxes, message: "below the bound: expected at least 1, got 0" } }
-              - { implication: boxes-row, on: ORD-T01, scenario: gen-1-2, table: ORD-T01, row: { row: "[gen-1-2, 1]" }, step: case, assertion: { step: case, kind: at_least, target: $.stdout_json.boxes, message: "below the bound: expected at least 1, got 0" } }
+              - { implication: boxes-row, on: ORD-T01, scenario: gen-1-2, table: ORD-T01, row: { row: "[gen-1-2, 1]" }, step: case, assertion: { step: case, kind: at_least, target: $.stdout_json.boxes, message: "below the bound: expected at least 1, got 0" }, also_failed: [gen-1-4] }
             $.stdout_json.summary: found no counterexample in 5 generated cases that ran, from seeds 1; implications found 2 counterexample(s) in 9 fact(s), 2 of 2 implication(s) exercised
       - id: terminal
         do: cli.run
@@ -244,7 +244,7 @@ scenarios:
           equal: { $.exit_code: 1 }
           contains:
             $.stdout_text:
-              - "  implication boxes-row on ORD-T01: exercised; 8 fact(s), if matched 8, then held 7, failed 1\n"
+              - "  implication boxes-row on ORD-T01: exercised; 8 fact(s), if matched 8, then held 6, failed 2\n"
               - "IMPLICATION  boxes-row on ORD-T01, scenario gen-1-2, step case: at_least $.stdout_json.boxes: below the bound: expected at least 1, got 0\n  row: [gen-1-2, 1]\n"
 
   - id: DSC-014
@@ -1132,10 +1132,10 @@ scenarios:
             $.stdout_json.counterexamples[0].shrunk.row: "[gen-1-5, éééééééééé]"
             $.stdout_json.counterexamples[0].shrink.result: minimal
             $.stdout_json.counterexamples[1].table: COUNT-T01
-            $.stdout_json.counterexamples[1].case: gen-1-9
-            $.stdout_json.counterexamples[1].original.row: "[gen-1-9, 12]"
-            $.stdout_json.counterexamples[1].also_failed: [gen-1-7, gen-1-10, gen-1-12]
-            $.stdout_json.counterexamples[1].shrunk.row: "[gen-1-9, 10]"
+            $.stdout_json.counterexamples[1].case: gen-1-11
+            $.stdout_json.counterexamples[1].original.row: "[gen-1-11, 12]"
+            $.stdout_json.counterexamples[1].also_failed: [gen-1-9, gen-1-12]
+            $.stdout_json.counterexamples[1].shrunk.row: "[gen-1-11, 10]"
             $.stdout_json.counterexamples[1].shrink.result: minimal
           length: { $.stdout_json.counterexamples: 2 }
 
@@ -1171,7 +1171,7 @@ scenarios:
             $.stdout_json.counterexamples[0].shrunk.row: "[gen-1-19, 'é ']"
             $.stdout_json.counterexamples[0].shrink.result: minimal
             $.stdout_json.counterexamples[1].table: FEE-T01
-            $.stdout_json.counterexamples[1].shrunk.row: '[gen-1-32, "1000"]'
+            $.stdout_json.counterexamples[1].shrunk.row: '[gen-1-35, "1000"]'
             $.stdout_json.counterexamples[1].shrink.result: minimal
             $.stdout_json.families[1].discarded: 0
           length: { $.stdout_json.counterexamples: 2 }
@@ -1275,11 +1275,11 @@ scenarios:
         expect:
           equal:
             $.exit_code: 1
-            $.stdout_json.counterexamples[0].shrunk.row: '[gen-1-4, "500"]'
+            $.stdout_json.counterexamples[0].shrunk.row: '[gen-1-6, "500"]'
             $.stdout_json.counterexamples[1].case: gen-1-7
             $.stdout_json.counterexamples[1].original.row: '[gen-1-7, "303"]'
             $.stdout_json.counterexamples[1].shrunk.row: '[gen-1-7, "300"]'
-            $.stdout_json.counterexamples[1].found_while_shrinking: gen-1-4
+            $.stdout_json.counterexamples[1].found_while_shrinking: gen-1-6
             $.stdout_json.counterexamples[1].assertion.kind: equal
             $.stdout_json.counterexamples[1].shrink.result: minimal
           length: { $.stdout_json.counterexamples: 2 }
@@ -1298,7 +1298,7 @@ scenarios:
             $.stdout_json.counterexamples[0].shrunk.row: "[gen-1-13, '[1,-1]']"
             $.stdout_json.counterexamples[0].shrink: { result: minimal, attempts: 20 }
             $.stdout_json.counterexamples[1].table: LIMIT-T01
-            $.stdout_json.counterexamples[1].shrunk.row: '[gen-1-24, "1000"]'
+            $.stdout_json.counterexamples[1].shrunk.row: '[gen-1-27, "1000"]'
             $.stdout_json.counterexamples[1].shrink: { result: minimal, attempts: 31 }
           length: { $.stdout_json.counterexamples: 2 }
 
@@ -1327,8 +1327,8 @@ scenarios:
         expect:
           equal:
             $.exit_code: 1
-            $.stdout_json.counterexamples[0].original.row: '[gen-1-26, "31394", "84831"]'
-            $.stdout_json.counterexamples[0].shrunk.row: '[gen-1-26, "21475", "100000"]'
+            $.stdout_json.counterexamples[0].original.row: '[gen-1-29, "31394", "84831"]'
+            $.stdout_json.counterexamples[0].shrunk.row: '[gen-1-29, "21475", "100000"]'
             $.stdout_json.counterexamples[0].shrink: { result: minimal, attempts: 75 }
           length: { $.stdout_json.counterexamples: 1 }
 
@@ -1390,3 +1390,19 @@ scenarios:
             $.stdout_json.counterexamples[0].shrunk.row: '[gen-1-1, ''SSVK\}(Dk)b5G,-BwI@'']'
             $.stdout_json.counterexamples[0].shrink: { result: flaky, attempts: 15, reason: "run again after shrinking, the shrunk row passed, so the original row, which failed twice, is kept" }
           length: { $.stdout_json.counterexamples: 1 }
+
+  - id: DSC-122
+    name: an int column's first values include the numbers one below and above each value the table's rows give it, and each whole number in a catalogue requirement that names the table with its neighbours, so defects just past a row's 1000 and a requirement's 5000 are found without a boundaries key
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-hints/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.counterexamples[0].shrunk.row: '[gen-1-1, "1001"]'
+            $.stdout_json.counterexamples[0].assertion.kind: at_least
+            $.stdout_json.counterexamples[1].shrunk.row: '[gen-1-4, "5001"]'
+            $.stdout_json.counterexamples[1].assertion.kind: equal
+          length: { $.stdout_json.counterexamples: 2 }

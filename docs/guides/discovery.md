@@ -63,7 +63,7 @@ Each column but the first, which holds the case id, gets one domain. The values 
 
 | Domain | Values tried first | Then |
 |---|---|---|
-| `int` | `min`, `max`, each of `boundaries` with the values one below and one above it inside the range, and the value nearest 0 in the range | values drawn evenly from `min` to `max` |
+| `int` | `min`, `max`, each of `boundaries` with the values one below and one above it inside the range, and the value nearest 0 in the range; then, up to a quarter of the table's cases for the seed and inside the range, the values one below and one above each of the column's cells in the table's `rows`, whose own value the row already checks, and each whole number in the `requirement` of each `catalogue` entry whose `checked_by` names the table or one of its cases, with the values one below and one above it, since a value someone wrote down is often where the behavior changes | values drawn evenly from `min` to `max` |
 | `text` | the empty text when `min` is 0, texts of length `min`, `min`+1, `max` and `max`-1, each of one class, and a text of each listed class | texts of a random length, short more often than long, from a random mix of the listed classes |
 | `enum` | each value in turn | values drawn evenly |
 | `file` | a copy of `from` with one edit, and one with `edits` edits | a copy with 1 to `edits` edits |

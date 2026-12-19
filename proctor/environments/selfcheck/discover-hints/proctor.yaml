@@ -1,0 +1,17 @@
+project: discover-hints
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        discount:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-hints/app/discount.sh]
+          kind: observe
+          targets: [discounts]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh

@@ -16,4 +16,4 @@ tables:
     columns: [case, amount]
     rows:
       - [L-001, "0"]
-      - [L-002, "999"]
+      - [L-002, "500"]

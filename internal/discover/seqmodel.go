@@ -195,7 +195,7 @@ func (en *seqEntry) draw(g *gen, op string, drawn map[string][]value) seqStep {
 	for _, n := range names {
 		col := en.cols[n]
 		if en.targets[n] == nil {
-			en.targets[n] = col.targets(g)
+			en.targets[n] = col.targets(g, 0)
 		}
 		switch t, before := en.targets[n], drawn[n]; {
 		case len(before) > 0 && g.intn(4) == 0:

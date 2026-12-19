@@ -38,7 +38,7 @@ func Samples(src integrity.Source, rep *integrity.Report) (*Sample, error) {
 		targets := make([][]func(*gen) value, len(f.cols))
 		n := 1
 		for i, col := range f.cols {
-			targets[i] = col.targets(g)
+			targets[i] = col.targets(g, len(col.hints))
 			n = max(n, len(targets[i]))
 		}
 		rows := make([]*row, 0, n)

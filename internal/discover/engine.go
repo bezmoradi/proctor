@@ -591,6 +591,9 @@ func (e *engine) families() ([]*family, error) {
 			rep: &Family{Table: cf.Table, Specification: r.spec, Seeds: []SeedCounts{}, MaxDiscard: cf.MaxDiscard, Exercised: []string{}}}
 		for ci, name := range r.table.Columns[1:] {
 			col := &column{name: name, dom: cf.Domains[name], asText: textColumn(r.table, ci+1)}
+			if col.dom.Int != nil {
+				col.hints = e.hints(r.table, ci+1)
+			}
 			if d := col.dom.File; d != nil {
 				data, err := e.read(e.root + "/" + d.From)
 				if err != nil {
@@ -649,7 +652,7 @@ func (e *engine) generate(ctx context.Context) {
 			g := newGen(seed, f.cfg.Table)
 			targets := make([][]func(*gen) value, len(f.cols))
 			for i, col := range f.cols {
-				targets[i] = col.targets(g)
+				targets[i] = col.targets(g, (n+3)/4)
 			}
 			made := 0
 			for made < n && e.haltReason(ctx) == "" {
