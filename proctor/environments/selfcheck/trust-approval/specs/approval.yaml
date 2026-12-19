@@ -190,3 +190,53 @@ scenarios:
         expect:
           equal: { $.exit_code: 4, $.stdout_json.trust.suppressions_added: [{ path: app/blob.go, line: 4 }] }
           matches: { "$.stdout_json.violations[1]": "INT-26: the tested commit adds 1 suppression in application code \\(app/blob\\.go:4\\), .*" }
+
+  - id: APR-008
+    name: a file moved out of documentation, or copied from a protected file or from application code, into application code counts its suppressions as added, listed by proctor diff and refused INT-26 by an authoritative rehearsal; a file of application code renamed without a change adds none
+    steps:
+      - id: diff-moved-from-documentation
+        do: cli.run
+        with: { command: diff-movedoc }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.diff.weakenings: [{ scenario: "", file: app/run.go, kind: suppression_added, detail: 'line 4 adds //nolint: "c.Close() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }]
+      - id: rehearse-moved-from-documentation
+        do: cli.run
+        with: { command: rehearse-movedoc }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 4, $.stdout_json.trust.suppressions_added: [{ path: app/run.go, line: 4 }] }
+          length: { $.stdout_json.violations: 2 }
+          matches: { "$.stdout_json.violations[1]": "INT-26: the tested commit adds 1 suppression in application code \\(app/run\\.go:4\\), .*" }
+      - id: diff-copied-from-protected
+        do: cli.run
+        with: { command: diff-copyprotected }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.diff.weakenings: [{ scenario: "", file: app/close.go, kind: suppression_added, detail: 'line 4 adds //nolint: "c.Close() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }]
+      - id: rehearse-copied-from-protected
+        do: cli.run
+        with: { command: rehearse-copyprotected }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 4, $.stdout_json.trust.suppressions_added: [{ path: app/close.go, line: 4 }] }
+          length: { $.stdout_json.violations: 2 }
+          matches: { "$.stdout_json.violations[1]": "INT-26: the tested commit adds 1 suppression in application code \\(app/close\\.go:4\\), .*" }
+      - id: diff-copied-within-application
+        do: cli.run
+        with: { command: diff-copyapp }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.diff.weakenings: [{ scenario: "", file: app/copy.go, kind: suppression_added, detail: 'line 4 adds //nolint: "c.Close() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }]
+      - id: diff-renamed-within-application
+        do: cli.run
+        with: { command: diff-renameapp }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json.diff.weakenings: [] }

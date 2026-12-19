@@ -309,6 +309,48 @@ drivers:
           fixed_env: { PROCTOR_NO_UPDATE_CHECK: "1" }
           kind: observe
           targets: [approval]
+        diff-movedoc:
+          program: proctor
+          args: [diff, --base, origin/main, --head, HEAD, --json]
+          dir: ${instance.dir}/move-movedoc
+          fixed_env: { PROCTOR_NO_UPDATE_CHECK: "1" }
+          kind: observe
+          targets: [approval]
+        diff-copyprotected:
+          program: proctor
+          args: [diff, --base, origin/main, --head, HEAD, --json]
+          dir: ${instance.dir}/move-copyprotected
+          fixed_env: { PROCTOR_NO_UPDATE_CHECK: "1" }
+          kind: observe
+          targets: [approval]
+        diff-renameapp:
+          program: proctor
+          args: [diff, --base, origin/main, --head, HEAD, --json]
+          dir: ${instance.dir}/move-renameapp
+          fixed_env: { PROCTOR_NO_UPDATE_CHECK: "1" }
+          kind: observe
+          targets: [approval]
+        diff-copyapp:
+          program: proctor
+          args: [diff, --base, origin/main, --head, HEAD, --json]
+          dir: ${instance.dir}/move-copyapp
+          fixed_env: { PROCTOR_NO_UPDATE_CHECK: "1" }
+          kind: observe
+          targets: [approval]
+        rehearse-movedoc:
+          program: proctor
+          args: [run, --authoritative, --rehearse, --base, origin/main, --report, "${instance.dir}/rehearse-movedoc.json", --json]
+          dir: ${instance.dir}/move-movedoc
+          fixed_env: { PROCTOR_NO_UPDATE_CHECK: "1" }
+          kind: observe
+          targets: [approval]
+        rehearse-copyprotected:
+          program: proctor
+          args: [run, --authoritative, --rehearse, --base, origin/main, --report, "${instance.dir}/rehearse-copyprotected.json", --json]
+          dir: ${instance.dir}/move-copyprotected
+          fixed_env: { PROCTOR_NO_UPDATE_CHECK: "1" }
+          kind: observe
+          targets: [approval]
         approve-rootconfig:
           program: proctor
           args: [ci, approval, -c, proctor.yaml]

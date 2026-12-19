@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
 )
 
@@ -78,15 +79,24 @@ type addedSuppression struct {
 
 func suppressionsAdded(repo Source, configPath string, extra []string, b, h tamperSide) ([]Weakening, []Suppression, error) {
 	root := path.Dir(configPath)
-	baseOIDs := map[string]bool{}
-	for _, e := range b.tree {
-		baseOIDs[e.OID] = true
+	scanned := func(p string, e gitrepo.Entry) bool {
+		return e.Regular() && !integrity.Protected(p, root, extra) && !suppressionDocExtensions[strings.ToLower(path.Ext(p))]
+	}
+	movedAway := map[string]int{}
+	for p, e := range b.tree {
+		if _, kept := h.tree[p]; !kept && scanned(p, e) {
+			movedAway[e.OID]++
+		}
 	}
 	var out []Weakening
 	var lines []Suppression
 	for _, p := range sortedKeys(h.tree) {
 		e := h.tree[p]
-		if !e.Regular() || integrity.Protected(p, root, extra) || suppressionDocExtensions[strings.ToLower(path.Ext(p))] || !changedEntry(b.tree, h.tree, p) || baseOIDs[e.OID] {
+		if !scanned(p, e) || !changedEntry(b.tree, h.tree, p) {
+			continue
+		}
+		if movedAway[e.OID] > 0 {
+			movedAway[e.OID]--
 			continue
 		}
 		now, err := repo.Blob(e.OID)
