@@ -691,13 +691,29 @@ func (e *engine) caught(list []*found, f *family, rw *row, sig Assertion, left s
 	for _, fd := range list {
 		if fd.fam == f && fd.sig.same(sig) && e.out.Counterexamples[fd.at].Invariant == left {
 			ce := &e.out.Counterexamples[fd.at]
-			ce.Also = append(ce.Also, rw.id)
+			if !f.simpler(rw, fd.row) {
+				ce.Also = append(ce.Also, rw.id)
+				return list
+			}
+			ce.Also = append(ce.Also, ce.Case)
+			ce.Seed, ce.Case, ce.Original, ce.Shrunk = rw.seed, rw.id, rw.report(), rw.report()
+			fd.row = rw
 			return list
 		}
 	}
 	e.out.Counterexamples = append(e.out.Counterexamples, Counterexample{Table: f.cfg.Table, Specification: f.ref.spec, Seed: rw.seed, Case: rw.id, Assertion: sig, Invariant: left,
 		Original: rw.report(), Shrunk: rw.report()})
 	return append(list, &found{fam: f, row: rw, sig: sig, at: len(e.out.Counterexamples) - 1})
+}
+
+func (f *family) simpler(a, b *row) bool {
+	for i, col := range f.cols {
+		sa, sb := col.size(a.vals[i]), col.size(b.vals[i])
+		if sa != sb {
+			return sa[0] < sb[0] || sa[0] == sb[0] && sa[1] < sb[1]
+		}
+	}
+	return false
 }
 
 func (e *engine) writeFiles(rw *row) error {

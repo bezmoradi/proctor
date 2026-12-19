@@ -335,7 +335,13 @@ func (e *engine) seqCaught(list []*seqFound, en *seqEntry, seed int64, id string
 	for _, fd := range list {
 		if fd.en == en && e.out.SequenceCounterexamples[fd.at].Catch.same(c) {
 			ce := &e.out.SequenceCounterexamples[fd.at]
-			ce.Also = append(ce.Also, id)
+			if c.Step >= len(ce.Shrunk) {
+				ce.Also = append(ce.Also, id)
+				return list
+			}
+			ce.Also = append(ce.Also, ce.Case)
+			ce.Seed, ce.Case, ce.Catch, ce.Original, ce.Shrunk = seed, id, c, slices.Clone(ops), slices.Clone(ops[:c.Step])
+			fd.ops = ops
 			return list
 		}
 	}

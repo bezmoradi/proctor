@@ -16,6 +16,11 @@ const (
 	classSpaces  = "spaces"
 )
 
+const (
+	unicodeFrom     rune = 0xA0
+	simplestUnicode rune = 'é'
+)
+
 type value struct {
 	text  []rune
 	num   int64
@@ -171,7 +176,7 @@ func charOf(g *gen, class string, at int) rune {
 	case classUnicode:
 		switch at % 3 {
 		case 0:
-			return rune(0xA0 + g.intn(0x800-0xA0))
+			return unicodeFrom + rune(g.intn(int(0x800-unicodeFrom)))
 		case 1:
 			r := rune(0x800 + g.intn((0xD800-0x800)+(0xFFFE-0xE000)))
 			if r >= 0xD800 {
@@ -247,7 +252,7 @@ func textHas(t []rune, class string) bool {
 	case classControl:
 		return slices.ContainsFunc(t, isControl)
 	case classUnicode:
-		return slices.ContainsFunc(t, func(r rune) bool { return r >= 0xA0 })
+		return slices.ContainsFunc(t, func(r rune) bool { return r >= unicodeFrom })
 	}
 	return slices.ContainsFunc(t, isAscii)
 }
@@ -309,12 +314,34 @@ func (c *column) candidates(v value) func(k int) (value, bool) {
 	}
 }
 
+func (c *column) size(v value) [2]uint64 {
+	switch d := c.dom; {
+	case d.Int != nil:
+		t := nearestZero(*d.Int.Min, *d.Int.Max)
+		if v.num > t {
+			return [2]uint64{uint64(v.num) - uint64(t)}
+		}
+		return [2]uint64{uint64(t) - uint64(v.num)}
+	case d.Text != nil:
+		return [2]uint64{uint64(len(v.text)), uint64(len(string(v.text)))}
+	case d.Enum != nil:
+		return [2]uint64{uint64(v.index)}
+	case v.file == nil:
+		return [2]uint64{}
+	}
+	return [2]uint64{uint64(len(v.file.edits))}
+}
+
 func (c *column) textCandidates(t []rune) func(k int) (value, bool) {
 	lo, n := *c.dom.Text.Min, len(t)
 	ascii := slices.Contains(c.dom.Text.Classes, classAscii)
 	plain := func(s []rune, i int) {
-		if ascii && isAscii(s[i]) {
+		switch r := s[i]; {
+		case r == ' ' || isControl(r):
+		case ascii:
 			s[i] = 'a'
+		case r >= unicodeFrom:
+			s[i] = simplestUnicode
 		}
 	}
 	return func(k int) (value, bool) {

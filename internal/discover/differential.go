@@ -209,7 +209,14 @@ func (e *engine) tally(dt *DiffTable, list []*diffFound, f *family, rw *row, c c
 		do := e.out.Differential
 		for _, fd := range list {
 			if fd.cmp.step == c.step && fd.cmp.path == c.path {
-				do.Counterexamples[fd.at].Also = append(do.Counterexamples[fd.at].Also, rw.id)
+				d := &do.Counterexamples[fd.at]
+				if !f.simpler(rw, fd.row) {
+					d.Also = append(d.Also, rw.id)
+					return list
+				}
+				d.Also = append(d.Also, d.Case)
+				d.Seed, d.Case, d.Application, d.Reference, d.Original, d.Shrunk = rw.seed, rw.id, c.app, c.ref, rw.report(), rw.report()
+				fd.row, fd.cmp = rw, c
 				return list
 			}
 		}
