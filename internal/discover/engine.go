@@ -306,7 +306,7 @@ func (e *engine) ref(table string) (*tableRef, error) {
 		r.keys = map[string]bool{}
 		for i := range r.table.Rows {
 			if n := &r.table.Rows[i]; n.Kind == yaml.SequenceNode && len(n.Content) > 1 {
-				key, err := cellsKey(n.Content[1:], nil)
+				key, err := cellsKey(n.Content[1:], nil, nil)
 				if err != nil {
 					return nil, fmt.Errorf("%s: table %s row %d: %w", r.spec, table, i+1, err)
 				}
@@ -423,9 +423,13 @@ func flow(n *yaml.Node) (string, error) {
 	return strings.TrimSuffix(string(data), "\n"), nil
 }
 
-func cellsKey(cells []*yaml.Node, files map[int][]byte) (string, error) {
+func cellsKey(cells []*yaml.Node, files map[int][]byte, unwritten map[int]string) (string, error) {
 	parts := make([]string, len(cells))
 	for i, c := range cells {
+		if k, ok := unwritten[i]; ok {
+			parts[i] = k
+			continue
+		}
 		if data, ok := files[i]; ok {
 			sum := sha256.Sum256(data)
 			parts[i] = "file:" + hex.EncodeToString(sum[:])
@@ -789,14 +793,20 @@ func (e *engine) build(f *family, id string, seed int64, vals []value) (*row, er
 	rw := &row{id: id, seed: seed, vals: vals, node: &yaml.Node{Kind: yaml.SequenceNode, Style: yaml.FlowStyle}}
 	rw.node.Content = append(rw.node.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: id})
 	contents := map[int][]byte{}
+	unwritten := map[int]string{}
 	for i, col := range f.cols {
 		v := vals[i]
 		p := ""
 		if col.file != nil {
 			if v.file == nil || v.file.problem != "" {
 				rw.bad = "column " + col.name + ": the file couldn't be built from " + col.file.from
+				unwritten[i] = "unbuilt:"
 				if v.file != nil {
 					rw.bad += ": " + v.file.problem
+					unwritten[i] += v.file.problem
+					for _, ed := range v.file.edits {
+						unwritten[i] += "\x00" + ed.String()
+					}
 				}
 				rw.node.Content = append(rw.node.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: ""})
 				continue
@@ -812,12 +822,13 @@ func (e *engine) build(f *family, id string, seed int64, vals []value) (*row, er
 		cell, err := col.cell(v, p, true)
 		if err != nil {
 			rw.bad = err.Error()
+			unwritten[i] = "unwritten:" + v.key()
 			cell = &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: ""}
 		}
 		rw.node.Content = append(rw.node.Content, cell)
 		rw.hits = append(rw.hits, col.hits(v)...)
 	}
-	key, err := cellsKey(rw.node.Content[1:], contents)
+	key, err := cellsKey(rw.node.Content[1:], contents, unwritten)
 	if err != nil {
 		return nil, fmt.Errorf("table %s case %s: %w", f.cfg.Table, id, err)
 	}

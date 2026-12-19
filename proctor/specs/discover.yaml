@@ -1533,3 +1533,29 @@ scenarios:
         expect:
           equal: { $.exit_code: 3 }
           contains: { $.stdout_text: "INVALID   DSC-10  proctor/environments/selfcheck/discover-list-nan/discovery.yaml: cases: the first generated rows couldn't be made to check them: table ECHO-T35 case gen-1-1: column items: its list couldn't be written as JSON text: json: unsupported value: NaN\n" }
+
+  - id: DSC-131
+    name: each generated row whose list can't be written, such as one holding an enum's .nan, is discarded with its reason, and only a row drawn with the same values counts as a duplicate, so the counts match a campaign whose sixth enum value can be written
+    steps:
+      - id: counts
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-list-nan-rows/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: no_counterexample
+            $.stdout_json.families[0].generated: 40
+            $.stdout_json.families[0].duplicate: 15
+            $.stdout_json.families[0].discarded: 9
+            $.stdout_json.families[0].executed: 16
+            $.stdout_json.families[0].discards:
+              - { case: gen-1-6, reason: "column items: its list couldn't be written as JSON text: json: unsupported value: NaN" }
+              - { case: gen-1-8, reason: "column items: its list couldn't be written as JSON text: json: unsupported value: NaN" }
+              - { case: gen-1-13, reason: "column items: its list couldn't be written as JSON text: json: unsupported value: NaN" }
+              - { case: gen-1-16, reason: "column items: its list couldn't be written as JSON text: json: unsupported value: NaN" }
+              - { case: gen-1-21, reason: "column items: its list couldn't be written as JSON text: json: unsupported value: NaN" }
+              - { case: gen-1-22, reason: "column items: its list couldn't be written as JSON text: json: unsupported value: NaN" }
+              - { case: gen-1-27, reason: "column items: its list couldn't be written as JSON text: json: unsupported value: NaN" }
+              - { case: gen-1-30, reason: "column items: its list couldn't be written as JSON text: json: unsupported value: NaN" }
+              - { case: gen-1-40, reason: "column items: its list couldn't be written as JSON text: json: unsupported value: NaN" }
