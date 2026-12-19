@@ -897,7 +897,7 @@ func (e *engine) shrinkOne(ctx context.Context, list []*found, at int, nexts map
 	return list
 }
 
-const confirmRuns = 2
+const confirmRuns = 5
 
 func rowOutcome(r rowResult) string {
 	switch r.status {

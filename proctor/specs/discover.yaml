@@ -1249,7 +1249,7 @@ scenarios:
             $.exit_code: 1
             $.stdout_json.families[0].required: [{ class: items.empty, exercised: true }, { class: items.max, exercised: true }, { class: items.duplicates, exercised: true }]
             $.stdout_json.counterexamples[0].shrunk.row: "[gen-1-2, '[0,0,0,0]']"
-            $.stdout_json.counterexamples[0].shrink: { result: minimal, attempts: 7 }
+            $.stdout_json.counterexamples[0].shrink: { result: minimal, attempts: 10 }
           length: { $.stdout_json.counterexamples: 1 }
 
   - id: DSC-113
@@ -1296,14 +1296,14 @@ scenarios:
             $.exit_code: 1
             $.stdout_json.counterexamples[0].table: PAIR-T01
             $.stdout_json.counterexamples[0].shrunk.row: "[gen-1-13, '[1,-1]']"
-            $.stdout_json.counterexamples[0].shrink: { result: minimal, attempts: 17 }
+            $.stdout_json.counterexamples[0].shrink: { result: minimal, attempts: 20 }
             $.stdout_json.counterexamples[1].table: LIMIT-T01
             $.stdout_json.counterexamples[1].shrunk.row: '[gen-1-24, "1000"]'
-            $.stdout_json.counterexamples[1].shrink: { result: minimal, attempts: 28 }
+            $.stdout_json.counterexamples[1].shrink: { result: minimal, attempts: 31 }
           length: { $.stdout_json.counterexamples: 2 }
 
   - id: DSC-116
-    name: a shrunk row is run twice more after shrinking, and when the second of those runs passes the shrink is flaky and the original row, which failed twice, is kept
+    name: a shrunk row is run again after shrinking, and when one of those runs, here the second, passes the shrink is flaky and the original row, which failed twice, is kept
     steps:
       - id: json
         do: cli.run
@@ -1329,7 +1329,7 @@ scenarios:
             $.exit_code: 1
             $.stdout_json.counterexamples[0].original.row: '[gen-1-26, "31394", "84831"]'
             $.stdout_json.counterexamples[0].shrunk.row: '[gen-1-26, "21475", "100000"]'
-            $.stdout_json.counterexamples[0].shrink: { result: minimal, attempts: 72 }
+            $.stdout_json.counterexamples[0].shrink: { result: minimal, attempts: 75 }
           length: { $.stdout_json.counterexamples: 1 }
 
   - id: DSC-118
@@ -1345,7 +1345,7 @@ scenarios:
             $.stdout_json.sequence_counterexamples[0].case: seq-1-5
             $.stdout_json.sequence_counterexamples[0].original: ["get {key: a}", "put {key: b, value: 0}", "put {key: b, value: 3}", "del {key: b}", "get {key: b}", "get {key: b}", "put {key: b, value: 2}", "get {key: b}", "del {key: b}", "del {key: b}"]
             $.stdout_json.sequence_counterexamples[0].shrunk: ["put {key: a, value: 0}", "put {key: a, value: 0}", "del {key: a}", "put {key: a, value: 1}", "get {key: a}"]
-            $.stdout_json.sequence_counterexamples[0].shrink: { result: minimal, attempts: 38 }
+            $.stdout_json.sequence_counterexamples[0].shrink: { result: minimal, attempts: 41 }
           length: { $.stdout_json.sequence_counterexamples: 1 }
 
   - id: DSC-119
@@ -1359,7 +1359,7 @@ scenarios:
           equal:
             $.exit_code: 1
             $.stdout_json.sequence_counterexamples[0].shrunk: ["put {key: a, value: 0}", "put {key: a, value: 3}", "get {key: a}"]
-            $.stdout_json.sequence_counterexamples[0].shrink: { result: minimal, attempts: 13 }
+            $.stdout_json.sequence_counterexamples[0].shrink: { result: minimal, attempts: 16 }
           length: { $.stdout_json.sequence_counterexamples: 1 }
 
   - id: DSC-120
@@ -1374,5 +1374,19 @@ scenarios:
             $.exit_code: 1
             $.stdout_json.sequence_counterexamples[0].case: seq-3-7
             $.stdout_json.sequence_counterexamples[0].shrunk: ["transfer {amount: 1, from: A, to: A}", total]
-            $.stdout_json.sequence_counterexamples[0].shrink: { result: minimal, attempts: 20 }
+            $.stdout_json.sequence_counterexamples[0].shrink: { result: minimal, attempts: 23 }
           length: { $.stdout_json.sequence_counterexamples: 1 }
+
+  - id: DSC-121
+    name: a shrunk row is run up to five times more after shrinking, so a row that fails its first five runs and then passes is flaky, not minimal, and the original row is kept
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-flaky-late/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.counterexamples[0].shrunk.row: '[gen-1-1, ''SSVK\}(Dk)b5G,-BwI@'']'
+            $.stdout_json.counterexamples[0].shrink: { result: flaky, attempts: 15, reason: "run again after shrinking, the shrunk row passed, so the original row, which failed twice, is kept" }
+          length: { $.stdout_json.counterexamples: 1 }
