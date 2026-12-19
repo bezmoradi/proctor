@@ -1,3 +1,5 @@
 specifications:
   - id: words
     path: specs/words.yaml
+  - id: leave
+    path: specs/leave.yaml

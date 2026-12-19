@@ -164,14 +164,16 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	if o.replay == "" {
 		ci.opt.Implications = rep.Discovery.Implications
 	}
+	if len(rep.Discovery.Faults) > 0 || len(replay.faults) > 0 {
+		ci.opt.KeepFacts = true
+	}
 	plan := discover.Plan{
 		RepoDir: repo.Dir(), Files: files, ConfigPath: rep.ConfigPath, SharedDir: ci.shared, Copy: ci.env,
 		Prepare: ci.prepare, PrepareLock: ci.prepareLock, Campaign: rep.Discovery, Replay: replay.counterexamples, ReplaySeqs: replay.sequences, ReplayFrom: o.replay, Promote: promote,
 		ReplayFaults: replay.faults, ReplayDifferences: replay.differences,
 		Describe: assertionText,
 		Run: func(ctx context.Context, dir string, env map[string]string, rep *integrity.Report, specs []runner.SpecFile, derived bool) (*runner.Outcome, error) {
-			ci.opt.Derived = derived
-			return ci.run(ctx, rep, specs, dir, env, true)
+			return ci.run(ctx, rep, specs, dir, env, true, derived)
 		},
 	}
 	scrubs := []*runner.SharedScrub{ci.opt.Scrub}
@@ -187,10 +189,8 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		ci.opt.KeepFacts, rc.opt.KeepFacts = true, true
 		scrubs = append(scrubs, rc.opt.Scrub)
 		plan.Reference = &discover.Reference{Copy: rc.env, Run: func(ctx context.Context, dir string, env map[string]string, rep *integrity.Report, specs []runner.SpecFile, derived bool) (*runner.Outcome, error) {
-			rc.opt.Derived = derived
-			return rc.run(ctx, rep, specs, dir, env, true)
+			return rc.run(ctx, rep, specs, dir, env, true, derived)
 		}}
-		plan.Select, plan.Equal = selectFact, expr.Equal
 		plan.Show = func(v any) string {
 			text := expr.ToText(v)
 			for _, sc := range scrubs {
@@ -228,20 +228,6 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		Replay: o.replay, Promote: promote, Outcome: out,
 	}
 	return emit(func(w io.Writer, asJSON bool) int { return writeDiscover(w, stderr, asJSON, doc) })
-}
-
-func selectFact(p string, fact any) (any, bool, error) {
-	path, err := expr.ParseQuery(p)
-	if err != nil {
-		return nil, false, err
-	}
-	if !path.Wildcard() {
-		v, ok := path.Select(fact)
-		return v, ok, nil
-	}
-	got := map[string]any{}
-	path.Each(fact, func(at string, v any) { got[at] = v })
-	return got, len(got) > 0, nil
 }
 
 type savedReport struct {
@@ -405,13 +391,7 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 			}
 			fmt.Fprintf(w, "    required %s: %s\n", safe(rq.Class), state)
 		}
-		for i, d := range f.Discards {
-			if i == maxShownDiscards {
-				fmt.Fprintf(w, "    ... %d more discards in the JSON report\n", len(f.Discards)-maxShownDiscards)
-				break
-			}
-			fmt.Fprintf(w, "    discarded %s: %s\n", safe(d.Case), safe(cutLine(d.Reason)))
-		}
+		writeDiscards(w, f.Discards)
 	}
 	writeCatalogue(w, out.Catalogue)
 	writeDiscoverState(w, out)
@@ -429,7 +409,11 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 		if ce.Seed != 0 {
 			fmt.Fprintf(w, " (seed %d)", ce.Seed)
 		}
-		fmt.Fprintf(w, ": step %s: %s\n", safe(ce.Assertion.Step), safe(foundLine(ce.Assertion)))
+		if ce.Invariant != "" {
+			fmt.Fprintf(w, ": it left state behind: invariant %s: %s\n", safe(ce.Invariant), safe(foundLine(ce.Assertion)))
+		} else {
+			fmt.Fprintf(w, ": step %s: %s\n", safe(ce.Assertion.Step), safe(foundLine(ce.Assertion)))
+		}
 		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %d runs", safe(cutLine(ce.Original.Row)), safe(cutLine(ce.Shrunk.Row)), ce.Shrink.Result, ce.Shrink.Attempts)
 		if ce.Shrink.Reason != "" {
 			fmt.Fprintf(w, ": %s", safe(ce.Shrink.Reason))
@@ -474,6 +458,20 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 
 const maxShownDiscards = 10
 
+func writeDiscards(w io.Writer, discards []discover.Discard) {
+	for i, d := range discards {
+		if i == maxShownDiscards {
+			fmt.Fprintf(w, "    ... %d more discards in the JSON report\n", len(discards)-maxShownDiscards)
+			return
+		}
+		fmt.Fprintf(w, "    discarded %s: %s\n", safe(d.Case), safe(cutLine(d.Reason)))
+	}
+}
+
+func foundLine(a discover.Assertion) string {
+	return cutLine(strings.TrimSpace(a.Kind+" "+a.Target) + ": " + a.Message)
+}
+
 func countsLine(c discover.Counts) string {
 	return fmt.Sprintf("requested %d, generated %d, duplicate %d, discarded %d, ran %d (passed %d, failed %d), not run %d",
 		c.Requested, c.Generated, c.Duplicate, c.Discarded, c.Executed, c.Passed, c.Failed, c.NotRun)
@@ -490,13 +488,23 @@ func writeFaults(w io.Writer, fo *discover.FaultsOutcome) {
 	if fo == nil {
 		return
 	}
-	fmt.Fprintf(w, "\n  faults: %d run(s): %d ran, %d as expected, %d counterexample(s), %d discarded, %d not run\n", len(fo.Runs), fo.Ran, fo.AsExpected, fo.Counterexamples, fo.Discarded, fo.NotRun)
+	fmt.Fprintf(w, "\n  faults: %d run(s): %d ran, %d as expected, %d counterexample(s), %d unexercised, %d discarded, %d not run\n", len(fo.Runs), fo.Ran, fo.AsExpected, fo.Counterexamples, fo.Unexercised, fo.Discarded, fo.NotRun)
+	for _, c := range fo.Controls {
+		fmt.Fprintf(w, "    %s without a fault: %s", safe(c.Scenario), c.Status)
+		if a := c.Assertion; a != nil {
+			fmt.Fprintf(w, ": step %s: %s", safe(a.Step), safe(foundLine(*a)))
+		}
+		if c.Reason != "" {
+			fmt.Fprintf(w, ": %s", safe(cutLine(c.Reason)))
+		}
+		fmt.Fprintln(w)
+	}
 	for _, fr := range fo.Runs {
 		if fr.Verdict == discover.VerdictCounterexample {
 			continue
 		}
 		fmt.Fprintf(w, "    fault %s on %s (expect %s): %s, %s", safe(fr.Fault), safe(fr.Scenario), fr.Expect, fr.Status, fr.Verdict)
-		if fr.Verdict == discover.VerdictInconclusive && fr.Reason != "" {
+		if fr.Verdict != discover.VerdictAsExpected && fr.Reason != "" {
 			fmt.Fprintf(w, ": %s", safe(cutLine(fr.Reason)))
 		}
 		fmt.Fprintln(w)
@@ -515,8 +523,10 @@ func writeFaults(w io.Writer, fo *discover.FaultsOutcome) {
 			continue
 		}
 		fmt.Fprintf(w, "\nCOUNTEREXAMPLE  fault %s on scenario %s (expect %s): ", safe(fr.Fault), safe(fr.Scenario), fr.Expect)
-		if a := fr.Assertion; a != nil && fr.Expect == model.FaultExpectPass {
-			fmt.Fprintf(w, "step %s: %s\n", safe(a.Step), safe(cutLine(strings.TrimSpace(a.Kind+" "+a.Target)+": "+a.Message)))
+		if a := fr.Assertion; a != nil && fr.Invariant != "" {
+			fmt.Fprintf(w, "it left state behind: invariant %s: %s\n", safe(fr.Invariant), safe(foundLine(*a)))
+		} else if a != nil && fr.Expect == model.FaultExpectPass {
+			fmt.Fprintf(w, "step %s: %s\n", safe(a.Step), safe(foundLine(*a)))
 		} else {
 			fmt.Fprintf(w, "%s\n", safe(fr.Reason))
 		}
@@ -547,13 +557,7 @@ func writeDifferential(w io.Writer, do *discover.DifferentialOutcome) {
 	writeScriptTails(w, "      ", do.Up, do.Down)
 	for _, t := range do.Tables {
 		fmt.Fprintf(w, "    table %s: %d cases, compared %d, differing %d, discarded %d, not run %d\n", safe(t.Table), t.Cases, t.Compared, t.Differing, t.Discarded, t.NotRun)
-		for i, d := range t.Discards {
-			if i == maxShownDiscards {
-				fmt.Fprintf(w, "    ... %d more discards in the JSON report\n", len(t.Discards)-maxShownDiscards)
-				break
-			}
-			fmt.Fprintf(w, "    discarded %s: %s\n", safe(d.Case), safe(cutLine(d.Reason)))
-		}
+		writeDiscards(w, t.Discards)
 	}
 	for _, r := range do.Replayed {
 		fmt.Fprintf(w, "\n  replay differential %s %s (%s row): %s", safe(r.Table), safe(r.Case), r.Row, r.Status)

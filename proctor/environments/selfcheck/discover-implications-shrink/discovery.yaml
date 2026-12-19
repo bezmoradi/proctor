@@ -1,0 +1,12 @@
+version: 1
+seeds: [1]
+budget: { cases: 6, wall: 2m, shrink: 10 }
+cases:
+  - table: ORD-T01
+    domains:
+      qty: { int: { min: 1, max: 50 } }
+implications:
+  - id: qty-kept
+    on: ORD-T01
+    if: { $.exit_code: 0 }
+    then: { at_least: { $.stdout_json.qty: 1 } }

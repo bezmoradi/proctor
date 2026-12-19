@@ -55,8 +55,7 @@ func openCopyInstance(ctx context.Context, rep *integrity.Report, repoDir, prefi
 	kept := ""
 	if leftUp(home) {
 		kept = filepath.Join(base, model.InstanceNumber(inst.Index)+"."+recoverLog)
-		vars := lifecycle.ScriptEnv("PROCTOR_INSTANCE="+strconv.Itoa(inst.Index), "PROCTOR_INSTANCES=1", "PROCTOR_INSTANCE_NAME="+inst.Name,
-			"PROCTOR_INSTANCE_DIR="+inst.Dir, lifecycle.EnvFileVar+"="+filepath.Join(home, "env"), lifecycle.SharedDirVar+"="+shared, lifecycle.CheckoutVar+"="+repoDir)
+		vars := lifecycle.ScriptEnv(append(instanceVars(inst, shared), lifecycle.EnvFileVar+"="+filepath.Join(home, "env"), lifecycle.CheckoutVar+"="+repoDir)...)
 		r := runLogged(context.WithoutCancel(ctx), nil, filepath.Join(repoDir, filepath.FromSlash(envDown)), repoDir, kept, t.down, vars)
 		fmt.Fprintf(stderr, "proctor: instance %d's last run never ran its down script, so it ran first: %s; see %s\n", inst.Index, scriptLine(&r), filepath.Join(home, recoverLog))
 	}
@@ -66,8 +65,7 @@ func openCopyInstance(ctx context.Context, rep *integrity.Report, repoDir, prefi
 	}
 	ci := &copyInstance{inst: inst, shared: shared, slots: slots,
 		env: workcopy.Env{Prefix: prefix, Up: envUp, Down: envDown, LogDir: home, Marker: filepath.Join(home, upMarker), InstanceDir: inst.Dir,
-			Env: []string{"PROCTOR_INSTANCE=" + strconv.Itoa(inst.Index), "PROCTOR_INSTANCES=1", "PROCTOR_INSTANCE_NAME=" + inst.Name, "PROCTOR_INSTANCE_DIR=" + inst.Dir,
-				lifecycle.SharedDirVar + "=" + shared},
+			Env:       instanceVars(inst, shared),
 			UpTimeout: t.up, DownTimeout: t.down},
 		opt: runner.Options{ReadyTimeout: t.ready, StartTimeout: t.start, InImages: t.inImages, Homes: runner.NewDriverHomes(true), LookupEnv: os.LookupEnv, RepoDir: repoDir,
 			ProtectedRoot: rep.ProtectedRoot, Scrub: runner.NewSharedScrub()},
@@ -79,9 +77,14 @@ func openCopyInstance(ctx context.Context, rep *integrity.Report, repoDir, prefi
 	return ci, nil
 }
 
+func instanceVars(inst model.Instance, shared string) []string {
+	return []string{"PROCTOR_INSTANCE=" + strconv.Itoa(inst.Index), "PROCTOR_INSTANCES=1", "PROCTOR_INSTANCE_NAME=" + inst.Name, "PROCTOR_INSTANCE_DIR=" + inst.Dir,
+		lifecycle.SharedDirVar + "=" + shared}
+}
+
 func (ci *copyInstance) release() { ci.slots.Release() }
 
-func (ci *copyInstance) run(ctx context.Context, rep *integrity.Report, specs []runner.SpecFile, copyDir string, written map[string]string, subset bool) (*runner.Outcome, error) {
+func (ci *copyInstance) run(ctx context.Context, rep *integrity.Report, specs []runner.SpecFile, copyDir string, written map[string]string, subset, derived bool) (*runner.Outcome, error) {
 	b, err := readBinding(ci.inst.Text(model.InstanceBinding))
 	if err != nil {
 		return nil, err
@@ -94,7 +97,7 @@ func (ci *copyInstance) run(ctx context.Context, rep *integrity.Report, specs []
 		return os.LookupEnv(name)
 	}
 	opt.Checkout = copyDir
-	opt.Subset = subset
+	opt.Subset, opt.Derived = subset, derived
 	iq := newInstanceQueue(rep, specs, 1)
 	opt.Queue, opt.Placed = iq.queue, iq.placed
 	rn, err := runner.New(rep.Config, specs, b, opt)

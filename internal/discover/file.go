@@ -87,8 +87,9 @@ func (f *fileSource) edited(g *gen, n int) *fileValue {
 		if !ok {
 			break
 		}
-		applyEdit(doc.Content[0], e)
-		edits = append(edits, e)
+		if applyEdit(doc.Content[0], e) {
+			edits = append(edits, e)
+		}
 	}
 	return rendered(doc, edits)
 }

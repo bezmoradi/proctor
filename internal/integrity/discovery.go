@@ -880,13 +880,8 @@ func (f *discoveryFile) checkCatalogue() {
 }
 
 func (f *discoveryFile) checks(ref string) bool {
-	if table, id, isCase := strings.Cut(ref, "/"); isCase {
-		sc, ok := f.scenarios[id]
-		return ok && sc.Case != nil && sc.Case.Table == table && table != ""
-	}
-	_, isScenario := f.scenarios[ref]
-	_, isTable := f.tables[ref]
-	return isScenario || isTable || f.invariant[ref]
+	kind, _ := CatalogueRefs{scenarios: f.scenarios, tables: f.tables, invariants: f.invariant}.Classify(ref)
+	return kind != ""
 }
 
 func (r *Report) discoveryFeatures(used map[string]string) {

@@ -1,7 +1,6 @@
 package discover
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
@@ -14,11 +13,6 @@ const (
 	CatalogueChecked        = "checked"
 	CatalogueCounterexample = "counterexample"
 	CatalogueDrift          = "drift"
-
-	CheckScenario  = "scenario"
-	CheckTable     = "table"
-	CheckCase      = "table_case"
-	CheckInvariant = "invariant"
 
 	catalogueNotReached = "the run stopped before the catalogue's checks ran"
 	invariantUnchecked  = "no scenario of the catalogue ran, and the environment invariants are checked only around a scenario"
@@ -55,62 +49,24 @@ func newCatalogue(entries []model.CatalogueEntry) []CatalogueEntry {
 	return out
 }
 
-type catalogueIndex struct {
-	scenarios map[string]string
-	cases     map[string][]string
-	invariant map[string]bool
-}
-
-func indexCatalogue(base *integrity.Report) catalogueIndex {
-	ix := catalogueIndex{scenarios: map[string]string{}, cases: map[string][]string{}, invariant: map[string]bool{}}
-	for _, sf := range base.Specs {
-		for _, sc := range sf.Spec.Scenarios {
-			ix.scenarios[sc.ID] = sf.Path
-			if sc.Case != nil {
-				ix.cases[sc.Case.Table] = append(ix.cases[sc.Case.Table], sc.ID)
-			}
-		}
-	}
-	for _, st := range base.Config.Invariants {
-		ix.invariant[st.ID] = true
-	}
-	return ix
-}
-
-func (ix catalogueIndex) classify(ref string) (kind string, ids []string) {
-	if table, id, isCase := strings.Cut(ref, "/"); isCase {
-		if _, ok := ix.scenarios[id]; ok && table != "" {
-			return CheckCase, []string{id}
-		}
-		return "", nil
-	}
-	switch {
-	case ix.cases[ref] != nil:
-		return CheckTable, ix.cases[ref]
-	case ix.scenarios[ref] != "":
-		return CheckScenario, []string{ref}
-	case ix.invariant[ref]:
-		return CheckInvariant, nil
-	}
-	return "", nil
-}
-
 func (e *engine) catalogue() {
 	base := e.base
 	entries := e.out.Catalogue
 	if len(entries) == 0 {
 		return
 	}
-	ix := indexCatalogue(base)
+	refs := base.CatalogueRefs()
 	want := map[string]bool{}
+	cases := map[string][]string{}
 	for i := range entries {
 		for j := range entries[i].Checks {
 			ch := &entries[i].Checks[j]
-			kind, ids := ix.classify(ch.ID)
+			kind, ids := refs.Classify(ch.ID)
 			ch.Kind = kind
+			cases[ch.ID] = ids
 			for _, id := range ids {
 				want[id] = true
-				ch.Specification = ix.scenarios[id]
+				ch.Specification = e.scenarios[id].path
 			}
 		}
 	}
@@ -119,7 +75,7 @@ func (e *engine) catalogue() {
 	for i := range entries {
 		en := &entries[i]
 		for j := range en.Checks {
-			e.judgeCheck(&en.Checks[j], ix, res, inv)
+			e.judgeCheck(&en.Checks[j], cases[en.Checks[j].ID], res, inv)
 		}
 		en.Result = entryResult(en.Checks)
 		count[en.Result]++
@@ -143,27 +99,19 @@ func (e *engine) runCatalogue(base *integrity.Report, want map[string]bool) (map
 			res[id] = r
 		}
 	}
-	if e.stop != "" || e.wall.Err() != nil {
-		fill(rowResult{status: rowNotRun, reason: e.notRunReason()})
+	if why := e.haltReason(e.wall); why != "" {
+		fill(rowResult{status: rowNotRun, reason: why})
 		return res, inv
 	}
-	var specs []runner.SpecFile
-	for _, sf := range base.Specs {
-		cp := *sf.Spec
-		cp.Scenarios = nil
-		for _, sc := range sf.Spec.Scenarios {
-			if want[sc.ID] {
-				cp.Scenarios = append(cp.Scenarios, sc)
-			}
-		}
-		if len(cp.Scenarios) > 0 {
-			specs = append(specs, runner.SpecFile{Path: sf.Path, Spec: &cp})
-		}
+	specs := runner.OnlyScenarios(runSpecs(base.Specs), want)
+	if len(specs) == 0 {
+		fill(rowResult{status: rowDiscarded, reason: "no listed specification has a scenario of the catalogue's checks"})
+		return res, inv
 	}
 	run, err := e.run(e.wall, base, specs, false, nil)
 	if err != nil {
-		if se, ok := errors.AsType[*runner.SetupError](err); ok && (se.ExitCode == runner.ExitInvalid || se.ExitCode == runner.ExitIntegrity) {
-			fill(rowResult{status: rowDiscarded, reason: "refused by the drivers' checks: " + strings.Join(se.Msgs, "; ")})
+		if reason, ok := refusedByDrivers(err); ok {
+			fill(rowResult{status: rowDiscarded, reason: reason})
 			return res, inv
 		}
 		e.stop = "the catalogue's checks couldn't run: " + err.Error()
@@ -182,7 +130,7 @@ func (e *engine) runCatalogue(base *integrity.Report, want map[string]bool) (map
 		if !want[sc.ID] {
 			continue
 		}
-		res[sc.ID] = e.judge(sc)
+		res[sc.ID] = e.judge(sc).withoutCatch()
 		seen(sc.LeftStateBehind)
 		seen(sc.InvariantErrors)
 		if sc.Result != runner.NotRun {
@@ -197,18 +145,15 @@ func (e *engine) runCatalogue(base *integrity.Report, want map[string]bool) (map
 	return res, inv
 }
 
-func (e *engine) judgeCheck(ch *Check, ix catalogueIndex, res map[string]rowResult, inv invariantSeen) {
+func (e *engine) judgeCheck(ch *Check, ids []string, res map[string]rowResult, inv invariantSeen) {
 	ch.Status, ch.Reason = rowNotRun, ""
 	switch ch.Kind {
-	case CheckScenario:
-		ch.set(res[ch.ID])
-	case CheckCase:
-		_, id, _ := strings.Cut(ch.ID, "/")
-		ch.set(res[id])
-	case CheckTable:
-		e.judgeTable(ch, ix.cases[ch.ID], res)
-	case CheckInvariant:
-		judgeInvariant(ch, inv, e.describe)
+	case integrity.RefScenario, integrity.RefTableCase:
+		ch.set(res[ids[0]])
+	case integrity.RefTable:
+		e.judgeTable(ch, ids, res)
+	case integrity.RefInvariant:
+		judgeInvariant(ch, inv, e.p.Describe)
 	default:
 		ch.Reason = "the copy of the working tree has no scenario, table, table case or invariant with this id"
 	}
@@ -223,6 +168,10 @@ func (ch *Check) set(r rowResult) {
 }
 
 func (e *engine) judgeTable(ch *Check, cases []string, res map[string]rowResult) {
+	if len(cases) == 0 {
+		ch.Reason = "the table has no case in the copy of the working tree"
+		return
+	}
 	var other *rowResult
 	otherCase := ""
 	for _, id := range cases {

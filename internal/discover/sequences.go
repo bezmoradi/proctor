@@ -84,9 +84,6 @@ func (e *engine) seqEntry(cfg model.Sequence) (*seqEntry, string) {
 		return en, cfg.From + " is a case of table " + ref.sc.Case.Table + "; a sequence is made of a scenario's own steps"
 	}
 	en.rep.Specification = ref.path
-	if len(ref.sc.Cleanup) == 0 {
-		return en, "its template " + cfg.From + " has no cleanup, so a sequence can't return the state it changes: each would start where the one before stopped, and neither a catch nor a replay could be trusted; give the template a cleanup that undoes what its steps do"
-	}
 	for _, st := range ref.sc.Setup {
 		saves, _, err := stepNeeds(st)
 		if err != nil {
@@ -271,17 +268,14 @@ func (e *engine) sequences(ctx context.Context) {
 	for _, seed := range c.Seeds {
 		next := 0
 		for ei, en := range entries {
-			n := total / len(entries)
-			if ei < total%len(entries) {
-				n++
-			}
+			n := share(total, len(entries), ei)
 			if en.rep.Status == SequenceNotRun {
 				continue
 			}
 			sc := SeedCounts{Seed: seed, Requested: n}
 			g := newGen(seed, "sequence "+en.cfg.ID)
-			for made := 0; made < n; made++ {
-				if why := e.stateStop(ctx); why != "" {
+			for made := range n {
+				if why := e.haltReason(ctx); why != "" {
 					sc.NotRun += n - made
 					if en.rep.Reason == "" {
 						en.rep.Reason = why
@@ -331,27 +325,10 @@ func (e *engine) sequences(ctx context.Context) {
 	}
 	for _, en := range entries {
 		for _, sc := range en.rep.Seeds {
-			en.rep.Requested += sc.Requested
-			en.rep.Generated += sc.Generated
-			en.rep.Duplicate += sc.Duplicate
-			en.rep.Discarded += sc.Discarded
-			en.rep.Executed += sc.Executed
-			en.rep.Passed += sc.Passed
-			en.rep.Failed += sc.Failed
-			en.rep.NotRun += sc.NotRun
+			en.rep.add(sc.Counts)
 		}
 		e.out.Sequences = append(e.out.Sequences, *en.rep)
 	}
-}
-
-func (e *engine) stateStop(ctx context.Context) string {
-	switch {
-	case e.stop != "" || ctx.Err() != nil || e.wall.Err() != nil:
-		return e.notRunReason()
-	case e.dirty != "":
-		return e.dirty
-	}
-	return ""
 }
 
 func (e *engine) seqCaught(list []*seqFound, en *seqEntry, seed int64, id string, ops []string, c SequenceCatch) []*seqFound {
@@ -391,8 +368,8 @@ func (e *engine) shrinkSequence(ctx context.Context, fd *seqFound) {
 		case s.Attempts >= budget:
 			s.Result = ShrinkBudgetSpent
 			return false, true
-		case e.stateStop(ctx) != "":
-			s.Result, s.Reason = ShrinkStopped, e.stateStop(ctx)
+		case e.haltReason(ctx) != "":
+			s.Result, s.Reason = ShrinkStopped, e.haltReason(ctx)
 			return false, true
 		}
 		s.Attempts++

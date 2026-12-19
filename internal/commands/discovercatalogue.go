@@ -24,7 +24,7 @@ func writeCatalogue(w io.Writer, entries []discover.CatalogueEntry) {
 				line += ", case " + safe(ch.Case)
 			}
 			if a := ch.Assertion; a != nil {
-				line += ": step " + safe(a.Step) + ": " + safe(cutLine(strings.TrimSpace(a.Kind+" "+a.Target)+": "+a.Message))
+				line += ": step " + safe(a.Step) + ": " + safe(foundLine(*a))
 			}
 			if ch.Reason != "" {
 				line += ": " + safe(cutLine(ch.Reason))

@@ -1,0 +1,232 @@
+package discover
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"proctor/internal/integrity"
+	"proctor/internal/model"
+	"proctor/internal/runner"
+)
+
+type scenarioRef struct {
+	path string
+	spec *model.Spec
+	sc   *model.Scenario
+}
+
+const (
+	runHeld      = "held"
+	runCaught    = "caught"
+	runFailed    = "failed"
+	runDiscarded = "discarded"
+	runNotRun    = "not_run"
+)
+
+type stateRun struct {
+	status  string
+	reason  string
+	catches []CheckpointCatch
+	step    string
+	sig     Assertion
+}
+
+func (e *engine) run(ctx context.Context, rep *integrity.Report, specs []runner.SpecFile, derived bool, rows map[string]*row) (*runner.Outcome, error) {
+	out, err := e.runOn(ctx, side{dir: e.dir, env: e.env, run: e.p.Run}, rep, specs, derived)
+	if err == nil && e.imp != nil {
+		e.imp.collect(out, rows, e.p.Describe)
+	}
+	return out, err
+}
+
+func (e *engine) runOn(ctx context.Context, s side, rep *integrity.Report, specs []runner.SpecFile, derived bool) (*runner.Outcome, error) {
+	out, err := s.run(ctx, s.dir, s.env, rep, specs, derived)
+	if err != nil {
+		return nil, err
+	}
+	e.settle(out)
+	return out, nil
+}
+
+func (e *engine) settle(out *runner.Outcome) {
+	if e.dirty != "" {
+		return
+	}
+	if len(out.DirtyStart) > 0 {
+		e.dirty = "the environment invariant " + out.DirtyStart[0].ID + " already failed before a run, so what a run leaves behind can't be told apart from what an earlier run left"
+		return
+	}
+	for _, sc := range out.Scenarios {
+		for _, list := range [][]runner.StepResult{sc.LeftStateBehind, sc.InvariantErrors} {
+			for _, inv := range list {
+				if inv.Result == runner.Fail {
+					e.dirty = "the environment invariant " + inv.ID + " failed after " + sc.ID + ", so what a later run leaves behind can't be told apart from it"
+					return
+				}
+			}
+		}
+		if sc.DirtySince != "" {
+			e.dirty = "the environment was left in a state its invariants find wrong since " + sc.DirtySince + ", so what a later run leaves behind can't be told apart from it"
+			return
+		}
+	}
+}
+
+func (e *engine) leftBehind(sc runner.ScenarioResult) []CheckpointCatch {
+	var catches []CheckpointCatch
+	for _, inv := range sc.LeftStateBehind {
+		if inv.Result != runner.Fail {
+			continue
+		}
+		for _, a := range inv.Assertions {
+			if a.Result == runner.Fail {
+				catches = append(catches, CheckpointCatch{Invariant: inv.ID, Assertion: e.assertion(inv.ID, a)})
+				break
+			}
+		}
+	}
+	return catches
+}
+
+func (e *engine) haltReason(ctx context.Context) string {
+	if e.stop != "" || e.dirty != "" || ctx.Err() != nil || e.wall.Err() != nil {
+		return e.notRunReason()
+	}
+	return ""
+}
+
+func (e *engine) notRunReason() string {
+	switch {
+	case e.stop != "":
+		return e.stop
+	case e.dirty != "":
+		return e.dirty
+	case errors.Is(e.wall.Err(), context.DeadlineExceeded):
+		return "budget.wall ran out"
+	}
+	return "the run was interrupted"
+}
+
+func (e *engine) runScenario(ctx context.Context, ref scenarioRef, sc model.Scenario, derived bool) stateRun {
+	if why := e.haltReason(ctx); why != "" {
+		return stateRun{status: runNotRun, reason: why}
+	}
+	cp := *ref.spec
+	cp.Scenarios = []model.Scenario{sc}
+	out, err := e.run(e.wall, e.base, []runner.SpecFile{{Path: ref.path, Spec: &cp}}, derived, nil)
+	if err != nil {
+		if reason, ok := refusedByDrivers(err); ok {
+			return stateRun{status: runDiscarded, reason: reason}
+		}
+		e.stop = "the scenarios couldn't run: " + err.Error()
+		return stateRun{status: runNotRun, reason: e.stop}
+	}
+	return e.judgeState(out, sc.ID)
+}
+
+func (e *engine) judgeState(out *runner.Outcome, id string) stateRun {
+	i := slices.IndexFunc(out.Scenarios, func(s runner.ScenarioResult) bool { return s.ID == id })
+	if len(out.DirtyStart) > 0 || i >= 0 && out.Scenarios[i].DirtySince != "" {
+		return stateRun{status: runNotRun, reason: e.dirty}
+	}
+	if i < 0 {
+		return stateRun{status: runDiscarded, reason: "the run reported no result for it"}
+	}
+	sc := out.Scenarios[i]
+	if len(sc.InvariantErrors) > 0 {
+		return stateRun{status: runDiscarded, reason: invariantErrored(sc.InvariantErrors[0])}
+	}
+	if sc.Reason == runner.ReasonAborted && e.wall.Err() != nil {
+		return stateRun{status: runNotRun, reason: e.notRunReason()}
+	}
+	if sc.Cleanup == runner.Fail || sc.Cleanup == runner.Error {
+		return stateRun{status: runDiscarded, reason: "its cleanup step " + sc.CleanupFailure + " didn't pass"}
+	}
+	for _, st := range sc.Steps {
+		if st.Phase != runner.PhaseVerification && st.Phase != runner.PhaseSetup {
+			continue
+		}
+		if st.Result == runner.Fail && st.Phase == runner.PhaseVerification {
+			for _, a := range st.Assertions {
+				if a.Result == runner.Fail {
+					return stateRun{status: runFailed, step: st.ID, sig: e.assertion(st.ID, a)}
+				}
+			}
+		}
+		if st.Result != runner.Pass {
+			return stateRun{status: runDiscarded, reason: strings.TrimSpace(fmt.Sprintf("%s step %s didn't pass: %s %s %s", st.Phase, st.ID, st.Result, st.Reason, st.Message))}
+		}
+	}
+	if catches := e.leftBehind(sc); len(catches) > 0 {
+		return stateRun{status: runCaught, catches: catches}
+	}
+	if sc.Result == runner.Pass {
+		return stateRun{status: runHeld}
+	}
+	return stateRun{status: runDiscarded, reason: strings.TrimSpace(string(sc.Result) + " " + sc.Reason + ": " + sc.Message)}
+}
+
+func (e *engine) assertion(step string, a runner.Assertion) Assertion {
+	return Assertion{Step: step, Kind: a.Kind, Target: a.Target, Message: e.p.Describe(a)}
+}
+
+func refusedByDrivers(err error) (string, bool) {
+	se, ok := errors.AsType[*runner.SetupError](err)
+	if !ok || se.ExitCode != runner.ExitInvalid && se.ExitCode != runner.ExitIntegrity {
+		return "", false
+	}
+	return "refused by the drivers' checks: " + strings.Join(se.Msgs, "; "), true
+}
+
+func invariantErrored(st runner.StepResult) string {
+	return strings.TrimSpace("an environment invariant errored after it: " + st.ID + " " + st.Reason + " " + st.Message)
+}
+
+func writeInCopy(dir, root, p string, content []byte) error {
+	full := filepath.Join(dir, filepath.FromSlash(root+"/"+p))
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(full, content, 0o644)
+}
+
+func share(total, n, i int) int {
+	s := total / n
+	if i < total%n {
+		s++
+	}
+	return s
+}
+
+func (c *Counts) add(d Counts) {
+	c.Requested += d.Requested
+	c.Generated += d.Generated
+	c.Duplicate += d.Duplicate
+	c.Discarded += d.Discarded
+	c.Executed += d.Executed
+	c.Passed += d.Passed
+	c.Failed += d.Failed
+	c.NotRun += d.NotRun
+}
+
+func runSpecs(specs []integrity.SpecFile) []runner.SpecFile {
+	out := make([]runner.SpecFile, len(specs))
+	for i, sf := range specs {
+		out[i] = runner.SpecFile{Path: sf.Path, Spec: sf.Spec}
+	}
+	return out
+}
+
+func specAt(specs []integrity.SpecFile, p string) []runner.SpecFile {
+	for _, sf := range specs {
+		if sf.Path == p {
+			return []runner.SpecFile{{Path: sf.Path, Spec: sf.Spec}}
+		}
+	}
+	return nil
+}

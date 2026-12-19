@@ -1,14 +1,15 @@
 package discover
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
 
+	"proctor/internal/expr"
 	"proctor/internal/model"
 	"proctor/internal/runner"
 )
@@ -16,21 +17,37 @@ import (
 const (
 	VerdictAsExpected     = "as_expected"
 	VerdictCounterexample = "counterexample"
+	VerdictUnexercised    = "unexercised"
 	VerdictInconclusive   = "inconclusive"
 
-	faultStepID = "discover-fault"
-	faultHandle = "discover_fault"
+	faultStepID   = "discover-fault"
+	faultHandle   = "discover_fault"
+	faultMark     = "discover_fault_mark"
+	firedSuffix   = "-fired"
+	lastSeq       = "$.last_seq"
+	neverFired    = "the fake recorded nothing the fault changed after the fault was set, so the fault never fired and the run says nothing about it"
+	controlFailed = "the scenario didn't pass without the fault, so a run with it can't be judged: "
 )
 
 type FaultsOutcome struct {
 	Ran             int             `json:"ran"`
 	AsExpected      int             `json:"as_expected"`
 	Counterexamples int             `json:"counterexamples"`
+	Unexercised     int             `json:"unexercised"`
 	Discarded       int             `json:"discarded"`
 	NotRun          int             `json:"not_run"`
+	Controls        []FaultControl  `json:"controls"`
 	Runs            []FaultRun      `json:"runs"`
 	Replayed        []FaultReplayed `json:"replayed,omitempty"`
 	Promoted        []FaultPromoted `json:"promoted,omitempty"`
+}
+
+type FaultControl struct {
+	Scenario      string     `json:"scenario"`
+	Specification string     `json:"specification"`
+	Status        string     `json:"status"`
+	Assertion     *Assertion `json:"assertion,omitempty"`
+	Reason        string     `json:"reason,omitempty"`
 }
 
 type FaultRun struct {
@@ -41,8 +58,10 @@ type FaultRun struct {
 	Specification string     `json:"specification"`
 	Step          string     `json:"step"`
 	Status        string     `json:"status"`
+	Fired         *bool      `json:"fired,omitempty"`
 	Verdict       string     `json:"verdict"`
 	Assertion     *Assertion `json:"assertion,omitempty"`
+	Invariant     string     `json:"invariant,omitempty"`
 	Reason        string     `json:"reason,omitempty"`
 }
 
@@ -70,20 +89,21 @@ func faultStep(sc *model.Scenario, f model.Fault) (string, error) {
 	if args.Kind != yaml.MappingNode {
 		return "", fmt.Errorf("fault %s: %s isn't a mapping", f.ID, op)
 	}
-	id, as := faultStepID, faultHandle
-	for n := 1; stepTaken(sc, id, as); n++ {
-		id, as = fmt.Sprintf("%s-%d", faultStepID, n), fmt.Sprintf("%s_%d", faultHandle, n)
+	id, as, mark := faultStepID, faultHandle, faultMark
+	for n := 1; stepTaken(sc, id, as, mark); n++ {
+		id, as, mark = fmt.Sprintf("%s-%d", faultStepID, n), fmt.Sprintf("%s_%d", faultHandle, n), fmt.Sprintf("%s_%d", faultMark, n)
 	}
 	str := func(v string) *yaml.Node { return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: v} }
 	mapping := func(kv ...*yaml.Node) *yaml.Node { return &yaml.Node{Kind: yaml.MappingNode, Content: kv} }
 	active := mapping(str("equal"), mapping(str("$.active"), &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"}))
-	return flow(mapping(str("id"), str(id), str("do"), str(f.Driver+"."+op), str("as"), str(as), str("with"), copyNode(args), str("expect"), active)), nil
+	return flow(mapping(str("id"), str(id), str("do"), str(f.Driver+"."+op), str("as"), str(as), str("with"), copyNode(args), str("expect"), active,
+		str("save"), mapping(str(mark), str(lastSeq)))), nil
 }
 
-func stepTaken(sc *model.Scenario, id, as string) bool {
+func stepTaken(sc *model.Scenario, id, as, saved string) bool {
 	for _, list := range [][]model.Step{sc.Setup, sc.Steps, sc.Cleanup, sc.Teardown} {
 		for _, st := range list {
-			if st.ID == id || st.As == as {
+			if _, ok := st.Save[saved]; ok || st.ID == id || st.ID == id+firedSuffix || st.As == as {
 				return true
 			}
 		}
@@ -91,12 +111,31 @@ func stepTaken(sc *model.Scenario, id, as string) bool {
 	return false
 }
 
+func firedStep(fault model.Step) (model.Step, error) {
+	driver, _, ok := strings.Cut(fault.Do, ".")
+	mark := ""
+	for name, from := range fault.Save {
+		if from.From == lastSeq {
+			mark = name
+		}
+	}
+	if !ok || mark == "" {
+		return model.Step{}, fmt.Errorf("the fault's step saves no mark from %s, so whether the fault fired can't be read", lastSeq)
+	}
+	text := fmt.Sprintf("{id: %q, do: %q, with: {after: %q, where: {$.fault: true}}, expect: {present: [$.count]}, eventually: {within: 1s}}", fault.ID+firedSuffix, driver+".received", "${"+mark+"}")
+	var st model.Step
+	if err := yaml.Unmarshal([]byte(text), &st); err != nil {
+		return model.Step{}, fmt.Errorf("the step that reads whether the fault fired doesn't parse: %v", err)
+	}
+	return st, nil
+}
+
 func (e *engine) runFaults() {
 	faults := e.p.Campaign.Faults
 	if faults == nil {
 		return
 	}
-	fo := &FaultsOutcome{Runs: []FaultRun{}}
+	fo := &FaultsOutcome{Controls: []FaultControl{}, Runs: []FaultRun{}}
 	e.out.Faults = fo
 	for _, f := range faults {
 		for _, id := range f.Scenarios {
@@ -110,12 +149,8 @@ func (e *engine) runFaults() {
 				if err != nil {
 					fr.Status, fr.Reason = rowDiscarded, err.Error()
 				} else {
-					res := e.runFault(ref, step)
 					fr.Step = step
-					fr.Status, fr.Reason = res.status, res.reason
-					if res.status == rowFailed {
-						fr.Assertion = &res.sig
-					}
+					e.runWithFault(ref, &fr)
 				}
 			}
 			fr.Verdict, fr.Reason = faultVerdict(fr)
@@ -125,13 +160,64 @@ func (e *engine) runFaults() {
 	}
 }
 
+func (e *engine) runWithFault(ref scenarioRef, fr *FaultRun) {
+	if c := e.control(ref); c.Status != rowPassed {
+		fr.Status, fr.Reason = rowNotRun, controlFailed+c.why()
+		return
+	}
+	res, fired := e.runFault(ref, fr.Step)
+	fr.Status, fr.Reason, fr.Fired, fr.Invariant = res.status, res.reason, fired, res.left
+	if res.status == rowFailed {
+		sig := res.sig
+		fr.Assertion = &sig
+	}
+}
+
+func (e *engine) control(ref scenarioRef) FaultControl {
+	fo := e.out.Faults
+	for _, c := range fo.Controls {
+		if c.Scenario == ref.sc.ID {
+			return c
+		}
+	}
+	c := FaultControl{Scenario: ref.sc.ID, Specification: ref.path}
+	r := e.runScenario(e.wall, ref, *ref.sc, false)
+	switch r.status {
+	case runHeld:
+		c.Status = rowPassed
+	case runFailed:
+		c.Status, c.Assertion = rowFailed, &r.sig
+	case runCaught:
+		c.Status, c.Reason = rowDiscarded, leftReason(r.catches[0].Invariant, r.catches[0].Assertion)
+	default:
+		c.Status, c.Reason = r.status, r.reason
+	}
+	fo.Controls = append(fo.Controls, c)
+	e.note("fault control %s without a fault: %s", c.Scenario, c.Status)
+	return c
+}
+
+func (c FaultControl) why() string {
+	if a := c.Assertion; a != nil {
+		return "step " + a.Step + " failed: " + strings.TrimSpace(a.Kind+" "+a.Target) + ": " + a.Message
+	}
+	return c.Status + ": " + c.Reason
+}
+
 func faultVerdict(fr FaultRun) (string, string) {
+	ran := fr.Status == rowPassed || fr.Status == rowFailed
 	switch {
+	case ran && fr.Invariant != "":
+		return VerdictCounterexample, "the scenario left state behind with the fault: the environment invariant " + fr.Invariant + " didn't hold after it"
+	case ran && fr.Fired == nil:
+		return VerdictInconclusive, fr.Reason
+	case ran && !*fr.Fired:
+		return VerdictUnexercised, neverFired
 	case fr.Status == rowPassed && fr.Expect == model.FaultExpectFail:
 		return VerdictCounterexample, "the scenario passed with the fault, so nothing it checks noticed the fault"
 	case fr.Status == rowFailed && fr.Expect == model.FaultExpectPass:
 		return VerdictCounterexample, "the scenario failed with the fault, which it must pass with"
-	case fr.Status == rowPassed, fr.Status == rowFailed:
+	case ran:
 		return VerdictAsExpected, ""
 	}
 	return VerdictInconclusive, fr.Reason
@@ -151,36 +237,72 @@ func (fo *FaultsOutcome) add(fr FaultRun) {
 		fo.AsExpected++
 	case VerdictCounterexample:
 		fo.Counterexamples++
+	case VerdictUnexercised:
+		fo.Unexercised++
 	}
 	fo.Runs = append(fo.Runs, fr)
 }
 
-func (e *engine) runFault(ref scenarioRef, stepText string) rowResult {
-	if e.stop != "" || e.wall.Err() != nil {
-		return rowResult{status: rowNotRun, reason: e.notRunReason()}
+func (e *engine) runFault(ref scenarioRef, stepText string) (rowResult, *bool) {
+	if why := e.haltReason(e.wall); why != "" {
+		return rowResult{status: rowNotRun, reason: why}, nil
 	}
 	var step model.Step
 	if err := yaml.Unmarshal([]byte(stepText), &step); err != nil {
-		return rowResult{status: rowDiscarded, reason: "the fault's step doesn't parse: " + err.Error()}
+		return rowResult{status: rowDiscarded, reason: "the fault's step doesn't parse: " + err.Error()}, nil
+	}
+	fired, err := firedStep(step)
+	if err != nil {
+		return rowResult{status: rowDiscarded, reason: err.Error()}, nil
 	}
 	sc := *ref.sc
 	sc.Steps = append([]model.Step{step}, ref.sc.Steps...)
+	sc.Cleanup = append([]model.Step{fired}, ref.sc.Cleanup...)
 	spec := *ref.spec
 	spec.Scenarios = []model.Scenario{sc}
-	run, err := e.p.Run(e.wall, e.dir, e.env, e.base, []runner.SpecFile{{Path: ref.path, Spec: &spec}}, true)
+	run, err := e.run(e.wall, e.base, []runner.SpecFile{{Path: ref.path, Spec: &spec}}, true, nil)
 	if err != nil {
-		if se, ok := errors.AsType[*runner.SetupError](err); ok && (se.ExitCode == runner.ExitInvalid || se.ExitCode == runner.ExitIntegrity) {
-			return rowResult{status: rowDiscarded, refused: true, reason: "refused by the drivers' checks: " + strings.Join(se.Msgs, "; ")}
+		if reason, ok := refusedByDrivers(err); ok {
+			return rowResult{status: rowDiscarded, refused: true, reason: reason}, nil
 		}
 		e.stop = "the scenarios with a fault couldn't run: " + err.Error()
-		return rowResult{status: rowNotRun, reason: e.stop}
+		return rowResult{status: rowNotRun, reason: e.stop}, nil
 	}
-	for _, r := range run.Scenarios {
-		if r.ID == sc.ID {
-			return e.judge(r)
-		}
+	i := slices.IndexFunc(run.Scenarios, func(r runner.ScenarioResult) bool { return r.ID == sc.ID })
+	if i < 0 {
+		return rowResult{status: rowDiscarded, reason: "the run reported no result for it"}, nil
 	}
-	return rowResult{status: rowDiscarded, reason: "the run reported no result for it"}
+	res := e.judge(run.Scenarios[i])
+	if res.status != rowPassed && res.status != rowFailed {
+		return res, nil
+	}
+	ok, why := faultFired(run.Scenarios[i], fired.ID)
+	if why != "" {
+		res.reason = "whether the fault fired couldn't be read: " + why
+		return res, nil
+	}
+	return res, &ok
+}
+
+func faultFired(sc runner.ScenarioResult, id string) (bool, string) {
+	i := slices.IndexFunc(sc.Steps, func(st runner.StepResult) bool { return st.Phase == runner.PhaseCleanup && st.ID == id })
+	if i < 0 {
+		return false, "the run reported no result for step " + id
+	}
+	st := sc.Steps[i]
+	if st.Result != runner.Pass {
+		return false, strings.TrimSpace(fmt.Sprintf("step %s didn't pass: %s %s %s", id, st.Result, st.Reason, st.Message))
+	}
+	fact, ok := st.Fact()
+	m, isMap := fact.(map[string]any)
+	if !ok || !isMap {
+		return false, "step " + id + " kept no fact"
+	}
+	n, isNumber := expr.Number(m["count"])
+	if !isNumber || !n.IsInt() || n.Sign() < 0 {
+		return false, fmt.Sprintf("step %s gave no count of entries, but %v", id, m["count"])
+	}
+	return n.Sign() > 0, ""
 }
 
 func (fo *FaultsOutcome) result() keyResult {
@@ -188,9 +310,9 @@ func (fo *FaultsOutcome) result() keyResult {
 		return keyResult{}
 	}
 	k := keyResult{found: fo.Counterexamples}
-	k.summary = fmt.Sprintf("ran %d of %d scenario(s) with a fault: %d as expected, %d counterexample(s)", fo.Ran, len(fo.Runs), fo.AsExpected, fo.Counterexamples)
+	k.summary = fmt.Sprintf("ran %d of %d scenario(s) with a fault: %d as expected, %d counterexample(s), %d unexercised", fo.Ran, len(fo.Runs), fo.AsExpected, fo.Counterexamples, fo.Unexercised)
 	for _, fr := range fo.Runs {
-		if fr.Verdict == VerdictInconclusive {
+		if fr.Verdict == VerdictInconclusive || fr.Verdict == VerdictUnexercised {
 			k.inconclusive = append(k.inconclusive, fmt.Sprintf("fault %s on scenario %s: %s", fr.Fault, fr.Scenario, fr.Reason))
 		}
 	}
@@ -223,16 +345,14 @@ func (e *engine) replayFault(fr FaultRun) FaultReplayed {
 		out.Status, out.Reason = ReplayDiscarded, "no listed specification has a scenario "+fr.Scenario
 		return out
 	}
-	res := e.runFault(ref, fr.Step)
-	again := FaultRun{Expect: fr.Expect, Status: res.status, Reason: res.reason}
+	again := FaultRun{Expect: fr.Expect, Step: fr.Step}
+	e.runWithFault(ref, &again)
 	verdict, reason := faultVerdict(again)
-	if res.status == rowFailed {
-		out.Assertion = &res.sig
-	}
+	out.Assertion = again.Assertion
 	switch {
-	case verdict == VerdictInconclusive:
+	case verdict == VerdictInconclusive || verdict == VerdictUnexercised:
 		out.Status, out.Reason = ReplayDiscarded, reason
-	case verdict == VerdictCounterexample && (fr.Assertion == nil || res.sig.same(*fr.Assertion)):
+	case verdict == VerdictCounterexample && (fr.Assertion == nil || again.Assertion != nil && again.Assertion.same(*fr.Assertion)):
 		out.Status = Reproduces
 	case verdict == VerdictCounterexample:
 		out.Status, out.Reason = DoesNotReproduce, "another assertion failed"
@@ -246,7 +366,7 @@ func (e *engine) replayFaults() {
 	if len(e.p.ReplayFaults) == 0 {
 		return
 	}
-	fo := &FaultsOutcome{Runs: []FaultRun{}}
+	fo := &FaultsOutcome{Controls: []FaultControl{}, Runs: []FaultRun{}}
 	e.out.Faults = fo
 	for _, fr := range e.p.ReplayFaults {
 		rp := e.replayFault(fr)

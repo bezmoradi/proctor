@@ -44,8 +44,6 @@ type Plan struct {
 	ReplayFaults      []FaultRun
 	ReplayDifferences []Difference
 	Reference         *Reference
-	Select            func(path string, fact any) (any, bool, error)
-	Equal             func(a, b any) bool
 	Show              func(v any) string
 }
 
@@ -57,14 +55,27 @@ const (
 	batchSize    = 25
 	copyLabel    = "discover"
 	filePrefix   = "discover-"
+	leftDirty    = "a run left state behind, so no later run was judged: "
 )
 
 type rowResult struct {
 	status    string
 	reason    string
 	sig       Assertion
+	left      string
 	refused   bool
 	invariant bool
+}
+
+func (r rowResult) withoutCatch() rowResult {
+	if r.left == "" {
+		return r
+	}
+	return rowResult{status: rowDiscarded, reason: leftReason(r.left, r.sig)}
+}
+
+func leftReason(invariant string, a Assertion) string {
+	return "it left state behind: the environment invariant " + invariant + " didn't hold after it: " + a.Message
 }
 
 type tableRef struct {
@@ -140,7 +151,7 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 		}
 		budget = &Budget{Cases: *b.Cases, Wall: b.Wall, Shrink: *b.Shrink}
 	}
-	if c.Differential != nil && (!p.replaying() || len(p.ReplayDifferences) > 0) && (p.Reference == nil || p.Select == nil || p.Equal == nil || p.Show == nil) {
+	if c.Differential != nil && (!p.replaying() || len(p.ReplayDifferences) > 0) && (p.Reference == nil || p.Show == nil) {
 		return nil, errors.New("the campaign has differential, but proctor discover started no reference instance for it")
 	}
 	id, err := campaignHash(c)
@@ -257,12 +268,14 @@ func (e *engine) work(ctx context.Context) {
 		e.runDifferential(ctx)
 		if e.imp != nil {
 			e.imp.report(e.out)
+			e.imp = nil
 		}
 	}
 	e.promote()
 	e.promoteSequences(ctx)
 	e.promoteFaults()
 	e.promoteDifferential(ctx)
+	e.out.dirty = e.dirty
 	if ctx.Err() != nil && e.stop == "" {
 		e.stop = "the run was interrupted (SIGINT or SIGTERM)"
 	}
@@ -418,16 +431,18 @@ func (e *engine) runSet(ctx context.Context, r *tableRef, rows []*row, res map[s
 			res[rw.id] = rowResult{status: rowDiscarded, reason: rw.bad}
 			continue
 		}
+		if why := e.haltReason(ctx); why != "" {
+			res[rw.id] = rowResult{status: rowNotRun, reason: why}
+			continue
+		}
+		if err := e.writeFiles(rw); err != nil {
+			res[rw.id] = rowResult{status: rowDiscarded, reason: err.Error()}
+			continue
+		}
 		ready = append(ready, rw)
 	}
 	rows = ready
 	if len(rows) == 0 {
-		return
-	}
-	if e.stop != "" || ctx.Err() != nil {
-		for _, rw := range rows {
-			res[rw.id] = rowResult{status: rowNotRun, reason: e.notRunReason()}
-		}
 		return
 	}
 	split := func() {
@@ -448,19 +463,12 @@ func (e *engine) runSet(ctx context.Context, r *tableRef, rows []*row, res map[s
 	for _, rw := range rows {
 		ids[rw.id] = true
 	}
-	var specs []runner.SpecFile
-	for _, sf := range rep.Specs {
-		if sf.Path != r.spec {
-			continue
+	specs := runner.OnlyScenarios(specAt(rep.Specs, r.spec), ids)
+	if len(specs) == 0 {
+		for _, rw := range rows {
+			res[rw.id] = rowResult{status: rowDiscarded, reason: r.spec + " has no scenario for it once rewritten to take it"}
 		}
-		cp := *sf.Spec
-		cp.Scenarios = nil
-		for _, sc := range sf.Spec.Scenarios {
-			if ids[sc.ID] {
-				cp.Scenarios = append(cp.Scenarios, sc)
-			}
-		}
-		specs = append(specs, runner.SpecFile{Path: sf.Path, Spec: &cp})
+		return
 	}
 	byID := map[string]*row{}
 	for _, rw := range rows {
@@ -468,12 +476,12 @@ func (e *engine) runSet(ctx context.Context, r *tableRef, rows []*row, res map[s
 	}
 	run, err := e.run(ctx, rep, specs, false, byID)
 	if err != nil {
-		if se, ok := errors.AsType[*runner.SetupError](err); ok && (se.ExitCode == runner.ExitInvalid || se.ExitCode == runner.ExitIntegrity) {
+		if reason, ok := refusedByDrivers(err); ok {
 			if len(rows) > 1 {
 				split()
 				return
 			}
-			res[rows[0].id] = rowResult{status: rowDiscarded, refused: true, reason: "refused by the drivers' checks: " + strings.Join(se.Msgs, "; ")}
+			res[rows[0].id] = rowResult{status: rowDiscarded, refused: true, reason: reason}
 			return
 		}
 		e.stop = "the generated cases couldn't run: " + err.Error()
@@ -494,28 +502,15 @@ func (e *engine) runSet(ctx context.Context, r *tableRef, rows []*row, res map[s
 	}
 }
 
-func (e *engine) notRunReason() string {
-	if e.stop != "" {
-		return e.stop
-	}
-	if errors.Is(e.wall.Err(), context.DeadlineExceeded) {
-		return "budget.wall ran out"
-	}
-	return "the run was interrupted"
-}
-
 func (e *engine) judge(sc runner.ScenarioResult) rowResult {
-	if len(sc.InvariantErrors) > 0 {
-		st := sc.InvariantErrors[0]
-		return rowResult{status: rowDiscarded, invariant: true, reason: strings.TrimSpace("an environment invariant errored after it: " + st.ID + " " + st.Reason + " " + st.Message)}
+	if sc.DirtySince != "" {
+		return rowResult{status: rowNotRun, reason: e.dirty}
 	}
-	switch sc.Result {
-	case runner.Pass:
-		return rowResult{status: rowPassed}
-	case runner.Fail:
-		if sc.Cleanup == runner.Fail || sc.Cleanup == runner.Error {
-			return rowResult{status: rowDiscarded, reason: "its cleanup step " + sc.CleanupFailure + " didn't pass, so the failure isn't counted"}
-		}
+	if len(sc.InvariantErrors) > 0 {
+		return rowResult{status: rowDiscarded, invariant: true, reason: invariantErrored(sc.InvariantErrors[0])}
+	}
+	cleaned := sc.Cleanup != runner.Fail && sc.Cleanup != runner.Error
+	if sc.Result == runner.Fail && cleaned {
 		for _, st := range sc.Steps {
 			if st.Phase != runner.PhaseVerification || st.Result != runner.Fail {
 				continue
@@ -524,8 +519,19 @@ func (e *engine) judge(sc runner.ScenarioResult) rowResult {
 				if a.Result != runner.Fail {
 					continue
 				}
-				return rowResult{status: rowFailed, sig: Assertion{Step: st.ID, Kind: a.Kind, Target: a.Target, Message: e.describe(a)}}
+				return rowResult{status: rowFailed, sig: e.assertion(st.ID, a)}
 			}
+		}
+	}
+	if catches := e.leftBehind(sc); len(catches) > 0 && cleaned {
+		return rowResult{status: rowFailed, sig: catches[0].Assertion, left: catches[0].Invariant}
+	}
+	switch sc.Result {
+	case runner.Pass:
+		return rowResult{status: rowPassed}
+	case runner.Fail:
+		if !cleaned {
+			return rowResult{status: rowDiscarded, reason: "its cleanup step " + sc.CleanupFailure + " didn't pass, so the failure isn't counted"}
 		}
 		return rowResult{status: rowDiscarded, reason: strings.TrimSpace("it failed without a failing assertion of a step: " + sc.Reason + " " + sc.Message)}
 	}
@@ -541,7 +547,7 @@ func (e *engine) judge(sc runner.ScenarioResult) rowResult {
 			}
 			for _, a := range st.Assertions {
 				if msg == "" && a.Result == runner.Fail {
-					msg = strings.TrimSpace(a.Kind + " " + a.Target + ": " + e.describe(a))
+					msg = strings.TrimSpace(a.Kind + " " + a.Target + ": " + e.p.Describe(a))
 				}
 			}
 			break
@@ -551,13 +557,6 @@ func (e *engine) judge(sc runner.ScenarioResult) rowResult {
 		reason += ": " + msg
 	}
 	return rowResult{status: rowDiscarded, reason: reason}
-}
-
-func (e *engine) describe(a runner.Assertion) string {
-	if e.p.Describe != nil {
-		return e.p.Describe(a)
-	}
-	return a.Message
 }
 
 func (e *engine) families() ([]*family, error) {
@@ -603,10 +602,7 @@ func (e *engine) generate(ctx context.Context) {
 	for _, seed := range c.Seeds {
 		next := 0
 		for fi, f := range fams {
-			n := total / len(fams)
-			if fi < total%len(fams) {
-				n++
-			}
+			n := share(total, len(fams), fi)
 			sc := SeedCounts{Seed: seed, Requested: n}
 			g := newGen(seed, f.cfg.Table)
 			targets := make([][]func(*gen) value, len(f.cols))
@@ -614,7 +610,7 @@ func (e *engine) generate(ctx context.Context) {
 				targets[i] = col.targets(g)
 			}
 			made := 0
-			for made < n && e.stop == "" && ctx.Err() == nil && e.wall.Err() == nil {
+			for made < n && e.haltReason(ctx) == "" {
 				var batch []*row
 				for made < n && len(batch) < batchSize {
 					vals := make([]value, len(f.cols))
@@ -650,7 +646,7 @@ func (e *engine) generate(ctx context.Context) {
 							passed++
 						} else {
 							failed++
-							found = e.caught(found, f, rw, r.sig)
+							found = e.caught(found, f, rw, r.sig, r.left)
 						}
 					case rowDiscarded:
 						discarded++
@@ -673,7 +669,7 @@ func (e *engine) generate(ctx context.Context) {
 			f.rep.Seeds = append(f.rep.Seeds, sc)
 		}
 	}
-	if e.cut && ctx.Err() == nil && e.stop == "" {
+	if e.cut && ctx.Err() == nil && e.stop == "" && e.dirty == "" {
 		e.out.Truncated = "budget.wall (" + c.Budget.Wall + ") ran out before every requested case ran"
 	}
 	for _, fd := range found {
@@ -691,17 +687,26 @@ type found struct {
 	at  int
 }
 
-func (e *engine) caught(list []*found, f *family, rw *row, sig Assertion) []*found {
+func (e *engine) caught(list []*found, f *family, rw *row, sig Assertion, left string) []*found {
 	for _, fd := range list {
-		if fd.fam == f && fd.sig.same(sig) {
+		if fd.fam == f && fd.sig.same(sig) && e.out.Counterexamples[fd.at].Invariant == left {
 			ce := &e.out.Counterexamples[fd.at]
 			ce.Also = append(ce.Also, rw.id)
 			return list
 		}
 	}
-	e.out.Counterexamples = append(e.out.Counterexamples, Counterexample{Table: f.cfg.Table, Specification: f.ref.spec, Seed: rw.seed, Case: rw.id, Assertion: sig,
+	e.out.Counterexamples = append(e.out.Counterexamples, Counterexample{Table: f.cfg.Table, Specification: f.ref.spec, Seed: rw.seed, Case: rw.id, Assertion: sig, Invariant: left,
 		Original: rw.report(), Shrunk: rw.report()})
 	return append(list, &found{fam: f, row: rw, sig: sig, at: len(e.out.Counterexamples) - 1})
+}
+
+func (e *engine) writeFiles(rw *row) error {
+	for _, fl := range rw.files {
+		if err := writeInCopy(e.dir, e.root, fl.Path, []byte(fl.Content)); err != nil {
+			return fmt.Errorf("column %s: %v", fl.Column, err)
+		}
+	}
+	return nil
 }
 
 func (r *row) report() Row {
@@ -726,9 +731,6 @@ func (e *engine) build(f *family, id string, seed int64, vals []value) *row {
 			}
 			ext := path.Ext(col.file.from)
 			p = path.Join(path.Dir(col.file.from), filePrefix+id+"-"+col.name+ext)
-			if err := os.WriteFile(filepath.Join(e.dir, filepath.FromSlash(e.root+"/"+p)), v.file.content, 0o644); err != nil {
-				rw.bad = "column " + col.name + ": " + err.Error()
-			}
 			var edits []string
 			for _, ed := range v.file.edits {
 				edits = append(edits, ed.String())
@@ -746,14 +748,7 @@ func (e *engine) build(f *family, id string, seed int64, vals []value) *row {
 func (f *family) summary() Family {
 	out := *f.rep
 	for _, sc := range out.Seeds {
-		out.Requested += sc.Requested
-		out.Generated += sc.Generated
-		out.Duplicate += sc.Duplicate
-		out.Discarded += sc.Discarded
-		out.Executed += sc.Executed
-		out.Passed += sc.Passed
-		out.Failed += sc.Failed
-		out.NotRun += sc.NotRun
+		out.add(sc.Counts)
 	}
 	for _, col := range f.cols {
 		for _, cl := range col.dom.Classes(col.name) {
@@ -792,7 +787,6 @@ func (e *engine) shrinkOne(ctx context.Context, fd *found) {
 		}
 		return attempt{counted: true, keep: r.status == rowFailed && r.sig.same(fd.sig)}
 	})
-	e.build(fd.fam, cur.id, cur.seed, cur.vals)
 	ce.Shrunk, ce.Shrink = cur.report(), s
 	e.note("shrank %s %s: %s after %d runs", ce.Table, ce.Case, s.Result, s.Attempts)
 }
@@ -827,15 +821,12 @@ func (e *engine) shrinkRow(ctx context.Context, fam *family, start *row, try fun
 					continue
 				}
 				tried[cand.key] = true
-				switch {
-				case s.Attempts >= budget:
+				if s.Attempts >= budget {
 					s.Result = ShrinkBudgetSpent
 					return cur, s
-				case ctx.Err() != nil:
-					s.Result, s.Reason = ShrinkStopped, "the run was interrupted"
-					return cur, s
-				case e.wall.Err() != nil:
-					s.Result, s.Reason = ShrinkStopped, "budget.wall ran out"
+				}
+				if why := e.haltReason(ctx); why != "" {
+					s.Result, s.Reason = ShrinkStopped, why
 					return cur, s
 				}
 				t := try(cand)
@@ -852,8 +843,8 @@ func (e *engine) shrinkRow(ctx context.Context, fam *family, start *row, try fun
 					next = col.candidates(cur.vals[ci])
 					k = -1
 				}
-				if e.stop != "" {
-					s.Result, s.Reason = ShrinkStopped, e.stop
+				if why := e.haltReason(ctx); why != "" {
+					s.Result, s.Reason = ShrinkStopped, why
 					return cur, s
 				}
 			}
@@ -882,22 +873,11 @@ func (e *engine) rowFrom(r *tableRef, id string, saved Row) (*row, error) {
 	rw := &row{id: id, node: copyNode(n), files: saved.Files}
 	rw.node.Style = yaml.FlowStyle
 	for _, fl := range saved.Files {
-		if err := e.writeSaved(fl.Path, []byte(fl.Content)); err != nil {
-			return nil, err
+		if !strings.HasPrefix(fl.Path, "environments/") || path.Clean(fl.Path) != fl.Path || strings.Contains(fl.Path, "\\") {
+			return nil, fmt.Errorf("file %q isn't a clean path under environments/ in %s", fl.Path, e.root)
 		}
 	}
 	return rw, nil
-}
-
-func (e *engine) writeSaved(p string, content []byte) error {
-	if !strings.HasPrefix(p, "environments/") || path.Clean(p) != p || strings.Contains(p, "\\") {
-		return fmt.Errorf("file %q isn't a clean path under environments/ in %s", p, e.root)
-	}
-	full := filepath.Join(e.dir, filepath.FromSlash(e.root+"/"+p))
-	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(full, content, 0o644)
 }
 
 func (e *engine) replayOne(ce Counterexample, which string, saved Row) Replayed {
@@ -1073,7 +1053,10 @@ func (o *Outcome) finish(p Plan) {
 	if o.Stopped != "" {
 		o.Inconclusive = append(o.Inconclusive, o.Stopped)
 	}
-	o.Complete = o.Stopped == "" && o.Truncated == ""
+	if o.dirty != "" {
+		o.Inconclusive = append(o.Inconclusive, leftDirty+o.dirty)
+	}
+	o.Complete = o.Stopped == "" && o.Truncated == "" && o.dirty == ""
 	o.Summary = strings.Join(parts, "; ")
 	switch {
 	case found > 0:
@@ -1147,11 +1130,14 @@ func (o *Outcome) finishReplay(p Plan) {
 	r, d = o.Differential.replayCounts()
 	part(len(p.ReplayDifferences), "difference(s)", r, d, "shrunk row(s) reproduce")
 	o.Summary = strings.Join(parts, "; ")
+	if o.dirty != "" {
+		o.Inconclusive = append(o.Inconclusive, leftDirty+o.dirty)
+	}
 	switch {
 	case repro > 0:
 		o.ExitCode = 1
-	case discarded > 0 || o.Stopped != "":
+	case discarded > 0 || o.Stopped != "" || o.dirty != "":
 		o.ExitCode = 2
 	}
-	o.Complete = o.Stopped == "" && discarded == 0
+	o.Complete = o.Stopped == "" && discarded == 0 && o.dirty == ""
 }

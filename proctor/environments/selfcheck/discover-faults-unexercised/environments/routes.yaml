@@ -1,0 +1,8 @@
+version: 1
+routes:
+  - id: greeting
+    match: { method: GET, path: /v1/greeting }
+    respond: { text: "hello\n", headers: { Content-Type: text/plain } }
+  - id: farewell
+    match: { method: GET, path: /v1/farewell }
+    respond: { text: "goodbye\n", headers: { Content-Type: text/plain } }

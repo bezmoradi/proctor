@@ -41,13 +41,7 @@ func writeDiscoverState(w io.Writer, out *discover.Outcome) {
 		if sq.Reason != "" {
 			fmt.Fprintf(w, "    %s\n", safe(cutLine(sq.Reason)))
 		}
-		for i, d := range sq.Discards {
-			if i == maxShownDiscards {
-				fmt.Fprintf(w, "    ... %d more discards in the JSON report\n", len(sq.Discards)-maxShownDiscards)
-				break
-			}
-			fmt.Fprintf(w, "    discarded %s: %s\n", safe(d.Case), safe(cutLine(d.Reason)))
-		}
+		writeDiscards(w, sq.Discards)
 	}
 	for _, r := range out.SequenceReplayed {
 		fmt.Fprintf(w, "\n  replay sequence %s %s (%s steps): %s", safe(r.Sequence), safe(r.Case), r.Steps, r.Status)
@@ -58,10 +52,6 @@ func writeDiscoverState(w io.Writer, out *discover.Outcome) {
 	if len(out.SequenceReplayed) > 0 {
 		fmt.Fprintln(w)
 	}
-}
-
-func foundLine(a discover.Assertion) string {
-	return cutLine(strings.TrimSpace(a.Kind+" "+a.Target) + ": " + a.Message)
 }
 
 func writeDiscoverStateFound(w io.Writer, out *discover.Outcome) {

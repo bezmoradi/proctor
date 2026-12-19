@@ -1,0 +1,27 @@
+project: discover-left-state
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        add:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-left-state/app/store.sh, "${instance.name}", add]
+          kind: observe
+          targets: [store]
+          extra_args: 1
+        state:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-left-state/app/store.sh, "${instance.name}", state]
+          kind: observe
+          targets: [store]
+invariants:
+  - id: clean
+    do: cli.run
+    with: { command: state }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "clean\n" } }
+environment:
+  up: env/up.sh
+  down: env/down.sh

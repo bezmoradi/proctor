@@ -32,9 +32,10 @@ func newImplications(list []model.Implication) *implications {
 
 func (im *implications) collect(out *runner.Outcome, rows map[string]*row, describe func(runner.Assertion) string) {
 	for _, sc := range out.Scenarios {
-		if sc.Result != runner.NotRun {
-			im.ran[sc.ID] = true
+		if sc.Result == runner.NotRun || sc.DirtySince != "" || im.ran[sc.ID] {
+			continue
 		}
+		im.ran[sc.ID] = true
 		for _, st := range sc.Steps {
 			if st.Phase != runner.PhaseVerification {
 				continue
@@ -62,12 +63,8 @@ func (im *implications) collect(out *runner.Outcome, rows map[string]*row, descr
 				}
 				r.Failed++
 				a := got.Assertions[i]
-				msg := a.Message
-				if describe != nil {
-					msg = describe(a)
-				}
 				im.add(ImplicationCounterexample{Implication: got.ID, On: r.On, Scenario: sc.ID, Table: sc.Table, Step: st.ID,
-					Assertion: Assertion{Step: st.ID, Kind: a.Kind, Target: a.Target, Message: msg}}, rows[sc.ID])
+					Assertion: Assertion{Step: st.ID, Kind: a.Kind, Target: a.Target, Message: describe(a)}}, rows[sc.ID])
 			}
 		}
 	}
@@ -126,7 +123,7 @@ func (e *engine) implicationRuns(ctx context.Context) {
 	}
 	slices.Sort(paths)
 	for _, p := range paths {
-		if e.stop != "" || ctx.Err() != nil || e.wall.Err() != nil {
+		if e.haltReason(ctx) != "" {
 			return
 		}
 		spec := specOf[p]

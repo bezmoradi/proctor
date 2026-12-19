@@ -765,7 +765,7 @@ func checkDescribed(cfg *model.Config, specs []SpecFile, infos map[model.StepRef
 	}
 	rep.ApplyStepInfo(infos, entries)
 	for _, f := range rep.Findings {
-		if derived && f.Rule == derivedUnjudged {
+		if derived && f.Rule == integrity.StateCheckRule {
 			continue
 		}
 		code := ExitInvalid
@@ -2100,4 +2100,21 @@ func sortedKeys[V any](m map[string]V) []string {
 
 func contains(list []string, s string) bool {
 	return slices.Contains(list, s)
+}
+
+func OnlyScenarios(specs []SpecFile, want map[string]bool) []SpecFile {
+	var out []SpecFile
+	for _, f := range specs {
+		cp := *f.Spec
+		cp.Scenarios = nil
+		for _, sc := range f.Spec.Scenarios {
+			if want[sc.ID] {
+				cp.Scenarios = append(cp.Scenarios, sc)
+			}
+		}
+		if len(cp.Scenarios) > 0 {
+			out = append(out, SpecFile{Path: f.Path, Spec: &cp})
+		}
+	}
+	return out
 }

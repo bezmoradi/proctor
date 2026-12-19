@@ -207,7 +207,9 @@ scenarios:
             $.stdout_json.result: inconclusive
             $.stdout_json.checkpoints[0].status: inconclusive
             $.stdout_json.checkpoints[0].checked: []
-            $.stdout_json.inconclusive: ["checkpoint TX-003: its full run leaves state behind (environment invariant settled), which proctor run reports; a checkpoint looks for state that is wrong only partway through"]
+            $.stdout_json.inconclusive:
+              - "checkpoint TX-003: its full run leaves state behind (environment invariant settled), which proctor run reports; a checkpoint looks for state that is wrong only partway through"
+              - "a run left state behind, so no later run was judged: the environment invariant settled failed after TX-003, so what a later run leaves behind can't be told apart from it"
 
   - id: DSC-013
     name: an implication is checked on the facts of a table's own and generated rows and of a scenario, and each then that fails is a counterexample
@@ -365,19 +367,21 @@ scenarios:
           equal:
             $.exit_code: 1
             $.stdout_json.result: counterexample
-            $.stdout_json.summary: "ran 2 of 2 scenario(s) with a fault: 0 as expected, 2 counterexample(s)"
+            $.stdout_json.summary: "ran 2 of 2 scenario(s) with a fault: 0 as expected, 2 counterexample(s), 0 unexercised"
             $.stdout_json.counterexamples: []
             $.stdout_json.faults.ran: 2
             $.stdout_json.faults.counterexamples: 2
             $.stdout_json.faults.runs[0].fault: reset
             $.stdout_json.faults.runs[0].scenario: FLT-002
             $.stdout_json.faults.runs[0].status: failed
+            $.stdout_json.faults.runs[0].fired: true
             $.stdout_json.faults.runs[0].verdict: counterexample
             $.stdout_json.faults.runs[0].assertion: { step: greet, kind: equal, target: $.exit_code, message: "value differs: expected 0, got 1" }
-            $.stdout_json.faults.runs[0].step: "{id: discover-fault, do: upstream.fail, as: discover_fault, with: {route: greeting, reset: true}, expect: {equal: {$.active: true}}}"
+            $.stdout_json.faults.runs[0].step: "{id: discover-fault, do: upstream.fail, as: discover_fault, with: {route: greeting, reset: true}, expect: {equal: {$.active: true}}, save: {discover_fault_mark: $.last_seq}}"
             $.stdout_json.faults.runs[1].fault: error-body
             $.stdout_json.faults.runs[1].scenario: FLT-001
             $.stdout_json.faults.runs[1].status: passed
+            $.stdout_json.faults.runs[1].fired: true
             $.stdout_json.faults.runs[1].verdict: counterexample
             $.stdout_json.faults.runs[1].reason: the scenario passed with the fault, so nothing it checks noticed the fault
           length: { $.stdout_json.faults.runs: 2 }
@@ -405,17 +409,21 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_json.result: no_counterexample
-            $.stdout_json.summary: "ran 3 of 3 scenario(s) with a fault: 3 as expected, 0 counterexample(s)"
+            $.stdout_json.summary: "ran 3 of 3 scenario(s) with a fault: 3 as expected, 0 counterexample(s), 0 unexercised"
             $.stdout_json.faults.as_expected: 3
             $.stdout_json.faults.runs[0].status: passed
             $.stdout_json.faults.runs[0].verdict: as_expected
-            $.stdout_json.faults.runs[0].step: "{id: discover-fault, do: upstream.fail, as: discover_fault, with: {route: greeting, reset: true}, expect: {equal: {$.active: true}}}"
+            $.stdout_json.faults.runs[0].step: "{id: discover-fault, do: upstream.fail, as: discover_fault, with: {route: greeting, reset: true}, expect: {equal: {$.active: true}}, save: {discover_fault_mark: $.last_seq}}"
+            $.stdout_json.faults.runs[0].fired: true
             $.stdout_json.faults.runs[1].status: failed
+            $.stdout_json.faults.runs[1].fired: true
             $.stdout_json.faults.runs[1].verdict: as_expected
+            $.stdout_json.faults.runs[2].fired: true
+            $.stdout_json.faults.controls[0]: { scenario: FLT-002, specification: proctor/environments/selfcheck/discover-faults-clean/specs/greetings.yaml, status: passed }
             $.stdout_json.faults.runs[1].assertion: { step: greet, kind: equal, target: $.stdout_text, message: "value differs: expected \"hello\\n\", got \"greeting unavailable\\n\"" }
             $.stdout_json.faults.runs[2].scenario: FLT-003
             $.stdout_json.faults.runs[2].verdict: as_expected
-            $.stdout_json.faults.runs[2].step: "{id: discover-fault, do: upstream.fail, as: discover_fault, with: {route: greeting, reset: true}, expect: {equal: {$.active: true}}}"
+            $.stdout_json.faults.runs[2].step: "{id: discover-fault, do: upstream.fail, as: discover_fault, with: {route: greeting, reset: true}, expect: {equal: {$.active: true}}, save: {discover_fault_mark: $.last_seq}}"
 
   - id: DSC-032
     name: a fault the fake refuses is discarded with the fake's reason, and a campaign whose every fault is discarded is inconclusive, exit 2, never a pass
@@ -586,8 +594,8 @@ scenarios:
             $.stdout_json.catalogue[3].checks[0].assertion: { step: tidy, kind: equal, target: $.stdout_text, message: "value differs: expected \"tidy\\n\", got \"untidy\\n\"" }
             $.stdout_json.catalogue[3].checks[1].status: discarded
             $.stdout_json.summary: "ran the checks of 4 catalogue requirement(s): 1 checked, 3 counterexample, 0 drift"
+            $.stdout_json.inconclusive: ["a run left state behind, so no later run was judged: the environment invariant tidy failed after CAT-004, so what a later run leaves behind can't be told apart from it"]
           length: { $.stdout_json.catalogue: 4, "$.stdout_json.catalogue[0].checks": 4 }
-          absent: [$.stdout_json.inconclusive]
       - id: terminal
         do: cli.run
         with: { command: discover-config-terminal, args: [proctor/environments/selfcheck/discover-catalogue-found/proctor.yaml] }
@@ -633,3 +641,127 @@ scenarios:
             $.stdout_json.families[0].executed: 2
             $.stdout_json.catalogue: [{ id: C-01, requirement: a word is said back as it was given, result: checked, checks: [{ id: CLEAN-001, kind: scenario, specification: proctor/environments/selfcheck/discover-catalogue-clean/specs/words.yaml, status: passed }, { id: CLEAN-T01, kind: table, specification: proctor/environments/selfcheck/discover-catalogue-clean/specs/words.yaml, status: passed }] }]
             $.stdout_json.summary: "found no counterexample in 2 generated cases that ran, from seeds 1; ran the checks of 1 catalogue requirement(s): 1 checked, 0 counterexample, 0 drift"
+
+  - id: DSC-060
+    name: a fault on a route the scenario never calls never fires, so its run is unexercised and the campaign inconclusive, exit 2, never as expected
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-faults-unexercised/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: inconclusive
+            $.stdout_json.summary: "ran 1 of 1 scenario(s) with a fault: 0 as expected, 0 counterexample(s), 1 unexercised"
+            $.stdout_json.faults.unexercised: 1
+            $.stdout_json.faults.as_expected: 0
+            $.stdout_json.faults.controls[0].status: passed
+            $.stdout_json.faults.runs[0].status: passed
+            $.stdout_json.faults.runs[0].fired: false
+            $.stdout_json.faults.runs[0].verdict: unexercised
+            $.stdout_json.inconclusive: ["fault farewell-down on scenario FLT-002: the fake recorded nothing the fault changed after the fault was set, so the fault never fired and the run says nothing about it"]
+      - id: terminal
+        do: cli.run
+        with: { command: discover-config-terminal, args: [proctor/environments/selfcheck/discover-faults-unexercised/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          contains:
+            $.stdout_text:
+              - "    fault farewell-down on FLT-002 (expect pass): passed, unexercised: the fake recorded nothing the fault changed after the fault was set"
+              - "RESULT: INCONCLUSIVE (exit 2, local, non-authoritative)"
+
+  - id: DSC-061
+    name: a scenario that fails without its fault is run first without it, and its fault isn't run or judged, so a failure the fault didn't cause is never as expected; the run is inconclusive, exit 2
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-faults-control/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: inconclusive
+            $.stdout_json.faults.as_expected: 0
+            $.stdout_json.faults.not_run: 1
+            $.stdout_json.faults.controls[0]: { scenario: FLT-004, specification: proctor/environments/selfcheck/discover-faults-control/specs/greetings.yaml, status: failed, assertion: { step: greet, kind: equal, target: $.stdout_text, message: "value differs: expected \"goodbye\\n\", got \"hello\\n\"" } }
+            $.stdout_json.faults.runs[0].status: not_run
+            $.stdout_json.faults.runs[0].verdict: inconclusive
+            $.stdout_json.faults.runs[0].reason: "the scenario didn't pass without the fault, so a run with it can't be judged: step greet failed: equal $.stdout_text: value differs: expected \"goodbye\\n\", got \"hello\\n\""
+          absent: ["$.stdout_json.faults.runs[0].fired"]
+
+  - id: DSC-062
+    name: a generated row that passes its own expect but leaves an environment invariant failing is a counterexample of kind invariant, exit 1, and no later row runs in the state it left, which is never blamed on budget.wall
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-left-state/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: counterexample
+            $.stdout_json.complete: false
+            $.stdout_json.counterexamples[0].case: gen-1-1
+            $.stdout_json.counterexamples[0].invariant: clean
+            $.stdout_json.counterexamples[0].assertion: { step: clean, kind: equal, target: $.stdout_text, message: "value differs: expected \"clean\\n\", got \"leaked\\n\"" }
+            $.stdout_json.counterexamples[0].original.row: "[gen-1-1, 100]"
+            $.stdout_json.counterexamples[0].shrink: { result: stopped, attempts: 0, reason: "the environment invariant clean failed after gen-1-1, so what a later run leaves behind can't be told apart from it" }
+            $.stdout_json.families[0].seeds[0]: { seed: 1, requested: 8, generated: 8, duplicate: 0, discarded: 0, executed: 1, passed: 0, failed: 1, not_run: 7 }
+            $.stdout_json.inconclusive: ["a run left state behind, so no later run was judged: the environment invariant clean failed after gen-1-1, so what a later run leaves behind can't be told apart from it"]
+          length: { $.stdout_json.counterexamples: 1 }
+          absent: [$.stdout_json.truncated]
+      - id: terminal
+        do: cli.run
+        with: { command: discover-config-terminal, args: [proctor/environments/selfcheck/discover-left-state/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 1 }
+          contains:
+            $.stdout_text:
+              - "COUNTEREXAMPLE  ADD-T01 case gen-1-1 (seed 1): it left state behind: invariant clean: equal $.stdout_text: value differs: expected \"clean\\n\", got \"leaked\\n\"\n"
+              - "RESULT: COUNTEREXAMPLE (exit 1, local, non-authoritative)"
+
+  - id: DSC-063
+    name: a file cell records only the edits it applied, so an edit the generator drew but couldn't make, such as adding a key the file already has, never appears in the report
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-file-edits/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.counterexamples[0].case: gen-1-1
+            $.stdout_json.counterexamples[0].original.files[0].path: environments/discover-gen-1-1-settings.yaml
+            $.stdout_json.counterexamples[0].original.files[0].content: "proctor_discover_1: x\nproctor_discover_2: x\nproctor_discover_3: x\n"
+          absent: ["$.stdout_json.counterexamples[0].original.files[0].edits"]
+
+  - id: DSC-064
+    name: an implication counts each scenario's facts once, from the run the summary describes, not again from the runs that shrink a counterexample
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-implications-shrink/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.executed: 5
+            $.stdout_json.counterexamples[0].shrink: { result: budget_spent, attempts: 10 }
+            $.stdout_json.implications: [{ id: qty-kept, on: ORD-T01, status: exercised, facts: 8, applied: 8, held: 8, failed: 0 }]
+            $.stdout_json.summary: "found 1 counterexample(s) in 5 generated cases that ran, from seeds 1; implications found 0 counterexample(s) in 8 fact(s), 1 of 1 implication(s) exercised"
+
+  - id: DSC-065
+    name: a generated file is written into the copy only for a case that runs, never for one dropped as a duplicate
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-file-duplicate/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: no_counterexample
+            $.stdout_json.families[0].seeds[0]: { seed: 1, requested: 4, generated: 4, duplicate: 1, discarded: 0, executed: 3, passed: 3, failed: 0, not_run: 0 }

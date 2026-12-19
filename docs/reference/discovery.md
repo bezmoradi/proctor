@@ -114,7 +114,7 @@ A name the file gives is looked up in the specifications the manifest lists: a s
 | `driver` | The fake that makes the fault | Required; a driver `proctor.yaml` declares with `official: fake` |
 | `fail` or `respond` | The arguments of the fake's `fail` or `respond` step ([Fakes](drivers/fakes.md#faults-and-answers)) | Exactly one, a non-empty mapping; the fake's own checks refuse wrong arguments when `proctor discover` runs the step, which discards that fault's runs |
 | `scenarios` | The scenarios, or table cases, the fault is added to | 1 to 100 distinct scenarios |
-| `expect` | `pass`, when each scenario must still pass with the fault, or `fail`, when it must fail as it declares | Required |
+| `expect` | `pass`, when each scenario must still pass with the fault, or `fail`, when it must fail as it declares; either is judged only for a scenario that passes without the fault and a run in which the fault fired ([Faults](../guides/discovery.md#faults)) | Required |
 
 ### Differential
 

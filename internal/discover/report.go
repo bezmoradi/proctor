@@ -52,6 +52,7 @@ type Outcome struct {
 	ExitCode     int      `json:"exit_code"`
 
 	hidden []string
+	dirty  string
 }
 
 func (o *Outcome) Hidden() []string { return o.hidden }
@@ -139,6 +140,7 @@ type Counterexample struct {
 	Seed          int64     `json:"seed,omitempty"`
 	Case          string    `json:"case"`
 	Assertion     Assertion `json:"assertion"`
+	Invariant     string    `json:"invariant,omitempty"`
 	Original      Row       `json:"original"`
 	Shrunk        Row       `json:"shrunk"`
 	Shrink        Shrink    `json:"shrink"`

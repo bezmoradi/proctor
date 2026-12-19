@@ -165,7 +165,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 			case mu == nil && baselineIDs != nil:
 				run, subset = baseline, true
 			}
-			return ci.run(ctx, rep, run, copyDir, written, subset)
+			return ci.run(ctx, rep, run, copyDir, written, subset, false)
 		},
 	}
 	if !o.noProgress {
@@ -458,20 +458,7 @@ func onlyScenarios(specs []runner.SpecFile, ids []string) []runner.SpecFile {
 	for _, id := range ids {
 		want[id] = true
 	}
-	var out []runner.SpecFile
-	for _, f := range specs {
-		cp := *f.Spec
-		cp.Scenarios = nil
-		for _, sc := range f.Spec.Scenarios {
-			if want[sc.ID] {
-				cp.Scenarios = append(cp.Scenarios, sc)
-			}
-		}
-		if len(cp.Scenarios) > 0 {
-			out = append(out, runner.SpecFile{Path: f.Path, Spec: &cp})
-		}
-	}
-	return out
+	return runner.OnlyScenarios(specs, want)
 }
 
 type mutateProgress struct {

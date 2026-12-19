@@ -2,38 +2,10 @@ package discover
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 
 	"proctor/internal/model"
 )
-
-func (o *Outcome) checkpointsResult(c *model.Discovery) keyResult {
-	if len(c.Checkpoints) == 0 {
-		return keyResult{}
-	}
-	var k keyResult
-	checked := 0
-	for _, cp := range o.Checkpoints {
-		checked += len(cp.Checked)
-		switch {
-		case cp.Status == CheckpointCaught:
-			k.found++
-		case cp.Status == CheckpointNotRun:
-			k.inconclusive = append(k.inconclusive, "checkpoint "+cp.Scenario+": not run: "+cp.Reason)
-		case cp.Status == CheckpointInconclusive && cp.Reason != "":
-			k.inconclusive = append(k.inconclusive, "checkpoint "+cp.Scenario+": "+cp.Reason)
-		case cp.Status == CheckpointInconclusive:
-			steps := make([]string, len(cp.Discards))
-			for i, d := range cp.Discards {
-				steps[i] = strconv.Itoa(d.Step)
-			}
-			k.inconclusive = append(k.inconclusive, fmt.Sprintf("checkpoint %s: the prefixes of %s step(s) were discarded, so the invariants weren't checked after those steps", cp.Scenario, strings.Join(steps, ", ")))
-		}
-	}
-	k.summary = fmt.Sprintf("checkpoints caught %d of %d scenario(s), with the invariants checked after %d step(s)", k.found, len(c.Checkpoints), checked)
-	return k
-}
 
 func (o *Outcome) implicationsResult(c *model.Discovery) keyResult {
 	if len(c.Implications) == 0 {

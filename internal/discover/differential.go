@@ -2,14 +2,13 @@ package discover
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"proctor/internal/expr"
 	"proctor/internal/integrity"
 	"proctor/internal/model"
 	"proctor/internal/runner"
@@ -243,11 +242,7 @@ func (e *engine) tally(dt *DiffTable, list []*diffFound, f *family, rw *row, c c
 func (e *engine) writeRowFiles(rw *row) error {
 	for _, fl := range rw.files {
 		for _, dir := range []string{e.dir, e.reference.dir} {
-			full := filepath.Join(dir, filepath.FromSlash(e.root+"/"+fl.Path))
-			if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-				return err
-			}
-			if err := os.WriteFile(full, []byte(fl.Content), 0o644); err != nil {
+			if err := writeInCopy(dir, e.root, fl.Path, []byte(fl.Content)); err != nil {
 				return err
 			}
 		}
@@ -287,35 +282,28 @@ func (e *engine) compareRows(ctx context.Context, r *tableRef, rows []*row) map[
 
 func (e *engine) compareSpecs(ctx context.Context, rep *integrity.Report, spec string, want map[string]bool) map[string]compared {
 	out := map[string]compared{}
-	if e.stop != "" || ctx.Err() != nil {
+	if why := e.haltReason(ctx); why != "" {
 		for id := range want {
-			out[id] = compared{status: rowNotRun, reason: e.notRunReason()}
+			out[id] = compared{status: rowNotRun, reason: why}
 		}
 		return out
 	}
-	var specs []runner.SpecFile
-	for _, sf := range rep.Specs {
-		if sf.Path != spec {
-			continue
+	specs := runner.OnlyScenarios(specAt(rep.Specs, spec), want)
+	if len(specs) == 0 {
+		for id := range want {
+			out[id] = compared{status: rowDiscarded, reason: spec + " has no scenario for it once rewritten to take it"}
 		}
-		cp := *sf.Spec
-		cp.Scenarios = nil
-		for _, sc := range sf.Spec.Scenarios {
-			if want[sc.ID] {
-				cp.Scenarios = append(cp.Scenarios, sc)
-			}
-		}
-		specs = append(specs, runner.SpecFile{Path: sf.Path, Spec: &cp})
+		return out
 	}
 	app := side{dir: e.dir, env: e.env, run: e.p.Run}
 	results := make([]map[string]runner.ScenarioResult, 2)
-	for i, s := range []*side{&app, e.reference} {
-		run, err := s.run(ctx, s.dir, s.env, rep, specs, false)
+	for i, s := range []side{app, *e.reference} {
+		run, err := e.runOn(ctx, s, rep, specs, false)
 		if err != nil {
 			who := []string{"the application", "the reference"}[i]
-			if se, ok := errors.AsType[*runner.SetupError](err); ok && (se.ExitCode == runner.ExitInvalid || se.ExitCode == runner.ExitIntegrity) {
+			if reason, ok := refusedByDrivers(err); ok {
 				for id := range want {
-					out[id] = compared{status: rowDiscarded, reason: who + ": refused by the drivers' checks: " + strings.Join(se.Msgs, "; ")}
+					out[id] = compared{status: rowDiscarded, reason: who + ": " + reason}
 				}
 				return out
 			}
@@ -344,7 +332,7 @@ func (e *engine) compareOne(a, b runner.ScenarioResult) compared {
 		if sc.ID == "" {
 			return compared{status: rowDiscarded, reason: "the run " + who + " reported no result for it"}
 		}
-		r := e.judge(sc)
+		r := e.judge(sc).withoutCatch()
 		switch r.status {
 		case rowPassed, rowFailed:
 		case rowNotRun:
@@ -371,15 +359,15 @@ func (e *engine) compareOne(a, b runner.ScenarioResult) compared {
 		}
 		both++
 		for _, p := range e.p.Campaign.Differential.Compare {
-			av, aok, err := e.p.Select(p, af)
+			av, aok, err := selectFact(p, af)
 			if err != nil {
 				return compared{status: rowDiscarded, reason: fmt.Sprintf("step %s: %s: %v", st.ID, p, err)}
 			}
-			rv, rok, err := e.p.Select(p, rf)
+			rv, rok, err := selectFact(p, rf)
 			if err != nil {
 				return compared{status: rowDiscarded, reason: fmt.Sprintf("step %s: %s: %v", st.ID, p, err)}
 			}
-			if aok == rok && (!aok || e.p.Equal(av, rv)) {
+			if aok == rok && (!aok || expr.Equal(av, rv)) {
 				continue
 			}
 			c := compared{status: diffDiffers, step: st.ID, path: p, app: FactAt{Found: aok}, ref: FactAt{Found: rok}}
@@ -410,7 +398,6 @@ func (e *engine) shrinkDiff(ctx context.Context, fd *diffFound) {
 		}
 		return attempt{}
 	})
-	e.build(fd.fam, cur.id, cur.seed, cur.vals)
 	d.Shrunk, d.Shrink = cur.report(), s
 	e.note("shrank differential %s %s: %s after %d runs", d.Table, d.Case, s.Result, s.Attempts)
 }
@@ -532,4 +519,18 @@ func (e *engine) promoteDifferential(ctx context.Context) {
 		do.Promoted = append(do.Promoted, pr)
 		e.note("promoted differential %s %s to %s; its rerun from the file: %s", d.Table, d.Case, pr.File, pr.Rerun)
 	}
+}
+
+func selectFact(p string, fact any) (any, bool, error) {
+	path, err := expr.ParseQuery(p)
+	if err != nil {
+		return nil, false, err
+	}
+	if !path.Wildcard() {
+		v, ok := path.Select(fact)
+		return v, ok, nil
+	}
+	got := map[string]any{}
+	path.Each(fact, func(at string, v any) { got[at] = v })
+	return got, len(got) > 0, nil
 }
