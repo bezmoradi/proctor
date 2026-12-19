@@ -232,6 +232,11 @@ func composedIDs(ops []string) []string {
 	return out
 }
 
+type seqRun struct {
+	id  string
+	ops []string
+}
+
 func (e *engine) runSequence(ctx context.Context, en *seqEntry, id string, ops []string, prefixes bool) (stateRun, *SequenceCatch) {
 	first := len(ops)
 	if prefixes && len(e.base.Config.Invariants) > 0 {
@@ -242,24 +247,55 @@ func (e *engine) runSequence(ctx context.Context, en *seqEntry, id string, ops [
 		if err != nil {
 			return stateRun{status: runDiscarded, reason: err.Error()}, nil
 		}
-		r := e.runScenario(ctx, en.ref, sc, true)
-		switch r.status {
-		case runHeld:
-			continue
-		case runFailed:
-			pos := slices.Index(composedIDs(ops[:k]), r.step)
-			if pos < 0 {
-				return stateRun{status: runDiscarded, reason: "step " + r.step + " failed, but it isn't one of the sequence's steps"}, nil
-			}
-			return r, &SequenceCatch{Kind: CatchStep, Step: pos + 1, Operation: opOf(ops[pos]), Assertion: r.sig}
-		case runCaught:
-			c := r.catches[0]
-			return r, &SequenceCatch{Kind: CatchInvariant, Step: k, Operation: opOf(ops[k-1]), Invariant: c.Invariant, Assertion: c.Assertion}
-		default:
-			return r, nil
+		r, c := seqJudged(e.runScenario(ctx, en.ref, sc, true), ops[:k])
+		if r.status != runHeld || c != nil {
+			return r, c
 		}
 	}
 	return stateRun{status: runHeld}, nil
+}
+
+func (e *engine) runSequenceBatch(ctx context.Context, en *seqEntry, batch []seqRun) ([]stateRun, []*SequenceCatch) {
+	rs, cs := make([]stateRun, len(batch)), make([]*SequenceCatch, len(batch))
+	if len(e.base.Config.Invariants) > 0 {
+		for i, b := range batch {
+			rs[i], cs[i] = e.runSequence(ctx, en, b.id, b.ops, true)
+		}
+		return rs, cs
+	}
+	var scs []model.Scenario
+	var at []int
+	for i, b := range batch {
+		sc, err := en.compose(b.id, b.ops)
+		if err != nil {
+			rs[i] = stateRun{status: runDiscarded, reason: err.Error()}
+			continue
+		}
+		scs, at = append(scs, sc), append(at, i)
+	}
+	if len(scs) == 0 {
+		return rs, cs
+	}
+	for j, r := range e.runScenarios(ctx, en.ref, scs, true) {
+		i := at[j]
+		rs[i], cs[i] = seqJudged(r, batch[i].ops)
+	}
+	return rs, cs
+}
+
+func seqJudged(r stateRun, ops []string) (stateRun, *SequenceCatch) {
+	switch r.status {
+	case runFailed:
+		pos := slices.Index(composedIDs(ops), r.step)
+		if pos < 0 {
+			return stateRun{status: runDiscarded, reason: "step " + r.step + " failed, but it isn't one of the sequence's steps"}, nil
+		}
+		return r, &SequenceCatch{Kind: CatchStep, Step: pos + 1, Operation: opOf(ops[pos]), Assertion: r.sig}
+	case runCaught:
+		c := r.catches[0]
+		return r, &SequenceCatch{Kind: CatchInvariant, Step: len(ops), Operation: opOf(ops[len(ops)-1]), Invariant: c.Invariant, Assertion: c.Assertion}
+	}
+	return r, nil
 }
 
 func (e *engine) sequences(ctx context.Context) {
@@ -304,6 +340,31 @@ func (e *engine) sequences(ctx context.Context) {
 			sc := SeedCounts{Seed: seed, Requested: n}
 			g := newGen(seed, "sequence "+en.cfg.ID)
 			en.targets = map[string][]func(*gen) value{}
+			var batch []seqRun
+			flush := func() {
+				rs, cs := e.runSequenceBatch(ctx, en, batch)
+				for i, b := range batch {
+					r, catch := rs[i], cs[i]
+					switch {
+					case catch != nil:
+						sc.Executed++
+						sc.Failed++
+						found = e.seqCaught(found, en, seed, b.id, b.ops, *catch)
+					case r.status == runHeld:
+						sc.Executed++
+						sc.Passed++
+					case r.status == runNotRun:
+						sc.NotRun++
+						if en.rep.Reason == "" {
+							en.rep.Reason = r.reason
+						}
+					default:
+						sc.Discarded++
+						en.rep.Discards = append(en.rep.Discards, Discard{Case: b.id, Reason: r.reason})
+					}
+				}
+				batch = nil
+			}
 			for made := range n {
 				if why := e.haltReason(ctx); why != "" {
 					sc.NotRun += n - made
@@ -331,24 +392,13 @@ func (e *engine) sequences(ctx context.Context) {
 					en.rep.Discards = append(en.rep.Discards, Discard{Case: id, Reason: bad})
 					continue
 				}
-				r, catch := e.runSequence(ctx, en, id, ops, true)
-				switch {
-				case catch != nil:
-					sc.Executed++
-					sc.Failed++
-					found = e.seqCaught(found, en, seed, id, ops, *catch)
-				case r.status == runHeld:
-					sc.Executed++
-					sc.Passed++
-				case r.status == runNotRun:
-					sc.NotRun++
-					if en.rep.Reason == "" {
-						en.rep.Reason = r.reason
-					}
-				default:
-					sc.Discarded++
-					en.rep.Discards = append(en.rep.Discards, Discard{Case: id, Reason: r.reason})
+				batch = append(batch, seqRun{id: id, ops: ops})
+				if len(batch) == batchSize {
+					flush()
 				}
+			}
+			if len(batch) > 0 {
+				flush()
 			}
 			e.note("seed %d sequence %s: %d sequences: %d passed, %d failed, %d discarded, %d not run", seed, en.cfg.ID, sc.Generated, sc.Passed, sc.Failed, sc.Discarded, sc.NotRun)
 			en.rep.Seeds = append(en.rep.Seeds, sc)

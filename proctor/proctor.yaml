@@ -128,6 +128,10 @@ drivers:
           program: sh
           args: [proctor/environments/selfcheck/discover-tampered/run.sh, proctor/environments/selfcheck/discover-tampered/proctor.yaml]
           kind: observe
+        discover-seq-batch:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-seq-batch/run.sh, proctor/environments/selfcheck/discover-seq-batch/proctor.yaml]
+          kind: observe
         discover-ci:
           program: sh
           args: [-c, 'CI=true exec proctor discover -c proctor/environments/selfcheck/discover-bug/proctor.yaml --json']

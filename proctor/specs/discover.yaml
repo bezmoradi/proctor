@@ -1440,3 +1440,17 @@ scenarios:
           matches:
             $.stdout_json.summary: "^no result counts: an integrity violation stopped the run, as it stops proctor run: driver cli: .*proctor-driver-cli has checksum .*\\(INT-17\\)$"
             $.stdout_json.counterexamples[0].shrink.reason: "^an integrity violation stopped the run, as it stops proctor run: driver cli: .*\\(INT-17\\)$"
+
+  - id: DSC-125
+    name: without invariants, generated sequences run many to a run, as generated rows do, so the drivers start once for them instead of once for each
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-seq-batch }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: no_counterexample
+            $.stdout_json.sequences[0].executed: 6
+          matches: { $.stderr_text: "^runs: 2\n$" }

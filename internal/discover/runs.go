@@ -145,19 +145,37 @@ func (e *engine) notRunReason() string {
 }
 
 func (e *engine) runScenario(ctx context.Context, ref scenarioRef, sc model.Scenario, derived bool) stateRun {
+	return e.runScenarios(ctx, ref, []model.Scenario{sc}, derived)[0]
+}
+
+func (e *engine) runScenarios(ctx context.Context, ref scenarioRef, scs []model.Scenario, derived bool) []stateRun {
+	res := make([]stateRun, len(scs))
+	fill := func(r stateRun) []stateRun {
+		for i := range res {
+			res[i] = r
+		}
+		return res
+	}
 	if why := e.haltReason(ctx); why != "" {
-		return stateRun{status: runNotRun, reason: why}
+		return fill(stateRun{status: runNotRun, reason: why})
 	}
 	cp := *ref.spec
-	cp.Scenarios = []model.Scenario{sc}
+	cp.Scenarios = scs
 	out, err := e.run(e.wall, e.base, []runner.SpecFile{{Path: ref.path, Spec: &cp}}, derived, nil)
 	if err != nil {
 		if reason, ok := refusedByDrivers(err); ok {
-			return stateRun{status: runDiscarded, reason: reason}
+			if len(scs) == 1 {
+				return fill(stateRun{status: runDiscarded, reason: reason})
+			}
+			h := len(scs) / 2
+			return append(e.runScenarios(ctx, ref, scs[:h], derived), e.runScenarios(ctx, ref, scs[h:], derived)...)
 		}
-		return stateRun{status: runNotRun, reason: e.cantRun("the scenarios couldn't run", err)}
+		return fill(stateRun{status: runNotRun, reason: e.cantRun("the scenarios couldn't run", err)})
 	}
-	return e.judgeState(out, sc.ID)
+	for i, sc := range scs {
+		res[i] = e.judgeState(out, sc.ID)
+	}
+	return res
 }
 
 func (e *engine) judgeState(out *runner.Outcome, id string) stateRun {
