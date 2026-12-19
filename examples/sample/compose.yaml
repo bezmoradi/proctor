@@ -98,4 +98,4 @@ services:
     volumes:
       - ./proctor/environments/sims:/sims:ro
     ports:
-      - "127.0.0.1:${SAMPLE_AVATARS_PORT:-18680}:8080"
+      - "127.0.0.1:${SAMPLE_AVATARS_PORT:-16480}:8080"

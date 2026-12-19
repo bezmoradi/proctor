@@ -6,14 +6,14 @@ A users API, with its tests and comments removed, and a `proctor/` folder that c
 
 | Path | Contents |
 |---|---|
-| `compose.yaml` | The app, PostgreSQL, a single-node Kafka, `proctor-sim otel` and `proctor-sim http` as the avatar service, on `127.0.0.1` ports 18480, 15480, 19480, 14318 and 18680, each 10 higher for each instance number after 1 |
+| `compose.yaml` | The app, PostgreSQL, a single-node Kafka, `proctor-sim otel` and `proctor-sim http` as the avatar service, on `127.0.0.1` ports 18480, 15480, 19480, 14318 and 16480, each 10 higher for each instance number after 1 |
 | `db/proctor-reader.sql` | The read-only role the `postgres` driver checks with |
 | `proctor/proctor.yaml` | The official drivers (`http`, `postgres`, `otel`, `kafka`, and `fake` for the avatar service), identities, relations, an environment invariant that no stored name is empty, longer than 100 characters or holds a control character, the app-log check, transcript scrubbing and mutation |
-| `proctor/specs/` | Create, read, update, delete and list, the 400, 404, 422 and 401 answers, each write checked in the database and on Kafka, and one request's spans; `validation.yaml` holds three tables: names at the limits the API accepts (1 character, exactly 100 ASCII or multi-byte characters) read back exactly, names it refuses (empty, `null`, 101 characters, control characters) answered 422 with the rule they broke and nothing stored, and the list's page size for each `limit` (default 20, clamped to 100); `discovery-upstream.yaml` checks that a read user's `avatar_url` comes from the avatar service, and `discovery-state.yaml` holds a user renamed twice and the template of the campaign's sequences |
+| `proctor/specs/` | Create, read, update, delete and list, the 400, 404, 422 and 401 answers, each write checked in the database and on Kafka, and one request's spans; `validation.yaml` holds three tables: names at the limits the API accepts (1 character, exactly 100 ASCII or multi-byte characters) read back exactly, names it refuses (empty, `null`, 101 characters, control characters) answered 422 with the rule they broke and nothing stored, and the list's page size for each `limit` (default 20, clamped to 100); `discovery-upstream.yaml` checks that a read user's `avatar_url` comes from the avatar service, and is left out when the service answers one that isn't an absolute http or https URL, and `discovery-state.yaml` holds a user renamed twice and the template of the campaign's sequences |
 | `proctor/environments/sims/avatars.yaml` | The route file the avatar service's sim answers from |
 | `proctor/discovery.yaml` | The discovery campaign `proctor discover` runs: generated names for `USR-T01`, checkpoints, two implications, a sequence of user operations and three faults of the avatar service ([Discovery](#discovery)) |
 | `proctor/approved/` | The approved transcript of USR-005 |
-| `compose.reference.yaml` | What `up.sh` adds when `APP_IMAGE` is set: the app runs that local image, never pulled, instead of one built from this folder |
+| `compose.reference.yaml` | What `up.sh` adds when `APP_IMAGE` is set: the app runs that local image, never pulled or built, instead of one built from this folder |
 | `proctor/env/` | The environment scripts: `up.sh` builds and starts the stack as Compose project `proctor-sample` (`proctor-sample-<n>` for instance `n` after 1), logs in and writes the binding, and `down.sh` stops it and deletes its volumes. With `APP_IMAGE` set, `up.sh` starts that local image as the app instead of building one, such as a build of another commit that `proctor discover` compares with ([Comparing with a reference](../../docs/guides/discovery.md#comparing-with-a-reference)) |
 | `proctor/mutants.yaml` | Three mutants, which `proctor mutate` builds and starts with the same scripts |
 
@@ -21,7 +21,7 @@ The login (`admin`, `sample-demo-password`), the JWT signing value and the trust
 
 ## Walkthrough
 
-You need Git, Go 1.27.5 or later, Docker with Compose v2 and curl. Nothing else may use the stack's ports while it runs. Run every command from the root of Proctor's checkout.
+You need Git, Go 1.27.5 or later, Docker with Compose 2.18 or later, which `compose.reference.yaml`'s `!reset` needs, and curl. Nothing else may use the stack's ports while it runs. Run every command from the root of Proctor's checkout.
 
 1. Build Proctor and its drivers:
 
@@ -68,14 +68,14 @@ proctor discover -c examples/sample/proctor/proctor.yaml
 runs `proctor/discovery.yaml` ([Discovering cases](../../docs/guides/discovery.md)) against a stack it starts from a copy of the checkout, with the same scripts:
 
 - `cases` generates names for `USR-T01` within what the API accepts.
-- `checkpoints` checks the invariant after each step of `USR-STATE-01`, a user renamed twice.
+- `checkpoints` checks the invariant after each prefix of `USR-STATE-01`'s steps, a user renamed twice.
 - `implications` checks that every read of `USR-T01` that answers 200 says `Fetched user successfully`, and that every rename of `USR-STATE-01` answers 200 with the user.
 - `sequences` runs sequences of create, rename and read made of `USR-SEQ-01`'s steps, whose delete stays outside `operations` since a read can't follow it.
 - `faults` makes the avatar service answer 503 to USR-001 and USR-002, and wait 3 seconds before it answers USR-002, which both must still pass, since a read without an avatar still answers 200; and answer 503 to AVT-001, which must notice it.
 
 On the unchanged sample it finds nothing and exits 0 after about ten minutes. `USR-STATE-01`, `USR-SEQ-01` and `AVT-001` also run with the others in `proctor run`.
 
-The committed campaign leaves out `differential`, since its reference is an image you build first. To compare this checkout with a build of another commit, such as `main`, build that commit's app as a local image, add a `differential` to the campaign, run discover, and restore the campaign:
+The committed campaign leaves out `differential`, since its reference is an image you build first. To compare this checkout with a build of another commit, such as `main`, which is a regression baseline that says what changed, not which side is right ([Comparing with a reference](../../docs/guides/discovery.md#comparing-with-a-reference)), build that commit's app as a local image, add a `differential` to the campaign, run discover, and restore the campaign:
 
 ```sh
 git worktree add /tmp/sample-base main
@@ -95,4 +95,4 @@ The reference runs as a second instance, Compose project `proctor-sample-<n>` on
 
 ## Your own driver
 
-The sample uses only official drivers: `kafka` subscribes to `sample-users` before each write and reads the events that arrive, as [Kafka checks](../../docs/reference/drivers/brokers.md#kafka-checks) describes. To check something no official driver reaches, write a [repository driver](../../docs/guides/repository-drivers.md#writing-a-driver) in any language: [`examples/driver-python/`](../driver-python/proctor/proctor.yaml) is one in a single Python file, which runs against this sample's app: `proctor run -c examples/driver-python/proctor/proctor.yaml`, whose `up` starts the sample's `app` service and whose `down` stops the stack.
+The sample uses only official drivers: `kafka` subscribes to `sample-users` before each write and reads the events that arrive, as [Kafka checks](../../docs/reference/drivers/brokers.md#kafka-checks) describes. To check something no official driver reaches, write a [repository driver](../../docs/guides/repository-drivers.md#writing-a-driver) in any language: [`examples/driver-python/`](../driver-python/proctor/proctor.yaml) is one in a single Python file, which runs against this sample's app: `proctor run -c examples/driver-python/proctor/proctor.yaml`, whose `up` starts the sample's `app` service, with what it depends on, as Compose project `proctor-driver-python-<n>` on ports 20480, 21480, 22480, 23480 and 24480, each 10 higher for each instance number after 1, so it never meets a run of the sample's own suite, and whose `down` stops that stack.

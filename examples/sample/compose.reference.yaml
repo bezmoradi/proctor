@@ -1,4 +1,5 @@
 services:
   app:
+    build: !reset null
     image: ${APP_IMAGE:?APP_IMAGE names the local image to start as the app}
     pull_policy: never

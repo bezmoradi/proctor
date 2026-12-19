@@ -3,7 +3,7 @@
 `proctor discover` looks for what your specifications don't check yet. It reads the [discovery campaign](../reference/discovery.md) and runs each part it gives against the application from a copy of the working tree:
 
 - `cases` generates rows for a table from a domain for each column, and reports each row whose table's `expect` fails as a counterexample, shrunk to the simplest row that still fails the same way ([Choosing domains](#choosing-domains)).
-- `checkpoints` checks the environment invariants after each step of a scenario, not only after the whole of it ([Checkpoints](#checkpoints)).
+- `checkpoints` checks the environment invariants after each prefix of a scenario's steps, run with the scenario's cleanup, not only after the whole of it ([Checkpoints](#checkpoints)).
 - `implications` checks a claim on every fact a scenario's or table's steps produce ([Implications](#implications)).
 - `sequences` runs scenarios made of a template's steps in generated orders ([Sequences](#sequences)).
 - `faults` runs scenarios with a fake's fault added first ([Faults](#faults)).
@@ -81,11 +81,11 @@ A text class gives its characters: `ascii`, printable ASCII other than the space
 6. A row whose table's `expect` FAILs is a counterexample. A row that ERRORs, isn't run, fails without a failing assertion of a step, has a cleanup that doesn't pass, or after which an environment invariant errors is discarded, never a counterexample. Rows that fail the same assertion (the same step, kind and path) of one table are one counterexample; the report lists the others under it.
 7. It shrinks each counterexample, then runs `down`.
 
-Rows and sequences come from a PCG generator seeded with the seed, the generator's version and the table's or sequence entry's id, with whole-number arithmetic only, so the same campaign, seed and Proctor release give the same rows on every machine. The report's `generator` names the version and a SHA-256 of the campaign's `version`, `seeds`, `budget`, `cases` and `sequences`.
+Rows and sequences come from a PCG generator seeded with the seed, the generator's version and the table's or sequence entry's id, with whole-number arithmetic only, so a seed gives the same rows and sequences on every machine while the campaign, the tables and templates it names (their columns, rows and steps), the files its `file` domains start `from` and the Proctor release stay the same. The report's `generator` names the version and a SHA-256 of the campaign's `version`, `seeds`, `budget`, `cases` and `sequences`.
 
 `seeds` and `budget` are needed only when the campaign has `cases`, `sequences` or `differential`, and `validate` refuses them without those (DSC-02). With a `budget`, `budget.wall` limits the time from the end of `up` to the end of the last run, every part of the campaign included; when it runs out, the run in progress stops, what wasn't run is counted as `not_run`, and the result is inconclusive. Without one, nothing limits the run but the drivers' and the scripts' timeouts, and the report has no `budget`. Interrupting discover (SIGINT or SIGTERM) stops it the same way, and it still runs `down`.
 
-A checkpoint's prefixes, a sequence and a scenario with a fault's step added first are scenarios discover makes itself, from memory: `validate` doesn't check them, and of the drivers' checks the run makes, only EXE-07 isn't judged. A prefix or a sequence may end on an act with no later step to read it, and the step a fault adds changes the fake, not state a later step reads; the invariants checked after each step, and for a fault the scenario's own expectations, check what they leave instead.
+A checkpoint's prefixes, a sequence and a scenario with a fault's step added first are scenarios discover makes itself, from memory: `validate` doesn't check them, and of the drivers' checks the run makes, only EXE-07 isn't judged. A prefix or a sequence may end on an act with no later step to read it, and the step a fault adds changes the fake, not state a later step reads; the invariants checked after each prefix, and for a fault the scenario's own expectations, check what they leave instead.
 
 ## Shrinking
 
@@ -102,7 +102,7 @@ Shrinking ends `minimal` when a whole round of tries keeps none, so no single tr
 
 ## Checkpoints
 
-`checkpoints` names scenarios whose [environment invariants](specifications.md#environment-invariants) Proctor checks after each step, not only after the whole scenario, to find state that is wrong partway through: a step that leaves the data inconsistent until a later step of the same scenario mends it, which no run of the whole scenario shows. It needs `invariants` in `proctor.yaml`; without them each checkpoint is `not_run` and the run inconclusive.
+`checkpoints` names scenarios whose [environment invariants](specifications.md#environment-invariants) Proctor checks after each prefix of its steps, not only after the whole scenario, to find state that is wrong partway through: a step that leaves the data inconsistent until a later step of the same scenario mends it, which no run of the whole scenario shows. It needs `invariants` in `proctor.yaml`; without them each checkpoint is `not_run` and the run inconclusive.
 
 For each scenario, Proctor first runs it whole. Then it runs its prefixes, shortest first: the first step, then the first two, and so on, each with the scenario's setup and cleanup, and checks the invariants after each, as `proctor run` does after a scenario. So the invariants after prefix k see what steps 1 to k leave once the cleanup has run. A scenario of n steps takes n runs.
 
@@ -188,6 +188,8 @@ differential:
 4. For each step of a case's `steps` that gave a fact on both sides, in order, it reads each `compare` path from both facts. The first path that holds a value on one side and nothing on the other, or values that differ as `equal` compares them, is the case's difference; a path with `[*]` compares every value it reaches. A failing step is compared like a passing one.
 5. Cases that differ at the same table, step and path are one counterexample; the report lists the others under it. The case is shrunk as a counterexample of `cases` is ([Shrinking](#shrinking)), keeping a try only when it differs at the same step and path.
 
+A comparison is evidence only as far as the reference is independent of the code it checks. A reference that shares code with the path under test, such as the same library, a build of the same branch or a copy of the same function, gets a shared bug wrong the same way, so `same` proves nothing about that code: the result looks clean and isn't. Pick a reference that shares none of it: an implementation of the rule written apart from the application, small enough for its owner to review by reading, or a release built before the code under test was written. A previous release, such as the base commit's build, is a regression baseline, not a judge of correctness: a difference says the behaviour changed, not which side is right. Proctor doesn't check what `up` started for the reference, so a reference `up` that ignores its variables starts the application twice and every case is `same`; have it log which build it started, and read that log.
+
 Each side runs with a run id of its own, and `${uuid.<label>}` gives each side its own value, so a fact holding one, such as a name made with `${run.id}`, differs on every case: compare paths that don't hold such values.
 
 A case that ERRORs, isn't run, fails without a failing assertion of a step, or has a cleanup that doesn't pass on either side, or after which an environment invariant errors, is discarded, and so is one in which no step gave a fact on both sides. A table is inconclusive when no case of it was compared, when more of its cases were discarded than its `max_discard` in `cases` allows, or when `budget.wall` ran out before every case was compared. The values the report shows are each fact's JSON text, with every secret Proctor knows hidden.
@@ -269,4 +271,4 @@ Never change a table's `expect` or a scenario's expectations to make a counterex
 
 ## Flags
 
-`proctor discover` takes `-r`, `-c`, `--json`, `--report FILE`, `--replay REPORT`, `--promote DIR`, `--up-timeout`, `--down-timeout`, `--ready-timeout`, `--drivers-in-images`, `--start-timeout` and `--no-progress` ([Commands](../reference/cli.md#commands-and-flags)). It is refused when `CI` or `GITHUB_ACTIONS` is set, with `--authoritative`, and without `discovery` or `environment` in `proctor.yaml` (exit 3). As the catalogue's checks, each checkpoint, implication run, seed of a sequence entry, batch of 25 rows run or compared, and scenario with a fault finishes, and as each counterexample is shrunk, replayed or promoted, it writes one line on stderr; `--no-progress` writes none.
+`proctor discover`'s flags, and the progress lines it writes on stderr, are in [Commands and flags](../reference/cli.md#commands-and-flags). It is refused, with exit 3, when `CI` or `GITHUB_ACTIONS` is set, with `--authoritative`, and when `proctor.yaml` gives no `discovery` or no `environment`.

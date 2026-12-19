@@ -62,10 +62,10 @@ A name the file gives is looked up in the specifications the manifest lists: a s
 | Key | What it holds | Limits |
 |---|---|---|
 | `version` | The format's version | `1`; required |
-| `seeds` | The seeds generation starts from; each seed gives the same cases every time | 1 to 16 distinct whole numbers, each 1 to 9223372036854775807; required with `cases`, `sequences` or `differential`, refused without them |
+| `seeds` | The seeds generation starts from; a seed gives the same rows and sequences every time only while the campaign, the tables and templates it names (their columns, rows and steps), the files its `file` domains start `from` and the Proctor release stay the same | 1 to 16 distinct whole numbers, each 1 to 9223372036854775807; required with `cases`, `sequences` or `differential`, refused without them |
 | `budget` | `cases`, the most generated cases to run for each seed, for `cases` and for `sequences` each; `wall`, the longest the campaign may take; `shrink`, the most runs spent shrinking each counterexample | All three required: `cases` 1 to 10000, `wall` a duration (`ms`, `s` or `m`) from `1s` to `1440m`, `shrink` 0 to 10000; required with `seeds`; refused without `cases`, `sequences` or `differential` |
 | `cases` | Tables whose cases are generated, one entry per table | See [Cases](#cases) |
-| `checkpoints` | Scenarios after each of whose steps the environment invariants are checked | Distinct scenario ids, not tables |
+| `checkpoints` | Scenarios whose environment invariants are checked after each prefix of their steps, the first k steps followed by the scenario's cleanup, not only after the whole scenario | Distinct scenario ids, not tables |
 | `implications` | Claims that must hold on a step's fact whenever a condition on it holds | See [Implications](#implications) |
 | `sequences` | Scenarios made of a template scenario's steps in generated orders | See [Sequences](#sequences) |
 | `faults` | A fake's fault added to named scenarios, one fault at a time | See [Faults](#faults) |

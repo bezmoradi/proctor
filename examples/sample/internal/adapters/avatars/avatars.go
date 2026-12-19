@@ -27,9 +27,9 @@ func New() (*Client, error) {
 	if raw == "" {
 		return nil, errors.New("AVATARS_URL is required: the base URL of the avatar service")
 	}
-	base, err := url.Parse(raw)
-	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Host == "" {
-		return nil, fmt.Errorf("AVATARS_URL %q isn't an http or https URL", raw)
+	base, err := webURL(raw)
+	if err != nil {
+		return nil, fmt.Errorf("AVATARS_URL %q: %w", raw, err)
 	}
 	return &Client{base: base, http: &http.Client{Timeout: callTimeout}}, nil
 }
@@ -57,5 +57,19 @@ func (c *Client) URL(ctx context.Context, userID string) (string, error) {
 	if body.URL == "" {
 		return "", errors.New("avatar service answered no url")
 	}
+	if _, err := webURL(body.URL); err != nil {
+		return "", fmt.Errorf("avatar service answered url %q: %w", body.URL, err)
+	}
 	return body.URL, nil
+}
+
+func webURL(raw string) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, errors.New("not an absolute http or https URL")
+	}
+	return u, nil
 }

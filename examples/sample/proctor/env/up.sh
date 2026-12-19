@@ -11,7 +11,7 @@ done
 n=$PROCTOR_INSTANCE
 offset=$(( (n - 1) * 10 ))
 export SAMPLE_APP_PORT=$((18480 + offset)) SAMPLE_DB_PORT=$((15480 + offset)) SAMPLE_KAFKA_PORT=$((19480 + offset))
-export SAMPLE_OTEL_PORT=$((14318 + offset)) SAMPLE_AVATARS_PORT=$((18680 + offset))
+export SAMPLE_OTEL_PORT=$((14318 + offset)) SAMPLE_AVATARS_PORT=$((16480 + offset))
 project=proctor-sample
 [ "$n" = 1 ] || project=proctor-sample-$n
 
