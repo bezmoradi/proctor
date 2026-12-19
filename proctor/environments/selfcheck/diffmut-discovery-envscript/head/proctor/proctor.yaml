@@ -1,0 +1,5 @@
+project: diffmut-discovery-envscript
+discovery: env/up.sh
+environment:
+  up: env/up.sh
+  down: env/down.sh

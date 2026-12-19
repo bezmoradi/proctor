@@ -1213,6 +1213,20 @@ scenarios:
             $.stdout_json.diff.weakenings[0]: { scenario: "", file: proctor/discovery.yaml, kind: not_analysed, detail: "the discovery file changed but one side doesn't decode as a discovery file, so its campaign wasn't compared; read the file diff", assertions_lost: 0 }
           length: { $.stdout_json.diff.weakenings: 1 }
 
+  - id: DIF-034
+    name: proctor diff lists a change to an environment script as environment_script_changed also when discovery names the same file, since a file that reads as a discovery campaign can still run as the script that starts the application
+    steps:
+      - id: discovery
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-discovery-envscript/base, --head-dir, proctor/environments/selfcheck/diffmut-discovery-envscript/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 1
+            $.stdout_json.diff.weakenings[0]: { scenario: "", file: proctor/env/up.sh, kind: environment_script_changed, detail: "the environment.up script: 4 lines changed (-0 +4); the environment the scenarios run against may now differ, such as a stand-in answering where the application did; read the file diff", assertions_lost: 0 }
+          length: { $.stdout_json.diff.weakenings: 1 }
+
   - id: DIF-035
     name: proctor diff lists a change to an environment script as environment_script_changed also when mutation.mutants names the same file
     steps:
@@ -1226,3 +1240,19 @@ scenarios:
             $.stdout_json.weakenings: 1
             $.stdout_json.diff.weakenings[0]: { scenario: "", file: proctor/env/up.sh, kind: environment_script_changed, detail: "the environment.up script: 5 lines changed (-0 +5); the environment the scenarios run against may now differ, such as a stand-in answering where the application did; read the file diff", assertions_lost: 0 }
           length: { $.stdout_json.diff.weakenings: 1 }
+
+  - id: DIF-036
+    name: proctor diff lists a cases family or sequence entry kept from the base whose share of budget.cases per seed falls, because a family or entry was added without raising budget.cases, as discovery_budget_lowered
+    steps:
+      - id: shared
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-discovery-base, --head-dir, proctor/environments/selfcheck/diffmut-discovery-shared] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 3
+            $.stdout_json.diff.weakenings[0]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_budget_lowered, detail: "cases DD-T01: cases per seed fell from 100 to 67, since budget.cases 200 is now split between 3 tables; fewer of the table's cases are generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[1]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_budget_lowered, detail: "cases DD-T02: cases per seed fell from 100 to 67, since budget.cases 200 is now split between 3 tables; fewer of the table's cases are generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[2]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_budget_lowered, detail: "sequence lifecycle: sequences per seed fell from 200 to 100, since budget.cases 200 is now split between 2 sequence entries; fewer of its sequences are generated", assertions_lost: 0 }
+          length: { $.stdout_json.diff.weakenings: 3 }

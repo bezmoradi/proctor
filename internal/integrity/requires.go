@@ -880,7 +880,7 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 		if st.Waive[name].Listed {
 			u.note("waive.rows", where)
 		}
-		if name == stateCheckRule {
+		if name == StateCheckRule {
 			u.note("waive.state_check", where)
 		}
 	}

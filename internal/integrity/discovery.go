@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -86,6 +87,10 @@ func (r *Report) loadDiscovery(src Source, c *model.Config) {
 		return
 	}
 	r.DiscoveryPath = full
+	if where := environmentScriptBeside(c, c.Discovery, r.ProtectedRoot); where != "" {
+		r.add(Invalid, dscFile, r.ConfigPath, "discovery names %s, which %s; proctor diff compares the files there as part of the environment, so put the discovery campaign in a file outside the environment scripts' folders", full, where)
+		return
+	}
 	data, ok, err := src.ReadFile(full)
 	switch {
 	case err != nil:
@@ -133,6 +138,22 @@ func (r *Report) loadDiscovery(src Source, c *model.Config) {
 	f := &discoveryFile{r: r, src: src, p: full, c: c, d: &d, keys: keys, resolve: !r.Incomplete()}
 	f.index()
 	f.check()
+}
+
+func environmentScriptBeside(c *model.Config, file, root string) string {
+	if c.Environment == nil {
+		return ""
+	}
+	for _, s := range []struct{ key, script string }{{"up", c.Environment.Up}, {"down", c.Environment.Down}, {"prepare", c.Environment.Prepare}} {
+		switch {
+		case s.script == "":
+		case path.Clean(s.script) == file:
+			return "is the environment." + s.key + " script"
+		case path.Dir(path.Clean(s.script)) == path.Dir(file):
+			return "sits beside the environment." + s.key + " script " + root + "/" + s.script + " in " + path.Dir(root+"/"+file) + "/"
+		}
+	}
+	return ""
 }
 
 func discoveryRuleAt(top *yaml.Node, line int) string {
@@ -686,6 +707,9 @@ func (f *discoveryFile) checkSequences() {
 		} else {
 			sc = f.scenario(dscSequences, where, "from", sq.From)
 		}
+		if sc != nil && len(sc.Cleanup) == 0 {
+			f.add(dscSequences, "%s: %s", where, SequenceWithoutCleanup(sq.From))
+		}
 		if len(sq.Operations) == 0 || len(sq.Operations) > model.MaxSequenceOps {
 			f.add(dscSequences, "%s: operations lists %d steps; list 1 to %d of the scenario's step ids", where, len(sq.Operations), model.MaxSequenceOps)
 		}
@@ -713,6 +737,10 @@ func (f *discoveryFile) checkSequences() {
 			f.add(dscSequences, "%s: length is { min: %d, max: %d }; give 1 <= min <= max <= %d", where, l.Min, l.Max, model.MaxSequenceLength)
 		}
 	}
+}
+
+func SequenceWithoutCleanup(from string) string {
+	return "its template " + from + " has no cleanup, so a sequence can't return the state it changes: each would start where the one before stopped, and neither a catch nor a replay could be trusted; give the template a cleanup that undoes what its steps do"
 }
 
 func (f *discoveryFile) checkFaults() {

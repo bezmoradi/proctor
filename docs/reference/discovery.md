@@ -1,6 +1,6 @@
 # Discovery campaigns
 
-A discovery campaign says what `proctor discover` looks for beyond the cases the specifications already hold: generated table cases, invariants checked after every step, implications, sequences of steps, faults and a comparison with a reference. It lives in a file of its own under `proctor/`, which `discovery` in `proctor.yaml` names, so it is protected like the specifications:
+A discovery campaign says what `proctor discover` looks for beyond the cases the specifications already hold: generated table cases, invariants checked after every step, implications, sequences of steps, faults and a comparison with a reference. It lives in a file of its own under `proctor/`, outside the folders of the environment scripts, which `discovery` in `proctor.yaml` names, so it is protected like the specifications:
 
 ```yaml
 # proctor/proctor.yaml
@@ -53,7 +53,7 @@ catalogue:
     checked_by: [USR-T01, USR-005]
 ```
 
-The file is strict YAML, as the specifications are: a key the format doesn't take, a value of the wrong kind, a key with no value, a number or `true` where text goes, and empty text for a key the format names are refused (an `environment_var` value may be empty). It must give `version` and at least one of `cases`, `checkpoints`, `implications`, `sequences`, `faults`, `differential` and `catalogue`; a list given must hold at least one entry. Each of `cases`, `checkpoints`, `implications`, `sequences`, `faults`, `differential` and `catalogue` is a feature of its own ([Features](features.md)), so `validate` counts it toward the lowest release it names.
+The file is strict YAML, as the specifications are: a key the format doesn't take, a value of the wrong kind, a key with no value, a number or `true` where text goes, a number with a fraction, such as `30.5` or `1.0`, where a whole number goes, and empty text for a key the format names are refused (an `environment_var` value may be empty). It must give `version` and at least one of `cases`, `checkpoints`, `implications`, `sequences`, `faults`, `differential` and `catalogue`; a list given must hold at least one entry. Each of `cases`, `checkpoints`, `implications`, `sequences`, `faults`, `differential` and `catalogue` is a feature of its own ([Features](features.md)), so `validate` counts it toward the lowest release it names.
 
 A name the file gives is looked up in the specifications the manifest lists: a scenario by its id (a table's case is a scenario, named by its case id), a table by its id. While a listed specification can't be read whole (INT-15), the names aren't looked up, since a missing one may be in the part that wasn't read.
 
@@ -102,7 +102,7 @@ A name the file gives is looked up in the specifications the manifest lists: a s
 | Key | What it holds | Limits |
 |---|---|---|
 | `id` | The entry's id | Required, unique among sequences; a scenario id's form |
-| `from` | The template scenario | Required; a scenario, not a table |
+| `from` | The template scenario | Required; a scenario with a `cleanup`, not a table |
 | `operations` | The template's steps a sequence is made of, by id | 1 to 50 distinct ids of the scenario's `steps` |
 | `length` | `min` and `max`, the fewest and most steps in a sequence | Required; `1 <= min <= max <= 50` |
 

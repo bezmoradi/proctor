@@ -1618,6 +1618,45 @@ scenarios:
           length:
             $.stdout_json.report.findings: 1
 
+  - id: VAL-062
+    name: validation refuses a discovery path that names an environment script, or a file in the same folder as one, since proctor diff compares those as part of the environment and a campaign there would hide a change to what starts the application (DSC-01)
+    steps:
+      - id: script
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-envscript/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-01, path: proctor/environments/selfcheck/validation-discovery-envscript/proctor.yaml, message: "discovery names proctor/environments/selfcheck/validation-discovery-envscript/env/up.sh, which is the environment.up script; proctor diff compares the files there as part of the environment, so put the discovery campaign in a file outside the environment scripts' folders" }
+          length:
+            $.stdout_json.report.findings: 1
+      - id: beside
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-envbeside/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-01, path: proctor/environments/selfcheck/validation-discovery-envbeside/proctor.yaml, message: "discovery names proctor/environments/selfcheck/validation-discovery-envbeside/env/discovery.yaml, which sits beside the environment.up script proctor/environments/selfcheck/validation-discovery-envbeside/env/up.sh in proctor/environments/selfcheck/validation-discovery-envbeside/env/; proctor diff compares the files there as part of the environment, so put the discovery campaign in a file outside the environment scripts' folders" }
+          length:
+            $.stdout_json.report.findings: 1
+
+  - id: VAL-063
+    name: validation refuses a decimal seed and a decimal budget.cases in the discovery file, under the rule of the key they sit in, instead of reading them rounded down (DSC-02)
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-decimal/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-decimal/discovery.yaml, message: "line 2: expected a whole number, got a number 1.0" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-decimal/discovery.yaml, message: "line 3: expected a whole number, got a number 30.5" }
+          length:
+            $.stdout_json.report.findings: 2
+
   - id: VAL-064
     name: validation refuses a decimal or null repeat.times in a specification instead of reading 2.5 as 2 and null as 0 (INT-15)
     steps:
@@ -1634,3 +1673,17 @@ scenarios:
             $.stdout_json.report.findings[1].message: "line 13: expected a whole number, got null; give the value, or leave the key out; until every listed specification is read whole, .*"
           length:
             $.stdout_json.report.findings: 2
+
+  - id: VAL-065
+    name: validation refuses a sequence whose template scenario has no cleanup, with the reason proctor discover gives, since each sequence would start where the one before stopped (DSC-05)
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-nocleanup/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-nocleanup/discovery.yaml, message: "sequences[0] (words): its template DN-001 has no cleanup, so a sequence can't return the state it changes: each would start where the one before stopped, and neither a catch nor a replay could be trusted; give the template a cleanup that undoes what its steps do" }
+          length:
+            $.stdout_json.report.findings: 1

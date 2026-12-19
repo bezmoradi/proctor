@@ -10,6 +10,11 @@ scenarios:
         do: cli.run
         with: { command: say, args: [two] }
         expect: { equal: { $.exit_code: 0, $.stdout_text: "two\n" } }
+    cleanup:
+      - id: forget
+        do: cli.run
+        with: { command: forget }
+        expect: { equal: { $.exit_code: 0 } }
 tables:
   - id: BL-T01
     name: says each word

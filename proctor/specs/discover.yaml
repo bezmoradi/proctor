@@ -317,7 +317,7 @@ scenarios:
           absent: [$.stdout_json.sequence_counterexamples, $.stdout_json.inconclusive]
 
   - id: DSC-018
-    name: a sequence whose template has no cleanup isn't run, and the run is inconclusive, exit 2, never a pass
+    name: a sequence whose template has no cleanup is refused before anything runs, exit 3 under DSC-05, never a pass
     steps:
       - id: json
         do: cli.run
@@ -325,11 +325,11 @@ scenarios:
         timeout: 60s
         expect:
           equal:
-            $.exit_code: 2
-            $.stdout_json.result: inconclusive
-            $.stdout_json.sequences[0].status: not_run
-            $.stdout_json.sequences[0].executed: 0
-            $.stdout_json.inconclusive: ["sequence user-lifecycle: not run: its template USR-SEQ has no cleanup, so a sequence can't return the state it changes: each would start where the one before stopped, and neither a catch nor a replay could be trusted; give the template a cleanup that undoes what its steps do"]
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.report.findings[0].rule: DSC-05
+            $.stdout_json.report.findings[0].message: "sequences[0] (user-lifecycle): its template USR-SEQ has no cleanup, so a sequence can't return the state it changes: each would start where the one before stopped, and neither a catch nor a replay could be trusted; give the template a cleanup that undoes what its steps do"
+          length: { $.stdout_json.report.findings: 1 }
 
   - id: DSC-019
     name: a saved report's sequence counterexample replays step for step, and its promoted scenario fails again when run without the generator

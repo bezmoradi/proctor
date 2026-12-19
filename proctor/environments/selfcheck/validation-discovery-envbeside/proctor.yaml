@@ -1,0 +1,17 @@
+project: validation-discovery-envbeside
+manifest: manifest.yaml
+discovery: env/discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        say:
+          program: sh
+          args: [-c, 'echo "$1"', say]
+          kind: observe
+          targets: [words]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh

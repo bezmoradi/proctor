@@ -12,6 +12,11 @@ drivers:
           kind: observe
           targets: [words]
           extra_args: 1
+        forget:
+          program: sh
+          args: [-c, "true"]
+          kind: act
+          targets: [words]
   payments:
     official: fake
     policy: { mode: http }

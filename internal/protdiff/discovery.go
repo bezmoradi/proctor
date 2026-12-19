@@ -1,6 +1,7 @@
 package protdiff
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"path"
@@ -109,6 +110,7 @@ func compareDiscovery(repo Source, bt, ht map[string]gitrepo.Entry, b, h *model.
 	bf, hf := &bs.file, &hs.file
 	d.seeds(bf.Seeds, hf.Seeds)
 	d.budget(bf.Budget, hf.Budget)
+	d.shares(bf, hf)
 	d.cases(bf.Cases, hf.Cases)
 	for _, gone := range missing(bf.Checkpoints, hf.Checkpoints) {
 		d.add(kindDiscoveryRemoved, "checkpoint "+gone, "it was removed, so the environment invariants are no longer checked after each of its steps")
@@ -152,31 +154,71 @@ func (d *discoveryDiff) budget(was, now *model.DiscoveryBudget) {
 		return
 	}
 	if now == nil {
-		d.add(kindDiscoveryBudgetLowered, "budget", "it was removed (cases %s, wall %s, shrink %s), so nothing is generated", intText(was.Cases), orNone(was.Wall), intText(was.Shrink))
+		d.add(kindDiscoveryBudgetLowered, "budget", "it was removed (cases %s, wall %s, shrink %s), so nothing is generated", numText(was.Cases), orNone(was.Wall), numText(was.Shrink))
 		return
 	}
 	lowered := func(field, from, to, why string) {
 		d.add(kindDiscoveryBudgetLowered, "budget", "%s %s became %s; %s", field, from, to, why)
 	}
-	if lower(was.Cases, now.Cases) {
-		lowered("cases", intText(was.Cases), intText(now.Cases), "fewer generated cases run")
+	if moved(was.Cases, now.Cases, fell) {
+		lowered("cases", numText(was.Cases), numText(now.Cases), "fewer generated cases run")
 	}
 	if wallLowered(was.Wall, now.Wall) {
 		lowered("wall", orNone(was.Wall), orNone(now.Wall), "the campaign may stop sooner")
 	}
-	if lower(was.Shrink, now.Shrink) {
-		lowered("shrink", intText(was.Shrink), intText(now.Shrink), "a counterexample is shrunk less")
+	if moved(was.Shrink, now.Shrink, fell) {
+		lowered("shrink", numText(was.Shrink), numText(now.Shrink), "a counterexample is shrunk less")
 	}
 }
 
-func lower(was, now *int) bool {
+const (
+	fell = -1
+	rose = 1
+)
+
+func moved[T cmp.Ordered](was, now *T, way int) bool {
 	switch {
 	case was == nil:
 		return false
 	case now == nil:
 		return true
 	}
-	return *now < *was
+	return cmp.Compare(*now, *was) == way
+}
+
+func (d *discoveryDiff) shares(was, now *model.Discovery) {
+	if was.Budget == nil || now.Budget == nil || was.Budget.Cases == nil || now.Budget.Cases == nil {
+		return
+	}
+	from, to := *was.Budget.Cases, *now.Budget.Cases
+	head := firstIndex(now.Cases, func(e *model.CaseFamily) string { return e.Table })
+	for i := range was.Cases {
+		if hi, kept := head[was.Cases[i].Table]; kept {
+			d.share("cases "+was.Cases[i].Table, "cases", "tables", "fewer of the table's cases are generated", from, to, len(was.Cases), len(now.Cases), i, hi)
+		}
+	}
+	head = firstIndex(now.Sequences, func(e *model.Sequence) string { return e.ID })
+	for i := range was.Sequences {
+		if hi, kept := head[was.Sequences[i].ID]; kept {
+			d.share("sequence "+was.Sequences[i].ID, "sequences", "sequence entries", "fewer of its sequences are generated", from, to, len(was.Sequences), len(now.Sequences), i, hi)
+		}
+	}
+}
+
+func (d *discoveryDiff) share(entry, what, between, why string, from, to, wasLen, nowLen, wasAt, nowAt int) {
+	was, now := budgetShare(from, wasLen, wasAt), budgetShare(to, nowLen, nowAt)
+	if now >= was || to < from && now >= budgetShare(to, wasLen, wasAt) {
+		return
+	}
+	d.add(kindDiscoveryBudgetLowered, entry, "%s per seed fell from %d to %d, since budget.cases %d is now split between %d %s; %s", what, was, now, to, nowLen, between, why)
+}
+
+func budgetShare(total, n, at int) int {
+	s := total / n
+	if at < total%n {
+		s++
+	}
+	return s
 }
 
 func wallLowered(was, now string) bool {
@@ -191,28 +233,35 @@ func wallLowered(was, now string) bool {
 	return n < w
 }
 
-func intText(v *int) string {
+func numText[T ~int | ~int64](v *T) string {
 	if v == nil {
 		return noValue
 	}
-	return strconv.Itoa(*v)
+	return strconv.FormatInt(int64(*v), 10)
+}
+
+func firstIndex[T any](list []T, key func(*T) string) map[string]int {
+	out := map[string]int{}
+	for i := range list {
+		k := key(&list[i])
+		if _, dup := out[k]; !dup {
+			out[k] = i
+		}
+	}
+	return out
 }
 
 func (d *discoveryDiff) cases(was, now []model.CaseFamily) {
-	head := map[string]*model.CaseFamily{}
-	for i := range now {
-		if _, dup := head[now[i].Table]; !dup {
-			head[now[i].Table] = &now[i]
-		}
-	}
+	head := firstIndex(now, func(e *model.CaseFamily) string { return e.Table })
 	for i := range was {
 		b := &was[i]
 		entry := "cases " + b.Table
-		h, kept := head[b.Table]
+		hi, kept := head[b.Table]
 		if !kept {
 			d.add(kindDiscoveryRemoved, entry, "the family was removed, so the table's cases are no longer generated")
 			continue
 		}
+		h := &now[hi]
 		for _, col := range sortedKeys(b.Domains) {
 			hd, has := h.Domains[col]
 			if !has {
@@ -251,11 +300,11 @@ func (d *discoveryDiff) domain(entry, field string, was, now model.Domain) {
 	switch {
 	case was.Int != nil:
 		w, n := was.Int, now.Int
-		if raised64(w.Min, n.Min) {
-			d.narrowed(entry, field+".int.min", int64Text(w.Min), int64Text(n.Min), "smaller values are no longer generated")
+		if moved(w.Min, n.Min, rose) {
+			d.narrowed(entry, field+".int.min", numText(w.Min), numText(n.Min), "smaller values are no longer generated")
 		}
-		if raised64(n.Max, w.Max) || (w.Max != nil && n.Max == nil) {
-			d.narrowed(entry, field+".int.max", int64Text(w.Max), int64Text(n.Max), "larger values are no longer generated")
+		if moved(n.Max, w.Max, rose) || (w.Max != nil && n.Max == nil) {
+			d.narrowed(entry, field+".int.max", numText(w.Max), numText(n.Max), "larger values are no longer generated")
 		}
 		var gone []string
 		for _, v := range w.Boundaries {
@@ -266,11 +315,11 @@ func (d *discoveryDiff) domain(entry, field string, was, now model.Domain) {
 		d.dropped(entry, field+".int.boundaries", gone, "that value is no longer tried", "those values are no longer tried")
 	case was.Text != nil:
 		w, n := was.Text, now.Text
-		if raised(w.Min, n.Min) {
-			d.narrowed(entry, field+".text.min", intText(w.Min), intText(n.Min), "shorter text is no longer generated")
+		if moved(w.Min, n.Min, rose) {
+			d.narrowed(entry, field+".text.min", numText(w.Min), numText(n.Min), "shorter text is no longer generated")
 		}
-		if lower(w.Max, n.Max) {
-			d.narrowed(entry, field+".text.max", intText(w.Max), intText(n.Max), "longer text is no longer generated")
+		if moved(w.Max, n.Max, fell) {
+			d.narrowed(entry, field+".text.max", numText(w.Max), numText(n.Max), "longer text is no longer generated")
 		}
 		d.dropped(entry, field+".text.classes", missing(w.Classes, n.Classes), "text of that kind is no longer generated", "text of those kinds is no longer generated")
 	case was.Enum != nil:
@@ -290,37 +339,10 @@ func (d *discoveryDiff) domain(entry, field string, was, now model.Domain) {
 		if w.From != n.From {
 			d.narrowed(entry, field+".file.from", orNone(w.From), orNone(n.From), "the cells start from another file, so the files generated before no longer are")
 		}
-		if lower(w.Edits, n.Edits) {
-			d.narrowed(entry, field+".file.edits", intText(w.Edits), intText(n.Edits), "fewer edits are made to each file")
+		if moved(w.Edits, n.Edits, fell) {
+			d.narrowed(entry, field+".file.edits", numText(w.Edits), numText(n.Edits), "fewer edits are made to each file")
 		}
 	}
-}
-
-func raised(was, now *int) bool {
-	switch {
-	case was == nil:
-		return false
-	case now == nil:
-		return true
-	}
-	return *now > *was
-}
-
-func raised64(was, now *int64) bool {
-	switch {
-	case was == nil:
-		return false
-	case now == nil:
-		return true
-	}
-	return *now > *was
-}
-
-func int64Text(v *int64) string {
-	if v == nil {
-		return noValue
-	}
-	return strconv.FormatInt(*v, 10)
 }
 
 func enumKey(n *yaml.Node) string {
@@ -332,20 +354,16 @@ func enumKey(n *yaml.Node) string {
 }
 
 func (d *discoveryDiff) implications(was, now []model.Implication) {
-	head := map[string]*model.Implication{}
-	for i := range now {
-		if _, dup := head[now[i].ID]; !dup {
-			head[now[i].ID] = &now[i]
-		}
-	}
+	head := firstIndex(now, func(e *model.Implication) string { return e.ID })
 	for i := range was {
 		b := &was[i]
 		entry := "implication " + b.ID
-		h, kept := head[b.ID]
+		hi, kept := head[b.ID]
 		if !kept {
 			d.add(kindDiscoveryRemoved, entry, "it was removed, so its claim is no longer checked on %s", b.On)
 			continue
 		}
+		h := &now[hi]
 		const why = "judge whether it still claims what it did"
 		if b.On != h.On {
 			d.narrowed(entry, "on", b.On, h.On, why)
@@ -377,20 +395,16 @@ func nodeText(n *yaml.Node) string {
 }
 
 func (d *discoveryDiff) sequences(was, now []model.Sequence) {
-	head := map[string]*model.Sequence{}
-	for i := range now {
-		if _, dup := head[now[i].ID]; !dup {
-			head[now[i].ID] = &now[i]
-		}
-	}
+	head := firstIndex(now, func(e *model.Sequence) string { return e.ID })
 	for i := range was {
 		b := &was[i]
 		entry := "sequence " + b.ID
-		h, kept := head[b.ID]
+		hi, kept := head[b.ID]
 		if !kept {
 			d.add(kindDiscoveryRemoved, entry, "it was removed, so sequences of %s's steps are no longer generated", b.From)
 			continue
 		}
+		h := &now[hi]
 		if b.From != h.From {
 			d.narrowed(entry, "from", b.From, h.From, "its sequences are made of another scenario's steps, so those generated before no longer are")
 		}
@@ -415,20 +429,16 @@ func lengthText(l *model.SequenceLength) string {
 }
 
 func (d *discoveryDiff) faults(was, now []model.Fault) {
-	head := map[string]*model.Fault{}
-	for i := range now {
-		if _, dup := head[now[i].ID]; !dup {
-			head[now[i].ID] = &now[i]
-		}
-	}
+	head := firstIndex(now, func(e *model.Fault) string { return e.ID })
 	for i := range was {
 		b := &was[i]
 		entry := "fault " + b.ID
-		h, kept := head[b.ID]
+		hi, kept := head[b.ID]
 		if !kept {
 			d.add(kindDiscoveryRemoved, entry, "it was removed, so %s no longer %s with the fault", strings.Join(b.Scenarios, ", "), plural(len(b.Scenarios), "runs", "run"))
 			continue
 		}
+		h := &now[hi]
 		const why = "judge whether it still makes the fault it did"
 		if b.Driver != h.Driver {
 			d.narrowed(entry, "driver", orNone(b.Driver), orNone(h.Driver), why)
@@ -470,20 +480,16 @@ func referenceText(r *model.DifferentialReference) string {
 }
 
 func (d *discoveryDiff) catalogue(was, now []model.CatalogueEntry) {
-	head := map[string]*model.CatalogueEntry{}
-	for i := range now {
-		if _, dup := head[now[i].ID]; !dup {
-			head[now[i].ID] = &now[i]
-		}
-	}
+	head := firstIndex(now, func(e *model.CatalogueEntry) string { return e.ID })
 	for i := range was {
 		b := &was[i]
 		entry := "catalogue " + b.ID
-		h, kept := head[b.ID]
+		hi, kept := head[b.ID]
 		if !kept {
 			d.add(kindDiscoveryRemoved, entry, "it was removed, so drift in what checks %q is no longer reported", b.Requirement)
 			continue
 		}
+		h := &now[hi]
 		if b.Requirement != h.Requirement {
 			d.narrowed(entry, "requirement", strconv.Quote(b.Requirement), strconv.Quote(h.Requirement), "judge whether it still asks for what it did")
 		}

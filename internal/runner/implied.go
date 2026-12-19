@@ -5,6 +5,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"proctor/internal/expr"
+	"proctor/internal/integrity"
 	"proctor/internal/model"
 )
 
@@ -15,7 +16,7 @@ type Implied struct {
 	Problem    string
 }
 
-const derivedUnjudged = "EXE-07"
+const derivedUnjudged = integrity.StateCheckRule
 
 func (r *Runner) implicationsFor(sc model.Scenario) []model.Implication {
 	var out []model.Implication

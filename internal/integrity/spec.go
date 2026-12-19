@@ -24,10 +24,10 @@ const (
 	phaseTeardown = "teardown"
 )
 
-var waivable = map[string]bool{stateCheckRule: true, "FIX-05": true, "HTTP-09": true, "EXE-09": true}
+var waivable = map[string]bool{StateCheckRule: true, "FIX-05": true, "HTTP-09": true, "EXE-09": true}
 
 const (
-	stateCheckRule  = "EXE-07"
+	StateCheckRule  = "EXE-07"
 	osRule          = "EXE-18"
 	minWaiverReason = 10
 )
@@ -322,8 +322,8 @@ func (r *Report) validateStep(p string, at stepAt, sc *model.Scenario, c *model.
 			r.add(Invalid, oneOfRule, p, "%s: expect_one_of is only for cleanup steps; a verification step states the one outcome it checks", where)
 		}
 	}
-	if _, ok := st.Waive[stateCheckRule]; ok && at.setup && !at.cleanup {
-		r.add(Invalid, stateCheckRule, p, "%s: the EXE-07 waiver is only for verification steps, since setup steps need no state check; remove it", where)
+	if _, ok := st.Waive[StateCheckRule]; ok && at.setup && !at.cleanup {
+		r.add(Invalid, StateCheckRule, p, "%s: the EXE-07 waiver is only for verification steps, since setup steps need no state check; remove it", where)
 	}
 	switch driver, _, ok := model.SplitDo(st.Do); {
 	case strings.TrimSpace(st.Do) == "":
@@ -417,7 +417,7 @@ func (r *Report) validateStep(p string, at stepAt, sc *model.Scenario, c *model.
 		w := st.Waive[rule]
 		switch {
 		case !waivable[rule]:
-			r.add(Invalid, stateCheckRule, p, "%s: waive names %q; only EXE-07, EXE-09, FIX-05 and HTTP-09 can be waived; remove the entry and meet the rule", where, rule)
+			r.add(Invalid, StateCheckRule, p, "%s: waive names %q; only EXE-07, EXE-09, FIX-05 and HTTP-09 can be waived; remove the entry and meet the rule", where, rule)
 		case strings.TrimSpace(w.Reason) == "":
 			r.add(Invalid, rule, p, "%s: the %s waiver must state a reason: meet the rule and remove the waiver, or, only when the rule truly doesn't matter here, give the reason, which weakens the check", where, rule)
 		case utf8.RuneCountInString(strings.TrimSpace(w.Reason)) < minWaiverReason:
@@ -572,7 +572,7 @@ func (r *Report) checkCleanupStep(p, where string, st *model.Step) {
 	if len(st.Save) > 0 {
 		r.add(Invalid, "EXE-14", p, "%s: save can't be used in cleanup; no step runs after cleanup to use the value, so remove save", where)
 	}
-	if _, ok := st.Waive[stateCheckRule]; ok {
+	if _, ok := st.Waive[StateCheckRule]; ok {
 		r.add(Invalid, "EXE-14", p, "%s: the EXE-07 waiver means nothing in cleanup, since cleanup steps need no state check (EXE-07); remove it", where)
 	}
 	if st.As != "" {
