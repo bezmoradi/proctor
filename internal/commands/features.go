@@ -128,6 +128,7 @@ var features = []feature{
 	{"diff.environment_variables", "0.15.0"},
 	{"diff.expect_logs_narrowed", "0.8.0"},
 	{"diff.folders", "0.7.0"},
+	{"diff.git_settings", "0.23.0"},
 	{"diff.github_event", "0.8.0"},
 	{"diff.identities", "0.8.0"},
 	{"diff.index_moves", "0.21.0"},

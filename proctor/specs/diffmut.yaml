@@ -1306,3 +1306,17 @@ scenarios:
             $.stdout_json.diff.weakenings[0]: { scenario: "", file: proctor/specs/spelled.yaml, kind: not_analysed, detail: "the head's proctor/specs/spelled.yaml: scenario SP-001 steps[0] (read): equal names the path $.stdout_text twice, as $.stdout_text and as $['stdout_text'] (EXE-13), so only the first spelling was compared, and a change to the second isn't reported; read the file diff for it", assertions_lost: 0 }
           absent: [$.stdout_json.diff.unparsed]
           length: { $.stdout_json.diff.weakenings: 1 }
+
+  - id: DIF-043
+    name: proctor diff lists an added .gitattributes as git_settings_changed
+    steps:
+      - id: gitsettings
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/gitsettings/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/gitsettings/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 1
+            $.stdout_json.diff.weakenings[0]: { scenario: "", file: .gitattributes, kind: git_settings_changed, detail: "was added: Git settings decide how Git stores, shows and exports files, so the change may hide a protected file's diff from review or leave it out of an archive (INT-14), or store it outside the repository (INT-13); read the file diff", assertions_lost: 0 }
+          length: { $.stdout_json.diff.weakenings: 1 }

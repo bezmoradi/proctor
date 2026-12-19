@@ -80,7 +80,7 @@ func compareTampering(repo Source, configPath string, protected []string, baseFo
 		return err
 	}
 	res.Weakenings = append(res.Weakenings, aw...)
-	gw, err := gatesChanged(repo, b.tree, h.tree)
+	gw, err := gatesChanged(repo, configPath, extra, b.tree, h.tree)
 	if err != nil {
 		return err
 	}

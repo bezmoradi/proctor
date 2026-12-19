@@ -131,6 +131,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `diff.environment_variables` | `proctor diff` follows a path an environment file names after a variable, such as `"$here/../environments/compose.yaml"` or `"$(dirname "$0")/../app.env"` | No |
 | `diff.expect_logs_narrowed` | `proctor diff` doesn't list an `expect_logs` mapping that holds every key of an earlier one, with equal values, as `log_error_allowed` | No |
 | `diff.folders` | `proctor diff --base-dir DIR --head-dir DIR` | No: a flag |
+| `diff.git_settings` | `proctor diff` lists `git_settings_changed` for a protected `.gitattributes` file, `.gitmodules` or `.lfsconfig` that was added, changed or removed | No |
 | `diff.github_event` | `proctor diff --github-event`: the base from the GitHub Actions job's event ([The GitHub event](../guides/ci-github.md#the-github-event)) | No: a flag |
 | `diff.identities` | `proctor diff` lists `identity_type_changed` and `step_identity_changed`, and not an identity renamed with every step that used it | No |
 | `diff.index_moves` | An assertion whose path moved by one literal list index, `[3]` to `[4]`, keeping its matcher and value, is listed with the other changes as `<value> -> <value> at <new path>`, not as a weakening, when no other assertion could pair with either ([Assertions that moved to another index](diff.md#assertions-that-moved-to-another-index)) | No |

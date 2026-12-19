@@ -47,9 +47,22 @@ func approvalsRefreshed(repo Source, configPath string, extra []string, bt, ht m
 	return out, nil
 }
 
-func gatesChanged(repo Source, bt, ht map[string]gitrepo.Entry) ([]Weakening, error) {
+func gitSettingsFile(p, root string, extra []string) bool {
+	return p == ".gitmodules" || p == ".lfsconfig" || path.Base(p) == ".gitattributes" && integrity.Protected(p, root, extra)
+}
+
+func gatesChanged(repo Source, configPath string, extra []string, bt, ht map[string]gitrepo.Entry) ([]Weakening, error) {
 	var out []Weakening
 	for _, p := range union(bt, ht) {
+		if gitSettingsFile(p, path.Dir(configPath), extra) && changedEntry(bt, ht, p) {
+			change, err := fileChangeText(repo, bt, ht, p)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, Weakening{File: p, Kind: "git_settings_changed",
+				Detail: fmt.Sprintf("%s: Git settings decide how Git stores, shows and exports files, so the change may hide a protected file's diff from review or leave it out of an archive (INT-14), or store it outside the repository (INT-13); read the file diff", change)})
+			continue
+		}
 		workflow := strings.HasPrefix(p, workflowsDir) || strings.HasPrefix(p, actionsDir)
 		owners := false
 		for _, c := range integrity.CodeownersPaths {
