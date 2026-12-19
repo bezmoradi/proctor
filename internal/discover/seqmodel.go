@@ -185,7 +185,7 @@ func (c *column) plain(v value) (any, error) {
 	return out, nil
 }
 
-func (en *seqEntry) draw(g *gen, op string) seqStep {
+func (en *seqEntry) draw(g *gen, op string, drawn map[string][]value) seqStep {
 	s := seqStep{op: op}
 	names := en.argNames(op)
 	if len(names) == 0 {
@@ -197,11 +197,15 @@ func (en *seqEntry) draw(g *gen, op string) seqStep {
 		if en.targets[n] == nil {
 			en.targets[n] = col.targets(g)
 		}
-		if t := en.targets[n]; len(t) > 0 && g.intn(4) == 0 {
+		switch t, before := en.targets[n], drawn[n]; {
+		case len(before) > 0 && g.intn(4) == 0:
+			s.args[n] = before[g.intn(len(before))]
+		case len(t) > 0 && g.intn(4) == 0:
 			s.args[n] = t[g.intn(len(t))](g)
-			continue
+		default:
+			s.args[n] = col.random(g)
 		}
-		s.args[n] = col.random(g)
+		drawn[n] = append(drawn[n], s.args[n])
 	}
 	return s
 }

@@ -158,8 +158,12 @@ func needName(n string) string {
 
 func (en *seqEntry) generate(g *gen) ([]string, string) {
 	l := en.cfg.Length
-	want := int(g.between(int64(l.Min), int64(l.Max)))
+	want := l.Max
+	if g.intn(4) == 0 {
+		want = int(g.between(int64(l.Min), int64(l.Max)))
+	}
 	have := slices.Clone(en.setup)
+	drawn := map[string][]value{}
 	var ops []string
 	for len(ops) < want {
 		var cands []*seqOp
@@ -172,7 +176,7 @@ func (en *seqEntry) generate(g *gen) ([]string, string) {
 			break
 		}
 		op := cands[g.intn(len(cands))]
-		tok, err := en.token(en.draw(g, op.id))
+		tok, err := en.token(en.draw(g, op.id, drawn))
 		if err != nil {
 			return ops, err.Error()
 		}
@@ -522,6 +526,9 @@ func (e *engine) shrinkLoop(ctx context.Context, fd *seqFound, ce SequenceCounte
 }
 
 func (e *engine) shrinkArguments(en *seqEntry, cur []string, try func([]string) (bool, bool)) (kept, stop bool) {
+	if kept, stop = en.shrinkShared(cur, try); kept || stop {
+		return kept, stop
+	}
 	for i, tok := range cur {
 		st, err := en.parse(tok)
 		if err != nil {
@@ -552,5 +559,170 @@ func (e *engine) shrinkArguments(en *seqEntry, cur []string, try func([]string) 
 			}
 		}
 	}
+	return en.shrinkTrades(cur, try)
+}
+
+func (en *seqEntry) shrinkTrades(cur []string, try func([]string) (bool, bool)) (kept, stop bool) {
+	steps, err := en.steps(cur)
+	if err != nil {
+		return false, false
+	}
+	type slot struct {
+		step int
+		name string
+	}
+	var ints []slot
+	for i, st := range steps {
+		for _, name := range en.argNames(st.op) {
+			if en.cols[name].dom.Int != nil {
+				ints = append(ints, slot{i, name})
+			}
+		}
+	}
+	far := func(sl slot) value {
+		d := en.cols[sl.name].dom.Int
+		if steps[sl.step].args[sl.name].num < nearestZero(*d.Min, *d.Max) {
+			return value{num: *d.Min}
+		}
+		return value{num: *d.Max}
+	}
+	for i := range steps {
+		shorter := slices.Delete(slices.Clone(cur), i, i+1)
+		left := slices.Delete(slices.Clone(steps), i, i+1)
+		for _, other := range ints {
+			if other.step <= i {
+				continue
+			}
+			cand, err := en.replaced(shorter, left, []int{other.step - 1}, other.name, far(other))
+			if err != nil {
+				continue
+			}
+			keep, halt := try(cand)
+			if halt {
+				return false, true
+			}
+			if keep {
+				return true, false
+			}
+		}
+	}
+	for a, simpler := range ints {
+		for _, other := range ints[a+1:] {
+			next := en.cols[simpler.name].candidates(steps[simpler.step].args[simpler.name])
+			for k := 0; ; k++ {
+				v, ok := next(k)
+				if !ok {
+					break
+				}
+				cand, err := en.replaced(cur, steps, []int{simpler.step}, simpler.name, v)
+				if err != nil {
+					continue
+				}
+				moved := slices.Clone(steps)
+				moved[simpler.step] = seqStep{op: steps[simpler.step].op, args: maps.Clone(steps[simpler.step].args)}
+				moved[simpler.step].args[simpler.name] = v
+				if cand, err = en.replaced(cand, moved, []int{other.step}, other.name, far(other)); err != nil {
+					continue
+				}
+				keep, halt := try(cand)
+				if halt {
+					return false, true
+				}
+				if keep {
+					return true, false
+				}
+			}
+		}
+	}
 	return false, false
+}
+
+func (en *seqEntry) shrinkShared(cur []string, try func([]string) (bool, bool)) (kept, stop bool) {
+	steps, err := en.steps(cur)
+	if err != nil {
+		return false, false
+	}
+	type slot struct {
+		step int
+		name string
+	}
+	at := map[string][]slot{}
+	var order []string
+	for i, st := range steps {
+		for _, name := range en.argNames(st.op) {
+			text, err := flow(en.cols[name].cell(st.args[name], ""))
+			if err != nil {
+				return false, false
+			}
+			if at[text] == nil {
+				order = append(order, text)
+			}
+			at[text] = append(at[text], slot{i, name})
+		}
+	}
+	for _, text := range order {
+		where := at[text]
+		if len(where) < 2 {
+			continue
+		}
+		nexts := make([]func(int) (value, bool), len(where))
+		for w, sl := range where {
+			nexts[w] = en.cols[sl.name].candidates(steps[sl.step].args[sl.name])
+		}
+		for k := 0; ; k++ {
+			moved := slices.Clone(steps)
+			changed := false
+			for w, sl := range where {
+				v, ok := nexts[w](k)
+				if !ok {
+					continue
+				}
+				changed = true
+				args := maps.Clone(moved[sl.step].args)
+				args[sl.name] = v
+				moved[sl.step] = seqStep{op: moved[sl.step].op, args: args}
+			}
+			if !changed {
+				break
+			}
+			cand, err := en.tokens(moved)
+			if err != nil {
+				continue
+			}
+			keep, halt := try(cand)
+			if halt {
+				return false, true
+			}
+			if keep {
+				return true, false
+			}
+		}
+	}
+	return false, false
+}
+
+func (en *seqEntry) tokens(steps []seqStep) ([]string, error) {
+	out := make([]string, len(steps))
+	for i, st := range steps {
+		t, err := en.token(st)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = t
+	}
+	return out, nil
+}
+
+func (en *seqEntry) replaced(cur []string, steps []seqStep, where []int, name string, v value) ([]string, error) {
+	out := slices.Clone(cur)
+	for _, i := range where {
+		ns := seqStep{op: steps[i].op, args: maps.Clone(steps[i].args)}
+		ns.args[name] = v
+		t, err := en.token(ns)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = t
+	}
+	return out, nil
 }

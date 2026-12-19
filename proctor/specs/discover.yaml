@@ -288,10 +288,10 @@ scenarios:
             $.exit_code: 1
             $.stdout_json.result: counterexample
             $.stdout_json.sequences[0].status: ran
-            $.stdout_json.sequences[0].seeds: [{ seed: 1, requested: 6, generated: 6, duplicate: 1, discarded: 0, executed: 5, passed: 4, failed: 1, not_run: 0 }]
+            $.stdout_json.sequences[0].seeds: [{ seed: 1, requested: 6, generated: 6, duplicate: 1, discarded: 0, executed: 5, passed: 3, failed: 2, not_run: 0 }]
             $.stdout_json.sequence_counterexamples[0].case: seq-1-4
             $.stdout_json.sequence_counterexamples[0].catch: { kind: step, step: 5, operation: read, assertion: { step: read.2, kind: matches, target: $.stdout_json.name, message: "doesn't match the pattern, which must match the whole text: expected \"^user( renamed)?$\", got \"\"" } }
-            $.stdout_json.sequence_counterexamples[0].original: [create, read, rename, rename, read]
+            $.stdout_json.sequence_counterexamples[0].original: [create, read, rename, rename, read, rename]
             $.stdout_json.sequence_counterexamples[0].shrunk: [create, rename, rename, read]
             $.stdout_json.sequence_counterexamples[0].shrink.result: minimal
             $.stdout_json.summary: sequences found 1 counterexample(s) in 5 generated sequence(s) that ran, from seeds 1
@@ -305,7 +305,7 @@ scenarios:
           contains:
             $.stdout_text:
               - "SEQUENCE  user-lifecycle case seq-1-4 (seed 1): step 5 (read): matches $.stdout_json.name: doesn't match the pattern"
-              - "  original: create, read, rename, rename, read\n  shrunk:   create, rename, rename, read  (minimal after "
+              - "  original: create, read, rename, rename, read, rename\n  shrunk:   create, rename, rename, read  (minimal after "
 
   - id: DSC-017
     name: sequences whose every composed order passes, with the invariants checked after each step, find nothing and exit 0
@@ -319,8 +319,8 @@ scenarios:
             $.exit_code: 0
             $.stdout_json.result: no_counterexample
             $.stdout_json.sequences[0].status: ran
-            $.stdout_json.sequences[0].executed: 3
-            $.stdout_json.summary: sequences found 0 counterexample(s) in 3 generated sequence(s) that ran, from seeds 1
+            $.stdout_json.sequences[0].executed: 2
+            $.stdout_json.summary: sequences found 0 counterexample(s) in 2 generated sequence(s) that ran, from seeds 1
           absent: [$.stdout_json.sequence_counterexamples, $.stdout_json.inconclusive]
 
   - id: DSC-018
@@ -1216,7 +1216,7 @@ scenarios:
             $.stdout_json.sequence_counterexamples[0].catch.kind: step
             $.stdout_json.sequence_counterexamples[0].catch.operation: get
             $.stdout_json.sequence_counterexamples[0].catch.assertion.target: $.stdout_json.value
-            $.stdout_json.sequence_counterexamples[0].shrunk: ["del {key: a}", "put {key: b, value: 0}", "get {key: b}"]
+            $.stdout_json.sequence_counterexamples[0].shrunk: ["del {key: a}", "put {key: a, value: 0}", "get {key: a}"]
             $.stdout_json.sequence_counterexamples[0].shrink.result: minimal
           length: { $.stdout_json.sequence_counterexamples: 1 }
 
@@ -1234,7 +1234,7 @@ scenarios:
             $.stdout_json.promoted[0].rerun: reproduces
           contains:
             $.stderr_text:
-              - "with: {command: kv-put, args: [b, \"0\"]}"
+              - "with: {command: kv-put, args: [a, \"0\"]}"
               - "expect: {equal: {$.exit_code: 0, $.stdout_json.value: 0}}"
 
   - id: DSC-112
@@ -1331,3 +1331,48 @@ scenarios:
             $.stdout_json.counterexamples[0].shrunk.row: '[gen-1-26, "21475", "100000"]'
             $.stdout_json.counterexamples[0].shrink: { result: minimal, attempts: 72 }
           length: { $.stdout_json.counterexamples: 1 }
+
+  - id: DSC-118
+    name: sequences mostly take their longest length and reuse an argument value an earlier step drew, so a write lost after two writes and a delete is found in 60 sequences, and shrinking makes a value several steps share simpler in all of them, so key b becomes a everywhere
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-shrink-steps/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.sequence_counterexamples[0].case: seq-1-5
+            $.stdout_json.sequence_counterexamples[0].original: ["get {key: a}", "put {key: b, value: 0}", "put {key: b, value: 3}", "del {key: b}", "get {key: b}", "get {key: b}", "put {key: b, value: 2}", "get {key: b}", "del {key: b}", "del {key: b}"]
+            $.stdout_json.sequence_counterexamples[0].shrunk: ["put {key: a, value: 0}", "put {key: a, value: 0}", "del {key: a}", "put {key: a, value: 1}", "get {key: a}"]
+            $.stdout_json.sequence_counterexamples[0].shrink: { result: minimal, attempts: 38 }
+          length: { $.stdout_json.sequence_counterexamples: 1 }
+
+  - id: DSC-119
+    name: shrinking a sequence trades an int argument for a later one, making the earlier value simpler while the later goes to the end of its range, so two writes whose sum must reach 3 shrink to values 0 and 3, not 3 and 0
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-shrink-seqtrade/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.sequence_counterexamples[0].shrunk: ["put {key: a, value: 0}", "put {key: a, value: 3}", "get {key: a}"]
+            $.stdout_json.sequence_counterexamples[0].shrink: { result: minimal, attempts: 13 }
+          length: { $.stdout_json.sequence_counterexamples: 1 }
+
+  - id: DSC-120
+    name: shrinking a sequence makes a value that two arguments of different names share simpler in both at once, so a transfer from an account to itself shrinks to account A, not B, when moving either argument alone makes the transfer pass
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-shrink-bank/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.sequence_counterexamples[0].case: seq-3-7
+            $.stdout_json.sequence_counterexamples[0].shrunk: ["transfer {amount: 1, from: A, to: A}", total]
+            $.stdout_json.sequence_counterexamples[0].shrink: { result: minimal, attempts: 20 }
+          length: { $.stdout_json.sequence_counterexamples: 1 }

@@ -1,0 +1,21 @@
+scenarios:
+  - id: BANK-001
+    name: a transfer between accounts keeps the bank's total
+    steps:
+      - id: transfer
+        do: cli.run
+        with: { command: bank-transfer, args: [A, B, "10"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.ok: true } }
+      - id: balance
+        do: cli.run
+        with: { command: bank-balance, args: [A] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.balance: 90 } }
+      - id: total
+        do: cli.run
+        with: { command: bank-total }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.total: 300 } }
+    cleanup:
+      - id: reset
+        do: cli.run
+        with: { command: bank-reset }
+        expect: { equal: { $.exit_code: 0 } }
