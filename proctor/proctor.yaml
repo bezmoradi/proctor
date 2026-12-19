@@ -124,6 +124,10 @@ drivers:
           args: [proctor/environments/selfcheck/discover-replay-reports/run.sh]
           kind: observe
           extra_args: 3
+        discover-tampered:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-tampered/run.sh, proctor/environments/selfcheck/discover-tampered/proctor.yaml]
+          kind: observe
         discover-ci:
           program: sh
           args: [-c, 'CI=true exec proctor discover -c proctor/environments/selfcheck/discover-bug/proctor.yaml --json']

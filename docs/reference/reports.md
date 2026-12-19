@@ -544,7 +544,7 @@ The baseline and each mutant:
 
 | Field | Type | When | Meaning |
 |---|---|---|---|
-| `result`, `exit_code` | text, number | | `no_counterexample` (0), `counterexample` (1), `inconclusive` (2), or `error` (2) when a script failed, the reference's included, or what the campaign runs couldn't run |
+| `result`, `exit_code` | text, number | | `no_counterexample` (0), `counterexample` (1), `inconclusive` (2), `error` (2) when a script failed, the reference's included, or what the campaign runs couldn't run, `invalid` (3) when the drivers refused the configuration before any part ran, or `integrity_violation` (4) when they refused it for an integrity violation, then or in a later run |
 | `mode`, `command` | text | | `local` and `discover` |
 | `aborted` | boolean | after an interrupt | `true` |
 | `trust` | object | | `authoritative: false`, and why |
@@ -573,9 +573,9 @@ The baseline and each mutant:
 | `differential` | object | when the campaign has `differential`, unless `--replay` holds no difference | below |
 | `catalogue` | list of objects | when the campaign has `catalogue`, without `--replay` | one per entry, in the file's order, below |
 | `inconclusive` | list of text | when the run was inconclusive or stopped | each reason |
-| `stopped` | text | when a script failed or what the campaign runs couldn't run | why |
+| `stopped` | text | when a script failed, what the campaign runs couldn't run, or an integrity violation stopped the run | why |
 | `leftovers` | list of text | when a copy, or the record that its instance is up, couldn't be removed | the folders and files left behind |
-| `summary` | text | | the summary line: a part for each key of the campaign, in the order `cases`, `checkpoints`, `implications`, `sequences`, `faults`, `expectations`, `differential`, `catalogue`, each after a semicolon, such as `found no counterexample in 58 generated cases that ran, from seeds 1, 2, 3; ran 3 of 3 scenario(s) with a fault: 3 as expected, 0 counterexample(s), 0 unexercised`; with `--replay`, a part for each kind of counterexample replayed, in the order `cases`, `sequences`, `faults`, `differential`, such as `replayed 1 of 1 counterexample(s) of cases from report.json: 1 reproduce, 1 of them only with the original row, not the shrunk one`, with `, <n> discarded` when any were; when no part gave a result, such as when `up` failed, `no part ran: <reason>` |
+| `summary` | text | | the summary line: a part for each key of the campaign, in the order `cases`, `checkpoints`, `implications`, `sequences`, `faults`, `expectations`, `differential`, `catalogue`, each after a semicolon, such as `found no counterexample in 58 generated cases that ran, from seeds 1, 2, 3; ran 3 of 3 scenario(s) with a fault: 3 as expected, 0 counterexample(s), 0 unexercised`; with `--replay`, a part for each kind of counterexample replayed, in the order `cases`, `sequences`, `faults`, `differential`, such as `replayed 1 of 1 counterexample(s) of cases from report.json: 1 reproduce, 1 of them only with the original row, not the shrunk one`, with `, <n> discarded` when any were; when no part gave a result, such as when `up` failed, `no part ran: <reason>`; when an integrity violation stopped the run after a part ran, `no result counts: <reason>` |
 
 Each family: `table`, `specification`, `max_discard` when given, the counts `requested`, `generated`, `duplicate`, `discarded`, `executed`, `passed`, `failed` and `not_run`, summed over its seeds, `seeds` with the same counts for each `seed`, `required` (each `class` and whether it was `exercised`), `exercised` (every class of its domains that a row that ran hit) and `discards` (each discarded row's `case` and `reason`).
 

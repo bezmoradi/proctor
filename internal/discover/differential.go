@@ -302,9 +302,9 @@ func (e *engine) compareSpecs(ctx context.Context, rep *integrity.Report, spec s
 				}
 				return out
 			}
-			e.stop = "the cases couldn't run against " + who + ": " + err.Error()
+			why := e.cantRun("the cases couldn't run against "+who, err)
 			for id := range want {
-				out[id] = compared{status: rowNotRun, reason: e.stop}
+				out[id] = compared{status: rowNotRun, reason: why}
 			}
 			return out
 		}

@@ -46,13 +46,43 @@ func (e *engine) run(ctx context.Context, rep *integrity.Report, specs []runner.
 	return out, err
 }
 
+type violationError struct {
+	msgs []string
+}
+
+func (v *violationError) Error() string {
+	return strings.Join(v.msgs, "; ")
+}
+
 func (e *engine) runOn(ctx context.Context, s side, rep *integrity.Report, specs []runner.SpecFile, derived bool) (*runner.Outcome, error) {
 	out, err := s.run(ctx, s.dir, s.env, rep, specs, derived)
+	if se, ok := errors.AsType[*runner.SetupError](err); ok && se.ExitCode == runner.ExitIntegrity {
+		return nil, e.violated(se.Msgs)
+	}
 	if err != nil {
 		return nil, err
 	}
+	if len(out.Violations) > 0 {
+		return nil, e.violated(out.Violations)
+	}
 	e.settle(out)
 	return out, nil
+}
+
+func (e *engine) violated(msgs []string) error {
+	err := &violationError{msgs: msgs}
+	if !e.out.violated {
+		e.out.violated = true
+		e.stop = "an integrity violation stopped the run, as it stops proctor run: " + err.Error()
+	}
+	return err
+}
+
+func (e *engine) cantRun(what string, err error) string {
+	if e.stop == "" {
+		e.stop = what + ": " + err.Error()
+	}
+	return e.stop
 }
 
 func (e *engine) settle(out *runner.Outcome) {
@@ -125,8 +155,7 @@ func (e *engine) runScenario(ctx context.Context, ref scenarioRef, sc model.Scen
 		if reason, ok := refusedByDrivers(err); ok {
 			return stateRun{status: runDiscarded, reason: reason}
 		}
-		e.stop = "the scenarios couldn't run: " + err.Error()
-		return stateRun{status: runNotRun, reason: e.stop}
+		return stateRun{status: runNotRun, reason: e.cantRun("the scenarios couldn't run", err)}
 	}
 	return e.judgeState(out, sc.ID)
 }
@@ -179,7 +208,7 @@ func (e *engine) assertion(step string, a runner.Assertion) Assertion {
 
 func refusedByDrivers(err error) (string, bool) {
 	se, ok := errors.AsType[*runner.SetupError](err)
-	if !ok || se.ExitCode != runner.ExitInvalid && se.ExitCode != runner.ExitIntegrity {
+	if !ok || se.ExitCode != runner.ExitInvalid {
 		return "", false
 	}
 	return "refused by the drivers' checks: " + strings.Join(se.Msgs, "; "), true

@@ -114,8 +114,7 @@ func (e *engine) runCatalogue(base *integrity.Report, want map[string]bool) (map
 			fill(rowResult{status: rowDiscarded, reason: reason})
 			return res, inv
 		}
-		e.stop = "the catalogue's checks couldn't run: " + err.Error()
-		fill(rowResult{status: rowNotRun, reason: e.stop})
+		fill(rowResult{status: rowNotRun, reason: e.cantRun("the catalogue's checks couldn't run", err)})
 		return res, inv
 	}
 	seen := func(steps []runner.StepResult) {

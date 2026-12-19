@@ -275,8 +275,7 @@ func (e *engine) mutant(ref scenarioRef, file string, original []byte, k int, x 
 			x.Status, x.Reason = ExpectationNotMutated, mutantRefusedRun+reason
 			return
 		}
-		e.stop = "the scenarios with a changed expectation couldn't run: " + err.Error()
-		x.Status, x.Reason = ExpectationInconclusive, e.stop
+		x.Status, x.Reason = ExpectationInconclusive, e.cantRun("the scenarios with a changed expectation couldn't run", err)
 		return
 	}
 	e.judgeMutant(out, ref, s, x)

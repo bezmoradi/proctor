@@ -272,9 +272,14 @@ func (e *engine) probe(ctx context.Context) bool {
 	if err == nil {
 		return true
 	}
-	if se, ok := errors.AsType[*runner.SetupError](err); ok && (se.ExitCode == runner.ExitInvalid || se.ExitCode == runner.ExitIntegrity) {
+	if v, ok := errors.AsType[*violationError](err); ok {
+		e.out.refused = runner.ExitIntegrity
+		e.stop = "the drivers refused the configuration before any part ran, as proctor run would: " + v.Error()
+		return false
+	}
+	if se, ok := errors.AsType[*runner.SetupError](err); ok && se.ExitCode == runner.ExitInvalid {
 		e.out.refused = se.ExitCode
-		e.stop = "the drivers refused the configuration before any part ran, as proctor run would: " + strings.Join(se.Msgs, "; ")
+		e.stop = "the drivers refused the configuration before any part ran, as proctor run would: " + se.Error()
 		return false
 	}
 	e.stop = "the drivers couldn't start before any part ran: " + err.Error()
@@ -505,9 +510,9 @@ func (e *engine) runSet(ctx context.Context, r *tableRef, rows []*row, res map[s
 			res[rows[0].id] = rowResult{status: rowDiscarded, refused: true, reason: reason}
 			return
 		}
-		e.stop = "the generated cases couldn't run: " + err.Error()
+		why := e.cantRun("the generated cases couldn't run", err)
 		for _, rw := range rows {
-			res[rw.id] = rowResult{status: rowNotRun, reason: e.stop}
+			res[rw.id] = rowResult{status: rowNotRun, reason: why}
 		}
 		return
 	}
@@ -1225,17 +1230,24 @@ type keyResult struct {
 }
 
 func (o *Outcome) finish(p Plan) {
-	seeds := make([]string, len(o.Seeds))
-	for i, s := range o.Seeds {
-		seeds[i] = strconv.FormatInt(s, 10)
-	}
 	if o.refused != 0 {
 		o.Complete, o.ExitCode, o.Summary = false, o.refused, "no part ran: "+o.Stopped
 		return
 	}
 	if p.replaying() {
 		o.finishReplay(p)
-		return
+	} else {
+		o.finishRun(p)
+	}
+	if o.violated {
+		o.Complete, o.ExitCode, o.Summary = false, runner.ExitIntegrity, "no result counts: "+o.Stopped
+	}
+}
+
+func (o *Outcome) finishRun(p Plan) {
+	seeds := make([]string, len(o.Seeds))
+	for i, s := range o.Seeds {
+		seeds[i] = strconv.FormatInt(s, 10)
 	}
 	c := p.Campaign
 	found := 0

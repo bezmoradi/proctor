@@ -1,0 +1,17 @@
+project: discover-tampered
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        size:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-tampered/app/size.sh]
+          kind: observe
+          targets: [sizes]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh

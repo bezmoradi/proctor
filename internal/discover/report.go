@@ -51,10 +51,11 @@ type Outcome struct {
 	Summary      string   `json:"summary"`
 	ExitCode     int      `json:"exit_code"`
 
-	hidden  []string
-	dirty   string
-	refused int
-	sources map[string]string
+	hidden   []string
+	dirty    string
+	refused  int
+	violated bool
+	sources  map[string]string
 }
 
 func (o *Outcome) Hidden() []string { return o.hidden }

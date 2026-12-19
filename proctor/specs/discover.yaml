@@ -1406,6 +1406,7 @@ scenarios:
             $.stdout_json.counterexamples[1].assertion.kind: equal
           length: { $.stdout_json.counterexamples: 2 }
 
+
   - id: DSC-124
     name: a replay whose configuration the drivers refuse is invalid, as a run's is, instead of an error that replayed nothing
     steps:
@@ -1419,3 +1420,23 @@ scenarios:
             $.stdout_json.result: invalid
             $.stdout_json.complete: false
           matches: { $.stdout_json.summary: "^no part ran: the drivers refused the configuration before any part ran, as proctor run would: driver cli: configure was refused: .*README\\.md.*" }
+
+  - id: DSC-123
+    name: a driver program replaced after the first runs makes discover stop with an integrity violation, as proctor run does, instead of discarding every later run and calling the counterexample it found flaky
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-tampered }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 4
+            $.stdout_json.result: integrity_violation
+            $.stdout_json.complete: false
+            $.stdout_json.families[0].discarded: 0
+            $.stdout_json.counterexamples[0].shrink.result: stopped
+          at_least:
+            $.stdout_json.families[0].not_run: 1
+          matches:
+            $.stdout_json.summary: "^no result counts: an integrity violation stopped the run, as it stops proctor run: driver cli: .*proctor-driver-cli has checksum .*\\(INT-17\\)$"
+            $.stdout_json.counterexamples[0].shrink.reason: "^an integrity violation stopped the run, as it stops proctor run: driver cli: .*\\(INT-17\\)$"
