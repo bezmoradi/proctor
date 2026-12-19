@@ -1,0 +1,24 @@
+tables:
+  - id: VED-T01
+    name: validate ends every edited configuration with a clean PASSED, INVALID or INTEGRITY_VIOLATION result, never a crash or an internal error
+    do: cli.run
+    with: { command: validate-edited, args: [config, "proctor/${row.file}"] }
+    timeout: 60s
+    expect:
+      equal: { $.exit_code: 0 }
+      matches: { $.stdout_text: "(?s).*\nRESULT: (PASSED \\(exit 0|INVALID \\(exit 3|INTEGRITY_VIOLATION \\(exit 4), local, non-authoritative\\)\n" }
+    columns: [case, file]
+    rows:
+      - [VED-T01-a, environments/selfcheck/validation-http/proctor.yaml]
+
+  - id: VED-T02
+    name: validate ends every edited specification with a clean PASSED, INVALID or INTEGRITY_VIOLATION result, never a crash or an internal error
+    do: cli.run
+    with: { command: validate-edited, args: [spec, "proctor/${row.file}"] }
+    timeout: 60s
+    expect:
+      equal: { $.exit_code: 0 }
+      matches: { $.stdout_text: "(?s).*\nRESULT: (PASSED \\(exit 0|INVALID \\(exit 3|INTEGRITY_VIOLATION \\(exit 4), local, non-authoritative\\)\n" }
+    columns: [case, file]
+    rows:
+      - [VED-T02-a, environments/selfcheck/validation-http/specs/http.yaml]

@@ -1,0 +1,13 @@
+version: 1
+seeds: [1, 2, 3]
+budget: { cases: 120, wall: 30m, shrink: 40 }
+cases:
+  - table: VED-T01
+    domains:
+      file: { file: { from: environments/selfcheck/validation-http/proctor.yaml, edits: 3 } }
+    required: [file.edited]
+  - table: VED-T02
+    domains:
+      file: { file: { from: environments/selfcheck/validation-http/specs/http.yaml, edits: 3 } }
+    required: [file.edited]
+expectations: [VAL-006, VAL-044, VAL-016, VAL-007, VAL-015, VAL-005, VAL-042, TRP-001]

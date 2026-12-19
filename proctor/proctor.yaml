@@ -1,5 +1,6 @@
 project: proctor
 manifest: manifest.yaml
+discovery: discovery.yaml
 protected_paths: [examples/sample/proctor/]
 protected_owners: ["@bezmoradi"]
 environment:
@@ -139,6 +140,11 @@ drivers:
           program: proctor
           args: [discover, -c, proctor/environments/selfcheck/discover-bug/proctor.yaml, --promote, proctor/environments/selfcheck/discover-bug/promoted, --json]
           kind: observe
+        validate-edited:
+          program: sh
+          args: [proctor/environments/selfcheck/validate-edits/run.sh]
+          kind: observe
+          extra_args: 2
         discover-config:
           program: proctor
           args: [discover, --no-progress, --json, -c]
