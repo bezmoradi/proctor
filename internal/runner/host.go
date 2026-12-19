@@ -142,6 +142,7 @@ func fileSHA(path string) (string, error) {
 	if ok && unchanged(h.fi, fi) {
 		return h.sha, nil
 	}
+	began := time.Now()
 	f, err := os.Open(path)
 	if err != nil {
 		return "", err
@@ -156,10 +157,26 @@ func fileSHA(path string) (string, error) {
 		return "", err
 	}
 	sha := hex.EncodeToString(sum.Sum(nil))
-	hashedMu.Lock()
-	hashedAt[path] = hashed{fi: opened, sha: sha}
-	hashedMu.Unlock()
+	if settledBefore(opened, began) {
+		hashedMu.Lock()
+		hashedAt[path] = hashed{fi: opened, sha: sha}
+		hashedMu.Unlock()
+	}
 	return sha, nil
+}
+
+const coarsestTimestamp = 2 * time.Second
+
+func settledBefore(fi os.FileInfo, began time.Time) bool {
+	changed, known := changeTime(fi)
+	if !known {
+		return false
+	}
+	last := fi.ModTime()
+	if c := time.Unix(0, changed); c.After(last) {
+		last = c
+	}
+	return !began.Before(last.Add(coarsestTimestamp))
 }
 
 func WithoutDrivers(cfg *model.Config, names map[string]string) *model.Config {
