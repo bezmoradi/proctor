@@ -51,7 +51,11 @@ func (en *seqEntry) token(s seqStep) (string, error) {
 	}
 	m := &yaml.Node{Kind: yaml.MappingNode, Style: yaml.FlowStyle}
 	for _, n := range names {
-		m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: n}, en.cols[n].cell(s.args[n], ""))
+		cell, err := en.cols[n].cell(s.args[n], "")
+		if err != nil {
+			return "", fmt.Errorf("step %s: %w", s.op, err)
+		}
+		m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: n}, cell)
 	}
 	text, err := flow(m)
 	if err != nil {

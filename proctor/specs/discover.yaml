@@ -1486,3 +1486,14 @@ scenarios:
             $.stdout_json.sequences[0].executed: 38
           matches:
             $.stderr_text: "^proctor discover: sequences TICK-SEQ: template TICK-001: ran\nproctor discover: seed 1 sequence TICK-SEQ: 25 sequences: 25 passed, 0 failed, 0 discarded, 0 not run \\([0-9]+\\.[0-9]s\\)\nproctor discover: seed 1 sequence TICK-SEQ: 13 sequences: 13 passed, 0 failed, 0 discarded, 0 not run \\([0-9]+\\.[0-9]s\\)\n$"
+
+  - id: DSC-130
+    name: a list whose JSON text can't be written, such as one holding an enum's .nan, is refused with that reason, instead of being written as an empty text and run as one
+    steps:
+      - id: terminal
+        do: cli.run
+        with: { command: discover-config-terminal, args: [proctor/environments/selfcheck/discover-list-nan/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "INVALID   DSC-10  proctor/environments/selfcheck/discover-list-nan/discovery.yaml: cases: the first generated rows couldn't be made to check them: table ECHO-T35 case gen-1-1: column items: its list couldn't be written as JSON text: json: unsupported value: NaN\n" }

@@ -711,7 +711,11 @@ func (en *seqEntry) shrinkShared(cur []string, try func([]string) (bool, bool)) 
 	var order []string
 	for i, st := range steps {
 		for _, name := range en.argNames(st.op) {
-			text, err := flow(en.cols[name].cell(st.args[name], ""))
+			cell, err := en.cols[name].cell(st.args[name], "")
+			if err != nil {
+				return false, false
+			}
+			text, err := flow(cell)
 			if err != nil {
 				return false, false
 			}

@@ -809,7 +809,12 @@ func (e *engine) build(f *family, id string, seed int64, vals []value) (*row, er
 			rw.files = append(rw.files, File{Column: col.name, Path: p, Edits: edits, Content: string(v.file.content)})
 			contents[i] = v.file.content
 		}
-		rw.node.Content = append(rw.node.Content, col.cell(v, p))
+		cell, err := col.cell(v, p)
+		if err != nil {
+			rw.bad = err.Error()
+			cell = &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: ""}
+		}
+		rw.node.Content = append(rw.node.Content, cell)
 		rw.hits = append(rw.hits, col.hits(v)...)
 	}
 	key, err := cellsKey(rw.node.Content[1:], contents)

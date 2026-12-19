@@ -1,0 +1,10 @@
+tables:
+  - id: ECHO-T35
+    name: any printable text is echoed back as given
+    do: cli.run
+    with: { command: echo, args: ["${row.items}"] }
+    expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: "${row.items}" } }
+    columns: [case, items]
+    rows:
+      - [E-001, a]
+      - [E-002, "price: $5 {each}"]

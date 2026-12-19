@@ -2,8 +2,10 @@ package discover
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
@@ -324,13 +326,9 @@ func (c *column) hits(v value) []string {
 }
 
 func (c *column) hasDuplicates(v value) bool {
-	it := c.item()
 	seen := map[string]bool{}
 	for _, x := range v.items {
-		k, err := cellKeyOf(it.cell(x, ""))
-		if err != nil {
-			continue
-		}
+		k := x.key()
 		if seen[k] {
 			return true
 		}
@@ -339,8 +337,15 @@ func (c *column) hasDuplicates(v value) bool {
 	return false
 }
 
-func cellKeyOf(n *yaml.Node) (string, error) {
-	return flow(n)
+func (v value) key() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%q %d %d [", string(v.text), v.num, v.index)
+	for _, x := range v.items {
+		b.WriteString(x.key())
+		b.WriteByte(',')
+	}
+	b.WriteByte(']')
+	return b.String()
 }
 
 const enumHit = "each#"
@@ -357,30 +362,34 @@ func textHas(t []rune, class string) bool {
 	return slices.ContainsFunc(t, isAscii)
 }
 
-func (c *column) cell(v value, path string) *yaml.Node {
+func (c *column) cell(v value, path string) (*yaml.Node, error) {
 	switch d := c.dom; {
 	case d.Int != nil && c.asText:
-		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: strconv.FormatInt(v.num, 10), Style: yaml.DoubleQuotedStyle}
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: strconv.FormatInt(v.num, 10), Style: yaml.DoubleQuotedStyle}, nil
 	case d.Int != nil:
-		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.FormatInt(v.num, 10)}
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.FormatInt(v.num, 10)}, nil
 	case d.Text != nil:
-		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: string(v.text)}
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: string(v.text)}, nil
 	case d.Enum != nil:
-		return copyNode(&d.Enum.Values[v.index])
+		return copyNode(&d.Enum.Values[v.index]), nil
 	case d.List != nil && c.asText:
 		text, err := c.listJSON(v)
 		if err != nil {
-			text = ""
+			return nil, fmt.Errorf("column %s: its list couldn't be written as JSON text: %w", c.name, err)
 		}
-		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: text, Style: yaml.SingleQuotedStyle}
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: text, Style: yaml.SingleQuotedStyle}, nil
 	case d.List != nil:
 		n := &yaml.Node{Kind: yaml.SequenceNode, Style: yaml.FlowStyle}
 		for _, x := range v.items {
-			n.Content = append(n.Content, c.item().cell(x, ""))
+			item, err := c.item().cell(x, "")
+			if err != nil {
+				return nil, err
+			}
+			n.Content = append(n.Content, item)
 		}
-		return n
+		return n, nil
 	}
-	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: path}
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: path}, nil
 }
 
 func (c *column) listJSON(v value) (string, error) {
