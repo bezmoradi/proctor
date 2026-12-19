@@ -11,8 +11,10 @@ if [ ! -x "$bin/proctor-sim" ]; then
 fi
 dir=$PROCTOR_INSTANCE_DIR
 routes=proctor/environments/selfcheck/drivers-ws/environments/stream.yaml
+: >"$dir/ws.log"
 "$bin/proctor-sim" ws --file "$routes" --addr 127.0.0.1:0 >"$dir/ws.log" 2>&1 &
 echo $! >"$dir/ws.pid"
+: >"$dir/wss.log"
 "$bin/proctor-sim" ws --file "$routes" --addr 127.0.0.1:0 --tls-name 127.0.0.1 --ca-out "$dir/ca.pem" >"$dir/wss.log" 2>&1 &
 echo $! >"$dir/wss.pid"
 listening() {

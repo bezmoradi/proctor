@@ -10,6 +10,7 @@ if [ ! -x "$bin/proctor-sim" ]; then
 	exit 1
 fi
 dir=$PROCTOR_INSTANCE_DIR
+: >"$dir/mcp.log"
 "$bin/proctor-sim" mcp --file proctor/environments/selfcheck/drivers-mcp-sim/environments/sim.yaml --addr 127.0.0.1:0 >"$dir/mcp.log" 2>&1 &
 echo $! >"$dir/mcp.pid"
 tries=0
