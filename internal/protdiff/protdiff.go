@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math/big"
 	"path"
 	"regexp"
 	"slices"
@@ -2566,6 +2567,14 @@ func (d *stepDiff) compareForbidden(b, h assertion, name string) {
 	d.compareValues(b, h, name, func(string, ...any) { d.change(name, b.shown(), h.shown()) })
 }
 
+func httpStatusClass(v any) int64 {
+	n, ok := expr.Number(v)
+	if !ok || !n.IsInt() || n.Num().Cmp(big.NewInt(100)) < 0 || n.Num().Cmp(big.NewInt(599)) > 0 {
+		return 0
+	}
+	return n.Num().Int64() / 100
+}
+
 func (d *stepDiff) compareValues(b, h assertion, name string, weaker func(string, ...any)) {
 	if saved := appAnswerRefs(h.value); len(saved) > 0 && len(appAnswerRefs(b.value)) == 0 {
 		weaker("%s %s became %s, which takes its value from %s, saved from an earlier answer; the step now checks the application against what it answered before, not against a value the specification fixes", name, b.shown(), h.shown(), savedRefText(saved))
@@ -2690,6 +2699,12 @@ func (d *stepDiff) compareValues(b, h assertion, name string, weaker func(string
 		case b.shown() != h.shown():
 			d.change(name, b.shown(), h.shown())
 		}
+	case "equal":
+		if b.path == "$.status" && httpStatusClass(b.value) >= 4 && httpStatusClass(h.value) == 2 {
+			weaker("%s %s became %s; the step expected an error status and now expects success, so an application that lets the request through passes", name, b.shown(), h.shown())
+			return
+		}
+		d.change(name, b.shown(), h.shown())
 	case "differs":
 		if b.shown() != h.shown() {
 			weaker("%s %s became %s; the value it had to differ from is now allowed", name, b.shown(), h.shown())

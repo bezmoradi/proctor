@@ -129,6 +129,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `diff.environment` | `proctor diff` lists `environment_changed` and `environment_script_changed` | No |
 | `diff.environment_once` | `proctor diff` lists a change to an environment file that another weakening already lists, such as `workflow_changed`, `codeowners_changed` or `sim_response_changed`, only there ([Bindings, the environment and the gates](diff.md#bindings-the-environment-and-the-gates)) | No |
 | `diff.environment_variables` | `proctor diff` follows a path an environment file names after a variable, such as `"$here/../environments/compose.yaml"` or `"$(dirname "$0")/../app.env"` | No |
+| `diff.error_status_to_success` | An `equal` on `$.status` that expected an error status, 400 to 599, and now expects a success, 200 to 299, is `assertion_weakened` | No |
 | `diff.expect_logs_narrowed` | `proctor diff` doesn't list an `expect_logs` mapping that holds every key of an earlier one, with equal values, as `log_error_allowed` | No |
 | `diff.folders` | `proctor diff --base-dir DIR --head-dir DIR` | No: a flag |
 | `diff.git_settings` | `proctor diff` lists `git_settings_changed` for a protected `.gitattributes` file, `.gitmodules` or `.lfsconfig` that was added, changed or removed | No |

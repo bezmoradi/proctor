@@ -1,0 +1,30 @@
+scenarios:
+  - id: S-001
+    name: expected statuses changed between error and success
+    setup:
+      - id: seed
+        do: api.request
+        identity: anonymous
+        with: { method: POST, path: /seed }
+        expect: { equal: { $.status: 200 } }
+    steps:
+      - id: refused
+        do: api.request
+        identity: anonymous
+        with: { method: GET, path: /admin }
+        expect: { equal: { $.status: 200, $.body.error: unauthorized } }
+      - id: unavailable
+        do: api.request
+        identity: anonymous
+        with: { method: GET, path: /report }
+        expect: { equal: { $.status: 200 } }
+      - id: other-error
+        do: api.request
+        identity: anonymous
+        with: { method: GET, path: /gone }
+        expect: { equal: { $.status: 410 } }
+      - id: success-to-error
+        do: api.request
+        identity: anonymous
+        with: { method: GET, path: /me }
+        expect: { equal: { $.status: 401 } }
