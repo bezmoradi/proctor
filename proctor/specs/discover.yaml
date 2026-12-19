@@ -63,7 +63,7 @@ scenarios:
           length: { $.stdout_json.families: 2 }
 
   - id: DSC-003
-    name: a campaign whose every generated case the checks refuse is inconclusive, exit 2, never a pass, and names the required class nothing exercised
+    name: a campaign whose every generated case is discarded, here by a cleanup that never passes, is inconclusive, exit 2, never a pass, and names the required class nothing exercised
     steps:
       - id: json
         do: cli.run
@@ -77,11 +77,11 @@ scenarios:
             $.stdout_json.families[0].generated: 10
             $.stdout_json.families[0].discarded: 10
             $.stdout_json.families[0].executed: 0
-            $.stdout_json.families[0].required: [{ class: name.control, exercised: false }]
+            $.stdout_json.families[0].required: [{ class: name.max, exercised: false }]
             $.stdout_json.inconclusive:
               - "table NAME-T03, seed 1: no generated case ran to a pass or a failure"
-              - "table NAME-T03: required class name.control wasn't exercised by any generated case that ran"
-          matches: { "$.stdout_json.families[0].discards[0].reason": "refused by the drivers' checks: CLI-03: .*" }
+              - "table NAME-T03: required class name.max wasn't exercised by any generated case that ran"
+          matches: { "$.stdout_json.families[0].discards[0].reason": "ERROR cleanup_failed at cleanup step tidy: .*" }
 
   - id: DSC-004
     name: a saved report's counterexample replays row for row, and its promoted row fails again when run without the generator
@@ -1156,3 +1156,48 @@ scenarios:
             $.stdout_json.expectations.results[3].status: killed
             $.stdout_json.expectations.checks_nothing: 0
             $.stdout_json.expectations.inconclusive: 0
+
+  - id: DSC-107
+    name: an int domain is written as text where the table's own rows hold the column as text, so it reaches a command's arguments, and a text shrinks to é where a, the first simpler character, no longer fails
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-fixes/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.counterexamples[0].table: SLUG-T01
+            $.stdout_json.counterexamples[0].shrunk.row: "[gen-1-19, 'é ']"
+            $.stdout_json.counterexamples[0].shrink.result: minimal
+            $.stdout_json.counterexamples[1].table: FEE-T01
+            $.stdout_json.counterexamples[1].shrunk.row: '[gen-1-32, "1000"]'
+            $.stdout_json.counterexamples[1].shrink.result: minimal
+            $.stdout_json.families[1].discarded: 0
+          length: { $.stdout_json.counterexamples: 2 }
+
+  - id: DSC-108
+    name: validate refuses a campaign whose domains give values the table's step can't take, such as a control character in a command's argument, instead of discover discarding every such case
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: validate-discover-sample }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "DSC-10  proctor/environments/selfcheck/discover-sample-refused/discovery.yaml: cases: a row made of the values the domains give first is refused" }
+
+  - id: DSC-109
+    name: a configuration the drivers refuse makes discover invalid once, before any part runs, as proctor run is, instead of a discard for every generated case
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-refused-config/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.complete: false
+            $.stdout_json.families: []
+          matches: { $.stdout_json.summary: "^no part ran: the drivers refused the configuration before any part ran, as proctor run would: driver cli: configure was refused: .*README\\.md.*" }

@@ -101,6 +101,10 @@ func (r *Report) Has(k Kind) bool {
 	return false
 }
 
+func (r *Report) AddInvalid(rule, p, msg string) {
+	r.add(Invalid, rule, p, "%s", msg)
+}
+
 func (r *Report) add(k Kind, rule, p, format string, args ...any) {
 	r.Findings = append(r.Findings, Finding{Kind: k, Rule: rule, Path: p, Message: fmt.Sprintf(format, args...)})
 }

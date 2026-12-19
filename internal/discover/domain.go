@@ -29,9 +29,10 @@ type value struct {
 }
 
 type column struct {
-	name string
-	dom  model.Domain
-	file *fileSource
+	name   string
+	dom    model.Domain
+	file   *fileSource
+	asText bool
 }
 
 const (
@@ -259,6 +260,8 @@ func textHas(t []rune, class string) bool {
 
 func (c *column) cell(v value, path string) *yaml.Node {
 	switch d := c.dom; {
+	case d.Int != nil && c.asText:
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: strconv.FormatInt(v.num, 10), Style: yaml.DoubleQuotedStyle}
 	case d.Int != nil:
 		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.FormatInt(v.num, 10)}
 	case d.Text != nil:
@@ -334,43 +337,52 @@ func (c *column) size(v value) [2]uint64 {
 
 func (c *column) textCandidates(t []rune) func(k int) (value, bool) {
 	lo, n := *c.dom.Text.Min, len(t)
-	ascii := slices.Contains(c.dom.Text.Classes, classAscii)
-	plain := func(s []rune, i int) {
-		switch r := s[i]; {
-		case r == ' ' || isControl(r):
-		case ascii:
-			s[i] = 'a'
-		case r >= unicodeFrom:
-			s[i] = simplestUnicode
+	simpler := c.simplerChars
+	plain := func(s []rune) []rune {
+		for i, r := range s {
+			if opts := simpler(r); len(opts) > 0 {
+				s[i] = opts[0]
+			}
+		}
+		return s
+	}
+	tries := []func() []rune{
+		func() []rune { return plain(slices.Clone(t[:lo])) },
+		func() []rune { return plain(slices.Clone(t)) },
+		func() []rune { return slices.Clone(t[:max(lo, n/2)]) },
+	}
+	for i, r := range t {
+		for _, o := range simpler(r) {
+			tries = append(tries, func() []rune {
+				s := slices.Clone(t)
+				s[i] = o
+				return s
+			})
+		}
+	}
+	if n > lo {
+		for i := range t {
+			tries = append(tries, func() []rune { return slices.Delete(slices.Clone(t), i, i+1) })
 		}
 	}
 	return func(k int) (value, bool) {
-		switch k {
-		case 0:
-			s := slices.Clone(t[:lo])
-			for i := range s {
-				plain(s, i)
-			}
-			return value{text: s}, true
-		case 1:
-			s := slices.Clone(t)
-			for i := range s {
-				plain(s, i)
-			}
-			return value{text: s}, true
-		case 2:
-			return value{text: slices.Clone(t[:max(lo, n/2)])}, true
+		if k >= len(tries) {
+			return value{}, false
 		}
-		k -= 3
-		if k < n {
-			s := slices.Clone(t)
-			plain(s, k)
-			return value{text: s}, true
-		}
-		k -= n
-		if k < n && n > lo {
-			return value{text: slices.Delete(slices.Clone(t), k, k+1)}, true
-		}
-		return value{}, false
+		return value{text: tries[k]()}, true
 	}
+}
+
+func (c *column) simplerChars(r rune) []rune {
+	if r == ' ' || isControl(r) {
+		return nil
+	}
+	var out []rune
+	if slices.Contains(c.dom.Text.Classes, classAscii) && r != 'a' {
+		out = append(out, 'a')
+	}
+	if slices.Contains(c.dom.Text.Classes, classUnicode) && r >= unicodeFrom && r != simplestUnicode {
+		out = append(out, simplestUnicode)
+	}
+	return out
 }

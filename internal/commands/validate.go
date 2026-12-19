@@ -127,6 +127,9 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 		}
 		if b != nil || !o.set("reuse-instance") {
 			_, dc.drivers, dc.setup = describeSteps(ctx, r, b, opt)
+			if dc.setup == nil {
+				checkSamples(ctx, r, src, b, opt)
+			}
 		}
 		dc.setup = joinSetup(bound, dc.setup)
 	}

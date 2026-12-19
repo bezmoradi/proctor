@@ -52,6 +52,7 @@ type Outcome struct {
 
 	hidden  []string
 	dirty   string
+	refused int
 	sources map[string]string
 }
 

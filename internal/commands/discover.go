@@ -141,7 +141,11 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	}
 	dc := &driverCheck{}
 	if rep.Config != nil {
-		_, dc.drivers, dc.setup = describeSteps(ctx, rep, nil, runner.Options{RepoDir: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true)})
+		opt := runner.Options{RepoDir: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true)}
+		_, dc.drivers, dc.setup = describeSteps(ctx, rep, nil, opt)
+		if dc.setup == nil && o.replay == "" {
+			checkSamples(ctx, rep, src, nil, opt)
+		}
 	}
 	code = rep.ExitCode()
 	if dc.setup != nil && dc.setup.ExitCode > code {
@@ -322,6 +326,8 @@ func discoverResult(out *discover.Outcome) string {
 		return discover.ResultNothingFound
 	case out.ExitCode == exitFailed:
 		return discover.ResultCounterexample
+	case out.ExitCode >= exitInvalid:
+		return resultName(out.ExitCode)
 	case out.Stopped != "":
 		return discover.ResultError
 	}

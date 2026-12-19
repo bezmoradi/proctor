@@ -119,6 +119,7 @@ type engine struct {
 	imp       *implications
 	dirty     string
 	src       string
+	from      integrity.Source
 	ran       []*ranRows
 	reference *side
 	controls  []FaultControl
@@ -239,6 +240,9 @@ func (e *engine) work(ctx context.Context) {
 			e.scenarios[sc.ID] = scenarioRef{path: sf.Path, spec: sf.Spec, sc: sc}
 		}
 	}
+	if !e.probe(ctx) {
+		return
+	}
 	if e.p.replaying() {
 		e.replay(ctx)
 	} else {
@@ -263,6 +267,20 @@ func (e *engine) work(ctx context.Context) {
 	}
 }
 
+func (e *engine) probe(ctx context.Context) bool {
+	_, err := e.run(ctx, e.base, nil, false, nil)
+	if err == nil {
+		return true
+	}
+	if se, ok := errors.AsType[*runner.SetupError](err); ok && (se.ExitCode == runner.ExitInvalid || se.ExitCode == runner.ExitIntegrity) {
+		e.out.refused = se.ExitCode
+		e.stop = "the drivers refused the configuration before any part ran, as proctor run would: " + strings.Join(se.Msgs, "; ")
+		return false
+	}
+	e.stop = "the drivers couldn't start before any part ran: " + err.Error()
+	return false
+}
+
 func (e *engine) note(format string, args ...any) {
 	if e.p.Progress != nil {
 		e.p.Progress(fmt.Sprintf(format, args...))
@@ -275,7 +293,7 @@ func (e *engine) ref(table string) (*tableRef, error) {
 		return nil, fmt.Errorf("no listed specification has a table %s", table)
 	}
 	if r.raw == nil {
-		data, err := os.ReadFile(filepath.Join(e.dir, filepath.FromSlash(r.spec)))
+		data, err := e.read(r.spec)
 		if err != nil {
 			return nil, err
 		}
@@ -297,20 +315,32 @@ func (e *engine) ref(table string) (*tableRef, error) {
 	return r, nil
 }
 
-type overlay struct {
-	integrity.WorkTreeSource
-	files map[string][]byte
+func (e *engine) source() integrity.Source {
+	if e.from != nil {
+		return e.from
+	}
+	return integrity.WorkTreeSource{Root: e.dir}
 }
 
-func (o overlay) ReadFile(p string) ([]byte, bool, error) {
-	if data, ok := o.files[p]; ok {
-		return data, true, nil
+func (e *engine) read(p string) ([]byte, error) {
+	data, ok, err := e.source().ReadFile(p)
+	if err != nil {
+		return nil, err
 	}
-	return o.WorkTreeSource.ReadFile(p)
+	if !ok {
+		return nil, fmt.Errorf("%s doesn't exist", p)
+	}
+	return data, nil
 }
 
 func (e *engine) load(files map[string][]byte) *integrity.Report {
-	return integrity.Load(overlay{Root: e.dir, files: files}, e.p.ConfigPath)
+	src, err := integrity.Overlay(e.source(), files)
+	if err != nil {
+		rep := &integrity.Report{}
+		rep.AddInvalid("INT-15", e.p.ConfigPath, err.Error())
+		return rep
+	}
+	return integrity.Load(src, e.p.ConfigPath)
 }
 
 func (e *engine) loadSpec(r *tableRef, rows []*row) *integrity.Report {
@@ -559,10 +589,10 @@ func (e *engine) families() ([]*family, error) {
 		}
 		f := &family{ref: r, cfg: cf, seen: map[string]bool{}, exercised: map[string]bool{},
 			rep: &Family{Table: cf.Table, Specification: r.spec, Seeds: []SeedCounts{}, MaxDiscard: cf.MaxDiscard, Exercised: []string{}}}
-		for _, name := range r.table.Columns[1:] {
-			col := &column{name: name, dom: cf.Domains[name]}
+		for ci, name := range r.table.Columns[1:] {
+			col := &column{name: name, dom: cf.Domains[name], asText: textColumn(r.table, ci+1)}
 			if d := col.dom.File; d != nil {
-				data, err := os.ReadFile(filepath.Join(e.dir, filepath.FromSlash(e.root+"/"+d.From)))
+				data, err := e.read(e.root + "/" + d.From)
 				if err != nil {
 					return nil, fmt.Errorf("table %s column %s: %v", cf.Table, name, err)
 				}
@@ -581,6 +611,21 @@ func (e *engine) families() ([]*family, error) {
 		out = append(out, f)
 	}
 	return out, nil
+}
+
+func textColumn(t *model.Table, at int) bool {
+	seen := false
+	for i := range t.Rows {
+		n := &t.Rows[i]
+		if n.Kind != yaml.SequenceNode || at >= len(n.Content) {
+			return false
+		}
+		if c := n.Content[at]; c.Kind != yaml.ScalarNode || c.ShortTag() != "!!str" {
+			return false
+		}
+		seen = true
+	}
+	return seen
 }
 
 func (e *engine) generate(ctx context.Context) {
@@ -1061,6 +1106,10 @@ func (o *Outcome) finish(p Plan) {
 	}
 	if p.replaying() {
 		o.finishReplay(p)
+		return
+	}
+	if o.refused != 0 {
+		o.Complete, o.ExitCode, o.Summary = false, o.refused, "no part ran: "+o.Stopped
 		return
 	}
 	c := p.Campaign

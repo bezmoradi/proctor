@@ -50,6 +50,10 @@ drivers:
           program: proctor
           args: [validate, -c, proctor/environments/selfcheck/requires-unlisted/proctor.yaml]
           kind: observe
+        validate-discover-sample:
+          program: proctor
+          args: [validate, -c, proctor/environments/selfcheck/discover-sample-refused/proctor.yaml]
+          kind: observe
         validate-invalid:
           program: proctor
           args: [validate, -c, proctor/environments/selfcheck/invalid/proctor.yaml]

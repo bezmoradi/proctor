@@ -1,0 +1,23 @@
+project: discover-fixes
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        slug:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-fixes/app/slug.sh]
+          kind: observe
+          targets: [slugs]
+          extra_args: 1
+        fee:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-fixes/app/fee.sh]
+          kind: observe
+          targets: [slugs]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh

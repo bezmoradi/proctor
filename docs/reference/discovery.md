@@ -7,7 +7,7 @@ A discovery campaign says what `proctor discover` looks for beyond the cases the
 discovery: discovery.yaml
 ```
 
-`proctor discover` reads the file; it never changes a verdict, and what it finds comes back as candidate rows and scenarios for a code owner to add. `proctor validate` checks the file whenever `proctor.yaml` names it, and refuses every problem with exit 3 (DSC-01 to DSC-09, [Rules](rules.md#discovery-campaigns-dsc)). The file is exempt from INT-05, like the dimensions file.
+`proctor discover` reads the file; it never changes a verdict, and what it finds comes back as candidate rows and scenarios for a code owner to add. `proctor validate` checks the file whenever `proctor.yaml` names it, and refuses every problem with exit 3 (DSC-01 to DSC-10, [Rules](rules.md#discovery-campaigns-dsc)). The file is exempt from INT-05, like the dimensions file.
 
 `proctor diff` compares the campaign on both sides and lists what checks less as weakenings: `discovery_removed`, `discovery_bound_narrowed`, `discovery_budget_lowered` and `discovery_seed_removed`; seeds replaced without the list getting shorter are `discovery_seed_replaced`, a change that still needs approval but isn't a weakening ([proctor diff kinds](diff.md#proctor-diff-kinds)).
 
@@ -86,7 +86,7 @@ A name the file gives is looked up in the specifications the manifest lists: a s
 | Domain | Fields | Limits | Classes it declares |
 |---|---|---|---|
 | `text` | `min` and `max`, the length in characters; `classes`, the kinds of character: `ascii`, `unicode`, `control`, `spaces` | All required; lengths 0 to 1048576, `min` at most `max`; `classes` not empty, none twice | `<column>.empty` (only when `min` is 0), `<column>.min`, `<column>.max`, and `<column>.<class>` for each class listed |
-| `int` | `min` and `max`; optional `boundaries`, values worth trying | `min` and `max` required, whole numbers, `min` at most `max`; `boundaries` distinct and between them | `<column>.min`, `<column>.max`, and `<column>.boundaries` when `boundaries` is given |
+| `int` | `min` and `max`; optional `boundaries`, values worth trying; the value is a number, or text when every row of the table holds the column as text ([Choosing domains](../guides/discovery.md#choosing-domains)) | `min` and `max` required, whole numbers, `min` at most `max`; `boundaries` distinct and between them | `<column>.min`, `<column>.max`, and `<column>.boundaries` when `boundaries` is given |
 | `enum` | `values`, the values a cell may hold | 1 to 1000 single values, compared as cells are (`7` and `"7"` differ), none twice, none holding `${row...}` | `<column>.each` |
 | `file` | `from`, a YAML file the cell's file starts from; `edits`, the most small edits made to it for one case | `from` a clean path relative to `proctor/` under `environments/`, there and parsing as YAML; `edits` 1 to 10 | `<column>.edited` |
 
