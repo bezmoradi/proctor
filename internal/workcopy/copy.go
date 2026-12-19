@@ -2,6 +2,8 @@ package workcopy
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -140,7 +142,9 @@ func (e Env) Start(ctx context.Context, src, label string, vars func(dir string)
 		c.LeftRunning = append(c.LeftRunning, gerr.Error())
 	}
 	if c.Down.OK() && e.Marker != "" {
-		_ = os.Remove(e.Marker)
+		if err := os.Remove(e.Marker); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			c.Leftovers = append(c.Leftovers, e.Marker)
+		}
 	}
 	if !c.Up.OK() || !c.Down.OK() {
 		c.Hidden = lifecycle.EnvFileSecrets(envFile)

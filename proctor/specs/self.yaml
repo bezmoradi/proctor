@@ -567,3 +567,47 @@ scenarios:
               - "--tmpfs /proctor-big:9g is larger than --memory 2g"
               - "--tmpfs /proctor-twice is given twice"
               - "[--tmpfs PATH:SIZE]..."
+
+  - id: SELF-040
+    name: a copy whose up marker can't be removed after its down script names the marker as not removed, so a later run running down first isn't a surprise
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-marker-kept/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: no_counterexample
+          length: { $.stdout_json.leftovers: 1 }
+          matches: { "$.stdout_json.leftovers[0]": "/.*/proctor-instances/discover-marker-kept/[0-9]+/up\\.started" }
+      - id: terminal
+        do: cli.run
+        with: { command: discover-config-terminal, args: [proctor/environments/selfcheck/discover-marker-kept/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "(?s).*\nNot removed: /[^\n]*/proctor-instances/discover-marker-kept/[0-9]+/up\\.started\n.*" }
+  - id: SELF-041
+    name: env down whose down script passes but leaves the record that the instance is up fails with exit 2 and names the record, so the next run running down again first isn't a surprise
+    steps:
+      - id: up
+        do: cli.run
+        with:
+          command: commands-env
+          args: [up, --instance, "1", -c, proctor/environments/selfcheck/env-marker-kept/proctor.yaml]
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "; kept up\n" }
+      - id: down
+        do: cli.run
+        with:
+          command: commands-env
+          args: [down, --json, -c, proctor/environments/selfcheck/env-marker-kept/proctor.yaml]
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.instances.runs[0].down.exit_code: 0
+          matches: { "$.stdout_json.instances.runs[0].problem": "down passed, but the record that the instance is up couldn't be removed \\(.*\\), so the next run on this instance runs down again first; remove /.*/proctor-instances/env-marker-kept/[0-9]+/up\\.started" }

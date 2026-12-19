@@ -515,7 +515,7 @@ A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fie
 | `baseline`, `mutants` | object, list of objects | | the unchanged copy and each mutant, below |
 | `counts` | object | | how many mutants had each verdict |
 | `stopped` | text | when the run stopped before every mutant ran | why, such as a baseline that didn't pass |
-| `leftovers` | list of text | when a copy couldn't be removed | the folders left behind |
+| `leftovers` | list of text | when a copy, or the record that its instance is up, couldn't be removed | the folders and files left behind |
 
 The baseline and each mutant:
 
@@ -574,7 +574,7 @@ The baseline and each mutant:
 | `catalogue` | list of objects | when the campaign has `catalogue`, without `--replay` | one per entry, in the file's order, below |
 | `inconclusive` | list of text | when the run was inconclusive or stopped | each reason |
 | `stopped` | text | when a script failed or what the campaign runs couldn't run | why |
-| `leftovers` | list of text | when a copy couldn't be removed | the folders left behind |
+| `leftovers` | list of text | when a copy, or the record that its instance is up, couldn't be removed | the folders and files left behind |
 | `summary` | text | | the summary line: a part for each key of the campaign, in the order `cases`, `checkpoints`, `implications`, `sequences`, `faults`, `differential`, `catalogue`, each after a semicolon, such as `found no counterexample in 58 generated cases that ran, from seeds 1, 2, 3; ran 3 of 3 scenario(s) with a fault: 3 as expected, 0 counterexample(s)`; with `--replay`, a part for each kind of counterexample replayed, such as `replayed 1 counterexample(s) from report.json: 1 shrunk row(s) reproduce` |
 
 Each family: `table`, `specification`, `max_discard` when given, the counts `requested`, `generated`, `duplicate`, `discarded`, `executed`, `passed`, `failed` and `not_run`, summed over its seeds, `seeds` with the same counts for each `seed`, `required` (each `class` and whether it was `exercised`), `exercised` (every class of its domains that a row that ran hit) and `discards` (each discarded row's `case` and `reason`).
