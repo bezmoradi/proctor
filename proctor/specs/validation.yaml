@@ -1354,13 +1354,13 @@ scenarios:
             $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[0] (table DC-001): domains is required: give each of the table's columns but its first, the case id, a domain" }
             $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[1] (table DC-T09): table DC-T09 isn't a table in a listed specification; name a table's id" }
             $.stdout_json.report.findings[3]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[2]: table is required: the id of a table in a listed specification" }
-            $.stdout_json.report.findings[4]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): column extra has no domain; give it one of text, int, enum and file" }
+            $.stdout_json.report.findings[4]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): column extra has no domain; give it one of text, int, enum, file and list" }
             $.stdout_json.report.findings[5]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domains names bogus, which isn't a column of table DC-T03 (its columns but the case id: name, age, kind, cfg, bogus2, extra); remove it, or correct the name" }
             $.stdout_json.report.findings[6]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): case is the case-id column, which discover names itself; remove its domain" }
             $.stdout_json.report.findings[7]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain age: int.min 10 is above int.max 1; correct one of them" }
             $.stdout_json.report.findings[8]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain age: int.boundaries lists 3 twice (boundaries[0] and boundaries[1]); list it once" }
-            $.stdout_json.report.findings[9]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain bogus gives text and int; give exactly one of text, int, enum and file" }
-            $.stdout_json.report.findings[10]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain bogus2 gives none of text, int, enum and file; give one" }
+            $.stdout_json.report.findings[9]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain bogus gives text and int; give exactly one of text, int, enum, file and list" }
+            $.stdout_json.report.findings[10]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain bogus2 gives none of text, int, enum, file and list; give one" }
             $.stdout_json.report.findings[11]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain cfg: file.edits is 11; give 1 to 10, the most small edits made to the file for one case" }
             $.stdout_json.report.findings[12]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain cfg: file.from specs/words.yaml isn't under environments/; give a file under proctor/environments/selfcheck/validation-discovery-cases/environments/, which no specification reads as its own" }
             $.stdout_json.report.findings[13]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain kind: enum.values lists \"a\" twice (values[0] and values[1]); list it once" }
@@ -1489,6 +1489,26 @@ scenarios:
             $.stdout_json.report.findings[15]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[1] (KV-NOARGS): model.reads: get has no argument key, which the model reads; give it one under arguments.get" }
           length:
             $.stdout_json.report.findings: 16
+
+  - id: VAL-067
+    name: validation refuses a list domain without of, min or max, with min above max or max above 1000, or whose items are a file or a list, and a required class a list doesn't declare (DSC-03)
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-list-domain/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-list-domain/discovery.yaml, message: "cases[0] (table COUNT-T01): domain items: list.min 5 is above list.max 2; correct one of them" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-list-domain/discovery.yaml, message: "cases[0] (table COUNT-T01): domain items: list.of is required: the domain of each item, text, int or enum" }
+            $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-list-domain/discovery.yaml, message: "cases[1] (table COUNT-T02): domain items: list.max is 1001; give a number of items from 0 to 1000" }
+            $.stdout_json.report.findings[3]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-list-domain/discovery.yaml, message: "cases[1] (table COUNT-T02): domain items: list.of is a file domain, which a list's items can't take; give text, int or enum" }
+            $.stdout_json.report.findings[4]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-list-domain/discovery.yaml, message: "cases[2] (table COUNT-T03): domain items: list.min is required: a number of items from 0 to 1000" }
+            $.stdout_json.report.findings[5]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-list-domain/discovery.yaml, message: "cases[2] (table COUNT-T03): domain items: list.of is a list domain, which a list's items can't take; give text, int or enum" }
+            $.stdout_json.report.findings[6]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-list-domain/discovery.yaml, message: "cases[2] (table COUNT-T03): required[0] \"items.unique\" isn't a class the domains declare (they declare items.min, items.max, items.duplicates); name one of them, or give the domain that declares it" }
+          length:
+            $.stdout_json.report.findings: 7
 
   - id: VAL-047
     name: validation refuses faults without a unique id, on a driver that isn't a fake, with both or neither of fail and respond or one that isn't a mapping, scenarios empty, repeated, tables or unknown, and expect missing or other than pass or fail (DSC-06)

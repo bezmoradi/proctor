@@ -1236,3 +1236,50 @@ scenarios:
             $.stderr_text:
               - "with: {command: kv-put, args: [b, \"0\"]}"
               - "expect: {equal: {$.exit_code: 0, $.stdout_json.value: 0}}"
+
+  - id: DSC-112
+    name: a list domain generates empty, shortest, longest and duplicate lists, writes a list as JSON text where the table's rows hold the column as text, and shrinks by dropping items and making each one simple
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-list/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.families[0].required: [{ class: items.empty, exercised: true }, { class: items.max, exercised: true }, { class: items.duplicates, exercised: true }]
+            $.stdout_json.counterexamples[0].shrunk.row: "[gen-1-2, '[0,0,0,0]']"
+            $.stdout_json.counterexamples[0].shrink: { result: minimal, attempts: 6 }
+          length: { $.stdout_json.counterexamples: 1 }
+
+  - id: DSC-113
+    name: a counterexample that passes when run again before shrinking is flaky, kept as it failed and never shrunk, instead of a shrink that spends its budget on tries passing by chance
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-flaky/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.counterexamples[0].shrink: { result: flaky, attempts: 1, reason: "run again before shrinking, the row passed, so it wasn't shrunk" }
+          length: { $.stdout_json.counterexamples: 1 }
+
+  - id: DSC-114
+    name: a shrinking try that fails another assertion becomes a counterexample of its own, with a case id of its own and the case whose shrinking found it, and is shrunk in turn
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-twobugs/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.counterexamples[0].shrunk.row: '[gen-1-4, "500"]'
+            $.stdout_json.counterexamples[1].case: gen-1-7
+            $.stdout_json.counterexamples[1].original.row: '[gen-1-7, "303"]'
+            $.stdout_json.counterexamples[1].shrunk.row: '[gen-1-7, "300"]'
+            $.stdout_json.counterexamples[1].found_while_shrinking: gen-1-4
+            $.stdout_json.counterexamples[1].assertion.kind: equal
+            $.stdout_json.counterexamples[1].shrink.result: minimal
+          length: { $.stdout_json.counterexamples: 2 }

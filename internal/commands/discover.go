@@ -392,13 +392,16 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 		} else {
 			fmt.Fprintf(w, ": step %s: %s\n", safe(ce.Assertion.Step), safe(foundLine(ce.Assertion)))
 		}
-		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %d runs", safe(cutLine(ce.Original.Row)), safe(cutLine(ce.Shrunk.Row)), safe(ce.Shrink.Result), ce.Shrink.Attempts)
+		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %d run%s", safe(cutLine(ce.Original.Row)), safe(cutLine(ce.Shrunk.Row)), safe(ce.Shrink.Result), ce.Shrink.Attempts, plural(ce.Shrink.Attempts))
 		if ce.Shrink.Reason != "" {
 			fmt.Fprintf(w, ": %s", safe(ce.Shrink.Reason))
 		}
 		fmt.Fprintln(w, ")")
 		if len(ce.Also) > 0 {
 			fmt.Fprintf(w, "  the same assertion also failed in: %s\n", safe(strings.Join(ce.Also, ", ")))
+		}
+		if ce.FoundShrinking != "" {
+			fmt.Fprintf(w, "  found while shrinking %s\n", safe(ce.FoundShrinking))
 		}
 	}
 	writeDiscoverStateFound(w, out)
@@ -525,7 +528,7 @@ func writeDifferential(w io.Writer, do *discover.DifferentialOutcome) {
 			fmt.Fprintf(w, " (seed %d)", d.Seed)
 		}
 		fmt.Fprintf(w, ": step %s: %s: application %s, reference %s\n", safe(d.Step), safe(d.Path), safe(cutLine(show(d.Application))), safe(cutLine(show(d.Reference))))
-		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %d runs", safe(cutLine(d.Original.Row)), safe(cutLine(d.Shrunk.Row)), safe(d.Shrink.Result), d.Shrink.Attempts)
+		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %d run%s", safe(cutLine(d.Original.Row)), safe(cutLine(d.Shrunk.Row)), safe(d.Shrink.Result), d.Shrink.Attempts, plural(d.Shrink.Attempts))
 		if d.Shrink.Reason != "" {
 			fmt.Fprintf(w, ": %s", safe(d.Shrink.Reason))
 		}

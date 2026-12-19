@@ -383,7 +383,7 @@ func (e *engine) compareOne(a, b runner.ScenarioResult) compared {
 
 func (e *engine) shrinkDiff(ctx context.Context, fd *diffFound) {
 	d := &e.out.Differential.Counterexamples[fd.at]
-	cur, s := e.shrinkRow(ctx, fd.fam, fd.row, func(cand *row) attempt {
+	cur, s := e.shrinkRow(ctx, fd.fam, fd.row, *e.p.Campaign.Budget.Shrink, func(cand *row) attempt {
 		c := e.compareRows(e.wall, fd.fam.ref, []*row{cand})[cand.id]
 		switch c.status {
 		case diffDiffers:

@@ -289,6 +289,7 @@ func (e *engine) sequences(ctx context.Context) {
 	}
 	total := *c.Budget.Cases
 	var found []*seqFound
+	nexts := map[int64]int{}
 	for _, seed := range c.Seeds {
 		next := 0
 		for ei, en := range entries {
@@ -344,9 +345,10 @@ func (e *engine) sequences(ctx context.Context) {
 			e.note("seed %d sequence %s: %d sequences: %d passed, %d failed, %d discarded, %d not run", seed, en.cfg.ID, sc.Generated, sc.Passed, sc.Failed, sc.Discarded, sc.NotRun)
 			en.rep.Seeds = append(en.rep.Seeds, sc)
 		}
+		nexts[seed] = next
 	}
-	for _, fd := range found {
-		e.shrinkSequence(ctx, fd)
+	for i := 0; i < len(found); i++ {
+		found = e.shrinkSequence(ctx, found, i, nexts)
 	}
 	for _, en := range entries {
 		for _, sc := range en.rep.Seeds {
@@ -375,20 +377,78 @@ func (e *engine) seqCaught(list []*seqFound, en *seqEntry, seed int64, id string
 	return append(list, &seqFound{en: en, ops: ops, at: len(e.out.SequenceCounterexamples) - 1})
 }
 
-func (e *engine) shrinkSequence(ctx context.Context, fd *seqFound) {
-	ce := &e.out.SequenceCounterexamples[fd.at]
+func (e *engine) shrinkSequence(ctx context.Context, list []*seqFound, at int, nexts map[int64]int) []*seqFound {
+	fd := list[at]
+	ce := e.out.SequenceCounterexamples[fd.at]
+	cur, s := e.shrinkSteps(ctx, fd, ce, func(cand []string, c SequenceCatch) {
+		list = e.seqFoundShrinking(list, fd, cand, c, nexts)
+	})
+	at2 := &e.out.SequenceCounterexamples[fd.at]
+	at2.Shrunk, at2.Shrink = cur, s
+	e.note("shrank sequence %s %s: %s after %d runs", ce.Sequence, ce.Case, s.Result, s.Attempts)
+	return list
+}
+
+func (e *engine) seqFoundShrinking(list []*seqFound, from *seqFound, cand []string, c SequenceCatch, nexts map[int64]int) []*seqFound {
+	for _, fd := range list {
+		if fd.en == from.en && e.out.SequenceCounterexamples[fd.at].Catch.same(c) {
+			return list
+		}
+	}
+	src := e.out.SequenceCounterexamples[from.at]
+	nexts[src.Seed]++
+	id := fmt.Sprintf("seq-%d-%d", src.Seed, nexts[src.Seed])
+	list = e.seqCaught(list, from.en, src.Seed, id, cand, c)
+	e.out.SequenceCounterexamples[list[len(list)-1].at].FoundShrinking = src.Case
+	e.note("shrinking sequence %s %s found another failure: %s", src.Sequence, src.Case, id)
+	return list
+}
+
+func seqOutcome(c *SequenceCatch) string {
+	if c == nil {
+		return "passed or didn't run to a result"
+	}
+	return "failed another way: " + c.Assertion.Message
+}
+
+func (e *engine) shrinkSteps(ctx context.Context, fd *seqFound, ce SequenceCounterexample, other func([]string, SequenceCatch)) ([]string, Shrink) {
 	budget := *e.p.Campaign.Budget.Shrink
 	cur := slices.Clone(ce.Shrunk)
 	tried := map[string]bool{strings.Join(cur, "\x00"): true}
 	s := Shrink{Result: ShrinkMinimal}
-	defer func() {
-		ce.Shrunk, ce.Shrink = cur, s
-		e.note("shrank sequence %s %s: %s after %d runs", ce.Sequence, ce.Case, s.Result, s.Attempts)
-	}()
 	if ce.Catch.Kind == CatchInvariant {
 		s.Result, s.Reason = ShrinkStopped, "the catch left state behind, so no later run can be judged; it is the shortest prefix of the sequence that fails"
-		return
+		return cur, s
 	}
+	again := func(ops []string) *SequenceCatch {
+		s.Attempts++
+		_, c := e.runSequence(ctx, fd.en, ce.Case, ops, false)
+		return c
+	}
+	confirm := budget > 0
+	if confirm && e.haltReason(ctx) == "" {
+		if c := again(cur); (c == nil || !c.same(ce.Catch)) && e.haltReason(ctx) == "" {
+			s.Result, s.Reason = ShrinkFlaky, "run again before shrinking, its steps "+seqOutcome(c)+", so they weren't shrunk"
+			return cur, s
+		}
+	}
+	loop := budget
+	if confirm {
+		loop = max(0, budget-1)
+	}
+	e.shrinkLoop(ctx, fd, ce, &cur, &s, tried, loop, other)
+	if confirm && !slices.Equal(cur, ce.Shrunk) && (s.Result == ShrinkMinimal || s.Result == ShrinkBudgetSpent) && e.haltReason(ctx) == "" {
+		if c := again(cur); (c == nil || !c.same(ce.Catch)) && e.haltReason(ctx) == "" {
+			s.Result, s.Reason = ShrinkFlaky, "run again after shrinking, the shrunk steps "+seqOutcome(c)+", so the steps up to the catch, which failed twice, are kept"
+			cur = slices.Clone(ce.Shrunk)
+		}
+	}
+	return cur, s
+}
+
+func (e *engine) shrinkLoop(ctx context.Context, fd *seqFound, ce SequenceCounterexample, curp *[]string, sp *Shrink, tried map[string]bool, budget int, other func([]string, SequenceCatch)) {
+	cur, s := *curp, sp
+	defer func() { *curp = cur }()
 	try := func(cand []string) (keep, stop bool) {
 		key := strings.Join(cand, "\x00")
 		if len(cand) == 0 || tried[key] || fd.en.check(cand) != "" {
@@ -408,6 +468,9 @@ func (e *engine) shrinkSequence(ctx context.Context, fd *seqFound) {
 		if c != nil && c.same(ce.Catch) {
 			cur = slices.Clone(cand[:c.Step])
 			return true, false
+		}
+		if c != nil && c.Kind == CatchStep {
+			other(cand[:c.Step], *c)
 		}
 		return false, e.dirty != ""
 	}

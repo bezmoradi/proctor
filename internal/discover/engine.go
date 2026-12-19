@@ -640,6 +640,7 @@ func (e *engine) generate(ctx context.Context) {
 	c := e.p.Campaign
 	total := *c.Budget.Cases
 	var found []*found
+	nexts := map[int64]int{}
 	for _, seed := range c.Seeds {
 		next := 0
 		for fi, f := range fams {
@@ -714,12 +715,13 @@ func (e *engine) generate(ctx context.Context) {
 			}
 			f.rep.Seeds = append(f.rep.Seeds, sc)
 		}
+		nexts[seed] = next
 	}
 	if e.cut && ctx.Err() == nil && e.stop == "" && e.dirty == "" {
 		e.out.Truncated = "budget.wall (" + c.Budget.Wall + ") ran out before every requested case ran"
 	}
-	for _, fd := range found {
-		e.shrinkOne(ctx, fd)
+	for i := 0; i < len(found); i++ {
+		found = e.shrinkOne(ctx, found, i, nexts)
 	}
 	for _, f := range fams {
 		e.out.Families = append(e.out.Families, f.summary())
@@ -844,9 +846,26 @@ func (f *family) classHit(col *column, class string) bool {
 	return true
 }
 
-func (e *engine) shrinkOne(ctx context.Context, fd *found) {
+func (e *engine) shrinkOne(ctx context.Context, list []*found, at int, nexts map[int64]int) []*found {
+	fd := list[at]
 	ce := &e.out.Counterexamples[fd.at]
-	cur, s := e.shrinkRow(ctx, fd.fam, fd.row, func(cand *row) attempt {
+	again := func(rw *row) (rowResult, bool) {
+		r := e.runRows(e.wall, fd.fam.ref, []*row{rw})[rw.id]
+		return r, r.status == rowFailed && r.sig.same(fd.sig) && r.left == ce.Invariant
+	}
+	confirm := *e.p.Campaign.Budget.Shrink > 0 && ce.Invariant == ""
+	if confirm && e.haltReason(ctx) == "" {
+		if r, same := again(fd.row); !same && e.haltReason(ctx) == "" {
+			ce.Shrink = Shrink{Result: ShrinkFlaky, Attempts: 1, Reason: "run again before shrinking, the row " + rowOutcome(r) + ", so it wasn't shrunk"}
+			e.note("%s %s failed once and not again: flaky", ce.Table, ce.Case)
+			return list
+		}
+	}
+	budget := *e.p.Campaign.Budget.Shrink
+	if confirm {
+		budget = max(0, budget-2)
+	}
+	cur, s := e.shrinkRow(ctx, fd.fam, fd.row, budget, func(cand *row) attempt {
 		r := e.runRows(e.wall, fd.fam.ref, []*row{cand})[cand.id]
 		if r.refused || cand.bad != "" {
 			return attempt{}
@@ -854,10 +873,52 @@ func (e *engine) shrinkOne(ctx context.Context, fd *found) {
 		if r.invariant {
 			return attempt{counted: true, stop: r.reason}
 		}
+		if r.status == rowFailed && !r.sig.same(fd.sig) && r.left == "" {
+			list = e.foundShrinking(list, fd, cand, r.sig, nexts)
+		}
 		return attempt{counted: true, keep: r.status == rowFailed && r.sig.same(fd.sig)}
 	})
+	ce = &e.out.Counterexamples[fd.at]
+	if confirm {
+		s.Attempts++
+	}
+	if confirm && cur != fd.row && s.Result != ShrinkStopped && e.haltReason(ctx) == "" {
+		s.Attempts++
+		if r, same := again(cur); !same && e.haltReason(ctx) == "" {
+			s.Result, s.Reason = ShrinkFlaky, "run again after shrinking, the shrunk row "+rowOutcome(r)+", so the original row, which failed twice, is kept"
+			cur = fd.row
+		}
+	}
 	ce.Shrunk, ce.Shrink = cur.report(), s
 	e.note("shrank %s %s: %s after %d runs", ce.Table, ce.Case, s.Result, s.Attempts)
+	return list
+}
+
+func rowOutcome(r rowResult) string {
+	switch r.status {
+	case rowPassed:
+		return "passed"
+	case rowFailed:
+		return "failed another assertion: " + r.sig.Message
+	}
+	return "didn't run to a result: " + r.reason
+}
+
+func (e *engine) foundShrinking(list []*found, from *found, cand *row, sig Assertion, nexts map[int64]int) []*found {
+	for _, fd := range list {
+		if fd.fam == from.fam && fd.sig.same(sig) && e.out.Counterexamples[fd.at].Invariant == "" {
+			return list
+		}
+	}
+	nexts[cand.seed]++
+	rw, err := e.build(from.fam, fmt.Sprintf("gen-%d-%d", cand.seed, nexts[cand.seed]), cand.seed, cand.vals)
+	if err != nil {
+		return list
+	}
+	list = e.caught(list, from.fam, rw, sig, "")
+	e.out.Counterexamples[list[len(list)-1].at].FoundShrinking = e.out.Counterexamples[from.at].Case
+	e.note("shrinking %s %s found another failure: %s", from.fam.cfg.Table, e.out.Counterexamples[from.at].Case, rw.id)
+	return list
 }
 
 type attempt struct {
@@ -866,8 +927,7 @@ type attempt struct {
 	stop    string
 }
 
-func (e *engine) shrinkRow(ctx context.Context, fam *family, start *row, try func(*row) attempt) (*row, Shrink) {
-	budget := *e.p.Campaign.Budget.Shrink
+func (e *engine) shrinkRow(ctx context.Context, fam *family, start *row, budget int, try func(*row) attempt) (*row, Shrink) {
 	cur := start
 	tried := map[string]bool{cur.key: true}
 	s := Shrink{Result: ShrinkMinimal}

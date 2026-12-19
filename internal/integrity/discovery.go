@@ -3,6 +3,7 @@ package integrity
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"path"
 	"regexp"
@@ -394,7 +395,7 @@ func (f *discoveryFile) checkDomains(where string, fam model.CaseFamily, t *mode
 	if t != nil && len(t.Columns) > 0 {
 		for _, col := range t.Columns[1:] {
 			if _, ok := fam.Domains[col]; !ok && len(fam.Domains) > 0 {
-				f.add(dscCases, "%s: column %s has no domain; give it one of text, int, enum and file", where, col)
+				f.add(dscCases, "%s: column %s has no domain; give it one of text, int, enum, file and list", where, col)
 			}
 		}
 		for _, col := range sortedKeys(fam.Domains) {
@@ -414,9 +415,9 @@ func (f *discoveryFile) checkDomains(where string, fam model.CaseFamily, t *mode
 		kinds := dom.Kinds()
 		if len(kinds) != 1 {
 			if len(kinds) == 0 {
-				f.add(dscCases, "%s gives none of text, int, enum and file; give one", dw)
+				f.add(dscCases, "%s gives none of text, int, enum, file and list; give one", dw)
 			} else {
-				f.add(dscCases, "%s gives %s; give exactly one of text, int, enum and file", dw, strings.Join(kinds, " and "))
+				f.add(dscCases, "%s gives %s; give exactly one of text, int, enum, file and list", dw, strings.Join(kinds, " and "))
 			}
 			continue
 		}
@@ -429,6 +430,8 @@ func (f *discoveryFile) checkDomains(where string, fam model.CaseFamily, t *mode
 			f.checkEnum(dscCases, dw, dom.Enum)
 		case dom.File != nil:
 			f.checkFile(dscCases, dw, dom.File)
+		case dom.List != nil:
+			f.checkList(dscCases, dw, dom.List)
 		}
 		if t != nil && (len(t.Columns) == 0 || col == t.Columns[0] || !slices.Contains(t.Columns, col)) {
 			continue
@@ -485,6 +488,43 @@ func (f *discoveryFile) checkText(rule, dw string, d *model.TextDomain) {
 		if !slices.Contains(model.TextClasses, c) {
 			f.add(rule, "%s: text.classes[%d] %q isn't a class of text; use %s", dw, i, c, strings.Join(model.TextClasses, ", "))
 		}
+	}
+}
+
+func (f *discoveryFile) checkList(rule, dw string, d *model.ListDomain) {
+	bounded := true
+	for _, b := range []struct {
+		name string
+		v    *int
+	}{{"min", d.Min}, {"max", d.Max}} {
+		switch {
+		case b.v == nil:
+			f.add(rule, "%s: list.%s is required: a number of items from 0 to %d", dw, b.name, model.MaxListLength)
+			bounded = false
+		case *b.v < 0 || *b.v > model.MaxListLength:
+			f.add(rule, "%s: list.%s is %d; give a number of items from 0 to %d", dw, b.name, *b.v, model.MaxListLength)
+			bounded = false
+		}
+	}
+	if bounded && *d.Min > *d.Max {
+		f.add(rule, "%s: list.min %d is above list.max %d; correct one of them", dw, *d.Min, *d.Max)
+	}
+	if d.Of == nil {
+		f.add(rule, "%s: list.of is required: the domain of each item, text, int or enum", dw)
+		return
+	}
+	ow := dw + ": list.of"
+	switch kinds := d.Of.Kinds(); {
+	case len(kinds) != 1:
+		f.add(rule, "%s gives %s; give exactly one of text, int and enum", ow, nameList(kinds))
+	case d.Of.Text != nil:
+		f.checkText(rule, ow, d.Of.Text)
+	case d.Of.Int != nil:
+		f.checkInt(rule, ow, d.Of.Int)
+	case d.Of.Enum != nil:
+		f.checkEnum(rule, ow, d.Of.Enum)
+	default:
+		f.add(rule, "%s is a %s domain, which a list's items can't take; give text, int or enum", ow, kinds[0])
 	}
 }
 
@@ -822,7 +862,7 @@ func (f *discoveryFile) checkSequenceArguments(where string, sq model.Sequence, 
 		case dom.Enum != nil:
 			f.checkEnum(dscSequences, dw, dom.Enum)
 		default:
-			f.add(dscSequences, "%s is a file domain, which a sequence's argument can't take; give text, int or enum", dw)
+			f.add(dscSequences, "%s is a %s domain, which a sequence's argument can't take; give text, int or enum", dw, kinds[0])
 		}
 	}
 	f.checkSequenceModel(where, sq, steps)
@@ -1068,6 +1108,9 @@ func (r *Report) discoveryFeatures(used map[string]string) {
 		{"faults", d.Faults != nil},
 		{"implications", d.Implications != nil},
 		{"sequences", d.Sequences != nil},
+		{"list_domain", slices.ContainsFunc(d.Cases, func(cf model.CaseFamily) bool {
+			return slices.ContainsFunc(slices.Collect(maps.Values(cf.Domains)), func(dm model.Domain) bool { return dm.List != nil })
+		})},
 		{"sequence_arguments", slices.ContainsFunc(d.Sequences, func(sq model.Sequence) bool { return sq.Arguments != nil })},
 		{"sequence_model", slices.ContainsFunc(d.Sequences, func(sq model.Sequence) bool { return sq.Model != nil })},
 	} {

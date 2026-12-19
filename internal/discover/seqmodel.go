@@ -167,6 +167,16 @@ func (c *column) plain(v value) (any, error) {
 		return int(v.num), nil
 	case d.Text != nil:
 		return string(v.text), nil
+	case d.List != nil:
+		out := make([]any, len(v.items))
+		for i, x := range v.items {
+			p, err := c.item().plain(x)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = p
+		}
+		return out, nil
 	}
 	var out any
 	if err := c.dom.Enum.Values[v.index].Decode(&out); err != nil {

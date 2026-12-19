@@ -1,6 +1,7 @@
 package discover
 
 import (
+	"encoding/json"
 	"slices"
 	"strconv"
 
@@ -26,6 +27,7 @@ type value struct {
 	num   int64
 	index int
 	file  *fileValue
+	items []value
 }
 
 type column struct {
@@ -33,6 +35,28 @@ type column struct {
 	dom    model.Domain
 	file   *fileSource
 	asText bool
+	each   *column
+}
+
+func (c *column) item() *column {
+	if c.each == nil {
+		c.each = &column{name: c.name, dom: *c.dom.List.Of}
+	}
+	return c.each
+}
+
+func (c *column) listOf(g *gen, n int, same bool) value {
+	it := c.item()
+	items := make([]value, n)
+	first := it.random(g)
+	for i := range items {
+		if same {
+			items[i] = first
+			continue
+		}
+		items[i] = it.random(g)
+	}
+	return value{items: items}
 }
 
 const (
@@ -90,6 +114,21 @@ func (c *column) targets(g *gen) []func(*gen) value {
 		if edits > 1 {
 			out = append(out, func(g *gen) value { return value{file: c.file.edited(g, edits)} })
 		}
+	case d.List != nil:
+		lo, hi := *d.List.Min, *d.List.Max
+		var lengths []int
+		for _, n := range []int{lo, hi} {
+			if !slices.Contains(lengths, n) {
+				lengths = append(lengths, n)
+			}
+		}
+		for _, n := range lengths {
+			out = append(out, func(g *gen) value { return c.listOf(g, n, false) })
+		}
+		if hi >= 2 {
+			n := max(lo, min(hi, duplicateLength))
+			out = append(out, func(g *gen) value { return c.listOf(g, n, true) })
+		}
 	}
 	if len(out) > 1 {
 		k := g.intn(len(out))
@@ -97,6 +136,8 @@ func (c *column) targets(g *gen) []func(*gen) value {
 	}
 	return out
 }
+
+const duplicateLength = 4
 
 func nearestZero(lo, hi int64) int64 {
 	switch {
@@ -124,6 +165,21 @@ func (c *column) random(g *gen) value {
 		return value{text: textOf(g, g.smallLength(*d.Text.Min, *d.Text.Max), classes)}
 	case d.Enum != nil:
 		return value{index: g.intn(len(d.Enum.Values))}
+	case d.List != nil:
+		n := g.smallLength(*d.List.Min, *d.List.Max)
+		if n < 2 || g.intn(2) == 0 {
+			return c.listOf(g, n, false)
+		}
+		it := c.item()
+		pool := make([]value, 1+g.intn(3))
+		for i := range pool {
+			pool[i] = it.random(g)
+		}
+		items := make([]value, n)
+		for i := range items {
+			items[i] = pool[g.intn(len(pool))]
+		}
+		return value{items: items}
 	}
 	return value{file: c.file.edited(g, 1+g.intn(*c.dom.File.Edits))}
 }
@@ -240,8 +296,42 @@ func (c *column) hits(v value) []string {
 		if len(v.file.edits) > 0 {
 			hit("edited")
 		}
+	case d.List != nil:
+		n := len(v.items)
+		if n == 0 && *d.List.Min == 0 {
+			hit("empty")
+		}
+		if n == *d.List.Min {
+			hit("min")
+		}
+		if n == *d.List.Max {
+			hit("max")
+		}
+		if c.hasDuplicates(v) {
+			hit("duplicates")
+		}
 	}
 	return out
+}
+
+func (c *column) hasDuplicates(v value) bool {
+	it := c.item()
+	seen := map[string]bool{}
+	for _, x := range v.items {
+		k, err := cellKeyOf(it.cell(x, ""))
+		if err != nil {
+			continue
+		}
+		if seen[k] {
+			return true
+		}
+		seen[k] = true
+	}
+	return false
+}
+
+func cellKeyOf(n *yaml.Node) (string, error) {
+	return flow(n)
 }
 
 const enumHit = "each#"
@@ -268,8 +358,33 @@ func (c *column) cell(v value, path string) *yaml.Node {
 		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: string(v.text)}
 	case d.Enum != nil:
 		return copyNode(&d.Enum.Values[v.index])
+	case d.List != nil && c.asText:
+		text, err := c.listJSON(v)
+		if err != nil {
+			text = ""
+		}
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: text, Style: yaml.SingleQuotedStyle}
+	case d.List != nil:
+		n := &yaml.Node{Kind: yaml.SequenceNode, Style: yaml.FlowStyle}
+		for _, x := range v.items {
+			n.Content = append(n.Content, c.item().cell(x, ""))
+		}
+		return n
 	}
 	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: path}
+}
+
+func (c *column) listJSON(v value) (string, error) {
+	items := make([]any, len(v.items))
+	for i, x := range v.items {
+		p, err := c.item().plain(x)
+		if err != nil {
+			return "", err
+		}
+		items[i] = p
+	}
+	data, err := json.Marshal(items)
+	return string(data), err
 }
 
 func copyNode(n *yaml.Node) *yaml.Node {
@@ -308,6 +423,8 @@ func (c *column) candidates(v value) func(k int) (value, bool) {
 			}
 			return value{index: 0}, true
 		}
+	case d.List != nil:
+		return c.listCandidates(v.items)
 	}
 	return func(k int) (value, bool) {
 		if len(v.file.edits) < 2 || k >= len(v.file.edits) {
@@ -329,6 +446,12 @@ func (c *column) size(v value) [2]uint64 {
 		return [2]uint64{uint64(len(v.text)), uint64(len(string(v.text)))}
 	case d.Enum != nil:
 		return [2]uint64{uint64(v.index)}
+	case d.List != nil:
+		var sum uint64
+		for _, x := range v.items {
+			sum += c.item().size(x)[0]
+		}
+		return [2]uint64{uint64(len(v.items)), sum}
 	case v.file == nil:
 		return [2]uint64{}
 	}
@@ -385,4 +508,50 @@ func (c *column) simplerChars(r rune) []rune {
 		out = append(out, simplestUnicode)
 	}
 	return out
+}
+
+func (c *column) listCandidates(items []value) func(k int) (value, bool) {
+	lo, n := *c.dom.List.Min, len(items)
+	it := c.item()
+	var tries []func() []value
+	if n > lo {
+		tries = append(tries, func() []value { return slices.Clone(items[:lo]) })
+	}
+	tries = append(tries, func() []value {
+		out := slices.Clone(items)
+		for i, x := range out {
+			if v, ok := it.candidates(x)(0); ok {
+				out[i] = v
+			}
+		}
+		return out
+	})
+	if half := max(lo, n/2); half < n {
+		tries = append(tries, func() []value { return slices.Clone(items[:half]) })
+	}
+	if n > lo {
+		for i := range items {
+			tries = append(tries, func() []value { return slices.Delete(slices.Clone(items), i, i+1) })
+		}
+	}
+	for i, x := range items {
+		next := it.candidates(x)
+		for k := 0; ; k++ {
+			v, ok := next(k)
+			if !ok {
+				break
+			}
+			tries = append(tries, func() []value {
+				out := slices.Clone(items)
+				out[i] = v
+				return out
+			})
+		}
+	}
+	return func(k int) (value, bool) {
+		if k >= len(tries) {
+			return value{}, false
+		}
+		return value{items: tries[k]()}, true
+	}
 }

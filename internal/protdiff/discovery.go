@@ -345,6 +345,21 @@ func (d *discoveryDiff) domain(entry, field string, was, now model.Domain) {
 		if moved(w.Edits, n.Edits, fell) {
 			d.narrowed(entry, field+".file.edits", numText(w.Edits), numText(n.Edits), "fewer edits are made to each file")
 		}
+	case was.List != nil:
+		w, n := was.List, now.List
+		if moved(w.Min, n.Min, rose) {
+			d.narrowed(entry, field+".list.min", numText(w.Min), numText(n.Min), "shorter lists are no longer generated")
+		}
+		if moved(w.Max, n.Max, fell) {
+			d.narrowed(entry, field+".list.max", numText(w.Max), numText(n.Max), "longer lists are no longer generated")
+		}
+		switch {
+		case w.Of == nil:
+		case n.Of == nil:
+			d.narrowed(entry, field+".list.of", strings.Join(w.Of.Kinds(), "+"), noValue, "the items are no longer generated")
+		default:
+			d.domain(entry, field+".list.of", *w.Of, *n.Of)
+		}
 	}
 }
 

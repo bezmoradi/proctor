@@ -6,6 +6,7 @@ const (
 	ShrinkMinimal     = "minimal"
 	ShrinkBudgetSpent = "budget_spent"
 	ShrinkStopped     = "stopped"
+	ShrinkFlaky       = "flaky"
 
 	Reproduces       = "reproduces"
 	DoesNotReproduce = "does_not_reproduce"
@@ -138,14 +139,15 @@ type Shrink struct {
 }
 
 type Counterexample struct {
-	Table         string    `json:"table"`
-	Specification string    `json:"specification"`
-	Seed          int64     `json:"seed,omitempty"`
-	Case          string    `json:"case"`
-	Assertion     Assertion `json:"assertion"`
-	Invariant     string    `json:"invariant,omitempty"`
-	Original      Row       `json:"original"`
-	Shrunk        Row       `json:"shrunk"`
-	Shrink        Shrink    `json:"shrink"`
-	Also          []string  `json:"also_failed,omitempty"`
+	Table          string    `json:"table"`
+	Specification  string    `json:"specification"`
+	Seed           int64     `json:"seed,omitempty"`
+	Case           string    `json:"case"`
+	Assertion      Assertion `json:"assertion"`
+	Invariant      string    `json:"invariant,omitempty"`
+	Original       Row       `json:"original"`
+	Shrunk         Row       `json:"shrunk"`
+	Shrink         Shrink    `json:"shrink"`
+	Also           []string  `json:"also_failed,omitempty"`
+	FoundShrinking string    `json:"found_while_shrinking,omitempty"`
 }

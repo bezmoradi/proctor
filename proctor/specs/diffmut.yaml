@@ -1175,7 +1175,7 @@ scenarios:
           length: { $.stdout_json.diff.weakenings: 29, $.stdout_json.diff.expectation_changes: 0 }
 
   - id: DIF-069
-    name: proctor diff lists a sequence's argument removed or moved to another path, a narrowed argument domain, an operation the model no longer deletes with, a read checked at another path, and a removed model as weakenings naming the entry
+    name: proctor diff lists a list domain that holds fewer items or narrower items, a sequence's argument removed or moved to another path, a narrowed argument domain, an operation the model no longer deletes with, a read checked at another path, and a removed model as weakenings naming the entry
     steps:
       - id: weakened
         do: cli.run
@@ -1184,14 +1184,16 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_json.result: passed
-            $.stdout_json.weakenings: 6
-            $.stdout_json.diff.weakenings[0]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-SEQ: arguments.del.key $.args[0] became (none); the step's value there is no longer generated", assertions_lost: 0 }
-            $.stdout_json.diff.weakenings[1]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-SEQ: arguments.put.value $.args[1] became $.args[2]; another value of the step is generated, and the one generated before no longer is", assertions_lost: 0 }
-            $.stdout_json.diff.weakenings[2]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-SEQ: domains.key.enum.values no longer lists \"c\"; that value is no longer generated", assertions_lost: 0 }
-            $.stdout_json.diff.weakenings[3]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-SEQ: model.deletes no longer lists del; the model no longer removes what that step deletes", assertions_lost: 0 }
-            $.stdout_json.diff.weakenings[4]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-SEQ: model.reads.get.fact $.stdout_json.value became $.stdout_json.other; the read is checked at another path, and the one checked before no longer is", assertions_lost: 0 }
-            $.stdout_json.diff.weakenings[5]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-LIST: model was removed; no read is checked against the writes and deletes before it", assertions_lost: 0 }
-          length: { $.stdout_json.diff.weakenings: 6 }
+            $.stdout_json.weakenings: 8
+            $.stdout_json.diff.weakenings[0]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "cases COUNT-T01: domains.items.list.max 20 became 10; longer lists are no longer generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[1]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "cases COUNT-T01: domains.items.list.of.int.min -50 became -10; smaller values are no longer generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[2]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-SEQ: arguments.del.key $.args[0] became (none); the step's value there is no longer generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[3]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-SEQ: arguments.put.value $.args[1] became $.args[2]; another value of the step is generated, and the one generated before no longer is", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[4]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-SEQ: domains.key.enum.values no longer lists \"c\"; that value is no longer generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[5]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-SEQ: model.deletes no longer lists del; the model no longer removes what that step deletes", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[6]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-SEQ: model.reads.get.fact $.stdout_json.value became $.stdout_json.other; the read is checked at another path, and the one checked before no longer is", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[7]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-LIST: model was removed; no read is checked against the writes and deletes before it", assertions_lost: 0 }
+          length: { $.stdout_json.diff.weakenings: 8 }
 
   - id: DIF-032
     name: proctor diff lists nothing as a weakening when the discovery campaign only adds checks, or writes a claim or fault another way that reads the same, and lists seeds replaced without the list getting shorter as discovery_seed_replaced among the other changes

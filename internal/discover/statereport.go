@@ -91,14 +91,15 @@ func (c SequenceCatch) same(d SequenceCatch) bool {
 }
 
 type SequenceCounterexample struct {
-	Sequence      string        `json:"sequence"`
-	From          string        `json:"from"`
-	Specification string        `json:"specification"`
-	Seed          int64         `json:"seed,omitempty"`
-	Case          string        `json:"case"`
-	Catch         SequenceCatch `json:"catch"`
-	Original      []string      `json:"original"`
-	Shrunk        []string      `json:"shrunk"`
-	Shrink        Shrink        `json:"shrink"`
-	Also          []string      `json:"also_failed,omitempty"`
+	Sequence       string        `json:"sequence"`
+	From           string        `json:"from"`
+	Specification  string        `json:"specification"`
+	Seed           int64         `json:"seed,omitempty"`
+	Case           string        `json:"case"`
+	Catch          SequenceCatch `json:"catch"`
+	Original       []string      `json:"original"`
+	Shrunk         []string      `json:"shrunk"`
+	Shrink         Shrink        `json:"shrink"`
+	Also           []string      `json:"also_failed,omitempty"`
+	FoundShrinking string        `json:"found_while_shrinking,omitempty"`
 }

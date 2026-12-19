@@ -14,6 +14,7 @@ const (
 	MaxTextDomainLength  = 1 << 20
 	MaxEnumValues        = 1000
 	MaxFileEdits         = 10
+	MaxListLength        = 1000
 	MaxSequenceOps       = 50
 	MaxSequenceLength    = 50
 	MaxFaultScenarios    = 100
@@ -59,6 +60,13 @@ type Domain struct {
 	Int  *IntDomain  `yaml:"int"`
 	Enum *EnumDomain `yaml:"enum"`
 	File *FileDomain `yaml:"file"`
+	List *ListDomain `yaml:"list"`
+}
+
+type ListDomain struct {
+	Of  *Domain `yaml:"of"`
+	Min *int    `yaml:"min"`
+	Max *int    `yaml:"max"`
 }
 
 type TextDomain struct {
@@ -96,6 +104,9 @@ func (d Domain) Kinds() []string {
 	if d.File != nil {
 		out = append(out, "file")
 	}
+	if d.List != nil {
+		out = append(out, "list")
+	}
 	return out
 }
 
@@ -121,6 +132,11 @@ func (d Domain) Classes(column string) []string {
 		names = []string{"each"}
 	case d.File != nil:
 		names = []string{"edited"}
+	case d.List != nil:
+		if d.List.Min != nil && *d.List.Min == 0 {
+			names = append(names, "empty")
+		}
+		names = append(names, "min", "max", "duplicates")
 	}
 	out := make([]string, len(names))
 	for i, n := range names {

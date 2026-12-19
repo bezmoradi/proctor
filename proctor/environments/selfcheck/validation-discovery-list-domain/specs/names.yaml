@@ -1,0 +1,26 @@
+tables:
+  - id: COUNT-T01
+    name: a list of up to 20 numbers is counted
+    do: cli.run
+    with: { command: count, args: ["${row.items}"] }
+    expect: { equal: { $.exit_code: 0 }, at_least: { $.stdout_json.count: 0 } }
+    columns: [case, items]
+    rows:
+      - [C-001, "[]"]
+      - [C-002, "[1,2,3]"]
+  - id: COUNT-T02
+    name: a second list is counted
+    do: cli.run
+    with: { command: count, args: ["${row.items}"] }
+    expect: { equal: { $.exit_code: 0 }, at_least: { $.stdout_json.count: 0 } }
+    columns: [case, items]
+    rows:
+      - [C-101, "[]"]
+  - id: COUNT-T03
+    name: a third list is counted
+    do: cli.run
+    with: { command: count, args: ["${row.items}"] }
+    expect: { equal: { $.exit_code: 0 }, at_least: { $.stdout_json.count: 0 } }
+    columns: [case, items]
+    rows:
+      - [C-201, "[]"]

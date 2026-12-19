@@ -1,0 +1,17 @@
+project: validation-discovery-list-domain
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        count:
+          program: sh
+          args: [proctor/environments/selfcheck/validation-discovery-list-domain/app/count.sh]
+          kind: observe
+          targets: [counts]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh

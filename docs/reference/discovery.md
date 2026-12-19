@@ -79,7 +79,7 @@ A name the file gives is looked up in the specifications the manifest lists: a s
 | Key | What it holds | Limits |
 |---|---|---|
 | `table` | The id of a table in a listed specification | Required; each table once |
-| `domains` | One domain for each of the table's columns but the first, which holds the case id: exactly one of `text`, `int`, `enum` and `file` | Required; every such column, and no other |
+| `domains` | One domain for each of the table's columns but the first, which holds the case id: exactly one of `text`, `int`, `enum`, `file` and `list` | Required; every such column, and no other |
 | `required` | The classes a run must exercise, from those the domains declare | Optional; each declared, none twice |
 | `max_discard` | The most of the distinct generated cases, as a fraction, that may be [discarded](../guides/discovery.md#how-a-run-goes) before the run is inconclusive | Optional; a number from 0 to 1. Without it there is no limit, but a seed whose every generated case was discarded is inconclusive whatever `max_discard` says |
 
@@ -89,6 +89,7 @@ A name the file gives is looked up in the specifications the manifest lists: a s
 | `int` | `min` and `max`; optional `boundaries`, values worth trying; the value is a number, or text when every row of the table holds the column as text ([Choosing domains](../guides/discovery.md#choosing-domains)) | `min` and `max` required, whole numbers, `min` at most `max`; `boundaries` distinct and between them | `<column>.min`, `<column>.max`, and `<column>.boundaries` when `boundaries` is given |
 | `enum` | `values`, the values a cell may hold | 1 to 1000 single values, compared as cells are (`7` and `"7"` differ), none twice, none holding `${row...}` | `<column>.each` |
 | `file` | `from`, a YAML file the cell's file starts from; `edits`, the most small edits made to it for one case | `from` a clean path relative to `proctor/` under `environments/`, there and parsing as YAML; `edits` 1 to 10 | `<column>.edited` |
+| `list` | `of`, the domain of each item, `text`, `int` or `enum`; `min` and `max`, the number of items; the value is a list, or its JSON text, such as `"[0,3]"`, when every row of the table holds the column as text | All required; `min` and `max` 0 to 1000, `min` at most `max`; `of` checked as its own kind | `<column>.empty` (only when `min` is 0), `<column>.min`, `<column>.max`, `<column>.duplicates` |
 
 ### Implications
 
