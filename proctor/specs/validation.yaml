@@ -1461,6 +1461,35 @@ scenarios:
           length:
             $.stdout_json.report.findings: 11
 
+  - id: VAL-066
+    name: validation refuses sequence arguments for something other than an operation, with a bad name, a duplicate path or a path the step's with doesn't hold, a domain that is unused or a file, and a model without arguments, with an operation in two roles or outside operations, missing the key or value it reads, or a read without a path fact or without absent (DSC-05)
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-sequence-model/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[0] (KV-BAD): arguments.del: argument \"bad name\" isn't a name of letters, digits and _; rename it" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[0] (KV-BAD): arguments.del: argument key: \"args[0]\" isn't a path into the step's with, such as $.args[1]" }
+            $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[0] (KV-BAD): arguments.get: arguments key and other both name $.args[0]; give each its own path" }
+            $.stdout_json.report.findings[3]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[0] (KV-BAD): arguments.gone: gone isn't one of operations (put, del, get); give arguments only to an operation" }
+            $.stdout_json.report.findings[4]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[0] (KV-BAD): arguments.put: argument value: step put's with has no value at $.args[5], which the generated value would replace ($.args[5]: there is no item [5]); give the step a value there" }
+            $.stdout_json.report.findings[5]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[0] (KV-BAD): domains.spare: no operation's arguments name spare; remove it, or give it to an argument" }
+            $.stdout_json.report.findings[6]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[0] (KV-BAD): domains.value is a file domain, which a sequence's argument can't take; give text, int or enum" }
+            $.stdout_json.report.findings[7]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[0] (KV-BAD): model.writes: del has no argument value, which the model reads; give it one under arguments.del" }
+            $.stdout_json.report.findings[8]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[0] (KV-BAD): model: del is in both writes and deletes; give an operation one role" }
+            $.stdout_json.report.findings[9]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[0] (KV-BAD): model.reads.get: fact \"stdout\" isn't a path into the step's fact, such as $.stdout_json.value; give the path that holds the value read" }
+            $.stdout_json.report.findings[10]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[0] (KV-BAD): model.reads.get: absent is required: the value at fact when no write gave the key one, such as null" }
+            $.stdout_json.report.findings[11]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[0] (KV-BAD): model.reads: gone isn't one of operations (put, del, get)" }
+            $.stdout_json.report.findings[12]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[1] (KV-NOARGS): model needs arguments: a model keeps the value each write gives a key, so its operations need their key and value from arguments" }
+            $.stdout_json.report.findings[13]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[1] (KV-NOARGS): model.writes: put has no argument key, which the model reads; give it one under arguments.put" }
+            $.stdout_json.report.findings[14]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[1] (KV-NOARGS): model.writes: put has no argument value, which the model reads; give it one under arguments.put" }
+            $.stdout_json.report.findings[15]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[1] (KV-NOARGS): model.reads: get has no argument key, which the model reads; give it one under arguments.get" }
+          length:
+            $.stdout_json.report.findings: 16
+
   - id: VAL-047
     name: validation refuses faults without a unique id, on a driver that isn't a fake, with both or neither of fail and respond or one that isn't a mapping, scenarios empty, repeated, tables or unknown, and expect missing or other than pass or fail (DSC-06)
     steps:

@@ -2,6 +2,8 @@ package discover
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +12,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"proctor/internal/expr"
 	"proctor/internal/model"
 )
 
@@ -49,14 +52,19 @@ func (e *engine) replaySequence(ctx context.Context, ce SequenceCounterexample) 
 func (e *engine) replaySteps(ctx context.Context, en *seqEntry, ce SequenceCounterexample, input string, ops []string) ReplayRun {
 	out := ReplayRun{Input: input}
 	why := ""
-	for i, op := range ops {
-		if !slices.Contains(en.cfg.Operations, op) {
+	for i, tok := range ops {
+		if op := opOf(tok); !slices.Contains(en.cfg.Operations, op) {
 			why = fmt.Sprintf("step %d, %s, isn't one of sequence entry %s's operations", i+1, op, en.cfg.ID)
 			break
 		}
 	}
 	if why == "" {
 		why = en.check(ops)
+	}
+	if why == "" {
+		if _, err := en.steps(ops); err != nil {
+			why = err.Error()
+		}
 	}
 	if why != "" {
 		out.Status, out.Reason = ReplayDiscarded, why
@@ -137,6 +145,14 @@ func dropField(n *yaml.Node, key string) {
 }
 
 func (e *engine) promotedSequence(ce SequenceCounterexample) ([]byte, error) {
+	en, why := e.bindSequence(ce)
+	if why != "" {
+		return nil, errors.New(why)
+	}
+	bound, err := en.compose(ce.Case, ce.Shrunk)
+	if err != nil {
+		return nil, err
+	}
 	_, list, err := e.specDoc(ce.Specification)
 	if err != nil {
 		return nil, err
@@ -168,15 +184,91 @@ func (e *engine) promotedSequence(ce SequenceCounterexample) ([]byte, error) {
 	out := field(sc, "steps")
 	out.Content = nil
 	for i, id := range composedIDs(ce.Shrunk) {
-		src := byID[ce.Shrunk[i]]
+		op := opOf(ce.Shrunk[i])
+		src := byID[op]
 		if src == nil {
-			return nil, fmt.Errorf("scenario %s has no step %s", ce.From, ce.Shrunk[i])
+			return nil, fmt.Errorf("scenario %s has no step %s", ce.From, op)
 		}
 		st := copyNode(src)
 		setField(st, "id", id)
+		if err := en.bindNode(st, op, bound.Steps[i]); err != nil {
+			return nil, err
+		}
+		if en.role(op) == roleRead {
+			if err := setNode(st, "expect", bound.Steps[i].Expect); err != nil {
+				return nil, err
+			}
+		}
 		out.Content = append(out.Content, st)
 	}
 	return encodeYAML(promotedScenarios{Specification: ce.Specification, Scenarios: []yaml.Node{*sc}})
+}
+
+func setNode(n *yaml.Node, key string, v any) error {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Errorf("%s can't be written: %w", key, err)
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil || len(doc.Content) != 1 {
+		return fmt.Errorf("%s can't be written as YAML: %v", key, err)
+	}
+	val := *doc.Content[0]
+	plainStyle(&val)
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if n.Content[i].Value == key {
+			n.Content[i+1] = &val
+			return nil
+		}
+	}
+	n.Content = append(n.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, &val)
+	return nil
+}
+
+func (en *seqEntry) bindNode(st *yaml.Node, op string, bound model.Step) error {
+	with := field(st, "with")
+	for _, name := range en.argNames(op) {
+		p, err := expr.ParsePath(en.cfg.Arguments[op][name])
+		if err != nil {
+			return err
+		}
+		v, err := p.ValueAt(bound.With)
+		if err != nil {
+			return fmt.Errorf("step %s: with %w", bound.ID, err)
+		}
+		n := with
+		for _, sg := range p.Segments() {
+			switch {
+			case n == nil:
+			case sg.IsIndex && n.Kind == yaml.SequenceNode && sg.Index < len(n.Content):
+				n = n.Content[sg.Index]
+			case !sg.IsIndex:
+				n = field(n, sg.Name)
+			default:
+				n = nil
+			}
+		}
+		if n == nil {
+			return fmt.Errorf("step %s: with has no value at %s to replace", bound.ID, p.String())
+		}
+		var val yaml.Node
+		if err := val.Encode(v); err != nil {
+			return fmt.Errorf("step %s: %w", bound.ID, err)
+		}
+		*n = val
+	}
+	return nil
+}
+
+func plainStyle(n *yaml.Node) {
+	if n.Kind == yaml.MappingNode || n.Kind == yaml.SequenceNode {
+		n.Style = yaml.FlowStyle
+	} else if n.Style == yaml.DoubleQuotedStyle && n.Tag == "!!str" {
+		n.Style = 0
+	}
+	for _, c := range n.Content {
+		plainStyle(c)
+	}
 }
 
 func (e *engine) rerunPromotedSequence(ctx context.Context, ce SequenceCounterexample, pr *Promoted) {
@@ -232,7 +324,7 @@ func (e *engine) rerunPromotedSequence(ctx context.Context, ce SequenceCounterex
 	switch r.status {
 	case runFailed:
 		pos := slices.Index(composedIDs(ce.Shrunk), r.step)
-		if pos >= 0 && (SequenceCatch{Kind: CatchStep, Operation: ce.Shrunk[pos], Assertion: r.sig}).same(ce.Catch) {
+		if pos >= 0 && (SequenceCatch{Kind: CatchStep, Operation: opOf(ce.Shrunk[pos]), Assertion: r.sig}).same(ce.Catch) {
 			pr.Rerun = Reproduces
 		} else {
 			pr.Reason = "another assertion failed: step " + r.step + ": " + r.sig.Message

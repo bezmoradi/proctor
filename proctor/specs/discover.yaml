@@ -1201,3 +1201,38 @@ scenarios:
             $.stdout_json.complete: false
             $.stdout_json.families: []
           matches: { $.stdout_json.summary: "^no part ran: the drivers refused the configuration before any part ran, as proctor run would: driver cli: configure was refused: .*README\\.md.*" }
+
+  - id: DSC-110
+    name: a sequence's operations draw their arguments, the model writes each read's expectation from the writes and deletes before it, and shrinking makes the arguments simple after deleting steps, so a write lost after a delete shrinks to three steps
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-model/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.sequence_counterexamples[0].sequence: KV-SEQ
+            $.stdout_json.sequence_counterexamples[0].catch.kind: step
+            $.stdout_json.sequence_counterexamples[0].catch.operation: get
+            $.stdout_json.sequence_counterexamples[0].catch.assertion.target: $.stdout_json.value
+            $.stdout_json.sequence_counterexamples[0].shrunk: ["del {key: a}", "put {key: b, value: 0}", "get {key: b}"]
+            $.stdout_json.sequence_counterexamples[0].shrink.result: minimal
+          length: { $.stdout_json.sequence_counterexamples: 1 }
+
+  - id: DSC-111
+    name: a sequence with arguments replays from its report and its promoted scenario holds the generated values in its steps' with and the model's expectation in its read, and fails again from the file
+    steps:
+      - id: promote
+        do: cli.run
+        with: { command: discover-replay-promote, args: [proctor/environments/selfcheck/discover-model/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.replayed[0].status: reproduces
+            $.stdout_json.promoted[0].rerun: reproduces
+          contains:
+            $.stderr_text:
+              - "with: {command: kv-put, args: [b, \"0\"]}"
+              - "expect: {equal: {$.exit_code: 0, $.stdout_json.value: 0}}"

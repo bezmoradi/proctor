@@ -149,6 +149,39 @@ Choose operations whose `expect` holds wherever the generator can place them, as
 
 Shrinking first drops the steps after the failing one, then deletes one step at a time, then halves, quarters and so on of what is left, keeping a candidate only when it fails the same way; each try is one run of the whole candidate, counted against `budget.shrink`, and a candidate that breaks the rule above for saved values and handles isn't run. It ends as a row's does: `minimal`, `budget_spent` or `stopped`. An invariant catch isn't shrunk beyond its shortest prefix, since it left state behind that every try would meet: its shrink is `stopped`.
 
+
+### Arguments and a model
+
+A sequence of the template's steps as written repeats the template's values, so a bug that needs other keys, other values or a read after the right writes stays out of reach. `arguments` gives an operation values generated for it, and `model` says what the reads among the operations must return after the writes and deletes before them:
+
+```yaml
+# proctor/specs/kv.yaml: KV-001's steps put, get, del and gone, with kv-reset as its cleanup
+# proctor/discovery.yaml
+sequences:
+  - id: KV-SEQ
+    from: KV-001
+    operations: [put, del, get]
+    length: { min: 1, max: 8 }
+    arguments:
+      put: { key: "$.args[0]", value: "$.args[1]" }
+      del: { key: "$.args[0]" }
+      get: { key: "$.args[0]" }
+    domains:
+      key: { enum: { values: [a, b] } }
+      value: { int: { min: 0, max: 3 } }
+    model:
+      writes: [put]
+      deletes: [del]
+      reads: { get: { fact: $.stdout_json.value, absent: null } }
+```
+
+- Each step of an operation with `arguments` draws a value for each argument from its domain, one time in four from the values the domain gives first and otherwise at random, and the value replaces the one the step's `with` holds at the argument's path. Where the step holds text there, an `int` is written as text, such as `"3"`, as a command's argument needs.
+- With a `model`, Proctor keeps a map from key to value as it composes the sequence: a write sets its `key` argument's value to its `value` argument's, and a delete removes it. A read's expectation then says what the map holds: its step's claims on `fact` are removed, and `equal` on `fact` added, with the value the last write gave the key, as its domain gives it (a number for `int`), or `absent` when none did. The step's other claims, such as on `$.exit_code`, stay. So a read that returns what a write before it didn't leave is a catch of kind `step`, failing that `equal`.
+- A step shows in the report as its operation followed by its arguments, such as `put {key: a, value: 2}`, and as its operation alone when it has none. The catch names the operation, so a sequence whose arguments shrinking changed still fails the same way.
+- Shrinking deletes steps as above, then makes each argument simpler, one at a time, as a row's column shrinks, so a counterexample ends as the fewest steps with the simplest values that still fail, such as `del {key: a}, put {key: b, value: 0}, get {key: b}`.
+- `--replay` reads each step back, and discards a sequence whose steps name an argument the entry doesn't give, or a value outside its domain. A promoted sequence's steps hold the generated values in their `with`, and each read the `equal` the model wrote, so the file runs as a scenario of its own.
+
+Choose a read's `fact` as the value itself, such as a JSON field, since the model compares it with the value written, whole: a command that prints `1` and a newline gives `$.stdout_text` `"1\n"`, which isn't `1`.
 ## Faults
 
 `faults` checks what the application does when a service it calls fails, with the fakes' own `fail` and `respond` operations ([Faults and answers](../reference/drivers/fakes.md#faults-and-answers)). For each fault, and each scenario or table case its `scenarios` names, `proctor discover` runs that scenario once with one step added at the start of its `steps`, after its setup:

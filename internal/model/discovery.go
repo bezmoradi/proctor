@@ -137,10 +137,29 @@ type Implication struct {
 }
 
 type Sequence struct {
-	ID         string          `yaml:"id"`
-	From       string          `yaml:"from"`
-	Operations []string        `yaml:"operations"`
-	Length     *SequenceLength `yaml:"length"`
+	ID         string                       `yaml:"id"`
+	From       string                       `yaml:"from"`
+	Operations []string                     `yaml:"operations"`
+	Length     *SequenceLength              `yaml:"length"`
+	Arguments  map[string]map[string]string `yaml:"arguments"`
+	Domains    map[string]Domain            `yaml:"domains"`
+	Model      *SequenceModel               `yaml:"model"`
+}
+
+const (
+	ModelKey   = "key"
+	ModelValue = "value"
+)
+
+type SequenceModel struct {
+	Writes  []string             `yaml:"writes"`
+	Deletes []string             `yaml:"deletes"`
+	Reads   map[string]ModelRead `yaml:"reads"`
+}
+
+type ModelRead struct {
+	Fact   string    `yaml:"fact"`
+	Absent yaml.Node `yaml:"absent"`
 }
 
 type SequenceLength struct {

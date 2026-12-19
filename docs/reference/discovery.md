@@ -107,6 +107,9 @@ A name the file gives is looked up in the specifications the manifest lists: a s
 | `from` | The template scenario | Required; a scenario with a `cleanup`, not a table |
 | `operations` | The template's steps a sequence is made of, by id | 1 to 50 distinct ids of the scenario's `steps` |
 | `length` | `min` and `max`, the fewest and most steps in a sequence | Required; `1 <= min <= max <= 50` |
+| `arguments` | For an operation, each argument's name and the path in its step's `with` whose value the argument replaces, such as `{ key: "$.args[0]" }` | Optional; keyed by operations; each name a word of letters, digits and `_` with a domain in `domains`; each path starts `$.`, names one value the step's `with` already holds, a single value, not a list or mapping, and is named once per operation |
+| `domains` | Each argument's domain, `text`, `int` or `enum`, as in `cases` | Required with `arguments`, one for each name `arguments` uses, and no other; no `file` |
+| `model` | A map of keys to values that `writes`, `deletes` and `reads`, each listing operations, keep, from which each read's expectation is written ([Sequences](../guides/discovery.md#sequences)) | Optional; needs `arguments`, at least one write and one read, and each operation in one role; a write needs the arguments `key` and `value`, a delete and a read `key`; `reads` gives each read its `fact`, the path of the value it reads, and `absent`, that value when no write gave the key one, which may be `null`; a read's step uses `expect`, not `expect_one_of` |
 
 ### Faults
 

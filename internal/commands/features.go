@@ -179,6 +179,8 @@ var features = []feature{
 	{"discover.faults", "0.23.0"},
 	{"discover.implications", "0.23.0"},
 	{"discover.int_text", "0.24.0"},
+	{"discover.sequence_arguments", "0.24.0"},
+	{"discover.sequence_model", "0.24.0"},
 	{"discover.sequences", "0.23.0"},
 	{"docker", "0.1.0"},
 	{"docker.volume_socket", "0.1.0"},

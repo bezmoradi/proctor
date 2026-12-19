@@ -3,6 +3,7 @@ package discover
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -29,6 +30,8 @@ type seqEntry struct {
 	cleanupUses []string
 	rep         *Sequence
 	seen        map[string]bool
+	cols        map[string]*column
+	targets     map[string][]func(*gen) value
 }
 
 type seqFound struct {
@@ -74,8 +77,11 @@ func stepNeeds(st model.Step) (saves, uses []string, err error) {
 
 func (e *engine) seqEntry(cfg model.Sequence) (*seqEntry, string) {
 	ref, ok := e.scenarios[cfg.From]
-	en := &seqEntry{cfg: cfg, ref: ref, ops: map[string]*seqOp{}, seen: map[string]bool{},
+	en := &seqEntry{cfg: cfg, ref: ref, ops: map[string]*seqOp{}, seen: map[string]bool{}, cols: map[string]*column{}, targets: map[string][]func(*gen) value{},
 		rep: &Sequence{ID: cfg.ID, From: cfg.From, Seeds: []SeedCounts{}}}
+	for name, dom := range cfg.Domains {
+		en.cols[name] = &column{name: name, dom: dom}
+	}
 	switch {
 	case !ok:
 		return en, "no listed specification has a scenario " + cfg.From
@@ -124,7 +130,8 @@ func (en *seqEntry) fits(op *seqOp, have []string) bool {
 
 func (en *seqEntry) check(ops []string) string {
 	have := slices.Clone(en.setup)
-	for i, id := range ops {
+	for i, tok := range ops {
+		id := opOf(tok)
 		op := en.ops[id]
 		if op == nil {
 			return fmt.Sprintf("step %d, %s, isn't a step of %s", i+1, id, en.cfg.From)
@@ -165,7 +172,11 @@ func (en *seqEntry) generate(g *gen) ([]string, string) {
 			break
 		}
 		op := cands[g.intn(len(cands))]
-		ops = append(ops, op.id)
+		tok, err := en.token(en.draw(g, op.id))
+		if err != nil {
+			return ops, err.Error()
+		}
+		ops = append(ops, tok)
 		have = append(have, op.saves...)
 	}
 	if len(ops) < l.Min {
@@ -181,24 +192,33 @@ func nameOps(ops []string) string {
 	return strings.Join(ops, ", ")
 }
 
-func (en *seqEntry) compose(id string, ops []string) model.Scenario {
+func (en *seqEntry) compose(id string, ops []string) (model.Scenario, error) {
 	sc := *en.ref.sc
 	sc.ID = id
 	sc.Name = en.cfg.ID + " from " + en.cfg.From + ": " + strings.Join(ops, ", ")
 	sc.Transcript, sc.ApprovedLog = yaml.Node{}, yaml.Node{}
 	sc.Approval, sc.LogApproval = nil, nil
-	sc.Steps = make([]model.Step, len(ops))
-	for i, st := range composedIDs(ops) {
-		sc.Steps[i] = en.ops[ops[i]].step
-		sc.Steps[i].ID = st
+	steps, err := en.steps(ops)
+	if err != nil {
+		return sc, err
 	}
-	return sc
+	sc.Steps = make([]model.Step, len(ops))
+	state := map[string]any{}
+	for i, sid := range composedIDs(ops) {
+		sc.Steps[i] = en.ops[steps[i].op].step
+		sc.Steps[i].ID = sid
+		if err := en.bind(&sc.Steps[i], steps[i], state); err != nil {
+			return sc, err
+		}
+	}
+	return sc, nil
 }
 
 func composedIDs(ops []string) []string {
 	n := map[string]int{}
 	out := make([]string, len(ops))
-	for i, op := range ops {
+	for i, tok := range ops {
+		op := opOf(tok)
 		n[op]++
 		out[i] = op
 		if n[op] > 1 {
@@ -214,7 +234,11 @@ func (e *engine) runSequence(ctx context.Context, en *seqEntry, id string, ops [
 		first = 1
 	}
 	for k := first; k <= len(ops); k++ {
-		r := e.runScenario(ctx, en.ref, en.compose(id, ops[:k]), true)
+		sc, err := en.compose(id, ops[:k])
+		if err != nil {
+			return stateRun{status: runDiscarded, reason: err.Error()}, nil
+		}
+		r := e.runScenario(ctx, en.ref, sc, true)
 		switch r.status {
 		case runHeld:
 			continue
@@ -223,10 +247,10 @@ func (e *engine) runSequence(ctx context.Context, en *seqEntry, id string, ops [
 			if pos < 0 {
 				return stateRun{status: runDiscarded, reason: "step " + r.step + " failed, but it isn't one of the sequence's steps"}, nil
 			}
-			return r, &SequenceCatch{Kind: CatchStep, Step: pos + 1, Operation: ops[pos], Assertion: r.sig}
+			return r, &SequenceCatch{Kind: CatchStep, Step: pos + 1, Operation: opOf(ops[pos]), Assertion: r.sig}
 		case runCaught:
 			c := r.catches[0]
-			return r, &SequenceCatch{Kind: CatchInvariant, Step: k, Operation: ops[k-1], Invariant: c.Invariant, Assertion: c.Assertion}
+			return r, &SequenceCatch{Kind: CatchInvariant, Step: k, Operation: opOf(ops[k-1]), Invariant: c.Invariant, Assertion: c.Assertion}
 		default:
 			return r, nil
 		}
@@ -274,6 +298,7 @@ func (e *engine) sequences(ctx context.Context) {
 			}
 			sc := SeedCounts{Seed: seed, Requested: n}
 			g := newGen(seed, "sequence "+en.cfg.ID)
+			en.targets = map[string][]func(*gen) value{}
 			for made := range n {
 				if why := e.haltReason(ctx); why != "" {
 					sc.NotRun += n - made
@@ -416,7 +441,50 @@ func (e *engine) shrinkSequence(ctx context.Context, fd *seqFound) {
 			}
 		}
 		if !improved {
-			return
+			kept, stop := e.shrinkArguments(fd.en, cur, try)
+			if stop {
+				if e.dirty != "" && s.Result == ShrinkMinimal {
+					s.Result, s.Reason = ShrinkStopped, e.dirty
+				}
+				return
+			}
+			if !kept {
+				return
+			}
 		}
 	}
+}
+
+func (e *engine) shrinkArguments(en *seqEntry, cur []string, try func([]string) (bool, bool)) (kept, stop bool) {
+	for i, tok := range cur {
+		st, err := en.parse(tok)
+		if err != nil {
+			continue
+		}
+		for _, name := range en.argNames(st.op) {
+			next := en.cols[name].candidates(st.args[name])
+			for k := 0; ; k++ {
+				v, ok := next(k)
+				if !ok {
+					break
+				}
+				ns := seqStep{op: st.op, args: maps.Clone(st.args)}
+				ns.args[name] = v
+				t, err := en.token(ns)
+				if err != nil {
+					continue
+				}
+				cand := slices.Clone(cur)
+				cand[i] = t
+				keep, halt := try(cand)
+				if halt {
+					return false, true
+				}
+				if keep {
+					return true, false
+				}
+			}
+		}
+	}
+	return false, false
 }
