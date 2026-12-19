@@ -1,0 +1,10 @@
+scenarios:
+  - id: U-dropped
+    name: a scenario in dropped.yaml
+    steps:
+      - id: read
+        do: cli.run
+        with: { command: audit }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: Ada }

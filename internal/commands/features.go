@@ -160,6 +160,8 @@ var features = []feature{
 	{"diff.split", "0.8.0"},
 	{"diff.start_allowed", "0.8.0"},
 	{"diff.step_order", "0.15.0"},
+	{"diff.step_spellings", "0.23.0"},
+	{"diff.unlisted_specifications", "0.23.0"},
 	{"diff.unprotected_environment_files", "0.8.0"},
 	{"diff.waiver_reason_changed", "0.8.0"},
 	{"diff.weakenings_first", "0.1.0"},

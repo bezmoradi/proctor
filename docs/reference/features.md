@@ -163,6 +163,8 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `diff.split` | `proctor diff` lists a manifest entry gaining `split` as a weakening (`split_enabled`) | No |
 | `diff.start_allowed` | `proctor diff` lists `start_allowed` for a cli command or a compose job that gained `start: true` | No |
 | `diff.step_order` | A step or fixture step that now runs before or after another of its phase it ran the other way round is `step_reordered`; a table row whose place changed is `reordered`, and a setup step that became a verification step a `phase` change | No |
+| `diff.step_spellings` | A changed specification's step that names one path in two spellings on one side is `not_analysed` (EXE-13) | No |
+| `diff.unlisted_specifications` | A specification the manifest no longer lists counts as removed, also while its file stays: its scenarios are `scenario_removed` and its table rows `table_row_removed` | No |
 | `diff.unprotected_environment_files` | `proctor diff` lists, as information and never as a weakening, each changed file outside the protected paths that a protected environment file names by its own path (`unprotected_environment_file`, [Information](diff.md#information)), also when no protected file changed | No |
 | `diff.waiver_reason_changed` | `proctor diff` lists every added waiver as `rule_waived` and a changed waiver reason as `rule_waiver_changed`, a weakening, for every rule ([proctor diff kinds](diff.md#proctor-diff-kinds)) | No |
 | `diff.weakenings_first` | `proctor diff` prints the weakenings first | No |

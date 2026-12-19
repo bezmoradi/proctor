@@ -1275,3 +1275,34 @@ scenarios:
             $.stdout_json.diff.expectation_changes[0]: { scenario: N-001, step: removed, what: equal $.exit_code, from: "0", to: (not asserted) }
             $.stdout_json.diff.expectation_changes[1]: { scenario: N-001, step: loosened, what: contains $.stdout_text, from: "\"Ada Lovelace\"", to: "\"Ada\"" }
           length: { $.stdout_json.diff.weakenings: 4, $.stdout_json.diff.expectation_changes: 2 }
+
+  - id: DIF-041
+    name: proctor diff lists the scenarios of a specification the manifest no longer lists as scenario_removed, also while its file stays
+    steps:
+      - id: unlisted
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/unlisted/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/unlisted/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 1
+            $.stdout_json.diff.scenarios: [{ change: removed, id: U-dropped, file: proctor/specs/dropped.yaml }]
+            $.stdout_json.diff.weakenings[0]: { scenario: U-dropped, kind: scenario_removed, detail: "the scenario and all its assertions were removed: the manifest no longer lists proctor/specs/dropped.yaml, which still holds it, so it no longer runs; validation refuses a specification the manifest doesn't list (INT-05)", assertions_lost: 2 }
+          length: { $.stdout_json.diff.weakenings: 1 }
+
+  - id: DIF-042
+    name: proctor diff lists a changed specification's step that names one path in two spellings as not_analysed, and still compares the scenario
+    steps:
+      - id: spelled
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/stepspelled/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/stepspelled/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 1
+            $.stdout_json.diff.scenarios: [{ change: modified, id: SP-001, file: proctor/specs/spelled.yaml }]
+            $.stdout_json.diff.weakenings[0]: { scenario: "", file: proctor/specs/spelled.yaml, kind: not_analysed, detail: "the head's proctor/specs/spelled.yaml: scenario SP-001 steps[0] (read): equal names the path $.stdout_text twice, as $.stdout_text and as $['stdout_text'] (EXE-13), so only the first spelling was compared, and a change to the second isn't reported; read the file diff for it", assertions_lost: 0 }
+          absent: [$.stdout_json.diff.unparsed]
+          length: { $.stdout_json.diff.weakenings: 1 }

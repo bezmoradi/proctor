@@ -1,0 +1,9 @@
+scenarios:
+  - id: SP-001
+    name: a step that names one path in two spellings
+    steps:
+      - id: read
+        do: cli.run
+        with: { command: audit }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: "Ada\n" }
