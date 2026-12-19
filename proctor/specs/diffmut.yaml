@@ -1504,3 +1504,17 @@ scenarios:
           equal: { $.exit_code: 0 }
           contains:
             $.stdout_text: "Weakenings (review these first):\n  suppression_added    app/lib.rs: line 1 adds #[allow(: \"#![allow(dead_code)]\", which silences a lint, type or static-analysis check instead of fixing what it found\n  suppression_added    app/lib.rs: line 3 adds #[allow(: \"#[allow(clippy::unwrap_used)]\", which silences a lint, type or static-analysis check instead of fixing what it found\n\nProtected changes against base: none\n"
+
+  - id: DIF-068
+    name: proctor diff lists a scenario removed from the discovery campaign's expectations as discovery_removed
+    steps:
+      - id: expectations
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-discovery-expectations/base, --head-dir, proctor/environments/selfcheck/diffmut-discovery-expectations/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.weakenings: 1
+            $.stdout_json.diff.weakenings[0]: { scenario: "", file: proctor/discovery.yaml, kind: discovery_removed, detail: "expectations DD-001: it was removed, so the scenario's expectations are no longer checked for whether they check anything", assertions_lost: 0 }
+          length: { $.stdout_json.diff.weakenings: 1 }

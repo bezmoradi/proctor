@@ -115,6 +115,9 @@ func compareDiscovery(repo Source, bt, ht map[string]gitrepo.Entry, b, h *model.
 	for _, gone := range missing(bf.Checkpoints, hf.Checkpoints) {
 		d.add(kindDiscoveryRemoved, "checkpoint "+gone, "it was removed, so the environment invariants are no longer checked after each of its steps")
 	}
+	for _, gone := range missing(bf.Expectations, hf.Expectations) {
+		d.add(kindDiscoveryRemoved, "expectations "+gone, "it was removed, so the scenario's expectations are no longer checked for whether they check anything")
+	}
 	d.implications(bf.Implications, hf.Implications)
 	d.sequences(bf.Sequences, hf.Sequences)
 	d.faults(bf.Faults, hf.Faults)

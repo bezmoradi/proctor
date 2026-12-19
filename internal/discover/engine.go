@@ -100,6 +100,7 @@ type row struct {
 	files []File
 	hits  []string
 	key   string
+	text  string
 	bad   string
 }
 
@@ -282,7 +283,11 @@ func (e *engine) ref(table string) (*tableRef, error) {
 		r.keys = map[string]bool{}
 		for i := range r.table.Rows {
 			if n := &r.table.Rows[i]; n.Kind == yaml.SequenceNode && len(n.Content) > 1 {
-				r.keys[cellsKey(n.Content[1:], nil)] = true
+				key, err := cellsKey(n.Content[1:], nil)
+				if err != nil {
+					return nil, fmt.Errorf("%s: table %s row %d: %w", r.spec, table, i+1, err)
+				}
+				r.keys[key] = true
 			}
 		}
 		if rep := e.loadSpec(r, nil); rep.ExitCode() != 0 {
@@ -364,7 +369,7 @@ func field(n *yaml.Node, key string) *yaml.Node {
 	return nil
 }
 
-func flow(n *yaml.Node) string {
+func flow(n *yaml.Node) (string, error) {
 	c := copyNode(n)
 	var set func(*yaml.Node)
 	set = func(m *yaml.Node) {
@@ -378,12 +383,12 @@ func flow(n *yaml.Node) string {
 	set(c)
 	data, err := yaml.Marshal(c)
 	if err != nil {
-		return "<" + err.Error() + ">"
+		return "", fmt.Errorf("a value can't be written as YAML: %w", err)
 	}
-	return strings.TrimSuffix(string(data), "\n")
+	return strings.TrimSuffix(string(data), "\n"), nil
 }
 
-func cellsKey(cells []*yaml.Node, files map[int][]byte) string {
+func cellsKey(cells []*yaml.Node, files map[int][]byte) (string, error) {
 	parts := make([]string, len(cells))
 	for i, c := range cells {
 		if data, ok := files[i]; ok {
@@ -391,9 +396,13 @@ func cellsKey(cells []*yaml.Node, files map[int][]byte) string {
 			parts[i] = "file:" + hex.EncodeToString(sum[:])
 			continue
 		}
-		parts[i] = c.Tag + ":" + flow(c)
+		text, err := flow(c)
+		if err != nil {
+			return "", fmt.Errorf("cell %d: %w", i+1, err)
+		}
+		parts[i] = c.Tag + ":" + text
 	}
-	return strings.Join(parts, "\x00")
+	return strings.Join(parts, "\x00"), nil
 }
 
 func (e *engine) runRows(ctx context.Context, r *tableRef, rows []*row) map[string]rowResult {
@@ -610,7 +619,12 @@ func (e *engine) generate(ctx context.Context) {
 					made++
 					next++
 					sc.Generated++
-					rw := e.build(f, fmt.Sprintf("gen-%d-%d", seed, next), seed, vals)
+					rw, err := e.build(f, fmt.Sprintf("gen-%d-%d", seed, next), seed, vals)
+					if err != nil {
+						e.stop = err.Error()
+						sc.NotRun++
+						break
+					}
 					if f.seen[rw.key] || f.ref.keys[rw.key] {
 						sc.Duplicate++
 						continue
@@ -696,10 +710,10 @@ func (e *engine) writeFiles(rw *row) error {
 }
 
 func (r *row) report() Row {
-	return Row{Row: flow(r.node), Files: r.files}
+	return Row{Row: r.text, Files: r.files}
 }
 
-func (e *engine) build(f *family, id string, seed int64, vals []value) *row {
+func (e *engine) build(f *family, id string, seed int64, vals []value) (*row, error) {
 	rw := &row{id: id, seed: seed, vals: vals, node: &yaml.Node{Kind: yaml.SequenceNode, Style: yaml.FlowStyle}}
 	rw.node.Content = append(rw.node.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: id})
 	contents := map[int][]byte{}
@@ -726,8 +740,16 @@ func (e *engine) build(f *family, id string, seed int64, vals []value) *row {
 		rw.node.Content = append(rw.node.Content, col.cell(v, p))
 		rw.hits = append(rw.hits, col.hits(v)...)
 	}
-	rw.key = cellsKey(rw.node.Content[1:], contents)
-	return rw
+	key, err := cellsKey(rw.node.Content[1:], contents)
+	if err != nil {
+		return nil, fmt.Errorf("table %s case %s: %w", f.cfg.Table, id, err)
+	}
+	text, err := flow(rw.node)
+	if err != nil {
+		return nil, fmt.Errorf("table %s case %s: %w", f.cfg.Table, id, err)
+	}
+	rw.key, rw.text = key, text
+	return rw, nil
 }
 
 func (f *family) summary() Family {
@@ -801,7 +823,11 @@ func (e *engine) shrinkRow(ctx context.Context, fam *family, start *row, try fun
 				}
 				vals := slices.Clone(cur.vals)
 				vals[ci] = v
-				cand := e.build(fam, cur.id, cur.seed, vals)
+				cand, err := e.build(fam, cur.id, cur.seed, vals)
+				if err != nil {
+					s.Result, s.Reason = ShrinkStopped, err.Error()
+					return cur, s
+				}
 				if tried[cand.key] {
 					continue
 				}
@@ -861,6 +887,9 @@ func (e *engine) rowFrom(r *tableRef, id string, saved Row) (*row, error) {
 	}
 	rw := &row{id: id, node: copyNode(n), files: bound.Files}
 	rw.node.Style = yaml.FlowStyle
+	if rw.text, err = flow(rw.node); err != nil {
+		return nil, fmt.Errorf("its row: %w", err)
+	}
 	return rw, nil
 }
 
@@ -984,7 +1013,11 @@ func readPromoted(table, file string) (Row, error) {
 	if len(pf.Rows) != 1 || pf.Table != table {
 		return Row{}, errors.New("the promoted file doesn't hold one row of table " + table)
 	}
-	saved := Row{Row: flow(&pf.Rows[0])}
+	text, err := flow(&pf.Rows[0])
+	if err != nil {
+		return Row{}, fmt.Errorf("the promoted file's row: %w", err)
+	}
+	saved := Row{Row: text}
 	for p, name := range pf.Files {
 		if name != filepath.Base(name) {
 			return Row{}, fmt.Errorf("the promoted file names %q, which isn't a file beside it", name)
@@ -1036,6 +1069,9 @@ func (o *Outcome) finish(p Plan) {
 	}
 	o.Complete = o.Stopped == "" && o.Truncated == "" && o.dirty == ""
 	o.Summary = strings.Join(parts, "; ")
+	if len(parts) == 0 && len(o.Inconclusive) > 0 {
+		o.Summary = "no part ran: " + o.Inconclusive[0]
+	}
 	switch {
 	case found > 0:
 		o.ExitCode = 1

@@ -162,8 +162,10 @@ func (e *engine) expectationsOf(id string, eo *ExpectationsOutcome) {
 	}
 	eo.Baselines = append(eo.Baselines, base)
 	for k, s := range sites {
-		x := e.describeSite(ref, s)
+		x, err := e.describeSite(ref, s)
 		switch {
+		case err != nil:
+			x.Status, x.Reason = ExpectationInconclusive, err.Error()
 		case base.Status != rowPassed:
 			x.Status, x.Reason = ExpectationInconclusive, baselineNotPassed+baselineWhy(base)
 		case s.why != "":
@@ -182,15 +184,19 @@ func baselineWhy(b ExpectationBaseline) string {
 	return b.Status + ": " + b.Reason
 }
 
-func (e *engine) describeSite(ref scenarioRef, s claimSite) Expectation {
+func (e *engine) describeSite(ref scenarioRef, s claimSite) (Expectation, error) {
 	x := Expectation{Scenario: ref.sc.ID, Specification: ref.path, Step: s.stepID, Matcher: s.matcher, Path: s.path, Claim: s.claim, Bound: s.bound}
 	if s.shown != nil {
-		x.Original = e.p.Show(shownValue(s.shown))
+		shown, err := shownValue(s.shown)
+		if err != nil {
+			return x, fmt.Errorf("its expected value: %w", err)
+		}
+		x.Original = e.p.Show(shown)
 	}
-	return x
+	return x, nil
 }
 
-func shownValue(n *yaml.Node) string {
+func shownValue(n *yaml.Node) (string, error) {
 	c := copyNode(n)
 	var quote func(*yaml.Node)
 	quote = func(m *yaml.Node) {
@@ -224,7 +230,12 @@ func (e *engine) mutant(ref scenarioRef, file string, original []byte, k int, x 
 		x.Status, x.Reason = ExpectationNotMutated, why
 		return
 	}
-	x.Mutated = e.p.Show(shownValue(s.shown))
+	mutated, err := shownValue(s.shown)
+	if err != nil {
+		x.Status, x.Reason = ExpectationInconclusive, "its changed value: "+err.Error()
+		return
+	}
+	x.Mutated = e.p.Show(mutated)
 	if why := e.haltReason(e.wall); why != "" {
 		x.Status, x.Reason = ExpectationInconclusive, "not run: "+why
 		return

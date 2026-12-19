@@ -77,8 +77,12 @@ func faultStep(sc *model.Scenario, f model.Fault) (string, error) {
 	str := func(v string) *yaml.Node { return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: v} }
 	mapping := func(kv ...*yaml.Node) *yaml.Node { return &yaml.Node{Kind: yaml.MappingNode, Content: kv} }
 	active := mapping(str("equal"), mapping(str("$.active"), &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"}))
-	return flow(mapping(str("id"), str(id), str("do"), str(f.Driver+"."+op), str("as"), str(as), str("with"), copyNode(args), str("expect"), active,
-		str("save"), mapping(str(mark), str(lastSeq)))), nil
+	step, err := flow(mapping(str("id"), str(id), str("do"), str(f.Driver+"."+op), str("as"), str(as), str("with"), copyNode(args), str("expect"), active,
+		str("save"), mapping(str(mark), str(lastSeq))))
+	if err != nil {
+		return "", fmt.Errorf("fault %s: its step: %w", f.ID, err)
+	}
+	return step, nil
 }
 
 func stepTaken(sc *model.Scenario, id, as, saved string) bool {
@@ -412,8 +416,12 @@ func (e *engine) rerunPromotedFault(fr FaultRun, file string) ReplayRun {
 	if pf.Scenario != fr.Scenario || pf.Fault != fr.Fault || pf.Expect != fr.Expect || pf.Step.Kind != yaml.MappingNode || !ok {
 		return fail("the promoted file doesn't hold fault " + fr.Fault + "'s step for scenario " + fr.Scenario)
 	}
+	step, err := flow(&pf.Step)
+	if err != nil {
+		return fail("the promoted file's step: " + err.Error())
+	}
 	again := fr
-	again.Step = flow(&pf.Step)
+	again.Step = step
 	run := e.replayFaultRun(ref, again)
 	run.Input = inputPromoted
 	return run

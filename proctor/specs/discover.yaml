@@ -1092,3 +1092,27 @@ scenarios:
             $.exit_code: 3
             $.stdout_json.result: invalid
             $.stdout_json.report.findings: [{ kind: 3, rule: DSC-09, path: proctor/environments/selfcheck/discover-expect-empty/discovery.yaml, message: "expectations lists no scenario; give at least one, or remove the key" }]
+
+  - id: DSC-104
+    name: a run whose up fails before any part of the campaign runs says so in its summary line, with the reason, never an empty line, and its result is error
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-up-fails/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: error
+            $.stdout_json.complete: false
+          matches:
+            $.stdout_json.stopped: "the up script exited 1; see .*/discover\\.up\\.log"
+            $.stdout_json.summary: "no part ran: the up script exited 1; see .*/discover\\.up\\.log"
+      - id: terminal
+        do: cli.run
+        with: { command: discover-config-terminal, args: [proctor/environments/selfcheck/discover-up-fails/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          matches:
+            $.stdout_text: "(?s).*\n\nNo part ran: the up script exited 1; see [^\n]*/discover\\.up\\.log \\([0-9]+s\\)\nRESULT: ERROR \\(exit 2, local, non-authoritative\\)\n"

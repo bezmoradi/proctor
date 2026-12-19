@@ -1,0 +1,8 @@
+scenarios:
+  - id: UPF-001
+    name: a name is accepted
+    steps:
+      - id: accept
+        do: cli.run
+        with: { command: name, args: [ada] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "accepted\n" } }
