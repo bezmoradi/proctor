@@ -1,0 +1,8 @@
+version: 1
+seeds: [1]
+budget: { cases: 10, wall: 1m, shrink: 10 }
+sequences:
+  - id: words
+    from: DN-001
+    operations: [create, rename]
+    length: { min: 1, max: 2 }

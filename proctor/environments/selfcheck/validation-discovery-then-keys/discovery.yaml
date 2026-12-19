@@ -1,0 +1,6 @@
+version: 1
+implications:
+  - id: said
+    on: DH-001
+    if: { $.exit_code: 0 }
+    then: { equals: { $.exit_code: 0 } }

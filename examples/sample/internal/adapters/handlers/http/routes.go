@@ -4,26 +4,28 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 
 	"github.com/bezmoradi/proctor/examples/sample/internal/adapters/api"
 	"github.com/bezmoradi/proctor/examples/sample/internal/core/shared"
 	"github.com/bezmoradi/proctor/examples/sample/internal/core/user/domain"
 	"github.com/bezmoradi/proctor/examples/sample/internal/core/user/ports"
-	"net/http"
 )
 
 type router struct {
 	engine       *http.ServeMux
 	globalPrefix string
 	service      ports.UserServiceInterface
+	avatars      ports.AvatarSource
 	logger       shared.Logger
 }
 
-func NewRouter(service ports.UserServiceInterface, logger shared.Logger) http.Handler {
+func NewRouter(service ports.UserServiceInterface, avatars ports.AvatarSource, logger shared.Logger) http.Handler {
 	r := &router{
 		engine:       http.NewServeMux(),
 		globalPrefix: "/api/v1",
 		service:      service,
+		avatars:      avatars,
 		logger:       logger,
 	}
 	r.registerUserRoutes()
@@ -32,8 +34,15 @@ func NewRouter(service ports.UserServiceInterface, logger shared.Logger) http.Ha
 
 func (router router) fail(w http.ResponseWriter, operation string, err error) {
 	router.logger.Error(operation+" failed", "error", err)
-	w.WriteHeader(http.StatusInternalServerError)
-	_ = json.NewEncoder(w).Encode(api.Response{Error: failureLabel(err)})
+	router.respond(w, http.StatusInternalServerError, api.Response{Error: failureLabel(err)})
+}
+
+func (router router) respond(w http.ResponseWriter, status int, body api.Response) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(body); err != nil {
+		router.logger.Error("writing the response failed", "status", status, "error", err)
+	}
 }
 
 func failureLabel(err error) api.ErrorMessageType {

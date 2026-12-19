@@ -19,8 +19,8 @@ type SaveFrom struct {
 func (s *SaveFrom) UnmarshalYAML(n *yaml.Node) error {
 	switch n.Kind {
 	case yaml.ScalarNode:
-		var from string
-		if err := n.Decode(&from); err != nil {
+		from, err := scalarText(n, "a saved value's path")
+		if err != nil {
 			return err
 		}
 		*s = SaveFrom{From: from}

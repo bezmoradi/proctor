@@ -1,0 +1,19 @@
+tables:
+  - id: NAME-T02
+    name: a name of 1 to 20 characters is accepted
+    do: cli.run
+    with: { command: name, args: ["${row.name}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "accepted\n" } }
+    columns: [case, name]
+    rows:
+      - [N-101, a]
+      - [N-102, abcdefghijklmnopqrst]
+
+  - id: FILE-T01
+    name: any settings file, edited or not, is read
+    do: cli.run
+    with: { command: read, args: ["proctor/environments/selfcheck/discover-clean/${row.settings}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "read\n" } }
+    columns: [case, settings]
+    rows:
+      - [F-101, environments/base.yaml]

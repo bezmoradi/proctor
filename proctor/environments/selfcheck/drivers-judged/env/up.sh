@@ -10,8 +10,10 @@ if [ ! -x "$bin/proctor-sim" ]; then
 	exit 1
 fi
 dir=$PROCTOR_INSTANCE_DIR
+: >"$dir/otel.log"
 "$bin/proctor-sim" otel --addr 127.0.0.1:0 >"$dir/otel.log" 2>&1 &
 echo $! >"$dir/otel.pid"
+: >"$dir/http.log"
 "$bin/proctor-sim" http --file proctor/environments/selfcheck/drivers-judged/environments/routes.yaml --addr 127.0.0.1:0 >"$dir/http.log" 2>&1 &
 echo $! >"$dir/http.pid"
 port() {

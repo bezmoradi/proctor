@@ -1,0 +1,12 @@
+version: 1
+seeds: [1, 2]
+budget: { cases: 16, wall: 5m, shrink: 10 }
+cases:
+  - table: NAME-T02
+    domains:
+      name: { text: { min: 1, max: 20, classes: [ascii, spaces] } }
+    required: [name.min, name.max, name.spaces]
+  - table: FILE-T01
+    domains:
+      settings: { file: { from: environments/base.yaml, edits: 3 } }
+    required: [settings.edited]

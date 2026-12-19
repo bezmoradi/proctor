@@ -146,7 +146,10 @@ func (l *instanceLife) stopDown(ctx context.Context, timeout time.Duration, hidd
 	if why := l.run.Down.failure("down", append(lifecycle.EnvFileSecrets(l.envFile), hidden...)); why != "" {
 		return why + "; it may have left containers, processes or files behind; see " + l.run.Down.Log
 	}
-	_ = os.Remove(filepath.Join(l.home, upMarker))
+	marker := filepath.Join(l.home, upMarker)
+	if err := os.Remove(marker); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "down passed, but the record that the instance is up couldn't be removed (" + err.Error() + "), so the next run on this instance runs down again first; remove " + marker
+	}
 	return ""
 }
 

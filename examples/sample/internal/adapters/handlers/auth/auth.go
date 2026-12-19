@@ -91,13 +91,19 @@ func SubjectFrom(ctx context.Context) (string, bool) {
 	return subject, ok
 }
 
-func writeUnauthorized(w http.ResponseWriter, challenge string) {
+func writeUnauthorized(w http.ResponseWriter, logger shared.Logger, challenge string) {
 	if challenge != "" {
 		w.Header().Set("WWW-Authenticate", challenge)
 	}
+	writeJSON(w, logger, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+}
+
+func writeJSON(w http.ResponseWriter, logger shared.Logger, status int, body map[string]string) {
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusUnauthorized)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": "unauthorized"})
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(body); err != nil {
+		logger.Error("writing the response failed", "status", status, "error", err)
+	}
 }
 
 func bearerToken(r *http.Request) (string, bool) {
@@ -109,13 +115,13 @@ func bearerToken(r *http.Request) (string, bool) {
 	return token, token != ""
 }
 
-func Middleware(cfg Config) func(http.Handler) http.Handler {
+func Middleware(cfg Config, logger shared.Logger) func(http.Handler) http.Handler {
 	realm := fmt.Sprintf("Bearer realm=%q", cfg.audience)
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			raw, ok := bearerToken(r)
 			if !ok {
-				writeUnauthorized(w, realm)
+				writeUnauthorized(w, logger, realm)
 				return
 			}
 
@@ -132,7 +138,7 @@ func Middleware(cfg Config) func(http.Handler) http.Handler {
 				jwt.WithAudience(cfg.audience),
 			)
 			if err != nil {
-				writeUnauthorized(w, realm+`, error="invalid_token"`)
+				writeUnauthorized(w, logger, realm+`, error="invalid_token"`)
 				return
 			}
 
@@ -163,7 +169,7 @@ func LoginHandler(cfg Config, logger shared.Logger) http.HandlerFunc {
 		client := clientIP(r)
 		if ok, wait := perClient.allow(client, time.Now()); !ok {
 			logger.Warn("auth.login.throttled", "client", client, "limit", "client")
-			writeTooManyRequests(w, wait)
+			writeTooManyRequests(w, logger, wait)
 			return
 		}
 
@@ -177,13 +183,13 @@ func LoginHandler(cfg Config, logger shared.Logger) http.HandlerFunc {
 				return
 			}
 			logger.Warn("auth.login.failure", "client", client, "reason", "malformed request")
-			writeUnauthorized(w, "")
+			writeUnauthorized(w, logger, "")
 			return
 		}
 
 		if ok, wait := perUser.allow(body.Username, time.Now()); !ok {
 			logger.Warn("auth.login.throttled", "client", client, "username", body.Username, "limit", "username")
-			writeTooManyRequests(w, wait)
+			writeTooManyRequests(w, logger, wait)
 			return
 		}
 
@@ -191,7 +197,7 @@ func LoginHandler(cfg Config, logger shared.Logger) http.HandlerFunc {
 		userOK := subtle.ConstantTimeCompare([]byte(body.Username), []byte(cfg.username)) == 1
 		if !userOK || !passOK {
 			logger.Warn("auth.login.failure", "client", client, "username", body.Username, "reason", "bad credentials")
-			writeUnauthorized(w, "")
+			writeUnauthorized(w, logger, "")
 			return
 		}
 		perUser.forget(body.Username)
@@ -212,17 +218,14 @@ func LoginHandler(cfg Config, logger shared.Logger) http.HandlerFunc {
 		}
 
 		logger.Info("auth.login.success", "client", client, "username", body.Username)
-		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
-		_ = json.NewEncoder(w).Encode(map[string]string{"token": signed})
+		writeJSON(w, logger, http.StatusOK, map[string]string{"token": signed})
 	}
 }
 
-func writeTooManyRequests(w http.ResponseWriter, wait time.Duration) {
+func writeTooManyRequests(w http.ResponseWriter, logger shared.Logger, wait time.Duration) {
 	w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusTooManyRequests)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": "too many login attempts"})
+	writeJSON(w, logger, http.StatusTooManyRequests, map[string]string{"error": "too many login attempts"})
 }
 
 func clientIP(r *http.Request) string {

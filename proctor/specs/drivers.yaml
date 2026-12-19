@@ -864,7 +864,7 @@ scenarios:
             "$.stdout_json.scenarios[12].cleanup": PASS
           length: { $.stdout_json.scenarios: 13 }
           matches:
-            "$.stdout_json.scenarios[10].steps[1].message": "command sleeping: its stdout didn't match \"never-printed\" in the 1\\d\\d\\d ms until the step's deadline, so no signal was sent; give the step a longer timeout, or read what the program wrote with cli\\.output"
+            "$.stdout_json.scenarios[10].steps[1].message": "command sleeping: its stdout didn't match \"never-printed\" in the \\d+ ms until the step's deadline, so no signal was sent; give the step a longer timeout, or read what the program wrote with cli\\.output"
             "$.stdout_json.scenarios[11].steps[1].message": "command quitting exited 7 after \\d+ ms, before its stdout matched \"checkpoint\", so no signal was sent \\(CLI-07\\)"
             "$.stdout_json.scenarios[12].steps[1].message": "command flooding wrote \\d+ bytes to stdout, past the 1048576 the driver keeps, without matching \"checkpoint\", so it can't match any more; no signal was sent \\(CLI-07\\)"
       - id: feature

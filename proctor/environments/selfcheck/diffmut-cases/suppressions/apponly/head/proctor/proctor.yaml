@@ -1,0 +1,11 @@
+project: diffmut-suppressions
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        audit:
+          program: sh
+          args: [-c, "echo Ada"]
+          kind: observe

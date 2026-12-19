@@ -59,6 +59,9 @@ type Report struct {
 	DimensionsPath string            `json:"dimensions,omitempty"`
 	Dimensions     *model.Dimensions `json:"-"`
 
+	DiscoveryPath string           `json:"discovery,omitempty"`
+	Discovery     *model.Discovery `json:"-"`
+
 	SpecIDs map[string]string `json:"-"`
 
 	ProtectedPathHashes map[string]string `json:"-"`
@@ -110,7 +113,7 @@ func (r *Report) quietly(quiet bool, f func()) {
 	}
 }
 
-const incompleteNote = "; until every listed specification is read whole, the checks that need the whole set are skipped: policy entries, relations and coverage sets nothing uses, setup no verification step exercises (FIX-08), approved files no scenario owns, and a mutant's killed_by naming a scenario no listed specification holds"
+const incompleteNote = "; until every listed specification is read whole, the checks that need the whole set are skipped: policy entries, relations and coverage sets nothing uses, setup no verification step exercises (FIX-08), approved files no scenario owns, a mutant's killed_by naming a scenario no listed specification holds, and the scenarios, tables, invariants and mutants the discovery file names"
 
 func (r *Report) setIncomplete(p string) string {
 	if r.incomplete == nil {

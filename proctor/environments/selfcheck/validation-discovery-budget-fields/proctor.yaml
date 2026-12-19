@@ -1,0 +1,20 @@
+project: validation-discovery-budget-fields
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        say:
+          program: sh
+          args: [-c, 'echo "$1"', say]
+          kind: observe
+          targets: [words]
+          extra_args: 1
+        forget:
+          program: sh
+          args: [-c, "true"]
+          kind: act
+          targets: [words]
+

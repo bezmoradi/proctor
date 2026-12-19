@@ -1,0 +1,33 @@
+scenarios:
+  - id: CAT-001
+    name: a word is said back
+    steps:
+      - id: say
+        do: cli.run
+        with: { command: say, args: [hello] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "hello\n" } }
+  - id: CAT-002
+    name: asked yes, it says yes
+    steps:
+      - id: answer
+        do: cli.run
+        with: { command: say, args: ["yes"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "yes\n" } }
+  - id: CAT-003
+    name: a slow word comes back within a second
+    steps:
+      - id: slow
+        do: cli.run
+        with: { command: say, args: [slow] }
+        timeout: 1s
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "slow\n" } }
+tables:
+  - id: CAT-T01
+    name: each word is said back
+    do: cli.run
+    with: { command: say, args: ["${row.word}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.word}\n" } }
+    columns: [case, word]
+    rows:
+      - [one, one]
+      - [two, two]

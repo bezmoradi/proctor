@@ -1,0 +1,4 @@
+- id: M-01
+  title: the word is lost
+  edits:
+    - { file: proctor/environments/selfcheck/validation-discovery-app/said.txt, find: said, replace: lost }

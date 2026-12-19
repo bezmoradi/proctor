@@ -1,0 +1,17 @@
+project: discover-replay-files
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        check:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-replay-files/app/check.sh]
+          kind: observe
+          targets: [settings]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: environments/down.sh

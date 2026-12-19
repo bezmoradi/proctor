@@ -85,9 +85,6 @@ func InstanceBase(project string) string {
 	if len(s) > maxInstanceBase {
 		s = strings.TrimRight(s[:maxInstanceBase], "-")
 	}
-	if s == "" {
-		return "proctor"
-	}
 	return s
 }
 

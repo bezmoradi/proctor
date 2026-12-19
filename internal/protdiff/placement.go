@@ -12,23 +12,30 @@ import (
 	"proctor/internal/strictyaml"
 )
 
-func readManifest(repo Source, tree map[string]gitrepo.Entry, cfg *model.Config, configPath string) (*model.Manifest, error) {
-	if cfg == nil || cfg.Manifest == "" {
-		return nil, nil
+func readManifest(repo Source, tree map[string]gitrepo.Entry, cfg *model.Config, configPath string) (*model.Manifest, string, error) {
+	if cfg == nil {
+		return nil, "", nil
 	}
-	e, ok := tree[path.Dir(configPath)+"/"+cfg.Manifest]
-	if !ok || !e.Regular() {
-		return nil, nil
+	if cfg.Manifest == "" {
+		return nil, configPath + " names no manifest", nil
+	}
+	p := path.Dir(configPath) + "/" + cfg.Manifest
+	e, ok := tree[p]
+	switch {
+	case !ok:
+		return nil, "manifest " + p + " is missing", nil
+	case !e.Regular():
+		return nil, "manifest " + p + " isn't a regular file", nil
 	}
 	data, err := repo.Blob(e.OID)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	var man model.Manifest
 	if strictyaml.Decode(data, &man) != nil {
-		return nil, nil
+		return nil, "manifest " + p + " doesn't decode as a manifest", nil
 	}
-	return &man, nil
+	return &man, "", nil
 }
 
 func comparePlacement(bm, hm *model.Manifest, bc, hc *model.Config) ([]Weakening, []ExpectationChange) {

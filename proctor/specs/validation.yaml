@@ -1081,3 +1081,609 @@ scenarios:
             $.stdout_json.report.findings: { where: { rule: EXE-18 }, is: 8 }
           length:
             $.stdout_json.report.findings: 8
+
+  - id: VAL-036
+    name: validation refuses a blank scenario name, a zero timeout, an every just under 100ms and a waiver reason one character short once trimmed
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-limits/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: EXE-01, path: proctor/environments/selfcheck/validation-limits/specs/limits.yaml, message: "scenario L-001: name is required" }
+            $.stdout_json.report.findings[1].rule: "TIME-13"
+            $.stdout_json.report.findings[1].message: "scenario L-002 steps[0] (check): timeout: \"0s\" must be longer than zero"
+            $.stdout_json.report.findings[2].rule: "TIME-07"
+            $.stdout_json.report.findings[2].message: "scenario L-003 steps[0] (check): eventually.every is 99ms, shorter than 100ms, the shortest every; give a longer every"
+            $.stdout_json.report.findings[3].rule: "EXE-07"
+          contains:
+            $.stdout_json.report.findings[3].message: "scenario L-004 steps[0] (stamp): the EXE-07 waiver's reason \"too short\" is too short"
+          length:
+            $.stdout_json.report.findings: 4
+
+  - id: VAL-037
+    name: validation refuses a number or true where a key takes text, and a key given empty text, at each one's line
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-text/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: INT-15, path: proctor/environments/selfcheck/validation-text/specs/text.yaml, message: "line 3: expected text, got 7 (a number); quote it, as \"7\", if you mean the text" }
+            $.stdout_json.report.findings[1].message: "line 5: expected text, got true (true or false); quote it, as \"true\", if you mean the text"
+            $.stdout_json.report.findings[2].rule: "INT-15"
+          contains:
+            $.stdout_json.report.findings[2].message: "line 7: timeout is empty text; give it a value, or leave the key out where it is optional"
+          length:
+            $.stdout_json.report.findings: 3
+
+  - id: VAL-038
+    name: validation refuses a configuration without project, or with one that holds no letter or digit, since instance names start with it
+    steps:
+      - id: missing
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-project-missing/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: ENV-01, path: proctor/environments/selfcheck/validation-project-missing/proctor.yaml, message: "project is required; instance names start with it, so name the project, such as project: shop" }
+          length:
+            $.stdout_json.report.findings: 1
+      - id: symbols
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-project-symbols/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.report.findings[0]: { kind: 3, rule: ENV-01, path: proctor/environments/selfcheck/validation-project-symbols/proctor.yaml, message: "project \"--\" has no ASCII letter or digit (a to z, 0 to 9); instance names start with it, so name the project, such as project: shop" }
+          length:
+            $.stdout_json.report.findings: 1
+
+  - id: VAL-039
+    name: validation refuses a handle used by a driver other than the one that opened it, and a step without do only for its missing do, whether it uses a handle or opens one
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-handle-drivers/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: HND-07, path: proctor/environments/selfcheck/validation-handle-drivers/specs/handles.yaml, message: "scenario D-001 steps[1] (other): on \"proc\" names a handle of driver cli, but this step's driver is http; a handle can only be used by the driver that opened it" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: EXE-01, path: proctor/environments/selfcheck/validation-handle-drivers/specs/handles.yaml, message: "scenario D-002 steps[1] (nodo): do is required (<driver>.<operation>)" }
+            $.stdout_json.report.findings[2]: { kind: 3, rule: EXE-01, path: proctor/environments/selfcheck/validation-handle-drivers/specs/handles.yaml, message: "scenario D-003 steps[0] (nodo): do is required (<driver>.<operation>)" }
+          length:
+            $.stdout_json.report.findings: 3
+
+  - id: VAL-040
+    name: a discovery file that uses every key, each domain and every kind of name checked_by takes validates, and the report names it
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-valid/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: "passed"
+            $.stdout_json.report.findings: null
+            $.stdout_json.report.discovery: "proctor/environments/selfcheck/validation-discovery-valid/discovery.yaml"
+
+  - id: VAL-041
+    name: validation refuses a discovery path that leaves the folder or names the manifest, and a discovery file that isn't there, is empty or isn't a mapping (DSC-01)
+    steps:
+      - id: path
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-path/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-01, path: proctor/environments/selfcheck/validation-discovery-path/proctor.yaml, message: "discovery: path \"../discovery.yaml\" leaves its directory; give a path relative to proctor/environments/selfcheck/validation-discovery-path/, such as discovery: discovery.yaml" }
+          length:
+            $.stdout_json.report.findings: 1
+      - id: collide
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-collide/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-01, path: proctor/environments/selfcheck/validation-discovery-collide/proctor.yaml, message: "discovery names proctor/environments/selfcheck/validation-discovery-collide/manifest.yaml, which is already the configuration, the manifest, a specification, the mutants file or the dimensions file; give the discovery campaign a file of its own" }
+          length:
+            $.stdout_json.report.findings: 1
+      - id: missing
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-missing/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-01, path: proctor/environments/selfcheck/validation-discovery-missing/discovery.yaml, message: "the discovery file named in proctor/environments/selfcheck/validation-discovery-missing/proctor.yaml isn't there; create it, or correct the path" }
+          length:
+            $.stdout_json.report.findings: 1
+      - id: empty
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-empty/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-01, path: proctor/environments/selfcheck/validation-discovery-empty/discovery.yaml, message: "the discovery file is empty; give version: 1 and what to check, such as cases or catalogue, or remove discovery from proctor/environments/selfcheck/validation-discovery-empty/proctor.yaml" }
+          length:
+            $.stdout_json.report.findings: 1
+      - id: list
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-list/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-01, path: proctor/environments/selfcheck/validation-discovery-list/discovery.yaml, message: "the discovery file must be a mapping with version and what to check, such as cases or catalogue" }
+          length:
+            $.stdout_json.report.findings: 1
+
+  - id: VAL-042
+    name: validation refuses an unknown key, a key with no value, a version other than 1, a file that checks nothing and an anchor in the discovery file, each under the rule of the key it sits in, and discovery with no value (INT-15)
+    steps:
+      - id: unknown
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-unknown/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-unknown/discovery.yaml, message: "line 2: expected a whole number, got text two" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-unknown/discovery.yaml, message: "line 7: unknown key \"extra\" in text (allowed: min, max, classes)" }
+            $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-01, path: proctor/environments/selfcheck/validation-discovery-unknown/discovery.yaml, message: "line 9: unknown key \"campaign\" in the top level (allowed: version, seeds, budget, cases, checkpoints, implications, sequences, faults, expectations, differential, catalogue)" }
+          length:
+            $.stdout_json.report.findings: 3
+      - id: nulls
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-null/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-null/discovery.yaml, message: "line 5: wall has no value; give it, or leave the key out" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-null/discovery.yaml, message: "line 7: cases has no value; give it, or leave the key out" }
+          length:
+            $.stdout_json.report.findings: 2
+      - id: version
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-version/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-01, path: proctor/environments/selfcheck/validation-discovery-version/discovery.yaml, message: "version must be 1, got 2; write version: 1" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-01, path: proctor/environments/selfcheck/validation-discovery-version/discovery.yaml, message: "the discovery file gives nothing to check; give at least one of cases, checkpoints, implications, sequences, faults, expectations, differential and catalogue" }
+          length:
+            $.stdout_json.report.findings: 2
+      - id: anchor
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-anchor/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-01, path: proctor/environments/selfcheck/validation-discovery-anchor/discovery.yaml, message: "line 4: anchor &words is not allowed: one anchor edit could change many scenarios while the diff shows one line; write the repeated part out in full" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-01, path: proctor/environments/selfcheck/validation-discovery-anchor/discovery.yaml, message: "line 7: alias is not allowed: one anchor edit could change many scenarios while the diff shows one line; write the repeated part out in full" }
+          length:
+            $.stdout_json.report.findings: 2
+      - id: novalue
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-novalue/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: INT-15, path: proctor/environments/selfcheck/validation-discovery-novalue/proctor.yaml, message: "line 3: expected text, got null; give the value, or leave the key out" }
+          length:
+            $.stdout_json.report.findings: 1
+
+  - id: VAL-043
+    name: validation refuses seeds and budget out of their limits, missing with the generators that need them, or given without any (DSC-02)
+    steps:
+      - id: limits
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-budget-limits/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-limits/discovery.yaml, message: "seeds lists 17 seeds; list 1 to 16" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-limits/discovery.yaml, message: "seeds[0] is 0; a seed is a whole number from 1 to 9223372036854775807" }
+            $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-limits/discovery.yaml, message: "seeds lists 5 twice (seeds[1] and seeds[2]); list each seed once" }
+            $.stdout_json.report.findings[3]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-limits/discovery.yaml, message: "budget.cases is 10001; give 1 to 10000" }
+            $.stdout_json.report.findings[4]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-limits/discovery.yaml, message: "budget.wall is 1441m; give 1s to 1440m (a day)" }
+            $.stdout_json.report.findings[5]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-limits/discovery.yaml, message: "budget.shrink is -1; give 0 to 10000" }
+          length:
+            $.stdout_json.report.findings: 6
+      - id: fields
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-budget-fields/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-fields/discovery.yaml, message: "seeds is required with sequences: list 1 to 16 seeds, such as seeds: [1, 2, 3]" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-fields/discovery.yaml, message: "budget.cases is required: the most generated cases to run for each seed, 1 to 10000" }
+            $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-fields/discovery.yaml, message: "budget.wall: \"2h\" is not a duration with a unit (ms, s or m), such as 500ms or 10s" }
+            $.stdout_json.report.findings[3]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-fields/discovery.yaml, message: "budget.shrink is required: the most runs spent shrinking each counterexample, 0 to 10000" }
+          length:
+            $.stdout_json.report.findings: 4
+      - id: nobudget
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-budget-nobudget/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-nobudget/discovery.yaml, message: "budget is required with seeds: give cases, wall and shrink, such as budget: { cases: 200, wall: 20m, shrink: 100 }" }
+          length:
+            $.stdout_json.report.findings: 1
+      - id: unused
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-budget-unused/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-unused/discovery.yaml, message: "seeds is only for cases, sequences and differential, which the file doesn't give; remove seeds" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-unused/discovery.yaml, message: "budget is only for cases, sequences and differential, which the file doesn't give; remove budget" }
+            $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-unused/discovery.yaml, message: "budget.wall is 999ms; give 1s to 1440m (a day)" }
+          length:
+            $.stdout_json.report.findings: 3
+
+  - id: VAL-044
+    name: validation refuses a cases entry naming no table, a scenario or a table twice, domains that miss, add or repeat columns, each domain's missing or out-of-range fields, a file domain outside environments/, missing, empty or not YAML, required classes the domains don't declare, and max_discard outside 0 to 1 (DSC-03)
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-cases/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[0] (table DC-001): table DC-001 is a scenario, not a table; name a table's id" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[0] (table DC-001): domains is required: give each of the table's columns but its first, the case id, a domain" }
+            $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[1] (table DC-T09): table DC-T09 isn't a table in a listed specification; name a table's id" }
+            $.stdout_json.report.findings[3]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[2]: table is required: the id of a table in a listed specification" }
+            $.stdout_json.report.findings[4]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): column extra has no domain; give it one of text, int, enum and file" }
+            $.stdout_json.report.findings[5]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domains names bogus, which isn't a column of table DC-T03 (its columns but the case id: name, age, kind, cfg, bogus2, extra); remove it, or correct the name" }
+            $.stdout_json.report.findings[6]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): case is the case-id column, which discover names itself; remove its domain" }
+            $.stdout_json.report.findings[7]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain age: int.min 10 is above int.max 1; correct one of them" }
+            $.stdout_json.report.findings[8]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain age: int.boundaries lists 3 twice (boundaries[0] and boundaries[1]); list it once" }
+            $.stdout_json.report.findings[9]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain bogus gives text and int; give exactly one of text, int, enum and file" }
+            $.stdout_json.report.findings[10]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain bogus2 gives none of text, int, enum and file; give one" }
+            $.stdout_json.report.findings[11]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain cfg: file.edits is 11; give 1 to 10, the most small edits made to the file for one case" }
+            $.stdout_json.report.findings[12]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain cfg: file.from specs/words.yaml isn't under environments/; give a file under proctor/environments/selfcheck/validation-discovery-cases/environments/, which no specification reads as its own" }
+            $.stdout_json.report.findings[13]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain kind: enum.values lists \"a\" twice (values[0] and values[1]); list it once" }
+            $.stdout_json.report.findings[14]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain kind: enum.values[2] (line 17) is a list, not a single value; list single values, as a table's cells hold them" }
+            $.stdout_json.report.findings[15]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain kind: enum.values[3] \"$${row.name}\" holds $${row...}, which no cell can hold (TBL-05); write the value itself" }
+            $.stdout_json.report.findings[16]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain name: text.min 5 is above text.max 2; correct one of them" }
+            $.stdout_json.report.findings[17]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain name: text.classes lists ascii twice (classes[0] and classes[1]); list it once" }
+            $.stdout_json.report.findings[18]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain name: text.classes[2] \"emoji\" isn't a class of text; use ascii, unicode, control, spaces" }
+            $.stdout_json.report.findings[19]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): required[0] \"name.empty\" isn't a class the domains declare (they declare age.min, age.max, age.boundaries, cfg.edited, kind.each, name.min, name.max, name.ascii); name one of them, or give the domain that declares it" }
+            $.stdout_json.report.findings[20]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): required[1] \"name.zzz\" isn't a class the domains declare (they declare age.min, age.max, age.boundaries, cfg.edited, kind.each, name.min, name.max, name.ascii); name one of them, or give the domain that declares it" }
+            $.stdout_json.report.findings[21]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): required lists name.min twice (required[2] and required[3]); list it once" }
+            $.stdout_json.report.findings[22]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): max_discard is 1.5; give a number from 0 to 1, the most of the generated cases the checks may refuse" }
+            $.stdout_json.report.findings[23]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[4] (table DC-T03): table DC-T03 already has cases[3]; give each table one entry" }
+            $.stdout_json.report.findings[24]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[5] (table DC-T04): domain a: text.min is -1; give a length from 0 to 1048576 characters" }
+            $.stdout_json.report.findings[25]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[5] (table DC-T04): domain a: text.max is 1048577; give a length from 0 to 1048576 characters" }
+            $.stdout_json.report.findings[26]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[5] (table DC-T04): domain a: text.classes is required: list one or more of ascii, unicode, control, spaces" }
+            $.stdout_json.report.findings[27]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[5] (table DC-T04): domain b: text.min is required: a length from 0 to 1048576 characters" }
+            $.stdout_json.report.findings[28]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[5] (table DC-T04): domain b: text.max is required: a length from 0 to 1048576 characters" }
+            $.stdout_json.report.findings[29]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[5] (table DC-T04): domain c: int.boundaries[0] 11 is outside min 0 and max 10, so it would never be generated; correct it, or widen the range" }
+            $.stdout_json.report.findings[30]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[5] (table DC-T04): domain c: int.boundaries[1] -1 is outside min 0 and max 10, so it would never be generated; correct it, or widen the range" }
+            $.stdout_json.report.findings[31]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[5] (table DC-T04): domain d: int.min is required: the smallest value to generate" }
+            $.stdout_json.report.findings[32]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[5] (table DC-T04): domain d: int.max is required: the largest value to generate" }
+            $.stdout_json.report.findings[33]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[5] (table DC-T04): domain e: enum.values lists 0 values; list 1 to 1000" }
+            $.stdout_json.report.findings[34]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[5] (table DC-T04): domain f: file.from proctor/environments/selfcheck/validation-discovery-cases/environments/broken.yaml isn't YAML: yaml: line 1: did not find expected ',' or ']'; the edits start from a YAML file" }
+            $.stdout_json.report.findings[35]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[5] (table DC-T04): domain g: file.edits is required: the most small edits made to the file for one case, 1 to 10" }
+            $.stdout_json.report.findings[36]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[5] (table DC-T04): domain g: file.from proctor/environments/selfcheck/validation-discovery-cases/environments/blank.yaml is empty; give a YAML file with content for the edits to change" }
+            $.stdout_json.report.findings[37]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[5] (table DC-T04): domain h: file.from names proctor/environments/selfcheck/validation-discovery-cases/environments/none.yaml, which isn't there; create it, or correct the path" }
+            $.stdout_json.report.findings[38]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[5] (table DC-T04): max_discard is NaN; give a number from 0 to 1, the most of the generated cases the checks may refuse" }
+            $.stdout_json.report.findings[39]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[6] (table DC-T01): domain said: file.from is required: a YAML file under proctor/environments/selfcheck/validation-discovery-cases/environments/ that the edits start from" }
+            $.stdout_json.report.findings[40]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[6] (table DC-T01): domain word: file.from: path \"../outside.yaml\" leaves its directory; give a path relative to proctor/environments/selfcheck/validation-discovery-cases/, under environments/" }
+          length:
+            $.stdout_json.report.findings: 41
+
+  - id: VAL-045
+    name: validation refuses checkpoints that are tables, repeated or unknown, and implications without a unique id, with an unknown on, an if that isn't paths to single values, and a then that is missing, empty, fails a step's expect checks or has an unknown matcher (DSC-04)
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-checks/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "checkpoints[0]: scenario DK-T01 is a table, not a scenario; name a scenario, or one of the table's cases by its id" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "checkpoints lists DK-001 twice (checkpoints[1] and checkpoints[2]); list it once" }
+            $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "checkpoints[3]: scenario DK-404 isn't a scenario in a listed specification; name a scenario's id" }
+            $.stdout_json.report.findings[3]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[0]: id is required: a letter or digit followed by up to 127 letters, digits, '.', '_' or '-', unique among implications" }
+            $.stdout_json.report.findings[4]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[1] (!bad): invalid id \"!bad\"; an id, like a scenario id, is a letter or digit followed by up to 127 letters, digits, '.', '_' or '-'" }
+            $.stdout_json.report.findings[5]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[1] (!bad): on DK-404 isn't a scenario or a table in a listed specification; name one's id" }
+            $.stdout_json.report.findings[6]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[1] (!bad): if must be a mapping of paths to values, such as if: { $.body.status: refunded }" }
+            $.stdout_json.report.findings[7]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[1] (!bad): then states no claim; give what must hold when if holds, written as a step's expect" }
+            $.stdout_json.report.findings[8]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[2] (twice): on is required: the scenario or table whose steps the implication is checked on" }
+            $.stdout_json.report.findings[9]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[2] (twice): if is empty; give at least one path and its value, such as if: { $.body.status: refunded }" }
+            $.stdout_json.report.findings[10]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[2] (twice): then is required: what must hold when if holds, written as a step's expect, such as then: { equal: { $.body.refund_count: 1 } }" }
+            $.stdout_json.report.findings[11]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[3] (twice): id twice is also implications[2]'s; give each entry an id of its own" }
+            $.stdout_json.report.findings[12]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[3] (twice): if: \"exit_code\" isn't a path into a step's fact; start it with $., such as $.body.status" }
+            $.stdout_json.report.findings[13]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[3] (twice): if: the value for $.stdout_text must be a single value, such as refunded or 1" }
+            $.stdout_json.report.findings[14]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[3] (twice): then: at_least of $.exit_code is 2, above its at_most 1, so then can never hold; correct one of the bounds" }
+            $.stdout_json.report.findings[15]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[3] (twice): then: matches: the pattern for $.stdout_text must be text" }
+            $.stdout_json.report.findings[16]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[4] (paths): if: $.a[: JSONPath \"$.a[\": unclosed '['" }
+            $.stdout_json.report.findings[17]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[4] (paths): then: equal: JSONPath \"$.b[\": unclosed '['" }
+            $.stdout_json.report.findings[18]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[5] (refs): if: $${run.id} can't be used here: an implication is checked on each step's fact outside the scenario's saved values and references; write the value itself" }
+            $.stdout_json.report.findings[19]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[5] (refs): then: $${said} can't be used here: an implication is checked on each step's fact outside the scenario's saved values and references; write the value itself" }
+          length:
+            $.stdout_json.report.findings: 20
+      - id: then_keys
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-then-keys/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-then-keys/discovery.yaml, message: "line 6: unknown key \"equals\" in then (allowed: equal, present, absent, keys, length, unordered, any, none, contains, count, matches, excludes, differs, at_least, at_most)" }
+          length:
+            $.stdout_json.report.findings: 1
+
+  - id: VAL-046
+    name: validation refuses sequences without a unique id, from a table or an unknown scenario, with operations empty, repeated or not the scenario's steps, and a length missing or out of order (DSC-05)
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-sequences/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequences/discovery.yaml, message: "sequences[0]: id is required: a letter or digit followed by up to 127 letters, digits, '.', '_' or '-', unique among sequences" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequences/discovery.yaml, message: "sequences[0]: from DS-T01 is a table, not a scenario; name a scenario, or one of the table's cases by its id" }
+            $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequences/discovery.yaml, message: "sequences[0]: operations lists 0 steps; list 1 to 50 of the scenario's step ids" }
+            $.stdout_json.report.findings[3]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequences/discovery.yaml, message: "sequences[0]: length is { min: 0, max: 51 }; give 1 <= min <= max <= 50" }
+            $.stdout_json.report.findings[4]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequences/discovery.yaml, message: "sequences[1] (lifecycle): from DS-404 isn't a scenario in a listed specification; name a scenario's id" }
+            $.stdout_json.report.findings[5]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequences/discovery.yaml, message: "sequences[1] (lifecycle): length is required: the fewest and most steps in a sequence, such as { min: 2, max: 8 }" }
+            $.stdout_json.report.findings[6]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequences/discovery.yaml, message: "sequences[2] (lifecycle): id lifecycle is also sequences[1]'s; give each entry an id of its own" }
+            $.stdout_json.report.findings[7]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequences/discovery.yaml, message: "sequences[2] (lifecycle): from is required: the scenario whose steps the sequences are made of" }
+            $.stdout_json.report.findings[8]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequences/discovery.yaml, message: "sequences[2] (lifecycle): length is { min: 3, max: 2 }; give 1 <= min <= max <= 50" }
+            $.stdout_json.report.findings[9]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequences/discovery.yaml, message: "sequences[3] (words): operations lists create twice (operations[0] and operations[2]); list it once" }
+            $.stdout_json.report.findings[10]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequences/discovery.yaml, message: "sequences[3] (words): operations[3] delete isn't a step of scenario DS-001 (its steps: create, rename); name one of them" }
+          length:
+            $.stdout_json.report.findings: 11
+
+  - id: VAL-047
+    name: validation refuses faults without a unique id, on a driver that isn't a fake, with both or neither of fail and respond or one that isn't a mapping, scenarios empty, repeated, tables or unknown, and expect missing or other than pass or fail (DSC-06)
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-faults/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-06, path: proctor/environments/selfcheck/validation-discovery-faults/discovery.yaml, message: "faults[0]: id is required: a letter or digit followed by up to 127 letters, digits, '.', '_' or '-', unique among faults" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-06, path: proctor/environments/selfcheck/validation-discovery-faults/discovery.yaml, message: "faults[0]: gives both fail and respond; give one, the fake operation that makes the fault" }
+            $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-06, path: proctor/environments/selfcheck/validation-discovery-faults/discovery.yaml, message: "faults[0]: scenarios lists 0 scenarios; list 1 to 100" }
+            $.stdout_json.report.findings[3]: { kind: 3, rule: DSC-06, path: proctor/environments/selfcheck/validation-discovery-faults/discovery.yaml, message: "faults[0]: expect is required: pass, when the scenario must still pass with the fault, or fail, when it must fail as it declares" }
+            $.stdout_json.report.findings[4]: { kind: 3, rule: DSC-06, path: proctor/environments/selfcheck/validation-discovery-faults/discovery.yaml, message: "faults[1] (down): driver cli isn't a fake (it is official cli); name a driver declared with official: fake, whose sim makes the fault" }
+            $.stdout_json.report.findings[5]: { kind: 3, rule: DSC-06, path: proctor/environments/selfcheck/validation-discovery-faults/discovery.yaml, message: "faults[1] (down): needs fail or respond: the arguments of the fake's fail or respond step, such as fail: { route: \"*\", status: 503 }" }
+            $.stdout_json.report.findings[6]: { kind: 3, rule: DSC-06, path: proctor/environments/selfcheck/validation-discovery-faults/discovery.yaml, message: "faults[1] (down): scenarios lists DF-001 twice (scenarios[0] and scenarios[1]); list it once" }
+            $.stdout_json.report.findings[7]: { kind: 3, rule: DSC-06, path: proctor/environments/selfcheck/validation-discovery-faults/discovery.yaml, message: "faults[1] (down): scenarios[2]: scenario DF-T01 is a table, not a scenario; name a scenario, or one of the table's cases by its id" }
+            $.stdout_json.report.findings[8]: { kind: 3, rule: DSC-06, path: proctor/environments/selfcheck/validation-discovery-faults/discovery.yaml, message: "faults[1] (down): scenarios[3]: scenario DF-404 isn't a scenario in a listed specification; name a scenario's id" }
+            $.stdout_json.report.findings[9]: { kind: 3, rule: DSC-06, path: proctor/environments/selfcheck/validation-discovery-faults/discovery.yaml, message: "faults[1] (down): expect \"maybe\"; write pass or fail" }
+            $.stdout_json.report.findings[10]: { kind: 3, rule: DSC-06, path: proctor/environments/selfcheck/validation-discovery-faults/discovery.yaml, message: "faults[2] (down): id down is also faults[1]'s; give each entry an id of its own" }
+            $.stdout_json.report.findings[11]: { kind: 3, rule: DSC-06, path: proctor/environments/selfcheck/validation-discovery-faults/discovery.yaml, message: "faults[2] (down): driver is required: a driver proctor/environments/selfcheck/validation-discovery-faults/proctor.yaml declares with official: fake" }
+            $.stdout_json.report.findings[12]: { kind: 3, rule: DSC-06, path: proctor/environments/selfcheck/validation-discovery-faults/discovery.yaml, message: "faults[2] (down): fail must be a mapping of the fake's fail arguments, such as { route: \"*\", status: 503 }" }
+            $.stdout_json.report.findings[13]: { kind: 3, rule: DSC-06, path: proctor/environments/selfcheck/validation-discovery-faults/discovery.yaml, message: "faults[3] (slow): driver billing isn't a driver in proctor/environments/selfcheck/validation-discovery-faults/proctor.yaml; name one declared with official: fake" }
+            $.stdout_json.report.findings[14]: { kind: 3, rule: DSC-06, path: proctor/environments/selfcheck/validation-discovery-faults/discovery.yaml, message: "faults[3] (slow): respond must be a mapping of the fake's respond arguments, such as { route: \"*\", status: 503 }" }
+          length:
+            $.stdout_json.report.findings: 15
+
+  - id: VAL-048
+    name: validation refuses a differential with bad or missing reference variables, compare paths repeated, not paths or empty, and cases repeated, not tables or without an entry in cases (DSC-07)
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-differential/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-07, path: proctor/environments/selfcheck/validation-discovery-differential/discovery.yaml, message: "differential.reference.environment_var: invalid name \"9LIVES\"; a name is capital letters, digits and _, not starting with a digit" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-07, path: proctor/environments/selfcheck/validation-discovery-differential/discovery.yaml, message: "differential.reference.environment_var: invalid name \"app-image\"; a name is capital letters, digits and _, not starting with a digit" }
+            $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-07, path: proctor/environments/selfcheck/validation-discovery-differential/discovery.yaml, message: "differential.compare lists $.stdout_text twice (compare[0] and compare[1]); list it once" }
+            $.stdout_json.report.findings[3]: { kind: 3, rule: DSC-07, path: proctor/environments/selfcheck/validation-discovery-differential/discovery.yaml, message: "differential.compare[2]: \"stdout\" isn't a path into a step's fact; start it with $., such as $.body.status" }
+            $.stdout_json.report.findings[4]: { kind: 3, rule: DSC-07, path: proctor/environments/selfcheck/validation-discovery-differential/discovery.yaml, message: "differential.compare[3]: $.a[: JSONPath \"$.a[\": unclosed '['" }
+            $.stdout_json.report.findings[5]: { kind: 3, rule: DSC-07, path: proctor/environments/selfcheck/validation-discovery-differential/discovery.yaml, message: "differential.cases lists DD-T01 twice (cases[0] and cases[1]); list it once" }
+            $.stdout_json.report.findings[6]: { kind: 3, rule: DSC-07, path: proctor/environments/selfcheck/validation-discovery-differential/discovery.yaml, message: "differential.cases[2]: table DD-001 is a scenario, not a table; name a table's id" }
+            $.stdout_json.report.findings[7]: { kind: 3, rule: DSC-07, path: proctor/environments/selfcheck/validation-discovery-differential/discovery.yaml, message: "differential.cases[3]: table DD-404 isn't a table in a listed specification; name a table's id" }
+            $.stdout_json.report.findings[8]: { kind: 3, rule: DSC-07, path: proctor/environments/selfcheck/validation-discovery-differential/discovery.yaml, message: "differential.cases[4]: table DD-T02 has no entry in cases, so no case of it is generated; give it one, or remove it" }
+          length:
+            $.stdout_json.report.findings: 9
+      - id: empty
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-differential-empty/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-07, path: proctor/environments/selfcheck/validation-discovery-differential-empty/discovery.yaml, message: "differential.reference.environment_var is required: the environment variables that start the reference instead of the application, such as { APP_IMAGE: ref }" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-07, path: proctor/environments/selfcheck/validation-discovery-differential-empty/discovery.yaml, message: "differential.compare lists 0 paths; list 1 to 50 paths into a step's fact, such as $.body" }
+            $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-07, path: proctor/environments/selfcheck/validation-discovery-differential-empty/discovery.yaml, message: "differential.cases is required: the tables of cases whose generated cases run against both, each with an entry in cases" }
+          length:
+            $.stdout_json.report.findings: 3
+
+  - id: VAL-049
+    name: validation refuses catalogue entries without a unique id, with a blank requirement, an empty checked_by or one naming something twice or nothing that exists, an empty list and a missing version (DSC-08)
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-catalogue/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-01, path: proctor/environments/selfcheck/validation-discovery-catalogue/discovery.yaml, message: "version is required; write version: 1" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-06, path: proctor/environments/selfcheck/validation-discovery-catalogue/discovery.yaml, message: "faults lists no fault; give at least one, or remove the key" }
+            $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-08, path: proctor/environments/selfcheck/validation-discovery-catalogue/discovery.yaml, message: "catalogue[0]: id is required: a letter or digit followed by up to 127 letters, digits, '.', '_' or '-', unique among catalogue" }
+            $.stdout_json.report.findings[3]: { kind: 3, rule: DSC-08, path: proctor/environments/selfcheck/validation-discovery-catalogue/discovery.yaml, message: "catalogue[1] (P-01): requirement is required: the requirement in words, such as a user's name is at most 100 characters" }
+            $.stdout_json.report.findings[4]: { kind: 3, rule: DSC-08, path: proctor/environments/selfcheck/validation-discovery-catalogue/discovery.yaml, message: "catalogue[1] (P-01): checked_by is required: the scenarios, tables, table cases (<table>/<case>) or invariants that check the requirement; a requirement nothing checks is drift" }
+            $.stdout_json.report.findings[5]: { kind: 3, rule: DSC-08, path: proctor/environments/selfcheck/validation-discovery-catalogue/discovery.yaml, message: "catalogue[2] (P-01): id P-01 is also catalogue[1]'s; give each entry an id of its own" }
+            $.stdout_json.report.findings[6]: { kind: 3, rule: DSC-08, path: proctor/environments/selfcheck/validation-discovery-catalogue/discovery.yaml, message: "catalogue[2] (P-01): checked_by lists DG-001 twice (checked_by[0] and checked_by[5]); list it once" }
+            $.stdout_json.report.findings[7]: { kind: 3, rule: DSC-08, path: proctor/environments/selfcheck/validation-discovery-catalogue/discovery.yaml, message: "catalogue[2] (P-01): checked_by[6] DG-404 names no scenario, table, table case (<table>/<case>) or invariant; correct it, or remove it" }
+            $.stdout_json.report.findings[8]: { kind: 3, rule: DSC-08, path: proctor/environments/selfcheck/validation-discovery-catalogue/discovery.yaml, message: "catalogue[2] (P-01): checked_by[7] DG-T02/hello names no scenario, table, table case (<table>/<case>) or invariant; correct it, or remove it" }
+            $.stdout_json.report.findings[9]: { kind: 3, rule: DSC-08, path: proctor/environments/selfcheck/validation-discovery-catalogue/discovery.yaml, message: "catalogue[2] (P-01): checked_by[8] /hello names no scenario, table, table case (<table>/<case>) or invariant; correct it, or remove it" }
+            $.stdout_json.report.findings[10]: { kind: 3, rule: DSC-08, path: proctor/environments/selfcheck/validation-discovery-catalogue/discovery.yaml, message: "catalogue[2] (P-01): checked_by[9] DG-T01/ names no scenario, table, table case (<table>/<case>) or invariant; correct it, or remove it" }
+          length:
+            $.stdout_json.report.findings: 11
+
+  - id: VAL-050
+    name: validation doesn't look up the discovery file's names while a listed specification isn't read whole, so a missing one isn't reported, and still refuses what needs no lookup
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-incomplete/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: INT-15, path: proctor/environments/selfcheck/validation-discovery-incomplete/specs/words.yaml, message: "line 4: unknown key \"owner\" in scenarios (allowed: id, name, setup, steps, cleanup, expect_logs, transcript, approved_log, os); until every listed specification is read whole, the checks that need the whole set are skipped: policy entries, relations and coverage sets nothing uses, setup no verification step exercises (FIX-08), approved files no scenario owns, a mutant's killed_by naming a scenario no listed specification holds, and the scenarios, tables, invariants and mutants the discovery file names" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-08, path: proctor/environments/selfcheck/validation-discovery-incomplete/discovery.yaml, message: "catalogue[0] (P-01): checked_by lists DI-001 twice (checked_by[1] and checked_by[2]); list it once" }
+          length:
+            $.stdout_json.report.findings: 2
+
+  - id: VAL-051
+    name: a key of a table's with named like a field of a YAML node, such as value or tag, is judged by the driver, not refused as a value that isn't text
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-raw-keys/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.report.findings[0]: { kind: 3, rule: EXE-01, path: proctor/environments/selfcheck/validation-raw-keys/specs/raw.yaml, message: "table R-T01 case one steps[0] (case): with: unknown key \"tag\" (allowed: args, command, env, stdin)" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: EXE-01, path: proctor/environments/selfcheck/validation-raw-keys/specs/raw.yaml, message: "table R-T01 case one steps[0] (case): with: unknown key \"value\" (allowed: args, command, env, stdin)" }
+          length:
+            $.stdout_json.report.findings: 2
+
+  - id: VAL-052
+    name: validation refuses an empty required list and an empty boundaries list in a discovery campaign, which would check nothing
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-lists/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-lists/discovery.yaml, message: "cases[0] (table DL-T01): domain word: int.boundaries is an empty list; give the values to generate, or leave the key out" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-lists/discovery.yaml, message: "cases[0] (table DL-T01): required is an empty list; name the classes that must be generated, or leave the key out" }
+          length:
+            $.stdout_json.report.findings: 2
+
+  - id: VAL-060
+    name: validation refuses a mutant in a catalogue entry's checked_by, since a mutant is a defect a check must catch, not a check of a requirement (DSC-08)
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-catalogue-mutant/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-08, path: proctor/environments/selfcheck/validation-discovery-catalogue-mutant/discovery.yaml, message: "catalogue[0] (P-01): checked_by[1] M-01 is a mutant, and a mutant isn't a check: it is a defect a check must catch; name the scenarios, tables, table cases (<table>/<case>) or invariants that check the requirement" }
+          length:
+            $.stdout_json.report.findings: 1
+
+  - id: VAL-061
+    name: validation refuses a reference variable starting PROCTOR_, which Proctor sets for each instance itself (DSC-07)
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-differential-proctor/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-07, path: proctor/environments/selfcheck/validation-discovery-differential-proctor/discovery.yaml, message: "differential.reference.environment_var sets PROCTOR_INSTANCE; Proctor sets the PROCTOR_ variables of each instance itself, so name a variable of your environment's own, such as APP_IMAGE" }
+          length:
+            $.stdout_json.report.findings: 1
+
+  - id: VAL-062
+    name: validation refuses a discovery path that names an environment script, or a file in the same folder as one, since proctor diff compares those as part of the environment and a campaign there would hide a change to what starts the application (DSC-01)
+    steps:
+      - id: script
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-envscript/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-01, path: proctor/environments/selfcheck/validation-discovery-envscript/proctor.yaml, message: "discovery names proctor/environments/selfcheck/validation-discovery-envscript/env/up, which is the environment.up script; proctor diff compares the files there as part of the environment, so put the discovery campaign in a file outside the environment scripts' folders" }
+          length:
+            $.stdout_json.report.findings: 1
+      - id: beside
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-envbeside/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-01, path: proctor/environments/selfcheck/validation-discovery-envbeside/proctor.yaml, message: "discovery names proctor/environments/selfcheck/validation-discovery-envbeside/env/discovery.yaml, which sits beside the environment.up script proctor/environments/selfcheck/validation-discovery-envbeside/env/up.sh in proctor/environments/selfcheck/validation-discovery-envbeside/env/; proctor diff compares the files there as part of the environment, so put the discovery campaign in a file outside the environment scripts' folders" }
+          length:
+            $.stdout_json.report.findings: 1
+
+  - id: VAL-063
+    name: validation refuses a decimal seed and a decimal budget.cases in the discovery file, under the rule of the key they sit in, instead of reading them rounded down (DSC-02)
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-decimal/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-decimal/discovery.yaml, message: "line 2: expected a whole number, got a number 1.0" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-decimal/discovery.yaml, message: "line 3: expected a whole number, got a number 30.5" }
+          length:
+            $.stdout_json.report.findings: 2
+
+  - id: VAL-064
+    name: validation refuses a decimal or null repeat.times in a specification instead of reading 2.5 as 2 and null as 0 (INT-15)
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-whole-numbers/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: INT-15, path: proctor/environments/selfcheck/validation-whole-numbers/specs/words.yaml, message: "line 8: expected a whole number, got a number 2.5" }
+            $.stdout_json.report.findings[1].rule: INT-15
+          matches:
+            $.stdout_json.report.findings[1].message: "line 13: expected a whole number, got null; give the value, or leave the key out; until every listed specification is read whole, .*"
+          length:
+            $.stdout_json.report.findings: 2
+
+  - id: VAL-065
+    name: validation refuses a sequence whose template scenario has no cleanup, with the reason proctor discover gives, since each sequence would start where the one before stopped (DSC-05)
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-nocleanup/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-nocleanup/discovery.yaml, message: "sequences[0] (words): its template DN-001 has no cleanup, so a sequence can't return the state it changes: each would start where the one before stopped, and neither a catch nor a replay could be trusted; give the template a cleanup that undoes what its steps do" }
+          length:
+            $.stdout_json.report.findings: 1

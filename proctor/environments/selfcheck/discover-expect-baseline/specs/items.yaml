@@ -1,0 +1,12 @@
+scenarios:
+  - id: EXP-020
+    name: an item is shown, then the broken command is expected to succeed, which it never does
+    steps:
+      - id: show
+        do: cli.run
+        with: { command: show }
+        expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: widget } }
+      - id: broken
+        do: cli.run
+        with: { command: broken }
+        expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: widget } }

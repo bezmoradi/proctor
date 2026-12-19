@@ -1,0 +1,5 @@
+version: 1
+seeds: [1, 2, 3]
+budget: { cases: 200, wall: 20m, shrink: 100 }
+catalog:
+  - id: P-01

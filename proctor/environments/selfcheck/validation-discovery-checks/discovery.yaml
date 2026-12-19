@@ -1,0 +1,24 @@
+version: 1
+checkpoints: [DK-T01, DK-001, DK-001, DK-404, hello]
+implications:
+  - on: DK-001
+    if: { $.exit_code: 0 }
+    then: { equal: { $.exit_code: 0 } }
+  - id: "!bad"
+    on: DK-404
+    if: [$.exit_code]
+    then: {}
+  - id: twice
+    if: {}
+  - id: twice
+    on: DK-T01
+    if: { exit_code: 0, $.stdout_text: [one] }
+    then: { matches: { $.stdout_text: 5 }, at_least: { $.exit_code: 2 }, at_most: { $.exit_code: 1 } }
+  - id: paths
+    on: hello
+    if: { "$.a[": 1 }
+    then: { equal: { "$.b[": 1 } }
+  - id: refs
+    on: DK-001
+    if: { $.exit_code: "${run.id}" }
+    then: { equal: { $.stdout_text: "${said}" } }

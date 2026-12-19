@@ -1,0 +1,19 @@
+project: validation-discovery-catalogue-mutant
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        say:
+          program: sh
+          args: [-c, 'echo "$1"', say]
+          kind: observe
+          targets: [words]
+          extra_args: 1
+mutation:
+  mutants: mutants.yaml
+environment:
+  up: env/up.sh
+  down: env/down.sh

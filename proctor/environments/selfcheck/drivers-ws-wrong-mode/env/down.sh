@@ -1,5 +1,12 @@
 #!/bin/sh
 dir=$PROCTOR_INSTANCE_DIR
 if [ -f "$dir/ws.pid" ]; then
-	kill "$(cat "$dir/ws.pid")" 2>/dev/null || true
+	p=$(cat "$dir/ws.pid")
+	kill "$p" 2>/dev/null || true
+	n=0
+	while kill -0 "$p" 2>/dev/null; do
+		n=$((n + 1))
+		[ "$n" -le 100 ] || exit 1
+		sleep 0.1
+	done
 fi

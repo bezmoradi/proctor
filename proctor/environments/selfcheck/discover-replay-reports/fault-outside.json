@@ -1,0 +1,28 @@
+{
+  "command": "discover",
+  "result": "counterexample",
+  "exit_code": 1,
+  "counterexamples": [],
+  "faults": {
+    "runs": [
+      {
+        "fault": "x/../../escape",
+        "driver": "upstream",
+        "expect": "pass",
+        "scenario": "FLT-002",
+        "specification": "proctor/environments/selfcheck/discover-faults-caught/specs/greetings.yaml",
+        "step": "{id: discover-fault, do: upstream.fail, as: discover_fault, with: {route: greeting, reset: true}, expect: {equal: {$.active: true}}, save: {discover_fault_mark: $.last_seq}}",
+        "status": "failed",
+        "fired": true,
+        "verdict": "counterexample",
+        "assertion": {
+          "step": "greet",
+          "kind": "equal",
+          "target": "$.exit_code",
+          "message": "value differs: expected 0, got 1"
+        },
+        "reason": "the scenario failed with the fault, which it must pass with"
+      }
+    ]
+  }
+}

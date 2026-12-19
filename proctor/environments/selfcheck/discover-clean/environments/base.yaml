@@ -1,0 +1,7 @@
+name: sample
+limits:
+  names: 20
+  pages: [1, 10, 100]
+owner:
+  team: core
+  active: true

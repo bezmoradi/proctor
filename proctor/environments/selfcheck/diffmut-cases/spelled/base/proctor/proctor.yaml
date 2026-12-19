@@ -1,4 +1,5 @@
 project: diffmut-spelled
+manifest: manifest.yaml
 invariants:
   - id: clean
     do: cli.run

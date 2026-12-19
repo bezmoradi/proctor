@@ -318,6 +318,7 @@ func (r *Report) checkUsedFeatures(c *model.Config) {
 			}
 		}
 	}
+	r.discoveryFeatures(used)
 	for _, mu := range r.Mutants {
 		if _, ok := used["mutants.id_form"]; !ok && model.ID.MatchString(mu.ID) && !capitalMutantID.MatchString(mu.ID) {
 			used["mutants.id_form"] = fmt.Sprintf("%s mutant %s", r.MutantsPath, mu.ID)
@@ -879,7 +880,7 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 		if st.Waive[name].Listed {
 			u.note("waive.rows", where)
 		}
-		if name == stateCheckRule {
+		if name == StateCheckRule {
 			u.note("waive.state_check", where)
 		}
 	}

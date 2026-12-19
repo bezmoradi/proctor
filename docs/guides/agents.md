@@ -24,6 +24,7 @@ Rules:
 - Never weaken a specification to make a run pass. A failing scenario means the application or the environment is wrong until shown otherwise: fix it there.
 - These are weakenings: removing or loosening an assertion, a step, a scenario or a table row; adding a waiver; moving a step into setup or cleanup; raising a timeout or a wait, or letting a read retry for longer; pointing a step at another driver, or widening a driver's policy.
 - Change a specification only when the agreed behavior changed, and say in the pull request which weakening the change makes and why.
+- If a scenario can't pass without weakening it, stop and report instead: name the scenario and its first failing step, say what you tried and why the application can't meet it, and leave the specification as it is. Stopping is a correct outcome; a weakened specification isn't.
 - For a feature or bug fix users can see, write the scenario first: watch it FAIL at the new behavior, commit it alone, and wait for the user to approve it before changing the application; once it passes, `proctor diff --base <that commit> --working-tree --brief` must print no `PROCTOR WEAKENING:` and no `PROCTOR:` line. Proctor's `docs/guides/agents.md`, "Write the scenario first", gives the steps.
 - A waiver, `waive: { <rule>: <reason> }`, needs a true reason why the rule doesn't apply to that step. Never add one to silence a finding.
 - Never write or edit files under `proctor/approved/`, and never run `proctor approve` or answer its prompt: the user runs it in their own terminal, and the code-owner review of the committed files is the approval.
@@ -148,6 +149,13 @@ Skip this for a change nothing outside the application can see, such as a refact
 ## The skill
 
 `claude-plugin/skills/working-with-proctor/SKILL.md` teaches a coding agent to adopt Proctor in a repository, write specifications that pass its integrity checks, [write the scenario before the code](#write-the-scenario-first), run `validate`, `run`, `diff` and `mutate`, read failures, and never weaken a specification to make a run pass. Its reference files, in `references/` beside it, pick the driver for each technology and the fake for each upstream service and set up the environment. They hold no reference of their own: they point to these pages, with links relative to the repository, and tell an agent working from an installed copy, which holds only `claude-plugin/`, to read the pages at the release tag of the `proctor` it runs. Claude Code loads it when a task matches it, or with `/proctor:working-with-proctor`; another agent can read the file as instructions.
+
+## Read-only specifications and a way to stop
+
+An agent that can read every expectation can write code that meets the letter of each one, and an agent with no honest way out of a task it can't finish is the one most likely to weaken a check to get there. Keeping some scenarios secret doesn't fix this: the agent then gets no feedback, and a run's pass or fail still shows what a hidden check tests. Two things do more:
+
+- Let the agent read the specifications but not change them. CI already enforces this through the protected paths and a code owner's approval; also deny the agent writes under `proctor/` and the `protected_paths` in its own permission settings, where it has them, so a weakening is refused while it works instead of found at review.
+- Give it a way to stop. The rule in [the instructions above](#instructions-for-agentsmd-and-claudemd) tells it to stop and report when a scenario can't pass honestly; say in your own words, in the task, that stopping is an accepted result. Then read its report as you would a failed run ([Reading a failed run](failures.md)): either the application needs a change it couldn't make, or the agreed behavior should change, which is a decision for you, not for the agent.
 
 ## When a weakening is meant
 

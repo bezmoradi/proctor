@@ -32,6 +32,7 @@ type Config struct {
 	Mutation        *Mutation               `yaml:"mutation"`
 	Environment     *Environment            `yaml:"environment"`
 	Dimensions      string                  `yaml:"dimensions"`
+	Discovery       string                  `yaml:"discovery"`
 	Transcripts     *Transcripts            `yaml:"transcripts"`
 	Relations       []Relation              `yaml:"relations"`
 	IdentityCheck   *IdentityCheck          `yaml:"identity_check"`
@@ -384,9 +385,14 @@ func (m *LogMessage) UnmarshalYAML(n *yaml.Node) error {
 	switch n.Kind {
 	case yaml.ScalarNode:
 		*m = LogMessage{}
-		if n.ShortTag() != "!!null" {
-			m.Text = n.Value
+		if n.ShortTag() == "!!null" {
+			return nil
 		}
+		text, err := scalarText(n, "message")
+		if err != nil {
+			return err
+		}
+		m.Text = text
 		return nil
 	case yaml.MappingNode:
 	default:
@@ -743,6 +749,13 @@ func (c Claims[T]) MarshalJSON() ([]byte, error) {
 		return json.Marshal(c.List)
 	}
 	return json.Marshal(c.All()[0])
+}
+
+func scalarText(n *yaml.Node, what string) (string, error) {
+	if n.ShortTag() != "!!str" {
+		return "", &yaml.TypeError{Errors: []string{fmt.Sprintf("line %d: %s must be text, not %s; quote it if you mean the text", n.Line, what, nodeKind(n))}}
+	}
+	return n.Value, nil
 }
 
 func nodeKind(n *yaml.Node) string {

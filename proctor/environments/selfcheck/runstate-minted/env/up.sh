@@ -10,6 +10,7 @@ if [ ! -x "$bin/proctor-sim" ]; then
 	exit 1
 fi
 dir=$PROCTOR_INSTANCE_DIR
+: >"$dir/http.log"
 "$bin/proctor-sim" http --file proctor/environments/selfcheck/runstate-minted/environments/routes.yaml --addr 127.0.0.1:0 >"$dir/http.log" 2>&1 &
 echo $! >"$dir/http.pid"
 tries=0

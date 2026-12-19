@@ -1,0 +1,20 @@
+scenarios:
+  - id: EXP-001
+    name: an item is shown with its name, its count of items and its tags
+    steps:
+      - id: show
+        do: cli.run
+        with: { command: show }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json.name: widget }
+          at_least: { $.stdout_json.items: 0 }
+          at_most: { $.stdout_json.items: 3 }
+          matches: { $.stdout_json.id: ".+" }
+          contains: { $.stdout_text: widget }
+          present: [$.stdout_json.ok]
+      - id: tags
+        do: cli.run
+        with: { command: show }
+        expect:
+          equal: { $.exit_code: 0 }
+          length: { $.stdout_json.tags: { at_least: 1, at_most: 2 } }

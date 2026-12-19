@@ -1,0 +1,24 @@
+scenarios:
+  - id: EXP-010
+    name: an item is shown with exactly its id, name, count, tags and parts
+    steps:
+      - id: show
+        do: cli.run
+        with: { command: show }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json.name: widget, $.stdout_json.ok: true, $.stdout_json.note: null, "$.stdout_json.parts[0]": { kind: bolt, n: 2 } }
+          at_least: { $.stdout_json.items: 3 }
+          at_most: { "$.stdout_json.parts[1].n": 5 }
+          matches: { $.stdout_json.id: "w-[0-9]{2}" }
+          contains: { $.stdout_text: [widget, bolt] }
+          length: { $.stdout_json.tags: 2 }
+          unordered: { $.stdout_json.tags: [b, a] }
+          keys: { "$.stdout_json.parts[1]": [kind, n] }
+          any: { $.stdout_json.parts: { kind: nut, n: 5 } }
+          count: { $.stdout_json.parts: { where: { kind: bolt }, is: 1 } }
+          absent: [$.stdout_json.secret]
+      - id: steady
+        do: cli.run
+        with: { command: show }
+        expect: { equal: { $.exit_code: 1 }, contains: { $.stdout_text: gone } }
+        never: { for: 600ms, every: 200ms }

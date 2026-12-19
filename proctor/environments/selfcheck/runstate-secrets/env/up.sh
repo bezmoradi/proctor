@@ -19,6 +19,7 @@ sim=$(command -v proctor-sim || true)
 if [ -z "$sim" ] && [ -r "/proc/$PPID/exe" ]; then
   sim=$(dirname "$(readlink "/proc/$PPID/exe")")/proctor-sim
 fi
+: >"$s/sim.log"
 "$sim" otel --addr 127.0.0.1:0 >"$s/sim.log" 2>&1 &
 echo $! >"$s/sim.pid"
 addr=

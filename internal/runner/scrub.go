@@ -594,8 +594,16 @@ func (r *Runner) scrubStep(st *StepResult) {
 		st.Evidence.RequestExcerpt = cut(s.clean(st.Evidence.RequestExcerpt), defaultExcerpt)
 		st.Evidence.ResponseExcerpt = cut(s.clean(st.Evidence.ResponseExcerpt), defaultExcerpt)
 	}
-	for k := range st.Assertions {
-		a := &st.Assertions[k]
+	scrubAssertions(s, st.Assertions)
+	for i := range st.Implied {
+		st.Implied[i].Problem = s.clean(st.Implied[i].Problem)
+		scrubAssertions(s, st.Implied[i].Assertions)
+	}
+}
+
+func scrubAssertions(s *scrubber, as []Assertion) {
+	for k := range as {
+		a := &as[k]
 		if a.explain != nil && a.Result != Pass {
 			a.Differences = a.explain(s)
 		}

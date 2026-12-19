@@ -3,3 +3,9 @@ specifications:
     path: specs/users.yaml
   - id: auth
     path: specs/auth.yaml
+  - id: validation
+    path: specs/validation.yaml
+  - id: discovery-upstream
+    path: specs/discovery-upstream.yaml
+  - id: discovery-state
+    path: specs/discovery-state.yaml

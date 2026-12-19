@@ -1,0 +1,16 @@
+project: validation-handle-drivers
+manifest: manifest.yaml
+drivers:
+  http: { official: http }
+  cli:
+    official: cli
+    policy:
+      commands:
+        echo:
+          program: sh
+          args: [-c, "echo ok; cat"]
+          kind: act
+          start: true
+          targets: [checks]
+identities:
+  anonymous: { type: none }

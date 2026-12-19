@@ -179,13 +179,13 @@ func privateFolder(p string) error {
 	}
 	switch {
 	case fi.Mode()&fs.ModeSymlink != 0:
-		return invalidPath("%s is a symbolic link; Proctor keeps received transcripts and instance folders only in real folders", p)
+		return invalidPath("%s is a symbolic link; Proctor writes only into real folders", p)
 	case !fi.IsDir():
 		return invalidPath("%s isn't a folder", p)
 	case !ownedByMe(fi):
-		return invalidPath("%s belongs to another user; Proctor keeps received transcripts and instance folders only in folders of its own", p)
+		return invalidPath("%s belongs to another user; Proctor writes only into folders of your own", p)
 	case fi.Mode().Perm()&0o022 != 0:
-		return invalidPath("%s can be written by other users (mode %s); Proctor keeps received transcripts and instance folders only in folders only you can write", p, fi.Mode().Perm())
+		return invalidPath("%s can be written by other users (mode %s); Proctor writes only into folders only you can write", p, fi.Mode().Perm())
 	}
 	return nil
 }

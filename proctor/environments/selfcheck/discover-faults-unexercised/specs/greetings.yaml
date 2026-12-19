@@ -1,0 +1,10 @@
+scenarios:
+  - id: FLT-002
+    name: the greeting command prints a line and succeeds, whatever the upstream service does
+    steps:
+      - id: greet
+        do: cli.run
+        with: { command: greet }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "[a-z ]+\n" }

@@ -1,0 +1,2 @@
+specifications:
+  - { id: kept, path: specs/kept.yaml }

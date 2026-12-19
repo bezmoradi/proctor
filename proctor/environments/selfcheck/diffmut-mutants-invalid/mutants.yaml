@@ -33,7 +33,7 @@
   edits:
     - { file: proctor/environments/selfcheck/diffmut-app/missing.txt, find: a, replace: b }
 - id: M-07
-  title: ""
+  title: "  "
   edits: []
 - id: M-08
   title: changes nothing

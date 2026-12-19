@@ -1,0 +1,111 @@
+tables:
+  - id: USR-T01
+    name: A name the rules accept is stored and read back exactly as sent
+    steps:
+      - id: create
+        do: http.request
+        identity: admin
+        with: { method: POST, path: /api/v1/users, body: { name: "${row.name}" } }
+        expect:
+          equal: { $.status: 201, $.body.message: Created user successfully }
+        save: { user_id: $.body.data }
+      - id: read
+        do: http.request
+        identity: admin
+        with: { method: GET, path: "/api/v1/users/${user_id}" }
+        expect:
+          equal:
+            $.status: 200
+            $.body.data.id: "${user_id}"
+            $.body.data.name: "${row.name}"
+      - id: stored
+        do: db.query
+        with:
+          connection: app
+          query: SELECT name FROM users WHERE id::text = $1
+          args: ["${user_id}"]
+        expect:
+          equal: { $.row_count: 1, "$.rows[0].name": "${row.name}" }
+    cleanup:
+      - id: delete
+        do: http.request
+        identity: admin
+        with: { method: DELETE, path: "/api/v1/users/${user_id}" }
+        expect:
+          equal:
+            $.status: 200
+            $.body.message: "deleted user with ID of ${user_id} successfully"
+    columns: [case, name]
+    rows:
+      - [t01_ordinary, "Ada Lovelace ${uuid.name}"]
+      - [t01_one_char, "A"]
+      - [t01_100_ascii, "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcd${uuid.name}"]
+      - [t01_100_multibyte, "éééééééééééééééééééééééééééééééé日日日日日日日日日日日日日日日日😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀${uuid.name}"]
+
+  - id: USR-T02
+    name: The list's page size follows limit, defaults to 20 and is clamped to 100
+    setup:
+      - id: create-users
+        do: http.request
+        identity: admin
+        with: { method: POST, path: /api/v1/users, body: { name: "Page ${run.id} ${repeat.index}" } }
+        repeat: { times: 101 }
+        expect:
+          equal: { $.status: 201, $.body.message: Created user successfully }
+    steps:
+      - id: list
+        do: http.request
+        identity: admin
+        with: { method: GET, path: /api/v1/users, query: { limit: "${row.limit}" } }
+        waive: { HTTP-09: "the users API has no filter, only limit and cursor; setup made 101 users, so every page here is cut by the limit, whatever other runs' users the table holds, and the length claim is the page size" }
+        expect:
+          equal: { $.status: 200, $.body.message: Fetched users successfully }
+          length: { $.body.data: "${row.size}" }
+          present: [$.body.next_cursor]
+    columns: [case, limit, size]
+    rows:
+      - [t02_zero, "0", 20]
+      - [t02_negative, "-1", 20]
+      - [t02_one, "1", 1]
+      - [t02_default_size, "20", 20]
+      - [t02_max, "100", 100]
+      - [t02_over_max, "101", 100]
+      - [t02_not_a_number, "ten", 20]
+
+  - id: USR-T03
+    name: A name the rules refuse is answered 422 with the rule it broke and stores nothing
+    steps:
+      - id: before
+        do: db.query
+        with:
+          connection: app
+          query: SELECT count(*)::int AS n FROM users
+        expect:
+          equal: { $.row_count: 1 }
+          at_least: { "$.rows[0].n": 0 }
+        save: { users: "$.rows[0].n" }
+      - id: create
+        do: http.request
+        identity: admin
+        with: { method: POST, path: /api/v1/users, body: { name: "${row.name}" } }
+        expect:
+          equal:
+            $.status: 422
+            $.body.error: Validation failed
+            $.body.message: "${row.message}"
+          absent: [$.body.data]
+      - id: after
+        do: db.query
+        with:
+          connection: app
+          query: SELECT count(*)::int AS n FROM users
+        expect:
+          equal: { "$.rows[0].n": "${users}" }
+    columns: [case, name, message]
+    rows:
+      - [t03_empty, "", name is required]
+      - [t03_null, null, name is required]
+      - [t03_101_ascii, "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghija", name is too long]
+      - [t03_101_multibyte, "éééééééééééééééééééééééééééééééé日日日日日日日日日日日日日日日日😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日", name is too long]
+      - [t03_tab, "Ada\tLovelace", name contains invalid characters]
+      - [t03_delete_char, "Ada\x7FLovelace", name contains invalid characters]

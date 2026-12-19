@@ -1,0 +1,14 @@
+version: 1
+catalogue:
+  - id: P-01
+    requirement: a word is said back as it was given
+    checked_by: [CAT-001, CAT-T01, CAT-T01/two, words-ok]
+  - id: P-02
+    requirement: asked yes, the program says yes
+    checked_by: [CAT-001, CAT-002]
+  - id: P-03
+    requirement: a slow word comes back within a second
+    checked_by: [CAT-003]
+  - id: P-04
+    requirement: the program leaves nothing behind
+    checked_by: [tidy, CAT-004]

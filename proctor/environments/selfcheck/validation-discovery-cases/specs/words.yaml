@@ -1,0 +1,45 @@
+scenarios:
+  - id: DC-001
+    name: says two words
+    steps:
+      - id: create
+        do: cli.run
+        with: { command: say, args: [one] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "one\n" } }
+      - id: rename
+        do: cli.run
+        with: { command: say, args: [two] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "two\n" } }
+tables:
+  - id: DC-T01
+    name: says each word
+    do: cli.run
+    with: { command: say, args: ["${row.word}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.said}\n" } }
+    columns: [case, word, said]
+    rows:
+      - [hello, hello, hello]
+  - id: DC-T02
+    name: says the word again
+    do: cli.run
+    with: { command: say, args: ["${row.word}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.word}\n" } }
+    columns: [case, word]
+    rows:
+      - [again, again]
+  - id: DC-T03
+    name: says every column
+    do: cli.run
+    with: { command: say, args: ["${row.name}-${row.age}-${row.kind}-${row.cfg}-${row.bogus2}-${row.extra}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.name}-${row.age}-${row.kind}-${row.cfg}-${row.bogus2}-${row.extra}\n" } }
+    columns: [case, name, age, kind, cfg, bogus2, extra]
+    rows:
+      - [all, a, 1, k, c, b, e]
+  - id: DC-T04
+    name: says every other column
+    do: cli.run
+    with: { command: say, args: ["${row.a}-${row.b}-${row.c}-${row.d}-${row.e}-${row.f}-${row.g}-${row.h}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.a}-${row.b}-${row.c}-${row.d}-${row.e}-${row.f}-${row.g}-${row.h}\n" } }
+    columns: [case, a, b, c, d, e, f, g, h]
+    rows:
+      - [every, a, b, c, d, e, f, g, h]

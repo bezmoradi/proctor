@@ -179,6 +179,7 @@ func Load(src Source, configPath string) *Report {
 	r.loadProtoFiles(src, cfg)
 	r.checkScopeFilters(cfg)
 	r.loadCoverage(src, cfg)
+	r.loadDiscovery(src, cfg)
 	r.loadApproved(src, cfg)
 	r.checkUsedFeatures(cfg)
 	return r
@@ -213,6 +214,12 @@ func (r *Report) validateConfig(c *model.Config) {
 	p := r.ConfigPath
 	if c.Manifest == "" {
 		r.add(Invalid, "INT-15", p, "manifest is required; name the manifest file, such as manifest: manifest.yaml")
+	}
+	switch {
+	case c.Project == "":
+		r.add(Invalid, envRule, p, "project is required; instance names start with it, so name the project, such as project: shop")
+	case model.InstanceBase(c.Project) == "":
+		r.add(Invalid, envRule, p, "project %q has no ASCII letter or digit (a to z, 0 to 9); instance names start with it, so name the project, such as project: shop", c.Project)
 	}
 	for _, name := range sortedKeys(c.Drivers) {
 		d := c.Drivers[name]
@@ -659,9 +666,6 @@ func (r *Report) checkNullAppLogs(data []byte) {
 					r.add(Invalid, "ALG-02", r.ConfigPath, "line %d: app_logs.approved has no value; give its fields, or remove the key", v.Content[j].Line)
 				}
 			}
-		}
-		if v := m.Content[i+1]; m.Content[i].Value == "dimensions" && (v.ShortTag() == "!!null" || (v.Kind == yaml.ScalarNode && v.Value == "")) {
-			r.add(Invalid, model.CoverageRule, r.ConfigPath, "line %d: dimensions has no value; name the dimensions file, such as dimensions: dimensions.yaml, or remove the key", m.Content[i].Line)
 		}
 		if m.Content[i].Value == "transcripts" && m.Content[i+1].ShortTag() == "!!null" {
 			r.add(Invalid, "TRN-03", r.ConfigPath, "line %d: transcripts has no value; give max_bytes or scrub, or remove the key for the defaults", m.Content[i].Line)

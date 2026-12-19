@@ -1,0 +1,41 @@
+{
+  "command": "discover",
+  "result": "counterexample",
+  "exit_code": 1,
+  "counterexamples": [],
+  "sequence_counterexamples": [
+    {
+      "sequence": "user-lifecycle",
+      "from": "USR-SEQ",
+      "specification": "proctor/environments/selfcheck/discover-sequences-catch/specs/users.yaml",
+      "seed": 1,
+      "case": "seq-1-4",
+      "catch": {
+        "kind": "step",
+        "step": 5,
+        "operation": "read",
+        "assertion": {
+          "step": "read.2",
+          "kind": "matches",
+          "target": "$.stdout_json.name",
+          "message": "doesn't match the pattern, which must match the whole text: expected \"^user( renamed)?$\", got \"\""
+        }
+      },
+      "original": [
+        "create",
+        "read",
+        "rename",
+        "rename",
+        "read"
+      ],
+      "shrunk": [
+        "create",
+        "read"
+      ],
+      "shrink": {
+        "result": "minimal",
+        "attempts": 4
+      }
+    }
+  ]
+}

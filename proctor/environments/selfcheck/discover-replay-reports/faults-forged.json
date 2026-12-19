@@ -1,0 +1,64 @@
+{
+  "command": "discover",
+  "result": "counterexample",
+  "exit_code": 1,
+  "counterexamples": [],
+  "faults": {
+    "runs": [
+      {
+        "fault": "never-declared",
+        "driver": "upstream",
+        "expect": "pass",
+        "scenario": "FLT-002",
+        "specification": "proctor/environments/selfcheck/discover-faults-caught/specs/greetings.yaml",
+        "step": "{id: discover-fault, do: upstream.fail, as: discover_fault, with: {route: greeting, reset: true}, expect: {equal: {$.active: true}}, save: {discover_fault_mark: $.last_seq}}",
+        "status": "failed",
+        "fired": true,
+        "verdict": "counterexample",
+        "assertion": {
+          "step": "greet",
+          "kind": "equal",
+          "target": "$.exit_code",
+          "message": "value differs: expected 0, got 1"
+        },
+        "reason": "the scenario failed with the fault, which it must pass with"
+      },
+      {
+        "fault": "error-body",
+        "driver": "upstream",
+        "expect": "pass",
+        "scenario": "FLT-001",
+        "specification": "proctor/environments/selfcheck/discover-faults-caught/specs/greetings.yaml",
+        "step": "{id: discover-fault, do: upstream.fail, as: discover_fault, with: {route: greeting, status: 503, text: \"hello\"}, expect: {equal: {$.active: true}}, save: {discover_fault_mark: $.last_seq}}",
+        "status": "passed",
+        "fired": true,
+        "verdict": "counterexample",
+        "reason": "the scenario passed with the fault, so nothing it checks noticed the fault",
+        "assertion": {
+          "step": "greet",
+          "kind": "equal",
+          "target": "$.exit_code",
+          "message": "value differs: expected 0, got 1"
+        }
+      },
+      {
+        "fault": "reset",
+        "driver": "upstream",
+        "expect": "pass",
+        "scenario": "FLT-002",
+        "specification": "proctor/environments/selfcheck/discover-faults-caught/specs/greetings.yaml",
+        "step": "{id: discover-fault, do: upstream.fail, as: discover_fault, with: {route: greeting, status: 500}, expect: {equal: {$.active: true}}, save: {discover_fault_mark: $.last_seq}}",
+        "status": "failed",
+        "fired": true,
+        "verdict": "counterexample",
+        "assertion": {
+          "step": "greet",
+          "kind": "equal",
+          "target": "$.exit_code",
+          "message": "value differs: expected 0, got 1"
+        },
+        "reason": "the scenario failed with the fault, which it must pass with"
+      }
+    ]
+  }
+}

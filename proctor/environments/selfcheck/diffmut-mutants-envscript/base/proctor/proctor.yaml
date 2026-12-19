@@ -1,0 +1,7 @@
+project: diffmut-mutants-envscript
+manifest: manifest.yaml
+mutation:
+  mutants: env/up
+environment:
+  up: env/up
+  down: env/down.sh

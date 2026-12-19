@@ -1,0 +1,9 @@
+tables:
+  - id: ADD-T01
+    name: adding any number is accepted and leaves the store clean
+    do: cli.run
+    with: { command: add, args: ["--n=${row.n}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+    columns: [case, n]
+    rows:
+      - [A-101, 1]
