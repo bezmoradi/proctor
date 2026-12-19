@@ -151,10 +151,16 @@ func findAddedSuppressions(was, now []byte) []addedSuppression {
 }
 
 func eachLine(data []byte, do func(i int, line []byte)) {
+	if len(data) == 0 {
+		return
+	}
 	data = bytes.TrimSuffix(data, []byte("\n"))
-	for i := 0; len(data) > 0; i++ {
-		line, rest, _ := bytes.Cut(data, []byte("\n"))
+	for i := 0; ; i++ {
+		line, rest, more := bytes.Cut(data, []byte("\n"))
 		do(i, bytes.TrimSuffix(line, []byte("\r")))
+		if !more {
+			return
+		}
 		data = rest
 	}
 }
