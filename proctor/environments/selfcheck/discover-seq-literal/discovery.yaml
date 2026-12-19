@@ -1,0 +1,12 @@
+version: 1
+seeds: [2]
+budget: { cases: 30, wall: 5m, shrink: 200 }
+sequences:
+  - id: SAY-SEQ
+    from: SAY-001
+    operations: [say]
+    length: { min: 1, max: 2 }
+    arguments:
+      say: { text: "$.args[0]" }
+    domains:
+      text: { text: { min: 1, max: 120, classes: [ascii] } }

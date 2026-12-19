@@ -61,7 +61,7 @@ func Samples(src integrity.Source, rep *integrity.Report) (*Sample, error) {
 					rw.node.Content[i+1] = &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: col.file.from}
 					continue
 				}
-				if _, err := col.cell(vals[i], ""); err != nil {
+				if _, err := col.cell(vals[i], "", true); err != nil {
 					return nil, fmt.Errorf("table %s case %s: %w", f.cfg.Table, rw.id, err)
 				}
 			}

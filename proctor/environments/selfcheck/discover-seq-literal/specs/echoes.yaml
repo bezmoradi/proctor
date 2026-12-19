@@ -1,0 +1,13 @@
+scenarios:
+  - id: SAY-001
+    name: any printable text is echoed back
+    steps:
+      - id: say
+        do: cli.run
+        with: { command: echo, args: ["price: $5 {each}"] }
+        expect: { equal: { $.exit_code: 0 }, matches: { $.stdout_text: "(?s).+\n" } }
+    cleanup:
+      - id: reset
+        do: cli.run
+        with: { command: reset }
+        expect: { equal: { $.exit_code: 0 } }

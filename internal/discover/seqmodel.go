@@ -51,7 +51,7 @@ func (en *seqEntry) token(s seqStep) (string, error) {
 	}
 	m := &yaml.Node{Kind: yaml.MappingNode, Style: yaml.FlowStyle}
 	for _, n := range names {
-		cell, err := en.cols[n].cell(s.args[n], "")
+		cell, err := en.cols[n].cell(s.args[n], "", false)
 		if err != nil {
 			return "", fmt.Errorf("step %s: %w", s.op, err)
 		}
@@ -165,6 +165,24 @@ func (c *column) listed(r rune) bool {
 	return false
 }
 
+func (c *column) written(v value) (any, error) {
+	switch d := c.dom; {
+	case d.Text != nil:
+		return literal(string(v.text)), nil
+	case d.List != nil:
+		out := make([]any, len(v.items))
+		for i, x := range v.items {
+			w, err := c.item().written(x)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = w
+		}
+		return out, nil
+	}
+	return c.plain(v)
+}
+
 func (c *column) plain(v value) (any, error) {
 	switch d := c.dom; {
 	case d.Int != nil:
@@ -231,7 +249,7 @@ func (en *seqEntry) bind(st *model.Step, s seqStep, state map[string]any) error 
 	got := map[string]any{}
 	for _, name := range en.argNames(s.op) {
 		col := en.cols[name]
-		v, err := col.plain(s.args[name])
+		v, err := col.written(s.args[name])
 		if err != nil {
 			return err
 		}

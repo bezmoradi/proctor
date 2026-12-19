@@ -1,0 +1,7 @@
+version: 1
+seeds: [3]
+budget: { cases: 12, wall: 5m, shrink: 200 }
+cases:
+  - table: ECHO-T35
+    domains:
+      items: { text: { min: 1, max: 120, classes: [ascii] } }

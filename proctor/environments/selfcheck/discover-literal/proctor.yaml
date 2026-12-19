@@ -1,0 +1,17 @@
+project: discover-literal
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        echo:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-literal/app/echo.sh]
+          kind: observe
+          targets: [echoes]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh

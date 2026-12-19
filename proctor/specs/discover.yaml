@@ -1487,6 +1487,42 @@ scenarios:
           matches:
             $.stderr_text: "^proctor discover: sequences TICK-SEQ: template TICK-001: ran\nproctor discover: seed 1 sequence TICK-SEQ: 25 sequences: 25 passed, 0 failed, 0 discarded, 0 not run \\([0-9]+\\.[0-9]s\\)\nproctor discover: seed 1 sequence TICK-SEQ: 13 sequences: 13 passed, 0 failed, 0 discarded, 0 not run \\([0-9]+\\.[0-9]s\\)\n$"
 
+  - id: DSC-128
+    name: a generated text holding ${ is written into its cell as $${, the literal form, so the row passes the checks and the command gets ${ as drawn, instead of the campaign being refused (DSC-10) and such rows never tested
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-literal/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: counterexample
+            $.stdout_json.counterexamples[0].case: gen-3-1
+            $.stdout_json.counterexamples[0].assertion: { step: case, kind: equal, target: $.exit_code, message: "value differs: expected 0, got 1" }
+            $.stdout_json.counterexamples[0].shrunk.row: "[gen-3-1, '$$$${']"
+            $.stdout_json.counterexamples[0].shrink.result: minimal
+            $.stdout_json.families[0].discarded: 0
+          length: { $.stdout_json.counterexamples: 1 }
+
+  - id: DSC-129
+    name: a generated sequence argument holding ${ reaches the command as drawn, instead of being refused by the drivers' checks and the sequence discarded
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-seq-literal/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: counterexample
+            $.stdout_json.sequences[0].discarded: 0
+            $.stdout_json.sequence_counterexamples[0].case: seq-2-7
+            $.stdout_json.sequence_counterexamples[0].catch.assertion: { step: say, kind: equal, target: $.exit_code, message: "value differs: expected 0, got 1" }
+            $.stdout_json.sequence_counterexamples[0].shrunk: ["say {text: '$${'}"]
+            $.stdout_json.sequence_counterexamples[0].shrink.result: minimal
+          length: { $.stdout_json.sequence_counterexamples: 1 }
+
   - id: DSC-130
     name: a list whose JSON text can't be written, such as one holding an enum's .nan, is refused with that reason, instead of being written as an empty text and run as one
     steps:

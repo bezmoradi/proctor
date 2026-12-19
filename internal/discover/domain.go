@@ -362,14 +362,18 @@ func textHas(t []rune, class string) bool {
 	return slices.ContainsFunc(t, isAscii)
 }
 
-func (c *column) cell(v value, path string) (*yaml.Node, error) {
+func (c *column) cell(v value, path string, written bool) (*yaml.Node, error) {
+	form := func(s string) string { return s }
+	if written {
+		form = literal
+	}
 	switch d := c.dom; {
 	case d.Int != nil && c.asText:
 		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: strconv.FormatInt(v.num, 10), Style: yaml.DoubleQuotedStyle}, nil
 	case d.Int != nil:
 		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.FormatInt(v.num, 10)}, nil
 	case d.Text != nil:
-		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: string(v.text)}, nil
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: form(string(v.text))}, nil
 	case d.Enum != nil:
 		return copyNode(&d.Enum.Values[v.index]), nil
 	case d.List != nil && c.asText:
@@ -377,11 +381,11 @@ func (c *column) cell(v value, path string) (*yaml.Node, error) {
 		if err != nil {
 			return nil, fmt.Errorf("column %s: its list couldn't be written as JSON text: %w", c.name, err)
 		}
-		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: text, Style: yaml.SingleQuotedStyle}, nil
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: form(text), Style: yaml.SingleQuotedStyle}, nil
 	case d.List != nil:
 		n := &yaml.Node{Kind: yaml.SequenceNode, Style: yaml.FlowStyle}
 		for _, x := range v.items {
-			item, err := c.item().cell(x, "")
+			item, err := c.item().cell(x, "", written)
 			if err != nil {
 				return nil, err
 			}
@@ -390,6 +394,26 @@ func (c *column) cell(v value, path string) (*yaml.Node, error) {
 		return n, nil
 	}
 	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: path}, nil
+}
+
+func literal(s string) string {
+	var b strings.Builder
+	dollars := 0
+	for _, r := range s {
+		if r == '$' {
+			dollars++
+			continue
+		}
+		n := dollars
+		if r == '{' {
+			n *= 2
+		}
+		b.WriteString(strings.Repeat("$", n))
+		dollars = 0
+		b.WriteRune(r)
+	}
+	b.WriteString(strings.Repeat("$", dollars))
+	return b.String()
 }
 
 func (c *column) listJSON(v value) (string, error) {
