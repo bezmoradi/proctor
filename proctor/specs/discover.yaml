@@ -13,7 +13,6 @@ scenarios:
             $.stdout_json.command: discover
             $.stdout_json.mode: local
             $.stdout_json.complete: true
-            $.stdout_json.generator.version: 1
             $.stdout_json.seeds: [1]
             $.stdout_json.families[0].table: NAME-T01
             $.stdout_json.families[0].requested: 12

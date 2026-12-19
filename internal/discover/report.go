@@ -62,7 +62,6 @@ func (o *Outcome) Hidden() []string { return o.hidden }
 func (o *Outcome) Sources() map[string]string { return o.sources }
 
 type Generator struct {
-	Version  int    `json:"version"`
 	Campaign string `json:"campaign_sha256"`
 }
 

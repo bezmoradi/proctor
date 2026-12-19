@@ -553,7 +553,7 @@ The baseline and each mutant:
 | `logs` | text | | the folder of the scripts' logs |
 | `prepare`, `up`, `down` | object | when they ran | as the mutate report's `up`, with `log_tail` when one failed |
 | `left_running` | list of text | when there are any | as an instance's |
-| `generator` | object | | `version`, the generator's version, and `campaign_sha256`, the SHA-256 of the whole campaign file |
+| `generator` | object | | `campaign_sha256`, the SHA-256 of the whole campaign file |
 | `seeds` | list | | the campaign's seeds, empty when it gives none |
 | `budget` | object | when the campaign gives one | the campaign's budget (`cases`, `wall`, `shrink`) |
 | `complete` | boolean | | `true` when nothing stopped or cut the run short, and no run left state behind |

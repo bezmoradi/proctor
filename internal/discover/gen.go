@@ -6,7 +6,7 @@ import (
 	"math/rand/v2"
 )
 
-const GeneratorVersion = 1
+const seedSalt = 1 << 56
 
 type gen struct {
 	pcg *rand.PCG
@@ -15,7 +15,7 @@ type gen struct {
 func newGen(seed int64, table string) *gen {
 	h := fnv.New64a()
 	_, _ = h.Write([]byte(table))
-	return &gen{pcg: rand.NewPCG(uint64(seed), GeneratorVersion<<56^h.Sum64())}
+	return &gen{pcg: rand.NewPCG(uint64(seed), seedSalt^h.Sum64())}
 }
 
 func (g *gen) below(n uint64) uint64 {
