@@ -611,23 +611,36 @@ func (c *column) listCandidates(items []value) func(k int) (value, bool) {
 			tries = append(tries, func() []value { return slices.Delete(slices.Clone(items), i, i+1) })
 		}
 	}
-	for i, x := range items {
-		next := it.candidates(x)
-		for k := 0; ; k++ {
-			v, ok := next(k)
-			if !ok {
-				break
+	type itemTry struct{ item, k int }
+	var found []itemTry
+	at, next, nextK := 0, func(int) (value, bool) { return value{}, false }, 0
+	itemTryAt := func(k int) (itemTry, bool) {
+		for len(found) <= k && at < n {
+			if nextK == 0 {
+				next = it.candidates(items[at])
 			}
-			tries = append(tries, func() []value {
-				out := slices.Clone(items)
-				out[i] = v
-				return out
-			})
+			if _, ok := next(nextK); ok {
+				found = append(found, itemTry{at, nextK})
+				nextK++
+				continue
+			}
+			at, nextK = at+1, 0
 		}
+		if k >= len(found) {
+			return itemTry{}, false
+		}
+		return found[k], true
 	}
 	return func(k int) (value, bool) {
 		if k >= len(tries) {
-			return value{}, false
+			t, ok := itemTryAt(k - len(tries))
+			if !ok {
+				return value{}, false
+			}
+			v, _ := it.candidates(items[t.item])(t.k)
+			out := slices.Clone(items)
+			out[t.item] = v
+			return value{items: out}, true
 		}
 		return value{items: tries[k]()}, true
 	}
