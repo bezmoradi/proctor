@@ -158,7 +158,7 @@ scenarios:
         with: { command: commands-run, args: [-c, proctor/environments/selfcheck/trust-approval/proctor.yaml, --json] }
         timeout: 60s
         expect:
-          equal: { $.exit_code: 0, $.stdout_json.result: passed, $.stdout_json.summary.passed: 8 }
+          equal: { $.exit_code: 0, $.stdout_json.result: passed, $.stdout_json.summary.passed: 9 }
       - id: features
         do: cli.run
         with: { command: features }

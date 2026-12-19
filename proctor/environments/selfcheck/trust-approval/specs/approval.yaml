@@ -240,3 +240,14 @@ scenarios:
         timeout: 60s
         expect:
           equal: { $.exit_code: 0, $.stdout_json.diff.weakenings: [] }
+
+  - id: APR-009
+    name: proctor diff reads a changed 10 MB lock file in application code for suppressions in seconds, not the 20 s of CPU that running every marker's pattern on every line took, and still lists the one it holds
+    steps:
+      - id: diff-large
+        do: cli.run
+        with: { command: diff-suppresslarge }
+        timeout: 10s
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "PROCTOR WEAKENING: app/lock.json: suppression_added: line 100002 adds //nolint: " }

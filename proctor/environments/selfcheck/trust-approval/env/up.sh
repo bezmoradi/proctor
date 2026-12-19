@@ -56,7 +56,7 @@ printf '1\n' >"$cli/README.md"
 printf '/proctor/ @owner\n/.github/ @owner\n/input/owned/ @alice\n/input/mail/ dev@example.com\n' >"$cli/.github/CODEOWNERS"
 git -C "$cli" add -A
 git -C "$cli" commit -qm base
-for c in owned free mail mixed readme badkey badprogram suppress suppressbig suppressnul; do
+for c in owned free mail mixed readme badkey badprogram suppress suppressbig suppressnul suppresslarge; do
 	git -C "$cli" checkout -q -b "feature-$c" main
 	case $c in
 	owned | free | mail) printf '2\n' >"$cli/input/$c/data.json" ;;
@@ -65,6 +65,7 @@ for c in owned free mail mixed readme badkey badprogram suppress suppressbig sup
 	badkey) printf 'colour: red\n' >>"$cli/proctor/proctor.yaml" ;;
 	suppress) mkdir -p "$cli/app" && printf 'package app\n\nfunc run(c interface{ Close() error }) {\n\tc.Close() //nolint:errcheck\n}\n' >"$cli/app/server.go" && git -C "$cli" add app/server.go ;;
 	suppressbig) mkdir -p "$cli/app" && awk 'BEGIN { print "package app"; for (i = 0; i < 20000; i++) print "var _ = 0000000000000000000000000000000000000000000000000000"; print "func run(c interface{ Close() error }) { c.Close() } //nolint:errcheck" }' >"$cli/app/big.go" && git -C "$cli" add app/big.go ;;
+	suppresslarge) mkdir -p "$cli/app" && awk 'BEGIN { print "{"; for (i = 0; i < 100000; i++) printf "  \"node_modules/package-%d\": { \"version\": \"1.0.%d\", \"integrity\": \"sha512-0000000000000000\" },\n", i, i; print "  \"x\": \"c.Close() //nolint:errcheck\"\n}" }' >"$cli/app/lock.json" && git -C "$cli" add app/lock.json ;;
 	suppressnul) mkdir -p "$cli/app" && printf 'package app\n\000\nfunc run(c interface{ Close() error }) {\n\tc.Close() //nolint:errcheck\n}\n' >"$cli/app/blob.go" && git -C "$cli" add app/blob.go ;;
 	badprogram) sed 's/free: { program: cat,/free: { program: 5,/' "$cli/proctor/proctor.yaml" >"$cli/proctor/proctor.yaml.new" && mv "$cli/proctor/proctor.yaml.new" "$cli/proctor/proctor.yaml" ;;
 	esac

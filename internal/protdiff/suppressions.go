@@ -22,6 +22,7 @@ var suppressionDocExtensions = map[string]bool{".md": true, ".markdown": true, "
 
 type suppressionMarker struct {
 	label   string
+	word    []byte
 	pattern *regexp.Regexp
 }
 
@@ -66,7 +67,7 @@ func buildSuppressionMarkers(specs []markerSpec) []suppressionMarker {
 		if s.anyCase {
 			expr = "(?i)" + expr
 		}
-		out[i] = suppressionMarker{label: s.lead + s.name + s.tail, pattern: regexp.MustCompile(expr)}
+		out[i] = suppressionMarker{label: s.lead + s.name + s.tail, word: []byte(strings.ToLower(s.name)), pattern: regexp.MustCompile(expr)}
 	}
 	return out
 }
@@ -133,13 +134,15 @@ func findAddedSuppressions(was, now []byte) []addedSuppression {
 		old[maphash.Bytes(seed, l)]++
 	})
 	var out []addedSuppression
+	var lower []byte
 	eachLine(now, func(i int, l []byte) {
 		if h := maphash.Bytes(seed, l); old[h] > 0 {
 			old[h]--
 			return
 		}
+		lower = asciiLower(lower[:0], l)
 		for _, m := range suppressionMarkers {
-			if m.pattern.Match(l) {
+			if bytes.Contains(lower, m.word) && m.pattern.Match(l) {
 				out = append(out, addedSuppression{line: i + 1, marker: m.label, text: shortLine(string(l))})
 			}
 		}
@@ -154,6 +157,16 @@ func eachLine(data []byte, do func(i int, line []byte)) {
 		do(i, bytes.TrimSuffix(line, []byte("\r")))
 		data = rest
 	}
+}
+
+func asciiLower(dst, src []byte) []byte {
+	for _, c := range src {
+		if 'A' <= c && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		dst = append(dst, c)
+	}
+	return dst
 }
 
 func shortLine(l string) string {

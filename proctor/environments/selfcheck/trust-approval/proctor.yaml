@@ -288,6 +288,13 @@ drivers:
           fixed_env: { PROCTOR_NO_UPDATE_CHECK: "1" }
           kind: observe
           targets: [approval]
+        diff-suppresslarge:
+          program: proctor
+          args: [diff, --base, origin/main, --head, HEAD, --brief]
+          dir: ${instance.dir}/cli-suppresslarge
+          fixed_env: { PROCTOR_NO_UPDATE_CHECK: "1" }
+          kind: observe
+          targets: [approval]
         rehearse-suppressnul:
           program: proctor
           args: [run, --authoritative, --rehearse, --base, origin/main, --report, "${instance.dir}/rehearse-suppressnul.json", --json]
