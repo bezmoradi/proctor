@@ -1,0 +1,27 @@
+project: discover-leftover
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        same:
+          program: sh
+          args: [-c, 'cmp -s "$1" proctor/environments/selfcheck/discover-leftover/environments/base.yaml && echo same || echo changed', same]
+          kind: observe
+          targets: [files]
+          extra_args: 1
+        list:
+          program: sh
+          args: [-c, 'ls proctor/environments/selfcheck/discover-leftover/environments']
+          kind: observe
+          targets: [files]
+        greet:
+          program: sh
+          args: [-c, 'printf "say hello world"']
+          kind: observe
+          targets: [files]
+environment:
+  up: env/up.sh
+  down: env/down.sh

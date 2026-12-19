@@ -1138,3 +1138,21 @@ scenarios:
             $.stdout_json.counterexamples[1].shrunk.row: "[gen-1-9, 10]"
             $.stdout_json.counterexamples[1].shrink.result: minimal
           length: { $.stdout_json.counterexamples: 2 }
+
+  - id: DSC-106
+    name: a generated file is removed from the copy once its case has run, so it never reaches a later part of the campaign, and a matches pattern with literal text is changed by adding ~ to its last literal, so a pattern that ends in .* isn't reported as checking nothing
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-leftover/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.expectations.baselines[0]: { scenario: LEFT-001, specification: proctor/environments/selfcheck/discover-leftover/specs/files.yaml, status: passed }
+            $.stdout_json.expectations.results[1].status: killed
+            $.stdout_json.expectations.results[3].matcher: matches
+            $.stdout_json.expectations.results[3].mutated: '"(?-s:.*hello~.*)"'
+            $.stdout_json.expectations.results[3].status: killed
+            $.stdout_json.expectations.checks_nothing: 0
+            $.stdout_json.expectations.inconclusive: 0

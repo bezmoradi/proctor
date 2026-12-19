@@ -408,6 +408,7 @@ func cellsKey(cells []*yaml.Node, files map[int][]byte) (string, error) {
 func (e *engine) runRows(ctx context.Context, r *tableRef, rows []*row) map[string]rowResult {
 	res := map[string]rowResult{}
 	e.runSet(ctx, r, rows, res)
+	e.removeFiles(rows, e.dir)
 	return res
 }
 

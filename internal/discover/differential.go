@@ -245,6 +245,7 @@ func (e *engine) writeRowFiles(rw *row) error {
 }
 
 func (e *engine) compareRows(ctx context.Context, r *tableRef, rows []*row) map[string]compared {
+	defer e.removeFiles(rows, e.dir, e.reference.dir)
 	out := map[string]compared{}
 	want := map[string]bool{}
 	var ready []*row

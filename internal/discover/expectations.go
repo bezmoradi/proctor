@@ -7,6 +7,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"regexp/syntax"
 	"slices"
 	"strconv"
 	"strings"
@@ -500,7 +501,11 @@ func mutate(s claimSite) string {
 		if n.Kind != yaml.ScalarNode || n.ShortTag() != "!!str" {
 			return "the pattern isn't text"
 		}
-		setText(n, "(?:"+n.Value+").")
+		marked, err := markPattern(n.Value)
+		if err != nil {
+			return "the pattern doesn't parse: " + err.Error()
+		}
+		setText(n, marked)
 	case opUp:
 		return shiftNumber(n, 1)
 	case opDown:
@@ -622,4 +627,29 @@ func (x Expectation) Label() string {
 		label += " " + x.Bound
 	}
 	return label
+}
+
+func markPattern(p string) (string, error) {
+	re, err := syntax.Parse(p, syntax.Perl)
+	if err != nil {
+		return "", err
+	}
+	lit := lastLiteral(re)
+	if lit == nil {
+		return "(?:" + p + ").", nil
+	}
+	lit.Rune = append(lit.Rune, []rune(mutantMark)...)
+	return re.String(), nil
+}
+
+func lastLiteral(re *syntax.Regexp) *syntax.Regexp {
+	if re.Op == syntax.OpLiteral {
+		return re
+	}
+	for _, sub := range slices.Backward(re.Sub) {
+		if lit := lastLiteral(sub); lit != nil {
+			return lit
+		}
+	}
+	return nil
 }

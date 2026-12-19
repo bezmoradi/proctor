@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -197,6 +198,26 @@ func writeInCopy(dir, root, p string, content []byte) error {
 		return err
 	}
 	return os.WriteFile(full, content, 0o644)
+}
+
+func removeInCopy(dir, root, p string) error {
+	err := os.Remove(filepath.Join(dir, filepath.FromSlash(root+"/"+p)))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func (e *engine) removeFiles(rows []*row, dirs ...string) {
+	for _, rw := range rows {
+		for _, fl := range rw.files {
+			for _, dir := range dirs {
+				if err := removeInCopy(dir, e.root, fl.Path); err != nil && e.stop == "" {
+					e.stop = fmt.Sprintf("removing case %s's file %s from the copy: %v", rw.id, fl.Path, err)
+				}
+			}
+		}
+	}
 }
 
 func share(total, n, i int) int {
