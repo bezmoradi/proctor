@@ -32,7 +32,7 @@ Never weaken a specification to make a run pass. When a scenario fails, the appl
 
 Also listed, as protected changes a code owner must approve: an edited approved transcript, a binding kept under `proctor/`, and every other file there. Don't hand-write approved files. Only `proctor approve` writes them, and the user runs it in their own terminal: never run it or answer its prompt for them. It can't tell who answered, so the code-owner review of the committed files is the approval ([What it doesn't guarantee](../../../docs/security-model.md#what-it-doesnt-guarantee)).
 
-If the agreed behavior really changed, change the specification openly and say in the pull request which weakening it makes and why. Before finishing any task that changed files, run, with `--base` the branch the pull request merges into (`origin/main` here):
+If the agreed behavior really changed, change the specification openly and say in the pull request which weakening it makes and why. If a scenario can't pass without weakening it and you can't tell that the behavior changed, stop and report: name the scenario and its first failing step, say what you tried and why the application can't meet it, and leave the specification as it is ([Read-only specifications and a way to stop](../../../docs/guides/agents.md#read-only-specifications-and-a-way-to-stop)). Before finishing any task that changed files, run, with `--base` the branch the pull request merges into (`origin/main` here):
 
 ```sh
 proctor diff --base origin/main --working-tree --brief
