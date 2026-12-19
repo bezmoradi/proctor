@@ -153,6 +153,9 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 	if c.Differential != nil && (!p.replaying() || len(p.Replay.Differences) > 0) && (p.Reference == nil || p.Show == nil) {
 		return nil, errors.New("the campaign has differential, but proctor discover started no reference instance for it")
 	}
+	if len(c.Expectations) > 0 && p.Show == nil {
+		return nil, errors.New("the campaign has expectations, but proctor discover gave no way to hide secrets in the values it shows")
+	}
 	if len(p.CampaignSum) != sha256.Size*2 {
 		return nil, errors.New("the campaign file's SHA-256 is missing, so the run couldn't say which campaign generated its cases")
 	}
@@ -245,6 +248,7 @@ func (e *engine) work(ctx context.Context) {
 		e.sequences(ctx)
 		e.generate(ctx)
 		e.runFaults()
+		e.runExpectations()
 		e.runDifferential(ctx)
 		if e.imp != nil {
 			e.imp.report(e.out)
@@ -1013,7 +1017,7 @@ func (o *Outcome) finish(p Plan) {
 	found := 0
 	var parts []string
 	for _, k := range []keyResult{o.casesResult(c, seeds), o.checkpointsResult(c), o.implicationsResult(c), o.sequencesResult(c, seeds),
-		o.Faults.result(), o.Differential.result(c), o.catalogueResult()} {
+		o.Faults.result(), o.Expectations.result(), o.Differential.result(c), o.catalogueResult()} {
 		if k.summary == "" {
 			continue
 		}

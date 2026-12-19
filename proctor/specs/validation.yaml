@@ -1239,7 +1239,7 @@ scenarios:
             $.stdout_json.result: "invalid"
             $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-unknown/discovery.yaml, message: "line 2: expected a whole number, got text two" }
             $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-unknown/discovery.yaml, message: "line 7: unknown key \"extra\" in text (allowed: min, max, classes)" }
-            $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-01, path: proctor/environments/selfcheck/validation-discovery-unknown/discovery.yaml, message: "line 9: unknown key \"campaign\" in the top level (allowed: version, seeds, budget, cases, checkpoints, implications, sequences, faults, differential, catalogue)" }
+            $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-01, path: proctor/environments/selfcheck/validation-discovery-unknown/discovery.yaml, message: "line 9: unknown key \"campaign\" in the top level (allowed: version, seeds, budget, cases, checkpoints, implications, sequences, faults, expectations, differential, catalogue)" }
           length:
             $.stdout_json.report.findings: 3
       - id: nulls
@@ -1261,7 +1261,7 @@ scenarios:
             $.exit_code: 3
             $.stdout_json.result: "invalid"
             $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-01, path: proctor/environments/selfcheck/validation-discovery-version/discovery.yaml, message: "version must be 1, got 2; write version: 1" }
-            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-01, path: proctor/environments/selfcheck/validation-discovery-version/discovery.yaml, message: "the discovery file gives nothing to check; give at least one of cases, checkpoints, implications, sequences, faults, differential and catalogue" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-01, path: proctor/environments/selfcheck/validation-discovery-version/discovery.yaml, message: "the discovery file gives nothing to check; give at least one of cases, checkpoints, implications, sequences, faults, expectations, differential and catalogue" }
           length:
             $.stdout_json.report.findings: 2
       - id: anchor

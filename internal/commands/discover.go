@@ -191,13 +191,13 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		plan.Reference = &discover.Reference{Copy: rc.env, Run: func(ctx context.Context, dir string, env map[string]string, rep *integrity.Report, specs []runner.SpecFile, derived bool) (*runner.Outcome, error) {
 			return rc.run(ctx, rep, specs, dir, env, true, derived)
 		}}
-		plan.Show = func(v any) string {
-			text := expr.ToText(v)
-			for _, sc := range scrubs {
-				text = sc.Clean(text)
-			}
-			return text
+	}
+	plan.Show = func(v any) string {
+		text := expr.ToText(v)
+		for _, sc := range scrubs {
+			text = sc.Clean(text)
 		}
+		return text
 	}
 	if !o.noProgress {
 		plan.Progress = func(line string) { fmt.Fprintln(stderr, "proctor discover: "+safe(line)) }
@@ -397,6 +397,7 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 	}
 	writeDiscoverStateFound(w, out)
 	writeFaults(w, out.Faults)
+	writeExpectations(w, out.Expectations)
 	writeDifferential(w, out.Differential)
 	writePromoted(w, out.Promoted)
 	if out.Stopped != "" {

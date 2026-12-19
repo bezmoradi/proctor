@@ -1,13 +1,13 @@
 # Discovery campaigns
 
-A discovery campaign says what `proctor discover` looks for beyond the cases the specifications already hold: generated table cases, invariants checked after every step, implications, sequences of steps, faults and a comparison with a reference. It lives in a file of its own under `proctor/`, outside the folders of the environment scripts, which `discovery` in `proctor.yaml` names, so it is protected like the specifications:
+A discovery campaign says what `proctor discover` looks for beyond the cases the specifications already hold: generated table cases, invariants checked after every step, implications, sequences of steps, faults, expectations that check nothing, and a comparison with a reference. It lives in a file of its own under `proctor/`, outside the folders of the environment scripts, which `discovery` in `proctor.yaml` names, so it is protected like the specifications:
 
 ```yaml
 # proctor/proctor.yaml
 discovery: discovery.yaml
 ```
 
-`proctor discover` reads the file; it never changes a verdict, and what it finds comes back as candidate rows and scenarios for a code owner to add. `proctor validate` checks the file whenever `proctor.yaml` names it, and refuses every problem with exit 3 (DSC-01 to DSC-08, [Rules](rules.md#discovery-campaigns-dsc)). The file is exempt from INT-05, like the dimensions file.
+`proctor discover` reads the file; it never changes a verdict, and what it finds comes back as candidate rows and scenarios for a code owner to add. `proctor validate` checks the file whenever `proctor.yaml` names it, and refuses every problem with exit 3 (DSC-01 to DSC-09, [Rules](rules.md#discovery-campaigns-dsc)). The file is exempt from INT-05, like the dimensions file.
 
 `proctor diff` compares the campaign on both sides and lists what checks less as weakenings: `discovery_removed`, `discovery_bound_narrowed`, `discovery_budget_lowered` and `discovery_seed_removed`; seeds replaced without the list getting shorter are `discovery_seed_replaced`, a change that still needs approval but isn't a weakening ([proctor diff kinds](diff.md#proctor-diff-kinds)).
 
@@ -43,6 +43,7 @@ faults:
     fail: { route: "*", status: 503 }
     scenarios: [PAY-001]
     expect: pass
+expectations: [USR-001]
 differential:
   reference: { environment_var: { APP_IMAGE: ref } }
   compare: [$.status, $.body]
@@ -53,7 +54,7 @@ catalogue:
     checked_by: [USR-T01, USR-005]
 ```
 
-The file is strict YAML, as the specifications are: a key the format doesn't take, a value of the wrong kind, a key with no value, a number or `true` where text goes, a number with a fraction, such as `30.5` or `1.0`, where a whole number goes, and empty text for a key the format names are refused (an `environment_var` value may be empty). It must give `version` and at least one of `cases`, `checkpoints`, `implications`, `sequences`, `faults`, `differential` and `catalogue`; a list given must hold at least one entry. Each of `cases`, `checkpoints`, `implications`, `sequences`, `faults`, `differential` and `catalogue` is a feature of its own ([Features](features.md)), so `validate` counts it toward the lowest release it names.
+The file is strict YAML, as the specifications are: a key the format doesn't take, a value of the wrong kind, a key with no value, a number or `true` where text goes, a number with a fraction, such as `30.5` or `1.0`, where a whole number goes, and empty text for a key the format names are refused (an `environment_var` value may be empty). It must give `version` and at least one of `cases`, `checkpoints`, `implications`, `sequences`, `faults`, `expectations`, `differential` and `catalogue`; a list given must hold at least one entry. Each of `cases`, `checkpoints`, `implications`, `sequences`, `faults`, `differential` and `catalogue` is a feature of its own ([Features](features.md)), so `validate` counts it toward the lowest release it names.
 
 A name the file gives is looked up in the specifications the manifest lists: a scenario by its id (a table's case is a scenario, named by its case id), a table by its id. While a listed specification can't be read whole (INT-15), the names aren't looked up, since a missing one may be in the part that wasn't read.
 
@@ -69,6 +70,7 @@ A name the file gives is looked up in the specifications the manifest lists: a s
 | `implications` | Claims that must hold on a step's fact whenever a condition on it holds | See [Implications](#implications) |
 | `sequences` | Scenarios made of a template scenario's steps in generated orders | See [Sequences](#sequences) |
 | `faults` | A fake's fault added to named scenarios, one fault at a time | See [Faults](#faults) |
+| `expectations` | Scenarios whose steps' expectations are each changed slightly, one at a time, to find those under which the scenario still passes | Distinct scenario ids, not tables or their cases, since a table case's expectations are its table's, shared by every row |
 | `differential` | Generated cases run against the application and a reference, and their facts compared | See [Differential](#differential) |
 | `catalogue` | Requirements in words, each with what checks it | See [Catalogue](#catalogue) |
 
@@ -134,4 +136,4 @@ A name the file gives is looked up in the specifications the manifest lists: a s
 
 ## How proctor discover runs it
 
-`proctor discover` runs every key of the campaign, in local mode only, against the application from a copy of the working tree, in this order: the catalogue's checks, the checkpoints, the scenarios and tables implications name that nothing ran yet, the sequences, the generated rows of `cases`, the scenarios with a fault, and the comparison with the reference, which runs in a second copy. For each seed it generates `budget.cases` rows, split evenly between the tables of `cases`, and `budget.cases` sequences, split evenly between the sequence entries; it shrinks each counterexample of a table, a sequence or a difference in at most `budget.shrink` runs, and, when the campaign has a `budget`, runs all of it within `budget.wall` from the end of the environment's `up`. [Discovering cases](../guides/discovery.md) covers how each key runs, what counts as a counterexample or a discard, reading the result, and replaying and promoting what it finds.
+`proctor discover` runs every key of the campaign, in local mode only, against the application from a copy of the working tree, in this order: the catalogue's checks, the checkpoints, the scenarios and tables implications name that nothing ran yet, the sequences, the generated rows of `cases`, the scenarios with a fault, the scenarios with each expectation changed, and the comparison with the reference, which runs in a second copy. For each seed it generates `budget.cases` rows, split evenly between the tables of `cases`, and `budget.cases` sequences, split evenly between the sequence entries; it shrinks each counterexample of a table, a sequence or a difference in at most `budget.shrink` runs, and, when the campaign has a `budget`, runs all of it within `budget.wall` from the end of the environment's `up`. [Discovering cases](../guides/discovery.md) covers how each key runs, what counts as a counterexample or a discard, reading the result, and replaying and promoting what it finds.

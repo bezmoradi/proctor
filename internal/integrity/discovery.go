@@ -26,6 +26,7 @@ const (
 	dscFaults       = "DSC-06"
 	dscDifferential = "DSC-07"
 	dscCatalogue    = "DSC-08"
+	dscExpectations = "DSC-09"
 )
 
 const (
@@ -42,11 +43,12 @@ var discoveryKeyRule = map[string]string{
 	"implications": dscChecks,
 	"sequences":    dscSequences,
 	"faults":       dscFaults,
+	"expectations": dscExpectations,
 	"differential": dscDifferential,
 	"catalogue":    dscCatalogue,
 }
 
-var discoveryChecks = []string{"cases", "checkpoints", "implications", "sequences", "faults", "differential", "catalogue"}
+var discoveryChecks = []string{"cases", "checkpoints", "implications", "sequences", "faults", "expectations", "differential", "catalogue"}
 
 var discoveryGenerators = []string{"cases", "sequences", "differential"}
 
@@ -253,7 +255,7 @@ func (f *discoveryFile) check() {
 		f.add(dscFile, "version must be %d, got %d; write version: %d", model.DiscoveryVersion, d.Version, model.DiscoveryVersion)
 	}
 	if !slices.ContainsFunc(discoveryChecks, func(k string) bool { return f.keys[k] }) {
-		f.add(dscFile, "the discovery file gives nothing to check; give at least one of cases, checkpoints, implications, sequences, faults, differential and catalogue")
+		f.add(dscFile, "the discovery file gives nothing to check; give at least one of cases, checkpoints, implications, sequences, faults, expectations, differential and catalogue")
 	}
 	f.checkSeeds()
 	f.checkCases()
@@ -261,6 +263,7 @@ func (f *discoveryFile) check() {
 	f.checkImplications()
 	f.checkSequences()
 	f.checkFaults()
+	f.checkExpectations()
 	f.checkDifferential()
 	f.checkCatalogue()
 }
@@ -794,6 +797,33 @@ func (f *discoveryFile) checkFaults() {
 	}
 }
 
+func (f *discoveryFile) checkExpectations() {
+	if f.emptyList(dscExpectations, "expectations", len(f.d.Expectations), "scenario") {
+		return
+	}
+	seen := map[string]int{}
+	for i, id := range f.d.Expectations {
+		if first, dup := seen[id]; dup {
+			f.add(dscExpectations, "expectations lists %s twice (expectations[%d] and expectations[%d]); list it once", id, first, i)
+			continue
+		}
+		seen[id] = i
+		if !f.resolve {
+			continue
+		}
+		sc, isScenario := f.scenarios[id]
+		_, isTable := f.tables[id]
+		switch {
+		case isScenario && sc.Case != nil:
+			f.add(dscExpectations, "expectations[%d]: %s is a case of table %s, whose expectations are the table's, shared by every row; name a scenario of its own", i, id, sc.Case.Table)
+		case isTable:
+			f.add(dscExpectations, "expectations[%d]: %s is a table, whose expectations are shared by every row; name a scenario of its own", i, id)
+		case !isScenario:
+			f.add(dscExpectations, "expectations[%d]: %s isn't a scenario in a listed specification; name a scenario's id", i, id)
+		}
+	}
+}
+
 func (f *discoveryFile) checkDifferential() {
 	df := f.d.Differential
 	if df == nil {
@@ -897,6 +927,7 @@ func (r *Report) discoveryFeatures(used map[string]string) {
 		{"catalogue", d.Catalogue != nil},
 		{"checkpoints", d.Checkpoints != nil},
 		{"differential", d.Differential != nil},
+		{"expectations", d.Expectations != nil},
 		{"faults", d.Faults != nil},
 		{"implications", d.Implications != nil},
 		{"sequences", d.Sequences != nil},

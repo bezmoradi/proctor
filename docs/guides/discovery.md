@@ -7,10 +7,11 @@
 - `implications` checks a claim on every fact a scenario's or table's steps produce ([Implications](#implications)).
 - `sequences` runs scenarios made of a template's steps in generated orders ([Sequences](#sequences)).
 - `faults` runs scenarios with a fake's fault added first ([Faults](#faults)).
+- `expectations` changes each expectation of a scenario's steps slightly, one at a time, and reports each under which the scenario still passes as an expectation that checks nothing ([Expectations](#expectations)).
 - `differential` runs the generated rows against the application and a reference build, and reports where their facts differ ([Comparing with a reference](#comparing-with-a-reference)).
 - `catalogue` runs the checks each requirement names, and reports a requirement nothing checked in the run ([Catalogue checks](#catalogue-checks)).
 
-It runs in local mode only and never changes a verdict: what it finds is a candidate row, scenario or expectation, and a code owner decides whether it goes into the specifications.
+It runs in local mode only and never changes a verdict: what it finds is a candidate row, scenario or expectation, or an expectation to strengthen, and a code owner decides whether it goes into the specifications.
 
 In short:
 
@@ -75,7 +76,7 @@ A text class gives its characters: `ascii`, printable ASCII other than the space
 
 1. Proctor validates the working tree as `validate` does, and stops with its findings (exit 3 or 4) when anything is wrong, the campaign included.
 2. It copies the files `git ls-files -co --exclude-standard` lists into a fresh folder under `$TMPDIR` and runs the environment's `prepare`, then `up` in the copy, with one [instance](environments.md#logs-numbers-and-what-is-left-running) number, as [mutate does](mutation-testing.md#how-mutate-runs-the-environments-scripts), but once for the whole run. `up` and `down` get the same variables, without `PROCTOR_MUTANT` and `PROCTOR_MUTANT_DIR`; their logs are `discover.up.log` and `discover.down.log` in the instance's folder. With `differential`, it also starts the reference in a second copy ([Comparing with a reference](#comparing-with-a-reference)).
-3. It runs the campaign's parts in this order, all in the same copy and instance: the catalogue's checks, the checkpoints, each scenario and table an implication names that neither ran, the sequences, the generated rows of `cases`, the scenarios with a fault, and the comparison with the reference.
+3. It runs the campaign's parts in this order, all in the same copy and instance: the catalogue's checks, the checkpoints, each scenario and table an implication names that neither ran, the sequences, the generated rows of `cases`, the scenarios with a fault, the scenarios with each expectation changed, and the comparison with the reference.
 4. For `cases`, for each seed, it generates `budget.cases` rows, split evenly between the campaign's tables, the first tables taking one more when it doesn't divide. Each row's case id is `gen-<seed>-<n>`, numbered across the tables of the seed. A row equal to one of the table's rows, or to an earlier generated one, is counted as a duplicate and not run.
 5. It adds the rows to the table, in memory, 25 at a time, and runs the same checks `validate` runs on the changed specification, the drivers' own checks included. A row the checks refuse is discarded, with the finding as its reason; the others run through the table, its setup, cleanup and teardown included, as `proctor run --only` would run them.
 6. A row whose table's `expect` FAILs is a counterexample, and so is one that leaves state behind: an environment invariant FAILs after it ([State left behind](#state-left-behind)). A row that ERRORs, isn't run, fails without a failing assertion of a step, has a cleanup that doesn't pass, or after which an environment invariant errors is discarded, never a counterexample. Rows that fail the same assertion (the same step, kind and path) of one table are one counterexample; the report lists the others under it.
@@ -186,6 +187,39 @@ The step added to the cleanup reads what the fake recorded after the fault was s
 
 A run that leaves state behind is a counterexample whatever `expect` says ([State left behind](#state-left-behind)). A run that ERRORs, isn't run, fails without a failing assertion of a step (such as a scenario whose approved transcript the added step changes), has a cleanup that doesn't pass, after which an environment invariant errors, or whose read of the fake didn't pass is discarded, never a counterexample, and makes the result inconclusive; so does a campaign in which no run passed or failed. Faults aren't shrunk.
 
+## Expectations
+
+`expectations` lists scenarios whose expectations Proctor tests against the application as it is, to find an expectation that checks nothing: one the scenario still passes with after it is changed, so a defect that changed that value would pass it too. `proctor mutate` changes the application and asks whether a scenario notices ([Mutation testing](mutation-testing.md)); `expectations` changes the scenario and asks whether the application, unchanged, still passes it.
+
+```yaml
+# proctor/discovery.yaml
+expectations: [USR-001, USR-002]
+```
+
+For each scenario, in the list's order:
+
+1. Proctor runs it once unchanged. When it doesn't pass, no change to it can be judged: each of its expectations is `inconclusive`, with the failure as the reason, and nothing else of it runs.
+2. For each assertion of its `steps`, in the order the specification writes them, it writes the scenario's specification, in the copy only, with that one assertion's expected value changed, keeping its matcher and path, runs `validate` on the copy, and runs the scenario from it against the same instance, with its setup and cleanup, as `proctor run --only` would. It then puts the specification back as it was, before the next change. The specifications in your working tree are never written.
+3. The changed run is judged: the scenario passed, so the expectation `checks_nothing` (exit 1); the changed assertion failed in its step, and no step before it failed, so it is `killed`; anything else, such as another assertion failing first, an ERROR, a cleanup that didn't pass or state left behind ([State left behind](#state-left-behind)), is `inconclusive`, with the reason.
+
+| Matcher | The change |
+|---|---|
+| `equal`, `unordered` | a number moves up by one, a text gets `~` added at its end, `true` and `false` swap, `null` becomes the text `~`; in a list the last element, and in an object the last key's value, changes the same way, and an empty list or object gets an element `"~"` |
+| `contains`, `keys` | the text, or each text of a list as a claim of its own, or the last key of `keys`, gets `~` added at its end |
+| `matches` | the pattern `p` becomes `(?:p).`, which needs one more character than the original matched |
+| `at_least`, `count` | the bound, or `is`, moves up by one |
+| `at_most` | the bound moves down by one |
+| `length` | a whole length moves up by one; in a range, each bound is a change of its own: `at_least` up by one and `at_most` down by one |
+| `any` | each claim of the list changes as `equal`'s value does: the last key's value of a claim that is a mapping, or the claimed value itself |
+| `present`, `absent` | `not_mutated`: neither has a value to change while keeping the matcher |
+| `none`, `excludes`, `differs` | `not_mutated`: each names what must not be there, and the application shows a changed value no more than the written one, so a change that still passes says nothing |
+
+Never steps aren't changed either: their `expect` says what must never hold, so each of their assertions is `not_mutated`. Neither is a value written as a `${...}` reference, such as a bound on a saved number, which the specification holds no value of; nor a change `validate` refuses on the copy, such as an `at_least` raised above the same path's `at_most`, which no run could pass, or the drivers' checks refuse when the run starts, such as an http read whose expected status changes from 404 to 405, which no longer counts as reading the state an earlier act changed (EXE-07). Each of them is listed as `not_mutated`, with the reason, and doesn't change the exit code. Setup and cleanup steps aren't listed: they prepare and undo what a scenario checks, not what it claims.
+
+A change gives evidence only about the value the run met. `checks_nothing` on `at_least: 0` or `matches: ".+"` says the claim is looser than what the application does: tighten it to what the application must do, or remove it. On an exact claim it says more: the assertion's step doesn't decide the scenario, or the claim reads a value the application doesn't set. Read each one before you change a specification, and never change an expectation to make a run pass.
+
+`validate` refuses a scenario that isn't in a listed specification, one listed twice, and an empty list (DSC-09). A table's case isn't taken: its expectations are its table's `expect`, shared by every row, so changing them for one case would say nothing about the others. The results are reported, but not replayed or promoted: each names the scenario, step and assertion, which are already in a specification.
+
 ## Comparing with a reference
 
 `differential` runs the same cases against the application and a reference, such as the build of the base commit, and reports where their facts differ:
@@ -240,8 +274,8 @@ An agent proposes entries and a code owner approves them, as for any change to `
 | Exit | Result | When |
 |---|---|---|
 | 0 | `no_counterexample` | every part of the campaign ran, found nothing, and was conclusive |
-| 1 | `counterexample` | at least one counterexample of `cases` or `sequences`, a checkpoint's catch, an implication's counterexample, a fault's counterexample, a difference from the reference, or a catalogue entry with a failed check, whatever else happened |
-| 2 | `inconclusive` | no counterexample, and the run can't say the campaign was searched: `budget.wall` ran out; a run left state behind; a table discarded more of its distinct generated rows than its `max_discard` allows; a table and seed ran no generated row to a pass or a failure, whatever `max_discard` says; a `required` class wasn't exercised; a checkpoint wasn't checked after every step; an implication was `unexercised`; a sequence entry wasn't run, or a seed of it ran no sequence to a pass or a catch; a fault's run was discarded, `unexercised` or not run because its scenario didn't pass without the fault, or none passed or failed; a `differential` table is inconclusive; or a catalogue entry is drift |
+| 1 | `counterexample` | at least one counterexample of `cases` or `sequences`, a checkpoint's catch, an implication's counterexample, a fault's counterexample, an expectation that checks nothing, a difference from the reference, or a catalogue entry with a failed check, whatever else happened |
+| 2 | `inconclusive` | no counterexample, and the run can't say the campaign was searched: `budget.wall` ran out; a run left state behind; a table discarded more of its distinct generated rows than its `max_discard` allows; a table and seed ran no generated row to a pass or a failure, whatever `max_discard` says; a `required` class wasn't exercised; a checkpoint wasn't checked after every step; an implication was `unexercised`; a sequence entry wasn't run, or a seed of it ran no sequence to a pass or a catch; a fault's run was discarded, `unexercised` or not run because its scenario didn't pass without the fault, or none passed or failed; a scenario of `expectations` didn't pass unchanged, has no expectation in its steps, or a run with an expectation changed was inconclusive; a `differential` table is inconclusive; or a catalogue entry is drift |
 | 2 | `error` | `prepare`, `up` or `down` failed, the reference's included, or what the campaign runs couldn't run |
 | 3, 4 | `invalid`, `integrity_violation` | as `validate`, or a refused flag or configuration |
 
@@ -256,7 +290,7 @@ A table without `max_discard` has no limit on its discards, but a seed of it who
 - A fault runs its scenario again with the step the campaign's fault adds, which must be the one the report captured, and `reproduces` when it is a counterexample again, failing the same assertion when its `expect` is `pass`.
 - A difference runs its original and shrunk rows on both sides again, which starts the reference too, and `reproduces` when it differs at the same step and path.
 
-Each run is otherwise `does_not_reproduce`, or `discarded` with the reason. A counterexample reproduces when either of its runs does, so a fix that makes only the shrunk row pass still leaves it reproducing; it is discarded when none reproduces and one was discarded. Replay exits 1 when any counterexample reproduces, 2 when one was discarded or wasn't replayed, and 0 otherwise. The summary says, for each kind, how many were replayed, how many reproduce and how many of those only with the original row or steps, and how many were discarded. A checkpoint's catch, an implication's counterexample and a catalogue entry aren't replayed or promoted: the report names the scenario, step and assertion, which are already in a specification.
+Each run is otherwise `does_not_reproduce`, or `discarded` with the reason. A counterexample reproduces when either of its runs does, so a fix that makes only the shrunk row pass still leaves it reproducing; it is discarded when none reproduces and one was discarded. Replay exits 1 when any counterexample reproduces, 2 when one was discarded or wasn't replayed, and 0 otherwise. The summary says, for each kind, how many were replayed, how many reproduce and how many of those only with the original row or steps, and how many were discarded. A checkpoint's catch, an implication's counterexample, an expectation that checks nothing and a catalogue entry aren't replayed or promoted: the report names the scenario, step and assertion, which are already in a specification.
 
 A report is input from whoever wrote it, so replay checks it against the campaign before it runs anything. It refuses the report (exit 3) when a table, sequence, template, fault or scenario isn't an id, a case isn't an id discover generates (`gen-<seed>-<n>` for a row or a difference, `seq-<seed>-<n>` for a sequence), or a `specification` isn't a clean path inside the repository. It discards a counterexample, with the reason, when its `specification` isn't the one that holds its table or template now; when a file isn't the file discover writes for one of the table's file columns, `environments/discover-<case>-<column>.<ext>` beside the column's `from`, or a file column has none; when a sequence names an entry the campaign doesn't have, another template, or a step outside the entry's `operations`; and when a fault isn't one of the campaign's, doesn't name the scenario, or has another `expect` or step than the campaign's fault gives.
 

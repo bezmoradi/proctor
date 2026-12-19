@@ -1,0 +1,17 @@
+scenarios:
+  - id: EXP-030
+    name: an item is shown
+    steps:
+      - id: show
+        do: cli.run
+        with: { command: show }
+        expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: widget } }
+tables:
+  - id: EXP-T01
+    name: an item is shown for each command that shows one
+    do: cli.run
+    with: { command: "${row.command}" }
+    expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: widget } }
+    columns: [case, command]
+    rows:
+      - [EXP-T01-a, show]

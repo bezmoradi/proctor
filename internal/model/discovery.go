@@ -36,6 +36,7 @@ type Discovery struct {
 	Implications []Implication    `yaml:"implications"`
 	Sequences    []Sequence       `yaml:"sequences"`
 	Faults       []Fault          `yaml:"faults"`
+	Expectations []string         `yaml:"expectations"`
 	Differential *Differential    `yaml:"differential"`
 	Catalogue    []CatalogueEntry `yaml:"catalogue"`
 }

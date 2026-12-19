@@ -174,6 +174,7 @@ var features = []feature{
 	{"discover.catalogue", "0.23.0"},
 	{"discover.checkpoints", "0.23.0"},
 	{"discover.differential", "0.23.0"},
+	{"discover.expectations", "0.23.0"},
 	{"discover.faults", "0.23.0"},
 	{"discover.implications", "0.23.0"},
 	{"discover.sequences", "0.23.0"},

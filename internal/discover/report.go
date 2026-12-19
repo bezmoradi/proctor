@@ -33,6 +33,7 @@ type Outcome struct {
 	Counterexamples []Counterexample     `json:"counterexamples"`
 	Catalogue       []CatalogueEntry     `json:"catalogue,omitempty"`
 	Faults          *FaultsOutcome       `json:"faults,omitempty"`
+	Expectations    *ExpectationsOutcome `json:"expectations,omitempty"`
 	Differential    *DifferentialOutcome `json:"differential,omitempty"`
 
 	Checkpoints                []Checkpoint                `json:"checkpoints,omitempty"`

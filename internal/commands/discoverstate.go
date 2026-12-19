@@ -81,3 +81,46 @@ func writeDiscoverStateFound(w io.Writer, out *discover.Outcome) {
 		}
 	}
 }
+
+func writeExpectations(w io.Writer, eo *discover.ExpectationsOutcome) {
+	if eo == nil {
+		return
+	}
+	fmt.Fprintf(w, "\n  expectations: %d changed one at a time: %d killed, %d check nothing, %d not mutated, %d inconclusive\n", len(eo.Results), eo.Killed, eo.ChecksNothing, eo.NotMutated, eo.Inconclusive)
+	for _, b := range eo.Baselines {
+		fmt.Fprintf(w, "    %s unchanged (%s): %s", safe(b.Scenario), safe(b.Specification), b.Status)
+		if a := b.Assertion; a != nil {
+			fmt.Fprintf(w, ": step %s: %s", safe(a.Step), safe(foundLine(*a)))
+		}
+		if b.Reason != "" {
+			fmt.Fprintf(w, ": %s", safe(cutLine(b.Reason)))
+		}
+		fmt.Fprintln(w)
+	}
+	for _, x := range eo.Results {
+		if x.Status == discover.ExpectationChecksNothing {
+			continue
+		}
+		fmt.Fprintf(w, "    %s step %s: %s%s: %s", safe(x.Scenario), safe(x.Step), safe(x.Label()), expectationChange(x), x.Status)
+		if x.Status != discover.ExpectationKilled && x.Reason != "" {
+			fmt.Fprintf(w, ": %s", safe(cutLine(x.Reason)))
+		}
+		fmt.Fprintln(w)
+	}
+	for _, x := range eo.Results {
+		if x.Status != discover.ExpectationChecksNothing {
+			continue
+		}
+		fmt.Fprintf(w, "\nCHECKS NOTHING  %s step %s: %s%s: %s\n", safe(x.Scenario), safe(x.Step), safe(x.Label()), expectationChange(x), x.Reason)
+	}
+}
+
+func expectationChange(x discover.Expectation) string {
+	switch {
+	case x.Mutated != "":
+		return " " + safe(cutLine(x.Original)) + " changed to " + safe(cutLine(x.Mutated))
+	case x.Original != "":
+		return " " + safe(cutLine(x.Original))
+	}
+	return ""
+}

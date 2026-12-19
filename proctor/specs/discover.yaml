@@ -963,3 +963,132 @@ scenarios:
             $.stdout_json.generator.campaign_sha256: 8d21a96a1f13a15bb648fee1bcac81919cf1f801d04328f72b40ac671e3ed2d4
             "$.stdout_json.provenance.sha256['proctor/environments/selfcheck/discover-replay-files/discovery.yaml']": 8d21a96a1f13a15bb648fee1bcac81919cf1f801d04328f72b40ac671e3ed2d4
             "$.stdout_json.provenance.sha256['proctor/environments/selfcheck/discover-replay-files/environments/base.yaml']": f1f1ca0591ebbcb9b8c37e39f3e882b8e344d0661a4528e0386475d4c734f618
+
+  - id: DSC-100
+    name: expectations changes each assertion of a scenario's steps one at a time in the copy, reports the ones under which the scenario still passes as checking nothing, exit 1, and leaves the specification in the repository as it was
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-expect-found/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: counterexample
+            $.stdout_json.complete: true
+            "$.stdout_json.provenance.sha256['proctor/environments/selfcheck/discover-expect-found/specs/items.yaml']": eb3be8781aa0dd6a1d2c78ebdd563f4d63446621bee8dcc9c2b9ca07d779e2ab
+            $.stdout_json.expectations.killed: 6
+            $.stdout_json.expectations.checks_nothing: 3
+            $.stdout_json.expectations.not_mutated: 1
+            $.stdout_json.expectations.inconclusive: 0
+            $.stdout_json.expectations.baselines: [{ scenario: EXP-001, specification: proctor/environments/selfcheck/discover-expect-found/specs/items.yaml, status: passed }]
+            $.stdout_json.expectations.results[0]: { scenario: EXP-001, specification: proctor/environments/selfcheck/discover-expect-found/specs/items.yaml, step: show, matcher: equal, path: $.exit_code, original: "0", mutated: "1", status: killed, assertion: { step: show, kind: equal, target: $.exit_code, message: "value differs: expected 1, got 0" } }
+            $.stdout_json.expectations.results[1].original: '"widget"'
+            $.stdout_json.expectations.results[1].mutated: '"widget~"'
+            $.stdout_json.expectations.results[1].status: killed
+            $.stdout_json.expectations.results[2]: { scenario: EXP-001, specification: proctor/environments/selfcheck/discover-expect-found/specs/items.yaml, step: show, matcher: at_least, path: $.stdout_json.items, original: "0", mutated: "1", status: checks_nothing, reason: the scenario still passed with this expectation changed }
+            $.stdout_json.expectations.results[3].matcher: at_most
+            $.stdout_json.expectations.results[3].status: killed
+            $.stdout_json.expectations.results[4].matcher: matches
+            $.stdout_json.expectations.results[4].original: '".+"'
+            $.stdout_json.expectations.results[4].mutated: '"(?:.+)."'
+            $.stdout_json.expectations.results[4].status: checks_nothing
+            $.stdout_json.expectations.results[5].matcher: contains
+            $.stdout_json.expectations.results[5].status: killed
+            $.stdout_json.expectations.results[6]: { scenario: EXP-001, specification: proctor/environments/selfcheck/discover-expect-found/specs/items.yaml, step: show, matcher: present, path: $.stdout_json.ok, status: not_mutated, reason: "it claims only that the path is there or not, with no value to change while keeping the matcher" }
+            $.stdout_json.expectations.results[7].status: killed
+            $.stdout_json.expectations.results[8]: { scenario: EXP-001, specification: proctor/environments/selfcheck/discover-expect-found/specs/items.yaml, step: tags, matcher: length, path: $.stdout_json.tags, bound: at_least, original: "1", mutated: "2", status: checks_nothing, reason: the scenario still passed with this expectation changed }
+            $.stdout_json.expectations.results[9]: { scenario: EXP-001, specification: proctor/environments/selfcheck/discover-expect-found/specs/items.yaml, step: tags, matcher: length, path: $.stdout_json.tags, bound: at_most, original: "2", mutated: "1", status: killed, assertion: { step: tags, kind: length, target: $.stdout_json.tags, message: "expected length 1, got 2" } }
+            $.stdout_json.counterexamples: []
+            $.stdout_json.summary: "changed the expectations of 1 scenario(s), one at a time: 6 expectation(s) killed, 3 check nothing, 1 not mutated, 0 inconclusive"
+          length: { $.stdout_json.expectations.results: 10 }
+          absent: [$.stdout_json.inconclusive, $.stdout_json.stopped]
+      - id: untouched
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/discover-expect-found/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 0
+            "$.stdout_json.report.sha256['proctor/environments/selfcheck/discover-expect-found/specs/items.yaml']": eb3be8781aa0dd6a1d2c78ebdd563f4d63446621bee8dcc9c2b9ca07d779e2ab
+      - id: terminal
+        do: cli.run
+        with: { command: discover-config-terminal, args: [proctor/environments/selfcheck/discover-expect-found/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 1 }
+          contains:
+            $.stdout_text:
+              - "  expectations: 10 changed one at a time: 6 killed, 3 check nothing, 1 not mutated, 0 inconclusive\n    EXP-001 unchanged (proctor/environments/selfcheck/discover-expect-found/specs/items.yaml): passed\n"
+              - "    EXP-001 step show: present $.stdout_json.ok: not_mutated: it claims only that the path is there or not, with no value to change while keeping the matcher\n"
+              - "CHECKS NOTHING  EXP-001 step show: at_least $.stdout_json.items 0 changed to 1: the scenario still passed with this expectation changed\n"
+              - "CHECKS NOTHING  EXP-001 step show: matches $.stdout_json.id \".+\" changed to \"(?:.+).\": the scenario still passed with this expectation changed\n"
+              - "CHECKS NOTHING  EXP-001 step tags: length $.stdout_json.tags at_least 1 changed to 2: the scenario still passed with this expectation changed\n"
+              - "RESULT: COUNTEREXAMPLE (exit 1, local, non-authoritative)"
+
+  - id: DSC-101
+    name: expectations whose every changed value fails the scenario are all killed, never steps and absent are reported as not mutated with the reason, and the run finds nothing, exit 0
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-expect-clean/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: no_counterexample
+            $.stdout_json.expectations.killed: 15
+            $.stdout_json.expectations.checks_nothing: 0
+            $.stdout_json.expectations.not_mutated: 3
+            $.stdout_json.expectations.inconclusive: 0
+            $.stdout_json.expectations.results[3].mutated: '"~"'
+            $.stdout_json.expectations.results[4].mutated: '{kind: "bolt", n: 3}'
+            $.stdout_json.expectations.results[8].claim: 0
+            $.stdout_json.expectations.results[13].mutated: '{kind: "nut", n: 6}'
+            $.stdout_json.expectations.results[14].mutated: '{where: {kind: "bolt"}, is: 2}'
+            $.stdout_json.expectations.results[16]: { scenario: EXP-010, specification: proctor/environments/selfcheck/discover-expect-clean/specs/items.yaml, step: steady, matcher: equal, path: $.exit_code, original: "1", status: not_mutated, reason: "a never step's expect says what must never hold, and a correct application shows the changed value no more than the written one, so a mutant that still passes says nothing" }
+            $.stdout_json.summary: "changed the expectations of 1 scenario(s), one at a time: 15 expectation(s) killed, 0 check nothing, 3 not mutated, 0 inconclusive"
+          length: { $.stdout_json.expectations.results: 18 }
+          absent: [$.stdout_json.inconclusive]
+
+  - id: DSC-102
+    name: a scenario listed in expectations that fails unchanged gets no mutant, and each of its expectations is inconclusive with the failure as the reason, exit 2
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-expect-baseline/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: inconclusive
+            $.stdout_json.expectations.baselines: [{ scenario: EXP-020, specification: proctor/environments/selfcheck/discover-expect-baseline/specs/items.yaml, status: failed, assertion: { step: broken, kind: equal, target: $.exit_code, message: "value differs: expected 0, got 1" } }]
+            $.stdout_json.expectations.inconclusive: 4
+            $.stdout_json.expectations.killed: 0
+            $.stdout_json.expectations.results[0]: { scenario: EXP-020, specification: proctor/environments/selfcheck/discover-expect-baseline/specs/items.yaml, step: show, matcher: equal, path: $.exit_code, original: "0", status: inconclusive, reason: "the scenario didn't pass unchanged, so no mutant of it can be judged: step broken failed: equal $.exit_code: value differs: expected 0, got 1" }
+            $.stdout_json.inconclusive: ["expectations of scenario EXP-020: the scenario didn't pass unchanged, so no mutant of it can be judged: step broken failed: equal $.exit_code: value differs: expected 0, got 1"]
+          length: { $.stdout_json.expectations.results: 4 }
+          none: { $.stdout_json.expectations.results: { status: killed } }
+
+  - id: DSC-103
+    name: validation refuses an expectations entry that names no scenario, a table or a table's case, a scenario listed twice, and an empty list (DSC-09)
+    steps:
+      - id: entries
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/discover-expect-invalid/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-09, path: proctor/environments/selfcheck/discover-expect-invalid/discovery.yaml, message: "expectations[1]: EXP-404 isn't a scenario in a listed specification; name a scenario's id" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-09, path: proctor/environments/selfcheck/discover-expect-invalid/discovery.yaml, message: "expectations lists EXP-030 twice (expectations[0] and expectations[2]); list it once" }
+            $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-09, path: proctor/environments/selfcheck/discover-expect-invalid/discovery.yaml, message: "expectations[3]: EXP-T01 is a table, whose expectations are shared by every row; name a scenario of its own" }
+            $.stdout_json.report.findings[3]: { kind: 3, rule: DSC-09, path: proctor/environments/selfcheck/discover-expect-invalid/discovery.yaml, message: "expectations[4]: EXP-T01-a is a case of table EXP-T01, whose expectations are the table's, shared by every row; name a scenario of its own" }
+          length: { $.stdout_json.report.findings: 4 }
+      - id: empty
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/discover-expect-empty/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.report.findings: [{ kind: 3, rule: DSC-09, path: proctor/environments/selfcheck/discover-expect-empty/discovery.yaml, message: "expectations lists no scenario; give at least one, or remove the key" }]
