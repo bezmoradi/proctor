@@ -1316,3 +1316,18 @@ scenarios:
             $.stdout_json.counterexamples[0].shrunk.row: '[gen-1-1, ''SSVK\}(Dk)b5G,-BwI@'']'
             $.stdout_json.counterexamples[0].shrink: { result: flaky, attempts: 12, reason: "run again after shrinking, the shrunk row passed, so the original row, which failed twice, is kept" }
           length: { $.stdout_json.counterexamples: 1 }
+
+  - id: DSC-117
+    name: shrinking trades an int column for a later one, making the earlier column simpler while the later goes to the end of its range, so a product that overflows shrinks to [21475, 100000], not a local minimum such as [25315, 84831]
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-shrink-trade/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.counterexamples[0].original.row: '[gen-1-26, "31394", "84831"]'
+            $.stdout_json.counterexamples[0].shrunk.row: '[gen-1-26, "21475", "100000"]'
+            $.stdout_json.counterexamples[0].shrink: { result: minimal, attempts: 72 }
+          length: { $.stdout_json.counterexamples: 1 }

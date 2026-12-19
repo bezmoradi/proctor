@@ -92,7 +92,7 @@ A checkpoint's prefixes, a sequence and a scenario with a fault's step added fir
 
 ## Shrinking
 
-Shrinking tries simpler rows, one column at a time, and keeps one only when it fails the same assertion, the same step, kind and path, as the counterexample. After a kept try, the next try is the same one again on the simpler value, such as halfway again for an `int`, before the column's later tries. Each try is a run with a fresh row through the table's cleanup, so the instance stays up. A try the checks refuse doesn't count against `budget.shrink`, the most runs a counterexample may take; a try already made isn't made again.
+Shrinking tries simpler rows, one column at a time, and keeps one only when it fails the same assertion, the same step, kind and path, as the counterexample. After a kept try, the next try is the same one again on the simpler value, such as halfway again for an `int`, before the column's later tries. After each `int` column's own tries come its trades with each later `int` column: the column's tries again, each with the later column at the end of its range on the side of its value, `max` when the value is at least the value nearest 0 and `min` otherwise. Rows are compared column by column ([How a run goes](#how-a-run-goes)), so a row whose earlier column is simpler is simpler even when a later one grows: with a failure that needs `qty × unit` at least 2³¹, `[21612, 99366]` becomes `[21475, 100000]`, which the later column's own tries then can't make simpler. Each try is a run with a fresh row through the table's cleanup, so the instance stays up. A try the checks refuse doesn't count against `budget.shrink`, the most runs a counterexample may take; a try already made isn't made again.
 
 | Domain | Tries, in order |
 |---|---|

@@ -932,28 +932,27 @@ type attempt struct {
 	stop    string
 }
 
+type rowMove func(cur []value) func(k int) ([]value, bool)
+
 func (e *engine) shrinkRow(ctx context.Context, fam *family, start *row, budget int, try func(*row) attempt) (*row, Shrink) {
 	cur := start
 	tried := map[string]bool{cur.key: true}
 	s := Shrink{Result: ShrinkMinimal}
-	for {
-		improved := false
-		for ci, col := range fam.cols {
-			next := col.candidates(cur.vals[ci])
+	pass := func(moves []rowMove) (improved bool, done bool) {
+		for _, move := range moves {
+			next := move(cur.vals)
 			for k := 0; ; k++ {
-				v, ok := next(k)
+				vals, ok := next(k)
 				if !ok {
 					break
 				}
-				if col.file != nil && (v.file == nil || v.file.problem != "") {
+				if vals == nil {
 					continue
 				}
-				vals := slices.Clone(cur.vals)
-				vals[ci] = v
 				cand, err := e.build(fam, cur.id, cur.seed, vals)
 				if err != nil {
 					s.Result, s.Reason = ShrinkStopped, err.Error()
-					return cur, s
+					return improved, true
 				}
 				if tried[cand.key] {
 					continue
@@ -961,11 +960,11 @@ func (e *engine) shrinkRow(ctx context.Context, fam *family, start *row, budget 
 				tried[cand.key] = true
 				if s.Attempts >= budget {
 					s.Result = ShrinkBudgetSpent
-					return cur, s
+					return improved, true
 				}
 				if why := e.haltReason(ctx); why != "" {
 					s.Result, s.Reason = ShrinkStopped, why
-					return cur, s
+					return improved, true
 				}
 				t := try(cand)
 				if !t.counted {
@@ -974,23 +973,81 @@ func (e *engine) shrinkRow(ctx context.Context, fam *family, start *row, budget 
 				s.Attempts++
 				if t.stop != "" {
 					s.Result, s.Reason = ShrinkStopped, t.stop
-					return cur, s
+					return improved, true
 				}
 				if t.keep {
 					cur, improved = cand, true
-					next = col.candidates(cur.vals[ci])
+					next = move(cur.vals)
 					k--
 				}
 				if why := e.haltReason(ctx); why != "" {
 					s.Result, s.Reason = ShrinkStopped, why
-					return cur, s
+					return improved, true
 				}
 			}
 		}
-		if !improved {
+		return improved, false
+	}
+	moves := fam.moves()
+	for {
+		if improved, done := pass(moves); done || !improved {
 			return cur, s
 		}
 	}
+}
+
+func (f *family) moves() []rowMove {
+	var out []rowMove
+	for ci := range f.cols {
+		out = append(out, f.columnMove(ci))
+		out = append(out, f.tradeMoves(ci)...)
+	}
+	return out
+}
+
+func (f *family) columnMove(ci int) rowMove {
+	col := f.cols[ci]
+	return func(cur []value) func(k int) ([]value, bool) {
+		next := col.candidates(cur[ci])
+		return func(k int) ([]value, bool) {
+			v, ok := next(k)
+			if !ok || col.file != nil && (v.file == nil || v.file.problem != "") {
+				return nil, ok
+			}
+			vals := slices.Clone(cur)
+			vals[ci] = v
+			return vals, true
+		}
+	}
+}
+
+func (f *family) tradeMoves(i int) []rowMove {
+	simpler := f.cols[i]
+	if simpler.dom.Int == nil {
+		return nil
+	}
+	var out []rowMove
+	for j := i + 1; j < len(f.cols); j++ {
+		if d := f.cols[j].dom.Int; d != nil {
+			out = append(out, func(cur []value) func(k int) ([]value, bool) {
+				far := *d.Max
+				if cur[j].num < nearestZero(*d.Min, *d.Max) {
+					far = *d.Min
+				}
+				next := simpler.candidates(cur[i])
+				return func(k int) ([]value, bool) {
+					v, ok := next(k)
+					if !ok {
+						return nil, false
+					}
+					vals := slices.Clone(cur)
+					vals[i], vals[j] = v, value{num: far}
+					return vals, true
+				}
+			})
+		}
+	}
+	return out
 }
 
 func (e *engine) rowFrom(r *tableRef, id string, saved Row) (*row, error) {
