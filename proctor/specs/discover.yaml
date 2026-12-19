@@ -1559,3 +1559,18 @@ scenarios:
               - { case: gen-1-27, reason: "column items: its list couldn't be written as JSON text: json: unsupported value: NaN" }
               - { case: gen-1-30, reason: "column items: its list couldn't be written as JSON text: json: unsupported value: NaN" }
               - { case: gen-1-40, reason: "column items: its list couldn't be written as JSON text: json: unsupported value: NaN" }
+
+  - id: DSC-132
+    name: shrinking a list of 300 texts of 400 characters builds each item's tries only as they run, so proctor discover stays under 120 MB, where building them all first took about 300 MB
+    steps:
+      - id: memory
+        do: cli.run
+        with: { command: discover-config-terminal, args: [proctor/environments/selfcheck/discover-list-memory/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 1 }
+          contains:
+            $.stdout_text:
+              - "COUNTEREXAMPLE  SIZE-T01 case gen-1-1 (seed 1): step case: equal $.exit_code: value differs: expected 0, got 1\n"
+              - "RESULT: COUNTEREXAMPLE (exit 1, local, non-authoritative)\n"
+          at_most: { $.max_rss_kib: 122880 }

@@ -1,0 +1,3 @@
+specifications:
+  - id: sizes
+    path: specs/sizes.yaml

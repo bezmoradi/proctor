@@ -1,0 +1,7 @@
+version: 1
+seeds: [1]
+budget: { cases: 1, wall: 5m, shrink: 3 }
+cases:
+  - table: SIZE-T01
+    domains:
+      items: { list: { of: { text: { min: 400, max: 400, classes: [unicode] } }, min: 300, max: 300 } }
