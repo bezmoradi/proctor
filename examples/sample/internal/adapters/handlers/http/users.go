@@ -87,7 +87,13 @@ func (router router) ShowUserHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	router.respond(w, http.StatusOK, api.Response{Message: "Fetched user successfully", Data: api.NewUser(result)})
+	user := api.NewUser(result)
+	if avatar, err := router.avatars.URL(r.Context(), result.ID); err != nil {
+		router.logger.Warn("avatar unavailable", "user", result.ID, "error", err)
+	} else {
+		user.AvatarURL = &avatar
+	}
+	router.respond(w, http.StatusOK, api.Response{Message: "Fetched user successfully", Data: user})
 }
 
 func (router router) UpdateUserHandler(w http.ResponseWriter, r *http.Request) {

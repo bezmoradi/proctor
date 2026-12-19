@@ -95,7 +95,8 @@ func (ix catalogueIndex) classify(ref string) (kind string, ids []string) {
 	return "", nil
 }
 
-func (e *engine) catalogue(base *integrity.Report) {
+func (e *engine) catalogue() {
+	base := e.base
 	entries := e.out.Catalogue
 	if len(entries) == 0 {
 		return
@@ -159,7 +160,7 @@ func (e *engine) runCatalogue(base *integrity.Report, want map[string]bool) (map
 			specs = append(specs, runner.SpecFile{Path: sf.Path, Spec: &cp})
 		}
 	}
-	run, err := e.p.Run(e.wall, e.dir, e.env, base, specs)
+	run, err := e.run(e.wall, base, specs, false, nil)
 	if err != nil {
 		if se, ok := errors.AsType[*runner.SetupError](err); ok && (se.ExitCode == runner.ExitInvalid || se.ExitCode == runner.ExitIntegrity) {
 			fill(rowResult{status: rowDiscarded, reason: "refused by the drivers' checks: " + strings.Join(se.Msgs, "; ")})
@@ -283,32 +284,23 @@ func entryResult(checks []Check) string {
 	return CatalogueDrift
 }
 
-func (o *Outcome) finishCatalogue(cases bool) {
+func (o *Outcome) catalogueResult() keyResult {
 	if o.Catalogue == nil {
-		return
+		return keyResult{}
 	}
-	var checked, failed, drift int
+	var k keyResult
+	var checked, drift int
 	for _, en := range o.Catalogue {
 		switch en.Result {
 		case CatalogueChecked:
 			checked++
 		case CatalogueCounterexample:
-			failed++
+			k.found++
 		default:
 			drift++
-			o.Inconclusive = append(o.Inconclusive, fmt.Sprintf("catalogue %s: none of its checks ran to a pass or a failure, so nothing checked the requirement in this run", en.ID))
+			k.inconclusive = append(k.inconclusive, fmt.Sprintf("catalogue %s: none of its checks ran to a pass or a failure, so nothing checked the requirement in this run", en.ID))
 		}
 	}
-	line := fmt.Sprintf("ran the checks of %d catalogue requirement(s): %d checked, %d counterexample, %d drift", len(o.Catalogue), checked, failed, drift)
-	if cases {
-		o.Summary += "; " + line
-	} else {
-		o.Summary = line
-	}
-	switch {
-	case failed > 0 || len(o.Counterexamples) > 0:
-		o.ExitCode = 1
-	case len(o.Inconclusive) > 0:
-		o.ExitCode = 2
-	}
+	k.summary = fmt.Sprintf("ran the checks of %d catalogue requirement(s): %d checked, %d counterexample, %d drift", len(o.Catalogue), checked, k.found, drift)
+	return k
 }

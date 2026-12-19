@@ -1,7 +1,6 @@
 package discover
 
 import (
-	"bytes"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -18,6 +17,7 @@ type fileSource struct {
 type fileValue struct {
 	edits   []fileEdit
 	content []byte
+	problem string
 }
 
 type pathStep struct {
@@ -79,7 +79,7 @@ func (f *fileSource) parse() (*yaml.Node, error) {
 func (f *fileSource) edited(g *gen, n int) *fileValue {
 	doc, err := f.parse()
 	if err != nil {
-		return nil
+		return &fileValue{problem: err.Error()}
 	}
 	var edits []fileEdit
 	for i := range n {
@@ -96,7 +96,7 @@ func (f *fileSource) edited(g *gen, n int) *fileValue {
 func (f *fileSource) apply(edits []fileEdit) *fileValue {
 	doc, err := f.parse()
 	if err != nil {
-		return nil
+		return &fileValue{problem: err.Error()}
 	}
 	for _, e := range edits {
 		if !applyEdit(doc.Content[0], e) {
@@ -107,16 +107,11 @@ func (f *fileSource) apply(edits []fileEdit) *fileValue {
 }
 
 func rendered(doc *yaml.Node, edits []fileEdit) *fileValue {
-	var buf bytes.Buffer
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
-	if err := enc.Encode(doc); err != nil {
-		return nil
+	content, err := encodeYAML(doc)
+	if err != nil {
+		return &fileValue{edits: edits, problem: err.Error()}
 	}
-	if err := enc.Close(); err != nil {
-		return nil
-	}
-	return &fileValue{edits: edits, content: buf.Bytes()}
+	return &fileValue{edits: edits, content: content}
 }
 
 type spot struct {

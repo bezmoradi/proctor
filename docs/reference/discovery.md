@@ -63,7 +63,7 @@ A name the file gives is looked up in the specifications the manifest lists: a s
 |---|---|---|
 | `version` | The format's version | `1`; required |
 | `seeds` | The seeds generation starts from; each seed gives the same cases every time | 1 to 16 distinct whole numbers, each 1 to 9223372036854775807; required with `cases`, `sequences` or `differential`, refused without them |
-| `budget` | `cases`, the most generated cases to run for each seed; `wall`, the longest the campaign may take; `shrink`, the most runs spent shrinking each counterexample | All three required: `cases` 1 to 10000, `wall` a duration (`ms`, `s` or `m`) from `1s` to `1440m`, `shrink` 0 to 10000; required with `seeds`; refused without `cases`, `sequences` or `differential` |
+| `budget` | `cases`, the most generated cases to run for each seed, for `cases` and for `sequences` each; `wall`, the longest the campaign may take; `shrink`, the most runs spent shrinking each counterexample | All three required: `cases` 1 to 10000, `wall` a duration (`ms`, `s` or `m`) from `1s` to `1440m`, `shrink` 0 to 10000; required with `seeds`; refused without `cases`, `sequences` or `differential` |
 | `cases` | Tables whose cases are generated, one entry per table | See [Cases](#cases) |
 | `checkpoints` | Scenarios after each of whose steps the environment invariants are checked | Distinct scenario ids, not tables |
 | `implications` | Claims that must hold on a step's fact whenever a condition on it holds | See [Implications](#implications) |
@@ -112,15 +112,15 @@ A name the file gives is looked up in the specifications the manifest lists: a s
 |---|---|---|
 | `id` | The entry's id | Required, unique among faults; a scenario id's form |
 | `driver` | The fake that makes the fault | Required; a driver `proctor.yaml` declares with `official: fake` |
-| `fail` or `respond` | The arguments of the fake's `fail` or `respond` step ([Fakes](drivers/fakes.md)) | Exactly one, a non-empty mapping; the fake checks its arguments when it gets them |
-| `scenarios` | The scenarios the fault is added to | 1 to 100 distinct scenarios |
+| `fail` or `respond` | The arguments of the fake's `fail` or `respond` step ([Fakes](drivers/fakes.md#faults-and-answers)) | Exactly one, a non-empty mapping; the fake's own checks refuse wrong arguments when `proctor discover` runs the step, which discards that fault's runs |
+| `scenarios` | The scenarios, or table cases, the fault is added to | 1 to 100 distinct scenarios |
 | `expect` | `pass`, when each scenario must still pass with the fault, or `fail`, when it must fail as it declares | Required |
 
 ### Differential
 
 | Key | What it holds | Limits |
 |---|---|---|
-| `reference.environment_var` | The environment variables that start the reference instead of the application | Required; names of capital letters, digits and `_`, not starting with a digit |
+| `reference.environment_var` | The environment variables that start the reference instead of the application | Required; names of capital letters, digits and `_`, not starting with a digit, and not starting `PROCTOR_`, since Proctor sets those for each instance |
 | `compare` | Paths into each step's fact compared between the two | 1 to 50 distinct paths starting `$.` |
 | `cases` | Tables whose generated cases run against both | Required; distinct table ids, each with an entry in `cases` |
 
@@ -134,4 +134,4 @@ A name the file gives is looked up in the specifications the manifest lists: a s
 
 ## How proctor discover runs it
 
-`proctor discover` runs the campaign's `catalogue` and `cases`, in local mode only, against the application from a copy of the working tree. It runs the catalogue's checks first, once each, and reports each entry as `checked`, `counterexample` when one of its checks FAILs, or `drift` when none ran to a pass or a failure, which makes the run inconclusive ([Catalogue checks](../guides/discovery.md#catalogue-checks)). Then, for each seed, it generates `budget.cases` rows, split evenly between the tables of `cases`, runs them, and shrinks each counterexample in at most `budget.shrink` runs. When the campaign has a `budget`, all of it, the catalogue's checks included, runs within `budget.wall` from the end of the environment's `up`. [Discovering cases](../guides/discovery.md) covers choosing domains, the values each one gives, what counts as a counterexample or a discard, shrinking, reading the result, and replaying and promoting what it finds.
+`proctor discover` runs every key of the campaign, in local mode only, against the application from a copy of the working tree, in this order: the catalogue's checks, the checkpoints, the scenarios and tables implications name that nothing ran yet, the sequences, the generated rows of `cases`, the scenarios with a fault, and the comparison with the reference, which runs in a second copy. For each seed it generates `budget.cases` rows, split evenly between the tables of `cases`, and `budget.cases` sequences, split evenly between the sequence entries; it shrinks each counterexample of a table, a sequence or a difference in at most `budget.shrink` runs, and, when the campaign has a `budget`, runs all of it within `budget.wall` from the end of the environment's `up`. [Discovering cases](../guides/discovery.md) covers how each key runs, what counts as a counterexample or a discard, reading the result, and replaying and promoting what it finds.

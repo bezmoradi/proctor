@@ -1,0 +1,11 @@
+version: 1
+seeds: [1]
+budget: { cases: 8, wall: 3m, shrink: 40 }
+cases:
+  - table: DIF-T01
+    domains:
+      word: { text: { min: 1, max: 20, classes: [ascii] } }
+differential:
+  reference: { environment_var: { DIFF_IMPL: x7broken } }
+  compare: [$.stdout_text]
+  cases: [DIF-T01]

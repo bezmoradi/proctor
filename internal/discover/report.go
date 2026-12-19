@@ -18,27 +18,38 @@ const (
 )
 
 type Outcome struct {
-	Prepare         *workcopy.Script `json:"prepare,omitempty"`
-	Logs            string           `json:"logs,omitempty"`
-	Up              *workcopy.Script `json:"up,omitempty"`
-	Down            *workcopy.Script `json:"down,omitempty"`
-	LeftRunning     []string         `json:"left_running,omitempty"`
-	Generator       Generator        `json:"generator"`
-	Seeds           []int64          `json:"seeds"`
-	Budget          Budget           `json:"budget"`
-	Complete        bool             `json:"complete"`
-	Truncated       string           `json:"truncated,omitempty"`
-	Families        []Family         `json:"families"`
-	Executed        int              `json:"executed"`
-	Counterexamples []Counterexample `json:"counterexamples"`
-	Catalogue       []CatalogueEntry `json:"catalogue,omitempty"`
-	Replayed        []Replayed       `json:"replayed,omitempty"`
-	Promoted        []Promoted       `json:"promoted,omitempty"`
-	Inconclusive    []string         `json:"inconclusive,omitempty"`
-	Stopped         string           `json:"stopped,omitempty"`
-	Leftovers       []string         `json:"leftovers,omitempty"`
-	Summary         string           `json:"summary"`
-	ExitCode        int              `json:"exit_code"`
+	Prepare         *workcopy.Script     `json:"prepare,omitempty"`
+	Logs            string               `json:"logs,omitempty"`
+	Up              *workcopy.Script     `json:"up,omitempty"`
+	Down            *workcopy.Script     `json:"down,omitempty"`
+	LeftRunning     []string             `json:"left_running,omitempty"`
+	Generator       Generator            `json:"generator"`
+	Seeds           []int64              `json:"seeds"`
+	Budget          *Budget              `json:"budget,omitempty"`
+	Complete        bool                 `json:"complete"`
+	Truncated       string               `json:"truncated,omitempty"`
+	Families        []Family             `json:"families"`
+	Executed        int                  `json:"executed"`
+	Counterexamples []Counterexample     `json:"counterexamples"`
+	Replayed        []Replayed           `json:"replayed,omitempty"`
+	Promoted        []Promoted           `json:"promoted,omitempty"`
+	Catalogue       []CatalogueEntry     `json:"catalogue,omitempty"`
+	Faults          *FaultsOutcome       `json:"faults,omitempty"`
+	Differential    *DifferentialOutcome `json:"differential,omitempty"`
+
+	Checkpoints                []Checkpoint                `json:"checkpoints,omitempty"`
+	Implications               []Implication               `json:"implications,omitempty"`
+	ImplicationCounterexamples []ImplicationCounterexample `json:"implication_counterexamples,omitempty"`
+	Sequences                  []Sequence                  `json:"sequences,omitempty"`
+	SequenceCounterexamples    []SequenceCounterexample    `json:"sequence_counterexamples,omitempty"`
+	SequenceReplayed           []SequenceReplayed          `json:"sequence_replayed,omitempty"`
+	SequencePromoted           []SequencePromoted          `json:"sequence_promoted,omitempty"`
+
+	Inconclusive []string `json:"inconclusive,omitempty"`
+	Stopped      string   `json:"stopped,omitempty"`
+	Leftovers    []string `json:"leftovers,omitempty"`
+	Summary      string   `json:"summary"`
+	ExitCode     int      `json:"exit_code"`
 
 	hidden []string
 }

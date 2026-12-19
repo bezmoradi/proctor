@@ -3,8 +3,9 @@ package api
 import "github.com/bezmoradi/proctor/examples/sample/internal/core/user/domain"
 
 type User struct {
-	ID   string `json:"id"`
-	Name string `json:"name,omitempty"`
+	ID        string  `json:"id"`
+	Name      string  `json:"name,omitempty"`
+	AvatarURL *string `json:"avatar_url,omitempty"`
 }
 
 func NewUser(u domain.User) User {

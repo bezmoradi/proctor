@@ -1,0 +1,5 @@
+version: 1
+routes:
+  - id: avatar
+    match: { method: GET, path: "/v1/avatars/{id}" }
+    respond: { json: { url: "https://avatars.example.test/{{path.id}}.png" } }

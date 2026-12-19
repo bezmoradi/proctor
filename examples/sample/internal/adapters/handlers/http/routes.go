@@ -16,14 +16,16 @@ type router struct {
 	engine       *http.ServeMux
 	globalPrefix string
 	service      ports.UserServiceInterface
+	avatars      ports.AvatarSource
 	logger       shared.Logger
 }
 
-func NewRouter(service ports.UserServiceInterface, logger shared.Logger) http.Handler {
+func NewRouter(service ports.UserServiceInterface, avatars ports.AvatarSource, logger shared.Logger) http.Handler {
 	r := &router{
 		engine:       http.NewServeMux(),
 		globalPrefix: "/api/v1",
 		service:      service,
+		avatars:      avatars,
 		logger:       logger,
 	}
 	r.registerUserRoutes()

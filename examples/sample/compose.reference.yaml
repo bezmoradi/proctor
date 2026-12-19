@@ -1,0 +1,4 @@
+services:
+  app:
+    image: ${APP_IMAGE:?APP_IMAGE names the local image to start as the app}
+    pull_policy: never

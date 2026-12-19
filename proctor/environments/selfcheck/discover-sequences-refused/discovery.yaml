@@ -1,0 +1,8 @@
+version: 1
+seeds: [1]
+budget: { cases: 4, wall: 3m, shrink: 20 }
+sequences:
+  - id: user-lifecycle
+    from: USR-SEQ
+    operations: [create, rename, read]
+    length: { min: 2, max: 6 }

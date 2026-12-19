@@ -257,6 +257,7 @@ type StepResult struct {
 	Repetitions    []Repetition `json:"repetitions,omitempty"`
 	Assertions     []Assertion  `json:"assertions,omitempty"`
 	Saved          []string     `json:"saved,omitempty"`
+	Implied        []Implied    `json:"-"`
 
 	AfterSkippedAct bool `json:"after_skipped_act,omitempty"`
 
@@ -542,6 +543,9 @@ type Options struct {
 	Queue         *Queue
 	Scrub         *SharedScrub
 	Screenshots   string
+	KeepFacts     bool
+	Implications  []model.Implication
+	Derived       bool
 }
 
 type Progress struct {
@@ -637,6 +641,7 @@ type Runner struct {
 	ownDir     string
 	fix        *fixtureState
 	fixCreds   map[string]model.CredentialSource
+	implying   []model.Implication
 }
 
 func credKey(identity, variant string) string { return identity + "\x00" + variant }
@@ -730,7 +735,7 @@ func newRunner(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Option
 			return nil, err
 		}
 	}
-	guards := checkDescribed(cfg, specs, infos, sess.entries(), opt.Subset, &probs)
+	guards := checkDescribed(cfg, specs, infos, sess.entries(), opt.Subset, opt.Derived, &probs)
 	if err := probs.err(r.scrub); err != nil {
 		sess.close()
 		return nil, err
@@ -751,7 +756,7 @@ func newRunner(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Option
 	return r, nil
 }
 
-func checkDescribed(cfg *model.Config, specs []SpecFile, infos map[model.StepRef]model.StepInfo, entries map[string][]model.PolicyEntry, subset bool, probs *problems) map[model.StepRef][]model.StepRef {
+func checkDescribed(cfg *model.Config, specs []SpecFile, infos map[model.StepRef]model.StepInfo, entries map[string][]model.PolicyEntry, subset, derived bool, probs *problems) map[model.StepRef][]model.StepRef {
 	rep := &integrity.Report{Config: cfg, Subset: subset}
 	for _, f := range specs {
 		if f.Spec != nil {
@@ -760,6 +765,9 @@ func checkDescribed(cfg *model.Config, specs []SpecFile, infos map[model.StepRef
 	}
 	rep.ApplyStepInfo(infos, entries)
 	for _, f := range rep.Findings {
+		if derived && f.Rule == derivedUnjudged {
+			continue
+		}
 		code := ExitInvalid
 		if f.Kind == integrity.Violation {
 			code = ExitIntegrity
@@ -1128,6 +1136,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 			began := time.Now()
 			r.progress(Progress{Index: n, Total: total, ID: sc.ID, Table: tableLabel})
 			r.at, r.atStep = at, ""
+			r.implying = r.implicationsFor(sc)
 			if stopAll == "" && !sameTable(f.Spec.Scenarios, i, i-1) {
 				r.revive(ctx, r.at)
 			}
@@ -1580,7 +1589,7 @@ func (r *Runner) tableCase(ctx context.Context, p string, sc model.Scenario, run
 
 func (r *Runner) tableCaseSteps(ctx context.Context, p string, sc model.Scenario, runID string, g *tableGroup, hs *handleSet) (ScenarioResult, expr.Vars) {
 	res := ScenarioResult{ID: sc.ID, Name: sc.Name, Spec: p, Result: Pass}
-	keep := r.wantsTranscript(sc)
+	keep := r.keepsFacts(sc)
 	if !g.ran {
 		g.ran, g.ok = true, true
 		g.vars = r.baseVars(r.runScope(p, runID) + "-" + sc.Case.RunScope)
@@ -1657,7 +1666,7 @@ func (r *Runner) scenario(ctx context.Context, p string, sc model.Scenario, runI
 	vars := r.baseVars(r.runScope(p, runID) + "-" + sc.ID)
 	addUUIDs(vars, scenarioUUIDs(sc))
 	hs := newHandleSet()
-	keep := r.wantsTranscript(sc)
+	keep := r.keepsFacts(sc)
 	stop, failed, skippedAct := "", false, false
 	run := func(i int, st model.Step, phase string) {
 		if stop != "" {
@@ -1834,7 +1843,7 @@ func (r *Runner) cleanupSteps(ctx context.Context, p string, sc model.Scenario, 
 	if len(steps) == 0 {
 		return
 	}
-	keep := r.wantsTranscript(sc)
+	keep := r.keepsFacts(sc)
 	clean := earlierPassed
 	passed := map[string]bool{}
 	ran := ranSteps{}

@@ -1,0 +1,28 @@
+version: 1
+seeds: [1, 2]
+budget: { cases: 20, wall: 15m, shrink: 50 }
+cases:
+  - table: USR-T01
+    domains:
+      name: { text: { min: 1, max: 100, classes: [ascii, unicode, spaces] } }
+    required: [name.min, name.max, name.unicode, name.spaces]
+    max_discard: 0.2
+checkpoints: [USR-STATE-01]
+implications:
+  - id: read-says-fetched
+    on: USR-T01
+    if: { $.status: 200 }
+    then: { equal: { $.body.message: Fetched user successfully } }
+  - id: rename-answers-the-user
+    on: USR-STATE-01
+    if: { $.body.message: User updated successfully }
+    then: { equal: { $.status: 200 }, present: [$.body.data.id, $.body.data.name] }
+sequences:
+  - id: user-lifecycle
+    from: USR-SEQ-01
+    operations: [create, rename, read]
+    length: { min: 2, max: 6 }
+faults:
+  - { id: avatars-down, driver: avatars, fail: { route: avatar, status: 503 }, scenarios: [USR-001, USR-002], expect: pass }
+  - { id: avatars-slow, driver: avatars, fail: { route: avatar, delay: 3s }, scenarios: [USR-002], expect: pass }
+  - { id: avatars-down-noticed, driver: avatars, fail: { route: avatar, status: 503 }, scenarios: [AVT-001], expect: fail }

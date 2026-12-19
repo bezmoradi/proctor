@@ -72,7 +72,7 @@ deps:
   mutate:
     mayDependOn: [lifecycle, model, runner, workcopy]
   discover:
-    mayDependOn: [integrity, lifecycle, model, runner, workcopy]
+    mayDependOn: [expr, integrity, lifecycle, model, runner, workcopy]
     canUse: [yaml]
   mutreport:
     mayDependOn: [model, mutate]

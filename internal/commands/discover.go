@@ -14,8 +14,10 @@ import (
 	"github.com/spf13/cobra"
 
 	"proctor/internal/discover"
+	"proctor/internal/expr"
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
+	"proctor/internal/model"
 	"proctor/internal/runner"
 	"proctor/internal/workcopy"
 )
@@ -36,7 +38,7 @@ func newDiscoverCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o discoverOptions
 	cmd := &cobra.Command{
 		Use:   "discover",
-		Short: "Run the discovery campaign's catalogue checks and generated table cases against the application from a copy of the working tree, and report each counterexample, shrunk, and each requirement nothing checked",
+		Short: "Run the discovery campaign's generated table cases, faults and comparison with a reference against the application from a copy of the working tree, and report each counterexample",
 		Example: `  proctor discover
   proctor discover --report /tmp/discover.json
   proctor discover --replay /tmp/discover.json --promote /tmp/found`,
@@ -49,7 +51,7 @@ func newDiscoverCmd(stdout, stderr io.Writer) *cobra.Command {
 	f := cmd.Flags()
 	f.StringVar(&o.report, "report", "", "where to write the JSON report, with mode 0600")
 	f.StringVar(&o.replay, "replay", "", "run again the counterexamples a report of proctor discover holds, row for row, instead of generating cases")
-	f.StringVar(&o.promote, "promote", "", "write each counterexample's shrunk row as YAML to this folder, outside the repository and new or empty, and run it again without the generator")
+	f.StringVar(&o.promote, "promote", "", "write each counterexample's shrunk row or faulted scenario as YAML to this folder, outside the repository and new or empty, and run it again from there")
 	f.DurationVar(&o.upTimeout, "up-timeout", 45*time.Minute, "time limit for the prepare and up scripts")
 	f.DurationVar(&o.downTimeout, "down-timeout", 10*time.Minute, "time limit for the down script")
 	f.DurationVar(&o.readyTimeout, "ready-timeout", 30*time.Second, "how long to wait for every driver to report its target ready")
@@ -89,7 +91,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	if o.upTimeout <= 0 || o.downTimeout <= 0 || o.readyTimeout <= 0 {
 		return refuse("--up-timeout, --down-timeout and --ready-timeout must be positive")
 	}
-	var replay []discover.Counterexample
+	var replay savedReport
 	if o.replay != "" {
 		var err error
 		if replay, err = readDiscoverReport(o.replay); err != nil {
@@ -149,21 +151,53 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 			return write(w, stderr, asJSON, "DISCOVER", rep, dc, code, resultName(code))
 		})
 	}
-	if keys := unrunKeys(rep); len(keys) > 0 {
-		return refuse(rep.DiscoveryPath + " has " + strings.Join(keys, ", ") + ", which this build of proctor discover doesn't run; it runs only cases and catalogue")
+	diff := rep.Discovery.Differential
+	if len(replay.differences) > 0 && diff == nil {
+		return refuse("--replay " + o.replay + " holds differences from a reference, but " + rep.DiscoveryPath + " has no differential, so there is no reference to start")
 	}
-	ci, err := openCopyInstance(ctx, rep, repo.Dir(), "proctor-discover", copyTimes{up: o.upTimeout, down: o.downTimeout, ready: o.readyTimeout, start: o.startTimeout, inImages: o.inImages}, stderr)
+	times := copyTimes{up: o.upTimeout, down: o.downTimeout, ready: o.readyTimeout, start: o.startTimeout, inImages: o.inImages}
+	ci, err := openCopyInstance(ctx, rep, repo.Dir(), "proctor-discover", times, stderr)
 	if err != nil {
 		return refuse(err.Error())
 	}
 	defer ci.release()
+	if o.replay == "" {
+		ci.opt.Implications = rep.Discovery.Implications
+	}
 	plan := discover.Plan{
 		RepoDir: repo.Dir(), Files: files, ConfigPath: rep.ConfigPath, SharedDir: ci.shared, Copy: ci.env,
-		Prepare: ci.prepare, PrepareLock: ci.prepareLock, Campaign: rep.Discovery, Replay: replay, ReplayFrom: o.replay, Promote: promote,
+		Prepare: ci.prepare, PrepareLock: ci.prepareLock, Campaign: rep.Discovery, Replay: replay.counterexamples, ReplaySeqs: replay.sequences, ReplayFrom: o.replay, Promote: promote,
+		ReplayFaults: replay.faults, ReplayDifferences: replay.differences,
 		Describe: assertionText,
-		Run: func(ctx context.Context, dir string, env map[string]string, rep *integrity.Report, specs []runner.SpecFile) (*runner.Outcome, error) {
+		Run: func(ctx context.Context, dir string, env map[string]string, rep *integrity.Report, specs []runner.SpecFile, derived bool) (*runner.Outcome, error) {
+			ci.opt.Derived = derived
 			return ci.run(ctx, rep, specs, dir, env, true)
 		},
+	}
+	scrubs := []*runner.SharedScrub{ci.opt.Scrub}
+	if diff != nil && (o.replay == "" || len(replay.differences) > 0) {
+		rc, err := openCopyInstance(ctx, rep, repo.Dir(), "proctor-discover-reference", times, stderr)
+		if err != nil {
+			return refuse("the reference: " + err.Error())
+		}
+		defer rc.release()
+		for _, name := range sortedNames(diff.Reference.EnvironmentVar) {
+			rc.env.Env = append(rc.env.Env, name+"="+diff.Reference.EnvironmentVar[name])
+		}
+		ci.opt.KeepFacts, rc.opt.KeepFacts = true, true
+		scrubs = append(scrubs, rc.opt.Scrub)
+		plan.Reference = &discover.Reference{Copy: rc.env, Run: func(ctx context.Context, dir string, env map[string]string, rep *integrity.Report, specs []runner.SpecFile, derived bool) (*runner.Outcome, error) {
+			rc.opt.Derived = derived
+			return rc.run(ctx, rep, specs, dir, env, true)
+		}}
+		plan.Select, plan.Equal = selectFact, expr.Equal
+		plan.Show = func(v any) string {
+			text := expr.ToText(v)
+			for _, sc := range scrubs {
+				text = sc.Clean(text)
+			}
+			return text
+		}
 	}
 	if !o.noProgress {
 		plan.Progress = func(line string) { fmt.Fprintln(stderr, "proctor discover: "+safe(line)) }
@@ -179,6 +213,9 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		return reportRefusal(o.report, false, o.json, exitError, err.Error(), stdout, stderr)
 	}
 	fillScriptTails(ci.opt.Scrub, append(sensitiveEnv(), out.Hidden()...), out.Prepare, out.Up, out.Down)
+	if out.Differential != nil {
+		fillScriptTails(ci.opt.Scrub, append(sensitiveEnv(), out.Hidden()...), out.Differential.Up, out.Differential.Down)
+	}
 	aborted := ctx.Err() != nil
 	if aborted && out.ExitCode == exitOK {
 		out.ExitCode = exitError
@@ -193,56 +230,100 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	return emit(func(w io.Writer, asJSON bool) int { return writeDiscover(w, stderr, asJSON, doc) })
 }
 
-func unrunKeys(rep *integrity.Report) []string {
-	d := rep.Discovery
-	var keys []string
-	for _, k := range []struct {
-		name string
-		set  bool
-	}{{"checkpoints", d.Checkpoints != nil}, {"implications", d.Implications != nil}, {"sequences", d.Sequences != nil},
-		{"faults", d.Faults != nil}, {"differential", d.Differential != nil}} {
-		if k.set {
-			keys = append(keys, k.name)
-		}
+func selectFact(p string, fact any) (any, bool, error) {
+	path, err := expr.ParseQuery(p)
+	if err != nil {
+		return nil, false, err
 	}
-	return keys
+	if !path.Wildcard() {
+		v, ok := path.Select(fact)
+		return v, ok, nil
+	}
+	got := map[string]any{}
+	path.Each(fact, func(at string, v any) { got[at] = v })
+	return got, len(got) > 0, nil
 }
 
-func readDiscoverReport(p string) ([]discover.Counterexample, error) {
+type savedReport struct {
+	counterexamples []discover.Counterexample
+	sequences       []discover.SequenceCounterexample
+	faults          []discover.FaultRun
+	differences     []discover.Difference
+}
+
+func readDiscoverReport(p string) (savedReport, error) {
+	var none savedReport
 	f, err := os.Open(p)
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	defer f.Close()
 	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s isn't a regular file", p)
+		return none, fmt.Errorf("%s isn't a regular file", p)
 	}
 	data, err := io.ReadAll(io.LimitReader(f, maxDiscoverReport+1))
 	if err != nil {
-		return nil, fmt.Errorf("%s: %v", p, err)
+		return none, fmt.Errorf("%s: %v", p, err)
 	}
 	if len(data) > maxDiscoverReport {
-		return nil, fmt.Errorf("%s is over %d MiB, too large for a report of proctor discover", p, maxDiscoverReport>>20)
+		return none, fmt.Errorf("%s is over %d MiB, too large for a report of proctor discover", p, maxDiscoverReport>>20)
 	}
 	var doc struct {
-		Command         string                    `json:"command"`
-		Counterexamples []discover.Counterexample `json:"counterexamples"`
+		Command         string                            `json:"command"`
+		Counterexamples []discover.Counterexample         `json:"counterexamples"`
+		Sequences       []discover.SequenceCounterexample `json:"sequence_counterexamples"`
+		Faults          *struct {
+			Runs []discover.FaultRun `json:"runs"`
+		} `json:"faults"`
+		Differential *struct {
+			Counterexamples []discover.Difference `json:"counterexamples"`
+		} `json:"differential"`
 	}
 	if err := json.Unmarshal(data, &doc); err != nil {
-		return nil, fmt.Errorf("%s isn't a report of proctor discover: %v", p, err)
+		return none, fmt.Errorf("%s isn't a report of proctor discover: %v", p, err)
 	}
 	if doc.Command != "discover" || doc.Counterexamples == nil {
-		return nil, fmt.Errorf("%s isn't a report of proctor discover: it has no \"command\": \"discover\" with a counterexamples list", p)
+		return none, fmt.Errorf("%s isn't a report of proctor discover: it has no \"command\": \"discover\" with a counterexamples list", p)
 	}
-	if len(doc.Counterexamples) == 0 {
-		return nil, fmt.Errorf("%s holds no counterexample, so there is nothing to replay", p)
-	}
+	out := savedReport{counterexamples: doc.Counterexamples}
 	for i, ce := range doc.Counterexamples {
 		if ce.Table == "" || ce.Case == "" || ce.Original.Row == "" || ce.Shrunk.Row == "" || ce.Assertion.Step == "" || ce.Assertion.Kind == "" {
-			return nil, fmt.Errorf("%s: counterexamples[%d] lacks its table, case, assertion or rows", p, i)
+			return none, fmt.Errorf("%s: counterexamples[%d] lacks its table, case, assertion or rows", p, i)
 		}
 	}
-	return doc.Counterexamples, nil
+	for i, ce := range doc.Sequences {
+		c := ce.Catch
+		if ce.Sequence == "" || ce.From == "" || ce.Specification == "" || ce.Case == "" || len(ce.Original) == 0 || len(ce.Shrunk) == 0 ||
+			c.Kind != discover.CatchStep && c.Kind != discover.CatchInvariant || c.Kind == discover.CatchStep && c.Operation == "" ||
+			c.Kind == discover.CatchInvariant && c.Invariant == "" || c.Assertion.Kind == "" {
+			return none, fmt.Errorf("%s: sequence_counterexamples[%d] lacks its sequence, template, specification, case, catch or steps", p, i)
+		}
+	}
+	out.sequences = doc.Sequences
+	if doc.Faults != nil {
+		for i, fr := range doc.Faults.Runs {
+			if fr.Verdict != discover.VerdictCounterexample {
+				continue
+			}
+			if fr.Fault == "" || fr.Scenario == "" || fr.Step == "" || (fr.Expect != model.FaultExpectPass && fr.Expect != model.FaultExpectFail) ||
+				fr.Expect == model.FaultExpectPass && (fr.Assertion == nil || fr.Assertion.Step == "" || fr.Assertion.Kind == "") {
+				return none, fmt.Errorf("%s: faults.runs[%d] lacks its fault, scenario, step, expect or assertion", p, i)
+			}
+			out.faults = append(out.faults, fr)
+		}
+	}
+	if doc.Differential != nil {
+		for i, d := range doc.Differential.Counterexamples {
+			if d.Table == "" || d.Case == "" || d.Step == "" || d.Path == "" || d.Original.Row == "" || d.Shrunk.Row == "" {
+				return none, fmt.Errorf("%s: differential.counterexamples[%d] lacks its table, case, step, path or rows", p, i)
+			}
+		}
+		out.differences = doc.Differential.Counterexamples
+	}
+	if len(out.counterexamples)+len(out.sequences)+len(out.faults)+len(out.differences) == 0 {
+		return none, fmt.Errorf("%s holds no counterexample, so there is nothing to replay", p)
+	}
+	return out, nil
 }
 
 type discoverDoc struct {
@@ -287,11 +368,11 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 	}
 	out := doc.Outcome
 	fmt.Fprintf(w, "PROCTOR DISCOVER  (local, non-authoritative)\n\nConfiguration:   %s\nCampaign:        %s\n", safe(doc.Provenance.Config), safe(doc.Provenance.Discovery))
-	seeds := make([]string, len(out.Seeds))
-	for i, s := range out.Seeds {
-		seeds[i] = strconv.FormatInt(s, 10)
-	}
-	if len(out.Seeds) > 0 {
+	if out.Budget != nil {
+		seeds := make([]string, len(out.Seeds))
+		for i, s := range out.Seeds {
+			seeds[i] = strconv.FormatInt(s, 10)
+		}
 		fmt.Fprintf(w, "Seeds:           %s (budget: %d cases a seed, wall %s, shrink %d runs)\n", strings.Join(seeds, ", "), out.Budget.Cases, safe(out.Budget.Wall), out.Budget.Shrink)
 		fmt.Fprintf(w, "Generator:       version %d, campaign sha256 %s\n", out.Generator.Version, out.Generator.Campaign)
 	}
@@ -333,6 +414,7 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 		}
 	}
 	writeCatalogue(w, out.Catalogue)
+	writeDiscoverState(w, out)
 	for _, r := range out.Replayed {
 		fmt.Fprintf(w, "\n  replay %s %s (%s row): %s", safe(r.Table), safe(r.Case), r.Row, r.Status)
 		if r.Reason != "" {
@@ -347,7 +429,7 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 		if ce.Seed != 0 {
 			fmt.Fprintf(w, " (seed %d)", ce.Seed)
 		}
-		fmt.Fprintf(w, ": step %s: %s\n", safe(ce.Assertion.Step), safe(cutLine(strings.TrimSpace(ce.Assertion.Kind+" "+ce.Assertion.Target)+": "+ce.Assertion.Message)))
+		fmt.Fprintf(w, ": step %s: %s\n", safe(ce.Assertion.Step), safe(foundLine(ce.Assertion)))
 		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %d runs", safe(cutLine(ce.Original.Row)), safe(cutLine(ce.Shrunk.Row)), ce.Shrink.Result, ce.Shrink.Attempts)
 		if ce.Shrink.Reason != "" {
 			fmt.Fprintf(w, ": %s", safe(ce.Shrink.Reason))
@@ -367,6 +449,9 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 			fmt.Fprintf(w, "  %s\n", safe(c))
 		}
 	}
+	writeDiscoverStateFound(w, out)
+	writeFaults(w, out.Faults)
+	writeDifferential(w, out.Differential)
 	if out.Stopped != "" {
 		fmt.Fprintf(w, "\nStopped: %s\n", safe(out.Stopped))
 	}
@@ -399,4 +484,115 @@ func capital(s string) string {
 		return s
 	}
 	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+func writeFaults(w io.Writer, fo *discover.FaultsOutcome) {
+	if fo == nil {
+		return
+	}
+	fmt.Fprintf(w, "\n  faults: %d run(s): %d ran, %d as expected, %d counterexample(s), %d discarded, %d not run\n", len(fo.Runs), fo.Ran, fo.AsExpected, fo.Counterexamples, fo.Discarded, fo.NotRun)
+	for _, fr := range fo.Runs {
+		if fr.Verdict == discover.VerdictCounterexample {
+			continue
+		}
+		fmt.Fprintf(w, "    fault %s on %s (expect %s): %s, %s", safe(fr.Fault), safe(fr.Scenario), fr.Expect, fr.Status, fr.Verdict)
+		if fr.Verdict == discover.VerdictInconclusive && fr.Reason != "" {
+			fmt.Fprintf(w, ": %s", safe(cutLine(fr.Reason)))
+		}
+		fmt.Fprintln(w)
+	}
+	for _, r := range fo.Replayed {
+		fmt.Fprintf(w, "\n  replay fault %s on %s: %s", safe(r.Fault), safe(r.Scenario), r.Status)
+		if r.Reason != "" {
+			fmt.Fprintf(w, ": %s", safe(cutLine(r.Reason)))
+		}
+	}
+	if len(fo.Replayed) > 0 {
+		fmt.Fprintln(w)
+	}
+	for _, fr := range fo.Runs {
+		if fr.Verdict != discover.VerdictCounterexample {
+			continue
+		}
+		fmt.Fprintf(w, "\nCOUNTEREXAMPLE  fault %s on scenario %s (expect %s): ", safe(fr.Fault), safe(fr.Scenario), fr.Expect)
+		if a := fr.Assertion; a != nil && fr.Expect == model.FaultExpectPass {
+			fmt.Fprintf(w, "step %s: %s\n", safe(a.Step), safe(cutLine(strings.TrimSpace(a.Kind+" "+a.Target)+": "+a.Message)))
+		} else {
+			fmt.Fprintf(w, "%s\n", safe(fr.Reason))
+		}
+		fmt.Fprintf(w, "  step added first: %s\n", safe(cutLine(fr.Step)))
+	}
+	for _, p := range fo.Promoted {
+		fmt.Fprintf(w, "\nPROMOTED  fault %s on scenario %s: %s; run again from the file: %s", safe(p.Fault), safe(p.Scenario), safe(p.File), p.Rerun)
+		if p.Reason != "" {
+			fmt.Fprintf(w, " (%s)", safe(cutLine(p.Reason)))
+		}
+		fmt.Fprintln(w)
+	}
+}
+
+func writeDifferential(w io.Writer, do *discover.DifferentialOutcome) {
+	if do == nil {
+		return
+	}
+	fmt.Fprintf(w, "\n  differential: the reference sets %s; compared at %s\n", safe(strings.Join(do.Reference, ", ")), safe(strings.Join(do.Compare, ", ")))
+	if do.Logs != "" {
+		fmt.Fprintf(w, "    logs: %s\n", safe(do.Logs))
+	}
+	for _, sc := range []*workcopy.Script{do.Up, do.Down} {
+		if sc != nil && !sc.OK() {
+			fmt.Fprintf(w, "    script: %s\n", scriptLine(&sc.Script))
+		}
+	}
+	writeScriptTails(w, "      ", do.Up, do.Down)
+	for _, t := range do.Tables {
+		fmt.Fprintf(w, "    table %s: %d cases, compared %d, differing %d, discarded %d, not run %d\n", safe(t.Table), t.Cases, t.Compared, t.Differing, t.Discarded, t.NotRun)
+		for i, d := range t.Discards {
+			if i == maxShownDiscards {
+				fmt.Fprintf(w, "    ... %d more discards in the JSON report\n", len(t.Discards)-maxShownDiscards)
+				break
+			}
+			fmt.Fprintf(w, "    discarded %s: %s\n", safe(d.Case), safe(cutLine(d.Reason)))
+		}
+	}
+	for _, r := range do.Replayed {
+		fmt.Fprintf(w, "\n  replay differential %s %s (%s row): %s", safe(r.Table), safe(r.Case), r.Row, r.Status)
+		if r.Reason != "" {
+			fmt.Fprintf(w, ": %s", safe(cutLine(r.Reason)))
+		}
+	}
+	if len(do.Replayed) > 0 {
+		fmt.Fprintln(w)
+	}
+	show := func(f discover.FactAt) string {
+		if !f.Found {
+			return "(nothing there)"
+		}
+		return f.Value
+	}
+	for _, d := range do.Counterexamples {
+		fmt.Fprintf(w, "\nCOUNTEREXAMPLE  differential %s case %s", safe(d.Table), safe(d.Case))
+		if d.Seed != 0 {
+			fmt.Fprintf(w, " (seed %d)", d.Seed)
+		}
+		fmt.Fprintf(w, ": step %s: %s: application %s, reference %s\n", safe(d.Step), safe(d.Path), safe(cutLine(show(d.Application))), safe(cutLine(show(d.Reference))))
+		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %d runs", safe(cutLine(d.Original.Row)), safe(cutLine(d.Shrunk.Row)), d.Shrink.Result, d.Shrink.Attempts)
+		if d.Shrink.Reason != "" {
+			fmt.Fprintf(w, ": %s", safe(d.Shrink.Reason))
+		}
+		fmt.Fprintln(w, ")")
+		if len(d.Also) > 0 {
+			fmt.Fprintf(w, "  the same step and path also differed in: %s\n", safe(strings.Join(d.Also, ", ")))
+		}
+	}
+	for _, p := range do.Promoted {
+		fmt.Fprintf(w, "\nPROMOTED  differential %s case %s: %s; run again without the generator: %s", safe(p.Table), safe(p.Case), safe(p.File), p.Rerun)
+		if p.Reason != "" {
+			fmt.Fprintf(w, " (%s)", safe(cutLine(p.Reason)))
+		}
+		fmt.Fprintln(w)
+		for _, c := range p.Copy {
+			fmt.Fprintf(w, "  %s\n", safe(c))
+		}
+	}
 }

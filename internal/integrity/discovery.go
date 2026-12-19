@@ -775,8 +775,11 @@ func (f *discoveryFile) checkDifferential() {
 		f.add(dscDifferential, "differential.reference.environment_var is required: the environment variables that start the reference instead of the application, such as { APP_IMAGE: ref }")
 	} else {
 		for _, name := range sortedKeys(df.Reference.EnvironmentVar) {
-			if !environmentVarName.MatchString(name) {
+			switch {
+			case !environmentVarName.MatchString(name):
 				f.add(dscDifferential, "differential.reference.environment_var: invalid name %q; a name is capital letters, digits and _, not starting with a digit", name)
+			case strings.HasPrefix(name, "PROCTOR_"):
+				f.add(dscDifferential, "differential.reference.environment_var sets %s; Proctor sets the PROCTOR_ variables of each instance itself, so name a variable of your environment's own, such as APP_IMAGE", name)
 			}
 		}
 	}

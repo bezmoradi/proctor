@@ -1,0 +1,24 @@
+scenarios:
+  - id: TX-001
+    name: a transfer is begun and committed, and nothing undoes a transfer begun but not committed
+    steps:
+      - id: was-settled
+        do: cli.run
+        with: { command: state }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "settled\n" } }
+      - id: begin
+        do: cli.run
+        with: { command: begin }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "begun\n" } }
+      - id: is-pending
+        do: cli.run
+        with: { command: state }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "pending\n" } }
+      - id: commit
+        do: cli.run
+        with: { command: commit }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "committed\n" } }
+      - id: settled
+        do: cli.run
+        with: { command: state }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "settled\n" } }

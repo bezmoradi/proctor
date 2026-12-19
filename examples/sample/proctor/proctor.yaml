@@ -1,5 +1,6 @@
 project: sample
 manifest: manifest.yaml
+discovery: discovery.yaml
 drivers:
   http: { official: http }
   db:
@@ -12,6 +13,9 @@ drivers:
     official: kafka
     policy:
       read_topics: [sample-users]
+  avatars:
+    official: fake
+    policy: { mode: http, file: environments/sims/avatars.yaml }
 identities:
   admin: { type: bearer }
   anonymous: { type: none }

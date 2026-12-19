@@ -1,0 +1,6 @@
+version: 1
+implications:
+  - id: qty-kept
+    on: ORD-T01
+    if: { $.stdout_json.status: shipped }
+    then: { present: [$.stdout_json.qty, $.stdout_json.boxes] }

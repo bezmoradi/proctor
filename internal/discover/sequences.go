@@ -1,0 +1,439 @@
+package discover
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+
+	"proctor/internal/expr"
+	"proctor/internal/model"
+)
+
+const handlePrefix = "handle "
+
+type seqOp struct {
+	id    string
+	step  model.Step
+	saves []string
+	uses  []string
+}
+
+type seqEntry struct {
+	cfg         model.Sequence
+	ref         scenarioRef
+	ops         map[string]*seqOp
+	setup       []string
+	cleanupUses []string
+	rep         *Sequence
+	seen        map[string]bool
+}
+
+type seqFound struct {
+	en  *seqEntry
+	ops []string
+	at  int
+}
+
+func stepNeeds(st model.Step) (saves, uses []string, err error) {
+	data, err := yaml.Marshal(struct {
+		With        any            `yaml:"with,omitempty"`
+		Expect      *model.Expect  `yaml:"expect,omitempty"`
+		ExpectOneOf []model.Expect `yaml:"expect_one_of,omitempty"`
+	}{st.With, st.Expect, st.ExpectOneOf})
+	if err != nil {
+		return nil, nil, fmt.Errorf("step %s can't be read back: %v", st.ID, err)
+	}
+	var tree any
+	if err := yaml.Unmarshal(data, &tree); err != nil {
+		return nil, nil, fmt.Errorf("step %s can't be read back: %v", st.ID, err)
+	}
+	names, err := expr.ReferencesIn(tree)
+	if err != nil {
+		return nil, nil, fmt.Errorf("step %s: %v", st.ID, err)
+	}
+	for _, n := range names {
+		if expr.VarName(n) && !slices.Contains(uses, n) {
+			uses = append(uses, n)
+		}
+	}
+	if st.On != "" {
+		uses = append(uses, handlePrefix+st.On)
+	}
+	for name := range st.Save {
+		saves = append(saves, name)
+	}
+	slices.Sort(saves)
+	if st.As != "" {
+		saves = append(saves, handlePrefix+st.As)
+	}
+	return saves, uses, nil
+}
+
+func (e *engine) seqEntry(cfg model.Sequence) (*seqEntry, string) {
+	ref, ok := e.scenarios[cfg.From]
+	en := &seqEntry{cfg: cfg, ref: ref, ops: map[string]*seqOp{}, seen: map[string]bool{},
+		rep: &Sequence{ID: cfg.ID, From: cfg.From, Seeds: []SeedCounts{}}}
+	switch {
+	case !ok:
+		return en, "no listed specification has a scenario " + cfg.From
+	case ref.sc.Case != nil:
+		en.rep.Specification = ref.path
+		return en, cfg.From + " is a case of table " + ref.sc.Case.Table + "; a sequence is made of a scenario's own steps"
+	}
+	en.rep.Specification = ref.path
+	if len(ref.sc.Cleanup) == 0 {
+		return en, "its template " + cfg.From + " has no cleanup, so a sequence can't return the state it changes: each would start where the one before stopped, and neither a catch nor a replay could be trusted; give the template a cleanup that undoes what its steps do"
+	}
+	for _, st := range ref.sc.Setup {
+		saves, _, err := stepNeeds(st)
+		if err != nil {
+			return en, err.Error()
+		}
+		en.setup = append(en.setup, saves...)
+	}
+	for _, st := range ref.sc.Cleanup {
+		_, uses, err := stepNeeds(st)
+		if err != nil {
+			return en, err.Error()
+		}
+		en.cleanupUses = append(en.cleanupUses, uses...)
+	}
+	for _, st := range ref.sc.Steps {
+		saves, uses, err := stepNeeds(st)
+		if err != nil {
+			return en, err.Error()
+		}
+		en.ops[st.ID] = &seqOp{id: st.ID, step: st, saves: saves, uses: uses}
+	}
+	return en, ""
+}
+
+func (en *seqEntry) fits(op *seqOp, have []string) bool {
+	for _, u := range op.uses {
+		if !slices.Contains(have, u) {
+			return false
+		}
+	}
+	for _, s := range op.saves {
+		if slices.Contains(have, s) {
+			return false
+		}
+	}
+	return true
+}
+
+func (en *seqEntry) check(ops []string) string {
+	have := slices.Clone(en.setup)
+	for i, id := range ops {
+		op := en.ops[id]
+		if op == nil {
+			return fmt.Sprintf("step %d, %s, isn't a step of %s", i+1, id, en.cfg.From)
+		}
+		if !en.fits(op, have) {
+			return fmt.Sprintf("step %d, %s, uses a value or handle no step before it gives, or saves one a step before it saved", i+1, id)
+		}
+		have = append(have, op.saves...)
+	}
+	for _, u := range en.cleanupUses {
+		if !slices.Contains(have, u) {
+			return "its cleanup uses " + needName(u) + ", which none of its steps gives"
+		}
+	}
+	return ""
+}
+
+func needName(n string) string {
+	if h, ok := strings.CutPrefix(n, handlePrefix); ok {
+		return "handle " + h
+	}
+	return "${" + n + "}"
+}
+
+func (en *seqEntry) generate(g *gen) ([]string, string) {
+	l := en.cfg.Length
+	want := int(g.between(int64(l.Min), int64(l.Max)))
+	have := slices.Clone(en.setup)
+	var ops []string
+	for len(ops) < want {
+		var cands []*seqOp
+		for _, id := range en.cfg.Operations {
+			if op := en.ops[id]; op != nil && en.fits(op, have) {
+				cands = append(cands, op)
+			}
+		}
+		if len(cands) == 0 {
+			break
+		}
+		op := cands[g.intn(len(cands))]
+		ops = append(ops, op.id)
+		have = append(have, op.saves...)
+	}
+	if len(ops) < l.Min {
+		return ops, fmt.Sprintf("after %s no operation can follow: each uses a value or handle no step before it gives, or saves one a step before it saved", nameOps(ops))
+	}
+	return ops, en.check(ops)
+}
+
+func nameOps(ops []string) string {
+	if len(ops) == 0 {
+		return "the template's setup"
+	}
+	return strings.Join(ops, ", ")
+}
+
+func (en *seqEntry) compose(id string, ops []string) model.Scenario {
+	sc := *en.ref.sc
+	sc.ID = id
+	sc.Name = en.cfg.ID + " from " + en.cfg.From + ": " + strings.Join(ops, ", ")
+	sc.Transcript, sc.ApprovedLog = yaml.Node{}, yaml.Node{}
+	sc.Approval, sc.LogApproval = nil, nil
+	sc.Steps = make([]model.Step, len(ops))
+	for i, st := range composedIDs(ops) {
+		sc.Steps[i] = en.ops[ops[i]].step
+		sc.Steps[i].ID = st
+	}
+	return sc
+}
+
+func composedIDs(ops []string) []string {
+	n := map[string]int{}
+	out := make([]string, len(ops))
+	for i, op := range ops {
+		n[op]++
+		out[i] = op
+		if n[op] > 1 {
+			out[i] = fmt.Sprintf("%s.%d", op, n[op])
+		}
+	}
+	return out
+}
+
+func (e *engine) runSequence(ctx context.Context, en *seqEntry, id string, ops []string, prefixes bool) (stateRun, *SequenceCatch) {
+	first := len(ops)
+	if prefixes && len(e.base.Config.Invariants) > 0 {
+		first = 1
+	}
+	for k := first; k <= len(ops); k++ {
+		r := e.runScenario(ctx, en.ref, en.compose(id, ops[:k]), true)
+		switch r.status {
+		case runHeld:
+			continue
+		case runFailed:
+			pos := slices.Index(composedIDs(ops[:k]), r.step)
+			if pos < 0 {
+				return stateRun{status: runDiscarded, reason: "step " + r.step + " failed, but it isn't one of the sequence's steps"}, nil
+			}
+			return r, &SequenceCatch{Kind: CatchStep, Step: pos + 1, Operation: ops[pos], Assertion: r.sig}
+		case runCaught:
+			c := r.catches[0]
+			return r, &SequenceCatch{Kind: CatchInvariant, Step: k, Operation: ops[k-1], Invariant: c.Invariant, Assertion: c.Assertion}
+		default:
+			return r, nil
+		}
+	}
+	return stateRun{status: runHeld}, nil
+}
+
+func (e *engine) sequences(ctx context.Context) {
+	c := e.p.Campaign
+	if len(c.Sequences) == 0 {
+		return
+	}
+	var entries []*seqEntry
+	for _, cfg := range c.Sequences {
+		en, why := e.seqEntry(cfg)
+		if why == "" {
+			r := e.runScenario(ctx, en.ref, *en.ref.sc, false)
+			switch r.status {
+			case runHeld:
+			case runFailed:
+				why = "its template " + cfg.From + " didn't pass on its own: step " + r.step + " failed: " + r.sig.Message
+			case runCaught:
+				why = "its template " + cfg.From + " leaves state behind on its own (environment invariant " + r.catches[0].Invariant + "), so its cleanup doesn't return the state its steps change"
+			case runNotRun:
+				why = r.reason
+			default:
+				why = "its template " + cfg.From + " didn't pass on its own: " + r.reason
+			}
+		}
+		en.rep.Status = SequenceRan
+		if why != "" {
+			en.rep.Status, en.rep.Reason = SequenceNotRun, why
+		}
+		e.note("sequences %s: template %s: %s", cfg.ID, cfg.From, en.rep.Status)
+		entries = append(entries, en)
+	}
+	total := *c.Budget.Cases
+	var found []*seqFound
+	for _, seed := range c.Seeds {
+		next := 0
+		for ei, en := range entries {
+			n := total / len(entries)
+			if ei < total%len(entries) {
+				n++
+			}
+			if en.rep.Status == SequenceNotRun {
+				continue
+			}
+			sc := SeedCounts{Seed: seed, Requested: n}
+			g := newGen(seed, "sequence "+en.cfg.ID)
+			for made := 0; made < n; made++ {
+				if why := e.stateStop(ctx); why != "" {
+					sc.NotRun += n - made
+					if en.rep.Reason == "" {
+						en.rep.Reason = why
+					}
+					break
+				}
+				ops, bad := en.generate(g)
+				next++
+				id := fmt.Sprintf("seq-%d-%d", seed, next)
+				sc.Generated++
+				key := strings.Join(ops, "\x00")
+				if en.seen[key] {
+					sc.Duplicate++
+					continue
+				}
+				en.seen[key] = true
+				if bad != "" {
+					sc.Discarded++
+					en.rep.Discards = append(en.rep.Discards, Discard{Case: id, Reason: bad})
+					continue
+				}
+				r, catch := e.runSequence(ctx, en, id, ops, true)
+				switch {
+				case catch != nil:
+					sc.Executed++
+					sc.Failed++
+					found = e.seqCaught(found, en, seed, id, ops, *catch)
+				case r.status == runHeld:
+					sc.Executed++
+					sc.Passed++
+				case r.status == runNotRun:
+					sc.NotRun++
+					if en.rep.Reason == "" {
+						en.rep.Reason = r.reason
+					}
+				default:
+					sc.Discarded++
+					en.rep.Discards = append(en.rep.Discards, Discard{Case: id, Reason: r.reason})
+				}
+			}
+			e.note("seed %d sequence %s: %d sequences: %d passed, %d failed, %d discarded, %d not run", seed, en.cfg.ID, sc.Generated, sc.Passed, sc.Failed, sc.Discarded, sc.NotRun)
+			en.rep.Seeds = append(en.rep.Seeds, sc)
+		}
+	}
+	for _, fd := range found {
+		e.shrinkSequence(ctx, fd)
+	}
+	for _, en := range entries {
+		for _, sc := range en.rep.Seeds {
+			en.rep.Requested += sc.Requested
+			en.rep.Generated += sc.Generated
+			en.rep.Duplicate += sc.Duplicate
+			en.rep.Discarded += sc.Discarded
+			en.rep.Executed += sc.Executed
+			en.rep.Passed += sc.Passed
+			en.rep.Failed += sc.Failed
+			en.rep.NotRun += sc.NotRun
+		}
+		e.out.Sequences = append(e.out.Sequences, *en.rep)
+	}
+}
+
+func (e *engine) stateStop(ctx context.Context) string {
+	switch {
+	case e.stop != "" || ctx.Err() != nil || e.wall.Err() != nil:
+		return e.notRunReason()
+	case e.dirty != "":
+		return e.dirty
+	}
+	return ""
+}
+
+func (e *engine) seqCaught(list []*seqFound, en *seqEntry, seed int64, id string, ops []string, c SequenceCatch) []*seqFound {
+	for _, fd := range list {
+		if fd.en == en && e.out.SequenceCounterexamples[fd.at].Catch.same(c) {
+			ce := &e.out.SequenceCounterexamples[fd.at]
+			ce.Also = append(ce.Also, id)
+			return list
+		}
+	}
+	e.out.SequenceCounterexamples = append(e.out.SequenceCounterexamples, SequenceCounterexample{Sequence: en.cfg.ID, From: en.cfg.From, Specification: en.ref.path,
+		Seed: seed, Case: id, Catch: c, Original: slices.Clone(ops), Shrunk: slices.Clone(ops[:c.Step])})
+	return append(list, &seqFound{en: en, ops: ops, at: len(e.out.SequenceCounterexamples) - 1})
+}
+
+func (e *engine) shrinkSequence(ctx context.Context, fd *seqFound) {
+	ce := &e.out.SequenceCounterexamples[fd.at]
+	budget := *e.p.Campaign.Budget.Shrink
+	cur := slices.Clone(ce.Shrunk)
+	tried := map[string]bool{strings.Join(cur, "\x00"): true}
+	s := Shrink{Result: ShrinkMinimal}
+	defer func() {
+		ce.Shrunk, ce.Shrink = cur, s
+		e.note("shrank sequence %s %s: %s after %d runs", ce.Sequence, ce.Case, s.Result, s.Attempts)
+	}()
+	if ce.Catch.Kind == CatchInvariant {
+		s.Result, s.Reason = ShrinkStopped, "the catch left state behind, so no later run can be judged; it is the shortest prefix of the sequence that fails"
+		return
+	}
+	try := func(cand []string) (keep, stop bool) {
+		key := strings.Join(cand, "\x00")
+		if len(cand) == 0 || tried[key] || fd.en.check(cand) != "" {
+			return false, false
+		}
+		tried[key] = true
+		switch {
+		case s.Attempts >= budget:
+			s.Result = ShrinkBudgetSpent
+			return false, true
+		case e.stateStop(ctx) != "":
+			s.Result, s.Reason = ShrinkStopped, e.stateStop(ctx)
+			return false, true
+		}
+		s.Attempts++
+		_, c := e.runSequence(ctx, fd.en, ce.Case, cand, false)
+		if c != nil && c.same(ce.Catch) {
+			cur = slices.Clone(cand[:c.Step])
+			return true, false
+		}
+		return false, e.dirty != ""
+	}
+	for {
+		improved := false
+		for i := 0; i < len(cur); i++ {
+			keep, stop := try(slices.Delete(slices.Clone(cur), i, i+1))
+			if stop {
+				if e.dirty != "" && s.Result == ShrinkMinimal {
+					s.Result, s.Reason = ShrinkStopped, e.dirty
+				}
+				return
+			}
+			if keep {
+				improved = true
+				i--
+			}
+		}
+		for size := len(cur) / 2; size >= 2; size /= 2 {
+			for i := 0; i+size <= len(cur); i += size {
+				keep, stop := try(slices.Delete(slices.Clone(cur), i, i+size))
+				if stop {
+					if e.dirty != "" && s.Result == ShrinkMinimal {
+						s.Result, s.Reason = ShrinkStopped, e.dirty
+					}
+					return
+				}
+				if keep {
+					improved = true
+				}
+			}
+		}
+		if !improved {
+			return
+		}
+	}
+}

@@ -34,11 +34,19 @@ type Plan struct {
 	Copy        workcopy.Env
 	Campaign    *model.Discovery
 	Replay      []Counterexample
+	ReplaySeqs  []SequenceCounterexample
 	ReplayFrom  string
 	Promote     string
-	Run         func(ctx context.Context, dir string, env map[string]string, rep *integrity.Report, specs []runner.SpecFile) (*runner.Outcome, error)
+	Run         RunFunc
 	Describe    func(runner.Assertion) string
 	Progress    func(string)
+
+	ReplayFaults      []FaultRun
+	ReplayDifferences []Difference
+	Reference         *Reference
+	Select            func(path string, fact any) (any, bool, error)
+	Equal             func(a, b any) bool
+	Show              func(v any) string
 }
 
 const (
@@ -87,15 +95,28 @@ type row struct {
 }
 
 type engine struct {
-	p      *Plan
-	out    *Outcome
-	dir    string
-	env    map[string]string
-	root   string
-	wall   context.Context
-	stop   string
-	tables map[string]*tableRef
-	cut    bool
+	p         *Plan
+	out       *Outcome
+	dir       string
+	env       map[string]string
+	root      string
+	wall      context.Context
+	stop      string
+	tables    map[string]*tableRef
+	cut       bool
+	base      *integrity.Report
+	scenarios map[string]scenarioRef
+	imp       *implications
+	dirty     string
+	src       string
+	ran       []*ranRows
+	reference *side
+}
+
+type RunFunc func(ctx context.Context, dir string, env map[string]string, rep *integrity.Report, specs []runner.SpecFile, derived bool) (*runner.Outcome, error)
+
+func (p Plan) replaying() bool {
+	return len(p.Replay) > 0 || len(p.ReplaySeqs) > 0 || len(p.ReplayFaults) > 0 || len(p.ReplayDifferences) > 0
 }
 
 func Run(ctx context.Context, p Plan) (*Outcome, error) {
@@ -107,17 +128,20 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 		return nil, errors.New("there is no discovery campaign to run")
 	}
 	generates := len(c.Cases) > 0 || len(c.Sequences) > 0 || c.Differential != nil
-	if generates && (c.Budget == nil || c.Budget.Cases == nil || c.Budget.Shrink == nil || len(c.Seeds) == 0) {
-		return nil, errors.New("the discovery campaign has no seeds or budget; proctor validate refuses such a campaign (DSC-02)")
+	if generates != (c.Budget != nil) || c.Budget != nil && (c.Budget.Cases == nil || c.Budget.Shrink == nil || len(c.Seeds) == 0) {
+		return nil, errors.New("the discovery campaign gives seeds and budget without cases, sequences or differential, or lacks them with one; proctor validate refuses such a campaign (DSC-02)")
 	}
 	var wall time.Duration
-	budget := Budget{}
-	if c.Budget != nil && c.Budget.Cases != nil && c.Budget.Shrink != nil {
+	var budget *Budget
+	if b := c.Budget; b != nil {
 		var err error
-		if wall, err = time.ParseDuration(c.Budget.Wall); err != nil {
+		if wall, err = time.ParseDuration(b.Wall); err != nil {
 			return nil, fmt.Errorf("budget.wall: %v", err)
 		}
-		budget = Budget{Cases: *c.Budget.Cases, Wall: c.Budget.Wall, Shrink: *c.Budget.Shrink}
+		budget = &Budget{Cases: *b.Cases, Wall: b.Wall, Shrink: *b.Shrink}
+	}
+	if c.Differential != nil && (!p.replaying() || len(p.ReplayDifferences) > 0) && (p.Reference == nil || p.Select == nil || p.Equal == nil || p.Show == nil) {
+		return nil, errors.New("the campaign has differential, but proctor discover started no reference instance for it")
 	}
 	id, err := campaignHash(c)
 	if err != nil {
@@ -129,7 +153,7 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 	}
 	out := &Outcome{Generator: Generator{Version: GeneratorVersion, Campaign: id}, Seeds: append([]int64{}, c.Seeds...), Families: []Family{}, Counterexamples: []Counterexample{},
 		Budget: budget, Logs: p.Copy.LogDir}
-	if len(p.Replay) == 0 {
+	if !p.replaying() {
 		out.Catalogue = newCatalogue(c.Catalogue)
 	}
 	defer func() {
@@ -146,16 +170,19 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 		}
 	}
 	cp := p.Copy.Start(ctx, src, copyLabel, func(string) []string { return nil }, nil, func(ctx context.Context, dir string, env map[string]string) {
-		var wctx context.Context
-		var cancel context.CancelFunc
-		if wall > 0 {
-			wctx, cancel = context.WithTimeout(ctx, wall)
-		} else {
-			wctx, cancel = context.WithCancel(ctx)
-		}
-		defer cancel()
-		e := &engine{p: &p, out: out, dir: dir, env: env, wall: wctx, tables: map[string]*tableRef{}}
-		e.work(ctx)
+		e := &engine{p: &p, out: out, dir: dir, env: env, tables: map[string]*tableRef{}, src: src}
+		e.withReference(ctx, func() {
+			var wctx context.Context
+			var cancel context.CancelFunc
+			if wall > 0 {
+				wctx, cancel = context.WithTimeout(ctx, wall)
+			} else {
+				wctx, cancel = context.WithCancel(ctx)
+			}
+			defer cancel()
+			e.wall = wctx
+			e.work(ctx)
+		})
 		if e.stop != "" {
 			out.Stopped = e.stop
 		}
@@ -181,11 +208,12 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 
 func campaignHash(c *model.Discovery) (string, error) {
 	data, err := yaml.Marshal(struct {
-		Version int                    `yaml:"version"`
-		Seeds   []int64                `yaml:"seeds"`
-		Budget  *model.DiscoveryBudget `yaml:"budget"`
-		Cases   []model.CaseFamily     `yaml:"cases"`
-	}{c.Version, c.Seeds, c.Budget, c.Cases})
+		Version   int                    `yaml:"version"`
+		Seeds     []int64                `yaml:"seeds"`
+		Budget    *model.DiscoveryBudget `yaml:"budget"`
+		Cases     []model.CaseFamily     `yaml:"cases"`
+		Sequences []model.Sequence       `yaml:"sequences,omitempty"`
+	}{c.Version, c.Seeds, c.Budget, c.Cases, c.Sequences})
 	if err != nil {
 		return "", fmt.Errorf("the campaign can't be read back: %v", err)
 	}
@@ -199,7 +227,8 @@ func (e *engine) work(ctx context.Context) {
 		e.stop = "the copy of the working tree doesn't pass proctor validate: " + firstFinding(base)
 		return
 	}
-	e.root = base.ProtectedRoot
+	e.root, e.base = base.ProtectedRoot, base
+	e.scenarios = map[string]scenarioRef{}
 	for _, sf := range base.Specs {
 		for i := range sf.Spec.Tables {
 			t := &sf.Spec.Tables[i]
@@ -207,14 +236,33 @@ func (e *engine) work(ctx context.Context) {
 				e.tables[t.ID] = &tableRef{spec: sf.Path, table: t}
 			}
 		}
+		for i := range sf.Spec.Scenarios {
+			sc := &sf.Spec.Scenarios[i]
+			e.scenarios[sc.ID] = scenarioRef{path: sf.Path, spec: sf.Spec, sc: sc}
+		}
 	}
-	e.catalogue(base)
-	if len(e.p.Replay) > 0 {
+	if e.p.replaying() {
 		e.replay()
+		e.replaySequences(ctx)
+		e.replayFaults()
+		e.replayDifferential(ctx)
 	} else {
+		e.imp = newImplications(e.p.Campaign.Implications)
+		e.catalogue()
+		e.checkpoints(ctx)
+		e.implicationRuns(ctx)
+		e.sequences(ctx)
 		e.generate(ctx)
+		e.runFaults()
+		e.runDifferential(ctx)
+		if e.imp != nil {
+			e.imp.report(e.out)
+		}
 	}
 	e.promote()
+	e.promoteSequences(ctx)
+	e.promoteFaults()
+	e.promoteDifferential(ctx)
 	if ctx.Err() != nil && e.stop == "" {
 		e.stop = "the run was interrupted (SIGINT or SIGTERM)"
 	}
@@ -307,16 +355,7 @@ func specWith(r *tableRef, rows []*row) ([]byte, error) {
 	for _, rw := range rows {
 		target.Content = append(target.Content, rw.node)
 	}
-	var buf bytes.Buffer
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
-	if err := enc.Encode(&doc); err != nil {
-		return nil, err
-	}
-	if err := enc.Close(); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return encodeYAML(&doc)
 }
 
 func field(n *yaml.Node, key string) *yaml.Node {
@@ -423,7 +462,11 @@ func (e *engine) runSet(ctx context.Context, r *tableRef, rows []*row, res map[s
 		}
 		specs = append(specs, runner.SpecFile{Path: sf.Path, Spec: &cp})
 	}
-	run, err := e.p.Run(ctx, e.dir, e.env, rep, specs)
+	byID := map[string]*row{}
+	for _, rw := range rows {
+		byID[rw.id] = rw
+	}
+	run, err := e.run(ctx, rep, specs, false, byID)
 	if err != nil {
 		if se, ok := errors.AsType[*runner.SetupError](err); ok && (se.ExitCode == runner.ExitInvalid || se.ExitCode == runner.ExitIntegrity) {
 			if len(rows) > 1 {
@@ -616,6 +659,7 @@ func (e *engine) generate(ctx context.Context) {
 						notRun++
 					}
 				}
+				e.keepRan(f, batch, res)
 				sc.Passed += passed
 				sc.Failed += failed
 				sc.Executed += passed + failed
@@ -672,8 +716,11 @@ func (e *engine) build(f *family, id string, seed int64, vals []value) *row {
 		v := vals[i]
 		p := ""
 		if col.file != nil {
-			if v.file == nil {
+			if v.file == nil || v.file.problem != "" {
 				rw.bad = "column " + col.name + ": the file couldn't be built from " + col.file.from
+				if v.file != nil {
+					rw.bad += ": " + v.file.problem
+				}
 				rw.node.Content = append(rw.node.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: ""})
 				continue
 			}
@@ -735,30 +782,47 @@ func (f *family) classHit(col *column, class string) bool {
 
 func (e *engine) shrinkOne(ctx context.Context, fd *found) {
 	ce := &e.out.Counterexamples[fd.at]
+	cur, s := e.shrinkRow(ctx, fd.fam, fd.row, func(cand *row) attempt {
+		r := e.runRows(e.wall, fd.fam.ref, []*row{cand})[cand.id]
+		if r.refused || cand.bad != "" {
+			return attempt{}
+		}
+		if r.invariant {
+			return attempt{counted: true, stop: r.reason}
+		}
+		return attempt{counted: true, keep: r.status == rowFailed && r.sig.same(fd.sig)}
+	})
+	e.build(fd.fam, cur.id, cur.seed, cur.vals)
+	ce.Shrunk, ce.Shrink = cur.report(), s
+	e.note("shrank %s %s: %s after %d runs", ce.Table, ce.Case, s.Result, s.Attempts)
+}
+
+type attempt struct {
+	counted bool
+	keep    bool
+	stop    string
+}
+
+func (e *engine) shrinkRow(ctx context.Context, fam *family, start *row, try func(*row) attempt) (*row, Shrink) {
 	budget := *e.p.Campaign.Budget.Shrink
-	cur := fd.row
+	cur := start
 	tried := map[string]bool{cur.key: true}
 	s := Shrink{Result: ShrinkMinimal}
-	defer func() {
-		e.build(fd.fam, cur.id, cur.seed, cur.vals)
-		ce.Shrunk, ce.Shrink = cur.report(), s
-		e.note("shrank %s %s: %s after %d runs", ce.Table, ce.Case, s.Result, s.Attempts)
-	}()
 	for {
 		improved := false
-		for ci, col := range fd.fam.cols {
+		for ci, col := range fam.cols {
 			next := col.candidates(cur.vals[ci])
 			for k := 0; ; k++ {
 				v, ok := next(k)
 				if !ok {
 					break
 				}
-				if col.file != nil && v.file == nil {
+				if col.file != nil && (v.file == nil || v.file.problem != "") {
 					continue
 				}
 				vals := slices.Clone(cur.vals)
 				vals[ci] = v
-				cand := e.build(fd.fam, cur.id, cur.seed, vals)
+				cand := e.build(fam, cur.id, cur.seed, vals)
 				if tried[cand.key] {
 					continue
 				}
@@ -766,36 +830,36 @@ func (e *engine) shrinkOne(ctx context.Context, fd *found) {
 				switch {
 				case s.Attempts >= budget:
 					s.Result = ShrinkBudgetSpent
-					return
+					return cur, s
 				case ctx.Err() != nil:
 					s.Result, s.Reason = ShrinkStopped, "the run was interrupted"
-					return
+					return cur, s
 				case e.wall.Err() != nil:
 					s.Result, s.Reason = ShrinkStopped, "budget.wall ran out"
-					return
+					return cur, s
 				}
-				r := e.runRows(e.wall, fd.fam.ref, []*row{cand})[cand.id]
-				if r.refused || cand.bad != "" {
+				t := try(cand)
+				if !t.counted {
 					continue
 				}
 				s.Attempts++
-				if r.invariant {
-					s.Result, s.Reason = ShrinkStopped, r.reason
-					return
+				if t.stop != "" {
+					s.Result, s.Reason = ShrinkStopped, t.stop
+					return cur, s
 				}
-				if r.status == rowFailed && r.sig.same(fd.sig) {
+				if t.keep {
 					cur, improved = cand, true
 					next = col.candidates(cur.vals[ci])
 					k = -1
 				}
 				if e.stop != "" {
 					s.Result, s.Reason = ShrinkStopped, e.stop
-					return
+					return cur, s
 				}
 			}
 		}
 		if !improved {
-			return
+			return cur, s
 		}
 	}
 }
@@ -913,16 +977,24 @@ func (e *engine) writePromoted(ce Counterexample, pr *Promoted) error {
 		pf.Files[fl.Path] = name
 		pr.Copy = append(pr.Copy, "copy "+filepath.Join(e.p.Promote, name)+" to "+e.root+"/"+fl.Path)
 	}
+	data, err := encodeYAML(pf)
+	if err != nil {
+		return err
+	}
+	return writeNew(pr.File, data)
+}
+
+func encodeYAML(v any) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
-	if err := enc.Encode(pf); err != nil {
-		return err
+	if err := enc.Encode(v); err != nil {
+		return nil, err
 	}
 	if err := enc.Close(); err != nil {
-		return err
+		return nil, err
 	}
-	return writeNew(pr.File, buf.Bytes())
+	return buf.Bytes(), nil
 }
 
 func writeNew(p string, data []byte) error {
@@ -938,26 +1010,40 @@ func writeNew(p string, data []byte) error {
 }
 
 func (e *engine) rerunPromoted(ce Counterexample, file string) Replayed {
-	data, err := os.ReadFile(file)
+	saved, err := readPromoted(ce.Table, file)
 	if err != nil {
 		return Replayed{Status: ReplayDiscarded, Reason: err.Error()}
 	}
+	return e.replayOne(ce, "promoted", saved)
+}
+
+func readPromoted(table, file string) (Row, error) {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return Row{}, err
+	}
 	var pf promotedFile
 	if err := yaml.Unmarshal(data, &pf); err != nil {
-		return Replayed{Status: ReplayDiscarded, Reason: "the promoted file doesn't parse: " + err.Error()}
+		return Row{}, errors.New("the promoted file doesn't parse: " + err.Error())
 	}
-	if len(pf.Rows) != 1 || pf.Table != ce.Table {
-		return Replayed{Status: ReplayDiscarded, Reason: "the promoted file doesn't hold one row of table " + ce.Table}
+	if len(pf.Rows) != 1 || pf.Table != table {
+		return Row{}, errors.New("the promoted file doesn't hold one row of table " + table)
 	}
 	saved := Row{Row: flow(&pf.Rows[0])}
 	for p, name := range pf.Files {
 		content, err := os.ReadFile(filepath.Join(filepath.Dir(file), name))
 		if err != nil {
-			return Replayed{Status: ReplayDiscarded, Reason: err.Error()}
+			return Row{}, err
 		}
 		saved.Files = append(saved.Files, File{Path: p, Content: string(content)})
 	}
-	return e.replayOne(ce, "promoted", saved)
+	return saved, nil
+}
+
+type keyResult struct {
+	summary      string
+	found        int
+	inconclusive []string
 }
 
 func (o *Outcome) finish(p Plan) {
@@ -965,41 +1051,21 @@ func (o *Outcome) finish(p Plan) {
 	for i, s := range o.Seeds {
 		seeds[i] = strconv.FormatInt(s, 10)
 	}
-	if len(p.Replay) > 0 {
-		repro, discarded := 0, 0
-		for _, r := range o.Replayed {
-			switch {
-			case r.Row == "shrunk" && r.Status == Reproduces:
-				repro++
-			case r.Status == ReplayDiscarded:
-				discarded++
-			}
-		}
-		o.Summary = fmt.Sprintf("replayed %d counterexample(s) from %s: %d shrunk row(s) reproduce", len(p.Replay), p.ReplayFrom, repro)
-		switch {
-		case repro > 0:
-			o.ExitCode = 1
-		case discarded > 0 || o.Stopped != "":
-			o.ExitCode = 2
-		}
-		o.Complete = o.Stopped == "" && discarded == 0
+	if p.replaying() {
+		o.finishReplay(p)
 		return
 	}
-	for _, f := range o.Families {
-		o.Executed += f.Executed
-		if f.MaxDiscard != nil && float64(f.Discarded) > *f.MaxDiscard*float64(f.Generated-f.Duplicate) {
-			o.Inconclusive = append(o.Inconclusive, fmt.Sprintf("table %s: %d of the %d distinct generated cases were discarded, more than max_discard %v allows", f.Table, f.Discarded, f.Generated-f.Duplicate, *f.MaxDiscard))
+	c := p.Campaign
+	found := 0
+	var parts []string
+	for _, k := range []keyResult{o.casesResult(c, seeds), o.checkpointsResult(c), o.implicationsResult(c), o.sequencesResult(c, seeds),
+		o.Faults.result(), o.Differential.result(c), o.catalogueResult()} {
+		if k.summary == "" {
+			continue
 		}
-		for _, sc := range f.Seeds {
-			if sc.Executed == 0 {
-				o.Inconclusive = append(o.Inconclusive, fmt.Sprintf("table %s, seed %d: no generated case ran to a pass or a failure", f.Table, sc.Seed))
-			}
-		}
-		for _, rq := range f.Required {
-			if !rq.Exercised {
-				o.Inconclusive = append(o.Inconclusive, fmt.Sprintf("table %s: required class %s wasn't exercised by any generated case that ran", f.Table, rq.Class))
-			}
-		}
+		parts = append(parts, k.summary)
+		found += k.found
+		o.Inconclusive = append(o.Inconclusive, k.inconclusive...)
 	}
 	if o.Truncated != "" {
 		o.Inconclusive = append(o.Inconclusive, o.Truncated)
@@ -1008,15 +1074,84 @@ func (o *Outcome) finish(p Plan) {
 		o.Inconclusive = append(o.Inconclusive, o.Stopped)
 	}
 	o.Complete = o.Stopped == "" && o.Truncated == ""
-	switch n := len(o.Counterexamples); {
-	case n > 0:
+	o.Summary = strings.Join(parts, "; ")
+	switch {
+	case found > 0:
 		o.ExitCode = 1
-		o.Summary = fmt.Sprintf("found %d counterexample(s) in %d generated cases that ran, from seeds %s", n, o.Executed, strings.Join(seeds, ", "))
-	default:
-		o.Summary = fmt.Sprintf("found no counterexample in %d generated cases that ran, from seeds %s", o.Executed, strings.Join(seeds, ", "))
-		if len(o.Inconclusive) > 0 {
-			o.ExitCode = 2
+	case len(o.Inconclusive) > 0:
+		o.ExitCode = 2
+	}
+}
+
+func (o *Outcome) casesResult(c *model.Discovery, seeds []string) keyResult {
+	if len(c.Cases) == 0 {
+		return keyResult{}
+	}
+	k := keyResult{found: len(o.Counterexamples)}
+	for _, f := range o.Families {
+		o.Executed += f.Executed
+		if f.MaxDiscard != nil && float64(f.Discarded) > *f.MaxDiscard*float64(f.Generated-f.Duplicate) {
+			k.inconclusive = append(k.inconclusive, fmt.Sprintf("table %s: %d of the %d distinct generated cases were discarded, more than max_discard %v allows", f.Table, f.Discarded, f.Generated-f.Duplicate, *f.MaxDiscard))
+		}
+		for _, sc := range f.Seeds {
+			if sc.Executed == 0 {
+				k.inconclusive = append(k.inconclusive, fmt.Sprintf("table %s, seed %d: no generated case ran to a pass or a failure", f.Table, sc.Seed))
+			}
+		}
+		for _, rq := range f.Required {
+			if !rq.Exercised {
+				k.inconclusive = append(k.inconclusive, fmt.Sprintf("table %s: required class %s wasn't exercised by any generated case that ran", f.Table, rq.Class))
+			}
 		}
 	}
-	o.finishCatalogue(len(p.Campaign.Cases) > 0)
+	if k.found > 0 {
+		k.summary = fmt.Sprintf("found %d counterexample(s) in %d generated cases that ran, from seeds %s", k.found, o.Executed, strings.Join(seeds, ", "))
+	} else {
+		k.summary = fmt.Sprintf("found no counterexample in %d generated cases that ran, from seeds %s", o.Executed, strings.Join(seeds, ", "))
+	}
+	return k
+}
+
+func (o *Outcome) finishReplay(p Plan) {
+	var parts []string
+	repro, discarded := 0, 0
+	part := func(n int, what string, r, d int, reproduce string) {
+		if n == 0 {
+			return
+		}
+		parts = append(parts, fmt.Sprintf("replayed %d %s from %s: %d %s", n, what, p.ReplayFrom, r, reproduce))
+		repro, discarded = repro+r, discarded+d
+	}
+	r, d := 0, 0
+	for _, rp := range o.Replayed {
+		switch {
+		case rp.Row == "shrunk" && rp.Status == Reproduces:
+			r++
+		case rp.Status == ReplayDiscarded:
+			d++
+		}
+	}
+	part(len(p.Replay), "counterexample(s)", r, d, "shrunk row(s) reproduce")
+	r, d = 0, 0
+	for _, rp := range o.SequenceReplayed {
+		switch {
+		case rp.Steps == "shrunk" && rp.Status == Reproduces:
+			r++
+		case rp.Status == ReplayDiscarded:
+			d++
+		}
+	}
+	part(len(p.ReplaySeqs), "sequence counterexample(s)", r, d, "shrunk sequence(s) reproduce")
+	r, d = o.Faults.replayCounts()
+	part(len(p.ReplayFaults), "fault counterexample(s)", r, d, "reproduce")
+	r, d = o.Differential.replayCounts()
+	part(len(p.ReplayDifferences), "difference(s)", r, d, "shrunk row(s) reproduce")
+	o.Summary = strings.Join(parts, "; ")
+	switch {
+	case repro > 0:
+		o.ExitCode = 1
+	case discarded > 0 || o.Stopped != "":
+		o.ExitCode = 2
+	}
+	o.Complete = o.Stopped == "" && discarded == 0
 }

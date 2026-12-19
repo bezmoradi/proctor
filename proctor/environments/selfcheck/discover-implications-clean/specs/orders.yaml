@@ -1,0 +1,20 @@
+scenarios:
+  - id: ORD-001
+    name: a small order ships
+    steps:
+      - id: order
+        do: cli.run
+        with: { command: order, args: ["--qty=5"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.status: shipped, $.stdout_json.qty: 5 } }
+
+tables:
+  - id: ORD-T01
+    name: an order of 1 to 50 items ships
+    do: cli.run
+    with: { command: order, args: ["--qty=${row.qty}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_json.status: shipped } }
+    columns: [case, qty]
+    rows:
+      - [O-1, 10]
+      - [O-2, 20]
+      - [O-3, 40]

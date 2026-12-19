@@ -1,0 +1,24 @@
+scenarios:
+  - id: USR-SEQ
+    name: a user is created, renamed and read back
+    steps:
+      - id: create
+        do: cli.run
+        with: { command: create }
+        expect: { equal: { $.exit_code: 0 }, present: [$.stdout_json.id] }
+        save: { user_id: $.stdout_json.id }
+      - id: rename
+        do: cli.run
+        with: { command: rename, args: ["${user_id}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.renamed: true } }
+      - id: read
+        do: cli.run
+        with: { command: read, args: ["${user_id}"] }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_json.name: "^user( renamed)?$" }
+    cleanup:
+      - id: delete
+        do: cli.run
+        with: { command: delete, args: ["${user_id}"] }
+        expect: { equal: { $.exit_code: 0 } }

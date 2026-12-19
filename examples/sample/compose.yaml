@@ -28,6 +28,7 @@ services:
       JWT_AUDIENCE: proctor-sample
       AUTH_USERNAME: admin
       AUTH_PASSWORD_HASH: pbkdf2-sha256:600000:g8nVUzBRPYdmjwgz8N3-ZA:AwnbqPrW2Q91Ui47QPlrk4JmUmxByXYiaNLWpyxJEuo
+      AVATARS_URL: http://avatars:8080
     restart: on-failure
     depends_on:
       db:
@@ -35,6 +36,8 @@ services:
       kafka:
         condition: service_healthy
       otel:
+        condition: service_started
+      avatars:
         condition: service_started
 
   db:
@@ -86,3 +89,13 @@ services:
       dockerfile: examples/sample/otel-sim.Dockerfile
     ports:
       - "127.0.0.1:${SAMPLE_OTEL_PORT:-14318}:4318"
+
+  avatars:
+    build:
+      context: ../..
+      dockerfile: examples/sample/otel-sim.Dockerfile
+    entrypoint: ["/proctor-sim", "http", "--file", "/sims/avatars.yaml", "--addr", "0.0.0.0:8080"]
+    volumes:
+      - ./proctor/environments/sims:/sims:ro
+    ports:
+      - "127.0.0.1:${SAMPLE_AVATARS_PORT:-18680}:8080"

@@ -95,6 +95,24 @@ func (r *Runner) wantsTranscript(sc model.Scenario) bool {
 	return sc.TranscriptWanted()
 }
 
+func (r *Runner) keepsFacts(sc model.Scenario) bool {
+	return r.wantsTranscript(sc) || r.opt.KeepFacts
+}
+
+func (s StepResult) Fact() (any, bool) {
+	rec := s.rec
+	if rec != nil && rec.repeated {
+		if len(rec.reps) == 0 {
+			return nil, false
+		}
+		rec = rec.reps[len(rec.reps)-1]
+	}
+	if rec == nil || !rec.hasFact {
+		return nil, false
+	}
+	return rec.fact, true
+}
+
 func recording(sr StepResult, on bool) StepResult {
 	if on {
 		sr.rec = &stepRecord{}
