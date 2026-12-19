@@ -122,6 +122,12 @@ var (
 	hashedAt = map[string]hashed{}
 )
 
+func unchanged(was, now os.FileInfo) bool {
+	wasChanged, known := changeTime(was)
+	nowChanged, still := changeTime(now)
+	return known && still && wasChanged == nowChanged && os.SameFile(was, now) && was.Size() == now.Size() && was.ModTime().Equal(now.ModTime())
+}
+
 func fileSHA(path string) (string, error) {
 	fi, err := os.Stat(path)
 	if err != nil {
@@ -133,7 +139,7 @@ func fileSHA(path string) (string, error) {
 	hashedMu.Lock()
 	h, ok := hashedAt[path]
 	hashedMu.Unlock()
-	if ok && os.SameFile(h.fi, fi) && h.fi.Size() == fi.Size() && h.fi.ModTime().Equal(fi.ModTime()) {
+	if ok && unchanged(h.fi, fi) {
 		return h.sha, nil
 	}
 	f, err := os.Open(path)
