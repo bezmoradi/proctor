@@ -38,6 +38,7 @@ func (router router) fail(w http.ResponseWriter, operation string, err error) {
 }
 
 func (router router) respond(w http.ResponseWriter, status int, body api.Response) {
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(body); err != nil {
 		router.logger.Error("writing the response failed", "status", status, "error", err)

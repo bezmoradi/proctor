@@ -11,8 +11,6 @@ import (
 )
 
 func (router router) CreateUserHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
 	var body struct {
 		Name string `json:"name"`
 	}
@@ -36,7 +34,6 @@ func (router router) CreateUserHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (router router) DeleteUserHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
 	id := pathID(r)
 
 	err := router.service.Delete(r.Context(), id)
@@ -53,8 +50,6 @@ func (router router) DeleteUserHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (router router) IndexHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
 	limit, cursor := api.PageParams(r.URL.Query())
 
 	result, err := router.service.Index(r.Context(), limit, cursor)
@@ -75,8 +70,6 @@ func (router router) IndexHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (router router) ShowUserHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
 	result, err := router.service.Show(r.Context(), pathID(r))
 	if errors.Is(err, domain.ErrUserNotFound) {
 		router.respond(w, http.StatusNotFound, api.Response{Error: api.NotFoundError})
@@ -97,8 +90,6 @@ func (router router) ShowUserHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (router router) UpdateUserHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
 	var body struct {
 		Name string `json:"name"`
 	}
