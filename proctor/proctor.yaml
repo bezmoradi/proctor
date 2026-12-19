@@ -167,6 +167,11 @@ drivers:
           args: [discover, --no-progress, -c]
           kind: observe
           extra_args: 1
+        discover-config-progress:
+          program: proctor
+          args: [discover, --json, -c]
+          kind: observe
+          extra_args: 1
         run-envfile:
           program: proctor
           args: [run, -c, proctor/environments/selfcheck/envfile/proctor.yaml, --no-progress, --json]

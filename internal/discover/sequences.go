@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 
@@ -341,33 +342,40 @@ func (e *engine) sequences(ctx context.Context) {
 			g := newGen(seed, "sequence "+en.cfg.ID)
 			en.targets = map[string][]func(*gen) value{}
 			var batch []seqRun
+			var drawnDiscarded, drawnNotRun int
 			flush := func() {
+				began := time.Now()
 				rs, cs := e.runSequenceBatch(ctx, en, batch)
+				passed, failed, discarded, notRun := 0, 0, drawnDiscarded, drawnNotRun
 				for i, b := range batch {
 					r, catch := rs[i], cs[i]
 					switch {
 					case catch != nil:
-						sc.Executed++
-						sc.Failed++
+						failed++
 						found = e.seqCaught(found, en, seed, b.id, b.ops, *catch)
 					case r.status == runHeld:
-						sc.Executed++
-						sc.Passed++
+						passed++
 					case r.status == runNotRun:
-						sc.NotRun++
+						notRun++
 						if en.rep.Reason == "" {
 							en.rep.Reason = r.reason
 						}
 					default:
-						sc.Discarded++
+						discarded++
 						en.rep.Discards = append(en.rep.Discards, Discard{Case: b.id, Reason: r.reason})
 					}
 				}
-				batch = nil
+				sc.Passed += passed
+				sc.Failed += failed
+				sc.Executed += passed + failed
+				sc.Discarded += discarded
+				sc.NotRun += notRun
+				e.note("seed %d sequence %s: %d sequences: %d passed, %d failed, %d discarded, %d not run (%.1fs)", seed, en.cfg.ID, passed+failed+discarded+notRun, passed, failed, discarded, notRun, time.Since(began).Seconds())
+				batch, drawnDiscarded, drawnNotRun = nil, 0, 0
 			}
 			for made := range n {
 				if why := e.haltReason(ctx); why != "" {
-					sc.NotRun += n - made
+					drawnNotRun += n - made
 					if en.rep.Reason == "" {
 						en.rep.Reason = why
 					}
@@ -388,7 +396,7 @@ func (e *engine) sequences(ctx context.Context) {
 				}
 				en.seen[key] = true
 				if bad != "" {
-					sc.Discarded++
+					drawnDiscarded++
 					en.rep.Discards = append(en.rep.Discards, Discard{Case: id, Reason: bad})
 					continue
 				}
@@ -397,10 +405,9 @@ func (e *engine) sequences(ctx context.Context) {
 					flush()
 				}
 			}
-			if len(batch) > 0 {
+			if len(batch) > 0 || drawnDiscarded > 0 || drawnNotRun > 0 {
 				flush()
 			}
-			e.note("seed %d sequence %s: %d sequences: %d passed, %d failed, %d discarded, %d not run", seed, en.cfg.ID, sc.Generated, sc.Passed, sc.Failed, sc.Discarded, sc.NotRun)
 			en.rep.Seeds = append(en.rep.Seeds, sc)
 		}
 		nexts[seed] = next

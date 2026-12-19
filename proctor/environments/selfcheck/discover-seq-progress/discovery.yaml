@@ -1,0 +1,8 @@
+version: 1
+seeds: [1]
+budget: { cases: 40, wall: 5m, shrink: 30 }
+sequences:
+  - id: TICK-SEQ
+    from: TICK-001
+    operations: [tick, tock]
+    length: { min: 1, max: 6 }
