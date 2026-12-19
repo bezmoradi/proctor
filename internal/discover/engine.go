@@ -1229,12 +1229,12 @@ func (o *Outcome) finish(p Plan) {
 	for i, s := range o.Seeds {
 		seeds[i] = strconv.FormatInt(s, 10)
 	}
-	if p.replaying() {
-		o.finishReplay(p)
-		return
-	}
 	if o.refused != 0 {
 		o.Complete, o.ExitCode, o.Summary = false, o.refused, "no part ran: "+o.Stopped
+		return
+	}
+	if p.replaying() {
+		o.finishReplay(p)
 		return
 	}
 	c := p.Campaign

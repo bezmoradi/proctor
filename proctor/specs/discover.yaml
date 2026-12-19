@@ -1405,3 +1405,17 @@ scenarios:
             $.stdout_json.counterexamples[1].shrunk.row: '[gen-1-4, "5001"]'
             $.stdout_json.counterexamples[1].assertion.kind: equal
           length: { $.stdout_json.counterexamples: 2 }
+
+  - id: DSC-124
+    name: a replay whose configuration the drivers refuse is invalid, as a run's is, instead of an error that replayed nothing
+    steps:
+      - id: replay
+        do: cli.run
+        with: { command: discover-replay-report, args: [json, proctor/environments/selfcheck/discover-refused-config/proctor.yaml, proctor/environments/selfcheck/discover-replay-reports/bug-partial.json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.complete: false
+          matches: { $.stdout_json.summary: "^no part ran: the drivers refused the configuration before any part ran, as proctor run would: driver cli: configure was refused: .*README\\.md.*" }
