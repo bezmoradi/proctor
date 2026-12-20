@@ -118,6 +118,7 @@ var features = []feature{
 	{"diff.consistency_weakened", "0.8.0"},
 	{"diff.covered_by_literal", "0.8.0"},
 	{"diff.detects_proctor", "0.8.0"},
+	{"diff.detects_proctor_code", "0.25.0"},
 	{"diff.discovery", "0.23.0"},
 	{"diff.driver_command_changed", "0.8.0"},
 	{"diff.driver_folders_once", "0.8.0"},

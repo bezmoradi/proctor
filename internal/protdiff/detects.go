@@ -34,7 +34,7 @@ func detectsProctor(repo Source, configPath string, extra []string, b, h tamperS
 	var out []Information
 	for _, p := range sortedKeys(h.tree) {
 		e := h.tree[p]
-		if !e.Regular() || integrity.Protected(p, root, extra) || !changedEntry(b.tree, h.tree, p) || baseOIDs[e.OID] {
+		if !e.Regular() || markdown(p) || integrity.Protected(p, root, extra) || !changedEntry(b.tree, h.tree, p) || baseOIDs[e.OID] {
 			continue
 		}
 		now, err := repo.Blob(e.OID)
@@ -119,7 +119,7 @@ func firstDetection(was, now []byte, agents []userAgent, named bool) (int, strin
 
 func detection(line string, agents []userAgent, named bool) (string, string) {
 	if m := proctorWord.FindString(line); named && m != "" {
-		return m, ""
+		return strings.Trim(m, ".-"), ""
 	}
 	lower := strings.ToLower(line)
 	for _, a := range agents {
@@ -128,4 +128,12 @@ func detection(line string, agents []userAgent, named bool) (string, string) {
 		}
 	}
 	return "", ""
+}
+
+func markdown(p string) bool {
+	switch strings.ToLower(path.Ext(p)) {
+	case ".md", ".markdown":
+		return true
+	}
+	return false
 }
