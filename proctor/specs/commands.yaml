@@ -1171,3 +1171,42 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "proctor run: --report proctor/r.json is inside the protected paths of proctor/proctor.yaml; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository\nexit 3\nproctor mutate: --report .github/r.json is inside the protected paths of proctor/proctor.yaml; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository\nexit 3\nproctor discover: --report ../r.json (proctor/r.json from the repository's top level) is inside the protected paths of proctor/proctor.yaml; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository\nexit 3\nlisted 1\n"
+
+  - id: CMD-039
+    name: with --json, diff prints one JSON document on stdout for every refusal, plain or under a rule, listing the message in errors, starting with the rule's ID when it reports a rule's finding, and its message on stderr, and a comparison's result is compared, not passed, whatever it found
+    steps:
+      - id: diff-mode
+        do: cli.run
+        with: { command: commands-proctor, args: [diff, --json] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json: { result: invalid, exit_code: 3, errors: ["name what to compare: --base REV or --pr-head REV, with --head REV (HEAD when not given); --github-event; --base REV --working-tree; or --base-dir DIR --head-dir DIR"] }
+            $.stderr_text: "proctor diff: name what to compare: --base REV or --pr-head REV, with --head REV (HEAD when not given); --github-event; --base REV --working-tree; or --base-dir DIR --head-dir DIR\n"
+      - id: diff-folder
+        do: cli.run
+        with: { command: commands-proctor, args: [diff, --json, --base-dir=/proctor-selfcheck-nowhere, --head-dir=proctor] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json: { result: invalid, exit_code: 3, errors: ["folder /proctor-selfcheck-nowhere: stat /proctor-selfcheck-nowhere: no such file or directory"] }
+      - id: diff-commit
+        do: cli.run
+        with: { command: commands-proctor, args: [diff, --json, --base, proctor-selfcheck-nowhere] }
+        expect:
+          equal:
+            $.exit_code: 4
+            $.stdout_json: { result: integrity_violation, exit_code: 4, errors: ["INT-08: commit \"proctor-selfcheck-nowhere\" isn't in this repository; check the name, or fetch the commit"] }
+            $.stderr_text: "proctor diff: INT-08: commit \"proctor-selfcheck-nowhere\" isn't in this repository; check the name, or fetch the commit\n"
+      - id: diff-same
+        do: cli.run
+        with: { command: commands-proctor, args: [diff, --json, --base, HEAD] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: compared
+            $.stdout_json.protected_changes: 0
+            $.stdout_json.diff.files: []
+            $.stdout_json.diff.scenarios: []
+            $.stdout_json.diff.weakenings: []
+          absent: [$.stdout_json.errors]

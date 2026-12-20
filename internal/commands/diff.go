@@ -51,63 +51,60 @@ func newDiffCmd(stdout, stderr io.Writer) *cobra.Command {
 }
 
 func diff(o diffOptions, stdout, stderr io.Writer) int {
+	refuse := func(code int, msgs ...string) int {
+		return refuseCommand(stdout, stderr, "proctor diff", o.json, code, msgs...)
+	}
 	if o.githubEvent {
-		if code := diffEvent(&o, stderr); code != exitOK {
-			return code
+		if code, msg := diffEvent(&o, stderr); code != exitOK {
+			return refuse(code, msg)
 		}
 	}
 	folders := o.baseDir != "" || o.headDir != ""
 	if msg := diffModeProblem(o, folders); msg != "" {
-		fmt.Fprintln(stderr, "proctor diff: "+msg)
-		return exitInvalid
+		return refuse(exitInvalid, msg)
 	}
 	if !folders && !o.workingTree && o.head == "" {
 		o.head = "HEAD"
 	}
 	c, base, head, prHead := o.common, o.base, o.head, o.prHead
 	if folders && o.set("repo") {
-		fmt.Fprintln(stderr, "proctor diff: -r names a Git repository, and --base-dir and --head-dir are read without Git; drop -r, and give --config the configuration's path inside each folder")
-		return exitInvalid
+		return refuse(exitInvalid, "-r names a Git repository, and --base-dir and --head-dir are read without Git; drop -r, and give --config the configuration's path inside each folder")
 	}
 	if o.brief && c.json {
-		fmt.Fprintln(stderr, "proctor diff: --brief and --json are two output forms; give one")
-		return exitInvalid
+		return refuse(exitInvalid, "--brief and --json are two output forms; give one")
 	}
 	if msg := integrity.ConfigPathProblem(c.config); msg != "" {
-		fmt.Fprintf(stderr, "proctor diff: MODE-01: %s\n", safe(msg))
-		return exitInvalid
+		return refuse(exitInvalid, "MODE-01: "+msg)
 	}
 	var src protdiff.Source
 	if folders {
 		dirs := protdiff.NewFolders()
 		for _, d := range []string{o.baseDir, o.headDir} {
 			if _, err := dirs.ResolveCommit(d); err != nil {
-				fmt.Fprintf(stderr, "proctor diff: %s\n", safe(err.Error()))
-				return exitInvalid
+				return refuse(exitInvalid, err.Error())
 			}
 		}
 		src, base, head = dirs, o.baseDir, o.headDir
 	} else {
 		repo, err := gitrepo.Open(c.repo)
 		if err != nil {
-			fmt.Fprintf(stderr, "proctor diff: %s, or compare two folders with --base-dir and --head-dir\n", safe(openRefusal(err)))
-			return exitInvalid
+			return refuse(exitInvalid, openRefusal(err)+", or compare two folders with --base-dir and --head-dir")
 		}
 		defer closeRepo(repo, "proctor diff", stderr)
 		switch {
 		case o.workingTree:
 			if base, err = protdiff.MergeBase(repo, base, "HEAD"); err != nil {
-				return diffBaseError(stdout, stderr, c.json, err)
+				return refuse(exitIntegrity, commitRule(err)+": "+err.Error())
 			}
 			head = protdiff.WorkingTree
 		case prHead != "":
 			base, err = protdiff.BaseForTestMerge(repo, head, prHead)
 			if err != nil {
-				return diffBaseError(stdout, stderr, c.json, err)
+				return refuse(exitIntegrity, commitRule(err)+": "+err.Error())
 			}
 		default:
 			if err := protdiff.CheckMergeBase(repo, base, head); err != nil {
-				return diffBaseError(stdout, stderr, c.json, err)
+				return refuse(exitIntegrity, commitRule(err)+": "+err.Error())
 			}
 		}
 		src = repo
@@ -120,14 +117,20 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 	var missing *protdiff.MissingConfigError
 	switch {
 	case errors.As(err, &refused):
-		return diffRequires(stdout, stderr, c.json, refused)
+		msgs := make([]string, len(refused.Findings))
+		for i, f := range refused.Findings {
+			msgs[i] = f.Rule + ": " + f.Path + ": " + f.Message
+		}
+		return refuse(exitInvalid, msgs...)
 	case errors.As(err, &missing):
-		return diffMissingConfig(stdout, stderr, c.json, missing)
+		return refuse(exitIntegrity, "INT-01: "+missing.Error())
+	case err != nil && folders:
+		return refuse(exitIntegrity, "INT-08: "+err.Error())
 	case err != nil:
-		return diffError(stdout, stderr, c.json, folders, err)
+		return refuse(exitIntegrity, "INT-08: "+err.Error()+gitReadFix)
 	}
 	if c.json {
-		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": resultName(exitOK), "exit_code": exitOK, "protected_changes": res.Count(), "weakenings": len(res.Weakenings), "diff": res}, exitOK)
+		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": diffCompared, "exit_code": exitOK, "protected_changes": res.Count(), "weakenings": len(res.Weakenings), "diff": res}, exitOK)
 	}
 	if o.brief {
 		writeBrief(stdout, res, c.config, o)
@@ -298,46 +301,9 @@ func shortID(oid string) string {
 	return oid
 }
 
+const diffCompared = "compared"
+
 const gitReadFix = "; check that this clone holds both commits whole, and in CI check out with fetch-depth: 0"
-
-func diffError(stdout, stderr io.Writer, asJSON, folders bool, err error) int {
-	msg := err.Error()
-	if !folders {
-		msg += gitReadFix
-	}
-	if asJSON {
-		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": "integrity_violation", "exit_code": exitIntegrity, "error": "INT-08: " + msg}, exitIntegrity)
-	}
-	fmt.Fprintf(stderr, "proctor diff: INT-08: %s\n", safe(msg))
-	return exitIntegrity
-}
-
-func diffMissingConfig(stdout, stderr io.Writer, asJSON bool, e *protdiff.MissingConfigError) int {
-	if asJSON {
-		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": "integrity_violation", "exit_code": exitIntegrity, "error": "INT-01: " + e.Error()}, exitIntegrity)
-	}
-	fmt.Fprintf(stderr, "proctor diff: INT-01: %s\n", safe(e.Error()))
-	return exitIntegrity
-}
-
-func diffRequires(stdout, stderr io.Writer, asJSON bool, e *protdiff.RequiresError) int {
-	if asJSON {
-		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": resultName(exitInvalid), "exit_code": exitInvalid, "error": e.Error()}, exitInvalid)
-	}
-	for _, f := range e.Findings {
-		fmt.Fprintf(stderr, "proctor diff: %s: %s: %s\n", f.Rule, safe(f.Path), safe(f.Message))
-	}
-	return exitInvalid
-}
-
-func diffBaseError(stdout, stderr io.Writer, asJSON bool, err error) int {
-	rule := commitRule(err)
-	if asJSON {
-		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": "integrity_violation", "exit_code": exitIntegrity, "error": rule + ": " + err.Error()}, exitIntegrity)
-	}
-	fmt.Fprintf(stderr, "proctor diff: %s: %s\n", rule, safe(err.Error()))
-	return exitIntegrity
-}
 
 func weakeningPlace(wk protdiff.Weakening, config string) string {
 	return wk.Place(config)
@@ -391,22 +357,19 @@ func addedLine(a protdiff.AddedStep) string {
 	return line + " -> " + strings.Join(a.Expect, "; ")
 }
 
-func diffEvent(o *diffOptions, stderr io.Writer) int {
+func diffEvent(o *diffOptions, stderr io.Writer) (int, string) {
 	for _, name := range []string{"base", "pr-head", "base-dir", "head-dir", "working-tree"} {
 		if o.set(name) {
-			fmt.Fprintf(stderr, "proctor diff: MODE-07: --github-event takes the commits from the event; don't give --%s with it\n", name)
-			return exitInvalid
+			return exitInvalid, "MODE-07: --github-event takes the commits from the event; don't give --" + name + " with it"
 		}
 	}
 	ev, err := readGitHubEvent()
 	if err != nil {
-		fmt.Fprintf(stderr, "proctor diff: %s\n", safe(err.Error()))
-		return eventExit(err)
+		return eventExit(err), err.Error()
 	}
 	repo, err := gitrepo.Open(o.repo)
 	if err != nil {
-		fmt.Fprintf(stderr, "proctor diff: %s\n", safe(openRefusal(err)))
-		return exitInvalid
+		return exitInvalid, openRefusal(err)
 	}
 	defer closeRepo(repo, "proctor diff", stderr)
 	if o.head == "" {
@@ -427,10 +390,9 @@ func diffEvent(o *diffOptions, stderr io.Writer) int {
 		err = eventFail(commitRule(err), "--head: %v", err)
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "proctor diff: %s\n", safe(err.Error()))
-		return eventExit(err)
+		return eventExit(err), err.Error()
 	}
-	return exitOK
+	return exitOK, ""
 }
 
 func scenarioLine(s protdiff.ScenarioChange) string {

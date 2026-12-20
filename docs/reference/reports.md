@@ -481,9 +481,10 @@ A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fie
 
 | Field | Type | When | Meaning |
 |---|---|---|---|
-| `result`, `exit_code` | text, number | | as in the run report |
-| `protected_changes`, `weakenings` | number | | how many protected files changed, and how many weakenings there are |
-| `diff` | object | | below |
+| `result`, `exit_code` | text, number | | `compared` (0) when the two sides were compared, whatever changed, so `weakenings` and `protected_changes` tell a script what it found; `invalid` (3) or `integrity_violation` (4) when they weren't |
+| `errors` | list of text | when they weren't compared | why: each message `diff` also wrote on stderr, without its `proctor diff: ` prefix, starting with the rule's ID when it reports a rule's finding, such as `INT-08: commit "nope" isn't in this repository; check the name, or fetch the commit` |
+| `protected_changes`, `weakenings` | number | when compared | how many protected files changed, and how many weakenings there are |
+| `diff` | object | when compared | below |
 
 `diff`, which is also the authoritative report's `protected_changes`; [proctor diff](diff.md) describes each kind:
 
