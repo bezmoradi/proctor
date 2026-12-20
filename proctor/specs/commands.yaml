@@ -819,3 +819,208 @@ scenarios:
             $.exit_code: 0
             $.stdout_text: "first up exit 0\nsecond up exit 3\nup 2 exit 3\nINVALID   this run needs 1 free instance number, and none of 1 to 1 is free: environment.instances.max (1 when it isn't set) is 1 in proctor/environments/selfcheck/instances-cap/proctor.yaml, the most instances of this project up at once on this machine, and instance 1 is kept up (proctor run --reuse-instance 1 runs against it, and proctor env down --instance 1 stops it); free a number, or, once each instance's up script gives it its own state, such as its own host ports, raise instances.max (ENV-02)\nRESULT: INVALID (exit 3, local, non-authoritative)\nRESULT: PASSED (exit 0, local, non-authoritative)\ndown exit 0\nRESULT: PASSED (exit 0, local, non-authoritative)\n"
             $.stderr_text: "proctor env up: an instance kept up needs a free instance number, and none of 1 to 1 is free: environment.instances.max (1 when it isn't set) is 1 in proctor/environments/selfcheck/instances-cap/proctor.yaml, the most instances of this project up at once on this machine, and instance 1 is kept up (proctor run --reuse-instance 1 runs against it, and proctor env down --instance 1 stops it); free a number, or, once each instance's up script gives it its own state, such as its own host ports, raise instances.max (ENV-02)\nproctor env up: --instance 2 is above environment.instances.max (1 when it isn't set), 1 in proctor/environments/selfcheck/instances-cap/proctor.yaml, the most instances of this project up at once on this machine, so its numbers are 1 to 1; give one of them, or, once each instance's up script gives it its own state, such as its own host ports, raise instances.max (ENV-02)\n"
+
+  - id: CMD-024
+    name: a commit the repository doesn't have is INT-08, and the message tells a repository with no commit yet from a name that matches none, without Git's own exit status
+    steps:
+      - id: missing
+        do: cli.run
+        with: { command: refusals, args: [diff-missing-commit] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "proctor diff: integrity violation (INT-08): commit \"nope\" isn't in this repository; check the name, or fetch the commit\nexit 4\n"
+      - id: no-commit
+        do: cli.run
+        with: { command: refusals, args: [diff-no-commit] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "proctor diff: integrity violation (INT-08): commit \"HEAD\" isn't in this repository, which has no commit yet; commit first\nexit 4\n"
+      - id: validate-commit
+        do: cli.run
+        with: { command: refusals, args: [validate-commit-typo] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "proctor validate: --commit: commit \"nope\" isn't in this repository; check the name, or fetch the commit\nexit 3\n"
+
+  - id: CMD-025
+    name: diff refuses a -c that names nothing inside a folder as MODE-01 (exit 3), as validate and ci approval do, and -r beside --base-dir and --head-dir
+    steps:
+      - id: config-root
+        do: cli.run
+        with: { command: refusals, args: [diff-config-root] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "proctor diff: MODE-01: --config \"proctor.yaml\" names nothing inside a folder, but proctor.yaml sits in a protected folder of its own; give its path from the repository's root, such as proctor/proctor.yaml, and move it into such a folder if it is at the root\nexit 3\n"
+      - id: validate-folder
+        do: cli.run
+        with: { command: refusals, args: [validate-config-folder] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "INVALID   MODE-01 proctor: --config \"proctor\" names nothing inside a folder, but proctor.yaml sits in a protected folder of its own;" }
+      - id: folders-repo
+        do: cli.run
+        with: { command: refusals, args: [diff-folders-repo] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "proctor diff: -r names a Git repository, and --base-dir and --head-dir are read without Git; drop -r, and give --config the configuration's path inside each folder\nexit 3\n"
+
+  - id: CMD-026
+    name: a -r outside Git or missing is refused by the command that got it, naming -r and what to give instead, without Git's own message
+    steps:
+      - id: diff-outside-git
+        do: cli.run
+        with: { command: refusals, args: [diff-outside-git] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "proctor diff: -r: [^\n]*/plain isn't in a Git repository; this command reads Git, so give -r a folder inside a Git repository, or compare two folders with --base-dir and --head-dir\nexit 3\n" }
+      - id: validate-missing
+        do: cli.run
+        with: { command: refusals, args: [validate-missing-repo] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "proctor validate: -r: folder [^\n]*/nowhere doesn't exist\nexit 3\n" }
+
+  - id: CMD-027
+    name: diff --github-event says an event file holds a JSON array without Go's types, and a --head that isn't GITHUB_SHA is blamed on --head, not the checkout
+    steps:
+      - id: array
+        do: cli.run
+        with: { command: refusals, args: [diff-event-array] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "proctor diff: MODE-07: the event file (GITHUB_EVENT_PATH) isn't one JSON object: it holds a JSON array, not an object; leave GITHUB_EVENT_PATH as GitHub sets it\nexit 3\n"
+      - id: head
+        do: cli.run
+        with: { command: refusals, args: [diff-event-head] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "proctor diff: INT-09: the commit --head names is [0-9a-f]{40}, but GITHUB_SHA, the commit the push event is about, is [0-9a-f]{40}; give --head GITHUB_SHA, or leave it out to take the checked-out commit\nexit 4\n" }
+      - id: report
+        do: cli.run
+        with: { command: refusals, args: [report-array] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "proctor report show: [^\n]*/report\\.json isn't a Proctor report: it holds a JSON array, not an object\nexit 3\n" }
+
+  - id: CMD-028
+    name: ci approval refuses a missing GITHUB_TOKEN or a GITHUB_REPOSITORY that isn't owner/name as MODE-07 (exit 3) before asking GitHub, and names GITHUB_API_URL, not the token's permissions, when GitHub can't be reached
+    steps:
+      - id: no-token
+        do: cli.run
+        with: { command: refusals, args: [approval-no-token] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "proctor ci approval: MODE-07: GITHUB_TOKEN and GITHUB_REPOSITORY must be set: the job's token, with contents: read and pull-requests: read, asks GitHub for the reviews; pass the job's token as GITHUB_TOKEN, and leave GITHUB_REPOSITORY as GitHub sets it\nexit 3\n"
+      - id: bad-repository
+        do: cli.run
+        with: { command: refusals, args: [approval-bad-repository] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "proctor ci approval: MODE-07: GITHUB_REPOSITORY \"notarepo\" isn't owner/name; leave it as GitHub sets it\nexit 3\n"
+      - id: unreachable
+        do: cli.run
+        with: { command: refusals, args: [approval-unreachable] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "proctor ci approval: INT-23: asking GitHub: [^\n]*; check that the job can reach GitHub's API at GITHUB_API_URL \\(http://127\\.0\\.0\\.1:1\\) and GITHUB_GRAPHQL_URL \\(http://127\\.0\\.0\\.1:1/graphql\\), and run again\nexit 2\n" }
+          excludes: { $.stdout_text: "token has" }
+
+  - id: CMD-029
+    name: an unknown official driver and, with --drivers-in-images, a repository driver without an image are INT-12 findings beside the others, and no driver of them is started
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: refusals, args: [validate-drivers] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          contains:
+            $.stdout_text: "INVALID   INT-12  proctor/proctor.yaml: driver \"typo\": official \"htttp\" names no official driver; this build's are browser, cassandra,"
+          matches:
+            $.stdout_text: "(?s).*\nINVALID   INT-12  proctor/proctor.yaml: drivers\\.imageless has no image, and --drivers-in-images runs each repository driver in its image\\. Either give it an image, such as image: python:3\\.13-slim, then run proctor drivers pin imageless, which pins it by digest; .*\nINVALID   driver typo wasn't started, because .*\nRESULT: INVALID \\(exit 3, local, non-authoritative\\)\nexit 3\n"
+          excludes: { $.stdout_text: "proctor-driver-htttp" }
+
+  - id: CMD-030
+    name: drivers pin naming an official driver says it is one, and a run whose up script wrote no binding says so, as INVALID, naming where it must write it
+    steps:
+      - id: pin
+        do: cli.run
+        with: { command: refusals, args: [pin-official] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "proctor drivers pin: driver http is an official driver, which comes with Proctor and has no image; drivers pin pins repository drivers' images; no repository driver it declares has an image\nexit 3\n"
+      - id: binding
+        do: cli.run
+        with: { command: refusals, args: [run-no-binding] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "(?s).*\nINVALID          instance 1: binding: the up script wrote none; it must write the binding to \\$PROCTOR_INSTANCE_DIR/binding\\.yaml, here [^\n]*/01/state/binding\\.yaml \\(see docs/guides/environments\\.md\\)\n.*\nexit 3\n" }
+
+  - id: CMD-031
+    name: --rerun-failed ids the specifications no longer hold are blamed on the report, mutants html after a source change gives one piece of advice, and diff names the mutants file and the side that doesn't decode
+    steps:
+      - id: rerun
+        do: cli.run
+        with: { command: refusals, args: [rerun-stale] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "(?s).*\nINVALID   --rerun-failed [^\n]*/report\\.json names GONE-001, which no listed specification holds any longer; run the whole suite, or give --only the ids to run\n.*\nexit 3\n" }
+      - id: html
+        do: cli.run
+        with: { command: refusals, args: [html-stale] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "proctor mutants html: mutant M-01: app.txt: edits[0]: the edit didn't apply: found 0 times, expected 1; the source changed since the run, so the page would show the wrong lines; rerun proctor mutate, or render with the source as it was\nexit 2\n" }
+      - id: mutants
+        do: cli.run
+        with: { command: refusals, args: [diff-mutants-broken] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "  not_analysed         proctor/mutants.yaml: the mutants file changed, but the head's proctor/mutants.yaml doesn't decode as a list of mutants (line 3: " }
+
+  - id: CMD-032
+    name: proctor help naming no command, an empty argument and a missing report are refused with exit 3 and a message that names the cause
+    steps:
+      - id: help
+        do: cli.run
+        with: { command: commands-proctor, args: [help, nope] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor help: no command \"nope\"; run proctor help for the list of commands\n" }
+      - id: empty
+        do: cli.run
+        with: { command: commands-report, args: [show, ""] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor report show: argument 1 needs a value, got \"\"\n" }
+      - id: replay
+        do: cli.run
+        with: { command: discover-flags, args: [--replay, /tmp/proctor-commands-nowhere.json] }
+        expect:
+          equal: { $.exit_code: 3, $.stderr_text: "proctor discover: --replay /tmp/proctor-commands-nowhere.json doesn't exist\n" }

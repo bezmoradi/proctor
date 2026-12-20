@@ -169,6 +169,11 @@ drivers:
           args: [proctor/environments/selfcheck/validate-edits/run.sh]
           kind: observe
           extra_args: 2
+        refusals:
+          program: sh
+          args: [proctor/environments/selfcheck/refusals/run.sh]
+          kind: observe
+          extra_args: 1
         discover-config:
           program: proctor
           args: [discover, --no-progress, --json, -c]
