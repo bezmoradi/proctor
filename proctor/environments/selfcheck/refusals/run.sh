@@ -195,6 +195,14 @@ json-local-report-gone)
 	commit one
 	RD=$tmp/rd proctor run --json --no-progress --ready-timeout 1s --report "$tmp/rd/r.json"
 	;;
+rehearse-series-moved)
+	series=$(sed -n 's/^  proctor: "\(.*\)"$/\1/p' proctor/proctor.yaml)
+	sed 's/^  proctor: ".*"$/  proctor: "0.1"/' proctor/proctor.yaml >"$tmp/proctor.yaml" && cat "$tmp/proctor.yaml" >proctor/proctor.yaml || exit 9
+	commit base
+	sed "s/^  proctor: \"0.1\"\$/  proctor: \"$series\"/" proctor/proctor.yaml >"$tmp/proctor.yaml" && cat "$tmp/proctor.yaml" >proctor/proctor.yaml || exit 9
+	commit head
+	run proctor run --authoritative --rehearse --base HEAD~1 --report "$tmp/r.json"
+	;;
 *)
 	echo "run.sh: no case $1" >&2
 	exit 9

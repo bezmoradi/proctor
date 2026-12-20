@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -123,7 +124,11 @@ func loadEnv(repo *gitrepo.Repo, commit string, origin envOrigin, config string,
 		if len(why) > 0 {
 			reason = " (" + strings.Join(why, "; ") + ")"
 		}
-		invalid("%s: an authoritative run starts the environment of %s %s, whose %s can't be read%s; %s", baseEnvRule, origin.what, commit, config, reason, origin.fix)
+		fix := origin.fix
+		if origin.from == envFromBase && slices.ContainsFunc(lr.Findings, func(f integrity.Finding) bool { return f.Rule == "INT-22" }) {
+			fix = "a pull request that moves the suite to another series gets this, since the base still names the old one; a code owner approves the pull request, and the run gives --approved-head with its head (docs/guides/ci-github.md#when-the-bases-environment-is-broken)"
+		}
+		invalid("%s: an authoritative run starts the environment of %s %s, whose %s can't be read%s; %s", baseEnvRule, origin.what, commit, config, reason, fix)
 		return nil
 	}
 	if lr.Config.Environment == nil {

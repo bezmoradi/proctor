@@ -135,3 +135,15 @@ scenarios:
           equal: { $.exit_code: 0 }
           matches:
             $.stdout_text: "(?s).*\nDrivers:\n  cli   official cli [^ \n]+  sha256 [0-9a-f]{16}  started in [^\n]*  \\(all instances\\)\n        proof observe_files: proven [^\n]*\n        proof sandbox: unproven [^\n]*\n  cli_b official cli [^ \n]+  sha256 [0-9a-f]{16}  started in [^\n]*  \\(all instances\\)\n        proof observe_files: proven [^\n]*\n        proof sandbox: unproven [^\n]*\nSpecifications: .*"
+
+  - id: OUT-011
+    name: ENV-07 for a base whose proctor.yaml names an older series says it is what a series move gets and how to land it, not to fix the base branch
+    steps:
+      - id: moved
+        do: cli.run
+        with: { command: refusals, args: [rehearse-series-moved] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "); a pull request that moves the suite to another series gets this, since the base still names the old one; a code owner approves the pull request, and the run gives --approved-head with its head (docs/guides/ci-github.md#when-the-bases-environment-is-broken)\n" }
+          excludes: { $.stdout_text: "fix it on the base branch" }
