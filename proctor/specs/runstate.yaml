@@ -568,7 +568,29 @@ scenarios:
             $.stdout_json.scenarios[1].result: NOT_RUN
             $.stdout_json.scenarios[1].reason: aborted
           matches:
-            $.stdout_json.scenarios[0].steps[1].message: "^(the driver was stopped because call was cancelled; )?the run was interrupted [0-9.]+m?s into the step, after [1-9][0-9]* samples; the last sample is shown$"
-            $.stderr_text: "(?s)run exit 2\n.*\n           ERROR    settle  cli\\.run: [^\n]*\\(aborted, cause interrupted\\)\n                    [^\n]*the run was interrupted [0-9.]+m?s into the step, after [1-9][0-9]* samples; the last sample is shown\n                    equal \\$\\.stdout_text: value differs: expected \"settled\\\\n\", got \"pending\\\\n\"\n.*"
+            $.stdout_json.scenarios[0].steps[1].message: "^the run was interrupted [0-9.]+m?s into the step, after (1 whole sample|([2-9]|[1-9][0-9]+) whole samples); the last whole sample is shown(; the driver was stopped because call was cancelled)?$"
+            $.stderr_text: "(?s)run exit 2\n.*\n           ERROR    settle  cli\\.run: [^\n]*\\(aborted, cause interrupted\\)\n                    the run was interrupted [0-9.]+m?s into the step, after (1 whole sample|([2-9]|[1-9][0-9]+) whole samples); the last whole sample is shown(; the driver was stopped because call was cancelled)?\n                    equal \\$\\.stdout_text: value differs: expected \"settled\\\\n\", got \"pending\\\\n\"\n.*"
           at_least:
             $.stdout_json.scenarios[0].steps[1].duration_ms: 500
+  - id: RST-019
+    name: a run interrupted during a sample's call says how many whole samples the step took, as its header counts them, and adds the driver's error after the interrupt
+    steps:
+      - id: interrupt
+        do: cli.run
+        with: { command: run-interrupted-mid }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.aborted: true
+            $.stdout_json.scenarios[0].result: ERROR
+            $.stdout_json.scenarios[0].reason: aborted
+            $.stdout_json.scenarios[0].steps[0].id: settle
+            $.stdout_json.scenarios[0].steps[0].result: ERROR
+            $.stdout_json.scenarios[0].steps[0].reason: aborted
+            $.stdout_json.scenarios[0].steps[0].cause: interrupted
+            $.stdout_json.scenarios[0].steps[0].samples: 1
+            $.stdout_json.scenarios[0].steps[0].assertions[1]: { kind: equal, target: $.stdout_text, expected: "settled\n", actual: "pending\n", present: true, result: FAIL, message: value differs, differences: ["the texts first differ at line 1, column 1 (byte 0 of 8): expected \"settled\\n\", got \"pending\\n\""] }
+          matches:
+            $.stdout_json.scenarios[0].steps[0].message: "^the run was interrupted [0-9.]+m?s into the step, after 1 whole sample; the last whole sample is shown; the driver was stopped because call was cancelled$"
+            $.stderr_text: "(?s)run exit 2\n.*\n           ERROR    settle  cli\\.run: observe command state exited 0 in [0-9]+ ms \\[1 sample\\]  \\(aborted, cause interrupted\\)\n                    the run was interrupted [0-9.]+m?s into the step, after 1 whole sample; the last whole sample is shown; the driver was stopped because call was cancelled\n                    equal \\$\\.stdout_text: value differs: expected \"settled\\\\n\", got \"pending\\\\n\"\n.*"

@@ -135,7 +135,11 @@ drivers:
           kind: observe
         run-interrupted:
           program: sh
-          args: [proctor/environments/selfcheck/run-interrupted/run.sh]
+          args: [proctor/environments/selfcheck/run-interrupted/run.sh, proctor/environments/selfcheck/run-interrupted/proctor.yaml]
+          kind: observe
+        run-interrupted-mid:
+          program: sh
+          args: [proctor/environments/selfcheck/run-interrupted/run.sh, proctor/environments/selfcheck/run-interrupted-mid/proctor.yaml]
           kind: observe
         discover-seq-batch:
           program: sh

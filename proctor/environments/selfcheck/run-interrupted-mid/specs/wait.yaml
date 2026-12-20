@@ -1,0 +1,9 @@
+scenarios:
+  - id: RIM-001
+    name: waits for a state whose second sample is cut short
+    steps:
+      - id: settle
+        do: cli.run
+        with: { command: state }
+        eventually: { within: 60s, every: 200ms }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "settled\n" } }

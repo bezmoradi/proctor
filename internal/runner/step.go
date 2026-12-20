@@ -254,10 +254,13 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 				sr.Message = fmt.Sprintf("sample %d: %s", n, perr.Message)
 			}
 			if errors.Is(ctx.Err(), context.Canceled) {
-				sr.Reason = ReasonAborted
-				sr.Message += fmt.Sprintf("; the run was interrupted %s into the step", time.Since(start).Round(time.Millisecond))
-				if sampled {
-					sr.Message += fmt.Sprintf(", after %d samples; the last sample is shown", n-1)
+				whole := n - 1
+				sr.Reason, sr.Samples = ReasonAborted, 0
+				if t.mode != "" {
+					sr.Samples = whole
+				}
+				sr.Message = interruptedMessage(time.Since(start), t.mode != "", whole, perr.Message)
+				if whole > 0 {
 					r.showLastSample(&sr, last, op, t)
 				}
 			}
@@ -308,7 +311,7 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 			timer.Stop()
 			sr.DurationMS = millis(time.Since(start))
 			sr.Result, sr.Reason = Error, ReasonAborted
-			sr.Message = fmt.Sprintf("the run was interrupted %s into the step, after %d samples; the last sample is shown", time.Since(start).Round(time.Millisecond), n)
+			sr.Message = interruptedMessage(time.Since(start), true, n, "")
 			r.showLastSample(&sr, last, op, t)
 			return sr
 		case <-timer.C:
@@ -957,4 +960,22 @@ func (r *Runner) showLastSample(sr *StepResult, last sampleResult, op protocol.O
 		judgeNever(last)
 	}
 	sr.Assertions = append(sr.Assertions, last.asserts...)
+}
+
+func interruptedMessage(elapsed time.Duration, sampling bool, whole int, driverError string) string {
+	m := fmt.Sprintf("the run was interrupted %s into the step", elapsed.Round(time.Millisecond))
+	if sampling {
+		unit := "samples"
+		if whole == 1 {
+			unit = "sample"
+		}
+		m += fmt.Sprintf(", after %d whole %s", whole, unit)
+		if whole > 0 {
+			m += "; the last whole sample is shown"
+		}
+	}
+	if driverError != "" {
+		m += "; " + driverError
+	}
+	return m
 }
