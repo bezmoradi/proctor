@@ -402,6 +402,11 @@ drivers:
           args: []
           kind: observe
           extra_args: 4
+        commands-sim:
+          program: proctor-sim
+          args: []
+          kind: observe
+          extra_args: 2
         approval-flags:
           program: proctor
           args: [ci, approval]

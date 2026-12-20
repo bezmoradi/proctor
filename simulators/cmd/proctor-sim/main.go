@@ -34,15 +34,24 @@ func main() {
 		runMCP(args)
 	case "version", "--version":
 		fmt.Println(Version)
+	case "-h", "--help", "help":
+		fmt.Println(usageLine)
 	default:
 		usage(os.Args[1])
 	}
 }
 
+var usageLine = "usage: proctor-sim MODE [flags], MODE one of " + strings.Join(modes, ", ") + "; proctor-sim MODE -h lists the mode's flags"
+
 func usage(got string) {
-	if got != "" && !strings.HasPrefix(got, "-") {
+	switch {
+	case got == "":
+		fmt.Fprintln(os.Stderr, "proctor-sim: give a mode")
+	case strings.HasPrefix(got, "-"):
+		fmt.Fprintf(os.Stderr, "proctor-sim: give a mode before the flags, not %q\n", got)
+	default:
 		fmt.Fprintf(os.Stderr, "proctor-sim: unknown mode %q\n", got)
 	}
-	fmt.Fprintf(os.Stderr, "usage: proctor-sim MODE [flags], MODE one of %s; proctor-sim MODE -h lists the mode's flags\n", strings.Join(modes, ", "))
+	fmt.Fprintln(os.Stderr, usageLine)
 	os.Exit(2)
 }

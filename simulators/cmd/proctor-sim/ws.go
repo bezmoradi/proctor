@@ -81,7 +81,7 @@ func runWs(args []string) {
 
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintf(os.Stderr, "proctor-sim ws: %v\n", err)
 		os.Exit(1)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -112,7 +112,7 @@ func runWs(args []string) {
 	}
 	logger.Printf("version %s listening on %s://%s, control API %s://%s/%s/ (%d routes from %s, sha256 %s)", Version, scheme, ln.Addr(), control, ln.Addr(), simws.ControlRoot, len(routes.List), *routesFile, routes.SHA256)
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintf(os.Stderr, "proctor-sim ws: %v\n", err)
 		os.Exit(1)
 	}
 	<-done

@@ -119,7 +119,7 @@ A sim stands in for a service the application calls, never for the application. 
 
 ### The sim program
 
-`proctor-sim MODE [flags]` runs one sim, with MODE one of `http`, `ws`, `grpc`, `oidc`, `mail`, `ses`, `mcp` and `otel` (the [telemetry receiver](telemetry.md)); without a mode, or with an unknown one, it prints its usage and exits 2, and `proctor-sim version` prints its version. Run one sim per faked service, each with its own address, settings file and driver.
+`proctor-sim MODE [flags]` runs one sim, with MODE one of `http`, `ws`, `grpc`, `oidc`, `mail`, `ses`, `mcp` and `otel` (the [telemetry receiver](telemetry.md)); without a mode, with an unknown one, or with a flag before it, it says which on stderr, then prints its usage and exits 2; `proctor-sim -h` prints the usage on stdout and exits 0, `proctor-sim MODE -h` lists the mode's flags, an argument a mode doesn't take is refused (exit 2), and `proctor-sim version` prints its version. Run one sim per faked service, each with its own address, settings file and driver.
 
 - `--file FILE` is the settings file in modes `http`, `ws` and `grpc` (a route file) and `oidc`, `mail` and `mcp` (a configuration). It is strict YAML, like Proctor's own files: unknown or duplicate keys, anchors, aliases, merge keys, explicit tags and a second document are refused, and the sim exits 2 naming the line.
 - `--addr` is the address it listens on (mail's ports have flags of their own). `--tls-name NAMES --ca-out FILE`, or `--cert FILE --key FILE`, serve TLS ([HTTP fakes](#http-fakes)).

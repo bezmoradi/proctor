@@ -81,7 +81,7 @@ func runGRPC(args []string) {
 
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintf(os.Stderr, "proctor-sim grpc: %v\n", err)
 		os.Exit(1)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -117,7 +117,7 @@ func runGRPC(args []string) {
 	}
 	logger.Printf("version %s listening on %s with %s (%d routes, %d methods from %d protos in %s, sha256 %s)", Version, ln.Addr(), scheme, len(routes.List), len(routes.Methods), len(routes.Files), *routesFile, routes.SHA256)
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintf(os.Stderr, "proctor-sim grpc: %v\n", err)
 		os.Exit(1)
 	}
 	<-done

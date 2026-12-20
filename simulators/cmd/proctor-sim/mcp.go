@@ -58,7 +58,7 @@ func runMCP(args []string) {
 	logger := log.New(os.Stderr, "proctor-sim mcp: ", log.LstdFlags|log.LUTC)
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintf(os.Stderr, "proctor-sim mcp: %v\n", err)
 		os.Exit(1)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -83,7 +83,7 @@ func runMCP(args []string) {
 	}()
 	logger.Printf("version %s listening on http://%s, control API http://%s/%s/ (%d servers from %s, sha256 %s)", Version, ln.Addr(), ln.Addr(), simmcp.ControlRoot, len(f.Servers), *file, f.SHA256)
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintf(os.Stderr, "proctor-sim mcp: %v\n", err)
 		os.Exit(1)
 	}
 	<-done

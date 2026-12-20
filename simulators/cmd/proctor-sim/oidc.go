@@ -97,7 +97,7 @@ func runOIDC(args []string) {
 	}
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintf(os.Stderr, "proctor-sim oidc: %v\n", err)
 		os.Exit(1)
 	}
 	if *issuer == "" {
@@ -137,7 +137,7 @@ func runOIDC(args []string) {
 	}
 	logger.Printf("version %s listening on %s://%s, issuer %s, signing key %s made at start (%d clients and %d users from %s, sha256 %s)", Version, scheme, ln.Addr(), *issuer, signer.Kid, len(config.Clients), len(config.Users), *configFile, config.SHA256)
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintf(os.Stderr, "proctor-sim oidc: %v\n", err)
 		os.Exit(1)
 	}
 	<-done

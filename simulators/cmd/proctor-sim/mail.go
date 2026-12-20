@@ -156,7 +156,7 @@ func runMail(args []string) {
 	case <-ctx.Done():
 	case err := <-errs:
 		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
+			fmt.Fprintf(os.Stderr, "proctor-sim mail: %v\n", err)
 			os.Exit(1)
 		}
 	}

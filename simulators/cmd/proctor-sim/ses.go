@@ -36,11 +36,15 @@ func runSES(args []string) {
 	var identities list
 	flags.Var(&identities, "identity", "verified sender identity, a domain or an address (repeatable or comma-separated); none means every sender is accepted")
 	_ = flags.Parse(args)
+	if flags.NArg() > 0 {
+		fmt.Fprintf(os.Stderr, "proctor-sim ses: unexpected argument %q\n", flags.Arg(0))
+		os.Exit(2)
+	}
 	logger := log.New(os.Stderr, "proctor-sim ses: ", log.LstdFlags|log.LUTC)
 
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintf(os.Stderr, "proctor-sim ses: %v\n", err)
 		os.Exit(1)
 	}
 	srv := &http.Server{
@@ -59,7 +63,7 @@ func runSES(args []string) {
 	}()
 	logger.Printf("version %s listening on http://%s (verified identities: %s); keeps the newest %d emails and %d MiB, and a read reports overflow when it reaches past them", Version, ln.Addr(), describe(identities), ses.MaxKept, ses.MaxKeptBytes>>20)
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintf(os.Stderr, "proctor-sim ses: %v\n", err)
 		os.Exit(1)
 	}
 }

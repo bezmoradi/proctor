@@ -1091,3 +1091,34 @@ scenarios:
         expect:
           equal: { $.exit_code: 0, $.stderr_text: "" }
           matches: { $.stdout_text: "\\A(?:[^\\n]{0,96}\\n)+Usage:(?s:.*)\\n  status +List the project's instances that are kept up, left up by a run that never ran its down, or held by a run\\n  up (?s:.*)" }
+
+  - id: CMD-035
+    name: proctor-sim prints its usage on stdout with exit 0 when asked for it, names what is wrong before the usage line otherwise, and refuses an argument its otel and ses modes don't take instead of starting
+    steps:
+      - id: help
+        do: cli.run
+        with: { command: commands-sim, args: [-h] }
+        expect:
+          equal: { $.exit_code: 0, $.stderr_text: "", $.stdout_text: "usage: proctor-sim MODE [flags], MODE one of http, ws, grpc, oidc, mail, ses, otel, mcp; proctor-sim MODE -h lists the mode's flags\n" }
+      - id: no-mode
+        do: cli.run
+        with: { command: commands-sim, args: [] }
+        expect:
+          equal: { $.exit_code: 2, $.stdout_text: "", $.stderr_text: "proctor-sim: give a mode\nusage: proctor-sim MODE [flags], MODE one of http, ws, grpc, oidc, mail, ses, otel, mcp; proctor-sim MODE -h lists the mode's flags\n" }
+      - id: flag-first
+        do: cli.run
+        with: { command: commands-sim, args: [--addr, x] }
+        expect:
+          equal: { $.exit_code: 2, $.stdout_text: "", $.stderr_text: "proctor-sim: give a mode before the flags, not \"--addr\"\nusage: proctor-sim MODE [flags], MODE one of http, ws, grpc, oidc, mail, ses, otel, mcp; proctor-sim MODE -h lists the mode's flags\n" }
+      - id: otel-argument
+        do: cli.run
+        with: { command: commands-sim, args: [otel, extra] }
+        timeout: 5s
+        expect:
+          equal: { $.exit_code: 2, $.stdout_text: "", $.stderr_text: "proctor-sim otel: unexpected argument \"extra\"\n" }
+      - id: ses-argument
+        do: cli.run
+        with: { command: commands-sim, args: [ses, extra] }
+        timeout: 5s
+        expect:
+          equal: { $.exit_code: 2, $.stdout_text: "", $.stderr_text: "proctor-sim ses: unexpected argument \"extra\"\n" }
