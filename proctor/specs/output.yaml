@@ -63,7 +63,7 @@ scenarios:
             $.stdout_text: "REJECTED (proctor/environments/selfcheck/verdict-shapes/unproven-detail.json, REP-13): 1 unmet condition\n  1 proof is unproven (ddb/read_only), and every proof a driver reports must be proven; the drivers say why: ddb/read_only: the DynamoDB driver can't prove the credential can't write; run with the setup that proves it where the driver says one can, or, where none can, allow it by name with --allow-unproven, as --allow-unproven ddb/read_only\n"
 
   - id: OUT-004
-    name: run's messages give counts in the right number
+    name: run's messages give counts in the right number, a NOT_RUN line says which file no instance took, and an ERROR scenario names the step that errored first, as a FAIL does
     steps:
       - id: instances
         do: cli.run
@@ -74,6 +74,13 @@ scenarios:
           contains:
             $.stderr_text: "proctor run: 2 instances, not the 3 asked for: the selection holds 2 files to share out, and a file runs whole on one instance\n"
             $.stdout_text: "                 the last 1 line of prepare.log:\n"
+      - id: error-cause
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/judging-errors/proctor.yaml, --only, E-001] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          contains: { $.stdout_text: "\n           cause: setup prepare errored first (cause unexpected_response): equal $.exit_code: value differs: expected 0, got 1\n" }
 
   - id: OUT-009
     name: a run on several instances lists a driver whose line and proofs are the same on every instance once, with its proofs

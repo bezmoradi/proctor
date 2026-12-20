@@ -730,6 +730,23 @@ func stepLabel(st runner.StepResult) string {
 }
 
 func writeFirstFailure(w io.Writer, sc runner.ScenarioResult) {
+	if sc.Result == runner.Error {
+		for _, st := range sc.Steps {
+			if st.Result != runner.Error {
+				continue
+			}
+			line := stepLabel(st) + " errored first"
+			if st.Cause != "" {
+				line += " (cause " + safe(st.Cause) + ")"
+			}
+			if claim := firstClaim(st); claim != "" {
+				line += ": " + safe(claim)
+			}
+			fmt.Fprintf(w, "           cause: %s\n", line)
+			return
+		}
+		return
+	}
 	if sc.Result != runner.Fail || sc.FirstFailure == "" {
 		return
 	}
