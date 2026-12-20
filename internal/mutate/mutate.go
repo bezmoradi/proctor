@@ -252,9 +252,9 @@ func upStop(up *workcopy.Script, label string, mutant, keepGoing, interrupted bo
 	case !mutant || interrupted:
 		return stop
 	case up.TimedOut && keepGoing:
-		return stop + "; --keep-going goes on only after an up that exits non-zero, never after one that times out: give up more time with --up-timeout, or leave the mutant out with --mutants"
+		return stop + "; --keep-going goes on only after an up that exits non-zero, never after one that times out: raise that limit, or leave the mutant out with --mutants"
 	case up.TimedOut:
-		return stop + "; the mutants after it didn't run: give up more time with --up-timeout, or leave the mutant out with --mutants"
+		return stop + "; the mutants after it didn't run: raise that limit, or leave the mutant out with --mutants"
 	case keepGoing:
 		return ""
 	}
