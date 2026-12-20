@@ -359,10 +359,11 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 		fmt.Fprintf(w, "Prepare:         %s\n", scriptLine(&out.Prepare.Script))
 	}
 	if out.Up != nil && !out.Up.OK() || out.Down != nil && !out.Down.OK() {
-		for _, sc := range []*workcopy.Script{out.Up, out.Down} {
-			if sc != nil {
-				fmt.Fprintf(w, "Script:          %s\n", scriptLine(&sc.Script))
-			}
+		if out.Up != nil {
+			fmt.Fprintf(w, "Up:              %s\n", scriptLine(&out.Up.Script))
+		}
+		if out.Down != nil {
+			fmt.Fprintf(w, "Down:            %s\n", scriptLine(&out.Down.Script))
 		}
 	}
 	writeScriptTails(w, "                 ", out.Prepare, out.Up, out.Down)
@@ -426,7 +427,9 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 		fmt.Fprintf(w, "Not removed: %s\n", safe(l))
 	}
 	for _, r := range out.Inconclusive {
-		fmt.Fprintf(w, "INCONCLUSIVE  %s\n", safe(r))
+		if r != out.Stopped {
+			fmt.Fprintf(w, "INCONCLUSIVE  %s\n", safe(r))
+		}
 	}
 	fmt.Fprintf(w, "\n%s (%s)\n", safe(capital(out.Summary)), (time.Duration(doc.Provenance.DurationMS) * time.Millisecond).Round(time.Second))
 	fmt.Fprintf(w, "RESULT: %s (exit %d, local, non-authoritative)\n", strings.ToUpper(strings.ReplaceAll(doc.Result, "_", " ")), doc.ExitCode)
@@ -510,10 +513,11 @@ func writeDifferential(w io.Writer, do *discover.DifferentialOutcome) {
 	if do.Logs != "" {
 		fmt.Fprintf(w, "    logs: %s\n", safe(do.Logs))
 	}
-	for _, sc := range []*workcopy.Script{do.Up, do.Down} {
-		if sc != nil && !sc.OK() {
-			fmt.Fprintf(w, "    script: %s\n", scriptLine(&sc.Script))
-		}
+	if do.Up != nil && !do.Up.OK() {
+		fmt.Fprintf(w, "    up: %s\n", scriptLine(&do.Up.Script))
+	}
+	if do.Down != nil && !do.Down.OK() {
+		fmt.Fprintf(w, "    down: %s\n", scriptLine(&do.Down.Script))
 	}
 	writeScriptTails(w, "      ", do.Up, do.Down)
 	for _, t := range do.Tables {

@@ -1574,3 +1574,37 @@ scenarios:
               - "PASS     MEM-001    proctor discover shrinks a list of 300 texts of 400 characters in under 120 MB\n"
               - "Scenarios: 1   passed 1   failed 0   errors 0   not run 0   assertions 4\n"
               - "RESULT: PASSED (exit 0, local, non-authoritative)\n"
+
+  - id: DSC-133
+    name: discover interrupted while its up script runs says no part ran, names its up and down scripts, and doesn't call the stop inconclusive under an ERROR result
+    steps:
+      - id: terminal
+        do: cli.run
+        with: { command: discover-config-terminal, args: [proctor/environments/selfcheck/discover-up-interrupted/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          matches:
+            $.stdout_text: "(?s).*\nUp:              was interrupted\nDown:            ok [0-9]+s\n.*\n\nStopped: the up script was interrupted; see [^\n]*/discover\\.up\\.log\n\nABORTED  the run was interrupted \\(SIGINT or SIGTERM\\)\n\nNo part ran: the up script was interrupted; see [^\n]*/discover\\.up\\.log \\([0-9]+s\\)\nRESULT: ERROR \\(exit 2, local, non-authoritative\\)\n$"
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-up-interrupted/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2, $.stdout_json.result: error, $.stdout_json.aborted: true, $.stdout_json.complete: false }
+          matches:
+            $.stdout_json.summary: "^no part ran: the up script was interrupted; see [^ ]*/discover\\.up\\.log$"
+          length: { $.stdout_json.inconclusive: 1 }
+
+  - id: DSC-134
+    name: discover whose target isn't ready stops before any part runs and says why, instead of discarding every run as not ready
+    steps:
+      - id: terminal
+        do: cli.run
+        with: { command: commands-proctor, args: [discover, --config=proctor/environments/selfcheck/campaigns-not-ready/proctor.yaml, --ready-timeout=1s, --no-progress] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          matches:
+            $.stdout_text: "(?s).*\nNo part ran: the environment wasn't ready before any part ran: driver http: not ready after 1s: [^\n]*connection refused \\([0-9]+s\\)\nRESULT: ERROR \\(exit 2, local, non-authoritative\\)\n$"
+          excludes: { $.stdout_text: "INCONCLUSIVE" }

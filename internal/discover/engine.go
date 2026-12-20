@@ -243,6 +243,7 @@ func (e *engine) work(ctx context.Context) {
 	if !e.probe(ctx) {
 		return
 	}
+	e.out.begun = true
 	if e.p.replaying() {
 		e.replay(ctx)
 	} else {
@@ -263,13 +264,22 @@ func (e *engine) work(ctx context.Context) {
 	e.promote(ctx)
 	e.out.dirty = e.dirty
 	if ctx.Err() != nil && e.stop == "" {
-		e.stop = "the run was interrupted (SIGINT or SIGTERM)"
+		e.stop = interruptedStop
 	}
 }
 
+const interruptedStop = "the run was interrupted (SIGINT or SIGTERM)"
+
 func (e *engine) probe(ctx context.Context) bool {
-	_, err := e.run(ctx, e.base, nil, false, nil)
-	if err == nil {
+	out, err := e.run(ctx, e.base, nil, false, nil)
+	switch {
+	case err == nil && ctx.Err() != nil:
+		e.stop = interruptedStop
+		return false
+	case err == nil && out.Readiness != "ready":
+		e.stop = "the environment wasn't ready before any part ran: " + strings.TrimPrefix(out.Readiness, "not ready: ")
+		return false
+	case err == nil:
 		return true
 	}
 	if v, ok := errors.AsType[*violationError](err); ok {
@@ -1248,6 +1258,10 @@ type keyResult struct {
 func (o *Outcome) finish(p Plan) {
 	if o.refused != 0 {
 		o.Complete, o.ExitCode, o.Summary = false, o.refused, "no part ran: "+o.Stopped
+		return
+	}
+	if !o.begun && o.Stopped != "" {
+		o.Complete, o.ExitCode, o.Summary, o.Inconclusive = false, runner.ExitError, "no part ran: "+o.Stopped, []string{o.Stopped}
 		return
 	}
 	if p.replaying() {
