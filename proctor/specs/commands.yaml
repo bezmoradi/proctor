@@ -1401,3 +1401,36 @@ scenarios:
             $.stdout_json.violations: []
           length: { $.stdout_json.drivers: 1 }
           absent: [$.stdout_json.tables, $.stdout_json.identity_check, $.stdout_json.received]
+
+  - id: CMD-041
+    name: with --json, a run, local or authoritative, whose --report can't be written at the end still prints its report on stdout, with why in errors, and keeps the exit code of a run that didn't pass
+    steps:
+      - id: gone
+        do: cli.run
+        with: { command: refusals, args: [json-report-gone] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 4
+            $.stdout_json.result: integrity_violation
+            $.stdout_json.exit_code: 4
+            $.stdout_json.mode: rehearsal
+          matches:
+            $.stdout_json.errors[0]: "^writing the report: open /.*/rd/\\.proctor-[0-9]+: no such file or directory$"
+            $.stdout_json.violations[0]: "^REP-11: the binding names nothing the run tests: .*"
+            $.stderr_text: "proctor run: writing the report: open /.*/rd/\\.proctor-[0-9]+: no such file or directory\n$"
+          length: { $.stdout_json.errors: 1 }
+      - id: local
+        do: cli.run
+        with: { command: refusals, args: [json-local-report-gone] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: error
+            $.stdout_json.exit_code: 2
+            $.stdout_json.mode: local
+          matches:
+            $.stdout_json.errors[0]: "^writing the report: open /.*/rd/\\.proctor-[0-9]+: no such file or directory$"
+            $.stderr_text: "proctor run: writing the report: open /.*/rd/\\.proctor-[0-9]+: no such file or directory\n$"
+          length: { $.stdout_json.errors: 1 }

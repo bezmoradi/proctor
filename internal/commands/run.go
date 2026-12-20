@@ -339,22 +339,47 @@ func writeLocalRunDoc(w, stderr io.Writer, rep *integrity.Report, out *runner.Ou
 }
 
 func emitLocal(who, report string, asJSON bool, stdout, stderr io.Writer, render func(w io.Writer, asJSON bool) int) int {
-	code := render(stdout, asJSON)
 	if report == "" {
-		return code
+		return render(stdout, asJSON)
 	}
 	var buf bytes.Buffer
-	render(&buf, true)
+	code := render(&buf, true)
 	if buf.Len() == 0 {
-		return max(code, exitError)
+		return max(render(stdout, asJSON), exitError)
 	}
-	if err := writePrivate(report, buf.Bytes()); err != nil {
+	err := writePrivate(report, buf.Bytes())
+	if err != nil {
 		fmt.Fprintf(stderr, "%s: writing the report: %s\n", who, safe(err.Error()))
 		if code == exitOK {
-			return exitError
+			code = exitError
+		}
+	}
+	switch {
+	case !asJSON:
+		render(stdout, false)
+	case err != nil:
+		return unwrittenReport(who, buf.Bytes(), code, "writing the report: "+err.Error(), stdout, stderr)
+	default:
+		if _, err := stdout.Write(buf.Bytes()); err != nil {
+			fmt.Fprintf(stderr, "%s: writing the JSON output: %s\n", who, safe(err.Error()))
+			return max(code, exitError)
 		}
 	}
 	return code
+}
+
+func unwrittenReport(who string, data []byte, code int, msg string, stdout, stderr io.Writer) int {
+	var doc map[string]any
+	if err := json.Unmarshal(data, &doc); err != nil {
+		fmt.Fprintf(stderr, "%s: reading back the report: %s\n", who, safe(err.Error()))
+		return max(code, exitError)
+	}
+	if doc["exit_code"] != float64(code) {
+		doc["exit_code"], doc["result"] = code, resultName(code)
+	}
+	errs, _ := doc["errors"].([]any)
+	doc["errors"] = append(errs, msg)
+	return writeJSON(stdout, stderr, who, doc, code)
 }
 
 func interruptContext() (context.Context, context.CancelFunc) {

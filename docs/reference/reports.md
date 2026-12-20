@@ -127,7 +127,7 @@ Every local report, one that stops early included, has `trust` and `summary`.
 | `exit_code` | number | | the exit code |
 | `mode` | text | | `local`; `authoritative` or `rehearsal` in [the authoritative report](#the-authoritative-report) |
 | `aborted` | boolean | after an interrupt | `true` |
-| `errors` | list of text | when the run stopped before its scenarios, such as on a flag, the binding or a driver that didn't start | why it stopped |
+| `errors` | list of text | when the run stopped before its scenarios, such as on a flag, the binding or a driver that didn't start, or its `--report` couldn't be written at the end | why ([Errors](#errors)) |
 | `trust` | object | | in local mode, `authoritative: false` and `reason`, which says that local mode reads the working tree, so the result is not evidence for a commit |
 | `provenance` | object | unless the run stopped before its scenarios | [Provenance](#provenance) |
 | `run_id` | text | with `provenance` | the run's ID, which the `Received:` folder's `manifest.json` repeats |

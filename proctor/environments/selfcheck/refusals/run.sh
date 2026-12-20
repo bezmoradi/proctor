@@ -167,6 +167,18 @@ json-run)
 	commit one
 	proctor run --json --no-progress --ready-timeout 1s
 	;;
+json-report-gone)
+	mkdir "$tmp/rd" || exit 9
+	sed 's|^set -eu$|set -eu; rm -rf "$RD"|; s|127.0.0.1:8080|127.0.0.1:9|' proctor/env/up.sh >"$tmp/up.sh" && cat "$tmp/up.sh" >proctor/env/up.sh || exit 9
+	commit one
+	proctor run --authoritative --rehearse --base HEAD --json --ready-timeout 1s --report "$tmp/rd/r.json" --environment-var RD="$tmp/rd"
+	;;
+json-local-report-gone)
+	mkdir "$tmp/rd" || exit 9
+	sed 's|^set -eu$|set -eu; rm -rf "$RD"|; s|127.0.0.1:8080|127.0.0.1:9|' proctor/env/up.sh >"$tmp/up.sh" && cat "$tmp/up.sh" >proctor/env/up.sh || exit 9
+	commit one
+	RD=$tmp/rd proctor run --json --no-progress --ready-timeout 1s --report "$tmp/rd/r.json"
+	;;
 *)
 	echo "run.sh: no case $1" >&2
 	exit 9
