@@ -1770,3 +1770,22 @@ scenarios:
         expect:
           equal: { $.exit_code: 0 }
           contains: { $.stdout_text: "\nWARNING   EXE-19  proctor/environments/selfcheck/validation-prose/specs/prose.yaml: scenario P-001 steps[0] (fragment): contains of $.stdout_text looks for \"of them can't change what the app allows today\", 9 words" }
+
+  - id: VAL-070
+    name: validation refuses a reference opened in a step's with without its closing brace, in a fixture, setup, steps, cleanup and a table's with, naming where it is, and accepts the escaped form as literal text (EXE-02)
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-unclosed-ref/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: EXE-02, path: proctor/environments/selfcheck/validation-unclosed-ref/proctor.yaml, message: "fixtures.steps[0] (seed): with.path: unclosed $${ in \"/seed/$${run.id\": end the reference with }, or write $$$${ for a literal $${" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: EXE-02, path: proctor/environments/selfcheck/validation-unclosed-ref/specs/unclosed.yaml, message: "table U-T: unclosed $${ in \"/items/$${row.word\": end the reference with }, or write $$$${ for a literal $${" }
+            $.stdout_json.report.findings[2]: { kind: 3, rule: EXE-02, path: proctor/environments/selfcheck/validation-unclosed-ref/specs/unclosed.yaml, message: "scenario U-001 setup[0] (before): with.body.name: unclosed $${ in \"setup-$${run.id\": end the reference with }, or write $$$${ for a literal $${" }
+            $.stdout_json.report.findings[3]: { kind: 3, rule: EXE-02, path: proctor/environments/selfcheck/validation-unclosed-ref/specs/unclosed.yaml, message: "scenario U-001 steps[0] (header): with.headers.X-Trace: unclosed $${ in \"v$${run.id\": end the reference with }, or write $$$${ for a literal $${" }
+            $.stdout_json.report.findings[4]: { kind: 3, rule: EXE-02, path: proctor/environments/selfcheck/validation-unclosed-ref/specs/unclosed.yaml, message: "scenario U-001 cleanup[0] (after): with.path: unclosed $${ in \"/items/$${run.id\": end the reference with }, or write $$$${ for a literal $${" }
+            $.stdout_json.report.findings[5].rule: FIX-08
+          length:
+            $.stdout_json.report.findings: 6

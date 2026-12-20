@@ -301,8 +301,23 @@ func (s *Spec) ExpandTables(decode func([]byte, any) error) []Problem {
 				}
 			}
 		}
+		unclosed := false
+		templates := []*yaml.Node{{Kind: yaml.ScalarNode, Value: t.Identity}, {Kind: yaml.ScalarNode, Value: t.Variant}, &t.With, &t.Expect}
+		for i := range t.Steps {
+			templates = append(templates, &t.Steps[i])
+		}
+		for i := range t.Cleanup {
+			templates = append(templates, &t.Cleanup[i])
+		}
+		for _, n := range templates {
+			if err := unclosedRef(n); err != nil {
+				add("EXE-02", "%s: %v", where, err)
+				unclosed, bad = true, true
+				break
+			}
+		}
 		for _, c := range t.Columns[1:] {
-			if used[c] {
+			if used[c] || unclosed {
 				continue
 			}
 			if multi {
@@ -589,6 +604,16 @@ func (c *TableCase) Label() string {
 		return c.Table
 	}
 	return c.Key
+}
+
+func unclosedRef(n *yaml.Node) error {
+	var first error
+	walkScalars(n, func(v *yaml.Node, _ bool) {
+		if _, err := refs.Scan(v.Value); err != nil && first == nil {
+			first = err
+		}
+	})
+	return first
 }
 
 func walkScalars(n *yaml.Node, f func(*yaml.Node, bool)) {

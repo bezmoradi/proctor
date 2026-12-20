@@ -339,6 +339,9 @@ func (r *Report) validateStep(p string, at stepAt, sc *model.Scenario, c *model.
 		if err := checkJSONValue(st.With); err != nil {
 			r.add(Invalid, "EXE-01", p, "%s: with can't be sent as JSON: %v; quote such a value to send it as text", where, err)
 		}
+		if at, err := unclosedRef("with", st.With); err != nil {
+			r.add(Invalid, "EXE-02", p, "%s: %s: %v", where, at, err)
+		}
 	}
 	r.checkIdentity(p, where, at, c)
 	if !at.cleanup || st.Consistently == nil && st.Never == nil {
@@ -1222,6 +1225,30 @@ func references(v any) ([]string, error) {
 	}
 	err := walk(v)
 	return out, err
+}
+
+func unclosedRef(at string, v any) (string, error) {
+	switch t := v.(type) {
+	case string:
+		_, err := refs.Scan(t)
+		return at, err
+	case map[string]any:
+		for _, k := range sortedKeys(t) {
+			if _, err := refs.Scan(k); err != nil {
+				return at + " key " + strconv.Quote(k), err
+			}
+			if where, err := unclosedRef(at+"."+k, t[k]); err != nil {
+				return where, err
+			}
+		}
+	case []any:
+		for i, x := range t {
+			if where, err := unclosedRef(fmt.Sprintf("%s[%d]", at, i), x); err != nil {
+				return where, err
+			}
+		}
+	}
+	return at, nil
 }
 
 type refPlace int
