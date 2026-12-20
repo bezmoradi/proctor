@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"proctor/internal/gitrepo"
+	"proctor/internal/integrity"
 	"proctor/internal/protdiff"
 )
 
@@ -65,6 +66,10 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 	}
 	if o.brief && c.json {
 		fmt.Fprintln(stderr, "proctor diff: --brief and --json are two output forms; give one")
+		return exitInvalid
+	}
+	if msg := integrity.ConfigPathProblem(c.config); msg != "" {
+		fmt.Fprintf(stderr, "proctor diff: MODE-01: %s\n", safe(msg))
 		return exitInvalid
 	}
 	var src protdiff.Source

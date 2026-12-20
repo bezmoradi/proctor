@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"path"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -203,9 +202,9 @@ func pinRun(o pinOptions, names []string, res *pinResult, stderr io.Writer) erro
 		defer closeRepo(r, stderr)
 		repoDir = r.Dir()
 	}
-	config := path.Clean(filepath.ToSlash(o.config))
-	if !filepath.IsLocal(filepath.FromSlash(config)) {
-		return pinFail(exitInvalid, "--config %q isn't a clean path inside the repository", o.config)
+	config := o.config
+	if msg := integrity.ConfigPathProblem(config); msg != "" {
+		return pinFail(exitInvalid, "MODE-01: %s", msg)
 	}
 	root, err := os.OpenRoot(repoDir)
 	if err != nil {

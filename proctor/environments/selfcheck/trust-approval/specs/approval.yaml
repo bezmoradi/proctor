@@ -95,7 +95,7 @@ scenarios:
           equal:
             $.exit_code: 3
             $.stdout_text: ""
-            $.stderr_text: "proctor ci approval: MODE-01: -c \"proctor.yaml\" isn't the clean path of proctor.yaml inside a folder of its own; give the path from the repository's root, such as proctor/proctor.yaml\n"
+            $.stderr_text: "proctor ci approval: MODE-01: --config \"proctor.yaml\" names nothing inside a folder, but proctor.yaml sits in a protected folder of its own; give its path from the repository's root, such as proctor/proctor.yaml, and move it into such a folder if it is at the root\n"
       - id: config-unreadable
         do: cli.run
         with: { command: approve-clibadkey }

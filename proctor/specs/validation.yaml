@@ -680,7 +680,7 @@ scenarios:
           equal:
             $.exit_code: 3
           contains:
-            $.stdout_text: "MODE-01 proctor.yaml: proctor.yaml must sit inside a protected root directory, not at the repository root"
+            $.stdout_text: "MODE-01 proctor.yaml: --config \"proctor.yaml\" names nothing inside a folder, but proctor.yaml sits in a protected folder of its own"
 
   - id: VAL-019
     name: validation refuses a manifest whose placed files aren't at its start or end, an unknown place, a bad group name, a placed file in a group, and an approved transcript no scenario owns

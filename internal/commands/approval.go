@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -111,8 +109,8 @@ func ciApproval(ctx context.Context, o approvalOptions, stdout, stderr io.Writer
 	if len(o.owners) > 0 && o.label == "" {
 		return fail(exitInvalid, "--owner names who may add --label, so give --label too")
 	}
-	if dir := path.Dir(o.config); dir == "." || path.Clean(o.config) != o.config || !filepath.IsLocal(o.config) || strings.Contains(o.config, "\\") {
-		return fail(exitInvalid, "MODE-01: -c %q isn't the clean path of proctor.yaml inside a folder of its own; give the path from the repository's root, such as proctor/proctor.yaml", o.config)
+	if msg := integrity.ConfigPathProblem(o.config); msg != "" {
+		return fail(exitInvalid, "MODE-01: %s", msg)
 	}
 	ev, err := readGitHubEvent()
 	if err != nil {

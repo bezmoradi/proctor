@@ -49,17 +49,23 @@ const (
 	maxSamples  = 1000
 )
 
+func ConfigPathProblem(configPath string) string {
+	if err := checkRelPath(configPath); err != nil {
+		return fmt.Sprintf("--config: %v; give the path of proctor.yaml from the repository's root, inside a folder of its own, such as proctor/proctor.yaml", err)
+	}
+	if path.Dir(configPath) == "." {
+		return fmt.Sprintf("--config %q names nothing inside a folder, but proctor.yaml sits in a protected folder of its own; give its path from the repository's root, such as proctor/proctor.yaml, and move it into such a folder if it is at the root", configPath)
+	}
+	return ""
+}
+
 func LoadConfig(src Source, configPath string) *Report {
 	r := &Report{ConfigPath: configPath, Hashes: map[string]string{}, listed: map[string]bool{}, limits: defaultLimits, SpecIDs: map[string]string{}}
-	if err := checkRelPath(configPath); err != nil {
-		r.add(Invalid, "MODE-01", configPath, "configuration path: %v; give --config the path of proctor.yaml inside a folder of its own, such as proctor/proctor.yaml", err)
+	if msg := ConfigPathProblem(configPath); msg != "" {
+		r.add(Invalid, "MODE-01", configPath, "%s", msg)
 		return r
 	}
 	root := path.Dir(configPath)
-	if root == "." {
-		r.add(Invalid, "MODE-01", configPath, "proctor.yaml must sit inside a protected root directory, not at the repository root; move it into a folder of its own, such as proctor/proctor.yaml, and give --config that path")
-		return r
-	}
 	r.ProtectedRoot = root
 
 	if data, ok, err := src.ReadFile(configPath); err == nil && ok && !r.checkRunningBuild(configPath, data) {
