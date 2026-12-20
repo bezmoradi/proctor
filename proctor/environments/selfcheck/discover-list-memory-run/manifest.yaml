@@ -1,0 +1,3 @@
+specifications:
+  - id: memory
+    path: specs/memory.yaml

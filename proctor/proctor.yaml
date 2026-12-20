@@ -180,6 +180,10 @@ drivers:
           args: [discover, --no-progress, -c]
           kind: observe
           extra_args: 1
+        discover-list-memory:
+          program: proctor
+          args: [run, -c, proctor/environments/selfcheck/discover-list-memory-run/proctor.yaml, --no-progress]
+          kind: observe
         discover-config-progress:
           program: proctor
           args: [discover, --json, -c]
