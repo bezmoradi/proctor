@@ -24,7 +24,7 @@ Proctor isn't backward compatible: each release series, such as 0.24, reads only
 - Durations everywhere take `ms`, `s`, `m` and `h` only: `before_expiry` and `flush_wait` no longer take Go's other units, such as `us`, and `budget.wall` is at most `24h`.
 - Validation refuses a `${` without its closing brace in a step's `with` (EXE-02).
 - `report verdict --mode local` refuses a report whose working tree had uncommitted changes when it names a commit; `--received` refuses a folder that isn't empty in every run; a binding URL whose port is outside 1 to 65535 is refused when the driver starts (exit 3); `approve` without `--received` takes only this checkout's runs.
-- Terminal output a script may match: an official driver's line always names its kind, `<name>  official <kind> <version>` (feature `drivers.kind_always` replaces `drivers.kind_once`); the run summary's sampling line counts each pass once and the separate TIME-05 `Note:` line is gone; `env up`, `env down` and `env status` start each instance line `Instance: instance N (<name>); `, and `env up` labels the instance's folder `Folder:`; messages say folder, not directory, and start with the command's name.
+- Terminal output a script may match: an official driver's line always names its kind, `<name>  official <kind> <version>` (feature `drivers.kind_always` replaces `drivers.kind_once`); the run summary's sampling line counts each pass once and the separate TIME-05 `Note:` line is gone; `env up`, `env down` and `env status` start each instance line with `Instance: instance N (<name>);`, and `env up` labels the instance's folder `Folder:`; messages say folder, not directory, and start with the command's name.
 
 ## 0.23 to 0.24
 
