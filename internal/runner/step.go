@@ -637,7 +637,7 @@ func (r *Runner) sample(ctx context.Context, h *host, op protocol.Operation, arg
 		return sampleResult{}, asProtocolError(err)
 	}
 	if op.FactSchema != nil {
-		if msgs := schema.Check(op.FactSchema, res.Fact); len(msgs) > 0 {
+		if msgs := schema.CheckDecoded(op.FactSchema, res.Fact); len(msgs) > 0 {
 			if len(msgs) > 5 {
 				msgs = append(msgs[:5], fmt.Sprintf("and %d more", len(msgs)-5))
 			}

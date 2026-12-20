@@ -119,7 +119,7 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 	if err := lifecycle.Supported(); err != nil {
 		return nil, err
 	}
-	src, err := workcopy.Snapshot(p.RepoDir, p.Files)
+	src, err := workcopy.Snapshot(p.RepoDir, workcopy.SourcePrefix, p.Files)
 	if err != nil {
 		return nil, err
 	}

@@ -56,7 +56,7 @@ func (r *Runner) explainValues(target string, want, got any, red []string) expla
 	}
 	return func(s *scrubber) []string {
 		var out diffs
-		r.differ(newRedactPath(target), want, got, red, &out)
+		r.differ(r.newRedactPath(target), want, got, red, &out)
 		return out.render(s)
 	}
 }
@@ -125,7 +125,7 @@ func (r *Runner) explainUnordered(target string, want, got []any, red []string) 
 	}
 	return func(s *scrubber) []string {
 		var out diffs
-		r.listItems(newRedactPath(target), want, got, red, &out)
+		r.listItems(r.newRedactPath(target), want, got, red, &out)
 		return out.render(s)
 	}
 }

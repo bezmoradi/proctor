@@ -8,9 +8,12 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
 )
 
 type TreeError struct {
@@ -57,14 +60,12 @@ func gitEnv() []string {
 		"GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
 }
 
-func Snapshot(repo string, files []string) (string, error) {
+const SourcePrefix = "proctor-copy-source"
+
+func Snapshot(repo, prefix string, files []string) (string, error) {
 	real, err := filepath.EvalSymlinks(repo)
 	if err != nil {
 		return "", err
-	}
-	type entry struct {
-		rel  string
-		mode fs.FileMode
 	}
 	var keep []entry
 	for _, f := range files {
@@ -92,23 +93,42 @@ func Snapshot(repo string, files []string) (string, error) {
 		}
 		keep = append(keep, entry{rel: f, mode: fi.Mode().Perm()})
 	}
-	dir, err := os.MkdirTemp("", "proctor-copy-source-*")
+	dir, err := os.MkdirTemp("", prefix+"-*")
 	if err != nil {
 		return "", err
 	}
+	made := map[string]bool{}
 	for _, e := range keep {
-		if err := copyFile(filepath.Join(real, filepath.FromSlash(e.rel)), filepath.Join(dir, filepath.FromSlash(e.rel)), e.mode); err != nil {
-			if rerr := RemoveTree(dir); rerr != nil {
-				return "", fmt.Errorf("%w; the partial copy %s couldn't be removed either: %v", err, dir, rerr)
-			}
-			return "", err
+		parent := path.Dir(e.rel)
+		if made[parent] {
+			continue
 		}
+		if err := os.MkdirAll(filepath.Join(dir, filepath.FromSlash(parent)), 0o755); err != nil {
+			return "", removeAfter(dir, err)
+		}
+		made[parent] = true
+	}
+	if err := copyFiles(dir, real, keep); err != nil {
+		return "", removeAfter(dir, err)
 	}
 	return dir, nil
 }
 
+func removeAfter(dir string, err error) error {
+	if rerr := RemoveTree(dir); rerr != nil {
+		return fmt.Errorf("%w; the partial copy %s couldn't be removed either: %v", err, dir, rerr)
+	}
+	return err
+}
+
+type entry struct {
+	rel  string
+	mode fs.FileMode
+}
+
 func clone(src, dst string) error {
-	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+	var files []entry
+	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -126,14 +146,53 @@ func clone(src, dst string) error {
 		if err != nil {
 			return err
 		}
-		return copyFile(p, filepath.Join(dst, rel), fi.Mode().Perm())
+		files = append(files, entry{rel: filepath.ToSlash(rel), mode: fi.Mode().Perm()})
+		return nil
 	})
+	if err != nil {
+		return err
+	}
+	return copyFiles(dst, src, files)
+}
+
+func copyFiles(dst, src string, files []entry) error {
+	var (
+		wg    sync.WaitGroup
+		mu    sync.Mutex
+		first error
+	)
+	failed := func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return first != nil
+	}
+	next := make(chan entry)
+	for range min(runtime.GOMAXPROCS(0), len(files)) {
+		wg.Go(func() {
+			for e := range next {
+				rel := filepath.FromSlash(e.rel)
+				if err := copyFile(filepath.Join(src, rel), filepath.Join(dst, rel), e.mode); err != nil {
+					mu.Lock()
+					if first == nil {
+						first = err
+					}
+					mu.Unlock()
+				}
+			}
+		})
+	}
+	for _, e := range files {
+		if failed() {
+			break
+		}
+		next <- e
+	}
+	close(next)
+	wg.Wait()
+	return first
 }
 
 func copyFile(src, dst string, mode fs.FileMode) error {
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
-	}
 	in, err := os.Open(src)
 	if err != nil {
 		return err

@@ -66,16 +66,24 @@ func (e Env) Start(ctx context.Context, src, label string, vars func(dir string)
 		c.Stop = "the copy for " + label + " couldn't be created: " + err.Error()
 		return c
 	}
+	if err := clone(src, dir); err != nil {
+		c.Problem = "cannot copy the working tree: " + err.Error()
+		c.Stop = "the copy for " + label + " couldn't be made: " + err.Error()
+		if err := RemoveTree(dir); err != nil {
+			c.Leftovers = append(c.Leftovers, dir)
+		}
+		return c
+	}
+	return e.StartIn(ctx, dir, label, vars, edit, body)
+}
+
+func (e Env) StartIn(ctx context.Context, dir, label string, vars func(dir string) []string, edit func(dir string) error,
+	body func(ctx context.Context, dir string, env map[string]string)) (c Copy) {
 	defer func() {
 		if err := RemoveTree(dir); err != nil {
 			c.Leftovers = append(c.Leftovers, dir)
 		}
 	}()
-	if err := clone(src, dir); err != nil {
-		c.Problem = "cannot copy the working tree: " + err.Error()
-		c.Stop = "the copy for " + label + " couldn't be made: " + err.Error()
-		return c
-	}
 	if edit != nil {
 		if err := edit(dir); err != nil {
 			c.Problem = err.Error()
