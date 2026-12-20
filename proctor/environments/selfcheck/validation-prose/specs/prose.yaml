@@ -32,3 +32,20 @@ scenarios:
         expect:
           equal: { $.exit_code: 0 }
           contains: { $.stdout_text: [ "${run.id} asked whether they can change what the app allows", "asked whether they can change what the app allows" ] }
+  - id: P-002
+    name: forbids prose and waits out a busy answer
+    steps:
+      - id: forbidden
+        do: cli.run
+        with: { command: say, args: ["None of them can change what the app allows today."] }
+        never: { for: 1s, every: 200ms }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "can't change what the app allows the user to do" }
+    cleanup:
+      - id: busy
+        do: cli.run
+        with: { command: stop }
+        retry: { while: { contains: { $.stdout_text: "is still working out what the app allows the user to do" } }, within: 2s }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: "stopped\n" }

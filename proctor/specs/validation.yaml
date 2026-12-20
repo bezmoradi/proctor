@@ -1748,7 +1748,7 @@ scenarios:
             $.stdout_json.report.findings: 2
 
   - id: VAL-069
-    name: validate warns, without failing, about a contains of eight or more words of a sentence that isn't the whole sentence, and not about a whole sentence, a shorter text or a text holding a path or a saved value (EXE-19)
+    name: validate warns, without failing, about a contains of eight or more words of a sentence that isn't the whole sentence, and not about a whole sentence, a shorter text, a text holding a path or a saved value, or one a never step forbids or a retry.while waits out (EXE-19)
     steps:
       - id: json
         do: cli.run

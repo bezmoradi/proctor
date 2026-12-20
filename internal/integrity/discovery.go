@@ -685,7 +685,7 @@ func (f *discoveryFile) checkImplications() {
 			f.add(dscChecks, "%s: then states no claim; give what must hold when if holds, written as a step's expect", where)
 		default:
 			mark := len(f.r.Findings)
-			f.r.checkExpect(f.p, where+": then", "then can never hold", im.Then)
+			f.r.checkExpect(f.p, where+": then", "then can never hold", true, im.Then)
 			for j := mark; j < len(f.r.Findings); j++ {
 				f.r.Findings[j].Rule = dscChecks
 			}

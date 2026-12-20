@@ -10,3 +10,8 @@ drivers:
           args: [-c, 'echo "$1"', say]
           kind: observe
           extra_args: 1
+        stop:
+          program: sh
+          args: [-c, "echo stopped"]
+          kind: act
+          targets: [checks]
