@@ -337,8 +337,8 @@ drivers:
           kind: observe
           extra_args: 1
         diffmut-mutate-html:
-          program: proctor
-          args: [mutants, html, --out, /tmp/diffmut-html]
+          program: sh
+          args: [proctor/environments/selfcheck/in-tmp.sh, proctor, mutants, html, --out, "@TMP@/html"]
           kind: observe
           extra_args: 2
         output-mutants-title:
