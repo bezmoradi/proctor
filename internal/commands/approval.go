@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"regexp"
 	"slices"
@@ -173,15 +174,18 @@ func ciApproval(ctx context.Context, o approvalOptions, stdout, stderr io.Writer
 		if api.GraphQL == "" {
 			api.GraphQL = strings.TrimRight(api.URL, "/") + "/graphql"
 		}
-		if os.Getenv("GITHUB_TOKEN") == "" || os.Getenv("GITHUB_REPOSITORY") == "" {
-			return fail(exitInvalid, "GITHUB_TOKEN and GITHUB_REPOSITORY must be set: the job's token, with contents: read and pull-requests: read, asks GitHub for the reviews (INT-23)")
+		if api.Token == "" || api.Repo == "" {
+			return fail(exitInvalid, "MODE-07: GITHUB_TOKEN and GITHUB_REPOSITORY must be set: the job's token, with contents: read and pull-requests: read, asks GitHub for the reviews; pass the job's token as GITHUB_TOKEN, and leave GITHUB_REPOSITORY as GitHub sets it")
+		}
+		if err := github.CheckRepository(api.Repo); err != nil {
+			return fail(exitInvalid, "MODE-07: GITHUB_REPOSITORY %v; leave it as GitHub sets it", err)
 		}
 		if ev.number <= 0 {
 			return fail(exitInvalid, "MODE-07: the %s event file has no pull_request.number; leave GITHUB_EVENT_PATH as GitHub sets it", ev.name)
 		}
 		paths, declared := approvalPaths(ch, named, suppressed)
 		if err := decideApproval(ctx, api, ev, prHead, codeowners, paths, declared, o, res); err != nil {
-			return fail(exitError, "asking GitHub: %v; check that the job's token has contents: read, pull-requests: read and, with --label, actions: read, and run again (INT-23)", err)
+			return fail(exitError, "INT-23: asking GitHub: %v; %s", err, apiFailFix(err, api))
 		}
 	}
 	data, err := json.Marshal(res)
@@ -192,6 +196,20 @@ func ciApproval(ctx context.Context, o approvalOptions, stdout, stderr io.Writer
 		return fail(exitError, "writing the decision: %v", err)
 	}
 	return exitOK
+}
+
+func apiFailFix(err error, api *github.API) string {
+	if se, ok := errors.AsType[*github.StatusError](err); ok {
+		switch se.Code {
+		case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound:
+			return "check that the job's token has contents: read, pull-requests: read and, with --label, actions: read, and run again"
+		}
+		return "GitHub's API failed; run the job again"
+	}
+	if _, ok := errors.AsType[*github.TransportError](err); ok {
+		return fmt.Sprintf("check that the job can reach GitHub's API at GITHUB_API_URL (%s) and GITHUB_GRAPHQL_URL (%s), and run again", api.URL, api.GraphQL)
+	}
+	return fmt.Sprintf("check that GITHUB_API_URL (%s) and GITHUB_GRAPHQL_URL (%s) name GitHub's API, and run again", api.URL, api.GraphQL)
 }
 
 func baseCodeowners(repo *gitrepo.Repo, base string) ([]byte, error) {
