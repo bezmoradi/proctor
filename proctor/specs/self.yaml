@@ -611,3 +611,39 @@ scenarios:
             $.exit_code: 2
             $.stdout_json.instances.runs[0].down.exit_code: 0
           matches: { "$.stdout_json.instances.runs[0].problem": "down passed, but the record that the instance is up couldn't be removed \\(.*\\), so the next run on this instance runs down again first; remove /.*/proctor-instances/env-marker-kept/[0-9]+/up\\.started" }
+
+  - id: SELF-042
+    name: run --only takes one case id of a table of several rows, and a case id with a scenario id, and runs only those
+    steps:
+      - id: case
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/run-only-cases/proctor.yaml, --only, oc-b, --json]
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: partial
+            $.stdout_json.selection.only: [oc-b]
+            $.stdout_json.selection.selected: 1
+            $.stdout_json.selection.total: 4
+            $.stdout_json.scenarios[0].id: oc-b
+            $.stdout_json.scenarios[0].result: PASS
+          length: { $.stdout_json.scenarios: 1 }
+      - id: case-and-scenario
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/run-only-cases/proctor.yaml, --only, "oc-b,OC-001", --json]
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: partial
+            $.stdout_json.selection.only: [oc-b, OC-001]
+            $.stdout_json.selection.selected: 2
+            $.stdout_json.selection.total: 4
+            $.stdout_json.scenarios[0].id: OC-001
+            $.stdout_json.scenarios[0].result: PASS
+            $.stdout_json.scenarios[1].id: oc-b
+            $.stdout_json.scenarios[1].result: PASS
+          length: { $.stdout_json.scenarios: 2 }
