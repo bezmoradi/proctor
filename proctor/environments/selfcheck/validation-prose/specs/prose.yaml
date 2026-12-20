@@ -1,0 +1,34 @@
+scenarios:
+  - id: P-001
+    name: checks prose sent on
+    steps:
+      - id: fragment
+        do: cli.run
+        with: { command: say, args: ["None of them can't change what the app allows today."] }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "of them can't change what the app allows today" }
+      - id: sentence
+        do: cli.run
+        with: { command: say, args: ["None of them can change what the app allows today."] }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "None of them can change what the app allows today." }
+      - id: short
+        do: cli.run
+        with: { command: say, args: ["they can change what the app allows"] }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "can change what the app allows" }
+      - id: message
+        do: cli.run
+        with: { command: say, args: ["error: the path $.body.items[0] holds no value at all today"] }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "the path $.body.items[0] holds no value at all today" }
+      - id: saved
+        do: cli.run
+        with: { command: say, args: ["run ${run.id} asked whether they can change what the app allows"] }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: [ "${run.id} asked whether they can change what the app allows", "asked whether they can change what the app allows" ] }

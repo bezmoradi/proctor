@@ -29,6 +29,13 @@ type Finding struct {
 	Message string `json:"message"`
 }
 
+type Warning struct {
+	Rule    string `json:"rule"`
+	Path    string `json:"path,omitempty"`
+	Message string `json:"message"`
+	key     string
+}
+
 type SpecFile struct {
 	Path string
 	Spec *model.Spec
@@ -47,6 +54,7 @@ type Report struct {
 	Unlisted      []string          `json:"unlisted"`
 	Hashes        map[string]string `json:"sha256"`
 	Findings      []Finding         `json:"findings"`
+	Warnings      []Warning         `json:"warnings,omitempty"`
 
 	LowestRelease   string `json:"lowest_release,omitempty"`
 	RequiresProctor string `json:"requires_proctor,omitempty"`
@@ -110,10 +118,10 @@ func (r *Report) add(k Kind, rule, p, format string, args ...any) {
 }
 
 func (r *Report) quietly(quiet bool, f func()) {
-	mark := len(r.Findings)
+	mark, warned := len(r.Findings), len(r.Warnings)
 	f()
 	if quiet {
-		r.Findings = r.Findings[:mark]
+		r.Findings, r.Warnings = r.Findings[:mark], r.Warnings[:warned]
 	}
 }
 

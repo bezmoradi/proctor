@@ -470,6 +470,7 @@ A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fie
 | `unlisted` | list of text | | the specification files under the protected folder that the manifest doesn't list |
 | `sha256` | object | | the SHA-256 of each protected input |
 | `findings` | list of objects | | each problem found, with `kind` (3 for invalid input, 4 for an integrity violation), `rule`, `path` and `message` |
+| `warnings` | list of objects | from `validate`, when there are any | each warning, which doesn't change the result: `rule` (such as [EXE-19](rules.md#steps-and-execution-exe-fix-hnd)), `path` and `message` |
 | `lowest_release` | text | from `validate`, when the specifications use a feature | the lowest release with every feature they use, `X.Y.Z` ([Requirements](../guides/install.md#requirements)) |
 | `requires_proctor` | text | when INT-22 refuses a used feature that came in a later release than `requires.proctor` names, and from a `validate` that passes when `proctor.yaml` has no `requires` and this build knows its series | the value to give `requires.proctor` ([Requirements](../guides/install.md#requirements)) |
 | `mutants`, `dimensions`, `discovery` | text | when the configuration names them | the mutants file, the dimensions file and the discovery file |

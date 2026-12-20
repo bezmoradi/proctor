@@ -1751,3 +1751,25 @@ scenarios:
             $.stdout_json.report.findings[1]: { kind: 3, rule: TBL-01, path: proctor/environments/selfcheck/validation-tables-scenario/specs/tables.yaml, message: "table C-002: columns are required; the first column is the case id. This entry has no columns or rows, so it looks like a scenario; did you mean to put it under scenarios:?" }
           length:
             $.stdout_json.report.findings: 2
+
+  - id: VAL-069
+    name: validate warns, without failing, about a contains of eight or more words of a sentence that isn't the whole sentence, and not about a whole sentence, a shorter text or a text holding a path or a saved value (EXE-19)
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-prose/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.report.findings: null
+            $.stdout_json.report.warnings[0]: { rule: EXE-19, path: proctor/environments/selfcheck/validation-prose/specs/prose.yaml, message: "scenario P-001 steps[0] (fragment): contains of $.stdout_text looks for \"of them can't change what the app allows today\", 9 words of a sentence that don't start with a capital letter and end with ., ! or ?, so a wrong word before or after them, such as a negation, still passes; claim the whole sentence with equal, or use matches with what it must start and end with" }
+            $.stdout_json.report.warnings[1].message: "scenario P-001 steps[4] (saved): contains of $.stdout_text looks for \"asked whether they can change what the app allows\", 9 words of a sentence that don't start with a capital letter and end with ., ! or ?, so a wrong word before or after them, such as a negation, still passes; claim the whole sentence with equal, or use matches with what it must start and end with"
+          length:
+            $.stdout_json.report.warnings: 2
+      - id: text
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/validation-prose/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "\nWARNING   EXE-19  proctor/environments/selfcheck/validation-prose/specs/prose.yaml: scenario P-001 steps[0] (fragment): contains of $.stdout_text looks for \"of them can't change what the app allows today\", 9 words" }

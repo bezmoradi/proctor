@@ -759,6 +759,8 @@ func (r *Report) checkExpect(p, where, never string, ex *model.Expect) {
 				r.add(Invalid, "EXE-03", p, "%s: contains of %s has an empty text, which every text contains, so it checks nothing; give the text to look for", where, k)
 			case seen[t]:
 				r.add(Invalid, "EXE-03", p, "%s: contains of %s lists %q twice; list it once", where, k, t)
+			default:
+				r.checkProse(p, where, k, t)
 			}
 			seen[t] = true
 		}

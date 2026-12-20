@@ -347,6 +347,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `matchers.at_most` | The `at_most` matcher, an upper bound on a JSON number | Yes: `at_most` |
 | `matchers.contains_each_some` | `contains` takes `{ each: ... }` or `{ some: ... }` to judge every element, or one of them, that a filter on its path picks ([Matchers](specifications.md#matchers)) | Yes: `each` or `some` in `contains` |
 | `matchers.contains_lists` | `contains` with a list of texts, each of which the text must contain | Yes: a list in `contains` |
+| `matchers.contains_prose_warning` | `validate` warns (EXE-19), without refusing, about a `contains` text of eight or more words of a sentence that isn't the whole sentence, and lists it in its JSON report's `warnings` ([Matchers](specifications.md#matchers)) | No: a warning |
 | `matchers.cut_lists` | Below a fake read's cut entry, `equal`, `differs` and `excludes` on a list the driver marks cut with `<list>_truncated: true`, or on its elements through `[*]`, a filter or an index counted from the end, fail as claims that can't be judged ([Cut text](specifications.md#cut-text)) | No |
 | `matchers.cut_records` | A claim a part that was cut could change, on a record marked `truncated: true` or a list holding one, fails as one that can't be judged ([Cut text](specifications.md#cut-text)) | No |
 | `matchers.differs` | The `differs` matcher | Yes: `differs` |

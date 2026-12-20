@@ -344,6 +344,7 @@ var features = []feature{
 	{"matchers.at_most", "0.8.0"},
 	{"matchers.contains_each_some", "0.8.0"},
 	{"matchers.contains_lists", "0.8.0"},
+	{"matchers.contains_prose_warning", "0.24.0"},
 	{"matchers.cut_lists", "0.19.0"},
 	{"matchers.cut_records", "0.18.0"},
 	{"matchers.differs", "0.1.0"},
