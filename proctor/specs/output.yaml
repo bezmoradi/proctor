@@ -82,6 +82,18 @@ scenarios:
           equal: { $.exit_code: 2 }
           contains: { $.stdout_text: "\n           cause: setup prepare errored first (cause unexpected_response): equal $.exit_code: value differs: expected 0, got 1\n" }
 
+  - id: OUT-005
+    name: a local run whose --report can't be written at the end prints an ERROR line and a RESULT line for the exit it ends with, not the run's PASSED
+    steps:
+      - id: gone
+        do: cli.run
+        with: { command: refusals, args: [text-local-report-gone] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          matches:
+            $.stdout_text: "(?s).*\nScenarios: 1   passed 1   failed 0   errors 0   not run 0   assertions 2\nERROR    writing the report: open /.*/rd/\\.proctor-[0-9]+: no such file or directory\nRESULT: ERROR \\(exit 2, local, non-authoritative\\)\n$"
+
   - id: OUT-006
     name: env up names the instance's folder and binding, env status and env down write the instance line as env up does, and run --brief prints a refusal whole
     steps:

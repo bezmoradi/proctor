@@ -355,6 +355,10 @@ func emitLocal(who, report string, asJSON bool, stdout, stderr io.Writer, render
 		}
 	}
 	switch {
+	case !asJSON && err != nil:
+		var text bytes.Buffer
+		render(&text, false)
+		writeUnwrittenText(stdout, text.String(), code, "writing the report: "+err.Error())
 	case !asJSON:
 		render(stdout, false)
 	case err != nil:
@@ -366,6 +370,20 @@ func emitLocal(who, report string, asJSON bool, stdout, stderr io.Writer, render
 		}
 	}
 	return code
+}
+
+func writeUnwrittenText(w io.Writer, text string, code int, msg string) {
+	head, tail := text, ""
+	if i := strings.LastIndex(text, "RESULT: "); i == 0 || i > 0 && text[i-1] == '\n' {
+		head, tail = text[:i], text[i:]
+		if j := strings.IndexByte(tail, '\n'); j >= 0 {
+			tail = tail[j+1:]
+		} else {
+			tail = ""
+		}
+	}
+	fmt.Fprint(w, head)
+	fmt.Fprintf(w, "ERROR    %s\nRESULT: %s (exit %d, %s)\n%s", safe(msg), strings.ToUpper(resultName(code)), code, localMode, tail)
 }
 
 func unwrittenReport(who string, data []byte, code int, msg string, stdout, stderr io.Writer) int {
