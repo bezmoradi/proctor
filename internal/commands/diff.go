@@ -27,7 +27,7 @@ func newDiffCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "diff",
 		Short: "List every changed protected file and scenario between two commits, two folders, or the base and the working tree, weakenings first",
-		Example: `  proctor diff --base main --head HEAD
+		Example: `  proctor diff --base main
   proctor diff --head "$TEST_MERGE" --pr-head "$PR_HEAD" --json
   proctor diff --github-event --json
   proctor diff --base-dir /tmp/before --head-dir /tmp/after
@@ -40,7 +40,7 @@ func newDiffCmd(stdout, stderr io.Writer) *cobra.Command {
 	}
 	addCommon(cmd, &o.common)
 	cmd.Flags().StringVar(&o.base, "base", "", "the base commit, whose protected files the head's are compared with; instead of --pr-head")
-	cmd.Flags().StringVar(&o.head, "head", "", "the head commit, or GitHub's test merge commit when --pr-head is given; with --github-event, HEAD when not given")
+	cmd.Flags().StringVar(&o.head, "head", "", "the head commit, or GitHub's test merge commit when --pr-head is given; HEAD when not given")
 	cmd.Flags().StringVar(&o.prHead, "pr-head", "", "the pull request head, instead of --base: --head is then GitHub's test merge of it, whose first parent is the base it is compared with")
 	cmd.Flags().StringVar(&o.baseDir, "base-dir", "", "compare two folders instead of two commits: the folder holding the base's files, read without Git")
 	cmd.Flags().StringVar(&o.headDir, "head-dir", "", "the folder holding the head's files, given with --base-dir")
@@ -56,14 +56,15 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 			return code
 		}
 	}
-	c, base, head, prHead := o.common, o.base, o.head, o.prHead
 	folders := o.baseDir != "" || o.headDir != ""
-	if folders && (o.baseDir == "" || o.headDir == "" || head != "" || base != "" || prHead != "" || o.workingTree) ||
-		o.workingTree && (base == "" || head != "" || prHead != "") ||
-		!folders && !o.workingTree && (head == "" || (base == "") == (prHead == "")) {
-		fmt.Fprintln(stderr, "proctor diff: give --head and exactly one of --base or --pr-head, or --base-dir and --head-dir without them, or --base and --working-tree without the others")
+	if msg := diffModeProblem(o, folders); msg != "" {
+		fmt.Fprintln(stderr, "proctor diff: "+msg)
 		return exitInvalid
 	}
+	if !folders && !o.workingTree && o.head == "" {
+		o.head = "HEAD"
+	}
+	c, base, head, prHead := o.common, o.base, o.head, o.prHead
 	if folders && o.set("repo") {
 		fmt.Fprintln(stderr, "proctor diff: -r names a Git repository, and --base-dir and --head-dir are read without Git; drop -r, and give --config the configuration's path inside each folder")
 		return exitInvalid
@@ -194,6 +195,39 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 	return exitOK
 }
 
+const diffModes = "--base REV or --pr-head REV, with --head REV (HEAD when not given); --github-event; --base REV --working-tree; or --base-dir DIR --head-dir DIR"
+
+func diffModeProblem(o diffOptions, folders bool) string {
+	given := func(names ...string) string {
+		var on []string
+		for _, n := range names {
+			if o.set(n) {
+				on = append(on, "--"+n)
+			}
+		}
+		return strings.Join(on, " and ")
+	}
+	switch {
+	case folders && (o.baseDir == "" || o.headDir == ""):
+		return "--base-dir and --head-dir compare two folders, so give both"
+	case folders:
+		if g := given("base", "head", "pr-head", "working-tree"); g != "" {
+			return "--base-dir and --head-dir compare two folders, not commits; don't give " + g + " with them"
+		}
+	case o.workingTree && o.base == "":
+		return "--working-tree compares the working tree with the merge base of --base and HEAD, so give --base"
+	case o.workingTree:
+		if g := given("head", "pr-head"); g != "" {
+			return "--working-tree takes the working tree as the head; don't give " + g + " with it"
+		}
+	case o.base != "" && o.prHead != "":
+		return "--base and --pr-head are two ways to find the base; give one"
+	case o.base == "" && o.prHead == "":
+		return "name what to compare: " + diffModes
+	}
+	return ""
+}
+
 const briefDetailLimit = 160
 
 func writeWeakenings(w io.Writer, ws []protdiff.Weakening, config string) {
@@ -272,9 +306,9 @@ func diffError(stdout, stderr io.Writer, asJSON, folders bool, err error) int {
 		msg += gitReadFix
 	}
 	if asJSON {
-		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": "integrity_violation", "exit_code": exitIntegrity, "error": msg}, exitIntegrity)
+		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": "integrity_violation", "exit_code": exitIntegrity, "error": "INT-08: " + msg}, exitIntegrity)
 	}
-	fmt.Fprintf(stderr, "proctor diff: integrity violation (INT-08): %s\n", safe(msg))
+	fmt.Fprintf(stderr, "proctor diff: INT-08: %s\n", safe(msg))
 	return exitIntegrity
 }
 
@@ -282,7 +316,7 @@ func diffMissingConfig(stdout, stderr io.Writer, asJSON bool, e *protdiff.Missin
 	if asJSON {
 		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": "integrity_violation", "exit_code": exitIntegrity, "error": "INT-01: " + e.Error()}, exitIntegrity)
 	}
-	fmt.Fprintf(stderr, "proctor diff: integrity violation (INT-01): %s\n", safe(e.Error()))
+	fmt.Fprintf(stderr, "proctor diff: INT-01: %s\n", safe(e.Error()))
 	return exitIntegrity
 }
 
@@ -291,7 +325,7 @@ func diffRequires(stdout, stderr io.Writer, asJSON bool, e *protdiff.RequiresErr
 		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": resultName(exitInvalid), "exit_code": exitInvalid, "error": e.Error()}, exitInvalid)
 	}
 	for _, f := range e.Findings {
-		fmt.Fprintf(stderr, "proctor diff: invalid (%s): %s: %s\n", f.Rule, safe(f.Path), safe(f.Message))
+		fmt.Fprintf(stderr, "proctor diff: %s: %s: %s\n", f.Rule, safe(f.Path), safe(f.Message))
 	}
 	return exitInvalid
 }
@@ -301,7 +335,7 @@ func diffBaseError(stdout, stderr io.Writer, asJSON bool, err error) int {
 	if asJSON {
 		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": "integrity_violation", "exit_code": exitIntegrity, "error": rule + ": " + err.Error()}, exitIntegrity)
 	}
-	fmt.Fprintf(stderr, "proctor diff: integrity violation (%s): %s\n", rule, safe(err.Error()))
+	fmt.Fprintf(stderr, "proctor diff: %s: %s\n", rule, safe(err.Error()))
 	return exitIntegrity
 }
 

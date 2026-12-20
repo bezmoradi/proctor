@@ -490,26 +490,43 @@ scenarios:
             $.stdout_json.diff.files[2]: { change: added, path: proctor/specs/b.yaml, new_mode: "100644" }
 
   - id: DIF-007
-    name: proctor diff refuses arguments that name neither two commits nor two folders, and a folder that isn't there
+    name: proctor diff refuses arguments that name neither two commits nor two folders, saying which flag is missing or extra and listing every way to name what to compare, the GitHub event included, takes HEAD for a --head not given, and refuses a folder that isn't there
     steps:
+      - id: nothing
+        do: cli.run
+        with: { command: diffmut-diff, args: [] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor diff: name what to compare: --base REV or --pr-head REV, with --head REV (HEAD when not given); --github-event; --base REV --working-tree; or --base-dir DIR --head-dir DIR\n" }
+      - id: base-only
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base, HEAD] }
+        expect:
+          equal: { $.exit_code: 0, $.stderr_text: "", $.stdout_json.protected_changes: 0 }
+      - id: base-and-pr-head
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base, HEAD, --pr-head, HEAD] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor diff: --base and --pr-head are two ways to find the base; give one\n" }
+      - id: working-tree-head
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base, HEAD, --working-tree, --head, HEAD] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor diff: --working-tree takes the working tree as the head; don't give --head with it\n" }
       - id: head-only
         do: cli.run
         with: { command: diffmut-diff, args: [--head, HEAD] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "proctor diff: give --head and exactly one of --base or --pr-head, or --base-dir and --head-dir without them" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor diff: name what to compare: --base REV or --pr-head REV, with --head REV (HEAD when not given); --github-event; --base REV --working-tree; or --base-dir DIR --head-dir DIR\n" }
       - id: one-folder
         do: cli.run
         with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/added/base] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "proctor diff: give --head and exactly one of --base or --pr-head, or --base-dir and --head-dir without them" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor diff: --base-dir and --head-dir compare two folders, so give both\n" }
       - id: folders-and-commit
         do: cli.run
         with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/added/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/added/head, --base, HEAD] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "proctor diff: give --head and exactly one of --base or --pr-head, or --base-dir and --head-dir without them" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor diff: --base-dir and --head-dir compare two folders, not commits; don't give --base with them\n" }
       - id: missing-folder
         do: cli.run
         with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/added/missing, --head-dir, proctor/environments/selfcheck/diffmut-cases/added/head] }

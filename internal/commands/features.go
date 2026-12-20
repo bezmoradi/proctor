@@ -133,6 +133,7 @@ var features = []feature{
 	{"diff.folders", "0.7.0"},
 	{"diff.git_settings", "0.23.0"},
 	{"diff.github_event", "0.8.0"},
+	{"diff.head_default", "0.25.0"},
 	{"diff.identities", "0.8.0"},
 	{"diff.index_moves", "0.21.0"},
 	{"diff.manifest_unreadable", "0.23.0"},

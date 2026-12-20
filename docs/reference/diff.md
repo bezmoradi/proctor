@@ -1,6 +1,6 @@
 # proctor diff reference
 
-`proctor diff` compares the protected files of two versions and lists every change, weakenings first. It reads two commits (`--base` and `--head`, or a test merge and `--pr-head`; see [commands](cli.md)), two folders, or a base and the working tree.
+`proctor diff` compares the protected files of two versions and lists every change, weakenings first. It reads two commits (`--base` and `--head`, `HEAD` when not given, or a test merge and `--pr-head`; see [commands](cli.md)), two folders, or a base and the working tree.
 
 The configuration `-c` names, `proctor/proctor.yaml` unless it says otherwise, must be in the base, the head or both: one in neither, such as a mistyped path or one in another letter case, is refused before anything is compared (exit 4, INT-01), since only it says which files are protected, and with it missing every comparison would find nothing to report. One side may lack it, as when a pull request adopts Proctor or removes it.
 

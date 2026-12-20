@@ -830,7 +830,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "proctor diff: integrity violation (INT-08): commit \"nope\" isn't in this repository; check the name, or fetch the commit\nexit 4\n"
+            $.stdout_text: "proctor diff: INT-08: commit \"nope\" isn't in this repository; check the name, or fetch the commit\nexit 4\n"
       - id: no-commit
         do: cli.run
         with: { command: refusals, args: [diff-no-commit] }
@@ -838,7 +838,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "proctor diff: integrity violation (INT-08): commit \"HEAD\" isn't in this repository, which has no commit yet; commit first\nexit 4\n"
+            $.stdout_text: "proctor diff: INT-08: commit \"HEAD\" isn't in this repository, which has no commit yet; commit first\nexit 4\n"
       - id: validate-commit
         do: cli.run
         with: { command: refusals, args: [validate-commit-typo] }
