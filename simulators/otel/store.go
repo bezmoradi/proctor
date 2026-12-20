@@ -44,25 +44,27 @@ type Dropped struct {
 }
 
 type Span struct {
-	Seq          uint64         `json:"seq"`
-	ReceivedAt   string         `json:"received_at"`
-	Service      string         `json:"service"`
-	Scope        string         `json:"scope"`
-	Resource     map[string]any `json:"resource"`
-	Attributes   map[string]any `json:"attributes"`
-	TraceID      string         `json:"trace_id"`
-	SpanID       string         `json:"span_id"`
-	ParentSpanID string         `json:"parent_span_id"`
-	Name         string         `json:"name"`
-	Kind         string         `json:"kind"`
-	Status       Status         `json:"status"`
-	StartTime    string         `json:"start_time"`
-	EndTime      string         `json:"end_time"`
-	DurationMS   float64        `json:"duration_ms"`
-	Events       []Event        `json:"events"`
-	Links        []Link         `json:"links"`
-	Dropped      Dropped        `json:"dropped"`
-	size         int64
+	Seq            uint64         `json:"seq"`
+	ReceivedAt     string         `json:"received_at"`
+	Service        string         `json:"service"`
+	Scope          string         `json:"scope"`
+	ScopeSchema    string         `json:"scope_schema_url"`
+	Resource       map[string]any `json:"resource"`
+	ResourceSchema string         `json:"resource_schema_url"`
+	Attributes     map[string]any `json:"attributes"`
+	TraceID        string         `json:"trace_id"`
+	SpanID         string         `json:"span_id"`
+	ParentSpanID   string         `json:"parent_span_id"`
+	Name           string         `json:"name"`
+	Kind           string         `json:"kind"`
+	Status         Status         `json:"status"`
+	StartTime      string         `json:"start_time"`
+	EndTime        string         `json:"end_time"`
+	DurationMS     float64        `json:"duration_ms"`
+	Events         []Event        `json:"events"`
+	Links          []Link         `json:"links"`
+	Dropped        Dropped        `json:"dropped"`
+	size           int64
 }
 
 type Log struct {
@@ -70,7 +72,9 @@ type Log struct {
 	ReceivedAt     string         `json:"received_at"`
 	Service        string         `json:"service"`
 	Scope          string         `json:"scope"`
+	ScopeSchema    string         `json:"scope_schema_url"`
 	Resource       map[string]any `json:"resource"`
+	ResourceSchema string         `json:"resource_schema_url"`
 	Attributes     map[string]any `json:"attributes"`
 	Time           string         `json:"time"`
 	ObservedTime   string         `json:"observed_time"`
@@ -234,22 +238,24 @@ func normalizeSpans(td *tracepb.TracesData, now string) ([]*Span, *fault) {
 					return nil, f
 				}
 				s := &Span{
-					ReceivedAt:   now,
-					Service:      service,
-					Scope:        scope,
-					Resource:     res,
-					Attributes:   flatten(sp.GetAttributes()),
-					TraceID:      tid,
-					SpanID:       sid,
-					ParentSpanID: pid,
-					Name:         sp.GetName(),
-					Kind:         spanKinds[sp.GetKind()],
-					Status:       Status{Code: statusCodes[sp.GetStatus().GetCode()], Message: sp.GetStatus().GetMessage()},
-					StartTime:    stamp(sp.GetStartTimeUnixNano()),
-					EndTime:      stamp(sp.GetEndTimeUnixNano()),
-					Events:       []Event{},
-					Links:        []Link{},
-					Dropped:      Dropped{Attributes: sp.GetDroppedAttributesCount(), Events: sp.GetDroppedEventsCount(), Links: sp.GetDroppedLinksCount()},
+					ReceivedAt:     now,
+					Service:        service,
+					Scope:          scope,
+					ScopeSchema:    ss.GetSchemaUrl(),
+					Resource:       res,
+					ResourceSchema: rs.GetSchemaUrl(),
+					Attributes:     flatten(sp.GetAttributes()),
+					TraceID:        tid,
+					SpanID:         sid,
+					ParentSpanID:   pid,
+					Name:           sp.GetName(),
+					Kind:           spanKinds[sp.GetKind()],
+					Status:         Status{Code: statusCodes[sp.GetStatus().GetCode()], Message: sp.GetStatus().GetMessage()},
+					StartTime:      stamp(sp.GetStartTimeUnixNano()),
+					EndTime:        stamp(sp.GetEndTimeUnixNano()),
+					Events:         []Event{},
+					Links:          []Link{},
+					Dropped:        Dropped{Attributes: sp.GetDroppedAttributesCount(), Events: sp.GetDroppedEventsCount(), Links: sp.GetDroppedLinksCount()},
 				}
 				if s.Kind == "" {
 					s.Kind = "unspecified"
@@ -312,7 +318,9 @@ func normalizeLogs(ld *logspb.LogsData, now string) ([]*Log, *fault) {
 					ReceivedAt:     now,
 					Service:        service,
 					Scope:          scope,
+					ScopeSchema:    sl.GetSchemaUrl(),
 					Resource:       res,
+					ResourceSchema: rl.GetSchemaUrl(),
 					Attributes:     flatten(lr.GetAttributes()),
 					Time:           stamp(lr.GetTimeUnixNano()),
 					ObservedTime:   stamp(lr.GetObservedTimeUnixNano()),

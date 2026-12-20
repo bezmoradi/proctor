@@ -1023,3 +1023,18 @@ scenarios:
             $.exit_code: 1
             $.stdout_json.scenarios[0].steps[2].reason: secret_sent_to_fake
             $.stdout_json.scenarios[0].steps[2].message: "secret \"leak\" is in what the application sent to vendor, the fake of a service it calls, at $.entries[0].body.key (shown as [redacted]): the real service would get it; if the application is meant to send it there, list that place under the route file's redact; the entry with seq 1 was sent during this scenario, after its first act on vendor (step answer, at seq 0)"
+
+  - id: DRV-026
+    name: the otel receiver keeps the schemaUrl of each span's and log record's resource and scope, and reads one the application didn't send as empty text
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/drivers-otel-schema/proctor.yaml, --json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.scenarios[0].result: PASS
+            $.stdout_json.scenarios[0].steps[1].assertions[2]: { kind: equal, target: "$.spans[0].resource_schema_url", expected: "https://opentelemetry.io/schemas/1.41.0", actual: "https://opentelemetry.io/schemas/1.41.0", present: true, result: PASS }
+            $.stdout_json.scenarios[0].steps[3].assertions[3]: { kind: equal, target: "$.logs[0].scope_schema_url", expected: "https://opentelemetry.io/schemas/1.44.0", actual: "https://opentelemetry.io/schemas/1.44.0", present: true, result: PASS }

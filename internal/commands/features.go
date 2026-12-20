@@ -388,6 +388,7 @@ var features = []feature{
 	{"mysql", "0.8.0"},
 	{"od16.unowned_summary", "0.8.0"},
 	{"otel", "0.1.0"},
+	{"otel.schema_url", "0.24.0"},
 	{"otel.secret_scan", "0.1.0"},
 	{"otel.secret_scan_once", "0.8.0"},
 	{"paths.bracket_names", "0.1.0"},

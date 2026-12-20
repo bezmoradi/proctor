@@ -391,6 +391,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `mysql` | The mysql driver: `mysql.query` runs one parameterized, read-only query on MySQL or MariaDB, after the check that its user can only read the declared objects (DB-04, MYSQL-01, [MySQL checks](drivers/databases.md#mysql-checks)) | Yes: `official: mysql` |
 | `od16.unowned_summary` | Without `protected_owners`, authoritative mode prints one `UNOWNED` line with the number of protected files (OD-16) | No |
 | `otel` | The otel driver | Yes: `official: otel` |
+| `otel.schema_url` | A span and a log record have `resource_schema_url` and `scope_schema_url`, the `schemaUrl` of the resource and of the scope the application exported them under, `""` when it sent none ([Operations and the receiver](drivers/telemetry.md#operations-and-the-receiver)) | No: a build without it refuses a claim on either field (EXE-11) |
 | `otel.secret_scan` | Telemetry holding a credential or secret Proctor knows fails the step (`secret_in_telemetry`) | No |
 | `otel.secret_scan_once` | A span or log record is searched for known credentials and secrets only in the first scenario or table case that reads it, so a later read that still returns it doesn't fail ([Telemetry](drivers/telemetry.md)) | No |
 | `paths.bracket_names` | Quoted names in paths, `['…']` or `["…"]` (EXE-13) | Yes: a path in an expectation, claim or save that needs a quoted name |
