@@ -70,8 +70,8 @@ const (
 	tailWidth = 240
 )
 
-func runScript(ctx context.Context, g *lifecycle.Group, path, workDir, logPath string, timeout time.Duration, env []string) *scriptRun {
-	return &scriptRun{Script: runLogged(ctx, g, path, workDir, logPath, timeout, env), Log: logPath}
+func runScript(ctx context.Context, g *lifecycle.Group, path, workDir, logPath string, limit lifecycle.Limit, env []string) *scriptRun {
+	return &scriptRun{Script: runLogged(ctx, g, path, workDir, logPath, limit, env), Log: logPath}
 }
 
 func (s *scriptRun) failure(what string, hide []string) string {
@@ -714,13 +714,13 @@ func (doc *instancesDoc) finish(sh *runner.SharedScrub) {
 	}
 }
 
-func runLogged(ctx context.Context, g *lifecycle.Group, path, workDir, logPath string, timeout time.Duration, env []string) lifecycle.Script {
+func runLogged(ctx context.Context, g *lifecycle.Group, path, workDir, logPath string, limit lifecycle.Limit, env []string) lifecycle.Script {
 	f, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|noFollow, 0o600)
 	if err != nil {
 		return lifecycle.Script{Path: path, ExitCode: -1, Error: "cannot open its log: " + err.Error()}
 	}
 	defer f.Close()
-	return g.Run(ctx, path, workDir, nil, env, timeout, f)
+	return g.Run(ctx, path, workDir, nil, env, limit, f)
 }
 
 func writeInstancesRun(w, stderr io.Writer, asJSON bool, rep *integrity.Report, out *runner.Outcome, doc *instancesDoc, tree treeState) int {

@@ -72,7 +72,7 @@ func (p envPlace) prepare(ctx context.Context, s envScripts, count int, timeout 
 		return nil, "the prepare script couldn't take its lock: " + err.Error()
 	}
 	defer release()
-	sr := runScript(ctx, nil, s.prepare, s.workDir, filepath.Join(p.here, "prepare.log"), timeout,
+	sr := runScript(ctx, nil, s.prepare, s.workDir, filepath.Join(p.here, "prepare.log"), upLimit(timeout),
 		s.env("PROCTOR_INSTANCES="+strconv.Itoa(count), lifecycle.SharedDirVar+"="+p.shared, lifecycle.CheckoutVar+"="+s.checkout))
 	if why := sr.failure("prepare", hidden); why != "" {
 		return sr, why + "; see " + sr.Log
@@ -104,7 +104,7 @@ func (p envPlace) life(s envScripts, slot, count int, run *instanceRun) *instanc
 
 func (l *instanceLife) recoverDown(ctx context.Context, timeout time.Duration, hidden []string) error {
 	kept := filepath.Join(l.p.base, model.InstanceNumber(l.in.Index)+"."+recoverLog)
-	l.run.Recovered = runScript(context.WithoutCancel(ctx), nil, l.s.down, l.s.workDir, kept, timeout, l.vars)
+	l.run.Recovered = runScript(context.WithoutCancel(ctx), nil, l.s.down, l.s.workDir, kept, downLimit(timeout), l.vars)
 	hide := append(lifecycle.EnvFileSecrets(l.envFile), hidden...)
 	if err := homeFolder(l.home, l.in.Dir, kept); err != nil {
 		return err
@@ -128,7 +128,7 @@ func (l *instanceLife) startUp(ctx context.Context, timeout time.Duration, hidde
 		return exitError, err.Error()
 	}
 	l.group = group
-	l.run.Up = runScript(ctx, group, l.s.up, l.s.workDir, filepath.Join(l.home, "up.log"), timeout, l.vars)
+	l.run.Up = runScript(ctx, group, l.s.up, l.s.workDir, filepath.Join(l.home, "up.log"), upLimit(timeout), l.vars)
 	if why := l.run.Up.failure("up", append(lifecycle.EnvFileSecrets(l.envFile), hidden...)); why != "" {
 		return exitError, why + "; see " + l.run.Up.Log
 	}
@@ -137,7 +137,7 @@ func (l *instanceLife) startUp(ctx context.Context, timeout time.Duration, hidde
 
 func (l *instanceLife) stopDown(ctx context.Context, timeout time.Duration, hidden []string) string {
 	defer os.Remove(l.envFile)
-	l.run.Down = runScript(context.WithoutCancel(ctx), l.group, l.s.down, l.s.workDir, filepath.Join(l.home, "down.log"), timeout, l.vars)
+	l.run.Down = runScript(context.WithoutCancel(ctx), l.group, l.s.down, l.s.workDir, filepath.Join(l.home, "down.log"), downLimit(timeout), l.vars)
 	left, err := l.group.Stop()
 	l.run.LeftRunning = left
 	if err != nil {
@@ -205,6 +205,14 @@ func keptAt(base string) func(int) bool {
 
 func dropKept(home string) {
 	_ = os.Remove(filepath.Join(home, keptFile))
+}
+
+func upLimit(d time.Duration) lifecycle.Limit {
+	return lifecycle.Limit{Time: d, Flag: "--up-timeout"}
+}
+
+func downLimit(d time.Duration) lifecycle.Limit {
+	return lifecycle.Limit{Time: d, Flag: "--down-timeout"}
 }
 
 func instanceFlagRefusal(flag string, n int) string {

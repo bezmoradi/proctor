@@ -712,3 +712,14 @@ scenarios:
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor report verdict: --commit needs a value, got \"\"\n" }
 
+  - id: CMD-017
+    name: an environment script that outlasts its limit is stopped, and the run says the limit it hit and the flag that sets it
+    steps:
+      - id: script-timeout
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/script-timeout/proctor.yaml, --up-timeout, 1s, --brief] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          contains: { $.stdout_text: "PROCTOR ERROR: instance 1 (script-timeout-01): the up script timed out after 1s (--up-timeout); see " }
+

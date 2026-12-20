@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"time"
 
 	"proctor/internal/lifecycle"
 )
@@ -23,8 +22,8 @@ type Env struct {
 	Marker      string
 	InstanceDir string
 	Env         []string
-	UpTimeout   time.Duration
-	DownTimeout time.Duration
+	UpLimit     lifecycle.Limit
+	DownLimit   lifecycle.Limit
 }
 
 type Copy struct {
@@ -44,17 +43,17 @@ func (e Env) Prepare(ctx context.Context, path, lock, repoDir, sharedDir string)
 		return &Script{Path: path, ExitCode: -1, Error: "couldn't take its lock: " + err.Error(), Log: logPath}
 	}
 	defer release()
-	s := e.script(ctx, nil, path, repoDir, lifecycle.ScriptEnv("PROCTOR_INSTANCES=1", lifecycle.SharedDirVar+"="+sharedDir, lifecycle.CheckoutVar+"="+repoDir), e.UpTimeout, logPath)
+	s := e.script(ctx, nil, path, repoDir, lifecycle.ScriptEnv("PROCTOR_INSTANCES=1", lifecycle.SharedDirVar+"="+sharedDir, lifecycle.CheckoutVar+"="+repoDir), e.UpLimit, logPath)
 	return &s
 }
 
-func (e Env) script(ctx context.Context, g *lifecycle.Group, path, workDir string, env []string, timeout time.Duration, logPath string) Script {
+func (e Env) script(ctx context.Context, g *lifecycle.Group, path, workDir string, env []string, limit lifecycle.Limit, logPath string) Script {
 	f, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return Script{Path: path, ExitCode: -1, Error: "cannot open its log: " + err.Error(), Log: logPath}
 	}
 	defer f.Close()
-	s := g.Run(ctx, path, workDir, nil, env, timeout, f)
+	s := g.Run(ctx, path, workDir, nil, env, limit, f)
 	s.Log = logPath
 	return Script{Script: s}
 }
@@ -123,7 +122,7 @@ func (e Env) Start(ctx context.Context, src, label string, vars func(dir string)
 			return c
 		}
 	}
-	c.Up = new(e.script(ctx, group, up, dir, env, e.UpTimeout, filepath.Join(e.LogDir, label+".up.log")))
+	c.Up = new(e.script(ctx, group, up, dir, env, e.UpLimit, filepath.Join(e.LogDir, label+".up.log")))
 	c.Interrupted = ctx.Err() != nil
 	if c.Up.OK() {
 		vars, err := lifecycle.ReadEnvFile(envFile)
@@ -135,7 +134,7 @@ func (e Env) Start(ctx context.Context, src, label string, vars func(dir string)
 	} else {
 		c.Problem = "the up script " + c.Up.Problem()
 	}
-	c.Down = new(e.script(context.WithoutCancel(ctx), group, down, dir, env, e.DownTimeout, filepath.Join(e.LogDir, label+".down.log")))
+	c.Down = new(e.script(context.WithoutCancel(ctx), group, down, dir, env, e.DownLimit, filepath.Join(e.LogDir, label+".down.log")))
 	left, gerr := group.Stop()
 	c.LeftRunning = left
 	if gerr != nil {

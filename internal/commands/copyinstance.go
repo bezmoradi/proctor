@@ -56,7 +56,7 @@ func openCopyInstance(ctx context.Context, rep *integrity.Report, repoDir, prefi
 	if leftUp(home) {
 		kept = filepath.Join(base, model.InstanceNumber(inst.Index)+"."+recoverLog)
 		vars := lifecycle.ScriptEnv(append(instanceVars(inst, shared), lifecycle.EnvFileVar+"="+filepath.Join(home, "env"), lifecycle.CheckoutVar+"="+repoDir)...)
-		r := runLogged(context.WithoutCancel(ctx), nil, filepath.Join(repoDir, filepath.FromSlash(envDown)), repoDir, kept, t.down, vars)
+		r := runLogged(context.WithoutCancel(ctx), nil, filepath.Join(repoDir, filepath.FromSlash(envDown)), repoDir, kept, downLimit(t.down), vars)
 		fmt.Fprintf(stderr, "proctor: instance %d's last run never ran its down script, so it ran first: %s; see %s\n", inst.Index, scriptLine(&r), filepath.Join(home, recoverLog))
 	}
 	if err := homeFolder(home, inst.Dir, kept); err != nil {
@@ -65,8 +65,8 @@ func openCopyInstance(ctx context.Context, rep *integrity.Report, repoDir, prefi
 	}
 	ci := &copyInstance{inst: inst, shared: shared, slots: slots,
 		env: workcopy.Env{Prefix: prefix, Up: envUp, Down: envDown, LogDir: home, Marker: filepath.Join(home, upMarker), InstanceDir: inst.Dir,
-			Env:       instanceVars(inst, shared),
-			UpTimeout: t.up, DownTimeout: t.down},
+			Env:     instanceVars(inst, shared),
+			UpLimit: upLimit(t.up), DownLimit: downLimit(t.down)},
 		opt: runner.Options{ReadyTimeout: t.ready, StartTimeout: t.start, InImages: t.inImages, Homes: runner.NewDriverHomes(true), LookupEnv: os.LookupEnv, RepoDir: repoDir,
 			ProtectedRoot: rep.ProtectedRoot, Scrub: runner.NewSharedScrub()},
 	}

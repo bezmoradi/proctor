@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"proctor/internal/model"
 )
@@ -18,6 +19,12 @@ type Script struct {
 	Error      string `json:"error,omitempty"`
 	DurationMS int64  `json:"duration_ms"`
 	Log        string `json:"log,omitempty"`
+	limit      Limit
+}
+
+type Limit struct {
+	Time time.Duration
+	Flag string
 }
 
 func (s *Script) OK() bool { return s != nil && s.ExitCode == 0 && s.Error == "" }
@@ -25,7 +32,7 @@ func (s *Script) OK() bool { return s != nil && s.ExitCode == 0 && s.Error == ""
 func (s *Script) Problem() string {
 	switch {
 	case s.TimedOut:
-		return "timed out"
+		return fmt.Sprintf("timed out after %s (%s)", s.limit.Time, s.limit.Flag)
 	case s.Stopped:
 		return "was interrupted"
 	case s.Error != "" && s.ExitCode == -1:

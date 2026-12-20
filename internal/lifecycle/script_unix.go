@@ -47,11 +47,11 @@ func HoldGroup() (*Group, error) {
 	return &Group{pgid: cmd.Process.Pid, holder: cmd, hold: w}, nil
 }
 
-func (g *Group) Run(ctx context.Context, path, workDir string, args, env []string, timeout time.Duration, out *os.File) Script {
+func (g *Group) Run(ctx context.Context, path, workDir string, args, env []string, limit Limit, out *os.File) Script {
 	if g == nil || g.dead {
-		return RunScript(ctx, path, workDir, args, env, timeout, out)
+		return RunScript(ctx, path, workDir, args, env, limit, out)
 	}
-	return run(ctx, g, path, workDir, args, env, timeout, out)
+	return run(ctx, g, path, workDir, args, env, limit, out)
 }
 
 func (g *Group) Stop() ([]string, error) {
@@ -126,11 +126,11 @@ func (g *Group) members() ([]string, error) {
 	return left, nil
 }
 
-func RunScript(ctx context.Context, path, workDir string, args, env []string, timeout time.Duration, out *os.File) Script {
-	return run(ctx, nil, path, workDir, args, env, timeout, out)
+func RunScript(ctx context.Context, path, workDir string, args, env []string, limit Limit, out *os.File) Script {
+	return run(ctx, nil, path, workDir, args, env, limit, out)
 }
 
-func run(ctx context.Context, g *Group, path, workDir string, args, env []string, timeout time.Duration, out *os.File) Script {
+func run(ctx context.Context, g *Group, path, workDir string, args, env []string, limit Limit, out *os.File) Script {
 	began := time.Now()
 	cmd := exec.Command(path, args...)
 	cmd.Dir, cmd.Env = workDir, env
@@ -139,7 +139,7 @@ func run(ctx context.Context, g *Group, path, workDir string, args, env []string
 	if g != nil {
 		cmd.SysProcAttr.Pgid = g.pgid
 	}
-	s := Script{Path: path}
+	s := Script{Path: path, limit: limit}
 	if err := cmd.Start(); err != nil {
 		s.ExitCode, s.Error = -1, err.Error()
 		s.DurationMS = time.Since(began).Milliseconds()
@@ -147,7 +147,7 @@ func run(ctx context.Context, g *Group, path, workDir string, args, env []string
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
-	timer := time.NewTimer(timeout)
+	timer := time.NewTimer(limit.Time)
 	defer timer.Stop()
 	stop := func() error {
 		if g == nil {
@@ -162,7 +162,7 @@ func run(ctx context.Context, g *Group, path, workDir string, args, env []string
 	case <-timer.C:
 		s.TimedOut = true
 		err = stop()
-		s.Error = "timed out after " + timeout.String() + "; its process group was killed"
+		s.Error = "timed out after " + limit.Time.String() + "; its process group was killed"
 	case <-ctx.Done():
 		s.Stopped = true
 		err = stop()
