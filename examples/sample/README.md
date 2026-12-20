@@ -91,7 +91,7 @@ git checkout examples/sample/proctor/discovery.yaml
 git worktree remove /tmp/sample-base
 ```
 
-The reference runs as a second instance, Compose project `proctor-sample-<n>` on ports 10 higher for each instance number after 1, where `up.sh` starts `APP_IMAGE` as the app instead of building it ([Comparing with a reference](../../docs/guides/discovery.md#comparing-with-a-reference)).
+The reference runs as a second instance, which `instances.max: 2` in `proctor.yaml` allows, Compose project `proctor-sample-<n>` on ports 10 higher for each instance number after 1, where `up.sh` starts `APP_IMAGE` as the app instead of building it ([Comparing with a reference](../../docs/guides/discovery.md#comparing-with-a-reference)).
 
 ## Your own driver
 
