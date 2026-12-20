@@ -292,7 +292,7 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	defer doc.finish(scrub)
 	notStarted := func(c int, k int, why string) (int, *runner.Outcome) {
 		if lives[k].run.Problem == "" {
-			lives[k].run.Problem = why
+			lives[k].run.Problem, lives[k].run.code = why, c
 		}
 		for _, l := range lives {
 			if l.run.Problem == "" {

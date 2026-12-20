@@ -540,7 +540,7 @@ scenarios:
         with: { command: run-envfile-missing }
         expect:
           equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "ERROR            instance 1: binding: drivers.cli.GREETING_env: environment variable SELFCHECK_GREETING is not set" }
+          contains: { $.stdout_text: "INVALID          instance 1: binding: drivers.cli.GREETING_env: environment variable SELFCHECK_GREETING is not set" }
       - id: set-twice
         do: cli.run
         with: { command: run-envfile-twice }

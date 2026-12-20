@@ -291,7 +291,7 @@ func envUp(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 	}
 	code, why := l.startUp(ctx, o.upTimeout, hidden)
 	down := func(code int, why string) int {
-		l.run.Problem = why
+		l.run.Problem, l.run.code = why, code
 		if dwhy := l.stopDown(ctx, o.downTimeout, hidden); dwhy != "" {
 			l.run.Problem += "; " + dwhy
 			code = runner.WorseExit(code, exitError)
@@ -299,7 +299,7 @@ func envUp(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 		return show(code)
 	}
 	if l.run.Up == nil {
-		l.run.Problem = why
+		l.run.Problem, l.run.code = why, code
 		return show(code)
 	}
 	if why != "" {

@@ -722,9 +722,9 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 
 func authBinding(ar *authReport, repoDir string, rep *integrity.Report, path string, private []privatePlace, violate func(rule, format string, args ...any), invalid func(format string, args ...any)) (*model.Binding, string) {
 	b := &model.Binding{}
-	data, err := os.ReadFile(path)
+	data, err := readBindingFile(path)
 	if err != nil {
-		invalid("binding: %v", err)
+		invalid("%v", err)
 		return b, ""
 	}
 	if err := strictyaml.Decode(data, b); err != nil {

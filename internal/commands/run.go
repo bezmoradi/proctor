@@ -458,10 +458,21 @@ func checkReportPath(path string) error {
 	return os.Remove(f.Name())
 }
 
-func readBinding(p string) (*model.Binding, error) {
+func readBindingFile(p string) ([]byte, error) {
 	data, err := os.ReadFile(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("binding: the up script wrote none; it must write the binding to $PROCTOR_INSTANCE_DIR/binding.yaml, here %s (see docs/guides/environments.md)", p)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("binding: %v", err)
+	}
+	return data, nil
+}
+
+func readBinding(p string) (*model.Binding, error) {
+	data, err := readBindingFile(p)
+	if err != nil {
+		return nil, err
 	}
 	var b model.Binding
 	if err := strictyaml.Decode(data, &b); err != nil {

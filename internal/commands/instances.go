@@ -46,6 +46,7 @@ type instanceRun struct {
 	LeftRunning    []string   `json:"left_running,omitempty"`
 	Kept           bool       `json:"kept,omitempty"`
 	Problem        string     `json:"problem,omitempty"`
+	code           int
 	bound          bool
 	left           []string
 }
@@ -570,7 +571,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 			run := l.run
 			parts[k] = runner.Part{Instance: in}
 			fail := func(code int, why string) {
-				run.Problem = why
+				run.Problem, run.code = why, code
 				parts[k].Code, parts[k].Problem = code, why
 				parts[k].Outcome = runner.InstanceNotStarted(placedFiles, in)
 				run.Specifications = ranIDs(rep, placedFiles)
@@ -778,12 +779,22 @@ func writeInstanceLines(w io.Writer, doc *instancesDoc) {
 		}
 		fmt.Fprintf(w, "Instance:        %s\n", line)
 		if r.Problem != "" && (r.Up != nil || doc.PrepareProblem == "") {
-			fmt.Fprintf(w, "ERROR            instance %d: %s\n", r.Index, safe(r.Problem))
+			fmt.Fprintf(w, "%-17sinstance %d: %s\n", problemLabel(r.code), r.Index, safe(r.Problem))
 		}
 		for _, sr := range []*scriptRun{r.Recovered, r.Up, r.Down} {
 			writeLogTail(w, sr)
 		}
 	}
+}
+
+func problemLabel(code int) string {
+	switch code {
+	case exitInvalid:
+		return "INVALID"
+	case exitIntegrity:
+		return "INTEGRITY"
+	}
+	return "ERROR"
 }
 
 func writeLogTail(w io.Writer, s *scriptRun) {
