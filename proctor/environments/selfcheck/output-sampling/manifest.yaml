@@ -1,0 +1,2 @@
+specifications:
+  - { id: sampling, path: specs/sampling.yaml }

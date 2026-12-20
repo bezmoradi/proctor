@@ -493,7 +493,6 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 		writeHandles(w, sc)
 		writeAppLogs(w, sc.AppLogs)
 	}
-	writeSamplingNote(w, out)
 	writeWaitNote(w, out)
 	writeLogSecrets(w, out.LogSecrets)
 	s := out.Summary
@@ -644,21 +643,6 @@ func writeIdentityCheck(w io.Writer, ic *runner.IdentityCheck) {
 		line += "; " + strings.Join(parts, ", ")
 	}
 	fmt.Fprintf(w, "Identity check:  %s\n", line)
-}
-
-func writeSamplingNote(w io.Writer, out *runner.Outcome) {
-	n := 0
-	for _, sc := range out.Scenarios {
-		for _, st := range sc.Steps {
-			if st.Notice != "" {
-				n++
-			}
-		}
-	}
-	if n == 0 {
-		return
-	}
-	fmt.Fprintf(w, "\nNote: %d consistently/never check%s passed on samples; a change between samples, or after a window, can't be seen (TIME-05)\n", n, plural(n))
 }
 
 func writeWaitNote(w io.Writer, out *runner.Outcome) {

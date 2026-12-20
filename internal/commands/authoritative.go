@@ -1198,8 +1198,8 @@ func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config str
 		}
 	}
 	if ar.Summary != nil {
-		if text, _ := passesWithHelpText(ar.Summary.PassesWithHelp); text != "" {
-			fmt.Fprintf(w, "\n%s (information only; `summary.passes_with_help` in the report).\n", md(text))
+		if text := passesWithHelpText(ar.Summary.PassesWithHelp); text != "" {
+			fmt.Fprintf(w, "\n%s (information only).\n", md(text))
 		}
 	}
 	if len(ar.Scenarios) > 0 {

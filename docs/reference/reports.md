@@ -77,11 +77,11 @@ A step's, a scenario's or the app-log check's `cause` says what kept a check fro
 
 ## Passes that relied on sampling
 
-A PASS is a PASS, but some needed more than one look. The report's `summary.passes_with_help` lists each setup or verification step of a passing scenario or table case that passed only this way, with `id` (a table case as `<table>/<case>`), `step`, `reason` and `samples`, and the terminal prints one line under `RESULT` that counts them and groups them by reason (feature `report.passes_with_help`). The line names the first five scenarios and counts the rest, as `and 7 more`, and then says that `summary.passes_with_help` in `run --json` or `--report FILE` lists every one:
+A PASS is a PASS, but some needed more than one look. The report's `summary.passes_with_help` lists each setup or verification step of a passing scenario or table case that passed only this way, with `id` (a table case as `<table>/<case>`), `step`, `reason` and `samples`, and the terminal prints one line under `RESULT` that counts the scenarios and puts each in one group: an `eventually` step passed on a later sample, a `consistently` or `never` step passed on samples (TIME-05), or `both`, so the groups add up to the count (feature `report.passes_with_help`). The line names the first five scenarios and counts the rest, as `and 7 more`, and ends by pointing at `summary.passes_with_help`, which lists each step:
 
 ```text
 RESULT: FAILED (exit 1, local, non-authoritative)
-2 passes relied on sampling, each still a PASS: EV-001 (an eventually step passed on a later sample, not its first); CON-001 (a consistently or never step checked only its samples, TIME-05)
+2 passes relied on sampling, each still a PASS: EV-001 (an eventually step passed on a later sample, not its first); CON-001 (a consistently or never step checked only its samples, TIME-05); the report's summary.passes_with_help lists each step
 ```
 
 | Reason | Means |
