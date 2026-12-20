@@ -392,6 +392,9 @@ func (o outcome) fact(name string) map[string]any {
 		"timed_out":   o.timedOut,
 		"killed":      o.killed,
 	}
+	if o.signal != "" {
+		fact["signal"] = o.signal
+	}
 	addStreams(fact, o.stdout, o.stdoutTotal, true, o.stderr, o.stderrTotal, true, true)
 	o.usage.add(fact)
 	return fact
@@ -531,6 +534,9 @@ func oneJSON(b []byte) (any, bool) {
 
 func summary(c *command, o outcome, deadline time.Duration) string {
 	s := fmt.Sprintf("%s command %s exited %d in %d ms", c.Kind, c.Name, o.exitCode, o.duration.Milliseconds())
+	if o.signal != "" {
+		s = fmt.Sprintf("%s command %s was ended by SIG%s in %d ms", c.Kind, c.Name, o.signal, o.duration.Milliseconds())
+	}
 	if o.timedOut {
 		limit, advice := fmt.Sprintf("the step's deadline of %s", deadline), "set a longer timeout on the step, or give the command a timeout in the cli driver's policy in proctor.yaml, which steps without a timeout of their own then wait for"
 		switch {
@@ -559,7 +565,11 @@ func stopText(o outcome, limit string) string {
 	case o.killed:
 		return fmt.Sprintf("got SIGTERM with its process group %s before %s, its grace, and was killed with it at that limit, still running", o.grace.Round(time.Millisecond), limit)
 	}
-	return fmt.Sprintf("got SIGTERM with its process group %s before %s, its grace, and ended within it, exit code %d", o.grace.Round(time.Millisecond), limit, o.exitCode)
+	end := fmt.Sprintf("exit code %d", o.exitCode)
+	if o.signal != "" {
+		end = "ended by SIG" + o.signal
+	}
+	return fmt.Sprintf("got SIGTERM with its process group %s before %s, its grace, and ended within it, %s", o.grace.Round(time.Millisecond), limit, end)
 }
 
 func (d *driver) requestExcerpt(pr prepared) string {

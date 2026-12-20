@@ -80,6 +80,7 @@ var features = []feature{
 	{"cli.repository", "0.3.0"},
 	{"cli.resource_usage", "0.21.0"},
 	{"cli.rpc", "0.21.0"},
+	{"cli.run_signal", "0.24.0"},
 	{"cli.screen_overflow", "0.22.0"},
 	{"cli.screen_spans", "0.21.0"},
 	{"cli.signal_stop", "0.21.0"},

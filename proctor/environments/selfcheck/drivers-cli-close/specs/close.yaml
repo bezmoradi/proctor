@@ -50,3 +50,12 @@ scenarios:
         with: { command: careful-once, args: ["${run.id}"], close_stdout: true }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "write failed ${run.id}\n" }
+          absent: [$.signal]
+  - id: CLO-005
+    name: cli.run reports a program that SIGPIPE ended, after it wrote to the closed stdout, with the signal and exit code -1
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: writer-once, args: ["${run.id}"], close_stdout: true }
+        expect:
+          equal: { $.exit_code: -1, $.signal: PIPE, $.stdout_text: "", $.stderr_text: "" }

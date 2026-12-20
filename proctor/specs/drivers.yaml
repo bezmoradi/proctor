@@ -1084,7 +1084,7 @@ scenarios:
             $.stdout_json.scenarios[0].result: PASS
 
   - id: DRV-029
-    name: cli.run and cli.start close a program's stdout or stderr before it starts, so its write there gets SIGPIPE, or EPIPE when it ignores SIGPIPE, and the exit, signal and other stream are reported
+    name: cli.run and cli.start close a program's stdout or stderr before it starts, so its write there gets SIGPIPE, or EPIPE when it ignores SIGPIPE, and the exit, signal and other stream are reported, cli.run's summary naming the signal rather than an exit
     steps:
       - id: run
         do: cli.run
@@ -1102,3 +1102,7 @@ scenarios:
             $.stdout_json.scenarios[2].result: PASS
             $.stdout_json.scenarios[3].id: CLO-004
             $.stdout_json.scenarios[3].result: PASS
+            $.stdout_json.scenarios[4].id: CLO-005
+            $.stdout_json.scenarios[4].result: PASS
+          matches:
+            $.stdout_json.scenarios[4].steps[0].action.summary: "observe command writer-once was ended by SIGPIPE in [0-9]+ ms"

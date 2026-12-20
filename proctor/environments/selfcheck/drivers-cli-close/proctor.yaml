@@ -31,6 +31,11 @@ drivers:
           args: [-c, 'trap "" PIPE; if printf "%s\n" "$1" | cat 2>/dev/null; then echo "wrote $1" >&2; else echo "write failed $1" >&2; exit 3; fi', careful-once]
           kind: observe
           extra_args: 1
+        writer-once:
+          program: sh
+          args: [-c, 'printf "%s\n" "$1"; echo "after $1" >&2', writer-once]
+          kind: observe
+          extra_args: 1
 environment:
   up: env/up.sh
   down: env/down.sh

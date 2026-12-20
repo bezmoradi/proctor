@@ -37,6 +37,7 @@ type run struct {
 
 type outcome struct {
 	exitCode    int
+	signal      string
 	duration    time.Duration
 	before      time.Duration
 	after       time.Duration
@@ -281,6 +282,7 @@ func execute(ctx context.Context, r run) (outcome, error) {
 	}
 	return outcome{
 		exitCode:    cmd.ProcessState.ExitCode(),
+		signal:      exitSignal(cmd.ProcessState),
 		duration:    duration,
 		timedOut:    timedOut,
 		termed:      termed,

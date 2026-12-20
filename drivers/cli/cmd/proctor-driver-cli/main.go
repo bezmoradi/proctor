@@ -73,6 +73,7 @@ var factSchema = map[string]any{
 	"properties": map[string]any{
 		"command":           text,
 		"exit_code":         map[string]any{"type": "integer", "minimum": -1, "maximum": 255},
+		"signal":            text,
 		"duration_ms":       map[string]any{"type": "integer", "minimum": 0},
 		"timed_out":         flag,
 		"killed":            flag,
