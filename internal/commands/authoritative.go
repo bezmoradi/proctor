@@ -148,6 +148,9 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	}
 	if o.report == "" {
 		msg := "--report is required with --authoritative (MODE-05)"
+		if o.rehearse {
+			msg = "--report is required with --authoritative, a rehearsal included (MODE-05)"
+		}
 		fmt.Fprintln(stderr, "proctor run: "+msg)
 		return refusalReport("proctor run", "", mode, o.c.json, exitInvalid, msg, stdout, stderr)
 	}
@@ -975,7 +978,12 @@ func changeLines(res *protdiff.Result) [][2]string {
 func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out *runner.Outcome) {
 	fmt.Fprintf(w, "PROCTOR RUN  (%s)\n\n", modeLabel(ar.Mode))
 	p := ar.Provenance
-	fmt.Fprintf(w, "Repository:      %s\n", safe(orDash(p.Repository)))
+	switch {
+	case p.Repository == "" && ar.Mode == rehearsalMode:
+		fmt.Fprintf(w, "Repository:      skipped (rehearsal)\n")
+	default:
+		fmt.Fprintf(w, "Repository:      %s\n", safe(orDash(p.Repository)))
+	}
 	fmt.Fprintf(w, "Tested commit:   %s\n", safe(orDash(p.TestedCommit)))
 	fmt.Fprintf(w, "Base:            %s\n", safe(orDash(p.Base)))
 	if p.PRHead != "" {
@@ -988,7 +996,7 @@ func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out 
 	} else {
 		fmt.Fprintf(w, "Workflow:        unverified\n")
 	}
-	fmt.Fprintf(w, "Workflow changed: %v\n", ar.Trust.WorkflowChanged)
+	fmt.Fprintf(w, "Workflow change: %v\n", ar.Trust.WorkflowChanged)
 	if note := envNote(ar.Trust.Environment); note != "" && ar.Instances != nil {
 		fmt.Fprintf(w, "Environment:     %s\n", note)
 	}

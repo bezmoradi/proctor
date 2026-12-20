@@ -107,6 +107,23 @@ scenarios:
           equal: { $.exit_code: 0 }
           matches: { $.stdout_text: "^Instance:        instance 1 \\(output-kept-01\\); down ok [0-9]+s\n$" }
 
+  - id: OUT-007
+    name: a rehearsal's header says GitHub's repository and the workflow change were skipped, in aligned labels, and a rehearsal without --report says --report is still needed
+    steps:
+      - id: rehearsal
+        do: cli.run
+        with: { command: commands-auth, args: [--rehearse, --base, HEAD, --environment-var, SELFCHECK_AUTH_BINDING=commands-auth/programs.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 4 }
+          contains: { $.stdout_text: "\nRepository:      skipped (rehearsal)\n" }
+          matches: { $.stdout_text: "(?s).*\nWorkflow:        skipped \\(rehearsal\\)\nWorkflow change: skipped\n.*" }
+      - id: no-report
+        do: cli.run
+        with: { command: commands-proctor, args: [run, --authoritative, --rehearse] }
+        expect:
+          equal: { $.exit_code: 3, $.stderr_text: "proctor run: --report is required with --authoritative, a rehearsal included (MODE-05)\n" }
+
   - id: OUT-009
     name: a run on several instances lists a driver whose line and proofs are the same on every instance once, with its proofs
     steps:

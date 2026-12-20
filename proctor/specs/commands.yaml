@@ -533,7 +533,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 4 }
           matches:
-            $.stdout_text: "(?s)^PROCTOR RUN  \\(rehearsal, non-authoritative\\)\n.*\nWorkflow:        skipped \\(rehearsal\\)\nWorkflow changed: skipped\n.*\nSKIPPED            MODE-03: [^\n]*\\(rehearsal\\)\nSKIPPED            INT-11: [^\n]*\\(rehearsal\\)\nINTEGRITY REP-11: [^\n]*\n.*\nNo scenario was run\\.\nRESULT: INTEGRITY_VIOLATION \\(exit 4, rehearsal, non-authoritative\\)\n$"
+            $.stdout_text: "(?s)^PROCTOR RUN  \\(rehearsal, non-authoritative\\)\n.*\nWorkflow:        skipped \\(rehearsal\\)\nWorkflow change: skipped\n.*\nSKIPPED            MODE-03: [^\n]*\\(rehearsal\\)\nSKIPPED            INT-11: [^\n]*\\(rehearsal\\)\nINTEGRITY REP-11: [^\n]*\n.*\nNo scenario was run\\.\nRESULT: INTEGRITY_VIOLATION \\(exit 4, rehearsal, non-authoritative\\)\n$"
       - id: features
         do: cli.run
         with: { command: features }
