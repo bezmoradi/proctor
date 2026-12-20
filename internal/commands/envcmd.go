@@ -332,7 +332,8 @@ func envUpIn(ctx context.Context, o envOptions, rep *envReport, stdout, stderr i
 	writeInstanceLines(stdout, doc)
 	cflag := configFlag(o.config)
 	fmt.Fprintf(stdout, "Configuration:   %s\n", safe(site.rep.ConfigPath))
-	fmt.Fprintf(stdout, "Logs:            %s\n", safe(l.home))
+	fmt.Fprintf(stdout, "Folder:          %s (its logs and state)\n", safe(l.home))
+	fmt.Fprintf(stdout, "Binding:         %s\n", safe(l.in.Text(site.scripts.binding)))
 	fmt.Fprintf(stdout, "Validate:        proctor validate --reuse-instance %d%s\n", l.in.Index, cflag)
 	fmt.Fprintf(stdout, "Run:             proctor run --reuse-instance %d%s\n", l.in.Index, cflag)
 	fmt.Fprintf(stdout, "Stop:            proctor env down --instance %d%s\n", l.in.Index, cflag)
@@ -462,7 +463,7 @@ func envStatus(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 		}
 		n++
 		*rep.Status = append(*rep.Status, entry)
-		fmt.Fprintf(stdout, "Instance:        %d (%s): %s\n", i, safe(entry.Name), safe(strings.Join(parts, "; ")))
+		fmt.Fprintf(stdout, "Instance:        instance %d (%s); %s\n", i, safe(entry.Name), safe(strings.Join(parts, "; ")))
 	}
 	if n == 0 {
 		fmt.Fprintf(stdout, "No instance of %s is up.\n", safe(site.scripts.prefix))

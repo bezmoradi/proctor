@@ -787,8 +787,11 @@ func writeInstanceLines(w io.Writer, doc *instancesDoc) {
 		if r.Up != nil {
 			line += "; up " + scriptLine(&r.Up.Script)
 		}
-		if r.Down != nil {
+		switch {
+		case r.Down != nil && r.Up != nil:
 			line += ", down " + scriptLine(&r.Down.Script)
+		case r.Down != nil:
+			line += "; down " + scriptLine(&r.Down.Script)
 		}
 		switch {
 		case r.Kept && r.Up == nil:

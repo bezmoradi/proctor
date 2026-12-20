@@ -82,6 +82,31 @@ scenarios:
           equal: { $.exit_code: 2 }
           contains: { $.stdout_text: "\n           cause: setup prepare errored first (cause unexpected_response): equal $.exit_code: value differs: expected 0, got 1\n" }
 
+  - id: OUT-006
+    name: env up names the instance's folder and binding, and env status and env down write the instance line as env up does
+    steps:
+      - id: up
+        do: cli.run
+        with: { command: commands-proctor, args: [env, up, --config=proctor/environments/selfcheck/output-kept/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          matches:
+            $.stdout_text: "(?s)^Instance:        instance 1 \\(output-kept-01\\); up ok [0-9]+s; kept up\nConfiguration:   proctor/environments/selfcheck/output-kept/proctor\\.yaml\nFolder:          /[^\n]*/proctor-instances/output-kept/01 \\(its logs and state\\)\nBinding:         /[^\n]*/proctor-instances/output-kept/01/state/binding\\.yaml\n.*"
+      - id: status
+        do: cli.run
+        with: { command: commands-proctor, args: [env, status, --config=proctor/environments/selfcheck/output-kept/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "^Instance:        instance 1 \\(output-kept-01\\); kept up since [^\n]+\n$" }
+      - id: down
+        do: cli.run
+        with: { command: commands-proctor, args: [env, down, --config=proctor/environments/selfcheck/output-kept/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "^Instance:        instance 1 \\(output-kept-01\\); down ok [0-9]+s\n$" }
+
   - id: OUT-009
     name: a run on several instances lists a driver whose line and proofs are the same on every instance once, with its proofs
     steps:

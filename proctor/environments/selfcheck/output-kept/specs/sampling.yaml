@@ -1,0 +1,30 @@
+scenarios:
+  - id: EV-001
+    name: waits for a counter that is ready on its second sample
+    steps:
+      - id: wait
+        do: cli.run
+        with: { command: count, args: [ev] }
+        eventually: { within: 10s, every: 100ms }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ready\n" } }
+  - id: CON-001
+    name: reads a steady value for a short window
+    steps:
+      - id: steady
+        do: cli.run
+        with: { command: steady }
+        consistently: { for: 300ms, every: 100ms }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "steady\n" } }
+  - id: BOTH-001
+    name: waits for a counter, then reads a steady value
+    steps:
+      - id: wait
+        do: cli.run
+        with: { command: count, args: [both] }
+        eventually: { within: 10s, every: 100ms }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ready\n" } }
+      - id: steady
+        do: cli.run
+        with: { command: steady }
+        consistently: { for: 300ms, every: 100ms }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "steady\n" } }
