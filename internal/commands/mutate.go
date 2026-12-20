@@ -252,7 +252,7 @@ func writeMutate(w, stderr io.Writer, asJSON bool, doc mutateDoc) int {
 		fmt.Fprintf(w, "                 %s\n", safe(failureLine(f)))
 	}
 	if e := doc.Baseline.FirstError; e != nil && doc.Baseline.Verdict == mutate.Errored {
-		fmt.Fprintf(w, "                 %s\n", safe("first error: "+errorLine(*e)))
+		fmt.Fprintf(w, "                 %s\n", safe("first error: "+e.Line()))
 	}
 	fmt.Fprintln(w)
 	for _, r := range doc.Mutants {
@@ -261,7 +261,7 @@ func writeMutate(w, stderr io.Writer, asJSON bool, doc mutateDoc) int {
 			fmt.Fprintf(w, "  %-12s %-16s %s\n", "", "", safe("by "+failureLine(f)))
 		}
 		if r.FirstError != nil && r.Verdict == mutate.Errored {
-			fmt.Fprintf(w, "  %-12s %-16s %s\n", "", "", safe("first error: "+errorLine(*r.FirstError)))
+			fmt.Fprintf(w, "  %-12s %-16s %s\n", "", "", safe("first error: "+r.FirstError.Line()))
 		}
 		if r.Verdict != mutate.NotRun {
 			writeScriptTails(w, strings.Repeat(" ", 32), r.Up, r.Down)
@@ -417,41 +417,6 @@ func killedByUnion(mutants []model.Mutant) ([]string, string) {
 	return ids, ""
 }
 
-func errorLine(f mutate.Failure) string {
-	s := f.Scenario
-	switch {
-	case f.Table != "" && f.Step != "":
-		s = "table " + f.Table
-	case f.Table != "":
-		s = "table " + f.Table + " case " + f.Scenario
-	}
-	if f.Step != "" {
-		phase := "step"
-		if f.Phase != "" && f.Phase != runner.PhaseVerification {
-			phase = f.Phase
-		}
-		if f.Case != "" {
-			s += " case " + f.Case
-		}
-		s += " " + phase + " " + f.Step
-	}
-	s += ": " + string(f.Result)
-	var why []string
-	if f.Reason != "" {
-		why = append(why, f.Reason)
-	}
-	if f.Cause != "" {
-		why = append(why, "cause "+f.Cause)
-	}
-	if len(why) > 0 {
-		s += " (" + strings.Join(why, ", ") + ")"
-	}
-	if f.Message != "" {
-		s += ": " + f.Message
-	}
-	return s
-}
-
 func onlyScenarios(specs []runner.SpecFile, ids []string) []runner.SpecFile {
 	want := map[string]bool{}
 	for _, id := range ids {
@@ -492,7 +457,7 @@ func (p *mutateProgress) event(ev mutate.Event) {
 		line += "  " + safe(r.Message+scriptLogs(*r))
 	}
 	if r.FirstError != nil && r.Verdict == mutate.Errored {
-		line += "; first error: " + safe(errorLine(*r.FirstError))
+		line += "; first error: " + safe(r.FirstError.Line())
 	}
 	fmt.Fprintln(p.w, line)
 }

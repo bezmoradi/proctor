@@ -198,6 +198,44 @@ func describe(r Result) string {
 	if r.Message != "" {
 		s += ": " + r.Message
 	}
+	if r.FirstError != nil && r.Verdict == Errored {
+		s += "; first error: " + r.FirstError.Line()
+	}
+	return s
+}
+
+func (f Failure) Line() string {
+	s := f.Scenario
+	switch {
+	case f.Table != "" && f.Step != "":
+		s = "table " + f.Table
+	case f.Table != "":
+		s = "table " + f.Table + " case " + f.Scenario
+	}
+	if f.Step != "" {
+		phase := "step"
+		if f.Phase != "" && f.Phase != runner.PhaseVerification {
+			phase = f.Phase
+		}
+		if f.Case != "" {
+			s += " case " + f.Case
+		}
+		s += " " + phase + " " + f.Step
+	}
+	s += ": " + string(f.Result)
+	var why []string
+	if f.Reason != "" {
+		why = append(why, f.Reason)
+	}
+	if f.Cause != "" {
+		why = append(why, "cause "+f.Cause)
+	}
+	if len(why) > 0 {
+		s += " (" + strings.Join(why, ", ") + ")"
+	}
+	if f.Message != "" {
+		s += ": " + f.Message
+	}
 	return s
 }
 

@@ -108,8 +108,16 @@ scenarios:
           matches: { $.stdout_text: "^Instance:        instance 1 \\(output-kept-01\\); down ok [0-9]+s\n$" }
 
   - id: OUT-007
-    name: a rehearsal's header says GitHub's repository and the workflow change were skipped, in aligned labels, and a rehearsal without --report says --report is still needed
+    name: mutate's stop line names the baseline's first error, and a rehearsal's header says GitHub's repository and the workflow change were skipped, in aligned labels, and a rehearsal without --report says --report is still needed
     steps:
+      - id: mutate
+        do: cli.run
+        with: { command: commands-proctor, args: [mutate, --config=proctor/environments/selfcheck/campaigns-not-ready/proctor.yaml, --ready-timeout=1s, --no-progress] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          matches:
+            $.stdout_text: "(?s).*\nStopped: the baseline \\(the unchanged copy\\) didn't pass, so no mutant ran: error: the run ended error \\(exit 2\\); first error: N-001: NOT_RUN \\(environment_not_ready\\): not ready: driver http: [^\n]+\n.*"
       - id: rehearsal
         do: cli.run
         with: { command: commands-auth, args: [--rehearse, --base, HEAD, --environment-var, SELFCHECK_AUTH_BINDING=commands-auth/programs.yaml] }
