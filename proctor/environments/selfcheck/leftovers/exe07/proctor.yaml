@@ -1,0 +1,6 @@
+project: leftovers-exe07
+manifest: manifest.yaml
+drivers:
+  api: { official: http }
+identities:
+  anonymous: { type: none }

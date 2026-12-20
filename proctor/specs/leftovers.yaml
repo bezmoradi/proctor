@@ -51,3 +51,14 @@ scenarios:
           equal: { $.exit_code: 3 }
           contains:
             $.stdout_text: "INVALID   driver cli: configure was refused: invalid_request: policy: commands.micro: timeout \"1500us\" isn't a duration with a unit (ms, s, m or h), such as 30s; policy: commands.negative: grace \"-1s\" isn't a duration with a unit (ms, s, m or h), such as 5s (CLI-01)\n"
+  - id: LFT-004
+    name: EXE-07 names the target an act's state check should read as the step wrote it, with its ${run.id}, not with each reference shown as {}
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/leftovers/exe07/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains:
+            $.stdout_text: "EXE-07  proctor/environments/selfcheck/leftovers/exe07/specs/s.yaml: scenario X-001 step create acts, but no later step of the scenario checks the state it changed: add a later step that observes it, on the same driver or one sharing its policy (policy_from), that reads /api/things/$${run.id}, a path above or below it, "
+          excludes: { $.stdout_text: "/api/things/{}" }

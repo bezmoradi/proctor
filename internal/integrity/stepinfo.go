@@ -520,15 +520,15 @@ func stateCheckFor(act, later described, c *model.Config) (bool, string, []relat
 		if uses := relationsFor(act, later, c); len(uses) > 0 {
 			return true, "", uses
 		}
-		return false, fmt.Sprintf("%s; it reads %s, and counts only through a relation in proctor.yaml saying that the act changes what it reads, such as relations: [%s] (declare it only if the code shows it)", other, strings.Join(later.info.Targets, ", "), suggestedRelation(act, later, c)), nil
+		return false, fmt.Sprintf("%s; it reads %s, and counts only through a relation in proctor.yaml saying that the act changes what it reads, such as relations: [%s] (declare it only if the code shows it)", other, strings.Join(writtenTargets(later), ", "), suggestedRelation(act, later, c)), nil
 	}
 	switch {
 	case len(act.info.Targets) == 0 && len(later.info.Targets) == 0:
 		return true, "", nil
 	case len(act.info.Targets) == 0:
-		return false, fmt.Sprintf("driver %s reports no target for step %s to compare with step %s's %s", actDriver, act.at.step.ID, st.ID, strings.Join(later.info.Targets, ", ")), nil
+		return false, fmt.Sprintf("driver %s reports no target for step %s to compare with step %s's %s", actDriver, act.at.step.ID, st.ID, strings.Join(writtenTargets(later), ", ")), nil
 	case len(later.info.Targets) == 0:
-		return false, fmt.Sprintf("step %s reports no target to compare with %s", st.ID, strings.Join(act.info.Targets, ", ")), nil
+		return false, fmt.Sprintf("step %s reports no target to compare with %s", st.ID, strings.Join(writtenTargets(act), ", ")), nil
 	}
 	for _, a := range act.info.Targets {
 		if contains(later.info.Shows, a) {
@@ -540,7 +540,7 @@ func stateCheckFor(act, later described, c *model.Config) (bool, string, []relat
 			}
 		}
 	}
-	return false, fmt.Sprintf("step %s reads %s, which isn't %s%s", st.ID, strings.Join(later.info.Targets, ", "), strings.Join(act.info.Targets, ", "), pathKin(act, "it")), nil
+	return false, fmt.Sprintf("step %s reads %s, which isn't %s%s", st.ID, strings.Join(writtenTargets(later), ", "), strings.Join(writtenTargets(act), ", "), pathKin(act, "it")), nil
 }
 
 func pathKin(d described, read string) string {
@@ -616,7 +616,7 @@ func (r *Report) checkStateChecks(p, where string, ds []described, c *model.Conf
 		}
 		reads := ""
 		if len(d.info.Targets) > 0 {
-			reads = fmt.Sprintf(", on the same driver or one sharing its policy (policy_from), that reads %s%s, or on another driver, that reads a target a relation in proctor.yaml says this act shows (relations)", strings.Join(d.info.Targets, ", "), pathKin(d, "the read"))
+			reads = fmt.Sprintf(", on the same driver or one sharing its policy (policy_from), that reads %s%s, or on another driver, that reads a target a relation in proctor.yaml says this act shows (relations)", strings.Join(writtenTargets(d), ", "), pathKin(d, "the read"))
 		}
 		notCounted := ""
 		if len(rejected) > 0 {
@@ -659,7 +659,7 @@ func guardFor(act, earlier described, accepted bool, c *model.Config) (bool, str
 	case len(act.info.Targets) == 0:
 		return false, fmt.Sprintf("driver %s reports no target for step %s to compare with", actDriver, act.at.step.ID), nil
 	case len(earlier.info.Targets) == 0:
-		return false, fmt.Sprintf("step %s reports no target to compare with %s", st.ID, strings.Join(act.info.Targets, ", ")), nil
+		return false, fmt.Sprintf("step %s reports no target to compare with %s", st.ID, strings.Join(writtenTargets(act), ", ")), nil
 	}
 	for _, a := range act.info.Targets {
 		if contains(earlier.info.Shows, a) {
@@ -670,7 +670,7 @@ func guardFor(act, earlier described, accepted bool, c *model.Config) (bool, str
 	case len(act.info.ExactTargets) == 0:
 		return false, "", nil
 	case len(earlier.info.ExactTargets) == 0:
-		return false, fmt.Sprintf("step %s reads %s, but driver %s reports no exact_targets for it, so it doesn't show that it reads %s as written", st.ID, strings.Join(earlier.info.Targets, ", "), earlierDriver, strings.Join(writtenTargets(act), ", ")), nil
+		return false, fmt.Sprintf("step %s reads %s, but driver %s reports no exact_targets for it, so it doesn't show that it reads %s as written", st.ID, strings.Join(writtenTargets(earlier), ", "), earlierDriver, strings.Join(writtenTargets(act), ", ")), nil
 	}
 	for _, a := range act.info.ExactTargets {
 		for _, o := range earlier.info.ExactTargets {
@@ -698,7 +698,7 @@ func guardAcross(act, earlier described, c *model.Config) (bool, string, []relat
 	}
 	rel := model.Relation{Act: model.RelationEnd{Driver: c.PolicyGroup(actDriver), Target: guardTargets(act)[0]}}
 	suggested := rel.Entry(model.RelationEnd{Driver: c.PolicyGroup(earlierDriver), Target: earlier.info.Targets[0]})
-	return false, fmt.Sprintf("%s; it reads %s, and guards only through a relation in proctor.yaml whose act names the target this step acts on as written, %s, and whose shows names what the read reports, such as relations: [%s] (declare it only if both reach the same thing)", other, strings.Join(earlier.info.Targets, ", "), strings.Join(guardTargets(act), ", "), suggested), nil
+	return false, fmt.Sprintf("%s; it reads %s, and guards only through a relation in proctor.yaml whose act names the target this step acts on as written, %s, and whose shows names what the read reports, such as relations: [%s] (declare it only if both reach the same thing)", other, strings.Join(writtenTargets(earlier), ", "), strings.Join(guardTargets(act), ", "), suggested), nil
 }
 
 func guardTargets(act described) []string {
