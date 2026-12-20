@@ -41,7 +41,7 @@ var (
 	modeledBlocks = []string{"text", "tool_use", "thinking", "redacted_thinking", "compaction"}
 	aiAnswers     = []string{"anthropic", "openai", aiResponses}
 	answerBodies  = append(append([]string{"json", "text"}, aiAnswers...), "error")
-	apiErrors     = []any{"anthropic.enforced_spend_limit_reached", "anthropic.extended_thinking_not_supported", "anthropic.not_found", "anthropic.overloaded", "anthropic.prefill_not_supported"}
+	apiErrors     = []any{"anthropic.enforced_spend_limit_reached", "anthropic.extended_thinking_not_supported", "anthropic.not_found", "anthropic.prefill_not_supported"}
 )
 
 var forbiddenHeaders = map[string]bool{"content-length": true, "transfer-encoding": true, "connection": true}

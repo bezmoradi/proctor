@@ -15,7 +15,7 @@ routes:
   - id: messages
     match: { method: POST, path: /v1/messages, anthropic: { turn: first } }
     validate: anthropic
-    respond: { error: anthropic.overloaded, headers: { retry-after: "2" } }
+    respond: { error: anthropic.not_found, headers: { retry-after: "2" } }
   - id: prompted
     match: { method: POST, path: /prompted/v1/responses, openai_responses: { prompt_matches: "(?s).*hello.*" } }
     respond: { openai_responses: { text: Hello back. } }

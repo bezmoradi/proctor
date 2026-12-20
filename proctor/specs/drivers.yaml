@@ -1058,7 +1058,7 @@ scenarios:
             $.stdout_json.scenarios[2].result: PASS
 
   - id: DRV-028
-    name: the AI fake answers a real API error named from its catalog, from a route and from a respond step, with the provider's status, body and request-id header
+    name: the AI fake answers a real API error named from its catalog, from a route and from a respond step, with the provider's status, body and request-id header, and refuses anthropic.overloaded, whose HTTP body no provider page shows
     steps:
       - id: run
         do: cli.run
@@ -1069,6 +1069,14 @@ scenarios:
             $.exit_code: 0
             $.stdout_json.scenarios[0].id: RA-004
             $.stdout_json.scenarios[0].result: PASS
+      - id: retired
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/drivers-ai-errors-retired/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.report.findings: [{ kind: 3, rule: EXE-01, path: proctor/environments/selfcheck/drivers-ai-errors-retired/specs/api.yaml, message: "scenario RE-001 steps[0] (answer): with.answers[0].error: must be one of [\"anthropic.enforced_spend_limit_reached\", \"anthropic.extended_thinking_not_supported\", \"anthropic.not_found\", \"anthropic.prefill_not_supported\"]" }]
 
   - id: DRV-030
     name: the AI fake refuses a Responses request whose input item or content part type the API doesn't document for its place, naming the path, accepts the documented ones, and a route that matches on the prompt refuses a part it can't read the prompt from

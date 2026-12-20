@@ -402,21 +402,20 @@ routes:
 A route's `respond.error`, or a `respond` step's answer's `error`, names an error the API sends, and the sim answers with its status, its body and its `request-id` header as the provider documents them, so a scenario needn't know the body (feature `sim.ai_errors`):
 
 ```yaml
-- id: busy
+- id: gone
   match: { method: POST, path: /v1/messages }
-  respond: { error: anthropic.overloaded, headers: { retry-after: "2" } }
+  respond: { error: anthropic.not_found, headers: { x-should-retry: "false" } }
 ```
 
 | `error` | Status | Body's `error` |
 | --- | --- | --- |
-| `anthropic.overloaded` | 529 | `{ type: overloaded_error, message: Overloaded }` |
 | `anthropic.not_found` | 404 | `{ type: not_found_error, message: The requested resource could not be found. }` |
 | `anthropic.prefill_not_supported` | 400 | `{ type: invalid_request_error, message: This model does not support assistant message prefill. The conversation must end with a user message. }` |
 | `anthropic.extended_thinking_not_supported` | 400 | `{ type: invalid_request_error, message: '"thinking.type.enabled" is not supported for this model. Use "thinking.type.adaptive" and "output_config.effort" to control thinking behavior.' }` |
 | `anthropic.enforced_spend_limit_reached` | 429 | `{ type: rate_limit_error, message: "You have reached your API usage limits: your organization has crossed its monthly API usage threshold, set based on your organization's API tier. You will regain access on 2026-09-01 at 00:00 UTC.", details: { error_code: enforced_spend_limit_reached } }`, with no `retry-after` |
 
-- The body is `{ type: error, error: <above>, request_id: req_sim_<seq> }`, JSON, and the `request-id` header holds the same id, as Anthropic's [errors](https://platform.claude.com/docs/en/api/errors) reference describes them; the messages are those its [errors](https://platform.claude.com/docs/en/api/errors), [streaming](https://platform.claude.com/docs/en/build-with-claude/streaming#error-events) and [rate limits](https://platform.claude.com/docs/en/api/rate-limits#reaching-your-spend-cap) references show, the last one with the date of its example.
-- The catalog holds only errors whose status and whole body the provider's documentation shows. OpenAI's [error codes](https://developers.openai.com/api/docs/guides/error-codes) and [rate limits](https://developers.openai.com/api/docs/guides/rate-limits) guides give the status, type and code of their errors but not the message, so none is in it: answer one with `status` and `json`, such as `{ status: 503, json: { error: { message: ..., type: service_unavailable_error, param: null, code: server_is_overloaded } } }`.
+- The body is `{ type: error, error: <above>, request_id: req_sim_<seq> }`, JSON, and the `request-id` header holds the same id, as Anthropic's [errors](https://platform.claude.com/docs/en/api/errors) reference describes them; the messages are those its [errors](https://platform.claude.com/docs/en/api/errors) and [rate limits](https://platform.claude.com/docs/en/api/rate-limits#reaching-your-spend-cap) references show, the last one with the date of its example.
+- The catalog holds only errors whose status and whole body the provider's documentation shows. OpenAI's [error codes](https://developers.openai.com/api/docs/guides/error-codes) and [rate limits](https://developers.openai.com/api/docs/guides/rate-limits) guides give the status, type and code of their errors but not the message, so none is in it: answer one with `status` and `json`, such as `{ status: 503, json: { error: { message: ..., type: service_unavailable_error, param: null, code: server_is_overloaded } } }`. Anthropic's 529 `overloaded_error` isn't in it either: its errors reference shows no body for it, only the [streaming](https://platform.claude.com/docs/en/build-with-claude/streaming#error-events) error event's `{ type: overloaded_error, message: Overloaded }`, so answer it with `status: 529` and `json`, or mid-stream with `stream.error`.
 - `headers` adds headers, such as `retry-after`, but not `Content-Type`; `status` and a second body are refused, and so is a name the catalog lacks, and an Anthropic error on a route whose `match` or `validate` names another API (exit 2, FAKE-01, EXE-01). An error that comes partway through a stream is `stream.error` ([Faking an AI model](#faking-an-ai-model)).
 
 ### Checking requests as the API does

@@ -17,7 +17,6 @@ type providerError struct {
 const requestIDTemplate = "req_sim_{{seq}}"
 
 var providerErrors = map[string]providerError{
-	"anthropic.overloaded":                      {kind: KindAnthropic, status: 529, errType: "overloaded_error", message: "Overloaded"},
 	"anthropic.not_found":                       {kind: KindAnthropic, status: 404, errType: "not_found_error", message: "The requested resource could not be found."},
 	"anthropic.prefill_not_supported":           {kind: KindAnthropic, status: 400, errType: "invalid_request_error", message: "This model does not support assistant message prefill. The conversation must end with a user message."},
 	"anthropic.extended_thinking_not_supported": {kind: KindAnthropic, status: 400, errType: "invalid_request_error", message: `"thinking.type.enabled" is not supported for this model. Use "thinking.type.adaptive" and "output_config.effort" to control thinking behavior.`},
