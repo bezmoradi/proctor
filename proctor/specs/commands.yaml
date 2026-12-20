@@ -1427,7 +1427,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 4 }
           matches:
-            $.stdout_text: "(?s)^PROCTOR RUN .*\nINVALID   writing the report: open /.*/rd/\\.proctor-[0-9]+: no such file or directory\n\nNo scenario was run\\.\nRESULT: INTEGRITY_VIOLATION \\(exit 4, rehearsal, non-authoritative\\)\n$"
+            $.stdout_text: "(?s)^PROCTOR RUN .*\nERROR     writing the report: open /.*/rd/\\.proctor-[0-9]+: no such file or directory\n\nNo scenario was run\\.\nRESULT: INTEGRITY_VIOLATION \\(exit 4, rehearsal, non-authoritative\\)\n$"
       - id: local
         do: cli.run
         with: { command: refusals, args: [json-local-report-gone] }

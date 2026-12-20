@@ -101,6 +101,22 @@ type authReport struct {
 	Instances        *instancesDoc           `json:"instances,omitempty"`
 
 	runViolationsFrom int
+	failures          map[string]bool
+}
+
+func (ar *authReport) failure(msg string) {
+	if ar.failures == nil {
+		ar.failures = map[string]bool{}
+	}
+	ar.failures[msg] = true
+	ar.Errors = append(ar.Errors, msg)
+}
+
+func (ar *authReport) errorLabel(e string) string {
+	if ar.failures[e] {
+		return "ERROR    "
+	}
+	return errorLabel(ar.ExitCode)
 }
 
 type authTrust struct {
@@ -392,7 +408,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	case be != nil:
 		code, out = authEnvRun(ctx, o, ar, rep, be, repo, violate, invalid)
 	default:
-		ar.Errors = append(ar.Errors, "the run has no environment to start: the base commit's environment scripts weren't read; this is a bug in Proctor, so report it with the run's report")
+		ar.failure("the run has no environment to start: the base commit's environment scripts weren't read; this is a bug in Proctor, so report it with the run's report")
 		code = exitError
 	}
 	if rep != nil && rep.Config != nil && rep.Config.Requires != nil {
@@ -436,7 +452,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 			code = exitError
 		}
 		ar.ExitCode, ar.Result = code, resultName(code)
-		ar.Errors = append(ar.Errors, msg)
+		ar.failure(msg)
 		if out != nil {
 			out.ExitCode, out.Result = code, ar.Result
 		}
@@ -598,13 +614,13 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 	if bd := o.baseDrivers; bd != nil && len(bd.names) > 0 && o.driverFolders == nil {
 		dir, err := os.MkdirTemp("", "proctor-base-drivers-")
 		if err != nil {
-			ar.Errors = append(ar.Errors, "taking the repository drivers from the base commit: "+err.Error())
+			ar.failure("taking the repository drivers from the base commit: " + err.Error())
 			return exitError, nil
 		}
 		defer os.RemoveAll(dir)
 		sizes, err := exportEntries(bd.repo, bd.files, dir)
 		if err != nil {
-			ar.Errors = append(ar.Errors, "taking the repository drivers from the base commit: "+err.Error())
+			ar.failure("taking the repository drivers from the base commit: " + err.Error())
 			return exitError, nil
 		}
 		folders, ok := bd.folders(dir, sizes, ar)
@@ -625,7 +641,13 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 		if se.ExitCode == exitIntegrity {
 			ar.Violations = append(ar.Violations, se.Msgs...)
 		} else {
-			ar.Errors = append(ar.Errors, se.Msgs...)
+			for _, m := range se.Msgs {
+				if se.ExitCode <= exitError {
+					ar.failure(m)
+				} else {
+					ar.Errors = append(ar.Errors, m)
+				}
+			}
 		}
 		if se.ExitCode < exitError {
 			return exitError
@@ -720,7 +742,7 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 	out := runner.Combine(opt.RunID, parts, specFiles(rep), opt.Placed, manifestOrder(rep))
 	if rd != nil {
 		if err := rd.finish(out, rep, ar.Mode, rep.Commit); err != nil {
-			ar.Errors = append(ar.Errors, "writing the received transcripts' manifest: "+err.Error())
+			ar.failure("writing the received transcripts' manifest: " + err.Error())
 			if out.ExitCode == exitOK {
 				out.ExitCode = exitError
 			}
@@ -1054,7 +1076,7 @@ func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out 
 		fmt.Fprintf(w, "INTEGRITY %s\n", safe(v))
 	}
 	for _, e := range ar.Errors {
-		fmt.Fprintf(w, "%s %s\n", errorLabel(ar.ExitCode), safe(e))
+		fmt.Fprintf(w, "%s %s\n", ar.errorLabel(e), safe(e))
 	}
 	if rep != nil {
 		writeRequiresBlock(w, rep)
@@ -1188,7 +1210,7 @@ func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config str
 		fmt.Fprintf(w, "- integrity violation: %s\n", md(v))
 	}
 	for _, e := range ar.Errors {
-		fmt.Fprintf(w, "- %s: %s\n", strings.ToLower(strings.TrimSpace(errorLabel(ar.ExitCode))), md(e))
+		fmt.Fprintf(w, "- %s: %s\n", strings.ToLower(strings.TrimSpace(ar.errorLabel(e))), md(e))
 	}
 	if rep != nil {
 		var b strings.Builder

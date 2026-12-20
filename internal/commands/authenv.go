@@ -236,7 +236,11 @@ type authInstance struct {
 func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.Report, be *copiedEnv, repo *gitrepo.Repo,
 	violate func(rule, format string, args ...any), invalid func(format string, args ...any)) (code int, out *runner.Outcome) {
 	stopped := func(c int, msg string) (int, *runner.Outcome) {
-		ar.Errors = append(ar.Errors, msg)
+		if c == exitError {
+			ar.failure(msg)
+		} else {
+			ar.Errors = append(ar.Errors, msg)
+		}
 		return c, nil
 	}
 	if err := lifecycle.Supported(); err != nil {
