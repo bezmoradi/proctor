@@ -950,14 +950,11 @@ scenarios:
             $.stdout_json.report.findings[4].rule: "EXE-07"
           contains:
             $.stdout_json.report.findings[0].message: "scenario S-SIBLING step create sends \"widget\" and step latest expects it"
-            $.stdout_json.report.findings[1].message: "scenario S-PATTERN step wrong-code acts, but no later step of the scenario checks the state it changed"
             $.stdout_json.report.findings[2].message: "scenario S-PATTERN step wrong-code sends \"order-7\" and step attempts expects only part of it (matches \"order-[0-9]+\" on $.body.ref)"
-            $.stdout_json.report.findings[3].message: "scenario S-LATE step post acts, but no later step of the scenario checks the state it changed"
-            $.stdout_json.report.findings[4].message: "scenario S-OTHER step seed acts, but no later step of the scenario checks the state it changed"
           matches:
-            $.stdout_json.report.findings[1].message: ".*; step attempts reads what step wrong-code changed, but neither its inputs nor its expectations use a value tied to step wrong-code: .*the whole of a value step wrong-code sends.*"
-            $.stdout_json.report.findings[3].message: ".*; not counted: step heard reads what has arrived on handle room, which step connect opened after step post, so it can't see what arrived before; open the handle before the act\\. The read counts with .*"
-            $.stdout_json.report.findings[4].message: ".*; not counted: step after reads what step seed changed, but neither its inputs nor its expectations use a value tied to step seed.*"
+            $.stdout_json.report.findings[1].message: 'scenario S-PATTERN step wrong-code acts, but no later step of the scenario checks the state it changed: add a later step that observes it, on the same driver or one sharing its policy \(policy_from\), that reads /api/mfa, a path above or below it, or a path its driver''s policy says the read shows \(shows\), or on another driver, that reads a target a relation in proctor\.yaml says this act shows \(relations\); not counted: .*; step attempts reads what step wrong-code changed, but neither its inputs nor its expectations use a value tied to step wrong-code: .*the whole of a value step wrong-code sends.* Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check'
+            $.stdout_json.report.findings[3].message: 'scenario S-LATE step post acts, but no later step of the scenario checks the state it changed: add a later step that observes it, on the same driver or one sharing its policy \(policy_from\), that reads /api/rooms/\{\}/messages, a path above or below it, or a path its driver''s policy says the read shows \(shows\), or on another driver, that reads a target a relation in proctor\.yaml says this act shows \(relations\); not counted: step heard reads what has arrived on handle room, which step connect opened after step post, so it can''t see what arrived before; open the handle before the act\. The read counts with .* Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check'
+            $.stdout_json.report.findings[4].message: 'scenario S-OTHER step seed acts, but no later step of the scenario checks the state it changed: add a later step that observes it, on the same driver or one sharing its policy \(policy_from\), that reads /api/items/defaults, a path above or below it, or a path its driver''s policy says the read shows \(shows\), or on another driver, that reads a target a relation in proctor\.yaml says this act shows \(relations\); not counted: step after reads what step seed changed, but neither its inputs nor its expectations use a value tied to step seed.* Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check'
           length:
             $.stdout_json.report.findings: 5
   - id: VAL-029
@@ -1024,10 +1021,8 @@ scenarios:
             $.exit_code: 3
             $.stdout_json.result: "invalid"
             $.stdout_json.report.findings[0].rule: "EXE-07"
-          contains:
-            $.stdout_json.report.findings[0].message: "scenario S-LATE step post acts, but no later step of the scenario checks the state it changed"
           matches:
-            $.stdout_json.report.findings[0].message: ".*; not counted: step heard reads what has arrived on handle room, which step connect opened after step post, so it can't see what arrived before; open the handle before the act\\. The read counts with .*"
+            $.stdout_json.report.findings[0].message: 'scenario S-LATE step post acts, but no later step of the scenario checks the state it changed: add a later step that observes it, on the same driver or one sharing its policy \(policy_from\), that reads /api/rooms/\{\}/messages, a path above or below it, or a path its driver''s policy says the read shows \(shows\), or on another driver, that reads a target a relation in proctor\.yaml says this act shows \(relations\); not counted: step heard reads what has arrived on handle room, which step connect opened after step post, so it can''t see what arrived before; open the handle before the act\. The read counts with .* Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check'
           length:
             $.stdout_json.report.findings: 1
 

@@ -290,9 +290,9 @@ scenarios:
             $.stdout_json.scenarios[2].steps[3].id: wipe
             $.stdout_json.scenarios[2].steps[3].result: NOT_RUN
             $.stdout_json.scenarios[2].steps[3].reason: cleanup_unguarded
-          contains:
-            $.stdout_json.scenarios[1].steps[1].message: "its guard, step look, didn't pass, so the target may hold data that isn't the test's, and nothing was sent"
-            $.stdout_json.scenarios[2].steps[3].message: "its guard, step look, didn't run, since an earlier step didn't pass, so the target wasn't checked in this run, and nothing was sent"
+          matches:
+            $.stdout_json.scenarios[1].steps[1].message: 'this step acts destructively on a fixed target, which EXE-09 accepted only because an earlier step guards it; its guard, step look, didn''t pass, so the target may hold data that isn''t the test''s, and nothing was sent\. It is sent when one of the steps that guard it passes and none fails; to send it whatever happens, target \$\{run\.id\} or a value saved earlier in the scenario, or waive EXE-09 with the reason it''s safe, which weakens the check'
+            $.stdout_json.scenarios[2].steps[3].message: 'this step acts destructively on a fixed target, which EXE-09 accepted only because an earlier step guards it; its guard, step look, didn''t run, since an earlier step didn''t pass, so the target wasn''t checked in this run, and nothing was sent\. It is sent when one of the steps that guard it passes and none fails; to send it whatever happens, target \$\{run\.id\} or a value saved earlier in the scenario, or waive EXE-09 with the reason it''s safe, which weakens the check'
 
   - id: RST-010
     name: a credential a step saves for a minted identity authenticates the scenario's later steps and is hidden everywhere, a failed sign-in saves none, so the read and the cleanup that would send it don't run, and a credential that isn't text fails its save
@@ -437,9 +437,9 @@ scenarios:
             $.stdout_json.scenarios[2].steps[4].result: NOT_RUN
             $.stdout_json.scenarios[2].steps[4].reason: cleanup_unguarded
             $.stdout_json.scenarios[2].handles[0].close: closed
-          contains:
-            $.stdout_json.scenarios[1].handles[0].message: "something still held its stdout or stderr open"
-            $.stdout_json.scenarios[2].steps[3].message: "an earlier step of the table didn't pass, or an earlier row's handle didn't close, so the guard isn't proven for this run and nothing was sent"
+            $.stdout_json.scenarios[1].handles[0].message: "driver_failed: command serve: after its process group was killed, something still held its stdout or stderr open: a process that left the group, as setsid does, may still run, and the driver can't stop it; keep the started program and what it starts in its process group (CLI-07)"
+          matches:
+            $.stdout_json.scenarios[2].steps[3].message: 'this step acts destructively on a fixed target, which EXE-09 accepted only because an earlier step guards it, step look of row C-001 among them; an earlier step of the table didn''t pass, or an earlier row''s handle didn''t close, so the guard isn''t proven for this run and nothing was sent\. A guard in an earlier row counts only when every earlier step of the table passed and every earlier row''s handles closed; to send it whatever happens, target \$\{run\.id\} or a value saved earlier, or waive EXE-09 with the reason it''s safe, which weakens the check'
       - id: terminal
         do: cli.run
         with:

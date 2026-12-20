@@ -79,8 +79,7 @@ scenarios:
         do: cli.run
         with: { command: init-at-root }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "already exist, and init never overwrites a file" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor init: proctor/proctor.yaml, proctor/manifest.yaml, proctor/env/up.sh, proctor/env/down.sh already exist, and init never overwrites a file; move them away, or edit the folder yourself\n" }
       - id: after
         do: cli.run
         with: { command: git-status, args: [proctor] }

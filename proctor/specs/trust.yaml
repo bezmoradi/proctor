@@ -18,8 +18,7 @@ scenarios:
         do: cli.run
         with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/no-summary.json, --mode=local, --allow-unproven=sandbox] }
         expect:
-          equal: { $.exit_code: 1 }
-          contains: { $.stdout_text: "the report has no summary object, so nothing counts its scenarios" }
+          equal: { $.exit_code: 1, $.stdout_text: "REJECTED (proctor/environments/selfcheck/verdict-shapes/no-summary.json, REP-13): 1 unmet condition\n  the report has no summary object, so nothing counts its scenarios; give the verdict the JSON report the run wrote with --report\n" }
       - id: count-null
         do: cli.run
         with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/count-null.json, --mode=local, --allow-unproven=sandbox] }
@@ -96,8 +95,7 @@ scenarios:
         do: cli.run
         with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/authoritative-no-drivers.json] }
         expect:
-          equal: { $.exit_code: 1 }
-          contains: { $.stdout_text: "the report has no drivers list, so nothing shows which proofs held" }
+          equal: { $.exit_code: 1, $.stdout_text: "REJECTED (proctor/environments/selfcheck/verdict-shapes/authoritative-no-drivers.json, REP-13): 1 unmet condition\n  the report has no drivers list, so nothing shows which proofs held; give the verdict the JSON report the run wrote with --report\n" }
       - id: authoritative-run-number
         do: cli.run
         with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/authoritative-run-number.json] }

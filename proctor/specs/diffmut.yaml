@@ -463,9 +463,8 @@ scenarios:
             $.stdout_json.diff.weakenings[1].kind: not_analysed
             $.stdout_json.diff.driver_changes[0].kind: identity_check_added
             $.stdout_json.diff.driver_changes[0].driver: web
-          contains:
-            $.stdout_json.diff.weakenings[0].detail: the mutants file changed but one side doesn't decode
-            $.stdout_json.diff.weakenings[1].detail: the dimensions file changed but one side doesn't decode
+            $.stdout_json.diff.weakenings[0].detail: "the mutants file changed but one side doesn't decode as a list of mutants, so its mutants weren't compared; read the file diff"
+            $.stdout_json.diff.weakenings[1].detail: "the dimensions file changed but one side doesn't decode as a dimensions file, so its sets weren't compared; read the file diff"
           length: { $.stdout_json.diff.weakenings: 2, $.stdout_json.diff.driver_changes: 1 }
 
   - id: DIF-006
