@@ -5,7 +5,7 @@ A suite never reaches a real third-party service, a real identity provider or a 
 | The application calls | Fake | `mode` | Change its answers with |
 |---|---|---|---|
 | An HTTP API, a webhook receiver, a fixed `https://` host | `proctor-sim http` ([HTTP fakes](../../../../docs/reference/drivers/fakes.md#http-fakes)) | `http` | `fail`, `respond` |
-| An AI model's API (Anthropic Messages, OpenAI Chat Completions) | `proctor-sim http` ([Faking an AI model](../../../../docs/reference/drivers/fakes.md#faking-an-ai-model)) | `http` | `respond` |
+| An AI model's API (Anthropic Messages, OpenAI Chat Completions, OpenAI Responses) | `proctor-sim http` ([Faking an AI model](../../../../docs/reference/drivers/fakes.md#faking-an-ai-model)) | `http` | `respond` |
 | A WebSocket service, as a client | `proctor-sim ws` ([WebSocket fakes](../../../../docs/reference/drivers/fakes.md#websocket-fakes)) | `ws` | `script` |
 | An OpenID Connect provider | `proctor-sim oidc` ([OpenID Connect fakes](../../../../docs/reference/drivers/fakes.md#openid-connect-fakes)) | `oidc` | `login` |
 | A mail provider over SMTP or IMAP | `proctor-sim mail` ([Mail fakes](../../../../docs/reference/drivers/fakes.md#mail-fakes)) | `mail` | `fail`, `seed` |
@@ -39,13 +39,13 @@ A route matches on `method`, `path`, `host`, `query`, `headers`, and on the body
 
 - `body` is a JSON subset: every key it lists must match, and lists must be equal.
 - `match.body_paths` matches values inside a JSON body by path, with `[*]` for any element of a list and filters such as `[?@.role=='user']`, each value exact, `{ matches: <RE2> }` or `{ contains: <value> }`. Use it for a regular expression inside a body or one element of a list, which `body` can't express.
-- `match.anthropic` and `match.openai` tell AI-model requests apart by the tools they offer (`tools_exactly`, `tools_include`) by the prompt (`prompt_matches` for the last user message, `first_prompt_matches` for the one that started the conversation, `system_matches`) and by `turn: first` or `turn: followup`, so an agent's tool-result request is tied to its conversation.
+- `match.anthropic`, `match.openai` and `match.openai_responses` tell AI-model requests apart by the tools they offer (`tools_exactly`, `tools_include`) by the prompt (`prompt_matches` for the last user message, `first_prompt_matches` for the one that started the conversation, `system_matches`) and by `turn: first` or `turn: followup`, so an agent's tool-result request is tied to its conversation.
 
 The first matching route wins; a request no route matches gets a 404 and is counted in `unmatched`, which a read can claim is 0.
 
 ## Faking an AI model
 
-A route answers as the model's API with `respond.anthropic` or `respond.openai`: text, tool calls, a stop reason and usage, streamed as server-sent events when the request asks for a stream ([Faking an AI model](../../../../docs/reference/drivers/fakes.md#faking-an-ai-model)). Point the application's SDK at the sim with its base URL setting, such as `ANTHROPIC_BASE_URL`, and give it a dummy key. Claim what the application sent the model, such as the tool results it returned, with `received`. Give the route `validate: anthropic` or `validate: openai` so a request the API would refuse, such as a tool call without its result or a thinking block changed on its way back, gets the API's 400 instead of an answer ([Checking requests as the API does](../../../../docs/reference/drivers/fakes.md#checking-requests-as-the-api-does)).
+A route answers as the model's API with `respond.anthropic`, `respond.openai` or `respond.openai_responses`: text, tool calls, a stop reason and usage, streamed as server-sent events when the request asks for a stream ([Faking an AI model](../../../../docs/reference/drivers/fakes.md#faking-an-ai-model)). Point the application's SDK at the sim with its base URL setting, such as `ANTHROPIC_BASE_URL`, and give it a dummy key. Claim what the application sent the model, such as the tool results it returned, with `received`. Answer one of the provider's documented errors by name, such as `error: anthropic.overloaded`, instead of writing its body ([API errors](../../../../docs/reference/drivers/fakes.md#api-errors)). Give the route `validate: anthropic`, `validate: openai` or `validate: openai_responses` so a request the API would refuse, such as a tool call without its result or a thinking block changed on its way back, gets the API's 400 instead of an answer ([Checking requests as the API does](../../../../docs/reference/drivers/fakes.md#checking-requests-as-the-api-does)).
 
 ## Faults and answers as input
 
