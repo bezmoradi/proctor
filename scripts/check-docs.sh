@@ -244,13 +244,34 @@ check_reasons Help '## Passes that relied on sampling' Reason 'internal/runner/*
 check_reasons Cause '## Causes' Cause 'protocol/*.go' 'internal/*.go' 'cmd/*.go' ':(exclude)protocol/cmd' ':(exclude)internal/runner/identitycheck.go'
 check_reasons Cause '#### Identity check' Cause 'internal/runner/identitycheck.go'
 
+official_go=internal/model/model.go
+awk '
+	/^var OfficialDrivers = \[\]string\{/ {
+		s = $0
+		while (match(s, /"[^"]+"/)) {
+			print substr(s, RSTART + 1, RLENGTH - 2)
+			s = substr(s, RSTART + RLENGTH)
+		}
+	}
+' "$official_go" | sort >"$tmp/official-go"
+[ -s "$tmp/official-go" ] || echo "$official_go: no OfficialDrivers list found" >>"$tmp/problems"
+listed 'drivers/*/go.mod' | awk -F/ 'NF == 3 { print $2 }' | sort -u >"$tmp/official-dirs"
+[ -s "$tmp/official-dirs" ] || echo "scripts/check-docs.sh: git lists no drivers/<name>/go.mod" >>"$tmp/problems"
+comm -23 "$tmp/official-go" "$tmp/official-dirs" | while IFS= read -r d; do
+	printf '%s: OfficialDrivers names %s, but there is no drivers/%s/go.mod; add the driver or remove the name\n' "$official_go" "$d" "$d"
+done >>"$tmp/problems"
+comm -13 "$tmp/official-go" "$tmp/official-dirs" | while IFS= read -r d; do
+	printf '%s: drivers/%s is a driver module, but OfficialDrivers doesn'\''t name %s; add it in byte order, or remove the folder\n' "$official_go" "$d" "$d"
+done >>"$tmp/problems"
+
 if [ -s "$tmp/problems" ]; then
 	cat "$tmp/problems"
 	n=$(wc -l <"$tmp/problems" | tr -d ' ')
 	echo "scripts/check-docs.sh: $n differences between the docs and the code"
 	exit 1
 fi
-printf 'Docs: %s features, %s rule IDs, %s result reasons and %s causes match the code.\n' \
+printf 'Docs: %s features, %s rule IDs, %s result reasons and %s causes match the code, and %s official drivers match drivers/.\n' \
 	"$(wc -l <"$tmp/fdoc" | tr -d ' ')" "$(cut -f1 "$tmp/rules" | sort -u | wc -l | tr -d ' ')" \
 	"$(first_cells "$reports_doc" '## Results and reasons' Reason | ticked | wc -l | tr -d ' ')" \
-	"$( (first_cells "$reports_doc" '## Causes' Cause; first_cells "$reports_doc" '#### Identity check' Cause) | ticked | wc -l | tr -d ' ')"
+	"$( (first_cells "$reports_doc" '## Causes' Cause; first_cells "$reports_doc" '#### Identity check' Cause) | ticked | wc -l | tr -d ' ')" \
+	"$(wc -l <"$tmp/official-go" | tr -d ' ')"
