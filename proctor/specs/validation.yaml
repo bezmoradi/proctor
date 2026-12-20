@@ -1615,8 +1615,8 @@ scenarios:
         expect:
           equal:
             $.exit_code: 3
-            $.stdout_json.report.findings[0]: { kind: 3, rule: EXE-01, path: proctor/environments/selfcheck/validation-raw-keys/specs/raw.yaml, message: "table R-T01 case one steps[0] (case): with: unknown key \"tag\" (allowed: args, command, env, stdin)" }
-            $.stdout_json.report.findings[1]: { kind: 3, rule: EXE-01, path: proctor/environments/selfcheck/validation-raw-keys/specs/raw.yaml, message: "table R-T01 case one steps[0] (case): with: unknown key \"value\" (allowed: args, command, env, stdin)" }
+            $.stdout_json.report.findings[0]: { kind: 3, rule: EXE-01, path: proctor/environments/selfcheck/validation-raw-keys/specs/raw.yaml, message: "table R-T01 case one steps[0] (case): with: unknown key \"tag\" (allowed: args, close_stderr, close_stdout, command, env, stdin)" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: EXE-01, path: proctor/environments/selfcheck/validation-raw-keys/specs/raw.yaml, message: "table R-T01 case one steps[0] (case): with: unknown key \"value\" (allowed: args, close_stderr, close_stdout, command, env, stdin)" }
           length:
             $.stdout_json.report.findings: 2
 
