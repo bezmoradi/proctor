@@ -30,3 +30,24 @@ scenarios:
         with: { command: commands-proctor, args: [run, --only, "a\"b"] }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --only \"a\\\"b\" isn't a list of values separated by commas: a value that holds a comma or a double quote goes in double quotes, with each double quote in it written twice\nRun 'proctor run --help' for usage.\n" }
+  - id: AUT-003
+    name: validation names where a misspelt key or a value of the wrong kind is, the key meant, and a duration's unit, adds no findings that follow from a misspelt key, and says a shared explanation and the skipped whole-set checks once
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/aut-messages/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains:
+            $.stdout_text:
+              - "INT-15  proctor/environments/selfcheck/aut-messages/specs/keys.yaml: line 9: unknown key \"expcet\" in scenarios[0].steps[0], did you mean \"expect\"? (allowed: id, do, "
+              - "INT-15  proctor/environments/selfcheck/aut-messages/specs/kinds.yaml: line 11: scenarios[0].steps[0].expect.keys[\"$.body\"]: expected a list, got the text \"a\"\n"
+              - "INT-15  proctor/environments/selfcheck/aut-messages/specs/kinds.yaml: line 12: scenarios[0].steps[0].eventually.within: expected a duration with a unit (ms, s, m or h), such as 10ms or 10s, got the number 10\n"
+              - "INT-15  proctor/environments/selfcheck/aut-messages/specs/rows.yaml: table ROW-T01 case one: line 9: unknown key \"nope\" in expect, did you mean \"none\"? (allowed: "
+              - "TIME-07 proctor/environments/selfcheck/aut-messages/specs/times.yaml: scenario TIM-001 steps[0] (hours): eventually.within is 1h0m0s, longer than time_limits.max_window (10m0s); "
+              - "TIME-07 proctor/environments/selfcheck/aut-messages/specs/times.yaml: scenario TIM-001 steps[0] (hours): eventually.every: \"500\" has no unit; give a duration with a unit (ms, s, m or h), such as 500ms or 500s\n"
+              - "EXE-01  proctor/environments/selfcheck/aut-messages/specs/keys.yaml: scenario KEY-002 steps[0] (read): with: unknown key \"methd\", did you mean \"method\"? (allowed: "
+              - "so they don't count, in 2 places:\n                  - proctor/environments/selfcheck/aut-messages/specs/times.yaml: scenario TIM-001 steps[0] (hours): $.expect\n                  - proctor/environments/selfcheck/aut-messages/specs/times.yaml: scenario TIM-001 steps[1] (again): $.expect\n"
+              - "\n\nNote: Until every listed specification is read whole, the checks that need the whole set are skipped: "
+          excludes:
+            $.stdout_text: [missing required key, unsupported method, EXE-07, "; until every listed", "the top level", "KEY-001 steps[0] (read)"]

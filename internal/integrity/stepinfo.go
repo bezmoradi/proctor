@@ -30,6 +30,7 @@ type described struct {
 	opener   *model.Step
 	openedAt int
 	started  bool
+	unsure   bool
 }
 
 func (d described) acts() bool { return d.known && d.info.Kind == kindAct }
@@ -310,6 +311,11 @@ func markCheckedSetup(ds []described, c *model.Config, checked map[model.StepRef
 	}
 }
 
+func withPath(p string) bool {
+	p = strings.TrimPrefix(p, "$.")
+	return p == "with" || strings.HasPrefix(p, "with.") || strings.HasPrefix(p, "with[")
+}
+
 func waived(at stepAt, rule string) bool {
 	w, has := at.step.Waive[rule]
 	return has && waivable[rule] && strings.TrimSpace(w.Reason) != "" && w.Covers(at.ref.Scenario)
@@ -332,7 +338,8 @@ func (r *Report) describeSteps(p string, sc *model.Scenario, ats []stepAt, info 
 	opened := map[string]handle{}
 	for k, at := range ats {
 		d := described{at: at, fired: map[string]bool{}, notFired: map[string]string{}, order: k, openedAt: -1}
-		r.quietly(at.quiet, func() {
+		d.unsure = r.unread[at.step]
+		r.quietly(at.quiet || r.unread[at.step], func() {
 			st := at.step
 			where := fmt.Sprintf("%s (%s)", at.label, st.ID)
 			driver, _, doOK := model.SplitDo(st.Do)
@@ -348,6 +355,9 @@ func (r *Report) describeSteps(p string, sc *model.Scenario, ats []stepAt, info 
 				if rule == "" {
 					rule = "EXE-01"
 				}
+				if rule == "EXE-01" && withPath(pr.Path) {
+					d.unsure = true
+				}
 				if rule == "AUTH-06" && acceptedVariant(st, c) {
 					continue
 				}
@@ -358,11 +368,11 @@ func (r *Report) describeSteps(p string, sc *model.Scenario, ats []stepAt, info 
 				if waived(at, rule) {
 					continue
 				}
-				msg := pr.Message
+				subject := where
 				if pr.Path != "" {
-					msg = pr.Path + ": " + msg
+					subject += ": " + pr.Path
 				}
-				r.add(Invalid, rule, p, "%s: %s", where, msg)
+				r.addShared(Invalid, rule, p, subject, pr.Message)
 			}
 			switch in.Kind {
 			case kindAct, kindObserve, kindCompute:
@@ -555,6 +565,10 @@ func (r *Report) checkStateChecks(p, where string, ds []described, c *model.Conf
 		st := d.at.step
 		if !d.acts() {
 			d.notFired[StateCheckRule] = "the step doesn't act, so it needs no state check"
+			continue
+		}
+		if d.unsure {
+			d.fired[StateCheckRule] = true
 			continue
 		}
 		if d.info.NoStateChange {

@@ -315,8 +315,23 @@ func (n *node) check(v any, at string, refs bool, out *[]string) {
 	}
 	switch val := v.(type) {
 	case map[string]any:
+		closed := n.additional != nil && n.additional.always != nil && !*n.additional.always
+		meant := map[string]string{}
+		if closed {
+			var absent []string
+			for _, p := range sortedKeys(n.props) {
+				if _, ok := val[p]; !ok {
+					absent = append(absent, p)
+				}
+			}
+			for _, k := range sortedKeys(val) {
+				if _, ok := n.props[k]; !ok {
+					meant[k] = Closest(k, absent)
+				}
+			}
+		}
 		for _, r := range n.required {
-			if _, ok := val[r]; !ok {
+			if _, ok := val[r]; !ok && !slices.Contains(slices.Collect(maps.Values(meant)), r) {
 				add("missing required key %q", r)
 			}
 		}
@@ -328,10 +343,13 @@ func (n *node) check(v any, at string, refs bool, out *[]string) {
 			if n.additional == nil {
 				continue
 			}
-			if n.additional.always != nil && !*n.additional.always {
-				if len(n.props) > 0 {
+			if closed {
+				switch {
+				case meant[k] != "":
+					add("unknown key %q, did you mean %q? (allowed: %s)", k, meant[k], strings.Join(sortedKeys(n.props), ", "))
+				case len(n.props) > 0:
 					add("unknown key %q (allowed: %s)", k, strings.Join(sortedKeys(n.props), ", "))
-				} else {
+				default:
 					add("unknown key %q (no keys are allowed)", k)
 				}
 				continue

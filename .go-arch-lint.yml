@@ -48,7 +48,7 @@ deps:
   expr:
     canUse: [protocol-jsonpath, protocol-refs]
   strictyaml:
-    canUse: [yaml]
+    canUse: [protocol-schema, yaml]
   model:
     mayDependOn: [expr]
     canUse: [protocol-refs, yaml]

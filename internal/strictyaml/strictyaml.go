@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	protoschema "github.com/bezmoradi/proctor/protocol/schema"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -18,6 +19,9 @@ type Error struct {
 	Line    int
 	Msg     string
 	Unknown bool
+	Where   string
+	at      []int
+	render  func(path string) string
 }
 
 func (e *Error) Error() string {
@@ -55,32 +59,147 @@ func Decode(data []byte, v any) error {
 	if doc == nil {
 		return errs
 	}
+	errs = decode(data, doc, v, errs)
+	place(errs, doc.Content[0], "")
+	return finish(errs)
+}
+
+func DecodeNode(n, lines *yaml.Node, base string, v any) error {
+	data, err := yaml.Marshal(n)
+	if err != nil {
+		return Errors{{Line: lines.Line, Msg: fmt.Sprintf("%s can't be written as YAML to be read: %v", located(base, ""), err)}}
+	}
+	doc, errs := parse(data)
+	if doc == nil {
+		for _, e := range errs {
+			e.Line = lines.Line
+		}
+		return errs
+	}
+	errs = decode(data, doc, v, errs)
+	for _, e := range errs {
+		at := e.at
+		e.Line = lines.Line
+		if e.render == nil {
+			continue
+		}
+		_, path := follow(n, at, base)
+		if l, _ := follow(lines, at, ""); l != nil && l.Line > 0 {
+			e.Line = l.Line
+		}
+		e.Msg, e.Where, e.render, e.at = e.render(path), path, nil, nil
+	}
+	return finish(errs)
+}
+
+func decode(data []byte, doc *yaml.Node, v any, errs Errors) Errors {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(v); err != nil {
-		lines, seen := map[int]bool{}, map[Error]bool{}
+		lines, seen := map[int]bool{}, map[string]bool{}
 		for _, e := range errs {
 			lines[e.Line] = true
 		}
-		for _, e := range explain(err, reflect.TypeOf(v)) {
-			if !seen[*e] && !(lines[e.Line] && duplicate.MatchString(e.Msg)) {
-				seen[*e] = true
+		for _, e := range explain(err, reflect.TypeOf(v), doc.Content[0]) {
+			k := fmt.Sprintf("%d\x00%s", e.Line, e.Msg)
+			if !seen[k] && !(lines[e.Line] && duplicate.MatchString(e.Msg)) {
+				seen[k] = true
 				errs = append(errs, e)
 			}
 		}
 	}
-	checkText(doc.Content[0], reflect.TypeOf(v), "", &errs)
+	checkText(doc.Content[0], reflect.TypeOf(v), nil, "", errs.add)
+	return errs
+}
+
+func finish(errs Errors) error {
 	if len(errs) == 0 {
 		return nil
 	}
-	once := map[Error]bool{}
+	once := map[string]bool{}
 	errs = slices.DeleteFunc(errs, func(e *Error) bool {
-		dup := once[*e]
-		once[*e] = true
+		k := fmt.Sprintf("%d\x00%s", e.Line, e.Msg)
+		dup := once[k]
+		once[k] = true
 		return dup
 	})
 	slices.SortStableFunc(errs, func(a, b *Error) int { return a.Line - b.Line })
 	return errs
+}
+
+func (l *Errors) add(e *Error) { *l = append(*l, e) }
+
+func place(errs Errors, root *yaml.Node, base string) {
+	for _, e := range errs {
+		if e.render == nil {
+			continue
+		}
+		n, path := follow(root, e.at, base)
+		if n != nil && n.Line > 0 {
+			e.Line = n.Line
+		}
+		e.Msg, e.Where, e.render, e.at = e.render(path), path, nil, nil
+	}
+}
+
+func follow(root *yaml.Node, at []int, base string) (*yaml.Node, string) {
+	n, path := root, base
+	for _, i := range at {
+		if i >= len(n.Content) {
+			return nil, path
+		}
+		switch n.Kind {
+		case yaml.MappingNode:
+			if i%2 == 0 {
+				return n.Content[i], path
+			}
+			path = joinKey(path, n.Content[i-1].Value)
+		case yaml.SequenceNode:
+			path += "[" + strconv.Itoa(i) + "]"
+		}
+		n = n.Content[i]
+	}
+	return n, path
+}
+
+var plainKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*$`)
+
+func joinKey(path, key string) string {
+	switch {
+	case !plainKey.MatchString(key):
+		return path + "[" + strconv.Quote(key) + "]"
+	case path == "":
+		return key
+	}
+	return path + "." + key
+}
+
+func find(n *yaml.Node, line int, match func(n *yaml.Node, key bool) bool) []int {
+	switch n.Kind {
+	case yaml.SequenceNode:
+		for i, c := range n.Content {
+			if c.Line == line && match(c, false) {
+				return []int{i}
+			}
+			if at := find(c, line, match); at != nil {
+				return append([]int{i}, at...)
+			}
+		}
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			k, v := n.Content[i], n.Content[i+1]
+			if k.Line == line && match(k, true) {
+				return []int{i}
+			}
+			if v.Line == line && match(v, false) {
+				return []int{i + 1}
+			}
+			if at := find(v, line, match); at != nil {
+				return append([]int{i + 1}, at...)
+			}
+		}
+	}
+	return nil
 }
 
 var (
@@ -96,7 +215,7 @@ type schema struct {
 	kinds map[string]string
 }
 
-func explain(err error, root reflect.Type) Errors {
+func explain(err error, root reflect.Type, doc *yaml.Node) Errors {
 	var te *yaml.TypeError
 	if !errors.As(err, &te) {
 		return Errors{{Msg: err.Error()}}
@@ -110,43 +229,93 @@ func explain(err error, root reflect.Type) Errors {
 			e.Line, _ = strconv.Atoi(m[1])
 			e.Msg = m[2]
 		}
-		e.Unknown = unknownField.FindString(e.Msg) == e.Msg
-		e.Msg = sc.explain(e.Msg)
+		if g := unknownField.FindStringSubmatch(e.Msg); g != nil && g[0] == e.Msg {
+			e.Unknown = true
+			sc.unknown(e, g[1], g[2], doc)
+		} else if g := badValue.FindStringSubmatch(e.Msg); g != nil && g[0] == e.Msg {
+			sc.badValue(e, g, doc)
+		}
 		out = append(out, e)
 	}
 	return out
 }
 
-func (sc schema) explain(msg string) string {
-	msg = unknownField.ReplaceAllStringFunc(msg, func(m string) string {
-		g := unknownField.FindStringSubmatch(m)
-		out := fmt.Sprintf("unknown key %q", g[1])
-		if w := sc.where[g[2]]; len(w) > 0 {
-			out += " in " + strings.Join(w, " or ")
+func (sc schema) unknown(e *Error, key, typ string, doc *yaml.Node) {
+	allowed := sc.keys[typ]
+	tail := ""
+	if len(allowed) > 0 {
+		tail = " (allowed: " + strings.Join(allowed, ", ") + ")"
+	}
+	at := find(doc, e.Line, func(n *yaml.Node, isKey bool) bool { return isKey && n.Value == key })
+	var given []string
+	if at != nil {
+		if parent, _ := follow(doc, at[:len(at)-1], ""); parent != nil {
+			for i := 0; i+1 < len(parent.Content); i += 2 {
+				given = append(given, parent.Content[i].Value)
+			}
 		}
-		if k := sc.keys[g[2]]; len(k) > 0 {
-			out += " (allowed: " + strings.Join(k, ", ") + ")"
+	}
+	var absent []string
+	for _, k := range allowed {
+		if !slices.Contains(given, k) {
+			absent = append(absent, k)
 		}
-		return out
+	}
+	if meant := protoschema.Closest(key, absent); meant != "" {
+		tail = fmt.Sprintf(", did you mean %q?", meant) + tail
+	}
+	if at == nil {
+		where := ""
+		if w := sc.where[typ]; len(w) > 0 {
+			where = " in " + strings.Join(w, " or ")
+		}
+		e.Msg = fmt.Sprintf("unknown key %q%s%s", key, where, tail)
+		return
+	}
+	e.at = at
+	e.render = func(path string) string {
+		if path == "" {
+			path = "the top level"
+		}
+		return fmt.Sprintf("unknown key %q in %s%s", key, path, tail)
+	}
+}
+
+func (sc schema) badValue(e *Error, g []string, doc *yaml.Node) {
+	want := sc.kinds[g[3]]
+	if want == "" {
+		want = "another kind of value"
+	}
+	got := map[string]string{"str": "text", "int": "a number", "float": "a number", "bool": "true or false", "seq": "a list", "map": "a mapping", "null": "null", "timestamp": "a date"}[g[1]]
+	if got == "" {
+		got = "!!" + g[1]
+	}
+	switch {
+	case g[1] == "str":
+		got = fmt.Sprintf("the text %q", g[2])
+	case g[2] != "":
+		got += " " + g[2]
+	}
+	msg := "expected " + want + ", got " + got
+	e.Msg = msg
+	at := find(doc, e.Line, func(n *yaml.Node, isKey bool) bool {
+		if isKey || n.ShortTag() != "!!"+g[1] {
+			return false
+		}
+		return n.Kind != yaml.ScalarNode || n.Value == g[2]
 	})
-	return badValue.ReplaceAllStringFunc(msg, func(m string) string {
-		g := badValue.FindStringSubmatch(m)
-		want := sc.kinds[g[3]]
-		if want == "" {
-			want = "another kind of value"
-		}
-		got := map[string]string{"str": "text", "int": "a number", "float": "a number", "bool": "true or false", "seq": "a list", "map": "a mapping", "null": "null", "timestamp": "a date"}[g[1]]
-		if got == "" {
-			got = "!!" + g[1]
-		}
-		switch {
-		case g[1] == "str":
-			got = fmt.Sprintf("the text %q", g[2])
-		case g[2] != "":
-			got += " " + g[2]
-		}
-		return "expected " + want + ", got " + got
-	})
+	if at == nil {
+		return
+	}
+	e.at = at
+	e.render = func(path string) string { return located(path, msg) }
+}
+
+func located(path, msg string) string {
+	if path == "" {
+		return msg
+	}
+	return path + ": " + msg
 }
 
 func (sc schema) walk(t reflect.Type, where string, seen map[reflect.Type]bool) {
@@ -190,12 +359,17 @@ var (
 	rawNode     = reflect.TypeFor[yaml.Node]()
 )
 
-func checkText(n *yaml.Node, t reflect.Type, key string, errs *Errors) {
+const durationKind = "a duration with a unit (ms, s, m or h)"
+
+func checkText(n *yaml.Node, t reflect.Type, at []int, field string, add func(*Error)) {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
 	if n.Kind == yaml.AliasNode || t == rawNode || reflect.PointerTo(t).Implements(unmarshaler) {
 		return
+	}
+	report := func(msg func(path string) string) {
+		add(&Error{Line: n.Line, Msg: msg(""), at: slices.Clone(at), render: msg})
 	}
 	switch t.Kind() {
 	case reflect.String:
@@ -203,10 +377,14 @@ func checkText(n *yaml.Node, t reflect.Type, key string, errs *Errors) {
 			return
 		}
 		switch {
+		case n.Tag != "!!str" && field == "duration":
+			report(func(path string) string { return located(path, notDuration(n)) })
 		case n.Tag != "!!str":
-			*errs = append(*errs, &Error{Line: n.Line, Msg: notText(n)})
-		case n.Value == "" && key != "":
-			*errs = append(*errs, &Error{Line: n.Line, Msg: fmt.Sprintf("%s is empty text; give it a value, or leave the key out where it is optional", key)})
+			report(func(path string) string { return located(path, notText(n)) })
+		case n.Value == "" && field != "":
+			report(func(path string) string {
+				return fmt.Sprintf("%s is empty text; give it a value, or leave the key out where it is optional", path)
+			})
 		}
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64, reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 		if n.Kind != yaml.ScalarNode {
@@ -214,15 +392,21 @@ func checkText(n *yaml.Node, t reflect.Type, key string, errs *Errors) {
 		}
 		switch n.Tag {
 		case "!!float":
-			*errs = append(*errs, &Error{Line: n.Line, Msg: "expected a whole number, got a number " + n.Value})
+			report(func(path string) string { return located(path, "expected a whole number, got a number "+n.Value) })
 		case "!!null":
-			*errs = append(*errs, &Error{Line: n.Line, Msg: "expected a whole number, got null; give the value, or leave the key out"})
+			report(func(path string) string {
+				return located(path, "expected a whole number, got null; give the value, or leave the key out")
+			})
 		}
 	case reflect.Struct:
 		if n.Kind != yaml.MappingNode {
 			return
 		}
-		fields := map[string]reflect.Type{}
+		type fieldInfo struct {
+			t    reflect.Type
+			kind string
+		}
+		fields := map[string]fieldInfo{}
 		for f := range t.Fields() {
 			tag, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
 			if tag == "-" || !f.IsExported() {
@@ -231,26 +415,40 @@ func checkText(n *yaml.Node, t reflect.Type, key string, errs *Errors) {
 			if tag == "" {
 				tag = strings.ToLower(f.Name)
 			}
-			fields[tag] = f.Type
+			kind := f.Tag.Get("strictyaml")
+			if kind == "" {
+				kind = "text"
+			}
+			fields[tag] = fieldInfo{f.Type, kind}
 		}
 		for i := 0; i+1 < len(n.Content); i += 2 {
-			if ft, ok := fields[n.Content[i].Value]; ok {
-				checkText(n.Content[i+1], ft, n.Content[i].Value, errs)
+			if fi, ok := fields[n.Content[i].Value]; ok {
+				checkText(n.Content[i+1], fi.t, append(slices.Clone(at), i+1), fi.kind, add)
 			}
 		}
 	case reflect.Slice, reflect.Array:
 		if n.Kind == yaml.SequenceNode {
-			for _, c := range n.Content {
-				checkText(c, t.Elem(), "", errs)
+			for i, c := range n.Content {
+				checkText(c, t.Elem(), append(slices.Clone(at), i), "", add)
 			}
 		}
 	case reflect.Map:
 		if n.Kind == yaml.MappingNode {
 			for i := 1; i < len(n.Content); i += 2 {
-				checkText(n.Content[i], t.Elem(), "", errs)
+				checkText(n.Content[i], t.Elem(), append(slices.Clone(at), i), "", add)
 			}
 		}
 	}
+}
+
+func notDuration(n *yaml.Node) string {
+	switch n.Tag {
+	case "!!null":
+		return "expected " + durationKind + ", got null; give the value, or leave the key out"
+	case "!!int", "!!float":
+		return fmt.Sprintf("expected %s, such as %sms or %ss, got the number %s", durationKind, n.Value, n.Value, n.Value)
+	}
+	return fmt.Sprintf("expected %s, such as 10s, got %s", durationKind, n.Value)
 }
 
 func notText(n *yaml.Node) string {

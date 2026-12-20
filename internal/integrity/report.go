@@ -3,6 +3,7 @@ package integrity
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"proctor/internal/model"
 )
@@ -27,6 +28,19 @@ type Finding struct {
 	Rule    string `json:"rule"`
 	Path    string `json:"path,omitempty"`
 	Message string `json:"message"`
+	subject string
+	detail  string
+}
+
+func (f Finding) Shared() (subject, detail string) {
+	return f.subject, f.detail
+}
+
+func (f Finding) WithoutNote() (message, note string) {
+	if m, ok := strings.CutSuffix(f.Message, incompleteNote); ok {
+		return m, "Until" + strings.TrimPrefix(incompleteNote, "; until") + "."
+	}
+	return f.Message, ""
 }
 
 type Warning struct {
@@ -85,6 +99,7 @@ type Report struct {
 	fileUses        map[string]string
 	limits          limits
 	incomplete      map[string]bool
+	unread          map[*model.Step]bool
 	manifestPartial bool
 	repeating       bool
 	fixtures        bool
@@ -129,6 +144,10 @@ func (r *Report) Has(k Kind) bool {
 
 func (r *Report) AddInvalid(rule, p, msg string) {
 	r.add(Invalid, rule, p, "%s", msg)
+}
+
+func (r *Report) addShared(k Kind, rule, p, subject, detail string) {
+	r.Findings = append(r.Findings, Finding{Kind: k, Rule: rule, Path: p, Message: subject + ": " + detail, subject: subject, detail: detail})
 }
 
 func (r *Report) add(k Kind, rule, p, format string, args ...any) {

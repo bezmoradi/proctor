@@ -1,6 +1,7 @@
 package model
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -22,8 +23,8 @@ type Table struct {
 	Eventually   *Within           `yaml:"eventually,omitempty"`
 	Consistently *Window           `yaml:"consistently,omitempty"`
 	Never        *Window           `yaml:"never,omitempty"`
-	Timeout      string            `yaml:"timeout,omitempty"`
-	Wait         string            `yaml:"wait,omitempty"`
+	Timeout      string            `yaml:"timeout,omitempty" strictyaml:"duration"`
+	Wait         string            `yaml:"wait,omitempty" strictyaml:"duration"`
 	Repeat       *Repeat           `yaml:"repeat,omitempty"`
 	Steps        []yaml.Node       `yaml:"steps,omitempty"`
 	Columns      []string          `yaml:"columns"`
@@ -73,7 +74,6 @@ var (
 	rowStepFields    = map[string]bool{"identity": true, "variant": true, "with": true, "expect": true}
 	rowCleanupFields = map[string]bool{"identity": true, "variant": true, "with": true, "expect": true, "expect_one_of": true}
 	singleStepKeys   = []string{"do", "identity", "variant", "with", "expect", "eventually", "consistently", "never", "timeout", "wait", "repeat", "waive"}
-	decodeLine       = regexp.MustCompile(`line \d+: `)
 )
 
 type rowRef struct {
@@ -138,17 +138,17 @@ func stepLabel(list string, i int, n *yaml.Node) string {
 	return fmt.Sprintf("%s[%d]", list, i)
 }
 
-func decodeStep(n *yaml.Node, decode func([]byte, any) error) (Step, error) {
+type NodeDecoder func(n, lines *yaml.Node, base string, v any) error
+
+func decodeStep(n, lines *yaml.Node, decode NodeDecoder) (Step, error) {
 	var st Step
-	err := decodeNode(n, &st, decode)
-	if err != nil {
-		msg := strings.ReplaceAll(decodeLine.ReplaceAllString(err.Error(), ""), " in the top level", " in a step")
-		return st, fmt.Errorf("line %d: %s", n.Line, msg)
+	if err := decode(n, lines, "", &st); err != nil {
+		return st, errors.New(strings.ReplaceAll(err.Error(), " in the top level", " in the step"))
 	}
 	return st, nil
 }
 
-func (s *Spec) ExpandTables(decode func([]byte, any) error) []Problem {
+func (s *Spec) ExpandTables(decode NodeDecoder) []Problem {
 	var probs []Problem
 	add := func(rule, format string, args ...any) {
 		probs = append(probs, Problem{Rule: rule, Message: fmt.Sprintf(format, args...)})
@@ -487,7 +487,7 @@ func (t *Table) hasStepKey(k string) bool {
 	return false
 }
 
-func (t *Table) singleStep(cells map[string]*yaml.Node, caseID string, decode func([]byte, any) error, add func(string, string, ...any)) (Step, bool) {
+func (t *Table) singleStep(cells map[string]*yaml.Node, caseID string, decode NodeDecoder, add func(string, string, ...any)) (Step, bool) {
 	step := Step{ID: "case", Do: t.Do, Waive: t.Waive, Expect: &Expect{},
 		Eventually: t.Eventually, Consistently: t.Consistently, Never: t.Never, Timeout: t.Timeout, Wait: t.Wait, Repeat: t.Repeat}
 	var err error
@@ -505,8 +505,8 @@ func (t *Table) singleStep(cells map[string]*yaml.Node, caseID string, decode fu
 			add("TBL-05", "case %s: with: %v", caseID, err)
 			return step, false
 		}
-		if err := decodeNode(with, &step.With, decode); err != nil {
-			add("INT-15", "case %s: with: %v", caseID, err)
+		if err := decode(with, &t.With, "with", &step.With); err != nil {
+			add("INT-15", "table %s case %s: %v", t.ID, caseID, err)
 			return step, false
 		}
 	}
@@ -515,14 +515,14 @@ func (t *Table) singleStep(cells map[string]*yaml.Node, caseID string, decode fu
 		add("TBL-05", "case %s: expect: %v", caseID, err)
 		return step, false
 	}
-	if err := decodeNode(exp, step.Expect, decode); err != nil {
-		add("INT-15", "case %s: expect: %v", caseID, err)
+	if err := decode(exp, &t.Expect, "expect", step.Expect); err != nil {
+		add("INT-15", "table %s case %s: %v", t.ID, caseID, err)
 		return step, false
 	}
 	return step, true
 }
 
-func rowSteps(nodes []yaml.Node, list string, cells map[string]*yaml.Node, caseID string, decode func([]byte, any) error, fail func(rule, caseID, at string, err error)) ([]Step, bool) {
+func rowSteps(nodes []yaml.Node, list string, cells map[string]*yaml.Node, caseID string, decode NodeDecoder, fail func(rule, caseID, at string, err error)) ([]Step, bool) {
 	var out []Step
 	for i := range nodes {
 		at := stepLabel(list, i, &nodes[i])
@@ -531,8 +531,7 @@ func rowSteps(nodes []yaml.Node, list string, cells map[string]*yaml.Node, caseI
 			fail("TBL-05", caseID, at, err)
 			return nil, false
 		}
-		n.Line = nodes[i].Line
-		st, err := decodeStep(n, decode)
+		st, err := decodeStep(n, &nodes[i], decode)
 		if err != nil {
 			fail("INT-15", caseID, at, err)
 			return nil, false
@@ -542,7 +541,7 @@ func rowSteps(nodes []yaml.Node, list string, cells map[string]*yaml.Node, caseI
 	return out, true
 }
 
-func tableTeardown(t *Table, where string, decode func([]byte, any) error, add func(string, string, ...any)) ([]Step, bool) {
+func tableTeardown(t *Table, where string, decode NodeDecoder, add func(string, string, ...any)) ([]Step, bool) {
 	if len(t.Teardown) == 0 {
 		add("EXE-14", "%s: teardown lists no steps; remove it", where)
 		return nil, false
@@ -588,7 +587,7 @@ func tableTeardown(t *Table, where string, decode func([]byte, any) error, add f
 		if !ok {
 			continue
 		}
-		st, err := decodeStep(n, decode)
+		st, err := decodeStep(n, n, decode)
 		if err != nil {
 			add("INT-15", "%s: %v", at, err)
 			ok = false
@@ -746,12 +745,4 @@ func cleanTable(t Table) Table {
 		*list = out
 	}
 	return t
-}
-
-func decodeNode(n *yaml.Node, v any, decode func([]byte, any) error) error {
-	b, err := yaml.Marshal(n)
-	if err != nil {
-		return err
-	}
-	return decode(b, v)
 }

@@ -646,7 +646,7 @@ func scenarios(repo Source, tree map[string]gitrepo.Entry, root, configPath, mut
 		}
 		var spec model.Spec
 		if strictyaml.Decode(data, &spec) == nil {
-			if len(spec.ExpandTables(strictyaml.Decode)) > 0 {
+			if len(spec.ExpandTables(strictyaml.DecodeNode)) > 0 {
 				unparsed = append(unparsed, p)
 			}
 			for _, pr := range spec.CanonicalPaths() {
