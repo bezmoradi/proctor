@@ -212,6 +212,11 @@ func countOf(n int, what string) string {
 	return strconv.Itoa(n) + " " + what + "s"
 }
 
+func countList(v any) int {
+	l, _ := v.([]any)
+	return len(l)
+}
+
 func workflowEscape(s string) string {
 	return strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A").Replace(s)
 }
@@ -254,15 +259,23 @@ func checkVerdict(o verdictOptions, doc map[string]any, v *verdictCheck) {
 	switch {
 	case mode == rehearsalMode:
 		v.fail("the report is a rehearsal (mode: rehearsal), which is never authoritative; run without --rehearse")
+	case mode != o.mode && (mode == "local" || mode == authoritativeMode):
+		v.fail("the report's mode is %q, not %s; run in mode %s, or give --mode %s to check a %s report", mode, o.mode, o.mode, mode, mode)
 	case mode != o.mode:
 		v.fail("the report's mode is %q, not %s; run in mode %s", mode, o.mode, o.mode)
 	}
+	notPass := notPassing(doc)
 	result, _ := str(doc, "result")
-	if result != "passed" {
-		v.fail("the run's result is %q, not passed; fix what failed, as docs/guides/failures.md describes, and run again", result)
-	}
-	if ec, ok := doc["exit_code"].(float64); !ok || ec != 0 {
-		v.fail("the run's exit_code is %v, not 0; fix what failed, as docs/guides/failures.md describes, and run again", doc["exit_code"])
+	ec, ecOK := doc["exit_code"].(float64)
+	if result != "passed" || !ecOK || ec != 0 {
+		msg := fmt.Sprintf("the run's result is %q with exit_code %v, not passed with 0", result, doc["exit_code"])
+		if ecOK && ec == 0 {
+			msg = fmt.Sprintf("the run's result is %q, not passed", result)
+		}
+		if result != partialResult && len(notPass) == 0 {
+			msg += "; fix what the run's output reports, as docs/guides/failures.md describes, and run again"
+		}
+		v.fail("%s", msg)
 	}
 	if a, present := doc["aborted"]; present && a != false {
 		v.fail("the run was aborted (aborted: %v); run again and let it finish", a)
@@ -283,26 +296,8 @@ func checkVerdict(o verdictOptions, doc map[string]any, v *verdictCheck) {
 		v.fail("the report has no scenarios list; give the verdict the JSON report the run wrote with --report")
 	case len(scenarios) == 0:
 		v.fail("the report has no scenarios, so it shows nothing passed; check that the manifest lists the specifications and the run selected them")
-	default:
-		var notPass []string
-		for _, s := range scenarios {
-			sc, ok := s.(map[string]any)
-			r, _ := str(sc, "result")
-			if !ok || r == "PASS" {
-				continue
-			}
-			id, _ := str(sc, "id")
-			if t, _ := str(sc, "table"); t != "" {
-				id = t + "/" + id
-			}
-			if reason, _ := str(sc, "reason"); reason == runner.ReasonOSNotListed {
-				r += " (" + reason + ": its os doesn't list the system the run was on, so nothing shows it passes)"
-			}
-			notPass = append(notPass, fmt.Sprintf("%s %s", id, r))
-		}
-		if len(notPass) > 0 {
-			v.fail("%s didn't pass: %s; fix what failed, as docs/guides/failures.md describes, and run again", countOf(len(notPass), "scenario"), strings.Join(firstN(notPass, 10), ", "))
-		}
+	case len(notPass) > 0:
+		v.fail("%s didn't pass: %s; fix what failed, as docs/guides/failures.md describes, and run again", countOf(len(notPass), "scenario"), strings.Join(firstN(notPass, 10), ", "))
 	}
 	checkScenarioEntries(doc, scenarios, v)
 	if _, ok := doc["drivers"].([]any); !ok && doc["drivers"] == nil && mode == authoritativeMode {
@@ -360,9 +355,30 @@ func checkSummary(doc map[string]any, scenarios []any, v *verdictCheck) {
 		v.fail("the report's summary has no integrity_violations, so nothing shows the run found none; give the verdict the JSON report the run wrote with --report")
 	case !ok && summary["integrity_violations"] != nil:
 		v.fail("the report's summary.integrity_violations isn't a list; give the verdict the JSON report the run wrote with --report")
-	case len(list) > 0:
+	case len(list) > 0 && len(list) != countList(doc["violations"]):
 		v.fail("the summary lists %s; fix each, as the run's output says, and run again", countOf(len(list), "integrity violation"))
 	}
+}
+
+func notPassing(doc map[string]any) []string {
+	scenarios, _ := doc["scenarios"].([]any)
+	var notPass []string
+	for _, s := range scenarios {
+		sc, ok := s.(map[string]any)
+		r, _ := str(sc, "result")
+		if !ok || r == "PASS" {
+			continue
+		}
+		id, _ := str(sc, "id")
+		if t, _ := str(sc, "table"); t != "" {
+			id = t + "/" + id
+		}
+		if reason, _ := str(sc, "reason"); reason == runner.ReasonOSNotListed {
+			r += " (" + reason + ": its os doesn't list the system the run was on, so nothing shows it passes)"
+		}
+		notPass = append(notPass, fmt.Sprintf("%s %s", id, r))
+	}
+	return notPass
 }
 
 func checkScenarioEntries(doc map[string]any, scenarios []any, v *verdictCheck) {
@@ -464,7 +480,7 @@ func checkProofs(required, allowed []string, doc map[string]any, v *verdictCheck
 	if !ok && doc["drivers"] != nil {
 		v.fail("the report's drivers isn't a list, so nothing shows which proofs held; give the verdict the JSON report the run wrote with --report")
 	}
-	var bad, unproven []string
+	var bad, unproven, why []string
 	seen := map[string]int{}
 	for i, d := range drivers {
 		dm, ok := d.(map[string]any)
@@ -495,13 +511,21 @@ func checkProofs(required, allowed []string, doc map[string]any, v *verdictCheck
 			case st == "unproven" && slices.ContainsFunc(allowed, func(a string) bool { return proofMatches(a, dn, name) }):
 			case st == "unproven":
 				unproven = append(unproven, dn+"/"+name)
+				if detail, _ := str(pm, "detail"); detail != "" {
+					why = append(why, dn+"/"+name+": "+detail)
+				}
 			default:
 				bad = append(bad, fmt.Sprintf("%s/%s: %s", dn, name, st))
 			}
 		}
 	}
 	if len(unproven) > 0 {
-		v.fail("%s unproven (%s), and every proof a driver reports must be proven; run with the setup that proves it, such as proctor-sandbox from the same release for sandbox or a read-only role for read_only, or, where nothing can prove it, such as the docker driver's read_only, allow it by name with --allow-unproven, as --allow-unproven %s", proofsAre(len(unproven)), strings.Join(firstN(unproven, 10), ", "), unproven[0])
+		msg := fmt.Sprintf("%s unproven (%s), and every proof a driver reports must be proven", proofsAre(len(unproven)), strings.Join(firstN(unproven, 10), ", "))
+		if len(why) > 0 {
+			msg += "; the drivers say why: " + strings.Join(firstN(why, 10), "; ")
+		}
+		msg += fmt.Sprintf("; run with the setup that proves it where the driver says one can, or, where none can, allow it by name with --allow-unproven, as --allow-unproven %s", unproven[0])
+		v.fail("%s", msg)
 	}
 	if len(bad) > 0 {
 		v.fail("%s didn't hold (%s); a failed proof is never allowed: fix what it reports and run again", countOf(len(bad), "proof"), strings.Join(firstN(bad, 10), ", "))

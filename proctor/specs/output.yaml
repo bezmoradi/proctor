@@ -24,6 +24,44 @@ scenarios:
           matches:
             $.stdout_text: "(?s).*\nDrivers:\n  cli                  official cli [^ \n]+  sha256 [0-9a-f]{16}[^\n]*\n  release_notes_reader official cli [^ \n]+  sha256 [0-9a-f]{16}[^\n]*\n.*"
 
+  - id: OUT-003
+    name: report verdict says each unmet condition once, with advice only where it fits, names the mode to give for a local report, and says why each proof is unproven
+    steps:
+      - id: partial
+        do: cli.run
+        with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/partial.json, --mode=local, --allow-unproven=cli/sandbox] }
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_text: "REJECTED (proctor/environments/selfcheck/verdict-shapes/partial.json, REP-13): 2 unmet conditions\n  the run's result is \"partial\", not passed\n  the run is partial: it ran a selection of the scenarios (--only or --rerun-failed), not all of them; run every scenario\n"
+      - id: failed
+        do: cli.run
+        with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/failed.json, --mode=local, --allow-unproven=cli/sandbox] }
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_text: "REJECTED (proctor/environments/selfcheck/verdict-shapes/failed.json, REP-13): 2 unmet conditions\n  the run's result is \"failed\" with exit_code 1, not passed with 0\n  2 scenarios didn't pass: A-001 FAIL, T/T-001 FAIL; fix what failed, as docs/guides/failures.md describes, and run again\n"
+      - id: violated
+        do: cli.run
+        with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/violated.json, --mode=local, --allow-unproven=cli/sandbox] }
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_text: "REJECTED (proctor/environments/selfcheck/verdict-shapes/violated.json, REP-13): 2 unmet conditions\n  the run's result is \"integrity_violation\" with exit_code 4, not passed with 0; fix what the run's output reports, as docs/guides/failures.md describes, and run again\n  the report has 1 violation in violations; fix each, as the run's output says, and run again\n"
+      - id: mode
+        do: cli.run
+        with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/placed.json, --allow-unproven=cli/sandbox] }
+        expect:
+          equal: { $.exit_code: 1 }
+          contains: { $.stdout_text: "\n  the report's mode is \"local\", not authoritative; run in mode authoritative, or give --mode local to check a local report\n" }
+      - id: unproven
+        do: cli.run
+        with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/unproven-detail.json, --mode=local] }
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_text: "REJECTED (proctor/environments/selfcheck/verdict-shapes/unproven-detail.json, REP-13): 1 unmet condition\n  1 proof is unproven (ddb/read_only), and every proof a driver reports must be proven; the drivers say why: ddb/read_only: the DynamoDB driver can't prove the credential can't write; run with the setup that proves it where the driver says one can, or, where none can, allow it by name with --allow-unproven, as --allow-unproven ddb/read_only\n"
+
   - id: OUT-009
     name: a run on several instances lists a driver whose line and proofs are the same on every instance once, with its proofs
     steps:
