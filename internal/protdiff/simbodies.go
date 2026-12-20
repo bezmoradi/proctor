@@ -176,7 +176,7 @@ func (r *simRoute) parseBodyMatches(m *yaml.Node) error {
 		}
 		r.bodyPaths = bp
 	}
-	for _, kind := range []string{"anthropic", "openai"} {
+	for _, kind := range simAIKinds {
 		if an := nodeChild(m, kind); an != nil {
 			a, err := parseSimAI(kind, an)
 			if err != nil {

@@ -1255,7 +1255,10 @@ func answerFeatures(v any) []string {
 	list, _ := v.([]any)
 	for _, a := range list {
 		m, _ := a.(map[string]any)
-		for _, kind := range []string{"anthropic", "openai"} {
+		if m["openai_responses"] != nil {
+			out = append(out, "sim.ai_openai_responses")
+		}
+		for _, kind := range []string{"anthropic", "openai", "openai_responses"} {
 			ai, isMap := m[kind].(map[string]any)
 			if !isMap {
 				continue

@@ -20,6 +20,7 @@ type AnswerSpec struct {
 	Text      *string           `json:"text,omitempty"`
 	Anthropic json.RawMessage   `json:"anthropic,omitempty"`
 	OpenAI    json.RawMessage   `json:"openai,omitempty"`
+	Responses json.RawMessage   `json:"openai_responses,omitempty"`
 	DelayMS   int64             `json:"delay_ms,omitempty"`
 }
 
@@ -62,19 +63,19 @@ func (rt *Route) answerRoute(a AnswerSpec) (*Route, error) {
 		r.status = a.Status
 	}
 	bodies := 0
-	for _, set := range []bool{a.JSON != nil, a.Text != nil, a.Anthropic != nil, a.OpenAI != nil} {
+	for _, set := range []bool{a.JSON != nil, a.Text != nil, a.Anthropic != nil, a.OpenAI != nil, a.Responses != nil} {
 		if set {
 			bodies++
 		}
 	}
-	ai := a.Anthropic != nil || a.OpenAI != nil
+	ai := a.Anthropic != nil || a.OpenAI != nil || a.Responses != nil
 	switch {
 	case bodies > 1:
-		return nil, errors.New("give at most one of json, text, anthropic and openai")
+		return nil, errors.New("give at most one of " + answerBodiesText("and"))
 	case bodies == 1 && (r.status == 204 || r.status == 304):
 		return nil, fmt.Errorf("a %d answer has no body", r.status)
 	case ai && r.status != 200:
-		return nil, errors.New("an anthropic or openai answer is a model's reply, status 200; answer an error with status and json")
+		return nil, errors.New(errAIStatus)
 	}
 	if a.DelayMS != 0 {
 		d := time.Duration(a.DelayMS) * time.Millisecond
@@ -94,7 +95,7 @@ func (rt *Route) answerRoute(a AnswerSpec) (*Route, error) {
 		case strings.ContainsAny(v, "\r\n"):
 			return nil, fmt.Errorf("headers.%s holds a line break", name)
 		case lower == "content-type" && ai:
-			return nil, errors.New("headers can't set Content-Type for an anthropic or openai answer, which is JSON or, for a request with stream: true, text/event-stream")
+			return nil, errors.New("headers can't set Content-Type for " + errOwnContentType)
 		}
 		if err := r.checkTemplates(v, nil); err != nil {
 			return nil, err
@@ -118,8 +119,11 @@ func (rt *Route) answerRoute(a AnswerSpec) (*Route, error) {
 		r.text, r.hasText = *a.Text, true
 	case ai:
 		kind, raw := KindAnthropic, a.Anthropic
-		if a.OpenAI != nil {
+		switch {
+		case a.OpenAI != nil:
 			kind, raw = KindOpenAI, a.OpenAI
+		case a.Responses != nil:
+			kind, raw = KindResponses, a.Responses
 		}
 		v, err := decodeValue(raw)
 		if err != nil {

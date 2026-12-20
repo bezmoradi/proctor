@@ -23,6 +23,7 @@ const (
 var (
 	anthropicRoles = []string{roleUser, roleAssistant, roleSystem}
 	openaiRoles    = []string{"developer", roleSystem, roleUser, roleAssistant, roleTool, "function"}
+	responsesRoles = []string{roleUser, roleAssistant, roleSystem, "developer"}
 )
 
 type servedThinking struct {
@@ -125,6 +126,9 @@ func validateRequest(kind string, in *incoming, mem *Memory) *refusal {
 	req, ok := in.body.(map[string]any)
 	if !in.hasJSON || !ok {
 		return refuse("", "the request body must be a JSON object")
+	}
+	if kind == KindResponses {
+		return validateResponses(req)
 	}
 	if s, isText := req["model"].(string); !isText || s == "" {
 		return refuse("model", "must be the model's name, as text")
@@ -349,6 +353,75 @@ func validateOpenAI(req map[string]any) *refusal {
 		}
 		if id, isText := msg["tool_call_id"].(string); role == roleTool && (!isText || id == "") {
 			return refuse(at+".tool_call_id", "a tool message needs tool_call_id, the id of the tool call it answers")
+		}
+	}
+	return nil
+}
+
+func validateResponses(req map[string]any) *refusal {
+	for _, key := range []string{"model", "instructions", "previous_response_id"} {
+		if v, has := req[key]; has && v != nil {
+			if s, isText := v.(string); !isText || key == "model" && s == "" {
+				return refuse(key, "must be text")
+			}
+		}
+	}
+	for _, key := range []string{"store", "stream", "parallel_tool_calls"} {
+		if v, has := req[key]; has && v != nil {
+			if _, isBool := v.(bool); !isBool {
+				return refuse(key, "must be true or false")
+			}
+		}
+	}
+	if v, has := req["tools"]; has && v != nil {
+		list, isList := v.([]any)
+		if !isList {
+			return refuse("tools", "must be a list of tools")
+		}
+		for i, e := range list {
+			tool, isMap := e.(map[string]any)
+			if typ, isText := tool["type"].(string); !isMap || !isText || typ == "" {
+				return refuse(fmt.Sprintf("tools.%d.type", i), "each tool is an object with a type")
+			}
+			if name, isText := tool["name"].(string); tool["type"] == "function" && (!isText || name == "") {
+				return refuse(fmt.Sprintf("tools.%d.name", i), "a function tool needs name, as text")
+			}
+		}
+	}
+	input, has := req["input"]
+	if !has || input == nil {
+		return nil
+	}
+	if _, isText := input.(string); isText {
+		return nil
+	}
+	items, isList := input.([]any)
+	if !isList {
+		return refuse("input", "must be text or a list of input items")
+	}
+	for i, e := range items {
+		at := fmt.Sprintf("input.%d", i)
+		item, isMap := e.(map[string]any)
+		if !isMap {
+			return refuse(at, "must be an object")
+		}
+		typ, _ := item["type"].(string)
+		switch {
+		case typ == itemFunctionOutput:
+			if id, isText := item["call_id"].(string); !isText || id == "" {
+				return refuse(at+".call_id", "a function_call_output item needs call_id, the call_id of the function call it answers")
+			}
+		case typ == itemFunctionCall:
+			for _, key := range []string{"call_id", "name", "arguments"} {
+				if _, isText := item[key].(string); !isText {
+					return refuse(at+"."+key, "a function_call item needs %s, as text", key)
+				}
+			}
+		case typ == "" || typ == itemMessage:
+			role, _ := item["role"].(string)
+			if !slices.Contains(responsesRoles, role) {
+				return refuse(at+".role", "must be one of %s", strings.Join(responsesRoles, ", "))
+			}
 		}
 	}
 	return nil

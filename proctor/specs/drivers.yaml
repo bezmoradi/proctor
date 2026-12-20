@@ -1038,3 +1038,21 @@ scenarios:
             $.stdout_json.scenarios[0].result: PASS
             $.stdout_json.scenarios[0].steps[1].assertions[2]: { kind: equal, target: "$.spans[0].resource_schema_url", expected: "https://opentelemetry.io/schemas/1.41.0", actual: "https://opentelemetry.io/schemas/1.41.0", present: true, result: PASS }
             $.stdout_json.scenarios[0].steps[3].assertions[3]: { kind: equal, target: "$.logs[0].scope_schema_url", expected: "https://opentelemetry.io/schemas/1.44.0", actual: "https://opentelemetry.io/schemas/1.44.0", present: true, result: PASS }
+
+  - id: DRV-027
+    name: the AI fake answers as OpenAI's Responses API, in JSON and streamed, through a route and a respond step, and refuses a request the API would refuse
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/drivers-ai-api/proctor.yaml, --json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.scenarios[0].id: RA-001
+            $.stdout_json.scenarios[0].result: PASS
+            $.stdout_json.scenarios[1].id: RA-002
+            $.stdout_json.scenarios[1].result: PASS
+            $.stdout_json.scenarios[2].id: RA-003
+            $.stdout_json.scenarios[2].result: PASS
