@@ -24,18 +24,15 @@ import (
 const relayReadLimit = simmcp.MaxFill + simmcp.MaxMessageRead
 
 func runMCP(args []string) {
-	flags := flag.NewFlagSet("proctor-sim mcp", flag.ExitOnError)
+	flags := flag.NewFlagSet("proctor-sim mcp", flag.ContinueOnError)
 	addr := flags.String("addr", "127.0.0.1:18196", "address to listen on")
 	file := flags.String("file", "", "the sim's file (required, unless --connect)")
 	connect := flags.String("connect", "", "relay: the address of a running proctor-sim mcp, such as http://127.0.0.1:18196; with --server, speak MCP's stdio transport on stdin and stdout for that server")
 	server := flags.String("server", "", "relay: the id of the server in the sim's file to speak for (with --connect)")
-	_ = flags.Parse(args)
+	parseFlags(flags, args)
 	fail := func(format string, args ...any) {
 		fmt.Fprintf(os.Stderr, "proctor-sim mcp: "+format+"\n", args...)
 		os.Exit(2)
-	}
-	if flags.NArg() > 0 {
-		fail("unexpected argument %q", flags.Arg(0))
 	}
 	set := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
