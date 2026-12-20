@@ -16,10 +16,11 @@ scenarios:
   - id: RPT-001
     name: a created report reads back
     transcript: true
-    steps: [...]
+    # ... its steps
 tables:
   - id: KIND-T01
     transcript: true          # one transcript per row
+    # ... its name, steps, columns and rows
 ```
 
 ```yaml
@@ -54,9 +55,11 @@ An approved log is the part of the application's log a scenario produced, cut to
 scenarios:
   - id: RPT-001
     approved_log: true
+    # ... its name and steps
 tables:
   - id: KIND-T01              # a table needs an id; one log for the whole table
     approved_log: true
+    # ... its name, steps, columns and rows
 ```
 
 ```yaml

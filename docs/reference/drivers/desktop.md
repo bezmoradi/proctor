@@ -39,6 +39,7 @@ drivers:
     audio: { file: sounds/speech.wav, start_ms: 100 }
   expect:
     equal: { $.audio_finished: true }
+# ... and a later step that reads what the dictation typed (EXE-07)
 ```
 
 ## The desktop image

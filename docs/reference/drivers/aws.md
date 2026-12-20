@@ -120,7 +120,7 @@ drivers:
   do: lambda.url
   identity: anonymous
   with: { function: api, path: /v1/status.json, query: { component: api } }
-  expect: { equal: { $.status: 200, $.body.overall_status: operational } }
+  expect: { equal: { $.status: 200, $.body.overall_status: operational, $.body.last_probe_run: "${run.id}" } }
 ```
 
 - `lambda.invoke` (act): `function`, an alias from the policy, and `event`, any JSON value, `{}` when left out. Fact `status`, the emulator's HTTP status, and then one of `result`, the JSON value the function returned (a returned string is a JSON string), `result_text`, an answer that isn't JSON, or `error`, with `type` and `message`. Its target is `function/<alias>`, which a later `lambda.url` read of the same function, a read whose policy `shows` names it, or a [relation](../specifications.md#state-checks-across-drivers) checks (EXE-07).

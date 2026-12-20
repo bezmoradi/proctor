@@ -116,7 +116,8 @@ drivers:
     policy:
       publish_exchanges: [events]
       publish_queues: [orders.work]
-      bind_exchanges: [events]
+      bind_exchanges: [events, amq.rabbitmq.trace]
+      observe_queues: [orders.work]
 relations:
   - act: { driver: mq, target: queue/orders.work }
     shows:

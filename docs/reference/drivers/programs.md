@@ -139,6 +139,7 @@ drivers:
 - `when: { output: <pattern> }` makes `cli.signal` wait until the program's stdout, or on a terminal its screen's `text`, matches the pattern, then send the signal at once, so a step signals a program while it is at a point it prints, such as a prompt it waits at (feature `cli.signal_when_output`). The pattern is RE2, found anywhere in the text unless anchored, at most 1 KiB, without `${...}`, and mustn't match an empty text, which would match before the program wrote anything (exit 3, CLI-07). The fact then has `delay_ms`, the time from when the output that completed the match reached the driver to when the signal was sent, Docker's API included in a container; on a terminal it counts from the program's last write before the driver saw the screen match, so for a screen that already matched when the step began, the match may be older than that. The step's `timeout` bounds the wait: no match by then is ERROR `timeout`, and the program exiting first, or writing past the 1 MiB of stdout the driver keeps without a match, is ERROR `query_error`; neither sends anything.
 
   ```yaml
+  # ... a step that started the program with as: agent
   - id: interrupt
     do: cli.signal
     on: agent
@@ -360,6 +361,7 @@ drivers:
   do: jobs.run
   with: { job: invoices, args: ["${run.id}"] }
   expect: { equal: { $.exit_code: 3, $.stdout_json.sent: 2, $.stdout_json.failed: 1 } }
+# ... and a later step that reads what the job wrote (EXE-07)
 ```
 
 The binding, which the environment's `up` writes for each instance, names the instance's Compose project, the files `up` started it with, and the variables those files interpolate, and pins the job's image by its ID, the one the build gave:
@@ -446,6 +448,10 @@ drivers:
     official: fs
     policy:
       roots: [jobs]
+relations:
+  - act: { driver: jobs, target: invoices }
+    shows:
+      - { driver: files, target: root/jobs }
 ```
 
 ```yaml
@@ -577,6 +583,7 @@ drivers:
   - id: mark
     do: files.tree
     with: { root: spy }
+    expect: { equal: { $.exists: true } }
     save: { mark: $.last_path }
   # ... the act that runs the program ...
   - id: new-records

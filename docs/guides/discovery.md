@@ -25,10 +25,19 @@ In short:
 # proctor/specs/users.yaml
 tables:
   - id: USR-T01
-    name: a user with a name of 1 to 100 characters is created
-    do: api.request
-    with: { method: POST, path: /users, body: { name: "${row.name}" } }
-    expect: { equal: { $.status: 201 } }
+    name: a user with a name of 1 to 100 characters is created and reads back
+    steps:
+      - id: create
+        do: api.request
+        identity: admin
+        with: { method: POST, path: /users, body: { name: "${row.name}" } }
+        expect: { equal: { $.status: 201, $.body.data.name: "${row.name}" } }
+        save: { user: $.body.data.id }
+      - id: read
+        do: api.request
+        identity: admin
+        with: { method: GET, path: "/users/${user}" }
+        expect: { equal: { $.status: 200, $.body.data.name: "${row.name}" } }
     columns: [case, name]
     rows:
       - [USR-T01-a, Ada]
@@ -198,6 +207,7 @@ In a sequence, make that read an operation of its own, so the generator puts it 
 
 ```yaml
 # proctor/specs/ui.yaml: UI-001 opens the page in its setup; load, save and reset are clicks
+# ... UI-001's setup and its load, save and reset steps
       - id: look
         do: web.page
         on: page
@@ -207,6 +217,9 @@ In a sequence, make that read an operation of its own, so the generator puts it 
           equal: { $.selectors.status.count: 1 }
           excludes: { $.selectors.status.text: Saving }
           length: { $.failed_requests: 0, $.console_errors: 0 }
+```
+
+```yaml
 # proctor/discovery.yaml
 sequences:
   - id: UI-SEQ
@@ -238,9 +251,9 @@ faults:
 
 ```yaml
 # the step added first to USR-001 for avatars-down
-{ id: discover-fault, do: avatars.fail, as: discover_fault, with: { route: avatar, status: 503 }, expect: { equal: { $.active: true } }, save: { discover_fault_mark: $.last_seq } }
+- { id: discover-fault, do: avatars.fail, as: discover_fault, with: { route: avatar, status: 503 }, expect: { equal: { $.active: true } }, save: { discover_fault_mark: $.last_seq } }
 # and the step added first to its cleanup
-{ id: discover-fault-fired, do: avatars.received, with: { after: "${discover_fault_mark}", where: { $.fault: true } }, expect: { present: [$.count] }, eventually: { within: 1s } }
+- { id: discover-fault-fired, do: avatars.received, with: { after: "${discover_fault_mark}", where: { $.fault: true } }, expect: { present: [$.count] }, eventually: { within: 1s } }
 ```
 
 The steps' ids, the handle and the saved mark get `-1`, `_1` and so on when the scenario already uses them. Every check of the drivers but EXE-07 still runs ([How a run goes](#how-a-run-goes)), so arguments the fake refuses, such as a `fail` with status 200 (FAKE-01), or an operation the fake's mode doesn't have, discard that run with the fake's reason. Faults run one at a time, each in a scenario of its own, and the fault lasts until that scenario ends.

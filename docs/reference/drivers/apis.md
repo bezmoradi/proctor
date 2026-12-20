@@ -104,8 +104,9 @@ Every entry must be used by a step of the listed specifications, or `validate` a
   identity: anonymous
   with: { method: POST, path: /api/sign-up, body: { email: "taken-${run.id}@example.test" }, timing: true }
   expect:
-    equal: { $.status: 202 }
+    equal: { $.status: 202, $.body.status: check_your_inbox }
     at_least: { $.duration_ms: 2000 }
+# ... and a later step that reads what the sign-up changed (EXE-07)
 ```
 
 A claim or save on `$.duration_ms` without `timing: true` is refused (EXE-03). `http.open` has no `timing`.
@@ -130,7 +131,17 @@ drivers:
 
 ## Host names and cookies
 
-An application that serves each resource at a host name of its own, such as `http://<id>.localhost:8080`, behind a one-time code exchanged for a cookie, is checked with `host`, `virtual_hosts` and a cookie jar.
+An application that serves each resource at a host name of its own, such as `http://<id>.localhost:8080`, behind a one-time code exchanged for a cookie, is checked with `host`, `virtual_hosts` and a cookie jar. The policy's `shows` entry makes the page's read the state check of the request that made the box:
+
+```yaml
+# proctor/proctor.yaml
+drivers:
+  http:
+    official: http
+    policy:
+      shows:
+        - { host: "{}.localhost", path: /, acts: [/api/boxes] }
+```
 
 ```yaml
 # binding
@@ -173,18 +184,20 @@ steps:
 - `replay_cookie: { name: <cookie>, back: <n> }` on an `http.request` with `on: <jar>` sends a value the jar held earlier, to check that a rotated or signed-out cookie is refused, such as a refresh token used again after rotation. The jar remembers, for each cookie name, the last 8 values that a response replaced or removed; `back: 1`, the default, is the newest of them, `back: 2` the one before, up to 8. The request carries the jar's cookies for its URL with that one's value swapped in, or added when the jar no longer holds it, and its response's cookies aren't kept, so the jar still holds what the application last set, as for a second client that copied the old cookie. The value never leaves the driver: only a value the application set in this jar during the scenario can be sent, and the specification never sees or writes it.
 
 ```yaml
+# ... a step that signs in with as: browser, so the jar holds a refresh token
 - id: refresh
   do: http.request
   identity: anonymous
   on: browser
   with: { method: POST, path: /api/auth/refresh }
-  expect: { equal: { $.status: 200 } }
+  expect: { equal: { $.status: 200, $.body.token_type: Bearer } }
 - id: reuse-old-token
   do: http.request
   identity: anonymous
   on: browser
   with: { method: POST, path: /api/auth/refresh, replay_cookie: { name: refresh_token } }
   expect: { equal: { $.status: 401, $.body.error: session_revoked } }
+# ... and a later step that reads the session, to check that the refused token changed nothing (EXE-07)
 ```
 
 - A `replay_cookie` name that isn't a cookie name, holds `${...}`, or a `back` outside 1 to 8 is refused (exit 3, EXE-01). Without `on`, with `as`, when the jar holds no earlier value that far back, or when it holds two cookies of that name for the URL (different paths or domains), the step is ERROR `invalid_request` and nothing is sent.

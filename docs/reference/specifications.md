@@ -250,7 +250,8 @@ A webhook signed the way Stripe signs one, over its timestamp and its exact body
     headers:
       Stripe-Signature: 't=${time.now:epoch},v1=${hmac.sha256(secret.webhook_key, time.now:epoch, ".", with.body_text)}'
     body_text: '{"id":"evt_${run.id}","type":"invoice.paid"}'
-  expect: { equal: { $.status: 200 } }
+  expect: { equal: { $.status: 200, $.body.received: true } }
+# ... and a later step that reads what the event changed (EXE-07)
 ```
 
 The `with.body_text` part signs the text the http driver sends as it is; a JSON `body` is serialized by the driver, so sign a `body_text` instead. GitHub's `X-Hub-Signature-256` is `sha256=${hmac.sha256(secret.<name>, with.body_text)}`. Proctor computes a signature just before the step is sent, so the key reaches no driver, and hides the signature like a secret in the terminal, the report and transcripts (`[redacted]`), though it isn't searched for in telemetry or the application's log. A signature may stand only in `with`. Validation refuses (exit 3) a malformed signature, a key that isn't `secret.<name>` and a `with.<argument>` that the step's `with` doesn't hold as text, or that holds a signature itself (EXE-02), and a secret `proctor.yaml` doesn't declare (AUTH-07). The key is the secret's text as it is: a scheme that signs with a decoded key, such as base64 after a prefix, needs the decoded key as the secret. Feature `references.hmac`.
@@ -323,6 +324,7 @@ relations:
   do: files.tree
   with: { root: data, path: config }
   expect:
+    equal: { $.exists: true }
     any: { $.entries: { path: settings.json, type: file } }
 - id: remove
   do: cli.run
