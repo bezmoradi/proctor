@@ -90,6 +90,24 @@ type Report struct {
 	fixtures        bool
 }
 
+func (r Report) MarshalJSON() ([]byte, error) {
+	type fields Report
+	f := fields(r)
+	if f.Specs == nil {
+		f.Specs = []SpecFile{}
+	}
+	if f.ScenarioIDs == nil {
+		f.ScenarioIDs = []string{}
+	}
+	if f.Unlisted == nil {
+		f.Unlisted = []string{}
+	}
+	if f.Findings == nil {
+		f.Findings = []Finding{}
+	}
+	return json.Marshal(f)
+}
+
 func (r *Report) ExitCode() int {
 	code := 0
 	for _, f := range r.Findings {

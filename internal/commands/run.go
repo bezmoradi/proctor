@@ -295,21 +295,29 @@ func writeLocalRunDoc(w, stderr io.Writer, rep *integrity.Report, out *runner.Ou
 		prov["commit"] = tree.commit
 	}
 	doc := map[string]any{
-		"result":         out.Result,
-		"exit_code":      out.ExitCode,
-		"mode":           "local",
-		"trust":          localTrust,
-		"provenance":     prov,
-		"run_id":         out.RunID,
-		"target":         out.Target,
-		"readiness":      out.Readiness,
-		"violations":     out.Violations,
-		"identity_check": out.Identity,
-		"drivers":        out.Drivers,
-		"summary":        out.Summary,
-		"scenarios":      out.Scenarios,
-		"tables":         out.Tables,
-		"received":       out.Received,
+		"result":     out.Result,
+		"exit_code":  out.ExitCode,
+		"mode":       "local",
+		"trust":      localTrust,
+		"provenance": prov,
+		"run_id":     out.RunID,
+		"target":     out.Target,
+		"readiness":  out.Readiness,
+		"violations": append([]string{}, out.Violations...),
+		"summary":    out.Summary,
+		"scenarios":  out.Scenarios,
+	}
+	if out.Drivers != nil {
+		doc["drivers"] = out.Drivers
+	}
+	if out.Identity != nil {
+		doc["identity_check"] = out.Identity
+	}
+	if len(out.Tables) > 0 {
+		doc["tables"] = out.Tables
+	}
+	if out.Received != "" {
+		doc["received"] = out.Received
 	}
 	if out.Selection != nil {
 		doc["selection"] = out.Selection

@@ -1165,7 +1165,7 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_json.result: "passed"
-            $.stdout_json.report.findings: null
+            $.stdout_json.report.findings: []
             $.stdout_json.report.discovery: "proctor/environments/selfcheck/validation-discovery-valid/discovery.yaml"
 
   - id: VAL-041
@@ -1757,7 +1757,7 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_json.result: passed
-            $.stdout_json.report.findings: null
+            $.stdout_json.report.findings: []
             $.stdout_json.report.warnings[0]: { rule: EXE-19, path: proctor/environments/selfcheck/validation-prose/specs/prose.yaml, message: "scenario P-001 steps[0] (fragment): contains of $.stdout_text looks for \"of them can't change what the app allows today\", 9 words that don't both start with a capital letter and end with ., ! or ?, so EXE-19 takes them for part of a sentence, as it does a whole sentence that starts with a lower-case letter; a wrong word before or after them, such as a negation, still passes; claim the whole sentence with equal, or use matches with what it must start and end with" }
             $.stdout_json.report.warnings[1].message: "scenario P-001 steps[4] (saved): contains of $.stdout_text looks for \"asked whether they can change what the app allows\", 9 words that don't both start with a capital letter and end with ., ! or ?, so EXE-19 takes them for part of a sentence, as it does a whole sentence that starts with a lower-case letter; a wrong word before or after them, such as a negation, still passes; claim the whole sentence with equal, or use matches with what it must start and end with"
             $.stdout_json.report.warnings[2].message: "scenario P-003 steps[0] (again): contains of $.stdout_text looks for \"of them can't change what the app allows today\", 9 words that don't both start with a capital letter and end with ., ! or ?, so EXE-19 takes them for part of a sentence, as it does a whole sentence that starts with a lower-case letter; a wrong word before or after them, such as a negation, still passes; claim the whole sentence with equal, or use matches with what it must start and end with"

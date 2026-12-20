@@ -43,7 +43,7 @@ type ScenarioChange struct {
 }
 
 type Weakening struct {
-	Scenario       string   `json:"scenario"`
+	Scenario       string   `json:"scenario,omitempty"`
 	Step           string   `json:"step,omitempty"`
 	Driver         string   `json:"driver,omitempty"`
 	Mutant         string   `json:"mutant,omitempty"`
@@ -92,6 +92,30 @@ type Result struct {
 
 	routeFiles   map[string]bool
 	suppressions []Suppression
+}
+
+func (r Result) MarshalJSON() ([]byte, error) {
+	type fields Result
+	f := fields(r)
+	if f.Files == nil {
+		f.Files = []FileChange{}
+	}
+	if f.Scenarios == nil {
+		f.Scenarios = []ScenarioChange{}
+	}
+	if f.Weakenings == nil {
+		f.Weakenings = []Weakening{}
+	}
+	if f.Drivers == nil {
+		f.Drivers = []DriverChange{}
+	}
+	if f.Expectations == nil {
+		f.Expectations = []ExpectationChange{}
+	}
+	if f.Moves == nil {
+		f.Moves = []AssertionMove{}
+	}
+	return json.Marshal(f)
 }
 
 type Suppression struct {
@@ -301,7 +325,6 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 	}
 	sort.Slice(res.Files, func(i, j int) bool { return res.Files[i].Path < res.Files[j].Path })
 
-	res.Weakenings, res.Expectations, res.Moves, res.Drivers = []Weakening{}, []ExpectationChange{}, []AssertionMove{}, []DriverChange{}
 	bc, bFound, bLoose, err := readConfig(repo, bt, configPath)
 	if err != nil {
 		return nil, err

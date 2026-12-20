@@ -102,7 +102,7 @@ Each command that takes `--json`, and `run`, `mutate` and `discover` with `--rep
 - `discover --json` and `discover --report` write [the discover report](#the-discover-report).
 - `env up --json`, `env down --json` and `env status --json` write [the env report](#the-env-report).
 
-In the tables below, a field is always there unless its "When" column says otherwise; a field Proctor has nothing for may also be empty, `null` or left out. A table case is listed among the scenarios with its `table`, and named `<table>/<case>` in a list of IDs.
+In the tables below, a field is always there unless its "When" column says otherwise, and a list that is always there is `[]` when it holds nothing, never `null`; any other field Proctor has nothing for may be empty, `null` or left out. A table case is listed among the scenarios with its `table`, and named `<table>/<case>` in a list of IDs.
 
 ### The run report
 
@@ -492,7 +492,7 @@ A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fie
 | `base`, `head` | text | | the two sides compared |
 | `files` | list of objects | | each protected file that changed, with `change` (`added`, `removed`, `modified` or `moved`), `path`, `from` (a moved file's old path), and `old_mode` and `new_mode` when its mode changed |
 | `scenarios` | list of objects | | each scenario that changed, with `change` (`added`, `removed`, `modified`, `moved`, `renamed` or `reordered`), `id`, `file`, for a moved one `from_file` and `modified`, and for a [renamed](diff.md#renamed-scenarios) one `from_id`, its id in the base, `assertions_kept`, how many of the base scenario's verification assertions a shared step holds as they were, and `assertions_not_kept`, the rest, which its weakenings and changes account for |
-| `weakenings` | list of objects | | each weakening, with `kind`, `detail` and `assertions_lost`, the place it applies to (`scenario` and `step`, `driver`, `mutant`, `coverage`, or `file` and `route`), and `changes`, the lines printed under it, when it has any |
+| `weakenings` | list of objects | | each weakening, with `kind`, `detail` and `assertions_lost`, the place it applies to (`scenario` and `step`, `driver`, `mutant`, `coverage`, or `file` and `route`), none for one in the configuration as a whole, and `changes`, the lines printed under it, when it has any |
 | `driver_changes` | list of objects | | each driver change that isn't a weakening, with `driver`, `kind` and `detail` |
 | `expectation_changes` | list of objects | | each changed action or expectation, with `scenario`, `step`, `what`, `from` and `to` |
 | `assertion_moves` | list of objects | | each assertion that moved to another step sending the same request, with `scenario`, `from_step`, `to_step`, `assertion` and `value` |
