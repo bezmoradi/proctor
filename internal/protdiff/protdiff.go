@@ -202,7 +202,7 @@ func (e *MissingConfigError) Error() string {
 func (e *RequiresError) Error() string {
 	msgs := make([]string, len(e.Findings))
 	for i, f := range e.Findings {
-		msgs[i] = f.Rule + ": " + f.Message
+		msgs[i] = f.Rule + ": " + f.Path + ": " + f.Message
 	}
 	return strings.Join(msgs, "; ")
 }

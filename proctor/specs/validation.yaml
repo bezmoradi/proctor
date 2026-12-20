@@ -451,7 +451,7 @@ scenarios:
           equal:
             $.exit_code: 3
           matches:
-            $.stdout_text: "(?s).*Specifications:  0   Scenarios: 0 .*\nINVALID   INT-22  proctor/environments/selfcheck/validation-requires/newer\\.yaml: proctor/environments/selfcheck/validation-requires/newer\\.yaml is written for Proctor 999\\.0 \\(requires\\.proctor\\), and this Proctor is [^\n]*\\. Install 999\\.0 with curl -fsSL https://github\\.com/bezmoradi/proctor/releases/download/v999\\.0\\.0/install\\.sh \\| sh [^\n]*\n\nRESULT: INVALID .*"
+            $.stdout_text: "(?s).*Specifications:  0   Scenarios: 0 .*\nINVALID   INT-22  proctor/environments/selfcheck/validation-requires/newer\\.yaml: written for Proctor 999\\.0 \\(requires\\.proctor\\), and this Proctor is [^\n]*\\. Install 999\\.0 with curl -fsSL https://github\\.com/bezmoradi/proctor/releases/download/v999\\.0\\.0/install\\.sh \\| sh [^\n]*\n\nRESULT: INVALID .*"
       - id: form
         do: cli.run
         with: { command: validation-requires-form }

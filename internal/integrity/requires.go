@@ -158,8 +158,8 @@ func describeWant(given string, want Release) string {
 	return fmt.Sprintf("%s or a later %s release", given, want.Series())
 }
 
-func seriesRefusal(configPath, given string, want Release, b BuildSeries) string {
-	head := fmt.Sprintf("%s is written for Proctor %s (requires.proctor), and this Proctor is %s. ", configPath, describeWant(given, want), describeRunning(b))
+func seriesRefusal(given string, want Release, b BuildSeries) string {
+	head := fmt.Sprintf("written for Proctor %s (requires.proctor), and this Proctor is %s. ", describeWant(given, want), describeRunning(b))
 	install := fmt.Sprintf("Install %s with %s (or a later %s patch from %s)", want.Requires(), InstallCommand(want), want.Series(), releasesPage())
 	switch {
 	case !b.Known:
@@ -190,7 +190,7 @@ func RequiresFindings(configPath string, data []byte) []Finding {
 }
 
 func RequiresUnreadable(configPath, why string) Finding {
-	return Finding{Kind: Invalid, Rule: requiresRule, Path: configPath, Message: fmt.Sprintf("%s can't be checked for the Proctor release it is written for: %s; correct it, then run proctor validate", configPath, why)}
+	return Finding{Kind: Invalid, Rule: requiresRule, Path: configPath, Message: fmt.Sprintf("can't be checked for the Proctor release it is written for: %s; correct it, then run proctor validate", why)}
 }
 
 func (r *Report) checkRunningBuild(configPath string, data []byte) bool {
@@ -212,7 +212,7 @@ func (r *Report) checkRunningBuild(configPath string, data []byte) bool {
 		return false
 	}
 	if ceiling, reads := b.Ceiling(want.Series()); !reads || ceiling.Before(want) {
-		r.add(Invalid, requiresRule, configPath, "%s", seriesRefusal(configPath, given, want, b))
+		r.add(Invalid, requiresRule, configPath, "%s", seriesRefusal(given, want, b))
 		return false
 	}
 	r.minimum = &want

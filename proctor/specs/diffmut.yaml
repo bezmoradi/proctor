@@ -961,7 +961,7 @@ scenarios:
             $.exit_code: 3
             $.stdout_json.result: invalid
             $.stdout_json.exit_code: 3
-          matches: { $.stdout_json.error: "INT-22: proctor/proctor\\.yaml is written for Proctor 0\\.1 \\(requires\\.proctor\\), and this Proctor is .*" }
+          matches: { $.stdout_json.error: "INT-22: proctor/proctor\\.yaml: written for Proctor 0\\.1 \\(requires\\.proctor\\), and this Proctor is .*" }
       - id: base-other-series
         do: cli.run
         with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/requires/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/requires/unpinned] }
@@ -977,7 +977,7 @@ scenarios:
           equal:
             $.exit_code: 3
             $.stdout_json.result: invalid
-            $.stdout_json.error: "INT-22: proctor/proctor.yaml can't be checked for the Proctor release it is written for: it doesn't parse: line 2: duplicate key \"project\" (first at line 1); correct it, then run proctor validate"
+            $.stdout_json.error: "INT-22: proctor/proctor.yaml: can't be checked for the Proctor release it is written for: it doesn't parse: line 2: duplicate key \"project\" (first at line 1); correct it, then run proctor validate"
 
   - id: DIF-023
     name: proctor diff compares a base proctor.yaml this build doesn't decode without its unknown keys, so a removed or changed mutant is still a weakening

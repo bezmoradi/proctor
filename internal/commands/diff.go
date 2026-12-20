@@ -291,7 +291,7 @@ func diffRequires(stdout, stderr io.Writer, asJSON bool, e *protdiff.RequiresErr
 		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": resultName(exitInvalid), "exit_code": exitInvalid, "error": e.Error()}, exitInvalid)
 	}
 	for _, f := range e.Findings {
-		fmt.Fprintf(stderr, "proctor diff: invalid (%s): %s\n", f.Rule, safe(f.Message))
+		fmt.Fprintf(stderr, "proctor diff: invalid (%s): %s: %s\n", f.Rule, safe(f.Path), safe(f.Message))
 	}
 	return exitInvalid
 }

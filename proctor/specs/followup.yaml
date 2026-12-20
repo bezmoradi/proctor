@@ -194,7 +194,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 3 }
           matches:
-            $.stdout_text: "(?s).*\nINVALID   INT-22  proctor/environments/selfcheck/followup-requires/newer\\.yaml: proctor/environments/selfcheck/followup-requires/newer\\.yaml is written for Proctor 999\\.0 \\(requires\\.proctor\\), and this Proctor is [^\n]*\n.*"
+            $.stdout_text: "(?s).*\nINVALID   INT-22  proctor/environments/selfcheck/followup-requires/newer\\.yaml: written for Proctor 999\\.0 \\(requires\\.proctor\\), and this Proctor is [^\n]*\n.*"
       - id: used
         do: cli.run
         with:
