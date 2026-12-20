@@ -242,7 +242,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 
 func readDiscoverReport(p string) (discover.Saved, error) {
 	var none discover.Saved
-	f, err := os.Open(p)
+	f, err := openReport(p)
 	if err != nil {
 		return none, err
 	}

@@ -149,7 +149,7 @@ func mutantsHTMLRun(o mutantsHTMLOptions, args []string, stdout, stderr io.Write
 }
 
 func readMutateReport(p string) (*mutateDoc, error) {
-	f, err := os.Open(p)
+	f, err := openReport(p)
 	if err != nil {
 		return nil, err
 	}

@@ -2,8 +2,10 @@ package commands
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 
 	"github.com/spf13/cobra"
@@ -44,8 +46,19 @@ func newReportShowCmd(stdout, stderr io.Writer) *cobra.Command {
 	return cmd
 }
 
-func readReport(path string) (*runner.Outcome, error) {
+func openReport(path string) (*os.File, error) {
 	f, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("%s doesn't exist", path)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s can't be read: %w", path, err)
+	}
+	return f, nil
+}
+
+func readReport(path string) (*runner.Outcome, error) {
+	f, err := openReport(path)
 	if err != nil {
 		return nil, err
 	}

@@ -433,7 +433,7 @@ scenarios:
         with: { command: commands-report, args: [show, R-002, /tmp/proctor-commands-nowhere.json] }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "proctor report show: open /tmp/proctor-commands-nowhere.json: " }
+          contains: { $.stderr_text: "proctor report show: /tmp/proctor-commands-nowhere.json doesn't exist\n" }
       - id: version
         do: cli.run
         with: { command: commands-proctor, args: [version, --json] }
