@@ -139,7 +139,7 @@ Every local report, one that stops early included, has `trust` and `summary`.
 
 #### Provenance
 
-The commit fields let [`proctor report verdict --commit`](../guides/ci-github.md#the-verdict) tie a local report to a commit (feature `report.local_commit`).
+The commit fields let [`proctor report verdict --commit`](../guides/ci-github.md#the-verdict) tie a local report to a commit (feature `report.local_commit`). A local verdict refuses a report that names a commit but whose `worktree_dirty` isn't `false`, since what ran wasn't that commit alone.
 
 | Field | Type | When | Meaning |
 |---|---|---|---|

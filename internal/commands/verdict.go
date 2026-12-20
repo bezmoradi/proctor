@@ -317,16 +317,16 @@ func checkVerdict(o verdictOptions, doc map[string]any, v *verdictCheck) {
 	if o.mode == authoritativeMode && mode == authoritativeMode {
 		checkAuthoritativeVerdict(o, doc, prov, v)
 	}
-	if o.mode == "local" && o.commit != "" {
+	if o.mode == "local" {
 		commit, _ := str(prov, "commit")
 		switch {
-		case commit == "":
+		case o.commit != "" && commit == "":
 			v.fail("the report names no tested commit (provenance.commit), so it can't be tied to %s; run on a commit, in a Git checkout", o.commit)
-		case commit != o.commit:
+		case o.commit != "" && commit != o.commit:
 			v.fail("the report tested commit %s, not %s; give the verdict the report of the run on that commit", commit, o.commit)
 		}
-		if d, ok := prov["worktree_dirty"].(bool); !ok || d {
-			v.fail("the working tree had uncommitted changes or untracked files when the run started (provenance.worktree_dirty isn't false), so the report isn't for commit %s alone; run from a clean checkout of it", o.commit)
+		if d, ok := prov["worktree_dirty"].(bool); commit != "" && (!ok || d) {
+			v.fail("the working tree had uncommitted changes or untracked files when the run started (provenance.worktree_dirty isn't false), so the report isn't for commit %s alone; commit them, or remove them or have Git ignore them, and run again", commit)
 		}
 	}
 	if o.set("proctor-version") {

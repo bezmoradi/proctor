@@ -594,3 +594,17 @@ scenarios:
           matches:
             $.stdout_json.scenarios[0].steps[0].message: "^the run was interrupted [0-9.]+m?s into the step, after 1 whole sample; the last whole sample is shown; the driver was stopped because call was cancelled$"
             $.stderr_text: "(?s)run exit 2\n.*\n           ERROR    settle  cli\\.run: observe command state exited 0 in [0-9]+ ms \\[1 sample\\]  \\(aborted, cause interrupted\\)\n                    the run was interrupted [0-9.]+m?s into the step, after 1 whole sample; the last whole sample is shown; the driver was stopped because call was cancelled\n                    equal \\$\\.stdout_text: value differs: expected \"settled\\\\n\", got \"pending\\\\n\"\n.*"
+
+  - id: RST-020
+    name: proctor report verdict --mode local refuses a report that names a commit while the working tree had an untracked file, saying why, and accepts the same run from a clean tree
+    steps:
+      - id: verdicts
+        do: cli.run
+        with: { command: verdict-local-dirty }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          contains:
+            $.stdout_text: "dirty run exit 0\nREJECTED ("
+          matches:
+            $.stdout_text: "(?s).*, REP-13\\): 1 unmet condition\n  the working tree had uncommitted changes or untracked files when the run started \\(provenance\\.worktree_dirty isn't false\\), so the report isn't for commit [0-9a-f]{40} alone; commit them, or remove them or have Git ignore them, and run again\ndirty verdict exit 1\nclean run exit 0\nACCEPTED: a passing local report, 1 scenario, Proctor [^,]+, commit [0-9a-f]{40}\nclean verdict exit 0\n"
