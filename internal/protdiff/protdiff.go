@@ -220,7 +220,11 @@ func (e *MissingConfigError) Error() string {
 	if head == WorkingTree {
 		head = "the working tree"
 	}
-	return fmt.Sprintf("%s is in neither %s nor %s, so nothing tells which files are protected; give --config the configuration's path from the repository's root, letter case included, and compare versions that hold it", e.Path, e.Base, head)
+	where := fmt.Sprintf("is in neither %s nor %s", e.Base, head)
+	if e.Base == e.Head {
+		where = "isn't in " + e.Base
+	}
+	return fmt.Sprintf("%s %s, so nothing tells which files are protected; give --config the configuration's path from the repository's root, letter case included, and compare versions that hold it", e.Path, where)
 }
 
 func (e *RequiresError) Error() string {
