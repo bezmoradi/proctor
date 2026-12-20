@@ -115,7 +115,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		case err != nil:
 			return refuse("--promote " + err.Error())
 		case inside:
-			return refuse("--promote " + o.promote + " is inside the repository (" + root + "); write the rows outside it, so a code owner reads each one before it goes into a specification")
+			return refuse("--promote " + o.promote + " is inside the repository; write the rows outside it, so a code owner reads each one before it goes into a specification")
 		}
 		if err := privateFolder(real); err != nil {
 			return refuse("--promote " + err.Error())

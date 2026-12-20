@@ -308,7 +308,7 @@ scenarios:
           args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --received, proctor/environments/selfcheck/commands-paths]
         expect:
           equal: { $.exit_code: 3 }
-          matches: { $.stdout_text: "(?s).*\nINVALID   received transcripts: --received [^\n]*/proctor/environments/selfcheck/commands-paths is inside the repository \\([^\n]*\\); received transcripts are written outside it, [^\n]*\n\nNothing was sent to the application\\.\n.*" }
+          matches: { $.stdout_text: "(?s).*\nINVALID   received transcripts: --received proctor/environments/selfcheck/commands-paths is inside the repository; received transcripts are written outside it, [^\n]*\n\nNothing was sent to the application\\.\n.*" }
       - id: no-parent
         do: cli.run
         with:
@@ -332,7 +332,7 @@ scenarios:
           args: [--all, -c, proctor/environments/selfcheck/run/proctor.yaml, --received, proctor/environments]
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
-          matches: { $.stderr_text: "proctor approve: --received [^\n]*/proctor/environments is inside the repository \\([^\n]*\\); received transcripts are written outside it, [^\n]*\n" }
+          matches: { $.stderr_text: "proctor approve: --received proctor/environments is inside the repository; received transcripts are written outside it, [^\n]*\n" }
 
   - id: CMD-009
     name: approve has no --json or --yes, and refuses ids together with --all or neither, a stdin that isn't a terminal, and a received folder that isn't there

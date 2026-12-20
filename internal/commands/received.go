@@ -157,9 +157,9 @@ func insideRepo(existing, real, root string) bool {
 	}
 }
 
-func refuseInside(what, existing, real, root string) error {
+func refuseInside(what, shown, existing, real, root string) error {
 	if insideRepo(existing, real, root) {
-		return invalidPath("%s %s is inside the repository (%s); received transcripts are written outside it, so a run never changes the checkout and they can't be committed by mistake", what, real, root)
+		return invalidPath("%s %s is inside the repository; received transcripts are written outside it, so a run never changes the checkout and they can't be committed by mistake", what, shown)
 	}
 	return nil
 }
@@ -209,7 +209,7 @@ func checkReceivedFlag(flag, root string) (string, bool, error) {
 			return "", false, err
 		}
 		target := filepath.Join(real, filepath.Base(abs))
-		return target, true, refuseInside("--received", parent, target, root)
+		return target, true, refuseInside("--received", flag, parent, target, root)
 	case err != nil:
 		return "", false, err
 	case fi.Mode()&fs.ModeSymlink != 0:
@@ -221,7 +221,7 @@ func checkReceivedFlag(flag, root string) (string, bool, error) {
 	if err != nil {
 		return "", false, err
 	}
-	return real, false, refuseInside("--received", abs, real, root)
+	return real, false, refuseInside("--received", flag, abs, real, root)
 }
 
 func defaultReceivedBase(project string) (string, string, error) {
@@ -276,7 +276,7 @@ func prepareReceived(flag, repoDir string, rep *integrity.Report, runID string) 
 	if err != nil {
 		return nil, err
 	}
-	if err := refuseInside("the temporary folder", tmp, base, root); err != nil {
+	if err := refuseInside("the temporary folder", tmp, tmp, base, root); err != nil {
 		return nil, err
 	}
 	for _, p := range []string{filepath.Dir(base), base} {

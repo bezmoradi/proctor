@@ -228,7 +228,7 @@ func receivedFolder(flag, root string, rep *integrity.Report) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := refuseInside("the temporary folder", tmp, base, root); err != nil {
+	if err := refuseInside("the temporary folder", tmp, tmp, base, root); err != nil {
 		return "", err
 	}
 	entries, err := os.ReadDir(base)

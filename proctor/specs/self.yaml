@@ -58,7 +58,7 @@ scenarios:
         with: { command: init-in-subfolder }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "is inside the Git repository at" }
+          contains: { $.stderr_text: "this folder is inside the Git repository whose top level is .., and proctor init" }
       - id: after
         do: cli.run
         with: { command: git-status, args: [examples] }

@@ -84,7 +84,11 @@ func initRun(o initOptions, stdout, stderr io.Writer) int {
 	}
 	inGit, outer := gitRootOf(real)
 	if outer != "" {
-		return refuse(exitInvalid, fmt.Sprintf("this folder is inside the Git repository at %s, and proctor init writes proctor/ only at a repository's top level; run proctor init there", outer))
+		at := outer
+		if rel, err := filepath.Rel(real, outer); err == nil {
+			at = rel
+		}
+		return refuse(exitInvalid, fmt.Sprintf("this folder is inside the Git repository whose top level is %s, and proctor init writes proctor/ only at a repository's top level; run proctor init there", at))
 	}
 	if !o.projectSet {
 		o.project = projectSegment(filepath.Base(real))
