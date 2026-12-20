@@ -350,18 +350,18 @@ drivers:
           args: [validate, -c, proctor/environments/selfcheck/diffmut-mutants-invalid/proctor.yaml]
           kind: observe
         commands-auth:
-          program: proctor
-          args: [run, --authoritative, -c, proctor/environments/selfcheck/run/proctor.yaml, --report, /tmp/proctor-commands-auth.json]
+          program: sh
+          args: [proctor/environments/selfcheck/in-tmp.sh, proctor, run, --authoritative, -c, proctor/environments/selfcheck/run/proctor.yaml, --report, "@TMP@/report.json"]
           kind: observe
           extra_args: 12
         commands-auth-instances:
-          program: proctor
-          args: [run, --authoritative, --rehearse, -c, proctor/environments/selfcheck/auth-instances/proctor.yaml, --base, HEAD, --instances, "2", --report, /tmp/proctor-auth-instances.json, --json]
+          program: sh
+          args: [proctor/environments/selfcheck/in-tmp.sh, proctor, run, --authoritative, --rehearse, -c, proctor/environments/selfcheck/auth-instances/proctor.yaml, --base, HEAD, --instances, "2", --report, "@TMP@/report.json", --json]
           kind: observe
           extra_args: 2
         commands-run:
-          program: proctor
-          args: [run, --no-progress]
+          program: sh
+          args: [proctor/environments/selfcheck/in-tmp.sh, proctor, run, --no-progress]
           kind: observe
           extra_args: 12
           step_env: [SELFCHECK_BINDING]
@@ -440,8 +440,8 @@ drivers:
           args: [run, -c, proctor/environments/selfcheck/validation-run/proctor.yaml, --instances, "3", --no-progress]
           kind: observe
         validation-run-authoritative-instances:
-          program: proctor
-          args: [run, -c, proctor/environments/selfcheck/validation-run/proctor.yaml, --authoritative, --rehearse, --base, HEAD, --instances, "3", --report, /tmp/proctor-validation-auth.json]
+          program: sh
+          args: [proctor/environments/selfcheck/in-tmp.sh, proctor, run, -c, proctor/environments/selfcheck/validation-run/proctor.yaml, --authoritative, --rehearse, --base, HEAD, --instances, "3", --report, "@TMP@/report.json"]
           kind: observe
         validation-duplicate:
           program: proctor

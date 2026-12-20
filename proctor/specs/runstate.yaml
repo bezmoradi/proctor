@@ -636,7 +636,7 @@ scenarios:
             $.stdout_json.instances.runs[0].problem: "^the up script was interrupted; see [^ ]*/interrupted-up/01/up\\.log$"
       - id: rehearsal
         do: cli.run
-        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/interrupted-up/proctor.yaml, --authoritative, --rehearse, --base, HEAD, --report, /tmp/proctor-selfcheck-interrupted-up.json, --brief] }
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/interrupted-up/proctor.yaml, --authoritative, --rehearse, --base, HEAD, --report, "@TMP@/report.json", --brief] }
         timeout: 60s
         expect:
           equal: { $.exit_code: 2 }

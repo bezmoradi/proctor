@@ -182,7 +182,7 @@ scenarios:
         do: cli.run
         with:
           command: commands-run
-          args: [--authoritative, --instances, "0", --report, /tmp/proctor-commands-refused.json]
+          args: [--authoritative, --instances, "0", --report, "@TMP@/report.json"]
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --instances must be at least 1 (ENV-02)\n" }
 
