@@ -400,7 +400,7 @@ An instance:
 | `dir` | text | | its `PROCTOR_INSTANCE_DIR` |
 | `logs` | text | | the folder of its `up.log` and `down.log` |
 | `specifications` | list of text | | the ids it ran, in the order it took them from the queue, placed files included, and a file with `split: scenarios` under each instance that ran some of it |
-| `target` | text | | its binding's `environment` |
+| `target` | text | once Proctor read its binding, so never in `env down`'s report, which only runs `down` | its binding's `environment` |
 | `binding_sha256` | text | in an authoritative run, once Proctor read its binding | the SHA-256 of the binding its `up` wrote |
 | `up`, `down` | object | when they ran | `path`, `exit_code`, `timed_out`, `interrupted`, `error`, `duration_ms`, `log`, the path of its log, and, when it failed, `log_tail`, the log's last lines, [scrubbed](../guides/environments.md#logs-numbers-and-what-is-left-running) |
 | `recovered_down` | object | when the run before on that number never finished its own `down` | the same fields, for the `down` run first |
