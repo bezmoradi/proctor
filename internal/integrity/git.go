@@ -62,7 +62,7 @@ func checkRelPath(p string) error {
 		return fmt.Errorf("path %q contains a backslash or NUL", p)
 	}
 	if slices.Contains(strings.Split(p, "/"), "..") {
-		return fmt.Errorf("path %q leaves its directory", p)
+		return fmt.Errorf("path %q leaves its folder", p)
 	}
 	if path.Clean(p) != p || p == "." {
 		return fmt.Errorf("path %q is not in clean form (expected %q)", p, path.Clean(p))
@@ -132,7 +132,7 @@ func (r *Report) checkTree(t treeView) {
 	for _, d := range protectedDirs(r.ProtectedRoot, extra) {
 		if e, ok := t.entries[d]; ok && !reported[d] {
 			reported[d] = true
-			r.add(Violation, "INT-13", d, "should be a directory holding protected inputs, but is a %s (mode %s); make it a real folder holding the files themselves", kindOf(e), e.Mode)
+			r.add(Violation, "INT-13", d, "should be a folder holding protected inputs, but is a %s (mode %s); make it a real folder holding the files themselves", kindOf(e), e.Mode)
 		}
 	}
 
@@ -282,12 +282,24 @@ func isSpecCandidate(p string, r *Report) bool {
 	return true
 }
 
+const (
+	kindSymlink   = "symbolic link"
+	kindFolder    = "folder"
+	kindFile      = "file"
+	kindDeleted   = "deleted file"
+	kindUnderLink = "file under a symbolic link"
+)
+
 func kindOf(e gitrepo.Entry) string {
 	switch {
 	case e.Mode == "120000":
-		return "symlink"
+		return kindSymlink
 	case e.Type == "commit":
 		return "submodule"
+	case e.Type == "tree":
+		return kindFolder
+	case e.Type == "blob":
+		return kindFile
 	default:
 		return e.Type
 	}

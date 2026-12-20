@@ -166,7 +166,7 @@ func (r *Report) checkApprovedFolder(src Source, root string, want map[string]ow
 	}
 	for _, e := range entries {
 		switch {
-		case e.kind != "file":
+		case e.kind != kindFile:
 			r.add(Invalid, "INT-19", e.path, "is a %s; everything under %s/ must be a regular file or a folder, never a link, so put the file itself there", e.kind, root)
 		case want[e.path].scenario == "" && !r.Incomplete():
 			r.add(Invalid, "INT-19", e.path, "no scenario or table of the listed specifications that sets transcript: true or approved_log: true owns this file (an approved transcript is %s/<specification id>/<scenario id>%s, an approved log %s/<specification id>/<scenario or table id>%s); remove it, or opt its scenario in", root, model.TranscriptSuffix, root, model.ApprovedLogSuffix)
@@ -188,7 +188,7 @@ func (s *CommitSource) listUnder(dir string) ([]listedEntry, error) {
 			continue
 		}
 		e := s.tree[p]
-		kind := "file"
+		kind := kindFile
 		if !e.Regular() {
 			kind = kindOf(e)
 		}
@@ -250,7 +250,7 @@ func (s WorkTreeSource) listUnder(dir string) ([]listedEntry, error) {
 					return err
 				}
 			case fi.Mode().IsRegular():
-				out = append(out, listedEntry{path: p, kind: "file"})
+				out = append(out, listedEntry{path: p, kind: kindFile})
 			default:
 				out = append(out, listedEntry{path: p, kind: describeKind(fi.Mode())})
 			}
@@ -266,11 +266,11 @@ func (s WorkTreeSource) listUnder(dir string) ([]listedEntry, error) {
 func describeKind(m fs.FileMode) string {
 	switch {
 	case m&fs.ModeSymlink != 0:
-		return "symlink"
+		return kindSymlink
 	case m.IsDir():
-		return "folder"
+		return kindFolder
 	case m.IsRegular():
-		return "file"
+		return kindFile
 	}
 	return "special file (" + m.Type().String() + ")"
 }

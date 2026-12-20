@@ -262,7 +262,7 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 	}
 	root := path.Dir(configPath)
 	if root == "." || root == "" {
-		return nil, fmt.Errorf("configuration %q must sit inside a protected root directory", configPath)
+		return nil, fmt.Errorf("configuration %q must sit inside a protected root folder", configPath)
 	}
 
 	_, inBase := bt[configPath]

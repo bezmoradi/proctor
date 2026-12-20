@@ -352,7 +352,7 @@ scenarios:
             $.stdout_json.report.findings[0].message: "listed in the manifest but not found (paths must match byte for byte)"
             $.stdout_json.report.findings[4].message: "the specification defines no scenarios"
           matches:
-            $.stdout_json.report.findings[1].message: "specifications\\[2\\]: path \"\\.\\./run/specs/run\\.yaml\" leaves its directory.*"
+            $.stdout_json.report.findings[1].message: "specifications\\[2\\]: path \"\\.\\./run/specs/run\\.yaml\" leaves its folder.*"
             $.stdout_json.report.findings[2].message: "specifications\\[3\\]: path \"/etc/hosts\\.yaml\" is absolute.*"
             $.stdout_json.report.findings[3].message: "specifications\\[4\\]: path \"specs/\\./ok\\.yaml\" is not in clean form.*"
           length:
@@ -632,7 +632,7 @@ scenarios:
             $.stdout_json.report.findings[11].message: "app_logs.levels[2] is empty"
             $.stdout_json.report.findings[12].message: "identity_check needs an http driver"
             $.stdout_json.report.findings[14].message: "identity_check.user_id: JSONPath \"id\" must start with $"
-            $.stdout_json.report.findings[15].message: "environment.up: path \"../outside/up.sh\" leaves its directory"
+            $.stdout_json.report.findings[15].message: "environment.up: path \"../outside/up.sh\" leaves its folder"
             $.stdout_json.report.findings[16].message: "environment.down is required"
             $.stdout_json.report.findings[17].message: "environment.instances.max must be from 1 to 32, got 33"
           matches:
@@ -1178,7 +1178,7 @@ scenarios:
           equal:
             $.exit_code: 3
             $.stdout_json.result: "invalid"
-            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-01, path: proctor/environments/selfcheck/validation-discovery-path/proctor.yaml, message: "discovery: path \"../discovery.yaml\" leaves its directory; give a path relative to proctor/environments/selfcheck/validation-discovery-path/, such as discovery: discovery.yaml" }
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-01, path: proctor/environments/selfcheck/validation-discovery-path/proctor.yaml, message: "discovery: path \"../discovery.yaml\" leaves its folder; give a path relative to proctor/environments/selfcheck/validation-discovery-path/, such as discovery: discovery.yaml" }
           length:
             $.stdout_json.report.findings: 1
       - id: collide
@@ -1385,7 +1385,7 @@ scenarios:
             $.stdout_json.report.findings[37]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[5] (table DC-T04): domain h: file.from names proctor/environments/selfcheck/validation-discovery-cases/environments/none.yaml, which isn't there; create it, or correct the path" }
             $.stdout_json.report.findings[38]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[5] (table DC-T04): max_discard is NaN; give a number from 0 to 1, the most of the generated cases the checks may refuse" }
             $.stdout_json.report.findings[39]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[6] (table DC-T01): domain said: file.from is required: a YAML file under proctor/environments/selfcheck/validation-discovery-cases/environments/ that the edits start from" }
-            $.stdout_json.report.findings[40]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[6] (table DC-T01): domain word: file.from: path \"../outside.yaml\" leaves its directory; give a path relative to proctor/environments/selfcheck/validation-discovery-cases/, under environments/" }
+            $.stdout_json.report.findings[40]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[6] (table DC-T01): domain word: file.from: path \"../outside.yaml\" leaves its folder; give a path relative to proctor/environments/selfcheck/validation-discovery-cases/, under environments/" }
           length:
             $.stdout_json.report.findings: 41
 
