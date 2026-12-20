@@ -255,6 +255,11 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 			}
 			if errors.Is(ctx.Err(), context.Canceled) {
 				sr.Reason = ReasonAborted
+				sr.Message += fmt.Sprintf("; the run was interrupted %s into the step", time.Since(start).Round(time.Millisecond))
+				if sampled {
+					sr.Message += fmt.Sprintf(", after %d samples; the last sample is shown", n-1)
+					r.showLastSample(&sr, last, op, t)
+				}
 			}
 			return sr
 		}
@@ -298,7 +303,8 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 			timer.Stop()
 			sr.DurationMS = millis(time.Since(start))
 			sr.Result, sr.Reason = Error, ReasonAborted
-			sr.Message = fmt.Sprintf("the run was interrupted after %d samples", n)
+			sr.Message = fmt.Sprintf("the run was interrupted %s into the step, after %d samples; the last sample is shown", time.Since(start).Round(time.Millisecond), n)
+			r.showLastSample(&sr, last, op, t)
 			return sr
 		case <-timer.C:
 		}
@@ -318,20 +324,7 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 	r.keepFact(&sr, last.fact, op.Redact, t)
 	sr.Result = Pass
 	if t.mode == modeNever {
-		for i := range last.asserts {
-			a := &last.asserts[i]
-			switch {
-			case a.vacuous:
-			case last.pass:
-				a.Result = Fail
-				a.Message = "held, but never requires that the expectations don't all hold"
-			case a.Result != Pass:
-				a.Result = Pass
-				a.Message = "did not hold, as never requires: " + a.Message
-			default:
-				a.Message = "held, but not together with every other expectation"
-			}
-		}
+		judgeNever(last)
 		switch {
 		case last.vacuous:
 			sr.Result = Fail
@@ -921,4 +914,29 @@ func hasControl(s string) bool {
 		}
 	}
 	return false
+}
+
+func judgeNever(last sampleResult) {
+	for i := range last.asserts {
+		a := &last.asserts[i]
+		switch {
+		case a.vacuous:
+		case last.pass:
+			a.Result = Fail
+			a.Message = "held, but never requires that the expectations don't all hold"
+		case a.Result != Pass:
+			a.Result = Pass
+			a.Message = "did not hold, as never requires: " + a.Message
+		default:
+			a.Message = "held, but not together with every other expectation"
+		}
+	}
+}
+
+func (r *Runner) showLastSample(sr *StepResult, last sampleResult, op protocol.Operation, t timing) {
+	r.keepFact(sr, last.fact, op.Redact, t)
+	if t.mode == modeNever {
+		judgeNever(last)
+	}
+	sr.Assertions = append(sr.Assertions, last.asserts...)
 }

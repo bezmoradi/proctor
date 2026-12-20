@@ -133,6 +133,10 @@ drivers:
           program: sh
           args: [proctor/environments/selfcheck/discover-tampered/run.sh, proctor/environments/selfcheck/discover-tampered/proctor.yaml]
           kind: observe
+        run-interrupted:
+          program: sh
+          args: [proctor/environments/selfcheck/run-interrupted/run.sh]
+          kind: observe
         discover-seq-batch:
           program: sh
           args: [proctor/environments/selfcheck/discover-seq-batch/run.sh, proctor/environments/selfcheck/discover-seq-batch/proctor.yaml]

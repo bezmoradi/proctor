@@ -546,3 +546,29 @@ scenarios:
             $.stdout_text: "run exit 0\nREJECTED ("
           matches:
             $.stdout_text: "(?s).*1 scenario didn't pass: OS-00[23] NOT_RUN \\(os_not_listed: its os doesn't list the system the run was on, so nothing shows it passes\\).*"
+
+  - id: RST-018
+    name: an interrupted run records the step each unfinished scenario was on, how long that step had run, and an eventually step's last sample, as a failure does
+    steps:
+      - id: interrupt
+        do: cli.run
+        with: { command: run-interrupted }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.aborted: true
+            $.stdout_json.scenarios[0].result: ERROR
+            $.stdout_json.scenarios[0].reason: aborted
+            $.stdout_json.scenarios[0].steps[1].id: settle
+            $.stdout_json.scenarios[0].steps[1].result: ERROR
+            $.stdout_json.scenarios[0].steps[1].reason: aborted
+            $.stdout_json.scenarios[0].steps[1].cause: interrupted
+            $.stdout_json.scenarios[0].steps[1].assertions[1]: { kind: equal, target: $.stdout_text, expected: "settled\n", actual: "pending\n", present: true, result: FAIL, message: value differs, differences: ["the texts first differ at line 1, column 1 (byte 0 of 8): expected \"settled\\n\", got \"pending\\n\""] }
+            $.stdout_json.scenarios[1].result: NOT_RUN
+            $.stdout_json.scenarios[1].reason: aborted
+          matches:
+            $.stdout_json.scenarios[0].steps[1].message: "^(the driver was stopped because call was cancelled; )?the run was interrupted [0-9.]+m?s into the step, after [1-9][0-9]* samples; the last sample is shown$"
+            $.stderr_text: "(?s)run exit 2\n.*\n           ERROR    settle  cli\\.run: [^\n]*\\(aborted, cause interrupted\\)\n                    [^\n]*the run was interrupted [0-9.]+m?s into the step, after [1-9][0-9]* samples; the last sample is shown\n                    equal \\$\\.stdout_text: value differs: expected \"settled\\\\n\", got \"pending\\\\n\"\n.*"
+          at_least:
+            $.stdout_json.scenarios[0].steps[1].duration_ms: 500
