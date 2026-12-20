@@ -202,7 +202,7 @@ var features = []feature{
 	{"drivers.image_close_grace", "0.8.0"},
 	{"drivers.image_pin", "0.8.0"},
 	{"drivers.in_images", "0.8.0"},
-	{"drivers.kind_once", "0.9.0"},
+	{"drivers.kind_always", "0.25.0"},
 	{"drivers.missing_binding", "0.8.0"},
 	{"drivers.open_on_as", "0.8.0"},
 	{"drivers.own_session", "0.15.1"},

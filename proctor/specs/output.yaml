@@ -11,3 +11,27 @@ scenarios:
           contains:
             $.stdout_text: "RESULT: PASSED (exit 0, local, non-authoritative)\n3 passes relied on sampling, each still a PASS: EV-001 (an eventually step passed on a later sample, not its first); CON-001 (a consistently or never step checked only its samples, TIME-05); BOTH-001 (both); the report's summary.passes_with_help lists each step\n"
           excludes: { $.stdout_text: "Note: " }
+
+  - id: OUT-002
+    name: the Drivers list names every official driver's kind and pads the names to the longest one
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/output-drivers/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          matches:
+            $.stdout_text: "(?s).*\nDrivers:\n  cli                  official cli [^ \n]+  sha256 [0-9a-f]{16}[^\n]*\n  release_notes_reader official cli [^ \n]+  sha256 [0-9a-f]{16}[^\n]*\n.*"
+
+  - id: OUT-009
+    name: a run on several instances lists a driver whose line and proofs are the same on every instance once, with its proofs
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/instances/proctor.yaml, --instances, "2"] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          matches:
+            $.stdout_text: "(?s).*\nDrivers:\n  cli   official cli [^ \n]+  sha256 [0-9a-f]{16}  started in [^\n]*  \\(all instances\\)\n        proof observe_files: proven [^\n]*\n        proof sandbox: unproven [^\n]*\n  cli_b official cli [^ \n]+  sha256 [0-9a-f]{16}  started in [^\n]*  \\(all instances\\)\n        proof observe_files: proven [^\n]*\n        proof sandbox: unproven [^\n]*\nSpecifications: .*"

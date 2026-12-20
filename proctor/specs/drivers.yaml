@@ -115,7 +115,7 @@ scenarios:
           contains:
             $.stdout_text: "RESULT: PASSED"
           matches:
-            $.stdout_text: "(?s).*Drivers:\n  cli +official [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  db +official postgres [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  ddb +official dynamodb [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  docker +official [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  http +official [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  mail +official fake [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  otel +official [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  pay +official fake [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  redis +official [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  sqs +official [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  web +official browser [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  ws +official [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\nSpecifications: .*"
+            $.stdout_text: "(?s).*Drivers:\n  cli +official cli [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  db +official postgres [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  ddb +official dynamodb [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  docker +official docker [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  http +official http [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  mail +official fake [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  otel +official otel [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  pay +official fake [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  redis +official redis [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  sqs +official sqs [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  web +official browser [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\n  ws +official ws [^ \\n]+  sha256 [0-9a-f]{16}[^\\n]*\\nSpecifications: .*"
 
   - id: DRV-008
     name: validate shows the http, docker, sqs and browser drivers refusing a bad policy

@@ -226,71 +226,78 @@ func writeDrivers(w io.Writer, drivers []runner.DriverInfo) {
 		return
 	}
 	fmt.Fprintln(w, "Drivers:")
+	width := 0
 	seen := map[int]bool{}
 	for _, d := range drivers {
 		seen[d.Instance] = true
+		width = max(width, len(safe(d.Name)))
 	}
 	many := len(seen) > 1
-	in := map[string]map[int]bool{}
-	starts := map[string][]int64{}
-	for _, d := range drivers {
-		if len(d.Proofs) == 0 {
-			l := driverLine(d)
-			if in[l] == nil {
-				in[l] = map[int]bool{}
-			}
-			in[l][d.Instance] = true
-			starts[l] = append(starts[l], d.StartMS)
-		}
-	}
-	shared := func(d runner.DriverInfo) bool {
-		return many && len(d.Proofs) == 0 && len(in[driverLine(d)]) == len(seen)
-	}
-	shown := map[string]bool{}
-	for _, d := range drivers {
-		if l := driverLine(d); shared(d) && !shown[l] {
-			shown[l] = true
-			fmt.Fprintln(w, l+startText(starts[l]...)+"  (all instances)")
-		}
-	}
-	for _, d := range drivers {
-		if shared(d) {
-			continue
-		}
-		line := driverLine(d) + startText(d.StartMS)
-		if many {
-			line += fmt.Sprintf("  (instance %d)", d.Instance)
-		}
-		fmt.Fprintln(w, line)
+	block := func(d runner.DriverInfo) string {
+		lines := []string{driverLine(d, width)}
 		for _, p := range d.Proofs {
 			if p.Failed() {
 				continue
 			}
-			line := fmt.Sprintf("  %-14s proof %s: %s", "", safe(p.Name), safe(p.Status))
+			line := fmt.Sprintf("  %-*s proof %s: %s", width, "", safe(p.Name), safe(p.Status))
 			if p.Detail != "" {
 				line += " (" + safe(p.Detail) + ")"
 			}
-			fmt.Fprintln(w, line)
+			lines = append(lines, line)
+		}
+		return strings.Join(lines, "\n")
+	}
+	in := map[string]map[int]bool{}
+	starts := map[string][]int64{}
+	for _, d := range drivers {
+		b := block(d)
+		if in[b] == nil {
+			in[b] = map[int]bool{}
+		}
+		in[b][d.Instance] = true
+		starts[b] = append(starts[b], d.StartMS)
+	}
+	shared := func(b string) bool { return many && len(in[b]) == len(seen) }
+	shown := map[string]bool{}
+	for _, d := range drivers {
+		b := block(d)
+		if shared(b) {
+			if shown[b] {
+				continue
+			}
+			shown[b] = true
+			head, rest, _ := strings.Cut(b, "\n")
+			fmt.Fprintln(w, head+startText(starts[b]...)+"  (all instances)")
+			if rest != "" {
+				fmt.Fprintln(w, rest)
+			}
+			continue
+		}
+		head, rest, _ := strings.Cut(b, "\n")
+		line := head + startText(d.StartMS)
+		if many {
+			line += fmt.Sprintf("  (instance %d)", d.Instance)
+		}
+		fmt.Fprintln(w, line)
+		if rest != "" {
+			fmt.Fprintln(w, rest)
 		}
 	}
 }
 
-func driverLine(d runner.DriverInfo) string {
+func driverLine(d runner.DriverInfo, width int) string {
 	if d.Official != "" {
 		sum := d.SHA256
 		if len(sum) > 16 {
 			sum = sum[:16]
 		}
-		kind, origin := "", ""
-		if d.Name != d.Official {
-			kind = " " + safe(d.Official)
-		}
+		origin := ""
 		if d.Origin != runner.OriginOfficial {
 			origin = "  " + safe(orDash(d.Origin))
 		}
-		return fmt.Sprintf("  %-14s official%s %s%s  sha256 %s", safe(d.Name), kind, safe(orDash(d.Version)), origin, safe(orDash(sum)))
+		return fmt.Sprintf("  %-*s official %s %s%s  sha256 %s", width, safe(d.Name), safe(d.Official), safe(orDash(d.Version)), origin, safe(orDash(sum)))
 	}
-	line := fmt.Sprintf("  %-14s %s  %s", safe(d.Name), safe(programOf(d)), safe(orDash(d.Version)))
+	line := fmt.Sprintf("  %-*s %s  %s", width, safe(d.Name), safe(programOf(d)), safe(orDash(d.Version)))
 	if d.SourceCommit != "" {
 		line += "  source from base " + safe(shortCommit(d.SourceCommit))
 	}
