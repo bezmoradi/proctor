@@ -30,6 +30,7 @@ const (
 	instancesRule     = "ENV-02"
 	checkoutsDir      = "checkouts"
 	checkoutRecord    = "checkout"
+	checkoutsLock     = "checkouts.lock"
 	maxCheckoutRecord = 4 << 10
 	checkoutKey       = 16
 	sharedDir         = "shared"
@@ -279,6 +280,11 @@ func checkoutFolder(base, repoDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	release, err := lifecycle.Lock(context.Background(), filepath.Join(base, checkoutsLock))
+	if err != nil {
+		return "", fmt.Errorf("the lock on %s: %w", checkoutsDir, err)
+	}
+	defer release()
 	sum := sha256.Sum256([]byte(root))
 	dir := filepath.Join(base, checkoutsDir)
 	here := filepath.Join(dir, hex.EncodeToString(sum[:])[:checkoutKey])
@@ -320,6 +326,11 @@ func recordedCheckout(here string) (string, error) {
 }
 
 func pruneCheckouts(base string) error {
+	release, err := lifecycle.Lock(context.Background(), filepath.Join(base, checkoutsLock))
+	if err != nil {
+		return nil
+	}
+	defer release()
 	locks, err := filepath.Glob(filepath.Join(base, "slot-*.lock"))
 	if err != nil {
 		return err
@@ -591,7 +602,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	var slots *lifecycle.Slots
 	if o.reuse > 0 {
 		var busy bool
-		slots, busy, err = lifecycle.AcquireSlot(base, o.reuse)
+		slots, busy, err = acquireSlot(base, o.reuse)
 		switch {
 		case err != nil:
 			return setup(exitError, "instance slots: "+err.Error())

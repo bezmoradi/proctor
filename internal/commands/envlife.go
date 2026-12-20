@@ -240,6 +240,13 @@ func slotHome(base string, slot int) string {
 	return filepath.Join(base, model.InstanceNumber(slot))
 }
 
+func acquireSlot(base string, n int) (*lifecycle.Slots, bool, error) {
+	if err := pruneCheckouts(base); err != nil {
+		return nil, false, err
+	}
+	return lifecycle.AcquireSlot(base, n)
+}
+
 func takeSlots(base string, asked, limit int, config, need string) (*lifecycle.Slots, int, string) {
 	if err := pruneCheckouts(base); err != nil {
 		return nil, exitError, "instance slots: " + err.Error()
