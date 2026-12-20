@@ -629,6 +629,7 @@ func selectScenarios(rep *integrity.Report, only []string, rerun string) ([]runn
 	for _, id := range only {
 		add(id)
 	}
+	fromReport := map[string]bool{}
 	if rerun != "" {
 		prev, err := readReport(rerun)
 		if err != nil {
@@ -637,6 +638,9 @@ func selectScenarios(rep *integrity.Report, only []string, rerun string) ([]runn
 		n := 0
 		for _, sc := range prev.Scenarios {
 			if sc.Result != runner.Pass {
+				if !want[strings.TrimSpace(sc.ID)] {
+					fromReport[strings.TrimSpace(sc.ID)] = true
+				}
 				add(sc.ID)
 				n++
 			}
@@ -675,14 +679,25 @@ func selectScenarios(rep *integrity.Report, only []string, rerun string) ([]runn
 		sel.Selected += len(cp.Scenarios)
 		out = append(out, runner.SpecFile{Path: f.Path, Spec: &cp})
 	}
-	var unknown []string
+	var unknown, gone []string
 	for _, id := range order {
-		if !matched[id] {
+		switch {
+		case matched[id]:
+		case fromReport[id]:
+			gone = append(gone, id)
+		default:
 			unknown = append(unknown, id)
 		}
 	}
+	var problems []string
 	if len(unknown) > 0 {
-		return nil, nil, fmt.Errorf("no scenario, table, table case or specification is named %s", strings.Join(unknown, ", "))
+		problems = append(problems, fmt.Sprintf("--only names %s, but no scenario, table, table case or specification has that id", strings.Join(unknown, ", ")))
+	}
+	if len(gone) > 0 {
+		problems = append(problems, fmt.Sprintf("--rerun-failed %s names %s, which no listed specification holds any longer; run the whole suite, or give --only the ids to run", rerun, strings.Join(gone, ", ")))
+	}
+	if len(problems) > 0 {
+		return nil, nil, errors.New(strings.Join(problems, "; "))
 	}
 	return out, sel, nil
 }
