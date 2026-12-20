@@ -89,8 +89,15 @@ func Execute(args []string, stdout, stderr io.Writer) int {
 		return int(code)
 	default:
 		path := cmd.CommandPath()
-		fmt.Fprintf(stderr, "%s: %s\nRun '%s --help' for usage.\n", path, safe(err.Error()), path)
-		return exitInvalid
+		if _, refused := errors.AsType[*startRefusal](err); refused {
+			fmt.Fprintf(stderr, "%s: %s\n", path, safe(err.Error()))
+		} else {
+			fmt.Fprintf(stderr, "%s: %s\nRun '%s --help' for usage.\n", path, safe(err.Error()), path)
+		}
+		if !wantsJSON(cmd, args) {
+			return exitInvalid
+		}
+		return refusedBeforeStart(cmd, err.Error(), stdout, stderr)
 	}
 }
 
@@ -112,14 +119,12 @@ Exit codes: 0 passed, 1 failed, 2 error, 3 invalid, 4 integrity violation.`,
 					msg = blankArg(args)
 				}
 				if msg != "" {
-					fmt.Fprintf(stderr, "%s: %s\n", cmd.CommandPath(), safe(msg))
-					return exitCode(exitInvalid)
+					return &startRefusal{msg}
 				}
 			}
 			top, err := resolveConfig(cmd, stderr)
 			if err != nil {
-				fmt.Fprintf(stderr, "%s: %s\n", cmd.CommandPath(), safe(err.Error()))
-				return exitCode(exitInvalid)
+				return &startRefusal{err.Error()}
 			}
 			if wantsUpdateCheck(cmd) {
 				u.start(cmd, top)

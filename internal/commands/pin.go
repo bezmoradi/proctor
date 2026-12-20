@@ -68,10 +68,12 @@ type pinDriver struct {
 }
 
 type pinResult struct {
-	Config  string      `json:"config"`
-	Drivers []pinDriver `json:"drivers"`
-	Written bool        `json:"written"`
-	Result  string      `json:"result"`
+	Config   string      `json:"config"`
+	Drivers  []pinDriver `json:"drivers"`
+	Written  bool        `json:"written"`
+	Result   string      `json:"result"`
+	ExitCode int         `json:"exit_code"`
+	Errors   []string    `json:"errors,omitempty"`
 }
 
 func newDriversCmd(stdout, stderr io.Writer) *cobra.Command {
@@ -139,19 +141,23 @@ GITHUB_ACTIONS is set.`,
 
 func driversPin(o pinOptions, names []string, stdout, stderr io.Writer) int {
 	res := pinResult{Config: o.config}
-	err := pinRun(o, names, &res, stderr)
+	rec := &lineRecorder{w: stderr}
+	err := pinRun(o, names, &res, rec)
 	var f *pinFailure
 	code := exitOK
 	switch {
 	case err == nil:
 	case errors.As(err, &f):
 		code = f.code
-		fmt.Fprintln(stderr, "proctor drivers pin: "+safe(f.msg))
+		fmt.Fprintln(rec, "proctor drivers pin: "+safe(f.msg))
 	default:
 		code = exitError
-		fmt.Fprintln(stderr, "proctor drivers pin: "+safe(err.Error()))
+		fmt.Fprintln(rec, "proctor drivers pin: "+safe(err.Error()))
 	}
-	res.Result = resultName(code)
+	for _, l := range rec.lines {
+		res.Errors = append(res.Errors, strings.TrimPrefix(l, "proctor drivers pin: "))
+	}
+	res.Result, res.ExitCode = resultName(code), code
 	if res.Drivers == nil {
 		res.Drivers = []pinDriver{}
 	}
@@ -236,7 +242,7 @@ func pinRun(o pinOptions, names []string, res *pinResult, stderr io.Writer) erro
 	rep := integrity.LoadConfig(integrity.WorkTreeSource{Root: repoDir}, config)
 	if rep.Config == nil {
 		for _, f := range rep.Findings {
-			fmt.Fprintf(stderr, "proctor drivers pin: %s %s\n", safe(f.Rule), safe(strings.TrimPrefix(f.Path+": ", ": ")+f.Message))
+			fmt.Fprintf(stderr, "proctor drivers pin: %s: %s\n", safe(f.Rule), safe(strings.TrimPrefix(f.Path+": ", ": ")+f.Message))
 		}
 		return pinFail(exitInvalid, "%s doesn't decode, so its drivers can't be started", config)
 	}
@@ -304,6 +310,7 @@ func resolveTag(ctx context.Context, docker string, d *pinDriver) error {
 	sum := sha256.Sum256(out.Bytes())
 	d.Digest = "sha256:" + hex.EncodeToString(sum[:])
 	d.Image = d.reference + "@" + d.Digest
+	d.Platforms = []string{}
 	var m struct {
 		Manifests []struct {
 			Platform *struct {

@@ -51,14 +51,15 @@ func newValidateCmd(stdout, stderr io.Writer) *cobra.Command {
 
 func validate(o validateOptions, stdout, stderr io.Writer) int {
 	c, commit := o.common, o.commit
+	refuse := func(msg string) int {
+		return refuseCommand(stdout, stderr, "proctor validate", c.json, exitInvalid, msg)
+	}
 	if o.set("reuse-instance") {
 		if commit != "" {
-			fmt.Fprintf(stderr, "proctor validate: --reuse-instance starts the drivers with the binding and PROCTOR_ENV_FILE that instance's up script wrote, on the working tree, so it doesn't go with --commit (%s)\n", keptRule)
-			return exitInvalid
+			return refuse("--reuse-instance starts the drivers with the binding and PROCTOR_ENV_FILE that instance's up script wrote, on the working tree, so it doesn't go with --commit (" + keptRule + ")")
 		}
 		if msg := instanceFlagRefusal("reuse-instance", o.instance); msg != "" {
-			fmt.Fprintln(stderr, "proctor validate: "+msg)
-			return exitInvalid
+			return refuse(msg)
 		}
 	}
 	repoDir, inGit := "", true
@@ -67,11 +68,9 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 		var plain *gitrepo.NotRepositoryError
 		switch {
 		case !errors.As(err, &plain):
-			fmt.Fprintf(stderr, "proctor validate: -r: %s\n", safe(err.Error()))
-			return exitInvalid
+			return refuse("-r: " + err.Error())
 		case commit != "":
-			fmt.Fprintf(stderr, "proctor validate: -r: %s; --commit reads Git, so give -r a folder inside a Git repository, or leave --commit out to read the folder as it is\n", safe(err.Error()))
-			return exitInvalid
+			return refuse("-r: " + err.Error() + "; --commit reads Git, so give -r a folder inside a Git repository, or leave --commit out to read the folder as it is")
 		}
 		repoDir, inGit = plain.Dir, false
 	} else {
@@ -83,8 +82,7 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 	if commit != "" {
 		cs, err = integrity.NewCommitSource(repo, commit)
 		if err != nil {
-			fmt.Fprintf(stderr, "proctor validate: --commit: %s\n", safe(err.Error()))
-			return exitInvalid
+			return refuse("--commit: " + err.Error())
 		}
 		src = cs
 	}

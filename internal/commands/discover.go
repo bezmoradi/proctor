@@ -85,8 +85,8 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	}
 	if o.report != "" {
 		if err := checkReportPath(o.report); err != nil {
-			fmt.Fprintln(stderr, "proctor discover: --report "+safe(err.Error()))
-			return exitInvalid
+			o.report = ""
+			return refuse("--report " + err.Error())
 		}
 	}
 	if o.badFlags != "" {

@@ -77,7 +77,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	}()
 	refuse := func(msg string) int {
 		fmt.Fprintln(stderr, "proctor mutate: "+safe(msg))
-		return reportRefusal("proctor mutate", o.report, false, false, exitInvalid, msg, stdout, stderr)
+		return reportRefusal("proctor mutate", o.report, false, o.json, exitInvalid, msg, stdout, stderr)
 	}
 	if o.authoritative {
 		return refuse("--authoritative isn't available: mutate runs in local mode only, and an authoritative run doesn't run mutants (OD-15)")
@@ -87,8 +87,8 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	}
 	if o.report != "" {
 		if err := checkReportPath(o.report); err != nil {
-			fmt.Fprintln(stderr, "proctor mutate: --report "+safe(err.Error()))
-			return exitInvalid
+			o.report = ""
+			return refuse("--report " + err.Error())
 		}
 	}
 	if o.badFlags != "" {
@@ -177,7 +177,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 			return refuse(err.Error())
 		}
 		fmt.Fprintln(stderr, "proctor mutate: "+safe(err.Error()))
-		return reportRefusal("proctor mutate", o.report, false, false, exitError, err.Error(), stdout, stderr)
+		return reportRefusal("proctor mutate", o.report, false, o.json, exitError, err.Error(), stdout, stderr)
 	}
 	fillMutateTails(out, ci.opt.Scrub)
 	aborted := ctx.Err() != nil

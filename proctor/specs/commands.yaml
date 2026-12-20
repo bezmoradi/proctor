@@ -1172,6 +1172,95 @@ scenarios:
             $.exit_code: 0
             $.stdout_text: "proctor run: --report proctor/r.json is inside the protected paths of proctor/proctor.yaml; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository\nexit 3\nproctor mutate: --report .github/r.json is inside the protected paths of proctor/proctor.yaml; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository\nexit 3\nproctor discover: --report ../r.json (proctor/r.json from the repository's top level) is inside the protected paths of proctor/proctor.yaml; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository\nexit 3\nlisted 1\n"
 
+  - id: CMD-038
+    name: with --json, a command refused before it starts, for a flag it doesn't know or whose value it can't take or an argument it doesn't take, prints one JSON document on stdout with result, exit_code and errors, and its message on stderr
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-proctor, args: [validate, --json, --nope] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json: { result: invalid, exit_code: 3, errors: ["unknown flag: --nope"] }
+            $.stderr_text: "proctor validate: unknown flag: --nope\nRun 'proctor validate --help' for usage.\n"
+      - id: diff
+        do: cli.run
+        with: { command: commands-proctor, args: [diff, --json, -c, ""] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json: { result: invalid, exit_code: 3, errors: ["--config needs a value, got \"\""] }
+            $.stderr_text: "proctor diff: --config needs a value, got \"\"\n"
+      - id: run
+        do: cli.run
+        with: { command: commands-proctor, args: [run, --json, extra] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.exit_code: 3
+            $.stdout_json.mode: local
+            $.stdout_json.errors: ["takes no arguments, got \"extra\""]
+            $.stdout_json.trust.authoritative: false
+            $.stdout_json.summary.scenarios: 0
+            $.stdout_json.scenarios: []
+            $.stderr_text: "proctor run: takes no arguments, got \"extra\"\nRun 'proctor run --help' for usage.\n"
+      - id: mutate
+        do: cli.run
+        with: { command: commands-proctor, args: [mutate, --json, --nope] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.mode: local
+            $.stdout_json.errors: ["unknown flag: --nope"]
+            $.stderr_text: "proctor mutate: unknown flag: --nope\nRun 'proctor mutate --help' for usage.\n"
+      - id: discover
+        do: cli.run
+        with: { command: commands-proctor, args: [discover, --json, --up-timeout, soon] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.mode: local
+            $.stdout_json.errors: ["invalid argument \"soon\" for \"--up-timeout\" flag: time: invalid duration \"soon\""]
+      - id: drivers-pin
+        do: cli.run
+        with: { command: pin-flags, args: [--json, --nope] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json: { config: proctor/proctor.yaml, drivers: [], written: false, result: invalid, exit_code: 3, errors: ["unknown flag: --nope"] }
+      - id: env-up
+        do: cli.run
+        with: { command: commands-proctor, args: [env, up, --json, --instance=one] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json: { command: env up, result: invalid, exit_code: 3, errors: ["invalid argument \"one\" for \"--instance\" flag: strconv.ParseInt: parsing \"one\": invalid syntax"] }
+      - id: env-status
+        do: cli.run
+        with: { command: commands-proctor, args: [env, status, --json, extra] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json: { command: env status, result: invalid, exit_code: 3, errors: ["takes no arguments, got \"extra\""] }
+      - id: report-show
+        do: cli.run
+        with: { command: commands-proctor, args: [report, show, --json, --nope] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json: { result: invalid, exit_code: 3, errors: ["unknown flag: --nope"] }
+      - id: version
+        do: cli.run
+        with: { command: commands-proctor, args: [version, --nope, --json] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json: { result: invalid, exit_code: 3, errors: ["unknown flag: --nope"] }
+            $.stderr_text: "proctor version: unknown flag: --nope\nRun 'proctor version --help' for usage.\n"
+
   - id: CMD-039
     name: with --json, diff prints one JSON document on stdout for every refusal, plain or under a rule, listing the message in errors, starting with the rule's ID when it reports a rule's finding, and its message on stderr, and a comparison's result is compared, not passed, whatever it found
     steps:
@@ -1210,3 +1299,105 @@ scenarios:
             $.stdout_json.diff.scenarios: []
             $.stdout_json.diff.weakenings: []
           absent: [$.stdout_json.errors]
+
+  - id: CMD-040
+    name: with --json, every refusal and failure of validate, drivers pin, report show, version, mutate, discover and run, the lookup of the nearest configuration included, prints one JSON document on stdout that lists the message in errors, and a run's report lists no violation as [] and leaves out the tables, identity check and received folder it doesn't have
+    steps:
+      - id: validate-repo
+        do: cli.run
+        with: { command: commands-proctor, args: [validate, --json, -r, /proctor-selfcheck-nowhere] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json: { result: invalid, exit_code: 3, errors: ["-r: folder /proctor-selfcheck-nowhere doesn't exist"] }
+            $.stderr_text: "proctor validate: -r: folder /proctor-selfcheck-nowhere doesn't exist\n"
+      - id: validate-missing
+        do: cli.run
+        with: { command: commands-proctor, args: [validate, --json, -c, proctor/environments/selfcheck/nowhere/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 4
+            $.stdout_json.report.specifications: []
+            $.stdout_json.report.scenario_ids: []
+            $.stdout_json.report.unlisted: []
+            $.stdout_json.report.findings[0].rule: INT-01
+      - id: report-show
+        do: cli.run
+        with: { command: commands-report, args: [show, --json, HLT-001, /tmp/proctor-selfcheck-nowhere.json] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json: { result: invalid, exit_code: 3, errors: ["/tmp/proctor-selfcheck-nowhere.json doesn't exist"] }
+            $.stderr_text: "proctor report show: /tmp/proctor-selfcheck-nowhere.json doesn't exist\n"
+      - id: version
+        do: cli.run
+        with: { command: commands-proctor, args: [version, --features, --json] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json: { result: invalid, exit_code: 3, errors: ["--features and --json are two output forms; --json already lists the features"] }
+            $.stderr_text: "proctor version: --features and --json are two output forms; --json already lists the features\n"
+      - id: version-json
+        do: cli.run
+        with: { command: commands-proctor, args: [version, --json] }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json.result: passed, $.stdout_json.exit_code: 0 }
+      - id: mutate-report
+        do: cli.run
+        with: { command: commands-proctor, args: [mutate, --json, --report, /proctor-selfcheck-nowhere/r.json] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.errors: ["--report /proctor-selfcheck-nowhere/r.json: its folder /proctor-selfcheck-nowhere doesn't exist; create it first"]
+            $.stderr_text: "proctor mutate: --report /proctor-selfcheck-nowhere/r.json: its folder /proctor-selfcheck-nowhere doesn't exist; create it first\n"
+      - id: discover-report
+        do: cli.run
+        with: { command: commands-proctor, args: [discover, --json, --report, /proctor-selfcheck-nowhere/r.json] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.errors: ["--report /proctor-selfcheck-nowhere/r.json: its folder /proctor-selfcheck-nowhere doesn't exist; create it first"]
+      - id: pin
+        do: cli.run
+        with: { command: refusals, args: [json-pin] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json: { config: proctor/proctor.yaml, drivers: [], written: false, result: invalid, exit_code: 3, errors: ["proctor/proctor.yaml declares no driver \"nosuch\"; no repository driver it declares has an image"] }
+      - id: mutate
+        do: cli.run
+        with: { command: refusals, args: [json-mutate] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.mode: local
+            $.stdout_json.errors: ["proctor/proctor.yaml has no mutation key, so there are no mutants to run; add one that names the mutants file, as the mutation testing guide shows; see MUT-01"]
+      - id: nearest
+        do: cli.run
+        with: { command: refusals, args: [json-nearest] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.mode: local
+            $.stdout_json.summary.scenarios: 0
+          matches:
+            $.stdout_json.errors[0]: "^looking for the nearest proctor/proctor\\.yaml: lstat /.*/sub/proctor/proctor\\.yaml: not a directory; give -c$"
+          length: { $.stdout_json.errors: 1 }
+      - id: run
+        do: cli.run
+        with: { command: refusals, args: [json-run] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: error
+            $.stdout_json.violations: []
+          length: { $.stdout_json.drivers: 1 }
+          absent: [$.stdout_json.tables, $.stdout_json.identity_check, $.stdout_json.received]

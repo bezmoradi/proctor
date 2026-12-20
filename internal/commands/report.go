@@ -86,15 +86,16 @@ func readReport(path string) (*runner.Outcome, error) {
 }
 
 func reportShow(o reportOptions, args []string, stdout, stderr io.Writer) int {
+	refuse := func(msg string) int {
+		return refuseCommand(stdout, stderr, "proctor report show", o.json, exitInvalid, msg)
+	}
 	if len(args) < 2 {
-		fmt.Fprintln(stderr, "proctor report show: give the scenario, table or table case ids, then the JSON report proctor run wrote: proctor report show ID... REPORT")
-		return exitInvalid
+		return refuse("give the scenario, table or table case ids, then the JSON report proctor run wrote: proctor report show ID... REPORT")
 	}
 	ids, path := args[:len(args)-1], args[len(args)-1]
 	out, err := readReport(path)
 	if err != nil {
-		fmt.Fprintf(stderr, "proctor report show: %s\n", safe(err.Error()))
-		return exitInvalid
+		return refuse(err.Error())
 	}
 	var picked []runner.ScenarioResult
 	for _, id := range ids {
@@ -106,12 +107,11 @@ func reportShow(o reportOptions, args []string, stdout, stderr io.Writer) int {
 			}
 		}
 		if !found {
-			fmt.Fprintf(stderr, "proctor report show: %s has no scenario, table or table case %q\n", safe(path), safe(id))
-			return exitInvalid
+			return refuse(fmt.Sprintf("%s has no scenario, table or table case %q", path, id))
 		}
 	}
 	if o.json {
-		return writeJSON(stdout, stderr, "proctor report show", map[string]any{"report": path, "scenarios": picked}, exitOK)
+		return writeJSON(stdout, stderr, "proctor report show", map[string]any{"result": resultName(exitOK), "exit_code": exitOK, "report": path, "scenarios": picked}, exitOK)
 	}
 	for i, sc := range picked {
 		if i > 0 {

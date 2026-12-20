@@ -148,6 +148,25 @@ report-array)
 	echo '[1]' >"$tmp/report.json"
 	run proctor report show HLT-001 "$tmp/report.json"
 	;;
+json-pin)
+	commit one
+	proctor drivers pin --json nosuch
+	;;
+json-mutate)
+	commit one
+	proctor mutate --json --no-progress
+	;;
+json-nearest)
+	mkdir sub || exit 9
+	touch sub/proctor || exit 9
+	commit one
+	proctor run --json --no-progress -r sub
+	;;
+json-run)
+	sed 's|127.0.0.1:8080|127.0.0.1:9|' proctor/env/up.sh >"$tmp/up.sh" && cat "$tmp/up.sh" >proctor/env/up.sh || exit 9
+	commit one
+	proctor run --json --no-progress --ready-timeout 1s
+	;;
 *)
 	echo "run.sh: no case $1" >&2
 	exit 9

@@ -93,14 +93,23 @@ It is information only: the result stays PASS, because each such wait is written
 
 ## Reports
 
-Each command that takes `--json`, and `run`, `mutate` and `discover` with `--report`, writes one JSON document:
+Each command that takes `--json` prints exactly one JSON document on stdout, whatever the outcome, a refusal included, and `run`, `mutate` and `discover` with `--report` write it to that file:
 
 - `run --json` and a local `run --report` write [the run report](#the-run-report); `run --authoritative` writes [the authoritative report](#the-authoritative-report), and so does a [rehearsal](../guides/ci-github.md#rehearsing-a-run).
 - `validate --json` writes [the validate report](#the-validate-report).
 - `diff --json` writes [the diff report](#the-diff-report).
-- `mutate --report` writes [the mutate report](#the-mutate-report).
+- `mutate --json` and `mutate --report` write [the mutate report](#the-mutate-report).
 - `discover --json` and `discover --report` write [the discover report](#the-discover-report).
 - `env up --json`, `env down --json` and `env status --json` write [the env report](#the-env-report).
+- `drivers pin --json`, `report show --json` and `version --json` write [the other reports](#the-other-reports).
+
+Every document has `result`, the outcome's name, and `exit_code`, the [exit code](#exit-codes): `passed` (0), `failed` (1), `error` (2), `invalid` (3) or `integrity_violation` (4), unless a report's own table names other values.
+
+### Errors
+
+A command that refuses, or stops on an error, writes its messages on stderr, and with `--json` also lists them in the document's `errors`, a list of text: each message without its `proctor <command>: ` prefix. A message that reports a rule's finding starts with the rule's ID, such as `INT-08: commit "nope" isn't in this repository; check the name, or fetch the commit`; one that only names the rule it follows ends with it, such as `(ENV-06)`.
+
+A command refused before it starts, for a flag it doesn't know or whose value it can't take, an argument it doesn't take, or a nearest `proctor/proctor.yaml` it can't look for ([Commands and flags](cli.md#commands-and-flags)), writes the same document as a command that refuses once started: `run`, `mutate` and `discover` what a refused `run` writes, in `--report` too when that path can be written, an `env` command the env report, `drivers pin` the pin report, and `validate`, `diff`, `report show` and `version` only `result`, `exit_code` and `errors`.
 
 In the tables below, a field is always there unless its "When" column says otherwise, and a list that is always there is `[]` when it holds nothing, never `null`; any other field Proctor has nothing for may be empty, `null` or left out. A table case is listed among the scenarios with its `table`, and named `<table>/<case>` in a list of IDs.
 
@@ -454,10 +463,10 @@ A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fie
 | Field | Type | When | Meaning |
 |---|---|---|---|
 | `result`, `exit_code` | text, number | | as in the run report |
-| `mode` | text | | `local` |
-| `report` | object | | below |
+| `mode` | text | once it read the configuration | `local` |
+| `report` | object | once it read the configuration | below |
 | `drivers` | list of objects | `validate`, once the drivers started | [Drivers](#drivers) |
-| `errors` | list of text | `validate`, when the drivers couldn't check the steps | why |
+| `errors` | list of text | `validate`, when it was refused before it read the configuration, or the drivers couldn't check the steps | why ([Errors](#errors)) |
 | `git`, `note` | boolean, text | outside Git | `false`, and a note that the folder was read as it is |
 
 `report`:
@@ -482,7 +491,7 @@ A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fie
 | Field | Type | When | Meaning |
 |---|---|---|---|
 | `result`, `exit_code` | text, number | | `compared` (0) when the two sides were compared, whatever changed, so `weakenings` and `protected_changes` tell a script what it found; `invalid` (3) or `integrity_violation` (4) when they weren't |
-| `errors` | list of text | when they weren't compared | why: each message `diff` also wrote on stderr, without its `proctor diff: ` prefix, starting with the rule's ID when it reports a rule's finding, such as `INT-08: commit "nope" isn't in this repository; check the name, or fetch the commit` |
+| `errors` | list of text | when they weren't compared | why ([Errors](#errors)) |
 | `protected_changes`, `weakenings` | number | when compared | how many protected files changed, and how many weakenings there are |
 | `diff` | object | when compared | below |
 
@@ -503,7 +512,7 @@ A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fie
 
 ### The mutate report
 
-`mutate --report` ([Mutation testing](../guides/mutation-testing.md)):
+`mutate --json` and `mutate --report` ([Mutation testing](../guides/mutation-testing.md)). A run refused before its copies start writes what a refused `run` writes, with the reason in `errors`, and one stopped by `validate`'s findings writes the validate report's `report`.
 
 | Field | Type | When | Meaning |
 |---|---|---|---|
@@ -623,3 +632,19 @@ An instance `env status` lists:
 | `kept_problem` | text | when its record of being kept up can't be read | why |
 | `left_up` | boolean | when true | a run or `env up` started it and never ran its `down`; the next one to take the number runs `down` first |
 | `in_use` | boolean | when true | a run holds its number now |
+
+### The other reports
+
+`drivers pin --json` ([Pinning](../guides/repository-drivers.md#pinning)):
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `result`, `exit_code` | text, number | | as in the run report |
+| `config` | text | | the configuration it read |
+| `drivers` | list of objects | | each driver it checked, once every one started in its image: `name`, `was` (the image it named before), `image` (the image it names now), `digest`, `platforms` (those its image's index lists, empty for an image of one platform), `version` (the version the driver gave when it started), `start_ms` (how long it took to answer hello) and `status` (`changed` or `unchanged`) |
+| `written` | boolean | | whether it wrote the configuration |
+| `errors` | list of text | when it refused or failed | why ([Errors](#errors)) |
+
+`report show --json`: `result`, `exit_code`, `report` (the report read) and `scenarios`, each named scenario and table case as [the run report](#scenarios) gives it.
+
+`version --json`: `result`, `exit_code`, `version`, `protocol` (the [driver protocol version](driver-protocol.md#versions)) and `features`, an object from each feature's name to the release that brought it.

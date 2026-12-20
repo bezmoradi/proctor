@@ -3,7 +3,14 @@ package commands
 import (
 	"fmt"
 	"io"
+
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
+
+type startRefusal struct{ msg string }
+
+func (e *startRefusal) Error() string { return e.msg }
 
 func errorDoc(code int, msgs []string) map[string]any {
 	return map[string]any{"result": resultName(code), "exit_code": code, "errors": safeAll(msgs)}
@@ -17,4 +24,51 @@ func refuseCommand(stdout, stderr io.Writer, command string, asJSON bool, code i
 		return code
 	}
 	return writeJSON(stdout, stderr, command, errorDoc(code, msgs), code)
+}
+
+func wantsJSON(cmd *cobra.Command, args []string) bool {
+	f := cmd.Flags().Lookup("json")
+	if f == nil {
+		return false
+	}
+	if f.Changed {
+		return f.Value.String() == "true"
+	}
+	probe := pflag.NewFlagSet(cmd.Name(), pflag.ContinueOnError)
+	probe.ParseErrorsAllowlist.UnknownFlags = true
+	probe.SetOutput(io.Discard)
+	asJSON := probe.Bool("json", false, "")
+	if probe.Parse(args) != nil {
+		return false
+	}
+	return *asJSON
+}
+
+func refusedBeforeStart(cmd *cobra.Command, msg string, stdout, stderr io.Writer) int {
+	path := cmd.CommandPath()
+	switch {
+	case path == "proctor run" || path == "proctor mutate" || path == "proctor discover":
+		report := ""
+		if f := cmd.Flags().Lookup("report"); f != nil && f.Changed && checkReportPath(f.Value.String()) == nil {
+			report = f.Value.String()
+		}
+		return refusalReport(path, report, refusedRunMode(cmd), true, exitInvalid, msg, stdout, stderr)
+	case path == "proctor drivers pin":
+		return writeJSON(stdout, stderr, path, pinResult{Config: cmd.Flags().Lookup("config").Value.String(), Drivers: []pinDriver{}, Result: resultName(exitInvalid), ExitCode: exitInvalid, Errors: []string{safe(msg)}}, exitInvalid)
+	case cmd.HasParent() && cmd.Parent().CommandPath() == "proctor env":
+		command := "env " + cmd.Name()
+		return writeJSON(stdout, stderr, path, &envReport{Command: command, Result: resultName(exitInvalid), ExitCode: exitInvalid, Errors: []string{safe(msg)}}, exitInvalid)
+	}
+	return writeJSON(stdout, stderr, path, errorDoc(exitInvalid, []string{msg}), exitInvalid)
+}
+
+func refusedRunMode(cmd *cobra.Command) string {
+	if cmd.Name() != "run" {
+		return ""
+	}
+	given := func(name string) bool {
+		f := cmd.Flags().Lookup(name)
+		return f != nil && f.Value.String() == "true"
+	}
+	return runOptions{authoritative: given("authoritative"), rehearse: given("rehearse")}.mode()
 }
