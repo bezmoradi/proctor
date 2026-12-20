@@ -147,6 +147,9 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 		}
 		briefLine(w, string(runner.NotRun), what, g.text)
 	}
+	if d.Aborted {
+		briefLine(w, "ABORTED", "", abortedWhy)
+	}
 	result := d.Result
 	if code != d.ExitCode {
 		result = resultName(code)

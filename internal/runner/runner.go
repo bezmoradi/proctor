@@ -1056,15 +1056,21 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 	r.runID = runID
 	out := &Outcome{Target: r.b.Environment, RunID: runID}
 	stopAll := ""
+	notReady := func() string {
+		if ctx.Err() != nil {
+			return ReasonAborted
+		}
+		return ReasonEnvironmentNotReady
+	}
 	if msg := r.waitReady(ctx); msg != "" {
-		stopAll = ReasonEnvironmentNotReady
+		stopAll = notReady()
 		out.Readiness = "not ready: " + msg
 	} else {
 		out.Readiness = "ready"
 		v, msg := r.prove(ctx)
 		switch {
 		case msg != "":
-			stopAll = ReasonEnvironmentNotReady
+			stopAll = notReady()
 			out.Readiness = "not ready: " + msg
 		case len(v) > 0:
 			stopAll = ReasonTrustViolation

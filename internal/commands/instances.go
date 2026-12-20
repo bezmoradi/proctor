@@ -575,7 +575,11 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 				parts[k].Code, parts[k].Problem = code, why
 				parts[k].Outcome = runner.InstanceNotStarted(placedFiles, in)
 				run.Specifications = ranIDs(rep, placedFiles)
-				if doc.PrepareProblem != "" {
+				switch {
+				case ctx.Err() != nil:
+					parts[k].Outcome = runner.Interrupted(placedFiles)
+					parts[k].Stopped = runner.ReasonAborted
+				case doc.PrepareProblem != "":
 					parts[k].Outcome = runner.PrepareFailed(placedFiles)
 					parts[k].Stopped, parts[k].StopMessage = runner.ReasonInstanceNotStarted, runner.PrepareFailedMessage
 				}
@@ -664,6 +668,12 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 		out.Selection = sel
 		if out.ExitCode == exitOK {
 			out.Result = partialResult
+		}
+	}
+	if ctx.Err() != nil {
+		out.Aborted = true
+		if out.ExitCode == exitOK {
+			out.ExitCode, out.Result = exitError, resultName(exitError)
 		}
 	}
 	if rd != nil {

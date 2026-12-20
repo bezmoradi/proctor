@@ -4,7 +4,7 @@
 
 Exit codes: 0 passed, 1 a scenario failed, 2 an infrastructure error, 3 invalid input, 4 integrity violation. When several apply, 4 wins over 3, 3 over 1, and 1 over 2. Every local `RESULT:` line, from `validate`, `run`, `mutate` and `discover`, ends `(exit <n>, local, non-authoritative)`, a run that stops before it sends anything included; a partial run's ends `(exit <n>, local, non-authoritative; <k> of <m> scenarios selected)` instead; a run with scenarios NOT_RUN `os_not_listed` adds `; <n> scenario(s) not run on <system> (os_not_listed)` before the closing parenthesis; and a [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s `(exit <n>, rehearsal, non-authoritative)`.
 
-On SIGINT or SIGTERM, `run` starts no new scenario, marks the rest NOT_RUN `aborted`, writes its report with `aborted: true` and exits 2 (1 if a scenario already failed); `mutate` likewise starts no new mutant, and `discover` no new batch of rows or shrinking run, and both still run `down`. A panic inside a scenario makes it ERROR `internal` and the run goes on; a panic anywhere else exits 2 with `reason: internal`, and the report is still written.
+On SIGINT or SIGTERM, `run` starts no new scenario, marks the rest NOT_RUN `aborted`, writes its report with `aborted: true` and exits 2 (1 if a scenario already failed), whether the interrupt comes during `prepare`, `up`, the wait for readiness, a scenario or `down`; `mutate` likewise starts no new mutant, and `discover` no new batch of rows or shrinking run, and both still run `down`. A panic inside a scenario makes it ERROR `internal` and the run goes on; a panic anywhere else exits 2 with `reason: internal`, and the report is still written.
 
 ## Terminal output
 

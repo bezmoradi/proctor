@@ -619,7 +619,10 @@ func anyStarted(out *runner.Outcome) bool {
 	return false
 }
 
-const abortedNote = "ABORTED  the run was interrupted (SIGINT or SIGTERM); no scenario started after it"
+const (
+	abortedWhy  = "the run was interrupted (SIGINT or SIGTERM); no scenario started after it"
+	abortedNote = "ABORTED  " + abortedWhy
+)
 
 func writeIdentityCheck(w io.Writer, ic *runner.IdentityCheck) {
 	if ic == nil {

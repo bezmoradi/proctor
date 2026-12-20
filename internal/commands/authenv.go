@@ -301,7 +301,10 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 		}
 		lives[k].run.Specifications = ranIDs(rep, files)
 		ns := runner.InstanceNotStarted(files, lives[k].in)
-		if doc.PrepareProblem != "" {
+		switch {
+		case ctx.Err() != nil:
+			ns = runner.Interrupted(files)
+		case doc.PrepareProblem != "":
 			ns = runner.PrepareFailed(files)
 		}
 		ns.ExitCode, ns.Result, ns.RunID = c, resultName(c), runner.NewRunID()

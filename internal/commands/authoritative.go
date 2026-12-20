@@ -395,7 +395,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	if rep != nil && rep.Config != nil && rep.Config.Requires != nil {
 		ar.RequiresProctor = rep.RequiresProctor
 	}
-	ar.Aborted = ctx.Err() != nil && (out == nil || out.Aborted)
+	ar.Aborted = ctx.Err() != nil
 	if ar.Aborted && code == exitOK {
 		code = exitError
 	}

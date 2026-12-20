@@ -39,6 +39,12 @@ func InstanceNotStarted(specs []SpecFile, in model.Instance) *Outcome {
 	return out
 }
 
+func Interrupted(specs []SpecFile) *Outcome {
+	out := NotStarted(specs, ReasonAborted, nil)
+	out.Aborted = true
+	return out
+}
+
 const PrepareFailedMessage = "no instance started, because the prepare script failed; why is given once, on the prepare line above (instances.prepare_problem in JSON)"
 
 func PrepareFailed(specs []SpecFile) *Outcome {
@@ -63,7 +69,7 @@ func AddLeftOver(queue *Queue, parts []Part) {
 			continue
 		}
 		msg := p.StopMessage
-		if msg == "" {
+		if msg == "" && p.Stopped != ReasonAborted {
 			msg = fmt.Sprintf("instance %d (%s) stopped (%s) before it took this file from the queue, and no other instance took it", p.Instance.Index, p.Instance.Name, p.Stopped)
 		}
 		AddNotRun(p.Outcome, rest, p.Stopped, msg)
