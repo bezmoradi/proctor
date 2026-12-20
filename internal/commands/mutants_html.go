@@ -97,7 +97,11 @@ func mutantsHTMLRun(o mutantsHTMLOptions, args []string, stdout, stderr io.Write
 			return refuse(exitInvalid, err.Error())
 		}
 		if n := c.Unmatched(); n > 0 {
-			warnings = append(warnings, fmt.Sprintf("%d files named in the coverage profile aren't files of the repository; they were ignored", n))
+			warning := fmt.Sprintf("%d files named in the coverage profile aren't files of the repository; they were ignored", n)
+			if n == 1 {
+				warning = "1 file named in the coverage profile isn't a file of the repository; it was ignored"
+			}
+			warnings = append(warnings, warning)
 		}
 		cov = c
 	}
