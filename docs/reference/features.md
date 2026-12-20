@@ -153,6 +153,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `diff.protection_narrowed` | `proctor diff` lists `protection_narrowed` for a narrowed `protected_paths` or a changed `protected_owners` | No |
 | `diff.redaction_added` | `proctor diff` lists `redaction_added` | No |
 | `diff.same_output_equal` | A removed `equal` on an output's text that the step replaces with an `equal` on the whole of the same output read as JSON, such as `$.stdout_text` with `$.stdout_json`, is a change, not `assertion_removed`; an `equal` on a value holding a removed `excludes`, `keys`, `length`, `unordered`, `any`, `none` or `count`, or a `contains` with references, checks it ([`proctor diff` kinds](diff.md#proctor-diff-kinds)) | No |
+| `diff.same_output_noted` | An `assertion_removed` on `$.stdout_text`, `$.stderr_text` or `$.body_text` names the assertions the step now makes on the same output read as JSON, such as `equal $.stdout_json.ok`, and stays a weakening ([`proctor diff` kinds](diff.md#proctor-diff-kinds)) | No |
 | `diff.saved_value_expected` | `proctor diff` lists an expected value that became a reference to a saved value as `assertion_weakened` | No |
 | `diff.scenario_kills_no_mutant` | With a mutants file, `proctor diff` lists each added scenario or table case no mutant names in `killed_by` as information, never as a weakening ([Information](diff.md#information)) | No |
 | `diff.scenario_name` | A scenario or table whose `name` changed is listed with the other changes as `name` | No |

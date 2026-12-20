@@ -91,7 +91,7 @@ scenarios:
             $.stdout_json.diff.weakenings[1].scenario: N-002
             $.stdout_json.diff.weakenings[2].scenario: N-003
             $.stdout_json.diff.weakenings[3].scenario: N-004
-            $.stdout_json.diff.weakenings[4]: { scenario: N-005, step: a, kind: assertion_removed, detail: equal $.stdout_text is no longer asserted, assertions_lost: 1 }
+            $.stdout_json.diff.weakenings[4]: { scenario: N-005, step: a, kind: assertion_removed, detail: "equal $.stdout_text is no longer asserted; the step now asserts equal $.stdout_json.ok, on the same output read as JSON, which doesn't fix the whole of it", assertions_lost: 1 }
             $.stdout_json.diff.expectation_changes[0]: { scenario: D-002, step: a, what: contains $.stderr_text, from: "\"boom $${run.id}\"", to: (covered by equal $.stderr_text) }
             $.stdout_json.diff.expectation_changes[1]: { scenario: D-003, step: a, what: equal $.stdout_text, from: "\"\"", to: "(replaced by equal $.stdout_json {\"ok\":true}, which fixes the same output)" }
             $.stdout_json.diff.expectation_changes[2]: { scenario: D-004, step: a, what: excludes $.stdout_text, from: "\"error\"", to: (covered by equal $.stdout_text) }

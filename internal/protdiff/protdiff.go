@@ -2610,7 +2610,7 @@ func (d *stepDiff) compareAssertions(b, h *model.Expect, verify, never bool) {
 				}
 				d.weaken("assertion_weakened", 0, "%s became %s", name, strings.Join(others, " and "))
 			default:
-				d.weaken("assertion_removed", 1, "%s is no longer asserted%s", name, unfixedBy(a, h))
+				d.weaken("assertion_removed", 1, "%s is no longer asserted%s%s", name, unfixedBy(a, h), gainedOnSameOutput(a, headList))
 			}
 		}
 	}
@@ -2842,6 +2842,21 @@ func sameOutputEqual(a assertion, h *model.Expect) string {
 		}
 	}
 	return ""
+}
+
+func gainedOnSameOutput(a assertion, headList []assertion) string {
+	var gained []string
+	for _, alt := range outputViews[a.path] {
+		for _, x := range headList {
+			if _, ok := under(x.path, alt); ok && !slices.Contains(gained, x.label()) {
+				gained = append(gained, x.label())
+			}
+		}
+	}
+	if len(gained) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("; the step now asserts %s, on the same output read as JSON, which doesn't fix the whole of it", someOf(gained, 3))
 }
 
 func unfixedBy(a assertion, h *model.Expect) string {
