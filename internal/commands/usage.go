@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 )
@@ -29,6 +30,9 @@ func subcommandArgs(cmd *cobra.Command, args []string) error {
 	if len(args) == 0 {
 		return nil
 	}
+	if msg := blankArg(args[:1]); msg != "" {
+		return errors.New(msg)
+	}
 	return errors.New(noCommand(cmd, args[0]))
 }
 
@@ -41,6 +45,7 @@ func noCommand(parent *cobra.Command, name string) string {
 }
 
 func suggestion(parent *cobra.Command, name, prefix string) string {
+	parent.SuggestionsMinimumDistance = max(1, utf8.RuneCountInString(name)/typosPerLetters)
 	s := parent.SuggestionsFor(name)
 	for i := range s {
 		s[i] = prefix + s[i]
@@ -62,7 +67,7 @@ func quotedArgs(args []string) string {
 	return strings.Join(q, " ")
 }
 
-const suggestionDistance = 2
+const typosPerLetters = 3
 
 func checkArgs(root *cobra.Command, stderr io.Writer) {
 	root.InitDefaultCompletionCmd()
@@ -80,7 +85,6 @@ func checkArgs(root *cobra.Command, stderr io.Writer) {
 func checkSubcommandArgs(cmd *cobra.Command) {
 	if cmd.HasSubCommands() {
 		cmd.Args = subcommandArgs
-		cmd.SuggestionsMinimumDistance = suggestionDistance
 	}
 	for _, sub := range cmd.Commands() {
 		checkSubcommandArgs(sub)

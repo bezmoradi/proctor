@@ -1026,13 +1026,38 @@ scenarios:
           equal: { $.exit_code: 3, $.stderr_text: "proctor discover: --replay /tmp/proctor-commands-nowhere.json doesn't exist\n" }
 
   - id: CMD-033
-    name: a mistyped command is refused with the commands it may have meant on one line, a stray argument as an argument, not a command, and each refusal names the help of the command that refused it
+    name: a mistyped command is refused with the commands it may have meant on one line, those that start with it or are one change of a letter from it, one more for every three letters of a longer name, a stray argument as an argument, not a command, and each refusal names the help of the command that refused it
     steps:
       - id: mistyped
         do: cli.run
         with: { command: commands-proctor, args: [rn] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: no command \"rn\"; did you mean ci, env or run?\nRun 'proctor --help' for usage.\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: no command \"rn\"; did you mean run?\nRun 'proctor --help' for usage.\n" }
+      - id: mistyped-prefix
+        do: cli.run
+        with: { command: commands-proctor, args: [mutat] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: no command \"mutat\"; did you mean mutate?\nRun 'proctor --help' for usage.\n" }
+      - id: mistyped-two-changes
+        do: cli.run
+        with: { command: commands-proctor, args: [valdiate] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: no command \"valdiate\"; did you mean validate?\nRun 'proctor --help' for usage.\n" }
+      - id: nothing-close
+        do: cli.run
+        with: { command: commands-proctor, args: [x] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: no command \"x\"\nRun 'proctor --help' for usage.\n" }
+      - id: nothing-close-subcommand
+        do: cli.run
+        with: { command: commands-proctor, args: [env, x] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor env: no command \"x\"\nRun 'proctor env --help' for usage.\n" }
+      - id: empty
+        do: cli.run
+        with: { command: commands-proctor, args: [""] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: argument 1 needs a value, got \"\"\nRun 'proctor --help' for usage.\n" }
       - id: mistyped-subcommand
         do: cli.run
         with: { command: commands-proctor, args: [env, stauts] }
