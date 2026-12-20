@@ -1403,7 +1403,7 @@ scenarios:
           absent: [$.stdout_json.tables, $.stdout_json.identity_check, $.stdout_json.received]
 
   - id: CMD-041
-    name: with --json, a run, local or authoritative, whose --report can't be written at the end still prints its report on stdout, with why in errors, and keeps the exit code of a run that didn't pass
+    name: with --json, a run, local or authoritative, whose --report can't be written at the end still prints its report on stdout, with why in errors, an authoritative one its terminal output too, and keeps the exit code of a run that didn't pass
     steps:
       - id: gone
         do: cli.run
@@ -1420,6 +1420,14 @@ scenarios:
             $.stdout_json.violations[0]: "^REP-11: the binding names nothing the run tests: .*"
             $.stderr_text: "proctor run: writing the report: open /.*/rd/\\.proctor-[0-9]+: no such file or directory\n$"
           length: { $.stdout_json.errors: 1 }
+      - id: text
+        do: cli.run
+        with: { command: refusals, args: [text-report-gone] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 4 }
+          matches:
+            $.stdout_text: "(?s)^PROCTOR RUN .*\nINVALID   writing the report: open /.*/rd/\\.proctor-[0-9]+: no such file or directory\n\nNo scenario was run\\.\nRESULT: INTEGRITY_VIOLATION \\(exit 4, rehearsal, non-authoritative\\)\n$"
       - id: local
         do: cli.run
         with: { command: refusals, args: [json-local-report-gone] }
