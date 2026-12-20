@@ -18,7 +18,10 @@ get)
 		exit 0
 	fi
 	n=$(printf '%s\n' "$h" | grep -c .)
-	sum=$(printf '%s\n' "$h" | paste -s -d + - | bc)
+	sum=0
+	for v in $h; do
+		sum=$((sum + v))
+	done
 	if [ "$n" -ge 2 ] && [ "$sum" -ge 3 ]; then
 		printf '{"value": %s}\n' "$(printf '%s\n' "$h" | head -n 1)"
 	else

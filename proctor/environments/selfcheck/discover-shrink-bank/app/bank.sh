@@ -19,7 +19,7 @@ balance)
 	echo "{\"balance\": $(balance "$2")}"
 	;;
 total)
-	echo "{\"total\": $(cut -d ' ' -f 2 "$f" | paste -s -d + - | bc)}"
+	echo "{\"total\": $(awk '{ s += $2 } END { print s + 0 }' "$f")}"
 	;;
 reset)
 	rm -f "$f"
