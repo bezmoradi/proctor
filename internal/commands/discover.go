@@ -104,7 +104,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	}
 	repo, err := gitrepo.Open(o.repo)
 	if err != nil {
-		return refuse(err.Error())
+		return refuse(openRefusal(err))
 	}
 	defer closeRepo(repo, stderr)
 	promote := ""

@@ -80,7 +80,7 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 	} else {
 		repo, err := gitrepo.Open(c.repo)
 		if err != nil {
-			fmt.Fprintf(stderr, "proctor: %s\n", safe(err.Error()))
+			fmt.Fprintf(stderr, "proctor diff: %s, or compare two folders with --base-dir and --head-dir\n", safe(openRefusal(err)))
 			return exitInvalid
 		}
 		defer closeRepo(repo, stderr)
@@ -284,10 +284,11 @@ func diffRequires(stdout, stderr io.Writer, asJSON bool, e *protdiff.RequiresErr
 }
 
 func diffBaseError(stdout, stderr io.Writer, asJSON bool, err error) int {
+	rule := commitRule(err)
 	if asJSON {
-		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": "integrity_violation", "exit_code": exitIntegrity, "error": "INT-09: " + err.Error()}, exitIntegrity)
+		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": "integrity_violation", "exit_code": exitIntegrity, "error": rule + ": " + err.Error()}, exitIntegrity)
 	}
-	fmt.Fprintf(stderr, "proctor diff: integrity violation (INT-09): %s\n", safe(err.Error()))
+	fmt.Fprintf(stderr, "proctor diff: integrity violation (%s): %s\n", rule, safe(err.Error()))
 	return exitIntegrity
 }
 
@@ -357,7 +358,7 @@ func diffEvent(o *diffOptions, stderr io.Writer) int {
 	}
 	repo, err := gitrepo.Open(o.repo)
 	if err != nil {
-		fmt.Fprintf(stderr, "proctor: %s\n", safe(err.Error()))
+		fmt.Fprintf(stderr, "proctor diff: %s\n", safe(openRefusal(err)))
 		return exitInvalid
 	}
 	defer closeRepo(repo, stderr)
@@ -372,7 +373,7 @@ func diffEvent(o *diffOptions, stderr io.Writer) int {
 			o.base = ""
 		}
 	} else {
-		err = eventFail("INT-09", "%v", err)
+		err = eventFail(commitRule(err), "--head: %v", err)
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "proctor diff: %s\n", safe(err.Error()))

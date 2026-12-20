@@ -196,7 +196,7 @@ func pinRun(o pinOptions, names []string, res *pinResult, stderr io.Writer) erro
 	if err != nil {
 		var plain *gitrepo.NotRepositoryError
 		if !errors.As(err, &plain) {
-			return pinFail(exitInvalid, "%v", err)
+			return pinFail(exitInvalid, "-r: %v", err)
 		}
 		repoDir = plain.Dir
 	} else {

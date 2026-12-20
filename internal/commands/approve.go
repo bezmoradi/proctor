@@ -93,7 +93,7 @@ func approve(o approveOptions, ids []string, stdin io.Reader, stdout, stderr io.
 	}
 	repo, err := gitrepo.Open(o.repo)
 	if err != nil {
-		return refuse("%v", err)
+		return refuse("%s", openRefusal(err))
 	}
 	defer closeRepo(repo, stderr)
 	root, err := repoRoot(repo.Dir())

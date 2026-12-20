@@ -65,8 +65,12 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 	repo, err := gitrepo.Open(c.repo)
 	if err != nil {
 		var plain *gitrepo.NotRepositoryError
-		if commit != "" || !errors.As(err, &plain) {
-			fmt.Fprintf(stderr, "proctor: %s\n", safe(err.Error()))
+		switch {
+		case !errors.As(err, &plain):
+			fmt.Fprintf(stderr, "proctor validate: -r: %s\n", safe(err.Error()))
+			return exitInvalid
+		case commit != "":
+			fmt.Fprintf(stderr, "proctor validate: -r: %s; --commit reads Git, so give -r a folder inside a Git repository, or leave --commit out to read the folder as it is\n", safe(err.Error()))
 			return exitInvalid
 		}
 		repoDir, inGit = plain.Dir, false
@@ -79,7 +83,7 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 	if commit != "" {
 		cs, err = integrity.NewCommitSource(repo, commit)
 		if err != nil {
-			fmt.Fprintf(stderr, "proctor: %s\n", safe(err.Error()))
+			fmt.Fprintf(stderr, "proctor validate: --commit: %s\n", safe(err.Error()))
 			return exitInvalid
 		}
 		src = cs

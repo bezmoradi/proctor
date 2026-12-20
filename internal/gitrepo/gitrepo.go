@@ -37,19 +37,44 @@ var oidPattern = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 
 type NotRepositoryError struct {
 	Dir string
-	Git string
 }
 
 func (e *NotRepositoryError) Error() string {
-	return fmt.Sprintf("not a Git repository: %s (%s); this command reads Git, and only proctor validate without --commit reads a folder outside one", e.Dir, e.Git)
+	return e.Dir + " isn't in a Git repository"
 }
 
+type MissingCommitError struct {
+	Rev string
+	Why string
+}
+
+func (e *MissingCommitError) Error() string {
+	return fmt.Sprintf("commit %q isn't in this repository%s", e.Rev, e.Why)
+}
+
+type gitError struct {
+	cmd  string
+	msg  string
+	code int
+}
+
+func (e *gitError) Error() string { return "git " + e.cmd + ": " + e.msg }
+
 func Open(dir string) (*Repo, error) {
+	fi, err := os.Stat(dir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, fmt.Errorf("folder %s doesn't exist", dir)
+	case err != nil:
+		return nil, err
+	case !fi.IsDir():
+		return nil, fmt.Errorf("%s isn't a folder", dir)
+	}
 	r := &Repo{dir: dir}
 	out, err := r.git(nil, "rev-parse", "--show-toplevel")
 	if err != nil {
 		if plain, ok := plainFolder(dir); ok && strings.Contains(err.Error(), "not a git repository") {
-			return nil, &NotRepositoryError{Dir: plain, Git: err.Error()}
+			return nil, &NotRepositoryError{Dir: plain}
 		}
 		return nil, err
 	}
@@ -86,8 +111,11 @@ func (r *Repo) ResolveCommit(rev string) (string, error) {
 		return "", fmt.Errorf("empty commit reference")
 	}
 	out, err := r.git(nil, "rev-parse", "--verify", "--quiet", "--end-of-options", rev+"^{commit}")
+	if ge, ok := errors.AsType[*gitError](err); ok && ge.code == 1 {
+		return "", r.missingCommit(rev)
+	}
 	if err != nil {
-		return "", fmt.Errorf("commit %q is not available in this repository (a shallow clone may be missing it: fetch it, or check out with fetch-depth: 0): %w", rev, err)
+		return "", fmt.Errorf("commit %q: %w", rev, err)
 	}
 	oid := strings.TrimSpace(string(out))
 	if !oidPattern.MatchString(oid) {
@@ -97,6 +125,24 @@ func (r *Repo) ResolveCommit(rev string) (string, error) {
 		return "", fmt.Errorf("tree of commit %s is not available: %w", oid, err)
 	}
 	return oid, nil
+}
+
+func (r *Repo) missingCommit(rev string) error {
+	listed, err := r.git(nil, "rev-list", "--all", "--max-count=1")
+	if err != nil {
+		return fmt.Errorf("commit %q isn't in this repository, and listing its commits failed: %w", rev, err)
+	}
+	if len(bytes.TrimSpace(listed)) == 0 {
+		return &MissingCommitError{Rev: rev, Why: ", which has no commit yet; commit first"}
+	}
+	shallow, err := r.git(nil, "rev-parse", "--is-shallow-repository")
+	if err != nil {
+		return fmt.Errorf("commit %q isn't in this repository, and asking whether it is a shallow clone failed: %w", rev, err)
+	}
+	if strings.TrimSpace(string(shallow)) == "true" {
+		return &MissingCommitError{Rev: rev, Why: ", a shallow clone; fetch it, or check out with fetch-depth: 0"}
+	}
+	return &MissingCommitError{Rev: rev, Why: "; check the name, or fetch the commit"}
 }
 
 func (r *Repo) Parents(commit string) ([]string, error) {
@@ -276,7 +322,11 @@ func (r *Repo) git(stdin *bytes.Buffer, args ...string) ([]byte, error) {
 		if msg == "" {
 			msg = err.Error()
 		}
-		return nil, fmt.Errorf("git %s: %s", args[0], msg)
+		code := -1
+		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+			code = exit.ExitCode()
+		}
+		return nil, &gitError{cmd: args[0], msg: msg, code: code}
 	}
 	if msg != "" {
 		return nil, fmt.Errorf("git %s wrote to stderr: %s", args[0], msg)

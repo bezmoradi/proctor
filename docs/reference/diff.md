@@ -20,7 +20,7 @@ The head's or working tree's `proctor.yaml` must be one this build runs: one tha
 
 - The base is the merge base, not `REV` itself, so what the base branch changed since the branch left it isn't listed as undone. `REV` and `HEAD` without exactly one merge base exit 4 (INT-09), as with `--head`. `Base` is the merge base's ID, and `Head` (`head` with `--json`) is `working tree`.
 - The protected files are a commit's. A file Git ignores isn't read, since it wouldn't be pushed; a deleted file counts as removed; a changed or untracked file's content is hashed as `git add` would store it, and its executable bit and a symbolic link's target count as Git records them; anything Git can't add, such as a socket, isn't listed.
-- Give `--base` and none of `--head`, `--pr-head`, `--base-dir` and `--head-dir` (exit 3); the repository needs a commit (exit 4 without one).
+- Give `--base` and none of `--head`, `--pr-head`, `--base-dir` and `--head-dir` (exit 3); the repository needs a commit (exit 4 without one, INT-08).
 
 ## Brief output
 

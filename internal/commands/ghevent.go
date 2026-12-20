@@ -51,7 +51,7 @@ func eventFail(rule, format string, args ...any) error {
 
 func eventExit(err error) int {
 	var ee *eventError
-	if errors.As(err, &ee) && ee.rule == "INT-09" {
+	if errors.As(err, &ee) && (ee.rule == "INT-08" || ee.rule == "INT-09") {
 		return exitIntegrity
 	}
 	return exitInvalid
@@ -203,11 +203,11 @@ func (ev *ghEvent) commits(repo *gitrepo.Repo, head string) (base, prHead string
 	if ev.isPR {
 		prHead, err = repo.ResolveCommit(ev.prHead)
 		if err != nil {
-			return "", "", eventFail("INT-09", "pull request head: %v", err)
+			return "", "", eventFail(commitRule(err), "pull request head: %v", err)
 		}
 		base, err = protdiff.BaseForTestMerge(repo, head, prHead)
 		if err != nil {
-			return "", "", eventFail("INT-09", "%v", err)
+			return "", "", eventFail(commitRule(err), "%v", err)
 		}
 		return base, prHead, nil
 	}
@@ -217,7 +217,7 @@ func (ev *ghEvent) commits(repo *gitrepo.Repo, head string) (base, prHead string
 	}
 	base, err = repo.ResolveCommit(ev.base)
 	if err != nil {
-		return "", "", eventFail("INT-09", "%s: %v", what, err)
+		return "", "", eventFail(commitRule(err), "%s: %v", what, err)
 	}
 	if base == head {
 		return "", "", eventFail("INT-09", "%s is the tested commit %s itself, so there is nothing to compare; run on an event whose base differs from the commit it tests", what, head)

@@ -123,12 +123,12 @@ func ciApproval(ctx context.Context, o approvalOptions, stdout, stderr io.Writer
 	}
 	repo, err := gitrepo.Open(o.repo)
 	if err != nil {
-		return fail(exitInvalid, "%s", err.Error())
+		return fail(exitInvalid, "%s", openRefusal(err))
 	}
 	defer closeRepo(repo, stderr)
 	head, err := repo.ResolveCommit("HEAD")
 	if err != nil {
-		return fail(exitIntegrity, "INT-09: the checkout: %s; run it in a Git checkout of the commit the event is about", err.Error())
+		return fail(exitIntegrity, "%s: the checkout: %s; run it in a Git checkout of the commit the event is about", commitRule(err), err.Error())
 	}
 	base, prHead, err := ev.commits(repo, head)
 	if err != nil {

@@ -99,7 +99,7 @@ scenarios:
           absent: [$.stdout_json.instances]
 
   - id: CMD-003
-    name: an authoritative run refuses a tested commit, a base or a pull request head it can't use, and --base with --pr-head (INT-09), exits 4 and runs nothing
+    name: an authoritative run refuses a tested commit, a base or a pull request head it can't use, and --base with --pr-head (INT-08, INT-09), exits 4 and runs nothing
     steps:
       - id: both
         do: cli.run
@@ -114,7 +114,7 @@ scenarios:
             $.stdout_json.provenance.tested_commit: ""
             $.stdout_json.protected_changes: null
           matches:
-            $.stdout_json.violations[0]: "INT-09: tested commit: commit \"0{40}\" is not available in this repository .*"
+            $.stdout_json.violations[0]: "INT-08: tested commit: commit \"0{40}\" isn't in this repository.*"
           length: { $.stdout_json.scenarios: 0, $.stdout_json.drivers: 0 }
       - id: base
         do: cli.run
@@ -128,7 +128,7 @@ scenarios:
             $.stdout_json.provenance.base: ""
             $.stdout_json.protected_changes: null
           matches:
-            $.stdout_json.violations[0]: "INT-09: base: commit \"0{40}\" is not available in this repository .*"
+            $.stdout_json.violations[0]: "INT-08: base: commit \"0{40}\" isn't in this repository.*"
           length: { $.stdout_json.scenarios: 0, $.stdout_json.drivers: 0 }
       - id: pr-head
         do: cli.run
@@ -732,7 +732,7 @@ scenarios:
         timeout: 60s
         expect:
           equal: { $.exit_code: 4 }
-          contains: { $.stdout_text: "INTEGRITY INT-09: tested commit: commit \"proctor-selfcheck-no-such-commit\" is not available in this repository" }
+          contains: { $.stdout_text: "INTEGRITY INT-08: tested commit: commit \"proctor-selfcheck-no-such-commit\" isn't in this repository" }
           excludes: { $.stdout_text: "Environment:" }
 
   - id: CMD-019

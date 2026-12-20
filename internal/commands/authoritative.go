@@ -159,8 +159,8 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	}
 	repo, err := gitrepo.Open(o.c.repo)
 	if err != nil {
-		fmt.Fprintf(stderr, "proctor: %s\n", safe(err.Error()))
-		return refusalReport(o.report, mode, o.c.json, exitInvalid, err.Error(), stdout, stderr)
+		fmt.Fprintf(stderr, "proctor run: %s\n", safe(openRefusal(err)))
+		return refusalReport(o.report, mode, o.c.json, exitInvalid, openRefusal(err), stdout, stderr)
 	}
 	defer closeRepo(repo, stderr)
 	o.repoDir = repo.Dir()
@@ -185,7 +185,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 
 	tested, err := repo.ResolveCommit(o.commit)
 	if err != nil {
-		violate("INT-09", "tested commit: %v", err)
+		violate(commitRule(err), "tested commit: %v", err)
 	}
 	ar.Provenance.TestedCommit = tested
 	if tested != "" {
@@ -197,7 +197,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	case event != nil && tested != "":
 		if base, prHead, err = event.commits(repo, tested); err != nil {
 			var ee *eventError
-			if errors.As(err, &ee) && ee.rule == "INT-09" {
+			if errors.As(err, &ee) && (ee.rule == "INT-08" || ee.rule == "INT-09") {
 				violate(ee.rule, "%s", ee.msg)
 			} else {
 				invalid("%v", err)
@@ -208,15 +208,15 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		invalid("give --pr-head (the tested commit is GitHub's test merge) or --base (the head is tested directly), not both")
 	case o.prHead != "" && tested != "":
 		if prHead, err = repo.ResolveCommit(o.prHead); err != nil {
-			violate("INT-09", "pull request head: %v", err)
+			violate(commitRule(err), "pull request head: %v", err)
 		} else if base, err = protdiff.BaseForTestMerge(repo, tested, prHead); err != nil {
-			violate("INT-09", "%v", err)
+			violate(commitRule(err), "%v", err)
 		}
 	case o.base != "" && tested != "":
 		if base, err = repo.ResolveCommit(o.base); err != nil {
-			violate("INT-09", "base: %v", err)
+			violate(commitRule(err), "base: %v", err)
 		} else if err = protdiff.CheckMergeBase(repo, base, tested); err != nil {
-			violate("INT-09", "%v", err)
+			violate(commitRule(err), "%v", err)
 		}
 	case o.base == "" && o.prHead == "":
 		invalid("INT-09: --pr-head or --base is required in authoritative mode, so protected changes are found against the right base")
@@ -844,7 +844,7 @@ func workflowChanged(repo *gitrepo.Repo, id *github.Identity, base string) (any,
 	for _, f := range []struct{ path, sha string }{{wfPath, id.WorkflowSHA}, {jobPath, id.JobWorkflowSHA}} {
 		commit, err := repo.ResolveCommit(f.sha)
 		if err != nil {
-			return nil, fmt.Errorf("the workflow's commit %s isn't in the checkout (fetch-depth too small?): %v", f.sha, err)
+			return nil, fmt.Errorf("the workflow's commit: %v", err)
 		}
 		tree, err := repo.Tree(commit)
 		if err != nil {

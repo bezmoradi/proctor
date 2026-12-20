@@ -186,7 +186,7 @@ func openEnvSite(o envOptions, what string, stderr io.Writer) (*envSite, int) {
 	}
 	repo, err := gitrepo.Open(o.repo)
 	if err != nil {
-		return refuse(exitInvalid, err.Error())
+		return refuse(exitInvalid, openRefusal(err))
 	}
 	defer closeRepo(repo, stderr)
 	rep := integrity.LoadConfig(integrity.WorkTreeSource{Root: repo.Dir()}, o.config)

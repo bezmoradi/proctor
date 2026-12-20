@@ -191,7 +191,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	}
 	repo, err := gitrepo.Open(c.repo)
 	if err != nil {
-		return refuse("proctor: ", err.Error())
+		return refuse("proctor run: ", openRefusal(err))
 	}
 	defer closeRepo(repo, stderr)
 	o.tree = readTreeState(repo)
