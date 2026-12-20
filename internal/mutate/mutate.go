@@ -346,9 +346,6 @@ func firstError(run *runner.Outcome) *Failure {
 				f.Reason, f.Cause, f.Message = st.Reason, st.Cause, st.Message
 				break
 			}
-			if f.Message == "" && sc.Reason == runner.ReasonEnvironmentNotReady {
-				f.Message = run.Readiness
-			}
 			return &f
 		}
 	}

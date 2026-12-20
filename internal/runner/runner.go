@@ -629,6 +629,7 @@ type Runner struct {
 	queue    *Queue
 	ran      []SpecFile
 	stopped  string
+	stopMsg  string
 
 	failingInv map[string]bool
 	invOutside bool
@@ -1145,6 +1146,9 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 				switch {
 				case stopAll != "":
 					res = notRunScenario(p, sc, stopAll)
+					if stopAll == ReasonEnvironmentNotReady {
+						res.Message = out.Readiness
+					}
 				case ctx.Err() != nil:
 					res = notRunScenario(p, sc, ReasonAborted)
 				case !sc.RunsOn(runtime.GOOS):
@@ -1243,6 +1247,9 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 	}
 	out.Aborted = ctx.Err() != nil
 	r.stopped = stopAll
+	if stopAll == ReasonEnvironmentNotReady {
+		r.stopMsg = out.Readiness
+	}
 	r.fixtureOutcome(out)
 	r.noteRestarts(out)
 	r.sess.close()
@@ -1317,7 +1324,7 @@ func (r *Runner) Stopped() (reason, message string) {
 	if r.stopped != "" && r.fix != nil && r.fix.notice != "" {
 		return r.stopped, r.fix.notice
 	}
-	return r.stopped, ""
+	return r.stopped, r.stopMsg
 }
 
 func (o *Outcome) checkStarted(specs []SpecFile) {

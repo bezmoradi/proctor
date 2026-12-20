@@ -34,7 +34,6 @@ type briefDoc struct {
 			Problem string `json:"problem"`
 		} `json:"runs"`
 	} `json:"instances"`
-	Readiness string                  `json:"readiness"`
 	Summary   *runner.Summary         `json:"summary"`
 	Scenarios []runner.ScenarioResult `json:"scenarios"`
 	Selection *runner.Selection       `json:"selection"`
@@ -121,9 +120,6 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 			continue
 		case runner.NotRun:
 			text := sc.Message
-			if text == "" && sc.Reason == runner.ReasonEnvironmentNotReady {
-				text = d.Readiness
-			}
 			key := sc.Reason + "\x00" + text
 			g := byWhy[key]
 			if g == nil {
