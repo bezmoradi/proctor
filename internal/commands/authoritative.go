@@ -29,24 +29,24 @@ import (
 )
 
 type authOptions struct {
-	c                           common
-	commit, base, prHead        string
-	report, received, repoDir   string
-	driverFolders               map[string]string
-	baseDrivers                 *baseDrivers
-	withheld                    map[string]string
-	readyTimeout                time.Duration
-	startTimeout                time.Duration
-	progress                    func(runner.Progress)
-	progressOut                 io.Writer
-	progressOff                 bool
-	rehearse                    bool
-	approved                    string
-	approvedGiven, event, brief bool
-	envVars                     []string
-	instances                   int
-	upTimeout, downTimeout      time.Duration
-	scrub                       *runner.SharedScrub
+	c                         common
+	commit, base, prHead      string
+	report, received, repoDir string
+	driverFolders             map[string]string
+	baseDrivers               *baseDrivers
+	withheld                  map[string]string
+	readyTimeout              time.Duration
+	startTimeout              time.Duration
+	progress                  func(runner.Progress)
+	progressOut               io.Writer
+	progressOff               bool
+	rehearse                  bool
+	approved                  string
+	event, brief              bool
+	envVars                   []string
+	instances                 int
+	upTimeout, downTimeout    time.Duration
+	scrub                     *runner.SharedScrub
 }
 
 const (
@@ -223,10 +223,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	}
 	ar.Provenance.Base, ar.Provenance.PRHead = base, prHead
 	approved := ""
-	switch {
-	case o.approvedGiven && o.approved == "":
-		invalid("INT-23: --approved-head needs a commit; give the head a code owner approved")
-	case o.approvedGiven:
+	if o.approved != "" {
 		if approved, err = repo.ResolveCommit(o.approved); err != nil {
 			violate("INT-23", "--approved-head: %v", err)
 		} else {

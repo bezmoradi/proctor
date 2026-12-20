@@ -32,6 +32,7 @@ type mutateOptions struct {
 	startTimeout                         time.Duration
 	inImages                             bool
 	set                                  func(name string) bool
+	badFlags                             string
 }
 
 func newMutateCmd(stdout, stderr io.Writer) *cobra.Command {
@@ -43,9 +44,10 @@ func newMutateCmd(stdout, stderr io.Writer) *cobra.Command {
   proctor mutate --mutants M-01,M-02 --report /tmp/mutate.json
   proctor mutate --mutants M-03 --only USR-001 --only USR-002
   proctor mutate --killed-by-only`,
-		Args: cobra.NoArgs,
+		Args:        cobra.NoArgs,
+		Annotations: map[string]string{refusesFlagValuesItself: "mutate"},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			o.set = cmd.Flags().Changed
+			o.set, o.badFlags = cmd.Flags().Changed, badFlagValues(cmd)
 			return exitWith(mutateRun(o, stdout, stderr))
 		},
 	}
@@ -92,17 +94,10 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 			return exitInvalid
 		}
 	}
-	if o.upTimeout <= 0 || o.downTimeout <= 0 || o.readyTimeout <= 0 {
-		return refuse("--up-timeout, --down-timeout and --ready-timeout must be positive")
+	if o.badFlags != "" {
+		return refuse(o.badFlags)
 	}
-	chosen, err := idList("--mutants", o.mutants)
-	if err != nil {
-		return refuse(err.Error())
-	}
-	picked, err := idList("--only", o.only)
-	if err != nil {
-		return refuse(err.Error())
-	}
+	chosen, picked := idList(o.mutants), idList(o.only)
 	repo, err := gitrepo.Open(o.repo)
 	if err != nil {
 		return refuse(err.Error())
@@ -533,20 +528,16 @@ func (p *mutateProgress) close() {
 	p.halt()
 }
 
-func idList(flag string, raw []string) ([]string, error) {
+func idList(raw []string) []string {
 	var out []string
 	seen := map[string]bool{}
 	for _, part := range raw {
-		id := strings.TrimSpace(part)
-		if id == "" {
-			return nil, fmt.Errorf("%s has an empty id; give ids separated by commas or repeat the flag", flag)
-		}
-		if !seen[id] {
+		if id := strings.TrimSpace(part); !seen[id] {
 			seen[id] = true
 			out = append(out, id)
 		}
 	}
-	return out, nil
+	return out
 }
 
 func selectMutation(rep *integrity.Report, chosen, picked []string) ([]model.Mutant, []runner.SpecFile, error) {

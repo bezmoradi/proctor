@@ -25,6 +25,7 @@ type envOptions struct {
 	instance               int
 	upTimeout, downTimeout time.Duration
 	set                    func(name string) bool
+	badFlags               string
 }
 
 func newEnvCmd(stdout, stderr io.Writer) *cobra.Command {
@@ -116,9 +117,10 @@ func newEnvUpCmd(stdout, stderr io.Writer) *cobra.Command {
 		Short: "Start one instance of the environment and leave it up",
 		Example: `  proctor env up
   proctor env up --instance 2`,
-		Args: cobra.NoArgs,
+		Args:        cobra.NoArgs,
+		Annotations: map[string]string{refusesFlagValuesItself: "env up"},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			o.set = cmd.Flags().Changed
+			o.set, o.badFlags = cmd.Flags().Changed, badFlagValues(cmd)
 			return exitWith(envEmit("env up", o.json, stdout, stderr, func(out, errw io.Writer, rep *envReport) int { return envUp(o, rep, out, errw) }))
 		},
 	}
@@ -137,9 +139,10 @@ func newEnvDownCmd(stdout, stderr io.Writer) *cobra.Command {
 		Short: "Stop instances that proctor env up left up",
 		Example: `  proctor env down
   proctor env down --instance 2`,
-		Args: cobra.NoArgs,
+		Args:        cobra.NoArgs,
+		Annotations: map[string]string{refusesFlagValuesItself: "env down"},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			o.set = cmd.Flags().Changed
+			o.set, o.badFlags = cmd.Flags().Changed, badFlagValues(cmd)
 			return exitWith(envEmit("env down", o.json, stdout, stderr, func(out, errw io.Writer, rep *envReport) int { return envDown(o, rep, out, errw) }))
 		},
 	}
@@ -153,10 +156,12 @@ func newEnvDownCmd(stdout, stderr io.Writer) *cobra.Command {
 func newEnvStatusCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o envOptions
 	cmd := &cobra.Command{
-		Use:   "status",
-		Short: "List the project's instances that are up, kept up or left up",
-		Args:  cobra.NoArgs,
+		Use:         "status",
+		Short:       "List the project's instances that are up, kept up or left up",
+		Args:        cobra.NoArgs,
+		Annotations: map[string]string{refusesFlagValuesItself: "env status"},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			o.badFlags = badFlagValues(cmd)
 			return exitWith(envEmit("env status", o.json, stdout, stderr, func(out, errw io.Writer, rep *envReport) int { return envStatus(o, rep, out, errw) }))
 		},
 	}
@@ -213,8 +218,8 @@ func openEnvSite(o envOptions, what string, stderr io.Writer) (*envSite, int) {
 func envUp(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 	ctx, stop := interruptContext()
 	defer stop()
-	if o.upTimeout <= 0 || o.downTimeout <= 0 {
-		fmt.Fprintln(stderr, "proctor env up: --up-timeout and --down-timeout must be positive")
+	if o.badFlags != "" {
+		fmt.Fprintln(stderr, "proctor env up: "+safe(o.badFlags))
 		return exitInvalid
 	}
 	if o.set("instance") {
@@ -315,8 +320,8 @@ func envUp(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 func envDown(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 	ctx, stop := interruptContext()
 	defer stop()
-	if o.downTimeout <= 0 {
-		fmt.Fprintln(stderr, "proctor env down: --down-timeout must be positive")
+	if o.badFlags != "" {
+		fmt.Fprintln(stderr, "proctor env down: "+safe(o.badFlags))
 		return exitInvalid
 	}
 	if o.set("instance") {
@@ -390,6 +395,10 @@ func envDown(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 }
 
 func envStatus(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
+	if o.badFlags != "" {
+		fmt.Fprintln(stderr, "proctor env status: "+safe(o.badFlags))
+		return exitInvalid
+	}
 	site, code := openEnvSite(o, "status", stderr)
 	if site == nil {
 		return code

@@ -103,10 +103,17 @@ Exit codes: 0 passed, 1 failed, 2 error, 3 invalid, 4 integrity violation.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE:          parentHelp(stderr),
-		PersistentPreRun: func(cmd *cobra.Command, args []string) {
+		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+			if cmd.Annotations[refusesFlagValuesItself] == "" {
+				if msg := badFlagValues(cmd); msg != "" {
+					fmt.Fprintf(stderr, "%s: %s\n", cmd.CommandPath(), safe(msg))
+					return exitCode(exitInvalid)
+				}
+			}
 			if wantsUpdateCheck(cmd) {
 				u.start(cmd)
 			}
+			return nil
 		},
 	}
 	root.SetOut(stdout)
@@ -128,5 +135,6 @@ Exit codes: 0 passed, 1 failed, 2 error, 3 invalid, 4 integrity violation.`,
 		newCICmd(stdout, stderr),
 		newVersionCmd(stdout, stderr),
 	)
+	recordGivenValues(root)
 	return root
 }

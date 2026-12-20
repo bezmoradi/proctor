@@ -45,6 +45,7 @@ type runOptions struct {
 	readyTimeout                        time.Duration
 	upTimeout, downTimeout              time.Duration
 	set                                 func(name string) bool
+	badFlags                            string
 	tree                                treeState
 }
 
@@ -70,9 +71,10 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
   proctor run --instances 2
   proctor run --authoritative --instances 2 --pr-head "$PR_HEAD" --report "$RUNNER_TEMP/report.json"
   proctor run --authoritative --rehearse --base main --report /tmp/report.json`,
-		Args: cobra.NoArgs,
+		Args:        cobra.NoArgs,
+		Annotations: map[string]string{refusesFlagValuesItself: "run"},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			o.set = cmd.Flags().Changed
+			o.set, o.badFlags = cmd.Flags().Changed, badFlagValues(cmd)
 			return exitWith(run(o, stdout, stderr))
 		},
 	}
@@ -121,8 +123,8 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 			return refuse("proctor run: ", "--report "+err.Error())
 		}
 	}
-	if o.readyTimeout <= 0 || o.startTimeout <= 0 {
-		return refuse("proctor run: ", "--ready-timeout and --start-timeout must be positive")
+	if o.badFlags != "" {
+		return refuse("proctor run: ", o.badFlags)
 	}
 	if o.authoritative && o.inImages {
 		return refuse("proctor run: ", "--drivers-in-images is for local runs: an authoritative run always starts each repository driver in the image the base commit pins")
@@ -162,9 +164,6 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 			return refuse("proctor run: ", msg)
 		}
 	}
-	if o.upTimeout <= 0 || o.downTimeout <= 0 {
-		return refuse("proctor run: ", "--up-timeout and --down-timeout must be positive")
-	}
 	if o.authoritative && o.githubEvent {
 		for _, name := range []string{"base", "pr-head"} {
 			if o.set(name) {
@@ -180,7 +179,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		return runAuthoritative(ctx, authOptions{c: c, commit: o.commit, base: o.base, prHead: o.prHead, report: o.report,
 			received: o.received, readyTimeout: o.readyTimeout, progress: progress, progressOut: stderr, progressOff: o.noProgress,
 			startTimeout: o.startTimeout, rehearse: o.rehearse, instances: o.instances,
-			approved: o.approved, approvedGiven: o.set("approved-head"), brief: o.brief, event: o.githubEvent, envVars: given, upTimeout: o.upTimeout, downTimeout: o.downTimeout}, stdout, stderr)
+			approved: o.approved, brief: o.brief, event: o.githubEvent, envVars: given, upTimeout: o.upTimeout, downTimeout: o.downTimeout}, stdout, stderr)
 	}
 	if o.set("environment-var") {
 		return refuse("proctor run: ", "--environment-var is only for --authoritative: a local run passes Proctor's environment on to its environment scripts, so set the variable there, as in NAME=VALUE proctor run, or try the authoritative run's flags as given with proctor run --authoritative --rehearse")
@@ -238,9 +237,6 @@ const screenshotsRule = "MODE-08"
 
 func screenshotsFolder(flag, repoDir string) (string, error) {
 	const what = "--browser-screenshots"
-	if strings.TrimSpace(flag) == "" {
-		return "", fmt.Errorf("%s needs a folder outside the repository (%s)", what, screenshotsRule)
-	}
 	root, err := repoRoot(repoDir)
 	if err != nil {
 		return "", err

@@ -31,6 +31,7 @@ type discoverOptions struct {
 	readyTimeout              time.Duration
 	startTimeout              time.Duration
 	inImages                  bool
+	badFlags                  string
 }
 
 const maxDiscoverReport = 64 << 20
@@ -43,8 +44,10 @@ func newDiscoverCmd(stdout, stderr io.Writer) *cobra.Command {
 		Example: `  proctor discover
   proctor discover --report /tmp/discover.json
   proctor discover --replay /tmp/discover.json --promote /tmp/found`,
-		Args: cobra.NoArgs,
+		Args:        cobra.NoArgs,
+		Annotations: map[string]string{refusesFlagValuesItself: "discover"},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			o.badFlags = badFlagValues(cmd)
 			return exitWith(discoverRun(o, stdout, stderr))
 		},
 	}
@@ -89,8 +92,8 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 			return exitInvalid
 		}
 	}
-	if o.upTimeout <= 0 || o.downTimeout <= 0 || o.readyTimeout <= 0 {
-		return refuse("--up-timeout, --down-timeout and --ready-timeout must be positive")
+	if o.badFlags != "" {
+		return refuse(o.badFlags)
 	}
 	var replay discover.Saved
 	if o.replay != "" {

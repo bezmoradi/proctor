@@ -170,14 +170,14 @@ scenarios:
           command: commands-run
           args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --ready-timeout, 0s]
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --ready-timeout and --start-timeout must be positive\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --ready-timeout must be a positive duration, got 0s\n" }
       - id: down-timeout
         do: cli.run
         with:
           command: commands-run
           args: [-c, proctor/environments/selfcheck/commands-paths/proctor.yaml, --down-timeout, 0s]
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --up-timeout and --down-timeout must be positive\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --down-timeout must be a positive duration, got 0s\n" }
       - id: authoritative-instances
         do: cli.run
         with:
@@ -616,3 +616,99 @@ scenarios:
             $.stdout_json.summary.not_run: 2
             "$.stdout_json.scenarios[0].reason": configuration_error
           length: { $.stdout_json.instances.runs: 2 }
+
+  - id: CMD-016
+    name: every command refuses a flag given an empty or blank value, a list with an empty item and a duration that isn't positive, naming the flag and the value, before anything starts, and a run's refusal still reaches --json
+    steps:
+      - id: run-only-empty
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --only, ""] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --only needs a value, got \"\"\n" }
+      - id: run-only-item
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --only, "R-001,,R-002"] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --only has an empty item in \"R-001,,R-002\"; give values separated by commas, or repeat the flag\n" }
+      - id: run-only-repeated
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --only, R-001, --only, " "] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --only needs a value, got \" \"\n" }
+      - id: run-json
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --json, --start-timeout, "0", --up-timeout, -1s] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.errors: ["--start-timeout must be a positive duration, got 0s; --up-timeout must be a positive duration, got -1s"]
+            $.stderr_text: "proctor run: --start-timeout must be a positive duration, got 0s; --up-timeout must be a positive duration, got -1s\n"
+      - id: rehearsal-commit
+        do: cli.run
+        with: { command: commands-auth, args: [--rehearse, --base, HEAD, --commit, ""] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --commit needs a value, got \"\"\n" }
+      - id: validate-commit
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --commit, ""] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor validate: --commit needs a value, got \"\"\n" }
+      - id: validate-start-timeout
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --start-timeout, -5s] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor validate: --start-timeout must be a positive duration, got -5s\n" }
+      - id: mutate-mutants
+        do: cli.run
+        with: { command: diffmut-mutate, args: [--mutants, ""] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor mutate: --mutants needs a value, got \"\"\n" }
+      - id: mutate-only
+        do: cli.run
+        with: { command: diffmut-mutate, args: [--only, "M-01,"] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor mutate: --only has an empty item in \"M-01,\"; give values separated by commas, or repeat the flag\n" }
+      - id: mutate-start-timeout
+        do: cli.run
+        with: { command: diffmut-mutate, args: [--start-timeout, 0s] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor mutate: --start-timeout must be a positive duration, got 0s\n" }
+      - id: discover-replay
+        do: cli.run
+        with: { command: discover-flags, args: [--replay, ""] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor discover: --replay needs a value, got \"\"\n" }
+      - id: discover-promote
+        do: cli.run
+        with: { command: discover-flags, args: [--promote, ""] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor discover: --promote needs a value, got \"\"\n" }
+      - id: discover-start-timeout
+        do: cli.run
+        with: { command: discover-flags, args: [--start-timeout, "0"] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor discover: --start-timeout must be a positive duration, got 0s\n" }
+      - id: approval-label
+        do: cli.run
+        with: { command: approval-flags, args: [--label, ""] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor ci approval: --label needs a value, got \"\"\n" }
+      - id: env-up
+        do: cli.run
+        with: { command: commands-env, args: [up, -c, proctor/environments/selfcheck/run/proctor.yaml, --json, --up-timeout=0] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json: { command: env up, result: invalid, exit_code: 3, errors: ["--up-timeout must be a positive duration, got 0s"] }
+      - id: pin-start-timeout
+        do: cli.run
+        with: { command: pin-flags, args: [--start-timeout, "0"] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor drivers pin: --start-timeout must be a positive duration, got 0s\n" }
+      - id: verdict-commit
+        do: cli.run
+        with: { command: commands-report, args: [verdict, /tmp/proctor-commands-nowhere.json, --commit, ""] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor report verdict: --commit needs a value, got \"\"\n" }
+

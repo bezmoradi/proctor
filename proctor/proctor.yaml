@@ -361,6 +361,22 @@ drivers:
           args: []
           kind: observe
           extra_args: 2
+        approval-flags:
+          program: proctor
+          args: [ci, approval]
+          kind: observe
+          extra_args: 2
+        discover-flags:
+          program: proctor
+          args: [discover, -c, proctor/environments/selfcheck/discover-bug/proctor.yaml, --no-progress]
+          kind: observe
+          extra_args: 2
+        pin-flags:
+          program: proctor
+          args: [drivers, pin]
+          kind: observe
+          extra_args: 2
+          file_args: []
         validation-run-one:
           program: proctor
           args: [run, -c, proctor/environments/selfcheck/validation-run/proctor.yaml, --no-progress, --json]

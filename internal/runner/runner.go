@@ -570,12 +570,6 @@ func (o Options) withDefaults(cfg *model.Config) (Options, error) {
 		limit = model.DefaultMaxCall
 	}
 	o.CallTimeout = min(defaultCallTimeout, limit)
-	if o.ReadyTimeout <= 0 {
-		o.ReadyTimeout = DefaultReadyTimeout
-	}
-	if o.StartTimeout <= 0 {
-		o.StartTimeout = DefaultStartTimeout
-	}
 	if o.LookupEnv == nil {
 		o.LookupEnv = func(string) (string, bool) { return "", false }
 	}

@@ -39,6 +39,7 @@ var pinImageName = regexp.MustCompile(`^[a-z0-9][A-Za-z0-9._/:-]{0,254}$`)
 type pinOptions struct {
 	common
 	startTimeout time.Duration
+	badFlags     string
 }
 
 type pinFailure struct {
@@ -119,7 +120,9 @@ writes <name>:<tag>@sha256:<digest> into drivers.<name>.image, changing nothing 
 proctor.yaml. It is refused when CI or GITHUB_ACTIONS is set.`,
 		Example: `  proctor drivers pin
   proctor drivers pin k8s`,
+		Annotations: map[string]string{refusesFlagValuesItself: "drivers pin"},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			o.badFlags = badFlagValues(cmd)
 			return exitWith(driversPin(o, args, stdout, stderr))
 		},
 	}
@@ -181,8 +184,8 @@ func pinRun(o pinOptions, names []string, res *pinResult, stderr io.Writer) erro
 			return pinFail(exitInvalid, "%s is set: digests are written only on a person's machine, never in CI, since a pin a job writes would accept whatever the tag named when the job ran; a pin counts once a code owner reviews it", name)
 		}
 	}
-	if o.startTimeout <= 0 {
-		return pinFail(exitInvalid, "--start-timeout must be positive")
+	if o.badFlags != "" {
+		return pinFail(exitInvalid, "%s", o.badFlags)
 	}
 	repoDir := ""
 	r, err := gitrepo.Open(o.repo)
