@@ -12,6 +12,7 @@ import (
 	"github.com/chromedp/chromedp"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
@@ -184,10 +185,10 @@ func (t *tab) clockOn() bool {
 }
 
 func checkAdvance(s string) (time.Duration, error) {
-	d, err := time.ParseDuration(s)
+	d, err := duration.Parse(s)
 	switch {
 	case err != nil:
-		return 0, fmt.Errorf("advance %q isn't a duration such as 13m or 1h30m", s)
+		return 0, fmt.Errorf("advance %q isn't a duration with a unit (ms, s, m or h), such as 13m or 1h30m", s)
 	case d <= 0:
 		return 0, fmt.Errorf("advance %q must be above 0; the clock moves only forward, so use set to go back", s)
 	case d > maxAdvance:

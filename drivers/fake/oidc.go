@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
@@ -134,9 +135,9 @@ func (d *Driver) login(ctx context.Context, p protocol.CallParams) (protocol.Cal
 			ms := map[string]any{}
 			for name, raw := range l {
 				s, _ := raw.(string)
-				dur, err := time.ParseDuration(s)
+				dur, err := duration.Parse(s)
 				if err != nil {
-					return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: lifetimes.%s %q is not a duration", RuleArgs, name, s)
+					return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: lifetimes.%s %q isn't a duration with a unit (ms, s, m or h), such as 15m", RuleArgs, name, s)
 				}
 				ms[name] = dur.Milliseconds()
 			}

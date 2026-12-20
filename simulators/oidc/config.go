@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -497,7 +498,7 @@ func (c *Config) buildLifetimes(s lifetimeSpec, n *yaml.Node) error {
 		if v == "" {
 			continue
 		}
-		d, err := time.ParseDuration(v)
+		d, err := duration.Parse(v)
 		if err != nil || d < r.Min || d > r.Max {
 			return simyaml.NodeErrAt(simyaml.OrNode(simyaml.Child(n, r.Name), n), "lifetimes.%s %q must be a duration from %s to %s", r.Name, v, short(r.Min), short(r.Max))
 		}

@@ -16,7 +16,7 @@ scenarios:
         do: cli.run
         with: { command: commands-proctor, args: [run, --start-timeout, soon] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --start-timeout takes a duration with a unit, such as 500ms, 30s or 2m, got \"soon\"\nRun 'proctor run --help' for usage.\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --start-timeout takes a duration with a unit (ms, s, m or h), such as 500ms, 30s or 2m, got \"soon\"\nRun 'proctor run --help' for usage.\n" }
       - id: bool
         do: cli.run
         with: { command: commands-proctor, args: [validate, --json=maybe] }

@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/fakerec"
 	"github.com/bezmoradi/proctor/protocol/refs"
 )
@@ -253,12 +254,12 @@ func parseAnswers(raw any) ([]answerRule, []problem) {
 		}
 		if raw, has := m["delay"]; has {
 			s, isText := raw.(string)
-			d, err := time.ParseDuration(s)
+			d, err := duration.Parse(s)
 			switch {
 			case !isText:
-				typed(at+".delay", "delay must be a duration such as 200ms, not %s", show(raw))
+				typed(at+".delay", "delay must be a duration with a unit (ms, s, m or h), such as 200ms, not %s", show(raw))
 			case err != nil:
-				bad(at+".delay", "delay must be a duration such as 200ms, not %s", show(raw))
+				bad(at+".delay", "delay must be a duration with a unit (ms, s, m or h), such as 200ms, not %s", show(raw))
 			case d < minAnswerDelay || d > maxAnswerDelay:
 				bad(at+".delay", "delay must be 1ms to 1m, not %s", s)
 			default:

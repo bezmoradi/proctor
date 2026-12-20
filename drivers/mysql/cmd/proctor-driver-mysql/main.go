@@ -4,8 +4,9 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/bezmoradi/proctor/protocol"
 	"proctor/drivers/mysql"
+
+	"github.com/bezmoradi/proctor/protocol"
 )
 
 func main() {

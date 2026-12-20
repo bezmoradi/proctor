@@ -23,7 +23,7 @@ A finding from reading a file names its line and the place in the file as a path
 
 ### Durations
 
-Every duration in a specification or `proctor.yaml`, such as `timeout`, `wait`, `eventually.within`, `every`, `time_limits.max_window`, `fixtures.refresh.before_expiry`, `app_logs.flush_wait` and the discovery file's `budget.wall`, is one or more numbers each followed by a unit, `ms`, `s`, `m` or `h`, such as `500ms`, `10s`, `2m` or `1h30m`; each key's own bounds still apply. A bare number, such as `10` or `"10"`, is refused with the unit to add.
+Every duration in a specification or `proctor.yaml`, such as `timeout`, `wait`, `eventually.within`, `every`, `time_limits.max_window`, `fixtures.refresh.before_expiry`, `app_logs.flush_wait` and the discovery file's `budget.wall`, is one or more numbers each followed by a unit, `ms`, `s`, `m` or `h`, such as `500ms`, `10s`, `2m` or `1h30m`; each key's own bounds still apply. A bare number, such as `10` or `"10"`, is refused with the unit to add. The same grammar holds for every other duration Proctor reads: a driver's policy, such as a cli command's `timeout` and `grace` or a database connection's `timeout`, a step's `with`, such as a fake's `for` and `delay` or the browser's `advance`, a sim's settings file, and a flag such as `--up-timeout`; another unit, such as `us`, a sign, such as `-1s`, and a number without digits before its point, such as `.5s`, are refused (feature `durations.one_grammar`).
 
 ## Values an earlier run left
 

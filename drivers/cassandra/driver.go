@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
@@ -215,10 +216,10 @@ func parsePolicy(raw any) ([]string, map[string]*conn, error) {
 		}
 		timeout := QueryTimeout
 		if pc.Timeout != "" {
-			t, err := time.ParseDuration(pc.Timeout)
+			t, err := duration.Parse(pc.Timeout)
 			switch {
 			case err != nil:
-				bad(ruleTimeout, "connection %q: timeout %q isn't a duration such as 30s", name, pc.Timeout)
+				bad(ruleTimeout, "connection %q: timeout %q isn't a duration with a unit (ms, s, m or h), such as 30s", name, pc.Timeout)
 			case t <= 0 || t > MaxTimeout:
 				bad(ruleTimeout, "connection %q: timeout must be above 0 and at most %s, not %s", name, MaxTimeout, t)
 			default:

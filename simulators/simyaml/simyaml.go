@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
 type Path []any
@@ -103,7 +105,7 @@ func Whole(v any, at Path, what string, least, most int64) (int, *SpecError) {
 func Duration(v any, at Path, what string, least, most time.Duration, example string) (time.Duration, *SpecError) {
 	s, ok := v.(string)
 	if ok {
-		if d, err := time.ParseDuration(s); err == nil && d >= least && d <= most {
+		if d, err := duration.Parse(s); err == nil && d >= least && d <= most {
 			return d, nil
 		}
 	}

@@ -41,3 +41,13 @@ scenarios:
         expect:
           equal: { $.exit_code: 0, $.stderr_text: "" }
           matches: { $.stdout_text: "(?s)usage: proctor-sim mail \\[flags\\]\n.*-file string\n.*" }
+  - id: LFT-003
+    name: a driver's policy takes a duration only in Proctor's one grammar, numbers each followed by ms, s, m or h, and refuses Go's other forms, such as 1500us or -1s, naming the unit list
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/leftovers/durations/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains:
+            $.stdout_text: "INVALID   driver cli: configure was refused: invalid_request: policy: commands.micro: timeout \"1500us\" isn't a duration with a unit (ms, s, m or h), such as 30s; policy: commands.negative: grace \"-1s\" isn't a duration with a unit (ms, s, m or h), such as 5s (CLI-01)\n"

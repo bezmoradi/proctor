@@ -6,8 +6,9 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/bezmoradi/proctor/protocol"
 	"proctor/drivers/browser"
+
+	"github.com/bezmoradi/proctor/protocol"
 )
 
 func main() {
