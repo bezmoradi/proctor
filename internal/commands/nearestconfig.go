@@ -2,6 +2,8 @@ package commands
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -18,61 +20,61 @@ func addConfigFlag(f *pflag.FlagSet, p *string, what string) {
 	f.Lookup("config").DefValue = ""
 }
 
-func resolveConfig(cmd *cobra.Command) string {
+func resolveConfig(cmd *cobra.Command, stderr io.Writer) (string, error) {
 	repoFlag := cmd.Flags().Lookup("repo")
 	if repoFlag == nil {
-		return ""
+		return "", nil
 	}
-	top, start, ok := repoTop(repoFlag.Value.String())
-	if !ok {
-		return ""
+	repo, err := gitrepo.Open(repoFlag.Value.String())
+	if err != nil {
+		return "", nil
+	}
+	closeRepo(repo, cmd.CommandPath(), stderr)
+	top, err := filepath.EvalSymlinks(repo.Dir())
+	if err != nil {
+		return "", fmt.Errorf("the repository's top level: %w", err)
 	}
 	config := cmd.Flags().Lookup("config")
 	if config == nil || config.Changed || cmd.Flags().Changed("base-dir") || cmd.Flags().Changed("head-dir") {
-		return top
+		return top, nil
 	}
-	if rel := nearestConfig(top, start); rel != "" {
-		v := config.Value
-		if g, recorded := v.(*givenValue); recorded {
-			v = g.Value
-		}
-		if err := v.Set(rel); err != nil {
-			return top
-		}
+	abs, err := filepath.Abs(repoFlag.Value.String())
+	if err != nil {
+		return "", fmt.Errorf("-r: %w", err)
 	}
-	return top
+	start, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", fmt.Errorf("-r: %w", err)
+	}
+	rel, err := nearestConfig(top, start)
+	if err != nil || rel == "" {
+		return top, err
+	}
+	v := config.Value
+	if g, recorded := v.(*givenValue); recorded {
+		v = g.Value
+	}
+	if err := v.Set(rel); err != nil {
+		return "", fmt.Errorf("-c %s: %w", rel, err)
+	}
+	return top, nil
 }
 
-func repoTop(dir string) (top, start string, ok bool) {
-	repo, err := gitrepo.Open(dir)
-	if err != nil {
-		return "", "", false
-	}
-	_ = repo.Close()
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		return "", "", false
-	}
-	if start, err = filepath.EvalSymlinks(abs); err != nil {
-		return "", "", false
-	}
-	if top, err = filepath.EvalSymlinks(repo.Dir()); err != nil {
-		return "", "", false
-	}
-	return top, start, true
-}
-
-func nearestConfig(top, start string) string {
+func nearestConfig(top, start string) (string, error) {
 	for d := start; ; d = filepath.Dir(d) {
 		rel, err := filepath.Rel(top, d)
 		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return ""
+			return "", nil
 		}
-		if _, err := os.Lstat(filepath.Join(d, filepath.FromSlash(defaultConfig))); !errors.Is(err, fs.ErrNotExist) {
-			return filepath.ToSlash(filepath.Join(rel, filepath.FromSlash(defaultConfig)))
-		}
-		if d == top || filepath.Dir(d) == d {
-			return ""
+		p := filepath.Join(d, filepath.FromSlash(defaultConfig))
+		_, err = os.Lstat(p)
+		switch {
+		case err == nil:
+			return filepath.ToSlash(filepath.Join(rel, filepath.FromSlash(defaultConfig))), nil
+		case !errors.Is(err, fs.ErrNotExist):
+			return "", fmt.Errorf("looking for the nearest %s: %w; give -c", defaultConfig, err)
+		case d == top || filepath.Dir(d) == d:
+			return "", nil
 		}
 	}
 }

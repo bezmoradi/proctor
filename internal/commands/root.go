@@ -116,7 +116,11 @@ Exit codes: 0 passed, 1 failed, 2 error, 3 invalid, 4 integrity violation.`,
 					return exitCode(exitInvalid)
 				}
 			}
-			top := resolveConfig(cmd)
+			top, err := resolveConfig(cmd, stderr)
+			if err != nil {
+				fmt.Fprintf(stderr, "%s: %s\n", cmd.CommandPath(), safe(err.Error()))
+				return exitCode(exitInvalid)
+			}
 			if wantsUpdateCheck(cmd) {
 				u.start(cmd, top)
 			}
