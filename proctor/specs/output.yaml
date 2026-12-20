@@ -136,6 +136,16 @@ scenarios:
           matches:
             $.stdout_text: "(?s).*\nDrivers:\n  cli   official cli [^ \n]+  sha256 [0-9a-f]{16}  started in [^\n]*  \\(all instances\\)\n        proof observe_files: proven [^\n]*\n        proof sandbox: unproven [^\n]*\n  cli_b official cli [^ \n]+  sha256 [0-9a-f]{16}  started in [^\n]*  \\(all instances\\)\n        proof observe_files: proven [^\n]*\n        proof sandbox: unproven [^\n]*\nSpecifications: .*"
 
+  - id: OUT-010
+    name: the mutation report's index page is titled Summary, not the report's name twice
+    steps:
+      - id: html
+        do: cli.run
+        with: { command: output-mutants-title }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: "<title>Summary - Proctor mutation report\n" }
+
   - id: OUT-011
     name: ENV-07 for a base whose proctor.yaml names an older series says it is what a series move gets and how to land it, not to fix the base branch
     steps:

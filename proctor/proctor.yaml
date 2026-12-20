@@ -341,6 +341,10 @@ drivers:
           args: [mutants, html, --out, /tmp/diffmut-html]
           kind: observe
           extra_args: 2
+        output-mutants-title:
+          program: sh
+          args: [-c, 'd=$(mktemp -d) || exit 9; proctor mutate -c proctor/environments/selfcheck/campaigns-not-ready/proctor.yaml --ready-timeout 1s --no-progress --report "$d/m.json" > /dev/null; proctor mutants html "$d/m.json" --out "$d/out" > /dev/null || exit 9; grep -o "<title>[^<]*" "$d/out/index.html"; rm -rf "$d"']
+          kind: observe
         diffmut-validate-mutants:
           program: proctor
           args: [validate, -c, proctor/environments/selfcheck/diffmut-mutants-invalid/proctor.yaml]

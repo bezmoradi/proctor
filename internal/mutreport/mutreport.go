@@ -302,7 +302,7 @@ func Render(in Input) ([]Page, []string, error) {
 	style := inlineStyle()
 	head := func(title string) headView { return headView{Title: title, Run: in.Run, Style: style} }
 	var out []Page
-	idx := indexView{headView: head("Mutation report"), Columns: columns(), Total: len(in.Mutants), Duration: duration(in.Run.DurationMS), Unplaced: homeless}
+	idx := indexView{headView: head("Summary"), Columns: columns(), Total: len(in.Mutants), Duration: duration(in.Run.DurationMS), Unplaced: homeless}
 	counts := map[mutate.Verdict]int{}
 	for _, m := range in.Mutants {
 		counts[m.Verdict]++
