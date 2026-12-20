@@ -32,12 +32,16 @@ const (
 	closeBraces     = "}}"
 	escapedBraces   = `{{"{{"}}`
 	templateForms   = "{{path.<name>}}, {{query.<name>}}, {{body.<path>}} and {{seq}}"
+	aiResponses     = "openai_responses"
 )
 
 var (
 	headerNameRE  = regexp.MustCompile("^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$")
 	toolIDRE      = regexp.MustCompile(`^[A-Za-z0-9_-]*$`)
 	modeledBlocks = []string{"text", "tool_use", "thinking", "redacted_thinking", "compaction"}
+	aiAnswers     = []string{"anthropic", "openai", aiResponses}
+	answerBodies  = append(append([]string{"json", "text"}, aiAnswers...), "error")
+	apiErrors     = []any{"anthropic.enforced_spend_limit_reached", "anthropic.extended_thinking_not_supported", "anthropic.not_found", "anthropic.prefill_not_supported"}
 )
 
 var forbiddenHeaders = map[string]bool{"content-length": true, "transfer-encoding": true, "connection": true}
@@ -105,6 +109,22 @@ var (
 		"usage":         usageSchema(map[string]any{"prompt_tokens": count, "completion_tokens": count, "prompt_tokens_details": obj(map[string]any{"cached_tokens": count}, "cached_tokens")}),
 		"stream":        aiStreamSchema,
 	})
+	responsesSchema = obj(map[string]any{
+		"text": str,
+		"function_calls": map[string]any{
+			"type":     "array",
+			"minItems": 1,
+			"items":    obj(map[string]any{"call_id": toolIDSchema, "name": map[string]any{"type": "string", "minLength": 1}, "arguments": map[string]any{"type": []any{"object", "string"}}}, "name"),
+		},
+		"model": map[string]any{"type": "string", "minLength": 1},
+		"usage": usageSchema(map[string]any{
+			"input_tokens":          count,
+			"output_tokens":         count,
+			"input_tokens_details":  obj(map[string]any{"cached_tokens": count, "cache_write_tokens": count}),
+			"output_tokens_details": obj(map[string]any{"reasoning_tokens": count}),
+		}),
+		"stream": aiStreamSchema,
+	})
 	answerSchema = obj(map[string]any{
 		"status":    map[string]any{"type": "integer", "minimum": 200, "maximum": 599},
 		"headers":   map[string]any{"type": "object", "additionalProperties": str},
@@ -112,6 +132,8 @@ var (
 		"text":      str,
 		"anthropic": anthropicSchema,
 		"openai":    openaiSchema,
+		aiResponses: responsesSchema,
+		"error":     map[string]any{"type": "string", "enum": apiErrors},
 		"delay":     str,
 	})
 )
@@ -284,24 +306,23 @@ func validateRespond(p protocol.ValidateParams) protocol.ValidateResult {
 }
 
 func validateAnswer(pr problems, at string, a map[string]any) {
-	bodies := 0
-	for _, key := range []string{"json", "text", "anthropic", "openai"} {
+	bodies, ai := 0, false
+	for _, key := range answerBodies {
 		if _, ok := a[key]; ok {
 			bodies++
+			ai = ai || slices.Contains(aiAnswers, key)
 		}
-	}
-	_, ai := a["anthropic"]
-	if _, ok := a["openai"]; ok {
-		ai = true
 	}
 	status, hasStatus := a["status"].(json.Number)
 	switch {
 	case bodies > 1:
-		pr.add(RuleArgs, at, "an answer takes at most one of json, text, anthropic and openai")
+		pr.add(RuleArgs, at, "an answer takes at most one of %s", listText(answerBodies, "and"))
 	case bodies == 1 && hasStatus && (status.String() == "204" || status.String() == "304"):
-		pr.add(RuleArgs, at, "a %s answer has no body; remove json, text, anthropic or openai", status)
+		pr.add(RuleArgs, at, "a %s answer has no body; remove %s", status, listText(answerBodies, "or"))
 	case ai && hasStatus && status.String() != "200":
-		pr.add(RuleArgs, at+".status", "an anthropic or openai answer is a model's reply, status 200; answer an error with status and json")
+		pr.add(RuleArgs, at+".status", "an %s answer is a model's reply, status 200; answer an error with status and json", listText(aiAnswers, "or"))
+	case a["error"] != nil && a["status"] != nil:
+		pr.add(RuleArgs, at+".status", "an error answer takes its status from the catalog; remove status")
 	}
 	if s, ok := a["status"].(string); ok && refs.Has(s) {
 		pr.add(RuleArgs, at+".status", "status can't be a reference; write it out")
@@ -315,15 +336,15 @@ func validateAnswer(pr problems, at string, a map[string]any) {
 	}
 	if h, ok := a["headers"].(map[string]any); ok {
 		checkHeaders(pr, at+".headers", h, "an answer", true)
-		if ai {
+		if ai || a["error"] != nil {
 			for name := range h {
 				if strings.EqualFold(name, "content-type") {
-					pr.add(RuleArgs, at+".headers."+name, "an anthropic or openai answer sets its own Content-Type: JSON or, for a request with stream: true, text/event-stream")
+					pr.add(RuleArgs, at+".headers."+name, "an %s answer sets its own Content-Type: JSON or, for a request with stream: true, text/event-stream; an error answer's is JSON", listText(aiAnswers, "or"))
 				}
 			}
 		}
 	}
-	for _, key := range []string{"text", "json", "anthropic", "openai"} {
+	for _, key := range answerBodies {
 		v, ok := a[key]
 		if !ok {
 			continue
@@ -351,7 +372,14 @@ func validateAnswer(pr problems, at string, a map[string]any) {
 			pr.add(RuleArgs, at+".openai", "openai needs text, tool_calls or both")
 		}
 	}
-	for _, kind := range []string{"anthropic", "openai"} {
+	if v, ok := a[aiResponses].(map[string]any); ok {
+		_, text := v["text"]
+		_, calls := v["function_calls"]
+		if !text && !calls {
+			pr.add(RuleArgs, at+"."+aiResponses, "openai_responses needs text, function_calls or both")
+		}
+	}
+	for _, kind := range aiAnswers {
 		v, ok := a[kind].(map[string]any)
 		if !ok {
 			continue
@@ -369,13 +397,13 @@ func validateAnswer(pr problems, at string, a map[string]any) {
 
 func checkToolIDs(pr problems, at string, ai map[string]any) {
 	seen := map[string]bool{}
-	check := func(where string, call map[string]any) {
-		id, isText := call["id"].(string)
+	checkKey := func(where, key string, call map[string]any) {
+		id, isText := call[key].(string)
 		if !isText {
 			return
 		}
 		if seen[id] {
-			pr.add(RuleArgs, where+".id", "id %q is another call's id in this answer; give each call its own", id)
+			pr.add(RuleArgs, where+"."+key, "%s %q is another call's id in this answer; give each call its own", key, id)
 		}
 		seen[id] = true
 		if refs.Has(id) {
@@ -383,11 +411,12 @@ func checkToolIDs(pr problems, at string, ai map[string]any) {
 		}
 		for _, part := range literalParts(id) {
 			if !toolIDRE.MatchString(part) {
-				pr.add(RuleArgs, where+".id", "id %q may hold only letters, digits, _ and -, and templates", id)
+				pr.add(RuleArgs, where+"."+key, "%s %q may hold only letters, digits, _ and -, and templates", key, id)
 				return
 			}
 		}
 	}
+	check := func(where string, call map[string]any) { checkKey(where, "id", call) }
 	if tu, ok := ai["tool_use"].(map[string]any); ok {
 		check(at+".tool_use", tu)
 	}
@@ -404,6 +433,16 @@ func checkToolIDs(pr problems, at string, ai map[string]any) {
 			check(fmt.Sprintf("%s.tool_calls[%d]", at, i), c)
 		}
 	}
+	functions, _ := ai["function_calls"].([]any)
+	for i, e := range functions {
+		if c, ok := e.(map[string]any); ok {
+			checkKey(fmt.Sprintf("%s.function_calls[%d]", at, i), "call_id", c)
+		}
+	}
+}
+
+func listText(items []string, conj string) string {
+	return strings.Join(items[:len(items)-1], ", ") + " " + conj + " " + items[len(items)-1]
 }
 
 func checkRawBlocks(pr problems, at string, ai map[string]any) {
@@ -600,6 +639,8 @@ func (d *Driver) respond(ctx context.Context, p protocol.CallParams) (protocol.C
 			Text      *string           `json:"text"`
 			Anthropic json.RawMessage   `json:"anthropic"`
 			OpenAI    json.RawMessage   `json:"openai"`
+			Responses json.RawMessage   `json:"openai_responses"`
+			Error     *string           `json:"error"`
 			Delay     *string           `json:"delay"`
 		} `json:"answers"`
 		Then string `json:"then"`
@@ -628,13 +669,16 @@ func (d *Driver) respond(ctx context.Context, p protocol.CallParams) (protocol.C
 		if x.Headers != nil {
 			ar["headers"] = x.Headers
 		}
-		for k, v := range map[string]json.RawMessage{"json": x.JSON, "anthropic": x.Anthropic, "openai": x.OpenAI} {
+		for k, v := range map[string]json.RawMessage{"json": x.JSON, "anthropic": x.Anthropic, "openai": x.OpenAI, aiResponses: x.Responses} {
 			if v != nil {
 				ar[k] = v
 			}
 		}
 		if x.Text != nil {
 			ar["text"] = *x.Text
+		}
+		if x.Error != nil {
+			ar["error"] = *x.Error
 		}
 		delay, err := parseDelay(x.Delay)
 		if err != nil {

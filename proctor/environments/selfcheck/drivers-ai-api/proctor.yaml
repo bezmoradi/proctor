@@ -1,0 +1,23 @@
+project: drivers-ai-api
+manifest: manifest.yaml
+drivers:
+  app:
+    official: http
+    policy:
+      sim_target: true
+      reads:
+        - { method: POST, path: /v1/responses }
+        - { method: POST, path: /v1/messages }
+        - { method: POST, path: /prompted/v1/responses }
+  vendor:
+    official: fake
+    policy: { mode: http }
+relations:
+  - act: { driver: vendor, target: routes/responses }
+    shows:
+      - { driver: app, target: /v1/responses }
+environment:
+  up: env/up.sh
+  down: env/down.sh
+identities:
+  anonymous: { type: none }

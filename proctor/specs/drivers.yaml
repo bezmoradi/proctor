@@ -837,6 +837,18 @@ scenarios:
             "$.stdout_json.scenarios[1].result": PASS
             "$.stdout_json.scenarios[2].id": SIG-003
             "$.stdout_json.scenarios[2].result": PASS
+            "$.stdout_json.scenarios[2].steps[0].result": PASS
+            "$.stdout_json.scenarios[2].steps[1].result": PASS
+            "$.stdout_json.scenarios[2].steps[1].assertions[0].actual": "ready\n"
+            "$.stdout_json.scenarios[2].steps[2].result": PASS
+            "$.stdout_json.scenarios[2].steps[3].result": PASS
+            "$.stdout_json.scenarios[2].steps[3].assertions[1].actual": "T\n"
+            "$.stdout_json.scenarios[2].steps[4].result": PASS
+            "$.stdout_json.scenarios[2].steps[5].result": PASS
+            "$.stdout_json.scenarios[2].steps[5].assertions[1].actual": "ready\n"
+            "$.stdout_json.scenarios[2].steps[6].result": PASS
+            "$.stdout_json.scenarios[2].steps[7].result": PASS
+            "$.stdout_json.scenarios[2].steps[7].assertions[2].actual": "ready\nresumed\n"
             "$.stdout_json.scenarios[3].id": SIG-004
             "$.stdout_json.scenarios[3].result": PASS
             "$.stdout_json.scenarios[4].id": SIG-005
@@ -976,3 +988,129 @@ scenarios:
               - { rule: FAKE-01, message: "scenario MS-201 steps[5] (nothing): $.with: the script changes nothing; give tool_sets, on_initialized, on_message or push" }
               - { rule: FAKE-01, message: "scenario MS-201 steps[6] (read): $.with.where['$.server']: server \"Notes\" is not a server id (^[a-z][a-z0-9_]{0,62}$)" }
               - { rule: FAKE-01, message: "scenario MS-201 steps[6] (read): $.with.where['$.kind']: kind \"request\" is never a mode mcp entry's kind, which is message or session" }
+
+  - id: DRV-025
+    name: a secret found in a fake's read that overflowed or reaches back before the scenario's first act on the fake names that first, and each secret says whether its entry was sent during the scenario
+    steps:
+      - id: reaches-back
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/drivers-fake-scope/proctor.yaml, --only, "FS-001,FS-002", --json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.scenarios[0].result: PASS
+            $.stdout_json.scenarios[1].steps[2].reason: secret_sent_to_fake
+            $.stdout_json.scenarios[1].steps[2].message: "this read reaches back before this scenario's first act on vendor (step answer, when the fake's newest seq was 1): its entries up to seq 1 came before that act, maybe from another scenario; narrow the read with after: a mark saved before that act; secret \"leak\" is in what the application sent to vendor, the fake of a service it calls, at $.entries[0].body.key (shown as [redacted]): the real service would get it; if the application is meant to send it there, list that place under the route file's redact; the entry with seq 1 was sent before this scenario's first act on vendor (step answer, at seq 1), so maybe during another scenario"
+            $.stdout_json.scenarios[1].steps[2].assertions[0]: { kind: secret_scan, target: "$.entries[0].body.key", actual: "[redacted]", present: true, result: FAIL, message: "secret \"leak\" is in this text; the entry with seq 1 was sent before this scenario's first act on vendor (step answer, at seq 1), so maybe during another scenario" }
+      - id: overflow
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/drivers-fake-scope/proctor.yaml, --only, "FS-001,FS-003", --json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.scenarios[1].steps[1].reason: secret_sent_to_fake
+            $.stdout_json.scenarios[1].steps[1].assertions[0].message: "secret \"leak\" is in this text; Proctor can't tell whether the entry with seq 1 was sent during this scenario, since the scenario made no act on vendor before this read"
+          matches:
+            $.stdout_json.scenarios[1].steps[1].message: "this read overflowed \\(overflow: true: 102 records are in scope, .*\\), so it may hold more than this scenario's traffic, and the value found below may come from another scenario; secret \"leak\" is in what the application sent to vendor, .*; Proctor can't tell whether the entry with seq 1 was sent during this scenario, since the scenario made no act on vendor before this read"
+      - id: during
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/drivers-fake-scope/proctor.yaml, --only, FS-004, --json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.scenarios[0].steps[2].reason: secret_sent_to_fake
+            $.stdout_json.scenarios[0].steps[2].message: "secret \"leak\" is in what the application sent to vendor, the fake of a service it calls, at $.entries[0].body.key (shown as [redacted]): the real service would get it; if the application is meant to send it there, list that place under the route file's redact; the entry with seq 1 was sent during this scenario, after its first act on vendor (step answer, at seq 0)"
+
+  - id: DRV-026
+    name: the otel receiver keeps the schemaUrl of each span's and log record's resource and scope, and reads one the application didn't send as empty text
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/drivers-otel-schema/proctor.yaml, --json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.scenarios[0].result: PASS
+            $.stdout_json.scenarios[0].steps[1].assertions[2]: { kind: equal, target: "$.spans[0].resource_schema_url", expected: "https://opentelemetry.io/schemas/1.41.0", actual: "https://opentelemetry.io/schemas/1.41.0", present: true, result: PASS }
+            $.stdout_json.scenarios[0].steps[3].assertions[3]: { kind: equal, target: "$.logs[0].scope_schema_url", expected: "https://opentelemetry.io/schemas/1.44.0", actual: "https://opentelemetry.io/schemas/1.44.0", present: true, result: PASS }
+
+  - id: DRV-027
+    name: the AI fake answers as OpenAI's Responses API, in JSON and streamed, through a route and a respond step, and refuses a request the API would refuse
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/drivers-ai-api/proctor.yaml, --json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.scenarios[0].id: RA-001
+            $.stdout_json.scenarios[0].result: PASS
+            $.stdout_json.scenarios[1].id: RA-002
+            $.stdout_json.scenarios[1].result: PASS
+            $.stdout_json.scenarios[2].id: RA-003
+            $.stdout_json.scenarios[2].result: PASS
+
+  - id: DRV-028
+    name: the AI fake answers a real API error named from its catalog, from a route and from a respond step, with the provider's status, body and request-id header, and refuses anthropic.overloaded, whose HTTP body no provider page shows
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/drivers-ai-api/proctor.yaml, --only, RA-004, --json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.scenarios[0].id: RA-004
+            $.stdout_json.scenarios[0].result: PASS
+      - id: retired
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/drivers-ai-errors-retired/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.report.findings: [{ kind: 3, rule: EXE-01, path: proctor/environments/selfcheck/drivers-ai-errors-retired/specs/api.yaml, message: "scenario RE-001 steps[0] (answer): with.answers[0].error: must be one of [\"anthropic.enforced_spend_limit_reached\", \"anthropic.extended_thinking_not_supported\", \"anthropic.not_found\", \"anthropic.prefill_not_supported\"]" }]
+
+  - id: DRV-030
+    name: the AI fake refuses a Responses request whose input item or content part type the API doesn't document for its place, naming the path, accepts the documented ones, and a route that matches on the prompt refuses a part it can't read the prompt from
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/drivers-ai-api/proctor.yaml, --only, RA-005, --json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.scenarios[0].id: RA-005
+            $.stdout_json.scenarios[0].result: PASS
+
+  - id: DRV-029
+    name: cli.run and cli.start close a program's stdout or stderr before it starts, so its write there gets SIGPIPE, or EPIPE when it ignores SIGPIPE, and the exit, signal and other stream are reported, cli.run's summary naming the signal rather than an exit
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/drivers-cli-close/proctor.yaml, --json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.scenarios[0].id: CLO-001
+            $.stdout_json.scenarios[0].result: PASS
+            $.stdout_json.scenarios[1].id: CLO-002
+            $.stdout_json.scenarios[1].result: PASS
+            $.stdout_json.scenarios[2].id: CLO-003
+            $.stdout_json.scenarios[2].result: PASS
+            $.stdout_json.scenarios[3].id: CLO-004
+            $.stdout_json.scenarios[3].result: PASS
+            $.stdout_json.scenarios[4].id: CLO-005
+            $.stdout_json.scenarios[4].result: PASS
+          matches:
+            $.stdout_json.scenarios[4].steps[0].action.summary: "observe command writer-once was ended by SIGPIPE in [0-9]+ ms"

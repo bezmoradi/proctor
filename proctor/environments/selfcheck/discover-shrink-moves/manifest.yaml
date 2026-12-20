@@ -1,0 +1,3 @@
+specifications:
+  - id: moves
+    path: specs/moves.yaml

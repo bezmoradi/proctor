@@ -1,0 +1,17 @@
+project: discover-list-memory-run
+manifest: manifest.yaml
+protected_paths: [proctor/environments/selfcheck/discover-list-memory/]
+drivers:
+  cli:
+    official: cli
+    policy:
+      defaults:
+        env: [PROCTOR_NO_UPDATE_CHECK]
+      commands:
+        discover:
+          program: proctor
+          args: [discover, --no-progress, -c, proctor/environments/selfcheck/discover-list-memory/proctor.yaml]
+          kind: observe
+environment:
+  up: env/up.sh
+  down: env/down.sh

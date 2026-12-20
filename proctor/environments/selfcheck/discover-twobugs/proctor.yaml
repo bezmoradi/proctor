@@ -1,0 +1,17 @@
+project: discover-twobugs
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        fee:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-twobugs/app/fee.sh]
+          kind: observe
+          targets: [names]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh

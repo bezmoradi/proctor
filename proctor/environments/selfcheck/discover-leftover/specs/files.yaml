@@ -1,0 +1,28 @@
+scenarios:
+  - id: LEFT-001
+    name: the settings folder holds only the files the repository has
+    steps:
+      - id: list
+        do: cli.run
+        with: { command: list }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "base.yaml\nchanged.yaml\n" } }
+
+  - id: PAT-001
+    name: the greeting names hello
+    steps:
+      - id: greet
+        do: cli.run
+        with: { command: greet }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: ".*hello.*" }
+
+tables:
+  - id: FILE-T02
+    name: any edit made to a settings file is seen
+    do: cli.run
+    with: { command: same, args: ["proctor/environments/selfcheck/discover-leftover/${row.settings}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "changed\n" } }
+    columns: [case, settings]
+    rows:
+      - [F-201, environments/changed.yaml]

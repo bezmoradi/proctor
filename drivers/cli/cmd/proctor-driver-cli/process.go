@@ -230,6 +230,7 @@ func startProcess(r run, c *command) (*process, error) {
 			return fail(err)
 		}
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = inR, outW, errW
+		r.closeReaders(outR, errR)
 		ownGroup(cmd)
 	}
 	if r.offline {

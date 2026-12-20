@@ -1,0 +1,2 @@
+specifications:
+  - { id: schema, path: specs/schema.yaml }

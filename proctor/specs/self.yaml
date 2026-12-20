@@ -79,8 +79,7 @@ scenarios:
         do: cli.run
         with: { command: init-at-root }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "already exist, and init never overwrites a file" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor init: proctor/proctor.yaml, proctor/manifest.yaml, proctor/env/up.sh, proctor/env/down.sh already exist, and init never overwrites a file; move them away, or edit the folder yourself\n" }
       - id: after
         do: cli.run
         with: { command: git-status, args: [proctor] }
@@ -611,3 +610,65 @@ scenarios:
             $.exit_code: 2
             $.stdout_json.instances.runs[0].down.exit_code: 0
           matches: { "$.stdout_json.instances.runs[0].problem": "down passed, but the record that the instance is up couldn't be removed \\(.*\\), so the next run on this instance runs down again first; remove /.*/proctor-instances/env-marker-kept/[0-9]+/up\\.started" }
+
+  - id: SELF-042
+    name: run --only takes one case id of a table of several rows, and a case id with a scenario id, and runs only those
+    steps:
+      - id: case
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/run-only-cases/proctor.yaml, --only, oc-b, --json]
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: partial
+            $.stdout_json.selection.only: [oc-b]
+            $.stdout_json.selection.selected: 1
+            $.stdout_json.selection.total: 4
+            $.stdout_json.scenarios[0].id: oc-b
+            $.stdout_json.scenarios[0].result: PASS
+          length: { $.stdout_json.scenarios: 1 }
+      - id: case-and-scenario
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/run-only-cases/proctor.yaml, --only, "oc-b,OC-001", --json]
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: partial
+            $.stdout_json.selection.only: [oc-b, OC-001]
+            $.stdout_json.selection.selected: 2
+            $.stdout_json.selection.total: 4
+            $.stdout_json.scenarios[0].id: OC-001
+            $.stdout_json.scenarios[0].result: PASS
+            $.stdout_json.scenarios[1].id: oc-b
+            $.stdout_json.scenarios[1].result: PASS
+          length: { $.stdout_json.scenarios: 2 }
+
+  - id: SELF-043
+    name: a failed scenario's cause line names its first failing claim on one line, in a run's output and in report show, as run --brief does
+    steps:
+      - id: show
+        do: cli.run
+        with: { command: report-show }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "\n           cause: no failed first: equal $.exit_code: value differs: expected 0, got 1\n" }
+      - id: run
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/run/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 1 }
+          contains: { $.stdout_text: "\n           cause: no failed first: equal $.exit_code: value differs: expected 0, got 1\n" }
+      - id: brief
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --brief]
+        expect:
+          equal: { $.exit_code: 1 }
+          contains: { $.stdout_text: "PROCTOR FAIL: R-002 step no: equal $.exit_code: value differs: expected 0, got 1\n" }

@@ -18,6 +18,7 @@ import (
 const (
 	KindAnthropic    = "anthropic"
 	KindOpenAI       = "openai"
+	KindResponses    = "openai_responses"
 	DefaultAIModel   = "proctor-sim"
 	maxToolNameBytes = 128
 	jsonChunkBytes   = 16
@@ -41,6 +42,11 @@ var (
 	openaiKeys       = []string{"text", "tool_calls", "finish_reason", "model", "usage", "stream"}
 	toolCallKeys     = []string{"id", "name", "arguments"}
 	openaiUsage      = []string{"prompt_tokens", "completion_tokens", usagePromptDetails}
+	responsesKeys    = []string{"text", "function_calls", "model", "usage", "stream"}
+	functionCallKeys = []string{"call_id", "name", "arguments"}
+	responsesUsage   = []string{"input_tokens", "output_tokens", usageInputDetails, usageOutputDetails}
+	inputDetailKeys  = []string{usageCached, usageCacheWrite}
+	outputDetailKeys = []string{usageReasoning}
 	promptDetailKeys = []string{usageCached}
 	toolIDRE         = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 	maxTokensCounted = int64(1) << 40
@@ -76,6 +82,10 @@ const (
 	usageCacheCreate   = "cache_creation_input_tokens"
 	usagePromptDetails = "prompt_tokens_details"
 	usageCached        = "cached_tokens"
+	usageCacheWrite    = "cache_write_tokens"
+	usageReasoning     = "reasoning_tokens"
+	usageInputDetails  = "input_tokens_details"
+	usageOutputDetails = "output_tokens_details"
 	usageOmit          = "omit"
 	compactOnDemand    = "on_demand"
 	compactAtLimit     = "threshold"
@@ -107,6 +117,7 @@ type aiAnswer struct {
 	cacheCreate *int64
 	cacheRead   *int64
 	cached      *int64
+	reasoning   *int64
 	noUsage     bool
 	iters       []anthropicIteration
 	stream      *aiStream
@@ -218,12 +229,32 @@ func (m *aiMatch) key() []any {
 	return []any{m.kind, m.hasExactly, m.toolsExactly, m.toolsInclude, m.promptSrc, m.prompt != nil, m.firstSrc, m.first != nil, m.systemSrc, m.system != nil, m.turn}
 }
 
+func (m *aiMatch) unreadable(body any) *refusal {
+	if m.kind != KindResponses || m.prompt == nil && m.first == nil && m.system == nil {
+		return nil
+	}
+	req, _ := body.(map[string]any)
+	items, _ := req["input"].([]any)
+	for i, e := range items {
+		item, _ := e.(map[string]any)
+		role, _ := item["role"].(string)
+		if typ, _ := item["type"].(string); typ != "" && typ != itemMessage || role == roleAssistant || !slices.Contains(responsesRoles, role) {
+			continue
+		}
+		if why := responsesContent(role, item, fmt.Sprintf("input.%d", i)); why != nil {
+			why.text += "; the route's prompt_matches, first_prompt_matches or system_matches can't read the prompt from a part the API doesn't document"
+			return why
+		}
+	}
+	return nil
+}
+
 func (m *aiMatch) holds(body any) bool {
 	req, ok := body.(map[string]any)
 	if !ok {
 		return false
 	}
-	msgs, ok := req["messages"].([]any)
+	c, ok := m.conversationOf(req)
 	if !ok {
 		return false
 	}
@@ -244,19 +275,37 @@ func (m *aiMatch) holds(body any) bool {
 			return false
 		}
 	}
-	if m.prompt != nil && !m.prompt.MatchString(lastUserText(msgs)) {
+	if m.prompt != nil && !m.prompt.MatchString(c.last) {
 		return false
 	}
-	if m.first != nil && !m.first.MatchString(firstUserText(msgs)) {
+	if m.first != nil && !m.first.MatchString(c.first) {
 		return false
 	}
-	if m.turn != "" && (m.turn == "followup") != hasAssistant(msgs) {
+	if m.turn != "" && (m.turn == "followup") != c.followup {
 		return false
 	}
-	if m.system != nil && !m.system.MatchString(m.systemText(req, msgs)) {
+	if m.system != nil && !m.system.MatchString(c.system) {
 		return false
 	}
 	return true
+}
+
+type conversation struct {
+	first    string
+	last     string
+	system   string
+	followup bool
+}
+
+func (m *aiMatch) conversationOf(req map[string]any) (conversation, bool) {
+	if m.kind == KindResponses {
+		return responsesConversation(req)
+	}
+	msgs, ok := req["messages"].([]any)
+	if !ok {
+		return conversation{}, false
+	}
+	return conversation{first: firstUserText(msgs), last: lastUserText(msgs), system: m.systemText(req, msgs), followup: hasAssistant(msgs)}, true
 }
 
 func (m *aiMatch) requestTools(req map[string]any) []string {
@@ -363,19 +412,19 @@ func toolID(v any, has bool, at string, seen map[string]bool) (string, error) {
 	}
 	s, ok := v.(string)
 	if !ok || s == "" {
-		return "", fmt.Errorf("%s.id must be text: the id the call is sent with, of letters, digits, _ and -", at)
+		return "", fmt.Errorf("%s must be text: the id the call is sent with, of letters, digits, _ and -", at)
 	}
 	parts, err := splitTemplate(s)
 	if err != nil {
-		return "", fmt.Errorf("%s.id: %v", at, err)
+		return "", fmt.Errorf("%s: %v", at, err)
 	}
 	for _, p := range parts {
 		if p.text != "" && !toolIDRE.MatchString(p.text) {
-			return "", fmt.Errorf("%s.id %q may hold only letters, digits, _ and -, and templates", at, s)
+			return "", fmt.Errorf("%s %q may hold only letters, digits, _ and -, and templates", at, s)
 		}
 	}
 	if seen[s] {
-		return "", fmt.Errorf("%s.id %q is another call's id in this answer; give each call its own", at, s)
+		return "", fmt.Errorf("%s %q is another call's id in this answer; give each call its own", at, s)
 	}
 	seen[s] = true
 	return s, nil
@@ -429,8 +478,11 @@ func buildAIAnswer(kind string, v any, at string) (*aiAnswer, error) {
 		return nil, fmt.Errorf("%s must be a mapping", at)
 	}
 	build := buildOpenAI
-	if kind == KindAnthropic {
+	switch kind {
+	case KindAnthropic:
 		build = buildAnthropic
+	case KindResponses:
+		build = buildResponses
 	}
 	a, err := build(m, at)
 	if err != nil {
@@ -582,9 +634,12 @@ func (s *aiStream) cut(kind string, payload []byte, in answerInput) ([]byte, err
 	out.buf.Write(bytes.Join(events[:s.stopAfter], nil))
 	if s.hasError {
 		msg := in.expand(s.errText)
-		if kind == KindAnthropic {
+		switch kind {
+		case KindAnthropic:
 			out.send("error", anthropicError{Type: "error", Error: anthropicErrorBody{Type: s.errType, Message: msg}})
-		} else {
+		case KindResponses:
+			out.send("error", responsesErrorEvent{Type: "error", Code: s.errType, Message: msg, SequenceNumber: s.stopAfter})
+		default:
 			out.send("", openaiError{Error: openaiErrorBody{Message: msg, Type: s.errType}})
 		}
 	}
@@ -697,7 +752,7 @@ func buildAnthropic(m map[string]any, at string) (*aiAnswer, error) {
 			return nil, err
 		}
 		x, has := tu["id"]
-		id, err := toolID(x, has, where+".tool_use", ids)
+		id, err := toolID(x, has, where+".tool_use.id", ids)
 		if err != nil {
 			return nil, err
 		}
@@ -875,7 +930,7 @@ func buildOpenAI(m map[string]any, at string) (*aiAnswer, error) {
 				return nil, err
 			}
 			x, has := c["id"]
-			id, err := toolID(x, has, where, ids)
+			id, err := toolID(x, has, where+".id", ids)
 			if err != nil {
 				return nil, err
 			}
@@ -948,6 +1003,35 @@ func (a *aiAnswer) modelAndUsage(m map[string]any, at string, usageKeys []string
 				return err
 			}
 			*dst = &n
+		}
+	}
+	for _, d := range []struct {
+		key  string
+		keys []string
+		dst  []**int64
+	}{
+		{usageInputDetails, inputDetailKeys, []**int64{&a.cached, &a.cacheCreate}},
+		{usageOutputDetails, outputDetailKeys, []**int64{&a.reasoning}},
+	} {
+		x, has := u[d.key]
+		if !has {
+			continue
+		}
+		dm, isMap := x.(map[string]any)
+		if !isMap || len(dm) == 0 {
+			return fmt.Errorf("%s.usage.%s must be a mapping with one or more of %s", at, d.key, strings.Join(d.keys, ", "))
+		}
+		if err := checkKeysIn(dm, d.keys, at+".usage."+d.key); err != nil {
+			return err
+		}
+		for i, key := range d.keys {
+			if _, has := dm[key]; has {
+				n, err := tokenCount(dm, key, at+".usage."+d.key)
+				if err != nil {
+					return err
+				}
+				*d.dst[i] = &n
+			}
 		}
 	}
 	if x, has := u[usagePromptDetails]; has {
@@ -1281,8 +1365,11 @@ func (a *aiAnswer) render(hdr hdrSetter, in answerInput) ([]byte, *servedAnswer,
 		}
 	}
 	render := a.renderOpenAI
-	if a.kind == KindAnthropic {
+	switch a.kind {
+	case KindAnthropic:
 		render = a.renderAnthropic
+	case KindResponses:
+		render = a.renderResponses
 	}
 	payload, err := render(hdr, in, model, blocks)
 	if err != nil {
@@ -1623,4 +1710,21 @@ func (a *aiAnswer) renderOpenAI(hdr hdrSetter, in answerInput, model string, blo
 	}
 	s.buf.WriteString("data: [DONE]\n\n")
 	return s.buf.Bytes(), nil
+}
+
+var aiKinds = []string{KindAnthropic, KindOpenAI, KindResponses}
+
+const (
+	errAIStatus       = "an anthropic, openai or openai_responses answer is a model's reply, status 200; answer an error with status and json"
+	errOwnContentType = "an anthropic, openai or openai_responses answer, which is JSON or, for a request with stream: true, text/event-stream, or an error, which is JSON"
+	errErrorStatus    = "an error answer takes its status from the catalog; remove status"
+)
+
+func aiKindsText(last string) string {
+	return strings.Join(aiKinds[:len(aiKinds)-1], ", ") + " " + last + " " + aiKinds[len(aiKinds)-1]
+}
+
+func answerBodiesText(conj string, extra ...string) string {
+	bodies := append(append(append([]string{"json", "text"}, extra...), aiKinds...), "error")
+	return strings.Join(bodies[:len(bodies)-1], ", ") + " " + conj + " " + bodies[len(bodies)-1]
 }

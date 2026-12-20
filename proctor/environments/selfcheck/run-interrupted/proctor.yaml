@@ -1,0 +1,18 @@
+project: run-interrupted
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        hello:
+          program: sh
+          args: [-c, "echo hello"]
+          kind: observe
+        state:
+          program: sh
+          args: [-c, ': > "$TMPDIR/sampled"; echo pending']
+          kind: observe
+environment:
+  up: env/up.sh
+  down: env/down.sh

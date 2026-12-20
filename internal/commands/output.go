@@ -103,7 +103,11 @@ func write(w, stderr io.Writer, asJSON bool, title string, r *integrity.Report, 
 	}
 	writeDrivers(w, dc.drivers)
 	fmt.Fprintf(w, "Specifications:  %d   Scenarios: %d   Unlisted: %d\n", len(r.Specs), len(r.ScenarioIDs), len(r.Unlisted))
-	if len(r.Findings)+len(errs) > 0 {
+	warnings := r.Warnings
+	if title != "VALIDATE" {
+		warnings = nil
+	}
+	if len(r.Findings)+len(errs)+len(warnings) > 0 {
 		fmt.Fprintln(w)
 	}
 	for _, f := range r.Findings {
@@ -119,6 +123,13 @@ func write(w, stderr io.Writer, asJSON bool, title string, r *integrity.Report, 
 	}
 	for _, m := range errs {
 		fmt.Fprintf(w, "%s %s\n", setupLabel(dc.setup.ExitCode), safe(m))
+	}
+	for _, f := range warnings {
+		loc := f.Path
+		if loc != "" {
+			loc += ": "
+		}
+		fmt.Fprintf(w, "WARNING   %-7s %s%s\n", safe(f.Rule), safe(loc), safe(f.Message))
 	}
 	writeShutdownProblems(w, dc.drivers)
 	writeRequiresBlock(w, r)
@@ -725,7 +736,11 @@ func writeFirstFailure(w io.Writer, sc runner.ScenarioResult) {
 	}
 	for _, st := range sc.Steps {
 		if st.Phase == runner.PhaseVerification && st.Result == runner.Fail && st.ID == sc.FirstFailure {
-			fmt.Fprintf(w, "           cause: %s failed first\n", stepLabel(st))
+			line := stepLabel(st) + " failed first"
+			if claim := firstClaim(st); claim != "" {
+				line += ": " + safe(claim)
+			}
+			fmt.Fprintf(w, "           cause: %s\n", line)
 			return
 		}
 	}

@@ -1,0 +1,33 @@
+project: discover-shrink-bank
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        bank-transfer:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-shrink-bank/app/bank.sh, transfer]
+          kind: act
+          targets: [bank]
+          extra_args: 3
+        bank-balance:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-shrink-bank/app/bank.sh, balance]
+          kind: observe
+          targets: [bank]
+          extra_args: 1
+        bank-total:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-shrink-bank/app/bank.sh, total]
+          kind: observe
+          targets: [bank]
+        bank-reset:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-shrink-bank/app/bank.sh, reset]
+          kind: act
+          targets: [bank]
+environment:
+  up: env/up.sh
+  down: env/down.sh

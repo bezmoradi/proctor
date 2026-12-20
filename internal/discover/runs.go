@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -45,13 +46,43 @@ func (e *engine) run(ctx context.Context, rep *integrity.Report, specs []runner.
 	return out, err
 }
 
+type violationError struct {
+	msgs []string
+}
+
+func (v *violationError) Error() string {
+	return strings.Join(v.msgs, "; ")
+}
+
 func (e *engine) runOn(ctx context.Context, s side, rep *integrity.Report, specs []runner.SpecFile, derived bool) (*runner.Outcome, error) {
 	out, err := s.run(ctx, s.dir, s.env, rep, specs, derived)
+	if se, ok := errors.AsType[*runner.SetupError](err); ok && se.ExitCode == runner.ExitIntegrity {
+		return nil, e.violated(se.Msgs)
+	}
 	if err != nil {
 		return nil, err
 	}
+	if len(out.Violations) > 0 {
+		return nil, e.violated(out.Violations)
+	}
 	e.settle(out)
 	return out, nil
+}
+
+func (e *engine) violated(msgs []string) error {
+	err := &violationError{msgs: msgs}
+	if !e.out.violated {
+		e.out.violated = true
+		e.stop = "an integrity violation stopped the run, as it stops proctor run: " + err.Error()
+	}
+	return err
+}
+
+func (e *engine) cantRun(what string, err error) string {
+	if e.stop == "" {
+		e.stop = what + ": " + err.Error()
+	}
+	return e.stop
 }
 
 func (e *engine) settle(out *runner.Outcome) {
@@ -114,20 +145,37 @@ func (e *engine) notRunReason() string {
 }
 
 func (e *engine) runScenario(ctx context.Context, ref scenarioRef, sc model.Scenario, derived bool) stateRun {
+	return e.runScenarios(ctx, ref, []model.Scenario{sc}, derived)[0]
+}
+
+func (e *engine) runScenarios(ctx context.Context, ref scenarioRef, scs []model.Scenario, derived bool) []stateRun {
+	res := make([]stateRun, len(scs))
+	fill := func(r stateRun) []stateRun {
+		for i := range res {
+			res[i] = r
+		}
+		return res
+	}
 	if why := e.haltReason(ctx); why != "" {
-		return stateRun{status: runNotRun, reason: why}
+		return fill(stateRun{status: runNotRun, reason: why})
 	}
 	cp := *ref.spec
-	cp.Scenarios = []model.Scenario{sc}
+	cp.Scenarios = scs
 	out, err := e.run(e.wall, e.base, []runner.SpecFile{{Path: ref.path, Spec: &cp}}, derived, nil)
 	if err != nil {
 		if reason, ok := refusedByDrivers(err); ok {
-			return stateRun{status: runDiscarded, reason: reason}
+			if len(scs) == 1 {
+				return fill(stateRun{status: runDiscarded, reason: reason})
+			}
+			h := len(scs) / 2
+			return append(e.runScenarios(ctx, ref, scs[:h], derived), e.runScenarios(ctx, ref, scs[h:], derived)...)
 		}
-		e.stop = "the scenarios couldn't run: " + err.Error()
-		return stateRun{status: runNotRun, reason: e.stop}
+		return fill(stateRun{status: runNotRun, reason: e.cantRun("the scenarios couldn't run", err)})
 	}
-	return e.judgeState(out, sc.ID)
+	for i, sc := range scs {
+		res[i] = e.judgeState(out, sc.ID)
+	}
+	return res
 }
 
 func (e *engine) judgeState(out *runner.Outcome, id string) stateRun {
@@ -178,7 +226,7 @@ func (e *engine) assertion(step string, a runner.Assertion) Assertion {
 
 func refusedByDrivers(err error) (string, bool) {
 	se, ok := errors.AsType[*runner.SetupError](err)
-	if !ok || se.ExitCode != runner.ExitInvalid && se.ExitCode != runner.ExitIntegrity {
+	if !ok || se.ExitCode != runner.ExitInvalid {
 		return "", false
 	}
 	return "refused by the drivers' checks: " + strings.Join(se.Msgs, "; "), true
@@ -197,6 +245,26 @@ func writeInCopy(dir, root, p string, content []byte) error {
 		return err
 	}
 	return os.WriteFile(full, content, 0o644)
+}
+
+func removeInCopy(dir, root, p string) error {
+	err := os.Remove(filepath.Join(dir, filepath.FromSlash(root+"/"+p)))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func (e *engine) removeFiles(rows []*row, dirs ...string) {
+	for _, rw := range rows {
+		for _, fl := range rw.files {
+			for _, dir := range dirs {
+				if err := removeInCopy(dir, e.root, fl.Path); err != nil && e.stop == "" {
+					e.stop = fmt.Sprintf("removing case %s's file %s from the copy: %v", rw.id, fl.Path, err)
+				}
+			}
+		}
+	}
 }
 
 func share(total, n, i int) int {

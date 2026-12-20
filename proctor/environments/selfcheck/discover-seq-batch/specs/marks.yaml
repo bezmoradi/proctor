@@ -1,0 +1,17 @@
+scenarios:
+  - id: MARK-001
+    name: a run's mark is recorded and read back
+    steps:
+      - id: mark
+        do: cli.run
+        with: { command: mark, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: seen
+        do: cli.run
+        with: { command: seen, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 }, matches: { $.stdout_text: "^[0-9]+\n$" } }
+    cleanup:
+      - id: unmark
+        do: cli.run
+        with: { command: mark, args: ["cleanup-${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }

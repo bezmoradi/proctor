@@ -1,0 +1,3 @@
+specifications:
+  - id: prices
+    path: specs/prices.yaml

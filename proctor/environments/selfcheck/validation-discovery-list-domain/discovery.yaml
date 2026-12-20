@@ -1,0 +1,14 @@
+version: 1
+seeds: [1]
+budget: { cases: 20, wall: 5m, shrink: 80 }
+cases:
+  - table: COUNT-T01
+    domains:
+      items: { list: { min: 5, max: 2 } }
+  - table: COUNT-T02
+    domains:
+      items: { list: { of: { file: { from: environments/x.yaml, edits: 1 } }, min: 0, max: 1001 } }
+  - table: COUNT-T03
+    domains:
+      items: { list: { of: { list: { of: { int: { min: 0, max: 1 } }, min: 0, max: 2 } }, max: 3 } }
+    required: [items.unique]

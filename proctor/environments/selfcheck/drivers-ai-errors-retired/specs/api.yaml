@@ -1,0 +1,18 @@
+scenarios:
+  - id: RE-001
+    name: answers with an overloaded error by catalog name
+    steps:
+      - id: answer
+        do: vendor.respond
+        as: answer
+        with: { route: messages, answers: [{ error: anthropic.overloaded }] }
+        expect: { equal: { $.active: true } }
+      - id: ask
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, max_tokens: 16, messages: [{ role: user, content: "busy-${run.id}" }] } }
+        expect: { equal: { $.status: 529 } }
+      - id: logged
+        do: vendor.received
+        with: { where: { $.route: messages } }
+        expect: { equal: { $.count: 1, "$.entries[0].body.messages[0].content": "busy-${run.id}" } }

@@ -1,0 +1,23 @@
+project: discover-seq-batch
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        mark:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-seq-batch/app/mark.sh]
+          kind: act
+          targets: [marks]
+          extra_args: 1
+        seen:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-seq-batch/app/seen.sh]
+          kind: observe
+          targets: [marks]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh

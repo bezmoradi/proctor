@@ -51,7 +51,7 @@ func recordPart(fact any, at string, v any) ([sha256.Size]byte, bool) {
 	}
 	record, _ := path.Select(fact)
 	m, isMap := record.(map[string]any)
-	seq, isNumber := m["seq"].(json.Number)
+	seq, isNumber := m[seqName].(json.Number)
 	if !isMap || !isNumber {
 		return [sha256.Size]byte{}, false
 	}

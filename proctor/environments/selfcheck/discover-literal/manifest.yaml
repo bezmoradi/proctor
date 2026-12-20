@@ -1,0 +1,3 @@
+specifications:
+  - id: echoes
+    path: specs/echoes.yaml

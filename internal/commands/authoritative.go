@@ -117,6 +117,8 @@ type authTrust struct {
 	CLICommands                string   `json:"cli_commands"`
 	CLIFilesChanged            []string `json:"cli_files_changed"`
 	ApprovedHead               *string  `json:"approved_head"`
+
+	SuppressionsAdded []protdiff.Suppression `json:"suppressions_added"`
 }
 
 type authProvenance struct {
@@ -288,6 +290,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	if rep != nil && rep.Config != nil {
 		gateCLI(repo, base, tested, head, approved, rep, ar, violate)
 	}
+	gateSuppressions(ar, head, approved, violate)
 
 	client := github.Client(10 * time.Second)
 
@@ -985,7 +988,7 @@ func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out 
 	for _, n := range ar.Trust.RepositoryDriversNotInBase {
 		fmt.Fprintf(w, "NOT IN BASE        driver %s: %s\n", safe(n), notInBaseNote)
 	}
-	for _, l := range cliGateLines(ar.Trust) {
+	for _, l := range append(cliGateLines(ar.Trust), suppressionGateLines(ar)...) {
 		fmt.Fprintf(w, "%-18s %s\n", l[0], safe(l[1]))
 	}
 	if ar.ProtectedChanges != nil && rep != nil {
@@ -1092,10 +1095,11 @@ func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config str
 	for _, n := range ar.Trust.RepositoryDriversNotInBase {
 		fmt.Fprintf(w, "- driver %s: %s\n", code(n), md(notInBaseNote))
 	}
-	for _, l := range cliGateLines(ar.Trust) {
+	gates := append(cliGateLines(ar.Trust), suppressionGateLines(ar)...)
+	for _, l := range gates {
 		fmt.Fprintf(w, "- %s: %s\n", strings.ToLower(l[0]), md(l[1]))
 	}
-	if len(ar.Trust.RepositoryDriversFromBase)+len(ar.Trust.RepositoryDriversNotInBase)+len(cliGateLines(ar.Trust)) > 0 {
+	if len(ar.Trust.RepositoryDriversFromBase)+len(ar.Trust.RepositoryDriversNotInBase)+len(gates) > 0 {
 		fmt.Fprintln(w)
 	}
 	if ar.Trust.WorkflowChanged == true {
@@ -1107,9 +1111,12 @@ func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config str
 		fmt.Fprintln(w)
 	}
 	if ar.ProtectedChanges != nil && len(ar.ProtectedChanges.Files)+len(ar.ProtectedChanges.Weakenings) > 0 {
-		if len(ar.ProtectedChanges.Files) > 0 {
+		switch {
+		case len(ar.ProtectedChanges.Files) > 0:
 			fmt.Fprintln(w, "### Protected changes: approval required")
-		} else {
+		case len(ar.ProtectedChanges.Suppressions()) > 0:
+			fmt.Fprintln(w, "### Suppressions in application code: approval required")
+		default:
 			fmt.Fprintln(w, "### Weakenings outside the protected files: read each one")
 		}
 		fmt.Fprintln(w)

@@ -1,5 +1,6 @@
 project: proctor
 manifest: manifest.yaml
+discovery: discovery.yaml
 protected_paths: [examples/sample/proctor/]
 protected_owners: ["@bezmoradi"]
 environment:
@@ -19,6 +20,10 @@ drivers:
         features:
           program: proctor
           args: [version, --features]
+          kind: observe
+        robustness-join:
+          program: proctor
+          args: [run, -c, proctor/environments/selfcheck/robustness-join/proctor.yaml, --no-progress]
           kind: observe
         validate-sample:
           program: proctor
@@ -48,6 +53,10 @@ drivers:
         validate-requires-unlisted:
           program: proctor
           args: [validate, -c, proctor/environments/selfcheck/requires-unlisted/proctor.yaml]
+          kind: observe
+        validate-discover-sample:
+          program: proctor
+          args: [validate, -c, proctor/environments/selfcheck/discover-sample-refused/proctor.yaml]
           kind: observe
         validate-invalid:
           program: proctor
@@ -119,6 +128,22 @@ drivers:
           args: [proctor/environments/selfcheck/discover-replay-reports/run.sh]
           kind: observe
           extra_args: 3
+        discover-tampered:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-tampered/run.sh, proctor/environments/selfcheck/discover-tampered/proctor.yaml]
+          kind: observe
+        run-interrupted:
+          program: sh
+          args: [proctor/environments/selfcheck/run-interrupted/run.sh, proctor/environments/selfcheck/run-interrupted/proctor.yaml]
+          kind: observe
+        run-interrupted-mid:
+          program: sh
+          args: [proctor/environments/selfcheck/run-interrupted/run.sh, proctor/environments/selfcheck/run-interrupted-mid/proctor.yaml]
+          kind: observe
+        discover-seq-batch:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-seq-batch/run.sh, proctor/environments/selfcheck/discover-seq-batch/proctor.yaml]
+          kind: observe
         discover-ci:
           program: sh
           args: [-c, 'CI=true exec proctor discover -c proctor/environments/selfcheck/discover-bug/proctor.yaml --json']
@@ -139,6 +164,11 @@ drivers:
           program: proctor
           args: [discover, -c, proctor/environments/selfcheck/discover-bug/proctor.yaml, --promote, proctor/environments/selfcheck/discover-bug/promoted, --json]
           kind: observe
+        validate-edited:
+          program: sh
+          args: [proctor/environments/selfcheck/validate-edits/run.sh]
+          kind: observe
+          extra_args: 2
         discover-config:
           program: proctor
           args: [discover, --no-progress, --json, -c]
@@ -147,6 +177,15 @@ drivers:
         discover-config-terminal:
           program: proctor
           args: [discover, --no-progress, -c]
+          kind: observe
+          extra_args: 1
+        discover-list-memory:
+          program: proctor
+          args: [run, -c, proctor/environments/selfcheck/discover-list-memory-run/proctor.yaml, --no-progress]
+          kind: observe
+        discover-config-progress:
+          program: proctor
+          args: [discover, --json, -c]
           kind: observe
           extra_args: 1
         run-envfile:

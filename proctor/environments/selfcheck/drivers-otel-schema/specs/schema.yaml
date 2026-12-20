@@ -1,0 +1,76 @@
+scenarios:
+  - id: OS-001
+    name: a span and a log record keep their resource's and scope's schema_url, and one without them reads as empty text
+    steps:
+      - id: traces
+        do: otlp.request
+        identity: anonymous
+        with:
+          method: POST
+          path: /v1/traces
+          headers: { Content-Type: application/json }
+          body:
+            resourceSpans:
+              - resource: { attributes: [{ key: service.name, value: { stringValue: "shop-${run.id}" } }] }
+                schemaUrl: https://opentelemetry.io/schemas/1.41.0
+                scopeSpans:
+                  - scope: { name: checkout-lib, version: "2.0" }
+                    schemaUrl: https://opentelemetry.io/schemas/1.45.0
+                    spans:
+                      - traceId: 7b8efff798038103d269b633813fc60c
+                        spanId: eee19b7ec3c1b174
+                        name: checkout
+                        kind: 2
+                        startTimeUnixNano: "1700000000000000000"
+                        endTimeUnixNano: "1700000000100000000"
+                  - scope: { name: plain-lib }
+                    spans:
+                      - traceId: 7b8efff798038103d269b633813fc60c
+                        spanId: fee19b7ec3c1b174
+                        name: plain
+                        kind: 1
+                        startTimeUnixNano: "1700000000000000000"
+                        endTimeUnixNano: "1700000000100000000"
+        expect: { equal: { $.status: 200, "$.headers.content-type[0]": application/json } }
+      - id: spans
+        do: otel.spans
+        with: { service: "shop-${run.id}" }
+        eventually: { within: 5s, every: 100ms }
+        expect:
+          equal:
+            $.count: 2
+            "$.spans[0].name": checkout
+            "$.spans[0].resource_schema_url": https://opentelemetry.io/schemas/1.41.0
+            "$.spans[0].scope_schema_url": https://opentelemetry.io/schemas/1.45.0
+            "$.spans[1].name": plain
+            "$.spans[1].resource_schema_url": https://opentelemetry.io/schemas/1.41.0
+            "$.spans[1].scope_schema_url": ""
+      - id: logs
+        do: otlp.request
+        identity: anonymous
+        with:
+          method: POST
+          path: /v1/logs
+          headers: { Content-Type: application/json }
+          body:
+            resourceLogs:
+              - resource: { attributes: [{ key: service.name, value: { stringValue: "shop-${run.id}" } }] }
+                schemaUrl: https://opentelemetry.io/schemas/1.40.0
+                scopeLogs:
+                  - scope: { name: log-lib }
+                    schemaUrl: https://opentelemetry.io/schemas/1.44.0
+                    logRecords:
+                      - timeUnixNano: "1700000000000000000"
+                        severityNumber: 9
+                        body: { stringValue: "paid ${run.id}" }
+        expect: { equal: { $.status: 200, "$.headers.content-type[0]": application/json } }
+      - id: read-logs
+        do: otel.logs
+        with: { service: "shop-${run.id}" }
+        eventually: { within: 5s, every: 100ms }
+        expect:
+          equal:
+            $.count: 1
+            "$.logs[0].body": "paid ${run.id}"
+            "$.logs[0].resource_schema_url": https://opentelemetry.io/schemas/1.40.0
+            "$.logs[0].scope_schema_url": https://opentelemetry.io/schemas/1.44.0

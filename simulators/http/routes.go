@@ -82,6 +82,7 @@ type matchSpec struct {
 	Form      yaml.Node `yaml:"form"`
 	Anthropic yaml.Node `yaml:"anthropic"`
 	OpenAI    yaml.Node `yaml:"openai"`
+	Responses yaml.Node `yaml:"openai_responses"`
 }
 
 type respondSpec struct {
@@ -92,6 +93,8 @@ type respondSpec struct {
 	File      string    `yaml:"file"`
 	Anthropic yaml.Node `yaml:"anthropic"`
 	OpenAI    yaml.Node `yaml:"openai"`
+	Responses yaml.Node `yaml:"openai_responses"`
+	Error     yaml.Node `yaml:"error"`
 	Delay     string    `yaml:"delay"`
 }
 
@@ -121,6 +124,7 @@ type Route struct {
 	hasBody   bool
 	bodyPaths []fakerec.Match
 	aiMatch   *aiMatch
+	errorKind string
 	ai        *aiAnswer
 	validate  string
 	record    *recordSpec
@@ -429,13 +433,13 @@ func buildRoute(s *routeSpec, n *yaml.Node, dir string) (*Route, string, error) 
 	if r.form, err = valueMatches(&s.Match.Form, "form", s.ID, false); err != nil {
 		return nil, "", err
 	}
-	if (s.Match.Body.Kind != 0 || s.Match.BodyPaths.Kind != 0 || s.Match.Anthropic.Kind != 0 || s.Match.OpenAI.Kind != 0) && s.Match.Form.Kind != 0 {
-		return nil, "", simyaml.NodeErrAt(&s.Match.Form, "route %s: match takes form (a form-encoded body) or body, body_paths, anthropic and openai (a JSON body), not both", s.ID)
+	if (s.Match.Body.Kind != 0 || s.Match.BodyPaths.Kind != 0 || s.Match.Anthropic.Kind != 0 || s.Match.OpenAI.Kind != 0 || s.Match.Responses.Kind != 0) && s.Match.Form.Kind != 0 {
+		return nil, "", simyaml.NodeErrAt(&s.Match.Form, "route %s: match takes form (a form-encoded body) or body, body_paths, anthropic, openai and openai_responses (a JSON body), not both", s.ID)
 	}
 	if err := r.buildBodyPaths(&s.Match.BodyPaths); err != nil {
 		return nil, "", err
 	}
-	if err := r.buildAIMatch(&s.Match.Anthropic, &s.Match.OpenAI); err != nil {
+	if err := r.buildAIMatch(map[string]*yaml.Node{KindAnthropic: &s.Match.Anthropic, KindOpenAI: &s.Match.OpenAI, KindResponses: &s.Match.Responses}); err != nil {
 		return nil, "", err
 	}
 	if s.Match.Body.Kind != 0 {
@@ -468,8 +472,8 @@ func (r *Route) buildValidate(kind string, n *yaml.Node) error {
 	if n == nil {
 		return nil
 	}
-	if kind != KindAnthropic && kind != KindOpenAI {
-		return simyaml.NodeErrAt(n, "route %s: validate is %s or %s, the API whose requests the route checks, got %q", r.ID, KindAnthropic, KindOpenAI, kind)
+	if !slices.Contains(aiKinds, kind) {
+		return simyaml.NodeErrAt(n, "route %s: validate is %s, the API whose requests the route checks, got %q", r.ID, aiKindsText("or"), kind)
 	}
 	for _, part := range [][2]string{{"match", r.matchKind()}, {"respond", r.answerKind()}} {
 		if part[1] != "" && part[1] != kind {
@@ -489,7 +493,7 @@ func (r *Route) matchKind() string {
 
 func (r *Route) answerKind() string {
 	if r.ai == nil {
-		return ""
+		return r.errorKind
 	}
 	return r.ai.kind
 }
@@ -670,19 +674,23 @@ func (r *Route) buildRespond(s *respondSpec, n, routeNode *yaml.Node, dir string
 		r.status = *s.Status
 	}
 	bodies := 0
-	for _, set := range []bool{s.JSON.Kind != 0, s.Text.Kind != 0, s.File != "", s.Anthropic.Kind != 0, s.OpenAI.Kind != 0} {
+	ai := s.Anthropic.Kind != 0 || s.OpenAI.Kind != 0 || s.Responses.Kind != 0
+	for _, set := range []bool{s.JSON.Kind != 0, s.Text.Kind != 0, s.File != "", s.Anthropic.Kind != 0, s.OpenAI.Kind != 0, s.Responses.Kind != 0, s.Error.Kind != 0} {
 		if set {
 			bodies++
 		}
 	}
 	if bodies > 1 {
-		return simyaml.NodeErrAt(at, "route %s: respond takes at most one of json, text, file, anthropic and openai", r.ID)
+		return simyaml.NodeErrAt(at, "route %s: respond takes at most one of %s", r.ID, answerBodiesText("and", "file"))
 	}
 	if bodies == 1 && (r.status == 204 || r.status == 304) {
-		return simyaml.NodeErrAt(at, "route %s: a %d answer has no body; remove json, text, file, anthropic or openai", r.ID, r.status)
+		return simyaml.NodeErrAt(at, "route %s: a %d answer has no body; remove %s", r.ID, r.status, answerBodiesText("or", "file"))
 	}
-	if (s.Anthropic.Kind != 0 || s.OpenAI.Kind != 0) && r.status != 200 {
-		return simyaml.NodeErrAt(simyaml.OrNode(simyaml.Child(n, "status"), at), "route %s: an anthropic or openai answer is a model's reply, status 200; answer an error with status and json", r.ID)
+	if ai && r.status != 200 {
+		return simyaml.NodeErrAt(simyaml.OrNode(simyaml.Child(n, "status"), at), "route %s: %s", r.ID, errAIStatus)
+	}
+	if s.Error.Kind != 0 && s.Status != nil {
+		return simyaml.NodeErrAt(simyaml.OrNode(simyaml.Child(n, "status"), at), "route %s: %s", r.ID, errErrorStatus)
 	}
 	contentType := ""
 	if s.Headers.Kind != 0 {
@@ -711,8 +719,8 @@ func (r *Route) buildRespond(s *respondSpec, n, routeNode *yaml.Node, dir string
 			seen[lower] = true
 			if lower == "content-type" {
 				contentType = v.Value
-				if s.Anthropic.Kind != 0 || s.OpenAI.Kind != 0 {
-					return simyaml.NodeErrAt(k, "route %s: respond.headers can't set Content-Type for an anthropic or openai answer, which is JSON or, for a request with stream: true, text/event-stream", r.ID)
+				if ai || s.Error.Kind != 0 {
+					return simyaml.NodeErrAt(k, "route %s: respond.headers can't set Content-Type for %s", r.ID, errOwnContentType)
 				}
 			}
 			r.header = append(r.header, [2]string{k.Value, v.Value})
@@ -736,10 +744,20 @@ func (r *Route) buildRespond(s *respondSpec, n, routeNode *yaml.Node, dir string
 			return err
 		}
 		r.text, r.hasText = s.Text.Value, true
-	case s.Anthropic.Kind != 0, s.OpenAI.Kind != 0:
+	case s.Error.Kind != 0:
+		if s.Error.Kind != yaml.ScalarNode || s.Error.ShortTag() != "!!str" {
+			return simyaml.NodeErrAt(&s.Error, "route %s: respond.error names an error of the catalog: %s", r.ID, providerErrorNames())
+		}
+		if err := r.useProviderError(s.Error.Value, r); err != nil {
+			return simyaml.NodeErrAt(&s.Error, "route %s: respond.error: %v", r.ID, err)
+		}
+	case ai:
 		kind, node := KindAnthropic, &s.Anthropic
-		if s.OpenAI.Kind != 0 {
+		switch {
+		case s.OpenAI.Kind != 0:
 			kind, node = KindOpenAI, &s.OpenAI
+		case s.Responses.Kind != 0:
+			kind, node = KindResponses, &s.Responses
 		}
 		v, err := nodeJSON(node)
 		if err != nil {
@@ -776,17 +794,21 @@ func (r *Route) buildRespond(s *respondSpec, n, routeNode *yaml.Node, dir string
 	return nil
 }
 
-func (r *Route) buildAIMatch(anthropic, openai *yaml.Node) error {
-	if anthropic.Kind != 0 && openai.Kind != 0 {
-		return simyaml.NodeErrAt(openai, "route %s: match takes anthropic or openai, not both", r.ID)
+func (r *Route) buildAIMatch(nodes map[string]*yaml.Node) error {
+	var kind string
+	for _, k := range aiKinds {
+		if nodes[k].Kind == 0 {
+			continue
+		}
+		if kind != "" {
+			return simyaml.NodeErrAt(nodes[k], "route %s: match takes one of %s, not two", r.ID, aiKindsText("and"))
+		}
+		kind = k
 	}
-	kind, node := KindAnthropic, anthropic
-	if openai.Kind != 0 {
-		kind, node = KindOpenAI, openai
-	}
-	if node.Kind == 0 {
+	if kind == "" {
 		return nil
 	}
+	node := nodes[kind]
 	v, err := nodeJSON(node)
 	if err != nil {
 		return err

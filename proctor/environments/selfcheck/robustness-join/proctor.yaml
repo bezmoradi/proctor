@@ -1,0 +1,15 @@
+project: robustness-join
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        print-argument:
+          program: printf
+          args: ["%s"]
+          kind: observe
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh

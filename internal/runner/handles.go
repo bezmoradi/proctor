@@ -31,14 +31,20 @@ type openHandle struct {
 }
 
 type handleSet struct {
-	window  uint64
-	open    map[string]*openHandle
-	order   []*openHandle
-	missing map[string]string
+	window    uint64
+	open      map[string]*openHandle
+	order     []*openHandle
+	missing   map[string]string
+	firstActs map[string]fakeAct
+}
+
+type fakeAct struct {
+	step string
+	seq  uint64
 }
 
 func newHandleSet() *handleSet {
-	return &handleSet{window: windows.Add(1), open: map[string]*openHandle{}, missing: map[string]string{}}
+	return &handleSet{window: windows.Add(1), open: map[string]*openHandle{}, missing: map[string]string{}, firstActs: map[string]fakeAct{}}
 }
 
 func (hs *handleSet) keep(st model.Step, h *host, op protocol.Operation, id string) *protocol.Error {

@@ -1,0 +1,19 @@
+tables:
+  - id: SLUG-T01
+    name: any text of letters and spaces gets a slug
+    do: cli.run
+    with: { command: slug, args: ["${row.text}"] }
+    expect: { equal: { $.exit_code: 0 }, matches: { $.stdout_text: "^.+\n$" } }
+    columns: [case, text]
+    rows:
+      - [S-001, ab]
+      - [S-002, été]
+  - id: FEE-T01
+    name: the fee of an amount from 0 to 100000 is a whole number of 0 or more
+    do: cli.run
+    with: { command: fee, args: ["${row.amount}"] }
+    expect: { equal: { $.exit_code: 0 }, matches: { $.stdout_text: "^[0-9]+\n$" } }
+    columns: [case, amount]
+    rows:
+      - [F-001, "0"]
+      - [F-002, "250"]

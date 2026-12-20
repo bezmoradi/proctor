@@ -553,6 +553,7 @@ func checkAuthoritativeVerdict(o verdictOptions, doc, prov map[string]any, v *ve
 		v.fail("the report comes from run %q attempt %q, not run %s attempt %s; give the verdict the report of this job's run and attempt", runID, attempt, o.runID, o.runAttempt)
 	}
 	checkOwnerless(doc, v)
+	checkSuppressionsApproved(doc, prov, v)
 	if o.set("protected-changes") {
 		n, ok := obj(doc, "summary")["protected_changes"].(float64)
 		if !ok || n != float64(o.protected) {
@@ -577,6 +578,24 @@ func checkOwnerless(doc map[string]any, v *verdictCheck) {
 		}
 	}
 	v.fail("the change modifies, adds or removes %s that no rule in the base commit's CODEOWNERS gives an owner (trust.unowned_protected_changes: %s; INT-25), so GitHub merges it without a code owner's review; on the base branch first, add a CODEOWNERS rule with an owner that covers each protected file, and run again", countOf(len(list), "protected file"), strings.Join(firstN(paths, 10), ", "))
+}
+
+func checkSuppressionsApproved(doc, prov map[string]any, v *verdictCheck) {
+	list, ok := obj(doc, "trust")["suppressions_added"].([]any)
+	if !ok {
+		v.fail("the report doesn't list the suppressions the change adds in application code (trust.suppressions_added), so nothing shows a code owner approved each one (INT-26); run with a Proctor that writes it")
+		return
+	}
+	if len(list) == 0 {
+		return
+	}
+	head, _ := str(prov, "pr_head")
+	if head == "" {
+		head, _ = str(prov, "tested_commit")
+	}
+	if approved, _ := str(obj(doc, "trust"), "approved_head"); approved == "" || approved != head {
+		v.fail("the change adds %s in application code (trust.suppressions_added; INT-26), and the report doesn't show that a code owner approved head %q (trust.approved_head); have a code owner approve it, then run the trusted job again with --approved-head", countOf(len(list), "suppression"), head)
+	}
 }
 
 func firstN(list []string, n int) []string {

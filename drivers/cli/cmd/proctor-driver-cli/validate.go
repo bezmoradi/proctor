@@ -91,6 +91,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	v.r.Uses = []string{entryKey(name)}
 	v.checkTerminal(args, c, p.Op)
 	v.checkRPCStart(args, c, p.Op)
+	v.checkClose(args, c)
 	if p.Op == opStart {
 		if !c.Start {
 			v.add(processRule, "$.with.command", "command %s isn't declared with start: true, so a step can only run it with cli.run; add start: true to the command in the cli driver's policy to let a step start it and work with it while it runs", name)
@@ -235,6 +236,15 @@ func (v *validation) checkStdinWrite(raw any) {
 		}
 	}
 	v.r.Refs = refs.NamesIn(args)
+}
+
+func (v *validation) checkClose(args map[string]any, c *command) {
+	a := callArgs{CloseOut: args["close_stdout"] == true, CloseErr: args["close_stderr"] == true}
+	if a.CloseOut || a.CloseErr {
+		if why := checkClose(c, a, false); why != "" {
+			v.add(processRule, "$.with", "%s", why)
+		}
+	}
 }
 
 func (v *validation) checkTerminal(args map[string]any, c *command, op string) {

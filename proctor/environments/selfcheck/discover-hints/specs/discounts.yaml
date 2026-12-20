@@ -1,0 +1,11 @@
+tables:
+  - id: DISC-T01
+    name: the discount of an amount from 0 to 100000 is 0 or more, and a tenth of it from 1000 on
+    do: cli.run
+    with: { command: discount, args: ["${row.amount}"] }
+    expect: { equal: { $.exit_code: 0 }, at_least: { $.stdout_json.discount: 0 } }
+    columns: [case, amount]
+    rows:
+      - [D-001, "0"]
+      - [D-002, "500"]
+      - [D-003, "1000"]

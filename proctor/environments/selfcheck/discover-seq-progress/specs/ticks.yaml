@@ -1,0 +1,17 @@
+scenarios:
+  - id: TICK-001
+    name: the program answers each time it is asked
+    steps:
+      - id: tick
+        do: cli.run
+        with: { command: tick }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "tick\n" } }
+      - id: tock
+        do: cli.run
+        with: { command: tick }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "tick\n" } }
+    cleanup:
+      - id: untick
+        do: cli.run
+        with: { command: reset }
+        expect: { equal: { $.exit_code: 0 } }

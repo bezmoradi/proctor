@@ -20,6 +20,8 @@ type AnswerSpec struct {
 	Text      *string           `json:"text,omitempty"`
 	Anthropic json.RawMessage   `json:"anthropic,omitempty"`
 	OpenAI    json.RawMessage   `json:"openai,omitempty"`
+	Responses json.RawMessage   `json:"openai_responses,omitempty"`
+	Error     *string           `json:"error,omitempty"`
 	DelayMS   int64             `json:"delay_ms,omitempty"`
 }
 
@@ -62,19 +64,21 @@ func (rt *Route) answerRoute(a AnswerSpec) (*Route, error) {
 		r.status = a.Status
 	}
 	bodies := 0
-	for _, set := range []bool{a.JSON != nil, a.Text != nil, a.Anthropic != nil, a.OpenAI != nil} {
+	for _, set := range []bool{a.JSON != nil, a.Text != nil, a.Anthropic != nil, a.OpenAI != nil, a.Responses != nil, a.Error != nil} {
 		if set {
 			bodies++
 		}
 	}
-	ai := a.Anthropic != nil || a.OpenAI != nil
+	ai := a.Anthropic != nil || a.OpenAI != nil || a.Responses != nil
 	switch {
 	case bodies > 1:
-		return nil, errors.New("give at most one of json, text, anthropic and openai")
+		return nil, errors.New("give at most one of " + answerBodiesText("and"))
 	case bodies == 1 && (r.status == 204 || r.status == 304):
 		return nil, fmt.Errorf("a %d answer has no body", r.status)
 	case ai && r.status != 200:
-		return nil, errors.New("an anthropic or openai answer is a model's reply, status 200; answer an error with status and json")
+		return nil, errors.New(errAIStatus)
+	case a.Error != nil && a.Status != 0:
+		return nil, errors.New(errErrorStatus)
 	}
 	if a.DelayMS != 0 {
 		d := time.Duration(a.DelayMS) * time.Millisecond
@@ -93,8 +97,8 @@ func (rt *Route) answerRoute(a AnswerSpec) (*Route, error) {
 			return nil, fmt.Errorf("headers can't set %s; the sim sets it", name)
 		case strings.ContainsAny(v, "\r\n"):
 			return nil, fmt.Errorf("headers.%s holds a line break", name)
-		case lower == "content-type" && ai:
-			return nil, errors.New("headers can't set Content-Type for an anthropic or openai answer, which is JSON or, for a request with stream: true, text/event-stream")
+		case lower == "content-type" && (ai || a.Error != nil):
+			return nil, errors.New("headers can't set Content-Type for " + errOwnContentType)
 		}
 		if err := r.checkTemplates(v, nil); err != nil {
 			return nil, err
@@ -111,6 +115,10 @@ func (rt *Route) answerRoute(a AnswerSpec) (*Route, error) {
 			return nil, err
 		}
 		r.json, r.hasJSON = v, true
+	case a.Error != nil:
+		if err := r.useProviderError(*a.Error, rt); err != nil {
+			return nil, fmt.Errorf("error: %v", err)
+		}
 	case a.Text != nil:
 		if err := r.checkTemplates(*a.Text, nil); err != nil {
 			return nil, err
@@ -118,8 +126,11 @@ func (rt *Route) answerRoute(a AnswerSpec) (*Route, error) {
 		r.text, r.hasText = *a.Text, true
 	case ai:
 		kind, raw := KindAnthropic, a.Anthropic
-		if a.OpenAI != nil {
+		switch {
+		case a.OpenAI != nil:
 			kind, raw = KindOpenAI, a.OpenAI
+		case a.Responses != nil:
+			kind, raw = KindResponses, a.Responses
 		}
 		v, err := decodeValue(raw)
 		if err != nil {

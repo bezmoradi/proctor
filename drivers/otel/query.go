@@ -62,24 +62,26 @@ type dropped struct {
 }
 
 type spanRecord struct {
-	Seq          uint64         `json:"seq"`
-	ReceivedAt   string         `json:"received_at"`
-	Service      string         `json:"service"`
-	Scope        string         `json:"scope"`
-	Resource     map[string]any `json:"resource"`
-	Attributes   map[string]any `json:"attributes"`
-	TraceID      string         `json:"trace_id"`
-	SpanID       string         `json:"span_id"`
-	ParentSpanID string         `json:"parent_span_id"`
-	Name         string         `json:"name"`
-	Kind         string         `json:"kind"`
-	Status       status         `json:"status"`
-	StartTime    string         `json:"start_time"`
-	EndTime      string         `json:"end_time"`
-	DurationMS   json.Number    `json:"duration_ms"`
-	Events       []event        `json:"events"`
-	Links        []link         `json:"links"`
-	Dropped      dropped        `json:"dropped"`
+	Seq            uint64         `json:"seq"`
+	ReceivedAt     string         `json:"received_at"`
+	Service        string         `json:"service"`
+	Scope          string         `json:"scope"`
+	ScopeSchema    string         `json:"scope_schema_url"`
+	Resource       map[string]any `json:"resource"`
+	ResourceSchema string         `json:"resource_schema_url"`
+	Attributes     map[string]any `json:"attributes"`
+	TraceID        string         `json:"trace_id"`
+	SpanID         string         `json:"span_id"`
+	ParentSpanID   string         `json:"parent_span_id"`
+	Name           string         `json:"name"`
+	Kind           string         `json:"kind"`
+	Status         status         `json:"status"`
+	StartTime      string         `json:"start_time"`
+	EndTime        string         `json:"end_time"`
+	DurationMS     json.Number    `json:"duration_ms"`
+	Events         []event        `json:"events"`
+	Links          []link         `json:"links"`
+	Dropped        dropped        `json:"dropped"`
 }
 
 type logRecord struct {
@@ -87,7 +89,9 @@ type logRecord struct {
 	ReceivedAt     string         `json:"received_at"`
 	Service        string         `json:"service"`
 	Scope          string         `json:"scope"`
+	ScopeSchema    string         `json:"scope_schema_url"`
 	Resource       map[string]any `json:"resource"`
+	ResourceSchema string         `json:"resource_schema_url"`
 	Attributes     map[string]any `json:"attributes"`
 	Time           string         `json:"time"`
 	ObservedTime   string         `json:"observed_time"`
@@ -318,44 +322,48 @@ func (r spanRecord) fact() map[string]any {
 		duration = "0"
 	}
 	return map[string]any{
-		"seq":            r.Seq,
-		"received_at":    r.ReceivedAt,
-		"service":        r.Service,
-		"scope":          r.Scope,
-		"resource":       attrs(r.Resource),
-		"attributes":     attrs(r.Attributes),
-		"trace_id":       r.TraceID,
-		"span_id":        r.SpanID,
-		"parent_span_id": r.ParentSpanID,
-		"name":           r.Name,
-		"kind":           r.Kind,
-		"status":         map[string]any{"code": r.Status.Code, "message": r.Status.Message},
-		"start_time":     r.StartTime,
-		"end_time":       r.EndTime,
-		"duration_ms":    duration,
-		"events":         events,
-		"links":          links,
-		"dropped":        map[string]any{"attributes": r.Dropped.Attributes, "events": r.Dropped.Events, "links": r.Dropped.Links},
+		"seq":                 r.Seq,
+		"received_at":         r.ReceivedAt,
+		"service":             r.Service,
+		"scope":               r.Scope,
+		"scope_schema_url":    r.ScopeSchema,
+		"resource":            attrs(r.Resource),
+		"resource_schema_url": r.ResourceSchema,
+		"attributes":          attrs(r.Attributes),
+		"trace_id":            r.TraceID,
+		"span_id":             r.SpanID,
+		"parent_span_id":      r.ParentSpanID,
+		"name":                r.Name,
+		"kind":                r.Kind,
+		"status":              map[string]any{"code": r.Status.Code, "message": r.Status.Message},
+		"start_time":          r.StartTime,
+		"end_time":            r.EndTime,
+		"duration_ms":         duration,
+		"events":              events,
+		"links":               links,
+		"dropped":             map[string]any{"attributes": r.Dropped.Attributes, "events": r.Dropped.Events, "links": r.Dropped.Links},
 	}
 }
 
 func (r logRecord) fact() map[string]any {
 	return map[string]any{
-		"seq":             r.Seq,
-		"received_at":     r.ReceivedAt,
-		"service":         r.Service,
-		"scope":           r.Scope,
-		"resource":        attrs(r.Resource),
-		"attributes":      attrs(r.Attributes),
-		"time":            r.Time,
-		"observed_time":   r.ObservedTime,
-		"severity_number": r.SeverityNumber,
-		"severity":        r.Severity,
-		"severity_text":   r.SeverityText,
-		"body":            r.Body,
-		"trace_id":        r.TraceID,
-		"span_id":         r.SpanID,
-		"event_name":      r.EventName,
+		"seq":                 r.Seq,
+		"received_at":         r.ReceivedAt,
+		"service":             r.Service,
+		"scope":               r.Scope,
+		"scope_schema_url":    r.ScopeSchema,
+		"resource":            attrs(r.Resource),
+		"resource_schema_url": r.ResourceSchema,
+		"attributes":          attrs(r.Attributes),
+		"time":                r.Time,
+		"observed_time":       r.ObservedTime,
+		"severity_number":     r.SeverityNumber,
+		"severity":            r.Severity,
+		"severity_text":       r.SeverityText,
+		"body":                r.Body,
+		"trace_id":            r.TraceID,
+		"span_id":             r.SpanID,
+		"event_name":          r.EventName,
 	}
 }
 

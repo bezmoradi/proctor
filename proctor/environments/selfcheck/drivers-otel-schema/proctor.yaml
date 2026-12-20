@@ -1,0 +1,20 @@
+project: drivers-otel-schema
+manifest: manifest.yaml
+drivers:
+  otlp:
+    official: http
+    policy: { sim_target: true }
+  otel:
+    official: otel
+relations:
+  - act: { driver: otlp, target: /v1/traces }
+    shows:
+      - { driver: otel, target: spans }
+  - act: { driver: otlp, target: /v1/logs }
+    shows:
+      - { driver: otel, target: logs }
+environment:
+  up: env/up.sh
+  down: env/down.sh
+identities:
+  anonymous: { type: none }

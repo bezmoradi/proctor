@@ -290,9 +290,9 @@ scenarios:
             $.stdout_json.scenarios[2].steps[3].id: wipe
             $.stdout_json.scenarios[2].steps[3].result: NOT_RUN
             $.stdout_json.scenarios[2].steps[3].reason: cleanup_unguarded
-          contains:
-            $.stdout_json.scenarios[1].steps[1].message: "its guard, step look, didn't pass, so the target may hold data that isn't the test's, and nothing was sent"
-            $.stdout_json.scenarios[2].steps[3].message: "its guard, step look, didn't run, since an earlier step didn't pass, so the target wasn't checked in this run, and nothing was sent"
+          matches:
+            $.stdout_json.scenarios[1].steps[1].message: 'this step acts destructively on a fixed target, which EXE-09 accepted only because an earlier step guards it; its guard, step look, didn''t pass, so the target may hold data that isn''t the test''s, and nothing was sent\. It is sent when one of the steps that guard it passes and none fails; to send it whatever happens, target \$\{run\.id\} or a value saved earlier in the scenario, or waive EXE-09 with the reason it''s safe, which weakens the check'
+            $.stdout_json.scenarios[2].steps[3].message: 'this step acts destructively on a fixed target, which EXE-09 accepted only because an earlier step guards it; its guard, step look, didn''t run, since an earlier step didn''t pass, so the target wasn''t checked in this run, and nothing was sent\. It is sent when one of the steps that guard it passes and none fails; to send it whatever happens, target \$\{run\.id\} or a value saved earlier in the scenario, or waive EXE-09 with the reason it''s safe, which weakens the check'
 
   - id: RST-010
     name: a credential a step saves for a minted identity authenticates the scenario's later steps and is hidden everywhere, a failed sign-in saves none, so the read and the cleanup that would send it don't run, and a credential that isn't text fails its save
@@ -437,9 +437,9 @@ scenarios:
             $.stdout_json.scenarios[2].steps[4].result: NOT_RUN
             $.stdout_json.scenarios[2].steps[4].reason: cleanup_unguarded
             $.stdout_json.scenarios[2].handles[0].close: closed
-          contains:
-            $.stdout_json.scenarios[1].handles[0].message: "something still held its stdout or stderr open"
-            $.stdout_json.scenarios[2].steps[3].message: "an earlier step of the table didn't pass, or an earlier row's handle didn't close, so the guard isn't proven for this run and nothing was sent"
+            $.stdout_json.scenarios[1].handles[0].message: "driver_failed: command serve: after its process group was killed, something still held its stdout or stderr open: a process that left the group, as setsid does, may still run, and the driver can't stop it; keep the started program and what it starts in its process group (CLI-07)"
+          matches:
+            $.stdout_json.scenarios[2].steps[3].message: 'this step acts destructively on a fixed target, which EXE-09 accepted only because an earlier step guards it, step look of row C-001 among them; an earlier step of the table didn''t pass, or an earlier row''s handle didn''t close, so the guard isn''t proven for this run and nothing was sent\. A guard in an earlier row counts only when every earlier step of the table passed and every earlier row''s handles closed; to send it whatever happens, target \$\{run\.id\} or a value saved earlier, or waive EXE-09 with the reason it''s safe, which weakens the check'
       - id: terminal
         do: cli.run
         with:
@@ -546,3 +546,51 @@ scenarios:
             $.stdout_text: "run exit 0\nREJECTED ("
           matches:
             $.stdout_text: "(?s).*1 scenario didn't pass: OS-00[23] NOT_RUN \\(os_not_listed: its os doesn't list the system the run was on, so nothing shows it passes\\).*"
+
+  - id: RST-018
+    name: an interrupted run records the step each unfinished scenario was on, how long that step had run, and an eventually step's last sample, as a failure does
+    steps:
+      - id: interrupt
+        do: cli.run
+        with: { command: run-interrupted }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.aborted: true
+            $.stdout_json.scenarios[0].result: ERROR
+            $.stdout_json.scenarios[0].reason: aborted
+            $.stdout_json.scenarios[0].steps[1].id: settle
+            $.stdout_json.scenarios[0].steps[1].result: ERROR
+            $.stdout_json.scenarios[0].steps[1].reason: aborted
+            $.stdout_json.scenarios[0].steps[1].cause: interrupted
+            $.stdout_json.scenarios[0].steps[1].assertions[1]: { kind: equal, target: $.stdout_text, expected: "settled\n", actual: "pending\n", present: true, result: FAIL, message: value differs, differences: ["the texts first differ at line 1, column 1 (byte 0 of 8): expected \"settled\\n\", got \"pending\\n\""] }
+            $.stdout_json.scenarios[1].result: NOT_RUN
+            $.stdout_json.scenarios[1].reason: aborted
+          matches:
+            $.stdout_json.scenarios[0].steps[1].message: "^the run was interrupted [0-9.]+m?s into the step, after (1 whole sample|([2-9]|[1-9][0-9]+) whole samples); the last whole sample is shown(; the driver was stopped because call was cancelled)?$"
+            $.stderr_text: "(?s)run exit 2\n.*\n           ERROR    settle  cli\\.run: [^\n]*\\(aborted, cause interrupted\\)\n                    the run was interrupted [0-9.]+m?s into the step, after (1 whole sample|([2-9]|[1-9][0-9]+) whole samples); the last whole sample is shown(; the driver was stopped because call was cancelled)?\n                    equal \\$\\.stdout_text: value differs: expected \"settled\\\\n\", got \"pending\\\\n\"\n.*"
+          at_least:
+            $.stdout_json.scenarios[0].steps[1].duration_ms: 500
+  - id: RST-019
+    name: a run interrupted during a sample's call says how many whole samples the step took, as its header counts them, and adds the driver's error after the interrupt
+    steps:
+      - id: interrupt
+        do: cli.run
+        with: { command: run-interrupted-mid }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.aborted: true
+            $.stdout_json.scenarios[0].result: ERROR
+            $.stdout_json.scenarios[0].reason: aborted
+            $.stdout_json.scenarios[0].steps[0].id: settle
+            $.stdout_json.scenarios[0].steps[0].result: ERROR
+            $.stdout_json.scenarios[0].steps[0].reason: aborted
+            $.stdout_json.scenarios[0].steps[0].cause: interrupted
+            $.stdout_json.scenarios[0].steps[0].samples: 1
+            $.stdout_json.scenarios[0].steps[0].assertions[1]: { kind: equal, target: $.stdout_text, expected: "settled\n", actual: "pending\n", present: true, result: FAIL, message: value differs, differences: ["the texts first differ at line 1, column 1 (byte 0 of 8): expected \"settled\\n\", got \"pending\\n\""] }
+          matches:
+            $.stdout_json.scenarios[0].steps[0].message: "^the run was interrupted [0-9.]+m?s into the step, after 1 whole sample; the last whole sample is shown; the driver was stopped because call was cancelled$"
+            $.stderr_text: "(?s)run exit 2\n.*\n           ERROR    settle  cli\\.run: observe command state exited 0 in [0-9]+ ms \\[1 sample\\]  \\(aborted, cause interrupted\\)\n                    the run was interrupted [0-9.]+m?s into the step, after 1 whole sample; the last whole sample is shown; the driver was stopped because call was cancelled\n                    equal \\$\\.stdout_text: value differs: expected \"settled\\\\n\", got \"pending\\\\n\"\n.*"

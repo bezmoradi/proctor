@@ -353,7 +353,7 @@ func (r *Report) validateStep(p string, at stepAt, sc *model.Scenario, c *model.
 	r.checkRetryOutcomes(p, where, st)
 	for _, o := range outcomes(st) {
 		ex := o.ex
-		r.checkExpect(p, where+o.at, o.never, ex)
+		r.checkExpect(p, where+o.at, o.never, o.required, ex)
 		other, neg := splitExpectValues(ex)
 		values = append(values, other...)
 		negative = append(negative, neg...)
@@ -722,7 +722,7 @@ func (r *Report) checkWindow(p, where, name, field, windowText, everyText string
 	}
 }
 
-func (r *Report) checkExpect(p, where, never string, ex *model.Expect) {
+func (r *Report) checkExpect(p, where, never string, required bool, ex *model.Expect) {
 	if ex == nil {
 		return
 	}
@@ -759,6 +759,8 @@ func (r *Report) checkExpect(p, where, never string, ex *model.Expect) {
 				r.add(Invalid, "EXE-03", p, "%s: contains of %s has an empty text, which every text contains, so it checks nothing; give the text to look for", where, k)
 			case seen[t]:
 				r.add(Invalid, "EXE-03", p, "%s: contains of %s lists %q twice; list it once", where, k, t)
+			case required:
+				r.checkProse(p, where, k, t)
 			}
 			seen[t] = true
 		}
@@ -1489,6 +1491,7 @@ const (
 type outcome struct {
 	ex        *model.Expect
 	at, never string
+	required  bool
 }
 
 func outcomes(st *model.Step) []outcome {
@@ -1496,12 +1499,12 @@ func outcomes(st *model.Step) []outcome {
 	if st.Never != nil {
 		never = nothingToCatch
 	}
-	out := []outcome{{st.Expect, "", never}}
+	out := []outcome{{st.Expect, "", never, st.Never == nil}}
 	for i := range st.ExpectOneOf {
-		out = append(out, outcome{&st.ExpectOneOf[i], fmt.Sprintf(" expect_one_of[%d]", i), "this expectation can never hold"})
+		out = append(out, outcome{&st.ExpectOneOf[i], fmt.Sprintf(" expect_one_of[%d]", i), "this expectation can never hold", true})
 	}
 	if st.Retry != nil {
-		out = append(out, outcome{st.Retry.While, " retry.while", "it can never hold and the step never retries"})
+		out = append(out, outcome{st.Retry.While, " retry.while", "it can never hold and the step never retries", false})
 	}
 	return out
 }

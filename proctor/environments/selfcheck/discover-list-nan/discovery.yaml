@@ -1,0 +1,7 @@
+version: 1
+seeds: [1]
+budget: { cases: 4, wall: 5m, shrink: 10 }
+cases:
+  - table: ECHO-T35
+    domains:
+      items: { list: { of: { enum: { values: [.nan, 1] } }, min: 1, max: 2 } }

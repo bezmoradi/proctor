@@ -176,14 +176,11 @@ func briefLine(w io.Writer, label, where, detail string) {
 	if where != "" {
 		line += " " + where
 	}
-	if d := []rune(strings.TrimSpace(detail)); len(d) > 0 {
-		if len(d) > runBriefDetailLimit {
-			d = append(d[:runBriefDetailLimit], []rune("…")...)
-		}
+	if d := shortLine(detail); d != "" {
 		if where != "" {
 			line += ":"
 		}
-		line += " " + string(d)
+		line += " " + d
 	}
 	fmt.Fprintln(w, safe(line))
 }
@@ -208,14 +205,8 @@ func briefFailure(sc runner.ScenarioResult) (string, string) {
 		if len(why) > 0 {
 			where += " (" + strings.Join(why, ", ") + ")"
 		}
-		for _, a := range st.Assertions {
-			if a.Result == runner.Pass {
-				continue
-			}
-			return where, assertionLine(a)
-		}
-		if st.Message != "" {
-			return where, st.Message
+		if claim := firstClaim(st); claim != "" {
+			return where, claim
 		}
 		return where, sc.Message
 	}
@@ -236,6 +227,24 @@ func briefFailure(sc runner.ScenarioResult) (string, string) {
 		return where, "left state behind: invariant " + sc.LeftStateBehind[0].ID + " didn't hold after the scenario"
 	}
 	return where, ""
+}
+
+func firstClaim(st runner.StepResult) string {
+	for _, a := range st.Assertions {
+		if a.Result == runner.Pass {
+			continue
+		}
+		return shortLine(assertionLine(a))
+	}
+	return shortLine(st.Message)
+}
+
+func shortLine(s string) string {
+	d := []rune(strings.TrimSpace(s))
+	if len(d) > runBriefDetailLimit {
+		d = append(d[:runBriefDetailLimit], []rune("…")...)
+	}
+	return string(d)
 }
 
 func assertionLine(a runner.Assertion) string {

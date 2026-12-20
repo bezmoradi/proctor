@@ -1,0 +1,17 @@
+project: discover-flaky-after
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        name:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-flaky-after/app/name.sh]
+          kind: observe
+          targets: [names]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh

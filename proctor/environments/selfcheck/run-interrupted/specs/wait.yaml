@@ -1,0 +1,20 @@
+scenarios:
+  - id: RI-001
+    name: waits for a state that never settles
+    steps:
+      - id: hello
+        do: cli.run
+        with: { command: hello }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "hello\n" } }
+      - id: settle
+        do: cli.run
+        with: { command: state }
+        eventually: { within: 60s, every: 200ms }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "settled\n" } }
+  - id: RI-002
+    name: says hello after the wait
+    steps:
+      - id: hello
+        do: cli.run
+        with: { command: hello }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "hello\n" } }

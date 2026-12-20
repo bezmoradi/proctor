@@ -1,0 +1,10 @@
+tables:
+  - id: FEE-T01
+    name: the fee of 0 to 1000 is a whole number of 0 or more
+    do: cli.run
+    with: { command: fee, args: ["${row.amount}"] }
+    expect: { equal: { $.exit_code: 0 }, matches: { $.stdout_text: "^[0-9]+\n$" } }
+    columns: [case, amount]
+    rows:
+      - [F-001, "0"]
+      - [F-002, "50"]

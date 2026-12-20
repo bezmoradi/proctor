@@ -345,6 +345,21 @@ func (d *discoveryDiff) domain(entry, field string, was, now model.Domain) {
 		if moved(w.Edits, n.Edits, fell) {
 			d.narrowed(entry, field+".file.edits", numText(w.Edits), numText(n.Edits), "fewer edits are made to each file")
 		}
+	case was.List != nil:
+		w, n := was.List, now.List
+		if moved(w.Min, n.Min, rose) {
+			d.narrowed(entry, field+".list.min", numText(w.Min), numText(n.Min), "shorter lists are no longer generated")
+		}
+		if moved(w.Max, n.Max, fell) {
+			d.narrowed(entry, field+".list.max", numText(w.Max), numText(n.Max), "longer lists are no longer generated")
+		}
+		switch {
+		case w.Of == nil:
+		case n.Of == nil:
+			d.narrowed(entry, field+".list.of", strings.Join(w.Of.Kinds(), "+"), noValue, "the items are no longer generated")
+		default:
+			d.domain(entry, field+".list.of", *w.Of, *n.Of)
+		}
 	}
 }
 
@@ -423,6 +438,57 @@ func (d *discoveryDiff) sequences(was, now []model.Sequence) {
 			if h.Length.Max < b.Length.Max {
 				d.narrowed(entry, "length.max", strconv.Itoa(b.Length.Max), strconv.Itoa(h.Length.Max), "longer sequences are no longer generated")
 			}
+		}
+		d.sequenceArguments(entry, b, h)
+		d.sequenceModel(entry, b.Model, h.Model)
+	}
+}
+
+func (d *discoveryDiff) sequenceArguments(entry string, b, h *model.Sequence) {
+	for _, op := range sortedKeys(b.Arguments) {
+		was, now := b.Arguments[op], h.Arguments[op]
+		for _, name := range sortedKeys(was) {
+			field := "arguments." + op + "." + name
+			switch p, ok := now[name]; {
+			case !ok:
+				d.narrowed(entry, field, was[name], noValue, "the step's value there is no longer generated")
+			case p != was[name]:
+				d.narrowed(entry, field, was[name], p, "another value of the step is generated, and the one generated before no longer is")
+			}
+		}
+	}
+	for _, name := range sortedKeys(b.Domains) {
+		field := "domains." + name
+		hd, ok := h.Domains[name]
+		if !ok {
+			d.narrowed(entry, field, strings.Join(b.Domains[name].Kinds(), "+"), noValue, "the argument's values are no longer generated")
+			continue
+		}
+		d.domain(entry, field, b.Domains[name], hd)
+	}
+}
+
+func (d *discoveryDiff) sequenceModel(entry string, b, h *model.SequenceModel) {
+	if b == nil {
+		return
+	}
+	if h == nil {
+		d.add(kindDiscoveryBoundNarrowed, entry, "model was removed; no read is checked against the writes and deletes before it")
+		return
+	}
+	d.dropped(entry, "model.writes", missing(b.Writes, h.Writes), "the model no longer keeps what that step writes", "the model no longer keeps what those steps write")
+	d.dropped(entry, "model.deletes", missing(b.Deletes, h.Deletes), "the model no longer removes what that step deletes", "the model no longer removes what those steps delete")
+	for _, op := range sortedKeys(b.Reads) {
+		was := b.Reads[op]
+		now, ok := h.Reads[op]
+		field := "model.reads." + op
+		switch {
+		case !ok:
+			d.narrowed(entry, field, "fact "+was.Fact, noValue, "that read is no longer checked against the model")
+		case now.Fact != was.Fact:
+			d.narrowed(entry, field+".fact", was.Fact, now.Fact, "the read is checked at another path, and the one checked before no longer is")
+		case nodeText(&now.Absent) != nodeText(&was.Absent):
+			d.narrowed(entry, field+".absent", nodeText(&was.Absent), nodeText(&now.Absent), "a read of a key nothing wrote expects another value")
 		}
 	}
 }

@@ -1,0 +1,32 @@
+project: drivers-fake-scope
+manifest: manifest.yaml
+secrets: [leak]
+drivers:
+  app:
+    official: http
+    policy: { sim_target: true }
+  vendor:
+    official: fake
+    policy: { mode: http }
+  cli:
+    official: cli
+    policy:
+      commands:
+        flood:
+          program: proctor/environments/selfcheck/drivers-fake-scope/bin/flood.sh
+          kind: act
+          env: [SIM_URL]
+          targets: [uploads]
+          extra_args: 1
+relations:
+  - act: { driver: app, target: /login }
+    shows:
+      - { driver: vendor, target: routes }
+  - act: { driver: cli, target: uploads }
+    shows:
+      - { driver: vendor, target: routes }
+environment:
+  up: env/up.sh
+  down: env/down.sh
+identities:
+  anonymous: { type: none }

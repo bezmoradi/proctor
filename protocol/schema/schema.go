@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol/refs"
@@ -94,6 +95,10 @@ func normalize(v any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	return decodeJSON(b)
+}
+
+func decodeJSON(b []byte) (any, error) {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.UseNumber()
 	var out any
@@ -103,13 +108,28 @@ func normalize(v any) (any, error) {
 	return out, nil
 }
 
+type compiled struct {
+	n    *node
+	errs []string
+}
+
+var compiledSchemas sync.Map
+
 func compileAny(schema any) (*node, []string) {
-	v, err := normalize(schema)
+	b, err := json.Marshal(schema)
+	if err != nil {
+		return nil, []string{"schema: can't be written as JSON: " + err.Error()}
+	}
+	if c, ok := compiledSchemas.Load(string(b)); ok {
+		return c.(compiled).n, slices.Clone(c.(compiled).errs)
+	}
+	v, err := decodeJSON(b)
 	if err != nil {
 		return nil, []string{"schema: can't be written as JSON: " + err.Error()}
 	}
 	var errs []string
 	n := compile(v, "$", &errs)
+	compiledSchemas.Store(string(b), compiled{n: n, errs: slices.Clone(errs)})
 	return n, errs
 }
 
