@@ -757,3 +757,24 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "INVALID   received transcripts: --received DIR isn't empty (1 entry); give a new or empty folder, so proctor approve reads only this run's files\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n"
+
+  - id: CMD-021
+    name: an http base_url whose port is out of range is refused where it enters, by proctor init's --base-url and by the driver when it reads the binding, at once and with exit 3, not after the readiness wait
+    steps:
+      - id: init
+        do: cli.run
+        with: { command: init-bad-port }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "exit 3\n"
+            $.stderr_text: "proctor init: --base-url has an invalid port \"99999\": give a port from 1 to 65535, or leave it out for the scheme's own\n"
+      - id: binding
+        do: cli.run
+        with: { command: binding-bad-port }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 3
+          contains:
+            $.stdout_text: "PROCTOR INVALID: instance 1 (selfcheck-binding-bad-port-01): driver api: configure was refused: invalid_request: connection: base_url has an invalid port \"99999\": give a port from 1 to 65535, or leave it out for the scheme's own\n"

@@ -16,6 +16,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
+	"github.com/bezmoradi/proctor/protocol/urlport"
 )
 
 var Version = "0.0.0-dev"
@@ -256,6 +257,8 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 		return protocol.Lastingf(protocol.CauseInvalidRequest, "connection: endpoint must be an http or https URL")
 	case base.Host == "":
 		return protocol.Lastingf(protocol.CauseInvalidRequest, "connection: endpoint has no host")
+	case urlport.Check(base) != nil:
+		return protocol.Lastingf(protocol.CauseInvalidRequest, "connection: endpoint has an invalid %v", urlport.Check(base))
 	case base.User != nil || base.RawQuery != "" || base.Fragment != "" || base.ForceQuery:
 		return protocol.Lastingf(protocol.CauseInvalidRequest, "connection: endpoint can't contain credentials, a query or a fragment")
 	}

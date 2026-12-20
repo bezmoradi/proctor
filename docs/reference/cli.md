@@ -39,7 +39,7 @@
 | Flag | Default | Meaning |
 |---|---|---|
 | `init --project NAME` | the folder's name | letters, digits, `.`, `_` and `-`, starting with a letter or digit; the default drops other characters |
-| `init --base-url URL` | `http://127.0.0.1:8080` | the binding's `base_url`: `http://` or `https://`, with no credentials, query or fragment |
+| `init --base-url URL` | `http://127.0.0.1:8080` | the binding's `base_url`: `http://` or `https://`, with a host, a port, if given, from 1 to 65535, and no credentials, query or fragment |
 | `init --ready-path PATH` | `/readyz` | the binding's `ready_path` and the starting scenario's `path` |
 | `diff --pr-head REV` | | `--head` is then GitHub's test merge, whose first parent is the base; a `--head` that isn't a merge of two parents, or whose second parent isn't REV, is refused (exit 4, INT-09) |
 | `diff --working-tree` | | compare the merge base of `--base` and `HEAD` with the working tree instead of a `--head` commit |

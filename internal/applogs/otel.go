@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/bezmoradi/proctor/protocol/urlport"
 )
 
 const (
@@ -63,6 +65,8 @@ func CheckOTelEndpoint(endpoint string) error {
 		return errors.New("must be an http or https URL, such as http://127.0.0.1:4318")
 	case u.Host == "":
 		return errors.New("has no host")
+	case urlport.Check(u) != nil:
+		return fmt.Errorf("has an invalid %v", urlport.Check(u))
 	case u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery:
 		return errors.New("can't contain credentials, a query or a fragment")
 	}

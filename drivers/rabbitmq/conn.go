@@ -20,6 +20,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/schema"
+	"github.com/bezmoradi/proctor/protocol/urlport"
 )
 
 const (
@@ -124,6 +125,8 @@ func (b *binding) parse() string {
 		return "must start with amqp:// or amqps://"
 	case u.Opaque != "" || u.Host == "" || u.Hostname() == "":
 		return "must name a host, as amqp://<user>:<password>@<host>[:<port>]/<vhost>"
+	case urlport.Check(u) != nil:
+		return "has an invalid " + urlport.Check(u).Error()
 	case u.RawQuery != "" || u.ForceQuery:
 		return "can't hold query parameters; give the CA as ca_bundle in the binding, and the driver sets its own timeouts"
 	case u.Fragment != "":

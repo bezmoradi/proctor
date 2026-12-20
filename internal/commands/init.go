@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/bezmoradi/proctor/protocol/urlport"
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
 
@@ -163,6 +164,8 @@ func checkInitBaseURL(s string) error {
 		return errors.New("--base-url isn't a URL")
 	case u.Host == "":
 		return errors.New("--base-url has no host")
+	case urlport.Check(u) != nil:
+		return fmt.Errorf("--base-url has an invalid %v", urlport.Check(u))
 	case u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery:
 		return errors.New("--base-url can't contain credentials, a query or a fragment")
 	}

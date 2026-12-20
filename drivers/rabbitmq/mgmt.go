@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/urlport"
 )
 
 const maxMgmtBody = 4 << 20
@@ -44,6 +45,8 @@ func parseManagement(raw string) (*management, string) {
 		return nil, "must start with http:// or https://"
 	case u.Opaque != "" || u.Host == "" || u.Hostname() == "":
 		return nil, "must name a host, as http://<user>:<password>@<host>:15672"
+	case urlport.Check(u) != nil:
+		return nil, "has an invalid " + urlport.Check(u).Error()
 	case u.RawQuery != "" || u.ForceQuery || u.Fragment != "":
 		return nil, "can't hold query parameters or a fragment"
 	case u.User == nil || u.User.Username() == "":

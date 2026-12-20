@@ -19,6 +19,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/simprobe"
+	"github.com/bezmoradi/proctor/protocol/urlport"
 )
 
 var Version = "0.0.0-dev"
@@ -358,6 +359,8 @@ func checkBaseURL(text string) (*url.URL, string) {
 		return nil, "must start with http:// or https://; the driver speaks MCP's Streamable HTTP transport"
 	case u.Host == "" || u.Hostname() == "":
 		return nil, "names no host"
+	case urlport.Check(u) != nil:
+		return nil, "has an invalid " + urlport.Check(u).Error()
 	case u.User != nil:
 		return nil, "can't hold a user or password; credentials come from identities"
 	case u.RawQuery != "" || u.Fragment != "" || u.Opaque != "":
