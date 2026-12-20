@@ -1,0 +1,78 @@
+scenarios:
+  - id: D-002
+    name: a contains with a reference becomes an equal that holds it
+    steps:
+      - id: a
+        do: cli.run
+        with: { command: status, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 1 }, contains: { $.stderr_text: "boom ${run.id}" } }
+  - id: D-003
+    name: printing nothing becomes printing a JSON document
+    steps:
+      - id: a
+        do: cli.run
+        with: { command: status }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "" } }
+  - id: D-004
+    name: an excludes becomes an equal without the text
+    steps:
+      - id: a
+        do: cli.run
+        with: { command: status }
+        expect: { equal: { $.exit_code: 0 }, excludes: { $.stdout_text: error } }
+  - id: D-005
+    name: a none becomes an equal of a list without such an element
+    steps:
+      - id: a
+        do: cli.run
+        with: { command: status }
+        expect: { equal: { $.exit_code: 0 }, none: { $.stdout_json.items: { state: failed } } }
+  - id: D-006
+    name: a count becomes an equal of a list with that many
+    steps:
+      - id: a
+        do: cli.run
+        with: { command: status }
+        expect: { equal: { $.exit_code: 0 }, count: { $.stdout_json.items: { where: { state: done }, is: 1 } } }
+  - id: D-007
+    name: a keys becomes an equal of an object with those keys
+    steps:
+      - id: a
+        do: cli.run
+        with: { command: status }
+        expect: { equal: { $.exit_code: 0 }, keys: { $.stdout_json: [a] } }
+  - id: N-001
+    name: a contains becomes an equal without the text
+    steps:
+      - id: a
+        do: cli.run
+        with: { command: status }
+        expect: { equal: { $.exit_code: 1 }, contains: { $.stderr_text: boom } }
+  - id: N-002
+    name: an excludes becomes an equal holding the text
+    steps:
+      - id: a
+        do: cli.run
+        with: { command: status }
+        expect: { equal: { $.exit_code: 0 }, excludes: { $.stdout_text: ok } }
+  - id: N-003
+    name: a none becomes an equal of a list with such an element
+    steps:
+      - id: a
+        do: cli.run
+        with: { command: status }
+        expect: { equal: { $.exit_code: 0 }, none: { $.stdout_json.items: { state: done } } }
+  - id: N-004
+    name: a contains becomes an equal holding it only across a reference
+    steps:
+      - id: a
+        do: cli.run
+        with: { command: status, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 1 }, contains: { $.stderr_text: "{run" } }
+  - id: N-005
+    name: printing nothing becomes one field of a JSON document
+    steps:
+      - id: a
+        do: cli.run
+        with: { command: status }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "" } }

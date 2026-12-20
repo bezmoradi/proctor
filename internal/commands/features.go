@@ -148,6 +148,7 @@ var features = []feature{
 	{"diff.policy_paths", "0.8.0"},
 	{"diff.protection_narrowed", "0.8.0"},
 	{"diff.redaction_added", "0.8.0"},
+	{"diff.same_output_equal", "0.25.0"},
 	{"diff.saved_value_expected", "0.8.0"},
 	{"diff.scenario_kills_no_mutant", "0.8.0"},
 	{"diff.scenario_name", "0.15.0"},

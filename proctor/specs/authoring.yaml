@@ -77,3 +77,24 @@ scenarios:
               - "EXE-07  proctor/environments/selfcheck/aut-refs/specs/refs.yaml: table REF-T01 case ref_a acts, but its row is one step, built from the table's do, so no later step can check the state it changed: give the table steps, with a later step in each row that observes it (see Rows of several steps in the specifications guide)"
               - "8 words that don't start with a capital letter and end with ., ! or ?, so EXE-19"
           excludes: { $.stdout_text: [CLI-03, unsupported reference] }
+  - id: AUT-005
+    name: diff takes an equal on the same path that implies a removed excludes, none, count, keys or contains with a reference, or an equal of the whole JSON that replaces one of the text of the same output, as a change, and still reports each replacement it can't show implied as a weakening
+    steps:
+      - id: diff
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/aut-diff/base, --head-dir, proctor/environments/selfcheck/aut-diff/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.weakenings: 5
+            $.stdout_json.diff.weakenings[0]: { scenario: N-001, step: a, kind: assertion_weakened, detail: contains $.stderr_text became equal $.stderr_text, assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[1].scenario: N-002
+            $.stdout_json.diff.weakenings[2].scenario: N-003
+            $.stdout_json.diff.weakenings[3].scenario: N-004
+            $.stdout_json.diff.weakenings[4]: { scenario: N-005, step: a, kind: assertion_removed, detail: equal $.stdout_text is no longer asserted, assertions_lost: 1 }
+            $.stdout_json.diff.expectation_changes[0]: { scenario: D-002, step: a, what: contains $.stderr_text, from: "\"boom $${run.id}\"", to: (covered by equal $.stderr_text) }
+            $.stdout_json.diff.expectation_changes[1]: { scenario: D-003, step: a, what: equal $.stdout_text, from: "\"\"", to: "(replaced by equal $.stdout_json {\"ok\":true}, which fixes the same output)" }
+            $.stdout_json.diff.expectation_changes[2]: { scenario: D-004, step: a, what: excludes $.stdout_text, from: "\"error\"", to: (covered by equal $.stdout_text) }
+            $.stdout_json.diff.expectation_changes[3]: { scenario: D-005, step: a, what: none $.stdout_json.items, from: "{\"state\":\"failed\"}", to: (covered by equal $.stdout_json.items) }
+            $.stdout_json.diff.expectation_changes[4]: { scenario: D-006, step: a, what: count $.stdout_json.items, from: "{\"where\":{\"state\":\"done\"},\"is\":1}", to: (covered by equal $.stdout_json.items) }
+            $.stdout_json.diff.expectation_changes[5]: { scenario: D-007, step: a, what: keys $.stdout_json, from: "[\"a\"]", to: (covered by equal $.stdout_json) }
