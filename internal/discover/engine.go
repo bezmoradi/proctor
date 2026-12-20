@@ -131,6 +131,10 @@ func (p Plan) replaying() bool {
 	return p.Replay.any()
 }
 
+func (p Plan) referenced() bool {
+	return p.Campaign.Differential != nil && (!p.replaying() || len(p.Replay.Differences) > 0)
+}
+
 func Run(ctx context.Context, p Plan) (*Outcome, error) {
 	if err := lifecycle.Supported(); err != nil {
 		return nil, err
@@ -152,7 +156,7 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 		}
 		budget = &Budget{Cases: *b.Cases, Wall: b.Wall, Shrink: *b.Shrink}
 	}
-	if c.Differential != nil && (!p.replaying() || len(p.Replay.Differences) > 0) && (p.Reference == nil || p.Show == nil) {
+	if p.referenced() && (p.Reference == nil || p.Show == nil) {
 		return nil, errors.New("the campaign has differential, but proctor discover started no reference instance for it")
 	}
 	if len(c.Expectations) > 0 && p.Show == nil {
@@ -161,16 +165,24 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 	if len(p.CampaignSum) != sha256.Size*2 {
 		return nil, errors.New("the campaign file's SHA-256 is missing, so the run couldn't say which campaign generated its cases")
 	}
-	src, err := workcopy.Snapshot(p.RepoDir, p.Files)
+	prefix := workcopy.SourcePrefix
+	if !p.referenced() {
+		prefix = p.Copy.Prefix
+	}
+	src, err := workcopy.Snapshot(p.RepoDir, prefix, p.Files)
 	if err != nil {
 		return nil, err
 	}
+	handed := false
 	out := &Outcome{Generator: Generator{Campaign: p.CampaignSum}, Seeds: append([]int64{}, c.Seeds...), Families: []Family{}, Counterexamples: []Counterexample{},
 		Budget: budget, Logs: p.Copy.LogDir}
 	if !p.replaying() {
 		out.Catalogue = newCatalogue(c.Catalogue)
 	}
 	defer func() {
+		if handed {
+			return
+		}
 		if err := workcopy.RemoveTree(src); err != nil {
 			out.Leftovers = append(out.Leftovers, src)
 		}
@@ -183,7 +195,11 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 			return out, nil
 		}
 	}
-	cp := p.Copy.Start(ctx, src, copyLabel, func(string) []string { return nil }, nil, func(ctx context.Context, dir string, env map[string]string) {
+	start := p.Copy.Start
+	if !p.referenced() {
+		start, handed = p.Copy.StartIn, true
+	}
+	cp := start(ctx, src, copyLabel, func(string) []string { return nil }, nil, func(ctx context.Context, dir string, env map[string]string) {
 		e := &engine{p: &p, out: out, dir: dir, env: env, tables: map[string]*tableRef{}, src: src}
 		e.withReference(ctx, func() {
 			var wctx context.Context

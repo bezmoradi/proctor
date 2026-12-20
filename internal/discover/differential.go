@@ -115,11 +115,11 @@ func (e *engine) keepRan(f *family, batch []*row, res map[string]rowResult) {
 }
 
 func (e *engine) withReference(ctx context.Context, fn func()) {
-	d := e.p.Campaign.Differential
-	if d == nil || e.p.replaying() && len(e.p.Replay.Differences) == 0 {
+	if !e.p.referenced() {
 		fn()
 		return
 	}
+	d := e.p.Campaign.Differential
 	do := &DifferentialOutcome{Reference: slices.Sorted(maps.Keys(d.Reference.EnvironmentVar)), Compare: d.Compare, Logs: e.p.Reference.Copy.LogDir, Tables: []DiffTable{}, Counterexamples: []Difference{}}
 	e.out.Differential = do
 	cp := e.p.Reference.Copy.Start(ctx, e.src, referenceLabel, func(string) []string { return nil }, nil, func(ctx context.Context, dir string, env map[string]string) {
