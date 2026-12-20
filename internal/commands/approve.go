@@ -51,7 +51,7 @@ func newApproveCmd(stdin io.Reader, stdout, stderr io.Writer) *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringVarP(&o.repo, "repo", "r", ".", "repository directory")
-	f.StringVarP(&o.config, "config", "c", defaultConfig, "path of proctor.yaml inside the repository")
+	addConfigFlag(f, &o.config, "")
 	addDriverFlags(cmd, &o.inImages, &o.startTimeout)
 	f.StringVar(&o.received, "received", "", "the folder proctor run wrote the received transcripts and logs to (default: the newest run's folder under $TMPDIR/proctor-received/<project>/)")
 	f.BoolVar(&o.all, "all", false, "every received transcript or log that differs from its approved one, or has none")

@@ -126,6 +126,15 @@ rerun-stale)
 	echo '{"scenarios":[{"id":"GONE-001","result":"FAIL"}]}' >"$tmp/report.json"
 	run proctor run --no-progress --rerun-failed "$tmp/report.json"
 	;;
+nearest-config)
+	mkdir -p sub/deeper || exit 9
+	cp -R proctor sub/ || exit 9
+	commit one
+	(cd sub/deeper && proctor validate | grep '^Configuration:' && proctor validate -c proctor/proctor.yaml | grep '^Configuration:') || exit 9
+	proctor validate -r sub/deeper | grep '^Configuration:' || exit 9
+	proctor validate | grep '^Configuration:' || exit 9
+	(cd sub && proctor diff --base HEAD | grep '^Configuration:') || exit 9
+	;;
 report-array)
 	echo '[1]' >"$tmp/report.json"
 	run proctor report show HLT-001 "$tmp/report.json"

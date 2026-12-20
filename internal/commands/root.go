@@ -52,7 +52,7 @@ type common struct {
 func addCommon(cmd *cobra.Command, c *common) {
 	f := cmd.Flags()
 	f.StringVarP(&c.repo, "repo", "r", ".", "repository directory")
-	f.StringVarP(&c.config, "config", "c", defaultConfig, "path of proctor.yaml inside the repository")
+	addConfigFlag(f, &c.config, "")
 	f.BoolVar(&c.json, "json", false, "write machine-readable JSON")
 }
 
@@ -116,8 +116,9 @@ Exit codes: 0 passed, 1 failed, 2 error, 3 invalid, 4 integrity violation.`,
 					return exitCode(exitInvalid)
 				}
 			}
+			top := resolveConfig(cmd)
 			if wantsUpdateCheck(cmd) {
-				u.start(cmd)
+				u.start(cmd, top)
 			}
 			return nil
 		},

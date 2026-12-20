@@ -98,6 +98,7 @@ var features = []feature{
 	{"compose.no_new_privileges", "0.8.0"},
 	{"compose.outputs", "0.8.0"},
 	{"compose.processes", "0.8.0"},
+	{"config.nearest", "0.25.0"},
 	{"db04.owns_any_object", "0.1.0"},
 	{"db09.read_queries", "0.8.0"},
 	{"desktop", "0.8.0"},

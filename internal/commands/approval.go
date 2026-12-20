@@ -88,7 +88,7 @@ validate gives, or its cli policy can't (INT-23). See docs/guides/ci-github.md.`
 	}
 	f := cmd.Flags()
 	f.StringVarP(&o.repo, "repo", "r", ".", "repository directory")
-	f.StringVarP(&o.config, "config", "c", "proctor/proctor.yaml", "path of proctor.yaml inside the repository, whose protected files, and files its cli commands name, count")
+	addConfigFlag(f, &o.config, ", whose protected files, and files its cli commands name, count")
 	f.StringVar(&o.label, "label", "", "a label that approves the head when an allowed actor added it after the head's last push, such as review-override")
 	f.StringArrayVar(&o.owners, "owner", nil, "a GitHub login allowed to approve with --label; repeat for more; without it, a user CODEOWNERS names for every file review would count")
 	return cmd

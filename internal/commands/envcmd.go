@@ -46,7 +46,7 @@ logs and recovery of an instance whose last run never ran down. See docs/guides/
 func envFlags(cmd *cobra.Command, o *envOptions) {
 	f := cmd.Flags()
 	f.StringVarP(&o.repo, "repo", "r", ".", "repository directory")
-	f.StringVarP(&o.config, "config", "c", defaultConfig, "path of proctor.yaml inside the repository")
+	addConfigFlag(f, &o.config, "")
 	f.BoolVar(&o.json, "json", false, "write machine-readable JSON")
 }
 
@@ -319,6 +319,7 @@ func envUp(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 	doc.finish(scrub)
 	writeInstanceLines(stdout, doc)
 	cflag := configFlag(o.config)
+	fmt.Fprintf(stdout, "Configuration:   %s\n", safe(site.rep.ConfigPath))
 	fmt.Fprintf(stdout, "Logs:            %s\n", safe(l.home))
 	fmt.Fprintf(stdout, "Validate:        proctor validate --reuse-instance %d%s\n", l.in.Index, cflag)
 	fmt.Fprintf(stdout, "Run:             proctor run --reuse-instance %d%s\n", l.in.Index, cflag)

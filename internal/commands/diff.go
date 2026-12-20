@@ -133,7 +133,7 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 		writeBrief(stdout, res, c.config, o)
 		return exitOK
 	}
-	fmt.Fprintf(stdout, "PROCTOR DIFF\n\nBase: %s\nHead: %s\n\n", safe(res.Base), safe(res.Head))
+	fmt.Fprintf(stdout, "PROCTOR DIFF\n\nConfiguration: %s\nBase: %s\nHead: %s\n\n", safe(c.config), safe(res.Base), safe(res.Head))
 	if res.Count() == 0 {
 		writeWeakenings(stdout, res.Weakenings, c.config)
 		if len(res.Information) > 0 {

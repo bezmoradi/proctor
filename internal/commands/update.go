@@ -65,8 +65,11 @@ func wantsUpdateCheck(cmd *cobra.Command) bool {
 	return ok && Version != devVersion && UpdateRepo != ""
 }
 
-func (u *updateCheck) start(cmd *cobra.Command) {
-	u.repo, _ = cmd.Flags().GetString("repo")
+func (u *updateCheck) start(cmd *cobra.Command, top string) {
+	u.repo = top
+	if u.repo == "" {
+		u.repo, _ = cmd.Flags().GetString("repo")
+	}
 	u.config, _ = cmd.Flags().GetString("config")
 	u.started = time.Now()
 	u.result = make(chan string, 1)

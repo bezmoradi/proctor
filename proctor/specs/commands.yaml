@@ -1122,3 +1122,15 @@ scenarios:
         timeout: 5s
         expect:
           equal: { $.exit_code: 2, $.stdout_text: "", $.stderr_text: "proctor-sim ses: unexpected argument \"extra\"\n" }
+
+  - id: CMD-036
+    name: without -c, a command reads the nearest proctor/proctor.yaml from the folder it runs in, or the one -r names, up to the repository's top level, and names it in its header, while -c keeps naming a path from the top level
+    steps:
+      - id: nearest
+        do: cli.run
+        with: { command: refusals, args: [nearest-config] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "Configuration:   sub/proctor/proctor.yaml\nConfiguration:   proctor/proctor.yaml\nConfiguration:   sub/proctor/proctor.yaml\nConfiguration:   proctor/proctor.yaml\nConfiguration: sub/proctor/proctor.yaml\n"
