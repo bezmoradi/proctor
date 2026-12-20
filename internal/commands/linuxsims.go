@@ -193,15 +193,18 @@ func cachedSims(arch string, pins []pinnedProgram, stderr io.Writer) (string, er
 	if problem == nil {
 		return dest, nil
 	}
-	left, _ := filepath.Glob(filepath.Join(root, ".linux-"+arch+"-*"))
+	left, err := filepath.Glob(filepath.Join(root, ".linux-"+arch+"-*"))
+	if err != nil {
+		return "", err
+	}
 	for _, l := range left {
-		os.RemoveAll(l)
+		removeLeftover(l, stderr)
 	}
 	tmp, err := os.MkdirTemp(root, ".linux-"+arch+"-")
 	if err != nil {
 		return "", err
 	}
-	defer os.RemoveAll(tmp)
+	defer removeLeftover(tmp, stderr)
 	written, err := writeLinuxSims(ctx, tmp, arch, pins, "")
 	if err != nil {
 		return "", err
@@ -215,7 +218,7 @@ func cachedSims(arch string, pins []pinnedProgram, stderr io.Writer) (string, er
 		if err := os.Rename(dest, old); err != nil {
 			return "", err
 		}
-		defer os.RemoveAll(old)
+		defer removeLeftover(old, stderr)
 	}
 	if err := os.Rename(tmp, dest); err != nil {
 		return "", err
@@ -226,6 +229,12 @@ func cachedSims(arch string, pins []pinnedProgram, stderr io.Writer) (string, er
 		fmt.Fprintf(stderr, "proctor sims download: downloaded %s for linux/%s from release %s into %s, each matching its pinned SHA-256\n", strings.Join(written, ", "), arch, Version, dest)
 	}
 	return dest, nil
+}
+
+func removeLeftover(dir string, stderr io.Writer) {
+	if err := os.RemoveAll(dir); err != nil {
+		fmt.Fprintf(stderr, "proctor sims download: the temporary download folder %s couldn't be removed (%v); remove it by hand\n", dir, err)
+	}
 }
 
 func cacheProblem(dest string, pins []pinnedProgram) error {
