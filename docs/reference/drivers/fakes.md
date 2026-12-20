@@ -918,6 +918,9 @@ steps:
 # proctor/proctor.yaml
 drivers:
   tools: { official: fake, policy: { mode: mcp, file: environments/sims/tools.yaml } }
+```
+
+```yaml
 # the binding
 drivers:
   tools: { endpoint: "http://127.0.0.1:18196" }

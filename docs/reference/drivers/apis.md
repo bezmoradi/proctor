@@ -246,13 +246,19 @@ drivers:
         shop.v1.Orders/CancelOrder: { kind: act, targets: [orders], destructive: true }
         shop.v1.Orders/GetOrder: { kind: observe, targets: [orders] }
         shop.v1.Catalog/*: { kind: observe, targets: [catalog] }
+```
+
+```yaml
 # the binding
 drivers:
   orders:
     target: 127.0.0.1:50051
     plaintext: true
     user_agent: proctor-e2e
-# a specification
+```
+
+```yaml
+# a scenario's steps
 - id: create
   do: orders.call
   identity: alice
@@ -322,12 +328,18 @@ drivers:
         add_note: { kind: act, targets: [notes, resources] }
         list_notes: { kind: observe, targets: [notes] }
         delete_note: { kind: act, targets: [notes], destructive: true }
+```
+
+```yaml
 # the binding
 drivers:
   notes:
     base_url: http://127.0.0.1:8080
     user_agent: proctor-e2e
-# a specification
+```
+
+```yaml
+# a scenario's steps
 - id: connect
   do: notes.connect
   identity: agent

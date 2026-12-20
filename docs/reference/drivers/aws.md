@@ -99,13 +99,19 @@ drivers:
       functions:
         probe: { timeout: 15s }
         api: { url: true, shows: [probe], timeout: 15s }
+```
+
+```yaml
 # the binding
 drivers:
   lambda:
     functions:
       probe: { endpoint: "http://127.0.0.1:9001" }
       api: { endpoint: "http://127.0.0.1:9002" }
-# a specification
+```
+
+```yaml
+# a scenario's steps
 - id: run-probe
   do: lambda.invoke
   with: { function: probe, event: { source: aws.scheduler, run: "${run.id}" } }

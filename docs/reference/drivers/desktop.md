@@ -10,6 +10,9 @@ drivers:
     policy:
       windows:
         editor: { title: Notes, class: notes }
+```
+
+```yaml
 # the binding
 drivers:
   desktop:
@@ -17,6 +20,7 @@ drivers:
 ```
 
 ```yaml
+# a scenario's steps
 - id: type
   do: desktop.type
   with: { window: editor, text: "note ${run.id}" }
