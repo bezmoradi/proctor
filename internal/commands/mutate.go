@@ -55,7 +55,7 @@ func newMutateCmd(stdout, stderr io.Writer) *cobra.Command {
 	f.StringSliceVar(&o.only, "only", nil, "run every copy against just these scenarios, tables, table cases or specification ids, as run --only takes them (comma-separated or repeated); every selected mutant's killed_by must be among them")
 	f.StringVar(&o.report, "report", "", "where to write the JSON report, with mode 0600")
 	f.BoolVar(&o.keepGoing, "keep-going", false, "go on to the next mutant after an up script fails (never after a down script fails or an up script times out)")
-	f.DurationVar(&o.upTimeout, "up-timeout", defaultUpTimeout, "time limit for each run of the up script")
+	f.DurationVar(&o.upTimeout, "up-timeout", defaultUpTimeout, "time limit for each run of the prepare and up scripts")
 	f.DurationVar(&o.downTimeout, "down-timeout", defaultDownTimeout, "time limit for each run of the down script")
 	f.DurationVar(&o.readyTimeout, "ready-timeout", runner.DefaultReadyTimeout, "how long to wait for every driver to report its target ready")
 	addDriverFlags(cmd, &o.inImages, &o.startTimeout)
