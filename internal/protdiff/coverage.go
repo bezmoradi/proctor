@@ -22,6 +22,7 @@ type coverageSide struct {
 	path    string
 	file    model.Dimensions
 	decoded bool
+	problem string
 	oid     string
 	tables  map[string]string
 }
@@ -61,6 +62,7 @@ func readCoverage(repo Source, tree map[string]gitrepo.Entry, c *model.Config, c
 	}
 	e, ok := tree[s.path]
 	if !ok || !e.Regular() {
+		s.problem = notThere
 		return s, nil
 	}
 	s.oid = e.OID
@@ -68,9 +70,8 @@ func readCoverage(repo Source, tree map[string]gitrepo.Entry, c *model.Config, c
 	if err != nil {
 		return s, err
 	}
-	if strictyaml.Decode(data, &s.file) == nil {
-		s.decoded = true
-	}
+	s.problem = decodeProblem(data, &s.file)
+	s.decoded = s.problem == ""
 	return s, nil
 }
 
@@ -153,7 +154,7 @@ func compareCoverage(repo Source, bt, ht map[string]gitrepo.Entry, b, h *model.C
 	}
 	if !bs.decoded || !hs.decoded {
 		if bs.oid != hs.oid || bs.path != hs.path {
-			weaken("", "not_analysed", "the dimensions file changed but one side doesn't decode as a dimensions file, so its sets weren't compared; read the file diff")
+			out = append(out, Weakening{File: hs.path, Kind: "not_analysed", Detail: "the dimensions file changed, but " + sideProblems("a dimensions file", bs.path, bs.problem, hs.path, hs.problem) + ", so its sets weren't compared; read the file diff"})
 		}
 		return out, nil
 	}

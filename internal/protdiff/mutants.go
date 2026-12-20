@@ -1,6 +1,7 @@
 package protdiff
 
 import (
+	"cmp"
 	"fmt"
 	"path"
 	"strings"
@@ -21,7 +22,31 @@ type mutantSet struct {
 	path    string
 	list    []model.Mutant
 	decoded bool
+	problem string
 	oid     string
+}
+
+const notThere = "it isn't there"
+
+func sideProblems(what, base, baseProblem, head, headProblem string) string {
+	var parts []string
+	for _, side := range []struct{ name, path, problem string }{{"base", base, baseProblem}, {"head", head, headProblem}} {
+		switch side.problem {
+		case "":
+		case notThere:
+			parts = append(parts, fmt.Sprintf("the %s has no %s", side.name, side.path))
+		default:
+			parts = append(parts, fmt.Sprintf("the %s's %s doesn't decode as %s (%s)", side.name, side.path, what, side.problem))
+		}
+	}
+	return strings.Join(parts, ", and ")
+}
+
+func decodeProblem(data []byte, v any) string {
+	if err := strictyaml.Decode(data, v); err != nil {
+		return err.Error()
+	}
+	return ""
 }
 
 func readMutants(repo Source, tree map[string]gitrepo.Entry, c *model.Config, configPath string) (mutantSet, error) {
@@ -33,6 +58,7 @@ func readMutants(repo Source, tree map[string]gitrepo.Entry, c *model.Config, co
 	}
 	e, ok := tree[p]
 	if !ok || !e.Regular() {
+		s.problem = notThere
 		return s, nil
 	}
 	s.oid = e.OID
@@ -40,9 +66,8 @@ func readMutants(repo Source, tree map[string]gitrepo.Entry, c *model.Config, co
 	if err != nil {
 		return s, err
 	}
-	if strictyaml.Decode(data, &s.list) == nil {
-		s.decoded = true
-	}
+	s.problem = decodeProblem(data, &s.list)
+	s.decoded = s.problem == ""
 	return s, nil
 }
 
@@ -72,7 +97,7 @@ func compareMutation(repo Source, bt, ht map[string]gitrepo.Entry, b, h *model.C
 	}
 	if !bs.decoded || !hs.decoded {
 		if bs.oid != hs.oid || bs.path != hs.path {
-			weaken("", "not_analysed", "the mutants file changed but one side doesn't decode as a list of mutants, so its mutants weren't compared; read the file diff")
+			out = append(out, Weakening{File: cmp.Or(hs.path, bs.path), Kind: "not_analysed", Detail: "the mutants file changed, but " + sideProblems("a list of mutants", bs.path, bs.problem, hs.path, hs.problem) + ", so its mutants weren't compared; read the file diff"})
 		}
 		return out, nil
 	}
