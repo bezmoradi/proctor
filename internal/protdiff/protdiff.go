@@ -90,8 +90,6 @@ type Result struct {
 	Added        []AddedStep         `json:"added_steps,omitempty"`
 	Information  []Information       `json:"information,omitempty"`
 
-	Unparsed []string `json:"unparsed,omitempty"`
-
 	routeFiles   map[string]bool
 	suppressions []Suppression
 }
@@ -418,9 +416,29 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 				Detail: fmt.Sprintf("the %s's %s: %s (%s), so only the first spelling was compared, and a change to the second isn't reported; read the file diff for it", d.side, x.file, x.problem.Message, x.problem.Rule)})
 		}
 	}
-	res.Unparsed = dedupe(append(bSet.unparsed, hSet.unparsed...))
+	unparsed := map[string]bool{}
+	for _, d := range []struct {
+		side string
+		set  scenarioSet
+	}{{"base", bSet}, {"head", hSet}} {
+		for _, p := range dedupe(d.set.unparsed) {
+			if be, he := bt[p], ht[p]; unparsed[p] || be.OID == he.OID && be.Mode == he.Mode {
+				continue
+			}
+			unparsed[p] = true
+			res.Weakenings = append(res.Weakenings, Weakening{File: p, Kind: "not_analysed",
+				Detail: fmt.Sprintf("the %s's copy doesn't parse, so its scenarios weren't compared or listed as removed or added; fix it, as validation refuses it, or read its diff", d.side)})
+		}
+	}
 	renames := pairRenames(bs, hs)
-	res.Scenarios = append(compareScenarios(bs, hs, renames), compareOrder(renamedOrder(bSet.order, renames), hSet.order)...)
+	var compared []ScenarioChange
+	for _, c := range append(compareScenarios(bs, hs, renames), compareOrder(renamedOrder(bSet.order, renames), hSet.order)...) {
+		if (c.Change == "removed" || c.Change == "added") && unparsed[c.File] {
+			continue
+		}
+		compared = append(compared, c)
+	}
+	res.Scenarios = compared
 	logTables := map[string]bool{}
 	transcriptTables := map[string]bool{}
 	logOptTables := map[string]bool{}

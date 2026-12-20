@@ -181,9 +181,6 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stdout, "  "+safe(moveLine(m)))
 		}
 	}
-	for _, u := range res.Unparsed {
-		fmt.Fprintf(stdout, "  scenarios not compared (file doesn't parse on one side): %s\n", safe(u))
-	}
 	fmt.Fprintf(stdout, "\nProtected changes against base: %d (approval required)\n", res.Count())
 	return exitOK
 }

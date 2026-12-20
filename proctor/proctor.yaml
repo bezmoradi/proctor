@@ -303,6 +303,11 @@ drivers:
           args: [diff, --json]
           kind: observe
           extra_args: 8
+        diffmut-diff-brief:
+          program: proctor
+          args: [diff, --brief]
+          kind: observe
+          extra_args: 4
         diffmut-diff-text:
           program: proctor
           args: [diff]
