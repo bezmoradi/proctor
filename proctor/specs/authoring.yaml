@@ -106,7 +106,7 @@ scenarios:
         with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/aut-mutants/proctor.yaml] }
         expect:
           equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "INVALID   MUT-01  proctor/environments/selfcheck/aut-mutants/mutants.yaml: line 4: [0].edits[0].replace is empty text, which is what leaving the key out gives; leave it out\n" }
+          contains: { $.stdout_text: "INVALID   MUT-01  proctor/environments/selfcheck/aut-mutants/mutants.yaml: line 4: mutants[0].edits[0].replace is empty text, which is what leaving the key out gives; leave it out\n" }
   - id: AUT-007
     name: a failed any reports its closest element as what came back, not the whole list, and a claim on an empty list says the list is empty
     steps:

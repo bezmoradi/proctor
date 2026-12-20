@@ -55,12 +55,16 @@ func (l Errors) Error() string {
 }
 
 func Decode(data []byte, v any) error {
+	return DecodeRoot(data, "", v)
+}
+
+func DecodeRoot(data []byte, root string, v any) error {
 	doc, errs := parse(data)
 	if doc == nil {
 		return errs
 	}
 	errs = decode(data, doc, v, errs)
-	place(errs, doc.Content[0], "")
+	place(errs, doc.Content[0], root)
 	return finish(errs)
 }
 
