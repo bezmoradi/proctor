@@ -40,7 +40,8 @@ var (
 	toolIDRE      = regexp.MustCompile(`^[A-Za-z0-9_-]*$`)
 	modeledBlocks = []string{"text", "tool_use", "thinking", "redacted_thinking", "compaction"}
 	aiAnswers     = []string{"anthropic", "openai", aiResponses}
-	answerBodies  = append([]string{"json", "text"}, aiAnswers...)
+	answerBodies  = append(append([]string{"json", "text"}, aiAnswers...), "error")
+	apiErrors     = []any{"anthropic.enforced_spend_limit_reached", "anthropic.extended_thinking_not_supported", "anthropic.not_found", "anthropic.overloaded", "anthropic.prefill_not_supported"}
 )
 
 var forbiddenHeaders = map[string]bool{"content-length": true, "transfer-encoding": true, "connection": true}
@@ -132,6 +133,7 @@ var (
 		"anthropic": anthropicSchema,
 		"openai":    openaiSchema,
 		aiResponses: responsesSchema,
+		"error":     map[string]any{"type": "string", "enum": apiErrors},
 		"delay":     str,
 	})
 )
@@ -319,6 +321,8 @@ func validateAnswer(pr problems, at string, a map[string]any) {
 		pr.add(RuleArgs, at, "a %s answer has no body; remove %s", status, listText(answerBodies, "or"))
 	case ai && hasStatus && status.String() != "200":
 		pr.add(RuleArgs, at+".status", "an %s answer is a model's reply, status 200; answer an error with status and json", listText(aiAnswers, "or"))
+	case a["error"] != nil && a["status"] != nil:
+		pr.add(RuleArgs, at+".status", "an error answer takes its status from the catalog; remove status")
 	}
 	if s, ok := a["status"].(string); ok && refs.Has(s) {
 		pr.add(RuleArgs, at+".status", "status can't be a reference; write it out")
@@ -332,10 +336,10 @@ func validateAnswer(pr problems, at string, a map[string]any) {
 	}
 	if h, ok := a["headers"].(map[string]any); ok {
 		checkHeaders(pr, at+".headers", h, "an answer", true)
-		if ai {
+		if ai || a["error"] != nil {
 			for name := range h {
 				if strings.EqualFold(name, "content-type") {
-					pr.add(RuleArgs, at+".headers."+name, "an %s answer sets its own Content-Type: JSON or, for a request with stream: true, text/event-stream", listText(aiAnswers, "or"))
+					pr.add(RuleArgs, at+".headers."+name, "an %s answer sets its own Content-Type: JSON or, for a request with stream: true, text/event-stream; an error answer's is JSON", listText(aiAnswers, "or"))
 				}
 			}
 		}
@@ -636,6 +640,7 @@ func (d *Driver) respond(ctx context.Context, p protocol.CallParams) (protocol.C
 			Anthropic json.RawMessage   `json:"anthropic"`
 			OpenAI    json.RawMessage   `json:"openai"`
 			Responses json.RawMessage   `json:"openai_responses"`
+			Error     *string           `json:"error"`
 			Delay     *string           `json:"delay"`
 		} `json:"answers"`
 		Then string `json:"then"`
@@ -671,6 +676,9 @@ func (d *Driver) respond(ctx context.Context, p protocol.CallParams) (protocol.C
 		}
 		if x.Text != nil {
 			ar["text"] = *x.Text
+		}
+		if x.Error != nil {
+			ar["error"] = *x.Error
 		}
 		delay, err := parseDelay(x.Delay)
 		if err != nil {

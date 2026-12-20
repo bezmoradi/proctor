@@ -1056,3 +1056,16 @@ scenarios:
             $.stdout_json.scenarios[1].result: PASS
             $.stdout_json.scenarios[2].id: RA-003
             $.stdout_json.scenarios[2].result: PASS
+
+  - id: DRV-028
+    name: the AI fake answers a real API error named from its catalog, from a route and from a respond step, with the provider's status, body and request-id header
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/drivers-ai-api/proctor.yaml, --only, RA-004, --json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.scenarios[0].id: RA-004
+            $.stdout_json.scenarios[0].result: PASS

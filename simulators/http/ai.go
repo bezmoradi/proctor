@@ -1696,7 +1696,8 @@ var aiKinds = []string{KindAnthropic, KindOpenAI, KindResponses}
 
 const (
 	errAIStatus       = "an anthropic, openai or openai_responses answer is a model's reply, status 200; answer an error with status and json"
-	errOwnContentType = "an anthropic, openai or openai_responses answer, which is JSON or, for a request with stream: true, text/event-stream"
+	errOwnContentType = "an anthropic, openai or openai_responses answer, which is JSON or, for a request with stream: true, text/event-stream, or an error, which is JSON"
+	errErrorStatus    = "an error answer takes its status from the catalog; remove status"
 )
 
 func aiKindsText(last string) string {
@@ -1704,6 +1705,6 @@ func aiKindsText(last string) string {
 }
 
 func answerBodiesText(conj string, extra ...string) string {
-	bodies := append(append([]string{"json", "text"}, extra...), aiKinds...)
+	bodies := append(append(append([]string{"json", "text"}, extra...), aiKinds...), "error")
 	return strings.Join(bodies[:len(bodies)-1], ", ") + " " + conj + " " + bodies[len(bodies)-1]
 }

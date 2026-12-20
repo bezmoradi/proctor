@@ -505,6 +505,7 @@ var features = []feature{
 	{"save.secret", "0.6.0"},
 	{"save.secret_on_failure", "0.8.0"},
 	{"sim.ai_compaction", "0.18.0"},
+	{"sim.ai_errors", "0.24.0"},
 	{"sim.ai_openai_responses", "0.24.0"},
 	{"sim.ai_raw_block", "0.21.0"},
 	{"sim.ai_stream_faults", "0.15.0"},

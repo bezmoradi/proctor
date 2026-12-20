@@ -1258,6 +1258,9 @@ func answerFeatures(v any) []string {
 		if m["openai_responses"] != nil {
 			out = append(out, "sim.ai_openai_responses")
 		}
+		if m["error"] != nil {
+			out = append(out, "sim.ai_errors")
+		}
 		for _, kind := range []string{"anthropic", "openai", "openai_responses"} {
 			ai, isMap := m[kind].(map[string]any)
 			if !isMap {

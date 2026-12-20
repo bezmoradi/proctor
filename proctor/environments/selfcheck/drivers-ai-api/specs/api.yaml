@@ -131,3 +131,42 @@ scenarios:
             $.status: 400
             "$.headers.x-proctor-sim[0]": refused
             $.body: { error: { message: "input.0.call_id: a function_call_output item needs call_id, the call_id of the function call it answers", type: invalid_request_error, param: null, code: null } }
+
+  - id: RA-004
+    name: a route and a respond step answer with a real API error by its catalog name, with the status, body and request-id header the API sends
+    steps:
+      - id: overloaded
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, max_tokens: 16, messages: [{ role: user, content: "busy-${run.id}" }] } }
+        expect:
+          equal:
+            $.status: 529
+            "$.headers.retry-after[0]": "2"
+            "$.headers.content-type[0]": application/json
+            $.body.type: error
+            $.body.error: { type: overloaded_error, message: Overloaded }
+          matches: { $.body.request_id: "req_sim_[0-9]+", "$.headers.request-id[0]": "req_sim_[0-9]+" }
+          keys: { $.body: [error, request_id, type] }
+      - id: mark
+        do: vendor.received
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: answer
+        do: vendor.respond
+        as: answer
+        with: { route: messages, answers: [{ error: anthropic.enforced_spend_limit_reached }] }
+        expect: { equal: { $.active: true } }
+      - id: spent
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, max_tokens: 16, messages: [{ role: user, content: "spent-${run.id}" }] } }
+        expect:
+          equal:
+            $.status: 429
+            $.body.error: { type: rate_limit_error, message: "You have reached your API usage limits: your organization has crossed its monthly API usage threshold, set based on your organization's API tier. You will regain access on 2026-09-01 at 00:00 UTC.", details: { error_code: enforced_spend_limit_reached } }
+          absent: ["$.headers.retry-after"]
+      - id: logged
+        do: vendor.received
+        with: { where: { $.route: messages }, after: "${mark}" }
+        expect: { equal: { $.count: 1, "$.entries[0].status": 429, "$.entries[0].fault": true, "$.entries[0].body.messages[0].content": "spent-${run.id}" } }

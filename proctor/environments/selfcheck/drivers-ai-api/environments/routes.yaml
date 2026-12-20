@@ -12,3 +12,7 @@ routes:
     match: { method: POST, path: /v1/responses, openai_responses: { turn: followup } }
     validate: openai_responses
     respond: { openai_responses: { text: It is sunny. } }
+  - id: messages
+    match: { method: POST, path: /v1/messages, anthropic: { turn: first } }
+    validate: anthropic
+    respond: { error: anthropic.overloaded, headers: { retry-after: "2" } }

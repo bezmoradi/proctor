@@ -94,6 +94,7 @@ type respondSpec struct {
 	Anthropic yaml.Node `yaml:"anthropic"`
 	OpenAI    yaml.Node `yaml:"openai"`
 	Responses yaml.Node `yaml:"openai_responses"`
+	Error     yaml.Node `yaml:"error"`
 	Delay     string    `yaml:"delay"`
 }
 
@@ -123,6 +124,7 @@ type Route struct {
 	hasBody   bool
 	bodyPaths []fakerec.Match
 	aiMatch   *aiMatch
+	errorKind string
 	ai        *aiAnswer
 	validate  string
 	record    *recordSpec
@@ -491,7 +493,7 @@ func (r *Route) matchKind() string {
 
 func (r *Route) answerKind() string {
 	if r.ai == nil {
-		return ""
+		return r.errorKind
 	}
 	return r.ai.kind
 }
@@ -673,7 +675,7 @@ func (r *Route) buildRespond(s *respondSpec, n, routeNode *yaml.Node, dir string
 	}
 	bodies := 0
 	ai := s.Anthropic.Kind != 0 || s.OpenAI.Kind != 0 || s.Responses.Kind != 0
-	for _, set := range []bool{s.JSON.Kind != 0, s.Text.Kind != 0, s.File != "", s.Anthropic.Kind != 0, s.OpenAI.Kind != 0, s.Responses.Kind != 0} {
+	for _, set := range []bool{s.JSON.Kind != 0, s.Text.Kind != 0, s.File != "", s.Anthropic.Kind != 0, s.OpenAI.Kind != 0, s.Responses.Kind != 0, s.Error.Kind != 0} {
 		if set {
 			bodies++
 		}
@@ -686,6 +688,9 @@ func (r *Route) buildRespond(s *respondSpec, n, routeNode *yaml.Node, dir string
 	}
 	if ai && r.status != 200 {
 		return simyaml.NodeErrAt(simyaml.OrNode(simyaml.Child(n, "status"), at), "route %s: %s", r.ID, errAIStatus)
+	}
+	if s.Error.Kind != 0 && s.Status != nil {
+		return simyaml.NodeErrAt(simyaml.OrNode(simyaml.Child(n, "status"), at), "route %s: %s", r.ID, errErrorStatus)
 	}
 	contentType := ""
 	if s.Headers.Kind != 0 {
@@ -714,7 +719,7 @@ func (r *Route) buildRespond(s *respondSpec, n, routeNode *yaml.Node, dir string
 			seen[lower] = true
 			if lower == "content-type" {
 				contentType = v.Value
-				if ai {
+				if ai || s.Error.Kind != 0 {
 					return simyaml.NodeErrAt(k, "route %s: respond.headers can't set Content-Type for %s", r.ID, errOwnContentType)
 				}
 			}
@@ -739,6 +744,13 @@ func (r *Route) buildRespond(s *respondSpec, n, routeNode *yaml.Node, dir string
 			return err
 		}
 		r.text, r.hasText = s.Text.Value, true
+	case s.Error.Kind != 0:
+		if s.Error.Kind != yaml.ScalarNode || s.Error.ShortTag() != "!!str" {
+			return simyaml.NodeErrAt(&s.Error, "route %s: respond.error names an error of the catalog: %s", r.ID, providerErrorNames())
+		}
+		if err := r.useProviderError(s.Error.Value, r); err != nil {
+			return simyaml.NodeErrAt(&s.Error, "route %s: respond.error: %v", r.ID, err)
+		}
 	case ai:
 		kind, node := KindAnthropic, &s.Anthropic
 		switch {
