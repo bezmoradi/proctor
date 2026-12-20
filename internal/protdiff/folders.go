@@ -88,7 +88,7 @@ func (f *Folders) Tree(dir string) (map[string]gitrepo.Entry, error) {
 				return err
 			}
 		default:
-			return fmt.Errorf("%s isn't a folder, a regular file or a symbolic link, the only things proctor diff compares", p)
+			return fmt.Errorf("%s isn't a folder, a regular file or a symbolic link, the only things proctor diff compares; remove it, or compare copies of the folders without it", p)
 		}
 		oid := blobID(data)
 		f.files[oid] = folderFile{path: p, link: mode == "120000"}

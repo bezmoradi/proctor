@@ -12,7 +12,7 @@ The head's or working tree's `proctor.yaml` must be one this build runs: one tha
 
 - Every file under each folder is compared, ignored ones included, except `.git`; a file's executable bit and a symbolic link's target count as Git records them. A folder holding anything else, such as a socket, stops the comparison (exit 4, INT-08).
 - Give both flags, and none of `--base`, `--head` and `--pr-head`; a folder that isn't there is refused (exit 3).
-- Nothing relates the two folders, so INT-09's merge-base check doesn't apply.
+- Nothing relates the two folders, so INT-09's merge-base check doesn't apply, and `-r`, which names a Git repository, is refused beside them (exit 3); `-c` is the configuration's path inside each folder.
 
 ## Comparing with the working tree
 

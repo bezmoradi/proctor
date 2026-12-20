@@ -64,6 +64,10 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "proctor diff: give --head and exactly one of --base or --pr-head, or --base-dir and --head-dir without them, or --base and --working-tree without the others")
 		return exitInvalid
 	}
+	if folders && o.set("repo") {
+		fmt.Fprintln(stderr, "proctor diff: -r names a Git repository, and --base-dir and --head-dir are read without Git; drop -r, and give --config the configuration's path inside each folder")
+		return exitInvalid
+	}
 	if o.brief && c.json {
 		fmt.Fprintln(stderr, "proctor diff: --brief and --json are two output forms; give one")
 		return exitInvalid
@@ -119,7 +123,7 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 	case errors.As(err, &missing):
 		return diffMissingConfig(stdout, stderr, c.json, missing)
 	case err != nil:
-		return diffError(stdout, stderr, c.json, err)
+		return diffError(stdout, stderr, c.json, folders, err)
 	}
 	if c.json {
 		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": resultName(exitOK), "exit_code": exitOK, "protected_changes": res.Count(), "weakenings": len(res.Weakenings), "diff": res}, exitOK)
@@ -260,13 +264,17 @@ func shortID(oid string) string {
 	return oid
 }
 
-const int08Fix = "; check that this clone has both commits (fetch-depth: 0 in CI), and that the folders compared hold only files, folders and links"
+const gitReadFix = "; check that this clone holds both commits whole, and in CI check out with fetch-depth: 0"
 
-func diffError(stdout, stderr io.Writer, asJSON bool, err error) int {
-	if asJSON {
-		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": "integrity_violation", "exit_code": exitIntegrity, "error": err.Error() + int08Fix}, exitIntegrity)
+func diffError(stdout, stderr io.Writer, asJSON, folders bool, err error) int {
+	msg := err.Error()
+	if !folders {
+		msg += gitReadFix
 	}
-	fmt.Fprintf(stderr, "proctor diff: integrity violation (INT-08): %s%s\n", safe(err.Error()), int08Fix)
+	if asJSON {
+		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": "integrity_violation", "exit_code": exitIntegrity, "error": msg}, exitIntegrity)
+	}
+	fmt.Fprintf(stderr, "proctor diff: integrity violation (INT-08): %s\n", safe(msg))
 	return exitIntegrity
 }
 
