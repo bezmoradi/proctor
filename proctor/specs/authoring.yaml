@@ -30,6 +30,17 @@ scenarios:
         with: { command: commands-proctor, args: [run, --only, "a\"b"] }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --only \"a\\\"b\" isn't a list of values separated by commas: a value that holds a comma or a double quote goes in double quotes, with each double quote in it written twice\nRun 'proctor run --help' for usage.\n" }
+  - id: AUT-002
+    name: validate of a configuration with no requires calls the series it suggests the block's, never one the configuration names
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/run/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "\nNote: proctor/environments/selfcheck/run/proctor.yaml has no requires, so " }
+          matches: { $.stdout_text: "(?s).*\nThe block above names [0-9]+\\.[0-9]+, the series of .*" }
+          excludes: { $.stdout_text: requires.proctor names }
   - id: AUT-003
     name: validation names where a misspelt key or a value of the wrong kind is, the key meant, and a duration's unit, adds no findings that follow from a misspelt key, and says a shared explanation and the skipped whole-set checks once
     steps:

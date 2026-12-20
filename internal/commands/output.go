@@ -207,12 +207,12 @@ func writeRequiresNote(w io.Writer, r *integrity.Report) {
 	} else {
 		fmt.Fprintf(w, "add this block to it:\n\nrequires:\n  proctor: %s\n", safe(strconv.Quote(v)))
 	}
-	if lines := requiresReasons(r, v); len(lines) > 0 {
+	if lines := requiresReasons(r, v, "The block above names"); len(lines) > 0 {
 		fmt.Fprintf(w, "\n%s\n", strings.Join(lines, "\n"))
 	}
 }
 
-func requiresReasons(r *integrity.Report, value string) []string {
+func requiresReasons(r *integrity.Report, value, names string) []string {
 	n, ok := r.Need()
 	b := integrity.RunningSeries()
 	var lines []string
@@ -225,9 +225,9 @@ func requiresReasons(r *integrity.Report, value string) []string {
 	switch {
 	case value == "" || ok && n.Lowest.Requires() == value:
 	case b.Development:
-		lines = append(lines, fmt.Sprintf("requires.proctor names %s, the series of %s, which this proctor (%s), a development build, follows: a release of another series refuses the specifications.", value, b.At, safe(integrity.Running.Version)))
+		lines = append(lines, fmt.Sprintf("%s %s, the series of %s, which this proctor (%s), a development build, follows: a release of another series refuses the specifications.", names, value, b.At, safe(integrity.Running.Version)))
 	default:
-		lines = append(lines, fmt.Sprintf("requires.proctor names %s, the series of this build: a release of another series refuses the specifications.", value))
+		lines = append(lines, fmt.Sprintf("%s %s, the series of this build: a release of another series refuses the specifications.", names, value))
 	}
 	return append(lines, nextSeriesHint(n, value)...)
 }
