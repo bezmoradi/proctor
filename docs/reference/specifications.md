@@ -76,6 +76,7 @@ Besides those, three matchers check text and change:
 
 ```yaml
 expect:
+  equal: { $.status: 200 }
   matches: { "$.headers.x-request-id[0]": "[0-9a-f]{16}", "$.body.order": "o-${run.id}-[0-9]+" }
   excludes: { "$.body_text": [/workspace, "https://", "@"] }
   differs: { "$.headers.x-request-id[0]": "${first_id}" }
