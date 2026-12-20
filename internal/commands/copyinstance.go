@@ -53,16 +53,22 @@ func openCopyInstance(ctx context.Context, rep *integrity.Report, repoDir, prefi
 	inst := model.NewInstance(rep.Config.InstancePrefix(), slots.Indexes[0])
 	home := slotHome(base, inst.Index)
 	inst.Dir = filepath.Join(home, "state")
-	kept := ""
+	kept, recovered := "", ""
 	if leftUp(home) {
 		kept = filepath.Join(base, model.InstanceNumber(inst.Index)+"."+recoverLog)
 		vars := lifecycle.ScriptEnv(append(instanceVars(inst, shared), lifecycle.EnvFileVar+"="+filepath.Join(home, "env"), lifecycle.CheckoutVar+"="+repoDir)...)
 		r := runLogged(context.WithoutCancel(ctx), nil, filepath.Join(repoDir, filepath.FromSlash(envDown)), repoDir, kept, downLimit(t.down), vars)
-		fmt.Fprintf(stderr, "proctor: instance %d's last run never ran its down script, so it ran first: %s; see %s\n", inst.Index, scriptLine(&r), filepath.Join(home, recoverLog))
+		recovered = fmt.Sprintf("instance %d's last run never ran its down script, so it ran first: %s", inst.Index, scriptLine(&r))
 	}
 	if err := homeFolder(home, inst.Dir, kept); err != nil {
 		slots.Release()
+		if recovered != "" {
+			return nil, fmt.Errorf("instance folder: %w; %s, and its log is %s", err, recovered, kept)
+		}
 		return nil, fmt.Errorf("instance folder: %w", err)
+	}
+	if recovered != "" {
+		fmt.Fprintf(stderr, "proctor: %s; see %s\n", recovered, filepath.Join(home, recoverLog))
 	}
 	ci := &copyInstance{inst: inst, shared: shared, slots: slots,
 		env: workcopy.Env{Prefix: prefix, Up: envUp, Down: envDown, LogDir: home, Marker: filepath.Join(home, upMarker), InstanceDir: inst.Dir,

@@ -107,7 +107,7 @@ func (l *instanceLife) recoverDown(ctx context.Context, timeout time.Duration, h
 	l.run.Recovered = runScript(context.WithoutCancel(ctx), nil, l.s.down, l.s.workDir, kept, downLimit(timeout), l.vars)
 	hide := append(lifecycle.EnvFileSecrets(l.envFile), hidden...)
 	if err := homeFolder(l.home, l.in.Dir, kept); err != nil {
-		return err
+		return fmt.Errorf("%w; the down script it ran first logged to %s", err, kept)
 	}
 	l.run.Recovered.Log = filepath.Join(l.home, recoverLog)
 	l.run.Recovered.failure("down", hide)
