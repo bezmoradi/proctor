@@ -1,0 +1,9 @@
+scenarios:
+  - id: H-001
+    name: reads a user without expecting its status
+    steps:
+      - id: read
+        do: api.request
+        identity: anonymous
+        with: { method: GET, path: /api/users/1 }
+        expect: { equal: { $.body.role: user } }

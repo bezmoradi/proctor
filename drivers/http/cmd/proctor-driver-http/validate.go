@@ -382,7 +382,7 @@ func (v *validation) checkStatus(ex expectation, p protocol.ValidateParams) {
 	code, valid := httpStatus(raw)
 	switch {
 	case !has:
-		v.add("EXE-03", "$.expect.equal", "expect.equal[%q] is required", statusPath)
+		v.add("EXE-03", "$.expect.equal", "every http.request step expects its status: give equal: { %s: <code> }, such as equal: { %s: 200 }", statusPath, statusPath)
 	case !valid:
 		v.add("EXE-03", "$.expect.equal", "status %s is not an HTTP status; give a whole number from 100 to 599", show(raw))
 	}

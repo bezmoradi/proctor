@@ -62,3 +62,13 @@ scenarios:
           contains:
             $.stdout_text: "EXE-07  proctor/environments/selfcheck/leftovers/exe07/specs/s.yaml: scenario X-001 step create acts, but no later step of the scenario checks the state it changed: add a later step that observes it, on the same driver or one sharing its policy (policy_from), that reads /api/things/$${run.id}, a path above or below it, "
           excludes: { $.stdout_text: "/api/things/{}" }
+  - id: LFT-005
+    name: an http.request step that expects no status is refused with what to write, equal on $.status, not with the path of the missing key alone
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/leftovers/http-status/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains:
+            $.stdout_text: "EXE-03  proctor/environments/selfcheck/leftovers/http-status/specs/s.yaml: scenario H-001 steps[0] (read): $.expect.equal: every http.request step expects its status: give equal: { $.status: <code> }, such as equal: { $.status: 200 }\n"
