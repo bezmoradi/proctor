@@ -140,10 +140,10 @@ func approve(o approveOptions, ids []string, stdin io.Reader, stdout, stderr io.
 		return refuse("%v", err)
 	}
 	if doc.Repository != root {
-		return refuse("the received transcripts in %s come from the repository %s, not %s", dir, doc.Repository, root)
+		return refuse("the received transcripts in %s come from the repository %s, not %s; give --received with the Received: folder a run in %s printed", dir, doc.Repository, root, root)
 	}
 	if doc.Config != rep.ConfigPath {
-		return refuse("the received transcripts in %s were made with %s, not %s", dir, doc.Config, rep.ConfigPath)
+		return refuse("the received transcripts in %s were made with %s, not %s; give --received with the Received: folder a run of %s printed", dir, doc.Config, rep.ConfigPath, rep.ConfigPath)
 	}
 	if changed := compareInputs(doc.Inputs, inputHashes(rep)); len(changed) > 0 {
 		for _, c := range changed {
@@ -235,15 +235,26 @@ func receivedFolder(flag, root string, rep *integrity.Report) (string, error) {
 	}
 	entries, err := os.ReadDir(base)
 	if err != nil {
-		return "", fmt.Errorf("no received transcripts in %s (%v); run proctor run first, or give --received", base, err)
+		return "", fmt.Errorf("no received transcripts in %s (%v); run proctor run first, or give --received with the Received: folder proctor run printed", base, err)
 	}
 	newest, at := "", int64(0)
+	others, unreadable := 0, 0
 	for _, e := range entries {
 		if !e.IsDir() || !safeSegment.MatchString(e.Name()) {
 			continue
 		}
-		fi, err := os.Lstat(filepath.Join(base, e.Name(), receivedManifest))
+		dir := filepath.Join(base, e.Name())
+		fi, err := os.Lstat(filepath.Join(dir, receivedManifest))
 		if err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		doc, err := readReceivedDoc(dir)
+		switch {
+		case err != nil:
+			unreadable++
+			continue
+		case doc.Repository != root || doc.Config != rep.ConfigPath:
+			others++
 			continue
 		}
 		if t := fi.ModTime().UnixNano(); newest == "" || t > at {
@@ -251,7 +262,14 @@ func receivedFolder(flag, root string, rep *integrity.Report) (string, error) {
 		}
 	}
 	if newest == "" {
-		return "", fmt.Errorf("no run under %s left a %s; run proctor run first, or give --received", base, receivedManifest)
+		why := fmt.Sprintf("no run of %s in %s left received transcripts under %s", rep.ConfigPath, root, base)
+		if others > 0 {
+			why += fmt.Sprintf(" (%s from another checkout or configuration of project %s)", countOf(others, "run"), rep.Config.Project)
+		}
+		if unreadable > 0 {
+			why += fmt.Sprintf(" (%s whose %s couldn't be read)", countOf(unreadable, "run"), receivedManifest)
+		}
+		return "", fmt.Errorf("%s; run proctor run here first, or give --received with the Received: folder proctor run printed", why)
 	}
 	return filepath.Join(base, newest), nil
 }
