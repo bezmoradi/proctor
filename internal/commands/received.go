@@ -244,20 +244,28 @@ func prepareReceived(flag, repoDir string, rep *integrity.Report, runID string) 
 	needed := wantsTranscripts(rep)
 	if flag != "" {
 		dir, isNew, err := checkReceivedFlag(flag, root)
-		if err != nil || !needed {
+		if err != nil {
 			return nil, err
 		}
-		if isNew {
-			if err := os.Mkdir(dir, 0o700); err != nil {
-				return nil, err
-			}
-		} else {
+		if !isNew {
 			entries, err := os.ReadDir(dir)
 			if err != nil {
 				return nil, err
 			}
 			if len(entries) > 0 {
-				return nil, invalidPath("--received %s isn't empty (%d entries); give a new or empty folder, so proctor approve reads only this run's files", flag, len(entries))
+				held := fmt.Sprintf("%d entries", len(entries))
+				if len(entries) == 1 {
+					held = "1 entry"
+				}
+				return nil, invalidPath("--received %s isn't empty (%s); give a new or empty folder, so proctor approve reads only this run's files", flag, held)
+			}
+		}
+		if !needed {
+			return nil, nil
+		}
+		if isNew {
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				return nil, err
 			}
 		}
 		if err := privateFolder(dir); err != nil {

@@ -271,6 +271,10 @@ drivers:
           program: sh
           args: [-c, 'H=$(mktemp -d) || exit 9; export HOME="$H" XDG_CACHE_HOME="$H/cache"; R="$XDG_CACHE_HOME/proctor/driver-homes"; [ "$(uname)" = Darwin ] && R="$H/Library/Caches/proctor/driver-homes"; o=$(proctor drivers clean 2>&1); echo "empty exit $?: $o" | sed "s#$H#HOME#"; mkdir -p "$R/x/home-y" "$R/z/home-w" && touch "$R/x/home-y/f" "$R/z/home-w/f" && chmod 000 "$R/x" || exit 9; o=$(proctor drivers clean 2>&1); echo "unreadable exit $?: $o" | sed "s#$H#HOME#"; if [ -e "$R" ]; then echo "left behind"; else echo "all removed"; fi; chmod -R u+rwx "$H"; rm -rf "$H"']
           kind: observe
+        received-not-empty:
+          program: sh
+          args: [-c, 'd=$(mktemp -d) || exit 9; touch "$d/left-over"; o=$(proctor run --no-progress -c proctor/environments/selfcheck/verdict-dirty/proctor/proctor.yaml --received "$d" 2>&1); s=$?; printf "%s\n" "$o" | grep -E "^(INVALID|RESULT)" | sed "s#$d#DIR#"; echo "exit $s"; rm -rf "$d"']
+          kind: observe
         verdict-local-dirty:
           program: sh
           args: [-c, 'd=$(mktemp -d) && r=$(mktemp -d) || exit 9; cp -R proctor/environments/selfcheck/verdict-dirty/proctor "$d/" && cd "$d" && git init -q && git add -A && git -c user.name=selfcheck -c user.email=selfcheck@example.invalid -c commit.gpgsign=false commit -qm fixture || exit 9; touch untracked.txt; proctor run --no-progress --report "$r/dirty.json" > /dev/null; echo "dirty run exit $?"; proctor report verdict "$r/dirty.json" --mode local --allow-unproven sandbox; echo "dirty verdict exit $?"; rm untracked.txt; proctor run --no-progress --report "$r/clean.json" > /dev/null; echo "clean run exit $?"; proctor report verdict "$r/clean.json" --mode local --allow-unproven sandbox; echo "clean verdict exit $?"; cd / && rm -rf "$d" "$r"']
