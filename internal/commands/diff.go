@@ -270,9 +270,21 @@ func writeBrief(w io.Writer, res *protdiff.Result, config string, o diffOptions)
 		}
 		detail := []rune(strings.TrimRight(wk.Detail, ". "))
 		if len(detail) > briefDetailLimit {
-			detail = append(detail[:briefDetailLimit], []rune("…")...)
+			cut := briefDetailLimit
+			if i := strings.LastIndexAny(string(detail[:cut]), " ;,"); i > 0 {
+				cut = len([]rune(string(detail[:cut])[:i]))
+			}
+			detail = append([]rune(strings.TrimRight(string(detail[:cut]), " ;,")), []rune("…")...)
 		}
-		line += ": " + string(detail) + ". If the change wasn't meant, restore it; if it was, say why in the pull request: a code owner must approve it."
+		advice := "If the change wasn't meant, restore it; if it was, say why in the pull request: a code owner must approve it."
+		if wk.Kind == "not_analysed" {
+			advice = "A code owner must read the file's diff and approve it."
+		}
+		sep := ". "
+		if strings.HasSuffix(string(detail), "…") {
+			sep = " "
+		}
+		line += ": " + string(detail) + sep + advice
 		fmt.Fprintln(w, safe(line))
 	}
 	writeNotes(w, res.Information)
@@ -285,7 +297,14 @@ func writeBrief(w io.Writer, res *protdiff.Result, config string, o diffOptions)
 	default:
 		where = fmt.Sprintf("in %s against %s", shortID(res.Head), shortID(res.Base))
 	}
-	fmt.Fprintln(w, safe(fmt.Sprintf("PROCTOR: %d weakening(s), %d changed action(s) or expectation(s), %d added step(s), %d protected file(s) changed %s; a code owner must approve each, and proctor diff without --brief lists every change.", len(res.Weakenings), len(res.Expectations), len(res.Added), res.Count(), where)))
+	fmt.Fprintln(w, safe(fmt.Sprintf("PROCTOR: %d weakening(s), %d changed action(s) or expectation(s), %d added step(s), %d protected file(s) changed %s; %s, and proctor diff without --brief lists every change.", len(res.Weakenings), len(res.Expectations), len(res.Added), res.Count(), where, approveWhat(res.Count()))))
+}
+
+func approveWhat(changed int) string {
+	if changed == 0 {
+		return "a code owner must approve each weakening above"
+	}
+	return "a code owner must approve each"
 }
 
 func writeNotes(w io.Writer, info []protdiff.Information) {

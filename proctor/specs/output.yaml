@@ -150,6 +150,23 @@ scenarios:
         expect:
           equal: { $.exit_code: 3, $.stderr_text: "proctor run: --report is required with --authoritative, a rehearsal included (MODE-05)\n" }
 
+  - id: OUT-008
+    name: diff --brief cuts a long weakening at a word, without a second full stop, gives a not_analysed weakening advice that fits it, and asks for approval of each weakening when no protected file changed
+    steps:
+      - id: not-analysed
+        do: cli.run
+        with: { command: diffmut-diff-brief, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/unparsed/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/unparsed/head] }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "so it was compared without the… A code owner must read the file's diff and approve it.\n" }
+          excludes: { $.stdout_text: "not_analysed: the head's copy doesn't parse, so its scenarios weren't compared or listed as removed or added; fix it, as validation refuses it, or read its diff. If the change wasn't meant" }
+      - id: unprotected
+        do: cli.run
+        with: { command: diffmut-diff-text, args: [--base-dir=proctor/environments/selfcheck/diffmut-cases/suppressions/apponly/base, --head-dir=proctor/environments/selfcheck/diffmut-cases/suppressions/apponly/head, --brief] }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: ", 0 protected file(s) changed in proctor/environments/selfcheck/diffmut-cases/suppressions/apponly/head against proctor/environments/selfcheck/diffmut-cases/suppressions/apponly/base; a code owner must approve each weakening above, and proctor diff without --brief lists every change.\n" }
+
   - id: OUT-009
     name: a run on several instances lists a driver whose line and proofs are the same on every instance once, with its proofs
     steps:
