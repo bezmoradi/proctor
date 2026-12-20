@@ -96,12 +96,16 @@ its image, in this user's cache folder, so the next run starts warm. This remove
 them. Authoritative runs never use these folders.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			dir, err := runner.CleanHomeCache()
-			if err != nil {
+			dir, found, err := runner.CleanHomeCache()
+			switch {
+			case err != nil:
 				fmt.Fprintln(stderr, "proctor drivers clean: "+safe(err.Error()))
 				return exitWith(exitError)
+			case !found:
+				fmt.Fprintf(stdout, "No drivers' home folders to remove: %s doesn't exist.\n", safe(dir))
+			default:
+				fmt.Fprintf(stdout, "Removed the drivers' home folders in %s.\n", safe(dir))
 			}
-			fmt.Fprintf(stdout, "Removed the drivers' home folders in %s.\n", safe(dir))
 			return nil
 		},
 	}

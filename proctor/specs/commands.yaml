@@ -734,3 +734,14 @@ scenarios:
           equal: { $.exit_code: 4 }
           contains: { $.stdout_text: "INTEGRITY INT-09: tested commit: commit \"proctor-selfcheck-no-such-commit\" is not available in this repository" }
           excludes: { $.stdout_text: "Environment:" }
+
+  - id: CMD-019
+    name: proctor drivers clean says when there is nothing to remove, and removes a home folder inside a key folder it can't read, not only those it can list
+    steps:
+      - id: clean
+        do: cli.run
+        with: { command: drivers-clean-unreadable }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches:
+            $.stdout_text: "empty exit 0: No drivers' home folders to remove: HOME/[^ ]+/proctor/driver-homes doesn't exist\\.\nunreadable exit 0: Removed the drivers' home folders in HOME/[^ ]+/proctor/driver-homes\\.\nall removed\n"
