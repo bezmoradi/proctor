@@ -22,6 +22,7 @@ drivers:
           targets: [state]
         probe:
           program: "/tmp/runstate-inv-${instance.name}/probe"
+          args: [ok]
           kind: observe
           targets: [probe]
         probe-state:
@@ -36,7 +37,7 @@ drivers:
           targets: [probe]
         mend-probe:
           program: sh
-          args: [-c, 'p="/tmp/runstate-inv-${instance.name}/probe"; printf "#!/bin/sh\necho ok\n" >"$p" && chmod 0755 "$p"']
+          args: [-c, 'ln -s /bin/echo "/tmp/runstate-inv-${instance.name}/probe"']
           kind: act
           targets: [probe]
 invariants:
