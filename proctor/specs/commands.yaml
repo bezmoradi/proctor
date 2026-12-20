@@ -441,7 +441,7 @@ scenarios:
           equal: { $.exit_code: 0, $.stderr_text: "", $.stdout_truncated: false, $.stdout_json.protocol: 2 }
           matches:
             $.stdout_json.version: "[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?"
-            $.stdout_text: "(?s)\\{\n  \"version\": \"[^\"]+\",\n  \"protocol\": 2,\n  \"features\": \\{\n.*\n    \"run\\.instances\": \"0\\.7\\.0\",\n.*\n    \"validate\\.no_git\": \"[0-9]+\\.[0-9]+\\.[0-9]+\",\n.*\\}\n\\}\n"
+            $.stdout_text: "(?s)\\{\n  \"result\": \"passed\",\n  \"exit_code\": 0,\n  \"version\": \"[^\"]+\",\n  \"protocol\": 2,\n  \"features\": \\{\n.*\n    \"run\\.instances\": \"0\\.7\\.0\",\n.*\n    \"validate\\.no_git\": \"[0-9]+\\.[0-9]+\\.[0-9]+\",\n.*\\}\n\\}\n"
 
   - id: CMD-012
     name: proctor alone, an unknown command, proctor mutants and report alone and the removed logs normalize, report failed and -v exit 3, and --version, alone, names proctor version
@@ -663,17 +663,17 @@ scenarios:
         do: cli.run
         with: { command: diffmut-mutate, args: [--mutants, ""] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor mutate: --mutants needs a value, got \"\"\n" }
+          equal: { $.exit_code: 3, $.stdout_json.result: invalid, $.stdout_json.errors: ["--mutants needs a value, got \"\""], $.stderr_text: "proctor mutate: --mutants needs a value, got \"\"\n" }
       - id: mutate-only
         do: cli.run
         with: { command: diffmut-mutate, args: [--only, "M-01,"] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor mutate: --only has an empty item in \"M-01,\"; give values separated by commas, or repeat the flag\n" }
+          equal: { $.exit_code: 3, $.stdout_json.result: invalid, $.stdout_json.errors: ["--only has an empty item in \"M-01,\"; give values separated by commas, or repeat the flag"], $.stderr_text: "proctor mutate: --only has an empty item in \"M-01,\"; give values separated by commas, or repeat the flag\n" }
       - id: mutate-start-timeout
         do: cli.run
         with: { command: diffmut-mutate, args: [--start-timeout, 0s] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor mutate: --start-timeout must be a positive duration, got 0s\n" }
+          equal: { $.exit_code: 3, $.stdout_json.result: invalid, $.stdout_json.errors: ["--start-timeout must be a positive duration, got 0s"], $.stderr_text: "proctor mutate: --start-timeout must be a positive duration, got 0s\n" }
       - id: discover-replay
         do: cli.run
         with: { command: discover-flags, args: [--replay, ""] }

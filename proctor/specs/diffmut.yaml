@@ -496,7 +496,7 @@ scenarios:
         do: cli.run
         with: { command: diffmut-diff, args: [] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor diff: name what to compare: --base REV or --pr-head REV, with --head REV (HEAD when not given); --github-event; --base REV --working-tree; or --base-dir DIR --head-dir DIR\n" }
+          equal: { $.exit_code: 3, $.stdout_json: { result: invalid, exit_code: 3, errors: ["name what to compare: --base REV or --pr-head REV, with --head REV (HEAD when not given); --github-event; --base REV --working-tree; or --base-dir DIR --head-dir DIR"] }, $.stderr_text: "proctor diff: name what to compare: --base REV or --pr-head REV, with --head REV (HEAD when not given); --github-event; --base REV --working-tree; or --base-dir DIR --head-dir DIR\n" }
       - id: base-only
         do: cli.run
         with: { command: diffmut-diff, args: [--base, HEAD] }
@@ -506,32 +506,32 @@ scenarios:
         do: cli.run
         with: { command: diffmut-diff, args: [--base, HEAD, --pr-head, HEAD] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor diff: --base and --pr-head are two ways to find the base; give one\n" }
+          equal: { $.exit_code: 3, $.stdout_json: { result: invalid, exit_code: 3, errors: ["--base and --pr-head are two ways to find the base; give one"] }, $.stderr_text: "proctor diff: --base and --pr-head are two ways to find the base; give one\n" }
       - id: working-tree-head
         do: cli.run
         with: { command: diffmut-diff, args: [--base, HEAD, --working-tree, --head, HEAD] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor diff: --working-tree takes the working tree as the head; don't give --head with it\n" }
+          equal: { $.exit_code: 3, $.stdout_json: { result: invalid, exit_code: 3, errors: ["--working-tree takes the working tree as the head; don't give --head with it"] }, $.stderr_text: "proctor diff: --working-tree takes the working tree as the head; don't give --head with it\n" }
       - id: head-only
         do: cli.run
         with: { command: diffmut-diff, args: [--head, HEAD] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor diff: name what to compare: --base REV or --pr-head REV, with --head REV (HEAD when not given); --github-event; --base REV --working-tree; or --base-dir DIR --head-dir DIR\n" }
+          equal: { $.exit_code: 3, $.stdout_json: { result: invalid, exit_code: 3, errors: ["name what to compare: --base REV or --pr-head REV, with --head REV (HEAD when not given); --github-event; --base REV --working-tree; or --base-dir DIR --head-dir DIR"] }, $.stderr_text: "proctor diff: name what to compare: --base REV or --pr-head REV, with --head REV (HEAD when not given); --github-event; --base REV --working-tree; or --base-dir DIR --head-dir DIR\n" }
       - id: one-folder
         do: cli.run
         with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/added/base] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor diff: --base-dir and --head-dir compare two folders, so give both\n" }
+          equal: { $.exit_code: 3, $.stdout_json: { result: invalid, exit_code: 3, errors: ["--base-dir and --head-dir compare two folders, so give both"] }, $.stderr_text: "proctor diff: --base-dir and --head-dir compare two folders, so give both\n" }
       - id: folders-and-commit
         do: cli.run
         with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/added/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/added/head, --base, HEAD] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor diff: --base-dir and --head-dir compare two folders, not commits; don't give --base with them\n" }
+          equal: { $.exit_code: 3, $.stdout_json: { result: invalid, exit_code: 3, errors: ["--base-dir and --head-dir compare two folders, not commits; don't give --base with them"] }, $.stderr_text: "proctor diff: --base-dir and --head-dir compare two folders, not commits; don't give --base with them\n" }
       - id: missing-folder
         do: cli.run
         with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/added/missing, --head-dir, proctor/environments/selfcheck/diffmut-cases/added/head] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "" }
+          equal: { $.exit_code: 3, $.stdout_json.result: invalid }
           contains: { $.stderr_text: "proctor diff: folder proctor/environments/selfcheck/diffmut-cases/added/missing: " }
 
 
@@ -675,19 +675,19 @@ scenarios:
         do: cli.run
         with: { command: diffmut-mutate, args: [--mutants, M-99] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "" }
+          equal: { $.exit_code: 3, $.stdout_json.result: invalid, $.stdout_json.exit_code: 3 }
           contains: { $.stderr_text: "proctor mutate: --mutants names \"M-99\", which isn't a mutant in proctor/environments/selfcheck/diffmut-mutate/mutants.yaml" }
       - id: scenario-as-mutant
         do: cli.run
         with: { command: diffmut-mutate, args: [--mutants, X-001] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "" }
+          equal: { $.exit_code: 3, $.stdout_json.result: invalid, $.stdout_json.exit_code: 3 }
           contains: { $.stderr_text: "it names a scenario, table or specification: --mutants picks mutants, and --only picks the scenarios they run against, as run --only does" }
       - id: scenarios
         do: cli.run
         with: { command: diffmut-mutate, args: [--only, X-002] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "" }
+          equal: { $.exit_code: 3, $.stdout_json.result: invalid, $.stdout_json.exit_code: 3 }
           contains: { $.stderr_text: "proctor mutate: mutant M-03 has killed_by X-001, which --only leaves out; select it too, or leave the mutant out with --mutants" }
 
   - id: DIF-012
@@ -980,7 +980,8 @@ scenarios:
             $.exit_code: 3
             $.stdout_json.result: invalid
             $.stdout_json.exit_code: 3
-          matches: { $.stdout_json.error: "INT-22: proctor/proctor\\.yaml: written for Proctor 0\\.1 \\(requires\\.proctor\\), and this Proctor is .*" }
+          matches: { "$.stdout_json.errors[0]": "INT-22: proctor/proctor\\.yaml: written for Proctor 0\\.1 \\(requires\\.proctor\\), and this Proctor is .*" }
+          length: { $.stdout_json.errors: 1 }
       - id: base-other-series
         do: cli.run
         with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/requires/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/requires/unpinned] }
@@ -996,7 +997,7 @@ scenarios:
           equal:
             $.exit_code: 3
             $.stdout_json.result: invalid
-            $.stdout_json.error: "INT-22: proctor/proctor.yaml: can't be checked for the Proctor release it is written for: it doesn't parse: line 2: duplicate key \"project\" (first at line 1); correct it, then run proctor validate"
+            $.stdout_json.errors: ["INT-22: proctor/proctor.yaml: can't be checked for the Proctor release it is written for: it doesn't parse: line 2: duplicate key \"project\" (first at line 1); correct it, then run proctor validate"]
 
   - id: DIF-023
     name: proctor diff compares a base proctor.yaml this build doesn't decode without its unknown keys, so a removed or changed mutant is still a weakening
