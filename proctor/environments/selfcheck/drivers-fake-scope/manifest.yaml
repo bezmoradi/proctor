@@ -1,0 +1,2 @@
+specifications:
+  - { id: scope, path: specs/scope.yaml }

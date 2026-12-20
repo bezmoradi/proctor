@@ -1,0 +1,53 @@
+scenarios:
+  - id: FS-001
+    name: the application sends a secret to the vendor, and this scenario doesn't read the vendor's log
+    steps:
+      - id: upload
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /upload, body: { key: "${secret.leak}" } }
+        waive: { EXE-07: the secret it sends is what a later scenario's read must not blame on itself }
+        expect: { equal: { $.status: 200, $.body.stored: true } }
+  - id: FS-002
+    name: a read without after, after this scenario's first act on the vendor, reaches back to the earlier scenario's entry
+    steps:
+      - id: answer
+        do: vendor.respond
+        as: answer
+        with: { route: login, answers: [{ json: { ok: true } }] }
+        expect: { equal: { $.active: true } }
+      - id: login
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /login, body: { user: "${run.id}" } }
+        expect: { equal: { $.status: 200, $.body.ok: true } }
+      - id: logged-in
+        do: vendor.received
+        expect: { any: { $.entries: { body: { user: "${run.id}" } } } }
+  - id: FS-003
+    name: a read without after or where on a log of more than 100 entries overflows
+    steps:
+      - id: flood
+        do: cli.run
+        with: { command: flood, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "sent\n" } }
+      - id: uploads
+        do: vendor.received
+        expect: { any: { $.entries: { body: { run: "${run.id}" } } } }
+  - id: FS-004
+    name: a read narrowed to this scenario's own request names the secret as sent during this scenario
+    steps:
+      - id: answer
+        do: vendor.respond
+        as: answer
+        with: { route: login, answers: [{ json: { ok: true } }] }
+        expect: { equal: { $.active: true } }
+      - id: login
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /login, body: { user: "${run.id}", key: "${secret.leak}" } }
+        expect: { equal: { $.status: 200, $.body.ok: true } }
+      - id: logged-in
+        do: vendor.received
+        with: { where: { $.body.user: "${run.id}" } }
+        expect: { equal: { $.count: 1 } }

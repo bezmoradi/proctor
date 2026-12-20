@@ -988,3 +988,38 @@ scenarios:
               - { rule: FAKE-01, message: "scenario MS-201 steps[5] (nothing): $.with: the script changes nothing; give tool_sets, on_initialized, on_message or push" }
               - { rule: FAKE-01, message: "scenario MS-201 steps[6] (read): $.with.where['$.server']: server \"Notes\" is not a server id (^[a-z][a-z0-9_]{0,62}$)" }
               - { rule: FAKE-01, message: "scenario MS-201 steps[6] (read): $.with.where['$.kind']: kind \"request\" is never a mode mcp entry's kind, which is message or session" }
+
+  - id: DRV-025
+    name: a secret found in a fake's read that overflowed or reaches back before the scenario's first act on the fake names that first, and each secret says whether its entry was sent during the scenario
+    steps:
+      - id: reaches-back
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/drivers-fake-scope/proctor.yaml, --only, "FS-001,FS-002", --json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.scenarios[0].result: PASS
+            $.stdout_json.scenarios[1].steps[2].reason: secret_sent_to_fake
+            $.stdout_json.scenarios[1].steps[2].message: "this read reaches back before this scenario's first act on vendor (step answer, when the fake's newest seq was 1): its entries up to seq 1 came before that act, maybe from another scenario; narrow the read with after: a mark saved before that act; secret \"leak\" is in what the application sent to vendor, the fake of a service it calls, at $.entries[0].body.key (shown as [redacted]): the real service would get it; if the application is meant to send it there, list that place under the route file's redact; the entry with seq 1 was sent before this scenario's first act on vendor (step answer, at seq 1), so maybe during another scenario"
+            $.stdout_json.scenarios[1].steps[2].assertions[0]: { kind: secret_scan, target: "$.entries[0].body.key", actual: "[redacted]", present: true, result: FAIL, message: "secret \"leak\" is in this text; the entry with seq 1 was sent before this scenario's first act on vendor (step answer, at seq 1), so maybe during another scenario" }
+      - id: overflow
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/drivers-fake-scope/proctor.yaml, --only, "FS-001,FS-003", --json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.scenarios[1].steps[1].reason: secret_sent_to_fake
+            $.stdout_json.scenarios[1].steps[1].assertions[0].message: "secret \"leak\" is in this text; Proctor can't tell whether the entry with seq 1 was sent during this scenario, since the scenario made no act on vendor before this read"
+          matches:
+            $.stdout_json.scenarios[1].steps[1].message: "this read overflowed \\(overflow: true: 102 records are in scope, .*\\), so it may hold more than this scenario's traffic, and the value found below may come from another scenario; secret \"leak\" is in what the application sent to vendor, .*; Proctor can't tell whether the entry with seq 1 was sent during this scenario, since the scenario made no act on vendor before this read"
+      - id: during
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/drivers-fake-scope/proctor.yaml, --only, FS-004, --json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.scenarios[0].steps[2].reason: secret_sent_to_fake
+            $.stdout_json.scenarios[0].steps[2].message: "secret \"leak\" is in what the application sent to vendor, the fake of a service it calls, at $.entries[0].body.key (shown as [redacted]): the real service would get it; if the application is meant to send it there, list that place under the route file's redact; the entry with seq 1 was sent during this scenario, after its first act on vendor (step answer, at seq 0)"

@@ -274,6 +274,11 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 			r.chooseAlternative(&s, alts, op)
 		}
 		last = s
+		if _, known := hs.firstActs[name]; !known && h.official == model.OfficialFake && op.Kind == protocol.KindAct {
+			if seq, ok := wholeNumber(mapField(s.fact, lastSeqName)); ok {
+				hs.firstActs[name] = fakeAct{step: st.ID, seq: seq}
+			}
+		}
 		if sr.local == nil {
 			sr.local = &scrubber{}
 		}
@@ -311,7 +316,7 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 	}
 	if len(last.leaks) > 0 {
 		r.keepFact(&sr, last.fact, op.Redact, t)
-		return leakFailure(sr, last.leaks, n, t, h)
+		return leakFailure(sr, last.leaks, n, t, h, readScope{fact: last.fact, act: hs.firstActs[name], acted: hs.firstActs[name].step != ""})
 	}
 	if sr.Phase == PhaseVerification && len(r.implying) > 0 {
 		sr.Implied = r.imply(last.fact, op, vars)
@@ -440,7 +445,7 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 	return sr
 }
 
-func leakFailure(sr StepResult, leaks []leak, n int, t timing, h *host) StepResult {
+func leakFailure(sr StepResult, leaks []leak, n int, t timing, h *host, scope readScope) StepResult {
 	first := leaks[0]
 	sr.Result, sr.Reason = Fail, ReasonSecretInTelemetry
 	sr.Message = fmt.Sprintf("%s is in the telemetry at %s (shown as %s): whoever can read the telemetry can read it", first.what, first.path, redacted)
@@ -467,6 +472,15 @@ func leakFailure(sr StepResult, leaks []leak, n int, t timing, h *host) StepResu
 		sr.Reason = ReasonSecretInStorage
 		sr.Message = fmt.Sprintf("%s is in the page's web storage at %s (shown as %s): every script the page runs can read it", first.what, first.path, redacted)
 	}
+	fake := h.official == model.OfficialFake
+	if fake {
+		if when := scope.sent(h.name, first.path); when != "" {
+			sr.Message += "; " + when
+		}
+		if lead := scope.wider(h.name); lead != "" {
+			sr.Message = lead + "; " + sr.Message
+		}
+	}
 	if t.mode != "" {
 		sr.Message += fmt.Sprintf("; the step failed at sample %d without sampling again, since a value already sent can't be taken back", n)
 	}
@@ -474,8 +488,12 @@ func leakFailure(sr StepResult, leaks []leak, n int, t timing, h *host) StepResu
 		sr.Message += fmt.Sprintf("; %d places hold a known value, listed below", len(leaks))
 	}
 	for _, l := range leaks {
+		msg := l.what + " is in this text"
+		if when := scope.sent(h.name, l.path); fake && when != "" {
+			msg += "; " + when
+		}
 		sr.Assertions = append(sr.Assertions, Assertion{Kind: "secret_scan", Target: l.path, Actual: redacted, Present: true, Result: Fail,
-			Message: l.what + " is in this text"})
+			Message: msg})
 	}
 	return sr
 }
