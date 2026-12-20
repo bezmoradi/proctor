@@ -10,6 +10,7 @@ const (
 	itemMessage        = "message"
 	itemFunctionCall   = "function_call"
 	itemFunctionOutput = "function_call_output"
+	itemReference      = "item_reference"
 	partInputText      = "input_text"
 	partOutputText     = "output_text"
 	statusInProgress   = "in_progress"

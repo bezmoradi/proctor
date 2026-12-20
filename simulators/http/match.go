@@ -47,7 +47,11 @@ func (rs *Routes) match(in *incoming, validate func(*Route) *refusal) (*Route, m
 				return r, params, why
 			}
 		}
-		if r.matchesBody(in) {
+		ok, why := r.matchesBody(in)
+		if why != nil {
+			return r, params, why
+		}
+		if ok {
 			return r, params, nil
 		}
 	}
@@ -97,30 +101,35 @@ func (r *Route) matchesHead(in *incoming) (map[string]string, bool) {
 	return params, true
 }
 
-func (r *Route) matchesBody(in *incoming) bool {
+func (r *Route) matchesBody(in *incoming) (bool, *refusal) {
 	if r.hasBody && (!in.hasJSON || !subset(r.body, in.body)) {
-		return false
+		return false, nil
 	}
 	if (len(r.bodyPaths) > 0 || r.aiMatch != nil) && !in.hasJSON {
-		return false
+		return false, nil
 	}
 	for _, bp := range r.bodyPaths {
 		if !bp.Holds(in.body) {
-			return false
+			return false, nil
 		}
 	}
-	if r.aiMatch != nil && !r.aiMatch.holds(in.body) {
-		return false
+	if r.aiMatch != nil {
+		if why := r.aiMatch.unreadable(in.body); why != nil {
+			return false, why
+		}
+		if !r.aiMatch.holds(in.body) {
+			return false, nil
+		}
 	}
 	if len(r.form) > 0 && !in.hasForm {
-		return false
+		return false, nil
 	}
 	for _, f := range r.form {
 		if !f.any(in.form[f.name]) {
-			return false
+			return false, nil
 		}
 	}
-	return true
+	return true, nil
 }
 
 func (v valueMatch) any(values []string) bool {

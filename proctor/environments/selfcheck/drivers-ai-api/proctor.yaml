@@ -8,6 +8,7 @@ drivers:
       reads:
         - { method: POST, path: /v1/responses }
         - { method: POST, path: /v1/messages }
+        - { method: POST, path: /prompted/v1/responses }
   vendor:
     official: fake
     policy: { mode: http }

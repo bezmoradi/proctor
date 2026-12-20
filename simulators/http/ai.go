@@ -229,6 +229,26 @@ func (m *aiMatch) key() []any {
 	return []any{m.kind, m.hasExactly, m.toolsExactly, m.toolsInclude, m.promptSrc, m.prompt != nil, m.firstSrc, m.first != nil, m.systemSrc, m.system != nil, m.turn}
 }
 
+func (m *aiMatch) unreadable(body any) *refusal {
+	if m.kind != KindResponses || m.prompt == nil && m.first == nil && m.system == nil {
+		return nil
+	}
+	req, _ := body.(map[string]any)
+	items, _ := req["input"].([]any)
+	for i, e := range items {
+		item, _ := e.(map[string]any)
+		role, _ := item["role"].(string)
+		if typ, _ := item["type"].(string); typ != "" && typ != itemMessage || role == roleAssistant || !slices.Contains(responsesRoles, role) {
+			continue
+		}
+		if why := responsesContent(role, item, fmt.Sprintf("input.%d", i)); why != nil {
+			why.text += "; the route's prompt_matches, first_prompt_matches or system_matches can't read the prompt from a part the API doesn't document"
+			return why
+		}
+	}
+	return nil
+}
+
 func (m *aiMatch) holds(body any) bool {
 	req, ok := body.(map[string]any)
 	if !ok {

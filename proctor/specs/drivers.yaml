@@ -1070,6 +1070,19 @@ scenarios:
             $.stdout_json.scenarios[0].id: RA-004
             $.stdout_json.scenarios[0].result: PASS
 
+  - id: DRV-030
+    name: the AI fake refuses a Responses request whose input item or content part type the API doesn't document for its place, naming the path, accepts the documented ones, and a route that matches on the prompt refuses a part it can't read the prompt from
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/drivers-ai-api/proctor.yaml, --only, RA-005, --json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.scenarios[0].id: RA-005
+            $.stdout_json.scenarios[0].result: PASS
+
   - id: DRV-029
     name: cli.run and cli.start close a program's stdout or stderr before it starts, so its write there gets SIGPIPE, or EPIPE when it ignores SIGPIPE, and the exit, signal and other stream are reported
     steps:
