@@ -1,3 +1,23 @@
+scenarios:
+  - id: JOIN-001
+    name: a row's cells joined in one text reach the step as written, so a cell ending in $ before a cell starting with { or ${ doesn't make a reference across them
+    steps:
+      - id: join
+        do: cli.run
+        with: { command: robustness-join }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          contains:
+            $.stdout_text:
+              - "PASS     JOIN-T01   a row's cells joined in one text reach the step as written, so a cell ending in $ before a cell starting with { or $${ doesn't make a reference across them  (table)\n"
+              - "           PASS      JOIN-T01-a  x$   {run.id}    x$$$${run.id}\n"
+              - "           PASS      JOIN-T01-b  x$$  {run.id}    x$$$$$$$${run.id}\n"
+              - "           PASS      JOIN-T01-c  x$   $$$${run.id}  x$$$$$$$${run.id}\n"
+              - "           PASS      JOIN-T01-d  x$   5           x$5\n"
+              - "Scenarios: 4   passed 4   failed 0   errors 0   not run 0   assertions 8\n"
+              - "RESULT: PASSED (exit 0, local, non-authoritative)\n"
+
 tables:
   - id: VED-T01
     name: validate ends every edited configuration with a clean PASSED, INVALID or INTEGRITY_VIOLATION result, never a crash or an internal error
@@ -22,16 +42,3 @@ tables:
     columns: [case, file]
     rows:
       - [VED-T02-a, environments/selfcheck/validation-http/specs/http.yaml]
-
-  - id: JOIN-T01
-    name: a row's cells joined in one text reach the step as written, so a cell ending in $ before a cell starting with { or ${ doesn't make a reference across them
-    do: cli.run
-    with: { command: print-argument, args: ["${row.a}${row.b}"] }
-    expect:
-      equal: { $.exit_code: 0, $.stdout_text: "${row.want}" }
-    columns: [case, a, b, want]
-    rows:
-      - [JOIN-T01-a, 'x$', '{run.id}', 'x$${run.id}']
-      - [JOIN-T01-b, 'x$$', '{run.id}', 'x$$$${run.id}']
-      - [JOIN-T01-c, 'x$', '$${run.id}', 'x$$$${run.id}']
-      - [JOIN-T01-d, 'x$', '5', 'x$5']

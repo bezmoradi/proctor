@@ -21,11 +21,10 @@ drivers:
           program: proctor
           args: [version, --features]
           kind: observe
-        print-argument:
-          program: printf
-          args: ["%s"]
+        robustness-join:
+          program: proctor
+          args: [run, -c, proctor/environments/selfcheck/robustness-join/proctor.yaml, --no-progress]
           kind: observe
-          extra_args: 1
         validate-sample:
           program: proctor
           args: [validate, -c, examples/sample/proctor/proctor.yaml]
