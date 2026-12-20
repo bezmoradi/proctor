@@ -13,6 +13,7 @@ exclude:
 
 vendors:
   cobra: { in: github.com/spf13/cobra }
+  pflag: { in: github.com/spf13/pflag }
   yaml: { in: go.yaml.in/yaml/v3 }
   protocol: { in: github.com/bezmoradi/proctor/protocol }
   protocol-clipolicy: { in: github.com/bezmoradi/proctor/protocol/clipolicy }
@@ -78,7 +79,7 @@ deps:
     mayDependOn: [model, mutate]
   commands:
     mayDependOn: [applogs, discover, expr, github, gitrepo, integrity, lifecycle, model, mutate, mutreport, protdiff, runner, strictyaml, toolpath, transcript, workcopy]
-    canUse: [cobra, protocol-clipolicy, yaml]
+    canUse: [cobra, pflag, protocol-clipolicy, yaml]
   cmd:
     mayDependOn: [commands]
   checkrequired:
