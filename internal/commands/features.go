@@ -217,6 +217,7 @@ var features = []feature{
 	{"drivers.start_timeout", "0.8.0"},
 	{"drivers.stopped_at_end", "0.8.0"},
 	{"dsc10.samples", "0.24.0"},
+	{"durations.hours", "0.25.0"},
 	{"dynamodb.delete", "0.8.0"},
 	{"dynamodb.sets", "0.8.0"},
 	{"dynamodb.update", "0.8.0"},

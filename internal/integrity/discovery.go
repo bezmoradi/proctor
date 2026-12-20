@@ -347,11 +347,11 @@ func (f *discoveryFile) checkSeeds() {
 		f.add(dscBudget, "budget.cases is %d; give 1 to %d", *b.Cases, model.MaxDiscoveryCases)
 	}
 	if b.Wall == "" {
-		f.add(dscBudget, "budget.wall is required: the longest the campaign may take, from 1s to 1440m (a day), such as 20m")
+		f.add(dscBudget, "budget.wall is required: the longest the campaign may take, from 1s to 24h, such as 20m")
 	} else if w, err := parseDuration(b.Wall); err != nil {
 		f.add(dscBudget, "budget.wall: %v", err)
 	} else if w < minDiscoveryWall || w > maxDiscoveryWall {
-		f.add(dscBudget, "budget.wall is %s; give 1s to 1440m (a day)", b.Wall)
+		f.add(dscBudget, "budget.wall is %s; give 1s to 24h", b.Wall)
 	}
 	switch {
 	case b.Shrink == nil:

@@ -573,6 +573,7 @@ func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Mani
 
 func (u *featureUses) config(cfg string) {
 	c := u.c
+	u.hours(cfg, c.Durations()...)
 	if c.Requires != nil && releaseForm.MatchString(c.Requires.Proctor) {
 		u.note("requires.minimum", cfg+" requires.proctor")
 	}
@@ -818,7 +819,17 @@ func (u *featureUses) policy(official string, policy any, where string) {
 	}
 }
 
+func (u *featureUses) hours(where string, durations ...string) {
+	for _, d := range durations {
+		if strings.Contains(d, "h") {
+			u.note("durations.hours", where)
+			return
+		}
+	}
+}
+
 func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
+	u.hours(where, st.Durations()...)
 	if st.HasUnlessPassed() {
 		u.note("cleanup.unless_passed", where)
 	}
