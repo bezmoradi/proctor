@@ -50,6 +50,15 @@ func badFlagValues(cmd *cobra.Command) string {
 	return strings.Join(problems, "; ")
 }
 
+func blankArg(args []string) string {
+	for i, a := range args {
+		if strings.TrimSpace(a) == "" {
+			return fmt.Sprintf("argument %d needs a value, got %q", i+1, a)
+		}
+	}
+	return ""
+}
+
 func badFlagValue(name, kind, s string) string {
 	if strings.TrimSpace(s) == "" {
 		return fmt.Sprintf("%s needs a value, got %q", name, s)

@@ -106,7 +106,11 @@ Exit codes: 0 passed, 1 failed, 2 error, 3 invalid, 4 integrity violation.`,
 		RunE:          parentHelp(stderr),
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			if cmd.Annotations[refusesFlagValuesItself] == "" {
-				if msg := badFlagValues(cmd); msg != "" {
+				msg := badFlagValues(cmd)
+				if msg == "" {
+					msg = blankArg(args)
+				}
+				if msg != "" {
 					fmt.Fprintf(stderr, "%s: %s\n", cmd.CommandPath(), safe(msg))
 					return exitCode(exitInvalid)
 				}

@@ -126,6 +126,9 @@ proctor.yaml. It is refused when CI or GITHUB_ACTIONS is set.`,
 		Annotations: map[string]string{refusesFlagValuesItself: "drivers pin"},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.badFlags = badFlagValues(cmd)
+			if o.badFlags == "" {
+				o.badFlags = blankArg(args)
+			}
 			return exitWith(driversPin(o, args, stdout, stderr))
 		},
 	}
