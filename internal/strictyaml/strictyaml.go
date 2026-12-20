@@ -381,6 +381,10 @@ func checkText(n *yaml.Node, t reflect.Type, at []int, field string, add func(*E
 			report(func(path string) string { return located(path, notDuration(n)) })
 		case n.Tag != "!!str":
 			report(func(path string) string { return located(path, notText(n)) })
+		case n.Value == "" && field == "empty_when_left_out":
+			report(func(path string) string {
+				return fmt.Sprintf("%s is empty text, which is what leaving the key out gives; leave it out", path)
+			})
 		case n.Value == "" && field != "":
 			report(func(path string) string {
 				return fmt.Sprintf("%s is empty text; give it a value, or leave the key out where it is optional", path)

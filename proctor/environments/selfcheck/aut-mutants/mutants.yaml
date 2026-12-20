@@ -1,0 +1,4 @@
+- id: M-01
+  title: deletes a label with an empty replace
+  edits:
+    - { file: proctor/environments/selfcheck/diffmut-app/labels.txt, find: alpha, replace: "" }

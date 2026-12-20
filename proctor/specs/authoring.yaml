@@ -98,3 +98,12 @@ scenarios:
             $.stdout_json.diff.expectation_changes[3]: { scenario: D-005, step: a, what: none $.stdout_json.items, from: "{\"state\":\"failed\"}", to: (covered by equal $.stdout_json.items) }
             $.stdout_json.diff.expectation_changes[4]: { scenario: D-006, step: a, what: count $.stdout_json.items, from: "{\"where\":{\"state\":\"done\"},\"is\":1}", to: (covered by equal $.stdout_json.items) }
             $.stdout_json.diff.expectation_changes[5]: { scenario: D-007, step: a, what: keys $.stdout_json, from: "[\"a\"]", to: (covered by equal $.stdout_json) }
+  - id: AUT-006
+    name: an empty replace in a mutant's edit is refused with the advice to leave it out, which deletes find
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/aut-mutants/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "INVALID   MUT-01  proctor/environments/selfcheck/aut-mutants/mutants.yaml: line 4: [0].edits[0].replace is empty text, which is what leaving the key out gives; leave it out\n" }
