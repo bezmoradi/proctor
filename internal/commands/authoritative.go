@@ -432,12 +432,15 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		if code == exitOK {
 			code = exitError
 		}
-		if !o.c.json {
-			return code
-		}
 		ar.ExitCode, ar.Result = code, resultName(code)
 		ar.Errors = append(ar.Errors, msg)
-		return writeJSON(stdout, stderr, "proctor run", ar, code)
+		if out != nil {
+			out.ExitCode, out.Result = code, ar.Result
+		}
+		if data, err = json.MarshalIndent(ar, "", "  "); err != nil {
+			fmt.Fprintf(stderr, "proctor run: writing the JSON output: %s\n", safe(err.Error()))
+			return max(code, exitError)
+		}
 	}
 	if path := os.Getenv("GITHUB_STEP_SUMMARY"); path != "" && !o.rehearse {
 		if f, err := openAppend(path); err == nil {
