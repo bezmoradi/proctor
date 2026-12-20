@@ -266,7 +266,7 @@ func Render(in Input) ([]Page, []string, error) {
 			hs, err := hunks(text, es, idx)
 			if err != nil {
 				if applied {
-					return nil, nil, &StaleError{Mutant: m.ID, File: f, Reason: err.Error()}
+					return nil, nil, &StaleError{Mutant: m.ID, File: f, Reason: model.WithoutFix(err)}
 				}
 				st.unplaced = append(st.unplaced, placement{mutant: i})
 				st.reasons[i] = err.Error()
