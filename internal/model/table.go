@@ -216,6 +216,10 @@ func (s *Spec) ExpandTables(decode func([]byte, any) error) []Problem {
 			}
 		}
 		if len(t.Columns) == 0 {
+			if len(t.Rows) == 0 {
+				add("TBL-01", "%s: columns are required; the first column is the case id. This entry has no columns or rows, so it looks like a scenario; did you mean to put it under scenarios:?", where)
+				continue
+			}
 			add("TBL-01", "%s: columns are required; the first column is the case id", where)
 			continue
 		}

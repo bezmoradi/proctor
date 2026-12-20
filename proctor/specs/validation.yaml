@@ -1736,3 +1736,18 @@ scenarios:
             $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-nocleanup/discovery.yaml, message: "sequences[0] (words): its template DN-001 has no cleanup, so a sequence can't return the state it changes: each would start where the one before stopped, and neither a catch nor a replay could be trusted; give the template a cleanup that undoes what its steps do" }
           length:
             $.stdout_json.report.findings: 1
+
+  - id: VAL-068
+    name: a tables entry with neither columns nor rows is refused with a hint that it looks like a scenario, while a table with rows but no columns keeps the plain message (TBL-01)
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-tables-scenario/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: TBL-01, path: proctor/environments/selfcheck/validation-tables-scenario/specs/tables.yaml, message: "table C-T01: columns are required; the first column is the case id" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: TBL-01, path: proctor/environments/selfcheck/validation-tables-scenario/specs/tables.yaml, message: "table C-002: columns are required; the first column is the case id. This entry has no columns or rows, so it looks like a scenario; did you mean to put it under scenarios:?" }
+          length:
+            $.stdout_json.report.findings: 2

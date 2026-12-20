@@ -1,0 +1,23 @@
+scenarios:
+  - id: C-001
+    name: says hello
+    steps:
+      - id: say
+        do: cli.run
+        with: { command: say, args: [hello] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "hello\n" } }
+tables:
+  - id: C-T01
+    name: says the word of each row
+    do: cli.run
+    with: { command: say, args: ["${row.word}"] }
+    expect: { equal: { $.exit_code: 0 } }
+    rows:
+      - [t01, hello]
+  - id: C-002
+    name: says goodbye
+    steps:
+      - id: say
+        do: cli.run
+        with: { command: say, args: [goodbye] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "goodbye\n" } }
