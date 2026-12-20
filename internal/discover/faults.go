@@ -26,6 +26,7 @@ const (
 	lastSeq       = "$.last_seq"
 	neverFired    = "the fake recorded nothing the fault changed after the fault was set, so the fault never fired and the run says nothing about it"
 	controlFailed = "the scenario didn't pass without the fault, so a run with it can't be judged: "
+	controlNotRun = "the scenario's control run without the fault didn't run, so the fault wasn't tried: "
 )
 
 type FaultsOutcome struct {
@@ -147,7 +148,12 @@ func (e *engine) runFaults() {
 }
 
 func (e *engine) runWithFault(ref scenarioRef, fr *FaultRun) {
-	if c := e.control(ref); c.Status != rowPassed {
+	switch c := e.control(ref); c.Status {
+	case rowPassed:
+	case rowNotRun:
+		fr.Status, fr.Reason = rowNotRun, controlNotRun+c.Reason
+		return
+	default:
 		fr.Status, fr.Reason = rowNotRun, controlFailed+c.why()
 		return
 	}

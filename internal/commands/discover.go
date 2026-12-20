@@ -464,7 +464,7 @@ func writeFaults(w io.Writer, outcome *discover.FaultsOutcome) {
 	if outcome == nil {
 		return
 	}
-	fmt.Fprintf(w, "\n  faults: %d run(s): %d ran, %d as expected, %d counterexample(s), %d unexercised, %d discarded, %d not run\n", len(outcome.Runs), outcome.Ran, outcome.AsExpected, outcome.Counterexamples, outcome.Unexercised, outcome.Discarded, outcome.NotRun)
+	fmt.Fprintf(w, "\n  faults: %d planned: %d ran, %d as expected, %d counterexample(s), %d unexercised, %d discarded, %d not run\n", len(outcome.Runs), outcome.Ran, outcome.AsExpected, outcome.Counterexamples, outcome.Unexercised, outcome.Discarded, outcome.NotRun)
 	for _, c := range outcome.Controls {
 		fmt.Fprintf(w, "    %s without a fault: %s", safe(c.Scenario), c.Status)
 		if a := c.Assertion; a != nil {
