@@ -618,6 +618,7 @@ Each catalogue entry: `id`, `requirement`, `result` (`checked` when a check pass
 |---|---|---|---|
 | `command` | text | | `env up`, `env down` or `env status` |
 | `result`, `exit_code` | text, number | | as in the run report: `passed` and 0 when the command did what it was asked |
+| `aborted` | boolean | `env up`, when an interrupt (Ctrl-C or SIGTERM) stopped it before the instance was kept up | `true`; the instance isn't kept up (feature `env.aborted`) |
 | `errors` | list of text | when there are any | each message the command wrote on stderr, such as a refusal or a script that failed ([Errors](#errors)) |
 | `instances` | object | `env up` once it took a number; `env down` once it read the configuration | [Instances](#instances): `env up`'s one instance, with `kept: true` once it is kept up, and each instance `env down` ran `down` for, none when nothing was kept up; `specifications` is empty |
 | `status` | list of objects | `env status`, when it read the configuration | each of the project's instances that is up, below; empty when none is |

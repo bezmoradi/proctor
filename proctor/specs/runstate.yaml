@@ -610,7 +610,7 @@ scenarios:
             $.stdout_text: "(?s).*, REP-13\\): 1 unmet condition\n  the working tree had uncommitted changes or untracked files when the run started \\(provenance\\.worktree_dirty isn't false\\), so the report isn't for commit [0-9a-f]{40} alone; commit them, or remove them or have Git ignore them, and run again\ndirty verdict exit 1\nclean run exit 0\nACCEPTED: a passing local report, 1 scenario, Proctor [^,]+, commit [0-9a-f]{40}\nclean verdict exit 0\n"
 
   - id: RST-021
-    name: a run interrupted while its instances' up scripts run, local or rehearsed, marks every scenario NOT_RUN aborted and its report aborted, and says so in --brief
+    name: a run interrupted while its instances' up scripts run, local or rehearsed, marks every scenario NOT_RUN aborted and its report aborted and says so in --brief, and env up interrupted the same way reports aborted
     steps:
       - id: brief
         do: cli.run
@@ -642,6 +642,16 @@ scenarios:
           equal: { $.exit_code: 2 }
           matches:
             $.stdout_text: "^PROCTOR ERROR: instance 1 \\(interrupted-up-01\\): the up script was interrupted; see [^\n]*/interrupted-up/01/up\\.log\nPROCTOR NOT_RUN: all 3 scenarios \\(aborted\\)\nPROCTOR ABORTED: the run was interrupted \\(SIGINT or SIGTERM\\); no scenario started after it\nRESULT: ERROR: 0 failed, 0 errors, 3 not run, 0 passed of 3 scenarios \\(exit 2, rehearsal, non-authoritative\\)\n$"
+      - id: env-up
+        do: cli.run
+        with: { command: commands-proctor, args: [env, up, --config=proctor/environments/selfcheck/interrupted-up/proctor.yaml, --json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: error
+            $.stdout_json.aborted: true
+            $.stdout_json.instances.runs[0].up.interrupted: true
 
   - id: RST-022
     name: a run interrupted while its prepare script runs marks every scenario NOT_RUN aborted and its report aborted, and says once why no instance started

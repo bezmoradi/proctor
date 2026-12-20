@@ -2,6 +2,7 @@ package commands
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -54,6 +55,7 @@ type envReport struct {
 	Command   string            `json:"command"`
 	Result    string            `json:"result"`
 	ExitCode  int               `json:"exit_code"`
+	Aborted   bool              `json:"aborted,omitempty"`
 	Errors    []string          `json:"errors,omitempty"`
 	Instances *instancesDoc     `json:"instances,omitempty"`
 	Status    *[]envStatusEntry `json:"status,omitempty"`
@@ -218,6 +220,16 @@ func openEnvSite(o envOptions, what string, stderr io.Writer) (*envSite, int) {
 func envUp(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 	ctx, stop := interruptContext()
 	defer stop()
+	code := envUpIn(ctx, o, rep, stdout, stderr)
+	if ctx.Err() == nil || rep.Instances != nil && rep.Instances.Runs[0].Kept {
+		return code
+	}
+	rep.Aborted = true
+	fmt.Fprintln(stdout, "ABORTED          proctor env up was interrupted (SIGINT or SIGTERM), so the instance isn't kept up")
+	return max(code, exitError)
+}
+
+func envUpIn(ctx context.Context, o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 	if o.badFlags != "" {
 		fmt.Fprintln(stderr, "proctor env up: "+safe(o.badFlags))
 		return exitInvalid

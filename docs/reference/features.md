@@ -223,6 +223,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `dynamodb.delete` | `dynamodb.delete`, a destructive act on one item by its whole key, with an optional `condition` ([DynamoDB updates and deletes](drivers/aws.md#dynamodb-updates-and-deletes)) | Yes: `dynamodb.delete` |
 | `dynamodb.sets` | DynamoDB sets written and read as `{ $ss: [...] }`, `{ $ns: [...] }` and `{ $bs: [...] }` instead of lists (DDB-05) | Partly: a dynamodb step's `with`, expectation or save that names `$ss`, `$ns` or `$bs`; not a claim that relies on a set reading as an object without naming its key |
 | `dynamodb.update` | `dynamodb.update`, a destructive act that writes and removes attributes of one existing item, with an optional `condition` (DDB-04) | Yes: `dynamodb.update` |
+| `env.aborted` | `proctor env up` interrupted (Ctrl-C or SIGTERM) before the instance is kept up prints `ABORTED`, exits 2, and its `--json` report has `aborted: true` ([The env report](reports.md#the-env-report)) | No |
 | `env.commands` | `proctor env up`, `env down` and `env status`: an instance of the environment that stays up between runs ([Keep an environment up](../guides/environments.md#keep-an-environment-up)) | No: a command |
 | `env.json` | `proctor env up`, `env down` and `env status` take `--json` ([Reports](reports.md#the-env-report)) | No: a flag |
 | `env01.project` | `project` is required and holds an ASCII letter or digit, since instance names start with it; there is no default name (ENV-01) | No |

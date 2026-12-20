@@ -220,6 +220,7 @@ var features = []feature{
 	{"dynamodb.delete", "0.8.0"},
 	{"dynamodb.sets", "0.8.0"},
 	{"dynamodb.update", "0.8.0"},
+	{"env.aborted", "0.25.0"},
 	{"env.commands", "0.8.0"},
 	{"env.json", "0.8.0"},
 	{"env01.project", "0.23.0"},
