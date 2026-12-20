@@ -83,10 +83,8 @@ func approve(o approveOptions, ids []string, stdin io.Reader, stdout, stderr io.
 		fmt.Fprintln(stderr, "proctor approve: "+safe(fmt.Sprintf(format, args...)))
 		return exitInvalid
 	}
-	for _, name := range []string{"CI", "GITHUB_ACTIONS"} {
-		if _, set := os.LookupEnv(name); set {
-			return refuse("%s is set: proctor approve runs only on a person's machine, never in CI; the approval that counts is the code-owner review of the changed approved file", name)
-		}
+	if name := ciVariable(); name != "" {
+		return refuse("%s is set: proctor approve runs only on a person's machine, never in CI; the approval that counts is the code-owner review of the changed approved file", name)
 	}
 	if o.all == (len(ids) > 0) {
 		return refuse("name the scenarios or table cases to approve, or give --all, not both")

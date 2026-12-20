@@ -182,10 +182,8 @@ func pinText(w io.Writer, res pinResult) {
 }
 
 func pinRun(o pinOptions, names []string, res *pinResult, stderr io.Writer) error {
-	for _, name := range []string{"CI", "GITHUB_ACTIONS"} {
-		if _, set := os.LookupEnv(name); set {
-			return pinFail(exitInvalid, "%s is set: digests are written only on a person's machine, never in CI, since a pin a job writes would accept whatever the tag named when the job ran; a pin counts once a code owner reviews it", name)
-		}
+	if name := ciVariable(); name != "" {
+		return pinFail(exitInvalid, "%s is set: digests are written only on a person's machine, never in CI, since a pin a job writes would accept whatever the tag named when the job ran; a pin counts once a code owner reviews it", name)
 	}
 	if o.badFlags != "" {
 		return pinFail(exitInvalid, "%s", o.badFlags)

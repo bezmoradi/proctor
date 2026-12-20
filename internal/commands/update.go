@@ -42,6 +42,15 @@ type updateCheck struct {
 	repo    string
 }
 
+func ciVariable() string {
+	for _, name := range []string{"CI", "GITHUB_ACTIONS"} {
+		if _, set := os.LookupEnv(name); set {
+			return name
+		}
+	}
+	return ""
+}
+
 func wantsUpdateCheck(cmd *cobra.Command) bool {
 	if !checkedCommands[cmd.Name()] || cmd.Parent() == nil || cmd.Parent().Parent() != nil {
 		return false
@@ -49,10 +58,8 @@ func wantsUpdateCheck(cmd *cobra.Command) bool {
 	if a, err := cmd.Flags().GetBool("authoritative"); err == nil && a {
 		return false
 	}
-	for _, env := range []string{"PROCTOR_NO_UPDATE_CHECK", "CI", "GITHUB_ACTIONS"} {
-		if os.Getenv(env) != "" {
-			return false
-		}
+	if _, off := os.LookupEnv("PROCTOR_NO_UPDATE_CHECK"); off || ciVariable() != "" {
+		return false
 	}
 	_, ok := parseVersion(Version)
 	return ok && Version != devVersion && UpdateRepo != ""

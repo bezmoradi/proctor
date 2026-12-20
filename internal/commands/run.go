@@ -142,10 +142,8 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		return refuse("proctor run: ", "--only and --rerun-failed are for local runs; an authoritative run always runs every listed scenario")
 	}
 	if o.rehearse && o.authoritative {
-		for _, name := range []string{"CI", "GITHUB_ACTIONS"} {
-			if _, set := os.LookupEnv(name); set {
-				return refuse("proctor run: ", name+" is set: --rehearse is for a machine outside CI, and its result is never authoritative; a CI job runs proctor run --authoritative without it")
-			}
+		if name := ciVariable(); name != "" {
+			return refuse("proctor run: ", name+" is set: --rehearse is for a machine outside CI, and its result is never authoritative; a CI job runs proctor run --authoritative without it")
 		}
 	}
 	if o.authoritative && o.instances < 1 {

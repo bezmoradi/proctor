@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -81,10 +80,8 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	if o.authoritative {
 		return refuse("--authoritative isn't available: discover runs in local mode only, and what it finds never changes a verdict")
 	}
-	for _, name := range []string{"CI", "GITHUB_ACTIONS"} {
-		if _, set := os.LookupEnv(name); set {
-			return refuse(name + " is set: proctor discover runs in local mode only, never in CI, since its scripts build and start the application from a copy of the working tree")
-		}
+	if name := ciVariable(); name != "" {
+		return refuse(name + " is set: proctor discover runs in local mode only, never in CI, since its scripts build and start the application from a copy of the working tree")
 	}
 	if o.report != "" {
 		if err := checkReportPath(o.report); err != nil {

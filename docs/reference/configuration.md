@@ -57,9 +57,9 @@
 
 | Variable | Effect |
 |---|---|
-| `PROCTOR_NO_UPDATE_CHECK` | any value turns off the update check (see [Privacy](../security-model.md#privacy)) |
+| `PROCTOR_NO_UPDATE_CHECK` | set, to any value, empty included, it turns off the update check (see [Privacy](../security-model.md#privacy)) |
 | `PROCTOR_RELEASE_DOWNLOADS` | where `proctor sims download` downloads a release's archive from when the programs aren't beside `proctor` or in the cache, in place of `https://github.com/bezmoradi/proctor/releases/download`, such as a mirror; the programs are still checked against the SHA-256 the running `proctor` holds ([Simulators in containers](drivers/fakes.md#simulators-in-containers)) |
-| `CI`, `GITHUB_ACTIONS` | any value turns off the update check; `approve`, `mutate` and `run --rehearse` refuse to run |
+| `CI`, `GITHUB_ACTIONS` | set, to any value, empty included, either turns off the update check, and `approve`, `mutate`, `discover`, `drivers pin` and `run --rehearse` refuse to run |
 | `GITHUB_REPOSITORY`, `GITHUB_TOKEN` | authoritative mode asks GitHub for CODEOWNERS errors with them; without either, or with no CODEOWNERS file at the base, it exits 4 (INT-11), so it can't pass outside GitHub Actions, or on the pull request that adds CODEOWNERS (see [First pull request](../guides/ci-github.md#first-pull-request)); a rehearsal doesn't ask |
 | `GITHUB_API_URL` | GitHub's API, default `https://api.github.com` |
 | `ACTIONS_ID_TOKEN_REQUEST_URL`, `ACTIONS_ID_TOKEN_REQUEST_TOKEN` | the job's OIDC token (`permissions: id-token: write`); without them authoritative mode exits 4 (MODE-03), with `trust.workflow_identity` `unverified` and `trust.workflow_changed` `unknown`; a rehearsal doesn't read them |
