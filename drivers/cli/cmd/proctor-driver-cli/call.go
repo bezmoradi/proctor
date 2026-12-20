@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +21,9 @@ import (
 )
 
 const (
+	streamStdout        = "stdout"
+	streamStderr        = "stderr"
+	outputClosable      = runtime.GOOS == "linux" || runtime.GOOS == "darwin"
 	defaultDeadline     = 10 * time.Second
 	excerptBytes        = 1 << 10
 	requestExcerptBytes = 4 << 10
@@ -32,6 +36,8 @@ type callArgs struct {
 	Stdin      *string           `json:"stdin"`
 	Env        map[string]string `json:"env"`
 	CloseStdin bool              `json:"close_stdin"`
+	CloseOut   bool              `json:"close_stdout"`
+	CloseErr   bool              `json:"close_stderr"`
 	Cols       *int              `json:"cols"`
 	Rows       *int              `json:"rows"`
 	Background *string           `json:"background"`
@@ -83,6 +89,9 @@ func (d *driver) prepare(ctx context.Context, p protocol.CallParams) (prepared, 
 		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "stdin holds %d bytes; at most %d are allowed (%s)", len(*a.Stdin), stdinLimit, argsRule)
 	case a.CloseStdin && p.Op != opStart:
 		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "close_stdin is for cli.start; cli.run always closes stdin once it is written (%s)", argsRule)
+	}
+	if why := checkClose(c, a, d.target != nil); why != "" {
+		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s (%s)", why, processRule)
 	}
 	tty, err := terminalSpec(c, a, p.Op)
 	if err != nil {
@@ -142,7 +151,7 @@ func (d *driver) prepare(ctx context.Context, p protocol.CallParams) (prepared, 
 		argv = append(append(append([]string{w.path}, w.args...), prog), argv[1:]...)
 		path, started = w.path, "the wrapper "+w.path
 	}
-	r := run{path: path, argv: argv, dir: dir, env: d.environ(c, a.Env, true), stdin: stdin, grace: c.grace, offline: c.Network == networkNone, closeStdin: a.CloseStdin, tty: tty, wrapped: d.wrapper != nil, answers: answers}
+	r := run{path: path, argv: argv, dir: dir, env: d.environ(c, a.Env, true), stdin: stdin, grace: c.grace, offline: c.Network == networkNone, closeStdin: a.CloseStdin, closeOut: a.closedOutput(), tty: tty, wrapped: d.wrapper != nil, answers: answers}
 	return prepared{c: c, a: a, r: r, started: started}, nil
 }
 
@@ -568,6 +577,9 @@ func (d *driver) requestExcerpt(pr prepared) string {
 	case pr.r.closeStdin:
 		s += ", then close it"
 	}
+	if len(pr.r.closeOut) > 0 {
+		s += " with " + strings.Join(pr.r.closeOut, " and ") + " closed"
+	}
 	return s
 }
 
@@ -609,4 +621,34 @@ func responseExcerpt(o outcome) string {
 		return strings.ToValidUTF8(string(b), "�")
 	}
 	return fmt.Sprintf("stdout %s\nstderr %s", head(o.stdout), head(o.stderr))
+}
+
+func (a callArgs) closedOutput() []string {
+	var out []string
+	if a.CloseOut {
+		out = append(out, streamStdout)
+	}
+	if a.CloseErr {
+		out = append(out, streamStderr)
+	}
+	return out
+}
+
+func checkClose(c *command, a callArgs, inContainer bool) string {
+	closed := a.closedOutput()
+	if len(closed) == 0 {
+		return ""
+	}
+	keys := "close_" + strings.Join(closed, " and close_")
+	switch {
+	case !outputClosable:
+		return fmt.Sprintf("%s needs a program the driver starts with pipes on Linux or macOS, and this driver runs on %s", keys, runtime.GOOS)
+	case inContainer:
+		return fmt.Sprintf("%s needs the program's own pipes, and the binding runs command %s in a container, whose engine reads its output: run it on the host or through a wrapper", keys, c.Name)
+	case c.Terminal:
+		return fmt.Sprintf("command %s runs on a terminal, whose one output can't be closed apart; %s is for a command that runs with pipes", c.Name, keys)
+	case c.RPC != "" && a.CloseOut:
+		return fmt.Sprintf("command %s speaks JSON-RPC on its stdout, so close_stdout can't close it", c.Name)
+	}
+	return ""
 }

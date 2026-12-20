@@ -941,6 +941,9 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 	if with, isMap := st.With.(map[string]any); isMap && official == "cli" && op == "start" && with["close_stdin"] != nil {
 		u.note("cli.start_close_stdin", where)
 	}
+	if with, isMap := st.With.(map[string]any); isMap && official == "cli" && (op == "start" || op == "run") && (with["close_stdout"] != nil || with["close_stderr"] != nil) {
+		u.note("cli.close_output", where)
+	}
 	if with, isMap := st.With.(map[string]any); isMap && official == "cli" && op == "signal" {
 		if slices.Contains([]any{"TSTP", "STOP", "CONT"}, with["signal"]) {
 			u.note("cli.signal_stop", where)

@@ -57,6 +57,7 @@ var features = []feature{
 	{"cli.args_line_breaks", "0.8.0"},
 	{"cli.binding_programs", "0.8.0"},
 	{"cli.binding_values", "0.8.0"},
+	{"cli.close_output", "0.24.0"},
 	{"cli.command_timeout_deadline", "0.8.0"},
 	{"cli.container", "0.8.0"},
 	{"cli.dir_outside_repository", "0.8.0"},

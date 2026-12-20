@@ -1,0 +1,52 @@
+scenarios:
+  - id: CLO-001
+    name: with close_stdout, a started program's first write to stdout kills it with SIGPIPE, as when its reader has gone, before it writes to stderr
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: writer, args: ["${run.id}"], close_stdout: true }
+        expect: { equal: { $.started: true } }
+      - id: ended
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.exited: true, $.signal: PIPE, $.stdout_text: "", $.stderr_text: "" }
+  - id: CLO-002
+    name: a program that ignores SIGPIPE gets EPIPE from its write to a closed stdout, and its own error and exit code are reported
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: careful, args: ["${run.id}"], close_stdout: true }
+        expect: { equal: { $.started: true } }
+      - id: ended
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.exited: true, $.exit_code: 3, $.stdout_text: "", $.stderr_text: "write failed ${run.id}\n" }
+          absent: [$.signal]
+  - id: CLO-003
+    name: with close_stderr, the program's stdout is read as usual until its first write to stderr kills it with SIGPIPE
+    steps:
+      - id: start
+        do: cli.start
+        as: app
+        with: { command: chatty, args: ["${run.id}"], close_stderr: true }
+        expect: { equal: { $.started: true } }
+      - id: ended
+        do: cli.output
+        on: app
+        eventually: { within: 10s, every: 100ms }
+        expect:
+          equal: { $.exited: true, $.signal: PIPE, $.stdout_text: "out ${run.id}\n", $.stderr_text: "" }
+  - id: CLO-004
+    name: cli.run takes close_stdout too, and reports the program's exit code and stderr after its write to the closed stdout fails
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: careful-once, args: ["${run.id}"], close_stdout: true }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "write failed ${run.id}\n" }

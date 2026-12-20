@@ -1,0 +1,36 @@
+project: selfcheck-close
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        writer:
+          program: sh
+          args: [-c, 'printf "%s\n" "$1"; echo "after $1" >&2', writer]
+          kind: act
+          targets: [piped]
+          start: true
+          extra_args: 1
+        careful:
+          program: sh
+          args: [-c, 'trap "" PIPE; if printf "%s\n" "$1" | cat 2>/dev/null; then echo "wrote $1" >&2; else echo "write failed $1" >&2; exit 3; fi', careful]
+          kind: act
+          targets: [piped]
+          start: true
+          extra_args: 1
+        chatty:
+          program: sh
+          args: [-c, 'echo "out $1"; echo "err $1" >&2; echo "still $1"', chatty]
+          kind: act
+          targets: [piped]
+          start: true
+          extra_args: 1
+        careful-once:
+          program: sh
+          args: [-c, 'trap "" PIPE; if printf "%s\n" "$1" | cat 2>/dev/null; then echo "wrote $1" >&2; else echo "write failed $1" >&2; exit 3; fi', careful-once]
+          kind: observe
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh
