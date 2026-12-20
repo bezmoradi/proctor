@@ -973,7 +973,7 @@ func ownerlessChanges(repo *gitrepo.Repo, base, root string, ch *protdiff.Result
 	if file == "" {
 		where = "the base commit has no CODEOWNERS file, so nothing gives an owner to"
 	}
-	violate("INT-25", "the change modifies, adds or removes %s, and %s %s, so GitHub merges such a change without a code owner's review; on the base branch first, add a CODEOWNERS rule with an owner that covers each protected file, such as /%s/, /.github/ and a line for each protected_paths entry, and run again", countOf(len(out), "protected file"), where, strings.Join(firstN(out, 10), ", "), root)
+	violate("INT-25", "the change modifies, adds or removes %s, and %s %s, so GitHub merges such a change without a code owner's review; on the base branch first, add a CODEOWNERS rule with an owner that covers each protected file, such as /%s/, /.github/ and a line for each protected_paths entry, and run again", model.Count(len(out), "protected file"), where, strings.Join(firstN(out, 10), ", "), root)
 	return out
 }
 
@@ -1039,7 +1039,7 @@ func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out 
 		for _, wk := range ar.ProtectedChanges.Weakenings {
 			line := fmt.Sprintf("WEAKENING          %s %s: %s", safe(wk.Kind), safe(weakeningPlace(wk, rep.ConfigPath)), safe(wk.Detail))
 			if wk.AssertionsLost > 0 {
-				line += fmt.Sprintf(" (%d assertion(s) lost)", wk.AssertionsLost)
+				line += " (" + model.Count(wk.AssertionsLost, "assertion") + " lost)"
 			}
 			fmt.Fprintln(w, line)
 			for _, ch := range wk.Changes {
@@ -1057,7 +1057,7 @@ func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out 
 		}
 	}
 	if n := len(ar.Trust.UnownedProtectedPaths); n > 0 && rep != nil && rep.Config != nil && len(rep.Config.ProtectedOwners) == 0 {
-		fmt.Fprintf(w, "UNOWNED            %d protected file(s): %s sets no protected_owners, so none was checked against CODEOWNERS; set it to the owners who must review them (reported only, OD-16; the report's trust.unowned_protected_paths lists them)\n", n, safe(rep.ConfigPath))
+		fmt.Fprintf(w, "UNOWNED            %s: %s sets no protected_owners, so none was checked against CODEOWNERS; set it to the owners who must review protected files (reported only, OD-16; the report's trust.unowned_protected_paths lists them)\n", model.Count(n, "protected file"), safe(rep.ConfigPath))
 	} else {
 		for _, u := range ar.Trust.UnownedProtectedPaths {
 			fmt.Fprintf(w, "UNOWNED            %s (no owner from protected_owners: give it a CODEOWNERS rule that names one; reported only, OD-16)\n", safe(u))

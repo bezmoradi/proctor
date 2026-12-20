@@ -99,7 +99,7 @@ func compareBindings(b, h tamperSide, bb, hb map[string]bindingDoc, fakes map[st
 		targets, credentials, who := bindingChanges(was, hd.raw, b.cfg, h.cfg)
 		if len(targets) > 0 {
 			hints := fakeHints(was, hd.raw, b.cfg, h.cfg, fakes)
-			detail := fmt.Sprintf("the binding %s %d path(s)", verb, len(targets))
+			detail := fmt.Sprintf("the binding %s %s", verb, model.Count(len(targets), "path"))
 			if len(hints) > 0 {
 				detail += "; " + strings.Join(hints, "; ")
 			}
@@ -108,7 +108,7 @@ func compareBindings(b, h tamperSide, bb, hb map[string]bindingDoc, fakes map[st
 		}
 		if len(credentials) > 0 {
 			out = append(out, Weakening{File: p, Kind: "binding_identity_changed", Changes: credentials,
-				Detail: fmt.Sprintf("the binding %s %d path(s) of the credentials of %s: steps acting as them may now send another user's credential, so a check that one user can't reach another's data may pass for the wrong reason", verb, len(credentials), strings.Join(who, ", "))})
+				Detail: fmt.Sprintf("the binding %s %s of the credentials of %s: steps acting as them may now send another user's credential, so a check that one user can't reach another's data may pass for the wrong reason", verb, model.Count(len(credentials), "path"), strings.Join(who, ", "))})
 		}
 	}
 	return out

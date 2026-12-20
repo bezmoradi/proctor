@@ -117,7 +117,7 @@ func suppressionsAdded(repo Source, configPath string, extra []string, b, h tamp
 		for i, s := range found {
 			if i == maxSuppressionsPerFile {
 				out = append(out, Weakening{File: p, Kind: suppressionAdded,
-					Detail: fmt.Sprintf("%d more added suppression(s) after line %d aren't listed one by one; read the file diff for each", len(found)-i, found[i-1].line)})
+					Detail: moreSuppressions(len(found)-i, found[i-1].line)})
 				break
 			}
 			out = append(out, Weakening{File: p, Kind: suppressionAdded,
@@ -181,4 +181,11 @@ func shortLine(l string) string {
 		return string(r)
 	}
 	return string(r[:maxSuppressionLineRunes]) + "…"
+}
+
+func moreSuppressions(n, after int) string {
+	if n == 1 {
+		return fmt.Sprintf("1 more added suppression after line %d isn't listed; read the file diff for it", after)
+	}
+	return fmt.Sprintf("%d more added suppressions after line %d aren't listed one by one; read the file diff for each", n, after)
 }

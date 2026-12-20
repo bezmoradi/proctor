@@ -2,6 +2,7 @@ package protdiff
 
 import (
 	"fmt"
+	"proctor/internal/model"
 	"regexp"
 	"slices"
 	"strconv"
@@ -134,7 +135,7 @@ func listDelta(was, now []any) ([]string, []string) {
 
 func policyChanged(name, why string, was, now any) Weakening {
 	paths := jsonPaths("", was, now)
-	detail := fmt.Sprintf("its policy changed at %d path(s)", len(paths))
+	detail := fmt.Sprintf("its policy changed at %s", model.Count(len(paths), "path"))
 	if len(paths) == 0 {
 		detail = "its policy is unchanged"
 	}

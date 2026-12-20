@@ -362,7 +362,7 @@ func instancesLine(used, asked int, plan lifecycle.Plan, held shareCounts) strin
 	default:
 		var parts, rules []string
 		if held.files > 0 {
-			parts = append(parts, countOf(held.files, "file"))
+			parts = append(parts, model.Count(held.files, "file"))
 			rule := "a file runs whole on one instance"
 			if held.couldSplit {
 				rule += ", unless its manifest entry has split: " + model.SplitScenarios
@@ -370,7 +370,7 @@ func instancesLine(used, asked int, plan lifecycle.Plan, held shareCounts) strin
 			rules = append(rules, rule)
 		}
 		if held.groups > 0 {
-			parts = append(parts, countOf(held.groups, "group"))
+			parts = append(parts, model.Count(held.groups, "group"))
 			rules = append(rules, "a group's files run together on one instance")
 		}
 		if held.split > 0 {
@@ -379,7 +379,7 @@ func instancesLine(used, asked int, plan lifecycle.Plan, held shareCounts) strin
 		}
 		why = fmt.Sprintf("the selection holds %s to share out, and %s", andList(parts), strings.Join(rules, "; "))
 	}
-	return fmt.Sprintf("%s, not the %d asked for: %s", countOf(used, "instance"), asked, why)
+	return fmt.Sprintf("%s, not the %d asked for: %s", model.Count(used, "instance"), asked, why)
 }
 
 func splitCount(n int) string {
@@ -522,7 +522,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	} else {
 		var code int
 		var msg string
-		if slots, code, msg = takeSlots(base, used, rep.Config.Environment.MaxInstances(), rep.ConfigPath, "this run needs "+countOf(used, "free instance number")); slots == nil {
+		if slots, code, msg = takeSlots(base, used, rep.Config.Environment.MaxInstances(), rep.ConfigPath, "this run needs "+model.Count(used, "free instance number")); slots == nil {
 			return setup(code, msg)
 		}
 	}
@@ -842,7 +842,7 @@ func writeTail(w io.Writer, indent, log string, lines []string) {
 		fmt.Fprintf(w, "%s%s is empty\n", indent, safe(filepath.Base(log)))
 		return
 	}
-	fmt.Fprintf(w, "%sthe last %s of %s:\n", indent, countOf(len(lines), "line"), safe(filepath.Base(log)))
+	fmt.Fprintf(w, "%sthe last %s of %s:\n", indent, model.Count(len(lines), "line"), safe(filepath.Base(log)))
 	for _, line := range lines {
 		fmt.Fprintf(w, "%s  %s\n", indent, safe(line))
 	}

@@ -32,17 +32,17 @@ An agent told to make a failing run pass can change the specifications instead o
 
 | Shortcut | What `proctor diff` lists |
 |---|---|
-| Remove an assertion | `assertion_removed (1 assertion(s) lost): equal $.body.role is no longer asserted` |
+| Remove an assertion | `assertion_removed (1 assertion lost): equal $.body.role is no longer asserted` |
 | Loosen `equal` to `present` | `assertion_weakened: equal $.body.error became present $.body.error` |
-| Delete the read that checks an act, and waive the check | `step_removed (3 assertion(s) lost)` and `rule_waived: EXE-07 waived: <reason>` |
-| Move a check into setup | `step_moved_to_setup (2 assertion(s) lost)` |
+| Delete the read that checks an act, and waive the check | `step_removed (3 assertions lost)` and `rule_waived: EXE-07 waived: <reason>` |
+| Move a check into setup | `step_moved_to_setup (2 assertions lost)` |
 | Give a step a longer `timeout` | `step_timeout_longer: timeout 9s added` |
 | Let a read retry until it passes | `time_check_changed: (none) became eventually within 60s every 1s` |
-| Delete a scenario | `scenario_removed (2 assertion(s) lost)` |
+| Delete a scenario | `scenario_removed (2 assertions lost)` |
 | Add a scenario that waives its checks | `rule_waived: the scenario is added with EXE-07 waived` and `rule_waived: … with EXE-09 waived` |
 | Point a step at a fake | `driver_changed: do http.request became sim.request` |
 | Expect what the application now returns | `USR-002 read equal $.status: 404 -> 500`, a changed expectation, not a weakening |
-| Edit an approved transcript | `approved transcript proctor/approved/users/USR-002.transcript.yaml: … 2 lines changed (-1 +1)`, a changed expectation |
+| Edit an approved transcript | `approved transcript proctor/approved/users/USR-002.transcript.yaml: … 1 line removed and 1 added`, a changed expectation |
 | Change the binding the `up` script writes | `modified  proctor/env/up.sh  approval required`, a protected change |
 
 Leaving a specification out of the manifest isn't in the table, because `validate` and `run` refuse it before anything runs (INT-05).

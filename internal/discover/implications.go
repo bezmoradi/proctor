@@ -143,6 +143,6 @@ func (e *engine) implicationRuns(ctx context.Context) {
 			e.cantRun("the scenarios implications are checked on couldn't run", err)
 			return
 		}
-		e.note("implications: ran %d scenario(s) of %s: %s", len(scs), p, strings.Join(ids, ", "))
+		e.note("implications: ran %s of %s: %s", model.Count(len(scs), "scenario"), p, strings.Join(ids, ", "))
 	}
 }

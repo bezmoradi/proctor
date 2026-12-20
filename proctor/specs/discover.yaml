@@ -36,7 +36,7 @@ scenarios:
             $.stdout_text:
               - "COUNTEREXAMPLE  NAME-T01 case gen-1-5 (seed 1): step case: equal $.exit_code: value differs: expected 0, got 1"
               - "  shrunk:   [gen-1-5, aaaaaaaaaaaaaaaaaaaa]  (minimal after "
-              - "Found 1 counterexample(s) in 12 generated cases that ran, from seeds 1"
+              - "Found 1 counterexample in 12 generated cases that ran, from seed 1"
               - "RESULT: COUNTEREXAMPLE (exit 1, local, non-authoritative)"
 
   - id: DSC-002
@@ -168,7 +168,7 @@ scenarios:
             $.stdout_json.checkpoints[0].catches:
               - { step: 2, step_id: begin, invariant: settled, assertion: { step: settled, kind: equal, target: $.stdout_text, message: "value differs: expected \"settled\\n\", got \"pending\\n\"" } }
             $.stdout_json.checkpoints[0].reason: "prefixes 3 to 4 weren't run: the catch left state behind that every later run meets"
-            $.stdout_json.summary: checkpoints caught 1 of 1 scenario(s), with the invariants checked after 3 step(s)
+            $.stdout_json.summary: checkpoints caught 1 of 1 scenario, with the invariants checked after 3 steps
           absent: [$.stdout_json.budget]
           length: { $.stdout_json.checkpoints: 1 }
       - id: terminal
@@ -179,7 +179,7 @@ scenarios:
           equal: { $.exit_code: 1 }
           contains:
             $.stdout_text:
-              - "  checkpoint TX-001 (proctor/environments/selfcheck/discover-checkpoints-catch/specs/ledger.yaml): caught; invariants checked after step(s) 1, 2, 5 of 5\n"
+              - "  checkpoint TX-001 (proctor/environments/selfcheck/discover-checkpoints-catch/specs/ledger.yaml): caught; invariants checked after steps 1, 2, 5 of 5\n"
               - "CHECKPOINT  TX-001 after step 2 (begin): invariant settled: equal $.stdout_text: value differs: expected \"settled\\n\", got \"pending\\n\"\n"
               - "RESULT: COUNTEREXAMPLE (exit 1, local, non-authoritative)"
 
@@ -195,7 +195,7 @@ scenarios:
             $.exit_code: 0
             $.stdout_json.result: no_counterexample
             $.stdout_json.checkpoints: [{ scenario: TX-002, specification: proctor/environments/selfcheck/discover-checkpoints-clean/specs/ledger.yaml, steps: 5, status: held, checked: [1, 2, 3, 4, 5] }]
-            $.stdout_json.summary: checkpoints caught 0 of 1 scenario(s), with the invariants checked after 5 step(s)
+            $.stdout_json.summary: checkpoints caught 0 of 1 scenario, with the invariants checked after 5 steps
           absent: [$.stdout_json.inconclusive]
 
   - id: DSC-012
@@ -234,7 +234,7 @@ scenarios:
             $.stdout_json.implication_counterexamples:
               - { implication: boxes-scenario, on: ORD-001, scenario: ORD-001, step: order, assertion: { step: order, kind: at_least, target: $.stdout_json.boxes, message: "below the bound: expected at least 1, got 0" } }
               - { implication: boxes-row, on: ORD-T01, scenario: gen-1-2, table: ORD-T01, row: { row: "[gen-1-2, 1]" }, step: case, assertion: { step: case, kind: at_least, target: $.stdout_json.boxes, message: "below the bound: expected at least 1, got 0" }, also_failed: [gen-1-4] }
-            $.stdout_json.summary: found no counterexample in 5 generated cases that ran, from seeds 1; implications found 2 counterexample(s) in 9 fact(s), 2 of 2 implication(s) exercised
+            $.stdout_json.summary: found no counterexample in 5 generated cases that ran, from seed 1; implications found 2 counterexamples in 9 facts, 2 of 2 implications exercised
       - id: terminal
         do: cli.run
         with: { command: discover-config-terminal, args: [proctor/environments/selfcheck/discover-implications-catch/proctor.yaml] }
@@ -243,7 +243,7 @@ scenarios:
           equal: { $.exit_code: 1 }
           contains:
             $.stdout_text:
-              - "  implication boxes-row on ORD-T01: exercised; 8 fact(s), if matched 8, then held 6, failed 2\n"
+              - "  implication boxes-row on ORD-T01: exercised; 8 facts, if matched 8, then held 6, failed 2\n"
               - "IMPLICATION  boxes-row on ORD-T01, scenario gen-1-2, step case: at_least $.stdout_json.boxes: below the bound: expected at least 1, got 0\n  row: [gen-1-2, 1]\n"
 
   - id: DSC-014
@@ -258,7 +258,7 @@ scenarios:
             $.exit_code: 0
             $.stdout_json.result: no_counterexample
             $.stdout_json.implications: [{ id: qty-kept, on: ORD-T01, status: exercised, facts: 3, applied: 3, held: 3, failed: 0 }]
-            $.stdout_json.summary: implications found 0 counterexample(s) in 3 fact(s), 1 of 1 implication(s) exercised
+            $.stdout_json.summary: implications found 0 counterexamples in 3 facts, 1 of 1 implication exercised
           absent: [$.stdout_json.implication_counterexamples, $.stdout_json.inconclusive, $.stdout_json.budget]
 
   - id: DSC-015
@@ -273,7 +273,7 @@ scenarios:
             $.exit_code: 2
             $.stdout_json.result: inconclusive
             $.stdout_json.implications: [{ id: refused-says-why, on: ORD-T01, status: unexercised, facts: 3, applied: 0, held: 0, failed: 0 }]
-            $.stdout_json.inconclusive: ["implication refused-says-why: unexercised: its if matched none of the 3 fact(s) of ORD-T01 that ran"]
+            $.stdout_json.inconclusive: ["implication refused-says-why: unexercised: its if matched none of the 3 facts of ORD-T01 that ran"]
 
   - id: DSC-016
     name: sequences made of a template's steps find the order that fails a step's assertion, and shrink it by deleting steps
@@ -293,7 +293,7 @@ scenarios:
             $.stdout_json.sequence_counterexamples[0].original: [create, read, rename, rename, read, rename]
             $.stdout_json.sequence_counterexamples[0].shrunk: [create, rename, rename, read]
             $.stdout_json.sequence_counterexamples[0].shrink.result: minimal
-            $.stdout_json.summary: sequences found 1 counterexample(s) in 6 generated sequence(s) that ran, from seeds 1
+            $.stdout_json.summary: sequences found 1 counterexample in 6 generated sequences that ran, from seed 1
           length: { $.stdout_json.sequence_counterexamples: 1 }
       - id: terminal
         do: cli.run
@@ -319,7 +319,7 @@ scenarios:
             $.stdout_json.result: no_counterexample
             $.stdout_json.sequences[0].status: ran
             $.stdout_json.sequences[0].executed: 4
-            $.stdout_json.summary: sequences found 0 counterexample(s) in 4 generated sequence(s) that ran, from seeds 1
+            $.stdout_json.summary: sequences found 0 counterexamples in 4 generated sequences that ran, from seed 1
           absent: [$.stdout_json.sequence_counterexamples, $.stdout_json.inconclusive]
 
   - id: DSC-018
@@ -358,7 +358,7 @@ scenarios:
             $.stdout_json.promoted[0].case: seq-1-3
             $.stdout_json.promoted[0].input: shrunk
             $.stdout_json.promoted[0].rerun: reproduces
-          matches: { $.stdout_json.summary: "replayed 1 of 1 sequence counterexample\\(s\\) from .*/report\\.json: 1 reproduce" }
+          matches: { $.stdout_json.summary: "replayed 1 of 1 sequence counterexample from .*/report\\.json: 1 reproduces" }
           absent: ["$.stdout_json.promoted[0].findings"]
           contains:
             $.stderr_text:
@@ -376,7 +376,7 @@ scenarios:
           equal:
             $.exit_code: 1
             $.stdout_json.result: counterexample
-            $.stdout_json.summary: "ran 2 of 2 scenario(s) with a fault: 0 as expected, 2 counterexample(s), 0 unexercised"
+            $.stdout_json.summary: "ran 2 of 2 scenarios with a fault: 0 as expected, 2 counterexamples, 0 unexercised"
             $.stdout_json.counterexamples: []
             $.stdout_json.faults.ran: 2
             $.stdout_json.faults.counterexamples: 2
@@ -418,7 +418,7 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_json.result: no_counterexample
-            $.stdout_json.summary: "ran 3 of 3 scenario(s) with a fault: 3 as expected, 0 counterexample(s), 0 unexercised"
+            $.stdout_json.summary: "ran 3 of 3 scenarios with a fault: 3 as expected, 0 counterexamples, 0 unexercised"
             $.stdout_json.faults.as_expected: 3
             $.stdout_json.faults.runs[0].status: passed
             $.stdout_json.faults.runs[0].verdict: as_expected
@@ -509,7 +509,7 @@ scenarios:
               - "    table DIF-T01: 8 cases, compared 8, differing 5, discarded 0, not run 0"
               - "COUNTEREXAMPLE  differential DIF-T01 case gen-1-7 (seed 1): step case: $.stdout_text: application <VQO(GZUUY\\n, reference <VQO(GZUUY$9\\n"
               - "  shrunk:   [gen-1-7, aaaaaaaaaaa]  (minimal after "
-              - "compared 8 case(s) against the reference: 1 difference(s)"
+              - "compared 8 cases against the reference: 1 difference"
 
   - id: DSC-035
     name: a reference that answers every compared case as the application does finds nothing and exits 0, with both instances' ups and downs run
@@ -522,7 +522,7 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_json.result: no_counterexample
-            $.stdout_json.summary: "found no counterexample in 8 generated cases that ran, from seeds 1; compared 8 case(s) against the reference: 0 difference(s)"
+            $.stdout_json.summary: "found no counterexample in 8 generated cases that ran, from seed 1; compared 8 cases against the reference: 0 differences"
             $.stdout_json.differential.tables[0].compared: 8
             $.stdout_json.differential.tables[0].differing: 0
             $.stdout_json.differential.counterexamples: []
@@ -605,7 +605,7 @@ scenarios:
             $.stdout_json.catalogue[3].checks[0].status: failed
             $.stdout_json.catalogue[3].checks[0].assertion: { step: tidy, kind: equal, target: $.stdout_text, message: "value differs: expected \"tidy\\n\", got \"untidy\\n\"" }
             $.stdout_json.catalogue[3].checks[1].status: discarded
-            $.stdout_json.summary: "ran the checks of 4 catalogue requirement(s): 1 checked, 3 counterexample, 0 drift"
+            $.stdout_json.summary: "ran the checks of 4 catalogue requirements: 1 checked, 3 counterexample, 0 drift"
             $.stdout_json.inconclusive: ["a run left state behind, so no later run was judged: the environment invariant tidy failed after CAT-004, so what a later run leaves behind can't be told apart from it"]
           length: { $.stdout_json.catalogue: 4, "$.stdout_json.catalogue[0].checks": 4 }
       - id: terminal
@@ -637,7 +637,7 @@ scenarios:
             $.stdout_json.catalogue[1].result: drift
             $.stdout_json.catalogue[1].checks[0]: { id: DRIFT-002, kind: scenario, specification: proctor/environments/selfcheck/discover-catalogue-drift/specs/words.yaml, status: discarded, reason: "ERROR setup_failed at setup step prepare: equal $.exit_code: value differs: expected 0, got 1" }
             $.stdout_json.inconclusive: ["catalogue D-02: none of its checks ran to a pass or a failure, so nothing checked the requirement in this run"]
-            $.stdout_json.summary: "ran the checks of 2 catalogue requirement(s): 1 checked, 0 counterexample, 1 drift"
+            $.stdout_json.summary: "ran the checks of 2 catalogue requirements: 1 checked, 0 counterexample, 1 drift"
 
   - id: DSC-052
     name: a campaign with cases and a catalogue runs both in one copy, and passes only when both find nothing and are conclusive
@@ -652,7 +652,7 @@ scenarios:
             $.stdout_json.result: no_counterexample
             $.stdout_json.families[0].executed: 2
             $.stdout_json.catalogue: [{ id: C-01, requirement: a word is said back as it was given, result: checked, checks: [{ id: CLEAN-001, kind: scenario, specification: proctor/environments/selfcheck/discover-catalogue-clean/specs/words.yaml, status: passed }, { id: CLEAN-T01, kind: table, specification: proctor/environments/selfcheck/discover-catalogue-clean/specs/words.yaml, status: passed }] }]
-            $.stdout_json.summary: "found no counterexample in 2 generated cases that ran, from seeds 1; ran the checks of 1 catalogue requirement(s): 1 checked, 0 counterexample, 0 drift"
+            $.stdout_json.summary: "found no counterexample in 2 generated cases that ran, from seed 1; ran the checks of 1 catalogue requirement: 1 checked, 0 counterexample, 0 drift"
 
   - id: DSC-060
     name: a fault on a route the scenario never calls never fires, so its run is unexercised and the campaign inconclusive, exit 2, never as expected
@@ -665,7 +665,7 @@ scenarios:
           equal:
             $.exit_code: 2
             $.stdout_json.result: inconclusive
-            $.stdout_json.summary: "ran 1 of 1 scenario(s) with a fault: 0 as expected, 0 counterexample(s), 1 unexercised"
+            $.stdout_json.summary: "ran 1 of 1 scenario with a fault: 0 as expected, 0 counterexamples, 1 unexercised"
             $.stdout_json.faults.unexercised: 1
             $.stdout_json.faults.as_expected: 0
             $.stdout_json.faults.controls[0].status: passed
@@ -763,7 +763,7 @@ scenarios:
             $.stdout_json.executed: 5
             $.stdout_json.counterexamples[0].shrink: { result: budget_spent, attempts: 10 }
             $.stdout_json.implications: [{ id: qty-kept, on: ORD-T01, status: exercised, facts: 8, applied: 8, held: 8, failed: 0 }]
-            $.stdout_json.summary: "found 1 counterexample(s) in 5 generated cases that ran, from seeds 1; implications found 0 counterexample(s) in 8 fact(s), 1 of 1 implication(s) exercised"
+            $.stdout_json.summary: "found 1 counterexample in 5 generated cases that ran, from seed 1; implications found 0 counterexamples in 8 facts, 1 of 1 implication exercised"
 
   - id: DSC-065
     name: a generated file is written into the copy only for a case that runs, never for one dropped as a duplicate
@@ -820,7 +820,7 @@ scenarios:
             $.stdout_json.replayed[1].runs[1].reason: "file \"environments/down.sh\" isn't the file discover writes for a file column of table FILE-T05"
             $.stdout_json.replayed[2].status: discarded
             $.stdout_json.replayed[2].runs[0].reason: "the report's specification proctor/environments/selfcheck/discover-bug/specs/names.yaml doesn't hold table FILE-T05; proctor/environments/selfcheck/discover-replay-files/specs/settings.yaml does"
-            $.stdout_json.summary: "replayed 3 of 3 counterexample(s) of cases from proctor/environments/selfcheck/discover-replay-reports/files-forged.json: 0 reproduce, 3 discarded"
+            $.stdout_json.summary: "replayed 3 of 3 counterexamples of cases from proctor/environments/selfcheck/discover-replay-reports/files-forged.json: 0 reproduce, 3 discarded"
             $.stderr_text: ""
           absent: [$.stdout_json.promoted, $.stdout_json.stopped]
 
@@ -874,7 +874,7 @@ scenarios:
             $.stdout_json.replayed[0]: { key: faults, fault: never-declared, scenario: FLT-002, status: discarded, runs: [{ input: fault, status: discarded, reason: the campaign has no fault never-declared }] }
             $.stdout_json.replayed[1].runs[0].reason: "the report says fault error-body expects pass, but the campaign's fault expects fail"
             $.stdout_json.replayed[2].runs[0].reason: "fault reset now adds another step to scenario FLT-002 than the one the report captured: {id: discover-fault, do: upstream.fail, as: discover_fault, with: {route: greeting, reset: true}, expect: {equal: {$.active: true}}, save: {discover_fault_mark: $.last_seq}}"
-            $.stdout_json.summary: "replayed 3 of 3 fault counterexample(s) from proctor/environments/selfcheck/discover-replay-reports/faults-forged.json: 0 reproduce, 3 discarded"
+            $.stdout_json.summary: "replayed 3 of 3 fault counterexamples from proctor/environments/selfcheck/discover-replay-reports/faults-forged.json: 0 reproduce, 3 discarded"
             $.stderr_text: ""
           absent: [$.stdout_json.promoted, $.stdout_json.faults]
 
@@ -896,7 +896,7 @@ scenarios:
             $.stdout_json.promoted[0].case: gen-1-5
             $.stdout_json.promoted[0].input: original
             $.stdout_json.promoted[0].rerun: reproduces
-            $.stdout_json.summary: "replayed 1 of 1 counterexample(s) of cases from proctor/environments/selfcheck/discover-replay-reports/bug-partial.json: 1 reproduce, 1 of them only with the original row, not the shrunk one"
+            $.stdout_json.summary: "replayed 1 of 1 counterexample of cases from proctor/environments/selfcheck/discover-replay-reports/bug-partial.json: 1 reproduces, 1 of them only with the original row, not the shrunk one"
           contains: { $.stderr_text: "rows:\n  - [gen-1-5, 'sGoi.NG/XPy[XD0{d;C_']\n" }
       - id: terminal
         do: cli.run
@@ -927,7 +927,7 @@ scenarios:
             $.stdout_json.replayed[0].runs[1].status: reproduces
             $.stdout_json.promoted[0].input: original
             $.stdout_json.promoted[0].rerun: reproduces
-            $.stdout_json.summary: "replayed 1 of 1 sequence counterexample(s) from proctor/environments/selfcheck/discover-replay-reports/sequence-partial.json: 1 reproduce, 1 of them only with the original steps, not the shrunk one"
+            $.stdout_json.summary: "replayed 1 of 1 sequence counterexample from proctor/environments/selfcheck/discover-replay-reports/sequence-partial.json: 1 reproduces, 1 of them only with the original steps, not the shrunk one"
           contains: { $.stderr_text: "    name: 'user-lifecycle from USR-SEQ: create, read, rename, rename, read'\n" }
 
   - id: DSC-086
@@ -946,7 +946,7 @@ scenarios:
             $.stdout_json.promoted[0].input: original
             $.stdout_json.promoted[0].rerun: reproduces
             $.stdout_json.differential.counterexamples: []
-            $.stdout_json.summary: "replayed 1 of 1 difference(s) from proctor/environments/selfcheck/discover-replay-reports/differential-partial.json: 1 reproduce, 1 of them only with the original row, not the shrunk one"
+            $.stdout_json.summary: "replayed 1 of 1 difference from proctor/environments/selfcheck/discover-replay-reports/differential-partial.json: 1 reproduces, 1 of them only with the original row, not the shrunk one"
           contains: { $.stderr_text: "rows:\n  - [gen-1-1, 'Rk<:RN`(wL\\:8Pxl/NUi']\n" }
 
   - id: DSC-087
@@ -999,7 +999,7 @@ scenarios:
             $.stdout_json.expectations.results[8]: { scenario: EXP-001, specification: proctor/environments/selfcheck/discover-expect-found/specs/items.yaml, step: tags, matcher: length, path: $.stdout_json.tags, bound: at_least, original: "1", mutated: "2", status: checks_nothing, reason: the scenario still passed with this expectation changed }
             $.stdout_json.expectations.results[9]: { scenario: EXP-001, specification: proctor/environments/selfcheck/discover-expect-found/specs/items.yaml, step: tags, matcher: length, path: $.stdout_json.tags, bound: at_most, original: "2", mutated: "1", status: killed, assertion: { step: tags, kind: length, target: $.stdout_json.tags, message: "expected length 1, got 2" } }
             $.stdout_json.counterexamples: []
-            $.stdout_json.summary: "changed the expectations of 1 scenario(s), one at a time: 6 expectation(s) killed, 3 check nothing, 1 not mutated, 0 inconclusive"
+            $.stdout_json.summary: "changed the expectations of 1 scenario, one at a time: 6 expectations killed, 3 check nothing, 1 not mutated, 0 inconclusive"
           length: { $.stdout_json.expectations.results: 10 }
           absent: [$.stdout_json.inconclusive, $.stdout_json.stopped]
       - id: untouched
@@ -1045,7 +1045,7 @@ scenarios:
             $.stdout_json.expectations.results[13].mutated: '{kind: "nut", n: 6}'
             $.stdout_json.expectations.results[14].mutated: '{where: {kind: "bolt"}, is: 2}'
             $.stdout_json.expectations.results[16]: { scenario: EXP-010, specification: proctor/environments/selfcheck/discover-expect-clean/specs/items.yaml, step: steady, matcher: equal, path: $.exit_code, original: "1", status: not_mutated, reason: "a never step's expect says what must never hold, and a correct application shows the changed value no more than the written one, so a mutant that still passes says nothing" }
-            $.stdout_json.summary: "changed the expectations of 1 scenario(s), one at a time: 15 expectation(s) killed, 0 check nothing, 3 not mutated, 0 inconclusive"
+            $.stdout_json.summary: "changed the expectations of 1 scenario, one at a time: 15 expectations killed, 0 check nothing, 3 not mutated, 0 inconclusive"
           length: { $.stdout_json.expectations.results: 18 }
           absent: [$.stdout_json.inconclusive]
 

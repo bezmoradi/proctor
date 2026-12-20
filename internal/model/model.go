@@ -849,3 +849,10 @@ func SplitDo(do string) (driver, op string, ok bool) {
 	}
 	return driver, op, true
 }
+
+func Count(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return strconv.Itoa(n) + " " + noun + "s"
+}

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"proctor/internal/integrity"
+	"proctor/internal/model"
 	"proctor/internal/runner"
 )
 
@@ -155,7 +156,7 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 	case s == nil || s.Scenarios == 0:
 		counts = ": no scenario was run"
 	default:
-		counts = fmt.Sprintf(": %d failed, %s, %d not run, %d passed of %s", s.Failed, countOf(s.Errors, "error"), s.NotRun, s.Passed, countOf(s.Scenarios, "scenario"))
+		counts = fmt.Sprintf(": %d failed, %s, %d not run, %d passed of %s", s.Failed, model.Count(s.Errors, "error"), s.NotRun, s.Passed, model.Count(s.Scenarios, "scenario"))
 	}
 	mode := localMode
 	switch d.Mode {

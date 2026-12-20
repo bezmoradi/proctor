@@ -119,7 +119,7 @@ scenarios:
             $.stdout_json.scenarios[7].result: FAIL
             $.stdout_json.scenarios[7].reason: transcript_changed
             $.stdout_json.scenarios[7].transcript.result: changed
-            $.stdout_json.scenarios[7].transcript.lines_changed: 4 lines changed (-2 +2)
+            $.stdout_json.scenarios[7].transcript.lines_changed: 2 lines removed and 2 added
           matches:
             $.stdout_json.scenarios[7].transcript.diff[3]: '-      stdout_text: "approved-\$\{run\.id\}\\n"'
             $.stdout_json.scenarios[7].transcript.diff[4]: '\+      stdout_text: "changed-\$\{run\.id\}\\n"'

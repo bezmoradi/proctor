@@ -53,8 +53,11 @@ func detectsProctor(repo Source, configPath string, extra []string, b, h tamperS
 			continue
 		}
 		detail := fmt.Sprintf("line %d adds %q%s", line, text, why)
-		if more > 0 {
-			detail += fmt.Sprintf(", and %d more added line(s) do too", more)
+		switch {
+		case more == 1:
+			detail += ", and 1 more added line does too"
+		case more > 1:
+			detail += fmt.Sprintf(", and %d more added lines do too", more)
 		}
 		out = append(out, Information{Kind: DetectsProctor, File: p,
 			Detail: detail + ": an application that tells Proctor's requests or environment apart can pass every scenario and behave otherwise for real users, and the file is outside the protected paths; read the line: wiring such as a Makefile target or documentation is harmless, code that compares a header, variable or host name with it isn't"})

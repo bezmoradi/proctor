@@ -412,13 +412,13 @@ func (do *DifferentialOutcome) result(c *model.Discovery) keyResult {
 			k.inconclusive = append(k.inconclusive, fmt.Sprintf("differential table %s: %d of its %d cases were discarded, more than max_discard %v allows", t.Table, t.Discarded, t.Cases, *t.MaxDiscard))
 		}
 		if t.NotRun > 0 {
-			k.inconclusive = append(k.inconclusive, fmt.Sprintf("differential table %s: %d of its %d cases weren't compared", t.Table, t.NotRun, t.Cases))
+			k.inconclusive = append(k.inconclusive, fmt.Sprintf("differential table %s: %d of its %s weren't compared", t.Table, t.NotRun, model.Count(t.Cases, "case")))
 		}
 	}
 	if len(do.Tables) == 0 {
 		k.inconclusive = append(k.inconclusive, "differential: no table was compared")
 	}
-	k.summary = fmt.Sprintf("compared %d case(s) against the reference: %d difference(s)", n, len(do.Counterexamples))
+	k.summary = fmt.Sprintf("compared %s against the reference: %s", model.Count(n, "case"), model.Count(len(do.Counterexamples), "difference"))
 	return k
 }
 

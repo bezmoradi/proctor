@@ -1966,7 +1966,7 @@ func compareSteps(id string, b, h *model.Scenario, bc, hc *model.Config) ([]Weak
 				break
 			}
 			ms = append(ms, moves...)
-			d.change("step", "verification step", fmt.Sprintf("removed; %d of %d assertion(s) moved to %s", len(moves), lost, movedTo(moves)))
+			d.change("step", "verification step", fmt.Sprintf("removed; %d of %s moved to %s", len(moves), model.Count(lost, "assertion"), movedTo(moves)))
 			for _, hid := range movedTargets(moves) {
 				t := &stepDiff{scenario: d.scenario, step: sid + " -> " + hid, bc: bc, hc: hc}
 				t.compareTimeout(bs.step.Timeout, hm[hid].step.Timeout)
