@@ -49,3 +49,12 @@ scenarios:
         retry: { while: { contains: { $.stdout_text: "is still working out what the app allows the user to do" } }, within: 2s }
         expect:
           equal: { $.exit_code: 0, $.stdout_text: "stopped\n" }
+  - id: P-003
+    name: checks the same prose again
+    steps:
+      - id: again
+        do: cli.run
+        with: { command: say, args: ["None of them can't change what the app allows today."] }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "of them can't change what the app allows today" }

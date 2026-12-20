@@ -36,7 +36,7 @@ func (r *Report) checkProse(p, where, k, t string) {
 	if !fragment {
 		return
 	}
-	key := p + "\x00" + k + "\x00" + t
+	key := p + "\x00" + where + "\x00" + k + "\x00" + t
 	for _, w := range r.Warnings {
 		if w.key == key {
 			return
