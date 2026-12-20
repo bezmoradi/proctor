@@ -381,7 +381,11 @@ func diffEvent(o *diffOptions, stderr io.Writer) int {
 	head, err := repo.ResolveCommit(o.head)
 	if err == nil {
 		o.head = head
-		o.base, o.prHead, err = ev.commits(repo, head)
+		headFlag := checkedOut
+		if o.set("head") {
+			headFlag = "--head"
+		}
+		o.base, o.prHead, err = ev.commits(repo, head, headFlag)
 		if o.prHead != "" {
 			o.base = ""
 		}

@@ -31,6 +31,7 @@ import (
 type authOptions struct {
 	c                         common
 	commit, base, prHead      string
+	commitFlag                string
 	report, received, repoDir string
 	driverFolders             map[string]string
 	baseDrivers               *baseDrivers
@@ -195,7 +196,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	switch {
 	case o.event && event == nil:
 	case event != nil && tested != "":
-		if base, prHead, err = event.commits(repo, tested); err != nil {
+		if base, prHead, err = event.commits(repo, tested, o.commitFlag); err != nil {
 			var ee *eventError
 			if errors.As(err, &ee) && (ee.rule == "INT-08" || ee.rule == "INT-09") {
 				violate(ee.rule, "%s", ee.msg)

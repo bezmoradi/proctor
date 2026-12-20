@@ -128,7 +128,7 @@ func ciApproval(ctx context.Context, o approvalOptions, stdout, stderr io.Writer
 	if err != nil {
 		return fail(exitIntegrity, "%s: the checkout: %s; run it in a Git checkout of the commit the event is about", commitRule(err), err.Error())
 	}
-	base, prHead, err := ev.commits(repo, head)
+	base, prHead, err := ev.commits(repo, head, checkedOut)
 	if err != nil {
 		return fail(eventExit(err), "%s", err.Error())
 	}

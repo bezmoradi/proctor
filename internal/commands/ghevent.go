@@ -209,8 +209,13 @@ func readGitHubEvent() (*ghEvent, error) {
 	return ev, nil
 }
 
-func (ev *ghEvent) commits(repo *gitrepo.Repo, head string) (base, prHead string, err error) {
+const checkedOut = ""
+
+func (ev *ghEvent) commits(repo *gitrepo.Repo, head, headFlag string) (base, prHead string, err error) {
 	if head != ev.sha {
+		if headFlag != checkedOut {
+			return "", "", eventFail("INT-09", "the commit %s names is %s, but GITHUB_SHA, the commit the %s event is about, is %s; give %s GITHUB_SHA, or leave it out to take the checked-out commit", headFlag, head, ev.name, ev.sha, headFlag)
+		}
 		return "", "", eventFail("INT-09", "the commit checked out is %s, but GITHUB_SHA, the commit the %s event is about, is %s; check out GITHUB_SHA, as actions/checkout does by default", head, ev.name, ev.sha)
 	}
 	if ev.isPR {
