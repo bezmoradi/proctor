@@ -97,7 +97,7 @@ A plain `proctor run` meanwhile takes the next free instance number up to `insta
 
 ## Writing specifications that pass integrity
 
-Read [Writing specifications](../../../docs/guides/specifications.md) and the [Specification reference](../../../docs/reference/specifications.md). Validation has no warnings; each of these refuses the files (exit 3):
+Read [Writing specifications](../../../docs/guides/specifications.md) and the [Specification reference](../../../docs/reference/specifications.md). Every validation finding refuses the files (exit 3), except EXE-19's `WARNING` on a `contains` that checks part of a sentence; each of these refuses them:
 
 - Every act needs a later state check that reads what it changed (EXE-07): after a POST, read the record back, through the same target or one a `relations` entry says shows it ([State checks across drivers](../../../docs/reference/specifications.md#state-checks-across-drivers)). A status code alone isn't evidence, and a 2xx step must assert more than its status (EXE-03).
 - A sim fault or answer sequence a scenario sets as input, such as a fake's `fail` or `respond`, is an act too, and needs a later `received` on the same driver as its state check (EXE-07): [Faults and answers as input](references/fakes.md#faults-and-answers-as-input).

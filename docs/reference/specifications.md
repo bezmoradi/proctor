@@ -2,7 +2,7 @@
 
 ## Validation
 
-There is no warning level. Every validation finding fails the command. A step can waive EXE-07, EXE-09, FIX-05 or HTTP-09, and only with a written reason, `waive: { <rule>: <reason> }`, such as `waive: { EXE-07: the session it opens lives only in the page }`. The reason must say why the rule doesn't matter there: validation refuses one shorter than 10 characters, not counting spaces around it, under the waived rule's ID. `proctor diff` lists each added waiver as a weakening.
+Every validation finding fails the command, except EXE-19's warning on a `contains` that checks part of a sentence, which changes neither the result nor the exit code ([Rules](rules.md)). A step can waive EXE-07, EXE-09, FIX-05 or HTTP-09, and only with a written reason, `waive: { <rule>: <reason> }`, such as `waive: { EXE-07: the session it opens lives only in the page }`. The reason must say why the rule doesn't matter there: validation refuses one shorter than 10 characters, not counting spaces around it, under the waived rule's ID. `proctor diff` lists each added waiver as a weakening.
 
 Validation requires:
 
