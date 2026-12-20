@@ -506,12 +506,20 @@ func withOSHeld(held map[string]string, rep *integrity.Report) map[string]string
 }
 
 func holdRepositoryDrivers(rep *integrity.Report, opt *runner.Options) []string {
-	if rep.Config == nil || !rep.DriverPathFindings() {
+	if rep.Config == nil {
 		return nil
 	}
+	if opt.InImages {
+		for _, name := range slices.Sorted(maps.Keys(rep.Config.Drivers)) {
+			if dc := rep.Config.Drivers[name]; dc.Repository() && dc.Image == "" {
+				rep.AddInvalid("INT-12", rep.ConfigPath, runner.NoImageProblem(name, dc.Command))
+			}
+		}
+	}
 	hold := map[string]string{}
+	paths := rep.DriverPathFindings()
 	for name, dc := range rep.Config.Drivers {
-		if dc.Repository() {
+		if dc.Repository() && paths || !dc.Repository() && !slices.Contains(model.OfficialDrivers, dc.Official) {
 			hold[name] = runner.ReasonTrustViolation
 		}
 	}

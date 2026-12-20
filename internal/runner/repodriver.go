@@ -129,9 +129,13 @@ func exampleImage(name string, command []string) string {
 		tag = "node:24-slim"
 	}
 	if tag == "" {
-		return fmt.Sprintf("image: <image>@sha256:<digest>, of an image that holds what %s needs to run: write image: <name>:<tag> and run proctor drivers pin %s, which adds the digest", strings.Join(command, " "), name)
+		return fmt.Sprintf("an image that holds what %s needs to run: write image: <name>:<tag>, then run proctor drivers pin %s, which pins it by digest", strings.Join(command, " "), name)
 	}
-	return fmt.Sprintf("such as image: %s, then run proctor drivers pin %s, which adds the digest", tag, name)
+	return fmt.Sprintf("an image, such as image: %s, then run proctor drivers pin %s, which pins it by digest", tag, name)
+}
+
+func NoImageProblem(name string, command []string) string {
+	return fmt.Sprintf("drivers.%s has no image, and --drivers-in-images runs each repository driver in its image. Either give it %s; or run without --drivers-in-images: then its command runs on this machine, and in an authoritative run the base commit's command runs on the CI machine, with a new HOME and TMPDIR", name, exampleImage(name, command))
 }
 
 var goLine = regexp.MustCompile(`^go(\d+\.\d+)`)
@@ -148,7 +152,7 @@ func resolveRepoHost(ctx context.Context, name string, dc model.DriverConfig, op
 	}
 	inImage := dc.Image != "" && (opt.Authoritative || opt.InImages || dc.Command == nil)
 	if !inImage && opt.InImages {
-		probs.add(ExitInvalid, "driver %s: --drivers-in-images runs each repository driver in its image, and drivers.%s has no image. Either give it a pinned image, %s; or run without --drivers-in-images: then its command runs on this machine, and in an authoritative run the base commit's command runs on the CI machine, with a new HOME and TMPDIR (INT-12)", name, name, exampleImage(name, dc.Command))
+		probs.add(ExitInvalid, "INT-12: %s", NoImageProblem(name, dc.Command))
 		return nil
 	}
 	folder := ""

@@ -239,8 +239,8 @@ func (r *Report) validateConfig(c *model.Config) {
 			r.validateRepository(name, d)
 		case d.Official == "":
 			r.add(Invalid, "INT-12", p, "driver %q must name its official driver (official: <name>), or give command and image for a repository driver whose source is in %s/", name, model.DriverFolder(r.ProtectedRoot, name))
-		case !driverName.MatchString(d.Official):
-			r.add(Invalid, "INT-12", p, "driver %q: invalid official driver name %q (a lower-case letter, then lower-case letters, digits or _)", name, d.Official)
+		case !slices.Contains(model.OfficialDrivers, d.Official):
+			r.add(Invalid, "INT-12", p, "driver %q: official %q names no official driver; this build's are %s", name, d.Official, strings.Join(model.OfficialDrivers, ", "))
 		}
 		if d.Official != "" && !d.Repository() && d.Operations != nil {
 			r.add(Invalid, "INT-12", p, "driver %q: operations is only for a repository driver; an official driver lists its own, so remove it", name)

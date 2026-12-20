@@ -239,6 +239,8 @@ func (d DriverConfig) Repository() bool {
 	return d.Command != nil || d.Image != ""
 }
 
+var OfficialDrivers = []string{"browser", "cassandra", "cli", "compose", "desktop", "docker", "dynamodb", "fake", "fs", "grpc", "http", "kafka", "lambda", "mcp", "mongodb", "mysql", "otel", "postgres", "rabbitmq", "redis", "sqlite", "sqs", "totp", "ws"}
+
 func DriverFolder(root, name string) string {
 	return root + "/drivers/" + name
 }
