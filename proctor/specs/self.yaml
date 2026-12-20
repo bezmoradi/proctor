@@ -647,3 +647,29 @@ scenarios:
             $.stdout_json.scenarios[1].id: oc-b
             $.stdout_json.scenarios[1].result: PASS
           length: { $.stdout_json.scenarios: 2 }
+
+  - id: SELF-043
+    name: a failed scenario's cause line names its first failing claim on one line, in a run's output and in report show, as run --brief does
+    steps:
+      - id: show
+        do: cli.run
+        with: { command: report-show }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "\n           cause: no failed first: equal $.exit_code: value differs: expected 0, got 1\n" }
+      - id: run
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/run/proctor.yaml]
+        expect:
+          equal: { $.exit_code: 1 }
+          contains: { $.stdout_text: "\n           cause: no failed first: equal $.exit_code: value differs: expected 0, got 1\n" }
+      - id: brief
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --brief]
+        expect:
+          equal: { $.exit_code: 1 }
+          contains: { $.stdout_text: "PROCTOR FAIL: R-002 step no: equal $.exit_code: value differs: expected 0, got 1\n" }

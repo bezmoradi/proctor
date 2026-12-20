@@ -725,7 +725,11 @@ func writeFirstFailure(w io.Writer, sc runner.ScenarioResult) {
 	}
 	for _, st := range sc.Steps {
 		if st.Phase == runner.PhaseVerification && st.Result == runner.Fail && st.ID == sc.FirstFailure {
-			fmt.Fprintf(w, "           cause: %s failed first\n", stepLabel(st))
+			line := stepLabel(st) + " failed first"
+			if claim := firstClaim(st); claim != "" {
+				line += ": " + safe(claim)
+			}
+			fmt.Fprintf(w, "           cause: %s\n", line)
 			return
 		}
 	}
