@@ -46,7 +46,7 @@ logs and recovery of an instance whose last run never ran down. See docs/guides/
 
 func envFlags(cmd *cobra.Command, o *envOptions) {
 	f := cmd.Flags()
-	f.StringVarP(&o.repo, "repo", "r", ".", "repository directory")
+	f.StringVarP(&o.repo, "repo", "r", ".", "repository folder")
 	addConfigFlag(f, &o.config, "")
 	f.BoolVar(&o.json, "json", false, "write machine-readable JSON")
 }

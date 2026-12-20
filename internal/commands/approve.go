@@ -50,7 +50,7 @@ func newApproveCmd(stdin io.Reader, stdout, stderr io.Writer) *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVarP(&o.repo, "repo", "r", ".", "repository directory")
+	f.StringVarP(&o.repo, "repo", "r", ".", "repository folder")
 	addConfigFlag(f, &o.config, "")
 	addDriverFlags(cmd, &o.inImages, &o.startTimeout)
 	f.StringVar(&o.received, "received", "", "the folder proctor run wrote the received transcripts and logs to (default: the newest run's folder under $TMPDIR/proctor-received/<project>/)")

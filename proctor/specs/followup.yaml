@@ -63,7 +63,7 @@ scenarios:
           equal:
             $.exit_code: 3
             $.stdout_text: ""
-            $.stderr_text: "proctor run: --report proctor/environments/selfcheck/followup-app is a directory; give the path of the report file\n"
+            $.stderr_text: "proctor run: --report proctor/environments/selfcheck/followup-app is a folder; give the path of the report file\n"
       - id: no-folder
         do: cli.run
         with:

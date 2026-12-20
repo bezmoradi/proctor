@@ -51,7 +51,7 @@ type common struct {
 
 func addCommon(cmd *cobra.Command, c *common) {
 	f := cmd.Flags()
-	f.StringVarP(&c.repo, "repo", "r", ".", "repository directory")
+	f.StringVarP(&c.repo, "repo", "r", ".", "repository folder")
 	addConfigFlag(f, &c.config, "")
 	f.BoolVar(&c.json, "json", false, "write machine-readable JSON")
 }

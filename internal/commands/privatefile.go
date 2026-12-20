@@ -55,7 +55,7 @@ func refuseNonRegular(path string) error {
 	case fi.Mode()&fs.ModeSymlink != 0:
 		return fmt.Errorf("%s is a symbolic link; Proctor writes a report only to a new path or over a regular file, so remove the link or choose another path", path)
 	case fi.IsDir():
-		return fmt.Errorf("%s is a directory; give the path of the report file", path)
+		return fmt.Errorf("%s is a folder; give the path of the report file", path)
 	}
 	return fmt.Errorf("%s isn't a regular file (%s); Proctor writes a report only to a new path or over a regular file", path, fi.Mode().Type())
 }
@@ -84,7 +84,7 @@ func describeMode(m fs.FileMode) string {
 	case m&fs.ModeSymlink != 0:
 		return "symbolic link"
 	case m.IsDir():
-		return "directory"
+		return "folder"
 	}
 	return "special file (" + m.Type().String() + ")"
 }

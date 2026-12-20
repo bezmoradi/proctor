@@ -81,14 +81,14 @@ func Snapshot(repo string, files []string) (string, error) {
 		case fi.Mode()&fs.ModeSymlink != 0:
 			return "", &TreeError{Msg: fmt.Sprintf("%s is a symbolic link; Proctor copies only regular files, so a copy with the link would build differently from the working tree", f)}
 		case fi.IsDir():
-			return "", &TreeError{Msg: fmt.Sprintf("%s is a directory (a submodule or a nested repository); Proctor copies only regular files", f)}
+			return "", &TreeError{Msg: fmt.Sprintf("%s is a folder (a submodule or a nested repository); Proctor copies only regular files", f)}
 		case !fi.Mode().IsRegular():
 			return "", &TreeError{Msg: fmt.Sprintf("%s isn't a regular file (%s); Proctor copies only regular files", f, fi.Mode().Type())}
 		}
 		if resolved, err := filepath.EvalSymlinks(full); err != nil {
 			return "", err
 		} else if resolved != full {
-			return "", &TreeError{Msg: fmt.Sprintf("%s is under a symbolic link to a directory; Proctor copies only regular files", f)}
+			return "", &TreeError{Msg: fmt.Sprintf("%s is under a symbolic link to a folder; Proctor copies only regular files", f)}
 		}
 		keep = append(keep, entry{rel: f, mode: fi.Mode().Perm()})
 	}
