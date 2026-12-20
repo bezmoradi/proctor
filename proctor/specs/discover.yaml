@@ -146,7 +146,7 @@ scenarios:
         with: { command: discover-promote-inside }
         expect:
           equal: { $.exit_code: 3 }
-          matches: { "$.stdout_json.errors[0]": "--promote proctor/environments/selfcheck/discover-bug/promoted is inside the repository \\(.*\\); write the rows outside it, so a code owner reads each one before it goes into a specification" }
+          matches: { "$.stdout_json.errors[0]": "--promote proctor/environments/selfcheck/discover-bug/promoted is inside the repository; write the rows outside it, so a code owner reads each one before it goes into a specification" }
 
   - id: DSC-010
     name: checkpoints run a scenario's prefixes and catch the state an invariant finds wrong after a step, though the whole scenario leaves it right
