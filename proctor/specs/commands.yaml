@@ -805,7 +805,7 @@ scenarios:
         eventually: { within: 10s, every: 200ms }
         expect:
           equal: { $.exited: true, $.exit_code: 0 }
-          contains: { $.text: "0 of 1 written. Review them in the pull request like any protected change.\napprove exit 0" }
+          contains: { $.text: "0 of 1 written; nothing changed under approved/.\napprove exit 0" }
 
   - id: CMD-023
     name: environment.instances.max caps the instances of a project up at once, kept-up ones included, so a second env up, an env up above the cap and a run while one is kept up are refused naming what holds the number, and run --reuse-instance runs against it (ENV-02)

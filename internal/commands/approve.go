@@ -209,7 +209,14 @@ func approve(o approveOptions, ids []string, stdin io.Reader, stdout, stderr io.
 		written++
 		fmt.Fprintf(stdout, "approved  %s\n", safe(a.entry.Approved))
 	}
-	fmt.Fprintf(stdout, "\n%d of %d written. Review them in the pull request like any protected change.\n", written, len(todo))
+	switch {
+	case len(todo) == 0:
+		fmt.Fprintln(stdout, "\nNothing to approve: every received transcript and log picked matches its approved one.")
+	case written == 0:
+		fmt.Fprintf(stdout, "\n0 of %d written; nothing changed under approved/.\n", len(todo))
+	default:
+		fmt.Fprintf(stdout, "\n%d of %d written. Review them in the pull request like any protected change.\n", written, len(todo))
+	}
 	return exitOK
 }
 
