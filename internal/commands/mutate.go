@@ -105,6 +105,10 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	}
 	src := integrity.WorkTreeSource{Root: repo.Dir()}
 	rep := integrity.Load(src, o.config)
+	if msg := reportInProtected(o.report, repo.Dir(), rep); msg != "" {
+		o.report = ""
+		return refuse(msg)
+	}
 	rep.CheckWorkTree(repo)
 	rep.CheckDriverFolders(repo.Dir())
 	if rep.Config != nil && rep.Config.Mutation == nil {

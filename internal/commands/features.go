@@ -497,6 +497,7 @@ var features = []feature{
 	{"run.recover_down", "0.7.0"},
 	{"run.rehearse", "0.8.0"},
 	{"run.report_path_checked", "0.7.0"},
+	{"run.report_path_unprotected", "0.25.0"},
 	{"run.rerun_failed", "0.5.0"},
 	{"run.reuse_instance", "0.8.0"},
 	{"run.script_log_tail", "0.8.0"},

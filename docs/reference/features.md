@@ -500,6 +500,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `run.recover_down` | A run first runs `down` for an instance number whose last run never finished its own | No |
 | `run.rehearse` | `proctor run --authoritative --rehearse`: every authoritative check but the GitHub-only ones, reported as `mode: rehearsal` | No: a flag |
 | `run.report_path_checked` | `proctor run` checks the `--report` path before anything starts | No |
+| `run.report_path_unprotected` | `proctor run`, `mutate` and `discover` refuse a `--report` path inside the configuration's protected paths ([Commands and flags](cli.md#commands-and-flags)) | No |
 | `run.rerun_failed` | `proctor run --rerun-failed` | No: a flag |
 | `run.reuse_instance` | `proctor run --reuse-instance N` runs against an instance that `proctor env up` left up | No: a flag |
 | `run.script_log_tail` | A failed `prepare`, `up` or `down` shows its log's last lines, scrubbed, in the terminal and as `log_tail` in the report; a failed `prepare` is reported once, not per instance | No |

@@ -1134,3 +1134,15 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "Configuration:   sub/proctor/proctor.yaml\nConfiguration:   proctor/proctor.yaml\nConfiguration:   sub/proctor/proctor.yaml\nConfiguration:   proctor/proctor.yaml\nConfiguration: sub/proctor/proctor.yaml\n"
+
+  - id: CMD-037
+    name: run, mutate and discover refuse a --report path inside the configuration's protected paths before anything starts, and write no report there
+    steps:
+      - id: protected
+        do: cli.run
+        with: { command: refusals, args: [report-protected] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "proctor run: --report proctor/r.json is inside the protected paths of proctor/proctor.yaml; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository\nexit 3\nproctor mutate: --report .github/r.json is inside the protected paths of proctor/proctor.yaml; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository\nexit 3\nproctor discover: --report ../r.json (proctor/r.json from the repository's top level) is inside the protected paths of proctor/proctor.yaml; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository\nexit 3\nlisted 1\n"

@@ -247,6 +247,10 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	var rep *integrity.Report
 	if tested != "" {
 		rep = integrity.CheckCommit(repo, tested, o.c.config)
+		if msg := reportInProtected(o.report, repo.Dir(), rep); msg != "" {
+			fmt.Fprintln(stderr, "proctor run: "+safe(msg))
+			return refusalReport("", mode, o.c.json, exitInvalid, msg, stdout, stderr)
+		}
 		for _, f := range rep.Findings {
 			msg := f.Rule + ": " + strings.TrimPrefix(f.Path+": ", ": ") + f.Message
 			if f.Kind == integrity.Violation {

@@ -135,6 +135,15 @@ nearest-config)
 	proctor validate | grep '^Configuration:' || exit 9
 	(cd sub && proctor diff --base HEAD | grep '^Configuration:') || exit 9
 	;;
+report-protected)
+	mkdir .github || exit 9
+	commit one
+	run proctor run --no-progress --report proctor/r.json
+	run proctor mutate --no-progress --report .github/r.json
+	(cd proctor/specs && run proctor discover --no-progress --report ../r.json)
+	ls proctor/r.json .github/r.json 2>/dev/null
+	echo "listed $?"
+	;;
 report-array)
 	echo '[1]' >"$tmp/report.json"
 	run proctor report show HLT-001 "$tmp/report.json"
