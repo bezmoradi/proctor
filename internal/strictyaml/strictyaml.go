@@ -139,7 +139,10 @@ func (sc schema) explain(msg string) string {
 		if got == "" {
 			got = "!!" + g[1]
 		}
-		if g[2] != "" {
+		switch {
+		case g[1] == "str":
+			got = fmt.Sprintf("the text %q", g[2])
+		case g[2] != "":
 			got += " " + g[2]
 		}
 		return "expected " + want + ", got " + got
