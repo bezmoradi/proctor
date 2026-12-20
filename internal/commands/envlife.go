@@ -241,6 +241,9 @@ func slotHome(base string, slot int) string {
 }
 
 func takeSlots(base string, asked, limit int, config, need string) (*lifecycle.Slots, int, string) {
+	if err := pruneCheckouts(base); err != nil {
+		return nil, exitError, "instance slots: " + err.Error()
+	}
 	slots, err := lifecycle.AcquireSlots(base, asked, limit, keptAt(base))
 	var short *lifecycle.Shortage
 	switch {

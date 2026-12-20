@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -23,13 +24,15 @@ import (
 )
 
 const (
-	instancesBase = "proctor-instances"
-	upMarker      = "up.started"
-	recoverLog    = "recover.log"
-	instancesRule = "ENV-02"
-	checkoutsDir  = "checkouts"
-	checkoutKey   = 16
-	sharedDir     = "shared"
+	instancesBase     = "proctor-instances"
+	upMarker          = "up.started"
+	recoverLog        = "recover.log"
+	instancesRule     = "ENV-02"
+	checkoutsDir      = "checkouts"
+	checkoutRecord    = "checkout"
+	maxCheckoutRecord = 4 << 10
+	checkoutKey       = 16
+	sharedDir         = "shared"
 )
 
 type instanceRun struct {
@@ -284,7 +287,87 @@ func checkoutFolder(base, repoDir string) (string, error) {
 			return "", err
 		}
 	}
+	if recorded, err := recordedCheckout(here); err != nil || recorded != root {
+		if err := writePrivate(filepath.Join(here, checkoutRecord), []byte(root+"\n")); err != nil {
+			return "", fmt.Errorf("recording the checkout's path: %w", err)
+		}
+	}
 	return here, nil
+}
+
+func recordedCheckout(here string) (string, error) {
+	f, err := os.OpenFile(filepath.Join(here, checkoutRecord), os.O_RDONLY|noFollow|nonBlock, 0)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	if !fi.Mode().IsRegular() {
+		return "", fmt.Errorf("%s isn't a regular file", f.Name())
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxCheckoutRecord+1))
+	if err != nil {
+		return "", err
+	}
+	path, ok := strings.CutSuffix(string(data), "\n")
+	if !ok || len(data) > maxCheckoutRecord || !filepath.IsAbs(path) || strings.ContainsAny(path, "\n\x00") {
+		return "", fmt.Errorf("%s doesn't hold one absolute path", f.Name())
+	}
+	return path, nil
+}
+
+func pruneCheckouts(base string) error {
+	locks, err := filepath.Glob(filepath.Join(base, "slot-*.lock"))
+	if err != nil {
+		return err
+	}
+	var kept []string
+	for _, l := range locks {
+		n, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(l), "slot-"), ".lock"))
+		if err != nil {
+			return nil
+		}
+		s, busy, err := lifecycle.AcquireSlot(base, n)
+		if err != nil || busy {
+			return nil
+		}
+		s.Release()
+	}
+	for n := 1; n <= model.MaxSlots; n++ {
+		if _, err := os.Lstat(filepath.Join(slotHome(base, n), keptFile)); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		k, err := readKept(slotHome(base, n))
+		if err != nil {
+			return nil
+		}
+		kept = append(kept, k.Checkout)
+	}
+	dir := filepath.Join(base, checkoutsDir)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	for _, e := range entries {
+		if !e.IsDir() || e.Type()&fs.ModeSymlink != 0 {
+			continue
+		}
+		here := filepath.Join(dir, e.Name())
+		path, err := recordedCheckout(here)
+		if err != nil || slices.Contains(kept, path) {
+			continue
+		}
+		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err := os.RemoveAll(here); err != nil {
+			return fmt.Errorf("removing %s, the state of the checkout %s, which no longer exists: %w; remove the folder", here, path, err)
+		}
+	}
+	return nil
 }
 
 func freshFolder(p string) error {
