@@ -79,6 +79,18 @@ func Check(schema any, value any, opts ...Option) []string {
 	if err != nil {
 		return []string{"$: the value can't be written as JSON: " + err.Error()}
 	}
+	return n.checkAll(v, opts)
+}
+
+func CheckDecoded(schema any, decoded any) []string {
+	n, errs := compileAny(schema)
+	if len(errs) > 0 {
+		return errs
+	}
+	return n.checkAll(decoded, nil)
+}
+
+func (n *node) checkAll(v any, opts []Option) []string {
 	refs := false
 	for _, o := range opts {
 		if o == AllowRefs {
