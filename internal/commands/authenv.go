@@ -275,9 +275,9 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	if !o.brief && iq.fewer != "" {
 		fmt.Fprintf(o.progressOut, "proctor run: %s\n", iq.fewer)
 	}
-	slots, err := lifecycle.AcquireSlots(place.base, used, model.MaxSlots, keptAt(place.base))
-	if err != nil {
-		return stopped(exitError, "instance slots: "+err.Error())
+	slots, code, msg := takeSlots(place.base, used, e.MaxInstances(), be.origin.what+"'s proctor.yaml", "this run needs "+countOf(used, "free instance number"))
+	if slots == nil {
+		return stopped(code, msg)
 	}
 	defer slots.Release()
 	doc := &instancesDoc{Runs: make([]instanceRun, used)}

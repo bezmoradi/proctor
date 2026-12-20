@@ -1006,6 +1006,9 @@ func (f *discoveryFile) checkDifferential() {
 	if df == nil {
 		return
 	}
+	if n := f.c.Environment.MaxInstances(); f.c.Environment != nil && n < 2 {
+		f.add(dscDifferential, "differential starts the reference on an instance of its own beside the one discover runs on, but environment.instances.max (1 when it isn't set) is %d in %s, the most instances of the project up at once; once each instance's up script gives it its own state, such as its own host ports, set instances.max to at least 2", n, f.r.ConfigPath)
+	}
 	if df.Reference == nil || len(df.Reference.EnvironmentVar) == 0 {
 		f.add(dscDifferential, "differential.reference.environment_var is required: the environment variables that start the reference instead of the application, such as { APP_IMAGE: ref }")
 	} else {

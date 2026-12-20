@@ -233,8 +233,13 @@ func envUp(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 		return code
 	}
 	base := site.place.base
+	limit := site.rep.Config.Environment.MaxInstances()
 	var slots *lifecycle.Slots
 	var err error
+	if o.set("instance") && o.instance > limit {
+		fmt.Fprintf(stderr, "proctor env up: --instance %d is above environment.instances.max (1 when it isn't set), %d in %s, the most instances of this project up at once on this machine, so its numbers are 1 to %d; give one of them, or, once each instance's up script gives it its own state, such as its own host ports, raise instances.max (%s)\n", o.instance, limit, safe(site.rep.ConfigPath), limit, instancesRule)
+		return exitInvalid
+	}
 	if o.set("instance") {
 		var busy bool
 		slots, busy, err = lifecycle.AcquireSlot(base, o.instance)
@@ -251,9 +256,13 @@ func envUp(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "proctor env up: instance %d is already up; run against it with proctor run --reuse-instance %d, or stop it with proctor env down --instance %d (%s)\n", o.instance, o.instance, o.instance, keptRule)
 			return exitInvalid
 		}
-	} else if slots, err = lifecycle.AcquireSlots(base, 1, model.MaxSlots, keptAt(base)); err != nil {
-		fmt.Fprintf(stderr, "proctor env up: instance slots: %s\n", safe(err.Error()))
-		return exitError
+	} else {
+		var code int
+		var msg string
+		if slots, code, msg = takeSlots(base, 1, limit, site.rep.ConfigPath, "an instance kept up needs a free instance number"); slots == nil {
+			fmt.Fprintln(stderr, "proctor env up: "+safe(msg))
+			return code
+		}
 	}
 	defer slots.Release()
 	doc := &instancesDoc{Runs: make([]instanceRun, 1)}

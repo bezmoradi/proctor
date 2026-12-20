@@ -290,6 +290,10 @@ drivers:
           targets: [approval]
           start: true
           terminal: true
+        instances-cap:
+          program: sh
+          args: [-c, 't=$(mktemp -d) || exit 9; export TMPDIR="$t"; c=proctor/environments/selfcheck/instances-cap/proctor.yaml; proctor env up -c $c > /dev/null 2>&1; echo "first up exit $?"; proctor env up -c $c; echo "second up exit $?"; proctor env up -c $c --instance 2; echo "up 2 exit $?"; proctor run -c $c --no-progress | grep -E "^(INVALID|RESULT)"; proctor run -c $c --no-progress --reuse-instance 1 | grep -E "^RESULT"; proctor env down -c $c > /dev/null 2>&1; echo "down exit $?"; proctor run -c $c --no-progress | grep -E "^RESULT"; rm -rf "$t"']
+          kind: observe
         verdict-local-dirty:
           program: sh
           args: [-c, 'd=$(mktemp -d) && r=$(mktemp -d) || exit 9; cp -R proctor/environments/selfcheck/verdict-dirty/proctor "$d/" && cd "$d" && git init -q && git add -A && git -c user.name=selfcheck -c user.email=selfcheck@example.invalid -c commit.gpgsign=false commit -qm fixture || exit 9; touch untracked.txt; proctor run --no-progress --report "$r/dirty.json" > /dev/null; echo "dirty run exit $?"; proctor report verdict "$r/dirty.json" --mode local --allow-unproven sandbox; echo "dirty verdict exit $?"; rm untracked.txt; proctor run --no-progress --report "$r/clean.json" > /dev/null; echo "clean run exit $?"; proctor report verdict "$r/clean.json" --mode local --allow-unproven sandbox; echo "clean verdict exit $?"; cd / && rm -rf "$d" "$r"']

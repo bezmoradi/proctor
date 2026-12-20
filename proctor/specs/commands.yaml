@@ -806,3 +806,16 @@ scenarios:
         expect:
           equal: { $.exited: true, $.exit_code: 0 }
           contains: { $.text: "0 of 1 written. Review them in the pull request like any protected change.\napprove exit 0" }
+
+  - id: CMD-023
+    name: environment.instances.max caps the instances of a project up at once, kept-up ones included, so a second env up, an env up above the cap and a run while one is kept up are refused naming what holds the number, and run --reuse-instance runs against it (ENV-02)
+    steps:
+      - id: cap
+        do: cli.run
+        with: { command: instances-cap }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "first up exit 0\nsecond up exit 3\nup 2 exit 3\nINVALID   this run needs 1 free instance number, and none of 1 to 1 is free: environment.instances.max (1 when it isn't set) is 1 in proctor/environments/selfcheck/instances-cap/proctor.yaml, the most instances of this project up at once on this machine, and instance 1 is kept up (proctor run --reuse-instance 1 runs against it, and proctor env down --instance 1 stops it); free a number, or, once each instance's up script gives it its own state, such as its own host ports, raise instances.max (ENV-02)\nRESULT: INVALID (exit 3, local, non-authoritative)\nRESULT: PASSED (exit 0, local, non-authoritative)\ndown exit 0\nRESULT: PASSED (exit 0, local, non-authoritative)\n"
+            $.stderr_text: "proctor env up: an instance kept up needs a free instance number, and none of 1 to 1 is free: environment.instances.max (1 when it isn't set) is 1 in proctor/environments/selfcheck/instances-cap/proctor.yaml, the most instances of this project up at once on this machine, and instance 1 is kept up (proctor run --reuse-instance 1 runs against it, and proctor env down --instance 1 stops it); free a number, or, once each instance's up script gives it its own state, such as its own host ports, raise instances.max (ENV-02)\nproctor env up: --instance 2 is above environment.instances.max (1 when it isn't set), 1 in proctor/environments/selfcheck/instances-cap/proctor.yaml, the most instances of this project up at once on this machine, so its numbers are 1 to 1; give one of them, or, once each instance's up script gives it its own state, such as its own host ports, raise instances.max (ENV-02)\n"

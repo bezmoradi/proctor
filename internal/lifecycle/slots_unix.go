@@ -5,7 +5,6 @@ package lifecycle
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -20,32 +19,27 @@ type Slots struct {
 
 func AcquireSlots(dir string, n, limit int, taken func(int) bool) (*Slots, error) {
 	s := &Slots{}
-	kept := 0
+	short := &Shortage{Asked: n, Limit: limit}
 	for i := 1; i <= limit && len(s.Indexes) < n; i++ {
 		f, busy, err := lockSlot(dir, i)
 		if err != nil {
 			s.Release()
 			return nil, err
 		}
-		if busy {
-			continue
-		}
-		if taken != nil && taken(i) {
+		switch {
+		case busy:
+			short.Busy = append(short.Busy, i)
+		case taken != nil && taken(i):
 			f.Close()
-			kept++
-			continue
+			short.Kept = append(short.Kept, i)
+		default:
+			s.Indexes = append(s.Indexes, i)
+			s.files = append(s.files, f)
 		}
-		s.Indexes = append(s.Indexes, i)
-		s.files = append(s.files, f)
 	}
 	if len(s.Indexes) < n {
-		got := len(s.Indexes)
 		s.Release()
-		why := fmt.Sprintf("other runs of this project hold slots 1 to %d", limit)
-		if kept > 0 {
-			why = fmt.Sprintf("other runs of this project hold slots 1 to %d, and %d of them are kept up (proctor env status lists them, proctor env down stops them)", limit, kept)
-		}
-		return nil, fmt.Errorf("only %d of the %d instance slots asked for are free: %s; wait for them, or ask for fewer instances", got, n, why)
+		return nil, short
 	}
 	return s, nil
 }

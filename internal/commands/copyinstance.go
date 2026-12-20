@@ -2,6 +2,7 @@ package commands
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -45,9 +46,9 @@ func openCopyInstance(ctx context.Context, rep *integrity.Report, repoDir, prefi
 	if err := privateFolder(shared); err != nil {
 		return nil, fmt.Errorf("the shared folder: %w", err)
 	}
-	slots, err := lifecycle.AcquireSlots(base, 1, model.MaxSlots, keptAt(base))
-	if err != nil {
-		return nil, fmt.Errorf("instance slots: %w", err)
+	slots, _, msg := takeSlots(base, 1, rep.Config.Environment.MaxInstances(), rep.ConfigPath, "this copy of the working tree needs a free instance number")
+	if slots == nil {
+		return nil, errors.New(msg)
 	}
 	inst := model.NewInstance(rep.Config.InstancePrefix(), slots.Indexes[0])
 	home := slotHome(base, inst.Index)

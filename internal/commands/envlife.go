@@ -239,3 +239,55 @@ func shellWord(s string) string {
 func slotHome(base string, slot int) string {
 	return filepath.Join(base, model.InstanceNumber(slot))
 }
+
+func takeSlots(base string, asked, limit int, config, need string) (*lifecycle.Slots, int, string) {
+	slots, err := lifecycle.AcquireSlots(base, asked, limit, keptAt(base))
+	var short *lifecycle.Shortage
+	switch {
+	case errors.As(err, &short):
+		return nil, exitInvalid, capRefusal(short, config, need)
+	case err != nil:
+		return nil, exitError, "instance slots: " + err.Error()
+	}
+	return slots, exitOK, ""
+}
+
+func capRefusal(s *lifecycle.Shortage, config, need string) string {
+	var held []string
+	switch len(s.Kept) {
+	case 0:
+	case 1:
+		n := s.Kept[0]
+		held = append(held, fmt.Sprintf("instance %d is kept up (proctor run --reuse-instance %d runs against it, and proctor env down --instance %d stops it)", n, n, n))
+	default:
+		held = append(held, numbered(s.Kept)+" kept up (proctor run --reuse-instance N runs against one, and proctor env down --instance N stops it)")
+	}
+	if len(s.Busy) > 0 {
+		held = append(held, numbered(s.Busy)+" held by another run of this project on this machine until it ends")
+	}
+	free := 0
+	if n := s.Limit - len(s.Kept) - len(s.Busy); n > 0 {
+		free = n
+	}
+	verb := "are"
+	if free == 1 {
+		verb = "is"
+	}
+	freeText := fmt.Sprintf("only %d of 1 to %d %s free", free, s.Limit, verb)
+	if free == 0 {
+		freeText = fmt.Sprintf("none of 1 to %d is free", s.Limit)
+	}
+	return fmt.Sprintf("%s, and %s: environment.instances.max (1 when it isn't set) is %d in %s, the most instances of this project up at once on this machine, and %s; free a number, or, once each instance's up script gives it its own state, such as its own host ports, raise instances.max (%s)",
+		need, freeText, s.Limit, config, andList(held), instancesRule)
+}
+
+func numbered(ns []int) string {
+	parts := make([]string, len(ns))
+	for i, n := range ns {
+		parts[i] = strconv.Itoa(n)
+	}
+	if len(ns) == 1 {
+		return "instance " + parts[0] + " is"
+	}
+	return "instances " + andList(parts) + " are"
+}

@@ -511,8 +511,12 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 			slots.Release()
 			return setup(exitInvalid, fmt.Sprintf("instance %d isn't kept up: start it with proctor env up --instance %d; proctor env status lists the instances that are up (%s)", o.reuse, o.reuse, keptRule))
 		}
-	} else if slots, err = lifecycle.AcquireSlots(base, used, model.MaxSlots, keptAt(base)); err != nil {
-		return setup(exitError, "instance slots: "+err.Error())
+	} else {
+		var code int
+		var msg string
+		if slots, code, msg = takeSlots(base, used, rep.Config.Environment.MaxInstances(), rep.ConfigPath, "this run needs "+countOf(used, "free instance number")); slots == nil {
+			return setup(code, msg)
+		}
 	}
 	defer slots.Release()
 	scripts := localScripts(rep, repoDir)
