@@ -83,7 +83,7 @@ scenarios:
           contains: { $.stdout_text: "\n           cause: setup prepare errored first (cause unexpected_response): equal $.exit_code: value differs: expected 0, got 1\n" }
 
   - id: OUT-006
-    name: env up names the instance's folder and binding, and env status and env down write the instance line as env up does
+    name: env up names the instance's folder and binding, env status and env down write the instance line as env up does, and run --brief prints a refusal whole
     steps:
       - id: up
         do: cli.run
@@ -99,6 +99,12 @@ scenarios:
         expect:
           equal: { $.exit_code: 0 }
           matches: { $.stdout_text: "^Instance:        instance 1 \\(output-kept-01\\); kept up since [^\n]+\n$" }
+      - id: brief
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/output-kept/proctor.yaml, --brief] }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "free a number, or, once each instance's up script gives it its own state, such as its own host ports, raise instances.max (ENV-02)\n" }
       - id: down
         do: cli.run
         with: { command: commands-proctor, args: [env, down, --config=proctor/environments/selfcheck/output-kept/proctor.yaml] }

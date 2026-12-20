@@ -73,26 +73,26 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 			if f.Path != "" {
 				loc += " " + f.Path
 			}
-			briefLine(w, label, loc, f.Message)
+			briefFull(w, label, loc, f.Message)
 		}
 	}
 	for _, v := range d.Violations {
-		briefLine(w, "INTEGRITY", "", v)
+		briefFull(w, "INTEGRITY", "", v)
 	}
 	errLabel := strings.TrimSpace(setupLabel(d.ExitCode))
 	if d.Mode != "local" {
 		errLabel = strings.TrimSpace(errorLabel(d.ExitCode))
 	}
 	for _, e := range d.Errors {
-		briefLine(w, errLabel, "", e)
+		briefFull(w, errLabel, "", e)
 	}
 	if in := d.Instances; in != nil {
 		if in.PrepareProblem != "" {
-			briefLine(w, errLabel, "prepare", in.PrepareProblem)
+			briefFull(w, errLabel, "prepare", in.PrepareProblem)
 		}
 		for _, r := range in.Runs {
 			if r.Problem != "" && in.PrepareProblem == "" {
-				briefLine(w, errLabel, fmt.Sprintf("instance %d (%s)", r.Index, r.Name), r.Problem)
+				briefFull(w, errLabel, fmt.Sprintf("instance %d (%s)", r.Index, r.Name), r.Problem)
 			}
 		}
 	}
@@ -171,11 +171,15 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 }
 
 func briefLine(w io.Writer, label, where, detail string) {
+	briefFull(w, label, where, shortLine(detail))
+}
+
+func briefFull(w io.Writer, label, where, detail string) {
 	line := "PROCTOR " + label + ":"
 	if where != "" {
 		line += " " + where
 	}
-	if d := shortLine(detail); d != "" {
+	if d := strings.TrimSpace(detail); d != "" {
 		if where != "" {
 			line += ":"
 		}
