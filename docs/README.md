@@ -7,6 +7,7 @@ Each topic has one page. Guides say how to do a task; reference pages list every
 - [README](../README.md): what Proctor is, how it works, and the quick start.
 - [Concepts](concepts.md): the vocabulary and the model behind the checks: protected inputs, weakenings, acts and state checks, guards, drivers, bindings and modes.
 - [Installation](guides/install.md): install, verify, update, install a pinned release in GitHub Actions with the `setup-proctor` action, and `requires`.
+- [Upgrading](guides/upgrading.md): what a project changes to move up from one release series to the next, for every series since 0.8.
 - [`examples/sample/`](../examples/sample/README.md): a users API checked end to end, to see Proctor working before you adopt it.
 
 ## Write and keep specifications
