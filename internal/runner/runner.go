@@ -97,7 +97,7 @@ const redacted = "[redacted]"
 
 const (
 	defaultCallTimeout  = 10 * time.Second
-	defaultReadyTimeout = 30 * time.Second
+	DefaultReadyTimeout = 30 * time.Second
 	DefaultStartTimeout = 3 * time.Minute
 	defaultEvery        = 500 * time.Millisecond
 	defaultExcerpt      = 4096
@@ -571,7 +571,7 @@ func (o Options) withDefaults(cfg *model.Config) (Options, error) {
 	}
 	o.CallTimeout = min(defaultCallTimeout, limit)
 	if o.ReadyTimeout <= 0 {
-		o.ReadyTimeout = defaultReadyTimeout
+		o.ReadyTimeout = DefaultReadyTimeout
 	}
 	if o.StartTimeout <= 0 {
 		o.StartTimeout = DefaultStartTimeout

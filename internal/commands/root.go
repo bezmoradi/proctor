@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -25,6 +26,11 @@ const (
 )
 
 const defaultConfig = "proctor/proctor.yaml"
+
+const (
+	defaultUpTimeout   = 45 * time.Minute
+	defaultDownTimeout = 10 * time.Minute
+)
 
 type exitCode int
 

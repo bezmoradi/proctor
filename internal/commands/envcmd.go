@@ -125,8 +125,8 @@ func newEnvUpCmd(stdout, stderr io.Writer) *cobra.Command {
 	envFlags(cmd, &o)
 	f := cmd.Flags()
 	f.IntVar(&o.instance, "instance", 0, "the instance number to start, from 1 to 64 (default: the lowest one no run holds and no instance kept up uses)")
-	f.DurationVar(&o.upTimeout, "up-timeout", 45*time.Minute, "time limit for each of the prepare and up scripts")
-	f.DurationVar(&o.downTimeout, "down-timeout", 10*time.Minute, "time limit for the down script, run when up fails or to recover an instance whose last run never ran down")
+	f.DurationVar(&o.upTimeout, "up-timeout", defaultUpTimeout, "time limit for each of the prepare and up scripts")
+	f.DurationVar(&o.downTimeout, "down-timeout", defaultDownTimeout, "time limit for the down script, run when up fails or to recover an instance whose last run never ran down")
 	return cmd
 }
 
@@ -146,7 +146,7 @@ func newEnvDownCmd(stdout, stderr io.Writer) *cobra.Command {
 	envFlags(cmd, &o)
 	f := cmd.Flags()
 	f.IntVar(&o.instance, "instance", 0, "the instance to stop (default: every instance this checkout keeps up)")
-	f.DurationVar(&o.downTimeout, "down-timeout", 10*time.Minute, "time limit for each down script")
+	f.DurationVar(&o.downTimeout, "down-timeout", defaultDownTimeout, "time limit for each down script")
 	return cmd
 }
 
