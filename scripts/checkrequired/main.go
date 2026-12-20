@@ -75,7 +75,11 @@ func main() {
 		for _, p := range r.problems {
 			fmt.Println(p)
 		}
-		fmt.Printf("checkrequired: %d problem(s): every job that runs on a pull request into %s must be a required check, and must run on every one\n", len(r.problems), defaultBranch)
+		what := "problems"
+		if len(r.problems) == 1 {
+			what = "problem"
+		}
+		fmt.Printf("checkrequired: %d %s: every job that runs on a pull request into %s must be a required check, and must run on every one\n", len(r.problems), what, defaultBranch)
 		os.Exit(1)
 	}
 	fmt.Printf("Required checks: the %d jobs that run on pull requests are each a required check in %s, and run on every pull request into %s.\n", len(reported), rulesetPath, defaultBranch)

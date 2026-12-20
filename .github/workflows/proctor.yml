@@ -314,8 +314,12 @@ jobs:
             exit 1
           fi
           report="$RUNNER_TEMP/report/report-$RUN_ATTEMPT.json"
+          changes="$CHANGES protected changes"
+          if [ "$CHANGES" = 1 ]; then
+            changes="1 protected change"
+          fi
           if ! jq -e --argjson changes "$CHANGES" '.summary.protected_changes == $changes' "$report" > /dev/null; then
-            echo "::error::The report doesn't count the $CHANGES protected change(s) that the base commit's proctor diff finds between the commits, so it can't be trusted."
+            echo "::error::The report doesn't count the $changes that the base commit's proctor diff finds between the commits, so it can't be trusted."
             exit 1
           fi
           if [ "$CHANGES" = 0 ]; then
@@ -323,8 +327,8 @@ jobs:
             exit 0
           fi
           if [ -n "$APPROVED" ]; then
-            echo "The owner ($OWNER) allowed this commit's $CHANGES protected change(s): the review-override label was added after its latest push, or it is in a merge group."
+            echo "The owner ($OWNER) allowed this commit's $changes: the review-override label was added after its latest push, or it is in a merge group."
             exit 0
           fi
-          echo "::error title=Protected changes::This pull request makes $CHANGES protected change(s), listed in the verify job's summary. verdict passes once the owner ($OWNER) adds the review-override label after the latest push."
+          echo "::error title=Protected changes::This pull request makes $changes, listed in the verify job's summary. verdict passes once the owner ($OWNER) adds the review-override label after the latest push."
           exit 1
