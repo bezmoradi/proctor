@@ -1442,3 +1442,24 @@ scenarios:
             $.stdout_json.errors[0]: "^writing the report: open /.*/rd/\\.proctor-[0-9]+: no such file or directory$"
             $.stderr_text: "proctor run: writing the report: open /.*/rd/\\.proctor-[0-9]+: no such file or directory\n$"
           length: { $.stdout_json.errors: 1 }
+
+  - id: CMD-042
+    name: a prepare script that fails is summarised once, by the prepare line, with one NOT_RUN line for every scenario, however many instances and placed files the run has
+    steps:
+      - id: brief
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/prepare-fails/proctor.yaml, --instances, "2", --brief] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          matches:
+            $.stdout_text: "^PROCTOR ERROR: prepare: the prepare script exited 1; see [^\n]*/prepare\\.log\nPROCTOR NOT_RUN: all 3 scenarios \\(instance_not_started\\): no instance started, because the prepare script failed; why is given once, on the prepare line above \\(instances\\.prepare_problem in JSON\\)\nRESULT: ERROR: 0 failed, 0 errors, 3 not run, 0 passed of 3 scenarios \\(exit 2, local, non-authoritative\\)\n$"
+      - id: terminal
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/prepare-fails/proctor.yaml, --instances, "2"] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          matches:
+            $.stdout_text: "(?s).*\nPrepare:         exited 1\nERROR            prepare: no instance started, because the prepare script exited 1; see [^\n]*/prepare\\.log\n                 the last 1 line\\(s\\) of prepare\\.log:\n                   the prepare script found no toolchain\nInstance:        instance 1 \\(prepare-fails-01\\): first; not started, because the prepare script exited 1\nInstance:        instance 2 \\(prepare-fails-02\\): first; not started, because the prepare script exited 1\n.*\n\nNOT_RUN  all 3 scenarios and their 3 steps  \\(instance_not_started\\); the JSON report \\(--json, --report\\) lists each one\n           no instance started, because the prepare script failed; why is given once, on the prepare line above \\(instances\\.prepare_problem in JSON\\)\n\nScenarios: 3 .*"
+

@@ -301,6 +301,9 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 		}
 		lives[k].run.Specifications = ranIDs(rep, files)
 		ns := runner.InstanceNotStarted(files, lives[k].in)
+		if doc.PrepareProblem != "" {
+			ns = runner.PrepareFailed(files)
+		}
 		ns.ExitCode, ns.Result, ns.RunID = c, resultName(c), runner.NewRunID()
 		ar.Scenarios, ar.Tables, ar.Summary = ns.Scenarios, ns.Tables, &ns.Summary
 		ar.Provenance.RunID = ns.RunID
@@ -319,7 +322,7 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	doc.Prepare, doc.PrepareProblem = place.prepare(ctx, s, used, o.upTimeout, hidden)
 	if doc.PrepareProblem != "" {
 		for _, l := range lives {
-			l.run.Problem = "not started, because the prepare script failed"
+			l.run.Problem = doc.notStarted()
 		}
 		return notStarted(exitError, 0, doc.PrepareProblem)
 	}

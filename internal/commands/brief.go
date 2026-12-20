@@ -92,7 +92,7 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 			briefLine(w, errLabel, "prepare", in.PrepareProblem)
 		}
 		for _, r := range in.Runs {
-			if r.Problem != "" {
+			if r.Problem != "" && in.PrepareProblem == "" {
 				briefLine(w, errLabel, fmt.Sprintf("instance %d (%s)", r.Index, r.Name), r.Problem)
 			}
 		}
@@ -139,8 +139,8 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 	}
 	for _, g := range notRun {
 		what := shortList(g.ids, 5)
-		if len(g.ids) == len(d.Scenarios) && len(g.ids) > 1 {
-			what = fmt.Sprintf("all %d scenarios", len(g.ids))
+		if len(g.ids) == len(d.Scenarios) && d.Summary != nil && d.Summary.Scenarios > 1 {
+			what = fmt.Sprintf("all %d scenarios", d.Summary.Scenarios)
 		}
 		if g.why != "" {
 			what += " (" + g.why + ")"

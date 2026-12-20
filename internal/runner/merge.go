@@ -39,6 +39,16 @@ func InstanceNotStarted(specs []SpecFile, in model.Instance) *Outcome {
 	return out
 }
 
+const PrepareFailedMessage = "no instance started, because the prepare script failed; why is given once, on the prepare line above (instances.prepare_problem in JSON)"
+
+func PrepareFailed(specs []SpecFile) *Outcome {
+	out := NotStarted(specs, ReasonInstanceNotStarted, nil)
+	for i := range out.Scenarios {
+		out.Scenarios[i].Message = PrepareFailedMessage
+	}
+	return out
+}
+
 func NotStartedMessage(in model.Instance) string {
 	return fmt.Sprintf("instance %d (%s) didn't start; the reason is given once, on the instance's line above (instances.runs[].problem in JSON)", in.Index, in.Name)
 }

@@ -582,11 +582,16 @@ func quietAppLogs(al *runner.AppLogResult) bool {
 }
 
 func writeAllNotRun(w io.Writer, out *runner.Outcome, reason string, msgs []string) {
-	steps := 0
+	steps, n := 0, 0
+	seen := map[string]bool{}
 	for _, sc := range out.Scenarios {
-		steps += len(sc.Steps)
+		k := sc.Spec + "\x00" + sc.Table + "\x00" + sc.ID
+		if !seen[k] {
+			seen[k] = true
+			n++
+			steps += len(sc.Steps)
+		}
 	}
-	n := len(out.Scenarios)
 	fmt.Fprintf(w, "NOT_RUN  all %d scenario%s and their %d step%s  (%s); the JSON report (--json, --report) lists each one\n", n, plural(n), steps, plural(steps), safe(reason))
 	for _, m := range msgs {
 		fmt.Fprintf(w, "           %s\n", safe(m))

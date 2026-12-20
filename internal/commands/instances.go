@@ -575,10 +575,14 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 				parts[k].Code, parts[k].Problem = code, why
 				parts[k].Outcome = runner.InstanceNotStarted(placedFiles, in)
 				run.Specifications = ranIDs(rep, placedFiles)
+				if doc.PrepareProblem != "" {
+					parts[k].Outcome = runner.PrepareFailed(placedFiles)
+					parts[k].Stopped, parts[k].StopMessage = runner.ReasonInstanceNotStarted, runner.PrepareFailedMessage
+				}
 			}
 			if doc.PrepareProblem != "" {
 				fail(exitError, doc.PrepareProblem)
-				run.Problem = "not started, because the prepare script failed"
+				run.Problem = doc.notStarted()
 				return
 			}
 			prefix := ""
@@ -740,6 +744,13 @@ func writeInstancesRun(w, stderr io.Writer, asJSON bool, rep *integrity.Report, 
 	return out.ExitCode
 }
 
+func (doc *instancesDoc) notStarted() string {
+	if doc.Prepare == nil || doc.Prepare.OK() {
+		return "not started, because " + doc.PrepareProblem
+	}
+	return "not started, because the prepare script " + doc.Prepare.Problem()
+}
+
 func writeInstanceLines(w io.Writer, doc *instancesDoc) {
 	if doc.Prepare != nil {
 		fmt.Fprintf(w, "Prepare:         %s\n", scriptLine(&doc.Prepare.Script))
@@ -772,7 +783,7 @@ func writeInstanceLines(w io.Writer, doc *instancesDoc) {
 			line += "; still running in up's process group, which Proctor no longer holds, so down must stop it: " + safe(strings.Join(r.left, ", "))
 		}
 		if r.Up == nil && doc.PrepareProblem != "" {
-			line += "; not started, because the prepare script failed"
+			line += "; " + doc.notStarted()
 		}
 		if len(r.LeftRunning) > 0 {
 			line += "; stopped what up or down left running: " + safe(strings.Join(r.LeftRunning, ", "))
