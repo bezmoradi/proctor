@@ -11,7 +11,7 @@ The driver reads a response body by what it holds, not by its `Content-Type`: a 
 
 A body that claims to be JSON but isn't valid JSON, or has a duplicate key, is kept as `$.body_text` with the reason in `$.body_invalid`, and every assertion on a `$.body` path then fails, `absent` and `never` included (HTTP-10).
 
-A 2xx step must also claim what the response holds (EXE-03): `equal`, `contains`, `keys`, `length`, `unordered`, `any`, `none`, `count`, `at_least` or `at_most` on `$.body`, `$.body_text` or a path below them, or on a header (`$.headers.<name>`, `$.header_lists.<name>` or `$.set_cookies.<name>`); a `matches` there whose pattern doesn't match every one of a few unrelated short texts (`x`, `7`, `-`, `{}`, `aZ_9` and `é`), so `.+` and `(?s).*` don't count; or `present` of a path below `$.body` or of a header other than `connection`, `content-length`, `content-type`, `date`, `keep-alive`, `server` and `transfer-encoding`, which nearly every response carries. `absent`, `excludes` and `differs`, `present` of `$.body` or `$.body_text`, and claims on `$.status`, `$.body_invalid`, `$.body_truncated`, `$.trace_id` or `$.duration_ms` pass for almost any answer, so they don't count. For a response without a body, such as a `DELETE` answering 204, assert that the body is absent with both paths, `absent: ["$.body", "$.body_text"]`: a JSON body is `$.body` and any other is `$.body_text`, so the pair fails on any body, and it counts as the claim. Either path alone is refused, since `absent: [$.body]` passes a text body. A 304 needs only its status, like every 3xx.
+Every `http.request` step expects its status in `equal`, `equal: { $.status: <code> }`, a whole number from 100 to 599; a step with only `matches`, `excludes`, `differs` or another matcher is refused (EXE-03, `expect.equal["$.status"] is required`). A 2xx step must also claim what the response holds (EXE-03): `equal`, `contains`, `keys`, `length`, `unordered`, `any`, `none`, `count`, `at_least` or `at_most` on `$.body`, `$.body_text` or a path below them, or on a header (`$.headers.<name>`, `$.header_lists.<name>` or `$.set_cookies.<name>`); a `matches` there whose pattern doesn't match every one of a few unrelated short texts (`x`, `7`, `-`, `{}`, `aZ_9` and `é`), so `.+` and `(?s).*` don't count; or `present` of a path below `$.body` or of a header other than `connection`, `content-length`, `content-type`, `date`, `keep-alive`, `server` and `transfer-encoding`, which nearly every response carries. `absent`, `excludes` and `differs`, `present` of `$.body` or `$.body_text`, and claims on `$.status`, `$.body_invalid`, `$.body_truncated`, `$.trace_id` or `$.duration_ms` pass for almost any answer, so they don't count. For a response without a body, such as a `DELETE` answering 204, assert that the body is absent with both paths, `absent: ["$.body", "$.body_text"]`: a JSON body is `$.body` and any other is `$.body_text`, so the pair fails on any body, and it counts as the claim. Either path alone is refused, since `absent: [$.body]` passes a text body. A 304 needs only its status, like every 3xx.
 
 A claim about a whole list on a `GET`, or on a POST the policy declares a read (`reads`, below), is refused unless the request is scoped to the scenario's own records (HTTP-09): `length`, `unordered`, `count` (except one whose `where` holds `${run.id}`, a `${uuid.<label>}` or a saved value), and `equal` with a value that is or holds a list, on `$.body` or below it. The request is scoped when its path, query, `host` or body holds `${run.id}`, a `${uuid.<label>}` or a saved value, such as `GET /api/lists/l-${run.id}/items` or `query: { owner: "${user_id}" }`, and so is a claim whose path has a filter holding one. A literal query, such as `page: "1"`, doesn't scope it: the list can still hold records other runs made, which can make the claim pass or fail. Only when the API can't filter, waive HTTP-09 on the step with the reason, which weakens the check.
 
@@ -104,8 +104,9 @@ Every entry must be used by a step of the listed specifications, or `validate` a
   identity: anonymous
   with: { method: POST, path: /api/sign-up, body: { email: "taken-${run.id}@example.test" }, timing: true }
   expect:
-    equal: { $.status: 202 }
+    equal: { $.status: 202, $.body.status: check_your_inbox }
     at_least: { $.duration_ms: 2000 }
+# ... and a later step that reads what the sign-up changed (EXE-07)
 ```
 
 A claim or save on `$.duration_ms` without `timing: true` is refused (EXE-03). `http.open` has no `timing`.
@@ -130,7 +131,17 @@ drivers:
 
 ## Host names and cookies
 
-An application that serves each resource at a host name of its own, such as `http://<id>.localhost:8080`, behind a one-time code exchanged for a cookie, is checked with `host`, `virtual_hosts` and a cookie jar.
+An application that serves each resource at a host name of its own, such as `http://<id>.localhost:8080`, behind a one-time code exchanged for a cookie, is checked with `host`, `virtual_hosts` and a cookie jar. The policy's `shows` entry makes the page's read the state check of the request that made the box:
+
+```yaml
+# proctor/proctor.yaml
+drivers:
+  http:
+    official: http
+    policy:
+      shows:
+        - { host: "{}.localhost", path: /, acts: [/api/boxes] }
+```
 
 ```yaml
 # binding
@@ -173,18 +184,20 @@ steps:
 - `replay_cookie: { name: <cookie>, back: <n> }` on an `http.request` with `on: <jar>` sends a value the jar held earlier, to check that a rotated or signed-out cookie is refused, such as a refresh token used again after rotation. The jar remembers, for each cookie name, the last 8 values that a response replaced or removed; `back: 1`, the default, is the newest of them, `back: 2` the one before, up to 8. The request carries the jar's cookies for its URL with that one's value swapped in, or added when the jar no longer holds it, and its response's cookies aren't kept, so the jar still holds what the application last set, as for a second client that copied the old cookie. The value never leaves the driver: only a value the application set in this jar during the scenario can be sent, and the specification never sees or writes it.
 
 ```yaml
+# ... a step that signs in with as: browser, so the jar holds a refresh token
 - id: refresh
   do: http.request
   identity: anonymous
   on: browser
   with: { method: POST, path: /api/auth/refresh }
-  expect: { equal: { $.status: 200 } }
+  expect: { equal: { $.status: 200, $.body.token_type: Bearer } }
 - id: reuse-old-token
   do: http.request
   identity: anonymous
   on: browser
   with: { method: POST, path: /api/auth/refresh, replay_cookie: { name: refresh_token } }
   expect: { equal: { $.status: 401, $.body.error: session_revoked } }
+# ... and a later step that reads the session, to check that the refused token changed nothing (EXE-07)
 ```
 
 - A `replay_cookie` name that isn't a cookie name, holds `${...}`, or a `back` outside 1 to 8 is refused (exit 3, EXE-01). Without `on`, with `as`, when the jar holds no earlier value that far back, or when it holds two cookies of that name for the URL (different paths or domains), the step is ERROR `invalid_request` and nothing is sent.
@@ -246,13 +259,19 @@ drivers:
         shop.v1.Orders/CancelOrder: { kind: act, targets: [orders], destructive: true }
         shop.v1.Orders/GetOrder: { kind: observe, targets: [orders] }
         shop.v1.Catalog/*: { kind: observe, targets: [catalog] }
+```
+
+```yaml
 # the binding
 drivers:
   orders:
     target: 127.0.0.1:50051
     plaintext: true
     user_agent: proctor-e2e
-# a specification
+```
+
+```yaml
+# a scenario's steps
 - id: create
   do: orders.call
   identity: alice
@@ -322,12 +341,18 @@ drivers:
         add_note: { kind: act, targets: [notes, resources] }
         list_notes: { kind: observe, targets: [notes] }
         delete_note: { kind: act, targets: [notes], destructive: true }
+```
+
+```yaml
 # the binding
 drivers:
   notes:
     base_url: http://127.0.0.1:8080
     user_agent: proctor-e2e
-# a specification
+```
+
+```yaml
+# a scenario's steps
 - id: connect
   do: notes.connect
   identity: agent

@@ -33,7 +33,15 @@ drivers:
 
 ### Reading what a fake received
 
-Every scenario shares a fake, so a scenario marks where it starts and reads after the mark. `<driver>.received` reads what the fake recorded, oldest first:
+Every scenario shares a fake, so a scenario marks where it starts and reads after the mark. `<driver>.received` reads what the fake recorded, oldest first. Here `app` is a cli driver whose `send-invoice` command acts on `invoices`, and a relation says that the mail fake shows that act:
+
+```yaml
+# proctor/proctor.yaml
+relations:
+  - act: { driver: app, target: invoices }
+    shows:
+      - { driver: mail, target: smtp }
+```
 
 ```yaml
 steps:
@@ -220,6 +228,7 @@ The sim logs every request before it answers, hiding what [Hiding what a fake re
 A fault makes a route fail until the end of the scenario:
 
 ```yaml
+# proctor.yaml relates the request to the route: { act: { driver: http, target: /api/sync }, shows: [{ driver: payments, target: routes/vendor_login }] }
 steps:
   - id: login-down
     do: payments.fail
@@ -258,6 +267,7 @@ To see which hosts a command or application tries to reach, start the sim with `
 Without `--proxy`, a `CONNECT` is logged the same way and answered `405` with `X-Proctor-Sim: not-a-proxy`. A read of the sim's fake, here named `proxy`, shows each host the program tried:
 
 ```yaml
+# ... a step that saved the fake's last_seq as mark, and the step that runs the program
 - id: tried
   do: proxy.received
   with: { after: "${mark}" }
@@ -328,6 +338,7 @@ HTTPS_PROXY=http://127.0.0.1:18194 curl --cacert /tmp/sim/vendor-ca.pem https://
       - { anthropic: { text: "Ticket from {{body.metadata.user_id}} sent to billing." } }
   expect: { equal: { $.active: true } }
   save: { mark: $.last_seq }
+# ... the steps that make the application call the route, and a received after the mark (EXE-07)
 ```
 
 One scenario gets another answer from a route for all its requests with `then: keep`, as for an introspection that says a token is inactive, while every other scenario still gets the route's own answer:
@@ -339,6 +350,7 @@ One scenario gets another answer from a route for all its requests with `then: k
   with: { route: introspect_active, answers: [{ json: { active: false } }], then: keep }
   expect: { equal: { $.active: true } }
   save: { mark: $.last_seq }
+# ... the steps that make the application call the route, and a received after the mark (EXE-07)
 ```
 
 - `respond` takes `route` (a route id; not `"*"`), `answers` (1 to 100), `then` (`route`, the default, or `keep`) and `for`. It acts on `routes/<id>`.
@@ -663,6 +675,7 @@ A user who denies consent, or a provider that fails, is a login too:
   as: outage
   with: { client: shop-web, token_error: { code: temporarily_unavailable } }
   expect: { equal: { $.active: true } }
+# ... after each, the sign-in it answers and a received of its client (EXE-07)
 ```
 
 - `login` takes `client`, required, and either `user` (a user id from the configuration; the first user when absent), with optional `claims`, `access_token_claims`, `lifetimes` and `token_error`, or `error` alone. `times` (1 to 10,000) limits how many authorization requests it answers, after which the client logs the first user in again, and `for` how long it lasts. It acts on `clients/<id>`.
@@ -780,6 +793,7 @@ services:
   as: imap_down
   with: { imap: { command: EXAMINE, answer: "NO", text: "[UNAVAILABLE] Try again later" }, times: 1 }
   expect: { equal: { $.active: true } }
+# ... after each, the step that makes the application read or send mail, and a received that shows it (EXE-07)
 ```
 
 - The sim records three kinds of entry in one sequence, so `where: { $.kind: email }` reads only the mail. Addresses are kept as the application wrote them, so a `where` on one compares them exactly.
@@ -846,6 +860,7 @@ Besides the metadata every sim hides, the sim writes `[redacted]` in place of wh
 `fail` makes a method fail until the end of the scenario:
 
 ```yaml
+# proctor.yaml relates the request to the method: { act: { driver: http, target: /api/checkout }, shows: [{ driver: payments, target: methods/payments.v1.Payments/Charge }] }
 steps:
   - id: payments-down
     do: payments.fail
@@ -890,6 +905,7 @@ steps:
 `proctor-sim ses` stands in for Amazon SES: the application sends its email to the sim, and a fake of mode `ses` reads what the sim got: `mail: { official: fake, policy: { mode: ses } }` in `proctor.yaml` and `mail: { endpoint: "http://127.0.0.1:18193" }` in the binding, while the application's SES client uses that address as its endpoint.
 
 ```yaml
+# proctor.yaml relates the request to the fake: { act: { driver: app, target: /signup }, shows: [{ driver: mail, target: sent }] }
 - id: mark
   do: mail.received
   expect: { present: [$.last_seq] }
@@ -918,6 +934,9 @@ steps:
 # proctor/proctor.yaml
 drivers:
   tools: { official: fake, policy: { mode: mcp, file: environments/sims/tools.yaml } }
+```
+
+```yaml
 # the binding
 drivers:
   tools: { endpoint: "http://127.0.0.1:18196" }
@@ -947,7 +966,7 @@ servers:
           - result: { content: [{ type: text, text: "{{message.params.arguments.title}}" }], isError: false }
       - match: { method: tools/call, params: { name: wipe } }
         then:
-          - request: { method: elicitation/create, params: { message: Wipe every note?, requestedSchema: { type: object } } }
+          - request: { method: elicitation/create, params: { message: "Wipe every note?", requestedSchema: { type: object } } }
           - result: { content: [{ type: text, text: "{{reply.result.action}}" }] }
   - id: local
     info: { name: local, version: 2.0.0 }
@@ -1158,6 +1177,10 @@ drivers:
       jobs:
         invoices: { service: invoices, kind: act, targets: [invoices], outputs: [/tmp/spy] }
   vendor: { official: fake, policy: { mode: spy } }
+relations:
+  - act: { driver: jobs, target: invoices }
+    shows:
+      - { driver: vendor, target: execs }
 ```
 
 The compose binding's `values` give the `SIMS_DIR` and `PROCTOR_INSTANCE_DIR` the files interpolate ([Compose jobs](programs.md#compose-jobs)). The fake's binding is `folder`, the compose binding's `outputs_dir`, and each read names the run's file under it ([Reading a JSONL file](#reading-a-jsonl-file)):

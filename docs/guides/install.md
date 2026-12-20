@@ -25,7 +25,7 @@ curl -fsSL https://github.com/bezmoradi/proctor/releases/latest/download/install
 
 Run the same command again: it replaces `proctor`, its drivers, the simulators, `proctor-sandbox` and `proctor-spy`, and leaves other files in the folder alone. `validate`, `diff` and a local `run` say when a newer release exists, and print the command that updates the programs in the folder `proctor` runs from.
 
-When the newer release is of a later series than the `requires.proctor` of the `proctor.yaml` the command read (`-c`, in the folder `-r` names), it refuses those specifications until they are moved ([Requirements](#requirements)), so the notice says so instead: it names the series they are written for and the notes of each release in between, whose "Breaking changes" section lists the edits they need, and says to set `requires.proctor` to the new series before running the command. A newer release of the series the specifications name is announced as a plain update, and one of an earlier series than theirs, which a development build can see, isn't announced.
+When the newer release is of a later series than the `requires.proctor` of the `proctor.yaml` the command read (`-c`, in the folder `-r` names), it refuses those specifications until they are moved ([Requirements](#requirements)), so the notice says so instead: it names the series they are written for and the notes of each release in between, whose "Breaking changes" section lists the edits they need, as [Upgrading](upgrading.md) does for every series, and says to set `requires.proctor` to the new series before running the command. A newer release of the series the specifications name is announced as a plain update, and one of an earlier series than theirs, which a development build can see, isn't announced.
 
 Set `PROCTOR_NO_UPDATE_CHECK=1` to turn the check off; it is also off when `CI` or `GITHUB_ACTIONS` is set, and in authoritative mode. It asks `api.github.com` for the latest release and sends only `proctor/<version>` as the User-Agent (see [Privacy](../security-model.md#privacy)).
 
@@ -113,7 +113,7 @@ A series is a release's major and minor version, in quotes: `"0.24"` covers 0.24
 
 `diff` and `ci approval` check the first three on the head's or working tree's `proctor.yaml` only, and refuse one that doesn't parse: the base's can be of an older series, in a pull request that moves the suite to a new one. They don't read the specifications for features, which `validate` and `run` do.
 
-To move a suite to a newer series, make the edits listed under "Breaking changes" in the notes of each release from the one after the suite's series to the new one, then set `proctor` to the new series.
+To move a suite to a newer series, make the edits [Upgrading](upgrading.md) lists for each series from the one after the suite's to the new one, then set `proctor` to the new series.
 
 Each feature records the release that brought it, which `proctor version --features` prints beside its name. Validation finds only the uses the specification set shows, and [Features](../reference/features.md) says for each feature whether it does; for one it doesn't find, such as a check Proctor makes, a flag or a binding key, name a release that has it by hand. Besides `proctor.yaml`, the manifest and the specifications, it reads:
 

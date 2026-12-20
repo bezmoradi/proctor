@@ -1,7 +1,5 @@
 # Proctor
 
-Every Proctor release keeps working as published. A new minor release may rename or remove a command, flag, configuration key, specification field or rule, a patch release breaks nothing, and older releases get no fixes. Your project names the release series it's written for (`requires.proctor: "0.24"`), or the lowest release of it with every feature it uses (`"0.24.2"`), and a release of another series, or an earlier one, refuses it, so a new release changes nothing for you until you install it and make the edits its release notes list ([Requirements](docs/guides/install.md#requirements)).
-
 Proctor checks that an application still does what people agreed it should do, and refuses to report a pass when the agreement itself was quietly changed. It is for codebases where AI coding agents change the code, the tests and the test configuration in the same pull request.
 
 - The expected behavior lives in YAML specifications under a protected folder, and people approve changes to them through code-owner review.
@@ -55,6 +53,8 @@ curl -fsSL https://github.com/bezmoradi/proctor/releases/latest/download/install
 
 The script runs on linux and darwin, amd64 and arm64, checks the archive's SHA-256, and installs `proctor`, its drivers, the simulators, `proctor-sandbox` and `proctor-spy` into `~/.local/bin`. [Installation](docs/guides/install.md) covers verifying the script first, other folders, updating, pinning a release in CI and `requires`.
 
+Every Proctor release keeps working as published. A new minor release may rename or remove a command, flag, configuration key, specification field or rule, a patch release breaks nothing, and older releases get no fixes. Your project names the release series it's written for (`requires.proctor: "0.24"`), or the lowest release of it with every feature it uses (`"0.24.2"`), and a release of another series, or an earlier one, refuses it, so a new release changes nothing for you until you install it and make the edits [Upgrading](docs/guides/upgrading.md) lists ([Requirements](docs/guides/install.md#requirements)).
+
 ## Quick start
 
 With Proctor installed, from your application's repository root:
@@ -63,14 +63,14 @@ With Proctor installed, from your application's repository root:
 proctor init
 ```
 
-It writes a starting `proctor/` folder with five files and prints the next steps, with links to the CI setup and to [instructions for coding agents](docs/guides/agents.md#instructions-for-agentsmd-and-claudemd). It reads no Git and contacts nothing. It refuses (exit 3) when any of the five files exists, when `proctor/` or a folder in it is a symbolic link or not a folder, and when run below a Git repository's root; it writes nothing when it fails (exit 2). In a folder named `my-api`:
+It writes a starting `proctor/` folder with five files and prints the next steps, with links to the CI setup and to [instructions for coding agents](docs/guides/agents.md#instructions-for-agentsmd-and-claudemd). It runs no Git and contacts nothing; it only looks for a `.git` folder. It refuses (exit 3) when any of the five files exists, when `proctor/` or a folder in it is a symbolic link or not a folder, and when run below a Git repository's root; it writes nothing when it fails (exit 2). In a folder named `my-api`:
 
 ```yaml
 # proctor/proctor.yaml
 project: my-api
 manifest: manifest.yaml
 requires:
-  proctor: "0.24"   # the lowest release with every feature these files use, in the series of the proctor that ran init
+  proctor: "0.24"   # the release series of the proctor that ran init
 drivers:
   http: { official: http }
 identities:

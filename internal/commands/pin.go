@@ -91,7 +91,7 @@ func newDriversCleanCmd(stdout, stderr io.Writer) *cobra.Command {
 	return &cobra.Command{
 		Use:   "clean",
 		Short: "Remove the home folders that drivers in their images keep between local runs, such as Go's build cache",
-		Long: `Local runs, validate, mutate, approve and drivers pin keep the home folder of each repository
+		Long: `Local runs, validate, mutate, discover, approve and drivers pin keep the home folder of each repository
 driver that runs in its image, keyed by the repository, the driver's name and its image, in this
 user's cache folder, so the next run starts warm. This removes all of them. Authoritative runs
 never use these folders.`,

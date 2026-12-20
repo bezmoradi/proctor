@@ -2,7 +2,7 @@
 
 ## Validation
 
-There is no warning level. Every validation finding fails the command. A step can waive EXE-07, EXE-09, FIX-05 or HTTP-09, and only with a written reason, `waive: { <rule>: <reason> }`, such as `waive: { EXE-07: the session it opens lives only in the page }`. The reason must say why the rule doesn't matter there: validation refuses one shorter than 10 characters, not counting spaces around it, under the waived rule's ID. `proctor diff` lists each added waiver as a weakening.
+Every validation finding fails the command, except EXE-19's warning on a `contains` that checks part of a sentence, which changes neither the result nor the exit code ([Rules](rules.md)). A step can waive EXE-07, EXE-09, FIX-05 or HTTP-09, and only with a written reason, `waive: { <rule>: <reason> }`, such as `waive: { EXE-07: the session it opens lives only in the page }`. The reason must say why the rule doesn't matter there: validation refuses one shorter than 10 characters, not counting spaces around it, under the waived rule's ID. `proctor diff` lists each added waiver as a weakening.
 
 Validation requires:
 
@@ -76,6 +76,7 @@ Besides those, three matchers check text and change:
 
 ```yaml
 expect:
+  equal: { $.status: 200 }
   matches: { "$.headers.x-request-id[0]": "[0-9a-f]{16}", "$.body.order": "o-${run.id}-[0-9]+" }
   excludes: { "$.body_text": [/workspace, "https://", "@"] }
   differs: { "$.headers.x-request-id[0]": "${first_id}" }
@@ -249,7 +250,8 @@ A webhook signed the way Stripe signs one, over its timestamp and its exact body
     headers:
       Stripe-Signature: 't=${time.now:epoch},v1=${hmac.sha256(secret.webhook_key, time.now:epoch, ".", with.body_text)}'
     body_text: '{"id":"evt_${run.id}","type":"invoice.paid"}'
-  expect: { equal: { $.status: 200 } }
+  expect: { equal: { $.status: 200, $.body.received: true } }
+# ... and a later step that reads what the event changed (EXE-07)
 ```
 
 The `with.body_text` part signs the text the http driver sends as it is; a JSON `body` is serialized by the driver, so sign a `body_text` instead. GitHub's `X-Hub-Signature-256` is `sha256=${hmac.sha256(secret.<name>, with.body_text)}`. Proctor computes a signature just before the step is sent, so the key reaches no driver, and hides the signature like a secret in the terminal, the report and transcripts (`[redacted]`), though it isn't searched for in telemetry or the application's log. A signature may stand only in `with`. Validation refuses (exit 3) a malformed signature, a key that isn't `secret.<name>` and a `with.<argument>` that the step's `with` doesn't hold as text, or that holds a signature itself (EXE-02), and a secret `proctor.yaml` doesn't declare (AUTH-07). The key is the secret's text as it is: a scheme that signs with a decoded key, such as base64 after a prefix, needs the decoded key as the secret. Feature `references.hmac`.
@@ -322,6 +324,7 @@ relations:
   do: files.tree
   with: { root: data, path: config }
   expect:
+    equal: { $.exists: true }
     any: { $.entries: { path: settings.json, type: file } }
 - id: remove
   do: cli.run

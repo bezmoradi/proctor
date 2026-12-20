@@ -139,7 +139,7 @@ drivers:
     official: mongodb
     policy:
       connections:
-        app: { database: shop, collections: [orders, users], timeout: 5s }
+        app: { database: shop, collections: [orders, receipts], timeout: 5s }
 ```
 
 ```yaml
@@ -340,7 +340,15 @@ The ready check sends `PING` and counts a `NOPERM` answer to it as the server be
 
 ### Pub/Sub
 
-A message published on a channel reaches only the clients subscribed at that moment, so subscribe before the act: `redis.subscribe` opens a subscription, a handle named with `as`, and `redis.messages` on it (`on`) answers with what it has received since.
+A message published on a channel reaches only the clients subscribed at that moment, so subscribe before the act: `redis.subscribe` opens a subscription, a handle named with `as`, and `redis.messages` on it (`on`) answers with what it has received since. A relation makes the read the state check of the request that changed the role:
+
+```yaml
+# proctor/proctor.yaml
+relations:
+  - act: { driver: http, target: "/api/roles/{}" }
+    shows:
+      - { driver: redis, target: channel/cache.invalidate }
+```
 
 ```yaml
 - id: listen
@@ -352,7 +360,7 @@ A message published on a channel reaches only the clients subscribed at that mom
   do: http.request
   identity: admin
   with: { method: PUT, path: "/api/roles/r-${run.id}", body: { permissions: [orders.read] } }
-  expect: { equal: { $.status: 200 } }
+  expect: { equal: { $.status: 200, $.body.permissions: [orders.read] } }
 - id: broadcast
   do: redis.messages
   on: invalidations

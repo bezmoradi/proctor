@@ -58,6 +58,7 @@ Every place that takes a selector, `fill`'s and `click`'s `selector`, `click`'s 
 A malformed role or text selector, such as `role=Button` or `text=` with nothing after it, is refused (BROWSER-03, BROWSER-04 for `wait_for`). Each of them, like a CSS selector, must pick one element ([One element per selector](#one-element-per-selector)).
 
 ```yaml
+# ... a step that opened the page with as: page
 - id: log-out
   do: web.click
   on: page
@@ -76,6 +77,7 @@ A browser step never chooses among several elements for you. `fill`'s and `click
 - Each of `page`'s `selectors` reads one element: `count` is 1 when the selector picks its element and 0 when it picks none, and `text`, `visible` and `attributes` are that element's. To count a list, or to check that every match is gone, name the selector under `counts` instead: it counts every match, never reads one, and takes no `nth` (BROWSER-03). Under `eventually`, a sample in which one of `selectors` matches several elements ends the step ERROR, as any driver error does.
 
 ```yaml
+# ... a step that opened the page with as: page
 - id: cart
   do: web.page
   on: page
@@ -100,6 +102,7 @@ Without an authenticator, a page's `navigator.credentials.create` or `get` waits
 - `browser.authenticator` changes nothing on the server, so it needs no state check and refuses an EXE-07 waiver (EXE-07). Like `browser.page`, `browser.credentials` reads the browser, so it never counts as a state check.
 
 ```yaml
+# ... a step that opened the page with as: page, signed in as ada-${run.id}
 - id: authenticator
   do: web.authenticator
   on: page
@@ -115,7 +118,7 @@ Without an authenticator, a page's `navigator.credentials.create` or `get` waits
   expect: { equal: { $.count: 1, "$.credentials[0].rp_id": localhost } }
 - id: on-the-server
   do: db.query
-  with: { connection: app, query: "select count(*) as n from passkeys where rp_id = 'localhost'" }
+  with: { connection: app, query: "select count(*) as n from passkeys where rp_id = 'localhost' and user_name = $1", args: ["ada-${run.id}"] }
   expect: { equal: { "$.rows[0].n": 1 } }
 ```
 
@@ -148,7 +151,7 @@ Without an authenticator, a page's `navigator.credentials.create` or `get` waits
   do: web.clock
   on: page
   with: { advance: 13m }
-  waive: { EXE-07: the refreshed token lives only in the page, which the next step reads }
+  waive: { EXE-07: "the refreshed token lives only in the page, which the next step reads" }
   expect: { at_least: { $.fired: 1 } }
 - id: refreshed
   do: web.page

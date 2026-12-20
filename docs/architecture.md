@@ -1,6 +1,6 @@
 # Architecture
 
-`proctor` is one Go program. It reads the protected inputs, checks them, and runs each step through a driver: a separate program it starts and speaks to with JSON-RPC 2.0 over the driver's stdin and stdout ([Driver protocol](reference/driver-protocol.md)). Drivers send every step's requests and queries. `proctor` itself contacts only GitHub (the update check, and in authoritative mode the OIDC keys and the CODEOWNERS API) and, with `app_logs.otel`, the `proctor-sim-otel` receiver.
+`proctor` is one Go program. It reads the protected inputs, checks them, and runs each step through a driver: a separate program it starts and speaks to with JSON-RPC 2.0 over the driver's stdin and stdout ([Driver protocol](reference/driver-protocol.md)). Drivers send every step's requests and queries. `proctor` itself contacts only GitHub (the update check, and in authoritative mode the OIDC keys and the CODEOWNERS API) and, with `app_logs.otel`, the `proctor-sim otel` receiver.
 
 ## A run
 
@@ -32,6 +32,7 @@ In local mode, `commands` runs the environment's scripts (`lifecycle`), one runn
 | `internal/transcript`, `internal/applogs` | Approved transcripts, and reading, checking and approving application logs |
 | `internal/protdiff` | The semantic diff of protected changes and weakenings |
 | `internal/gitrepo`, `internal/github` | Reading Git objects; GitHub's OIDC token and CODEOWNERS API |
+| `internal/toolpath` | In authoritative mode, the `PATH` Proctor searches and gives drivers and environment scripts, with the checkout's and the binding's `programs` folders taken off it, and the check that `git`, `docker`, `ps` and repository drivers come from outside them (MODE-09) |
 | `internal/lifecycle` | [Environment scripts](guides/environments.md) and their `PROCTOR_ENV_FILE`, instance slots, and the queue order of the files instances take |
 | `internal/workcopy` | The copy of the working tree that `mutate` and `discover` run in, and its environment scripts brought up and down |
 | `internal/mutate`, `internal/mutreport` | Mutation runs and the HTML report |
@@ -46,7 +47,7 @@ In local mode, `commands` runs the environment's scripts (`lifecycle`), one runn
 | `drivers/<name>/` | The official drivers, one Go module each (`browser`, `cassandra`, `cli`, `compose`, `desktop`, `docker`, `dynamodb`, `fake`, `fs`, `grpc`, `http`, `kafka`, `lambda`, `mcp`, `mongodb`, `mysql`, `otel`, `postgres`, `rabbitmq`, `redis`, `sqlite`, `sqs`, `totp`, `ws`) |
 | `drivers/cli/cmd/proctor-sandbox/`, `drivers/cli/sandbox/` | `proctor-sandbox`, which runs a cli command in a locked-down container, and its options, which the cli driver reads too to prove `sandbox` ([proctor-sandbox](reference/drivers/programs.md#proctor-sandbox)) |
 | `protocol/` | The Go module `github.com/bezmoradi/proctor/protocol`, Proctor's own implementation of the [driver protocol](reference/driver-protocol.md), shared by `proctor` and the official drivers and not offered to drivers outside this repository, which implement the protocol themselves ([Writing a driver](guides/repository-drivers.md#writing-a-driver)); `protocol/simprobe/` is the `not_a_sim` probe the drivers of an application share ([Fakes standing in for the application](reference/drivers/fakes.md#fakes-standing-in-for-the-application)); `protocol/fakerec/` is the scope, filter and answer of a fake's read, which the sims and the fake driver share ([Reading what a fake received](reference/drivers/fakes.md#reading-what-a-fake-received)); `protocol/cmd/proctor-driver-testops/` is a driver with test operations (`echo`, `fail`, `sleep`, `open`, `poke`, `die`) that no release ships |
-| `simulators/` | One Go module: `proctor-sim`, run as `proctor-sim MODE`, with a package per mode: `http`, `ws`, `grpc`, `oidc`, `mail` and `ses`, the fakes the fake driver reads, and `otel`, the OTLP/HTTP receiver the otel driver reads ([The sim program](reference/drivers/fakes.md#the-sim-program)) |
+| `simulators/` | One Go module: `proctor-sim`, run as `proctor-sim MODE`, with a package per mode: `http`, `ws`, `grpc`, `oidc`, `mail`, `ses` and `mcp`, the fakes the fake driver reads, and `otel`, the OTLP/HTTP receiver the otel driver reads ([The sim program](reference/drivers/fakes.md#the-sim-program)) |
 | `scripts/build.sh` | Builds `proctor`, its drivers, the simulators, `proctor-sandbox` and `proctor-spy`, and the Linux simulators and `proctor-spy` for containers |
 | `scripts/release.sh`, `scripts/check-patch-release.sh`, `.github/workflows/release.yml` | Builds the release archives; refuses a patch release that holds a pull request not labelled `not-breaking`; drafts a release from a `v*` tag on main |
 | `scripts/install.sh`, `scripts/release-install.sh` | The install script's template, which refuses to run; `release.sh` renders it into the release with the version and the archives' checksums |

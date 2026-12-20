@@ -25,10 +25,19 @@ In short:
 # proctor/specs/users.yaml
 tables:
   - id: USR-T01
-    name: a user with a name of 1 to 100 characters is created
-    do: api.request
-    with: { method: POST, path: /users, body: { name: "${row.name}" } }
-    expect: { equal: { $.status: 201 } }
+    name: a user with a name of 1 to 100 characters is created and reads back
+    steps:
+      - id: create
+        do: api.request
+        identity: admin
+        with: { method: POST, path: /users, body: { name: "${row.name}" } }
+        expect: { equal: { $.status: 201, $.body.data.name: "${row.name}" } }
+        save: { user: $.body.data.id }
+      - id: read
+        do: api.request
+        identity: admin
+        with: { method: GET, path: "/users/${user}" }
+        expect: { equal: { $.status: 200, $.body.data.name: "${row.name}" } }
     columns: [case, name]
     rows:
       - [USR-T01-a, Ada]
@@ -198,6 +207,7 @@ In a sequence, make that read an operation of its own, so the generator puts it 
 
 ```yaml
 # proctor/specs/ui.yaml: UI-001 opens the page in its setup; load, save and reset are clicks
+# ... UI-001's setup and its load, save and reset steps
       - id: look
         do: web.page
         on: page
@@ -207,6 +217,9 @@ In a sequence, make that read an operation of its own, so the generator puts it 
           equal: { $.selectors.status.count: 1 }
           excludes: { $.selectors.status.text: Saving }
           length: { $.failed_requests: 0, $.console_errors: 0 }
+```
+
+```yaml
 # proctor/discovery.yaml
 sequences:
   - id: UI-SEQ
@@ -238,9 +251,9 @@ faults:
 
 ```yaml
 # the step added first to USR-001 for avatars-down
-{ id: discover-fault, do: avatars.fail, as: discover_fault, with: { route: avatar, status: 503 }, expect: { equal: { $.active: true } }, save: { discover_fault_mark: $.last_seq } }
+- { id: discover-fault, do: avatars.fail, as: discover_fault, with: { route: avatar, status: 503 }, expect: { equal: { $.active: true } }, save: { discover_fault_mark: $.last_seq } }
 # and the step added first to its cleanup
-{ id: discover-fault-fired, do: avatars.received, with: { after: "${discover_fault_mark}", where: { $.fault: true } }, expect: { present: [$.count] }, eventually: { within: 1s } }
+- { id: discover-fault-fired, do: avatars.received, with: { after: "${discover_fault_mark}", where: { $.fault: true } }, expect: { present: [$.count] }, eventually: { within: 1s } }
 ```
 
 The steps' ids, the handle and the saved mark get `-1`, `_1` and so on when the scenario already uses them. Every check of the drivers but EXE-07 still runs ([How a run goes](#how-a-run-goes)), so arguments the fake refuses, such as a `fail` with status 200 (FAKE-01), or an operation the fake's mode doesn't have, discard that run with the fake's reason. Faults run one at a time, each in a scenario of its own, and the fault lasts until that scenario ends.
@@ -348,7 +361,7 @@ An agent proposes entries and a code owner approves them, as for any change to `
 | 2 | `error` | `prepare`, `up` or `down` failed, the reference's included, or what the campaign runs couldn't run |
 | 3, 4 | `invalid`, `integrity_violation` | as `validate`, a refused flag or configuration, or a configuration the drivers refuse when they start; and 4 when a later run is refused for an integrity violation, whatever else happened ([How a run goes](#how-a-run-goes)) |
 
-A table without `max_discard` has no limit on its discards, but a seed of it whose every row was discarded is still inconclusive. The summary line says what was searched and nothing more, with a part for each part of the campaign, in the order the list at the top of this page gives, each after a semicolon, such as `found no counterexample in 58 generated cases that ran, from seeds 1, 2, 3; ran 3 of 3 scenario(s) with a fault: 3 as expected, 0 counterexample(s), 0 unexercised`: no result is a claim of coverage or correctness. When the run stops before any part gives a result, such as when `up` fails, the summary line is `no part ran:` and the first reason the run is inconclusive, such as `no part ran: the up script exited 1; see …/discover.up.log`. Each table lists, per seed, the rows requested, generated, duplicate, discarded, run (passed and failed) and not run, each `required` class as exercised or not, and its first discards with their reasons; each other part lists its own results; `--json` and `--report` give every field ([The discover report](../reference/reports.md#the-discover-report)).
+A table without `max_discard` has no limit on its discards, but a seed of it whose every row was discarded is still inconclusive. The summary line, the report's `summary`, which the terminal prints above `RESULT:` with its first letter in capitals, such as `Found no counterexample in …`, says what was searched and nothing more, with a part for each part of the campaign, in the order the list at the top of this page gives, each after a semicolon, such as `found no counterexample in 58 generated cases that ran, from seeds 1, 2, 3; ran 3 of 3 scenario(s) with a fault: 3 as expected, 0 counterexample(s), 0 unexercised`: no result is a claim of coverage or correctness. When the run stops before any part gives a result, such as when `up` fails, the summary line is `no part ran:` and the first reason the run is inconclusive, such as `no part ran: the up script exited 1; see …/discover.up.log`. Each table lists, per seed, the rows requested, generated, duplicate, discarded, run (passed and failed) and not run, each `required` class as exercised or not, and its first discards with their reasons; each other part lists its own results; `--json` and `--report` give every field ([The discover report](../reference/reports.md#the-discover-report)).
 
 ## Replaying and promoting
 

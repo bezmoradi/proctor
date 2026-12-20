@@ -7,12 +7,18 @@
 secrets: [alice_totp]
 drivers:
   totp: { official: totp }
+```
+
+```yaml
 # the binding
 secrets:
   alice_totp: { env: ALICE_TOTP_SEED }
 drivers:
   totp: {}
-# a specification
+```
+
+```yaml
+# a scenario's steps
 - id: code
   do: totp.code
   with: { seed: "${secret.alice_totp}" }
@@ -22,7 +28,8 @@ drivers:
   do: http.request
   identity: anonymous
   with: { method: POST, path: /mfa/verify, body: { code: "${code}" } }
-  expect: { equal: { $.status: 200 } }
+  expect: { equal: { $.status: 200, $.body.verified: true } }
+# ... and a later step that reads the session the code started
 ```
 
 - Arguments: exactly one of `seed`, the shared secret in base32 (RFC 4648; either case, spaces and `=` padding ignored, at least 80 bits), and `uri`, an `otpauth://totp/` URI that carries it as `secret=` and may set `algorithm` (`SHA1`, `SHA256` or `SHA512`), `digits` (6 to 8) and `period` (1 to 3600 seconds), its other parameters ignored, such as a value an enrolment step saved with `secret: true`. With `seed`, `algorithm`, `digits` and `period` are arguments of their own, written as values; they default to `SHA1`, 6 and 30. Both `seed` and `uri` take a [declared secret](../specifications.md#where-a-secret-may-stand), which reaches the driver in the clear and is hidden everywhere Proctor writes; a secret in any other argument is refused (exit 3, AUTH-07).
