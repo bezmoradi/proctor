@@ -1063,3 +1063,31 @@ scenarios:
         with: { command: commands-proctor, args: [env, --bogus] }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor env: unknown flag: --bogus\nRun 'proctor env --help' for usage.\n" }
+
+  - id: CMD-034
+    name: the long help of report verdict, ci approval, env and sims download wraps every line at 96 characters, and env's help says which instances env status lists as the reference does
+    steps:
+      - id: verdict
+        do: cli.run
+        with: { command: commands-proctor, args: [report, verdict, --help] }
+        expect:
+          equal: { $.exit_code: 0, $.stderr_text: "" }
+          matches: { $.stdout_text: "\\A(?:[^\\n]{0,96}\\n)+Usage:(?s:.*)" }
+      - id: approval
+        do: cli.run
+        with: { command: commands-proctor, args: [ci, approval, --help] }
+        expect:
+          equal: { $.exit_code: 0, $.stderr_text: "" }
+          matches: { $.stdout_text: "\\A(?:[^\\n]{0,96}\\n)+Usage:(?s:.*)" }
+      - id: sims
+        do: cli.run
+        with: { command: commands-proctor, args: [sims, download, --help] }
+        expect:
+          equal: { $.exit_code: 0, $.stderr_text: "" }
+          matches: { $.stdout_text: "\\A(?:[^\\n]{0,96}\\n)+Usage:(?s:.*)" }
+      - id: env
+        do: cli.run
+        with: { command: commands-proctor, args: [env, --help] }
+        expect:
+          equal: { $.exit_code: 0, $.stderr_text: "" }
+          matches: { $.stdout_text: "\\A(?:[^\\n]{0,96}\\n)+Usage:(?s:.*)\\n  status +List the project's instances that are kept up, left up by a run that never ran its down, or held by a run\\n  up (?s:.*)" }

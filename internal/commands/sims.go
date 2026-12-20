@@ -31,11 +31,11 @@ They come from beside proctor when they are there: a Linux release's own on that
 or the proctor-sims-linux-ARCH folder scripts/build.sh cross-builds. Otherwise they come from
 this release's archive, which is downloaded and not kept.
 
-Without DIR, it prints that folder beside proctor, or else a folder in this user's cache
-folder, proctor/sims/VERSION/linux-ARCH, downloading into it only when a program there is
-missing or doesn't match. Every call checks the programs again. With DIR, it writes the
-programs into DIR, making the folder (mode 0700) when it doesn't exist, and nothing is written
-unless every one matches. Only the path goes to standard output.
+Without DIR, it prints that folder beside proctor, or else a folder in this user's cache folder,
+proctor/sims/VERSION/linux-ARCH, downloading into it only when a program there is missing or
+doesn't match. Every call checks the programs again. With DIR, it writes the programs into DIR,
+making the folder (mode 0700) when it doesn't exist, and nothing is written unless every one
+matches. Only the path goes to standard output.
 
 A build made without scripts/build.sh holds no checksums and refuses. See
 docs/reference/drivers/fakes.md#simulators-in-containers.`,

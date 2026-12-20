@@ -32,8 +32,8 @@ func newEnvCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "env",
 		Short: "Start, stop and list instances of proctor.yaml's environment that stay up between runs",
-		Long: `Starts an instance of the environment that proctor.yaml's environment scripts define and
-leaves it up, so proctor run --reuse-instance N runs against it as often as needed, and stops it again.
+		Long: `Starts an instance of the environment that proctor.yaml's environment scripts define and leaves
+it up, so proctor run --reuse-instance N runs against it as often as needed, and stops it again.
 The scripts run exactly as proctor run runs them: the same instance numbers, folders, variables,
 logs and recovery of an instance whose last run never ran down. See docs/guides/environments.md.`,
 		Args: noArgs,
@@ -157,7 +157,7 @@ func newEnvStatusCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o envOptions
 	cmd := &cobra.Command{
 		Use:         "status",
-		Short:       "List the project's instances that are up, kept up or left up",
+		Short:       "List the project's instances that are kept up, left up by a run that never ran its down, or held by a run",
 		Args:        noArgs,
 		Annotations: map[string]string{refusesFlagValuesItself: "env status"},
 		RunE: func(cmd *cobra.Command, args []string) error {

@@ -48,38 +48,38 @@ func newCIApprovalCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "approval",
 		Short: "Print whether a code owner approved this GitHub Actions job's pull request head, as JSON for run --approved-head",
-		Long: `Reads the job's event as run --github-event does, counts the protected changes between the base and
-the checked-out commit from Git objects, as proctor diff does, and the files a cli command's program
-or fixed args name that it changes, protected or not, as run's INT-23 check does, and the files
-outside the protected paths that gain a lint or type-check suppression, as run's INT-26 check does,
-and asks GitHub's API, with GITHUB_TOKEN, whether the pull request head is approved:
+		Long: `Reads the job's event as run --github-event does, counts the protected changes between the base
+and the checked-out commit from Git objects, as proctor diff does, and the files a cli command's
+program or fixed args name that it changes, protected or not, as run's INT-23 check does, and
+the files outside the protected paths that gain a lint or type-check suppression, as run's
+INT-26 check does, and asks GitHub's API, with GITHUB_TOKEN, whether the pull request head is
+approved:
 
   - by review: every changed protected file, or, when there is none, every changed file a cli
     command names, and every file that gains a suppression, has an approval of the head itself,
     the reviewer's latest review, by a user its rule in the base commit's CODEOWNERS names, a
     named or suppressing file no rule gives an owner counting as owned by proctor.yaml's owners,
-    since proctor.yaml declares the command and the protected files; a file a team owns
-    counts when the base branch's rules require code-owner review, at least one approval and
-    dismissal of stale approvals, and GitHub's review decision for the head is APPROVED, since a
-    job's token can't list a team's members;
-  - by label, with --label NAME: the label is on the pull request, and the last time it was added
-    was by an allowed actor (--owner LOGIN, or else a user CODEOWNERS names for every file review
-    would count), after the head was pushed: after this workflow's first run for the head since
-    the pull request was opened and since its last force push.
+    since proctor.yaml declares the command and the protected files; a file a team owns counts
+    when the base branch's rules require code-owner review, at least one approval and dismissal
+    of stale approvals, and GitHub's review decision for the head is APPROVED, since a job's
+    token can't list a team's members;
+  - by label, with --label NAME: the label is on the pull request, and the last time it was
+    added was by an allowed actor (--owner LOGIN, or else a user CODEOWNERS names for every file
+    review would count), after the head was pushed: after this workflow's first run for the head
+    since the pull request was opened and since its last force push.
 
 A merge group is approved, since only pull requests that met the branch's rules join one, and a
 tested commit that changes neither a protected file nor one a cli command names, and adds no
 suppression, needs no approval. It prints one JSON object: approved_head, the commit for run
 --approved-head, or null with reason; how (review, label or merge_group), by, at,
-protected_changes and suppression_files. The token needs
-contents: read and pull-requests: read, and actions: read with --label. GITHUB_API_URL and
-GITHUB_GRAPHQL_URL name the API.
+protected_changes and suppression_files. The token needs contents: read and pull-requests: read,
+and actions: read with --label. GITHUB_API_URL and GITHUB_GRAPHQL_URL name the API.
 
 Exit codes: 0 decided, approved or not; 2 GitHub's API failed; 3 a bad flag, such as a -c that
-isn't a clean path (MODE-01), a bad event or variable (MODE-07), or a tested proctor.yaml of another release series (INT-22); 4 the checkout
-doesn't match the event (INT-09), the clone lacks a commit (INT-08), or the tested commit's
-proctor.yaml can't be read, under the rule validate gives, or its cli policy can't (INT-23).
-See docs/guides/ci-github.md.`,
+isn't a clean path (MODE-01), a bad event or variable (MODE-07), or a tested proctor.yaml of
+another release series (INT-22); 4 the checkout doesn't match the event (INT-09), the clone
+lacks a commit (INT-08), or the tested commit's proctor.yaml can't be read, under the rule
+validate gives, or its cli policy can't (INT-23). See docs/guides/ci-github.md.`,
 		Example: `  approved=$(proctor ci approval --label review-override --owner octocat | jq -r '.approved_head // empty')`,
 		Args:    noArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {

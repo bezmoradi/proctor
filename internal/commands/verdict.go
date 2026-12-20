@@ -42,12 +42,13 @@ passed: the expected mode, result passed with exit code 0, not aborted, not a se
 scenarios, at least one scenario and every one PASS, no violation or error, every proof a driver
 reports proven unless --allow-unproven names it, and in authoritative mode a verified workflow
 identity for the tested commit, run and attempt the report names, and no changed protected file
-that no CODEOWNERS rule at the base gives an owner. The flags add what the report must match. It prints every condition the report doesn't meet, as
-::error:: lines when GITHUB_ACTIONS is true. When every job in --needs that didn't succeed was cancelled, it
-says in one line that the run was cancelled, without reading the report, and rejects it.
+that no CODEOWNERS rule at the base gives an owner. The flags add what the report must match. It
+prints every condition the report doesn't meet, as ::error:: lines when GITHUB_ACTIONS is true.
+When every job in --needs that didn't succeed was cancelled, it says in one line that the run
+was cancelled, without reading the report, and rejects it.
 
-Exit codes: 0 accepted, 1 rejected, 3 a report that can't be read as one or a bad flag.
-See docs/guides/ci-github.md.`,
+Exit codes: 0 accepted, 1 rejected, 3 a report that can't be read as one or a bad flag. See
+docs/guides/ci-github.md.`,
 		Example: `  proctor report verdict "$RUNNER_TEMP/report/report-$GITHUB_RUN_ATTEMPT.json" --github --needs "$NEEDS" --proctor-version "$PROCTOR_VERSION"
   proctor report verdict report.json --mode local --commit "$(git rev-parse HEAD)"`,
 		Args: cobra.ArbitraryArgs,

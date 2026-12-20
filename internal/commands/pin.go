@@ -89,10 +89,10 @@ func newDriversCleanCmd(stdout, stderr io.Writer) *cobra.Command {
 	return &cobra.Command{
 		Use:   "clean",
 		Short: "Remove the home folders that drivers in their images keep between local runs, such as Go's build cache",
-		Long: `Local runs, validate, mutate, approve and drivers pin keep the home folder of each
-repository driver that runs in its image, keyed by the repository, the driver's name and
-its image, in this user's cache folder, so the next run starts warm. This removes all of
-them. Authoritative runs never use these folders.`,
+		Long: `Local runs, validate, mutate, approve and drivers pin keep the home folder of each repository
+driver that runs in its image, keyed by the repository, the driver's name and its image, in this
+user's cache folder, so the next run starts warm. This removes all of them. Authoritative runs
+never use these folders.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir, found, err := runner.CleanHomeCache()
@@ -115,12 +115,12 @@ func newDriversPinCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "pin [NAME...]",
 		Short: "Resolve each repository driver's image tag to its digest, check that the driver starts in it, and write the digest",
-		Long: `Reads the tag of each repository driver's image (or each one named), such as
-python:3.13-slim, from its registry with docker buildx imagetools, and takes the digest
-of what the tag names now. It pulls that digest, starts the driver in it as
---drivers-in-images does, with the driver's folder mounted, and checks its hello. Then it
-writes <name>:<tag>@sha256:<digest> into drivers.<name>.image, changing nothing else in
-proctor.yaml. It is refused when CI or GITHUB_ACTIONS is set.`,
+		Long: `Reads the tag of each repository driver's image (or each one named), such as python:3.13-slim,
+from its registry with docker buildx imagetools, and takes the digest of what the tag names now.
+It pulls that digest, starts the driver in it as --drivers-in-images does, with the driver's
+folder mounted, and checks its hello. Then it writes <name>:<tag>@sha256:<digest> into
+drivers.<name>.image, changing nothing else in proctor.yaml. It is refused when CI or
+GITHUB_ACTIONS is set.`,
 		Example: `  proctor drivers pin
   proctor drivers pin k8s`,
 		Annotations: map[string]string{refusesFlagValuesItself: "drivers pin"},
