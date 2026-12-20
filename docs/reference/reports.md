@@ -107,7 +107,7 @@ Every document has `result`, the outcome's name, and `exit_code`, the [exit code
 
 ### Errors
 
-A command that refuses, or stops on an error, writes its messages on stderr, and with `--json` also lists them in the document's `errors`, a list of text: each message without its `proctor <command>: ` prefix. A message that reports a rule's finding starts with the rule's ID, such as `INT-08: commit "nope" isn't in this repository; check the name, or fetch the commit`; one that only names the rule it follows ends with it, such as `(ENV-06)`.
+A command that refuses, or stops on an error, writes its messages on stderr, and with `--json` also lists them in the document's `errors`, a list of text: each message without the `proctor <command>:` that starts its line on stderr. A message that reports a rule's finding starts with the rule's ID, such as `INT-08: commit "nope" isn't in this repository; check the name, or fetch the commit`; one that only names the rule it follows ends with it, such as `(ENV-06)`.
 
 A command refused before it starts, for a flag it doesn't know or whose value it can't take, an argument it doesn't take, or a nearest `proctor/proctor.yaml` it can't look for ([Commands and flags](cli.md#commands-and-flags)), writes the same document as a command that refuses once started: `run`, `mutate` and `discover` what a refused `run` writes, in `--report` too when that path can be written, an `env` command the env report, `drivers pin` the pin report, and `validate`, `diff`, `report show` and `version` only `result`, `exit_code` and `errors`.
 
@@ -618,7 +618,7 @@ Each catalogue entry: `id`, `requirement`, `result` (`checked` when a check pass
 |---|---|---|---|
 | `command` | text | | `env up`, `env down` or `env status` |
 | `result`, `exit_code` | text, number | | as in the run report: `passed` and 0 when the command did what it was asked |
-| `errors` | list of text | when there are any | each message the command wrote on stderr, such as a refusal or a script that failed, without its `proctor env <command>:` prefix |
+| `errors` | list of text | when there are any | each message the command wrote on stderr, such as a refusal or a script that failed ([Errors](#errors)) |
 | `instances` | object | `env up` once it took a number; `env down` once it read the configuration | [Instances](#instances): `env up`'s one instance, with `kept: true` once it is kept up, and each instance `env down` ran `down` for, none when nothing was kept up; `specifications` is empty |
 | `status` | list of objects | `env status`, when it read the configuration | each of the project's instances that is up, below; empty when none is |
 
