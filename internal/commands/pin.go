@@ -78,7 +78,7 @@ func newDriversCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "drivers",
 		Short: "Work with the repository drivers in proctor.yaml",
-		Args:  cobra.NoArgs,
+		Args:  noArgs,
 		RunE:  parentHelp(stderr),
 	}
 	cmd.AddCommand(newDriversPinCmd(stdout, stderr), newDriversCleanCmd(stdout, stderr))
@@ -93,7 +93,7 @@ func newDriversCleanCmd(stdout, stderr io.Writer) *cobra.Command {
 repository driver that runs in its image, keyed by the repository, the driver's name and
 its image, in this user's cache folder, so the next run starts warm. This removes all of
 them. Authoritative runs never use these folders.`,
-		Args: cobra.NoArgs,
+		Args: noArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir, found, err := runner.CleanHomeCache()
 			switch {

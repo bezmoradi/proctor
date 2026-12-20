@@ -1,0 +1,88 @@
+package commands
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/spf13/cobra"
+)
+
+func noArgs(_ *cobra.Command, args []string) error {
+	if len(args) == 0 {
+		return nil
+	}
+	return fmt.Errorf("takes no arguments, got %s", quotedArgs(args))
+}
+
+func atMostOneArg(name string) cobra.PositionalArgs {
+	return func(_ *cobra.Command, args []string) error {
+		if len(args) <= 1 {
+			return nil
+		}
+		return fmt.Errorf("takes at most one argument, %s, got %d: %s", name, len(args), quotedArgs(args))
+	}
+}
+
+func subcommandArgs(cmd *cobra.Command, args []string) error {
+	if len(args) == 0 {
+		return nil
+	}
+	return errors.New(noCommand(cmd, args[0]))
+}
+
+func noCommand(parent *cobra.Command, name string) string {
+	msg := fmt.Sprintf("no command %q", name)
+	if s := suggestion(parent, name, ""); s != "" {
+		msg += "; " + s
+	}
+	return msg
+}
+
+func suggestion(parent *cobra.Command, name, prefix string) string {
+	s := parent.SuggestionsFor(name)
+	for i := range s {
+		s[i] = prefix + s[i]
+	}
+	switch len(s) {
+	case 0:
+		return ""
+	case 1:
+		return "did you mean " + s[0] + "?"
+	}
+	return "did you mean " + strings.Join(s[:len(s)-1], ", ") + " or " + s[len(s)-1] + "?"
+}
+
+func quotedArgs(args []string) string {
+	q := make([]string, len(args))
+	for i, a := range args {
+		q[i] = fmt.Sprintf("%q", a)
+	}
+	return strings.Join(q, " ")
+}
+
+const suggestionDistance = 2
+
+func checkArgs(root *cobra.Command, stderr io.Writer) {
+	root.InitDefaultCompletionCmd()
+	for _, c := range root.Commands() {
+		if c.Name() == "completion" {
+			c.RunE = parentHelp(stderr)
+			for _, shell := range c.Commands() {
+				shell.Args = noArgs
+			}
+		}
+	}
+	checkSubcommandArgs(root)
+}
+
+func checkSubcommandArgs(cmd *cobra.Command) {
+	if cmd.HasSubCommands() {
+		cmd.Args = subcommandArgs
+		cmd.SuggestionsMinimumDistance = suggestionDistance
+	}
+	for _, sub := range cmd.Commands() {
+		checkSubcommandArgs(sub)
+	}
+}

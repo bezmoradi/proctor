@@ -17,7 +17,7 @@ func newVersionCmd(stdout, stderr io.Writer) *cobra.Command {
 		Example: `  proctor version
   proctor version --features
   proctor version --json`,
-		Args: cobra.NoArgs,
+		Args: noArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			switch {
 			case asJSON:

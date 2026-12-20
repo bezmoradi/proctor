@@ -15,7 +15,7 @@ func newSimsCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "sims",
 		Short: "Get this release's proctor-sim and proctor-spy for containers",
-		Args:  cobra.NoArgs,
+		Args:  noArgs,
 		RunE:  parentHelp(stderr),
 	}
 	var platform string
@@ -41,7 +41,7 @@ A build made without scripts/build.sh holds no checksums and refuses. See
 docs/reference/drivers/fakes.md#simulators-in-containers.`,
 		Example: `  sims=$(proctor sims download --platform "linux/$(docker version --format '{{.Server.Arch}}')")
   proctor sims download --platform linux/arm64 /tmp/proctor-sims`,
-		Args: cobra.RangeArgs(0, 1),
+		Args: atMostOneArg("DIR"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if platform == "" {
 				fmt.Fprintf(stderr, "proctor sims download: give --platform %s, the platform Docker runs\n", strings.Join(simPlatforms, " or "))

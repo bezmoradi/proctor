@@ -29,7 +29,7 @@ func newMutantsCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "mutants",
 		Short: "Draw proctor mutate's report as HTML pages",
-		Args:  cobra.NoArgs,
+		Args:  noArgs,
 		RunE:  parentHelp(stderr),
 	}
 	cmd.AddCommand(newMutantsHTMLCmd(stdout, stderr))

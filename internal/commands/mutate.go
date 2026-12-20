@@ -43,7 +43,7 @@ func newMutateCmd(stdout, stderr io.Writer) *cobra.Command {
   proctor mutate --mutants M-01,M-02 --report /tmp/mutate.json
   proctor mutate --mutants M-03 --only USR-001 --only USR-002
   proctor mutate --killed-by-only`,
-		Args:        cobra.NoArgs,
+		Args:        noArgs,
 		Annotations: map[string]string{refusesFlagValuesItself: "mutate"},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.set, o.badFlags = cmd.Flags().Changed, badFlagValues(cmd)

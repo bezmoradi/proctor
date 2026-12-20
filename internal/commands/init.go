@@ -47,7 +47,7 @@ func newInitCmd(stdout, stderr io.Writer) *cobra.Command {
 		Short: "Write a starting proctor/ folder in the current folder: proctor.yaml, the manifest, one specification and the environment scripts up.sh and down.sh",
 		Example: `  proctor init
   proctor init --project shop-api --base-url http://127.0.0.1:3000 --ready-path /healthz`,
-		Args: cobra.NoArgs,
+		Args: noArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.projectSet = cmd.Flags().Changed("project")
 			return exitWith(initRun(o, stdout, stderr))

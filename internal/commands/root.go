@@ -79,7 +79,7 @@ func Execute(args []string, stdout, stderr io.Writer) int {
 		return err
 	})
 	root.SetArgs(args)
-	err := root.Execute()
+	cmd, err := root.ExecuteC()
 	u.report(stderr)
 	var code exitCode
 	switch {
@@ -88,7 +88,8 @@ func Execute(args []string, stdout, stderr io.Writer) int {
 	case errors.As(err, &code):
 		return int(code)
 	default:
-		fmt.Fprintf(stderr, "proctor: %s\nRun 'proctor --help' for usage.\n", safe(err.Error()))
+		path := cmd.CommandPath()
+		fmt.Fprintf(stderr, "%s: %s\nRun '%s --help' for usage.\n", path, safe(err.Error()), path)
 		return exitInvalid
 	}
 }
@@ -141,6 +142,7 @@ Exit codes: 0 passed, 1 failed, 2 error, 3 invalid, 4 integrity violation.`,
 		newVersionCmd(stdout, stderr),
 	)
 	root.SetHelpCommand(newHelpCmd(stdout, stderr))
+	checkArgs(root, stderr)
 	recordGivenValues(root)
 	return root
 }
@@ -153,7 +155,13 @@ func newHelpCmd(stdout, stderr io.Writer) *cobra.Command {
 		RunE: func(c *cobra.Command, args []string) error {
 			cmd, rest, err := c.Root().Find(args)
 			if err != nil || len(rest) > 0 {
-				fmt.Fprintf(stderr, "proctor help: no command %q; run proctor help for the list of commands\n", strings.Join(args, " "))
+				next := "; run proctor help for the list of commands"
+				if err == nil {
+					if s := suggestion(cmd, rest[0], strings.TrimPrefix(cmd.CommandPath()+" ", c.Root().Name()+" ")); s != "" {
+						next = "; " + s + " Run proctor help for the list of commands"
+					}
+				}
+				fmt.Fprintf(stderr, "proctor help: no command %q%s\n", strings.Join(args, " "), safe(next))
 				return exitCode(exitInvalid)
 			}
 			cmd.InitDefaultHelpFlag()

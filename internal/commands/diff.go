@@ -32,7 +32,7 @@ func newDiffCmd(stdout, stderr io.Writer) *cobra.Command {
   proctor diff --github-event --json
   proctor diff --base-dir /tmp/before --head-dir /tmp/after
   proctor diff --base origin/main --working-tree --brief`,
-		Args: cobra.NoArgs,
+		Args: noArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.set = cmd.Flags().Changed
 			return exitWith(diff(o, stdout, stderr))

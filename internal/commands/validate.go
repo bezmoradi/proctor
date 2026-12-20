@@ -36,7 +36,7 @@ func newValidateCmd(stdout, stderr io.Writer) *cobra.Command {
 		Example: `  proctor validate
   proctor validate --reuse-instance 1
   proctor validate --commit HEAD~1 --json`,
-		Args: cobra.NoArgs,
+		Args: noArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.set = cmd.Flags().Changed
 			return exitWith(validate(o, stdout, stderr))

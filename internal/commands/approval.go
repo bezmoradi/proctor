@@ -81,7 +81,7 @@ doesn't match the event (INT-09), the clone lacks a commit (INT-08), or the test
 proctor.yaml can't be read, under the rule validate gives, or its cli policy can't (INT-23).
 See docs/guides/ci-github.md.`,
 		Example: `  approved=$(proctor ci approval --label review-override --owner octocat | jq -r '.approved_head // empty')`,
-		Args:    cobra.NoArgs,
+		Args:    noArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return exitWith(ciApproval(cmd.Context(), o, stdout, stderr))
 		},

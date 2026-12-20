@@ -254,7 +254,7 @@ func newCICmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ci",
 		Short: "Decide from a GitHub Actions job's event and GitHub's API whether its pull request head is approved",
-		Args:  cobra.NoArgs,
+		Args:  noArgs,
 		RunE:  parentHelp(stderr),
 	}
 	cmd.AddCommand(newCIApprovalCmd(stdout, stderr))

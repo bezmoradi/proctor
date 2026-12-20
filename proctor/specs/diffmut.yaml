@@ -792,7 +792,7 @@ scenarios:
         do: cli.run
         with: { command: diffmut-mutate-root, args: [html] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown command \"html\" for \"proctor mutate\"\nRun 'proctor --help' for usage.\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor mutate: takes no arguments, got \"html\"\nRun 'proctor mutate --help' for usage.\n" }
 
   - id: DIF-015
     name: proctor mutate --killed-by-only runs a mutant with killed_by against only those scenarios, and the baseline against only the scenarios the mutants' killed_by name, so one only another scenario catches survives instead of being killed_elsewhere

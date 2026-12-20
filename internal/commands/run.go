@@ -71,7 +71,7 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
   proctor run --instances 2
   proctor run --authoritative --instances 2 --pr-head "$PR_HEAD" --report "$RUNNER_TEMP/report.json"
   proctor run --authoritative --rehearse --base main --report /tmp/report.json`,
-		Args:        cobra.NoArgs,
+		Args:        noArgs,
 		Annotations: map[string]string{refusesFlagValuesItself: "run"},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.set, o.badFlags = cmd.Flags().Changed, badFlagValues(cmd)

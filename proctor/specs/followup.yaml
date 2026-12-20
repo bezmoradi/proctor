@@ -168,7 +168,7 @@ scenarios:
           command: followup-mutate
           args: [-c, proctor/environments/selfcheck/followup-mutate/proctor.yaml, --call-timeout, 6s]
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown flag: --call-timeout\nRun 'proctor --help' for usage.\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor mutate: unknown flag: --call-timeout\nRun 'proctor mutate --help' for usage.\n" }
 
   - id: FUP-005
     name: a cli command whose stdout (a JSON string) and stderr are each 1 MiB of characters JSON writes in six bytes still answers, with stdout whole and stderr cut so the answer fits the protocol's message

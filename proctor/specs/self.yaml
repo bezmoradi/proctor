@@ -36,12 +36,12 @@ scenarios:
         do: cli.run
         with: { command: run-local-binding }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown flag: --binding\nRun 'proctor --help' for usage.\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: unknown flag: --binding\nRun 'proctor run --help' for usage.\n" }
       - id: authoritative
         do: cli.run
         with: { command: commands-auth, args: [--binding, proctor/environments/selfcheck/run/environments/local.yaml, --base, HEAD] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown flag: --binding\nRun 'proctor --help' for usage.\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: unknown flag: --binding\nRun 'proctor run --help' for usage.\n" }
 
   - id: SELF-005
     name: proctor init below the repository's root refuses and writes nothing

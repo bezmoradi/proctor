@@ -43,7 +43,7 @@ func newDiscoverCmd(stdout, stderr io.Writer) *cobra.Command {
 		Example: `  proctor discover
   proctor discover --report /tmp/discover.json
   proctor discover --replay /tmp/discover.json --promote /tmp/found`,
-		Args:        cobra.NoArgs,
+		Args:        noArgs,
 		Annotations: map[string]string{refusesFlagValuesItself: "discover"},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.badFlags = badFlagValues(cmd)

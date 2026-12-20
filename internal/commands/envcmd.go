@@ -36,7 +36,7 @@ func newEnvCmd(stdout, stderr io.Writer) *cobra.Command {
 leaves it up, so proctor run --reuse-instance N runs against it as often as needed, and stops it again.
 The scripts run exactly as proctor run runs them: the same instance numbers, folders, variables,
 logs and recovery of an instance whose last run never ran down. See docs/guides/environments.md.`,
-		Args: cobra.NoArgs,
+		Args: noArgs,
 		RunE: parentHelp(stderr),
 	}
 	cmd.AddCommand(newEnvUpCmd(stdout, stderr), newEnvDownCmd(stdout, stderr), newEnvStatusCmd(stdout, stderr))
@@ -117,7 +117,7 @@ func newEnvUpCmd(stdout, stderr io.Writer) *cobra.Command {
 		Short: "Start one instance of the environment and leave it up",
 		Example: `  proctor env up
   proctor env up --instance 2`,
-		Args:        cobra.NoArgs,
+		Args:        noArgs,
 		Annotations: map[string]string{refusesFlagValuesItself: "env up"},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.set, o.badFlags = cmd.Flags().Changed, badFlagValues(cmd)
@@ -139,7 +139,7 @@ func newEnvDownCmd(stdout, stderr io.Writer) *cobra.Command {
 		Short: "Stop instances that proctor env up left up",
 		Example: `  proctor env down
   proctor env down --instance 2`,
-		Args:        cobra.NoArgs,
+		Args:        noArgs,
 		Annotations: map[string]string{refusesFlagValuesItself: "env down"},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.set, o.badFlags = cmd.Flags().Changed, badFlagValues(cmd)
@@ -158,7 +158,7 @@ func newEnvStatusCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:         "status",
 		Short:       "List the project's instances that are up, kept up or left up",
-		Args:        cobra.NoArgs,
+		Args:        noArgs,
 		Annotations: map[string]string{refusesFlagValuesItself: "env status"},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.badFlags = badFlagValues(cmd)

@@ -163,7 +163,7 @@ scenarios:
           command: commands-run
           args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --env-file, proctor/environments/selfcheck/envfile/environments/vars.env]
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown flag: --env-file\nRun 'proctor --help' for usage.\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: unknown flag: --env-file\nRun 'proctor run --help' for usage.\n" }
       - id: ready-timeout
         do: cli.run
         with:
@@ -243,7 +243,7 @@ scenarios:
           command: commands-run
           args: [-c, proctor/environments/selfcheck/commands-paths/proctor.yaml, --timings, none]
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown flag: --timings\nRun 'proctor --help' for usage.\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: unknown flag: --timings\nRun 'proctor run --help' for usage.\n" }
       - id: one
         do: cli.run
         with:
@@ -341,12 +341,12 @@ scenarios:
         do: cli.run
         with: { command: commands-approve, args: [--json] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown flag: --json\nRun 'proctor --help' for usage.\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor approve: unknown flag: --json\nRun 'proctor approve --help' for usage.\n" }
       - id: yes
         do: cli.run
         with: { command: commands-approve, args: [--all, --yes] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown flag: --yes\nRun 'proctor --help' for usage.\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor approve: unknown flag: --yes\nRun 'proctor approve --help' for usage.\n" }
       - id: both
         do: cli.run
         with: { command: commands-approve, args: [--all, R-001] }
@@ -456,7 +456,7 @@ scenarios:
         do: cli.run
         with: { command: commands-proctor, args: [nope] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown command \"nope\" for \"proctor\"\nRun 'proctor --help' for usage.\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: no command \"nope\"\nRun 'proctor --help' for usage.\n" }
       - id: mutants
         do: cli.run
         with: { command: commands-proctor, args: [mutants] }
@@ -473,12 +473,12 @@ scenarios:
         do: cli.run
         with: { command: commands-proctor, args: [logs, normalize] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown command \"logs\" for \"proctor\"\nRun 'proctor --help' for usage.\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: no command \"logs\"\nRun 'proctor --help' for usage.\n" }
       - id: report-failed
         do: cli.run
         with: { command: commands-report, args: [failed] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: unknown command \"failed\" for \"proctor report\"\nRun 'proctor --help' for usage.\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor report: no command \"failed\"\nRun 'proctor report --help' for usage.\n" }
       - id: version
         do: cli.run
         with: { command: commands-proctor, args: [-v] }
@@ -1024,3 +1024,42 @@ scenarios:
         with: { command: discover-flags, args: [--replay, /tmp/proctor-commands-nowhere.json] }
         expect:
           equal: { $.exit_code: 3, $.stderr_text: "proctor discover: --replay /tmp/proctor-commands-nowhere.json doesn't exist\n" }
+
+  - id: CMD-033
+    name: a mistyped command is refused with the commands it may have meant on one line, a stray argument as an argument, not a command, and each refusal names the help of the command that refused it
+    steps:
+      - id: mistyped
+        do: cli.run
+        with: { command: commands-proctor, args: [rn] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: no command \"rn\"; did you mean ci, env or run?\nRun 'proctor --help' for usage.\n" }
+      - id: mistyped-subcommand
+        do: cli.run
+        with: { command: commands-proctor, args: [env, stauts] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor env: no command \"stauts\"; did you mean status?\nRun 'proctor env --help' for usage.\n" }
+      - id: help-mistyped
+        do: cli.run
+        with: { command: commands-proctor, args: [help, valdiate] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor help: no command \"valdiate\"; did you mean validate? Run proctor help for the list of commands\n" }
+      - id: stray-argument
+        do: cli.run
+        with: { command: commands-proctor, args: [run, extra-arg] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: takes no arguments, got \"extra-arg\"\nRun 'proctor run --help' for usage.\n" }
+      - id: stray-argument-nested
+        do: cli.run
+        with: { command: commands-proctor, args: [ci, approval, extra] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor ci approval: takes no arguments, got \"extra\"\nRun 'proctor ci approval --help' for usage.\n" }
+      - id: too-many
+        do: cli.run
+        with: { command: commands-proctor, args: [sims, download, a, b] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor sims download: takes at most one argument, DIR, got 2: \"a\" \"b\"\nRun 'proctor sims download --help' for usage.\n" }
+      - id: unknown-flag
+        do: cli.run
+        with: { command: commands-proctor, args: [env, --bogus] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor env: unknown flag: --bogus\nRun 'proctor env --help' for usage.\n" }
