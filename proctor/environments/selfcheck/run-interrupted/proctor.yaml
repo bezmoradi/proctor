@@ -11,7 +11,7 @@ drivers:
           kind: observe
         state:
           program: sh
-          args: [-c, ': > "$TMPDIR/sampled"; echo pending']
+          args: [-c, 'echo >> "$TMPDIR/samples"; if [ "$(wc -l < "$TMPDIR/samples")" -ge 4 ]; then : > "$TMPDIR/interrupt"; fi; echo pending']
           kind: observe
 environment:
   up: env/up.sh

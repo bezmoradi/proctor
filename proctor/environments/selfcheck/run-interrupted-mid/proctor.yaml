@@ -7,7 +7,7 @@ drivers:
       commands:
         state:
           program: sh
-          args: [-c, 'if [ -e "$TMPDIR/sampled" ]; then sleep 30; fi; : > "$TMPDIR/sampled"; echo pending']
+          args: [-c, 'if [ -e "$TMPDIR/sampled" ]; then : > "$TMPDIR/interrupt"; sleep 30; fi; : > "$TMPDIR/sampled"; echo pending']
           kind: observe
 environment:
   up: env/up.sh
