@@ -169,7 +169,7 @@ func readMutateReport(p string) (*mutateDoc, error) {
 	}
 	var doc mutateDoc
 	if err := json.Unmarshal(data, &doc); err != nil {
-		return nil, notReport("it isn't its JSON (" + err.Error() + ")")
+		return nil, notReport(jsonProblem(err))
 	}
 	if doc.Command != "mutate" || doc.Outcome == nil || doc.Mutants == nil || doc.Counts == nil {
 		return nil, notReport("it has no \"command\": \"mutate\" with a mutants list and counts (a refused run's report has only its errors)")

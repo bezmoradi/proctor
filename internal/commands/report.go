@@ -62,7 +62,7 @@ func readReport(path string) (*runner.Outcome, error) {
 		Scenarios *[]runner.ScenarioResult `json:"scenarios"`
 	}
 	if err := json.Unmarshal(data, &doc); err != nil {
-		return nil, fmt.Errorf("%s isn't a Proctor report: %v", path, err)
+		return nil, fmt.Errorf("%s isn't a Proctor report: %s", path, jsonProblem(err))
 	}
 	if doc.Scenarios == nil {
 		return nil, fmt.Errorf("%s isn't a Proctor run report: it has no scenarios", path)

@@ -274,7 +274,7 @@ func readDiscoverReport(p string) (discover.Saved, error) {
 		} `json:"differential"`
 	}
 	if err := json.Unmarshal(data, &doc); err != nil {
-		return none, fmt.Errorf("%s isn't a report of proctor discover: %v", p, err)
+		return none, fmt.Errorf("%s isn't a report of proctor discover: %s", p, jsonProblem(err))
 	}
 	if doc.Command != "discover" || doc.Counterexamples == nil {
 		return none, fmt.Errorf("%s isn't a report of proctor discover: it has no \"command\": \"discover\" with a counterexamples list", p)

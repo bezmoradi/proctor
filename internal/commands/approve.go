@@ -316,7 +316,7 @@ func readReceivedDoc(dir string) (*receivedDoc, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&doc); err != nil {
-		return nil, fmt.Errorf("%s: %v", filepath.Join(dir, receivedManifest), err)
+		return nil, fmt.Errorf("%s: %s", filepath.Join(dir, receivedManifest), jsonProblem(err))
 	}
 	if doc.Format != receivedFormat {
 		return nil, fmt.Errorf("%s: format %q isn't %s", filepath.Join(dir, receivedManifest), doc.Format, receivedFormat)

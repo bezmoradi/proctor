@@ -98,6 +98,19 @@ func decodeOne(data []byte, v any) error {
 	return nil
 }
 
+func jsonProblem(err error) string {
+	if te, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
+		if te.Field == "" {
+			return "it holds a JSON " + te.Value + ", not an object"
+		}
+		return "its " + te.Field + " holds a JSON " + te.Value + " of the wrong kind"
+	}
+	if se, ok := errors.AsType[*json.SyntaxError](err); ok {
+		return fmt.Sprintf("it isn't JSON at byte %d: %s", se.Offset, strings.TrimPrefix(se.Error(), "json: "))
+	}
+	return strings.TrimPrefix(err.Error(), "json: ")
+}
+
 func readGitHubEvent() (*ghEvent, error) {
 	name, path, sha := os.Getenv("GITHUB_EVENT_NAME"), os.Getenv("GITHUB_EVENT_PATH"), os.Getenv("GITHUB_SHA")
 	if name == "" || path == "" || sha == "" {
@@ -143,7 +156,7 @@ func readGitHubEvent() (*ghEvent, error) {
 		} `json:"merge_group"`
 	}
 	if err := decodeOne(data, &doc); err != nil {
-		return nil, eventFail("MODE-07", "the event file (GITHUB_EVENT_PATH) isn't one JSON object: %v; leave GITHUB_EVENT_PATH as GitHub sets it", err)
+		return nil, eventFail("MODE-07", "the event file (GITHUB_EVENT_PATH) isn't one JSON object: %s; leave GITHUB_EVENT_PATH as GitHub sets it", jsonProblem(err))
 	}
 	field := func(v *string, what string) (string, error) {
 		if v == nil || *v == "" {
