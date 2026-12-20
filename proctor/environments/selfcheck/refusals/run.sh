@@ -99,6 +99,16 @@ pin-official)
 	commit one
 	run proctor drivers pin http
 	;;
+pin-bad-manifest)
+	sed 's/^  http: { official: http }$/&\
+  repo: { command: [python3, driver.py], image: "python:3.13-slim", operations: { read: observe } }/' proctor/proctor.yaml >"$tmp/proctor.yaml" || exit 9
+	mv "$tmp/proctor.yaml" proctor/proctor.yaml || exit 9
+	mkdir "$tmp/bin" || exit 9
+	printf '#!/bin/sh\necho "not a manifest"\n' >"$tmp/bin/docker" || exit 9
+	chmod +x "$tmp/bin/docker" || exit 9
+	commit one
+	PATH=$tmp/bin:$PATH run proctor drivers pin repo
+	;;
 run-no-binding)
 	printf '#!/bin/sh\nexit 0\n' >proctor/env/up.sh
 	commit one

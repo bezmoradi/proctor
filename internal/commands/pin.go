@@ -320,18 +320,19 @@ func resolveTag(ctx context.Context, docker string, d *pinDriver) error {
 			} `json:"platform"`
 		} `json:"manifests"`
 	}
-	if json.Unmarshal(out.Bytes(), &m) == nil {
-		for _, e := range m.Manifests {
-			if e.Platform == nil || e.Platform.OS == "unknown" {
-				continue
-			}
-			p := e.Platform.OS + "/" + e.Platform.Architecture
-			if e.Platform.Variant != "" {
-				p += "/" + e.Platform.Variant
-			}
-			if !slices.Contains(d.Platforms, p) {
-				d.Platforms = append(d.Platforms, p)
-			}
+	if err := json.Unmarshal(out.Bytes(), &m); err != nil {
+		return pinFail(exitError, "driver %s: the manifest docker buildx imagetools inspect --raw read for %s doesn't decode: %s; nothing was written", d.Name, d.reference, jsonProblem(err))
+	}
+	for _, e := range m.Manifests {
+		if e.Platform == nil || e.Platform.OS == "unknown" {
+			continue
+		}
+		p := e.Platform.OS + "/" + e.Platform.Architecture
+		if e.Platform.Variant != "" {
+			p += "/" + e.Platform.Variant
+		}
+		if !slices.Contains(d.Platforms, p) {
+			d.Platforms = append(d.Platforms, p)
 		}
 	}
 	return nil

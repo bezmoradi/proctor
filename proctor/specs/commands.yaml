@@ -1463,7 +1463,6 @@ scenarios:
           matches:
             $.stdout_text: "(?s).*\nPrepare:         exited 1\nERROR            prepare: no instance started, because the prepare script exited 1; see [^\n]*/prepare\\.log\n                 the last 1 line\\(s\\) of prepare\\.log:\n                   the prepare script found no toolchain\nInstance:        instance 1 \\(prepare-fails-01\\): first; not started, because the prepare script exited 1\nInstance:        instance 2 \\(prepare-fails-02\\): first; not started, because the prepare script exited 1\n.*\n\nNOT_RUN  all 3 scenarios and their 3 steps  \\(instance_not_started\\); the JSON report \\(--json, --report\\) lists each one\n           no instance started, because the prepare script failed; why is given once, on the prepare line above \\(instances\\.prepare_problem in JSON\\)\n\nScenarios: 3 .*"
 
-
   - id: CMD-043
     name: run --brief and mutate say why the target wasn't ready, as the full output's readiness line does
     steps:
@@ -1484,3 +1483,14 @@ scenarios:
           matches:
             $.stdout_text: "(?s).*\n                 first error: N-001: NOT_RUN \\(environment_not_ready\\): not ready: driver http: not ready after 1s: [^\n]*connection refused\n.*"
 
+  - id: CMD-044
+    name: drivers pin refuses an image whose manifest doesn't decode, instead of pinning it with no platforms
+    steps:
+      - id: pin
+        do: cli.run
+        with: { command: refusals, args: [pin-bad-manifest] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "proctor drivers pin: driver repo: the manifest docker buildx imagetools inspect --raw read for python:3.13-slim doesn't decode: it isn't JSON at byte 2: invalid character 'o' in literal null (expecting 'u'); nothing was written\nexit 2\n"
